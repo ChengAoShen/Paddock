@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Paddock 团队看板</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0a64d8}a:hover{color:#084fa8}
+.glass{background:rgba(255,255,255,.58);backdrop-filter:blur(28px) saturate(180%);-webkit-backdrop-filter:blur(28px) saturate(180%);border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 8px 32px rgba(30,40,80,.12)}
+.chip{background:rgba(255,255,255,.72);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.8)}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;position:relative;overflow:hidden;font-family:-apple-system,'SF Pro Text',Inter,'PingFang SC','Helvetica Neue',sans-serif;color:#1d1d1f;background:radial-gradient(circle at 12% 18%,#b9d4ff 0,transparent 42%),radial-gradient(circle at 88% 12%,#ffd6c2 0,transparent 38%),radial-gradient(circle at 70% 88%,#cfe9d9 0,transparent 40%),radial-gradient(circle at 25% 85%,#e6d4ff 0,transparent 38%),#eef1f7">
+
+<!-- title bar -->
+<div class="glass" style="position:absolute;left:0;top:0;right:0;height:52px;display:flex;align-items:center;gap:16px;padding:0 20px;border-radius:0;border-width:0 0 1px 0">
+<div style="display:flex;gap:8px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:6px;background:#ff5f57"></span><span style="width:12px;height:12px;border-radius:6px;background:#febc2e"></span><span style="width:12px;height:12px;border-radius:6px;background:#28c840"></span></div>
+<div style="font-weight:600;font-size:14px;margin-left:8px">Paddock</div>
+<label style="margin-left:24px;display:flex;align-items:center;gap:8px;width:360px;height:30px;padding:0 12px;border-radius:9px;background:rgba(0,0,0,.05);font-size:13px;color:#555">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input aria-label="搜索" placeholder="搜索 Agent、会话、消息…" style="border:0;background:transparent;outline:none;font:inherit;flex:1;color:#1d1d1f">
+<span style="font-size:11px;color:#666">⌘K</span></label>
+<div style="flex:1"></div>
+<div style="display:flex;align-items:center;gap:6px;font-size:12px;color:#3a3a3c"><span style="width:8px;height:8px;border-radius:4px;background:#28c840"></span>网关运行中 · 127.0.0.1:3535</div>
+<button style="height:32px;padding:0 14px;border:0;border-radius:9px;background:{{accent}};color:#fff;font-size:13px;font-weight:600">＋ 新任务</button>
+</div>
+
+<!-- sidebar -->
+<nav class="glass" aria-label="主导航" style="position:absolute;left:12px;top:64px;bottom:12px;width:220px;border-radius:18px;padding:14px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;font-size:13px">
+<a href="#" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:9px;background:rgba(10,100,216,.12);color:#0a4fa8;font-weight:600;text-decoration:none">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4M12 11.5l-6 4M12 11.5l6 4"/></svg>团队看板</a>
+<a href="#" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:9px;color:#1d1d1f;text-decoration:none">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg>会话<span style="margin-left:auto;font-size:11px;color:#555">24</span></a>
+<a href="#" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:9px;color:#1d1d1f;text-decoration:none">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>审批<span style="margin-left:auto;min-width:18px;height:18px;border-radius:9px;background:#ff9f0a;color:#fff;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center">2</span></a>
+<a href="#" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:9px;color:#1d1d1f;text-decoration:none">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>订阅与额度</a>
+<a href="#" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:9px;color:#1d1d1f;text-decoration:none">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 7h10M7 12h10M7 17h6"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>路由与分组</a>
+
+<div style="margin:18px 10px 6px;font-size:11px;font-weight:600;color:#555;letter-spacing:.04em">机器</div>
+<sc-for list="{{machines}}" as="m" hint-placeholder-count="3">
+<a href="#" style="display:flex;align-items:center;gap:10px;height:40px;padding:0 10px;border-radius:9px;color:#1d1d1f;text-decoration:none">
+<span style="width:8px;height:8px;border-radius:4px;background:{{m.dot}}"></span>
+<span style="display:flex;flex-direction:column;line-height:1.25"><span style="font-weight:500">{{m.name}}</span><span style="font-size:11px;color:#555">{{m.sub}}</span></span>
+<span style="margin-left:auto;font-size:11px;color:#555">{{m.count}}</span></a>
+</sc-for>
+<button style="margin:4px 10px;height:30px;border:1px dashed rgba(0,0,0,.25);border-radius:9px;background:transparent;font-size:12px;color:#3a3a3c">＋ 通过 SSH 添加机器</button>
+
+<div style="flex:1"></div>
+<a href="#" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:9px;color:#1d1d1f;text-decoration:none">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>设置</a>
+</nav>
+
+<!-- center: team board -->
+<main style="position:absolute;left:244px;top:64px;right:364px;bottom:12px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:flex-end;gap:16px;padding:4px 6px 0">
+<div><div style="font-size:12px;color:#555">项目 · paddock-web · 本机</div><h1 style="margin:2px 0 0;font-size:24px;font-weight:700;letter-spacing:-.01em">团队看板</h1></div>
+<div style="flex:1"></div>
+<div role="tablist" aria-label="视图" class="chip" style="display:flex;padding:3px;border-radius:10px;gap:2px;font-size:12px">
+<button role="tab" aria-selected="true" style="height:26px;padding:0 12px;border:0;border-radius:7px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600">关系图</button>
+<button role="tab" aria-selected="false" style="height:26px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:#3a3a3c">时间线</button>
+<button role="tab" aria-selected="false" style="height:26px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:#3a3a3c">看板列</button>
+</div>
+</div>
+
+<section class="glass" aria-label="Agent 关系图" style="position:relative;flex:1;border-radius:20px;overflow:hidden">
+<!-- connectors -->
+<div aria-hidden="true" style="position:absolute;left:50%;top:118px;width:2px;height:58px;background:rgba(10,100,216,.35)"></div>
+<div aria-hidden="true" style="position:absolute;left:16%;top:176px;width:68%;height:2px;background:rgba(10,100,216,.35)"></div>
+<div aria-hidden="true" style="position:absolute;left:16%;top:176px;width:2px;height:40px;background:rgba(10,100,216,.35)"></div>
+<div aria-hidden="true" style="position:absolute;left:50%;top:176px;width:2px;height:40px;background:rgba(10,100,216,.35)"></div>
+<div aria-hidden="true" style="position:absolute;left:84%;top:176px;width:2px;height:40px;background:rgba(10,100,216,.35)"></div>
+<div aria-hidden="true" style="position:absolute;left:33%;top:300px;width:34%;height:0;border-top:2px dashed rgba(255,140,0,.6)"></div>
+<div aria-hidden="true" style="position:absolute;left:84%;top:388px;width:2px;height:42px;background:rgba(0,0,0,.18)"></div>
+<div aria-hidden="true" style="position:absolute;left:68%;top:430px;width:22%;height:2px;background:rgba(0,0,0,.18)"></div>
+<div aria-hidden="true" style="position:absolute;left:68%;top:430px;width:2px;height:22px;background:rgba(0,0,0,.18)"></div>
+<div aria-hidden="true" style="position:absolute;left:90%;top:430px;width:2px;height:22px;background:rgba(0,0,0,.18)"></div>
+
+<!-- message labels on lines -->
+<div class="chip" style="position:absolute;left:52%;top:134px;padding:4px 10px;border-radius:999px;font-size:11px;color:#0a4fa8">派发 3 个子任务</div>
+<div class="chip" style="position:absolute;left:38%;top:284px;padding:4px 10px;border-radius:999px;font-size:11px;color:#9a5b00;white-space:nowrap">后端 → 前端：/api/quota 字段已定</div>
+
+<!-- lead -->
+<article class="chip" style="position:absolute;left:calc(50% - 150px);top:24px;width:300px;height:94px;box-sizing:border-box;border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;box-shadow:0 6px 24px rgba(10,100,216,.18);border-color:rgba(10,100,216,.35)">
+<div style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:8px;background:#d97757;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">C</span>
+<div style="line-height:1.2"><div style="font-weight:600;font-size:13px">主控 · Claude Code</div><div style="font-size:11px;color:#555">claude/opus · 订阅透传</div></div>
+<span style="margin-left:auto;font-size:11px;font-weight:600;color:#0a64d8;background:rgba(10,100,216,.1);padding:2px 8px;border-radius:999px">规划中</span></div>
+<div style="font-size:12px;color:#3a3a3c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">做「订阅与额度」页：拆分前后端与测试</div>
+</article>
+
+<!-- workers -->
+<sc-for list="{{workers}}" as="w" hint-placeholder-count="3">
+<article class="chip" style="position:absolute;left:{{w.left}};top:216px;width:236px;height:172px;box-sizing:border-box;border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:8px;background:{{w.color}};color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">{{w.mark}}</span>
+<div style="line-height:1.2;min-width:0"><div style="font-weight:600;font-size:13px">{{w.role}} · {{w.agent}}</div><div style="font-size:11px;color:#555">{{w.model}}</div></div></div>
+<div style="display:flex;gap:6px;align-items:center"><span style="font-size:11px;font-weight:600;color:{{w.stateFg}};background:{{w.stateBg}};padding:2px 8px;border-radius:999px">{{w.state}}</span><span style="font-size:11px;color:#555">{{w.branch}}</span></div>
+<div style="font-size:12px;color:#3a3a3c;line-height:1.45;height:34px;overflow:hidden">{{w.task}}</div>
+<div style="height:4px;border-radius:2px;background:rgba(0,0,0,.08)"><div style="width:{{w.progress}};height:4px;border-radius:2px;background:{{w.color}}"></div></div>
+<div style="display:flex;font-size:11px;color:#555"><span>{{w.tokens}}</span><span style="margin-left:auto">{{w.time}}</span></div>
+</article>
+</sc-for>
+
+<!-- subagents -->
+<div class="chip" style="position:absolute;left:calc(68% - 70px);top:452px;width:140px;padding:8px 10px;box-sizing:border-box;border-radius:12px;font-size:11px;line-height:1.35"><div style="font-weight:600">子 Agent · Explore</div><div style="color:#555">查找 quota 组件 · 完成</div></div>
+<div class="chip" style="position:absolute;left:calc(90% - 70px);top:452px;width:140px;padding:8px 10px;box-sizing:border-box;border-radius:12px;font-size:11px;line-height:1.35"><div style="font-weight:600">子 Agent · 审查</div><div style="color:#555">检查无障碍 · 运行中</div></div>
+
+<div style="position:absolute;left:16px;bottom:14px;display:flex;gap:14px;font-size:11px;color:#3a3a3c">
+<span style="display:flex;align-items:center;gap:6px"><span style="width:18px;height:2px;background:rgba(10,100,216,.5)"></span>任务派发</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:18px;border-top:2px dashed rgba(255,140,0,.7)"></span>Agent 间消息</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:18px;height:2px;background:rgba(0,0,0,.25)"></span>子 Agent</span>
+</div>
+</section>
+
+<!-- quota strip -->
+<section class="glass" aria-label="订阅额度" style="border-radius:16px;padding:10px 14px;display:flex;gap:10px;align-items:center">
+<span style="font-size:12px;font-weight:600;white-space:nowrap">额度</span>
+<sc-for list="{{quotas}}" as="q" hint-placeholder-count="5">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+<div style="display:flex;font-size:11px;gap:4px"><span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{q.name}}</span><span style="margin-left:auto;color:#555">{{q.pct}}</span></div>
+<div style="height:5px;border-radius:3px;background:rgba(0,0,0,.08)"><div style="width:{{q.pct}};height:5px;border-radius:3px;background:{{q.color}}"></div></div>
+<div style="font-size:10px;color:#555">{{q.reset}}</div>
+</div>
+</sc-for>
+</section>
+</main>
+
+<!-- right panel -->
+<aside class="glass" aria-label="消息与审批" style="position:absolute;right:12px;top:64px;bottom:12px;width:340px;border-radius:18px;box-sizing:border-box;padding:16px;display:flex;flex-direction:column;gap:12px">
+<div style="font-size:12px;font-weight:600;color:#555;letter-spacing:.04em">待审批 · 2</div>
+<div class="chip" style="border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<div style="font-size:12px"><b>测试 · Gemini CLI</b> 想执行</div>
+<code style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:12px;background:rgba(0,0,0,.06);padding:6px 8px;border-radius:7px">rm -rf ./coverage &amp;&amp; npm test</code>
+<div style="display:flex;gap:8px"><button style="flex:1;height:32px;border:0;border-radius:8px;background:{{accent}};color:#fff;font-weight:600;font-size:12px">批准</button><button style="flex:1;height:32px;border:1px solid rgba(0,0,0,.15);border-radius:8px;background:rgba(255,255,255,.7);font-size:12px">拒绝</button><button style="height:32px;padding:0 10px;border:1px solid rgba(0,0,0,.15);border-radius:8px;background:rgba(255,255,255,.7);font-size:12px">总是允许</button></div>
+</div>
+
+<div style="display:flex;align-items:center;margin-top:4px"><span style="font-size:12px;font-weight:600;color:#555;letter-spacing:.04em">团队消息</span><span style="margin-left:auto;font-size:11px;color:#555">实时</span></div>
+<div style="display:flex;flex-direction:column;gap:10px;overflow:hidden">
+<sc-for list="{{feed}}" as="f" hint-placeholder-count="5">
+<div style="display:flex;gap:10px">
+<span style="flex:none;width:24px;height:24px;border-radius:7px;background:{{f.color}};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center">{{f.mark}}</span>
+<div style="min-width:0;display:flex;flex-direction:column;gap:3px">
+<div style="font-size:11px;color:#555"><b style="color:#1d1d1f">{{f.from}}</b> → {{f.to}} · {{f.time}}</div>
+<div class="chip" style="font-size:12px;line-height:1.45;padding:7px 10px;border-radius:4px 12px 12px 12px">{{f.text}}</div>
+</div></div>
+</sc-for>
+</div>
+<div style="flex:1"></div>
+<label style="display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:12px;background:rgba(255,255,255,.75);border:1px solid rgba(0,0,0,.08);font-size:12px">
+<input aria-label="给团队发消息" placeholder="@任意 Agent 发消息，可粘贴图片" style="flex:1;border:0;background:transparent;outline:none;font:inherit">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 7"/></svg>
+</label>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#0a64d8","options":["#0a64d8","#5e5ce6","#30a46c","#d97757"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      accent: this.props.accent ?? '#0a64d8',
+      machines: [
+        { name: '本机 MacBook', sub: 'macOS · agentd 0.1', count: '4', dot: '#28c840' },
+        { name: '家里工作站', sub: 'SSH · Ubuntu', count: '2', dot: '#28c840' },
+        { name: '云服务器 hk-1', sub: 'SSH · 已断开，Agent 常驻中', count: '1', dot: '#ff9f0a' }
+      ],
+      workers: [
+        { left: 'calc(16% - 118px)', mark: 'X', color: '#10a37f', role: '后端', agent: 'Codex', model: 'codex/gpt-6.2-sol · ChatGPT Plus', state: '运行中', stateFg: '#1f7a3d', stateBg: 'rgba(40,200,64,.14)', branch: 'wt/quota-api', task: '实现 GET /paddock/status 的额度字段与单测', progress: '62%', tokens: '41k tokens', time: '6 分钟' },
+        { left: 'calc(50% - 118px)', mark: 'G', color: '#4c7cf3', role: '测试', agent: 'Gemini CLI', model: 'group/coding → GLM Coding Plan', state: '等待审批', stateFg: '#9a5b00', stateBg: 'rgba(255,159,10,.16)', branch: 'wt/quota-e2e', task: '为额度页写端到端测试，覆盖账号冷却与切换', progress: '35%', tokens: '18k tokens', time: '3 分钟' },
+        { left: 'calc(84% - 118px)', mark: 'C', color: '#d97757', role: '前端', agent: 'Claude Code', model: 'minimax/MiniMax-M3 · Coding Plan', state: '运行中', stateFg: '#1f7a3d', stateBg: 'rgba(40,200,64,.14)', branch: 'wt/quota-ui', task: '订阅卡片与额度进度条，毛玻璃风格', progress: '48%', tokens: '27k tokens', time: '5 分钟' }
+      ],
+      quotas: [
+        { name: 'ChatGPT Plus', pct: '1%', reset: '周窗口 · 12/10 重置', color: '#10a37f' },
+        { name: 'Claude Max', pct: '46%', reset: '5 小时 · 2:10 重置', color: '#d97757' },
+        { name: 'GLM Coding Plan', pct: '71%', reset: '5 小时 · 1:40 重置', color: '#ff9f0a' },
+        { name: 'MiniMax Coding', pct: '22%', reset: '5 小时 · 3:05 重置', color: '#5e5ce6' },
+        { name: '混元 Token Plan', pct: '9%', reset: '月度 · 1/1 重置', color: '#0a64d8' }
+      ],
+      feed: [
+        { from: '主控', to: '全体', time: '20:31', mark: 'C', color: '#d97757', text: '拆成三条线：后端接口、前端页面、端到端测试，各自在独立 worktree。' },
+        { from: '后端', to: '前端', time: '20:36', mark: 'X', color: '#10a37f', text: '/paddock/status 每个账号返回 windows.primary.used_percent 和 reset_at。' },
+        { from: '前端', to: '后端', time: '20:37', mark: 'C', color: '#d97757', text: '收到。冷却中的账号能再给个 rest_why 吗？卡片要显示原因。' },
+        { from: '测试', to: '你', time: '20:38', mark: 'G', color: '#4c7cf3', text: '需要清理旧的覆盖率目录，已提交审批。' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
