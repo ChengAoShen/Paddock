@@ -34,7 +34,7 @@ export const zh: Record<string, string> = {
   "The lead and its workers talk on the team bus; their messages show here.": "主控和工作 Agent 在团队总线上交流，消息显示在这里。",
   "Message the team": "给团队发消息", "@any agent to message it; paste images": "@任意 Agent 发消息，可粘贴图片",
   "Thinking": "思考", "Tools": "工具", "Editing": "编辑", "Team message": "团队消息", "Waiting for you": "等你处理", "now": "现在",
-  "Needs you": "需要你", "Working": "工作中", "Queued & idle": "排队与空闲", "{0} sub-agents": "{0} 个子 Agent",
+  "Needs you": "需要你", "Working": "工作中", "Queued & idle": "排队与空闲", "{0} sub-agents": "{0} 个子 Agent", "1 sub-agent": "1 个子 Agent",
 
   // Session
   "Agent tree": "Agent 树", "Agents of this task": "本任务的 Agent", "Current session": "当前会话", "Plan": "计划",

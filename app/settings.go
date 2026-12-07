@@ -73,8 +73,13 @@ func (st *settingsStore) load(dir string) {
 	if st.saved == nil && !isPhone() {
 		st.s.Source = "live"
 	}
-	if v := os.Getenv("PADDOCK_SOURCE"); v == "mock" || v == "live" {
+	if v := os.Getenv("PADDOCK_SOURCE"); (v == "mock" && sampleAllowed()) || v == "live" {
 		st.s.Source = v
+	}
+	// A release build has no sample workspace: whatever chose it before
+	// opens this machine (a desktop) or the paired Hub (a phone).
+	if st.s.Source == "mock" && !sampleAllowed() {
+		st.s.Source = defaultSource()
 	}
 	if v := os.Getenv("PADDOCK_THEME"); v == "light" || v == "dark" || v == "system" {
 		st.s.Theme = v
@@ -121,4 +126,21 @@ func applyTheme(theme string) {
 	default:
 		mygo.Theme.SetSource(mygo.ThemeSystem)
 	}
+}
+
+// sampleAllowed tells whether this build offers the sample workspace:
+// development builds do, release builds (mygo build) do not.
+func sampleAllowed() bool { return mygo.IsDev() }
+
+// defaultSource is where a workspace comes from when nothing else is
+// chosen: the sample in development, else this machine on a desktop and
+// the paired Hub on a phone.
+func defaultSource() string {
+	switch {
+	case sampleAllowed():
+		return "mock"
+	case isPhone():
+		return "hub"
+	}
+	return "live"
 }

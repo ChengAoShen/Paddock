@@ -16,7 +16,7 @@ import { isAway } from "./vlist";
 export const inShell = isMyGo();
 
 export let platform: PlatformInfo = {
-  os: "browser", layout: "desktop", shell_version: "", native_chrome: false, terminal: false, vibrancy: false, language: "",
+  os: "browser", layout: "desktop", shell_version: "", native_chrome: false, terminal: false, vibrancy: false, sample: false, language: "",
 };
 
 export async function loadPlatform(): Promise<PlatformInfo> {

@@ -49,9 +49,9 @@ export function Deliverables({ id }: { id?: string }) {
   </div>;
 
   if (!sel) return grid;
-  return <div style={{ display: "grid", gridTemplateColumns: "42% 58%", height: "100%" }}>
-    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 }}>{grid}</div>
-    <div style={{ borderLeft: "1px solid var(--border)", minHeight: 0, display: "flex", flexDirection: "column", paddingTop: nativeChrome() ? "var(--toolbar)" : 0 }}>
+  return <div class="dsplit">
+    <div class="dlist">{grid}</div>
+    <div class="dview" style={{ marginTop: nativeChrome() ? "calc(var(--toolbar) + 10px)" : undefined }}>
       <Viewer d={sel} onClose={() => navigate("/deliverables", true)} />
     </div>
   </div>;

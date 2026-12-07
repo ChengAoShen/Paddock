@@ -122,7 +122,7 @@ export const zhPages: Record<string, string> = {
   "This device can view only. Ask the Hub's owner for approve permission (Devices).": "此设备只能查看。请让 Hub 的所有者授予审批权限（设备）。",
   "All clear": "全部处理完了", "Agents ask here before commands, edits outside their worktree, or network access. You get a notification.": "Agent 在执行命令、改动 worktree 之外的文件或联网前会在这里请求批准，你会收到通知。",
   "Allow": "允许", "Always": "总是允许", "Earlier": "更早", "No sessions": "没有会话", "Start a task on your computer; its agents show here.": "在电脑上开始一个任务，它的 Agent 会显示在这里。",
-  "Pairing failed: {0}": "配对失败：{0}", "Paired with {0}.": "已与 {0} 配对。", "Sample workspace": "示例工作区", "end-to-end encrypted": "端到端加密", "Connected": "已连接",
+  "Pairing failed: {0}": "配对失败：{0}", "Paired with {0}.": "已与 {0} 配对。", "Sample workspace": "示例工作区", "Not paired with a Hub yet": "还没有配对 Hub", "end-to-end encrypted": "端到端加密", "Connected": "已连接",
 
   // Palette
   "Actions": "操作", "Go to": "前往", "Tasks": "任务", "Search tasks, sessions and pages": "搜索任务、会话和页面", "No matches": "没有匹配项",

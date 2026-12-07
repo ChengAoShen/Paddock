@@ -4,7 +4,7 @@
 
 # Paddock
 
-### You are the boss, not the supervisor.
+### Be the boss, not the supervisor.
 
 We have plenty of horses (LLMs) and the harnesses to tame them. What's missing is a paddock.<br>
 <sub>All Plan · All Agent · All Device</sub>
@@ -72,9 +72,13 @@ Halfway through, a conversation can **split** into parallel threads, each with o
 
 Claude Code, Codex, Antigravity, DeepSeek Harness, OpenCode, Qwen Code, Kimi Code, Copilot CLI, Pi, Hermes, OpenClaw, Cursor CLI, Cline, Grok Build, Qoder, Goose and more. Each can point at the quota pool in one click, or use its own subscription directly.
 
-### Devices, phone, native Go
+### An agent network in your pocket
 
-Agents on your own computer, the office machine and a lab server work together: deploy over SSH in one click, with nothing to install on the server, or join with a pairing code, and the lead can send a task to another machine. iOS and Android join the same network: swipe right to allow and left to deny, follow progress and keep conversations going. All of it, backend, gateway, desktop and phone apps, is written in Go: the most features with the least memory, and the interface updates itself.
+Agents on your own computer, the office machine and a lab server work together: deploy over SSH in one click, with nothing to install on the server, or join with a pairing code, and the lead can send a task to another machine. iOS and Android join the same network: swipe right to allow and left to deny, follow progress and keep conversations going.
+
+### Native Go
+
+The backend, the gateway and the desktop and phone apps are all written in Go: the most features with the least memory, and the interface updates itself.
 
 ## Compared with similar projects
 

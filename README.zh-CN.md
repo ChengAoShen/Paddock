@@ -4,7 +4,7 @@
 
 # Paddock
 
-### You are the boss, not the supervisor.
+### Be the boss, not the supervisor.
 
 我们有了许多马（LLM），有了驯服它们的 Harness，还缺一个 Paddock。<br>
 <sub>All Plan · All Agent · All Device</sub>
@@ -72,9 +72,13 @@
 
 支持 Claude Code、Codex、Antigravity、DeepSeek Harness、OpenCode、Qwen Code、Kimi Code、Copilot CLI、Pi、Hermes、OpenClaw、Cursor CLI、Cline、Grok Build、Qoder、Goose 等，每个 Agent 都能一键指向额度池，也可以直连自己的订阅。
 
-### 多设备 · 手机 · Go 原生
+### 一张 Agent 网，装进口袋
 
-个人电脑、公司电脑、学校服务器上的 Agent 联动协作：SSH 一键部署（服务器上无需安装）或配对码加入，主控可以把任务派到另一台机器上。iOS、Android 加入同一张网：右滑允许、左滑拒绝审批，查看进度，继续对话。后端、网关、桌面与手机客户端全部用 Go 编写，用最低的内存占用实现最多的功能，界面支持热更新。
+个人电脑、公司电脑、学校服务器上的 Agent 联动协作：SSH 一键部署（服务器上无需安装）或配对码加入，主控可以把任务派到另一台机器上。iOS、Android 加入同一张网：右滑允许、左滑拒绝审批，查看进度，继续对话。
+
+### Go 原生
+
+后端、网关、桌面与手机客户端全部用 Go 编写，用最低的内存占用实现最多的功能，界面支持热更新。
 
 ## 和同类产品的对比
 

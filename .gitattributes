@@ -1,0 +1,10 @@
+# GitHub's language stats count the code we write: the built website demo,
+# generated bindings and icon tables, recorded sample files and design
+# mockups are left out.
+site/demo/** linguist-generated
+app/frontend/demo/_files-*/** linguist-generated
+app/frontend/demo/data-*.json linguist-generated
+app/frontend/src/icons.gen.ts linguist-generated
+app/frontend/src/mygo.ts linguist-generated
+design/** linguist-documentation
+site/** linguist-documentation

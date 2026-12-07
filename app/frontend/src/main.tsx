@@ -34,7 +34,7 @@ const titles: Record<string, string> = {
 
 /** Pages that lay out their own glass panels on the desktop stage (as
  *  the mockups draw them); the others sit in one glass panel. */
-const ownStage = new Set(["board", "session", "quotas", "onboarding"]);
+const ownStage = new Set(["board", "session", "onboarding"]);
 
 const phoneRoots = new Set(["board", "sessions", "quotas", "me", "session", "onboarding", "new", "deliverables"]);
 

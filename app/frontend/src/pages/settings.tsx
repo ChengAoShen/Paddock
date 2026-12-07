@@ -10,6 +10,7 @@ import { Loading } from "./board";
 import { accents, defaultAccent } from "../theme";
 import { t } from "../i18n";
 import { RulesSection } from "../approvals";
+import { Dropdown } from "../dropdown";
 
 function Row({ title, sub, children }: { title: string; sub?: string; children: preact.ComponentChildren }) {
   return <div class="item" style={{ minHeight: 52, padding: "8px 14px" }}>
@@ -44,7 +45,8 @@ export function SettingsPage({ embedded }: { embedded?: boolean }) {
         })}</div>
       </Row>
       <Row title={t("Language")} sub={t("Follows the system unless you choose.")}>
-        <Seg value={s.language || ""} onChange={(v) => set({ language: v })} options={[["", t("System")], ["zh", "简体中文"], ["en", "English"]]} />
+        <Dropdown value={s.language || "system"} align="end" onChange={(v) => set({ language: v === "system" ? "" : v as string })}
+          options={[{ value: "system", label: t("System") }, { value: "en", label: "English" }, { value: "zh", label: "简体中文" }]} />
       </Row>
     </div>
 
@@ -52,7 +54,7 @@ export function SettingsPage({ embedded }: { embedded?: boolean }) {
     <div class="card list">
       <Row title={t("Source")} sub={s.source === "mock" ? t("A sample workspace that moves on its own: nothing runs.") : s.source === "live" ? t("This machine's gateway (3535) and agentd (3536).") : t("A paired Hub, through the local network, a private network or the relay.")}>
         <Seg value={s.source} onChange={(v) => run("source", async () => { await Paddock.setSource(v); workspace.refresh(); })}
-          options={[["mock", t("Sample")], ...(isPhone() ? [] : [["live", t("This machine")] as [string, string]]), ["hub", t("Paired Hub")]]} />
+          options={[...(platform.sample || s.source === "mock" ? [["mock", t("Sample")] as [string, string]] : []), ...(isPhone() ? [] : [["live", t("This machine")] as [string, string]]), ["hub", t("Paired Hub")]]} />
       </Row>
     </div>
 

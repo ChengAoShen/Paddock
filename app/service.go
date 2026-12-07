@@ -60,11 +60,20 @@ func (p *Paddock) use(kind string) {
 	case "hub":
 		id := settings.get().Hub
 		if id == "" {
-			kind, src = "mock", client.NewMock(true)
+			// not paired yet: the sample in development, else nothing
+			if sampleAllowed() {
+				kind, src = "mock", client.NewMock(true)
+			} else {
+				src = client.NewEmpty()
+			}
 			break
 		}
 		src = link.source(id)
 	default:
+		if !sampleAllowed() {
+			src = client.NewEmpty()
+			break
+		}
 		kind = "mock"
 		if o, ok := soakOptions(); ok {
 			src = client.NewSoak(o)
@@ -138,6 +147,9 @@ func (p *Paddock) Source() SourceInfo { return SourceInfo{Kind: p.source().Kind(
 func (p *Paddock) SetSource(kind string) error {
 	if kind != "mock" && kind != "live" && kind != "hub" {
 		return errors.New("unknown data source " + kind)
+	}
+	if kind == "mock" && !sampleAllowed() {
+		return errors.New("this build has no sample workspace")
 	}
 	if kind == "hub" && settings.get().Hub == "" {
 		return errors.New("pair with a Hub first: scan its code (paddock pair)")

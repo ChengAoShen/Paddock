@@ -590,6 +590,11 @@ export interface PlatformInfo {
    * material: the page leaves its background clear.
    */
   vibrancy: boolean;
+  /**
+   * Sample is true when this build offers the sample workspace
+   * (development builds only).
+   */
+  sample: boolean;
   /** Language is the pages' language: "zh" or "en". */
   language: string;
 }

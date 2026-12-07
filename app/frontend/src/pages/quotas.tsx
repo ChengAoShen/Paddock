@@ -34,7 +34,7 @@ export function Quotas() {
       {cards}
     </div>
   </div>;
-  return <main class="stage wide">
+  return <div class="scroll"><div class="page wide col" style={{ gap: 16 }}>
     <div class="row" style={{ alignItems: "flex-end", gap: 24, flex: "none" }}>
       <div class="grow">
         <h1 style={{ fontSize: "var(--fs-h1-lg)" }} title={t("Every subscription, coding plan and API key goes into one pool any agent can use; when one runs out, the next takes over.")}>{t("Subscriptions & quotas")}</h1>
@@ -50,11 +50,9 @@ export function Quotas() {
         options={filters.filter(([k]) => k === "all" || w.accounts.some((a) => a.category === k)).map(([k, l]) => ({ value: k, label: t(l) }))} />
     </div>
     <Notices list={w.notices?.filter((n) => n.toLowerCase().includes("gateway"))} />
-    <div class="scroll" style={{ margin: "0 -12px -16px", padding: "0 12px 16px" }}>
-      {w.accounts.length === 0 ? <Empty title={t("No accounts")}>{t("Subscriptions you are signed in to are found on their own; add API keys to the gateway's config.")}</Empty> : cards}
-    </div>
+    {w.accounts.length === 0 ? <Empty title={t("No accounts")}>{t("Subscriptions you are signed in to are found on their own; add API keys to the gateway's config.")}</Empty> : cards}
     {r.query.get("add") && <AddAccount onClose={() => navigate("/quotas", true)} />}
-  </main>;
+  </div></div>;
 }
 
 const stat = (v: string | number, label: string, color?: string) =>

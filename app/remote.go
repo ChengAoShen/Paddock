@@ -358,8 +358,12 @@ func (s *Shell) UseHub(id string) error {
 func (s *Shell) ForgetHub(id string) error {
 	if settings.get().Hub == id {
 		link.close()
-		settings.update(func(st *Settings) { st.Hub = ""; st.Source = "mock" })
-		data.use("mock")
+		src := defaultSource()
+		if src == "hub" { // a phone without a Hub: the empty workspace
+			src = "mock"
+		}
+		settings.update(func(st *Settings) { st.Hub = ""; st.Source = defaultSource() })
+		data.use(src)
 	}
 	return link.hubs().Remove(id)
 }

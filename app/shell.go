@@ -36,6 +36,9 @@ type PlatformInfo struct {
 	// Vibrancy is true when the window is transparent over the system's
 	// material: the page leaves its background clear.
 	Vibrancy bool `json:"vibrancy"`
+	// Sample is true when this build offers the sample workspace
+	// (development builds only).
+	Sample bool `json:"sample"`
 	// Language is the pages' language: "zh" or "en".
 	Language string `json:"language"`
 }
@@ -80,7 +83,7 @@ func (s *Shell) Platform() PlatformInfo {
 	phone := isPhone()
 	return PlatformInfo{OS: runtime.GOOS, Layout: map[bool]string{true: "phone", false: "desktop"}[phone],
 		ShellVersion: shellVersion(), NativeChrome: phone, Terminal: !phone && terminals != nil,
-		Vibrancy: !phone && (runtime.GOOS == "darwin" || runtime.GOOS == "windows"), Language: uiLanguage()}
+		Vibrancy: !phone && (runtime.GOOS == "darwin" || runtime.GOOS == "windows"), Sample: sampleAllowed(), Language: uiLanguage()}
 }
 
 // Ready is called once the pages rendered, with the version they were

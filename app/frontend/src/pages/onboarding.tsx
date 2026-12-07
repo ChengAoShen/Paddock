@@ -3,7 +3,7 @@
 
 import { useState } from "preact/hooks";
 import { Paddock, Shell, events } from "../mygo";
-import { navigate, saveSettings, isPhone, inShell, errText, workspace, useWorkspace } from "../lib";
+import { navigate, saveSettings, isPhone, inShell, errText, workspace, useWorkspace, platform } from "../lib";
 import { Icon, Logo } from "../ui";
 import { useEffect } from "preact/hooks";
 import { t as tr } from "../i18n";
@@ -67,7 +67,7 @@ export function Onboarding() {
             sub={w?.hub.agentd ? tr("agentd is running here.") : tr("Uses the gateway (paddock) and agentd (paddock agentd) on this machine.")} />}
           <Choice id="hub" on={choice} set={setChoice} icon="qrcode" title={isPhone() ? tr("Pair with a Hub") : tr("On another machine (a Hub)")}
             sub={isPhone() ? tr("Scan the code that `paddock pair` or Devices › Pair a device shows on your computer.") : tr("Paste the pairing link from `paddock pair` on that machine.")} />
-          <Choice id="mock" on={choice} set={setChoice} icon="sparkle" title={tr("Look around first")} sub={tr("A sample workspace with a team at work. Nothing runs.")} />
+          {platform.sample && <Choice id="mock" on={choice} set={setChoice} icon="sparkle" title={tr("Look around first")} sub={tr("A sample workspace with a team at work. Nothing runs.")} />}
         </div>
         {err && <div class="err-item" style={{ marginTop: 14 }}>{err}</div>}
         <div class="row" style={{ marginTop: 28 }}>

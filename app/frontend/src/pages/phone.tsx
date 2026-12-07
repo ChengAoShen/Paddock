@@ -23,7 +23,7 @@ export function Me() {
       {w && <div class="group"><div class="item">
         <Icon name="link" size={22} />
         <div class="grow"><b>{w.hub.name}</b>
-          <div class="muted small">{w.source === "mock" ? tr("Sample workspace") : [tr(routeName[w.hub.link] ?? w.hub.link), w.hub.encrypted && tr("end-to-end encrypted"), tr(permName[w.hub.perm] ?? w.hub.perm)].filter(Boolean).join(" · ")}</div></div>
+          <div class="muted small">{w.source === "mock" ? tr("Sample workspace") : w.source === "none" ? tr("Not paired with a Hub yet") : [tr(routeName[w.hub.link] ?? w.hub.link), w.hub.encrypted && tr("end-to-end encrypted"), tr(permName[w.hub.perm] ?? w.hub.perm)].filter(Boolean).join(" · ")}</div></div>
         <span class={"status " + (w.hub.online ? "running" : "done")}><span class="dot" />{w.hub.online ? tr("Connected") : tr("Offline")}</span>
       </div>
       <div class="item" onClick={() => navigate("/devices")}><Icon name="laptopcomputer.and.iphone" size={18} /><span class="grow">{tr("Devices")}</span><Icon name="chevron.right" size={14} /></div>

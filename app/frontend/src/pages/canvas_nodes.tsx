@@ -234,7 +234,7 @@ export function Chip({ n, ctx }: { n: LNode; ctx: Ctx }) {
   if (n.rounds) return <button class="glass cv-chip" onClick={() => ctx.onFold("l:" + n.rounds, true)} title={tr("Show earlier rounds")}>
     <Icon name="plus" size={10} />{tr("{0} earlier rounds", n.hidden ?? 0)}</button>;
   return <button class="glass cv-chip" onClick={() => ctx.onFold("a:" + n.parent, true)} title={tr("Show sub-agents")}>
-    <Icon name="plus" size={10} />{tr("{0} sub-agents", n.hidden ?? 0)}</button>;
+    <Icon name="plus" size={10} />{(n.hidden === 1 ? tr("1 sub-agent") : tr("{0} sub-agents", n.hidden ?? 0))}</button>;
 }
 
 /** A schedule or trigger with no run now. */
