@@ -27,6 +27,10 @@ type PageDef struct {
 	// OwnStage pages fill the stage themselves (several glass panels side
 	// by side, nui.Panel each, Gap between them); others get one panel.
 	OwnStage bool
+	// PhoneScreen pages fill a phone tab's screen themselves, with their
+	// own back bar and scrolling (a conversation and its composer);
+	// others are put in a scroll under the tab's back bar.
+	PhoneScreen bool
 	// MaxWidth bounds the page's column in its panel (.page's max-width:
 	// 1240 when 0).
 	MaxWidth float32

@@ -1,0 +1,427 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// newApp is the App over the sample workspace (standing still), loading
+// synchronously so that a Tester sees the data at once.
+func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
+	t.Helper()
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	syncReads = true
+	states = map[string]*state{}
+	side = false
+	m := client.NewMock(false)
+	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: phone})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
+	t.Cleanup(a.Close)
+	return a, m
+}
+
+func detail(t *testing.T, m *client.Mock, id string) *client.SessionDetail {
+	t.Helper()
+	d, err := m.Session(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestSessionShowsTheConversation(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	for _, s := range []string{"This agent tree", "Plan", "Map the current sign-in flow", "Current session", "Split",
+		"Changes · 5", "Working…", "Search \"challenge\" in internal/auth", "Sub-agent · Test runner"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	// The agent's Markdown renders: its code spans show without backticks.
+	if !tt.HasText("FinishLogin") {
+		t.Errorf("no agent message: %q", tt.Texts())
+	}
+}
+
+func TestSendWithEnter(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Use a 5 minute window")
+	tt.Key(ui.Shift, ui.KeyEnter) // a new line, not a send
+	tt.Type("please")
+	tt.Frame()
+	n := len(detail(t, m, "a-backend").Items)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	d := detail(t, m, "a-backend")
+	if len(d.Items) != n+1 || d.Items[n].Text != "Use a 5 minute window\nplease" {
+		t.Fatalf("not sent: %d items, last %+v", len(d.Items), d.Items[len(d.Items)-1])
+	}
+	if st := states["a-backend"]; st.comp.text != "" {
+		t.Errorf("draft kept after sending: %q", st.comp.text)
+	}
+	tt.Frame()
+	if !tt.HasText("please") {
+		t.Errorf("sent message not shown: %q", tt.Texts())
+	}
+}
+
+func TestSlashMenu(t *testing.T) {
+	a, _ := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("/re")
+	tt.Frame()
+	if !tt.HasText("/review") {
+		t.Fatalf("no slash menu: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if got := states["a-backend"].comp.text; got != "/review " {
+		t.Errorf("Tab chose %q", got)
+	}
+}
+
+func pngBytes() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 8, 6))
+	for i := range img.Pix {
+		img.Pix[i] = 200
+	}
+	img.Set(1, 1, color.RGBA{255, 0, 0, 255})
+	var b bytes.Buffer
+	_ = png.Encode(&b, img)
+	return b.Bytes()
+}
+
+func TestPasteAndDropFiles(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	dir := t.TempDir()
+	notes := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(notes, []byte(strings.Repeat("x", 2048)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	// A file copied in Finder pastes as a chip with its size.
+	fd, err := transfer.FileData(notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboardData(fd)
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	if !tt.HasText("notes.txt") || !tt.HasText("2 KB") {
+		t.Fatalf("no file chip after paste: %q", tt.Texts())
+	}
+	// An image on the clipboard pastes as a thumbnail.
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes()))))
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	st := states["a-backend"]
+	if len(st.comp.ats) != 2 || !st.comp.ats[1].image() || st.comp.ats[1].bmp == nil {
+		t.Fatalf("image not attached: %+v", st.comp.ats)
+	}
+	// A file dropped on the composer attaches too; one over 32 MB does not.
+	big := filepath.Join(dir, "big.bin")
+	f, _ := os.Create(big)
+	_ = f.Truncate(maxFile + 1)
+	f.Close()
+	r, ok := tt.Find("Send a message")
+	if !ok {
+		t.Fatal("no composer")
+	}
+	other := filepath.Join(dir, "spec.md")
+	_ = os.WriteFile(other, []byte("# spec"), 0o644)
+	if !tt.DropFiles(r.X+20, r.Y+10, other, big) {
+		t.Fatal("the composer took no files")
+	}
+	tt.Frame()
+	if len(st.comp.ats) != 3 || st.comp.ats[2].name != "spec.md" {
+		t.Fatalf("drop: %+v", st.comp.ats)
+	}
+	// The thumbnail's remove button (the first) takes the image off.
+	if err := tt.Click("Remove"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(st.comp.ats) != 2 || st.comp.ats[0].image() || st.comp.ats[1].image() {
+		t.Fatalf("remove: %+v", st.comp.ats)
+	}
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes()))))
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyV)
+	// They go with the message: the image as an image, the rest as files.
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("see attached")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	d := detail(t, m, "a-backend")
+	last := d.Items[len(d.Items)-1]
+	if last.Text != "see attached" || len(last.Images) != 1 || len(last.Files) != 2 || last.Files[1] != "spec.md" {
+		t.Fatalf("sent %+v", last)
+	}
+}
+
+func TestFolding(t *testing.T) {
+	a, _ := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	body := "Need a relying party config"
+	if tt.HasText(body) {
+		t.Fatal("thought open before a click")
+	}
+	if err := tt.Click("Thinking · 9s"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(body) {
+		t.Fatalf("thought did not open: %q", tt.Texts())
+	}
+	// A tool card opens to its output.
+	if tt.HasText("paddock/web/internal/auth") {
+		t.Fatal("tool card open before a click")
+	}
+	if err := tt.Click("go test ./internal/auth/..."); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("ok  \tpaddock/web/internal/auth\t0.412s") {
+		t.Errorf("tool card did not open: %q", tt.Texts())
+	}
+	// And closes again.
+	if err := tt.Click("Thinking · 9s"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText(body) {
+		t.Error("thought did not close")
+	}
+}
+
+func TestPhoneLayout(t *testing.T) {
+	a, _ := newApp(t, "/session/a-backend", true)
+	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt.Frame()
+	for _, s := range []string{"Back", "Chat", "Changes", "Add photos", "Attach files"} {
+		if !tt.HasText(s) {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("no %q on the phone: %q", s, tt.Texts())
+			}
+		}
+	}
+	// Enter breaks the line on a phone; the button sends.
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("one")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("two")
+	tt.Frame()
+	if got := states["a-backend"].comp.text; got != "one\ntwo" {
+		t.Errorf("phone draft %q", got)
+	}
+	if err := tt.Click("Changes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Checkpoints") {
+		t.Errorf("no changes tab: %q", tt.Texts())
+	}
+}
+
+func TestSplitPanel(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := tt.Click("Split"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("This conversation becomes") || !tt.HasText("Their lead") {
+		t.Fatalf("no split panel: %q", tt.Texts())
+	}
+	sp := states["a-lead"].split
+	if sp == nil || len(sp.cards) == 0 {
+		t.Fatalf("no lines suggested: %+v", sp)
+	}
+	n := len(sp.cards)
+	first := sp.cards[0].Name
+	if err := tt.Click("Merge with the next line"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(sp.cards) != n-1 || sp.cards[0].Name != first || !strings.Contains(sp.cards[0].Goal, "\n") {
+		t.Errorf("merge: %d lines, first %q", len(sp.cards), sp.cards[0].Goal)
+	}
+	// Escape closes it.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if states["a-lead"].split != nil {
+		t.Error("Escape left the split panel open")
+	}
+}
+
+// TestShots renders the session page to PNGs for comparing with the web:
+// NUI_SHOTS=<dir> go test ./nui/pages/session -run TestShots.
+func TestShots(t *testing.T) {
+	dir := os.Getenv("NUI_SHOTS")
+	if dir == "" {
+		t.Skip("NUI_SHOTS not set")
+	}
+	for _, tc := range []struct {
+		name, path string
+		dark       bool
+		phone      bool
+		w, h       int
+		do         func(tt *ui.Tester)
+	}{
+		{"session-lead-light", "/session/a-lead", false, false, 1440, 900, nil},
+		{"session-lead-dark", "/session/a-lead", true, false, 1440, 900, nil},
+		{"session-backend-light", "/session/a-backend", false, false, 1440, 900, nil},
+		{"session-backend-open-light", "/session/a-backend", false, false, 1440, 900, func(tt *ui.Tester) {
+			_ = tt.Click("Thinking · 9s")
+			_ = tt.Click("Edit internal/auth/handlers.go")
+		}},
+		{"session-changes-light", "/session/a-lead", false, false, 1440, 900, func(tt *ui.Tester) { _ = tt.Click("Changes · 5") }},
+		{"session-narrow-light", "/session/a-lead", false, false, 1100, 800, nil},
+		{"session-split-light", "/session/a-lead", false, false, 1440, 900, func(tt *ui.Tester) { _ = tt.Click("Split"); tt.Frame() }},
+		{"session-composer-light", "/session/a-backend", false, false, 1440, 900, func(tt *ui.Tester) {
+			_ = tt.Click("Send a message")
+			tt.Type("/")
+			st := states["a-backend"]
+			st.comp.add(newAttachment("shot.png", pngBytes()))
+			st.comp.add(newAttachment("requirements.pdf", bytes.Repeat([]byte("x"), 300000)))
+		}},
+		{"session-phone-dark", "/session/a-backend", true, true, 402, 874, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newApp(t, tc.path, tc.phone)
+			view := a.View
+			if tc.phone {
+				view = a.PhoneView(tc.path)
+			}
+			tt := ui.NewTesterWith(view, tc.w, tc.h, ui.TesterOptions{Dark: tc.dark})
+			tt.SetScale(2)
+			tt.Frame()
+			if tc.do != nil {
+				tc.do(tt)
+			}
+			tt.Frame()
+			tt.Frame()
+			f, err := os.Create(filepath.Join(dir, "native-"+tc.name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err := png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// long is the sample with a conversation of n items.
+type long struct {
+	*client.Mock
+	n int
+}
+
+func (l long) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
+	d, err := l.Mock.Session(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	d.Items = nil
+	for i := 0; i < l.n; i++ {
+		it := client.Item{ID: fmt.Sprintf("x%d", i), Kind: "agent", Text: fmt.Sprintf("Reply %d with `code` and **bold** text, long enough to wrap a line or two in the conversation's column.", i)}
+		switch i % 4 {
+		case 1:
+			it = client.Item{ID: it.ID, Kind: "user", Text: fmt.Sprintf("Message %d", i)}
+		case 2:
+			it = client.Item{ID: it.ID, Kind: "tool", Tool: &client.ToolCall{Title: fmt.Sprintf("Read file%d.go", i), Kind: "read", Status: "completed"}}
+		}
+		d.Items = append(d.Items, it)
+	}
+	return d, nil
+}
+
+// A conversation of thousands of items builds only the rows in view.
+func TestLongConversation(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	syncReads = true
+	states = map[string]*state{}
+	b := nui.NewSourceBackend(long{client.NewMock(false), 3000}, nui.Platform{Sample: true})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if !tt.HasText("Reply 2996 with") && !tt.HasText("Message 2997") {
+		t.Fatalf("the end not shown: %q", tt.Texts())
+	}
+	if tt.HasText("Message 1") {
+		t.Error("the start built too")
+	}
+	start := time.Now()
+	for i := 0; i < 20; i++ {
+		tt.Wheel(1100, 400, 0, -300)
+		tt.Frame()
+	}
+	if d := time.Since(start) / 20; d > 100*time.Millisecond {
+		t.Errorf("a frame scrolling takes %v", d)
+	}
+}
+
+func TestMentionAt(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		caret int
+		start int
+		word  string
+	}{
+		{"ask @Back", 9, 4, "Back"},
+		{"@", 1, 0, ""},
+		{"mail me@x.com", 13, -1, ""},
+		{"no mention", 10, -1, ""},
+		{"@前端 please", 3, 0, "前端"},
+	} {
+		s, w := mentionAt(tc.text, tc.caret)
+		if s != tc.start || w != tc.word {
+			t.Errorf("mentionAt(%q, %d) = %d %q", tc.text, tc.caret, s, w)
+		}
+	}
+}

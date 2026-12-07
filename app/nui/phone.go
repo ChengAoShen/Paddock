@@ -27,6 +27,10 @@ func (a *App) PhoneView(path string) func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
 			router.View(c, func(r *ui.Route) {
 				head, _ := splitPath(r.Path())
+				if d, ok := Lookup(head); ok && d.PhoneScreen {
+					a.buildPage(c, r, router, true)
+					return
+				}
 				ui.Scroll(c).Grow(1).Children(func() {
 					ui.Column(c).Padding(8, 16, 24, 16).Gap(8).Children(func() {
 						if head != root && !phoneRoots[head] || router.CanGoBack() {

@@ -1,0 +1,415 @@
+package session
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// headState is the header's: renaming, a question waiting for a yes.
+type headState struct {
+	renaming bool
+	name     string
+	confirm  *confirmAsk
+}
+
+// confirmAsk is an action that asks first (the web's confirm()).
+type confirmAsk struct {
+	text, ok string
+	run      func()
+	open     bool
+}
+
+func ask(st *state, text, ok string, run func()) {
+	st.head.confirm = &confirmAsk{text: text, ok: ok, run: run, open: true}
+}
+
+// goTo runs an operation that may return a new session, then opens it.
+func goTo(p *nui.Page, fn func(ctx context.Context, s client.Source) (string, error)) {
+	var id string
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		var err error
+		id, err = fn(ctx, s)
+		return err
+	}, func() {
+		if id != "" {
+			p.Go("/session/" + id)
+		}
+	})
+}
+
+func teamOps(s client.Source) (client.TeamOps, error) {
+	if t, ok := s.(client.TeamOps); ok {
+		return t, nil
+	}
+	return nil, client.ErrUnsupported
+}
+
+// header is the session's header in its panel (session.tsx SessHead): the
+// agent's name (double-click renames), its state, its program, machine,
+// branch and tokens, the branches where the conversation forks, the
+// conversation/terminal switch, Split, Changes and the operations menu.
+func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, treeBtn bool) {
+	k := nui.Tok(c)
+	a := d.Agent
+	width := float32(1000)
+	hd := ui.Row(c).Gap(12).Padding(12, 16).MinHeight(64).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline)
+	if b := hd.LayoutBounds(); b.W > 0 {
+		width = b.W
+	}
+	full := nui.Can(w, "full")
+	hd.Children(func() {
+		if treeBtn {
+			if nui.IconBtn(c, "board", nui.T("Agent tree"), 16).Clicked() {
+				st.treeFly = true
+			}
+		}
+		nui.Mark(c, a.Icon, a.ProgramName, 28)
+		ui.Column(c).Gap(2).MinWidth(0).Shrink(1).Children(func() {
+			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+				nameView(c, p, st, a, full)
+				if w != nil {
+					nui.StatePill(c, a, w)
+				}
+			})
+			if width >= 600 || p.Phone {
+				meta(c, p, d, w, width)
+			}
+		})
+		ui.Spacer(c)
+		if w != nil && width >= 600 {
+			headBranches(c, p, d, w)
+		}
+		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && width >= 600 {
+			view := "conversation"
+			if a.View == client.ViewTerminal {
+				view = "terminal"
+			}
+			was := view
+			if nui.Seg(c, &view, nui.Opts("conversation", nui.T("Conversation"), "terminal", nui.T("Terminal"))).Changed() && full {
+				st.comp.err = ""
+				setView(p, a.ID, view, was, term)
+			}
+		}
+		if full && !p.Phone {
+			if nui.Btn(c, labelIf(width >= 760, nui.T("Split")), "split", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Split this conversation into lines (⌘⇧S)")).Clicked() {
+				openSplit(st, selectionOf(st, d), "")
+			}
+		}
+		if !p.Phone {
+			label := nui.T("Changes")
+			if n := len(d.Files); n > 0 {
+				label += fmt.Sprintf(" · %d", n)
+			}
+			kind := nui.BtnDefault
+			b := nui.Btn(c, labelIf(width >= 760, label), "sidebar.right", kind, nui.BtnSm).Tooltip(nui.T("The worktree's changes and checkpoints"))
+			if side {
+				b.Background(k.AccentSoft)
+			}
+			if b.Clicked() {
+				side = !side
+			}
+		}
+		if full {
+			opsMenu(c, p, st, d, w)
+		}
+	})
+	if cf := st.head.confirm; cf != nil {
+		confirmView(c, st, cf)
+	}
+}
+
+func labelIf(show bool, s string) string {
+	if show {
+		return s
+	}
+	return ""
+}
+
+// meta is the muted line under the name: program · machine · branch ·
+// tokens · account; the usage in its tooltip.
+func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace, width float32) {
+	k := nui.Tok(c)
+	a := d.Agent
+	machine := nui.T("This machine")
+	if w != nil && a.Device != "" && a.Device != w.Hub.Name {
+		machine = a.Device
+	}
+	parts := []string{a.ProgramName, machine}
+	if a.Branch != "" && width >= 880 {
+		parts = append(parts, a.Branch)
+	}
+	if width >= 760 {
+		parts = append(parts, nui.TokensText(a.TokensIn+a.TokensOut)+" tokens")
+	}
+	if d.Account != "" && width >= 880 {
+		parts = append(parts, d.Account)
+	}
+	tip := fmt.Sprintf("%s %s · %s %s · $%.2f · %d %s", nui.TokensText(a.TokensIn), nui.T("Input"), nui.TokensText(a.TokensOut), nui.T("Output"), a.CostUSD, a.Turns, nui.T("turns"))
+	ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)
+}
+
+// nameView is the agent's name; a double click renames it.
+func nameView(c *ui.Context, p *nui.Page, st *state, a client.Agent, full bool) {
+	k := nui.Tok(c)
+	if st.head.renaming {
+		in := ui.TextInput(c, &st.head.name).Width(180).FontSize(15).FontWeight(600).AutoFocus().MaxLength(32).Label(nui.T("Rename"))
+		done := func(save bool) {
+			st.head.renaming = false
+			name := strings.TrimSpace(st.head.name)
+			if !save || name == "" || name == a.Name {
+				return
+			}
+			id := a.ID
+			p.App.Do(func(ctx context.Context, s client.Source) error {
+				r, ok := s.(client.Renamer)
+				if !ok {
+					return client.ErrUnsupported
+				}
+				return r.Rename(ctx, id, name)
+			}, func() { p.App.Reload("session:" + id) })
+		}
+		in.OnTextKey(func(tk ui.TextKey) bool {
+			if tk.Key == ui.KeyEscape {
+				st.head.renaming = false
+				return true
+			}
+			return false
+		})
+		if in.Submitted() {
+			done(true)
+		}
+		return
+	}
+	t := ui.Text(c, nui.MidTrunc(nui.RoleName(a), 28)).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
+	if full {
+		t.Tooltip(nui.T("Double-click to rename"))
+		if t.DoubleClicked() {
+			st.head.renaming, st.head.name = true, a.Name
+		}
+	}
+}
+
+// headBranches is "Branch 1/3" when this conversation has forks (or is
+// one); the arrows move between them.
+func headBranches(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
+	k := nui.Tok(c)
+	origin := d.Agent.Origin
+	if origin == "" {
+		origin = d.Agent.ID
+	}
+	first, ok := findAgent(w.Agents, origin)
+	if !ok {
+		first = d.Agent
+	}
+	list := []client.Agent{first}
+	for _, a := range w.Agents {
+		if a.Origin == origin {
+			list = append(list, a)
+		}
+	}
+	if len(list) < 2 {
+		return
+	}
+	i := 0
+	var names []string
+	for j, a := range list {
+		if a.ID == d.Agent.ID {
+			i = j
+		}
+		names = append(names, nui.RoleName(a))
+	}
+	goTo := func(j int) { p.Replace("/session/" + list[(j+len(list))%len(list)].ID) }
+	ui.Row(c).Gap(2).Shrink(0).TextColor(k.Text2).Tooltip(strings.Join(names, " · ")).Label(nui.T("Branches")).Children(func() {
+		if nui.IconBtn(c, "chevron.left", nui.T("Previous branch"), 14).Clicked() {
+			goTo(i - 1)
+		}
+		ui.Text(c, nui.T("Branch {0}/{1}", i+1, len(list))).FontSize(nui.FSSm).TextColor(k.Text2)
+		if nui.IconBtn(c, "chevron.right", nui.T("Next branch"), 14).Clicked() {
+			goTo(i + 1)
+		}
+	})
+}
+
+func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		if v, ok := s.(client.ViewOps); ok && view != was {
+			if err := v.SetView(ctx, id, view); err != nil {
+				return err
+			}
+		}
+		if view == "terminal" {
+			return term.OpenTerminal(id)
+		}
+		return nil
+	}, nil)
+}
+
+// opsMenu is the header's ⋯: fork, hand off, undo the last turn, merge
+// into the lead, rename, export, the terminal, stop the team.
+func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	a := d.Agent
+	var progs []client.Program
+	seen := map[string]bool{}
+	if w != nil {
+		for _, pr := range w.Programs {
+			if pr.Installed && !seen[pr.ID] {
+				seen[pr.ID] = true
+				progs = append(progs, pr)
+			}
+		}
+	}
+	b := nui.IconBtn(c, "more", nui.T("More"), 18)
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		if m.Item(nui.T("Fork")).Subtitle(nui.T("A new session from here, in its own worktree")).Chosen() {
+			goTo(p, func(ctx context.Context, s client.Source) (string, error) {
+				t, err := teamOps(s)
+				if err != nil {
+					return "", err
+				}
+				return t.Fork(ctx, a.ID, client.ForkInput{})
+			})
+		}
+		m.Submenu(nui.T("Fork with another agent…"), func(m *ui.Menu) {
+			for _, pr := range progs {
+				pr := pr
+				if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
+					goTo(p, func(ctx context.Context, s client.Source) (string, error) {
+						t, err := teamOps(s)
+						if err != nil {
+							return "", err
+						}
+						return t.Fork(ctx, a.ID, client.ForkInput{Agent: pr.ID, Model: pr.Model})
+					})
+				}
+			}
+		})
+		m.Submenu(nui.T("Hand off to…"), func(m *ui.Menu) {
+			for _, pr := range progs {
+				pr := pr
+				if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
+					goTo(p, func(ctx context.Context, s client.Source) (string, error) {
+						t, err := teamOps(s)
+						if err != nil {
+							return "", err
+						}
+						return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: pr.ID, Model: pr.Model, How: "full"})
+					})
+				}
+			}
+		})
+		if m.Item(nui.T("Undo last turn")).Chosen() {
+			ask(st, nui.T("Undo the last turn? Files go back to before it; the undone branch is kept."), nui.T("Undo last turn"), func() {
+				p.App.Do(func(ctx context.Context, s client.Source) error {
+					t, err := teamOps(s)
+					if err != nil {
+						return err
+					}
+					return t.Rewind(ctx, a.ID)
+				}, func() { p.App.Reload("session:" + a.ID) })
+			})
+		}
+		if lead := d.Task.Lead; lead != "" && lead != a.ID {
+			if m.Item(nui.T("Merge into lead")).Subtitle(nui.T("The lead compares branches and merges")).Chosen() {
+				goTo(p, func(ctx context.Context, s client.Source) (string, error) {
+					t, err := teamOps(s)
+					if err != nil {
+						return "", err
+					}
+					_, err = t.Merge(ctx, d.Task.ID, []string{a.ID, lead})
+					return "", err
+				})
+			}
+		}
+		m.Separator()
+		if m.Item(nui.T("Rename…")).Chosen() {
+			st.head.renaming, st.head.name = true, a.Name
+		}
+		if m.Item(nui.T("Export…")).Subtitle(nui.T("Copy the conversation as Markdown")).Chosen() {
+			exportMarkdown(c, p, a.ID)
+		}
+		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone {
+			m.Separator()
+			if m.Item(nui.T("Terminal")).Subtitle(nui.T("Open the agent's own TUI in the terminal")).Chosen() {
+				was := "conversation"
+				if a.View == client.ViewTerminal {
+					was = "terminal"
+				}
+				setView(p, a.ID, "terminal", was, term)
+			}
+			if m.Item(nui.T("Open a shell")).Subtitle(nui.T("In the session's directory")).Chosen() {
+				id := a.ID
+				go func() {
+					if err := term.OpenTerminal(""); err != nil {
+						p.App.Update(func() { p.App.Toast(nui.ErrText(err)) })
+					}
+				}()
+				_ = id
+			}
+		}
+		if len(d.Team) > 1 {
+			m.Separator()
+			if m.Item(nui.T("Stop the whole team")).Danger().Chosen() {
+				ask(st, nui.T("Stop every agent of this task?"), nui.T("Stop"), func() {
+					p.App.Do(func(ctx context.Context, s client.Source) error {
+						t, err := teamOps(s)
+						if err != nil {
+							return err
+						}
+						return t.StopTask(ctx, d.Task.ID)
+					}, nil)
+				})
+			}
+		}
+	})
+}
+
+// exportMarkdown copies the conversation as Markdown.
+func exportMarkdown(c *ui.Context, p *nui.Page, id string) {
+	svc := c.Services()
+	var text string
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		cv, ok := s.(client.Conversations)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		r, err := cv.Export(ctx, id, "markdown", false)
+		if err != nil {
+			return err
+		}
+		text = r.Text
+		return nil
+	}, func() {
+		svc.WriteClipboard(text)
+		p.App.Toast(nui.T("Copied"))
+	})
+}
+
+// confirmView asks before an action (the web's confirm()).
+func confirmView(c *ui.Context, st *state, cf *confirmAsk) {
+	k := nui.Tok(c)
+	ui.DialogBase(c, &cf.open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, .18))
+		panel.Width(400).Padding(20).Gap(16).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow)
+		panel.Children(func() {
+			ui.Text(c, cf.text).TextColor(k.Text)
+			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
+					cf.open = false
+				}
+				if nui.Btn(c, cf.ok, "", nui.BtnPrimary, nui.BtnMd).Clicked() {
+					cf.open = false
+					cf.run()
+				}
+			})
+		})
+	})
+	if !cf.open {
+		st.head.confirm = nil
+	}
+}

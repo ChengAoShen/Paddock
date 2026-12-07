@@ -1,0 +1,291 @@
+// Package session is the native session page (frontend/src/pages/
+// session.tsx and split.tsx): the agent tree with the plan, the
+// conversation (user bubbles, the agent's Markdown streaming, thinking,
+// tool calls, sub-agents, approvals, deliverables, checkpoints, splits),
+// the composer, the worktree's changes, and splitting a conversation into
+// lines.
+//
+// Files: session.go lays out the page (desktop and phone), head.go the
+// header and its menu, tree.go the agent tree, items.go the timeline,
+// composer.go the composer, changes.go the changes panel, split.go the
+// split cards, panel and rejoin dialog, files.go images and attachments.
+package session
+
+import (
+	"context"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+func init() {
+	nui.Register(nui.PageDef{Head: "session", Title: "Session", OwnStage: true, PhoneScreen: true, View: view})
+}
+
+// state is one session's page state. It outlives the page (package-level,
+// by session id), so a draft and the folds opened survive going elsewhere
+// and coming back, as the web keeps them in the page.
+type state struct {
+	id   string
+	list ui.ListState
+	md   markdown.Options
+
+	// Items read from the Hub beyond the in-memory window, oldest first.
+	earlier      []client.Item
+	noMore       bool
+	loadingOlder bool
+
+	// open are the folds opened: tool calls, thoughts, sub-agents and
+	// Paddock's own notes, by item id.
+	open map[string]bool
+
+	phoneTab string // "chat" | "changes"
+	treeFly  bool   // the tree over the conversation (narrow windows)
+	sideFly  bool   // the changes over the conversation
+
+	comp composer
+	head headState
+	chg  changesState
+
+	split      *splitPanel // the split panel, while open
+	splitStart bool        // its lines are still to ask for
+	rejoin     *rejoinDialog
+
+	// The selection in the conversation, as of the last frame: its text
+	// and the items it covers.
+	selText  string
+	selItems []string
+
+	mdTok *nui.Tokens // the tokens md.Theme was made for
+	// seen is the last reply's length when first shown (streaming).
+	seen map[string]int
+
+	// The message menu (right-click on an item).
+	menuItem string
+	menuAt   string
+	menuOpen bool
+}
+
+var states = map[string]*state{}
+
+// stateOf is a session's page state.
+func stateOf(id string) *state {
+	st := states[id]
+	if st == nil {
+		st = &state{id: id, open: map[string]bool{}, phoneTab: "chat"}
+		st.md.ShareSelection = true
+		states[id] = st
+	}
+	return st
+}
+
+// side: the changes panel docked beside the conversation (the web keeps it
+// in localStorage: one choice for every session).
+var side bool
+
+// Panel widths (layout.tsx usePanelWidth's defaults).
+const (
+	treeW   = 272
+	sideW   = 340
+	minConv = 520 // contentMin: the conversation's least width
+)
+
+// sessionID is the route's session: "a-lead" of /session/a-lead.
+func sessionID(p *nui.Page) string {
+	id, _, _ := strings.Cut(p.Rest, "/")
+	return id
+}
+
+// loadDetail reads the session (refreshed on its changes).
+func loadDetail(p *nui.Page, id string) nui.Data[*client.SessionDetail] {
+	return nui.Load(p.App, "session:"+id, func(ctx context.Context, s client.Source) (*client.SessionDetail, error) {
+		return s.Session(ctx, id)
+	})
+}
+
+func view(c *ui.Context, p *nui.Page) {
+	id := sessionID(p)
+	w := p.Workspace()
+	if id == "" {
+		frame(c, p, func() { nui.Empty(c, nui.T("No session"), nil) })
+		return
+	}
+	d := loadDetail(p, id)
+	if !d.Ready {
+		frame(c, p, func() { nui.Loading(c) })
+		return
+	}
+	if d.Value == nil {
+		frame(c, p, func() {
+			nui.Empty(c, nui.T("Session not found"), func() {
+				if d.Err != nil {
+					nui.Muted(c, nui.ErrText(d.Err))
+				}
+			})
+		})
+		return
+	}
+	det := d.Value
+	st := stateOf(id)
+	p.SetTitle(nui.RoleName(det.Agent))
+	if nui.Can(w, "full") && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
+		openSplit(st, selectionOf(st, det), "")
+	}
+	if p.Phone {
+		phone(c, p, st, det, w)
+	} else {
+		desktop(c, p, st, det, w)
+	}
+	overlays(c, p, st, det, w)
+}
+
+// frame shows a state of the page (loading, not found) where the page
+// goes.
+func frame(c *ui.Context, p *nui.Page, body func()) {
+	if p.Phone {
+		ui.Column(c).Grow(1).Children(func() {
+			phoneBack(c, p, nil)
+			body()
+		})
+		return
+	}
+	nui.Panel(c).Grow(1).Padding(18, 20).Children(body)
+}
+
+// desktop lays out the tree, the conversation and the changes side by
+// side, by the room there is (LAYOUT.md §4): the changes become a drawer
+// before the tree goes, then the tree goes too (its button in the header
+// opens it over the conversation).
+func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	row := ui.Row(c).Grow(1).Gap(nui.Gap).MinHeight(0).AlignItems(ui.Stretch)
+	space := row.LayoutBounds().W
+	if space == 0 {
+		ww, _ := c.Size()
+		space = ww - nui.NavW - 3*nui.InsetPx
+	}
+	ww, _ := c.Size()
+	bp := nui.BPOf(ww)
+	tw, sw := float32(treeW), float32(sideW)
+	if bp != nui.BPW {
+		tw, sw = 240, 300
+	}
+	fits := func(tree, sd bool) bool {
+		s := space
+		if tree {
+			s -= tw + nui.Gap
+		}
+		if sd {
+			s -= sw + nui.Gap
+		}
+		return s >= minConv
+	}
+	treeOn := bp >= nui.BPS && fits(true, false)
+	sideDocked := side && fits(treeOn, true)
+	st.sideFly = side && !sideDocked
+	if treeOn {
+		st.treeFly = false
+	}
+	row.Children(func() {
+		if treeOn {
+			nui.Panel(c).Width(tw).Shrink(0).Padding(16, 12).Label(nui.T("Agent tree")).Children(func() {
+				tree(c, p, d, w)
+			})
+		}
+		nui.Panel(c).Grow(1).MinWidth(0).Children(func() {
+			header(c, p, st, d, w, !treeOn)
+			conversation(c, p, st, d, w)
+		})
+		if sideDocked {
+			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Changes")).Children(func() {
+				ui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
+			})
+		}
+	})
+}
+
+// phone is the session on a phone: a back bar with Chat and Changes, the
+// header, then the conversation and its composer, or the changes.
+func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	k := nui.Tok(c)
+	ui.Column(c).Grow(1).MinHeight(0).Background(k.SheetBG).Children(func() {
+		phoneBack(c, p, func() {
+			nui.Seg(c, &st.phoneTab, nui.Opts("chat", nui.T("Chat"), "changes", nui.T("Changes")))
+		})
+		header(c, p, st, d, w, false)
+		if st.phoneTab == "changes" {
+			ui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
+			return
+		}
+		conversation(c, p, st, d, w)
+	})
+}
+
+// phoneBack is the phone's back bar (.backbar), with what goes at its end.
+func phoneBack(c *ui.Context, p *nui.Page, end func()) {
+	k := nui.Tok(c)
+	ui.Row(c).Height(52).Padding(0, 12, 0, 8).Gap(8).Shrink(0).Children(func() {
+		b := ui.ButtonBase(c).Height(40).Padding(0, 4).Gap(2).TextColor(k.AccentInk).Label(nui.T("Back"))
+		b.Children(func() {
+			nui.Icon(c, "chevron.left", 18)
+			ui.Text(c, nui.T("Back")).FontSize(16)
+		})
+		if b.Clicked() {
+			if p.Router.CanGoBack() {
+				p.Back()
+			} else {
+				p.Replace("/sessions")
+			}
+		}
+		ui.Spacer(c)
+		if end != nil {
+			end()
+		}
+	})
+}
+
+// overlays are what shows over the page: the drawers of a narrow window,
+// the split panel, the rejoin dialog and the message menu.
+func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	k := nui.Tok(c)
+	if st.treeFly && !p.Phone {
+		drawer(c, &st.treeFly, true, 300, nui.T("Agent tree"), func() {
+			ui.Column(c).Grow(1).Padding(16, 12).Children(func() { tree(c, p, d, w) })
+		})
+	}
+	if st.sideFly && !p.Phone {
+		open := true
+		drawer(c, &open, false, 360, nui.T("Changes"), func() {
+			ui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
+		})
+		if !open {
+			side = false
+		}
+	}
+	if st.split != nil {
+		splitPanelView(c, p, st, d, w)
+	}
+	if st.rejoin != nil {
+		rejoinView(c, p, st)
+	}
+	_ = k
+}
+
+// drawer is a panel over the page from one side (layout.tsx Drawer).
+func drawer(c *ui.Context, open *bool, left bool, width float32, label string, body func()) {
+	k := nui.Tok(c)
+	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, .12)).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx)
+		if left {
+			backdrop.AlignItems(ui.Start)
+		} else {
+			backdrop.AlignItems(ui.End)
+		}
+		panel.Width(width).FillHeight().Radius(nui.RPanel).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).
+			Shadow(0, 8, 32, 0, k.GlassShadow).Label(label)
+		panel.Children(body)
+	})
+}

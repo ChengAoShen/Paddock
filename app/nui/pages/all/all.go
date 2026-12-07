@@ -15,5 +15,6 @@ import (
 	_ "paddock/app/nui/pages/onboarding"
 	_ "paddock/app/nui/pages/quotas"
 	_ "paddock/app/nui/pages/routing"
+	_ "paddock/app/nui/pages/session"
 	_ "paddock/app/nui/pages/settings"
 )
