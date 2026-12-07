@@ -1,0 +1,430 @@
+// Package agentcfg knows the coding agents Paddock drives: how to find and
+// install each one, where it keeps its config on every OS, how it speaks
+// ACP, and how to point it at the gateway (wire.go, wirings.go).
+//
+// The facts follow each agent's own docs (checked 2026-12) and magpie's
+// agent catalog (MIT), rewritten lean.
+package agentcfg
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"paddock/internal/agentcfg/edit"
+	"paddock/internal/config"
+)
+
+// Agent is one coding agent CLI.
+type Agent struct {
+	ID   string
+	Name string
+	// Icon is the agent's key in the LobeHub icon set (@lobehub/icons).
+	Icon string
+	// Bin is the executable looked up on PATH; VersionArgs print its version.
+	Bin         string
+	VersionArgs []string
+	Docs        string
+	// ACP is how Paddock starts the agent as an ACP server over stdio:
+	// the agent itself when ACPNative, else an adapter.
+	ACP       []string
+	ACPNative bool
+	// Install lists one-click installers, best first.
+	Install []Installer
+	// Note is shown with the agent: caveats of its wiring.
+	Note string
+	// LaunchEnv is the environment a wired agent must be started with,
+	// for one that reads its endpoint only from there (Antigravity).
+	LaunchEnv func(t Target) []string
+
+	// Files says where the agent keeps its config on a machine.
+	Files func(e Env) Files
+	// wire points the agent at the gateway; state reads where it points.
+	wire  func(w *Wiring) error
+	state func(e Env, base string) State
+}
+
+// Files are an agent's user-level config locations ("" = none).
+type Files struct {
+	Config       string // the settings file a wiring edits
+	Instructions string // global instructions (CLAUDE.md, AGENTS.md…)
+	MCP          string // the file holding its MCP servers
+	MCPFormat    string // the entry shape there, see library
+	MCPKey       []string
+	Skills       string // its skills folder
+	// SkillsAlso is an agent whose skills folder this one reads too, so a
+	// skill given there need not be given here.
+	SkillsAlso string
+}
+
+// Installer is one way to install an agent.
+type Installer struct {
+	Via string   // npm | brew | script | winget | scoop
+	OS  []string // GOOS values it works on; empty = every OS
+	Cmd string   // the command line, run by the shell
+}
+
+// Env is the machine an agent is looked at on; tests build their own.
+type Env struct {
+	GOOS    string
+	Home    string
+	Paddock string // Paddock's config folder (backups, manifests)
+	Getenv  func(string) string
+	// LookPath finds an executable; nil means exec.LookPath.
+	LookPath func(string) (string, error)
+}
+
+// System is this machine.
+func System() Env {
+	h, _ := os.UserHomeDir()
+	return Env{GOOS: runtime.GOOS, Home: h, Paddock: config.Home(), Getenv: os.Getenv}
+}
+
+func (e Env) env(k string) string {
+	if e.Getenv == nil {
+		return ""
+	}
+	return e.Getenv(k)
+}
+
+func (e Env) home(elem ...string) string { return filepath.Join(append([]string{e.Home}, elem...)...) }
+
+// dirEnv is $k when set, else ~/def.
+func (e Env) dirEnv(k string, def ...string) string {
+	if v := e.env(k); v != "" {
+		return v
+	}
+	return e.home(def...)
+}
+
+// xdg is $XDG_CONFIG_HOME, else ~/.config (on every OS: the Node and Go
+// agents below use ~/.config on Windows too).
+func (e Env) xdg(elem ...string) string {
+	base := e.env("XDG_CONFIG_HOME")
+	if base == "" {
+		base = e.home(".config")
+	}
+	return filepath.Join(append([]string{base}, elem...)...)
+}
+
+func (e Env) appData(elem ...string) string {
+	base := e.env("APPDATA")
+	if base == "" {
+		base = e.home("AppData", "Roaming")
+	}
+	return filepath.Join(append([]string{base}, elem...)...)
+}
+
+func (e Env) localAppData(elem ...string) string {
+	base := e.env("LOCALAPPDATA")
+	if base == "" {
+		base = e.home("AppData", "Local")
+	}
+	return filepath.Join(append([]string{base}, elem...)...)
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+var unix = []string{"darwin", "linux"}
+
+// Agents is the catalog, in display order.
+var Agents = []*Agent{
+	{
+		ID: "claude", Name: "Claude Code", Icon: "claudecode", Bin: "claude",
+		Docs: "https://code.claude.com/docs/en/setup",
+		ACP:  []string{"npx", "-y", "@agentclientprotocol/claude-agent-acp"},
+		Install: []Installer{
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://claude.ai/install.sh | bash"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://claude.ai/install.ps1 | iex"},
+			{Via: "brew", OS: unix, Cmd: "brew install --cask claude-code"},
+			{Via: "winget", OS: []string{"windows"}, Cmd: "winget install Anthropic.ClaudeCode"},
+			{Via: "npm", Cmd: "npm install -g @anthropic-ai/claude-code"},
+		},
+		Note: "stays on its own subscription unless wired with --gateway (keeps Remote Control working)",
+		Files: func(e Env) Files {
+			d := e.dirEnv("CLAUDE_CONFIG_DIR", ".claude")
+			mcp := e.home(".claude.json")
+			if v := e.env("CLAUDE_CONFIG_DIR"); v != "" {
+				mcp = filepath.Join(v, ".claude.json")
+			}
+			return Files{Config: filepath.Join(d, "settings.json"), Instructions: filepath.Join(d, "CLAUDE.md"),
+				MCP: mcp, MCPFormat: "claude", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "codex", Name: "Codex CLI", Icon: "codex", Bin: "codex",
+		Docs: "https://developers.openai.com/codex",
+		ACP:  []string{"npx", "-y", "@agentclientprotocol/codex-acp"},
+		Install: []Installer{
+			{Via: "npm", Cmd: "npm install -g @openai/codex"},
+			{Via: "brew", OS: unix, Cmd: "brew install --cask codex"},
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://chatgpt.com/codex/install.sh | sh"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://chatgpt.com/codex/install.ps1 | iex"},
+		},
+		Files: func(e Env) Files {
+			d := e.dirEnv("CODEX_HOME", ".codex")
+			cfg := filepath.Join(d, "config.toml")
+			return Files{Config: cfg, Instructions: filepath.Join(d, "AGENTS.md"),
+				MCP: cfg, MCPFormat: "codex", MCPKey: []string{"mcp_servers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli", Bin: "gemini",
+		Docs: "https://geminicli.com/docs/", ACP: []string{"gemini", "--acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "npm", Cmd: "npm install -g @google/gemini-cli"},
+			{Via: "brew", OS: unix, Cmd: "brew install gemini-cli"},
+		},
+		Note: "legacy: Google moved Gemini CLI users to Antigravity CLI (agy) on 2026-06-18; the gateway has no Gemini-format entry yet",
+		Files: func(e Env) Files {
+			d := e.home(".gemini")
+			cfg := filepath.Join(d, "settings.json")
+			return Files{Config: cfg, Instructions: filepath.Join(d, "GEMINI.md"),
+				MCP: cfg, MCPFormat: "gemini", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "agy", Name: "Antigravity CLI", Icon: "antigravity", Bin: "agy",
+		Docs: "https://antigravity.google/docs/cli/", ACP: []string{"agy", "acp"}, ACPNative: true, // agy 1.5.0+; sign in once with `agy`
+		Install: []Installer{
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://antigravity.google/cli/install.ps1 | iex"},
+			{Via: "brew", OS: unix, Cmd: "brew install --cask antigravity-cli"},
+			{Via: "winget", OS: []string{"windows"}, Cmd: "winget install Google.AntigravityCLI"},
+		},
+		Note: "agy takes the endpoint and key only from its environment: start it with the env `paddock use` prints (agentd sets it); wired, it no longer uses the Google sign-in, so its remote control needs `paddock restore agy`; the gateway has no Gemini-format entry yet",
+		LaunchEnv: func(t Target) []string {
+			return []string{"GOOGLE_GEMINI_BASE_URL=" + t.Base, "GEMINI_API_KEY=" + t.Key}
+		},
+		Files: func(e Env) Files {
+			cfg := e.home(".gemini", "config")
+			return Files{Config: e.home(".gemini", "antigravity-cli", "settings.json"), Instructions: filepath.Join(cfg, "GEMINI.md"),
+				MCP: filepath.Join(cfg, "mcp_config.json"), MCPFormat: "antigravity", MCPKey: []string{"mcpServers"},
+				Skills: e.home(".gemini", "antigravity-cli", "skills")}
+		},
+	},
+	{
+		ID: "opencode", Name: "OpenCode", Icon: "opencode", Bin: "opencode",
+		Docs: "https://opencode.ai/docs", ACP: []string{"opencode", "acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "npm", Cmd: "npm install -g @opencode/cli"},
+			{Via: "brew", OS: unix, Cmd: "brew install opencode"},
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://opencode.ai/v2/install | bash"},
+		},
+		Files: func(e Env) Files {
+			d := e.xdg("opencode")
+			cfg := filepath.Join(d, "opencode.json")
+			if c := filepath.Join(d, "opencode.jsonc"); !exists(cfg) && exists(c) {
+				cfg = c
+			}
+			return Files{Config: cfg, Instructions: filepath.Join(d, "AGENTS.md"),
+				MCP: cfg, MCPFormat: "opencode", MCPKey: []string{"mcp", "servers"},
+				Skills: filepath.Join(d, "skills"), SkillsAlso: "claude"}
+		},
+	},
+	{
+		ID: "qwen", Name: "Qwen Code", Icon: "qwen", Bin: "qwen",
+		Docs: "https://qwenlm.github.io/qwen-code-docs/", ACP: []string{"qwen", "--acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "npm", Cmd: "npm install -g @qwen-code/qwen-code"},
+			{Via: "brew", OS: unix, Cmd: "brew install qwen-code"},
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex"},
+		},
+		Files: func(e Env) Files {
+			d := e.dirEnv("QWEN_HOME", ".qwen")
+			cfg := filepath.Join(d, "settings.json")
+			return Files{Config: cfg, Instructions: filepath.Join(d, "QWEN.md"),
+				MCP: cfg, MCPFormat: "gemini", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi",
+		Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "npm", Cmd: "npm install -g @moonshot-ai/kimi-code"},
+			{Via: "brew", OS: unix, Cmd: "brew install kimi-code"},
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://code.kimi.com/kimi-code/install.ps1 | iex"},
+		},
+		Files: func(e Env) Files {
+			d := kimiDir(e)
+			return Files{Config: filepath.Join(d, "config.toml"), Instructions: filepath.Join(d, "AGENTS.md"),
+				MCP: filepath.Join(d, "mcp.json"), MCPFormat: "kimi", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Bin: "copilot",
+		Docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli", ACP: []string{"copilot", "--acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "npm", Cmd: "npm install -g @github/copilot"},
+			{Via: "brew", OS: unix, Cmd: "brew install --cask copilot-cli"},
+			{Via: "winget", OS: []string{"windows"}, Cmd: "winget install GitHub.Copilot"},
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://gh.io/copilot-install | bash"},
+		},
+		Files: func(e Env) Files {
+			d := e.dirEnv("COPILOT_HOME", ".copilot")
+			return Files{Config: filepath.Join(d, "settings.json"), Instructions: filepath.Join(d, "copilot-instructions.md"),
+				MCP: filepath.Join(d, "mcp-config.json"), MCPFormat: "copilot", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "crush", Name: "Crush", Icon: "crush", Bin: "crush",
+		Docs: "https://crush.charm.land/",
+		// no ACP in Crush itself; it is listed for wiring and the library
+		Install: []Installer{
+			{Via: "brew", OS: unix, Cmd: "brew install charmbracelet/tap/crush"},
+			{Via: "winget", OS: []string{"windows"}, Cmd: "winget install charmbracelet.crush"},
+			{Via: "npm", Cmd: "npm install -g @charmland/crush"},
+		},
+		Note: "no ACP server yet",
+		Files: func(e Env) Files {
+			cfg := e.xdg("crush", "crush.json")
+			if e.GOOS == "windows" {
+				cfg = e.localAppData("crush", "crush.json")
+			}
+			return Files{Config: cfg, Instructions: e.xdg("crush", "CRUSH.md"),
+				MCP: cfg, MCPFormat: "crush", MCPKey: []string{"mcp"},
+				Skills: filepath.Join(filepath.Dir(cfg), "skills"), SkillsAlso: "claude"}
+		},
+	},
+	{
+		ID: "droid", Name: "Factory Droid", Icon: "factory", Bin: "droid",
+		Docs: "https://docs.factory.ai/cli", ACP: []string{"droid", "exec", "--output-format", "acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://app.factory.ai/cli | sh"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://app.factory.ai/cli/windows | iex"},
+			{Via: "brew", OS: unix, Cmd: "brew install --cask droid"},
+			{Via: "npm", Cmd: "npm install -g droid"},
+		},
+		Files: func(e Env) Files {
+			d := e.home(".factory")
+			if v := e.env("FACTORY_HOME_OVERRIDE"); v != "" {
+				d = filepath.Join(v, ".factory")
+			}
+			return Files{Config: filepath.Join(d, "settings.json"), Instructions: filepath.Join(d, "AGENTS.md"),
+				MCP: filepath.Join(d, "mcp.json"), MCPFormat: "claude", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		// DeepSeek's own harness; its config is a YAML patch list Paddock
+		// doesn't edit yet, so it is wired from its Models page
+		ID: "dsh", Name: "DeepSeek Harness", Icon: "deepseek", Bin: "dsh",
+		Docs: "https://github.com/deepseek-ai/deepseek-harness", ACP: []string{"dsh", "acp"}, ACPNative: true,
+		Install: []Installer{{Via: "npm", Cmd: "npm install -g @deepseek-ai/dsh"}},
+		Note:    "wire by hand: Models page > Add model provider, OpenAI Chat, base URL http://127.0.0.1:3535/v1, key paddock",
+		Files: func(e Env) Files {
+			d := e.dirEnv("DSH_HOME", ".dsh")
+			return Files{Config: filepath.Join(d, "profiles", "default", "cordis.patch.yml"),
+				Instructions: filepath.Join(d, "AGENTS.md"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "codewhale", Name: "Codewhale", Icon: "deepseek", Bin: "codewhale",
+		Docs: "https://github.com/codewhale-hq/Codewhale", ACP: []string{"codewhale", "serve", "--acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "npm", Cmd: "npm install -g codewhale"},
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://codewhale.net/install.sh | sh"},
+			{Via: "winget", OS: []string{"windows"}, Cmd: "winget install --id HunterBown.CodeWhale --exact --source winget"},
+			{Via: "scoop", OS: []string{"windows"}, Cmd: "scoop install codewhale"},
+		},
+		Files: func(e Env) Files {
+			d := e.dirEnv("CODEWHALE_HOME", ".codewhale")
+			return Files{Config: filepath.Join(d, "config.toml"), Instructions: filepath.Join(d, "AGENTS.md"),
+				MCP: filepath.Join(d, "mcp.json"), MCPFormat: "plain", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "mcode", Name: "MiniMax Code", Icon: "minimax", Bin: "mcode",
+		Docs: "https://agent.minimax.io/docs/cli/", ACP: []string{"mcode", "acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://filecdn.minimax.chat/public/install.ps1 | iex"},
+			{Via: "npm", Cmd: "npm install -g @minimax-ai/code"},
+		},
+		Note: "wire with its own CLI: MCODE_PROVIDER_API_KEY=paddock mcode provider add --name paddock --base-url http://127.0.0.1:3535/v1 --api-format openai-responses --model MODEL --use",
+		Files: func(e Env) Files {
+			d := e.dirEnv("MINIMAX_DATA_DIR", ".minimax")
+			return Files{Config: filepath.Join(d, "config.yaml"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "goose", Name: "Goose", Icon: "goose", Bin: "goose",
+		Docs: "https://goose-docs.ai/docs/", ACP: []string{"goose", "acp"}, ACPNative: true,
+		Install: []Installer{
+			{Via: "brew", OS: unix, Cmd: "brew install block-goose-cli"},
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash"},
+			{Via: "script", OS: []string{"windows"}, Cmd: "Invoke-WebRequest -Uri https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1 -OutFile $env:TEMP\\download_cli.ps1; & $env:TEMP\\download_cli.ps1"},
+		},
+		Files: func(e Env) Files {
+			cfg := gooseConfig(e)
+			return Files{Config: cfg, Instructions: filepath.Join(filepath.Dir(cfg), ".goosehints"),
+				MCP: cfg, MCPFormat: "goose", MCPKey: []string{"extensions"},
+				// Goose reads skills from the shared ~/.agents/skills
+				Skills: e.home(".agents", "skills")}
+		},
+	},
+}
+
+// Find returns the agent with that id (or a common alias).
+func Find(id string) *Agent {
+	switch id {
+	case "claude-code", "cc":
+		id = "claude"
+	case "gemini-cli":
+		id = "gemini"
+	case "qwen-code":
+		id = "qwen"
+	case "kimi-code", "kimi-cli":
+		id = "kimi"
+	case "copilot-cli", "gh-copilot":
+		id = "copilot"
+	case "factory", "factory-droid":
+		id = "droid"
+	case "antigravity", "antigravity-cli":
+		id = "agy"
+	case "deepseek", "deepseek-harness":
+		id = "dsh"
+	case "minimax", "minimax-code":
+		id = "mcode"
+	}
+	for _, a := range Agents {
+		if a.ID == id {
+			return a
+		}
+	}
+	return nil
+}
+
+// kimiDir is the new Kimi Code's folder ($KIMI_CODE_HOME, ~/.kimi-code),
+// or the old kimi-cli's ~/.kimi where only that one is there.
+func kimiDir(e Env) string {
+	if v := e.env("KIMI_CODE_HOME"); v != "" {
+		return v
+	}
+	d := e.home(".kimi-code")
+	if old := e.home(".kimi"); !exists(d) && exists(filepath.Join(old, "config.toml")) {
+		return old
+	}
+	return d
+}
+
+func gooseConfig(e Env) string {
+	if e.GOOS == "windows" {
+		return e.appData("Block", "goose", "config", "config.yaml")
+	}
+	return e.xdg("goose", "config.yaml")
+}
+
+// read opens a config file read-only; nil when missing or unreadable.
+func read(path string) edit.Doc {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	d, err := edit.Open(edit.FormatOf(path), b)
+	if err != nil {
+		return nil
+	}
+	return d
+}
