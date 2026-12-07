@@ -1,10 +1,6 @@
 <div align="center">
 
-<!-- Logo：定稿后替换 design/logo/final 里的图标 -->
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="design/logo/final/paddock-icon-dark.png">
-  <img src="design/logo/final/paddock-icon-light.png" width="112" alt="Paddock">
-</picture>
+<img src="design/logo/final/paddock-icon.png" width="112" alt="Paddock">
 
 # Paddock
 
