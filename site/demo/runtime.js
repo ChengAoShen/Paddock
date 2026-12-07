@@ -23,7 +23,7 @@
   globalThis.paddockFiles = (ref) => {
     const d = ref.startsWith("dlv:") && data && ws().deliverables.find((x) => "dlv:" + x.id === ref);
     const ext = d ? (d.path.match(/\.\w+$/) || [""])[0] : ref.startsWith("att:") ? ".png" : "";
-    return "files-" + lang + "/" + ref.replace(/[^\w.-]/g, "-") + ext;
+    return "_files-" + lang + "/" + ref.replace(/[^\w.-]/g, "-") + ext;
   };
   let data = null;
   const ready = fetch("data-" + lang + ".json").then((r) => r.json()).then((j) => { data = j; });
