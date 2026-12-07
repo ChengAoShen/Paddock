@@ -82,7 +82,7 @@ function AccountCard({ a }: { a: Account }) {
         const full = pct >= 100;
         return <div key={i} class="col" style={{ gap: 5 }}>
           <div class="row" style={{ fontSize: "var(--fs-sm)" }}><span>{t(windowName[q.kind] ?? q.kind)}</span><span class="spacer" /><b>{pct}%</b></div>
-          <div class="prog" style={{ height: 6, borderRadius: 3 }}><i style={{ width: Math.min(100, pct) + "%", background: color, borderRadius: 3 }} /></div>
+          <div class="prog" style={{ height: 6, borderRadius: 3 }}><i style={{ width: Math.min(100, pct) + "%", background: full ? "var(--orange)" : `color-mix(in srgb, ${color} 72%, var(--text))`, borderRadius: 3 }} /></div>
           <div style={{ fontSize: "var(--fs-xs)", color: "var(--text3)" }}>
             {full && rest ? resetText(a.rest_until, "recover") + t(", switched to the next") : resetText(q.reset_at)}</div>
         </div>;
