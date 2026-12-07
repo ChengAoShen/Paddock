@@ -9,9 +9,15 @@ import account_tree_fill from "@material-symbols/svg-400/rounded/account_tree-fi
 import add_regular from "@material-symbols/svg-400/rounded/add.svg?raw";
 import add_light from "@material-symbols/svg-300/rounded/add.svg?raw";
 import add_fill from "@material-symbols/svg-400/rounded/add-fill.svg?raw";
+import archive_regular from "@material-symbols/svg-400/rounded/archive.svg?raw";
+import archive_light from "@material-symbols/svg-300/rounded/archive.svg?raw";
+import archive_fill from "@material-symbols/svg-400/rounded/archive-fill.svg?raw";
 import arrow_forward_regular from "@material-symbols/svg-400/rounded/arrow_forward.svg?raw";
 import arrow_forward_light from "@material-symbols/svg-300/rounded/arrow_forward.svg?raw";
 import arrow_forward_fill from "@material-symbols/svg-400/rounded/arrow_forward-fill.svg?raw";
+import arrow_split_regular from "@material-symbols/svg-400/rounded/arrow_split.svg?raw";
+import arrow_split_light from "@material-symbols/svg-300/rounded/arrow_split.svg?raw";
+import arrow_split_fill from "@material-symbols/svg-400/rounded/arrow_split-fill.svg?raw";
 import arrow_upward_regular from "@material-symbols/svg-400/rounded/arrow_upward.svg?raw";
 import arrow_upward_light from "@material-symbols/svg-300/rounded/arrow_upward.svg?raw";
 import arrow_upward_fill from "@material-symbols/svg-400/rounded/arrow_upward-fill.svg?raw";
@@ -27,6 +33,9 @@ import bolt_fill from "@material-symbols/svg-400/rounded/bolt-fill.svg?raw";
 import build_regular from "@material-symbols/svg-400/rounded/build.svg?raw";
 import build_light from "@material-symbols/svg-300/rounded/build.svg?raw";
 import build_fill from "@material-symbols/svg-400/rounded/build-fill.svg?raw";
+import call_merge_regular from "@material-symbols/svg-400/rounded/call_merge.svg?raw";
+import call_merge_light from "@material-symbols/svg-300/rounded/call_merge.svg?raw";
+import call_merge_fill from "@material-symbols/svg-400/rounded/call_merge-fill.svg?raw";
 import call_split_regular from "@material-symbols/svg-400/rounded/call_split.svg?raw";
 import call_split_light from "@material-symbols/svg-300/rounded/call_split.svg?raw";
 import call_split_fill from "@material-symbols/svg-400/rounded/call_split-fill.svg?raw";
@@ -48,6 +57,9 @@ import close_fill from "@material-symbols/svg-400/rounded/close-fill.svg?raw";
 import code_regular from "@material-symbols/svg-400/rounded/code.svg?raw";
 import code_light from "@material-symbols/svg-300/rounded/code.svg?raw";
 import code_fill from "@material-symbols/svg-400/rounded/code-fill.svg?raw";
+import content_cut_regular from "@material-symbols/svg-400/rounded/content_cut.svg?raw";
+import content_cut_light from "@material-symbols/svg-300/rounded/content_cut.svg?raw";
+import content_cut_fill from "@material-symbols/svg-400/rounded/content_cut-fill.svg?raw";
 import dark_mode_regular from "@material-symbols/svg-400/rounded/dark_mode.svg?raw";
 import dark_mode_light from "@material-symbols/svg-300/rounded/dark_mode.svg?raw";
 import dark_mode_fill from "@material-symbols/svg-400/rounded/dark_mode-fill.svg?raw";
@@ -69,6 +81,18 @@ import download_fill from "@material-symbols/svg-400/rounded/download-fill.svg?r
 import download_for_offline_regular from "@material-symbols/svg-400/rounded/download_for_offline.svg?raw";
 import download_for_offline_light from "@material-symbols/svg-300/rounded/download_for_offline.svg?raw";
 import download_for_offline_fill from "@material-symbols/svg-400/rounded/download_for_offline-fill.svg?raw";
+import drag_indicator_regular from "@material-symbols/svg-400/rounded/drag_indicator.svg?raw";
+import drag_indicator_light from "@material-symbols/svg-300/rounded/drag_indicator.svg?raw";
+import drag_indicator_fill from "@material-symbols/svg-400/rounded/drag_indicator-fill.svg?raw";
+import drive_file_move_regular from "@material-symbols/svg-400/rounded/drive_file_move.svg?raw";
+import drive_file_move_light from "@material-symbols/svg-300/rounded/drive_file_move.svg?raw";
+import drive_file_move_fill from "@material-symbols/svg-400/rounded/drive_file_move-fill.svg?raw";
+import edit_regular from "@material-symbols/svg-400/rounded/edit.svg?raw";
+import edit_light from "@material-symbols/svg-300/rounded/edit.svg?raw";
+import edit_fill from "@material-symbols/svg-400/rounded/edit-fill.svg?raw";
+import filter_list_regular from "@material-symbols/svg-400/rounded/filter_list.svg?raw";
+import filter_list_light from "@material-symbols/svg-300/rounded/filter_list.svg?raw";
+import filter_list_fill from "@material-symbols/svg-400/rounded/filter_list-fill.svg?raw";
 import folder_regular from "@material-symbols/svg-400/rounded/folder.svg?raw";
 import folder_light from "@material-symbols/svg-300/rounded/folder.svg?raw";
 import folder_fill from "@material-symbols/svg-400/rounded/folder-fill.svg?raw";
@@ -78,6 +102,9 @@ import fork_right_fill from "@material-symbols/svg-400/rounded/fork_right-fill.s
 import format_list_bulleted_regular from "@material-symbols/svg-400/rounded/format_list_bulleted.svg?raw";
 import format_list_bulleted_light from "@material-symbols/svg-300/rounded/format_list_bulleted.svg?raw";
 import format_list_bulleted_fill from "@material-symbols/svg-400/rounded/format_list_bulleted-fill.svg?raw";
+import format_quote_regular from "@material-symbols/svg-400/rounded/format_quote.svg?raw";
+import format_quote_light from "@material-symbols/svg-300/rounded/format_quote.svg?raw";
+import format_quote_fill from "@material-symbols/svg-400/rounded/format_quote-fill.svg?raw";
 import forum_regular from "@material-symbols/svg-400/rounded/forum.svg?raw";
 import forum_light from "@material-symbols/svg-300/rounded/forum.svg?raw";
 import forum_fill from "@material-symbols/svg-400/rounded/forum-fill.svg?raw";
@@ -96,6 +123,9 @@ import hub_fill from "@material-symbols/svg-400/rounded/hub-fill.svg?raw";
 import image_regular from "@material-symbols/svg-400/rounded/image.svg?raw";
 import image_light from "@material-symbols/svg-300/rounded/image.svg?raw";
 import image_fill from "@material-symbols/svg-400/rounded/image-fill.svg?raw";
+import ios_share_regular from "@material-symbols/svg-400/rounded/ios_share.svg?raw";
+import ios_share_light from "@material-symbols/svg-300/rounded/ios_share.svg?raw";
+import ios_share_fill from "@material-symbols/svg-400/rounded/ios_share-fill.svg?raw";
 import keep_regular from "@material-symbols/svg-400/rounded/keep.svg?raw";
 import keep_light from "@material-symbols/svg-300/rounded/keep.svg?raw";
 import keep_fill from "@material-symbols/svg-400/rounded/keep-fill.svg?raw";
@@ -111,6 +141,9 @@ import language_fill from "@material-symbols/svg-400/rounded/language-fill.svg?r
 import left_panel_open_regular from "@material-symbols/svg-400/rounded/left_panel_open.svg?raw";
 import left_panel_open_light from "@material-symbols/svg-300/rounded/left_panel_open.svg?raw";
 import left_panel_open_fill from "@material-symbols/svg-400/rounded/left_panel_open-fill.svg?raw";
+import lightbulb_regular from "@material-symbols/svg-400/rounded/lightbulb.svg?raw";
+import lightbulb_light from "@material-symbols/svg-300/rounded/lightbulb.svg?raw";
+import lightbulb_fill from "@material-symbols/svg-400/rounded/lightbulb-fill.svg?raw";
 import link_regular from "@material-symbols/svg-400/rounded/link.svg?raw";
 import link_light from "@material-symbols/svg-300/rounded/link.svg?raw";
 import link_fill from "@material-symbols/svg-400/rounded/link-fill.svg?raw";
@@ -177,15 +210,30 @@ import stars_2_fill from "@material-symbols/svg-400/rounded/stars_2-fill.svg?raw
 import stop_regular from "@material-symbols/svg-400/rounded/stop.svg?raw";
 import stop_light from "@material-symbols/svg-300/rounded/stop.svg?raw";
 import stop_fill from "@material-symbols/svg-400/rounded/stop-fill.svg?raw";
+import subdirectory_arrow_right_regular from "@material-symbols/svg-400/rounded/subdirectory_arrow_right.svg?raw";
+import subdirectory_arrow_right_light from "@material-symbols/svg-300/rounded/subdirectory_arrow_right.svg?raw";
+import subdirectory_arrow_right_fill from "@material-symbols/svg-400/rounded/subdirectory_arrow_right-fill.svg?raw";
 import sync_regular from "@material-symbols/svg-400/rounded/sync.svg?raw";
 import sync_light from "@material-symbols/svg-300/rounded/sync.svg?raw";
 import sync_fill from "@material-symbols/svg-400/rounded/sync-fill.svg?raw";
+import task_alt_regular from "@material-symbols/svg-400/rounded/task_alt.svg?raw";
+import task_alt_light from "@material-symbols/svg-300/rounded/task_alt.svg?raw";
+import task_alt_fill from "@material-symbols/svg-400/rounded/task_alt-fill.svg?raw";
 import terminal_regular from "@material-symbols/svg-400/rounded/terminal.svg?raw";
 import terminal_light from "@material-symbols/svg-300/rounded/terminal.svg?raw";
 import terminal_fill from "@material-symbols/svg-400/rounded/terminal-fill.svg?raw";
+import unarchive_regular from "@material-symbols/svg-400/rounded/unarchive.svg?raw";
+import unarchive_light from "@material-symbols/svg-300/rounded/unarchive.svg?raw";
+import unarchive_fill from "@material-symbols/svg-400/rounded/unarchive-fill.svg?raw";
 import undo_regular from "@material-symbols/svg-400/rounded/undo.svg?raw";
 import undo_light from "@material-symbols/svg-300/rounded/undo.svg?raw";
 import undo_fill from "@material-symbols/svg-400/rounded/undo-fill.svg?raw";
+import unfold_less_regular from "@material-symbols/svg-400/rounded/unfold_less.svg?raw";
+import unfold_less_light from "@material-symbols/svg-300/rounded/unfold_less.svg?raw";
+import unfold_less_fill from "@material-symbols/svg-400/rounded/unfold_less-fill.svg?raw";
+import unfold_more_regular from "@material-symbols/svg-400/rounded/unfold_more.svg?raw";
+import unfold_more_light from "@material-symbols/svg-300/rounded/unfold_more.svg?raw";
+import unfold_more_fill from "@material-symbols/svg-400/rounded/unfold_more-fill.svg?raw";
 import verified_user_regular from "@material-symbols/svg-400/rounded/verified_user.svg?raw";
 import verified_user_light from "@material-symbols/svg-300/rounded/verified_user.svg?raw";
 import verified_user_fill from "@material-symbols/svg-400/rounded/verified_user-fill.svg?raw";
@@ -200,12 +248,15 @@ export const drawings: Record<string, { regular: string; light: string; fill: st
   "account_circle": { regular: account_circle_regular, light: account_circle_light, fill: account_circle_fill },
   "account_tree": { regular: account_tree_regular, light: account_tree_light, fill: account_tree_fill },
   "add": { regular: add_regular, light: add_light, fill: add_fill },
+  "archive": { regular: archive_regular, light: archive_light, fill: archive_fill },
   "arrow_forward": { regular: arrow_forward_regular, light: arrow_forward_light, fill: arrow_forward_fill },
+  "arrow_split": { regular: arrow_split_regular, light: arrow_split_light, fill: arrow_split_fill },
   "arrow_upward": { regular: arrow_upward_regular, light: arrow_upward_light, fill: arrow_upward_fill },
   "attach_file": { regular: attach_file_regular, light: attach_file_light, fill: attach_file_fill },
   "bar_chart": { regular: bar_chart_regular, light: bar_chart_light, fill: bar_chart_fill },
   "bolt": { regular: bolt_regular, light: bolt_light, fill: bolt_fill },
   "build": { regular: build_regular, light: build_light, fill: build_fill },
+  "call_merge": { regular: call_merge_regular, light: call_merge_light, fill: call_merge_fill },
   "call_split": { regular: call_split_regular, light: call_split_light, fill: call_split_fill },
   "check": { regular: check_regular, light: check_light, fill: check_fill },
   "chevron_left": { regular: chevron_left_regular, light: chevron_left_light, fill: chevron_left_fill },
@@ -213,6 +264,7 @@ export const drawings: Record<string, { regular: string; light: string; fill: st
   "circle": { regular: circle_regular, light: circle_light, fill: circle_fill },
   "close": { regular: close_regular, light: close_light, fill: close_fill },
   "code": { regular: code_regular, light: code_light, fill: code_fill },
+  "content_cut": { regular: content_cut_regular, light: content_cut_light, fill: content_cut_fill },
   "dark_mode": { regular: dark_mode_regular, light: dark_mode_light, fill: dark_mode_fill },
   "delete": { regular: delete_regular, light: delete_light, fill: delete_fill },
   "description": { regular: description_regular, light: description_light, fill: description_fill },
@@ -220,20 +272,27 @@ export const drawings: Record<string, { regular: string; light: string; fill: st
   "devices": { regular: devices_regular, light: devices_light, fill: devices_fill },
   "download": { regular: download_regular, light: download_light, fill: download_fill },
   "download_for_offline": { regular: download_for_offline_regular, light: download_for_offline_light, fill: download_for_offline_fill },
+  "drag_indicator": { regular: drag_indicator_regular, light: drag_indicator_light, fill: drag_indicator_fill },
+  "drive_file_move": { regular: drive_file_move_regular, light: drive_file_move_light, fill: drive_file_move_fill },
+  "edit": { regular: edit_regular, light: edit_light, fill: edit_fill },
+  "filter_list": { regular: filter_list_regular, light: filter_list_light, fill: filter_list_fill },
   "folder": { regular: folder_regular, light: folder_light, fill: folder_fill },
   "fork_right": { regular: fork_right_regular, light: fork_right_light, fill: fork_right_fill },
   "format_list_bulleted": { regular: format_list_bulleted_regular, light: format_list_bulleted_light, fill: format_list_bulleted_fill },
+  "format_quote": { regular: format_quote_regular, light: format_quote_light, fill: format_quote_fill },
   "forum": { regular: forum_regular, light: forum_light, fill: forum_fill },
   "grid_view": { regular: grid_view_regular, light: grid_view_light, fill: grid_view_fill },
   "group": { regular: group_regular, light: group_light, fill: group_fill },
   "history": { regular: history_regular, light: history_light, fill: history_fill },
   "hub": { regular: hub_regular, light: hub_light, fill: hub_fill },
   "image": { regular: image_regular, light: image_light, fill: image_fill },
+  "ios_share": { regular: ios_share_regular, light: ios_share_light, fill: ios_share_fill },
   "keep": { regular: keep_regular, light: keep_light, fill: keep_fill },
   "keyboard_arrow_down": { regular: keyboard_arrow_down_regular, light: keyboard_arrow_down_light, fill: keyboard_arrow_down_fill },
   "keyboard_arrow_up": { regular: keyboard_arrow_up_regular, light: keyboard_arrow_up_light, fill: keyboard_arrow_up_fill },
   "language": { regular: language_regular, light: language_light, fill: language_fill },
   "left_panel_open": { regular: left_panel_open_regular, light: left_panel_open_light, fill: left_panel_open_fill },
+  "lightbulb": { regular: lightbulb_regular, light: lightbulb_light, fill: lightbulb_fill },
   "link": { regular: link_regular, light: link_light, fill: link_fill },
   "local_library": { regular: local_library_regular, light: local_library_light, fill: local_library_fill },
   "lock": { regular: lock_regular, light: lock_light, fill: lock_fill },
@@ -256,9 +315,14 @@ export const drawings: Record<string, { regular: string; light: string; fill: st
   "speed": { regular: speed_regular, light: speed_light, fill: speed_fill },
   "stars_2": { regular: stars_2_regular, light: stars_2_light, fill: stars_2_fill },
   "stop": { regular: stop_regular, light: stop_light, fill: stop_fill },
+  "subdirectory_arrow_right": { regular: subdirectory_arrow_right_regular, light: subdirectory_arrow_right_light, fill: subdirectory_arrow_right_fill },
   "sync": { regular: sync_regular, light: sync_light, fill: sync_fill },
+  "task_alt": { regular: task_alt_regular, light: task_alt_light, fill: task_alt_fill },
   "terminal": { regular: terminal_regular, light: terminal_light, fill: terminal_fill },
+  "unarchive": { regular: unarchive_regular, light: unarchive_light, fill: unarchive_fill },
   "undo": { regular: undo_regular, light: undo_light, fill: undo_fill },
+  "unfold_less": { regular: unfold_less_regular, light: unfold_less_light, fill: unfold_less_fill },
+  "unfold_more": { regular: unfold_more_regular, light: unfold_more_light, fill: unfold_more_fill },
   "verified_user": { regular: verified_user_regular, light: verified_user_light, fill: verified_user_fill },
   "view_column": { regular: view_column_regular, light: view_column_light, fill: view_column_fill },
   "visibility": { regular: visibility_regular, light: visibility_light, fill: visibility_fill },

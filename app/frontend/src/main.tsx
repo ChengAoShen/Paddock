@@ -23,6 +23,7 @@ import { SettingsPage } from "./pages/settings";
 import { Onboarding } from "./pages/onboarding";
 import { Sessions, Me } from "./pages/phone";
 import { Palette } from "./pages/palette";
+import { SplitHost, SplitGallery } from "./split";
 
 const titles: Record<string, string> = {
   board: "Team board", session: "Session", new: "Start agents in a project", deliverables: "Deliverables", terminal: "Terminal",
@@ -83,6 +84,7 @@ function PageBody() {
     case "approvals": navigate("/board", true); return null; // approvals live in the board's panel
     case "sessions": return <Sessions />;
     case "me": return <Me />;
+    case "gallery": return r.parts[1] === "split" ? <SplitGallery /> : null; // pieces for the screenshot set
     case "terminal": return <TerminalFallback />;
     default: return <Board view="graph" task="" />;
   }
@@ -158,6 +160,7 @@ function App() {
   const overlays = <>
     {palette && <Palette onClose={() => setPalette(false)} />}
     {toast && <div class="toast glass" role="status">{toast}</div>}
+    <SplitHost />
   </>;
   if (isPhone()) {
     return <div class="shell"><main class="main">{failed ?? <Page />}</main>{overlays}</div>;

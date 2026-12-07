@@ -226,6 +226,24 @@ export const zhPages: Record<string, string> = {
   "Rename…": "重命名…", "Rename": "重命名", "What it does, e.g. Backend, Tests, Code review": "它负责什么，如：后端、测试、代码审查",
   "Named by you": "你起的名字", "Named by its lead": "主控起的名字", "Named from its task": "按任务生成", "Default name": "默认名字",
   "Delegated by": "派出者", "Forked from": "分叉自", "Choose a project": "选择项目",
+  // ── Split (split.tsx, CONCEPTS §5.1) ──
+  "This data source can't split yet: the Hub's split endpoints are coming.": "当前数据源还不能拆分：Hub 的拆分接口即将提供。",
+  "Split this conversation into lines (⌘⇧S)": "把这段对话拆成几条线（⌘⇧S）", "Split": "拆分", "Split…": "拆分…", "Split from here…": "从这里拆出…",
+  "From a point in history: the code starts from that message's checkpoint.": "从历史中的一点拆出：代码从那条消息的检查点开始。",
+  "From the selection": "从选中的内容拆出", "Suggested lines for the whole conversation": "根据整段对话建议的几条线",
+  "Reading the conversation for lines of work…": "正在阅读对话，找出其中的工作线…", "Add a line": "添加一条线",
+  "This conversation becomes": "原对话变成", "Their lead": "这些线的主控", "A plain conversation": "普通对话",
+  "It gets the lines' reports and hands out follow-ups.": "收各条线的汇报，派后续的活。", "The lines go on their own.": "各条线独立推进。",
+  "Start {0} lines": "开始拆分（{0} 条线）", "Start split": "开始拆分", "Drag to reorder": "拖动排序", "Line name, e.g. Backend API": "线的名字，如：后端接口",
+  "Merge with the next line": "和下一条线合并", "Remove this line": "删除这条线", "What this line should get done": "这条线要做成什么",
+  "Same machine": "同一台机器", "Context pack": "上下文包", "{0} excerpts · about {1} tokens": "{0} 条摘录 · 约 {1} tokens", "Excerpts": "摘录",
+  "No excerpts: the line starts from its goal alone.": "没有摘录：这条线只带着目标开始。", "Add an excerpt…": "添加摘录…",
+  "Decisions and constraints": "已做的决定和约束", "Add a decision…": "添加一条决定…", "Files": "文件", "Add a file…": "添加文件…",
+  "Open questions": "未解决的问题", "Add a question…": "添加一个问题…", "Joined back": "已合回", "{0} reported back": "{0} 交回了结果",
+  "Open the line": "打开这条线", "Join back…": "合回来…", "Dismiss": "忽略", "Split from {0}'s conversation at {1}": "从 {0} 的对话（{1}）拆出",
+  "Join lines back": "合回来", "Join back": "合回来", "No lines to join back.": "没有可以合回来的线。", "Merge the code": "合并代码",
+  "The lead compares the branches' diffs and merges them.": "主控比较各分支的 diff 并合并。", "Add a digest of the conversations": "合并对话纪要",
+  "A merged summary joins this conversation.": "生成一份合并纪要接回原对话。", "Suggested by the agent": "Agent 建议拆分", "Reported back": "交回的结果",
   // ── end Conversations ──
 
   // ── Library import (pages/libimport.tsx) ──

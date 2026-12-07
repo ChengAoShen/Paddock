@@ -38,6 +38,7 @@ export interface Agent {
   origin?: string;
   origin_item?: string;
   split_from?: string;
+  split_at?: string;
   name: string;
   name_source?: string;
   delegated_by?: string;
@@ -141,6 +142,15 @@ export interface Command {
   description?: string;
 }
 
+export interface ContextPack {
+  goal: string;
+  excerpts: Excerpt[];
+  decisions?: string[];
+  files?: string[];
+  open?: string[];
+  tokens: number;
+}
+
 export interface ConvFilter {
   project?: string;
   program?: string;
@@ -217,6 +227,12 @@ export interface Device {
   error?: string;
   outdated?: boolean;
   programs?: string[];
+}
+
+export interface Excerpt {
+  item?: string;
+  role: string;
+  text: string;
 }
 
 export interface ExportResult {
@@ -434,6 +450,26 @@ export interface LoopSpec {
   goal?: string;
 }
 
+export interface Machine {
+  name: string;
+  kind: string;
+  hostname?: string;
+  os?: string;
+  arch?: string;
+  this?: boolean;
+  online: boolean;
+  status: string;
+  error?: string;
+  last_seen?: string;
+  latency_ms?: number;
+  cpus?: number;
+  load: number;
+  mem_used?: number;
+  mem_total?: number;
+  sessions: number;
+  agents: number;
+}
+
 export interface Member {
   mode?: string;
   effort?: string;
@@ -577,6 +613,12 @@ export interface QuotaWindow {
   currency?: string;
 }
 
+export interface RejoinInput {
+  lines: string[];
+  code: boolean;
+  digest: boolean;
+}
+
 export type Role = string;
 
 export interface RouteEntry {
@@ -672,6 +714,67 @@ export interface Span {
   label?: string;
 }
 
+export interface SplitHint {
+  text: string;
+  lines?: string[];
+  anchor?: string;
+}
+
+export interface SplitLine {
+  id: string;
+  name: string;
+  goal: string;
+  why?: string;
+  items?: string[];
+  files?: string[];
+  agent: string;
+  model?: string;
+  device?: string;
+  pack?: ContextPack;
+}
+
+export interface SplitOut {
+  session: string;
+  name: string;
+  goal: string;
+  anchor: string;
+  items?: string[];
+  program: string;
+  icon: string;
+  model?: string;
+  device?: string;
+  status: Status;
+  progress: number;
+  result?: SplitResultCard;
+  rejoined?: boolean;
+  created: string;
+}
+
+export interface SplitRequest {
+  lines: SplitLine[];
+  parent: string;
+  from?: string;
+}
+
+export interface SplitResultCard {
+  summary: string;
+  files?: ChangedFile[];
+  deliverables?: string[];
+  done: string;
+}
+
+export interface SplitSelection {
+  items?: string[];
+  text?: string;
+  from?: string;
+}
+
+export interface SplitState {
+  mode?: string;
+  outs: SplitOut[];
+  hint?: SplitHint;
+}
+
 export interface StageSpec {
   name: string;
   members: Member[];
@@ -713,6 +816,7 @@ export interface Task {
   updated: string;
   badges?: string[];
   workflow?: string;
+  machines?: Machine[];
 }
 
 export interface TeamMessage {
@@ -722,6 +826,9 @@ export interface TeamMessage {
   to: string;
   text: string;
   time: string;
+  from_device?: string;
+  to_device?: string;
+  cross_machine?: boolean;
 }
 
 export interface ToolCall {
@@ -887,6 +994,8 @@ export const Paddock = {
   diff: bind<[string, number], string>("Paddock.Diff", (sessionID: string, n: number) => [sessionID, n]),
   /** DisableWorkflow turns a workflow off or back on. */
   disableWorkflow: bind<[string, boolean], void>("Paddock.DisableWorkflow", (id: string, disabled: boolean) => [id, disabled]),
+  /** DismissSplitHint hides an agent's suggestion to split. */
+  dismissSplitHint: bind<[string], void>("Paddock.DismissSplitHint", (sessionID: string) => [sessionID]),
   /**
    * ExportConversation renders a conversation, or it with its branch, as
    * markdown or json, or makes a share link ("link").
@@ -942,10 +1051,14 @@ export const Paddock = {
   pauseWorkflow: bind<[string, boolean], void>("Paddock.PauseWorkflow", (id: string, paused: boolean) => [id, paused]),
   /** PreviewImport plans an import and writes nothing. */
   previewImport: bind<[ImportSource, ImportOptions], ImportPlan | null>("Paddock.PreviewImport", (src: ImportSource, o: ImportOptions) => [src, o]),
+  /** PreviewSplit fills the lines' context packs for review. */
+  previewSplit: bind<[string, SplitLine[]], SplitLine[]>("Paddock.PreviewSplit", (sessionID: string, lines: SplitLine[]) => [sessionID, lines]),
   /** Prompt sends a message, with pasted images, to an agent. */
   prompt: bind<[string, PromptInput], void>("Paddock.Prompt", (sessionID: string, in_: PromptInput) => [sessionID, in_]),
   /** ReconnectNode redials a node now. */
   reconnectNode: bind<[string], void>("Paddock.ReconnectNode", (name: string) => [name]),
+  /** Rejoin joins lines back into the conversation: code and/or a digest. */
+  rejoin: bind<[string, RejoinInput], string>("Paddock.Rejoin", (sessionID: string, in_: RejoinInput) => [sessionID, in_]),
   /** RemoveNode forgets a node and stops its agentd. */
   removeNode: bind<[string], void>("Paddock.RemoveNode", (name: string) => [name]),
   /**
@@ -1008,12 +1121,24 @@ export const Paddock = {
    */
   splitConversation: bind<[string, string], void>("Paddock.SplitConversation", (id: string, projectID: string) => [id, projectID]),
   /**
+   * SplitState is what a conversation shows of its splits: the lines folded
+   * out of it, their results, and an agent's suggestion to split.
+   */
+  splitState: bind<[string], SplitState | null>("Paddock.SplitState", (sessionID: string) => [sessionID]),
+  /**
+   * StartSplit starts the lines with their (edited) context packs and
+   * returns the new sessions.
+   */
+  startSplit: bind<[string, SplitRequest], string[]>("Paddock.StartSplit", (sessionID: string, req: SplitRequest) => [sessionID, req]),
+  /**
    * StartWorkflow starts a workflow: a team once, a loop, a pipeline, or a
    * schedule, trigger or watch that starts runs of its own.
    */
   startWorkflow: bind<[WorkflowSpec], WorkflowInfo | null>("Paddock.StartWorkflow", (spec: WorkflowSpec) => [spec]),
   /** StopTask stops every agent of a task. */
   stopTask: bind<[string], void>("Paddock.StopTask", (taskID: string) => [taskID]),
+  /** SuggestSplit proposes lines for a conversation or a selection of it. */
+  suggestSplit: bind<[string, SplitSelection], SplitLine[]>("Paddock.SuggestSplit", (sessionID: string, sel: SplitSelection) => [sessionID, sel]),
   /**
    * SyncLibrary gives the library to the agents (every one present when
    * agents is empty).

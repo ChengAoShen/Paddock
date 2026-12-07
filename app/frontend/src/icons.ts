@@ -27,7 +27,7 @@ export const iconMap: Record<string, string> = {
   "arrow.down.circle": "download_for_offline", "arrow.up": "arrow_upward", "arrow.right": "arrow_forward",
   paperclip: "attach_file", link: "link", qrcode: "qr_code", stop: "stop", play: "play_arrow", pause: "pause",
   wrench: "build", lock: "lock", bell: "notifications", moon: "dark_mode", globe: "language", eye: "visibility",
-  more: "more_horiz", pin: "keep", open: "open_in_new", download: "download",
+  more: "more_horiz", pin: "keep", open: "open_in_new", download: "download", filter: "filter_list",
   // Navigation
   "chevron.left": "chevron_left", "chevron.right": "chevron_right", "chevron.down": "keyboard_arrow_down", "chevron.up": "keyboard_arrow_up",
   back: "chevron_left", forward: "chevron_right",
@@ -39,4 +39,8 @@ export const iconMap: Record<string, string> = {
   clock: "schedule", schedule: "schedule", bolt: "bolt", trigger: "bolt", watch: "visibility",
   // Content
   brain: "psychology", doc: "description", image: "image", code: "code", folder: "folder", sparkle: "stars_2",
+  // Conversations and Split (treeops.tsx, split.tsx)
+  split: "arrow_split", cut: "content_cut", export: "ios_share", archive: "archive", unarchive: "unarchive",
+  attach: "subdirectory_arrow_right", move: "drive_file_move", rename: "edit", rejoin: "call_merge", drag: "drag_indicator",
+  result: "task_alt", suggest: "lightbulb", quote: "format_quote", expand: "unfold_more", collapse: "unfold_less", import: "download",
 };

@@ -111,3 +111,9 @@
 .hc-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .hc-task { margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--hairline); color: var(--text2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .dd.nm-dd { width: 100%; justify-content: space-between; }
+
+/* The emphasized, unfilled action (the window's only filled accent button
+   is the top bar's 启动 Agent) */
+.btn.go { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 55%, transparent); font-weight: 600; }
+.btn.go:disabled { color: var(--text3); border-color: var(--btn-border); }
+

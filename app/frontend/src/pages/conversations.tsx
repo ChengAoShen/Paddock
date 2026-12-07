@@ -295,7 +295,7 @@ function ImportDialog({ w, onClose, onDone }: { w: Workspace; onClose: () => voi
       {list && list.length > 1 && <button class="btn ghost" onClick={() => setPick(pick.size === list.length ? new Set() : new Set(list.map((c) => c.id)))}>
         {pick.size === list.length ? tr("Select none") : tr("Select all")}</button>}
       <span class="spacer" />
-      <button class="btn primary" disabled={busy || !pick.size} onClick={go}>{pick.size ? tr("Import {0}", pick.size) : tr("Import")}</button>
+      <button class="btn go" disabled={busy || !pick.size} onClick={go}>{pick.size ? tr("Import {0}", pick.size) : tr("Import")}</button>
     </>}>
     {list === undefined ? <div class="faint small nm-p">{tr("Looking for conversations…")}</div>
       : list.length === 0 && !err ? <Empty title={tr("Nothing new to import")}>{tr("Every conversation found is already here.")}</Empty>

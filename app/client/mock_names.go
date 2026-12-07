@@ -159,6 +159,7 @@ func (m *Mock) nameAgentsLocked() {
 	if changed {
 		m.syncSubNamesLocked()
 	}
+	m.splitsLocked() // the sample's splits (mock_split.go) mark their split edges
 }
 
 // syncSubNamesLocked keeps the folded sub-agent cards' names in step.

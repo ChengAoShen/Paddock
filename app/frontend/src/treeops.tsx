@@ -48,22 +48,12 @@ function failText(e: unknown) {
   return /not supported/i.test(s) ? t("This data source can't do that yet: the Hub's endpoint is coming.") : s;
 }
 
-// Small glyphs the menu needs, drawn like ui.tsx's line icons.
-const glyphs: Record<string, string> = {
-  ellipsis: `<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>`,
-  scissors: `<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8.2 8.4 20 17M8.2 15.6 20 7"/>`,
-  export: `<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>`,
-  archive: `<rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v10A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-10M10 12.5h4"/>`,
-  unarchive: `<rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v10A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-10M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>`,
-  trash: `<path d="M4 6.5h16M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13M10 10.5v6M14 10.5v6"/>`,
-  attach: `<path d="M6 4v8a4 4 0 0 0 4 4h8"/><path d="M14.5 12.5 18 16l-3.5 3.5"/>`,
-  pencil: `<path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M14 8l3 3"/>`,
-  import: `<path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/>`,
-};
+// The menu's icons are Material Symbols through the icon map (icons.ts);
+// Glyph keeps the names this file used before.
+const glyphAlias: Record<string, string> = { ellipsis: "more", scissors: "cut", pencil: "rename" };
 
 export function Glyph({ name, size = 14 }: { name: string; size?: number }) {
-  if (!glyphs[name]) return <Icon name={name} size={size} />;
-  return <svg class="ico" width={size} height={size} viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: glyphs[name] }} />;
+  return <Icon name={glyphAlias[name] ?? name} size={size} />;
 }
 
 // ── The menu ───────────────────────────────────────────────
@@ -191,7 +181,7 @@ function Dialogs({ a, w, step, onClose }: { a: TreeNode; w?: Workspace; step: St
   if (step === "rename") return <RenameDialog a={a} w={w} onClose={onClose} />;
   if (step === "export") return <ExportDialog a={a} name={name} below={below} onClose={onClose} />;
   if (step === "archive") return <Modal title={t("Archive")} onClose={onClose}
-    foot={<>{cancel}<span class="spacer" /><button class="btn primary" disabled={busy} onClick={() => run(() => Paddock.archiveConversation(a.id, true))}>{t("Archive")}</button></>}>
+    foot={<>{cancel}<span class="spacer" /><button class="btn go" disabled={busy} onClick={() => run(() => Paddock.archiveConversation(a.id, true))}>{t("Archive")}</button></>}>
     <p class="nm-p">{t("Archive {0}?", what)}</p>
     <p class="nm-p muted">{t("Archived conversations leave the board and the sidebar but stay searchable in Conversations, where you can restore them.")}</p>
     {errLine}
@@ -199,7 +189,7 @@ function Dialogs({ a, w, step, onClose }: { a: TreeNode; w?: Workspace; step: St
   // delete
   const open = r.parts[0] === "session" && ids.includes(r.parts[1] ?? "");
   return <Modal title={t("Delete")} onClose={onClose}
-    foot={<>{cancel}<span class="spacer" /><button class="btn primary nm-danger" disabled={busy} onClick={() => run(() => Paddock.deleteConversation(a.id), () => open && navigate("/sessions", true))}>{t("Delete")}</button></>}>
+    foot={<>{cancel}<span class="spacer" /><button class="btn go nm-danger" disabled={busy} onClick={() => run(() => Paddock.deleteConversation(a.id), () => open && navigate("/sessions", true))}>{t("Delete")}</button></>}>
     <p class="nm-p">{t("Delete {0}?", what)}</p>
     <p class="nm-p muted">{t("Their attachments, deliverables and checkpoint references are deleted with them. This cannot be undone; archive keeps them instead.")}</p>
     {errLine}
@@ -217,7 +207,7 @@ function ProjectPick({ w, value, cur, onPick }: { w?: Workspace; value: string; 
 function SplitDialog({ w, what, cur, busy, err, cancel, onClose, go }: DialogProps & { cur: string }) {
   const [p, setP] = useState(cur);
   return <Modal title={t("Split out as its own tree")} onClose={onClose} width={480}
-    foot={<>{cancel}<span class="spacer" /><button class="btn primary" disabled={busy} onClick={() => go(p)}>{t("Split out")}</button></>}>
+    foot={<>{cancel}<span class="spacer" /><button class="btn go" disabled={busy} onClick={() => go(p)}>{t("Split out")}</button></>}>
     <p class="nm-p">{t("{0} becomes an independent tree. The conversations don't change; a “Split out →” link stays at the old place.", what)}</p>
     <div class="label nm-label">{t("Into project")}</div>
     <ProjectPick w={w} value={p} cur={cur} onPick={setP} />
@@ -228,7 +218,7 @@ function SplitDialog({ w, what, cur, busy, err, cancel, onClose, go }: DialogPro
 function MoveDialog({ a, w, what, cur, busy, err, cancel, onClose, go }: DialogProps & { cur: string }) {
   const [p, setP] = useState("");
   return <Modal title={t("Move to project")} onClose={onClose} width={480}
-    foot={<>{cancel}<span class="spacer" /><button class="btn primary" disabled={busy || !p || p === cur} onClick={() => go(p)}>{t("Move")}</button></>}>
+    foot={<>{cancel}<span class="spacer" /><button class="btn go" disabled={busy || !p || p === cur} onClick={() => go(p)}>{t("Move")}</button></>}>
     <p class="nm-p">{t("Move {0} to:", what)}</p>
     <ProjectPick w={w} value={p} cur={cur} onPick={setP} />
     {up(a) && <p class="nm-p muted small">{t("It is not a tree's root, so it is split out into its own tree first; a link stays at the old place.")}</p>}
@@ -249,7 +239,7 @@ function AttachDialog({ a, w, exclude, what, busy, err, cancel, onClose, go }: D
   };
   for (const pr of w?.projects ?? []) agents.filter((x) => !up(x) && w?.tasks.find((tk) => tk.id === x.task_id)?.project_id === pr.id).forEach((x) => walk(x, 0, pr.id));
   return <Modal title={t("Attach under…")} onClose={onClose} width={480}
-    foot={<>{cancel}<span class="spacer" /><button class="btn primary" disabled={busy || !p || p === up(a)} onClick={() => go(p)}>{t("Attach here")}</button></>}>
+    foot={<>{cancel}<span class="spacer" /><button class="btn go" disabled={busy || !p || p === up(a)} onClick={() => go(p)}>{t("Attach here")}</button></>}>
     <p class="nm-p">{t("Hang {0} under another conversation. Only the link changes; it joins that tree.", what)}</p>
     <Dropdown value={p} placeholder={t("Find a conversation")} options={options} onChange={(v) => setP(v as string)} class="nm-dd" />
     {err}
@@ -318,10 +308,10 @@ function ExportDialog({ a, name, below, onClose }: { a: TreeNode; name: string; 
       <span class="spacer" />
       {format !== "link" ? <>
         <button class="btn" disabled={!preview} onClick={async () => { await copyText(preview!.text); setMsg(t("Copied")); }}>{t("Copy")}</button>
-        <button class="btn primary" disabled={busy || !preview} onClick={save}>{isPhone() ? t("Save…") : t("Save as…")}</button>
+        <button class="btn go" disabled={busy || !preview} onClick={save}>{isPhone() ? t("Save…") : t("Save as…")}</button>
       </> : link
-        ? <button class="btn primary" onClick={async () => { await copyText(link); setMsg(t("Copied")); }}>{t("Copy link")}</button>
-        : <button class="btn primary" disabled={busy} onClick={makeLink}>{t("Create link")}</button>}
+        ? <button class="btn go" onClick={async () => { await copyText(link); setMsg(t("Copied")); }}>{t("Copy link")}</button>
+        : <button class="btn go" disabled={busy} onClick={makeLink}>{t("Create link")}</button>}
     </>}>
     <div class="row wrap nm-exrow">
       <Seg value={format} onChange={setFormat} options={[["markdown", "Markdown"], ["json", "JSON"], ["link", t("Share link")]]} />
@@ -437,7 +427,7 @@ function RenameDialog({ a, w, onClose }: { a: TreeNode; w?: Workspace; onClose: 
     try { await Paddock.renameAgent(a.id, n); onClose(); } catch (e) { setErr(failText(e)); setBusy(false); }
   };
   return <Modal title={t("Rename")} onClose={onClose} width={400}
-    foot={<><button class="btn" onClick={onClose}>{t("Cancel")}</button><span class="spacer" /><button class="btn primary" disabled={busy || !v.trim()} onClick={go}>{t("Rename")}</button></>}>
+    foot={<><button class="btn" onClick={onClose}>{t("Cancel")}</button><span class="spacer" /><button class="btn go" disabled={busy || !v.trim()} onClick={go}>{t("Rename")}</button></>}>
     <input class="input" autoFocus maxLength={32} value={v} placeholder={t("What it does, e.g. Backend, Tests, Code review")}
       onFocus={(e) => (e.target as HTMLInputElement).select()} onInput={(e) => setV((e.target as HTMLInputElement).value)}
       onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") go(); else if (e.key === "Escape") onClose(); }} />
