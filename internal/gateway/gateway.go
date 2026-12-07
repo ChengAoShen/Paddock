@@ -31,6 +31,7 @@ type Gateway struct {
 	cfg         *config.Config
 	providers   []providers.Provider
 	byID        map[string]providers.Provider
+	gmu         sync.RWMutex // guards groups, which settings change at run time
 	groups      map[string]config.Group
 	strategy    map[string]string // provider id -> its accounts' strategy
 	log         *slog.Logger
@@ -161,6 +162,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 		if gr.Strategy != "" && !validStrategy(gr.Strategy) {
 			errs = append(errs, fmt.Errorf("group %s: unknown strategy %q", gr.ID, gr.Strategy))
 		}
+		if t := gr.Tiers; t != nil && tierDefault(t) == "" && len(gr.Models) == 0 {
+			errs = append(errs, fmt.Errorf("group %s: tiers name no model", gr.ID))
+		}
 		g.groups[gr.ID] = gr
 	}
 	return g, errs
@@ -215,9 +219,13 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 		return g.resolve(ctx, a, depth+1)
 	}
 	if id, ok := strings.CutPrefix(model, "group/"); ok {
+		gr, _ := g.group(id)
 		var out []Target
-		for _, ref := range g.groups[id].Models {
+		for _, ref := range gr.Models {
 			out = append(out, g.resolve(ctx, ref, depth+1)...)
+		}
+		if len(gr.Models) == 0 && gr.Tiers != nil {
+			out = g.resolve(ctx, tierDefault(gr.Tiers), depth+1)
 		}
 		return out
 	}
@@ -249,6 +257,10 @@ type inbound struct {
 	stream  bool
 	session string
 	stick   string // session stickiness key, "" when off
+	// via is what the request is routed as when it differs from model: a
+	// difficulty-routed group's chosen tier ref.
+	via                      string
+	tier, tierWhy, tierGroup string
 	// geminiArray: a Gemini stream asked without alt=sse, answered as a
 	// JSON array of one response.
 	geminiArray bool
@@ -302,7 +314,8 @@ func (g *Gateway) serve(f providers.Format) http.HandlerFunc {
 // dispatch routes a parsed request, passing Claude sign-ins through when
 // no provider serves the model.
 func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) {
-	targets := g.Resolve(r.Context(), in.model)
+	g.pickTier(in)
+	targets := g.Resolve(r.Context(), in.routeAs())
 	if len(targets) == 0 {
 		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
 			start := time.Now()
@@ -353,7 +366,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 		}
 	}
-	ordered := pool.OrderBy(g.strategyFor(in.model), seats, time.Now(), g.turn(in.model))
+	ordered := pool.OrderBy(g.strategyFor(in.routeAs()), seats, time.Now(), g.turn(in.routeAs()))
 	if in.stick != "" {
 		ordered = g.sticky.first(in.stick, ordered)
 	}
@@ -361,9 +374,12 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	lacking := map[int]bool{} // targets whose provider lacks the model
 	var last *attemptErr
 	start := time.Now()
-	entry := RouteEntry{Time: start, Model: in.model, Session: in.session}
+	entry := RouteEntry{Time: start, Model: in.model, Session: in.session, Tier: in.tier, TierReason: in.tierWhy}
 	if strings.HasPrefix(in.model, "group/") {
 		entry.Group = strings.TrimPrefix(in.model, "group/")
+	}
+	if in.tierGroup != "" {
+		entry.Group = in.tierGroup
 	}
 	tried := 0
 	defer func() {
@@ -403,7 +419,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			case i == 0 && in.stick != "":
 				entry.Reason = "session sticky (prompt cache)"
 			case i == 0:
-				entry.Reason = "first by " + g.strategyFor(in.model)
+				entry.Reason = "first by " + g.strategyFor(in.routeAs())
 			default:
 				entry.Reason = "earlier accounts resting or lacking the model"
 			}
@@ -921,8 +937,8 @@ func (g *Gateway) listModels(w http.ResponseWriter, r *http.Request) {
 			data = append(data, entry{p.ID() + "/" + m, "model", p.ID()})
 		}
 	}
-	for id := range g.groups {
-		data = append(data, entry{"group/" + id, "model", "paddock"})
+	for _, gr := range g.groupList() {
+		data = append(data, entry{"group/" + gr.ID, "model", "paddock"})
 	}
 	sort.Slice(data, func(i, j int) bool { return data[i].ID < data[j].ID })
 	w.Header().Set("Content-Type", "application/json")
@@ -986,10 +1002,7 @@ func (g *Gateway) Snapshot() Status {
 		s.Providers = append(s.Providers, ps)
 	}
 	s.CostCNY = g.prices.CNY(s.CostUSD)
-	for _, gr := range g.groups {
-		s.Groups = append(s.Groups, gr)
-	}
-	sort.Slice(s.Groups, func(i, j int) bool { return s.Groups[i].ID < s.Groups[j].ID })
+	s.Groups = g.groupList()
 	if g.mask != nil {
 		rec := g.mask.Record()
 		s.Masking = &rec

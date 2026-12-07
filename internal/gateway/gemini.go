@@ -74,8 +74,8 @@ func (g *Gateway) listGeminiModels(w http.ResponseWriter, r *http.Request) {
 			out = append(out, entry{"models/" + p.ID() + "/" + m, m, methods})
 		}
 	}
-	for id := range g.groups {
-		out = append(out, entry{"models/group/" + id, "group/" + id, methods})
+	for _, gr := range g.groupList() {
+		out = append(out, entry{"models/group/" + gr.ID, "group/" + gr.ID, methods})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	w.Header().Set("Content-Type", "application/json")

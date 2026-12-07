@@ -121,6 +121,9 @@ type gwRoute struct {
 	Status   int       `json:"status"`
 	Latency  int       `json:"latency_ms"`
 	Session  string    `json:"session"`
+	// Tier is a difficulty-routed group's choice: light, standard, heavy.
+	Tier       string `json:"tier"`
+	TierReason string `json:"tier_reason"`
 }
 
 // Routes fetches the gateway's recent requests, newest first; nil from a
@@ -165,7 +168,7 @@ func routeEntries(l []gwRoute) []RouteEntry {
 			model += " → " + r.Upstream
 		}
 		out = append(out, RouteEntry{Time: r.Time, Model: model, Group: r.Group, Account: acct, Icon: IconFor(r.Provider, r.Upstream),
-			Reason: r.Reason, Status: r.Status, Latency: r.Latency})
+			Reason: r.Reason, Status: r.Status, Latency: r.Latency, Tier: r.Tier, TierReason: r.TierReason})
 	}
 	return out
 }

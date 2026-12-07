@@ -322,6 +322,16 @@ func (p *Paddock) SetFailover(ctx context.Context, mode string) error {
 	return o.SetFailover(ctx, mode)
 }
 
+// SetTiers makes a gateway group route by difficulty: light, standard
+// and heavy refs; nil or empty tiers turn it off.
+func (p *Paddock) SetTiers(ctx context.Context, group string, tiers *client.Tiers) error {
+	o, ok := p.source().(client.TiersSetter)
+	if !ok {
+		return client.ErrUnsupported
+	}
+	return o.SetTiers(ctx, group, tiers)
+}
+
 // AgentSetup says how an agent program is set up; SetUpAgent sets it up
 // for the pool (with a model) or direct to its own subscription.
 func (p *Paddock) AgentSetup(ctx context.Context, agent string) (*client.AgentSetup, error) {

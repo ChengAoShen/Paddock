@@ -25,6 +25,10 @@ func TestAccountSwitches(t *testing.T) {
 	if len(out) != 4 || out[2].Kind != "notice" || !strings.Contains(out[2].Text, "a@x → codex · b@x") || !strings.Contains(out[2].Text, "failover") {
 		t.Fatalf("items %+v", out)
 	}
+	routes[0].Tier = "heavy"
+	if acct, out2 := accountSwitches(routes, "s1", items); acct != "codex · b@x · Heavy tier" || len(out2) != len(out) {
+		t.Fatalf("tiered account %q", acct)
+	}
 	if acct, out := accountSwitches(routes, "s9", items); acct != "" || len(out) != 3 {
 		t.Fatalf("unknown session: %q %d", acct, len(out))
 	}

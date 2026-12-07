@@ -220,13 +220,20 @@ func seed(now time.Time) *mockState {
 		{ID: "cheap", Strategy: "pace", Models: []string{"deepseek/deepseek-v3.2", "minimax/MiniMax-M2", "hunyuan/hunyuan-t1", "ollama/qwen3-coder:30b"}},
 		{ID: "vision", Strategy: "order", Models: []string{"codex/gpt-5.1", "claude/claude-sonnet-4.5", "zhipu-coding/glm-4.5v"}},
 		{ID: "long-context", Strategy: "usage", Models: []string{"claude/claude-sonnet-4.5", "kimi-code/kimi-k2-thinking", "deepseek/deepseek-v3.2"}},
+		{ID: "auto", Models: []string{}, Tiers: &Tiers{Light: "group/cheap", Standard: "group/coding", Heavy: "claude/claude-opus-4.5"}},
 	}
 	route := func(t time.Duration, model, group, acct, icon, why string, status, lat int) RouteEntry {
 		return RouteEntry{Time: ago(t), Model: model, Group: group, Account: acct, Icon: icon, Reason: why, Status: status, Latency: lat}
 	}
+	tiered := func(r RouteEntry, tier, why string) RouteEntry {
+		r.Tier, r.TierReason = tier, why
+		return r
+	}
 	sec := time.Second
 	w.RouteLog = []RouteEntry{
 		route(4*sec, "group/coding", "coding", "ChatGPT Pro", "openai", "smart: 5h window resets soonest (97 min)", 200, 1840),
+		tiered(route(7*sec, "group/auto → claude-opus-4.5", "auto", "Claude Max", "claude", "first by smart", 200, 2650), "heavy", `effort high, "refactor"`),
+		tiered(route(12*sec, "group/auto → deepseek-v3.2", "auto", "DeepSeek API", "deepseek", "first by pace", 200, 640), "light", "background request (extract a 2-3 word title)"),
 		route(9*sec, "claude-opus-4.5", "", "Claude Max", "claude", "direct: Claude Code on its own subscription", 200, 2310),
 		route(16*sec, "group/cheap", "cheap", "DeepSeek API", "deepseek", "pace: most allowance per hour", 200, 920),
 		route(31*sec, "group/coding", "coding", "GLM Coding Plan", "zhipu", "session sticky (prompt cache)", 200, 1460),

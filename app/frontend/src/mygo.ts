@@ -277,6 +277,7 @@ export interface Group {
   id: string;
   strategy: string;
   models: string[];
+  tiers?: Tiers;
 }
 
 export interface HandoffInput {
@@ -655,6 +656,8 @@ export interface RouteEntry {
   reason: string;
   status: number;
   latency_ms: number;
+  tier?: string;
+  tier_reason?: string;
 }
 
 /** RouteInfo is what the page tells the shell about the page shown. */
@@ -855,6 +858,13 @@ export interface TeamMessage {
   from_device?: string;
   to_device?: string;
   cross_machine?: boolean;
+}
+
+export interface Tiers {
+  light?: string;
+  standard?: string;
+  heavy?: string;
+  heavy_tokens?: number;
 }
 
 export interface ToolCall {
@@ -1147,6 +1157,11 @@ export const Paddock = {
    * machine's gateway and agentd ("live").
    */
   setSource: bind<[string], void>("Paddock.SetSource", (kind: string) => [kind]),
+  /**
+   * SetTiers makes a gateway group route by difficulty: light, standard
+   * and heavy refs; nil or empty tiers turn it off.
+   */
+  setTiers: bind<[string, Tiers | null], void>("Paddock.SetTiers", (group: string, tiers: Tiers | null) => [group, tiers]),
   setUpAgent: bind<[string, string, string], AgentSetup | null>("Paddock.SetUpAgent", (agent: string, mode: string, model: string) => [agent, mode, model]),
   /**
    * SetView switches a session between conversation mode ("conversation")

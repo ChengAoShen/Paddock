@@ -329,6 +329,18 @@ type Group struct {
 	ID       string   `json:"id"`
 	Strategy string   `json:"strategy"`
 	Models   []string `json:"models"`
+	// Tiers make the group route by difficulty (internal/config.Tiers).
+	Tiers *Tiers `json:"tiers,omitempty"`
+}
+
+// Tiers are a difficulty-routed group's refs per tier ("group/<id>" or
+// "provider/model"); HeavyTokens is the context size that alone counts
+// as heavy (0: the gateway's default).
+type Tiers struct {
+	Light       string `json:"light,omitempty"`
+	Standard    string `json:"standard,omitempty"`
+	Heavy       string `json:"heavy,omitempty"`
+	HeavyTokens int    `json:"heavy_tokens,omitempty"`
 }
 
 // RouteEntry is one routing decision of the gateway.
@@ -341,6 +353,10 @@ type RouteEntry struct {
 	Reason  string    `json:"reason"`
 	Status  int       `json:"status"`
 	Latency int       `json:"latency_ms"`
+	// Tier is the difficulty a tiered group scored the request (light,
+	// standard, heavy), with why.
+	Tier       string `json:"tier,omitempty"`
+	TierReason string `json:"tier_reason,omitempty"`
 }
 
 // Program is an agent program on a device.

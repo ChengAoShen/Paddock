@@ -77,6 +77,9 @@ export const zhPages: Record<string, string> = {
   "Smart": "智能", "Pace quotas": "均匀消耗额度", "Failover": "故障转移", "Round robin": "轮询", "Cheapest first": "最便宜优先",
   "Recent requests": "最近的请求", "No routing log": "没有路由日志", "Requests show here as agents use the gateway.": "Agent 经过网关的请求会显示在这里。",
   "Time": "时间", "Model": "模型", "Account": "账号", "Why": "原因", "Status": "状态", "Latency": "延迟",
+  "Light tier": "轻量档", "Standard tier": "标准档", "Heavy tier": "重度档", "By difficulty": "按难度", "Route by difficulty": "按难度路由", "Difficulty group": "难度分组",
+  "Fall back": "回退",
+  "Each request to this group is scored light, standard or heavy (prompt size, context, effort, tools, keywords) and sent to that tier.": "发往该分组的每个请求按难度评为轻量、标准或重度（提示长度、上下文、推理强度、工具、关键词），再发往对应档位。",
 
   // New task
   "Each member works in its own git worktree; the lead coordinates through the team bus.": "每个成员在自己的 git worktree 里工作；主控通过团队总线协调。",

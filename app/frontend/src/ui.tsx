@@ -120,7 +120,8 @@ export function Diff({ text, max }: { text: string; max?: number }) {
 
 /** ModelPicker chooses a model the gateway serves, or a group, with the
  *  vendor's logo. */
-export function ModelPicker({ value, models, onChange, width = 220 }: { value: string; models: ModelInfo[]; onChange: (v: string) => void; width?: number }) {
+export function ModelPicker({ value, models, onChange, width = 220, none }: { value: string; models: ModelInfo[]; onChange: (v: string) => void; width?: number; none?: string }) {
+  const noneLabel = none ?? t("Agent's own default");
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const cur = models.find((m) => m.id === value);
@@ -128,7 +129,7 @@ export function ModelPicker({ value, models, onChange, width = 220 }: { value: s
   return <div style={{ position: "relative", width }}>
     <button class="input row" style={{ textAlign: "left", gap: 6 }} onClick={() => setOpen(!open)}>
       {value.startsWith("group/") ? <Icon name="arrow.triangle.branch" size={13} /> : <Logo icon={cur?.icon} name={value} size={14} />}
-      <span class="mono nowrap grow" style={{ fontSize: 12 }}>{value || t("Agent's own default")}</span>
+      <span class="mono nowrap grow" style={{ fontSize: 12 }}>{value || noneLabel}</span>
       <Icon name="chevron.down" size={11} />
     </button>
     {open && <>
@@ -136,7 +137,7 @@ export function ModelPicker({ value, models, onChange, width = 220 }: { value: s
       <div class="card" style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, width: Math.max(width, 260), zIndex: 31, padding: 4, boxShadow: "0 8px 30px rgba(0,0,0,.14)" }}>
         <input class="input" autoFocus placeholder={t("Search models")} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} style={{ marginBottom: 4 }} />
         <div style={{ maxHeight: 260, overflow: "auto" }}>
-          <div class="row small" style={{ padding: "5px 8px", borderRadius: 6 }} onClick={() => { onChange(""); setOpen(false); }}><span class="faint">{t("Agent's own default")}</span></div>
+          <div class="row small" style={{ padding: "5px 8px", borderRadius: 6 }} onClick={() => { onChange(""); setOpen(false); }}><span class="faint">{noneLabel}</span></div>
           {list.map((m) => <div key={m.id} class="row small" style={{ padding: "5px 8px", borderRadius: 6, background: m.id === value ? "var(--selected)" : undefined }}
             onClick={() => { onChange(m.id); setOpen(false); setQ(""); }}>
             {m.group ? <Icon name="arrow.triangle.branch" size={13} /> : <Logo icon={m.icon} name={m.id} size={14} />}

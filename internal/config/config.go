@@ -155,6 +155,36 @@ type Group struct {
 	//   pace   the most allowance left per hour until its reset first, so
 	//          every window lasts until it renews
 	Strategy string `json:"strategy,omitempty"`
+	// Tiers make the group route by difficulty (按难度路由): each request
+	// is scored light, standard or heavy and sent to that tier's ref.
+	// Models, when set, serve a tier left empty.
+	Tiers *Tiers `json:"tiers,omitempty"`
+}
+
+// Tiers are a difficulty-routed group's destinations, each a ref
+// ("group/<id>" or "provider/model"); an empty tier falls back to the
+// group's Models, else to standard.
+type Tiers struct {
+	Light    string `json:"light,omitempty"`
+	Standard string `json:"standard,omitempty"`
+	Heavy    string `json:"heavy,omitempty"`
+	// HeavyTokens is the context size (approximate tokens) that alone
+	// makes a request heavy; default 60000.
+	HeavyTokens int `json:"heavy_tokens,omitempty"`
+}
+
+// Ref is the ref for tier "light", "standard" or "heavy".
+func (t *Tiers) Ref(tier string) string {
+	if t == nil {
+		return ""
+	}
+	switch tier {
+	case "light":
+		return t.Light
+	case "heavy":
+		return t.Heavy
+	}
+	return t.Standard
 }
 
 // Home is Paddock's config directory.

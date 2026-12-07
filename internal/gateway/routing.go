@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"paddock/internal/config"
 	"paddock/internal/pool"
 	"paddock/internal/pricing"
 	"paddock/internal/providers"
@@ -34,8 +35,8 @@ func (g *Gateway) strategyFor(model string) string {
 		model = a
 	}
 	if id, ok := strings.CutPrefix(model, "group/"); ok {
-		if s := g.groups[id].Strategy; s != "" {
-			return s
+		if gr, _ := g.group(id); gr.Strategy != "" {
+			return gr.Strategy
 		}
 		return pool.Smart
 	}
@@ -173,4 +174,35 @@ func (g *Gateway) charge(t Target, a *providers.Account, u translate.Usage) {
 		CacheWrite: int64(u.CacheCreationInputTokens),
 		CostUSD:    usd,
 	})
+}
+
+// ---- groups ----
+
+// group is the routing group id.
+func (g *Gateway) group(id string) (config.Group, bool) {
+	g.gmu.RLock()
+	defer g.gmu.RUnlock()
+	gr, ok := g.groups[id]
+	return gr, ok
+}
+
+// groupList is every group, by id.
+func (g *Gateway) groupList() []config.Group {
+	g.gmu.RLock()
+	out := make([]config.Group, 0, len(g.groups))
+	for _, gr := range g.groups {
+		out = append(out, gr)
+	}
+	g.gmu.RUnlock()
+	slices.SortFunc(out, func(a, b config.Group) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+// routeAs is the model the request is routed as: the chosen tier's ref
+// for a difficulty-routed group, else the model asked for.
+func (in *inbound) routeAs() string {
+	if in.via != "" {
+		return in.via
+	}
+	return in.model
 }

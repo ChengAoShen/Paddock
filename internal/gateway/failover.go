@@ -34,14 +34,26 @@ func (g *Gateway) globalFailover() string {
 // keeps changes in memory only.
 var SettingsPath = config.Path
 
-// putSettings changes settings at run time: {"failover": "on"|"quota"|"off"}.
-// The key is written into gateway.json, the rest of the file kept as is.
+// putSettings changes settings at run time, written into gateway.json with
+// the rest of the file kept as is:
+//
+//	{"failover": "on"|"quota"|"off"}
+//	{"group": "auto", "tiers": {"light": ref, "standard": ref, "heavy": ref}}
+//
+// tiers make a group difficulty-routed (made when missing); null or empty
+// tiers turn that off, and drop a group left with no models.
 func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Failover string `json:"failover"`
+		Failover string        `json:"failover"`
+		Group    string        `json:"group"`
+		Tiers    *config.Tiers `json:"tiers"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.Group != "" {
+		g.putTiers(w, req.Group, req.Tiers)
 		return
 	}
 	switch req.Failover {
@@ -59,6 +71,70 @@ func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 	g.failoverAll.Store(req.Failover)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"failover": req.Failover})
+}
+
+// putTiers sets or clears a group's difficulty tiers.
+func (g *Gateway) putTiers(w http.ResponseWriter, id string, t *config.Tiers) {
+	if strings.ContainsAny(id, "/ ") {
+		http.Error(w, "bad group id", http.StatusBadRequest)
+		return
+	}
+	if t != nil {
+		t.Light, t.Standard, t.Heavy = strings.TrimSpace(t.Light), strings.TrimSpace(t.Standard), strings.TrimSpace(t.Heavy)
+		if tierDefault(t) == "" {
+			t = nil
+		}
+	}
+	for _, ref := range []string{t.Ref(TierLight), t.Ref(TierStandard), t.Ref(TierHeavy)} {
+		if ref == "group/"+id {
+			http.Error(w, "a tier cannot name its own group", http.StatusBadRequest)
+			return
+		}
+	}
+	// set applies the change to one list of groups.
+	set := func(groups []config.Group) []config.Group {
+		for i, gr := range groups {
+			if gr.ID != id {
+				continue
+			}
+			if gr.Tiers = t; t == nil && len(gr.Models) == 0 {
+				return append(groups[:i:i], groups[i+1:]...)
+			}
+			groups[i] = gr
+			return groups
+		}
+		if t != nil {
+			groups = append(groups, config.Group{ID: id, Models: []string{}, Tiers: t})
+		}
+		return groups
+	}
+	if p := SettingsPath(); p != "" {
+		var file struct {
+			Groups []config.Group `json:"groups"`
+		}
+		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+			if err := json.Unmarshal(b, &file); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		if err := setJSONKey(p, "groups", set(file.Groups)); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	g.gmu.Lock()
+	cur := make([]config.Group, 0, len(g.groups))
+	for _, gr := range g.groups {
+		cur = append(cur, gr)
+	}
+	g.groups = map[string]config.Group{}
+	for _, gr := range set(cur) {
+		g.groups[gr.ID] = gr
+	}
+	g.gmu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"group": id, "tiers": t})
 }
 
 // setJSONKey sets one top-level key of a JSON object file (made when

@@ -39,5 +39,12 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 		at, _ := slices.BinarySearchFunc(items, n.Time, func(it Item, t time.Time) int { return it.Time.Compare(t) })
 		items = slices.Insert(items, at, n)
 	}
-	return label(mine[len(mine)-1]), items
+	last := mine[len(mine)-1]
+	if tier := tierLabel[last.Tier]; tier != "" {
+		return label(last) + " · " + zh(tier), items
+	}
+	return label(last), items
 }
+
+// tierLabel names a difficulty tier for the session's account line.
+var tierLabel = map[string]string{"light": "Light tier", "standard": "Standard tier", "heavy": "Heavy tier"}

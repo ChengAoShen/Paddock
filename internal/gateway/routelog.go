@@ -20,6 +20,10 @@ type RouteEntry struct {
 	Status   int       `json:"status"`
 	Latency  int       `json:"latency_ms"` // to the first byte of the answer
 	Session  string    `json:"session,omitempty"`
+	// Tier is the difficulty a tiered group scored the request
+	// (light, standard, heavy); TierReason says why.
+	Tier       string `json:"tier,omitempty"`
+	TierReason string `json:"tier_reason,omitempty"`
 }
 
 // routeLog keeps the last requests, newest first.
