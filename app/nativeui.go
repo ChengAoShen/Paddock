@@ -95,6 +95,15 @@ func (nuiBackend) OpenMachineShell(node, label string) error {
 	return nil
 }
 
+// OpenShell opens a shell in the session's worktree.
+func (nuiBackend) OpenShell(sessionID string) error {
+	if shell.onTerminal == nil || desktop == nil {
+		return errNoTerminal
+	}
+	mygo.RunOnMain(func() { _ = shell.OpenShell(sessionID) })
+	return nil
+}
+
 func (nuiBackend) CheckShellUpdate() error { return shell.CheckShellUpdate() }
 
 func (nuiBackend) ShowAppMenu(x, y int) { shell.ShowAppMenu(x, y) }
@@ -102,10 +111,11 @@ func (nuiBackend) ShowAppMenu(x, y int) { shell.ShowAppMenu(x, y) }
 func (nuiBackend) FileURL(ref string) string { return fileURL(ref) }
 
 var (
-	_ nui.Terminals    = nuiBackend{}
-	_ nui.ShellUpdates = nuiBackend{}
-	_ nui.AppMenu      = nuiBackend{}
-	_ nui.FileURLs     = nuiBackend{}
+	_ nui.Terminals     = nuiBackend{}
+	_ nui.SessionShells = nuiBackend{}
+	_ nui.ShellUpdates  = nuiBackend{}
+	_ nui.AppMenu       = nuiBackend{}
+	_ nui.FileURLs      = nuiBackend{}
 )
 
 func toNui(s Settings) nui.Settings {

@@ -264,6 +264,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 	}
+	svc := c.Services()
 	b := nui.IconBtn(c, "more", nui.T("More"), 18)
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		if m.Item(nui.T("Fork")).Subtitle(nui.T("A new session from here, in its own worktree")).Chosen() {
@@ -330,11 +331,22 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		if m.Item(nui.T("Rename…")).Chosen() {
 			st.head.renaming, st.head.name = true, a.Name
 		}
-		if m.Item(nui.T("Export…")).Subtitle(nui.T("Copy the conversation as Markdown")).Chosen() {
-			exportMarkdown(c, p, a.ID)
-		}
-		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone {
+		m.Submenu(nui.T("Export…"), func(m *ui.Menu) {
+			if m.Item(nui.T("Copy as Markdown")).Chosen() {
+				exportMarkdown(p, a.ID, a.Name, svc, nil)
+			}
+			if fs, ok := p.App.Backend().(nui.FileSaver); ok {
+				if m.Item(nui.T("Save as a Markdown file…")).Chosen() {
+					exportMarkdown(p, a.ID, a.Name, svc, fs)
+				}
+			}
+		})
+		term, hasTerm := p.App.Backend().(nui.Terminals)
+		sh, hasShell := p.App.Backend().(nui.SessionShells)
+		if (hasTerm || hasShell) && !p.Phone {
 			m.Separator()
+		}
+		if hasTerm && !p.Phone {
 			if m.Item(nui.T("Terminal")).Subtitle(nui.T("Open the agent's own TUI in the terminal")).Chosen() {
 				was := "conversation"
 				if a.View == client.ViewTerminal {
@@ -342,14 +354,12 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 				setView(p, a.ID, "terminal", was, term)
 			}
-			if m.Item(nui.T("Open a shell")).Subtitle(nui.T("In the session's directory")).Chosen() {
-				id := a.ID
-				go func() {
-					if err := term.OpenTerminal(""); err != nil {
-						p.App.Update(func() { p.App.Toast(nui.ErrText(err)) })
-					}
-				}()
-				_ = id
+		}
+		if hasShell && !p.Phone {
+			if m.Item(nui.T("Open a shell here")).Subtitle(nui.T("In the session's worktree")).Chosen() {
+				if err := sh.OpenShell(a.ID); err != nil {
+					p.App.Toast(nui.ErrText(err))
+				}
 			}
 		}
 		if len(d.Team) > 1 {
@@ -369,10 +379,10 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	})
 }
 
-// exportMarkdown copies the conversation as Markdown.
-func exportMarkdown(c *ui.Context, p *nui.Page, id string) {
-	svc := c.Services()
-	var text string
+// exportMarkdown copies the conversation as Markdown, or saves it to a
+// file the person chooses when fs is given.
+func exportMarkdown(p *nui.Page, id, name string, svc ui.Services, fs nui.FileSaver) {
+	var text, saved string
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		cv, ok := s.(client.Conversations)
 		if !ok {
@@ -383,10 +393,22 @@ func exportMarkdown(c *ui.Context, p *nui.Page, id string) {
 			return err
 		}
 		text = r.Text
-		return nil
+		if fs != nil {
+			file := strings.TrimSpace(name)
+			if file == "" {
+				file = "conversation"
+			}
+			saved, err = fs.SaveFile(file+".md", []byte(text))
+		}
+		return err
 	}, func() {
-		svc.WriteClipboard(text)
-		p.App.Toast(nui.T("Copied"))
+		switch {
+		case fs == nil:
+			svc.WriteClipboard(text)
+			p.App.Toast(nui.T("Copied"))
+		case saved != "":
+			p.App.Toast(nui.T("Saved to {0}", saved))
+		}
 	})
 }
 

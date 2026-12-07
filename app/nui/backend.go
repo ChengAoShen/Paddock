@@ -117,6 +117,12 @@ type Terminals interface {
 	OpenMachineShell(node, label string) error
 }
 
+// SessionShells opens a shell in a session's worktree (desktop): a
+// terminal of the Hub's terminal service, else a local one.
+type SessionShells interface {
+	OpenShell(sessionID string) error
+}
+
 // ShellUpdates checks for a new version of the app itself (desktop).
 type ShellUpdates interface {
 	CheckShellUpdate() error
