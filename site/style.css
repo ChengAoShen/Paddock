@@ -172,3 +172,33 @@ footer a:hover { color: var(--text); }
   .ctas .dl-split { width: 100%; } .ctas .dl-split .dl-main { flex: 1; } .ctas .dl-split .dl-more { width: auto; flex: none; }
   .dl-menu { right: 0; min-width: 0; }
 }
+
+/* the agent network: machines in different places around the Hub,
+   packets flowing along the wires (tasks out, results back, approvals) */
+.panel.map { position: relative; aspect-ratio: 560 / 470; padding: 0; overflow: hidden;
+  background: radial-gradient(circle at 50% 46%, rgba(59,130,246,.07), transparent 60%), var(--bg1); }
+.panel.map::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size: 18px 18px;
+  mask-image: radial-gradient(circle at 50% 45%, #000 30%, transparent 75%); }
+.map .wires { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% * 420 / 470); }
+.map .wire { fill: none; stroke: rgba(255,255,255,.16); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.map .pk { filter: drop-shadow(0 0 4px currentColor); }
+.map .pk.task, .legend i.task { fill: #60a5fa; color: #60a5fa; background: #60a5fa; }
+.map .pk.result, .legend i.result { fill: var(--green); color: var(--green); background: var(--green); }
+.map .pk.ask, .legend i.ask { fill: #fbbf24; color: #fbbf24; background: #fbbf24; }
+.map .wlab { position: absolute; transform: translate(-50%, -50%); padding: 3px 7px; border-radius: 6px; background: #0e0e10; border: 1px solid var(--line);
+  font: 500 10.5px/1.2 ui-monospace, Menlo, monospace; color: var(--text2); white-space: nowrap; z-index: 1; }
+.map .nd { z-index: 2; position: absolute; transform: translate(-50%, -50%); min-width: 150px; padding: 10px 12px; border-radius: 12px; background: rgba(22,22,25,.92);
+  border: 1px solid var(--line); box-shadow: 0 10px 30px -12px rgba(0,0,0,.8); backdrop-filter: blur(6px); }
+.map .nd.hub { min-width: 178px; border-color: rgba(96,165,250,.45); box-shadow: 0 0 0 4px rgba(59,130,246,.08), 0 16px 40px -12px rgba(0,0,0,.9); }
+.map .nd .city { display: block; font-size: 10.5px; letter-spacing: .08em; color: #60a5fa; margin-bottom: 3px; }
+.map .nd b { display: block; font-size: 13.5px; font-weight: 600; }
+.map .nd small { display: block; font-size: 11px; color: var(--text3); margin-top: 1px; }
+.map .nd .ag { display: flex; align-items: center; gap: 5px; margin-top: 7px; }
+.map .nd .ag img { width: 18px; height: 18px; border-radius: 5px; background: #fff; padding: 2.5px; }
+.map .nd .ag em { font-style: normal; font-size: 11px; color: var(--green); margin-left: 2px; }
+.map .nd .ag em::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; animation: ping 2.4s var(--ease) infinite; }
+.map .nd.n4 .ag em { color: #fbbf24; }
+.map .legend { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; gap: 18px; font-size: 11.5px; color: var(--text3); }
+.map .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.map .legend .enc::before { content: "🔒"; margin-right: 5px; filter: grayscale(1); }
+@media (max-width: 640px) { .map .nd { min-width: 0; padding: 8px 9px; } .map .nd small, .map .wlab { display: none; } }

@@ -20,7 +20,7 @@
 </div></nav>
 
 <header class="hero"><div class="wrap">
-  <h1 class="rv">You are the boss, not the supervisor.</h1>
+  <h1 class="rv">You are the boss,<br>not the supervisor.</h1>
   <p class="lead rv d2">We have plenty of horses (LLMs) and the harnesses to tame them.<br>What's missing is a paddock.</p>
   <div class="ctas rv d3">
     <div class="dl-split"><a class="btn white dl-main" href="https://github.com/CatVinci-Studio/Paddock/releases/latest" data-os-label='{"mac":"Download for macOS","windows":"Download for Windows","linux":"Download for Linux","ios":"Download for iOS","android":"Download for Android"}'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg><span>Download</span></a><button type="button" class="btn white dl-more" aria-haspopup="menu" aria-expanded="false" aria-label="Other platforms"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></button><div class="dl-menu" role="menu" hidden><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>macOS</span><small>Apple silicon / Intel · .dmg</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Windows</span><small>x64 · .exe</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Linux</span><small>x64 / ARM · .tar.gz · .deb · .rpm</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Android</span><small>.apk</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>iOS</span><small>App Store</small></a><a role="menuitem" class="dl-item dl-all" href="https://github.com/CatVinci-Studio/Paddock/releases">All versions</a></div></div><a class="btn btn-star" href="https://github.com/CatVinci-Studio/Paddock" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span><span class="star-count" hidden></span></a>
@@ -59,10 +59,34 @@
 <section class="s" id="network"><div class="wrap">
   <div class="head rv"><h2>An agent network in your pocket</h2><p>Link every computer. Take over from your phone.</p></div>
   <div class="net">
-    <div class="panel rv">
-      <div class="mach"><i class="led"></i><div><b>MacBook Pro</b><small>This Mac · 4 agents</small></div><div class="ag"><img src="../img/logos/claudecode.svg" alt=""><img src="../img/logos/codex.svg" alt=""></div></div>
-      <div class="mach"><i class="led"></i><div><b>Work PC</b><small>Joined by pairing code · 2 agents</small></div><div class="ag"><img src="../img/logos/antigravity.svg" alt=""><img src="../img/logos/qwen.svg" alt=""></div></div>
-      <div class="mach"><i class="led"></i><div><b>Lab server</b><small>One-click SSH deploy · GPU · 3 agents</small></div><div class="ag"><img src="../img/logos/codex.svg" alt=""><img src="../img/logos/deepseek.svg" alt=""></div></div>
+    <div class="panel map rv">
+<svg class="wires" viewBox="0 0 560 420" preserveAspectRatio="none" aria-hidden="true">
+      <defs><radialGradient id="hubglow"><stop offset="0" stop-color="#3b82f6" stop-opacity=".35"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></radialGradient></defs>
+      <circle cx="280" cy="210" r="120" fill="url(#hubglow)"/>
+      <path id="p1" d="M280,210 Q160,170 96,86" class="wire"/>
+      <path id="p2" d="M280,210 Q400,170 464,86" class="wire"/>
+      <path id="p3" d="M280,210 Q400,250 464,334" class="wire"/>
+      <path id="p4" d="M280,210 Q160,250 96,334" class="wire" stroke-dasharray="4 5"/>
+      <circle r="3.2" class="pk task"><animateMotion dur="3.2s" begin="0s" repeatCount="indefinite"><mpath href="#p1"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="3.2s" begin="1.6s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p1"/></animateMotion></circle>
+      <circle r="3.2" class="pk task"><animateMotion dur="2.6s" begin="0.4s" repeatCount="indefinite"><mpath href="#p2"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="2.6s" begin="1.2s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p2"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="2.6s" begin="2.1s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p2"/></animateMotion></circle>
+      <circle r="3.2" class="pk task"><animateMotion dur="3.6s" begin="0.9s" repeatCount="indefinite"><mpath href="#p3"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="3.6s" begin="2.5s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p3"/></animateMotion></circle>
+      <circle r="3.2" class="pk ask"><animateMotion dur="2.8s" begin="0.2s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p4"/></animateMotion></circle>
+      <circle r="3.2" class="pk task"><animateMotion dur="2.8s" begin="1.6s" repeatCount="indefinite"><mpath href="#p4"/></animateMotion></circle>
+      </svg>
+      <span class="wlab" style="left:31%;top:33.8%">task ↓ · diff ↑ 1.2 MB</span>
+      <span class="wlab" style="left:69%;top:33.8%">training logs ↑ 38 MB/s</span>
+      <span class="wlab" style="left:75%;top:61%">test results ↑</span>
+      <span class="wlab" style="left:25%;top:61%">approvals · encrypted relay</span>
+      <div class="nd hub" style="left:50%;top:50%"><span class="city">Hangzhou · this Mac</span><b>MacBook Pro</b><small>Hub · gateway · quota pool</small><div class="ag"><img src="../img/logos/claudecode.svg" alt=""><img src="../img/logos/codex.svg" alt=""><em>4 running</em></div></div>
+      <div class="nd n1" style="left:17.14%;top:20.48%"><span class="city">Shanghai</span><b>Office desktop</b><small>Joined with a pairing code</small><div class="ag"><img src="../img/logos/antigravity.svg" alt=""><img src="../img/logos/qwen.svg" alt=""><em>2</em></div></div>
+      <div class="nd n2" style="left:82.86%;top:20.48%"><span class="city">Beijing</span><b>Lab GPU server</b><small>SSH setup · 4×A100</small><div class="ag"><img src="../img/logos/codex.svg" alt=""><img src="../img/logos/deepseek.svg" alt=""><em>3</em></div></div>
+      <div class="nd n3" style="left:82.86%;top:79.52%"><span class="city">Singapore</span><b>Cloud VM</b><small>CI and long runs</small><div class="ag"><img src="../img/logos/opencode.svg" alt=""><em>1</em></div></div>
+      <div class="nd n4" style="left:17.14%;top:79.52%"><span class="city">On the go</span><b>iPhone</b><small>Approve · follow along</small><div class="ag"><em>3 to approve</em></div></div>
+      <div class="legend"><span><i class="task"></i>Tasks</span><span><i class="result"></i>Results &amp; files</span><span><i class="ask"></i>Approvals</span><span class="enc">End-to-end encrypted</span></div>
     </div>
     <div class="rv d1"><div class="phone"><div class="scr"><img src="../img/phone-board.jpg" alt="Paddock on iPhone: approval cards on the board" width="1206" height="2622"><div class="island"></div></div></div></div>
   </div>
