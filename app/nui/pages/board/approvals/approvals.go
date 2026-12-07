@@ -544,7 +544,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 			ui.Row(c).Gap(0).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, verb).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(0)
 				if ap.Command == "" && ap.Title != "" {
-					ui.Text(c, " · ").FontSize(nui.FSSm).TextColor(k.Text).Shrink(0)
+					ui.Text(c, "·").FontSize(nui.FSSm).TextColor(k.Text3).Padding(0, 5).Shrink(0)
 					ui.Text(c, ap.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).Tooltip(ap.Title)
 				}
 			})
@@ -978,8 +978,11 @@ func Diff(c *ui.Context, text string, max int) ui.Element {
 	}
 	bg2 := k.Well
 	return ui.Column(c).Radius(9).Border(1, k.BtnBorder).Clip().Background(k.FieldBG).Children(func() {
-		ui.ScrollHorizontal(c).Children(func() {
-			ui.Column(c).Children(func() {
+		sc := ui.ScrollHorizontal(c)
+		sc.Children(func() {
+			// At least the box's width (its last frame's), so that a
+			// line's color spans it.
+			ui.Column(c).MinWidth(sc.LayoutBounds().W).Children(func() {
 				for i, l := range rows {
 					line := l
 					if line == "" {
