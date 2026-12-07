@@ -16,7 +16,7 @@ type Default struct {
 	Model  string `json:"model,omitempty"`  // a model id, provider/model or group/NAME
 	Mode   string `json:"mode,omitempty"`   // the agent's permission or session mode
 	Effort string `json:"effort,omitempty"` // reasoning effort, when the agent has one
-	Direct bool   `json:"direct,omitempty"` // Claude Code straight to api.anthropic.com instead of the gateway
+	Direct bool   `json:"direct,omitempty"` // the agent on its own sign-in, not the gateway (a config-file wiring must be restored for it)
 	Device string `json:"device,omitempty"` // node to run on; empty is the Hub
 	// Driver is how Paddock talks to the agent: "" the ACP adapter, or
 	// "native" its own protocol (Claude Code's stream-json, Codex's

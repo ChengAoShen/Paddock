@@ -101,8 +101,8 @@ function DefaultsEditor({ id }: { id: string }) {
     {w.programs?.some((p) => p.id === id && p.native) && <div class="col gap4"><label class="label">{tr("Connection")}</label>
       <Dropdown value={cur.driver ?? ""} onChange={(v) => save({ driver: v as string })} options={[
         { value: "", label: tr("ACP adapter") }, { value: "native", label: tr("Native protocol") }]} /></div>}
-    {id === "claude" && <div class="col gap4"><label class="label">{tr("Direct to Anthropic")}</label>
-      <div class="row" style={{ height: 30 }}><Toggle on={!!cur.direct} onChange={(v) => save({ direct: v })} /><span class="faint tiny">{tr("Skips the gateway: no routing, no quota pooling")}</span></div></div>}
+    <div class="col gap4"><label class="label">{id === "claude" ? tr("Direct to Anthropic") : tr("Direct to its own subscription")}</label>
+      <div class="row" style={{ height: 30 }}><Toggle on={!!cur.direct} onChange={(v) => save({ direct: v })} /><span class="faint tiny">{tr("Skips the gateway: no routing, no quota pooling")}</span></div></div>
     {err && <div class="err-item">{err}</div>}
   </div>;
 }
