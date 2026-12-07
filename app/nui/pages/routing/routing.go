@@ -167,7 +167,7 @@ func groupCard(c *ui.Context, p *nui.Page, st *state, g client.Group, models []c
 			ui.Column(c).Gap(4).Margin(10, 0, 0, 0).Children(func() {
 				for _, t := range tiers {
 					ui.Row(c.Key(t[0])).Gap(4).Children(func() {
-						nui.Faint(c, nui.T(t[1])).Width(56).Shrink(0)
+						nui.Faint(c, nui.T(t[1])).Width(84).Shrink(0).SingleLine()
 						v := *tierRef(g.Tiers, t[0])
 						if v == "" {
 							v = "—"
@@ -217,7 +217,7 @@ func tierEditor(c *ui.Context, p *nui.Page, st *state, id0 string, cur *client.T
 		}
 		for _, t := range tiers {
 			ui.Row(c.Key(t[0])).Gap(8).Children(func() {
-				ui.Text(c, nui.T(t[1])).FontSize(nui.FSSm).TextColor(k.Text).Width(64).Shrink(0)
+				ui.Text(c, nui.T(t[1])).FontSize(nui.FSSm).TextColor(k.Text).Width(96).Shrink(0).SingleLine()
 				nui.ModelPicker(c, tierRef(&f.tiers, t[0]), opts, nui.T("Fall back"), 220).Shrink(1).MinWidth(0)
 			})
 		}

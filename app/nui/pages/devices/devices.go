@@ -247,7 +247,8 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			}
 			nui.Icon(c, icon, 18).TextColor(k.Text2)
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6).MinWidth(0).Children(func() {
+				// As high as a chip, so that cards with one or none align.
+				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
 					ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 					if d.This {
 						nui.Chip(c, "", nui.T("This machine"))
