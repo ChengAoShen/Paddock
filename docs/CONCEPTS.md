@@ -246,7 +246,7 @@
 - **图标**：厂商和 Agent 一律用官方 logo（LobeHub 图标库）。界面图标统一用 **Material Symbols Rounded**（Google，Apache 2.0，3000+ 个，五个平台都能合法使用；圆角风格和液态玻璃最搭；SF Symbols 只许在苹果平台上用，所以不选它）：
   - 默认线条（outlined）、字重 400、24 网格，按 18 / 20 px 显示；文字旁的小图标用字重 300，避免比文字重。
   - 选中状态（侧边栏当前项、标签栏当前标签、开关打开）切到填充（fill），和系统的选中习惯一致。
-  - 只打包实际用到的图标；网页和原生外壳（shellicons）用同一份 SVG，保证两边长得一样。
+  - 只打包实际用到的图标；原生界面（nui）和手机标签栏（shellicons）用同一套 SVG。
   - 所有图标名集中在一张对照表里（比如"新建""审批""分叉""循环""定时"各对应哪个 Material Symbols 图标），页面里不直接写图标名，以后换图标只改这一处。
   - 不混用其他图标库，也不再手画图标。
 - **密度**：桌面偏紧凑（列表行高 28–32px），手机按 44pt 触控尺寸。
@@ -340,11 +340,11 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 
 | 类型 | 查看器 | 实现 |
 |---|---|---|
-| 图片、截图 | 图片查看器，缩放、对比两版 | Web |
-| PDF | 页面层用 pdf.js 显示；桌面可"用系统预览打开" | Web |
-| Markdown / 报告 | 页面层渲染 | Web |
-| 代码 / diff | 页面层代码视图，语法高亮，左右或行内对比 | Web |
-| HTML 页面、可交互原型 | 页面层里的沙箱 iframe（禁止访问本地文件，网络可选） | Web |
+| 图片、截图 | 图片查看器，缩放、对比两版 | 原生 |
+| PDF | 桌面在 WebView 里显示；桌面可"用系统预览打开" | WebView |
+| Markdown / 报告 | 原生 Markdown 渲染 | 原生 |
+| 代码 / diff | 原生代码视图，语法高亮，左右或行内对比 | 原生 |
+| HTML 页面、可交互原型 | 桌面上的不受信任 WebView（调不到 App 的任何接口，禁止访问本地文件） | WebView |
 | 视频、音频 | 系统播放器（videoplayer 插件） | 原生 |
 | 其他文件 | 系统快速查看 / 用默认程序打开 | 系统 |
 
@@ -374,25 +374,24 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 - 回放的是原始字节，不是服务端的终端模拟器状态；全屏程序靠重绘恢复画面，普通 shell 的回放可能从半屏开始。
 - 终端模式期间不能对这个会话发 ACP 提示、Fork 等（返回"终端模式"错误）。
 
-## 8. 客户端架构与热更新
+## 8. 客户端架构与更新
 
 一套代码出五个平台：用 MyGo 最新版（2026-12），桌面（macOS / Windows / Linux）和手机（iOS / Android）共用。
 
 **分层**：
-| 层 | 用什么 | 内容 | 怎么更新 |
-|---|---|---|---|
-| 原生外壳 | MyGo 原生 UI（Go，GPU 绘制）+ glass 插件 + sfsymbols | 窗口、侧边栏（Liquid Glass）、工具栏、手机标签栏、菜单、托盘、通知、终端（terminal 插件，内置 Ghostty 的 libghostty-vt）、扫码配对（camera 插件）、推送（push 插件） | 桌面：MyGo Updater 签名增量更新；手机：应用商店 |
-| 页面 | Web 前端（TypeScript + Vite，MyGo 生成的类型化 IPC 调 Go），嵌在原生外壳里 | 团队看板、会话、新建任务、交付物、订阅与额度、路由、Agent 程序、设备、Library、设置 | **热更新**：签名的页面包，下载后立即生效 |
-| Go 核心 | 同一个二进制 | 与 Hub / agentd 的连接、Noise 加密、本地缓存（sqlite 插件）、热更新器 | 跟随外壳更新 |
+| 层 | 用什么 | 内容 |
+|---|---|---|
+| 界面 | MyGo 原生 UI（Go，GPU 绘制，`app/nui`）+ glass 插件 | 所有页面：团队看板、会话、新建任务、交付物、订阅与额度、路由、Agent 程序、设备、Library、设置；桌面的玻璃顶栏、侧边栏和内容面板，手机的系统标签栏（每个标签一个原生窗口） |
+| 外壳 | 同一个二进制（`app` 的 package main） | 窗口、菜单、托盘、通知、终端窗口（terminal 插件，内置 Ghostty 的 libghostty-vt）、扫码配对（camera 插件）、推送（push 插件）、深链接 |
+| Go 核心 | 同一个二进制 | 与 Hub / agentd 的连接、Noise 加密、本地缓存（sqlite 插件） |
 
-为什么这样分：外壳用原生，系统材质、终端、扫码、推送都是真原生，启动快、内存小；页面用 Web，一套代码同时适配桌面和手机，还能热更新。MyGo 支持把网页嵌进原生界面，并在网页上方显示原生的玻璃菜单和弹层（见其 `examples/liquid-glass`、`embed-webview`）。HTML 交付物也在页面层里用沙箱 iframe 显示。
+为什么全用原生：系统材质、终端、扫码、推送都是真原生，启动快、内存小，没有网页层和 IPC；页面用 Go 写一次，桌面和手机共用（手机按窄屏布局）。同一套 `nui` 还能编译成 WebAssembly 在浏览器里跑（`app/cmd/paddock-web`，用示例工作区），就是官网上的演示。
 
-**热更新**（页面层）：
-- Hub 或 paddock.ing 的下载域名发布 `pages-<版本>.zip` + 清单（版本、要求的最低外壳版本、SHA-256、Ed25519 签名）。
-- 客户端启动时和每隔一段时间检查；下载 → 校验签名 → 解压到新目录 → 下次打开页面（或用户点"立即更新"）时切换；由 `mygo.Protocol.Handle` 从当前目录提供页面。
-- 保留上一版；新版启动失败或白屏（页面 10 秒内没上报"就绪"）自动回滚。
-- 分渠道：stable / beta；可按设备灰度。
-- 合规：iOS 和 Google Play 都允许下载在 WebView 里运行的网页代码，但不允许下载原生代码，所以 Go 和原生外壳的更新在手机上走应用商店；桌面上外壳也能用 MyGo Updater 自动更新（签名 + 增量 + Sparkle 式更新窗口）。
+**WebView 只用在内容本身就是网页的地方**：HTML 交付物和可交互原型、开发预览（桌面上，用不受信任的 WebView，调不到 App 的接口），PDF 也在 WebView 里显示。文件由 App 自己的源（`mygo.Protocol` 的 `/_files/`）提供。
+
+**更新**：只有整个 App 的更新，没有页面热更新。
+- 桌面：MyGo Updater（签名 + 增量 + Sparkle 式更新窗口），从 GitHub Releases 取（`mygo.json` 的 `updates`）。
+- 手机：应用商店（iOS 和 Google Play 都不允许下载原生代码）。
 
 **Windows 和 Linux 的菜单栏**（和 macOS 不同，要单独处理）：
 - macOS 的菜单在屏幕顶部的系统菜单栏；Windows / Linux 的菜单栏属于窗口。我们的窗口隐藏了系统标题栏、自己画顶栏，所以 Windows 上没有地方放菜单栏：Alt 或 F10 会从左上角弹出菜单（MyGo 的默认行为），Linux 上菜单栏自动隐藏、按 Alt 出现。
@@ -403,7 +402,7 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 
 **手机端的 Agent 能力**：手机只是客户端，Agent 都在桌面 / 服务器的 agentd 里跑；手机通过局域网、Tailscale 或 Cloudflare 中继连到 Hub。
 
-**风险**：MyGo 的移动端和 glass 插件较新，M1 第一周做原型验证（侧边栏玻璃 + 嵌入页面 + iOS / Android 真机 + 热更新切换）。
+**风险**：MyGo 的移动端和 glass 插件较新，M1 第一周做原型验证（侧边栏玻璃 + 原生列表 + iOS / Android 真机）。
 
 ## 9. Agent 程序与一键安装
 
@@ -458,15 +457,15 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 
 | 部件 | 选型 | 说明 |
 |---|---|---|
-| 客户端框架 | MyGo（egoist/mygo，MIT） | 桌面 + iOS + Android；原生 UI + Web 页面；glass、terminal、sqlite、push、camera、websocket、updater 插件 |
-| 页面 | TypeScript + Vite + Preact（轻量）+ MyGo 生成的 IPC 客户端 | 体积小，热更新包小 |
+| 客户端框架 | MyGo（egoist/mygo，MIT） | 桌面 + iOS + Android（+ 浏览器里的演示）；全部原生 UI，WebView 只显示 HTML 交付物和预览；glass、terminal、sqlite、push、camera、websocket、updater 插件 |
+| 页面 | MyGo 原生 UI（`app/nui`，Go） | 没有网页层，没有 IPC；同一份代码编译成 WebAssembly 当官网演示 |
 | 终端 | MyGo terminal 插件（libghostty-vt） | 不用 xterm.js |
 | ACP | 自研 `internal/acp`，参照官方 schema 和 coder/acp-go-sdk | 少依赖、便于处理各家扩展字段 |
 | 会话与消息存储 | SQLite（modernc.org/sqlite，无 cgo）+ JSONL 事件日志 | Hub 上 |
 | 端到端加密 | Noise（flynn/noise，IK 模式），配对时扫码交换公钥 | 参考 Happy 的"中继只见密文"模型 |
 | 中继 | Cloudflare Worker + Durable Objects（WebSocket Hibernation），paddock.ing 域名 | 一个 Hub 一个 DO 房间；离线消息短暂缓存 |
 | 推送 | MyGo push 插件（APNs / FCM），Hub 经中继触发 | 推送只含摘要 |
-| 热更新 | Ed25519 签名页面包 + `mygo.Protocol` 本地提供 + 自动回滚；桌面外壳用 MyGo Updater | 见第 8 节 |
+| 更新 | 只更新整个 App：桌面用 MyGo Updater（签名增量），手机走应用商店；没有页面热更新 | 见第 8 节 |
 | 网关 | 已完成（`internal/gateway`），参照 magpie | |
 | 厂商 / Agent 图标 | @lobehub/icons-static-svg | 官方 logo |
 | 界面图标 | @material-symbols/svg-400 Rounded（Apache 2.0） | 统一的圆角线性图标，选中态用填充 |
@@ -483,7 +482,7 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 | 运行时磁盘写入 | 流式输出的小片段先在内存里合并，每 1 秒或每 64 KB 批量写一次；SQLite 用 WAL 和批量事务，不对每条事件 fsync；同一份数据不重复存好几份（原始日志 + 会话库各存一份为上限，日志可配置为只保留最近 N 天） |
 | 空闲 CPU | 接近 0：没有忙轮询，只用事件驱动和带退避的定时器 |
 | 长连接 | SSE、WebSocket、中继、终端、远程机器的每个订阅都有明确的关闭路径；断开后相关 goroutine 和缓冲区全部释放 |
-| 缓存 | 全部有上限并自动清理：终端回滚每个 1 MiB、附件和交付物按大小 LRU、热更新只留两个版本、Claude 订阅桥的会话文件用完即删、日志滚动 |
+| 缓存 | 全部有上限并自动清理：终端回滚每个 1 MiB、附件和交付物按大小 LRU、Claude 订阅桥的会话文件用完即删、日志滚动 |
 | 客户端渲染 | 长列表虚拟化，画布只渲染视口内的节点，事件和消息在内存里只保留最近窗口，更早的按需从 Hub 读取；关掉的页面释放监听和图片 |
 
 测试里要有 goroutine 泄漏检查、内存增长检查和磁盘写入量检查，超预算就算失败。
@@ -497,5 +496,5 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 | M2 | 客户端（桌面 + 手机同一套页面）：引导、团队看板、会话详情、新建任务、订阅与额度、Agent 程序、交付物、终端模式 | 不用命令行就能完成"新建任务 → 审批 → 看交付物 → 合并" |
 | M3 | 团队总线（`paddock` MCP 全部工具）、主控派活、子 Agent 树、Fork / 拆分 / 交接 / 回滚 / 合并 | 主控 Claude 派活给 Codex 和 Antigravity，三者互发消息，看板实时显示 |
 | M4 | 分布式：SSH 节点自动部署 agentd、节点主动连入、多设备 | 在另一台机器上跑 Agent，主电脑看板里操作 |
-| M5 | 手机端上架（iOS / Android）、配对、Cloudflare 中继、推送、页面热更新 | 外网手机批准审批、看交付物、给 Agent 发消息 |
+| M5 | 手机端上架（iOS / Android）、配对、Cloudflare 中继、推送 | 外网手机批准审批、看交付物、给 Agent 发消息 |
 | M6 | magpie 长尾：Claude 订阅桥、能力借用工具、备份同步、局域网共享、Docker、更多额度接口 | 对照 PLAN.md 第 2 节清单全部 ✅ |
