@@ -13,6 +13,8 @@ import (
 type mockState struct {
 	ws       Workspace
 	sessions map[string]*SessionDetail
+	rules    []Rule
+	wfSpecs  map[string]WorkflowSpec // what each workflow starts (mock_workflows.go)
 }
 
 // Mock is a sample workspace that moves: agents' activity changes, quotas
@@ -31,6 +33,9 @@ type Mock struct {
 // NewMock makes the sample workspace. animate starts its clock.
 func NewMock(animate bool) *Mock {
 	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), delay: 1500 * time.Millisecond}
+	seedWorkflows(m.st, time.Now())
+	mockMany(m.st, time.Now())     // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
+	mockMachines(m.st, time.Now()) // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
 	if animate {
 		go m.run()
 	}
@@ -81,6 +86,7 @@ func clone[T any](v *T) *T {
 func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.nameAgentsLocked() // new agents get their role names (mock_names.go)
 	m.st.ws.Updated = time.Now().UTC()
 	return clone(&m.st.ws), nil
 }
@@ -126,6 +132,7 @@ func (m *Mock) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	if !ok {
 		return nil, fmt.Errorf("no session %s", id)
 	}
+	m.nameAgentsLocked()
 	m.syncSessionLocked(d)
 	return clone(d), nil
 }
@@ -217,18 +224,57 @@ func plural(n int) string {
 func (m *Mock) Answer(ctx context.Context, approvalID, decision string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	sid, err := m.answerLocked(approvalID, decision, "")
+	if err != nil {
+		return err
+	}
+	m.recomputeTasksLocked()
+	m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "session", SessionID: sid})
+	return nil
+}
+
+// answerLocked takes an approval off the queue and lets its session go on;
+// a reason for a rejection goes into the conversation for the agent.
+func (m *Mock) answerLocked(approvalID, decision, reason string) (string, error) {
 	i := slices.IndexFunc(m.st.ws.Approvals, func(a Approval) bool { return a.ID == approvalID })
 	if i < 0 {
-		return fmt.Errorf("no pending approval %s", approvalID)
+		return "", fmt.Errorf("no pending approval %s", approvalID)
 	}
 	ap := m.st.ws.Approvals[i]
 	m.st.ws.Approvals = slices.Delete(m.st.ws.Approvals, i, i+1)
+	for _, o := range ap.Options {
+		if o.ID == decision {
+			decision = o.Kind
+		}
+	}
 	allowed := strings.HasPrefix(decision, "allow") || decision == "always"
+	if ap.Kind == "workflow_limit" {
+		m.continueLoopLocked(ap, allowed)
+		return ap.SessionID, nil
+	}
 	verdict := "denied"
 	if allowed {
 		verdict = "allowed"
 		if decision == "always" || decision == "allow_always" {
 			verdict = "always allowed"
+		}
+		if ap.Kind == "mode" {
+			if a := m.agentLocked(ap.SessionID); a != nil {
+				a.Mode = ap.Mode
+				a.ModeUntil = time.Time{}
+				if ap.Minutes > 0 {
+					a.ModeUntil = time.Now().Add(time.Duration(ap.Minutes) * time.Minute).UTC().Truncate(time.Second)
+				}
+			}
+		}
+	} else if reason != "" {
+		verdict += ": " + reason
+	}
+	if ap.Kind == "question" {
+		allowed, verdict = true, "answered"
+		if strings.HasPrefix(decision, "reject") {
+			verdict = "skipped"
 		}
 	}
 	if d := m.st.sessions[ap.SessionID]; d != nil {
@@ -253,10 +299,7 @@ func (m *Mock) Answer(ctx context.Context, approvalID, decision string) error {
 			}
 		}
 	}
-	m.recomputeTasksLocked()
-	m.notify(Change{Kind: "workspace"})
-	m.notify(Change{Kind: "session", SessionID: ap.SessionID})
-	return nil
+	return ap.SessionID, nil
 }
 
 // recomputeTasksLocked derives each task's status from its agents.
@@ -470,6 +513,9 @@ func (m *Mock) run() {
 		now := time.Now().UTC()
 		for i := range m.st.ws.Agents {
 			a := &m.st.ws.Agents[i]
+			if !a.ModeUntil.IsZero() && now.After(a.ModeUntil) {
+				a.Mode, a.ModeUntil = "ask", time.Time{} // a time-boxed bypass ends
+			}
 			if a.Status != StatusRunning {
 				continue
 			}
@@ -501,6 +547,7 @@ func (m *Mock) run() {
 				m.st.ws.RouteLog = m.st.ws.RouteLog[:40]
 			}
 		}
+		m.stepWorkflowsLocked(now)
 		m.notify(Change{Kind: "workspace"})
 		m.mu.Unlock()
 	}

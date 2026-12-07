@@ -23,6 +23,11 @@ type conversation struct {
 	status   string
 	// thoughtStart is when the open thought began.
 	thoughtStart time.Time
+	// nextID numbers items; dropped counts those the window let go
+	// (window.go). unbounded turns the window off, to replay history.
+	nextID    int
+	dropped   int
+	unbounded bool
 }
 
 func newConversation() *conversation {
@@ -38,10 +43,43 @@ func (c *conversation) last(k string) *Item {
 }
 
 func (c *conversation) add(it Item) {
+	c.nextID++
 	if it.ID == "" {
-		it.ID = fmt.Sprintf("i%d", len(c.items)+1)
+		it.ID = fmt.Sprintf("i%d", c.nextID)
 	}
 	c.items = append(c.items, it)
+	if !c.unbounded {
+		c.trim()
+	}
+}
+
+// trim keeps the conversation to the in-memory window, moving the
+// indexes of tool calls and approvals with it.
+func (c *conversation) trim() {
+	items, n := trimWindow(c.items)
+	if n == 0 {
+		return
+	}
+	c.items, c.dropped = items, c.dropped+n
+	for _, m := range []map[string]int{c.tools, c.perms} {
+		for k, i := range m {
+			if i < n {
+				delete(m, k)
+			} else {
+				m[k] = i - n
+			}
+		}
+	}
+}
+
+// window returns a copy of the items in memory, led by a notice for those
+// dropped.
+func (c *conversation) window() []Item {
+	out := make([]Item, 0, len(c.items)+1)
+	if c.dropped > 0 && len(c.items) > 0 {
+		out = append(out, olderNotice(c.dropped, c.items[0]))
+	}
+	return append(out, c.items...)
 }
 
 // apply folds one event in.
@@ -159,13 +197,13 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 	switch head.Kind {
 	case "agent_message_chunk":
 		if it := c.last("agent"); it != nil {
-			it.Text += head.Content.Text
+			it.Text = capText(it.Text + head.Content.Text)
 		} else {
 			c.add(Item{Kind: "agent", Time: t, Text: head.Content.Text})
 		}
 	case "agent_thought_chunk":
 		if it := c.last("thought"); it != nil {
-			it.Text += head.Content.Text
+			it.Text = capText(it.Text + head.Content.Text)
 			it.Duration = t.Sub(c.thoughtStart).Seconds()
 		} else {
 			c.thoughtStart = t
@@ -173,7 +211,7 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 		}
 	case "user_message_chunk":
 		if it := c.last("user"); it != nil {
-			it.Text += head.Content.Text
+			it.Text = capText(it.Text + head.Content.Text)
 		} else {
 			c.add(Item{Kind: "user", Time: t, Text: head.Content.Text})
 		}

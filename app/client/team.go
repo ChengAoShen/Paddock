@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,8 @@ type TeamStatus struct {
 	UnreadForYou int          `json:"unread_for_you"`
 	Deliverables int          `json:"deliverables"`
 	Approvals    int          `json:"approvals"`
+	// Settings holds "workflow" for a workflow's tree (WorkflowTag).
+	Settings json.RawMessage `json:"settings,omitempty"`
 }
 
 // TeamTask is the task a team works on.

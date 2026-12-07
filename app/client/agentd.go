@@ -49,15 +49,17 @@ type AgentdMeta struct {
 	AutoApprove bool   `json:"auto_approve,omitempty"`
 	// Node runs the session (empty: the Hub); Offline while it is
 	// disconnected. Node sessions' ids are "<node>_<id>".
-	Node       string    `json:"node,omitempty"`
-	Offline    bool      `json:"offline,omitempty"`
-	ACPSession string    `json:"acp_session,omitempty"`
-	Title      string    `json:"title,omitempty"`
-	Status     string    `json:"status"`
-	Error      string    `json:"error,omitempty"`
-	Turns      int       `json:"turns"`
-	Created    time.Time `json:"created"`
-	Updated    time.Time `json:"updated"`
+	Node       string `json:"node,omitempty"`
+	Offline    bool   `json:"offline,omitempty"`
+	ACPSession string `json:"acp_session,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Status     string `json:"status"`
+	// View is "terminal" in terminal mode ("" or "conversation" otherwise).
+	View    string    `json:"view,omitempty"`
+	Error   string    `json:"error,omitempty"`
+	Turns   int       `json:"turns"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
 }
 
 // AgentdCreate is POST /v1/sessions's body.
@@ -119,6 +121,9 @@ type AgentdToolCall struct {
 type AgentdApproval struct {
 	ID       string         `json:"id"`
 	Session  string         `json:"session"`
+	Type     string         `json:"type,omitempty"` // permission, mode, question, workflow_limit
+	Team     string         `json:"team,omitempty"`
+	Name     string         `json:"name,omitempty"` // workflow_limit: the run's name
 	ToolCall AgentdToolCall `json:"tool_call"`
 	Options  []struct {
 		OptionID string `json:"optionId"`

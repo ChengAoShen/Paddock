@@ -12,6 +12,13 @@ func seed(now time.Time) *mockState {
 	m := time.Minute
 
 	s := &mockState{sessions: map[string]*SessionDetail{}}
+	s.rules = []Rule{
+		{ID: "r-1", Decision: "allow", Agent: "claude", Tool: "Bash", Pattern: "go test *", Uses: 14, Created: ago(3 * 24 * time.Hour)},
+		{ID: "r-2", Decision: "allow", Tool: "Read", Note: "Reading files is always fine", Uses: 212, Created: ago(9 * 24 * time.Hour)},
+		{ID: "r-3", Decision: "allow", Agent: "codex", Project: "web", Tool: "Bash", Pattern: "npm run *", Uses: 6, Created: ago(26 * time.Hour)},
+		{ID: "r-4", Decision: "deny", Tool: "Bash", Pattern: "git push --force*", Note: "Never force-push", Created: ago(12 * 24 * time.Hour)},
+		{ID: "r-5", Decision: "allow", Device: "build-server", Dir: "/srv/ci", Uses: 31, Created: ago(5 * 24 * time.Hour)},
+	}
 	w := &s.ws
 	w.Source = "mock"
 	w.Hub = HubInfo{Name: "Studio Mac", Address: "studio.local", Link: "local", Online: true, Gateway: true, Agentd: true, Encrypted: true, Perm: "full"}
@@ -68,7 +75,7 @@ func seed(now time.Time) *mockState {
 			Timeline: []Span{span(35*m, 25*m, "think", "Threat model")}},
 
 		{ID: "a-pv-claude", TaskID: "t-pricing", Name: "Variant A", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
-			Model: "claude-sonnet-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Comparing the three variants",
+			Model: "claude-sonnet-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Comparing the three variants", Mode: "ask",
 			Branch: "paddock/pricing/a", Turns: 4, TokensIn: 120_000, TokensOut: 18_000, CostUSD: 1.02, Started: ago(31 * m), Updated: ago(1 * m),
 			Timeline: []Span{span(31*m, 12*m, "edit", "Variant A"), span(12*m, 0, "think", "Compare")}},
 		{ID: "a-pv-agy", TaskID: "t-pricing", Name: "Variant B", Role: RoleWorker, ParentID: "a-pv-claude", Program: "antigravity", ProgramName: "Antigravity CLI", Icon: "antigravity",
@@ -118,14 +125,47 @@ func seed(now time.Time) *mockState {
 +	return p.userFor(ctx, cred)
 +}
 `
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		switch a.ID {
+		case "a-review", "a-explore":
+			a.Mode = "plan"
+		case "a-tests", "a-flaky":
+			a.Mode = "edits"
+		case "a-pv-agy":
+			a.Mode, a.ModeUntil = "bypass", in(22*m)
+		default:
+			a.Mode = "ask"
+		}
+	}
 	w.Approvals = []Approval{
-		{ID: "ap-1", SessionID: "a-frontend", TaskID: "t-passkey", Agent: "Antigravity CLI · Frontend", Icon: "antigravity", Kind: "execute",
+		{ID: "ap-1", SessionID: "a-frontend", TaskID: "t-passkey", Agent: "Antigravity CLI · Frontend", Icon: "antigravity", Kind: "execute", Tool: "Bash", Dir: "~/code/web",
 			Title: "Run npm install", Command: "npm install @simplewebauthn/browser@13", Created: ago(1 * m), Options: stdOptions()},
-		{ID: "ap-2", SessionID: "a-backend", TaskID: "t-passkey", Agent: "Codex · Backend", Icon: "codex", Kind: "edit",
+		{ID: "ap-4", SessionID: "a-frontend", TaskID: "t-passkey", Agent: "Antigravity CLI · Frontend", Icon: "antigravity", Kind: "read", Tool: "Bash", Dir: "~/code/web", ReadOnly: true,
+			Title: "List the sign-in components", Command: "ls src/routes/signin", Created: ago(1*m + 20*time.Second), Options: stdOptions()},
+		{ID: "ap-2", SessionID: "a-backend", TaskID: "t-passkey", Agent: "Codex · Backend", Icon: "codex", Kind: "edit", Tool: "Edit", Dir: "~/code/web",
 			Title: "Edit internal/auth/passkey.go", Files: []ChangedFile{{Path: "internal/auth/passkey.go", Added: 18, Removed: 1, Status: "modified"}},
-			Diff: passkeyDiff, Created: ago(2 * m), Options: stdOptions()},
-		{ID: "ap-3", SessionID: "a-pv-claude", TaskID: "t-pricing", Agent: "Claude Code · Variant A", Icon: "claudecode", Kind: "fetch",
+			Diff: passkeyDiff, Created: ago(2 * m), Options: []ApprovalOption{
+				{ID: "approved", Name: "Yes", Kind: "allow_once"},
+				{ID: "approved_for_session", Name: "Yes, and don't ask again this session", Kind: "allow_always"},
+				{ID: "abort", Name: "No, and tell Codex what to do differently", Kind: "reject_once"},
+			}},
+		{ID: "ap-5", SessionID: "a-backend", TaskID: "t-passkey", Agent: "Codex · Backend", Icon: "codex", Kind: "read", Tool: "Bash", Dir: "~/code/web", ReadOnly: true,
+			Title: "Search for session cookie helpers", Command: "rg -n \"SetCookie\" internal/", Created: ago(2*m + 30*time.Second), Options: stdOptions()},
+		{ID: "ap-6", SessionID: "a-backend", TaskID: "t-passkey", Agent: "Codex · Backend", Icon: "codex", Kind: "delete", Tool: "Bash", Dir: "~/code/web", Danger: true,
+			Title: "Remove the old login fixtures", Command: "rm -rf internal/auth/testdata/legacy", Created: ago(3 * m), Options: stdOptions()},
+		{ID: "ap-8", SessionID: "a-frontend", TaskID: "t-passkey", Agent: "Antigravity CLI · Frontend", Icon: "antigravity", Kind: "question",
+			Title: "Two questions about the sign-in form", Created: ago(1*m + 40*time.Second), Questions: []Question{
+				{ID: "q1", Header: "Fallback", Text: "When the browser has no WebAuthn, what should /signin offer?", Options: []QuestionOption{
+					{Label: "Password form only", Description: "What we have today"}, {Label: "Magic link by email", Description: "Needs the mailer"}, {Label: "Both"}}, Free: true},
+				{ID: "q2", Header: "Browsers", Text: "Which browsers should I test the passkey button in?", Multi: true, Options: []QuestionOption{
+					{Label: "Safari"}, {Label: "Chrome"}, {Label: "Firefox"}, {Label: "Edge"}}},
+			}, Options: []ApprovalOption{{ID: "reject", Name: "Skip", Kind: "reject_once"}}},
+		{ID: "ap-3", SessionID: "a-pv-claude", TaskID: "t-pricing", Agent: "Claude Code · Variant A", Icon: "claudecode", Kind: "fetch", Tool: "WebFetch",
 			Title: "Fetch stripe.com/pricing for reference", Command: "GET https://stripe.com/pricing", Created: ago(4 * m), Options: stdOptions()},
+		{ID: "ap-7", SessionID: "a-pv-claude", TaskID: "t-pricing", Agent: "Claude Code · Variant A", Icon: "claudecode", Kind: "mode", Mode: "bypass", Minutes: 30,
+			Title: "Switch to bypass for 30 minutes", Reason: "Generating 40 screenshot variants means ~200 file writes and dev-server restarts inside the worktree; asking for each would stall the comparison.",
+			Created: ago(5 * m), Options: stdOptions()},
 	}
 
 	msg := func(id, task, from, to, text string, t time.Duration) TeamMessage {
@@ -258,8 +298,35 @@ func seed(now time.Time) *mockState {
 		w.Deliverables[i].Size = int64(len(mockFile(w.Deliverables[i].ID)))
 	}
 
+	// A fork of the lead, from its plan: the same task by one agent alone.
+	w.Agents = append(w.Agents, Agent{ID: "a-lead-solo", TaskID: "t-passkey", ParentID: "a-lead", Origin: "a-lead", OriginItem: "a-lead-5",
+		Name: "Fork · solo", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-5.1-codex", ModelIcon: "openai",
+		Device: "Studio Mac", Status: StatusIdle, Activity: "Tried it alone: handlers + form in one branch", Mode: "edits",
+		Branch: "paddock/passkey-solo", Turns: 3, TokensIn: 120_000, TokensOut: 9_800, CostUSD: 0.94, Started: ago(40 * m), Updated: ago(22 * m)})
 	for _, a := range w.Agents {
 		s.sessions[a.ID] = s.buildSession(a, now, passkeyDiff)
+	}
+	// A fork's conversation is its origin's up to the fork point, then its own.
+	for _, a := range w.Agents {
+		o := s.sessions[a.Origin]
+		if o == nil {
+			continue
+		}
+		d := s.sessions[a.ID]
+		var shared []Item
+		for _, it := range o.Items {
+			shared = append(shared, it)
+			if it.ID == a.OriginItem {
+				break
+			}
+		}
+		own := []Item{
+			{ID: a.ID + "-f1", Kind: "user", Time: ago(40 * m), Text: "Do it without splitting: one agent, handlers and form together, then compare with the team's branch."},
+			{ID: a.ID + "-f2", Kind: "tool", Time: ago(31 * m), Tool: &ToolCall{ID: a.ID + "-t1", Title: "Edit internal/auth/passkey.go, web/src/routes/signin/+page.svelte", Kind: "edit", Status: "completed"}},
+			{ID: a.ID + "-f3", Kind: "agent", Time: ago(22 * m), Text: "Done in one branch (paddock/passkey-solo): 164 lines across 4 files, tests pass. It skips the security pass the team is doing."},
+		}
+		d.Items = append(shared, own...)
+		d.Busy = false
 	}
 	return s
 }

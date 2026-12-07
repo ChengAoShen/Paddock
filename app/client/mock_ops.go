@@ -29,6 +29,7 @@ func (m *Mock) copySessionLocked(src *Agent, agent, model, name, origin string) 
 	if n.Name == "" {
 		n.Name = src.Name + " (" + origin + ")"
 	}
+	n.NameSource, n.DelegatedBy, n.TaskDesc = "", "", "" // named anew (mock_names.go)
 	if agent != "" {
 		if p, ok := programIcon[agent]; ok {
 			n.Program, n.ProgramName, n.Icon = agent, p[0], p[1]

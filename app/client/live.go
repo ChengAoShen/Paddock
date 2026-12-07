@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -32,8 +33,11 @@ type Live struct {
 	convs    map[string]*liveConv
 	subs     map[chan Change]struct{}
 	lastHash [32]byte
-	closed   chan struct{}
-	once     sync.Once
+	// kick wakes the workspace watcher early (a session's status
+	// changed, an approval came or went).
+	kick   chan struct{}
+	closed chan struct{}
+	once   sync.Once
 }
 
 type liveConv struct {
@@ -80,7 +84,7 @@ func NewLive(o LiveOptions) *Live {
 		o.Kind = "live"
 	}
 	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
-		fileURL: o.FileURL, convs: map[string]*liveConv{}, subs: map[chan Change]struct{}{}, closed: make(chan struct{})}
+		fileURL: o.FileURL, convs: map[string]*liveConv{}, subs: map[chan Change]struct{}{}, kick: make(chan struct{}, 1), closed: make(chan struct{})}
 	go l.poll()
 	return l
 }
@@ -129,21 +133,49 @@ func (l *Live) Changes(ctx context.Context) <-chan Change {
 	return ch
 }
 
-// poll reads the gateway and agentd every few seconds and tells of a
-// change when what they return differs.
+// Watch intervals: agentd has no workspace-wide event stream yet, so the
+// workspace is re-read on a timer that backs off while nothing changes
+// (CONCEPTS.md §13.5: no busy polling, only timers with backoff) and is
+// woken early by the session streams and by actions.
+const (
+	watchMin = 3 * time.Second
+	watchMax = 60 * time.Second
+)
+
+// wake re-reads the workspace soon and resets the backoff.
+func (l *Live) wake() {
+	select {
+	case l.kick <- struct{}{}:
+	default:
+	}
+}
+
+// poll re-reads the gateway and agentd, on a backing-off timer or when
+// woken, and tells of a change when what they return differs.
 func (l *Live) poll() {
-	t := time.NewTicker(3 * time.Second)
+	wait := watchMin
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	for {
 		select {
 		case <-l.closed:
 			return
 		case <-t.C:
+		case <-l.kick:
+			if !t.Stop() {
+				select {
+				case <-t.C:
+				default:
+				}
+			}
+			wait = watchMin
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		w, err := l.Workspace(ctx)
 		cancel()
 		if err != nil {
+			wait = min(wait*2, watchMax)
+			t.Reset(wait)
 			continue
 		}
 		w.Updated = time.Time{}
@@ -161,8 +193,12 @@ func (l *Live) poll() {
 		}
 		l.mu.Unlock()
 		if changed {
+			wait = watchMin
 			l.notify(Change{Kind: "workspace"})
+		} else {
+			wait = min(wait*2, watchMax)
 		}
+		t.Reset(wait)
 	}
 }
 
@@ -210,6 +246,8 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		agents   []AgentdAgent
 		sessions []AgentdMeta
 		approv   []AgentdApproval
+		limits   map[string]LimitInfo
+		wfs      []WorkflowInfo
 		aerr     error
 		tl       teamLayer
 		defs     map[string]AgentDefault
@@ -229,8 +267,12 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		if aerr == nil {
 			approv, aerr = l.agentd.Approvals(ctx)
 		}
+		if aerr == nil && slices.ContainsFunc(approv, func(a AgentdApproval) bool { return a.Type == "workflow_limit" }) {
+			limits, _ = l.agentd.workflowApprovals(ctx)
+		}
 		if aerr == nil {
 			tl = l.readTeams(ctx)
+			wfs, _ = l.Workflows(ctx) // nil when this agentd has no workflow engine
 			defs, _ = l.agentd.Defaults(ctx)
 			nodes, nerr = l.agentd.Nodes(ctx)
 		}
@@ -253,6 +295,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	}
 	w.Hub.Online = w.Hub.Gateway || w.Hub.Agentd
 
+	w.Workflows = wfs
 	w.Defaults = defs
 	if w.Defaults == nil {
 		w.Defaults = map[string]AgentDefault{}
@@ -319,7 +362,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent,
 			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
 			Device: nonEmpty(s.Node, hostname()), Offline: s.Offline, Effort: s.Effort, Direct: s.Direct, Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
-			Started: s.Created, Updated: s.Updated})
+			Started: s.Created, Updated: s.Updated, View: viewOf(s.View)})
 	}
 	if tl.err == nil && aerr == nil {
 		l.applyTeams(w, tl, sessions, byID)
@@ -340,6 +383,14 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		for _, o := range a.Options {
 			ap.Options = append(ap.Options, ApprovalOption{ID: o.OptionID, Name: o.Name, Kind: o.Kind})
 		}
+		if a.Type == "workflow_limit" { // a workflow run reached a limit: a person continues or stops it
+			ap.Kind, ap.Agent, ap.TaskID = "workflow_limit", nonEmpty(a.Name, ap.Agent), nonEmpty(a.Team, ap.TaskID)
+			li := LimitInfo{Message: ap.Title, RunName: a.Name}
+			if x, ok := limits[a.ID]; ok {
+				li = x
+			}
+			ap.Limit = &li
+		}
 		w.Approvals = append(w.Approvals, ap)
 	}
 	if nerr == nil && len(nodes) > 0 {
@@ -356,12 +407,8 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			w.Devices = append(w.Devices, ds...)
 		}
 	}
-	switch {
-	case aerr != nil:
-	case tl.err != nil:
+	if aerr == nil && tl.err != nil {
 		w.Notices = append(w.Notices, "This agentd has no team layer ("+tl.err.Error()+"): each session shows as a task of its own.")
-	default:
-		w.Notices = append(w.Notices, "The library is edited with `paddock library` for now; it shows here once agentd serves it.")
 	}
 	return w, nil
 }
@@ -448,6 +495,10 @@ func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan s
 				l.mu.Lock()
 				c.conv.apply(e, func(h string) string { return l.fileURL("att:" + h) })
 				l.mu.Unlock()
+				switch e.Kind {
+				case "status", "permission", "resolved", "turn_end":
+					l.wake()
+				}
 				idle.Reset(150 * time.Millisecond)
 			case <-idle.C:
 				// The backlog is in: tell the pages, then wait for more.
@@ -508,7 +559,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	}
 	c := l.conv(id)
 	l.mu.Lock()
-	d.Items = append([]Item(nil), c.items...)
+	d.Items = c.window()
 	d.Plan = append([]PlanEntry(nil), c.plan...)
 	d.Files = c.changedFiles()
 	d.Commands = append([]Command(nil), c.commands...)
@@ -539,6 +590,7 @@ func (l *Live) Answer(ctx context.Context, id, decision string) error {
 	err := l.agentd.Answer(ctx, id, decision)
 	if err == nil {
 		l.notify(Change{Kind: "workspace"})
+		l.wake()
 	}
 	return err
 }
@@ -592,6 +644,7 @@ func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 		}
 	}
 	l.notify(Change{Kind: "workspace"})
+	l.wake()
 	return &Task{ID: lead.ID, Title: t.Title, Status: StatusStarting, Lead: lead.ID, Created: lead.Created, Updated: lead.Updated}, nil
 }
 
@@ -604,4 +657,56 @@ func (l *Live) File(ctx context.Context, ref string) (string, []byte, error) {
 		return l.agentd.DeliverableContent(ctx, id, 0)
 	}
 	return "", nil, fmt.Errorf("no file %s", ref)
+}
+
+// Older replays a session's events from the Hub into a conversation of
+// its own, without the window, and returns the items before the item
+// before: those the in-memory window dropped. The replay is read once and
+// let go.
+func (l *Live) Older(ctx context.Context, id, before string, limit int) ([]Item, error) {
+	end := itemSeq(before)
+	if end < 0 {
+		return nil, fmt.Errorf("no item %q", before)
+	}
+	if limit <= 0 || limit > MaxItems {
+		limit = MaxItems
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	ch, err := l.agentd.Events(ctx, id, 0)
+	if err != nil {
+		return nil, err
+	}
+	c := newConversation()
+	c.unbounded = true
+	idle := time.NewTimer(2 * time.Second)
+	defer idle.Stop()
+read:
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				break read
+			}
+			c.apply(e, func(h string) string { return l.fileURL("att:" + h) })
+			if c.nextID >= end {
+				break read // the replay has reached the window
+			}
+			idle.Reset(300 * time.Millisecond)
+		case <-idle.C:
+			break read
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	var out []Item
+	for _, it := range c.items {
+		if n := itemSeq(it.ID); n >= 0 && n < end {
+			out = append(out, it)
+		}
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
 }

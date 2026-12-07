@@ -58,6 +58,8 @@ type Workspace struct {
 	Defaults map[string]AgentDefault `json:"defaults"`
 	// Models are what agents can ask the gateway for, groups first.
 	Models []ModelInfo `json:"models"`
+	// Workflows are the schedules, triggers, watches and loops (workflows.go).
+	Workflows []WorkflowInfo `json:"workflows,omitempty"`
 }
 
 // HubInfo is the workspace's Hub and how the client reaches it.
@@ -94,6 +96,10 @@ type Task struct {
 	Progress  float64   `json:"progress"`           // 0..1
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
+	// Badges are the workflow marks of the tree, as icon keys: loop,
+	// schedule, trigger, watch; Workflow is its WorkflowInfo id.
+	Badges   []string `json:"badges,omitempty"`
+	Workflow string   `json:"workflow,omitempty"`
 }
 
 // Role is an agent's place in its team.
@@ -109,32 +115,50 @@ const (
 // Agent is an agent session: a program with a model on a device, maybe a
 // sub-agent of another.
 type Agent struct {
-	ID          string    `json:"id"`
-	TaskID      string    `json:"task_id"`
-	ParentID    string    `json:"parent_id,omitempty"`
-	Name        string    `json:"name"` // e.g. "Lead", "Backend", "Explore"
-	Role        Role      `json:"role"`
-	Program     string    `json:"program"` // agent id: claude, codex, antigravity…
-	ProgramName string    `json:"program_name"`
-	Icon        string    `json:"icon"` // LobeHub icon key of the program
-	Model       string    `json:"model,omitempty"`
-	ModelIcon   string    `json:"model_icon,omitempty"`
-	Device      string    `json:"device"`
-	Offline     bool      `json:"offline,omitempty"` // its node is disconnected
-	Effort      string    `json:"effort,omitempty"`
-	Direct      bool      `json:"direct,omitempty"` // straight to the vendor, not the gateway
-	Status      Status    `json:"status"`
-	Activity    string    `json:"activity,omitempty"` // what it is doing now
-	Branch      string    `json:"branch,omitempty"`
-	Dir         string    `json:"dir,omitempty"`
-	Turns       int       `json:"turns"`
-	TokensIn    int64     `json:"tokens_in"`
-	TokensOut   int64     `json:"tokens_out"`
-	CostUSD     float64   `json:"cost_usd"`
-	Started     time.Time `json:"started"`
-	Updated     time.Time `json:"updated"`
+	ID       string `json:"id"`
+	TaskID   string `json:"task_id"`
+	ParentID string `json:"parent_id,omitempty"`
+	// Origin is the session this one was forked from, at the conversation
+	// item OriginItem: the conversation is a tree that branches there.
+	Origin      string `json:"origin,omitempty"`
+	OriginItem  string `json:"origin_item,omitempty"`
+	SplitFrom   string `json:"split_from,omitempty"`   // the node its tree was split out of (CONCEPTS.md §5.4)
+	Name        string `json:"name"`                   // its role name: 后端, 测试, 代码审查 (CONCEPTS.md §3)
+	NameSource  string `json:"name_source,omitempty"`  // user | delegate | auto | fallback
+	DelegatedBy string `json:"delegated_by,omitempty"` // the agent that delegated it
+	TaskDesc    string `json:"task_desc,omitempty"`    // what it was asked to do
+	Role        Role   `json:"role"`
+	Program     string `json:"program"` // agent id: claude, codex, antigravity…
+	ProgramName string `json:"program_name"`
+	Icon        string `json:"icon"` // LobeHub icon key of the program
+	Model       string `json:"model,omitempty"`
+	ModelIcon   string `json:"model_icon,omitempty"`
+	Device      string `json:"device"`
+	Offline     bool   `json:"offline,omitempty"` // its node is disconnected
+	Effort      string `json:"effort,omitempty"`
+	Direct      bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
+	// Mode is the permission mode: ask (every step), edits (edits allowed),
+	// plan (read only) or bypass; ModeUntil ends a time-boxed bypass.
+	Mode      string    `json:"mode,omitempty"`
+	ModeUntil time.Time `json:"mode_until,omitzero"`
+	Status    Status    `json:"status"`
+	Activity  string    `json:"activity,omitempty"` // what it is doing now
+	// View is "terminal" while the session shows its agent's own TUI
+	// (terminal mode); "" in conversation mode.
+	View      string    `json:"view,omitempty"`
+	Branch    string    `json:"branch,omitempty"`
+	Dir       string    `json:"dir,omitempty"`
+	Turns     int       `json:"turns"`
+	TokensIn  int64     `json:"tokens_in"`
+	TokensOut int64     `json:"tokens_out"`
+	CostUSD   float64   `json:"cost_usd"`
+	Started   time.Time `json:"started"`
+	Updated   time.Time `json:"updated"`
 	// Timeline is the agent's activity over time, for the timeline view.
 	Timeline []Span `json:"timeline,omitempty"`
+	// Iteration is the round of a loop this agent runs (from 1); a loop's
+	// rounds chain through ParentID.
+	Iteration int `json:"iteration,omitempty"`
 }
 
 // Span is a stretch of one kind of activity.
@@ -152,13 +176,93 @@ type Approval struct {
 	TaskID    string           `json:"task_id,omitempty"`
 	Agent     string           `json:"agent"`
 	Icon      string           `json:"icon"`
-	Kind      string           `json:"kind"` // execute | edit | fetch | delete | other
+	Kind      string           `json:"kind"` // execute | edit | read | fetch | delete | other | mode
 	Title     string           `json:"title"`
 	Command   string           `json:"command,omitempty"`
 	Files     []ChangedFile    `json:"files,omitempty"`
 	Diff      string           `json:"diff,omitempty"`
 	Options   []ApprovalOption `json:"options"`
 	Created   time.Time        `json:"created"`
+	// Tool is the tool asked for (Bash, Edit, WebFetch…); Dir where it runs.
+	Tool string `json:"tool,omitempty"`
+	Dir  string `json:"dir,omitempty"`
+	// ReadOnly: it only reads; Danger: it always asks, whatever the rules
+	// and the mode (rm -rf, force push, writes outside the worktree…).
+	ReadOnly bool `json:"read_only,omitempty"`
+	Danger   bool `json:"danger,omitempty"`
+	// A mode request (Kind "mode"): the agent asks for Mode for Minutes,
+	// because of Reason.
+	Mode    string `json:"mode,omitempty"`
+	Minutes int    `json:"minutes,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	// A question (Kind "question"): the agent asks the person (Claude
+	// Code's AskUserQuestion, an ACP elicitation) and waits for answers.
+	Questions []Question `json:"questions,omitempty"`
+	// A workflow limit (Kind "workflow_limit"): a run reached Limit and
+	// waits for a person to continue or stop it.
+	Limit *LimitInfo `json:"limit,omitempty"`
+}
+
+// Question is one question an agent asks: choose one or several options,
+// or write an answer (Free), or both.
+type Question struct {
+	ID      string           `json:"id"`
+	Header  string           `json:"header,omitempty"` // a short label, e.g. "Fallback"
+	Text    string           `json:"text"`
+	Options []QuestionOption `json:"options,omitempty"`
+	Multi   bool             `json:"multi,omitempty"`
+	Free    bool             `json:"free,omitempty"`
+}
+
+// QuestionOption is one choice of a question.
+type QuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// AnswerInput answers an approval. Decision: allow_once | allow_always |
+// reject_once or an agent's option id. Scope, for allow_always: command |
+// pattern | tool | dir | session. Reason, for a rejection, goes to the agent.
+type AnswerInput struct {
+	ID       string `json:"id"`
+	Decision string `json:"decision"`
+	Scope    string `json:"scope,omitempty"`
+	Pattern  string `json:"pattern,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	// Answers to a question card: question id → the chosen labels, or
+	// the text written.
+	Answers map[string][]string `json:"answers,omitempty"`
+}
+
+// Rule is a standing answer: approvals matching it are answered without
+// asking. Empty fields match anything. Dangerous operations always ask.
+type Rule struct {
+	ID       string    `json:"id"`
+	Decision string    `json:"decision"`          // allow | deny
+	Agent    string    `json:"agent,omitempty"`   // program id
+	Project  string    `json:"project,omitempty"` // repo or directory
+	Device   string    `json:"device,omitempty"`
+	Session  string    `json:"session,omitempty"`
+	Tool     string    `json:"tool,omitempty"`
+	Pattern  string    `json:"pattern,omitempty"` // command glob, e.g. "go test *"
+	Dir      string    `json:"dir,omitempty"`
+	Note     string    `json:"note,omitempty"`
+	Uses     int       `json:"uses"`
+	Created  time.Time `json:"created"`
+}
+
+// Approver is what a source does beyond Source.Answer: scoped and batch
+// answers, standing rules and permission modes. A source without it gets
+// fallbacks (one answer at a time; rules and modes unsupported).
+type Approver interface {
+	AnswerWith(ctx context.Context, in AnswerInput) error
+	AnswerBatch(ctx context.Context, ids []string, decision string) error
+	Rules(ctx context.Context) ([]Rule, error)
+	SaveRule(ctx context.Context, r Rule) (*Rule, error)
+	DeleteRule(ctx context.Context, id string) error
+	// SetMode switches a session's permission mode live; minutes > 0
+	// time-boxes it (bypass), after which it returns to the agent's default.
+	SetMode(ctx context.Context, sessionID, mode string, minutes int) error
 }
 
 // ApprovalOption is one answer to an approval.
@@ -249,8 +353,10 @@ type Device struct {
 	Kind     string    `json:"kind"` // hub | ssh | node | phone | desktop
 	OS       string    `json:"os"`
 	Online   bool      `json:"online"`
-	Agentd   string    `json:"agentd,omitempty"` // its version
-	Load     float64   `json:"load"`             // 0..1
+	Agentd   string    `json:"agentd,omitempty"`     // its version
+	Load     float64   `json:"load"`                 // 0..1
+	Mem      float64   `json:"mem,omitempty"`        // memory in use, 0..1, when the node reports it
+	Latency  int       `json:"latency_ms,omitempty"` // round trip from the Hub, ms
 	Agents   int       `json:"agents"`
 	Address  string    `json:"address,omitempty"`
 	LastSeen time.Time `json:"last_seen,omitzero"`

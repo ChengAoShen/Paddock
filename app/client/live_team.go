@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -178,6 +179,18 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			Lead: t.Lead, Created: t.Created, Updated: t.Updated}
 		if t.TaskInfo != nil {
 			task.Branch = t.TaskInfo.Branch
+		}
+		var set struct {
+			Workflow *WorkflowTag `json:"workflow"`
+		}
+		if json.Unmarshal(t.Settings, &set) == nil && set.Workflow != nil {
+			wt := set.Workflow
+			task.Badges, task.Workflow = wt.Badges, "r:"+wt.Run
+			if wt.Schedule != "" {
+				task.Workflow = "s:" + wt.Schedule
+			} else if wt.Trigger != "" {
+				task.Workflow = "t:" + wt.Trigger
+			}
 		}
 		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)

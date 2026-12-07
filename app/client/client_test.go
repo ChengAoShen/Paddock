@@ -107,8 +107,11 @@ func TestMockActions(t *testing.T) {
 	defer cancel()
 	changes := m.Changes(ctx)
 
-	if err := m.Answer(ctx, "ap-2", "allow"); err != nil {
-		t.Fatal(err)
+	// Backend has three requests waiting; it goes on after the last.
+	for _, id := range []string{"ap-5", "ap-6", "ap-2"} {
+		if err := m.Answer(ctx, id, "allow"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w, _ := m.Workspace(ctx)
 	for _, ap := range w.Approvals {
