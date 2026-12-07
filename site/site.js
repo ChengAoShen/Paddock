@@ -36,6 +36,33 @@ for (const el of document.querySelectorAll("[data-os-label]")) {
   if (labels[os]) span.textContent = labels[os];
 }
 
+// The menu beside each download button: every platform's installer.
+for (const split of document.querySelectorAll(".dl-split")) {
+  const more = split.querySelector(".dl-more"), menu = split.querySelector(".dl-menu");
+  const items = () => [...menu.querySelectorAll(".dl-item")];
+  const close = (focus) => { if (menu.hidden) return; menu.hidden = true; more.setAttribute("aria-expanded", "false"); if (focus) more.focus(); };
+  more.addEventListener("click", () => {
+    if (!menu.hidden) return close();
+    menu.hidden = false; more.setAttribute("aria-expanded", "true"); items()[0]?.focus();
+  });
+  menu.addEventListener("keydown", (e) => {
+    const l = items(), at = l.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); l[(at + 1) % l.length].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); l[(at - 1 + l.length) % l.length].focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); close(true); }
+  });
+  document.addEventListener("click", (e) => { if (!split.contains(e.target)) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+}
+
+// The GitHub buttons show the star count; offline or rate-limited, they stay plain.
+fetch("https://api.github.com/repos/CatVinci-Studio/Paddock", { headers: { Accept: "application/vnd.github+json" } })
+  .then((r) => (r.ok ? r.json() : null)).then((j) => {
+    const n = j?.stargazers_count; if (typeof n !== "number") return;
+    const t = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
+    document.querySelectorAll(".star-count").forEach((c) => { c.textContent = t; c.hidden = false; });
+  }).catch(() => {});
+
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
   { threshold: 0.15, rootMargin: "0px 0px -60px 0px" });
 document.querySelectorAll(".rv").forEach((el) => io.observe(el));
