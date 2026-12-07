@@ -188,7 +188,7 @@ func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		apiDo("GET", base+"/v1/workflows/runs?"+q.Encode(), nil, &list)
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		for _, r := range list {
-			fmt.Fprintf(tw, "%s\t%s%s\t%s\t%d\t$%.2f\t%s\t%s\n", r.ID, r.Kind, r.Badges, r.Status, r.Iteration, r.Cost, r.Started.Local().Format("01-02 15:04"), r.Name)
+			fmt.Fprintf(tw, "%s\t%s%s\t%s\t%d\t$%.2f\t%s\t%s\n", r.ID, r.Kind, badgeText(r.Badges), r.Status, r.Iteration, r.Cost, r.Started.Local().Format("01-02 15:04"), r.Name)
 		}
 		tw.Flush()
 	case "show":
@@ -197,7 +197,7 @@ func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		}
 		var r workflow.Run
 		apiDo("GET", base+"/v1/workflows/runs/"+args[1], nil, &r)
-		fmt.Printf("%s  %s%s  %s", r.ID, r.Kind, r.Badges, r.Status)
+		fmt.Printf("%s  %s%s  %s", r.ID, r.Kind, badgeText(r.Badges), r.Status)
 		if r.Reason != "" {
 			fmt.Printf(" (%s)", r.Reason)
 		}
@@ -345,4 +345,12 @@ func runTriggerCmd(cfg *config.Config, log *slog.Logger, args []string) {
 	default:
 		fatal("unknown trigger command %q", args[0])
 	}
+}
+
+// badgeText shows a run's badge keys after its kind: " [loop,schedule]".
+func badgeText(b workflow.Badges) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return " [" + strings.Join(b, ",") + "]"
 }

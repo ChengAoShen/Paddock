@@ -89,7 +89,7 @@ type Turn struct {
 type Tag struct {
 	Run       string `json:"run"`
 	Kind      string `json:"kind"`
-	Badges    string `json:"badges,omitempty"`
+	Badges    Badges `json:"badges,omitempty"`
 	Workflow  string `json:"workflow,omitempty"`
 	Schedule  string `json:"schedule,omitempty"`
 	Trigger   string `json:"trigger,omitempty"`

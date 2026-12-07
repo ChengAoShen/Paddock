@@ -55,7 +55,8 @@ type Approval struct {
 	Mode     *ModeRequest `json:"mode_request,omitempty"`
 	Question *Question    `json:"question,omitempty"`
 
-	ch chan verdict
+	ch  chan verdict
+	ext ExternalAnswer // set for items AddExternal queued
 }
 
 // Resolution is how a pending item ended (event "resolved").
@@ -252,6 +253,9 @@ func (m *Manager) AnswerWith(ctx context.Context, id string, req AnswerRequest) 
 	if a == nil {
 		return fmt.Errorf("no pending approval %s", id)
 	}
+	if a.ext != nil {
+		return m.answerExternal(ctx, a, req)
+	}
 	v, err := m.verdictFor(a, req)
 	if err != nil {
 		m.addApproval(a)
@@ -422,6 +426,8 @@ func (s Selector) match(a Approval) bool {
 // picked by a selector are skipped when the answer would let something
 // dangerous run (guard hits), or would answer a question or a mode
 // request with anything but a rejection (unless Select.Type names them).
+// External items (AddExternal: workflow limits) are picked by a selector
+// only when Select.Type names their type.
 type BatchRequest struct {
 	IDs    []string  `json:"ids,omitempty"`
 	Select *Selector `json:"select,omitempty"`
@@ -478,6 +484,9 @@ func (m *Manager) AnswerBatch(ctx context.Context, b BatchRequest) (BatchResult,
 			switch {
 			case !reject && len(a.Danger) > 0:
 				res.Skipped = append(res.Skipped, BatchItem{a.ID, "dangerous: answer it on its own"})
+				continue
+			case a.ext != nil && !strings.EqualFold(b.Select.Type, typ):
+				res.Skipped = append(res.Skipped, BatchItem{a.ID, typ + ": answer it on its own"})
 				continue
 			case !reject && typ != ApprovalPermission && !strings.EqualFold(b.Select.Type, typ):
 				res.Skipped = append(res.Skipped, BatchItem{a.ID, typ + ": answer it on its own"})

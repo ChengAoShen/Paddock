@@ -40,7 +40,7 @@ type Run struct {
 	Workflow string            `json:"workflow,omitempty"`
 	Kind     string            `json:"kind"`
 	Name     string            `json:"name"`
-	Badges   string            `json:"badges,omitempty"`
+	Badges   Badges            `json:"badges,omitempty"`
 	Project  string            `json:"project,omitempty"`
 	Dir      string            `json:"dir,omitempty"`
 	Goal     string            `json:"goal,omitempty"`
@@ -119,12 +119,13 @@ func (r *Run) clone() *Run {
 // ProjectResolver finds a project's checkout on this machine.
 type ProjectResolver func(project string) (dir string, err error)
 
-// ApprovalSink mirrors limit items into another approval queue (agentd's,
-// once it takes items from outside); answers still come back through
-// Engine.Answer.
+// ApprovalSink mirrors limit items into another approval queue (agentd's:
+// see AgentdSink); answers come back through Engine.Answer. Remove is
+// called when an item ends (decision continue or stop; "" when it was
+// dropped with its run).
 type ApprovalSink interface {
 	Add(p Pending)
-	Remove(id string)
+	Remove(id, decision string)
 }
 
 // Options configure an Engine.
@@ -458,12 +459,14 @@ func (e *Engine) Start(req StartRequest) (*Run, error) {
 	r := &Run{ID: newID("run_"), Workflow: firstNonEmpty(req.Workflow, def.ID), Kind: def.Kind, Name: name, Project: def.Project,
 		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Schedule: req.Schedule, Trigger: req.Trigger, Event: req.Event,
 		Def: def, Limits: def.Limits, Steps: []Step{}, Started: now, Updated: now}
-	r.Badges = def.Badge()
+	if b := def.Badge(); b != "" {
+		r.Badges = append(r.Badges, b)
+	}
 	if r.Schedule != "" {
-		r.Badges += BadgeSchedule
+		r.Badges = append(r.Badges, BadgeSchedule)
 	}
 	if r.Trigger != "" {
-		r.Badges += BadgeTrigger
+		r.Badges = append(r.Badges, BadgeTrigger)
 	}
 	e.mu.Lock()
 	closed := e.closed

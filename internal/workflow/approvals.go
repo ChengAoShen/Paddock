@@ -7,8 +7,9 @@ import (
 )
 
 // Pending is an approval item a limit raised: "the run hit its limit —
-// continue?". It is shown with the approval queue (GET
-// /v1/workflows/approvals, the event stream, and the ApprovalSink).
+// continue?". Through the ApprovalSink (AgentdSink in agentd) it sits in
+// agentd's approval queue as type workflow_limit, next to permission and
+// question items; GET /v1/workflows/approvals is the same items, filtered.
 type Pending struct {
 	ID      string    `json:"id"`
 	Type    string    `json:"type"` // "workflow_limit"
@@ -101,7 +102,7 @@ func (e *Engine) resolvePending(id, decision string) (Pending, bool) {
 	_ = e.db.deleteRow("approvals", id)
 	e.ev.publish(EvResolved, map[string]string{"id": id, "run": p.Run, "decision": decision})
 	if e.opts.Sink != nil {
-		e.opts.Sink.Remove(id)
+		e.opts.Sink.Remove(id, decision)
 	}
 	return p, true
 }

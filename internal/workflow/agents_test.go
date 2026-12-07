@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -162,7 +164,7 @@ func TestLoopWithAgents(t *testing.T) {
 		Workflow Tag `json:"workflow"`
 	}
 	json.Unmarshal(tm.Settings, &set)
-	if set.Workflow.Run != r.ID || set.Workflow.Badges != BadgeLoop || set.Workflow.Status != RunDone || tm.Lead != r.Steps[2].Session {
+	if set.Workflow.Run != r.ID || !slices.Equal(set.Workflow.Badges, Badges{BadgeLoop}) || set.Workflow.Status != RunDone || tm.Lead != r.Steps[2].Session {
 		t.Fatalf("team %+v / tag %+v", tm, set.Workflow)
 	}
 }
@@ -181,8 +183,25 @@ func TestLoopLimitApprovalWithAgents(t *testing.T) {
 	if len(ap) != 1 || ap[0].Limit != "iterations" || r.Iteration != 2 {
 		t.Fatalf("approvals %+v, iteration %d", ap, r.Iteration)
 	}
-	if _, err := env.e.Answer(ap[0].ID, AnswerRequest{Decision: "continue"}); err != nil {
+	// The item is in agentd's queue as workflow_limit; rules and bypass
+	// may not answer it, a person (one, or a batch naming the type) may.
+	waitUntil(t, "limit item in agentd's queue", 10*time.Second, func() bool { return len(env.m.Approvals()) == 1 })
+	q := env.m.Approvals()
+	if len(q) != 1 || q[0].ID != ap[0].ID || q[0].Type != agentd.ApprovalWorkflowLimit || len(q[0].Options) != 2 {
+		t.Fatalf("agentd queue %+v", q)
+	}
+	ctx := context.Background()
+	if err := env.m.AnswerWith(ctx, q[0].ID, agentd.AnswerRequest{Decision: "allow", By: "bypass"}); err == nil {
+		t.Fatal("bypass answered a limit item")
+	}
+	if res, _ := env.m.AnswerBatch(ctx, agentd.BatchRequest{Select: &agentd.Selector{All: true}, AnswerRequest: agentd.AnswerRequest{Decision: "allow"}}); len(res.Answered) != 0 {
+		t.Fatalf("batch without type answered %v", res.Answered)
+	}
+	if err := env.m.AnswerWith(ctx, q[0].ID, agentd.AnswerRequest{Decision: "allow"}); err != nil {
 		t.Fatal(err)
+	}
+	if len(env.e.Approvals()) != 0 || len(env.m.Approvals()) != 0 {
+		t.Fatal("item still pending")
 	}
 	r = waitStatus(t, env.e, r.ID, RunDone, 60*time.Second)
 	if r.Iteration != 3 {
@@ -264,9 +283,10 @@ func TestReviewLoopWithAgents(t *testing.T) {
 	if r.Iteration != 2 || len(r.Steps) != 4 || r.Approval == "" {
 		t.Fatalf("capped review: iteration %d, %d steps", r.Iteration, len(r.Steps))
 	}
+	waitUntil(t, "limit item in agentd's queue", 10*time.Second, func() bool { return len(env.m.Approvals()) == 1 })
 	r, _ = env.e.Answer(r.Approval, AnswerRequest{Decision: "stop"})
-	if r.Status != RunStopped {
-		t.Fatalf("status %s", r.Status)
+	if r.Status != RunStopped || len(env.m.Approvals()) != 0 {
+		t.Fatalf("status %s, agentd queue %+v", r.Status, env.m.Approvals())
 	}
 }
 

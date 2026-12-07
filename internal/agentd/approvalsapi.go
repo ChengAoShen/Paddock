@@ -13,7 +13,7 @@ import (
 
 // approvalRoutes serves the queue, rules, guard and modes:
 //
-//	GET    /v1/approvals                     pending items (permission, mode, question) with grouping fields
+//	GET    /v1/approvals                     pending items (permission, mode, question, workflow_limit) with grouping fields
 //	POST   /v1/approvals/{id}                answer one: AnswerRequest
 //	POST   /v1/approvals/answer              answer many: BatchRequest -> BatchResult
 //	GET    /v1/approvals/events              SSE feed: snapshot, approval, resolved, mode, rule, rule_deleted

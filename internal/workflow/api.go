@@ -35,9 +35,17 @@ func Install(m *agentd.Manager, h *team.Hub, opts Options) (*Engine, error) {
 			return p.Repo, nil
 		}
 	}
+	var sink *AgentdSink
+	if opts.Sink == nil {
+		sink = &AgentdSink{M: m}
+		opts.Sink = sink
+	}
 	e, err := Open(opts)
 	if err != nil {
 		return nil, err
+	}
+	if sink != nil {
+		sink.Bind(e)
 	}
 	m.AddRoutes(e.Routes)
 	return e, nil
@@ -57,8 +65,8 @@ func Install(m *agentd.Manager, h *team.Hub, opts Options) (*Engine, error) {
 //	POST   /v1/workflows/runs/{id}/pause      {now?}
 //	POST   /v1/workflows/runs/{id}/resume
 //	POST   /v1/workflows/runs/{id}/stop
-//	GET    /v1/workflows/approvals            pending limit items
-//	POST   /v1/workflows/approvals/{id}/answer AnswerRequest
+//	GET    /v1/workflows/approvals            pending limit items (the workflow_limit items of /v1/approvals)
+//	POST   /v1/workflows/approvals/{id}/answer AnswerRequest (or answer them on /v1/approvals)
 //	GET    /v1/workflows/board                badges per team for the board
 //	GET    /v1/workflows/events?since=N       SSE of Event
 //	GET    /v1/schedules · POST /v1/schedules
@@ -312,7 +320,7 @@ type BoardItem struct {
 	Run       string     `json:"run"`
 	Team      string     `json:"team,omitempty"`
 	Kind      string     `json:"kind"`
-	Badges    string     `json:"badges,omitempty"`
+	Badges    Badges     `json:"badges,omitempty"`
 	Name      string     `json:"name"`
 	Status    string     `json:"status"`
 	Reason    string     `json:"reason,omitempty"`

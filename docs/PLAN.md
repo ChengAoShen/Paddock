@@ -247,7 +247,7 @@
 | POST | `/v1/sessions/{id}/cancel` · `/stop` · `/resume` | 取消当前轮（并清空队列）/ 结束进程 / 重新拉起 |
 | GET | `/v1/sessions/{id}/checkpoints` · `/checkpoints/{n}/diff` | 检查点列表 / 从 n 到现在的 patch |
 | POST | `/v1/sessions/{id}/checkpoints/{n}/restore` | 恢复，返回自动备份的检查点 |
-| GET | `/v1/approvals` | 待处理项（审批 / 模式申请 / 提问），按时间排序，Approval 见下节 |
+| GET | `/v1/approvals` | 待处理项（审批 / 模式申请 / 提问 / 工作流上限 `workflow_limit`），按时间排序，Approval 见下节 |
 | POST | `/v1/approvals/{id}` | 回答一项：AnswerRequest（见下节） |
 | POST | `/v1/approvals/answer` | 批量回答：`{ids?, select?, decision, reason?, …}` → `{answered, skipped, failed}` |
 | GET | `/v1/approvals/events` | SSE：队列的实时变化（`snapshot / approval / resolved / mode / rule / rule_deleted`） |
@@ -300,7 +300,9 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 3. **自动处理**（只对普通审批）：拒绝规则先生效（危险操作也可以被拒绝规则拒掉）；守卫命中的永远问人；`plan` 模式下 Agent 没有自己的规划模式时，非只读请求自动拒绝；`bypass`（以及旧的 `auto_approve`）全部允许；`edit` 允许工作区内的编辑和只读请求；然后匹配允许规则。自动处理同样写 `permission` + `resolved`（`auto: true, by: rule/bypass/auto_edit/plan/auto_approve, rule`），所以会话里有记录，规则的 `hits / last_used` 累加。
 4. 其余进队列等人回答（或本轮被取消）。
 
-**Approval**（队列的一项）：`{id, session, type: permission/mode/question, tool_call, options, created, agent, agent_name, node, project, project_name, team, task, task_title, name, permission_mode, tool, kind, title, command, commands, cwd, paths, urls, read_only, danger:[{check, message}], mode_request, question}`。分组字段由团队层（`ApprovalContexter`）补全。`mode_request = {mode, from, reason, duration, source: tool/agent, options}`；`question = {message, fields:[{key, title, question, type: single/multi/text/boolean/number, options:[{value, label, description}], other, required}], url, elicitation_id, choices, source: elicitation/permission}`。
+**外部条目**：不是会话请求的待办也能进同一个队列：`Manager.AddExternal(Approval, answer)`（type 不能是 permission / mode / question，必须带 options），`RemoveExternal(id, Resolution)` 撤回。它们和别的卡片一样出现在 `GET /v1/approvals`、事件流（因此有推送、手机端），用 `POST /v1/approvals/{id}` 或批量回答；回答时调用登记的回调（`decision` 换成所选选项的 id，"always" 当一次，不建规则）。只能由人回答：规则、模式（bypass / auto_edit / plan）不碰它们，`by` 不是 user / batch 的回答被拒；批量回答的选择器只有在 `select.type` 写明该类型时才会选中它们（拒绝也一样）。目前的外部条目是工作流引擎的 `workflow_limit`（见第 11 节）。
+
+**Approval**（队列的一项）：`{id, session, type: permission/mode/question/workflow_limit, tool_call, options, created, agent, agent_name, node, project, project_name, team, task, task_title, name, permission_mode, tool, kind, title, command, commands, cwd, paths, urls, read_only, danger:[{check, message}], mode_request, question}`。分组字段由团队层（`ApprovalContexter`）补全。`mode_request = {mode, from, reason, duration, source: tool/agent, options}`；`question = {message, fields:[{key, title, question, type: single/multi/text/boolean/number, options:[{value, label, description}], other, required}], url, elicitation_id, choices, source: elicitation/permission}`。
 
 **AnswerRequest**：`{decision, reason?, scope?, dir?, rule?, mode?, duration?, answers?, choice?, choices?, text?}`。
 - `decision`：`allow_once / allow_always / reject_once / reject_always`、简写 `allow / always / reject(deny)`、optionId；提问用 `accept`（给了答案时默认）/ `decline` / `cancel`。
@@ -458,14 +460,14 @@ CONCEPTS.md 2.2 的工作流表全部实现：每次启动工作流就在项目�
 | 流水线 `pipeline` | ✅ | 有序的阶段，每段自己的 Agent / 模型 / 模式和提示；下一段从上一段的检查点 Fork（文件 + 对话作为上下文，`{{previous}}` 是上一段的结果），即自动交接；某段 `report(failed)` 时整条失败。内置模板：规划 → 实现 → 测试 → 评审 |
 | 盯守 `watch` | ✅ | 根节点是一个长期的盯守 Agent；引擎盯着来源，有事件就以根节点的身份 `delegate` 出一个帮手 Agent（自己的 worktree），等它这一轮结束再继续。来源：`pr`（GitHub PR：检查失败、有人 request changes → 帮手；合并 / 关闭 → 结束）、`ci`（某个 ref 的检查：失败 → 帮手；全部成功 → 结束）、`deploy`（定期跑一个命令：退出 0 或输出匹配 `until` → 结束；失败输出 → 帮手）。同一个事件只处理一次；间隔默认 60 秒（最少 30 秒，服从 GitHub 的 `X-Poll-Interval`），请求带 ETag，没变化时 304 不占额度 |
 | 自定义模板 | ✅ | 任何类型的工作流都能存成模板（成员组合、各段 Agent、停止条件、上限……），CRUD；内置项不能覆盖。提示模板变量：`{{goal}}`、`{{iteration}}`、`{{round}}`、`{{previous}}`、`{{feedback}}`、`{{stage}}`、`{{event}}`、`{{event.<字段>}}`、`{{scheduled_for}}` 和启动时给的 `vars`（目标本身也可以用这些变量） |
-| 上限与审批 | ✅ | `limits: {max_iterations, max_duration, max_cost}`：每步开始前检查轮数 / 花费 / 时长；时长到了还会取消当前这一轮。超出时运行变成 `waiting`，生成一张审批项（`type: workflow_limit`，写明哪个上限、用了多少），出现在 `GET /v1/workflows/approvals` 和事件流里，并可经 `ApprovalSink` 镜像进 agentd 的审批队列（agentd 的审批 API 还不接受外部条目，接上后在 cmd 里装一个 sink 即可）。回答 `continue` 把该上限再加一份（或 `add_iterations` / `add_duration` / `add_cost`）并继续，`stop` 结束。花费是这次运行所有会话的用量（ACP `usage_update` 的 cost，存储里的 per-session usage）；网关目前没有按会话的用量接口，有了以后换成它 |
+| 上限与审批 | ✅ | `limits: {max_iterations, max_duration, max_cost}`：每步开始前检查轮数 / 花费 / 时长；时长到了还会取消当前这一轮。超出时运行变成 `waiting`，生成一张审批项（`type: workflow_limit`，写明哪个上限、用了多少），经 `AgentdSink`（`agentd.AddExternal`）进 agentd 的统一审批队列，和审批、提问卡片在一起：`GET /v1/approvals`、事件流、推送、手机端、批量回答（`select.type: workflow_limit`）都有；`tool_call.title` / `title` 是说明，`name` 是运行名，选项 `continue`（allow_once）/ `stop`（reject_once），回答经回调进引擎。规则和 bypass 永远不会自动回答它。`GET /v1/workflows/approvals` 只是这些条目的过滤视图（带 limit / used / max）。回答 `continue` 把该上限再加一份（或 `add_iterations` / `add_duration` / `add_cost`）并继续，`stop` 结束。花费是这次运行所有会话的用量（ACP `usage_update` 的 cost，存储里的 per-session usage）；网关只按账号 / 模型累计用量（没有按请求或按会话的记录），所以暂不从网关取 |
 | 暂停 / 继续 / 停止 | ✅ | 暂停：当前这一步做完后停（`now: true` 立即取消当前轮）；继续：从记录的步骤接着跑（等待中的轮按提示里的标记 `[Paddock workflow <run> · <步骤>]` 在事件流里找到它的结束）；停止：取消当前轮并停掉这次运行的所有会话。agentd 退出时正在跑的运行记为暂停，下次启动自动继续；中途被打断的那一轮会被提示"接着做" |
 | 定时 | ✅ | cron 五段式（`*`、范围、步长、列表、月份 / 星期名，`@daily` 等，`CRON_TZ=` 前缀）+ 时区（IANA）。夏令时：固定钟点的任务在跳过的那一小时里，在跳过结束时跑一次；回拨时固定钟点只跑一次，小时为 `*` 的按真实时间每小时都跑。整个调度只有一个计时器，定在最早的下次运行；没有轮询。机器睡眠时单调时钟停走，所以计时器最长 15 分钟（`MaxTimer`）醒一次核对墙上时钟。错过的运行（睡眠、agentd 没开）：`missed: skip`（默认，跳过）/ `once`（补跑一次）/ `all`（每次都补，最多 5 次）。`overlap: skip`（默认）上一次还没结束就不启动新的。每次运行是一棵新树，团队设置里带 `workflow.schedule`，看板把它们归到这张定时卡片下 |
 | 事件触发 | ✅ | `git`：fsnotify 盯住仓库公共 git 目录里该分支的松散 ref 所在目录和 `packed-refs`（任何 worktree 里的提交、收到的 push、fetch 下来的远程分支 `refs/remotes/...` 都能看到），去抖 300ms，事件带新旧提交和 `git log`；agentd 没开期间的新提交在启动时补发。`files`：fsnotify 递归（跳过 `.git`、`.paddock`、`node_modules`、`vendor`、隐藏目录；新目录自动加入；最多 4096 个目录），glob 过滤（`**` 跨目录），去抖默认 2 秒，一阵改动只触发一次。`github`：`pr_opened`、`ci_failed`，用户已有的登录（`GH_TOKEN` / `GITHUB_TOKEN` / `gh auth token`），因为 Hub 没有公网 webhook，只能低频轮询：默认 5 分钟、最少 1 分钟，ETag 条件请求（304 不计额度），出错指数退避到 30 分钟；第一次只记基线不触发。`webhook`：`POST /v1/hooks/{id}`，只接受回环（同 agentd 其他接口），需要触发器的 token（`Authorization: Bearer`、`X-Paddock-Token` 或 `?token=`）；以后经中继转发 GitHub webhook 就可以停掉轮询。所有触发器都有 `overlap`（默认 skip）和 `cooldown` |
-| 看板 | ✅ | 每棵工作流树的团队设置里有 `workflow: {run, kind, badges, schedule, trigger, iteration, status}`（`TeamStatus` 原样带出）；标记：🔁 循环 / 评审循环，⏰ 定时，⚡ 触发，👁 盯守。`GET /v1/workflows/board`：最近的运行（每步状态和结论）、定时卡片（下次运行时间、上次结果）、触发器、待审批、全局下次运行时间；`GET /v1/workflows/events` 实时推送 |
+| 看板 | ✅ | 每棵工作流树的团队设置里有 `workflow: {run, kind, badges, schedule, trigger, iteration, status}`（`TeamStatus` 原样带出）；`badges` 是语义图标键的数组（不是字符）：`loop` 循环 / 评审循环，`schedule` 定时，`trigger` 触发，`watch` 盯守，客户端按自己的图标表映射。`GET /v1/workflows/board`：最近的运行（每步状态和结论）、定时卡片（下次运行时间、上次结果）、触发器、待审批、全局下次运行时间；`GET /v1/workflows/events` 实时推送 |
 | 资源 | ✅ | 空闲时没有 goroutine 在转：调度一个计时器，git / 文件触发器阻塞在 fsnotify，GitHub 轮询和盯守用计时器睡眠；数据库只在状态变化时写；事件流在内存里只留最近 512 条 |
 | 测试 | ✅ | 真 agentd + 团队层 + 假 ACP Agent（两个"厂商"）：循环按命令条件停、到上限 → 审批 → 继续、按 report 停、按裁判（假网关）停；评审循环收敛和封顶；流水线交接（每段换 Agent，文件一路带下去）；single / versions 模板。假运行时 + 假时钟：cron 下次运行（含纽约 / 伦敦夏令时两个方向）、单计时器、补跑 vs 跳过、重启后补跑、花费 / 时长上限、暂停 / 继续 / 重启续跑、fsnotify 文件触发去抖、git 触发（含另一个 worktree 的提交）、webhook token、GitHub 触发（ETag / 304）、PR 盯守到合并。调度、上限、触发器、盯守和带真实 Agent 的流水线测试都检查全部停止后 goroutine 回到基线；`go test -race -count=3` |
-| 待做 | ⬜ | 审批项进 agentd 的统一审批队列（等它提供外部条目接口）；网关按会话的花费；GitHub webhook 经中继推送（替代轮询）；盯守帮手并行处理多个事件；post-receive / post-commit 钩子安装器（现在只用 fsnotify）；App 端的工作流页面 |
+| 待做 | ⬜ | 网关按会话的花费（网关需要先记按会话的用量）；GitHub webhook 经中继推送（替代轮询）；盯守帮手并行处理多个事件；post-receive / post-commit 钩子安装器（现在只用 fsnotify）；App 端的工作流页面 |
 
 ### 工作流 API（同一个 agentd，`127.0.0.1:3536`）
 
@@ -477,7 +479,7 @@ CONCEPTS.md 2.2 的工作流表全部实现：每次启动工作流就在项目�
 | GET | `/v1/workflows/runs?workflow=&schedule=&trigger=&status=&team=&project=&limit=` | 运行历史（新的在前） |
 | GET | `/v1/workflows/runs/{id}` | Run `{id, workflow, kind, name, badges, project, dir, goal, status: running/paused/waiting/done/failed/stopped, reason, team, root, schedule, trigger, event, limits, iteration, steps:[{n, kind: iteration/author/review/stage/event/lead, name, session, agent, model, status, verdict, summary, cost, started, ended}], cost, elapsed, approval}` |
 | POST | `/v1/workflows/runs/{id}/pause` · `/resume` · `/stop` | `pause {now?}` |
-| GET | `/v1/workflows/approvals` | 待审批的上限项 `{id, type: workflow_limit, run, run_name, kind, team, project, limit, used, max, message, options}` |
+| GET | `/v1/workflows/approvals` | 待审批的上限项（`/v1/approvals` 里 `workflow_limit` 的过滤视图，也可在那里回答）`{id, type: workflow_limit, run, run_name, kind, team, project, limit, used, max, message, options}` |
 | POST | `/v1/workflows/approvals/{id}/answer` | `{decision: continue/stop, add_iterations?, add_duration?, add_cost?}` → Run |
 | GET | `/v1/workflows/board` | `{runs:[{run, team, kind, badges, name, status, iteration, limit, cost, steps, schedule, trigger, approval}], schedules, triggers, approvals, next_run}` |
 | GET | `/v1/workflows/events?since=N` | SSE：`{seq, time, kind, data}`；kind：`run`、`step`、`approval`、`resolved`、`schedule`、`trigger`、`workflow`、`deleted` |

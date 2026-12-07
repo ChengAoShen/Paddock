@@ -25,6 +25,7 @@ package workflow
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,14 +44,30 @@ const (
 // Kinds lists every kind, in the order the UI offers them.
 var Kinds = []string{KindSingle, KindLead, KindVersions, KindLoop, KindReview, KindPipeline, KindWatch}
 
-// Badges mark workflows on the board: loop 🔁, scheduled ⏰, triggered ⚡,
-// watch 👁.
+// Badges mark workflows on the board. They are semantic icon keys (no
+// glyphs): the client maps each to an icon of its own icon set.
 const (
-	BadgeLoop     = "🔁"
-	BadgeSchedule = "⏰"
-	BadgeTrigger  = "⚡"
-	BadgeWatch    = "👁"
+	BadgeLoop     = "loop"     // loop until done, implement + review
+	BadgeSchedule = "schedule" // started by a schedule
+	BadgeTrigger  = "trigger"  // started by a trigger
+	BadgeWatch    = "watch"    // a watch workflow
 )
+
+// Badges is a run's badge keys, in order (JSON: ["loop","schedule"]).
+type Badges []string
+
+// Has reports whether key is among them.
+func (b Badges) Has(key string) bool { return slices.Contains(b, key) }
+
+// UnmarshalJSON also takes the string form early versions stored (and
+// drops it: badges are recomputed for new runs).
+func (b *Badges) UnmarshalJSON(d []byte) error {
+	if len(d) > 0 && d[0] == '"' {
+		*b = nil
+		return nil
+	}
+	return json.Unmarshal(d, (*[]string)(b))
+}
 
 // Member picks an agent program and model.
 type Member struct {
@@ -221,7 +238,7 @@ type Definition struct {
 	Updated time.Time `json:"updated,omitempty"`
 }
 
-// Badge is the kind's own board badge ("" for none).
+// Badge is the kind's own board badge key ("" for none).
 func (d *Definition) Badge() string {
 	switch d.Kind {
 	case KindLoop, KindReview:

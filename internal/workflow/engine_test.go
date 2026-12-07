@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,7 +46,7 @@ func TestScheduleTimerAndNextRun(t *testing.T) {
 		return len(runs) == 1 && runs[0].Status == RunDone
 	})
 	runs, _ := e.Runs(RunFilter{Schedule: s.ID})
-	if !strings.Contains(runs[0].Badges, BadgeSchedule) || runs[0].Team == "" {
+	if !runs[0].Badges.Has(BadgeSchedule) || runs[0].Team == "" {
 		t.Fatalf("run %+v", runs[0])
 	}
 	if tag := rt.tagOf(runs[0].Team); tag.Schedule != s.ID {
@@ -416,7 +417,7 @@ func TestFilesTriggerDebounce(t *testing.T) {
 	if len(ev.Files) != 5 || !strings.HasPrefix(ev.Files[0], "src/f") {
 		t.Fatalf("event files %v", ev.Files)
 	}
-	if !strings.Contains(runs[0].Badges, BadgeTrigger) {
+	if !runs[0].Badges.Has(BadgeTrigger) {
 		t.Fatalf("badges %q", runs[0].Badges)
 	}
 	// A new directory is watched too.
@@ -589,7 +590,7 @@ func TestWatchPR(t *testing.T) {
 	if rt.parentOf(r.Steps[0].Session) != r.Root || !strings.Contains(r.Steps[0].Name, `"test" failed`) {
 		t.Fatalf("helper step %+v (root %s)", r.Steps[0], r.Root)
 	}
-	if r.Badges != BadgeWatch {
+	if !slices.Equal(r.Badges, Badges{BadgeWatch}) {
 		t.Fatalf("badges %q", r.Badges)
 	}
 	// Same failure again: no second helper. Then it merges.
