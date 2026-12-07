@@ -6,8 +6,8 @@ import (
 )
 
 func TestMockChinese(t *testing.T) {
-	MockLanguage = "zh"
-	defer func() { MockLanguage = "en" }()
+	Language = "zh"
+	defer func() { Language = "en" }()
 	m := NewMock(false)
 	ws, err := m.Workspace(context.Background())
 	if err != nil {

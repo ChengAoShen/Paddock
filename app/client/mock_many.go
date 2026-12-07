@@ -150,7 +150,7 @@ var bulkRoles = []string{"后端", "前端", "测试", "数据库", "接口", "�
 
 // manyActivity says what a crowd agent is doing, in the sample's language.
 func manyActivity(verb, thing string) string {
-	if MockLanguage == "zh" {
+	if Language == "zh" {
 		return zh(verb) + "：" + zh(thing)
 	}
 	return verb + " " + thing

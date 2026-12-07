@@ -2,15 +2,15 @@ package client
 
 import "reflect"
 
-// MockLanguage is the pages' language when the sample workspace is made
-// ("zh" or "en"); with "zh" its prose reads in Chinese, so screenshots and
-// first runs are not half English. Names of products, models, machines and
-// commands stay as they are. Set it before NewMock.
-var MockLanguage = "en"
+// Language is the pages' language ("zh" or "en"), set before a source is
+// made. With "zh" the sample workspace's prose reads in Chinese (names of
+// products, models, machines and commands stay as they are), and agentd is
+// asked for split line names in it.
+var Language = "en"
 
 // zh gives s in the sample workspace's language.
 func zh(s string) string {
-	if MockLanguage == "zh" {
+	if Language == "zh" {
 		if v, ok := mockZh[s]; ok {
 			return v
 		}
@@ -21,7 +21,7 @@ func zh(s string) string {
 // zhAll puts every string held in v (a pointer) that mockZh knows into
 // Chinese. Only whole strings match, so IDs and paths are left alone.
 func zhAll(v any) {
-	if MockLanguage != "zh" {
+	if Language != "zh" {
 		return
 	}
 	zhValue(reflect.ValueOf(v))
