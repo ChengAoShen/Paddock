@@ -38,6 +38,8 @@ type Live struct {
 	kick   chan struct{}
 	closed chan struct{}
 	once   sync.Once
+	// archived is which sessions are archived (live_convs.go).
+	archived archivedSet
 }
 
 type liveConv struct {
@@ -264,6 +266,12 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			return
 		}
 		sessions, aerr = l.agentd.Sessions(ctx)
+		if aerr == nil {
+			// Archived conversations stay searchable but leave the board.
+			if arch := l.archivedIDs(ctx); len(arch) > 0 {
+				sessions = slices.DeleteFunc(sessions, func(s AgentdMeta) bool { return arch[s.ID] })
+			}
+		}
 		if aerr == nil {
 			approv, aerr = l.agentd.Approvals(ctx)
 		}
