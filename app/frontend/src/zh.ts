@@ -25,6 +25,7 @@ export const zh: Record<string, string> = {
   "You": "你", "Everyone": "全体", "agent's own model": "Agent 自带模型", "direct": "直连", "{0} min": "{0} 分钟",
   "Offline": "离线", "Waiting for approval": "等待审批", "Coordinating": "规划中", "Running": "运行中", "Starting": "启动中",
   "Error": "出错", "Done": "完成", "Idle": "空闲", "Queued": "排队中", "Stopped": "已停止",
+  "Offline, reconnecting": "离线，正在重连", "Bypass": "免审批", "Sub-agent, waiting": "子 Agent，等待审批",
   "Quota": "额度", "Subscription quotas": "订阅额度", "resets in {0}": "{0}后重置",
   "Messages and approvals": "消息与审批", "Pending approval": "待审批", "Nothing to approve.": "没有待审批的请求。",
   "Nothing to approve": "没有待审批的请求", "Team messages": "团队消息", "Live": "实时",

@@ -367,3 +367,9 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 /* Timeline sections, one per project. */
 .tl-proj { font-size: var(--fs-xs); font-weight: 600; color: var(--text2); padding: 8px 0 4px; display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--hairline); }
 .tl-proj:first-child { border-top: 0; padding-top: 0; }
+
+/* The node-states sheet (#/gallery/nodes). */
+.cvg-grid { display: grid; gap: 18px 24px; align-items: center; margin-top: 12px; }
+.cvg-label { color: var(--text-2); }
+.cvg-cell { position: relative; }
+.cvg-cell > .cv-world { position: absolute; left: 0; top: 0; }
