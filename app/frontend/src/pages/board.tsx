@@ -1,73 +1,22 @@
-// The team board (CONCEPTS §5.2): every task's team as a graph, a
-// timeline or columns; approvals and team messages in the inspector; the
-// quotas along the bottom.
+// The board (design/mockups/Main.dc.html): every project's agent trees on
+// one canvas (or a timeline, or columns) in a glass section, filtered by
+// the route query (pages/canvas.tsx); the quotas on a glass strip,
+// approvals and team messages in the glass aside.
 
-import { useEffect, useState } from "preact/hooks";
-import { Paddock, Shell, events, type Agent, type Approval, type Task, type Workspace } from "../mygo";
+import { useState } from "preact/hooks";
+import { Paddock, type Agent, type Task, type Workspace } from "../mygo";
 import {
-  useWorkspace, navigate, teamOf, statusOrder, ago, clock, isPhone, nativeChrome, inShell, errText, workspace, can,
+  useWorkspace, navigate, teamOf, statusOrder, clock, isPhone, errText, workspace, can, resetText, windowName,
 } from "../lib";
-import { Logo, Status, Icon, Bar, tightest, Empty, Notices, Diff } from "../ui";
-
-export function Board({ view, task }: { view: string; task: string }) {
-  const w = useWorkspace();
-  const [inspector, setInspector] = useState(!isPhone());
-  useEffect(() => (inShell ? events.inspector.on((v) => setInspector(v)) : undefined), []);
-
-  if (!w) return <Loading />;
-  const tasks = [...w.tasks]
-    .filter((t) => !task || t.id === task)
-    .sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9) || b.updated.localeCompare(a.updated));
-  const active = tasks.filter((t) => t.status !== "done");
-  const done = tasks.filter((t) => t.status === "done");
-
-  return <div class="board">
-    <div class="canvas">
-      {nativeChrome() && <div class="edge alt" style={{ right: inspector ? 320 : 0 }} />}
-      <div class="scroll">
-        <div class="page wide">
-          {isPhone() && <div class="row" style={{ margin: "0 0 10px" }}>
-            <ViewSwitch view={view} />
-          </div>}
-          {!nativeChrome() && !isPhone() && <div class="row" style={{ marginBottom: 12 }}>
-            <h1 class="grow">Team board</h1><ViewSwitch view={view} />
-            <button class="btn primary" onClick={() => navigate("/new")}><Icon name="plus" size={13} />New task</button>
-          </div>}
-          <Notices list={w.notices} />
-          {tasks.length === 0 && <Empty title="No tasks yet">Start one with New task (⌘N): a lead agent and its team, each in its own worktree.</Empty>}
-          {view === "columns" ? <Columns w={w} tasks={tasks} />
-            : view === "timeline" ? <>{active.map((t) => <TaskTimeline key={t.id} w={w} t={t} />)}{done.length > 0 && <Done w={w} tasks={done} />}</>
-            : <>{active.map((t) => <TaskGraph key={t.id} w={w} t={t} />)}{done.length > 0 && <Done w={w} tasks={done} />}</>}
-        </div>
-      </div>
-      <QuotaStrip w={w} />
-    </div>
-    {inspector && !isPhone() && <Inspector w={w} />}
-  </div>;
-}
-
-function ViewSwitch({ view }: { view: string }) {
-  const opts: [string, string][] = [["graph", "Graph"], ["timeline", "Timeline"], ["columns", "Columns"]];
-  return <div class="seg">{opts.map(([v, l]) => <button key={v} class={v === view ? "on" : ""} onClick={() => navigate("/board?view=" + v, true)}>{l}</button>)}</div>;
-}
+import { Logo, Status, Icon, tightest, Empty, Notices, Mark, vendorColor } from "../ui";
+import { t as tr } from "../i18n";
+import { ApprovalQueue, PhoneApprovals } from "../approvals";
+import { Canvas, PhoneTasks, useBoardFilters, filterKeep, usePrefs, approvalsOf, BoardBar } from "./canvas";
+import { Timeline } from "./board_timeline";
+import { sortAgents } from "./canvas_layout";
 
 export function Loading() {
   return <div class="empty" style={{ paddingTop: 140 }}><span class="spin" /></div>;
-}
-
-function TaskHead({ w, t }: { w: Workspace; t: Task }) {
-  const proj = w.projects.find((p) => p.id === t.project_id);
-  const team = teamOf(w, t);
-  const cost = team.reduce((s, a) => s + a.cost_usd, 0);
-  return <div class="taskhead">
-    <Status status={t.status} />
-    <h2 class="nowrap" style={{ cursor: "default" }} onClick={() => t.lead && navigate("/session/" + t.lead)}>{t.title}</h2>
-    <span class="chip">{proj?.name ?? t.project_id}</span>
-    {t.branch && <span class="chip mono" style={{ fontSize: 10.5 }}><Icon name="arrow.triangle.branch" size={11} />{t.branch}</span>}
-    <span class="spacer" />
-    <span class="faint small nowrap" style={{ flex: "none" }} title={templateName[t.template ?? ""] ?? t.template}>{team.length} agent{team.length === 1 ? "" : "s"} · ${cost.toFixed(2)} · {ago(t.updated)}</span>
-    {t.progress > 0 && t.status !== "done" && <div style={{ width: 80 }}><Bar pct={t.progress * 100} /></div>}
-  </div>;
 }
 
 export const templateName: Record<string, string> = {
@@ -75,169 +24,70 @@ export const templateName: Record<string, string> = {
   pipeline: "Pipeline", council: "Council",
 };
 
-// ── Graph ──────────────────────────────────────────────────
+const sortTasks = (w: Workspace) => [...w.tasks].sort((a, b) =>
+  (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9) || b.updated.localeCompare(a.updated));
 
-const NODE_W = 228, SUB_W = 176, NODE_H = 96, SUB_H = 54, COL_GAP = 64, ROW_GAP = 14;
-
-interface Placed { a: Agent; x: number; y: number; w: number; h: number; }
-
-function layout(team: Agent[]): { nodes: Placed[]; width: number; height: number } {
-  const ids = new Set(team.map((a) => a.id));
-  const roots = team.filter((a) => !a.parent_id || !ids.has(a.parent_id));
-  const kids = (id: string) => team.filter((a) => a.parent_id === id);
-  const cols: Agent[][] = [roots];
-  for (let d = 0; d < 4; d++) {
-    const next = cols[d].flatMap((a) => kids(a.id));
-    if (!next.length) break;
-    cols.push(next);
-  }
-  const size = (a: Agent) => (a.role === "subagent" ? [SUB_W, SUB_H] : [NODE_W, NODE_H]);
-  const colH = cols.map((c) => c.reduce((s, a) => s + size(a)[1], 0) + ROW_GAP * (c.length - 1));
-  const height = Math.max(...colH);
-  const nodes: Placed[] = [];
-  let x = 0;
-  cols.forEach((c, i) => {
-    let y = (height - colH[i]) / 2;
-    const cw = Math.max(...c.map((a) => size(a)[0]));
-    for (const a of c) {
-      const [nw, nh] = size(a);
-      nodes.push({ a, x, y, w: nw, h: nh });
-      y += nh + ROW_GAP;
-    }
-    x += cw + COL_GAP;
-  });
-  return { nodes, width: x - COL_GAP, height };
-}
-
-function TaskGraph({ w, t }: { w: Workspace; t: Task }) {
-  const team = teamOf(w, t);
-  const { nodes, width, height } = layout(team);
-  const at = new Map(nodes.map((n) => [n.a.id, n]));
-  const link = (p: Placed, c: Placed) => {
-    const x1 = p.x + p.w, y1 = p.y + p.h / 2, x2 = c.x, y2 = c.y + c.h / 2, mx = (x1 + x2) / 2;
-    return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
-  };
-  const msgs = w.messages.filter((m) => m.task_id === t.id && at.has(m.from) && at.has(m.to));
-  const last = msgs[msgs.length - 1];
-  return <section style={{ marginBottom: 22 }}>
-    <TaskHead w={w} t={t} />
-    <div class="graph" style={{ width: width, height: height + 8, maxWidth: "100%", overflowX: "auto" }}>
-      <svg class="links" width={width} height={height}>
-        {nodes.filter((n) => n.a.parent_id && at.has(n.a.parent_id)).map((n) =>
-          <path key={n.a.id} class={n.a.role === "subagent" ? "sub" : ""} d={link(at.get(n.a.parent_id!)!, n)} />)}
-        {last && (() => {
-          const f = at.get(last.from)!, to = at.get(last.to)!;
-          if (f.x === to.x) return null;
-          const [p, c] = f.x < to.x ? [f, to] : [to, f];
-          return <path class="msg" d={link(p, c)} transform="translate(0,6)" />;
-        })()}
-      </svg>
-      {nodes.map((n) => <Node key={n.a.id} n={n} w={w} />)}
-    </div>
-    {last && <div class="row small" style={{ marginTop: 8, color: "var(--text2)", maxWidth: width + 200 }} title={last.text}>
-      <span style={{ color: "var(--accent)", opacity: 0.6 }}>✉</span>
-      <b style={{ color: "var(--text)", fontWeight: 550 }}>{nameOf(w, last.from)}</b><span class="faint">→</span><b style={{ color: "var(--text)", fontWeight: 550 }}>{nameOf(w, last.to)}</b>
-      <span class="nowrap grow">{last.text}</span><span class="faint tiny" style={{ flex: "none" }}>{ago(last.time)}</span>
-    </div>}
-  </section>;
-}
-
-const nameOf = (w: Workspace, id: string) => (id === "you" ? "You" : id === "*" ? "Everyone" : w.agents.find((a) => a.id === id)?.name ?? id);
-
-function Node({ n, w }: { n: Placed; w: Workspace }) {
-  const a = n.a;
+/** A pill for an agent's state, in the mockup's words. */
+export function StatePill({ a, w }: { a: Agent; w: Workspace }) {
   const waiting = w.approvals.filter((p) => p.session_id === a.id).length;
-  const sub = a.role === "subagent";
-  return <div class={"card click node " + (sub ? "sub " : a.role === "lead" ? "lead " : "") + a.status}
-    style={{ left: n.x, top: n.y, height: n.h }} onClick={() => navigate("/session/" + (sub && a.parent_id ? a.parent_id : a.id))}>
-    <div class="row">
-      <Logo icon={a.icon} name={a.program_name} size={sub ? 14 : 16} />
-      <span class="nowrap grow" style={{ fontWeight: 600, fontSize: sub ? 12 : 13 }}>{a.name}</span>
-      {!sub && <span class="faint tiny">{a.role}</span>}
-    </div>
-    {!sub && <div class="row" style={{ marginTop: 4 }}>
-      {a.model_icon && <Logo icon={a.model_icon} size={11} />}
-      <span class="faint tiny nowrap grow">{a.model ?? a.program_name}{a.device !== "Studio Mac" && a.device ? " · " + a.device : ""}</span>
-      <Status status={a.status} label={waiting ? `Waiting · ${waiting}` : undefined} />
-    </div>}
-    {sub ? <div class="row" style={{ marginTop: 3 }}><span class="faint tiny nowrap grow">{a.activity}</span><Status status={a.status} label="" /></div>
-      : <div class="act">{a.activity}</div>}
-  </div>;
+  if (a.offline) return <span class="pill warn">{tr("Offline")}</span>;
+  if (waiting || a.status === "waiting") return <span class="pill waiting">{tr("Waiting for approval")}</span>;
+  if (a.role === "lead" && a.status === "running" && teamOf(w, w.tasks.find((t) => t.id === a.task_id)!).some((x) => x.role !== "lead" && x.role !== "subagent" && x.status === "running"))
+    return <span class="pill planning">{tr("Coordinating")}</span>;
+  const cls = { running: "running", starting: "running", error: "error", done: "", idle: "", queued: "", stopped: "" }[a.status] ?? "";
+  return <span class={"pill " + cls}>{tr(stateWord[a.status] ?? a.status)}</span>;
+}
+const stateWord: Record<string, string> = { running: "Running", starting: "Starting", error: "Error", done: "Done", idle: "Idle", queued: "Queued", stopped: "Stopped", waiting: "Waiting for approval" };
+
+export const roleName = (a: Agent) => a.name || (a.role === "lead" ? tr("Lead") : a.id);
+
+export function Board({ view }: { view: string; task?: string }) {
+  const w = useWorkspace();
+  const filters = useBoardFilters();
+  const prefs = usePrefs();
+  if (!w) return <Loading />;
+  if (isPhone()) return <PhoneBoard w={w} />;
+  const keep = filterKeep(filters, w);
+  // Timeline lanes and kanban cards follow the canvas's sort.
+  const agents = sortAgents(keep ? w.agents.filter(keep) : w.agents, prefs.sort, approvalsOf(w));
+  const tasks = sortTasks(w).filter((t) => !filters.project.length || filters.project.includes(t.project_id));
+  // The composer talks to the busiest team in view.
+  const cur = tasks.find((t) => agents.some((a) => a.task_id === t.id)) ?? tasks[0];
+  return <>
+    <main class="stage boardstage">
+      <section class="glass graphsec" aria-label={tr("Agent graph")}>
+        {w.notices?.length ? <div style={{ padding: "12px 14px 0" }}><Notices list={w.notices} /></div> : null}
+        <BoardBar view={view === "columns" || view === "timeline" ? view : "graph"} />
+        {!w.tasks.length ? <div class="bd-below"><Empty title={tr("No tasks yet")}>{tr("Start one with New task (⌘N): a lead agent and its team, each in its own worktree.")}</Empty></div>
+          : view === "columns" ? <div class="scroll bd-below" style={{ padding: "64px 16px 16px" }}>{agents.length ? <Columns w={w} agents={agents} /> : <Empty title={tr("No agents match the filters.")} />}</div>
+          : view === "timeline" ? <div class="bd-below tl2-wrap">{agents.length ? <Timeline w={w} agents={agents} /> : <Empty title={tr("No agents match the filters.")} />}</div>
+          : <Canvas w={w} filters={filters} />}
+      </section>
+      <QuotaStrip w={w} />
+    </main>
+    <BoardAside w={w} task={cur} />
+  </>;
 }
 
-function Done({ w, tasks }: { w: Workspace; tasks: Task[] }) {
-  return <section style={{ marginTop: 10 }}>
-    <div class="label" style={{ margin: "6px 0 8px" }}>Done</div>
-    <div class="card list">
-      {tasks.map((t) => <div key={t.id} class="item click" onClick={() => t.lead && navigate("/session/" + t.lead)}>
-        <Status status="done" />
-        <span class="grow nowrap">{t.title}</span>
-        <span class="row gap4">{teamOf(w, t).map((a) => <Logo key={a.id} icon={a.icon} name={a.program_name} size={14} />)}</span>
-        <span class="faint small" style={{ width: 40, textAlign: "right" }}>{ago(t.updated)}</span>
-      </div>)}
-    </div>
-  </section>;
-}
-
-// ── Timeline ───────────────────────────────────────────────
-
-function TaskTimeline({ w, t }: { w: Workspace; t: Task }) {
-  const team = teamOf(w, t);
-  const now = Date.now();
-  const starts = team.flatMap((a) => (a.timeline ?? []).map((s) => Date.parse(s.start))).concat(team.map((a) => Date.parse(a.started)));
-  const t0 = Math.min(...starts, now - 10 * 60e3);
-  const span = Math.max(now - t0, 60e3);
-  const pct = (ms: number) => ((ms - t0) / span) * 100;
-  const ticks = 5;
-  return <section style={{ marginBottom: 22 }}>
-    <TaskHead w={w} t={t} />
-    <div class="card" style={{ padding: "4px 12px 8px" }}>
-      <div class="axis" style={{ padding: "4px 0" }}>
-        <span />
-        <div style={{ position: "relative", height: 14 }}>
-          {Array.from({ length: ticks + 1 }, (_, i) => {
-            const ms = t0 + (span * i) / ticks;
-            return <span key={i} style={{ position: "absolute", left: (i / ticks) * 100 + "%", transform: i === ticks ? "translateX(-100%)" : i ? "translateX(-50%)" : "" }}>
-              {i === ticks ? "now" : clock(new Date(ms).toISOString())}</span>;
-          })}
-        </div>
-      </div>
-      <div class="timeline">
-        {team.map((a) => <div class="lane" key={a.id}>
-          <div class="row" style={{ paddingLeft: a.role === "subagent" ? 16 : 0 }} onClick={() => navigate("/session/" + (a.role === "subagent" && a.parent_id ? a.parent_id : a.id))}>
-            <Logo icon={a.icon} name={a.program_name} size={14} />
-            <span class="nowrap grow" style={{ fontWeight: a.role === "lead" ? 600 : 500 }}>{a.name}</span>
-            <Status status={a.status} label="" />
-          </div>
-          <div class="track">
-            {(a.timeline ?? []).map((s, i) => {
-              const l = pct(Date.parse(s.start)), r = pct(s.end ? Date.parse(s.end) : now);
-              return <div key={i} class={"span " + s.kind} title={`${s.label ?? s.kind} · ${s.kind}`}
-                style={{ left: l + "%", width: Math.max(0.6, r - l) + "%" }}>{s.label}</div>;
-            })}
-            <div class="now" style={{ left: "100%" }} />
-          </div>
-        </div>)}
-      </div>
-      <div class="row wrap" style={{ gap: 12, marginTop: 8 }}>
-        {[["think", "Thinking"], ["tool", "Tools"], ["edit", "Editing"], ["message", "Team message"], ["wait", "Waiting for you"]].map(([k, l]) =>
-          <span key={k} class="row gap4 tiny muted"><span class={"span " + k} style={{ position: "static", width: 14, height: 8, borderRadius: 2, display: "inline-block" }} />{l}</span>)}
-      </div>
-    </div>
-  </section>;
-}
+const nameOf = (w: Workspace, id: string) => {
+  if (id === "you") return tr("You");
+  if (id === "*") return tr("Everyone");
+  const a = w.agents.find((x) => x.id === id);
+  return a ? roleName(a) : id;
+};
 
 // ── Columns ────────────────────────────────────────────────
 
-function Columns({ w, tasks }: { w: Workspace; tasks: Task[] }) {
+/** Each card a tree (its lead) or a lone agent, in columns by status. */
+function Columns({ w, agents: inView }: { w: Workspace; agents: Agent[] }) {
   const cols: [string, string, (a: Agent) => boolean][] = [
-    ["waiting", "Needs you", (a) => a.status === "waiting" || a.status === "error"],
-    ["running", "Working", (a) => a.status === "running" || a.status === "starting"],
-    ["queued", "Queued & idle", (a) => a.status === "queued" || a.status === "idle"],
-    ["done", "Done", (a) => a.status === "done" || a.status === "stopped"],
+    ["waiting", tr("Needs you"), (a) => a.status === "waiting" || a.status === "error"],
+    ["running", tr("Working"), (a) => a.status === "running" || a.status === "starting"],
+    ["queued", tr("Queued & idle"), (a) => a.status === "queued" || a.status === "idle"],
+    ["done", tr("Done"), (a) => a.status === "done" || a.status === "stopped"],
   ];
-  const ids = new Set(tasks.map((t) => t.id));
-  const agents = w.agents.filter((a) => ids.has(a.task_id) && a.role !== "subagent");
+  const agents = inView.filter((a) => a.role !== "subagent");
+  const pname = (taskID: string) => { const t = w.tasks.find((x) => x.id === taskID); return w.projects.find((p) => p.id === t?.project_id)?.name; };
   return <div class="columns" style={{ marginTop: 8 }}>
     {cols.map(([st, label, fn]) => {
       const list = agents.filter(fn);
@@ -249,9 +99,9 @@ function Columns({ w, tasks }: { w: Workspace; tasks: Task[] }) {
             const subs = w.agents.filter((s) => s.parent_id === a.id && s.role === "subagent");
             return <div key={a.id} class="card tight click" onClick={() => navigate("/session/" + a.id)}>
               <div class="row"><Logo icon={a.icon} name={a.program_name} size={15} /><b class="nowrap grow" style={{ fontSize: 12.5 }}>{a.name}</b><span class="faint tiny">{a.role}</span></div>
-              <div class="faint tiny nowrap" style={{ marginTop: 3 }}>{t?.title}</div>
+              <div class="faint tiny nowrap" style={{ marginTop: 3 }}>{[pname(a.task_id), t?.title].filter(Boolean).join(" · ")}</div>
               {a.activity && <div class="small muted" style={{ marginTop: 6, lineHeight: 1.35 }}>{a.activity}</div>}
-              {subs.length > 0 && <div class="faint tiny" style={{ marginTop: 6 }}>{subs.length} sub-agent{subs.length > 1 ? "s" : ""}</div>}
+              {subs.length > 0 && <div class="faint tiny" style={{ marginTop: 6 }}>{tr("{0} sub-agents", subs.length)}</div>}
             </div>;
           })}
         </div>
@@ -260,48 +110,52 @@ function Columns({ w, tasks }: { w: Workspace; tasks: Task[] }) {
   </div>;
 }
 
-// ── Quotas strip ───────────────────────────────────────────
+// ── Quota strip ────────────────────────────────────────────
 
 function QuotaStrip({ w }: { w: Workspace }) {
-  const accts = w.accounts.filter((a) => a.windows.length > 0);
+  const accts = w.accounts.filter((a) => a.windows.length > 0).slice(0, 6);
   if (!accts.length) return null;
-  return <div class="quotabar">
+  return <section class="glass quotastrip" aria-label={tr("Subscription quotas")} onClick={() => navigate("/quotas")}>
+    <span style={{ fontSize: "var(--fs-sm)", fontWeight: 600, whiteSpace: "nowrap" }}>{tr("Quota")}</span>
     {accts.map((a) => {
       const q = tightest(a.windows)!;
-      const resting = !!a.rest_until && Date.parse(a.rest_until) > Date.now();
-      return <div class="q" key={a.id} title={`${a.label} · ${q.kind}`} onClick={() => navigate("/quotas")}>
-        <Logo icon={a.icon} name={a.provider} size={14} />
-        <span class="small nowrap" style={{ maxWidth: 110 }}>{a.label}</span>
-        {q.kind === "balance" ? <span class="small muted">{q.currency === "CNY" ? "¥" : "$"}{(q.balance ?? 0).toFixed(0)}</span>
-          : <><Bar pct={q.used_percent} /><span class="tiny muted" style={{ width: 28 }}>{Math.round(q.used_percent)}%</span></>}
-        {resting && <span class="tiny" style={{ color: "var(--orange-text)" }}>resting</span>}
+      const pct = q.kind === "balance" ? 0 : Math.round(q.used_percent);
+      return <div class="q" key={a.id} title={a.label}>
+        <div class="row" style={{ fontSize: "var(--fs-xs)", gap: 4 }}><Logo icon={a.icon} name={a.provider} size={11} /><span class="nowrap" style={{ fontWeight: 600 }}>{a.label}</span>
+          <span style={{ marginLeft: "auto", color: "var(--text3)" }}>{q.kind === "balance" ? `${q.currency === "CNY" ? "¥" : "$"}${(q.balance ?? 0).toFixed(0)}` : pct + "%"}</span></div>
+        <div class="prog thin"><i style={{ width: pct + "%", background: pct >= 95 ? "var(--red)" : pct >= 80 ? "var(--orange)" : vendorColor(a.icon) }} /></div>
+        <div class="nowrap" style={{ fontSize: "var(--fs-2xs)", color: "var(--text3)" }}>{tr(windowName[q.kind] ?? q.kind)}{q.reset_at ? " · " + resetText(q.reset_at) : ""}</div>
       </div>;
     })}
-  </div>;
+  </section>;
 }
 
-// ── Inspector ──────────────────────────────────────────────
+// ── The aside: approvals and team messages ──────────────────
 
-function Inspector({ w }: { w: Workspace }) {
-  const [tab, setTab] = useState<"approvals" | "messages">("approvals");
-  return <aside class="inspector">
-    <div class="scroll">
-      <div class="tabs">
-        <div class="seg" style={{ width: "100%" }}>
-          <button class={tab === "approvals" ? "on" : ""} style={{ flex: 1 }} onClick={() => setTab("approvals")}>Approvals{w.approvals.length ? ` · ${w.approvals.length}` : ""}</button>
-          <button class={tab === "messages" ? "on" : ""} style={{ flex: 1 }} onClick={() => setTab("messages")}>Team messages</button>
-        </div>
-      </div>
-      <div class="sect">
-        {tab === "approvals" ? <ApprovalList w={w} /> : <Messages w={w} />}
-      </div>
+function BoardAside({ w, task }: { w: Workspace; task?: Task }) {
+  // Two tabs: the approval queue (all projects; questions too) and the
+  // team's messages. Approvals first whenever something is waiting.
+  const [tab, setTab] = useState<"" | "approvals" | "messages">("");
+  const n = w.approvals.length;
+  const cur = tab || (n ? "approvals" : "messages");
+  return <aside class="glass aside boardaside" aria-label={tr("Approvals and team messages")}>
+    <div role="tablist" class="seg asidetabs">
+      <button role="tab" title={tr("↑↓ select · ⏎ allow · ⌘⏎ always allow · ⌫ deny")} aria-selected={cur === "approvals"} class={cur === "approvals" ? "on" : ""} onClick={() => setTab("approvals")}>{tr("Approvals")}{n > 0 && <span class="badge">{n}</span>}</button>
+      <button role="tab" aria-selected={cur === "messages"} class={cur === "messages" ? "on" : ""} onClick={() => setTab("messages")}>{tr("Team messages")}</button>
     </div>
+    {cur === "approvals" ? <>
+      <div class="scroll" style={{ margin: "0 -6px", padding: "2px 6px 6px" }}><ApprovalQueue w={w} keys /></div>
+      <a class="tiny" style={{ flex: "none" }} href="#/settings?section=rules" onClick={(e) => { e.preventDefault(); navigate("/settings?section=rules"); }}>{tr("Approval rules")} ›</a>
+    </> : <>
+      <div class="row"><span class="spacer" /><span class="tiny faint">{tr("Live")}</span></div>
+      <Feed w={w} />
+      <Composer w={w} task={task} />
+    </>}
   </aside>;
 }
 
-export function ApprovalList({ w, compact }: { w: Workspace; compact?: boolean }) {
-  if (!w.approvals.length) return <Empty title="Nothing to approve">Agents ask here before running commands, editing outside their worktree or using the network.</Empty>;
-  return <div>{w.approvals.map((p) => <ApprovalCard key={p.id} p={p} w={w} compact={compact} />)}</div>;
+export function ApprovalList({ w }: { w: Workspace; compact?: boolean }) {
+  return <ApprovalQueue w={w} />;
 }
 
 export async function answer(id: string, decision: string) {
@@ -313,61 +167,55 @@ export async function answer(id: string, decision: string) {
   }
 }
 
-export function ApprovalCard({ p, w, compact }: { p: Approval; w: Workspace; compact?: boolean }) {
-  const a = w.agents.find((x) => x.id === p.session_id);
-  const t = w.tasks.find((x) => x.id === (p.task_id ?? a?.task_id));
-  const allowAlways = p.options.find((o) => o.kind === "allow_always");
-  return <div class="card approval">
-    <div class="row">
-      <Logo icon={p.icon} name={p.agent} size={16} />
-      <b class="nowrap grow" style={{ fontSize: 12.5 }}>{p.agent}</b>
-      <span class="faint tiny">{ago(p.created)}</span>
-    </div>
-    <div style={{ marginTop: 6, fontWeight: 550 }}>{p.title}</div>
-    {t && <div class="faint tiny" style={{ marginTop: 2 }}>{t.title}</div>}
-    {p.command && <pre>{p.command}</pre>}
-    {p.diff && !compact && <div style={{ marginTop: 8 }}><Diff text={p.diff} max={14} /></div>}
-    {p.files && !p.diff && <div class="faint small" style={{ marginTop: 6 }}>{p.files.map((f) => f.path).join(", ")}</div>}
-    {can(w, "approve") && <div class="row" style={{ marginTop: 10, gap: 6 }}>
-      <button class="btn sm" onClick={() => answer(p.id, "reject_once")}>Deny</button>
-      <span class="spacer" />
-      {nativeChrome() && <button class="btn sm ghost" title="Review in a sheet" onClick={() => Shell.showApproval(p.id)}>Review</button>}
-      {allowAlways && <button class="btn sm" onClick={() => answer(p.id, "allow_always")}>Always</button>}
-      <button class="btn sm primary" onClick={() => answer(p.id, "allow_once")}>Allow</button>
-    </div>}
+function Feed({ w }: { w: Workspace }) {
+  const list = w.messages.slice(-12);
+  if (!list.length) return <div class="faint small">{tr("The lead and its workers talk on the team bus; their messages show here.")}</div>;
+  const ag = (id: string) => w.agents.find((a) => a.id === id);
+  return <div class="feed">
+    {list.map((m) => <div class="row" key={m.id} style={{ alignItems: "flex-start", gap: 10 }}>
+      <Mark icon={ag(m.from)?.icon} name={nameOf(w, m.from)} size={24} />
+      <div class="col" style={{ gap: 3 }}>
+        <div style={{ fontSize: "var(--fs-xs)", color: "var(--text3)" }}><b style={{ color: "var(--text)" }}>{nameOf(w, m.from)}</b> → {nameOf(w, m.to)} · {clock(m.time)}</div>
+        <div class="frost bubble">{m.text}</div>
+      </div>
+    </div>)}
   </div>;
 }
 
-function Messages({ w }: { w: Workspace }) {
+function Composer({ w, task }: { w: Workspace; task?: Task }) {
   const [text, setText] = useState("");
-  const [task, setTask] = useState("");
-  const live = w.tasks.filter((t) => t.status !== "done" && t.lead);
-  const target = task || live[0]?.id || "";
+  if (!can(w, "full") || !task?.lead) return <div class="spacer" />;
   const send = async () => {
-    if (!text.trim() || !target) return;
-    try { await Paddock.sendTeam(target, "", text); setText(""); workspace.refresh(); } catch (e) { alert(errText(e)); }
+    const m = text.match(/^@(\S+)\s+([\s\S]+)/);
+    let to = "", body = text.trim();
+    if (m) {
+      const a = teamOf(w, task).find((x) => x.name.toLowerCase() === m[1].toLowerCase() || roleName(x).toLowerCase() === m[1].toLowerCase());
+      if (a) { to = a.id; body = m[2].trim(); }
+    }
+    if (!body) return;
+    try { await Paddock.sendTeam(task.id, to, body); setText(""); workspace.refresh(); } catch (e) { alert(errText(e)); }
   };
-  const composer = can(w, "full") && live.length > 0 && <div class="col gap4" style={{ marginBottom: 10 }}>
-    <select class="input" style={{ height: 26, fontSize: 12 }} value={target} onChange={(e) => setTask((e.target as HTMLSelectElement).value)}>
-      {live.map((t) => <option key={t.id} value={t.id}>To the lead of: {t.title}</option>)}
-    </select>
-    <div class="row gap4">
-      <input class="input" style={{ height: 28 }} placeholder="Message the team…" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === "Enter" && send()} />
-      <button class="btn sm primary" disabled={!text.trim()} onClick={send}><Icon name="arrow.up" size={12} /></button>
+  return <>
+    <div class="spacer" />
+    <label class="field">
+      <input aria-label={tr("Message the team")} placeholder={tr("@any agent to message it; paste images")} value={text}
+        onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === "Enter" && send()} />
+      <Icon name="picture" size={16} />
+    </label>
+  </>;
+}
+
+// ── Phone: trees by project, folded, the graph one tap away ──
+
+function PhoneBoard({ w }: { w: Workspace }) {
+  const tasks = sortTasks(w);
+  return <div class="scroll">
+    <div class="ptitle">{tr("Team board")}</div>
+    <div class="page col" style={{ gap: 12 }}>
+      <PhoneApprovals w={w} />
+      <Notices list={w.notices} />
+      {tasks.length === 0 && <Empty title={tr("No tasks yet")} />}
+      <PhoneTasks w={w} tasks={tasks} />
     </div>
-  </div>;
-  if (!w.messages.length) return <>{composer}<Empty title="No team messages">The lead and its workers talk on the team bus; their messages show here.</Empty></>;
-  const name = (id: string) => (id === "you" ? "You" : id === "*" ? "Everyone" : w.agents.find((a) => a.id === id)?.name ?? id);
-  const icon = (id: string) => w.agents.find((a) => a.id === id)?.icon;
-  return <div>
-    {composer}
-    {[...w.messages].reverse().map((m) => <div class="msg" key={m.id}>
-      <div class="row small">
-        <Logo icon={icon(m.from)} name={name(m.from)} size={13} />
-        <b>{name(m.from)}</b><span class="faint">→</span><span>{name(m.to)}</span>
-        <span class="spacer" /><span class="faint tiny">{clock(m.time)}</span>
-      </div>
-      <div class="small" style={{ marginTop: 3, color: "var(--text2)" }}>{m.text}</div>
-    </div>)}
   </div>;
 }

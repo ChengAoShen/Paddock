@@ -1,12 +1,17 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import "./theme.css";
 import "./styles.css";
 import { Shell, events } from "./mygo";
 import {
-  inShell, loadPlatform, platform, isPhone, nativeChrome, wireEvents, useRoute, navigate, tellShell, back,
-  useWorkspace, workspace, useSettings, workspaceError,
+  inShell, loadPlatform, platform, isPhone, wireEvents, useRoute, navigate, tellShell, back,
+  useWorkspace, workspace, useSettings, workspaceError, goBack, goForward,
 } from "./lib";
 import { Icon } from "./ui";
+import { Frame, toggleNav } from "./frame";
+import "./audit";
+import { t } from "./i18n";
+import { applyTheme } from "./theme";
 import { Board } from "./pages/board";
 import { Session } from "./pages/session";
 import { NewTaskPage } from "./pages/newtask";
@@ -16,23 +21,27 @@ import { Routing } from "./pages/routing";
 import { Agents, Devices, Library } from "./pages/resources";
 import { SettingsPage } from "./pages/settings";
 import { Onboarding } from "./pages/onboarding";
-import { Approvals, Sessions, Me } from "./pages/phone";
+import { Sessions, Me } from "./pages/phone";
 import { Palette } from "./pages/palette";
 
 const titles: Record<string, string> = {
-  board: "Team board", session: "Session", new: "New task", deliverables: "Deliverables", terminal: "Terminal",
+  board: "Team board", session: "Session", new: "Start agents in a project", deliverables: "Deliverables", terminal: "Terminal",
   quotas: "Subscriptions & quotas", routing: "Routing & groups", agents: "Agent programs", devices: "Devices",
-  library: "Library", settings: "Settings", onboarding: "Welcome", approvals: "Approvals", sessions: "Sessions", me: "Me",
+  library: "Library", settings: "Settings", onboarding: "Welcome", sessions: "Conversations", me: "Me",
 };
 
-const phoneRoots = new Set(["board", "approvals", "sessions", "quotas", "me", "session", "onboarding", "new", "deliverables"]);
+/** Pages that lay out their own glass panels on the desktop stage (as
+ *  the mockups draw them); the others sit in one glass panel. */
+const ownStage = new Set(["board", "session", "quotas", "onboarding"]);
+
+const phoneRoots = new Set(["board", "sessions", "quotas", "me", "session", "onboarding", "new", "deliverables"]);
 
 function Page() {
   const r = useRoute();
   const head0 = r.parts[0] ?? "board";
   if (isPhone() && !phoneRoots.has(head0)) {
     return <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <div class="backbar"><button class="btn ghost" style={{ color: "var(--accent)", fontSize: 16 }} onClick={() => back("/me")}><Icon name="chevron.left" size={18} />Back</button></div>
+      <div class="backbar"><button class="btn ghost" style={{ color: "var(--accent-ink)", fontSize: 16 }} onClick={() => back("/me")}><Icon name="chevron.left" size={18} />{t("Back")}</button></div>
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}><PageBody /></div>
     </div>;
   }
@@ -45,7 +54,7 @@ function PageBody() {
   const head = r.parts[0] ?? "board";
 
   useEffect(() => {
-    let title = titles[head] ?? "Paddock";
+    let title = t(titles[head] ?? "Paddock");
     if (head === "session" && w) {
       const a = w.agents.find((x) => x.id === r.parts[1]);
       const t = a && w.tasks.find((x) => x.id === a.task_id);
@@ -71,7 +80,7 @@ function PageBody() {
     case "devices": return <Devices />;
     case "library": return <Library />;
     case "settings": return <SettingsPage />;
-    case "approvals": return <Approvals />;
+    case "approvals": navigate("/board", true); return null; // approvals live in the board's panel
     case "sessions": return <Sessions />;
     case "me": return <Me />;
     case "terminal": return <TerminalFallback />;
@@ -83,47 +92,54 @@ function PageBody() {
  *  where it went when the shell has none. */
 function TerminalFallback() {
   return <div class="scroll"><div class="page">
-    <h1>Terminal</h1>
+    <h1>{t("Terminal")}</h1>
     <p class="muted">{platform.terminal
-      ? "The terminal opens in the shell. Pick a session in the command palette (⌘K) to watch its agent's own TUI."
-      : "This device has no local terminal. Open the session on a desktop, or follow it here in Sessions."}</p>
+      ? t("The terminal opens in its own window. Open a session and choose Terminal to watch its agent's own TUI.")
+      : t("This device has no local terminal. Open the session on a desktop, or follow it here in Sessions.")}</p>
+    {platform.terminal && <button class="btn primary" onClick={() => Shell.openTerminal("").catch(() => {})}>{t("Open a shell")}</button>}
   </div></div>;
-}
-
-function WebSidebar() {
-  const r = useRoute();
-  const items: [string, string, string][] = [
-    ["/board", "square.grid.2x2", "Team board"], ["/deliverables", "photo.on.rectangle", "Deliverables"],
-    ["/quotas", "gauge", "Quotas"], ["/routing", "arrow.triangle.branch", "Routing"], ["/agents", "cpu", "Agents"],
-    ["/devices", "laptopcomputer.and.iphone", "Devices"], ["/library", "books.vertical", "Library"], ["/settings", "gearshape", "Settings"],
-  ];
-  return <nav class="websidebar">
-    <div class="brand">Paddock</div>
-    {items.map(([p, ic, l]) => <a key={p} class={"row" + (r.path === p ? " selected" : "")} href={"#" + p}
-      style={{ textDecoration: "none", height: 30, padding: "0 8px", borderRadius: 7, background: r.path === p ? "var(--selected)" : undefined }}>
-      <Icon name={ic} />{l}</a>)}
-  </nav>;
 }
 
 function App() {
   const s = useSettings();
   const [palette, setPalette] = useState(false);
+  const [toast, setToast] = useState("");
   const w = useWorkspace();
+  const r = useRoute();
+  applyTheme(s ?? null);
+  // A phone tab's window takes its name from the page's title: keep it the
+  // tab's name, in the pages' language, whatever page the tab shows.
+  if (isPhone() && s) document.title = t(phoneTab.name);
+
+  useEffect(() => {
+    if (!inShell) return;
+    // One toast timer: a new toast restarts it, closing clears it.
+    let timer = 0;
+    const offs = [events.palette?.on(() => setPalette(true)), events.toast?.on((m: string) => {
+      setToast(m); clearTimeout(timer); timer = window.setTimeout(() => setToast(""), 5000);
+    })];
+    return () => { clearTimeout(timer); offs.forEach((o) => typeof o === "function" && o()); };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (nativeChrome()) Shell.openPalette().catch(() => {});
-        else setPalette((v) => !v);
+        setPalette((v) => !v);
       } else if (mod && e.key.toLowerCase() === "n" && !isPhone()) {
         e.preventDefault();
         navigate("/new");
-      } else if (e.key === "Escape") setPalette(false);
+      } else if (mod && e.key === "[" && !isPhone()) { e.preventDefault(); goBack(); }
+      else if (mod && e.key === "]" && !isPhone()) { e.preventDefault(); goForward(); }
+      else if (mod && e.altKey && e.code === "KeyS" && !isPhone()) { e.preventDefault(); toggleNav(); }
+      else if (e.key === "Escape") setPalette(false);
     };
+    // Mouse back and forward buttons.
+    const onMouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); goBack(); } else if (e.button === 4) { e.preventDefault(); goForward(); } };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("mouseup", onMouse);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("mouseup", onMouse); };
   }, []);
 
   // First run: the welcome flow, once.
@@ -131,20 +147,33 @@ function App() {
     if (s && !s.onboarded && !location.hash.startsWith("#/onboarding") && !isPhone()) navigate("/onboarding", true);
   }, [s?.onboarded]);
 
-  if (!w && workspaceError()) {
-    return <div class="empty" style={{ paddingTop: 120 }}>
-      <h2>Paddock could not read the workspace</h2>
-      <p class="muted">{workspaceError()}</p>
-      <button class="btn" onClick={() => workspace.refresh()}>Try again</button>
-    </div>;
-  }
-
-  return <div class="shell">
-    {!nativeChrome() && !isPhone() && <WebSidebar />}
-    <main class="main"><Page /></main>
+  const head = r.parts[0] ?? "board";
+  // Every page, even the error, renders inside the one frame: the sidebar
+  // and the top bar never go away.
+  const failed = !w && workspaceError() ? <div class="empty" style={{ paddingTop: 80 }}>
+    <h2>{t("Paddock could not read the workspace")}</h2>
+    <p class="muted">{workspaceError()}</p>
+    <button class="btn" onClick={() => workspace.refresh()}>{t("Try again")}</button>
+  </div> : null;
+  const overlays = <>
     {palette && <Palette onClose={() => setPalette(false)} />}
-  </div>;
+    {toast && <div class="toast glass" role="status">{toast}</div>}
+  </>;
+  if (isPhone()) {
+    return <div class="shell"><main class="main">{failed ?? <Page />}</main>{overlays}</div>;
+  }
+  return <Frame head={head} onSearch={() => setPalette(true)}>
+    {ownStage.has(head) && !failed ? <Page /> : <div class="stage"><section class="panel glass">{failed ?? <Page />}</section></div>}
+    {overlays}
+  </Frame>;
 }
+
+/** The phone tab this window is: the route it opened on. */
+const phoneTab = (() => {
+  const tab = location.hash.replace(/^#\//, "").split(/[/?]/)[0] || "board";
+  const names: Record<string, string> = { board: "Board", onboarding: "Board", sessions: "Conversations", quotas: "Quotas", me: "Me" };
+  return { tab, name: names[tab] ?? "Paddock" };
+})();
 
 async function start() {
   // A test bundle built with PAGES_BROKEN=1 fails here, before it can
@@ -156,6 +185,7 @@ async function start() {
   root.classList.add(isPhone() ? "phone" : "desktop");
   if (!inShell) root.classList.add("browser");
   root.classList.add("os-" + platform.os);
+  if (platform.vibrancy) root.classList.add("vibrancy");
   root.dataset.pages = __PAGES_VERSION__;
   wireEvents();
   if (inShell) {

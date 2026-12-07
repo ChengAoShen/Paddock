@@ -2,16 +2,22 @@
 // thinking, tool calls and sub-agents folded into cards, the composer
 // (images paste in), and the diff and checkpoints of the worktree.
 
+import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { Paddock, Shell, type Agent, type Item, type SessionDetail, type Workspace } from "../mygo";
 import {
-  useSession, useWorkspace, navigate, back, clock, ago, duration, tokens, isPhone, nativeChrome, platform,
+  useSession, useWorkspace, navigate, back, clock, ago, duration, tokens, isPhone, platform,
   errText, fileToImage, workspace, can,
 } from "../lib";
-import { Logo, Status, Icon, Diff, Empty } from "../ui";
-import { Loading, answer } from "./board";
+import { Logo, Icon, Diff, Empty, Mark } from "../ui";
+import { Loading, StatePill, roleName } from "./board";
+import { t } from "../i18n";
+import { BypassPill, ApprovalItem, modes, setMode } from "../approvals";
+import { Dropdown } from "../dropdown";
+import { createPortal } from "preact/compat";
+import { NodeMenuButton, SplitLink, RoleName } from "../treeops";
 
 export const fileSrc = (ref: string) => "/_files/" + encodeURIComponent(ref);
 
@@ -22,87 +28,146 @@ export function md(text: string) {
 export function Session({ id }: { id?: string }) {
   const w = useWorkspace();
   const { detail, error, reload } = useSession(id);
-  const [right, setRight] = useState(true);
+  // The worktree's changes open beside the conversation on demand, so the
+  // conversation keeps its width.
+  const [side, setSideState] = useState(() => localStorage.getItem("paddock.sessside") === "1");
+  const setSide = (v: boolean) => { localStorage.setItem("paddock.sessside", v ? "1" : "0"); setSideState(v); };
   const [phoneTab, setPhoneTab] = useState<"chat" | "changes">("chat");
 
-  if (!id) return <Empty title="No session" />;
+  if (!id) return <Empty title={t("No session")} />;
   if (detail === undefined && !error) return <Loading />;
-  if (!detail) return <div class="scroll"><div class="page"><Empty title="Session not found">{error}</Empty></div></div>;
+  if (!detail) return <div class="scroll"><div class="page"><Empty title={t("Session not found")}>{error}</Empty></div></div>;
 
   if (isPhone()) {
     return <div class="session" style={{ display: "flex", flexDirection: "column" }}>
       <div class="backbar">
-        <button class="btn ghost" style={{ color: "var(--accent)", padding: "0 4px", fontSize: 16 }} onClick={() => back("/sessions")}><Icon name="chevron.left" size={18} />Back</button>
+        <button class="btn ghost" style={{ color: "var(--accent)", padding: "0 4px", fontSize: 16 }} onClick={() => back("/sessions")}><Icon name="chevron.left" size={18} />{t("Back")}</button>
         <span class="spacer" />
-        <div class="seg"><button class={phoneTab === "chat" ? "on" : ""} onClick={() => setPhoneTab("chat")}>Chat</button><button class={phoneTab === "changes" ? "on" : ""} onClick={() => setPhoneTab("changes")}>Changes</button></div>
+        <div class="seg"><button class={phoneTab === "chat" ? "on" : ""} onClick={() => setPhoneTab("chat")}>{t("Chat")}</button><button class={phoneTab === "changes" ? "on" : ""} onClick={() => setPhoneTab("changes")}>{t("Changes")}</button></div>
       </div>
-      <SessBar d={detail} />
+      <SessHead d={detail} />
       {phoneTab === "chat" ? <Conversation d={detail} w={w} reload={reload} /> : <div class="scroll"><Changes d={detail} /></div>}
     </div>;
   }
 
-  return <div class={"session" + (right ? "" : " noinspector")}>
-    <aside>
-      <div class="scroll"><TeamTree d={detail} w={w} /></div>
-    </aside>
-    <div class="convo">
-      <SessBar d={detail} onToggle={() => setRight(!right)} right={right} />
+  return <>
+    <aside class="glass aside sesstree" aria-label={t("Agent tree")}><TeamTree d={detail} w={w} /></aside>
+    <main class="glass sessmain" style={side ? undefined : { right: "var(--inset)" }}>
+      <SessHead d={detail} side={side} onSide={() => setSide(!side)} />
       <Conversation d={detail} w={w} reload={reload} />
-    </div>
-    {right && <aside class="right"><div class="scroll"><Changes d={detail} /></div></aside>}
+    </main>
+    {side && <aside class="glass aside sessright" aria-label={t("Changes")}>
+      <div class="scroll" style={{ margin: "0 -16px", padding: "0 2px" }}><Changes d={detail} /></div>
+    </aside>}
+  </>;
+}
+
+const roleNameOf = (all: Agent[], id: string) => { const a = all.find((x) => x.id === id); return a ? roleName(a) : id; };
+
+/** At a fork point the conversation branches: move between the branches. */
+function BranchSwitch({ d, w, item }: { d: SessionDetail; w?: Workspace; item: string }) {
+  if (!w) return null;
+  const origin = d.agent.origin_item === item ? d.agent.origin! : d.agent.id;
+  const forks = w.agents.filter((a) => a.origin === origin && a.origin_item === item);
+  if (!forks.length) return null;
+  const list = [w.agents.find((a) => a.id === origin) ?? d.agent, ...forks];
+  const i = Math.max(0, list.findIndex((a) => a.id === d.agent.id));
+  const go = (j: number) => navigate("/session/" + list[(j + list.length) % list.length].id);
+  return <div class="branchsw" role="group" aria-label={t("Branches")}>
+    <span class="line" />
+    <button class="iconbtn" onClick={() => go(i - 1)} aria-label={t("Previous branch")}><Icon name="chevron.left" size={12} /></button>
+    <span class="small">{t("Branch {0}/{1}", i + 1, list.length)}</span>
+    <button class="iconbtn" onClick={() => go(i + 1)} aria-label={t("Next branch")}><Icon name="chevron.right" size={12} /></button>
+    <span class="tiny faint nowrap">{list.map((a) => (a.origin ? "⑂ " : "") + roleName(a) + " · " + a.program_name).join("  ·  ")}</span>
+    <span class="line" />
   </div>;
 }
 
 function TeamTree({ d, w }: { d: SessionDetail; w?: Workspace }) {
-  const team = d.team.length ? d.team : [d.agent];
-  const ids = new Set(team.map((a) => a.id));
-  const roots = team.filter((a) => !a.parent_id || !ids.has(a.parent_id));
-  const proj = w?.projects.find((p) => p.id === d.task.project_id);
-  const row = (a: Agent) => <div key={a.id}>
-    <div class={"node2" + (a.id === d.agent.id ? " on" : "")} onClick={() => navigate("/session/" + a.id, true)}>
-      <Logo icon={a.icon} name={a.program_name} size={15} />
-      <span class="nowrap grow">{a.name}</span>
-      <span class={"dot " + a.status} title={a.status} />
-    </div>
-    {team.some((k) => k.parent_id === a.id) && <div class="kids">{team.filter((k) => k.parent_id === a.id).map(row)}</div>}
-  </div>;
-  return <div style={{ padding: "8px 10px" }}>
-    <div style={{ padding: "6px 8px 10px" }}>
-      <div class="label">Task</div>
-      <div style={{ fontWeight: 600, marginTop: 2 }}>{d.task.title}</div>
-      <div class="faint small" style={{ marginTop: 2 }}>{proj?.name}{d.task.branch ? " · " + d.task.branch : ""}</div>
-      <div style={{ marginTop: 6 }}><Status status={d.task.status} /></div>
-    </div>
-    <div class="label" style={{ padding: "4px 8px" }}>Team</div>
-    <div class="tree">{roots.map(row)}</div>
-    {d.plan.length > 0 && <>
-      <div class="label" style={{ padding: "14px 8px 4px" }}>Plan</div>
-      <div class="col gap4" style={{ padding: "0 8px" }}>
-        {d.plan.map((p, i) => <div key={i} class="row small" style={{ alignItems: "flex-start" }}>
-          <span style={{ width: 14, flex: "none", color: p.status === "completed" ? "var(--green)" : p.status === "in_progress" ? "var(--accent)" : "var(--text3)" }}>
-            {p.status === "completed" ? "✓" : p.status === "in_progress" ? "▸" : "○"}</span>
-          <span style={{ color: p.status === "completed" ? "var(--text2)" : undefined, textDecoration: p.status === "completed" ? "line-through" : undefined }}>{p.content}</span>
+  // This agent's tree: up to its root, then everything under it, forks
+  // nested under the session they were forked from.
+  const all = w?.agents.length ? w.agents : d.team.length ? d.team : [d.agent];
+  const up = (a: Agent) => a.parent_id || a.origin || "";
+  let root = all.find((a) => a.id === d.agent.id) ?? d.agent;
+  for (let i = 0; i < 20 && up(root); i++) { const p = all.find((a) => a.id === up(root)); if (!p) break; root = p; }
+  const rows: [Agent, number][] = [];
+  const walk = (a: Agent, depth: number) => { rows.push([a, depth]); all.filter((k) => up(k) === a.id && k.id !== a.id).forEach((k) => walk(k, depth + 1)); };
+  walk(root, 0);
+  const dot = (a: Agent) => a.offline ? "var(--orange)" : ({ running: "var(--green)", starting: "var(--green)", waiting: "var(--orange)", error: "var(--red)" } as Record<string, string>)[a.status] ?? "var(--gray)";
+  return <>
+    <div class="sectlabel" style={{ padding: "0 6px 4px", fontSize: "var(--fs-xs)" }}>{t("This agent tree")}</div>
+    <div class="col" style={{ gap: 6, overflow: "auto", minHeight: 0 }}>
+      {rows.map(([a, depth]) => {
+        const sub = a.role === "subagent";
+        const label = (a.origin ? "⑂ " : "") + (sub ? a.name : `${roleName(a)} · ${a.program_name}`);
+        const note = a.id === d.agent.id ? t("Current session") : a.origin ? t("Forked from {0}", roleNameOf(all, a.origin)) : sub ? `${t("Sub-agent")} · ${t(a.status === "done" ? "Done" : a.status === "running" ? "Running" : a.status)}` : a.activity || t(a.status);
+        return <Fragment key={a.id}><a class={"treerow" + (a.id === d.agent.id ? " on" : "")} style={{ marginLeft: depth * 16 }} href={"#/session/" + a.id}
+          onClick={(e) => { e.preventDefault(); navigate("/session/" + (sub && a.parent_id ? a.parent_id : a.id), true); }}>
+          <Mark icon={a.icon} name={a.program_name} size={22} />
+          <span class="col" style={{ gap: 0, lineHeight: 1.3, minWidth: 0 }}><b class="nowrap">{label}</b><span class="nowrap" style={{ color: "var(--text3)", fontSize: "var(--fs-xs)" }}>{note}</span></span>
+          <NodeMenuButton a={a} w={w ?? undefined} />
+          <span class="dot" style={{ marginLeft: "auto", background: dot(a) }} />
+        </a><SplitLink a={a} w={w ?? undefined} indent={depth * 16 + 30} /></Fragment>;
+      })}
+      {d.plan.length > 0 && <>
+        <div class="sectlabel" style={{ padding: "10px 6px 2px", fontSize: "var(--fs-xs)" }}>{t("Plan")}</div>
+        {d.plan.map((p, i) => <div key={i} class="row small" style={{ alignItems: "flex-start", padding: "0 6px" }}>
+          <span style={{ width: 14, flex: "none", color: p.status === "completed" ? "var(--green-fg)" : p.status === "in_progress" ? "var(--accent-ink)" : "var(--text3)" }}>
+            <Icon name={p.status === "completed" ? "check" : p.status === "in_progress" ? "chevron.right" : "circle"} size={12} /></span>
+          <span style={{ color: p.status === "completed" ? "var(--text3)" : undefined, textDecoration: p.status === "completed" ? "line-through" : undefined }}>{p.content}</span>
         </div>)}
+      </>}
+    </div>
+    <div class="spacer" />
+  </>;
+}
+
+// SessHead: the session's header inside its panel (§5.3 会话面板): the
+// agent's name (double-click renames), its state and machine, the branch
+// switcher where the conversation forks, 对话/终端, and the operations
+// menu. Usage is muted text, its detail on hover.
+function SessHead({ d, side, onSide }: { d: SessionDetail; side?: boolean; onSide?: () => void }) {
+  const a = d.agent;
+  const w = useWorkspace();
+  const fail = (e: unknown) => alert(errText(e));
+  const machine = a.device && a.device !== w?.hub.name ? a.device : t("This machine");
+  const term = a.view === "terminal";
+  const showTerm = () => (can(w, "full") && !term ? Paddock.setView(a.id, "terminal") : Promise.resolve()).then(() => Shell.openTerminal(a.id)).catch(fail);
+  return <div class="sesshead">
+    <Mark icon={a.icon} name={a.program_name} size={28} />
+    <div class="sh-name">
+      <div class="row" style={{ gap: 8, minWidth: 0 }}>
+        <h1 class="nowrap"><RoleName a={a} w={w ?? undefined} /></h1>
+        {w && <StatePill a={a} w={w} />}
       </div>
-    </>}
+      <div class="sh-meta nowrap" title={`${tokens(a.tokens_in)} ${t("Input")} · ${tokens(a.tokens_out)} ${t("Output")} · $${a.cost_usd.toFixed(2)} · ${a.turns} ${t("turns")}`}>
+        {a.program_name} · {machine}{a.branch ? " · " + a.branch : ""} · {tokens(a.tokens_in + a.tokens_out)} tokens
+      </div>
+    </div>
+    <div class="spacer" />
+    {w && <HeadBranches d={d} w={w} />}
+    {!isPhone() && platform.terminal && <div class="seg" role="tablist" aria-label={t("View")}>
+      <button role="tab" aria-selected={!term} class={!term ? "on" : ""} onClick={() => term && can(w, "full") && Paddock.setView(a.id, "conversation").catch(fail)}>{t("Conversation")}</button>
+      <button role="tab" aria-selected={term} class={term ? "on" : ""} onClick={showTerm}>{t("Terminal")}</button>
+    </div>}
+    {onSide && <button class={"btn sm" + (side ? " on" : "")} aria-pressed={side} onClick={onSide} title={t("The worktree's changes and checkpoints")}>
+      <Icon name="sidebar.right" size={15} />{t("Changes")}{d.files.length ? " · " + d.files.length : ""}</button>}
+    {can(w, "full") && <Ops d={d} w={w} />}
   </div>;
 }
 
-function SessBar({ d, onToggle, right }: { d: SessionDetail; onToggle?: () => void; right?: boolean }) {
-  const a = d.agent;
-  const w = useWorkspace();
-  return <div class="sessbar" style={nativeChrome() ? { marginTop: "var(--toolbar)" } : undefined}>
-    <Logo icon={a.icon} name={a.program_name} size={20} />
-    <div class="grow" style={{ minWidth: 0 }}>
-      <div class="row"><b class="nowrap" style={{ flex: "none" }}>{a.name}</b><span class="faint small nowrap">{a.program_name}{a.model ? " · " + a.model : ""}</span></div>
-      <div class="faint tiny nowrap">{a.device}{a.branch ? " · " + a.branch : ""} · {a.turns} turns · {tokens(a.tokens_in + a.tokens_out)} tokens · ${a.cost_usd.toFixed(2)}</div>
-    </div>
-    <Status status={a.status} />
-    {!isPhone() && platform.terminal && <button class="btn sm" title="Open the agent's own TUI in the terminal" onClick={() => Shell.openTerminal(a.id)}><Icon name="terminal" size={13} /></button>}
-    {(a.status === "running" || d.busy) && <button class="btn sm" onClick={() => Paddock.control(a.id, "cancel").catch((e) => alert(errText(e)))}><Icon name="stop" size={12} />Stop</button>}
-    {(a.status === "stopped" || a.status === "error") && <button class="btn sm" onClick={() => Paddock.control(a.id, "resume").catch((e) => alert(errText(e)))}>Resume</button>}
-    {can(w, "full") && <Ops d={d} w={w} />}
-    {onToggle && <button class={"btn sm ghost"} title={right ? "Hide changes" : "Show changes"} onClick={onToggle}><Icon name="sidebar.right" size={14} /></button>}
+/** HeadBranches: "分支 1/3" in the header when this conversation has
+ *  forks (or is one); the arrows move between them. */
+function HeadBranches({ d, w }: { d: SessionDetail; w: Workspace }) {
+  const origin = d.agent.origin || d.agent.id;
+  const list = [w.agents.find((a) => a.id === origin) ?? d.agent, ...w.agents.filter((a) => a.origin === origin)];
+  if (list.length < 2) return null;
+  const i = Math.max(0, list.findIndex((a) => a.id === d.agent.id));
+  const go = (j: number) => navigate("/session/" + list[(j + list.length) % list.length].id);
+  return <div class="sh-branch" role="group" aria-label={t("Branches")} title={list.map((a) => roleName(a)).join(" · ")}>
+    <button class="iconbtn" onClick={() => go(i - 1)} aria-label={t("Previous branch")}><Icon name="chevron.left" size={14} /></button>
+    <span class="small">{t("Branch {0}/{1}", i + 1, list.length)}</span>
+    <button class="iconbtn" onClick={() => go(i + 1)} aria-label={t("Next branch")}><Icon name="chevron.right" size={14} /></button>
   </div>;
 }
 
@@ -118,13 +183,13 @@ function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reloa
       const el = e.currentTarget as HTMLDivElement;
       stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     }}>
-      <div class="items">
-        {d.items.length === 0 && <Empty title="No messages yet">Send the first prompt below.</Empty>}
-        {d.items.map((it) => <ItemView key={it.id} it={it} w={w} />)}
-        {d.busy && <div class="row muted small"><span class="spin" />Working…</div>}
+      <div class="items col760">
+        {d.items.length === 0 && <Empty title={t("No messages yet")}>{t("Send the first prompt below.")}</Empty>}
+        {d.items.map((it) => <Fragment key={it.id}><ItemView it={it} w={w} /><BranchSwitch d={d} w={w} item={it.id} /></Fragment>)}
+        {d.busy && <div class="row muted small"><span class="spin" />{t("Working…")}</div>}
       </div>
     </div>
-    {can(w, "full") ? <Composer d={d} onSent={reload} /> : <div class="composer faint small" style={{ textAlign: "center" }}>This device can {can(w, "approve") ? "view and approve" : "only view"}; messages need full permission.</div>}
+    {can(w, "full") ? <Composer d={d} w={w} onSent={reload} /> : <div class="composer readonly faint small">{can(w, "approve") ? t("This device can view and approve; messages need full permission.") : t("This device can only view; messages need full permission.")}</div>}
   </>;
 }
 
@@ -136,41 +201,43 @@ function ItemView({ it, w }: { it: Item; w?: Workspace }) {
         {it.images?.map((im, i) => <img key={i} src={im.url} alt="" />)}
       </div>;
     case "agent":
-      return <div class="agentmsg" dangerouslySetInnerHTML={{ __html: md(it.text ?? "") }} />;
+      return <div class="agentmsg" onClick={copyCode} dangerouslySetInnerHTML={{ __html: codeBlocks(md(it.text ?? "")) }} />;
     case "thought":
       return <details class="fold thought">
-        <summary><Icon name="chevron.right" size={11} class="chev" /><Icon name="brain" size={13} /><span class="muted">Thinking{it.duration ? ` · ${duration(it.duration)}` : ""}</span></summary>
+        <summary><Icon name="chevron.right" size={11} class="chev" /><Icon name="brain" size={13} /><span class="muted">{t("Thinking")}{it.duration ? ` · ${duration(it.duration)}` : ""}</span></summary>
         <div class="body">{it.text}</div>
       </details>;
     case "tool": {
-      const t = it.tool!;
-      const st = t.status === "completed" ? "done" : t.status === "failed" ? "error" : t.status === "pending" ? "waiting" : "running";
-      return <details class="fold">
+      const tc = it.tool!;
+      const st = tc.status === "completed" ? "done" : tc.status === "failed" ? "error" : tc.status === "pending" ? "waiting" : "running";
+      const target = tc.locations?.[0];
+      return <details class="toolcard">
         <summary>
-          <Icon name="chevron.right" size={11} class="chev" />
-          <span class="toolk">{t.kind || "tool"}</span>
-          <span class="nowrap grow">{t.title}</span>
-          {t.locations?.[0] && <span class="faint tiny mono nowrap" style={{ maxWidth: 220 }}>{t.locations[0]}</span>}
-          <Status status={st} label={t.status === "completed" ? "" : undefined} />
+          <Icon name={toolIcon[tc.kind] ?? "wrench"} size={15} class="tk" />
+          <span class="ta nowrap">{tc.title}</span>
+          {target && <span class="tt mono nowrap" title={target}>{target}</span>}
+          <span class="spacer" />
+          {it.duration ? <span class="td">{duration(it.duration)}</span> : null}
+          <span class={"tdot " + st} title={t(st === "done" ? "Done" : st === "error" ? "Error" : st === "waiting" ? "Waiting" : "Running")} />
+          <Icon name="chevron.down" size={14} class="chev" />
         </summary>
         <div class="body col">
-          {t.input && <pre>{t.input}</pre>}
-          {t.diff && <Diff text={t.diff} max={40} />}
-          {t.output && <pre style={{ color: "var(--text2)" }}>{t.output}</pre>}
+          {tc.input && <pre>{tc.input}</pre>}
+          {tc.diff && <Diff text={tc.diff} max={40} />}
+          {tc.output && <pre class="out">{tc.output}</pre>}
         </div>
       </details>;
     }
     case "subagent": {
-      const s = it.sub!;
-      return <div class="card tight click" onClick={() => navigate("/session/" + s.session_id)}>
+      const sub = it.sub!;
+      const done = sub.status === "done" || sub.status === "completed";
+      return <div class="frost itemcard click" onClick={() => navigate("/session/" + sub.session_id)}>
         <div class="row">
-          <Icon name="circle.hexagongrid" size={14} />
-          <b class="small">{s.name}</b>
-          <span class="faint small nowrap grow">{s.task}</span>
-          <Status status={s.status} />
+          <b>{t("Sub-agent")} · {sub.name}</b>
+          <span class="nowrap grow" style={{ color: "var(--text3)" }}>{sub.task}</span>
+          <span style={{ fontWeight: 600, color: done ? "var(--green-fg)" : sub.status === "error" ? "var(--red-fg)" : "var(--accent-ink)" }}>{t(done ? "Done" : sub.status === "error" ? "Error" : "Running")} · {duration(sub.duration)}</span>
         </div>
-        <div class="faint tiny" style={{ marginTop: 4 }}>sub-agent · {s.tools} tool calls · {duration(s.duration)}</div>
-        {s.summary && <div class="small muted" style={{ marginTop: 6 }}>{s.summary}</div>}
+        {sub.summary && <div style={{ color: "var(--text2)", marginTop: 4 }}>{sub.summary}</div>}
       </div>;
     }
     case "deliverable": {
@@ -179,7 +246,7 @@ function ItemView({ it, w }: { it: Item; w?: Workspace }) {
       return <div class="card inlinedlv click" onClick={() => navigate("/deliverables/" + dl.id)}>
         {dl.kind === "image" ? <img src={fileSrc("dlv:" + dl.id)} alt="" /> : <div style={{ width: 52, height: 52, display: "grid", placeItems: "center", background: "var(--bg2)", borderRadius: 8 }}><Icon name={kindIcon[dl.kind] ?? "doc"} size={22} /></div>}
         <div class="grow">
-          <div class="faint tiny">Deliverable · v{dl.version}</div>
+          <div class="faint tiny">{t("Deliverable")} · v{dl.version}</div>
           <b>{dl.title}</b>
           <div class="faint tiny mono">{dl.path}</div>
         </div>
@@ -188,15 +255,9 @@ function ItemView({ it, w }: { it: Item; w?: Workspace }) {
     }
     case "permission": {
       const p = w?.approvals.find((x) => x.id === it.approval);
+      if (p && w) return <ApprovalItem p={p} w={w} />;
       return <div class="card tight permission">
-        <div class="row"><Icon name="checkmark.shield" size={14} /><b class="small grow">{it.text}</b>
-          {p ? <Status status="waiting" label="Needs you" /> : <span class="faint small">Answered</span>}</div>
-        {p?.command && <pre class="mono" style={{ margin: "8px 0 0", padding: "6px 8px", background: "var(--code-bg)", borderRadius: 6, whiteSpace: "pre-wrap" }}>{p.command}</pre>}
-        {p && <div class="row" style={{ marginTop: 8 }}>
-          <button class="btn sm" onClick={() => answer(p.id, "reject_once")}>Deny</button><span class="spacer" />
-          {p.options.some((o) => o.kind === "allow_always") && <button class="btn sm" onClick={() => answer(p.id, "allow_always")}>Always allow</button>}
-          <button class="btn sm primary" onClick={() => answer(p.id, "allow_once")}>Allow</button>
-        </div>}
+        <div class="row"><Icon name="checkmark.shield" size={14} /><b class="small grow">{it.text}</b><span class="faint small">{t("Answered")}</span></div>
       </div>;
     }
     case "checkpoint":
@@ -208,11 +269,31 @@ function ItemView({ it, w }: { it: Item; w?: Workspace }) {
   }
 }
 
+const toolIcon: Record<string, string> = { edit: "code", execute: "terminal", read: "doc", fetch: "globe", search: "search", think: "brain", delete: "trash", move: "arrow.right" };
+
+/** codeBlocks gives each fenced block a header: its language and Copy. */
+function codeBlocks(html: string) {
+  return html.replace(/<pre><code(?: class="language-([\w+#-]+)")?>/g, (_m, lang) =>
+    `<div class="codeblk"><div class="codehd"><span>${lang || "text"}</span><button type="button" class="copy">${t("Copy")}</button></div><pre><code${lang ? ` class="language-${lang}"` : ""}>`)
+    .replace(/<\/code><\/pre>/g, "</code></pre></div>");
+}
+
+function copyCode(e: MouseEvent) {
+  const b = (e.target as HTMLElement).closest(".copy");
+  if (!b) return;
+  const code = b.closest(".codeblk")?.querySelector("code")?.textContent ?? "";
+  navigator.clipboard?.writeText(code).then(() => { b.textContent = t("Copied"); setTimeout(() => (b.textContent = t("Copy")), 1500); });
+}
+
 export const kindIcon: Record<string, string> = { image: "image", pdf: "doc", markdown: "doc", code: "code", diff: "code", html: "globe" };
 
 interface Pasted { data: string; mime: string; url: string; }
 
-function Composer({ d, onSent }: { d: SessionDetail; onSent: () => void }) {
+// Composer: a large rounded glass card floating at the bottom. The input
+// on top; below it attach, the agent+model pill and the permission-mode
+// pill on the left, and a round send button on the right that becomes
+// stop while the agent works.
+function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: () => void }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Pasted[]>([]);
   const [sending, setSending] = useState(false);
@@ -221,6 +302,10 @@ function Composer({ d, onSent }: { d: SessionDetail; onSent: () => void }) {
   const ta = useRef<HTMLTextAreaElement>(null);
   const slash = text.startsWith("/") && !text.includes(" ") && !text.includes("\n");
   const cmds = useMemo(() => (slash ? d.commands.filter((c) => ("/" + c.name).startsWith(text)).slice(0, 8) : []), [slash, text, d.commands]);
+  useEffect(() => {
+    const el = ta.current;
+    if (el) { el.style.height = "auto"; el.style.height = Math.min(200, el.scrollHeight) + "px"; }
+  }, [text]);
 
   const add = async (files: File[]) => {
     const imgs = await Promise.all(files.filter((f) => f.type.startsWith("image/")).map(fileToImage));
@@ -240,21 +325,23 @@ function Composer({ d, onSent }: { d: SessionDetail; onSent: () => void }) {
       setSending(false);
     }
   };
-  const disabled = d.agent.status === "stopped" || d.agent.status === "exited";
+  const a = d.agent;
+  const disabled = a.status === "stopped" || a.status === "exited";
+  const working = a.status === "running" || d.busy;
+  const empty = !text.trim() && !images.length;
   return <div class="composer">
-    <div class="box" style={{ position: "relative" }}>
+    <div class="cbox glass col760">
       {cmds.length > 0 && <div class="card slashmenu">
         {cmds.map((c, i) => <div key={c.name} class={"opt" + (i === sel ? " on" : "")} onMouseDown={(e) => { e.preventDefault(); setText("/" + c.name + " "); }}>
           <b class="mono">/{c.name}</b><span class="muted nowrap">{c.description}</span></div>)}
       </div>}
       {images.length > 0 && <div class="thumbs">{images.map((im, i) =>
-        <div key={i} style={{ position: "relative" }}>
+        <div key={i} class="thumb">
           <img src={im.url} alt="" />
-          <button class="btn sm ghost" style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, padding: 0, borderRadius: 9, background: "var(--card)", border: "1px solid var(--border)" }}
-            onClick={() => setImages(images.filter((_, j) => j !== i))}><Icon name="xmark" size={10} /></button>
+          <button class="x" aria-label={t("Remove")} onClick={() => setImages(images.filter((_, j) => j !== i))}><Icon name="xmark" size={10} /></button>
         </div>)}</div>}
-      <textarea ref={ta} rows={2} value={text} disabled={disabled}
-        placeholder={disabled ? "This session has stopped. Resume it to continue." : `Message ${d.agent.name}… (paste images, / for commands)`}
+      <textarea ref={ta} rows={2} value={text} disabled={disabled} aria-label={t("Send a message")}
+        placeholder={disabled ? t("This session has stopped. Resume it to continue.") : t("Send a message, ⌘V to paste images, @ to mention another agent")}
         onInput={(e) => { setText((e.target as HTMLTextAreaElement).value); setSel(0); }}
         onPaste={(e) => {
           const files = Array.from(e.clipboardData?.files ?? []);
@@ -265,17 +352,120 @@ function Composer({ d, onSent }: { d: SessionDetail; onSent: () => void }) {
           if (cmds.length && e.key === "Tab") { e.preventDefault(); setText("/" + cmds[sel].name + " "); return; }
           if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isPhone()) { e.preventDefault(); send(); }
         }} />
-      <div class="row">
+      <div class="cbar">
         <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => { add(Array.from((e.target as HTMLInputElement).files ?? [])); (e.target as HTMLInputElement).value = ""; }} />
-        <button class="btn sm ghost" title="Attach images" onClick={() => file.current?.click()}><Icon name="paperclip" size={14} /></button>
-        {d.models.length > 0 && <span class="faint tiny">{d.agent.model}</span>}
+        <button class="iconbtn" aria-label={t("Attach images")} title={t("Attach images")} onClick={() => file.current?.click()}><Icon name="paperclip" size={16} /></button>
+        <ModelPill d={d} w={w} />
+        <ModePill a={a} may={can(w, "approve")} />
+        <BypassPill a={a} small />
         <span class="spacer" />
-        {!isPhone() && <span class="faint tiny">⏎ send · ⇧⏎ new line</span>}
-        <button class="btn sm primary" disabled={sending || disabled || (!text.trim() && !images.length)} onClick={send}>
-          {sending ? <span class="spin" /> : <Icon name="arrow.up" size={13} />}Send</button>
+        {disabled ? <button class="btn sm" onClick={() => Paddock.control(a.id, "resume").catch((e) => alert(errText(e)))}>{t("Resume")}</button>
+          : working && empty ? <button class="sendbtn stop" aria-label={t("Stop")} title={t("Stop")} onClick={() => Paddock.control(a.id, "cancel").catch((e) => alert(errText(e)))}><Icon name="stop" size={14} weight="fill" /></button>
+          : <button class="sendbtn" aria-label={t("Send")} title={t("Send") + " (⏎)"} disabled={sending || empty} onClick={send}>{sending ? <span class="spin" /> : <Icon name="arrow.up" size={16} />}</button>}
       </div>
     </div>
   </div>;
+}
+
+/** ModePill: the permission mode as a pill; bypass asks for how long. */
+function ModePill({ a, may }: { a: Agent; may: boolean }) {
+  const cur = a.mode || "ask";
+  const opts = [
+    ...modes.filter(([k]) => k !== "bypass").map(([k, l, help]) => ({ value: k, label: t(l), hint: t(help) })),
+    { value: "bypass:30", label: t("bypass · 30 minutes"), hint: t("Everything goes ahead without asking, except dangerous operations.") },
+    { value: "bypass:120", label: t("bypass · 2 hours"), hint: t("Everything goes ahead without asking, except dangerous operations.") },
+    { value: "bypass:0", label: t("bypass · until I revoke it"), hint: t("Everything goes ahead without asking, except dangerous operations.") },
+  ];
+  const value = cur === "bypass" ? (opts.find((o) => o.value === "bypass:" + (a.mode_until ? "30" : "0"))?.value ?? "bypass:0") : cur;
+  return <Dropdown class={"pillpick" + (cur === "bypass" ? " gold" : "")} size="sm" disabled={!may} value={value} title={t("Permission mode")}
+    options={opts} onChange={(v) => { const [m, min] = String(v).split(":"); setMode(a.id, m, Number(min || 0)); }} />;
+}
+
+/** ModelPill: the agent and model; opens the models grouped by vendor,
+ *  with search, each vendor's remaining quota, and whether a model comes
+ *  from a subscription or a pool. Choosing one continues the conversation
+ *  there (the same agent with the full history, or another agent). */
+function ModelPill({ d, w }: { d: SessionDetail; w?: Workspace }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const a = d.agent;
+  const may = can(w, "full");
+  const models = w?.models ?? [];
+  const iconOf = (id: string) => models.find((m) => m.id === id)?.icon;
+  const vendors = new Map<string, { icon: string; items: { id: string; name: string; pool: boolean; own: boolean }[] }>();
+  const push = (key: string, icon: string, it: { id: string; name: string; pool: boolean; own: boolean }) => {
+    if (!vendors.has(key)) vendors.set(key, { icon, items: [] });
+    const v = vendors.get(key)!;
+    if (!v.items.some((x) => x.id === it.id)) v.items.push(it);
+  };
+  for (const m of d.models) push(m.value.startsWith("group/") ? "group" : iconOf(m.value) || a.icon, m.value.startsWith("group/") ? "group" : iconOf(m.value) || a.icon, { id: m.value, name: m.name || m.value, pool: m.value.startsWith("group/"), own: true });
+  for (const m of models) push(m.group ? "group" : m.icon || "other", m.group ? "group" : m.icon || "other", { id: m.id, name: m.id, pool: !!m.group, own: false });
+  const quota = (icon: string) => {
+    const acc = (w?.accounts ?? []).filter((x) => x.icon === icon && x.windows.length);
+    if (!acc.length) return "";
+    const left = Math.max(...acc.map((x) => 100 - Math.max(...x.windows.map((wd) => wd.used_percent))));
+    return t("{0}% left", Math.max(0, Math.round(left)));
+  };
+  const vendorName = (icon: string) => icon === "group" ? t("Pools") : (w?.programs ?? []).find((p) => p.icon === icon)?.name ?? (w?.accounts ?? []).find((x) => x.icon === icon)?.provider ?? icon;
+  const progFor = (icon: string) => (w?.programs ?? []).find((p) => p.installed && p.icon === icon);
+  const pick = async (m: { id: string; own: boolean }, icon: string) => {
+    setOpen(false);
+    const prog = m.own ? a.program : progFor(icon)?.id ?? a.program;
+    setBusy(true);
+    try {
+      const id = await Paddock.handoff(a.id, { agent: prog, model: m.id, how: prog === a.program ? "full" : "summary" });
+      workspace.refresh();
+      if (id) navigate("/session/" + id);
+    } catch (e) { alert(errText(e)); } finally { setBusy(false); }
+  };
+  const ql = q.trim().toLowerCase();
+  const groups = [...vendors.entries()].map(([k, v]) => [k, { ...v, items: v.items.filter((x) => !ql || (x.name + " " + vendorName(v.icon)).toLowerCase().includes(ql)) }] as const)
+    .filter(([, v]) => v.items.length)
+    .sort(([x], [y]) => (x === (iconOf(a.model ?? "") || a.icon) ? -1 : y === (iconOf(a.model ?? "") || a.icon) ? 1 : x === "group" ? 1 : y === "group" ? -1 : 0));
+  return <>
+    <button ref={btn} class={"pillpick model" + (open ? " open" : "")} disabled={!may || busy} onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open}
+      title={t("Agent and model")}>
+      {busy ? <span class="spin" /> : <Logo icon={iconOf(a.model ?? "") || a.icon} name={a.program_name} size={14} />}
+      <span class="nowrap">{a.program_name} · {a.model || t("agent's own model")}</span>
+      <Icon name="chevron.down" size={12} />
+    </button>
+    {open && <Popover anchor={btn.current} close={() => setOpen(false)}>
+      <div class="ddsearch"><Icon name="search" size={13} /><input autoFocus value={q} placeholder={t("Search models")} onInput={(e) => setQ(e.currentTarget.value)} /></div>
+      <div class="ddlist">
+        {groups.length === 0 && <div class="ddempty">{t("No matches")}</div>}
+        {groups.map(([k, v]) => <Fragment key={k}>
+          <div class="ddgroup"><span>{vendorName(v.icon)}</span><span class="faint">{v.icon === "group" ? "" : quota(v.icon)}</span></div>
+          {v.items.map((m) => <div key={m.id} role="option" aria-selected={m.id === a.model} class={"ddopt" + (m.id === a.model ? " on" : "")} onClick={() => pick(m, v.icon)}>
+            <span class="ddcheck">{m.id === a.model && <Icon name="check" size={13} />}</span>
+            {v.icon !== "group" ? <Logo icon={v.icon} size={14} /> : <Icon name="people" size={14} />}
+            <span class="ddname">{m.name}</span>
+            <span class={"srcmark" + (m.pool ? " pool" : "")}>{m.pool ? t("Pool") : t("Subscription")}</span>
+          </div>)}
+        </Fragment>)}
+      </div>
+    </Popover>}
+  </>;
+}
+
+/** Popover: a glass menu under (or above) an anchor, closed by a click
+ *  outside or Escape. */
+function Popover({ anchor, close, children }: { anchor: HTMLElement | null; close: () => void; children: preact.ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  useEffect(() => {
+    if (!anchor) return;
+    const r = anchor.getBoundingClientRect();
+    const w = 320, below = innerHeight - r.bottom - 12, above = r.top - 12;
+    const left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+    setPos(below > 320 || below > above ? { left, top: r.bottom + 6, maxHeight: below } : { left, bottom: innerHeight - r.top + 6, maxHeight: above });
+    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    addEventListener("mousedown", down); addEventListener("keydown", key);
+    return () => { removeEventListener("mousedown", down); removeEventListener("keydown", key); };
+  }, []);
+  return createPortal(<div ref={ref} class="ddmenu glass modelmenu" role="listbox" style={pos ? { left: pos.left, top: pos.top, bottom: pos.bottom, maxHeight: Math.min(480, pos.maxHeight), width: 320 } : { visibility: "hidden" }}>{children}</div>, document.body);
 }
 
 function Changes({ d }: { d: SessionDetail }) {
@@ -289,31 +479,31 @@ function Changes({ d }: { d: SessionDetail }) {
     try { setDiff(await Paddock.diff(d.agent.id, n)); } catch (e) { setDiff("# " + errText(e)); }
   };
   const restore = async (n: number) => {
-    if (!confirm(`Put ${d.agent.name}'s worktree back to checkpoint ${n}? Later changes are kept in the checkpoint history.`)) return;
+    if (!confirm(t("Put {0}'s worktree back to checkpoint {1}? Later changes are kept in the checkpoint history.", d.agent.name, n))) return;
     setBusy(true);
     try { await Paddock.restore(d.agent.id, n); } catch (e) { alert(errText(e)); } finally { setBusy(false); }
   };
   return <div style={{ padding: "10px 14px 20px" }}>
     <div class="row" style={{ margin: "4px 0 8px" }}>
-      <h3 class="grow">Changed files</h3>
+      <h3 class="grow">{t("Changed files")}</h3>
       {d.files.length > 0 && <span class="tiny"><span style={{ color: "var(--green)" }}>+{added}</span> <span style={{ color: "var(--red)" }}>−{removed}</span></span>}
     </div>
-    {d.files.length === 0 ? <div class="faint small">No changes in this worktree yet.</div>
+    {d.files.length === 0 ? <div class="faint small">{t("No changes in this worktree yet.")}</div>
       : <div class="card list">{d.files.map((f) => <div key={f.path} class="item" style={{ minHeight: 30 }}>
         <span class="mono nowrap grow" style={{ fontSize: 11.5 }} title={f.path}>{f.path}</span>
         <span class="tiny" style={{ color: "var(--green)" }}>+{f.added}</span><span class="tiny" style={{ color: "var(--red)" }}>−{f.removed}</span>
       </div>)}</div>}
 
-    <div class="row" style={{ margin: "18px 0 8px" }}><h3 class="grow">Checkpoints</h3>{busy && <span class="spin" />}</div>
-    {d.checkpoints.length === 0 ? <div class="faint small">The worktree is checkpointed before every turn.</div>
+    <div class="row" style={{ margin: "18px 0 8px" }}><h3 class="grow">{t("Checkpoints")}</h3>{busy && <span class="spin" />}</div>
+    {d.checkpoints.length === 0 ? <div class="faint small">{t("The worktree is checkpointed before every turn.")}</div>
       : <div class="col gap4">{[...d.checkpoints].reverse().map((c) => <div key={c.n}>
         <div class="card tight">
           <div class="row"><b class="small">#{c.n}</b><span class="small nowrap grow">{c.message}</span><span class="faint tiny">{ago(c.time)}</span></div>
           <div class="row" style={{ marginTop: 6, gap: 6 }}>
             {c.commit && <span class="faint tiny mono">{c.commit.slice(0, 7)}</span>}
             <span class="spacer" />
-            <button class="btn sm" onClick={() => show(c.n)}>{diffOf === c.n ? "Hide diff" : "Diff to now"}</button>
-            <button class="btn sm" onClick={() => restore(c.n)}><Icon name="restore" size={12} />Restore</button>
+            <button class="btn sm" onClick={() => show(c.n)}>{diffOf === c.n ? t("Hide diff") : t("Diff to now")}</button>
+            <button class="btn sm" onClick={() => restore(c.n)}><Icon name="restore" size={12} />{t("Restore")}</button>
           </div>
         </div>
         {diffOf === c.n && <div style={{ marginTop: 6 }}>{diff ? <Diff text={diff} max={200} /> : <span class="spin" />}</div>}
@@ -324,7 +514,7 @@ function Changes({ d }: { d: SessionDetail }) {
 /** Ops: the conversation operations of the team layer — fork, hand off,
  *  undo the last turn, merge a worker's branch into the lead's. */
 function Ops({ d, w }: { d: SessionDetail; w?: Workspace }) {
-  const [open, setOpen] = useState<"" | "menu" | "fork" | "handoff">("");
+  const [open, setOpen] = useState<"" | "menu" | "fork" | "handoff" | "model">("");
   const [busy, setBusy] = useState(false);
   const progs = (w?.programs ?? []).filter((p) => p.installed);
   const lead = d.task.lead;
@@ -342,19 +532,26 @@ function Ops({ d, w }: { d: SessionDetail; w?: Workspace }) {
       <Icon name={icon} size={14} /><div class="grow"><div class="small">{label}</div>{sub && <div class="faint tiny">{sub}</div>}</div>
     </div>;
   return <div style={{ position: "relative" }}>
-    <button class="btn sm" disabled={busy} onClick={() => setOpen(open ? "" : "menu")}>{busy ? <span class="spin" /> : <Icon name="arrow.triangle.branch" size={13} />}Branch</button>
+    <button class="iconbtn lg" disabled={busy} aria-label={t("More")} title={t("More")} onClick={() => setOpen(open ? "" : "menu")}>{busy ? <span class="spin" /> : <Icon name="more" size={18} />}</button>
     {open && <>
       <div style={{ position: "fixed", inset: 0, zIndex: 30 }} onClick={() => setOpen("")} />
       <div class="card" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", width: 270, padding: 4, zIndex: 31, boxShadow: "0 8px 30px rgba(0,0,0,.12)" }}>
-        {open === "menu" ? <>
-          {item("Fork", "arrow.triangle.branch", () => act(() => Paddock.fork(d.agent.id, {})), "A new session from here, in its own worktree")}
-          {item("Fork with another agent…", "people", () => setOpen("fork"))}
-          {item("Hand off to…", "arrow.up", () => setOpen("handoff"), "Another agent continues; this one stops")}
-          {item("Undo last turn", "arrow.uturn.backward", () => confirm("Undo the last turn? Files go back to before it; the undone branch is kept.") && act(() => Paddock.rewind(d.agent.id)))}
-          {lead && lead !== d.agent.id && item("Merge into lead", "restore", () => act(() => Paddock.merge(d.task.id, [d.agent.id, lead])), "The lead compares branches and merges")}
-          {d.team.length > 1 && item("Stop the whole team", "stop", () => confirm("Stop every agent of this task?") && act(() => Paddock.stopTask(d.task.id)))}
+        {open === "model" ? <>
+          <div class="label" style={{ padding: "6px 8px" }}>{t("Continue with model")}</div>
+          {(d.models.length ? d.models.map((m) => ({ id: m.value, name: m.name || m.value })) : (w?.models ?? []).slice(0, 12).map((m) => ({ id: m.id, name: m.id }))).map((m) =>
+            <div key={m.id} class="row" style={{ padding: "6px 8px", borderRadius: 6 }} onClick={() => act(() => Paddock.handoff(d.agent.id, { agent: d.agent.program, model: m.id, how: "full" }))}>
+              <Logo icon={w?.models?.find((x) => x.id === m.id)?.icon} size={14} /><span class="small grow nowrap">{m.name}</span>{m.id === d.agent.model && <Icon name="check" size={12} />}
+            </div>)}
+        </> : open === "menu" ? <>
+          {item(t("Fork"), "arrow.triangle.branch", () => act(() => Paddock.fork(d.agent.id, {})), t("A new session from here, in its own worktree"))}
+          {item(t("Fork with another agent…"), "people", () => setOpen("fork"))}
+          {item(t("Hand off to…"), "arrow.up", () => setOpen("handoff"), t("Another agent continues; this one stops"))}
+          {item(t("Undo last turn"), "arrow.uturn.backward", () => confirm(t("Undo the last turn? Files go back to before it; the undone branch is kept.")) && act(() => Paddock.rewind(d.agent.id)))}
+          {lead && lead !== d.agent.id && item(t("Merge into lead"), "restore", () => act(() => Paddock.merge(d.task.id, [d.agent.id, lead])), t("The lead compares branches and merges"))}
+          {platform.terminal && !isPhone() && item(t("Open a shell"), "terminal", () => { setOpen(""); Shell.openShell(d.agent.id).catch((e) => alert(errText(e))); }, t("In the session's directory"))}
+          {d.team.length > 1 && item(t("Stop the whole team"), "stop", () => confirm(t("Stop every agent of this task?")) && act(() => Paddock.stopTask(d.task.id)))}
         </> : <>
-          <div class="label" style={{ padding: "6px 8px" }}>{open === "fork" ? "Fork with" : "Hand off to"}</div>
+          <div class="label" style={{ padding: "6px 8px" }}>{open === "fork" ? t("Fork with") : t("Hand off to")}</div>
           {progs.map((p) => <div key={p.id} class="row" style={{ padding: "6px 8px", borderRadius: 6 }}
             onClick={() => act(() => open === "fork" ? Paddock.fork(d.agent.id, { agent: p.id, model: p.model }) : Paddock.handoff(d.agent.id, { agent: p.id, model: p.model, how: "full" }))}>
             <Logo icon={p.icon} name={p.name} size={15} /><span class="small grow">{p.name}</span><span class="faint tiny">{p.model}</span>

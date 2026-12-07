@@ -1,6 +1,7 @@
 // The pages' plumbing: where they run, the data from Go (kept fresh by
 // its events), the hash router and formatting.
 
+import { language, t } from "./i18n";
 import { useEffect, useState, useCallback } from "preact/hooks";
 import { isMyGo } from "mygo-runtime";
 import {
@@ -14,7 +15,7 @@ import {
 export const inShell = isMyGo();
 
 export let platform: PlatformInfo = {
-  os: "browser", layout: "desktop", shell_version: "", native_chrome: false, terminal: false,
+  os: "browser", layout: "desktop", shell_version: "", native_chrome: false, terminal: false, vibrancy: false, language: "",
 };
 
 export async function loadPlatform(): Promise<PlatformInfo> {
@@ -35,13 +36,20 @@ function store<T>(load: () => Promise<T>) {
   let value: T | undefined;
   let error = "";
   let loading: Promise<void> | null = null;
+  // again: a refresh was asked for while one was loading; it runs once
+  // that one ends, so bursts of change events cost one read in flight
+  // and one queued, and the last change is never missed.
+  let again = false;
   const subs = new Set<Listener>();
-  const refresh = () => {
-    if (loading) return loading;
+  const refresh = (): Promise<void> => {
+    if (loading) { again = true; return loading; }
     loading = load()
       .then((v) => { value = v; error = ""; })
       .catch((e) => { error = String(e?.message ?? e); })
-      .finally(() => { loading = null; subs.forEach((f) => f()); });
+      .finally(() => {
+        loading = null; subs.forEach((f) => f());
+        if (again) { again = false; refresh(); }
+      });
     return loading;
   };
   return {
@@ -79,23 +87,41 @@ export async function saveSettings(patch: Partial<Settings>) {
   return next;
 }
 
-/** useSession follows one session: loaded now, again on its event. */
+/** useSession follows one session: loaded now, again on its event. A
+ *  streaming session changes many times a second: one read is in flight
+ *  at a time and changes meanwhile coalesce into one more, and nothing
+ *  lands after the page closed or moved to another session. */
 export function useSession(id: string | undefined) {
   const [detail, setDetail] = useState<SessionDetail | null | undefined>(undefined);
   const [error, setError] = useState("");
-  const load = useCallback(() => {
-    if (!id) return;
-    Paddock.session(id).then((d) => { setDetail(d); setError(""); }).catch((e) => setError(String(e?.message ?? e)));
-  }, [id]);
+  const [loader, setLoader] = useState<{ load: () => void }>({ load: () => {} });
   useEffect(() => {
     setDetail(undefined);
     if (!id || !inShell) return;
+    let live = true, busy = false, again = false;
+    const load = () => {
+      if (!live) return;
+      if (busy) { again = true; return; }
+      busy = true;
+      Paddock.session(id)
+        .then((d) => { if (live) { setDetail(d); setError(""); } })
+        .catch((e) => { if (live) setError(String(e?.message ?? e)); })
+        .finally(() => { busy = false; if (again && live) { again = false; load(); } });
+    };
+    setLoader({ load });
     load();
     const off1 = events.sessionChanged.on((sid) => { if (sid === id || sid === "") load(); });
     const off2 = events.workspaceChanged.on(() => load());
-    return () => { off1(); off2(); };
-  }, [id, load]);
-  return { detail, error, reload: load };
+    return () => { live = false; off1(); off2(); };
+  }, [id]);
+  const reload = useCallback(() => loader.load(), [loader]);
+  return { detail, error, reload };
+}
+
+/** olderItems reads a session's items that fell out of the in-memory
+ *  window (the notice with id "older" stands for them) from the Hub. */
+export function olderItems(sessionId: string, before: string, limit = 100) {
+  return Paddock.olderItems(sessionId, before, limit);
 }
 
 export function wireEvents() {
@@ -116,18 +142,36 @@ function parse(): Route {
 }
 
 const routeSubs = new Set<Listener>();
-window.addEventListener("hashchange", () => routeSubs.forEach((f) => f()));
+
+// Navigation history, as Finder keeps it: each entry carries its index
+// in history.state, so back and forward know where they are.
+let navIndex = 0, navMax = 0;
+if (typeof history.state?.i !== "number") history.replaceState({ i: 0 }, "", location.href);
+else navIndex = navMax = history.state.i;
+window.addEventListener("popstate", (e) => {
+  if (typeof e.state?.i === "number") navIndex = e.state.i;
+  routeSubs.forEach((f) => f());
+});
+window.addEventListener("hashchange", () => {
+  if (typeof history.state?.i !== "number") { navIndex = navMax = navIndex + 1; history.replaceState({ i: navIndex }, "", location.href); }
+  routeSubs.forEach((f) => f());
+});
+
+export const canGoBack = () => navIndex > 0;
+export const canGoForward = () => navIndex < navMax;
+export function goBack() { if (canGoBack()) history.back(); }
+export function goForward() { if (canGoForward()) history.forward(); }
 
 export function navigate(to: string, replace = false) {
   const h = "#" + to;
   if (location.hash === h) return;
-  if (replace) history.replaceState(null, "", h);
-  else location.hash = h;
+  if (replace) history.replaceState({ i: navIndex }, "", h);
+  else { navIndex = navMax = navIndex + 1; history.pushState({ i: navIndex }, "", h); }
   routeSubs.forEach((f) => f());
 }
 
 export function back(fallback = "/board") {
-  if (history.length > 1) history.back();
+  if (canGoBack()) history.back();
   else navigate(fallback);
 }
 
@@ -154,6 +198,7 @@ export const teamOf = (w: Workspace, t: Task) => w.agents.filter((a) => a.task_i
 export const kidsOf = (team: Agent[], id: string) => team.filter((a) => a.parent_id === id);
 
 export const statusOrder: Record<string, number> = { waiting: 0, error: 1, running: 2, starting: 2, queued: 3, idle: 4, done: 5, stopped: 6 };
+// statusLabel and windowName hold English; pages show them through t().
 export const statusLabel: Record<string, string> = {
   running: "Running", starting: "Starting", waiting: "Waiting", error: "Error", done: "Done",
   idle: "Idle", queued: "Queued", stopped: "Stopped",
@@ -161,27 +206,48 @@ export const statusLabel: Record<string, string> = {
 
 // ── Formatting ─────────────────────────────────────────────
 
+const zhUnits = () => language() === "zh";
+
 export function ago(iso: string | undefined, now = Date.now()) {
   if (!iso) return "";
   const s = Math.max(0, (now - Date.parse(iso)) / 1000);
-  if (s < 45) return "now";
-  if (s < 3600) return Math.round(s / 60) + "m";
-  if (s < 86400) return Math.round(s / 3600) + "h";
-  return Math.round(s / 86400) + "d";
+  const zh = zhUnits();
+  if (s < 45) return zh ? "刚刚" : "now";
+  if (s < 3600) return Math.round(s / 60) + (zh ? " 分钟" : "m");
+  if (s < 86400) return Math.round(s / 3600) + (zh ? " 小时" : "h");
+  return Math.round(s / 86400) + (zh ? " 天" : "d");
+}
+
+/** agoText is ago() as a phrase: "5m ago", or "now" when just now. */
+export function agoText(iso: string | undefined, now = Date.now()) {
+  if (!iso) return "";
+  return (now - Date.parse(iso)) / 1000 < 45 ? ago(iso, now) : t("{0} ago", ago(iso, now));
+}
+
+/** resetText says when a quota window resets, as the mockups do: the
+ *  time of day within a day, else the date. */
+export function resetText(iso: string | undefined, verb = "reset") {
+  if (!iso) return "";
+  const d = new Date(iso), zh = zhUnits();
+  const soon = d.getTime() - Date.now() < 86400e3;
+  const hm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: false });
+  if (zh) return soon ? `${hm} ${verb === "recover" ? "恢复" : "重置"}` : `${d.getMonth() + 1} 月 ${d.getDate()} 日${verb === "recover" ? "恢复" : "重置"}`;
+  return soon ? `${verb === "recover" ? "back" : "resets"} ${hm}` : `${verb === "recover" ? "back" : "resets"} ${d.toLocaleDateString([], { month: "short", day: "numeric" })}`;
 }
 
 export function until(iso: string | undefined, now = Date.now()) {
   if (!iso) return "";
   const s = (Date.parse(iso) - now) / 1000;
-  if (s <= 0) return "now";
+  const zh = zhUnits();
+  if (s <= 0) return zh ? "现在" : "now";
   const mins = Math.ceil(s / 60);
-  if (mins < 60) return mins + "m";
-  if (s < 86400) { const h = Math.floor(mins / 60), m = mins % 60; return m ? `${h}h ${m}m` : `${h}h`; }
-  return Math.round(s / 86400) + "d";
+  if (mins < 60) return mins + (zh ? " 分钟" : "m");
+  if (s < 86400) { const h = Math.floor(mins / 60), m = mins % 60; return zh ? (m ? `${h} 小时 ${m} 分` : `${h} 小时`) : m ? `${h}h ${m}m` : `${h}h`; }
+  return Math.round(s / 86400) + (zh ? " 天" : "d");
 }
 
 export function clock(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(language() === "zh" ? "zh-CN" : [], { hour: "2-digit", minute: "2-digit", hourCycle: language() === "zh" ? "h23" : undefined });
 }
 
 export function tokens(n: number) {
@@ -208,7 +274,7 @@ export function duration(sec: number) {
 }
 
 export const windowName: Record<string, string> = {
-  "5h": "5 hours", weekly: "Week", week: "Week", daily: "Day", day: "Day", monthly: "Month", month: "Month",
+  "5h": "5h", weekly: "Week", week: "Week", daily: "Day", day: "Day", monthly: "Month", month: "Month",
   balance: "Balance", requests: "Requests", "": "Usage",
 };
 

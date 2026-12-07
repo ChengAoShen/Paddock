@@ -8,6 +8,9 @@ import { useWorkspace, navigate, ago, bytes, nativeChrome, isPhone, back } from 
 import { Logo, Icon, Diff, Empty } from "../ui";
 import { Loading } from "./board";
 import { fileSrc, md, kindIcon } from "./session";
+import { t as tr } from "../i18n";
+import { LazyImg, useNear, usePageHidden, releaseCanvas } from "../vlist";
+import { Dropdown } from "../dropdown";
 
 export function Deliverables({ id }: { id?: string }) {
   const w = useWorkspace();
@@ -17,26 +20,24 @@ export function Deliverables({ id }: { id?: string }) {
   const sel = w.deliverables.find((d) => d.id === id);
 
   if (isPhone() && sel) return <div class="viewer" style={{ height: "100%" }}>
-    <div class="backbar"><button class="btn ghost" style={{ color: "var(--accent)" }} onClick={() => back("/deliverables")}><Icon name="chevron.left" size={16} />Back</button></div>
+    <div class="backbar"><button class="btn ghost" style={{ color: "var(--accent)" }} onClick={() => back("/deliverables")}><Icon name="chevron.left" size={16} />{tr("Back")}</button></div>
     <Viewer d={sel} />
   </div>;
 
   const grid = <div class="scroll">
     {nativeChrome() && <div class="edge" style={{ right: sel ? "58%" : 0 }} />}
     <div class="page wide">
-      <div class="pagehead"><div class="grow"><h1>Deliverables</h1><div class="sub">Screenshots, documents, prototypes and patches the agents shared.</div></div></div>
+      <div class="pagehead"><div class="grow"><h1>{tr("Deliverables")}</h1><div class="sub">{tr("Screenshots, documents, prototypes and patches the agents shared.")}</div></div></div>
       <div class="row" style={{ marginBottom: 12 }}>
-        <select class="input" style={{ width: 280 }} value={filter} onChange={(e) => setFilter((e.target as HTMLSelectElement).value)}>
-          <option value="all">All tasks</option>
-          {w.tasks.filter((t) => w.deliverables.some((d) => d.task_id === t.id)).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-        </select>
-        <span class="faint small">{list.length} item{list.length === 1 ? "" : "s"}</span>
+        <Dropdown label={tr("Task")} value={filter} onChange={(v) => setFilter(v as string)}
+          options={[{ value: "all", label: tr("All tasks") }, ...w.tasks.filter((t) => w.deliverables.some((d) => d.task_id === t.id)).map((t) => ({ value: t.id, label: t.title }))]} />
+        <span class="faint small">{tr(list.length === 1 ? "{0} item" : "{0} items", list.length)}</span>
       </div>
-      {list.length === 0 ? <Empty title="Nothing delivered yet">Agents share files with the paddock_deliver tool; they appear here and in the conversation.</Empty>
+      {list.length === 0 ? <Empty title={tr("Nothing delivered yet")}>{tr("Agents share files with the paddock_deliver tool; they appear here and in the conversation.")}</Empty>
         : <div class="dgrid">{list.map((d) => {
           const t = w.tasks.find((x) => x.id === d.task_id);
           return <div key={d.id} class={"card dcard click" + (d.id === id ? " on" : "")} onClick={() => navigate("/deliverables/" + d.id, !!id)}>
-            <div class="thumb">{d.kind === "image" ? <img src={fileSrc("dlv:" + d.id)} alt="" loading="lazy" /> : <span class="kind"><Icon name={kindIcon[d.kind] ?? "doc"} size={34} /></span>}</div>
+            <div class="thumb">{d.kind === "image" ? <LazyImg src={fileSrc("dlv:" + d.id)} /> : <span class="kind"><Icon name={kindIcon[d.kind] ?? "doc"} size={34} /></span>}</div>
             <div style={{ padding: "9px 11px" }}>
               <div class="nowrap" style={{ fontWeight: 600 }}>{d.title}</div>
               <div class="row" style={{ marginTop: 4 }}><Logo icon={d.icon} name={d.agent} size={12} /><span class="faint tiny nowrap grow">{d.agent} · {t?.title}</span></div>
@@ -65,7 +66,7 @@ function Viewer({ d, onClose }: { d: Deliverable; onClose?: () => void }) {
         <div class="nowrap" style={{ fontWeight: 600 }}>{d.title}</div>
         <div class="faint tiny mono nowrap">{d.path} · v{d.version} · {bytes(d.size)}</div>
       </div>
-      <a class="btn sm" href={src} download={d.path.split("/").pop()}>Save</a>
+      <a class="btn sm" href={src} download={d.path.split("/").pop()}>{tr("Save")}</a>
       {onClose && <button class="btn sm ghost" onClick={onClose}><Icon name="xmark" size={12} /></button>}
     </div>
     <div class="vbody">
@@ -79,7 +80,7 @@ function Viewer({ d, onClose }: { d: Deliverable; onClose?: () => void }) {
 
 function useText(src: string) {
   const [text, setText] = useState<string | null>(null);
-  useEffect(() => { setText(null); fetch(src).then((r) => r.text()).then(setText).catch((e) => setText("Could not load: " + e)); }, [src]);
+  useEffect(() => { setText(null); fetch(src).then((r) => r.text()).then(setText).catch((e) => setText(tr("Could not load: {0}", String(e)))); }, [src]);
   return text;
 }
 
@@ -125,52 +126,85 @@ const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'no
  *  access (it cannot reach the app or its IPC) and no network (CSP). */
 function Sandbox({ src }: { src: string }) {
   const text = useText(src);
+  // A hidden window drops the frame (its scripts, timers and document)
+  // and builds it again when shown.
+  const hidden = usePageHidden();
   if (text === null) return <Loading />;
+  if (hidden) return <div class="sandbox" />;
   const doc = /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, (h) => h + csp) : csp + text;
-  return <iframe class="sandbox" sandbox="allow-scripts" srcdoc={doc} referrerpolicy="no-referrer" title="Prototype" />;
+  return <iframe class="sandbox" sandbox="allow-scripts" srcdoc={doc} referrerpolicy="no-referrer" title={tr("Prototype")} />;
 }
 
+/** Pdf draws a document's pages as they come near the viewport and
+ *  frees a page's bitmap when it moves far away, the window hides, or
+ *  the viewer closes; the pdf.js document (and its worker) is destroyed
+ *  on close. */
 function Pdf({ src }: { src: string }) {
-  const box = useRef<HTMLDivElement>(null);
   const [err, setErr] = useState("");
-  const [pages, setPages] = useState(0);
+  const [doc, setDoc] = useState<PdfDoc | null>(null);
+  const [width, setWidth] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let cancelled = false;
+    let loading: import("pdfjs-dist").PDFDocumentLoadingTask | null = null;
+    setDoc(null); setErr("");
     (async () => {
       try {
         const pdfjs = await import("pdfjs-dist");
         const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
         pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
         const data = new Uint8Array(await (await fetch(src)).arrayBuffer());
-        const doc = await pdfjs.getDocument({ data, standardFontDataUrl: new URL("pdfjs/standard_fonts/", document.baseURI).href, useWorkerFetch: false }).promise;
         if (cancelled) return;
-        setPages(doc.numPages);
-        const el = box.current!;
-        el.innerHTML = "";
-        const width = Math.min(el.clientWidth - 32, 820);
-        for (let i = 1; i <= doc.numPages && !cancelled; i++) {
-          const page = await doc.getPage(i);
-          const v1 = page.getViewport({ scale: 1 });
-          const scale = width / v1.width;
-          const vp = page.getViewport({ scale: scale * devicePixelRatio });
-          const c = document.createElement("canvas");
-          c.className = "pdfpage";
-          c.width = vp.width; c.height = vp.height;
-          c.style.width = vp.width / devicePixelRatio + "px";
-          el.appendChild(c);
-          // A hidden page gets no animation frames, which pdf.js waits on for
-          // display rendering; the print intent draws without them.
-          await page.render({ canvas: c, canvasContext: c.getContext("2d")!, viewport: vp, intent: document.hidden ? "print" : "display" }).promise;
-        }
+        loading = pdfjs.getDocument({ data, standardFontDataUrl: new URL("pdfjs/standard_fonts/", document.baseURI).href, useWorkerFetch: false });
+        const d = await loading.promise;
+        if (cancelled) return;
+        const first = await d.getPage(1);
+        const w = Math.min((box.current?.clientWidth ?? 852) - 32, 820);
+        setWidth(w);
+        setDoc({ doc: d, numPages: d.numPages, aspect: first.getViewport({ scale: 1 }).height / first.getViewport({ scale: 1 }).width });
       } catch (e) {
         if (!cancelled) setErr(String(e));
       }
     })();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; void loading?.destroy(); };
   }, [src]);
-  return <div>
-    {err && <div class="empty">Could not open the PDF: {err}</div>}
-    {!err && !pages && <Loading />}
-    <div ref={box} />
+  return <div ref={box}>
+    {err && <div class="empty">{tr("Could not open the PDF: {0}", err)}</div>}
+    {!err && !doc && <Loading />}
+    {doc && Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} n={i + 1} width={width} />)}
+  </div>;
+}
+
+type PdfDoc = { doc: import("pdfjs-dist").PDFDocumentProxy; numPages: number; aspect: number };
+
+function PdfPage({ doc, n, width }: { doc: PdfDoc; n: number; width: number }) {
+  const [ref, near] = useNear<HTMLDivElement>("1200px");
+  const hidden = usePageHidden();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [aspect, setAspect] = useState(doc.aspect);
+  const show = near && !hidden;
+  useEffect(() => {
+    const c = canvas.current;
+    if (!show || !c) return;
+    let task: { cancel: () => void; promise: Promise<void> } | null = null;
+    let stop = false;
+    (async () => {
+      const page = await doc.doc.getPage(n);
+      if (stop) return;
+      const v1 = page.getViewport({ scale: 1 });
+      setAspect(v1.height / v1.width);
+      const scale = width / v1.width;
+      const vp = page.getViewport({ scale: scale * devicePixelRatio });
+      c.width = vp.width; c.height = vp.height;
+      // A hidden page gets no animation frames, which pdf.js waits on for
+      // display rendering; the print intent draws without them.
+      task = page.render({ canvas: c, canvasContext: c.getContext("2d")!, viewport: vp, intent: document.hidden ? "print" : "display" });
+      await task.promise.catch(() => {});
+      page.cleanup();
+    })();
+    return () => { stop = true; task?.cancel(); releaseCanvas(c); };
+  }, [show, doc, n, width]);
+  return <div ref={ref} style={{ width: width + "px", aspectRatio: String(1 / aspect), margin: "16px auto" }}>
+    <canvas ref={canvas} class="pdfpage" style={{ width: "100%", height: "100%", margin: 0 }} />
   </div>;
 }

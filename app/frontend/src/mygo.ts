@@ -35,7 +35,13 @@ export interface Agent {
   id: string;
   task_id: string;
   parent_id?: string;
+  origin?: string;
+  origin_item?: string;
+  split_from?: string;
   name: string;
+  name_source?: string;
+  delegated_by?: string;
+  task_desc?: string;
   role: Role;
   program: string;
   program_name: string;
@@ -46,8 +52,11 @@ export interface Agent {
   offline?: boolean;
   effort?: string;
   direct?: boolean;
+  mode?: string;
+  mode_until?: string;
   status: Status;
   activity?: string;
+  view?: string;
   branch?: string;
   dir?: string;
   turns: number;
@@ -57,6 +66,7 @@ export interface Agent {
   started: string;
   updated: string;
   timeline?: Span[];
+  iteration?: number;
 }
 
 export interface AgentDefault {
@@ -65,6 +75,15 @@ export interface AgentDefault {
   effort?: string;
   direct?: boolean;
   device?: string;
+}
+
+export interface AnswerInput {
+  id: string;
+  decision: string;
+  scope?: string;
+  pattern?: string;
+  reason?: string;
+  answers?: Record<string, string[]>;
 }
 
 export interface Approval {
@@ -80,6 +99,15 @@ export interface Approval {
   diff?: string;
   options: ApprovalOption[];
   created: string;
+  tool?: string;
+  dir?: string;
+  read_only?: boolean;
+  danger?: boolean;
+  mode?: string;
+  minutes?: number;
+  reason?: string;
+  questions?: Question[];
+  limit?: LimitInfo;
 }
 
 export interface ApprovalOption {
@@ -113,6 +141,46 @@ export interface Command {
   description?: string;
 }
 
+export interface ConvFilter {
+  project?: string;
+  program?: string;
+  device?: string;
+  status?: string;
+  since?: string;
+  archived?: string;
+}
+
+export interface ConversationRow {
+  id: string;
+  name: string;
+  title: string;
+  task_id: string;
+  project: string;
+  project_name: string;
+  role: Role;
+  program: string;
+  program_name: string;
+  icon: string;
+  model?: string;
+  model_icon?: string;
+  device: string;
+  status: Status;
+  activity?: string;
+  snippet?: string;
+  started: string;
+  updated: string;
+  messages: number;
+  cost_usd: number;
+  archived?: boolean;
+  parent_id?: string;
+  origin?: string;
+  root_id: string;
+  children: number;
+  split_from?: string;
+  split_to?: string[];
+  imported?: string;
+}
+
 export interface Deliverable {
   id: string;
   task_id: string;
@@ -136,6 +204,8 @@ export interface Device {
   online: boolean;
   agentd?: string;
   load: number;
+  mem?: number;
+  latency_ms?: number;
   agents: number;
   address?: string;
   last_seen?: string;
@@ -147,6 +217,13 @@ export interface Device {
   error?: string;
   outdated?: boolean;
   programs?: string[];
+}
+
+export interface ExportResult {
+  name: string;
+  mime: string;
+  text?: string;
+  link?: string;
 }
 
 export interface ForkInput {
@@ -210,6 +287,115 @@ export interface ImageInput {
   mime: string;
 }
 
+export interface ImportCandidate {
+  id: string;
+  program: string;
+  program_name: string;
+  icon: string;
+  path: string;
+  dir: string;
+  project?: string;
+  title: string;
+  model?: string;
+  messages: number;
+  size: number;
+  updated: string;
+}
+
+export interface ImportFinding {
+  kind: string;
+  file: string;
+  line?: number;
+  text: string;
+}
+
+export interface ImportLocation {
+  agent: string;
+  name: string;
+  path: string;
+  scope?: string;
+}
+
+export interface ImportLocations {
+  mcp: ImportLocation[];
+  skills: Record<string, string>;
+}
+
+export interface ImportMCP {
+  name: string;
+  action: string;
+  reason?: string;
+  transport: string;
+  url?: string;
+  runs?: string;
+  binary?: string;
+  env?: string[];
+  headers?: string[];
+  network?: string[];
+  secrets?: string[];
+  env_needed?: string[];
+  oauth?: string;
+  notes?: string[];
+  current?: boolean;
+  from: string;
+  source: ImportOrigin;
+}
+
+export interface ImportOptions {
+  replace?: boolean;
+  env_refs?: boolean;
+  only?: string[];
+}
+
+export interface ImportOrigin {
+  kind: string;
+  source?: string;
+  ref?: string;
+  path?: string;
+  scope?: string;
+  commit?: string;
+}
+
+export interface ImportPlan {
+  dry_run: boolean;
+  mcp?: ImportMCP[];
+  skills?: ImportSkill[];
+  problems?: string[];
+}
+
+export interface ImportScript {
+  path: string;
+  kind: string;
+  exec: boolean;
+}
+
+export interface ImportSkill {
+  name: string;
+  description?: string;
+  action: string;
+  reason?: string;
+  files: number;
+  bytes: number;
+  scripts?: ImportScript[];
+  findings?: ImportFinding[];
+  network?: string[];
+  notes?: string[];
+  source: ImportOrigin;
+}
+
+export interface ImportSource {
+  kind: string;
+  skills?: boolean;
+  text?: string;
+  name?: string;
+  transport?: string;
+  data?: string;
+  ref?: string;
+  subpath?: string;
+  agents?: string[];
+  project?: string;
+}
+
 export interface Item {
   id: string;
   kind: string;
@@ -230,6 +416,22 @@ export interface LibraryItem {
   description: string;
   targets: string[];
   updated: string;
+}
+
+export interface LimitInfo {
+  run: string;
+  run_name?: string;
+  kind?: string;
+  limit: string;
+  used: number;
+  max: number;
+  message?: string;
+}
+
+export interface LoopSpec {
+  until: string;
+  command?: string;
+  goal?: string;
 }
 
 export interface Member {
@@ -316,6 +518,13 @@ export interface PlatformInfo {
   native_chrome: boolean;
   /** Terminal is true when the shell has a native terminal. */
   terminal: boolean;
+  /**
+   * Vibrancy is true when the window is transparent over the system's
+   * material: the page leaves its background clear.
+   */
+  vibrancy: boolean;
+  /** Language is the pages' language: "zh" or "en". */
+  language: string;
 }
 
 export interface Program {
@@ -342,6 +551,20 @@ export interface Project {
 export interface PromptInput {
   text: string;
   images?: ImageInput[];
+}
+
+export interface Question {
+  id: string;
+  header?: string;
+  text: string;
+  options?: QuestionOption[];
+  multi?: boolean;
+  free?: boolean;
+}
+
+export interface QuestionOption {
+  label: string;
+  description?: string;
 }
 
 export interface QuotaWindow {
@@ -374,6 +597,21 @@ export interface RouteInfo {
   /** the toolbar's title */
   title: string;
   view?: string;
+}
+
+export interface Rule {
+  id: string;
+  decision: string;
+  agent?: string;
+  project?: string;
+  device?: string;
+  session?: string;
+  tool?: string;
+  pattern?: string;
+  dir?: string;
+  note?: string;
+  uses: number;
+  created: string;
 }
 
 export interface SessionDetail {
@@ -415,6 +653,10 @@ export interface Settings {
   mask: boolean;
   /** GatewayLAN shares the gateway on the local network. */
   gateway_lan: boolean;
+  /** Accent is the accent color (#rrggbb): the design's blue by default. */
+  accent?: string;
+  /** Language is "zh" or "en"; empty follows the system. */
+  language?: string;
 }
 
 /** SourceInfo describes the data source. */
@@ -430,6 +672,11 @@ export interface Span {
   label?: string;
 }
 
+export interface StageSpec {
+  name: string;
+  members: Member[];
+}
+
 export type Status = string;
 
 export interface SubAgentRef {
@@ -440,6 +687,17 @@ export interface SubAgentRef {
   duration: number;
   summary?: string;
   tools: number;
+}
+
+export interface SyncChange {
+  agent: string;
+  path: string;
+  what: string;
+}
+
+export interface SyncReport {
+  changes: SyncChange[];
+  problems?: string[];
 }
 
 export interface Task {
@@ -453,6 +711,8 @@ export interface Task {
   progress: number;
   created: string;
   updated: string;
+  badges?: string[];
+  workflow?: string;
 }
 
 export interface TeamMessage {
@@ -473,6 +733,80 @@ export interface ToolCall {
   output?: string;
   locations?: string[];
   diff?: string;
+}
+
+export interface TriggerSpec {
+  source: string;
+  filter?: string;
+}
+
+export interface WatchSpec {
+  target: string;
+  ref: string;
+  on_change: string;
+}
+
+export interface WorkflowInfo {
+  id: string;
+  kind: string;
+  project_id: string;
+  badges?: string[];
+  title: string;
+  starts?: string;
+  status: Status;
+  task_id?: string;
+  cron?: string;
+  trigger?: TriggerSpec;
+  watch?: WatchSpec;
+  loop?: LoopSpec;
+  limits?: WorkflowLimits;
+  webhook_url?: string;
+  round?: number;
+  cost_usd?: number;
+  next_run?: string;
+  runs?: WorkflowRun[];
+  paused?: boolean;
+  disabled?: boolean;
+  created: string;
+}
+
+export interface WorkflowLimits {
+  max_rounds?: number;
+  max_minutes?: number;
+  max_cost_usd?: number;
+}
+
+export interface WorkflowRun {
+  id: string;
+  task_id?: string;
+  started: string;
+  ended?: string;
+  status: Status;
+  summary?: string;
+  cost_usd?: number;
+  trigger?: string;
+  skipped?: boolean;
+}
+
+export interface WorkflowSpec {
+  kind: string;
+  title: string;
+  prompt: string;
+  images?: ImageInput[];
+  project_path: string;
+  branch?: string;
+  permission: string;
+  members: Member[];
+  limits?: WorkflowLimits;
+  loop?: LoopSpec;
+  stages?: StageSpec[];
+  starts?: string;
+  cron?: string;
+  tz?: string;
+  catch_up?: boolean;
+  missed?: string;
+  trigger?: TriggerSpec;
+  watch?: WatchSpec;
 }
 
 export interface Workspace {
@@ -496,6 +830,7 @@ export interface Workspace {
   updated: string;
   defaults: Record<string, AgentDefault>;
   models: ModelInfo[];
+  workflows?: WorkflowInfo[];
 }
 
 // ---- Services ----
@@ -512,6 +847,28 @@ export const Paddock = {
    * option id.
    */
   answer: bind<[string, string], void>("Paddock.Answer", (approvalID: string, decision: string) => [approvalID, decision]),
+  /** AnswerBatch answers several approvals the same way. */
+  answerBatch: bind<[string[], string], void>("Paddock.AnswerBatch", (ids: string[], decision: string) => [ids, decision]),
+  /**
+   * AnswerWith answers an approval with a scope for "always allow" and a
+   * reason for a rejection.
+   */
+  answerWith: bind<[AnswerInput], void>("Paddock.AnswerWith", (in_: AnswerInput) => [in_]),
+  /**
+   * ArchiveConversation takes a conversation and its branch off the board
+   * (still searchable); archived false restores them.
+   */
+  archiveConversation: bind<[string, boolean], void>("Paddock.ArchiveConversation", (id: string, archived: boolean) => [id, archived]),
+  /**
+   * AttachConversation hangs a conversation (and its branch) under another
+   * node.
+   */
+  attachConversation: bind<[string, string], void>("Paddock.AttachConversation", (id: string, parentID: string) => [id, parentID]),
+  /**
+   * CommandPattern suggests the pattern "always allow this kind of command"
+   * saves: "go test ./..." → "go test *".
+   */
+  commandPattern: bind<[string], string>("Paddock.CommandPattern", (cmd: string) => [cmd]),
   /**
    * Control cancels the current turn ("cancel"), stops ("stop") or resumes
    * ("resume") a session.
@@ -519,8 +876,22 @@ export const Paddock = {
   control: bind<[string, string], void>("Paddock.Control", (sessionID: string, action: string) => [sessionID, action]),
   /** CreateTask starts a task with its team. */
   createTask: bind<[NewTask], Task | null>("Paddock.CreateTask", (t: NewTask) => [t]),
+  /**
+   * DeleteConversation deletes a conversation and its branch, with their
+   * attachments, deliverables and checkpoint references.
+   */
+  deleteConversation: bind<[string], void>("Paddock.DeleteConversation", (id: string) => [id]),
+  /** DeleteRule removes a rule. */
+  deleteRule: bind<[string], void>("Paddock.DeleteRule", (id: string) => [id]),
   /** Diff returns the patch from checkpoint n of a session to now. */
   diff: bind<[string, number], string>("Paddock.Diff", (sessionID: string, n: number) => [sessionID, n]),
+  /** DisableWorkflow turns a workflow off or back on. */
+  disableWorkflow: bind<[string, boolean], void>("Paddock.DisableWorkflow", (id: string, disabled: boolean) => [id, disabled]),
+  /**
+   * ExportConversation renders a conversation, or it with its branch, as
+   * markdown or json, or makes a share link ("link").
+   */
+  exportConversation: bind<[string, string, boolean], ExportResult | null>("Paddock.ExportConversation", (id: string, format: string, tree: boolean) => [id, format, tree]),
   /** FileURL returns the URL a page loads a deliverable or attachment from. */
   fileURL: bind<[string], string>("Paddock.FileURL", (ref: string) => [ref]),
   /**
@@ -533,22 +904,77 @@ export const Paddock = {
    * session id.
    */
   handoff: bind<[string, HandoffInput], string>("Paddock.Handoff", (sessionID: string, in_: HandoffInput) => [sessionID, in_]),
+  /**
+   * ImportConversations imports them as independent conversations and
+   * returns their session ids.
+   */
+  importConversations: bind<[string[]], string[]>("Paddock.ImportConversations", (ids: string[]) => [ids]),
+  /** ImportLibrary imports what o.Only names from src. */
+  importLibrary: bind<[ImportSource, ImportOptions], ImportPlan | null>("Paddock.ImportLibrary", (src: ImportSource, o: ImportOptions) => [src, o]),
+  /** ImportSources lists where the Hub's agents keep MCP servers and skills. */
+  importSources: bind<[string], ImportLocations | null>("Paddock.ImportSources", (project: string) => [project]),
+  /**
+   * ImportableConversations lists the conversations in the agents' own
+   * local histories (~/.claude/projects, ~/.codex/sessions…) that can be
+   * imported.
+   */
+  importableConversations: bind<[], ImportCandidate[]>("Paddock.ImportableConversations", () => []),
   /** InviteNode makes a one-time code for a machine behind NAT to join. */
   inviteNode: bind<[string], NodeInvite | null>("Paddock.InviteNode", (name: string) => [name]),
+  /**
+   * ListConversations lists every conversation across projects and agents
+   * matching the filter and the full-text query, newest first.
+   */
+  listConversations: bind<[ConvFilter, string], ConversationRow[]>("Paddock.ListConversations", (f: ConvFilter, query: string) => [f, query]),
   /** Merge asks a task's lead to merge the branches of sessions. */
   merge: bind<[string, string[]], string>("Paddock.Merge", (taskID: string, sessions: string[]) => [taskID, sessions]),
+  /** MoveConversation moves a conversation or a tree to another project. */
+  moveConversation: bind<[string, string], void>("Paddock.MoveConversation", (id: string, projectID: string) => [id, projectID]),
   /** NodeLogs is the tail of a node's agentd log. */
   nodeLogs: bind<[string], string>("Paddock.NodeLogs", (name: string) => [name]),
+  /**
+   * OlderItems reads the items of a session that fell out of the in-memory
+   * window (the notice with id "older" stands for them) from the Hub: up to
+   * limit items before the item before, oldest first.
+   */
+  olderItems: bind<[string, string, number], Item[]>("Paddock.OlderItems", (sessionID: string, before: string, limit: number) => [sessionID, before, limit]),
+  /** PauseWorkflow pauses a workflow (no new runs) or resumes it. */
+  pauseWorkflow: bind<[string, boolean], void>("Paddock.PauseWorkflow", (id: string, paused: boolean) => [id, paused]),
+  /** PreviewImport plans an import and writes nothing. */
+  previewImport: bind<[ImportSource, ImportOptions], ImportPlan | null>("Paddock.PreviewImport", (src: ImportSource, o: ImportOptions) => [src, o]),
   /** Prompt sends a message, with pasted images, to an agent. */
   prompt: bind<[string, PromptInput], void>("Paddock.Prompt", (sessionID: string, in_: PromptInput) => [sessionID, in_]),
   /** ReconnectNode redials a node now. */
   reconnectNode: bind<[string], void>("Paddock.ReconnectNode", (name: string) => [name]),
   /** RemoveNode forgets a node and stops its agentd. */
   removeNode: bind<[string], void>("Paddock.RemoveNode", (name: string) => [name]),
+  /**
+   * RenameAgent sets an agent's role name, as the user (CONCEPTS.md §3):
+   * names are otherwise stable. agentd's PATCH on the agent comes with the
+   * backend (docs/PLAN.md); until then a live source cannot rename.
+   */
+  renameAgent: bind<[string, string], void>("Paddock.RenameAgent", (id: string, name: string) => [id, name]),
   /** Restore puts a session's files back as they were at checkpoint n. */
   restore: bind<[string, number], void>("Paddock.Restore", (sessionID: string, n: number) => [sessionID, n]),
   /** Rewind undoes a session's last turn, files and conversation. */
   rewind: bind<[string], void>("Paddock.Rewind", (sessionID: string) => [sessionID]),
+  /** Rules lists the standing approval rules. */
+  rules: bind<[], Rule[]>("Paddock.Rules", () => []),
+  /** RunWorkflowNow starts a workflow's run now. */
+  runWorkflowNow: bind<[string], void>("Paddock.RunWorkflowNow", (id: string) => [id]),
+  /**
+   * SaveExport exports a conversation to a file the person chooses (the save
+   * dialog on desktops, the system's picker on phones). It returns where it
+   * went, or "" when canceled.
+   */
+  saveExport: bind<[string, string, boolean], string>("Paddock.SaveExport", (id: string, format: string, tree: boolean) => [id, format, tree]),
+  /** SaveRule adds a rule (no id) or replaces one. */
+  saveRule: bind<[Rule], Rule | null>("Paddock.SaveRule", (r: Rule) => [r]),
+  /**
+   * SearchesMessages reports whether ListConversations searches message
+   * text (else only names and titles).
+   */
+  searchesMessages: bind<[], boolean>("Paddock.SearchesMessages", () => []),
   /** SendTeam posts a message on a task's team bus ("" sends to the lead). */
   sendTeam: bind<[string, string, string], void>("Paddock.SendTeam", (taskID: string, to: string, text: string) => [taskID, to, text]),
   /** Session returns one agent session in full. */
@@ -559,14 +985,42 @@ export const Paddock = {
    */
   setDefault: bind<[string, AgentDefault], void>("Paddock.SetDefault", (agent: string, d: AgentDefault) => [agent, d]),
   /**
+   * SetMode switches a session's permission mode (ask, edits, plan, bypass)
+   * live; minutes > 0 time-boxes it.
+   */
+  setMode: bind<[string, string, number], void>("Paddock.SetMode", (sessionID: string, mode: string, minutes: number) => [sessionID, mode, minutes]),
+  /**
    * SetSource switches between the sample workspace ("mock") and this
    * machine's gateway and agentd ("live").
    */
   setSource: bind<[string], void>("Paddock.SetSource", (kind: string) => [kind]),
+  /**
+   * SetView switches a session between conversation mode ("conversation")
+   * and terminal mode ("terminal": its agent's own TUI, resuming the same
+   * conversation, in a terminal on the Hub).
+   */
+  setView: bind<[string, string], void>("Paddock.SetView", (sessionID: string, view: string) => [sessionID, view]),
   /** Source tells which data source the workspace comes from. */
   source: bind<[], SourceInfo>("Paddock.Source", () => []),
+  /**
+   * SplitConversation cuts a node and its branch out into an independent
+   * tree, in projectID ("" keeps its project).
+   */
+  splitConversation: bind<[string, string], void>("Paddock.SplitConversation", (id: string, projectID: string) => [id, projectID]),
+  /**
+   * StartWorkflow starts a workflow: a team once, a loop, a pipeline, or a
+   * schedule, trigger or watch that starts runs of its own.
+   */
+  startWorkflow: bind<[WorkflowSpec], WorkflowInfo | null>("Paddock.StartWorkflow", (spec: WorkflowSpec) => [spec]),
   /** StopTask stops every agent of a task. */
   stopTask: bind<[string], void>("Paddock.StopTask", (taskID: string) => [taskID]),
+  /**
+   * SyncLibrary gives the library to the agents (every one present when
+   * agents is empty).
+   */
+  syncLibrary: bind<[boolean, string[]], SyncReport | null>("Paddock.SyncLibrary", (dryRun: boolean, agents: string[]) => [dryRun, agents]),
+  /** Workflows lists the schedules, triggers, watches and loops. */
+  workflows: bind<[], WorkflowInfo[]>("Paddock.Workflows", () => []),
   /** Workspace returns everything the board and resource pages show. */
   workspace: bind<[], Workspace | null>("Paddock.Workspace", () => []),
 } as const;
@@ -581,6 +1035,16 @@ export const Shell = {
   /** CheckShellUpdate opens the shell's update window (desktop). */
   checkShellUpdate: bind<[], void>("Shell.CheckShellUpdate", () => []),
   /**
+   * ChooseFile shows the system's file picker for one file with one of exts
+   * (none: any file) and returns it, or "" when canceled. Desktop only.
+   */
+  chooseFile: bind<[string, string[]], string>("Shell.ChooseFile", (title: string, exts: string[]) => [title, exts]),
+  /**
+   * ChooseFolder shows the system's folder picker and returns the folder
+   * chosen, or "" when canceled. Desktop only.
+   */
+  chooseFolder: bind<[string], string>("Shell.ChooseFolder", (title: string) => [title]),
+  /**
    * CreatePairingOffer opens a pairing offer on this machine's Hub, for a
    * phone to scan. perm is view, approve or full.
    */
@@ -591,6 +1055,11 @@ export const Shell = {
   hubs: bind<[], HubSummary[]>("Shell.Hubs", () => []),
   /** OpenPalette opens the native command palette (⌘K). */
   openPalette: bind<[], void>("Shell.OpenPalette", () => []),
+  /**
+   * OpenShell opens a shell in a session's worktree in its own window: a
+   * terminal of the Hub's terminal service, else a local one.
+   */
+  openShell: bind<[string], void>("Shell.OpenShell", (sessionID: string) => [sessionID]),
   /**
    * OpenTerminal shows a session's agent in its native terminal (its own
    * TUI), or a shell in its worktree.
@@ -633,8 +1102,19 @@ export const Shell = {
   setRoute: bind<[RouteInfo], void>("Shell.SetRoute", (r: RouteInfo) => [r]),
   /** Settings returns the user's settings. */
   settings: bind<[], Settings>("Shell.Settings", () => []),
+  /**
+   * ShowAppMenu pops the app's menu up at a point of the page: the top bar's
+   * menu button on Windows and Linux, whose hidden title bar has no menu bar.
+   */
+  showAppMenu: bind<[number, number], void>("Shell.ShowAppMenu", (x: number, y: number) => [x, y]),
   /** ShowApproval opens the native approval sheet for an approval. */
   showApproval: bind<[string], boolean>("Shell.ShowApproval", (id: string) => [id]),
+  /**
+   * ShowTab switches the phone's tab bar to tab i (0 Board, 1 Conversations,
+   * 2 Quotas, 3 Me), e.g. when a page links to another tab. False on a
+   * desktop or for a tab that does not exist.
+   */
+  showTab: bind<[number], boolean>("Shell.ShowTab", (i: number) => [i]),
   /**
    * UpdatePagesNow switches to the downloaded page bundle and reloads the
    * pages.
@@ -648,6 +1128,13 @@ export const Shell = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /**
+   * Toast is a short message the page shows (pages rolled back, approvals
+   * sent from the menu).
+   */
+  toast: event<string>("toast"),
+  /** OpenPalette opens the page's command palette (⌘K from the menu bar). */
+  palette: event<boolean>("palette"),
   /** Paired tells the pages a pairing code was scanned. */
   paired: event<PairingResult>("paired"),
   /** PushToken tells the pages the device's push token, for the Hub. */

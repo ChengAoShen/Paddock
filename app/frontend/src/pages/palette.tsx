@@ -4,6 +4,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { useWorkspace, navigate } from "../lib";
 import { Icon, Logo } from "../ui";
+import { t as tr } from "../i18n";
 
 interface Entry { group: string; title: string; hint?: string; icon?: string; sym?: string; run: () => void; }
 
@@ -14,13 +15,13 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const all = useMemo<Entry[]>(() => {
     const go = (p: string) => () => { navigate(p); onClose(); };
     const out: Entry[] = [
-      { group: "Actions", title: "New task", sym: "plus", run: go("/new") },
+      { group: tr("Actions"), title: tr("New task"), sym: "plus", run: go("/new") },
       ...([["/board", "Team board", "square.grid.2x2"], ["/deliverables", "Deliverables", "photo.on.rectangle"], ["/quotas", "Subscriptions & quotas", "gauge"],
         ["/routing", "Routing & groups", "arrow.triangle.branch"], ["/agents", "Agent programs", "cpu"], ["/devices", "Devices", "laptopcomputer.and.iphone"],
-        ["/library", "Library", "books.vertical"], ["/settings", "Settings", "gearshape"]] as const).map(([p, t, s]) => ({ group: "Go to", title: t, sym: s, run: go(p) })),
+        ["/library", "Library", "books.vertical"], ["/settings", "Settings", "gearshape"]] as const).map(([p, title, s]) => ({ group: tr("Go to"), title: tr(title), sym: s, run: go(p) })),
     ];
-    for (const t of w?.tasks ?? []) if (t.lead) out.push({ group: "Tasks", title: t.title, sym: "list.bullet", run: go("/session/" + t.lead) });
-    for (const a of w?.agents ?? []) if (a.role !== "subagent") out.push({ group: "Sessions", title: `${a.name} · ${a.program_name}`, hint: a.model, icon: a.icon, run: go("/session/" + a.id) });
+    for (const task of w?.tasks ?? []) if (task.lead) out.push({ group: tr("Tasks"), title: task.title, sym: "list.bullet", run: go("/session/" + task.lead) });
+    for (const a of w?.agents ?? []) if (a.role !== "subagent") out.push({ group: tr("Sessions"), title: `${a.name} · ${a.program_name}`, hint: a.model, icon: a.icon, run: go("/session/" + a.id) });
     return out;
   }, [w]);
   const list = all.filter((e) => !q || (e.title + " " + (e.hint ?? "")).toLowerCase().includes(q.toLowerCase())).slice(0, 40);
@@ -30,7 +31,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
     <div class="palette">
       <div class="row" style={{ padding: "4px 8px 8px", borderBottom: "1px solid var(--border)" }}>
         <Icon name="magnifyingglass" size={16} />
-        <input autoFocus class="grow" style={{ border: 0, outline: 0, background: "transparent", fontSize: 15, height: 32 }} placeholder="Search tasks, sessions and pages" value={q}
+        <input autoFocus class="grow" style={{ border: 0, outline: 0, background: "transparent", fontSize: 15, height: 32 }} placeholder={tr("Search tasks, sessions and pages")} value={q}
           onInput={(e) => { setQ((e.target as HTMLInputElement).value); setSel(0); }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setSel(Math.min(sel + 1, list.length - 1)); }
@@ -50,7 +51,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
             </div>
           </div>;
         })}
-        {list.length === 0 && <div class="empty">No matches</div>}
+        {list.length === 0 && <div class="empty">{tr("No matches")}</div>}
       </div>
     </div>
   </>;

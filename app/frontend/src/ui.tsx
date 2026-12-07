@@ -1,9 +1,11 @@
 // Shared pieces: icons, vendor logos, status, meters.
 
 import type { ComponentChildren } from "preact";
-import { lines } from "./lines";
+import { iconMap } from "./icons";
+import { drawings } from "./icons.gen";
 import { statusLabel } from "./lib";
-import { useState } from "preact/hooks";
+import { t } from "./i18n";
+import { useState, useMemo } from "preact/hooks";
 import type { ModelInfo, QuotaWindow } from "./mygo";
 
 // Official vendor and agent logos (LobeHub icons, the colored variant
@@ -15,8 +17,18 @@ for (const [path, svg] of Object.entries(logoFiles)) {
   logos[key] = svg.replace(/<title>.*?<\/title>/, "").replace(/ (width|height)="1em"/g, "");
 }
 
+// Logos with gradients carry ids; the same logo many times on a page would
+// share them, and WebKit then draws some blank. Each copy gets its own.
+let logoSeq = 0;
+function ownIds(svg: string, n: number) {
+  if (!svg.includes(' id="')) return svg;
+  return svg.replace(/ id="([^"]+)"/g, ` id="$1-${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${n})`).replace(/href="#([^"]+)"/g, `href="#$1-${n}"`);
+}
+
 export function Logo({ icon, name, size = 18, boxed }: { icon?: string; name?: string; size?: number; boxed?: boolean }) {
-  const svg = icon ? logos[icon] : undefined;
+  const n = useMemo(() => ++logoSeq, []);
+  const raw = icon ? logos[icon] : undefined;
+  const svg = useMemo(() => raw && ownIds(raw, n), [raw, n]);
   const style = { width: size, height: size, fontSize: size };
   if (!svg) {
     const letter = (name || icon || "?").trim().charAt(0).toUpperCase();
@@ -29,41 +41,23 @@ export function Logo({ icon, name, size = 18, boxed }: { icon?: string; name?: s
   return <span class="logo boxed" title={name} style={{ width: box, height: box, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 0, boxSizing: "border-box", flex: "none" }}>{inner}</span>;
 }
 
-const extra: Record<string, string> = {
-  "chevron.right": `<path d="M9 5l7 7-7 7"/>`,
-  "chevron.left": `<path d="M15 5l-7 7 7 7"/>`,
-  "chevron.down": `<path d="M5 9l7 7 7-7"/>`,
-  paperclip: `<path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7l-7.8 7.8a1.7 1.7 0 0 1-2.4-2.4L14.8 7.3"/>`,
-  "arrow.up": `<path d="M12 19V5M6 11l6-6 6 6"/>`,
-  stop: `<rect x="6" y="6" width="12" height="12" rx="2"/>`,
-  play: `<path d="M8 5.5v13l10-6.5z"/>`,
-  check: `<path d="M5 12.5l4.5 4.5L19 7.5"/>`,
-  wrench: `<path d="M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5"/><path d="M14.5 6.5L17 4a4 4 0 0 1 3 3l-2.5 2.5"/>`,
-  brain: `<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 .5V6a2 2 0 0 0-3-1.5zM15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 .5"/>`,
-  doc: `<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>`,
-  image: `<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-9 8"/>`,
-  code: `<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>`,
-  globe: `<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>`,
-  qrcode: `<rect x="3.5" y="3.5" width="6" height="6" rx="1"/><rect x="14.5" y="3.5" width="6" height="6" rx="1"/><rect x="3.5" y="14.5" width="6" height="6" rx="1"/><path d="M14.5 14.5h2v2h-2zM18.5 18.5h2v2h-2zM18.5 14.5h2M14.5 18.5v2"/>`,
-  folder: `<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>`,
-  clock: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`,
-  sparkle: `<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>`,
-  people: `<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/>`,
-  restore: `<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/>`,
-  bell: `<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>`,
-  lock: `<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>`,
-  moon: `<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>`,
-  link: `<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>`,
-};
-
-export function Icon({ name, size = 15, class: cls = "" }: { name: string; size?: number; class?: string }) {
-  const body = lines[name] ?? extra[name] ?? "";
-  return <svg class={"ico " + cls} width={size} height={size} viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: body }} />;
+/** Icon draws a Material Symbol (Rounded) by its meaning (icons.ts).
+ *  Weight 400 by default, 300 at small sizes (next to small text), the
+ *  filled variant when on. */
+export function Icon({ name, size = 15, class: cls = "", weight }: { name: string; size?: number; class?: string; weight?: "regular" | "light" | "fill" }) {
+  const d = drawings[iconMap[name] ?? name];
+  const w = weight ?? (size <= 13 ? "light" : "regular");
+  const svg = d ? d[w] : "";
+  // Material Symbols leave a margin inside their box, so the box is larger
+  // than the size asked for, which callers give as the glyph's size: the
+  // default 15 shows at 18px, 16 at 20px.
+  const px = Math.round(size * 1.22);
+  return <span class={"ico " + cls} style={{ width: px, height: px, margin: (size - px) / 2 + "px" }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /** Status: a dot and its word, never color alone (CONCEPTS §4). */
 export function Status({ status, label }: { status: string; label?: string }) {
-  return <span class={"status " + status}><span class="dot" />{label ?? statusLabel[status] ?? status}</span>;
+  return <span class={"status " + status}><span class="dot" />{label ?? t(statusLabel[status] ?? status)}</span>;
 }
 
 export function Bar({ pct, class: cls = "" }: { pct: number; class?: string }) {
@@ -118,7 +112,7 @@ export function Diff({ text, max }: { text: string; max?: number }) {
         : l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
       return <div key={i} class={c}>{l || " "}</div>;
     })}
-    {cut > 0 && <div class="hunk">… {cut} more lines</div>}
+    {cut > 0 && <div class="hunk">{t("… {0} more lines", cut)}</div>}
   </div>;
 }
 
@@ -132,28 +126,35 @@ export function ModelPicker({ value, models, onChange, width = 220 }: { value: s
   return <div style={{ position: "relative", width }}>
     <button class="input row" style={{ textAlign: "left", gap: 6 }} onClick={() => setOpen(!open)}>
       {value.startsWith("group/") ? <Icon name="arrow.triangle.branch" size={13} /> : <Logo icon={cur?.icon} name={value} size={14} />}
-      <span class="mono nowrap grow" style={{ fontSize: 12 }}>{value || "Agent's own default"}</span>
+      <span class="mono nowrap grow" style={{ fontSize: 12 }}>{value || t("Agent's own default")}</span>
       <Icon name="chevron.down" size={11} />
     </button>
     {open && <>
       <div style={{ position: "fixed", inset: 0, zIndex: 30 }} onClick={() => setOpen(false)} />
       <div class="card" style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, width: Math.max(width, 260), zIndex: 31, padding: 4, boxShadow: "0 8px 30px rgba(0,0,0,.14)" }}>
-        <input class="input" autoFocus placeholder="Search models" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} style={{ marginBottom: 4 }} />
+        <input class="input" autoFocus placeholder={t("Search models")} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} style={{ marginBottom: 4 }} />
         <div style={{ maxHeight: 260, overflow: "auto" }}>
-          <div class="row small" style={{ padding: "5px 8px", borderRadius: 6 }} onClick={() => { onChange(""); setOpen(false); }}><span class="faint">Agent's own default</span></div>
+          <div class="row small" style={{ padding: "5px 8px", borderRadius: 6 }} onClick={() => { onChange(""); setOpen(false); }}><span class="faint">{t("Agent's own default")}</span></div>
           {list.map((m) => <div key={m.id} class="row small" style={{ padding: "5px 8px", borderRadius: 6, background: m.id === value ? "var(--selected)" : undefined }}
             onClick={() => { onChange(m.id); setOpen(false); setQ(""); }}>
             {m.group ? <Icon name="arrow.triangle.branch" size={13} /> : <Logo icon={m.icon} name={m.id} size={14} />}
             <span class="mono nowrap">{m.id}</span>
           </div>)}
-          {q && !list.some((m) => m.id === q) && <div class="row small" style={{ padding: "5px 8px" }} onClick={() => { onChange(q); setOpen(false); setQ(""); }}>Use <span class="mono">{q}</span></div>}
+          {q && !list.some((m) => m.id === q) && <div class="row small" style={{ padding: "5px 8px" }} onClick={() => { onChange(q); setOpen(false); setQ(""); }}>{tj("Use {0}", <span class="mono">{q}</span>)}</div>}
         </div>
       </div>
     </>}
   </div>;
 }
 
-/** The modes and efforts each agent program takes. */
+/** tj is t for JSX: it fills {0}, {1}… with elements, so markup can sit
+ *  inside a translated sentence. */
+export function tj(s: string, ...args: ComponentChildren[]): ComponentChildren[] {
+  return t(s).split(/\{(\d+)\}/).map((part, i) => (i % 2 ? args[+part] : part));
+}
+
+/** The modes and efforts each agent program takes (labels go through t()
+ *  where they are shown). */
 export const agentModes: Record<string, [string, string][]> = {
   claude: [["default", "Ask"], ["acceptEdits", "Accept edits"], ["plan", "Plan only"], ["bypassPermissions", "Bypass"]],
   codex: [["read-only", "Read only"], ["auto", "Auto"], ["full-access", "Full access"]],
@@ -163,3 +164,23 @@ export const agentEfforts: Record<string, string[]> = {
   codex: ["minimal", "low", "medium", "high"],
   opencode: ["low", "medium", "high"],
 };
+
+/** Vendor colors, for progress and quota bars (the mockups' marks). */
+const vendorColors: Record<string, string> = {
+  claude: "#d97757", claudecode: "#d97757", anthropic: "#d97757", openai: "#10a37f", codex: "#10a37f", chatgpt: "#10a37f",
+  gemini: "#4c7cf3", geminicli: "#4c7cf3", antigravity: "#4c7cf3", google: "#4c7cf3", githubcopilot: "#24292f", copilot: "#24292f",
+  zhipu: "#3859ff", zai: "#3859ff", glm: "#3859ff", minimax: "#e8336e", hunyuan: "#0052d9", kimi: "#111111", moonshot: "#111111",
+  volcengine: "#3c6df0", doubao: "#3c6df0", deepseek: "#4d6bfe", qwen: "#615ced", bailian: "#615ced", opencode: "#6e6e73",
+  xai: "#111111", grok: "#111111", mistral: "#fa520f", openrouter: "#6467f2", ollama: "#111111", stepfun: "#005aff",
+};
+export function vendorColor(icon?: string, fallback = "var(--accent)") {
+  return (icon && vendorColors[icon.toLowerCase()]) || fallback;
+}
+
+/** Mark is the mockups' agent mark — a rounded tile — with the vendor's
+ *  official logo in it. */
+export function Mark({ icon, name, size = 26 }: { icon?: string; name?: string; size?: number }) {
+  return <span class="mark" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3) }} title={name}>
+    <Logo icon={icon} name={name} size={Math.round(size * 0.62)} />
+  </span>;
+}

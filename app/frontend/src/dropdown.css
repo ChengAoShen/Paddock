@@ -1,0 +1,33 @@
+/* Dropdown (dropdown.tsx): a 32px glass button and a glass menu. */
+.dd { display: inline-flex; align-items: center; gap: 6px; height: 32px; max-width: 240px; padding: 0 10px 0 12px; border-radius: var(--r-btn); color: var(--text); font-size: var(--fs); flex: none; min-width: 0; transition: box-shadow .15s, background .15s; }
+.dd.sm { height: 28px; font-size: var(--fs-sm); padding: 0 8px 0 10px; }
+.dd:hover:not([disabled]) { box-shadow: 0 0 0 3px var(--accent-glow); }
+.dd.open, .dd.set { border-color: var(--accent-line); }
+.dd.set .ddval { color: var(--accent-ink); font-weight: 600; }
+.dd .ddlabel { color: var(--text3); white-space: nowrap; }
+.dd .ddval { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dd .ico { color: var(--text3); }
+.ddmenu { position: fixed; z-index: 60; display: flex; flex-direction: column; border-radius: var(--r-tile); padding: 6px; max-width: 360px; overflow: hidden; animation: ddin .14s ease-out; }
+.ddsearch { display: flex; align-items: center; gap: 6px; height: 32px; margin: 0 0 6px; padding: 0 10px; border-radius: var(--r-btn); background: var(--well); color: var(--text3); flex: none; }
+.ddsearch input { flex: 1; border: 0; outline: none; background: transparent; font: inherit; color: var(--text); min-width: 0; }
+.ddlist { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; }
+.ddopt { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px 0 6px; border-radius: var(--r-btn); font-size: var(--fs); color: var(--text); outline: none; }
+.ddopt.at { background: var(--hover); }
+.ddopt.on .ddname { font-weight: 600; }
+.ddname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ddcheck { width: 16px; display: inline-flex; justify-content: center; color: var(--accent-ink); flex: none; }
+.ddbox { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--text3); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--accent-fg); }
+.ddbox.on { background: var(--accent); border-color: var(--accent); }
+.ddempty { padding: 10px; font-size: var(--fs-sm); color: var(--text3); }
+.ddfoot { display: flex; justify-content: space-between; gap: 8px; padding: 6px 2px 0; margin-top: 6px; border-top: 1px solid var(--hairline); flex: none; }
+.ddscrim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .25); display: flex; align-items: flex-end; }
+.ddmenu.sheet { position: relative; width: 100%; max-width: none; max-height: 70vh; border-radius: 22px 22px 0 0; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); animation: ddup .22s cubic-bezier(.3, .7, .2, 1); }
+.ddmenu.sheet .ddopt { min-height: 44px; font-size: 16px; }
+.ddgrab { width: 36px; height: 5px; border-radius: 3px; background: var(--dash); margin: 0 auto 8px; flex: none; }
+.ddtitle { font-weight: 600; font-size: 15px; padding: 2px 6px 8px; flex: none; }
+@keyframes ddin { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes ddup { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .ddmenu, .ddmenu.sheet { animation: none; } }
+/* A menu over a form must read cleanly: nearly opaque, glass only at the edge. */
+.ddmenu.glass { background: rgba(255, 255, 255, .97); }
+@media (prefers-color-scheme: dark) { .ddmenu.glass { background: rgba(40, 40, 44, .97); } }

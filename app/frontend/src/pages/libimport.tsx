@@ -9,6 +9,7 @@ import { Paddock, Shell, type ImportMCP, type ImportSkill, type ImportPlan, type
 import { errText, inShell, isPhone, workspace, bytes, useWorkspace } from "../lib";
 import { Icon, Seg, Empty } from "../ui";
 import { t as tr } from "../i18n";
+import { agentdText } from "../agentd_zh";
 import "../libimport.css";
 
 type Kind = "mcp" | "skill";
@@ -58,7 +59,7 @@ function ImportSheet({ onClose }: { onClose: () => void }) {
       if (!p) return;
       setSrc(s); setPlan(p);
       setPicked(new Set(items(p).filter((i) => i.action === "add").map((i) => i.name)));
-    } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    } catch (e) { setErr(agentdText(errText(e))); } finally { setBusy(false); }
   };
   const doImport = async () => {
     if (!src || !plan) return;
@@ -69,11 +70,11 @@ function ImportSheet({ onClose }: { onClose: () => void }) {
       const p = await Paddock.importLibrary({ ...src, skills: kind === "skill" }, { only, replace, env_refs: envRefs });
       setDone(p ?? { dry_run: false });
       workspace.refresh();
-    } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    } catch (e) { setErr(agentdText(errText(e))); } finally { setBusy(false); }
   };
   const sync = async () => {
     setBusy(true); setErr("");
-    try { setSynced(await Paddock.syncLibrary(false, [])); workspace.refresh(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    try { setSynced(await Paddock.syncLibrary(false, [])); workspace.refresh(); } catch (e) { setErr(agentdText(errText(e))); } finally { setBusy(false); }
   };
   const back = () => { setPlan(null); setErr(""); };
   const switchKind = (k: Kind) => { setKind(k); setPlan(null); setErr(""); };
@@ -94,7 +95,7 @@ function ImportSheet({ onClose }: { onClose: () => void }) {
       <b>{imported.length === 1 ? tr("Imported {0}", imported[0].name) : tr("Imported {0} items", imported.length)}</b>
       {synced ? <span class="muted small">{synced.changes.length ? tr("Synced to the agents: {0} changes", synced.changes.length) : tr("The agents already have everything")}</span>
         : <span class="muted small">{tr("Agents get it on the next sync")}</span>}
-      {[...(done.problems ?? []), ...(synced?.problems ?? [])].map((p) => <div key={p} class="li-warn small">{p}</div>)}
+      {[...(done.problems ?? []), ...(synced?.problems ?? [])].map((p) => <div key={p} class="li-warn small">{agentdText(p)}</div>)}
     </div></div>
       : plan ? <PlanList kind={kind} plan={plan} picked={picked} setPicked={setPicked}
         envRefs={kind === "mcp" ? envRefs : undefined} setEnvRefs={(v) => { setEnvRefs(v); src && preview(src, v); }} busy={busy} />
@@ -235,7 +236,7 @@ function FromAgents({ kind, busy, onScan }: ScanProps & { kind: Kind }) {
   const [locs, setLocs] = useState<ImportLocations | null>(null);
   const [err, setErr] = useState("");
   const [agent, setAgent] = useState("all");
-  useEffect(() => { Paddock.importSources("").then((l) => setLocs(l ?? { mcp: [], skills: {} })).catch((e) => { setErr(errText(e)); setLocs({ mcp: [], skills: {} }); }); }, []);
+  useEffect(() => { Paddock.importSources("").then((l) => setLocs(l ?? { mcp: [], skills: {} })).catch((e) => { setErr(agentdText(errText(e))); setLocs({ mcp: [], skills: {} }); }); }, []);
   if (err) return <div class="err-item">{err}</div>;
   if (!locs) return <div class="li-center"><span class="spin" /></div>;
   const nameOf = (id: string) => locs.mcp?.find((l) => l.agent === id)?.name ?? w?.programs.find((p) => p.id === id)?.name ?? id;
@@ -266,7 +267,7 @@ function PlanList({ kind, plan, picked, setPicked, envRefs, setEnvRefs, busy }: 
   const toggle = (n: string) => { const s = new Set(picked); s.has(n) ? s.delete(n) : s.add(n); setPicked(s); };
   const anySecret = kind === "mcp" && (plan.mcp ?? []).some((m) => m.secrets?.length);
   return <div class="li-body">
-    {plan.problems?.map((p) => <div key={p} class="li-warn small">{p}</div>)}
+    {plan.problems?.map((p) => <div key={p} class="li-warn small">{agentdText(p)}</div>)}
     {items.length === 0 ? <Empty title={tr("Nothing to import")} /> : <>
       <div class="row gap12 li-all">
         <label class="row gap8"><input type="checkbox" checked={all} disabled={!can.length} onChange={() => setPicked(all ? new Set() : new Set(can.map((i) => i.name)))} /><span class="label">{tr("Select all")}</span></label>
@@ -291,7 +292,7 @@ function PlanRow({ it, on, toggle, open, setOpen }: { it: Item; on: boolean; tog
   if (mcp) {
     const needs = it.env_needed ?? [];
     if (needs.length) meta.push(<span title={needs.join("\n")}><Icon name="lock" size={11} />{needs.length === 1 ? needs[0] : tr("{0} variables", needs.length)}</span>);
-    if (it.secrets?.length) meta.push(<span class="li-warn" title={it.secrets.join("\n")}><Icon name="lock" size={11} />{tr("Secret in the config")}</span>);
+    if (it.secrets?.length) meta.push(<span class="li-warn" title={it.secrets.map(agentdText).join("\n")}><Icon name="lock" size={11} />{tr("Secret in the config")}</span>);
     if (it.oauth) meta.push(<span class="li-warn" title={it.oauth}>{tr("Needs sign-in")}</span>);
   } else {
     meta.push(<span><Icon name="doc" size={11} />{tr(it.files === 1 ? "{0} file" : "{0} files", it.files)} · {bytes(it.bytes)}</span>);
@@ -302,12 +303,12 @@ function PlanRow({ it, on, toggle, open, setOpen }: { it: Item; on: boolean; tog
   if (net.length) meta.splice(mcp ? 1 : 2, 0, <span title={net.join("\n")}><Icon name="globe" size={11} />{net.length === 1 ? hostText(net[0]) : tr("{0} hosts", net.length)}</span>);
   return <div class={"li-item" + (on ? " on" : "")}>
     <div class="li-row">
-      <input type="checkbox" checked={on} disabled={!pickable(it.action)} onChange={toggle} title={it.reason} />
+      <input type="checkbox" checked={on} disabled={!pickable(it.action)} onChange={toggle} title={it.reason && agentdText(it.reason)} />
       <div class="grow" style={{ minWidth: 0 }} onClick={() => setOpen(!open)}>
         <div class="row li-gap6">
           <b class="nowrap">{it.name}</b>
           {mcp && <span class="chip">{it.transport === "stdio" ? tr("local") : it.transport.toUpperCase()}</span>}
-          <span class={"pill " + cls} title={it.reason}>{tr(label)}</span>
+          <span class={"pill " + cls} title={it.reason && agentdText(it.reason)}>{tr(label)}</span>
         </div>
         {line2 && <div class={"li-line2 nowrap" + (mcp ? " mono" : "")} title={line2}>{line2}</div>}
         {meta.length > 0 && <div class="li-meta">{meta}</div>}
@@ -323,7 +324,7 @@ const lines = (xs: string[], warn = false) => <div class="col li-gap2">{xs.map((
 
 function Details({ it }: { it: Item }) {
   const rows: [string, ComponentChildren][] = [];
-  if (it.reason) rows.push([tr("Why"), it.reason]);
+  if (it.reason) rows.push([tr("Why"), agentdText(it.reason)]);
   if (isMCP(it)) {
     if (it.runs) rows.push([tr("Runs"), <code class="mono li-code">{it.runs}</code>]);
     if (it.url) rows.push([tr("Connects to"), <code class="mono li-code">{it.url}</code>]);
@@ -331,7 +332,7 @@ function Details({ it }: { it: Item }) {
     if (it.env_needed?.length) rows.push([tr("Needs"), chips(it.env_needed, true)]);
     if (it.env?.length) rows.push([tr("Environment"), chips(it.env)]);
     if (it.headers?.length) rows.push([tr("Headers"), chips(it.headers)]);
-    if (it.secrets?.length) rows.push([tr("Secrets"), lines(it.secrets, true)]);
+    if (it.secrets?.length) rows.push([tr("Secrets"), lines(it.secrets.map(agentdText), true)]);
     if (it.oauth) rows.push([tr("Sign-in"), <span class="li-warn">{it.oauth}</span>]);
   } else {
     if (it.scripts?.length) rows.push([tr("Scripts"), <div class="col li-gap2">{it.scripts.map((s) => <span key={s.path} class="row gap8"><code class="mono">{s.path}</code><span class="faint tiny">{s.kind}{s.exec ? " · " + tr("executable") : ""}</span></span>)}</div>]);
@@ -339,7 +340,7 @@ function Details({ it }: { it: Item }) {
       <span class="faint tiny">{tr(findingName[f.kind] ?? f.kind)} · {f.file}{f.line ? ":" + f.line : ""}</span><code class="mono li-code">{f.text}</code></div>)}</div>]);
   }
   if (it.network?.length) rows.push([tr("Network"), chips(it.network)]);
-  if (it.notes?.length) rows.push([tr("Notes"), lines(it.notes)]);
+  if (it.notes?.length) rows.push([tr("Notes"), lines(it.notes.map(agentdText))]);
   const src = it.source;
   const from = (isMCP(it) && it.from) || [src?.source, src?.ref, src?.path, src?.commit?.slice(0, 7)].filter(Boolean).join(" · ");
   if (from) rows.push([tr("From"), <span class="mono faint nowrap" title={from}>{from}</span>]);
