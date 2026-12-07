@@ -226,3 +226,16 @@ iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 
 .phone .ptabs button.on { color: #0a84ff; }
 .phone .ptabs svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .phone .scr:has(.is-live) .island { z-index: 4; }
+.window .full { display: none; }
+.showcase.is-live .window .full { display: inline-flex; align-items: center; gap: 6px; position: absolute; top: -40px; right: 4px; border: 0; background: none; color: var(--text3); font: inherit; font-size: 12.5px; cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+.showcase.is-live .window .full:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.window .full svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.window:fullscreen { padding: 0; border-radius: 0; border: 0; background: #000; }
+.window:fullscreen .shots { aspect-ratio: auto; height: 100%; border-radius: 0; }
+.window:fullscreen .full { top: auto; bottom: 14px; right: 14px; z-index: 5; background: rgba(30,30,32,.9); color: var(--text2); }
+.try { display: none; }
+.showcase.is-live .try { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 18px; }
+.try span { color: var(--text3); font-size: 13px; margin-right: 2px; }
+.try button { border: 1px solid var(--line2); background: var(--bg1); color: var(--text2); font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; cursor: pointer; transition: color .2s, border-color .2s; }
+.try button:hover { color: var(--text); border-color: rgba(255,255,255,.3); }
+.showcase.is-live .tabnote { display: none; }

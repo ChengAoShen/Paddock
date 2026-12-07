@@ -90,7 +90,12 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     f.width = w; f.height = h; f.loading = "lazy";
     f.src = base.href + "?lang=" + (zh ? "zh" : "en") + query + hash;
     // the width is the app's; a box with its own height gets the page that tall
-    const fit = () => { const k = box.clientWidth / w; f.style.setProperty("--s", k); if (fill) f.style.height = box.clientHeight / k + "px"; };
+    // full screen, the app takes the screen at its own size, unscaled
+    const fit = () => {
+      if (document.fullscreenElement?.contains(box)) { f.style.setProperty("--s", 1); f.style.width = box.clientWidth + "px"; f.style.height = box.clientHeight + "px"; return; }
+      const k = box.clientWidth / w; f.style.setProperty("--s", k); f.style.width = "";
+      f.style.height = fill ? box.clientHeight / k + "px" : "";
+    };
     new ResizeObserver(fit).observe(box); fit();
     f.addEventListener("load", () => {
       // shown once the app has drawn its first page
@@ -108,14 +113,56 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     const pill = document.createElement("span");
     pill.className = "live-pill"; pill.textContent = zh ? "实时演示 · 随便点" : "Live demo · click around";
     sc.querySelector(".tabs").after(pill);
+    const win = sc.querySelector(".window");
+    const full = document.createElement("button");
+    full.type = "button"; full.className = "full";
+    const fullLabel = () => { const on = !!document.fullscreenElement; full.innerHTML = (on ? '<svg viewBox="0 0 16 16"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg>') + (on ? (zh ? "退出全屏" : "Exit full screen") : (zh ? "全屏" : "Full screen")); };
+    fullLabel();
+    full.addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : win.requestFullscreen?.().catch(() => {}));
+    document.addEventListener("fullscreenchange", fullLabel);
+    win.appendChild(full);
+    // A few things to try: each opens its page and points at what to click.
+    const tries = zh
+      ? [["批准一个请求", "#/board?view=graph", ".apcard .primary"], ["看子 Agent 干活", "#/session/a-lead", ".subcard"], ["给 Agent 发消息", "#/session/a-backend", ".cbox"], ["订阅与额度", "#/quotas", ""], ["开一个新团队", "#/new", ""]]
+      : [["Approve a request", "#/board?view=graph", ".apcard .primary"], ["Watch a sub-agent", "#/session/a-lead", ".subcard"], ["Message an agent", "#/session/a-backend", ".cbox"], ["Quotas", "#/quotas", ""], ["Start a team", "#/new", ""]];
+    const row = document.createElement("div");
+    row.className = "try";
+    row.innerHTML = `<span>${zh ? "试试：" : "Try:"}</span>` + tries.map(([t]) => `<button type="button">${t}</button>`).join("");
+    win.after(row);
     live(box, 1280, 800, "", "#/board?view=graph", (f) => {
       sc.classList.add("is-live");
+      const d = f.contentDocument;
+      const st = d.createElement("style");
+      st.textContent = ".demo-hint{outline:2px solid #0a84ff!important;outline-offset:3px;border-radius:10px;animation:demohint 1.2s ease-in-out 3}@keyframes demohint{50%{outline-color:rgba(10,132,255,.25);outline-offset:7px}}";
+      d.head.appendChild(st);
+      // scrollIntoView would scroll the website too: move only the demo's own scroller
+      const into = (e) => {
+        for (let p = e.parentElement; p; p = p.parentElement) {
+          if (p.scrollHeight > p.clientHeight + 4 && /auto|scroll/.test(f.contentWindow.getComputedStyle(p).overflowY)) {
+            const r = e.getBoundingClientRect(), pr = p.getBoundingClientRect();
+            if (r.top < pr.top || r.bottom > pr.bottom) p.scrollBy({ top: r.top - pr.top - (pr.height - r.height) / 2, behavior: "smooth" });
+            return;
+          }
+        }
+      };
+      const hold = () => { if (!sc.classList.contains("paused")) sc.querySelector(".tabs button[aria-selected='true']")?.click(); };
+      row.querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => {
+        hold();
+        const [, hash, sel] = tries[i];
+        f.contentWindow.location.hash = hash;
+        d.querySelectorAll(".demo-hint").forEach((e) => e.classList.remove("demo-hint"));
+        if (!sel) return;
+        // the page draws after the route changes: wait for the element
+        let n = 0;
+        const find = () => { const e = d.querySelector(sel); if (e) { into(e); e.classList.add("demo-hint"); setTimeout(() => e.classList.remove("demo-hint"), 4000); } else if (n++ < 30) setTimeout(find, 100); };
+        setTimeout(find, 150);
+      }));
       const go = (k) => { f.contentWindow.location.hash = "#/board?view=" + views[k]; };
       tabs.forEach((t, k) => t.addEventListener("click", () => go(k)));
       // the tabs' turning drives the demo too, until a hand is on it
       new MutationObserver(() => { const k = tabs.findIndex((t) => t.getAttribute("aria-selected") === "true"); if (!sc.classList.contains("paused")) go(k); })
         .observe(sc.querySelector(".tabs"), { attributes: true, subtree: true, attributeFilter: ["aria-selected"] });
-      f.contentWindow.addEventListener("pointerdown", () => { if (!sc.classList.contains("paused")) sc.querySelector(".tabs button[aria-selected='true']")?.click(); }, { once: true });
+      f.contentWindow.addEventListener("pointerdown", hold, { once: true });
     });
   }
 
