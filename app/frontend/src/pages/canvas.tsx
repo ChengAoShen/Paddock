@@ -163,6 +163,8 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
   const [menu, setMenu] = useState("");
   const [renaming, setRenaming] = useState("");
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  const hoverId = useRef("");
+  hoverId.current = hover?.id ?? "";
   const [cullState, setCull] = useState<{ rect: Rect; lod: Lod } | null>(null);
   const [prevLod, setPrevLod] = useState<Lod | undefined>();
   const [order, setOrder] = useState<Record<string, number> | undefined>();
@@ -261,22 +263,14 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     const { tx, ty, k } = view.current, el = worldRef.current;
     if (el) {
       el.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
-      // The scale of the far and mid levels' text, and of the heads: they
-      // restyle every card, so in coarse steps only.
-      const sf = String(q(Math.min(9, Math.max(2.25, 0.9 / k)), 0.25)), sm = String(q(Math.min(2.4, Math.max(1.19, 0.95 / k)), 0.1));
-      const hs = String(q(Math.min(4, Math.max(0.6, 0.92 / k)), 0.1));
-      if (el.style.getPropertyValue("--sf") !== sf) el.style.setProperty("--sf", sf);
-      if (el.style.getPropertyValue("--sm") !== sm) el.style.setProperty("--sm", sm);
-      if (el.style.getPropertyValue("--hs") !== hs) el.style.setProperty("--hs", hs);
-      const sn = String(q(Math.min(1, Math.max(0.5, 1.25 / k)), 0.05));
       // Semantic zoom: text classes hold a readable size on screen,
       // clamp(size × k, min, max), through --k (canvas.css "Type on the canvas").
       const kk = String(q(k, 0.02));
       if (el.style.getPropertyValue("--k") !== kk) el.style.setProperty("--k", kk);
-      if (el.style.getPropertyValue("--sn") !== sn) el.style.setProperty("--sn", sn);
     }
     if (zoomRef.current) zoomRef.current.textContent = Math.round(k * 100) + "%";
     drawMiniView();
+    miniDim();
     recull();
     const iv = inViewNow();
     setAllInView((was) => (was === iv ? was : iv));
@@ -642,6 +636,21 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
 
   // ── Minimap ──
 
+  // The minimap steps back (fades, lets clicks through) while the hovered
+  // or selected card lies under it, so it never hides what you point at.
+  const miniDim = () => {
+    const m = vpRef.current?.querySelector(".cv-mini") as HTMLElement | null;
+    if (!m) return;
+    const ids = [hoverId.current, selected].filter(Boolean);
+    const r = m.getBoundingClientRect();
+    const under = ids.some((id) => {
+      const n = vpRef.current!.querySelector(`[data-node="${CSS.escape(id)}"]`);
+      const b = n?.getBoundingClientRect();
+      return !!b && b.right > r.left - 8 && b.left < r.right + 8 && b.bottom > r.top - 8 && b.top < r.bottom + 8;
+    });
+    m.classList.toggle("dim", under);
+  };
+
   // Only when there's somewhere to go: many agents, not all in view.
   const showMini = L.nodes.filter((n) => n.agent).length >= MINIMAP_AT && !allInView;
   const miniScale = () => {
@@ -676,6 +685,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     el.style.height = Math.min(112 - y, (v.h * m.s) / d) + "px";
   };
   useEffect(() => { drawMini(); }, [showMini]);
+  useEffect(() => { miniDim(); }, [hover?.id, selected, showMini]);
   const miniJump = (e: PointerEvent) => {
     const c = miniRef.current!, m = miniScale()!, r = c.getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * c.width, py = ((e.clientY - r.top) / r.height) * c.height;

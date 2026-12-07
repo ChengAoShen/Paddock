@@ -266,4 +266,12 @@ var mockZh = map[string]string{
 	"Round %d":                                     "第 %d 轮",
 	"Round %d done: tests still failing":           "第 %d 轮结束：测试仍未通过",
 	"Round %d. Go on from where round %d stopped.": "第 %d 轮。从第 %d 轮停下的地方继续。",
+	"the billing API":                              "计费 API",
+	"search indexing":                              "搜索索引",
+	"the settings page":                            "设置页",
+	"auth middleware":                              "认证中间件",
+	"the CLI parser":                               "CLI 解析器",
+	"image uploads":                                "图片上传",
+	"the cache layer":                              "缓存层",
+	"CI scripts":                                   "CI 脚本",
 }

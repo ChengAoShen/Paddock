@@ -60,7 +60,7 @@ func mockMany(s *mockState, now time.Time) {
 				}
 				a := Agent{ID: id, TaskID: tid, ParentID: parent, Name: name, Role: role, Program: pr.id, ProgramName: pr.name, Icon: pr.icon,
 					Model: pr.model, ModelIcon: pr.modelIcon, Device: devices[(k+i)%len(devices)], Status: as,
-					Activity: verbs[(k+i)%len(verbs)] + " " + things[(k+i)%len(things)], Branch: fmt.Sprintf("paddock/bulk-%d/%d", k, i),
+					Activity: manyActivity(verbs[(k+i)%len(verbs)], things[(k+i)%len(things)]), Branch: fmt.Sprintf("paddock/bulk-%d/%d", k, i),
 					Turns: 1 + (k+i)%9, TokensIn: int64(20_000 + 3_000*((k*i)%40)), TokensOut: int64(2_000 + 300*i), CostUSD: float64((k+i)%13) * 0.37,
 					Started: ago(time.Duration(10+i) * time.Minute), Updated: ago(time.Minute)}
 				if (k+i)%17 == 5 {
@@ -147,3 +147,11 @@ func mockFew(s *mockState, n int) {
 
 // bulkRoles are the generated workers' role names (CONCEPTS.md §3).
 var bulkRoles = []string{"后端", "前端", "测试", "数据库", "接口", "文档", "性能", "迁移", "登录页", "设置页", "代码审查", "部署"}
+
+// manyActivity says what a crowd agent is doing, in the sample's language.
+func manyActivity(verb, thing string) string {
+	if MockLanguage == "zh" {
+		return zh(verb) + "：" + zh(thing)
+	}
+	return verb + " " + thing
+}
