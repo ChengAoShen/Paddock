@@ -14,11 +14,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/acp"
@@ -53,9 +55,38 @@ type Manager struct {
 	reg   *Registry
 	log   *slog.Logger
 
+	ext atomic.Pointer[Extension]
+
 	mu        sync.Mutex
 	live      map[string]*Session
 	approvals map[string]*Approval
+}
+
+// Extension adds to agentd from outside the package (the team bus in
+// internal/team): MCP servers for each session, a feed of every event,
+// context to put before a prompt, and more API routes.
+type Extension interface {
+	// MCPServers are added to the session's ACP session (new or loaded).
+	MCPServers(meta Meta) []acp.McpServer
+	// Event sees every event, in order for each session. It runs with the
+	// session locked, so it must not block or call back into the session.
+	Event(e Event)
+	// PromptPrefix is text sent to the agent before the next prompt of a
+	// session (e.g. a rewind note or unread team messages); "" for none.
+	PromptPrefix(session string) string
+	// Routes registers more endpoints on the API (Handler wraps them in
+	// the same loopback-only check).
+	Routes(mux *http.ServeMux)
+}
+
+// Extend installs x. Call it before creating or resuming sessions.
+func (m *Manager) Extend(x Extension) { m.ext.Store(&x) }
+
+func (m *Manager) extension() Extension {
+	if p := m.ext.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // New makes a Manager. Sessions that were live when a previous agentd
@@ -103,6 +134,13 @@ type CreateRequest struct {
 	Title       string `json:"title,omitempty"`
 	// Prompt, if set, is queued as the first message.
 	Prompt *PromptRequest `json:"prompt,omitempty"`
+	// Base is the commit the worktree branches from (default HEAD), e.g.
+	// a checkpoint when forking.
+	Base string `json:"base,omitempty"`
+	// LoadSession is an ACP session id of the same agent to load instead
+	// of starting a new one (continues that conversation, when the agent
+	// supports session/load).
+	LoadSession string `json:"load_session,omitempty"`
 }
 
 // Create starts a session. It returns once the session is recorded; the
@@ -127,7 +165,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 		if err != nil {
 			return Meta{}, fmt.Errorf("worktree: %s is not in a git repository", dir)
 		}
-		w, err := worktree.Create(worktree.CreateOptions{Repo: top, Name: meta.ID, Dir: m.opts.WorktreeDir})
+		w, err := worktree.Create(worktree.CreateOptions{Repo: top, Name: meta.ID, Dir: m.opts.WorktreeDir, Base: req.Base})
 		if err != nil {
 			return Meta{}, err
 		}
@@ -158,7 +196,10 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 			s.publish(EventError, map[string]string{"message": err.Error()})
 		}
 	}
-	go s.start(false)
+	if req.LoadSession != "" {
+		s.meta.ACPSession = req.LoadSession
+	}
+	go s.start(req.LoadSession != "")
 	return meta, nil
 }
 
@@ -511,9 +552,26 @@ func (m *Manager) Attachment(hash string) (Attachment, []byte, error) {
 	return m.att.Get(hash)
 }
 
-// mcpServers are the MCP servers given to every session. The team bus
-// (`paddock` MCP server) will be added here in M2.
-func (m *Manager) mcpServers(session string) []acp.McpServer { return nil }
+// mcpServers are the MCP servers given to a session: the extension's
+// (the team bus, the `paddock` MCP server).
+func (m *Manager) mcpServers(meta Meta) []acp.McpServer {
+	if x := m.extension(); x != nil {
+		return x.MCPServers(meta)
+	}
+	return nil
+}
+
+// Publish adds an event to a running session's log and stream (used by
+// extensions, e.g. kind "bus" for team messages). It reports whether the
+// session is running.
+func (m *Manager) Publish(id, kind string, data any) bool {
+	s := m.get(id)
+	if s == nil {
+		return false
+	}
+	s.publish(kind, data)
+	return true
+}
 
 func newID() string {
 	var b [6]byte

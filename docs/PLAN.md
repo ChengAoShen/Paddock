@@ -97,8 +97,8 @@
 | Profiles：一组 Agent 配置一键切换（切换时还原不在 profile 里的 Agent） | ✅ `paddock profile save/use/list/show/delete`（`internal/profile`） |
 | Library：指令、MCP 服务器、Skills 写一次，同步到每个 Agent 的格式（指令写在标记块里；只改动 Paddock 写入的条目，同名的用户条目保留并提示） | ✅ `paddock library sync [--dry-run]`（`internal/library`）；子 Agent、slash 命令、Skill router 待做 |
 | Agent 自动更新（检测有新版本、按安装方式更新） | 🟡 有版本检测；更新目前即重新运行安装命令 |
-| 给不会搜索的模型加 Web 搜索（MCP：web_search / web_fetch） | ⬜ |
-| 图片 / 视频生成工具（MCP） | ⬜ |
+| 给不会搜索的模型加 Web 搜索（MCP：web_search / web_fetch） | ✅ `paddock` MCP 的 `web_search`（默认 DuckDuckGo HTML，无需 Key；有 `BRAVE_API_KEY` 用 Brave）、`web_fetch`（正文提取成 Markdown） |
+| 图片 / 视频生成工具（MCP） | 🟡 `generate_image` 经网关的 Responses `image_generation` 工具（ChatGPT / Codex 订阅）；`vision` 借视觉模型看图；视频待做 |
 | WSL 内的 Agent | ⬜ |
 
 ### 2.7 共享与同步
@@ -217,7 +217,7 @@
 | 本地 API | ✅ | `127.0.0.1:3536`，HTTP JSON + SSE 事件流，端点见下 |
 | CLI | ✅ | `paddock agentd`、`paddock run`（agentd 在运行就挂到 agentd 上，断开不停；否则进程内运行）、`paddock sessions` |
 | 实测 | ✅ | Claude Code（`@agentclientprotocol/claude-agent-acp` 0.115）与 Codex（`@agentclientprotocol/codex-acp` 2.13）各跑通一次：流式消息、工具调用、权限请求、写文件 |
-| 待做 | ⬜ | 统一会话格式（SQLite）、团队总线 MCP（`mcpServers` 已留好接口）、子 Agent 树（`subagent_update`，需声明 `subagents` 能力）、WebSocket、终端输出实时推送、按规则自动审批、`agy` / OpenCode 实测 |
+| 待做 | ⬜ | WebSocket、终端输出实时推送、按规则自动审批、`agy` / OpenCode 实测（统一会话格式、团队总线、子 Agent 树见第 9 节） |
 
 ### agentd API
 
@@ -252,4 +252,52 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 | `checkpoint` | `{session, n, commit, tree, time, message}`；恢复时 `{restored, backup}` |
 | `error` / `notice` | `{message}` |
 
-磁盘：`$PADDOCK_HOME/sessions/index.json`、`sessions/<id>/{meta.json, events.jsonl, agent.log}`、`attachments/<sha256>.<ext>`。
+| `bus` | 团队总线消息：`{direction: in/out, message: BusMessage}` |
+| `deliverable` | 新的交付物版本：Deliverable |
+
+磁盘：`$PADDOCK_HOME/sessions/index.json`、`sessions/<id>/{meta.json, events.jsonl, agent.log}`、`attachments/<sha256>.<ext>`、`paddock.db`（统一会话存储，见第 9 节）。
+
+---
+
+## 9. M3 进度：跨厂商 Agent 团队
+
+| 部分 | 状态 | 说明 |
+|---|---|---|
+| 统一会话存储 `internal/store` | ✅ | `$PADDOCK_HOME/paddock.db`（modernc.org/sqlite，WAL，`PRAGMA user_version` 迁移）：工作区 / 项目 / 任务 / 团队 / 会话（子 Agent 用 `parent` 挂在父会话下）/ 消息树（每条消息有 `parent`，会话的 `head` 指向当前叶子，分叉、回滚都不丢历史）/ 用量 / 附件（按哈希）/ 总线消息与收件箱 / 团队事件 / 交付物与版本。内容块是 Anthropic Messages 格式加 ACP 字段（tool kind、status、paths）；`StripVendor` 跨厂商时剥掉 thinking 签名、redacted thinking、Responses 加密 reasoning |
+| 从 JSONL 导入 `internal/team` | ✅ | `events.jsonl` 仍是原始日志；存储由它生成：agentd 的每个事件实时导入（每轮一条 user + 一条 assistant 消息，工具调用合并为 tool_use / tool_result，记录轮前检查点号），启动时补导入没导完的会话（`imported_seq`） |
+| 团队总线 `paddock` MCP `internal/mcpbus` | ✅ | 每个会话由 agentd 注入一个 stdio MCP 服务器（`paddock mcp-bus`，`session/new` 和 `session/load` 都带上），它只是代理：工具在 agentd 里执行（`POST /v1/bus/call`，按会话派生的 HMAC token 认证）。工具：`list_teammates`、`send_message`、`read_inbox`、`wait_for_message`、`delegate`、`ask`、`report`、`share`、`present`、`publish`（暂为本机链接）、`web_search`、`web_fetch`、`generate_image`、`vision` |
+| 消息投递 | ✅ | 持久化在 SQLite；`to` 可以是名字 / 角色 / 会话 id / `*` / `you`（人）。在 `wait_for_message` 的直接唤醒；空闲的 Agent 自动收到一轮提示（消息内容 + 附件复制到 `.paddock/inbox/`）；忙的在本轮结束后或下一轮提示前收到（`PromptPrefix`）；都出现在发送方和接收方的事件流（`bus`）与团队事件流 |
+| 团队编排 | ✅ | `POST /v1/teams` 模板：`single`（单 Agent）、`lead_workers`（主控拿到团队提示，用 `delegate` 派活；`workers` 是建议名单）、`versions`（N 个 Agent 各做一版，主控等汇报后比较、挑选、合并）。`delegate` 在主仓库下新开 worktree（从委派者当前文件的检查点分出）、任意厂商、加入团队；完成用 `report` 汇报给委派者（同时抄送"你"）。设备参数目前只支持本机（M4） |
+| 对话操作 | ✅ | Fork（从消息分叉：复制到该点的历史 + 从该点检查点建新 worktree + 新会话，可换 Agent / 模型；历史作为上下文交给新 Agent）、拆分（每项一个 Fork，原会话变主控并建团队）、交接（同一 Agent 且支持 `session/load` 时原生加载；否则历史作为上下文；或经网关用便宜模型写交接摘要）、回滚（恢复检查点 + 移动树指针，被撤销的支线保留，下一轮告知 Agent）、合并（给各分支打快照提交，交给主控 Agent 比较并合并） |
+| 子 Agent 树 | ✅ | ACP 工具调用里的子 Agent（Claude Code 的 Task / Agent：`rawInput.subagent_type` 或 `_meta.claudeCode.toolName`；其他 Agent 的 spawn 工具）和 `subagent_update` 变成存储里的子节点（状态、标题、结果摘要）；`GET /v1/teams/{id}/tree`、`/v1/sessions/{id}/tree` |
+| 交付物 | ✅ | 自动识别工具调用写出的 `.png/.jpg/.gif/.webp/.svg/.pdf/.html/.md`、工具结果里的图片（截图），每轮结束记录会话的 diff；`present` 主动交付；同一路径多次交付形成版本（内容哈希相同不加版本）；内容存附件库 |
+| 测试 | ✅ | 假 ACP Agent（`acptest` 支持 `mcp [...]` 脚本：调 MCP 工具、写文件、子 Agent）跑通：主控派活给两个不同"厂商"的工作 Agent、互发消息、汇报、交付、子 Agent、合并；临时 git 仓库上的 Fork / 回滚 / 交接（load、摘要、历史）/ 拆分；能力工具对假网关；JSONL 导入 |
+| 待做 | ⬜ | 公网分享链接（中继，M5）、远程设备上的 `delegate`（M4）、网关请求头补全子 Agent 的完整对话、`screenshot` 工具、各 Agent 自己会话文件的导入、回滚时可选"新开 ACP 会话"彻底清除 Agent 侧上下文 |
+
+### 团队 API（同一个 agentd，`127.0.0.1:3536`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/projects` · `/v1/tasks?project=` | 项目（按仓库）/ 任务 |
+| GET / POST | `/v1/teams` | 团队列表（每项是 TeamStatus）/ 新建：`{title, description, dir, template: single/lead_workers/versions, lead:{agent, model, mode, name}, workers:[{agent, model, name, role}], worktree, gateway, auto_approve}` → TeamStatus |
+| GET | `/v1/teams/{id}` | TeamStatus：团队字段 + `task_info`、`state`（working / waiting / attention / done / idle）、`members:[会话行 + live_status, approvals, usage, subagents]`、`messages`、`unread_for_you`、`deliverables`、`approvals` |
+| GET | `/v1/teams/{id}/tree` | `[Node]`：主控 → 工作 Agent → 子 Agent；Node = `{session, kind: agent/subagent, role, name, agent, model, status, title, branch, origin, report, summary, children}` |
+| GET / POST | `/v1/teams/{id}/messages` | 总线消息（`?since=<id>`）/ 人发消息：`{to（名字 / 角色 / 会话 / "*"，默认主控）, text, attachments:[hash]}` |
+| GET | `/v1/teams/{id}/events?since=N` | SSE：`id: <seq>`、`data: TeamEvent {seq, team, time, kind, data}`；kind：`team`、`member`、`message`、`report`、`status`、`waiting`、`subagent`、`deliverable`、`split`、`handoff`、`rewind`、`merge` |
+| POST | `/v1/teams/{id}/delegate` | 以主控的身份派活：`{task, to?, agent?, model?, name?, role?}` |
+| POST | `/v1/teams/{id}/merge` · `/v1/merge` | `{sessions:[a, b], into?, agent?, model?, note?}` → `{session}`（团队接口默认合并到主控） |
+| POST | `/v1/teams/{id}/stop` | 停止所有成员 |
+| GET / POST | `/v1/inbox?unread=1` · `/v1/inbox/read` | 人的收件箱（汇报、发给"你"的消息）/ 标记已读 `{ids}` |
+| GET | `/v1/sessions/{id}/messages?all=1` | `{session, head, messages:[Message]}`：当前分支（`all=1` 为整棵树）。Message = `{id, session, parent, role, content:[Block], agent, model, stop_reason, checkpoint, turn, seq_from, seq_to, origin, attachments, created}`；Block 类型：`text`、`thinking`、`tool_use {id, name, kind, status, input, paths}`、`tool_result {tool_use_id, content, is_error}`、`image {source:{type: attachment, hash}}`、`resource`、`context`（Paddock 在提示前附加的内容） |
+| GET | `/v1/sessions/{id}/tree` · `/usage` | 会话及其下所有节点 / 用量 `{used, size, cost}` |
+| POST | `/v1/sessions/{id}/fork` | `{message?（默认 head）, agent?, model?, mode?, prompt?, name?}` → `{session, branch, worktree, head}` |
+| POST | `/v1/sessions/{id}/split` | `{items:[...], agent?, model?, agents?:[{agent, model, name}]}` → `{sessions}` |
+| POST | `/v1/sessions/{id}/handoff` | `{agent, model?, how: full/summary, note?}` → `{session, mode: load/history/summary}`；原会话停止并标记 `handed_off` |
+| POST | `/v1/sessions/{id}/rewind` | `{message}` → `{head, restored, backup}`（用户消息：连同它一起撤销；助手消息：保留它） |
+| GET | `/v1/deliverables?team=&session=` · `/v1/deliverables/{id}` | 交付物 `{id, team, session, path, url, title, kind: image/pdf/html/markdown/diff/url/file, published, latest, versions:[{n, hash, mime, size, source: auto/present/image/publish}]}` |
+| GET | `/v1/deliverables/{id}/content?version=N` | 内容（HTML 带 `Content-Security-Policy: sandbox`） |
+| POST | `/v1/bus/call` | 仅供 `paddock` MCP 服务器：`X-Paddock-Session` + `Authorization: Bearer <token>`，`{tool, arguments}` → MCP 工具结果 |
+
+网关用到的模型：`PADDOCK_CHEAP_MODEL`（交接摘要）、`PADDOCK_ASK_MODEL`、`PADDOCK_VISION_MODEL`、`PADDOCK_IMAGE_MODEL`；不设时从网关的 `/v1/models` 按名字挑（便宜的选 haiku / mini / luna…，画图只选 Codex / OpenAI 账号）。
+
+CLI：`paddock team start --lead claude --lead-model haiku --worker codex "任务"`、`paddock team list | show | messages | watch <id>`。

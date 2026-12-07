@@ -1,0 +1,538 @@
+package team
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"paddock/internal/acp"
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+	"paddock/internal/worktree"
+)
+
+// ingestState is the importer's view of one session between events: the
+// assistant message being assembled for the current turn.
+type ingestState struct {
+	cur        *store.Message
+	tools      map[string]int // tool call id -> index of its tool_use block
+	results    map[string]int // tool call id -> index of its tool_result block
+	checkpoint int            // latest checkpoint seen
+	turn       int
+	model      string
+}
+
+// importAll brings sessions logged by agentd (now or by an earlier run)
+// into the store, from the last event imported for each.
+func (h *Hub) importAll() {
+	list, err := h.m.Sessions()
+	if err != nil {
+		return
+	}
+	for _, meta := range list {
+		row, err := h.db.Session(meta.ID)
+		since := int64(0)
+		if err == nil {
+			since = row.ImportedSeq
+		}
+		evs := h.readLog(meta.ID)
+		if len(evs) == 0 || evs[len(evs)-1].Seq <= since {
+			continue
+		}
+		h.hold.Lock()
+		for _, e := range evs {
+			if e.Seq > since {
+				h.ingest(e)
+			}
+		}
+		h.flushTurn(meta.ID, "", evs[len(evs)-1].Seq)
+		h.hold.Unlock()
+	}
+}
+
+// readLog reads a session's raw events.jsonl.
+func (h *Hub) readLog(id string) []agentd.Event {
+	b, err := os.ReadFile(filepath.Join(h.opts.Home, "sessions", id, "events.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var out []agentd.Event
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		var e agentd.Event
+		if json.Unmarshal(sc.Bytes(), &e) == nil {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (h *Hub) stateOf(id string, row store.Session) *ingestState {
+	h.mu.Lock()
+	st := h.state[id]
+	h.mu.Unlock()
+	if st != nil {
+		return st
+	}
+	st = &ingestState{tools: map[string]int{}, results: map[string]int{}, model: row.Model}
+	if row.ImportedSeq > 0 {
+		// Rebuild what earlier events told us.
+		for _, e := range h.readLog(id) {
+			if e.Seq > row.ImportedSeq {
+				break
+			}
+			switch e.Kind {
+			case agentd.EventCheckpoint:
+				var c struct{ N int }
+				if json.Unmarshal(e.Data, &c) == nil && c.N > 0 {
+					st.checkpoint = c.N
+				}
+			case agentd.EventPrompt:
+				st.turn++
+			}
+		}
+	}
+	h.mu.Lock()
+	h.state[id] = st
+	h.mu.Unlock()
+	return st
+}
+
+// ensureRow makes sure a session has a store row, filled from its Meta.
+func (h *Hub) ensureRow(id string) store.Session {
+	row, err := h.db.Session(id)
+	if err == nil {
+		return row
+	}
+	meta, err := h.m.Session(id)
+	if err != nil {
+		return store.Session{ID: id, Kind: store.KindAgent}
+	}
+	row, _ = h.db.UpdateSession(id, func(x *store.Session) { fromMeta(x, meta) })
+	return row
+}
+
+func fromMeta(x *store.Session, meta agentd.Meta) {
+	x.Kind = store.KindAgent
+	x.Agent, x.Dir, x.Repo, x.Worktree, x.Branch = meta.Agent, meta.Dir, meta.Repo, meta.Worktree, meta.Branch
+	if meta.Model != "" {
+		x.Model = meta.Model
+	}
+	if meta.Title != "" {
+		x.Title = meta.Title
+	}
+	if meta.Status != "" {
+		x.Status = meta.Status
+	}
+	if x.Created.IsZero() {
+		x.Created = meta.Created
+	}
+}
+
+// ingest folds one agentd event into the store.
+func (h *Hub) ingest(e agentd.Event) {
+	row := h.ensureRow(e.Session)
+	st := h.stateOf(e.Session, row)
+	switch e.Kind {
+	case agentd.EventSession:
+		var meta agentd.Meta
+		if json.Unmarshal(e.Data, &meta) == nil {
+			_, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { fromMeta(x, meta) })
+		}
+	case agentd.EventReady:
+		var r struct {
+			Model        string                `json:"model"`
+			Capabilities acp.AgentCapabilities `json:"capabilities"`
+		}
+		if json.Unmarshal(e.Data, &r) == nil {
+			h.mu.Lock()
+			h.caps[e.Session] = r.Capabilities.LoadSession
+			h.mu.Unlock()
+			if r.Model != "" {
+				st.model = r.Model
+				_, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { x.Model = r.Model })
+			}
+		}
+	case agentd.EventCheckpoint:
+		var c struct{ N int }
+		if json.Unmarshal(e.Data, &c) == nil && c.N > 0 {
+			st.checkpoint = c.N
+		}
+	case agentd.EventPrompt:
+		h.flushTurn(e.Session, "", e.Seq-1)
+		var p agentd.PromptRecord
+		_ = json.Unmarshal(e.Data, &p)
+		st.turn++
+		msg := store.Message{Session: e.Session, Role: "user", Agent: row.Agent, Model: st.model, Checkpoint: st.checkpoint,
+			Turn: st.turn, SeqFrom: e.Seq, SeqTo: e.Seq, Created: e.Time}
+		if p.Context != "" {
+			msg.Content = append(msg.Content, store.Block{Type: "context", Text: p.Context})
+		}
+		if p.Text != "" {
+			msg.Content = append(msg.Content, store.Block{Type: "text", Text: p.Text})
+		}
+		for _, img := range p.Images {
+			msg.Content = append(msg.Content, store.Block{Type: "image", Source: &store.Source{Type: "attachment", Hash: img.Hash, MediaType: img.Mime}})
+			msg.Attachments = append(msg.Attachments, img.Hash)
+			_ = h.db.PutAttachment(store.Attachment{Hash: img.Hash, Mime: img.Mime, Size: img.Size})
+		}
+		for _, f := range p.Files {
+			msg.Content = append(msg.Content, store.Block{Type: "resource", Name: f})
+		}
+		if _, err := h.db.Append(msg); err != nil {
+			h.log.Warn("store append", "err", err)
+		}
+		_, _ = h.db.UpdateSession(e.Session, func(x *store.Session) {
+			x.ImportedSeq = e.Seq
+			if x.Title == "" {
+				x.Title = firstLine(p.Text, 80)
+			}
+		})
+	case agentd.EventUpdate:
+		var n acp.SessionNotification
+		if json.Unmarshal(e.Data, &n) != nil {
+			return
+		}
+		h.ingestUpdate(e, row, st, n.Update)
+	case agentd.EventTurnEnd:
+		var end struct {
+			StopReason string `json:"stop_reason"`
+			Error      string `json:"error"`
+		}
+		_ = json.Unmarshal(e.Data, &end)
+		reason := end.StopReason
+		if end.Error != "" {
+			reason = "error: " + end.Error
+		}
+		h.flushTurn(e.Session, reason, e.Seq)
+		h.diffDeliverable(row)
+		go h.afterTurn(e.Session)
+	case agentd.EventStatus:
+		var s struct {
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(e.Data, &s) == nil && s.Status != "" {
+			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { x.Status = s.Status })
+			h.teamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
+		}
+	}
+}
+
+func (h *Hub) cur(e agentd.Event, row store.Session, st *ingestState) *store.Message {
+	if st.cur == nil {
+		st.cur = &store.Message{Session: e.Session, Role: "assistant", Agent: row.Agent, Model: st.model, Turn: st.turn,
+			SeqFrom: e.Seq, Created: e.Time}
+		st.tools, st.results = map[string]int{}, map[string]int{}
+	}
+	st.cur.SeqTo = e.Seq
+	return st.cur
+}
+
+func appendChunk(m *store.Message, typ, text string) {
+	if n := len(m.Content); n > 0 && m.Content[n-1].Type == typ {
+		if typ == "thinking" {
+			m.Content[n-1].Thinking += text
+		} else {
+			m.Content[n-1].Text += text
+		}
+		return
+	}
+	b := store.Block{Type: typ}
+	if typ == "thinking" {
+		b.Thinking = text
+	} else {
+		b.Text = text
+	}
+	m.Content = append(m.Content, b)
+}
+
+func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u acp.SessionUpdate) {
+	switch u.Kind {
+	case acp.UpdateAgentMessage:
+		if u.Content != nil && u.Content.Type == acp.BlockText {
+			appendChunk(h.cur(e, row, st), "text", u.Content.Text)
+		} else if u.Content != nil && u.Content.Type == acp.BlockImage {
+			m := h.cur(e, row, st)
+			if a, err := h.saveB64(u.Content.Data, u.Content.MimeType); err == nil {
+				m.Content = append(m.Content, store.Block{Type: "image", Source: &store.Source{Type: "attachment", Hash: a.Hash, MediaType: a.Mime}})
+				m.Attachments = append(m.Attachments, a.Hash)
+			}
+		}
+	case acp.UpdateAgentThought:
+		if u.Content != nil {
+			appendChunk(h.cur(e, row, st), "thinking", u.Content.Text)
+		}
+	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
+		tc := u.ToolCall
+		if tc == nil || tc.ToolCallID == "" {
+			return
+		}
+		m := h.cur(e, row, st)
+		i, ok := st.tools[tc.ToolCallID]
+		if !ok {
+			m.Content = append(m.Content, store.Block{Type: "tool_use", ID: tc.ToolCallID})
+			i = len(m.Content) - 1
+			st.tools[tc.ToolCallID] = i
+		}
+		b := &m.Content[i]
+		if tc.Title != "" {
+			b.Name = tc.Title
+		}
+		if tc.Kind != "" {
+			b.Kind = tc.Kind
+		}
+		if tc.Status != "" {
+			b.Status = tc.Status
+		}
+		if len(tc.RawInput) > 0 {
+			b.Input = tc.RawInput
+		}
+		for _, l := range tc.Locations {
+			b.Paths = addUnique(b.Paths, l.Path)
+		}
+		for _, c := range tc.Content {
+			if c.Type == "diff" && c.Path != "" {
+				b.Paths = addUnique(b.Paths, c.Path)
+			}
+		}
+		var images []acp.ContentBlock
+		if text, imgs := toolText(tc.Content, tc.RawOutput); text != "" || len(imgs) > 0 {
+			images = imgs
+			j, ok := st.results[tc.ToolCallID]
+			if !ok {
+				m.Content = append(m.Content, store.Block{Type: "tool_result", ToolUseID: tc.ToolCallID})
+				j = len(m.Content) - 1
+				st.results[tc.ToolCallID] = j
+				b = &m.Content[i]
+			}
+			if text != "" {
+				m.Content[j].Content = text
+			}
+			m.Content[j].IsError = b.Status == acp.ToolFailed
+		}
+		blk := *b
+		if sub, ok := subagentOf(u.Raw, blk); ok {
+			h.subagentNode(row, blk, sub, m)
+		}
+		if blk.Status == acp.ToolCompleted {
+			h.detectDeliverables(row, blk, images)
+		}
+	case acp.UpdateSubagent:
+		if u.SessionID != "" {
+			id := row.ID + ":" + u.SessionID
+			_, _ = h.db.UpdateSession(id, func(x *store.Session) {
+				x.Kind, x.Parent, x.Team, x.Role, x.Agent, x.Dir = store.KindSubagent, row.ID, row.Team, "subagent", row.Agent, row.Dir
+				if u.Title != "" {
+					x.Title = u.Title
+				}
+				if x.Status == "" {
+					x.Status = "running"
+				}
+			})
+			h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "title": u.Title})
+		}
+	case acp.UpdateUsage:
+		if u.Usage != nil {
+			_ = h.db.SetUsage(store.Usage{Session: row.ID, Used: u.Usage.Used, Size: u.Usage.Size, Cost: u.Usage.Cost})
+		}
+	case acp.UpdateSessionInfo:
+		if u.Title != "" {
+			_, _ = h.db.UpdateSession(row.ID, func(x *store.Session) { x.Title = u.Title })
+		}
+	}
+}
+
+// flushTurn stores the assistant message being assembled.
+func (h *Hub) flushTurn(id, stop string, seq int64) {
+	h.mu.Lock()
+	st := h.state[id]
+	h.mu.Unlock()
+	if st == nil || st.cur == nil {
+		return
+	}
+	m := *st.cur
+	st.cur = nil
+	m.StopReason = stop
+	if seq > m.SeqTo {
+		m.SeqTo = seq
+	}
+	if _, err := h.db.Append(m); err != nil {
+		h.log.Warn("store append", "err", err)
+		return
+	}
+	_, _ = h.db.UpdateSession(id, func(x *store.Session) {
+		if seq > x.ImportedSeq {
+			x.ImportedSeq = seq
+		}
+	})
+}
+
+// toolText is the readable output of a tool call and any images in it.
+func toolText(content []acp.ToolCallContent, raw json.RawMessage) (string, []acp.ContentBlock) {
+	var parts []string
+	var imgs []acp.ContentBlock
+	for _, c := range content {
+		switch c.Type {
+		case "content":
+			if c.Content == nil {
+				continue
+			}
+			switch c.Content.Type {
+			case acp.BlockText:
+				parts = append(parts, c.Content.Text)
+			case acp.BlockImage:
+				imgs = append(imgs, *c.Content)
+			case acp.BlockResource:
+				if c.Content.Resource != nil {
+					parts = append(parts, c.Content.Resource.Text)
+				}
+			}
+		case "diff":
+			parts = append(parts, "edited "+c.Path)
+		case "terminal":
+			parts = append(parts, "terminal "+c.TerminalID)
+		}
+	}
+	if len(parts) == 0 && len(raw) > 0 && string(raw) != "null" {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			parts = append(parts, s)
+		} else {
+			parts = append(parts, string(raw))
+		}
+	}
+	text := strings.Join(parts, "\n")
+	if len(text) > 16000 {
+		text = text[:16000] + "\n…(truncated)"
+	}
+	return text, imgs
+}
+
+func addUnique(list []string, s string) []string {
+	for _, x := range list {
+		if x == s {
+			return list
+		}
+	}
+	return append(list, s)
+}
+
+// subagentInfo describes a sub-agent an agent opened itself.
+type subagentInfo struct {
+	Type, Description, Prompt string
+}
+
+// subagentOf recognizes a tool call that runs a sub-agent: Claude Code's
+// Task/Agent tool (rawInput.subagent_type; _meta.claudeCode.toolName) and
+// similar spawn tools of other agents.
+func subagentOf(raw json.RawMessage, b store.Block) (subagentInfo, bool) {
+	var in map[string]any
+	_ = json.Unmarshal(b.Input, &in)
+	str := func(k string) string { s, _ := in[k].(string); return s }
+	info := subagentInfo{Type: str("subagent_type"), Description: str("description"), Prompt: str("prompt")}
+	if info.Type == "" {
+		info.Type = str("agent_type")
+	}
+	var meta struct {
+		Meta struct {
+			ClaudeCode struct {
+				ToolName string `json:"toolName"`
+			} `json:"claudeCode"`
+		} `json:"_meta"`
+	}
+	_ = json.Unmarshal(raw, &meta)
+	switch meta.Meta.ClaudeCode.ToolName {
+	case "Task", "Agent":
+		if info.Type == "" {
+			info.Type = "general-purpose"
+		}
+	}
+	if info.Type == "" {
+		switch strings.ToLower(b.Name) {
+		case "spawn_agent", "spawn_subagent", "subagent":
+			info.Type = "subagent"
+		}
+	}
+	if info.Description == "" {
+		info.Description = b.Name
+	}
+	return info, info.Type != ""
+}
+
+func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, m *store.Message) {
+	id := row.ID + ":" + b.ID
+	status := "running"
+	switch b.Status {
+	case acp.ToolCompleted:
+		status = "done"
+	case acp.ToolFailed:
+		status = "error"
+	}
+	var result string
+	if j, ok := h.stateResult(row.ID, b.ID); ok && j < len(m.Content) {
+		result = m.Content[j].Content
+	}
+	prev, err := h.db.Session(id)
+	isNew := errors.Is(err, store.ErrNotFound)
+	x, _ := h.db.UpdateSession(id, func(x *store.Session) {
+		x.Kind, x.Parent, x.Team, x.Role, x.Agent, x.Model, x.Dir = store.KindSubagent, row.ID, row.Team, "subagent", row.Agent, row.Model, row.Dir
+		x.Name, x.Title, x.ToolCall, x.Status, x.Origin = info.Type, info.Description, b.ID, status, "subagent"
+		if result != "" {
+			x.ReportSummary = firstLine(result, 400)
+		}
+	})
+	if isNew || prev.Status != x.Status {
+		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": info.Type, "title": info.Description, "status": status})
+	}
+}
+
+func (h *Hub) stateResult(session, tool string) (int, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := h.state[session]
+	if st == nil {
+		return 0, false
+	}
+	j, ok := st.results[tool]
+	return j, ok
+}
+
+func (h *Hub) diffDeliverable(row store.Session) {
+	if row.Dir == "" || !worktree.IsRepo(row.Dir) {
+		return
+	}
+	cps, err := worktree.Checkpoints(row.Dir, row.ID)
+	if err != nil || len(cps) == 0 {
+		return
+	}
+	diff, err := worktree.Diff(row.Dir, row.ID, cps[0].N)
+	if err != nil || strings.TrimSpace(diff) == "" {
+		return
+	}
+	a, err := h.m.SaveAttachment([]byte(diff), "text/x-diff")
+	if err != nil {
+		return
+	}
+	title := "Changes"
+	if row.Name != "" {
+		title = "Changes by " + row.Name
+	}
+	h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, URL: "diff://" + row.ID, Title: title, Kind: "diff"},
+		store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: "auto"})
+}
+
+func firstLine(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max]) + "…"
+	}
+	return s
+}

@@ -1,0 +1,521 @@
+package team
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+	"paddock/internal/worktree"
+)
+
+// Conversation operations (docs/CONCEPTS.md §5). All of them rest on the
+// conversation tree in the store and agentd's file checkpoints.
+
+// ForkRequest branches a session at a message.
+type ForkRequest struct {
+	// Message to fork at; default the session's head. Forking at a user
+	// message re-asks it (history before it, files before its turn);
+	// forking at an assistant message continues after it.
+	Message string `json:"message,omitempty"`
+	Agent   string `json:"agent,omitempty"` // default the same agent
+	Model   string `json:"model,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	// Prompt is the new branch's first instruction.
+	Prompt string `json:"prompt,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Role   string `json:"role,omitempty"`
+}
+
+// OpResult is what an operation started.
+type OpResult struct {
+	Session  string   `json:"session,omitempty"`
+	Sessions []string `json:"sessions,omitempty"`
+	Branch   string   `json:"branch,omitempty"`
+	Worktree string   `json:"worktree,omitempty"`
+	Head     string   `json:"head,omitempty"`
+	Restored int      `json:"restored,omitempty"`
+	Backup   int      `json:"backup,omitempty"`
+	Mode     string   `json:"mode,omitempty"`
+	Note     string   `json:"note,omitempty"`
+}
+
+func (h *Hub) source(id string) (store.Session, agentd.Meta, error) {
+	meta, err := h.m.Session(id)
+	if err != nil {
+		return store.Session{}, meta, err
+	}
+	h.Flush()
+	return h.ensureRow(id), meta, nil
+}
+
+// nextUser finds the user message that follows msg on the session's
+// current branch (its checkpoint holds the files after msg's turn).
+func (h *Hub) nextUser(session string, msg store.Message) (store.Message, bool) {
+	hist, err := h.db.History(session)
+	if err != nil {
+		return store.Message{}, false
+	}
+	after := false
+	for _, m := range hist {
+		if after && m.Role == "user" {
+			return m, true
+		}
+		if m.ID == msg.ID {
+			after = true
+		}
+	}
+	return store.Message{}, false
+}
+
+// Fork starts a new session from a point of another: the history up to
+// the message (handed over as context), the files as they were there (a
+// new worktree from that checkpoint), possibly another agent or model.
+func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, error) {
+	src, meta, err := h.source(id)
+	if err != nil {
+		return OpResult{}, err
+	}
+	at := r.Message
+	if at == "" {
+		at = src.Head
+	}
+	var history []store.Message
+	var base string
+	prompt := r.Prompt
+	var forkedFrom string
+	if at != "" {
+		msg, err := h.db.Message(at)
+		if err != nil {
+			return OpResult{}, err
+		}
+		if msg.Session != id {
+			return OpResult{}, fmt.Errorf("message %s is not in session %s", at, id)
+		}
+		forkedFrom = msg.ID
+		cpN := 0
+		if msg.Role == "user" {
+			cpN = msg.Checkpoint
+			if msg.Parent != "" {
+				history, _ = h.db.Chain(msg.Parent)
+			}
+			if prompt == "" {
+				prompt = msg.Text()
+			}
+		} else {
+			history, _ = h.db.Chain(msg.ID)
+			if next, ok := h.nextUser(id, msg); ok {
+				cpN = next.Checkpoint
+			}
+		}
+		if worktree.IsRepo(meta.Dir) {
+			if cpN > 0 {
+				cp, err := worktree.Get(meta.Dir, id, cpN)
+				if err != nil {
+					return OpResult{}, err
+				}
+				base = cp.Commit
+			} else if cp, err := h.snapshot(src, "fork"); err == nil {
+				base = cp.Commit
+			}
+		}
+	}
+	agent := firstNonEmpty(r.Agent, meta.Agent)
+	model := r.Model
+	if model == "" && agent == meta.Agent {
+		model = meta.Model
+	}
+	dir := firstNonEmpty(meta.Repo, meta.Dir)
+	var prefix, copyFrom string
+	if len(history) > 0 {
+		copyFrom = history[len(history)-1].ID
+		prefix = "[Paddock fork] This conversation is a branch of an earlier one (" + describe(src) + "). Its history up to the branch point, for context:\n\n" +
+			Transcript(history, 60000) + "\n\n[End of earlier conversation. Your working directory holds the files as they were at that point.]"
+	}
+	if prompt == "" {
+		prompt = "(This is a forked conversation. Acknowledge briefly and wait for the next instruction.)"
+	}
+	team, parent := src.Team, src.ID
+	name := ""
+	if team != "" {
+		name = h.uniqueName(team, firstNonEmpty(r.Name, src.Name+"-fork", "fork"))
+	}
+	row, nm, err := h.spawn(ctx, spawnReq{
+		create: agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: worktree.IsRepo(dir), Base: base, Model: model,
+			Mode: firstNonEmpty(r.Mode, meta.Mode), Gateway: meta.Gateway, AutoApprove: meta.AutoApprove,
+			Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"},
+		row:      store.Session{Team: team, Parent: parent, Role: firstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom},
+		prefix:   prefix,
+		prompt:   prompt,
+		copyFrom: copyFrom,
+		strip:    agent != meta.Agent,
+	})
+	if err != nil {
+		return OpResult{}, err
+	}
+	return OpResult{Session: row.ID, Branch: nm.Branch, Worktree: nm.Worktree, Head: forkedFrom}, nil
+}
+
+func describe(x store.Session) string {
+	s := x.Agent
+	if x.Model != "" {
+		s += " / " + x.Model
+	}
+	if x.Name != "" {
+		s = x.Name + ", " + s
+	}
+	return s
+}
+
+// SplitRequest hands parts of the remaining work to new agents.
+type SplitRequest struct {
+	Items []string `json:"items"`
+	Agent string   `json:"agent,omitempty"`
+	Model string   `json:"model,omitempty"`
+	// Agents optionally picks an agent per item (same order).
+	Agents []MemberSpec `json:"agents,omitempty"`
+}
+
+// Split forks the session once per item, telling each fork it owns that
+// item; the session becomes the lead of a team with the forks as workers.
+func (h *Hub) Split(ctx context.Context, id string, r SplitRequest) (OpResult, error) {
+	if len(r.Items) == 0 {
+		return OpResult{}, errors.New("give the items to split off")
+	}
+	src, _, err := h.source(id)
+	if err != nil {
+		return OpResult{}, err
+	}
+	src = h.ensureTeam(src)
+	var out OpResult
+	var names []string
+	for i, item := range r.Items {
+		spec := MemberSpec{Agent: r.Agent, Model: r.Model}
+		if i < len(r.Agents) {
+			spec = r.Agents[i]
+		}
+		res, err := h.Fork(ctx, id, ForkRequest{Agent: spec.Agent, Model: spec.Model, Name: firstNonEmpty(spec.Name, fmt.Sprintf("part-%d", i+1)), Role: "worker",
+			Prompt: fmt.Sprintf("The work was split between several agents. You are responsible only for this part:\n\n%s\n\nUse the `paddock` tools to coordinate with %q (the lead) and report(status=\"done\", summary) when your part is finished.", item, src.Name)})
+		if err != nil {
+			return out, err
+		}
+		_, _ = h.db.UpdateSession(res.Session, func(x *store.Session) { x.Origin = "split" })
+		out.Sessions = append(out.Sessions, res.Session)
+		names = append(names, fmt.Sprintf("%s: %s", h.nameOf(res.Session), item))
+	}
+	h.addPrefix(id, "[Paddock] The remaining work was split off to teammates who report back to you:\n- "+strings.Join(names, "\n- "))
+	h.teamEvent(src.Team, "split", map[string]any{"session": id, "sessions": out.Sessions, "items": r.Items})
+	return out, nil
+}
+
+// HandoffRequest moves a conversation to another agent or model.
+type HandoffRequest struct {
+	Agent string `json:"agent"`
+	Model string `json:"model,omitempty"`
+	Mode  string `json:"mode,omitempty"`
+	// How: "full" (default; native session/load when it is the same
+	// agent, else the history as context), or "summary" (a cheap model
+	// writes a handoff note through the gateway).
+	How  string `json:"how,omitempty"`
+	Note string `json:"note,omitempty"` // first instruction for the new agent
+}
+
+// Handoff stops the session and continues its work in a new session of
+// another agent or model, in the same directory.
+func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResult, error) {
+	src, meta, err := h.source(id)
+	if err != nil {
+		return OpResult{}, err
+	}
+	agent := firstNonEmpty(r.Agent, meta.Agent)
+	how := firstNonEmpty(r.How, "full")
+	if how != "full" && how != "summary" {
+		return OpResult{}, fmt.Errorf("how must be full or summary")
+	}
+	h.mu.Lock()
+	canLoad := h.caps[id]
+	h.mu.Unlock()
+	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: r.Model, Mode: firstNonEmpty(r.Mode, meta.Mode),
+		Gateway: meta.Gateway, AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
+	var prefix string
+	prompt := r.Note
+	mode := how
+	hist, _ := h.db.History(id)
+	switch {
+	case how == "full" && agent == meta.Agent && canLoad && meta.ACPSession != "":
+		create.LoadSession = meta.ACPSession
+		mode = "load"
+	case how == "summary":
+		sum, err := h.summarize(ctx, src, hist)
+		if err != nil {
+			return OpResult{}, fmt.Errorf("summary handoff: %w", err)
+		}
+		prefix = "[Paddock handoff] You are taking over work another agent (" + describe(src) + ") started in this working directory. Its handoff note:\n\n" + sum
+	default:
+		if len(hist) > 0 {
+			prefix = "[Paddock handoff] You are taking over a conversation another agent (" + describe(src) + ") had in this working directory. The conversation so far:\n\n" +
+				Transcript(hist, 80000) + "\n\n[End of handed-over conversation.]"
+		}
+		mode = "history"
+	}
+	if prompt == "" && prefix != "" {
+		prompt = "Continue the work from where it was left off."
+	}
+	// The old agent must let go of the directory (and of its ACP session
+	// when the new one loads it).
+	if s, err := h.m.Session(id); err == nil && s.Status != agentd.StatusStopped && s.Status != agentd.StatusExited && s.Status != agentd.StatusError {
+		_ = h.m.Stop(ctx, id)
+	}
+	copyFrom := ""
+	if src.Head != "" {
+		copyFrom = src.Head
+	}
+	row, nm, err := h.spawn(ctx, spawnReq{
+		create:   create,
+		row:      store.Session{Team: src.Team, Parent: src.ID, Role: src.Role, Name: src.Name, Origin: "handoff"},
+		prefix:   prefix,
+		prompt:   prompt,
+		copyFrom: copyFrom,
+		strip:    agent != meta.Agent,
+	})
+	if err != nil {
+		return OpResult{}, err
+	}
+	_, _ = h.db.UpdateSession(id, func(x *store.Session) { x.Status = "handed_off" })
+	if src.Team != "" {
+		_, _ = h.db.UpdateTeam(src.Team, func(t *store.Team) {
+			if t.Lead == id {
+				t.Lead = row.ID
+			}
+		})
+		h.teamEvent(src.Team, "handoff", map[string]string{"from": id, "to": row.ID, "mode": mode})
+	}
+	return OpResult{Session: row.ID, Mode: mode, Worktree: nm.Worktree, Branch: nm.Branch}, nil
+}
+
+// RewindRequest moves a session back to a message.
+type RewindRequest struct {
+	// Message to go back to. A user message is undone too (the files go
+	// back to before its turn); an assistant message is kept (the files go
+	// back to the end of its turn).
+	Message string `json:"message"`
+}
+
+// Rewind restores the files to a point of the conversation and moves the
+// session's tree pointer there; the undone branch stays in the tree. The
+// agent is told to disregard the undone turns with its next prompt.
+func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult, error) {
+	src, meta, err := h.source(id)
+	if err != nil {
+		return OpResult{}, err
+	}
+	msg, err := h.db.Message(r.Message)
+	if err != nil {
+		return OpResult{}, err
+	}
+	if msg.Session != id {
+		return OpResult{}, fmt.Errorf("message %s is not in session %s", r.Message, id)
+	}
+	head, cpN := msg.ID, 0
+	var undone []store.Message
+	if msg.Role == "user" {
+		head, cpN = msg.Parent, msg.Checkpoint
+		undone = append(undone, msg)
+	} else if next, ok := h.nextUser(id, msg); ok {
+		cpN = next.Checkpoint
+	}
+	hist, _ := h.db.History(id)
+	after := false
+	for _, m := range hist {
+		if after && m.Role == "user" {
+			undone = append(undone, m)
+		}
+		if m.ID == msg.ID {
+			after = true
+		}
+	}
+	if len(undone) == 0 && msg.Role != "user" {
+		return OpResult{Head: src.Head, Note: "nothing after this message to rewind"}, nil
+	}
+	out := OpResult{Head: head}
+	if cpN > 0 && worktree.IsRepo(meta.Dir) {
+		backup, err := h.m.Restore(id, cpN)
+		if err != nil {
+			return OpResult{}, err
+		}
+		out.Restored, out.Backup = cpN, backup.N
+	} else {
+		out.Note = "no checkpoint for that point; files unchanged"
+	}
+	if err := h.db.SetHead(id, head); err != nil {
+		return OpResult{}, err
+	}
+	var lines []string
+	for _, u := range undone {
+		lines = append(lines, "- "+firstLine(u.Text(), 120))
+	}
+	note := "[Paddock rewind] The person rewound this conversation: disregard the turns that followed these requests, which were undone"
+	if out.Restored > 0 {
+		note += " (the files are back to how they were before them)"
+	}
+	note += ":\n" + strings.Join(lines, "\n")
+	h.addPrefix(id, note)
+	h.teamEvent(src.Team, "rewind", map[string]any{"session": id, "head": head, "restored": out.Restored})
+	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": fmt.Sprintf("rewound to %s", firstNonEmpty(head, "the start"))})
+	return out, nil
+}
+
+// MergeRequest asks a lead agent to merge sessions' work.
+type MergeRequest struct {
+	Sessions []string `json:"sessions"`
+	// Into is the session that does the merge (on its branch); default
+	// the team's lead, else a new session of Agent on a new worktree.
+	Into  string `json:"into,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	Model string `json:"model,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+// Merge checkpoints each session's files and hands the commits to a lead
+// agent with instructions to compare and merge them into its branch.
+func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
+	if len(r.Sessions) < 1 {
+		return OpResult{}, errors.New("give the sessions to merge")
+	}
+	h.Flush()
+	var b strings.Builder
+	b.WriteString("[Paddock merge] Merge the work of these branches into your current branch:\n")
+	var team, dir, agent string
+	for _, id := range r.Sessions {
+		meta, err := h.m.Session(id)
+		if err != nil {
+			return OpResult{}, err
+		}
+		x := h.ensureRow(id)
+		if !worktree.IsRepo(meta.Dir) {
+			return OpResult{}, fmt.Errorf("session %s is not in a git repository", id)
+		}
+		cp, err := h.snapshot(x, "merge")
+		if err != nil {
+			return OpResult{}, err
+		}
+		fmt.Fprintf(&b, "- %s (%s): commit %s", firstNonEmpty(x.Name, id), describe(x), cp.Commit)
+		if meta.Branch != "" {
+			fmt.Fprintf(&b, " — a snapshot of branch %s including uncommitted work", meta.Branch)
+		}
+		if x.ReportSummary != "" {
+			fmt.Fprintf(&b, "\n  their report: %s", x.ReportSummary)
+		}
+		b.WriteString("\n")
+		team = firstNonEmpty(team, x.Team)
+		dir = firstNonEmpty(dir, meta.Repo, meta.Dir)
+		agent = firstNonEmpty(agent, meta.Agent)
+	}
+	b.WriteString("Compare the changes (e.g. `git diff HEAD...<commit>`), merge them (`git merge --no-ff <commit>` or cherry-pick the parts you want), resolve conflicts sensibly and make sure it builds and the tests pass. If a conflict needs a human decision, ask \"you\" with the paddock send_message tool. Finish with report(status=\"done\", summary) describing what you merged.")
+	if r.Note != "" {
+		b.WriteString("\n\n" + r.Note)
+	}
+	into := r.Into
+	if into == "" && team != "" {
+		if t, err := h.db.Team(team); err == nil {
+			into = t.Lead
+			for _, id := range r.Sessions {
+				if id == into {
+					into = "" // a session does not merge itself into itself
+				}
+			}
+		}
+	}
+	if into != "" {
+		if err := h.m.Prompt(ctx, into, agentd.PromptRequest{Text: b.String()}); err != nil {
+			return OpResult{}, err
+		}
+		h.teamEvent(team, "merge", map[string]any{"into": into, "sessions": r.Sessions})
+		return OpResult{Session: into}, nil
+	}
+	row, nm, err := h.spawn(ctx, spawnReq{
+		create: agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model,
+			Gateway: h.settings(team).Gateway, AutoApprove: h.settings(team).AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")},
+		row:    store.Session{Team: team, Role: "merger", Name: h.uniqueName(team, "merger"), Origin: "merge"},
+		prompt: b.String(),
+	})
+	if err != nil {
+		return OpResult{}, err
+	}
+	h.teamEvent(team, "merge", map[string]any{"into": row.ID, "sessions": r.Sessions})
+	return OpResult{Session: row.ID, Branch: nm.Branch, Worktree: nm.Worktree}, nil
+}
+
+// Transcript renders history as plain text another agent can read:
+// vendor-bound reasoning stripped, tool calls summarized, oldest turns
+// dropped first when it is longer than max characters.
+func Transcript(msgs []store.Message, max int) string {
+	var parts []string
+	for _, m := range msgs {
+		var b strings.Builder
+		who := "User"
+		if m.Role == "assistant" {
+			who = "Assistant"
+			if m.Agent != "" {
+				who += " (" + m.Agent
+				if m.Model != "" {
+					who += " / " + m.Model
+				}
+				who += ")"
+			}
+		}
+		fmt.Fprintf(&b, "### %s\n", who)
+		for _, c := range store.StripVendor(m.Content) {
+			switch c.Type {
+			case "text":
+				b.WriteString(strings.TrimSpace(c.Text) + "\n")
+			case "thinking":
+				// Readable reasoning stays out of the transcript: it is long
+				// and the receiving model does its own.
+			case "tool_use":
+				fmt.Fprintf(&b, "[tool: %s", c.Name)
+				if c.Status != "" {
+					b.WriteString(" — " + c.Status)
+				}
+				if len(c.Paths) > 0 {
+					b.WriteString(" — " + strings.Join(c.Paths, ", "))
+				}
+				b.WriteString("]\n")
+			case "tool_result":
+				if t := strings.TrimSpace(c.Content); t != "" {
+					if len(t) > 1500 {
+						t = t[:1500] + "…"
+					}
+					fmt.Fprintf(&b, "[result: %s]\n", t)
+				}
+			case "image":
+				b.WriteString("[image]\n")
+			case "resource":
+				fmt.Fprintf(&b, "[file: %s]\n", c.Name)
+			}
+		}
+		parts = append(parts, b.String())
+	}
+	out := strings.Join(parts, "\n")
+	for len(out) > max && len(parts) > 1 {
+		parts = parts[1:]
+		out = "[…earlier turns omitted…]\n\n" + strings.Join(parts, "\n")
+	}
+	if len(out) > max {
+		out = "…" + out[len(out)-max:]
+	}
+	return out
+}
+
+func (h *Hub) summarize(ctx context.Context, src store.Session, hist []store.Message) (string, error) {
+	if len(hist) == 0 {
+		return "", errors.New("no conversation to summarize")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	sys := "You write handoff notes between AI coding agents. Be concrete and brief. Sections: Goal; Done so far; Not done yet / next steps; Files changed; Open questions. Do not invent anything that is not in the conversation."
+	return h.complete(ctx, h.model("cheap"), sys, "Write the handoff note for this conversation:\n\n"+Transcript(hist, 120000), nil)
+}

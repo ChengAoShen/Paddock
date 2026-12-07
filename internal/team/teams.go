@@ -1,0 +1,607 @@
+package team
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"paddock/internal/agentd"
+	"paddock/internal/mcpbus"
+	"paddock/internal/store"
+	"paddock/internal/worktree"
+)
+
+// Team templates.
+const (
+	TemplateSingle   = "single"       // one agent
+	TemplateLead     = "lead_workers" // a lead that delegates to workers
+	TemplateVersions = "versions"     // N agents each do a version, the lead picks
+)
+
+// MemberSpec picks an agent program and model for a team member.
+type MemberSpec struct {
+	Agent string `json:"agent"`
+	Model string `json:"model,omitempty"`
+	Mode  string `json:"mode,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Role  string `json:"role,omitempty"`
+}
+
+// Settings are a team's defaults, kept with the team.
+type Settings struct {
+	Gateway     bool         `json:"gateway,omitempty"`
+	AutoApprove bool         `json:"auto_approve,omitempty"`
+	Mode        string       `json:"mode,omitempty"`
+	Roster      []MemberSpec `json:"roster,omitempty"` // suggested workers for delegate
+}
+
+// CreateTeamRequest starts a team for a task.
+type CreateTeamRequest struct {
+	Title       string `json:"title"`
+	Description string `json:"description"` // the task, as told to the lead
+	Dir         string `json:"dir"`
+	// Template is single, lead_workers or versions.
+	Template string       `json:"template"`
+	Lead     MemberSpec   `json:"lead"`
+	Workers  []MemberSpec `json:"workers,omitempty"`
+	// Worktree gives the lead its own worktree (default true in a repo).
+	Worktree    *bool `json:"worktree,omitempty"`
+	Gateway     bool  `json:"gateway,omitempty"`
+	AutoApprove bool  `json:"auto_approve,omitempty"`
+}
+
+// TeamStatus is a team as the board shows it.
+type TeamStatus struct {
+	store.Team
+	TaskInfo     *store.Task   `json:"task_info,omitempty"`
+	State        string        `json:"state"` // working, waiting, attention, done, idle
+	Members      []MemberState `json:"members"`
+	Messages     int           `json:"messages"`
+	UnreadForYou int           `json:"unread_for_you"`
+	Deliverables int           `json:"deliverables"`
+	Approvals    int           `json:"approvals"`
+}
+
+// MemberState is one member on the board.
+type MemberState struct {
+	store.Session
+	Live      string      `json:"live_status"`
+	Approvals int         `json:"approvals,omitempty"`
+	Usage     store.Usage `json:"usage"`
+	Subagents int         `json:"subagents,omitempty"`
+}
+
+func (h *Hub) settings(team string) Settings {
+	var s Settings
+	if t, err := h.db.Team(team); err == nil {
+		_ = json.Unmarshal(t.Settings, &s)
+	}
+	return s
+}
+
+// ensureTeam puts a session that is in no team into a new single-agent
+// team as its lead (so it can delegate and message).
+func (h *Hub) ensureTeam(me store.Session) store.Session {
+	if me.Team != "" {
+		return me
+	}
+	meta, _ := h.m.Session(me.ID)
+	task, _ := h.db.CreateTask(store.Task{Title: firstNonEmpty(me.Title, "Task of "+me.ID), Branch: me.Branch, Status: "open"})
+	if me.Repo != "" {
+		if p, err := h.db.ProjectFor(me.Repo); err == nil {
+			task.Project = p.ID
+		}
+	}
+	set, _ := json.Marshal(Settings{Gateway: meta.Gateway, AutoApprove: meta.AutoApprove, Mode: meta.Mode})
+	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Template: TemplateSingle, Lead: me.ID, Settings: set})
+	if err != nil {
+		return me
+	}
+	me, _ = h.db.UpdateSession(me.ID, func(x *store.Session) {
+		x.Team, x.Role = t.ID, "lead"
+		if x.Name == "" {
+			x.Name = "lead"
+		}
+	})
+	h.teamEvent(t.ID, "member", me)
+	return me
+}
+
+func firstNonEmpty(xs ...string) string {
+	for _, x := range xs {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// uniqueName picks a member name not yet used in the team.
+func (h *Hub) uniqueName(team, want string) string {
+	want = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(want, " ", "-")))
+	if want == "" {
+		want = "agent"
+	}
+	if want == store.ToHuman || want == "*" {
+		want += "-agent"
+	}
+	taken := map[string]bool{}
+	if team != "" {
+		all, _ := h.db.TeamSessions(team)
+		for _, x := range all {
+			taken[strings.ToLower(x.Name)] = true
+		}
+	}
+	if !taken[want] {
+		return want
+	}
+	for i := 2; ; i++ {
+		n := fmt.Sprintf("%s-%d", want, i)
+		if !taken[n] {
+			return n
+		}
+	}
+}
+
+// spawn creates an agentd session and links it in the store before any
+// of its events are imported; then queues its first prompt (so context
+// set here is in place for it).
+type spawnReq struct {
+	create   agentd.CreateRequest
+	row      store.Session // team, parent, role, name, origin, forked_from
+	prefix   string        // context sent before the first prompt
+	prompt   string        // first prompt ("" for none)
+	copyFrom string        // message whose chain becomes the session's history
+	strip    bool          // strip vendor-bound reasoning from that history
+}
+
+func (h *Hub) spawn(ctx context.Context, r spawnReq) (store.Session, agentd.Meta, error) {
+	h.hold.Lock()
+	r.create.Prompt = nil
+	meta, err := h.m.Create(ctx, r.create)
+	if err != nil {
+		h.hold.Unlock()
+		return store.Session{}, meta, err
+	}
+	row, err := h.db.UpdateSession(meta.ID, func(x *store.Session) {
+		fromMeta(x, meta)
+		x.Team, x.Parent, x.Role, x.Name, x.Origin, x.ForkedFrom = r.row.Team, r.row.Parent, r.row.Role, r.row.Name, r.row.Origin, r.row.ForkedFrom
+		if r.row.Title != "" {
+			x.Title = r.row.Title
+		}
+		if x.Model == "" {
+			x.Model = r.create.Model
+		}
+	})
+	if err == nil && r.copyFrom != "" {
+		if _, err = h.db.CopyChain(r.copyFrom, meta.ID, r.strip); err == nil {
+			row, err = h.db.Session(meta.ID)
+		}
+	}
+	if r.prefix != "" {
+		h.addPrefix(meta.ID, r.prefix)
+	}
+	h.hold.Unlock()
+	if err != nil {
+		return row, meta, err
+	}
+	h.teamEvent(row.Team, "member", row)
+	if r.prompt != "" {
+		if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: r.prompt}); err != nil {
+			return row, meta, err
+		}
+	}
+	return row, meta, nil
+}
+
+// CreateTeam starts a team for a task from a template.
+func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus, error) {
+	if strings.TrimSpace(req.Description) == "" {
+		return TeamStatus{}, errors.New("describe the task")
+	}
+	if req.Lead.Agent == "" {
+		req.Lead.Agent = "claude"
+	}
+	if req.Template == "" {
+		req.Template = TemplateSingle
+		if len(req.Workers) > 0 {
+			req.Template = TemplateLead
+		}
+	}
+	switch req.Template {
+	case TemplateSingle, TemplateLead:
+	case TemplateVersions:
+		if len(req.Workers) < 2 {
+			return TeamStatus{}, errors.New("the versions template needs at least two workers")
+		}
+	default:
+		return TeamStatus{}, fmt.Errorf("unknown template %q (single, lead_workers, versions)", req.Template)
+	}
+	dir := req.Dir
+	if dir == "" {
+		dir = "."
+	}
+	repo, isRepo := "", false
+	if top, err := worktree.Root(dir); err == nil {
+		repo, isRepo = top, true
+	}
+	wt := isRepo
+	if req.Worktree != nil {
+		wt = *req.Worktree && isRepo
+	}
+	title := firstNonEmpty(req.Title, firstLine(req.Description, 80))
+	task := store.Task{Title: title, Description: req.Description}
+	if isRepo {
+		p, err := h.db.ProjectFor(repo)
+		if err != nil {
+			return TeamStatus{}, err
+		}
+		task.Project = p.ID
+	}
+	task, err := h.db.CreateTask(task)
+	if err != nil {
+		return TeamStatus{}, err
+	}
+	set := Settings{Gateway: req.Gateway, AutoApprove: req.AutoApprove, Mode: req.Lead.Mode, Roster: req.Workers}
+	sb, _ := json.Marshal(set)
+	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Name: title, Template: req.Template, Settings: sb})
+	if err != nil {
+		return TeamStatus{}, err
+	}
+	leadName := firstNonEmpty(req.Lead.Name, "lead")
+	if req.Template == TemplateSingle {
+		leadName = firstNonEmpty(req.Lead.Name, req.Lead.Agent)
+	}
+	lead, leadMeta, err := h.spawn(ctx, spawnReq{
+		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Model: req.Lead.Model, Mode: req.Lead.Mode,
+			Gateway: req.Gateway, AutoApprove: req.AutoApprove, Title: title},
+		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team"},
+	})
+	if err != nil {
+		return TeamStatus{}, err
+	}
+	_, _ = h.db.UpdateTeam(t.ID, func(x *store.Team) { x.Lead = lead.ID })
+	_ = h.db.UpdateTask(task.ID, "running", leadMeta.Branch)
+	h.teamEvent(t.ID, "team", map[string]string{"status": "active", "template": req.Template})
+
+	var prompt string
+	switch req.Template {
+	case TemplateSingle:
+		prompt = req.Description
+	case TemplateLead:
+		prompt = h.leadPrompt(lead, req) + "\n\n## Task\n\n" + req.Description
+	case TemplateVersions:
+		var vs []store.Session
+		for i, w := range req.Workers {
+			name := h.uniqueName(t.ID, firstNonEmpty(w.Name, w.Agent))
+			x, _, err := h.spawnWorker(ctx, lead, t.ID, w, name, firstNonEmpty(w.Role, fmt.Sprintf("version %d", i+1)), req.Description, "versions")
+			if err != nil {
+				return TeamStatus{}, fmt.Errorf("worker %s: %w", name, err)
+			}
+			vs = append(vs, x)
+		}
+		prompt = h.versionsLeadPrompt(lead, vs) + "\n\n## Task\n\n" + req.Description
+	}
+	if err := h.m.Prompt(ctx, lead.ID, agentd.PromptRequest{Text: prompt}); err != nil {
+		return TeamStatus{}, err
+	}
+	return h.TeamStatus(t.ID)
+}
+
+func (h *Hub) agentList() string {
+	var ids []string
+	for _, a := range h.m.Agents() {
+		if a.Installed {
+			ids = append(ids, a.ID)
+		}
+	}
+	return strings.Join(ids, ", ")
+}
+
+func (h *Hub) leadPrompt(lead store.Session, req CreateTeamRequest) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are %q, the lead of a Paddock agent team. Your teammates are AI coding agents, possibly from other vendors, each working in its own git worktree.\n", lead.Name)
+	b.WriteString("Use the `paddock` MCP tools:\n")
+	b.WriteString("- delegate(task, agent?, model?, name?, role?) hands a well-described sub-task to a new teammate (it starts in a worktree branched from your current files);\n")
+	b.WriteString("- send_message / read_inbox / wait_for_message to coordinate (\"you\" is the person supervising);\n")
+	b.WriteString("- list_teammates to see who is doing what; present to show finished files to the person.\n")
+	b.WriteString("Workers report back to you when they are done; you will also be prompted when messages arrive. Split the work, delegate the parts, then review and merge their branches into yours (git merge or cherry-pick). Finish with report(status=\"done\", summary).\n")
+	if len(req.Workers) > 0 {
+		b.WriteString("Suggested teammates (agent / model): ")
+		for i, w := range req.Workers {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(firstNonEmpty(w.Name, w.Role, w.Agent) + " = " + w.Agent)
+			if w.Model != "" {
+				b.WriteString(" / " + w.Model)
+			}
+		}
+		b.WriteString("\n")
+	}
+	if l := h.agentList(); l != "" {
+		fmt.Fprintf(&b, "Agent programs available on this machine: %s.\n", l)
+	}
+	return b.String()
+}
+
+func (h *Hub) versionsLeadPrompt(lead store.Session, vs []store.Session) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are %q, the lead of a Paddock agent team. %d agents are each doing their own version of the task below, independently, in their own git worktrees:\n", lead.Name, len(vs))
+	for _, v := range vs {
+		fmt.Fprintf(&b, "- %s (%s", v.Name, v.Agent)
+		if v.Model != "" {
+			b.WriteString(" / " + v.Model)
+		}
+		fmt.Fprintf(&b, "): branch %s, worktree %s\n", v.Branch, v.Worktree)
+	}
+	b.WriteString("Wait for their reports with the `paddock` wait_for_message tool (they report when done). Then compare the versions (e.g. `git diff HEAD...<branch>` and by reading their worktrees), pick the best one (or combine the best parts), merge it into your branch, and finish with report(status=\"done\", summary) explaining your choice. Do not do the task yourself before the versions arrive.")
+	return b.String()
+}
+
+func workerPrompt(me, lead store.Session, task string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are %q", me.Name)
+	if me.Role != "" {
+		fmt.Fprintf(&b, " (%s)", me.Role)
+	}
+	fmt.Fprintf(&b, " on a Paddock agent team; %q gave you the task below.", lead.Name)
+	if me.Branch != "" {
+		fmt.Fprintf(&b, " You work in your own git worktree on branch %s.", me.Branch)
+	}
+	b.WriteString(" Use the `paddock` MCP tools to coordinate: list_teammates, send_message (to a teammate's name, or \"you\" for the person supervising), read_inbox / wait_for_message.")
+	b.WriteString(" When you finish, commit your work on your branch if you can and call report(status=\"done\", summary=...) — that is how the lead learns you are done. If you are stuck, report(status=\"blocked\", ...).\n\n## Task\n\n")
+	b.WriteString(task)
+	return b.String()
+}
+
+// DelegateRequest is a delegate call (from an agent or the board).
+type DelegateRequest struct {
+	Task   string `json:"task"`
+	To     string `json:"to,omitempty"`
+	Agent  string `json:"agent,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Device string `json:"device,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Role   string `json:"role,omitempty"`
+}
+
+func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest) (mcpbus.Result, error) {
+	if strings.TrimSpace(r.Task) == "" {
+		return mcpbus.Errorf("describe the task"), nil
+	}
+	me = h.ensureTeam(me)
+	if r.To != "" {
+		recips, target, err := h.resolve(me, r.To)
+		if err != nil || target == store.ToHuman || target == store.ToAll {
+			if err == nil {
+				err = errors.New("delegate to one teammate")
+			}
+			return mcpbus.Errorf("%v", err), nil
+		}
+		if _, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: target, Kind: "task", Text: r.Task}, recips); err != nil {
+			return mcpbus.Result{}, err
+		}
+		return mcpbus.Text(fmt.Sprintf("Task sent to %s; they will report back to you.", h.nameOf(target))), nil
+	}
+	if r.Device != "" && r.Device != "local" && r.Device != "this" {
+		return mcpbus.Errorf("device %q is not connected (only this machine for now)", r.Device), nil
+	}
+	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Name: r.Name, Role: r.Role}
+	if spec.Agent == "" {
+		// The team's roster suggests one; else the same program as me.
+		for _, w := range h.settings(me.Team).Roster {
+			if r.Role != "" && strings.EqualFold(w.Role, r.Role) || r.Name != "" && strings.EqualFold(w.Name, r.Name) {
+				spec.Agent, spec.Model = w.Agent, firstNonEmpty(spec.Model, w.Model)
+			}
+		}
+		if spec.Agent == "" {
+			spec.Agent = me.Agent
+		}
+	}
+	if _, ok := findAgent(h.m.Agents(), spec.Agent); !ok {
+		return mcpbus.Errorf("unknown agent %q (available: %s)", spec.Agent, h.agentList()), nil
+	}
+	name := h.uniqueName(me.Team, firstNonEmpty(r.Name, r.Role, spec.Agent))
+	x, meta, err := h.spawnWorker(ctx, me, me.Team, spec, name, firstNonEmpty(r.Role, "worker"), r.Task, "delegate")
+	if err != nil {
+		return mcpbus.Errorf("could not start %s: %v", spec.Agent, err), nil
+	}
+	return jsonResult(map[string]any{"started": x.Name, "session": x.ID, "agent": x.Agent, "model": x.Model,
+		"branch": meta.Branch, "worktree": meta.Worktree,
+		"note": "It works on its own and reports back to you (you will be prompted, or use wait_for_message)."}), nil
+}
+
+func findAgent(list []agentd.Agent, id string) (agentd.Agent, bool) {
+	for _, a := range list {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return agentd.Agent{}, false
+}
+
+// spawnWorker starts a teammate for parent with task, in a worktree made
+// from parent's current files.
+func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string, spec MemberSpec, name, role, task, origin string) (store.Session, agentd.Meta, error) {
+	set := h.settings(team)
+	// Worktrees go under the main repository, not inside the parent's.
+	dir, wt, base := firstNonEmpty(parent.Repo, parent.Dir), false, ""
+	if dir != "" && worktree.IsRepo(dir) {
+		wt = true
+		if cp, err := h.snapshot(parent, "delegate to "+name); err == nil {
+			base = cp.Commit
+		}
+	}
+	if dir == "" {
+		return store.Session{}, agentd.Meta{}, errors.New("the delegating session has no directory")
+	}
+	row, meta, err := h.spawn(ctx, spawnReq{
+		create: agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model,
+			Mode: firstNonEmpty(spec.Mode, set.Mode), Gateway: set.Gateway, AutoApprove: set.AutoApprove,
+			Title: name + ": " + firstLine(task, 60)},
+		row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin},
+	})
+	if err != nil {
+		return row, meta, err
+	}
+	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: workerPrompt(row, parent, task)}); err != nil {
+		return row, meta, err
+	}
+	return row, meta, nil
+}
+
+// snapshot checkpoints a session's working tree now (announced like the
+// checkpoints agentd takes before turns).
+func (h *Hub) snapshot(x store.Session, msg string) (worktree.Checkpoint, error) {
+	cp, created, err := worktree.Snapshot(x.Dir, x.ID, msg)
+	if err == nil && created {
+		h.m.Publish(x.ID, agentd.EventCheckpoint, cp)
+	}
+	return cp, err
+}
+
+// TeamStatus describes a team for the board.
+func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
+	t, err := h.db.Team(id)
+	if err != nil {
+		return TeamStatus{}, fmt.Errorf("no team %s", id)
+	}
+	ts := TeamStatus{Team: t, Members: []MemberState{}}
+	if task, err := h.db.Task(t.Task); err == nil {
+		ts.TaskInfo = &task
+	}
+	approvals := map[string]int{}
+	for _, a := range h.m.Approvals() {
+		approvals[a.Session]++
+	}
+	all, _ := h.db.TeamSessions(id)
+	subs := map[string]int{}
+	for _, x := range all {
+		if x.Kind == store.KindSubagent {
+			subs[x.Parent]++
+		}
+	}
+	running, waiting, attention, done := 0, 0, 0, 0
+	for _, x := range all {
+		if x.Kind != store.KindAgent {
+			continue
+		}
+		ms := MemberState{Session: x, Live: h.liveStatus(x), Approvals: approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID]}
+		ts.Members = append(ts.Members, ms)
+		ts.Approvals += ms.Approvals
+		if x.Status == "handed_off" {
+			continue
+		}
+		switch {
+		case ms.Approvals > 0 || ms.Live == agentd.StatusWaiting:
+			waiting++
+		case ms.Live == agentd.StatusError || x.ReportStatus == "blocked" || x.ReportStatus == "failed":
+			attention++
+		case ms.Live == agentd.StatusRunning || ms.Live == agentd.StatusStarting:
+			running++
+		case x.ReportStatus == "done":
+			done++
+		}
+	}
+	switch {
+	case t.Status == "done":
+		ts.State = "done"
+	case waiting > 0:
+		ts.State = "waiting"
+	case attention > 0:
+		ts.State = "attention"
+	case running > 0:
+		ts.State = "working"
+	default:
+		ts.State = "idle"
+	}
+	if msgs, err := h.db.TeamMessages(id, 0); err == nil {
+		ts.Messages = len(msgs)
+	}
+	if in, err := h.db.Inbox(store.ToHuman, true); err == nil {
+		for _, m := range in {
+			if m.Team == id {
+				ts.UnreadForYou++
+			}
+		}
+	}
+	if ds, err := h.db.Deliverables(id, ""); err == nil {
+		ts.Deliverables = len(ds)
+	}
+	return ts, nil
+}
+
+// Node is one node of a team or session tree: lead → workers → sub-agents.
+type Node struct {
+	Session  string  `json:"session"`
+	Kind     string  `json:"kind"`
+	Role     string  `json:"role,omitempty"`
+	Name     string  `json:"name,omitempty"`
+	Agent    string  `json:"agent,omitempty"`
+	Model    string  `json:"model,omitempty"`
+	Status   string  `json:"status,omitempty"`
+	Title    string  `json:"title,omitempty"`
+	Branch   string  `json:"branch,omitempty"`
+	Origin   string  `json:"origin,omitempty"`
+	Report   string  `json:"report,omitempty"`
+	Summary  string  `json:"summary,omitempty"`
+	Children []*Node `json:"children"`
+}
+
+func (h *Hub) node(x store.Session) *Node {
+	return &Node{Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, Agent: x.Agent, Model: x.Model, Status: h.liveStatus(x),
+		Title: x.Title, Branch: x.Branch, Origin: x.Origin, Report: x.ReportStatus, Summary: x.ReportSummary, Children: []*Node{}}
+}
+
+// TeamTree is the team's hierarchy: roots (the lead, sessions without a
+// parent in the team) with their workers and sub-agents below.
+func (h *Hub) TeamTree(id string) ([]*Node, error) {
+	all, err := h.db.TeamSessions(id)
+	if err != nil {
+		return nil, err
+	}
+	nodes := map[string]*Node{}
+	for _, x := range all {
+		nodes[x.ID] = h.node(x)
+	}
+	roots := []*Node{}
+	for _, x := range all {
+		if p := nodes[x.Parent]; p != nil && x.Parent != x.ID {
+			p.Children = append(p.Children, nodes[x.ID])
+		} else {
+			roots = append(roots, nodes[x.ID])
+		}
+	}
+	return roots, nil
+}
+
+// SessionTree is a session with everything below it (workers it
+// delegated to, forks, sub-agents).
+func (h *Hub) SessionTree(id string) (*Node, error) {
+	x, err := h.db.Session(id)
+	if errors.Is(err, store.ErrNotFound) {
+		x = h.ensureRow(id)
+		if x.Agent == "" {
+			return nil, fmt.Errorf("no session %s", id)
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var build func(x store.Session) *Node
+	build = func(x store.Session) *Node {
+		n := h.node(x)
+		seen[x.ID] = true
+		kids, _ := h.db.Children(x.ID)
+		for _, k := range kids {
+			if !seen[k.ID] {
+				n.Children = append(n.Children, build(k))
+			}
+		}
+		return n
+	}
+	return build(x), nil
+}

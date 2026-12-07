@@ -1,0 +1,157 @@
+package team
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"mime"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"paddock/internal/acp"
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+)
+
+// deliverableKinds maps file extensions Paddock picks up by itself to
+// deliverable kinds.
+var deliverableKinds = map[string]string{
+	".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".webp": "image", ".svg": "image",
+	".pdf": "pdf", ".html": "html", ".htm": "html", ".md": "markdown",
+}
+
+func kindOf(path string) string {
+	if k, ok := deliverableKinds[strings.ToLower(filepath.Ext(path))]; ok {
+		return k
+	}
+	return "file"
+}
+
+func mimeOf(path string, data []byte) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".md", ".markdown":
+		return "text/markdown"
+	case ".svg":
+		return "image/svg+xml"
+	}
+	if t := mime.TypeByExtension(strings.ToLower(filepath.Ext(path))); t != "" {
+		if i := strings.IndexByte(t, ';'); i >= 0 {
+			t = t[:i]
+		}
+		return t
+	}
+	return ""
+}
+
+// detectDeliverables registers files a completed tool call produced
+// (screenshots, pages, PDFs, reports, images) and images in its output.
+func (h *Hub) detectDeliverables(row store.Session, b store.Block, images []acp.ContentBlock) {
+	for _, p := range b.Paths {
+		if _, ok := deliverableKinds[strings.ToLower(filepath.Ext(p))]; !ok {
+			continue
+		}
+		if !filepath.IsAbs(p) && row.Dir != "" {
+			p = filepath.Join(row.Dir, p)
+		}
+		if _, err := h.deliverFile(row, p, "", "auto"); err != nil {
+			h.log.Debug("deliverable", "path", p, "err", err)
+		}
+	}
+	for i, img := range images {
+		a, err := h.saveB64(img.Data, img.MimeType)
+		if err != nil {
+			continue
+		}
+		title := b.Name
+		if title == "" {
+			title = "Screenshot"
+		}
+		h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, URL: fmt.Sprintf("tool://%s/%s/%d", row.ID, b.ID, i), Title: title, Kind: "image"},
+			store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: "auto"})
+	}
+}
+
+// deliverFile stores a file's current content as a deliverable version.
+func (h *Hub) deliverFile(row store.Session, path, title, source string) (store.Deliverable, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return store.Deliverable{}, err
+	}
+	if fi.IsDir() {
+		return store.Deliverable{}, fmt.Errorf("%s is a directory", path)
+	}
+	if fi.Size() > agentd.MaxAttachment {
+		return store.Deliverable{}, fmt.Errorf("%s is too large (%d bytes)", path, fi.Size())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return store.Deliverable{}, err
+	}
+	a, err := h.m.SaveAttachment(data, mimeOf(path, data))
+	if err != nil {
+		return store.Deliverable{}, err
+	}
+	_ = h.db.PutAttachment(store.Attachment{Hash: a.Hash, Mime: a.Mime, Size: a.Size})
+	return h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, Path: path, Title: title, Kind: kindOf(path)},
+		store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: source}), nil
+}
+
+// deliver records a deliverable version and announces new ones.
+func (h *Hub) deliver(d store.Deliverable, v store.Version) store.Deliverable {
+	out, added, err := h.db.AddDeliverable(d, v)
+	if err != nil {
+		h.log.Warn("deliverable", "err", err)
+		return out
+	}
+	if added {
+		h.teamEvent(out.Team, "deliverable", out)
+		h.m.Publish(out.Session, "deliverable", out)
+	}
+	return out
+}
+
+func (h *Hub) saveB64(data, mimeType string) (agentd.Attachment, error) {
+	if data == "" {
+		return agentd.Attachment{}, errors.New("no data")
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return agentd.Attachment{}, err
+	}
+	a, err := h.m.SaveAttachment(raw, mimeType)
+	if err == nil {
+		_ = h.db.PutAttachment(store.Attachment{Hash: a.Hash, Mime: a.Mime, Size: a.Size})
+	}
+	return a, err
+}
+
+// DeliverableContent returns a deliverable version's bytes (version 0
+// means the latest).
+func (h *Hub) DeliverableContent(id string, version int) (store.Version, []byte, error) {
+	d, err := h.db.Deliverable(id)
+	if err != nil {
+		return store.Version{}, nil, err
+	}
+	for _, v := range d.Versions {
+		if (version == 0 || v.N == version) && v.Hash != "" {
+			a, data, err := h.m.Attachment(v.Hash)
+			if err != nil {
+				return v, nil, err
+			}
+			if v.Mime == "" {
+				v.Mime = a.Mime
+			}
+			return v, data, nil
+		}
+	}
+	return store.Version{}, nil, fmt.Errorf("deliverable %s has no stored content for version %d", id, version)
+}
+
+func (h *Hub) deliverableURL(id string) string {
+	base, err := h.baseURL()
+	if err != nil {
+		base = "http://" + agentd.DefaultListen
+	}
+	return base + "/v1/deliverables/" + id + "/content"
+}

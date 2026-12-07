@@ -18,6 +18,10 @@
 //	outside  try to write outside the session directory and report the error
 //	wait     ask permission and block until the turn is cancelled
 //	anything else: echo the prompt (and any image's mime type)
+//
+// A prompt with a line "mcp [steps...]" runs that script instead (see
+// mcp.go): calls to the session's MCP servers (the team bus), file writes
+// and sub-agent tool calls, each reported as a tool call.
 package acptest
 
 import (
@@ -51,12 +55,14 @@ type agent struct {
 	mu      sync.Mutex
 	cwd     map[string]string
 	cancels map[string]context.CancelFunc
+	mcp     map[string][]acp.McpServer
+	clients map[string]*mcpClient
 	n       int
 }
 
 // Main runs the fake agent on stdin/stdout until stdin closes.
 func Main() {
-	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}}
+	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}}
 	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
 	<-a.conn.Done()
 }
@@ -103,6 +109,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			id = fmt.Sprintf("fake-%d", a.n)
 		}
 		a.cwd[id] = req.Cwd
+		a.mcp[id] = req.McpServers
 		a.mu.Unlock()
 		if method == "session/load" {
 			a.update(id, map[string]any{"sessionUpdate": "user_message_chunk", "content": acp.TextBlock("earlier prompt")})
@@ -161,6 +168,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 	for _, b := range req.Prompt {
 		switch b.Type {
 		case acp.BlockText:
+			if text != "" {
+				text += "\n"
+			}
 			text += b.Text
 		case acp.BlockImage:
 			images = append(images, b.MimeType)
@@ -171,6 +181,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		case acp.BlockResourceLink:
 			text += " [link " + b.URI + "]"
 		}
+	}
+	if script, ok := findScript(text); ok {
+		return a.runScript(ctx, sid, cwd, script)
 	}
 	word, _, _ := strings.Cut(strings.TrimSpace(text), " ")
 	done := func() (any, error) { return acp.PromptResponse{StopReason: acp.StopEndTurn}, nil }

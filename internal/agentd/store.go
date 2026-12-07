@@ -32,6 +32,7 @@ const (
 	EventCheckpoint = "checkpoint" // a checkpoint was taken or restored
 	EventError      = "error"      // something failed: {message}
 	EventNotice     = "notice"     // informational: {message}
+	EventBus        = "bus"        // a team bus message to or from the session (internal/team)
 )
 
 // Session statuses.

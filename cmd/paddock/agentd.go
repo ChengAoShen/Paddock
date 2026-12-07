@@ -27,6 +27,7 @@ import (
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
 	"paddock/internal/config"
+	"paddock/internal/team"
 )
 
 func init() {
@@ -43,11 +44,24 @@ func manager(cfg *config.Config, log *slog.Logger) *agentd.Manager {
 	return m
 }
 
+// teamManager is a Manager with the team layer (store, `paddock` MCP bus,
+// teams, conversation operations) attached. apiURL is where its API is
+// served ("" when only in-process: the team layer serves one itself).
+func teamManager(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.Manager, func()) {
+	m := manager(cfg, log)
+	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: apiURL, Gateway: "http://" + cfg.Listen, Log: log})
+	if err != nil {
+		log.Warn("team layer unavailable", "err", err)
+		return m, m.Close
+	}
+	return m, func() { m.Close(); h.Close() }
+}
+
 func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
 	fs := flag.NewFlagSet("agentd", flag.ExitOnError)
 	listen := fs.String("listen", agentd.DefaultListen, "address to serve on (keep it on loopback)")
 	_ = fs.Parse(args)
-	m := manager(cfg, log)
+	m, closeAll := teamManager(cfg, log, "http://"+*listen)
 	for _, a := range m.Agents() {
 		log.Info("agent", "id", a.ID, "command", a.Command, "installed", a.Installed)
 	}
@@ -62,9 +76,10 @@ func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
 	}()
 	log.Info("agentd listening", "addr", "http://"+*listen, "home", config.Home())
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		closeAll()
 		fatal("%v", err)
 	}
-	m.Close()
+	closeAll()
 }
 
 type multiFlag []string
@@ -100,9 +115,10 @@ func runSession(cfg *config.Config, log *slog.Logger, args []string) {
 	if !*local && remote.Ping(context.Background()) {
 		b = remote
 	} else {
-		m = manager(cfg, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+		var closeAll func()
+		m, closeAll = teamManager(cfg, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})), "")
 		b = m
-		defer m.Close()
+		defer closeAll()
 	}
 	if *list {
 		var agents []agentd.Agent

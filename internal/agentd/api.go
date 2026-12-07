@@ -129,6 +129,9 @@ func (m *Manager) Handler() http.Handler {
 		w.Header().Set("Content-Type", a.Mime)
 		_, _ = w.Write(data)
 	})
+	if x := m.extension(); x != nil {
+		x.Routes(mux)
+	}
 	return localOnly(mux)
 }
 

@@ -37,9 +37,12 @@ type PromptRequest struct {
 
 // PromptRecord is how a prompt is logged: images by attachment hash.
 type PromptRecord struct {
-	Text   string       `json:"text"`
-	Images []Attachment `json:"images,omitempty"`
-	Files  []string     `json:"files,omitempty"`
+	Text string `json:"text"`
+	// Context is text Paddock sent before the prompt (an extension's
+	// PromptPrefix: unread team messages, a rewind note).
+	Context string       `json:"context,omitempty"`
+	Images  []Attachment `json:"images,omitempty"`
+	Files   []string     `json:"files,omitempty"`
 }
 
 // Approval is a pending permission request any client may answer.
@@ -120,6 +123,9 @@ func (s *Session) publishLocked(kind string, raw json.RawMessage) {
 		if _, err := s.log.Write(append(b, '\n')); err != nil {
 			s.m.log.Warn("session log write failed", "session", s.meta.ID, "err", err)
 		}
+	}
+	if x := s.m.extension(); x != nil {
+		x.Event(e)
 	}
 	for ch := range s.subs {
 		select {
@@ -250,7 +256,7 @@ func (s *Session) start(resume bool) {
 	}
 	if resume && meta.ACPSession != "" && client.CanLoad() {
 		s.loading.Store(true)
-		_, err = client.LoadSession(ctx, acp.LoadSessionRequest{SessionID: meta.ACPSession, Cwd: meta.Dir})
+		_, err = client.LoadSession(ctx, acp.LoadSessionRequest{SessionID: meta.ACPSession, Cwd: meta.Dir, McpServers: s.m.mcpServers(meta)})
 		s.loading.Store(false)
 		if err != nil {
 			s.publish(EventNotice, map[string]string{"message": "could not reload the agent's session, starting a new one: " + err.Error()})
@@ -300,7 +306,7 @@ func (s *Session) start(resume bool) {
 
 // newACPSession opens a session, signing in first if the agent asks.
 func (s *Session) newACPSession(ctx context.Context, c *acp.Client, info *acp.InitializeResponse, dir string) (*acp.NewSessionResponse, error) {
-	req := acp.NewSessionRequest{Cwd: dir, McpServers: s.m.mcpServers(s.Meta().ID)}
+	req := acp.NewSessionRequest{Cwd: dir, McpServers: s.m.mcpServers(s.Meta())}
 	res, err := c.NewSession(ctx, req)
 	if !acp.IsCode(err, acp.CodeAuthRequired) {
 		return res, err
@@ -457,6 +463,12 @@ func (s *Session) turn(p PromptRecord) {
 	if err != nil {
 		s.publish(EventError, map[string]string{"message": err.Error()})
 		return
+	}
+	if x := s.m.extension(); x != nil {
+		if pre := x.PromptPrefix(meta.ID); pre != "" {
+			p.Context = pre
+			blocks = append([]acp.ContentBlock{acp.TextBlock(pre)}, blocks...)
+		}
 	}
 	s.publish(EventPrompt, p)
 	s.setStatus(StatusRunning, "")

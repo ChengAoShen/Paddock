@@ -1,0 +1,379 @@
+// Package team is Paddock's cross-vendor agent team layer on top of agentd
+// (docs/PLAN.md §3–5, docs/CONCEPTS.md §1, §5, §6, §10):
+//
+//   - the unified session store (internal/store) fed from agentd's events:
+//     conversation trees, sub-agent nodes, usage, deliverables;
+//   - the team bus: the `paddock` MCP server every session gets (served by
+//     internal/mcpbus, executed here) — messages, inboxes, delegate, ask,
+//     report, share, present, publish, web, image and vision tools;
+//   - team orchestration: teams for tasks from templates, lead prompts,
+//     workers spawned by delegate, status for the board;
+//   - conversation operations: fork, split, handoff, rewind, merge;
+//   - HTTP endpoints added to agentd's API (see api.go).
+//
+// Attach installs a Hub on an agentd.Manager as its Extension.
+package team
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/acp"
+	"paddock/internal/agentd"
+	"paddock/internal/mcpbus"
+	"paddock/internal/store"
+)
+
+// Options configure a Hub.
+type Options struct {
+	// Home is Paddock's directory; the database is Home/paddock.db.
+	Home string
+	// URL is agentd's API base URL the `paddock` MCP servers call back
+	// (e.g. http://127.0.0.1:3536). Empty: the Hub serves the API on a
+	// loopback port of its own when the first session needs it.
+	URL string
+	// MCPCommand and MCPArgs start the `paddock` MCP server; default this
+	// executable with "mcp-bus". MCPEnv is added to its environment.
+	MCPCommand string
+	MCPArgs    []string
+	MCPEnv     []string
+	// Gateway is Paddock's gateway (http://127.0.0.1:3535) used for
+	// summaries, ask, vision and image generation.
+	Gateway string
+	// Models used through the gateway; empty picks defaults (see models.go).
+	CheapModel, AskModel, VisionModel, ImageModel string
+	// Search backs web_search; nil picks one from the environment.
+	Search Searcher
+	HTTP   *http.Client
+	Log    *slog.Logger
+}
+
+// Hub is the team layer of one agentd.
+type Hub struct {
+	m      *agentd.Manager
+	db     *store.Store
+	opts   Options
+	log    *slog.Logger
+	secret []byte
+
+	// hold keeps the importer from processing events while a session is
+	// being created and linked (so its first events see its team row).
+	hold sync.Mutex
+	// inboxMu makes taking a session's unread messages atomic.
+	inboxMu sync.Mutex
+
+	qmu    sync.Mutex
+	qcond  *sync.Cond
+	queue  []agentd.Event
+	closed bool
+	done   chan struct{}
+
+	mu       sync.Mutex
+	state    map[string]*ingestState
+	prefix   map[string][]string        // session -> context for its next prompt
+	waiters  map[string][]chan struct{} // recipient -> wait_for_message calls
+	teamSubs map[string]map[chan store.TeamEvent]struct{}
+	caps     map[string]bool // session -> agent can session/load
+	url      string
+	ln       net.Listener
+}
+
+// Attach opens the store, installs the Hub on m and imports any agentd
+// sessions not yet in the store.
+func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
+	if opts.Home == "" {
+		return nil, errors.New("team: no home directory")
+	}
+	if opts.Log == nil {
+		opts.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if opts.HTTP == nil {
+		opts.HTTP = &http.Client{Timeout: 10 * time.Minute}
+	}
+	if opts.MCPCommand == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		opts.MCPCommand, opts.MCPArgs = exe, []string{"mcp-bus"}
+	}
+	if opts.Search == nil {
+		opts.Search = DefaultSearcher(opts.HTTP)
+	}
+	db, err := store.Open(filepath.Join(opts.Home, "paddock.db"))
+	if err != nil {
+		return nil, err
+	}
+	secret, err := db.Secret()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	h := &Hub{m: m, db: db, opts: opts, log: opts.Log, secret: secret, done: make(chan struct{}),
+		state: map[string]*ingestState{}, prefix: map[string][]string{}, waiters: map[string][]chan struct{}{},
+		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL}
+	h.qcond = sync.NewCond(&h.qmu)
+	m.Extend(h)
+	go h.run()
+	go h.sweep()
+	return h, nil
+}
+
+// sweep regularly hands unread messages to idle agents that are not
+// waiting for them (catches messages that arrived as a turn ended).
+func (h *Hub) sweep() {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-h.done:
+			return
+		case <-t.C:
+		}
+		list, err := h.db.UnreadRecipients()
+		if err != nil {
+			continue
+		}
+		for _, id := range list {
+			if id == store.ToHuman {
+				continue
+			}
+			h.mu.Lock()
+			waiting := len(h.waiters[id]) > 0
+			h.mu.Unlock()
+			if meta, err := h.m.Session(id); !waiting && err == nil && meta.Status == agentd.StatusIdle {
+				h.nudge(id)
+			}
+		}
+	}
+}
+
+// Store is the Hub's database.
+func (h *Hub) Store() *store.Store { return h.db }
+
+// Close stops the importer and closes the store. Close the Manager first.
+func (h *Hub) Close() error {
+	h.qmu.Lock()
+	h.closed = true
+	h.qcond.Broadcast()
+	h.qmu.Unlock()
+	<-h.done
+	h.mu.Lock()
+	if h.ln != nil {
+		h.ln.Close()
+	}
+	h.mu.Unlock()
+	return h.db.Close()
+}
+
+// ---- agentd.Extension ----
+
+// Event queues an agentd event for the importer (never blocks).
+func (h *Hub) Event(e agentd.Event) {
+	h.qmu.Lock()
+	if !h.closed {
+		h.queue = append(h.queue, e)
+		h.qcond.Signal()
+	}
+	h.qmu.Unlock()
+}
+
+// Flush waits until every event queued so far has been processed (an
+// event leaves the queue only once handled).
+func (h *Hub) Flush() {
+	for {
+		h.qmu.Lock()
+		n := len(h.queue)
+		h.qmu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (h *Hub) run() {
+	defer close(h.done)
+	h.importAll()
+	for {
+		h.qmu.Lock()
+		for len(h.queue) == 0 && !h.closed {
+			h.qcond.Wait()
+		}
+		if len(h.queue) == 0 && h.closed {
+			h.qmu.Unlock()
+			return
+		}
+		e := h.queue[0]
+		h.qmu.Unlock()
+		h.hold.Lock()
+		h.ingest(e)
+		h.hold.Unlock()
+		h.qmu.Lock()
+		h.queue = h.queue[1:]
+		h.qmu.Unlock()
+	}
+}
+
+// MCPServers gives every session the `paddock` MCP server.
+func (h *Hub) MCPServers(meta agentd.Meta) []acp.McpServer {
+	url, err := h.baseURL()
+	if err != nil {
+		h.log.Warn("team bus unavailable", "err", err)
+		return nil
+	}
+	env := []acp.EnvVariable{
+		{Name: mcpbus.EnvURL, Value: url},
+		{Name: mcpbus.EnvSession, Value: meta.ID},
+		{Name: mcpbus.EnvToken, Value: h.token(meta.ID)},
+	}
+	for _, kv := range h.opts.MCPEnv {
+		k, v, _ := strings.Cut(kv, "=")
+		env = append(env, acp.EnvVariable{Name: k, Value: v})
+	}
+	return []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
+}
+
+// PromptPrefix hands the agent what it should know before its next
+// prompt: notes (rewinds, fork/handoff history) and unread team messages.
+func (h *Hub) PromptPrefix(session string) string {
+	h.mu.Lock()
+	notes := h.prefix[session]
+	delete(h.prefix, session)
+	h.mu.Unlock()
+	if msgs := h.takeUnread(session); msgs != "" {
+		notes = append(notes, msgs)
+	}
+	return strings.Join(notes, "\n\n")
+}
+
+func (h *Hub) addPrefix(session, text string) {
+	h.mu.Lock()
+	h.prefix[session] = append(h.prefix[session], text)
+	h.mu.Unlock()
+}
+
+// token proves a bus call comes from the session's own MCP server.
+func (h *Hub) token(session string) string {
+	mac := hmac.New(sha256.New, h.secret)
+	mac.Write([]byte("bus:" + session))
+	return hex.EncodeToString(mac.Sum(nil))[:40]
+}
+
+func (h *Hub) checkToken(session, tok string) bool {
+	return session != "" && hmac.Equal([]byte(h.token(session)), []byte(tok))
+}
+
+// baseURL is where agentd's API is reachable from this machine.
+func (h *Hub) baseURL() (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.url != "" {
+		return h.url, nil
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	h.ln = ln
+	h.url = "http://" + ln.Addr().String()
+	srv := &http.Server{Handler: h.m.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(ln)
+	return h.url, nil
+}
+
+// ---- team event stream ----
+
+func (h *Hub) teamEvent(team, kind string, data any) {
+	if team == "" {
+		return
+	}
+	e, err := h.db.AddTeamEvent(team, kind, data)
+	if err != nil {
+		h.log.Warn("team event", "err", err)
+		return
+	}
+	h.mu.Lock()
+	for ch := range h.teamSubs[team] {
+		select {
+		case ch <- e:
+		default:
+			delete(h.teamSubs[team], ch)
+			close(ch)
+		}
+	}
+	h.mu.Unlock()
+}
+
+// TeamEvents streams a team's events after since, then live ones, until
+// ctx ends.
+func (h *Hub) TeamEvents(ctx context.Context, team string, since int64) (<-chan store.TeamEvent, error) {
+	if _, err := h.db.Team(team); err != nil {
+		return nil, fmt.Errorf("no team %s", team)
+	}
+	live := make(chan store.TeamEvent, 512)
+	h.mu.Lock()
+	if h.teamSubs[team] == nil {
+		h.teamSubs[team] = map[chan store.TeamEvent]struct{}{}
+	}
+	h.teamSubs[team][live] = struct{}{}
+	h.mu.Unlock()
+	past, err := h.db.TeamEvents(team, since)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan store.TeamEvent)
+	go func() {
+		defer close(out)
+		defer func() {
+			h.mu.Lock()
+			if _, ok := h.teamSubs[team][live]; ok {
+				delete(h.teamSubs[team], live)
+				close(live)
+			}
+			h.mu.Unlock()
+		}()
+		last := since
+		for _, e := range past {
+			select {
+			case out <- e:
+				last = e.Seq
+			case <-ctx.Done():
+				return
+			}
+		}
+		for {
+			select {
+			case e, ok := <-live:
+				if !ok {
+					return
+				}
+				if e.Seq <= last {
+					continue
+				}
+				select {
+				case out <- e:
+					last = e.Seq
+				case <-ctx.Done():
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out, nil
+}
