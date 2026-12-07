@@ -31,6 +31,8 @@ type Props = {
   disabled?: boolean;
   title?: string;
   class?: string;
+  /** An icon before the choice (e.g. a mode's), kept when the text hides. */
+  icon?: string;
 };
 
 export function Dropdown(p: Props) {
@@ -45,6 +47,7 @@ export function Dropdown(p: Props) {
     <button ref={btn} type="button" class={"dd frost" + (p.size === "sm" ? " sm" : "") + (open ? " open" : "") + (chosen.length && p.multi ? " set" : "") + (p.class ? " " + p.class : "")}
       aria-haspopup="listbox" aria-expanded={open} disabled={p.disabled} title={p.title ?? (names.length > 1 ? names.join(", ") : undefined)}
       onClick={() => setOpen(!open)}>
+      {p.icon && <Icon name={p.icon} size={13} />}
       {p.label && <span class="ddlabel">{p.label}</span>}
       <span class="ddval">{text}</span>
       <Icon name="chevron.down" size={12} />

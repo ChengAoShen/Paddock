@@ -39,8 +39,21 @@ a { color: var(--accent-ink); text-decoration: none; }
 
 /* ── Desktop frame (Main.dc.html) ────────────────────────── */
 
-.frame { position: relative; height: 100%; overflow: hidden; --rail-w: 56px; --nav-space: calc(var(--inset) * 2 + var(--nav-w)); }
+.frame { position: relative; height: 100%; overflow: hidden; --rail-w: 64px; --nav-space: calc(var(--inset) * 2 + var(--nav-w)); }
 .frame.rail { --nav-space: calc(var(--inset) * 2 + var(--rail-w)); }
+.frame.navhidden { --nav-space: var(--inset); }
+/* Over the content: the sidebar expanded at C, or shown at N (LAYOUT.md §0). */
+.navpanel.over { z-index: 45; box-shadow: 0 12px 48px rgba(0, 0, 0, .18); }
+.navscrim { position: absolute; inset: 0; z-index: 44; background: rgba(0, 0, 0, .12); }
+.railsep { height: 1px; margin: 8px 6px; background: var(--hairline); flex: none; }
+.sidefly { position: fixed; left: calc(var(--inset) * 2 + var(--rail-w)); width: 280px; max-height: 420px; z-index: 46; padding: 12px 8px; border-radius: var(--r-tile); display: flex; flex-direction: column; box-shadow: 0 12px 48px rgba(0, 0, 0, .16); }
+.sidefly .scrollable { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.tpill.dotonly { width: 10px; height: 10px; padding: 0; border-radius: 5px; background: var(--accent); }
+.crumbmore { height: 28px; min-width: 28px; border: 0; border-radius: var(--r-btn); background: transparent; color: var(--text2); font-weight: 600; }
+.crumbmore:hover { background: var(--hover); }
+.drawerbtn { position: relative; }
+.drawerbtn .badge { position: absolute; top: 0; right: 0; min-width: 15px; height: 15px; font-size: var(--fs-2xs); padding: 0 4px; }
+.navpanel .grip.right { right: -6px; }
 .topbar {
   position: absolute; left: 0; top: 0; right: 0; height: var(--bar-h); z-index: 20;
   display: flex; align-items: center; gap: 16px; padding: 0 calc(var(--mygo-titlebar-inset-right, 0px) + 20px) 0 calc(var(--mygo-titlebar-inset-left, var(--mygo-titlebar-controls-right, 76px)) + 20px);
@@ -265,7 +278,7 @@ table.t tr:last-child td { border-bottom: 0; }
 
 /* ── Board (Main.dc.html) ────────────────────────────────── */
 
-.boardstage { right: calc(var(--inset) * 2 + var(--aside-w)) !important; }
+.boardstage { transition: right .22s cubic-bezier(.3, .7, .2, 1); }
 .boardaside { position: absolute; right: var(--inset); top: calc(var(--bar-h) + var(--inset)); bottom: var(--inset); width: var(--aside-w); z-index: 5; }
 .graphsec { position: relative; flex: 1; border-radius: var(--r-section); overflow: auto; min-height: 0; display: flex; flex-direction: column; }
 .graph { position: relative; flex: 1; min-height: 560px; min-width: 760px; }
@@ -320,10 +333,8 @@ table.t tr:last-child td { border-bottom: 0; }
 /* ── Session (Session.dc.html) ───────────────────────────── */
 
 .sesstree { position: absolute; left: var(--nav-space); top: calc(var(--bar-h) + var(--inset)); bottom: var(--inset); width: 260px; padding: 16px 12px; gap: 6px; font-size: var(--fs-sm); }
-.sessmain { position: absolute; left: calc(var(--nav-space) + 272px); top: calc(var(--bar-h) + var(--inset)); right: 376px; bottom: var(--inset); border-radius: var(--r-panel); display: flex; flex-direction: column; overflow: hidden; }
+.sessmain { position: absolute; left: calc(var(--nav-space) + 280px); top: calc(var(--bar-h) + var(--inset)); right: var(--inset); bottom: var(--inset); border-radius: var(--r-panel); display: flex; flex-direction: column; overflow: hidden; }
 .sessright { position: absolute; right: var(--inset); top: calc(var(--bar-h) + var(--inset)); bottom: var(--inset); width: 352px; }
-@media (max-width: 1180px) { .sessright { display: none; } .sessmain { right: var(--inset); } }
-@media (max-width: 900px) { .sesstree { display: none; } .sessmain { left: var(--nav-space); } }
 .treerow { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px; border-radius: 10px; color: var(--text); flex: none; }
 .treerow:hover { background: var(--hover); }
 .treerow.on { background: var(--accent-soft); }
@@ -691,3 +702,10 @@ iframe.sandbox { width: 100%; height: 100%; border: 0; background: #fff; display
 /* Row actions show on hover or keyboard focus only (克制). */
 .treeitem .nm-btn, .treerow .nm-btn { opacity: 0; transition: opacity .12s; }
 .treeitem:hover .nm-btn, .treeitem:focus-within .nm-btn, .treerow:hover .nm-btn, .treerow:focus-within .nm-btn, .nm-btn[aria-expanded="true"] { opacity: 1; }
+
+/* The conversation panel compresses by its own width (LAYOUT.md §4). */
+.sessmain { container-type: inline-size; container-name: sess; }
+.cq-badge { display: none; }
+@container sess (max-width: 880px) { .cq-branch { display: none; } .pillpick.model { max-width: 240px; } }
+@container sess (max-width: 760px) { .cq-tokens { display: none; } .sesshead .cq-lbl { display: none; } .sesshead .cq-badge { display: inline-flex; } .pm-prog { display: none; } .toolcard .tt { max-width: 160px; } }
+@container sess (max-width: 600px) { .sesshead .sh-meta, .sesshead .seg, .sesshead .sh-branch { display: none; } .pillpick.model .pm-text { display: none; } .pillpick.mode .ddval { display: none; } .toolcard .tt { display: none; } .items { padding-left: 12px; padding-right: 12px; } .composer { padding-left: 12px; padding-right: 12px; } }

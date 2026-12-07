@@ -4,7 +4,7 @@
 // page lays out its own glass panels.
 
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Shell } from "./mygo";
 import { useWorkspace, useRoute, navigate, usePagesStatus, inShell, platform, errText, canGoBack, canGoForward, goBack, goForward } from "./lib";
 import { t } from "./i18n";
@@ -12,42 +12,72 @@ import { Icon, Mark } from "./ui";
 import { TreeBadges } from "./workflows";
 import { NodeMenuButton, SplitLink, RoleName, useHoverCard } from "./treeops";
 import type { Agent, Workspace } from "./mygo";
+import { useBreakpoint, atLeast, usePanelWidth, Grip, Floating, useTopDrawer, type BP } from "./layout";
 
-/** Every desktop page has the navigation panel (CONCEPTS.md §3): the
- *  person collapses it to an icon rail or expands it (the toolbar button,
- *  ⌘⌥S), and that choice is kept; a narrow window shows the rail on its own. */
+/** Every desktop page has the navigation panel (CONCEPTS.md §3, LAYOUT.md
+ *  §0): expanded at W and S (the person may collapse it to the rail, ⌘⌥S),
+ *  the icon rail at C, hidden at N with the toggle showing it over the
+ *  content. Its width is dragged between 180 and 320 and kept. */
 export function hasNav(_head: string) { return true; }
 
 const navKey = "paddock.nav";
-/** Below this width the panel turns into the rail whatever was chosen. */
-export const railBelow = 1200;
 let collapsed = localStorage.getItem(navKey) === "rail";
+let overlay = false; // the sidebar shown over the content (N), or expanded over it (C)
 const navSubs = new Set<() => void>();
+const bumpNav = () => navSubs.forEach((f) => f());
 
 export function toggleNav() {
-  collapsed = !collapsed;
-  localStorage.setItem(navKey, collapsed ? "rail" : "full");
-  navSubs.forEach((f) => f());
+  const bp = document.documentElement.dataset.bp as BP;
+  if (bp === "C" || bp === "N") overlay = !overlay;
+  else { collapsed = !collapsed; localStorage.setItem(navKey, collapsed ? "rail" : "full"); }
+  bumpNav();
 }
 
-function useNavState() {
+/** CrumbFold: at C only the last level shows; the earlier ones sit behind
+ *  "…", a menu. */
+function CrumbFold({ parts }: { parts: { label: string; to?: string; icon?: ComponentChildren }[] }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const last = parts[parts.length - 1];
+  return <nav class="crumbs" aria-label={t("Location")}>
+    <span class="crumb"><button ref={btn} class="crumbmore" aria-label={t("Location")} aria-expanded={open} onClick={() => setOpen(!open)}>…</button></span>
+    <span class="crumb"><Icon name="chevron.right" size={12} class="sep" /><span class="cur" title={last.label}>{last.icon}{mid(last.label, 32)}</span></span>
+    {open && <Floating anchor={btn.current} close={() => setOpen(false)} width={260}>
+      {parts.slice(0, -1).map((p, i) => <button key={i} class="ddopt" onClick={() => { setOpen(false); p.to && navigate(p.to); }}><span class="ddname">{p.label}</span></button>)}
+    </Floating>}
+  </nav>;
+}
+
+function BackButton() {
+  useRoute();
+  return <div class="navbtns frost"><button disabled={!canGoBack()} onClick={goBack} title={t("Back") + " (⌘[)"} aria-label={t("Back")}><Icon name="chevron.left" size={15} /></button></div>;
+}
+
+type NavState = { collapsed: boolean; narrow: boolean; rail: boolean; hidden: boolean; overlay: boolean; bp: BP };
+
+function useNavState(): NavState {
   const [, bump] = useState(0);
-  const [narrow, setNarrow] = useState(innerWidth < railBelow);
+  const bp = useBreakpoint();
   useEffect(() => {
     const f = () => bump((n) => n + 1);
-    const r = () => setNarrow(innerWidth < railBelow);
     navSubs.add(f);
-    addEventListener("resize", r);
-    return () => { navSubs.delete(f); removeEventListener("resize", r); };
+    return () => { navSubs.delete(f); };
   }, []);
-  return { collapsed, narrow, rail: collapsed || narrow };
+  useEffect(() => { overlay = false; bumpNav(); }, [bp]);
+  const hidden = bp === "N" && !overlay;
+  const rail = !overlay && (bp === "C" || (atLeast(bp, "S") && collapsed));
+  return { collapsed, narrow: !atLeast(bp, "S"), rail, hidden, overlay, bp };
 }
 
 export function Frame({ head, onSearch, children }: { head: string; onSearch: () => void; children: ComponentChildren }) {
   const nav = useNavState();
-  return <div class={"frame withnav" + (nav.rail ? " rail" : "")}>
+  const [navW, setNavW] = usePanelWidth("nav", 220, 180, 320);
+  // Over the content (C expanded, N shown) the stage keeps its place.
+  const cls = nav.hidden || (nav.overlay && nav.bp === "N") ? " navhidden" : nav.rail || (nav.overlay && nav.bp === "C") ? " rail" : "";
+  return <div class={"frame withnav" + cls} style={{ "--nav-w": navW + "px" } as preact.JSX.CSSProperties}>
     <TopBar head={head} onSearch={onSearch} nav={nav} />
-    <NavPanel head={head} rail={nav.rail} />
+    {!nav.hidden && <NavPanel head={head} rail={nav.rail} over={nav.overlay} grip={!nav.rail ? <Grip width={navW} set={setNavW} side="right" /> : null} />}
+    {nav.overlay && <div class="navscrim" onClick={toggleNav} />}
     {children}
   </div>;
 }
@@ -62,9 +92,10 @@ function MenuButton() {
 }
 
 /** The sidebar button: collapse to the rail, or expand. */
-function NavToggle({ nav }: { nav: { collapsed: boolean; narrow: boolean; rail: boolean } }) {
-  const label = nav.rail ? t("Show sidebar") : t("Hide sidebar");
-  return <button class="navtoggle frost" onClick={toggleNav} title={label + " (⌥⌘S)" + (nav.narrow && !nav.collapsed ? " · " + t("the window is narrow") : "")} aria-label={label} aria-pressed={!nav.rail}>
+function NavToggle({ nav }: { nav: NavState }) {
+  const shown = !nav.rail && !nav.hidden;
+  const label = shown ? t("Hide sidebar") : t("Show sidebar");
+  return <button class="navtoggle frost" onClick={toggleNav} title={label + " (⌥⌘S)"} aria-label={label} aria-pressed={shown}>
     <Icon name="sidebar.left" size={16} />
   </button>;
 }
@@ -107,7 +138,6 @@ function Crumb({ parts }: { parts: { label: string; to?: string; icon?: Componen
   </nav>;
 }
 
-type NavState = { collapsed: boolean; narrow: boolean; rail: boolean };
 
 // TopBar: navigation and location only (CONCEPTS.md §3 窗口结构). Back
 // and forward, where you are, and one search entry at the far right; the
@@ -140,39 +170,55 @@ function TopBar({ head, onSearch, nav }: { head: string; onSearch: () => void; n
     const d = w?.deliverables.find((x) => x.id === r.parts[1]);
     if (d) crumbs.push({ label: d.title });
   }
-  const showCounts = head === "board" || head === "session";
+  const bp = nav.bp;
+  const drawer = useTopDrawer();
+  const showCounts = (head === "board" || head === "session") && atLeast(bp, "C");
+  // C: only the last level, the rest behind "…"; N: the page's name.
+  if (bp === "N") crumbs = [crumbs[crumbs.length - 1]];
   const running = scope.filter((a) => a.status === "running").length;
   const waiting = scope.filter((a) => a.status === "waiting" || w?.approvals.some((p) => p.session_id === a.id)).length;
   return <header class="topbar glass">
-    <MenuButton /><NavToggle nav={nav} /><NavButtons />
-    <Crumb parts={crumbs} />
-    {w?.source === "mock" && head !== "onboarding" && <button class="tpill sample" onClick={() => navigate("/settings")} title={t("This is the sample workspace; nothing runs. Switch to this machine in Settings.")}>{t("Sample workspace")}</button>}
+    <MenuButton /><NavToggle nav={nav} />{bp === "N" ? <BackButton /> : <NavButtons />}
+    {bp === "C" && crumbs.length > 1 ? <CrumbFold parts={crumbs} /> : <Crumb parts={crumbs} />}
+    {w?.source === "mock" && head !== "onboarding" && <button class={"tpill sample" + (atLeast(bp, "S") ? "" : " dotonly")} onClick={() => navigate("/settings")} title={t("This is the sample workspace; nothing runs. Switch to this machine in Settings.")}>{atLeast(bp, "S") ? t("Sample workspace") : ""}</button>}
     {showCounts && (running > 0 || waiting > 0 || machine) && <div class="topstat">
-      {running > 0 && <span class="tpill"><span class="dot" style={{ background: "var(--green)" }} />{t("{0} running", running)}</span>}
-      {waiting > 0 && <span class="tpill"><span class="dot" style={{ background: "var(--orange)" }} />{t("{0} waiting", waiting)}</span>}
-      {machine && <span class="tmeta"><Icon name="device" size={13} />{machine}</span>}
+      {running > 0 && atLeast(bp, "S") && <span class="tpill" title={t("{0} running", running)}><span class="dot" style={{ background: "var(--green)" }} />{bp === "W" ? t("{0} running", running) : running}</span>}
+      {waiting > 0 && <span class="tpill" title={t("{0} waiting", waiting)}><span class="dot" style={{ background: "var(--orange)" }} />{bp === "W" ? t("{0} waiting", waiting) : waiting}</span>}
+      {machine && bp === "W" && <span class="tmeta"><Icon name="device" size={13} />{machine}</span>}
     </div>}
     <div class="spacer" />
-    {head !== "onboarding" && <button class="search" onClick={onSearch} aria-label={t("Search")} title={t("Search agents, sessions, messages…") + " (⌘K)"}>
+    {drawer && <button class="iconbtn lg drawerbtn" onClick={drawer.open} aria-label={drawer.label} title={drawer.label}>
+      <Icon name="sidebar.right" size={16} />{drawer.count ? <span class="badge">{drawer.count}</span> : null}</button>}
+    {head !== "onboarding" && (atLeast(bp, "S") ? <button class="search" style={{ width: bp === "W" ? 220 : 180 }} onClick={onSearch} aria-label={t("Search")} title={t("Search agents, sessions, messages…") + " (⌘K)"}>
       <Icon name="magnifyingglass" size={15} />
       <span class="grow">{t("Search")}</span>
       <span class="kbd">⌘K</span>
-    </button>}
+    </button> : <button class="iconbtn lg" onClick={onSearch} aria-label={t("Search")} title={t("Search agents, sessions, messages…") + " (⌘K)"}><Icon name="magnifyingglass" size={16} /></button>)}
   </header>;
 }
 
-function NavPanel({ head, rail }: { head: string; rail: boolean }) {
+function NavPanel({ head, rail, over, grip }: { head: string; rail: boolean; over?: boolean; grip?: ComponentChildren }) {
   const w = useWorkspace();
   const item = (path: string, icon: string, label: string, trail?: ComponentChildren) => {
     const on = head === path.slice(1).split(/[/?]/)[0];
-    return <a class={"nav" + (on ? " on" : "")} href={"#" + path} onClick={(e) => { e.preventDefault(); navigate(path); }} aria-current={on ? "page" : undefined} title={rail ? label : undefined} aria-label={label}>
+    return <a class={"nav" + (on ? " on" : "")} href={"#" + path} onClick={(e) => { e.preventDefault(); if (over) toggleNav(); navigate(path); }} aria-current={on ? "page" : undefined} title={rail ? label : undefined} aria-label={label}>
       <Icon name={icon} size={16} weight={on ? "fill" : undefined} /><span class="lbl">{label}</span>{trail}
     </a>;
   };
   const sessions = w?.agents.filter((a) => a.role !== "subagent").length ?? 0;
   const approvals = w?.approvals.length ?? 0;
   const machines = (w?.devices ?? []).filter((d) => !d.perm && d.kind !== "phone");
-  return <nav class={"navpanel glass" + (rail ? " railed" : "")} aria-label={t("Main navigation")}>
+  const machineRows = machines.map((d) => {
+    const dot = d.status === "connecting" ? "var(--orange)" : d.online ? "var(--green)" : d.error ? "var(--red)" : "var(--orange)";
+    const sub = [d.kind === "hub" ? (d.os || "").split("/")[0] : "SSH", d.agentd ? "agentd " + d.agentd.slice(0, 7) : "", !d.online ? t("disconnected, agents keep running") : ""].filter(Boolean).join(" · ");
+    return <a key={d.id} class="machine" href="#/devices" onClick={(e) => { e.preventDefault(); navigate("/devices"); }} title={[d.name, sub, d.error].filter(Boolean).join(" · ")}>
+      <span class="dot" style={{ width: 8, height: 8, background: dot }} />
+      <span class="two"><b>{d.this ? t("This machine") + " " + d.name : d.name}</b></span>
+      <span class="count">{d.agents || ""}</span>
+    </a>;
+  });
+  const machineWarn = machines.filter((d) => !d.online || d.error).length;
+  return <nav class={"navpanel glass" + (rail ? " railed" : "") + (over ? " over" : "")} aria-label={t("Main navigation")}>
     <div class="scrollable">
       {item("/board", "board", t("Team board"), approvals ? <span class="badge" title={t("Awaiting approval · {0}", approvals)}>{approvals}</span> : null)}
       {item("/sessions", "bubble", t("Conversations"), sessions ? <span class="count">{sessions}</span> : null)}
@@ -182,25 +228,55 @@ function NavPanel({ head, rail }: { head: string; rail: boolean }) {
       {item("/agents", "cpu", t("Agent programs"))}
       {item("/library", "books.vertical", t("Library"))}
 
-      {w && !rail && <ProjectTree w={w} head={head} />}
-
-      <SectionHead k="s:machines" label={t("Machines")} hidden={rail} badge={machines.filter((d) => !d.online || d.error).length} />
-      {(rail || !closedSet.has("s:machines")) && machines.map((d) => {
-        const dot = d.status === "connecting" ? "var(--orange)" : d.online ? "var(--green)" : d.error ? "var(--red)" : "var(--orange)";
-        const sub = [d.kind === "hub" ? (d.os || "").split("/")[0] : "SSH", d.agentd ? "agentd " + d.agentd.slice(0, 7) : "", !d.online ? t("disconnected, agents keep running") : ""].filter(Boolean).join(" · ");
-        return <a key={d.id} class="machine" href="#/devices" onClick={(e) => { e.preventDefault(); navigate("/devices"); }} title={[d.name, sub, d.error].filter(Boolean).join(" · ")}>
-          <span class="dot" style={{ width: 8, height: 8, background: dot }} />
-          <span class="two"><b>{d.this ? t("This machine") + " " + d.name : d.name}</b></span>
-          <span class="count">{d.agents || ""}</span>
-        </a>;
-      })}
-      <button class="dashed" onClick={() => navigate("/devices?add=ssh")} title={t("Add a machine over SSH")}>＋<span class="lbl"> {t("Add a machine over SSH")}</span></button>
+      {w && (rail ? <>
+        <div class="railsep" />
+        <RailFlyout icon="folder" label={t("Projects")} badge={w.approvals.length + w.agents.filter((a) => a.status === "error").length}>
+          <ProjectTree w={w} head={head} />
+        </RailFlyout>
+        <RailFlyout icon="device" label={t("Machines")} badge={machineWarn}>
+          <div class="col" style={{ gap: 2 }}>{machineRows}</div>
+        </RailFlyout>
+      </> : <>
+        <ProjectTree w={w} head={head} />
+        <SectionHead k="s:machines" label={t("Machines")} hidden={false} badge={machineWarn} />
+        {!closedSet.has("s:machines") && machineRows}
+        <button class="dashed" onClick={() => navigate("/devices?add=ssh")} title={t("Add a machine over SSH")}>＋<span class="lbl"> {t("Add a machine over SSH")}</span></button>
+      </>)}
     </div>
     <div class="navfoot">
       {item("/settings", "gearshape", t("Settings"))}
       <NavStatus rail={rail} />
     </div>
+    {grip}
   </nav>;
+}
+
+/** RailFlyout: on the icon rail, the project tree and the machines are an
+ *  icon each that opens them beside the rail (LAYOUT.md §0). */
+function RailFlyout({ icon, label, badge, children }: { icon: string; label: string; badge: number; children: ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  return <>
+    <button ref={btn} class={"nav" + (open ? " on" : "")} title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Icon name={icon} size={16} weight={open ? "fill" : undefined} />{badge > 0 && <span class="badge">{badge}</span>}
+    </button>
+    {open && <SideFly anchor={btn.current} close={() => setOpen(false)} label={label}>{children}</SideFly>}
+  </>;
+}
+
+function SideFly({ anchor, close, label, children }: { anchor: HTMLElement | null; close: () => void; label: string; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const down = (e: MouseEvent) => { const n = e.target as HTMLElement; if (!ref.current?.contains(n) && !anchor?.contains(n) && !n.closest?.(".ddmenu, .hc-at, .nm-menu")) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    addEventListener("mousedown", down); addEventListener("keydown", key);
+    return () => { removeEventListener("mousedown", down); removeEventListener("keydown", key); };
+  }, []);
+  const r = anchor?.getBoundingClientRect();
+  return <div ref={ref} class="sidefly glass" role="dialog" aria-label={label} style={{ top: Math.min(r ? r.top - 8 : 80, innerHeight - 420) }}>
+    <div class="sectlabel" style={{ padding: "0 6px 6px" }}>{label}</div>
+    <div class="scrollable">{children}</div>
+  </div>;
 }
 
 // NavStatus: the Hub's gateway as a dot, and a waiting pages update; both

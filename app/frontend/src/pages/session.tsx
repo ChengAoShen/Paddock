@@ -16,6 +16,7 @@ import { Loading, StatePill, roleName } from "./board";
 import { t } from "../i18n";
 import { BypassPill, ApprovalItem, modes, setMode } from "../approvals";
 import { Dropdown } from "../dropdown";
+import { useBreakpoint, atLeast, useSpace, usePanelWidth, Grip, Drawer, contentMin, gap } from "../layout";
 import { createPortal } from "preact/compat";
 import { NodeMenuButton, SplitLink, RoleName } from "../treeops";
 
@@ -33,6 +34,19 @@ export function Session({ id }: { id?: string }) {
   const [side, setSideState] = useState(() => localStorage.getItem("paddock.sessside") === "1");
   const setSide = (v: boolean) => { localStorage.setItem("paddock.sessside", v ? "1" : "0"); setSideState(v); };
   const [phoneTab, setPhoneTab] = useState<"chat" | "changes">("chat");
+  const bp = useBreakpoint();
+  const space = useSpace();
+  const [treeW0, setTreeW] = usePanelWidth("sesstree", 272, 220, 320);
+  const [sideW0, setSideW] = usePanelWidth("sessside", 340, 300, 380);
+  const [treeFly, setTreeFly] = useState(false);
+  // LAYOUT.md §4, by the space there is: the tree narrows at S; the
+  // changes become a drawer before the tree goes; then the tree goes too
+  // (its button in the header opens it over the conversation).
+  const treeW = bp === "W" ? treeW0 : Math.min(treeW0, 240);
+  const sideW = bp === "W" ? sideW0 : Math.min(sideW0, 300);
+  const fits = (tree: boolean, sd: boolean) => space - (tree ? treeW + gap : 0) - (sd ? sideW + gap : 0) - gap >= contentMin;
+  const treeOn = atLeast(bp, "S") && fits(true, false);
+  const sideDocked = side && fits(treeOn, true);
 
   if (!id) return <Empty title={t("No session")} />;
   if (detail === undefined && !error) return <Loading />;
@@ -50,15 +64,22 @@ export function Session({ id }: { id?: string }) {
     </div>;
   }
 
+  const changes = <div class="scroll" style={{ margin: "0 -16px", padding: "0 2px" }}><Changes d={detail} /></div>;
   return <>
-    <aside class="glass aside sesstree" aria-label={t("Agent tree")}><TeamTree d={detail} w={w} /></aside>
-    <main class="glass sessmain" style={side ? undefined : { right: "var(--inset)" }}>
-      <SessHead d={detail} side={side} onSide={() => setSide(!side)} />
+    {treeOn && <aside class="glass aside sesstree" style={{ width: treeW }} aria-label={t("Agent tree")}>
+      <TeamTree d={detail} w={w} />
+      {bp === "W" && <Grip width={treeW0} set={setTreeW} side="right" />}
+    </aside>}
+    <main class="glass sessmain" style={{ left: treeOn ? `calc(var(--nav-space) + ${treeW + gap}px)` : "var(--nav-space)", right: sideDocked ? `calc(var(--inset) * 2 + ${sideW}px)` : "var(--inset)" }}>
+      <SessHead d={detail} side={side} onSide={() => setSide(!side)} onTree={treeOn ? undefined : () => setTreeFly(true)} />
       <Conversation d={detail} w={w} reload={reload} />
     </main>
-    {side && <aside class="glass aside sessright" aria-label={t("Changes")}>
-      <div class="scroll" style={{ margin: "0 -16px", padding: "0 2px" }}><Changes d={detail} /></div>
+    {sideDocked && <aside class="glass aside sessright" style={{ width: sideW }} aria-label={t("Changes")}>
+      {changes}
+      {bp === "W" && <Grip width={sideW0} set={setSideW} side="left" />}
     </aside>}
+    {side && !sideDocked && <Drawer open close={() => setSide(false)} width={360} label={t("Changes")}>{changes}</Drawer>}
+    {treeFly && !treeOn && <Drawer open close={() => setTreeFly(false)} width={300} label={t("Agent tree")} left><TeamTree d={detail} w={w} /></Drawer>}
   </>;
 }
 
@@ -76,7 +97,7 @@ function BranchSwitch({ d, w, item }: { d: SessionDetail; w?: Workspace; item: s
   return <div class="branchsw" role="group" aria-label={t("Branches")}>
     <span class="line" />
     <button class="iconbtn" onClick={() => go(i - 1)} aria-label={t("Previous branch")}><Icon name="chevron.left" size={12} /></button>
-    <span class="small">{t("Branch {0}/{1}", i + 1, list.length)}</span>
+    <span class="small"><span class="cq-lbl">{t("Branch")} </span>{i + 1}/{list.length}</span>
     <button class="iconbtn" onClick={() => go(i + 1)} aria-label={t("Next branch")}><Icon name="chevron.right" size={12} /></button>
     <span class="tiny faint nowrap">{list.map((a) => (a.origin ? "⑂ " : "") + roleName(a) + " · " + a.program_name).join("  ·  ")}</span>
     <span class="line" />
@@ -126,7 +147,7 @@ function TeamTree({ d, w }: { d: SessionDetail; w?: Workspace }) {
 // agent's name (double-click renames), its state and machine, the branch
 // switcher where the conversation forks, 对话/终端, and the operations
 // menu. Usage is muted text, its detail on hover.
-function SessHead({ d, side, onSide }: { d: SessionDetail; side?: boolean; onSide?: () => void }) {
+function SessHead({ d, side, onSide, onTree }: { d: SessionDetail; side?: boolean; onSide?: () => void; onTree?: () => void }) {
   const a = d.agent;
   const w = useWorkspace();
   const fail = (e: unknown) => alert(errText(e));
@@ -134,6 +155,7 @@ function SessHead({ d, side, onSide }: { d: SessionDetail; side?: boolean; onSid
   const term = a.view === "terminal";
   const showTerm = () => (can(w, "full") && !term ? Paddock.setView(a.id, "terminal") : Promise.resolve()).then(() => Shell.openTerminal(a.id)).catch(fail);
   return <div class="sesshead">
+    {onTree && <button class="iconbtn lg" onClick={onTree} aria-label={t("Agent tree")} title={t("Agent tree")}><Icon name="board" size={16} /></button>}
     <Mark icon={a.icon} name={a.program_name} size={28} />
     <div class="sh-name">
       <div class="row" style={{ gap: 8, minWidth: 0 }}>
@@ -141,7 +163,7 @@ function SessHead({ d, side, onSide }: { d: SessionDetail; side?: boolean; onSid
         {w && <StatePill a={a} w={w} />}
       </div>
       <div class="sh-meta nowrap" title={`${tokens(a.tokens_in)} ${t("Input")} · ${tokens(a.tokens_out)} ${t("Output")} · $${a.cost_usd.toFixed(2)} · ${a.turns} ${t("turns")}`}>
-        {a.program_name} · {machine}{a.branch ? " · " + a.branch : ""} · {tokens(a.tokens_in + a.tokens_out)} tokens
+        {a.program_name} · {machine}{a.branch ? <span class="cq-branch"> · {a.branch}</span> : ""}<span class="cq-tokens"> · {tokens(a.tokens_in + a.tokens_out)} tokens</span>
       </div>
     </div>
     <div class="spacer" />
@@ -151,7 +173,7 @@ function SessHead({ d, side, onSide }: { d: SessionDetail; side?: boolean; onSid
       <button role="tab" aria-selected={term} class={term ? "on" : ""} onClick={showTerm}>{t("Terminal")}</button>
     </div>}
     {onSide && <button class={"btn sm" + (side ? " on" : "")} aria-pressed={side} onClick={onSide} title={t("The worktree's changes and checkpoints")}>
-      <Icon name="sidebar.right" size={15} />{t("Changes")}{d.files.length ? " · " + d.files.length : ""}</button>}
+      <Icon name="sidebar.right" size={15} /><span class="cq-lbl">{t("Changes")}{d.files.length ? " · " + d.files.length : ""}</span>{d.files.length ? <span class="cq-badge badge">{d.files.length}</span> : null}</button>}
     {can(w, "full") && <Ops d={d} w={w} />}
   </div>;
 }
@@ -377,7 +399,7 @@ function ModePill({ a, may }: { a: Agent; may: boolean }) {
     { value: "bypass:0", label: t("bypass · until I revoke it"), hint: t("Everything goes ahead without asking, except dangerous operations.") },
   ];
   const value = cur === "bypass" ? (opts.find((o) => o.value === "bypass:" + (a.mode_until ? "30" : "0"))?.value ?? "bypass:0") : cur;
-  return <Dropdown class={"pillpick" + (cur === "bypass" ? " gold" : "")} size="sm" disabled={!may} value={value} title={t("Permission mode")}
+  return <Dropdown icon={cur === "plan" ? "eye" : cur === "edits" ? "code" : cur === "bypass" ? "bolt" : "checkmark.shield"} class={"pillpick mode" + (cur === "bypass" ? " gold" : "")} size="sm" disabled={!may} value={value} title={t("Permission mode")}
     options={opts} onChange={(v) => { const [m, min] = String(v).split(":"); setMode(a.id, m, Number(min || 0)); }} />;
 }
 
@@ -428,7 +450,7 @@ function ModelPill({ d, w }: { d: SessionDetail; w?: Workspace }) {
     <button ref={btn} class={"pillpick model" + (open ? " open" : "")} disabled={!may || busy} onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open}
       title={t("Agent and model")}>
       {busy ? <span class="spin" /> : <Logo icon={iconOf(a.model ?? "") || a.icon} name={a.program_name} size={14} />}
-      <span class="nowrap">{a.program_name} · {a.model || t("agent's own model")}</span>
+      <span class="nowrap pm-text"><span class="pm-prog">{a.program_name} · </span>{a.model || t("agent's own model")}</span>
       <Icon name="chevron.down" size={12} />
     </button>
     {open && <Popover anchor={btn.current} close={() => setOpen(false)}>
@@ -548,6 +570,7 @@ function Ops({ d, w }: { d: SessionDetail; w?: Workspace }) {
           {item(t("Hand off to…"), "arrow.up", () => setOpen("handoff"), t("Another agent continues; this one stops"))}
           {item(t("Undo last turn"), "arrow.uturn.backward", () => confirm(t("Undo the last turn? Files go back to before it; the undone branch is kept.")) && act(() => Paddock.rewind(d.agent.id)))}
           {lead && lead !== d.agent.id && item(t("Merge into lead"), "restore", () => act(() => Paddock.merge(d.task.id, [d.agent.id, lead])), t("The lead compares branches and merges"))}
+          {platform.terminal && !isPhone() && item(t("Terminal"), "terminal", () => { setOpen(""); (can(w, "full") && d.agent.view !== "terminal" ? Paddock.setView(d.agent.id, "terminal") : Promise.resolve()).then(() => Shell.openTerminal(d.agent.id)).catch((e) => alert(errText(e))); }, t("Open the agent's own TUI in the terminal"))}
           {platform.terminal && !isPhone() && item(t("Open a shell"), "terminal", () => { setOpen(""); Shell.openShell(d.agent.id).catch((e) => alert(errText(e))); }, t("In the session's directory"))}
           {d.team.length > 1 && item(t("Stop the whole team"), "stop", () => confirm(t("Stop every agent of this task?")) && act(() => Paddock.stopTask(d.task.id)))}
         </> : <>

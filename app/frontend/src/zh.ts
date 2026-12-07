@@ -116,7 +116,7 @@ export const zh: Record<string, string> = {
   "Start agents in a project": "在项目中启动 Agent", "Start agents in this project": "在此项目中启动 Agent", "No agents yet": "还没有 Agent",
 
   // Session tree and branches
-  "Branches": "分支", "Previous branch": "上一个分支", "Next branch": "下一个分支", "Branch {0}/{1}": "分支 {0}/{1}",
+  "Branches": "分支", "Previous branch": "上一个分支", "Next branch": "下一个分支", "Branch {0}/{1}": "分支 {0}/{1}", "Branch": "分支",
   "This agent tree": "这棵 Agent 树", "Forked from {0}": "分叉自 {0}",
 
   // Questions, aside tabs, phone approvals

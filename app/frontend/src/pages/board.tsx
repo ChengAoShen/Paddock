@@ -11,6 +11,7 @@ import {
 import { Logo, Status, Icon, tightest, Empty, Notices, Mark, vendorColor } from "../ui";
 import { t as tr } from "../i18n";
 import { ApprovalQueue, PhoneApprovals } from "../approvals";
+import { useBreakpoint, atLeast, useSpace, usePanelWidth, Grip, Drawer, usePublishDrawer, contentMin, gap } from "../layout";
 import { Canvas, PhoneTasks, useBoardFilters, filterKeep, usePrefs, approvalsOf, BoardBar } from "./canvas";
 import { Timeline } from "./board_timeline";
 import { sortAgents } from "./canvas_layout";
@@ -45,6 +46,15 @@ export function Board({ view }: { view: string; task?: string }) {
   const w = useWorkspace();
   const filters = useBoardFilters();
   const prefs = usePrefs();
+  const bp = useBreakpoint();
+  const space = useSpace();
+  const [asideW, setAsideW] = usePanelWidth("boardaside", 340, 300, 380);
+  const aw = bp === "W" ? asideW : Math.min(asideW, 300);
+  // The right panel docks at W and S while the canvas keeps its minimum;
+  // otherwise it is a drawer (LAYOUT.md §1).
+  const docked = atLeast(bp, "S") && space - aw - gap * 2 >= contentMin;
+  const [drawer, setDrawer] = useState(false);
+  usePublishDrawer(!docked && !!w && !isPhone(), tr("Approvals and team messages"), w?.approvals.length ?? 0, () => setDrawer(true));
   if (!w) return <Loading />;
   if (isPhone()) return <PhoneBoard w={w} />;
   const keep = filterKeep(filters, w);
@@ -54,7 +64,7 @@ export function Board({ view }: { view: string; task?: string }) {
   // The composer talks to the busiest team in view.
   const cur = tasks.find((t) => agents.some((a) => a.task_id === t.id)) ?? tasks[0];
   return <>
-    <main class="stage boardstage">
+    <main class="stage boardstage" style={{ right: docked ? `calc(var(--inset) * 2 + ${aw}px)` : "var(--inset)" }}>
       <section class="glass graphsec" aria-label={tr("Agent graph")}>
         {w.notices?.length ? <div style={{ padding: "12px 14px 0" }}><Notices list={w.notices} /></div> : null}
         <BoardBar view={view === "columns" || view === "timeline" ? view : "graph"} />
@@ -65,7 +75,8 @@ export function Board({ view }: { view: string; task?: string }) {
       </section>
       <QuotaStrip w={w} />
     </main>
-    <BoardAside w={w} task={cur} />
+    {docked ? <BoardAside w={w} task={cur} width={aw} grip={bp === "W" ? <Grip width={asideW} set={setAsideW} side="left" /> : null} />
+      : <Drawer open={drawer} close={() => setDrawer(false)} width={360} label={tr("Approvals and team messages")}><BoardAsideBody w={w} task={cur} /></Drawer>}
   </>;
 }
 
@@ -132,13 +143,20 @@ function QuotaStrip({ w }: { w: Workspace }) {
 
 // ── The aside: approvals and team messages ──────────────────
 
-function BoardAside({ w, task }: { w: Workspace; task?: Task }) {
+function BoardAside({ w, task, width, grip }: { w: Workspace; task?: Task; width: number; grip?: preact.ComponentChildren }) {
+  return <aside class="glass aside boardaside" style={{ width }} aria-label={tr("Approvals and team messages")}>
+    <BoardAsideBody w={w} task={task} />
+    {grip}
+  </aside>;
+}
+
+function BoardAsideBody({ w, task }: { w: Workspace; task?: Task }) {
   // Two tabs: the approval queue (all projects; questions too) and the
   // team's messages. Approvals first whenever something is waiting.
   const [tab, setTab] = useState<"" | "approvals" | "messages">("");
   const n = w.approvals.length;
   const cur = tab || (n ? "approvals" : "messages");
-  return <aside class="glass aside boardaside" aria-label={tr("Approvals and team messages")}>
+  return <>
     <div role="tablist" class="seg asidetabs">
       <button role="tab" title={tr("↑↓ select · ⏎ allow · ⌘⏎ always allow · ⌫ deny")} aria-selected={cur === "approvals"} class={cur === "approvals" ? "on" : ""} onClick={() => setTab("approvals")}>{tr("Approvals")}{n > 0 && <span class="badge">{n}</span>}</button>
       <button role="tab" aria-selected={cur === "messages"} class={cur === "messages" ? "on" : ""} onClick={() => setTab("messages")}>{tr("Team messages")}</button>
@@ -151,7 +169,7 @@ function BoardAside({ w, task }: { w: Workspace; task?: Task }) {
       <Feed w={w} />
       <Composer w={w} task={task} />
     </>}
-  </aside>;
+  </>;
 }
 
 export function ApprovalList({ w }: { w: Workspace; compact?: boolean }) {
