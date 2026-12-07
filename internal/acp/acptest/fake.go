@@ -1,0 +1,256 @@
+// Package acptest is a fake ACP agent for tests. A test binary re-executes
+// itself as the agent:
+//
+//	func TestMain(m *testing.M) {
+//		if acptest.IsAgent() {
+//			acptest.Main()
+//			return
+//		}
+//		os.Exit(m.Run())
+//	}
+//
+// and starts it with Command() / Args() / Env(). The agent's behaviour per
+// prompt is picked by the prompt's first word:
+//
+//	work     stream a thought and message, run a tool call that asks
+//	         permission, writes hello.txt, reads it back and runs a
+//	         terminal command, then a plan; reports each result
+//	outside  try to write outside the session directory and report the error
+//	wait     ask permission and block until the turn is cancelled
+//	anything else: echo the prompt (and any image's mime type)
+package acptest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"paddock/internal/acp"
+)
+
+const envKey = "PADDOCK_FAKE_ACP_AGENT"
+
+// IsAgent reports whether this process was started as the fake agent.
+func IsAgent() bool { return os.Getenv(envKey) == "1" }
+
+// Command is the program to run as the agent: the test binary itself.
+func Command() string { return os.Args[0] }
+
+// Args keeps the test binary from running tests when it is the agent.
+func Args() []string { return []string{"-test.run=^$"} }
+
+// Env marks the child as the fake agent.
+func Env() []string { return []string{envKey + "=1"} }
+
+type agent struct {
+	conn    *acp.Conn
+	mu      sync.Mutex
+	cwd     map[string]string
+	cancels map[string]context.CancelFunc
+	n       int
+}
+
+// Main runs the fake agent on stdin/stdout until stdin closes.
+func Main() {
+	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}}
+	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
+	<-a.conn.Done()
+}
+
+func (a *agent) notify(method string, params json.RawMessage) {
+	if method == "session/cancel" {
+		var p acp.CancelNotification
+		_ = json.Unmarshal(params, &p)
+		a.mu.Lock()
+		if c := a.cancels[p.SessionID]; c != nil {
+			c()
+		}
+		a.mu.Unlock()
+	}
+}
+
+func (a *agent) request(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "initialize":
+		var req acp.InitializeRequest
+		_ = json.Unmarshal(params, &req)
+		if !req.ClientCapabilities.FS.WriteTextFile || !req.ClientCapabilities.Terminal {
+			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "fake agent needs fs and terminal"}
+		}
+		return map[string]any{
+			"protocolVersion": 1,
+			"agentCapabilities": map[string]any{
+				"loadSession":        true,
+				"promptCapabilities": map[string]any{"image": true, "embeddedContext": true},
+				"futureCapability":   map[string]any{"x": 1}, // unknown fields must be ignored
+			},
+			"authMethods": []any{map[string]any{"id": "fake", "name": "Fake login"}},
+			"agentInfo":   map[string]any{"name": "fake-agent", "version": "0.0.1"},
+		}, nil
+	case "authenticate":
+		return map[string]any{}, nil
+	case "session/new", "session/load":
+		var req acp.LoadSessionRequest
+		_ = json.Unmarshal(params, &req)
+		id := req.SessionID
+		a.mu.Lock()
+		if id == "" {
+			a.n++
+			id = fmt.Sprintf("fake-%d", a.n)
+		}
+		a.cwd[id] = req.Cwd
+		a.mu.Unlock()
+		if method == "session/load" {
+			a.update(id, map[string]any{"sessionUpdate": "user_message_chunk", "content": acp.TextBlock("earlier prompt")})
+		}
+		return map[string]any{
+			"sessionId": id,
+			"modes":     map[string]any{"currentModeId": "default", "availableModes": []any{map[string]any{"id": "default", "name": "Default"}, map[string]any{"id": "plan", "name": "Plan"}}},
+			"configOptions": []any{map[string]any{
+				"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "fake-small",
+				"options": []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}},
+			}},
+		}, nil
+	case "session/set_mode":
+		var req acp.SetModeRequest
+		_ = json.Unmarshal(params, &req)
+		a.update(req.SessionID, map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": req.ModeID})
+		return map[string]any{}, nil
+	case "session/set_config_option":
+		var req struct {
+			SessionID string `json:"sessionId"`
+			Value     string `json:"value"`
+		}
+		_ = json.Unmarshal(params, &req)
+		return map[string]any{"configOptions": []any{map[string]any{
+			"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": req.Value,
+			"options": []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}},
+		}}}, nil
+	case "session/prompt":
+		var req acp.PromptRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: err.Error()}
+		}
+		return a.prompt(ctx, req)
+	}
+	return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: method}
+}
+
+func (a *agent) update(sid string, u map[string]any) {
+	_ = a.conn.Notify("session/update", map[string]any{"sessionId": sid, "update": u})
+}
+
+func (a *agent) say(sid, text string) {
+	a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": acp.TextBlock(text)})
+}
+
+func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) {
+	sid := req.SessionID
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a.mu.Lock()
+	a.cancels[sid] = cancel
+	cwd := a.cwd[sid]
+	a.mu.Unlock()
+	var text string
+	var images []string
+	for _, b := range req.Prompt {
+		switch b.Type {
+		case acp.BlockText:
+			text += b.Text
+		case acp.BlockImage:
+			images = append(images, b.MimeType)
+		case acp.BlockResource:
+			if b.Resource != nil {
+				text += " [resource " + b.Resource.URI + "]"
+			}
+		case acp.BlockResourceLink:
+			text += " [link " + b.URI + "]"
+		}
+	}
+	word, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	done := func() (any, error) { return acp.PromptResponse{StopReason: acp.StopEndTurn}, nil }
+	switch word {
+	case "work":
+		a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": acp.TextBlock("thinking...")})
+		a.say(sid, "Hello ")
+		a.say(sid, "world.")
+		a.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Write hello.txt", "kind": "edit", "status": "pending",
+			"locations": []any{map[string]any{"path": filepath.Join(cwd, "hello.txt")}}, "unknownField": true})
+		var perm acp.RequestPermissionResponse
+		err := a.conn.Call(ctx, "session/request_permission", map[string]any{
+			"sessionId": sid,
+			"toolCall":  map[string]any{"toolCallId": "t1", "title": "Write hello.txt"},
+			"options": []any{
+				map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+				map[string]any{"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+				map[string]any{"optionId": "no", "name": "Reject", "kind": "reject_once"},
+			},
+		}, &perm)
+		if err != nil {
+			return nil, err
+		}
+		if perm.Outcome.Outcome != "selected" || perm.Outcome.OptionID == "no" {
+			a.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed"})
+			a.say(sid, "permission: "+perm.Outcome.Outcome+" "+perm.Outcome.OptionID)
+			return done()
+		}
+		a.say(sid, "permission: "+perm.Outcome.OptionID)
+		path := filepath.Join(cwd, "hello.txt")
+		if err := a.conn.Call(ctx, "fs/write_text_file", acp.WriteTextFileRequest{SessionID: sid, Path: path, Content: "hi\nthere\n"}, nil); err != nil {
+			a.say(sid, "write error: "+err.Error())
+		}
+		var rd acp.ReadTextFileResponse
+		line, limit := 2, 1
+		if err := a.conn.Call(ctx, "fs/read_text_file", acp.ReadTextFileRequest{SessionID: sid, Path: path, Line: &line, Limit: &limit}, &rd); err != nil {
+			a.say(sid, "read error: "+err.Error())
+		} else {
+			a.say(sid, "read: "+rd.Content)
+		}
+		var term acp.CreateTerminalResponse
+		if err := a.conn.Call(ctx, "terminal/create", acp.CreateTerminalRequest{SessionID: sid, Command: "sh", Args: []string{"-c", "echo out; echo err >&2; exit 3"}}, &term); err != nil {
+			a.say(sid, "terminal error: "+err.Error())
+		} else {
+			var st acp.ExitStatus
+			_ = a.conn.Call(ctx, "terminal/wait_for_exit", acp.TerminalRequest{SessionID: sid, TerminalID: term.TerminalID}, &st)
+			var out acp.TerminalOutputResponse
+			_ = a.conn.Call(ctx, "terminal/output", acp.TerminalRequest{SessionID: sid, TerminalID: term.TerminalID}, &out)
+			_ = a.conn.Call(ctx, "terminal/release", acp.TerminalRequest{SessionID: sid, TerminalID: term.TerminalID}, nil)
+			code := -1
+			if st.ExitCode != nil {
+				code = *st.ExitCode
+			}
+			a.say(sid, fmt.Sprintf("terminal: exit=%d output=%q", code, out.Output))
+		}
+		a.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+			"content": []any{map[string]any{"type": "diff", "path": path, "newText": "hi\nthere\n"}}})
+		a.update(sid, map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "write file", "priority": "high", "status": "completed"}}})
+		a.update(sid, map[string]any{"sessionUpdate": "some_future_update", "x": 1})
+		return done()
+	case "outside":
+		err := a.conn.Call(ctx, "fs/write_text_file", acp.WriteTextFileRequest{SessionID: sid, Path: filepath.Join(filepath.Dir(cwd), "escape.txt"), Content: "x"}, nil)
+		a.say(sid, fmt.Sprintf("outside: %v", err))
+		return done()
+	case "wait":
+		var perm acp.RequestPermissionResponse
+		err := a.conn.Call(context.Background(), "session/request_permission", map[string]any{
+			"sessionId": sid, "toolCall": map[string]any{"toolCallId": "t2", "title": "Wait"},
+			"options": []any{map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"}},
+		}, &perm)
+		if err == nil {
+			a.say(sid, "permission: "+perm.Outcome.Outcome)
+		}
+		<-ctx.Done()
+		return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+	}
+	msg := "echo: " + text
+	if len(images) > 0 {
+		msg += " images=" + strings.Join(images, ",")
+	}
+	a.say(sid, msg)
+	return done()
+}

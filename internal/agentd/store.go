@@ -1,0 +1,329 @@
+package agentd
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Event kinds in a session's log.
+const (
+	EventSession    = "session"    // the session was created or resumed: Meta
+	EventReady      = "ready"      // the agent is up: agent info, modes, models
+	EventPrompt     = "prompt"     // the user's prompt: PromptRecord
+	EventUpdate     = "update"     // an ACP session/update, as received
+	EventPermission = "permission" // the agent asks: Approval
+	EventResolved   = "resolved"   // a permission request was answered: Resolution
+	EventTurnEnd    = "turn_end"   // a turn ended: {stop_reason, error}
+	EventStatus     = "status"     // the session's status changed: {status}
+	EventCheckpoint = "checkpoint" // a checkpoint was taken or restored
+	EventError      = "error"      // something failed: {message}
+	EventNotice     = "notice"     // informational: {message}
+)
+
+// Session statuses.
+const (
+	StatusStarting = "starting"
+	StatusIdle     = "idle"
+	StatusRunning  = "running"
+	StatusWaiting  = "waiting" // a permission request is pending
+	StatusStopped  = "stopped"
+	StatusExited   = "exited" // the agent process ended on its own
+	StatusError    = "error"
+)
+
+// Event is one line of a session's events.jsonl.
+type Event struct {
+	Seq     int64           `json:"seq"`
+	Time    time.Time       `json:"time"`
+	Session string          `json:"session"`
+	Kind    string          `json:"kind"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+// Meta describes a session; the index holds one per session.
+type Meta struct {
+	ID        string `json:"id"`
+	Agent     string `json:"agent"`
+	AgentName string `json:"agent_name,omitempty"`
+	Icon      string `json:"icon,omitempty"`
+	// Dir is where the agent works: the worktree when there is one.
+	Dir string `json:"dir"`
+	// Repo and Branch are set when the session has its own worktree.
+	Repo        string    `json:"repo,omitempty"`
+	Worktree    string    `json:"worktree,omitempty"`
+	Branch      string    `json:"branch,omitempty"`
+	Model       string    `json:"model,omitempty"`
+	Mode        string    `json:"mode,omitempty"`
+	Gateway     bool      `json:"gateway,omitempty"`
+	AutoApprove bool      `json:"auto_approve,omitempty"`
+	ACPSession  string    `json:"acp_session,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	Status      string    `json:"status"`
+	Error       string    `json:"error,omitempty"`
+	Turns       int       `json:"turns"`
+	Created     time.Time `json:"created"`
+	Updated     time.Time `json:"updated"`
+}
+
+// Store keeps sessions on disk under root (config.Home()/sessions):
+//
+//	index.json          every session's Meta
+//	<id>/meta.json      the session's Meta
+//	<id>/events.jsonl   every event, one JSON object per line
+//	<id>/agent.log      the agent's stderr
+type Store struct {
+	root string
+	mu   sync.Mutex // index.json
+}
+
+// NewStore uses root, creating it.
+func NewStore(root string) (*Store, error) {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	return &Store{root: root}, nil
+}
+
+// Dir is a session's directory.
+func (s *Store) Dir(id string) string { return filepath.Join(s.root, id) }
+
+// Index lists all sessions, newest first.
+func (s *Store) Index() ([]Meta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readIndex()
+}
+
+func (s *Store) readIndex() ([]Meta, error) {
+	b, err := os.ReadFile(filepath.Join(s.root, "index.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list []Meta
+	if err := json.Unmarshal(b, &list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// Save writes a session's meta.json and its entry in the index. The index
+// is re-read each time, so several processes (agentd and `paddock run`)
+// can share it.
+func (s *Store) Save(m Meta) error {
+	if err := os.MkdirAll(s.Dir(m.ID), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(m, "", "  ")
+	if err := writeAtomic(filepath.Join(s.Dir(m.ID), "meta.json"), b); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, err := s.readIndex()
+	if err != nil {
+		list = nil // a broken index is rebuilt from what we know
+	}
+	found := false
+	for i := range list {
+		if list[i].ID == m.ID {
+			list[i], found = m, true
+		}
+	}
+	if !found {
+		list = append(list, m)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Created.After(list[j].Created) })
+	b, _ = json.MarshalIndent(list, "", "  ")
+	return writeAtomic(filepath.Join(s.root, "index.json"), b)
+}
+
+// Load reads a session's meta.json.
+func (s *Store) Load(id string) (Meta, error) {
+	var m Meta
+	if !validID(id) {
+		return m, fmt.Errorf("bad session id %q", id)
+	}
+	b, err := os.ReadFile(filepath.Join(s.Dir(id), "meta.json"))
+	if err != nil {
+		return m, err
+	}
+	return m, json.Unmarshal(b, &m)
+}
+
+// ReadEvents returns a session's events with Seq > since.
+func (s *Store) ReadEvents(id string, since int64) ([]Event, error) {
+	f, err := os.Open(filepath.Join(s.Dir(id), "events.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Event
+	br := bufio.NewReaderSize(f, 1<<16)
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			var e Event
+			if json.Unmarshal(line, &e) == nil && e.Seq > since {
+				out = append(out, e)
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return out, nil
+}
+
+// openLog opens a session's event log for appending and returns the last
+// sequence number in it.
+func (s *Store) openLog(id string) (*os.File, int64, error) {
+	evs, err := s.ReadEvents(id, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	var last int64
+	if len(evs) > 0 {
+		last = evs[len(evs)-1].Seq
+	}
+	f, err := os.OpenFile(filepath.Join(s.Dir(id), "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	return f, last, err
+}
+
+func writeAtomic(path string, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func validID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// MaxAttachment caps one attachment's size.
+const MaxAttachment = 20 << 20
+
+// Attachment is a stored file, named by the SHA-256 of its content.
+type Attachment struct {
+	Hash string `json:"hash"`
+	Mime string `json:"mime"`
+	Size int64  `json:"size"`
+	Path string `json:"path"`
+}
+
+// Attachments stores pasted images and files by content hash, so the same
+// screenshot sent twice is kept once.
+type Attachments struct{ dir string }
+
+// NewAttachments uses dir (config.Home()/attachments).
+func NewAttachments(dir string) *Attachments { return &Attachments{dir: dir} }
+
+func extFor(mimeType string) string {
+	switch mimeType {
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/gif":
+		return ".gif"
+	case "image/webp":
+		return ".webp"
+	}
+	if exts, _ := mime.ExtensionsByType(mimeType); len(exts) > 0 {
+		return exts[0]
+	}
+	return ".bin"
+}
+
+// Save stores data and returns its attachment.
+func (a *Attachments) Save(data []byte, mimeType string) (Attachment, error) {
+	if len(data) > MaxAttachment {
+		return Attachment{}, fmt.Errorf("attachment is %d bytes; the limit is %d", len(data), MaxAttachment)
+	}
+	if mimeType == "" {
+		mimeType = sniff(data)
+	}
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
+	if err := os.MkdirAll(a.dir, 0o700); err != nil {
+		return Attachment{}, err
+	}
+	path := filepath.Join(a.dir, hash+extFor(mimeType))
+	if _, err := os.Stat(path); err != nil {
+		if err := writeAtomic(path, data); err != nil {
+			return Attachment{}, err
+		}
+	}
+	return Attachment{Hash: hash, Mime: mimeType, Size: int64(len(data)), Path: path}, nil
+}
+
+// Get finds a stored attachment by hash.
+func (a *Attachments) Get(hash string) (Attachment, []byte, error) {
+	if len(hash) != 64 || strings.Trim(hash, "0123456789abcdef") != "" {
+		return Attachment{}, nil, fmt.Errorf("bad attachment hash %q", hash)
+	}
+	matches, _ := filepath.Glob(filepath.Join(a.dir, hash+".*"))
+	if len(matches) == 0 {
+		return Attachment{}, nil, fmt.Errorf("no attachment %s", hash)
+	}
+	f, err := os.Open(matches[0])
+	if err != nil {
+		return Attachment{}, nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxAttachment+1))
+	if err != nil {
+		return Attachment{}, nil, err
+	}
+	mt := mime.TypeByExtension(filepath.Ext(matches[0]))
+	if mt == "" {
+		mt = sniff(data)
+	}
+	return Attachment{Hash: hash, Mime: mt, Size: int64(len(data)), Path: matches[0]}, data, nil
+}
+
+func sniff(data []byte) string {
+	t := http.DetectContentType(data)
+	if i := strings.IndexByte(t, ';'); i >= 0 {
+		t = t[:i]
+	}
+	return t
+}

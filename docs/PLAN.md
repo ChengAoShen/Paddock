@@ -204,3 +204,52 @@
 ## 7. 路线图
 
 路线图与验收标准已移到 [CONCEPTS.md 第 14 节](CONCEPTS.md#14-路线图与验收)。
+
+---
+
+## 8. M1 进度：Agent 运行时（agentd + ACP）
+
+| 部分 | 状态 | 说明 |
+|---|---|---|
+| ACP 客户端 `internal/acp` | ✅ | stdio JSON-RPC 2.0（协议 v1）：initialize（声明 fs 读写 + terminal）、authenticate、session/new、session/load、session/prompt（文本 / 图片 / 资源块）、session/cancel、set_mode、模型选择（config option，旧版 session/set_model 兜底）；处理全部 session/update（未知类型保留原文）；服务 request_permission（可插拔审批）、fs 读写（限制在会话目录内，防符号链接逃逸）、terminal/*（进程组、输出上限）；`$/cancel_request` |
+| worktree 与检查点 `internal/worktree` | ✅ | 每个任务一个 worktree + `paddock/<id>` 分支（`.paddock/` 自动加入 info/exclude）；检查点用临时 index 写到 `refs/paddock/checkpoints/<session>/<n>`，不动用户的 index / HEAD；diff、restore（先自动备份） |
+| 会话管理 `internal/agentd` | ✅ | Agent 注册表（内置 Claude Code / Codex / Antigravity CLI / Gemini CLI（旧）/ OpenCode / Qwen Code，`agents.json` 可覆盖或新增，如 DeepSeek 原生 Agent）；会话独立于客户端运行；事件 JSONL + 索引落盘；审批队列（任意客户端回答）；附件按哈希存储；每轮前自动检查点；可恢复（session/load） |
+| 本地 API | ✅ | `127.0.0.1:3536`，HTTP JSON + SSE 事件流，端点见下 |
+| CLI | ✅ | `paddock agentd`、`paddock run`（agentd 在运行就挂到 agentd 上，断开不停；否则进程内运行）、`paddock sessions` |
+| 实测 | ✅ | Claude Code（`@agentclientprotocol/claude-agent-acp` 0.115）与 Codex（`@agentclientprotocol/codex-acp` 2.13）各跑通一次：流式消息、工具调用、权限请求、写文件 |
+| 待做 | ⬜ | 统一会话格式（SQLite）、团队总线 MCP（`mcpServers` 已留好接口）、子 Agent 树（`subagent_update`，需声明 `subagents` 能力）、WebSocket、终端输出实时推送、按规则自动审批、`agy` / OpenCode 实测 |
+
+### agentd API
+
+所有请求只接受回环地址的 Host，以及空或回环的 Origin。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/agents` | Agent 列表：`id, name, icon（LobeHub 图标名）, command, args, installed` |
+| GET / POST | `/v1/sessions` | 会话列表 / 新建：`{agent, dir, worktree, model, mode, gateway, env, auto_approve, title, prompt}` → Meta |
+| GET | `/v1/sessions/{id}` | Meta：`id, agent, dir, repo, worktree, branch, model, status, turns, title, acp_session, created, updated` |
+| POST | `/v1/sessions/{id}/prompt` | `{text, images:[{data(base64), mime_type} 或 {hash}], files:[相对路径]}`，排队执行 |
+| GET | `/v1/sessions/{id}/events?since=N` | SSE：`id: <seq>`，`data: Event`；先补发历史再推实时，支持 `Last-Event-ID` |
+| POST | `/v1/sessions/{id}/cancel` · `/stop` · `/resume` | 取消当前轮（并清空队列）/ 结束进程 / 重新拉起 |
+| GET | `/v1/sessions/{id}/checkpoints` · `/checkpoints/{n}/diff` | 检查点列表 / 从 n 到现在的 patch |
+| POST | `/v1/sessions/{id}/checkpoints/{n}/restore` | 恢复，返回自动备份的检查点 |
+| GET | `/v1/approvals` | 待审批：`{id, session, tool_call, options:[{optionId, name, kind}], created}` |
+| POST | `/v1/approvals/{id}` | `{decision}`：`allow_once / allow_always / reject_once / reject_always`、`allow / always / reject` 或 optionId |
+| POST / GET | `/v1/attachments` · `/v1/attachments/{hash}` | 上传（原始 body + Content-Type）→ `{hash, mime, size}` / 下载 |
+
+Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / running / waiting（等审批）/ stopped / exited / error`。kind 与 data：
+
+| kind | data |
+|---|---|
+| `session` | Meta |
+| `ready` | `{agent, capabilities, acp_session, modes, models:[{value,name}], model}` |
+| `prompt` | `{text, images:[{hash, mime, size}], files}` |
+| `update` | ACP `session/update` 原文 `{sessionId, update:{sessionUpdate, ...}}` |
+| `permission` | 同 `/v1/approvals` 的一项 |
+| `resolved` | `{id, outcome: selected/cancelled, option_id, kind, auto}` |
+| `turn_end` | `{stop_reason}` 或 `{error}` |
+| `status` | `{status, error}` |
+| `checkpoint` | `{session, n, commit, tree, time, message}`；恢复时 `{restored, backup}` |
+| `error` / `notice` | `{message}` |
+
+磁盘：`$PADDOCK_HOME/sessions/index.json`、`sessions/<id>/{meta.json, events.jsonl, agent.log}`、`attachments/<sha256>.<ext>`。

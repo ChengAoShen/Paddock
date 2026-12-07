@@ -1,0 +1,186 @@
+package agentd
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Agent is a coding agent Paddock can drive over ACP.
+type Agent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Icon is the LobeHub icon key (@lobehub/icons-static-svg file name).
+	Icon    string            `json:"icon"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	// GatewayEnv is added when a session is pointed at Paddock's gateway.
+	// "{gateway}" becomes the gateway's base URL and "{session}" the
+	// Paddock session id.
+	GatewayEnv map[string]string `json:"gateway_env,omitempty"`
+	// AuthMethod is the ACP auth method to use when the agent asks for
+	// sign-in; empty picks the first one the agent can do by itself.
+	AuthMethod string `json:"auth_method,omitempty"`
+	// Install tells the user how to get the agent when Command is missing.
+	Install string `json:"install,omitempty"`
+	// Installed is filled in when listing: Command was found on PATH.
+	Installed bool `json:"installed"`
+}
+
+// Builtins are the agents Paddock knows how to launch. Claude Code and
+// Codex speak ACP through adapters published by the ACP project;
+// Antigravity CLI, Gemini CLI, OpenCode and Qwen Code speak it natively.
+// Any other ACP agent (e.g. a DeepSeek-native one) is added through
+// agents.json with its command, args and icon key.
+func Builtins() []Agent {
+	claude := Agent{
+		ID: "claude", Name: "Claude Code", Icon: "claudecode",
+		Command: "npx", Args: []string{"-y", "@agentclientprotocol/claude-agent-acp"},
+		GatewayEnv: map[string]string{
+			"ANTHROPIC_BASE_URL":       "{gateway}",
+			"ANTHROPIC_CUSTOM_HEADERS": "x-paddock-session: {session}",
+		},
+		Install: "npm i -g @agentclientprotocol/claude-agent-acp (needs Claude Code signed in)",
+	}
+	// Reuse the installed Claude Code rather than the adapter's bundled copy.
+	if p, err := exec.LookPath("claude"); err == nil {
+		claude.Env = map[string]string{"CLAUDE_CODE_EXECUTABLE": p}
+	}
+	return []Agent{
+		claude,
+		{
+			ID: "codex", Name: "Codex", Icon: "codex",
+			Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},
+			GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/v1"}`},
+			Install:    "npm i -g @agentclientprotocol/codex-acp (needs Codex signed in)",
+		},
+		{
+			// Antigravity CLI's native ACP server (v1.5.0+); it reuses the
+			// sign-in from `agy` (or `agy acp --login`).
+			ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity",
+			Command: "agy", Args: []string{"acp"},
+			Install: "install Antigravity CLI, then sign in with `agy` (see antigravity.google/docs/cli/acp.md)",
+		},
+		{
+			// Legacy: superseded by Antigravity CLI.
+			ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli",
+			Command: "gemini", Args: []string{"--acp"},
+			Install: "npm i -g @google/gemini-cli",
+		},
+		{
+			ID: "opencode", Name: "OpenCode", Icon: "opencode",
+			Command: "opencode", Args: []string{"acp"},
+			Install: "npm i -g opencode-ai",
+		},
+		{
+			ID: "qwen", Name: "Qwen Code", Icon: "qwen",
+			Command: "qwen", Args: []string{"--acp"},
+			Install: "npm i -g @qwen-code/qwen-code",
+		},
+	}
+}
+
+// Registry holds the known agents: the built-ins, overridden or extended
+// by agents.json in Paddock's home (a JSON array of Agent).
+type Registry struct {
+	agents map[string]Agent
+}
+
+// LoadRegistry reads agents.json from home; a missing file means the
+// built-ins only. An entry with a built-in's id replaces the fields it sets.
+func LoadRegistry(home string) (*Registry, error) {
+	r := &Registry{agents: map[string]Agent{}}
+	for _, a := range Builtins() {
+		r.agents[a.ID] = a
+	}
+	b, err := os.ReadFile(filepath.Join(home, "agents.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return r, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var extra []Agent
+	if err := json.Unmarshal(b, &extra); err != nil {
+		return nil, err
+	}
+	for _, a := range extra {
+		base := r.agents[a.ID]
+		if a.Name != "" {
+			base.Name = a.Name
+		}
+		if a.Icon != "" {
+			base.Icon = a.Icon
+		}
+		if a.Command != "" {
+			base.Command, base.Args = a.Command, a.Args
+		}
+		for k, v := range a.Env {
+			if base.Env == nil {
+				base.Env = map[string]string{}
+			}
+			base.Env[k] = v
+		}
+		if a.GatewayEnv != nil {
+			base.GatewayEnv = a.GatewayEnv
+		}
+		if a.AuthMethod != "" {
+			base.AuthMethod = a.AuthMethod
+		}
+		base.ID = a.ID
+		r.agents[a.ID] = base
+	}
+	return r, nil
+}
+
+// Add registers or replaces an agent (used by tests and embedders).
+func (r *Registry) Add(a Agent) { r.agents[a.ID] = a }
+
+// Get finds an agent by id.
+func (r *Registry) Get(id string) (Agent, bool) {
+	a, ok := r.agents[id]
+	if ok {
+		_, err := exec.LookPath(a.Command)
+		a.Installed = err == nil
+	}
+	return a, ok
+}
+
+// List returns every agent, sorted by id, with Installed filled in.
+func (r *Registry) List() []Agent {
+	var out []Agent
+	for id := range r.agents {
+		a, _ := r.Get(id)
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// env builds the agent's extra environment for a session.
+func (a Agent) env(session, gateway string, extra map[string]string) []string {
+	m := map[string]string{}
+	for k, v := range a.Env {
+		m[k] = v
+	}
+	if gateway != "" {
+		for k, v := range a.GatewayEnv {
+			m[k] = strings.NewReplacer("{gateway}", gateway, "{session}", session).Replace(v)
+		}
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	m["PADDOCK_SESSION"] = session
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	sort.Strings(out)
+	return out
+}

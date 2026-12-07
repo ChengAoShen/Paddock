@@ -1,0 +1,522 @@
+// Package agentd runs agent sessions on this machine: it starts coding
+// agents over ACP, keeps them running whether or not a client is
+// connected, logs every event to disk, queues their permission requests
+// for any client to answer, checkpoints their working trees and serves all
+// of it over a local HTTP API (see Handler).
+package agentd
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/acp"
+	"paddock/internal/worktree"
+)
+
+// DefaultListen is where agentd serves its API.
+const DefaultListen = "127.0.0.1:3536"
+
+// Options configure a Manager.
+type Options struct {
+	// Home is Paddock's directory (config.Home()); sessions go under
+	// Home/sessions and attachments under Home/attachments.
+	Home string
+	// Gateway is the gateway's base URL, e.g. http://127.0.0.1:3535, used
+	// for sessions created with Gateway set.
+	Gateway string
+	// Registry lists the agents; nil loads Home/agents.json over the
+	// built-ins.
+	Registry *Registry
+	// WorktreeDir is the parent directory for session worktrees; empty
+	// means <repo>/.paddock/worktrees.
+	WorktreeDir string
+	Log         *slog.Logger
+}
+
+// Manager owns the sessions.
+type Manager struct {
+	opts  Options
+	store *Store
+	att   *Attachments
+	reg   *Registry
+	log   *slog.Logger
+
+	mu        sync.Mutex
+	live      map[string]*Session
+	approvals map[string]*Approval
+}
+
+// New makes a Manager. Sessions that were live when a previous agentd
+// ended are marked exited; Resume brings them back.
+func New(opts Options) (*Manager, error) {
+	if opts.Home == "" {
+		return nil, errors.New("agentd: no home directory")
+	}
+	if opts.Log == nil {
+		opts.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	store, err := NewStore(filepath.Join(opts.Home, "sessions"))
+	if err != nil {
+		return nil, err
+	}
+	reg := opts.Registry
+	if reg == nil {
+		if reg, err = LoadRegistry(opts.Home); err != nil {
+			return nil, fmt.Errorf("agents.json: %w", err)
+		}
+	}
+	return &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
+		live: map[string]*Session{}, approvals: map[string]*Approval{}}, nil
+}
+
+// Agents lists the known agents.
+func (m *Manager) Agents() []Agent { return m.reg.List() }
+
+// CreateRequest starts a session.
+type CreateRequest struct {
+	Agent string `json:"agent"`
+	// Dir is the project directory; default the current directory.
+	Dir string `json:"dir,omitempty"`
+	// Worktree gives the session its own git worktree and branch
+	// (paddock/<session id>) made from Dir's repository.
+	Worktree bool   `json:"worktree,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Mode     string `json:"mode,omitempty"`
+	// Gateway points the agent at Paddock's gateway.
+	Gateway bool `json:"gateway,omitempty"`
+	// Env adds environment variables for the agent.
+	Env map[string]string `json:"env,omitempty"`
+	// AutoApprove answers every permission request with "allow once".
+	AutoApprove bool   `json:"auto_approve,omitempty"`
+	Title       string `json:"title,omitempty"`
+	// Prompt, if set, is queued as the first message.
+	Prompt *PromptRequest `json:"prompt,omitempty"`
+}
+
+// Create starts a session. It returns once the session is recorded; the
+// agent starts in the background (watch the events for "ready").
+func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
+	a, ok := m.reg.Get(req.Agent)
+	if !ok {
+		return Meta{}, fmt.Errorf("unknown agent %q", req.Agent)
+	}
+	dir, err := acp.AbsDir(req.Dir)
+	if err != nil {
+		return Meta{}, err
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return Meta{}, fmt.Errorf("%s is not a directory", dir)
+	}
+	now := time.Now().UTC()
+	meta := Meta{ID: newID(), Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode,
+		Gateway: req.Gateway, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
+	if req.Worktree {
+		top, err := worktree.Root(dir)
+		if err != nil {
+			return Meta{}, fmt.Errorf("worktree: %s is not in a git repository", dir)
+		}
+		w, err := worktree.Create(worktree.CreateOptions{Repo: top, Name: meta.ID, Dir: m.opts.WorktreeDir})
+		if err != nil {
+			return Meta{}, err
+		}
+		meta.Repo, meta.Worktree, meta.Branch, meta.Dir = top, w.Path, w.Branch, w.Path
+		// Keep the same subdirectory inside the worktree.
+		if rt, err := filepath.EvalSymlinks(top); err == nil {
+			if rd, err := filepath.EvalSymlinks(dir); err == nil {
+				if rel, err := filepath.Rel(rt, rd); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+					meta.Dir = filepath.Join(w.Path, rel)
+				}
+			}
+		}
+	}
+	if err := m.store.Save(meta); err != nil {
+		return Meta{}, err
+	}
+	s, err := newSession(m, a, meta)
+	if err != nil {
+		return Meta{}, err
+	}
+	s.envExtra = req.Env
+	m.mu.Lock()
+	m.live[meta.ID] = s
+	m.mu.Unlock()
+	s.publish(EventSession, meta)
+	if req.Prompt != nil {
+		if err := m.Prompt(ctx, meta.ID, *req.Prompt); err != nil {
+			s.publish(EventError, map[string]string{"message": err.Error()})
+		}
+	}
+	go s.start(false)
+	return meta, nil
+}
+
+// Resume restarts the agent of a session that is not running, reloading
+// its conversation when the agent supports session/load.
+func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
+	if s := m.get(id); s != nil {
+		return s.Meta(), nil
+	}
+	meta, err := m.store.Load(id)
+	if err != nil {
+		return Meta{}, fmt.Errorf("no session %s", id)
+	}
+	a, ok := m.reg.Get(meta.Agent)
+	if !ok {
+		return Meta{}, fmt.Errorf("unknown agent %q", meta.Agent)
+	}
+	meta.Status, meta.Error, meta.Updated = StatusStarting, "", time.Now().UTC()
+	s, err := newSession(m, a, meta)
+	if err != nil {
+		return Meta{}, err
+	}
+	m.mu.Lock()
+	if m.live[id] != nil {
+		m.mu.Unlock()
+		return m.live[id].Meta(), nil
+	}
+	m.live[id] = s
+	m.mu.Unlock()
+	_ = m.store.Save(meta)
+	s.publish(EventSession, meta)
+	go s.start(true)
+	return meta, nil
+}
+
+func (m *Manager) get(id string) *Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.live[id]
+}
+
+func (m *Manager) forget(s *Session) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.live[s.meta.ID] == s {
+		delete(m.live, s.meta.ID)
+	}
+}
+
+func (m *Manager) mustLive(id string) (*Session, error) {
+	if s := m.get(id); s != nil {
+		return s, nil
+	}
+	if _, err := m.store.Load(id); err != nil {
+		return nil, fmt.Errorf("no session %s", id)
+	}
+	return nil, fmt.Errorf("session %s is not running; resume it first", id)
+}
+
+// Sessions lists all sessions, newest first. Sessions recorded as live
+// but not running in this process show as exited.
+func (m *Manager) Sessions() ([]Meta, error) {
+	list, err := m.store.Index()
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if s := m.get(list[i].ID); s != nil {
+			list[i] = s.Meta()
+		} else if isLive(list[i].Status) {
+			list[i].Status = StatusExited
+		}
+	}
+	return list, nil
+}
+
+func isLive(status string) bool {
+	switch status {
+	case StatusStarting, StatusIdle, StatusRunning, StatusWaiting:
+		return true
+	}
+	return false
+}
+
+// Session describes one session.
+func (m *Manager) Session(id string) (Meta, error) {
+	if s := m.get(id); s != nil {
+		return s.Meta(), nil
+	}
+	meta, err := m.store.Load(id)
+	if err != nil {
+		return meta, fmt.Errorf("no session %s", id)
+	}
+	if isLive(meta.Status) {
+		meta.Status = StatusExited
+	}
+	return meta, nil
+}
+
+// Prompt queues a user message. Pasted images are stored as attachments
+// first.
+func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) error {
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	rec := PromptRecord{Text: req.Text, Files: req.Files}
+	for _, img := range req.Images {
+		var a Attachment
+		if img.Hash != "" {
+			a, _, err = m.att.Get(img.Hash)
+		} else {
+			var data []byte
+			data, err = base64.StdEncoding.DecodeString(img.Data)
+			if err == nil {
+				a, err = m.att.Save(data, img.MimeType)
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("image: %w", err)
+		}
+		if !strings.HasPrefix(a.Mime, "image/") {
+			return fmt.Errorf("attachment %s is %s, not an image", a.Hash, a.Mime)
+		}
+		a.Path = "" // not shown to clients
+		rec.Images = append(rec.Images, a)
+	}
+	if strings.TrimSpace(rec.Text) == "" && len(rec.Images) == 0 && len(rec.Files) == 0 {
+		return errors.New("empty prompt")
+	}
+	return s.enqueue(rec)
+}
+
+// Cancel stops the session's current turn and drops queued prompts.
+func (m *Manager) Cancel(ctx context.Context, id string) error {
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	return s.cancel()
+}
+
+// Stop ends the session's agent process. The log stays; Resume restarts it.
+func (m *Manager) Stop(ctx context.Context, id string) error {
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	s.stop()
+	return nil
+}
+
+// Close stops every live session (marking them stopped).
+func (m *Manager) Close() {
+	m.mu.Lock()
+	var all []*Session
+	for _, s := range m.live {
+		all = append(all, s)
+	}
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, s := range all {
+		wg.Add(1)
+		go func() { defer wg.Done(); s.stop() }()
+	}
+	wg.Wait()
+}
+
+// Events streams a session's events after since: first those logged,
+// then new ones as they happen. The channel closes when ctx ends, the
+// session stops, or the reader falls too far behind (reconnect with the
+// last seq seen).
+func (m *Manager) Events(ctx context.Context, id string, since int64) (<-chan Event, error) {
+	s := m.get(id)
+	if s == nil {
+		if _, err := m.store.Load(id); err != nil {
+			return nil, fmt.Errorf("no session %s", id)
+		}
+		past, err := m.store.ReadEvents(id, since)
+		if err != nil {
+			return nil, err
+		}
+		out := make(chan Event)
+		go func() {
+			defer close(out)
+			for _, e := range past {
+				select {
+				case out <- e:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		return out, nil
+	}
+	past, live, err := s.subscribe(since)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan Event)
+	go func() {
+		defer close(out)
+		defer s.unsubscribe(live)
+		for _, e := range past {
+			select {
+			case out <- e:
+			case <-ctx.Done():
+				return
+			}
+		}
+		for {
+			select {
+			case e, ok := <-live:
+				if !ok {
+					return
+				}
+				select {
+				case out <- e:
+				case <-ctx.Done():
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out, nil
+}
+
+// ---- approvals ----
+
+func (m *Manager) addApproval(a *Approval) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.approvals[a.ID] = a
+}
+
+func (m *Manager) removeApproval(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.approvals, id)
+}
+
+// Approvals lists pending permission requests, oldest first.
+func (m *Manager) Approvals() []Approval {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Approval{}
+	for _, a := range m.approvals {
+		out = append(out, *a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
+	return out
+}
+
+// Answer resolves a permission request. decision is an option kind
+// (allow_once, allow_always, reject_once, reject_always), one of the
+// shorthands allow / always / reject, or an option id.
+func (m *Manager) Answer(ctx context.Context, id, decision string) error {
+	m.mu.Lock()
+	a := m.approvals[id]
+	if a != nil {
+		delete(m.approvals, id)
+	}
+	m.mu.Unlock()
+	if a == nil {
+		return fmt.Errorf("no pending approval %s", id)
+	}
+	switch strings.ToLower(decision) {
+	case "allow", "yes", "once", "y":
+		decision = acp.AllowOnce
+	case "always", "a":
+		decision = acp.AllowAlways
+	case "reject", "no", "deny", "n":
+		decision = acp.RejectOnce
+	}
+	o, ok := acp.PickOption(a.Options, decision)
+	if !ok {
+		m.addApproval(a)
+		return fmt.Errorf("no option %q", decision)
+	}
+	a.ch <- acp.Selected(o.OptionID)
+	return nil
+}
+
+// ---- checkpoints ----
+
+func (m *Manager) repoDir(id string) (string, error) {
+	meta, err := m.Session(id)
+	if err != nil {
+		return "", err
+	}
+	if !worktree.IsRepo(meta.Dir) {
+		return "", fmt.Errorf("%s is not a git repository; no checkpoints", meta.Dir)
+	}
+	return meta.Dir, nil
+}
+
+// Checkpoints lists a session's checkpoints (one before each turn that
+// changed something).
+func (m *Manager) Checkpoints(id string) ([]worktree.Checkpoint, error) {
+	dir, err := m.repoDir(id)
+	if err != nil {
+		return nil, err
+	}
+	return worktree.Checkpoints(dir, id)
+}
+
+// Diff is the patch from checkpoint n to the working tree now.
+func (m *Manager) Diff(id string, n int) (string, error) {
+	dir, err := m.repoDir(id)
+	if err != nil {
+		return "", err
+	}
+	return worktree.Diff(dir, id, n)
+}
+
+// Restore puts the working tree back to checkpoint n. Not while a turn
+// is running.
+func (m *Manager) Restore(id string, n int) (worktree.Checkpoint, error) {
+	dir, err := m.repoDir(id)
+	if err != nil {
+		return worktree.Checkpoint{}, err
+	}
+	s := m.get(id)
+	if s != nil {
+		if st := s.Meta().Status; st == StatusRunning || st == StatusWaiting {
+			return worktree.Checkpoint{}, errors.New("a turn is running; cancel it first")
+		}
+	}
+	backup, err := worktree.Restore(dir, id, n)
+	if err != nil {
+		return backup, err
+	}
+	if s != nil {
+		s.publish(EventCheckpoint, map[string]any{"restored": n, "backup": backup})
+	}
+	return backup, nil
+}
+
+// SaveAttachment stores an uploaded file.
+func (m *Manager) SaveAttachment(data []byte, mimeType string) (Attachment, error) {
+	a, err := m.att.Save(data, mimeType)
+	a.Path = ""
+	return a, err
+}
+
+// Attachment returns a stored file.
+func (m *Manager) Attachment(hash string) (Attachment, []byte, error) {
+	return m.att.Get(hash)
+}
+
+// mcpServers are the MCP servers given to every session. The team bus
+// (`paddock` MCP server) will be added here in M2.
+func (m *Manager) mcpServers(session string) []acp.McpServer { return nil }
+
+func newID() string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}

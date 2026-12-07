@@ -1,0 +1,246 @@
+package agentd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// Handler serves the local API:
+//
+//	GET  /v1/agents                               known agents
+//	GET  /v1/sessions                             all sessions
+//	POST /v1/sessions                             start one (CreateRequest)
+//	GET  /v1/sessions/{id}                        one session's Meta
+//	POST /v1/sessions/{id}/prompt                 send a message (PromptRequest)
+//	GET  /v1/sessions/{id}/events?since=N         event stream (SSE; Last-Event-ID works)
+//	POST /v1/sessions/{id}/cancel                 cancel the current turn
+//	POST /v1/sessions/{id}/stop                   stop the agent
+//	POST /v1/sessions/{id}/resume                 restart a stopped session
+//	GET  /v1/sessions/{id}/checkpoints            list checkpoints
+//	GET  /v1/sessions/{id}/checkpoints/{n}/diff   patch from checkpoint n to now
+//	POST /v1/sessions/{id}/checkpoints/{n}/restore
+//	GET  /v1/approvals                            pending permission requests
+//	POST /v1/approvals/{id}                       answer: {"decision": "allow_once"}
+//	POST /v1/attachments                          upload (raw body, Content-Type)
+//	GET  /v1/attachments/{hash}                   download
+//
+// It only answers requests addressed to a loopback host, from no browser
+// origin or a loopback one, so web pages cannot drive it.
+func (m *Manager) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, m.Agents(), nil) })
+	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.Sessions()
+		if list == nil {
+			list = []Meta{}
+		}
+		reply(w, list, err)
+	})
+	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		var req CreateRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		meta, err := m.Create(r.Context(), req)
+		reply(w, meta, err)
+	})
+	mux.HandleFunc("GET /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		meta, err := m.Session(r.PathValue("id"))
+		reply(w, meta, err)
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {
+		var req PromptRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, ok, m.Prompt(r.Context(), r.PathValue("id"), req))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, ok, m.Cancel(r.Context(), r.PathValue("id")))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, ok, m.Stop(r.Context(), r.PathValue("id")))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
+		meta, err := m.Resume(r.Context(), r.PathValue("id"))
+		reply(w, meta, err)
+	})
+	mux.HandleFunc("GET /v1/sessions/{id}/events", m.serveEvents)
+	mux.HandleFunc("GET /v1/sessions/{id}/checkpoints", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.Checkpoints(r.PathValue("id"))
+		reply(w, list, err)
+	})
+	mux.HandleFunc("GET /v1/sessions/{id}/checkpoints/{n}/diff", func(w http.ResponseWriter, r *http.Request) {
+		n, err := strconv.Atoi(r.PathValue("n"))
+		if err != nil {
+			reply(w, nil, badRequest(err))
+			return
+		}
+		diff, err := m.Diff(r.PathValue("id"), n)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/x-diff; charset=utf-8")
+		_, _ = io.WriteString(w, diff)
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/checkpoints/{n}/restore", func(w http.ResponseWriter, r *http.Request) {
+		n, err := strconv.Atoi(r.PathValue("n"))
+		if err != nil {
+			reply(w, nil, badRequest(err))
+			return
+		}
+		backup, err := m.Restore(r.PathValue("id"), n)
+		reply(w, map[string]any{"backup": backup}, err)
+	})
+	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, m.Approvals(), nil) })
+	mux.HandleFunc("POST /v1/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Decision string `json:"decision"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, ok, m.Answer(r.Context(), r.PathValue("id"), req.Decision))
+	})
+	mux.HandleFunc("POST /v1/attachments", func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(io.LimitReader(r.Body, MaxAttachment+1))
+		if err != nil {
+			reply(w, nil, badRequest(err))
+			return
+		}
+		a, err := m.SaveAttachment(data, r.Header.Get("Content-Type"))
+		reply(w, a, err)
+	})
+	mux.HandleFunc("GET /v1/attachments/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		a, data, err := m.Attachment(r.PathValue("hash"))
+		if err != nil {
+			reply(w, nil, notFound(err))
+			return
+		}
+		w.Header().Set("Content-Type", a.Mime)
+		_, _ = w.Write(data)
+	})
+	return localOnly(mux)
+}
+
+var ok = map[string]bool{"ok": true}
+
+// serveEvents streams events as Server-Sent Events: each event's id is
+// its seq and its data the Event JSON.
+func (m *Manager) serveEvents(w http.ResponseWriter, r *http.Request) {
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	if v := r.Header.Get("Last-Event-ID"); v != "" {
+		since, _ = strconv.ParseInt(v, 10, 64)
+	}
+	ch, err := m.Events(r.Context(), r.PathValue("id"), since)
+	if err != nil {
+		reply(w, nil, notFound(err))
+		return
+	}
+	fl, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if fl != nil {
+		fl.Flush()
+	}
+	for e := range ch {
+		b, _ := json.Marshal(e)
+		if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", e.Seq, b); err != nil {
+			return
+		}
+		if fl != nil && len(ch) == 0 {
+			fl.Flush()
+		}
+	}
+}
+
+type httpError struct {
+	code int
+	err  error
+}
+
+func (e *httpError) Error() string { return e.err.Error() }
+
+func badRequest(err error) error { return &httpError{http.StatusBadRequest, err} }
+func notFound(err error) error   { return &httpError{http.StatusNotFound, err} }
+
+func reply(w http.ResponseWriter, v any, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		code := http.StatusBadRequest
+		var he *httpError
+		if errors.As(err, &he) {
+			code = he.code
+		} else if strings.HasPrefix(err.Error(), "no session") || strings.HasPrefix(err.Error(), "no pending") {
+			code = http.StatusNotFound
+		}
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<20)).Decode(v); err != nil {
+		reply(w, nil, badRequest(err))
+		return false
+	}
+	return true
+}
+
+// localOnly refuses requests that did not come from this machine's own
+// clients: a non-loopback Host (DNS rebinding) or a non-loopback browser
+// Origin (cross-site requests).
+func localOnly(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !loopback(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" {
+			u, err := url.Parse(o)
+			if err != nil || !loopback(u.Host) {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func loopback(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+// Backend is what a client (the CLI, a UI) needs from agentd: the Manager
+// in-process, or Remote over the API.
+type Backend interface {
+	Create(ctx context.Context, req CreateRequest) (Meta, error)
+	Prompt(ctx context.Context, id string, req PromptRequest) error
+	Events(ctx context.Context, id string, since int64) (<-chan Event, error)
+	Answer(ctx context.Context, approvalID, decision string) error
+	Cancel(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+}
+
+var _ Backend = (*Manager)(nil)
+var _ Backend = (*Remote)(nil)
