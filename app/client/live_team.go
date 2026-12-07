@@ -155,8 +155,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			names[m.ID] = name
 			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role,
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
-				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: nonEmpty(m.Device, sm.Node, hostname()),
-				Offline: sm.Offline, Effort: sm.Effort, Direct: sm.Direct, Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
+				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
+				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.Direct, Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, Started: m.Created, Updated: m.Updated})
 		}
 		// Sub-agents come from the tree.
@@ -192,11 +192,13 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				task.Workflow = "t:" + wt.Trigger
 			}
 		}
+		task.Machines = teamMachines(t.Machines)
 		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)
 
 		for _, m := range tl.messages[t.ID] {
-			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: m.Text, Time: m.Created})
+			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: m.Text, Time: m.Created,
+				FromDevice: machineName(m.FromDevice), ToDevice: machineName(m.ToDevice), CrossMachine: m.CrossMachine})
 		}
 	}
 	w.Tasks = append(teamTasks, tasks...)
@@ -342,4 +344,26 @@ func (l *Live) dropConv(id string) {
 		delete(l.convs, id)
 	}
 	l.mu.Unlock()
+}
+
+// machineName names a machine as the workspace does: the Hub ("local" on
+// the wire, or nothing) by this host's name, a node by its own.
+func machineName(n string) string {
+	if n == "" {
+		return ""
+	}
+	if n == "local" {
+		return hostname()
+	}
+	return n
+}
+
+// teamMachines names the team's machines as the workspace does.
+func teamMachines(ms []Machine) []Machine {
+	out := make([]Machine, len(ms))
+	for i, m := range ms {
+		m.Name = machineName(m.Name)
+		out[i] = m
+	}
+	return out
 }

@@ -34,6 +34,31 @@ type TeamStatus struct {
 	Approvals    int          `json:"approvals"`
 	// Settings holds "workflow" for a workflow's tree (WorkflowTag).
 	Settings json.RawMessage `json:"settings,omitempty"`
+	// Machines are the Hub and the machines the members run on.
+	Machines []Machine `json:"machines,omitempty"`
+}
+
+// Machine is a computer a team's agents run on, as the board shows it
+// (internal/team Machine, CONCEPTS.md §3 多机器的可视化). Name is "local"
+// for the Hub on the wire; the client names it after the host.
+type Machine struct {
+	Name      string    `json:"name"`
+	Kind      string    `json:"kind"` // hub | ssh | dial-in
+	Hostname  string    `json:"hostname,omitempty"`
+	OS        string    `json:"os,omitempty"`
+	Arch      string    `json:"arch,omitempty"`
+	This      bool      `json:"this,omitempty"`
+	Online    bool      `json:"online"`
+	Status    string    `json:"status"` // online | connecting | offline
+	Error     string    `json:"error,omitempty"`
+	LastSeen  time.Time `json:"last_seen,omitzero"`
+	LatencyMS float64   `json:"latency_ms,omitempty"`
+	CPUs      int       `json:"cpus,omitempty"`
+	Load      float64   `json:"load"`
+	MemUsed   float64   `json:"mem_used,omitempty"` // 0..1
+	MemTotal  uint64    `json:"mem_total,omitempty"`
+	Sessions  int       `json:"sessions"`
+	Agents    int       `json:"agents"`
 }
 
 // TeamTask is the task a team works on.
@@ -74,6 +99,10 @@ type TeamMember struct {
 	Approvals  int       `json:"approvals,omitempty"`
 	Usage      TeamUsage `json:"usage"`
 	Subagents  int       `json:"subagents,omitempty"`
+	// Machine runs the member ("local" is the Hub); Offline while that
+	// machine is disconnected.
+	Machine string `json:"machine,omitempty"`
+	Offline bool   `json:"offline,omitempty"`
 }
 
 // TeamUsage is a session's context and token use.
@@ -111,6 +140,11 @@ type BusMessage struct {
 	Kind     string    `json:"kind"`
 	Text     string    `json:"text"`
 	Created  time.Time `json:"created"`
+	// The machines its ends run on ("local" is the Hub) and whether it
+	// crossed the network.
+	FromDevice   string `json:"from_device,omitempty"`
+	ToDevice     string `json:"to_device,omitempty"`
+	CrossMachine bool   `json:"cross_machine,omitempty"`
 }
 
 // TeamDeliverable is GET /v1/deliverables's item.

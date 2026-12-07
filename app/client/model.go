@@ -100,6 +100,9 @@ type Task struct {
 	// schedule, trigger, watch; Workflow is its WorkflowInfo id.
 	Badges   []string `json:"badges,omitempty"`
 	Workflow string   `json:"workflow,omitempty"`
+	// Machines are the machines the team's agents run on, the Hub first
+	// (for the board's machine marks, regions and cross-machine edges).
+	Machines []Machine `json:"machines,omitempty"`
 }
 
 // Role is an agent's place in its team.
@@ -123,6 +126,7 @@ type Agent struct {
 	Origin      string `json:"origin,omitempty"`
 	OriginItem  string `json:"origin_item,omitempty"`
 	SplitFrom   string `json:"split_from,omitempty"`   // the node its tree was split out of (CONCEPTS.md §5.4)
+	SplitAt     string `json:"split_at,omitempty"`     // split off its parent at this item (CONCEPTS.md §5.1): a split edge
 	Name        string `json:"name"`                   // its role name: 后端, 测试, 代码审查 (CONCEPTS.md §3)
 	NameSource  string `json:"name_source,omitempty"`  // user | delegate | auto | fallback
 	DelegatedBy string `json:"delegated_by,omitempty"` // the agent that delegated it
@@ -280,6 +284,11 @@ type TeamMessage struct {
 	To     string    `json:"to"`   // agent id, "team" or "you"
 	Text   string    `json:"text"`
 	Time   time.Time `json:"time"`
+	// FromDevice and ToDevice name the machines of its ends (the Hub by
+	// its host name); CrossMachine: it went over the network.
+	FromDevice   string `json:"from_device,omitempty"`
+	ToDevice     string `json:"to_device,omitempty"`
+	CrossMachine bool   `json:"cross_machine,omitempty"`
 }
 
 // Account is one subscription or key in the pool.
