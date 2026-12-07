@@ -248,6 +248,7 @@ function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reloa
           <SplitInline sessionId={sid} itemId={it.id} st={st} />
           <BranchSwitch d={d} w={w} item={it.id} />
         </Fragment>)}
+        {st && items.length > 0 && <SplitInline sessionId={sid} st={st} except={new Set(items.map((x) => x.id))} />}
         {d.busy && <div class="row muted small"><span class="spin" />{t("Working…")}</div>}
       </div>
     </div>

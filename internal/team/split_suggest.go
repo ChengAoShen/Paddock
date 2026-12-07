@@ -135,6 +135,9 @@ func (h *Hub) SuggestSplit(ctx context.Context, id string, r SuggestRequest) (Su
 	}
 	for i := range out.Proposals {
 		env.recommend(&out.Proposals[i], meta)
+		if lang == "zh" {
+			out.Proposals[i].Why = whyZh(out.Proposals[i].Why)
+		}
 	}
 	if out.Source == "model" {
 		// Only what cost something is cached: heuristics are free and a
@@ -905,4 +908,36 @@ func (e splitEnv) recommend(p *Proposal, meta agentd.Meta) {
 func (p Proposal) Spec() LineSpec {
 	return LineSpec{Name: p.Name, Goal: p.Goal, Messages: p.Messages, Files: p.Files, Decisions: p.Decisions, Questions: p.Questions,
 		Agent: p.Agent, Model: p.Model, Device: p.Device}
+}
+
+// kindZh names a proposal's kind in Chinese.
+var kindZh = map[string]string{"ui": "界面", "backend": "后端", "research": "调研", "experiment": "实验",
+	"tests": "测试", "docs": "文档", "ops": "运维", "bugs": "修 bug"}
+
+// whyZh puts recommend's reasons into Chinese: the phrases it writes,
+// joined by "; ". A reason from the model is already in the person's
+// language and passes through.
+func whyZh(why string) string {
+	var out []string
+	for _, part := range strings.Split(why, "; ") {
+		var a, b string
+		switch {
+		case part == "quota is tight everywhere":
+			part = "各处额度都紧张"
+		case strings.HasSuffix(part, " not usable here"):
+			part = strings.TrimSuffix(part, " not usable here") + " 在这里用不了"
+		case strings.HasPrefix(part, "runs on "):
+			part = "在 " + strings.TrimPrefix(part, "runs on ") + " 上运行"
+		default:
+			if n, _ := fmt.Sscanf(part, "%s work suits %s", &a, &b); n == 2 {
+				k := kindZh[a]
+				if k == "" {
+					k = a
+				}
+				part = k + "类工作适合 " + b
+			}
+		}
+		out = append(out, part)
+	}
+	return strings.Join(out, "；")
 }

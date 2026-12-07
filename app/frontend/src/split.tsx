@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, JSX } from "preact";
 import { Paddock, events, type SplitLine, type SplitOut, type SplitSelection, type SplitState, type Workspace, type Agent, type Excerpt } from "./mygo";
 import { useWorkspace, useSession, navigate, errText, inShell, isPhone, agoText } from "./lib";
+import { roleName } from "./pages/board";
 import { Icon, Mark, Seg, Status, Bar, Toggle } from "./ui";
 import { Dropdown, type Option } from "./dropdown";
 import { Modal } from "./treeops";
@@ -224,7 +225,7 @@ function SplitPanel({ session, sel, onClose }: { session: string; sel: SplitSele
     <aside class={"sp-panel glass" + (isPhone() ? " phone" : "")} role="dialog" aria-label={t("Split")}>
       <header class="sp-head">
         <div class="grow" style={{ minWidth: 0 }}>
-          <div class="sp-title"><Icon name="split" size={16} />{t("Split")}{who && <span class="faint sp-of nowrap">· {who.name}</span>}</div>
+          <div class="sp-title"><Icon name="split" size={16} />{t("Split")}{who && <span class="faint sp-of nowrap">· {roleName(who)}</span>}</div>
           <div class="faint small">{src}</div>
         </div>
         <button class="btn ghost sm" aria-label={t("Close")} onClick={onClose}><Icon name="xmark" size={13} /></button>
@@ -283,7 +284,7 @@ function LineCard({ c, i, n, w, items, dragging, onDragStart, onDragEnd, onDropH
     </div>
     <textarea class="input sp-goal" rows={2} value={c.goal} placeholder={t("What this line should get done")} onInput={(e) => set({ goal: (e.target as HTMLTextAreaElement).value })} />
     <div class="sp-pick">
-      <Dropdown size="sm" label={t("Agent")} value={c.agent} options={programs} onChange={(v) => set({ agent: v as string })} />
+      <Dropdown size="sm" label={t("Agent")} value={c.agent} options={programs} onChange={(v) => set({ agent: v as string, why: v === c.agent ? c.why : "" })} />
       <Dropdown size="sm" label={t("Model")} value={c.model ?? ""} options={models} onChange={(v) => set({ model: v as string })} />
       <Dropdown size="sm" label={t("Device")} value={c.device ?? ""} placeholder={t("Same machine")} options={devices} onChange={(v) => set({ device: v as string })} />
     </div>
@@ -407,12 +408,16 @@ export function SplitHintCard({ session, hint }: { session: string; hint: NonNul
  *  (folded cards, then the results of finished lines) and the agent's
  *  suggestion anchored there. With no itemId it shows everything (for a
  *  page without per-item placement). */
-export function SplitInline({ sessionId, itemId, st: st0 }: { sessionId: string; itemId?: string; st?: SplitState | null }) {
+export function SplitInline({ sessionId, itemId, st: st0, except }: { sessionId: string; itemId?: string; st?: SplitState | null; except?: Set<string> }) {
   const own = useSplitState(st0 === undefined ? sessionId : undefined);
   const st = st0 === undefined ? own : st0;
   if (!st) return null;
-  const outs = st.outs.filter((o) => !itemId || o.anchor === itemId);
-  const hint = st.hint && (!itemId || st.hint.anchor === itemId) ? st.hint : null;
+  // except: the ids of the items shown, for the place after the last one,
+  // where what is anchored to none of them goes (an anchor in agentd's
+  // record that the page's items don't carry)
+  const at = (a?: string) => (except ? !a || !except.has(a) : !itemId || a === itemId);
+  const outs = st.outs.filter((o) => at(o.anchor));
+  const hint = st.hint && at(st.hint.anchor) ? st.hint : null;
   if (!outs.length && !hint) return null;
   return <div class="sp-inline">
     {outs.length > 0 && <div class="col sp-folds">{outs.map((o) => <SplitFold key={o.session} o={o} />)}</div>}

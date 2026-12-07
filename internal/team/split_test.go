@@ -134,3 +134,16 @@ func firstText(e *env, id string) string {
 	}
 	return b.String()
 }
+
+func TestWhyZh(t *testing.T) {
+	for in, want := range map[string]string{
+		"docs work suits claude":                           "文档类工作适合 claude",
+		"codex not usable here; quota is tight everywhere": "codex 在这里用不了；各处额度都紧张",
+		"ui work suits agy; runs on box":                   "界面类工作适合 agy；在 box 上运行",
+		"模型给的理由":                                           "模型给的理由",
+	} {
+		if got := whyZh(in); got != want {
+			t.Errorf("whyZh(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
