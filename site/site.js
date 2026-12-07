@@ -63,7 +63,7 @@ for (const split of document.querySelectorAll(".dl-split")) {
 }
 
 // The GitHub buttons show the star count; offline or rate-limited, they stay plain.
-fetch("https://api.github.com/repos/CatVinci-Studio/Paddock", { headers: { Accept: "application/vnd.github+json" } })
+fetch("https://api.github.com/repos/ChengAoShen/Paddock", { headers: { Accept: "application/vnd.github+json" } })
   .then((r) => (r.ok ? r.json() : null)).then((j) => {
     const n = j?.stargazers_count; if (typeof n !== "number") return;
     const t = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);

@@ -365,4 +365,4 @@ func (s *Shell) ForgetHub(id string) error {
 }
 
 // appIdentifier is the bundle id (mygo.json), the APNs topic.
-const appIdentifier = "com.catvinci.paddock"
+const appIdentifier = "ing.paddock.app"

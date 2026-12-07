@@ -24,7 +24,7 @@ import (
 var pagesPublicKey = "AWICUOXdTJPQGRnRWJNWfXEFUgYye9X7HsxoiS834io="
 
 // pagesFeed is where page bundles are published: <feed>/<channel>.json.
-var pagesFeed = "https://dl.catvinci.com/paddock/pages"
+var pagesFeed = "https://dl.paddock.ing/pages"
 
 // pages is the page updater, nil if it could not start.
 var pages *hotupdate.Updater

@@ -1,0 +1,13 @@
+// The website (site/): static files on Cloudflare, at paddock.ing.
+// Deploy: npx wrangler deploy -c deploy/site/wrangler.jsonc
+{
+  "name": "paddock-site",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "../../site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "routes": [{ "pattern": "paddock.ing", "custom_domain": true }],
+  "workers_dev": false
+}

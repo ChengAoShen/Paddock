@@ -63,7 +63,7 @@ export const zhPages: Record<string, string> = {
   "A new version switches on the next start, or when you choose. If it fails to start it goes back on its own.": "新版本在下次启动时或你手动选择时生效；如果启动失败，会自动退回。",
   "Go back to the previous version": "退回上一版", "Roll back": "回滚",
   "The update server is not reachable now; the app keeps the pages it has.": "暂时连不上更新服务器；App 会继续使用现有页面。",
-  "App": "App", "The app itself (window, sidebar, terminal) updates from catvinci.com, signed.": "App 本身（窗口、侧边栏、终端）从 catvinci.com 更新，经过签名。",
+  "App": "App", "The app itself (window, sidebar, terminal) updates from paddock.ing, signed.": "App 本身（窗口、侧边栏、终端）从 paddock.ing 更新，经过签名。",
   "Check for updates": "检查更新", "Notifications": "通知", "An agent needs approval": "有 Agent 需要审批", "A task finished": "任务完成",
   "An agent stopped with an error": "有 Agent 出错停止", "A subscription is nearly used up": "订阅额度即将用完", "An agent messages you": "有 Agent 给你发消息",
   "Privacy": "隐私", "Mask secrets before they reach a vendor": "发给厂商前遮蔽敏感信息",

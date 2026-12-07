@@ -1,0 +1,138 @@
+# Release: push a tag v<version> (the version in app/mygo.json) and every
+# desktop platform and Android build at the same time, signed, into one
+# draft release, which is published once they all uploaded. Apps update
+# from the release (updates.github in app/mygo.json). iOS goes to
+# TestFlight by its own workflow (ios.yml).
+#
+# Secrets (gh secret set NAME):
+#   MYGO_UPDATER_PRIVATE_KEY     signs the updates (app/keys/mygo-update.key)
+#   MACOS_CERTIFICATE            base64 of the Developer ID Application .p12
+#   MACOS_CERTIFICATE_PASSWORD
+#   APPLE_API_KEY_P8             App Store Connect API key (.p8 contents), for notarization
+#   APPLE_API_KEY_ID
+#   APPLE_API_ISSUER
+#   ANDROID_KEYSTORE             base64 of the upload keystore (.jks)
+#   ANDROID_KEYSTORE_PASSWORD
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the tag against the version
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version app/mygo.json)"
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag $pre \
+              --title "Paddock ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+
+  build:
+    needs: draft
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest, platform: "darwin/universal" }
+          - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+          - { name: Android, os: ubuntu-latest, platform: "android" }
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - run: npm ci --prefix frontend
+
+      - name: Install NSIS, for the Windows installers
+        if: matrix.name == 'Windows'
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - name: Signing keychain, with the Developer ID and the notary credentials
+        if: matrix.name == 'macOS'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          # where app/mygo.json's macos.notarize.keychain points
+          mkdir -p .signing
+          keychain="$PWD/.signing/paddock-signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          xcrun notarytool store-credentials paddock-notary --keychain "$keychain" \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"
+          rm "$RUNNER_TEMP/AuthKey.p8"
+
+      - uses: actions/setup-java@v5
+        if: matrix.name == 'Android'
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Upload keystore
+        if: matrix.name == 'Android'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: mkdir -p .signing && echo "$ANDROID_KEYSTORE" | base64 --decode > .signing/paddock-upload.jks
+
+      - name: Build and upload
+        if: matrix.name != 'Android'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: go tool mygo build -platform "${{ matrix.platform }}" -upload
+
+      - name: Build and upload (Android)
+        if: matrix.name == 'Android'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          go tool mygo build -platform android -o "$RUNNER_TEMP/out"
+          apk=$(find "$RUNNER_TEMP/out" -name '*.apk' | head -1)
+          cp "$apk" "$RUNNER_TEMP/paddock-${GITHUB_REF_NAME#v}-android.apk"
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/paddock-${GITHUB_REF_NAME#v}-android.apk" --clobber
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

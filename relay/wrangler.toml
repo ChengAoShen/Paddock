@@ -13,7 +13,7 @@ compatibility_date = "2026-11-01"
 # Replace with your own domain once the zone is on Cloudflare, e.g.
 #   routes = [{ pattern = "relay.example.com", custom_domain = true }]
 # Until then the worker is served on <name>.<account>.workers.dev.
-# routes = [{ pattern = "relay.YOUR-DOMAIN", custom_domain = true }]
+# routes = [{ pattern = "relay.paddock.ing", custom_domain = true }]
 workers_dev = true
 
 [[durable_objects.bindings]]
@@ -44,8 +44,8 @@ RATE_BYTES_PER_SECOND = "8388608"
 # Pushes a Hub may send per 10 minutes.
 PUSH_PER_10_MIN = "120"
 # APNs: your app's bundle ID and team (public values).
-APNS_TOPIC = "com.example.paddock"
-APNS_TEAM_ID = "TEAMID0000"
+APNS_TOPIC = "ing.paddock.app"
+APNS_TEAM_ID = "74WR45TF7C"
 APNS_KEY_ID = "KEYID00000"
 
 # Secrets (never in this file): set with `npx wrangler secret put NAME`.

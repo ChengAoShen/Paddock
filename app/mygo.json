@@ -1,9 +1,9 @@
 {
   "name": "Paddock",
   "slug": "paddock",
-  "identifier": "com.catvinci.paddock",
-  "version": "1.0.0",
-  "copyright": "© 2026 CatVinci",
+  "identifier": "ing.paddock.app",
+  "version": "0.0.1",
+  "copyright": "© 2026 ChengAo Shen",
   "license": "MIT",
   "buildCommand": "npm --prefix frontend run build",
   "bindings": "frontend/src/mygo.ts",
@@ -12,7 +12,7 @@
   ],
   "updates": {
     "publicKey": "yGYtU+C42DHd/efb2hWdKS8iyXiE+XzP8L+TkiovEuM=",
-    "url": "https://dl.catvinci.com/paddock/desktop"
+    "github": "ChengAoShen/Paddock"
   },
   "macos": {
     "minimumSystemVersion": "13.0",

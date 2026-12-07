@@ -388,7 +388,7 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 为什么这样分：外壳用原生，系统材质、终端、扫码、推送都是真原生，启动快、内存小；页面用 Web，一套代码同时适配桌面和手机，还能热更新。MyGo 支持把网页嵌进原生界面，并在网页上方显示原生的玻璃菜单和弹层（见其 `examples/liquid-glass`、`embed-webview`）。HTML 交付物也在页面层里用沙箱 iframe 显示。
 
 **热更新**（页面层）：
-- Hub 或 catvinci 的下载域名发布 `pages-<版本>.zip` + 清单（版本、要求的最低外壳版本、SHA-256、Ed25519 签名）。
+- Hub 或 paddock.ing 的下载域名发布 `pages-<版本>.zip` + 清单（版本、要求的最低外壳版本、SHA-256、Ed25519 签名）。
 - 客户端启动时和每隔一段时间检查；下载 → 校验签名 → 解压到新目录 → 下次打开页面（或用户点"立即更新"）时切换；由 `mygo.Protocol.Handle` 从当前目录提供页面。
 - 保留上一版；新版启动失败或白屏（页面 10 秒内没上报"就绪"）自动回滚。
 - 分渠道：stable / beta；可按设备灰度。
@@ -446,7 +446,7 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 ## 11. 手机接入
 
 - **配对**：Hub 显示二维码，手机扫码交换设备公钥（Noise 协议），之后每台设备单独授权、可吊销、可限权限。
-- **连接顺序**（自动选最快的）：同一局域网直连（mDNS）→ Tailscale 等私网（检测到就用）→ **中继：Cloudflare Worker + Durable Objects（WebSocket），部署在 catvinci 的域名下**，只转发端到端加密的密文。之后可选自建中继。
+- **连接顺序**（自动选最快的）：同一局域网直连（mDNS）→ Tailscale 等私网（检测到就用）→ **中继：Cloudflare Worker + Durable Objects（WebSocket），部署在 paddock.ing 的域名下**，只转发端到端加密的密文。之后可选自建中继。
 - **推送**：APNs（已有 iOS 开发者账号）/ FCM，由 Hub 经中继发起；推送内容只含"有 N 个待审批"之类的摘要，详情在 App 内解密后显示。
 - **不依赖账号登录**：配对即授权；以后可加可选的账号同步。
 
@@ -464,7 +464,7 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 | ACP | 自研 `internal/acp`，参照官方 schema 和 coder/acp-go-sdk | 少依赖、便于处理各家扩展字段 |
 | 会话与消息存储 | SQLite（modernc.org/sqlite，无 cgo）+ JSONL 事件日志 | Hub 上 |
 | 端到端加密 | Noise（flynn/noise，IK 模式），配对时扫码交换公钥 | 参考 Happy 的"中继只见密文"模型 |
-| 中继 | Cloudflare Worker + Durable Objects（WebSocket Hibernation），catvinci 域名 | 一个 Hub 一个 DO 房间；离线消息短暂缓存 |
+| 中继 | Cloudflare Worker + Durable Objects（WebSocket Hibernation），paddock.ing 域名 | 一个 Hub 一个 DO 房间；离线消息短暂缓存 |
 | 推送 | MyGo push 插件（APNs / FCM），Hub 经中继触发 | 推送只含摘要 |
 | 热更新 | Ed25519 签名页面包 + `mygo.Protocol` 本地提供 + 自动回滚；桌面外壳用 MyGo Updater | 见第 8 节 |
 | 网关 | 已完成（`internal/gateway`），参照 magpie | |

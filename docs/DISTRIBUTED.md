@@ -33,7 +33,7 @@
 | 节点 → 网关 | SSH 反向隧道或上面那条长连接里的一个流，节点上的 Agent 看到的是 `127.0.0.1:3535` | 凭证不出 Hub |
 | 客户端 → Hub ① | 同一局域网直连，mDNS 自动发现 | 最快 |
 | 客户端 → Hub ② | Tailscale / ZeroTier 等私网 | 推荐给有私网的人 |
-| 客户端 → Hub ③ | 中继：Cloudflare Worker + Durable Objects（WebSocket），部署在 catvinci 域名下，以后可自建；**端到端加密**（Noise），中继只转发密文 | 手机在外网时 |
+| 客户端 → Hub ③ | 中继：Cloudflare Worker + Durable Objects（WebSocket），部署在 paddock.ing 域名下，以后可自建；**端到端加密**（Noise），中继只转发密文 | 手机在外网时 |
 
 **配对**：手机扫 Hub 上显示的二维码完成配对（交换设备公钥），之后每台设备单独授权、可随时吊销；可以给设备设权限，比如"只能审批和查看，不能新建任务"。
 
@@ -188,7 +188,7 @@ remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: scannedURL, Name: "iPhon
 
 Hub 有待审批时（`paddock hub` 每 3 秒查 agentd `/v1/approvals`，数量增加时）：已连接的设备收到应用内 `notify` 消息；其余登记了推送目标、权限至少为 approve 的设备，经中继发推送。Hub 发 `{"t":"push","to":[{"platform":"apns|fcm","token":…}],"title","body","badge","collapse"}`，Worker 用 Worker secrets 里的凭证调 APNs（ES256 JWT，HTTP/2 API）/ FCM HTTP v1（服务账号 JWT 换 OAuth 令牌），回 `push_result`；失效的 token 由 Hub 自动清除。内容只允许摘要（标题 ≤ 64、正文 ≤ 180 字符，例如"2 approvals waiting"），每房间每 10 分钟最多 120 条。
 
-### 10.8 部署中继（以后放到 catvinci 域名下）
+### 10.8 部署中继（以后放到 paddock.ing 域名下）
 
 1. `cd relay && npm install`；`npx wrangler login`（Cloudflare 账号，免费计划即可使用 SQLite 后端的 Durable Objects）。
 2. 改 `wrangler.toml`：`[[ratelimits]].namespace_id` 换成账号内唯一的整数；域名接入 Cloudflare 后打开 `routes = [{ pattern = "relay.<域名>", custom_domain = true }]`；`APNS_TOPIC`（App 的 bundle ID）、`APNS_TEAM_ID`、`APNS_KEY_ID`。

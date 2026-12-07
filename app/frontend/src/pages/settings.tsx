@@ -73,7 +73,7 @@ export function SettingsPage({ embedded }: { embedded?: boolean }) {
     {!isPhone() && <>
       <div class="ghead">{t("App")}</div>
       <div class="card list">
-        <Row title={`Paddock ${platform.shell_version || ""}`} sub={t("The app itself (window, sidebar, terminal) updates from catvinci.com, signed.")}><button class="btn sm" disabled={!inShell} onClick={() => run("shell", () => Shell.checkShellUpdate())}>{t("Check for updates")}</button></Row>
+        <Row title={`Paddock ${platform.shell_version || ""}`} sub={t("The app itself (window, sidebar, terminal) updates from paddock.ing, signed.")}><button class="btn sm" disabled={!inShell} onClick={() => run("shell", () => Shell.checkShellUpdate())}>{t("Check for updates")}</button></Row>
       </div>
     </>}
 
