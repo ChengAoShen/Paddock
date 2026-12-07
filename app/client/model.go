@@ -465,6 +465,7 @@ type Item struct {
 	Time        time.Time    `json:"time"`
 	Text        string       `json:"text,omitempty"`
 	Images      []Attachment `json:"images,omitempty"`
+	Files       []string     `json:"files,omitempty"` // names of the files a user message attached
 	Tool        *ToolCall    `json:"tool,omitempty"`
 	Sub         *SubAgentRef `json:"sub,omitempty"`
 	Deliverable string       `json:"deliverable,omitempty"` // its id
@@ -542,6 +543,15 @@ type ImageInput struct {
 type PromptInput struct {
 	Text   string       `json:"text"`
 	Images []ImageInput `json:"images,omitempty"`
+	// Files are other files picked or dropped: the agent gets them under
+	// .paddock/attachments in its directory.
+	Files []FileInput `json:"files,omitempty"`
+}
+
+// FileInput is a file sent with a message: its name and base64 data.
+type FileInput struct {
+	Name string `json:"name"`
+	Data string `json:"data"`
 }
 
 // NewTask is what the new-task page submits.

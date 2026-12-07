@@ -90,9 +90,16 @@ type AgentdImage struct {
 
 // AgentdPrompt is POST /v1/sessions/{id}/prompt's body.
 type AgentdPrompt struct {
-	Text   string        `json:"text"`
-	Images []AgentdImage `json:"images,omitempty"`
-	Files  []string      `json:"files,omitempty"`
+	Text    string         `json:"text"`
+	Images  []AgentdImage  `json:"images,omitempty"`
+	Files   []string       `json:"files,omitempty"`
+	Uploads []AgentdUpload `json:"uploads,omitempty"`
+}
+
+// AgentdUpload is a file sent with a prompt.
+type AgentdUpload struct {
+	Name string `json:"name"`
+	Data string `json:"data"`
 }
 
 // AgentdEvent is one event of a session's log.

@@ -601,6 +601,9 @@ func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
 	for _, im := range in.Images {
 		p.Images = append(p.Images, AgentdImage{Data: im.Data, MimeType: im.Mime})
 	}
+	for _, f := range in.Files {
+		p.Uploads = append(p.Uploads, AgentdUpload{Name: f.Name, Data: f.Data})
+	}
 	return l.agentd.Prompt(ctx, id, p)
 }
 

@@ -265,6 +265,11 @@ export interface ExportResult {
   link?: string;
 }
 
+export interface FileInput {
+  name: string;
+  data: string;
+}
+
 export interface ForkInput {
   agent?: string;
   model?: string;
@@ -443,6 +448,7 @@ export interface Item {
   time: string;
   text?: string;
   images?: Attachment[];
+  files?: string[];
   tool?: ToolCall;
   sub?: SubAgentRef;
   deliverable?: string;
@@ -613,6 +619,7 @@ export interface Project {
 export interface PromptInput {
   text: string;
   images?: ImageInput[];
+  files?: FileInput[];
 }
 
 export interface Question {

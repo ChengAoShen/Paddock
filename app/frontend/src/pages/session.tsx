@@ -21,6 +21,8 @@ import { createPortal } from "preact/compat";
 import { NodeMenuButton, SplitLink, RoleName } from "../treeops";
 import { SplitButton, useSplitShortcut, SplitSelectionButton, useMessageMenu, longPress, SplitInline, useSplitState, SplitAtNote } from "../split";
 
+const fileSize = (n: number) => n < 1024 ? n + " B" : n < 1 << 20 ? Math.round(n / 1024) + " KB" : (n / (1 << 20)).toFixed(1) + " MB";
+
 export const fileSrc = (ref: string) => "/_files/" + encodeURIComponent(ref);
 
 export function md(text: string) {
@@ -283,6 +285,7 @@ function ItemView({ it, w }: { it: Item; w?: Workspace }) {
       return <div class="bubble user">
         {it.text && <div style={{ whiteSpace: "pre-wrap" }}>{it.text}</div>}
         {it.images?.map((im, i) => <img key={i} src={im.url} alt="" />)}
+        {it.files?.length ? <div class="fchips">{it.files.map((f, i) => <span key={i} class="fchip"><Icon name="doc" size={13} /><span class="nowrap">{f}</span></span>)}</div> : null}
       </div>;
     }
     case "agent":
@@ -402,6 +405,8 @@ interface Pasted { data: string; mime: string; url: string; }
 function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: () => void }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Pasted[]>([]);
+  const [files, setFiles] = useState<{ name: string; data: string; size: number }[]>([]);
+  const [over, setOver] = useState(false);
   const [sending, setSending] = useState(false);
   const [sel, setSel] = useState(0);
   const file = useRef<HTMLInputElement>(null);
@@ -413,16 +418,23 @@ function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: (
     if (el) { el.style.height = "auto"; el.style.height = Math.min(200, el.scrollHeight) + "px"; }
   }, [text]);
 
-  const add = async (files: File[]) => {
-    const imgs = await Promise.all(files.filter((f) => f.type.startsWith("image/")).map(fileToImage));
+  // Images go to the agent as images; any other file is saved in the
+  // session's directory (.paddock/attachments) and handed to it there.
+  const add = async (picked: File[]) => {
+    const imgs = await Promise.all(picked.filter((f) => f.type.startsWith("image/")).map(fileToImage));
     setImages((cur) => [...cur, ...imgs].slice(0, 6));
+    const big = picked.find((f) => !f.type.startsWith("image/") && f.size > 32 << 20);
+    if (big) alert(t("{0} is larger than 32 MB.").replace("{0}", big.name));
+    const docs = await Promise.all(picked.filter((f) => !f.type.startsWith("image/") && f.size <= 32 << 20)
+      .map(async (f) => ({ name: f.name, size: f.size, data: (await fileToImage(f)).data })));
+    setFiles((cur) => [...cur, ...docs].slice(0, 10));
   };
   const send = async () => {
-    if (!text.trim() && !images.length) return;
+    if (!text.trim() && !images.length && !files.length) return;
     setSending(true);
     try {
-      await Paddock.prompt(d.agent.id, { text, images: images.map(({ data, mime }) => ({ data, mime })) });
-      setText(""); setImages([]);
+      await Paddock.prompt(d.agent.id, { text, images: images.map(({ data, mime }) => ({ data, mime })), files: files.map(({ name, data }) => ({ name, data })) });
+      setText(""); setImages([]); setFiles([]);
       onSent();
       workspace.refresh();
     } catch (e) {
@@ -434,9 +446,13 @@ function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: (
   const a = d.agent;
   const disabled = a.status === "stopped" || a.status === "exited";
   const working = a.status === "running" || d.busy;
-  const empty = !text.trim() && !images.length;
+  const empty = !text.trim() && !images.length && !files.length;
+  const dropping = (e: DragEvent) => !disabled && Array.from(e.dataTransfer?.types ?? []).includes("Files");
   return <div class="composer">
-    <div class="cbox glass col760">
+    <div class={"cbox glass col760" + (over ? " dropover" : "")}
+      onDragOver={(e) => { if (dropping(e)) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => { if (dropping(e)) { e.preventDefault(); setOver(false); add(Array.from(e.dataTransfer?.files ?? [])); } }}>
       {cmds.length > 0 && <div class="card slashmenu">
         {cmds.map((c, i) => <div key={c.name} class={"opt" + (i === sel ? " on" : "")} onMouseDown={(e) => { e.preventDefault(); setText("/" + c.name + " "); }}>
           <b class="mono">/{c.name}</b><span class="muted nowrap">{c.description}</span></div>)}
@@ -446,8 +462,11 @@ function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: (
           <img src={im.url} alt="" />
           <button class="x" aria-label={t("Remove")} onClick={() => setImages(images.filter((_, j) => j !== i))}><Icon name="xmark" size={10} /></button>
         </div>)}</div>}
+      {files.length > 0 && <div class="fchips">{files.map((f, i) =>
+        <span key={i} class="fchip"><Icon name="doc" size={13} /><span class="nowrap">{f.name}</span><span class="faint">{fileSize(f.size)}</span>
+          <button class="x" aria-label={t("Remove")} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon name="xmark" size={10} /></button></span>)}</div>}
       <textarea ref={ta} rows={2} value={text} disabled={disabled} aria-label={t("Send a message")}
-        placeholder={disabled ? t("This session has stopped. Resume it to continue.") : t("Send a message, ⌘V to paste images, @ to mention another agent")}
+        placeholder={disabled ? t("This session has stopped. Resume it to continue.") : t("Send a message, paste or drop images and files, @ to mention another agent")}
         onInput={(e) => { setText((e.target as HTMLTextAreaElement).value); setSel(0); }}
         onPaste={(e) => {
           const files = Array.from(e.clipboardData?.files ?? []);
@@ -459,8 +478,8 @@ function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: (
           if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isPhone()) { e.preventDefault(); send(); }
         }} />
       <div class="cbar">
-        <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => { add(Array.from((e.target as HTMLInputElement).files ?? [])); (e.target as HTMLInputElement).value = ""; }} />
-        <button class="iconbtn" aria-label={t("Attach images")} title={t("Attach images")} onClick={() => file.current?.click()}><Icon name="paperclip" size={16} /></button>
+        <input ref={file} type="file" multiple hidden onChange={(e) => { add(Array.from((e.target as HTMLInputElement).files ?? [])); (e.target as HTMLInputElement).value = ""; }} />
+        <button class="iconbtn" aria-label={t("Attach images or files")} title={t("Attach images or files")} onClick={() => file.current?.click()}><Icon name="paperclip" size={16} /></button>
         <ModelPill d={d} w={w} />
         <ModePill a={a} may={can(w, "approve")} />
         <BypassPill a={a} small />

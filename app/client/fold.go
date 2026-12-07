@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -101,9 +102,13 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 				Hash string `json:"hash"`
 				Mime string `json:"mime"`
 			} `json:"images"`
+			Files []string `json:"files"`
 		}
 		_ = json.Unmarshal(e.Data, &p)
 		it := Item{Kind: "user", Time: e.Time, Text: p.Text}
+		for _, f := range p.Files {
+			it.Files = append(it.Files, filepath.Base(f))
+		}
 		for _, im := range p.Images {
 			it.Images = append(it.Images, Attachment{Hash: im.Hash, Mime: im.Mime, URL: attachmentURL(im.Hash)})
 		}

@@ -185,6 +185,9 @@ func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
 	for i, im := range in.Images {
 		it.Images = append(it.Images, Attachment{Mime: im.Mime, URL: "data:" + im.Mime + ";base64," + im.Data, Hash: fmt.Sprintf("pasted-%d", i)})
 	}
+	for _, f := range in.Files {
+		it.Files = append(it.Files, f.Name)
+	}
 	m.addItemLocked(id, it)
 	d.Busy = true
 	if a := m.agentLocked(id); a != nil {

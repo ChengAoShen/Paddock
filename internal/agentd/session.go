@@ -33,7 +33,20 @@ type PromptRequest struct {
 	Images []ImageInput `json:"images,omitempty"`
 	// Files are paths (relative to the session directory) to attach.
 	Files []string `json:"files,omitempty"`
+	// Uploads are files from elsewhere (picked or dropped in the app):
+	// saved under .paddock/attachments in the session directory, then
+	// attached as Files.
+	Uploads []FileUpload `json:"uploads,omitempty"`
 }
+
+// FileUpload is a file sent with a prompt: its Name and base64 Data.
+type FileUpload struct {
+	Name string `json:"name"`
+	Data string `json:"data"`
+}
+
+// maxUpload is the largest file a prompt may carry.
+const maxUpload = 32 << 20
 
 // PromptRecord is how a prompt is logged: images by attachment hash.
 type PromptRecord struct {

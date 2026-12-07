@@ -52,7 +52,7 @@ export const zh: Record<string, string> = {
   "No session": "没有会话", "Session not found": "找不到会话", "No messages yet": "还没有消息", "Send the first prompt below.": "在下面发送第一条消息。",
   "Working…": "工作中…", "This device can view and approve; messages need full permission.": "此设备可以查看和审批；发消息需要完全权限。",
   "This device can only view; messages need full permission.": "此设备只能查看；发消息需要完全权限。",
-  "{0} tool calls": "{0} 次工具调用", "Deliverable": "交付物", "Answered": "已处理",
+  "{0} tool calls": "{0} 次工具调用", "Deliverable": "交付物", "Send a message, paste or drop images and files, @ to mention another agent": "发消息，可粘贴或拖入图片和文件，@ 提及其他 Agent", "Attach images or files": "添加图片或文件", "{0} is larger than 32 MB.": "{0} 超过 32 MB。", "Answered": "已处理",
   "Send a message": "发消息", "Send a message, ⌘V to paste images, @ to mention another agent": "发消息，⌘V 粘贴图片，@ 提及其他 Agent",
   "This session has stopped. Resume it to continue.": "这个会话已停止。恢复后才能继续。", "Attach images": "附加图片", "Send": "发送",
   "Changed files": "改动的文件", "No changes in this worktree yet.": "这个 worktree 还没有改动。", "Checkpoints": "检查点",
