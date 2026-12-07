@@ -69,8 +69,6 @@ type TeamStatus struct {
 	UnreadForYou int           `json:"unread_for_you"`
 	Deliverables int           `json:"deliverables"`
 	Approvals    int           `json:"approvals"`
-	// Machines are the Hub and the machines the members run on.
-	Machines []Machine `json:"machines"`
 }
 
 // MemberState is one member on the board.
@@ -80,10 +78,6 @@ type MemberState struct {
 	Approvals int         `json:"approvals,omitempty"`
 	Usage     store.Usage `json:"usage"`
 	Subagents int         `json:"subagents,omitempty"`
-	// Machine is the machine the member runs on ("local" is the Hub) and
-	// Offline is set while that machine is disconnected.
-	Machine string `json:"machine"`
-	Offline bool   `json:"offline,omitempty"`
 }
 
 func (h *Hub) settings(team string) Settings {
@@ -584,11 +578,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		if x.Kind != store.KindAgent {
 			continue
 		}
-		ms := MemberState{Session: x, Live: h.liveStatus(x), Approvals: approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID],
-			Machine: device(x)}
-		if meta, err := h.m.Session(x.ID); err == nil {
-			ms.Offline = meta.Offline
-		}
+		ms := MemberState{Session: x, Live: h.liveStatus(x), Approvals: approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID]}
 		ts.Members = append(ts.Members, ms)
 		ts.Approvals += ms.Approvals
 		if x.Status == "handed_off" {
@@ -630,7 +620,6 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 	if ds, err := h.db.Deliverables(id, ""); err == nil {
 		ts.Deliverables = len(ds)
 	}
-	ts.Machines = h.machines(ts.Members)
 	return ts, nil
 }
 
@@ -653,10 +642,18 @@ type Node struct {
 	Report      string  `json:"report,omitempty"`
 	Summary     string  `json:"summary,omitempty"`
 	Children    []*Node `json:"children"`
+
+	// Edge styles the link to the parent on the board: "split" for a line
+	// split off it.
+	Edge string `json:"edge,omitempty"`
 }
 
 func (h *Hub) node(x store.Session) *Node {
-	return &Node{Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, NameSource: x.NameSource, DelegatedBy: x.DelegatedBy,
+	edge := ""
+	if x.Origin == "split" {
+		edge = "split"
+	}
+	return &Node{Edge: edge, Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, NameSource: x.NameSource, DelegatedBy: x.DelegatedBy,
 		Task: x.TaskText, Agent: x.Agent, Model: x.Model, Status: h.liveStatus(x),
 		Title: x.Title, Branch: x.Branch, Origin: x.Origin, Report: x.ReportStatus, Summary: x.ReportSummary, Children: []*Node{}}
 }

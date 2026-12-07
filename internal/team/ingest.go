@@ -223,6 +223,7 @@ func (h *Hub) ingest(e agentd.Event) {
 		if json.Unmarshal(e.Data, &s) == nil && s.Status != "" {
 			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { x.Status = s.Status })
 			h.teamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
+			h.lineLive(e.Session, s.Status)
 		}
 	}
 }

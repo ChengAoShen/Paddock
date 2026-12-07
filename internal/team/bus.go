@@ -280,7 +280,7 @@ func (h *Hub) Send(m store.BusMessage, recipients []string) (store.BusMessage, e
 	if err != nil {
 		return m, err
 	}
-	h.teamEvent(m.Team, "message", h.messageViews([]store.BusMessage{m})[0])
+	h.teamEvent(m.Team, "message", m)
 	if m.From != store.ToHuman {
 		h.m.Publish(m.From, agentd.EventBus, map[string]any{"direction": "out", "message": m})
 	}
@@ -328,18 +328,14 @@ func (h *Hub) afterTurn(id string) {
 }
 
 func (h *Hub) nudge(id string) {
-	// A session on a disconnected node keeps its messages queued: they
-	// are handed over when it is back (the sweep, or its turn's end).
-	if meta, err := h.m.Session(id); err != nil || meta.Offline || (meta.Status != agentd.StatusIdle && meta.Status != agentd.StatusRunning) {
+	if meta, err := h.m.Session(id); err != nil || (meta.Status != agentd.StatusIdle && meta.Status != agentd.StatusRunning) {
 		return
 	}
-	text, taken := h.takeUnreadIDs(id)
+	text := h.takeUnread(id)
 	if text == "" {
 		return
 	}
 	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text}); err != nil {
-		// Not delivered (e.g. the node went away meanwhile): unread again.
-		_ = h.db.MarkUnread(id, taken)
 		h.log.Warn("bus nudge", "session", id, "err", err)
 	}
 }
@@ -347,20 +343,18 @@ func (h *Hub) nudge(id string) {
 // takeUnread renders a session's unread messages for its agent and marks
 // them read; "" when there are none.
 func (h *Hub) takeUnread(id string) string {
-	text, _ := h.takeUnreadIDs(id)
-	return text
-}
-
-func (h *Hub) takeUnreadIDs(id string) (string, []int64) {
 	h.inboxMu.Lock()
 	defer h.inboxMu.Unlock()
 	msgs, err := h.db.Inbox(id, true)
 	if err != nil || len(msgs) == 0 {
-		return "", nil
+		return ""
 	}
-	taken := ids(msgs)
-	_ = h.db.MarkRead(id, taken)
-	return h.render(id, msgs), taken
+	ids := make([]int64, len(msgs))
+	for i, m := range msgs {
+		ids[i] = m.ID
+	}
+	_ = h.db.MarkRead(id, ids)
+	return h.render(id, msgs)
 }
 
 func (h *Hub) render(recipient string, msgs []store.BusMessage) string {
@@ -496,11 +490,6 @@ func (h *Hub) waitForMessage(ctx context.Context, me store.Session, timeout int,
 			}
 		}
 		if len(pick) > 0 {
-			if ctx.Err() != nil {
-				// The caller is gone (e.g. its node disconnected): leave
-				// the messages unread for the next delivery.
-				return mcpbus.Result{}, ctx.Err()
-			}
 			_ = h.db.MarkRead(me.ID, ids(pick))
 			return mcpbus.Text(h.render(me.ID, pick)), nil
 		}
@@ -525,6 +514,7 @@ func (h *Hub) report(me store.Session, status, summary string) (mcpbus.Result, e
 	}
 	me, _ = h.db.UpdateSession(me.ID, func(x *store.Session) { x.ReportStatus, x.ReportSummary = status, summary })
 	h.teamEvent(me.Team, "report", map[string]string{"session": me.ID, "name": me.Name, "status": status, "summary": summary})
+	h.lineReported(me, status, summary) // a split line: card status, result back in the original conversation
 	// Tell whoever gave the task: the delegating session, else the lead,
 	// else the human.
 	to := store.ToHuman

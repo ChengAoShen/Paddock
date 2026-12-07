@@ -193,47 +193,6 @@ func describe(x store.Session) string {
 	return s
 }
 
-// SplitRequest hands parts of the remaining work to new agents.
-type SplitRequest struct {
-	Items []string `json:"items"`
-	Agent string   `json:"agent,omitempty"`
-	Model string   `json:"model,omitempty"`
-	// Agents optionally picks an agent per item (same order).
-	Agents []MemberSpec `json:"agents,omitempty"`
-}
-
-// Split forks the session once per item, telling each fork it owns that
-// item; the session becomes the lead of a team with the forks as workers.
-func (h *Hub) Split(ctx context.Context, id string, r SplitRequest) (OpResult, error) {
-	if len(r.Items) == 0 {
-		return OpResult{}, errors.New("give the items to split off")
-	}
-	src, _, err := h.source(id)
-	if err != nil {
-		return OpResult{}, err
-	}
-	src = h.ensureTeam(src)
-	var out OpResult
-	var names []string
-	for i, item := range r.Items {
-		spec := MemberSpec{Agent: r.Agent, Model: r.Model}
-		if i < len(r.Agents) {
-			spec = r.Agents[i]
-		}
-		res, err := h.Fork(ctx, id, ForkRequest{Agent: spec.Agent, Model: spec.Model, Name: firstNonEmpty(spec.Name, fmt.Sprintf("part-%d", i+1)), Role: "worker",
-			Prompt: fmt.Sprintf("The work was split between several agents. You are responsible only for this part:\n\n%s\n\nUse the `paddock` tools to coordinate with %q (the lead) and report(status=\"done\", summary) when your part is finished.", item, src.Name)})
-		if err != nil {
-			return out, err
-		}
-		_, _ = h.db.UpdateSession(res.Session, func(x *store.Session) { x.Origin = "split" })
-		out.Sessions = append(out.Sessions, res.Session)
-		names = append(names, fmt.Sprintf("%s: %s", h.nameOf(res.Session), item))
-	}
-	h.addPrefix(id, "[Paddock] The remaining work was split off to teammates who report back to you:\n- "+strings.Join(names, "\n- "))
-	h.teamEvent(src.Team, "split", map[string]any{"session": id, "sessions": out.Sessions, "items": r.Items})
-	return out, nil
-}
-
 // HandoffRequest moves a conversation to another agent or model.
 type HandoffRequest struct {
 	Agent string `json:"agent"`

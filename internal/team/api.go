@@ -35,12 +35,12 @@ import (
 //	GET  /v1/sessions/{id}/tree            the session and everything below it
 //	GET  /v1/sessions/{id}/usage
 //	POST /v1/sessions/{id}/fork · /split · /handoff · /rewind
+//	POST /v1/sessions/{id}/split/suggest · /split/preview · /rejoin · GET /v1/sessions/{id}/splits
 //	POST /v1/merge                         MergeRequest
 //	GET  /v1/deliverables?team=&session= · /v1/deliverables/{id} · /v1/deliverables/{id}/content?version=N
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
 func (h *Hub) Routes(mux *http.ServeMux) {
 	h.checkoutRoutes(mux)
-	h.recordRoutes(mux) // records.go: /v1/conversations
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Projects()
 		reply(w, v, err)
@@ -82,7 +82,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/teams/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
 		v, err := h.db.TeamMessages(r.PathValue("id"), since)
-		reply(w, h.messageViews(v), err)
+		reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/teams/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -209,13 +209,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		}
 		return h.Fork(ctx, id, req)
 	})
-	op("split", func(ctx context.Context, id string, b []byte) (OpResult, error) {
-		var req SplitRequest
-		if err := json.Unmarshal(b, &req); err != nil {
-			return OpResult{}, badRequest(err)
-		}
-		return h.Split(ctx, id, req)
-	})
+	h.splitRoutes(mux) // split, split/suggest, split/preview, splits, rejoin (split.go)
 	op("handoff", func(ctx context.Context, id string, b []byte) (OpResult, error) {
 		var req HandoffRequest
 		if err := json.Unmarshal(b, &req); err != nil {
