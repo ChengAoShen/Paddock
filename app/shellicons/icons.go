@@ -6,6 +6,7 @@
 package shellicons
 
 import (
+	"bytes"
 	"embed"
 	"sync"
 
@@ -36,4 +37,15 @@ func Logo(key string) *ui.SVG {
 	}
 	cache[key] = s
 	return s
+}
+
+// LogoMono tells whether a logo is drawn in one color, the text's
+// (currentColor), as single-color marks are: draw it as an icon so that
+// it follows the text color.
+func LogoMono(key string) bool {
+	if key == "" {
+		return false
+	}
+	b, err := logos.ReadFile("logos/" + key + ".svg")
+	return err == nil && bytes.Contains(b, []byte("currentColor"))
 }
