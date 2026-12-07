@@ -259,6 +259,23 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     setCull(next);
   };
   const fadeTimer = useRef(0);
+  // A region's head stays in view, under the toolbar, while any of its
+  // region is (the world pans by transform, so CSS sticky cannot).
+  const stickHeads = () => {
+    const el = worldRef.current;
+    if (!el) return;
+    const { tx, ty, k } = view.current, top = ((phone ? 12 : 72) - ty) / k, left = (8 - tx) / k;
+    el.querySelectorAll<HTMLElement>(".cv-group[data-gy]").forEach((g) => {
+      const x = Number(g.dataset.gx), y = Number(g.dataset.gy), w = Number(g.dataset.gw), h = Number(g.dataset.gh);
+      const head = g.firstElementChild as HTMLElement | null;
+      if (!head) return;
+      const dy = Math.max(0, Math.min(top - y, h - 48 / k));
+      const dx = Math.max(0, Math.min(left - x, w - head.offsetWidth - 32));
+      const v = dx > 0.5 || dy > 0.5 ? `translate(${dx}px, ${dy}px)` : "";
+      if (head.style.transform !== v) head.style.transform = v;
+      head.classList.toggle("stuck", dy > 0.5 || dx > 0.5);
+    });
+  };
   const apply = () => {
     const { tx, ty, k } = view.current, el = worldRef.current;
     if (el) {
@@ -271,6 +288,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     if (zoomRef.current) zoomRef.current.textContent = Math.round(k * 100) + "%";
     drawMiniView();
     miniDim();
+    stickHeads();
     recull();
     const iv = inViewNow();
     setAllInView((was) => (was === iv ? was : iv));

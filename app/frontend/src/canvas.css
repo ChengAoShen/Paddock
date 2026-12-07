@@ -165,6 +165,8 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
    13–20px, tree title 12–18px); never wider than their region or tree. */
 .cv-ghead { position: absolute; display: inline-flex; align-items: center; gap: .55em; height: 2.15em; padding: 0 .3em 0 .55em; border-radius: var(--r-btn); white-space: nowrap; pointer-events: auto;
   color: var(--text); min-width: 0; overflow: hidden; }
+.cv-group > .cv-ghead.stuck { box-shadow: var(--glass-shadow); background: linear-gradient(var(--frost-bg), var(--frost-bg)), var(--sheet-bg); }
+.cv-group:has(> .cv-ghead.stuck) { z-index: 6; }
 .cv-group > .cv-ghead { left: 16px; bottom: calc(100% - 40px); font-size: clamp(calc(13px / var(--k)), 15px, calc(20px / var(--k))); max-width: calc(100% - 32px); }
 .cv-tree > .cv-ghead { left: -4px; bottom: 4px; padding: 0 .2em 0 .45em; font-size: clamp(calc(12px / var(--k)), 13px, calc(18px / var(--k))); background: transparent; border-color: transparent; box-shadow: none;
   -webkit-backdrop-filter: none; backdrop-filter: none; max-width: calc(100% + 8px); }

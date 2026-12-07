@@ -258,7 +258,8 @@ export function GroupHead({ g, ctx, region, hit }: { g: LGroup; ctx: Ctx; region
   const tree = g.level === "tree";
   const pinned = ctx.pinTop.includes(baseKey(g.key));
   const wf = tree && g.taskId ? workflowOf(ctx.w, g.taskId) : undefined;
-  return <div class={(tree ? "cv-tree" : "cv-group") + (hit ? " cv-hit" : "")} style={{ transform: `translate(${g.x}px, ${g.y}px)`, width: g.w, height: tree ? 34 : g.h }}>
+  return <div class={(tree ? "cv-tree" : "cv-group") + (hit ? " cv-hit" : "")} style={{ transform: `translate(${g.x}px, ${g.y}px)`, width: g.w, height: tree ? 34 : g.h }}
+    data-gx={tree ? undefined : g.x} data-gy={tree ? undefined : g.y} data-gw={tree ? undefined : g.w} data-gh={tree ? undefined : g.h}>
     <div class={"glass cv-ghead" + (tree ? " tree" : "")}>
       {!tree && <button class="cv-icon" onClick={() => ctx.onFold("g:" + g.key, false)} title={tr("Collapse the region")} aria-label={tr("Collapse the region")} aria-expanded="true"><Icon name="chevron.down" size={12} /></button>}
       {!tree ? <Icon name={regionIcon[region]} size={14} /> : <span class={"dot " + g.status} />}
