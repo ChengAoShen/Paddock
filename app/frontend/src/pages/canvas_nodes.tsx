@@ -200,8 +200,9 @@ export function SummaryCard({ g, ctx, lod, prev }: { g: LGroup; ctx: Ctx; lod: L
   const recent = g.agents.reduce((m, a) => (a.updated > m ? a.updated : m), "");
   const body = (lv: Lod, out?: boolean) => {
     const cls = "ly ly-" + lv + (out ? " out" : "");
-    if (lv === "far" || lv === "mid") return <div class={cls}><div class="r1"><span class={"dot " + g.status} /><b class="cv-name nowrap">{g.title}</b></div>
-      {lv === "mid" && <div class="r2"><Counts g={g} approvals={ctx.approvals} /></div>}</div>;
+    // Far and mid are one row (CONCEPTS.md: semantic zoom); mid adds the counts.
+    if (lv === "far" || lv === "mid") return <div class={cls}><div class="r1"><span class={"dot " + g.status} /><b class="cv-name nowrap">{g.title}</b>
+      {lv === "mid" && <><span class="spacer" /><Counts g={g} approvals={ctx.approvals} /></>}</div></div>;
     return <div class={cls}>
       <div class="r1"><span class={"dot " + g.status} /><b class="cv-title nowrap">{g.title}</b><span class="spacer" />{wf && <WorkflowBadge info={wf} />}</div>
       <div class="r2">{g.approvals > 0 ? <span class="pill waiting">{tr("Awaiting approval · {0}", g.approvals)}</span>
@@ -229,6 +230,8 @@ export function Strip({ g, ctx, region }: { g: LGroup; ctx: Ctx; region: GroupBy
 const regionIcon: Record<GroupBy, string> = { project: "folder", device: "cpu", vendor: "sparkle", status: "list.bullet" };
 
 export function Chip({ n, ctx }: { n: LNode; ctx: Ctx }) {
+  if (n.rounds) return <button class="glass cv-chip" onClick={() => ctx.onFold("l:" + n.rounds, true)} title={tr("Show earlier rounds")}>
+    <Icon name="plus" size={10} />{tr("{0} earlier rounds", n.hidden ?? 0)}</button>;
   return <button class="glass cv-chip" onClick={() => ctx.onFold("a:" + n.parent, true)} title={tr("Show sub-agents")}>
     <Icon name="plus" size={10} />{tr("{0} sub-agents", n.hidden ?? 0)}</button>;
 }

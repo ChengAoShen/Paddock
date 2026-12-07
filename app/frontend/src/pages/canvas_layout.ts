@@ -26,7 +26,8 @@ export interface LNode {
   sum?: string;      // summary: the key of the group (region or tree) it stands for
   agent?: Agent;
   parent?: string;
-  hidden?: number;   // chip: how many sub-agents it stands for
+  hidden?: number;   // chip: how many sub-agents (or rounds) it stands for
+  rounds?: string;   // chip: stands for a loop's earlier rounds; the tree's fold key
   wf?: string;       // wf: the workflow (a schedule or trigger with no run now)
   ghost?: boolean;   // an ancestor kept for context by a filter
   pinned?: boolean;  // dragged by hand
@@ -202,14 +203,14 @@ function rows(blocks: Block[], gap: number, rowMax: number): Block {
   return out;
 }
 
-/** Skyline packing, in order: each block goes where it sits highest, left
- *  first, within maxW — compact, without the gaps rows leave. */
-function skyline(blocks: Block[], gap: number, maxW: number): Block {
-  const out = empty();
+/** Skyline placement, in order: each box goes where it sits highest, left
+ *  first, within maxW — compact, without the gaps rows leave. Sizes
+ *  include the gap; only positions come back, so widths can be tried. */
+function skyPlace(sizes: { w: number; h: number }[], gap: number, maxW: number) {
   let sky: { x: number; w: number; y: number }[] = [{ x: 0, w: maxW, y: 0 }];
   let maxX = 0, maxY = 0;
-  for (const b of blocks) {
-    const w = b.maxX - b.minX + gap, h = b.maxY - b.minY + gap;
+  const pos: { x: number; y: number }[] = [];
+  for (const { w, h } of sizes) {
     let best = { x: 0, y: Infinity };
     for (const s of sky) {
       if (s.x + w > maxW && s.x > 0) continue;
@@ -218,9 +219,9 @@ function skyline(blocks: Block[], gap: number, maxW: number): Block {
       if (y < best.y - 0.5) best = { x: s.x, y };
     }
     if (best.y === Infinity) best = { x: 0, y: Math.max(...sky.map((s) => s.y)) };
-    shift(b, best.x - b.minX, best.y - b.minY, out);
+    pos.push(best);
     maxX = Math.max(maxX, best.x + w - gap); maxY = Math.max(maxY, best.y + h - gap);
-    // Raise the skyline under the block.
+    // Raise the skyline under the box.
     const x0 = best.x, x1 = best.x + w, next: typeof sky = [];
     for (const s of sky) {
       if (s.x + s.w <= x0 || s.x >= x1) { next.push(s); continue; }
@@ -231,7 +232,30 @@ function skyline(blocks: Block[], gap: number, maxW: number): Block {
     next.sort((a, c) => a.x - c.x);
     sky = next.reduce<typeof sky>((acc, s) => { const l = acc[acc.length - 1]; if (l && l.y === s.y && l.x + l.w === s.x) l.w += s.w; else acc.push({ ...s }); return acc; }, []);
   }
-  out.maxX = maxX; out.maxY = maxY;
+  return { pos, maxX, maxY };
+}
+
+/** Packs blocks on a skyline at the width whose result fits view largest
+ *  (the "fit" zoom), trying widths from the widest block to one row; with
+ *  no view, at maxW. */
+function skyline(blocks: Block[], gap: number, maxW: number, view?: { w: number; h: number }): Block {
+  const sizes = blocks.map((b) => ({ w: b.maxX - b.minX + gap, h: b.maxY - b.minY + gap }));
+  let best = skyPlace(sizes, gap, maxW);
+  if (view && view.w > 0 && view.h > 0 && blocks.length > 1) {
+    const widest = Math.max(...sizes.map((z) => z.w)), row = sizes.reduce((t, z) => t + z.w, 0);
+    // The fit's margins (canvas.tsx fitView: 40 around, 64 under).
+    const vw = Math.max(1, view.w - 80), vh = Math.max(1, view.h - 104);
+    const score = (r: typeof best) => Math.min(vw / Math.max(1, r.maxX), vh / Math.max(1, r.maxY));
+    let bs = score(best);
+    for (let i = 0; i <= 32; i++) {
+      const r = skyPlace(sizes, gap, widest + ((row - widest) * i) / 32 + 1);
+      const sc = score(r);
+      if (sc > bs * 1.001) { best = r; bs = sc; }
+    }
+  }
+  const out = empty();
+  blocks.forEach((b, i) => shift(b, best.pos[i].x - b.minX, best.pos[i].y - b.minY, out));
+  out.maxX = best.maxX; out.maxY = best.maxY;
   return out;
 }
 
@@ -341,7 +365,7 @@ export function layout(inp: LayoutInput, prevIds?: Set<string>): Layout {
   // Pack the regions to the viewport's shape, so "fit" fills the panel
   // instead of leaving a band empty (a wide row in a tall panel or so).
   const aspect = inp.view && inp.view.h > 0 ? Math.min(2.5, Math.max(0.8, inp.view.w / inp.view.h)) : 1.6;
-  const all = skyline(regions, sp.region, Math.max(widest, Math.sqrt(area * aspect) * 1.2));
+  const all = skyline(regions, sp.region, Math.max(widest, Math.sqrt(area * aspect) * 1.2), inp.view);
   // A team split across regions (by machine, vendor or status): link each
   // segment's root to its parent in the other region, dashed.
   {
@@ -404,6 +428,14 @@ function treeBlock(inp: LayoutInput, tid: string, list: Agent[], rk: string, sho
     return B;
   }
 
+  // A loop's rounds chain one after another; past the last two, the
+  // finished earlier ones fold into a "+N rounds" chip at the chain's head.
+  const rounds = list.filter((a) => (a.iteration ?? 0) > 0).sort((a, b) => (a.iteration ?? 0) - (b.iteration ?? 0));
+  const roundsOpen = inp.fold["l:" + base] ?? inp.base === "open";
+  const folded = roundsOpen || rounds.length <= 3 ? [] : rounds.slice(0, -2).filter((a) => finished(a.status) && !lively(a, approvals));
+  const foldedIds = new Set(folded.map((a) => a.id));
+  if (folded.length) list = list.filter((a) => !foldedIds.has(a.id));
+
   const inGroup = new Set(list.map((a) => a.id));
   const lead = task?.lead && inGroup.has(task.lead) ? task.lead : list.find((a) => a.role === "lead")?.id;
   const parentOf = (a: Agent): string | undefined => {
@@ -446,6 +478,16 @@ function treeBlock(inp: LayoutInput, tid: string, list: Agent[], rk: string, sho
   };
   const trees = roots.map((r) => build(r, true, 0));
   for (const a of list) if (!seen.has(a.id)) trees.push(build(a, true, 0)); // cycles
+  if (folded.length) {
+    const first = rounds.find((a) => !foldedIds.has(a.id));
+    const i = trees.findIndex((t) => t.n.id === first?.id);
+    if (i >= 0) {
+      const deepen = (x: TNode) => { x.depth++; x.kids.forEach(deepen); };
+      deepen(trees[i]);
+      const [cw, ch] = SIZE.chip;
+      trees[i] = { n: { id: "chip:rounds:" + tid, kind: "chip", x: 0, y: 0, w: cw, h: ch, group: rk, rounds: base, hidden: folded.length }, kids: [trees[i]], ext: 0, depth: 0 };
+    }
+  }
 
   // Layered tidy tree: each depth is a column (rows, top down) as wide as
   // its widest node; along the other axis a subtree takes the room of its

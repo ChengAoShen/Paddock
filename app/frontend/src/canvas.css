@@ -117,7 +117,12 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 .cv-card.summary .r1 b { flex: 1 1 auto; }
 .cv-card.wfcard { border-style: dashed; }
 .cv-card.wfcard .ly { gap: 8px; justify-content: center; }
-.cv-chip { width: 100%; height: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 999px; font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--text2); padding: 0 12px; white-space: nowrap; cursor: pointer; }
+/* A chip keeps its text readable when zoomed out (--t-xs is clamped to an
+   on-screen size), so it may outgrow its layout box: centred on it. */
+.cv-chip { position: absolute; left: 0; top: 50%; transform: translateY(-50%); min-width: 100%; width: max-content; min-height: 100%; height: 2em;
+  display: inline-flex; align-items: center; justify-content: center; gap: .3em; border-radius: 999px; font: inherit; font-size: var(--t-xs); font-weight: 600;
+  color: var(--text2); padding: 0 1em; white-space: nowrap; cursor: pointer; }
+.cv-chip svg, .cv-chip .icon { width: 1em; height: 1em; }
 .cv-chip:hover { color: var(--accent-ink); }
 .lod-far .cv-chip { font-size: 0; }
 
@@ -128,8 +133,9 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 .cv-strip .spacer { flex: 1; }
 .cv-strip .ico { color: var(--text3); flex: none; }
 
-.cv-counts { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text2); font-variant-numeric: tabular-nums; }
-.cv-counts > span { display: inline-flex; align-items: center; gap: 4px; }
+.cv-counts { display: inline-flex; align-items: center; gap: .6em; font-size: var(--t-sm); flex: none; color: var(--text2); font-variant-numeric: tabular-nums; }
+.cv-counts > span { display: inline-flex; align-items: center; gap: .3em; }
+.cv-counts .dot { width: .6em; height: .6em; }
 .cv-counts:empty { display: none; }
 
 /* ── Machines ──────────────────────────────────────────── */
