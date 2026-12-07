@@ -19,6 +19,7 @@ import { Dropdown } from "../dropdown";
 import { useBreakpoint, atLeast, useSpace, usePanelWidth, Grip, Drawer, contentMin, gap } from "../layout";
 import { createPortal } from "preact/compat";
 import { NodeMenuButton, SplitLink, RoleName } from "../treeops";
+import { SplitButton, useSplitShortcut, SplitSelectionButton, useMessageMenu, longPress, SplitInline, useSplitState, SplitAtNote } from "../split";
 
 export const fileSrc = (ref: string) => "/_files/" + encodeURIComponent(ref);
 
@@ -47,6 +48,7 @@ export function Session({ id }: { id?: string }) {
   const fits = (tree: boolean, sd: boolean) => space - (tree ? treeW + gap : 0) - (sd ? sideW + gap : 0) - gap >= contentMin;
   const treeOn = atLeast(bp, "S") && fits(true, false);
   const sideDocked = side && fits(treeOn, true);
+  useSplitShortcut(can(w, "full") ? id : undefined);
 
   if (!id) return <Empty title={t("No session")} />;
   if (detail === undefined && !error) return <Loading />;
@@ -125,7 +127,7 @@ function TeamTree({ d, w }: { d: SessionDetail; w?: Workspace }) {
         return <Fragment key={a.id}><a class={"treerow" + (a.id === d.agent.id ? " on" : "")} style={{ marginLeft: depth * 16 }} href={"#/session/" + a.id}
           onClick={(e) => { e.preventDefault(); navigate("/session/" + (sub && a.parent_id ? a.parent_id : a.id), true); }}>
           <Mark icon={a.icon} name={a.program_name} size={22} />
-          <span class="col" style={{ gap: 0, lineHeight: 1.3, minWidth: 0 }}><b class="nowrap">{label}</b><span class="nowrap" style={{ color: "var(--text3)", fontSize: "var(--fs-xs)" }}>{note}</span></span>
+          <span class="col" style={{ gap: 0, lineHeight: 1.3, minWidth: 0 }}><b class="nowrap">{label}</b>{a.split_at ? <SplitAtNote a={a} w={w ?? undefined} /> : <span class="nowrap" style={{ color: "var(--text3)", fontSize: "var(--fs-xs)" }}>{note}</span>}</span>
           <NodeMenuButton a={a} w={w ?? undefined} />
           <span class="dot" style={{ marginLeft: "auto", background: dot(a) }} />
         </a><SplitLink a={a} w={w ?? undefined} indent={depth * 16 + 30} /></Fragment>;
@@ -172,6 +174,7 @@ function SessHead({ d, side, onSide, onTree }: { d: SessionDetail; side?: boolea
       <button role="tab" aria-selected={!term} class={!term ? "on" : ""} onClick={() => term && can(w, "full") && Paddock.setView(a.id, "conversation").catch(fail)}>{t("Conversation")}</button>
       <button role="tab" aria-selected={term} class={term ? "on" : ""} onClick={showTerm}>{t("Terminal")}</button>
     </div>}
+    {can(w, "full") && !isPhone() && <SplitButton sessionId={a.id} />}
     {onSide && <button class={"btn sm" + (side ? " on" : "")} aria-pressed={side} onClick={onSide} title={t("The worktree's changes and checkpoints")}>
       <Icon name="sidebar.right" size={15} /><span class="cq-lbl">{t("Changes")}{d.files.length ? " · " + d.files.length : ""}</span>{d.files.length ? <span class="cq-badge badge">{d.files.length}</span> : null}</button>}
     {can(w, "full") && <Ops d={d} w={w} />}
@@ -195,6 +198,11 @@ function HeadBranches({ d, w }: { d: SessionDetail; w: Workspace }) {
 
 function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reload: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Split (CONCEPTS.md §5.1): a message's menu and a selection's 拆出 open
+  // the split panel; what split off folds in after the message it left.
+  const sid = d.agent.id, full = can(w, "full");
+  const st = useSplitState(sid);
+  const mm = useMessageMenu(sid);
   const stick = useRef(true);
   useEffect(() => {
     const el = ref.current;
@@ -205,15 +213,26 @@ function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reloa
       const el = e.currentTarget as HTMLDivElement;
       stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     }}>
-      <div class="items col760">
+      <div class="items col760" data-split-scope>
         {d.items.length === 0 && <Empty title={t("No messages yet")}>{t("Send the first prompt below.")}</Empty>}
-        {d.items.map((it) => <Fragment key={it.id}><ItemView it={it} w={w} /><BranchSwitch d={d} w={w} item={it.id} /></Fragment>)}
+        {d.items.map((it) => <Fragment key={it.id}>
+          <div class="itemw" data-item={it.id} onContextMenu={full && splittable(it) ? (e) => mm.open(e as MouseEvent, it.id) : undefined}
+            {...(full && isPhone() && splittable(it) ? longPress(sid, it.id) : {})}><ItemView it={it} w={w} /></div>
+          <SplitInline sessionId={sid} itemId={it.id} st={st} />
+          <BranchSwitch d={d} w={w} item={it.id} />
+        </Fragment>)}
         {d.busy && <div class="row muted small"><span class="spin" />{t("Working…")}</div>}
       </div>
     </div>
+    {full && <SplitSelectionButton sessionId={sid} />}
+    {mm.menu}
     {can(w, "full") ? <Composer d={d} w={w} onSent={reload} /> : <div class="composer readonly faint small">{can(w, "approve") ? t("This device can view and approve; messages need full permission.") : t("This device can only view; messages need full permission.")}</div>}
   </>;
 }
+
+/** Messages and steps of work can be split from; the "older" notice and
+ *  checkpoints can't. */
+const splittable = (it: Item) => it.id !== "older" && it.kind !== "checkpoint";
 
 function ItemView({ it, w }: { it: Item; w?: Workspace }) {
   switch (it.kind) {

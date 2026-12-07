@@ -11,7 +11,7 @@
 .sp-back { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .12); }
 .glass.sp-panel { position: fixed; z-index: 56; top: calc(var(--bar-h, 52px) + 8px); right: 8px; bottom: 8px; width: min(520px, calc(100vw - 32px)); display: flex; flex-direction: column;
   border-radius: var(--r-panel); border: 1px solid var(--frost-border); box-shadow: var(--glass-shadow), var(--glass-highlight);
-  background: linear-gradient(var(--frost-bg), var(--frost-bg)), linear-gradient(var(--frost-bg), var(--frost-bg)), var(--frost-bg);
+  background: linear-gradient(var(--frost-bg), var(--frost-bg)), var(--sheet-bg);
   -webkit-backdrop-filter: blur(32px) saturate(1.7); backdrop-filter: blur(32px) saturate(1.7); animation: sp-in .24s cubic-bezier(.3, .7, .2, 1); }
 .glass.sp-panel.phone { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 88vh; border-radius: 18px 18px 0 0; animation-name: sp-up; }
 @keyframes sp-in { from { transform: translateX(24px); opacity: 0; } }

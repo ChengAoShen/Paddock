@@ -126,7 +126,7 @@ func (m *Mock) SuggestSplit(ctx context.Context, sessionID string, sel SplitSele
 	}
 	line := func(n int, name, goal string, items, files []string) SplitLine {
 		ag, mo, dev, why := recommend(name + " " + goal)
-		return SplitLine{ID: fmt.Sprintf("l%d", n), Name: name, Goal: goal, Why: why, Items: items, Files: files, Agent: ag, Model: mo, Device: dev}
+		return SplitLine{ID: fmt.Sprintf("l%d", n), Name: name, Goal: zh(goal), Why: zh(why), Items: items, Files: files, Agent: ag, Model: mo, Device: dev}
 	}
 	// A selection is one line.
 	if len(sel.Items) > 0 || strings.TrimSpace(sel.Text) != "" {
@@ -215,6 +215,7 @@ func (m *Mock) PreviewSplit(ctx context.Context, sessionID string, lines []Split
 		p.Tokens = n/4 + 120
 		l.Pack = p
 	}
+	zhAll(&out)
 	return out, nil
 }
 
@@ -257,7 +258,7 @@ func (m *Mock) SplitLines(ctx context.Context, sessionID string, req SplitReques
 		id := fmt.Sprintf("%s-split%d", sessionID, len(m.st.ws.Agents)+i+1)
 		a := Agent{ID: id, TaskID: src.TaskID, ParentID: sessionID, SplitAt: anchor, Name: strings.TrimSpace(l.Name), NameSource: "auto", TaskDesc: l.Goal,
 			Role: RoleWorker, Program: l.Agent, ProgramName: pi[0], Icon: pi[1], Model: l.Model, ModelIcon: IconFor(l.Model),
-			Device: nonEmpty(l.Device, src.Device), Mode: src.Mode, Status: StatusStarting, Activity: "Reading its context pack",
+			Device: nonEmpty(l.Device, src.Device), Mode: src.Mode, Status: StatusStarting, Activity: zh("Reading its context pack"),
 			Branch: src.Branch + "-" + slug(l.Name+l.ID), Started: now, Updated: now}
 		if mode == "lead" {
 			a.DelegatedBy = sessionID
@@ -315,12 +316,12 @@ func (m *Mock) runLines(parent string, ids []string) {
 				continue
 			}
 			o.Progress = float64(step) / 4
-			a.Status, a.Activity, a.Updated = StatusRunning, []string{"", "Working through the goal", "Checking its changes", "Writing the report"}[step-1], time.Now().UTC()
+			a.Status, a.Activity, a.Updated = StatusRunning, zh([]string{"", "Working through the goal", "Checking its changes", "Writing the report"}[step-1]), time.Now().UTC()
 			if step == 1 {
-				a.Activity = "Planning from its context pack"
+				a.Activity = zh("Planning from its context pack")
 			}
 			if step == 4 {
-				a.Status, a.Activity = StatusDone, "Reported back"
+				a.Status, a.Activity = StatusDone, zh("Reported back")
 				o.Result = &SplitResultCard{Summary: fmt.Sprintf("%s is done: %s", a.Name, firstLine(o.Goal, 100)),
 					Files: []ChangedFile{{Path: "src/" + slug(a.Name+a.ID) + ".go", Added: 48, Removed: 6, Status: "modified"}}, Done: time.Now().UTC()}
 				if d := m.st.sessions[o.Session]; d != nil {
@@ -362,6 +363,7 @@ func (m *Mock) SplitState(ctx context.Context, sessionID string) (*SplitState, e
 		st.Hint = &SplitHint{Text: "This conversation now carries four lines of work at once. Splitting them lets each go to the agent that suits it, with only its own context.",
 			Lines: []string{"登录页 UI", "后端接口", "性能调研", "遗留问题"}, Anchor: d.Items[len(d.Items)-1].ID}
 	}
+	zhAll(st)
 	return st, nil
 }
 
@@ -409,7 +411,7 @@ func (m *Mock) Rejoin(ctx context.Context, sessionID string, in RejoinInput) (st
 	if in.Code {
 		m.addItemLocked(sessionID, Item{Kind: "user", Text: fmt.Sprintf("Merge the branches of %s into this one: compare the diffs and keep the best of each.", strings.Join(names, ", "))})
 		if a := m.agentLocked(sessionID); a != nil {
-			a.Status, a.Activity = StatusRunning, "Merging the lines' branches"
+			a.Status, a.Activity = StatusRunning, zh("Merging the lines' branches")
 		}
 		by = sessionID
 	}

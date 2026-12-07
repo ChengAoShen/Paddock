@@ -60,9 +60,11 @@ export function Status({ status, label }: { status: string; label?: string }) {
   return <span class={"status " + status}><span class="dot" />{label ?? t(statusLabel[status] ?? status)}</span>;
 }
 
-export function Bar({ pct, class: cls = "" }: { pct: number; class?: string }) {
+/** Bar is a meter: for a quota, high is a warning (orange, then red); for
+ *  progress, full is done (green). */
+export function Bar({ pct, class: cls = "", progress }: { pct: number; class?: string; progress?: boolean }) {
   const p = Math.max(0, Math.min(100, pct));
-  const tone = p >= 95 ? " full" : p >= 80 ? " warn" : "";
+  const tone = progress ? (p >= 100 ? " done" : "") : p >= 95 ? " full" : p >= 80 ? " warn" : "";
   return <div class={"bar " + cls + tone}><i style={{ width: p + "%" }} /></div>;
 }
 

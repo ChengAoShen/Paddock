@@ -261,6 +261,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .bar.warn > i { background: var(--orange); }
 .bar.full > i { background: var(--red); }
+.bar.done > i { background: var(--green); }
 
 .empty { padding: 40px 20px; text-align: center; color: var(--text2); }
 .notice { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-tile); background: var(--frost-bg); border: 1px solid var(--frost-border); color: var(--text2); font-size: var(--fs-xs); line-height: 1.5; }
@@ -350,7 +351,9 @@ table.t tr:last-child td { border-bottom: 0; }
 .col760 { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 /* CONCEPTS §13.5: items far off screen skip layout and paint (the Go side
    keeps the list itself to a window of recent items). */
-.items > * { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.items > *, .items > .itemw > * { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+/* A message's wrapper carries data-item for split; it adds no box. */
+.items > .itemw { display: contents; content-visibility: visible; }
 .bubble.user { align-self: flex-end; max-width: 70%; background: var(--accent); color: var(--accent-fg); border-radius: 16px 16px 4px 16px; padding: 10px 14px; }
 .bubble.user img { max-width: 220px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .5); display: block; margin-top: 8px; }
 .agentmsg { max-width: 100%; line-height: 1.65; color: var(--text); }

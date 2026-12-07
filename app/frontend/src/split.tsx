@@ -245,7 +245,7 @@ function SplitPanel({ session, sel, onClose }: { session: string; sel: SplitSele
           <span class="faint tiny sp-modehint">{parent === "lead" ? t("It gets the lines' reports and hands out follow-ups.") : t("The lines go on their own.")}</span>
         </div>
         <span class="spacer" />
-        <button class="btn lg go" disabled={busy || !ready} onClick={start}><Icon name="split" size={15} />{cards?.length ? t("Start {0} lines", cards.length) : t("Start split")}</button>
+        <button class="btn lg primary" disabled={busy || !ready} onClick={start}><Icon name="split" size={15} />{cards?.length ? t("Start {0} lines", cards.length) : t("Start split")}</button>
       </footer>
     </aside>
   </>, document.body);
@@ -350,7 +350,7 @@ export function SplitFold({ o }: { o: SplitOut }) {
     <Mark icon={o.icon} name={o.program} size={24} />
     <span class="grow col" style={{ gap: 3, minWidth: 0 }}>
       <span class="row" style={{ gap: 8 }}><b class="nowrap">{o.name}</b><span class="faint tiny nowrap">{t("Split out")}{o.device ? " · " + o.device : ""}</span></span>
-      <Bar pct={Math.round(o.progress * 100)} class="sp-bar" />
+      <Bar pct={Math.round(o.progress * 100)} class="sp-bar" progress />
     </span>
     {o.rejoined ? <span class="chip">{t("Joined back")}</span> : <Status status={o.status} />}
     <Icon name="chevron.right" size={13} class="faint" />
