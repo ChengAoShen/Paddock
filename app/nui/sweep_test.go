@@ -21,7 +21,8 @@ func TestSweepShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	pages := []string{"/board?view=columns", "/board?view=timeline", "/sessions", "/session/a-backend", "/quotas", "/routing",
-		"/agents", "/devices", "/library", "/deliverables", "/deliverables/d-notes", "/new", "/settings", "/onboarding"}
+		"/agents", "/devices", "/library", "/deliverables", "/deliverables/d-notes", "/new", "/settings", "/onboarding",
+		"/quotas?add=1"} // a sheet over the page: its scrim
 	for _, path := range pages {
 		for _, v := range []struct {
 			name, lang string
@@ -31,7 +32,7 @@ func TestSweepShots(t *testing.T) {
 			{"light-1440", "en", false, 1440, 900}, {"dark-1440", "en", true, 1440, 900},
 			{"zh-1080", "zh", false, 1080, 800}, {"zh-dark-1080", "zh", true, 1080, 800},
 		} {
-			name := strings.NewReplacer("/", "-", "?view=", "-").Replace(strings.TrimPrefix(path, "/")) + "-" + v.name
+			name := strings.NewReplacer("/", "-", "?view=", "-", "?add=1", "-dialog").Replace(strings.TrimPrefix(path, "/")) + "-" + v.name
 			t.Run(name, func(t *testing.T) {
 				a, _ := newApp(t, path)
 				a.SaveSettings(func(s *nui.Settings) { s.Language = v.lang })
