@@ -10,9 +10,13 @@ import (
 // conversation folds a session's agentd events into the items, plan,
 // files and commands the session page shows.
 type conversation struct {
-	lastSeq  int64
-	items    []Item
-	tools    map[string]int // toolCallId → index in items
+	lastSeq int64
+	items   []Item
+	tools   map[string]int // toolCallId → index in items
+	// subs: a sub-agent's tool call id → when it started; steps: a step's
+	// tool call id → its sub-agent's (see subagentTool).
+	subs     map[string]time.Time
+	steps    map[string]string
 	perms    map[string]int // approval id → index
 	plan     []PlanEntry
 	commands []Command
@@ -31,7 +35,8 @@ type conversation struct {
 }
 
 func newConversation() *conversation {
-	return &conversation{tools: map[string]int{}, perms: map[string]int{}, files: map[string]*ChangedFile{}}
+	return &conversation{tools: map[string]int{}, perms: map[string]int{}, files: map[string]*ChangedFile{},
+		subs: map[string]time.Time{}, steps: map[string]string{}}
 }
 
 // last returns the last item if it has kind k.
@@ -218,6 +223,10 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 	case "tool_call", "tool_call_update":
 		var tc AgentdToolCall
 		_ = json.Unmarshal(raw, &tc)
+		if c.subagentTool(t, tc) {
+			c.noteFiles(tc)
+			break
+		}
 		if i, ok := c.tools[tc.ToolCallID]; ok {
 			mergeTool(c.items[i].Tool, toolOf(tc))
 		} else {
@@ -439,4 +448,101 @@ func checkpointText(m string) string {
 		return s
 	}
 	return zh(m)
+}
+
+// subagentTool folds the tool calls of a sub-agent that runs inside the
+// session (Claude Code's Task/Agent tool, marked in _meta.claudeCode): the
+// call itself becomes a sub-agent item, and the calls it makes become its
+// steps instead of items of the conversation. It reports whether tc was
+// taken.
+func (c *conversation) subagentTool(t time.Time, tc AgentdToolCall) bool {
+	cc := tc.Meta.ClaudeCode
+	id := tc.ToolCallID
+	if parent := cc.Parent; parent != "" || c.steps[id] != "" {
+		if parent == "" {
+			parent = c.steps[id]
+		}
+		i, ok := c.tools[parent]
+		if !ok || c.items[i].Sub == nil {
+			return parent != "" && c.subs[parent] != (time.Time{}) // its card left the window
+		}
+		sub := c.items[i].Sub
+		step := toolOf(tc)
+		if c.steps[id] == "" {
+			c.steps[id] = parent
+			sub.Steps = append(sub.Steps, step)
+			sub.Tools++
+			if len(sub.Steps) > maxSteps {
+				sub.Steps = sub.Steps[len(sub.Steps)-maxSteps:]
+			}
+		} else {
+			for _, s := range sub.Steps {
+				if s.ID == id {
+					mergeTool(s, step)
+				}
+			}
+		}
+		return true
+	}
+	if _, ok := c.subs[id]; !ok && cc.ToolName != "Task" && cc.ToolName != "Agent" {
+		return false
+	}
+	var in struct {
+		Type        string `json:"subagent_type"`
+		Description string `json:"description"`
+		Prompt      string `json:"prompt"`
+	}
+	_ = json.Unmarshal(tc.RawInput, &in)
+	i, ok := c.tools[id]
+	if !ok {
+		if _, seen := c.subs[id]; seen {
+			return true // its card left the window
+		}
+		c.subs[id] = t
+		c.tools[id] = len(c.items)
+		c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{Name: "Sub-agent", Status: StatusRunning}})
+		i, ok = c.tools[id]
+		if !ok {
+			return true
+		}
+	}
+	sub := c.items[i].Sub
+	if in.Type != "" {
+		sub.Name = in.Type
+	}
+	if task := firstNonEmpty(in.Description, tc.Title); task != "" && task != "Task" {
+		sub.Task = task
+	}
+	switch tc.Status {
+	case "completed", "failed":
+		sub.Status = StatusDone
+		if tc.Status == "failed" {
+			sub.Status = StatusError
+		}
+		sub.Duration = t.Sub(c.subs[id]).Seconds()
+		if out := toolOf(tc).Output; out != "" {
+			sub.Summary = capRunes(strings.TrimSpace(out), 280)
+		}
+	}
+	return true
+}
+
+// maxSteps is how many steps a sub-agent item keeps.
+const maxSteps = 200
+
+func capRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

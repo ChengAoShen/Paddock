@@ -316,6 +316,27 @@ function ItemView({ it, w }: { it: Item; w?: Workspace }) {
     case "subagent": {
       const sub = it.sub!;
       const done = sub.status === "done" || sub.status === "completed";
+      const state = <span style={{ fontWeight: 600, color: done ? "var(--green-fg)" : sub.status === "error" ? "var(--red-fg)" : "var(--accent-ink)" }}>{t(done ? "Done" : sub.status === "error" ? "Error" : "Running")}{sub.duration ? " · " + duration(sub.duration) : ""}</span>;
+      // A sub-agent inside this session (Claude Code's Task tool): its steps fold under it.
+      if (!sub.session_id) return <details class="toolcard subcard">
+        <summary>
+          <Icon name="people" size={15} class="tk" />
+          <span class="ta nowrap">{t("Sub-agent")} · {sub.name}</span>
+          <span class="tt nowrap grow">{sub.task}</span>
+          <span class="td">{t("{0} tool calls").replace("{0}", String(sub.tools))}</span>
+          {state}
+          <Icon name="chevron.down" size={14} class="chev" />
+        </summary>
+        <div class="body col">
+          {sub.summary && <div class="subsum">{sub.summary}</div>}
+          {(sub.steps ?? []).map((s) => s && <div class="substep row" key={s.id}>
+            <Icon name={toolIcon[s.kind] ?? "wrench"} size={13} class="tk" />
+            <span class="nowrap grow">{s.title}</span>
+            {s.locations?.[0] && <span class="mono faint tiny nowrap">{s.locations[0]}</span>}
+            <span class={"tdot " + (s.status === "completed" ? "done" : s.status === "failed" ? "error" : "running")} />
+          </div>)}
+        </div>
+      </details>;
       return <div class="frost itemcard click" onClick={() => navigate("/session/" + sub.session_id)}>
         <div class="row">
           <b>{t("Sub-agent")} · {sub.name}</b>

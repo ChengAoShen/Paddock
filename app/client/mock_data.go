@@ -379,7 +379,14 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "thought", Time: at(51.8), Duration: 14, Text: "The user wants WebAuthn discoverable credentials. The backend lives in internal/auth (Go), the web client in web/src/routes/signin. " +
 			"I should map the current auth flow first, then split: backend handlers to Codex, the form to Antigravity (it did the design system), and ask OpenCode on the build server for a security pass."})
 		add(Item{Kind: "tool", Time: at(51), Tool: &ToolCall{ID: "tc1", Title: "Read docs/auth.md", Kind: "read", Status: "completed", Locations: []string{"docs/auth.md"}, Output: "312 lines"}})
-		add(Item{Kind: "subagent", Time: at(47), Sub: &SubAgentRef{SessionID: "a-explore", Name: "Explore", Task: "Map the sign-in flow: routes, handlers, session cookies, tests", Status: StatusDone, Duration: 371, Tools: 23,
+		add(Item{Kind: "subagent", Time: at(47), Sub: &SubAgentRef{Name: "Explore", Task: "Map the sign-in flow: routes, handlers, session cookies, tests", Status: StatusDone, Duration: 371, Tools: 23,
+			Steps: []*ToolCall{
+				{ID: "e1", Title: "Search \"signin\" in web/src", Kind: "search", Status: "completed"},
+				{ID: "e2", Title: "Read web/src/routes/signin/+page.svelte", Kind: "read", Status: "completed", Locations: []string{"web/src/routes/signin/+page.svelte"}},
+				{ID: "e3", Title: "Read internal/auth/handlers.go", Kind: "read", Status: "completed", Locations: []string{"internal/auth/handlers.go"}},
+				{ID: "e4", Title: "Search \"sessions.Create\"", Kind: "search", Status: "completed"},
+				{ID: "e5", Title: "Read internal/auth/sessions.go", Kind: "read", Status: "completed", Locations: []string{"internal/auth/sessions.go"}},
+			},
 			Summary: "Sign-in goes web/src/routes/signin → POST /auth/login (internal/auth/handlers.go) → sessions.Create. 14 files touched by auth; no WebAuthn code yet. Tests in internal/auth/*_test.go use an in-memory store."}})
 		add(Item{Kind: "agent", Time: at(42), Text: "Here's the plan. I'll split it across the team:\n\n1. **Backend (Codex)** – `BeginLogin` / `FinishLogin` with discoverable credentials, a credential table, and handlers at `/auth/passkey/*`.\n2. **Frontend (Antigravity)** – a \"Sign in with a passkey\" button on `/signin`, falling back to the password form.\n3. **Security review (OpenCode on build-server)** – replay protection, challenge expiry, origin checks.\n\nI'll review each piece and run the tests before asking you to merge."})
 		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc2", Title: "paddock · delegate → Backend (Codex, gpt-5.1-codex)", Kind: "other", Status: "completed", Input: "task: BeginLogin/FinishLogin + handlers, contract docs/auth.md §4"}})

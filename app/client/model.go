@@ -500,6 +500,10 @@ type SubAgentRef struct {
 	Duration  float64 `json:"duration"` // seconds
 	Summary   string  `json:"summary,omitempty"`
 	Tools     int     `json:"tools"`
+	// Steps are the tool calls of a sub-agent that runs inside its
+	// parent's session (Claude Code's Task/Agent tool), which has no
+	// session of its own to open: SessionID is empty then.
+	Steps []*ToolCall `json:"steps,omitempty"`
 }
 
 // PlanEntry is an item of the agent's plan.

@@ -747,3 +747,8 @@ html.away *, html.away *::before, html.away *::after { animation: none !importan
 /* the agent setup sheet's two choices */
 .setup-choice { display: flex; flex-direction: column; gap: 4px; text-align: left; cursor: pointer; padding: 12px 14px; font: inherit; color: inherit; }
 .setup-choice.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+/* a sub-agent inside the session, its steps folded under it */
+.subcard .tt { color: var(--text3); min-width: 0; }
+.subcard .subsum { color: var(--text2); font-size: var(--fs-sm); white-space: pre-wrap; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.subcard .substep { gap: 8px; font-size: var(--fs-sm); color: var(--text2); min-height: 24px; min-width: 0; }

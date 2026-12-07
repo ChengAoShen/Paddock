@@ -117,6 +117,12 @@ type AgentdToolCall struct {
 	} `json:"locations,omitempty"`
 	RawInput  json.RawMessage `json:"rawInput,omitempty"`
 	RawOutput json.RawMessage `json:"rawOutput,omitempty"`
+	Meta      struct {
+		ClaudeCode struct {
+			ToolName string `json:"toolName"`
+			Parent   string `json:"parentToolUseId"`
+		} `json:"claudeCode"`
+	} `json:"_meta"`
 }
 
 // AgentdApproval is a pending permission request.

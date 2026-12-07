@@ -819,6 +819,7 @@ export interface SubAgentRef {
   duration: number;
   summary?: string;
   tools: number;
+  steps?: (ToolCall | null)[];
 }
 
 export interface SyncChange {
