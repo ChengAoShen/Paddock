@@ -75,8 +75,11 @@ const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersec
 document.querySelectorAll(".rv").forEach((el) => io.observe(el));
 
 // The live demo: on a desktop-sized screen the showcase and the phone run
-// the real pages (demo/, sample data, nothing leaves the browser) in place
-// of their screenshots, which stay as the poster until the pages are up.
+// the app's own native UI, compiled to WebAssembly (demo/, the sample
+// workspace, nothing leaves the browser), in place of their screenshots,
+// which stay as the poster until the app has drawn. It takes ?lang=,
+// &phone and the route in the fragment, and follows the fragment when it
+// changes; it draws its own macOS window buttons.
 {
   const base = new URL("demo/", document.currentScript?.src || location.href);
   const zh = document.documentElement.lang.startsWith("zh");
@@ -99,9 +102,9 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     };
     new ResizeObserver(fit).observe(box); fit();
     f.addEventListener("load", () => {
-      // shown once the app has drawn its first page
+      // shown once the app has drawn its first page (it sets data-drawn)
       // onReady once; a reload (the demo's reset) only shows it again
-      const wait = (n) => f.contentDocument?.querySelector("#app > *") || n > 60 ? (box.classList.add("is-live"), f.style.opacity = "", ready || (ready = true, onReady?.(f)), f.dispatchEvent(new Event("drawn"))) : setTimeout(() => wait(n + 1), 100);
+      const wait = (n) => f.contentDocument?.documentElement.dataset.drawn || n > 300 ? (box.classList.add("is-live"), f.style.opacity = "", ready || (ready = true, onReady?.(f))) : setTimeout(() => wait(n + 1), 100);
       wait(0);
     });
     box.appendChild(f);
@@ -129,33 +132,16 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     const tools = document.createElement("div");
     tools.className = "demo-tools"; tools.append(reset, full);
     win.appendChild(tools);
-    // A few things to try: each opens its page and points at what to click.
+    // A few things to try: each opens its page in the demo.
     const tries = zh
-      ? [["批准一个请求", "#/board?view=graph", ".apcard .primary"], ["看子 Agent 干活", "#/session/a-lead", ".subcard"], ["给 Agent 发消息", "#/session/a-backend", ".cbox"], ["拆分一个对话", "#/session/a-lead", ".sp-hint"], ["订阅与额度", "#/quotas", ""], ["开一个新团队", "#/new", ""]]
-      : [["Approve a request", "#/board?view=graph", ".apcard .primary"], ["Watch a sub-agent", "#/session/a-lead", ".subcard"], ["Message an agent", "#/session/a-backend", ".cbox"], ["Split a conversation", "#/session/a-lead", ".sp-hint"], ["Quotas", "#/quotas", ""], ["Start a team", "#/new", ""]];
+      ? [["批准一个请求", "#/board?view=graph"], ["看子 Agent 干活", "#/session/a-lead"], ["给 Agent 发消息", "#/session/a-backend"], ["订阅与额度", "#/quotas"], ["交付物", "#/deliverables"], ["开一个新团队", "#/new"]]
+      : [["Approve a request", "#/board?view=graph"], ["Watch a sub-agent", "#/session/a-lead"], ["Message an agent", "#/session/a-backend"], ["Quotas", "#/quotas"], ["Deliverables", "#/deliverables"], ["Start a team", "#/new"]];
     const row = document.createElement("div");
     row.className = "try";
     row.innerHTML = `<span>${zh ? "试试：" : "Try:"}</span>` + tries.map(([t]) => `<button type="button">${t}</button>`).join("");
     win.after(row);
     live(box, 1280, 800, "", "#/board?view=graph", (f) => {
       sc.classList.add("is-live");
-      // the hint's style goes into each load of the demo
-      const hintStyle = () => {
-        const st = f.contentDocument.createElement("style");
-        st.textContent = ".demo-hint{outline:2px solid #0a84ff!important;outline-offset:3px;border-radius:10px;animation:demohint 1.2s ease-in-out 3}@keyframes demohint{50%{outline-color:rgba(10,132,255,.25);outline-offset:7px}}";
-        f.contentDocument.head.appendChild(st);
-      };
-      hintStyle(); f.addEventListener("drawn", hintStyle);
-      // scrollIntoView would scroll the website too: move only the demo's own scroller
-      const into = (e) => {
-        for (let p = e.parentElement; p; p = p.parentElement) {
-          if (p.scrollHeight > p.clientHeight + 4 && /auto|scroll/.test(f.contentWindow.getComputedStyle(p).overflowY)) {
-            const r = e.getBoundingClientRect(), pr = p.getBoundingClientRect();
-            if (r.top < pr.top || r.bottom > pr.bottom) p.scrollBy({ top: r.top - pr.top - (pr.height - r.height) / 2, behavior: "smooth" });
-            return;
-          }
-        }
-      };
       reset.addEventListener("click", () => {
         f.style.opacity = 0;
         f.contentWindow.location.hash = "#/board?view=graph";
@@ -164,15 +150,7 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
       const hold = () => { if (!sc.classList.contains("paused")) sc.querySelector(".tabs button[aria-selected='true']")?.click(); };
       row.querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => {
         hold();
-        const [, hash, sel] = tries[i];
-        f.contentWindow.location.hash = hash;
-        const d = f.contentDocument;
-        d.querySelectorAll(".demo-hint").forEach((e) => e.classList.remove("demo-hint"));
-        if (!sel) return;
-        // the page draws after the route changes: wait for the element
-        let n = 0;
-        const find = () => { const e = d.querySelector(sel); if (e) { into(e); e.classList.add("demo-hint"); setTimeout(() => e.classList.remove("demo-hint"), 4000); } else if (n++ < 30) setTimeout(find, 100); };
-        setTimeout(find, 150);
+        f.contentWindow.location.hash = tries[i][1];
       }));
       // the demo has its own view switch: the tabs and their turning are for the screenshots
       hold();

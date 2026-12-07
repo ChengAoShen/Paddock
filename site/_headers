@@ -1,0 +1,16 @@
+# The live demo (site/demo, built by app/cmd/paddock-web/build.sh): the
+# WebAssembly is named by its content, so it is cached for good; the page
+# that names it is checked every time. application/wasm lets Cloudflare
+# compress it (brotli or gzip) and browsers compile it as it streams in.
+/demo/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+/demo/
+  Cache-Control: no-cache
+
+/demo/index.html
+  Cache-Control: no-cache
+
+/demo/wasm_exec.js
+  Cache-Control: no-cache
