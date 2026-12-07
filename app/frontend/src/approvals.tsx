@@ -347,7 +347,7 @@ function Swipe({ p, may, children }: { p: Approval; may: boolean; children: prea
         if (Math.abs(y) > Math.abs(x) && dx === 0) { start.current = null; return; }
         setDx(x);
       }}
-      onTouchEnd={end}>{children}</div>
+      onTouchEnd={end} onTouchCancel={() => { start.current = null; setDx(0); }}>{children}</div>
   </div>;
 }
 
