@@ -28,8 +28,10 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
 	"paddock/internal/config"
+	"paddock/internal/library"
 	"paddock/internal/nodes"
 	"paddock/internal/team"
 )
@@ -45,6 +47,7 @@ func manager(cfg *config.Config, log *slog.Logger) *agentd.Manager {
 	if err != nil {
 		fatal("agentd: %v", err)
 	}
+	m.AddRoutes(library.Routes(agentcfg.System)) // /v1/library: import, update, sync
 	return m
 }
 

@@ -7,6 +7,14 @@
 //	                          {url, transport, headers}}}, in each agent's schema
 //	library/skills/<name>/    skill folders (SKILL.md), linked into each
 //	                          agent's skills folder
+//	library/sources.json      where imported servers and skills came from
+//	                          (sources.go), for `paddock library update`
+//
+// A value may reference an environment variable as ${VAR}; each agent is
+// given it in the spelling it reads (Codex: env_vars, bearer_token_env_var,
+// env_http_headers; OpenCode: {env:VAR}; the rest ${VAR} as written).
+// Imports (mcpimport.go, skillimport.go) are planned before anything is
+// written, and api.go serves them on agentd's local API.
 //
 // Only what Paddock put there is ever changed or removed: an agent's own
 // server or skill of the same name is left alone and reported. What was
@@ -338,12 +346,38 @@ func entry(format, name string, s Server) map[string]any {
 		} else {
 			stdio("command", "args", "env")
 		}
-	case "codex":
+	case "codex": // a ${VAR} becomes Codex's own keys naming the variable
 		if s.remote() {
 			put("url", s.URL)
-			put("http_headers", s.Headers)
+			lit, byVar := map[string]string{}, map[string]string{}
+			for k, v := range s.Headers {
+				if n, ok := wholeRef(strings.TrimPrefix(v, "Bearer ")); ok && strings.EqualFold(k, "authorization") && strings.HasPrefix(v, "Bearer ") {
+					m["bearer_token_env_var"] = n
+				} else if n, ok := wholeRef(v); ok {
+					byVar[k] = n
+				} else {
+					lit[k] = v
+				}
+			}
+			put("http_headers", lit)
+			put("env_http_headers", byVar)
 		} else {
-			stdio("command", "args", "env")
+			put("command", s.Command)
+			put("args", s.Args)
+			lit := map[string]string{}
+			var pass []string
+			for k, v := range s.Env {
+				if n, ok := wholeRef(v); ok && n == k {
+					pass = append(pass, k)
+				} else {
+					lit[k] = v
+				}
+			}
+			put("env", lit)
+			if len(pass) > 0 {
+				sort.Strings(pass)
+				m["env_vars"] = pass
+			}
 		}
 	case "gemini": // Gemini CLI, Qwen Code
 		switch s.transport() {
@@ -356,7 +390,8 @@ func entry(format, name string, s Server) map[string]any {
 		default:
 			stdio("command", "args", "env")
 		}
-	case "opencode":
+	case "opencode": // references are {env:VAR}
+		s.Env, s.Headers = openCodeRefs(s.Env), openCodeRefs(s.Headers)
 		m["enabled"] = true
 		if s.remote() {
 			m["type"] = "remote"
@@ -415,6 +450,25 @@ func entry(format, name string, s Server) map[string]any {
 		}
 	}
 	return m
+}
+
+// wholeRef is VAR when v is just ${VAR}.
+func wholeRef(v string) (string, bool) {
+	if m := refLib.FindStringSubmatch(v); m != nil && m[0] == v {
+		return m[1], true
+	}
+	return "", false
+}
+
+func openCodeRefs(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return m
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = refLib.ReplaceAllString(v, "{env:$1}")
+	}
+	return out
 }
 
 // ---- skills: a link per skill in the agent's skills folder ----

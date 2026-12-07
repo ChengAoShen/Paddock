@@ -102,6 +102,9 @@
 | 一键把 Agent 指向网关并选模型（原子改写配置、保留注释和格式；JSON/JSONC、TOML、YAML、.env；备份 + 逐键记录，`paddock restore` 精确还原，外部改动过则只撤回 Paddock 的键） | ✅ `paddock use` / `paddock restore`（`internal/agentcfg/edit`）。所有 Agent 默认经网关（Claude Code 也一样，它的请求进 Claude 账号池），`--direct` 让 Claude Code 直连官方；dsh、MiniMax Code 暂需手动接入；agy / Gemini CLI 需网关的 Gemini 入口 |
 | Profiles：一组 Agent 配置一键切换（切换时还原不在 profile 里的 Agent） | ✅ `paddock profile save/use/list/show/delete`（`internal/profile`） |
 | Library：指令、MCP 服务器、Skills 写一次，同步到每个 Agent 的格式（指令写在标记块里；只改动 Paddock 写入的条目，同名的用户条目保留并提示） | ✅ `paddock library sync [--dry-run]`（`internal/library`）；子 Agent、slash 命令、Skill router 待做 |
+| Library 导入：MCP | ✅ `paddock library import mcp <json/toml 文件 \| - \| url> \| --from agent,…\|all [--project dir]`。粘贴的配置认得 Claude Desktop / Claude Code `mcpServers`、VS Code / Cursor `servers`、Codex `[mcp_servers.*]`（含 `env_vars`、`bearer_token_env_var`、`env_http_headers`）、OpenCode `mcp`、Zed `context_servers`、单个条目；URL 先发 MCP `initialize` 探测 streamable HTTP，不行再 GET 看是不是 SSE，401 时提示需登录（OAuth 的 `resource_metadata`），`--header "K: V"`、`--transport`、`--no-probe`；从已装 Agent 一键导入：Claude Code（用户级 + 项目级 `~/.claude.json` projects 和 `.mcp.json`）、Codex、Gemini、Antigravity、OpenCode、Qwen、Kimi、Copilot、Crush、Droid、Codewhale，以及 Claude Desktop、Cursor（含项目 `.cursor/mcp.json`）、VS Code、Windsurf。统一成库里的 `mcp.json`；变量引用统一写成 `${VAR}`（`${env:X}`、`{env:X}`、`$X` 都会转换），同步时按各 Agent 的写法给（Codex 用 `env_vars` / `bearer_token_env_var` / `env_http_headers`，OpenCode 用 `{env:X}`）；明文密钥在预览里列出，`--env-refs` 把它们换成 `${VAR}` 引用、不写进库里。按名字和命令/URL 去重：同名同内容为 unchanged，同名不同为 conflict（`--replace` 覆盖），不同名同命令为 duplicate；Paddock 自己同步过去的条目不会被再导回来 | Goose（YAML）的配置暂不读取；OAuth 只做提示，不代为登录 |
+| Library 导入：Skills | ✅ `paddock library import skill <目录 \| zip \| git 地址> [--ref r] [--path 子目录] \| --from agent,…\|all`。zip（本地、上传或 https 链接）安全解压：拒绝绝对路径、`..`、盘符，跳过链接和特殊文件，按实际写出的字节限制（单文件 16 MiB、总共 64 MiB、5000 个文件）；git 浅克隆（`--depth 1`，可指定分支 / 标签 / 提交，GitHub `/tree/<ref>/<path>`、GitLab `/-/tree/`、Gitea `/src/branch/` 链接自动拆出 ref 和子目录），地址作为 `--` 之后的参数传给用户自己的 git，拒绝 `ext::` 等传输和带密码的地址，关闭交互登录和 hooks，本地裸仓库路径也可以；从各 Agent 的 Skills 目录和 `~/.agents/skills` 导入（跟随链接拷贝实际文件，跳过 Paddock 自己的链接）。校验 SKILL.md 前置信息（`name` 小写字母数字连字符 ≤ 64，`description` 必填 ≤ 1024）；扫描并列出会运行的脚本（按扩展名、shebang、可执行位、二进制文件头）、文件里出现的网络地址，以及值得一看的行（下载后管道给 shell、读凭据文件、读密钥类环境变量、看不见的字符）。来源（种类、地址、ref、提交、子目录、导入时的内容哈希）记在 `library/sources.json` | |
+| Library 预览与更新 | ✅ 每个导入都先算出计划：add / replace / unchanged / conflict / duplicate / invalid，每个 MCP 服务器运行的命令行和程序（`npx` / `uvx` 会下载哪个包）、访问的网络地址、明文密钥、需要的环境变量，每个 Skill 的文件数、大小、脚本和发现；`--dry-run` 只看不写。`paddock library update [name…] [--force] [--dry-run]` 按来源重新拉取（git 同一 ref、zip、目录、Agent 目录、配置文件），库里改过的 Skill / 服务器默认不覆盖（`--force` 覆盖）；`paddock library list`、`paddock library remove mcp\|skill <name>`。导入只写库，`paddock library sync` 才写进各 Agent | 界面页待做 |
 | Agent 自动更新（检测有新版本、按安装方式更新） | 🟡 有版本检测；更新目前即重新运行安装命令 |
 | 给不会搜索的模型加 Web 搜索（MCP：web_search / web_fetch） | ✅ `paddock` MCP 的 `web_search`（默认 DuckDuckGo HTML，无需 Key；有 `BRAVE_API_KEY` 用 Brave）、`web_fetch`（正文提取成 Markdown） |
 | 图片 / 视频生成工具（MCP） | 🟡 `generate_image` 经网关的 Responses `image_generation` 工具（ChatGPT / Codex 订阅）；`vision` 借视觉模型看图；视频待做 |
@@ -292,6 +295,20 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 | 交付物 | ✅ | 自动识别工具调用写出的 `.png/.jpg/.gif/.webp/.svg/.pdf/.html/.md`、工具结果里的图片（截图），每轮结束记录会话的 diff；`present` 主动交付；同一路径多次交付形成版本（内容哈希相同不加版本）；内容存附件库 |
 | 测试 | ✅ | 假 ACP Agent（`acptest` 支持 `mcp [...]` 脚本：调 MCP 工具、写文件、子 Agent）跑通：主控派活给两个不同"厂商"的工作 Agent、互发消息、汇报、交付、子 Agent、合并；临时 git 仓库上的 Fork / 回滚 / 交接（load、摘要、历史）/ 拆分；能力工具对假网关；JSONL 导入 |
 | 待做 | ⬜ | 公网分享链接（中继，M5）、网关请求头补全子 Agent 的完整对话、`screenshot` 工具、各 Agent 自己会话文件的导入、回滚时可选"新开 ACP 会话"彻底清除 Agent 侧上下文 |
+
+### Library API（同一个 agentd，`internal/library/api.go`，经 `AddRoutes` 注册）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/library` | `{dir, instructions, mcp:[{name, server, runs, source}], skills:[{name, description, source, edited}]}`；`source` 是来源（`kind, source, ref, path, scope, commit, hash, imported`），手写的条目没有；`edited` 表示导入后在库里改过 |
+| GET | `/v1/library/sources?project=` | 可以导入的位置：`{mcp:[{agent, name, path, scope, key}], skills:{agent: 目录}}` |
+| POST | `/v1/library/mcp/preview` · `/v1/library/mcp/import` | `{source:{text \| file \| url(+transport, headers, no_probe, name) \| agents:[id…或"all"](+project)}, options:{replace, env_refs, only:[名字]}}` → Plan。preview 不写任何东西 |
+| POST | `/v1/library/skills/preview` · `/v1/library/skills/import` | `{source:{path(目录或 zip) \| url(git 或 zip 链接, +ref, subpath) \| zip(base64 上传) \| agents:[…]}, options:{replace, only}}` → Plan |
+| POST | `/v1/library/update` | `{names:[…](空为全部), options:{dry_run, replace(覆盖库里的改动)}}` → Plan |
+| DELETE | `/v1/library/mcp/{name}` · `/v1/library/skills/{name}` | 从库里删除（下次同步时从各 Agent 撤回）；没有时 404 |
+| POST | `/v1/library/sync` | `{dry_run, agents:[…](空为本机检测到的全部)}` → `{Changes:[{Agent, Path, What}], Problems}` |
+
+Plan = `{dry_run, mcp:[{name, action, reason, server, current, from, runs, binary, network, secrets, env_needed, oauth, notes, source}], skills:[{name, description, action, reason, files, bytes, scripts:[{path, kind, exec}], findings:[{kind, file, line, text}], network, notes, source}], problems}`；action 为 `add / replace / unchanged / conflict / duplicate / invalid / skip`。
 
 ### 团队 API（同一个 agentd，`127.0.0.1:3536`）
 
