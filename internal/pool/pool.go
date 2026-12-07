@@ -1,0 +1,514 @@
+// Package pool keeps the state of every account: when it may be used again
+// after a failure, and what is left of its plan's limits. It also orders the
+// accounts of a provider for the next request and classifies upstream errors.
+package pool
+
+import (
+	"net/http"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Failure is why an upstream refused a request.
+type Failure int
+
+const (
+	FailNone   Failure = iota
+	FailRate           // too many requests right now
+	FailQuota          // the plan's window is spent
+	FailCredit         // out of paid credit
+	FailAuth           // the credential is bad
+	FailServer         // upstream 5xx or overloaded
+	FailClient         // the request itself is bad; another account won't help
+)
+
+func (f Failure) String() string {
+	return [...]string{"none", "rate", "quota", "credit", "auth", "server", "client"}[f]
+}
+
+// Window kinds.
+const (
+	Kind5h      = "5h"
+	KindDay     = "day"
+	KindWeek    = "week"
+	KindMonth   = "month"
+	KindBalance = "balance" // prepaid credit: Balance is what is left
+)
+
+// Window is one usage window of a plan (e.g. 5 h, weekly), or a prepaid
+// balance. A balance window is 100 % used when nothing is left, else 0 %,
+// so ordering treats an empty balance like a spent window.
+type Window struct {
+	Kind        string    `json:"kind,omitempty"`
+	UsedPercent float64   `json:"used_percent"`
+	Minutes     int       `json:"window_minutes,omitempty"`
+	ResetAt     time.Time `json:"reset_at,omitzero"`
+	// Used and Limit are counts (requests, credits), when the vendor says.
+	Used  float64 `json:"used,omitempty"`
+	Limit float64 `json:"limit,omitempty"`
+	// Balance and Currency describe a balance window.
+	Balance  float64 `json:"balance,omitempty"`
+	Currency string  `json:"currency,omitempty"`
+}
+
+// KindOf names a window by its length in minutes.
+func KindOf(minutes int) string {
+	switch {
+	case minutes <= 0:
+		return ""
+	case minutes <= 6*60:
+		return Kind5h
+	case minutes <= 24*60:
+		return KindDay
+	case minutes <= 8*24*60:
+		return KindWeek
+	}
+	return KindMonth
+}
+
+// ModelUsage counts one model's requests on an account.
+type ModelUsage struct {
+	Requests   int64   `json:"requests"`
+	TokensIn   int64   `json:"tokens_in"`
+	TokensOut  int64   `json:"tokens_out"`
+	CacheRead  int64   `json:"cache_read,omitempty"`
+	CacheWrite int64   `json:"cache_write,omitempty"`
+	CostUSD    float64 `json:"cost_usd,omitempty"`
+}
+
+// Add folds o into u.
+func (u *ModelUsage) Add(o ModelUsage) {
+	u.Requests += o.Requests
+	u.TokensIn += o.TokensIn
+	u.TokensOut += o.TokensOut
+	u.CacheRead += o.CacheRead
+	u.CacheWrite += o.CacheWrite
+	u.CostUSD += o.CostUSD
+}
+
+// State is an account's live state.
+type State struct {
+	mu        sync.Mutex
+	restUntil time.Time
+	restWhy   Failure
+	streak    int
+	lastFail  time.Time
+	windows   map[string]Window
+	updated   time.Time
+	requests  int64
+	tokensIn  int64
+	tokensOut int64
+	models    map[string]*ModelUsage
+	costUSD   float64
+	quotaErr  string
+}
+
+// Snapshot is a copy of State for display.
+type Snapshot struct {
+	RestUntil time.Time             `json:"rest_until,omitzero"`
+	RestWhy   string                `json:"rest_why,omitempty"`
+	Windows   map[string]Window     `json:"windows,omitempty"`
+	Updated   time.Time             `json:"updated,omitzero"`
+	Requests  int64                 `json:"requests"`
+	TokensIn  int64                 `json:"tokens_in"`
+	TokensOut int64                 `json:"tokens_out"`
+	CostUSD   float64               `json:"cost_usd,omitempty"`
+	Models    map[string]ModelUsage `json:"models,omitempty"`
+	// QuotaError is why the last quota or balance query failed.
+	QuotaError string `json:"quota_error,omitempty"`
+}
+
+// Snapshot returns a copy of the state.
+func (s *State) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := Snapshot{Requests: s.requests, TokensIn: s.tokensIn, TokensOut: s.tokensOut, Updated: s.updated,
+		CostUSD: s.costUSD, QuotaError: s.quotaErr}
+	if len(s.models) > 0 {
+		snap.Models = map[string]ModelUsage{}
+		for k, v := range s.models {
+			snap.Models[k] = *v
+		}
+	}
+	if time.Now().Before(s.restUntil) {
+		snap.RestUntil, snap.RestWhy = s.restUntil, s.restWhy.String()
+	}
+	if len(s.windows) > 0 {
+		snap.Windows = map[string]Window{}
+		for k, v := range s.windows {
+			snap.Windows[k] = v
+		}
+	}
+	return snap
+}
+
+// Restore loads a snapshot saved by an earlier run.
+func (s *State) Restore(snap Snapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests, s.tokensIn, s.tokensOut, s.updated = snap.Requests, snap.TokensIn, snap.TokensOut, snap.Updated
+	s.costUSD = snap.CostUSD
+	if len(snap.Models) > 0 {
+		s.models = map[string]*ModelUsage{}
+		for k, v := range snap.Models {
+			s.models[k] = &v
+		}
+	}
+	if time.Now().Before(snap.RestUntil) {
+		s.restUntil = snap.RestUntil
+		for f := FailNone; f <= FailClient; f++ {
+			if f.String() == snap.RestWhy {
+				s.restWhy = f
+			}
+		}
+	}
+	if len(snap.Windows) > 0 {
+		s.windows = map[string]Window{}
+		for k, v := range snap.Windows {
+			s.windows[k] = v
+		}
+	}
+}
+
+// Resting reports whether the account is cooling down at now.
+func (s *State) Resting(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return now.Before(s.restUntil)
+}
+
+// RestUntil is when the cooldown ends (zero if none).
+func (s *State) RestUntil() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.restUntil
+}
+
+// Fail records a failure and starts a cooldown. resetAt, when known, is the
+// time the vendor said the limit lifts.
+func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	if now.Sub(s.lastFail) > 30*time.Minute {
+		s.streak = 0
+	}
+	s.streak++
+	s.lastFail = now
+	var d time.Duration
+	switch f {
+	case FailRate:
+		d = ladder(s.streak, time.Minute, 30*time.Minute)
+		if !resetAt.IsZero() {
+			d = min(resetAt.Sub(now), time.Hour)
+		}
+	case FailQuota:
+		d = 15 * time.Minute
+		if !resetAt.IsZero() {
+			d = min(resetAt.Sub(now), 8*24*time.Hour)
+		} else if w, ok := s.fullestWindowLocked(); ok && !w.ResetAt.IsZero() {
+			d = min(w.ResetAt.Sub(now), 8*24*time.Hour)
+		}
+	case FailCredit:
+		d = ladder(s.streak, 30*time.Minute, 7*24*time.Hour)
+	case FailAuth:
+		d = 5 * time.Minute
+	case FailServer:
+		d = ladder(s.streak, 30*time.Second, time.Minute)
+	default:
+		return 0
+	}
+	if d <= 0 {
+		d = 30 * time.Second
+	}
+	s.restUntil, s.restWhy = now.Add(d), f
+	return d
+}
+
+// Succeed clears the failure streak.
+func (s *State) Succeed() {
+	s.mu.Lock()
+	s.streak = 0
+	s.mu.Unlock()
+}
+
+// Count adds a finished request's tokens.
+func (s *State) Count(in, out int) { s.Record("", ModelUsage{TokensIn: int64(in), TokensOut: int64(out)}) }
+
+// Record adds a finished request on model: u's tokens (TokensIn counting
+// every input token, cached or not) and cost. Requests is counted here.
+func (s *State) Record(model string, u ModelUsage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests++
+	s.tokensIn += u.TokensIn
+	s.tokensOut += u.TokensOut
+	s.costUSD += u.CostUSD
+	if model == "" {
+		return
+	}
+	if s.models == nil {
+		s.models = map[string]*ModelUsage{}
+	}
+	m := s.models[model]
+	if m == nil {
+		m = &ModelUsage{}
+		s.models[model] = m
+	}
+	u.Requests = 1
+	m.Add(u)
+}
+
+// SetWindow records a usage window read from the upstream.
+func (s *State) SetWindow(name string, w Window) {
+	s.mu.Lock()
+	if s.windows == nil {
+		s.windows = map[string]Window{}
+	}
+	s.windows[name] = w
+	s.updated = time.Now()
+	s.quotaErr = ""
+	s.mu.Unlock()
+}
+
+// QuotaFailed notes why a quota query failed; "" clears it.
+func (s *State) QuotaFailed(why string) {
+	s.mu.Lock()
+	s.quotaErr = why
+	s.mu.Unlock()
+}
+
+// Used is the fullest window's used percent, -1 if unknown.
+func (s *State) Used() (float64, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.fullestWindowLocked()
+	if !ok {
+		return -1, time.Time{}
+	}
+	return w.UsedPercent, w.ResetAt
+}
+
+func (s *State) fullestWindowLocked() (Window, bool) {
+	var best Window
+	ok := false
+	now := time.Now()
+	for _, w := range s.windows {
+		if !w.ResetAt.IsZero() && w.ResetAt.Before(now) {
+			continue // renewed since we read it
+		}
+		if !ok || w.UsedPercent > best.UsedPercent {
+			best, ok = w, true
+		}
+	}
+	return best, ok
+}
+
+func ladder(n int, base, cap time.Duration) time.Duration {
+	d := base
+	for i := 1; i < n && d < cap; i++ {
+		d *= 2
+	}
+	return min(d, cap)
+}
+
+// Candidate is anything with a State, ordered by Order.
+type Candidate interface {
+	PoolState() *State
+}
+
+// Routing strategies (see config.Group.Strategy).
+const (
+	Smart     = "smart"
+	Ordered   = "order"
+	Rotate    = "rotate"
+	LeastUsed = "usage"
+	Pace      = "pace"
+)
+
+// Strategies lists the valid strategy names.
+var Strategies = []string{Smart, Ordered, Rotate, LeastUsed, Pace}
+
+// Order sorts candidates the smart way (see OrderBy).
+func Order[T Candidate](cands []T, now time.Time) []T { return OrderBy(Smart, cands, now, 0) }
+
+// OrderBy sorts candidates for the next request by strategy, keeping
+// config order among equals. Under every strategy resting accounts are
+// dropped and nearly spent ones (≥98 %) go last; among the rest:
+//
+//   - smart: the one whose fullest window resets soonest first (90 %+ after
+//     the others), so quota that would expire unused is spent first;
+//   - order: config order;
+//   - rotate: config order turned by turn, so each call starts one later;
+//   - usage: the least used first (unknown counts as unused);
+//   - pace: the most allowance left per hour until reset first, so each
+//     window lasts until it renews (unknown goes after known).
+func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64) []T {
+	type ranked struct {
+		c     T
+		tier  int
+		used  float64
+		reset time.Time
+		score float64
+		i     int
+	}
+	var rs []ranked
+	for i, c := range cands {
+		st := c.PoolState()
+		if st.Resting(now) {
+			continue
+		}
+		used, reset := st.Used()
+		r := ranked{c: c, tier: 1, used: used, reset: reset, i: i}
+		switch {
+		case used >= 98:
+			r.tier = 3
+		case used >= 90 && strategy != Ordered && strategy != Rotate:
+			r.tier = 2
+		case used < 0:
+			r.reset, r.used = time.Time{}, 0
+		}
+		if strategy == Pace {
+			r.score = -1 // unknown: after every known one
+			if used >= 0 {
+				hours := 7 * 24.0
+				if !reset.IsZero() {
+					hours = max(reset.Sub(now).Hours(), 0.1)
+				}
+				r.score = (100 - used) / hours
+			}
+		}
+		rs = append(rs, r)
+	}
+	if strategy == Rotate && len(rs) > 0 {
+		// Turn the list among the unspent; spent ones stay at the back.
+		var live []int
+		for j, r := range rs {
+			if r.tier == 1 {
+				live = append(live, j)
+			}
+		}
+		if n := len(live); n > 0 {
+			k := int(turn % uint64(n))
+			for pos, j := range live {
+				rs[j].i = (pos - k + n) % n
+			}
+		}
+	}
+	sort.SliceStable(rs, func(a, b int) bool {
+		x, y := rs[a], rs[b]
+		if x.tier != y.tier {
+			return x.tier < y.tier
+		}
+		switch strategy {
+		case LeastUsed:
+			if x.used != y.used {
+				return x.used < y.used
+			}
+		case Pace:
+			if x.score != y.score {
+				return x.score > y.score
+			}
+		case Ordered, Rotate:
+		default: // smart
+			if !x.reset.IsZero() && !y.reset.IsZero() && !x.reset.Equal(y.reset) {
+				return x.reset.Before(y.reset)
+			}
+		}
+		return x.i < y.i
+	})
+	out := make([]T, len(rs))
+	for i, r := range rs {
+		out[i] = r.c
+	}
+	return out
+}
+
+// ---- classifying upstream errors ----
+
+var (
+	reUnixReset = regexp.MustCompile(`limit reached\|(\d{10})`)
+	reResetsAt  = regexp.MustCompile(`"resets_at"\s*:\s*(\d{10})`)
+	reResetsIn  = regexp.MustCompile(`"resets_in_seconds"\s*:\s*(\d+)`)
+)
+
+// Classify reads an error response's status, headers and body.
+func Classify(status int, h http.Header, body []byte) (Failure, time.Time) {
+	text := strings.ToLower(string(body))
+	reset := resetFrom(h, body)
+	switch {
+	case status == 401:
+		return FailAuth, reset
+	case status == 402 || strings.Contains(text, "insufficient_quota") || strings.Contains(text, "credit balance"):
+		return FailCredit, reset
+	case strings.Contains(text, "usage_limit_reached") || strings.Contains(text, "resource_exhausted") ||
+		reUnixReset.Match(body) || strings.Contains(text, "usage_not_included"):
+		return FailQuota, reset
+	case status == 429:
+		// A reset further than a few minutes away is a plan window, not a rate.
+		if !reset.IsZero() && time.Until(reset) > 5*time.Minute {
+			return FailQuota, reset
+		}
+		return FailRate, reset
+	case status == 403:
+		return FailAuth, reset
+	case status == 529 || status == 503 || status == 502 || status == 500 || status == 504:
+		return FailServer, reset
+	case status >= 400 && status < 500:
+		return FailClient, reset
+	}
+	return FailServer, reset
+}
+
+func resetFrom(h http.Header, body []byte) time.Time {
+	now := time.Now()
+	if m := reUnixReset.FindSubmatch(body); m != nil {
+		if n, err := strconv.ParseInt(string(m[1]), 10, 64); err == nil {
+			return time.Unix(n, 0)
+		}
+	}
+	if m := reResetsAt.FindSubmatch(body); m != nil {
+		if n, err := strconv.ParseInt(string(m[1]), 10, 64); err == nil {
+			return time.Unix(n, 0)
+		}
+	}
+	if m := reResetsIn.FindSubmatch(body); m != nil {
+		if n, err := strconv.Atoi(string(m[1])); err == nil {
+			return now.Add(time.Duration(n) * time.Second)
+		}
+	}
+	if h == nil {
+		return time.Time{}
+	}
+	if v := h.Get("Retry-After-Ms"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return now.Add(time.Duration(n) * time.Millisecond)
+		}
+	}
+	if v := h.Get("Retry-After"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return now.Add(time.Duration(n) * time.Second)
+		}
+		if t, err := http.ParseTime(v); err == nil {
+			return t
+		}
+	}
+	// anthropic-ratelimit-unified-<window>-reset counts only when rejected.
+	for k, vs := range h {
+		lk := strings.ToLower(k)
+		if strings.HasPrefix(lk, "anthropic-ratelimit-unified-") && strings.HasSuffix(lk, "-reset") && len(vs) > 0 {
+			status := h.Get(strings.TrimSuffix(k, "-reset") + "-status")
+			if status != "rejected" {
+				continue
+			}
+			if n, err := strconv.ParseInt(vs[0], 10, 64); err == nil {
+				return time.Unix(n, 0)
+			}
+		}
+	}
+	return time.Time{}
+}

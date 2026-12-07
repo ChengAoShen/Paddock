@@ -1,0 +1,136 @@
+// Package config loads Paddock's gateway configuration.
+//
+// The file lives at $PADDOCK_HOME/gateway.json, else
+// ~/.config/paddock/gateway.json. A missing file means the defaults: the
+// local Codex sign-in and Copilot sign-in are discovered automatically.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"paddock/internal/pricing"
+)
+
+// Config is the gateway configuration.
+type Config struct {
+	// Listen is the address the gateway binds, default 127.0.0.1:3535.
+	Listen string `json:"listen,omitempty"`
+	// Discover turns on reading the agents' own sign-ins (Codex, Copilot).
+	// Nil means on.
+	Discover *bool `json:"discover,omitempty"`
+	// Providers adds providers by key or extra subscription homes.
+	Providers []Provider `json:"providers,omitempty"`
+	// Groups are routing groups: an ordered list of provider/model refs.
+	Groups []Group `json:"groups,omitempty"`
+	// Aliases map a model name an agent asks for to a ref or group,
+	// e.g. "claude-sonnet-5-5": "group/coding".
+	Aliases map[string]string `json:"aliases,omitempty"`
+	// Sticky keeps a conversation on the account that answered it, so the
+	// vendor's prompt cache holds. Nil means on.
+	Sticky *bool `json:"sticky,omitempty"`
+	// Prices override or add to the built-in price table, by model name
+	// (a prefix matches longer names): {"glm-5.4": {"currency": "USD",
+	// "input": 1.4, "output": 4.4}}, per million tokens.
+	Prices map[string]pricing.Price `json:"prices,omitempty"`
+	// CNYPerUSD converts costs between currencies; default 7.2.
+	CNYPerUSD float64 `json:"cny_per_usd,omitempty"`
+	// Mask swaps secrets in outbound requests for placeholders.
+	Mask *Mask `json:"mask,omitempty"`
+}
+
+// Mask is the privacy masking setting. Off unless Enabled.
+type Mask struct {
+	Enabled bool `json:"enabled"`
+	// Emails masks email addresses too (secrets are always masked when on).
+	Emails bool `json:"emails,omitempty"`
+	// Words are the user's own strings to mask: names, codenames, hosts.
+	Words []string `json:"words,omitempty"`
+}
+
+// Provider is one source of models.
+type Provider struct {
+	ID string `json:"id"`
+	// Preset names a built-in vendor (see `paddock presets`); with it only
+	// keys are needed. Plan picks one of the preset's plans or regions.
+	Preset string `json:"preset,omitempty"`
+	Plan   string `json:"plan,omitempty"`
+	// Kind: anthropic | openai-chat | openai-responses | codex | copilot.
+	// Not needed with a preset.
+	Kind    string `json:"kind,omitempty"`
+	BaseURL string `json:"base_url,omitempty"`
+	// Endpoints gives a custom vendor several base URLs, by format:
+	// {"anthropic": "...", "responses": "...", "chat": "..."}.
+	Endpoints map[string]string `json:"endpoints,omitempty"`
+	Keys      []string          `json:"keys,omitempty"`
+	// Models this provider serves; empty means it is asked (where it can be).
+	Models []string `json:"models,omitempty"`
+	// Homes are extra CODEX_HOME directories, one account each (codex kind).
+	Homes []string `json:"homes,omitempty"`
+	// Headers are extra request headers sent upstream.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Proxy is the outbound proxy for this provider: an http://, https://
+	// or socks5:// URL, or "direct" to ignore the environment's proxy.
+	// Empty uses HTTPS_PROXY and friends.
+	Proxy string `json:"proxy,omitempty"`
+	// Strategy orders this provider's accounts (see Group.Strategy).
+	Strategy string `json:"strategy,omitempty"`
+	// Disabled turns the provider off without deleting it.
+	Disabled bool `json:"disabled,omitempty"`
+}
+
+// Group is a routing group.
+type Group struct {
+	ID string `json:"id"`
+	// Models are refs in order of preference: "provider/model".
+	Models []string `json:"models"`
+	// Strategy orders the members' accounts for each request:
+	//   smart  (default) the one whose window resets soonest first
+	//   order  as listed; the next only when the one before can't serve
+	//   rotate each in turn, round-robin
+	//   usage  the least used (by its fullest window) first
+	//   pace   the most allowance left per hour until its reset first, so
+	//          every window lasts until it renews
+	Strategy string `json:"strategy,omitempty"`
+}
+
+// Home is Paddock's config directory.
+func Home() string {
+	if h := os.Getenv("PADDOCK_HOME"); h != "" {
+		return h
+	}
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		return filepath.Join(x, "paddock")
+	}
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, ".config", "paddock")
+}
+
+// Path is the config file's path.
+func Path() string { return filepath.Join(Home(), "gateway.json") }
+
+// Load reads path; a missing file yields the defaults.
+func Load(path string) (*Config, error) {
+	c := &Config{}
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err == nil {
+		if err := json.Unmarshal(b, c); err != nil {
+			return nil, err
+		}
+	}
+	if c.Listen == "" {
+		c.Listen = "127.0.0.1:3535"
+	}
+	return c, nil
+}
+
+// StickyOn reports whether session stickiness is on.
+func (c *Config) StickyOn() bool { return c.Sticky == nil || *c.Sticky }
+
+// DiscoverOn reports whether sign-in discovery is on.
+func (c *Config) DiscoverOn() bool { return c.Discover == nil || *c.Discover }

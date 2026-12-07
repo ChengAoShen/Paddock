@@ -1,0 +1,9 @@
+/paddock
+/dist/
+*.test
+*.out
+.DS_Store
+gateway.json
+state.json
+.env
+design/logo/round*/

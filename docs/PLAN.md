@@ -1,0 +1,211 @@
+# Paddock 总体规划
+
+> 一个面板，管理你所有机器上的所有 Agent：本地、服务器、家里的工作站。
+> 所有订阅放进一个池子，任何 Agent 都能用；Agent 之间能互相派活、互相发消息，像一个团队一样工作。
+
+设计稿：<https://claude.ai/artifact/Ue2CMUsNeBDzh8ow2A7Emf>（团队看板 / 会话详情 / 订阅与额度）
+
+相关文档：[分布式：主电脑、多台机器、手机](DISTRIBUTED.md) · [订阅与额度对照](QUOTAS.md)
+
+---
+
+## 1. 架构
+
+```
+┌──────────── Paddock 客户端（MyGo：macOS / Windows / Linux / iOS / Android）────────────┐
+│ 团队看板 │ 会话 │ 审批 │ 订阅与额度 │ 路由与分组 │ 机器 │ 设置                          │
+└───────────────┬─────────────────────────────────────────────────────────────────────┘
+                │ 本机：unix socket ／ 远程：SSH 通道（反向隧道把网关带过去）
+┌───────────────┴──────────── agentd（每台机器一个，常驻）────────────────────────────┐
+│ ACP 客户端：启动并驱动 Claude Code / Codex / Gemini CLI / OpenCode …                 │
+│ 团队总线：注入每个 Agent 的 `paddock` MCP 服务器（发消息、派任务、看队友）            │
+│ 会话存储：统一格式记录每个 Agent、每个子 Agent 的完整对话                              │
+│ worktree / PTY / 文件改动 / 审批队列                                                  │
+└───────────────┬────────────────────────────────────────────────────────────────────┘
+                │ 所有模型请求
+┌───────────────┴──────────── gateway（已完成核心，internal/gateway）──────────────────┐
+│ Anthropic / Responses / Chat 三种格式互转 · 账号池 · 故障转移 · 额度 · 用量         │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+关键点：**所有模型流量都经过网关，所有 Agent 都由 agentd 驱动**，所以 Paddock 天然能看到每个 Agent（包括子 Agent）的每一轮对话。这是做"跨 Agent 对话"和"团队看板"的基础。
+
+---
+
+## 2. 对标 magpie：功能清单
+
+状态：✅ 已完成 ｜ 🟡 部分完成 ｜ ⬜ 计划中
+
+### 2.1 网关与路由
+| 功能 | 状态 | 说明 |
+|---|---|---|
+| Anthropic / OpenAI Chat / OpenAI Responses 互转（流式、工具、图片、thinking） | ✅ | `internal/translate` |
+| 同格式透传（不翻译，保真） | ✅ | 多端点厂商自动选 Agent 自己的格式 |
+| 账号池、冷却阶梯、额度用完自动切换（内容开始前） | ✅ | `internal/pool` |
+| 路由分组 `group/xxx`、模型别名 | ✅ | |
+| 分组策略：smart（先用快重置的）、order、rotate、usage、pace | 🟡 | 现在只有 smart；其余待加 |
+| 会话粘性（按 prompt 缓存保持同一账号） | ⬜ | 用 session 头 / 对话开头哈希 |
+| 嵌套分组、意图路由（小模型判断这轮该用强模型还是便宜模型） | ⬜ | |
+| Gemini 格式入口（`/v1beta/models/...`） | ⬜ | Gemini CLI 需要 |
+| Responses over WebSocket、`/responses/compact` | ⬜ | Codex 新版会用 |
+| 网关中间件（onRequest / onEvent / onResponse 脚本） | ⬜ | 用 Go 插件或 JS（goja）实现 |
+| 每个 Key / 账号单独走代理 | ⬜ | |
+
+### 2.2 订阅（读取 Agent 自己的登录）
+| 订阅 | 状态 | 说明 |
+|---|---|---|
+| ChatGPT（Codex 登录） | ✅ | 读取、刷新、额度头、`wham/usage` 主动查询；已用真实账号跑通 |
+| Codex 钥匙串存储（`cli_auth_credentials_store = keyring`） | ⬜ | |
+| GitHub Copilot（编辑器登录） | 🟡 | 已实现，本机没有登录，未实测 |
+| Copilot CLI 登录 | ⬜ | |
+| Claude 订阅：透传给 Claude Code 自己用 | ✅ | |
+| Claude 订阅：给其他 Agent 用（驱动 `claude` + MCP 桥） | ⬜ | magpie 最复杂的部分，后期做 |
+| Gemini Code Assist / Antigravity / Grok 订阅 | ⬜ | |
+| 每日预热（在指定时间启动 5 小时窗口） | ⬜ | |
+| 多账号：同一订阅多个登录（多个 CODEX_HOME 等） | 🟡 | Codex 已支持 `homes`；Claude 待做 |
+
+### 2.3 厂商预设（填 Key 即用）
+| 状态 | 说明 |
+|---|---|
+| ✅ 30 个预设 | 国际：Anthropic、OpenAI、Gemini、xAI、Mistral、Z.ai；国内：DeepSeek、智谱 GLM（Coding Plan / 按量）、Kimi Code 会员、月之暗面 API、MiniMax、腾讯混元 TokenHub（Token Plan / 按量）、阿里云百炼、火山方舟（Coding / Agent Plan）、百度千帆、阶跃星辰、小米 MiMo、华为云 MaaS、美团 LongCat；中转：OpenRouter、硅基流动、魔搭；本地：Ollama、LM Studio。`paddock presets` 可查看 |
+| ⬜ | 从 CC Switch / Claude Code / Codex 配置导入；"一键添加到 Paddock"链接 |
+
+### 2.4 用量、额度与账单
+| 功能 | 状态 |
+|---|---|
+| 每个账号的请求数、token、缓存命中 | ✅ |
+| 订阅窗口（5 小时 / 周 / 月）读取与展示 | 🟡 Codex 完成，其他订阅待接 |
+| 国内 Coding Plan 余额与额度查询 | ⬜ 按各家接口逐个接入 |
+| 按列表价折算成本（美元 / 人民币），可自定义价格 | ⬜ |
+| 窗口即将重置但剩很多时提醒 | ⬜ |
+| 上下文占用分析（多少来自缓存、是什么填满了上下文） | ⬜ |
+| OTLP 导出 | ⬜ |
+
+### 2.5 隐私与安全
+| 功能 | 状态 |
+|---|---|
+| 隐私遮罩：发出前把 Key、Token、邮箱等替换成占位符，回复里再换回来 | ⬜ |
+| 遮罩记录页（看厂商实际收到了什么） | ⬜ |
+| 网关只监听本机；远程通过 SSH | ✅ |
+
+### 2.6 Agent 配置管理
+| 功能 | 状态 |
+|---|---|
+| 一键把任意 Agent 指向网关并选模型（原子改写配置、保留注释和格式） | ⬜ 现有 `paddock env` 输出命令 |
+| Profiles：一组 Agent 配置一键切换 | ⬜ |
+| Library：指令、MCP 服务器、Skills、子 Agent 写一次，同步到每个 Agent 的格式 | ⬜ |
+| Agent 版本检测与更新 | ⬜ |
+| 给不会搜索的模型加 Web 搜索（MCP：web_search / web_fetch） | ⬜ |
+| 图片 / 视频生成工具（MCP） | ⬜ |
+| WSL 内的 Agent | ⬜ |
+
+### 2.7 共享与同步
+| 功能 | 状态 |
+|---|---|
+| 远程机器复用本机网关（SSH 反向隧道） | ⬜ M2 |
+| 局域网共享 + 每个客户端独立 Key 和额度上限 | ⬜ |
+| 备份 / WebDAV / S3 / 加密 GitHub 仓库同步 | ⬜ |
+| Docker 镜像（服务器 / NAS） | ⬜ |
+
+### 2.8 Paddock 独有（magpie 没有）
+| 功能 | 说明 |
+|---|---|
+| ACP 驱动多个 Agent、worktree 隔离、diff 审查 | 指挥台核心 |
+| 团队看板：Agent 关系图、消息流、子 Agent 树 | 见第 4、5 节 |
+| 跨 Agent 对话接力 | 见第 3 节 |
+| 统一审批队列（桌面 + 手机） | ACP `session/request_permission` |
+| SSH 远程 Agent 常驻、断线不停 | agentd |
+
+---
+
+## 3. 跨 Agent 对话
+
+目标：任何一段对话，都能交给另一个 Agent 接着做；也能把多个 Agent 的对话放在一起看。
+
+### 3.1 统一会话格式
+- 存储格式以 **Anthropic Messages 为骨架**（网关已经用它做中间格式），外加元数据：
+  `session_id、agent、model、provider/account、machine、worktree、parent_session（子 Agent 指向父）、team_id`。
+- 每条消息记录：内容块（文本 / 图片 / 工具调用 / 工具结果 / thinking）、时间、token 用量。
+- 存 SQLite（`modernc.org/sqlite`，无 cgo），图片等附件存文件，按哈希去重。
+
+### 3.2 数据从哪里来（三路，互相补全）
+1. **网关**：每个模型请求都经过它，能拿到完整的输入和输出。用请求头区分 Agent 和子 Agent（Paddock 启动 Agent 时注入 `x-paddock-agent` / `x-paddock-session`；Claude Code 自带 `x-claude-code-session-id`、子 Agent 的 `x-claude-code-agent-id`）。
+2. **ACP 事件**：agentd 驱动的 Agent 会推送计划、工具调用、权限请求和消息块，是看板实时状态的来源。
+3. **Agent 自己的会话文件**：导入不经 Paddock 启动的历史对话（Claude Code、Codex、Gemini CLI、OpenCode 都在本地存了会话记录，格式需逐个适配）。
+
+### 3.3 接力方式
+| 方式 | 做法 | 适用 |
+|---|---|---|
+| 完整历史 | 把统一格式的历史翻译成目标 Agent 能接受的形式：能恢复会话的（ACP `session/load`）直接导入；不能的，作为第一条消息附上历史 | 换个模型或 Agent 接着做 |
+| 摘要接力 | 先让便宜模型写一份交接摘要（目标、已做、未做、改过的文件），新 Agent 从摘要开始 | 上下文太长、换团队成员 |
+| 网关层续写 | 同一个 Agent 不换，只在网关把后续轮次路由到另一个模型 | 额度用完时无感切换（已经实现） |
+
+注意：加密的 reasoning（Responses 的 `encrypted_content`）和 Claude 的 thinking 签名只能回到同一家甚至同一账号，跨家接力时要剥掉，只保留可读的摘要。
+
+---
+
+## 4. Agent 团队与消息总线
+
+### 4.1 机制
+各家 Agent 自带的"多 Agent"都只在自家内部生效（例如 Claude Code 的子 Agent 和团队成员、Codex 的多 Agent）。Paddock 在它们之上加一层**跨厂商的团队总线**：agentd 给每个 Agent 注入一个名为 `paddock` 的 MCP 服务器，提供这些工具：
+
+| 工具 | 作用 |
+|---|---|
+| `list_teammates` | 列出团队里的 Agent：角色、所用 Agent 和模型、状态、所在机器 |
+| `send_message(to, text, attachments)` | 给某个队友或全体发消息；`to` 可以是"你"（人） |
+| `read_inbox` / `wait_for_message` | 读取或等待发给自己的消息 |
+| `delegate(task, to?, agent?, model?)` | 派一个子任务：可以指定队友，也可以让 Paddock 新开一个 Agent（任意厂商）在新 worktree 里做 |
+| `report(status, summary)` | 汇报进度或完成，更新看板 |
+| `share(path or snippet)` | 把文件、diff、截图分享给队友 |
+
+- 消息持久化在 agentd，Agent 断开重连不丢；远程机器的 Agent 通过 SSH 通道和本机团队互通。
+- 人在看板上 `@某个 Agent` 发消息，走的是同一条总线。
+- 每条消息都在看板的"团队消息"流里显示，连线上标出最近一条。
+
+### 4.2 角色与编排
+- **主控**：接收你的需求，拆分任务，用 `delegate` 派给工作 Agent，汇总结果。
+- **工作 Agent**：各在自己的 worktree 里干活，可以互相发消息对齐接口。
+- **子 Agent**：Agent 自己开的（如 Claude Code 的 Explore），挂在父 Agent 下面。
+- 预设团队模板：例如"前端 + 后端 + 测试"、"三个模型各做一版，主控挑最好的"。
+
+---
+
+## 5. 子 Agent 怎么看
+
+- **树状结构**：会话详情左侧显示 主控 → 工作 Agent → 子 Agent 的层级，每个节点显示状态点（运行中 / 等待 / 完成 / 出错）。
+- **对话里内联**：子 Agent 调用以折叠卡片出现（名字、任务、耗时、结果摘要），点开可以回放它完整的对话、工具调用和用量。
+- **识别来源**：网关请求头（子 Agent ID）+ ACP 工具调用事件 + Agent 会话文件里的子会话记录。
+- **团队看板**：子 Agent 以小卡片挂在父 Agent 下方，用灰色连线区分。
+
+---
+
+## 6. 界面规划
+
+风格：参考 Apple 的毛玻璃（Liquid Glass）效果。
+- 背景是柔和的彩色壁纸；面板半透明 + 背景模糊（`blur 28px` + 饱和度 180%），白色细边框和顶部内高光，阴影很淡。
+- 字体：系统字体（SF Pro / 苹方），一个强调色（默认系统蓝，可切换）。
+- 状态色：绿（运行中）、橙（等待审批 / 冷却）、灰（完成）、红（出错），同时用文字标注，不只靠颜色。
+- **厂商和 Agent 图标一律用官方 logo**：订阅卡片、账号、模型选择器、Agent 头像、看板节点上，每家都显示自己的官方标志，不用字母色块代替。来源是 LobeHub 图标库 `@lobehub/icons-static-svg`（MIT，1000+ 个，覆盖国内厂商），SVG 打包进客户端、离线可用；预设里的 `icon` 字段就是它的文件名（如 `claude`、`deepseek`、`hunyuan`、`xiaomimimo`、`siliconcloud`）。有彩色版（`-color`）就用彩色版，没有就用单色版并按深浅模式着色；Agent 程序同样用官方图标（`claudecode`、`codex`、`geminicli`、`opencode`、`cursor`、`kiro`、`qoder`……）。图标库里没有的，再从厂商官网的品牌资源页取；都没有时才退回字母色块。图标只用来标识服务，不改动、不暗示官方合作，遵守各家品牌规范。
+- MyGo 实现：主体用 Web 前端（WKWebView / WebView2 / WebKitGTK 都支持 `backdrop-filter`）；MyGo 的 glass 插件可以给窗口本身加系统级毛玻璃。
+
+页面：
+1. **团队看板**：关系图 / 时间线 / 看板列三种视图，右侧审批和团队消息，底部额度条（设计稿已出）
+2. **会话详情**：子 Agent 树、对话（可粘贴图片）、在其他 Agent 中继续（设计稿已出）
+3. **订阅与额度**：所有订阅和 Key 的卡片、窗口进度、冷却原因（设计稿已出）
+4. 路由与分组：拖拽排序、实时路由决策
+5. 机器：SSH 主机、agentd 状态、一键部署
+6. 设置：隐私遮罩、Library、Profiles、同步
+7. 手机端：审批、进度、推送
+
+---
+
+## 7. 路线图
+
+| 阶段 | 内容 |
+|---|---|
+| **M0（已完成）** | 网关核心：三格式互转、账号池、Codex / Copilot / API Key、30 个厂商预设、状态持久化、额度查询；Claude Code 经网关用 ChatGPT 订阅已跑通 |
+| **M1** | agentd + ACP：启动 Claude Code / Codex / Gemini CLI，worktree、审批、diff；统一会话存储；MyGo 客户端第一版（团队看板、会话、订阅三页） |
+| **M2** | 团队总线（`paddock` MCP）、主控派活、子 Agent 树、跨 Agent 接力 |
+| **M3** | SSH 远程：自动部署 agentd、反向隧道、会话常驻、多机器 |
+| **M4** | 对标 magpie 其余功能：分组策略、会话粘性、隐私遮罩、Library、Profiles、各家额度接口、成本、Gemini 入口 |
+| **M5** | 手机端、Claude 订阅桥、局域网共享、同步、Docker |

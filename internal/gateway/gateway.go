@@ -1,0 +1,912 @@
+// Package gateway is Paddock's local model gateway. Agents point their base
+// URL at it; it routes each request to a provider account, translating
+// between wire formats when the agent and the upstream speak different ones,
+// and moves to the next account when one runs out.
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/config"
+	"paddock/internal/masking"
+	"paddock/internal/pool"
+	"paddock/internal/pricing"
+	"paddock/internal/providers"
+	"paddock/internal/translate"
+)
+
+// Gateway routes model requests.
+type Gateway struct {
+	cfg       *config.Config
+	providers []providers.Provider
+	byID      map[string]providers.Provider
+	groups    map[string]config.Group
+	strategy  map[string]string // provider id -> its accounts' strategy
+	log       *slog.Logger
+	prices    *pricing.Table
+	mask      *masking.Masker // nil when masking is off
+	sticky    *stickies
+	turns     sync.Map // model asked -> *atomic.Uint64, for rotate
+	// AnthropicBase is where Claude sign-in requests are passed through.
+	AnthropicBase string
+}
+
+// New builds the gateway from config, discovering sign-ins when allowed.
+func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
+	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, groups: map[string]config.Group{}, log: log,
+		strategy: map[string]string{}, prices: pricing.New(cfg.Prices, cfg.CNYPerUSD), sticky: newStickies(),
+		AnthropicBase: "https://api.anthropic.com"}
+	var errs []error
+	if mc := cfg.Mask; mc != nil && mc.Enabled {
+		key, err := masking.LoadKey(filepath.Join(config.Home(), "mask.key"))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("masking key: %w (placeholders will change on restart)", err))
+		}
+		g.mask = masking.New(key, masking.Options{Emails: mc.Emails, Words: mc.Words})
+	}
+	add := func(p providers.Provider, err error) {
+		if err != nil {
+			errs = append(errs, err)
+			return
+		}
+		if _, dup := g.byID[p.ID()]; dup {
+			errs = append(errs, fmt.Errorf("provider %s defined twice", p.ID()))
+			return
+		}
+		g.providers = append(g.providers, p)
+		g.byID[p.ID()] = p
+	}
+	configured := map[string]bool{}
+	for _, pc := range cfg.Providers {
+		if pc.Preset == "codex" || pc.Preset == "copilot" || pc.Preset == "claude" {
+			pc.Kind = pc.Preset
+		}
+		configured[pc.Kind] = true
+		if pc.Strategy != "" {
+			if !validStrategy(pc.Strategy) {
+				errs = append(errs, fmt.Errorf("provider %s: unknown strategy %q", pc.ID, pc.Strategy))
+			}
+			g.strategy[pc.ID] = pc.Strategy
+		}
+		if pc.Disabled || pc.Kind == "claude" {
+			continue // Claude sign-ins are passed through, never pooled
+		}
+		switch pc.Kind {
+		case "codex":
+			p, err := providers.NewCodexProvider(pc)
+			add(p, err)
+		case "copilot":
+			p, err := providers.NewCopilotProvider(pc)
+			add(p, err)
+		default:
+			p, err := providers.NewKeyProvider(pc)
+			add(p, err)
+		}
+	}
+	if cfg.DiscoverOn() {
+		if !configured["codex"] {
+			if p, err := providers.NewCodexProvider(config.Provider{ID: "codex", Kind: "codex"}); err == nil {
+				add(p, nil)
+			}
+		}
+		if !configured["copilot"] {
+			if p, err := providers.NewCopilotProvider(config.Provider{ID: "copilot", Kind: "copilot"}); err == nil {
+				add(p, nil)
+			}
+		}
+	}
+	for _, gr := range cfg.Groups {
+		if gr.Strategy != "" && !validStrategy(gr.Strategy) {
+			errs = append(errs, fmt.Errorf("group %s: unknown strategy %q", gr.ID, gr.Strategy))
+		}
+		g.groups[gr.ID] = gr
+	}
+	return g, errs
+}
+
+// Providers lists the gateway's providers.
+func (g *Gateway) Providers() []providers.Provider { return g.providers }
+
+// Handler serves the gateway's routes.
+func (g *Gateway) Handler() http.Handler {
+	mux := http.NewServeMux()
+	for _, p := range []string{"/v1/messages", "/messages"} {
+		mux.HandleFunc("POST "+p, g.serve(providers.Anthropic))
+	}
+	for _, p := range []string{"/v1/responses", "/responses"} {
+		mux.HandleFunc("POST "+p, g.serve(providers.Responses))
+	}
+	for _, p := range []string{"/v1/chat/completions", "/chat/completions"} {
+		mux.HandleFunc("POST "+p, g.serve(providers.Chat))
+	}
+	mux.HandleFunc("POST /v1beta/models/{rest...}", g.gemini)
+	mux.HandleFunc("GET /v1beta/models", g.listGeminiModels)
+	mux.HandleFunc("POST /v1/messages/count_tokens", g.countTokens)
+	mux.HandleFunc("GET /v1/models", g.listModels)
+	mux.HandleFunc("GET /models", g.listModels)
+	mux.HandleFunc("GET /paddock/status", g.status)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	return mux
+}
+
+// Target is one provider and model to try.
+type Target struct {
+	Provider providers.Provider
+	Model    string
+}
+
+func (t Target) String() string { return t.Provider.ID() + "/" + t.Model }
+
+// Resolve turns the model an agent asked for into targets, best first.
+func (g *Gateway) Resolve(ctx context.Context, model string) []Target {
+	return g.resolve(ctx, model, 0)
+}
+
+func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target {
+	if depth > 4 {
+		return nil
+	}
+	model = strings.TrimSuffix(model, "[1m]")
+	if a, ok := g.cfg.Aliases[model]; ok {
+		return g.resolve(ctx, a, depth+1)
+	}
+	if id, ok := strings.CutPrefix(model, "group/"); ok {
+		var out []Target
+		for _, ref := range g.groups[id].Models {
+			out = append(out, g.resolve(ctx, ref, depth+1)...)
+		}
+		return out
+	}
+	if pid, m, ok := strings.Cut(model, "/"); ok {
+		if p := g.byID[pid]; p != nil {
+			return []Target{{p, m}}
+		}
+	}
+	// A bare model: every provider that lists it, in config order.
+	var out []Target
+	for _, p := range g.providers {
+		for _, m := range p.Models(ctx) {
+			if m == model {
+				out = append(out, Target{p, m})
+				break
+			}
+		}
+	}
+	return out
+}
+
+// ---- the request path ----
+
+type inbound struct {
+	format  providers.Format
+	raw     []byte
+	hub     translate.MsgRequest
+	model   string
+	stream  bool
+	session string
+	stick   string // session stickiness key, "" when off
+	// geminiArray: a Gemini stream asked without alt=sse, answered as a
+	// JSON array of one response.
+	geminiArray bool
+}
+
+// sessionHeaders name a conversation, in the order they are trusted.
+var sessionHeaders = []string{"x-claude-code-session-id", "session_id", "session-id", "x-session-id", "x-session-affinity", "x-conversation-id"}
+
+func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbound, error) {
+	in := &inbound{format: f, raw: raw}
+	var err error
+	switch f {
+	case providers.Anthropic:
+		err = json.Unmarshal(raw, &in.hub)
+	case providers.Chat:
+		var c translate.ChatRequest
+		if err = json.Unmarshal(raw, &c); err == nil {
+			in.hub, err = translate.ChatToMessages(c)
+		}
+	case providers.Responses:
+		var rr translate.RespRequest
+		if err = json.Unmarshal(raw, &rr); err == nil {
+			in.hub, err = translate.ResponsesToMessages(rr)
+			in.session = rr.PromptCacheKey
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	in.model, in.stream = in.hub.Model, in.hub.Stream
+	sessionFrom(r, in)
+	return in, nil
+}
+
+func (g *Gateway) serve(f providers.Format) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+		if err != nil {
+			writeError(w, f, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+		in, err := g.parse(f, r, raw)
+		if err != nil {
+			writeError(w, f, http.StatusBadRequest, "invalid_request_error", "cannot parse request: "+err.Error())
+			return
+		}
+		g.dispatch(w, r, in)
+	}
+}
+
+// dispatch routes a parsed request, passing Claude sign-ins through when
+// no provider serves the model.
+func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) {
+	targets := g.Resolve(r.Context(), in.model)
+	if len(targets) == 0 {
+		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
+			g.passthrough(w, r, in.raw)
+			return
+		}
+		writeError(w, in.format, http.StatusNotFound, "not_found_error", fmt.Sprintf("no provider serves model %q", in.model))
+		return
+	}
+	in.stick = g.stickKey(in)
+	g.route(w, r, in, targets)
+}
+
+// attemptErr is a failed attempt the next account or target may fix.
+type attemptErr struct {
+	status int
+	msg    string
+	retry  time.Time
+}
+
+// seat is one account of one target: the unit routing orders.
+type seat struct {
+	t  Target
+	a  *providers.Account
+	ti int // index of t among the targets
+}
+
+func (s seat) PoolState() *pool.State { return &s.a.State }
+
+// built is a target's upstream body, built once however many of its
+// accounts are tried.
+type built struct {
+	f    providers.Format
+	body []byte
+	err  error
+}
+
+func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, targets []Target) {
+	var seats []seat
+	var soonest time.Time
+	for i, t := range targets {
+		for _, a := range t.Provider.Accounts() {
+			seats = append(seats, seat{t, a, i})
+			if ru := a.State.RestUntil(); !ru.IsZero() && (soonest.IsZero() || ru.Before(soonest)) {
+				soonest = ru
+			}
+		}
+	}
+	ordered := pool.OrderBy(g.strategyFor(in.model), seats, time.Now(), g.turn(in.model))
+	if in.stick != "" {
+		ordered = g.sticky.first(in.stick, ordered)
+	}
+	bodies := map[int]built{}
+	lacking := map[int]bool{} // targets whose provider lacks the model
+	var last *attemptErr
+	for _, s := range ordered {
+		if lacking[s.ti] {
+			continue
+		}
+		b, ok := bodies[s.ti]
+		if !ok {
+			b.f = pickFormat(s.t.Provider.Formats(s.t.Model), in.format)
+			b.body, b.err = g.upstreamBody(in, s.t, b.f)
+			if b.err == nil && g.mask != nil {
+				if mb, _, err := g.mask.MaskJSON(b.body); err == nil {
+					b.body = mb
+				}
+			}
+			bodies[s.ti] = b
+		}
+		if b.err != nil {
+			last = &attemptErr{status: 400, msg: b.err.Error()}
+			lacking[s.ti] = true
+			continue
+		}
+		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
+		if done {
+			return
+		}
+		if aerr != nil {
+			last = aerr
+			if aerr.status == http.StatusBadRequest || aerr.status == http.StatusUnprocessableEntity {
+				// The request itself is wrong; no account will take it.
+				writeError(w, in.format, aerr.status, "invalid_request_error", aerr.msg)
+				return
+			}
+			if aerr.status == http.StatusNotFound {
+				lacking[s.ti] = true // this provider lacks the model; next target
+			}
+		}
+	}
+	if last == nil {
+		msg := "every account for this model is resting"
+		if !soonest.IsZero() {
+			msg += fmt.Sprintf("; the first is free again at %s", soonest.Format(time.RFC3339))
+			w.Header().Set("Retry-After", fmt.Sprint(int(time.Until(soonest).Seconds())+1))
+		}
+		writeError(w, in.format, http.StatusTooManyRequests, "rate_limit_error", msg)
+		return
+	}
+	status := last.status
+	if status < 400 {
+		status = http.StatusBadGateway
+	}
+	writeError(w, in.format, status, errType(status), last.msg)
+}
+
+func pickFormat(fs []providers.Format, want providers.Format) providers.Format {
+	for _, f := range fs {
+		if f == want {
+			return f
+		}
+	}
+	return fs[0]
+}
+
+// upstreamBody builds the body for the upstream format: the agent's own body
+// when formats match (with the model swapped), else a translation of the hub.
+func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byte, error) {
+	if f == in.format {
+		var m map[string]any
+		if err := json.Unmarshal(in.raw, &m); err != nil {
+			return nil, err
+		}
+		m["model"] = t.Model
+		m["stream"] = true
+		if f == providers.Chat {
+			m["stream_options"] = map[string]any{"include_usage": true}
+		}
+		return json.Marshal(m)
+	}
+	hub := in.hub
+	hub.Model = t.Model
+	switch f {
+	case providers.Anthropic:
+		hub.Stream = true
+		return json.Marshal(hub)
+	case providers.Chat:
+		return json.Marshal(translate.MessagesToChat(hub))
+	default:
+		rr := translate.MessagesToResponses(hub)
+		if in.session != "" {
+			rr.PromptCacheKey = in.session
+		}
+		return json.Marshal(rr)
+	}
+}
+
+// attempt sends one request to one account. done means a response reached
+// the agent (success or an error after content began); otherwise aerr says
+// why the next account should be tried.
+func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t Target, a *providers.Account,
+	f providers.Format, body []byte) (done bool, aerr *attemptErr) {
+	ctx := r.Context()
+	preq := providers.Request{Model: t.Model, Format: f, Body: body, Inbound: r, Session: in.session,
+		UserTurn: userTurn(in.hub), Images: hasImages(in.hub)}
+
+	var resp *http.Response
+	for try := 0; try < 2; try++ {
+		req, err := t.Provider.Build(ctx, a, preq)
+		if err != nil {
+			a.State.Fail(pool.FailAuth, time.Time{})
+			g.log.Warn("build failed", "target", t, "account", a.Label, "err", err)
+			return false, &attemptErr{status: 502, msg: err.Error()}
+		}
+		resp, err = providers.ClientOf(t.Provider).Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return true, nil
+			}
+			a.State.Fail(pool.FailServer, time.Time{})
+			g.log.Warn("upstream unreachable", "target", t, "account", a.Label, "err", err)
+			return false, &attemptErr{status: 502, msg: err.Error()}
+		}
+		if resp.StatusCode == http.StatusUnauthorized && try == 0 {
+			resp.Body.Close()
+			if a.Auth.Refresh(ctx) == nil {
+				continue
+			}
+			a.State.Fail(pool.FailAuth, time.Time{})
+			return false, &attemptErr{status: 401, msg: "sign-in for " + a.Label + " was refused"}
+		}
+		break
+	}
+	defer resp.Body.Close()
+	t.Provider.Observe(a, resp)
+
+	if resp.StatusCode != http.StatusOK {
+		eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		kind, reset := pool.Classify(resp.StatusCode, resp.Header, eb)
+		msg := fmt.Sprintf("%s (%s): %s", t, a.Label, strings.TrimSpace(string(eb)))
+		if kind == pool.FailClient {
+			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))
+			return false, &attemptErr{status: resp.StatusCode, msg: msg}
+		}
+		d := a.State.Fail(kind, reset)
+		g.log.Warn("account resting", "target", t, "account", a.Label, "why", kind, "for", d.Round(time.Second))
+		return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset}
+	}
+
+	var usage translate.Usage
+	var err error
+	committed := false
+	if in.stream && f == in.format && g.mask == nil {
+		committed, usage, err = relay(w, resp.Body, string(f))
+	} else {
+		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
+	}
+	if err != nil && !committed {
+		kind, reset := pool.Classify(429, nil, []byte(err.Error()))
+		if kind == pool.FailClient {
+			kind = pool.FailServer
+		}
+		a.State.Fail(kind, reset)
+		g.log.Warn("stream failed before content", "target", t, "account", a.Label, "err", err)
+		return false, &attemptErr{status: 502, msg: err.Error()}
+	}
+	a.State.Succeed()
+	g.charge(t, a, usage)
+	if in.stick != "" {
+		g.sticky.set(in.stick, t, a)
+	}
+	g.log.Info("served", "target", t, "account", a.Label, "in", usage.InputTokens, "cached", usage.CacheReadInputTokens, "out", usage.OutputTokens)
+	return true, nil
+}
+
+// relay copies an upstream stream in the agent's own format, holding the
+// first events until content begins so an early failure can still move on.
+func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool, usage translate.Usage, err error) {
+	rd := translate.NewSSEReader(body)
+	var sse *translate.SSEWriter
+	var held []translate.SSEEvent
+	write := func(ev translate.SSEEvent) error {
+		if sse == nil {
+			sse = translate.NewSSEWriter(w)
+			w.WriteHeader(http.StatusOK)
+		}
+		return sse.Write(ev.Event, ev.Data)
+	}
+	for {
+		ev, rerr := rd.Next()
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return committed, usage, rerr
+		}
+		if u, ok := translate.PeekUsage(format, ev.Data); ok {
+			mergeUsage(&usage, u)
+		}
+		if !committed {
+			if msg, isErr := translate.IsStreamError(format, ev.Event, ev.Data); isErr {
+				return false, usage, fmt.Errorf("%s", msg)
+			}
+			if translate.IsPreamble(format, ev.Event, ev.Data) {
+				held = append(held, ev)
+				continue
+			}
+			committed = true
+			for _, h := range held {
+				if err := write(h); err != nil {
+					return true, usage, nil
+				}
+			}
+			held = nil
+		}
+		if err := write(ev); err != nil {
+			return true, usage, nil // the agent went away
+		}
+	}
+	if !committed {
+		if len(held) == 0 {
+			return false, usage, fmt.Errorf("upstream closed the stream without a reply")
+		}
+		for _, h := range held {
+			_ = write(h)
+		}
+	}
+	return true, usage, nil
+}
+
+func mergeUsage(dst *translate.Usage, src translate.Usage) {
+	if src.InputTokens > 0 {
+		dst.InputTokens = src.InputTokens
+	}
+	if src.OutputTokens > 0 {
+		dst.OutputTokens = src.OutputTokens
+	}
+	if src.CacheReadInputTokens > 0 {
+		dst.CacheReadInputTokens = src.CacheReadInputTokens
+	}
+	if src.CacheCreationInputTokens > 0 {
+		dst.CacheCreationInputTokens = src.CacheCreationInputTokens
+	}
+}
+
+// translateStream decodes the upstream into hub events and re-encodes them
+// for the agent, or collects them when the agent asked for one response.
+func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inbound, t Target, f providers.Format) (bool, translate.Usage, error) {
+	acc := &translate.Accumulator{}
+	var client translate.Sink = acc
+	if in.stream {
+		sse := translate.NewSSEWriter(w)
+		switch in.format {
+		case providers.Anthropic:
+			client = translate.AnthropicSink{W: sse}
+		case providers.Chat:
+			client = &translate.ChatSink{W: sse, Model: in.model}
+		case providers.Responses:
+			client = &translate.ResponsesSink{W: sse, Model: in.model}
+		case providers.Gemini:
+			client = &translate.GeminiSink{W: sse, Model: in.model}
+		}
+	}
+	hold := &holdSink{next: client, acc: acc, w: w, stream: in.stream}
+	var sink translate.Sink = hold
+	if g.mask != nil {
+		sink = &restoreSink{next: hold, st: g.mask.NewStream(), kinds: map[int]string{}}
+	}
+
+	var err error
+	switch f {
+	case providers.Anthropic:
+		err = translate.DecodeAnthropicStream(body, sink)
+	case providers.Chat:
+		err = translate.DecodeChatStream(body, in.model, translate.NewEmitter(sink))
+	case providers.Responses:
+		err = translate.DecodeResponsesStream(body, in.model, translate.NewEmitter(sink))
+	}
+	if err != nil {
+		if !hold.committed {
+			return false, acc.Resp.Usage, err
+		}
+		if in.stream {
+			_ = client.Event(translate.StreamEvent{Type: "error", Error: &translate.ErrorBody{Type: "api_error", Message: err.Error()}})
+		}
+		return true, acc.Resp.Usage, nil
+	}
+	if err := hold.flush(); err != nil {
+		return true, acc.Resp.Usage, nil
+	}
+	if !in.stream {
+		resp := acc.Resp
+		resp.Model = in.model
+		w.Header().Set("Content-Type", "application/json")
+		var out any = resp
+		switch in.format {
+		case providers.Chat:
+			out = translate.MessagesRespToChat(resp)
+		case providers.Responses:
+			out = translate.MessagesRespToResponses(resp)
+		case providers.Gemini:
+			out = translate.MessagesRespToGemini(resp)
+			if in.geminiArray {
+				out = []any{out}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}
+	return true, acc.Resp.Usage, nil
+}
+
+// holdSink buffers events until the first content delta, so a stream that
+// fails before saying anything can be retried on another account. It also
+// feeds every event to the accumulator for usage counting.
+type holdSink struct {
+	next      translate.Sink
+	acc       *translate.Accumulator
+	w         http.ResponseWriter
+	stream    bool
+	held      []translate.StreamEvent
+	committed bool
+}
+
+func (h *holdSink) Event(e translate.StreamEvent) error {
+	if h.next != translate.Sink(h.acc) {
+		_ = h.acc.Event(e)
+	}
+	if !h.committed && e.Type != "content_block_delta" && e.Type != "message_stop" {
+		h.held = append(h.held, e)
+		return nil
+	}
+	if err := h.flush(); err != nil {
+		return err
+	}
+	return h.next.Event(e)
+}
+
+func (h *holdSink) flush() error {
+	if !h.committed {
+		h.committed = true
+		if h.stream {
+			h.w.WriteHeader(http.StatusOK)
+		}
+	}
+	for _, e := range h.held {
+		if err := h.next.Event(e); err != nil {
+			return err
+		}
+	}
+	h.held = nil
+	return nil
+}
+
+// ---- helpers ----
+
+func userTurn(m translate.MsgRequest) bool {
+	if len(m.Messages) == 0 {
+		return true
+	}
+	last := m.Messages[len(m.Messages)-1]
+	if last.Role != "user" {
+		return false
+	}
+	for _, b := range last.Content {
+		if b.Type == "tool_result" {
+			return false
+		}
+	}
+	return true
+}
+
+func hasImages(m translate.MsgRequest) bool {
+	for _, msg := range m.Messages {
+		for _, b := range msg.Content {
+			if b.Type == "image" {
+				return true
+			}
+			if b.Type == "tool_result" && b.Content != nil {
+				for _, c := range *b.Content {
+					if c.Type == "image" {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func hasAnthropicCredential(r *http.Request) bool {
+	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return strings.HasPrefix(auth, "sk-ant-") || strings.HasPrefix(r.Header.Get("x-api-key"), "sk-ant-")
+}
+
+func truncate(b []byte, n int) string {
+	if len(b) > n {
+		return string(b[:n]) + "…"
+	}
+	return string(b)
+}
+
+func errType(status int) string {
+	switch status {
+	case 401, 403:
+		return "authentication_error"
+	case 404:
+		return "not_found_error"
+	case 429:
+		return "rate_limit_error"
+	case 400, 422:
+		return "invalid_request_error"
+	}
+	return "api_error"
+}
+
+// writeError replies with an error in the agent's format.
+func writeError(w http.ResponseWriter, f providers.Format, status int, typ, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	var body any
+	switch f {
+	case providers.Anthropic:
+		body = map[string]any{"type": "error", "error": map[string]string{"type": typ, "message": msg}}
+	case providers.Gemini:
+		body = map[string]any{"error": map[string]any{"code": status, "message": msg, "status": geminiStatus(status)}}
+	default:
+		body = map[string]any{"error": map[string]any{"type": typ, "message": msg, "code": typ}}
+	}
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// ---- Claude sign-in passthrough ----
+
+// passthrough relays an Anthropic request carrying the agent's own Claude
+// credential to Anthropic unchanged, counting nothing against the pool.
+func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte) {
+	path := r.URL.Path
+	if !strings.HasPrefix(path, "/v1/") {
+		path = "/v1" + path
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, g.AnthropicBase+path+queryOf(r), strings.NewReader(string(raw)))
+	if err != nil {
+		writeError(w, providers.Anthropic, 500, "api_error", err.Error())
+		return
+	}
+	for k, vs := range r.Header {
+		switch strings.ToLower(k) {
+		case "host", "content-length", "accept-encoding", "connection":
+			continue
+		}
+		req.Header[k] = vs
+	}
+	resp, err := providers.HTTPClient.Do(req)
+	if err != nil {
+		writeError(w, providers.Anthropic, 502, "api_error", err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	for k, vs := range resp.Header {
+		switch strings.ToLower(k) {
+		case "content-length", "content-encoding", "connection", "transfer-encoding":
+			continue
+		}
+		w.Header()[k] = vs
+	}
+	w.WriteHeader(resp.StatusCode)
+	fl, _ := w.(http.Flusher)
+	buf := make([]byte, 32<<10)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if rerr != nil {
+			return
+		}
+	}
+}
+
+func queryOf(r *http.Request) string {
+	if r.URL.RawQuery == "" {
+		return ""
+	}
+	return "?" + r.URL.RawQuery
+}
+
+// countTokens passes Claude credentials through and estimates otherwise.
+func (g *Gateway) countTokens(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	var m translate.MsgRequest
+	_ = json.Unmarshal(raw, &m)
+	if len(g.Resolve(r.Context(), m.Model)) == 0 && hasAnthropicCredential(r) {
+		g.passthrough(w, r, raw)
+		return
+	}
+	// About four characters a token is close enough for context meters.
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]int{"input_tokens": len(raw) / 4})
+}
+
+// ---- listings ----
+
+func (g *Gateway) listModels(w http.ResponseWriter, r *http.Request) {
+	type entry struct {
+		ID      string `json:"id"`
+		Object  string `json:"object"`
+		OwnedBy string `json:"owned_by"`
+	}
+	var data []entry
+	for _, p := range g.providers {
+		for _, m := range p.Models(r.Context()) {
+			data = append(data, entry{p.ID() + "/" + m, "model", p.ID()})
+		}
+	}
+	for id := range g.groups {
+		data = append(data, entry{"group/" + id, "model", "paddock"})
+	}
+	sort.Slice(data, func(i, j int) bool { return data[i].ID < data[j].ID })
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
+}
+
+// Status is the gateway's state, for the GUI.
+type Status struct {
+	Providers []ProviderStatus `json:"providers"`
+	Groups    []config.Group   `json:"groups"`
+	// Models totals every account's use per upstream model.
+	Models    map[string]ModelStatus `json:"models,omitempty"`
+	CostUSD   float64                `json:"cost_usd"`
+	CostCNY   float64                `json:"cost_cny"`
+	CNYPerUSD float64                `json:"cny_per_usd"`
+	// Masking is what privacy masking did, when it is on.
+	Masking *masking.Record `json:"masking,omitempty"`
+}
+
+// ModelStatus is one model's use across accounts.
+type ModelStatus struct {
+	pool.ModelUsage
+	CostCNY float64 `json:"cost_cny,omitempty"`
+}
+
+// ProviderStatus is one provider's state.
+type ProviderStatus struct {
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	Strategy string          `json:"strategy,omitempty"`
+	Accounts []AccountStatus `json:"accounts"`
+}
+
+// AccountStatus is one account's state.
+type AccountStatus struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Plan  string `json:"plan,omitempty"`
+	pool.Snapshot
+	CostCNY float64 `json:"cost_cny,omitempty"`
+}
+
+// Snapshot returns the gateway's state.
+func (g *Gateway) Snapshot() Status {
+	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate()}
+	for _, p := range g.providers {
+		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.strategy[p.ID()]}
+		for _, a := range p.Accounts() {
+			snap := a.State.Snapshot()
+			ps.Accounts = append(ps.Accounts, AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan, Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)})
+			s.CostUSD += snap.CostUSD
+			for m, u := range snap.Models {
+				ms := s.Models[m]
+				ms.Add(u)
+				ms.CostCNY = g.prices.CNY(ms.CostUSD)
+				s.Models[m] = ms
+			}
+		}
+		s.Providers = append(s.Providers, ps)
+	}
+	s.CostCNY = g.prices.CNY(s.CostUSD)
+	for _, gr := range g.groups {
+		s.Groups = append(s.Groups, gr)
+	}
+	sort.Slice(s.Groups, func(i, j int) bool { return s.Groups[i].ID < s.Groups[j].ID })
+	if g.mask != nil {
+		rec := g.mask.Record()
+		s.Masking = &rec
+	}
+	return s
+}
+
+// PollUsage asks every provider that can say how much of each plan or
+// balance is left, now.
+func (g *Gateway) PollUsage(ctx context.Context) {
+	for _, p := range g.providers {
+		if u, ok := p.(Usage); ok {
+			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			if err := u.PollUsage(pctx); err != nil {
+				g.log.Debug("usage poll failed", "provider", p.ID(), "err", err)
+			}
+			cancel()
+		}
+	}
+}
+
+func (g *Gateway) status(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(g.Snapshot())
+}

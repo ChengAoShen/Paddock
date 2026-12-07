@@ -1,0 +1,171 @@
+// Package translate converts requests, responses and SSE streams between the
+// wire formats the gateway speaks: Anthropic Messages, OpenAI Chat Completions
+// and OpenAI Responses.
+//
+// Anthropic Messages is the hub: every inbound format is converted to it, and
+// it is converted to every upstream format. When the inbound and upstream
+// formats match, the gateway passes the body through untouched instead.
+package translate
+
+import "encoding/json"
+
+// ---- Anthropic Messages wire types ----
+
+// MsgRequest is an Anthropic /v1/messages request.
+type MsgRequest struct {
+	Model         string          `json:"model"`
+	Messages      []Message       `json:"messages"`
+	System        SystemPrompt    `json:"system,omitempty"`
+	MaxTokens     int             `json:"max_tokens"`
+	Stream        bool            `json:"stream,omitempty"`
+	Temperature   *float64        `json:"temperature,omitempty"`
+	TopP          *float64        `json:"top_p,omitempty"`
+	TopK          *int            `json:"top_k,omitempty"`
+	StopSequences []string        `json:"stop_sequences,omitempty"`
+	Tools         []Tool          `json:"tools,omitempty"`
+	ToolChoice    *ToolChoice     `json:"tool_choice,omitempty"`
+	Thinking      *Thinking       `json:"thinking,omitempty"`
+	Metadata      json.RawMessage `json:"metadata,omitempty"`
+}
+
+// SystemPrompt is either a plain string or a list of text blocks.
+type SystemPrompt []Block
+
+func (s *SystemPrompt) UnmarshalJSON(b []byte) error {
+	var str string
+	if json.Unmarshal(b, &str) == nil {
+		if str == "" {
+			*s = nil
+		} else {
+			*s = []Block{{Type: "text", Text: str}}
+		}
+		return nil
+	}
+	var blocks []Block
+	if err := json.Unmarshal(b, &blocks); err != nil {
+		return err
+	}
+	*s = blocks
+	return nil
+}
+
+// Text joins the system blocks' text.
+func (s SystemPrompt) Text() string {
+	out := ""
+	for i, b := range s {
+		if i > 0 {
+			out += "\n\n"
+		}
+		out += b.Text
+	}
+	return out
+}
+
+// Message is one turn. Content is a string or a list of blocks on the wire.
+type Message struct {
+	Role    string  `json:"role"`
+	Content Content `json:"content"`
+}
+
+// Content is always held as blocks; a string on the wire becomes one text block.
+type Content []Block
+
+func (c *Content) UnmarshalJSON(b []byte) error {
+	var str string
+	if json.Unmarshal(b, &str) == nil {
+		*c = []Block{{Type: "text", Text: str}}
+		return nil
+	}
+	var blocks []Block
+	if err := json.Unmarshal(b, &blocks); err != nil {
+		return err
+	}
+	*c = blocks
+	return nil
+}
+
+// Block is a content block. Only the fields of its Type are set.
+type Block struct {
+	Type string `json:"type"`
+
+	// text
+	Text string `json:"text,omitempty"`
+
+	// image
+	Source *ImageSource `json:"source,omitempty"`
+
+	// tool_use
+	ID    string          `json:"id,omitempty"`
+	Name  string          `json:"name,omitempty"`
+	Input json.RawMessage `json:"input,omitempty"`
+
+	// tool_result
+	ToolUseID string   `json:"tool_use_id,omitempty"`
+	Content   *Content `json:"content,omitempty"`
+	IsError   bool     `json:"is_error,omitempty"`
+
+	// thinking / redacted_thinking
+	Thinking  string `json:"thinking,omitempty"`
+	Signature string `json:"signature,omitempty"`
+	Data      string `json:"data,omitempty"`
+
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
+}
+
+// ImageSource is a base64 or URL image.
+type ImageSource struct {
+	Type      string `json:"type"` // base64 | url
+	MediaType string `json:"media_type,omitempty"`
+	Data      string `json:"data,omitempty"`
+	URL       string `json:"url,omitempty"`
+}
+
+// Tool is a client tool definition.
+type Tool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// Server tools (web_search etc.) carry a Type and are passed through only
+	// to Anthropic upstreams.
+	Type string `json:"type,omitempty"`
+}
+
+// ToolChoice is auto | any | tool | none.
+type ToolChoice struct {
+	Type string `json:"type"`
+	Name string `json:"name,omitempty"`
+}
+
+// Thinking enables extended thinking.
+type Thinking struct {
+	Type         string `json:"type"` // enabled | disabled | adaptive
+	BudgetTokens int    `json:"budget_tokens,omitempty"`
+}
+
+// MsgResponse is a non-streaming /v1/messages response.
+type MsgResponse struct {
+	ID           string  `json:"id"`
+	Type         string  `json:"type"` // "message"
+	Role         string  `json:"role"`
+	Model        string  `json:"model"`
+	Content      []Block `json:"content"`
+	StopReason   string  `json:"stop_reason"`
+	StopSequence *string `json:"stop_sequence"`
+	Usage        Usage   `json:"usage"`
+}
+
+// Usage counts tokens.
+type Usage struct {
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
+}
+
+// Stop reasons.
+const (
+	StopEndTurn   = "end_turn"
+	StopMaxTokens = "max_tokens"
+	StopToolUse   = "tool_use"
+	StopSequence  = "stop_sequence"
+)

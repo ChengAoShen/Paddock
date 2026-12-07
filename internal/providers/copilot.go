@@ -1,0 +1,315 @@
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/config"
+)
+
+// GitHub Copilot, reached the way the VS Code extension reaches it.
+const (
+	copilotTokenURL    = "https://api.github.com/copilot_internal/v2/token"
+	copilotDefaultAPI  = "https://api.githubcopilot.com"
+	copilotEditor      = "vscode/1.140.0"
+	copilotPlugin      = "copilot-chat/0.68.0"
+	copilotUA          = "GitHubCopilotChat/0.68.0"
+	copilotIntegration = "vscode-chat"
+	copilotAPIVersion  = "2026-01-09"
+	copilotModelsAPI   = "2026-08-01"
+)
+
+func copilotEditorHeaders(h http.Header) {
+	h.Set("Editor-Version", copilotEditor)
+	h.Set("Editor-Plugin-Version", copilotPlugin)
+	h.Set("Copilot-Integration-Id", copilotIntegration)
+	h.Set("User-Agent", copilotUA)
+}
+
+// CopilotProvider pools GitHub accounts signed in to Copilot in an editor.
+type CopilotProvider struct {
+	id     string
+	accts  []*Account
+	client *http.Client
+
+	mu       sync.Mutex
+	models   map[string][]Format
+	order    []string
+	listedAt time.Time
+}
+
+// NewCopilotProvider reads the editor sign-ins (apps.json, hosts.json), or
+// the GitHub tokens given as keys.
+func NewCopilotProvider(c config.Provider) (*CopilotProvider, error) {
+	client, err := ClientFor(c.Proxy)
+	if err != nil {
+		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
+	}
+	p := &CopilotProvider{id: c.ID, client: client}
+	tokens := map[string]string{} // token -> user
+	for _, k := range c.Keys {
+		tokens[k] = ""
+	}
+	if len(tokens) == 0 {
+		for tok, user := range copilotEditorTokens() {
+			tokens[tok] = user
+		}
+	}
+	for tok, user := range tokens {
+		label := user
+		if label == "" {
+			label = keyTail(tok)
+		}
+		p.accts = append(p.accts, &Account{ID: shortHash(tok), Label: label, Auth: &copilotAuth{gh: tok, client: client}})
+	}
+	if len(p.accts) == 0 {
+		return nil, fmt.Errorf("provider %s: no Copilot sign-in found", c.ID)
+	}
+	return p, nil
+}
+
+func copilotEditorTokens() map[string]string {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		h, _ := os.UserHomeDir()
+		dir = filepath.Join(h, ".config")
+	}
+	out := map[string]string{}
+	for _, f := range []string{"apps.json", "hosts.json"} {
+		b, err := os.ReadFile(filepath.Join(dir, "github-copilot", f))
+		if err != nil {
+			continue
+		}
+		var m map[string]struct {
+			User       string `json:"user"`
+			OAuthToken string `json:"oauth_token"`
+		}
+		if json.Unmarshal(b, &m) != nil {
+			continue
+		}
+		for host, v := range m {
+			if strings.HasPrefix(host, "github.com") && v.OAuthToken != "" {
+				out[v.OAuthToken] = v.User
+			}
+		}
+		if len(out) > 0 {
+			break
+		}
+	}
+	return out
+}
+
+func (p *CopilotProvider) ID() string           { return p.id }
+func (p *CopilotProvider) Kind() string         { return "copilot" }
+func (p *CopilotProvider) Accounts() []*Account { return p.accts }
+func (p *CopilotProvider) Client() *http.Client { return p.client }
+
+func (p *CopilotProvider) Models(ctx context.Context) []string {
+	p.list(ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.order
+}
+
+// Formats prefers Anthropic Messages, then Responses, then Chat, as the
+// model's supported endpoints allow.
+func (p *CopilotProvider) Formats(model string) []Format {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if f, ok := p.models[model]; ok && len(f) > 0 {
+		return f
+	}
+	return []Format{Chat}
+}
+
+func (p *CopilotProvider) list(ctx context.Context) {
+	p.mu.Lock()
+	if time.Since(p.listedAt) < 10*time.Minute {
+		p.mu.Unlock()
+		return
+	}
+	p.listedAt = time.Now()
+	p.mu.Unlock()
+
+	a := p.accts[0].Auth.(*copilotAuth)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	base, err := a.base(ctx)
+	if err != nil {
+		return
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
+	if err := a.Apply(ctx, req.Header); err != nil {
+		return
+	}
+	copilotEditorHeaders(req.Header)
+	req.Header.Set("X-GitHub-Api-Version", copilotModelsAPI)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	var list struct {
+		Data []struct {
+			ID                 string   `json:"id"`
+			ModelPickerEnabled bool     `json:"model_picker_enabled"`
+			SupportedEndpoints []string `json:"supported_endpoints"`
+			Capabilities       struct {
+				Type string `json:"type"`
+			} `json:"capabilities"`
+		} `json:"data"`
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&list) != nil {
+		return
+	}
+	models := map[string][]Format{}
+	var order []string
+	for _, m := range list.Data {
+		if m.Capabilities.Type != "" && m.Capabilities.Type != "chat" {
+			continue
+		}
+		var fs []Format
+		eps := strings.Join(m.SupportedEndpoints, " ")
+		if strings.Contains(eps, "/v1/messages") {
+			fs = append(fs, Anthropic)
+		}
+		if strings.Contains(eps, "/responses") {
+			fs = append(fs, Responses)
+		}
+		if strings.Contains(eps, "/chat/completions") || len(m.SupportedEndpoints) == 0 {
+			fs = append(fs, Chat)
+		}
+		if _, dup := models[m.ID]; !dup {
+			order = append(order, m.ID)
+		}
+		models[m.ID] = fs
+	}
+	p.mu.Lock()
+	p.models, p.order = models, order
+	p.mu.Unlock()
+}
+
+func (p *CopilotProvider) Build(ctx context.Context, a *Account, r Request) (*http.Request, error) {
+	auth := a.Auth.(*copilotAuth)
+	base, err := auth.base(ctx)
+	if err != nil {
+		return nil, err
+	}
+	path := "/chat/completions"
+	switch r.Format {
+	case Anthropic:
+		path = "/v1/messages"
+	case Responses:
+		path = "/responses"
+	}
+	req, err := newReq(ctx, base+path, r.Body)
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.Apply(ctx, req.Header); err != nil {
+		return nil, err
+	}
+	h := req.Header
+	copilotEditorHeaders(h)
+	h.Set("X-GitHub-Api-Version", copilotAPIVersion)
+	h.Set("Openai-Intent", "conversation-panel")
+	if r.UserTurn {
+		h.Set("X-Initiator", "user")
+	} else {
+		h.Set("X-Initiator", "agent")
+	}
+	if r.Images {
+		h.Set("Copilot-Vision-Request", "true")
+	}
+	if r.Format == Anthropic {
+		h.Set("anthropic-version", "2023-06-01")
+	}
+	return req, nil
+}
+
+func (p *CopilotProvider) Observe(*Account, *http.Response) {}
+
+// copilotAuth exchanges a GitHub token for a short-lived Copilot token.
+type copilotAuth struct {
+	gh      string
+	client  *http.Client
+	mu      sync.Mutex
+	token   string
+	expires time.Time
+	api     string
+	refused time.Time
+}
+
+func (c *copilotAuth) exchange(ctx context.Context) error {
+	if time.Since(c.refused) < 5*time.Minute {
+		return fmt.Errorf("Copilot refused this GitHub token recently")
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, copilotTokenURL, nil)
+	req.Header.Set("Authorization", "token "+c.gh)
+	req.Header.Set("Accept", "application/json")
+	copilotEditorHeaders(req.Header)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		c.refused = time.Now()
+		return fmt.Errorf("Copilot token exchange refused (%d)", resp.StatusCode)
+	}
+	var out struct {
+		Token     string `json:"token"`
+		ExpiresAt int64  `json:"expires_at"`
+		Endpoints struct {
+			API string `json:"api"`
+		} `json:"endpoints"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.Token == "" {
+		return fmt.Errorf("Copilot token exchange failed (%d)", resp.StatusCode)
+	}
+	c.token, c.expires, c.api = out.Token, time.Unix(out.ExpiresAt, 0), strings.TrimRight(out.Endpoints.API, "/")
+	return nil
+}
+
+func (c *copilotAuth) ensure(ctx context.Context) error {
+	if c.token != "" && time.Until(c.expires) > 2*time.Minute {
+		return nil
+	}
+	return c.exchange(ctx)
+}
+
+func (c *copilotAuth) base(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensure(ctx); err != nil {
+		return "", err
+	}
+	if c.api != "" {
+		return c.api, nil
+	}
+	return copilotDefaultAPI, nil
+}
+
+func (c *copilotAuth) Apply(ctx context.Context, h http.Header) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ensure(ctx); err != nil {
+		return err
+	}
+	h.Set("Authorization", "Bearer "+c.token)
+	return nil
+}
+
+func (c *copilotAuth) Refresh(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.token = ""
+	return c.exchange(ctx)
+}

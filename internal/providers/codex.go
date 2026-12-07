@@ -1,0 +1,631 @@
+package providers
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/config"
+	"paddock/internal/pool"
+)
+
+// The ChatGPT subscription, reached the way Codex CLI reaches it.
+const (
+	codexURL          = "https://chatgpt.com/backend-api/codex/responses"
+	codexRefreshURL   = "https://auth.openai.com/oauth/token"
+	codexClientID     = "app_EMoamEEZ73f0CkXaXp7hrann"
+	codexVersionFloor = "0.169.1"
+	codexUsageURL     = "https://chatgpt.com/backend-api/wham/usage"
+)
+
+// CodexHome is $CODEX_HOME, else ~/.codex.
+func CodexHome() string {
+	if h := os.Getenv("CODEX_HOME"); h != "" {
+		return h
+	}
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, ".codex")
+}
+
+// CodexProvider pools ChatGPT sign-ins, one per CODEX_HOME.
+type CodexProvider struct {
+	id     string
+	accts  []*Account
+	cache  *codexCache
+	client *http.Client
+}
+
+// NewCodexProvider reads the sign-ins in homes. Homes without a ChatGPT
+// sign-in are skipped; no sign-in at all is an error.
+func NewCodexProvider(c config.Provider) (*CodexProvider, error) {
+	homes := c.Homes
+	if len(homes) == 0 {
+		homes = []string{CodexHome()}
+	}
+	client, err := ClientFor(c.Proxy)
+	if err != nil {
+		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
+	}
+	p := &CodexProvider{id: c.ID, cache: &codexCache{path: filepath.Join(homes[0], "models_cache.json")}, client: client}
+	seen := map[string]bool{}
+	for _, h := range homes {
+		auth, err := loadCodexAuth(h)
+		if err != nil {
+			continue
+		}
+		auth.client = client
+		if seen[auth.accountID+auth.email] {
+			continue
+		}
+		seen[auth.accountID+auth.email] = true
+		label := auth.email
+		if label == "" {
+			label = filepath.Base(h)
+		}
+		p.accts = append(p.accts, &Account{ID: shortHash(h), Label: label, Plan: auth.plan, Auth: auth})
+	}
+	if len(p.accts) == 0 {
+		return nil, fmt.Errorf("provider %s: no ChatGPT sign-in found in %v", c.ID, homes)
+	}
+	return p, nil
+}
+
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])[:8]
+}
+
+func (p *CodexProvider) ID() string              { return p.id }
+func (p *CodexProvider) Kind() string            { return "codex" }
+func (p *CodexProvider) Accounts() []*Account    { return p.accts }
+func (p *CodexProvider) Formats(string) []Format { return []Format{Responses} }
+func (p *CodexProvider) Client() *http.Client    { return p.client }
+
+func (p *CodexProvider) Models(context.Context) []string {
+	var out []string
+	for _, m := range p.cache.models() {
+		if m.Visibility != "hide" {
+			out = append(out, m.Slug)
+		}
+	}
+	return out
+}
+
+func (p *CodexProvider) Build(ctx context.Context, a *Account, r Request) (*http.Request, error) {
+	auth := a.Auth.(*codexAuth)
+	codexClient := isCodexClient(r.Inbound)
+	body, cacheKey, err := codexBody(r.Body, r.Model, p.cache, codexClient, r.Session)
+	if err != nil {
+		return nil, err
+	}
+	req, err := newReq(ctx, codexURL, body)
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.Apply(ctx, req.Header); err != nil {
+		return nil, err
+	}
+	ver := p.cache.clientVersion()
+	h := req.Header
+	h.Set("OpenAI-Beta", "responses=experimental")
+	h.Set("version", ver)
+	if codexClient {
+		h.Set("originator", r.Inbound.Header.Get("originator"))
+		h.Set("User-Agent", r.Inbound.Header.Get("User-Agent"))
+	} else {
+		h.Set("originator", "codex_cli_rs")
+		h.Set("User-Agent", fmt.Sprintf("codex_cli_rs/%s (%s; %s) paddock", ver, osName(), runtime.GOARCH))
+	}
+	h.Set("session-id", cacheKey)
+	h.Set("thread-id", cacheKey)
+	return req, nil
+}
+
+func osName() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "Mac OS"
+	case "windows":
+		return "Windows"
+	}
+	return "Linux"
+}
+
+func isCodexClient(in *http.Request) bool {
+	if in == nil {
+		return false
+	}
+	o := in.Header.Get("originator")
+	return strings.HasPrefix(strings.ToLower(o), "codex") && strings.HasPrefix(in.Header.Get("User-Agent"), o)
+}
+
+// Observe reads x-codex-* limit headers.
+func (p *CodexProvider) Observe(a *Account, resp *http.Response) {
+	for _, w := range []string{"primary", "secondary"} {
+		used := resp.Header.Get("x-codex-" + w + "-used-percent")
+		if used == "" {
+			continue
+		}
+		pct, _ := strconv.ParseFloat(used, 64)
+		win := pool.Window{UsedPercent: pct}
+		win.Minutes, _ = strconv.Atoi(resp.Header.Get("x-codex-" + w + "-window-minutes"))
+		win.Kind = pool.KindOf(win.Minutes)
+		if v := resp.Header.Get("x-codex-" + w + "-reset-at"); v != "" {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+				win.ResetAt = time.Unix(n, 0)
+			}
+		} else if v := resp.Header.Get("x-codex-" + w + "-reset-after-seconds"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil {
+				win.ResetAt = time.Now().Add(time.Duration(n) * time.Second)
+			}
+		}
+		a.State.SetWindow(w, win)
+	}
+}
+
+// PollUsage asks the backend how much of each account's plan is used.
+func (p *CodexProvider) PollUsage(ctx context.Context) error {
+	var lastErr error
+	for _, a := range p.accts {
+		if err := p.pollOne(ctx, a); err != nil {
+			lastErr = err
+		}
+	}
+	return lastErr
+}
+
+func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, codexUsageURL, nil)
+	if err != nil {
+		return err
+	}
+	if err := a.Auth.Apply(ctx, req.Header); err != nil {
+		return err
+	}
+	ver := p.cache.clientVersion()
+	req.Header.Set("originator", "codex_cli_rs")
+	req.Header.Set("User-Agent", fmt.Sprintf("codex_cli_rs/%s (%s; %s) paddock", ver, osName(), runtime.GOARCH))
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("codex usage: HTTP %d", resp.StatusCode)
+	}
+	type window struct {
+		UsedPercent       float64 `json:"used_percent"`
+		LimitWindowSecs   int     `json:"limit_window_seconds"`
+		ResetAt           int64   `json:"reset_at"`
+		ResetAfterSeconds int     `json:"reset_after_seconds"`
+	}
+	var out struct {
+		PlanType  string `json:"plan_type"`
+		RateLimit struct {
+			Primary   *window `json:"primary_window"`
+			Secondary *window `json:"secondary_window"`
+		} `json:"rate_limit"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return err
+	}
+	set := func(name string, w *window) {
+		if w == nil {
+			return
+		}
+		pw := pool.Window{UsedPercent: w.UsedPercent, Minutes: w.LimitWindowSecs / 60, Kind: pool.KindOf(w.LimitWindowSecs / 60)}
+		if w.ResetAt > 0 {
+			pw.ResetAt = time.Unix(w.ResetAt, 0)
+		} else if w.ResetAfterSeconds > 0 {
+			pw.ResetAt = time.Now().Add(time.Duration(w.ResetAfterSeconds) * time.Second)
+		}
+		a.State.SetWindow(name, pw)
+	}
+	set("primary", out.RateLimit.Primary)
+	set("secondary", out.RateLimit.Secondary)
+	if out.PlanType != "" {
+		a.Plan = out.PlanType
+	}
+	return nil
+}
+
+// codexBody shapes a Responses body the way the ChatGPT backend accepts it.
+func codexBody(in []byte, model string, cache *codexCache, codexClient bool, session string) ([]byte, string, error) {
+	var b map[string]any
+	if err := json.Unmarshal(in, &b); err != nil {
+		return nil, "", err
+	}
+	for _, k := range []string{"max_output_tokens", "max_completion_tokens", "temperature", "top_p",
+		"previous_response_id", "user", "safety_identifier", "prompt_cache_options"} {
+		delete(b, k)
+	}
+	b["model"] = model
+	b["store"] = false
+	b["stream"] = true
+	if _, ok := b["parallel_tool_calls"]; !ok {
+		b["parallel_tool_calls"] = true
+	}
+	if tier, ok := b["service_tier"].(string); ok {
+		if tier == "fast" {
+			b["service_tier"] = "priority"
+		} else if tier != "priority" {
+			delete(b, "service_tier")
+		}
+	}
+
+	var input []any
+	switch v := b["input"].(type) {
+	case string:
+		input = []any{map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": v}}}}
+	case []any:
+		input = v
+	}
+	input = cleanCodexInput(input)
+
+	// The backend accepts only Codex's own instructions. Another client's
+	// instructions ride as the first developer message instead.
+	if !codexClient {
+		own, _ := b["instructions"].(string)
+		if prompt := cache.instructions(model); prompt != "" {
+			b["instructions"] = prompt
+			if own != "" {
+				dev := map[string]any{"type": "message", "role": "developer", "content": []any{map[string]any{"type": "input_text", "text": own}}}
+				input = append([]any{dev}, input...)
+			}
+		}
+	}
+	b["input"] = input
+
+	effort := ""
+	if r, ok := b["reasoning"].(map[string]any); ok {
+		effort, _ = r["effort"].(string)
+		if effort == "ultra" {
+			r["effort"] = "max"
+		}
+		if _, ok := r["summary"]; !ok && effort != "none" {
+			r["summary"] = "auto"
+		}
+	}
+	if effort != "none" {
+		inc, _ := b["include"].([]any)
+		has := false
+		for _, x := range inc {
+			if x == "reasoning.encrypted_content" {
+				has = true
+			}
+		}
+		if !has {
+			b["include"] = append(inc, "reasoning.encrypted_content")
+		}
+	}
+
+	key, _ := b["prompt_cache_key"].(string)
+	if key == "" {
+		key = session
+	}
+	if key == "" {
+		key = derivedCacheKey(b["instructions"], input)
+	}
+	b["prompt_cache_key"] = key
+	out, err := json.Marshal(b)
+	return out, key, err
+}
+
+// cleanCodexInput drops what the backend refuses: item references, ids and
+// statuses (store is off), system roles; long call ids are hashed.
+func cleanCodexInput(items []any) []any {
+	out := items[:0]
+	for _, x := range items {
+		it, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		if it["type"] == "item_reference" {
+			continue
+		}
+		delete(it, "id")
+		if t := it["type"]; t == "message" || t == "reasoning" {
+			delete(it, "status")
+		}
+		if it["role"] == "system" {
+			it["role"] = "developer"
+		}
+		if id, ok := it["call_id"].(string); ok && len(id) > 64 {
+			sum := sha256.Sum256([]byte(id))
+			it["call_id"] = "call_" + hex.EncodeToString(sum[:])[:40]
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+func derivedCacheKey(instr any, input []any) string {
+	h := sha256.New()
+	s, _ := instr.(string)
+	h.Write([]byte(s))
+	for _, x := range input {
+		b, _ := json.Marshal(x)
+		h.Write(b)
+		if it, ok := x.(map[string]any); ok && it["role"] == "user" {
+			break
+		}
+	}
+	sum := h.Sum(nil)
+	return fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
+}
+
+// ---- Codex models cache (instructions, versions, model list) ----
+
+type codexModel struct {
+	Slug       string `json:"slug"`
+	Visibility string `json:"visibility"`
+	Base       string `json:"base_instructions"`
+	Messages   struct {
+		Template string `json:"instructions_template"`
+	} `json:"model_messages"`
+}
+
+type codexCache struct {
+	path string
+	mu   sync.Mutex
+	mod  time.Time
+	data struct {
+		ClientVersion string       `json:"client_version"`
+		Models        []codexModel `json:"models"`
+	}
+}
+
+func (c *codexCache) load() {
+	st, err := os.Stat(c.path)
+	if err != nil || st.ModTime().Equal(c.mod) {
+		return
+	}
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		return
+	}
+	c.mod = st.ModTime()
+	_ = json.Unmarshal(b, &c.data)
+}
+
+func (c *codexCache) models() []codexModel {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load()
+	return c.data.Models
+}
+
+func (c *codexCache) instructions(model string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load()
+	var fallback string
+	for _, m := range c.data.Models {
+		s := m.Messages.Template
+		if s == "" {
+			s = m.Base
+		}
+		if m.Slug == model {
+			return s
+		}
+		if fallback == "" && m.Visibility == "list" {
+			fallback = s
+		}
+	}
+	return fallback
+}
+
+func (c *codexCache) clientVersion() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load()
+	if newerVersion(c.data.ClientVersion, codexVersionFloor) {
+		return c.data.ClientVersion
+	}
+	return codexVersionFloor
+}
+
+func newerVersion(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < 3; i++ {
+		var x, y int
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+// ---- Codex sign-in (auth.json) ----
+
+type codexAuthFile struct {
+	AuthMode    string          `json:"auth_mode"`
+	Tokens      *codexTokens    `json:"tokens"`
+	LastRefresh string          `json:"last_refresh,omitempty"`
+	Rest        json.RawMessage `json:"-"`
+}
+
+type codexTokens struct {
+	IDToken      string `json:"id_token"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	AccountID    string `json:"account_id"`
+}
+
+type codexAuth struct {
+	home      string
+	mu        sync.Mutex
+	tokens    codexTokens
+	accountID string
+	email     string
+	plan      string
+	expires   time.Time
+	client    *http.Client // nil means HTTPClient
+}
+
+func loadCodexAuth(home string) (*codexAuth, error) {
+	a := &codexAuth{home: home}
+	if err := a.reload(); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *codexAuth) path() string { return filepath.Join(a.home, "auth.json") }
+
+// reload reads auth.json again; Codex CLI may have refreshed it.
+func (a *codexAuth) reload() error {
+	b, err := os.ReadFile(a.path())
+	if err != nil {
+		return err
+	}
+	var f codexAuthFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	if f.AuthMode == "apikey" || f.Tokens == nil || f.Tokens.AccessToken == "" {
+		return errors.New("no ChatGPT sign-in")
+	}
+	a.tokens = *f.Tokens
+	claims := jwtClaims(f.Tokens.IDToken)
+	authClaims, _ := claims["https://api.openai.com/auth"].(map[string]any)
+	a.accountID = f.Tokens.AccountID
+	if a.accountID == "" {
+		a.accountID, _ = authClaims["chatgpt_account_id"].(string)
+	}
+	a.email, _ = claims["email"].(string)
+	a.plan, _ = authClaims["chatgpt_plan_type"].(string)
+	if exp, ok := jwtClaims(f.Tokens.AccessToken)["exp"].(float64); ok {
+		a.expires = time.Unix(int64(exp), 0)
+	}
+	return nil
+}
+
+func (a *codexAuth) Apply(ctx context.Context, h http.Header) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.expires.IsZero() && time.Until(a.expires) < 5*time.Minute {
+		_ = a.reload()
+		if time.Until(a.expires) < 5*time.Minute {
+			if err := a.refreshLocked(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	h.Set("Authorization", "Bearer "+a.tokens.AccessToken)
+	if a.accountID != "" {
+		h.Set("chatgpt-account-id", a.accountID)
+	}
+	return nil
+}
+
+func (a *codexAuth) Refresh(ctx context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	old := a.tokens.AccessToken
+	if a.reload() == nil && a.tokens.AccessToken != old && time.Until(a.expires) > 5*time.Minute {
+		return nil // Codex CLI refreshed it already
+	}
+	return a.refreshLocked(ctx)
+}
+
+// refreshLocked trades the refresh token for new tokens and writes them back
+// to auth.json, unless Codex CLI rotated the refresh token meanwhile.
+func (a *codexAuth) refreshLocked(ctx context.Context) error {
+	sent := a.tokens.RefreshToken
+	body, _ := json.Marshal(map[string]string{
+		"client_id": codexClientID, "grant_type": "refresh_token", "refresh_token": sent, "refresh_reason": "proactive_expiry",
+	})
+	// Never cancelled midway: a rotated token lost in flight is a lost sign-in.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodPost, codexRefreshURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("originator", "codex_cli_rs")
+	client := a.client
+	if client == nil {
+		client = HTTPClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		IDToken      string `json:"id_token"`
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		Error        any    `json:"error"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != 200 || out.AccessToken == "" {
+		return fmt.Errorf("ChatGPT sign-in refresh failed (%d); run `codex login` again", resp.StatusCode)
+	}
+
+	raw, err := os.ReadFile(a.path())
+	if err != nil {
+		return err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	toks, _ := doc["tokens"].(map[string]any)
+	if toks == nil || toks["refresh_token"] != sent {
+		return a.reload() // someone else refreshed; use theirs
+	}
+	if out.IDToken != "" {
+		toks["id_token"] = out.IDToken
+	}
+	toks["access_token"] = out.AccessToken
+	if out.RefreshToken != "" {
+		toks["refresh_token"] = out.RefreshToken
+	}
+	doc["last_refresh"] = time.Now().UTC().Format(time.RFC3339Nano)
+	nb, _ := json.MarshalIndent(doc, "", "  ")
+	tmp := a.path() + ".paddock.tmp"
+	if err := os.WriteFile(tmp, nb, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, a.path()); err != nil {
+		return err
+	}
+	return a.reload()
+}
+
+func jwtClaims(tok string) map[string]any {
+	parts := strings.Split(tok, ".")
+	if len(parts) < 2 {
+		return nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil
+	}
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	return m
+}
