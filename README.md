@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="design/logo/final/paddock-icon.png" width="112" alt="Paddock">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/logo/final/paddock-mark-white.png">
+  <img src="design/logo/final/paddock-mark-black.png" width="140" alt="Paddock">
+</picture>
 
 # Paddock
 
