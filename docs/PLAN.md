@@ -394,7 +394,7 @@ Plan = `{dry_run, mcp:[{name, action, reason, server, current, from, runs, binar
 | GET | `/v1/sessions/{id}/messages?all=1` | `{session, head, messages:[Message]}`：当前分支（`all=1` 为整棵树）。Message = `{id, session, parent, role, content:[Block], agent, model, stop_reason, checkpoint, turn, seq_from, seq_to, origin, attachments, created}`；Block 类型：`text`、`thinking`、`tool_use {id, name, kind, status, input, paths}`、`tool_result {tool_use_id, content, is_error}`、`image {source:{type: attachment, hash}}`、`resource`、`context`（Paddock 在提示前附加的内容） |
 | GET | `/v1/sessions/{id}/tree` · `/usage` | 会话及其下所有节点 / 用量 `{used, size, cost}` |
 | POST | `/v1/sessions/{id}/fork` | `{message?（默认 head）, agent?, model?, mode?, prompt?, name?}` → `{session, branch, worktree, head}` |
-| POST | `/v1/sessions/{id}/split` | `{items:[...], agent?, model?, agents?:[{agent, model, name}]}` → `{sessions}` |
+| POST | `/v1/sessions/{id}/split` | 拆分（见下“拆分 API”）；旧写法 `{items:[...], agent?, model?, agents?:[{agent, model, name}]}` 仍可用，每项一条线 |
 | POST | `/v1/sessions/{id}/handoff` | `{agent, model?, how: full/summary, note?}` → `{session, mode: load/history/summary}`；原会话停止并标记 `handed_off` |
 | POST | `/v1/sessions/{id}/rewind` | `{message}` → `{head, restored, backup}`（用户消息：连同它一起撤销；助手消息：保留它） |
 | GET | `/v1/deliverables?team=&session=` · `/v1/deliverables/{id}` | 交付物 `{id, team, session, path, url, title, kind: image/pdf/html/markdown/diff/url/file, published, latest, versions:[{n, hash, mime, size, source: auto/present/image/publish}]}` |
@@ -402,6 +402,34 @@ Plan = `{dry_run, mcp:[{name, action, reason, server, current, from, runs, binar
 | POST | `/v1/bus/call` | 仅供 `paddock` MCP 服务器：`X-Paddock-Session` + `Authorization: Bearer <token>`，`{tool, arguments}` → MCP 工具结果 |
 
 网关用到的模型：`PADDOCK_CHEAP_MODEL`（交接摘要）、`PADDOCK_ASK_MODEL`、`PADDOCK_VISION_MODEL`、`PADDOCK_IMAGE_MODEL`；不设时从网关的 `/v1/models` 按名字挑（便宜的选 haiku / mini / luna…，画图只选 Codex / OpenAI 账号）。
+
+### 拆分 API（CONCEPTS.md §5.1，`internal/team/split.go`、`split_suggest.go`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/v1/sessions/{id}/split/suggest` | `{max?（2–5）, lang?, messages?, refresh?}` → `{session, head, lang, source: model/heuristic, model, cached, error, proposals:[{name, goal, kind, messages, files, decisions, questions, agent, model, device, why}]}`：便宜模型经网关读对话，严格 JSON 校验并重试，失败退回启发式；按已安装的 Agent、节点和网关额度推荐；按对话 head 缓存 |
+| POST | `/v1/sessions/{id}/split/preview` | SplitRequest → `{session, from, packs:[ContextPack]}`：可编辑的上下文包，密钥已遮盖（`masked` 按类计数） |
+| POST | `/v1/sessions/{id}/split` | SplitRequest `{packs?（预览后编辑过的）\| lines?:[{name, goal, messages, ranges, items, files, decisions, questions, agent, model, device, mode, prompt}] \| messages/ranges/files/name/goal（一条线的简写）, from?（从历史某条消息的检查点开始）, parent_mode: lead（默认，原对话成为这些线的主控）/plain}` → `{split, lines:[SplitLine], card}`；原对话里留一条 `split_out` 消息 |
+| GET | `/v1/sessions/{id}/splits` | `[SplitLine {session, split, parent, name, goal, agent, model, device, parent_mode, from, base, branch, worktree, card, status: working/blocked/done/failed, summary, result, rejoined, created, live, turns, edge}]` |
+| POST | `/v1/sessions/{id}/rejoin` | `{lines?（默认未合回的全部）, code: merge/none, conversation: summary/none, agent?, model?, note?}` → `{lines, merge:{session}, digest, source, message}` |
+
+ContextPack = `{name, goal, excerpts:[{message, role, text}], items, decisions, files, diff, questions, agent, model, device, mode, prompt, masked}`。事件：`split_suggested`、`split`、`split_line_status`、`split_result`、`rejoin`；树里 `Node.edge = split`。客户端：`client.Live` 实现 `Splitter`（`app/client/live_split.go`），预览时记下 agentd 的包，人改过的字段（目标、摘录、决定、文件、未决问题）连同 agentd 生成的 diff / 遮盖一起交回。
+
+### 对话记录 API（CONCEPTS.md §5.4，`internal/team/records.go`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/conversations?q=&project=&agent=&device=&model=&status=active/archived/deleted/all&state=&kind=agent/subagent/all&team=&imported=&since=&until=&cursor=&limit=` | `{conversations:[ConvRow], next}`；`q` 走 FTS5 trigram 全文搜索（消息、标题、名字），命中处给 `snippet` |
+| GET | `/v1/conversations/{id}?all=1` | `{conversation, head, messages}` |
+| POST | `/v1/conversations/{id}/detach` · `/move` · `/attach` | `{project}` / `{project}` / `{parent}`：拆成独立的树、换项目、挂到别的节点下；对话本身不变 |
+| POST | `/v1/conversations/{id}/archive` · `/unarchive` · `/restore` | `{archived?, tree?（默认整棵子树）}`；归档的不上看板，仍可搜索 |
+| POST | `/v1/conversations/{id}/continue` | 用某个 Agent 接着这段对话 |
+| DELETE | `/v1/conversations/{id}?purge=1` | 删除（默认先进回收站，`purge_at` 后清除） |
+| GET | `/v1/conversations/{id}/export?format=markdown/json/html&tree=1&mask=1&envelope=1` | 导出；`envelope=1` 回 `{name, mime, text}` |
+| GET | `/v1/conversations/importable?source=&refresh=&limit=` | Agent 自己的本地历史（Claude Code、Codex、Gemini CLI、OpenCode…）：`[{id: "<source>:<id>", source, path, dir, title, size, updated, imported, changed}]` |
+| POST | `/v1/conversations/import` · `/import/preview` | `{ids?, paths?, data?+name?, all?, sources?, source?, project?}` → ImportPlan `{dry_run, items:[{source, external_id, title, messages, action, session}], created, updated, skipped, problems}` |
+
+客户端：`client.Live` 实现 `Conversations`（`app/client/live_convs.go`）；agentd 的会话索引不知道归档，看板从工作区里去掉归档的会话（最多 30 秒读一次，操作后立刻重读）。
 
 CLI：`paddock team start --lead claude --lead-model haiku --worker codex "任务"`、`paddock team list | show | messages | watch <id>`。
 
