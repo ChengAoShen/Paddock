@@ -295,7 +295,11 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 // ── Conversation operations (TeamOps) ──────────────────────
 
 func (l *Live) Fork(ctx context.Context, id string, in ForkInput) (string, error) {
-	r, err := l.agentd.Op(ctx, id, "fork", map[string]any{"agent": in.Agent, "model": in.Model, "prompt": in.Prompt, "name": in.Name})
+	body := map[string]any{"agent": in.Agent, "model": in.Model, "prompt": in.Prompt, "name": in.Name}
+	if !in.At.IsZero() {
+		body["at"] = in.At
+	}
+	r, err := l.agentd.Op(ctx, id, "fork", body)
 	l.notify(Change{Kind: "workspace"})
 	return r.Session, err
 }

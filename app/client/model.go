@@ -584,6 +584,9 @@ type ForkInput struct {
 	Model  string `json:"model,omitempty"`
 	Prompt string `json:"prompt,omitempty"`
 	Name   string `json:"name,omitempty"`
+	// At forks at the conversation as it was then (an item's time); zero
+	// forks at its end.
+	At time.Time `json:"at,omitzero"`
 }
 
 // HandoffInput hands a session over to another agent.

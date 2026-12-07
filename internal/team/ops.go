@@ -25,9 +25,12 @@ type ForkRequest struct {
 	// message re-asks it (history before it, files before its turn);
 	// forking at an assistant message continues after it.
 	Message string `json:"message,omitempty"`
-	Agent   string `json:"agent,omitempty"` // default the same agent
-	Model   string `json:"model,omitempty"`
-	Mode    string `json:"mode,omitempty"`
+	// At picks the message by time instead (a page shows events, not the
+	// store's message ids): the last one stored at or before it.
+	At    time.Time `json:"at,omitzero"`
+	Agent string    `json:"agent,omitempty"` // default the same agent
+	Model string    `json:"model,omitempty"`
+	Mode  string    `json:"mode,omitempty"`
 	// Prompt is the new branch's first instruction.
 	Prompt string `json:"prompt,omitempty"`
 	Name   string `json:"name,omitempty"`
@@ -84,6 +87,9 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 		return OpResult{}, err
 	}
 	at := r.Message
+	if at == "" && !r.At.IsZero() {
+		at = h.messageAt(id, r.At)
+	}
 	if at == "" {
 		at = src.Head
 	}
@@ -523,4 +529,21 @@ func (h *Hub) summarize(ctx context.Context, src store.Session, hist []store.Mes
 	defer cancel()
 	sys := "You write handoff notes between AI coding agents. Be concrete and brief. Sections: Goal; Done so far; Not done yet / next steps; Files changed; Open questions. Do not invent anything that is not in the conversation."
 	return h.complete(ctx, h.model("cheap"), sys, "Write the handoff note for this conversation:\n\n"+Transcript(hist, 120000), nil)
+}
+
+// messageAt is session id's last message stored at or before t (a page's
+// event time; a little later is allowed: the store lags the event).
+func (h *Hub) messageAt(id string, t time.Time) string {
+	hist, err := h.db.History(id)
+	if err != nil {
+		return ""
+	}
+	at := ""
+	for _, m := range hist {
+		if m.Created.After(t.Add(500 * time.Millisecond)) {
+			break
+		}
+		at = m.ID
+	}
+	return at
 }

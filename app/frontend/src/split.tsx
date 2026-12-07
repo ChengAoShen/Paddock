@@ -128,7 +128,7 @@ export function SplitSelectionButton({ sessionId, scope }: { sessionId: string; 
  *  从这里拆出 (from this point in history, code from its checkpoint):
  *  const mm = useMessageMenu(id); <div onContextMenu={(e) => mm.open(e, it.id)}>…{mm.menu}. */
 export function useMessageMenu(sessionId: string) {
-  const [st, setSt] = useState<{ x: number; y: number; item: string } | null>(null);
+  const [st, setSt] = useState<{ x: number; y: number; item: string; at?: string } | null>(null);
   const close = () => setSt(null);
   const menu = st ? createPortal(<>
     <div class="nm-back" onClick={close} onContextMenu={(e) => { e.preventDefault(); close(); }} />
@@ -136,15 +136,19 @@ export function useMessageMenu(sessionId: string) {
       <div class="glass nm-pop" role="menu">
         <button class="nm-item" onClick={() => { close(); openSplit(sessionId, { items: [st.item] }); }}><Icon name="split" size={14} /><span class="grow">{t("Split out")}</span></button>
         <button class="nm-item" onClick={() => { close(); openSplit(sessionId, { from: st.item }); }}><Icon name="restore" size={14} /><span class="grow">{t("Split from here…")}</span></button>
+        {st.at && <button class="nm-item" title={t("A copy of the conversation as it was at this message, in its own worktree")} onClick={() => {
+          close();
+          Paddock.fork(sessionId, { at: st.at }).then((nid) => { if (nid) navigate("/session/" + nid); }).catch((e) => alert(errText(e)));
+        }}><Icon name="fork" size={14} /><span class="grow">{t("Fork from here")}</span></button>}
       </div>
     </div>
   </>, document.body) : null;
   return {
-    open(e: MouseEvent, item: string) {
+    open(e: MouseEvent, item: string, at?: string) {
       const s = selectionIn(document.querySelector("[data-split-scope]"));
       e.preventDefault();
       if (s) { openSplit(sessionId, s); return; }
-      setSt({ x: e.clientX, y: e.clientY, item });
+      setSt({ x: e.clientX, y: e.clientY, item, at });
     },
     close,
     menu,

@@ -270,6 +270,7 @@ export interface ForkInput {
   model?: string;
   prompt?: string;
   name?: string;
+  at?: string;
 }
 
 export interface Group {

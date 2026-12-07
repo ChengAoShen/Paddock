@@ -440,6 +440,16 @@ func TestForkRewindHandoff(t *testing.T) {
 		t.Fatalf("history %+v", hist)
 	}
 	u2, a1 := hist[2], hist[1]
+	// By time: nothing before the first message; the last at or before t.
+	if got := e.h.messageAt(id, hist[0].Created.Add(-time.Hour)); got != "" {
+		t.Errorf("messageAt before the start = %q", got)
+	}
+	if got := e.h.messageAt(id, hist[3].Created); got != hist[3].ID {
+		t.Errorf("messageAt the end = %q", got)
+	}
+	if got, _ := e.h.db.Message(e.h.messageAt(id, a1.Created)); got.Created.After(a1.Created.Add(500 * time.Millisecond)) {
+		t.Errorf("messageAt %v picked %+v", a1.Created, got)
+	}
 
 	// Fork at the first answer, into the other "vendor": files as after
 	// turn 1, history copied, the earlier conversation handed over.

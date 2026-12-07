@@ -243,7 +243,7 @@ function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reloa
         {hasOlder && !noMore && <button class="btn sm ghost older-btn" disabled={loadingOlder} onClick={loadOlder}>
           {loadingOlder ? <span class="spin" /> : <Icon name="history" size={13} />}{t("Load earlier messages")}</button>}
         {items.map((it) => <Fragment key={it.id}>
-          <div class="itemw" data-item={it.id} onContextMenu={full && splittable(it) ? (e) => mm.open(e as MouseEvent, it.id) : undefined}
+          <div class="itemw" data-item={it.id} onContextMenu={full && splittable(it) ? (e) => mm.open(e as MouseEvent, it.id, it.time) : undefined}
             {...(full && isPhone() && splittable(it) ? longPress(sid, it.id) : {})}><ItemView it={it} w={w} /></div>
           <SplitInline sessionId={sid} itemId={it.id} st={st} />
           <BranchSwitch d={d} w={w} item={it.id} />
