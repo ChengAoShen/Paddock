@@ -119,6 +119,17 @@ func programName(w *client.Workspace, id string) string {
 	return id
 }
 
+// projectName is a project's name for a rule's project, which is its id
+// or its path; anything else shows as is.
+func projectName(w *client.Workspace, v string) string {
+	for _, pr := range w.Projects {
+		if pr.ID == v || (pr.Path != "" && pr.Path == v) {
+			return pr.Name
+		}
+	}
+	return v
+}
+
 func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Rule) {
 	k := nui.Tok(c)
 	ui.Row(c.Key(r.ID)).Gap(10).Padding(8, 2).Children(func() {
@@ -135,8 +146,11 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 					if v == "" {
 						continue
 					}
-					if f.key == "agent" {
+					switch f.key {
+					case "agent":
 						v = programName(w, v)
+					case "project":
+						v = projectName(w, v)
 					}
 					nui.Chip(c, nui.T(f.label), v)
 					n++
