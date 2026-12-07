@@ -121,9 +121,9 @@ func (s *session) args() []string {
 	} else {
 		args = append(args, "--session-id", s.id)
 	}
-	if mode != modeDefault {
-		args = append(args, "--permission-mode", mode)
-	}
+	// Always named: the user's own settings.json may default to another
+	// mode (bypassPermissions), which would replace the one Paddock chose.
+	args = append(args, "--permission-mode", mode)
 	if model != "default" {
 		args = append(args, "--model", model)
 	}
