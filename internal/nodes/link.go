@@ -413,6 +413,20 @@ func (n *node) handle(id string, e agentd.Event) {
 			_ = n.h.m.SessionStore().Save(m)
 			finished = !liveStatus(st.Status)
 		}
+	case agentd.EventReady:
+		// The agent's own session id (for handoffs and terminal mode)
+		// would otherwise only arrive with the next session list.
+		var r struct {
+			ACPSession string `json:"acp_session"`
+		}
+		if json.Unmarshal(e.Data, &r) == nil && r.ACPSession != "" {
+			n.mu.Lock()
+			if m, ok := n.metas[id]; ok {
+				m.ACPSession = r.ACPSession
+				n.metas[id] = m
+			}
+			n.mu.Unlock()
+		}
 	case agentd.EventCheckpoint:
 		var raw map[string]json.RawMessage
 		if json.Unmarshal(e.Data, &raw) == nil && raw["session"] != nil {

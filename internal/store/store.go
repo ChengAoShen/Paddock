@@ -125,6 +125,15 @@ CREATE TABLE deliverable_versions (
 	mime TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT '',
 	created TEXT NOT NULL, PRIMARY KEY (deliverable_id, n));
 `,
+	// 2: where each project is checked out on each device.
+	`
+CREATE TABLE checkouts (
+	project_id TEXT NOT NULL REFERENCES projects(id), device TEXT NOT NULL, path TEXT NOT NULL,
+	remote TEXT NOT NULL DEFAULT '', remote_key TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '',
+	updated TEXT NOT NULL, PRIMARY KEY (project_id, device));
+CREATE INDEX checkouts_remote ON checkouts(remote_key);
+CREATE INDEX checkouts_path ON checkouts(device, path);
+`,
 }
 
 func (s *Store) migrate() error {

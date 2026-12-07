@@ -22,6 +22,10 @@ func TestMain(m *testing.M) {
 		acptest.Main()
 		return
 	}
+	if os.Getenv(fakeTUIEnv) == "1" {
+		fakeTUI()
+		return
+	}
 	os.Exit(m.Run())
 }
 

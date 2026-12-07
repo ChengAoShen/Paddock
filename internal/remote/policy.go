@@ -10,13 +10,23 @@ import (
 // Policy decides whether a device with perm may make a request.
 type Policy func(perm pairing.Perm, r *http.Request) bool
 
-var approvalPath = regexp.MustCompile(`^/v1/approvals/[^/]+$`)
+var (
+	approvalPath = regexp.MustCompile(`^/v1/approvals/[^/]+$`)
+	termWSPath   = regexp.MustCompile(`^/v1/sessions/[^/]+/terminals/[^/]+/ws$`)
+)
 
 // AgentdPolicy: view-only devices read; approve devices also answer
 // approvals; full devices do everything (start tasks, prompt, stop,
-// restore, upload).
+// restore, upload, type into terminals). Attaching to a terminal is a GET
+// that types and may start programs, so it needs full permission unless
+// it only watches (readonly=1).
 func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	switch {
+	case termWSPath.MatchString(r.URL.Path):
+		if q := r.URL.Query().Get("readonly"); q == "1" || q == "true" {
+			return perm.Allows(pairing.PermView)
+		}
+		return perm.Allows(pairing.PermFull)
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return perm.Allows(pairing.PermView)
 	case r.Method == http.MethodPost && approvalPath.MatchString(r.URL.Path):

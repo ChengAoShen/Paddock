@@ -41,6 +41,10 @@ type NodeRouter interface {
 	Publish(id, kind string, data any) bool
 	ReadFile(id, path string) ([]byte, error)
 	WriteFile(id, path string, data []byte) error
+	// API is a client of a connected node's agentd API (its own session
+	// ids, without the namespace): what has no method here goes through it
+	// (terminals, snapshots, clones).
+	API(node string) (*Remote, error)
 }
 
 // SetNodes installs the router for other machines' sessions.

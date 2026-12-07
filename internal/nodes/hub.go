@@ -579,6 +579,13 @@ func (h *Hub) uplink(nodeName string) http.Handler {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(gw)
 			pr.Out.Header.Set("X-Paddock-Node", nodeName)
+			// The node's agents name their session by its id there; on the
+			// Hub (usage, stickiness, logs) it is "<node>_<id>".
+			for _, k := range sessionHeaders {
+				if v := pr.Out.Header.Get(k); v != "" && !strings.HasPrefix(v, nodeName+"_") {
+					pr.Out.Header.Set(k, nodeName+"_"+v)
+				}
+			}
 		},
 		FlushInterval: -1,
 	}
@@ -596,6 +603,10 @@ func (h *Hub) uplink(nodeName string) http.Handler {
 		proxy.ServeHTTP(w, r)
 	})
 }
+
+// sessionHeaders carry a Paddock session id in agents' model requests
+// (Claude Code sends it through ANTHROPIC_CUSTOM_HEADERS).
+var sessionHeaders = []string{"X-Paddock-Session"}
 
 func newID() string {
 	var b [6]byte

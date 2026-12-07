@@ -34,6 +34,7 @@ const (
 	EventError      = "error"      // something failed: {message}
 	EventNotice     = "notice"     // informational: {message}
 	EventBus        = "bus"        // a team bus message to or from the session (internal/team)
+	EventTerminal   = "terminal"   // the session switched between conversation and terminal mode: {view, terminal}
 )
 
 // Session statuses.
@@ -45,6 +46,9 @@ const (
 	StatusStopped  = "stopped"
 	StatusExited   = "exited" // the agent process ended on its own
 	StatusError    = "error"
+	// StatusTerminal: the agent runs in its own interface in a terminal
+	// (terminal mode); its ACP process is stopped meanwhile.
+	StatusTerminal = "terminal"
 )
 
 // Event is one line of a session's events.jsonl.
@@ -86,6 +90,14 @@ type Meta struct {
 	Offline bool   `json:"offline,omitempty"`
 	// MCP are MCP servers the create request added.
 	MCP []acp.McpServer `json:"mcp,omitempty"`
+	// View is "terminal" while the session is in terminal mode (the
+	// agent's own interface runs in its "agent" terminal), else empty
+	// (conversation mode, over ACP).
+	View string `json:"view,omitempty"`
+	// Checkout is the main checkout of the git repository the session
+	// works in (on its machine) and Remote that repository's origin URL.
+	Checkout string `json:"checkout,omitempty"`
+	Remote   string `json:"remote,omitempty"`
 }
 
 // Store keeps sessions on disk under root (config.Home()/sessions):

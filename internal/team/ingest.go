@@ -145,7 +145,8 @@ func (h *Hub) ingest(e agentd.Event) {
 	case agentd.EventSession:
 		var meta agentd.Meta
 		if json.Unmarshal(e.Data, &meta) == nil {
-			_, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { fromMeta(x, meta) })
+			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { fromMeta(x, meta) })
+			h.recordCheckout(device(row), meta)
 		}
 	case agentd.EventReady:
 		var r struct {

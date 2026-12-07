@@ -45,6 +45,16 @@ type Options struct {
 	// WorktreeDir is the parent directory for session worktrees; empty
 	// means <repo>/.paddock/worktrees.
 	WorktreeDir string
+	// Shell is the program a session's shell terminal runs (with
+	// ShellArgs); default $SHELL (Unix) or PowerShell (Windows).
+	Shell     string
+	ShellArgs []string
+	// Scrollback is how much recent output each terminal keeps for
+	// viewers that attach later (default DefaultScrollback).
+	Scrollback int
+	// CheckoutDir is where projects are cloned on this machine when a
+	// task is placed here without a checkout (default ~/paddock).
+	CheckoutDir string
 	Log         *slog.Logger
 }
 
@@ -63,6 +73,7 @@ type Manager struct {
 	live      map[string]*Session
 	approvals map[string]*Approval
 	routes    []func(*http.ServeMux)
+	terms     map[string]*Term // session + "/" + terminal name
 }
 
 // Extension adds to agentd from outside the package (the team bus in
@@ -112,7 +123,7 @@ func New(opts Options) (*Manager, error) {
 		}
 	}
 	return &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
-		live: map[string]*Session{}, approvals: map[string]*Approval{}}, nil
+		live: map[string]*Session{}, approvals: map[string]*Approval{}, terms: map[string]*Term{}}, nil
 }
 
 // Agents lists the known agents.
@@ -232,6 +243,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 			}
 		}
 	}
+	if main, err := worktree.MainRoot(meta.Dir); err == nil {
+		meta.Checkout, meta.Remote = main, worktree.RemoteURL(main)
+	}
 	if err := m.store.Save(meta); err != nil {
 		return Meta{}, err
 	}
@@ -262,6 +276,9 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	if r := m.remote(id); r != nil {
 		return r.Resume(ctx, id)
 	}
+	if t := m.term(id, TermAgent); t != nil && t.Running() {
+		t.Kill() // leave terminal mode first: one program has the conversation at a time
+	}
 	if s := m.get(id); s != nil {
 		return s.Meta(), nil
 	}
@@ -273,7 +290,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	if !ok {
 		return Meta{}, fmt.Errorf("unknown agent %q", meta.Agent)
 	}
-	meta.Status, meta.Error, meta.Updated = StatusStarting, "", time.Now().UTC()
+	meta.Status, meta.Error, meta.Updated, meta.View = StatusStarting, "", time.Now().UTC(), ""
 	s, err := newSession(m, a, meta)
 	if err != nil {
 		return Meta{}, err
@@ -312,6 +329,9 @@ func (m *Manager) mustLive(id string) (*Session, error) {
 	if _, err := m.store.Load(id); err != nil {
 		return nil, fmt.Errorf("no session %s", id)
 	}
+	if m.agentTermRunning(id) {
+		return nil, fmt.Errorf("session %s is in terminal mode; switch it back to conversation mode first", id)
+	}
 	return nil, fmt.Errorf("session %s is not running; resume it first", id)
 }
 
@@ -333,7 +353,7 @@ func (m *Manager) Sessions() ([]Meta, error) {
 		} else if isLive(meta.Status) {
 			meta.Status = StatusExited
 		}
-		list = append(list, meta)
+		list = append(list, m.termStatus(meta))
 	}
 	if r != nil {
 		list = append(list, r.Sessions()...)
@@ -365,7 +385,7 @@ func (m *Manager) Session(id string) (Meta, error) {
 	if isLive(meta.Status) {
 		meta.Status = StatusExited
 	}
-	return meta, nil
+	return m.termStatus(meta), nil
 }
 
 // Prompt queues a user message. Pasted images are stored as attachments
@@ -430,8 +450,10 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
-// Close stops every live session (marking them stopped).
+// Close stops every live session (marking them stopped) and kills the
+// terminals.
 func (m *Manager) Close() {
+	m.closeTerms()
 	m.mu.Lock()
 	var all []*Session
 	for _, s := range m.live {

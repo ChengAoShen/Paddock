@@ -36,6 +36,8 @@ import (
 //	POST /v1/attachments                          upload (raw body, Content-Type)
 //	GET  /v1/attachments/{hash}                   download
 //
+// and the terminal, git and checkout endpoints (see termRoutes).
+//
 // It only answers requests addressed to a loopback host, from no browser
 // origin or a loopback one, so web pages cannot drive it.
 func (m *Manager) Handler() http.Handler {
@@ -145,6 +147,7 @@ func (m *Manager) Handler() http.Handler {
 		w.Header().Set("Content-Type", a.Mime)
 		_, _ = w.Write(data)
 	})
+	m.termRoutes(mux)
 	if x := m.extension(); x != nil {
 		x.Routes(mux)
 	}

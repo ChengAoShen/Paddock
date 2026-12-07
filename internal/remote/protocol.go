@@ -76,4 +76,5 @@ const (
 	ServiceHub     = "hub"     // the Hub's own API (whoami, push registration, devices)
 	ServiceAgentd  = "agentd"  // the agent runtime API (internal/agentd)
 	ServiceGateway = "gateway" // gateway status (not model traffic)
+	ServiceTerm    = "term"    // session terminals (raw stream; see TermService)
 )

@@ -147,7 +147,9 @@ Hub ────── remote.Server：按设备权限转发到 agentd（127.0.0
 | 0x08 | MSG | stream 0，会话级 JSON：`{"t":"token"}` 刷新中继令牌、`{"t":"notify"}` 应用内通知、`{"t":"addrs"}` Hub 当前地址 |
 | 0x09 | GOAWAY | 关闭会话 |
 
-服务：`agentd`、`gateway`、`hub` 是 HTTP 服务——每个流就是一条 HTTP/1.1 连接，Hub 端用反向代理转发（改写 Host 为回环、去掉 Origin，所以 agentd 的本地限制照常生效；SSE 事件流和 WebSocket 升级可透传），并按权限过滤方法和路径。`HandleStream(name, perm, fn)` 注册原始字节流服务（终端等）。Hub 自身 API（`hub`）：`GET /v1/whoami`、`PUT|DELETE /v1/push`（登记推送目标）、`GET /v1/devices`、`GET /v1/sessions`（后两个需 full）。
+服务：`agentd`、`gateway`、`hub` 是 HTTP 服务——每个流就是一条 HTTP/1.1 连接，Hub 端用反向代理转发（改写 Host 为回环、去掉 Origin，所以 agentd 的本地限制照常生效；SSE 事件流和 WebSocket 升级可透传），并按权限过滤方法和路径。`HandleStream(name, perm, fn)` 注册原始字节流服务（终端等）。
+
+终端服务 `term`（`remote.TermService`，view 权限即可打开）：流上是帧 `kind(1) | 长度(4, 大端) | payload`，kind 1 为终端字节、2 为 JSON 控制消息。客户端的第一帧是控制消息 `{"t":"open", session, name, cols, rows, no_create, readonly}`；之后与 agentd 的终端 WebSocket 相同（`hello` → 最近输出 → 实时输出、`resize`、`exit`、`error`；客户端发 `resize`）。权限低于 full 的设备被强制为只读且不能开新终端（终端不存在时返回 `error`）。经 `agentd` HTTP 服务访问终端 WebSocket 时同样要求 full，除非带 `readonly=1`。Hub 自身 API（`hub`）：`GET /v1/whoami`、`PUT|DELETE /v1/push`（登记推送目标）、`GET /v1/devices`、`GET /v1/sessions`（后两个需 full）。
 
 客户端 Go API（给 `app/`）：
 
@@ -158,6 +160,7 @@ c.Agentd().Sessions(ctx)                         // 复用 agentd.Remote
 c.Get(ctx, "http://gateway/paddock/status", &st)
 c.HTTPClient()                                   // 任意请求，含 SSE
 c.Dial(ctx, "term")                              // 原始流
+tc, _ := c.Terminal(ctx, agentd.TermOpen{Session: id, Name: "agent", Cols: 120, Rows: 40}) // io.ReadWriteCloser + Resize
 c.Route()                                        // local | lan | private | direct | relay
 c.RegisterPush(ctx, pairing.PushTarget{Platform: "apns", Token: hex})
 remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: scannedURL, Name: "iPhone", Platform: "ios", Store: hubs})

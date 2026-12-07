@@ -340,6 +340,19 @@ func (h *Hub) ReadFile(id, path string) ([]byte, error) {
 	return n.raw(context.Background(), "GET", "/v1/node/sessions/"+local+"/file?path="+url.QueryEscape(path), nil)
 }
 
+// API is a client of a connected node's agentd API.
+func (h *Hub) API(name string) (*agentd.Remote, error) {
+	n := h.node(name)
+	if n == nil {
+		return nil, fmt.Errorf("no node %s", name)
+	}
+	r := n.api()
+	if r == nil {
+		return nil, fmt.Errorf("node %s is offline; its sessions keep running and catch up when it reconnects", name)
+	}
+	return r, nil
+}
+
 func (h *Hub) WriteFile(id, path string, data []byte) error {
 	n, local, _, err := h.online(id)
 	if err != nil {

@@ -28,6 +28,8 @@ import (
 //	POST /v1/teams/{id}/merge              MergeRequest
 //	POST /v1/teams/{id}/stop               stop every member
 //	GET  /v1/inbox?unread=1 · POST /v1/inbox/read {ids}   the human's inbox
+//	GET  /v1/checkouts?project= · GET /v1/projects/{id}/checkouts   where projects are checked out, per device
+//	PUT|DELETE /v1/projects/{id}/checkouts/{device}  CheckoutRequest: record, or clone there
 //	GET  /v1/sessions/{id}/messages?all=1  conversation (current branch, or the whole tree)
 //	GET  /v1/sessions/{id}/tree            the session and everything below it
 //	GET  /v1/sessions/{id}/usage
@@ -36,6 +38,7 @@ import (
 //	GET  /v1/deliverables?team=&session= · /v1/deliverables/{id} · /v1/deliverables/{id}/content?version=N
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
 func (h *Hub) Routes(mux *http.ServeMux) {
+	h.checkoutRoutes(mux)
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Projects()
 		reply(w, v, err)

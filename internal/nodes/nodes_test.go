@@ -76,6 +76,9 @@ func newGateway(t *testing.T) *gateway {
 	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		g.seen = append(g.seen, r.URL.Path+" "+r.Header.Get("X-Paddock-Node"))
+		if s := r.Header.Get("X-Paddock-Session"); s != "" {
+			g.seen = append(g.seen, "session "+s)
+		}
 		g.mu.Unlock()
 		io.WriteString(w, `{"data":[{"id":"fake/model"}]}`)
 	}))
@@ -105,14 +108,21 @@ type fakeNode struct {
 	srv  *http.Server
 }
 
-func startNode(t *testing.T) *fakeNode {
+func startNode(t *testing.T) *fakeNode { return startNodeWith(t, nil) }
+
+// startNodeWith starts a node whose agentd options set adjusts.
+func startNodeWith(t *testing.T, set func(*agentd.Options)) *fakeNode {
 	t.Helper()
 	home := t.TempDir()
 	gwLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := agentd.New(agentd.Options{Home: home, Registry: fakeRegistry(t, home), Gateway: "http://" + gwLn.Addr().String()})
+	opts := agentd.Options{Home: home, Registry: fakeRegistry(t, home), Gateway: "http://" + gwLn.Addr().String()}
+	if set != nil {
+		set(&opts)
+	}
+	m, err := agentd.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,9 +152,17 @@ type hubEnv struct {
 }
 
 func startHub(t *testing.T, sshDir string, nodePort int) *hubEnv {
+	return startHubWith(t, sshDir, nodePort, nil)
+}
+
+func startHubWith(t *testing.T, sshDir string, nodePort int, set func(*agentd.Options)) *hubEnv {
 	t.Helper()
 	home := t.TempDir()
-	m, err := agentd.New(agentd.Options{Home: home, Registry: fakeRegistry(t, home)})
+	opts := agentd.Options{Home: home, Registry: fakeRegistry(t, home)}
+	if set != nil {
+		set(&opts)
+	}
+	m, err := agentd.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

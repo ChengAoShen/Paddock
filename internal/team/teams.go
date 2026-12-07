@@ -237,7 +237,16 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	remoteLead := !agentd.IsLocalNode(req.Lead.Device)
 	if remoteLead {
 		// The directory is on the lead's machine; agentd there checks it.
-		dir = firstNonEmpty(req.Lead.Dir, req.Dir)
+		// Without one, the project of the directory here is looked up (or
+		// cloned) there.
+		dir = req.Lead.Dir
+		if dir == "" {
+			mapped, err := h.localCheckoutOn(ctx, firstNonEmpty(req.Dir, "."), req.Lead.Device)
+			if err != nil {
+				return TeamStatus{}, err
+			}
+			dir = mapped
+		}
 	} else if top, err := worktree.Root(dir); err == nil {
 		repo, isRepo = top, true
 	}
@@ -248,7 +257,11 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	title := firstNonEmpty(req.Title, firstLine(req.Description, 80))
 	task := store.Task{Title: title, Description: req.Description}
 	if isRepo {
-		p, err := h.db.ProjectFor(repo)
+		main, err := worktree.MainRoot(repo)
+		if err != nil {
+			main = repo
+		}
+		p, err := h.db.ProjectForCheckout("local", main, worktree.RemoteURL(main), "session")
 		if err != nil {
 			return TeamStatus{}, err
 		}
@@ -479,17 +492,35 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 // repository path; files do not cross machines (work is delivered on git
 // branches), so the worktree branches from that checkout's HEAD.
 func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team string, spec MemberSpec, set Settings, name, role, task, origin string) (store.Session, agentd.Meta, error) {
-	dir := firstNonEmpty(spec.Dir, parent.Repo, parent.Dir)
-	if dir == "" {
-		return store.Session{}, agentd.Meta{}, errors.New("give the project's directory on that device (dir)")
-	}
 	// No device: the delegator's own machine. "local" is the Hub.
 	node := spec.Device
 	if node == "" && remote(parent) {
 		node = parent.Device
 	}
+	if node == "auto" {
+		picked, err := h.m.PickNode(node, spec.Agent)
+		if err != nil {
+			return store.Session{}, agentd.Meta{}, err
+		}
+		node = picked
+	}
 	if agentd.IsLocalNode(node) {
 		node = "local" // explicit: not the agent's default device
+	}
+	dir := spec.Dir
+	if dir == "" {
+		// The project's checkout on that machine (cloned there if it has
+		// none), else the delegator's own path when it is the same machine.
+		if path, remoteURL, err := h.repoOf(ctx, parent.ID); err == nil {
+			if dir, err = h.checkoutOn(ctx, device(parent), path, remoteURL, node); err != nil {
+				return store.Session{}, agentd.Meta{}, err
+			}
+		} else if normDevice(node) == device(parent) {
+			dir = firstNonEmpty(parent.Repo, parent.Dir)
+		}
+	}
+	if dir == "" {
+		return store.Session{}, agentd.Meta{}, errors.New("give the project's directory on that device (dir)")
 	}
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Node: node,
 		Mode: firstNonEmpty(spec.Mode, set.Mode), Direct: set.Direct, AutoApprove: set.AutoApprove,
@@ -509,14 +540,21 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	return x, meta, nil
 }
 
-// snapshot checkpoints a session's working tree now (announced like the
-// checkpoints agentd takes before turns).
+// snapshot checkpoints a session's working tree now, on the machine that
+// runs it (announced like the checkpoints agentd takes before turns).
 func (h *Hub) snapshot(x store.Session, msg string) (worktree.Checkpoint, error) {
-	cp, created, err := worktree.Snapshot(x.Dir, x.ID, msg)
-	if err == nil && created {
-		h.m.Publish(x.ID, agentd.EventCheckpoint, cp)
+	res, err := h.m.Snapshot(context.Background(), x.ID, msg)
+	return res.Checkpoint, err
+}
+
+// inRepo reports whether a session works in a git repository, on the
+// machine that runs it.
+func (h *Hub) inRepo(id string, meta agentd.Meta) bool {
+	if meta.Node == "" {
+		return worktree.IsRepo(meta.Dir)
 	}
-	return cp, err
+	g, err := h.m.Git(context.Background(), id)
+	return err == nil && g.Repo
 }
 
 // TeamStatus describes a team for the board.

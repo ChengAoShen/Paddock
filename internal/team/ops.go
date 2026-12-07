@@ -13,7 +13,11 @@ import (
 )
 
 // Conversation operations (docs/CONCEPTS.md §5). All of them rest on the
-// conversation tree in the store and agentd's file checkpoints.
+// conversation tree in the store and agentd's file checkpoints. The
+// checkpoints, worktrees and repository of a session on a node are on
+// that node: everything that touches them goes through agentd, which
+// forwards to the node's agentd, and new sessions start on the same
+// machine.
 
 // ForkRequest branches a session at a message.
 type ForkRequest struct {
@@ -87,6 +91,7 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 	var base string
 	prompt := r.Prompt
 	var forkedFrom string
+	inRepo := h.inRepo(id, meta)
 	if at != "" {
 		msg, err := h.db.Message(at)
 		if err != nil {
@@ -111,9 +116,9 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 				cpN = next.Checkpoint
 			}
 		}
-		if worktree.IsRepo(meta.Dir) {
+		if inRepo {
 			if cpN > 0 {
-				cp, err := worktree.Get(meta.Dir, id, cpN)
+				cp, err := h.checkpoint(id, cpN)
 				if err != nil {
 					return OpResult{}, err
 				}
@@ -144,7 +149,7 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 		name = h.uniqueName(team, firstNonEmpty(r.Name, src.Name+"-fork", "fork"))
 	}
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: worktree.IsRepo(dir), Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
+		create: agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: inRepo, Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
 			Mode: firstNonEmpty(r.Mode, meta.Mode), Direct: !meta.Gateway, AutoApprove: meta.AutoApprove,
 			Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"},
 		row:      store.Session{Team: team, Parent: parent, Role: firstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom},
@@ -157,6 +162,20 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 		return OpResult{}, err
 	}
 	return OpResult{Session: row.ID, Branch: nm.Branch, Worktree: nm.Worktree, Head: forkedFrom}, nil
+}
+
+// checkpoint finds checkpoint n of a session, on the machine that runs it.
+func (h *Hub) checkpoint(id string, n int) (worktree.Checkpoint, error) {
+	list, err := h.m.Checkpoints(id)
+	if err != nil {
+		return worktree.Checkpoint{}, err
+	}
+	for _, cp := range list {
+		if cp.N == n {
+			return cp, nil
+		}
+	}
+	return worktree.Checkpoint{}, fmt.Errorf("session %s has no checkpoint %d", id, n)
 }
 
 func describe(x store.Session) string {
@@ -341,7 +360,7 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 		return OpResult{Head: src.Head, Note: "nothing after this message to rewind"}, nil
 	}
 	out := OpResult{Head: head}
-	if cpN > 0 && worktree.IsRepo(meta.Dir) {
+	if cpN > 0 && h.inRepo(id, meta) {
 		backup, err := h.m.Restore(id, cpN)
 		if err != nil {
 			return OpResult{}, err
@@ -388,14 +407,21 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 	h.Flush()
 	var b strings.Builder
 	b.WriteString("[Paddock merge] Merge the work of these branches into your current branch:\n")
-	var team, dir, agent string
-	for _, id := range r.Sessions {
+	var team, dir, agent, node string
+	for i, id := range r.Sessions {
 		meta, err := h.m.Session(id)
 		if err != nil {
 			return OpResult{}, err
 		}
+		// The snapshots are commits in the repository of the sessions'
+		// machine: the merge happens there.
+		if i > 0 && meta.Node != node {
+			return OpResult{}, fmt.Errorf("sessions %s and %s run on different machines (%s, %s); push their branches to a shared remote and merge there",
+				r.Sessions[0], id, firstNonEmpty(node, "local"), firstNonEmpty(meta.Node, "local"))
+		}
+		node = meta.Node
 		x := h.ensureRow(id)
-		if !worktree.IsRepo(meta.Dir) {
+		if !h.inRepo(id, meta) {
 			return OpResult{}, fmt.Errorf("session %s is not in a git repository", id)
 		}
 		cp, err := h.snapshot(x, "merge")
@@ -430,6 +456,14 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 		}
 	}
 	if into != "" {
+		if im, err := h.m.Session(into); err == nil && im.Node != node {
+			if r.Into != "" {
+				return OpResult{}, fmt.Errorf("session %s runs on %s, the sessions to merge on %s; their snapshots are not there", into, firstNonEmpty(im.Node, "local"), firstNonEmpty(node, "local"))
+			}
+			into = "" // the lead is elsewhere: a merger on the sessions' machine
+		}
+	}
+	if into != "" {
 		if err := h.m.Prompt(ctx, into, agentd.PromptRequest{Text: b.String()}); err != nil {
 			return OpResult{}, err
 		}
@@ -437,7 +471,7 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 		return OpResult{Session: into}, nil
 	}
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: "local",
+		create: agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: firstNonEmpty(node, "local"),
 			Direct: h.settings(team).Direct, AutoApprove: h.settings(team).AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")},
 		row:    store.Session{Team: team, Role: "merger", Name: h.uniqueName(team, "merger"), Origin: "merge"},
 		prompt: b.String(),

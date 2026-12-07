@@ -141,6 +141,8 @@ func serveHub(ctx context.Context, cfg *config.Config, log *slog.Logger, listen,
 	defer srv.Close()
 	srv.Proxy(remote.ServiceAgentd, agentdAddr, remote.AgentdPolicy)
 	srv.Proxy(remote.ServiceGateway, cfg.Listen, remote.GatewayPolicy)
+	// Terminals: full devices type, view-only ones watch (TermService).
+	srv.HandleStream(remote.ServiceTerm, pairing.PermView, remote.TermService(agentdAddr))
 
 	errc := make(chan error, 3)
 	go func() { errc <- srv.ServeLAN(ctx, ln) }()

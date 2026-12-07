@@ -35,6 +35,31 @@ type Agent struct {
 	// Defaults are the agent's defaults (model, mode, effort, direct,
 	// device), filled in by Manager.Agents.
 	Defaults *agentcfg.Default `json:"defaults,omitempty"`
+	// TUI is the agent's own terminal interface, for terminal mode.
+	TUI *TUI `json:"tui,omitempty"`
+}
+
+// TUI says how to run an agent's own interface in a terminal, continuing
+// a session's conversation. In the argument lists "{session}" becomes the
+// agent's session id (the ACP session id: the adapters use the agent's
+// own conversation id), "{model}" the session's model and "{gateway}"
+// Paddock's gateway URL.
+type TUI struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args,omitempty"`
+	// Resume continues the conversation {session}; empty when the agent
+	// cannot resume one by id.
+	Resume []string `json:"resume,omitempty"`
+	// New starts a new conversation with the id {session} that Paddock
+	// picks (so conversation mode can load it later).
+	New []string `json:"new,omitempty"`
+	// Model picks the model (when the session has one).
+	Model []string `json:"model,omitempty"`
+	// Gateway points the agent at Paddock's gateway when the session goes
+	// through it (on top of the agent's GatewayEnv, which applies too).
+	Gateway []string `json:"gateway,omitempty"`
+	// Env is added to the agent's environment.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // Builtins are the agents Paddock knows how to launch. Claude Code and
@@ -51,6 +76,10 @@ func Builtins() []Agent {
 			"ANTHROPIC_CUSTOM_HEADERS": "x-paddock-session: {session}",
 		},
 		Install: "npm i -g @agentclientprotocol/claude-agent-acp (needs Claude Code signed in)",
+		// claude --resume <id> continues the same session id (unless
+		// --fork-session); --session-id starts one with an id we pick.
+		TUI: &TUI{Command: "claude", Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
+			Model: []string{"--model", "{model}"}},
 	}
 	// Reuse the installed Claude Code rather than the adapter's bundled copy.
 	if p, err := exec.LookPath("claude"); err == nil {
@@ -63,6 +92,9 @@ func Builtins() []Agent {
 			Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},
 			GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/v1"}`},
 			Install:    "npm i -g @agentclientprotocol/codex-acp (needs Codex signed in)",
+			// The adapter's session id is the Codex thread id: codex resume <id>.
+			TUI: &TUI{Command: "codex", Resume: []string{"resume", "{session}"}, Model: []string{"-m", "{model}"},
+				Gateway: []string{"-c", `openai_base_url="{gateway}/v1"`}},
 		},
 		{
 			// Antigravity CLI's native ACP server (v1.5.0+); it reuses the
@@ -70,22 +102,26 @@ func Builtins() []Agent {
 			ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity",
 			Command: "agy", Args: []string{"acp"},
 			Install: "install Antigravity CLI, then sign in with `agy` (see antigravity.google/docs/cli/acp.md)",
+			TUI:     &TUI{Command: "agy", Resume: []string{"--conversation", "{session}"}, Model: []string{"--model", "{model}"}},
 		},
 		{
 			// Legacy: superseded by Antigravity CLI.
 			ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli",
 			Command: "gemini", Args: []string{"--acp"},
 			Install: "npm i -g @google/gemini-cli",
+			TUI:     &TUI{Command: "gemini", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
 		},
 		{
 			ID: "opencode", Name: "OpenCode", Icon: "opencode",
 			Command: "opencode", Args: []string{"acp"},
 			Install: "npm i -g opencode-ai",
+			TUI:     &TUI{Command: "opencode", Resume: []string{"--session", "{session}"}},
 		},
 		{
 			ID: "qwen", Name: "Qwen Code", Icon: "qwen",
 			Command: "qwen", Args: []string{"--acp"},
 			Install: "npm i -g @qwen-code/qwen-code",
+			TUI:     &TUI{Command: "qwen", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
 		},
 	}
 }
@@ -136,6 +172,9 @@ func LoadRegistry(home string) (*Registry, error) {
 		}
 		if a.AuthMethod != "" {
 			base.AuthMethod = a.AuthMethod
+		}
+		if a.TUI != nil {
+			base.TUI = a.TUI
 		}
 		base.ID = a.ID
 		r.agents[a.ID] = base
