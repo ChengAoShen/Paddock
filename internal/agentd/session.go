@@ -182,6 +182,11 @@ func final(status string) bool {
 func (s *Session) save() {
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
+	s.m.saveMu.RLock()
+	defer s.m.saveMu.RUnlock()
+	if s.m.closed {
+		return // agentd stopped; the session's last state was saved then
+	}
 	s.mu.Lock()
 	s.meta.Updated = time.Now().UTC()
 	meta := s.meta
@@ -291,7 +296,11 @@ func (s *Session) start(resume bool) {
 	})
 	s.mu.Lock()
 	s.ready = true
+	stopped = s.stopped
 	s.mu.Unlock()
+	if stopped {
+		return // stopped while starting: stop recorded it
+	}
 	s.save()
 	s.setStatus(StatusIdle, "")
 	go s.loop()

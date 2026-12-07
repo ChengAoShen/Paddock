@@ -38,13 +38,13 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 // project's remote.
 func originRepo(t *testing.T, name string) string {
 	t.Helper()
-	work := filepath.Join(t.TempDir(), name)
+	work := filepath.Join(settledDir(t), name)
 	os.MkdirAll(work, 0o755)
 	gitIn(t, work, "init", "-q", "-b", "main")
 	os.WriteFile(filepath.Join(work, "README.md"), []byte("# "+name+"\n"), 0o644)
 	gitIn(t, work, "add", ".")
 	gitIn(t, work, "commit", "-q", "-m", "init")
-	bare := filepath.Join(t.TempDir(), name+".git")
+	bare := filepath.Join(settledDir(t), name+".git")
 	gitIn(t, work, "clone", "-q", "--bare", work, bare)
 	return bare
 }
@@ -127,7 +127,7 @@ func waitHubStatus(t *testing.T, hub *hubEnv, id, status string) agentd.Meta {
 // / merge running on the node, and project checkouts per device (found,
 // recorded, cloned where a task is placed without one).
 func TestNodeTerminalsAndOps(t *testing.T) {
-	nodeCheckouts, hubCheckouts := t.TempDir(), t.TempDir()
+	nodeCheckouts, hubCheckouts := settledDir(t), settledDir(t)
 	node := startNodeWith(t, func(o *agentd.Options) {
 		o.Shell, o.CheckoutDir = "/bin/sh", nodeCheckouts
 		a, _ := o.Registry.Get("fake")
@@ -356,7 +356,7 @@ func TestNodeTerminalsAndOps(t *testing.T) {
 	}
 	// ...and a project the node has never seen is cloned there.
 	origin2 := originRepo(t, "other")
-	hubRepo2 := cloneTo(t, origin2, filepath.Join(t.TempDir(), "other"))
+	hubRepo2 := cloneTo(t, origin2, filepath.Join(settledDir(t), "other"))
 	ts3, err := hub.team.CreateTeam(ctx, team.CreateTeamRequest{Description: "new project", Dir: hubRepo2, Lead: team.MemberSpec{Agent: "fake", Device: "work-station"}})
 	if err != nil {
 		t.Fatal(err)

@@ -77,6 +77,15 @@ type Manager struct {
 	routes    []func(*http.ServeMux)
 	terms     map[string]*Term // session + "/" + terminal name
 	autoSeen  map[string]bool  // node approvals the Hub's rules have looked at
+
+	// starting counts sessions' start goroutines: Close waits for them, so
+	// none writes a session's files after agentd has stopped. closed (under
+	// saveMu, held for reading by every meta save) makes later saves of
+	// sessions' goroutines still finishing (a turn's end, a mode change)
+	// no-ops.
+	starting sync.WaitGroup
+	saveMu   sync.RWMutex
+	closed   bool
 }
 
 // Extension adds to agentd from outside the package (the team bus in
@@ -277,7 +286,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if req.LoadSession != "" {
 		s.meta.ACPSession = req.LoadSession
 	}
-	go s.start(req.LoadSession != "")
+	m.goStart(s, req.LoadSession != "")
 	return meta, nil
 }
 
@@ -315,7 +324,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	m.mu.Unlock()
 	_ = m.store.Save(meta)
 	s.publish(EventSession, meta)
-	go s.start(true)
+	m.goStart(s, true)
 	return meta, nil
 }
 
@@ -461,6 +470,15 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
+// goStart starts a session's agent in the background.
+func (m *Manager) goStart(s *Session, resume bool) {
+	m.starting.Add(1)
+	go func() {
+		defer m.starting.Done()
+		s.start(resume)
+	}()
+}
+
 // Close stops every live session (marking them stopped) and kills the
 // terminals.
 func (m *Manager) Close() {
@@ -477,6 +495,12 @@ func (m *Manager) Close() {
 		go func() { defer wg.Done(); s.stop() }()
 	}
 	wg.Wait()
+	// A session stopped while starting returns as soon as its agent is
+	// gone; wait so nothing is written after Close.
+	m.starting.Wait()
+	m.saveMu.Lock()
+	m.closed = true
+	m.saveMu.Unlock()
 }
 
 // Events streams a session's events after since: first those logged,

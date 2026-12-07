@@ -113,7 +113,7 @@ func startNode(t *testing.T) *fakeNode { return startNodeWith(t, nil) }
 // startNodeWith starts a node whose agentd options set adjusts.
 func startNodeWith(t *testing.T, set func(*agentd.Options)) *fakeNode {
 	t.Helper()
-	home := t.TempDir()
+	home := settledDir(t)
 	gwLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func startHub(t *testing.T, sshDir string, nodePort int) *hubEnv {
 
 func startHubWith(t *testing.T, sshDir string, nodePort int, set func(*agentd.Options)) *hubEnv {
 	t.Helper()
-	home := t.TempDir()
+	home := settledDir(t)
 	opts := agentd.Options{Home: home, Registry: fakeRegistry(t, home)}
 	if set != nil {
 		set(&opts)
@@ -178,6 +178,29 @@ func startHubWith(t *testing.T, sshDir string, nodePort int, set func(*agentd.Op
 	}
 	t.Cleanup(func() { h.Close(); m.Close(); th.Close() })
 	return &hubEnv{m: m, team: th, h: h, gw: gw, home: home}
+}
+
+// settledDir is a temporary directory for agentd homes and checkouts.
+// Unlike t.TempDir its removal is retried for a while: when a test ends,
+// processes it started (an agent's git checkpoint, a session writing its
+// meta.json as it exits) can still be writing there for a moment after
+// the Manager is closed, and RemoveAll fails with "directory not empty".
+func settledDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "paddock-nodes-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var err error
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if err = os.RemoveAll(dir); err == nil {
+				return
+			}
+		}
+		t.Errorf("remove %s: %v", dir, err)
+	})
+	return dir
 }
 
 // sshSetup writes a ~/.ssh with a client key and a config entry for host.
