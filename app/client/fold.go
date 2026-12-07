@@ -1,0 +1,386 @@
+package client
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// conversation folds a session's agentd events into the items, plan,
+// files and commands the session page shows.
+type conversation struct {
+	lastSeq  int64
+	items    []Item
+	tools    map[string]int // toolCallId → index in items
+	perms    map[string]int // approval id → index
+	plan     []PlanEntry
+	commands []Command
+	models   []ModelOption
+	files    map[string]*ChangedFile
+	order    []string
+	busy     bool
+	status   string
+	// thoughtStart is when the open thought began.
+	thoughtStart time.Time
+}
+
+func newConversation() *conversation {
+	return &conversation{tools: map[string]int{}, perms: map[string]int{}, files: map[string]*ChangedFile{}}
+}
+
+// last returns the last item if it has kind k.
+func (c *conversation) last(k string) *Item {
+	if n := len(c.items); n > 0 && c.items[n-1].Kind == k {
+		return &c.items[n-1]
+	}
+	return nil
+}
+
+func (c *conversation) add(it Item) {
+	if it.ID == "" {
+		it.ID = fmt.Sprintf("i%d", len(c.items)+1)
+	}
+	c.items = append(c.items, it)
+}
+
+// apply folds one event in.
+func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) string) {
+	if e.Seq <= c.lastSeq && e.Seq != 0 {
+		return
+	}
+	c.lastSeq = e.Seq
+	switch e.Kind {
+	case "prompt":
+		var p struct {
+			Text   string `json:"text"`
+			Images []struct {
+				Hash string `json:"hash"`
+				Mime string `json:"mime"`
+			} `json:"images"`
+		}
+		_ = json.Unmarshal(e.Data, &p)
+		it := Item{Kind: "user", Time: e.Time, Text: p.Text}
+		for _, im := range p.Images {
+			it.Images = append(it.Images, Attachment{Hash: im.Hash, Mime: im.Mime, URL: attachmentURL(im.Hash)})
+		}
+		c.add(it)
+		c.busy = true
+	case "update":
+		var n struct {
+			Update json.RawMessage `json:"update"`
+		}
+		_ = json.Unmarshal(e.Data, &n)
+		c.update(e.Time, n.Update)
+	case "permission":
+		var a AgentdApproval
+		_ = json.Unmarshal(e.Data, &a)
+		c.perms[a.ID] = len(c.items)
+		c.add(Item{Kind: "permission", Time: e.Time, Text: a.ToolCall.Title, Approval: a.ID, Tool: toolOf(a.ToolCall)})
+	case "resolved":
+		var r struct {
+			ID      string `json:"id"`
+			Outcome string `json:"outcome"`
+			Kind    string `json:"kind"`
+			Auto    bool   `json:"auto"`
+		}
+		_ = json.Unmarshal(e.Data, &r)
+		if i, ok := c.perms[r.ID]; ok {
+			it := &c.items[i]
+			it.Approval = ""
+			verdict := strings.ReplaceAll(r.Kind, "_", " ")
+			if r.Outcome == "cancelled" {
+				verdict = "cancelled"
+			}
+			if r.Auto {
+				verdict += " (auto)"
+			}
+			it.Text = strings.TrimSpace(it.Text + " · " + verdict)
+		}
+	case "turn_end":
+		c.busy = false
+		var t struct {
+			StopReason string `json:"stop_reason"`
+			Error      string `json:"error"`
+		}
+		_ = json.Unmarshal(e.Data, &t)
+		if t.Error != "" {
+			c.add(Item{Kind: "error", Time: e.Time, Text: t.Error})
+		}
+	case "checkpoint":
+		var cp AgentdCheckpoint
+		_ = json.Unmarshal(e.Data, &cp)
+		if cp.Commit != "" {
+			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf("Checkpoint %d · %s", cp.N, cp.Message)})
+		} else {
+			var r struct {
+				Restored int `json:"restored"`
+			}
+			_ = json.Unmarshal(e.Data, &r)
+			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf("Restored checkpoint %d", r.Restored)})
+		}
+	case "status":
+		var s struct {
+			Status string `json:"status"`
+		}
+		_ = json.Unmarshal(e.Data, &s)
+		c.status = s.Status
+		if s.Status == "idle" || s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
+			c.busy = false
+		}
+	case "ready":
+		var r struct {
+			Models []ModelOption `json:"models"`
+		}
+		_ = json.Unmarshal(e.Data, &r)
+		c.models = r.Models
+	case "error", "notice":
+		var m struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(e.Data, &m)
+		c.add(Item{Kind: e.Kind, Time: e.Time, Text: m.Message})
+	}
+}
+
+func (c *conversation) update(t time.Time, raw json.RawMessage) {
+	var head struct {
+		Kind    string `json:"sessionUpdate"`
+		Content struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Entries  []PlanEntry `json:"entries"`
+		Commands []Command   `json:"availableCommands"`
+		Title    string      `json:"title"`
+		Session  string      `json:"sessionId"`
+	}
+	_ = json.Unmarshal(raw, &head)
+	switch head.Kind {
+	case "agent_message_chunk":
+		if it := c.last("agent"); it != nil {
+			it.Text += head.Content.Text
+		} else {
+			c.add(Item{Kind: "agent", Time: t, Text: head.Content.Text})
+		}
+	case "agent_thought_chunk":
+		if it := c.last("thought"); it != nil {
+			it.Text += head.Content.Text
+			it.Duration = t.Sub(c.thoughtStart).Seconds()
+		} else {
+			c.thoughtStart = t
+			c.add(Item{Kind: "thought", Time: t, Text: head.Content.Text})
+		}
+	case "user_message_chunk":
+		if it := c.last("user"); it != nil {
+			it.Text += head.Content.Text
+		} else {
+			c.add(Item{Kind: "user", Time: t, Text: head.Content.Text})
+		}
+	case "tool_call", "tool_call_update":
+		var tc AgentdToolCall
+		_ = json.Unmarshal(raw, &tc)
+		if i, ok := c.tools[tc.ToolCallID]; ok {
+			mergeTool(c.items[i].Tool, toolOf(tc))
+		} else {
+			c.tools[tc.ToolCallID] = len(c.items)
+			c.add(Item{Kind: "tool", Time: t, Tool: toolOf(tc)})
+		}
+		c.noteFiles(tc)
+	case "plan":
+		c.plan = head.Entries
+	case "available_commands_update":
+		c.commands = head.Commands
+	case "subagent_update":
+		c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{SessionID: head.Session, Name: head.Title, Status: StatusRunning}})
+	}
+}
+
+// toolOf converts an ACP tool call.
+func toolOf(tc AgentdToolCall) *ToolCall {
+	t := &ToolCall{ID: tc.ToolCallID, Title: tc.Title, Kind: tc.Kind, Status: tc.Status}
+	for _, l := range tc.Locations {
+		t.Locations = append(t.Locations, l.Path)
+	}
+	if len(tc.RawInput) > 0 && string(tc.RawInput) != "null" {
+		t.Input = compactJSON(tc.RawInput)
+	}
+	if len(tc.RawOutput) > 0 && string(tc.RawOutput) != "null" {
+		t.Output = compactJSON(tc.RawOutput)
+	}
+	for _, raw := range tc.Content {
+		var c struct {
+			Type    string `json:"type"`
+			Path    string `json:"path"`
+			OldText string `json:"oldText"`
+			NewText string `json:"newText"`
+			Content struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		_ = json.Unmarshal(raw, &c)
+		switch c.Type {
+		case "diff":
+			t.Diff += UnifiedDiff(c.Path, c.OldText, c.NewText)
+		case "content":
+			if c.Content.Text != "" {
+				if t.Output != "" {
+					t.Output += "\n"
+				}
+				t.Output += c.Content.Text
+			}
+		}
+	}
+	return t
+}
+
+func mergeTool(dst, src *ToolCall) {
+	if src.Title != "" {
+		dst.Title = src.Title
+	}
+	if src.Kind != "" {
+		dst.Kind = src.Kind
+	}
+	if src.Status != "" {
+		dst.Status = src.Status
+	}
+	if src.Input != "" {
+		dst.Input = src.Input
+	}
+	if src.Output != "" {
+		dst.Output = src.Output
+	}
+	if src.Diff != "" {
+		dst.Diff = src.Diff
+	}
+	if len(src.Locations) > 0 {
+		dst.Locations = src.Locations
+	}
+}
+
+func (c *conversation) noteFiles(tc AgentdToolCall) {
+	for _, raw := range tc.Content {
+		var d struct {
+			Type    string  `json:"type"`
+			Path    string  `json:"path"`
+			OldText *string `json:"oldText"`
+			NewText string  `json:"newText"`
+		}
+		if json.Unmarshal(raw, &d) != nil || d.Type != "diff" || d.Path == "" {
+			continue
+		}
+		f, ok := c.files[d.Path]
+		if !ok {
+			f = &ChangedFile{Path: d.Path, Status: "modified"}
+			c.files[d.Path] = f
+			c.order = append(c.order, d.Path)
+		}
+		old := ""
+		if d.OldText == nil || *d.OldText == "" {
+			f.Status = "added"
+		} else {
+			old = *d.OldText
+		}
+		add, del := lineDelta(old, d.NewText)
+		f.Added += add
+		f.Removed += del
+	}
+}
+
+func (c *conversation) changedFiles() []ChangedFile {
+	out := make([]ChangedFile, 0, len(c.order))
+	for _, p := range c.order {
+		out = append(out, *c.files[p])
+	}
+	return out
+}
+
+func compactJSON(b json.RawMessage) string {
+	var v any
+	if json.Unmarshal(b, &v) != nil {
+		return string(b)
+	}
+	// A command's argv or a single command string reads better plain.
+	if m, ok := v.(map[string]any); ok {
+		if cmd, ok := m["command"]; ok {
+			switch x := cmd.(type) {
+			case string:
+				return x
+			case []any:
+				parts := make([]string, 0, len(x))
+				for _, p := range x {
+					parts = append(parts, fmt.Sprint(p))
+				}
+				return strings.Join(parts, " ")
+			}
+		}
+	}
+	out, _ := json.MarshalIndent(v, "", "  ")
+	return string(out)
+}
+
+// lineDelta counts lines added and removed between two texts, by a
+// simple multiset comparison (enough for a summary).
+func lineDelta(old, new string) (added, removed int) {
+	count := map[string]int{}
+	if old != "" {
+		for _, l := range strings.Split(old, "\n") {
+			count[l]++
+		}
+	}
+	for _, l := range strings.Split(new, "\n") {
+		if count[l] > 0 {
+			count[l]--
+		} else {
+			added++
+		}
+	}
+	for _, n := range count {
+		removed += n
+	}
+	return
+}
+
+// UnifiedDiff renders a whole-file replacement as a unified diff with
+// common prefix and suffix lines as context.
+func UnifiedDiff(path, old, new string) string {
+	a, b := splitLines(old), splitLines(new)
+	pre := 0
+	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
+		suf++
+	}
+	ctx := 3
+	start := max(pre-ctx, 0)
+	endA, endB := min(len(a)-suf+ctx, len(a)), min(len(b)-suf+ctx, len(b))
+	var sb strings.Builder
+	from := "a/" + path
+	if old == "" {
+		from = "/dev/null"
+	}
+	fmt.Fprintf(&sb, "--- %s\n+++ b/%s\n@@ -%d,%d +%d,%d @@\n", from, path, start+1, endA-start, start+1, endB-start)
+	for i := start; i < pre; i++ {
+		sb.WriteString(" " + a[i] + "\n")
+	}
+	for i := pre; i < len(a)-suf; i++ {
+		sb.WriteString("-" + a[i] + "\n")
+	}
+	for i := pre; i < len(b)-suf; i++ {
+		sb.WriteString("+" + b[i] + "\n")
+	}
+	for i := len(a) - suf; i < endA; i++ {
+		sb.WriteString(" " + a[i] + "\n")
+	}
+	return sb.String()
+}
+
+func splitLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+}

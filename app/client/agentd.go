@@ -1,0 +1,380 @@
+package client
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// DefaultAgentd is where agentd serves its API (agentd.DefaultListen).
+const DefaultAgentd = "http://127.0.0.1:3536"
+
+// The types below mirror agentd's API (internal/agentd/api.go, docs/PLAN.md
+// §8). They are copied rather than imported so the app builds against the
+// wire format, which is what a remote Hub speaks too.
+
+// AgentdAgent is GET /v1/agents's item.
+type AgentdAgent struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Icon      string   `json:"icon"`
+	Command   string   `json:"command"`
+	Args      []string `json:"args,omitempty"`
+	Install   string   `json:"install,omitempty"`
+	Installed bool     `json:"installed"`
+}
+
+// AgentdMeta is a session's description.
+type AgentdMeta struct {
+	ID          string `json:"id"`
+	Agent       string `json:"agent"`
+	AgentName   string `json:"agent_name,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Dir         string `json:"dir"`
+	Repo        string `json:"repo,omitempty"`
+	Worktree    string `json:"worktree,omitempty"`
+	Branch      string `json:"branch,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Mode        string `json:"mode,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	Direct      bool   `json:"direct,omitempty"`
+	Gateway     bool   `json:"gateway,omitempty"`
+	AutoApprove bool   `json:"auto_approve,omitempty"`
+	// Node runs the session (empty: the Hub); Offline while it is
+	// disconnected. Node sessions' ids are "<node>_<id>".
+	Node       string    `json:"node,omitempty"`
+	Offline    bool      `json:"offline,omitempty"`
+	ACPSession string    `json:"acp_session,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error,omitempty"`
+	Turns      int       `json:"turns"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
+}
+
+// AgentdCreate is POST /v1/sessions's body.
+type AgentdCreate struct {
+	Agent       string            `json:"agent"`
+	Dir         string            `json:"dir,omitempty"`
+	Worktree    bool              `json:"worktree,omitempty"`
+	Model       string            `json:"model,omitempty"`
+	Mode        string            `json:"mode,omitempty"`
+	Effort      string            `json:"effort,omitempty"`
+	Direct      bool              `json:"direct,omitempty"`
+	Node        string            `json:"node,omitempty"`
+	Gateway     bool              `json:"gateway,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	AutoApprove bool              `json:"auto_approve,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Prompt      *AgentdPrompt     `json:"prompt,omitempty"`
+}
+
+// AgentdImage is an image of a prompt: base64 data, or an uploaded hash.
+type AgentdImage struct {
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mime_type,omitempty"`
+	Hash     string `json:"hash,omitempty"`
+}
+
+// AgentdPrompt is POST /v1/sessions/{id}/prompt's body.
+type AgentdPrompt struct {
+	Text   string        `json:"text"`
+	Images []AgentdImage `json:"images,omitempty"`
+	Files  []string      `json:"files,omitempty"`
+}
+
+// AgentdEvent is one event of a session's log.
+type AgentdEvent struct {
+	Seq     int64           `json:"seq"`
+	Time    time.Time       `json:"time"`
+	Session string          `json:"session"`
+	Kind    string          `json:"kind"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+// AgentdToolCall is an ACP tool call.
+type AgentdToolCall struct {
+	ToolCallID string            `json:"toolCallId"`
+	Title      string            `json:"title,omitempty"`
+	Kind       string            `json:"kind,omitempty"`
+	Status     string            `json:"status,omitempty"`
+	Content    []json.RawMessage `json:"content,omitempty"`
+	Locations  []struct {
+		Path string `json:"path"`
+		Line int    `json:"line,omitempty"`
+	} `json:"locations,omitempty"`
+	RawInput  json.RawMessage `json:"rawInput,omitempty"`
+	RawOutput json.RawMessage `json:"rawOutput,omitempty"`
+}
+
+// AgentdApproval is a pending permission request.
+type AgentdApproval struct {
+	ID       string         `json:"id"`
+	Session  string         `json:"session"`
+	ToolCall AgentdToolCall `json:"tool_call"`
+	Options  []struct {
+		OptionID string `json:"optionId"`
+		Name     string `json:"name"`
+		Kind     string `json:"kind"`
+	} `json:"options"`
+	Created time.Time `json:"created"`
+}
+
+// AgentdCheckpoint is a checkpoint of a session's files.
+type AgentdCheckpoint struct {
+	Session string    `json:"session"`
+	N       int       `json:"n"`
+	Commit  string    `json:"commit"`
+	Tree    string    `json:"tree"`
+	Time    time.Time `json:"time"`
+	Message string    `json:"message"`
+}
+
+// AgentdAttachment is an uploaded file.
+type AgentdAttachment struct {
+	Hash string `json:"hash"`
+	Mime string `json:"mime"`
+	Size int64  `json:"size"`
+}
+
+// Agentd talks to an agentd over its HTTP API. HTTP may carry a custom
+// transport (an SSH tunnel, the relay) to reach a remote one.
+type Agentd struct {
+	Base string
+	HTTP *http.Client
+}
+
+func (a *Agentd) url(p string) string { return strings.TrimRight(a.Base, "/") + p }
+
+func (a *Agentd) do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.url(path), rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := httpClient(a.HTTP).Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err != nil {
+		return err
+	}
+	if res.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return fmt.Errorf("agentd: %s", e.Error)
+		}
+		return fmt.Errorf("agentd: %s %s: %s", method, path, res.Status)
+	}
+	if out == nil {
+		return nil
+	}
+	if s, ok := out.(*string); ok {
+		*s = string(b)
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+// Ping reports whether agentd answers.
+func (a *Agentd) Ping(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
+	defer cancel()
+	var list []AgentdAgent
+	return a.do(ctx, http.MethodGet, "/v1/agents", nil, &list) == nil
+}
+
+// Agents lists the agents agentd knows.
+func (a *Agentd) Agents(ctx context.Context) ([]AgentdAgent, error) {
+	var list []AgentdAgent
+	return list, a.do(ctx, http.MethodGet, "/v1/agents", nil, &list)
+}
+
+// Sessions lists every session.
+func (a *Agentd) Sessions(ctx context.Context) ([]AgentdMeta, error) {
+	var list []AgentdMeta
+	return list, a.do(ctx, http.MethodGet, "/v1/sessions", nil, &list)
+}
+
+// Session returns one session's Meta.
+func (a *Agentd) Session(ctx context.Context, id string) (AgentdMeta, error) {
+	var m AgentdMeta
+	return m, a.do(ctx, http.MethodGet, "/v1/sessions/"+id, nil, &m)
+}
+
+// Create starts a session.
+func (a *Agentd) Create(ctx context.Context, req AgentdCreate) (AgentdMeta, error) {
+	var m AgentdMeta
+	return m, a.do(ctx, http.MethodPost, "/v1/sessions", req, &m)
+}
+
+// Prompt queues a message.
+func (a *Agentd) Prompt(ctx context.Context, id string, p AgentdPrompt) error {
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/prompt", p, nil)
+}
+
+// Control posts cancel, stop or resume.
+func (a *Agentd) Control(ctx context.Context, id, action string) error {
+	switch action {
+	case "cancel", "stop", "resume":
+	default:
+		return fmt.Errorf("agentd: unknown action %q", action)
+	}
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/"+action, nil, nil)
+}
+
+// Checkpoints lists a session's checkpoints.
+func (a *Agentd) Checkpoints(ctx context.Context, id string) ([]AgentdCheckpoint, error) {
+	var list []AgentdCheckpoint
+	return list, a.do(ctx, http.MethodGet, "/v1/sessions/"+id+"/checkpoints", nil, &list)
+}
+
+// Diff returns the patch from checkpoint n to now.
+func (a *Agentd) Diff(ctx context.Context, id string, n int) (string, error) {
+	var s string
+	return s, a.do(ctx, http.MethodGet, "/v1/sessions/"+id+"/checkpoints/"+strconv.Itoa(n)+"/diff", nil, &s)
+}
+
+// Restore restores checkpoint n.
+func (a *Agentd) Restore(ctx context.Context, id string, n int) error {
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/checkpoints/"+strconv.Itoa(n)+"/restore", nil, nil)
+}
+
+// Approvals lists pending permission requests.
+func (a *Agentd) Approvals(ctx context.Context) ([]AgentdApproval, error) {
+	var list []AgentdApproval
+	return list, a.do(ctx, http.MethodGet, "/v1/approvals", nil, &list)
+}
+
+// Answer answers a permission request.
+func (a *Agentd) Answer(ctx context.Context, id, decision string) error {
+	return a.do(ctx, http.MethodPost, "/v1/approvals/"+id, map[string]string{"decision": decision}, nil)
+}
+
+// Upload stores an attachment.
+func (a *Agentd) Upload(ctx context.Context, data []byte, mime string) (AgentdAttachment, error) {
+	var out AgentdAttachment
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.url("/v1/attachments"), bytes.NewReader(data))
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set("Content-Type", mime)
+	res, err := httpClient(a.HTTP).Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return out, fmt.Errorf("agentd: upload: %s", res.Status)
+	}
+	return out, json.NewDecoder(res.Body).Decode(&out)
+}
+
+// Attachment downloads an attachment.
+func (a *Agentd) Attachment(ctx context.Context, hash string) (string, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url("/v1/attachments/"+hash), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	res, err := httpClient(a.HTTP).Do(req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("agentd: attachment: %s", res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	return res.Header.Get("Content-Type"), b, err
+}
+
+// Events streams a session's events after since (SSE): past events first,
+// then live ones, until ctx ends or the session stops. The channel closes
+// when the stream ends.
+func (a *Agentd) Events(ctx context.Context, id string, since int64) (<-chan AgentdEvent, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url("/v1/sessions/"+id+"/events?since="+strconv.FormatInt(since, 10)), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	// No client timeout: the stream is long-lived.
+	c := *httpClient(a.HTTP)
+	c.Timeout = 0
+	res, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, fmt.Errorf("agentd: events: %s", res.Status)
+	}
+	ch := make(chan AgentdEvent, 64)
+	go func() {
+		defer close(ch)
+		defer res.Body.Close()
+		_ = ReadSSE(res.Body, func(data []byte) bool {
+			var e AgentdEvent
+			if json.Unmarshal(data, &e) != nil {
+				return true
+			}
+			select {
+			case ch <- e:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		})
+	}()
+	return ch, nil
+}
+
+// ReadSSE calls fn with the data of each server-sent event until the
+// stream ends or fn returns false.
+func ReadSSE(r io.Reader, fn func(data []byte) bool) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 32<<20)
+	var data bytes.Buffer
+	for sc.Scan() {
+		line := sc.Bytes()
+		switch {
+		case len(line) == 0:
+			if data.Len() > 0 {
+				if !fn(bytes.Clone(data.Bytes())) {
+					return nil
+				}
+				data.Reset()
+			}
+		case bytes.HasPrefix(line, []byte("data:")):
+			if data.Len() > 0 {
+				data.WriteByte('\n')
+			}
+			data.Write(bytes.TrimPrefix(bytes.TrimPrefix(line, []byte("data:")), []byte(" ")))
+		}
+	}
+	if data.Len() > 0 {
+		fn(data.Bytes())
+	}
+	return sc.Err()
+}

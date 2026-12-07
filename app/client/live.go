@@ -1,0 +1,607 @@
+package client
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Live is this machine's (or, with a custom HTTP client, a remote Hub's)
+// gateway and agentd.
+type Live struct {
+	kind    string
+	name    string
+	link    func() (string, string)
+	paired  func(context.Context) ([]Device, error)
+	gateway *Gateway
+	agentd  *Agentd
+	// FileURL makes the URL a page loads an attachment from.
+	fileURL func(ref string) string
+
+	mu       sync.Mutex
+	convs    map[string]*liveConv
+	subs     map[chan Change]struct{}
+	lastHash [32]byte
+	closed   chan struct{}
+	once     sync.Once
+}
+
+type liveConv struct {
+	conv   *conversation
+	cancel context.CancelFunc
+	used   time.Time
+}
+
+// LiveOptions configure Live.
+type LiveOptions struct {
+	Gateway string // base URL, DefaultGateway when empty
+	Agentd  string // base URL, DefaultAgentd when empty
+	// HTTP carries the requests: a plain client for this machine, or one
+	// whose transport goes through the relay to a remote Hub.
+	HTTP *http.Client
+	// FileURL makes page URLs for attachments ("att:<hash>").
+	FileURL func(ref string) string
+	// Kind names the source, "live" by default.
+	Kind string
+	// Link reports how the Hub is reached (local, lan, private, direct,
+	// relay; "" while disconnected) and this device's permission there.
+	Link func() (route, perm string)
+	// Paired lists the devices paired with the Hub, for Devices.
+	Paired func(ctx context.Context) ([]Device, error)
+	// Name is the Hub's name; this machine's when empty.
+	Name string
+}
+
+// NewLive makes a Live source and starts watching for changes.
+func NewLive(o LiveOptions) *Live {
+	if o.Gateway == "" {
+		o.Gateway = DefaultGateway
+	}
+	if o.Agentd == "" {
+		o.Agentd = DefaultAgentd
+	}
+	if o.HTTP == nil {
+		o.HTTP = &http.Client{Timeout: 10 * time.Second}
+	}
+	if o.FileURL == nil {
+		o.FileURL = func(ref string) string { return ref }
+	}
+	if o.Kind == "" {
+		o.Kind = "live"
+	}
+	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
+		fileURL: o.FileURL, convs: map[string]*liveConv{}, subs: map[chan Change]struct{}{}, closed: make(chan struct{})}
+	go l.poll()
+	return l
+}
+
+func (l *Live) Kind() string { return l.kind }
+
+// Close stops watching.
+func (l *Live) Close() error {
+	l.once.Do(func() {
+		close(l.closed)
+		l.mu.Lock()
+		for _, c := range l.convs {
+			c.cancel()
+		}
+		l.mu.Unlock()
+	})
+	return nil
+}
+
+func (l *Live) notify(ch Change) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for s := range l.subs {
+		select {
+		case s <- ch:
+		default:
+		}
+	}
+}
+
+// Changes delivers changes until ctx ends.
+func (l *Live) Changes(ctx context.Context) <-chan Change {
+	ch := make(chan Change, 32)
+	l.mu.Lock()
+	l.subs[ch] = struct{}{}
+	l.mu.Unlock()
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-l.closed:
+		}
+		l.mu.Lock()
+		delete(l.subs, ch)
+		l.mu.Unlock()
+	}()
+	return ch
+}
+
+// poll reads the gateway and agentd every few seconds and tells of a
+// change when what they return differs.
+func (l *Live) poll() {
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-l.closed:
+			return
+		case <-t.C:
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		w, err := l.Workspace(ctx)
+		cancel()
+		if err != nil {
+			continue
+		}
+		w.Updated = time.Time{}
+		b, _ := json.Marshal(w)
+		h := sha256.Sum256(b)
+		l.mu.Lock()
+		changed := h != l.lastHash
+		l.lastHash = h
+		// Forget conversations no page asked for in a while.
+		for id, c := range l.convs {
+			if time.Since(c.used) > 10*time.Minute {
+				c.cancel()
+				delete(l.convs, id)
+			}
+		}
+		l.mu.Unlock()
+		if changed {
+			l.notify(Change{Kind: "workspace"})
+		}
+	}
+}
+
+var hostname = sync.OnceValue(func() string {
+	h, _ := os.Hostname()
+	h = strings.TrimSuffix(h, ".local")
+	if h == "" {
+		h = "This Mac"
+	}
+	return h
+})
+
+func mapStatus(s string) Status {
+	switch s {
+	case "starting":
+		return StatusStarting
+	case "running":
+		return StatusRunning
+	case "waiting":
+		return StatusWaiting
+	case "idle":
+		return StatusIdle
+	case "stopped", "exited":
+		return StatusStopped
+	case "error":
+		return StatusError
+	}
+	return Status(s)
+}
+
+// Workspace composes the workspace from the gateway and agentd. Either
+// may be down: the workspace then says so in Notices.
+func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
+	w := &Workspace{Source: l.kind, Updated: time.Now().UTC(),
+		Hub: HubInfo{Name: nonEmpty(l.name, hostname()), Address: l.agentd.Base, Link: "local", Perm: "full"}}
+	if l.link != nil {
+		route, perm := l.link()
+		w.Hub.Link, w.Hub.Perm = nonEmpty(route, "offline"), nonEmpty(perm, "view")
+		w.Hub.Encrypted = route != "local"
+	}
+	var (
+		wg       sync.WaitGroup
+		gs       *GatewayStatus
+		gerr     error
+		agents   []AgentdAgent
+		sessions []AgentdMeta
+		approv   []AgentdApproval
+		aerr     error
+		tl       teamLayer
+		defs     map[string]AgentDefault
+		models   []string
+		nodes    []NodeStatus
+		nerr     error
+	)
+	wg.Add(3)
+	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
+	go func() { defer wg.Done(); models, _ = l.gateway.Models(ctx) }()
+	go func() {
+		defer wg.Done()
+		if agents, aerr = l.agentd.Agents(ctx); aerr != nil {
+			return
+		}
+		sessions, aerr = l.agentd.Sessions(ctx)
+		if aerr == nil {
+			approv, aerr = l.agentd.Approvals(ctx)
+		}
+		if aerr == nil {
+			tl = l.readTeams(ctx)
+			defs, _ = l.agentd.Defaults(ctx)
+			nodes, nerr = l.agentd.Nodes(ctx)
+		}
+	}()
+	wg.Wait()
+
+	if gerr == nil {
+		w.Hub.Gateway = true
+		w.Accounts = gs.Accounts()
+		w.Groups = gs.Groups
+		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY
+	} else {
+		w.Notices = append(w.Notices, "The gateway is not answering at "+l.gateway.Base+": start it with `paddock`.")
+	}
+	w.Notices = append(w.Notices, "The gateway does not publish its routing log yet.")
+	if aerr == nil {
+		w.Hub.Agentd = true
+	} else {
+		w.Notices = append(w.Notices, "agentd is not answering at "+l.agentd.Base+": start it with `paddock agentd`.")
+	}
+	w.Hub.Online = w.Hub.Gateway || w.Hub.Agentd
+
+	w.Defaults = defs
+	if w.Defaults == nil {
+		w.Defaults = map[string]AgentDefault{}
+	}
+	w.Models = modelList(models, w.Groups)
+	byID := map[string]AgentdAgent{}
+	for _, a := range agents {
+		byID[a.ID] = a
+		d := w.Defaults[a.ID]
+		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, hostname()), Installed: a.Installed,
+			ACP: "native", Wiring: ifThen(d.Direct, "direct", "gateway"), Install: a.Install, Model: d.Model}
+		switch a.ID {
+		case "claude", "codex":
+			p.ACP = "adapter"
+		}
+		if !a.Installed {
+			p.Wiring = "unwired"
+		}
+		w.Programs = append(w.Programs, p)
+	}
+	projects := map[string]bool{}
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].Updated.After(sessions[j].Updated) })
+	running := 0
+	for _, s := range sessions {
+		repo := s.Repo
+		if repo == "" {
+			repo = s.Dir
+		}
+		pid := "p:" + repo
+		if !projects[pid] {
+			projects[pid] = true
+			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: s.Branch})
+		}
+		title := s.Title
+		if title == "" {
+			title = fmt.Sprintf("%s in %s", nonEmpty(s.AgentName, s.Agent), filepath.Base(s.Dir))
+		}
+		st := mapStatus(s.Status)
+		if st == StatusRunning || st == StatusWaiting || st == StatusStarting {
+			running++
+		}
+		taskStatus := st
+		if st == StatusIdle && s.Turns > 0 {
+			taskStatus = StatusDone
+		}
+		w.Tasks = append(w.Tasks, Task{ID: s.ID, ProjectID: pid, Title: title, Status: taskStatus, Branch: s.Branch,
+			Template: "solo", Lead: s.ID, Created: s.Created, Updated: s.Updated, Progress: progressOf(taskStatus)})
+		icon := s.Icon
+		if icon == "" {
+			icon = byID[s.Agent].Icon
+		}
+		activity := ""
+		switch st {
+		case StatusWaiting:
+			activity = "Waiting for your approval"
+		case StatusRunning:
+			activity = "Working"
+		case StatusError:
+			activity = s.Error
+		}
+		if s.Offline {
+			activity = "Node " + s.Node + " is offline"
+		}
+		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent,
+			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
+			Device: nonEmpty(s.Node, hostname()), Offline: s.Offline, Effort: s.Effort, Direct: s.Direct, Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
+			Started: s.Created, Updated: s.Updated})
+	}
+	if tl.err == nil && aerr == nil {
+		l.applyTeams(w, tl, sessions, byID)
+	}
+	agentOf := map[string]Agent{}
+	for _, a := range w.Agents {
+		agentOf[a.ID] = a
+	}
+	for _, a := range approv {
+		ag := agentOf[a.Session]
+		ap := Approval{ID: a.ID, SessionID: a.Session, TaskID: nonEmpty(ag.TaskID, a.Session), Agent: nonEmpty(ag.ProgramName, a.Session),
+			Icon: ag.Icon, Kind: nonEmpty(a.ToolCall.Kind, "other"), Title: nonEmpty(a.ToolCall.Title, "Permission requested"), Created: a.Created}
+		tc := toolOf(a.ToolCall)
+		if tc.Kind == "execute" || tc.Input != "" && !strings.HasPrefix(tc.Input, "{") {
+			ap.Command = tc.Input
+		}
+		ap.Diff = tc.Diff
+		for _, o := range a.Options {
+			ap.Options = append(ap.Options, ApprovalOption{ID: o.OptionID, Name: o.Name, Kind: o.Kind})
+		}
+		w.Approvals = append(w.Approvals, ap)
+	}
+	if nerr == nil && len(nodes) > 0 {
+		w.Devices = nodeDevices(nodes)
+		for i := range w.Devices {
+			w.Devices[i].This = w.Devices[i].This && l.kind != "hub"
+		}
+	} else {
+		w.Devices = []Device{{ID: "this", Name: hostname(), Kind: "hub", OS: runtime.GOOS, Online: w.Hub.Agentd,
+			Agentd: ifThen(w.Hub.Agentd, "running", ""), Agents: running, Address: "127.0.0.1", This: l.kind != "hub", LastSeen: time.Now().UTC()}}
+	}
+	if l.paired != nil {
+		if ds, err := l.paired(ctx); err == nil {
+			w.Devices = append(w.Devices, ds...)
+		}
+	}
+	switch {
+	case aerr != nil:
+	case tl.err != nil:
+		w.Notices = append(w.Notices, "This agentd has no team layer ("+tl.err.Error()+"): each session shows as a task of its own.")
+	default:
+		w.Notices = append(w.Notices, "The library is edited with `paddock library` for now; it shows here once agentd serves it.")
+	}
+	return w, nil
+}
+
+func progressOf(s Status) float64 {
+	switch s {
+	case StatusDone:
+		return 1
+	case StatusRunning, StatusWaiting:
+		return 0.5
+	}
+	return 0
+}
+
+func nonEmpty(ss ...string) string {
+	for _, s := range ss {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func ifThen(c bool, a, b string) string {
+	if c {
+		return a
+	}
+	return b
+}
+
+// conv returns the session's folded conversation, subscribing to its
+// events the first time.
+func (l *Live) conv(id string) *conversation {
+	l.mu.Lock()
+	c, ok := l.convs[id]
+	if ok {
+		c.used = time.Now()
+		l.mu.Unlock()
+		return c.conv
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c = &liveConv{conv: newConversation(), cancel: cancel, used: time.Now()}
+	l.convs[id] = c
+	l.mu.Unlock()
+
+	loaded := make(chan struct{})
+	go l.follow(ctx, id, c, loaded)
+	// Give the history a moment to arrive, so the first answer has it.
+	select {
+	case <-loaded:
+	case <-time.After(1500 * time.Millisecond):
+	}
+	return c.conv
+}
+
+// follow streams a session's events into its conversation, reconnecting
+// from the last seq until ctx ends.
+func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan struct{}) {
+	var once sync.Once
+	signal := func() { once.Do(func() { close(loaded) }) }
+	defer signal()
+	for ctx.Err() == nil {
+		l.mu.Lock()
+		since := c.conv.lastSeq
+		l.mu.Unlock()
+		ch, err := l.agentd.Events(ctx, id, since)
+		if err != nil {
+			signal()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(3 * time.Second):
+				continue
+			}
+		}
+		idle := time.NewTimer(300 * time.Millisecond)
+	loop:
+		for {
+			select {
+			case e, ok := <-ch:
+				if !ok {
+					break loop
+				}
+				l.mu.Lock()
+				c.conv.apply(e, func(h string) string { return l.fileURL("att:" + h) })
+				l.mu.Unlock()
+				idle.Reset(150 * time.Millisecond)
+			case <-idle.C:
+				// The backlog is in: tell the pages, then wait for more.
+				signal()
+				l.notify(Change{Kind: "session", SessionID: id})
+			case <-ctx.Done():
+				return
+			}
+		}
+		idle.Stop()
+		signal()
+		l.notify(Change{Kind: "session", SessionID: id})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// Session returns a session's detail.
+func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
+	w, err := l.Workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d := &SessionDetail{}
+	found := false
+	for _, a := range w.Agents {
+		if a.ID == id {
+			d.Agent, found = a, true
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("no session %s", id)
+	}
+	for _, t := range w.Tasks {
+		if t.ID == d.Agent.TaskID {
+			d.Task = t
+		}
+	}
+	for _, a := range w.Agents {
+		if a.TaskID == d.Agent.TaskID {
+			d.Team = append(d.Team, a)
+		}
+	}
+	if len(d.Team) == 0 {
+		d.Team = []Agent{d.Agent}
+	}
+	if d.Agent.Role == RoleSubagent {
+		// A sub-agent lives inside its parent's session: what the store
+		// knows of it is its title and summary.
+		d.Items = []Item{{ID: "sub", Kind: "notice", Time: d.Agent.Started, Text: "Sub-agent of " + d.Agent.ParentID + ". Its tool calls are in the parent's conversation."}}
+		if d.Agent.Activity != "" {
+			d.Items = append(d.Items, Item{ID: "sum", Kind: "agent", Time: d.Agent.Updated, Text: d.Agent.Activity})
+		}
+		return d, nil
+	}
+	c := l.conv(id)
+	l.mu.Lock()
+	d.Items = append([]Item(nil), c.items...)
+	d.Plan = append([]PlanEntry(nil), c.plan...)
+	d.Files = c.changedFiles()
+	d.Commands = append([]Command(nil), c.commands...)
+	d.Models = append([]ModelOption(nil), c.models...)
+	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
+	l.mu.Unlock()
+	if cps, err := l.agentd.Checkpoints(ctx, id); err == nil {
+		for _, cp := range cps {
+			d.Checkpoints = append(d.Checkpoints, Checkpoint{N: cp.N, Time: cp.Time, Message: cp.Message, Commit: cp.Commit})
+		}
+	}
+	return d, nil
+}
+
+func (l *Live) Diff(ctx context.Context, id string, n int) (string, error) {
+	return l.agentd.Diff(ctx, id, n)
+}
+
+func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
+	p := AgentdPrompt{Text: in.Text}
+	for _, im := range in.Images {
+		p.Images = append(p.Images, AgentdImage{Data: im.Data, MimeType: im.Mime})
+	}
+	return l.agentd.Prompt(ctx, id, p)
+}
+
+func (l *Live) Answer(ctx context.Context, id, decision string) error {
+	err := l.agentd.Answer(ctx, id, decision)
+	if err == nil {
+		l.notify(Change{Kind: "workspace"})
+	}
+	return err
+}
+
+func (l *Live) Control(ctx context.Context, id, action string) error {
+	return l.agentd.Control(ctx, id, action)
+}
+
+func (l *Live) Restore(ctx context.Context, id string, n int) error {
+	return l.agentd.Restore(ctx, id, n)
+}
+
+// CreateTask starts the team's agents. agentd has no teams yet, so each
+// member is a session of its own in the same project; the lead gets the
+// prompt and the others an introduction naming their role.
+func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
+	if len(t.Members) == 0 {
+		return nil, errors.New("a task needs at least one agent")
+	}
+	if t.ProjectPath == "" {
+		return nil, errors.New("choose a project")
+	}
+	if task, err := l.createTeam(ctx, t); err == nil || !strings.Contains(err.Error(), "404") {
+		return task, err
+	}
+	var lead AgentdMeta
+	for i, m := range t.Members {
+		req := AgentdCreate{Agent: m.Program, Dir: t.ProjectPath, Worktree: true, Model: m.Model, Mode: m.Mode, Effort: m.Effort, Direct: m.Direct, Node: nodeName(m.Device),
+			Gateway:     m.Model != "" && !strings.HasPrefix(m.Model, "default"),
+			AutoApprove: t.Permission == "full-auto", Title: t.Title}
+		if req.Mode == "" && t.Permission == "auto-edit" {
+			req.Mode = "acceptEdits"
+		}
+		text := t.Prompt
+		if i > 0 {
+			text = fmt.Sprintf("You are the %s of a team working on: %s\n\n%s", m.Role, t.Title, t.Prompt)
+		}
+		p := &AgentdPrompt{Text: text}
+		if i == 0 {
+			for _, im := range t.Images {
+				p.Images = append(p.Images, AgentdImage{Data: im.Data, MimeType: im.Mime})
+			}
+		}
+		req.Prompt = p
+		meta, err := l.agentd.Create(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 {
+			lead = meta
+		}
+	}
+	l.notify(Change{Kind: "workspace"})
+	return &Task{ID: lead.ID, Title: t.Title, Status: StatusStarting, Lead: lead.ID, Created: lead.Created, Updated: lead.Updated}, nil
+}
+
+// File serves "att:<hash>" from agentd's attachments.
+func (l *Live) File(ctx context.Context, ref string) (string, []byte, error) {
+	if h, ok := strings.CutPrefix(ref, "att:"); ok {
+		return l.agentd.Attachment(ctx, h)
+	}
+	if id, ok := strings.CutPrefix(ref, "dlv:"); ok {
+		return l.agentd.DeliverableContent(ctx, id, 0)
+	}
+	return "", nil, fmt.Errorf("no file %s", ref)
+}

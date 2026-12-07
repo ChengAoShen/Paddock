@@ -1,0 +1,361 @@
+package client
+
+import (
+	"fmt"
+	"time"
+)
+
+// seed builds the sample workspace around now.
+func seed(now time.Time) *mockState {
+	ago := func(d time.Duration) time.Time { return now.Add(-d).UTC().Truncate(time.Second) }
+	in := func(d time.Duration) time.Time { return now.Add(d).UTC().Truncate(time.Second) }
+	m := time.Minute
+
+	s := &mockState{sessions: map[string]*SessionDetail{}}
+	w := &s.ws
+	w.Source = "mock"
+	w.Hub = HubInfo{Name: "Studio Mac", Address: "studio.local", Link: "local", Online: true, Gateway: true, Agentd: true, Encrypted: true, Perm: "full"}
+
+	w.Projects = []Project{
+		{ID: "web", Name: "catvinci-web", Path: "~/Projects/catvinci-web", Branch: "main"},
+		{ID: "paddock", Name: "Paddock", Path: "~/Projects/Paddock", Branch: "main"},
+		{ID: "infra", Name: "infra", Path: "~/Projects/infra", Branch: "main"},
+	}
+
+	w.Tasks = []Task{
+		{ID: "t-passkey", ProjectID: "web", Title: "Passkey sign-in for the web app", Status: StatusWaiting, Branch: "paddock/passkey-signin",
+			Template: "lead-workers", Lead: "a-lead", Progress: 0.58, Created: ago(52 * m), Updated: ago(1 * m)},
+		{ID: "t-pricing", ProjectID: "web", Title: "Pricing page: three variants, pick the best", Status: StatusRunning, Branch: "paddock/pricing",
+			Template: "variants", Lead: "a-pv-claude", Progress: 0.4, Created: ago(31 * m), Updated: ago(2 * m)},
+		{ID: "t-flaky", ProjectID: "paddock", Title: "Fix the flaky quota polling test", Status: StatusDone, Branch: "paddock/flaky-quota",
+			Template: "solo", Lead: "a-flaky", Progress: 1, Created: ago(3 * time.Hour), Updated: ago(2 * time.Hour)},
+		{ID: "t-ci", ProjectID: "infra", Title: "Move CI to arm64 runners", Status: StatusQueued, Branch: "paddock/ci-arm64",
+			Template: "solo", Lead: "a-ci", Progress: 0, Created: ago(6 * m), Updated: ago(6 * m)},
+	}
+
+	span := func(start, end time.Duration, kind, label string) Span {
+		sp := Span{Start: ago(start), Kind: kind, Label: label}
+		if end > 0 {
+			sp.End = ago(end)
+		}
+		return sp
+	}
+	w.Agents = []Agent{
+		{ID: "a-lead", TaskID: "t-passkey", Name: "Lead", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
+			Model: "claude-opus-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Reviewing Backend's WebAuthn handlers",
+			Branch: "paddock/passkey-signin", Turns: 9, TokensIn: 412_000, TokensOut: 38_400, CostUSD: 4.12, Started: ago(52 * m), Updated: ago(1 * m),
+			Timeline: []Span{span(52*m, 47*m, "think", "Plan"), span(47*m, 41*m, "tool", "Explore codebase"), span(41*m, 38*m, "message", "Delegate"),
+				span(38*m, 20*m, "wait", "Workers"), span(20*m, 12*m, "tool", "Review"), span(12*m, 0, "think", "Review handlers")}},
+		{ID: "a-explore", TaskID: "t-passkey", ParentID: "a-lead", Name: "Explore", Role: RoleSubagent, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
+			Model: "claude-haiku-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusDone, Activity: "Mapped auth flow (14 files)",
+			Turns: 1, TokensIn: 96_000, TokensOut: 4_100, CostUSD: 0.11, Started: ago(47 * m), Updated: ago(41 * m),
+			Timeline: []Span{span(47*m, 41*m, "tool", "Read 14 files")}},
+		{ID: "a-tests", TaskID: "t-passkey", ParentID: "a-lead", Name: "Test runner", Role: RoleSubagent, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
+			Model: "claude-haiku-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "go test ./internal/auth/...",
+			Turns: 2, TokensIn: 31_000, TokensOut: 2_200, CostUSD: 0.04, Started: ago(9 * m), Updated: ago(1 * m),
+			Timeline: []Span{span(9*m, 0, "tool", "Run tests")}},
+		{ID: "a-backend", TaskID: "t-passkey", ParentID: "a-lead", Name: "Backend", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex",
+			Model: "gpt-5.1-codex", ModelIcon: "openai", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to edit internal/auth/passkey.go",
+			Branch: "paddock/passkey-signin/backend", Turns: 6, TokensIn: 288_000, TokensOut: 41_900, CostUSD: 0, Started: ago(40 * m), Updated: ago(2 * m),
+			Timeline: []Span{span(40*m, 33*m, "think", "Design"), span(33*m, 14*m, "edit", "Handlers"), span(14*m, 6*m, "tool", "Tests"), span(6*m, 2*m, "edit", "Credential store"), span(2*m, 0, "wait", "Approval")}},
+		{ID: "a-frontend", TaskID: "t-passkey", ParentID: "a-lead", Name: "Frontend", Role: RoleWorker, Program: "antigravity", ProgramName: "Antigravity CLI", Icon: "antigravity",
+			Model: "gemini-3-pro", ModelIcon: "gemini", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to run npm install",
+			Branch: "paddock/passkey-signin/frontend", Turns: 5, TokensIn: 190_000, TokensOut: 27_300, CostUSD: 0, Started: ago(39 * m), Updated: ago(1 * m),
+			Timeline: []Span{span(39*m, 30*m, "think", "Read design"), span(30*m, 11*m, "edit", "Sign-in form"), span(11*m, 4*m, "tool", "Screenshot"), span(4*m, 0, "wait", "Approval")}},
+		{ID: "a-review", TaskID: "t-passkey", ParentID: "a-lead", Name: "Security review", Role: RoleReviewer, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode",
+			Model: "glm-4.6", ModelIcon: "zhipu", Device: "build-server", Status: StatusIdle, Activity: "Waiting for the handlers to land",
+			Turns: 1, TokensIn: 22_000, TokensOut: 1_800, CostUSD: 0, Started: ago(35 * m), Updated: ago(25 * m),
+			Timeline: []Span{span(35*m, 25*m, "think", "Threat model")}},
+
+		{ID: "a-pv-claude", TaskID: "t-pricing", Name: "Variant A", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
+			Model: "claude-sonnet-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Comparing the three variants",
+			Branch: "paddock/pricing/a", Turns: 4, TokensIn: 120_000, TokensOut: 18_000, CostUSD: 1.02, Started: ago(31 * m), Updated: ago(1 * m),
+			Timeline: []Span{span(31*m, 12*m, "edit", "Variant A"), span(12*m, 0, "think", "Compare")}},
+		{ID: "a-pv-agy", TaskID: "t-pricing", Name: "Variant B", Role: RoleWorker, ParentID: "a-pv-claude", Program: "antigravity", ProgramName: "Antigravity CLI", Icon: "antigravity",
+			Model: "gemini-3-pro", ModelIcon: "gemini", Device: "Studio Mac", Status: StatusDone, Activity: "Delivered variant B",
+			Branch: "paddock/pricing/b", Turns: 3, TokensIn: 98_000, TokensOut: 21_000, Started: ago(30 * m), Updated: ago(9 * m),
+			Timeline: []Span{span(30*m, 9*m, "edit", "Variant B")}},
+		{ID: "a-pv-kimi", TaskID: "t-pricing", Name: "Variant C", Role: RoleWorker, ParentID: "a-pv-claude", Program: "kimi", ProgramName: "Kimi CLI", Icon: "kimi",
+			Model: "kimi-k2-thinking", ModelIcon: "kimi", Device: "Studio Mac", Status: StatusError, Activity: "Kimi Code weekly limit reached; switched to queue",
+			Branch: "paddock/pricing/c", Turns: 2, TokensIn: 64_000, TokensOut: 9_000, Started: ago(30 * m), Updated: ago(14 * m),
+			Timeline: []Span{span(30*m, 14*m, "edit", "Variant C")}},
+
+		{ID: "a-flaky", TaskID: "t-flaky", Name: "Lead", Role: RoleLead, Program: "codex", ProgramName: "Codex", Icon: "codex",
+			Model: "gpt-5.1-codex-mini", ModelIcon: "openai", Device: "Studio Mac", Status: StatusDone, Activity: "Fixed: guarded concurrent polls with a mutex",
+			Branch: "paddock/flaky-quota", Turns: 3, TokensIn: 54_000, TokensOut: 6_100, Started: ago(3 * time.Hour), Updated: ago(2 * time.Hour),
+			Timeline: []Span{span(180*m, 170*m, "think", "Reproduce"), span(170*m, 125*m, "edit", "Fix"), span(125*m, 120*m, "tool", "go test -race")}},
+		{ID: "a-ci", TaskID: "t-ci", Name: "Lead", Role: RoleLead, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode",
+			Model: "deepseek-v3.2", ModelIcon: "deepseek", Device: "build-server", Status: StatusQueued, Activity: "Queued until build-server is free",
+			Started: ago(6 * m), Updated: ago(6 * m)},
+	}
+
+	passkeyDiff := `--- a/internal/auth/passkey.go
++++ b/internal/auth/passkey.go
+@@ -12,8 +12,24 @@ import (
+ // Passkeys stores WebAuthn credentials per user.
+ type Passkeys struct {
+-	db *sql.DB
++	db      *sql.DB
++	rp      webauthn.RelyingParty
++	timeout time.Duration
+ }
+
++// BeginLogin starts a discoverable login and returns the challenge.
++func (p *Passkeys) BeginLogin(ctx context.Context) (*Challenge, error) {
++	ch, err := p.rp.NewChallenge(ctx, webauthn.Discoverable)
++	if err != nil {
++		return nil, fmt.Errorf("passkey: challenge: %w", err)
++	}
++	return &Challenge{ID: ch.ID, Options: ch.Options, Expires: time.Now().Add(p.timeout)}, nil
++}
++
++// FinishLogin verifies the assertion and returns the user it signs in.
++func (p *Passkeys) FinishLogin(ctx context.Context, id string, resp []byte) (*User, error) {
++	cred, err := p.rp.Verify(ctx, id, resp)
++	if err != nil {
++		return nil, ErrBadAssertion
++	}
++	return p.userFor(ctx, cred)
++}
+`
+	w.Approvals = []Approval{
+		{ID: "ap-1", SessionID: "a-frontend", TaskID: "t-passkey", Agent: "Antigravity CLI · Frontend", Icon: "antigravity", Kind: "execute",
+			Title: "Run npm install", Command: "npm install @simplewebauthn/browser@13", Created: ago(1 * m), Options: stdOptions()},
+		{ID: "ap-2", SessionID: "a-backend", TaskID: "t-passkey", Agent: "Codex · Backend", Icon: "codex", Kind: "edit",
+			Title: "Edit internal/auth/passkey.go", Files: []ChangedFile{{Path: "internal/auth/passkey.go", Added: 18, Removed: 1, Status: "modified"}},
+			Diff: passkeyDiff, Created: ago(2 * m), Options: stdOptions()},
+		{ID: "ap-3", SessionID: "a-pv-claude", TaskID: "t-pricing", Agent: "Claude Code · Variant A", Icon: "claudecode", Kind: "fetch",
+			Title: "Fetch stripe.com/pricing for reference", Command: "GET https://stripe.com/pricing", Created: ago(4 * m), Options: stdOptions()},
+	}
+
+	msg := func(id, task, from, to, text string, t time.Duration) TeamMessage {
+		return TeamMessage{ID: id, TaskID: task, From: from, To: to, Text: text, Time: ago(t)}
+	}
+	w.Messages = []TeamMessage{
+		msg("m1", "t-passkey", "you", "a-lead", "Add passkey sign-in next to the password form. Keep the password path working.", 52*m),
+		msg("m2", "t-passkey", "a-lead", "a-backend", "Backend: add BeginLogin/FinishLogin in internal/auth with discoverable credentials. Contract in docs/auth.md §4.", 41*m),
+		msg("m3", "t-passkey", "a-lead", "a-frontend", "Frontend: passkey button on /signin using the challenge endpoint; fall back to password if the browser has no WebAuthn.", 41*m),
+		msg("m4", "t-passkey", "a-frontend", "a-backend", "Which JSON shape does /auth/passkey/begin return? I'm assuming {challengeId, options}.", 28*m),
+		msg("m5", "t-passkey", "a-backend", "a-frontend", "Yes: {challengeId, options, expires}. options is the standard PublicKeyCredentialRequestOptions JSON.", 27*m),
+		msg("m6", "t-passkey", "a-lead", "a-review", "Security review: please check replay protection and challenge expiry once Backend lands.", 25*m),
+		msg("m7", "t-passkey", "a-frontend", "team", "Sign-in screenshot attached to Deliverables, light and dark.", 11*m),
+		msg("m8", "t-pricing", "a-pv-claude", "team", "Variant B is the cleanest; C failed on quota. I'll merge B's table with A's FAQ.", 3*m),
+	}
+
+	w.Accounts = []Account{
+		{ID: "codex/pro", Provider: "codex", Label: "ChatGPT Pro", Plan: "Pro", Icon: "openai", Category: "subscription",
+			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 62, ResetAt: in(97 * m)}, {Kind: "week", UsedPercent: 38, ResetAt: in(3*24*time.Hour + 5*time.Hour)}},
+			Requests: 1840, TokensIn: 21_400_000, TokensOut: 1_320_000, CostUSD: 96.4, CostCNY: 694},
+		{ID: "claude/max", Provider: "claude", Label: "Claude Max", Plan: "Max 20×", Icon: "claude", Category: "subscription",
+			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 81, ResetAt: in(41 * m)}, {Kind: "week", UsedPercent: 54, ResetAt: in(4*24*time.Hour + 2*time.Hour)}},
+			Requests: 2210, TokensIn: 30_900_000, TokensOut: 1_980_000, CostUSD: 151.2, CostCNY: 1089},
+		{ID: "copilot/pro-plus", Provider: "copilot", Label: "GitHub Copilot", Plan: "Pro+", Icon: "githubcopilot", Category: "subscription",
+			Windows:  []QuotaWindow{{Kind: "month", UsedPercent: 47, Used: 705, Limit: 1500, ResetAt: in(19 * 24 * time.Hour)}},
+			Requests: 705, TokensIn: 6_100_000, TokensOut: 410_000, CostUSD: 28.2, CostCNY: 203},
+		{ID: "zhipu/coding", Provider: "zhipu-coding", Label: "GLM Coding Plan", Plan: "Pro", Icon: "zhipu", Category: "coding-plan",
+			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 23, ResetAt: in(3*time.Hour + 12*m)}, {Kind: "week", UsedPercent: 12, ResetAt: in(5 * 24 * time.Hour)}},
+			Requests: 412, TokensIn: 5_800_000, TokensOut: 300_000, CostUSD: 3.1, CostCNY: 22.3},
+		{ID: "minimax/token-plan", Provider: "minimax", Label: "MiniMax Token Plan", Plan: "Plus", Icon: "minimax", Category: "coding-plan",
+			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 9, ResetAt: in(4 * time.Hour)}, {Kind: "week", UsedPercent: 31, ResetAt: in(2 * 24 * time.Hour)}},
+			Requests: 230, TokensIn: 2_900_000, TokensOut: 160_000, CostUSD: 1.4, CostCNY: 10.1},
+		{ID: "hunyuan/token-plan", Provider: "hunyuan", Label: "Hunyuan TokenHub", Plan: "Token Plan", Icon: "hunyuan", Category: "coding-plan",
+			Windows:  []QuotaWindow{{Kind: "month", UsedPercent: 12, Used: 6_000_000, Limit: 50_000_000, ResetAt: in(24 * 24 * time.Hour)}},
+			Requests: 88, TokensIn: 5_400_000, TokensOut: 600_000, CostUSD: 0.9, CostCNY: 6.5},
+		{ID: "kimi/code", Provider: "kimi-code", Label: "Kimi Code", Plan: "Membership", Icon: "kimi", Category: "coding-plan",
+			Windows:   []QuotaWindow{{Kind: "week", UsedPercent: 100, ResetAt: in(26 * time.Hour)}},
+			RestUntil: in(26 * time.Hour), RestWhy: "weekly limit reached", Requests: 610, TokensIn: 9_200_000, TokensOut: 700_000, CostUSD: 4.6, CostCNY: 33},
+		{ID: "deepseek/api", Provider: "deepseek", Label: "DeepSeek API", Icon: "deepseek", Category: "payg",
+			Windows:  []QuotaWindow{{Kind: "balance", Balance: 86.4, Currency: "CNY"}},
+			Requests: 1290, TokensIn: 14_000_000, TokensOut: 900_000, CostUSD: 4.9, CostCNY: 35.3},
+		{ID: "ollama/local", Provider: "ollama", Label: "Ollama", Plan: "qwen3-coder:30b", Icon: "ollama", Category: "local",
+			Requests: 57, TokensIn: 410_000, TokensOut: 52_000},
+	}
+	for _, a := range w.Accounts {
+		w.CostUSD += a.CostUSD
+		w.CostCNY += a.CostCNY
+	}
+
+	w.Groups = []Group{
+		{ID: "coding", Strategy: "smart", Models: []string{"codex/gpt-5.1-codex", "claude/claude-sonnet-4.5", "zhipu-coding/glm-4.6", "minimax/MiniMax-M2"}},
+		{ID: "cheap", Strategy: "pace", Models: []string{"deepseek/deepseek-v3.2", "minimax/MiniMax-M2", "hunyuan/hunyuan-t1", "ollama/qwen3-coder:30b"}},
+		{ID: "vision", Strategy: "order", Models: []string{"codex/gpt-5.1", "claude/claude-sonnet-4.5", "zhipu-coding/glm-4.5v"}},
+		{ID: "long-context", Strategy: "usage", Models: []string{"claude/claude-sonnet-4.5", "kimi-code/kimi-k2-thinking", "deepseek/deepseek-v3.2"}},
+	}
+	route := func(t time.Duration, model, group, acct, icon, why string, status, lat int) RouteEntry {
+		return RouteEntry{Time: ago(t), Model: model, Group: group, Account: acct, Icon: icon, Reason: why, Status: status, Latency: lat}
+	}
+	sec := time.Second
+	w.RouteLog = []RouteEntry{
+		route(4*sec, "group/coding", "coding", "ChatGPT Pro", "openai", "smart: 5h window resets soonest (97 min)", 200, 1840),
+		route(9*sec, "claude-opus-4.5", "", "Claude Max", "claude", "direct: Claude Code on its own subscription", 200, 2310),
+		route(16*sec, "group/cheap", "cheap", "DeepSeek API", "deepseek", "pace: most allowance per hour", 200, 920),
+		route(31*sec, "group/coding", "coding", "GLM Coding Plan", "zhipu", "session sticky (prompt cache)", 200, 1460),
+		route(48*sec, "kimi-k2-thinking", "long-context", "Claude Max", "claude", "Kimi Code resting (weekly limit) → next member", 200, 2980),
+		route(62*sec, "group/vision", "vision", "ChatGPT Pro", "openai", "order: first member", 200, 1630),
+		route(75*sec, "group/cheap", "cheap", "MiniMax Token Plan", "minimax", "pace: DeepSeek balance reserve", 200, 1180),
+		route(93*sec, "gpt-5.1-codex", "", "ChatGPT Pro", "openai", "direct", 429, 210),
+		route(94*sec, "gpt-5.1-codex", "coding", "GLM Coding Plan", "zhipu", "429 before content → failover", 200, 1720),
+		route(130*sec, "group/coding", "coding", "ChatGPT Pro", "openai", "smart", 200, 1590),
+	}
+
+	w.Programs = []Program{
+		{ID: "claude", Name: "Claude Code", Icon: "claudecode", Device: "Studio Mac", Version: "2.0.41", Latest: "2.0.43", Installed: true, ACP: "adapter", Wiring: "direct", Model: "claude-opus-4.5", Install: "npm i -g @anthropic-ai/claude-code"},
+		{ID: "codex", Name: "Codex", Icon: "codex", Device: "Studio Mac", Version: "0.63.0", Latest: "0.63.0", Installed: true, ACP: "adapter", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @openai/codex"},
+		{ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity", Device: "Studio Mac", Version: "1.4.2", Latest: "1.4.2", Installed: true, ACP: "native", Wiring: "direct", Model: "gemini-3-pro", Install: "brew install google/tap/agy"},
+		{ID: "opencode", Name: "OpenCode", Icon: "opencode", Device: "build-server", Version: "1.0.92", Latest: "1.0.98", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/cheap", Install: "npm i -g opencode-ai"},
+		{ID: "kimi", Name: "Kimi CLI", Icon: "kimi", Device: "Studio Mac", Version: "0.58", Latest: "0.58", Installed: true, ACP: "native", Wiring: "direct", Model: "kimi-k2-thinking", Install: "uv tool install kimi-cli"},
+		{ID: "qwen", Name: "Qwen Code", Icon: "qwen", Device: "Studio Mac", Installed: false, ACP: "native", Wiring: "unwired", Install: "npm i -g @qwen-code/qwen-code"},
+		{ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Device: "Studio Mac", Installed: false, ACP: "native", Wiring: "unwired", Install: "npm i -g @github/copilot"},
+		{ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli", Device: "Studio Mac", Version: "0.17.1", Latest: "0.18.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @google/gemini-cli"},
+	}
+
+	w.Defaults = map[string]AgentDefault{
+		"claude":      {Model: "claude-opus-4.5", Mode: "acceptEdits", Effort: "high"},
+		"codex":       {Model: "gpt-6.2-sol", Mode: "auto", Effort: "medium"},
+		"antigravity": {Model: "gemini-3-pro", Mode: "default"},
+		"opencode":    {Model: "group/cheap", Device: "build-server"},
+		"kimi":        {Model: "kimi-k2-thinking"},
+	}
+	for i := range w.Programs {
+		p := &w.Programs[i]
+		if d, ok := w.Defaults[p.ID]; ok && p.Installed {
+			p.Model = d.Model
+		}
+		if p.Installed {
+			p.Wiring = "gateway"
+		}
+	}
+	w.Models = modelList([]string{"claude-opus-4.5", "claude-sonnet-4.5", "claude-haiku-4.5", "gpt-6.2-sol", "gpt-5.1-codex", "gpt-5.1",
+		"gemini-3-pro", "glm-4.6", "kimi-k2-thinking", "MiniMax-M2", "deepseek-v3.2", "qwen3-coder:30b", "hunyuan-t1"}, w.Groups)
+
+	w.Devices = []Device{
+		{ID: "studio", Name: "Studio Mac", Kind: "hub", OS: "macOS 27.2", Online: true, Agentd: "0.3.0", Load: 0.46, Agents: 8, Address: "studio.local", This: true, LastSeen: now},
+		{ID: "build", Name: "build-server", Kind: "ssh", OS: "Ubuntu 26.04", Online: true, Agentd: "0.3.0", Load: 0.21, Agents: 2, Address: "build.tail1234.ts.net", LastSeen: ago(5 * time.Second)},
+		{ID: "gpu", Name: "gpu-workstation", Kind: "node", OS: "Windows 11", Online: false, Agentd: "0.2.9", Address: "relay", LastSeen: ago(3 * time.Hour)},
+		{ID: "iphone", Name: "iPhone", Kind: "phone", OS: "iOS 27.2", Online: true, LastSeen: ago(30 * time.Second), Perm: "approve", Route: "relay"},
+		{ID: "laptop", Name: "MacBook Air", Kind: "desktop", OS: "macOS 27.2", Online: false, LastSeen: ago(26 * time.Hour), Perm: "full", Route: "lan"},
+	}
+
+	w.Library = []LibraryItem{
+		{ID: "l-style", Kind: "instructions", Name: "House style", Description: "Go and TypeScript conventions, commit messages, review checklist.", Targets: []string{"claude", "codex", "antigravity", "opencode"}, Updated: ago(26 * time.Hour)},
+		{ID: "l-paddock", Kind: "instructions", Name: "Team etiquette", Description: "How to use the paddock tools: report, share, ask before large refactors.", Targets: []string{"claude", "codex", "antigravity", "opencode", "kimi"}, Updated: ago(3 * time.Hour)},
+		{ID: "l-github", Kind: "mcp", Name: "github", Description: "GitHub MCP server: issues, PRs, checks.", Targets: []string{"claude", "codex", "opencode"}, Updated: ago(4 * 24 * time.Hour)},
+		{ID: "l-pg", Kind: "mcp", Name: "postgres (read-only)", Description: "Staging database, read-only role.", Targets: []string{"claude", "codex"}, Updated: ago(9 * 24 * time.Hour)},
+		{ID: "l-notes", Kind: "skill", Name: "release-notes", Description: "Writes release notes from merged branches.", Targets: []string{"claude", "kimi"}, Updated: ago(2 * 24 * time.Hour)},
+		{ID: "l-sec", Kind: "subagent", Name: "security-reviewer", Description: "Reviews auth and crypto changes; never edits.", Targets: []string{"claude", "opencode"}, Updated: ago(30 * time.Hour)},
+	}
+
+	w.Deliverables = []Deliverable{
+		{ID: "d-shot", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in with passkey (screenshot)", Kind: "image", Path: "screenshots/signin.png", Mime: "image/png", Version: 2, Created: ago(11 * m)},
+		{ID: "d-proto", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in prototype", Kind: "html", Path: "prototype/signin.html", Mime: "text/html", Version: 1, Created: ago(10 * m)},
+		{ID: "d-threat", TaskID: "t-passkey", SessionID: "a-review", Agent: "Security review", Icon: "opencode", Title: "Passkey threat model", Kind: "pdf", Path: "docs/threat-model.pdf", Mime: "application/pdf", Version: 1, Created: ago(25 * m)},
+		{ID: "d-notes", TaskID: "t-passkey", SessionID: "a-lead", Agent: "Lead", Icon: "claudecode", Title: "Design notes", Kind: "markdown", Path: "docs/passkey-design.md", Mime: "text/markdown", Version: 3, Created: ago(18 * m)},
+		{ID: "d-diff", TaskID: "t-passkey", SessionID: "a-backend", Agent: "Backend", Icon: "codex", Title: "passkey.go changes", Kind: "diff", Path: "internal/auth/passkey.go", Mime: "text/x-diff", Version: 1, Created: ago(2 * m)},
+		{ID: "d-code", TaskID: "t-flaky", SessionID: "a-flaky", Agent: "Lead", Icon: "codex", Title: "poll.go (fixed)", Kind: "code", Path: "internal/pool/poll.go", Mime: "text/x-go", Version: 1, Created: ago(2 * time.Hour)},
+		{ID: "d-pricing", TaskID: "t-pricing", SessionID: "a-pv-agy", Agent: "Variant B", Icon: "antigravity", Title: "Pricing variant B", Kind: "image", Path: "screenshots/pricing-b.png", Mime: "image/png", Version: 1, Created: ago(9 * m)},
+	}
+	for i := range w.Deliverables {
+		w.Deliverables[i].Size = int64(len(mockFile(w.Deliverables[i].ID)))
+	}
+
+	for _, a := range w.Agents {
+		s.sessions[a.ID] = s.buildSession(a, now, passkeyDiff)
+	}
+	return s
+}
+
+func stdOptions() []ApprovalOption {
+	return []ApprovalOption{
+		{ID: "allow", Name: "Allow", Kind: "allow_once"},
+		{ID: "always", Name: "Always allow", Kind: "allow_always"},
+		{ID: "reject", Name: "Deny", Kind: "reject_once"},
+	}
+}
+
+// buildSession makes a believable conversation for an agent.
+func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *SessionDetail {
+	w := &s.ws
+	d := &SessionDetail{Agent: a, Models: []ModelOption{{Value: a.Model, Name: a.Model}}}
+	for _, t := range w.Tasks {
+		if t.ID == a.TaskID {
+			d.Task = t
+		}
+	}
+	for _, o := range w.Agents {
+		if o.TaskID == a.TaskID {
+			d.Team = append(d.Team, o)
+		}
+	}
+	at := func(min float64) time.Time {
+		return now.Add(-time.Duration(min * float64(time.Minute))).UTC().Truncate(time.Second)
+	}
+	n := 0
+	add := func(it Item) {
+		n++
+		it.ID = fmt.Sprintf("%s-%d", a.ID, n)
+		d.Items = append(d.Items, it)
+	}
+	d.Commands = []Command{{Name: "compact", Description: "Summarize the conversation to free context"}, {Name: "review", Description: "Review the current diff"},
+		{Name: "btw", Description: "Side question without derailing the task"}, {Name: "model", Description: "Switch model"}}
+	switch a.ID {
+	case "a-lead":
+		d.Models = []ModelOption{{Value: "claude-opus-4.5", Name: "Claude Opus 4.5"}, {Value: "claude-sonnet-4.5", Name: "Claude Sonnet 4.5"}, {Value: "group/coding", Name: "group/coding (pool)"}}
+		add(Item{Kind: "user", Time: at(52), Text: "Add passkey sign-in next to the password form on /signin. Keep the password path working. Design attached.",
+			Images: []Attachment{{Hash: "mock-design", Mime: "image/png", URL: "att:mock-design"}}})
+		add(Item{Kind: "thought", Time: at(51.8), Duration: 14, Text: "The user wants WebAuthn discoverable credentials. The backend lives in internal/auth (Go), the web client in web/src/routes/signin. " +
+			"I should map the current auth flow first, then split: backend handlers to Codex, the form to Antigravity (it did the design system), and ask OpenCode on the build server for a security pass."})
+		add(Item{Kind: "tool", Time: at(51), Tool: &ToolCall{ID: "tc1", Title: "Read docs/auth.md", Kind: "read", Status: "completed", Locations: []string{"docs/auth.md"}, Output: "312 lines"}})
+		add(Item{Kind: "subagent", Time: at(47), Sub: &SubAgentRef{SessionID: "a-explore", Name: "Explore", Task: "Map the sign-in flow: routes, handlers, session cookies, tests", Status: StatusDone, Duration: 371, Tools: 23,
+			Summary: "Sign-in goes web/src/routes/signin → POST /auth/login (internal/auth/handlers.go) → sessions.Create. 14 files touched by auth; no WebAuthn code yet. Tests in internal/auth/*_test.go use an in-memory store."}})
+		add(Item{Kind: "agent", Time: at(42), Text: "Here's the plan. I'll split it across the team:\n\n1. **Backend (Codex)** – `BeginLogin` / `FinishLogin` with discoverable credentials, a credential table, and handlers at `/auth/passkey/*`.\n2. **Frontend (Antigravity)** – a \"Sign in with a passkey\" button on `/signin`, falling back to the password form.\n3. **Security review (OpenCode on build-server)** – replay protection, challenge expiry, origin checks.\n\nI'll review each piece and run the tests before asking you to merge."})
+		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc2", Title: "paddock · delegate → Backend (Codex, gpt-5.1-codex)", Kind: "other", Status: "completed", Input: "task: BeginLogin/FinishLogin + handlers, contract docs/auth.md §4"}})
+		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc3", Title: "paddock · delegate → Frontend (Antigravity, gemini-3-pro)", Kind: "other", Status: "completed", Input: "task: passkey button on /signin with fallback"}})
+		add(Item{Kind: "deliverable", Time: at(18), Deliverable: "d-notes", Text: "Design notes v3"})
+		add(Item{Kind: "tool", Time: at(12), Tool: &ToolCall{ID: "tc4", Title: "Search \"challenge\" in internal/auth", Kind: "search", Status: "completed", Output: "internal/auth/passkey.go:21\ninternal/auth/passkey_test.go:14\ninternal/auth/handlers.go:88"}})
+		add(Item{Kind: "subagent", Time: at(9), Sub: &SubAgentRef{SessionID: "a-tests", Name: "Test runner", Task: "Run go test ./internal/auth/... and report failures", Status: StatusRunning, Duration: 520, Tools: 4}})
+		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot", Text: "Frontend shared a screenshot"})
+		add(Item{Kind: "agent", Time: at(1), Text: "Backend's handlers look right. One issue: `FinishLogin` doesn't check that the challenge hasn't expired before verifying. I've asked Codex to add the check; it's waiting for your approval to edit `passkey.go`."})
+		d.Plan = []PlanEntry{{Content: "Map the current sign-in flow", Status: "completed"}, {Content: "Delegate backend and frontend", Status: "completed"},
+			{Content: "Review WebAuthn handlers", Status: "in_progress"}, {Content: "Run the auth test suite", Status: "in_progress"}, {Content: "Security review sign-off", Status: "pending"}, {Content: "Merge into main", Status: "pending"}}
+		d.Files = []ChangedFile{{Path: "docs/passkey-design.md", Added: 64, Removed: 0, Status: "added"}, {Path: "internal/auth/passkey.go", Added: 112, Removed: 4, Status: "modified"},
+			{Path: "internal/auth/handlers.go", Added: 38, Removed: 2, Status: "modified"}, {Path: "web/src/routes/signin/+page.svelte", Added: 57, Removed: 9, Status: "modified"}, {Path: "web/src/lib/passkey.ts", Added: 81, Removed: 0, Status: "added"}}
+		d.Checkpoints = []Checkpoint{{N: 1, Time: at(50), Message: "before turn 1"}, {N: 2, Time: at(42), Message: "plan written"}, {N: 3, Time: at(18), Message: "design notes v3"}, {N: 4, Time: at(2), Message: "after review"}}
+		d.Busy = true
+	case "a-backend":
+		add(Item{Kind: "user", Time: at(41), Text: "From Lead: add BeginLogin/FinishLogin in internal/auth with discoverable credentials. Contract in docs/auth.md §4."})
+		add(Item{Kind: "thought", Time: at(40.5), Duration: 9, Text: "Need a relying party config, a credentials table, and two handlers. Reuse sessions.Create after FinishLogin."})
+		add(Item{Kind: "tool", Time: at(33), Tool: &ToolCall{ID: "b1", Title: "Edit internal/auth/handlers.go", Kind: "edit", Status: "completed", Locations: []string{"internal/auth/handlers.go"},
+			Diff: "--- a/internal/auth/handlers.go\n+++ b/internal/auth/handlers.go\n@@ -84,6 +84,10 @@\n \tmux.HandleFunc(\"POST /auth/login\", h.login)\n+\tmux.HandleFunc(\"POST /auth/passkey/begin\", h.passkeyBegin)\n+\tmux.HandleFunc(\"POST /auth/passkey/finish\", h.passkeyFinish)\n \tmux.HandleFunc(\"POST /auth/logout\", h.logout)\n"}})
+		add(Item{Kind: "tool", Time: at(14), Tool: &ToolCall{ID: "b2", Title: "go test ./internal/auth/...", Kind: "execute", Status: "completed", Input: "go test ./internal/auth/...", Output: "ok  \tcatvinci/web/internal/auth\t0.412s"}})
+		add(Item{Kind: "agent", Time: at(6), Text: "Handlers and the credential store are in. Lead asked for an expiry check in FinishLogin; editing passkey.go now."})
+		add(Item{Kind: "permission", Time: at(2), Text: "Edit internal/auth/passkey.go", Approval: "ap-2", Tool: &ToolCall{ID: "b3", Title: "Edit internal/auth/passkey.go", Kind: "edit", Status: "pending", Diff: passkeyDiff}})
+		d.Files = []ChangedFile{{Path: "internal/auth/passkey.go", Added: 112, Removed: 4, Status: "modified"}, {Path: "internal/auth/handlers.go", Added: 38, Removed: 2, Status: "modified"}, {Path: "internal/auth/store.sql", Added: 12, Removed: 0, Status: "added"}}
+		d.Checkpoints = []Checkpoint{{N: 1, Time: at(40), Message: "before turn 1"}, {N: 2, Time: at(14), Message: "handlers"}, {N: 3, Time: at(6), Message: "credential store"}}
+		d.Plan = []PlanEntry{{Content: "Relying party config", Status: "completed"}, {Content: "Credential table", Status: "completed"}, {Content: "Begin/finish handlers", Status: "completed"}, {Content: "Challenge expiry check", Status: "in_progress"}}
+		d.Busy = true
+	case "a-frontend":
+		add(Item{Kind: "user", Time: at(41), Text: "From Lead: passkey button on /signin using the challenge endpoint; fall back to password if the browser has no WebAuthn."})
+		add(Item{Kind: "tool", Time: at(30), Tool: &ToolCall{ID: "f1", Title: "Edit web/src/routes/signin/+page.svelte", Kind: "edit", Status: "completed", Locations: []string{"web/src/routes/signin/+page.svelte"}}})
+		add(Item{Kind: "tool", Time: at(11), Tool: &ToolCall{ID: "f2", Title: "paddock · screenshot http://localhost:5173/signin", Kind: "fetch", Status: "completed"}})
+		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot"})
+		add(Item{Kind: "permission", Time: at(1), Text: "Run npm install", Approval: "ap-1", Tool: &ToolCall{ID: "f3", Title: "npm install @simplewebauthn/browser@13", Kind: "execute", Status: "pending", Input: "npm install @simplewebauthn/browser@13"}})
+		d.Files = []ChangedFile{{Path: "web/src/routes/signin/+page.svelte", Added: 57, Removed: 9, Status: "modified"}, {Path: "web/src/lib/passkey.ts", Added: 81, Removed: 0, Status: "added"}}
+		d.Checkpoints = []Checkpoint{{N: 1, Time: at(39), Message: "before turn 1"}, {N: 2, Time: at(11), Message: "form done"}}
+		d.Busy = true
+	default:
+		add(Item{Kind: "user", Time: a.Started, Text: d.Task.Title})
+		if a.Status != StatusQueued {
+			add(Item{Kind: "thought", Time: a.Started.Add(20 * time.Second), Duration: 6, Text: "Reading the relevant code before changing anything."})
+			add(Item{Kind: "tool", Time: a.Started.Add(time.Minute), Tool: &ToolCall{ID: a.ID + "-t", Title: "Read the relevant files", Kind: "read", Status: "completed", Output: "6 files"}})
+			add(Item{Kind: "agent", Time: a.Updated, Text: a.Activity + "."})
+		}
+		if a.Status == StatusError {
+			add(Item{Kind: "error", Time: a.Updated, Text: "Kimi Code: weekly limit reached (resets in 26 h). Paddock queued this agent; switch its model to continue now."})
+		}
+		if a.Status == StatusDone {
+			d.Checkpoints = []Checkpoint{{N: 1, Time: a.Started, Message: "before turn 1"}, {N: 2, Time: a.Updated, Message: "done"}}
+		}
+		d.Busy = a.Status == StatusRunning
+	}
+	return d
+}

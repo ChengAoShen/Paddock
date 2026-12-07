@@ -1,0 +1,234 @@
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+// Distributed nodes (docs/PLAN.md §10): machines that run agents for the
+// Hub, over SSH or dialled in from behind NAT.
+
+// NodeStatus is GET /v1/nodes's item; the first is the Hub itself.
+type NodeStatus struct {
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"` // hub | ssh | dial-in
+	Host        string    `json:"host,omitempty"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Added       time.Time `json:"added,omitzero"`
+	Status      string    `json:"status"` // online | connecting | offline
+	Error       string    `json:"error,omitempty"`
+	Info        *NodeInfo `json:"info,omitempty"`
+	Outdated    bool      `json:"outdated,omitempty"`
+	LastSeen    time.Time `json:"last_seen,omitzero"`
+}
+
+// NodeInfo is what a node reports about itself.
+type NodeInfo struct {
+	Hostname string  `json:"hostname"`
+	OS       string  `json:"os"`
+	Arch     string  `json:"arch"`
+	Version  string  `json:"version"`
+	CPUs     int     `json:"cpus"`
+	Load     float64 `json:"load"`
+	Sessions int     `json:"sessions"`
+	Agents   []struct {
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		Installed bool   `json:"installed"`
+		Version   string `json:"version,omitempty"`
+	} `json:"agents"`
+}
+
+// NodeInvite is a one-time code for a node behind NAT to join.
+type NodeInvite struct {
+	Code        string    `json:"code"`
+	Expires     time.Time `json:"expires"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Listen      string    `json:"listen,omitempty"`
+}
+
+// NodeOps are sources that manage the Hub's nodes.
+type NodeOps interface {
+	// AddNode adds an SSH host; an unknown host key returns
+	// *UnknownHostError, to be confirmed with trust set to its fingerprint.
+	AddNode(ctx context.Context, host, name, trust string) error
+	InviteNode(ctx context.Context, name string) (*NodeInvite, error)
+	RemoveNode(ctx context.Context, name string) error
+	ReconnectNode(ctx context.Context, name string) error
+	NodeLogs(ctx context.Context, name string) (string, error)
+}
+
+func (a *Agentd) Nodes(ctx context.Context) ([]NodeStatus, error) {
+	var out []NodeStatus
+	return out, a.do(ctx, http.MethodGet, "/v1/nodes", nil, &out)
+}
+
+// UnknownHostError is an SSH host whose key the Hub has not seen: show the
+// fingerprint, and add again with trust set to it once confirmed.
+type UnknownHostError struct {
+	Host        string `json:"host"`
+	Fingerprint string `json:"fingerprint"`
+	Message     string `json:"error"`
+}
+
+func (e *UnknownHostError) Error() string { return e.Message }
+
+// raw is a request whose status and body the caller reads itself.
+func (a *Agentd) raw(ctx context.Context, method, path string, body any) (int, []byte, error) {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.url(path), rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := httpClient(a.HTTP).Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	return res.StatusCode, b, err
+}
+
+func (l *Live) AddNode(ctx context.Context, host, name, trust string) error {
+	code, b, err := l.agentd.raw(ctx, http.MethodPost, "/v1/nodes", map[string]any{"kind": "ssh", "host": host, "name": name, "trust": trust})
+	if err != nil {
+		return err
+	}
+	if code == http.StatusConflict {
+		var uh UnknownHostError
+		if json.Unmarshal(b, &uh) == nil && uh.Fingerprint != "" {
+			return &uh
+		}
+	}
+	if code >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("agentd: %s", http.StatusText(code))
+	}
+	l.notify(Change{Kind: "workspace"})
+	return nil
+}
+
+func (l *Live) InviteNode(ctx context.Context, name string) (*NodeInvite, error) {
+	var out NodeInvite
+	return &out, l.agentd.do(ctx, http.MethodPost, "/v1/nodes/invite", map[string]any{"name": name}, &out)
+}
+
+func (l *Live) RemoveNode(ctx context.Context, name string) error {
+	err := l.agentd.do(ctx, http.MethodDelete, "/v1/nodes/"+url.PathEscape(name)+"?stop=1", nil, nil)
+	l.notify(Change{Kind: "workspace"})
+	return err
+}
+
+func (l *Live) ReconnectNode(ctx context.Context, name string) error {
+	return l.agentd.do(ctx, http.MethodPost, "/v1/nodes/"+url.PathEscape(name)+"/reconnect", struct{}{}, nil)
+}
+
+func (l *Live) NodeLogs(ctx context.Context, name string) (string, error) {
+	code, b, err := l.agentd.raw(ctx, http.MethodGet, "/v1/nodes/"+url.PathEscape(name)+"/logs?lines=300", nil)
+	if err == nil && code >= 300 {
+		err = fmt.Errorf("agentd: %s", bytes.TrimSpace(b))
+	}
+	return string(b), err
+}
+
+// nodeDevices turns the Hub's nodes into devices.
+func nodeDevices(ns []NodeStatus) []Device {
+	var out []Device
+	for _, n := range ns {
+		d := Device{ID: "node:" + n.Name, Name: n.Name, Kind: n.Kind, Online: n.Status == "online", Address: n.Host,
+			LastSeen: n.LastSeen, This: n.Kind == "hub"}
+		if n.Kind == "dial-in" {
+			d.Kind = "node"
+		}
+		if n.Info != nil {
+			d.OS = n.Info.OS + "/" + n.Info.Arch
+			d.Agentd = n.Info.Version
+			d.Agents = n.Info.Sessions
+			if n.Info.CPUs > 0 {
+				d.Load = n.Info.Load / float64(n.Info.CPUs)
+			}
+			for _, a := range n.Info.Agents {
+				if a.Installed {
+					d.Programs = append(d.Programs, a.ID)
+				}
+			}
+		}
+		if n.Status == "connecting" {
+			d.Status = "connecting"
+		}
+		d.Error = n.Error
+		d.Outdated = n.Outdated
+		out = append(out, d)
+	}
+	return out
+}
+
+func (m *Mock) AddNode(ctx context.Context, host, name, trust string) error {
+	if name == "" {
+		name = host
+	}
+	m.mu.Lock()
+	m.st.ws.Devices = append(m.st.ws.Devices, Device{ID: "node:" + name, Name: name, Kind: "ssh", OS: "linux/amd64", Address: host, Status: "connecting"})
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+	return nil
+}
+
+func (m *Mock) InviteNode(ctx context.Context, name string) (*NodeInvite, error) {
+	return &NodeInvite{Code: "7Q4K-M2XD-9PRT-LC6H-W3NB-F8ZA", Expires: time.Now().Add(10 * time.Minute), Listen: "studio.local:3537"}, nil
+}
+
+func (m *Mock) RemoveNode(ctx context.Context, name string) error {
+	m.mu.Lock()
+	var keep []Device
+	for _, d := range m.st.ws.Devices {
+		if d.Name != name || d.Perm != "" {
+			keep = append(keep, d)
+		}
+	}
+	m.st.ws.Devices = keep
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+	return nil
+}
+
+func (m *Mock) ReconnectNode(ctx context.Context, name string) error { return nil }
+
+func (m *Mock) NodeLogs(ctx context.Context, name string) (string, error) {
+	return "12:01:04 agentd: node mode, hub uplink 127.0.0.1:41873\n12:01:05 agentd: 3 agents installed (claude, codex, opencode)\n", nil
+}
+
+var (
+	_ NodeOps = (*Live)(nil)
+	_ NodeOps = (*Mock)(nil)
+)
+
+// nodeName is the node a member runs on: empty for the Hub itself.
+func nodeName(device string) string {
+	if device == hostname() {
+		return ""
+	}
+	return device
+}

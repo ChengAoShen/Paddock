@@ -1,0 +1,332 @@
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// The team layer on the live source: agentd's teams, trees, bus messages
+// and deliverables (docs/PLAN.md §9) become the board's tasks, agents,
+// sub-agents, team messages and deliverables.
+
+type teamLayer struct {
+	teams    []TeamStatus
+	trees    map[string][]*TeamNode
+	messages map[string][]BusMessage
+	dlv      []TeamDeliverable
+	err      error
+}
+
+func (l *Live) readTeams(ctx context.Context) teamLayer {
+	tl := teamLayer{trees: map[string][]*TeamNode{}, messages: map[string][]BusMessage{}}
+	tl.teams, tl.err = l.agentd.Teams(ctx)
+	if tl.err != nil {
+		return tl
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for i, t := range tl.teams {
+		if i >= 24 {
+			break // the board shows the recent ones; older stay in the store
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tree, _ := l.agentd.TeamTree(ctx, t.ID)
+			msgs, _ := l.agentd.TeamMessages(ctx, t.ID)
+			mu.Lock()
+			tl.trees[t.ID], tl.messages[t.ID] = tree, msgs
+			mu.Unlock()
+		}()
+	}
+	wg.Add(1)
+	go func() { defer wg.Done(); tl.dlv, _ = l.agentd.Deliverables(ctx) }()
+	wg.Wait()
+	return tl
+}
+
+func teamTaskStatus(state string) Status {
+	switch state {
+	case "working":
+		return StatusRunning
+	case "waiting":
+		return StatusWaiting
+	case "attention":
+		return StatusError
+	case "done":
+		return StatusDone
+	}
+	return StatusIdle
+}
+
+var templateFromTeam = map[string]string{"single": "solo", "lead_workers": "lead-workers", "versions": "variants"}
+var templateToTeam = map[string]string{"solo": "single", "lead-workers": "lead_workers", "variants": "versions"}
+
+// applyTeams replaces the one-task-per-session view of team members with
+// their teams, and adds sub-agents, messages and deliverables.
+func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, programs map[string]AgentdAgent) {
+	meta := map[string]AgentdMeta{}
+	for _, s := range sessions {
+		meta[s.ID] = s
+	}
+	members := map[string]bool{}
+	for _, t := range tl.teams {
+		for _, m := range t.Members {
+			members[m.ID] = true
+		}
+	}
+	var tasks []Task
+	for _, t := range w.Tasks {
+		if !members[t.ID] {
+			tasks = append(tasks, t)
+		}
+	}
+	var agents []Agent
+	for _, a := range w.Agents {
+		if !members[a.ID] {
+			agents = append(agents, a)
+		}
+	}
+	icon := func(agent string) string {
+		if p, ok := programs[agent]; ok && p.Icon != "" {
+			return p.Icon
+		}
+		return IconFor(agent)
+	}
+	progName := func(agent string) string { return nonEmpty(programs[agent].Name, agent) }
+	names := map[string]string{} // session → name, for deliverables
+
+	var teamTasks []Task
+	for _, t := range tl.teams {
+		title := nonEmpty(t.Name, t.ID)
+		pid := ""
+		if t.TaskInfo != nil {
+			title = nonEmpty(t.TaskInfo.Title, title)
+		}
+		inTeam := map[string]bool{}
+		for _, m := range t.Members {
+			inTeam[m.ID] = true
+		}
+		for _, m := range t.Members {
+			sm := meta[m.ID]
+			repo := nonEmpty(m.Repo, sm.Repo, m.Dir, sm.Dir)
+			if pid == "" && repo != "" {
+				pid = "p:" + repo
+				found := false
+				for _, p := range w.Projects {
+					found = found || p.ID == pid
+				}
+				if !found {
+					w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: m.Branch})
+				}
+			}
+			st := mapStatus(nonEmpty(m.Live, m.Status))
+			if m.Approvals > 0 {
+				st = StatusWaiting
+			}
+			role := Role(nonEmpty(m.Role, "worker"))
+			if m.ID == t.Lead {
+				role = RoleLead
+			}
+			if strings.HasPrefix(string(role), "version") {
+				role = RoleWorker
+			}
+			parent := ""
+			if inTeam[m.Parent] {
+				parent = m.Parent
+			}
+			activity := m.Title
+			switch st {
+			case StatusWaiting:
+				activity = "Waiting for your approval"
+			case StatusError:
+				activity = nonEmpty(sm.Error, activity)
+			}
+			if sm.Offline {
+				activity = "Node " + sm.Node + " is offline"
+			}
+			name := nonEmpty(m.Name, string(role))
+			names[m.ID] = name
+			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role,
+				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
+				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: nonEmpty(m.Device, sm.Node, hostname()),
+				Offline: sm.Offline, Effort: sm.Effort, Direct: sm.Direct, Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
+				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, Started: m.Created, Updated: m.Updated})
+		}
+		// Sub-agents come from the tree.
+		var walk func(parent string, ns []*TeamNode)
+		walk = func(parent string, ns []*TeamNode) {
+			for _, n := range ns {
+				if n.Kind == "subagent" && !inTeam[n.Session] {
+					inTeam[n.Session] = true
+					agents = append(agents, Agent{ID: n.Session, TaskID: t.ID, ParentID: parent, Name: nonEmpty(n.Name, n.Title, "Sub-agent"),
+						Role: RoleSubagent, Program: n.Agent, ProgramName: progName(n.Agent), Icon: icon(n.Agent), Model: n.Model,
+						Status: mapSubStatus(n.Status), Activity: nonEmpty(n.Summary, n.Title, n.Report), Device: hostname(),
+						Started: t.Created, Updated: t.Updated})
+				}
+				walk(n.Session, n.Children)
+			}
+		}
+		walk("", tl.trees[t.ID])
+
+		task := Task{ID: t.ID, ProjectID: pid, Title: title, Status: teamTaskStatus(t.State), Template: nonEmpty(templateFromTeam[t.Template], t.Template),
+			Lead: t.Lead, Created: t.Created, Updated: t.Updated}
+		if t.TaskInfo != nil {
+			task.Branch = t.TaskInfo.Branch
+		}
+		task.Progress = progressOf(task.Status)
+		teamTasks = append(teamTasks, task)
+
+		for _, m := range tl.messages[t.ID] {
+			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: m.Text, Time: m.Created})
+		}
+	}
+	w.Tasks = append(teamTasks, tasks...)
+	w.Agents = agents
+
+	agentByID := map[string]Agent{}
+	for _, a := range agents {
+		agentByID[a.ID] = a
+	}
+	for _, d := range tl.dlv {
+		a := agentByID[d.Session]
+		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: nonEmpty(names[d.Session], a.Name, "Agent"),
+			Icon: a.Icon, Title: nonEmpty(d.Title, filepath.Base(d.Path), d.URL), Kind: deliverableKind(d.Kind), Path: nonEmpty(d.Path, d.URL),
+			Version: d.Latest, Created: d.Updated}
+		for _, v := range d.Versions {
+			if v.N == d.Latest {
+				dl.Mime, dl.Size = v.Mime, v.Size
+			}
+		}
+		if d.Kind == "url" {
+			dl.Path = d.URL
+		}
+		w.Deliverables = append(w.Deliverables, dl)
+	}
+}
+
+func mapSubStatus(s string) Status {
+	switch s {
+	case "completed", "done", "finished":
+		return StatusDone
+	case "failed":
+		return StatusError
+	case "", "in_progress", "pending":
+		return StatusRunning
+	}
+	return mapStatus(s)
+}
+
+func deliverableKind(k string) string {
+	switch k {
+	case "image", "pdf", "html", "markdown", "diff", "url":
+		return k
+	}
+	return "code"
+}
+
+// createTeam starts a task as an agentd team.
+func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
+	tmpl := templateToTeam[t.Template]
+	if tmpl == "" {
+		tmpl = "lead_workers"
+	}
+	if len(t.Members) == 1 {
+		tmpl = "single"
+	}
+	spec := func(m Member) TeamMemberSpec {
+		s := TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: m.Mode, Device: nodeName(m.Device)}
+		if s.Mode == "" && t.Permission == "auto-edit" && m.Program == "claude" {
+			s.Mode = "acceptEdits"
+		}
+		return s
+	}
+	yes := true
+	req := TeamCreate{Title: t.Title, Description: t.Prompt, Dir: t.ProjectPath, Template: tmpl, Lead: spec(t.Members[0]),
+		Worktree: &yes, AutoApprove: t.Permission == "full-auto"}
+	for _, m := range t.Members[1:] {
+		req.Workers = append(req.Workers, spec(m))
+	}
+	for _, m := range t.Members {
+		if m.Model != "" && !strings.HasPrefix(m.Model, "default") {
+			req.Gateway = true
+		}
+	}
+	if req.Title == "" {
+		req.Title = firstLine(t.Prompt, 60)
+	}
+	ts, err := l.agentd.CreateTeam(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	l.notify(Change{Kind: "workspace"})
+	return &Task{ID: ts.ID, Title: req.Title, Status: StatusStarting, Template: t.Template, Lead: ts.Lead, Created: ts.Created, Updated: ts.Updated}, nil
+}
+
+// ── Conversation operations (TeamOps) ──────────────────────
+
+func (l *Live) Fork(ctx context.Context, id string, in ForkInput) (string, error) {
+	r, err := l.agentd.Op(ctx, id, "fork", map[string]any{"agent": in.Agent, "model": in.Model, "prompt": in.Prompt, "name": in.Name})
+	l.notify(Change{Kind: "workspace"})
+	return r.Session, err
+}
+
+func (l *Live) Handoff(ctx context.Context, id string, in HandoffInput) (string, error) {
+	r, err := l.agentd.Op(ctx, id, "handoff", map[string]any{"agent": in.Agent, "model": in.Model, "how": in.How, "note": in.Note})
+	l.notify(Change{Kind: "workspace"})
+	return r.Session, err
+}
+
+// Rewind undoes the last turn: back to before the latest user message.
+func (l *Live) Rewind(ctx context.Context, id string) error {
+	msgs, err := l.agentd.SessionMessages(ctx, id)
+	if err != nil {
+		return err
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			_, err := l.agentd.Op(ctx, id, "rewind", map[string]any{"message": msgs[i].ID})
+			l.dropConv(id)
+			return err
+		}
+	}
+	return errors.New("nothing to undo")
+}
+
+func (l *Live) Merge(ctx context.Context, taskID string, sessions []string) (string, error) {
+	r, err := l.agentd.Merge(ctx, taskID, sessions, "")
+	return r.Session, err
+}
+
+func (l *Live) SendTeam(ctx context.Context, taskID, to, text string) error {
+	err := l.agentd.SendTeam(ctx, taskID, to, text)
+	if err == nil {
+		l.notify(Change{Kind: "workspace"})
+	}
+	return err
+}
+
+func (l *Live) StopTask(ctx context.Context, taskID string) error {
+	if err := l.agentd.StopTeam(ctx, taskID); err != nil {
+		// A solo task is a session.
+		if err2 := l.agentd.Control(ctx, taskID, "stop"); err2 != nil {
+			return fmt.Errorf("%v; %v", err, err2)
+		}
+	}
+	return nil
+}
+
+// dropConv forgets a folded conversation, so the next read replays it.
+func (l *Live) dropConv(id string) {
+	l.mu.Lock()
+	if c, ok := l.convs[id]; ok {
+		c.cancel()
+		delete(l.convs, id)
+	}
+	l.mu.Unlock()
+}

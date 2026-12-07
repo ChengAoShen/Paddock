@@ -1,0 +1,228 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultGateway is where the gateway listens.
+const DefaultGateway = "http://127.0.0.1:3535"
+
+// GatewayStatus mirrors GET /paddock/status (internal/gateway.Status).
+type GatewayStatus struct {
+	Providers []GatewayProvider       `json:"providers"`
+	Groups    []Group                 `json:"groups"`
+	Models    map[string]GatewayModel `json:"models,omitempty"`
+	CostUSD   float64                 `json:"cost_usd"`
+	CostCNY   float64                 `json:"cost_cny"`
+	CNYPerUSD float64                 `json:"cny_per_usd"`
+	Masking   *GatewayMasking         `json:"masking,omitempty"`
+}
+
+// GatewayProvider is one provider of the gateway.
+type GatewayProvider struct {
+	ID       string           `json:"id"`
+	Kind     string           `json:"kind"`
+	Strategy string           `json:"strategy,omitempty"`
+	Accounts []GatewayAccount `json:"accounts"`
+}
+
+// GatewayAccount is one account's state (pool.Snapshot inlined).
+type GatewayAccount struct {
+	ID         string                   `json:"id"`
+	Label      string                   `json:"label"`
+	Plan       string                   `json:"plan,omitempty"`
+	RestUntil  time.Time                `json:"rest_until,omitzero"`
+	RestWhy    string                   `json:"rest_why,omitempty"`
+	Windows    map[string]GatewayWindow `json:"windows,omitempty"`
+	Updated    time.Time                `json:"updated,omitzero"`
+	Requests   int64                    `json:"requests"`
+	TokensIn   int64                    `json:"tokens_in"`
+	TokensOut  int64                    `json:"tokens_out"`
+	CostUSD    float64                  `json:"cost_usd,omitempty"`
+	CostCNY    float64                  `json:"cost_cny,omitempty"`
+	QuotaError string                   `json:"quota_error,omitempty"`
+}
+
+// GatewayWindow is pool.Window.
+type GatewayWindow struct {
+	Kind        string    `json:"kind,omitempty"`
+	UsedPercent float64   `json:"used_percent"`
+	Minutes     int       `json:"window_minutes,omitempty"`
+	ResetAt     time.Time `json:"reset_at,omitzero"`
+	Used        float64   `json:"used,omitempty"`
+	Limit       float64   `json:"limit,omitempty"`
+	Balance     float64   `json:"balance,omitempty"`
+	Currency    string    `json:"currency,omitempty"`
+}
+
+// GatewayModel is one upstream model's use.
+type GatewayModel struct {
+	Requests  int64   `json:"requests"`
+	TokensIn  int64   `json:"tokens_in"`
+	TokensOut int64   `json:"tokens_out"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
+	CostCNY   float64 `json:"cost_cny,omitempty"`
+}
+
+// GatewayMasking is what privacy masking did.
+type GatewayMasking struct {
+	Requests int64            `json:"requests"`
+	Found    map[string]int64 `json:"found"`
+	Restored int64            `json:"restored"`
+}
+
+// Gateway talks to the gateway's status API.
+type Gateway struct {
+	Base string
+	HTTP *http.Client
+}
+
+// Status fetches the gateway's state.
+func (g *Gateway) Status(ctx context.Context) (*GatewayStatus, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(g.Base, "/")+"/paddock/status", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := httpClient(g.HTTP).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("gateway: %s", res.Status)
+	}
+	var s GatewayStatus
+	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&s); err != nil {
+		return nil, fmt.Errorf("gateway: %w", err)
+	}
+	return &s, nil
+}
+
+func httpClient(c *http.Client) *http.Client {
+	if c == nil {
+		return http.DefaultClient
+	}
+	return c
+}
+
+// providerIcons maps gateway provider kinds and preset ids to LobeHub
+// icon keys (internal/providers/presets.go's Icon fields).
+var providerIcons = map[string]string{
+	"codex": "openai", "chatgpt": "openai", "openai": "openai", "gpt": "openai",
+	"opus": "claude", "sonnet": "claude", "haiku": "claude",
+	"copilot": "githubcopilot", "githubcopilot": "githubcopilot",
+	"anthropic": "claude", "claude": "claude",
+	"gemini": "gemini", "google": "gemini", "antigravity": "gemini",
+	"xai": "xai", "grok": "xai", "mistral": "mistral",
+	"zai": "zai", "glm": "zhipu", "zhipu": "zhipu", "bigmodel": "zhipu",
+	"deepseek": "deepseek", "kimi": "kimi", "moonshot": "kimi",
+	"minimax": "minimax", "hunyuan": "hunyuan", "tencent": "hunyuan",
+	"bailian": "bailian", "dashscope": "bailian", "qwen": "bailian",
+	"volcengine": "volcengine", "ark": "volcengine", "doubao": "volcengine",
+	"qianfan": "baiducloud", "baidu": "baiducloud", "stepfun": "stepfun",
+	"mimo": "xiaomimimo", "xiaomi": "xiaomimimo", "huawei": "huaweicloud",
+	"longcat": "longcat", "openrouter": "openrouter", "siliconflow": "siliconcloud",
+	"siliconcloud": "siliconcloud", "modelscope": "modelscope",
+	"ollama": "ollama", "lmstudio": "lmstudio",
+}
+
+// IconFor guesses the icon key of a provider id or kind: the first known
+// name it contains.
+func IconFor(names ...string) string {
+	for _, n := range names {
+		n = strings.ToLower(n)
+		if icon, ok := providerIcons[n]; ok {
+			return icon
+		}
+	}
+	for _, n := range names {
+		n = strings.ToLower(n)
+		for _, k := range iconKeys() {
+			if strings.Contains(n, k) {
+				return providerIcons[k]
+			}
+		}
+	}
+	return ""
+}
+
+// iconKeys are providerIcons' keys, longest first, so a search by
+// substring is deterministic and prefers the most specific name.
+var iconKeys = sync.OnceValue(func() []string {
+	keys := make([]string, 0, len(providerIcons))
+	for k := range providerIcons {
+		if len(k) >= 3 {
+			keys = append(keys, k)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+})
+
+// categoryOf sorts a provider into the quota page's filters.
+func categoryOf(id, kind string, a GatewayAccount) string {
+	s := strings.ToLower(id + " " + kind + " " + a.Plan)
+	switch {
+	case strings.Contains(s, "ollama") || strings.Contains(s, "lmstudio") || strings.Contains(s, "local"):
+		return "local"
+	case kind == "codex" || kind == "copilot" || strings.Contains(s, "claude-sub") || strings.Contains(s, "subscription"):
+		return "subscription"
+	case strings.Contains(s, "coding") || strings.Contains(s, "token-plan") || strings.Contains(s, "token_plan") || strings.Contains(s, "plan"):
+		return "coding-plan"
+	}
+	for _, w := range a.Windows {
+		if w.Kind != "" && w.Kind != "balance" {
+			return "coding-plan"
+		}
+	}
+	return "payg"
+}
+
+// Accounts turns the gateway's providers into pool accounts.
+func (s *GatewayStatus) Accounts() []Account {
+	var out []Account
+	for _, p := range s.Providers {
+		for _, a := range p.Accounts {
+			acc := Account{
+				ID: p.ID + "/" + a.ID, Provider: p.ID, Label: a.Label, Plan: a.Plan,
+				Icon: IconFor(p.ID, p.Kind), Category: categoryOf(p.ID, p.Kind, a),
+				RestUntil: a.RestUntil, RestWhy: a.RestWhy, Requests: a.Requests,
+				TokensIn: a.TokensIn, TokensOut: a.TokensOut, CostUSD: a.CostUSD, CostCNY: a.CostCNY,
+				Error: a.QuotaError,
+			}
+			if acc.Label == "" {
+				acc.Label = a.ID
+			}
+			for _, k := range []string{"5h", "day", "week", "month", "balance"} {
+				for name, w := range a.Windows {
+					kind := w.Kind
+					if kind == "" {
+						kind = name
+					}
+					if kind != k {
+						continue
+					}
+					acc.Windows = append(acc.Windows, QuotaWindow{Kind: kind, UsedPercent: w.UsedPercent, ResetAt: w.ResetAt,
+						Used: w.Used, Limit: w.Limit, Balance: w.Balance, Currency: w.Currency})
+				}
+			}
+			out = append(out, acc)
+		}
+	}
+	return out
+}

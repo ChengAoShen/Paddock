@@ -1,0 +1,507 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+type mockState struct {
+	ws       Workspace
+	sessions map[string]*SessionDetail
+}
+
+// Mock is a sample workspace that moves: agents' activity changes, quotas
+// fill, answers and messages take effect, new tasks start.
+type Mock struct {
+	mu     sync.Mutex
+	st     *mockState
+	subs   map[chan Change]struct{}
+	closed chan struct{}
+	once   sync.Once
+	tick   int
+	// Speed scales the mock's pace; tests set it high.
+	delay time.Duration
+}
+
+// NewMock makes the sample workspace. animate starts its clock.
+func NewMock(animate bool) *Mock {
+	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), delay: 1500 * time.Millisecond}
+	if animate {
+		go m.run()
+	}
+	return m
+}
+
+func (m *Mock) Kind() string { return "mock" }
+
+func (m *Mock) Close() error {
+	m.once.Do(func() { close(m.closed) })
+	return nil
+}
+
+func (m *Mock) notify(c Change) {
+	for s := range m.subs {
+		select {
+		case s <- c:
+		default:
+		}
+	}
+}
+
+func (m *Mock) Changes(ctx context.Context) <-chan Change {
+	ch := make(chan Change, 32)
+	m.mu.Lock()
+	m.subs[ch] = struct{}{}
+	m.mu.Unlock()
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-m.closed:
+		}
+		m.mu.Lock()
+		delete(m.subs, ch)
+		m.mu.Unlock()
+	}()
+	return ch
+}
+
+// clone deep-copies through JSON, so callers never share the state.
+func clone[T any](v *T) *T {
+	b, _ := json.Marshal(v)
+	out := new(T)
+	_ = json.Unmarshal(b, out)
+	return out
+}
+
+func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.st.ws.Updated = time.Now().UTC()
+	return clone(&m.st.ws), nil
+}
+
+func (m *Mock) agentLocked(id string) *Agent {
+	for i := range m.st.ws.Agents {
+		if m.st.ws.Agents[i].ID == id {
+			return &m.st.ws.Agents[i]
+		}
+	}
+	return nil
+}
+
+func (m *Mock) taskLocked(id string) *Task {
+	for i := range m.st.ws.Tasks {
+		if m.st.ws.Tasks[i].ID == id {
+			return &m.st.ws.Tasks[i]
+		}
+	}
+	return nil
+}
+
+// syncSessionLocked refreshes a session's copy of its agent, task and team.
+func (m *Mock) syncSessionLocked(d *SessionDetail) {
+	if a := m.agentLocked(d.Agent.ID); a != nil {
+		d.Agent = *a
+	}
+	if t := m.taskLocked(d.Agent.TaskID); t != nil {
+		d.Task = *t
+	}
+	d.Team = d.Team[:0]
+	for _, o := range m.st.ws.Agents {
+		if o.TaskID == d.Agent.TaskID {
+			d.Team = append(d.Team, o)
+		}
+	}
+}
+
+func (m *Mock) Session(ctx context.Context, id string) (*SessionDetail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.st.sessions[id]
+	if !ok {
+		return nil, fmt.Errorf("no session %s", id)
+	}
+	m.syncSessionLocked(d)
+	return clone(d), nil
+}
+
+func (m *Mock) Diff(ctx context.Context, id string, n int) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.st.sessions[id]
+	if !ok {
+		return "", fmt.Errorf("no session %s", id)
+	}
+	var sb strings.Builder
+	for _, it := range d.Items {
+		if it.Tool != nil && it.Tool.Diff != "" {
+			sb.WriteString(it.Tool.Diff)
+		}
+	}
+	if sb.Len() == 0 {
+		for _, f := range d.Files {
+			fmt.Fprintf(&sb, "--- a/%s\n+++ b/%s\n@@ -1,3 +1,%d @@\n // %s\n+// … %d lines added since checkpoint %d\n", f.Path, f.Path, 3+f.Added, f.Path, f.Added, n)
+		}
+	}
+	return sb.String(), nil
+}
+
+func (m *Mock) addItemLocked(id string, it Item) {
+	d := m.st.sessions[id]
+	if d == nil {
+		return
+	}
+	it.ID = fmt.Sprintf("%s-x%d", id, len(d.Items)+1)
+	if it.Time.IsZero() {
+		it.Time = time.Now().UTC()
+	}
+	d.Items = append(d.Items, it)
+}
+
+func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
+	m.mu.Lock()
+	d, ok := m.st.sessions[id]
+	if !ok {
+		m.mu.Unlock()
+		return fmt.Errorf("no session %s", id)
+	}
+	it := Item{Kind: "user", Text: in.Text}
+	for i, im := range in.Images {
+		it.Images = append(it.Images, Attachment{Mime: im.Mime, URL: "data:" + im.Mime + ";base64," + im.Data, Hash: fmt.Sprintf("pasted-%d", i)})
+	}
+	m.addItemLocked(id, it)
+	d.Busy = true
+	if a := m.agentLocked(id); a != nil {
+		a.Status, a.Activity, a.Turns = StatusRunning, "Reading your message", a.Turns+1
+	}
+	m.notify(Change{Kind: "session", SessionID: id})
+	m.notify(Change{Kind: "workspace"})
+	m.mu.Unlock()
+
+	go func() {
+		select {
+		case <-time.After(m.delay):
+		case <-m.closed:
+			return
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		reply := "Got it. I'll fold that in and report back on the team channel."
+		if len(in.Images) > 0 {
+			reply = fmt.Sprintf("Thanks for the screenshot%s. I can see the layout; adjusting the spacing to match it.", plural(len(in.Images)))
+		}
+		m.addItemLocked(id, Item{Kind: "thought", Text: "The user added context mid-task; adjust without restarting the plan.", Duration: 3})
+		m.addItemLocked(id, Item{Kind: "agent", Text: reply})
+		d.Busy = false
+		if a := m.agentLocked(id); a != nil {
+			a.Activity = "Applying your note"
+		}
+		m.notify(Change{Kind: "session", SessionID: id})
+		m.notify(Change{Kind: "workspace"})
+	}()
+	return nil
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func (m *Mock) Answer(ctx context.Context, approvalID, decision string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := slices.IndexFunc(m.st.ws.Approvals, func(a Approval) bool { return a.ID == approvalID })
+	if i < 0 {
+		return fmt.Errorf("no pending approval %s", approvalID)
+	}
+	ap := m.st.ws.Approvals[i]
+	m.st.ws.Approvals = slices.Delete(m.st.ws.Approvals, i, i+1)
+	allowed := strings.HasPrefix(decision, "allow") || decision == "always"
+	verdict := "denied"
+	if allowed {
+		verdict = "allowed"
+		if decision == "always" || decision == "allow_always" {
+			verdict = "always allowed"
+		}
+	}
+	if d := m.st.sessions[ap.SessionID]; d != nil {
+		for j := range d.Items {
+			if d.Items[j].Approval == approvalID {
+				d.Items[j].Approval = ""
+				d.Items[j].Text += " · " + verdict
+				if d.Items[j].Tool != nil {
+					d.Items[j].Tool.Status = map[bool]string{true: "completed", false: "failed"}[allowed]
+				}
+			}
+		}
+	}
+	if a := m.agentLocked(ap.SessionID); a != nil {
+		pending := slices.ContainsFunc(m.st.ws.Approvals, func(o Approval) bool { return o.SessionID == a.ID })
+		if !pending {
+			a.Status = StatusRunning
+			if allowed {
+				a.Activity = "Continuing: " + ap.Title
+			} else {
+				a.Activity = "Finding another way (denied: " + ap.Title + ")"
+			}
+		}
+	}
+	m.recomputeTasksLocked()
+	m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "session", SessionID: ap.SessionID})
+	return nil
+}
+
+// recomputeTasksLocked derives each task's status from its agents.
+func (m *Mock) recomputeTasksLocked() {
+	for i := range m.st.ws.Tasks {
+		t := &m.st.ws.Tasks[i]
+		if t.Status == StatusDone || t.Status == StatusQueued {
+			continue
+		}
+		st := StatusIdle
+		for _, a := range m.st.ws.Agents {
+			if a.TaskID != t.ID {
+				continue
+			}
+			switch {
+			case a.Status == StatusWaiting:
+				st = StatusWaiting
+			case a.Status == StatusRunning && st != StatusWaiting:
+				st = StatusRunning
+			}
+		}
+		t.Status = st
+	}
+}
+
+func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
+	if strings.TrimSpace(nt.Title) == "" && strings.TrimSpace(nt.Prompt) == "" {
+		return nil, fmt.Errorf("describe the task")
+	}
+	if len(nt.Members) == 0 {
+		return nil, fmt.Errorf("a task needs at least one agent")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC().Truncate(time.Second)
+	id := fmt.Sprintf("t-new%d", len(m.st.ws.Tasks)+1)
+	title := nt.Title
+	if title == "" {
+		title = firstLine(nt.Prompt, 60)
+	}
+	proj := "web"
+	for _, p := range m.st.ws.Projects {
+		if p.Path == nt.ProjectPath || p.ID == nt.ProjectPath {
+			proj = p.ID
+		}
+	}
+	t := Task{ID: id, ProjectID: proj, Title: title, Status: StatusStarting, Branch: "paddock/" + slug(title), Template: nt.Template, Created: now, Updated: now}
+	names := map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI", "opencode": "OpenCode", "kimi": "Kimi CLI", "qwen": "Qwen Code", "gemini": "Gemini CLI"}
+	icons := map[string]string{"claude": "claudecode", "codex": "codex", "antigravity": "antigravity", "opencode": "opencode", "kimi": "kimi", "qwen": "qwen", "gemini": "geminicli"}
+	leadID := ""
+	for i, mem := range nt.Members {
+		aid := fmt.Sprintf("%s-a%d", id, i+1)
+		role := mem.Role
+		if role == "" {
+			role = RoleWorker
+			if i == 0 {
+				role = RoleLead
+			}
+		}
+		parent := ""
+		if i > 0 {
+			parent = leadID
+		} else {
+			leadID = aid
+		}
+		name := map[Role]string{RoleLead: "Lead", RoleWorker: fmt.Sprintf("Worker %d", i), RoleReviewer: "Reviewer"}[role]
+		a := Agent{ID: aid, TaskID: id, ParentID: parent, Name: name, Role: role, Program: mem.Program, ProgramName: nonEmpty(names[mem.Program], mem.Program),
+			Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model, ModelIcon: IconFor(mem.Model), Device: nonEmpty(mem.Device, "Studio Mac"),
+			Status: StatusStarting, Activity: "Starting in a new worktree", Branch: t.Branch, Started: now, Updated: now,
+			Timeline: []Span{{Start: now, Kind: "think", Label: "Start"}}}
+		m.st.ws.Agents = append(m.st.ws.Agents, a)
+		d := &SessionDetail{Agent: a, Task: t, Models: []ModelOption{{Value: a.Model, Name: a.Model}}}
+		text := nt.Prompt
+		if i > 0 {
+			text = fmt.Sprintf("From Lead: you are %s on \"%s\".", strings.ToLower(name), title)
+		}
+		it := Item{ID: aid + "-1", Kind: "user", Time: now, Text: text}
+		if i == 0 {
+			for _, im := range nt.Images {
+				it.Images = append(it.Images, Attachment{Mime: im.Mime, URL: "data:" + im.Mime + ";base64," + im.Data})
+			}
+		}
+		d.Items = []Item{it}
+		d.Busy = true
+		m.st.sessions[aid] = d
+	}
+	t.Lead = leadID
+	m.st.ws.Tasks = append([]Task{t}, m.st.ws.Tasks...)
+	m.notify(Change{Kind: "workspace"})
+	go func() {
+		select {
+		case <-time.After(m.delay):
+		case <-m.closed:
+			return
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for i := range m.st.ws.Agents {
+			a := &m.st.ws.Agents[i]
+			if a.TaskID == id {
+				a.Status, a.Activity = StatusRunning, "Reading the codebase"
+			}
+		}
+		if tt := m.taskLocked(id); tt != nil {
+			tt.Status, tt.Progress = StatusRunning, 0.05
+		}
+		m.addItemLocked(leadID, Item{Kind: "thought", Text: "Start by reading the project layout and the files the task names.", Duration: 4})
+		m.notify(Change{Kind: "workspace"})
+		m.notify(Change{Kind: "session", SessionID: leadID})
+	}()
+	return &t, nil
+}
+
+func firstLine(s string, n int) string {
+	s = strings.TrimSpace(strings.SplitN(s, "\n", 2)[0])
+	if len([]rune(s)) > n {
+		s = string([]rune(s)[:n]) + "…"
+	}
+	return s
+}
+
+func slug(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+			dash = false
+		case !dash && b.Len() > 0:
+			b.WriteByte('-')
+			dash = true
+		}
+		if b.Len() >= 32 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		out = "task"
+	}
+	return out
+}
+
+func (m *Mock) Control(ctx context.Context, id, action string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.agentLocked(id)
+	if a == nil {
+		return fmt.Errorf("no session %s", id)
+	}
+	switch action {
+	case "cancel":
+		a.Status, a.Activity = StatusIdle, "Turn cancelled"
+	case "stop":
+		a.Status, a.Activity = StatusStopped, "Stopped"
+	case "resume":
+		a.Status, a.Activity = StatusRunning, "Resumed"
+	default:
+		return fmt.Errorf("unknown action %q", action)
+	}
+	if d := m.st.sessions[id]; d != nil {
+		d.Busy = a.Status == StatusRunning
+		m.addItemLocked(id, Item{Kind: "notice", Text: a.Activity})
+	}
+	m.recomputeTasksLocked()
+	m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "session", SessionID: id})
+	return nil
+}
+
+func (m *Mock) Restore(ctx context.Context, id string, n int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.st.sessions[id]
+	if d == nil {
+		return fmt.Errorf("no session %s", id)
+	}
+	m.addItemLocked(id, Item{Kind: "checkpoint", Text: fmt.Sprintf("Restored checkpoint %d (backup saved as checkpoint %d)", n, len(d.Checkpoints)+1)})
+	d.Checkpoints = append(d.Checkpoints, Checkpoint{N: len(d.Checkpoints) + 1, Time: time.Now().UTC(), Message: fmt.Sprintf("backup before restoring %d", n)})
+	m.notify(Change{Kind: "session", SessionID: id})
+	return nil
+}
+
+func (m *Mock) File(ctx context.Context, ref string) (string, []byte, error) {
+	id := strings.TrimPrefix(strings.TrimPrefix(ref, "dlv:"), "att:")
+	b := mockFile(id)
+	if b == nil {
+		return "", nil, fmt.Errorf("no file %s", ref)
+	}
+	return mockMime(id), b, nil
+}
+
+// run moves the sample along: activity, quotas, timelines.
+func (m *Mock) run() {
+	t := time.NewTicker(4 * time.Second)
+	defer t.Stop()
+	activities := map[string][]string{
+		"a-lead":      {"Reviewing Backend's WebAuthn handlers", "Reading internal/auth/passkey_test.go", "Checking challenge expiry paths", "Writing review notes for Backend"},
+		"a-tests":     {"go test ./internal/auth/...", "Running 48 tests (31 passed)", "Re-running TestFinishLoginExpired"},
+		"a-pv-claude": {"Comparing the three variants", "Merging B's table with A's FAQ", "Checking contrast in dark mode"},
+	}
+	for {
+		select {
+		case <-m.closed:
+			return
+		case <-t.C:
+		}
+		m.mu.Lock()
+		m.tick++
+		now := time.Now().UTC()
+		for i := range m.st.ws.Agents {
+			a := &m.st.ws.Agents[i]
+			if a.Status != StatusRunning {
+				continue
+			}
+			if acts := activities[a.ID]; len(acts) > 0 {
+				a.Activity = acts[m.tick%len(acts)]
+			}
+			a.TokensIn += 1800
+			a.TokensOut += 140
+			a.Updated = now
+		}
+		for i := range m.st.ws.Accounts {
+			for j := range m.st.ws.Accounts[i].Windows {
+				w := &m.st.ws.Accounts[i].Windows[j]
+				if w.Kind == "5h" && w.UsedPercent < 99 && m.tick%3 == 0 {
+					w.UsedPercent += 0.5
+				}
+			}
+		}
+		for i := range m.st.ws.Tasks {
+			t := &m.st.ws.Tasks[i]
+			if t.Status == StatusRunning && t.Progress < 0.95 {
+				t.Progress += 0.005
+			}
+		}
+		if m.tick%2 == 0 {
+			m.st.ws.RouteLog = append([]RouteEntry{{Time: now, Model: "group/coding", Group: "coding", Account: "ChatGPT Pro", Icon: "openai",
+				Reason: "session sticky (prompt cache)", Status: 200, Latency: 1200 + m.tick%7*90}}, m.st.ws.RouteLog...)
+			if len(m.st.ws.RouteLog) > 40 {
+				m.st.ws.RouteLog = m.st.ws.RouteLog[:40]
+			}
+		}
+		m.notify(Change{Kind: "workspace"})
+		m.mu.Unlock()
+	}
+}

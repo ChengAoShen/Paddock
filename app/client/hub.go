@@ -1,0 +1,39 @@
+package client
+
+import (
+	"context"
+	"net/http"
+	"time"
+)
+
+// HubOptions reach a remote Hub. The Hub serves the same APIs as this
+// machine (the gateway's status and agentd's /v1), so a remote Hub is Live
+// over another transport: the relay's end-to-end encrypted tunnel
+// (internal/relay, internal/secure), an SSH tunnel or a private network.
+type HubOptions struct {
+	// Name is the Hub's name, shown in the sidebar.
+	Name string
+	// Transport carries the requests; addresses are the Hub's own
+	// loopback addresses as the Hub sees them.
+	Transport http.RoundTripper
+	// Gateway and Agentd default to the Hub's loopback addresses.
+	Gateway, Agentd string
+	FileURL         func(ref string) string
+	// Link and Paired: see LiveOptions.
+	Link   func() (route, perm string)
+	Paired func(ctx context.Context) ([]Device, error)
+}
+
+// NewHub makes a source for a remote Hub.
+func NewHub(o HubOptions) *Live {
+	return NewLive(LiveOptions{
+		Gateway: o.Gateway,
+		Agentd:  o.Agentd,
+		HTTP:    &http.Client{Transport: o.Transport, Timeout: 15 * time.Second},
+		FileURL: o.FileURL,
+		Kind:    "hub",
+		Name:    o.Name,
+		Link:    o.Link,
+		Paired:  o.Paired,
+	})
+}

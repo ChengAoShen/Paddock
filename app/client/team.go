@@ -1,0 +1,257 @@
+package client
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+// The team layer's wire types (docs/PLAN.md §9, internal/team/api.go),
+// mirrored rather than imported so a Hub across the relay speaks the same
+// JSON without the client linking the server.
+
+// TeamStatus is GET /v1/teams/{id}: the team and its members.
+type TeamStatus struct {
+	ID           string       `json:"id"`
+	Task         string       `json:"task,omitempty"`
+	Name         string       `json:"name,omitempty"`
+	Template     string       `json:"template"`
+	Lead         string       `json:"lead,omitempty"`
+	Status       string       `json:"status"`
+	Created      time.Time    `json:"created"`
+	Updated      time.Time    `json:"updated"`
+	TaskInfo     *TeamTask    `json:"task_info,omitempty"`
+	State        string       `json:"state"` // working, waiting, attention, done, idle
+	Members      []TeamMember `json:"members"`
+	Messages     int          `json:"messages"`
+	UnreadForYou int          `json:"unread_for_you"`
+	Deliverables int          `json:"deliverables"`
+	Approvals    int          `json:"approvals"`
+}
+
+// TeamTask is the task a team works on.
+type TeamTask struct {
+	ID          string    `json:"id"`
+	Project     string    `json:"project,omitempty"`
+	Title       string    `json:"title"`
+	Description string    `json:"description,omitempty"`
+	Status      string    `json:"status"`
+	Branch      string    `json:"branch,omitempty"`
+	Created     time.Time `json:"created"`
+	Updated     time.Time `json:"updated"`
+}
+
+// TeamMember is a session in a team, with its live state.
+type TeamMember struct {
+	ID         string    `json:"id"`
+	Team       string    `json:"team,omitempty"`
+	Parent     string    `json:"parent,omitempty"`
+	Kind       string    `json:"kind"`
+	Role       string    `json:"role,omitempty"`
+	Name       string    `json:"name,omitempty"`
+	Agent      string    `json:"agent,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	Device     string    `json:"device,omitempty"`
+	Dir        string    `json:"dir,omitempty"`
+	Repo       string    `json:"repo,omitempty"`
+	Worktree   string    `json:"worktree,omitempty"`
+	Branch     string    `json:"branch,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	Status     string    `json:"status,omitempty"`
+	Head       string    `json:"head,omitempty"`
+	ForkedFrom string    `json:"forked_from,omitempty"`
+	Origin     string    `json:"origin,omitempty"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
+	Live       string    `json:"live_status"`
+	Approvals  int       `json:"approvals,omitempty"`
+	Usage      TeamUsage `json:"usage"`
+	Subagents  int       `json:"subagents,omitempty"`
+}
+
+// TeamUsage is a session's context and token use.
+type TeamUsage struct {
+	Used         int64 `json:"used"`
+	Size         int64 `json:"size"`
+	InputTokens  int64 `json:"input_tokens,omitempty"`
+	OutputTokens int64 `json:"output_tokens,omitempty"`
+}
+
+// TeamNode is a node of GET /v1/teams/{id}/tree.
+type TeamNode struct {
+	Session  string      `json:"session"`
+	Kind     string      `json:"kind"` // agent | subagent
+	Role     string      `json:"role,omitempty"`
+	Name     string      `json:"name,omitempty"`
+	Agent    string      `json:"agent,omitempty"`
+	Model    string      `json:"model,omitempty"`
+	Status   string      `json:"status,omitempty"`
+	Title    string      `json:"title,omitempty"`
+	Branch   string      `json:"branch,omitempty"`
+	Origin   string      `json:"origin,omitempty"`
+	Report   string      `json:"report,omitempty"`
+	Summary  string      `json:"summary,omitempty"`
+	Children []*TeamNode `json:"children"`
+}
+
+// BusMessage is a team bus message.
+type BusMessage struct {
+	ID       int64     `json:"id"`
+	Team     string    `json:"team,omitempty"`
+	From     string    `json:"from"`
+	FromName string    `json:"from_name,omitempty"`
+	To       string    `json:"to"`
+	Kind     string    `json:"kind"`
+	Text     string    `json:"text"`
+	Created  time.Time `json:"created"`
+}
+
+// TeamDeliverable is GET /v1/deliverables's item.
+type TeamDeliverable struct {
+	ID        string `json:"id"`
+	Team      string `json:"team,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Path      string `json:"path,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Kind      string `json:"kind"`
+	Published string `json:"published,omitempty"`
+	Latest    int    `json:"latest"`
+	Versions  []struct {
+		N    int    `json:"n"`
+		Hash string `json:"hash,omitempty"`
+		Mime string `json:"mime,omitempty"`
+		Size int64  `json:"size,omitempty"`
+	} `json:"versions,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+}
+
+// TeamMemberSpec names an agent for a team.
+type TeamMemberSpec struct {
+	Agent string `json:"agent"`
+	Model string `json:"model,omitempty"`
+	Mode  string `json:"mode,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Role  string `json:"role,omitempty"`
+	// Device: a node's name, "auto" (by load) or empty for the Hub.
+	Device string `json:"device,omitempty"`
+}
+
+// TeamCreate is POST /v1/teams's body.
+type TeamCreate struct {
+	Title       string           `json:"title"`
+	Description string           `json:"description"`
+	Dir         string           `json:"dir"`
+	Template    string           `json:"template"` // single | lead_workers | versions
+	Lead        TeamMemberSpec   `json:"lead"`
+	Workers     []TeamMemberSpec `json:"workers,omitempty"`
+	Worktree    *bool            `json:"worktree,omitempty"`
+	Gateway     bool             `json:"gateway,omitempty"`
+	AutoApprove bool             `json:"auto_approve,omitempty"`
+}
+
+// OpResult is what a conversation operation returns.
+type OpResult struct {
+	Session  string   `json:"session,omitempty"`
+	Sessions []string `json:"sessions,omitempty"`
+	Branch   string   `json:"branch,omitempty"`
+	Head     string   `json:"head,omitempty"`
+	Restored int      `json:"restored,omitempty"`
+	Mode     string   `json:"mode,omitempty"`
+}
+
+// StoredMessage is a message of GET /v1/sessions/{id}/messages.
+type StoredMessage struct {
+	ID         string    `json:"id"`
+	Parent     string    `json:"parent,omitempty"`
+	Role       string    `json:"role"`
+	Checkpoint int       `json:"checkpoint,omitempty"`
+	Turn       int       `json:"turn,omitempty"`
+	Created    time.Time `json:"created"`
+}
+
+func (a *Agentd) Teams(ctx context.Context) ([]TeamStatus, error) {
+	var out []TeamStatus
+	return out, a.do(ctx, http.MethodGet, "/v1/teams", nil, &out)
+}
+
+func (a *Agentd) TeamTree(ctx context.Context, id string) ([]*TeamNode, error) {
+	var out []*TeamNode
+	return out, a.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(id)+"/tree", nil, &out)
+}
+
+func (a *Agentd) TeamMessages(ctx context.Context, id string) ([]BusMessage, error) {
+	var out []BusMessage
+	return out, a.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(id)+"/messages", nil, &out)
+}
+
+// SendTeam sends the human's message on a team's bus (to the lead when
+// to is empty).
+func (a *Agentd) SendTeam(ctx context.Context, id, to, text string) error {
+	return a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(id)+"/messages", map[string]any{"to": to, "text": text}, nil)
+}
+
+func (a *Agentd) CreateTeam(ctx context.Context, req TeamCreate) (TeamStatus, error) {
+	var out TeamStatus
+	return out, a.do(ctx, http.MethodPost, "/v1/teams", req, &out)
+}
+
+func (a *Agentd) StopTeam(ctx context.Context, id string) error {
+	return a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(id)+"/stop", struct{}{}, nil)
+}
+
+func (a *Agentd) Deliverables(ctx context.Context) ([]TeamDeliverable, error) {
+	var out []TeamDeliverable
+	return out, a.do(ctx, http.MethodGet, "/v1/deliverables", nil, &out)
+}
+
+// DeliverableContent returns a deliverable's latest (version 0) or given
+// version's bytes.
+func (a *Agentd) DeliverableContent(ctx context.Context, id string, version int) (string, []byte, error) {
+	p := "/v1/deliverables/" + url.PathEscape(id) + "/content"
+	if version > 0 {
+		p += "?version=" + strconv.Itoa(version)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url(p), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	res, err := httpClient(a.HTTP).Do(req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("agentd: deliverable: %s", res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	return res.Header.Get("Content-Type"), b, err
+}
+
+func (a *Agentd) SessionMessages(ctx context.Context, id string) ([]StoredMessage, error) {
+	var out struct {
+		Messages []StoredMessage `json:"messages"`
+	}
+	return out.Messages, a.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(id)+"/messages", nil, &out)
+}
+
+// Op runs a conversation operation: fork, split, handoff, rewind.
+func (a *Agentd) Op(ctx context.Context, id, op string, body any) (OpResult, error) {
+	var out OpResult
+	return out, a.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/"+op, body, &out)
+}
+
+// Merge asks a team's lead (or an agent) to merge sessions' branches.
+func (a *Agentd) Merge(ctx context.Context, team string, sessions []string, note string) (OpResult, error) {
+	var out OpResult
+	p := "/v1/merge"
+	if team != "" {
+		p = "/v1/teams/" + url.PathEscape(team) + "/merge"
+	}
+	return out, a.do(ctx, http.MethodPost, p, map[string]any{"sessions": sessions, "note": note}, &out)
+}
