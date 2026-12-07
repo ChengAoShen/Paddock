@@ -1,0 +1,241 @@
+// The pages' plumbing: where they run, the data from Go (kept fresh by
+// its events), the hash router and formatting.
+
+import { useEffect, useState, useCallback } from "preact/hooks";
+import { isMyGo } from "mygo-runtime";
+import {
+  Paddock, Shell, events,
+  type Workspace, type SessionDetail, type PlatformInfo, type Settings, type HotupdateStatus,
+  type Agent, type Task,
+} from "./mygo";
+
+// ── Platform ───────────────────────────────────────────────
+
+export const inShell = isMyGo();
+
+export let platform: PlatformInfo = {
+  os: "browser", layout: "desktop", shell_version: "", native_chrome: false, terminal: false,
+};
+
+export async function loadPlatform(): Promise<PlatformInfo> {
+  if (inShell) {
+    try { platform = await Shell.platform(); } catch { /* keep defaults */ }
+  }
+  return platform;
+}
+
+export const isPhone = () => platform.layout === "phone";
+export const nativeChrome = () => platform.native_chrome;
+
+// ── Store ──────────────────────────────────────────────────
+
+type Listener = () => void;
+
+function store<T>(load: () => Promise<T>) {
+  let value: T | undefined;
+  let error = "";
+  let loading: Promise<void> | null = null;
+  const subs = new Set<Listener>();
+  const refresh = () => {
+    if (loading) return loading;
+    loading = load()
+      .then((v) => { value = v; error = ""; })
+      .catch((e) => { error = String(e?.message ?? e); })
+      .finally(() => { loading = null; subs.forEach((f) => f()); });
+    return loading;
+  };
+  return {
+    get: () => value,
+    error: () => error,
+    refresh,
+    set: (v: T) => { value = v; subs.forEach((f) => f()); },
+    subscribe(fn: Listener) {
+      subs.add(fn);
+      if (value === undefined && !loading) refresh();
+      return () => subs.delete(fn);
+    },
+  };
+}
+
+function useStore<T>(s: ReturnType<typeof store<T>>): T | undefined {
+  const [, tick] = useState(0);
+  useEffect(() => s.subscribe(() => tick((n) => n + 1)), [s]);
+  return s.get();
+}
+
+export const workspace = store(async () => (await Paddock.workspace()) as Workspace);
+export const settings = store(() => Shell.settings());
+export const pagesStatus = store(() => Shell.pagesStatus());
+
+export function useWorkspace() { return useStore(workspace); }
+export function useSettings() { return useStore(settings); }
+export function usePagesStatus() { return useStore(pagesStatus); }
+export const workspaceError = () => workspace.error();
+
+export async function saveSettings(patch: Partial<Settings>) {
+  const cur = settings.get() ?? (await Shell.settings());
+  const next = await Shell.saveSettings({ ...cur, ...patch });
+  settings.set(next);
+  return next;
+}
+
+/** useSession follows one session: loaded now, again on its event. */
+export function useSession(id: string | undefined) {
+  const [detail, setDetail] = useState<SessionDetail | null | undefined>(undefined);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    if (!id) return;
+    Paddock.session(id).then((d) => { setDetail(d); setError(""); }).catch((e) => setError(String(e?.message ?? e)));
+  }, [id]);
+  useEffect(() => {
+    setDetail(undefined);
+    if (!id || !inShell) return;
+    load();
+    const off1 = events.sessionChanged.on((sid) => { if (sid === id || sid === "") load(); });
+    const off2 = events.workspaceChanged.on(() => load());
+    return () => { off1(); off2(); };
+  }, [id, load]);
+  return { detail, error, reload: load };
+}
+
+export function wireEvents() {
+  if (!inShell) return;
+  events.workspaceChanged.on(() => workspace.refresh());
+  events.settingsChanged.on((s) => settings.set(s));
+  events.pagesStatus.on((s: HotupdateStatus) => pagesStatus.set(s));
+}
+
+// ── Router ─────────────────────────────────────────────────
+
+export interface Route { path: string; parts: string[]; query: URLSearchParams; }
+
+function parse(): Route {
+  const h = location.hash.replace(/^#/, "") || "/board";
+  const [path, q = ""] = h.split("?");
+  return { path, parts: path.split("/").filter(Boolean), query: new URLSearchParams(q) };
+}
+
+const routeSubs = new Set<Listener>();
+window.addEventListener("hashchange", () => routeSubs.forEach((f) => f()));
+
+export function navigate(to: string, replace = false) {
+  const h = "#" + to;
+  if (location.hash === h) return;
+  if (replace) history.replaceState(null, "", h);
+  else location.hash = h;
+  routeSubs.forEach((f) => f());
+}
+
+export function back(fallback = "/board") {
+  if (history.length > 1) history.back();
+  else navigate(fallback);
+}
+
+export function useRoute(): Route {
+  const [r, setR] = useState(parse);
+  useEffect(() => {
+    const fn = () => setR(parse());
+    routeSubs.add(fn);
+    return () => { routeSubs.delete(fn); };
+  }, []);
+  return r;
+}
+
+/** tellShell reports the page shown, for the native sidebar and toolbar. */
+export function tellShell(path: string, title: string, view = "") {
+  if (inShell) Shell.setRoute({ path, title, view }).catch(() => {});
+}
+
+// ── Lookups ────────────────────────────────────────────────
+
+export const agentById = (w: Workspace | undefined, id: string | undefined) => w?.agents.find((a) => a.id === id);
+export const taskById = (w: Workspace | undefined, id: string | undefined) => w?.tasks.find((t) => t.id === id);
+export const teamOf = (w: Workspace, t: Task) => w.agents.filter((a) => a.task_id === t.id);
+export const kidsOf = (team: Agent[], id: string) => team.filter((a) => a.parent_id === id);
+
+export const statusOrder: Record<string, number> = { waiting: 0, error: 1, running: 2, starting: 2, queued: 3, idle: 4, done: 5, stopped: 6 };
+export const statusLabel: Record<string, string> = {
+  running: "Running", starting: "Starting", waiting: "Waiting", error: "Error", done: "Done",
+  idle: "Idle", queued: "Queued", stopped: "Stopped",
+};
+
+// ── Formatting ─────────────────────────────────────────────
+
+export function ago(iso: string | undefined, now = Date.now()) {
+  if (!iso) return "";
+  const s = Math.max(0, (now - Date.parse(iso)) / 1000);
+  if (s < 45) return "now";
+  if (s < 3600) return Math.round(s / 60) + "m";
+  if (s < 86400) return Math.round(s / 3600) + "h";
+  return Math.round(s / 86400) + "d";
+}
+
+export function until(iso: string | undefined, now = Date.now()) {
+  if (!iso) return "";
+  const s = (Date.parse(iso) - now) / 1000;
+  if (s <= 0) return "now";
+  const mins = Math.ceil(s / 60);
+  if (mins < 60) return mins + "m";
+  if (s < 86400) { const h = Math.floor(mins / 60), m = mins % 60; return m ? `${h}h ${m}m` : `${h}h`; }
+  return Math.round(s / 86400) + "d";
+}
+
+export function clock(iso: string) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function tokens(n: number) {
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k";
+  return String(n);
+}
+
+export function money(usd: number, cny?: number) {
+  if (usd === 0 && cny) return "¥" + cny.toFixed(2);
+  return "$" + usd.toFixed(usd >= 100 ? 0 : 2);
+}
+
+export function bytes(n: number) {
+  if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + " MB";
+  if (n >= 1 << 10) return Math.round(n / (1 << 10)) + " KB";
+  return n + " B";
+}
+
+export function duration(sec: number) {
+  if (sec < 60) return Math.round(sec) + "s";
+  if (sec < 3600) return Math.floor(sec / 60) + "m " + Math.round(sec % 60) + "s";
+  return Math.floor(sec / 3600) + "h " + Math.round((sec % 3600) / 60) + "m";
+}
+
+export const windowName: Record<string, string> = {
+  "5h": "5 hours", weekly: "Week", week: "Week", daily: "Day", day: "Day", monthly: "Month", month: "Month",
+  balance: "Balance", requests: "Requests", "": "Usage",
+};
+
+export function errText(e: unknown) {
+  return String((e as Error)?.message ?? e);
+}
+
+/** fileToImage reads a pasted or picked image as base64 for a prompt. */
+export function fileToImage(f: File): Promise<{ data: string; mime: string; url: string }> {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const url = String(r.result);
+      ok({ data: url.slice(url.indexOf(",") + 1), mime: f.type || "image/png", url });
+    };
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+// ── Permissions ────────────────────────────────────────────
+// A paired device may only view, also approve, or do everything; pages
+// hide what it may not do (the Hub enforces it regardless).
+
+const permRank: Record<string, number> = { view: 1, approve: 2, full: 3 };
+
+export function can(w: Workspace | undefined, need: "view" | "approve" | "full") {
+  const p = w?.hub.perm || "full";
+  return (permRank[p] ?? 0) >= permRank[need];
+}
