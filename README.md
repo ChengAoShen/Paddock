@@ -38,7 +38,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 - **Workflows in one click**: a single agent, a lead with workers, best of N, build + review, loop until done, pipelines, schedules and triggers. Pick one and the team gets to work.
 - **An agent network, and your phone**: your own computer, the office machine and a lab server join one network, set up over SSH in one click. From your phone, follow along, swipe to approve and keep a conversation going.
 - **One quota pool**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over, so every bit of quota gets used.
-- **Native Go**: the most done with the least memory, and the interface updates itself.
+- **Native Go**: the interface is drawn natively, no web view: the most done with the least memory.
 
 ## In detail
 
@@ -78,7 +78,7 @@ Agents on your own computer, the office machine and a lab server work together: 
 
 ### Native Go
 
-The backend, the gateway and the desktop and phone apps are all written in Go: the most features with the least memory, and the interface updates itself.
+The backend, the gateway and the desktop and phone apps are all written in Go, and the interface is drawn natively on the GPU, with no web view: the most features with the least memory.
 
 ## Compared with similar projects
 
