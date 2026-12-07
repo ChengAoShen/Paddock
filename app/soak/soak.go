@@ -136,6 +136,10 @@ type Page struct {
 	Images   int    `json:"images"`
 	Canvases int    `json:"canvases"`
 	Frames   int    `json:"frames"`
+	// Away: the page's html.away (window hidden or not in front, vlist.tsx);
+	// Focus: document.hasFocus().
+	Away  bool `json:"away"`
+	Focus bool `json:"focus"`
 	// Canvas is the board canvas's own count (pages/canvas.tsx): nodes
 	// rendered (culled to the viewport) of total, and layout time.
 	Canvas *struct {
@@ -228,7 +232,7 @@ func Run(ctx context.Context, c Config, logf func(string, ...any)) (*Result, err
 			s.Page.Nodes, s.Page.Items, s.Page.Images, s.Page.Canvases, s.Page.Frames, s.Page.Hash)
 		logf("soak: %5.1f min %-6s core %6.1f MB (app %5.1f, web %5.1f, gpu %5.1f)  all %6.1f  dom %5d  items %3d  errs %d %s",
 			s.At.Minutes(), phase, s.CoreMB, float64(p["app"].Footprint)/mb, float64(p["WebContent"].Footprint)/mb, float64(p["GPU"].Footprint)/mb,
-			s.TotalMB, s.Page.Nodes, s.Page.Items, s.Page.PageErrors, s.Page.Error)
+			s.TotalMB, s.Page.Nodes, s.Page.Items, s.Page.PageErrors, s.Page.Error+map[bool]string{true: " away"}[s.Page.Away])
 		return s
 	}
 
@@ -647,6 +651,8 @@ const pageProbe = `(() => {
   images: document.images.length,
   canvases: document.getElementsByTagName("canvas").length,
   frames: document.getElementsByTagName("iframe").length,
+  away: document.documentElement.classList.contains("away"),
+  focus: document.hasFocus(),
   canvas: globalThis.__paddockCanvas,
   page_errors: globalThis.__soakErrs.length,
   first_error: globalThis.__soakErrs[0] || "",
