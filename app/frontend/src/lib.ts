@@ -98,11 +98,11 @@ export function useSession(id: string | undefined) {
   useEffect(() => {
     setDetail(undefined);
     if (!id || !inShell) return;
-    let live = true, busy = false, again = false;
+    let live = true, busy = false, again = false, last = 0;
     const load = () => {
       if (!live) return;
       if (busy) { again = true; return; }
-      busy = true;
+      busy = true; last = Date.now();
       Paddock.session(id)
         .then((d) => { if (live) { setDetail(d); setError(""); } })
         .catch((e) => { if (live) setError(String(e?.message ?? e)); })
@@ -111,7 +111,10 @@ export function useSession(id: string | undefined) {
     setLoader({ load });
     load();
     const off1 = events.sessionChanged.on((sid) => { if (sid === id || sid === "") load(); });
-    const off2 = events.workspaceChanged.on(() => load());
+    // The workspace changes every second or so while anything runs: it
+    // reloads this session only when its own events have been quiet, so a
+    // streaming session is read once per change, not twice.
+    const off2 = events.workspaceChanged.on(() => { if (Date.now() - last > 1500) load(); });
     return () => { live = false; off1(); off2(); };
   }, [id]);
   const reload = useCallback(() => loader.load(), [loader]);

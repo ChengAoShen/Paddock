@@ -331,12 +331,19 @@ export function useSplitState(sessionId: string | undefined) {
   useEffect(() => {
     setSt(null);
     if (!sessionId || !inShell) return;
-    let live = true;
-    const load = () => Paddock.splitState(sessionId).then((s) => { if (live) setSt(s); }).catch(() => { if (live) setSt(null); });
-    load();
+    let live = true, last = 0, timer = 0;
+    const read = () => { last = Date.now(); Paddock.splitState(sessionId).then((s) => { if (live) setSt(s); }).catch(() => { if (live) setSt(null); }); };
+    // Splits change rarely and a streaming session changes every second:
+    // at most one read every 3 s, the last change always read.
+    const load = () => {
+      if (timer) return;
+      const wait = Math.max(0, 3000 - (Date.now() - last));
+      timer = window.setTimeout(() => { timer = 0; if (live) read(); }, wait);
+    };
+    read();
     const a = events.sessionChanged.on((sid) => { if (sid === sessionId || sid === "") load(); });
     const b = events.workspaceChanged.on(() => load());
-    return () => { live = false; a(); b(); };
+    return () => { live = false; clearTimeout(timer); a(); b(); };
   }, [sessionId]);
   return st;
 }
