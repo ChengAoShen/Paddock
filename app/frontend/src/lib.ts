@@ -315,3 +315,16 @@ export function can(w: Workspace | undefined, need: "view" | "approve" | "full")
   const p = w?.hub.perm || "full";
   return (permRank[p] ?? 0) >= permRank[need];
 }
+
+/** shortPaths: a one-line status with its paths and links cut to what
+ *  tells them apart: internal/auth/passkey.go → passkey.go, and
+ *  https://stripe.com/docs/api → stripe.com/…/api. The full text goes in a
+ *  title. */
+export function shortPaths(s: string): string {
+  return s.replace(/\b(?:https?:\/\/)?[\w@.~+-]+(?:\/[\w@.~%+=-]*){2,}/g, (m) => {
+    const url = /^https?:\/\//.test(m) ? m.replace(/^https?:\/\//, "") : "";
+    const parts = (url || m).split("/").filter(Boolean);
+    if (url) return parts.length > 2 ? `${parts[0]}/…/${parts[parts.length - 1]}` : parts.join("/");
+    return parts[parts.length - 1] ?? m;
+  });
+}

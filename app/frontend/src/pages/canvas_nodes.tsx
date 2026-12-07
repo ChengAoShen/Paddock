@@ -7,7 +7,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { type Agent, type Device, type Workspace, type TeamMessage } from "../mygo";
-import { tokens, money, agoText } from "../lib";
+import { tokens, money, agoText, shortPaths } from "../lib";
 import { Icon, Mark, vendorColor } from "../ui";
 import { t as tr } from "../i18n";
 import { StatePill, roleName } from "./board";
@@ -117,7 +117,7 @@ function Layer({ lv, n, a, ctx, out }: { lv: Lod; n: LNode; a: Agent; ctx: Ctx; 
   if (sub) {
     return <div class={cls}>
       <div class="r1"><span class={"dot " + st} /><Name a={a} ctx={ctx} sub /><span class="spacer" />{near && <StatusTag a={a} ctx={ctx} n={pend} />}</div>
-      <div class="r3 nowrap">{off ? tr("Offline, reconnecting") : pend && !near ? tr("Awaiting approval · {0}", pend) : a.activity || tr(stateWord[a.status] ?? a.status)}</div>
+      <div class="r3 nowrap">{off ? tr("Offline, reconnecting") : pend && !near ? tr("Awaiting approval · {0}", pend) : a.activity ? shortPaths(a.activity) : tr(stateWord[a.status] ?? a.status)}</div>
       {near && <div class="meta nowrap">{meta.join(" · ")}</div>}
       {a.mode === "bypass" && <Bypass a={a} ctx={ctx} />}
     </div>;
@@ -129,7 +129,7 @@ function Layer({ lv, n, a, ctx, out }: { lv: Lod; n: LNode; a: Agent; ctx: Ctx; 
       <span class="spacer" /><StatusTag a={a} ctx={ctx} n={pend} />
     </div>
     <div class="r2"><span class="nowrap grow">{modelLine(a, ctx.w, true)}</span>{ctx.multi && <MachineChip m={ctx.machine(a)} />}{a.mode === "bypass" && <Bypass a={a} ctx={ctx} />}</div>
-    <div class="r3 nowrap">{off ? <span class="cv-offline">{tr("Offline, reconnecting")}</span> : a.activity || tr(stateWord[a.status] ?? a.status)}</div>
+    <div class="r3 nowrap">{off ? <span class="cv-offline">{tr("Offline, reconnecting")}</span> : a.activity ? shortPaths(a.activity) : tr(stateWord[a.status] ?? a.status)}</div>
     {near && <div class="bubble2">{m ? <><b>{nameOf(ctx.w, m.from)} → {nameOf(ctx.w, m.to)}</b>{"："}{m.text}</> : <span class="faint">{tr("No messages yet")}</span>}</div>}
     {near && <div class="meta nowrap">{pend > 0 && <span class="warnc">{meta.shift()}</span>}{pend > 0 && meta.length ? " · " : ""}{meta.join(" · ")}</div>}
   </div>;

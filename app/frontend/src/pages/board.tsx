@@ -7,6 +7,7 @@ import { useState } from "preact/hooks";
 import { Paddock, type Agent, type Task, type Workspace } from "../mygo";
 import {
   useWorkspace, navigate, teamOf, statusOrder, clock, isPhone, errText, workspace, can, resetText, windowName,
+  shortPaths,
 } from "../lib";
 import { Logo, Status, Icon, tightest, Empty, Notices, Mark, vendorColor } from "../ui";
 import { t as tr } from "../i18n";
@@ -113,7 +114,7 @@ function Columns({ w, agents: inView }: { w: Workspace; agents: Agent[] }) {
             return <div key={a.id} class="card tight click" onClick={() => navigate("/session/" + a.id)}>
               <div class="row"><Logo icon={a.icon} name={a.program_name} size={15} /><b class="nowrap grow" style={{ fontSize: 12.5 }}>{a.name}</b><span class="faint tiny">{a.role}</span></div>
               <div class="faint tiny nowrap" style={{ marginTop: 3 }}>{[pname(a.task_id), t?.title].filter(Boolean).join(" · ")}</div>
-              {a.activity && <div class="small muted" style={{ marginTop: 6, lineHeight: 1.35 }}>{a.activity}</div>}
+              {a.activity && <div class="small muted" title={a.activity} style={{ marginTop: 6, lineHeight: 1.35, overflowWrap: "anywhere" }}>{shortPaths(a.activity)}</div>}
               {subs.length > 0 && <div class="faint tiny" style={{ marginTop: 6 }}>{tr("{0} sub-agents", subs.length)}</div>}
             </div>;
           })}

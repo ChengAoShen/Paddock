@@ -11,7 +11,7 @@ import "../canvas.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Paddock, Shell, type Agent, type Workspace, type TeamMessage } from "../mygo";
-import { navigate, ago, tokens, money, errText, workspace, can, isPhone, useRoute, useWorkspace } from "../lib";
+import { navigate, ago, tokens, money, errText, workspace, can, isPhone, useRoute, useWorkspace, shortPaths } from "../lib";
 import { Icon, Mark } from "../ui";
 import { Dropdown } from "../dropdown";
 import { AgentHoverCard } from "../treeops";
@@ -875,7 +875,7 @@ function AgentSheet({ a, w, n, onClose, canFull, onRevoke }: { a: Agent; w: Work
         {n > 0 ? <span class="pill waiting">{tr("Awaiting approval · {0}", n)}</span> : <StatePill a={a} w={w} />}
         {a.mode === "bypass" && <Bypass a={a} ctx={{ canFull, onRevoke }} />}
       </div>
-      {a.activity && <div class="small">{a.activity}</div>}
+      {a.activity && <div class="small" title={a.activity} style={{ overflowWrap: "anywhere" }}>{shortPaths(a.activity)}</div>}
       <Kv k={tr("Task")} v={t?.title} />
       <Kv k={tr("Machine")} v={a.device} />
       <Kv k="Tokens" v={tokens(a.tokens_in + a.tokens_out)} />

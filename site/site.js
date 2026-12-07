@@ -86,6 +86,7 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
   // An iframe drawn at the app's own size, scaled to fit its box.
   const live = (box, w, h, query, hash, onReady, fill = false) => {
     const f = document.createElement("iframe");
+    let ready = false;
     f.className = "live"; f.title = zh ? "Paddock 实时演示" : "Paddock live demo";
     f.width = w; f.height = h; f.loading = "lazy";
     f.src = base.href + "?lang=" + (zh ? "zh" : "en") + query + hash;
@@ -99,7 +100,8 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     new ResizeObserver(fit).observe(box); fit();
     f.addEventListener("load", () => {
       // shown once the app has drawn its first page
-      const wait = (n) => f.contentDocument?.querySelector("#app > *") || n > 60 ? (box.classList.add("is-live"), onReady?.(f)) : setTimeout(() => wait(n + 1), 100);
+      // onReady once; a reload (the demo's reset) only shows it again
+      const wait = (n) => f.contentDocument?.querySelector("#app > *") || n > 60 ? (box.classList.add("is-live"), f.style.opacity = "", ready || (ready = true, onReady?.(f)), f.dispatchEvent(new Event("drawn"))) : setTimeout(() => wait(n + 1), 100);
       wait(0);
     });
     box.appendChild(f);
@@ -120,7 +122,13 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     fullLabel();
     full.addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : win.requestFullscreen?.().catch(() => {}));
     document.addEventListener("fullscreenchange", fullLabel);
-    win.appendChild(full);
+    // Reset: the demo back as it opened (the sample data is read afresh)
+    const reset = document.createElement("button");
+    reset.type = "button"; reset.className = "reset";
+    reset.innerHTML = '<svg viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-4M2.5 2v3h3"/></svg>' + (zh ? "重置" : "Reset");
+    const tools = document.createElement("div");
+    tools.className = "demo-tools"; tools.append(reset, full);
+    win.appendChild(tools);
     // A few things to try: each opens its page and points at what to click.
     const tries = zh
       ? [["批准一个请求", "#/board?view=graph", ".apcard .primary"], ["看子 Agent 干活", "#/session/a-lead", ".subcard"], ["给 Agent 发消息", "#/session/a-backend", ".cbox"], ["订阅与额度", "#/quotas", ""], ["开一个新团队", "#/new", ""]]
@@ -131,10 +139,13 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     win.after(row);
     live(box, 1280, 800, "", "#/board?view=graph", (f) => {
       sc.classList.add("is-live");
-      const d = f.contentDocument;
-      const st = d.createElement("style");
-      st.textContent = ".demo-hint{outline:2px solid #0a84ff!important;outline-offset:3px;border-radius:10px;animation:demohint 1.2s ease-in-out 3}@keyframes demohint{50%{outline-color:rgba(10,132,255,.25);outline-offset:7px}}";
-      d.head.appendChild(st);
+      // the hint's style goes into each load of the demo
+      const hintStyle = () => {
+        const st = f.contentDocument.createElement("style");
+        st.textContent = ".demo-hint{outline:2px solid #0a84ff!important;outline-offset:3px;border-radius:10px;animation:demohint 1.2s ease-in-out 3}@keyframes demohint{50%{outline-color:rgba(10,132,255,.25);outline-offset:7px}}";
+        f.contentDocument.head.appendChild(st);
+      };
+      hintStyle(); f.addEventListener("drawn", hintStyle);
       // scrollIntoView would scroll the website too: move only the demo's own scroller
       const into = (e) => {
         for (let p = e.parentElement; p; p = p.parentElement) {
@@ -145,11 +156,17 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
           }
         }
       };
+      reset.addEventListener("click", () => {
+        f.style.opacity = 0;
+        f.contentWindow.location.hash = "#/board?view=graph";
+        f.contentWindow.location.reload();
+      });
       const hold = () => { if (!sc.classList.contains("paused")) sc.querySelector(".tabs button[aria-selected='true']")?.click(); };
       row.querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => {
         hold();
         const [, hash, sel] = tries[i];
         f.contentWindow.location.hash = hash;
+        const d = f.contentDocument;
         d.querySelectorAll(".demo-hint").forEach((e) => e.classList.remove("demo-hint"));
         if (!sel) return;
         // the page draws after the route changes: wait for the element
