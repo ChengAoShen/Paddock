@@ -163,3 +163,54 @@ func shot(t *testing.T, tt *ui.Tester, path string) {
 		t.Fatal(err)
 	}
 }
+
+// A tree row's menu opens its dialogs, and a rename reaches the source.
+func TestTreeRowMenuRenames(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/settings")
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := tt.RightClick("Explore"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Rename…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Menu())
+	}
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("ZZ")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	found := false
+	for _, ag := range a.Workspace().Agents {
+		if strings.Contains(ag.Name, "ZZ") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no agent renamed: %q", tt.Texts())
+	}
+}
+
+// With nothing paired (a release build's empty source), Me says so.
+func TestMeNotPaired(t *testing.T) {
+	nui.SetLang("en")
+	b := nui.NewSourceBackend(client.NewEmpty(), nui.Platform{Phone: true, ShellVersion: "test"})
+	defer b.Close()
+	a := nui.New(b, nui.Options{Start: "/me", Sync: true})
+	defer a.Close()
+	tt := ui.NewTester(a.PhoneView("/me"), 390, 844)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Not paired with a Hub yet") {
+		t.Errorf("no empty state: %q", tt.Texts())
+	}
+	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
+		tt.SetScale(2)
+		tt.Frame()
+		shot(t, tt, filepath.Join(dir, "native-phone-me-empty.png"))
+	}
+}
