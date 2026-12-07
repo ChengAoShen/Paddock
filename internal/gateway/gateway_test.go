@@ -273,6 +273,19 @@ func TestFailoverToNextAccountAndGroup(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("resting account was tried again: %d hits", hits.Load())
 	}
+	// The routing log has both, newest first: the failover, then the direct one.
+	var log []RouteEntry
+	resp, err := http.Get(gw.URL + "/paddock/routes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&log); err != nil || len(log) != 2 {
+		t.Fatalf("routes %v %+v", err, log)
+	}
+	if log[1].Status != 200 || !strings.HasPrefix(log[1].Reason, "failover") || log[1].Provider != "a" || log[0].Reason == log[1].Reason {
+		t.Fatalf("routes %+v", log)
+	}
 }
 
 func TestGroupMovesToNextProvider(t *testing.T) {

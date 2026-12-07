@@ -36,6 +36,7 @@ type Gateway struct {
 	prices    *pricing.Table
 	mask      *masking.Masker // nil when masking is off
 	sticky    *stickies
+	routes    routeLog
 	turns     sync.Map // model asked -> *atomic.Uint64, for rotate
 	// AnthropicBase is where Claude sign-in requests are passed through
 	// when no provider serves the model.
@@ -177,6 +178,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/models", g.listModels)
 	mux.HandleFunc("GET /models", g.listModels)
 	mux.HandleFunc("GET /paddock/status", g.status)
+	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	return mux
 }
@@ -293,7 +295,10 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 	targets := g.Resolve(r.Context(), in.model)
 	if len(targets) == 0 {
 		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
+			start := time.Now()
 			g.passthrough(w, r, in.raw)
+			g.routes.add(RouteEntry{Time: start, Model: in.model, Provider: "anthropic", Upstream: in.model, Session: in.session,
+				Reason: "the agent's own Claude sign-in, passed through", Status: http.StatusOK, Latency: int(time.Since(start).Milliseconds())})
 			return
 		}
 		writeError(w, in.format, http.StatusNotFound, "not_found_error", fmt.Sprintf("no provider serves model %q", in.model))
@@ -345,7 +350,17 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	bodies := map[int]built{}
 	lacking := map[int]bool{} // targets whose provider lacks the model
 	var last *attemptErr
-	for _, s := range ordered {
+	start := time.Now()
+	entry := RouteEntry{Time: start, Model: in.model, Session: in.session}
+	if strings.HasPrefix(in.model, "group/") {
+		entry.Group = strings.TrimPrefix(in.model, "group/")
+	}
+	tried := 0
+	defer func() {
+		entry.Latency = int(time.Since(start).Milliseconds())
+		g.routes.add(entry)
+	}()
+	for i, s := range ordered {
 		if lacking[s.ti] {
 			continue
 		}
@@ -365,14 +380,30 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			lacking[s.ti] = true
 			continue
 		}
+		tried++
 		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
 		if done {
+			entry.Provider, entry.Upstream, entry.Account, entry.Status = s.t.Provider.ID(), s.t.Model, s.a.Label, http.StatusOK
+			if aerr != nil {
+				entry.Status = aerr.status
+			}
+			switch {
+			case tried > 1:
+				entry.Reason = fmt.Sprintf("failover: %d earlier tries failed", tried-1)
+			case i == 0 && in.stick != "":
+				entry.Reason = "session sticky (prompt cache)"
+			case i == 0:
+				entry.Reason = "first by " + g.strategyFor(in.model)
+			default:
+				entry.Reason = "earlier accounts resting or lacking the model"
+			}
 			return
 		}
 		if aerr != nil {
 			last = aerr
 			if aerr.status == http.StatusBadRequest || aerr.status == http.StatusUnprocessableEntity {
 				// The request itself is wrong; no account will take it.
+				entry.Provider, entry.Account, entry.Status, entry.Reason = s.t.Provider.ID(), s.a.Label, aerr.status, aerr.msg
 				writeError(w, in.format, aerr.status, "invalid_request_error", aerr.msg)
 				return
 			}
@@ -382,6 +413,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		}
 	}
 	if last == nil {
+		entry.Status, entry.Reason = http.StatusTooManyRequests, "every account resting"
 		msg := "every account for this model is resting"
 		if !soonest.IsZero() {
 			msg += fmt.Sprintf("; the first is free again at %s", soonest.Format(time.RFC3339))
@@ -394,6 +426,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	if status < 400 {
 		status = http.StatusBadGateway
 	}
+	entry.Status, entry.Reason = status, last.msg
 	writeError(w, in.format, status, errType(status), last.msg)
 }
 

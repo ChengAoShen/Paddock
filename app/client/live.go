@@ -257,8 +257,9 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		nodes    []NodeStatus
 		nerr     error
 	)
-	wg.Add(3)
+	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
+	go func() { defer wg.Done(); w.RouteLog = l.gateway.Routes(ctx) }()
 	go func() { defer wg.Done(); models, _ = l.gateway.Models(ctx) }()
 	go func() {
 		defer wg.Done()
@@ -286,6 +287,9 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 	}()
 	wg.Wait()
+	if w.RouteLog == nil {
+		w.RouteLog = []RouteEntry{}
+	}
 
 	if gerr == nil {
 		w.Hub.Gateway = true
@@ -295,7 +299,6 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	} else {
 		w.Notices = append(w.Notices, "The gateway is not answering at "+l.gateway.Base+": start it with `paddock`.")
 	}
-	w.Notices = append(w.Notices, "The gateway does not publish its routing log yet.")
 	if aerr == nil {
 		w.Hub.Agentd = true
 	} else {

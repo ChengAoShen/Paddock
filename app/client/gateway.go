@@ -108,6 +108,55 @@ func (g *Gateway) Status(ctx context.Context) (*GatewayStatus, error) {
 	return &s, nil
 }
 
+// gwRoute is one entry of GET /paddock/routes (internal/gateway.RouteEntry).
+type gwRoute struct {
+	Time     time.Time `json:"time"`
+	Model    string    `json:"model"`
+	Group    string    `json:"group"`
+	Provider string    `json:"provider"`
+	Upstream string    `json:"upstream"`
+	Account  string    `json:"account"`
+	Reason   string    `json:"reason"`
+	Status   int       `json:"status"`
+	Latency  int       `json:"latency_ms"`
+}
+
+// Routes fetches the gateway's recent requests, newest first; nil from a
+// gateway that does not keep them.
+func (g *Gateway) Routes(ctx context.Context) []RouteEntry {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(g.Base, "/")+"/paddock/routes", nil)
+	if err != nil {
+		return nil
+	}
+	res, err := httpClient(g.HTTP).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var l []gwRoute
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&l) != nil {
+		return nil
+	}
+	out := make([]RouteEntry, 0, len(l))
+	for _, r := range l {
+		acct := r.Account
+		if acct == "" {
+			acct = r.Provider
+		} else if r.Provider != "" {
+			acct = r.Provider + " · " + acct
+		}
+		model := r.Model
+		if r.Upstream != "" && r.Upstream != r.Model {
+			model += " → " + r.Upstream
+		}
+		out = append(out, RouteEntry{Time: r.Time, Model: model, Group: r.Group, Account: acct, Icon: IconFor(r.Provider, r.Upstream),
+			Reason: r.Reason, Status: r.Status, Latency: r.Latency})
+	}
+	return out
+}
+
 func httpClient(c *http.Client) *http.Client {
 	if c == nil {
 		return http.DefaultClient
