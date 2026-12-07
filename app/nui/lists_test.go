@@ -1,0 +1,165 @@
+package nui_test
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// memState is a backend with UIState kept in memory, as the shell keeps
+// it in a file.
+type memState struct {
+	*nui.SourceBackend
+	mu sync.Mutex
+	b  []byte
+}
+
+func (m *memState) LoadUIState() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.b
+}
+
+func (m *memState) SaveUIState(b []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.b = append([]byte(nil), b...)
+	return nil
+}
+
+func TestConversationsListAndFilter(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/sessions")
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	tt.Frame()
+	for _, s := range []string{"Conversations", "Import external conversations", "Active", "Archived", "Project", "Today"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "|"), "conversations") {
+		t.Errorf("no count: %q", tt.Texts())
+	}
+	// The import dialog lists the sample's histories.
+	if err := tt.Click("Import external conversations"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Cancel") {
+		t.Errorf("no import dialog: %q", tt.Texts())
+	}
+}
+
+func TestNavRemembersRail(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	src := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	defer src.Close()
+	b := &memState{SourceBackend: src}
+	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	a.ToggleNav()
+	tt.Frame()
+	if !strings.Contains(string(b.LoadUIState()), `"rail":true`) {
+		t.Fatalf("rail not saved: %s", b.LoadUIState())
+	}
+	a.Close()
+	// A new App over the same state starts on the rail.
+	a2 := nui.New(b, nui.Options{Start: "/settings", Sync: true})
+	defer a2.Close()
+	tt2 := ui.NewTester(a2.View, 1440, 900)
+	tt2.Frame()
+	if !tt2.HasText("Show sidebar") {
+		t.Errorf("the sidebar is not on the rail: %q", tt2.Texts())
+	}
+}
+
+// TestEnglishRoleNames: the sample's role names follow the views'
+// language, also after it changes.
+func TestEnglishRoleNames(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "zh", false
+	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	defer b.Close()
+	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
+	defer a.Close()
+	if client.Language != "en" || !client.EnglishRoles {
+		t.Errorf("client language %q, English roles %v in an English UI", client.Language, client.EnglishRoles)
+	}
+}
+
+// TestListShots renders the lists' pages: NUI_SHOTS=<dir> go test ./nui -run TestListShots.
+func TestListShots(t *testing.T) {
+	dir := os.Getenv("NUI_SHOTS")
+	if dir == "" {
+		t.Skip("NUI_SHOTS not set")
+	}
+	for _, tc := range []struct {
+		name, path, lang string
+		dark             bool
+		w, h             int
+		setup            func(a *nui.App)
+	}{
+		{"conversations-light", "/sessions", "en", false, 1440, 900, nil},
+		{"conversations-dark", "/sessions", "en", true, 1440, 900, nil},
+		{"conversations-zh", "/sessions", "zh", false, 1440, 900, nil},
+		{"conversations-narrow", "/sessions", "en", false, 1100, 800, nil},
+		{"deliverables-light", "/deliverables", "en", false, 1440, 900, nil},
+		{"deliverables-md-light", "/deliverables/d-notes", "en", false, 1440, 900, nil},
+		{"deliverables-img-dark", "/deliverables/d-shot", "en", true, 1440, 900, nil},
+		{"deliverables-zh", "/deliverables", "zh", true, 1440, 900, nil},
+		{"onboarding-light", "/onboarding", "en", false, 1440, 900, nil},
+		{"palette-light", "/settings", "en", false, 1440, 900, func(a *nui.App) { a.OpenPalette() }},
+		{"rail-dark", "/settings", "en", true, 1440, 900, func(a *nui.App) { a.ToggleNav() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newApp(t, tc.path)
+			a.SaveSettings(func(s *nui.Settings) { s.Language = tc.lang })
+			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{Dark: tc.dark})
+			tt.SetScale(2)
+			tt.Frame()
+			if tc.setup != nil {
+				tc.setup(a)
+			}
+			tt.Frame()
+			tt.Frame()
+			shot(t, tt, filepath.Join(dir, "native-"+tc.name+".png"))
+		})
+	}
+	for _, tc := range []struct{ name, path, lang string }{
+		{"phone-me", "/me", "en"}, {"phone-me-zh", "/me", "zh"}, {"phone-conversations", "/sessions", "en"},
+		{"phone-onboarding", "/onboarding", "en"}, {"phone-deliverables", "/deliverables", "en"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newApp(t, tc.path)
+			a.SaveSettings(func(s *nui.Settings) { s.Language = tc.lang })
+			tt := ui.NewTester(a.PhoneView(tc.path), 390, 844)
+			tt.SetScale(2)
+			tt.Frame()
+			tt.Frame()
+			shot(t, tt, filepath.Join(dir, "native-"+tc.name+".png"))
+		})
+	}
+}
+
+func shot(t *testing.T, tt *ui.Tester, path string) {
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}

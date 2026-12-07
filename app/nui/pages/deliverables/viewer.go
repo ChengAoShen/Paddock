@@ -1,0 +1,209 @@
+package deliverables
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// The viewer: a head with the file's name, path, version and size, Save
+// and close, over the file's body: an image, markdown, code or a diff
+// drawn natively, a PDF or HTML in a web view of the window (desktop).
+
+var (
+	mdOpts markdown.Options
+	codes  = map[string]*editor.State{}       // by deliverable id and version
+	diffs  = map[string][]*editor.DiffState{} // by deliverable id and version
+	saving = map[string]string{}              // a save's message, by deliverable
+)
+
+func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
+	k := nui.Tok(c)
+	ui.Row(c).Padding(10, 10, 10, 14).Gap(10).Shrink(0).Children(func() {
+		nui.Logo(c, d.Icon, d.Agent, 18)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, d.Title).FontWeight(600).TextColor(k.Text).SingleLine()
+			nui.Faint(c, d.Path+" · v"+itoa(d.Version)+" · "+nui.Bytes(d.Size)).Font(nui.Mono).SingleLine()
+		})
+		if msg := saving[d.ID]; msg != "" {
+			nui.Faint(c, msg).SingleLine().MaxWidth(220)
+		}
+		if saver, ok := p.App.Backend().(nui.FileSaver); ok {
+			f := file(p, d)
+			ready := f.Ready && f.Err == nil
+			if nui.Btn(c, nui.T("Save"), "", nui.BtnDefault, nui.BtnSm).Disabled(!ready).Clicked() && ready {
+				data, name, id := f.Value.data, saveName(d), d.ID
+				go func() {
+					to, err := saver.SaveFile(name, data)
+					p.App.Update(func() {
+						switch {
+						case err != nil:
+							p.App.Toast(nui.ErrText(err))
+						case to != "":
+							saving[id] = nui.T("Saved to {0}", to)
+						}
+					})
+				}()
+			}
+		}
+		if inset {
+			if nui.IconBtn(c, "xmark", nui.T("Close"), 12).Clicked() {
+				p.Replace("/deliverables")
+			}
+		}
+	})
+	body := ui.Column(c).Grow(1).MinHeight(0).Background(k.Well).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline)
+	if d.Kind == "markdown" || d.Kind == "code" {
+		body.Background(k.FrostBG)
+	}
+	if p.Phone {
+		body.Radius(nui.RTile).Clip()
+	}
+	body.Children(func() {
+		switch d.Kind {
+		case "html", "pdf":
+			webBody(c, p, d)
+		case "image":
+			imageBody(c, p, d)
+		default:
+			textBody(c, p, d)
+		}
+	})
+}
+
+func imageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
+	k := nui.Tok(c)
+	img := image(p, d)
+	switch {
+	case !img.Ready:
+		nui.Loading(c)
+	case img.Err != nil:
+		nui.Empty(c, nui.T("Could not load: {0}", nui.ErrText(img.Err)), nil)
+	default:
+		ui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Padding(16).AlignItems(ui.Center).Children(func() {
+				e := ui.Image(c, img.Value).Fit(ui.Contain).Radius(8).Border(1, k.Hairline).MaxWidthPercent(100)
+				if w, h := ui.ImageSize(img.Value); w > 0 && h > 0 {
+					e.AspectRatio(w / h).Width(w)
+				}
+			})
+		})
+	}
+}
+
+func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
+	k := nui.Tok(c)
+	f := file(p, d)
+	if !f.Ready {
+		nui.Loading(c)
+		return
+	}
+	if f.Err != nil {
+		nui.Empty(c, nui.T("Could not load: {0}", nui.ErrText(f.Err)), nil)
+		return
+	}
+	text := string(f.Value.data)
+	key := d.ID + ":" + itoa(d.Version)
+	phoneH := float32(560)
+	switch d.Kind {
+	case "markdown":
+		s := ui.Scroll(c).Grow(1)
+		s.Children(func() {
+			ui.Column(c).Padding(20, 28).MaxWidth(760).Margin(0, ui.Auto).Children(func() {
+				markdown.View(c, text, &mdOpts)
+			})
+		})
+	case "diff":
+		ds := diffs[key]
+		if ds == nil {
+			ps, err := editor.ParsePatch(text)
+			if err != nil || len(ps) == 0 {
+				codeView(c, p, key, text, "x.diff", phoneH)
+				return
+			}
+			for _, fp := range ps {
+				st := &editor.DiffState{Layout: editor.DiffUnified, FitContent: true}
+				st.SetPatch(fp)
+				ds = append(ds, st)
+			}
+			diffs[key] = ds
+		}
+		ui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Padding(14).Gap(14).Children(func() {
+				for i, st := range ds {
+					ui.Column(c.Key(i)).Radius(nui.RTile).Clip().Border(1, k.Hairline).Children(func() {
+						editor.DiffView(c, st).FillWidth()
+					})
+				}
+			})
+		})
+	default:
+		codeView(c, p, key, text, d.Path, phoneH)
+	}
+}
+
+func codeView(c *ui.Context, p *nui.Page, key, text, name string, phoneH float32) {
+	st := codes[key]
+	if st == nil {
+		buf := editor.NewBuffer(strings.TrimSuffix(text, "\n"))
+		buf.SetLanguage(editor.LanguageForText(name, text))
+		st = &editor.State{Buffer: buf, ReadOnly: true}
+		codes[key] = st
+	}
+	e := editor.View(c, st).FillWidth()
+	if p.Phone {
+		e.Height(phoneH)
+	} else {
+		e.Grow(1)
+	}
+}
+
+// webBody shows a PDF or an agent's HTML in a web view of the window: the
+// HTML untrusted (it calls nothing of the app). Without web views (the
+// browser build, phones) it says to open it in the app.
+func webBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
+	k := nui.Tok(c)
+	wv, ok := p.App.Backend().(nui.WebViews)
+	urls, ok2 := p.App.Backend().(nui.FileURLs)
+	if !ok || !ok2 || p.Phone {
+		nui.Empty(c, nui.T("Open in the app"), func() {
+			ui.Text(c, nui.T("Prototypes and PDFs show in the Paddock app on a computer.")).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
+		}).Grow(1).Justify(ui.Center)
+		return
+	}
+	box := ui.Column(c.Key("web:" + d.ID + ":" + itoa(d.Version))).Grow(1).MinHeight(0)
+	pn := ui.Local(box, "web", func() pane {
+		v, err := wv.NewWebView(urls.FileURL("dlv:"+d.ID), d.Kind == "html")
+		return pane{v: v, err: err}
+	})
+	box.Children(func() {
+		if pn.err != nil || pn.v == nil {
+			msg := "?"
+			if pn.err != nil {
+				msg = nui.ErrText(pn.err)
+			}
+			nui.Empty(c, nui.T("Could not load: {0}", msg), nil)
+			return
+		}
+		ui.WebView(c, pn.v).Grow(1)
+	})
+}
+
+// pane is a web view the viewer made; ui.Local closes it as the viewer
+// goes.
+type pane struct {
+	v   nui.WebPane
+	err error
+}
+
+func (p *pane) Close() error {
+	if p.v != nil {
+		return p.v.Close()
+	}
+	return nil
+}

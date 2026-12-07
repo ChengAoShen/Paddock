@@ -1,0 +1,517 @@
+// Package conversations is the native Conversations page (frontend/src/
+// pages/conversations.tsx): every conversation of every project and agent
+// in one list, filtered by project, agent, device, time and status and
+// searched by the text of its messages, each opening as its own session;
+// archived ones are found again here, and the agents' own histories are
+// imported here. On a phone it is the Conversations tab.
+package conversations
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+func init() {
+	nui.Register(nui.PageDef{Head: "sessions", Title: "Conversations", OwnStage: true, View: view})
+}
+
+// filters are the page's choices, kept while the app runs (the web keeps
+// them in sessionStorage).
+type filters struct {
+	q, project, program, device, status, since, arch string
+}
+
+var (
+	saved    filters
+	imported []string
+	list     ui.ListState
+)
+
+var statuses = []client.Status{client.StatusRunning, client.StatusWaiting, client.StatusError, client.StatusIdle,
+	client.StatusDone, client.StatusStopped, client.StatusQueued}
+
+func (f filters) any() bool {
+	return f.project != "" || f.program != "" || f.device != "" || f.status != "" || f.since != "" || strings.TrimSpace(f.q) != ""
+}
+
+// convFilter is the source's filter; since is rounded to the minute so
+// that the list (and its cache key) holds still.
+func (f filters) convFilter() client.ConvFilter {
+	cf := client.ConvFilter{Project: f.project, Program: f.program, Device: f.device, Status: f.status, Archived: f.arch}
+	days := map[string]int{"1d": 1, "7d": 7, "30d": 30}[f.since]
+	if days > 0 {
+		cf.Since = time.Now().Truncate(time.Minute).Add(-time.Duration(days) * 24 * time.Hour)
+	}
+	return cf
+}
+
+type rowsResult struct {
+	rows     []client.ConversationRow
+	fullText bool
+}
+
+func view(c *ui.Context, p *nui.Page) {
+	k := nui.Tok(c)
+	w := p.Workspace()
+	f := &saved
+	q := strings.TrimSpace(f.q)
+	cf := f.convFilter()
+	key := fmt.Sprintf("convs:%+v:%s", cf, q)
+	d := nui.Load(p.App, key, func(ctx context.Context, s client.Source) (rowsResult, error) {
+		if cv, ok := s.(client.Conversations); ok {
+			rows, err := cv.List(ctx, cf, q)
+			return rowsResult{rows: rows, fullText: true}, err
+		}
+		ws, err := s.Workspace(ctx)
+		if err != nil {
+			return rowsResult{}, err
+		}
+		return rowsResult{rows: client.RowsFromWorkspace(ws, cf, q)}, nil
+	})
+	body := func() {
+		switch {
+		case w == nil || !d.Ready:
+			nui.Loading(c)
+		case d.Err != nil:
+			nui.ErrorText(c, nui.ErrText(d.Err))
+		case len(d.Value.rows) == 0:
+			if f.any() || f.arch != "" {
+				nui.Empty(c, nui.T("No conversations match"), func() {
+					if nui.Btn(c, nui.T("Clear filters"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+						*f = filters{}
+					}
+				})
+			} else {
+				nui.Empty(c, nui.T("No conversations yet"), func() {
+					ui.Text(c, nui.T("Start agents in a project, or import the conversations you had in Claude Code, Codex and other agents.")).
+						TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(420)
+				})
+			}
+		default:
+			rows(c, p, w, d.Value.rows, q)
+		}
+	}
+	placeholder := nui.T("Search titles and agents")
+	if !d.Ready || d.Value.fullText {
+		placeholder = nui.T("Search the text of every conversation")
+	}
+	if p.Phone {
+		ui.Text(c, nui.T("Conversations")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+		nui.SearchField(c, &f.q, placeholder)
+		ui.Row(c).Gap(6).Wrap().Padding(4, 0).Children(func() {
+			archSeg(c, f)
+			if w != nil {
+				filterBar(c, w, f, d.Value.rows)
+			}
+		})
+		notice(c, p)
+		body()
+		if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnMd).Margin(12, 0).Clicked() {
+			openImport(p)
+		}
+		return
+	}
+	nui.Panel(c).Grow(1).Children(func() {
+		ui.Column(c).Grow(1).MinHeight(0).Padding(18, 20, 12, 20).Gap(10).Children(func() {
+			nui.PageHead(c, nui.T("Conversations"), "", func() {
+				if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnMd).Clicked() {
+					openImport(p)
+				}
+			}).Margin(4, 0, 6, 0).Tooltip(nui.T("Every conversation of every project and agent. Each is a record of its own: open one to see it alone, or split, move and export it."))
+			ui.Row(c).Gap(10).Children(func() {
+				nui.SearchField(c, &f.q, placeholder).Grow(1).MaxWidth(560)
+				archSeg(c, f)
+			})
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				if w != nil {
+					filterBar(c, w, f, d.Value.rows)
+				}
+				if f.any() {
+					if nui.Btn(c, nui.T("Clear filters"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+						*f = filters{arch: f.arch}
+					}
+				}
+				ui.Spacer(c)
+				if d.Ready {
+					n := len(d.Value.rows)
+					s := nui.T("{0} conversations", n)
+					if n == 1 {
+						s = nui.T("{0} conversation", n)
+					}
+					nui.Faint(c, s)
+				}
+			})
+			notice(c, p)
+			body()
+		})
+	})
+	importDialog(c, p)
+}
+
+func archSeg(c *ui.Context, f *filters) {
+	nui.Seg(c, &f.arch, nui.Opts("", nui.T("Active"), "only", nui.T("Archived"), "all", nui.T("All")))
+}
+
+// filterBar is the dropdowns: project, agent, device, time, status.
+func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.ConversationRow) {
+	all := nui.T("All")
+	withAll := func(opts []nui.Option) []nui.Option { return append([]nui.Option{{Value: "", Label: all}}, opts...) }
+	var projects []nui.Option
+	for _, p := range w.Projects {
+		projects = append(projects, nui.Option{Value: p.ID, Label: p.Name, Icon: "folder"})
+	}
+	programs := map[string]nui.Option{}
+	for _, a := range w.Agents {
+		if a.Program != "" {
+			programs[a.Program] = nui.Option{Value: a.Program, Label: a.ProgramName, Logo: a.Icon}
+		}
+	}
+	for _, r := range rows {
+		if _, ok := programs[r.Program]; !ok && r.Program != "" {
+			programs[r.Program] = nui.Option{Value: r.Program, Label: r.ProgramName, Logo: r.Icon}
+		}
+	}
+	devices := map[string]nui.Option{}
+	for _, a := range w.Agents {
+		if a.Device != "" {
+			devices[a.Device] = nui.Option{Value: a.Device, Label: a.Device}
+		}
+	}
+	for _, d := range w.Devices {
+		if d.Kind != "phone" && d.Perm == "" && d.Name != "" {
+			devices[d.Name] = nui.Option{Value: d.Name, Label: d.Name}
+		}
+	}
+	sorted := func(m map[string]nui.Option) []nui.Option {
+		var o []nui.Option
+		for _, v := range m {
+			if v.Label == "" {
+				v.Label = v.Value
+			}
+			o = append(o, v)
+		}
+		sort.Slice(o, func(i, j int) bool { return o[i].Label < o[j].Label })
+		return o
+	}
+	var sts []nui.Option
+	for _, s := range statuses {
+		sts = append(sts, nui.Option{Value: string(s), Label: nui.StatusText(s)})
+	}
+	dd := func(v *string, label string, opts []nui.Option) {
+		nui.Dropdown(c, v, opts, nui.DropdownOpts{Label: label, Placeholder: all, Small: true})
+	}
+	dd(&f.project, nui.T("Project"), withAll(projects))
+	dd(&f.program, nui.T("Agent"), withAll(sorted(programs)))
+	dd(&f.device, nui.T("Device"), withAll(sorted(devices)))
+	dd(&f.since, nui.T("Time"), []nui.Option{{Value: "", Label: nui.T("Any time")}, {Value: "1d", Label: nui.T("Last 24 hours")},
+		{Value: "7d", Label: nui.T("Last 7 days")}, {Value: "30d", Label: nui.T("Last 30 days")}})
+	dd(&f.status, nui.T("Status"), withAll(sts))
+}
+
+// notice says what the last import brought in.
+func notice(c *ui.Context, p *nui.Page) {
+	if len(imported) == 0 {
+		return
+	}
+	k := nui.Tok(c)
+	ui.Row(c).Padding(8, 12).Gap(8).Radius(nui.RTile).Background(k.GreenBG).Children(func() {
+		nui.Icon(c, "check", 13).TextColor(k.GreenFG)
+		s := nui.T("Imported {0} conversations.", len(imported))
+		if len(imported) == 1 {
+			s = nui.T("Imported {0} conversation.", len(imported))
+		}
+		ui.Text(c, s).TextColor(k.Text).Grow(1)
+		if nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			p.Go("/session/" + imported[0])
+		}
+		if nui.IconBtn(c, "xmark", nui.T("Close"), 11).Clicked() {
+			imported = nil
+		}
+	})
+}
+
+// ── The list ────────────────────────────────────────────────
+
+type entry struct {
+	head string
+	row  *client.ConversationRow
+}
+
+// bucket groups by when a conversation last moved.
+func bucket(t time.Time) string {
+	now := time.Now()
+	day := func(x time.Time) time.Time {
+		y, m, d := x.Local().Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+	}
+	diff := int(day(now).Sub(day(t)).Hours()/24 + 0.5)
+	switch {
+	case diff <= 0:
+		return "Today"
+	case diff == 1:
+		return "Yesterday"
+	case diff < 7:
+		return "This week"
+	}
+	return "Earlier"
+}
+
+func flat(rows []client.ConversationRow) []entry {
+	var out []entry
+	last := ""
+	for i := range rows {
+		b := bucket(rows[i].Updated)
+		if b != last {
+			out = append(out, entry{head: b})
+			last = b
+		}
+		out = append(out, entry{row: &rows[i]})
+	}
+	return out
+}
+
+func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.ConversationRow, q string) {
+	k := nui.Tok(c)
+	items := flat(rows)
+	list.Key = func(i int) any {
+		if i >= len(items) {
+			return i
+		}
+		if items[i].row == nil {
+			return "h:" + items[i].head
+		}
+		return items[i].row.ID
+	}
+	build := func() ui.Element {
+		return ui.List(c, &list, len(items), func(i int) {
+			e := items[i]
+			if e.row == nil {
+				nui.SectLabel(c, nui.T(e.head)).Padding(12, 14, 4, 14)
+				return
+			}
+			if p.Phone {
+				phoneRow(c, p, w, *e.row, q)
+			} else {
+				desktopRow(c, p, w, *e.row, q)
+			}
+		})
+	}
+	if p.Phone {
+		nui.Card(c).Children(func() { build() })
+		return
+	}
+	build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, 0)
+}
+
+// where says where a conversation sits in its tree.
+func where(r client.ConversationRow, w *client.Workspace) string {
+	name := func(id string) string {
+		for _, a := range w.Agents {
+			if a.ID == id {
+				if a.ParentID != "" || a.Origin != "" {
+					return a.Name
+				}
+				for _, t := range w.Tasks {
+					if t.ID == a.TaskID {
+						return t.Title
+					}
+				}
+				return a.Name
+			}
+		}
+		return id
+	}
+	switch {
+	case r.Origin != "":
+		return nui.T("Forked from {0}", name(r.Origin))
+	case r.ParentID != "" && r.Role == client.RoleSubagent:
+		return nui.T("Sub-agent of {0}", name(r.ParentID))
+	case r.ParentID != "":
+		return nui.T("Under {0}", name(r.ParentID))
+	case r.Children == 1:
+		return nui.T("Tree · {0} conversation under it", r.Children)
+	case r.Children > 1:
+		return nui.T("Tree · {0} conversations under it", r.Children)
+	}
+	return nui.T("Independent tree")
+}
+
+// rowTip holds what the row leaves out: ids, full times, usage.
+func rowTip(r client.ConversationRow) string {
+	parts := []string{r.ID, nui.T("Started {0}", r.Started.Local().Format("2006-01-02 15:04")),
+		nui.T("Updated {0}", r.Updated.Local().Format("2006-01-02 15:04")), nui.T("{0} msgs", r.Messages)}
+	if r.Device != "" {
+		parts = append(parts, r.Device)
+	}
+	if r.CostUSD > 0 {
+		parts = append(parts, fmt.Sprintf("$%.2f", r.CostUSD))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func chip(c *ui.Context, icon, label string) ui.Element {
+	k := nui.Tok(c)
+	return ui.Row(c).Height(20).Padding(0, 7).Gap(4).Radius(nui.RTag).Background(k.Well).Shrink(0).Children(func() {
+		if icon != "" {
+			nui.Icon(c, icon, 10).TextColor(k.Text3)
+		}
+		ui.Text(c, label).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.Text2).SingleLine()
+	})
+}
+
+func linkChip(c *ui.Context, p *nui.Page, label, to string) {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c.Key("l:"+to)).Height(20).Padding(0, 7).Radius(nui.RTag).Background(k.AccentSoft).Shrink(1).MinWidth(0)
+	b.Children(func() { ui.Text(c, label).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.AccentInk).SingleLine() })
+	if b.Clicked() {
+		p.Go(to)
+	}
+}
+
+func tags(c *ui.Context, p *nui.Page, w *client.Workspace, r client.ConversationRow) {
+	if r.Archived {
+		chip(c, "archive", nui.T("Archived"))
+	}
+	if r.Imported != "" {
+		chip(c, "import", nui.T("Imported"))
+	}
+	if r.SplitFrom != "" {
+		name := r.SplitFrom
+		for _, a := range w.Agents {
+			if a.ID == r.SplitFrom {
+				name = a.Name
+			}
+		}
+		linkChip(c, p, nui.T("Split from {0}", name), "/session/"+r.SplitFrom)
+	}
+	for _, id := range r.SplitTo {
+		name := id
+		for _, a := range w.Agents {
+			if a.ID == id {
+				name = a.Name
+				for _, t := range w.Tasks {
+					if t.ID == a.TaskID {
+						name = t.Title
+					}
+				}
+			}
+		}
+		linkChip(c, p, nui.T("Split out →")+" "+name, "/session/"+id)
+	}
+}
+
+func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.ConversationRow, q string) {
+	k := nui.Tok(c)
+	node := nui.NodeOfRow(r)
+	row := ui.ButtonBase(c).Height(52).Padding(0, 10, 0, 14).Gap(12).Radius(nui.RTile).Margin(0, 4).Justify(ui.Start).Tooltip(rowTip(r))
+	if row.Hovered() {
+		row.Background(k.Hover)
+	}
+	if r.Archived {
+		row.Opacity(.72)
+	}
+	row.PopoverMenu(p.App.NodeMenu(node))
+	row.Children(func() {
+		m := ui.Box(c).Shrink(0).Children(func() { nui.Mark(c, r.Icon, r.ProgramName, 28) })
+		p.App.HoverCard(c, m, node)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+				nested := r.ParentID != "" || r.Origin != ""
+				title := r.Title
+				if nested || title == "" {
+					title = r.Name
+				}
+				nui.Highlight(c, title, q, ui.Span{Weight: 600, Color: k.Text}).SingleLine().Shrink(1)
+				if nested {
+					nui.Highlight(c, r.Title, q, ui.Span{Color: k.Text3}).SingleLine().Shrink(2)
+				}
+				tags(c, p, w, r)
+			})
+			ui.Row(c).Gap(4).MinWidth(0).Children(func() {
+				who := r.ProgramName
+				if r.Model != "" {
+					who += " · " + r.Model
+				}
+				who += " · " + where(r, w)
+				ui.Text(c, who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(0).MaxWidth(360)
+				if r.Snippet != "" {
+					nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(1)
+				} else if r.Activity != "" {
+					ui.Text(c, "· "+r.Activity).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
+				}
+			})
+		})
+		name := r.ProjectName
+		if name == "" {
+			name = nui.T("Other")
+		}
+		chip(c, "folder", name).MaxWidth(140)
+		ui.Box(c).Width(84).Shrink(0).Children(func() { nui.Status(c, r.Status, "") })
+		ui.Text(c, nui.AgoText(r.Updated)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Width(72).Shrink(0).TextAlign(ui.End)
+		p.App.NodeMenuButton(c, node, 24)
+	})
+	if row.Clicked() {
+		p.Go("/session/" + r.ID)
+	}
+}
+
+func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.ConversationRow, q string) {
+	k := nui.Tok(c)
+	node := nui.NodeOfRow(r)
+	row := ui.ButtonBase(c).MinHeight(78).Padding(10, 8, 10, 14).Gap(12).Justify(ui.Start).AlignItems(ui.Start).
+		BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline)
+	if r.Archived {
+		row.Opacity(.72)
+	}
+	row.PopoverMenu(p.App.NodeMenu(node))
+	row.Children(func() {
+		nui.Mark(c, r.Icon, r.ProgramName, 30)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Row(c).Gap(8).Children(func() {
+				title := r.Title
+				if r.ParentID != "" || r.Origin != "" {
+					title = r.Name + " · " + r.Title
+				} else if title == "" {
+					title = r.Name
+				}
+				nui.Highlight(c, title, q, ui.Span{Weight: 600, Color: k.Text, Size: 15}).SingleLine().Grow(1).Shrink(1)
+				nui.Faint(c, nui.Ago(r.Updated)).Shrink(0)
+			})
+			if r.Snippet != "" {
+				nui.Highlight(c, r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine()
+			} else {
+				parts := []string{r.ProgramName, where(r, w)}
+				if r.Activity != "" {
+					parts = append(parts, r.Activity)
+				}
+				ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+			}
+			ui.Row(c).Gap(6).Children(func() {
+				nui.Status(c, r.Status, "")
+				name := r.ProjectName
+				if name == "" {
+					name = nui.T("Other")
+				}
+				nui.Faint(c, name).SingleLine().Shrink(1)
+				if r.Archived {
+					chip(c, "", nui.T("Archived"))
+				}
+				if r.Imported != "" {
+					chip(c, "", nui.T("Imported"))
+				}
+			})
+		})
+		p.App.NodeMenuButton(c, node, 28)
+	})
+	if row.Clicked() {
+		p.Go("/session/" + r.ID)
+	}
+}
