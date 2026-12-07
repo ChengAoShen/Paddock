@@ -30,7 +30,11 @@ type Agent struct {
 	AuthMethod string `json:"auth_method,omitempty"`
 	// Install tells the user how to get the agent when Command is missing.
 	Install string `json:"install,omitempty"`
-	// Installed is filled in when listing: Command was found on PATH.
+	// Needs is the agent's own program when Command is an adapter run
+	// through npx (Claude Code, Codex, Pi): it must be on PATH as well.
+	Needs string `json:"needs,omitempty"`
+	// Installed is filled in when listing: Command (and Needs) were found
+	// on PATH.
 	Installed bool `json:"installed"`
 	// Defaults are the agent's defaults (model, mode, effort, direct,
 	// device), filled in by Manager.Agents.
@@ -80,6 +84,7 @@ func Builtins() []Agent {
 			"ANTHROPIC_CUSTOM_HEADERS": "x-paddock-session: {session}",
 		},
 		Install: "npm i -g @agentclientprotocol/claude-agent-acp (needs Claude Code signed in)",
+		Needs:   "claude",
 		// claude --resume <id> continues the same session id (unless
 		// --fork-session); --session-id starts one with an id we pick.
 		TUI: &TUI{Command: "claude", Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
@@ -97,6 +102,7 @@ func Builtins() []Agent {
 			Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},
 			GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/v1"}`},
 			Install:    "npm i -g @agentclientprotocol/codex-acp (needs Codex signed in)",
+			Needs:      "codex",
 			// The adapter's session id is the Codex thread id: codex resume <id>.
 			TUI: &TUI{Command: "codex", Resume: []string{"resume", "{session}"}, Model: []string{"-m", "{model}"},
 				Gateway: []string{"-c", `openai_base_url="{gateway}/v1"`}},
@@ -151,6 +157,9 @@ func withCatalog(list []Agent) []Agent {
 		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon, Command: c.ACP[0], Args: append([]string(nil), c.ACP[1:]...)}
 		if len(c.Install) > 0 {
 			a.Install = c.Install[0].Cmd
+		}
+		if !c.ACPNative && c.Bin != "" && c.Bin != a.Command {
+			a.Needs = c.Bin // e.g. pi under pi-acp
 		}
 		list = append(list, a)
 	}
@@ -225,6 +234,10 @@ func (r *Registry) Get(id string) (Agent, bool) {
 	if ok {
 		_, err := exec.LookPath(a.Command)
 		a.Installed = err == nil
+		if a.Needs != "" {
+			_, err := exec.LookPath(a.Needs)
+			a.Installed = a.Installed && err == nil
+		}
 	}
 	return a, ok
 }
