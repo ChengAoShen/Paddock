@@ -22,7 +22,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 ![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
 
-**[Website](https://paddock.ing)** &nbsp;·&nbsp; **[Download](https://github.com/ChengAoShen/Paddock/releases/latest)** &nbsp;·&nbsp; **[Concepts](docs/CONCEPTS.md)** (中文) &nbsp;·&nbsp; **[Roadmap](docs/PLAN.md)** (中文)
+**[Website](https://paddock.ing)** &nbsp;·&nbsp; **[Download](https://github.com/ChengAoShen/Paddock/releases/latest)**
 
 <br>
 

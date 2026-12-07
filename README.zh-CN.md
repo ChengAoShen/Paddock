@@ -22,7 +22,7 @@
 ![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
 
-**[官网](https://paddock.ing/zh/)** &nbsp;·&nbsp; **[下载](https://github.com/ChengAoShen/Paddock/releases/latest)** &nbsp;·&nbsp; **[概念](docs/CONCEPTS.md)** &nbsp;·&nbsp; **[界面布局](docs/LAYOUT.md)** &nbsp;·&nbsp; **[路线图](docs/PLAN.md)**
+**[官网](https://paddock.ing/zh/)** &nbsp;·&nbsp; **[下载](https://github.com/ChengAoShen/Paddock/releases/latest)**
 
 <br>
 
