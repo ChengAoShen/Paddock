@@ -1,0 +1,711 @@
+package claude
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/acp"
+)
+
+// Claude Code's permission modes, the session's ACP modes.
+const (
+	modeDefault = "default"
+	modeEdits   = "acceptEdits"
+	modePlan    = "plan"
+	modeBypass  = "bypassPermissions"
+)
+
+// defaultWindow is the context window assumed until a result names one.
+const defaultWindow = 200000
+
+// session is one ACP session: a claude child and the state that maps its
+// messages to session updates.
+type session struct {
+	a   *agent
+	id  string
+	cwd string
+	mcp []acp.McpServer
+
+	mu       sync.Mutex
+	p        *proc
+	prompted bool // the conversation exists on disk, so a restart resumes it
+	nextReq  int
+	pending  map[string]chan controlReply
+	perms    map[string]context.CancelFunc // can_use_tool being asked, by request_id
+	dropped  map[string]bool               // can_use_tool the CLI withdrew
+	turn     *turn
+	mode     string
+	model    string // the model option's value
+	modelID  string // the model Claude reports using
+
+	// Message mapping state, used by the read loop.
+	tools     map[string]*toolUse // by tool_use_id
+	blocks    map[int]string      // streamed content block index -> tool_use_id
+	streamMsg string              // id of the top-level message being streamed
+	streamed  map[string]bool     // message ids whose text came as deltas
+	used      int64               // context tokens of the last top-level reply
+	haveUsage bool
+	window    int64
+}
+
+// toolUse is a tool call Claude made.
+type toolUse struct {
+	name      string
+	input     json.RawMessage
+	parent    string // the Task/Agent call of a sub-agent's tool
+	announced bool   // a tool_call was sent
+}
+
+// turn is a running prompt.
+type turn struct {
+	done      chan turnEnd // gets the turn's end, once
+	ended     chan struct{}
+	cancelled bool
+	said      bool // agent text was sent
+	finished  bool
+}
+
+type turnEnd struct {
+	stop string
+	err  error
+}
+
+// proc is a running claude child.
+type proc struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	wmu    sync.Mutex
+	stderr *tailBuffer
+	exited chan struct{} // closed once the child has exited and err is set
+	err    error
+}
+
+type controlReply struct {
+	resp json.RawMessage
+	err  error
+}
+
+func newSession(a *agent, id, cwd string, mcp []acp.McpServer) *session {
+	return &session{a: a, id: id, cwd: cwd, mcp: mcp, mode: modeDefault, model: "default",
+		pending: map[string]chan controlReply{}, perms: map[string]context.CancelFunc{}, dropped: map[string]bool{},
+		tools: map[string]*toolUse{}, blocks: map[int]string{}, streamed: map[string]bool{}}
+}
+
+// canBypass reports whether Claude Code will take bypassPermissions: it
+// refuses it to root outside a sandbox.
+func canBypass() bool {
+	return runtime.GOOS == "windows" || os.Geteuid() != 0 || os.Getenv("IS_SANDBOX") == "1"
+}
+
+func (s *session) args() []string {
+	args := append([]string{}, s.a.opts.Args...)
+	args = append(args, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+		"--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio")
+	if canBypass() {
+		args = append(args, "--allow-dangerously-skip-permissions")
+	}
+	s.mu.Lock()
+	resume, mode, model := s.prompted, s.mode, s.model
+	s.mu.Unlock()
+	if resume {
+		args = append(args, "--resume", s.id)
+	} else {
+		args = append(args, "--session-id", s.id)
+	}
+	if mode != modeDefault {
+		args = append(args, "--permission-mode", mode)
+	}
+	if model != "default" {
+		args = append(args, "--model", model)
+	}
+	if len(s.mcp) > 0 {
+		args = append(args, "--mcp-config", mcpConfig(s.mcp))
+	}
+	return args
+}
+
+// mcpConfig is the --mcp-config JSON for the session's MCP servers.
+func mcpConfig(servers []acp.McpServer) string {
+	m := map[string]any{}
+	for _, sv := range servers {
+		kv := func(vs []acp.EnvVariable) map[string]string {
+			out := map[string]string{}
+			for _, v := range vs {
+				out[v.Name] = v.Value
+			}
+			return out
+		}
+		switch {
+		case sv.Command != "":
+			args := sv.Args
+			if args == nil {
+				args = []string{}
+			}
+			m[sv.Name] = map[string]any{"type": "stdio", "command": sv.Command, "args": args, "env": kv(sv.Env)}
+		case sv.URL != "":
+			typ := sv.Type
+			if typ == "" {
+				typ = "http"
+			}
+			m[sv.Name] = map[string]any{"type": typ, "url": sv.URL, "headers": kv(sv.Headers)}
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"mcpServers": m})
+	return string(b)
+}
+
+// launch starts the child and runs the SDK's initialize handshake.
+func (s *session) launch(ctx context.Context) error {
+	cmd := exec.Command(s.a.opts.bin(), s.args()...)
+	cmd.Dir = s.cwd
+	cmd.Env = append(os.Environ(), s.a.opts.Env...)
+	stderr := s.a.opts.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	p := &proc{cmd: cmd, stderr: &tailBuffer{w: stderr}, exited: make(chan struct{})}
+	cmd.Stderr = p.stderr
+	var err error
+	if p.stdin, err = cmd.StdinPipe(); err != nil {
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start claude: %w", err)
+	}
+	s.mu.Lock()
+	s.p = p
+	s.mu.Unlock()
+	go s.read(p, out)
+	ictx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if _, err := s.control(ictx, map[string]any{"subtype": "initialize"}); err != nil {
+		p.stop()
+		return err
+	}
+	return nil
+}
+
+// running is the live child, started again (resuming) if it exited.
+func (s *session) running(ctx context.Context) (*proc, error) {
+	s.mu.Lock()
+	p := s.p
+	s.mu.Unlock()
+	select {
+	case <-p.exited:
+	default:
+		return p, nil
+	}
+	if err := s.launch(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.p, nil
+}
+
+func (s *session) close() {
+	s.mu.Lock()
+	p := s.p
+	s.mu.Unlock()
+	if p != nil {
+		p.stop()
+	}
+}
+
+// stop closes the child's stdin, which ends it, and kills it if it lingers.
+func (p *proc) stop() {
+	_ = p.stdin.Close()
+	select {
+	case <-p.exited:
+	case <-time.After(3 * time.Second):
+		_ = p.cmd.Process.Kill()
+		<-p.exited
+	}
+}
+
+// send writes one stream-json line to the child.
+func (p *proc) send(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	_, err = p.stdin.Write(append(b, '\n'))
+	return err
+}
+
+// exitError says why the child is gone, with the end of its stderr.
+func (p *proc) exitError() error {
+	msg := "claude exited"
+	if p.err != nil {
+		msg += ": " + p.err.Error()
+	}
+	if t := strings.TrimSpace(p.stderr.String()); t != "" {
+		msg += "\n" + t
+	}
+	return &acp.RPCError{Code: acp.CodeInternal, Message: msg}
+}
+
+// control sends a control_request and waits for its control_response.
+func (s *session) control(ctx context.Context, req map[string]any) (json.RawMessage, error) {
+	s.mu.Lock()
+	s.nextReq++
+	id := fmt.Sprintf("paddock-%d", s.nextReq)
+	ch := make(chan controlReply, 1)
+	s.pending[id] = ch
+	p := s.p
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pending, id)
+		s.mu.Unlock()
+	}()
+	if err := p.send(map[string]any{"type": "control_request", "request_id": id, "request": req}); err != nil {
+		select {
+		case <-p.exited:
+			return nil, p.exitError()
+		default:
+			return nil, err
+		}
+	}
+	select {
+	case r := <-ch:
+		return r.resp, r.err
+	case <-p.exited:
+		return nil, p.exitError()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// reply answers a control_request from the child.
+func (p *proc) reply(id string, resp any, err error) {
+	r := map[string]any{"subtype": "success", "request_id": id, "response": resp}
+	if err != nil {
+		r = map[string]any{"subtype": "error", "request_id": id, "error": err.Error()}
+	}
+	_ = p.send(map[string]any{"type": "control_response", "response": r})
+}
+
+// line is a stream-json line from the child; which fields are set depends
+// on its type.
+type line struct {
+	Type      string          `json:"type"`
+	Subtype   string          `json:"subtype"`
+	Parent    *string         `json:"parent_tool_use_id"`
+	RequestID string          `json:"request_id"`
+	Request   json.RawMessage `json:"request"`
+	Response  json.RawMessage `json:"response"`
+	Message   json.RawMessage `json:"message"`
+	Event     json.RawMessage `json:"event"`
+
+	// system
+	Model          string `json:"model"`
+	PermissionMode string `json:"permissionMode"`
+
+	// result
+	IsError    bool     `json:"is_error"`
+	StopReason string   `json:"stop_reason"`
+	Result     string   `json:"result"`
+	Errors     []string `json:"errors"`
+	Cost       *float64 `json:"total_cost_usd"`
+	ModelUsage map[string]struct {
+		ContextWindow int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
+}
+
+// read handles the child's output until it ends, then reaps the child.
+func (s *session) read(p *proc, out io.Reader) {
+	br := bufio.NewReaderSize(out, 1<<20)
+	for {
+		b, err := br.ReadBytes('\n')
+		if len(strings.TrimSpace(string(b))) > 0 {
+			var l line
+			if json.Unmarshal(b, &l) == nil {
+				s.handle(p, &l)
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	p.err = p.cmd.Wait()
+	close(p.exited)
+	s.mu.Lock()
+	for _, cancel := range s.perms {
+		cancel()
+	}
+	s.mu.Unlock()
+}
+
+func (s *session) handle(p *proc, l *line) {
+	parent := ""
+	if l.Parent != nil {
+		parent = *l.Parent
+	}
+	switch l.Type {
+	case "control_response":
+		var r struct {
+			Subtype   string          `json:"subtype"`
+			RequestID string          `json:"request_id"`
+			Response  json.RawMessage `json:"response"`
+			Error     string          `json:"error"`
+		}
+		_ = json.Unmarshal(l.Response, &r)
+		s.mu.Lock()
+		ch := s.pending[r.RequestID]
+		s.mu.Unlock()
+		if ch != nil {
+			rep := controlReply{resp: r.Response}
+			if r.Subtype == "error" {
+				rep.err = &acp.RPCError{Code: acp.CodeInternal, Message: "claude: " + r.Error}
+			}
+			ch <- rep
+		}
+	case "control_request":
+		var head struct {
+			Subtype string `json:"subtype"`
+		}
+		_ = json.Unmarshal(l.Request, &head)
+		if head.Subtype == "can_use_tool" {
+			go s.canUseTool(p, l.RequestID, l.Request)
+		} else {
+			p.reply(l.RequestID, nil, fmt.Errorf("unsupported control request %q", head.Subtype))
+		}
+	case "control_cancel_request":
+		s.mu.Lock()
+		if cancel := s.perms[l.RequestID]; cancel != nil {
+			s.dropped[l.RequestID] = true
+			cancel()
+		}
+		s.mu.Unlock()
+	case "system":
+		if l.Subtype == "init" && l.Model != "" {
+			s.mu.Lock()
+			s.modelID = l.Model
+			s.mu.Unlock()
+		}
+		if l.PermissionMode != "" {
+			s.modeChanged(l.PermissionMode)
+		}
+	case "stream_event":
+		s.streamEvent(parent, l.Event)
+	case "assistant":
+		s.assistant(parent, l.Message)
+	case "user":
+		s.user(parent, l.Message)
+	case "result":
+		s.result(l)
+	}
+}
+
+// prompt runs a turn: the prompt goes to Claude as a user message, and the
+// turn ends with Claude's result.
+func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, error) {
+	p, err := s.running(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t := &turn{done: make(chan turnEnd, 1), ended: make(chan struct{})}
+	s.mu.Lock()
+	if s.turn != nil {
+		s.mu.Unlock()
+		return nil, &acp.RPCError{Code: acp.CodeInvalidRequest, Message: "a prompt is already running"}
+	}
+	s.turn = t
+	s.prompted = true
+	s.mu.Unlock()
+	msg := map[string]any{"type": "user", "session_id": s.id, "parent_tool_use_id": nil,
+		"message": map[string]any{"role": "user", "content": claudeContent(blocks)}}
+	if err := p.send(msg); err != nil {
+		s.finish(t, turnEnd{err: err})
+	}
+	end := func(e turnEnd) (any, error) {
+		if e.err != nil {
+			return nil, e.err
+		}
+		return acp.PromptResponse{StopReason: e.stop}, nil
+	}
+	select {
+	case e := <-t.done:
+		return end(e)
+	case <-p.exited:
+		select {
+		case e := <-t.done:
+			return end(e)
+		default:
+		}
+		err := p.exitError()
+		s.finish(t, turnEnd{err: err})
+		return nil, err
+	case <-ctx.Done():
+		s.cancel()
+		return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+	}
+}
+
+// finish ends turn t, if it is still the running one.
+func (s *session) finish(t *turn, e turnEnd) {
+	s.mu.Lock()
+	if t.finished {
+		s.mu.Unlock()
+		return
+	}
+	t.finished = true
+	if s.turn == t {
+		s.turn = nil
+	}
+	s.mu.Unlock()
+	t.done <- e
+	close(t.ended)
+}
+
+// cancel interrupts the running turn: permission prompts are withdrawn and
+// Claude is told to stop; the turn ends cancelled with Claude's result (or
+// after the grace period without one).
+func (s *session) cancel() {
+	s.mu.Lock()
+	t := s.turn
+	if t == nil || t.cancelled {
+		s.mu.Unlock()
+		return
+	}
+	t.cancelled = true
+	for _, c := range s.perms {
+		c()
+	}
+	s.mu.Unlock()
+	go func() {
+		ctx, stop := context.WithTimeout(context.Background(), s.a.opts.grace())
+		defer stop()
+		_, _ = s.control(ctx, map[string]any{"subtype": "interrupt"})
+		select {
+		case <-t.ended:
+		case <-ctx.Done():
+			s.finish(t, turnEnd{stop: acp.StopCancelled})
+		}
+	}()
+}
+
+// result ends the turn with Claude's result message.
+func (s *session) result(l *line) {
+	s.mu.Lock()
+	t := s.turn
+	if w := s.windowFor(l); w > 0 {
+		s.window = w
+	}
+	used, size, have := s.used, s.window, s.haveUsage
+	s.mu.Unlock()
+	if size == 0 {
+		size = defaultWindow
+	}
+	if have {
+		u := map[string]any{"sessionUpdate": acp.UpdateUsage, "used": used, "size": size}
+		if l.Cost != nil {
+			u["cost"] = map[string]any{"amount": *l.Cost, "currency": "USD"}
+		}
+		s.a.update(s.id, u)
+	}
+	if t == nil {
+		return
+	}
+	s.mu.Lock()
+	cancelled, said := t.cancelled, t.said
+	s.mu.Unlock()
+	e := turnEnd{stop: acp.StopEndTurn}
+	switch {
+	case cancelled:
+		e.stop = acp.StopCancelled
+	case l.Subtype == "error_max_turns":
+		e.stop = acp.StopMaxTurnRequests
+	case l.IsError || (l.Subtype != "" && l.Subtype != "success"):
+		msg := strings.Join(l.Errors, "; ")
+		if msg == "" {
+			msg = l.Result
+		}
+		if msg == "" {
+			msg = "claude: " + l.Subtype
+		}
+		e.err = &acp.RPCError{Code: acp.CodeInternal, Message: msg}
+	case l.StopReason == "max_tokens":
+		e.stop = acp.StopMaxTokens
+	case l.StopReason == "refusal":
+		e.stop = acp.StopRefusal
+	default:
+		// A turn that streamed nothing (a slash command's output, say) shows
+		// its result text.
+		if !said && l.Result != "" {
+			s.text(acp.UpdateAgentMessage, l.Result)
+		}
+	}
+	s.finish(t, e)
+}
+
+// windowFor is the context window the result reports for the model in
+// use. Callers hold s.mu.
+func (s *session) windowFor(l *line) int64 {
+	if u, ok := l.ModelUsage[s.modelID]; ok && u.ContextWindow > 0 {
+		return u.ContextWindow
+	}
+	for k, u := range l.ModelUsage {
+		if u.ContextWindow > 0 && (s.modelID == "" || strings.HasPrefix(s.modelID, k) || strings.HasPrefix(k, s.modelID)) {
+			return u.ContextWindow
+		}
+	}
+	return 0
+}
+
+// text sends a message or thought chunk.
+func (s *session) text(kind, text string) {
+	if text == "" {
+		return
+	}
+	if kind == acp.UpdateAgentMessage {
+		s.mu.Lock()
+		if s.turn != nil {
+			s.turn.said = true
+		}
+		s.mu.Unlock()
+	}
+	s.a.update(s.id, map[string]any{"sessionUpdate": kind, "content": acp.TextBlock(text)})
+}
+
+// ---- modes and models ----
+
+func (s *session) modes() []acp.SessionMode {
+	m := []acp.SessionMode{
+		{ID: modeDefault, Name: "Default", Description: "Ask before edits and commands"},
+		{ID: modeEdits, Name: "Accept Edits", Description: "Edit files without asking"},
+		{ID: modePlan, Name: "Plan Mode", Description: "Plan without changing anything"},
+	}
+	if canBypass() {
+		m = append(m, acp.SessionMode{ID: modeBypass, Name: "Bypass Permissions", Description: "Never ask"})
+	}
+	return m
+}
+
+func (s *session) knownMode(id string) bool {
+	for _, m := range s.modes() {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *session) modeState() *acp.SessionModeState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return &acp.SessionModeState{CurrentModeID: s.mode, AvailableModes: s.modes()}
+}
+
+// setMode switches Claude's permission mode.
+func (s *session) setMode(ctx context.Context, id string) error {
+	if !s.knownMode(id) {
+		return &acp.RPCError{Code: acp.CodeInvalidParams, Message: "unknown mode " + id}
+	}
+	if _, err := s.running(ctx); err != nil {
+		return err
+	}
+	resp, err := s.control(ctx, map[string]any{"subtype": "set_permission_mode", "mode": id})
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Mode string `json:"mode"`
+	}
+	_ = json.Unmarshal(resp, &r)
+	if r.Mode == "" {
+		r.Mode = id
+	}
+	s.modeChanged(r.Mode)
+	return nil
+}
+
+// modeChanged records Claude's mode and tells the client when it moved.
+func (s *session) modeChanged(id string) {
+	if !s.knownMode(id) {
+		return
+	}
+	s.mu.Lock()
+	same := s.mode == id
+	s.mode = id
+	s.mu.Unlock()
+	if !same {
+		s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateCurrentMode, "currentModeId": id})
+	}
+}
+
+// models are Claude Code's model aliases.
+var models = []acp.ConfigValue{
+	{Value: "default", Name: "Default (recommended)"},
+	{Value: "opus", Name: "Opus"},
+	{Value: "sonnet", Name: "Sonnet"},
+	{Value: "haiku", Name: "Haiku"},
+}
+
+func (s *session) configOptions() []acp.ConfigOption {
+	s.mu.Lock()
+	cur, _ := json.Marshal(s.model)
+	s.mu.Unlock()
+	return []acp.ConfigOption{{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: cur, Options: models}}
+}
+
+// setModel switches the model (an alias or a full model id).
+func (s *session) setModel(ctx context.Context, model string) error {
+	if model == "" {
+		return &acp.RPCError{Code: acp.CodeInvalidParams, Message: "model is required"}
+	}
+	if _, err := s.running(ctx); err != nil {
+		return err
+	}
+	if _, err := s.control(ctx, map[string]any{"subtype": "set_model", "model": model}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.model = model
+	s.mu.Unlock()
+	return nil
+}
+
+// tailBuffer passes writes on and keeps the last few KB.
+type tailBuffer struct {
+	mu  sync.Mutex
+	w   io.Writer
+	buf []byte
+}
+
+const tailSize = 4096
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	t.buf = append(t.buf, p...)
+	if n := len(t.buf); n > tailSize {
+		t.buf = append([]byte(nil), t.buf[n-tailSize:]...)
+	}
+	t.mu.Unlock()
+	if t.w != nil {
+		_, _ = t.w.Write(p)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
+}

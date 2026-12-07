@@ -33,6 +33,10 @@ type Agent struct {
 	// Needs is the agent's own program when Command is an adapter run
 	// through npx (Claude Code, Codex, Pi): it must be on PATH as well.
 	Needs string `json:"needs,omitempty"`
+	// Native names Paddock's built-in driver of the agent's own protocol
+	// ("claude", "codex"), when there is one: sessions can use it instead
+	// of Command (CreateRequest.Driver, the agent's default Driver).
+	Native string `json:"native,omitempty"`
 	// Installed is filled in when listing: Command (and Needs) were found
 	// on PATH.
 	Installed bool `json:"installed"`
@@ -77,7 +81,7 @@ type TUI struct {
 // agents.json with its command, args and icon key.
 func Builtins() []Agent {
 	claude := Agent{
-		ID: "claude", Name: "Claude Code", Icon: "claudecode",
+		ID: "claude", Name: "Claude Code", Icon: "claudecode", Native: "claude",
 		Command: "npx", Args: []string{"-y", "@agentclientprotocol/claude-agent-acp"},
 		GatewayEnv: map[string]string{
 			"ANTHROPIC_BASE_URL":       "{gateway}",
@@ -98,7 +102,7 @@ func Builtins() []Agent {
 	return withCatalog([]Agent{
 		claude,
 		{
-			ID: "codex", Name: "Codex", Icon: "codex",
+			ID: "codex", Name: "Codex", Icon: "codex", Native: "codex",
 			Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},
 			GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/v1"}`},
 			Install:    "npm i -g @agentclientprotocol/codex-acp (needs Codex signed in)",
@@ -274,4 +278,19 @@ func (a Agent) env(session, gateway string, extra map[string]string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// NativeAgent is how a session runs agent a through Paddock's built-in
+// driver: this executable with "acp-native <driver>", the agent's own CLI
+// reached the same way it would be (PATH, CLAUDE_CODE_EXECUTABLE), the
+// gateway given the way that driver takes it.
+func NativeAgent(a Agent, self string) Agent {
+	if a.Native == "" || self == "" {
+		return a
+	}
+	a.Command, a.Args = self, []string{"acp-native", a.Native}
+	if a.Native == "codex" {
+		a.GatewayEnv = map[string]string{"PADDOCK_CODEX_BASE_URL": "{gateway}/v1"}
+	}
+	return a
 }

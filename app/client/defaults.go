@@ -22,6 +22,9 @@ type AgentDefault struct {
 	// the gateway (every agent goes through the gateway by default).
 	Direct bool   `json:"direct,omitempty"`
 	Device string `json:"device,omitempty"` // node; empty is the Hub
+	// Driver: "native" talks to the agent in its own protocol through
+	// Paddock's built-in driver; "" uses the ACP adapter.
+	Driver string `json:"driver,omitempty"`
 }
 
 // ModelInfo is a model agents can ask for: the gateway's models and its

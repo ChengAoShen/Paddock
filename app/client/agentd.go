@@ -29,6 +29,7 @@ type AgentdAgent struct {
 	Args      []string `json:"args,omitempty"`
 	Install   string   `json:"install,omitempty"`
 	Installed bool     `json:"installed"`
+	Native    string   `json:"native,omitempty"` // Paddock's built-in driver of its own protocol
 }
 
 // AgentdMeta is a session's description.

@@ -1,0 +1,279 @@
+package claude
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// fakeEnv marks the test binary, re-executed, as a fake claude.
+const fakeEnv = "PADDOCK_FAKE_CLAUDE"
+
+// fake is a stand-in for `claude -p` in stream-json mode. Each prompt's
+// first word picks a script:
+//
+//	hello  thinking and text as deltas, then the consolidated messages
+//	work   Bash (streamed, asks permission), TodoWrite, Edit (asks
+//	       permission), reporting each permission reply as text
+//	wait   ask permission for a tool and block until interrupted
+//	mode   report the permission mode
+//	image  report the images received
+//	args   report argv, $HOME and $PADDOCK_TEST_VAR
+//	max    end with stop_reason max_tokens
+//	crash  write to stderr and exit 3
+type fake struct {
+	wmu       sync.Mutex
+	mu        sync.Mutex
+	replies   map[string]chan map[string]any
+	interrupt chan struct{}
+	mode      string
+	sid       string
+	cwd       string
+	inited    bool
+	n         int
+}
+
+func fakeMain() {
+	f := &fake{replies: map[string]chan map[string]any{}, interrupt: make(chan struct{}, 1), mode: "default"}
+	f.cwd, _ = os.Getwd()
+	for i, a := range os.Args {
+		if (a == "--session-id" || a == "--resume") && i+1 < len(os.Args) {
+			f.sid = os.Args[i+1]
+		}
+		if a == "--permission-mode" && i+1 < len(os.Args) {
+			f.mode = os.Args[i+1]
+		}
+	}
+	users := make(chan map[string]any, 8)
+	go func() {
+		br := bufio.NewReaderSize(os.Stdin, 1<<20)
+		for {
+			b, err := br.ReadBytes('\n')
+			var m map[string]any
+			if json.Unmarshal(b, &m) == nil {
+				f.input(m, users)
+			}
+			if err != nil {
+				close(users)
+				return
+			}
+		}
+	}()
+	for u := range users {
+		f.turn(u)
+	}
+}
+
+func (f *fake) out(v any) {
+	b, _ := json.Marshal(v)
+	f.wmu.Lock()
+	defer f.wmu.Unlock()
+	os.Stdout.Write(append(b, '\n'))
+}
+
+func (f *fake) input(m map[string]any, users chan map[string]any) {
+	switch m["type"] {
+	case "user":
+		users <- m
+	case "control_request":
+		id, _ := m["request_id"].(string)
+		req, _ := m["request"].(map[string]any)
+		ok := func(resp any) {
+			f.out(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id, "response": resp}})
+		}
+		switch req["subtype"] {
+		case "initialize":
+			ok(map[string]any{"commands": []any{}})
+		case "interrupt":
+			ok(map[string]any{})
+			select {
+			case f.interrupt <- struct{}{}:
+			default:
+			}
+		case "set_permission_mode":
+			f.mu.Lock()
+			f.mode, _ = req["mode"].(string)
+			f.mu.Unlock()
+			ok(map[string]any{"mode": req["mode"]})
+		case "set_model":
+			ok(map[string]any{})
+		default:
+			f.out(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id, "error": "unsupported"}})
+		}
+	case "control_response":
+		resp, _ := m["response"].(map[string]any)
+		id, _ := resp["request_id"].(string)
+		f.mu.Lock()
+		ch := f.replies[id]
+		f.mu.Unlock()
+		if ch != nil {
+			r, _ := resp["response"].(map[string]any)
+			ch <- r
+		}
+	}
+}
+
+// ask sends can_use_tool and returns the reply channel.
+func (f *fake) ask(tool, toolUseID string, input map[string]any, suggestions []any) chan map[string]any {
+	f.mu.Lock()
+	f.n++
+	id := fmt.Sprintf("perm-%d", f.n)
+	ch := make(chan map[string]any, 1)
+	f.replies[id] = ch
+	f.mu.Unlock()
+	req := map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": toolUseID}
+	if suggestions != nil {
+		req["permission_suggestions"] = suggestions
+	}
+	f.out(map[string]any{"type": "control_request", "request_id": id, "request": req})
+	return ch
+}
+
+func (f *fake) stream(ev map[string]any) {
+	f.out(map[string]any{"type": "stream_event", "event": ev, "parent_tool_use_id": nil, "session_id": f.sid})
+}
+
+func (f *fake) assistant(id string, blocks ...any) {
+	f.out(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "session_id": f.sid, "message": map[string]any{
+		"id": id, "role": "assistant", "model": "claude-fake-1", "content": blocks,
+		"usage": map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 0},
+	}})
+}
+
+func (f *fake) toolResult(id, text string, isErr bool) {
+	f.out(map[string]any{"type": "user", "parent_tool_use_id": nil, "session_id": f.sid, "message": map[string]any{
+		"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": text, "is_error": isErr}},
+	}})
+}
+
+func (f *fake) say(id, text string) {
+	f.assistant(id, map[string]any{"type": "text", "text": text})
+}
+
+func (f *fake) result(subtype, stop string) {
+	f.out(map[string]any{"type": "result", "subtype": subtype, "is_error": subtype != "success", "stop_reason": stop,
+		"result": "", "total_cost_usd": 0.25, "session_id": f.sid, "num_turns": 1,
+		"usage":      map[string]any{"input_tokens": 10, "output_tokens": 5},
+		"modelUsage": map[string]any{"claude-fake-1": map[string]any{"contextWindow": 100000}}})
+}
+
+func describeReply(r map[string]any) string {
+	s, _ := r["behavior"].(string)
+	if ups, ok := r["updatedPermissions"].([]any); ok {
+		s += fmt.Sprintf(" perms=%d", len(ups))
+	}
+	if _, ok := r["updatedInput"]; ok {
+		s += " input"
+	}
+	if r["interrupt"] == true {
+		s += " interrupt"
+	}
+	return s
+}
+
+func (f *fake) turn(u map[string]any) {
+	msg, _ := u["message"].(map[string]any)
+	content, _ := msg["content"].([]any)
+	var text string
+	var images []string
+	for _, c := range content {
+		b, _ := c.(map[string]any)
+		switch b["type"] {
+		case "text":
+			t, _ := b["text"].(string)
+			text += t
+		case "image":
+			src, _ := b["source"].(map[string]any)
+			mt, _ := src["media_type"].(string)
+			images = append(images, mt)
+		}
+	}
+	if !f.inited {
+		f.inited = true
+		f.out(map[string]any{"type": "system", "subtype": "init", "session_id": f.sid, "model": "claude-fake-1",
+			"permissionMode": f.mode, "cwd": f.cwd, "tools": []any{"Bash", "Edit"}})
+	}
+	word, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	switch word {
+	case "hello":
+		f.stream(map[string]any{"type": "message_start", "message": map[string]any{"id": "m1"}})
+		f.stream(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "thinking", "thinking": ""}})
+		f.stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": "Hmm."}})
+		f.stream(map[string]any{"type": "content_block_stop", "index": 0})
+		f.assistant("m1", map[string]any{"type": "thinking", "thinking": "Hmm."})
+		f.stream(map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{"type": "text", "text": ""}})
+		f.stream(map[string]any{"type": "content_block_delta", "index": 1, "delta": map[string]any{"type": "text_delta", "text": "Hello "}})
+		f.stream(map[string]any{"type": "content_block_delta", "index": 1, "delta": map[string]any{"type": "text_delta", "text": "world"}})
+		f.stream(map[string]any{"type": "content_block_stop", "index": 1})
+		f.assistant("m1", map[string]any{"type": "text", "text": "Hello world"})
+		f.stream(map[string]any{"type": "message_stop"})
+		f.result("success", "end_turn")
+	case "work":
+		bash := map[string]any{"command": "echo hi", "description": "Say hi"}
+		f.stream(map[string]any{"type": "message_start", "message": map[string]any{"id": "m1"}})
+		f.stream(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{}}})
+		f.stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "input_json_delta", "partial_json": `{"command":"echo hi"`}})
+		f.stream(map[string]any{"type": "content_block_stop", "index": 0})
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": bash})
+		r := <-f.ask("Bash", "tu1", bash, []any{map[string]any{"type": "addRules", "behavior": "allow", "destination": "localSettings",
+			"rules": []any{map[string]any{"toolName": "Bash", "ruleContent": "echo:*"}}}})
+		f.say("m2", "bash: "+describeReply(r))
+		f.toolResult("tu1", "hi", r["behavior"] != "allow")
+
+		todos := map[string]any{"todos": []any{
+			map[string]any{"content": "Write tests", "status": "in_progress", "activeForm": "Writing tests"},
+			map[string]any{"content": "Ship", "status": "pending", "activeForm": "Shipping"},
+		}}
+		f.assistant("m3", map[string]any{"type": "tool_use", "id": "tu2", "name": "TodoWrite", "input": todos})
+		f.toolResult("tu2", "Todos have been modified successfully", false)
+
+		edit := map[string]any{"file_path": filepath.Join(f.cwd, "a.txt"), "old_string": "a", "new_string": "b"}
+		f.assistant("m4", map[string]any{"type": "tool_use", "id": "tu3", "name": "Edit", "input": edit})
+		r = <-f.ask("Edit", "tu3", edit, nil)
+		f.say("m5", "edit: "+describeReply(r))
+		f.toolResult("tu3", "The file a.txt has been updated.", false)
+
+		f.stream(map[string]any{"type": "message_start", "message": map[string]any{"id": "m6"}})
+		f.stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "Done."}})
+		f.assistant("m6", map[string]any{"type": "text", "text": "Done."})
+		f.result("success", "end_turn")
+	case "wait":
+		f.say("m1", "Working")
+		in := map[string]any{"command": "sleep 100"}
+		f.assistant("m2", map[string]any{"type": "tool_use", "id": "tu9", "name": "Bash", "input": in})
+		reply := f.ask("Bash", "tu9", in, nil)
+		<-f.interrupt
+		select {
+		case r := <-reply:
+			f.say("m3", "reply: "+describeReply(r))
+		case <-time.After(5 * time.Second):
+		}
+		f.result("error_during_execution", "")
+	case "mode":
+		f.mu.Lock()
+		m := f.mode
+		f.mu.Unlock()
+		f.say("m1", "mode="+m)
+		f.result("success", "end_turn")
+	case "image":
+		f.say("m1", fmt.Sprintf("image: %s %d", strings.Join(images, ","), len(images)))
+		f.result("success", "end_turn")
+	case "args":
+		f.say("m1", fmt.Sprintf("args=%s home=%s var=%s", strings.Join(os.Args[1:], " "), os.Getenv("HOME"), os.Getenv("PADDOCK_TEST_VAR")))
+		f.result("success", "end_turn")
+	case "max":
+		f.say("m1", "truncated")
+		f.result("success", "max_tokens")
+	case "crash":
+		fmt.Fprintln(os.Stderr, "fatal: boom")
+		os.Exit(3)
+	default:
+		f.say("m1", "echo: "+text)
+		f.result("success", "end_turn")
+	}
+}

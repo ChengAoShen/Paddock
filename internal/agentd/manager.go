@@ -31,6 +31,9 @@ const DefaultListen = "127.0.0.1:3536"
 
 // Options configure a Manager.
 type Options struct {
+	// Self is the executable that serves "acp-native" (Paddock's built-in
+	// drivers); empty is this process's own.
+	Self string
 	// Home is Paddock's directory (config.Home()); sessions go under
 	// Home/sessions and attachments under Home/attachments.
 	Home string
@@ -59,11 +62,12 @@ type Options struct {
 
 // Manager owns the sessions.
 type Manager struct {
-	opts  Options
-	store *Store
-	att   *Attachments
-	reg   *Registry
-	log   *slog.Logger
+	opts     Options
+	store    *Store
+	att      *Attachments
+	reg      *Registry
+	installs installs // one-click installs of agents (install.go)
+	log      *slog.Logger
 
 	ext    atomic.Pointer[Extension]
 	nodesR atomic.Pointer[NodeRouter]
@@ -180,6 +184,9 @@ type CreateRequest struct {
 	Title       string `json:"title,omitempty"`
 	// Prompt, if set, is queued as the first message.
 	Prompt *PromptRequest `json:"prompt,omitempty"`
+	// Driver: "native" runs the agent through Paddock's built-in driver of
+	// its own protocol instead of the ACP adapter ("" = the default).
+	Driver string `json:"driver,omitempty"`
 	// Base is the commit the worktree branches from (default HEAD), e.g.
 	// a checkpoint when forking.
 	Base string `json:"base,omitempty"`
@@ -239,6 +246,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
 		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
+	if req.Driver == "native" && a.Native != "" {
+		meta.Driver = "native"
+	}
 	if pm := NormalizeMode(req.Mode); pm != "" {
 		meta.PermissionMode, meta.Mode = pm, ""
 	} else if req.Mode != "" {
@@ -673,4 +683,13 @@ func newID() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
+}
+
+// self is the executable of the built-in drivers.
+func (m *Manager) self() string {
+	if m.opts.Self != "" {
+		return m.opts.Self
+	}
+	exe, _ := os.Executable()
+	return exe
 }

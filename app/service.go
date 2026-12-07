@@ -295,6 +295,24 @@ func (p *Paddock) SetDefault(ctx context.Context, agent string, d client.AgentDe
 	return o.SetDefault(ctx, agent, d)
 }
 
+// InstallAgent installs an agent program on the Hub with the best of its
+// installers; AgentInstallStatus follows it.
+func (p *Paddock) InstallAgent(ctx context.Context, agent string) (*client.AgentInstall, error) {
+	o, ok := p.source().(client.Installer)
+	if !ok {
+		return nil, client.ErrUnsupported
+	}
+	return o.InstallAgent(ctx, agent)
+}
+
+func (p *Paddock) AgentInstallStatus(ctx context.Context, agent string) (*client.AgentInstall, error) {
+	o, ok := p.source().(client.Installer)
+	if !ok {
+		return nil, client.ErrUnsupported
+	}
+	return o.AgentInstallStatus(ctx, agent)
+}
+
 // ── Distributed nodes ─────────────────────────────────────
 
 // AddNodeResult is AddNode's answer: when the host key is new, its

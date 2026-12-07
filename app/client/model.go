@@ -353,6 +353,10 @@ type Program struct {
 	Wiring    string `json:"wiring"` // direct | gateway | unwired
 	Model     string `json:"model,omitempty"`
 	Install   string `json:"install,omitempty"` // the command it takes
+	// Native: Paddock has a driver of the agent's own protocol (Claude
+	// Code's stream-json, Codex's app-server), chosen per agent instead
+	// of the ACP adapter (AgentDefault.Driver).
+	Native bool `json:"native,omitempty"`
 }
 
 // Device is a machine of the workspace.

@@ -1,0 +1,197 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/acp"
+)
+
+// fakeEnv makes the test binary run as a fake `codex app-server`.
+const fakeEnv = "PADDOCK_FAKE_CODEX_APP_SERVER"
+
+// fakeCodex speaks the app-server v2 protocol. What a turn does is picked
+// by the prompt's first word:
+//
+//	work   reasoning, a streamed message, a command that asks approval, a
+//	       file change that asks approval, a plan, token usage, then a
+//	       message naming both decisions
+//	wait   say "waiting" and block until turn/interrupt
+//	args   say the command line and the policies thread/start and
+//	       turn/start carried
+//	fail   fail the turn with "boom"
+//	crash  write to stderr and exit
+type fakeCodex struct {
+	conn *acp.Conn
+
+	mu         sync.Mutex
+	thread     string
+	cwd        string
+	start      map[string]any // thread/start or thread/resume params
+	n          int
+	interrupts map[string]chan struct{}
+}
+
+func fakeMain() {
+	f := &fakeCodex{interrupts: map[string]chan struct{}{}}
+	f.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: f.request})
+	<-f.conn.Done()
+}
+
+func (f *fakeCodex) request(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	var p map[string]any
+	_ = json.Unmarshal(params, &p)
+	switch method {
+	case "initialize":
+		if ci, _ := p["clientInfo"].(map[string]any); ci["name"] != "paddock" {
+			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "clientInfo.name missing"}
+		}
+		return map[string]any{"codexHome": os.Getenv("HOME") + "/.codex", "platformFamily": "unix", "platformOs": "macos", "userAgent": "fake/0"}, nil
+	case "thread/start", "thread/resume":
+		f.mu.Lock()
+		f.start, f.cwd = p, fmt.Sprint(p["cwd"])
+		f.thread = "thr-new"
+		if id, ok := p["threadId"].(string); ok {
+			f.thread = id
+		}
+		th := map[string]any{"id": f.thread, "turns": []any{}}
+		f.mu.Unlock()
+		if method == "thread/resume" {
+			th["turns"] = []any{map[string]any{"id": "turn-0", "status": "completed", "items": []any{
+				map[string]any{"type": "userMessage", "id": "u0", "content": []any{map[string]any{"type": "text", "text": "earlier"}}},
+				map[string]any{"type": "reasoning", "id": "r0", "summary": []any{"pondered"}},
+				map[string]any{"type": "agentMessage", "id": "a0", "text": "earlier answer"},
+				map[string]any{"type": "commandExecution", "id": "old-cmd", "command": "echo hi", "cwd": "/w", "commandActions": []any{},
+					"status": "completed", "aggregatedOutput": "hi\n", "exitCode": 0},
+			}}}
+		}
+		return map[string]any{"thread": th, "model": "fake", "modelProvider": "openai", "cwd": p["cwd"],
+			"approvalPolicy": p["approvalPolicy"], "approvalsReviewer": "user", "sandbox": map[string]any{"type": "readOnly"}}, nil
+	case "turn/start":
+		f.mu.Lock()
+		f.n++
+		id := fmt.Sprintf("turn-%d", f.n)
+		stop := make(chan struct{})
+		f.interrupts[id] = stop
+		f.mu.Unlock()
+		go f.run(id, p, stop)
+		return map[string]any{"turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}}, nil
+	case "turn/interrupt":
+		f.mu.Lock()
+		if c := f.interrupts[fmt.Sprint(p["turnId"])]; c != nil {
+			close(c)
+			delete(f.interrupts, fmt.Sprint(p["turnId"]))
+		}
+		f.mu.Unlock()
+		return map[string]any{}, nil
+	}
+	return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: method}
+}
+
+func (f *fakeCodex) notify(method string, p map[string]any) {
+	f.mu.Lock()
+	p["threadId"] = f.thread
+	f.mu.Unlock()
+	_ = f.conn.Notify(method, p)
+}
+
+func (f *fakeCodex) say(turn, item, text string) {
+	f.notify("item/agentMessage/delta", map[string]any{"turnId": turn, "itemId": item, "delta": text})
+}
+
+func (f *fakeCodex) done(turn, status string, msg string) {
+	t := map[string]any{"id": turn, "status": status, "items": []any{}}
+	if msg != "" {
+		t["error"] = map[string]any{"message": msg}
+	}
+	f.notify("turn/completed", map[string]any{"turn": t})
+}
+
+// approve asks for an approval and returns the decision.
+func (f *fakeCodex) approve(method string, p map[string]any) string {
+	f.mu.Lock()
+	p["threadId"] = f.thread
+	f.mu.Unlock()
+	var res struct {
+		Decision string `json:"decision"`
+	}
+	if err := f.conn.Call(context.Background(), method, p, &res); err != nil {
+		return "error: " + err.Error()
+	}
+	return res.Decision
+}
+
+func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
+	f.notify("turn/started", map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress", "items": []any{}}})
+	var text string
+	if in, _ := p["input"].([]any); len(in) > 0 {
+		first, _ := in[0].(map[string]any)
+		text, _ = first["text"].(string)
+	}
+	word, _, _ := strings.Cut(text, " ")
+	now := time.Now().UnixMilli()
+	switch word {
+	case "work":
+		f.mu.Lock()
+		cwd := f.cwd
+		f.mu.Unlock()
+		f.notify("item/reasoning/summaryTextDelta", map[string]any{"turnId": turn, "itemId": "r1", "delta": "thinking", "summaryIndex": 0})
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": map[string]any{"type": "reasoning", "id": "r1", "summary": []any{"thinking"}}})
+		f.say(turn, "m1", "Hello ")
+		f.say(turn, "m1", "world.")
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": map[string]any{"type": "agentMessage", "id": "m1", "text": "Hello world."}})
+
+		cmd := f.approve("item/commandExecution/requestApproval", map[string]any{"turnId": turn, "itemId": "cmd1", "startedAtMs": now,
+			"command": "ls", "cwd": cwd, "reason": "list files"})
+		item := map[string]any{"type": "commandExecution", "id": "cmd1", "command": "ls", "cwd": cwd, "commandActions": []any{}, "status": "inProgress"}
+		if cmd == "accept" || cmd == "acceptForSession" {
+			f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": item})
+			item["status"], item["aggregatedOutput"], item["exitCode"] = "completed", "a.txt\n", 0
+		} else {
+			item["status"] = "declined"
+		}
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": item})
+
+		fc := map[string]any{"type": "fileChange", "id": "fc1", "status": "inProgress", "changes": []any{map[string]any{
+			"path": cwd + "/a.txt", "kind": map[string]any{"type": "update", "move_path": nil}, "diff": "@@ -1,2 +1,2 @@\n keep\n-old\n+new\n"}}}
+		f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": fc})
+		edit := f.approve("item/fileChange/requestApproval", map[string]any{"turnId": turn, "itemId": "fc1", "startedAtMs": now})
+		fc["status"] = "completed"
+		if edit != "accept" && edit != "acceptForSession" {
+			fc["status"] = "declined"
+		}
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": fc})
+
+		f.notify("turn/plan/updated", map[string]any{"turnId": turn, "plan": []any{
+			map[string]any{"step": "look", "status": "completed"}, map[string]any{"step": "edit", "status": "inProgress"}}})
+		usage := map[string]any{"totalTokens": 1200, "inputTokens": 1000, "cachedInputTokens": 0, "outputTokens": 200, "reasoningOutputTokens": 0}
+		f.notify("thread/tokenUsage/updated", map[string]any{"turnId": turn, "tokenUsage": map[string]any{"last": usage, "total": usage, "modelContextWindow": 200000}})
+		f.say(turn, "m2", "decision="+cmd+","+edit)
+		f.done(turn, "completed", "")
+	case "wait":
+		f.say(turn, "m1", "waiting")
+		<-stop
+		f.done(turn, "interrupted", "")
+	case "args":
+		f.mu.Lock()
+		start := fmt.Sprintf("start=%v/%v", f.start["approvalPolicy"], f.start["sandbox"])
+		f.mu.Unlock()
+		sp, _ := p["sandboxPolicy"].(map[string]any)
+		f.say(turn, "m1", fmt.Sprintf("args=%s\n%s\nturn=%v/%v", strings.Join(os.Args[1:], " "), start, p["approvalPolicy"], sp["type"]))
+		f.done(turn, "completed", "")
+	case "fail":
+		f.notify("error", map[string]any{"turnId": turn, "willRetry": false, "error": map[string]any{"message": "boom"}})
+		f.done(turn, "failed", "boom")
+	case "crash":
+		fmt.Fprintln(os.Stderr, "fatal: codex exploded")
+		os.Exit(3)
+	default:
+		f.say(turn, "m1", "echo: "+text)
+		f.done(turn, "completed", "")
+	}
+}

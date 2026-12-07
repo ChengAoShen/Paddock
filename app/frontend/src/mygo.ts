@@ -76,6 +76,18 @@ export interface AgentDefault {
   effort?: string;
   direct?: boolean;
   device?: string;
+  driver?: string;
+}
+
+export interface AgentInstall {
+  agent: string;
+  via: string;
+  cmd: string;
+  running: boolean;
+  ok: boolean;
+  error?: string;
+  log: string;
+  started: string;
 }
 
 export interface AnswerInput {
@@ -575,6 +587,7 @@ export interface Program {
   wiring: string;
   model?: string;
   install?: string;
+  native?: boolean;
 }
 
 export interface Project {
@@ -949,6 +962,7 @@ export interface Workspace {
 export const Paddock = {
   /** AddNode adds an SSH host (user@host[:port]) as a node. */
   addNode: bind<[string, string, string], AddNodeResult | null>("Paddock.AddNode", (host: string, name: string, trust: string) => [host, name, trust]),
+  agentInstallStatus: bind<[string], AgentInstall | null>("Paddock.AgentInstallStatus", (agent: string) => [agent]),
   /**
    * Answer answers an approval: allow_once, allow_always, reject_once or an
    * option id.
@@ -1028,6 +1042,11 @@ export const Paddock = {
    * imported.
    */
   importableConversations: bind<[], ImportCandidate[]>("Paddock.ImportableConversations", () => []),
+  /**
+   * InstallAgent installs an agent program on the Hub with the best of its
+   * installers; AgentInstallStatus follows it.
+   */
+  installAgent: bind<[string], AgentInstall | null>("Paddock.InstallAgent", (agent: string) => [agent]),
   /** InviteNode makes a one-time code for a machine behind NAT to join. */
   inviteNode: bind<[string], NodeInvite | null>("Paddock.InviteNode", (name: string) => [name]),
   /**

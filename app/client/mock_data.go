@@ -239,8 +239,8 @@ func seed(now time.Time) *mockState {
 	}
 
 	w.Programs = []Program{
-		{ID: "claude", Name: "Claude Code", Icon: "claudecode", Device: "Studio Mac", Version: "2.0.41", Latest: "2.0.43", Installed: true, ACP: "adapter", Wiring: "direct", Model: "claude-opus-4.5", Install: "npm i -g @anthropic-ai/claude-code"},
-		{ID: "codex", Name: "Codex", Icon: "codex", Device: "Studio Mac", Version: "0.63.0", Latest: "0.63.0", Installed: true, ACP: "adapter", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @openai/codex"},
+		{ID: "claude", Name: "Claude Code", Icon: "claudecode", Device: "Studio Mac", Version: "2.0.41", Latest: "2.0.43", Installed: true, ACP: "adapter", Wiring: "direct", Model: "claude-opus-4.5", Install: "npm i -g @anthropic-ai/claude-code", Native: true},
+		{ID: "codex", Name: "Codex", Icon: "codex", Device: "Studio Mac", Version: "0.63.0", Latest: "0.63.0", Installed: true, ACP: "adapter", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @openai/codex", Native: true},
 		{ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity", Device: "Studio Mac", Version: "1.4.2", Latest: "1.4.2", Installed: true, ACP: "native", Wiring: "direct", Model: "gemini-3-pro", Install: "brew install google/tap/agy"},
 		{ID: "opencode", Name: "OpenCode", Icon: "opencode", Device: "build-server", Version: "1.0.92", Latest: "1.0.98", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/cheap", Install: "npm i -g opencode-ai"},
 		{ID: "kimi", Name: "Kimi CLI", Icon: "kimi", Device: "Studio Mac", Version: "0.58", Latest: "0.58", Installed: true, ACP: "native", Wiring: "direct", Model: "kimi-k2-thinking", Install: "uv tool install kimi-cli"},

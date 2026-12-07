@@ -316,7 +316,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	for _, a := range agents {
 		byID[a.ID] = a
 		d := w.Defaults[a.ID]
-		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, hostname()), Installed: a.Installed,
+		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, hostname()), Installed: a.Installed, Native: a.Native != "",
 			ACP: "native", Wiring: ifThen(d.Direct, "direct", "gateway"), Install: a.Install, Model: d.Model}
 		switch a.ID {
 		case "claude", "codex":

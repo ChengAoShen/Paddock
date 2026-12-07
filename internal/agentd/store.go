@@ -77,6 +77,9 @@ type Meta struct {
 	// worktree was made (what the project is on; Branch is the session's).
 	RepoBranch string `json:"repo_branch,omitempty"`
 	Model      string `json:"model,omitempty"`
+	// Driver is "native" when the session runs through Paddock's built-in
+	// driver of the agent's own protocol (kept so a resume uses the same).
+	Driver string `json:"driver,omitempty"`
 	// Mode is the agent's own ACP mode id (as it last reported it) and
 	// PermissionMode Paddock's mode: ask, edit, plan or bypass. ModeGrant
 	// is set while a temporary mode (an approved mode request) is on.

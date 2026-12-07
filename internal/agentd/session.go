@@ -215,9 +215,13 @@ func (s *Session) start(resume bool) {
 	if meta.Gateway {
 		gateway = s.m.opts.Gateway
 	}
+	ag := s.agent
+	if meta.Driver == "native" {
+		ag = NativeAgent(ag, s.m.self())
+	}
 	client, err := acp.Start(acp.Options{
-		Command: s.agent.Command, Args: s.agent.Args,
-		Env: s.agent.env(meta.ID, gateway, s.envExtra),
+		Command: ag.Command, Args: ag.Args,
+		Env: ag.env(meta.ID, gateway, s.envExtra),
 		// A Claude Code adapter refuses to start inside another Claude
 		// Code session; agentd sessions are top-level.
 		Unset:   []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"},

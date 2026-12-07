@@ -18,6 +18,10 @@ type Default struct {
 	Effort string `json:"effort,omitempty"` // reasoning effort, when the agent has one
 	Direct bool   `json:"direct,omitempty"` // Claude Code straight to api.anthropic.com instead of the gateway
 	Device string `json:"device,omitempty"` // node to run on; empty is the Hub
+	// Driver is how Paddock talks to the agent: "" the ACP adapter, or
+	// "native" its own protocol (Claude Code's stream-json, Codex's
+	// app-server) through Paddock's built-in driver.
+	Driver string `json:"driver,omitempty"`
 }
 
 // Defaults are the per-agent defaults, by agent id, in defaults.json.

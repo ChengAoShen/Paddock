@@ -19,7 +19,7 @@ export function Agents() {
     <div class="page wide">
       <PageHead title={tr("Agent programs")} sub={tr("Coding agents on each device, how Paddock talks to them (ACP), and what each starts with. Every agent goes through the gateway unless set to direct.")} />
       {w.programs.length === 0 ? <Empty title={tr("No agent programs found")}>{tr("agentd lists the agents it can start; install one with its command.")}</Empty>
-        : <div class="card list aglist">{w.programs.map((p) => {
+        : <div class="card list aglist">{[...w.programs].sort(byFame).map((p) => {
           const d = w.defaults?.[p.id] ?? {};
           const isOpen = open === p.id;
           return <div key={p.id + p.device} style={{ borderTop: "1px solid var(--border)" }}>
@@ -37,13 +37,46 @@ export function Agents() {
               </div>
               <div class="agwire">{!p.installed ? null : p.wiring === "direct" || d.direct ? <span class="muted small">{tr("Direct to vendor")}</span> : <span class="chip">{tr("Through gateway")}</span>}</div>
               {p.installed ? <button class="btn sm" disabled={!can(w, "full")} onClick={() => setOpen(isOpen ? "" : p.id)}>{isOpen ? tr("Done") : tr("Defaults")}</button>
-                : p.install && <code class="mono faint small nowrap aginstall" title={tr("Install command")}>{p.install}</code>}
+                : p.install && <InstallButton id={p.id} cmd={p.install} disabled={!can(w, "full")} />}
             </div>
             {isOpen && <DefaultsEditor id={p.id} />}
           </div>;
         })}</div>}
     </div>
   </div>;
+}
+
+// Best known first: the order people look for them in.
+const fame = ["claude", "codex", "antigravity", "copilot", "cursor", "gemini", "opencode", "kimi", "qwen", "cline", "grok", "goose",
+  "droid", "kiro", "hermes", "openclaw", "pi", "qoder", "codebuddy", "auggie", "vibe", "crush", "dsh", "mcode", "codewhale"];
+const byFame = (a: { id: string }, b: { id: string }) => {
+  const r = (id: string) => { const i = fame.indexOf(id); return i < 0 ? fame.length : i; };
+  return r(a.id) - r(b.id) || a.id.localeCompare(b.id);
+};
+
+/** InstallButton installs an agent program with one click (agentd runs
+ *  the best installer for the machine: npm, brew, the vendor's script…)
+ *  and follows it until it is done. */
+function InstallButton({ id, cmd, disabled }: { id: string; cmd: string; disabled?: boolean }) {
+  const [job, setJob] = useState<{ running: boolean; ok: boolean; error?: string; log: string } | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!job?.running) return;
+    const t = window.setInterval(async () => {
+      try { const j = await Paddock.agentInstallStatus(id); if (j) setJob(j); if (j && !j.running && j.ok) workspace.refresh(); } catch { /* keep polling */ }
+    }, 1500);
+    return () => clearInterval(t);
+  }, [job?.running, id]);
+  const start = async () => {
+    setErr("");
+    try { const j = await Paddock.installAgent(id); setJob(j); } catch (e) { setErr(errText(e)); }
+  };
+  const tail = (job?.log ?? "").trim().split("\n").slice(-6).join("\n");
+  if (job?.running) return <span class="row gap4 small faint" title={tail}><span class="spin" />{tr("Installing…")}</span>;
+  if (job && !job.ok || err) return <span class="row gap4">
+    <span class="small" style={{ color: "var(--red)" }} title={tail || err}>{tr("Install failed")}</span>
+    <button class="btn sm" disabled={disabled} onClick={start}>{tr("Retry")}</button></span>;
+  return <button class="btn sm" disabled={disabled} title={cmd} onClick={start}><Icon name="download" size={13} />{tr("Install")}</button>;
 }
 
 function DefaultsEditor({ id }: { id: string }) {
@@ -65,6 +98,9 @@ function DefaultsEditor({ id }: { id: string }) {
       <Dropdown value={cur.effort ?? ""} onChange={(v) => save({ effort: v as string })} options={[{ value: "", label: tr("Default") }, ...efforts.map((v) => ({ value: v, label: tr(v) }))]} /></div>}
     <div class="col gap4"><label class="label">{tr("Device")}</label>
       <Dropdown value={cur.device ?? ""} onChange={(v) => save({ device: v as string })} options={[{ value: "", label: tr("The Hub") }, ...devices.map((d) => ({ value: d.name, label: d.name }))]} /></div>
+    {w.programs?.some((p) => p.id === id && p.native) && <div class="col gap4"><label class="label">{tr("Connection")}</label>
+      <Dropdown value={cur.driver ?? ""} onChange={(v) => save({ driver: v as string })} options={[
+        { value: "", label: tr("ACP adapter") }, { value: "native", label: tr("Native protocol") }]} /></div>}
     {id === "claude" && <div class="col gap4"><label class="label">{tr("Direct to Anthropic")}</label>
       <div class="row" style={{ height: 30 }}><Toggle on={!!cur.direct} onChange={(v) => save({ direct: v })} /><span class="faint tiny">{tr("Skips the gateway: no routing, no quota pooling")}</span></div></div>}
     {err && <div class="err-item">{err}</div>}

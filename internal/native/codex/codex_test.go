@@ -1,0 +1,456 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"paddock/internal/acp"
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeEnv) == "1" {
+		fakeMain()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// client is an in-memory ACP client driving Serve.
+type client struct {
+	t      *testing.T
+	conn   *acp.Conn
+	stderr *syncBuffer
+
+	mu      sync.Mutex
+	answer  string // option id to pick; "" cancels
+	updates []acp.SessionNotification
+	perms   []acp.RequestPermissionRequest
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// setup isolates the test from the real home and codex config.
+func setup(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv(BaseURLEnv, "")
+	t.Setenv(BinEnv, "/nonexistent/codex") // Options.Bin wins; never the real one
+}
+
+func newClient(t *testing.T) *client {
+	t.Helper()
+	inR, inW := io.Pipe()   // client -> agent
+	outR, outW := io.Pipe() // agent -> client
+	c := &client{t: t, answer: optAllow, stderr: &syncBuffer{}}
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(inR, outW, Options{Bin: os.Args[0], Env: []string{fakeEnv + "=1"}, Stderr: c.stderr})
+		outW.Close()
+	}()
+	c.conn = acp.NewConn(outR, inW, acp.Handlers{Request: c.request, Notify: c.notify})
+	t.Cleanup(func() {
+		inW.Close()
+		select {
+		case err := <-served:
+			if err != nil {
+				t.Errorf("Serve: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("Serve did not return")
+		}
+	})
+	var init acp.InitializeResponse
+	c.call("initialize", acp.InitializeRequest{ProtocolVersion: 1}, &init)
+	if init.ProtocolVersion != 1 || !init.AgentCapabilities.LoadSession || !init.AgentCapabilities.PromptCapabilities.Image {
+		t.Fatalf("initialize = %+v", init)
+	}
+	return c
+}
+
+func (c *client) request(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	if method != "session/request_permission" {
+		return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: method}
+	}
+	var req acp.RequestPermissionRequest
+	_ = json.Unmarshal(params, &req)
+	c.mu.Lock()
+	c.perms = append(c.perms, req)
+	answer := c.answer
+	c.mu.Unlock()
+	if answer == "" {
+		return acp.RequestPermissionResponse{Outcome: acp.Cancelled()}, nil
+	}
+	return acp.RequestPermissionResponse{Outcome: acp.Selected(answer)}, nil
+}
+
+func (c *client) notify(method string, params json.RawMessage) {
+	if method != "session/update" {
+		return
+	}
+	var n acp.SessionNotification
+	if err := json.Unmarshal(params, &n); err != nil {
+		c.t.Errorf("bad update: %v", err)
+		return
+	}
+	c.mu.Lock()
+	c.updates = append(c.updates, n)
+	c.mu.Unlock()
+}
+
+func (c *client) call(method string, params, out any) {
+	c.t.Helper()
+	if err := c.callErr(method, params, out); err != nil {
+		c.t.Fatalf("%s: %v", method, err)
+	}
+}
+
+func (c *client) callErr(method string, params, out any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return c.conn.Call(ctx, method, params, out)
+}
+
+func (c *client) newSession(mcp []acp.McpServer) string {
+	c.t.Helper()
+	var res acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: c.t.TempDir(), McpServers: mcp}, &res)
+	if res.SessionID != "thr-new" {
+		c.t.Fatalf("sessionId = %q", res.SessionID)
+	}
+	return res.SessionID
+}
+
+func (c *client) prompt(sid, text string) (acp.PromptResponse, error) {
+	var res acp.PromptResponse
+	err := c.callErr("session/prompt", acp.PromptRequest{SessionID: sid, Prompt: []acp.ContentBlock{acp.TextBlock(text)}}, &res)
+	return res, err
+}
+
+// take returns the updates received so far and forgets them.
+func (c *client) take() []acp.SessionNotification {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u := c.updates
+	c.updates = nil
+	return u
+}
+
+// messages joins the agent message chunks.
+func messages(us []acp.SessionNotification) string {
+	var b strings.Builder
+	for _, u := range us {
+		if u.Update.Kind == acp.UpdateAgentMessage {
+			b.WriteString(u.Update.Content.Text)
+		}
+	}
+	return b.String()
+}
+
+// summary is one line per update, for comparing sequences.
+func summary(us []acp.SessionNotification) []string {
+	var out []string
+	for _, n := range us {
+		u := n.Update
+		switch u.Kind {
+		case acp.UpdateAgentMessage, acp.UpdateAgentThought, acp.UpdateUserMessage:
+			out = append(out, u.Kind+" "+u.Content.Text)
+		case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
+			tc := u.ToolCall
+			s := fmt.Sprintf("%s %s %s %s %q", u.Kind, tc.ToolCallID, tc.Kind, tc.Status, tc.Title)
+			for _, c := range tc.Content {
+				switch c.Type {
+				case "diff":
+					old := "<nil>"
+					if c.OldText != nil {
+						old = *c.OldText
+					}
+					s += fmt.Sprintf(" diff(%s %q→%q)", c.Path[strings.LastIndex(c.Path, "/")+1:], old, c.NewText)
+				case "content":
+					s += fmt.Sprintf(" out(%q)", c.Content.Text)
+				}
+			}
+			out = append(out, s)
+		case acp.UpdatePlan:
+			s := u.Kind
+			for _, e := range u.Plan {
+				s += " " + e.Content + ":" + e.Status
+			}
+			out = append(out, s)
+		case acp.UpdateUsage:
+			out = append(out, fmt.Sprintf("%s %d/%d", u.Kind, u.Usage.Used, u.Usage.Size))
+		default:
+			out = append(out, u.Kind)
+		}
+	}
+	return out
+}
+
+func TestPromptStreamsUpdatesAndApprovals(t *testing.T) {
+	for _, tc := range []struct {
+		answer, decision, cmd, edit string
+	}{
+		{optAllow, "accept", "completed", "completed"},
+		{optAlways, "acceptForSession", "completed", "completed"},
+		{optReject, "decline", "failed", "failed"},
+	} {
+		t.Run(tc.answer, func(t *testing.T) {
+			setup(t)
+			c := newClient(t)
+			sid := c.newSession(nil)
+			c.answer = tc.answer
+			res, err := c.prompt(sid, "work please")
+			if err != nil || res.StopReason != acp.StopEndTurn {
+				t.Fatalf("prompt = %+v, %v", res, err)
+			}
+			want := []string{
+				`agent_thought_chunk thinking`,
+				`agent_message_chunk Hello `,
+				`agent_message_chunk world.`,
+				`tool_call cmd1 execute pending "ls"`,
+			}
+			if tc.cmd == "completed" {
+				want = append(want,
+					`tool_call_update cmd1 execute in_progress "ls"`,
+					`tool_call_update cmd1 execute completed "ls" out("a.txt")`)
+			} else {
+				want = append(want, `tool_call_update cmd1 execute failed "ls"`)
+			}
+			want = append(want,
+				`tool_call fc1 edit in_progress "Edit a.txt" diff(a.txt "keep\nold\n"→"keep\nnew\n")`,
+				fmt.Sprintf(`tool_call_update fc1 edit %s "Edit a.txt" diff(a.txt "keep\nold\n"→"keep\nnew\n")`, tc.edit),
+				`plan look:completed edit:in_progress`,
+				`usage_update 1200/200000`,
+				`agent_message_chunk decision=`+tc.decision+","+tc.decision,
+			)
+			if got := summary(c.take()); !reflect.DeepEqual(got, want) {
+				t.Errorf("updates:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+			}
+			if len(c.perms) != 2 {
+				t.Fatalf("permission requests = %d", len(c.perms))
+			}
+			cmd, edit := c.perms[0], c.perms[1]
+			if cmd.SessionID != sid || cmd.ToolCall.ToolCallID != "cmd1" || cmd.ToolCall.Title != "ls" || cmd.ToolCall.Kind != "execute" ||
+				!strings.Contains(string(cmd.ToolCall.RawInput), `"command":"ls"`) {
+				t.Errorf("command permission = %+v", cmd)
+			}
+			if edit.ToolCall.ToolCallID != "fc1" || edit.ToolCall.Kind != "edit" || len(edit.ToolCall.Content) != 1 {
+				t.Errorf("edit permission = %+v", edit)
+			}
+			var ids []string
+			for _, o := range cmd.Options {
+				ids = append(ids, o.OptionID+":"+o.Kind)
+			}
+			if got := strings.Join(ids, " "); got != "allow:allow_once always:allow_always reject:reject_once" {
+				t.Errorf("options = %s", got)
+			}
+		})
+	}
+}
+
+func TestCancelledPermissionCancels(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	c.answer = ""
+	if _, err := c.prompt(sid, "work"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "decision=cancel,cancel") {
+		t.Errorf("messages = %q", got)
+	}
+}
+
+func TestCancelInterruptsTurn(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	type result struct {
+		res acp.PromptResponse
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		r, err := c.prompt(sid, "wait")
+		done <- result{r, err}
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		c.mu.Lock()
+		started := messages(c.updates) == "waiting"
+		c.mu.Unlock()
+		if started {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("turn never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := c.conn.Notify("session/cancel", acp.CancelNotification{SessionID: sid}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-done:
+		if r.err != nil || r.res.StopReason != acp.StopCancelled {
+			t.Fatalf("prompt = %+v, %v", r.res, r.err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("cancel did not end the prompt")
+	}
+	// The session still works after an interrupt.
+	if res, err := c.prompt(sid, "hi"); err != nil || res.StopReason != acp.StopEndTurn {
+		t.Fatalf("prompt after cancel = %+v, %v", res, err)
+	}
+}
+
+func TestLoadResumesThread(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	var res acp.LoadSessionResponse
+	c.call("session/load", acp.LoadSessionRequest{SessionID: "thr-old", Cwd: t.TempDir()}, &res)
+	if res.Modes == nil || res.Modes.CurrentModeID != "auto" || len(res.Modes.AvailableModes) != 3 {
+		t.Fatalf("modes = %+v", res.Modes)
+	}
+	want := []string{
+		`user_message_chunk earlier`,
+		`agent_thought_chunk pondered`,
+		`agent_message_chunk earlier answer`,
+		`tool_call old-cmd execute completed "echo hi" out("hi")`,
+	}
+	if got := summary(c.take()); !reflect.DeepEqual(got, want) {
+		t.Errorf("replay:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+	}
+	if _, err := c.prompt("thr-old", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); got != "echo: hello" {
+		t.Errorf("messages = %q", got)
+	}
+}
+
+func TestCommandLineOverrides(t *testing.T) {
+	setup(t)
+	t.Setenv(BaseURLEnv, "http://127.0.0.1:9/v1")
+	c := newClient(t)
+	sid := c.newSession([]acp.McpServer{
+		{Name: "paddock bus", Command: "/bin/bus", Args: []string{"--x"}, Env: []acp.EnvVariable{{Name: "TOKEN", Value: "s3"}}},
+		{Type: "http", Name: "web", URL: "https://mcp.example/x"},
+	})
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	got := messages(c.take())
+	for _, want := range []string{
+		`app-server -c openai_base_url="http://127.0.0.1:9/v1"`,
+		`-c mcp_servers.paddock_bus.command="/bin/bus" -c mcp_servers.paddock_bus.args=["--x"] -c mcp_servers.paddock_bus.env={"TOKEN" = "s3"}`,
+		`-c mcp_servers.web.url="https://mcp.example/x"`,
+		`start=on-request/workspace-write`,
+		`turn=<nil>/<nil>`, // no override until the mode changes
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+}
+
+func TestNoBaseURLLeavesConfigAlone(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasPrefix(got, "args=app-server\n") {
+		t.Errorf("args = %q", got)
+	}
+}
+
+func TestSetModeOverridesTurn(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	c.call("session/set_mode", acp.SetModeRequest{SessionID: sid, ModeID: "full-access"}, nil)
+	if us := c.take(); len(us) != 1 || us[0].Update.ModeID != "full-access" {
+		t.Errorf("mode updates = %v", summary(us))
+	}
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn=never/dangerFullAccess") {
+		t.Errorf("first turn = %q", got)
+	}
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn=<nil>/<nil>") {
+		t.Errorf("second turn = %q", got)
+	}
+	if err := c.callErr("session/set_mode", acp.SetModeRequest{SessionID: sid, ModeID: "yolo"}, nil); !acp.IsCode(err, acp.CodeInvalidParams) {
+		t.Errorf("unknown mode: %v", err)
+	}
+}
+
+func TestFailures(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	if _, err := c.prompt(sid, "fail"); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("failed turn: %v", err)
+	}
+	_, err := c.prompt(sid, "crash")
+	if err == nil || !strings.Contains(err.Error(), "fatal: codex exploded") || !strings.Contains(err.Error(), "exited") {
+		t.Errorf("crash: %v", err)
+	}
+	if !strings.Contains(c.stderr.String(), "fatal: codex exploded") {
+		t.Errorf("stderr not passed through: %q", c.stderr.String())
+	}
+	if err := c.callErr("session/prompt", acp.PromptRequest{SessionID: "nope", Prompt: []acp.ContentBlock{acp.TextBlock("x")}}, nil); !acp.IsCode(err, acp.CodeNotFound) {
+		t.Errorf("unknown session: %v", err)
+	}
+}
+
+func TestSplitDiff(t *testing.T) {
+	old, upd := splitDiff("--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n@@ -9 +9,2 @@\n-x\n+y\n+z\n\\ No newline at end of file\n")
+	if old != "a\nb\nc\nx\n" || upd != "a\nB\nc\ny\nz\n" {
+		t.Errorf("splitDiff = %q, %q", old, upd)
+	}
+}
+
+func TestUserInput(t *testing.T) {
+	got := userInput([]acp.ContentBlock{
+		acp.TextBlock("look"),
+		acp.ImageBlock("AAAA", "image/png"),
+		acp.ResourceBlock("file:///w/a.go", "text/x-go", "package a"),
+		acp.LinkBlock("file:///w/b.txt", "b.txt"),
+	})
+	b, _ := json.Marshal(got)
+	want := `[{"text":"look","type":"text"},{"type":"image","url":"data:image/png;base64,AAAA"},` +
+		`{"text":"\u003cfile path=\"/w/a.go\"\u003e\npackage a\n\u003c/file\u003e","type":"text"},{"text":"File: /w/b.txt","type":"text"}]`
+	if string(b) != want {
+		t.Errorf("userInput =\n%s\nwant\n%s", b, want)
+	}
+}

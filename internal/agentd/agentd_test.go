@@ -327,3 +327,70 @@ func TestRegistry(t *testing.T) {
 		}
 	}
 }
+
+// TestNativeDriver: a session asking for the native driver runs this
+// executable with "acp-native <driver>" (here the test binary, which is
+// the fake agent whatever its arguments) instead of the agent's command.
+func TestNativeDriver(t *testing.T) {
+	reg := &Registry{agents: map[string]Agent{}}
+	env := map[string]string{}
+	for _, kv := range acptest.Env() {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	reg.Add(Agent{ID: "nat", Name: "Nat", Command: "/nonexistent/adapter", Native: "fake", Env: env})
+	m, err := New(Options{Home: t.TempDir(), Registry: reg, Self: acptest.Command()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	ctx := context.Background()
+	meta, err := m.Create(ctx, CreateRequest{Agent: "nat", Dir: t.TempDir(), Driver: "native", Prompt: &PromptRequest{Text: "hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Driver != "native" {
+		t.Fatalf("driver %q", meta.Driver)
+	}
+	ch, err := m.Events(ctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := until(t, m, ch, "", isKind(EventTurnEnd)); !strings.Contains(text, "hello") {
+		t.Fatalf("native session answered %q", text)
+	}
+	// The driver of Codex takes the gateway as PADDOCK_CODEX_BASE_URL.
+	if a := NativeAgent(Agent{Command: "x", Native: "codex"}, "/self"); a.Command != "/self" || a.Args[1] != "codex" || a.GatewayEnv["PADDOCK_CODEX_BASE_URL"] != "{gateway}/v1" {
+		t.Fatalf("NativeAgent %+v", a)
+	}
+}
+
+// TestInstallRoutes: one-click install answers for agents the catalog
+// knows; nothing is installed here (no usable installer is asked for).
+func TestInstallRoutes(t *testing.T) {
+	m := newManager(t)
+	srv := httptest.NewServer(m.Handler())
+	defer srv.Close()
+	post := func(id, body string) int {
+		resp, err := http.Post(srv.URL+"/v1/agents/"+id+"/install", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := post("fake", `{}`); c != http.StatusNotFound {
+		t.Fatalf("unknown agent: %d", c)
+	}
+	if c := post("goose", `{"via":"no-such-tool"}`); c != http.StatusBadRequest {
+		t.Fatalf("no usable installer: %d", c)
+	}
+	resp, err := http.Get(srv.URL + "/v1/agents/goose/install")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("no job yet: %d", resp.StatusCode)
+	}
+}

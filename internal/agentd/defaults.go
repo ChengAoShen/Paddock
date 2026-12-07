@@ -52,6 +52,9 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	if v.Direct {
 		req.Direct = true
 	}
+	if req.Driver == "" {
+		req.Driver = v.Driver
+	}
 	if req.Node == "" && v.Device != "" && m.router() != nil {
 		req.Node = v.Device
 	}

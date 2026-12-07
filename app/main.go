@@ -23,6 +23,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"paddock/internal/mcpbus"
+	"paddock/internal/native"
 )
 
 var (
@@ -69,6 +70,14 @@ func main() {
 	// agentd, running inside the app, starts each agent's `paddock` MCP
 	// server as this executable with "mcp-bus" (internal/team): serve it
 	// and exit, before any window
+	// …and an agent through Paddock's driver of its own protocol
+	if len(os.Args) > 2 && os.Args[1] == "acp-native" {
+		if err := native.Main(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, "paddock acp-native:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp-bus" {
 		if err := mcpbus.Main(); err != nil {
 			fmt.Fprintln(os.Stderr, "paddock mcp-bus:", err)

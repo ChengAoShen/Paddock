@@ -43,6 +43,22 @@ import (
 func (m *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, m.Agents(), nil) })
+	mux.HandleFunc("POST /v1/agents/{id}/install", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Via string `json:"via"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		j, err := m.Install(r.PathValue("id"), req.Via)
+		reply(w, j, err)
+	})
+	mux.HandleFunc("GET /v1/agents/{id}/install", func(w http.ResponseWriter, r *http.Request) {
+		j, ok := m.InstallStatus(r.PathValue("id"))
+		if !ok {
+			reply(w, nil, &httpError{code: http.StatusNotFound, err: errors.New("no install of " + r.PathValue("id"))})
+			return
+		}
+		reply(w, j, nil)
+	})
 	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		list, err := m.Sessions()
 		if list == nil {
