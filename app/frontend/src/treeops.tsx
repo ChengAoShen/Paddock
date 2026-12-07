@@ -445,7 +445,7 @@ export function AgentHoverCard({ a: a0, w: w0 }: { a: TreeNode; w?: Workspace })
   const live = useWorkspace();
   const w = w0 ?? live;
   const a = agentOf(w, a0);
-  const name = a?.name ?? a0.name;
+  const name = a ? roleName(a) : a0.name;
   const by = a?.delegated_by || (a && !a.origin ? a.parent_id : "") || "";
   const byA = by ? w?.agents.find((x) => x.id === by) : undefined;
   const forkOf = a?.origin ? w?.agents.find((x) => x.id === a.origin) : undefined;

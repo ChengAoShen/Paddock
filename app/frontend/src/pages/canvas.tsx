@@ -618,10 +618,13 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     } else if (!s.moved && e.type === "pointerup") tap(s.node, s.rename, e.clientX, e.clientY);
     s.mode = "";
   };
+  const openTimer = useRef(0);
+  useEffect(() => () => clearTimeout(openTimer.current), []);
   const tap = (id: string, rename: string, x: number, y: number) => {
     const now = Date.now(), lt = lastTap.current;
     if (lt && now - lt.t < 320 && lt.id === id) {
       lastTap.current = null;
+      clearTimeout(openTimer.current); // a double click zooms or renames instead of opening
       if (rename && !phone && lodOf(view.current.k) !== "far") { setRenaming(rename); return; }
       const n = id ? L.byId.get(id) : undefined;
       if (n) animateTo(centerOn(n, view.current.k < 1.15 ? 1.4 : Math.min(MAXK, view.current.k * 1.4)));
@@ -633,7 +636,12 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     const n = id ? L.byId.get(id) : undefined;
     if (!n?.agent) { setSelected(""); setSheet(""); return; }
     setSelected(n.agent.id);
-    if (phone || isPhone()) setSheet(n.agent.id);
+    if (phone || isPhone()) { setSheet(n.agent.id); return; }
+    // A click opens the agent's conversation, once it is clear no second
+    // click follows
+    const aid = n.agent.id;
+    clearTimeout(openTimer.current);
+    openTimer.current = window.setTimeout(() => act("open", aid), 330);
   };
   // The hover card, after a moment on a card.
   const onOver = (e: PointerEvent) => {
