@@ -145,6 +145,12 @@ CREATE TABLE approval_rules (
 	source TEXT NOT NULL DEFAULT '', approval TEXT NOT NULL DEFAULT '', hits INTEGER NOT NULL DEFAULT 0,
 	last_used TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, updated TEXT NOT NULL);
 `,
+	// 4: agent names: where the name came from, who delegated, the task.
+	`
+ALTER TABLE sessions ADD COLUMN name_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN delegated_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN task TEXT NOT NULL DEFAULT '';
+`,
 }
 
 func (s *Store) migrate() error {

@@ -31,6 +31,7 @@ import (
 //	GET  /v1/checkouts?project= · GET /v1/projects/{id}/checkouts   where projects are checked out, per device
 //	PUT|DELETE /v1/projects/{id}/checkouts/{device}  CheckoutRequest: record, or clone there
 //	GET  /v1/sessions/{id}/messages?all=1  conversation (current branch, or the whole tree)
+//	PATCH /v1/sessions/{id}                {name}: the person renames an agent (team event "renamed")
 //	GET  /v1/sessions/{id}/tree            the session and everything below it
 //	GET  /v1/sessions/{id}/usage
 //	POST /v1/sessions/{id}/fork · /split · /handoff · /rewind
@@ -105,6 +106,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 			reply(w, nil, notFound(fmt.Errorf("no team %s with a lead", r.PathValue("id"))))
 			return
 		}
+		req.byUser = true
 		res, err := h.delegate(context.WithoutCancel(r.Context()), h.ensureRow(t.Lead), req)
 		if err == nil && res.IsError {
 			err = errors.New(res.Joined())
@@ -162,6 +164,20 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 			msgs = []store.Message{}
 		}
 		reply(w, map[string]any{"session": id, "head": x.Head, "messages": msgs}, err)
+	})
+	mux.HandleFunc("PATCH /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name *string `json:"name"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if req.Name == nil {
+			reply(w, nil, badRequest(errors.New("nothing to change (name)")))
+			return
+		}
+		x, err := h.Rename(r.PathValue("id"), *req.Name)
+		reply(w, x, err)
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/tree", func(w http.ResponseWriter, r *http.Request) {
 		h.Flush()

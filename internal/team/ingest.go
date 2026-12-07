@@ -329,8 +329,14 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 	case acp.UpdateSubagent:
 		if u.SessionID != "" {
 			id := row.ID + ":" + u.SessionID
+			prev, _ := h.db.Session(id)
+			name, source := h.subagentNaming(row, id, prev, subagentName(subagentInfo{Description: u.Title}))
 			_, _ = h.db.UpdateSession(id, func(x *store.Session) {
 				x.Kind, x.Parent, x.Team, x.Role, x.Agent, x.Dir = store.KindSubagent, row.ID, row.Team, "subagent", row.Agent, row.Dir
+				x.DelegatedBy = row.ID
+				if name != "" {
+					x.Name, x.NameSource = name, source
+				}
 				if u.Title != "" {
 					x.Title = u.Title
 				}
@@ -429,6 +435,9 @@ func addUnique(list []string, s string) []string {
 // subagentInfo describes a sub-agent an agent opened itself.
 type subagentInfo struct {
 	Type, Description, Prompt string
+	// Placeholder: the input had no description yet (Description is the
+	// tool call's name).
+	Placeholder bool
 }
 
 // subagentOf recognizes a tool call that runs a sub-agent: Claude Code's
@@ -463,7 +472,7 @@ func subagentOf(raw json.RawMessage, b store.Block) (subagentInfo, bool) {
 		}
 	}
 	if info.Description == "" {
-		info.Description = b.Name
+		info.Description, info.Placeholder = b.Name, true
 	}
 	return info, info.Type != ""
 }
@@ -483,15 +492,26 @@ func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, 
 	}
 	prev, err := h.db.Session(id)
 	isNew := errors.Is(err, store.ErrNotFound)
+	name, source := h.subagentNaming(row, id, prev, subagentName(info))
 	x, _ := h.db.UpdateSession(id, func(x *store.Session) {
 		x.Kind, x.Parent, x.Team, x.Role, x.Agent, x.Model, x.Dir = store.KindSubagent, row.ID, row.Team, "subagent", row.Agent, row.Model, row.Dir
-		x.Name, x.Title, x.ToolCall, x.Status, x.Origin = info.Type, info.Description, b.ID, status, "subagent"
+		x.Title, x.ToolCall, x.Status, x.Origin = info.Description, b.ID, status, "subagent"
+		if name != "" {
+			x.Name, x.NameSource = name, source
+		}
+		x.DelegatedBy = row.ID
+		if t := info.Prompt; t != "" || !info.Placeholder {
+			x.TaskText = truncate(firstNonEmpty(t, info.Description), 4000)
+		}
 		if result != "" {
 			x.ReportSummary = firstLine(result, 400)
 		}
 	})
+	if name != "" && !isNew && prev.Name != name {
+		h.teamEvent(row.Team, "renamed", map[string]string{"session": id, "name": name, "previous": prev.Name, "name_source": source})
+	}
 	if isNew || prev.Status != x.Status {
-		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": info.Type, "title": info.Description, "status": status})
+		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": info.Description, "status": status})
 	}
 }
 

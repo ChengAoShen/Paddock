@@ -165,7 +165,7 @@
 | `list_teammates` | 列出团队里的 Agent：角色、所用 Agent 和模型、状态、所在机器 |
 | `send_message(to, text, attachments)` | 给某个队友或全体发消息；`to` 可以是"你"（人） |
 | `read_inbox` / `wait_for_message` | 读取或等待发给自己的消息 |
-| `delegate(task, to?, agent?, model?)` | 派一个子任务：可以指定队友，也可以让 Paddock 新开一个 Agent（任意厂商）在新 worktree 里做 |
+| `delegate(task, to?, agent?, model?, name?)` | 派一个子任务：可以指定队友，也可以让 Paddock 新开一个 Agent（任意厂商）在新 worktree 里做 |
 | `report(status, summary)` | 汇报进度或完成，更新看板 |
 | `share(path or snippet)` | 把文件、diff、截图分享给队友 |
 
@@ -352,6 +352,7 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 | 消息投递 | ✅ | 持久化在 SQLite；`to` 可以是名字 / 角色 / 会话 id / `*` / `you`（人）。在 `wait_for_message` 的直接唤醒；空闲的 Agent 自动收到一轮提示（消息内容 + 附件复制到 `.paddock/inbox/`）；忙的在本轮结束后或下一轮提示前收到（`PromptPrefix`）；都出现在发送方和接收方的事件流（`bus`）与团队事件流 |
 | 团队编排 | ✅ | `POST /v1/teams` 模板：`single`（单 Agent）、`lead_workers`（主控拿到团队提示，用 `delegate` 派活；`workers` 是建议名单）、`versions`（N 个 Agent 各做一版，主控等汇报后比较、挑选、合并）。`delegate` 在主仓库下新开 worktree（从委派者当前文件的检查点分出）、任意厂商、加入团队；完成用 `report` 汇报给委派者（同时抄送"你"）。`device` 可指定节点或 `auto`，`dir` 是该设备上的检出（见第 10 节）；不给 `dir` 时用项目在该设备上登记的检出，没有就按远程仓库自动克隆并登记 |
 | 对话操作 | ✅ | Fork（从消息分叉：复制到该点的历史 + 从该点检查点建新 worktree + 新会话，可换 Agent / 模型；历史作为上下文交给新 Agent）、拆分（每项一个 Fork，原会话变主控并建团队）、交接（同一 Agent 且支持 `session/load` 时原生加载；否则历史作为上下文；或经网关用便宜模型写交接摘要）、回滚（恢复检查点 + 移动树指针，被撤销的支线保留，下一轮告知 Agent）、合并（给各分支打快照提交，交给主控 Agent 比较并合并） |
+| Agent 名字（CONCEPTS.md 第 3 节） | ✅ | 每个 Agent（含子 Agent）都有好认的角色名，存储迁移 4：`sessions.name_source / delegated_by / task`。来源优先级：`user`（人在派活接口或建团队时给的名字、`PATCH /v1/sessions/{id}` 改名）> `delegate`（`delegate` 的 `name`，工具说明要求 2–6 字的角色名如 后端 / 测试 / 代码审查；厂商名、模型名、Agent id、会话 id 一律拒收，没给 `name` 时用不泛泛的 `role`）> `auto`（都没有时先用 `fallback` 的“工作 Agent N”，后台用便宜模型经网关从任务描述生成一次，生成的名字同样过滤厂商名；仍是 fallback 才替换）。内部子 Agent（Claude Code Task / Agent、Codex 子任务）按类型命名（如 Explore），通用类型（general-purpose）按描述，`name_source: subagent`；描述未到前先给 fallback。主控 / 合并 / Fork 的默认名为 `system`。名字在一棵树内唯一（团队；不在团队里则从根往下的整棵会话树），重名加“·2”“·3”；定下后不再变，只有人能改。改名（人改、自动名到达、子 Agent 名到达）发团队事件 `renamed {session, name, previous, name_source}`。API（团队看板成员、`/v1/teams/{id}/tree`、`/v1/sessions/{id}/tree` 节点、`PATCH` 返回的会话）带 `name, name_source, delegated_by`（委派者会话 id，人为 `you`）、`task`（交给它的任务原文） |
 | 子 Agent 树 | ✅ | ACP 工具调用里的子 Agent（Claude Code 的 Task / Agent：`rawInput.subagent_type` 或 `_meta.claudeCode.toolName`；其他 Agent 的 spawn 工具）和 `subagent_update` 变成存储里的子节点（状态、标题、结果摘要）；`GET /v1/teams/{id}/tree`、`/v1/sessions/{id}/tree` |
 | 交付物 | ✅ | 自动识别工具调用写出的 `.png/.jpg/.gif/.webp/.svg/.pdf/.html/.md`、工具结果里的图片（截图），每轮结束记录会话的 diff；`present` 主动交付；同一路径多次交付形成版本（内容哈希相同不加版本）；内容存附件库 |
 | 测试 | ✅ | 假 ACP Agent（`acptest` 支持 `mcp [...]` 脚本：调 MCP 工具、写文件、子 Agent）跑通：主控派活给两个不同"厂商"的工作 Agent、互发消息、汇报、交付、子 Agent、合并；临时 git 仓库上的 Fork / 回滚 / 交接（load、摘要、历史）/ 拆分；能力工具对假网关；JSONL 导入 |
@@ -382,8 +383,9 @@ Plan = `{dry_run, mcp:[{name, action, reason, server, current, from, runs, binar
 | GET | `/v1/teams/{id}` | TeamStatus：团队字段 + `task_info`、`state`（working / waiting / attention / done / idle）、`members:[会话行 + live_status, approvals, usage, subagents]`、`messages`、`unread_for_you`、`deliverables`、`approvals` |
 | GET | `/v1/teams/{id}/tree` | `[Node]`：主控 → 工作 Agent → 子 Agent；Node = `{session, kind: agent/subagent, role, name, agent, model, status, title, branch, origin, report, summary, children}` |
 | GET / POST | `/v1/teams/{id}/messages` | 总线消息（`?since=<id>`）/ 人发消息：`{to（名字 / 角色 / 会话 / "*"，默认主控）, text, attachments:[hash]}` |
-| GET | `/v1/teams/{id}/events?since=N` | SSE：`id: <seq>`、`data: TeamEvent {seq, team, time, kind, data}`；kind：`team`、`member`、`message`、`report`、`status`、`waiting`、`subagent`、`deliverable`、`split`、`handoff`、`rewind`、`merge` |
-| POST | `/v1/teams/{id}/delegate` | 以主控的身份派活：`{task, to?, agent?, model?, device?, dir?, name?, role?}` |
+| GET | `/v1/teams/{id}/events?since=N` | SSE：`id: <seq>`、`data: TeamEvent {seq, team, time, kind, data}`；kind：`team`、`member`、`message`、`report`、`status`、`waiting`、`subagent`、`renamed`、`deliverable`、`split`、`handoff`、`rewind`、`merge` |
+| POST | `/v1/teams/{id}/delegate` | 以主控的身份派活：`{task, to?, agent?, model?, device?, dir?, name?, role?}`（这里的 `name` 算人起的名字，`name_source: user`） |
+| PATCH | `/v1/sessions/{id}` | 人给 Agent 改名：`{name}` → 会话（重名自动加“·2”；空名 400）；发团队事件 `renamed` |
 | POST | `/v1/teams/{id}/merge` · `/v1/merge` | `{sessions:[a, b], into?, agent?, model?, note?}` → `{session}`（团队接口默认合并到主控） |
 | POST | `/v1/teams/{id}/stop` | 停止所有成员 |
 | GET / POST | `/v1/inbox?unread=1` · `/v1/inbox/read` | 人的收件箱（汇报、发给"你"的消息）/ 标记已读 `{ids}` |

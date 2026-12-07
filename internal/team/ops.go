@@ -144,15 +144,19 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 		prompt = "(This is a forked conversation. Acknowledge briefly and wait for the next instruction.)"
 	}
 	team, parent := src.Team, src.ID
-	name := ""
+	name, nameSource := "", store.NameSystem
 	if team != "" {
 		name = h.uniqueName(team, firstNonEmpty(r.Name, src.Name+"-fork", "fork"))
+		if normName(r.Name) != "" {
+			nameSource = store.NameUser
+		}
 	}
 	row, nm, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: inRepo, Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
 			Mode: firstNonEmpty(r.Mode, meta.Mode), Direct: !meta.Gateway, AutoApprove: meta.AutoApprove,
 			Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"},
-		row:      store.Session{Team: team, Parent: parent, Role: firstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom},
+		row: store.Session{Team: team, Parent: parent, Role: firstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom,
+			NameSource: nameSource},
 		prefix:   prefix,
 		prompt:   prompt,
 		copyFrom: copyFrom,
@@ -293,8 +297,9 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 		copyFrom = src.Head
 	}
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create:   create,
-		row:      store.Session{Team: src.Team, Parent: src.ID, Role: src.Role, Name: src.Name, Origin: "handoff"},
+		create: create,
+		row: store.Session{Team: src.Team, Parent: src.ID, Role: src.Role, Name: src.Name, Origin: "handoff", NameSource: src.NameSource,
+			DelegatedBy: src.DelegatedBy, TaskText: src.TaskText},
 		prefix:   prefix,
 		prompt:   prompt,
 		copyFrom: copyFrom,
@@ -473,7 +478,7 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 	row, nm, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: firstNonEmpty(node, "local"),
 			Direct: h.settings(team).Direct, AutoApprove: h.settings(team).AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")},
-		row:    store.Session{Team: team, Role: "merger", Name: h.uniqueName(team, "merger"), Origin: "merge"},
+		row:    store.Session{Team: team, Role: "merger", Name: h.uniqueName(team, "merger"), Origin: "merge", NameSource: store.NameSystem},
 		prompt: b.String(),
 	})
 	if err != nil {

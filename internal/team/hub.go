@@ -89,6 +89,13 @@ type Hub struct {
 	caps     map[string]bool // session -> agent can session/load
 	url      string
 	ln       net.Listener
+
+	// Background work (name generation) runs under ctx and is waited for
+	// on Close; nameMu serializes renames so names stay unique.
+	ctx    context.Context
+	cancel context.CancelFunc
+	bg     sync.WaitGroup
+	nameMu sync.Mutex
 }
 
 // Attach opens the store, installs the Hub on m and imports any agentd
@@ -126,6 +133,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 		state: map[string]*ingestState{}, prefix: map[string][]string{}, waiters: map[string][]chan struct{}{},
 		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL}
 	h.qcond = sync.NewCond(&h.qmu)
+	h.ctx, h.cancel = context.WithCancel(context.Background())
 	m.Extend(h)
 	m.SetRules(db) // approval rules live in the Hub's store
 	go h.run()
@@ -172,6 +180,8 @@ func (h *Hub) Close() error {
 	h.qcond.Broadcast()
 	h.qmu.Unlock()
 	<-h.done
+	h.cancel()
+	h.bg.Wait()
 	h.mu.Lock()
 	if h.ln != nil {
 		h.ln.Close()

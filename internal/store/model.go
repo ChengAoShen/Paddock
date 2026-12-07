@@ -51,6 +51,18 @@ const (
 	KindSubagent = "subagent" // opened by an agent itself (e.g. Claude Code's Task)
 )
 
+// Where a session's name came from, in order of precedence: a name the
+// person set is never replaced; the others only by the person (or a
+// fallback by the generated name, once).
+const (
+	NameUser     = "user"     // set by the person
+	NameDelegate = "delegate" // given by the delegating agent
+	NameAuto     = "auto"     // generated from the task description
+	NameSubagent = "subagent" // from an internal sub-agent's type / description
+	NameFallback = "fallback" // "工作 Agent N"
+	NameSystem   = "system"   // Paddock's own (lead, merger, fork)
+)
+
 // Session is an agent session (or a sub-agent) in the tree.
 type Session struct {
 	ID     string `json:"id"`
@@ -59,11 +71,19 @@ type Session struct {
 	Kind   string `json:"kind"`
 	Role   string `json:"role,omitempty"` // lead, worker, subagent, ...
 	Name   string `json:"name,omitempty"` // name inside the team
-	Agent  string `json:"agent,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Device string `json:"device,omitempty"`
-	Dir    string `json:"dir,omitempty"`
-	Repo   string `json:"repo,omitempty"`
+	// NameSource says where Name came from (NameUser, NameDelegate,
+	// NameAuto, NameSubagent, NameFallback, NameSystem); see
+	// internal/team's naming.
+	NameSource string `json:"name_source,omitempty"`
+	// DelegatedBy is the session that delegated this one's task ("you"
+	// for the person); TaskText is that task as it was given.
+	DelegatedBy string `json:"delegated_by,omitempty"`
+	TaskText    string `json:"task,omitempty"`
+	Agent       string `json:"agent,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Device      string `json:"device,omitempty"`
+	Dir         string `json:"dir,omitempty"`
+	Repo        string `json:"repo,omitempty"`
 	// Worktree and Branch are set when the session has its own worktree.
 	Worktree string `json:"worktree,omitempty"`
 	Branch   string `json:"branch,omitempty"`
@@ -271,14 +291,15 @@ func (s *Store) UpdateTeam(id string, fn func(*Team)) (Team, error) {
 }
 
 const sessionCols = `id, team_id, parent_id, kind, role, name, agent, model, device, dir, repo, worktree, branch, title, status,
-	head_message, forked_from, origin, tool_call, report_status, report_summary, imported_seq, created, updated`
+	head_message, forked_from, origin, tool_call, report_status, report_summary, imported_seq, created, updated,
+	name_source, delegated_by, task`
 
 func scanSession(r scanner) (Session, error) {
 	var x Session
 	var c, u string
 	err := r.Scan(&x.ID, &x.Team, &x.Parent, &x.Kind, &x.Role, &x.Name, &x.Agent, &x.Model, &x.Device, &x.Dir, &x.Repo,
 		&x.Worktree, &x.Branch, &x.Title, &x.Status, &x.Head, &x.ForkedFrom, &x.Origin, &x.ToolCall, &x.ReportStatus,
-		&x.ReportSummary, &x.ImportedSeq, &c, &u)
+		&x.ReportSummary, &x.ImportedSeq, &c, &u, &x.NameSource, &x.DelegatedBy, &x.TaskText)
 	x.Created, x.Updated = parseTime(c), parseTime(u)
 	return x, err
 }
@@ -301,16 +322,17 @@ func (s *Store) putSession(x Session) error {
 		x.Created = time.Now().UTC()
 	}
 	x.Updated = time.Now().UTC()
-	_, err := s.db.Exec(`INSERT INTO sessions(`+sessionCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.db.Exec(`INSERT INTO sessions(`+sessionCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET team_id=excluded.team_id, parent_id=excluded.parent_id, kind=excluded.kind,
 		role=excluded.role, name=excluded.name, agent=excluded.agent, model=excluded.model, device=excluded.device,
 		dir=excluded.dir, repo=excluded.repo, worktree=excluded.worktree, branch=excluded.branch, title=excluded.title,
 		status=excluded.status, head_message=excluded.head_message, forked_from=excluded.forked_from, origin=excluded.origin,
 		tool_call=excluded.tool_call, report_status=excluded.report_status, report_summary=excluded.report_summary,
-		imported_seq=excluded.imported_seq, updated=excluded.updated`,
+		imported_seq=excluded.imported_seq, updated=excluded.updated, name_source=excluded.name_source,
+		delegated_by=excluded.delegated_by, task=excluded.task`,
 		x.ID, x.Team, x.Parent, x.Kind, x.Role, x.Name, x.Agent, x.Model, x.Device, x.Dir, x.Repo, x.Worktree, x.Branch,
 		x.Title, x.Status, x.Head, x.ForkedFrom, x.Origin, x.ToolCall, x.ReportStatus, x.ReportSummary, x.ImportedSeq,
-		ts(x.Created), ts(x.Updated))
+		ts(x.Created), ts(x.Updated), x.NameSource, x.DelegatedBy, x.TaskText)
 	return err
 }
 

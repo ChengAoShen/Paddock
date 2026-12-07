@@ -109,7 +109,7 @@ func (h *Hub) ensureTeam(me store.Session) store.Session {
 	me, _ = h.db.UpdateSession(me.ID, func(x *store.Session) {
 		x.Team, x.Role = t.ID, "lead"
 		if x.Name == "" {
-			x.Name = "lead"
+			x.Name, x.NameSource = "lead", store.NameSystem
 		}
 	})
 	h.teamEvent(t.ID, "member", me)
@@ -123,33 +123,6 @@ func firstNonEmpty(xs ...string) string {
 		}
 	}
 	return ""
-}
-
-// uniqueName picks a member name not yet used in the team.
-func (h *Hub) uniqueName(team, want string) string {
-	want = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(want, " ", "-")))
-	if want == "" {
-		want = "agent"
-	}
-	if want == store.ToHuman || want == "*" {
-		want += "-agent"
-	}
-	taken := map[string]bool{}
-	if team != "" {
-		all, _ := h.db.TeamSessions(team)
-		for _, x := range all {
-			taken[strings.ToLower(x.Name)] = true
-		}
-	}
-	if !taken[want] {
-		return want
-	}
-	for i := 2; ; i++ {
-		n := fmt.Sprintf("%s-%d", want, i)
-		if !taken[n] {
-			return n
-		}
-	}
 }
 
 // spawn creates an agentd session and links it in the store before any
@@ -175,6 +148,7 @@ func (h *Hub) spawn(ctx context.Context, r spawnReq) (store.Session, agentd.Meta
 	row, err := h.db.UpdateSession(meta.ID, func(x *store.Session) {
 		fromMeta(x, meta)
 		x.Team, x.Parent, x.Role, x.Name, x.Origin, x.ForkedFrom = r.row.Team, r.row.Parent, r.row.Role, r.row.Name, r.row.Origin, r.row.ForkedFrom
+		x.NameSource, x.DelegatedBy, x.TaskText = r.row.NameSource, r.row.DelegatedBy, r.row.TaskText
 		if r.row.Title != "" {
 			x.Title = r.row.Title
 		}
@@ -277,14 +251,15 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	if err != nil {
 		return TeamStatus{}, err
 	}
-	leadName := firstNonEmpty(req.Lead.Name, "lead")
-	if req.Template == TemplateSingle {
-		leadName = firstNonEmpty(req.Lead.Name, req.Lead.Agent)
+	leadName, leadSource := normName(req.Lead.Name), store.NameUser
+	if leadName == "" {
+		leadName, leadSource = "lead", store.NameSystem
 	}
 	lead, leadMeta, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Model: req.Lead.Model, Mode: req.Lead.Mode,
 			Direct: req.Direct, AutoApprove: req.AutoApprove, Title: title, Node: req.Lead.Device},
-		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team"},
+		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
+			TaskText: req.Description},
 	})
 	if err != nil {
 		return TeamStatus{}, err
@@ -302,10 +277,18 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	case TemplateVersions:
 		var vs []store.Session
 		for i, w := range req.Workers {
-			name := h.uniqueName(t.ID, firstNonEmpty(w.Name, w.Agent))
-			x, _, err := h.spawnWorker(ctx, lead, t.ID, w, name, firstNonEmpty(w.Role, fmt.Sprintf("version %d", i+1)), req.Description, "versions")
+			nm := workerName{By: store.ToHuman}
+			if normName(w.Name) != "" {
+				nm.Name, nm.Source = h.uniqueName(t.ID, w.Name), store.NameUser
+			} else {
+				nm.Name, nm.Source = fallbackName(h.takenNames(store.Session{Team: t.ID}, "")), store.NameFallback
+			}
+			x, _, err := h.spawnWorker(ctx, lead, t.ID, w, nm, firstNonEmpty(w.Role, fmt.Sprintf("version %d", i+1)), req.Description, "versions")
 			if err != nil {
-				return TeamStatus{}, fmt.Errorf("worker %s: %w", name, err)
+				return TeamStatus{}, fmt.Errorf("worker %s: %w", nm.Name, err)
+			}
+			if nm.Source == store.NameFallback {
+				h.autoName(x.ID, req.Description)
 			}
 			vs = append(vs, x)
 		}
@@ -393,9 +376,14 @@ type DelegateRequest struct {
 	Device string `json:"device,omitempty"`
 	// Dir is the project's checkout on Device (default the delegator's
 	// repository path).
-	Dir  string `json:"dir,omitempty"`
+	Dir string `json:"dir,omitempty"`
+	// Name is the new teammate's name: a 2-6 character role name like
+	// 后端, 测试 or 代码审查 (see names.go); without one it is generated
+	// from the task.
 	Name string `json:"name,omitempty"`
 	Role string `json:"role,omitempty"`
+
+	byUser bool // the person delegated (the team API): Name is theirs
 }
 
 func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest) (mcpbus.Result, error) {
@@ -432,10 +420,13 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 	if _, ok := findAgent(h.m.Agents(), spec.Agent); !ok && agentd.IsLocalNode(spec.Device) {
 		return mcpbus.Errorf("unknown agent %q (available: %s)", spec.Agent, h.agentList()), nil
 	}
-	name := h.uniqueName(me.Team, firstNonEmpty(r.Name, r.Role, spec.Agent))
-	x, meta, err := h.spawnWorker(ctx, me, me.Team, spec, name, firstNonEmpty(r.Role, "worker"), r.Task, "delegate")
+	nm, auto := h.delegateName(me, r)
+	x, meta, err := h.spawnWorker(ctx, me, me.Team, spec, nm, firstNonEmpty(r.Role, "worker"), r.Task, "delegate")
 	if err != nil {
 		return mcpbus.Errorf("could not start %s: %v", spec.Agent, err), nil
+	}
+	if auto {
+		h.autoName(x.ID, r.Task)
 	}
 	return jsonResult(map[string]any{"started": x.Name, "session": x.ID, "agent": x.Agent, "model": x.Model,
 		"branch": meta.Branch, "worktree": meta.Worktree, "device": x.Device,
@@ -453,7 +444,8 @@ func findAgent(list []agentd.Agent, id string) (agentd.Agent, bool) {
 
 // spawnWorker starts a teammate for parent with task, in a worktree made
 // from parent's current files.
-func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string, spec MemberSpec, name, role, task, origin string) (store.Session, agentd.Meta, error) {
+func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string, spec MemberSpec, nm workerName, role, task, origin string) (store.Session, agentd.Meta, error) {
+	name := nm.Name
 	set := h.settings(team)
 	// Worktrees go under the main repository, not inside the parent's.
 	dir, wt, base := firstNonEmpty(parent.Repo, parent.Dir), false, ""
@@ -461,7 +453,7 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 		spec.Device = h.m.DefaultDevice(spec.Agent)
 	}
 	if !agentd.IsLocalNode(spec.Device) || remote(parent) {
-		return h.spawnElsewhere(ctx, parent, team, spec, set, name, role, task, origin)
+		return h.spawnElsewhere(ctx, parent, team, spec, set, nm, role, task, origin)
 	}
 	if dir != "" && worktree.IsRepo(dir) {
 		wt = true
@@ -476,7 +468,8 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 		create: agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Node: "local",
 			Mode: firstNonEmpty(spec.Mode, set.Mode), Direct: set.Direct, AutoApprove: set.AutoApprove,
 			Title: name + ": " + firstLine(task, 60)},
-		row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin},
+		row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
+			DelegatedBy: nm.By, TaskText: task},
 	})
 	if err != nil {
 		return row, meta, err
@@ -491,7 +484,8 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 // machine. The project's checkout there is spec.Dir, else the parent's
 // repository path; files do not cross machines (work is delivered on git
 // branches), so the worktree branches from that checkout's HEAD.
-func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team string, spec MemberSpec, set Settings, name, role, task, origin string) (store.Session, agentd.Meta, error) {
+func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team string, spec MemberSpec, set Settings, nm workerName, role, task, origin string) (store.Session, agentd.Meta, error) {
+	name := nm.Name
 	// No device: the delegator's own machine. "local" is the Hub.
 	node := spec.Device
 	if node == "" && remote(parent) {
@@ -525,7 +519,8 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Node: node,
 		Mode: firstNonEmpty(spec.Mode, set.Mode), Direct: set.Direct, AutoApprove: set.AutoApprove,
 		Title: name + ": " + firstLine(task, 60)}
-	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin}
+	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
+		DelegatedBy: nm.By, TaskText: task}
 	x, meta, err := h.spawn(ctx, spawnReq{create: create, row: row})
 	if err != nil && strings.Contains(err.Error(), "not in a git repository") {
 		create.Worktree = false
@@ -630,23 +625,28 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 
 // Node is one node of a team or session tree: lead → workers → sub-agents.
 type Node struct {
-	Session  string  `json:"session"`
-	Kind     string  `json:"kind"`
-	Role     string  `json:"role,omitempty"`
-	Name     string  `json:"name,omitempty"`
-	Agent    string  `json:"agent,omitempty"`
-	Model    string  `json:"model,omitempty"`
-	Status   string  `json:"status,omitempty"`
-	Title    string  `json:"title,omitempty"`
-	Branch   string  `json:"branch,omitempty"`
-	Origin   string  `json:"origin,omitempty"`
-	Report   string  `json:"report,omitempty"`
-	Summary  string  `json:"summary,omitempty"`
-	Children []*Node `json:"children"`
+	Session string `json:"session"`
+	Kind    string `json:"kind"`
+	Role    string `json:"role,omitempty"`
+	Name    string `json:"name,omitempty"`
+	// NameSource: user, delegate, auto, subagent, fallback or system.
+	NameSource  string  `json:"name_source,omitempty"`
+	DelegatedBy string  `json:"delegated_by,omitempty"`
+	Task        string  `json:"task,omitempty"`
+	Agent       string  `json:"agent,omitempty"`
+	Model       string  `json:"model,omitempty"`
+	Status      string  `json:"status,omitempty"`
+	Title       string  `json:"title,omitempty"`
+	Branch      string  `json:"branch,omitempty"`
+	Origin      string  `json:"origin,omitempty"`
+	Report      string  `json:"report,omitempty"`
+	Summary     string  `json:"summary,omitempty"`
+	Children    []*Node `json:"children"`
 }
 
 func (h *Hub) node(x store.Session) *Node {
-	return &Node{Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, Agent: x.Agent, Model: x.Model, Status: h.liveStatus(x),
+	return &Node{Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, NameSource: x.NameSource, DelegatedBy: x.DelegatedBy,
+		Task: x.TaskText, Agent: x.Agent, Model: x.Model, Status: h.liveStatus(x),
 		Title: x.Title, Branch: x.Branch, Origin: x.Origin, Report: x.ReportStatus, Summary: x.ReportSummary, Children: []*Node{}}
 }
 
