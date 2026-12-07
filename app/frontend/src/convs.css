@@ -39,7 +39,7 @@
 .nm-exrow { gap: 10px; }
 .nm-preview { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-tile); background: var(--well); }
 .nm-preview pre { margin: 6px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.5; color: var(--text2); }
-.nm-msg { margin-top: 8px; word-break: break-all; }
+.nm-msg { margin-top: 8px; overflow-wrap: anywhere; }
 .btn.nm-danger { background: var(--red); color: #fff; }
 
 /* "Split out →" links where a tree was cut off */
