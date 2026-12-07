@@ -268,6 +268,10 @@ type DropdownOpts struct {
 	// Field gives it the field's material and the width of its cell, the
 	// chevron at the end (.dd.nt-dd: the start page's member rows).
 	Field bool
+	// Text is shown in the button instead of the choice's label (a short
+	// name in a narrow toolbar); IconOnly shows Icon and the chevron alone.
+	Text     string
+	IconOnly bool
 }
 
 // Dropdown is the one menu for choosing from a list (dropdown.tsx): a
@@ -317,7 +321,10 @@ func Dropdown(c *ui.Context, value *string, options []Option, o DropdownOpts) ui
 		if o.Label != "" {
 			ui.Text(c, o.Label).FontSize(fs).TextColor(k.Text3).SingleLine()
 		}
-		t := ui.Text(c, text).FontSize(fs).TextColor(k.Text).SingleLine().Shrink(1)
+		if o.Text != "" {
+			text = o.Text
+		}
+		t := ui.Text(c, text).FontSize(fs).TextColor(k.Text).SingleLine().Shrink(1).Hidden(o.IconOnly)
 		if o.Field {
 			t.Grow(1).MinWidth(0)
 		}
