@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paddock — 当老板，不当监工</title>
+<meta name="description" content="Paddock：管理 Agent 团队的新方式。关系图、时间线、看板列看全局，多种使用方式一键启动，电脑与手机连成一张网，所有订阅合成一个额度池。">
+<link rel="icon" href="../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="./"><img src="../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="#manage">管理</a><a href="#launch">工作流</a><a href="#network">设备与手机</a><a href="#pool">额度池</a></div>
+  <span class="spacer"></span>
+  <a class="lang" href="../">English</a>
+  <a class="btn white sm" href="#download">下载</a>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <h1 class="rv">当老板，不当监工。</h1>
+  <p class="en rv d1">You are the boss, not the supervisor.</p>
+  <p class="lead rv d2">我们有了许多马（LLM），有了驯服它们的 Harness，<br>还缺一个 Paddock。</p>
+  <div class="ctas rv d3">
+    <div class="dl-split"><a class="btn white dl-main" href="https://github.com/CatVinci-Studio/Paddock/releases/latest" data-os-label='{"mac":"下载 macOS 版","windows":"下载 Windows 版","linux":"下载 Linux 版","ios":"下载 iOS 版","android":"下载 Android 版"}'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg><span>下载</span></a><button type="button" class="btn white dl-more" aria-haspopup="menu" aria-expanded="false" aria-label="其他平台"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></button><div class="dl-menu" role="menu" hidden><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>macOS</span><small>Apple 芯片 / Intel · .dmg</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Windows</span><small>x64 · .exe</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Linux</span><small>x64 / ARM · .tar.gz · .deb · .rpm</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Android</span><small>.apk</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>iOS</span><small>App Store</small></a><a role="menuitem" class="dl-item dl-all" href="https://github.com/CatVinci-Studio/Paddock/releases">全部版本</a></div></div><a class="btn btn-star" href="https://github.com/CatVinci-Studio/Paddock" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span><span class="star-count" hidden></span></a>
+  </div>
+  <div class="alt rv d3">开源免费 · macOS · Windows · Linux · iOS · Android</div>
+
+  <div class="showcase" id="manage">
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-note="谁是主控、派了谁、谁在等你审批，一张图看清。">关系图<i></i></button>
+      <button role="tab" aria-selected="false" data-note="每个 Agent 什么时候做了什么、卡在哪里。">时间线<i></i></button>
+      <button role="tab" aria-selected="false" data-note="运行中、等待审批、出错、完成，像管工单一样管 Agent。">看板列<i></i></button>
+    </div>
+    <div class="window"><div class="shots">
+      <img class="on" src="../img/board-hd.jpg" alt="关系图" width="2880" height="1800">
+      <img src="../img/timeline-hd.jpg" alt="时间线" width="2880" height="1800">
+      <img src="../img/columns-hd.jpg" alt="看板列" width="2880" height="1800">
+    </div></div>
+    <p class="tabnote">谁是主控、派了谁、谁在等你审批，一张图看清。</p>
+  </div>
+</div></header>
+
+<section class="s" id="launch"><div class="wrap">
+  <div class="head rv"><h2>多种用法，一键启动</h2><p>选一种协作方式，团队自己运转。</p></div>
+  <div class="flows rv">
+    <div class="flow"><svg viewBox="0 0 120 54"><circle class="h" cx="60" cy="27" r="7"/></svg><b>单个 Agent</b><span>独立 worktree 里完成任务</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M60 14 L28 40 M60 14 L60 40 M60 14 L92 40"/><path class="a" d="M60 14 L92 40"/><circle class="h" cx="60" cy="12" r="6"/><circle class="n" cx="28" cy="42" r="5"/><circle class="n" cx="60" cy="42" r="5"/><circle class="n" cx="92" cy="42" r="5"/></svg><b>主控 + 工作 Agent</b><span>主控拆解，跨厂商并行</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M60 10 L30 28 L60 46 M60 10 L60 46 M60 10 L90 28 L60 46"/><circle class="h" cx="60" cy="9" r="5"/><circle class="n" cx="30" cy="28" r="5"/><circle class="n" cx="60" cy="28" r="5"/><circle class="n" cx="90" cy="28" r="5"/><rect class="h" x="55" y="41" width="10" height="10" rx="2" transform="rotate(45 60 46)"/></svg><b>多版本择优</b><span>各做一版，比完选最好</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M34 27 H86"/><path class="a" d="M40 20 Q60 4 80 20"/><path class="a" d="M80 34 Q60 50 40 34"/><circle class="h" cx="30" cy="27" r="7"/><circle class="n" cx="90" cy="27" r="7"/></svg><b>实现 + 评审</b><span>一个写一个审，直到通过</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><path class="a" d="M30 27 A30 16 0 1 1 30 28"/><circle class="h" cx="30" cy="27" r="6"/></svg><b>循环直到完成</b><span>反复迭代到测试通过</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M20 27 H100"/><path class="a" d="M20 27 H100"/><rect class="h" x="12" y="20" width="16" height="14" rx="3"/><rect class="n" x="40" y="20" width="16" height="14" rx="3"/><rect class="n" x="66" y="20" width="16" height="14" rx="3"/><rect class="n" x="92" y="20" width="16" height="14" rx="3"/></svg><b>流水线</b><span>设计 → 实现 → 测试 → 文档</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><circle class="n" cx="44" cy="27" r="15"/><path class="e" d="M44 18 V27 L51 31"/><path class="a" d="M64 27 H84"/><circle class="h" cx="92" cy="27" r="6"/></svg><b>定时 · 事件触发</b><span>按时间或 git 推送开工</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M60 12 V24 M36 36 L60 24 L84 36"/><circle class="h" cx="60" cy="10" r="6"/><circle class="n" cx="36" cy="40" r="5"/><circle class="n" cx="84" cy="40" r="5"/><path class="a" d="M60 24 L84 36"/></svg><b>拆分与合回</b><span>对话拆成几条线，做完合回</span></div>
+  </div>
+</div></section>
+
+<section class="s" id="network"><div class="wrap">
+  <div class="head rv"><h2>一张 Agent 网，装进口袋</h2><p>每台电脑的算力连起来，手机随时接管。</p></div>
+  <div class="net">
+    <div class="panel map rv">
+<svg class="wires" viewBox="0 0 560 420" preserveAspectRatio="none" aria-hidden="true">
+      <defs><radialGradient id="hubglow"><stop offset="0" stop-color="#3b82f6" stop-opacity=".35"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></radialGradient></defs>
+      <circle cx="280" cy="210" r="120" fill="url(#hubglow)"/>
+      <path id="p1" d="M280,210 Q160,170 96,86" class="wire"/>
+      <path id="p2" d="M280,210 Q400,170 464,86" class="wire"/>
+      <path id="p3" d="M280,210 Q400,250 464,334" class="wire" stroke-dasharray="4 5"/>
+      <path id="p4" d="M280,210 Q160,250 96,334" class="wire"/>
+      <circle r="3.2" class="pk task"><animateMotion dur="3.2s" begin="0s" repeatCount="indefinite"><mpath href="#p1"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="3.2s" begin="1.6s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p1"/></animateMotion></circle>
+      <circle r="3.2" class="pk task"><animateMotion dur="2.6s" begin="0.4s" repeatCount="indefinite"><mpath href="#p2"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="2.6s" begin="1.2s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p2"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="2.6s" begin="2.1s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p2"/></animateMotion></circle>
+      <circle r="3.2" class="pk task"><animateMotion dur="3.6s" begin="0.9s" repeatCount="indefinite"><mpath href="#p4"/></animateMotion></circle>
+      <circle r="3.2" class="pk result"><animateMotion dur="3.6s" begin="2.5s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p4"/></animateMotion></circle>
+      <circle r="3.2" class="pk ask"><animateMotion dur="2.8s" begin="0.2s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#p3"/></animateMotion></circle>
+      <circle r="3.2" class="pk task"><animateMotion dur="2.8s" begin="1.6s" repeatCount="indefinite"><mpath href="#p3"/></animateMotion></circle>
+      </svg>
+      <span class="wlab" style="left:31%;top:33.8%">任务 ↓ · diff ↑ 1.2 MB</span>
+      <span class="wlab" style="left:69%;top:33.8%">训练日志 ↑ 38 MB/s</span>
+      <span class="wlab" style="left:25%;top:61%">测试结果 ↑</span>
+      <span class="wlab" style="left:75%;top:63.5%">审批 · 加密中继</span>
+      <div class="nd hub" style="left:50%;top:50%"><span class="city">杭州 · 本机</span><b>MacBook Pro</b><small>Hub · 网关 · 额度池</small><div class="ag"><img src="../img/logos/claudecode.svg" alt=""><img src="../img/logos/codex.svg" alt=""><em>4 个运行中</em></div></div>
+      <div class="nd n1" style="left:17.14%;top:20.48%"><span class="city">上海</span><b>公司电脑</b><small>配对码加入</small><div class="ag"><img src="../img/logos/antigravity.svg" alt=""><img src="../img/logos/qwen.svg" alt=""><em>2 个</em></div></div>
+      <div class="nd n2" style="left:82.86%;top:20.48%"><span class="city">北京</span><b>实验室 GPU 服务器</b><small>SSH 一键部署 · 4×A100</small><div class="ag"><img src="../img/logos/codex.svg" alt=""><img src="../img/logos/deepseek.svg" alt=""><em>3 个</em></div></div>
+      <div class="nd n3" style="left:17.14%;top:79.52%"><span class="city">新加坡</span><b>云主机</b><small>跑 CI 和长任务</small><div class="ag"><img src="../img/logos/opencode.svg" alt=""><em>1 个</em></div></div>
+      <div class="nd n4" style="left:82.86%;top:79.52%"><span class="city">路上</span><b>iPhone</b><small>审批 · 看进度</small><div class="ag"><em>3 待批</em></div></div>
+      <div class="legend"><span><i class="task"></i>任务</span><span><i class="result"></i>结果与文件</span><span><i class="ask"></i>审批</span><span class="enc">端到端加密</span></div>
+    </div>
+    <div class="rv d1"><div class="phone"><div class="scr"><img src="../img/phone-board.jpg" alt="Paddock iPhone 看板：待审批卡片" width="1206" height="2622"><div class="island"></div></div></div></div>
+  </div>
+</div></section>
+
+<section class="s" id="pool"><div class="wrap">
+  <div class="head rv"><h2>所有订阅，一个额度池</h2><p>用完自动换账号，每一份额度都用满。</p></div>
+  <div class="pool">
+    <div class="logos rv">
+      <div><img src="../img/logos/claude.svg" alt="">Claude</div><div><img class="mono" src="../img/logos/openai.svg" alt="">ChatGPT</div>
+      <div><img src="../img/logos/gemini.svg" alt="">Gemini</div><div><img class="mono" src="../img/logos/githubcopilot.svg" alt="">Copilot</div>
+      <div><img src="../img/logos/zhipu.svg" alt="">智谱 GLM</div><div><img class="mono" src="../img/logos/kimi.svg" alt="">Kimi</div>
+      <div><img src="../img/logos/minimax.svg" alt="">MiniMax</div><div><img src="../img/logos/bailian.svg" alt="">百炼</div>
+      <div><img src="../img/logos/volcengine.svg" alt="">火山方舟</div><div><img src="../img/logos/deepseek.svg" alt="">DeepSeek</div>
+      <div><img src="../img/logos/openrouter.svg" alt="">OpenRouter</div><div><img class="mono" src="../img/logos/ollama.svg" alt="">本地模型</div>
+    </div>
+    <div class="panel rv d1">
+      <div class="meter"><div>ChatGPT Pro<small>5 小时窗口</small></div><span class="bar"><i class="full" style="width:100%"></i></span><em>100%</em></div>
+      <div class="meter next"><div>ChatGPT Plus<small>周窗口</small></div><span class="bar"><i style="width:31%"></i></span><em>31%</em></div>
+      <div class="meter"><div>Claude Max<small>5 小时窗口</small></div><span class="bar"><i style="width:62%"></i></span><em>62%</em></div>
+      <div class="meter"><div>GLM Coding Plan<small>月度</small></div><span class="bar"><i style="width:18%"></i></span><em>18%</em></div>
+      <div class="switch"><i></i>已切换账号：ChatGPT Pro → ChatGPT Plus（额度用完）</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="s"><div class="wrap">
+  <div class="head rv"><h2>20+ 主流 Agent，一键接入</h2></div>
+  <div class="agents rv">
+    <span><img src="../img/logos/claudecode.svg" alt="">Claude Code</span><span><img src="../img/logos/codex.svg" alt="">Codex</span>
+    <span><img src="../img/logos/antigravity.svg" alt="">Antigravity</span><span><img class="mono" src="../img/logos/githubcopilot.svg" alt="">Copilot</span>
+    <span><img class="mono" src="../img/logos/cursor.svg" alt="">Cursor</span><span><img class="mono" src="../img/logos/opencode.svg" alt="">OpenCode</span>
+    <span><img class="mono" src="../img/logos/kimi.svg" alt="">Kimi Code</span><span><img src="../img/logos/qwen.svg" alt="">Qwen Code</span>
+    <span><img class="mono" src="../img/logos/nousresearch.svg" alt="">Hermes</span><span><img src="../img/logos/openclaw.svg" alt="">OpenClaw</span>
+    <span><img class="mono" src="../img/logos/pi.svg" alt="">Pi</span><span><img class="mono" src="../img/logos/grok.svg" alt="">Grok Build</span>
+    <span><img class="mono" src="../img/logos/cline.svg" alt="">Cline</span><span><img class="mono" src="../img/logos/goose.svg" alt="">Goose</span>
+    <span><img src="../img/logos/deepseek.svg" alt="">DeepSeek</span><span><img src="../img/logos/kiro.svg" alt="">Kiro</span>
+  </div>
+</div></section>
+
+<section class="final" id="download"><div class="wrap">
+  <h2 class="rv">开始当老板。</h2>
+  <div class="ctas rv d1">
+    <div class="dl-split"><a class="btn white dl-main" href="https://github.com/CatVinci-Studio/Paddock/releases/latest" data-os-label='{"mac":"下载 macOS 版","windows":"下载 Windows 版","linux":"下载 Linux 版","ios":"下载 iOS 版","android":"下载 Android 版"}'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg><span>下载</span></a><button type="button" class="btn white dl-more" aria-haspopup="menu" aria-expanded="false" aria-label="其他平台"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></button><div class="dl-menu" role="menu" hidden><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>macOS</span><small>Apple 芯片 / Intel · .dmg</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Windows</span><small>x64 · .exe</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Linux</span><small>x64 / ARM · .tar.gz · .deb · .rpm</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>Android</span><small>.apk</small></a><a role="menuitem" class="dl-item" href="https://github.com/CatVinci-Studio/Paddock/releases/latest"><span>iOS</span><small>App Store</small></a><a role="menuitem" class="dl-item dl-all" href="https://github.com/CatVinci-Studio/Paddock/releases">全部版本</a></div></div><a class="btn btn-star" href="https://github.com/CatVinci-Studio/Paddock" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span><span class="star-count" hidden></span></a>
+  </div>
+  <p class="plats rv d2">macOS · Windows · Linux · iOS · Android · 首个公开版本即将发布</p>
+</div></section>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../">English</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../site.js"></script>
+</body>
+</html>

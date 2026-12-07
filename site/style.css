@@ -121,6 +121,7 @@ section.s { padding: 160px 0 0; }
 .agents img { width: 24px; height: 24px; filter: grayscale(1) brightness(1.6); opacity: .7; transition: opacity .3s, filter .3s; }
 .agents span:hover img { filter: none; opacity: 1; }
 .agents img.mono { filter: invert(1); opacity: .6; }
+.agents span:hover img.mono { filter: invert(1); opacity: 1; }
 
 /* download */
 .final { text-align: center; padding: 170px 0 0; }
@@ -202,3 +203,7 @@ footer a:hover { color: var(--text); }
 .map .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .map .legend .enc::before { content: "🔒"; margin-right: 5px; filter: grayscale(1); }
 @media (max-width: 640px) { .map .nd { min-width: 0; padding: 8px 9px; } .map .nd small, .map .wlab { display: none; } }
+
+/* no word left alone on a line: headings balance their lines, text avoids orphans */
+h1, h2, h3 { text-wrap: balance; }
+p, small, b, span, li, .nd, .tabnote { text-wrap: pretty; }
