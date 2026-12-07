@@ -342,15 +342,16 @@ func (s *Server) dispatch(ls *liveSession, st *mux.Stream) {
 	s.mu.Lock()
 	hs, isHTTP := s.http[name]
 	ss, isStream := s.streams[name]
-	perm := ls.dev.Perm
+	dev := ls.dev // a copy: Watch updates ls.dev's permission under s.mu
 	s.mu.Unlock()
+	perm := dev.Perm
 	switch {
 	case isHTTP:
 		if !perm.Allows(hs.need) {
 			st.Reset("forbidden")
 			return
 		}
-		c := &deviceConn{Stream: st, dev: ls.dev}
+		c := &deviceConn{Stream: st, dev: dev}
 		select {
 		case s.conns <- c:
 		case <-s.done:
@@ -361,8 +362,7 @@ func (s *Server) dispatch(ls *liveSession, st *mux.Stream) {
 			st.Reset("forbidden")
 			return
 		}
-		d := ls.dev
-		go ss.h(st, &d)
+		go ss.h(st, &dev)
 	default:
 		st.Reset("unknown service " + name)
 	}
