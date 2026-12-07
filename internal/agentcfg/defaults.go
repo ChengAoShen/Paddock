@@ -1,0 +1,80 @@
+package agentcfg
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"sort"
+
+	"paddock/internal/agentcfg/edit"
+)
+
+// Default is how Paddock starts an agent when a task doesn't say otherwise:
+// Claude Code on opus, Codex on gpt-6.2-sol at high effort, and so on.
+// New sessions, team members and delegated workers all start from it; the
+// new-task screen shows it pre-filled.
+type Default struct {
+	Model  string `json:"model,omitempty"`  // a model id, provider/model or group/NAME
+	Mode   string `json:"mode,omitempty"`   // the agent's permission or session mode
+	Effort string `json:"effort,omitempty"` // reasoning effort, when the agent has one
+	Direct bool   `json:"direct,omitempty"` // Claude Code straight to api.anthropic.com instead of the gateway
+	Device string `json:"device,omitempty"` // node to run on; empty is the Hub
+}
+
+// Defaults are the per-agent defaults, by agent id, in defaults.json.
+type Defaults map[string]Default
+
+// DefaultsPath is defaults.json in Paddock's folder.
+func DefaultsPath(e Env) string { return filepath.Join(e.Paddock, "defaults.json") }
+
+// LoadDefaults reads the defaults; a missing file is none.
+func LoadDefaults(e Env) (Defaults, error) {
+	d := Defaults{}
+	b, err := edit.Read(DefaultsPath(e))
+	if err != nil || b == nil {
+		return d, err
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// Save writes the defaults, dropping empty entries.
+func (d Defaults) Save(e Env) error {
+	for id, v := range d {
+		if v == (Default{}) {
+			delete(d, id)
+		}
+	}
+	b, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return err
+	}
+	return edit.WriteAtomic(DefaultsPath(e), append(b, '\n'))
+}
+
+// IDs lists the agents that have defaults, sorted.
+func (d Defaults) IDs() []string {
+	ids := make([]string, 0, len(d))
+	for id := range d {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// Fill completes a session request with the agent's defaults: fields the
+// caller set win, empty ones take the default.
+func (d Defaults) Fill(agent string, model, mode, effort string) (string, string, string) {
+	v := d[agent]
+	if model == "" {
+		model = v.Model
+	}
+	if mode == "" {
+		mode = v.Mode
+	}
+	if effort == "" {
+		effort = v.Effort
+	}
+	return model, mode, effort
+}
