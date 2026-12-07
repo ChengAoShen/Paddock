@@ -23,7 +23,8 @@ import { SplitButton, useSplitShortcut, SplitSelectionButton, useMessageMenu, lo
 
 const fileSize = (n: number) => n < 1024 ? n + " B" : n < 1 << 20 ? Math.round(n / 1024) + " KB" : (n / (1 << 20)).toFixed(1) + " MB";
 
-export const fileSrc = (ref: string) => "/_files/" + encodeURIComponent(ref);
+// The website's demo serves the files beside its pages (paddockFiles).
+export const fileSrc = (ref: string) => (globalThis as { paddockFiles?: (ref: string) => string }).paddockFiles?.(ref) ?? "/_files/" + encodeURIComponent(ref);
 
 export function md(text: string) {
   return DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: false }) as string);

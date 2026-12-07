@@ -245,3 +245,10 @@ iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 
 .showcase.is-live .tabnote { display: none; }
 .showcase.is-live .tabs { display: none; }
 .showcase.is-live .live-pill { margin-top: 0; }
+
+/* GitHub beside the nav's download button */
+.nav-gh { display: inline-flex; align-items: center; gap: 7px; margin-right: 0; padding: 6px 12px; border-radius: 9px; border: 1px solid var(--line2); color: var(--text2); font-size: 13.5px; font-weight: 500; text-decoration: none; transition: color .2s, border-color .2s; }
+.nav-gh:hover { color: var(--text); border-color: rgba(255,255,255,.3); }
+.nav-gh svg { width: 15px; height: 15px; }
+.nav-gh .star-count { padding-left: 8px; border-left: 1px solid var(--line2); color: var(--text3); }
+@media (max-width: 720px) { .nav-gh span { display: none; } .nav-gh { padding: 7px; margin-right: 6px; } }

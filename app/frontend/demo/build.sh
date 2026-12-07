@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")/.."
 OUT=../../site/demo
 PAGES_OUT=$OUT npx vite build --logLevel warn
-cp demo/runtime.js demo/data-en.json demo/data-zh.json $OUT/
+cp demo/runtime.js demo/data-en.json demo/data-zh.json $OUT/ && rm -rf $OUT/files-en $OUT/files-zh && cp -R demo/files-en demo/files-zh $OUT/
 rm -rf $OUT/pdfjs/standard_fonts/*.pfb
 # the stand-in has to be there before the pages' module runs
 sed -i '' 's#<script type="module"#<script src="runtime.js"></script><script type="module"#' $OUT/index.html
