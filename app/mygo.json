@@ -46,6 +46,8 @@
     "permissions": [
       "CAMERA"
     ],
-    "splash": "#f5f5f7"
+    "splash": "#f5f5f7",
+    "keystore": ".signing/paddock-upload.jks",
+    "keyAlias": "upload"
   }
 }
