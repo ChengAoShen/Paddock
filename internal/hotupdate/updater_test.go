@@ -427,3 +427,51 @@ func TestManualRollbackAndPrune(t *testing.T) {
 }
 
 func base64Std(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+// TestTwoBundlesAndNoIdleWrites: a pending download replaces the
+// previous bundle (two on disk at most), and checks that find nothing
+// leave state.json alone.
+func TestTwoBundlesAndNoIdleWrites(t *testing.T) {
+	pub, priv := keys(t)
+	feedDir := t.TempDir()
+	srv, _ := feedServer(t, feedDir)
+	u := newUpdater(t, t.TempDir(), srv.URL, pub, time.Hour)
+	for _, v := range []string{"1.1.0", "1.2.0"} {
+		_, err := Publish(site(t, v), feedDir, Manifest{Version: v}, priv)
+		must(t, err)
+		m, err := u.Check(context.Background())
+		must(t, err)
+		must(t, u.Download(context.Background(), m))
+		_, err = u.Activate(nil)
+		must(t, err)
+		u.Ready(v)
+	}
+	_, err := Publish(site(t, "1.3.0"), feedDir, Manifest{Version: "1.3.0"}, priv)
+	must(t, err)
+	m, err := u.Check(context.Background())
+	must(t, err)
+	must(t, u.Download(context.Background(), m))
+	entries, _ := os.ReadDir(filepath.Join(u.opt.Root, "versions"))
+	if len(entries) != 2 {
+		t.Fatalf("kept %d versions with one pending, want 2", len(entries))
+	}
+	if st := u.Status(); st.Current != "1.2.0" || st.Pending != "1.3.0" || st.Previous != "" {
+		t.Fatalf("status: %+v", st)
+	}
+	_, err = u.Activate(nil)
+	must(t, err)
+	u.Ready("1.3.0")
+	fi, err := os.Stat(u.statePath())
+	must(t, err)
+	for range 3 {
+		if _, err := u.Check(context.Background()); !errors.Is(err, ErrNoUpdate) {
+			t.Fatalf("check: %v", err)
+		}
+	}
+	u.Ready("1.3.0")
+	fi2, err := os.Stat(u.statePath())
+	must(t, err)
+	if !fi2.ModTime().Equal(fi.ModTime()) || !os.SameFile(fi, fi2) {
+		t.Fatal("state.json was rewritten by checks that found nothing")
+	}
+}

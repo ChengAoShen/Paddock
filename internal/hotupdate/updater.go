@@ -104,6 +104,9 @@ type Updater struct {
 	onRollback func(failed string)
 	lastErr    string
 	rolledBack string
+	// saved is what state.json holds: a save that changes nothing
+	// writes nothing.
+	saved []byte
 }
 
 // New opens the updater's state under opt.Root. A bundle left in trial by
@@ -123,6 +126,7 @@ func New(opt Options) (*Updater, error) {
 	}
 	u := &Updater{opt: opt}
 	if b, err := os.ReadFile(u.statePath()); err == nil {
+		u.saved = b
 		if err := json.Unmarshal(b, &u.st); err != nil {
 			u.logf("hotupdate: state unreadable, starting over: %v", err)
 			u.st = State{}
@@ -150,6 +154,7 @@ func New(opt Options) (*Updater, error) {
 		u.st.Pending = ""
 	}
 	u.serveLocked()
+	u.pruneLocked()
 	if err := u.saveLocked(); err != nil {
 		return nil, err
 	}
@@ -174,16 +179,24 @@ func (u *Updater) olderThanBuiltin(v string) bool {
 	return u.opt.BuiltinVersion != "" && CompareVersions(v, u.opt.BuiltinVersion) <= 0
 }
 
+// saveLocked writes state.json when it changed.
 func (u *Updater) saveLocked() error {
 	b, err := json.MarshalIndent(u.st, "", "  ")
 	if err != nil {
 		return err
 	}
+	if bytes.Equal(b, u.saved) {
+		return nil
+	}
 	tmp := u.statePath() + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, u.statePath())
+	if err := os.Rename(tmp, u.statePath()); err != nil {
+		return err
+	}
+	u.saved = b
+	return nil
 }
 
 // serveLocked points the handler at Current, or the builtin.
@@ -248,13 +261,14 @@ var ErrNoUpdate = errors.New("hotupdate: no update")
 func (u *Updater) Check(ctx context.Context) (*Manifest, error) {
 	m, err := u.check(ctx)
 	u.mu.Lock()
+	// Checked is kept in memory and saved with the next change: a check
+	// that finds nothing writes nothing (no periodic writes while idle).
 	u.st.Checked = time.Now().UTC()
 	if err != nil && !errors.Is(err, ErrNoUpdate) {
 		u.lastErr = err.Error()
 	} else {
 		u.lastErr = ""
 	}
-	_ = u.saveLocked()
 	u.mu.Unlock()
 	return m, err
 }
@@ -437,8 +451,15 @@ func unzip(data []byte, dir string) error {
 	return nil
 }
 
-// pruneLocked deletes versions other than current, previous and pending.
+// pruneLocked keeps two bundles on disk (CONCEPTS.md §13.5): the current
+// one and the one to roll back to. That is the previous version, or,
+// once a newer one is downloaded and the current one has proved itself
+// (no trial), the pending one, which replaces the previous: activating it
+// makes the current one the previous anyway.
 func (u *Updater) pruneLocked() {
+	if u.st.Pending != "" && !u.st.Trial && u.st.Previous != "" && u.st.Previous != u.st.Current {
+		u.st.Previous = ""
+	}
 	keep := map[string]bool{u.st.Current: true, u.st.Previous: true, u.st.Pending: true}
 	entries, _ := os.ReadDir(filepath.Join(u.opt.Root, "versions"))
 	for _, e := range entries {
@@ -541,6 +562,7 @@ func (u *Updater) Ready(version string) bool {
 			u.trialTimer.Stop()
 			u.trialTimer = nil
 		}
+		u.pruneLocked()
 		_ = u.saveLocked()
 		u.logf("hotupdate: %s is ready", version)
 	}
