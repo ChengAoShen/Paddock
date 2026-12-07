@@ -1,14 +1,22 @@
 package nui_test
 
 import (
+	"bytes"
+	"context"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
+	_ "paddock/app/nui/pages/agents"
+	_ "paddock/app/nui/pages/devices"
 	_ "paddock/app/nui/pages/quotas"
 	_ "paddock/app/nui/pages/routing"
 )
@@ -41,6 +49,206 @@ func TestQuotasPage(t *testing.T) {
 	}
 }
 
+// resSource is the sample workspace with the actions the mock lacks:
+// setting agents up, installing them (at once), the gateway's settings,
+// and an SSH host whose key is unknown until trusted. Nothing runs.
+type resSource struct {
+	*client.Mock
+	setups map[string]client.AgentSetup
+}
+
+func newResSource() *resSource { return &resSource{Mock: client.NewMock(false), setups: map[string]client.AgentSetup{}} }
+
+func (s *resSource) AgentSetup(ctx context.Context, agent string) (*client.AgentSetup, error) {
+	v, ok := s.setups[agent]
+	if !ok {
+		v = client.AgentSetup{Agent: agent, Mode: "pool", Wireable: agent != "claude" && agent != "codex"}
+	}
+	return &v, nil
+}
+
+func (s *resSource) SetUpAgent(ctx context.Context, agent, mode, model string) (*client.AgentSetup, error) {
+	v := client.AgentSetup{Agent: agent, Mode: mode, Model: model, Wireable: true, Wired: mode == "pool"}
+	if mode == "pool" && agent != "claude" && agent != "codex" {
+		v.Changes = []string{"~/.config/" + agent + "/config.json"}
+	}
+	s.setups[agent] = v
+	return &v, nil
+}
+
+func (s *resSource) InstallAgent(ctx context.Context, agent string) (*client.AgentInstall, error) {
+	return &client.AgentInstall{Agent: agent, OK: true, Log: "installed"}, nil
+}
+
+func (s *resSource) AgentInstallStatus(ctx context.Context, agent string) (*client.AgentInstall, error) {
+	return &client.AgentInstall{Agent: agent, OK: true}, nil
+}
+
+func (s *resSource) SetFailover(ctx context.Context, mode string) error { return nil }
+
+func (s *resSource) SetTiers(ctx context.Context, group string, t *client.Tiers) error { return nil }
+
+func (s *resSource) AddNode(ctx context.Context, host, name, trust string) error {
+	if trust == "" {
+		return &client.UnknownHostError{Host: host, Fingerprint: "SHA256:q3Vx1d9mFv2c8cPpJ0eYb7nK4QwZ5tRr8sLm2uHa6Xo", Message: "unknown host"}
+	}
+	return s.Mock.AddNode(ctx, host, name, trust)
+}
+
+// resBackend is the SourceBackend with the shell's pairing: a QR code to
+// show, and two Hubs this device paired with. Nothing is paired.
+type resBackend struct {
+	*nui.SourceBackend
+	revoked []string
+	joined  string
+}
+
+func (b *resBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, error) {
+	img := image.NewGray(image.Rect(0, 0, 29, 29))
+	for i := range img.Pix {
+		if (i*7+i/29*3)%5 < 2 {
+			img.Pix[i] = 255
+		}
+	}
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return &nui.PairingOffer{URL: "paddock://pair?o=EXAMPLEOFFER0123456789abcdefghijklmnopqrstuvwxyz", QR: buf.Bytes(),
+		Expires: time.Now().Add(10 * time.Minute), Perm: perm}, nil
+}
+
+func (b *resBackend) SetDevicePerm(id, perm string) error { return nil }
+
+func (b *resBackend) RevokeDevice(id string) error { b.revoked = append(b.revoked, id); return nil }
+
+func (b *resBackend) Hubs() ([]nui.HubSummary, error) {
+	return []nui.HubSummary{
+		{ID: "h1", Name: "Studio Mac", Perm: "full", PairedAt: time.Now().Add(-72 * time.Hour), Route: "lan", Current: true},
+		{ID: "h2", Name: "build-server", Perm: "approve", PairedAt: time.Now().Add(-240 * time.Hour)},
+	}, nil
+}
+
+func (b *resBackend) UseHub(id string) error    { return nil }
+func (b *resBackend) ForgetHub(id string) error { return nil }
+
+func (b *resBackend) PairWith(offer string) (string, error) { b.joined = offer; return "Studio Mac", nil }
+
+// newResApp is newApp over resSource and resBackend.
+func newResApp(t *testing.T, start string, p nui.Platform) (*nui.App, *resSource) {
+	a, src, _ := newResAppB(t, start, p)
+	return a, src
+}
+
+func newResAppB(t *testing.T, start string, p nui.Platform) (*nui.App, *resSource, *resBackend) {
+	t.Helper()
+	client.Language, client.EnglishRoles = "en", true
+	src := newResSource()
+	p.Sample, p.ShellVersion = true, "test"
+	b := &resBackend{SourceBackend: nui.NewSourceBackend(src, p)}
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
+	t.Cleanup(a.Close)
+	return a, src, b
+}
+
+func TestDevicesPage(t *testing.T) {
+	nui.SetLang("en")
+	a, _, b := newResAppB(t, "/devices", nui.Platform{})
+	tt := ui.NewTester(a.View, 1440, 1000)
+	tt.Frame()
+	settle(tt)
+	for _, s := range []string{"Devices", "Machines that run agents", "Studio Mac", "build-server", "Paired phones and computers", "Hubs this device can reach", "Pair a device"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	// An SSH host: its unknown key is shown before it is trusted.
+	a.Router.Push("/devices?add=ssh")
+	settle(tt)
+	if !tt.HasText("Add an SSH host") {
+		t.Fatalf("no SSH dialog: %q", tt.Texts())
+	}
+	tt.Type("dev@tiny-box")
+	settle(tt)
+	if err := tt.Click("Add"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Trust and add") {
+		t.Fatalf("no fingerprint step: %q", tt.Texts())
+	}
+	if err := tt.Click("Trust and add"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("dev@tiny-box") {
+		t.Errorf("no new node: %q", tt.Texts())
+	}
+	if a.Router.Path() != "/devices" {
+		t.Errorf("path %q after adding", a.Router.Path())
+	}
+	// Pairing shows a code.
+	if err := tt.Click("Pair a device"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Scan with the Paddock app") {
+		t.Errorf("no pairing code: %q", tt.Texts())
+	}
+	_ = b
+}
+
+func TestAgentsPage(t *testing.T) {
+	nui.SetLang("en")
+	a, src := newResApp(t, "/agents", nui.Platform{})
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	tt.Frame()
+	for _, s := range []string{"Agent programs", "Claude Code", "Codex", "Through gateway", "Set up", "Defaults"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	// Defaults open under the row.
+	if err := tt.Click("Defaults"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Default model") || !tt.HasText("Reasoning effort") {
+		t.Errorf("no defaults editor: %q", tt.Texts())
+	}
+	// Set up through the pool.
+	if err := tt.Click("Set up"); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		tt.Frame()
+		if tt.HasText("Through the quota pool") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !tt.HasText("Through the quota pool") || !tt.HasText("Direct to its own subscription") {
+		t.Fatalf("no setup sheet: %q", tt.Texts())
+	}
+	if err := tt.Click("Direct to its own subscription"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Apply"); err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		tt.Frame()
+		if _, ok := src.setups["claude"]; ok && tt.HasText("Done") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := src.setups["claude"].Mode; got != "direct" {
+		t.Errorf("claude set up %q", got)
+	}
+}
+
 // shotCase is a screenshot of a page in a state.
 type shotCase struct {
 	name, path, lang string
@@ -57,7 +265,7 @@ func TestResourceShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	var cases []shotCase
-	for _, pg := range []string{"quotas", "routing"} {
+	for _, pg := range []string{"quotas", "routing", "agents", "devices"} {
 		cases = append(cases,
 			shotCase{name: pg + "-light-1440", path: "/" + pg, lang: "en", w: 1440, h: 900},
 			shotCase{name: pg + "-dark-1440", path: "/" + pg, lang: "en", dark: true, w: 1440, h: 900},
@@ -70,7 +278,7 @@ func TestResourceShots(t *testing.T) {
 	cases = append(cases, extraShots...)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			a, _ := newApp(t, tc.path)
+			a, _ := newResApp(t, tc.path, nui.Platform{Phone: tc.phone})
 			a.SaveSettings(func(s *nui.Settings) { s.Language = tc.lang })
 			view := a.View
 			if tc.phone {
@@ -82,8 +290,7 @@ func TestResourceShots(t *testing.T) {
 			tt.Frame()
 			if tc.do != nil {
 				tc.do(t, a, tt)
-				tt.Frame()
-				tt.Frame()
+				settle(tt)
 			}
 			f, err := os.Create(filepath.Join(dir, "native-"+tc.name+".png"))
 			if err != nil {
@@ -97,6 +304,25 @@ func TestResourceShots(t *testing.T) {
 	}
 }
 
+// settle draws frames until work off the main thread has landed.
+func settle(tt *ui.Tester) {
+	for range 6 {
+		tt.Frame()
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func click(label string) func(t *testing.T, a *nui.App, tt *ui.Tester) {
+	return func(t *testing.T, a *nui.App, tt *ui.Tester) {
+		for _, l := range strings.Split(label, "|") {
+			if err := tt.Click(l); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+		}
+	}
+}
+
 // extraShots are states beyond a page's first look: dialogs, editors.
 var extraShots = []shotCase{
 	{name: "quotas-add-light", path: "/quotas?add=1", lang: "en", w: 1440, h: 900},
@@ -105,5 +331,15 @@ var extraShots = []shotCase{
 			t.Fatal(err)
 		}
 	}},
+	{name: "agents-defaults-light", path: "/agents", lang: "en", w: 1440, h: 900, do: click("Defaults")},
+	{name: "agents-setup-dark", path: "/agents", lang: "en", dark: true, w: 1440, h: 900, do: click("Set up")},
+	{name: "agents-setup-done-zh", path: "/agents", lang: "zh", w: 1080, h: 800, do: click("设置|应用")},
+	{name: "devices-pair-light", path: "/devices", lang: "en", w: 1440, h: 1000, do: click("Pair a device")},
+	{name: "devices-ssh-dark", path: "/devices?add=ssh", lang: "en", dark: true, w: 1440, h: 900, do: func(t *testing.T, a *nui.App, tt *ui.Tester) {
+		tt.Type("dev@tiny-box")
+		settle(tt)
+		click("Add")(t, a, tt)
+	}},
+	{name: "devices-invite-zh", path: "/devices?add=invite", lang: "zh", w: 1080, h: 800},
 	{name: "quotas-add-phone", path: "/quotas?add=1", lang: "zh", dark: true, phone: true, w: 402, h: 874},
 }
