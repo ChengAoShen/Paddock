@@ -1,19 +1,35 @@
-// Tabs for the three views, and the download button named for this OS.
-for (const tabs of document.querySelectorAll("[role=tablist]")) {
-  const buttons = [...tabs.querySelectorAll("button[role=tab]")];
-  const show = (b) => {
-    for (const x of buttons) {
-      const on = x === b;
-      x.setAttribute("aria-selected", String(on));
-      document.getElementById(x.getAttribute("aria-controls")).hidden = !on;
-    }
+// The showcase's tabs (they turn every few seconds until one is clicked,
+// with a progress line under the current one), the download button named
+// for this OS, and sections fading in as they scroll into view.
+for (const sc of document.querySelectorAll(".showcase")) {
+  const tabs = [...sc.querySelectorAll(".tabs button")];
+  const shots = [...sc.querySelectorAll(".shots img")];
+  const note = sc.querySelector(".tabnote");
+  const dur = 5200;
+  sc.style.setProperty("--dur", dur + "ms");
+  let i = 0, timer = 0, auto = true;
+  const show = (n) => {
+    i = (n + tabs.length) % tabs.length;
+    tabs.forEach((t, k) => t.setAttribute("aria-selected", String(k === i)));
+    shots.forEach((s, k) => s.classList.toggle("on", k === i));
+    if (note) { note.style.opacity = 0; setTimeout(() => { note.textContent = tabs[i].dataset.note || ""; note.style.opacity = 1; }, 180); }
+    // restart the progress line
+    const bar = tabs[i].querySelector("i"); if (bar) { bar.style.animation = "none"; void bar.offsetWidth; bar.style.animation = ""; }
+    clearTimeout(timer);
+    if (auto) timer = setTimeout(() => show(i + 1), dur);
   };
-  for (const b of buttons) b.addEventListener("click", () => show(b));
+  tabs.forEach((t, k) => t.addEventListener("click", () => { auto = false; sc.classList.add("paused"); show(k); }));
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting) clearTimeout(timer); else if (auto) show(i); }, { threshold: 0.3 }).observe(sc);
 }
 
 const ua = navigator.userAgent;
 const os = /Windows/i.test(ua) ? "windows" : /Android/i.test(ua) ? "android" : /iPhone|iPad/i.test(ua) ? "ios" : /Linux/i.test(ua) ? "linux" : "mac";
 for (const el of document.querySelectorAll("[data-os-label]")) {
   const labels = JSON.parse(el.getAttribute("data-os-label"));
-  if (labels[os]) el.textContent = labels[os];
+  const span = el.querySelector("span") || el;
+  if (labels[os]) span.textContent = labels[os];
 }
+
+const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
+  { threshold: 0.15, rootMargin: "0px 0px -60px 0px" });
+document.querySelectorAll(".rv").forEach((el) => io.observe(el));
