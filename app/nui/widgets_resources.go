@@ -108,9 +108,9 @@ func TextAreaBox(c *ui.Context, value *string, placeholder string) ui.Element {
 func FillBar(c *ui.Context, frac float32, color ui.Color, h float32) ui.Element {
 	k := Tok(c)
 	frac = max(0, min(1, frac))
-	return ui.Row(c).Height(h).Radius(h/2).Background(k.Track).Clip().Shrink(0).Children(func() {
+	return ui.Row(c).Height(h).Radius(h / 2).Background(k.Track).Clip().Shrink(0).Children(func() {
 		if frac > 0 {
-			ui.Box(c).WidthPercent(frac*100).FillHeight().Radius(h/2).Background(color)
+			ui.Box(c).WidthPercent(frac * 100).FillHeight().Radius(h / 2).Background(color)
 		}
 	})
 }

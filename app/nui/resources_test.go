@@ -58,7 +58,9 @@ type resSource struct {
 	setups map[string]client.AgentSetup
 }
 
-func newResSource() *resSource { return &resSource{Mock: client.NewMock(false), setups: map[string]client.AgentSetup{}} }
+func newResSource() *resSource {
+	return &resSource{Mock: client.NewMock(false), setups: map[string]client.AgentSetup{}}
+}
 
 func (s *resSource) AgentSetup(ctx context.Context, agent string) (*client.AgentSetup, error) {
 	v, ok := s.setups[agent]
@@ -131,7 +133,10 @@ func (b *resBackend) Hubs() ([]nui.HubSummary, error) {
 func (b *resBackend) UseHub(id string) error    { return nil }
 func (b *resBackend) ForgetHub(id string) error { return nil }
 
-func (b *resBackend) PairWith(offer string) (string, error) { b.joined = offer; return "Studio Mac", nil }
+func (b *resBackend) PairWith(offer string) (string, error) {
+	b.joined = offer
+	return "Studio Mac", nil
+}
 
 // newResApp is newApp over resSource and resBackend.
 func newResApp(t *testing.T, start string, p nui.Platform) (*nui.App, *resSource) {

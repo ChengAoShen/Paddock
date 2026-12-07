@@ -89,7 +89,7 @@ func view(c *ui.Context, p *nui.Page) {
 		narrow := p.Phone || (list.LayoutBounds().W > 0 && list.LayoutBounds().W <= 720)
 		list.Children(func() {
 			for _, pr := range progs {
-				ui.Column(c.Key(pr.ID+"@"+pr.Device)).Children(func() {
+				ui.Column(c.Key(pr.ID + "@" + pr.Device)).Children(func() {
 					programRow(c, p, st, w, pr, narrow)
 					if st.open == pr.ID {
 						defaultsEditor(c, p, st, w, pr.ID)

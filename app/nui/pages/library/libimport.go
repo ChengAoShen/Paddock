@@ -25,27 +25,27 @@ import (
 
 // importSheet is the sheet's state.
 type importSheet struct {
-	kind              string // mcp | skill
-	mcpWay, skillWay  string
-	text, name        string // paste
-	path              string // file or folder
-	url, urlName, tp  string
-	git, ref, sub     string
-	agent             string
-	zipErr            string
-	locs              *client.ImportLocations
-	locsErr           string
-	locsAsked         bool
-	src               *client.ImportSource
-	plan              *client.ImportPlan
-	envRefs           bool
-	picked            map[string]bool
-	open              string // the item whose details show
-	busy              bool
-	err               string
-	done              *client.ImportPlan
-	synced            *client.SyncReport
-	gen               int
+	kind             string // mcp | skill
+	mcpWay, skillWay string
+	text, name       string // paste
+	path             string // file or folder
+	url, urlName, tp string
+	git, ref, sub    string
+	agent            string
+	zipErr           string
+	locs             *client.ImportLocations
+	locsErr          string
+	locsAsked        bool
+	src              *client.ImportSource
+	plan             *client.ImportPlan
+	envRefs          bool
+	picked           map[string]bool
+	open             string // the item whose details show
+	busy             bool
+	err              string
+	done             *client.ImportPlan
+	synced           *client.SyncReport
+	gen              int
 }
 
 func newImportSheet() *importSheet {
