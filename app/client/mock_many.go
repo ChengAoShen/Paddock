@@ -25,11 +25,11 @@ func mockMany(s *mockState, now time.Time) {
 	w := &s.ws
 	type prog struct{ id, name, icon, model, modelIcon string }
 	progs := []prog{
-		{"claude", "Claude Code", "claudecode", "claude-sonnet-4.5", "claude"},
-		{"codex", "Codex", "codex", "gpt-5.1-codex", "openai"},
-		{"antigravity", "Antigravity CLI", "antigravity", "gemini-3-pro", "gemini"},
-		{"opencode", "OpenCode", "opencode", "glm-4.6", "zhipu"},
-		{"kimi", "Kimi CLI", "kimi", "kimi-k2-thinking", "kimi"},
+		{"claude", "Claude Code", "claudecode", "claude-sonnet-5-5", "claude"},
+		{"codex", "Codex", "codex", "gpt-6.2-sol", "openai"},
+		{"antigravity", "Antigravity CLI", "antigravity", "gemini-3.1-pro", "gemini"},
+		{"opencode", "OpenCode", "opencode", "glm-5.3", "zhipu"},
+		{"kimi", "Kimi CLI", "kimi", "kimi-k3", "kimi"},
 		{"qwen", "Qwen Code", "qwen", "qwen3-coder:30b", "qwen"},
 	}
 	devices := []string{w.Hub.Name, "build-server", "gpu-workstation"}

@@ -185,6 +185,11 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
   const placed = useRef(false);
   const lastInput = useRef(0);
   const motion = useMemo(() => !matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  // Opening the graph (or coming back to it from another view) lays it out
+  // at once and again in the worker: the cards take their places without
+  // moving for the first moment, and animate only changes after that.
+  const [fresh, setFresh] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setFresh(false), 1200); return () => clearTimeout(t); }, []);
   const away = useAway(); // no SMIL flow while away (vlist.tsx)
 
   const approvals = useMemo(() => approvalsOf(w), [w.approvals]);
@@ -803,9 +808,9 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
 
   return <div ref={vpRef} class={"cv" + (phone ? " cv-phone" : "")} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
     onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerOver={onOver} onPointerOut={onOut} aria-label={tr("Agent graph")}>
-    <div ref={worldRef} class={"cv-world lod-" + lod + (many ? " cv-many" : "") + (drag ? " cv-dragging" : "") + (motion ? "" : " cv-still")}>
+    <div ref={worldRef} class={"cv-world lod-" + lod + (many ? " cv-many" : "") + (drag ? " cv-dragging" : "") + (motion && !fresh ? "" : " cv-still")}>
       {c.groups.map((gr) => <GroupHead key={gr.key} g={gr} ctx={ctx} region={prefs.groupBy} hit={hitSet.has(baseKey(gr.key))} />)}
-      <Edges edges={c.edges} lines={lod !== "far" ? c.lines : []} instant={!!drag} motion={motion && !away} far={lod === "far"} />
+      <Edges edges={c.edges} lines={lod !== "far" ? c.lines : []} instant={!!drag} motion={motion && !away && !fresh} far={lod === "far"} />
       {words && c.lines.map((l) => { const [mx, my] = lineMid(l);
         return <div key={"c" + l.id} class="glass linechip cv-msg" title={l.text} style={{ transform: `translate(${mx}px, ${my}px) translate(-50%, -50%)` }}>
           <b>{clipName(nameOf(w, l.from))} → {clipName(nameOf(w, l.to))}</b>{"："}{l.text}</div>; })}

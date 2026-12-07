@@ -49,50 +49,50 @@ func seed(now time.Time) *mockState {
 	}
 	w.Agents = []Agent{
 		{ID: "a-lead", TaskID: "t-passkey", Name: "Lead", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
-			Model: "claude-opus-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Reviewing Backend's WebAuthn handlers",
+			Model: "claude-opus-5-5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Reviewing Backend's WebAuthn handlers",
 			Branch: "paddock/passkey-signin", Turns: 9, TokensIn: 412_000, TokensOut: 38_400, CostUSD: 4.12, Started: ago(52 * m), Updated: ago(1 * m),
 			Timeline: []Span{span(52*m, 47*m, "think", "Plan"), span(47*m, 41*m, "tool", "Explore codebase"), span(41*m, 38*m, "message", "Delegate"),
 				span(38*m, 20*m, "wait", "Workers"), span(20*m, 12*m, "tool", "Review"), span(12*m, 0, "think", "Review handlers")}},
 		{ID: "a-explore", TaskID: "t-passkey", ParentID: "a-lead", Name: "Explore", Role: RoleSubagent, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
-			Model: "claude-haiku-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusDone, Activity: "Mapped auth flow (14 files)",
+			Model: "claude-haiku-5-5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusDone, Activity: "Mapped auth flow (14 files)",
 			Turns: 1, TokensIn: 96_000, TokensOut: 4_100, CostUSD: 0.11, Started: ago(47 * m), Updated: ago(41 * m),
 			Timeline: []Span{span(47*m, 41*m, "tool", "Read 14 files")}},
 		{ID: "a-tests", TaskID: "t-passkey", ParentID: "a-lead", Name: "Test runner", Role: RoleSubagent, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
-			Model: "claude-haiku-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "go test ./internal/auth/...",
+			Model: "claude-haiku-5-5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "go test ./internal/auth/...",
 			Turns: 2, TokensIn: 31_000, TokensOut: 2_200, CostUSD: 0.04, Started: ago(9 * m), Updated: ago(1 * m),
 			Timeline: []Span{span(9*m, 0, "tool", "Run tests")}},
 		{ID: "a-backend", TaskID: "t-passkey", ParentID: "a-lead", Name: "Backend", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex",
-			Model: "gpt-5.1-codex", ModelIcon: "openai", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to edit internal/auth/passkey.go",
+			Model: "gpt-6.2-sol", ModelIcon: "openai", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to edit internal/auth/passkey.go",
 			Branch: "paddock/passkey-signin/backend", Turns: 6, TokensIn: 288_000, TokensOut: 41_900, CostUSD: 0, Started: ago(40 * m), Updated: ago(2 * m),
 			Timeline: []Span{span(40*m, 33*m, "think", "Design"), span(33*m, 14*m, "edit", "Handlers"), span(14*m, 6*m, "tool", "Tests"), span(6*m, 2*m, "edit", "Credential store"), span(2*m, 0, "wait", "Approval")}},
 		{ID: "a-frontend", TaskID: "t-passkey", ParentID: "a-lead", Name: "Frontend", Role: RoleWorker, Program: "antigravity", ProgramName: "Antigravity CLI", Icon: "antigravity",
-			Model: "gemini-3-pro", ModelIcon: "gemini", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to run npm install",
+			Model: "gemini-3.1-pro", ModelIcon: "gemini", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to run npm install",
 			Branch: "paddock/passkey-signin/frontend", Turns: 5, TokensIn: 190_000, TokensOut: 27_300, CostUSD: 0, Started: ago(39 * m), Updated: ago(1 * m),
 			Timeline: []Span{span(39*m, 30*m, "think", "Read design"), span(30*m, 11*m, "edit", "Sign-in form"), span(11*m, 4*m, "tool", "Screenshot"), span(4*m, 0, "wait", "Approval")}},
 		{ID: "a-review", TaskID: "t-passkey", ParentID: "a-lead", Name: "Security review", Role: RoleReviewer, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode",
-			Model: "glm-4.6", ModelIcon: "zhipu", Device: "build-server", Status: StatusIdle, Activity: "Waiting for the handlers to land",
+			Model: "glm-5.3", ModelIcon: "zhipu", Device: "build-server", Status: StatusIdle, Activity: "Waiting for the handlers to land",
 			Turns: 1, TokensIn: 22_000, TokensOut: 1_800, CostUSD: 0, Started: ago(35 * m), Updated: ago(25 * m),
 			Timeline: []Span{span(35*m, 25*m, "think", "Threat model")}},
 
 		{ID: "a-pv-claude", TaskID: "t-pricing", Name: "Variant A", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
-			Model: "claude-sonnet-4.5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Comparing the three variants", Mode: "ask",
+			Model: "claude-sonnet-5-5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Comparing the three variants", Mode: "ask",
 			Branch: "paddock/pricing/a", Turns: 4, TokensIn: 120_000, TokensOut: 18_000, CostUSD: 1.02, Started: ago(31 * m), Updated: ago(1 * m),
 			Timeline: []Span{span(31*m, 12*m, "edit", "Variant A"), span(12*m, 0, "think", "Compare")}},
 		{ID: "a-pv-agy", TaskID: "t-pricing", Name: "Variant B", Role: RoleWorker, ParentID: "a-pv-claude", Program: "antigravity", ProgramName: "Antigravity CLI", Icon: "antigravity",
-			Model: "gemini-3-pro", ModelIcon: "gemini", Device: "Studio Mac", Status: StatusDone, Activity: "Delivered variant B",
+			Model: "gemini-3.1-pro", ModelIcon: "gemini", Device: "Studio Mac", Status: StatusDone, Activity: "Delivered variant B",
 			Branch: "paddock/pricing/b", Turns: 3, TokensIn: 98_000, TokensOut: 21_000, Started: ago(30 * m), Updated: ago(9 * m),
 			Timeline: []Span{span(30*m, 9*m, "edit", "Variant B")}},
 		{ID: "a-pv-kimi", TaskID: "t-pricing", Name: "Variant C", Role: RoleWorker, ParentID: "a-pv-claude", Program: "kimi", ProgramName: "Kimi CLI", Icon: "kimi",
-			Model: "kimi-k2-thinking", ModelIcon: "kimi", Device: "Studio Mac", Status: StatusError, Activity: "Kimi Code weekly limit reached; switched to queue",
+			Model: "kimi-k3", ModelIcon: "kimi", Device: "Studio Mac", Status: StatusError, Activity: "Kimi Code weekly limit reached; switched to queue",
 			Branch: "paddock/pricing/c", Turns: 2, TokensIn: 64_000, TokensOut: 9_000, Started: ago(30 * m), Updated: ago(14 * m),
 			Timeline: []Span{span(30*m, 14*m, "edit", "Variant C")}},
 
 		{ID: "a-flaky", TaskID: "t-flaky", Name: "Lead", Role: RoleLead, Program: "codex", ProgramName: "Codex", Icon: "codex",
-			Model: "gpt-5.1-codex-mini", ModelIcon: "openai", Device: "Studio Mac", Status: StatusDone, Activity: "Fixed: guarded concurrent polls with a mutex",
+			Model: "gpt-6-luna", ModelIcon: "openai", Device: "Studio Mac", Status: StatusDone, Activity: "Fixed: guarded concurrent polls with a mutex",
 			Branch: "paddock/flaky-quota", Turns: 3, TokensIn: 54_000, TokensOut: 6_100, Started: ago(3 * time.Hour), Updated: ago(2 * time.Hour),
 			Timeline: []Span{span(180*m, 170*m, "think", "Reproduce"), span(170*m, 125*m, "edit", "Fix"), span(125*m, 120*m, "tool", "go test -race")}},
 		{ID: "a-ci", TaskID: "t-ci", Name: "Lead", Role: RoleLead, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode",
-			Model: "deepseek-v3.2", ModelIcon: "deepseek", Device: "build-server", Status: StatusQueued, Activity: "Queued until build-server is free",
+			Model: "deepseek-v4-pro", ModelIcon: "deepseek", Device: "build-server", Status: StatusQueued, Activity: "Queued until build-server is free",
 			Started: ago(6 * m), Updated: ago(6 * m)},
 	}
 
@@ -216,11 +216,11 @@ func seed(now time.Time) *mockState {
 	}
 
 	w.Groups = []Group{
-		{ID: "coding", Strategy: "smart", Models: []string{"codex/gpt-5.1-codex", "claude/claude-sonnet-4.5", "zhipu-coding/glm-4.6", "minimax/MiniMax-M2"}},
-		{ID: "cheap", Strategy: "pace", Models: []string{"deepseek/deepseek-v3.2", "minimax/MiniMax-M2", "hunyuan/hunyuan-t1", "ollama/qwen3-coder:30b"}},
-		{ID: "vision", Strategy: "order", Models: []string{"codex/gpt-5.1", "claude/claude-sonnet-4.5", "zhipu-coding/glm-4.5v"}},
-		{ID: "long-context", Strategy: "usage", Models: []string{"claude/claude-sonnet-4.5", "kimi-code/kimi-k2-thinking", "deepseek/deepseek-v3.2"}},
-		{ID: "auto", Models: []string{}, Tiers: &Tiers{Light: "group/cheap", Standard: "group/coding", Heavy: "claude/claude-opus-4.5"}},
+		{ID: "coding", Strategy: "smart", Models: []string{"codex/gpt-6.2-sol", "claude/claude-sonnet-5-5", "zhipu-coding/glm-5.3", "minimax/MiniMax-M3"}},
+		{ID: "cheap", Strategy: "pace", Models: []string{"deepseek/deepseek-v4-pro", "minimax/MiniMax-M3", "hunyuan/hunyuan-t1", "ollama/qwen3-coder:30b"}},
+		{ID: "vision", Strategy: "order", Models: []string{"codex/gpt-5.1", "claude/claude-sonnet-5-5", "zhipu-coding/glm-4.5v"}},
+		{ID: "long-context", Strategy: "usage", Models: []string{"claude/claude-sonnet-5-5", "kimi-code/kimi-k3", "deepseek/deepseek-v4-pro"}},
+		{ID: "auto", Models: []string{}, Tiers: &Tiers{Light: "group/cheap", Standard: "group/coding", Heavy: "claude/claude-opus-5-5"}},
 	}
 	route := func(t time.Duration, model, group, acct, icon, why string, status, lat int) RouteEntry {
 		return RouteEntry{Time: ago(t), Model: model, Group: group, Account: acct, Icon: icon, Reason: why, Status: status, Latency: lat}
@@ -232,36 +232,36 @@ func seed(now time.Time) *mockState {
 	sec := time.Second
 	w.RouteLog = []RouteEntry{
 		route(4*sec, "group/coding", "coding", "ChatGPT Pro", "openai", "smart: 5h window resets soonest (97 min)", 200, 1840),
-		tiered(route(7*sec, "group/auto → claude-opus-4.5", "auto", "Claude Max", "claude", "first by smart", 200, 2650), "heavy", `effort high, "refactor"`),
-		tiered(route(12*sec, "group/auto → deepseek-v3.2", "auto", "DeepSeek API", "deepseek", "first by pace", 200, 640), "light", "background request (extract a 2-3 word title)"),
-		route(9*sec, "claude-opus-4.5", "", "Claude Max", "claude", "direct: Claude Code on its own subscription", 200, 2310),
+		tiered(route(7*sec, "group/auto → claude-opus-5-5", "auto", "Claude Max", "claude", "first by smart", 200, 2650), "heavy", `effort high, "refactor"`),
+		tiered(route(12*sec, "group/auto → deepseek-v4-pro", "auto", "DeepSeek API", "deepseek", "first by pace", 200, 640), "light", "background request (extract a 2-3 word title)"),
+		route(9*sec, "claude-opus-5-5", "", "Claude Max", "claude", "direct: Claude Code on its own subscription", 200, 2310),
 		route(16*sec, "group/cheap", "cheap", "DeepSeek API", "deepseek", "pace: most allowance per hour", 200, 920),
 		route(31*sec, "group/coding", "coding", "GLM Coding Plan", "zhipu", "session sticky (prompt cache)", 200, 1460),
-		route(48*sec, "kimi-k2-thinking", "long-context", "Claude Max", "claude", "Kimi Code resting (weekly limit) → next member", 200, 2980),
+		route(48*sec, "kimi-k3", "long-context", "Claude Max", "claude", "Kimi Code resting (weekly limit) → next member", 200, 2980),
 		route(62*sec, "group/vision", "vision", "ChatGPT Pro", "openai", "order: first member", 200, 1630),
 		route(75*sec, "group/cheap", "cheap", "MiniMax Token Plan", "minimax", "pace: DeepSeek balance reserve", 200, 1180),
-		route(93*sec, "gpt-5.1-codex", "", "ChatGPT Pro", "openai", "direct", 429, 210),
-		route(94*sec, "gpt-5.1-codex", "coding", "GLM Coding Plan", "zhipu", "429 before content → failover", 200, 1720),
+		route(93*sec, "gpt-6.2-sol", "", "ChatGPT Pro", "openai", "direct", 429, 210),
+		route(94*sec, "gpt-6.2-sol", "coding", "GLM Coding Plan", "zhipu", "429 before content → failover", 200, 1720),
 		route(130*sec, "group/coding", "coding", "ChatGPT Pro", "openai", "smart", 200, 1590),
 	}
 
 	w.Programs = []Program{
-		{ID: "claude", Name: "Claude Code", Icon: "claudecode", Device: "Studio Mac", Version: "2.0.41", Latest: "2.0.43", Installed: true, ACP: "adapter", Wiring: "direct", Model: "claude-opus-4.5", Install: "npm i -g @anthropic-ai/claude-code", Native: true},
+		{ID: "claude", Name: "Claude Code", Icon: "claudecode", Device: "Studio Mac", Version: "2.0.41", Latest: "2.0.43", Installed: true, ACP: "adapter", Wiring: "direct", Model: "claude-opus-5-5", Install: "npm i -g @anthropic-ai/claude-code", Native: true},
 		{ID: "codex", Name: "Codex", Icon: "codex", Device: "Studio Mac", Version: "0.63.0", Latest: "0.63.0", Installed: true, ACP: "adapter", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @openai/codex", Native: true},
-		{ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity", Device: "Studio Mac", Version: "1.4.2", Latest: "1.4.2", Installed: true, ACP: "native", Wiring: "direct", Model: "gemini-3-pro", Install: "brew install google/tap/agy"},
+		{ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity", Device: "Studio Mac", Version: "1.4.2", Latest: "1.4.2", Installed: true, ACP: "native", Wiring: "direct", Model: "gemini-3.1-pro", Install: "brew install google/tap/agy"},
 		{ID: "opencode", Name: "OpenCode", Icon: "opencode", Device: "build-server", Version: "1.0.92", Latest: "1.0.98", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/cheap", Install: "npm i -g opencode-ai"},
-		{ID: "kimi", Name: "Kimi CLI", Icon: "kimi", Device: "Studio Mac", Version: "0.58", Latest: "0.58", Installed: true, ACP: "native", Wiring: "direct", Model: "kimi-k2-thinking", Install: "uv tool install kimi-cli"},
+		{ID: "kimi", Name: "Kimi CLI", Icon: "kimi", Device: "Studio Mac", Version: "0.58", Latest: "0.58", Installed: true, ACP: "native", Wiring: "direct", Model: "kimi-k3", Install: "uv tool install kimi-cli"},
 		{ID: "qwen", Name: "Qwen Code", Icon: "qwen", Device: "Studio Mac", Installed: false, ACP: "native", Wiring: "unwired", Install: "npm i -g @qwen-code/qwen-code"},
 		{ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Device: "Studio Mac", Installed: false, ACP: "native", Wiring: "unwired", Install: "npm i -g @github/copilot"},
 		{ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli", Device: "Studio Mac", Version: "0.17.1", Latest: "0.18.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @google/gemini-cli"},
 	}
 
 	w.Defaults = map[string]AgentDefault{
-		"claude":      {Model: "claude-opus-4.5", Mode: "acceptEdits", Effort: "high"},
+		"claude":      {Model: "claude-opus-5-5", Mode: "acceptEdits", Effort: "high"},
 		"codex":       {Model: "gpt-6.2-sol", Mode: "auto", Effort: "medium"},
-		"antigravity": {Model: "gemini-3-pro", Mode: "default"},
+		"antigravity": {Model: "gemini-3.1-pro", Mode: "default"},
 		"opencode":    {Model: "group/cheap", Device: "build-server"},
-		"kimi":        {Model: "kimi-k2-thinking"},
+		"kimi":        {Model: "kimi-k3"},
 	}
 	for i := range w.Programs {
 		p := &w.Programs[i]
@@ -272,8 +272,8 @@ func seed(now time.Time) *mockState {
 			p.Wiring = "gateway"
 		}
 	}
-	w.Models = modelList([]string{"claude-opus-4.5", "claude-sonnet-4.5", "claude-haiku-4.5", "gpt-6.2-sol", "gpt-5.1-codex", "gpt-5.1",
-		"gemini-3-pro", "glm-4.6", "kimi-k2-thinking", "MiniMax-M2", "deepseek-v3.2", "qwen3-coder:30b", "hunyuan-t1"}, w.Groups)
+	w.Models = modelList([]string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.2-sol", "gpt-6-luna",
+		"gemini-3.1-pro", "glm-5.3", "kimi-k3", "MiniMax-M3", "deepseek-v4-pro", "qwen3-coder:30b", "hunyuan-t1"}, w.Groups)
 
 	w.Devices = []Device{
 		{ID: "studio", Name: "Studio Mac", Kind: "hub", OS: "macOS 27.2", Online: true, Agentd: "0.3.0", Load: 0.46, Agents: 8, Address: "studio.local", This: true, LastSeen: now},
@@ -307,7 +307,7 @@ func seed(now time.Time) *mockState {
 
 	// A fork of the lead, from its plan: the same task by one agent alone.
 	w.Agents = append(w.Agents, Agent{ID: "a-lead-solo", TaskID: "t-passkey", ParentID: "a-lead", Origin: "a-lead", OriginItem: "a-lead-5",
-		Name: "Fork · solo", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-5.1-codex", ModelIcon: "openai",
+		Name: "Fork · solo", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-6.2-sol", ModelIcon: "openai",
 		Device: "Studio Mac", Status: StatusIdle, Activity: "Tried it alone: handlers + form in one branch", Mode: "edits",
 		Branch: "paddock/passkey-solo", Turns: 3, TokensIn: 120_000, TokensOut: 9_800, CostUSD: 0.94, Started: ago(40 * m), Updated: ago(22 * m)})
 	for _, a := range w.Agents {
@@ -373,7 +373,7 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		{Name: "btw", Description: "Side question without derailing the task"}, {Name: "model", Description: "Switch model"}}
 	switch a.ID {
 	case "a-lead":
-		d.Models = []ModelOption{{Value: "claude-opus-4.5", Name: "Claude Opus 4.5"}, {Value: "claude-sonnet-4.5", Name: "Claude Sonnet 4.5"}, {Value: "group/coding", Name: "group/coding (pool)"}}
+		d.Models = []ModelOption{{Value: "claude-opus-5-5", Name: "Claude Opus 5.5"}, {Value: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5"}, {Value: "group/coding", Name: "group/coding (pool)"}}
 		add(Item{Kind: "user", Time: at(52), Text: "Add passkey sign-in next to the password form on /signin. Keep the password path working. Design attached.",
 			Images: []Attachment{{Hash: "mock-design", Mime: "image/png", URL: "att:mock-design"}}})
 		add(Item{Kind: "thought", Time: at(51.8), Duration: 14, Text: "The user wants WebAuthn discoverable credentials. The backend lives in internal/auth (Go), the web client in web/src/routes/signin. " +
@@ -389,8 +389,8 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 			},
 			Summary: "Sign-in goes web/src/routes/signin → POST /auth/login (internal/auth/handlers.go) → sessions.Create. 14 files touched by auth; no WebAuthn code yet. Tests in internal/auth/*_test.go use an in-memory store."}})
 		add(Item{Kind: "agent", Time: at(42), Text: "Here's the plan. I'll split it across the team:\n\n1. **Backend (Codex)** – `BeginLogin` / `FinishLogin` with discoverable credentials, a credential table, and handlers at `/auth/passkey/*`.\n2. **Frontend (Antigravity)** – a \"Sign in with a passkey\" button on `/signin`, falling back to the password form.\n3. **Security review (OpenCode on build-server)** – replay protection, challenge expiry, origin checks.\n\nI'll review each piece and run the tests before asking you to merge."})
-		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc2", Title: "paddock · delegate → Backend (Codex, gpt-5.1-codex)", Kind: "other", Status: "completed", Input: "task: BeginLogin/FinishLogin + handlers, contract docs/auth.md §4"}})
-		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc3", Title: "paddock · delegate → Frontend (Antigravity, gemini-3-pro)", Kind: "other", Status: "completed", Input: "task: passkey button on /signin with fallback"}})
+		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc2", Title: "paddock · delegate → Backend (Codex, gpt-6.2-sol)", Kind: "other", Status: "completed", Input: "task: BeginLogin/FinishLogin + handlers, contract docs/auth.md §4"}})
+		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc3", Title: "paddock · delegate → Frontend (Antigravity, gemini-3.1-pro)", Kind: "other", Status: "completed", Input: "task: passkey button on /signin with fallback"}})
 		add(Item{Kind: "deliverable", Time: at(18), Deliverable: "d-notes", Text: "Design notes v3"})
 		add(Item{Kind: "tool", Time: at(12), Tool: &ToolCall{ID: "tc4", Title: "Search \"challenge\" in internal/auth", Kind: "search", Status: "completed", Output: "internal/auth/passkey.go:21\ninternal/auth/passkey_test.go:14\ninternal/auth/handlers.go:88"}})
 		add(Item{Kind: "subagent", Time: at(9), Sub: &SubAgentRef{SessionID: "a-tests", Name: "Test runner", Task: "Run go test ./internal/auth/... and report failures", Status: StatusRunning, Duration: 520, Tools: 4}})

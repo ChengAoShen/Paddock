@@ -79,15 +79,15 @@ func recommend(text string) (agent, model, device, why string) {
 	}
 	switch {
 	case has("experiment", "benchmark", "gpu", "实验", "训练"):
-		return "claude", "claude-sonnet-4.5", "gpu-workstation", "Experiments run on the GPU machine"
+		return "claude", "claude-sonnet-5-5", "gpu-workstation", "Experiments run on the GPU machine"
 	case has("ui", "page", "form", "button", "css", "页", "界面", "前端", "frontend", "screenshot"):
-		return "antigravity", "gemini-3-pro", "Studio Mac", "Antigravity is strongest at UI work"
+		return "antigravity", "gemini-3.1-pro", "Studio Mac", "Antigravity is strongest at UI work"
 	case has("research", "perf", "调研", "性能", "investigate", "compare"):
-		return "claude", "claude-sonnet-4.5", "Studio Mac", "Claude reads widely and writes careful notes"
+		return "claude", "claude-sonnet-5-5", "Studio Mac", "Claude reads widely and writes careful notes"
 	case has("test", "flaky", "测试", "legacy", "遗留", "fixture"):
-		return "opencode", "glm-4.6", "build-server", "Tests run on the build server, near CI"
+		return "opencode", "glm-5.3", "build-server", "Tests run on the build server, near CI"
 	}
-	return "codex", "gpt-5.1-codex", "Studio Mac", "Codex is strongest at backend changes"
+	return "codex", "gpt-6.2-sol", "Studio Mac", "Codex is strongest at backend changes"
 }
 
 func (m *Mock) SuggestSplit(ctx context.Context, sessionID string, sel SplitSelection) ([]SplitLine, error) {
@@ -139,15 +139,15 @@ func (m *Mock) SuggestSplit(ctx context.Context, sessionID string, sel SplitSele
 			goal = "Carry on with the selected part"
 		}
 		ag, _, _, _ := recommend(body)
-		name := map[string]string{"antigravity": "界面", "claude": "调研", "opencode": "测试", "codex": "实现"}[ag]
+		name := map[string]string{"antigravity": "Interface line", "claude": "Research line", "opencode": "Testing line", "codex": "Build line"}[ag]
 		return []SplitLine{line(1, name, goal, sel.Items, nil)}, nil
 	}
 	if sessionID == "a-lead" {
 		return []SplitLine{
-			line(1, "登录页 UI", "Build the passkey button and the fallback on /signin, light and dark, matching the design.", find("signin", "frontend", "form", "button"), []string{"web/src/routes/signin/+page.svelte"}),
-			line(2, "后端接口", "Finish BeginLogin/FinishLogin with discoverable credentials and the challenge store.", find("beginlogin", "handler", "backend", "passkey.go"), []string{"internal/auth/passkey.go", "internal/auth/store.go"}),
-			line(3, "性能调研", "Measure the WebAuthn round trip and the challenge store under load; write up what to change.", find("expiry", "challenge"), nil),
-			line(4, "遗留问题", "Remove the legacy login fixtures and fix the tests that still use them.", find("legacy", "fixture", "test"), []string{"internal/auth/testdata/legacy"}),
+			line(1, "Sign-in UI", "Build the passkey button and the fallback on /signin, light and dark, matching the design.", find("signin", "frontend", "form", "button"), []string{"web/src/routes/signin/+page.svelte"}),
+			line(2, "Backend API", "Finish BeginLogin/FinishLogin with discoverable credentials and the challenge store.", find("beginlogin", "handler", "backend", "passkey.go"), []string{"internal/auth/passkey.go", "internal/auth/store.go"}),
+			line(3, "Load study", "Measure the WebAuthn round trip and the challenge store under load; write up what to change.", find("expiry", "challenge"), nil),
+			line(4, "Legacy cleanup", "Remove the legacy login fixtures and fix the tests that still use them.", find("legacy", "fixture", "test"), []string{"internal/auth/testdata/legacy"}),
 		}, nil
 	}
 	var all []string
@@ -361,7 +361,7 @@ func (m *Mock) SplitState(ctx context.Context, sessionID string) (*SplitState, e
 	if sessionID == "a-lead" && !s.dismissed[sessionID] && len(st.Outs) == 0 {
 		d := m.st.sessions[sessionID]
 		st.Hint = &SplitHint{Text: "This conversation now carries four lines of work at once. Splitting them lets each go to the agent that suits it, with only its own context.",
-			Lines: []string{"登录页 UI", "后端接口", "性能调研", "遗留问题"}, Anchor: d.Items[len(d.Items)-1].ID}
+			Lines: []string{"Sign-in UI", "Backend API", "Load study", "Legacy cleanup"}, Anchor: d.Items[len(d.Items)-1].ID}
 	}
 	zhAll(st)
 	return st, nil

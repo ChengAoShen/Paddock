@@ -66,6 +66,8 @@ func zhValue(v reflect.Value) {
 }
 
 var mockZh = map[string]string{
+	"Sign-in UI": "登录页 UI", "Backend API": "后端接口", "Load study": "性能调研", "Legacy cleanup": "遗留问题",
+	"Interface line": "界面", "Research line": "调研", "Testing line": "测试", "Build line": "实现",
 	// Tasks, projects, agents
 	"Passkey sign-in for the web app":               "Web 端通行密钥登录",
 	"Pricing page: three variants, pick the best":   "定价页：三个方案择优",
@@ -251,8 +253,8 @@ var mockZh = map[string]string{
 	"Make the quota tests pass":                                      "让额度测试通过",
 	"Nightly dependency update":                                      "每晚依赖更新",
 	"Nothing to update":                                              "没有需要更新的",
-	"paddock · delegate → Backend (Codex, gpt-5.1-codex)":            "paddock · 分派 → 后端（Codex, gpt-5.1-codex）",
-	"paddock · delegate → Frontend (Antigravity, gemini-3-pro)":      "paddock · 分派 → 前端（Antigravity, gemini-3-pro）",
+	"paddock · delegate → Backend (Codex, gpt-6.2-sol)":            "paddock · 分派 → 后端（Codex, gpt-6.2-sol）",
+	"paddock · delegate → Frontend (Antigravity, gemini-3.1-pro)":      "paddock · 分派 → 前端（Antigravity, gemini-3.1-pro）",
 	"paddock · screenshot http://localhost:5173/signin":              "paddock · 截图 http://localhost:5173/signin",
 	"PR #231: 6 packages updated, tests pass":                        "PR #231：更新了 6 个包，测试通过",
 	"PR #57: pin the arm64 runner image":                             "PR #57：固定 arm64 运行器镜像",

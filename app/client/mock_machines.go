@@ -51,17 +51,17 @@ func mockMachines(s *mockState, now time.Time) {
 		w.Agents = append(w.Agents, a)
 		s.sessions[a.ID] = s.buildSession(a, now, "")
 	}
-	add(Agent{ID: "a-rk-lead", Name: "主控", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-opus-4.5", ModelIcon: "claude",
+	add(Agent{ID: "a-rk-lead", Name: "主控", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-opus-5-5", ModelIcon: "claude",
 		Device: mac, Status: StatusRunning, Activity: "Reading the round 2 metrics", Turns: 7, TokensIn: 182_000, TokensOut: 14_000, CostUSD: 2.31})
-	add(Agent{ID: "a-rk-train", ParentID: "a-rk-lead", Name: "训练实验", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-5.1-codex", ModelIcon: "openai",
+	add(Agent{ID: "a-rk-train", ParentID: "a-rk-lead", Name: "训练实验", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-6.2-sol", ModelIcon: "openai",
 		Device: gpu, Status: StatusRunning, Activity: "Epoch 3/8 · loss 0.214", Turns: 12, TokensIn: 96_000, TokensOut: 8_000, CostUSD: 1.12})
-	add(Agent{ID: "a-rk-data", ParentID: "a-rk-train", Name: "数据清洗", Role: RoleSubagent, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-5.1-codex-mini", ModelIcon: "openai",
+	add(Agent{ID: "a-rk-data", ParentID: "a-rk-train", Name: "数据清洗", Role: RoleSubagent, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-6-luna", ModelIcon: "openai",
 		Device: gpu, Status: StatusDone, Activity: "Dropped 1,204 duplicate rows", Turns: 3, TokensIn: 21_000, TokensOut: 1_500, CostUSD: 0.08})
-	add(Agent{ID: "a-rk-eval", ParentID: "a-rk-lead", Name: "评测", Role: RoleWorker, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode", Model: "glm-4.6", ModelIcon: "zhipu",
+	add(Agent{ID: "a-rk-eval", ParentID: "a-rk-lead", Name: "评测", Role: RoleWorker, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode", Model: "glm-5.3", ModelIcon: "zhipu",
 		Device: gpu, Status: StatusRunning, Activity: "Scoring checkpoint 2 on the held-out set", Turns: 5, TokensIn: 44_000, TokensOut: 3_200, CostUSD: 0.21})
-	add(Agent{ID: "a-rk-plot", ParentID: "a-rk-lead", Name: "画图", Role: RoleWorker, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-sonnet-4.5", ModelIcon: "claude",
+	add(Agent{ID: "a-rk-plot", ParentID: "a-rk-lead", Name: "画图", Role: RoleWorker, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-sonnet-5-5", ModelIcon: "claude",
 		Device: mac, Status: StatusIdle, Activity: "Waiting for round 3 metrics", Turns: 2, TokensIn: 18_000, TokensOut: 2_100, CostUSD: 0.19})
-	add(Agent{ID: "a-rk-report", ParentID: "a-rk-lead", Name: "写报告", Role: RoleWorker, Program: "kimi", ProgramName: "Kimi CLI", Icon: "kimi", Model: "kimi-k2-thinking", ModelIcon: "kimi",
+	add(Agent{ID: "a-rk-report", ParentID: "a-rk-lead", Name: "写报告", Role: RoleWorker, Program: "kimi", ProgramName: "Kimi CLI", Icon: "kimi", Model: "kimi-k3", ModelIcon: "kimi",
 		Device: laptop, Offline: true, Status: StatusRunning, Activity: "Drafting the results section", Turns: 4, TokensIn: 30_000, TokensOut: 4_800, CostUSD: 0.34})
 	w.Messages = append(w.Messages,
 		TeamMessage{ID: "m-rk-1", TaskID: tid, From: "a-rk-lead", To: "a-rk-train", Text: "Run round 3 with the cleaned data, lr 3e-4.", Time: ago(20 * time.Minute)},

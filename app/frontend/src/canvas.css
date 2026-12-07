@@ -118,11 +118,13 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 .cv-card.wfcard { border-style: dashed; }
 .cv-card.wfcard .ly { gap: 8px; justify-content: center; }
 /* A chip keeps its text readable when zoomed out (--t-xs is clamped to an
-   on-screen size), so it may outgrow its layout box: centred on it. */
-.cv-chip { position: absolute; left: 0; top: 50%; transform: translateY(-50%); min-width: 100%; width: max-content; min-height: 100%; height: 2em;
+   on-screen size), so it may outgrow its layout box: it hangs from the
+   box's top, clear of the card above. */
+.cv-chip { position: absolute; left: 0; top: 0; min-width: 100%; width: max-content; min-height: 100%; height: 2em;
   display: inline-flex; align-items: center; justify-content: center; gap: .3em; border-radius: 999px; font: inherit; font-size: var(--t-xs); font-weight: 600;
   color: var(--text2); padding: 0 1em; white-space: nowrap; cursor: pointer; }
-.cv-chip svg, .cv-chip .icon { width: 1em; height: 1em; }
+.cv-chip .ico { width: 1em !important; height: 1em !important; margin: 0 !important; display: inline-grid; place-items: center; }
+.cv-chip .ico svg { width: 100%; height: 100%; }
 .cv-chip:hover { color: var(--accent-ink); }
 .lod-far .cv-chip { font-size: 0; }
 

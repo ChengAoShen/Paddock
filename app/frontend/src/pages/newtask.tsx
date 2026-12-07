@@ -415,9 +415,10 @@ export function NewTaskPage() {
               </button>
             </div>
             {project === "new" && <input class="input mono" autoFocus placeholder="~/Projects/my-app" title={tr("A folder or a git repository on the Hub")} value={newPath} onInput={(e) => setNewPath((e.target as HTMLInputElement).value)} />}
-            <div class="row gap8">
-              <label class="label" style={{ flex: "none" }}>{tr("Branch (optional)")}</label>
-              <input class="input mono grow" style={{ maxWidth: 260 }} placeholder="paddock/…" value={branch} onInput={(e) => setBranch((e.target as HTMLInputElement).value)} />
+            {/* on the cards' grid: the field takes one column, edge to edge */}
+            <div class="nt-projects">
+              <label class="nt-branch"><span class="label">{tr("Branch (optional)")}</span>
+                <input class="input mono" placeholder="paddock/…" value={branch} onInput={(e) => setBranch((e.target as HTMLInputElement).value)} /></label>
             </div>
           </div>
 

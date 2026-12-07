@@ -131,8 +131,8 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     win.appendChild(tools);
     // A few things to try: each opens its page and points at what to click.
     const tries = zh
-      ? [["批准一个请求", "#/board?view=graph", ".apcard .primary"], ["看子 Agent 干活", "#/session/a-lead", ".subcard"], ["给 Agent 发消息", "#/session/a-backend", ".cbox"], ["订阅与额度", "#/quotas", ""], ["开一个新团队", "#/new", ""]]
-      : [["Approve a request", "#/board?view=graph", ".apcard .primary"], ["Watch a sub-agent", "#/session/a-lead", ".subcard"], ["Message an agent", "#/session/a-backend", ".cbox"], ["Quotas", "#/quotas", ""], ["Start a team", "#/new", ""]];
+      ? [["批准一个请求", "#/board?view=graph", ".apcard .primary"], ["看子 Agent 干活", "#/session/a-lead", ".subcard"], ["给 Agent 发消息", "#/session/a-backend", ".cbox"], ["拆分一个对话", "#/session/a-lead", ".sp-hint"], ["订阅与额度", "#/quotas", ""], ["开一个新团队", "#/new", ""]]
+      : [["Approve a request", "#/board?view=graph", ".apcard .primary"], ["Watch a sub-agent", "#/session/a-lead", ".subcard"], ["Message an agent", "#/session/a-backend", ".cbox"], ["Split a conversation", "#/session/a-lead", ".sp-hint"], ["Quotas", "#/quotas", ""], ["Start a team", "#/new", ""]];
     const row = document.createElement("div");
     row.className = "try";
     row.innerHTML = `<span>${zh ? "试试：" : "Try:"}</span>` + tries.map(([t]) => `<button type="button">${t}</button>`).join("");

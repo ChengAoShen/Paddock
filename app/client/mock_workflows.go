@@ -24,7 +24,7 @@ func seedWorkflows(s *mockState, now time.Time) {
 	w := &s.ws
 	s.wfSpecs = map[string]WorkflowSpec{}
 
-	claude := Member{Role: RoleLead, Program: "claude", Model: "claude-sonnet-4.5", Device: "Studio Mac"}
+	claude := Member{Role: RoleLead, Program: "claude", Model: "claude-sonnet-5-5", Device: "Studio Mac"}
 	codex := Member{Role: RoleLead, Program: "codex", Model: "gpt-6.2-sol", Device: "Studio Mac"}
 
 	// A nightly dependency update: each run a new single-agent tree.
@@ -42,7 +42,7 @@ func seedWorkflows(s *mockState, now time.Time) {
 
 	// CI failed on main → an agent fixes it.
 	ci := WorkflowSpec{Kind: WorkflowTrigger, Title: "Fix CI when main fails", Prompt: "CI failed on main. Find the cause in the log, fix it, push a branch and open a PR.",
-		ProjectPath: "~/Projects/infra", Starts: WorkflowSingle, Members: []Member{claude}, Trigger: &TriggerSpec{Source: "ci_failed", Filter: "main"}, Permission: "auto-edit"}
+		ProjectPath: "~/Projects/platform", Starts: WorkflowSingle, Members: []Member{claude}, Trigger: &TriggerSpec{Source: "ci_failed", Filter: "main"}, Permission: "auto-edit"}
 	s.wfSpecs["wf-ci"] = ci
 	w.Workflows = append(w.Workflows, WorkflowInfo{ID: "wf-ci", Kind: WorkflowTrigger, ProjectID: "infra", Title: ci.Title, Starts: WorkflowSingle,
 		Status: StatusIdle, Trigger: ci.Trigger, Created: ago(5 * day), CostUSD: 1.37,
@@ -56,21 +56,21 @@ func seedWorkflows(s *mockState, now time.Time) {
 		Watch: &WatchSpec{Target: "pr", Ref: "https://github.com/you/paddock/pull/218", OnChange: "Answer review comments and fix CI until it is merged."}}
 	s.wfSpecs["wf-pr"] = pr
 	w.Tasks = append(w.Tasks, Task{ID: "t-watch-pr", ProjectID: "web", Title: pr.Title, Status: StatusIdle, Branch: "paddock/passkey-signin", Template: "solo",
-		Lead: "a-watch-pr", Created: ago(2 * day), Updated: ago(35 * m)})
+		Lead: "a-watch-pr", Created: ago(95 * m), Updated: ago(35 * m)})
 	w.Agents = append(w.Agents, Agent{ID: "a-watch-pr", TaskID: "t-watch-pr", Name: "Watch · PR #218", Role: RoleLead, Program: "claude", ProgramName: "Claude Code",
-		Icon: "claudecode", Model: "claude-sonnet-4.5", ModelIcon: "anthropic", Device: "Studio Mac", Status: StatusIdle, Mode: "edits",
+		Icon: "claudecode", Model: "claude-sonnet-5-5", ModelIcon: "anthropic", Device: "Studio Mac", Status: StatusIdle, Mode: "edits",
 		Activity: "Waiting for the next review or CI result", Branch: "paddock/passkey-signin", Turns: 4, TokensIn: 96_000, TokensOut: 6_100, CostUSD: 0.71,
-		Started: ago(2 * day), Updated: ago(35 * m)})
+		Started: ago(95 * m), Updated: ago(35 * m)})
 	w.Workflows = append(w.Workflows, WorkflowInfo{ID: "wf-pr", Kind: WorkflowWatch, ProjectID: "web", Title: pr.Title, Status: StatusIdle, TaskID: "t-watch-pr",
-		Watch: pr.Watch, Created: ago(2 * day), CostUSD: 0.71,
+		Watch: pr.Watch, Created: ago(95 * m), CostUSD: 0.71,
 		Runs: []WorkflowRun{
 			{ID: "wf-pr-r2", TaskID: "t-watch-pr", Started: ago(40 * m), Ended: ago(35 * m), Status: StatusDone, Trigger: "Review: 2 comments", Summary: "Answered both, renamed the handler", CostUSD: 0.22},
-			{ID: "wf-pr-r1", TaskID: "t-watch-pr", Started: ago(20 * h), Ended: ago(20*h - 8*m), Status: StatusDone, Trigger: "CI failed", Summary: "Fixed the lint error", CostUSD: 0.31},
+			{ID: "wf-pr-r1", TaskID: "t-watch-pr", Started: ago(80 * m), Ended: ago(72 * m), Status: StatusDone, Trigger: "CI failed", Summary: "Fixed the lint error", CostUSD: 0.31},
 		}})
 
 	// A loop: make the quota tests pass, one agent per round, chained.
 	loop := WorkflowSpec{Kind: WorkflowLoop, Title: "Make the quota tests pass", Prompt: "Make go test ./internal/quota/... pass without skipping tests.",
-		ProjectPath: "~/Projects/Paddock", Members: []Member{claude}, Permission: "auto-edit",
+		ProjectPath: "~/Projects/research", Members: []Member{claude}, Permission: "auto-edit",
 		Loop:   &LoopSpec{Until: "tests", Command: "go test ./internal/quota/..."},
 		Limits: &WorkflowLimits{MaxRounds: 5, MaxMinutes: 90, MaxCostUSD: 4}}
 	s.wfSpecs["wf-loop"] = loop
@@ -92,7 +92,7 @@ func seedWorkflows(s *mockState, now time.Time) {
 		id := fmt.Sprintf("a-loop-%d", i+1)
 		start := ago(time.Duration(38-12*i) * m)
 		a := Agent{ID: id, TaskID: "t-loop", ParentID: parent, Name: fmt.Sprintf(zh("Round %d"), i+1), Role: RoleLead, Iteration: i + 1,
-			Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-sonnet-4.5", ModelIcon: "anthropic", Device: "Studio Mac",
+			Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-sonnet-5-5", ModelIcon: "anthropic", Device: "Studio Mac",
 			Status: r.st, Activity: r.activity, Mode: "edits", Branch: "paddock/quota-tests", Turns: 3, TokensIn: 70_000, TokensOut: 5_000, CostUSD: r.cost,
 			Started: start, Updated: start.Add(11 * m)}
 		if i > 0 {

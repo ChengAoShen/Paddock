@@ -144,7 +144,7 @@ func TestMockActions(t *testing.T) {
 	}
 
 	task, err := m.CreateTask(ctx, NewTask{Prompt: "Add dark mode to settings", Template: "lead-workers",
-		Members: []Member{{Program: "claude", Model: "claude-sonnet-4.5"}, {Program: "codex", Model: "gpt-5.1-codex"}}})
+		Members: []Member{{Program: "claude", Model: "claude-sonnet-5-5"}, {Program: "codex", Model: "gpt-6.2-sol"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func fakeHub(t *testing.T) (*httptest.Server, *[]string) {
 	var answered []string
 	events := []AgentdEvent{
 		{Seq: 1, Kind: "session", Data: json.RawMessage(`{"id":"s1","status":"starting"}`)},
-		{Seq: 2, Kind: "ready", Data: json.RawMessage(`{"models":[{"value":"gpt-5.1-codex","name":"GPT-5.1 Codex"}]}`)},
+		{Seq: 2, Kind: "ready", Data: json.RawMessage(`{"models":[{"value":"gpt-6.2-sol","name":"GPT-6.2 Codex"}]}`)},
 		{Seq: 3, Kind: "prompt", Data: json.RawMessage(`{"text":"fix the bug","images":[{"hash":"abc","mime":"image/png","size":3}]}`)},
 		{Seq: 4, Kind: "update", Data: json.RawMessage(`{"sessionId":"x","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Look at "}}}`)},
 		{Seq: 5, Kind: "update", Data: json.RawMessage(`{"sessionId":"x","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"poll.go"}}}`)},
@@ -190,7 +190,7 @@ func fakeHub(t *testing.T) (*httptest.Server, *[]string) {
 		fmt.Fprint(w, `{"providers":[{"id":"codex","kind":"codex","accounts":[{"id":"me","label":"ChatGPT","plan":"pro","requests":3,"tokens_in":10,"tokens_out":5,
 			"windows":{"primary":{"kind":"5h","used_percent":42,"window_minutes":300},"secondary":{"kind":"week","used_percent":7}}}]},
 			{"id":"deepseek","kind":"openai","accounts":[{"id":"key1","label":"DeepSeek","requests":0,"tokens_in":0,"tokens_out":0,"windows":{"balance":{"kind":"balance","used_percent":0,"balance":12.5,"currency":"CNY"}}}]}],
-			"groups":[{"id":"coding","models":["codex/gpt-5.1-codex"],"strategy":"smart"}],"cost_usd":1.5,"cost_cny":10.8,"cny_per_usd":7.2}`)
+			"groups":[{"id":"coding","models":["codex/gpt-6.2-sol"],"strategy":"smart"}],"cost_usd":1.5,"cost_cny":10.8,"cny_per_usd":7.2}`)
 	})
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"id":"codex","name":"Codex","icon":"codex","command":"codex-acp","installed":true},{"id":"qwen","name":"Qwen Code","icon":"qwen","command":"qwen","installed":false}]`)
@@ -337,7 +337,7 @@ func TestUnifiedDiff(t *testing.T) {
 }
 
 func TestIconFor(t *testing.T) {
-	for in, want := range map[string]string{"codex": "openai", "zhipu-coding": "zhipu", "kimi-code": "kimi", "glm-4.6": "zhipu", "claude-sonnet-4.5": "claude", "deepseek-v3.2": "deepseek"} {
+	for in, want := range map[string]string{"codex": "openai", "zhipu-coding": "zhipu", "kimi-code": "kimi", "glm-5.3": "zhipu", "claude-sonnet-5-5": "claude", "deepseek-v4-pro": "deepseek"} {
 		if got := IconFor(in); got != want {
 			t.Errorf("IconFor(%q) = %q, want %q", in, got, want)
 		}

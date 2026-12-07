@@ -16,6 +16,7 @@
     approved: zh ? "已批准（演示）" : "Approved (demo)",
     denied: zh ? "已拒绝（演示）" : "Denied (demo)",
     sent: zh ? "已发送（演示）" : "Sent (demo)",
+    splitOnly: zh ? "演示里可以拆分「主控」这个对话" : "In the demo, split the Coordinator conversation",
   };
 
   // the deliverables' and attachments' files, recorded beside the snapshot
@@ -64,7 +65,23 @@
     toast(/deny|reject/i.test(decision) ? say.denied : say.approved);
   };
 
+  // Splitting: one split of the Coordinator's conversation was recorded
+  // (suggested lines, their context, and the workspace after it started).
+  const sp = () => data.__split || {};
+  const splitKey = (id) => "Paddock.SplitState " + JSON.stringify([id]);
+
   const handlers = {
+    "Paddock.SuggestSplit": (id) => { if (id !== "a-lead") { toast(say.splitOnly); return []; } return sp().suggest || []; },
+    "Paddock.PreviewSplit": (id, lines) => (id === "a-lead" ? sp().preview || lines : lines),
+    "Paddock.StartSplit": (id) => {
+      if (id !== "a-lead") { toast(say.splitOnly); return []; }
+      Object.assign(data, sp().after || {});
+      emit("workspace:changed", Date.now());
+      [id, ...(sp().ids || [])].forEach((x) => emit("session:changed", x));
+      return sp().ids || [];
+    },
+    "Paddock.SplitState": (id) => data[splitKey(id)] ?? null,
+    "Paddock.DismissSplitHint": (id) => { const st = data[splitKey(id)]; if (st) delete st.hint; emit("session:changed", id); return null; },
     "Shell.Platform": () => ({
       ...get("Shell.Platform", []), os: phone ? "ios" : "darwin", layout: phone ? "phone" : "desktop",
       native_chrome: false, terminal: false, vibrancy: false, language: lang,
@@ -74,7 +91,6 @@
     "Shell.SetRoute": () => null,
     "Shell.Ready": () => null,
     "Shell.ShowTab": () => null,
-    "Paddock.DismissSplitHint": () => null,
     "Paddock.SetView": () => null,
     "Paddock.OlderItems": () => [],
     "Paddock.Answer": (id, d) => answer([id], d),

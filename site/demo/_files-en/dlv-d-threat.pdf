@@ -12,7 +12,7 @@ endobj
 << /Length 1291 >>
 stream
 BT /F2 20 Tf 56 790 Td (Passkey sign-in: threat model) Tj ET
-BT /F1 10 Tf 56 756 Td (Security review by OpenCode \(glm-4.6\) on build-server for task "Passkey sign-in") Tj ET
+BT /F1 10 Tf 56 756 Td (Security review by OpenCode \(glm-5.3\) on build-server for task "Passkey sign-in") Tj ET
 BT /F2 13 Tf 56 729 Td (1. Replay) Tj ET
 BT /F1 11 Tf 56 707 Td (Challenges are single use and bound to the session cookie. FinishLogin must reject a) Tj ET
 BT /F1 11 Tf 56 688 Td (challenge it has seen, and one older than 5 minutes \(Backend is adding the check\).) Tj ET

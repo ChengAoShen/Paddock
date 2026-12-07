@@ -58,7 +58,7 @@ func TestSplitRunsAndRejoins(t *testing.T) {
 		t.Fatalf("split: %v %v", ids, err)
 	}
 	a := agentOf(t, m, ids[0])
-	if a.ParentID != "a-lead" || a.SplitAt == "" || a.Name != "登录页 UI" || a.TaskDesc != "Only the button" || a.DelegatedBy != "a-lead" {
+	if a.ParentID != "a-lead" || a.SplitAt == "" || a.Name != "Sign-in UI" || a.TaskDesc != "Only the button" || a.DelegatedBy != "a-lead" {
 		t.Fatalf("line agent: %+v", a)
 	}
 	d, _ := m.Session(ctx, ids[0])

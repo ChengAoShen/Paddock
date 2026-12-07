@@ -482,6 +482,9 @@ iframe.sandbox { width: 100%; height: 100%; border: 0; background: #fff; display
 .nt-step { display: flex; align-items: center; gap: 7px; }
 .nt-step span { width: 17px; height: 17px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-2xs); letter-spacing: 0; }
 .nt-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.nt-branch { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nt-branch .label { flex: none; white-space: nowrap; }
+.nt-branch .input { flex: 1; min-width: 0; }
 .nt-proj { display: flex; align-items: center; gap: 9px; min-width: 0; text-align: left; padding: 9px 11px; border-radius: var(--r-tile); border: 1px solid var(--field-border); background: var(--field-bg); color: var(--text); }
 .nt-proj:hover { background: var(--hover); }
 .nt-proj > svg { color: var(--text3); flex: none; }

@@ -50,10 +50,10 @@ func NewSoak(o SoakOptions) *Soak {
 }
 
 var soakPrograms = []struct{ id, name, icon, model string }{
-	{"claude", "Claude Code", "claudecode", "claude-sonnet-4.5"},
-	{"codex", "Codex", "codex", "gpt-5.1-codex"},
-	{"antigravity", "Antigravity CLI", "antigravity", "gemini-3-pro"},
-	{"opencode", "OpenCode", "opencode", "glm-4.6"},
+	{"claude", "Claude Code", "claudecode", "claude-sonnet-5-5"},
+	{"codex", "Codex", "codex", "gpt-6.2-sol"},
+	{"antigravity", "Antigravity CLI", "antigravity", "gemini-3.1-pro"},
+	{"opencode", "OpenCode", "opencode", "glm-5.3"},
 }
 
 func (s *Soak) seed() {

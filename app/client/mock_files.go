@@ -173,7 +173,7 @@ func threatPDF() []byte {
 		text string
 	}{
 		{20, "Passkey sign-in: threat model"},
-		{10, "Security review by OpenCode (glm-4.6) on build-server for task \"Passkey sign-in\""},
+		{10, "Security review by OpenCode (glm-5.3) on build-server for task \"Passkey sign-in\""},
 		{13, "1. Replay"},
 		{11, "Challenges are single use and bound to the session cookie. FinishLogin must reject a"},
 		{11, "challenge it has seen, and one older than 5 minutes (Backend is adding the check)."},
