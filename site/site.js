@@ -12,14 +12,20 @@ for (const sc of document.querySelectorAll(".showcase")) {
     i = (n + tabs.length) % tabs.length;
     tabs.forEach((t, k) => t.setAttribute("aria-selected", String(k === i)));
     shots.forEach((s, k) => s.classList.toggle("on", k === i));
-    if (note) { note.style.opacity = 0; setTimeout(() => { note.textContent = tabs[i].dataset.note || ""; note.style.opacity = 1; }, 180); }
+    if (note && note.textContent !== (tabs[i].dataset.note || "")) { note.style.opacity = 0; setTimeout(() => { note.textContent = tabs[i].dataset.note || ""; note.style.opacity = 1; }, 220); }
     // restart the progress line
     const bar = tabs[i].querySelector("i"); if (bar) { bar.style.animation = "none"; void bar.offsetWidth; bar.style.animation = ""; }
     clearTimeout(timer);
     if (auto) timer = setTimeout(() => show(i + 1), dur);
   };
   tabs.forEach((t, k) => t.addEventListener("click", () => { auto = false; sc.classList.add("paused"); show(k); }));
-  new IntersectionObserver(([e]) => { if (!e.isIntersecting) clearTimeout(timer); else if (auto) show(i); }, { threshold: 0.3 }).observe(sc);
+  // decode every shot up front, so a switch never waits on one
+  shots.forEach((s) => s.decode?.().catch(() => {}));
+  // turn only while the showcase is in view; coming back resumes the wait
+  new IntersectionObserver(([e]) => {
+    clearTimeout(timer);
+    if (e.isIntersecting && auto) timer = setTimeout(() => show(i + 1), dur);
+  }, { threshold: 0.3 }).observe(sc);
 }
 
 const ua = navigator.userAgent;
