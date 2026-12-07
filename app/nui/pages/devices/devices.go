@@ -537,12 +537,14 @@ func hubsSection(c *ui.Context, p *nui.Page, st *state, hl nui.HubLinks) {
 					}
 				})
 			}
+			sc, canScan := p.App.Backend().(scanner)
+			if p.Phone && !canScan {
+				return
+			}
 			ui.Row(c.Key("join")).MinHeight(52).Padding(0, 12).Gap(10).Children(func() {
 				if p.Phone {
-					if sc, ok := p.App.Backend().(scanner); ok {
-						if nui.Btn(c, nui.T("Scan a Hub's code"), "qrcode", nui.BtnPrimary, nui.BtnMd).Clicked() {
-							run(sc.ScanPairingCode)
-						}
+					if nui.Btn(c, nui.T("Scan a Hub's code"), "qrcode", nui.BtnPrimary, nui.BtnMd).Clicked() {
+						run(sc.ScanPairingCode)
 					}
 					return
 				}

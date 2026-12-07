@@ -59,7 +59,11 @@ func view(c *ui.Context, p *nui.Page) {
 	st := ui.Local(root, "routing", func() state { return state{} })
 	w := p.Workspace()
 	root.Children(func() {
-		nui.PageHead(c, nui.T("Routing & groups"), nui.T("A group is a model name agents can use (group/coding); the gateway picks an account for every request."), nil)
+		if p.Phone {
+			ui.Text(c, nui.T("Routing & groups")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+		} else {
+			nui.PageHead(c, nui.T("Routing & groups"), nui.T("A group is a model name agents can use (group/coding); the gateway picks an account for every request."), nil)
+		}
 		if w == nil {
 			nui.Loading(c)
 			return
@@ -244,11 +248,20 @@ func routeLog(c *ui.Context, log []client.RouteEntry) {
 		log = log[:logRows]
 	}
 	// Columns: Time, Model, Account, Why (the rest), Status, Latency.
-	cols := []ui.Track{ui.Fixed(90), ui.Fr(1.6).Min(200), ui.Fr(1).Min(140), ui.Fr(2).Min(160), ui.Fixed(64), ui.Fixed(76)}
+	cols := []ui.Track{ui.Fixed(88), ui.Fr(1.6).Min(170), ui.Fr(1).Min(120), ui.Fr(2).Min(120), ui.Fixed(64), ui.Fixed(72)}
 	cell := func(e ui.Element) ui.Element { return e.Padding(0, 12).MinHeight(36).AlignItems(ui.Center).MinWidth(0) }
-	nui.Card(c).Children(func() {
-		ui.ScrollHorizontal(c).Children(func() {
-			ui.Grid(c).ColumnTracks(cols...).MinWidth(860).Children(func() {
+	card := nui.Card(c)
+	// Narrower than its columns (a phone): it scrolls sideways.
+	narrow := card.LayoutBounds().W > 0 && card.LayoutBounds().W < 660
+	card.Children(func() {
+		box := ui.Column(c).MinWidth(0)
+		grid := func() ui.Element { return ui.Grid(c).ColumnTracks(cols...).MinWidth(0) }
+		if narrow {
+			box = ui.ScrollHorizontal(c)
+			grid = func() ui.Element { return ui.Grid(c).ColumnTracks(cols...).Width(660) }
+		}
+		box.Children(func() {
+			grid().Children(func() {
 				for i, h := range []string{"Time", "Model", "Account", "Why", "Status", "Latency"} {
 					hc := ui.Row(c.Key(fmt.Sprint("h", i))).Padding(6, 12).BorderColor(k.Hairline).BorderWidth(0, 0, 1, 0)
 					if i == 5 {
