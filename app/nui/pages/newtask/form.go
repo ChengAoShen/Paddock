@@ -1,0 +1,485 @@
+package newtask
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// The page's kinds of workflow, by newtask.tsx's ids. The team kinds are
+// the client's template names (the backend maps them to single /
+// lead_workers / versions); the others are client.Workflow* kinds.
+const (
+	kSolo        = "solo"
+	kLeadWorkers = "lead-workers"
+	kVariants    = "variants"
+	kLoop        = "loop"
+	kReview      = "review"
+	kPipeline    = "pipeline"
+	kSchedule    = "schedule"
+	kTrigger     = "trigger"
+	kWatch       = "watch"
+)
+
+func isTeam(k string) bool { return k == kSolo || k == kLeadWorkers || k == kVariants }
+
+var backendKind = map[string]string{
+	kSolo: client.WorkflowSingle, kLeadWorkers: client.WorkflowLeadWorkers, kVariants: client.WorkflowVersions,
+	kLoop: client.WorkflowLoop, kReview: client.WorkflowReview, kPipeline: client.WorkflowPipeline,
+	kSchedule: client.WorkflowSchedule, kTrigger: client.WorkflowTrigger, kWatch: client.WorkflowWatch,
+}
+
+type stage struct {
+	Name    string
+	Members []client.Member
+}
+
+// preset is a saved custom workflow. The web pages keep them in the
+// browser's storage; here they live as long as the app.
+type preset struct {
+	ID, Name string
+	Shape    string
+	Members  []client.Member
+	Stages   []stage
+}
+
+// presets are the templates saved while the app runs.
+var presets []preset
+
+type workflow struct {
+	ID, Kind, Name, Desc string // Name and Desc in English
+	Preset               *preset
+}
+
+var builtins = []workflow{
+	{ID: kSolo, Kind: kSolo, Name: "Single agent", Desc: "One agent; the sub-agents it starts hang under it."},
+	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "The lead delegates to worker agents of any vendor."},
+	{ID: kVariants, Kind: kVariants, Name: "Best of versions", Desc: "Several agents or models each make a version; the lead compares and picks or merges."},
+	{ID: kLoop, Kind: kLoop, Name: "Loop until done", Desc: "The same goal round after round until the stop condition holds."},
+	{ID: kReview, Kind: kReview, Name: "Implement + review loop", Desc: "One agent writes, another reviews; it goes back and forth until it passes."},
+	{ID: kPipeline, Kind: kPipeline, Name: "Pipeline", Desc: "Stages in order, each with its own agents, handing over automatically."},
+	{ID: kSchedule, Kind: kSchedule, Name: "Scheduled", Desc: "Starts a workflow on a schedule; every run grows a new tree."},
+	{ID: kTrigger, Kind: kTrigger, Name: "Event trigger", Desc: "Starts a workflow on a push, a PR, a CI failure, a file change or a webhook."},
+	{ID: kWatch, Kind: kWatch, Name: "Watch", Desc: "A long-lived agent watches a PR, CI run or deploy and acts on each change."},
+}
+
+func allWorkflows() []workflow {
+	out := append([]workflow{}, builtins...)
+	for i := range presets {
+		p := &presets[i]
+		out = append(out, workflow{ID: "preset:" + p.ID, Kind: p.Shape, Name: p.Name, Preset: p})
+	}
+	return out
+}
+
+func builtinName(kind string) string {
+	for _, b := range builtins {
+		if b.Kind == kind {
+			return b.Name
+		}
+	}
+	return kind
+}
+
+// image is a picture going with the prompt.
+type image struct {
+	data, mime string // base64
+	bmp        *ui.Bitmap
+}
+
+// form is the page's state (newtask.tsx's useStates).
+type form struct {
+	inited bool
+
+	title, prompt string
+	images        []image
+	project       string // a project id, or "new"
+	newPath       string
+	branch        string
+	wfID          string
+	members       []client.Member
+	stages        []stage
+	perm          string
+
+	// Workflow rules.
+	until, command                 string
+	maxRounds, maxMinutes, maxCost string // as typed; "" is no limit
+	starts                         string // the team a schedule or trigger starts
+	mode                           string // the schedule builder: daily | weekdays | hours | raw
+	at                             time.Time
+	hours, raw                     string
+	missed, tz                     string
+	source, filter, target, ref    string
+	saving                         *string // the template's name while saving one
+	busy                           bool
+	err, note                      string
+	created                        *client.WorkflowInfo
+}
+
+func newForm() form {
+	now := time.Now()
+	return form{
+		wfID: kSolo, perm: "auto-edit", until: "tests", maxRounds: "5", maxMinutes: "60", maxCost: "5",
+		starts: kSolo, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, time.Local),
+		hours: "6", raw: "0 3 * * *", missed: "skip", tz: localZone(), source: "ci_failed", target: "pr",
+	}
+}
+
+func trim(s string) string { return strings.TrimSpace(s) }
+
+func atoi(s string) int {
+	n, err := strconv.Atoi(trim(s))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func atof(s string) float64 {
+	v, err := strconv.ParseFloat(trim(s), 64)
+	if err != nil || v < 0 {
+		return 0
+	}
+	return v
+}
+
+func (f *form) workflow() workflow {
+	for _, x := range allWorkflows() {
+		if x.ID == f.wfID {
+			return x
+		}
+	}
+	return builtins[0]
+}
+
+// kind is the workflow the choices make: a team of one is a single agent,
+// a single agent given workers is a lead with workers.
+func (f *form) kind() string {
+	wf := f.workflow()
+	if !isTeam(wf.Kind) {
+		return wf.Kind
+	}
+	if len(f.members) <= 1 {
+		return kSolo
+	}
+	if wf.Kind == kSolo {
+		return kLeadWorkers
+	}
+	return wf.Kind
+}
+
+// team is the team each member row edits: the kind's, or what a schedule
+// or trigger starts; "" for the others.
+func (f *form) team() string {
+	k := f.kind()
+	switch {
+	case isTeam(k):
+		return k
+	case k == kSchedule || k == kTrigger:
+		if len(f.members) <= 1 {
+			return kSolo
+		}
+		if f.starts == kSolo {
+			return kLeadWorkers
+		}
+		return f.starts
+	}
+	return ""
+}
+
+// ── Agents by default ───────────────────────────────────────
+
+var preferred = []string{"claude", "codex", "antigravity", "opencode", "kimi"}
+
+// fromDefaults is a member as the program's defaults have it (the Agent
+// programs page).
+func fromDefaults(w *client.Workspace, role, program string) client.Member {
+	d := w.Defaults[program]
+	m := client.Member{Role: client.Role(role), Program: program, Model: d.Model, Device: d.Device, Mode: d.Mode, Effort: d.Effort, Direct: d.Direct}
+	if p := programOf(w, program); p != nil {
+		if m.Model == "" {
+			m.Model = p.Model
+		}
+		if m.Device == "" {
+			m.Device = p.Device
+		}
+	}
+	return m
+}
+
+func installed(w *client.Workspace) []client.Program {
+	var out []client.Program
+	for _, p := range w.Programs {
+		if p.Installed {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func picker(w *client.Workspace) func(i int) string {
+	progs := installed(w)
+	return func(i int) string {
+		if i < len(preferred) {
+			for _, p := range progs {
+				if p.ID == preferred[i] {
+					return p.ID
+				}
+			}
+		}
+		if len(progs) == 0 {
+			return ""
+		}
+		return progs[i%len(progs)].ID
+	}
+}
+
+// nth is the i-th installed program, round the list.
+func nth(w *client.Workspace, i int) string {
+	progs := installed(w)
+	if len(progs) == 0 {
+		return ""
+	}
+	return progs[i%len(progs)].ID
+}
+
+func teamFor(w *client.Workspace, kind string) []client.Member {
+	pick := picker(w)
+	lead := fromDefaults(w, "lead", pick(0))
+	switch kind {
+	case kSolo:
+		return []client.Member{lead}
+	case kLeadWorkers:
+		return []client.Member{lead, fromDefaults(w, "worker", pick(1)), fromDefaults(w, "worker", pick(2))}
+	}
+	return []client.Member{lead, fromDefaults(w, "worker", pick(0)), fromDefaults(w, "worker", pick(1)), fromDefaults(w, "worker", pick(2))}
+}
+
+func membersFor(w *client.Workspace, wf workflow, starts string) []client.Member {
+	if wf.Preset != nil {
+		var out []client.Member
+		for i, m := range wf.Preset.Members {
+			if programOf(w, m.Program) != nil {
+				out = append(out, m)
+				continue
+			}
+			role := string(m.Role)
+			if i == 0 {
+				role = "lead"
+			}
+			out = append(out, fromDefaults(w, role, nth(w, 0)))
+		}
+		return out
+	}
+	pick := picker(w)
+	switch wf.Kind {
+	case kLoop, kWatch:
+		return []client.Member{fromDefaults(w, "lead", pick(0))}
+	case kReview:
+		return []client.Member{fromDefaults(w, "lead", pick(1)), fromDefaults(w, "reviewer", pick(0))}
+	case kPipeline:
+		return nil
+	case kSchedule, kTrigger:
+		return teamFor(w, starts)
+	}
+	return teamFor(w, wf.Kind)
+}
+
+func stagesFor(w *client.Workspace, wf workflow) []stage {
+	if wf.Preset != nil && wf.Preset.Stages != nil {
+		return copyStages(wf.Preset.Stages)
+	}
+	pick := picker(w)
+	var out []stage
+	for _, s := range []struct {
+		name string
+		i    int
+	}{{"Plan", 0}, {"Build", 1}, {"Test", 0}, {"Review", 2}} {
+		out = append(out, stage{Name: nui.T(s.name), Members: []client.Member{fromDefaults(w, "worker", pick(s.i))}})
+	}
+	return out
+}
+
+func copyStages(ss []stage) []stage {
+	out := make([]stage, len(ss))
+	for i, s := range ss {
+		out[i] = stage{Name: s.Name, Members: append([]client.Member{}, s.Members...)}
+	}
+	return out
+}
+
+// ── The schedule ────────────────────────────────────────────
+
+// cron is the builder's expression (cron.ts planCron).
+func (f *form) cron() string {
+	h, m := f.at.Hour(), f.at.Minute()
+	switch f.mode {
+	case "daily":
+		return fmt.Sprintf("%d %d * * *", m, h)
+	case "weekdays":
+		return fmt.Sprintf("%d %d * * 1-5", m, h)
+	case "hours":
+		n := min(23, max(1, atoi(f.hours)))
+		return fmt.Sprintf("0 */%d * * *", n)
+	}
+	return trim(f.raw)
+}
+
+// cronErr says what is wrong with the expression, "" when nothing.
+func (f *form) cronErr() string {
+	expr := f.cron()
+	if len(strings.Fields(expr)) != 5 {
+		return nui.T("A cron expression has 5 fields: minute hour day month weekday.")
+	}
+	if _, err := client.ParseCron(expr); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// nextRuns are the expression's next n times, in the machine's time.
+func (f *form) nextRuns(n int) []time.Time {
+	c, err := client.ParseCron(f.cron())
+	if err != nil {
+		return nil
+	}
+	var out []time.Time
+	t := time.Now()
+	for len(out) < n {
+		t = c.Next(t)
+		if t.IsZero() {
+			break
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// localZone is the machine's time zone by its IANA name.
+func localZone() string {
+	if tz := os.Getenv("TZ"); tz != "" && !strings.HasPrefix(tz, ":") {
+		return tz
+	}
+	if l, err := os.Readlink("/etc/localtime"); err == nil {
+		if i := strings.Index(l, "zoneinfo/"); i >= 0 {
+			return l[i+len("zoneinfo/"):]
+		}
+	}
+	if n := time.Local.String(); n != "Local" && n != "" {
+		return n
+	}
+	return "UTC"
+}
+
+// zones are the time zones a schedule can use: the machine's, then the
+// common ones.
+func zones() []string {
+	list := []string{"UTC", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Sao_Paulo",
+		"Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Moscow", "Africa/Cairo", "Asia/Dubai", "Asia/Kolkata",
+		"Asia/Singapore", "Asia/Shanghai", "Asia/Hong_Kong", "Asia/Taipei", "Asia/Tokyo", "Asia/Seoul", "Australia/Sydney", "Pacific/Auckland"}
+	lz := localZone()
+	for _, z := range list {
+		if z == lz {
+			return list
+		}
+	}
+	return append([]string{lz}, list...)
+}
+
+// ── Checks ──────────────────────────────────────────────────
+
+// path is the project's folder.
+func (f *form) path(w *client.Workspace) string {
+	if f.project == "new" {
+		return trim(f.newPath)
+	}
+	for _, p := range w.Projects {
+		if p.ID == f.project {
+			return p.Path
+		}
+	}
+	return ""
+}
+
+func (f *form) flat() []client.Member {
+	if f.kind() != kPipeline {
+		return f.members
+	}
+	var out []client.Member
+	for _, s := range f.stages {
+		out = append(out, s.Members...)
+	}
+	return out
+}
+
+// missing says what keeps the form from starting, "" when nothing.
+func (f *form) missing(w *client.Workspace) string {
+	k := f.kind()
+	switch {
+	case f.path(w) == "":
+		return nui.T("Choose a project first.")
+	case len(f.flat()) == 0:
+		return nui.T("Add an agent.")
+	case k == kSchedule && f.cronErr() != "":
+		return f.cronErr()
+	case k == kWatch && trim(f.ref) == "":
+		return nui.T("Say what to watch.")
+	case k == kLoop && f.until == "command" && trim(f.command) == "":
+		return nui.T("Give the command to check.")
+	case trim(f.prompt) == "" && trim(f.title) == "":
+		return nui.T("Write a prompt to start.")
+	}
+	return ""
+}
+
+// spec is what the form starts, for the workflows that are not one team.
+func (f *form) spec(w *client.Workspace) client.WorkflowSpec {
+	k := f.kind()
+	s := client.WorkflowSpec{Kind: backendKind[k], Title: f.title, Prompt: f.prompt, Images: f.imageInputs(),
+		ProjectPath: f.path(w), Branch: trim(f.branch), Permission: f.perm, Members: f.flat()}
+	switch k {
+	case kLoop:
+		s.Loop = &client.LoopSpec{Until: f.until}
+		if f.until == "judge" {
+			s.Loop.Goal = f.prompt
+		} else {
+			s.Loop.Command = trim(f.command)
+		}
+		s.Limits = &client.WorkflowLimits{MaxRounds: atoi(f.maxRounds), MaxMinutes: atoi(f.maxMinutes), MaxCostUSD: round2(atof(f.maxCost))}
+	case kReview:
+		s.Limits = &client.WorkflowLimits{MaxRounds: atoi(f.maxRounds)}
+	case kPipeline:
+		for _, st := range f.stages {
+			s.Stages = append(s.Stages, client.StageSpec{Name: st.Name, Members: st.Members})
+		}
+	case kSchedule:
+		s.Cron, s.Missed, s.TZ = f.cron(), f.missed, f.tz
+	case kTrigger:
+		s.Trigger = &client.TriggerSpec{Source: f.source, Filter: trim(f.filter)}
+	case kWatch:
+		s.Watch = &client.WatchSpec{Target: f.target, Ref: trim(f.ref), OnChange: f.prompt}
+	}
+	if k == kSchedule || k == kTrigger {
+		t := f.team()
+		if t == "" {
+			t = kSolo
+		}
+		s.Starts = backendKind[t]
+	}
+	return s
+}
+
+func (f *form) imageInputs() []client.ImageInput {
+	var out []client.ImageInput
+	for _, im := range f.images {
+		out = append(out, client.ImageInput{Data: im.data, Mime: im.mime})
+	}
+	return out
+}

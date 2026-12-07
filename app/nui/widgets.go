@@ -265,6 +265,9 @@ type DropdownOpts struct {
 	Small       bool   // 28 high (.dd.sm)
 	Icon        string // an icon before the choice
 	Width       float32
+	// Field gives it the field's material and the width of its cell, the
+	// chevron at the end (.dd.nt-dd: the start page's member rows).
+	Field bool
 }
 
 // Dropdown is the one menu for choosing from a list (dropdown.tsx): a
@@ -296,6 +299,9 @@ func Dropdown(c *ui.Context, value *string, options []Option, o DropdownOpts) ui
 	if o.Width > 0 {
 		trig.Width(o.Width)
 	}
+	if o.Field {
+		trig.Background(k.FieldBG).BorderColor(k.FieldBorder).MaxWidth(1e5).Shrink(1).MinWidth(0)
+	}
 	if sel.Open() {
 		trig.BorderColor(k.AccentLine)
 	} else if trig.Hovered() {
@@ -311,7 +317,10 @@ func Dropdown(c *ui.Context, value *string, options []Option, o DropdownOpts) ui
 		if o.Label != "" {
 			ui.Text(c, o.Label).FontSize(fs).TextColor(k.Text3).SingleLine()
 		}
-		ui.Text(c, text).FontSize(fs).TextColor(k.Text).SingleLine().Shrink(1)
+		t := ui.Text(c, text).FontSize(fs).TextColor(k.Text).SingleLine().Shrink(1)
+		if o.Field {
+			t.Grow(1).MinWidth(0)
+		}
 		Icon(c, "chevron.down", 12).TextColor(k.Text3)
 	})
 	sel.Popup(func(panel ui.Element) {

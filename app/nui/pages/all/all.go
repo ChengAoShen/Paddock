@@ -6,6 +6,7 @@ package all
 import (
 	_ "paddock/app/nui/pages/agents"
 	_ "paddock/app/nui/pages/devices"
+	_ "paddock/app/nui/pages/newtask"
 	_ "paddock/app/nui/pages/quotas"
 	_ "paddock/app/nui/pages/routing"
 	_ "paddock/app/nui/pages/settings"

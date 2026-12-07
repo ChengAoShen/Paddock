@@ -1,0 +1,580 @@
+// Package newtask is the native start page (frontend/src/pages/
+// newtask.tsx), "Start agents in a project": the user picks the project,
+// a workflow (the shape of the tree it plants: a single agent, a lead
+// and workers, versions, a loop, a review loop, a pipeline, a schedule,
+// a trigger, a watch), its rules, its agents and the prompt, and starts
+// it. A team starts as a task (Source.CreateTask); the other workflows
+// through client.Workflows.StartWorkflow.
+package newtask
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"mime"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+func init() {
+	nui.Register(nui.PageDef{Head: "new", Title: "Start agents in a project", MaxWidth: 1080, View: view})
+}
+
+func view(c *ui.Context, p *nui.Page) {
+	root := ui.Column(c)
+	f := ui.Local(root, "newtask", newForm)
+	w := p.Workspace()
+	root.Children(func() {
+		if w == nil {
+			nui.Loading(c)
+			return
+		}
+		if !f.inited {
+			f.inited = true
+			f.members = membersFor(w, f.workflow(), f.starts)
+			want := p.Query("project")
+			f.project = "new"
+			if len(w.Projects) > 0 {
+				f.project = w.Projects[0].ID
+			}
+			for _, pr := range w.Projects {
+				if pr.ID == want {
+					f.project = want
+				}
+			}
+		}
+		if f.created != nil {
+			created(c, p, f)
+			return
+		}
+		if p.Phone {
+			ui.Text(c, nui.T("Start agents in a project")).FontSize(26).Bold().Padding(6, 0, 10, 0).TextColor(nui.Tok(c).Text)
+		} else {
+			nui.PageHead(c, nui.T("Start agents in a project"), "", nil)
+		}
+		ww, _ := c.Size()
+		if !p.Phone && ww >= 1100 {
+			ui.Row(c).AlignItems(ui.Start).Gap(20).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(16).Children(func() { steps(c, p, w, f) })
+				ui.Column(c).Width(nui.AsideW).Shrink(0).Gap(16).Children(func() { side(c, p, w, f) })
+			})
+			return
+		}
+		ui.Column(c).Gap(16).Children(func() {
+			steps(c, p, w, f)
+			side(c, p, w, f)
+		})
+	})
+}
+
+// card is a step's card (.card.pad.col).
+func card(c *ui.Context, key string) ui.Element {
+	return nui.Card(c.Key(key)).Padding(14, 16).Gap(8)
+}
+
+func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
+	kind := f.kind()
+	n := 0
+	step := func(label string) {
+		n++
+		nui.StepLabel(c, n, label)
+	}
+	card(c, "project").Children(func() {
+		step(nui.T("Project"))
+		projects(c, w, f)
+	})
+	card(c, "workflow").Children(func() {
+		step(nui.T("Workflow"))
+		workflowCards(c, w, f)
+	})
+	if !isTeam(kind) && kind != kPipeline {
+		card(c, "rules").Children(func() {
+			step(nui.T("Rules"))
+			rules(c, w, f, kind)
+		})
+	}
+	if kind == kPipeline {
+		card(c, "stages").Children(func() {
+			step(nui.T("Stages"))
+			stagesView(c, p, w, f)
+		})
+	} else {
+		card(c, "agents").Children(func() {
+			step(nui.T("Agents"))
+			agents(c, p, w, f, kind)
+		})
+	}
+	card(c, "prompt").Children(func() {
+		label := nui.T("Prompt")
+		switch kind {
+		case kSchedule, kTrigger:
+			label = nui.T("What each run does")
+		case kWatch:
+			label = nui.T("What to do on a change")
+		case kLoop:
+			label = nui.T("Goal")
+		}
+		step(label)
+		promptView(c, p, w, f, kind)
+	})
+}
+
+// ── 1 Project ───────────────────────────────────────────────
+
+func projects(c *ui.Context, w *client.Workspace, f *form) {
+	k := nui.Tok(c)
+	grid := nui.CardGrid(c, 230, 0, 8)
+	cols := 1
+	if bw := grid.LayoutBounds().W; bw > 0 {
+		cols = max(1, int((bw+8)/(230+8)))
+	} else {
+		ww, _ := c.Size()
+		cols = max(1, int((ww-nui.NavW-nui.AsideW-120+8)/(230+8)))
+	}
+	grid.Children(func() {
+		for _, pr := range w.Projects {
+			on := pr.ID == f.project
+			b := projButton(c.Key("p:"+pr.ID), on, false).Tooltip(pr.Path).Label(pr.Name)
+			id := pr.ID
+			b.Children(func() {
+				ic := nui.Icon(c, "folder", 16).TextColor(k.Text3)
+				if on {
+					ic.TextColor(k.AccentInk)
+				}
+				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+					ui.Text(c, pr.Name).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine()
+					ui.Text(c, pr.Path).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+				})
+				if pr.Branch != "" {
+					ui.Text(c, pr.Branch).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text2).Height(20).Padding(0, 7).
+						Radius(nui.RTag).Background(k.Well).SingleLine().Shrink(0).AlignContent(ui.Center)
+				}
+			})
+			if b.Clicked() {
+				f.project = id
+			}
+		}
+		add := projButton(c.Key("p:new"), f.project == "new", true).Justify(ui.Center).Label(nui.T("New project…"))
+		add.Children(func() {
+			nui.Icon(c, "plus", 14).TextColor(k.Text2)
+			ui.Text(c, nui.T("New project…")).FontSize(nui.FSSm).TextColor(k.Text2)
+		})
+		if add.Clicked() {
+			f.project = "new"
+		}
+	})
+	if f.project == "new" {
+		nui.TextBox(c, &f.newPath, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder or a git repository on the Hub"))
+	}
+	// On the cards' grid: the field takes one column, edge to edge.
+	ui.Grid(c).Columns(cols).Gap(8).Children(func() {
+		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+			nui.SectLabel(c, nui.T("Branch (optional)")).Shrink(0).SingleLine()
+			nui.TextBox(c, &f.branch, "paddock/…").Font(nui.Mono).Grow(1).MinWidth(0)
+		})
+	})
+}
+
+// projButton is a project's card (.nt-proj, .add, .on).
+func projButton(c *ui.Context, on, add bool) ui.Element {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c).Padding(9, 11).Gap(9).MinWidth(0).MinHeight(52).Radius(nui.RTile).Justify(ui.Start).
+		Border(1, k.FieldBorder).Background(k.FieldBG)
+	if add {
+		b.Background(ui.Transparent).BorderColor(k.Dash).BorderStyle(ui.BorderDashed)
+	} else if b.Hovered() && !on {
+		b.Background(k.Hover)
+	}
+	if on {
+		b.BorderColor(k.Accent).BorderStyle(ui.BorderSolid).Shadow(0, 0, 0, 1, k.Accent)
+		if !add {
+			b.Background(k.AccentSoft)
+		}
+	}
+	return b
+}
+
+// ── 2 Workflow ──────────────────────────────────────────────
+
+func colorsOf(c *ui.Context, w *client.Workspace, ms []client.Member) []ui.Color {
+	k := nui.Tok(c)
+	out := make([]ui.Color, len(ms))
+	for i, m := range ms {
+		out[i] = vendorColor(iconOf(w, m.Program), k.Accent)
+	}
+	return out
+}
+
+func workflowCards(c *ui.Context, w *client.Workspace, f *form) {
+	k := nui.Tok(c)
+	minW := float32(190)
+	if ww, _ := c.Size(); ww < 600 {
+		minW = 150
+	}
+	nui.CardGrid(c, minW, 0, 10).Children(func() {
+		for _, x := range allWorkflows() {
+			on := x.ID == f.wfID
+			name, tip := nui.T(x.Name), nui.T(x.Desc)
+			mk, colors := x.Kind, []ui.Color(nil)
+			if x.Preset != nil {
+				name = x.Name
+				var names []string
+				for _, m := range x.Preset.Members {
+					names = append(names, nameOf(w, m.Program))
+				}
+				tip = strings.Join(names, ", ")
+				colors = colorsOf(c, w, x.Preset.Members)
+				if len(x.Preset.Members) <= 1 && isTeam(x.Kind) {
+					mk = kSolo
+				}
+			}
+			b := nui.Frost(c, ui.ButtonBase(c.Key("wf:"+x.ID)).Padding(12).Gap(8).Radius(nui.RCard)).
+				Column().AlignItems(ui.Stretch).Tooltip(tip).Label(name)
+			if on {
+				b.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
+			} else if b.Hovered() {
+				b.Shadow(0, 4, 18, 0, ui.RGBA(30, 40, 80, .1))
+			}
+			xx := x
+			b.Children(func() {
+				nui.Well(c).Height(72).Margin(-2, -2, 0, -2).Radius(nui.RTag).Center().Children(func() {
+					MiniTree(c, mk, colors)
+				})
+				ui.Row(c).Gap(4).Children(func() {
+					ui.Text(c, name).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
+					if xx.Preset != nil {
+						if nui.IconBtn(c, "xmark", nui.T("Delete template"), 10).Size(18, 18).Clicked() {
+							dropPreset(f, xx.Preset.ID)
+						}
+					}
+				})
+			})
+			if b.Clicked() {
+				choose(w, f, xx)
+			}
+		}
+	})
+}
+
+func choose(w *client.Workspace, f *form, x workflow) {
+	f.wfID, f.saving = x.ID, nil
+	f.members = membersFor(w, x, f.starts)
+	if x.Kind == kPipeline {
+		f.stages = stagesFor(w, x)
+	}
+}
+
+func dropPreset(f *form, id string) {
+	kind := f.kind()
+	out := presets[:0:0]
+	for _, p := range presets {
+		if p.ID != id {
+			out = append(out, p)
+		}
+	}
+	presets = out
+	if f.wfID == "preset:"+id {
+		f.wfID = kind
+	}
+}
+
+var presetSeq int
+
+func savePreset(f *form) {
+	if f.saving == nil {
+		return
+	}
+	name := trim(*f.saving)
+	if name == "" {
+		return
+	}
+	presetSeq++
+	shape := f.team()
+	if shape == "" {
+		shape = f.kind()
+	}
+	pr := preset{ID: fmt.Sprint(presetSeq), Name: name, Shape: shape, Members: append([]client.Member{}, f.members...)}
+	if f.kind() == kPipeline {
+		pr.Stages = copyStages(f.stages)
+	}
+	presets = append(presets, pr)
+	f.wfID, f.saving = "preset:"+pr.ID, nil
+}
+
+// saveAs is the Save as template button, then its name field.
+func saveAs(c *ui.Context, f *form, disabled bool) {
+	if f.saving == nil {
+		if nui.Btn(c, nui.T("Save as template"), "plus", nui.BtnGhost, nui.BtnSm).Disabled(disabled).Clicked() {
+			s := ""
+			f.saving = &s
+		}
+		return
+	}
+	ui.Row(c).Gap(4).Children(func() {
+		in := nui.TextBox(c, f.saving, nui.T("e.g. Frontend + backend + tests")).AutoFocus().Width(200).MinHeight(28).Height(28)
+		if in.Submitted() {
+			savePreset(f)
+			return
+		}
+		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Disabled(trim(*f.saving) == "").Clicked() {
+			savePreset(f)
+			return
+		}
+		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+			f.saving = nil
+		}
+	})
+}
+
+// ── The prompt ──────────────────────────────────────────────
+
+func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind string) {
+	k := nui.Tok(c)
+	nui.TextBox(c, &f.title, nui.T("Title (optional)"))
+	ph := nui.T("What should the agents do? Paste screenshots or mockups — every agent sees them.")
+	switch {
+	case kind == kWatch:
+		ph = nui.T("e.g. Answer review comments and fix CI until it is merged.")
+	case kind == kLoop && f.until == "judge":
+		ph = nui.T("What counts as done? The judge checks this every round.")
+	}
+	svc := c.Services()
+	area := nui.TextAreaBox(c, &f.prompt, ph).Lines(6, 16).FontSize(nui.FS)
+	area.OnPaste(func(string) bool {
+		d := svc.ReadClipboardData(transfer.PNG, transfer.FileList)
+		if b, err := d.Read(transfer.PNG); err == nil && len(b) > 0 {
+			addImage(f, b, "image/png")
+			svc.Invalidate()
+			return true
+		}
+		if files, _ := d.Files(); len(files) > 0 {
+			addFiles(f, files)
+			svc.Invalidate()
+			return true
+		}
+		return false
+	})
+	area.OnTextKey(func(tk ui.TextKey) bool {
+		if tk.Key == ui.KeyEnter && (tk.Mods&(ui.Cmd|ui.Ctrl)) != 0 {
+			svc.Invalidate()
+			p.App.Update(func() { start(p, w, f) })
+			return true
+		}
+		return false
+	})
+	if files := area.DroppedFiles(); files != nil {
+		addFiles(f, files)
+	}
+	if area.FileDragOver() {
+		area.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
+	}
+	if f.note != "" {
+		nui.Faint(c, f.note)
+	}
+	if len(f.images) > 0 {
+		ui.Row(c).Wrap().Gap(8).Children(func() {
+			for i, im := range f.images {
+				if im.bmp == nil {
+					continue
+				}
+				h := float32(52)
+				bw, bh := im.bmp.Size()
+				wdt := h * float32(bw) / float32(max(1, bh))
+				b := ui.ButtonBase(c.Key(fmt.Sprint("img", i))).Size(wdt, h).Radius(6).Clip().Border(1, k.BtnBorder).
+					Tooltip(nui.T("Remove")).Label(nui.T("Remove"))
+				b.Children(func() { ui.Image(c, im.bmp).Size(wdt, h) })
+				if b.Clicked() {
+					f.images = append(f.images[:i:i], f.images[i+1:]...)
+				}
+			}
+		})
+	}
+}
+
+func addImage(f *form, data []byte, mt string) {
+	bmp, err := ui.DecodeBitmapScaled(data, 400)
+	if err != nil {
+		return
+	}
+	f.images = append(f.images, image{data: base64.StdEncoding.EncodeToString(data), mime: mt, bmp: bmp})
+}
+
+// addFiles takes the pictures of files dropped or pasted; a new task
+// takes no other files.
+func addFiles(f *form, paths []string) {
+	f.note = ""
+	for _, path := range paths {
+		mt := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
+		if !strings.HasPrefix(mt, "image/") {
+			f.note = nui.T("Only pictures go with a new task; attach other files in the conversation.")
+			continue
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			f.note = err.Error()
+			continue
+		}
+		addImage(f, b, mt)
+	}
+}
+
+// ── The right column ────────────────────────────────────────
+
+func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
+	k := nui.Tok(c)
+	kind, team := f.kind(), f.team()
+	if team == "" {
+		team = kSolo
+	}
+	wf := f.workflow()
+	card(c, "preview").Children(func() {
+		proj := ""
+		if f.project == "new" {
+			proj = nui.T("New project")
+			if path := f.path(w); path != "" {
+				parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' })
+				if len(parts) > 0 {
+					proj = parts[len(parts)-1]
+				}
+			}
+		} else {
+			for _, pr := range w.Projects {
+				if pr.ID == f.project {
+					proj = pr.Name
+				}
+			}
+		}
+		wfName := nui.T(builtinName(kind))
+		if wf.Preset != nil {
+			wfName = wf.Name
+		}
+		ui.Row(c).Gap(0).Children(func() {
+			ui.Text(c, proj).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Shrink(1)
+			ui.Text(c, " · "+wfName).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
+		})
+		nui.Well(c).Padding(6, 0, 2, 0).AlignItems(ui.Center).Clip().Children(func() {
+			preview(c, w, f, kind, team)
+		})
+	})
+	card(c, "start").Children(func() {
+		nui.SectLabel(c, nui.T("Permissions"))
+		tip := nui.T("Edits inside the worktree are fine; commands, network and anything outside ask you.")
+		switch f.perm {
+		case "ask":
+			tip = nui.T("Agents ask before every edit and command.")
+		case "full-auto":
+			tip = nui.T("Agents run unattended inside their worktree. Network and destructive commands still ask.")
+		}
+		ui.Row(c).Tooltip(tip).Children(func() {
+			nui.Seg(c, &f.perm, nui.Opts("ask", nui.T("Ask"), "auto-edit", nui.T("Auto-edit"), "full-auto", nui.T("Full auto")))
+		})
+		if f.err != "" {
+			nui.ErrorText(c, f.err)
+		}
+		missing := f.missing(w)
+		label := nui.T("Start")
+		if kind == kSchedule || kind == kTrigger || kind == kWatch {
+			label = nui.T("Create")
+		}
+		icon := "play"
+		if kind == kSchedule || kind == kTrigger || kind == kWatch {
+			icon = "check"
+		}
+		if f.busy {
+			icon = ""
+		}
+		tip2 := missing
+		if tip2 == "" {
+			tip2 = nui.T("⌘⏎ also starts it.")
+		}
+		b := nui.Btn(c, label, icon, nui.BtnPrimary, nui.BtnMd).Radius(nui.RBtnLg).Padding(0, 14).Justify(ui.Center).
+			Disabled(f.busy || missing != "").Tooltip(tip2)
+		if b.Clicked() {
+			start(p, w, f)
+		}
+		if missing != "" {
+			nui.Faint(c, missing)
+		}
+	})
+}
+
+// start starts the team or the workflow, then opens its lead.
+func start(p *nui.Page, w *client.Workspace, f *form) {
+	if f.busy || f.missing(w) != "" {
+		return
+	}
+	f.busy, f.err = true, ""
+	kind := f.kind()
+	app := p.App
+	var lead string
+	var info *client.WorkflowInfo
+	nt := client.NewTask{Title: f.title, Prompt: f.prompt, Images: f.imageInputs(), ProjectPath: f.path(w),
+		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm}
+	spec := f.spec(w)
+	app.Do(func(ctx context.Context, s client.Source) error {
+		var err error
+		if isTeam(kind) {
+			var t *client.Task
+			if t, err = s.CreateTask(ctx, nt); err == nil && t != nil {
+				lead = t.Lead
+			}
+		} else if wf, ok := s.(client.Workflows); !ok {
+			err = client.ErrUnsupported
+		} else if info, err = wf.StartWorkflow(ctx, spec); err == nil && info != nil && info.TaskID != "" {
+			if ws, err2 := s.Workspace(ctx); err2 == nil {
+				for _, t := range ws.Tasks {
+					if t.ID == info.TaskID {
+						lead = t.Lead
+					}
+				}
+			}
+		}
+		app.Update(func() {
+			f.busy = false
+			if err != nil {
+				f.err = nui.ErrText(err)
+				return
+			}
+			switch {
+			case info != nil && info.WebhookURL != "":
+				f.created = info
+			case lead != "":
+				p.Go("/session/" + lead)
+			default:
+				p.Go("/board")
+			}
+		})
+		return nil
+	}, nil)
+}
+
+// created shows a trigger's webhook once it is made.
+func created(c *ui.Context, p *nui.Page, f *form) {
+	k := nui.Tok(c)
+	ui.Column(c).MaxWidth(640).Children(func() {
+		nui.PageHead(c, f.created.Title, "", nil)
+		card(c, "created").Children(func() {
+			nui.SectLabel(c, nui.T("Webhook URL"))
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Text(c, f.created.WebhookURL).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Selectable().
+					Grow(1).MinWidth(0).Height(32).Padding(0, 10).Radius(nui.RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).AlignContent(ui.Center)
+				if nui.Btn(c, nui.T("Copy"), "link", nui.BtnDefault, nui.BtnMd).Clicked() {
+					c.WriteClipboard(f.created.WebhookURL)
+				}
+			})
+			ui.Row(c).Children(func() {
+				ui.Spacer(c)
+				if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
+					p.Go("/board")
+				}
+			})
+		})
+	})
+}
