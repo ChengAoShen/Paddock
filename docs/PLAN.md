@@ -43,13 +43,13 @@
 | 同格式透传（不翻译，保真） | ✅ | 多端点厂商自动选 Agent 自己的格式 |
 | 账号池、冷却阶梯、额度用完自动切换（内容开始前） | ✅ | `internal/pool` |
 | 路由分组 `group/xxx`、模型别名 | ✅ | |
-| 分组策略：smart（先用快重置的）、order、rotate、usage、pace | 🟡 | 现在只有 smart；其余待加 |
-| 会话粘性（按 prompt 缓存保持同一账号） | ⬜ | 用 session 头 / 对话开头哈希 |
+| 分组策略：smart（先用快重置的）、order、rotate、usage、pace | ✅ | `groups[].strategy`，provider 也可设 `strategy` 排它自己的账号；`pool.OrderBy` |
+| 会话粘性（按 prompt 缓存保持同一账号） | ✅ | session 头，否则 system + 首条消息的哈希；账号休息或将用完时改走别处，空闲 1 小时遗忘；`sticky: false` 关闭 |
 | 嵌套分组、意图路由（小模型判断这轮该用强模型还是便宜模型） | ⬜ | |
-| Gemini 格式入口（`/v1beta/models/...`） | ⬜ | Gemini CLI 需要 |
+| Gemini 格式入口（`/v1beta/models/...`） | ✅ | `:generateContent`、`:streamGenerateContent`（`alt=sse` 或 JSON 数组）、`:countTokens`、模型列表 |
 | Responses over WebSocket、`/responses/compact` | ⬜ | Codex 新版会用 |
 | 网关中间件（onRequest / onEvent / onResponse 脚本） | ⬜ | 用 Go 插件或 JS（goja）实现 |
-| 每个 Key / 账号单独走代理 | ⬜ | |
+| 每个 Key / 账号单独走代理 | 🟡 | 按 provider 配 `proxy`（http / https / socks5 / direct）；单个 Key 各走各的代理待做 |
 
 ### 2.2 订阅（读取 Agent 自己的登录）
 | 订阅 | 状态 | 说明 |
@@ -74,9 +74,9 @@
 | 功能 | 状态 |
 |---|---|
 | 每个账号的请求数、token、缓存命中 | ✅ |
-| 订阅窗口（5 小时 / 周 / 月）读取与展示 | 🟡 Codex 完成，其他订阅待接 |
-| 国内 Coding Plan 余额与额度查询 | ⬜ 按各家接口逐个接入 |
-| 按列表价折算成本（美元 / 人民币），可自定义价格 | ⬜ |
+| 订阅窗口（5 小时 / 周 / 月）读取与展示 | 🟡 Codex、Copilot（AI Credits / 高级请求，月）、MiniMax（5 小时 + 周）完成；窗口带类型 5h / day / week / month / balance；Claude 无接口 |
+| 国内 Coding Plan 余额与额度查询 | 🟡 MiniMax `token_plan/remains`、DeepSeek `user/balance`、硅基流动 `user/info`（已被厂商下线，返回 410 时自动停查）；`paddock usage` 查看 |
+| 按列表价折算成本（美元 / 人民币），可自定义价格 | ✅ `internal/pricing` 内置价格表，`prices` / `cny_per_usd` 覆盖；按账号、按模型 |
 | 窗口即将重置但剩很多时提醒 | ⬜ |
 | 上下文占用分析（多少来自缓存、是什么填满了上下文） | ⬜ |
 | OTLP 导出 | ⬜ |
@@ -84,8 +84,8 @@
 ### 2.5 隐私与安全
 | 功能 | 状态 |
 |---|---|
-| 隐私遮罩：发出前把 Key、Token、邮箱等替换成占位符，回复里再换回来 | ⬜ |
-| 遮罩记录页（看厂商实际收到了什么） | ⬜ |
+| 隐私遮罩：发出前把 Key、Token、邮箱等替换成占位符，回复里再换回来 | ✅ `mask.enabled`（`emails`、`words` 可选），流式增量里被拆开的占位符也能还原；`internal/masking` |
+| 遮罩记录页（看厂商实际收到了什么） | 🟡 状态接口和 `paddock usage` 有计数与类型（不含原文）；界面页待做 |
 | 网关只监听本机；远程通过 SSH | ✅ |
 
 ### 2.6 Agent 配置管理

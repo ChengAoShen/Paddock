@@ -237,7 +237,9 @@ func (s *State) Succeed() {
 }
 
 // Count adds a finished request's tokens.
-func (s *State) Count(in, out int) { s.Record("", ModelUsage{TokensIn: int64(in), TokensOut: int64(out)}) }
+func (s *State) Count(in, out int) {
+	s.Record("", ModelUsage{TokensIn: int64(in), TokensOut: int64(out)})
+}
 
 // Record adds a finished request on model: u's tokens (TokensIn counting
 // every input token, cached or not) and cost. Requests is counted here.
