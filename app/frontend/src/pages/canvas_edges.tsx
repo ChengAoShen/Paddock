@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { LEdge, LLine } from "./canvas_layout";
+import { t as tr } from "../i18n";
 
 type Pts = [number, number, number, number];
 
@@ -49,6 +50,7 @@ export function Edges({ edges, lines, instant, motion, far }: { edges: LEdge[]; 
     const put = (id: string, to: Pts, d: (p: Pts) => string) => {
       const el = els.current.get(id);
       if (!el) return;
+      els.current.get(id + ":hit")?.setAttribute("d", d(to));
       seen.add(id);
       const from = prev.current.get(id);
       prev.current.set(id, to);
@@ -80,11 +82,23 @@ export function Edges({ edges, lines, instant, motion, far }: { edges: LEdge[]; 
       </animateMotion>
     </circle>);
 
+  // One network mark per place: marks closer than 28 to one already placed
+  // are skipped (bundled edges near a lead), and none at the far level.
+  const marks: { id: string; x: number; y: number }[] = [];
+  if (!far) {
+    const add = (id: string, x: number, y: number) => { if (!marks.some((m) => Math.hypot(m.x - x, m.y - y) < 28)) marks.push({ id, x, y }); };
+    for (const e of edges) if (e.net) add(e.id, (e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2);
+    for (const l of lines) if (l.net) { const [x, y] = lineMid(l); add(l.id, x, y); }
+  }
+  // Each line says what it is on hover (there's no legend): a wide,
+  // invisible twin path catches the pointer and carries the title.
+  const what = (kind: string, net?: boolean) => tr(({ dispatch: "Task dispatch", sub: "Sub-agent", msg: "Message between agents", split: "Split" } as Record<string, string>)[kind] ?? kind) + (net ? " · " + tr("across machines") : "");
   return <svg class="cv-edges" width="1" height="1" aria-hidden="true">
     {edges.map((e) => <path key={e.id} id={pid(e.id)} ref={ref(e.id)} class={"cv-e " + e.kind + (e.flow ? " flow" : "") + (e.net ? " net" : "")} />)}
     {lines.map((l) => <path key={l.id} id={pid(l.id)} ref={ref(l.id)} class={"cv-e msg" + (l.net ? " net" : "")} />)}
-    {!far && edges.filter((e) => e.net).map((e) => <NetMark key={"n" + e.id} x={(e.x1 + e.x2) / 2} y={(e.y1 + e.y2) / 2} />)}
-    {!far && lines.filter((l) => l.net).map((l) => { const [x, y] = lineMid(l); return <NetMark key={"n" + l.id} x={x} y={y} />; })}
+    {!far && edges.map((e) => <path key={e.id + ":hit"} ref={ref(e.id + ":hit")} class="cv-ehit"><title>{what(e.kind, e.net)}</title></path>)}
+    {!far && lines.map((l) => <path key={l.id + ":hit"} ref={ref(l.id + ":hit")} class="cv-ehit"><title>{what("msg", l.net)}</title></path>)}
+    {marks.map((m) => <NetMark key={"n" + m.id} x={m.x} y={m.y} />)}
     {edges.filter((e) => e.flow && flowing(e.time)).map((e) => dots(e.id, e.kind, e.flow === -1))}
     {lines.filter((l) => flowing(l.time)).map((l) => dots(l.id, "msg", false))}
   </svg>;

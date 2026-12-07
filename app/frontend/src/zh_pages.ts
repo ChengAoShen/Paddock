@@ -183,7 +183,7 @@ export const zhPages: Record<string, string> = {
   "Expand all": "全部展开", "Collapse all": "全部折叠", "Only active": "只展开有动静的",
   "Group": "分组", "Sort": "排序", "By vendor": "按厂商", "By status": "按状态", "Needs attention first": "需要关注优先", "Recent activity": "最近活动", "Created": "创建时间",
   "Compact": "紧凑", "Spacious": "宽松", "Spacing": "间距", "Tidy up": "整理", "Lay out again and forget dragged positions": "忘掉拖动过的位置，重新整理",
-  "Direction": "方向", "Lay out top down": "改为从上到下排列", "Lay out left to right": "改为从左到右排列", "Legend": "图例", "Hide legend": "收起图例",
+  "Message between agents": "Agent 间消息", "across machines": "跨机器", "Direction": "方向", "Lay out top down": "改为从上到下排列", "Lay out left to right": "改为从左到右排列",
   "Offline, reconnecting": "离线，重连中", "Memory {0}": "内存 {0}", "{0} ms": "{0} ms",
   "Layout": "布局", "New team": "新建", "Left to right": "从左到右", "Top down": "从上到下", "{0}/{1}": "{0}月{1}日",
   "Pin to top": "置顶", "Unpin": "取消置顶", "Only this project": "只看这个项目", "Open in terminal": "在终端打开", "{0} pending": "{0} 项待批",

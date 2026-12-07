@@ -16,7 +16,10 @@ import { RoleName } from "../treeops";
 import type { LNode, LGroup, GroupBy } from "./canvas_layout";
 
 export type Lod = "far" | "mid" | "normal" | "near";
-export const lodOf = (k: number): Lod => (k < 0.4 ? "far" : k < 0.8 ? "mid" : k <= 1.5 ? "normal" : "near");
+// Thresholds follow from the clamped type sizes in canvas.css: below 25%
+// even one row at the 11px minimum crowds a card; below 70% the second and
+// third rows do.
+export const lodOf = (k: number): Lod => (k < 0.25 ? "far" : k < 0.7 ? "mid" : k <= 1.5 ? "normal" : "near");
 
 const stateWord: Record<string, string> = { running: "Running", starting: "Starting", error: "Error", done: "Done", idle: "Idle", queued: "Queued", stopped: "Stopped", waiting: "Waiting for approval" };
 
@@ -65,10 +68,11 @@ export interface Ctx {
 
 export interface Machine { name: string; slot: number; online: boolean; dev?: Device }
 
-/** The machine mark at a card's corner: an icon, the name, its colour. */
-function MachineBadge({ m }: { m: Machine }) {
-  return <span class={"cv-mbadge" + (m.online ? "" : " off")} style={{ "--mc": `var(--m${m.slot})` } as Record<string, string>} title={m.name}>
-    <Icon name="device" size={10} /><span class="nowrap">{clipName(m.name)}</span>
+/** Where an agent runs, inside its card's model row: the machine's
+ *  colour and name (CONCEPTS §3 多机器的可视化). */
+function MachineChip({ m }: { m: Machine }) {
+  return <span class="cv-mchip nowrap" style={{ "--mc": `var(--m${m.slot})` } as Record<string, string>} title={m.name}>
+    <i class="cv-mdot" />{clipName(m.name)}
   </span>;
 }
 
@@ -95,13 +99,15 @@ function Layer({ lv, n, a, ctx, out }: { lv: Lod; n: LNode; a: Agent; ctx: Ctx; 
   const cls = "ly ly-" + lv + (out ? " out" : "");
   const sub = n.kind === "sub";
   if (lv === "far") {
-    return <div class={cls}>{sub ? <span class={"dot cv-bigdot " + st} /> : <span class="cv-markdot"><Mark icon={a.icon} name={a.program_name} size={24} /><i class={"dot " + st} /></span>}</div>;
+    return <div class={cls}>{sub ? <span class={"dot cv-bigdot " + st} /> : <span class="cv-markdot"><Mark icon={a.icon} name={a.program_name} size={24} /><i class={"dot " + st} /></span>}
+      {ctx.multi && !sub && <i class="cv-mdot cv-farm" style={{ "--mc": `var(--m${ctx.machine(a).slot})` } as Record<string, string>} title={ctx.machine(a).name} />}</div>;
   }
   if (lv === "mid") {
     if (sub) return <div class={cls}><div class="r1"><span class={"dot " + st} /><Name a={a} ctx={ctx} sub /></div></div>;
+    // One row: who and its state; the pill would not fit at this zoom, the
+    // dot (and the card's glow or orange outline) says it.
     return <div class={cls}>
-      <div class="r1"><Mark icon={a.icon} name={a.program_name} size={22} /><Name a={a} ctx={ctx} /></div>
-      <div class="r2">{off ? <span class="pill">{tr("Offline, reconnecting")}</span> : <StatusTag a={a} ctx={ctx} n={pend} />}{a.mode === "bypass" && <Bypass a={a} ctx={ctx} />}</div>
+      <div class="r1"><span class="cv-markdot" title={off ? tr("Offline, reconnecting") : tr(stateWord[st] ?? st)}><Mark icon={a.icon} name={a.program_name} size={22} /><i class={"dot " + (off ? "" : st)} /></span><Name a={a} ctx={ctx} /></div>
     </div>;
   }
   const near = lv === "near";
@@ -118,10 +124,10 @@ function Layer({ lv, n, a, ctx, out }: { lv: Lod; n: LNode; a: Agent; ctx: Ctx; 
   return <div class={cls}>
     <div class="r1">
       <Mark icon={a.icon} name={a.program_name} size={26} />
-      <span class="cv-title nowrap"><Name a={a} ctx={ctx} />{n.kind === "lead" && <span class="faint"> · {a.program_name}</span>}</span>
+      <span class="cv-title nowrap"><Name a={a} ctx={ctx} /></span>
       <span class="spacer" /><StatusTag a={a} ctx={ctx} n={pend} />
     </div>
-    <div class="r2"><span class="nowrap grow">{modelLine(a, ctx.w, true)}</span>{a.mode === "bypass" && <Bypass a={a} ctx={ctx} />}</div>
+    <div class="r2"><span class="nowrap grow">{modelLine(a, ctx.w, true)}</span>{ctx.multi && <MachineChip m={ctx.machine(a)} />}{a.mode === "bypass" && <Bypass a={a} ctx={ctx} />}</div>
     <div class="r3 nowrap">{off ? <span class="cv-offline">{tr("Offline, reconnecting")}</span> : a.activity || tr(stateWord[a.status] ?? a.status)}</div>
     {near && <div class="bubble2">{m ? <><b>{nameOf(ctx.w, m.from)} → {nameOf(ctx.w, m.to)}</b>{"："}{m.text}</> : <span class="faint">{tr("No messages yet")}</span>}</div>}
     {near && <div class="meta nowrap">{pend > 0 && <span class="warnc">{meta.shift()}</span>}{pend > 0 && meta.length ? " · " : ""}{meta.join(" · ")}</div>}
@@ -136,14 +142,11 @@ export function AgentCard({ n, ctx, lod, prev, selected, menu, setMenu }: { n: L
   const running = a.status === "running" || a.status === "starting";
   const style = { "--glow": vendorColor(a.icon) } as Record<string, string>;
   const subs = ctx.subCount.get(a.id) ?? 0;
-  const progress = a.status === "done" ? 100 : running || a.status === "waiting" ? Math.min(92, 18 + a.turns * 9) : 0;
   const m = ctx.machine(a);
   const off = !m.online;
   return <div class={"frost node cv-card " + n.kind + (running && !off ? " run" : "") + ((pend || a.status === "waiting") && !off ? " wait" : "") + (a.status === "error" ? " err" : "") + (off ? " off" : "") + (selected ? " sel" : "")} style={style}>
-    {ctx.multi && <MachineBadge m={m} />}
     {prev && prev !== lod && <Layer lv={prev} n={n} a={a} ctx={ctx} out />}
     <Layer key={lod} lv={lod} n={n} a={a} ctx={ctx} />
-    {n.kind !== "sub" && progress > 0 && <div class="prog cv-edge"><i style={{ width: progress + "%", background: "var(--glow)" }} /></div>}
     <div class={"glass cv-acts" + (menu ? " open" : "")}>
       <button onClick={() => ctx.onAct("open", a.id)} title={tr("Open session")} aria-label={tr("Open session")}><Icon name="open" size={14} /></button>
       {n.kind !== "sub" && <button onClick={() => ctx.onAct("fork", a.id)} title={tr("Fork")} aria-label={tr("Fork")}><Icon name="fork" size={14} /></button>}
@@ -234,10 +237,11 @@ export function Chip({ n, ctx }: { n: LNode; ctx: Ctx }) {
 export function WfCard({ n, ctx, lod }: { n: LNode; ctx: Ctx; lod: Lod }) {
   const f = ctx.w.workflows?.find((x) => x.id === n.wf);
   if (!f) return null;
+  if (lod === "far") return <div class="frost node cv-card wfcard" title={f.title}><div class="ly ly-far"><Icon name="schedule" size={24} /></div></div>;
   return <div class="frost node cv-card wfcard">
-    <div class={"ly ly-" + (lod === "near" ? "normal" : lod)}>
-      <div class="r1"><b class="cv-title nowrap">{f.title}</b></div>
-      <div class="r2"><WorkflowMenu info={f} /></div>
+    <div class="ly ly-normal">
+      <div class="r1"><Icon name="schedule" size={16} /><b class="cv-title nowrap">{f.title}</b></div>
+      {lod !== "mid" && <div class="r2"><WorkflowMenu info={f} /></div>}
     </div>
   </div>;
 }
@@ -256,12 +260,12 @@ export function GroupHead({ g, ctx, region, hit }: { g: LGroup; ctx: Ctx; region
       {!tree && <button class="cv-icon" onClick={() => ctx.onFold("g:" + g.key, false)} title={tr("Collapse the region")} aria-label={tr("Collapse the region")} aria-expanded="true"><Icon name="chevron.down" size={12} /></button>}
       {!tree ? <Icon name={regionIcon[region]} size={14} /> : <span class={"dot " + g.status} />}
       <b class="nowrap" title={g.title}>{g.title}</b>
-      {wf && <WorkflowBadge info={wf} />}
+      {wf && <span class="hide-mid"><WorkflowBadge info={wf} /></span>}
       {!tree && region === "device" && g.agents[0] && <MachineInfo m={ctx.machine(g.agents[0])} />}
       {!tree && <span class="faint hide-far">{tr("{0} agents", g.agents.length)}</span>}
-      <span class="hide-far"><Counts g={g} approvals={ctx.approvals} /></span>
-      {tree && g.approvals > 0 && <span class="pill waiting hide-far">{tr("Awaiting approval · {0}", g.approvals)}</span>}
-      {!tree && g.cost > 0 && <span class="faint num hide-far">{money(g.cost)}</span>}
+      <span class="hide-mid"><Counts g={g} approvals={ctx.approvals} /></span>
+      {tree && g.approvals > 0 && <span class="pill waiting hide-mid">{tr("Awaiting approval · {0}", g.approvals)}</span>}
+      {!tree && g.cost > 0 && <span class="faint num hide-mid">{money(g.cost)}</span>}
       <span class="cv-hacts">
         <button class={"cv-icon" + (pinned ? " on" : "")} onClick={() => ctx.onAct("pin", baseKey(g.key))} title={pinned ? tr("Unpin") : tr("Pin to top")} aria-pressed={pinned}><Icon name="pin" size={13} weight={pinned ? "fill" : undefined} /></button>
         {tree && <button class="cv-icon" onClick={() => ctx.onFold("g:" + baseKey(g.key), false)} title={tr("Collapse the tree")} aria-label={tr("Collapse the tree")}><Icon name="minus" size={12} /></button>}

@@ -40,54 +40,61 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 @keyframes cv-breathe { from { opacity: .15; } to { opacity: .9; } }
 @keyframes cv-pulse { 0%, 100% { opacity: .9; } 50% { opacity: .2; } }
 
-/* The level-of-detail layers: one per level, the last fading out. */
-.ly { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; min-width: 0; overflow: hidden; border-radius: inherit; }
+/* The level-of-detail layers: one per level, the last fading out. Rows
+   from the top: name and status; model and machine; what it is doing; at
+   the near level the last message and the meta line. */
+.ly { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: min(6px, calc(6px / var(--k)));
+  padding: min(12px, calc(12px / var(--k))) min(14px, calc(14px / var(--k))); min-width: 0; overflow: hidden; border-radius: inherit; }
 .ly.out { animation: cv-out .28s ease-out both; pointer-events: none; }
 .ly.out + .ly { animation: cv-fade .28s ease-out both; }
 @keyframes cv-out { to { opacity: 0; } }
 @keyframes cv-fade { from { opacity: 0; } }
-/* Far and mid: the text keeps its size on screen; the layer is drawn
-   smaller and scaled up. */
-.ly-far { --s: min(var(--sf), 3); align-items: center; justify-content: center; padding: 6px; }
-.ly-mid { --s: var(--sm); justify-content: center; gap: 4px; padding: 8px 10px; }
-.ly-near { --s: var(--sn, 1); }
-.ly-far, .ly-mid, .ly-near { right: auto; bottom: auto; width: calc(100% / var(--s)); height: calc(100% / var(--s)); transform: scale(var(--s)); transform-origin: 0 0; }
-.cv-card.sub .ly-mid { padding: 4px 8px; }
-.cv-card.sub .ly { padding: 8px 10px; gap: 2px; }
-.ly-normal { justify-content: center; }
-.ly-near { gap: 4px; padding: 10px 12px; justify-content: center; }
+.ly-far { align-items: center; justify-content: center; padding: 6px; }
+.ly-mid { justify-content: center; }
+.cv-card.sub .ly { padding: min(8px, calc(8px / var(--k))) min(10px, calc(10px / var(--k))); gap: min(2px, calc(2px / var(--k))); justify-content: center; }
 
-.ly .r1 { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; font-size: var(--fs); }
-.ly .r2 { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-sm); color: var(--text2); }
-.ly .r3 { font-size: var(--fs-sm); color: var(--text2); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Type on the canvas (CONCEPTS §3 缩放时字号怎么变): each class keeps its
+   on-screen size within [min, max] (world size clamp(min/k, size, max/k)
+   under the world's scale k), so zooming out never gives ant text and
+   zooming in never gives giant text; rows a level can't fit go (lodOf). */
+.cv-world { --k: 1;
+  --t-name: clamp(calc(11px / var(--k)), 14px, calc(17px / var(--k)));
+  --t-sm: clamp(calc(11px / var(--k)), 12px, calc(14px / var(--k)));
+  --t-body: clamp(calc(11px / var(--k)), 13px, calc(15px / var(--k)));
+  --t-xs: clamp(calc(11px / var(--k)), 11px, calc(13px / var(--k)));
+  --t-logo: min(80px, clamp(calc(14px / var(--k)), 24px, calc(24px / var(--k)))); }
+.ly .r1 { display: flex; align-items: center; gap: .55em; min-width: 0; font-size: var(--t-name); line-height: 1.3; }
+.ly .r2 { display: flex; align-items: center; gap: .5em; min-width: 0; font-size: var(--t-sm); line-height: 1.3; color: var(--text2); }
+.ly .r3 { font-size: var(--t-body); line-height: 1.35; color: var(--text2); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ly .r1 > .spacer, .ly .r2 > .grow { flex: 1; min-width: 0; }
 .ly .r2 > .grow { overflow: hidden; text-overflow: ellipsis; }
-.ly .r1 .pill, .ly .r2 .pill { flex: none; }
-.ly-mid .r1 { min-height: 22px; }
-.cv-card.sub .r1 { min-height: 20px; gap: 6px; font-size: var(--fs-sm); }
-.cv-card.sub .r3 { font-size: var(--fs-xs); }
-.ly-near .r1 { min-height: 24px; }
-.cv-title { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.cv-title .faint { font-weight: 400; }
-.cv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.cv-card.sub .r1 { font-size: var(--t-sm); gap: .5em; }
+.cv-card.sub .r3 { font-size: var(--t-xs); }
+.cv-card .mark { width: var(--t-logo) !important; height: var(--t-logo) !important; border-radius: 28% !important; flex: none; }
+.cv-card .mark > * { width: 62% !important; height: 62% !important; }
+/* Pills in a card: one size, from the small text, 22px high at 100%. */
+.cv-card .pill { flex: none; font-size: var(--t-sm); height: 1.8em; padding: 0 .65em; line-height: 1; box-sizing: border-box; }
+.cv-title { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.cv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); }
 .cv-name .rn { display: inline; }
-.cv-rename { width: 100%; min-width: 0; height: 22px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 6px; background: var(--field-bg); color: var(--text); font: inherit; font-weight: 600; outline: 0; box-shadow: 0 0 0 3px var(--accent-soft); }
-.ly .meta { font-size: var(--fs-xs); color: var(--text3); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.cv-rename { width: 100%; min-width: 0; height: 1.6em; padding: 0 6px; border: 1px solid var(--accent); border-radius: 6px; background: var(--field-bg); color: var(--text); font: inherit; font-weight: 600; outline: 0; box-shadow: 0 0 0 3px var(--accent-soft); }
+.ly .meta { font-size: var(--t-xs); color: var(--text3); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
 .ly .warnc { color: var(--orange-fg); font-weight: 600; }
-.ly .bubble2 { font-size: var(--fs-xs); line-height: 1.35; color: var(--text2); background: var(--well); border-radius: var(--r-btn); padding: 3px 8px;
+.ly .bubble2 { font-size: var(--t-xs); line-height: 1.35; color: var(--text2); background: var(--well); border-radius: var(--r-btn); padding: .3em .7em;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
 .ly .bubble2 b { color: var(--text); font-weight: 600; }
 .num { font-variant-numeric: tabular-nums; }
+/* Where it runs, in the model row: the machine's colour and name. */
+.cv-mchip { flex: none; display: inline-flex; align-items: center; gap: .4em; max-width: 45%; overflow: hidden; color: var(--text2); white-space: nowrap; }
+.cv-mchip .cv-mdot { width: .65em; height: .65em; }
+.cv-farm { position: absolute; left: 8%; top: 50%; translate: 0 -50%; border-radius: 50% !important; width: min(28px, calc(8px / var(--k))) !important; height: min(28px, calc(8px / var(--k))) !important; }
+.cv-middot { width: .6em; height: .6em; flex: none; }
+.cv-card.wfcard .ico { color: var(--text3); flex: none; width: var(--t-logo); height: var(--t-logo); }
 
 /* The far level: the vendor's mark with its status, or a bigger dot. */
 .cv-markdot { position: relative; display: inline-flex; }
-.cv-markdot > .dot { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--seg-on); }
-.cv-bigdot { width: 12px; height: 12px; }
-
-/* The progress, as the card's bottom edge. */
-.cv-card .prog.cv-edge { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px; background: transparent; overflow: hidden; }
-.cv-card .prog.cv-edge i { display: block; height: 100%; border-radius: 2px; opacity: .8; }
-.lod-far .prog.cv-edge { display: none; }
+.cv-markdot > .dot { position: absolute; right: -12%; bottom: -12%; width: 38%; height: 38%; box-shadow: 0 0 0 calc(2px / var(--k)) var(--seg-on); }
+.cv-bigdot { width: clamp(calc(6px / var(--k)), 12px, calc(10px / var(--k))); height: clamp(calc(6px / var(--k)), 12px, calc(10px / var(--k))); }
 
 /* Gold bypass pill, with its revoke. */
 .pill.cv-bypass { color: var(--gold-fg); background: color-mix(in srgb, var(--gold) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent); gap: 3px; }
@@ -130,20 +137,13 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 /* One colour per machine, mixed from the theme's own. */
 .cv, .cv-hoverwrap { --m0: var(--accent); --m1: var(--gold); --m2: color-mix(in srgb, var(--accent) 45%, var(--red)); --m3: color-mix(in srgb, var(--green) 70%, var(--accent));
   --m4: var(--blue-fg); --m5: color-mix(in srgb, var(--orange) 60%, var(--gold)); }
-.cv-mbadge { position: absolute; left: 12px; top: -10px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 20px; max-width: calc(100% - 24px); padding: 0 8px 0 6px;
-  border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; color: var(--mc); background: var(--seg-on); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mc) 45%, transparent), var(--glass-highlight);
-  transform-origin: 0 100%; pointer-events: none; }
-.cv-mbadge .ico { flex: none; }
-.cv-mbadge > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cv-card.sub .cv-mbadge { left: 8px; }
-.lod-mid .cv-mbadge { transform: scale(var(--sm)); }
-.lod-far .cv-mbadge { left: 8px; top: 8px; width: calc(12px * min(var(--sf), 3)); height: calc(12px * min(var(--sf), 3)); padding: 0; background: var(--mc); box-shadow: 0 0 0 calc(2px * min(var(--sf), 3)) var(--seg-on); }
-.lod-far .cv-mbadge > * { display: none; }
 .cv-mdot { width: 8px; height: 8px; border-radius: 2px; background: var(--mc); flex: none; display: inline-block; }
 .cv-mstate { display: inline-flex; align-items: center; gap: 4px; color: var(--text3); font-size: var(--fs-sm); white-space: nowrap; }
 .cv-mstate.on { color: var(--green-fg); }
 /* An offline machine's agents: grey, "offline, reconnecting". */
-.cv-n > .cv-card.off { filter: grayscale(1); opacity: .62; border-style: dashed; }
+.cv-n > .cv-card.off { border-style: dashed; }
+.cv-card.off .ly { opacity: .55; }
+.cv-card.off .mark { filter: grayscale(1); }
 .cv-offline { color: var(--text3); }
 .cv-mline { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: var(--r-tile); font-size: var(--fs-sm); }
 .cv-mline b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -155,18 +155,29 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 
 .cv-group { z-index: 0; pointer-events: none; border-radius: calc(var(--r-section) + 8px); border: 1px solid var(--hairline); background: color-mix(in srgb, var(--hover) 55%, transparent); }
 .cv-tree { z-index: 1; pointer-events: none; }
-.cv-ghead { position: absolute; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 8px; border-radius: var(--r-btn); white-space: nowrap; pointer-events: auto;
-  font-size: var(--fs); color: var(--text); transform: scale(var(--hs)); }
-.cv-group > .cv-ghead { left: 16px; bottom: calc(100% - 40px); transform-origin: 0 100%; max-width: none; }
-.cv-tree > .cv-ghead { left: -4px; bottom: 4px; height: 28px; padding: 0 2px 0 6px; font-size: var(--fs-sm); background: transparent; border-color: transparent; box-shadow: none;
-  -webkit-backdrop-filter: none; backdrop-filter: none; transform: scale(min(var(--hs), 1.6)); transform-origin: 0 100%; max-width: calc((100% + 8px) / min(var(--hs), 1.6)); }
+/* Heads hold their on-screen size like the cards' text (region title
+   13–20px, tree title 12–18px); never wider than their region or tree. */
+.cv-ghead { position: absolute; display: inline-flex; align-items: center; gap: .55em; height: 2.15em; padding: 0 .3em 0 .55em; border-radius: var(--r-btn); white-space: nowrap; pointer-events: auto;
+  color: var(--text); min-width: 0; overflow: hidden; }
+.cv-group > .cv-ghead { left: 16px; bottom: calc(100% - 40px); font-size: clamp(calc(13px / var(--k)), 15px, calc(20px / var(--k))); max-width: calc(100% - 32px); }
+.cv-tree > .cv-ghead { left: -4px; bottom: 4px; padding: 0 .2em 0 .45em; font-size: clamp(calc(12px / var(--k)), 13px, calc(18px / var(--k))); background: transparent; border-color: transparent; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none; max-width: calc(100% + 8px); }
 .cv-tree > .cv-ghead:hover { background: var(--glass-bg); border-color: var(--glass-border); }
 .lod-far .cv-tree { display: none; }
 .cv-ghead b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.cv-group > .cv-ghead b { flex: none; max-width: 280px; }
+.cv-group > .cv-ghead b { flex: 0 1 auto; }
+.cv-ghead > * { flex: none; }
+.cv-ghead > b { flex: none; max-width: 70%; }
+.cv-ghead .ico { width: 1em !important; height: 1em !important; }
+.cv-ghead .dot { width: .5em; height: .5em; }
+.cv-ghead .cv-icon { min-width: 1.8em; height: 1.8em; padding: 0 .3em; }
 .cv-ghead .ico { color: var(--text3); flex: none; }
-.cv-ghead .faint, .cv-ghead .num { font-size: var(--fs-sm); }
+.cv-ghead .faint, .cv-ghead .num, .cv-ghead .cv-counts { font-size: .85em; }
+.cv-ghead .pill { font-size: .8em; }
 .lod-far .hide-far { display: none; }
+/* At the far and mid levels a head keeps its name (and agent count); the
+   counts, cost and badges come back at the normal level. */
+.lod-far .hide-mid, .lod-mid .hide-mid { display: none; }
 .cv-hacts { display: inline-flex; align-items: center; gap: 0; }
 .cv-hacts .cv-icon { display: none; }
 .cv-hacts .cv-icon.on, .cv-ghead:hover .cv-hacts .cv-icon { display: inline-flex; }
@@ -178,6 +189,8 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 .cv-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
 .cv-e { fill: none; stroke-width: 1.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .cv-e.dispatch { stroke: var(--accent-line); }
+/* The hover twin: invisible and wide, so a thin line is easy to point at. */
+.cv-ehit { fill: none; stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: help; }
 .cv-e.sub { stroke: var(--dash); }
 .cv-e.msg { stroke: color-mix(in srgb, var(--orange) 55%, transparent); stroke-dasharray: 4 5; }
 .cv-e.flow { stroke-width: 2; }
@@ -234,15 +247,6 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 
 /* Controls float over cards: a denser glass, so text under them can't show through. */
 .cv-ui.glass, .cv-ui > .glass, .cv-tools .dd, .cv-zoom { background: linear-gradient(var(--glass-bg), var(--glass-bg)), linear-gradient(var(--window-tint), var(--window-tint)); }
-
-/* Legend: bottom left, folded to one button. */
-.cv-legend { left: 16px; bottom: 16px; display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 12px 0 2px; border-radius: var(--r-btn); font-size: var(--fs-xs); color: var(--text2); }
-.cv-legend:not(.open) { padding-right: 2px; }
-.cv-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.cv-legend .lg { fill: none; stroke-width: 1.5; stroke-linecap: round; }
-.cv-legend .lg.dispatch { stroke: var(--accent-line); }
-.cv-legend .lg.msg { stroke: var(--orange); stroke-dasharray: 3 3; }
-.cv-legend .lg.sub { stroke: var(--dash); }
 
 /* Zoom and minimap: bottom right. */
 .cv-corner { right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }

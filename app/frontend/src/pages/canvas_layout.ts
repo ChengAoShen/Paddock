@@ -86,7 +86,7 @@ export interface LayoutInput {
 }
 
 export const SIZE: Record<NodeKind, [number, number]> = {
-  lead: [300, 128], worker: [240, 128], sub: [176, 56], chip: [136, 28], summary: [280, 104], strip: [420, 48], wf: [240, 72],
+  lead: [272, 104], worker: [248, 104], sub: [176, 56], chip: [136, 28], summary: [280, 104], strip: [420, 48], wf: [240, 72],
 };
 const GAPS: Record<Spacing, { main: number; cross: number; sub: number; tree: number; region: number }> = {
   compact: { main: 72, cross: 16, sub: 10, tree: 48, region: 64 },
@@ -338,7 +338,10 @@ export function layout(inp: LayoutInput, prevIds?: Set<string>): Layout {
 
   const widest = Math.max(0, ...regions.map((r) => r.maxX - r.minX));
   const area = regions.reduce((s, r) => s + (r.maxX - r.minX + sp.region) * (r.maxY - r.minY + sp.region), 0);
-  const all = skyline(regions, sp.region, Math.max(widest, (inp.view?.w ?? 1400) * 1.5, Math.sqrt(area) * 1.25));
+  // Pack the regions to the viewport's shape, so "fit" fills the panel
+  // instead of leaving a band empty (a wide row in a tall panel or so).
+  const aspect = inp.view && inp.view.h > 0 ? Math.min(2.5, Math.max(0.8, inp.view.w / inp.view.h)) : 1.6;
+  const all = skyline(regions, sp.region, Math.max(widest, Math.sqrt(area * aspect) * 1.2));
   // A team split across regions (by machine, vendor or status): link each
   // segment's root to its parent in the other region, dashed.
   {
@@ -359,7 +362,13 @@ export function layout(inp: LayoutInput, prevIds?: Set<string>): Layout {
     }
   }
   if (prevIds) for (const n of all.nodes) if (!prevIds.has(n.id)) n.isNew = true;
-  const bounds = all.nodes.length ? { x: 0, y: 0, w: Math.max(1, all.maxX), h: Math.max(1, all.maxY) } : { x: 0, y: 0, w: 1, h: 1 };
+  // The drawn extent: every card and region (heads included), not 0,0 to
+  // the packer's far corner, so fitting centres what is really there.
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+  for (const r of [...all.nodes, ...all.groups.filter((g) => g.level === "region")]) {
+    bx0 = Math.min(bx0, r.x); by0 = Math.min(by0, r.y); bx1 = Math.max(bx1, r.x + r.w); by1 = Math.max(by1, r.y + r.h);
+  }
+  const bounds = all.nodes.length && isFinite(bx0) ? { x: bx0, y: by0, w: Math.max(1, bx1 - bx0), h: Math.max(1, by1 - by0) } : { x: 0, y: 0, w: 1, h: 1 };
   return {
     nodes: all.nodes, edges: all.edges, lines: all.lines, labels: all.labels, groups: all.groups, bounds,
     byId: new Map(all.nodes.map((n) => [n.id, n])), groupByKey: new Map(all.groups.map((g) => [g.key, g])), desired,

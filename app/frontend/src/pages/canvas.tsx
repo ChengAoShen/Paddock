@@ -26,13 +26,13 @@ export { modelLine };
 
 export interface Prefs {
   groupBy: GroupBy; sort: SortMode; dir: Dir; spacing: Spacing; base: FoldBase;
-  fold: Record<string, boolean>; pos: Record<string, Record<string, Offset>>; pinTop: string[]; legend: boolean;
+  fold: Record<string, boolean>; pos: Record<string, Record<string, Offset>>; pinTop: string[];
   /** Bumped by Tidy up: the canvas drops its order snapshot. */
   tidyAt?: number;
 }
 const PREFS = "paddock.canvas.v2";
 function loadPrefs(): Prefs {
-  const d: Prefs = { groupBy: "project", sort: "attention", dir: "lr", spacing: "compact", base: "auto", fold: {}, pos: {}, pinTop: [], legend: true };
+  const d: Prefs = { groupBy: "project", sort: "attention", dir: "lr", spacing: "compact", base: "auto", fold: {}, pos: {}, pinTop: [] };
   try { return { ...d, ...JSON.parse(localStorage.getItem(PREFS) || "{}") }; } catch { return d; }
 }
 let prefsNow = loadPrefs();
@@ -243,6 +243,9 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     const { tx, ty, k } = view.current;
     return { x: -tx / k, y: -ty / k, w: size.current.w / k, h: size.current.h / k };
   };
+  // Everything in view (then the minimap has nothing to show).
+  const [allInView, setAllInView] = useState(true);
+  const inViewNow = () => { const v = visible(), b = L.bounds; return v.x <= b.x + 1 && v.y <= b.y + 1 && v.x + v.w >= b.x + b.w - 1 && v.y + v.h >= b.y + b.h - 1; };
   const recull = (force = false) => {
     const v = visible(), lod = lodOf(view.current.k), c = cullRef.current;
     const inside = c && v.x >= c.rect.x && v.y >= c.rect.y && v.x + v.w <= c.rect.x + c.rect.w && v.y + v.h <= c.rect.y + c.rect.h;
@@ -266,11 +269,17 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
       if (el.style.getPropertyValue("--sm") !== sm) el.style.setProperty("--sm", sm);
       if (el.style.getPropertyValue("--hs") !== hs) el.style.setProperty("--hs", hs);
       const sn = String(q(Math.min(1, Math.max(0.5, 1.25 / k)), 0.05));
+      // Semantic zoom: text classes hold a readable size on screen,
+      // clamp(size × k, min, max), through --k (canvas.css "Type on the canvas").
+      const kk = String(q(k, 0.02));
+      if (el.style.getPropertyValue("--k") !== kk) el.style.setProperty("--k", kk);
       if (el.style.getPropertyValue("--sn") !== sn) el.style.setProperty("--sn", sn);
     }
     if (zoomRef.current) zoomRef.current.textContent = Math.round(k * 100) + "%";
     drawMiniView();
     recull();
+    const iv = inViewNow();
+    setAllInView((was) => (was === iv ? was : iv));
   };
   const zoomAt = (cx: number, cy: number, k: number) => {
     const v = view.current, r = vpRef.current!.getBoundingClientRect();
@@ -297,29 +306,34 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
   };
   const top = phone ? 64 : 80; // room for the panel's own controls
   const fitView = (r: Rect, maxK = 1, minK = MINK): View => {
-    const W = size.current.w, H = size.current.h, m = 32;
-    const k = Math.max(minK, clampK(Math.min((W - 2 * m) / Math.max(r.w, 1), (H - top - m - 48) / Math.max(r.h, 1), maxK)));
-    return { k, tx: (W - r.w * k) / 2 - r.x * k, ty: top + Math.max(0, (H - top - 48 - r.h * k) / 2) - r.y * k };
+    // Insets: the toolbar above, the zoom control below (64 = 16 + 32 + 16).
+    const W = size.current.w, H = size.current.h, m = 40, bottom = 64;
+    const k = Math.max(minK, clampK(Math.min((W - 2 * m) / Math.max(r.w, 1), (H - top - bottom) / Math.max(r.h, 1), maxK)));
+    return { k, tx: (W - r.w * k) / 2 - r.x * k, ty: top + Math.max(0, (H - top - bottom - r.h * k) / 2) - r.y * k };
   };
   const centerOn = (n: Rect, k = view.current.k): View => ({
     k, tx: size.current.w / 2 - (n.x + n.w / 2) * k, ty: (size.current.h + top) / 2 - (n.y + n.h / 2) * k,
   });
-  /** The first view: everything when it reads at the normal level; else the
-   *  first (busiest) region at 90%, from its top left. */
-  const firstView = (): View => {
-    const all = fitView(L.bounds, 1);
-    if (all.k >= 0.8 || !L.groups.length) return all;
-    const g = L.groups.find((x) => x.level === "region") ?? L.groups[0];
-    const k = 0.9;
-    return { k, tx: 24 - g.x * k, ty: top - g.y * k };
-  };
+  /** The first view: everything, whole (the levels of detail keep it
+   *  readable); nothing starts cut off at the panel's edge. */
+  const firstView = (): View => fitView(L.bounds, 1);
   const fitAll = () => animateTo(fitView(L.bounds, 1));
-  const zoomBy = (f: number) => { const r = vpRef.current!.getBoundingClientRect(); const v = view.current; const to = clampK(v.k * f);
+  const zoomBy = (f: number) => { userView.current = true; const r = vpRef.current!.getBoundingClientRect(); const v = view.current; const to = clampK(v.k * f);
     const px = r.width / 2, py = r.height / 2; animateTo({ k: to, tx: px - ((px - v.tx) / v.k) * to, ty: py - ((py - v.ty) / v.k) * to }, 180); };
   const zoomTo100 = () => zoomBy(1 / view.current.k);
   // For the screenshot scripts and the debug console.
-  Object.assign(stats, { hover: (id: string) => { const n = L.byId.get(id), v = view.current; if (n) setHover({ id, x: v.tx + (n.x + n.w) * v.k + 12, y: Math.max(8, v.ty + n.y * v.k) }); else setHover(null); }, focus: (id: string, k: number) => { const n = id ? L.byId.get(id) : L.nodes.find((x) => x.kind === "lead"); if (n) animateTo({ k, tx: size.current.w / 2 - (n.x + n.w / 2) * k, ty: size.current.h / 2 - (n.y + n.h / 2) * k }); }, zoom: (k: number) => zoomBy(k / view.current.k), fit: fitAll, prefs: setPrefs,
+  Object.assign(stats, { hover: (id: string) => { const n = L.byId.get(id), v = view.current; if (n) setHover({ id, x: v.tx + (n.x + n.w) * v.k + 12, y: Math.max(8, v.ty + n.y * v.k) }); else setHover(null); }, focus: (id: string, k: number) => { const n = id ? L.byId.get(id) : L.nodes.find((x) => x.kind === "lead"); if (n) animateTo({ k, tx: size.current.w / 2 - (n.x + n.w / 2) * k, ty: size.current.h / 2 - (n.y + n.h / 2) * k }); }, zoom: (k: number) => zoomBy(k / view.current.k), fit: fitAll, prefs: setPrefs, layoutInfo: () => JSON.stringify({ b: L.bounds, size: size.current, view: view.current, g: L.groups.filter((g) => g.level === "region").map((g) => [g.title, g.x, g.y, g.w, g.h]) }),
     home: (k?: number) => { const f = firstView(); if (!k) return animateTo(f); const g = L.groups.find((x) => x.level === "region") ?? L.groups[0]; animateTo(g ? { k, tx: 24 - g.x * k, ty: top - g.y * k } : { ...f, k }); } });
+
+  // Until the person moves the view, it follows the layout: the first
+  // layout (from the worker) or a resize re-fits instead of keeping a
+  // view made for a layout that's gone.
+  const userView = useRef(false);
+  useEffect(() => {
+    if (!placed.current || userView.current || size.current.w === 0) return;
+    view.current = firstView();
+    apply();
+  }, [L, vsize]);
 
   // Size, and the first placement.
   useLayoutEffect(() => {
@@ -439,6 +453,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
       if ((e.target as Element).closest?.(".cv-scroll")) return;
       e.preventDefault();
       lastInput.current = Date.now();
+      userView.current = true;
       setHover(null);
       cancelAnimationFrame(anim.current);
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size.current.h : 1;
@@ -549,13 +564,14 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     if (s.mode === "pinch" && ptrs.current.size >= 2) {
       const [a, b] = [...ptrs.current.values()], r = vpRef.current!.getBoundingClientRect();
       const cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
+      userView.current = true;
       v.k = clampK(s.k0 * Math.hypot(a.x - b.x, a.y - b.y) / s.d0);
       v.tx = cx - s.wx * v.k; v.ty = cy - s.wy * v.k;
       moving(); apply();
       return;
     }
     const dx = e.clientX - s.x0, dy = e.clientY - s.y0;
-    if (!s.moved && Math.hypot(dx, dy) > 4) s.moved = true;
+    if (!s.moved && Math.hypot(dx, dy) > 4) { s.moved = true; userView.current = true; }
     if (!s.moved) return;
     if (s.mode === "pan") { v.tx = s.tx0 + dx; v.ty = s.ty0 + dy; moving(); apply(); }
     else if (s.mode === "drag") {
@@ -626,7 +642,8 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
 
   // ── Minimap ──
 
-  const showMini = L.nodes.filter((n) => n.agent).length >= MINIMAP_AT;
+  // Only when there's somewhere to go: many agents, not all in view.
+  const showMini = L.nodes.filter((n) => n.agent).length >= MINIMAP_AT && !allInView;
   const miniScale = () => {
     const c = miniRef.current, b = L.bounds;
     if (!c) return null;
@@ -768,16 +785,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
       </div>}
     </div>}
 
-    {/* Legend (bottom left), zoom and minimap (bottom right). */}
-    {!phone && <div class={"cv-ui glass cv-legend" + (prefs.legend ? " open" : "")}>
-      <button class="cv-icon" onClick={() => setPrefs((p) => ({ ...p, legend: !p.legend }))} aria-expanded={prefs.legend} title={prefs.legend ? tr("Hide legend") : tr("Legend")}>
-        <Icon name={prefs.legend ? "chevron.down" : "chevron.up"} size={11} />{!prefs.legend && <span>{tr("Legend")}</span>}</button>
-      {prefs.legend && <>
-        <span><svg width="22" height="8"><path d="M1 7C9 7 13 1 21 1" class="lg dispatch" /></svg>{tr("Task dispatch")}</span>
-        <span><svg width="22" height="8"><path d="M1 4H21" class="lg msg" /></svg>{tr("Agent messages")}</span>
-        <span><svg width="22" height="8"><path d="M1 7C9 7 13 1 21 1" class="lg sub" /></svg>{tr("Sub-agents")}</span>
-      </>}
-    </div>}
+    {/* Zoom and minimap, bottom right. No legend: an edge says what it is on hover. */}
     <div class="cv-ui cv-corner">
       {showMini && <div class="glass cv-mini" onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); miniJump(e); }}
         onPointerMove={(e) => e.buttons && miniJump(e)} aria-label={tr("Minimap")}>
