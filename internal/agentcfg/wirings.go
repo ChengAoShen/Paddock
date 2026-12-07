@@ -34,6 +34,9 @@ func init() {
 		"agy":       {wireAgy, stateAgy},
 		"codewhale": {wireCodewhale, stateCodewhale},
 		"pi":        {wirePi, statePi},
+		"hermes":    {wireHermes, stateHermes},
+		"openclaw":  {wireOpenClaw, stateOpenClaw},
+		"qoder":     {wireQoder, stateQoder},
 	} {
 		a := Find(id)
 		a.wire, a.state = f.wire, f.state
@@ -623,4 +626,93 @@ func statePi(e Env, base string) State {
 		return State{Model: m}
 	}
 	return State{Model: m, Gateway: atBase(str(read(piModels(f)), "providers", ours, "baseUrl"), base)}
+}
+
+// ---- Hermes Agent: providers.paddock in config.yaml, model.provider ----
+
+func wireHermes(w *Wiring) error {
+	d, err := w.Doc(w.files.Config)
+	if err != nil {
+		return err
+	}
+	for _, kv := range []struct {
+		path []string
+		v    any
+	}{
+		{[]string{"providers", ours, "base_url"}, w.v1()},
+		{[]string{"providers", ours, "api_key"}, w.Key},
+		{[]string{"model", "provider"}, ours},
+		{[]string{"model", "default"}, w.Model},
+	} {
+		if err := d.Set(kv.v, kv.path...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func stateHermes(e Env, base string) State {
+	d := read(Find("hermes").Files(e).Config)
+	m := str(d, "model", "default")
+	if str(d, "model", "provider") != ours {
+		return State{Model: m}
+	}
+	return State{Model: m, Gateway: atBase(str(d, "providers", ours, "base_url"), base)}
+}
+
+// ---- OpenClaw: models.providers.paddock, agents.defaults.model.primary ----
+// Its schema is strict: only keys it knows are written.
+
+func wireOpenClaw(w *Wiring) error {
+	d, err := w.Doc(w.files.Config)
+	if err != nil {
+		return err
+	}
+	if err := d.Set(map[string]any{"baseUrl": w.v1(), "apiKey": w.Key, "api": "openai-completions",
+		"models": []any{map[string]any{"id": w.Model, "name": w.Model}}}, "models", "providers", ours); err != nil {
+		return err
+	}
+	ref := ours + "/" + w.Model
+	// the model is a ref or {primary, fallbacks}: the fallbacks stay
+	if _, ok := value(d, "agents", "defaults", "model").(map[string]any); ok {
+		return d.Set(ref, "agents", "defaults", "model", "primary")
+	}
+	return d.Set(map[string]any{"primary": ref}, "agents", "defaults", "model")
+}
+
+func stateOpenClaw(e Env, base string) State {
+	d := read(Find("openclaw").Files(e).Config)
+	m := str(d, "agents", "defaults", "model", "primary")
+	if m == "" {
+		m = str(d, "agents", "defaults", "model")
+	}
+	rest, ok := strings.CutPrefix(m, ours+"/")
+	if !ok {
+		return State{Model: m}
+	}
+	return State{Model: rest, Gateway: atBase(str(d, "models", "providers", ours, "baseUrl"), base)}
+}
+
+// ---- Qoder CLI: providers.paddock in settings.json, model.name ----
+
+func wireQoder(w *Wiring) error {
+	d, err := w.Doc(w.files.Config)
+	if err != nil {
+		return err
+	}
+	if err := d.Set(map[string]any{"displayName": "Paddock", "protocol": "openai", "baseUrl": w.v1(), "apiKey": w.Key, "model": w.Model,
+		"models": []any{map[string]any{"model": w.Model, "displayName": w.Model}}}, "providers", ours); err != nil {
+		return err
+	}
+	return d.Set(ours+"/"+w.Model, "model", "name")
+}
+
+func stateQoder(e Env, base string) State {
+	d := read(Find("qoder").Files(e).Config)
+	m := str(d, "model", "name")
+	rest, ok := strings.CutPrefix(m, ours+"/")
+	if !ok {
+		return State{Model: m}
+	}
+	return State{Model: rest, Gateway: atBase(str(d, "providers", ours, "baseUrl"), base)}
 }

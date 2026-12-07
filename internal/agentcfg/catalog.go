@@ -377,6 +377,105 @@ var Agents = []*Agent{
 			d := e.dirEnv("PI_CODING_AGENT_DIR", ".pi", "agent")
 			return Files{Config: filepath.Join(d, "settings.json"), Instructions: filepath.Join(d, "AGENTS.md"), Skills: filepath.Join(d, "skills")}
 		},
+	}, {
+		ID: "hermes", Name: "Hermes Agent", Icon: "nousresearch", Bin: "hermes",
+		Docs: "https://hermes-agent.nousresearch.com/docs/", ACP: []string{"hermes", "acp"}, ACPNative: true,
+		Install: []Installer{{Via: "script", OS: unix, Cmd: "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash"}},
+		Files: func(e Env) Files {
+			d := e.dirEnv("HERMES_HOME", ".hermes")
+			if e.GOOS == "windows" && e.env("HERMES_HOME") == "" {
+				d = e.localAppData("hermes")
+			}
+			return Files{Config: filepath.Join(d, "config.yaml"), Instructions: filepath.Join(d, "SOUL.md"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "openclaw", Name: "OpenClaw", Icon: "openclaw", Bin: "openclaw",
+		Docs: "https://docs.openclaw.ai", ACP: []string{"openclaw", "acp"}, ACPNative: true,
+		Install: []Installer{{Via: "npm", Cmd: "npm install -g openclaw"}},
+		Note:    "a personal assistant on chat apps; ACP through its gateway bridge",
+		Files: func(e Env) Files {
+			d := e.dirEnv("OPENCLAW_STATE_DIR", ".openclaw")
+			cfg := filepath.Join(d, "openclaw.json")
+			if v := e.env("OPENCLAW_CONFIG_PATH"); v != "" {
+				cfg = v
+			}
+			return Files{Config: cfg, Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "qoder", Name: "Qoder CLI", Icon: "qoder", Bin: "qodercli",
+		Docs: "https://docs.qoder.com/cli", ACP: []string{"qodercli", "--acp"}, ACPNative: true,
+		Install: []Installer{{Via: "npm", Cmd: "npm install -g @qoder-ai/qodercli"}},
+		Files: func(e Env) Files {
+			d := e.dirEnv("QODER_CONFIG_DIR", ".qoder")
+			return Files{Config: filepath.Join(d, "settings.json"), Instructions: filepath.Join(d, "AGENTS.md"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "cline", Name: "Cline CLI", Icon: "cline", Bin: "cline",
+		Docs: "https://docs.cline.bot/cline-cli", ACP: []string{"cline", "--acp"}, ACPNative: true,
+		Install: []Installer{{Via: "npm", Cmd: "npm install -g cline"}},
+		Note:    "wire by hand: its openai-compatible provider, base URL http://127.0.0.1:3535/v1, key paddock",
+		Files: func(e Env) Files {
+			d := e.dirEnv("CLINE_DIR", ".cline")
+			return Files{Config: filepath.Join(d, "data", "settings", "providers.json"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "grok", Name: "Grok Build", Icon: "grok", Bin: "grok",
+		Docs: "https://x.ai/cli", ACP: []string{"grok", "agent", "stdio"}, ACPNative: true,
+		Install: []Installer{{Via: "npm", Cmd: "npm install -g @xai-official/grok"}},
+		Files: func(e Env) Files {
+			d := e.dirEnv("GROK_HOME", ".grok")
+			return Files{Config: filepath.Join(d, "config.toml"), Instructions: filepath.Join(d, "AGENTS.md"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "vibe", Name: "Mistral Vibe", Icon: "mistral", Bin: "vibe",
+		Docs: "https://docs.mistral.ai/vibe", ACP: []string{"vibe-acp"}, ACPNative: true,
+		Install: []Installer{{Via: "script", Cmd: "uv tool install mistral-vibe"}, {Via: "script", OS: unix, Cmd: "curl -LsSf https://mistral.ai/vibe/install.sh | bash"}},
+		Files: func(e Env) Files {
+			d := e.dirEnv("VIBE_HOME", ".vibe")
+			return Files{Config: filepath.Join(d, "config.toml"), Instructions: filepath.Join(d, "AGENTS.md"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "codebuddy", Name: "CodeBuddy Code", Icon: "codebuddy", Bin: "codebuddy",
+		Docs: "https://www.codebuddy.ai/docs/cli", ACP: []string{"codebuddy", "--acp"}, ACPNative: true,
+		Install: []Installer{{Via: "npm", Cmd: "npm install -g @tencent-ai/codebuddy-code"}},
+		Files: func(e Env) Files {
+			d := e.dirEnv("CODEBUDDY_CONFIG_DIR", ".codebuddy")
+			return Files{Config: filepath.Join(d, "settings.json"), Instructions: filepath.Join(d, "CODEBUDDY.md"), Skills: filepath.Join(d, "skills")}
+		},
+	},
+	{
+		ID: "cursor", Name: "Cursor CLI", Icon: "cursor", Bin: "cursor-agent",
+		Docs: "https://cursor.com/docs/cli", ACP: []string{"cursor-agent", "acp"}, ACPNative: true,
+		Install: []Installer{{Via: "script", OS: unix, Cmd: "curl https://cursor.com/install -fsS | bash"}},
+		Note:    "runs on Cursor's own models and sign-in",
+		Files: func(e Env) Files {
+			// its MCP servers are Cursor's ~/.cursor/mcp.json, which the library reads as the editor's
+			return Files{Config: e.home(".cursor", "cli-config.json")}
+		},
+	},
+	{
+		ID: "kiro", Name: "Kiro CLI", Icon: "kiro", Bin: "kiro-cli",
+		Docs: "https://kiro.dev/docs/cli", ACP: []string{"kiro-cli", "acp"}, ACPNative: true,
+		Install: []Installer{{Via: "script", OS: unix, Cmd: "curl -fsSL https://cli.kiro.dev/install | bash"}},
+		Note:    "runs on Kiro's own models and sign-in",
+		Files: func(e Env) Files {
+			return Files{Instructions: e.home(".kiro", "steering", "AGENTS.md")}
+		},
+	},
+	{
+		ID: "auggie", Name: "Auggie (Augment)", Icon: "augment", Bin: "auggie",
+		Docs: "https://docs.augmentcode.com/cli", ACP: []string{"auggie", "--acp"}, ACPNative: true,
+		Install: []Installer{{Via: "npm", Cmd: "npm install -g @augmentcode/auggie"}},
+		Note:    "runs on Augment's own models and sign-in",
+		Files: func(e Env) Files {
+			return Files{Config: e.home(".augment", "settings.json")}
+		},
 	},
 }
 
