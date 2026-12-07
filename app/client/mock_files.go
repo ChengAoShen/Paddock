@@ -178,7 +178,7 @@ func threatPDF() []byte {
 		{11, "Challenges are single use and bound to the session cookie. FinishLogin must reject a"},
 		{11, "challenge it has seen, and one older than 5 minutes (Backend is adding the check)."},
 		{13, "2. Origin and RP ID"},
-		{11, "The relying party ID is catvinci.com; the verifier checks clientDataJSON.origin against"},
+		{11, "The relying party ID is paddock.ing; the verifier checks clientDataJSON.origin against"},
 		{11, "an allow list, so a look-alike domain cannot obtain a valid assertion."},
 		{13, "3. Account recovery"},
 		{11, "Passwords stay available. Removing the last passkey requires a fresh password sign-in."},
@@ -327,7 +327,7 @@ label{display:block;font-size:12px;color:#86868b;margin:14px 0 6px}input{width:1
 .or{display:flex;align-items:center;gap:8px;color:#86868b;font-size:12px;margin:18px 0 4px}.or:before,.or:after{content:"";flex:1;height:1px;background:#d2d2d7}
 #msg{font-size:13px;margin-top:12px;min-height:18px}
 </style></head><body>
-<div class="card"><h1>Sign in</h1><p>Welcome back to CatVinci.</p>
+<div class="card"><h1>Sign in</h1><p>Welcome back to Paddock.</p>
 <button class="pk" id="pk">Sign in with a passkey</button>
 <div class="or">or use your password</div>
 <label>Email</label><input type="email" placeholder="you@example.com">

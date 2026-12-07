@@ -430,10 +430,10 @@ func importables(now time.Time) []ImportCandidate {
 	h := func(d time.Duration) time.Time { return now.Add(-d).UTC().Truncate(time.Second) }
 	return []ImportCandidate{
 		{ID: "claude-6f1c2a9e", Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-opus-4.5",
-			Path: "~/.claude/projects/-Users-me-Projects-Paddock/6f1c2a9e-41d7-4c11-9a0e-2b7d1f5e8c43.jsonl", Dir: "~/Projects/Paddock",
+			Path: "~/.claude/projects/-Users-me-Projects-research/6f1c2a9e-41d7-4c11-9a0e-2b7d1f5e8c43.jsonl", Dir: "~/Projects/research",
 			Title: "Why does the quota bar flicker when the window resizes?", Messages: 42, Size: 318_000, Updated: h(3 * time.Hour)},
 		{ID: "claude-b83e07d1", Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-sonnet-4.5",
-			Path: "~/.claude/projects/-Users-me-Projects-catvinci-web/b83e07d1-9f2a-4e60-8d1c-7a4b5c6d2e19.jsonl", Dir: "~/Projects/catvinci-web",
+			Path: "~/.claude/projects/-Users-me-Projects-Paddock/b83e07d1-9f2a-4e60-8d1c-7a4b5c6d2e19.jsonl", Dir: "~/Projects/Paddock",
 			Title: "Draft the release notes for the passkey launch", Messages: 18, Size: 96_400, Updated: h(26 * time.Hour)},
 		{ID: "codex-1203a9", Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-5.1-codex",
 			Path: "~/.codex/sessions/2026/12/05/rollout-2026-12-05T21-14-03-0193a9c2-7d1e-7b60-a1f4-9e2c8d7b6a51.jsonl", Dir: "~/Projects/infra",
@@ -442,7 +442,7 @@ func importables(now time.Time) []ImportCandidate {
 			Path: "~/.codex/sessions/2026/12/02/rollout-2026-12-02T08-40-51-0193812f-2c4b-7e11-b0d9-3f6a1e5c7d28.jsonl", Dir: "~/Projects/notes",
 			Title: "Summarize my reading notes into a weekly digest", Messages: 9, Size: 41_200, Updated: h(4 * 24 * time.Hour)},
 		{ID: "opencode-9f2c", Program: "opencode", ProgramName: "OpenCode", Icon: "opencode", Model: "glm-4.6",
-			Path: "~/.local/share/opencode/storage/session/ses_9f2c41a7e3.json", Dir: "~/Projects/catvinci-web",
+			Path: "~/.local/share/opencode/storage/session/ses_9f2c41a7e3.json", Dir: "~/Projects/Paddock",
 			Title: "Profile the sign-in page bundle and cut what it does not need", Messages: 14, Size: 72_900, Updated: h(2 * 24 * time.Hour)},
 	}
 }

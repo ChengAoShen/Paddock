@@ -29,7 +29,7 @@ func seedWorkflows(s *mockState, now time.Time) {
 
 	// A nightly dependency update: each run a new single-agent tree.
 	deps := WorkflowSpec{Kind: WorkflowSchedule, Title: "Nightly dependency update", Prompt: "Update dependencies, run the tests, open a PR if they pass.",
-		ProjectPath: "~/Projects/catvinci-web", Starts: WorkflowSingle, Members: []Member{codex}, Cron: "0 3 * * *", Permission: "auto-edit"}
+		ProjectPath: "~/Projects/Paddock", Starts: WorkflowSingle, Members: []Member{codex}, Cron: "0 3 * * *", Permission: "auto-edit"}
 	s.wfSpecs["wf-deps"] = deps
 	last := lastAt(now, 3).UTC()
 	w.Workflows = append(w.Workflows, WorkflowInfo{ID: "wf-deps", Kind: WorkflowSchedule, ProjectID: "web", Title: deps.Title, Starts: WorkflowSingle,
@@ -52,8 +52,8 @@ func seedWorkflows(s *mockState, now time.Time) {
 		}})
 
 	// A watch on a PR: one long-lived node.
-	pr := WorkflowSpec{Kind: WorkflowWatch, Title: "Follow PR #218 to merge", ProjectPath: "~/Projects/catvinci-web", Members: []Member{claude}, Permission: "auto-edit",
-		Watch: &WatchSpec{Target: "pr", Ref: "https://github.com/catvinci/web/pull/218", OnChange: "Answer review comments and fix CI until it is merged."}}
+	pr := WorkflowSpec{Kind: WorkflowWatch, Title: "Follow PR #218 to merge", ProjectPath: "~/Projects/Paddock", Members: []Member{claude}, Permission: "auto-edit",
+		Watch: &WatchSpec{Target: "pr", Ref: "https://github.com/you/paddock/pull/218", OnChange: "Answer review comments and fix CI until it is merged."}}
 	s.wfSpecs["wf-pr"] = pr
 	w.Tasks = append(w.Tasks, Task{ID: "t-watch-pr", ProjectID: "web", Title: pr.Title, Status: StatusIdle, Branch: "paddock/passkey-signin", Template: "solo",
 		Lead: "a-watch-pr", Created: ago(2 * day), Updated: ago(35 * m)})

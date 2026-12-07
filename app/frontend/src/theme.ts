@@ -5,7 +5,7 @@ import type { Settings } from "./mygo";
 import { setLanguage } from "./i18n";
 import { platform } from "./lib";
 
-/** The mockup's accent options, and CatVinci navy. */
+/** The mockup's accent options, and navy. */
 export const accents: [string, string][] = [
   ["#0a64d8", "Blue"], ["#5e5ce6", "Indigo"], ["#30a46c", "Green"], ["#d97757", "Clay"], ["#1d2b3a", "Navy"],
 ];

@@ -9,7 +9,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
 endobj
 4 0 obj
-<< /Length 1292 >>
+<< /Length 1291 >>
 stream
 BT /F2 20 Tf 56 790 Td (Passkey sign-in: threat model) Tj ET
 BT /F1 10 Tf 56 756 Td (Security review by OpenCode \(glm-4.6\) on build-server for task "Passkey sign-in") Tj ET
@@ -17,7 +17,7 @@ BT /F2 13 Tf 56 729 Td (1. Replay) Tj ET
 BT /F1 11 Tf 56 707 Td (Challenges are single use and bound to the session cookie. FinishLogin must reject a) Tj ET
 BT /F1 11 Tf 56 688 Td (challenge it has seen, and one older than 5 minutes \(Backend is adding the check\).) Tj ET
 BT /F2 13 Tf 56 659 Td (2. Origin and RP ID) Tj ET
-BT /F1 11 Tf 56 637 Td (The relying party ID is catvinci.com; the verifier checks clientDataJSON.origin against) Tj ET
+BT /F1 11 Tf 56 637 Td (The relying party ID is paddock.ing; the verifier checks clientDataJSON.origin against) Tj ET
 BT /F1 11 Tf 56 619 Td (an allow list, so a look-alike domain cannot obtain a valid assertion.) Tj ET
 BT /F2 13 Tf 56 590 Td (3. Account recovery) Tj ET
 BT /F1 11 Tf 56 568 Td (Passwords stay available. Removing the last passkey requires a fresh password sign-in.) Tj ET
@@ -41,10 +41,10 @@ xref
 0000000058 00000 n 
 0000000115 00000 n 
 0000000251 00000 n 
-0000001594 00000 n 
-0000001664 00000 n 
+0000001593 00000 n 
+0000001663 00000 n 
 trailer
 << /Size 7 /Root 1 0 R >>
 startxref
-1739
+1738
 %%EOF

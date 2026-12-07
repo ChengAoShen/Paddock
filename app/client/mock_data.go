@@ -24,9 +24,9 @@ func seed(now time.Time) *mockState {
 	w.Hub = HubInfo{Name: "Studio Mac", Address: "studio.local", Link: "local", Online: true, Gateway: true, Agentd: true, Encrypted: true, Perm: "full"}
 
 	w.Projects = []Project{
-		{ID: "web", Name: "catvinci-web", Path: "~/Projects/catvinci-web", Branch: "main"},
-		{ID: "paddock", Name: "Paddock", Path: "~/Projects/Paddock", Branch: "main"},
-		{ID: "infra", Name: "infra", Path: "~/Projects/infra", Branch: "main"},
+		{ID: "web", Name: "Paddock", Path: "~/Projects/Paddock", Branch: "main"},
+		{ID: "paddock", Name: "Research", Path: "~/Projects/research", Branch: "main"},
+		{ID: "infra", Name: "Platform", Path: "~/Projects/platform", Branch: "main"},
 	}
 
 	w.Tasks = []Task{
@@ -407,7 +407,7 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "thought", Time: at(40.5), Duration: 9, Text: "Need a relying party config, a credentials table, and two handlers. Reuse sessions.Create after FinishLogin."})
 		add(Item{Kind: "tool", Time: at(33), Tool: &ToolCall{ID: "b1", Title: "Edit internal/auth/handlers.go", Kind: "edit", Status: "completed", Locations: []string{"internal/auth/handlers.go"},
 			Diff: "--- a/internal/auth/handlers.go\n+++ b/internal/auth/handlers.go\n@@ -84,6 +84,10 @@\n \tmux.HandleFunc(\"POST /auth/login\", h.login)\n+\tmux.HandleFunc(\"POST /auth/passkey/begin\", h.passkeyBegin)\n+\tmux.HandleFunc(\"POST /auth/passkey/finish\", h.passkeyFinish)\n \tmux.HandleFunc(\"POST /auth/logout\", h.logout)\n"}})
-		add(Item{Kind: "tool", Time: at(14), Tool: &ToolCall{ID: "b2", Title: "go test ./internal/auth/...", Kind: "execute", Status: "completed", Input: "go test ./internal/auth/...", Output: "ok  \tcatvinci/web/internal/auth\t0.412s"}})
+		add(Item{Kind: "tool", Time: at(14), Tool: &ToolCall{ID: "b2", Title: "go test ./internal/auth/...", Kind: "execute", Status: "completed", Input: "go test ./internal/auth/...", Output: "ok  \tpaddock/web/internal/auth\t0.412s"}})
 		add(Item{Kind: "agent", Time: at(6), Text: "Handlers and the credential store are in. Lead asked for an expiry check in FinishLogin; editing passkey.go now."})
 		add(Item{Kind: "permission", Time: at(2), Text: "Edit internal/auth/passkey.go", Approval: "ap-2", Tool: &ToolCall{ID: "b3", Title: "Edit internal/auth/passkey.go", Kind: "edit", Status: "pending", Diff: passkeyDiff}})
 		d.Files = []ChangedFile{{Path: "internal/auth/passkey.go", Added: 112, Removed: 4, Status: "modified"}, {Path: "internal/auth/handlers.go", Added: 38, Removed: 2, Status: "modified"}, {Path: "internal/auth/store.sql", Added: 12, Removed: 0, Status: "added"}}
