@@ -69,6 +69,7 @@ func main() {
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(64 << 20)
 	}
+	dumpHeaps()
 	mygo.Bind(data)
 	mygo.Bind(shell)
 	useDesktopPlugins()

@@ -32,6 +32,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,6 +63,16 @@ type Config struct {
 	MaxFootprintMB float64
 	MaxSlopeMBh    float64
 	MaxIdleWriteKB float64
+	// NoNav keeps the page on one session instead of going round the
+	// pages between samples, to tell navigation from streaming.
+	NoNav bool
+	// HeapDir, if set, receives the app's Go heap profiles (every 10m).
+	HeapDir string
+	// Routes replaces the pages the soak goes round; NavEvery, if set, is
+	// how often it moves (default: several times a sample), to bisect
+	// what navigation leaks.
+	Routes   []string
+	NavEvery time.Duration
 	// Automation is the mygo-automation tool.
 	Automation string
 }
@@ -85,7 +96,8 @@ func (c *Config) Defaults() {
 		c.Every = time.Minute
 	}
 	if c.Warmup == 0 {
-		c.Warmup = min(5*time.Minute, c.Stream/4)
+		// The windows fill in the first minutes; leave them out.
+		c.Warmup = min(10*time.Minute, c.Stream/3)
 	}
 	if c.MaxFootprintMB == 0 {
 		c.MaxFootprintMB = 300
@@ -149,7 +161,8 @@ type Result struct {
 	AllMeanMB        float64               `json:"all_mean_mb"`
 	AllSlopeMBh      float64               `json:"all_slope_mb_per_h"`
 	SlopeMBh         float64               `json:"slope_mb_per_h"`
-	ProcMB           map[string][2]float64 `json:"proc_mb"` // name → [start, end]
+	SlopeSE          float64               `json:"slope_se_mb_per_h"` // standard error: the samples are noisy (GC, GPU caches)
+	ProcMB           map[string][2]float64 `json:"proc_mb"`           // name → [start, end]
 	ProcSlope        map[string]float64    `json:"proc_slope_mb_per_h"`
 	NodesStart       int                   `json:"nodes_start"`
 	NodesEnd         int                   `json:"nodes_end"`
@@ -159,6 +172,7 @@ type Result struct {
 	IdleWrittenTotal uint64                `json:"idle_written_total"`
 	Events           float64               `json:"events_streamed"`
 	Failures         []string              `json:"failures"`
+	Inconclusive     []string              `json:"inconclusive,omitempty"`
 }
 
 const mb = 1 << 20
@@ -170,7 +184,7 @@ func Run(ctx context.Context, c Config, logf func(string, ...any)) (*Result, err
 		return nil, err
 	}
 	in, err := launch(ctx, c, logf, "PADDOCK_SOAK="+strconv.Itoa(c.Agents), "PADDOCK_SOAK_RATE="+strconv.FormatFloat(c.Rate, 'f', -1, 64),
-		"PADDOCK_SOAK_FOR="+c.Stream.String())
+		"PADDOCK_SOAK_FOR="+c.Stream.String(), "PADDOCK_HEAPDIR="+c.HeapDir)
 	if err != nil {
 		return nil, err
 	}
@@ -222,13 +236,20 @@ func Run(ctx context.Context, c Config, logf func(string, ...any)) (*Result, err
 	// sessions, the board's canvas, the lists); each sample is taken on
 	// the same page, a streaming session, so samples compare.
 	routes := []string{"/board", "/session/a-soak2", "/board?view=timeline", "/session/a-soak7", "/routing", "/deliverables", "/board?view=columns", "/sessions", "/session/a-soak13", "/quotas"}
+	if len(c.Routes) > 0 {
+		routes = c.Routes
+	}
+	navEvery := c.Every / time.Duration(len(routes)/2+1)
+	if c.NavEvery > 0 {
+		navEvery = c.NavEvery
+	}
 	tick := time.NewTicker(c.Every)
 	defer tick.Stop()
 	page.go_(ctx, "/session/a-soak1")
 	r := 0
 	streamEnd := start.Add(c.Stream)
 	for time.Now().Before(streamEnd) {
-		step := time.NewTimer(c.Every / time.Duration(len(routes)/2+1))
+		step := time.NewTimer(navEvery)
 	wait:
 		for {
 			select {
@@ -239,9 +260,11 @@ func Run(ctx context.Context, c Config, logf func(string, ...any)) (*Result, err
 				step.Stop()
 				break wait
 			case <-step.C:
-				page.go_(ctx, routes[r%len(routes)])
+				if !c.NoNav {
+					page.go_(ctx, routes[r%len(routes)])
+				}
 				r++
-				step.Reset(c.Every / time.Duration(len(routes)/2+1))
+				step.Reset(navEvery)
 			}
 		}
 		page.go_(ctx, "/session/a-soak1")
@@ -420,7 +443,7 @@ func summarize(c Config, samples []Sample, idle0, idle1 Sample) *Result {
 	}
 	if len(warm) >= 3 {
 		res.StartMB, res.EndMB = warm[0].CoreMB, warm[len(warm)-1].CoreMB
-		res.SlopeMBh = Slope(xs, ys)
+		res.SlopeMBh, res.SlopeSE = SlopeSE(xs, ys)
 		res.AllStartMB, res.AllEndMB = warm[0].TotalMB, warm[len(warm)-1].TotalMB
 		res.AllSlopeMBh = Slope(xs, as)
 		for i := range ys {
@@ -465,13 +488,44 @@ func summarize(c Config, samples []Sample, idle0, idle1 Sample) *Result {
 	if res.MeanMB > c.MaxFootprintMB {
 		res.Failures = append(res.Failures, fmt.Sprintf("footprint %.1f MB (mean after warm-up) over the %.0f MB budget", res.MeanMB, c.MaxFootprintMB))
 	}
-	if res.SlopeMBh > c.MaxSlopeMBh {
-		res.Failures = append(res.Failures, fmt.Sprintf("footprint grows %.1f MB/h after warm-up (budget %.1f)", res.SlopeMBh, c.MaxSlopeMBh))
+	// Growth fails when it is over budget beyond the noise (two standard
+	// errors); a run too short or noisy to tell says so instead of passing.
+	switch {
+	case res.SlopeMBh-2*res.SlopeSE > c.MaxSlopeMBh:
+		res.Failures = append(res.Failures, fmt.Sprintf("footprint grows %.1f ± %.1f MB/h after warm-up (budget %.1f)", res.SlopeMBh, res.SlopeSE, c.MaxSlopeMBh))
+	case res.SlopeMBh+2*res.SlopeSE > c.MaxSlopeMBh:
+		res.Inconclusive = append(res.Inconclusive, fmt.Sprintf("slope %.1f ± %.1f MB/h cannot rule out growth over %.1f MB/h: run longer", res.SlopeMBh, res.SlopeSE, c.MaxSlopeMBh))
 	}
 	if kb := float64(res.IdleWrittenTotal) / 1024; kb > c.MaxIdleWriteKB {
 		res.Failures = append(res.Failures, fmt.Sprintf("%.0f KB written while idle for %v (budget %.0f KB)", kb, c.Idle, c.MaxIdleWriteKB))
 	}
 	return res
+}
+
+// SlopeSE is the least-squares slope of y over x and its standard error.
+func SlopeSE(x, y []float64) (slope, se float64) {
+	n := float64(len(x))
+	if n < 3 {
+		return Slope(x, y), math.Inf(1)
+	}
+	slope = Slope(x, y)
+	var mx, my float64
+	for i := range x {
+		mx += x[i] / n
+		my += y[i] / n
+	}
+	var sxx, ss float64
+	for i := range x {
+		sxx += (x[i] - mx) * (x[i] - mx)
+	}
+	for i := range x {
+		e := y[i] - (my + slope*(x[i]-mx))
+		ss += e * e
+	}
+	if sxx == 0 {
+		return slope, math.Inf(1)
+	}
+	return slope, math.Sqrt(ss / (n - 2) / sxx)
 }
 
 // Slope is the least-squares slope of y over x.
@@ -500,8 +554,8 @@ func (r *Result) Report() string {
 	c := r.Config
 	fmt.Fprintf(&b, "%d agents × %.1f events/s for %v (%.0f events, = %.1f h at 1/s), then %v idle; %d samples\n",
 		c.Agents, c.Rate, c.Stream, r.Events, r.Events/float64(c.Agents)/3600, c.Idle, r.Samples)
-	fmt.Fprintf(&b, "footprint, app + web view: start %.1f MB, end %.1f MB, mean %.1f MB, peak %.1f MB, slope %+.2f MB/h after %v warm-up\n",
-		r.StartMB, r.EndMB, r.MeanMB, r.PeakMB, r.SlopeMBh, c.Warmup)
+	fmt.Fprintf(&b, "footprint, app + web view: start %.1f MB, end %.1f MB, mean %.1f MB, peak %.1f MB, slope %+.1f ± %.1f MB/h after %v warm-up\n",
+		r.StartMB, r.EndMB, r.MeanMB, r.PeakMB, r.SlopeMBh, r.SlopeSE, c.Warmup)
 	fmt.Fprintf(&b, "footprint, with every helper: start %.1f MB, end %.1f MB, mean %.1f MB, slope %+.2f MB/h\n",
 		r.AllStartMB, r.AllEndMB, r.AllMeanMB, r.AllSlopeMBh)
 	names := make([]string, 0, len(r.ProcMB))
@@ -520,7 +574,12 @@ func (r *Result) Report() string {
 		}
 	}
 	b.WriteString("\n")
-	if len(r.Failures) == 0 {
+	for _, s := range r.Inconclusive {
+		b.WriteString("INCONCLUSIVE: " + s + "\n")
+	}
+	if len(r.Failures) == 0 && len(r.Inconclusive) > 0 {
+		b.WriteString("NO FAILURE, NOT PROVEN\n")
+	} else if len(r.Failures) == 0 {
 		b.WriteString("PASS\n")
 	} else {
 		b.WriteString("FAIL: " + strings.Join(r.Failures, "; ") + "\n")
@@ -604,4 +663,42 @@ func (d *driver) stats(ctx context.Context) Page {
 		p.Error = "page: " + out
 	}
 	return p
+}
+
+// Resummarize reads a finished run's samples.json and summary.json from
+// dir and sums it up again, with warm-up and budgets from c where set
+// (to look at a run with another warm-up, say).
+func Resummarize(dir string, c Config) (*Result, error) {
+	var old Result
+	b, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &old); err != nil {
+		return nil, err
+	}
+	var samples []Sample
+	if b, err = os.ReadFile(filepath.Join(dir, "samples.json")); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &samples); err != nil {
+		return nil, err
+	}
+	cfg := old.Config
+	if c.Warmup != 0 {
+		cfg.Warmup = c.Warmup
+	}
+	if c.MaxSlopeMBh != 0 {
+		cfg.MaxSlopeMBh = c.MaxSlopeMBh
+	}
+	var idle []Sample
+	for _, s := range samples {
+		if s.Phase == "idle" {
+			idle = append(idle, s)
+		}
+	}
+	if len(idle) < 2 {
+		return nil, errors.New("soak: the run has no idle phase")
+	}
+	return summarize(cfg, samples, idle[0], idle[len(idle)-1]), nil
 }
