@@ -25,7 +25,7 @@
 
 - **一个任务默认一个 worktree 分支**，团队里每个写代码的 Agent 再各开一个子 worktree；只读的 Agent（评审、调研）共用任务的 worktree。
 - **Agent 会话与设备绑定**：会话跑在哪台机器的 agentd 里就一直在那里，客户端断开不影响。
-- **模型与 Agent 解耦**：任何 Agent 都可以用池子里的任何模型（经网关）；Claude Code 用自己的 Claude 订阅时直连官方（保住它的 Remote Control），用池子里其他模型时走网关。
+- **模型与 Agent 解耦，统一走网关**（同 magpie）：所有 Agent（包括 Claude Code）都经网关，任何 Agent 都能用池子里的任何订阅和模型；Claude Code 用自己的 Claude 订阅时，网关原样透传它的登录。远程控制由 Paddock 自己的手机端负责，不依赖各家官方的 Remote Control；个别会话可以选"直连"（`--direct`）。
 
 ## 2. 使用流程
 
@@ -155,7 +155,7 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 
 | Agent | 接入方式 | 备注 |
 |---|---|---|
-| Claude Code | ACP 适配器（Zed 维护） | 用自己的订阅时直连官方 |
+| Claude Code | ACP 适配器（`@agentclientprotocol/claude-agent-acp`） | 经网关，自己的订阅原样透传 |
 | Codex CLI | ACP 适配器（codex-acp） | 已用真实账号跑通网关 |
 | **Antigravity CLI**（`agy`） | 原生 ACP：`agy acp` | Google 个人订阅已从 Gemini CLI 切到它 |
 | OpenCode | 原生 ACP | |

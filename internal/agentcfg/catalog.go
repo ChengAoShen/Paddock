@@ -140,7 +140,7 @@ var Agents = []*Agent{
 			{Via: "winget", OS: []string{"windows"}, Cmd: "winget install Anthropic.ClaudeCode"},
 			{Via: "npm", Cmd: "npm install -g @anthropic-ai/claude-code"},
 		},
-		Note: "stays on its own subscription unless wired with --gateway (keeps Remote Control working)",
+		Note: "goes through the gateway like every agent, its own Claude sign-in passed through; --direct puts it back on api.anthropic.com",
 		Files: func(e Env) Files {
 			d := e.dirEnv("CLAUDE_CONFIG_DIR", ".claude")
 			mcp := e.home(".claude.json")

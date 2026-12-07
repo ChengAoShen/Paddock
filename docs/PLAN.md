@@ -93,7 +93,7 @@
 |---|---|
 | Agent 目录：Claude Code、Codex、Antigravity CLI（agy）、Gemini CLI（旧）、OpenCode、Qwen Code、Kimi Code、Copilot CLI、Crush、Factory Droid、DeepSeek Harness（dsh）、Codewhale、MiniMax Code、Goose；各 OS 配置路径、LobeHub 图标、ACP 原生/适配器启动命令 | ✅ `internal/agentcfg` |
 | 检测安装与版本、一键安装（npm / brew / winget / 官方脚本，`--yes` 才非交互执行） | ✅ `paddock agents`、`paddock agents install` |
-| 一键把 Agent 指向网关并选模型（原子改写配置、保留注释和格式；JSON/JSONC、TOML、YAML、.env；备份 + 逐键记录，`paddock restore` 精确还原，外部改动过则只撤回 Paddock 的键） | ✅ `paddock use` / `paddock restore`（`internal/agentcfg/edit`）。Claude Code 默认留在自己的订阅（Remote Control 可用），`--gateway` 才经网关；dsh、MiniMax Code 暂需手动接入；agy / Gemini CLI 需网关的 Gemini 入口 |
+| 一键把 Agent 指向网关并选模型（原子改写配置、保留注释和格式；JSON/JSONC、TOML、YAML、.env；备份 + 逐键记录，`paddock restore` 精确还原，外部改动过则只撤回 Paddock 的键） | ✅ `paddock use` / `paddock restore`（`internal/agentcfg/edit`）。所有 Agent 默认经网关（Claude Code 自己的订阅原样透传），`--direct` 让 Claude Code 直连官方；dsh、MiniMax Code 暂需手动接入；agy / Gemini CLI 需网关的 Gemini 入口 |
 | Profiles：一组 Agent 配置一键切换（切换时还原不在 profile 里的 Agent） | ✅ `paddock profile save/use/list/show/delete`（`internal/profile`） |
 | Library：指令、MCP 服务器、Skills 写一次，同步到每个 Agent 的格式（指令写在标记块里；只改动 Paddock 写入的条目，同名的用户条目保留并提示） | ✅ `paddock library sync [--dry-run]`（`internal/library`）；子 Agent、slash 命令、Skill router 待做 |
 | Agent 自动更新（检测有新版本、按安装方式更新） | 🟡 有版本检测；更新目前即重新运行安装命令 |

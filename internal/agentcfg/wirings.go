@@ -86,10 +86,11 @@ func atBase(u, base string) bool {
 var claudeModelEnv = []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"}
 
-// Claude Code stays on its own subscription, talking to api.anthropic.com
-// itself (so its phone Remote Control keeps working), unless --gateway
-// asks for it to go through Paddock. A gateway ref (provider/model) needs
-// the gateway; a Claude model through it keeps the sign-in, passed through.
+// Claude Code goes through Paddock's gateway like every other agent (as in
+// magpie): a Claude model keeps its own sign-in, passed through, and a
+// gateway ref (provider/model) is served from the pool. Remote control is
+// Paddock's own; `--direct` (Gateway false) puts it back on
+// api.anthropic.com for anyone who wants Claude's built-in Remote Control.
 func wireClaude(w *Wiring) error {
 	d, err := w.Doc(w.files.Config)
 	if err != nil {
@@ -106,7 +107,7 @@ func wireClaude(w *Wiring) error {
 	}
 	if !w.Gateway {
 		if ref {
-			return fmt.Errorf("%q is a gateway model: add --gateway to route Claude Code through Paddock (Remote Control needs the direct route)", w.Model)
+			return fmt.Errorf("%q is a gateway model: drop --direct to route Claude Code through Paddock", w.Model)
 		}
 		if atBase(str(d, "env", "ANTHROPIC_BASE_URL"), w.Base) {
 			for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"} {

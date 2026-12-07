@@ -4,7 +4,7 @@ package main
 //
 //	paddock agents [--json]                      detected agents, versions, wiring
 //	paddock agents install AGENT [--via X] [--yes]
-//	paddock use AGENT MODEL [--gateway] [--dry-run]
+//	paddock use AGENT MODEL [--direct] [--dry-run]
 //	paddock restore AGENT [--force] [--dry-run]
 
 import (
@@ -22,7 +22,7 @@ import (
 
 func init() {
 	register("agents", "agents [--json] | agents install AGENT [--via npm|brew|script|winget] [--yes]", runAgents)
-	register("use", "use AGENT MODEL|group/NAME [--gateway] [--dry-run]", runUse)
+	register("use", "use AGENT MODEL|group/NAME [--direct] [--dry-run]", runUse)
 	register("restore", "restore AGENT [--force] [--dry-run]", runRestore)
 }
 
@@ -194,12 +194,12 @@ func install(a *agentcfg.Agent, via string, yes bool) {
 func runUse(cfg *config.Config, _ *slog.Logger, args []string) {
 	pos, flags := parseArgs(args)
 	if len(pos) < 2 {
-		fatal("usage: paddock use AGENT MODEL|group/NAME [--gateway] [--dry-run]\n" +
-			"  Claude Code stays on its own subscription; --gateway routes it through Paddock")
+		fatal("usage: paddock use AGENT MODEL|group/NAME [--direct] [--dry-run]\n" +
+			"  every agent goes through Paddock's gateway; --direct leaves Claude Code talking to api.anthropic.com")
 	}
 	a := agentArg(pos[0])
 	dry := has(flags, "dry-run")
-	t := agentcfg.Target{Model: pos[1], Gateway: has(flags, "gateway"), Base: gatewayBase(cfg), Key: gatewayKey}
+	t := agentcfg.Target{Model: pos[1], Gateway: !has(flags, "direct"), Base: gatewayBase(cfg), Key: gatewayKey}
 	if a.ID != "claude" {
 		t.Gateway = true
 	}

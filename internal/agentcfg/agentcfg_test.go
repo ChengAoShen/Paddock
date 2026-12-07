@@ -139,12 +139,12 @@ func TestRestoreKeepsLaterChanges(t *testing.T) {
 	}
 }
 
-// Claude Code stays on its subscription unless --gateway.
-func TestClaudeDefaultsToSubscription(t *testing.T) {
+// Claude Code goes through the gateway; --direct (Gateway false) takes it off.
+func TestClaudeGatewayAndDirect(t *testing.T) {
 	e := sandbox(t)
 	a := Find("claude")
 	if _, err := Use(e, a, Target{Model: "copilot/gpt-5.5", Base: base, Key: "paddock"}, false); err == nil {
-		t.Fatal("a gateway model without --gateway was accepted")
+		t.Fatal("a gateway model with --direct was accepted")
 	}
 	if _, err := Use(e, a, Target{Model: "copilot/gpt-5.5", Base: base, Key: "paddock", Gateway: true}, false); err != nil {
 		t.Fatal(err)
