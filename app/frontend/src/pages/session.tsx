@@ -410,6 +410,7 @@ function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: (
   const [sending, setSending] = useState(false);
   const [sel, setSel] = useState(0);
   const file = useRef<HTMLInputElement>(null);
+  const photo = useRef<HTMLInputElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   const slash = text.startsWith("/") && !text.includes(" ") && !text.includes("\n");
   const cmds = useMemo(() => (slash ? d.commands.filter((c) => ("/" + c.name).startsWith(text)).slice(0, 8) : []), [slash, text, d.commands]);
@@ -429,6 +430,7 @@ function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: (
       .map(async (f) => ({ name: f.name, size: f.size, data: (await fileToImage(f)).data })));
     setFiles((cur) => [...cur, ...docs].slice(0, 10));
   };
+  const picked = (e: Event) => { const el = e.target as HTMLInputElement; add(Array.from(el.files ?? [])); el.value = ""; };
   const send = async () => {
     if (!text.trim() && !images.length && !files.length) return;
     setSending(true);
@@ -478,8 +480,12 @@ function Composer({ d, w, onSent }: { d: SessionDetail; w?: Workspace; onSent: (
           if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isPhone()) { e.preventDefault(); send(); }
         }} />
       <div class="cbar">
-        <input ref={file} type="file" multiple hidden onChange={(e) => { add(Array.from((e.target as HTMLInputElement).files ?? [])); (e.target as HTMLInputElement).value = ""; }} />
-        <button class="iconbtn" aria-label={t("Attach images or files")} title={t("Attach images or files")} onClick={() => file.current?.click()}><Icon name="paperclip" size={16} /></button>
+        {/* A phone opens its photo library only for an image-only picker and
+            its file browser for any other, so there it gets both buttons. */}
+        <input ref={file} type="file" multiple hidden onChange={picked} />
+        <input ref={photo} type="file" accept="image/*" multiple hidden onChange={picked} />
+        {isPhone() && <button class="iconbtn" aria-label={t("Add photos")} title={t("Add photos")} onClick={() => photo.current?.click()}><Icon name="picture" size={16} /></button>}
+        <button class="iconbtn" aria-label={t(isPhone() ? "Attach files" : "Attach images or files")} title={t(isPhone() ? "Attach files" : "Attach images or files")} onClick={() => file.current?.click()}><Icon name="paperclip" size={16} /></button>
         <ModelPill d={d} w={w} />
         <ModePill a={a} may={can(w, "approve")} />
         <BypassPill a={a} small />

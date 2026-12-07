@@ -28,6 +28,13 @@ for (const sc of document.querySelectorAll(".showcase")) {
   }, { threshold: 0.3 }).observe(sc);
 }
 
+// Opened from disk, a folder link shows the folder's listing, not its page.
+if (location.protocol === "file:")
+  for (const a of document.querySelectorAll("a[href]")) {
+    const h = a.getAttribute("href");
+    if (!/^[a-z]+:|^#/i.test(h) && /(^|\/)\.{0,2}$|\/$/.test(h.split("#")[0])) a.setAttribute("href", h.replace(/\/?(#|$)/, (m, x) => "/index.html" + x).replace(/^\/index/, "index").replace(/^\.\/index/, "./index"));
+  }
+
 const ua = navigator.userAgent;
 const os = /Windows/i.test(ua) ? "windows" : /Android/i.test(ua) ? "android" : /iPhone|iPad/i.test(ua) ? "ios" : /Linux/i.test(ua) ? "linux" : "mac";
 for (const el of document.querySelectorAll("[data-os-label]")) {
