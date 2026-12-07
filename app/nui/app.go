@@ -50,6 +50,7 @@ type App struct {
 	palette paletteState
 	toast   toastState
 	lists   listsState
+	prefs   prefStore
 
 	themeKey string // the appearance and accent the tokens were made for
 }

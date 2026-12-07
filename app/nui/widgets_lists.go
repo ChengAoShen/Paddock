@@ -104,7 +104,6 @@ func failText(err error) string {
 // listsState is the App's state for the lists' shared dialogs.
 type listsState struct {
 	dlg nodeDialog
-	nav navPersist
 }
 
 // nodeDialog is the dialog a node's menu opened.

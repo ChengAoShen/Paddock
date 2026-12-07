@@ -38,8 +38,8 @@ var tlSteps = func() []time.Duration {
 }()
 
 // timelineState is the timeline's zoom and scroll, kept while the app runs.
-// tlFold are the project segments folded ("tl:<project>"), kept while
-// the app runs.
+// tlFold are the project segments folded ("tl:<project>"), kept between
+// launches (prefs.go).
 var tlFold = map[string]bool{}
 
 type timelineState struct {

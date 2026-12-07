@@ -41,8 +41,7 @@ type stage struct {
 	Members []client.Member
 }
 
-// preset is a saved custom workflow. The web pages keep them in the
-// browser's storage; here they live as long as the app.
+// preset is a saved custom workflow, kept between launches (prefs.go).
 type preset struct {
 	ID, Name string
 	Shape    string
@@ -50,7 +49,7 @@ type preset struct {
 	Stages   []stage
 }
 
-// presets are the templates saved while the app runs.
+// presets are the templates saved.
 var presets []preset
 
 type workflow struct {

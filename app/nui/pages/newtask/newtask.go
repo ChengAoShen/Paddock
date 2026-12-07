@@ -28,6 +28,7 @@ func init() {
 }
 
 func view(c *ui.Context, p *nui.Page) {
+	persistPresets(p.App)
 	root := ui.Column(c)
 	f := ui.Local(root, "newtask", newForm)
 	w := p.Workspace()

@@ -63,6 +63,7 @@ var st = &state{asideW: nui.AsideW, open: map[string]bool{}}
 const contentMin = 480
 
 func view(c *ui.Context, p *nui.Page) {
+	persist(p.App)
 	w := p.Workspace()
 	if p.Phone {
 		phoneBoard(c, p, w)

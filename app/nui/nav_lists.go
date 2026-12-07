@@ -1,7 +1,6 @@
 package nui
 
 import (
-	"encoding/json"
 	"sort"
 
 	"github.com/egoist/mygo/ui"
@@ -18,11 +17,6 @@ type navMemory struct {
 	Opened []string `json:"opened,omitempty"`
 }
 
-type navPersist struct {
-	loaded bool
-	saved  string
-}
-
 func keysOf(m map[string]bool) []string {
 	var ks []string
 	for k, on := range m {
@@ -34,55 +28,25 @@ func keysOf(m map[string]bool) []string {
 	return ks
 }
 
-// loadNav reads the sidebar's memory, once.
+// loadNav reads the sidebar's memory (once: the App calls it at New).
 func (a *App) loadNav() {
-	p := &a.lists.nav
-	if p.loaded {
+	var m navMemory
+	if !a.LoadPref("nav", &m) {
 		return
 	}
-	p.loaded = true
-	st, ok := a.b.(UIState)
-	if !ok {
-		return
-	}
-	b := st.LoadUIState()
-	var m struct {
-		Nav navMemory `json:"nav"`
-	}
-	if len(b) == 0 || json.Unmarshal(b, &m) != nil {
-		return
-	}
-	a.nav.collapsed = m.Nav.Rail
-	for _, k := range m.Nav.Closed {
+	a.nav.collapsed = m.Rail
+	for _, k := range m.Closed {
 		a.nav.closed[k] = true
 	}
-	for _, k := range m.Nav.Opened {
+	for _, k := range m.Opened {
 		a.nav.opened[k] = true
 	}
-	p.saved = string(b)
 }
 
 // persistNav stores the sidebar's memory when it changed (called every
 // frame the sidebar builds: the comparison is of a few short strings).
 func (a *App) persistNav() {
-	a.loadNav()
-	st, ok := a.b.(UIState)
-	if !ok {
-		return
-	}
-	m := struct {
-		Nav navMemory `json:"nav"`
-	}{navMemory{Rail: a.nav.collapsed, Closed: keysOf(a.nav.closed), Opened: keysOf(a.nav.opened)}}
-	b, _ := json.Marshal(m)
-	if string(b) == a.lists.nav.saved {
-		return
-	}
-	a.lists.nav.saved = string(b)
-	if a.opts.Sync {
-		_ = st.SaveUIState(b)
-		return
-	}
-	go func() { _ = st.SaveUIState(b) }()
+	a.SavePref("nav", navMemory{Rail: a.nav.collapsed, Closed: keysOf(a.nav.closed), Opened: keysOf(a.nav.opened)})
 }
 
 // ShellUpdateInfo says whether a newer version of the app is available
