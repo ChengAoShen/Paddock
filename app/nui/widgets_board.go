@@ -382,7 +382,7 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 	if o.Small {
 		h, fs = 28, FSSm
 	}
-	b := Frost(c, ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 12).Gap(6).Radius(RBtn).Shrink(0).MaxWidth(240))
+	b := Frost(c, ui.ButtonBase(c).Height(h).Padding(0, 10, 0, 12).Gap(6).Radius(RBtn).Shrink(0).MaxWidth(240))
 	if o.Width > 0 {
 		b.Width(o.Width)
 	}
@@ -402,6 +402,9 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 		if o.Icon != "" {
 			Icon(c, o.Icon, 13).TextColor(k.Text3)
 		}
+		if o.Label != "" {
+			ui.Text(c, o.Label).FontSize(fs).TextColor(k.Text3).SingleLine()
+		}
 		t := ui.Text(c, text).FontSize(fs).SingleLine().Shrink(1)
 		if set {
 			t.TextColor(k.AccentInk).FontWeight(600)
@@ -419,7 +422,7 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 		if k.Dark {
 			bg = ui.RGBA(40, 40, 44, .97)
 		}
-		panel.Margin(6, 0, 0, 0).Padding(6).Gap(1).Radius(RTile).Background(bg).Border(1, k.GlassBorder).
+		panel.Margin(4, 0, 0, 0).Padding(6).Gap(1).Radius(RTile).Background(bg).Border(1, k.GlassBorder).
 			Shadow(0, 8, 32, 0, k.GlassShadow).MinWidth(200).MaxWidth(360).MaxHeight(420)
 		ui.Scroll(c).Shrink(1).Gap(1).Children(func() {
 			for _, opt := range options {

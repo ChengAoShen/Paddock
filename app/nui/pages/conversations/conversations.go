@@ -208,9 +208,20 @@ func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.Con
 	dd := func(v *string, label string, opts []nui.Option) {
 		nui.Dropdown(c, v, opts, nui.DropdownOpts{Label: label, Placeholder: all, Small: true})
 	}
-	dd(&f.project, nui.T("Project"), withAll(projects))
-	dd(&f.program, nui.T("Agent"), withAll(sorted(programs)))
-	dd(&f.device, nui.T("Device"), withAll(sorted(devices)))
+	// Project, agent and device choose several (the web's multi
+	// dropdowns); the filter keeps them comma-separated.
+	multi := func(v *string, label string, opts []nui.Option) {
+		var vals []string
+		if *v != "" {
+			vals = strings.Split(*v, ",")
+		}
+		if nui.MultiDropdown(c.Key("f-"+label), &vals, opts, all, nui.DropdownOpts{Label: label, Small: true}).Changed() {
+			*v = strings.Join(vals, ",")
+		}
+	}
+	multi(&f.project, nui.T("Project"), projects)
+	multi(&f.program, nui.T("Agent"), sorted(programs))
+	multi(&f.device, nui.T("Device"), sorted(devices))
 	dd(&f.since, nui.T("Time"), []nui.Option{{Value: "", Label: nui.T("Any time")}, {Value: "1d", Label: nui.T("Last 24 hours")},
 		{Value: "7d", Label: nui.T("Last 7 days")}, {Value: "30d", Label: nui.T("Last 30 days")}})
 	dd(&f.status, nui.T("Status"), withAll(sts))
