@@ -7,6 +7,7 @@ package providers
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	"paddock/internal/pool"
@@ -28,9 +29,25 @@ const (
 type Account struct {
 	ID    string // stable within the provider
 	Label string // shown to people: an email, a key's tail
-	Plan  string
 	State pool.State
 	Auth  Auth
+
+	mu   sync.Mutex
+	plan string // subscription tier; quota polls update it while status reads it
+}
+
+// Plan reports the account's subscription tier, if known.
+func (a *Account) Plan() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.plan
+}
+
+// SetPlan records the account's subscription tier.
+func (a *Account) SetPlan(plan string) {
+	a.mu.Lock()
+	a.plan = plan
+	a.mu.Unlock()
 }
 
 // PoolState lets pool.Order sort accounts.

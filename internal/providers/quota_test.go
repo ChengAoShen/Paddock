@@ -147,8 +147,8 @@ func TestCopilotQuota(t *testing.T) {
 	if !ok || w.UsedPercent != 20 || w.Used != 300 || w.Limit != 1500 || w.Kind != pool.KindMonth || w.ResetAt.Year() != 2027 {
 		t.Fatalf("premium %+v", w)
 	}
-	if len(snap.Windows) != 1 || p.accts[0].Plan != "individual_pro" {
-		t.Fatalf("windows %+v plan %q", snap.Windows, p.accts[0].Plan)
+	if len(snap.Windows) != 1 || p.accts[0].Plan() != "individual_pro" {
+		t.Fatalf("windows %+v plan %q", snap.Windows, p.accts[0].Plan())
 	}
 }
 

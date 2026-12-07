@@ -75,7 +75,7 @@ func NewCodexProvider(c config.Provider) (*CodexProvider, error) {
 		if label == "" {
 			label = filepath.Base(h)
 		}
-		p.accts = append(p.accts, &Account{ID: shortHash(h), Label: label, Plan: auth.plan, Auth: auth})
+		p.accts = append(p.accts, &Account{ID: shortHash(h), Label: label, plan: auth.plan, Auth: auth})
 	}
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no ChatGPT sign-in found in %v", c.ID, homes)
@@ -238,7 +238,7 @@ func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 	set("primary", out.RateLimit.Primary)
 	set("secondary", out.RateLimit.Secondary)
 	if out.PlanType != "" {
-		a.Plan = out.PlanType
+		a.SetPlan(out.PlanType)
 	}
 	return nil
 }

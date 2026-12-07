@@ -869,7 +869,7 @@ func (g *Gateway) Snapshot() Status {
 		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.strategy[p.ID()]}
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
-			ps.Accounts = append(ps.Accounts, AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan, Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)})
+			ps.Accounts = append(ps.Accounts, AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)})
 			s.CostUSD += snap.CostUSD
 			for m, u := range snap.Models {
 				ms := s.Models[m]

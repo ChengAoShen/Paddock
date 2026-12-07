@@ -375,7 +375,7 @@ func (p *CopilotProvider) pollOne(ctx context.Context, a *Account) error {
 		a.State.SetWindow(name, w)
 	}
 	if data.Plan != "" {
-		a.Plan = data.Plan
+		a.SetPlan(data.Plan)
 	}
 	return nil
 }
