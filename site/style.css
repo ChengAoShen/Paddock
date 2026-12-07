@@ -228,6 +228,11 @@ footer a:hover { color: var(--text); }
 }
 /* the nav's buttons keep to one line */
 .top .btn, .top .nav-gh, .top .lang { white-space: nowrap; flex: none; }
+/* the language, GitHub and download sit together at the right, 12px apart, all one height */
+.top .lang { display: inline-flex; align-items: center; height: 34px; padding: 0 8px; border-radius: 8px; }
+.top .lang:hover { background: rgba(255,255,255,.06); }
+.top .lang + .nav-gh, .top .nav-gh + .btn { margin-left: -18px; }
+.top .nav-gh { height: 34px; box-sizing: border-box; }
 
 /* no word left alone on a line: headings balance their lines, text avoids orphans */
 h1, h2, h3 { text-wrap: balance; }
