@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -27,7 +26,7 @@ func (g *Gateway) gemini(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, method := strings.TrimPrefix(rest[:i], "models/"), rest[i+1:]
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	raw, err := readBody(r)
 	if err != nil {
 		writeError(w, providers.Gemini, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return

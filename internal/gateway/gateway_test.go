@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/klauspost/compress/zstd"
 	"io"
 	"log/slog"
 	"net/http"
@@ -412,5 +414,30 @@ func TestPresetsResolve(t *testing.T) {
 		if len(errs) > 0 {
 			t.Errorf("%s: %v", id, errs)
 		}
+	}
+}
+
+// Codex sends its Responses requests zstd-compressed.
+func TestCompressedRequestBody(t *testing.T) {
+	var seen atomic.Value
+	up := httptest.NewServer(anthropicUp(t, &seen))
+	defer up.Close()
+	gw := newGW(t, &config.Config{Providers: []config.Provider{{ID: "kimi", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k"}, Models: []string{"k3"}}}})
+	plain := `{"model":"kimi/k3","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`
+	enc, _ := zstd.NewWriter(nil)
+	req, _ := http.NewRequest(http.MethodPost, gw.URL+"/v1/responses", bytes.NewReader(enc.EncodeAll([]byte(plain), nil)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "zstd")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "response.completed") {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	if up1, _ := seen.Load().(string); !strings.Contains(up1, `"model":"k3"`) {
+		t.Fatalf("upstream body: %s", up1)
 	}
 }

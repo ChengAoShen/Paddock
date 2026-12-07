@@ -275,7 +275,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 
 func (g *Gateway) serve(f providers.Format) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+		raw, err := readBody(r)
 		if err != nil {
 			writeError(w, f, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return
@@ -879,7 +879,7 @@ func queryOf(r *http.Request) string {
 
 // countTokens passes Claude credentials through and estimates otherwise.
 func (g *Gateway) countTokens(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	raw, _ := readBody(r)
 	var m translate.MsgRequest
 	_ = json.Unmarshal(raw, &m)
 	if len(g.Resolve(r.Context(), m.Model)) == 0 && hasAnthropicCredential(r) {
