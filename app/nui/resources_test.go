@@ -17,6 +17,7 @@ import (
 	"paddock/app/nui"
 	_ "paddock/app/nui/pages/agents"
 	_ "paddock/app/nui/pages/devices"
+	_ "paddock/app/nui/pages/library"
 	_ "paddock/app/nui/pages/quotas"
 	_ "paddock/app/nui/pages/routing"
 )
@@ -197,6 +198,56 @@ func TestDevicesPage(t *testing.T) {
 	_ = b
 }
 
+func TestLibraryImport(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newResApp(t, "/library", nui.Platform{})
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	settle(tt)
+	for _, s := range []string{"Library", "Instructions", "MCP servers", "Import"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	for _, step := range []string{"Import", "Agents", "Preview"} {
+		if err := tt.Click(step); err != nil {
+			t.Fatalf("%s: %v (%q)", step, err, tt.Texts())
+		}
+		settle(tt)
+	}
+	if !tt.HasText("All agents") || !tt.HasText("playwright") {
+		t.Fatalf("no plan: %q", tt.Texts())
+	}
+	if err := tt.Click("Import 1 item"); err != nil {
+		if err := tt.Click("Select all"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+	}
+	var btn string
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "Import ") && strings.HasSuffix(s, "items") {
+			btn = s
+		}
+	}
+	if btn != "" {
+		if err := tt.Click(btn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle(tt)
+	if !tt.HasText("Imported") {
+		t.Fatalf("not imported: %q", tt.Texts())
+	}
+	if err := tt.Click("Done"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("playwright") {
+		t.Errorf("playwright not in the library: %q", tt.Texts())
+	}
+}
+
 func TestAgentsPage(t *testing.T) {
 	nui.SetLang("en")
 	a, src := newResApp(t, "/agents", nui.Platform{})
@@ -265,7 +316,7 @@ func TestResourceShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	var cases []shotCase
-	for _, pg := range []string{"quotas", "routing", "agents", "devices"} {
+	for _, pg := range []string{"quotas", "routing", "agents", "devices", "library"} {
 		cases = append(cases,
 			shotCase{name: pg + "-light-1440", path: "/" + pg, lang: "en", w: 1440, h: 900},
 			shotCase{name: pg + "-dark-1440", path: "/" + pg, lang: "en", dark: true, w: 1440, h: 900},
@@ -341,5 +392,8 @@ var extraShots = []shotCase{
 		click("Add")(t, a, tt)
 	}},
 	{name: "devices-invite-zh", path: "/devices?add=invite", lang: "zh", w: 1080, h: 800},
+	{name: "library-import-light", path: "/library", lang: "en", w: 1440, h: 900, do: click("Import")},
+	{name: "library-plan-dark", path: "/library", lang: "en", dark: true, w: 1440, h: 900, do: click("Import|Agents|Preview|Details")},
+	{name: "library-skills-zh", path: "/library", lang: "zh", w: 1080, h: 800, do: click("导入|技能|Git")},
 	{name: "quotas-add-phone", path: "/quotas?add=1", lang: "zh", dark: true, phone: true, w: 402, h: 874},
 }

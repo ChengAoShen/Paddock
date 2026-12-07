@@ -35,15 +35,15 @@ func TestFrameShowsTheWorkspace(t *testing.T) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	// The sidebar goes to pages; unbuilt ones say so.
+	// The sidebar goes to pages.
 	if err := tt.Click("Library"); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.Router.Path(); got != "/library" {
 		t.Errorf("path %q after clicking Library", got)
 	}
-	if !tt.HasText("Not native yet") {
-		t.Errorf("no placeholder: %q", tt.Texts())
+	if !tt.HasText("Instructions") {
+		t.Errorf("no library: %q", tt.Texts())
 	}
 	// Back returns to Settings.
 	a.Router.Back()

@@ -8,6 +8,7 @@ import (
 	_ "paddock/app/nui/pages/conversations"
 	_ "paddock/app/nui/pages/deliverables"
 	_ "paddock/app/nui/pages/devices"
+	_ "paddock/app/nui/pages/library"
 	_ "paddock/app/nui/pages/me"
 	_ "paddock/app/nui/pages/newtask"
 	_ "paddock/app/nui/pages/onboarding"
