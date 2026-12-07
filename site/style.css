@@ -207,3 +207,22 @@ footer a:hover { color: var(--text); }
 /* no word left alone on a line: headings balance their lines, text avoids orphans */
 h1, h2, h3 { text-wrap: balance; }
 p, small, b, span, li, .nd, .tabnote { text-wrap: pretty; }
+
+/* Live demo (site.js): the app in an iframe, at its own size, scaled to fit */
+iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; transform: scale(var(--s, 1)); color-scheme: dark; background: #1c1c1e;
+  opacity: 0; transition: opacity .5s var(--ease); z-index: 2; }
+.is-live > iframe.live { opacity: 1; }
+.live-pill { display: none; }
+.showcase.is-live .live-pill { display: block; width: fit-content; margin: -10px auto 14px; font-size: 12.5px; color: var(--text3); }
+.showcase.is-live .live-pill::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #34c759; margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 0 3px rgba(52,199,89,.18); }
+.phone .pstatus, .phone .pview, .phone .ptabs { display: none; }
+.phone .scr:has(.is-live) > img { visibility: hidden; }
+.phone .scr .pview.is-live { visibility: visible; }
+.phone .scr:has(.is-live) .pstatus { display: flex; position: absolute; top: 0; left: 0; right: 0; height: 30px; padding: 0 26px; align-items: center; justify-content: space-between; z-index: 3; font-size: 11px; color: #fff; }
+.phone .pstatus span { width: 18px; height: 8px; border: 1px solid rgba(255,255,255,.7); border-radius: 3px; box-shadow: inset 0 0 0 1.5px #0b0b0c; background: #fff; }
+.phone .scr .pview { display: block; visibility: hidden; position: absolute; top: 30px; left: 0; right: 0; bottom: 52px; overflow: hidden; background: #1c1c1e; }
+.phone .scr:has(.is-live) .ptabs { display: flex; position: absolute; left: 0; right: 0; bottom: 0; height: 52px; padding: 5px 8px 12px; background: rgba(22,22,24,.96); border-top: 1px solid rgba(255,255,255,.08); z-index: 3; }
+.phone .ptabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; color: #8e8e93; font: inherit; font-size: 9.5px; cursor: pointer; }
+.phone .ptabs button.on { color: #0a84ff; }
+.phone .ptabs svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.phone .scr:has(.is-live) .island { z-index: 4; }

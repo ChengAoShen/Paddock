@@ -73,3 +73,74 @@ fetch("https://api.github.com/repos/CatVinci-Studio/Paddock", { headers: { Accep
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
   { threshold: 0.15, rootMargin: "0px 0px -60px 0px" });
 document.querySelectorAll(".rv").forEach((el) => io.observe(el));
+
+// The live demo: on a desktop-sized screen the showcase and the phone run
+// the real pages (demo/, sample data, nothing leaves the browser) in place
+// of their screenshots, which stay as the poster until the pages are up.
+{
+  const base = new URL("demo/", document.currentScript?.src || location.href);
+  const zh = document.documentElement.lang.startsWith("zh");
+  const big = matchMedia("(min-width: 900px) and (pointer: fine)").matches;
+  const views = ["graph", "timeline", "columns"];
+
+  // An iframe drawn at the app's own size, scaled to fit its box.
+  const live = (box, w, h, query, hash, onReady, fill = false) => {
+    const f = document.createElement("iframe");
+    f.className = "live"; f.title = zh ? "Paddock 实时演示" : "Paddock live demo";
+    f.width = w; f.height = h; f.loading = "lazy";
+    f.src = base.href + "?lang=" + (zh ? "zh" : "en") + query + hash;
+    // the width is the app's; a box with its own height gets the page that tall
+    const fit = () => { const k = box.clientWidth / w; f.style.setProperty("--s", k); if (fill) f.style.height = box.clientHeight / k + "px"; };
+    new ResizeObserver(fit).observe(box); fit();
+    f.addEventListener("load", () => {
+      // shown once the app has drawn its first page
+      const wait = (n) => f.contentDocument?.querySelector("#app > *") || n > 60 ? (box.classList.add("is-live"), onReady?.(f)) : setTimeout(() => wait(n + 1), 100);
+      wait(0);
+    });
+    box.appendChild(f);
+    return f;
+  };
+
+  const sc = document.querySelector(".showcase");
+  if (big && sc) {
+    const box = sc.querySelector(".shots");
+    const tabs = [...sc.querySelectorAll(".tabs button")];
+    const pill = document.createElement("span");
+    pill.className = "live-pill"; pill.textContent = zh ? "实时演示 · 随便点" : "Live demo · click around";
+    sc.querySelector(".tabs").after(pill);
+    live(box, 1280, 800, "", "#/board?view=graph", (f) => {
+      sc.classList.add("is-live");
+      const go = (k) => { f.contentWindow.location.hash = "#/board?view=" + views[k]; };
+      tabs.forEach((t, k) => t.addEventListener("click", () => go(k)));
+      // the tabs' turning drives the demo too, until a hand is on it
+      new MutationObserver(() => { const k = tabs.findIndex((t) => t.getAttribute("aria-selected") === "true"); if (!sc.classList.contains("paused")) go(k); })
+        .observe(sc.querySelector(".tabs"), { attributes: true, subtree: true, attributeFilter: ["aria-selected"] });
+      f.contentWindow.addEventListener("pointerdown", () => { if (!sc.classList.contains("paused")) sc.querySelector(".tabs button[aria-selected='true']")?.click(); }, { once: true });
+    });
+  }
+
+  const scr = document.querySelector(".phone .scr");
+  if (big && scr) {
+    const tabs = zh ? ["看板", "对话", "额度", "我"] : ["Board", "Chats", "Quotas", "Me"];
+    const routes = ["#/board", "#/sessions", "#/quotas", "#/me"];
+    const icons = [
+      '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+      '<path d="M4 5h16v11H9l-5 4z"/>',
+      '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-5"/>',
+      '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+    ];
+    const bar = document.createElement("nav");
+    bar.className = "ptabs";
+    bar.innerHTML = tabs.map((t, i) => `<button type="button"${i ? "" : ' class="on"'}><svg viewBox="0 0 24 24">${icons[i]}</svg>${t}</button>`).join("");
+    const status = document.createElement("div");
+    status.className = "pstatus"; status.innerHTML = "<b>9:41</b><span></span>";
+    const holder = document.createElement("div"); holder.className = "pview";
+    scr.append(status, holder, bar);
+    live(holder, 375, 708, "&phone", "#/board", (f) => {
+      bar.querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => {
+        bar.querySelector(".on")?.classList.remove("on"); b.classList.add("on");
+        f.contentWindow.location.hash = routes[i];
+      }));
+    }, true);
+  }
+}
