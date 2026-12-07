@@ -299,4 +299,7 @@ var mockZh = map[string]string{
 	"Write and run the tests for it, and fix what fails.": "为它编写并运行测试，修复失败的部分。",
 	"Comparing the three variants.":                       "正在对比三个方案。",
 	"Writing the report":                                  "撰写报告",
+	"3 of 9 tests failing: window reset off by one hour":  "9 个测试有 3 个失败：窗口重置差了一小时",
+	"1 of 9 failing: TestPoolRotate races":                "9 个有 1 个失败：TestPoolRotate 有竞态",
+	"Adding a lock around the pool's cursor":              "给号池游标加锁",
 }
