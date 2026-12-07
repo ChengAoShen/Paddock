@@ -278,7 +278,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 func drawer(c *ui.Context, open *bool, left bool, width float32, label string, body func()) {
 	k := nui.Tok(c)
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .12)).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx)
+		backdrop.Background(k.ScrimSoft).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx)
 		if left {
 			backdrop.AlignItems(ui.Start)
 		} else {

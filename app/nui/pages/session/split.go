@@ -411,7 +411,7 @@ func splitPanelView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDeta
 		startSuggest(p, st)
 	}
 	ui.DialogBase(c, &sp.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .12))
+		backdrop.Background(k.ScrimSoft)
 		if p.Phone {
 			backdrop.Justify(ui.End).AlignItems(ui.Stretch)
 			_, h := c.Size()
@@ -847,7 +847,7 @@ func rejoinView(c *ui.Context, p *nui.Page, st *state) {
 		}
 	}
 	ui.DialogBase(c, &rj.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .18))
+		backdrop.Background(k.Scrim)
 		panel.Width(500).Radius(nui.RCard).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(nui.T("Join lines back"))
 		panel.Children(func() {
 			ui.Text(c, nui.T("Join lines back")).FontSize(16).FontWeight(600).TextColor(k.Text).Padding(18, 20, 8, 20)

@@ -43,7 +43,7 @@ func CardGrid(c *ui.Context, minW float32, maxCols int, gap float32) ui.Element 
 func SheetDialog(c *ui.Context, open *bool, title string, width float32, body func(), foot func()) ui.Element {
 	k := Tok(c)
 	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .28))
+		backdrop.Background(k.Scrim)
 		ww, wh := c.Size()
 		w := width
 		if w > ww-32 {

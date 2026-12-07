@@ -157,7 +157,7 @@ func (a *App) paletteView(c *ui.Context) {
 	}
 	var picked *paletteItem
 	ui.DialogBase(c, &a.palette.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .12)).AlignItems(ui.Start).Justify(ui.Start).PaddingTop(80)
+		backdrop.Background(k.Scrim).AlignItems(ui.Start).Justify(ui.Start).PaddingTop(80)
 		bg := k.SheetBG.Alpha(.97)
 		panel.Width(600).MaxWidthPercent(94).MaxHeight(500).Padding(8).Gap(6).Radius(16).Background(bg).Border(1, k.Hairline).
 			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .2)).Margin(0, ui.Auto).Label(T("Search"))

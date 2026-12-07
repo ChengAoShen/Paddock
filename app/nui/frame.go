@@ -107,7 +107,7 @@ func (a *App) View(c *ui.Context) {
 		a.stage(c, left)
 		if a.nav.overlay {
 			// A scrim under the sidebar shown over the content.
-			s := ui.Box(c).Absolute().Top(BarH).Left(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, .12))
+			s := ui.Box(c).Absolute().Top(BarH).Left(0).Right(0).Bottom(0).Background(k.ScrimSoft)
 			if s.Clicked() {
 				a.nav.overlay = false
 			}

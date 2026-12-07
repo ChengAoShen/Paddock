@@ -203,7 +203,7 @@ func importDialog(c *ui.Context, p *nui.Page, s *importSheet) bool {
 	k := nui.Tok(c)
 	open := true
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .28))
+		backdrop.Background(k.Scrim)
 		ww, wh := c.Size()
 		panel.Width(min(720, ww-32)).MaxHeight(min(wh*0.82, 780)).Radius(nui.RCard).Clip().
 			Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, .25))

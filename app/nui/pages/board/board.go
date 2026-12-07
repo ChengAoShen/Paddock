@@ -381,7 +381,7 @@ func drawer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) 
 	k := nui.Tok(c)
 	ui.Overlay(c, func() {
 		winW, _ := c.Size()
-		scrim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, .12))
+		scrim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.ScrimSoft)
 		if scrim.Clicked() {
 			st.drawer = false
 		}

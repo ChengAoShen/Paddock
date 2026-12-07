@@ -82,6 +82,10 @@ type Tokens struct {
 	Hairline                                          ui.Color // dividers inside panels
 	Dash                                              ui.Color
 	Hover                                             ui.Color
+	// Scrim is behind a dialog or sheet; ScrimSoft behind a drawer or
+	// the sidebar shown over the page. Darker in the dark, where a light
+	// wash would not show.
+	Scrim, ScrimSoft ui.Color
 	// WindowTint covers the system's material under the window
 	// (vibrancy); Ambient is the background without one (browsers).
 	WindowTint ui.Color
@@ -140,6 +144,7 @@ func NewTokens(dark bool, accentHex string) *Tokens {
 		k.Hairline = ui.RGBA(0, 0, 0, .06)
 		k.Dash = ui.RGBA(0, 0, 0, .25)
 		k.Hover = ui.RGBA(0, 0, 0, .04)
+		k.Scrim, k.ScrimSoft = ui.RGBA(0, 0, 0, .25), ui.RGBA(0, 0, 0, .12)
 		k.WindowTint = ui.RGBA(246, 246, 248, .74)
 		k.Ambient = [4]ui.Color{ui.Hex("#eef0f4"), ui.Hex("#e9eef7"), ui.Hex("#f6efe4"), ui.Hex("#eaf1ec")}
 		k.Text, k.Text2, k.Text3, k.Placeholder = ui.Hex("#1d1d1f"), ui.Hex("#3a3a3c"), ui.Hex("#555555"), ui.Hex("#555555")
@@ -172,6 +177,7 @@ func NewTokens(dark bool, accentHex string) *Tokens {
 		k.Hairline = ui.RGBA(255, 255, 255, .08)
 		k.Dash = ui.RGBA(255, 255, 255, .3)
 		k.Hover = ui.RGBA(255, 255, 255, .06)
+		k.Scrim, k.ScrimSoft = ui.RGBA(0, 0, 0, .55), ui.RGBA(0, 0, 0, .38)
 		k.WindowTint = ui.RGBA(24, 24, 26, .8)
 		k.Ambient = [4]ui.Color{ui.Hex("#161618"), ui.Hex("#1d2430"), ui.Hex("#2a241c"), ui.Hex("#1a241e")}
 		k.Text, k.Text2, k.Text3, k.Placeholder = ui.Hex("#f5f5f7"), ui.Hex("#e2e2e6"), ui.Hex("#c2c2c7"), ui.Hex("#c2c2c7")

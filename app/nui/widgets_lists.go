@@ -221,7 +221,7 @@ func (a *App) NodeMenuButton(c *ui.Context, n TreeNode, size float32) ui.Element
 func Modal(c *ui.Context, open *bool, title string, width float32, body, foot func()) {
 	k := Tok(c)
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .18))
+		backdrop.Background(k.Scrim)
 		bg := k.SheetBG.Alpha(.97)
 		panel.Width(width).MaxWidthPercent(94).MaxHeightPercent(90).Radius(16).Background(bg).Border(1, k.GlassBorder).
 			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .22)).Label(title)

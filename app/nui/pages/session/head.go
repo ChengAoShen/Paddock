@@ -394,7 +394,7 @@ func exportMarkdown(c *ui.Context, p *nui.Page, id string) {
 func confirmView(c *ui.Context, st *state, cf *confirmAsk) {
 	k := nui.Tok(c)
 	ui.DialogBase(c, &cf.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .18))
+		backdrop.Background(k.Scrim)
 		panel.Width(400).Padding(20).Gap(16).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow)
 		panel.Children(func() {
 			ui.Text(c, cf.text).TextColor(k.Text)
