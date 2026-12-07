@@ -73,6 +73,9 @@ type Config struct {
 	// what navigation leaks.
 	Routes   []string
 	NavEvery time.Duration
+	// Park, if set, keeps the page on this route the whole stream and
+	// samples it there (no going round, no going back to a session).
+	Park string
 	// Automation is the mygo-automation tool.
 	Automation string
 }
@@ -249,7 +252,11 @@ func Run(ctx context.Context, c Config, logf func(string, ...any)) (*Result, err
 	}
 	tick := time.NewTicker(c.Every)
 	defer tick.Stop()
-	page.go_(ctx, "/session/a-soak1")
+	home := "/session/a-soak1"
+	if c.Park != "" {
+		home = c.Park
+	}
+	page.go_(ctx, home)
 	r := 0
 	streamEnd := start.Add(c.Stream)
 	for time.Now().Before(streamEnd) {
@@ -264,14 +271,16 @@ func Run(ctx context.Context, c Config, logf func(string, ...any)) (*Result, err
 				step.Stop()
 				break wait
 			case <-step.C:
-				if !c.NoNav {
+				if !c.NoNav && c.Park == "" {
 					page.go_(ctx, routes[r%len(routes)])
 				}
 				r++
 				step.Reset(navEvery)
 			}
 		}
-		page.go_(ctx, "/session/a-soak1")
+		if c.Park == "" {
+			page.go_(ctx, home)
+		}
 		sleepCtx(ctx, 3*time.Second)
 		take("stream")
 	}

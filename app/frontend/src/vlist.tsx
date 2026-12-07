@@ -148,6 +148,9 @@ if (typeof document !== "undefined") {
 }
 
 /** useAway is true while the window is hidden or not in front. */
+/** isAway: the window is hidden or not focused, right now. */
+export const isAway = () => awayNow;
+
 export function useAway() {
   const [away, setAway] = useState(awayNow);
   useEffect(() => { awaySubs.add(setAway); return () => { awaySubs.delete(setAway); }; }, []);

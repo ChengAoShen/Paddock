@@ -9,6 +9,7 @@ import {
   type Workspace, type SessionDetail, type PlatformInfo, type Settings, type HotupdateStatus,
   type Agent, type Task,
 } from "./mygo";
+import { isAway } from "./vlist";
 
 // ── Platform ───────────────────────────────────────────────
 
@@ -98,10 +99,16 @@ export function useSession(id: string | undefined) {
   useEffect(() => {
     setDetail(undefined);
     if (!id || !inShell) return;
-    let live = true, busy = false, again = false, last = 0;
+    let live = true, busy = false, again = false, last = 0, timer = 0;
+    // Each read is the whole in-memory window; a streaming session asks for
+    // one many times a second. Reads are spaced (more widely when nobody
+    // is looking), so the page keeps up without churning its heap.
+    const gap = () => (isAway() ? 3000 : 250);
     const load = () => {
-      if (!live) return;
+      if (!live || timer) return;
       if (busy) { again = true; return; }
+      const wait = last + gap() - Date.now();
+      if (wait > 0) { timer = window.setTimeout(() => { timer = 0; load(); }, wait); return; }
       busy = true; last = Date.now();
       Paddock.session(id)
         .then((d) => { if (live) { setDetail(d); setError(""); } })
@@ -115,7 +122,7 @@ export function useSession(id: string | undefined) {
     // reloads this session only when its own events have been quiet, so a
     // streaming session is read once per change, not twice.
     const off2 = events.workspaceChanged.on(() => { if (Date.now() - last > 1500) load(); });
-    return () => { live = false; off1(); off2(); };
+    return () => { live = false; clearTimeout(timer); off1(); off2(); };
   }, [id]);
   const reload = useCallback(() => loader.load(), [loader]);
   return { detail, error, reload };

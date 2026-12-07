@@ -32,6 +32,7 @@ func main() {
 	flag.Float64Var(&c.MaxSlopeMBh, "max-slope", 0, "growth budget after warm-up, MB/h (default 10)")
 	flag.Float64Var(&c.MaxIdleWriteKB, "max-idle-kb", 0, "disk writes allowed over the idle phase, KB (default 64)")
 	flag.BoolVar(&c.NoNav, "nonav", false, "stay on one session: no going round the pages")
+	flag.StringVar(&c.Park, "park", "", "stay on this page the whole stream and sample it there, e.g. /settings")
 	flag.StringVar(&c.HeapDir, "heapdir", "", "write the app's Go heap profiles here")
 	routes := flag.String("routes", "", "comma-separated pages to go round instead of the default set, e.g. /board,/sessions")
 	flag.DurationVar(&c.NavEvery, "navevery", 0, "move to the next page this often (default: several times a sample)")
