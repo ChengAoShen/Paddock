@@ -120,6 +120,9 @@ func (h *Hub) ensureRow(id string) store.Session {
 func fromMeta(x *store.Session, meta agentd.Meta) {
 	x.Kind = store.KindAgent
 	x.Agent, x.Dir, x.Repo, x.Worktree, x.Branch = meta.Agent, meta.Dir, meta.Repo, meta.Worktree, meta.Branch
+	if meta.Node != "" {
+		x.Device = meta.Node
+	}
 	if meta.Model != "" {
 		x.Model = meta.Model
 	}
@@ -503,14 +506,15 @@ func (h *Hub) stateResult(session, tool string) (int, bool) {
 }
 
 func (h *Hub) diffDeliverable(row store.Session) {
-	if row.Dir == "" || !worktree.IsRepo(row.Dir) {
+	if row.Dir == "" || !remote(row) && !worktree.IsRepo(row.Dir) {
 		return
 	}
-	cps, err := worktree.Checkpoints(row.Dir, row.ID)
+	// Through agentd: a session on another machine is diffed there.
+	cps, err := h.m.Checkpoints(row.ID)
 	if err != nil || len(cps) == 0 {
 		return
 	}
-	diff, err := worktree.Diff(row.Dir, row.ID, cps[0].N)
+	diff, err := h.m.Diff(row.ID, cps[0].N)
 	if err != nil || strings.TrimSpace(diff) == "" {
 		return
 	}

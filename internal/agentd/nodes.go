@@ -1,0 +1,164 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+
+	"paddock/internal/acp"
+	"paddock/internal/worktree"
+)
+
+// NodeRouter serves the sessions that run on other machines (nodes) so
+// that this agentd (the Hub) shows every machine's sessions as its own;
+// internal/nodes implements it. A node's session ids are namespaced:
+// "<node>_<id on the node>", and so are its approval ids.
+type NodeRouter interface {
+	// Owns reports whether a session or approval id belongs to a node.
+	Owns(id string) bool
+	// Pick resolves where a new session of agent runs: node is a node
+	// name or "auto" (by load); "" means this machine.
+	Pick(node, agent string) (string, error)
+	Create(ctx context.Context, node string, req CreateRequest) (Meta, error)
+	Session(id string) (Meta, error)
+	Sessions() []Meta
+	Resume(ctx context.Context, id string) (Meta, error)
+	Prompt(ctx context.Context, id string, req PromptRequest) error
+	Cancel(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+	Events(ctx context.Context, id string, since int64) (<-chan Event, error)
+	Approvals() []Approval
+	Answer(ctx context.Context, id, decision string) error
+	Checkpoints(id string) ([]worktree.Checkpoint, error)
+	Diff(id string, n int) (string, error)
+	Restore(id string, n int) (worktree.Checkpoint, error)
+	// Publish adds an event to the session's log on its node; it must not
+	// block (it is called with the team layer's locks held).
+	Publish(id, kind string, data any) bool
+	ReadFile(id, path string) ([]byte, error)
+	WriteFile(id, path string, data []byte) error
+}
+
+// SetNodes installs the router for other machines' sessions.
+func (m *Manager) SetNodes(r NodeRouter) { m.nodesR.Store(&r) }
+
+func (m *Manager) router() NodeRouter {
+	if p := m.nodesR.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// remote returns the router when id is a session (or approval) on
+// another machine.
+func (m *Manager) remote(id string) NodeRouter {
+	if r := m.router(); r != nil && r.Owns(id) {
+		return r
+	}
+	return nil
+}
+
+// IsLocalNode reports whether a node name means this machine.
+func IsLocalNode(node string) bool {
+	switch node {
+	case "", "local", "this", "hub":
+		return true
+	}
+	return false
+}
+
+// AddRoutes registers more endpoints on the API (besides the
+// extension's), e.g. the Hub's /v1/nodes. Call it before Handler.
+func (m *Manager) AddRoutes(f func(mux *http.ServeMux)) {
+	m.mu.Lock()
+	m.routes = append(m.routes, f)
+	m.mu.Unlock()
+}
+
+// Relay hands an event of a session on another machine to the extension
+// (the team layer imports it like a local one).
+func (m *Manager) Relay(e Event) {
+	if x := m.extension(); x != nil {
+		x.Event(e)
+	}
+}
+
+// MCPServers are the MCP servers a session with meta gets: the
+// extension's (the team bus) and those its create request carried.
+func (m *Manager) MCPServers(meta Meta) []acp.McpServer { return m.mcpServers(meta) }
+
+// SessionStore is where sessions are kept on disk; the Hub keeps its
+// copies of other machines' sessions there too.
+func (m *Manager) SessionStore() *Store { return m.store }
+
+// ReadFile reads a file in a session's working directory (path relative
+// to it, or absolute inside it), on whichever machine runs the session.
+func (m *Manager) ReadFile(id, path string) ([]byte, error) {
+	if r := m.remote(id); r != nil {
+		return r.ReadFile(id, path)
+	}
+	meta, err := m.Session(id)
+	if err != nil {
+		return nil, err
+	}
+	full, err := acp.Confine(meta.Dir, path)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(full)
+	if err != nil {
+		return nil, err
+	}
+	if fi.IsDir() {
+		return nil, fmt.Errorf("%s is a directory", path)
+	}
+	if fi.Size() > MaxAttachment {
+		return nil, fmt.Errorf("%s is too large (%d bytes)", path, fi.Size())
+	}
+	return os.ReadFile(full)
+}
+
+// WriteFile writes a file in a session's working directory.
+func (m *Manager) WriteFile(id, path string, data []byte) error {
+	if r := m.remote(id); r != nil {
+		return r.WriteFile(id, path, data)
+	}
+	meta, err := m.Session(id)
+	if err != nil {
+		return err
+	}
+	full, err := acp.Confine(meta.Dir, path)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(full, data, 0o644)
+}
+
+// requestMCP resolves the MCP servers a create request carried: an empty
+// command means this executable (the Hub does not know where a node
+// keeps its binary).
+func requestMCP(list []acp.McpServer) []acp.McpServer {
+	out := make([]acp.McpServer, 0, len(list))
+	for _, s := range list {
+		if s.Command == "" && s.URL == "" {
+			if exe, err := os.Executable(); err == nil {
+				s.Command = exe
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func sortMetas(list []Meta) {
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Created.After(list[j].Created) })
+}
+
+var errNoNodes = errors.New("no other machines are connected to this agentd")

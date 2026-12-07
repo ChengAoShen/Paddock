@@ -27,11 +27,17 @@ type MemberSpec struct {
 	Mode  string `json:"mode,omitempty"`
 	Name  string `json:"name,omitempty"`
 	Role  string `json:"role,omitempty"`
+	// Device is the machine to run on: a node's name, "auto" (by load) or
+	// empty for this one; Dir is the project's checkout there (default the
+	// same path as here).
+	Device string `json:"device,omitempty"`
+	Dir    string `json:"dir,omitempty"`
 }
 
 // Settings are a team's defaults, kept with the team.
 type Settings struct {
-	Gateway     bool         `json:"gateway,omitempty"`
+	Gateway     bool         `json:"gateway,omitempty"` // older teams; the gateway is the default
+	Direct      bool         `json:"direct,omitempty"`  // agents bypass Paddock's gateway
 	AutoApprove bool         `json:"auto_approve,omitempty"`
 	Mode        string       `json:"mode,omitempty"`
 	Roster      []MemberSpec `json:"roster,omitempty"` // suggested workers for delegate
@@ -48,7 +54,8 @@ type CreateTeamRequest struct {
 	Workers  []MemberSpec `json:"workers,omitempty"`
 	// Worktree gives the lead its own worktree (default true in a repo).
 	Worktree    *bool `json:"worktree,omitempty"`
-	Gateway     bool  `json:"gateway,omitempty"`
+	Gateway     bool  `json:"gateway,omitempty"` // ignored: the gateway is the default
+	Direct      bool  `json:"direct,omitempty"`  // agents bypass Paddock's gateway
 	AutoApprove bool  `json:"auto_approve,omitempty"`
 }
 
@@ -94,7 +101,7 @@ func (h *Hub) ensureTeam(me store.Session) store.Session {
 			task.Project = p.ID
 		}
 	}
-	set, _ := json.Marshal(Settings{Gateway: meta.Gateway, AutoApprove: meta.AutoApprove, Mode: meta.Mode})
+	set, _ := json.Marshal(Settings{Direct: !meta.Gateway, AutoApprove: meta.AutoApprove, Mode: meta.Mode})
 	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Template: TemplateSingle, Lead: me.ID, Settings: set})
 	if err != nil {
 		return me
@@ -224,12 +231,19 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 		dir = "."
 	}
 	repo, isRepo := "", false
-	if top, err := worktree.Root(dir); err == nil {
+	if req.Lead.Device == "" {
+		req.Lead.Device = h.m.DefaultDevice(req.Lead.Agent)
+	}
+	remoteLead := !agentd.IsLocalNode(req.Lead.Device)
+	if remoteLead {
+		// The directory is on the lead's machine; agentd there checks it.
+		dir = firstNonEmpty(req.Lead.Dir, req.Dir)
+	} else if top, err := worktree.Root(dir); err == nil {
 		repo, isRepo = top, true
 	}
-	wt := isRepo
+	wt := isRepo || remoteLead
 	if req.Worktree != nil {
-		wt = *req.Worktree && isRepo
+		wt = *req.Worktree && (isRepo || remoteLead)
 	}
 	title := firstNonEmpty(req.Title, firstLine(req.Description, 80))
 	task := store.Task{Title: title, Description: req.Description}
@@ -244,7 +258,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	if err != nil {
 		return TeamStatus{}, err
 	}
-	set := Settings{Gateway: req.Gateway, AutoApprove: req.AutoApprove, Mode: req.Lead.Mode, Roster: req.Workers}
+	set := Settings{Direct: req.Direct, AutoApprove: req.AutoApprove, Mode: req.Lead.Mode, Roster: req.Workers}
 	sb, _ := json.Marshal(set)
 	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Name: title, Template: req.Template, Settings: sb})
 	if err != nil {
@@ -256,7 +270,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	}
 	lead, leadMeta, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Model: req.Lead.Model, Mode: req.Lead.Mode,
-			Gateway: req.Gateway, AutoApprove: req.AutoApprove, Title: title},
+			Direct: req.Direct, AutoApprove: req.AutoApprove, Title: title, Node: req.Lead.Device},
 		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team"},
 	})
 	if err != nil {
@@ -364,8 +378,11 @@ type DelegateRequest struct {
 	Agent  string `json:"agent,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Device string `json:"device,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Role   string `json:"role,omitempty"`
+	// Dir is the project's checkout on Device (default the delegator's
+	// repository path).
+	Dir  string `json:"dir,omitempty"`
+	Name string `json:"name,omitempty"`
+	Role string `json:"role,omitempty"`
 }
 
 func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest) (mcpbus.Result, error) {
@@ -386,22 +403,20 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 		}
 		return mcpbus.Text(fmt.Sprintf("Task sent to %s; they will report back to you.", h.nameOf(target))), nil
 	}
-	if r.Device != "" && r.Device != "local" && r.Device != "this" {
-		return mcpbus.Errorf("device %q is not connected (only this machine for now)", r.Device), nil
-	}
-	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Name: r.Name, Role: r.Role}
+	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Name: r.Name, Role: r.Role, Device: r.Device, Dir: r.Dir}
 	if spec.Agent == "" {
 		// The team's roster suggests one; else the same program as me.
 		for _, w := range h.settings(me.Team).Roster {
 			if r.Role != "" && strings.EqualFold(w.Role, r.Role) || r.Name != "" && strings.EqualFold(w.Name, r.Name) {
 				spec.Agent, spec.Model = w.Agent, firstNonEmpty(spec.Model, w.Model)
+				spec.Device, spec.Dir = firstNonEmpty(spec.Device, w.Device), firstNonEmpty(spec.Dir, w.Dir)
 			}
 		}
 		if spec.Agent == "" {
 			spec.Agent = me.Agent
 		}
 	}
-	if _, ok := findAgent(h.m.Agents(), spec.Agent); !ok {
+	if _, ok := findAgent(h.m.Agents(), spec.Agent); !ok && agentd.IsLocalNode(spec.Device) {
 		return mcpbus.Errorf("unknown agent %q (available: %s)", spec.Agent, h.agentList()), nil
 	}
 	name := h.uniqueName(me.Team, firstNonEmpty(r.Name, r.Role, spec.Agent))
@@ -410,7 +425,7 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 		return mcpbus.Errorf("could not start %s: %v", spec.Agent, err), nil
 	}
 	return jsonResult(map[string]any{"started": x.Name, "session": x.ID, "agent": x.Agent, "model": x.Model,
-		"branch": meta.Branch, "worktree": meta.Worktree,
+		"branch": meta.Branch, "worktree": meta.Worktree, "device": x.Device,
 		"note": "It works on its own and reports back to you (you will be prompted, or use wait_for_message)."}), nil
 }
 
@@ -429,6 +444,12 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 	set := h.settings(team)
 	// Worktrees go under the main repository, not inside the parent's.
 	dir, wt, base := firstNonEmpty(parent.Repo, parent.Dir), false, ""
+	if spec.Device == "" && !remote(parent) {
+		spec.Device = h.m.DefaultDevice(spec.Agent)
+	}
+	if !agentd.IsLocalNode(spec.Device) || remote(parent) {
+		return h.spawnElsewhere(ctx, parent, team, spec, set, name, role, task, origin)
+	}
 	if dir != "" && worktree.IsRepo(dir) {
 		wt = true
 		if cp, err := h.snapshot(parent, "delegate to "+name); err == nil {
@@ -439,8 +460,8 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 		return store.Session{}, agentd.Meta{}, errors.New("the delegating session has no directory")
 	}
 	row, meta, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model,
-			Mode: firstNonEmpty(spec.Mode, set.Mode), Gateway: set.Gateway, AutoApprove: set.AutoApprove,
+		create: agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Node: "local",
+			Mode: firstNonEmpty(spec.Mode, set.Mode), Direct: set.Direct, AutoApprove: set.AutoApprove,
 			Title: name + ": " + firstLine(task, 60)},
 		row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin},
 	})
@@ -451,6 +472,41 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 		return row, meta, err
 	}
 	return row, meta, nil
+}
+
+// spawnElsewhere starts a teammate when it or its parent runs on another
+// machine. The project's checkout there is spec.Dir, else the parent's
+// repository path; files do not cross machines (work is delivered on git
+// branches), so the worktree branches from that checkout's HEAD.
+func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team string, spec MemberSpec, set Settings, name, role, task, origin string) (store.Session, agentd.Meta, error) {
+	dir := firstNonEmpty(spec.Dir, parent.Repo, parent.Dir)
+	if dir == "" {
+		return store.Session{}, agentd.Meta{}, errors.New("give the project's directory on that device (dir)")
+	}
+	// No device: the delegator's own machine. "local" is the Hub.
+	node := spec.Device
+	if node == "" && remote(parent) {
+		node = parent.Device
+	}
+	if agentd.IsLocalNode(node) {
+		node = "local" // explicit: not the agent's default device
+	}
+	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Node: node,
+		Mode: firstNonEmpty(spec.Mode, set.Mode), Direct: set.Direct, AutoApprove: set.AutoApprove,
+		Title: name + ": " + firstLine(task, 60)}
+	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin}
+	x, meta, err := h.spawn(ctx, spawnReq{create: create, row: row})
+	if err != nil && strings.Contains(err.Error(), "not in a git repository") {
+		create.Worktree = false
+		x, meta, err = h.spawn(ctx, spawnReq{create: create, row: row})
+	}
+	if err != nil {
+		return x, meta, err
+	}
+	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: workerPrompt(x, parent, task)}); err != nil {
+		return x, meta, err
+	}
+	return x, meta, nil
 }
 
 // snapshot checkpoints a session's working tree now (announced like the

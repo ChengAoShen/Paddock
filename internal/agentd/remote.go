@@ -31,6 +31,12 @@ func (r *Remote) Ping(ctx context.Context) bool {
 	return r.do(ctx, "GET", "/v1/agents", nil, &list) == nil
 }
 
+// Do calls the API: body (if any) is sent as JSON and the reply decoded
+// into out (if any).
+func (r *Remote) Do(ctx context.Context, method, path string, body, out any) error {
+	return r.do(ctx, method, path, body, out)
+}
+
 func (r *Remote) do(ctx context.Context, method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {

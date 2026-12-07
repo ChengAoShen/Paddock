@@ -74,6 +74,14 @@ func (h *Hub) detectDeliverables(row store.Session, b store.Block, images []acp.
 
 // deliverFile stores a file's current content as a deliverable version.
 func (h *Hub) deliverFile(row store.Session, path, title, source string) (store.Deliverable, error) {
+	if remote(row) {
+		// The file is on the session's machine: fetched through its agentd.
+		data, err := h.m.ReadFile(row.ID, path)
+		if err != nil {
+			return store.Deliverable{}, err
+		}
+		return h.deliverData(row, path, title, source, data)
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		return store.Deliverable{}, err
@@ -88,6 +96,10 @@ func (h *Hub) deliverFile(row store.Session, path, title, source string) (store.
 	if err != nil {
 		return store.Deliverable{}, err
 	}
+	return h.deliverData(row, path, title, source, data)
+}
+
+func (h *Hub) deliverData(row store.Session, path, title, source string, data []byte) (store.Deliverable, error) {
 	a, err := h.m.SaveAttachment(data, mimeOf(path, data))
 	if err != nil {
 		return store.Deliverable{}, err
@@ -95,6 +107,27 @@ func (h *Hub) deliverFile(row store.Session, path, title, source string) (store.
 	_ = h.db.PutAttachment(store.Attachment{Hash: a.Hash, Mime: a.Mime, Size: a.Size})
 	return h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, Path: path, Title: title, Kind: kindOf(path)},
 		store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: source}), nil
+}
+
+// remote reports whether a session runs on another machine (a node).
+func remote(x store.Session) bool { return x.Device != "" && x.Device != "local" }
+
+// readSessionFile reads a file in a session's working directory, through
+// agentd when the session runs on another machine.
+func (h *Hub) readSessionFile(x store.Session, p string) (string, []byte, error) {
+	if remote(x) {
+		data, err := h.m.ReadFile(x.ID, p)
+		if err != nil {
+			return "", nil, fmt.Errorf("%s: %w", p, err)
+		}
+		return p, data, nil
+	}
+	full, err := acp.Confine(x.Dir, p)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: %w", p, err)
+	}
+	data, err := os.ReadFile(full)
+	return full, data, err
 }
 
 // deliver records a deliverable version and announces new ones.

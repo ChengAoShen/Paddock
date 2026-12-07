@@ -286,6 +286,11 @@ func (s *Session) start(resume bool) {
 			s.publish(EventNotice, map[string]string{"message": "model not set: " + err.Error()})
 		}
 	}
+	if meta.Effort != "" {
+		if err := setEffort(ctx, client, sid, meta.Effort); err != nil {
+			s.publish(EventNotice, map[string]string{"message": "effort not set: " + err.Error()})
+		}
+	}
 	models, current := client.Models(sid)
 	s.publish(EventReady, map[string]any{
 		"agent":        info.AgentInfo,

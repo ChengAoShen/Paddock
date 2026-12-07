@@ -53,7 +53,8 @@ func runTeam(cfg *config.Config, log *slog.Logger, args []string) {
 		var workers multiFlag
 		fs.Var(&workers, "worker", "worker agent[:model] (repeatable)")
 		yes := fs.Bool("yes", false, "approve every permission request")
-		gateway := fs.Bool("gateway", false, "point the agents at Paddock's gateway")
+		_ = fs.Bool("gateway", true, "route the agents through Paddock's gateway (the default; see --direct)")
+		direct := fs.Bool("direct", false, "let the agents use their vendors directly instead of Paddock's gateway")
 		title := fs.String("title", "", "task title")
 		_ = fs.Parse(args[1:])
 		wd, _ := os.Getwd()
@@ -61,7 +62,7 @@ func runTeam(cfg *config.Config, log *slog.Logger, args []string) {
 			*dir = wd
 		}
 		req := team.CreateTeamRequest{Title: *title, Description: strings.Join(fs.Args(), " "), Dir: *dir, Template: *template,
-			Lead: team.MemberSpec{Agent: *lead, Model: *leadModel, Mode: *leadMode}, AutoApprove: *yes, Gateway: *gateway}
+			Lead: team.MemberSpec{Agent: *lead, Model: *leadModel, Mode: *leadMode}, AutoApprove: *yes, Direct: *direct}
 		for _, w := range workers {
 			a, m, _ := strings.Cut(w, ":")
 			req.Workers = append(req.Workers, team.MemberSpec{Agent: a, Model: m})

@@ -1,0 +1,569 @@
+package nodes
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"paddock/internal/agentd"
+)
+
+// node is the Hub's side of one node: its connection, and its sessions
+// and approvals as the Hub shows them.
+type node struct {
+	h   *Hub
+	rec Record
+
+	mu        sync.Mutex
+	state     string
+	err       string
+	info      *Info
+	outdated  bool
+	lastSeen  time.Time
+	client    *ssh.Client
+	remote    *agentd.Remote
+	metas     map[string]agentd.Meta     // namespaced id -> meta
+	approvals map[string]agentd.Approval // namespaced approval id -> approval
+	last      map[string]int64           // namespaced id -> last copied seq
+	following map[string]bool
+	subs      map[string]map[chan agentd.Event]struct{}
+	ready     chan struct{} // closed on the next successful attach
+	wake      chan struct{} // reconnect now
+	stop      chan struct{}
+	stopOnce  sync.Once
+	pub       chan pubReq
+}
+
+type pubReq struct {
+	local, kind string
+	data        any
+}
+
+func newNode(h *Hub, rec Record) *node {
+	n := &node{h: h, rec: rec, state: StatusOffline, metas: map[string]agentd.Meta{}, approvals: map[string]agentd.Approval{},
+		last: map[string]int64{}, following: map[string]bool{}, subs: map[string]map[chan agentd.Event]struct{}{},
+		wake: make(chan struct{}, 1), stop: make(chan struct{}), pub: make(chan pubReq, 1024)}
+	go n.publisher()
+	return n
+}
+
+func (n *node) ns(local string) string { return n.rec.Name + "_" + local }
+
+func (n *node) local(id string) string {
+	_, l, _ := split(id)
+	return l
+}
+
+func (n *node) shutdown() {
+	n.stopOnce.Do(func() {
+		close(n.stop)
+		n.mu.Lock()
+		c := n.client
+		n.mu.Unlock()
+		if c != nil {
+			c.Close()
+		}
+	})
+}
+
+func (n *node) stopped() bool {
+	select {
+	case <-n.stop:
+		return true
+	default:
+		return false
+	}
+}
+
+func (n *node) kick() {
+	select {
+	case n.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (n *node) api() *agentd.Remote {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.remote
+}
+
+func (n *node) online() bool { return n.api() != nil }
+
+func (n *node) status() Status {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	st := Status{Record: n.rec, Status: n.state, Error: n.err, Outdated: n.outdated, LastSeen: n.lastSeen}
+	if n.info != nil {
+		i := *n.info
+		st.Info = &i
+	}
+	return st
+}
+
+func (n *node) setState(state, errMsg string) {
+	n.mu.Lock()
+	n.state, n.err = state, errMsg
+	n.mu.Unlock()
+}
+
+// runSSH keeps an SSH node connected, reconnecting with backoff.
+func (n *node) runSSH(client *ssh.Client) {
+	wait := time.Second
+	for !n.stopped() {
+		if client == nil {
+			n.setState(StatusConnecting, n.status().Error)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			c, err := n.h.connectSSH(ctx, n, "")
+			cancel()
+			if err != nil {
+				n.setState(StatusOffline, err.Error())
+				n.h.log.Warn("node unreachable", "node", n.rec.Name, "err", err)
+				select {
+				case <-n.stop:
+					return
+				case <-n.wake:
+				case <-time.After(wait):
+				}
+				if wait *= 2; wait > n.h.opts.Retry {
+					wait = n.h.opts.Retry
+				}
+				continue
+			}
+			client = c
+		}
+		ln, err := client.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			n.setState(StatusOffline, "reverse tunnel: "+err.Error())
+			client.Close()
+			client = nil
+			continue
+		}
+		start := time.Now()
+		n.attach(client, ln)
+		client = nil
+		if time.Since(start) > time.Minute {
+			wait = time.Second
+		}
+	}
+}
+
+// attach runs a connected node until the connection ends: it points the
+// node's uplink at up, catches up with its sessions and follows them.
+func (n *node) attach(client *ssh.Client, up net.Listener) {
+	defer client.Close()
+	defer up.Close()
+	r := remoteOver(client, fmt.Sprintf("127.0.0.1:%d", n.h.opts.NodePort))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-n.stop:
+			client.Close()
+		case <-ctx.Done():
+		}
+	}()
+	srv := &http.Server{Handler: n.h.uplink(n.rec.Name), ReadHeaderTimeout: 30 * time.Second}
+	go srv.Serve(up)
+	defer srv.Close()
+
+	var info Info
+	if err := r.Do(ctx, "GET", "/v1/node/info", nil, &info); err != nil {
+		n.setState(StatusOffline, "agentd: "+err.Error())
+		return
+	}
+	if n.rec.Kind == KindSSH {
+		if err := r.Do(ctx, "POST", "/v1/node/uplink", map[string]string{"addr": up.Addr().String()}, nil); err != nil {
+			n.setState(StatusOffline, "uplink: "+err.Error())
+			return
+		}
+		info.Uplink = true
+	}
+	n.mu.Lock()
+	if old := n.client; old != nil && old != client {
+		old.Close()
+	}
+	n.client, n.remote, n.info, n.lastSeen = client, r, &info, time.Now().UTC()
+	n.state, n.err = StatusOnline, ""
+	ready := n.ready
+	n.ready = nil
+	n.mu.Unlock()
+	n.h.log.Info("node online", "node", n.rec.Name, "os", info.OS, "arch", info.Arch, "version", info.Version)
+	n.refresh(ctx, r, true)
+	if ready != nil {
+		close(ready)
+	}
+	go n.keepalive(ctx, client)
+	go n.poll(ctx, r)
+
+	_ = client.Wait()
+	cancel()
+	n.mu.Lock()
+	if n.client == client {
+		n.client, n.remote = nil, nil
+		n.state = StatusOffline
+		if n.info != nil {
+			n.info.Uplink = false
+		}
+	}
+	n.mu.Unlock()
+	n.h.log.Info("node offline", "node", n.rec.Name)
+}
+
+func (n *node) keepalive(ctx context.Context, c *ssh.Client) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		done := make(chan error, 1)
+		go func() { _, _, err := c.SendRequest("keepalive@openssh.com", true, nil); done <- err }()
+		select {
+		case err := <-done:
+			if err != nil {
+				c.Close()
+				return
+			}
+		case <-time.After(20 * time.Second):
+			c.Close()
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// poll refreshes the node's info, sessions and approvals.
+func (n *node) poll(ctx context.Context, r *agentd.Remote) {
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		var info Info
+		if err := r.Do(ctx, "GET", "/v1/node/info", nil, &info); err == nil {
+			n.mu.Lock()
+			if n.rec.Kind == KindSSH {
+				info.Uplink = true
+			}
+			n.info, n.lastSeen = &info, time.Now().UTC()
+			n.mu.Unlock()
+		}
+		n.refresh(ctx, r, false)
+	}
+}
+
+// refresh syncs the session list and approvals and follows sessions with
+// news. all follows every session once (catching up after a reconnect).
+func (n *node) refresh(ctx context.Context, r *agentd.Remote, all bool) {
+	var list []agentd.Meta
+	if err := r.Do(ctx, "GET", "/v1/sessions", nil, &list); err != nil {
+		return
+	}
+	var follow []string
+	n.mu.Lock()
+	for _, m := range list {
+		m = n.rewriteMeta(m)
+		old, had := n.metas[m.ID]
+		changed := !had || !old.Updated.Equal(m.Updated) || old.Status != m.Status
+		n.metas[m.ID] = m
+		if changed {
+			_ = n.h.m.SessionStore().Save(m)
+		}
+		if !n.following[m.ID] && (all || changed || liveStatus(m.Status)) {
+			n.following[m.ID] = true
+			follow = append(follow, m.ID)
+		}
+	}
+	n.mu.Unlock()
+	var aps []agentd.Approval
+	if err := r.Do(ctx, "GET", "/v1/approvals", nil, &aps); err == nil {
+		n.mu.Lock()
+		n.approvals = map[string]agentd.Approval{}
+		for _, a := range aps {
+			a.ID, a.Session = n.ns(a.ID), n.ns(a.Session)
+			n.approvals[a.ID] = a
+		}
+		n.mu.Unlock()
+	}
+	for _, id := range follow {
+		go n.follow(ctx, r, id)
+	}
+}
+
+func (n *node) rewriteMeta(m agentd.Meta) agentd.Meta {
+	if !strings.HasPrefix(m.ID, n.rec.Name+"_") {
+		m.ID = n.ns(m.ID)
+	}
+	m.Node, m.Offline, m.MCP = n.rec.Name, false, nil
+	return m
+}
+
+// follow copies a session's events from the node, from the last one the
+// Hub has, until the stream ends and the session is no longer live.
+func (n *node) follow(ctx context.Context, r *agentd.Remote, id string) {
+	defer func() {
+		n.mu.Lock()
+		delete(n.following, id)
+		n.mu.Unlock()
+	}()
+	local := n.local(id)
+	for ctx.Err() == nil {
+		ch, err := r.Events(ctx, local, n.lastSeq(id))
+		if err != nil {
+			return
+		}
+		for e := range ch {
+			n.handle(id, e)
+		}
+		n.mu.Lock()
+		live := liveStatus(n.metas[id].Status)
+		n.mu.Unlock()
+		if !live {
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (n *node) lastSeq(id string) int64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.lastSeqLocked(id)
+}
+
+func (n *node) lastSeqLocked(id string) int64 {
+	if s, ok := n.last[id]; ok {
+		return s
+	}
+	var s int64
+	if evs, err := n.h.m.SessionStore().ReadEvents(id, 0); err == nil && len(evs) > 0 {
+		s = evs[len(evs)-1].Seq
+	}
+	n.last[id] = s
+	return s
+}
+
+// handle copies one event: namespaced, into the Hub's session store, to
+// the team layer and to the Hub's subscribers.
+func (n *node) handle(id string, e agentd.Event) {
+	e.Session = id
+	var finished bool
+	switch e.Kind {
+	case agentd.EventSession:
+		var m agentd.Meta
+		if json.Unmarshal(e.Data, &m) == nil {
+			m = n.rewriteMeta(m)
+			e.Data, _ = json.Marshal(m)
+			n.mu.Lock()
+			n.metas[id] = m
+			n.mu.Unlock()
+			_ = n.h.m.SessionStore().Save(m)
+		}
+	case agentd.EventPermission:
+		var a agentd.Approval
+		if json.Unmarshal(e.Data, &a) == nil {
+			a.ID, a.Session = n.ns(a.ID), id
+			e.Data, _ = json.Marshal(a)
+			n.mu.Lock()
+			n.approvals[a.ID] = a
+			n.mu.Unlock()
+		}
+	case agentd.EventResolved:
+		var res agentd.Resolution
+		if json.Unmarshal(e.Data, &res) == nil {
+			res.ID = n.ns(res.ID)
+			e.Data, _ = json.Marshal(res)
+			n.mu.Lock()
+			delete(n.approvals, res.ID)
+			n.mu.Unlock()
+		}
+	case agentd.EventStatus:
+		var st struct {
+			Status string `json:"status"`
+			Error  string `json:"error"`
+		}
+		if json.Unmarshal(e.Data, &st) == nil {
+			n.mu.Lock()
+			m := n.metas[id]
+			m.Status, m.Updated = st.Status, e.Time
+			if st.Error != "" {
+				m.Error = st.Error
+			}
+			n.metas[id] = m
+			n.mu.Unlock()
+			_ = n.h.m.SessionStore().Save(m)
+			finished = !liveStatus(st.Status)
+		}
+	case agentd.EventCheckpoint:
+		var raw map[string]json.RawMessage
+		if json.Unmarshal(e.Data, &raw) == nil && raw["session"] != nil {
+			raw["session"], _ = json.Marshal(id)
+			e.Data, _ = json.Marshal(raw)
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if e.Seq <= n.lastSeqLocked(id) {
+		return
+	}
+	if err := n.h.m.SessionStore().Append(id, e); err != nil {
+		n.h.log.Warn("node event not stored", "session", id, "err", err)
+	}
+	n.last[id] = e.Seq
+	n.h.m.Relay(e)
+	for ch := range n.subs[id] {
+		select {
+		case ch <- e:
+		default:
+			delete(n.subs[id], ch)
+			close(ch)
+		}
+	}
+	if finished {
+		for ch := range n.subs[id] {
+			close(ch)
+		}
+		delete(n.subs, id)
+	}
+}
+
+// events streams a node session's events from the Hub's copy, then live
+// ones as they arrive (also across reconnections).
+func (n *node) events(ctx context.Context, id string, since int64) (<-chan agentd.Event, error) {
+	n.mu.Lock()
+	meta, ok := n.metas[id]
+	if !ok {
+		n.mu.Unlock()
+		return nil, fmt.Errorf("no session %s", id)
+	}
+	past, err := n.h.m.SessionStore().ReadEvents(id, since)
+	if err != nil {
+		n.mu.Unlock()
+		return nil, err
+	}
+	live := make(chan agentd.Event, 1024)
+	if liveStatus(meta.Status) {
+		if n.subs[id] == nil {
+			n.subs[id] = map[chan agentd.Event]struct{}{}
+		}
+		n.subs[id][live] = struct{}{}
+	} else {
+		close(live)
+	}
+	n.mu.Unlock()
+	out := make(chan agentd.Event)
+	go func() {
+		defer close(out)
+		defer func() {
+			n.mu.Lock()
+			if _, ok := n.subs[id][live]; ok {
+				delete(n.subs[id], live)
+				close(live)
+			}
+			n.mu.Unlock()
+		}()
+		last := since
+		for _, e := range past {
+			select {
+			case out <- e:
+				last = e.Seq
+			case <-ctx.Done():
+				return
+			}
+		}
+		for {
+			select {
+			case e, ok := <-live:
+				if !ok {
+					return
+				}
+				if e.Seq <= last {
+					continue
+				}
+				select {
+				case out <- e:
+					last = e.Seq
+				case <-ctx.Done():
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out, nil
+}
+
+// publisher sends events the Hub adds to node sessions, in order.
+func (n *node) publisher() {
+	for {
+		select {
+		case <-n.stop:
+			return
+		case p := <-n.pub:
+			r := n.api()
+			if r == nil {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if err := r.Do(ctx, "POST", "/v1/node/sessions/"+p.local+"/publish", map[string]any{"kind": p.kind, "data": p.data}, nil); err != nil {
+				n.h.log.Warn("publish to node failed", "node", n.rec.Name, "err", err)
+			}
+			cancel()
+		}
+	}
+}
+
+// raw makes an API call whose body is not JSON.
+func (n *node) raw(ctx context.Context, method, path string, body []byte) ([]byte, error) {
+	r := n.api()
+	if r == nil {
+		return nil, fmt.Errorf("node %s is offline", n.rec.Name)
+	}
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, r.Base+path, rd)
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, agentd.MaxAttachment+1))
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return nil, fmt.Errorf("%s: %s", n.rec.Name, e.Error)
+		}
+		return nil, fmt.Errorf("%s: %s", n.rec.Name, res.Status)
+	}
+	return b, nil
+}

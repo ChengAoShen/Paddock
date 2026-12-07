@@ -34,6 +34,7 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		Agent       string   `json:"agent"`
 		Model       string   `json:"model"`
 		Device      string   `json:"device"`
+		Dir         string   `json:"dir"`
 		Name        string   `json:"name"`
 		Role        string   `json:"role"`
 		Capability  string   `json:"capability"`
@@ -65,7 +66,7 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 	case "wait_for_message":
 		return h.waitForMessage(ctx, me, a.Timeout, a.From)
 	case "delegate":
-		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Name: a.Name, Role: a.Role})
+		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role})
 	case "ask":
 		return h.ask(ctx, me, a.Capability, a.Question, a.Image)
 	case "report":
@@ -218,11 +219,7 @@ func (h *Hub) nameOf(id string) string {
 func (h *Hub) attach(me store.Session, paths []string) ([]store.AttachmentRef, error) {
 	var out []store.AttachmentRef
 	for _, p := range paths {
-		full, err := acp.Confine(me.Dir, p)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", p, err)
-		}
-		data, err := os.ReadFile(full)
+		full, data, err := h.readSessionFile(me, p)
 		if err != nil {
 			return nil, err
 		}
@@ -400,6 +397,12 @@ func (h *Hub) materialize(recipient string, msgID int64, a store.AttachmentRef) 
 		name = a.Hash[:12]
 	}
 	rel := filepath.Join(".paddock", "inbox", fmt.Sprintf("%d-%s", msgID, filepath.Base(name)))
+	if remote(x) {
+		if h.m.WriteFile(x.ID, filepath.ToSlash(rel), data) != nil {
+			return ""
+		}
+		return rel
+	}
 	full := filepath.Join(x.Dir, rel)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return ""
@@ -567,8 +570,12 @@ func (h *Hub) present(me store.Session, path, url, title, source string) (mcpbus
 	var d store.Deliverable
 	switch {
 	case path != "":
-		full, err := acp.Confine(me.Dir, path)
-		if err != nil {
+		full, err := path, error(nil)
+		if remote(me) {
+			if !filepath.IsAbs(full) {
+				full = filepath.Join(me.Dir, full) // checked on the session's machine
+			}
+		} else if full, err = acp.Confine(me.Dir, path); err != nil {
 			return mcpbus.Errorf("%s: %v", path, err), nil
 		}
 		d, err = h.deliverFile(me, full, title, source)
@@ -618,11 +625,7 @@ func (h *Hub) imageArg(me store.Session, image string) (data []byte, mimeType, u
 		a, d, err := h.m.Attachment(image)
 		return d, a.Mime, "", err
 	}
-	full, err := acp.Confine(me.Dir, image)
-	if err != nil {
-		return nil, "", "", err
-	}
-	data, err = os.ReadFile(full)
+	full, data, err := h.readSessionFile(me, image)
 	if err != nil {
 		return nil, "", "", err
 	}

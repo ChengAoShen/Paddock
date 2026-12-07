@@ -1,0 +1,353 @@
+package nodes
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/url"
+	"runtime"
+	"sort"
+	"strings"
+
+	"paddock/internal/acp"
+	"paddock/internal/agentd"
+	"paddock/internal/mcpbus"
+	"paddock/internal/worktree"
+)
+
+var (
+	runtimeGOOS   = runtime.GOOS
+	runtimeGOARCH = runtime.GOARCH
+	numCPU        = runtime.NumCPU
+)
+
+var _ agentd.NodeRouter = (*Hub)(nil)
+
+// Owns reports whether id ("<node>_<id>") is a registered node's.
+func (h *Hub) Owns(id string) bool {
+	name, _, ok := split(id)
+	return ok && h.node(name) != nil
+}
+
+func (h *Hub) owner(id string) (*node, string, error) {
+	name, local, ok := split(id)
+	n := h.node(name)
+	if !ok || n == nil {
+		return nil, "", fmt.Errorf("no session %s", id)
+	}
+	return n, local, nil
+}
+
+// online is the node of id when it is connected.
+func (h *Hub) online(id string) (*node, string, *agentd.Remote, error) {
+	n, local, err := h.owner(id)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	r := n.api()
+	if r == nil {
+		return nil, "", nil, fmt.Errorf("node %s is offline; its sessions keep running and catch up when it reconnects", n.rec.Name)
+	}
+	return n, local, r, nil
+}
+
+// Pick resolves a placement: a node by name, or "auto": the machine
+// (this one included) with the lowest load per CPU among those that have
+// the agent installed.
+func (h *Hub) Pick(name, agent string) (string, error) {
+	if agentd.IsLocalNode(name) {
+		return "", nil
+	}
+	if name != "auto" {
+		n := h.node(name)
+		if n == nil {
+			var names []string
+			for _, x := range h.list() {
+				names = append(names, x.rec.Name)
+			}
+			return "", fmt.Errorf("no node %q (nodes: %s)", name, strings.Join(names, ", "))
+		}
+		if !n.online() {
+			return "", fmt.Errorf("node %s is offline", name)
+		}
+		return name, nil
+	}
+	type cand struct {
+		name  string
+		score float64
+	}
+	score := func(i Info) float64 {
+		cpus := i.CPUs
+		if cpus < 1 {
+			cpus = 1
+		}
+		return (float64(i.Sessions) + i.Load) / float64(cpus)
+	}
+	has := func(list []AgentInfo) bool {
+		for _, a := range list {
+			if a.ID == agent && a.ACP && a.Installed {
+				return true
+			}
+		}
+		return agent == ""
+	}
+	var cs []cand
+	if li := h.localInfo(); has(li.Agents) {
+		cs = append(cs, cand{"", score(li)})
+	}
+	for _, n := range h.list() {
+		st := n.status()
+		if st.Status == StatusOnline && st.Info != nil && has(st.Info.Agents) {
+			cs = append(cs, cand{n.rec.Name, score(*st.Info)})
+		}
+	}
+	if len(cs) == 0 {
+		return "", fmt.Errorf("no connected machine has agent %q", agent)
+	}
+	sort.SliceStable(cs, func(i, j int) bool { return cs[i].score < cs[j].score })
+	return cs[0].name, nil
+}
+
+// Create starts a session on a node. The Hub picks its id so it can give
+// the session the team bus (which authenticates by session id), reached
+// through the node's uplink.
+func (h *Hub) Create(ctx context.Context, name string, req agentd.CreateRequest) (agentd.Meta, error) {
+	n := h.node(name)
+	if n == nil {
+		return agentd.Meta{}, fmt.Errorf("no node %s", name)
+	}
+	r := n.api()
+	if r == nil {
+		return agentd.Meta{}, fmt.Errorf("node %s is offline", name)
+	}
+	local := newID()
+	id := n.ns(local)
+	req.Node, req.ID = "", local
+	gw := ""
+	if st := n.status(); st.Info != nil {
+		gw = st.Info.Gateway
+	}
+	for _, s := range h.m.MCPServers(agentd.Meta{ID: id, Agent: req.Agent, Node: name}) {
+		bus := false
+		for i, e := range s.Env {
+			if e.Name == mcpbus.EnvURL {
+				s.Env = append([]acp.EnvVariable(nil), s.Env...)
+				s.Env[i].Value, bus = gw, true
+			}
+		}
+		if !bus {
+			continue // other MCP servers are this machine's
+		}
+		s.Command = h.opts.NodeMCPCommand
+		req.MCP = append(req.MCP, s)
+	}
+	if req.Prompt != nil {
+		p, err := h.inlineImages(*req.Prompt)
+		if err != nil {
+			return agentd.Meta{}, err
+		}
+		req.Prompt = &p
+	}
+	var meta agentd.Meta
+	if err := r.Do(ctx, "POST", "/v1/sessions", req, &meta); err != nil {
+		return agentd.Meta{}, err
+	}
+	meta = n.rewriteMeta(meta)
+	n.mu.Lock()
+	n.metas[meta.ID] = meta
+	follow := !n.following[meta.ID]
+	n.following[meta.ID] = true
+	n.mu.Unlock()
+	_ = h.m.SessionStore().Save(meta)
+	if follow {
+		go n.follow(context.Background(), r, meta.ID)
+	}
+	return meta, nil
+}
+
+// inlineImages turns images given by attachment hash (the Hub's store)
+// into data the node can take.
+func (h *Hub) inlineImages(p agentd.PromptRequest) (agentd.PromptRequest, error) {
+	imgs := make([]agentd.ImageInput, 0, len(p.Images))
+	for _, img := range p.Images {
+		if img.Hash != "" && img.Data == "" {
+			a, data, err := h.m.Attachment(img.Hash)
+			if err != nil {
+				return p, fmt.Errorf("image %s: %w", img.Hash, err)
+			}
+			img = agentd.ImageInput{Data: base64.StdEncoding.EncodeToString(data), MimeType: a.Mime}
+		}
+		imgs = append(imgs, img)
+	}
+	p.Images = imgs
+	return p, nil
+}
+
+func (h *Hub) Session(id string) (agentd.Meta, error) {
+	n, _, err := h.owner(id)
+	if err != nil {
+		return agentd.Meta{}, err
+	}
+	n.mu.Lock()
+	m, ok := n.metas[id]
+	m.Offline = n.remote == nil
+	n.mu.Unlock()
+	if !ok {
+		return m, fmt.Errorf("no session %s", id)
+	}
+	return m, nil
+}
+
+func (h *Hub) Sessions() []agentd.Meta {
+	var out []agentd.Meta
+	for _, n := range h.list() {
+		n.mu.Lock()
+		for _, m := range n.metas {
+			m.Offline = n.remote == nil
+			out = append(out, m)
+		}
+		n.mu.Unlock()
+	}
+	return out
+}
+
+func (h *Hub) Resume(ctx context.Context, id string) (agentd.Meta, error) {
+	n, local, r, err := h.online(id)
+	if err != nil {
+		return agentd.Meta{}, err
+	}
+	var meta agentd.Meta
+	if err := r.Do(ctx, "POST", "/v1/sessions/"+local+"/resume", struct{}{}, &meta); err != nil {
+		return meta, err
+	}
+	meta = n.rewriteMeta(meta)
+	n.mu.Lock()
+	n.metas[id] = meta
+	follow := !n.following[id]
+	n.following[id] = true
+	n.mu.Unlock()
+	if follow {
+		go n.follow(context.Background(), r, id)
+	}
+	return meta, nil
+}
+
+func (h *Hub) Prompt(ctx context.Context, id string, req agentd.PromptRequest) error {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return err
+	}
+	if req, err = h.inlineImages(req); err != nil {
+		return err
+	}
+	return r.Do(ctx, "POST", "/v1/sessions/"+local+"/prompt", req, nil)
+}
+
+func (h *Hub) Cancel(ctx context.Context, id string) error {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return err
+	}
+	return r.Do(ctx, "POST", "/v1/sessions/"+local+"/cancel", struct{}{}, nil)
+}
+
+func (h *Hub) Stop(ctx context.Context, id string) error {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return err
+	}
+	return r.Do(ctx, "POST", "/v1/sessions/"+local+"/stop", struct{}{}, nil)
+}
+
+func (h *Hub) Events(ctx context.Context, id string, since int64) (<-chan agentd.Event, error) {
+	n, _, err := h.owner(id)
+	if err != nil {
+		return nil, err
+	}
+	return n.events(ctx, id, since)
+}
+
+func (h *Hub) Approvals() []agentd.Approval {
+	var out []agentd.Approval
+	for _, n := range h.list() {
+		n.mu.Lock()
+		for _, a := range n.approvals {
+			out = append(out, a)
+		}
+		n.mu.Unlock()
+	}
+	return out
+}
+
+func (h *Hub) Answer(ctx context.Context, id, decision string) error {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return err
+	}
+	return r.Do(ctx, "POST", "/v1/approvals/"+local, map[string]string{"decision": decision}, nil)
+}
+
+func (h *Hub) Checkpoints(id string) ([]worktree.Checkpoint, error) {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return nil, err
+	}
+	var list []worktree.Checkpoint
+	return list, r.Do(context.Background(), "GET", "/v1/sessions/"+local+"/checkpoints", nil, &list)
+}
+
+func (h *Hub) Diff(id string, cp int) (string, error) {
+	n, local, _, err := h.online(id)
+	if err != nil {
+		return "", err
+	}
+	b, err := n.raw(context.Background(), "GET", fmt.Sprintf("/v1/sessions/%s/checkpoints/%d/diff", local, cp), nil)
+	return string(b), err
+}
+
+func (h *Hub) Restore(id string, cp int) (worktree.Checkpoint, error) {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return worktree.Checkpoint{}, err
+	}
+	var out struct {
+		Backup worktree.Checkpoint `json:"backup"`
+	}
+	err = r.Do(context.Background(), "POST", fmt.Sprintf("/v1/sessions/%s/checkpoints/%d/restore", local, cp), struct{}{}, &out)
+	return out.Backup, err
+}
+
+// Publish queues an event for a node session's log; false when the node
+// is offline (the event is dropped).
+func (h *Hub) Publish(id, kind string, data any) bool {
+	n, local, err := h.owner(id)
+	if err != nil || !n.online() {
+		return false
+	}
+	select {
+	case n.pub <- pubReq{local: local, kind: kind, data: data}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *Hub) ReadFile(id, path string) ([]byte, error) {
+	n, local, _, err := h.online(id)
+	if err != nil {
+		return nil, err
+	}
+	return n.raw(context.Background(), "GET", "/v1/node/sessions/"+local+"/file?path="+url.QueryEscape(path), nil)
+}
+
+func (h *Hub) WriteFile(id, path string, data []byte) error {
+	n, local, _, err := h.online(id)
+	if err != nil {
+		return err
+	}
+	if data == nil {
+		data = []byte{}
+	}
+	_, err = n.raw(context.Background(), "PUT", "/v1/node/sessions/"+local+"/file?path="+url.QueryEscape(path), data)
+	return err
+}

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"paddock/internal/agentcfg"
 )
 
 // Agent is a coding agent Paddock can drive over ACP.
@@ -30,6 +32,9 @@ type Agent struct {
 	Install string `json:"install,omitempty"`
 	// Installed is filled in when listing: Command was found on PATH.
 	Installed bool `json:"installed"`
+	// Defaults are the agent's defaults (model, mode, effort, direct,
+	// device), filled in by Manager.Agents.
+	Defaults *agentcfg.Default `json:"defaults,omitempty"`
 }
 
 // Builtins are the agents Paddock knows how to launch. Claude Code and

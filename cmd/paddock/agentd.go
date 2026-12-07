@@ -3,6 +3,9 @@ package main
 // Agent runtime commands:
 //
 //	paddock agentd [--listen ADDR]          serve the agent API (default 127.0.0.1:3536)
+//	        [--nodes-listen ADDR]           also accept dial-in nodes (see node.go)
+//	        [--node] [--gateway-listen A]   run as a node of a Hub
+//	        [--detach]                      run in the background
 //	paddock run --agent ID [flags] "prompt" run an agent session in this terminal
 //	paddock sessions                        list sessions
 
@@ -27,6 +30,7 @@ import (
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
 	"paddock/internal/config"
+	"paddock/internal/nodes"
 	"paddock/internal/team"
 )
 
@@ -60,8 +64,23 @@ func teamManager(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.M
 func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
 	fs := flag.NewFlagSet("agentd", flag.ExitOnError)
 	listen := fs.String("listen", agentd.DefaultListen, "address to serve on (keep it on loopback)")
+	nodeMode := fs.Bool("node", false, "run as a node of a Hub (no team layer; agents reach the Hub's gateway through --gateway-listen)")
+	gwListen := fs.String("gateway-listen", fmt.Sprintf("127.0.0.1:%d", nodes.DefaultGatewayPort), "node: where agents see the Hub's gateway")
+	nodesListen := fs.String("nodes-listen", "", "hub: accept dial-in nodes on this address (e.g. :3537)")
+	detach := fs.Bool("detach", false, "start in the background (survives the terminal or SSH session) and return")
 	_ = fs.Parse(args)
+	if *detach && os.Getenv(nodes.EnvDetached) == "" {
+		detachAgentd(args, *listen)
+		return
+	}
+	if _, joined := nodes.LoadJoin(config.Home()); *nodeMode || joined {
+		runNodeAgentd(log, *listen, *gwListen)
+		return
+	}
 	m, closeAll := teamManager(cfg, log, "http://"+*listen)
+	stopNodes := startNodeHub(cfg, log, m, *nodesListen)
+	closeTeam := closeAll
+	closeAll = func() { stopNodes(); closeTeam() }
 	for _, a := range m.Agents() {
 		log.Info("agent", "id", a.ID, "command", a.Command, "installed", a.Installed)
 	}
@@ -94,7 +113,8 @@ func runSession(cfg *config.Config, log *slog.Logger, args []string) {
 	wt := fs.Bool("worktree", false, "work in a new git worktree and branch")
 	model := fs.String("model", "", "model to select in the agent")
 	mode := fs.String("mode", "", "agent mode to select (e.g. plan)")
-	gateway := fs.Bool("gateway", false, "point the agent at Paddock's gateway")
+	_ = fs.Bool("gateway", true, "route the agent through Paddock's gateway (the default; see --direct)")
+	direct := fs.Bool("direct", false, "let the agent use its vendor directly instead of Paddock's gateway")
 	yes := fs.Bool("yes", false, "approve every permission request once, without asking")
 	local := fs.Bool("local", false, "run in this process even if agentd is running")
 	list := fs.Bool("list", false, "list agents and exit")
@@ -136,7 +156,7 @@ func runSession(cfg *config.Config, log *slog.Logger, args []string) {
 		}
 		return
 	}
-	req := agentd.CreateRequest{Agent: *agent, Dir: *dir, Worktree: *wt, Model: *model, Mode: *mode, Gateway: *gateway, AutoApprove: *yes}
+	req := agentd.CreateRequest{Agent: *agent, Dir: *dir, Worktree: *wt, Model: *model, Mode: *mode, Direct: *direct, AutoApprove: *yes}
 	if text != "" || len(images) > 0 {
 		p, err := promptOf(text, images)
 		if err != nil {

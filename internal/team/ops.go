@@ -144,8 +144,8 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 		name = h.uniqueName(team, firstNonEmpty(r.Name, src.Name+"-fork", "fork"))
 	}
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: worktree.IsRepo(dir), Base: base, Model: model,
-			Mode: firstNonEmpty(r.Mode, meta.Mode), Gateway: meta.Gateway, AutoApprove: meta.AutoApprove,
+		create: agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: worktree.IsRepo(dir), Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
+			Mode: firstNonEmpty(r.Mode, meta.Mode), Direct: !meta.Gateway, AutoApprove: meta.AutoApprove,
 			Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"},
 		row:      store.Session{Team: team, Parent: parent, Role: firstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom},
 		prefix:   prefix,
@@ -238,8 +238,8 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	h.mu.Lock()
 	canLoad := h.caps[id]
 	h.mu.Unlock()
-	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: r.Model, Mode: firstNonEmpty(r.Mode, meta.Mode),
-		Gateway: meta.Gateway, AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
+	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: r.Model, Mode: firstNonEmpty(r.Mode, meta.Mode), Node: firstNonEmpty(meta.Node, "local"),
+		Direct: !meta.Gateway, AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
 	var prefix string
 	prompt := r.Note
 	mode := how
@@ -437,8 +437,8 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 		return OpResult{Session: into}, nil
 	}
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model,
-			Gateway: h.settings(team).Gateway, AutoApprove: h.settings(team).AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")},
+		create: agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: "local",
+			Direct: h.settings(team).Direct, AutoApprove: h.settings(team).AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")},
 		row:    store.Session{Team: team, Role: "merger", Name: h.uniqueName(team, "merger"), Origin: "merge"},
 		prompt: b.String(),
 	})

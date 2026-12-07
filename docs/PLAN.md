@@ -225,8 +225,10 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v1/agents` | Agent 列表：`id, name, icon（LobeHub 图标名）, command, args, installed` |
-| GET / POST | `/v1/sessions` | 会话列表 / 新建：`{agent, dir, worktree, model, mode, gateway, env, auto_approve, title, prompt}` → Meta |
+| GET | `/v1/agents` | Agent 列表：`id, name, icon（LobeHub 图标名）, command, args, installed`，`defaults`（该 Agent 的默认设置，见下） |
+| GET | `/v1/defaults` | 每个 Agent 的默认设置（`defaults.json`，`paddock default` 管理）：`{agent: {model, mode, effort, direct, device}}` |
+| PUT | `/v1/defaults/{agent}` | 替换一个 Agent 的默认设置（空对象即清除）→ 全部默认设置。新建任何会话（API、团队成员、`delegate` 的工作 Agent、换 Agent 的 Fork）时，没给的 model / mode / effort 取默认值；`direct: true` 让该 Agent（如 Claude Code）不经网关；没指定机器时放到 `device`（Fork / 交接 / 合并留在原会话的机器上，`node: "local"` 明确指 Hub） |
+| GET / POST | `/v1/sessions` | 会话列表 / 新建：`{agent, dir, worktree, model, mode, effort, direct, env, auto_approve, title, prompt, node, id, mcp}` → Meta。**默认所有会话都经 Paddock 网关**（Claude Code 也一样），`direct: true` 才让 Agent 直连厂商（`paddock run --direct` / `paddock team start --direct`；旧的 `gateway` 字段保留但不再需要）。`node`：在哪台机器上跑（节点名、`auto` 按负载、空为本机，见第 10 节）；`id`、`mcp` 供 Hub 在节点上建会话时用 |
 | GET | `/v1/sessions/{id}` | Meta：`id, agent, dir, repo, worktree, branch, model, status, turns, title, acp_session, created, updated` |
 | POST | `/v1/sessions/{id}/prompt` | `{text, images:[{data(base64), mime_type} 或 {hash}], files:[相对路径]}`，排队执行 |
 | GET | `/v1/sessions/{id}/events?since=N` | SSE：`id: <seq>`，`data: Event`；先补发历史再推实时，支持 `Last-Event-ID` |
@@ -267,12 +269,12 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 | 从 JSONL 导入 `internal/team` | ✅ | `events.jsonl` 仍是原始日志；存储由它生成：agentd 的每个事件实时导入（每轮一条 user + 一条 assistant 消息，工具调用合并为 tool_use / tool_result，记录轮前检查点号），启动时补导入没导完的会话（`imported_seq`） |
 | 团队总线 `paddock` MCP `internal/mcpbus` | ✅ | 每个会话由 agentd 注入一个 stdio MCP 服务器（`paddock mcp-bus`，`session/new` 和 `session/load` 都带上），它只是代理：工具在 agentd 里执行（`POST /v1/bus/call`，按会话派生的 HMAC token 认证）。工具：`list_teammates`、`send_message`、`read_inbox`、`wait_for_message`、`delegate`、`ask`、`report`、`share`、`present`、`publish`（暂为本机链接）、`web_search`、`web_fetch`、`generate_image`、`vision` |
 | 消息投递 | ✅ | 持久化在 SQLite；`to` 可以是名字 / 角色 / 会话 id / `*` / `you`（人）。在 `wait_for_message` 的直接唤醒；空闲的 Agent 自动收到一轮提示（消息内容 + 附件复制到 `.paddock/inbox/`）；忙的在本轮结束后或下一轮提示前收到（`PromptPrefix`）；都出现在发送方和接收方的事件流（`bus`）与团队事件流 |
-| 团队编排 | ✅ | `POST /v1/teams` 模板：`single`（单 Agent）、`lead_workers`（主控拿到团队提示，用 `delegate` 派活；`workers` 是建议名单）、`versions`（N 个 Agent 各做一版，主控等汇报后比较、挑选、合并）。`delegate` 在主仓库下新开 worktree（从委派者当前文件的检查点分出）、任意厂商、加入团队；完成用 `report` 汇报给委派者（同时抄送"你"）。设备参数目前只支持本机（M4） |
+| 团队编排 | ✅ | `POST /v1/teams` 模板：`single`（单 Agent）、`lead_workers`（主控拿到团队提示，用 `delegate` 派活；`workers` 是建议名单）、`versions`（N 个 Agent 各做一版，主控等汇报后比较、挑选、合并）。`delegate` 在主仓库下新开 worktree（从委派者当前文件的检查点分出）、任意厂商、加入团队；完成用 `report` 汇报给委派者（同时抄送"你"）。`device` 可指定节点或 `auto`，`dir` 是该设备上的检出（见第 10 节） |
 | 对话操作 | ✅ | Fork（从消息分叉：复制到该点的历史 + 从该点检查点建新 worktree + 新会话，可换 Agent / 模型；历史作为上下文交给新 Agent）、拆分（每项一个 Fork，原会话变主控并建团队）、交接（同一 Agent 且支持 `session/load` 时原生加载；否则历史作为上下文；或经网关用便宜模型写交接摘要）、回滚（恢复检查点 + 移动树指针，被撤销的支线保留，下一轮告知 Agent）、合并（给各分支打快照提交，交给主控 Agent 比较并合并） |
 | 子 Agent 树 | ✅ | ACP 工具调用里的子 Agent（Claude Code 的 Task / Agent：`rawInput.subagent_type` 或 `_meta.claudeCode.toolName`；其他 Agent 的 spawn 工具）和 `subagent_update` 变成存储里的子节点（状态、标题、结果摘要）；`GET /v1/teams/{id}/tree`、`/v1/sessions/{id}/tree` |
 | 交付物 | ✅ | 自动识别工具调用写出的 `.png/.jpg/.gif/.webp/.svg/.pdf/.html/.md`、工具结果里的图片（截图），每轮结束记录会话的 diff；`present` 主动交付；同一路径多次交付形成版本（内容哈希相同不加版本）；内容存附件库 |
 | 测试 | ✅ | 假 ACP Agent（`acptest` 支持 `mcp [...]` 脚本：调 MCP 工具、写文件、子 Agent）跑通：主控派活给两个不同"厂商"的工作 Agent、互发消息、汇报、交付、子 Agent、合并；临时 git 仓库上的 Fork / 回滚 / 交接（load、摘要、历史）/ 拆分；能力工具对假网关；JSONL 导入 |
-| 待做 | ⬜ | 公网分享链接（中继，M5）、远程设备上的 `delegate`（M4）、网关请求头补全子 Agent 的完整对话、`screenshot` 工具、各 Agent 自己会话文件的导入、回滚时可选"新开 ACP 会话"彻底清除 Agent 侧上下文 |
+| 待做 | ⬜ | 公网分享链接（中继，M5）、网关请求头补全子 Agent 的完整对话、`screenshot` 工具、各 Agent 自己会话文件的导入、回滚时可选"新开 ACP 会话"彻底清除 Agent 侧上下文 |
 
 ### 团队 API（同一个 agentd，`127.0.0.1:3536`）
 
@@ -284,7 +286,7 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 | GET | `/v1/teams/{id}/tree` | `[Node]`：主控 → 工作 Agent → 子 Agent；Node = `{session, kind: agent/subagent, role, name, agent, model, status, title, branch, origin, report, summary, children}` |
 | GET / POST | `/v1/teams/{id}/messages` | 总线消息（`?since=<id>`）/ 人发消息：`{to（名字 / 角色 / 会话 / "*"，默认主控）, text, attachments:[hash]}` |
 | GET | `/v1/teams/{id}/events?since=N` | SSE：`id: <seq>`、`data: TeamEvent {seq, team, time, kind, data}`；kind：`team`、`member`、`message`、`report`、`status`、`waiting`、`subagent`、`deliverable`、`split`、`handoff`、`rewind`、`merge` |
-| POST | `/v1/teams/{id}/delegate` | 以主控的身份派活：`{task, to?, agent?, model?, name?, role?}` |
+| POST | `/v1/teams/{id}/delegate` | 以主控的身份派活：`{task, to?, agent?, model?, device?, dir?, name?, role?}` |
 | POST | `/v1/teams/{id}/merge` · `/v1/merge` | `{sessions:[a, b], into?, agent?, model?, note?}` → `{session}`（团队接口默认合并到主控） |
 | POST | `/v1/teams/{id}/stop` | 停止所有成员 |
 | GET / POST | `/v1/inbox?unread=1` · `/v1/inbox/read` | 人的收件箱（汇报、发给"你"的消息）/ 标记已读 `{ids}` |
@@ -301,3 +303,41 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 网关用到的模型：`PADDOCK_CHEAP_MODEL`（交接摘要）、`PADDOCK_ASK_MODEL`、`PADDOCK_VISION_MODEL`、`PADDOCK_IMAGE_MODEL`；不设时从网关的 `/v1/models` 按名字挑（便宜的选 haiku / mini / luna…，画图只选 Codex / OpenAI 账号）。
 
 CLI：`paddock team start --lead claude --lead-model haiku --worker codex "任务"`、`paddock team list | show | messages | watch <id>`。
+
+---
+
+## 10. M4 进度：多台机器（节点）
+
+实现在 `internal/nodes`（Hub 端 + 节点端），agentd 只加了一个路由接口 `agentd.NodeRouter`。设计见 [DISTRIBUTED.md](DISTRIBUTED.md)。
+
+| 部分 | 状态 | 说明 |
+|---|---|---|
+| 设备登记 | ✅ | `$PADDOCK_HOME/nodes.json`：`name, kind（ssh / dial-in）, host 或证书指纹, added`；在线信息由节点上报：OS/架构、agentd 版本（二进制 SHA-256 前 12 位）、CPU 数、负载、在跑会话数、Agent 程序（agentd 注册表 + `internal/agentcfg` 检测的版本）、是否连得到 Hub |
+| SSH 节点 | ✅ | `paddock node add ssh <host>`：读 `~/.ssh/config`（Host 通配与 `!` 排除、Include、HostName/User/Port/IdentityFile/ProxyJump，Match 块跳过）、ssh-agent 和私钥文件、`known_hosts` 校验（未知主机返回指纹，用户确认后写入 known_hosts；主机密钥变了直接拒绝）。首次连接用 `uname`（Windows 用 `%OS%`）判断平台，上传对应的 `paddock` 到 `~/.paddock-node/bin/paddock-<版本>`，以 `agentd --node --detach` 启动（Unix 为 setsid 新会话，Windows 为 DETACHED_PROCESS + 脱离作业对象；断开 SSH 不影响）。版本不同且没有会话在跑时自动升级，有会话时保留旧版并标记 outdated |
+| agentd 二进制来源 | ✅ | 依次：`$PADDOCK_HOME/bin/paddock-<GOOS>-<GOARCH>[.exe]`（发布包）→ 平台相同用自身 → 从源码交叉编译（`PADDOCK_SRC` 或当前目录所在模块，`CGO_ENABLED=0`，缓存到 `bin/`） |
+| 主动连入节点（NAT 后） | ✅ | Hub：`paddock agentd --nodes-listen :3537`，`paddock node invite`（= `node add dial-in`）生成一次性配对码（60 位，10 分钟）。节点：`paddock node join <hub> <code>`。TLS 1.3 双向证书（自签名 ed25519，按指纹固定）；配对时双方用 HMAC(配对码, 两端证书指纹) 互相证明知道配对码，中间人拿不到能通过的证明。之后节点（`paddock agentd` 发现 `node.json` 即以节点模式运行）一直保持连接，断线指数退避重连 |
+| 一条连接、两个方向 | ✅ | 两种节点底下都是 SSH 连接：SSH 节点 Hub 是普通 ssh 客户端；连入节点在它打开的 TLS 连接上跑一个内置 SSH 服务端。Hub → 节点 API：direct-tcpip；节点 → Hub（"uplink"）：SSH 节点用反向转发（`tcpip-forward` 到节点回环的随机端口），连入节点用 `paddock-uplink` 通道 |
+| 网关隧道 | ✅ | 节点 agentd 自己监听 `127.0.0.1:3535`（`--gateway-listen`，被占用时换端口），会话的网关地址就是它；每个连接经 uplink 送到 Hub：`/v1/bus/call` 交给 Hub 的团队总线，其余反向代理到 Hub 的网关（加 `X-Paddock-Node`）。凭证不出 Hub |
+| 汇总视图 | ✅ | 节点会话在 Hub 的 agentd 里以 `<节点>_<id>` 出现（审批 id 同样带前缀）：列表、Meta（`node`、节点断开时 `offline`）、SSE 事件、提示（按哈希引用的图片转成数据带过去）、取消 / 停止 / 恢复、审批、检查点列表 / diff / 恢复全部经 Hub。事件逐条复制进 Hub 的会话库（`sessions/<节点>_<id>/events.jsonl`，序号不变）并交给团队层导入，所以看板、消息树、交付物和本机会话一样 |
+| 团队 | ✅ | 会话在节点上时，Hub 预先选好 id，把 `paddock` MCP 总线（经 uplink，令牌按带前缀的 id 计算）随建会话请求带给节点，节点上的 `paddock mcp-bus` 调回 Hub。`delegate(device=节点 \| auto, dir=该设备上的检出)`、建团队时 `lead.device / lead.dir`、`workers[].device` 都可以把 Agent 放到任意节点；不写 device 时，节点上的 Agent 派的活留在它自己的机器上。交付物文件、`share` 的附件、收件箱附件、`generate_image` 的输出都经节点 agentd 读写（限制在会话目录内） |
+| 断线 | ✅ | 节点和 Hub 断开时：会话照常跑，事件在节点的 `events.jsonl` 里，重连后 Hub 从最后一个序号补齐；Hub 显示节点离线、会话 `offline: true`，对它的操作返回"节点离线"；Agent 的模型请求在节点上**暂停等待**（默认最多 15 分钟）重连后继续。SSH 每 15 秒 keepalive |
+| 托管模式 | 📝 | 文档化、未实现：节点断开期间临时下发一组受限 Key，让 Agent 直接请求厂商（见 DISTRIBUTED.md 第 3 节） |
+| 测试 | ✅ | 进程内 SSH 测试服务端（`internal/nodes/sshtest`：exec、direct-tcpip、tcpip-forward）+ 进程内节点：未知主机 / 信任 / 主机密钥变更、ssh_config 解析、会话放到节点、Hub 上审批、网关和总线经隧道、交付物经 Hub 取回、断线（离线状态、节点缓存、模型请求暂停、重连补发）、`delegate(device=…)`、连入节点配对（错码、一次性、证书不符被拒）。端到端（`TestE2E`）：真实的 Hub `paddock agentd` 进程经 SSH 部署并启动第二个真实的 `paddock agentd --node`（独立 HOME / 端口），在上面跑假 ACP Agent、在 Hub 上审批、验证网关反向隧道和节点上真实的 `paddock mcp-bus`。`PADDOCK_DOCKER=1` 时再测 Linux 容器节点（交叉编译 + 上传 + 会话） |
+| 待做 | ⬜ | 连入节点走 WebSocket（现在是 TCP 上的 TLS，穿不过只放行 HTTP 的代理）；节点上的 Fork / 拆分 / 交接 / 回滚 / 合并（这些操作仍假定会话在本机）；项目在各设备上的检出映射与自动克隆；节点上的 Agent 一键安装；Windows 节点实测；网关请求头里的会话 id 换成带前缀的 |
+
+### 节点 API（Hub 的 agentd，`127.0.0.1:3536`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/nodes` | `[Status]`，第一项是 Hub 自己（`kind: hub`）。Status = `{name, kind, host, fingerprint, added, status: online/connecting/offline, error, info: Info, outdated, last_seen}`；Info = `{hostname, os, arch, version, pid, cpus, load, sessions, gateway, agents:[{id, name, installed, version, acp}], uplink}` |
+| POST | `/v1/nodes` | 加 SSH 节点 `{kind: "ssh", host, name?, trust?}` → Status。主机不在 known_hosts 时返回 409 `{error, host, fingerprint}`，确认后带 `trust: <fingerprint>` 重发 |
+| POST | `/v1/nodes/invite` | `{name?}` → `{code, expires, fingerprint, listen}`（连入节点的一次性配对码） |
+| GET | `/v1/nodes/{name}` | Status |
+| DELETE | `/v1/nodes/{name}?stop=1` | 移除（`stop`：先让节点的 agentd 退出）；它的会话副本留在 Hub |
+| POST | `/v1/nodes/{name}/reconnect` | 断开重连（SSH 节点必要时重新部署） |
+| GET | `/v1/nodes/{name}/logs?lines=N` | 节点 `agentd.log` 末尾（文本） |
+
+节点自己的 agentd（`paddock agentd --node`）多出 Hub 用的端点：`GET /v1/node/info`、`POST /v1/node/uplink {addr}`、`POST /v1/node/sessions/{id}/publish {kind, data}`、`GET|PUT /v1/node/sessions/{id}/file?path=`、`GET /v1/node/logs`、`POST /v1/node/shutdown`。它们和其余 API 一样只接受回环请求，Hub 经 SSH 通道访问。
+
+CLI：`paddock node add ssh <host> [--name N] [--trust FP] [--yes]`、`paddock node invite [名字]`、`paddock node join <hub[:3537]> <code> [--name N] [--detach]`、`paddock node list [--json]`、`paddock node status <名字>`、`paddock node remove <名字> [--stop]`、`paddock node logs <名字> [-n 200]`、`paddock node reconnect <名字>`；`paddock agentd [--nodes-listen ADDR] [--node --gateway-listen ADDR] [--detach]`。环境变量 `PADDOCK_NODE_PORT`（节点 API 端口，默认 3546）、`PADDOCK_NODE_GATEWAY_PORT`（默认 3535）。
+

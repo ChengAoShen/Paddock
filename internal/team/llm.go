@@ -228,15 +228,26 @@ func (h *Hub) generateImage(ctx context.Context, me store.Session, prompt, size,
 	if path == "" {
 		path = filepath.Join(".paddock", "images", fmt.Sprintf("image-%d.png", time.Now().Unix()))
 	}
-	full, err := acp.Confine(me.Dir, path)
-	if err != nil {
-		return mcpbus.Errorf("%s: %v", path, err), nil
-	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return mcpbus.Result{}, err
-	}
-	if err := os.WriteFile(full, data, 0o644); err != nil {
-		return mcpbus.Result{}, err
+	var full string
+	if remote(me) {
+		// Written on the session's machine, through its agentd.
+		if err := h.m.WriteFile(me.ID, path, data); err != nil {
+			return mcpbus.Errorf("%s: %v", path, err), nil
+		}
+		full = path
+		if !filepath.IsAbs(full) {
+			full = filepath.Join(me.Dir, path)
+		}
+	} else {
+		if full, err = acp.Confine(me.Dir, path); err != nil {
+			return mcpbus.Errorf("%s: %v", path, err), nil
+		}
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return mcpbus.Result{}, err
+		}
+		if err := os.WriteFile(full, data, 0o644); err != nil {
+			return mcpbus.Result{}, err
+		}
 	}
 	d, err := h.deliverFile(me, full, firstLine(prompt, 60), "image")
 	if err != nil {

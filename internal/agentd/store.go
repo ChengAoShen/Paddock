@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"paddock/internal/acp"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -69,6 +70,7 @@ type Meta struct {
 	Branch      string    `json:"branch,omitempty"`
 	Model       string    `json:"model,omitempty"`
 	Mode        string    `json:"mode,omitempty"`
+	Effort      string    `json:"effort,omitempty"`
 	Gateway     bool      `json:"gateway,omitempty"`
 	AutoApprove bool      `json:"auto_approve,omitempty"`
 	ACPSession  string    `json:"acp_session,omitempty"`
@@ -78,6 +80,12 @@ type Meta struct {
 	Turns       int       `json:"turns"`
 	Created     time.Time `json:"created"`
 	Updated     time.Time `json:"updated"`
+	// Node is the machine the session runs on (a node's name; empty for
+	// this one) and Offline is set while that node is disconnected.
+	Node    string `json:"node,omitempty"`
+	Offline bool   `json:"offline,omitempty"`
+	// MCP are MCP servers the create request added.
+	MCP []acp.McpServer `json:"mcp,omitempty"`
 }
 
 // Store keeps sessions on disk under root (config.Home()/sessions):
@@ -193,6 +201,32 @@ func (s *Store) ReadEvents(id string, since int64) ([]Event, error) {
 		}
 	}
 	return out, nil
+}
+
+// Append adds events to a session's log as they are (the Hub keeps
+// copies of other machines' sessions this way, sequence numbers and all).
+func (s *Store) Append(id string, evs ...Event) error {
+	if err := os.MkdirAll(s.Dir(id), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(s.Dir(id), "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	for _, e := range evs {
+		b, err := json.Marshal(e)
+		if err != nil {
+			f.Close()
+			return err
+		}
+		buf.Write(append(b, '\n'))
+	}
+	_, err = f.Write(buf.Bytes())
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // openLog opens a session's event log for appending and returns the last

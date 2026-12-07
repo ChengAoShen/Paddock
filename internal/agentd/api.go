@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"paddock/internal/agentcfg"
 )
 
 // Handler serves the local API:
@@ -27,6 +29,8 @@ import (
 //	GET  /v1/sessions/{id}/checkpoints            list checkpoints
 //	GET  /v1/sessions/{id}/checkpoints/{n}/diff   patch from checkpoint n to now
 //	POST /v1/sessions/{id}/checkpoints/{n}/restore
+//	GET  /v1/defaults                             per-agent defaults (model, mode, effort, direct, device)
+//	PUT  /v1/defaults/{agent}                     replace one agent's defaults
 //	GET  /v1/approvals                            pending permission requests
 //	POST /v1/approvals/{id}                       answer: {"decision": "allow_once"}
 //	POST /v1/attachments                          upload (raw body, Content-Type)
@@ -101,6 +105,18 @@ func (m *Manager) Handler() http.Handler {
 		backup, err := m.Restore(r.PathValue("id"), n)
 		reply(w, map[string]any{"backup": backup}, err)
 	})
+	mux.HandleFunc("GET /v1/defaults", func(w http.ResponseWriter, r *http.Request) {
+		d, err := m.Defaults()
+		reply(w, d, err)
+	})
+	mux.HandleFunc("PUT /v1/defaults/{agent}", func(w http.ResponseWriter, r *http.Request) {
+		var v agentcfg.Default
+		if !decode(w, r, &v) {
+			return
+		}
+		d, err := m.SetDefault(r.PathValue("agent"), v)
+		reply(w, d, err)
+	})
 	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, m.Approvals(), nil) })
 	mux.HandleFunc("POST /v1/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -131,6 +147,12 @@ func (m *Manager) Handler() http.Handler {
 	})
 	if x := m.extension(); x != nil {
 		x.Routes(mux)
+	}
+	m.mu.Lock()
+	routes := m.routes
+	m.mu.Unlock()
+	for _, f := range routes {
+		f(mux)
 	}
 	return localOnly(mux)
 }

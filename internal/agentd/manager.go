@@ -35,8 +35,9 @@ type Options struct {
 	// Home is Paddock's directory (config.Home()); sessions go under
 	// Home/sessions and attachments under Home/attachments.
 	Home string
-	// Gateway is the gateway's base URL, e.g. http://127.0.0.1:3535, used
-	// for sessions created with Gateway set.
+	// Gateway is the gateway's base URL, e.g. http://127.0.0.1:3535: every
+	// session's agent is pointed at it unless created with Direct (on a
+	// node, the Hub's gateway through the uplink).
 	Gateway string
 	// Registry lists the agents; nil loads Home/agents.json over the
 	// built-ins.
@@ -55,11 +56,13 @@ type Manager struct {
 	reg   *Registry
 	log   *slog.Logger
 
-	ext atomic.Pointer[Extension]
+	ext    atomic.Pointer[Extension]
+	nodesR atomic.Pointer[NodeRouter]
 
 	mu        sync.Mutex
 	live      map[string]*Session
 	approvals map[string]*Approval
+	routes    []func(*http.ServeMux)
 }
 
 // Extension adds to agentd from outside the package (the team bus in
@@ -113,7 +116,16 @@ func New(opts Options) (*Manager, error) {
 }
 
 // Agents lists the known agents.
-func (m *Manager) Agents() []Agent { return m.reg.List() }
+func (m *Manager) Agents() []Agent {
+	list := m.reg.List()
+	d, _ := m.Defaults()
+	for i := range list {
+		if v, ok := d[list[i].ID]; ok {
+			list[i].Defaults = &v
+		}
+	}
+	return list
+}
 
 // CreateRequest starts a session.
 type CreateRequest struct {
@@ -125,8 +137,16 @@ type CreateRequest struct {
 	Worktree bool   `json:"worktree,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Mode     string `json:"mode,omitempty"`
-	// Gateway points the agent at Paddock's gateway.
+	// Effort is the reasoning effort to select, when the agent offers it.
+	// Empty model, mode and effort come from the agent's defaults
+	// (defaults.json, see Defaults).
+	Effort string `json:"effort,omitempty"`
+	// Gateway is kept for older clients: every session goes through
+	// Paddock's gateway unless Direct is set.
 	Gateway bool `json:"gateway,omitempty"`
+	// Direct lets the agent talk to its vendor itself (its own sign-in
+	// and endpoints) instead of through Paddock's gateway.
+	Direct bool `json:"direct,omitempty"`
 	// Env adds environment variables for the agent.
 	Env map[string]string `json:"env,omitempty"`
 	// AutoApprove answers every permission request with "allow once".
@@ -141,11 +161,44 @@ type CreateRequest struct {
 	// of starting a new one (continues that conversation, when the agent
 	// supports session/load).
 	LoadSession string `json:"load_session,omitempty"`
+	// Node is the machine to run on: a node's name, "auto" (the least
+	// loaded machine that has the agent) or empty for this one.
+	Node string `json:"node,omitempty"`
+	// ID asks for this session id (the Hub picks ids for the sessions it
+	// places on a node); empty makes a new one.
+	ID string `json:"id,omitempty"`
+	// MCP adds MCP servers to the session (kept for resumes). An empty
+	// command means this executable.
+	MCP []acp.McpServer `json:"mcp,omitempty"`
 }
 
 // Create starts a session. It returns once the session is recorded; the
 // agent starts in the background (watch the events for "ready").
 func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
+	req = m.fillDefaults(req)
+	if !IsLocalNode(req.Node) {
+		r := m.router()
+		if r == nil {
+			return Meta{}, errNoNodes
+		}
+		node, err := r.Pick(req.Node, req.Agent)
+		if err != nil {
+			return Meta{}, err
+		}
+		if node != "" {
+			return r.Create(ctx, node, req)
+		}
+	}
+	id := newID()
+	if req.ID != "" {
+		if !validID(req.ID) {
+			return Meta{}, fmt.Errorf("bad session id %q", req.ID)
+		}
+		if _, err := m.store.Load(req.ID); err == nil || m.get(req.ID) != nil {
+			return Meta{}, fmt.Errorf("session %s exists", req.ID)
+		}
+		id = req.ID
+	}
 	a, ok := m.reg.Get(req.Agent)
 	if !ok {
 		return Meta{}, fmt.Errorf("unknown agent %q", req.Agent)
@@ -158,8 +211,8 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 		return Meta{}, fmt.Errorf("%s is not a directory", dir)
 	}
 	now := time.Now().UTC()
-	meta := Meta{ID: newID(), Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode,
-		Gateway: req.Gateway, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
+	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
+		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
 	if req.Worktree {
 		top, err := worktree.Root(dir)
 		if err != nil {
@@ -206,6 +259,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 // Resume restarts the agent of a session that is not running, reloading
 // its conversation when the agent supports session/load.
 func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
+	if r := m.remote(id); r != nil {
+		return r.Resume(ctx, id)
+	}
 	if s := m.get(id); s != nil {
 		return s.Meta(), nil
 	}
@@ -262,16 +318,26 @@ func (m *Manager) mustLive(id string) (*Session, error) {
 // Sessions lists all sessions, newest first. Sessions recorded as live
 // but not running in this process show as exited.
 func (m *Manager) Sessions() ([]Meta, error) {
-	list, err := m.store.Index()
+	all, err := m.store.Index()
 	if err != nil {
 		return nil, err
 	}
-	for i := range list {
-		if s := m.get(list[i].ID); s != nil {
-			list[i] = s.Meta()
-		} else if isLive(list[i].Status) {
-			list[i].Status = StatusExited
+	r := m.router()
+	list := all[:0]
+	for _, meta := range all {
+		if r != nil && r.Owns(meta.ID) {
+			continue // the router's copy is current
 		}
+		if s := m.get(meta.ID); s != nil {
+			meta = s.Meta()
+		} else if isLive(meta.Status) {
+			meta.Status = StatusExited
+		}
+		list = append(list, meta)
+	}
+	if r != nil {
+		list = append(list, r.Sessions()...)
+		sortMetas(list)
 	}
 	return list, nil
 }
@@ -286,6 +352,9 @@ func isLive(status string) bool {
 
 // Session describes one session.
 func (m *Manager) Session(id string) (Meta, error) {
+	if r := m.remote(id); r != nil {
+		return r.Session(id)
+	}
 	if s := m.get(id); s != nil {
 		return s.Meta(), nil
 	}
@@ -302,6 +371,9 @@ func (m *Manager) Session(id string) (Meta, error) {
 // Prompt queues a user message. Pasted images are stored as attachments
 // first.
 func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) error {
+	if r := m.remote(id); r != nil {
+		return r.Prompt(ctx, id, req)
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -335,6 +407,9 @@ func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) erro
 
 // Cancel stops the session's current turn and drops queued prompts.
 func (m *Manager) Cancel(ctx context.Context, id string) error {
+	if r := m.remote(id); r != nil {
+		return r.Cancel(ctx, id)
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -344,6 +419,9 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 
 // Stop ends the session's agent process. The log stays; Resume restarts it.
 func (m *Manager) Stop(ctx context.Context, id string) error {
+	if r := m.remote(id); r != nil {
+		return r.Stop(ctx, id)
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -373,6 +451,9 @@ func (m *Manager) Close() {
 // session stops, or the reader falls too far behind (reconnect with the
 // last seq seen).
 func (m *Manager) Events(ctx context.Context, id string, since int64) (<-chan Event, error) {
+	if r := m.remote(id); r != nil {
+		return r.Events(ctx, id, since)
+	}
 	s := m.get(id)
 	if s == nil {
 		if _, err := m.store.Load(id); err != nil {
@@ -446,10 +527,13 @@ func (m *Manager) removeApproval(id string) {
 // Approvals lists pending permission requests, oldest first.
 func (m *Manager) Approvals() []Approval {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := []Approval{}
 	for _, a := range m.approvals {
 		out = append(out, *a)
+	}
+	m.mu.Unlock()
+	if r := m.router(); r != nil {
+		out = append(out, r.Approvals()...)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
 	return out
@@ -459,6 +543,9 @@ func (m *Manager) Approvals() []Approval {
 // (allow_once, allow_always, reject_once, reject_always), one of the
 // shorthands allow / always / reject, or an option id.
 func (m *Manager) Answer(ctx context.Context, id, decision string) error {
+	if r := m.remote(id); r != nil {
+		return r.Answer(ctx, id, decision)
+	}
 	m.mu.Lock()
 	a := m.approvals[id]
 	if a != nil {
@@ -501,6 +588,9 @@ func (m *Manager) repoDir(id string) (string, error) {
 // Checkpoints lists a session's checkpoints (one before each turn that
 // changed something).
 func (m *Manager) Checkpoints(id string) ([]worktree.Checkpoint, error) {
+	if r := m.remote(id); r != nil {
+		return r.Checkpoints(id)
+	}
 	dir, err := m.repoDir(id)
 	if err != nil {
 		return nil, err
@@ -510,6 +600,9 @@ func (m *Manager) Checkpoints(id string) ([]worktree.Checkpoint, error) {
 
 // Diff is the patch from checkpoint n to the working tree now.
 func (m *Manager) Diff(id string, n int) (string, error) {
+	if r := m.remote(id); r != nil {
+		return r.Diff(id, n)
+	}
 	dir, err := m.repoDir(id)
 	if err != nil {
 		return "", err
@@ -520,6 +613,9 @@ func (m *Manager) Diff(id string, n int) (string, error) {
 // Restore puts the working tree back to checkpoint n. Not while a turn
 // is running.
 func (m *Manager) Restore(id string, n int) (worktree.Checkpoint, error) {
+	if r := m.remote(id); r != nil {
+		return r.Restore(id, n)
+	}
 	dir, err := m.repoDir(id)
 	if err != nil {
 		return worktree.Checkpoint{}, err
@@ -555,16 +651,20 @@ func (m *Manager) Attachment(hash string) (Attachment, []byte, error) {
 // mcpServers are the MCP servers given to a session: the extension's
 // (the team bus, the `paddock` MCP server).
 func (m *Manager) mcpServers(meta Meta) []acp.McpServer {
+	var out []acp.McpServer
 	if x := m.extension(); x != nil {
-		return x.MCPServers(meta)
+		out = x.MCPServers(meta)
 	}
-	return nil
+	return append(out, requestMCP(meta.MCP)...)
 }
 
 // Publish adds an event to a running session's log and stream (used by
 // extensions, e.g. kind "bus" for team messages). It reports whether the
 // session is running.
 func (m *Manager) Publish(id, kind string, data any) bool {
+	if r := m.remote(id); r != nil {
+		return r.Publish(id, kind, data)
+	}
 	s := m.get(id)
 	if s == nil {
 		return false
