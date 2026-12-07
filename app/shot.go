@@ -106,30 +106,22 @@ func isDarkNow() bool {
 	return os.Getenv("PADDOCK_SHOT_DARK") == "1"
 }
 
-// runDebugScript evaluates <PADDOCK_SHOT>.js in the page and writes the
-// result to <PADDOCK_SHOT>.out, for inspecting the page from outside.
+// runDebugScript reads <PADDOCK_SHOT>.js and writes the result to
+// <PADDOCK_SHOT>.out: "//size W H" resizes the window (the layout
+// audits). The native UI has no page to evaluate script in; drive it
+// through the automation plugin instead.
 func (d *desktopShell) runDebugScript(base string) {
 	go func() {
 		src, err := os.ReadFile(base + ".js")
 		if err != nil {
 			return
 		}
-		// "//size W H" resizes the window instead (the layout audits).
 		var wd, ht int
 		if n, _ := fmt.Sscanf(string(src), "//size %d %d", &wd, &ht); n == 2 {
 			d.win.SetSize(wd, ht)
 			_ = os.WriteFile(base+".out", []byte("ok"), 0o644)
 			return
 		}
-		if d.win.Page() == nil {
-			_ = os.WriteFile(base+".out", []byte("error: the window shows native UI"), 0o644)
-			return
-		}
-		v, err := d.win.Page().Eval(string(src))
-		out := []byte(fmt.Sprint(v))
-		if err != nil {
-			out = []byte("error: " + err.Error())
-		}
-		_ = os.WriteFile(base+".out", out, 0o644)
+		_ = os.WriteFile(base+".out", []byte("error: only //size W H: the window shows native UI"), 0o644)
 	}()
 }

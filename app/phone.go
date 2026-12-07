@@ -18,19 +18,6 @@ import (
 	"paddock/app/shellicons"
 )
 
-// PairingResult is the outcome of scanning a Hub's QR code.
-type PairingResult struct {
-	Code  string      `json:"code"`
-	Hub   *HubSummary `json:"hub,omitempty"`
-	Error string      `json:"error,omitempty"`
-}
-
-// Paired tells the pages a pairing code was scanned.
-var Paired = mygo.NewEvent[PairingResult]("paired")
-
-// PushToken tells the pages the device's push token, for the Hub.
-var PushToken = mygo.NewEvent[string]("push:token")
-
 type phoneShell struct {
 	tabs *mygo.Tabs
 	wins []*mygo.Window
@@ -46,7 +33,8 @@ type phoneShell struct {
 var phone *phoneShell
 
 // tabs of the phone: the system's tab bar (UIKit's Liquid Glass bar on
-// iOS, Material's bottom navigation on Android), each tab a page.
+// iOS, Material's bottom navigation on Android), each tab a window of the
+// native UI with a router of its own.
 var phoneTabs = []struct{ title, symbol, route string }{
 	{"Board", "square.grid.2x2", "/board"},
 	{"Conversations", "bubble.left.and.bubble.right", "/sessions"},
@@ -65,26 +53,18 @@ func startPhone() {
 		first = "/onboarding"
 	}
 	var items []mygo.TabItem
-	if nativeUI() {
-		newNativeApp(first)
-	}
+	a := newNativeApp(first)
 	for i, tab := range phoneTabs {
 		route := tab.route
 		if i == 0 {
 			route = first
 		}
 		title := tr(tab.title, tabTitles[tab.title])
-		o := mygo.WindowOptions{Title: title, URL: "/#" + route, Hidden: true,
-			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)"}
-		if nuiApp != nil {
-			// Each tab's window shows the native UI, with a router of its
-			// own (PADDOCK_UI=native).
-			o.URL, o.Content = "", ui.View(nuiApp.PhoneView(route))
-		}
-		w := mygo.NewWindow(o)
-		if nuiApp != nil && i == 0 {
+		w := mygo.NewWindow(mygo.WindowOptions{Title: title, Hidden: true,
+			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)", Content: ui.View(a.PhoneView(route))})
+		if i == 0 {
 			first := w
-			nuiApp.Attach(func(fn func()) {
+			a.Attach(func(fn func()) {
 				first.Update(func() {
 					fn()
 					for _, o := range p.wins {
@@ -93,11 +73,6 @@ func startPhone() {
 				})
 			})
 		}
-		onReload(func() {
-			if pg := w.Page(); pg != nil {
-				pg.Reload()
-			}
-		})
 		p.wins = append(p.wins, w)
 		items = append(items, mygo.TabItem{Title: title, Symbol: tab.symbol, Icon: tabIconPNG(tab.symbol), Window: w})
 	}
@@ -108,7 +83,6 @@ func startPhone() {
 	}
 	p.tabs = tabs
 	data.onChange = func() { p.updateBadge() }
-	shell.onPalette = nil
 	shell.onTerminal = nil
 	// Notifications are asked for once there is a Hub to notify about,
 	// not on first launch (pair asks right after pairing).
@@ -142,15 +116,14 @@ func itoa(n int) string {
 	return itoa(n/10) + digits[n%10:n%10+1]
 }
 
-// registerPush asks for notifications and hands the token to the pages,
-// which give it to the Hub at pairing; pushes say only "N approvals".
+// registerPush asks for notifications and hands the token to the Hub
+// link, which gives it to the Hub; pushes say only "N approvals".
 func (p *phoneShell) registerPush() {
 	push.OnToken(func(t string) {
 		p.mu.Lock()
 		p.token = t
 		p.mu.Unlock()
 		link.setPushToken(t)
-		PushToken.Broadcast(t)
 	})
 	push.OnOpened(func(data []byte) {
 		if strings.Contains(string(data), "approval") && p.tabs != nil {
@@ -163,7 +136,8 @@ func (p *phoneShell) registerPush() {
 }
 
 // ScanPairingCode opens the camera over the current tab to scan a Hub's
-// pairing QR code; the code arrives as the "paired" event.
+// pairing QR code: a code that pairs switches the source to the Hub, one
+// that does not says why in a toast.
 func (s *Shell) ScanPairingCode() error {
 	if phone == nil {
 		return errorString("scanning needs a phone's camera; on a desktop, enter the code")
@@ -193,13 +167,11 @@ func (p *phoneShell) openScanner() {
 						go func() {
 							ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 							defer cancel()
-							res := PairingResult{Code: code.Text}
-							hub, err := link.pair(ctx, code.Text)
-							if err != nil {
-								res.Error = err.Error()
+							if _, err := link.pair(ctx, code.Text); err != nil {
+								if a := nuiApp; a != nil {
+									a.Update(func() { a.Toast(err.Error()) })
+								}
 							}
-							res.Hub = hub
-							Paired.Broadcast(res)
 							p.mu.Lock()
 							p.scanned = ""
 							p.mu.Unlock()
@@ -256,15 +228,4 @@ func tabIconPNG(symbol string) []byte {
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, svg.Image(72, 72, color.Black))
 	return buf.Bytes()
-}
-
-// ShowTab switches the phone's tab bar to tab i (0 Board, 1 Conversations,
-// 2 Quotas, 3 Me), e.g. when a page links to another tab. False on a
-// desktop or for a tab that does not exist.
-func (s *Shell) ShowTab(i int) bool {
-	if phone == nil || phone.tabs == nil || i < 0 || i >= len(phoneTabs) {
-		return false
-	}
-	phone.wins[0].Update(func() { phone.tabs.Select(i) })
-	return true
 }

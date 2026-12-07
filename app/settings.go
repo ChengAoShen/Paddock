@@ -24,10 +24,6 @@ type Settings struct {
 	Theme string `json:"theme"`
 	// Onboarded is set once the user finished the welcome flow.
 	Onboarded bool `json:"onboarded"`
-	// PagesChannel is the hot-update channel, "stable" or "beta".
-	PagesChannel string `json:"pages_channel"`
-	// AutoUpdatePages downloads new page bundles in the background.
-	AutoUpdatePages bool `json:"auto_update_pages"`
 	// Notifications for approvals, finished tasks, errors and quotas.
 	Notify NotifySettings `json:"notify"`
 	// Mask is privacy masking of what is sent to vendors.
@@ -58,7 +54,7 @@ type settingsStore struct {
 	saved []byte
 }
 
-var settings = &settingsStore{s: Settings{Source: "mock", Theme: "system", PagesChannel: "stable", AutoUpdatePages: true,
+var settings = &settingsStore{s: Settings{Source: "mock", Theme: "system",
 	Notify: NotifySettings{Approvals: true, Done: true, Errors: true, Quota: true, Mentions: true}}}
 
 func (st *settingsStore) load(dir string) {
@@ -113,13 +109,12 @@ func (st *settingsStore) update(fn func(*Settings)) Settings {
 		_ = os.WriteFile(path, write, 0o644)
 	}
 	if path != "" && s != old {
-		SettingsChanged.Broadcast(s)
 		nativeNotify(nui.Event{Kind: nui.EventSettings})
 	}
 	return s
 }
 
-// applyTheme makes the native UI and the pages follow the setting.
+// applyTheme makes the windows follow the setting.
 func applyTheme(theme string) {
 	switch theme {
 	case "light":

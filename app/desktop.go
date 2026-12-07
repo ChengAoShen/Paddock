@@ -15,21 +15,14 @@ import (
 	"paddock/app/client"
 )
 
-// The desktop window is the page itself, drawn as the design mockups
-// (design/mockups) are: a glass top bar, a glass navigation panel and glass
-// content panels, all in the page, over the desktop seen through the
-// window (a transparent window on the system's under-window material).
-// The shell keeps what the page cannot do: the window and its material,
-// the menu bar, the native terminal (its own window), notifications.
+// The desktop window shows the native UI (package nui), drawn as the
+// design mockups (design/mockups) are: a glass top bar, a glass
+// navigation panel and glass content panels over the desktop seen
+// through the window (a transparent window on the system's under-window
+// material). The shell adds the menu bar, the native terminal (its own
+// windows) and notifications.
 
 const titleBarHeight = 52
-
-// Toast is a short message the page shows (pages rolled back, approvals
-// sent from the menu).
-var Toast = mygo.NewEvent[string]("toast")
-
-// OpenPalette opens the page's command palette (⌘K from the menu bar).
-var OpenPalette = mygo.NewEvent[bool]("palette")
 
 type desktopShell struct {
 	win *mygo.Window
@@ -47,9 +40,9 @@ func startDesktop() {
 	if !settings.get().Onboarded {
 		path = "/onboarding"
 	}
-	opts := mygo.WindowOptions{
+	a := newNativeApp(path)
+	d.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "Paddock",
-		URL:            "/#" + path,
 		Width:          1440,
 		Height:         900,
 		MinWidth:       1080,
@@ -59,56 +52,28 @@ func startDesktop() {
 		Transparent:    true,
 		Vibrancy:       mygo.VibrancyUnderWindow,
 		StateKey:       "main-1440",
-	}
-	if nativeUI() {
-		// The same window, chrome and material, drawn by package nui
-		// instead of the web pages (PADDOCK_UI=native).
-		opts.URL, opts.Content = "", ui.View(newNativeApp(path).View)
-	}
-	d.win = mygo.NewWindow(opts)
-	if nuiApp != nil {
-		nuiApp.Attach(d.win.Update)
-	}
-	onReload(func() {
-		if p := d.win.Page(); p != nil {
-			p.Reload()
-		}
+		Content:        ui.View(a.View),
 	})
+	a.Attach(d.win.Update)
 	shell.onTerminal = func(id string) { d.openTerminal(id) }
 	setAppMenu(d)
 }
 
-// go_ navigates the page.
+// go_ goes to a page.
 func (d *desktopShell) go_(path string) {
 	if path == "/terminal" {
 		d.openTerminal("")
 		return
 	}
-	if a := nuiApp; a != nil {
-		a.Update(func() { a.Go(path) })
-		return
-	}
-	_ = Navigate.Emit(d.win, path)
-}
-
-func (d *desktopShell) toast(msg string) {
-	if a := nuiApp; a != nil {
-		a.Update(func() { a.Toast(msg) })
-		return
-	}
-	_ = Toast.Emit(d.win, msg)
+	a := nuiApp
+	a.Update(func() { a.Go(path) })
 }
 
 // openPalette opens the command palette (⌘K from the menu bar).
 func (d *desktopShell) openPalette() {
-	if a := nuiApp; a != nil {
-		a.Update(a.OpenPalette)
-		return
-	}
-	_ = OpenPalette.Emit(d.win, true)
+	a := nuiApp
+	a.Update(a.OpenPalette)
 }
-
-func (d *desktopShell) pagesReady(version string) { broadcastPagesStatus() }
 
 // ── Terminal windows ───────────────────────────────────────
 
@@ -348,7 +313,7 @@ func tuiCommand(program string) string {
 		"qwen": "qwen", "kimi": "kimi", "gemini": "gemini", "copilot": "copilot"}[program]
 }
 
-// tr picks the shell's string for the pages' language.
+// tr picks the shell's string for the UI's language.
 func tr(en, zh string) string {
 	if uiLanguage() == "zh" {
 		return zh

@@ -1,15 +1,12 @@
 package nui
 
 import (
-	"context"
-	"time"
-
 	"paddock/app/client"
 )
 
 // Backend is everything the native views need from the outside world. The
-// desktop and phone apps implement it once over the Paddock and Shell
-// services (package main, nativeui.go); the browser build and the tests
+// desktop and phone apps implement it once over their data source and
+// shell (package main, nativeui.go); the browser build and the tests
 // use SourceBackend over client.NewMock. Pages never talk to package main.
 //
 // Data and actions go through Source(): the workspace, a session, Prompt,
@@ -18,10 +15,10 @@ import (
 // Read through App.Load and act through App.Do, which keep both off the
 // main thread.
 //
-// What only the shell can do (terminals, page bundles, the app's own
+// What only the shell can do (terminals, web views, the app's own
 // updates, pairing) is in the optional interfaces below: a page checks
 // for one with a type assertion on App.Backend() and hides what is
-// missing, as the web pages hide what `platform` says is not there.
+// missing (the browser build has none of them).
 type Backend interface {
 	// Source is the current data source. It changes when the user switches
 	// sources (SetSource); the App asks for it again on every Load.
@@ -59,7 +56,7 @@ const (
 	EventWorkspace EventKind = iota
 	// EventSession: one session's conversation changed (Event.SessionID).
 	EventSession
-	// EventSettings: the settings changed (here or in a web page).
+	// EventSettings: the settings changed.
 	EventSettings
 	// EventSource: the data source was switched: everything is stale.
 	EventSource
@@ -68,17 +65,15 @@ const (
 // Settings mirror the app's settings.json (package main's Settings), with
 // the same JSON names.
 type Settings struct {
-	Source          string         `json:"source"` // mock | live | hub
-	Hub             string         `json:"hub,omitempty"`
-	Theme           string         `json:"theme"` // system | light | dark
-	Onboarded       bool           `json:"onboarded"`
-	PagesChannel    string         `json:"pages_channel"` // stable | beta
-	AutoUpdatePages bool           `json:"auto_update_pages"`
-	Notify          NotifySettings `json:"notify"`
-	Mask            bool           `json:"mask"`
-	GatewayLAN      bool           `json:"gateway_lan"`
-	Accent          string         `json:"accent,omitempty"`   // #rrggbb
-	Language        string         `json:"language,omitempty"` // zh | en | "" (the system's)
+	Source     string         `json:"source"` // mock | live | hub
+	Hub        string         `json:"hub,omitempty"`
+	Theme      string         `json:"theme"` // system | light | dark
+	Onboarded  bool           `json:"onboarded"`
+	Notify     NotifySettings `json:"notify"`
+	Mask       bool           `json:"mask"`
+	GatewayLAN bool           `json:"gateway_lan"`
+	Accent     string         `json:"accent,omitempty"`   // #rrggbb
+	Language   string         `json:"language,omitempty"` // zh | en | "" (the system's)
 }
 
 // NotifySettings choose which events notify.
@@ -92,7 +87,7 @@ type NotifySettings struct {
 
 // DefaultSettings are a first launch's.
 func DefaultSettings() Settings {
-	return Settings{Source: "mock", Theme: "system", PagesChannel: "stable", AutoUpdatePages: true,
+	return Settings{Source: "mock", Theme: "system",
 		Notify: NotifySettings{Approvals: true, Done: true, Errors: true, Quota: true, Mentions: true}}
 }
 
@@ -120,28 +115,6 @@ type Terminals interface {
 	// OpenMachineShell opens a shell on a machine: this one when node is
 	// "", else one of the Hub's machines by name.
 	OpenMachineShell(node, label string) error
-}
-
-// PageUpdates is the hot-updated web page bundle (Settings › Page
-// updates). Only the desktop and phone apps have one.
-type PageUpdates interface {
-	PagesStatus() PagesStatus
-	CheckPages(ctx context.Context) (PagesStatus, error)
-	UpdatePagesNow() error
-	RollbackPages() error
-}
-
-// PagesStatus mirrors internal/hotupdate.Status.
-type PagesStatus struct {
-	Channel        string
-	Serving        string
-	Builtin        string
-	Previous       string
-	Pending        string
-	PendingNotes   string
-	Checked        time.Time
-	LastError      string
-	LastRolledBack string
 }
 
 // ShellUpdates checks for a new version of the app itself (desktop).

@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 )
 
-// useDesktopPlugins adds the shell's update window (Sparkle-style, signed
+// useDesktopPlugins adds the app's update window (Sparkle-style, signed
 // delta updates; phones update through their stores).
 func useDesktopPlugins() {
 	if isPhone() {
@@ -50,7 +50,6 @@ func setAppMenu(d *desktopShell) {
 		nav(tr("Devices", "设备"), "Alt+CmdOrCtrl+7", "/devices"),
 		nav(tr("Library", "资料库"), "Alt+CmdOrCtrl+8", "/library"),
 		mygo.Separator(),
-		{Label: tr("Reload Pages", "重新载入页面"), Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) { reloadPages() }},
 		{Label: "Save Window Image", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.saveShot(os.Getenv("PADDOCK_SHOT")) }},
 		{Label: "Run Debug Script", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.runDebugScript(os.Getenv("PADDOCK_SHOT")) }},
 	}}
@@ -87,3 +86,12 @@ func setAppMenu(d *desktopShell) {
 // appMenu is the menu bar's menu, which the top bar's menu button shows on
 // Windows and Linux.
 var appMenu *mygo.Menu
+
+// shellVersion is the app's version from mygo.json, or the fallback for
+// a plain go build.
+func shellVersion() string {
+	if v := mygo.App.Version(); v != "" && v != "0.0.0" {
+		return v
+	}
+	return "1.0.0"
+}

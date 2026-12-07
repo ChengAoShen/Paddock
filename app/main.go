@@ -1,11 +1,12 @@
 // Paddock is the client app: one codebase for macOS, Windows, Linux, iOS
-// and Android. The shell is MyGo native UI (a Liquid Glass sidebar and
-// toolbar on desktops, the system's tab bar on phones, a native terminal,
-// QR pairing, push); the pages are a hot-updatable web frontend
-// (frontend/, Preact) served from signed bundles (internal/hotupdate)
-// and calling Go through MyGo's typed IPC (Paddock, Shell).
+// and Android, all MyGo native UI: the pages are package nui (a glass
+// frame on desktops, the system's tab bar on phones), and the shell adds
+// the menus, native terminals, QR pairing, notifications and push. A web
+// view shows only what is itself a web page (an HTML deliverable, a dev
+// preview), from the app's origin (/_files/). The app updates as a whole
+// (MyGo's updater; phones through their stores).
 //
-//	npm --prefix frontend run build && go tool mygo dev
+//	go tool mygo dev
 package main
 
 import (
@@ -33,8 +34,8 @@ var (
 
 func isPhone() bool { return runtime.GOOS == "ios" || runtime.GOOS == "android" }
 
-// fileURL is the page-relative URL of a deliverable ("dlv:<id>") or an
-// attachment ("att:<hash>"), served on the pages' own origin.
+// fileURL is the URL of a deliverable ("dlv:<id>") or an attachment
+// ("att:<hash>") on the app's origin, for the web views that show them.
 func fileURL(ref string) string {
 	if strings.HasPrefix(ref, "data:") || strings.HasPrefix(ref, "/") {
 		return ref
@@ -42,9 +43,9 @@ func fileURL(ref string) string {
 	return "/_files/" + url.PathEscape(ref)
 }
 
-// pagesHandler serves the app's origin: files of the data source under
-// /_files/, the active page bundle everywhere else.
-func pagesHandler() http.Handler {
+// filesHandler serves the app's origin: the data source's files under
+// /_files/, nothing else.
+func filesHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ref, ok := strings.CutPrefix(r.URL.Path, "/_files/"); ok {
 			ref, _ = url.PathUnescape(ref)
@@ -58,11 +59,7 @@ func pagesHandler() http.Handler {
 			_, _ = w.Write(b)
 			return
 		}
-		if pages == nil {
-			http.Error(w, "pages unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		pages.Handler().ServeHTTP(w, r)
+		http.NotFound(w, r)
 	})
 }
 
@@ -87,20 +84,18 @@ func main() {
 	}
 	log.SetFlags(log.Ltime)
 	// A soft limit on the Go heap (CONCEPTS.md §13.5: the client stays
-	// under 300 MB with its web view): the GC works harder near it rather
+	// under 300 MB): the GC works harder near it rather
 	// than letting garbage double the heap. GOMEMLIMIT overrides it.
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(64 << 20)
 	}
 	dumpHeaps()
-	mygo.Bind(data)
-	mygo.Bind(shell)
 	useDesktopPlugins()
 
 	// The app's origin (mygo://localhost, http://mygo.localhost on
-	// Windows, https://mygo.localhost on Android) serves the hot-updated
-	// bundle instead of a frontend embedded by the CLI.
-	if err := mygo.Protocol.Handle("mygo", pagesHandler()); err != nil {
+	// Windows, https://mygo.localhost on Android) serves the files the
+	// web views show.
+	if err := mygo.Protocol.Handle("mygo", filesHandler()); err != nil {
 		log.Fatal(err)
 	}
 
@@ -108,7 +103,7 @@ func main() {
 		dir, err := mygo.App.Path(mygo.PathUserData)
 		if v := os.Getenv("PADDOCK_HOME"); v != "" {
 			// A data directory of its own: a second instance (the soak
-			// test) that must not share settings and pages with the user's.
+			// test) that must not share settings with the user's.
 			dir, err = v, os.MkdirAll(v, 0o755)
 		}
 		if err != nil || dir == "" {
@@ -117,14 +112,12 @@ func main() {
 		settings.load(dir)
 		link.dir = dir
 		applyTheme(settings.get().Theme)
-		setupPages(dir)
 		data.use(settings.get().Source)
 		if isPhone() {
 			startPhone()
 		} else {
 			startDesktop()
 		}
-		watchPages()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

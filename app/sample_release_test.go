@@ -25,7 +25,7 @@ func TestReleaseHasNoSample(t *testing.T) {
 	if err := (&Paddock{}).SetSource("mock"); err == nil {
 		t.Fatal("chose the sample in a release build")
 	}
-	if (&Shell{}).Platform().Sample {
-		t.Fatal("the pages are told the sample exists")
+	if (nuiBackend{}).Platform().Sample {
+		t.Fatal("the native UI is told the sample exists")
 	}
 }

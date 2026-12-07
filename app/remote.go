@@ -316,14 +316,6 @@ func (s *Shell) RevokeDevice(id string) error {
 	return nil
 }
 
-// PairWith completes a pairing offer (a scanned QR code's URL, or one
-// pasted from `paddock pair`) and switches to that Hub.
-func (s *Shell) PairWith(offer string) (*HubSummary, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	return link.pair(ctx, offer)
-}
-
 // Hubs lists the Hubs this device has paired with.
 func (s *Shell) Hubs() ([]HubSummary, error) {
 	recs, err := link.hubs().List()

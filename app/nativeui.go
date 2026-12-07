@@ -1,8 +1,8 @@
 package main
 
 import (
-	"context"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -11,20 +11,16 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	_ "paddock/app/nui/pages/all"
-	"paddock/internal/hotupdate"
 )
 
-// The native UI (package nui) in place of the web pages, while it reaches
-// parity: PADDOCK_UI=native shows it in the desktop window and the phone's
-// tabs; the default stays the web pages (PADDOCK_UI=web).
+// The UI is package nui, native views in the desktop window and the
+// phone's tabs; nuiBackend is its Backend over the data source and the
+// shell.
 
-// nativeUI tells whether the windows show the native UI.
-func nativeUI() bool { return os.Getenv("PADDOCK_UI") == "native" }
-
-// nuiApp is the native UI's state, when it shows.
+// nuiApp is the native UI's state, once a window shows it.
 var nuiApp *nui.App
 
-// newNativeApp makes the App over the services the web pages call.
+// newNativeApp makes the App.
 func newNativeApp(start string) *nui.App {
 	nuiApp = nui.New(nuiBackend{}, nui.Options{Start: start})
 	return nuiApp
@@ -38,8 +34,8 @@ var (
 	nuiNext   int
 )
 
-// nativeNotify tells the native UI what changed, as the pages hear
-// workspace:changed, session:changed and settings:changed.
+// nativeNotify tells the native UI what changed: the workspace, a
+// session, the settings, the source.
 func nativeNotify(e nui.Event) {
 	nuiSubsMu.Lock()
 	fns := make([]func(nui.Event), 0, len(nuiSubs))
@@ -52,7 +48,7 @@ func nativeNotify(e nui.Event) {
 	}
 }
 
-// nuiBackend is nui.Backend over the Paddock and Shell services.
+// nuiBackend is nui.Backend over the data source (data) and the shell.
 type nuiBackend struct{}
 
 func (nuiBackend) Source() client.Source       { return data.source() }
@@ -65,7 +61,7 @@ func (nuiBackend) SaveSettings(n nui.Settings) (nui.Settings, error) {
 }
 
 func (nuiBackend) Platform() nui.Platform {
-	return nui.Platform{OS: shell.Platform().OS, Phone: isPhone(), ShellVersion: shellVersion(),
+	return nui.Platform{OS: runtime.GOOS, Phone: isPhone(), ShellVersion: shellVersion(),
 		Sample: sampleAllowed(), SystemLanguage: systemLanguage()}
 }
 
@@ -99,17 +95,6 @@ func (nuiBackend) OpenMachineShell(node, label string) error {
 	return nil
 }
 
-// PageUpdates: the web page bundle.
-func (nuiBackend) PagesStatus() nui.PagesStatus { return toNuiPages(shell.PagesStatus()) }
-
-func (nuiBackend) CheckPages(ctx context.Context) (nui.PagesStatus, error) {
-	st, err := shell.CheckPages(ctx)
-	return toNuiPages(st), err
-}
-
-func (nuiBackend) UpdatePagesNow() error { return shell.UpdatePagesNow() }
-func (nuiBackend) RollbackPages() error  { return shell.RollbackPages() }
-
 func (nuiBackend) CheckShellUpdate() error { return shell.CheckShellUpdate() }
 
 func (nuiBackend) ShowAppMenu(x, y int) { shell.ShowAppMenu(x, y) }
@@ -118,28 +103,21 @@ func (nuiBackend) FileURL(ref string) string { return fileURL(ref) }
 
 var (
 	_ nui.Terminals    = nuiBackend{}
-	_ nui.PageUpdates  = nuiBackend{}
 	_ nui.ShellUpdates = nuiBackend{}
 	_ nui.AppMenu      = nuiBackend{}
 	_ nui.FileURLs     = nuiBackend{}
 )
 
 func toNui(s Settings) nui.Settings {
-	return nui.Settings{Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded, PagesChannel: s.PagesChannel,
-		AutoUpdatePages: s.AutoUpdatePages, Notify: nui.NotifySettings(s.Notify), Mask: s.Mask, GatewayLAN: s.GatewayLAN,
+	return nui.Settings{Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
+		Notify: nui.NotifySettings(s.Notify), Mask: s.Mask, GatewayLAN: s.GatewayLAN,
 		Accent: s.Accent, Language: s.Language}
 }
 
 func fromNui(s nui.Settings) Settings {
-	return Settings{Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded, PagesChannel: s.PagesChannel,
-		AutoUpdatePages: s.AutoUpdatePages, Notify: NotifySettings(s.Notify), Mask: s.Mask, GatewayLAN: s.GatewayLAN,
+	return Settings{Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
+		Notify: NotifySettings(s.Notify), Mask: s.Mask, GatewayLAN: s.GatewayLAN,
 		Accent: s.Accent, Language: s.Language}
-}
-
-func toNuiPages(st hotupdate.Status) nui.PagesStatus {
-	return nui.PagesStatus{Channel: st.Channel, Serving: st.Serving, Builtin: st.Builtin, Previous: st.Previous,
-		Pending: st.Pending, PendingNotes: st.PendingNotes, Checked: st.Checked, LastError: st.LastError,
-		LastRolledBack: st.LastRolledBack}
 }
 
 // systemLanguage is the system's language, "zh" or "en", whatever the
