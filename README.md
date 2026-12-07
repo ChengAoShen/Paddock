@@ -35,11 +35,22 @@
 
 ## 亮点
 
-### 1. 统一 Token 额度池
+- **统一额度池**：所有订阅、编程套餐、API Key 和本地模型放进一个池子，额度用完自动换账号。
+- **三种视图管 Agent**：关系图看分工，时间线看过程，看板列看状态。
+- **一键启动工作流**：主控派活、多版本择优、评审循环、流水线、定时触发，选一个就开工。
+- **拆分与合回**：一段对话拆成几条并行的线，做完带着代码和纪要合回来。
+- **跨厂商 Agent**：Claude Code、Codex、Antigravity、Pi、Hermes 等 20 多个 Agent 统一管理。
+- **设备集合**：个人电脑、公司电脑、服务器上的 Agent 联动，SSH 一键部署。
+- **手机远程**：iOS、Android 上滑动审批、看进度、继续对话。
+- **Go 原生**：最低的内存占用，界面热更新。
+
+## 详细介绍
+
+### 统一额度池
 
 Claude、ChatGPT、Gemini、GitHub Copilot、Grok 等订阅，Kimi、智谱 GLM、MiniMax、百炼、火山方舟、OpenCode Go 等编程套餐，OpenRouter、Vercel、Groq 等聚合平台与按量付费的 API Key，以及 Ollama、LM Studio 本地私有模型，全部放进一个池子。一个账户额度用完，自动切到下一个；路由分组按额度重置时间、轮换、用量或匀速分配请求，把每一份额度用到最满。每个请求去了哪个账号、为什么，路由页上实时可见。
 
-### 2. 一眼看懂你的 Agent 团队：关系图 · 时间线 · 看板列
+### 关系图 · 时间线 · 看板列
 
 同一个团队，三种看法，随时切换：
 
@@ -49,7 +60,7 @@ Claude、ChatGPT、Gemini、GitHub Copilot、Grok 等订阅，Kimi、智谱 GLM�
 
 右侧的**审批列表**把所有 Agent 的请求排成一队，按 Agent 批量允许或拒绝，危险操作单独标红。
 
-### 3. 一键启动工作流
+### 一键启动工作流
 
 新建任务时选一种协作方式，Paddock 负责把 Agent 组织起来：
 
@@ -65,19 +76,19 @@ Claude、ChatGPT、Gemini、GitHub Copilot、Grok 等订阅，Kimi、智谱 GLM�
 
 做到一半，还能把一段对话**拆分**成几条并行的线，每条线只带它需要的上下文；做完再**合回来**，代码和对话纪要一起回到原对话。
 
-### 4. 统一 Agent 管理
+### 跨厂商 Agent
 
 支持 Claude Code、Codex、Antigravity、DeepSeek Harness、OpenCode、Qwen Code、Kimi Code、Copilot CLI、Pi、Hermes、OpenClaw、Cursor CLI、Cline、Grok Build、Qoder、Goose 等，每个 Agent 都能一键指向额度池，也可以直连自己的订阅。
 
-### 5. 设备集合
+### 设备集合
 
 个人电脑、公司电脑、学校服务器上的 Agent 联动协作。SSH 一键部署或配对码加入，服务器上无需安装，让每一处的算力都联合起来；主控可以把任务派到另一台机器上。
 
-### 6. 手机远程
+### 手机远程
 
 iOS、Android 加入你的 Agent 网络：右滑允许、左滑拒绝审批，查看进度，继续对话，随身携带一个强大的 Agent 团队。
 
-### 7. Go 语言原生开发
+### Go 原生
 
 后端、网关、桌面与手机客户端都用 Go 编写，用最低的内存占用实现最多的功能；界面支持热更新。
 
