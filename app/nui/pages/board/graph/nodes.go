@@ -686,7 +686,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 					ui.Text(c, meta[0]).FontSize(tXs).FontWeight(600).TextColor(k.OrangeFG).SingleLine().Shrink(0)
 					rest = meta[1:]
 					if len(rest) > 0 {
-						ui.Text(c, " · ").FontSize(tXs).TextColor(k.Text3).Shrink(0)
+						ui.Text(c, "·").FontSize(tXs).TextColor(k.Text3).Padding(0, 4).Shrink(0) // a lone " · " loses its spaces
 					}
 				}
 				ui.Text(c, strings.Join(rest, " · ")).FontSize(tXs).TextColor(k.Text3).SingleLine().MinWidth(0).FontFeatures("tnum")

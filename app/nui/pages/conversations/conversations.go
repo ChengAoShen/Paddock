@@ -452,7 +452,9 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 					who += " · " + r.Model
 				}
 				who += " · " + where(r, w)
-				ui.Text(c, who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(0).MaxWidth(360)
+				// shortened by characters, not by a width cap: a capped text keeps its
+				// whole box after the ellipsis, which left a gap before the "·" that follows
+				ui.Text(c, nui.MidTrunc(who, 52)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(0)
 				if r.Snippet != "" {
 					nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(1)
 				} else if r.Activity != "" {
