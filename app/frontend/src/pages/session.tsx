@@ -3,13 +3,13 @@
 // (images paste in), and the diff and checkpoints of the worktree.
 
 import { Fragment } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { Paddock, Shell, type Agent, type Item, type SessionDetail, type Workspace } from "../mygo";
 import {
   useSession, useWorkspace, navigate, back, clock, ago, duration, tokens, isPhone, platform,
-  errText, fileToImage, workspace, can,
+  errText, fileToImage, workspace, can, olderItems,
 } from "../lib";
 import { Logo, Icon, Diff, Empty, Mark } from "../ui";
 import { Loading, StatePill, roleName } from "./board";
@@ -203,6 +203,31 @@ function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reloa
   const sid = d.agent.id, full = can(w, "full");
   const st = useSplitState(sid);
   const mm = useMessageMenu(sid);
+  // What fell out of the in-memory window (the "older" notice stands for
+  // it) loads on demand, a page at a time, above what is there.
+  const [earlier, setEarlier] = useState<Item[]>([]);
+  const [noMore, setNoMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const keep = useRef<number | null>(null);
+  useEffect(() => { setEarlier([]); setNoMore(false); }, [sid]);
+  const hasOlder = d.items[0]?.id === "older";
+  const shown = hasOlder ? d.items.slice(1) : d.items;
+  const loadOlder = async () => {
+    const first = earlier[0] ?? shown[0];
+    if (!first || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const got = await olderItems(sid, first.id, 100);
+      if (ref.current) keep.current = ref.current.scrollHeight - ref.current.scrollTop;
+      if (!got?.length) setNoMore(true); else setEarlier((e) => [...got, ...e]);
+    } catch { setNoMore(true); } finally { setLoadingOlder(false); }
+  };
+  // Prepending keeps the view where it was.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && keep.current != null) { el.scrollTop = el.scrollHeight - keep.current; keep.current = null; }
+  }, [earlier]);
+  const items = [...earlier, ...shown];
   const stick = useRef(true);
   useEffect(() => {
     const el = ref.current;
@@ -215,7 +240,9 @@ function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reloa
     }}>
       <div class="items col760" data-split-scope>
         {d.items.length === 0 && <Empty title={t("No messages yet")}>{t("Send the first prompt below.")}</Empty>}
-        {d.items.map((it) => <Fragment key={it.id}>
+        {hasOlder && !noMore && <button class="btn sm ghost older-btn" disabled={loadingOlder} onClick={loadOlder}>
+          {loadingOlder ? <span class="spin" /> : <Icon name="history" size={13} />}{t("Load earlier messages")}</button>}
+        {items.map((it) => <Fragment key={it.id}>
           <div class="itemw" data-item={it.id} onContextMenu={full && splittable(it) ? (e) => mm.open(e as MouseEvent, it.id) : undefined}
             {...(full && isPhone() && splittable(it) ? longPress(sid, it.id) : {})}><ItemView it={it} w={w} /></div>
           <SplitInline sessionId={sid} itemId={it.id} st={st} />
