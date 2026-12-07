@@ -24,6 +24,7 @@ type GatewayStatus struct {
 	CostCNY   float64                 `json:"cost_cny"`
 	CNYPerUSD float64                 `json:"cny_per_usd"`
 	Masking   *GatewayMasking         `json:"masking,omitempty"`
+	Failover  string                  `json:"failover,omitempty"`
 }
 
 // GatewayProvider is one provider of the gateway.
@@ -119,11 +120,16 @@ type gwRoute struct {
 	Reason   string    `json:"reason"`
 	Status   int       `json:"status"`
 	Latency  int       `json:"latency_ms"`
+	Session  string    `json:"session"`
 }
 
 // Routes fetches the gateway's recent requests, newest first; nil from a
 // gateway that does not keep them.
 func (g *Gateway) Routes(ctx context.Context) []RouteEntry {
+	return routeEntries(g.rawRoutes(ctx))
+}
+
+func (g *Gateway) rawRoutes(ctx context.Context) []gwRoute {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(g.Base, "/")+"/paddock/routes", nil)
@@ -137,6 +143,13 @@ func (g *Gateway) Routes(ctx context.Context) []RouteEntry {
 	defer res.Body.Close()
 	var l []gwRoute
 	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&l) != nil {
+		return nil
+	}
+	return l
+}
+
+func routeEntries(l []gwRoute) []RouteEntry {
+	if l == nil {
 		return nil
 	}
 	out := make([]RouteEntry, 0, len(l))

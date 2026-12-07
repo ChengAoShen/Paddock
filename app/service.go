@@ -313,6 +313,15 @@ func (p *Paddock) AgentInstallStatus(ctx context.Context, agent string) (*client
 	return o.AgentInstallStatus(ctx, agent)
 }
 
+// SetFailover sets when the gateway switches accounts: on, quota or off.
+func (p *Paddock) SetFailover(ctx context.Context, mode string) error {
+	o, ok := p.source().(client.FailoverSetter)
+	if !ok {
+		return client.ErrUnsupported
+	}
+	return o.SetFailover(ctx, mode)
+}
+
 // ── Distributed nodes ─────────────────────────────────────
 
 // AddNodeResult is AddNode's answer: when the host key is new, its

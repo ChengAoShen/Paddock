@@ -296,6 +296,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Accounts = gs.Accounts()
 		w.Groups = gs.Groups
 		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY
+		w.Failover = gs.Failover
 	} else {
 		w.Notices = append(w.Notices, "The gateway is not answering at "+l.gateway.Base+": start it with `paddock`.")
 	}
@@ -582,6 +583,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Models = append([]ModelOption(nil), c.models...)
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	l.mu.Unlock()
+	d.Account, d.Items = accountSwitches(l.gateway.rawRoutes(ctx), id, d.Items)
 	if cps, err := l.agentd.Checkpoints(ctx, id); err == nil {
 		for _, cp := range cps {
 			d.Checkpoints = append(d.Checkpoints, Checkpoint{N: cp.N, Time: cp.Time, Message: checkpointText(cp.Message), Commit: cp.Commit})

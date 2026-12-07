@@ -680,6 +680,7 @@ export interface SessionDetail {
   commands: Command[];
   models: ModelOption[];
   busy: boolean;
+  account?: string;
 }
 
 /**
@@ -940,6 +941,7 @@ export interface Workspace {
   accounts: Account[];
   groups: Group[];
   route_log: RouteEntry[];
+  failover?: string;
   programs: Program[];
   devices: Device[];
   library: LibraryItem[];
@@ -1116,6 +1118,8 @@ export const Paddock = {
    * device, and (Claude Code) direct.
    */
   setDefault: bind<[string, AgentDefault], void>("Paddock.SetDefault", (agent: string, d: AgentDefault) => [agent, d]),
+  /** SetFailover sets when the gateway switches accounts: on, quota or off. */
+  setFailover: bind<[string], void>("Paddock.SetFailover", (mode: string) => [mode]),
   /**
    * SetMode switches a session's permission mode (ask, edits, plan, bypass)
    * live; minutes > 0 time-boxes it.

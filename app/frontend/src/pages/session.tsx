@@ -165,7 +165,7 @@ function SessHead({ d, side, onSide, onTree }: { d: SessionDetail; side?: boolea
         {w && <StatePill a={a} w={w} />}
       </div>
       <div class="sh-meta nowrap" title={`${tokens(a.tokens_in)} ${t("Input")} · ${tokens(a.tokens_out)} ${t("Output")} · $${a.cost_usd.toFixed(2)} · ${a.turns} ${t("turns")}`}>
-        {a.program_name} · {machine}{a.branch ? <span class="cq-branch"> · {a.branch}</span> : ""}<span class="cq-tokens"> · {tokens(a.tokens_in + a.tokens_out)} tokens</span>
+        {a.program_name} · {machine}{a.branch ? <span class="cq-branch"> · {a.branch}</span> : ""}<span class="cq-tokens"> · {tokens(a.tokens_in + a.tokens_out)} tokens</span>{d.account && <span class="cq-acct nowrap" title={t("The account the gateway answers this session with")}> · {d.account}</span>}
       </div>
     </div>
     <div class="spacer" />

@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -439,5 +441,70 @@ func TestCompressedRequestBody(t *testing.T) {
 	}
 	if up1, _ := seen.Load().(string); !strings.Contains(up1, `"model":"k3"`) {
 		t.Fatalf("upstream body: %s", up1)
+	}
+}
+
+// TestFailoverModes: "off" hands the first account's error to the agent;
+// "quota" moves on only for quota errors; "on" moves on for any.
+func TestFailoverModes(t *testing.T) {
+	var seen atomic.Value
+	good := anthropicUp(t, &seen)
+	for _, c := range []struct {
+		mode   string
+		status int // what the first account answers
+		hits   int
+		code   int
+	}{
+		{"on", 500, 2, 200},
+		{"quota", 500, 1, 500},
+		{"quota", 429, 2, 200},
+		{"off", 429, 1, 429},
+	} {
+		var hits atomic.Int32
+		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			if r.Header.Get("x-api-key") == "first" {
+				w.WriteHeader(c.status)
+				fmt.Fprint(w, `{"type":"error","error":{"type":"api_error","message":"upstream says no"}}`)
+				return
+			}
+			good(w, r)
+		}))
+		gw := newGW(t, &config.Config{Failover: c.mode, Sticky: new(bool),
+			Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"first", "second"}, Models: []string{"m"}, Strategy: "order"}}})
+		code, body := post(t, gw.URL+"/v1/messages", `{"model":"a/m","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+		up.Close()
+		if code != c.code || int(hits.Load()) != c.hits {
+			t.Errorf("%s/%d: status %d hits %d, want %d and %d: %s", c.mode, c.status, code, hits.Load(), c.code, c.hits, body)
+		}
+	}
+}
+
+// TestPutSettings: the failover setting changes at run time and is written
+// into gateway.json beside the user's other keys.
+func TestPutSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.json")
+	os.WriteFile(path, []byte(`{"listen":"127.0.0.1:9","providers":[]}`), 0o600)
+	old := SettingsPath
+	SettingsPath = func() string { return path }
+	defer func() { SettingsPath = old }()
+	gw := newGW(t, &config.Config{})
+	req, _ := http.NewRequest(http.MethodPut, gw.URL+"/paddock/settings", strings.NewReader(`{"failover":"quota"}`))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("put: %v %v", err, resp)
+	}
+	resp.Body.Close()
+	var st Status
+	r2, _ := http.Get(gw.URL + "/paddock/status")
+	json.NewDecoder(r2.Body).Decode(&st)
+	r2.Body.Close()
+	b, _ := os.ReadFile(path)
+	if st.Failover != "quota" || !strings.Contains(string(b), `"failover": "quota"`) || !strings.Contains(string(b), `"listen": "127.0.0.1:9"`) {
+		t.Fatalf("status %q, file %s", st.Failover, b)
+	}
+	req, _ = http.NewRequest(http.MethodPut, gw.URL+"/paddock/settings", strings.NewReader(`{"failover":"sometimes"}`))
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad value accepted: %d", resp.StatusCode)
 	}
 }

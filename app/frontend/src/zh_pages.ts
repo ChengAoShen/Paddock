@@ -75,7 +75,7 @@ export const zhPages: Record<string, string> = {
   "A group is a model name agents can use (group/coding); the gateway picks an account for every request.": "分组是 Agent 可以使用的模型名（如 group/coding）；网关为每个请求挑选账号。",
   "Groups": "分组", "No groups": "没有分组", "Define groups in gateway.json; agents then ask for group/<name>.": "在 gateway.json 中定义分组；Agent 随后即可请求 group/<名称>。",
   "Smart": "智能", "Pace quotas": "均匀消耗额度", "Failover": "故障转移", "Round robin": "轮询", "Cheapest first": "最便宜优先",
-  "Recent requests": "最近的请求", "No routing log": "没有路由日志", "The gateway does not publish its routing log yet.": "网关暂未公开路由日志。",
+  "Recent requests": "最近的请求", "No routing log": "没有路由日志", "Requests show here as agents use the gateway.": "Agent 经过网关的请求会显示在这里。",
   "Time": "时间", "Model": "模型", "Account": "账号", "Why": "原因", "Status": "状态", "Latency": "延迟",
 
   // New task

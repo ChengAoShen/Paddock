@@ -34,16 +34,19 @@ const (
 
 // Workspace is everything the board and the resource pages show.
 type Workspace struct {
-	Source       string        `json:"source"` // mock | live | hub
-	Hub          HubInfo       `json:"hub"`
-	Projects     []Project     `json:"projects"`
-	Tasks        []Task        `json:"tasks"`
-	Agents       []Agent       `json:"agents"`
-	Approvals    []Approval    `json:"approvals"`
-	Messages     []TeamMessage `json:"messages"`
-	Accounts     []Account     `json:"accounts"`
-	Groups       []Group       `json:"groups"`
-	RouteLog     []RouteEntry  `json:"route_log"`
+	Source    string        `json:"source"` // mock | live | hub
+	Hub       HubInfo       `json:"hub"`
+	Projects  []Project     `json:"projects"`
+	Tasks     []Task        `json:"tasks"`
+	Agents    []Agent       `json:"agents"`
+	Approvals []Approval    `json:"approvals"`
+	Messages  []TeamMessage `json:"messages"`
+	Accounts  []Account     `json:"accounts"`
+	Groups    []Group       `json:"groups"`
+	RouteLog  []RouteEntry  `json:"route_log"`
+	// Failover is when the gateway moves a request to another account:
+	// "on" on any failure, "quota" only when one runs out, "off" never.
+	Failover     string        `json:"failover,omitempty"`
 	Programs     []Program     `json:"programs"`
 	Devices      []Device      `json:"devices"`
 	Library      []LibraryItem `json:"library"`
@@ -434,6 +437,9 @@ type SessionDetail struct {
 	Commands    []Command     `json:"commands"`
 	Models      []ModelOption `json:"models"`
 	Busy        bool          `json:"busy"` // a turn is running
+	// Account is what the gateway last answered this session with
+	// ("provider · account"); empty when unknown or direct.
+	Account string `json:"account,omitempty"`
 }
 
 // Item is one entry of a conversation.

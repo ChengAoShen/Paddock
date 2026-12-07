@@ -31,6 +31,12 @@ type Config struct {
 	// Sticky keeps a conversation on the account that answered it, so the
 	// vendor's prompt cache holds. Nil means on.
 	Sticky *bool `json:"sticky,omitempty"`
+	// Failover is what happens when an account fails: "on" (default) tries
+	// the next account, then the group's next model or provider; "quota"
+	// moves on only when the account is out of quota or rate limited;
+	// "off" never switches: the error reaches the agent. A provider's own
+	// Failover overrides it.
+	Failover string `json:"failover,omitempty"`
 	// Prices override or add to the built-in price table, by model name
 	// (a prefix matches longer names): {"glm-5.4": {"currency": "USD",
 	// "input": 1.4, "output": 4.4}}, per million tokens.
@@ -88,6 +94,9 @@ type Mask struct {
 // Provider is one source of models.
 type Provider struct {
 	ID string `json:"id"`
+	// Failover overrides the gateway's Failover for this provider's
+	// accounts ("on", "quota", "off"; "" = the gateway's).
+	Failover string `json:"failover,omitempty"`
 	// Preset names a built-in vendor (see `paddock presets`); with it only
 	// keys are needed. Plan picks one of the preset's plans or regions.
 	Preset string `json:"preset,omitempty"`

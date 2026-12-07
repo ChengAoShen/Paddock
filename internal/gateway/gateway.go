@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/config"
@@ -27,17 +28,19 @@ import (
 
 // Gateway routes model requests.
 type Gateway struct {
-	cfg       *config.Config
-	providers []providers.Provider
-	byID      map[string]providers.Provider
-	groups    map[string]config.Group
-	strategy  map[string]string // provider id -> its accounts' strategy
-	log       *slog.Logger
-	prices    *pricing.Table
-	mask      *masking.Masker // nil when masking is off
-	sticky    *stickies
-	routes    routeLog
-	turns     sync.Map // model asked -> *atomic.Uint64, for rotate
+	cfg         *config.Config
+	providers   []providers.Provider
+	byID        map[string]providers.Provider
+	groups      map[string]config.Group
+	strategy    map[string]string // provider id -> its accounts' strategy
+	log         *slog.Logger
+	prices      *pricing.Table
+	mask        *masking.Masker // nil when masking is off
+	sticky      *stickies
+	routes      routeLog
+	failover    map[string]string // provider id -> its Failover, when set
+	failoverAll atomic.Value      // the gateway's Failover once changed at run time (string)
+	turns       sync.Map          // model asked -> *atomic.Uint64, for rotate
 	// AnthropicBase is where Claude sign-in requests are passed through
 	// when no provider serves the model.
 	AnthropicBase string
@@ -80,6 +83,12 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			pc.Kind = pc.Preset
 		}
 		configured[pc.Kind] = true
+		if pc.Failover != "" {
+			if g.failover == nil {
+				g.failover = map[string]string{}
+			}
+			g.failover[pc.ID] = pc.Failover
+		}
 		if pc.Strategy != "" {
 			if !validStrategy(pc.Strategy) {
 				errs = append(errs, fmt.Errorf("provider %s: unknown strategy %q", pc.ID, pc.Strategy))
@@ -179,6 +188,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /models", g.listModels)
 	mux.HandleFunc("GET /paddock/status", g.status)
 	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
+	mux.HandleFunc("PUT /paddock/settings", g.putSettings)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	return mux
 }
@@ -409,6 +419,12 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 			if aerr.status == http.StatusNotFound {
 				lacking[s.ti] = true // this provider lacks the model; next target
+			} else if !g.mayFailover(s.t.Provider.ID(), aerr) {
+				// switching is off (or only for quota): the error is the agent's
+				entry.Provider, entry.Account, entry.Status = s.t.Provider.ID(), s.a.Label, aerr.status
+				entry.Reason = "no failover (" + g.failoverFor(s.t.Provider.ID()) + "): " + aerr.msg
+				writeError(w, in.format, aerr.status, errType(aerr.status), aerr.msg)
+				return
 			}
 		}
 	}
@@ -924,6 +940,8 @@ type Status struct {
 	CNYPerUSD float64                `json:"cny_per_usd"`
 	// Masking is what privacy masking did, when it is on.
 	Masking *masking.Record `json:"masking,omitempty"`
+	// Failover is the gateway's switching setting: on, quota or off.
+	Failover string `json:"failover"`
 }
 
 // ModelStatus is one model's use across accounts.
@@ -951,7 +969,7 @@ type AccountStatus struct {
 
 // Snapshot returns the gateway's state.
 func (g *Gateway) Snapshot() Status {
-	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate()}
+	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate(), Failover: g.globalFailover()}
 	for _, p := range g.providers {
 		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.strategy[p.ID()]}
 		for _, a := range p.Accounts() {
