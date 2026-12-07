@@ -18,6 +18,9 @@ func query() url.Values {
 // queryLang reads ?lang= of the page.
 func queryLang() string { return query().Get("lang") }
 
+// queryTheme reads ?theme= of the page.
+func queryTheme() string { return query().Get("theme") }
+
 // queryPhone tells whether the page asks for the phone's layout (&phone).
 func queryPhone() bool { return query().Has("phone") }
 

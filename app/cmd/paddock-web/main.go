@@ -38,6 +38,13 @@ func main() {
 	b := nui.NewSourceBackend(client.NewMock(true), nui.Platform{
 		Browser: runtime.GOOS == "js", Phone: phone, Sample: true, ShellVersion: "web", SystemLanguage: lang,
 	})
+	// ?theme=light|dark picks the appearance (the README's screenshots);
+	// without it the demo follows the system's.
+	if t := queryTheme(); t == "light" || t == "dark" {
+		st := b.Settings()
+		st.Theme = t
+		b.SaveSettings(st)
+	}
 	a := nui.New(b, nui.Options{Start: start})
 	// A phone's tab has a router of its own: a new route is a new view.
 	route, view := start, a.PhoneView(start)
