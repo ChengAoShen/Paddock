@@ -126,6 +126,7 @@ type dragState struct {
 }
 
 type state struct {
+	epoch            int64
 	v                viewT
 	W, H             float32
 	placed, userView bool
@@ -180,6 +181,13 @@ type viewAnim struct {
 	d        time.Duration
 }
 
+// epoch tells this process's states from those brought back.
+var epoch = time.Now().UnixNano()
+
+func newState() state {
+	return state{epoch: epoch, v: viewT{k: 1}, tw: map[string]*tween{}, fade: map[string]time.Time{}, headW: map[string]float32{}}
+}
+
 // grab hands tests the graph's state.
 var grab func(*state)
 
@@ -203,6 +211,8 @@ func Debug() DebugInfo {
 	return DebugInfo{Nodes: last.L.Nodes, Built: last.built, Heads: last.heads, Root: last.rootB, K: last.v.k}
 }
 
+func (s *state) markUser(string) { s.userView = true }
+
 func (s *state) top(phone bool) float32 {
 	if phone {
 		return 64
@@ -218,9 +228,12 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	k := nui.Tok(c)
 	w := p.Workspace()
 	root := ui.Box(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Label(nui.T("Agent graph"))
-	s := ui.Local(root, "graph", func() state {
-		return state{v: viewT{k: 1}, tw: map[string]*tween{}, fade: map[string]time.Time{}, headW: map[string]float32{}}
-	})
+	s := ui.Local(root, "graph", newState)
+	if s.epoch != epoch {
+		// A state this process didn't make (mygo dev brings a view's state
+		// back across restarts): start afresh, as on opening.
+		*s = newState()
+	}
 	if w == nil {
 		return root.Children(func() { nui.Loading(c) })
 	}
@@ -229,24 +242,33 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	}
 	last = s
 	now := c.Now()
-	if s.opened.IsZero() {
-		s.opened = now
-	}
-	fresh := now.Sub(s.opened) < freshFor
-	if fresh {
+	// Opening counts from the first frame the person can see with the
+	// graph in place (a window opened in the background shows later):
+	// until then and for a moment after, nothing glides.
+	fresh := s.opened.IsZero() || now.Sub(s.opened) < freshFor
+	if !s.opened.IsZero() && fresh {
 		c.After(freshFor - now.Sub(s.opened))
 	}
 	motion := !c.Preferences().ReduceMotion
 	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, root: root}
 
-	// The viewport's size, from the last frame.
+	// The viewport's size, from the last frame (none yet: measure first).
 	b := root.LayoutBounds()
-	if b.W != s.W || b.H != s.H {
+	if b.W > 0 && (b.W != s.W || b.H != s.H) {
 		s.W, s.H = b.W, b.H
 		s.cullOK = false
+		// Until the person moves the view, it fits the work at any size.
+		if s.placed && !s.userView && s.L != nil {
+			s.anim = nil
+			s.v = g.fitView(s.L.Bounds, 1, minK)
+		}
 	}
-	if s.W == 0 {
-		c.AnimationFrame() // measure first
+	if s.W == 0 || c.WindowHidden() {
+		// No size yet, or a window out of sight (one opened in the
+		// background builds once, then draws no frames): build again as
+		// soon as frames run, rather than wait for the person's input.
+		c.Invalidate()
+		c.After(100 * time.Millisecond)
 	}
 	// A frame that changes the view's size (the window resized, the
 	// approvals docking beside it) reads the size of the frame before:
@@ -255,13 +277,17 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	app := p.App
 	root.Draw(func(_ *ui.Painter, r ui.Rect) {
 		if r.W > 0 && (r.W != s.W || r.H != s.H) {
-			app.Update(func() {})
+			go app.Update(func() {})
 		}
 	})
 	g.layout(agents)
 	g.input()
 	g.timers()
 	g.build()
+	if s.opened.IsZero() && s.placed && !c.WindowHidden() {
+		s.opened = now
+		c.After(freshFor)
+	}
 	return root
 }
 
@@ -345,7 +371,7 @@ func (g *gview) layout(agents []client.Agent) {
 	}
 	inp := InputFrom(w, pr, keep, s.order, offsets, sig.vw, sig.vh)
 	L := Compute(inp, prev)
-	animate := !g.fresh && g.motion && !(s.drag.moved && !s.drag.panning) && s.L != nil
+	animate := !g.fresh && g.motion && !(s.drag.moved && !s.drag.panning) && s.L != nil && s.placed
 	g.retarget(L, animate)
 	s.L = L
 	s.cullOK = false
@@ -715,7 +741,7 @@ func (s *state) zoomAt(px, py, k float32) {
 
 func (g *gview) zoomBy(f float32) {
 	s := g.s
-	s.userView = true
+	s.markUser("view.go:732")
 	v := s.v
 	to := clampK(v.k * f)
 	px, py := s.W/2, s.H/2
@@ -732,12 +758,14 @@ func (g *gview) input() {
 	root.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
 		case ui.InputZoom:
-			s.lastInput, s.userView, s.anim, s.hoverID = ev.Time, true, nil, ""
+			s.lastInput, s.anim, s.hoverID = ev.Time, nil, ""
+			s.markUser("view.go:749")
 			s.zoomAt(ev.X, ev.Y, s.v.k*ev.Scale)
 			s.applyGate(phone)
 			return true
 		case ui.InputScroll:
-			s.lastInput, s.userView, s.anim, s.hoverID = ev.Time, true, nil, ""
+			s.lastInput, s.anim, s.hoverID = ev.Time, nil, ""
+			s.markUser("view.go:754")
 			if ev.Mods&(ui.Ctrl|ui.Super) != 0 {
 				var f float32
 				switch {
@@ -801,7 +829,8 @@ func (g *gview) input() {
 
 func (g *gview) pan(dx, dy float32) {
 	s := g.s
-	s.lastInput, s.userView, s.anim, s.hoverID = g.now, true, nil, ""
+	s.lastInput, s.anim, s.hoverID = g.now, nil, ""
+	s.markUser("view.go:818")
 	s.v.tx += dx
 	s.v.ty += dy
 	g.apply()
@@ -1105,6 +1134,6 @@ func (g *gview) doubleTap(n *Node) {
 		z = 1.4
 	}
 	r := g.pos(n.ID, [4]float32{n.X, n.Y, n.W, n.H})
-	s.userView = true
+	s.markUser("view.go:1122")
 	g.animateTo(g.centerOn(r[0], r[1], r[2], r[3], z), 300*time.Millisecond)
 }

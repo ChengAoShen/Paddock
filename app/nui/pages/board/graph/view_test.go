@@ -480,3 +480,20 @@ func TestGraphFollowsSize(t *testing.T) {
 		}
 	}
 }
+
+// A view state brought back from another process (mygo dev restores a
+// view's state across restarts) starts afresh: fit, not the old view.
+func TestGraphRestoredStateStartsAfresh(t *testing.T) {
+	a := newApp(t, "")
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 4, 16*time.Millisecond)
+	fit := s0.v
+	s0.epoch, s0.userView, s0.v = 1, true, viewT{tx: 900, ty: -400, k: 2}
+	frames(tt, 4, 16*time.Millisecond)
+	if s0.userView || s0.v != fit {
+		t.Errorf("restored state kept: %+v, want the fit %+v", s0.v, fit)
+	}
+}

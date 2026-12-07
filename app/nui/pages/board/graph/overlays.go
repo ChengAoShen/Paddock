@@ -85,7 +85,7 @@ func (g *gview) corner() {
 			}
 			ui.Box(c).Size(1, 16).Background(k.Hairline).Margin(0, 2)
 			if btn("", nui.T("Fit"), nui.T("Fit to window (⌘0)")).Padding(0, 8).Clicked() {
-				s.userView = true
+				s.markUser("overlays.go:88")
 				g.fitAll()
 			}
 		})
@@ -146,7 +146,7 @@ func (g *gview) minimap() {
 		if px, py, ok := mini.PointerPosition(); ok {
 			wx, wy := (px-ox)/sc, (py-oy)/sc
 			s.anim = nil
-			s.userView = true
+			s.markUser("overlays.go:149")
 			s.lastInput = g.now
 			s.v.tx, s.v.ty = s.W/2-wx*s.v.k, s.H/2-wy*s.v.k
 			g.apply()

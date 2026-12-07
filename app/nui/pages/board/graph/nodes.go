@@ -416,7 +416,7 @@ func (g *gview) cardInput(card ui.Element, n *Node) {
 			s.drag.dy += dy
 			if !s.drag.moved && math.Hypot(float64(s.drag.dx*s.v.k), float64(s.drag.dy*s.v.k)) > 4 {
 				s.drag.moved = true
-				s.userView = true
+				s.markUser("nodes.go:419")
 				s.pendingOpen = ""
 			}
 		}
