@@ -214,6 +214,10 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
   }), [w.agents, w.tasks, w.projects, w.messages, w.workflows, approvals, prefs.groupBy, prefs.sort, order, prefs.pinTop, prefs.dir, prefs.spacing,
     prefs.base, prefs.fold, offsets, keep, w.hub.name, vsize, names]);
   const L = useLayout(input, !!drag);
+  // the layout's cards now, for handlers made at an earlier render
+  const nodesRef = useRef(L.nodes);
+  nodesRef.current = L.nodes;
+  const lastSeen = useRef<View | null>(null);
 
   const subCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -279,6 +283,19 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     });
   };
   const apply = () => {
+    // The view moves only while a card stays on screen (its middle, below
+    // the panel's toolbar): the work can never be dragged off into empty
+    // space and lost. A move that would show none keeps the last view.
+    const ns = nodesRef.current, W = size.current.w, H = size.current.h;
+    if (ns.length && W && H) {
+      const v = view.current, t0 = phone ? 64 : 80, m = 24;
+      const seen = ns.some((n) => {
+        const cx = v.tx + (n.x + n.w / 2) * v.k, cy = v.ty + (n.y + n.h / 2) * v.k;
+        return cx > m && cx < W - m && cy > t0 + m && cy < H - m;
+      });
+      if (seen) lastSeen.current = { ...v };
+      else if (lastSeen.current) Object.assign(v, lastSeen.current);
+    }
     const { tx, ty, k } = view.current, el = worldRef.current;
     if (el) {
       el.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
