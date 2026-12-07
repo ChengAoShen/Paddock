@@ -4,3 +4,4 @@ bundle/dist/*
 .mygo/
 build/
 *.key
+.signing/

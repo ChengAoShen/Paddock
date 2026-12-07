@@ -18,6 +18,11 @@
     "minimumSystemVersion": "13.0",
     "infoPlist": {
       "NSCameraUsageDescription": "Paddock scans a Hub's pairing code."
+    },
+    "signingIdentity": "Developer ID Application: ChengAo Shen (74WR45TF7C)",
+    "notarize": {
+      "keychainProfile": "paddock-notary",
+      "keychain": ".signing/paddock-signing.keychain-db"
     }
   },
   "linux": {
@@ -34,7 +39,8 @@
       "NSBonjourServices": [
         "_paddock._tcp"
       ]
-    }
+    },
+    "team": "74WR45TF7C"
   },
   "android": {
     "permissions": [
