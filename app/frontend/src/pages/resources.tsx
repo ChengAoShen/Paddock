@@ -1,7 +1,7 @@
 // Agent programs, devices and the library (CONCEPTS §5.9–5.11).
 
 import { useEffect, useState } from "preact/hooks";
-import { Paddock, Shell, type AgentDefault, type Device, type HubSummary, type PairingOffer, type NodeInvite } from "../mygo";
+import { Paddock, Shell, type AgentDefault, type AgentSetup, type Device, type HubSummary, type PairingOffer, type NodeInvite } from "../mygo";
 import { useWorkspace, agoText, nativeChrome, isPhone, inShell, errText, can, workspace, useRoute, navigate, platform } from "../lib";
 import { Logo, Icon, PageHead, Empty, Bar, Seg, Toggle, ModelPicker, agentModes, agentEfforts, tj } from "../ui";
 import { Loading } from "./board";
@@ -13,6 +13,7 @@ import { Dropdown } from "../dropdown";
 export function Agents() {
   const w = useWorkspace();
   const [open, setOpen] = useState("");
+  const [setup, setSetup] = useState("");
   if (!w) return <Loading />;
   return <div class="scroll">
     {nativeChrome() && <div class="edge" />}
@@ -36,13 +37,16 @@ export function Agents() {
                 </>}
               </div>
               <div class="agwire">{!p.installed ? null : p.wiring === "direct" || d.direct ? <span class="muted small">{tr("Direct to vendor")}</span> : <span class="chip">{tr("Through gateway")}</span>}</div>
-              {p.installed ? <button class="btn sm" disabled={!can(w, "full")} onClick={() => setOpen(isOpen ? "" : p.id)}>{isOpen ? tr("Done") : tr("Defaults")}</button>
-                : p.install && <InstallButton id={p.id} cmd={p.install} disabled={!can(w, "full")} />}
+              {p.installed ? <span class="row gap4">
+                <button class="btn sm" disabled={!can(w, "full")} onClick={() => setSetup(p.id)}>{tr("Set up")}</button>
+                <button class="btn sm" disabled={!can(w, "full")} onClick={() => setOpen(isOpen ? "" : p.id)}>{isOpen ? tr("Done") : tr("Defaults")}</button></span>
+                : p.install && <InstallButton id={p.id} cmd={p.install} disabled={!can(w, "full")} onDone={() => setSetup(p.id)} />}
             </div>
             {isOpen && <DefaultsEditor id={p.id} />}
           </div>;
         })}</div>}
     </div>
+    {setup && <SetupSheet id={setup} onClose={() => setSetup("")} />}
   </div>;
 }
 
@@ -57,13 +61,13 @@ const byFame = (a: { id: string }, b: { id: string }) => {
 /** InstallButton installs an agent program with one click (agentd runs
  *  the best installer for the machine: npm, brew, the vendor's script…)
  *  and follows it until it is done. */
-function InstallButton({ id, cmd, disabled }: { id: string; cmd: string; disabled?: boolean }) {
+function InstallButton({ id, cmd, disabled, onDone }: { id: string; cmd: string; disabled?: boolean; onDone?: () => void }) {
   const [job, setJob] = useState<{ running: boolean; ok: boolean; error?: string; log: string } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     if (!job?.running) return;
     const t = window.setInterval(async () => {
-      try { const j = await Paddock.agentInstallStatus(id); if (j) setJob(j); if (j && !j.running && j.ok) workspace.refresh(); } catch { /* keep polling */ }
+      try { const j = await Paddock.agentInstallStatus(id); if (j) setJob(j); if (j && !j.running && j.ok) { workspace.refresh(); onDone?.(); } } catch { /* keep polling */ }
     }, 1500);
     return () => clearInterval(t);
   }, [job?.running, id]);
@@ -77,6 +81,49 @@ function InstallButton({ id, cmd, disabled }: { id: string; cmd: string; disable
     <span class="small" style={{ color: "var(--red)" }} title={tail || err}>{tr("Install failed")}</span>
     <button class="btn sm" disabled={disabled} onClick={start}>{tr("Retry")}</button></span>;
   return <button class="btn sm" disabled={disabled} title={cmd} onClick={start}><Icon name="download" size={13} />{tr("Install")}</button>;
+}
+
+/** SetupSheet sets an agent up: through the quota pool (a model of it;
+ *  Paddock points the agent's own config at the gateway, backed up) or
+ *  direct to its own subscription (the config put back). */
+function SetupSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const w = useWorkspace()!;
+  const prog = w.programs.find((p) => p.id === id);
+  const [s, setS] = useState<AgentSetup | null>(null);
+  const [mode, setMode] = useState("pool");
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState<AgentSetup | null>(null);
+  useEffect(() => {
+    Paddock.agentSetup(id).then((v) => { if (v) { setS(v); setMode(v.mode || "pool"); setModel(v.model ?? ""); } }).catch((e) => setErr(errText(e)));
+  }, [id]);
+  const launch = id === "claude" || id === "codex";
+  const apply = async () => {
+    setBusy(true); setErr("");
+    try { const v = await Paddock.setUpAgent(id, mode, mode === "pool" ? model : ""); if (v) { setDone(v); workspace.refresh(); } } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  };
+  const choice = (m: string, title: string, body: string) => <button class={"card setup-choice" + (mode === m ? " on" : "")} onClick={() => setMode(m)} aria-pressed={mode === m}>
+    <b>{title}</b><span class="faint small">{body}</span></button>;
+  return <Modal title={tr("Set up {0}", prog?.name ?? id)} onClose={onClose} width={560}
+    foot={done ? <><span class="spacer" /><button class="btn primary" onClick={onClose}>{tr("Done")}</button></>
+      : <><span class="spacer" /><button class="btn" onClick={onClose}>{tr("Cancel")}</button>
+        <button class="btn primary" disabled={busy || !s || (mode === "pool" && !model)} onClick={apply}>{busy ? <span class="spin" /> : tr("Apply")}</button></>}>
+    {!s && !err ? <span class="spin" /> : done ? <div class="col gap8">
+      <b>{done.mode === "pool" ? tr("Through the quota pool · {0}", done.model ?? "") : tr("Direct to its own subscription")}</b>
+      {done.changes?.length ? <><span class="faint small">{tr("Changed, with a backup Paddock can restore:")}</span>
+        {done.changes.map((c) => <code key={c} class="mono tiny">{c}</code>)}</>
+        : <span class="faint small">{launch ? tr("Paddock gives it the gateway when it starts it: its own config is untouched.") : tr("Its own config needed no change.")}</span>}
+    </div> : <div class="col gap8">
+      {choice("pool", tr("Through the quota pool"), tr("Every plan in the pool, switching accounts when one runs out. Pick the model it starts with."))}
+      {mode === "pool" && <div style={{ paddingLeft: 4 }}><ModelPicker value={model} models={w.models ?? []} onChange={setModel} width={320} /></div>}
+      {choice("direct", tr("Direct to its own subscription"), tr("Its own sign-in, as if Paddock weren't there: no routing, no pooling."))}
+      {s && !launch && (s.wireable
+        ? <span class="faint tiny">{mode === "pool" ? tr("Paddock points its own config at the gateway and keeps a backup.") : s.wired ? tr("Paddock puts its own config back as it was.") : ""}</span>
+        : s.note && <span class="faint tiny">{s.note}</span>)}
+    </div>}
+    {err && <div class="err-item">{err}</div>}
+  </Modal>;
 }
 
 function DefaultsEditor({ id }: { id: string }) {

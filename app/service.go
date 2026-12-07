@@ -322,6 +322,24 @@ func (p *Paddock) SetFailover(ctx context.Context, mode string) error {
 	return o.SetFailover(ctx, mode)
 }
 
+// AgentSetup says how an agent program is set up; SetUpAgent sets it up
+// for the pool (with a model) or direct to its own subscription.
+func (p *Paddock) AgentSetup(ctx context.Context, agent string) (*client.AgentSetup, error) {
+	o, ok := p.source().(client.SetupOps)
+	if !ok {
+		return nil, client.ErrUnsupported
+	}
+	return o.AgentSetup(ctx, agent)
+}
+
+func (p *Paddock) SetUpAgent(ctx context.Context, agent, mode, model string) (*client.AgentSetup, error) {
+	o, ok := p.source().(client.SetupOps)
+	if !ok {
+		return nil, client.ErrUnsupported
+	}
+	return o.SetUpAgent(ctx, agent, mode, model)
+}
+
 // ── Distributed nodes ─────────────────────────────────────
 
 // AddNodeResult is AddNode's answer: when the host key is new, its

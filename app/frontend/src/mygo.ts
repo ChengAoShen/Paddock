@@ -90,6 +90,17 @@ export interface AgentInstall {
   started: string;
 }
 
+export interface AgentSetup {
+  agent: string;
+  mode: string;
+  model?: string;
+  wireable: boolean;
+  wired: boolean;
+  gateway: boolean;
+  note?: string;
+  changes?: string[];
+}
+
 export interface AnswerInput {
   id: string;
   decision: string;
@@ -966,6 +977,11 @@ export const Paddock = {
   addNode: bind<[string, string, string], AddNodeResult | null>("Paddock.AddNode", (host: string, name: string, trust: string) => [host, name, trust]),
   agentInstallStatus: bind<[string], AgentInstall | null>("Paddock.AgentInstallStatus", (agent: string) => [agent]),
   /**
+   * AgentSetup says how an agent program is set up; SetUpAgent sets it up
+   * for the pool (with a model) or direct to its own subscription.
+   */
+  agentSetup: bind<[string], AgentSetup | null>("Paddock.AgentSetup", (agent: string) => [agent]),
+  /**
    * Answer answers an approval: allow_once, allow_always, reject_once or an
    * option id.
    */
@@ -1130,6 +1146,7 @@ export const Paddock = {
    * machine's gateway and agentd ("live").
    */
   setSource: bind<[string], void>("Paddock.SetSource", (kind: string) => [kind]),
+  setUpAgent: bind<[string, string, string], AgentSetup | null>("Paddock.SetUpAgent", (agent: string, mode: string, model: string) => [agent, mode, model]),
   /**
    * SetView switches a session between conversation mode ("conversation")
    * and terminal mode ("terminal": its agent's own TUI, resuming the same

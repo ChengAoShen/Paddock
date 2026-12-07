@@ -743,3 +743,7 @@ html.away *, html.away *::before, html.away *::after { animation: none !importan
 .machine .machine-term { display: none; border: 0; background: none; padding: 2px; border-radius: 6px; color: var(--text-2); cursor: pointer; }
 .machine:hover .machine-term, .machine .machine-term:focus-visible { display: inline-flex; }
 .machine .machine-term:hover { background: var(--hover); color: var(--text); }
+
+/* the agent setup sheet's two choices */
+.setup-choice { display: flex; flex-direction: column; gap: 4px; text-align: left; cursor: pointer; padding: 12px 14px; font: inherit; color: inherit; }
+.setup-choice.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
