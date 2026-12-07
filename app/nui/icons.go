@@ -90,11 +90,13 @@ func iconOf(c *ui.Context, name, variant string, size float32) ui.Element {
 // name's first letter on a gray tile, as ui.tsx's Logo does.
 func Logo(c *ui.Context, icon, name string, size float32) ui.Element {
 	if s := shellicons.Logo(icon); s != nil {
-		e := ui.Image(c, s).Size(size, size)
+		var e ui.Element
 		if mono(icon) {
 			// Single-color logos follow the text color (theme.css's
 			// .logo.mono-icon).
 			e = ui.Icon(c, s).Size(size, size).TextColor(Tok(c).Text)
+		} else {
+			e = ui.Image(c, s).Size(size, size)
 		}
 		if name != "" {
 			e.Label(name)

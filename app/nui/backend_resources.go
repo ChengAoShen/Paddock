@@ -1,0 +1,54 @@
+package nui
+
+import "time"
+
+// Optional abilities of the shell for the Devices and Library pages
+// (resources.tsx, libimport.tsx): pairing other devices with this Hub,
+// the Hubs this device pairs with, and the system's file pickers. Package
+// main implements them over its Shell service (nativeui_resources.go);
+// the browser build has none, and the pages hide what is missing.
+
+// DevicePairing pairs phones and computers with this machine's Hub
+// (Devices › Paired phones and computers). Desktop only.
+type DevicePairing interface {
+	// CreatePairingOffer opens a one-time pairing code giving perm (view,
+	// approve or full).
+	CreatePairingOffer(perm string) (*PairingOffer, error)
+	SetDevicePerm(id, perm string) error
+	RevokeDevice(id string) error
+}
+
+// PairingOffer is a one-time code for a device to pair with this Hub
+// (package main's PairingOffer).
+type PairingOffer struct {
+	URL     string
+	QR      []byte // a PNG of the QR code
+	Expires time.Time
+	Perm    string
+	Relay   string
+}
+
+// HubLinks are the Hubs this device has paired with (Devices › Hubs this
+// device can reach). Joining another is PairWith, of the pairing the
+// phone's Me tab uses too.
+type HubLinks interface {
+	Hubs() ([]HubSummary, error)
+	UseHub(id string) error
+	ForgetHub(id string) error
+}
+
+// HubSummary is a paired Hub (package main's HubSummary).
+type HubSummary struct {
+	ID       string
+	Name     string
+	Perm     string
+	PairedAt time.Time
+	Route    string
+	Current  bool
+}
+
+// FilePicker shows the system's pickers (desktop): "" when canceled.
+type FilePicker interface {
+	ChooseFile(title string, exts []string) (string, error)
+	ChooseFolder(title string) (string, error)
+}

@@ -1,0 +1,360 @@
+// Package quotas is the native Subscriptions & quotas page (frontend/src/
+// pages/quotas.tsx): one pool of subscriptions, coding plans and API keys;
+// each card shows its windows, how much is used and when it resets, and
+// whether it is resting.
+package quotas
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+func init() {
+	nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions & quotas", MaxWidth: wide, View: view})
+}
+
+// wide is .page.wide: no bound but the panel's.
+const wide = 100000
+
+// filters are the Type dropdown's choices, English.
+var filters = [][2]string{
+	{"all", "All"}, {"subscription", "Subscriptions"}, {"coding-plan", "Coding plans"}, {"payg", "Pay-as-you-go API"}, {"local", "Local models"},
+}
+
+var catName = map[string]string{"subscription": "Subscription", "coding-plan": "Coding plan", "payg": "Pay-as-you-go", "local": "Local"}
+
+var windowName = map[string]string{
+	"5h": "5h", "weekly": "Week", "week": "Week", "daily": "Day", "day": "Day", "monthly": "Month", "month": "Month",
+	"balance": "Balance", "requests": "Requests", "": "Usage",
+}
+
+type state struct {
+	filter string
+}
+
+func resting(a client.Account) bool { return !a.RestUntil.IsZero() && a.RestUntil.After(time.Now()) }
+
+func view(c *ui.Context, p *nui.Page) {
+	k := nui.Tok(c)
+	root := ui.Column(c).Gap(16)
+	if p.Phone {
+		root.Gap(12)
+	}
+	st := ui.Local(root, "quotas", func() state { return state{filter: "all"} })
+	w := p.Workspace()
+	root.Children(func() {
+		if w == nil {
+			nui.Loading(c)
+			return
+		}
+		rest, toks := 0, int64(0)
+		for _, a := range w.Accounts {
+			if resting(a) {
+				rest++
+			}
+			toks += a.TokensIn + a.TokensOut
+		}
+		stats := func(pay bool) {
+			nui.Glass(c, ui.Row(c).Radius(nui.RCard).Padding(10, 16).Gap(24).Shrink(0)).Children(func() {
+				stat(c, fmt.Sprint(len(w.Accounts)), nui.T("Accounts"), ui.Color{})
+				stat(c, fmt.Sprint(len(w.Accounts)-rest), nui.T("Available"), ui.Color{})
+				var col ui.Color
+				if rest > 0 {
+					col = k.OrangeFG
+				}
+				stat(c, fmt.Sprint(rest), nui.T("Resting"), col)
+				stat(c, tokens(toks), nui.T("Tokens today"), ui.Color{})
+				if pay && (w.CostUSD > 0 || w.CostCNY > 0) {
+					stat(c, money(w.CostUSD, w.CostCNY), nui.T("Pay-as-you-go"), ui.Color{})
+				}
+			})
+		}
+		var list []client.Account
+		for _, a := range w.Accounts {
+			if st.filter == "all" || a.Category == st.filter {
+				list = append(list, a)
+			}
+		}
+		cards := func() {
+			g := nui.CardGrid(c, 260, 4, 14)
+			if p.Phone {
+				g.Columns(1)
+			}
+			g.Children(func() {
+				for _, a := range list {
+					accountCard(c.Key(a.ID), p, a)
+				}
+			})
+		}
+		if p.Phone {
+			ui.Text(c, nui.T("Quotas")).FontSize(30).Bold().LetterSpacing(-0.6).TextColor(k.Text).Padding(10, 0, 8, 0)
+			ui.Row(c).Justify(ui.Center).Children(func() {
+				if nui.Btn(c, nui.T("Add a subscription or API key"), "plus", nui.BtnPrimary, nui.BtnMd).Clicked() {
+					p.Go("/quotas?add=1")
+				}
+			})
+			stats(false)
+			cards()
+			addDialog(c, p)
+			return
+		}
+		ui.Row(c).AlignItems(ui.End).Gap(24).Shrink(0).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, nui.T("Subscriptions & quotas")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
+					Tooltip(nui.T("Every subscription, coding plan and API key goes into one pool any agent can use; when one runs out, the next takes over."))
+			})
+			stats(true)
+		})
+		ui.Row(c).Shrink(0).Children(func() {
+			var opts []nui.Option
+			for _, f := range filters {
+				if f[0] == "all" || hasCategory(w, f[0]) {
+					opts = append(opts, nui.Option{Value: f[0], Label: nui.T(f[1])})
+				}
+			}
+			nui.Dropdown(c, &st.filter, opts, nui.DropdownOpts{Label: nui.T("Type")})
+		})
+		var notes []string
+		for _, n := range w.Notices {
+			if strings.Contains(strings.ToLower(n), "gateway") {
+				notes = append(notes, n)
+			}
+		}
+		if len(notes) > 0 {
+			ui.Column(c).Gap(4).Children(func() {
+				for _, n := range notes {
+					nui.Notice(c.Key(n), n)
+				}
+			})
+		}
+		if len(w.Accounts) == 0 {
+			nui.Empty(c, nui.T("No accounts"), func() {
+				ui.Text(c, nui.T("Subscriptions you are signed in to are found on their own; add API keys to the gateway's config.")).TextAlign(ui.Center)
+			})
+		} else {
+			cards()
+		}
+		addDialog(c, p)
+	})
+}
+
+func hasCategory(w *client.Workspace, cat string) bool {
+	for _, a := range w.Accounts {
+		if a.Category == cat {
+			return true
+		}
+	}
+	return false
+}
+
+// stat is a figure of the stats box (.qstats): the value over its label.
+func stat(c *ui.Context, v, label string, color ui.Color) {
+	k := nui.Tok(c)
+	if color.A == 0 {
+		color = k.Text
+	}
+	ui.Column(c.Key(label)).Shrink(0).Children(func() {
+		ui.Text(c, v).FontSize(nui.FSStat).Bold().TextColor(color).SingleLine()
+		ui.Text(c, label).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+	})
+}
+
+// accountCard is one account of the pool (.qcard).
+func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
+	k := nui.Tok(c)
+	rest := resting(a)
+	color := vendorColor(a.Icon, k.Accent)
+	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(16).Gap(12).MinWidth(0))
+	if !p.Phone {
+		card.MinHeight(286)
+	}
+	card.Children(func() {
+		ui.Row(c).Gap(10).Children(func() {
+			nui.Mark(c, a.Icon, a.Provider, 34)
+			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).Children(func() {
+				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine()
+				sub := a.Plan
+				if sub == "" {
+					sub = a.Provider
+				}
+				ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+			})
+			switch {
+			case rest:
+				nui.Pill(c, nui.T("Resting"), nui.ToneWarn)
+			case a.Error != "":
+				nui.Pill(c, nui.T("Error"), nui.ToneError)
+			default:
+				nui.Pill(c, nui.T("Available"), nui.ToneOK)
+			}
+		})
+		line := a.Provider
+		if a.Requests > 0 {
+			line += " · " + nui.T("{0} requests today", a.Requests)
+		}
+		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+		ui.Column(c).Gap(10).Children(func() {
+			for i, q := range a.Windows {
+				ui.Column(c.Key(i)).Gap(5).Children(func() {
+					if q.Kind == "balance" {
+						cur := "$"
+						if q.Currency == "CNY" {
+							cur = "¥"
+						}
+						ui.Row(c).Children(func() {
+							ui.Text(c, nui.T("Balance")).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
+							ui.Text(c, fmt.Sprintf("%s%.2f", cur, q.Balance)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
+						})
+						return
+					}
+					pct := int(q.UsedPercent + 0.5)
+					full := pct >= 100
+					ui.Row(c).Children(func() {
+						name := windowName[q.Kind]
+						if name == "" {
+							name = q.Kind
+						}
+						ui.Text(c, nui.T(name)).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
+						ui.Text(c, fmt.Sprintf("%d%%", pct)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
+					})
+					bar := color.Mix(k.Text, .28)
+					if full {
+						bar = k.Orange
+					}
+					nui.FillBar(c, float32(pct)/100, bar, 6)
+					reset := resetText(q.ResetAt, false)
+					if full && rest {
+						reset = resetText(a.RestUntil, true) + nui.T(", switched to the next")
+					}
+					ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3)
+				})
+			}
+		})
+		if rest && a.RestWhy != "" {
+			ui.Text(c, a.RestWhy).FontSize(nui.FSXs).TextColor(k.OrangeFG)
+		}
+		if a.Error != "" {
+			ui.Text(c, a.Error).FontSize(nui.FSXs).TextColor(k.RedFG)
+		}
+		ui.Box(c).Grow(1)
+		ui.Row(c).Wrap().Gap(6).Children(func() {
+			cat := catName[a.Category]
+			if cat == "" {
+				cat = a.Category
+			}
+			chip(c, nui.T(cat))
+			if t := a.TokensIn + a.TokensOut; t > 0 {
+				chip(c, tokens(t)+" tokens")
+			}
+			if a.CostUSD > 0 || a.CostCNY > 0 {
+				chip(c, money(a.CostUSD, a.CostCNY))
+			}
+		})
+	})
+}
+
+// chip is a .chip with one text, as the cards' foot shows.
+func chip(c *ui.Context, s string) {
+	k := nui.Tok(c)
+	ui.Row(c.Key(s)).Height(22).Padding(0, 7).Radius(nui.RTag).Background(k.Well).Shrink(0).Children(func() {
+		ui.Text(c, s).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.Text2).SingleLine()
+	})
+}
+
+// addDialog is "Add a subscription or API key" (AddAccount), open while
+// the query says add.
+func addDialog(c *ui.Context, p *nui.Page) {
+	k := nui.Tok(c)
+	open := p.Query("add") != ""
+	was := open
+	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), 520, func() {
+		ui.Column(c).Gap(12).Children(func() {
+			ui.Text(c, nui.T("Subscriptions you are signed in to on this machine (Claude Code, Codex, GitHub Copilot, Gemini) join the pool on their own. Coding plans and API keys go in the gateway's config:")).
+				FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.5)
+			nui.CodeBox(c, "paddock presets          # "+nui.T("list the providers Paddock knows")+"\npaddock accounts         # "+nui.T("show the pool and its windows"))
+		})
+	}, func() {
+		if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
+			open = false
+		}
+	})
+	if was && !open {
+		p.Replace("/quotas")
+	}
+}
+
+// ── Formatting (lib.ts) ─────────────────────────────────────
+
+// resetText says when a window resets, or the account is back (recover):
+// the time of day within a day, else the date.
+func resetText(at time.Time, recover bool) string {
+	if at.IsZero() {
+		return ""
+	}
+	l := at.Local()
+	soon := time.Until(at) < 24*time.Hour
+	if nui.Lang() == "zh" {
+		verb := "重置"
+		if recover {
+			verb = "恢复"
+		}
+		if soon {
+			return l.Format("15:04") + " " + verb
+		}
+		return fmt.Sprintf("%d 月 %d 日%s", int(l.Month()), l.Day(), verb)
+	}
+	verb := "resets"
+	if recover {
+		verb = "back"
+	}
+	if soon {
+		return verb + " " + l.Format("15:04")
+	}
+	return verb + " " + l.Format("Jan 2")
+}
+
+func tokens(n int64) string {
+	f := float64(n)
+	switch {
+	case f >= 1e7:
+		return fmt.Sprintf("%.0fM", f/1e6)
+	case f >= 1e6:
+		return fmt.Sprintf("%.1fM", f/1e6)
+	case f >= 1e4:
+		return fmt.Sprintf("%.0fk", f/1e3)
+	case f >= 1e3:
+		return fmt.Sprintf("%.1fk", f/1e3)
+	}
+	return fmt.Sprint(n)
+}
+
+func money(usd, cny float64) string {
+	if usd == 0 && cny > 0 {
+		return fmt.Sprintf("¥%.2f", cny)
+	}
+	if usd >= 100 {
+		return fmt.Sprintf("$%.0f", usd)
+	}
+	return fmt.Sprintf("$%.2f", usd)
+}
+
+var vendorColors = map[string]string{
+	"claude": "#d97757", "claudecode": "#d97757", "anthropic": "#d97757", "openai": "#10a37f", "codex": "#10a37f", "chatgpt": "#10a37f",
+	"gemini": "#4c7cf3", "geminicli": "#4c7cf3", "antigravity": "#4c7cf3", "google": "#4c7cf3", "githubcopilot": "#24292f", "copilot": "#24292f",
+	"zhipu": "#3859ff", "zai": "#3859ff", "glm": "#3859ff", "minimax": "#e8336e", "hunyuan": "#0052d9", "kimi": "#111111", "moonshot": "#111111",
+	"volcengine": "#3c6df0", "doubao": "#3c6df0", "deepseek": "#4d6bfe", "qwen": "#615ced", "bailian": "#615ced", "opencode": "#6e6e73",
+	"xai": "#111111", "grok": "#111111", "mistral": "#fa520f", "openrouter": "#6467f2", "ollama": "#111111", "stepfun": "#005aff",
+}
+
+func vendorColor(icon string, def ui.Color) ui.Color {
+	if h, ok := vendorColors[strings.ToLower(icon)]; ok {
+		return ui.Hex(h)
+	}
+	return def
+}

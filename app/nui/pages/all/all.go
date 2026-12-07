@@ -4,5 +4,7 @@
 package all
 
 import (
+	_ "paddock/app/nui/pages/quotas"
+	_ "paddock/app/nui/pages/routing"
 	_ "paddock/app/nui/pages/settings"
 )

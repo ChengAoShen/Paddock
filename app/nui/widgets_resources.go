@@ -1,0 +1,273 @@
+package nui
+
+import (
+	"math"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// Widgets of the resource pages (quotas, routing, agent programs, devices,
+// the library), shareable by others: grids of cards, sheets, fields, bars,
+// the model picker. The web's class names are noted beside each.
+
+// CardGrid is a grid of cards whose columns follow its width, as CSS's
+// repeat(auto-fill, minmax(minW, 1fr)) (.qgrid: 290; .quotagrid: 260, at
+// most 4). maxCols 0 sets no most. Give it Children.
+func CardGrid(c *ui.Context, minW float32, maxCols int, gap float32) ui.Element {
+	g := ui.Grid(c).Gap(gap)
+	w := g.LayoutBounds().W
+	n := 1
+	if w > 0 {
+		n = int(math.Floor(float64((w + gap) / (minW + gap))))
+	} else {
+		// Before the first layout: a guess from the window's width.
+		ww, _ := c.Size()
+		n = int(math.Floor(float64((ww - NavW - 80 + gap) / (minW + gap))))
+	}
+	if maxCols > 0 && n > maxCols {
+		n = maxCols
+	}
+	if n < 1 {
+		n = 1
+	}
+	return g.Columns(n)
+}
+
+// SheetDialog is a dialog over the window (treeops.tsx's Modal, .nm-modal):
+// a glass sheet with its title and a close button, its body, and a row of
+// buttons at its foot (foot may be nil). It shows while *open; Escape or
+// a click outside closes it.
+func SheetDialog(c *ui.Context, open *bool, title string, width float32, body func(), foot func()) ui.Element {
+	k := Tok(c)
+	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, .28))
+		ww, wh := c.Size()
+		w := width
+		if w > ww-32 {
+			w = ww - 32
+		}
+		panel.Width(w).MaxHeight(wh-80).Radius(RPanel).Clip().Background(k.FrostBG.Over(k.SheetBG)).
+			Border(1, k.FrostBorder).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, .25)).Label(title)
+		ui.Row(c).Padding(14, 14, 6, 20).Gap(8).Children(func() {
+			ui.Text(c, title).FontSize(FSH2).Bold().TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
+			if IconBtn(c, "xmark", T("Close"), 12).Clicked() {
+				*open = false
+			}
+		})
+		ui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(4, 20, 6, 20).Children(body)
+		})
+		if foot != nil {
+			ui.Row(c).Padding(12, 20, 16, 20).Gap(8).Justify(ui.End).Children(foot)
+		}
+	})
+}
+
+// CodeBox is a command or a path to copy (.cmd): monospaced, on the well,
+// wrapping anywhere.
+func CodeBox(c *ui.Context, text string) ui.Element {
+	k := Tok(c)
+	return ui.Text(c, text).Font(Mono).FontSize(FSSm).TextColor(k.Text).Background(k.Well).
+		Padding(6, 8).Radius(RTab).Selectable()
+}
+
+// MonoText is text in the monospaced family (.mono).
+func MonoText(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s).Font(Mono).TextColor(Tok(c).Text)
+}
+
+// TextBox is the pages' text field (.input): 32 high, the field's
+// material, the accent's ring when focused. Read Changed and Submitted.
+func TextBox(c *ui.Context, value *string, placeholder string) ui.Element {
+	k := Tok(c)
+	in := ui.TextInput(c, value).Placeholder(placeholder).Label(placeholder).MinHeight(32).Padding(0, 10).
+		Radius(RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).FontSize(FS).TextColor(k.Text).PlaceholderColor(k.Text3)
+	if in.Focused() {
+		in.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
+	}
+	return in
+}
+
+// TextAreaBox is a text area of the field's material (textarea.input).
+func TextAreaBox(c *ui.Context, value *string, placeholder string) ui.Element {
+	k := Tok(c)
+	in := ui.TextArea(c, value).Placeholder(placeholder).Label(placeholder).Padding(8, 10).
+		Radius(RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).FontSize(FSSm).TextColor(k.Text).PlaceholderColor(k.Text3)
+	if in.Focused() {
+		in.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
+	}
+	return in
+}
+
+// FillBar is a progress bar of a height in a color (.prog): frac is 0…1.
+func FillBar(c *ui.Context, frac float32, color ui.Color, h float32) ui.Element {
+	k := Tok(c)
+	frac = max(0, min(1, frac))
+	return ui.Row(c).Height(h).Radius(h/2).Background(k.Track).Clip().Shrink(0).Children(func() {
+		if frac > 0 {
+			ui.Box(c).WidthPercent(frac*100).FillHeight().Radius(h/2).Background(color)
+		}
+	})
+}
+
+// LoadBar is a level of use (ui.tsx's Bar, .bar): the accent, orange from
+// 80%, red from 95%. pct is 0…100.
+func LoadBar(c *ui.Context, pct float32) ui.Element {
+	k := Tok(c)
+	col := k.Accent
+	switch {
+	case pct >= 95:
+		col = k.Red
+	case pct >= 80:
+		col = k.Orange
+	}
+	return FillBar(c, pct/100, col, 6)
+}
+
+// Notice says what a source cannot show (ui.tsx's Notices, .notice).
+func Notice(c *ui.Context, text string) ui.Element {
+	k := Tok(c)
+	return Frost(c, ui.Row(c).AlignItems(ui.Start).Gap(8).Padding(10, 12).Radius(RTile)).TextColor(k.Text2).Children(func() {
+		Icon(c, "bolt", 13)
+		ui.Text(c, text).FontSize(FSXs).TextColor(k.Text2).Grow(1).MinWidth(0)
+	})
+}
+
+// GoldChip is a chip in gold (.chip.gold): a new version, a note.
+func GoldChip(c *ui.Context, text string) ui.Element {
+	k := Tok(c)
+	return ui.Row(c).Height(20).Padding(0, 7).Radius(RTag).Background(k.Gold.Alpha(.09)).
+		Border(1, k.Gold.Alpha(.45)).Shrink(0).Children(func() {
+		ui.Text(c, text).FontSize(FS2xs).FontWeight(500).TextColor(k.GoldFG).SingleLine()
+	})
+}
+
+// ModelPicker chooses a model of the gateway, or none (ui.tsx's
+// ModelPicker): a field showing the choice, opening a searchable list of
+// the models, groups first; a typed name not in the list can be used as
+// it is. none names the empty choice ("Agent's own default" when "").
+// Changed reports a choice.
+func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none string, width float32) ui.Element {
+	k := Tok(c)
+	if none == "" {
+		none = T("Agent's own default")
+	}
+	trig := ui.ButtonBase(c).Height(32).Padding(0, 10).Gap(6).Radius(RBtn).Background(k.FieldBG).
+		Border(1, k.FieldBorder).Width(width).Shrink(0).Justify(ui.Start).Label(T("Model"))
+	type pick struct {
+		open bool
+		q    string
+	}
+	st := ui.Local(trig, "modelpicker", func() pick { return pick{} })
+	if st.open {
+		trig.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
+	}
+	var icon string
+	for _, m := range models {
+		if m.ID == *value {
+			icon = m.Icon
+		}
+	}
+	trig.Children(func() {
+		if strings.HasPrefix(*value, "group/") {
+			Icon(c, "arrow.triangle.branch", 13).TextColor(k.Text2)
+		} else if *value != "" {
+			Logo(c, icon, *value, 14)
+		}
+		label, col := *value, k.Text
+		if label == "" {
+			label, col = none, k.Text3
+		}
+		ui.Text(c, label).Font(Mono).FontSize(FSSm).TextColor(col).SingleLine().Grow(1).MinWidth(0)
+		Icon(c, "chevron.down", 11).TextColor(k.Text3)
+	})
+	if trig.Clicked() {
+		st.open = !st.open
+	}
+	chosen, changed := *value, false
+	ui.PopoverBase(c, trig, &st.open, func(panel ui.Element) {
+		bg := ui.RGBA(255, 255, 255, .98)
+		if k.Dark {
+			bg = ui.RGBA(40, 40, 44, .98)
+		}
+		panel.Margin(4, 0, 0, 0).Padding(4).Gap(4).Radius(RTile).Background(bg).Border(1, k.GlassBorder).
+			Shadow(0, 8, 30, 0, ui.RGBA(0, 0, 0, .14)).Width(max(width, 260))
+		TextBox(c, &st.q, T("Search models")).AutoFocus()
+		q := strings.ToLower(strings.TrimSpace(st.q))
+		row := func(key string, build func()) bool {
+			b := ui.ButtonBase(c.Key(key)).MinHeight(28).Padding(0, 8).Gap(6).Radius(6).Justify(ui.Start)
+			if key == "m:"+*value {
+				b.Background(k.AccentSoft)
+			} else if b.Hovered() {
+				b.Background(k.Hover)
+			}
+			b.Children(build)
+			return b.Clicked()
+		}
+		ui.Scroll(c).MaxHeight(260).Children(func() {
+			ui.Column(c).Gap(1).Children(func() {
+				if row("none", func() { ui.Text(c, none).FontSize(FSSm).TextColor(k.Text3) }) {
+					chosen, changed = "", true
+				}
+				exact := false
+				for _, m := range models {
+					if q != "" && !strings.Contains(strings.ToLower(m.ID), q) {
+						continue
+					}
+					if strings.ToLower(m.ID) == q {
+						exact = true
+					}
+					if row("m:"+m.ID, func() {
+						if m.Group {
+							Icon(c, "arrow.triangle.branch", 13).TextColor(k.Text2)
+						} else {
+							Logo(c, m.Icon, m.ID, 14)
+						}
+						ui.Text(c, m.ID).Font(Mono).FontSize(FSSm).TextColor(k.Text).SingleLine()
+					}) {
+						chosen, changed = m.ID, true
+					}
+				}
+				if q != "" && !exact {
+					typed := strings.TrimSpace(st.q)
+					if row("use", func() {
+						ui.Text(c, T("Use {0}", typed)).FontSize(FSSm).TextColor(k.Text).SingleLine()
+					}) {
+						chosen, changed = typed, true
+					}
+				}
+			})
+		})
+	})
+	if changed {
+		st.open, st.q = false, ""
+		if chosen != *value {
+			*value = chosen
+			trig.SetChanged()
+		}
+	}
+	return trig
+}
+
+// CheckBox is the pages' checkbox: 16 square, the accent when on.
+// Changed reports a flip.
+func CheckBox(c *ui.Context, on *bool, label string) ui.Element {
+	k := Tok(c)
+	b := ui.CheckboxBase(c, on).Size(16, 16).Radius(4).Shrink(0).Center().Label(label)
+	if *on {
+		b.Background(k.Accent)
+	} else {
+		b.Background(k.FieldBG).Border(1, k.BtnBorder)
+	}
+	if b.IsDisabled() {
+		b.Opacity(.4)
+	}
+	return b.Children(func() {
+		if *on {
+			Icon(c, "check", 12).TextColor(k.AccentFG)
+		}
+	})
+}
