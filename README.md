@@ -72,17 +72,9 @@ Halfway through, a conversation can **split** into parallel threads, each with o
 
 Claude Code, Codex, Antigravity, DeepSeek Harness, OpenCode, Qwen Code, Kimi Code, Copilot CLI, Pi, Hermes, OpenClaw, Cursor CLI, Cline, Grok Build, Qoder, Goose and more. Each can point at the quota pool in one click, or use its own subscription directly.
 
-### Devices
+### Devices, phone, native Go
 
-Agents on your own computer, the office machine and a lab server work together. Deploy over SSH in one click, with nothing to install on the server, or join with a pairing code; the lead can send a task to another machine.
-
-### Phone
-
-iOS and Android join your agent network: swipe right to allow and left to deny, follow progress and keep conversations going. A whole agent team in your pocket.
-
-### Native Go
-
-The backend, the gateway and the desktop and phone apps are written in Go: the most features with the least memory. The interface updates itself.
+Agents on your own computer, the office machine and a lab server work together: deploy over SSH in one click, with nothing to install on the server, or join with a pairing code, and the lead can send a task to another machine. iOS and Android join the same network: swipe right to allow and left to deny, follow progress and keep conversations going. All of it, backend, gateway, desktop and phone apps, is written in Go: the most features with the least memory, and the interface updates itself.
 
 ## Compared with similar projects
 
@@ -93,7 +85,6 @@ The backend, the gateway and the desktop and phone apps are written in Go: the m
 | Graph + timeline + board | ✅ | — | Board | — | — | Board |
 | One-click workflows | ✅ | — | Partly | Partly | ✅ | Partly |
 | Split and merge conversations | ✅ | — | — | — | — | — |
-| Several devices (SSH deploy, pairing) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Phone control (iOS + Android) | ✅ | ✅ | iOS only | ✅ | ✅ | Sideload |
 | License | MIT | MIT | Source-available | Apache-2.0 | MIT | MIT |
 
