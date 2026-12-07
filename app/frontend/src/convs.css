@@ -23,7 +23,7 @@
 /* Dialogs */
 .modal-bg.nm-modal-bg { z-index: 70; background: rgba(0, 0, 0, .28); }
 .nm-opt .mono, .hx-imp .mono { font-size: var(--fs-xs); }
-.glass.nm-modal { background: linear-gradient(var(--frost-bg), var(--frost-bg)), linear-gradient(var(--frost-bg), var(--frost-bg)), var(--frost-bg); -webkit-backdrop-filter: blur(30px) saturate(1.7); backdrop-filter: blur(30px) saturate(1.7); border: 1px solid var(--frost-border); display: flex; flex-direction: column; border-radius: var(--r-panel); max-height: calc(100vh - 80px); }
+.glass.nm-modal { background: linear-gradient(var(--frost-bg), var(--frost-bg)), var(--sheet-bg); -webkit-backdrop-filter: blur(30px) saturate(1.7); backdrop-filter: blur(30px) saturate(1.7); border: 1px solid var(--frost-border); display: flex; flex-direction: column; border-radius: var(--r-panel); max-height: calc(100vh - 80px); }
 .nm-mhead { padding: 14px 14px 6px 20px; font-size: var(--fs-h2); }
 .nm-mbody { padding: 4px 20px 6px; overflow: auto; min-height: 0; }
 .nm-mfoot { padding: 12px 20px 16px; gap: 8px; }

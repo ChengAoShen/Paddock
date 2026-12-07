@@ -2,6 +2,7 @@
 // subscriptions, coding plans and API keys; each card shows its windows,
 // how much is used and when it resets, and whether it is resting.
 
+import { createPortal } from "preact/compat";
 import { useState } from "preact/hooks";
 import type { Account } from "../mygo";
 import { useWorkspace, useRoute, navigate, tokens, windowName, isPhone, resetText, money } from "../lib";
@@ -102,10 +103,10 @@ function AccountCard({ a }: { a: Account }) {
 const catName: Record<string, string> = { subscription: "Subscription", "coding-plan": "Coding plan", payg: "Pay-as-you-go", local: "Local" };
 
 function AddAccount({ onClose }: { onClose: () => void }) {
-  return <div class="modal-bg" onClick={onClose}><div class="glass modal col" style={{ width: 520, padding: 20, borderRadius: "var(--r-panel)", gap: 12 }} onClick={(e) => e.stopPropagation()}>
+  return createPortal(<div class="modal-bg" onClick={onClose}><div class="glass modal col" style={{ width: 520, padding: 20, borderRadius: "var(--r-panel)", gap: 12 }} onClick={(e) => e.stopPropagation()}>
     <h2>{t("Add a subscription or API key")}</h2>
     <p class="small muted" style={{ margin: 0, lineHeight: 1.5 }}>{t("Subscriptions you are signed in to on this machine (Claude Code, Codex, GitHub Copilot, Gemini) join the pool on their own. Coding plans and API keys go in the gateway's config:")}</p>
     <code class="cmd">paddock presets          # {t("list the providers Paddock knows")}{"\n"}paddock accounts         # {t("show the pool and its windows")}</code>
     <div class="row"><span class="spacer" /><button class="btn primary" onClick={onClose}>{t("Done")}</button></div>
-  </div></div>;
+  </div></div>, document.body);
 }

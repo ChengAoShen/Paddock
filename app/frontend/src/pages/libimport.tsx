@@ -3,6 +3,7 @@
 // importing would do and what it runs, needs and reaches; the user picks
 // items and confirms; syncing to the agents is offered afterwards.
 
+import { createPortal } from "preact/compat";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Paddock, Shell, type ImportMCP, type ImportSkill, type ImportPlan, type ImportSource, type ImportLocations, type SyncReport } from "../mygo";
@@ -82,7 +83,7 @@ function ImportSheet({ onClose }: { onClose: () => void }) {
   const imported = items(done).filter((i) => i.action === "add" || i.action === "replace");
   const title = done ? tr("Imported") : plan ? sourceLabel(src!) : tr("Import into the library");
 
-  return <div class="modal-bg" onClick={onClose}><div class="card modal li-sheet" onClick={(e) => e.stopPropagation()}>
+  return createPortal(<div class="modal-bg" onClick={onClose}><div class="card modal li-sheet" onClick={(e) => e.stopPropagation()}>
     <div class="li-head">
       {plan && !done && <button class="btn sm ghost" onClick={back} title={tr("Back")}><Icon name="chevron.left" size={13} /></button>}
       <h2 class="grow"><span class="li-src" title={src?.text}>{title}</span></h2>
@@ -122,7 +123,7 @@ function ImportSheet({ onClose }: { onClose: () => void }) {
           <button class="btn" onClick={onClose}>{tr("Cancel")}</button>
           <button class="btn primary" disabled={!picked.size || busy} onClick={doImport}>{busy && <span class="spin" />}{picked.size === 1 ? tr("Import 1 item") : tr("Import {0} items", picked.size)}</button></>}
     </div>}
-  </div></div>;
+  </div></div>, document.body);
 }
 
 function sourceLabel(s: ImportSource) {

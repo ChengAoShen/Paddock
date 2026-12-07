@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { Paddock, Shell, type AgentDefault, type Device, type HubSummary, type PairingOffer, type NodeInvite } from "../mygo";
-import { useWorkspace, agoText, nativeChrome, isPhone, inShell, errText, can, workspace } from "../lib";
+import { useWorkspace, agoText, nativeChrome, isPhone, inShell, errText, can, workspace, useRoute, navigate } from "../lib";
 import { Logo, Icon, PageHead, Empty, Bar, Seg, Toggle, ModelPicker, agentModes, agentEfforts, tj } from "../ui";
 import { Loading } from "./board";
 import { LibImport } from "./libimport";
+import { Modal } from "../treeops";
 import { t as tr } from "../i18n";
 import { Dropdown } from "../dropdown";
 
@@ -188,7 +189,13 @@ function AddNode() {
   const [invite, setInvite] = useState<NodeInvite | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const close = () => { setOpen(""); setHost(""); setName(""); setTrust(null); setInvite(null); setErr(""); };
+  // /devices?add=ssh (the sidebar's 通过 SSH 添加机器) opens the form.
+  const r = useRoute(), asked = r.query.get("add");
+  useEffect(() => { if (asked === "ssh") setOpen("ssh"); else if (asked === "invite") makeInvite(); }, [asked]);
+  const close = () => {
+    setOpen(""); setHost(""); setName(""); setTrust(null); setInvite(null); setErr("");
+    if (asked) navigate("/devices", true);
+  };
   const add = async (fp = "") => {
     setBusy(true); setErr("");
     try {
@@ -204,9 +211,11 @@ function AddNode() {
   return <>
     <button class="btn sm" onClick={() => setOpen("ssh")}><Icon name="plus" size={12} />{tr("Add SSH host")}</button>
     <button class="btn sm" onClick={makeInvite}><Icon name="link" size={12} />{tr("Invite code")}</button>
-    {open && <div class="modal-bg" onClick={close}><div class="card pad col gap12 modal" style={{ width: 460 }} onClick={(e) => e.stopPropagation()}>
-      {open === "ssh" ? <>
-        <h2>{tr("Add an SSH host")}</h2>
+    {open === "ssh" && <Modal title={tr("Add an SSH host")} onClose={close}
+      foot={<><span class="spacer" /><button class="btn" onClick={close}>{tr("Cancel")}</button>
+        {trust ? <button class="btn primary" disabled={busy} onClick={() => add(trust.fingerprint)}>{busy && <span class="spin" />}{tr("Trust and add")}</button>
+          : <button class="btn primary" disabled={!host.trim() || busy} onClick={() => add()}>{busy && <span class="spin" />}{tr("Add")}</button>}</>}>
+      <div class="col gap12">
         <div class="muted small">{tr("The Hub connects with your SSH config and keys, copies agentd there and starts it. Agents on it reach the gateway through the same connection.")}</div>
         {!trust ? <>
           <div class="col gap4"><label class="label">{tr("Host")}</label><input class="input mono" autoFocus placeholder={tr("user@build-server or an ssh_config alias")} value={host} onInput={(e) => setHost((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === "Enter" && host && add()} /></div>
@@ -217,11 +226,13 @@ function AddNode() {
           <div class="faint tiny">{tj("On the host: {0}", <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>)}</div>
         </div>}
         {err && <div class="err-item">{err}</div>}
-        <div class="row gap8"><span class="spacer" /><button class="btn" onClick={close}>{tr("Cancel")}</button>
-          {trust ? <button class="btn primary" disabled={busy} onClick={() => add(trust.fingerprint)}>{busy && <span class="spin" />}{tr("Trust and add")}</button>
-            : <button class="btn primary" disabled={!host.trim() || busy} onClick={() => add()}>{busy && <span class="spin" />}{tr("Add")}</button>}</div>
-      </> : <>
-        <h2>{tr("Invite a machine")}</h2>
+      </div>
+    </Modal>}
+    {open === "invite" && <Modal title={tr("Invite a machine")} onClose={close}
+      foot={<><span class="spacer" />
+        {invite && <button class="btn" onClick={() => navigator.clipboard?.writeText(`paddock node join ${invite.listen ? invite.listen + " " : ""}${invite.code}`)}>{tr("Copy")}</button>}
+        <button class="btn primary" onClick={close}>{tr("Done")}</button></>}>
+      <div class="col gap12">
         <div class="muted small">{tr("For a machine the Hub cannot reach (behind NAT): run this on it. The code works once.")}</div>
         {busy && <Loading />}
         {invite && <>
@@ -229,11 +240,8 @@ function AddNode() {
           <div class="faint tiny">{tr("Expires {0}", new Date(invite.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}{invite.fingerprint ? <> · {tj("Hub key {0}", <span class="mono">{invite.fingerprint.slice(0, 24)}…</span>)}</> : null}</div>
         </>}
         {err && <div class="err-item">{err}</div>}
-        <div class="row gap8"><span class="spacer" />
-          {invite && <button class="btn" onClick={() => navigator.clipboard?.writeText(`paddock node join ${invite.listen ? invite.listen + " " : ""}${invite.code}`)}>{tr("Copy")}</button>}
-          <button class="btn primary" onClick={close}>{tr("Done")}</button></div>
-      </>}
-    </div></div>}
+      </div>
+    </Modal>}
   </>;
 }
 
