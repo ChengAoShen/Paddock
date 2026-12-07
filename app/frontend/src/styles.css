@@ -736,3 +736,5 @@ iframe.sandbox { width: 100%; height: 100%; border: 0; background: #fff; display
 /* Away (the window hidden or not in front): no animations or transitions, or WebKit keeps
    every element that ran one until the window comes back (vlist.tsx). */
 html.away *, html.away *::before, html.away *::after { animation: none !important; transition: none !important; }
+
+.native-chrome .ptitle { display: none; }

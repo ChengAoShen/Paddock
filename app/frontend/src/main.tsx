@@ -190,6 +190,8 @@ async function start() {
   if (!inShell) root.classList.add("browser");
   root.classList.add("os-" + platform.os);
   if (platform.vibrancy) root.classList.add("vibrancy");
+  // the native bar shows the page's title: the large one in the page would repeat it
+  if (platform.native_chrome) root.classList.add("native-chrome");
   root.dataset.pages = __PAGES_VERSION__;
   wireEvents();
   if (inShell) {
