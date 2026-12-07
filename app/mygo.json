@@ -1,0 +1,45 @@
+{
+  "name": "Paddock",
+  "slug": "paddock",
+  "identifier": "com.catvinci.paddock",
+  "version": "1.0.0",
+  "copyright": "© 2026 CatVinci",
+  "license": "MIT",
+  "buildCommand": "npm --prefix frontend run build",
+  "bindings": "frontend/src/mygo.ts",
+  "urlSchemes": [
+    "paddock"
+  ],
+  "updates": {
+    "publicKey": "yGYtU+C42DHd/efb2hWdKS8iyXiE+XzP8L+TkiovEuM=",
+    "url": "https://dl.catvinci.com/paddock/desktop"
+  },
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSCameraUsageDescription": "Paddock scans a Hub's pairing code."
+    }
+  },
+  "linux": {
+    "comment": "Unified agent work panel",
+    "categories": [
+      "Development"
+    ]
+  },
+  "ios": {
+    "minimumSystemVersion": "17.0",
+    "infoPlist": {
+      "NSCameraUsageDescription": "Paddock scans your Hub's QR code to pair this phone.",
+      "NSLocalNetworkUsageDescription": "Paddock connects to your Hub on the local network.",
+      "NSBonjourServices": [
+        "_paddock._tcp"
+      ]
+    }
+  },
+  "android": {
+    "permissions": [
+      "CAMERA"
+    ],
+    "splash": "#f5f5f7"
+  }
+}

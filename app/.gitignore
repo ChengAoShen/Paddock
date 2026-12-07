@@ -1,0 +1,6 @@
+frontend/node_modules/
+bundle/dist/*
+!bundle/dist/.gitkeep
+.mygo/
+build/
+*.key

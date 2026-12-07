@@ -1,0 +1,26 @@
+//go:build !ios && !android
+
+package main
+
+import (
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
+)
+
+// localTerminals are pseudo-terminals on this machine (libghostty-vt).
+type localTerminals struct{}
+
+type localTerm struct{ t *terminal.Terminal }
+
+func (localTerminals) Open(s termSpec) (termSession, error) {
+	t, err := terminal.New(terminal.Options{ShellIntegration: true, Dir: s.Dir, Command: s.Command})
+	if err != nil {
+		return nil, err
+	}
+	return localTerm{t}, nil
+}
+
+func (l localTerm) View(c *ui.Context) ui.Element { return terminal.View(c, l.t) }
+func (l localTerm) Close()                        { l.t.Close() }
+
+func init() { terminals = localTerminals{} }

@@ -1,0 +1,331 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"paddock/app/client"
+)
+
+// WorkspaceChanged tells the pages to read the workspace again.
+var WorkspaceChanged = mygo.NewEvent[int64]("workspace:changed")
+
+// SessionChanged tells the pages that a session's conversation changed.
+var SessionChanged = mygo.NewEvent[string]("session:changed")
+
+// Paddock is the data service the pages call: the workspace, sessions and
+// the actions on them, from the data source chosen in Settings.
+type Paddock struct {
+	mu     sync.Mutex
+	src    client.Source
+	cancel context.CancelFunc
+	gen    int64
+	// onChange is called (off the main thread) after every change, for
+	// the native shell to redraw its sidebar and badges.
+	onChange func()
+	// cache is the last workspace, for the native shell.
+	cache *client.Workspace
+}
+
+// SourceInfo describes the data source.
+type SourceInfo struct {
+	Kind string `json:"kind"` // mock | live | hub
+}
+
+func (p *Paddock) source() client.Source {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.src
+}
+
+// use switches the data source and forwards its changes to the pages.
+func (p *Paddock) use(kind string) {
+	var src client.Source
+	switch kind {
+	case "live":
+		o := client.LiveOptions{FileURL: fileURL}
+		if !isPhone() {
+			o.Paired = localPaired
+		}
+		src = client.NewLive(o)
+	case "hub":
+		id := settings.get().Hub
+		if id == "" {
+			kind, src = "mock", client.NewMock(true)
+			break
+		}
+		src = link.source(id)
+	default:
+		kind = "mock"
+		src = client.NewMock(true)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p.mu.Lock()
+	old, oldCancel := p.src, p.cancel
+	p.src, p.cancel, p.cache = src, cancel, nil
+	p.gen++
+	p.mu.Unlock()
+	if oldCancel != nil {
+		oldCancel()
+	}
+	if old != nil {
+		_ = old.Close()
+	}
+	go func() {
+		for ch := range src.Changes(ctx) {
+			switch ch.Kind {
+			case "session":
+				SessionChanged.Broadcast(ch.SessionID)
+			default:
+				p.refresh(ctx)
+			}
+		}
+	}()
+	p.refresh(ctx)
+}
+
+// refresh reloads the workspace for the native shell and tells the pages.
+func (p *Paddock) refresh(ctx context.Context) {
+	w, err := p.source().Workspace(ctx)
+	if err == nil {
+		p.mu.Lock()
+		p.cache = w
+		p.gen++
+		gen := p.gen
+		p.mu.Unlock()
+		WorkspaceChanged.Broadcast(gen)
+	}
+	if p.onChange != nil {
+		p.onChange()
+	}
+}
+
+// refreshSoon re-reads the workspace off the caller's goroutine (after a
+// Hub notification, a device change).
+func (p *Paddock) refreshSoon() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		p.refresh(ctx)
+	}()
+}
+
+// cached returns the last workspace read, or nil.
+func (p *Paddock) cached() *client.Workspace {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cache
+}
+
+// Source tells which data source the workspace comes from.
+func (p *Paddock) Source() SourceInfo { return SourceInfo{Kind: p.source().Kind()} }
+
+// SetSource switches between the sample workspace ("mock") and this
+// machine's gateway and agentd ("live").
+func (p *Paddock) SetSource(kind string) error {
+	if kind != "mock" && kind != "live" && kind != "hub" {
+		return errors.New("unknown data source " + kind)
+	}
+	if kind == "hub" && settings.get().Hub == "" {
+		return errors.New("pair with a Hub first: scan its code (paddock pair)")
+	}
+	settings.update(func(s *Settings) { s.Source = kind })
+	p.use(kind)
+	return nil
+}
+
+// Workspace returns everything the board and resource pages show.
+func (p *Paddock) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := p.source().Workspace(ctx)
+	if err == nil {
+		p.mu.Lock()
+		p.cache = w
+		p.mu.Unlock()
+	}
+	return w, err
+}
+
+// Session returns one agent session in full.
+func (p *Paddock) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
+	return p.source().Session(ctx, id)
+}
+
+// Diff returns the patch from checkpoint n of a session to now.
+func (p *Paddock) Diff(ctx context.Context, sessionID string, n int) (string, error) {
+	return p.source().Diff(ctx, sessionID, n)
+}
+
+// Prompt sends a message, with pasted images, to an agent.
+func (p *Paddock) Prompt(ctx context.Context, sessionID string, in client.PromptInput) error {
+	return p.source().Prompt(ctx, sessionID, in)
+}
+
+// Answer answers an approval: allow_once, allow_always, reject_once or an
+// option id.
+func (p *Paddock) Answer(ctx context.Context, approvalID, decision string) error {
+	return p.source().Answer(ctx, approvalID, decision)
+}
+
+// CreateTask starts a task with its team.
+func (p *Paddock) CreateTask(ctx context.Context, t client.NewTask) (*client.Task, error) {
+	return p.source().CreateTask(ctx, t)
+}
+
+// Control cancels the current turn ("cancel"), stops ("stop") or resumes
+// ("resume") a session.
+func (p *Paddock) Control(ctx context.Context, sessionID, action string) error {
+	return p.source().Control(ctx, sessionID, action)
+}
+
+// Restore puts a session's files back as they were at checkpoint n.
+func (p *Paddock) Restore(ctx context.Context, sessionID string, n int) error {
+	return p.source().Restore(ctx, sessionID, n)
+}
+
+// FileURL returns the URL a page loads a deliverable or attachment from.
+func (p *Paddock) FileURL(ref string) string { return fileURL(ref) }
+
+func (p *Paddock) ops() (client.TeamOps, error) {
+	if o, ok := p.source().(client.TeamOps); ok {
+		return o, nil
+	}
+	return nil, client.ErrUnsupported
+}
+
+// Fork starts a new session from a session's history, in a new worktree,
+// optionally with another agent or model; it returns the new session id.
+func (p *Paddock) Fork(ctx context.Context, sessionID string, in client.ForkInput) (string, error) {
+	o, err := p.ops()
+	if err != nil {
+		return "", err
+	}
+	return o.Fork(ctx, sessionID, in)
+}
+
+// Handoff hands a session over to another agent; it returns the new
+// session id.
+func (p *Paddock) Handoff(ctx context.Context, sessionID string, in client.HandoffInput) (string, error) {
+	o, err := p.ops()
+	if err != nil {
+		return "", err
+	}
+	return o.Handoff(ctx, sessionID, in)
+}
+
+// Rewind undoes a session's last turn, files and conversation.
+func (p *Paddock) Rewind(ctx context.Context, sessionID string) error {
+	o, err := p.ops()
+	if err != nil {
+		return err
+	}
+	return o.Rewind(ctx, sessionID)
+}
+
+// Merge asks a task's lead to merge the branches of sessions.
+func (p *Paddock) Merge(ctx context.Context, taskID string, sessions []string) (string, error) {
+	o, err := p.ops()
+	if err != nil {
+		return "", err
+	}
+	return o.Merge(ctx, taskID, sessions)
+}
+
+// SendTeam posts a message on a task's team bus ("" sends to the lead).
+func (p *Paddock) SendTeam(ctx context.Context, taskID, to, text string) error {
+	o, err := p.ops()
+	if err != nil {
+		return err
+	}
+	return o.SendTeam(ctx, taskID, to, text)
+}
+
+// StopTask stops every agent of a task.
+func (p *Paddock) StopTask(ctx context.Context, taskID string) error {
+	o, err := p.ops()
+	if err != nil {
+		return err
+	}
+	return o.StopTask(ctx, taskID)
+}
+
+// SetDefault changes an agent program's defaults: model, mode, effort,
+// device, and (Claude Code) direct.
+func (p *Paddock) SetDefault(ctx context.Context, agent string, d client.AgentDefault) error {
+	o, ok := p.source().(client.DefaultsOps)
+	if !ok {
+		return client.ErrUnsupported
+	}
+	return o.SetDefault(ctx, agent, d)
+}
+
+// ── Distributed nodes ─────────────────────────────────────
+
+// AddNodeResult is AddNode's answer: when the host key is new, its
+// fingerprint to confirm (then call again with trust set to it).
+type AddNodeResult struct {
+	Host        string `json:"host,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+func (p *Paddock) nodes() (client.NodeOps, error) {
+	o, ok := p.source().(client.NodeOps)
+	if !ok {
+		return nil, client.ErrUnsupported
+	}
+	return o, nil
+}
+
+// AddNode adds an SSH host (user@host[:port]) as a node.
+func (p *Paddock) AddNode(ctx context.Context, host, name, trust string) (*AddNodeResult, error) {
+	o, err := p.nodes()
+	if err != nil {
+		return nil, err
+	}
+	err = o.AddNode(ctx, host, name, trust)
+	var uh *client.UnknownHostError
+	if errors.As(err, &uh) {
+		return &AddNodeResult{Host: uh.Host, Fingerprint: uh.Fingerprint}, nil
+	}
+	return &AddNodeResult{}, err
+}
+
+// InviteNode makes a one-time code for a machine behind NAT to join.
+func (p *Paddock) InviteNode(ctx context.Context, name string) (*client.NodeInvite, error) {
+	o, err := p.nodes()
+	if err != nil {
+		return nil, err
+	}
+	return o.InviteNode(ctx, name)
+}
+
+// RemoveNode forgets a node and stops its agentd.
+func (p *Paddock) RemoveNode(ctx context.Context, name string) error {
+	o, err := p.nodes()
+	if err != nil {
+		return err
+	}
+	return o.RemoveNode(ctx, name)
+}
+
+// ReconnectNode redials a node now.
+func (p *Paddock) ReconnectNode(ctx context.Context, name string) error {
+	o, err := p.nodes()
+	if err != nil {
+		return err
+	}
+	defer p.refreshSoon()
+	return o.ReconnectNode(ctx, name)
+}
+
+// NodeLogs is the tail of a node's agentd log.
+func (p *Paddock) NodeLogs(ctx context.Context, name string) (string, error) {
+	o, err := p.nodes()
+	if err != nil {
+		return "", err
+	}
+	return o.NodeLogs(ctx, name)
+}

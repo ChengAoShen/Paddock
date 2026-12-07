@@ -1,0 +1,365 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"rsc.io/qr"
+
+	"paddock/app/client"
+	"paddock/internal/config"
+	"paddock/internal/pairing"
+	"paddock/internal/relay"
+	"paddock/internal/remote"
+)
+
+// Remote access (docs/DISTRIBUTED.md §10): a phone or laptop pairs with a
+// Hub by scanning its QR code, then reaches the Hub's agentd and gateway
+// through internal/remote — LAN first, then known addresses, then the
+// end-to-end encrypted relay. The data layer is the same Live source with
+// remote.Client's HTTP transport underneath.
+
+type hubLink struct {
+	mu     sync.Mutex
+	dir    string // where this device keeps device.json and hubs.json
+	client *remote.Client
+	rec    *pairing.HubRecord
+	token  string // push token, once the OS gave one
+}
+
+var link = &hubLink{}
+
+func (h *hubLink) device() (*pairing.Device, error) {
+	return pairing.LoadOrCreateDevice(h.dir)
+}
+
+func (h *hubLink) hubs() *pairing.Hubs { return pairing.OpenHubs(h.dir) }
+
+// HubSummary is a paired Hub as the pages show it.
+type HubSummary struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Perm     string    `json:"perm"`
+	PairedAt time.Time `json:"paired_at"`
+	Route    string    `json:"route,omitempty"`
+	Current  bool      `json:"current,omitempty"`
+}
+
+// connect opens (or reuses) the connection to the chosen Hub.
+func (h *hubLink) connect(ctx context.Context, id string) (*remote.Client, *pairing.HubRecord, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.client != nil && h.rec != nil && h.rec.ID == id {
+		return h.client, h.rec, nil
+	}
+	if h.client != nil {
+		_ = h.client.Close()
+		h.client, h.rec = nil, nil
+	}
+	dev, err := h.device()
+	if err != nil {
+		return nil, nil, err
+	}
+	rec, err := h.hubs().Get(id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("no paired Hub %s: %w", id, err)
+	}
+	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: h.hubs(),
+		OnMessage: func(m remote.Message) { data.refreshSoon() }})
+	if err != nil {
+		return nil, nil, err
+	}
+	h.client, h.rec = c, rec
+	if h.token != "" {
+		go h.registerPush(c)
+	}
+	return c, rec, nil
+}
+
+func (h *hubLink) close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.client != nil {
+		_ = h.client.Close()
+		h.client, h.rec = nil, nil
+	}
+}
+
+// source makes the "hub" data source: Live over the remote transport.
+// It connects in the background; until then the workspace says offline.
+func (h *hubLink) source(id string) client.Source {
+	var (
+		mu sync.Mutex
+		c  *remote.Client
+	)
+	get := func() *remote.Client { mu.Lock(); defer mu.Unlock(); return c }
+	name := id
+	if rec, err := h.hubs().Get(id); err == nil {
+		name = rec.Name
+	}
+	tr := &lazyTransport{get: func(ctx context.Context) (*remote.Client, error) {
+		if cl := get(); cl != nil {
+			return cl, nil
+		}
+		cl, _, err := h.connect(ctx, id)
+		if err == nil {
+			mu.Lock()
+			c = cl
+			mu.Unlock()
+		}
+		return cl, err
+	}}
+	return client.NewHub(client.HubOptions{
+		Name: name, Transport: tr, Gateway: "http://" + remote.ServiceGateway, Agentd: "http://" + remote.ServiceAgentd,
+		FileURL: fileURL,
+		Link: func() (string, string) {
+			cl := get()
+			if cl == nil {
+				return "", ""
+			}
+			return string(cl.Route()), string(cl.Perm())
+		},
+		Paired: func(ctx context.Context) ([]client.Device, error) {
+			cl := get()
+			if cl == nil || !cl.Perm().Allows(pairing.PermFull) {
+				return nil, errors.New("listing devices needs full permission")
+			}
+			var ds []pairing.PairedDevice
+			if err := cl.Get(ctx, "http://"+remote.ServiceHub+"/v1/devices", &ds); err != nil {
+				return nil, err
+			}
+			return pairedDevices(ds), nil
+		},
+	})
+}
+
+// pair completes a scanned or pasted pairing offer and switches to the Hub.
+func (h *hubLink) pair(ctx context.Context, offer string) (*HubSummary, error) {
+	dev, err := h.device()
+	if err != nil {
+		return nil, err
+	}
+	name, _ := os.Hostname()
+	if isPhone() {
+		name = map[string]string{"ios": "iPhone", "android": "Android phone"}[runtime.GOOS]
+	}
+	rec, err := remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: strings.TrimSpace(offer), Name: name,
+		Platform: platformName(), Store: h.hubs()})
+	if err != nil {
+		return nil, err
+	}
+	settings.update(func(s *Settings) { s.Source, s.Hub = "hub", rec.ID })
+	data.use("hub")
+	return &HubSummary{ID: rec.ID, Name: rec.Name, Perm: string(rec.Perm), PairedAt: rec.PairedAt, Current: true}, nil
+}
+
+func platformName() string {
+	if runtime.GOOS == "darwin" {
+		return "macos"
+	}
+	return runtime.GOOS
+}
+
+// setPushToken keeps the OS's push token and registers it with the Hub,
+// whose relay pushes "N approvals waiting" when the app is closed.
+func (h *hubLink) setPushToken(t string) {
+	h.mu.Lock()
+	h.token = t
+	c := h.client
+	h.mu.Unlock()
+	if c != nil {
+		go h.registerPush(c)
+	}
+}
+
+func (h *hubLink) registerPush(c *remote.Client) {
+	h.mu.Lock()
+	t := h.token
+	h.mu.Unlock()
+	target := pairing.PushTarget{Platform: "fcm", Token: t}
+	if runtime.GOOS == "ios" {
+		// Development builds get sandbox APNs tokens.
+		target = pairing.PushTarget{Platform: "apns", Token: t, Topic: appIdentifier, Sandbox: os.Getenv("PADDOCK_APNS_PRODUCTION") == ""}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := c.RegisterPush(ctx, target); err != nil {
+		log.Printf("push: register with hub: %v", err)
+	}
+}
+
+// lazyTransport sends requests through the Hub connection, opening it on
+// the first request (and again after it failed).
+type lazyTransport struct {
+	get func(ctx context.Context) (*remote.Client, error)
+}
+
+func (t *lazyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c, err := t.get(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return c.HTTPClient().Transport.RoundTrip(r)
+}
+
+// ── This machine as a Hub ──────────────────────────────────
+
+// The desktop on the Hub machine manages the Hub's paired devices
+// directly in its registry (as `paddock devices` does); a running
+// `paddock hub` re-reads it within two seconds.
+
+func hubRegistry() *pairing.Registry { return pairing.OpenRegistry(config.Home()) }
+
+func pairedDevices(ds []pairing.PairedDevice) []client.Device {
+	var out []client.Device
+	for _, d := range ds {
+		kind := "desktop"
+		if d.Platform == "ios" || d.Platform == "android" {
+			kind = "phone"
+		}
+		online := !d.LastSeen.IsZero() && time.Since(d.LastSeen) < 2*time.Minute && !d.Revoked
+		out = append(out, client.Device{ID: "dev:" + d.ID, Name: d.Name, Kind: kind, OS: d.Platform, Online: online,
+			LastSeen: d.LastSeen, Perm: string(d.Perm), Route: d.LastRoute, Revoked: d.Revoked})
+	}
+	return out
+}
+
+func localPaired(ctx context.Context) ([]client.Device, error) {
+	ds, err := hubRegistry().Devices()
+	if err != nil {
+		return nil, err
+	}
+	return pairedDevices(ds), nil
+}
+
+// PairingOffer is a one-time code for a device to pair with this Hub.
+type PairingOffer struct {
+	URL     string `json:"url"`
+	QR      string `json:"qr"` // data: URL of a PNG
+	Expires int64  `json:"expires"`
+	Perm    string `json:"perm"`
+	Relay   string `json:"relay,omitempty"`
+}
+
+// CreatePairingOffer opens a pairing offer on this machine's Hub, for a
+// phone to scan. perm is view, approve or full.
+func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
+	if isPhone() {
+		return nil, errors.New("a phone pairs with a Hub; it is not one")
+	}
+	p, err := pairing.ParsePerm(perm)
+	if err != nil {
+		return nil, err
+	}
+	home := config.Home()
+	hub, err := pairing.LoadOrCreateHub(home)
+	if err != nil {
+		return nil, err
+	}
+	var rs struct {
+		Relay  string `json:"relay"`
+		Listen string `json:"listen"`
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "remote.json")); err == nil {
+		_ = json.Unmarshal(b, &rs)
+	}
+	if v := os.Getenv("PADDOCK_RELAY"); v != "" {
+		rs.Relay = v
+	}
+	off, err := hubRegistry().CreateOffer(hub, pairing.OfferOptions{Perm: p, Addrs: relay.Addresses(relay.DefaultLANPort), Relay: rs.Relay})
+	if err != nil {
+		return nil, err
+	}
+	code, err := qr.Encode(off.URL(), qr.L)
+	if err != nil {
+		return nil, err
+	}
+	code.Scale = 8
+	return &PairingOffer{URL: off.URL(), QR: "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
+		Expires: off.Expires, Perm: string(p), Relay: rs.Relay}, nil
+}
+
+// SetDevicePerm changes a paired device's permission (view, approve,
+// full); a connected device gets it at once.
+func (s *Shell) SetDevicePerm(id, perm string) error {
+	p, err := pairing.ParsePerm(perm)
+	if err != nil {
+		return err
+	}
+	if err := hubRegistry().SetPerm(strings.TrimPrefix(id, "dev:"), p); err != nil {
+		return err
+	}
+	data.refreshSoon()
+	return nil
+}
+
+// RevokeDevice revokes a paired device: it is disconnected and refused.
+func (s *Shell) RevokeDevice(id string) error {
+	if err := hubRegistry().Revoke(strings.TrimPrefix(id, "dev:")); err != nil {
+		return err
+	}
+	data.refreshSoon()
+	return nil
+}
+
+// PairWith completes a pairing offer (a scanned QR code's URL, or one
+// pasted from `paddock pair`) and switches to that Hub.
+func (s *Shell) PairWith(offer string) (*HubSummary, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	return link.pair(ctx, offer)
+}
+
+// Hubs lists the Hubs this device has paired with.
+func (s *Shell) Hubs() ([]HubSummary, error) {
+	recs, err := link.hubs().List()
+	if err != nil {
+		return nil, err
+	}
+	cur := settings.get().Hub
+	var out []HubSummary
+	for _, r := range recs {
+		hs := HubSummary{ID: r.ID, Name: r.Name, Perm: string(r.Perm), PairedAt: r.PairedAt, Current: r.ID == cur && settings.get().Source == "hub"}
+		link.mu.Lock()
+		if link.client != nil && link.rec != nil && link.rec.ID == r.ID {
+			hs.Route = string(link.client.Route())
+		}
+		link.mu.Unlock()
+		out = append(out, hs)
+	}
+	return out, nil
+}
+
+// UseHub switches to a paired Hub.
+func (s *Shell) UseHub(id string) error {
+	if _, err := link.hubs().Get(id); err != nil {
+		return err
+	}
+	settings.update(func(st *Settings) { st.Source, st.Hub = "hub", id })
+	data.use("hub")
+	return nil
+}
+
+// ForgetHub removes a paired Hub from this device.
+func (s *Shell) ForgetHub(id string) error {
+	if settings.get().Hub == id {
+		link.close()
+		settings.update(func(st *Settings) { st.Hub = ""; st.Source = "mock" })
+		data.use("mock")
+	}
+	return link.hubs().Remove(id)
+}
+
+// appIdentifier is the bundle id (mygo.json), the APNs topic.
+const appIdentifier = "com.catvinci.paddock"
