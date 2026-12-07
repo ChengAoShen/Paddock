@@ -157,12 +157,8 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
         const find = () => { const e = d.querySelector(sel); if (e) { into(e); e.classList.add("demo-hint"); setTimeout(() => e.classList.remove("demo-hint"), 4000); } else if (n++ < 30) setTimeout(find, 100); };
         setTimeout(find, 150);
       }));
-      const go = (k) => { f.contentWindow.location.hash = "#/board?view=" + views[k]; };
-      tabs.forEach((t, k) => t.addEventListener("click", () => go(k)));
-      // the tabs' turning drives the demo too, until a hand is on it
-      new MutationObserver(() => { const k = tabs.findIndex((t) => t.getAttribute("aria-selected") === "true"); if (!sc.classList.contains("paused")) go(k); })
-        .observe(sc.querySelector(".tabs"), { attributes: true, subtree: true, attributeFilter: ["aria-selected"] });
-      f.contentWindow.addEventListener("pointerdown", hold, { once: true });
+      // the demo has its own view switch: the tabs and their turning are for the screenshots
+      hold();
     });
   }
 
