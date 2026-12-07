@@ -1,0 +1,25 @@
+import type { Room } from "./room";
+
+export interface Env {
+  ROOMS: DurableObjectNamespace<Room>;
+  CONNECT_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+
+  BUFFER_TTL_SECONDS?: string;
+  BUFFER_MAX_BYTES?: string;
+  BUFFER_MAX_FRAMES?: string;
+  MAX_DEVICES?: string;
+  RATE_FRAMES_PER_SECOND?: string;
+  RATE_BYTES_PER_SECOND?: string;
+  PUSH_PER_10_MIN?: string;
+
+  APNS_TOPIC?: string;
+  APNS_TEAM_ID?: string;
+  APNS_KEY_ID?: string;
+  APNS_KEY_P8?: string; // secret
+  FCM_SERVICE_ACCOUNT?: string; // secret
+}
+
+export function num(v: string | undefined, def: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : def;
+}

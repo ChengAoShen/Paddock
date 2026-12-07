@@ -1,0 +1,130 @@
+// Package relay connects devices to their Hub: directly on the LAN (found
+// with mDNS), at an address the device already knows (a Tailscale or other
+// private-network IP), or through the Paddock relay, a Cloudflare Worker
+// that forwards end-to-end encrypted frames (see relay/ and
+// docs/DISTRIBUTED.md). Every path yields a secure.MsgConn; the Noise
+// handshake on top is what authenticates the Hub, so no path is trusted.
+//
+// Relay protocol (WebSocket, one room per Hub, named by the Hub ID):
+//
+//	GET {base}/v1/rooms/{hubID}/hub      the Hub (token sub "hub")
+//	GET {base}/v1/rooms/{hubID}/device   a device (sub "dev:<id>" or "pair:<offer>")
+//	Authorization: Bearer <token>        (or ?token=…)
+//
+// Binary messages between the Hub and the room carry a peer address (the
+// device's token subject); devices send and receive bare payloads:
+//
+//	Hub  -> room   0x01 SEND | u8 len | peer | payload
+//	room -> Hub    0x01 FROM | u8 len | peer | payload
+//	room -> Hub    0x02 UP   | u8 len | peer        (device connected)
+//	room -> Hub    0x03 DOWN | u8 len | peer        (device went away)
+//
+// Text messages: "ping" is answered "pong" by the runtime without waking
+// the room; the Hub also sends JSON control messages ({"t":"push"},
+// {"t":"revoke"}) and receives replies ({"t":"push_result"}).
+//
+// Payloads are channel frames (channel.go) wrapping Noise messages; the
+// relay cannot read them.
+package relay
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// Room frame ops.
+const (
+	opSend byte = 0x01
+	opFrom byte = 0x01
+	opUp   byte = 0x02
+	opDown byte = 0x03
+)
+
+// Timing.
+const (
+	pingEvery  = 20 * time.Second
+	linkIdle   = 50 * time.Second
+	readLimit  = 1 << 17
+	maxBackoff = 30 * time.Second
+)
+
+// RoomURL is the WebSocket URL of a Hub's room for role "hub" or "device".
+func RoomURL(base, hubID, role string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(base, "/"))
+	if err != nil {
+		return "", err
+	}
+	switch u.Scheme {
+	case "https":
+		u.Scheme = "wss"
+	case "http":
+		u.Scheme = "ws"
+	case "ws", "wss":
+	default:
+		return "", fmt.Errorf("relay: unsupported URL scheme %q", u.Scheme)
+	}
+	u.Path += "/v1/rooms/" + url.PathEscape(hubID) + "/" + role
+	return u.String(), nil
+}
+
+func dialWS(ctx context.Context, u, token string) (*websocket.Conn, error) {
+	h := http.Header{}
+	h.Set("Authorization", "Bearer "+token)
+	c, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h})
+	if err != nil {
+		if resp != nil {
+			return nil, fmt.Errorf("%s: %w", resp.Status, err)
+		}
+		return nil, err
+	}
+	c.SetReadLimit(readLimit)
+	return c, nil
+}
+
+// pinger keeps a link alive and drops it when the relay goes quiet.
+func pinger(ctx context.Context, c *websocket.Conn, last func() time.Time) {
+	t := time.NewTicker(pingEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if time.Since(last()) > linkIdle {
+				c.Close(websocket.StatusGoingAway, "idle")
+				return
+			}
+			wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			_ = c.Write(wctx, websocket.MessageText, []byte("ping"))
+			cancel()
+		}
+	}
+}
+
+// backoff returns the wait before reconnect attempt n (exponential with
+// jitter, capped).
+func backoff(n int) time.Duration {
+	d := 500 * time.Millisecond << min(n, 6)
+	if d > maxBackoff {
+		d = maxBackoff
+	}
+	return d/2 + time.Duration(rand.Int64N(int64(d/2)+1))
+}
+
+// permanent reports a refusal that retrying will not fix.
+func permanent(err error) bool {
+	var ce websocket.CloseError
+	if errors.As(err, &ce) {
+		return ce.Code == 4001 || ce.Code == 4003 // unauthorized / revoked
+	}
+	s := err.Error()
+	return strings.Contains(s, "401") || strings.Contains(s, "403")
+}

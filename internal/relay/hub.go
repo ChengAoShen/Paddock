@@ -1,0 +1,379 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// HubOptions configure the Hub's relay link.
+type HubOptions struct {
+	Relay string // base URL
+	HubID string
+	// Token mints a fresh hub token for each connection.
+	Token func() string
+	Log   *slog.Logger
+}
+
+// HubLink keeps the Hub connected to its relay room and turns each device
+// session arriving there into a PeerConn.
+type HubLink struct {
+	opts HubOptions
+	url  string
+	log  *slog.Logger
+
+	mu      sync.Mutex
+	ws      *websocket.Conn
+	chans   map[chanKey]*PeerConn
+	waiters map[string]chan json.RawMessage
+	online  map[string]bool
+
+	accept chan *PeerConn
+	up     atomic.Bool
+	seq    atomic.Uint64
+}
+
+type chanKey struct {
+	peer string
+	sess sessionID
+}
+
+// PeerConn is one device session through the relay.
+type PeerConn struct {
+	*channel
+	// Peer is the device's relay subject ("dev:<id>" or "pair:<offer>"),
+	// as vouched for by the relay's token check. The Hub still
+	// authenticates the device itself in the Noise handshake.
+	Peer string
+}
+
+// NewHubLink prepares a link; Run connects it.
+func NewHubLink(o HubOptions) (*HubLink, error) {
+	u, err := RoomURL(o.Relay, o.HubID, "hub")
+	if err != nil {
+		return nil, err
+	}
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	return &HubLink{opts: o, url: u, log: o.Log, chans: map[chanKey]*PeerConn{},
+		waiters: map[string]chan json.RawMessage{}, online: map[string]bool{}, accept: make(chan *PeerConn, 64)}, nil
+}
+
+// Online reports whether the link to the relay is up.
+func (h *HubLink) Online() bool { return h.up.Load() }
+
+// Accept returns the next new device session.
+func (h *HubLink) Accept(ctx context.Context) (*PeerConn, error) {
+	select {
+	case p := <-h.accept:
+		return p, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Run keeps the link up until ctx ends, reconnecting with backoff.
+func (h *HubLink) Run(ctx context.Context) error {
+	for attempt := 0; ; attempt++ {
+		dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ws, err := dialWS(dctx, h.url, h.opts.Token())
+		cancel()
+		if err == nil {
+			attempt = 0
+			h.log.Info("relay connected", "url", h.url)
+			h.serve(ctx, ws)
+			h.log.Info("relay disconnected")
+		} else if ctx.Err() == nil {
+			h.log.Warn("relay connect failed", "err", err)
+		}
+		if ctx.Err() != nil {
+			h.closeAll()
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			h.closeAll()
+			return ctx.Err()
+		case <-time.After(backoff(attempt)):
+		}
+	}
+}
+
+func (h *HubLink) closeAll() {
+	h.mu.Lock()
+	chans := h.chans
+	h.chans = map[chanKey]*PeerConn{}
+	h.mu.Unlock()
+	for _, c := range chans {
+		c.channel.finish(ErrChannelClosed)
+	}
+}
+
+func (h *HubLink) setWS(ws *websocket.Conn) {
+	h.mu.Lock()
+	h.ws = ws
+	h.mu.Unlock()
+	h.up.Store(ws != nil)
+}
+
+func (h *HubLink) writeBinary(p []byte) error {
+	h.mu.Lock()
+	ws := h.ws
+	h.mu.Unlock()
+	if ws == nil {
+		return errors.New("relay: offline")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return ws.Write(ctx, websocket.MessageBinary, p)
+}
+
+func (h *HubLink) writeText(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	ws := h.ws
+	h.mu.Unlock()
+	if ws == nil {
+		return errors.New("relay: offline")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return ws.Write(ctx, websocket.MessageText, b)
+}
+
+func peerFrame(op byte, peer string, payload []byte) []byte {
+	b := make([]byte, 2+len(peer)+len(payload))
+	b[0], b[1] = op, byte(len(peer))
+	copy(b[2:], peer)
+	copy(b[2+len(peer):], payload)
+	return b
+}
+
+func (h *HubLink) serve(ctx context.Context, ws *websocket.Conn) {
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer ws.CloseNow()
+	h.setWS(ws)
+	defer h.setWS(nil)
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
+	go pinger(sctx, ws, func() time.Time { return time.Unix(0, last.Load()) })
+	// Resend what may have been lost while we were away, then keep
+	// resending anything left unacknowledged.
+	h.eachChan(func(c *PeerConn) { c.resend(true) })
+	go func() {
+		t := time.NewTicker(resendAfter)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-t.C:
+				h.eachChan(func(c *PeerConn) { c.resend(false) })
+			}
+		}
+	}()
+	for {
+		typ, p, err := ws.Read(sctx)
+		if err != nil {
+			if permanent(err) {
+				h.log.Error("relay refused the hub", "err", err)
+			}
+			return
+		}
+		last.Store(time.Now().UnixNano())
+		if typ == websocket.MessageText {
+			h.handleText(p)
+			continue
+		}
+		if len(p) < 2 || len(p) < 2+int(p[1]) {
+			continue
+		}
+		op, peer, payload := p[0], string(p[2:2+int(p[1])]), p[2+int(p[1]):]
+		switch op {
+		case opFrom:
+			h.handleFrame(peer, payload)
+		case opUp, opDown:
+			h.mu.Lock()
+			h.online[peer] = op == opUp
+			h.mu.Unlock()
+		}
+	}
+}
+
+func (h *HubLink) eachChan(fn func(c *PeerConn)) {
+	h.mu.Lock()
+	list := make([]*PeerConn, 0, len(h.chans))
+	for _, c := range h.chans {
+		list = append(list, c)
+	}
+	h.mu.Unlock()
+	for _, c := range list {
+		fn(c)
+	}
+}
+
+func (h *HubLink) handleFrame(peer string, payload []byte) {
+	sess, kind, seq, body, ok := parseChFrame(payload)
+	if !ok {
+		return
+	}
+	key := chanKey{peer, sess}
+	h.mu.Lock()
+	pc := h.chans[key]
+	if pc == nil && kind == chData && seq == 1 {
+		pc = &PeerConn{Peer: peer}
+		pc.channel = newChannel(sess, func(f []byte) error { return h.writeBinary(peerFrame(opSend, peer, f)) })
+		pc.channel.onClose = func() {
+			h.mu.Lock()
+			delete(h.chans, key)
+			h.mu.Unlock()
+		}
+		h.chans[key] = pc
+		h.mu.Unlock()
+		select {
+		case h.accept <- pc:
+		default:
+			pc.Close()
+			return
+		}
+	} else {
+		h.mu.Unlock()
+	}
+	if pc == nil {
+		if kind == chData {
+			// A session we do not know (we restarted): tell the device
+			// so it reconnects instead of waiting.
+			_ = h.writeBinary(peerFrame(opSend, peer, chFrame(sess, chClose, 0, nil)))
+		}
+		return
+	}
+	pc.channel.handle(kind, seq, body)
+}
+
+func (h *HubLink) handleText(p []byte) {
+	var m struct {
+		T  string `json:"t"`
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(p, &m) != nil {
+		return // "pong"
+	}
+	switch m.T {
+	case "push_result", "ack":
+		h.mu.Lock()
+		ch := h.waiters[m.ID]
+		delete(h.waiters, m.ID)
+		h.mu.Unlock()
+		if ch != nil {
+			ch <- append(json.RawMessage(nil), p...)
+		}
+	case "error":
+		h.log.Warn("relay error", "msg", string(p))
+	}
+}
+
+// PeerOnline reports whether the relay last said this peer was connected.
+func (h *HubLink) PeerOnline(peer string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.online[peer]
+}
+
+// request sends a control message and waits for its reply.
+func (h *HubLink) request(ctx context.Context, msg map[string]any) (json.RawMessage, error) {
+	id := fmt.Sprintf("r%d", h.seq.Add(1))
+	msg["id"] = id
+	ch := make(chan json.RawMessage, 1)
+	h.mu.Lock()
+	h.waiters[id] = ch
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.waiters, id)
+		h.mu.Unlock()
+	}()
+	if err := h.writeText(msg); err != nil {
+		return nil, err
+	}
+	select {
+	case r := <-ch:
+		return r, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// PushTarget is one device's push address.
+type PushTarget struct {
+	Platform string `json:"platform"` // apns | fcm
+	Token    string `json:"token"`
+	Topic    string `json:"topic,omitempty"`
+	Sandbox  bool   `json:"sandbox,omitempty"`
+}
+
+// Push is a notification. Keep it to a summary ("3 approvals waiting"):
+// the relay and Apple/Google see it; details stay end-to-end encrypted.
+type Push struct {
+	To       []PushTarget `json:"to"`
+	Title    string       `json:"title"`
+	Body     string       `json:"body"`
+	Badge    *int         `json:"badge,omitempty"`
+	Collapse string       `json:"collapse,omitempty"` // replaces an earlier push with the same key
+}
+
+// PushOutcome is one target's result.
+type PushOutcome struct {
+	OK           bool   `json:"ok"`
+	Status       int    `json:"status,omitempty"`
+	Error        string `json:"error,omitempty"`
+	Unregistered bool   `json:"unregistered,omitempty"` // drop this token
+}
+
+// Push asks the relay to deliver a notification.
+func (h *HubLink) Push(ctx context.Context, p Push) ([]PushOutcome, error) {
+	raw, err := h.request(ctx, map[string]any{"t": "push", "to": p.To, "title": p.Title, "body": p.Body,
+		"badge": p.Badge, "collapse": p.Collapse})
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Error   string        `json:"error"`
+		Results []PushOutcome `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, err
+	}
+	if r.Error != "" {
+		return r.Results, errors.New("relay: push: " + r.Error)
+	}
+	return r.Results, nil
+}
+
+// Revoke tells the relay to refuse and disconnect peer until the given
+// time (when its token would have expired anyway).
+func (h *HubLink) Revoke(ctx context.Context, peer string, until time.Time) error {
+	raw, err := h.request(ctx, map[string]any{"t": "revoke", "peer": peer, "until": until.Unix()})
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &r)
+	if r.Error != "" {
+		return errors.New("relay: revoke: " + r.Error)
+	}
+	return nil
+}

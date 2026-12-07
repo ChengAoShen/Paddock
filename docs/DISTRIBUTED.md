@@ -94,3 +94,100 @@
 | 6 | 手机端 + 推送；局域网直连 / 私网 / 中继三种连接 |
 
 附件管道从第 1 步就开始做（本机粘贴截图和拖文件），之后随节点和手机端扩展到跨机器。
+
+## 10. 远程接入协议（手机 / 笔记本 → Hub）
+
+实现：`internal/pairing`（身份、配对、设备表、令牌）、`internal/secure`（Noise 会话）、`internal/mux`（多路复用）、`internal/relay`（局域网 / 私网 / 中继三种连接和选择器）、`internal/remote`（Hub 端服务 + 客户端 Go API）、`relay/`（Cloudflare Worker + Durable Object）。命令：`paddock hub`、`paddock pair`、`paddock devices`、`paddock join`、`paddock remote`。
+
+### 10.1 分层
+
+```
+客户端 App ── remote.Client（HTTPClient / Dial / Agentd()）
+               │  http://agentd/…  http://gateway/…  http://hub/…  原始流（终端）
+           mux：多路复用流（OPEN/DATA/FIN/RST/WINDOW/PING/MSG）
+           secure：Noise IK（配对时 IKpsk2），每条消息一个 Noise 传输消息
+           MsgConn：① 局域网 TCP（2 字节长度前缀） ② 私网地址（同上） ③ 中继 WebSocket（channel 帧，可断线续传）
+Hub ────── remote.Server：按设备权限转发到 agentd（127.0.0.1:3536）、网关状态、Hub 自身 API、流服务
+```
+
+### 10.2 身份与配对
+
+- **Hub**：`hub.json`（0600）里一把 Ed25519 签名密钥 + 一把 X25519 Noise 静态密钥。Ed25519 公钥的 base64url（43 字符）就是 **Hub ID**，也是中继房间名，所以房间是"自证"的：中继不用存任何注册信息。
+- **设备**：`device.json`（0600）里一把 X25519 密钥；设备 ID = SHA-256(公钥) 前 10 字节的 base32（16 字符）。设备记住的 Hub 在 `hubs.json`（0600）。
+- **配对码**：`paddock pair` 生成一次性邀请并显示二维码 + 链接 `paddock://pair?o=<base64url JSON>`，内容：Hub ID、Hub 名、Hub Noise 公钥、邀请 ID、32 字节一次性密钥、直连地址（局域网 / Tailscale）、中继 URL、给中继用的 `pair:<邀请ID>` 令牌、过期时间（默认 10 分钟）。邀请连同密钥和预设权限记在 Hub 的 `devices.json`（0600）。
+- **完成配对**：设备用 `Noise_IKpsk2`（PSK = 一次性密钥）握手，第一条加密消息发 `{"t":"pair","name","platform"}`。Hub 只有在解密成功（证明对方真的扫了码）后才把设备公钥写进设备表、作废邀请，回 `{"t":"paired", device, perm, relay_token, addrs, relay}`。邀请只能用一次。
+- **设备表**：名字、平台、权限、配对时间、最后在线和线路、吊销、推送目标。`paddock devices [revoke|rm|perm|rename]` 直接改文件（加锁），运行中的 Hub 每 2 秒重读：被吊销 / 删除的设备立即断开，并通知中继拒绝它；权限变更对已连接的会话即时生效。
+- **权限**：`view`（只读：会话、事件、审批、额度）、`approve`（view + 回答审批 `POST /v1/approvals/{id}`）、`full`（全部：新建任务、发消息、停止、回滚、上传、终端）。网关只暴露状态（`/paddock/status`、`/v1/models`），模型流量永远不经过远程链路。
+
+### 10.3 为什么是 Noise IK
+
+| 模式 | 用途 | 理由 |
+|---|---|---|
+| `Noise_IK_25519_ChaChaPoly_BLAKE2s` | 已配对设备连接 | 设备事先知道 Hub 公钥（扫码得到，不是首次信任）；设备身份在第一条消息里加密发送，中继和局域网旁观者看不出是哪台设备；1 个往返 |
+| `Noise_IKpsk2_…` | 配对 | 同上，再把一次性密钥作为 PSK 混入（WireGuard 同款位置）：Hub 先读第一条消息拿到邀请 ID，再取出对应密钥；没扫码的人完成不了握手 |
+
+不用 XX：多半个往返，而且 Hub 公钥要从线上学，不如扫码钉死。不用 KK：配对时 Hub 还不知道设备公钥，且发起方没有身份隐藏。IK 第一条消息可被重放，所以里面只放提示（版本、邀请 ID），不放指令；重放只能换来一个别人解不开的第二条消息。线上第一条消息前加两个明文字节：版本 `1` 和模式（`1`=IK，`2`=IKpsk2）。Prologue 为 `paddock-remote/1 <HubID>`。
+
+传输阶段：每条消息独立 AEAD，64 位递增 nonce——篡改、重放、乱序、丢包都会解密失败并终止会话（客户端自动重连重新握手）；双方每 65536 条消息同步 `Rekey`（有序投递，无需协商）。
+
+### 10.4 多路复用帧（`internal/mux`）
+
+每个 Noise 明文就是一帧：`type(1) | stream id(4, 大端) | payload`，最大 65519 字节。
+
+| type | 名称 | 说明 |
+|---|---|---|
+| 0x01 | OPEN | payload 为 JSON `{"svc":"agentd","meta":{…}}`；设备用奇数 ID，Hub 用偶数 |
+| 0x02 | DATA | 流数据 |
+| 0x03 | FIN | 本方不再写（半关闭） |
+| 0x04 | RST | 中止，payload 为原因（如 `forbidden`、`unknown service x`） |
+| 0x05 | WINDOW | payload 为 u32：接收方再给多少字节额度（每方向初始 256 KiB） |
+| 0x06/0x07 | PING/PONG | stream 0；15 秒一次，45 秒无任何帧则断开 |
+| 0x08 | MSG | stream 0，会话级 JSON：`{"t":"token"}` 刷新中继令牌、`{"t":"notify"}` 应用内通知、`{"t":"addrs"}` Hub 当前地址 |
+| 0x09 | GOAWAY | 关闭会话 |
+
+服务：`agentd`、`gateway`、`hub` 是 HTTP 服务——每个流就是一条 HTTP/1.1 连接，Hub 端用反向代理转发（改写 Host 为回环、去掉 Origin，所以 agentd 的本地限制照常生效；SSE 事件流和 WebSocket 升级可透传），并按权限过滤方法和路径。`HandleStream(name, perm, fn)` 注册原始字节流服务（终端等）。Hub 自身 API（`hub`）：`GET /v1/whoami`、`PUT|DELETE /v1/push`（登记推送目标）、`GET /v1/devices`、`GET /v1/sessions`（后两个需 full）。
+
+客户端 Go API（给 `app/`）：
+
+```go
+c, _ := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: rec, Store: hubs, OnMessage: fn})
+// 或在 Hub 本机：c := remote.Local(remote.LocalOptions{})
+c.Agentd().Sessions(ctx)                         // 复用 agentd.Remote
+c.Get(ctx, "http://gateway/paddock/status", &st)
+c.HTTPClient()                                   // 任意请求，含 SSE
+c.Dial(ctx, "term")                              // 原始流
+c.Route()                                        // local | lan | private | direct | relay
+c.RegisterPush(ctx, pairing.PushTarget{Platform: "apns", Token: hex})
+remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: scannedURL, Name: "iPhone", Platform: "ios", Store: hubs})
+```
+
+会话断了以后，下一次调用会自动按顺序重新选线路并握手。
+
+### 10.5 连接顺序（`relay.Connect`）
+
+1. mDNS（`_paddock._tcp.local.`，TXT `id=<HubID>`，最多等 0.8 秒）找同一局域网的 Hub；
+2. 已知地址（配对时和每次连接时 Hub 告知的局域网 / Tailscale 100.64/10 / 其他地址），全部并行拨号，谁先通先握手；
+3. 中继。
+
+任何线路上应答的一方都必须通过以配对时钉死的 Hub 公钥完成 Noise 握手，所以 mDNS 被伪造、地址被劫持最多浪费一次尝试。
+
+### 10.6 中继（`relay/`，Cloudflare Worker + Durable Objects）
+
+- `GET /v1/rooms/{HubID}/hub` 与 `/device`，WebSocket；令牌放 `Authorization: Bearer` 或 `?token=`。令牌 = `base64url(claims).base64url(Ed25519 签名)`，签名内容 `paddock-relay-v1.` + claims，claims `{hub, sub, iat, exp}`；`sub` 为 `hub`（Hub 每次连接自签，5 分钟）、`dev:<设备ID>`（配对时下发、每次连接刷新，30 天）、`pair:<邀请ID>`（随邀请过期）。Worker 在唤醒 DO 之前验签、查角色、限制寿命，并按 IP 限制连接频率（`[[ratelimits]]`）。
+- 一个 Hub 一个 DO 房间，WebSocket Hibernation（`ping`→`pong` 由运行时自动应答，不唤醒 DO）。Hub↔房间二进制帧：`0x01 SEND/FROM | u8 len | peer | payload`、`0x02 UP`、`0x03 DOWN`；设备只收发裸 payload。payload 是下面的 channel 帧里包着 Noise 密文，中继读不到内容。
+- 对方离线时帧存在 DO 存储里（默认 120 秒、最多 512 帧 / 1 MiB，丢最旧），重连时按序补发；alarm 清理过期。
+- 限制：每连接帧率 / 字节率令牌桶（超限关闭 4029），每房间最多 32 台设备，单帧 70 KiB，令牌过期关闭 4001，同一 peer 新连接顶掉旧连接（4000）。Hub 可发 `{"t":"revoke","peer":"dev:…","until":…}`，房间立即断开该设备（4003）并拒绝到期为止。
+- **channel 帧**（Go 端，`internal/relay/channel.go`）：`session id(8) | kind(1) | seq(8) | body`，kind 1 DATA / 2 ACK / 3 CLOSE。WebSocket 断线重连后重发未确认的帧、按 seq 去重，重复 ACK 触发快速重传，所以 Noise 会话（和上面的终端流）能跨网络切换存活。
+
+### 10.7 推送
+
+Hub 有待审批时（`paddock hub` 每 3 秒查 agentd `/v1/approvals`，数量增加时）：已连接的设备收到应用内 `notify` 消息；其余登记了推送目标、权限至少为 approve 的设备，经中继发推送。Hub 发 `{"t":"push","to":[{"platform":"apns|fcm","token":…}],"title","body","badge","collapse"}`，Worker 用 Worker secrets 里的凭证调 APNs（ES256 JWT，HTTP/2 API）/ FCM HTTP v1（服务账号 JWT 换 OAuth 令牌），回 `push_result`；失效的 token 由 Hub 自动清除。内容只允许摘要（标题 ≤ 64、正文 ≤ 180 字符，例如"2 approvals waiting"），每房间每 10 分钟最多 120 条。
+
+### 10.8 部署中继（以后放到 catvinci 域名下）
+
+1. `cd relay && npm install`；`npx wrangler login`（Cloudflare 账号，免费计划即可使用 SQLite 后端的 Durable Objects）。
+2. 改 `wrangler.toml`：`[[ratelimits]].namespace_id` 换成账号内唯一的整数；域名接入 Cloudflare 后打开 `routes = [{ pattern = "relay.<域名>", custom_domain = true }]`；`APNS_TOPIC`（App 的 bundle ID）、`APNS_TEAM_ID`、`APNS_KEY_ID`。
+3. APNs：Apple Developer → Certificates, Identifiers & Profiles → Keys → 新建勾选 "Apple Push Notifications service" 的 Key，下载 `AuthKey_<KEYID>.p8`；`npx wrangler secret put APNS_KEY_P8 < AuthKey_<KEYID>.p8`。开发版 App 的 token 需要 `sandbox: true`。
+4. FCM：Firebase 控制台建项目、加 Android App；项目设置 → 服务账号 → 生成新的私钥（JSON）；`npx wrangler secret put FCM_SERVICE_ACCOUNT < service-account.json`。（如果 Workers 的出站请求到 APNs 不能用 HTTP/2，iOS 也可以改走 FCM：把 APNs Key 上传到 Firebase，iOS App 用 FCM token 登记 `platform: "fcm"`。）
+5. `npx wrangler deploy`；Hub 上写 `~/.config/paddock/remote.json`：`{"relay": "wss://relay.<域名>"}`（或 `paddock hub --relay …`）。
+6. 本地开发：`npx wrangler dev`（ws://127.0.0.1:8787），secrets 放 `relay/.dev.vars`；测试：`npm test`（vitest，在 workerd 里跑）；端到端：`PADDOCK_E2E=1 go test ./cmd/paddock -run E2E -v`（自动起 wrangler dev，Hub、客户端两个进程经中继和局域网通信）。

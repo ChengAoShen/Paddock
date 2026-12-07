@@ -1,0 +1,429 @@
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/agentd"
+	"paddock/internal/mux"
+	"paddock/internal/pairing"
+	"paddock/internal/relay"
+	"paddock/internal/secure"
+)
+
+// Client reaches a Hub's services. Use Connect for a paired Hub (any
+// route) or Local on the Hub machine itself; either way the app calls the
+// same methods.
+type Client struct {
+	dial func(ctx context.Context, svc string) (net.Conn, error)
+	http *http.Client
+
+	local bool
+
+	// remote only
+	opts  ClientOptions
+	mu    sync.Mutex
+	sess  *mux.Session
+	route relay.Route
+	perm  pairing.Perm
+	saves sync.WaitGroup
+}
+
+// ClientOptions configure a remote client.
+type ClientOptions struct {
+	Device *pairing.Device
+	Hub    pairing.HubRecord
+	// Store, if set, receives refreshed relay tokens and addresses.
+	Store *pairing.Hubs
+	// Only restricts routes (e.g. relay.RouteRelay to test the relay).
+	Only []relay.Route
+	// OnMessage receives Hub messages (notifications); must not block.
+	OnMessage func(Message)
+	// HandshakeTimeout bounds each attempt; default 10s.
+	HandshakeTimeout time.Duration
+}
+
+// Connect connects to a paired Hub: LAN (mDNS) first, then its known
+// addresses, then the relay. Later calls reconnect on their own if the
+// session drops.
+func Connect(ctx context.Context, o ClientOptions) (*Client, error) {
+	if o.Device == nil {
+		return nil, errors.New("remote: no device identity")
+	}
+	if o.HandshakeTimeout <= 0 {
+		o.HandshakeTimeout = 10 * time.Second
+	}
+	c := &Client{opts: o}
+	c.dial = c.dialRemote
+	c.http = newHTTPClient(c.dial)
+	if _, err := c.session(ctx); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// LocalOptions are the service addresses on the Hub machine.
+type LocalOptions struct {
+	Agentd  string // default agentd.DefaultListen
+	Gateway string // default 127.0.0.1:3535
+}
+
+// Local is a client on the Hub machine: services are dialled directly on
+// loopback, with no encryption layer or permission checks (the local user
+// owns the Hub).
+func Local(o LocalOptions) *Client {
+	if o.Agentd == "" {
+		o.Agentd = agentd.DefaultListen
+	}
+	if o.Gateway == "" {
+		o.Gateway = "127.0.0.1:3535"
+	}
+	addrs := map[string]string{ServiceAgentd: o.Agentd, ServiceGateway: o.Gateway}
+	c := &Client{local: true, route: "local", perm: pairing.PermFull}
+	c.dial = func(ctx context.Context, svc string) (net.Conn, error) {
+		a, ok := addrs[svc]
+		if !ok {
+			return nil, fmt.Errorf("remote: service %q is not available locally", svc)
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", a)
+	}
+	c.http = newHTTPClient(c.dial)
+	// Local services only answer requests addressed to loopback.
+	c.http.Transport = hostRewriter{next: c.http.Transport, addrs: addrs}
+	return c
+}
+
+type hostRewriter struct {
+	next  http.RoundTripper
+	addrs map[string]string
+}
+
+func (h hostRewriter) RoundTrip(r *http.Request) (*http.Response, error) {
+	if a, ok := h.addrs[r.URL.Hostname()]; ok {
+		r = r.Clone(r.Context())
+		r.Host = a
+	}
+	return h.next.RoundTrip(r)
+}
+
+func newHTTPClient(dial func(ctx context.Context, svc string) (net.Conn, error)) *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			host, _, err := net.SplitHostPort(addr)
+			if err != nil {
+				host = addr
+			}
+			return dial(ctx, host)
+		},
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     60 * time.Second,
+		DisableCompression:  true,
+	}}
+}
+
+func (c *Client) session(ctx context.Context) (*mux.Session, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sess != nil {
+		select {
+		case <-c.sess.Done():
+			c.sess = nil
+		default:
+			return c.sess, nil
+		}
+	}
+	hub := c.opts.Hub
+	if c.opts.Store != nil {
+		if h, err := c.opts.Store.Get(hub.ID); err == nil {
+			hub = *h
+			c.opts.Hub = hub
+		}
+	}
+	var ms *mux.Session
+	var w welcome
+	route, err := relay.Connect(ctx, relay.Target{
+		HubID: hub.ID, Addrs: hub.Addrs, Relay: hub.Relay, Only: c.opts.Only,
+		Token: func() string { return c.opts.Hub.RelayToken },
+	}, func(ctx context.Context, conn secure.MsgConn, route relay.Route) error {
+		hctx, cancel := context.WithTimeout(ctx, c.opts.HandshakeTimeout)
+		defer cancel()
+		s, err := secure.Client(hctx, conn, secure.ClientConfig{
+			Static: secure.Key(c.opts.Device.Noise), PeerStatic: hub.KeyBytes(),
+			Prologue: Prologue(hub.ID), Payload: mustJSON(hello{V: 1}),
+		})
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(s.Reply(), &w); err != nil {
+			s.Close()
+			return fmt.Errorf("bad welcome: %w", err)
+		}
+		ms = mux.New(sessionTransport{s}, mux.Config{Client: true, OnMessage: c.onMessage})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.sess, c.route, c.perm = ms, route, w.Perm
+	return ms, nil
+}
+
+func (c *Client) onMessage(p []byte) {
+	var m Message
+	if json.Unmarshal(p, &m) != nil {
+		return
+	}
+	switch m.T {
+	case "token":
+		c.saves.Add(1)
+		go c.saveHub(func(h *pairing.HubRecord) { h.RelayToken = m.Token })
+	case "addrs":
+		c.saves.Add(1)
+		go c.saveHub(func(h *pairing.HubRecord) {
+			if len(m.Addrs) > 0 {
+				h.Addrs = m.Addrs
+			}
+			if m.Relay != "" {
+				h.Relay = m.Relay
+			}
+		})
+	}
+	if c.opts.OnMessage != nil {
+		c.opts.OnMessage(m)
+	}
+}
+
+func (c *Client) saveHub(fn func(h *pairing.HubRecord)) {
+	defer c.saves.Done()
+	c.mu.Lock()
+	fn(&c.opts.Hub)
+	c.mu.Unlock()
+	if c.opts.Store != nil {
+		_ = c.opts.Store.Update(c.opts.Hub.ID, fn)
+	}
+}
+
+func (c *Client) dialRemote(ctx context.Context, svc string) (net.Conn, error) {
+	for attempt := 0; ; attempt++ {
+		ms, err := c.session(ctx)
+		if err != nil {
+			return nil, err
+		}
+		st, err := ms.Open(ctx, svc, nil)
+		if err == nil {
+			return st, nil
+		}
+		if attempt > 0 {
+			return nil, err
+		}
+	}
+}
+
+// Dial opens a raw stream to a Hub service (see Server.HandleStream), or
+// on a Local client a TCP connection to it.
+func (c *Client) Dial(ctx context.Context, svc string) (net.Conn, error) { return c.dial(ctx, svc) }
+
+// HTTPClient makes HTTP requests to Hub services by name:
+// http://agentd/v1/sessions, http://gateway/paddock/status,
+// http://hub/v1/whoami. Server-sent event streams work as usual.
+func (c *Client) HTTPClient() *http.Client { return c.http }
+
+// Agentd is an agentd API client that goes through this connection.
+func (c *Client) Agentd() *agentd.Remote {
+	return &agentd.Remote{Base: "http://" + ServiceAgentd, HTTP: c.http}
+}
+
+// Route is how the Hub is reached now ("local", "lan", "private",
+// "direct", "relay"), or "" while disconnected.
+func (c *Client) Route() relay.Route {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.local {
+		return c.route
+	}
+	if c.sess == nil {
+		return ""
+	}
+	select {
+	case <-c.sess.Done():
+		return ""
+	default:
+	}
+	return c.route
+}
+
+// Perm is this device's permission on the Hub.
+func (c *Client) Perm() pairing.Perm {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.perm
+}
+
+// Ping measures the round trip to the Hub.
+func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
+	if c.local {
+		return 0, nil
+	}
+	ms, err := c.session(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return ms.Ping(ctx)
+}
+
+// Get fetches a Hub URL (e.g. "http://agentd/v1/sessions") and decodes JSON.
+func (c *Client) Get(ctx context.Context, url string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	return c.do(req, out)
+}
+
+// Send makes a request with a JSON body and decodes a JSON answer.
+func (c *Client) Send(ctx context.Context, method, url string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		rd = strings.NewReader(string(mustJSON(body)))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return c.do(req, out)
+}
+
+// StatusError is a non-2xx answer.
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("remote: %d %s", e.Code, strings.TrimSpace(e.Body))
+}
+
+func (c *Client) do(req *http.Request, out any) error {
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return &StatusError{Code: resp.StatusCode, Body: string(b)}
+	}
+	if out == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// RegisterPush tells the Hub where to send this device's notifications.
+func (c *Client) RegisterPush(ctx context.Context, t pairing.PushTarget) error {
+	return c.Send(ctx, http.MethodPut, "http://hub/v1/push", t, nil)
+}
+
+// Close ends the session and waits for anything the Hub sent to be saved.
+func (c *Client) Close() error {
+	c.mu.Lock()
+	if c.sess != nil && !c.local {
+		c.sess.Close()
+		c.sess = nil
+	}
+	c.mu.Unlock()
+	c.http.CloseIdleConnections()
+	c.saves.Wait()
+	return nil
+}
+
+// PairOptions describe a device pairing with a Hub from a scanned offer.
+type PairOptions struct {
+	Device   *pairing.Device
+	Offer    string // the QR code's URL
+	Name     string // this device's display name
+	Platform string // ios | android | macos | windows | linux
+	Store    *pairing.Hubs
+	Only     []relay.Route
+}
+
+// Pair completes a pairing offer and records the Hub.
+func Pair(ctx context.Context, o PairOptions) (*pairing.HubRecord, error) {
+	off, err := pairing.ParseOffer(o.Offer)
+	if err != nil {
+		return nil, err
+	}
+	var res pairResult
+	route, err := relay.Connect(ctx, relay.Target{
+		HubID: off.HubID, Addrs: off.Addrs, Relay: off.Relay, Only: o.Only,
+		Token: func() string { return off.RelayToken },
+	}, func(ctx context.Context, conn secure.MsgConn, route relay.Route) error {
+		hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		s, err := secure.Client(hctx, conn, secure.ClientConfig{
+			Static: secure.Key(o.Device.Noise), PeerStatic: off.HubKeyBytes(), PSK: off.SecretBytes(),
+			Prologue: Prologue(off.HubID), Payload: mustJSON(hello{V: 1, Offer: off.ID}),
+		})
+		if err != nil {
+			return err
+		}
+		defer s.Close()
+		name := trimName(o.Name, 64)
+		if name == "" {
+			name = o.Device.Name
+		}
+		if err := s.Send(mustJSON(pairRequest{T: "pair", Name: name, Platform: o.Platform})); err != nil {
+			return err
+		}
+		done := make(chan error, 1)
+		go func() {
+			p, err := s.Recv()
+			if err == nil {
+				err = json.Unmarshal(p, &res)
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			return err
+		case <-hctx.Done():
+			return hctx.Err()
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	if res.T != "paired" {
+		return nil, fmt.Errorf("remote: pairing refused: %s", res.Error)
+	}
+	rec := pairing.HubRecord{
+		ID: off.HubID, Name: res.HubName, Key: off.HubKey, Addrs: res.Addrs, Relay: res.Relay,
+		RelayToken: res.RelayToken, DeviceID: res.Device, Perm: res.Perm, PairedAt: time.Now().UTC(),
+	}
+	if len(rec.Addrs) == 0 {
+		rec.Addrs = off.Addrs
+	}
+	if rec.Relay == "" {
+		rec.Relay = off.Relay
+	}
+	_ = route
+	if o.Store != nil {
+		if err := o.Store.Put(rec); err != nil {
+			return &rec, err
+		}
+	}
+	return &rec, nil
+}

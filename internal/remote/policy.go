@@ -1,0 +1,40 @@
+package remote
+
+import (
+	"net/http"
+	"regexp"
+
+	"paddock/internal/pairing"
+)
+
+// Policy decides whether a device with perm may make a request.
+type Policy func(perm pairing.Perm, r *http.Request) bool
+
+var approvalPath = regexp.MustCompile(`^/v1/approvals/[^/]+$`)
+
+// AgentdPolicy: view-only devices read; approve devices also answer
+// approvals; full devices do everything (start tasks, prompt, stop,
+// restore, upload).
+func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
+	switch {
+	case r.Method == http.MethodGet || r.Method == http.MethodHead:
+		return perm.Allows(pairing.PermView)
+	case r.Method == http.MethodPost && approvalPath.MatchString(r.URL.Path):
+		return perm.Allows(pairing.PermApprove)
+	default:
+		return perm.Allows(pairing.PermFull)
+	}
+}
+
+// GatewayPolicy exposes status only: model traffic stays on the Hub, where
+// the credentials are, whatever the device's permission.
+func GatewayPolicy(perm pairing.Perm, r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	switch r.URL.Path {
+	case "/paddock/status", "/v1/models", "/models", "/healthz":
+		return perm.Allows(pairing.PermView)
+	}
+	return false
+}

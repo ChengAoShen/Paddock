@@ -1,0 +1,54 @@
+# Paddock relay: Cloudflare Worker + Durable Objects.
+#
+# Deploy (see docs/DISTRIBUTED.md, "Deploying the relay"):
+#   npx wrangler login
+#   npx wrangler deploy
+#   npx wrangler secret put APNS_KEY_P8      # optional, see below
+#
+# Local:  npx wrangler dev   (ws://127.0.0.1:8787)
+name = "paddock-relay"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# Replace with your own domain once the zone is on Cloudflare, e.g.
+#   routes = [{ pattern = "relay.example.com", custom_domain = true }]
+# Until then the worker is served on <name>.<account>.workers.dev.
+# routes = [{ pattern = "relay.YOUR-DOMAIN", custom_domain = true }]
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+# Limits connection attempts per client IP before any Durable Object is
+# touched. Pick any integer namespace_id unique within your account.
+[[ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
+[vars]
+# How long frames for an offline peer are kept (seconds), and how much.
+BUFFER_TTL_SECONDS = "120"
+BUFFER_MAX_BYTES = "1048576"
+BUFFER_MAX_FRAMES = "512"
+# Most devices connected to one Hub's room at once.
+MAX_DEVICES = "32"
+# Per-connection limits: frames and bytes per second (bursts of 2x).
+RATE_FRAMES_PER_SECOND = "400"
+RATE_BYTES_PER_SECOND = "8388608"
+# Pushes a Hub may send per 10 minutes.
+PUSH_PER_10_MIN = "120"
+# APNs: your app's bundle ID and team (public values).
+APNS_TOPIC = "com.example.paddock"
+APNS_TEAM_ID = "TEAMID0000"
+APNS_KEY_ID = "KEYID00000"
+
+# Secrets (never in this file): set with `npx wrangler secret put NAME`.
+#   APNS_KEY_P8           contents of the AuthKey_XXXX.p8 file from Apple
+#   FCM_SERVICE_ACCOUNT   the Firebase service account JSON (one line)
+# For `wrangler dev`, put them in .dev.vars (git-ignored).
