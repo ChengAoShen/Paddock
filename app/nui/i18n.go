@@ -1,7 +1,5 @@
 package nui
 
-//go:generate go run ./internal/gen
-
 import (
 	"fmt"
 	"strconv"
@@ -9,17 +7,16 @@ import (
 	"sync/atomic"
 )
 
-// Strings are English in the code and Chinese from the web pages' own
-// tables (frontend/src/zh.ts, zh_pages.ts, agentd_zh.ts), which
-// `go generate ./nui` copies into zh_gen.go: a string the pages already
-// translate needs nothing more here. T fills {0}, {1}… in either language,
-// as the pages' t() does:
+// Strings are English in the code and Chinese from the tables: zh_gen.go
+// (carried over from the former web pages' zh.ts, zh_pages.ts and
+// agentd_zh.ts: exact strings and agentd's patterns) and zh_native*.go.
+// T fills {0}, {1}… in either language:
 //
 //	ui.Text(c, nui.T("Settings"))
 //	ui.Text(c, nui.T("{0} running", n))
 //
-// A new string goes into zh.ts or zh_pages.ts (the web pages share them),
-// then `go generate ./nui`.
+// A new string goes into zh_native.go (or the zh_native_*.go of its
+// pages); TestStringsHaveChinese finds the ones missing.
 
 var lang atomic.Value // "zh" | "en"
 

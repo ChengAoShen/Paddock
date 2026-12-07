@@ -7,13 +7,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-//go:generate node ../frontend/scripts/gen-icons.mjs
-//go:generate gofmt -w glyphs_gen.go
-
-// The shell's icons are the pages' own: Material Symbols Rounded
-// (Apache-2.0), weight 400, copied with the map that names them
-// (glyphs_gen.go) by frontend/scripts/gen-icons.mjs from
-// frontend/src/icons.ts.
+// The shell's icons (the phone's tab bar) are the native UI's own:
+// Material Symbols Rounded (Apache-2.0), weight 400, with the map that
+// names them (glyphs_gen.go), carried over from the former web pages and
+// edited by hand since: a new one is its SVG from @material-symbols/svg-400
+// (rounded) in symbols/ and its name in glyphs.
 
 //go:embed symbols/*.svg
 var symbols embed.FS

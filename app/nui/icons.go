@@ -11,9 +11,12 @@ import (
 	"paddock/app/shellicons"
 )
 
-// Icons are the web pages' own: Material Symbols Rounded named by meaning
-// in frontend/src/icons.ts ("board", "gearshape", "chevron.right"…),
-// copied by `go generate ./nui` into symbols/ in three variants.
+// Icons are Material Symbols Rounded (Apache-2.0) named by meaning
+// ("board", "gearshape", "chevron.right"…) in icons_gen.go, in symbols/ in
+// three variants: weight 400, weight 300 ("-light") and filled ("-fill").
+// A new icon is its three SVGs from @material-symbols/svg-400 and svg-300
+// (rounded; "-fill" is svg-400's <name>-fill.svg) added to symbols/, and
+// its name added to iconNames.
 //
 //	nui.Icon(c, "gearshape", 16)          // weight 400 (300 at 13 and under)
 //	nui.IconFill(c, "board", 16)          // filled: the selected state

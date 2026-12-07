@@ -125,8 +125,8 @@ func TestIconsExist(t *testing.T) {
 	}
 }
 
-// TestShots renders the frame and Settings to PNGs, for comparing with the
-// web pages: NUI_SHOTS=<dir> go test ./nui -run TestShots.
+// TestShots renders the frame and Settings to PNGs, for design reviews:
+// NUI_SHOTS=<dir> go test ./nui -run TestShots.
 func TestShots(t *testing.T) {
 	dir := os.Getenv("NUI_SHOTS")
 	if dir == "" {
