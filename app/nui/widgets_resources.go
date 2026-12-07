@@ -2,7 +2,9 @@ package nui
 
 import (
 	"math"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -270,4 +272,47 @@ func CheckBox(c *ui.Context, on *bool, label string) ui.Element {
 			Icon(c, "check", 12).TextColor(k.AccentFG)
 		}
 	})
+}
+
+// TimeBox is a time of day typed as 24 hours ("03:00"), whatever the
+// system's regional hour cycle: ui.TimeInput follows the system's, not the
+// app's language, and showed "3:00 AM" in the Chinese UI. It keeps the
+// date and location of *tm; Changed reports a new time.
+func TimeBox(c *ui.Context, tm *time.Time, label string) ui.Element {
+	box := ui.Row(c)
+	text := ui.Local(box, "text", func() string { return tm.Format("15:04") })
+	var in ui.Element
+	box.Children(func() {
+		in = TextBox(c, text, "00:00").Label(label).Font(Mono).Width(76)
+		if !in.Focused() && *text != tm.Format("15:04") {
+			*text = tm.Format("15:04")
+		}
+		if in.Changed() {
+			if h, m, ok := parseClock(*text); ok && (h != tm.Hour() || m != tm.Minute()) {
+				y, mo, d := tm.Date()
+				*tm = time.Date(y, mo, d, h, m, 0, 0, tm.Location())
+				box.SetChanged()
+			}
+		}
+	})
+	return box
+}
+
+// parseClock reads "3", "03", "3:05", "03:05", "0305" or "3.05".
+func parseClock(s string) (h, m int, ok bool) {
+	s = strings.TrimSpace(strings.NewReplacer("：", ":", ".", ":").Replace(s))
+	hs, ms, colon := strings.Cut(s, ":")
+	if !colon && len(s) > 2 {
+		hs, ms = s[:len(s)-2], s[len(s)-2:]
+	}
+	var err error
+	if h, err = strconv.Atoi(hs); err != nil || h < 0 || h > 23 {
+		return 0, 0, false
+	}
+	if ms != "" {
+		if m, err = strconv.Atoi(ms); err != nil || m < 0 || m > 59 {
+			return 0, 0, false
+		}
+	}
+	return h, m, true
 }

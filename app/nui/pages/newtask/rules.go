@@ -90,8 +90,7 @@ func rules(c *ui.Context, w *client.Workspace, f *form, kind string) {
 		nui.FieldRow(c, label, func() {
 			switch f.mode {
 			case "daily", "weekdays":
-				ui.TimeInput(c, &f.at).Label(nui.T("At")).Height(32).Padding(0, 10).Radius(nui.RBtn).
-					Background(k.FieldBG).Border(1, k.FieldBorder).FontSize(nui.FS)
+				nui.TimeBox(c, &f.at, nui.T("At"))
 			case "hours":
 				ui.Row(c).Gap(6).Children(func() {
 					numBox(c, &f.hours, 64, nui.T("hours"))
