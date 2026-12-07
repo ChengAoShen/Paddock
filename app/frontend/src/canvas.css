@@ -345,6 +345,10 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 .tl2-bar { position: absolute; top: 8px; height: 16px; border-radius: 999px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; overflow: hidden;
   font-size: var(--fs-xs); line-height: 16px; color: var(--accent-fg); background: var(--glow); }
 .tl2-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* An agent whose machine is offline: its bars greyed (as its card on the
+   graph), the head's logo too; it may still be working there. */
+.tl2-row.offline .tl2-bar { filter: grayscale(1); opacity: .5; border-style: dashed; }
+.tl2-row.offline .tl2-head .mark { filter: grayscale(1); opacity: .6; }
 .tl2-bar.think { background: color-mix(in srgb, var(--glow) 45%, transparent); color: var(--text); }
 .tl2-bar.message { background: color-mix(in srgb, var(--glow) 60%, transparent); }
 .tl2-bar.wait { background: var(--orange-bg); border: 1.5px solid var(--orange); color: var(--orange-fg); }

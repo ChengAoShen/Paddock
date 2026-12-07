@@ -72,8 +72,18 @@ export function Timeline({ w, agents }: { w: Workspace; agents: Agent[] }) {
     const from = Math.min(now - 15 * 60e3, ...recent);
     const nk = Math.max((width - HEAD - PADR) / (t1 - t0), (width - HEAD - PADR) / (t1 - from));
     setPpm(nk);
-    requestAnimationFrame(() => { const el = scroller.current; if (el) el.scrollLeft = el.scrollWidth; });
+    scrollTo.current = Infinity;
   }, [width]);
+  // A scroll to make once the new zoom has rendered (Infinity: the right
+  // end). In a layout effect, not requestAnimationFrame: a window in the
+  // background runs no frames, and the timeline would open a day back.
+  const scrollTo = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current, v = scrollTo.current;
+    if (!el || v == null) return;
+    scrollTo.current = null;
+    el.scrollLeft = v === Infinity ? el.scrollWidth : v;
+  });
   const k = ppm || (width - HEAD - PADR) / (t1 - t0);
   const total = Math.max(width - HEAD, (t1 - t0) * k + PADR);
   const x = (ms: number) => (ms - t0) * k;
@@ -87,7 +97,7 @@ export function Timeline({ w, agents }: { w: Workspace; agents: Agent[] }) {
     const fitK = (width - HEAD - PADR) / (t1 - t0);
     const nk = Math.min(Math.max(k * f, fitK), 2 / 1000); // at most 2px a second
     setPpm(nk);
-    requestAnimationFrame(() => { el.scrollLeft = (ms - t0) * nk - px; });
+    scrollTo.current = (ms - t0) * nk - px;
   };
   useEffect(() => {
     const el = scroller.current!;
@@ -162,7 +172,8 @@ function Lane({ a, top, total, x, now }: { a: Agent; top: number; total: number;
   const spans = a.timeline?.length ? a.timeline
     : [{ start: a.started, end: ["done", "stopped", "idle", "error"].includes(a.status) ? a.updated : undefined, kind: a.status === "waiting" ? "wait" : "tool", label: a.activity }];
   const st = a.offline ? "" : a.status;
-  return <div class="tl2-row" style={{ top, "--glow": vendorColor(a.icon) } as Record<string, string | number>}>
+  return <div class={"tl2-row" + (a.offline ? " offline" : "")} style={{ top, "--glow": vendorColor(a.icon) } as Record<string, string | number>}
+    title={a.offline ? tr("Its machine is offline: what it did last is greyed") : undefined}>
     <button class={"tl2-head d" + (a.role === "lead" ? 0 : a.role === "subagent" ? 2 : 1)} title={roleName(a)}
       onClick={() => navigate("/session/" + (a.role === "subagent" && a.parent_id ? a.parent_id : a.id))}>
       <Mark icon={a.icon} name={a.program_name} size={20} />
