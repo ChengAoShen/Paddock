@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -35,6 +36,15 @@ type Step struct {
 	// "ask: <action> <content JSON>").
 	Perm *Perm           `json:"perm,omitempty"`
 	Ask  json.RawMessage `json:"ask,omitempty"`
+	// If / Unless run the step only when a file (relative to the session
+	// directory) exists / does not exist.
+	If     string `json:"if,omitempty"`
+	Unless string `json:"unless,omitempty"`
+}
+
+func (st Step) runs(cwd string) bool {
+	exists := func(p string) bool { _, err := os.Stat(filepath.Join(cwd, p)); return err == nil }
+	return (st.If == "" || exists(st.If)) && (st.Unless == "" || !exists(st.Unless))
 }
 
 // Perm is a permission request: the tool call is announced first
@@ -112,6 +122,9 @@ func (a *agent) client(ctx context.Context, sid, name string) (*mcpbus.Client, e
 func (a *agent) runScript(ctx context.Context, sid, cwd string, steps []Step) (any, error) {
 	for i, st := range steps {
 		id := fmt.Sprintf("s%d-%d", a.nextN(), i)
+		if !st.runs(cwd) {
+			continue
+		}
 		switch {
 		case st.Say != "":
 			a.say(sid, st.Say+"\n")

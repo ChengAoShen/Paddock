@@ -1,0 +1,383 @@
+package workflow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+	"paddock/internal/team"
+)
+
+// Runtime is what the engine needs to grow agent trees. HubRuntime is the
+// real one (agentd + the team layer); tests may substitute their own.
+type Runtime interface {
+	// NewTree starts a tree (a team from a template) whose lead gets
+	// spec.Goal as its first prompt.
+	NewTree(ctx context.Context, spec TreeSpec) (Node, error)
+	// Continue grows a child node of from: a fork from from's latest
+	// checkpoint (its files and conversation), possibly another agent or
+	// model, prompted with spec.Prompt.
+	Continue(ctx context.Context, from string, spec NodeSpec) (Node, error)
+	// Attach adds a node in team under parent that works in dir (shares
+	// the parent's worktree; a reviewer). It is not prompted.
+	Attach(ctx context.Context, team, parent, dir string, spec NodeSpec) (Node, error)
+	// Delegate has from spawn a worker of its own (own worktree from
+	// from's checkpoint) with spec.Prompt as the task.
+	Delegate(ctx context.Context, from string, spec NodeSpec) (Node, error)
+	// Prompt sends text to a session (restarting it if it stopped).
+	Prompt(ctx context.Context, session, text string) error
+	// WaitTurn waits for the turn whose prompt contains marker to end.
+	WaitTurn(ctx context.Context, session, marker string) (Turn, error)
+	// WaitTeam waits until the team's lead reports done or failed.
+	WaitTeam(ctx context.Context, team string) (string, error)
+	// Report is the session's last report (paddock report tool).
+	Report(session string) (status, summary string)
+	ClearReport(session string)
+	// Cost is the sessions' total cost in USD.
+	Cost(sessions []string) float64
+	// Dir is where the session works.
+	Dir(session string) string
+	Cancel(ctx context.Context, session string)
+	Stop(ctx context.Context, session string)
+	// Tag marks the team with the run (team settings "workflow"), for the
+	// board; lead, when set, becomes the team's lead (the newest node of a
+	// chain, so its reports go to the person).
+	Tag(team string, tag Tag, lead string)
+}
+
+// TreeSpec starts a tree.
+type TreeSpec struct {
+	Template    string // single, lead_workers, versions
+	Title       string
+	Goal        string
+	Dir         string
+	Lead        Member
+	Workers     []Member
+	Worktree    *bool
+	Direct      bool
+	AutoApprove bool
+}
+
+// NodeSpec describes a node to add.
+type NodeSpec struct {
+	Member
+	Prompt      string
+	Title       string
+	Direct      bool
+	AutoApprove bool
+}
+
+// Node is a session in a tree.
+type Node struct {
+	Session string `json:"session"`
+	Team    string `json:"team,omitempty"`
+}
+
+// Turn is how a turn ended.
+type Turn struct {
+	Text       string `json:"text,omitempty"`
+	StopReason string `json:"stop_reason,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// Tag is what a team's settings say about its workflow run.
+type Tag struct {
+	Run       string `json:"run"`
+	Kind      string `json:"kind"`
+	Badges    string `json:"badges,omitempty"`
+	Workflow  string `json:"workflow,omitempty"`
+	Schedule  string `json:"schedule,omitempty"`
+	Trigger   string `json:"trigger,omitempty"`
+	Iteration int    `json:"iteration,omitempty"`
+	Status    string `json:"status,omitempty"`
+}
+
+// ErrSessionEnded: the session stopped before the awaited turn ended.
+var ErrSessionEnded = errors.New("the session ended before its turn finished")
+
+// HubRuntime runs workflows on agentd through the team layer.
+type HubRuntime struct {
+	M *agentd.Manager
+	H *team.Hub
+
+	mu    sync.Mutex
+	since map[string]int64 // session -> seq of the last turn end consumed
+}
+
+// NewHubRuntime makes the runtime.
+func NewHubRuntime(m *agentd.Manager, h *team.Hub) *HubRuntime {
+	return &HubRuntime{M: m, H: h, since: map[string]int64{}}
+}
+
+func spec(m Member) team.MemberSpec {
+	return team.MemberSpec{Agent: m.Agent, Model: m.Model, Mode: m.Mode, Name: m.Name, Role: m.Role, Device: m.Device, Dir: m.Dir}
+}
+
+func (r *HubRuntime) NewTree(ctx context.Context, s TreeSpec) (Node, error) {
+	req := team.CreateTeamRequest{Title: s.Title, Description: s.Goal, Dir: s.Dir, Template: s.Template, Lead: spec(s.Lead),
+		Worktree: s.Worktree, Direct: s.Direct, AutoApprove: s.AutoApprove}
+	for _, w := range s.Workers {
+		req.Workers = append(req.Workers, spec(w))
+	}
+	ts, err := r.H.CreateTeam(ctx, req)
+	if err != nil {
+		return Node{}, err
+	}
+	return Node{Session: ts.Lead, Team: ts.ID}, nil
+}
+
+func (r *HubRuntime) Continue(ctx context.Context, from string, s NodeSpec) (Node, error) {
+	res, err := r.H.Fork(ctx, from, team.ForkRequest{Agent: s.Agent, Model: s.Model, Mode: s.Mode, Prompt: s.Prompt, Name: s.Name, Role: s.Role})
+	if err != nil {
+		return Node{}, err
+	}
+	row, _ := r.H.Store().UpdateSession(res.Session, func(x *store.Session) {
+		if s.Title != "" {
+			x.Title = s.Title
+		}
+	})
+	return Node{Session: res.Session, Team: row.Team}, nil
+}
+
+func (r *HubRuntime) Attach(ctx context.Context, teamID, parent, dir string, s NodeSpec) (Node, error) {
+	meta, err := r.M.Create(ctx, agentd.CreateRequest{Agent: s.Agent, Dir: dir, Model: s.Model, Mode: s.Mode, Direct: s.Direct,
+		AutoApprove: s.AutoApprove, Title: s.Title, Node: s.Device})
+	if err != nil {
+		return Node{}, err
+	}
+	_, err = r.H.Store().UpdateSession(meta.ID, func(x *store.Session) {
+		x.Kind, x.Agent, x.Dir = store.KindAgent, meta.Agent, meta.Dir
+		x.Team, x.Parent, x.Role, x.Name, x.Origin = teamID, parent, s.Role, s.Name, "workflow"
+		if x.Title == "" {
+			x.Title = s.Title
+		}
+		if x.Model == "" {
+			x.Model = s.Model
+		}
+	})
+	return Node{Session: meta.ID, Team: teamID}, err
+}
+
+func (r *HubRuntime) Delegate(ctx context.Context, from string, s NodeSpec) (Node, error) {
+	args, _ := json.Marshal(map[string]string{"task": s.Prompt, "agent": s.Agent, "model": s.Model, "name": s.Name, "role": s.Role, "device": s.Device})
+	res, err := r.H.Call(ctx, from, "delegate", args)
+	if err != nil {
+		return Node{}, err
+	}
+	var text strings.Builder
+	for _, c := range res.Content {
+		text.WriteString(c.Text)
+	}
+	if res.IsError {
+		return Node{}, errors.New(text.String())
+	}
+	var out struct {
+		Session string `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(text.String()), &out); err != nil || out.Session == "" {
+		return Node{}, fmt.Errorf("delegate: unexpected result %q", text.String())
+	}
+	row, _ := r.H.Store().Session(out.Session)
+	return Node{Session: out.Session, Team: row.Team}, nil
+}
+
+func ended(status string) bool {
+	switch status {
+	case agentd.StatusStopped, agentd.StatusExited, agentd.StatusError:
+		return true
+	}
+	return false
+}
+
+func (r *HubRuntime) Prompt(ctx context.Context, session, text string) error {
+	meta, err := r.M.Session(session)
+	if err != nil {
+		return err
+	}
+	if ended(meta.Status) {
+		if _, err := r.M.Resume(ctx, session); err != nil {
+			return fmt.Errorf("resume %s: %w", session, err)
+		}
+	}
+	return r.M.Prompt(ctx, session, agentd.PromptRequest{Text: text})
+}
+
+func (r *HubRuntime) WaitTurn(ctx context.Context, session, marker string) (Turn, error) {
+	r.mu.Lock()
+	since := r.since[session]
+	r.mu.Unlock()
+	found := false
+	var text strings.Builder
+	for {
+		ch, err := r.M.Events(ctx, session, since)
+		if err != nil {
+			return Turn{}, err
+		}
+		for e := range ch {
+			since = e.Seq
+			switch e.Kind {
+			case agentd.EventPrompt:
+				var p struct {
+					Text string `json:"text"`
+				}
+				_ = json.Unmarshal(e.Data, &p)
+				if strings.Contains(p.Text, marker) {
+					found = true
+					text.Reset()
+				}
+			case agentd.EventUpdate:
+				if found {
+					text.WriteString(chunkText(e.Data))
+				}
+			case agentd.EventTurnEnd:
+				if found {
+					var end map[string]string
+					_ = json.Unmarshal(e.Data, &end)
+					r.mu.Lock()
+					if e.Seq > r.since[session] {
+						r.since[session] = e.Seq
+					}
+					r.mu.Unlock()
+					return Turn{Text: text.String(), StopReason: end["stop_reason"], Error: end["error"]}, nil
+				}
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return Turn{}, err
+		}
+		// The stream closed: the session stopped, or this reader fell
+		// behind (then continue from the last event seen).
+		meta, err := r.M.Session(session)
+		if err != nil {
+			return Turn{}, err
+		}
+		if ended(meta.Status) {
+			return Turn{}, ErrSessionEnded
+		}
+	}
+}
+
+// chunkText is the agent's message text in a session/update event.
+func chunkText(data json.RawMessage) string {
+	var u struct {
+		Update struct {
+			SessionUpdate string `json:"sessionUpdate"`
+			Content       struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(data, &u) != nil || u.Update.SessionUpdate != "agent_message_chunk" || u.Update.Content.Type != "text" {
+		return ""
+	}
+	return u.Update.Content.Text
+}
+
+func (r *HubRuntime) WaitTeam(ctx context.Context, teamID string) (string, error) {
+	if t, err := r.H.Store().Team(teamID); err == nil && (t.Status == "done" || t.Status == "failed") {
+		return t.Status, nil
+	}
+	var since int64
+	for {
+		ch, err := r.H.TeamEvents(ctx, teamID, since)
+		if err != nil {
+			return "", err
+		}
+		for e := range ch {
+			since = e.Seq
+			if e.Kind != "team" {
+				continue
+			}
+			var d struct {
+				Status string `json:"status"`
+			}
+			_ = json.Unmarshal(e.Data, &d)
+			if d.Status == "done" || d.Status == "failed" {
+				return d.Status, nil
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
+}
+
+func (r *HubRuntime) Report(session string) (string, string) {
+	x, err := r.H.Store().Session(session)
+	if err != nil {
+		return "", ""
+	}
+	return x.ReportStatus, x.ReportSummary
+}
+
+func (r *HubRuntime) ClearReport(session string) {
+	_, _ = r.H.Store().UpdateSession(session, func(x *store.Session) { x.ReportStatus, x.ReportSummary = "", "" })
+}
+
+func (r *HubRuntime) Cost(sessions []string) float64 {
+	var c float64
+	for _, s := range sessions {
+		c += CostUSD(r.H.Store().GetUsage(s).Cost)
+	}
+	return c
+}
+
+func (r *HubRuntime) Dir(session string) string {
+	meta, err := r.M.Session(session)
+	if err != nil {
+		return ""
+	}
+	return meta.Dir
+}
+
+func (r *HubRuntime) Cancel(ctx context.Context, session string) { _ = r.M.Cancel(ctx, session) }
+
+func (r *HubRuntime) Stop(ctx context.Context, session string) {
+	if meta, err := r.M.Session(session); err == nil && !ended(meta.Status) {
+		_ = r.M.Stop(ctx, session)
+	}
+}
+
+func (r *HubRuntime) Tag(teamID string, tag Tag, lead string) {
+	if teamID == "" {
+		return
+	}
+	_, _ = r.H.Store().UpdateTeam(teamID, func(t *store.Team) {
+		set := map[string]any{}
+		_ = json.Unmarshal(t.Settings, &set)
+		if set == nil {
+			set = map[string]any{}
+		}
+		set["workflow"] = tag
+		t.Settings, _ = json.Marshal(set)
+		if lead != "" {
+			t.Lead = lead
+		}
+	})
+}
+
+// CostUSD reads an ACP usage cost: a number, or {amount, currency} (only
+// USD amounts count).
+func CostUSD(raw json.RawMessage) float64 {
+	if len(raw) == 0 {
+		return 0
+	}
+	var n float64
+	if json.Unmarshal(raw, &n) == nil {
+		return n
+	}
+	var c struct {
+		Amount   float64 `json:"amount"`
+		Currency string  `json:"currency"`
+	}
+	if json.Unmarshal(raw, &c) == nil && (c.Currency == "" || strings.EqualFold(c.Currency, "USD")) {
+		return c.Amount
+	}
+	return 0
+}

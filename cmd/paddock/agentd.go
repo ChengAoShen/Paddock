@@ -55,13 +55,20 @@ func manager(cfg *config.Config, log *slog.Logger) *agentd.Manager {
 // teams, conversation operations) attached. apiURL is where its API is
 // served ("" when only in-process: the team layer serves one itself).
 func teamManager(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.Manager, func()) {
+	m, _, closeAll := teamHub(cfg, log, apiURL)
+	return m, closeAll
+}
+
+// teamHub is teamManager that also returns the team layer (nil when it
+// could not start).
+func teamHub(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.Manager, *team.Hub, func()) {
 	m := manager(cfg, log)
 	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: apiURL, Gateway: "http://" + cfg.Listen, Log: log})
 	if err != nil {
 		log.Warn("team layer unavailable", "err", err)
-		return m, m.Close
+		return m, nil, m.Close
 	}
-	return m, func() { m.Close(); h.Close() }
+	return m, h, func() { m.Close(); h.Close() }
 }
 
 func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
@@ -80,10 +87,11 @@ func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
 		runNodeAgentd(log, *listen, *gwListen)
 		return
 	}
-	m, closeAll := teamManager(cfg, log, "http://"+*listen)
+	m, h, closeAll := teamHub(cfg, log, "http://"+*listen)
 	stopNodes := startNodeHub(cfg, log, m, *nodesListen)
+	stopWorkflows := startWorkflows(cfg, log, m, h)
 	closeTeam := closeAll
-	closeAll = func() { stopNodes(); closeTeam() }
+	closeAll = func() { stopWorkflows(); stopNodes(); closeTeam() }
 	for _, a := range m.Agents() {
 		log.Info("agent", "id", a.ID, "command", a.Command, "installed", a.Installed)
 	}

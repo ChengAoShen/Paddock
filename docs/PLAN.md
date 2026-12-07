@@ -443,3 +443,50 @@ CLI：`paddock team start --lead claude --lead-model haiku --worker codex "任�
 
 CLI：`paddock node add ssh <host> [--name N] [--trust FP] [--yes]`、`paddock node invite [名字]`、`paddock node join <hub[:3537]> <code> [--name N] [--detach]`、`paddock node list [--json]`、`paddock node status <名字>`、`paddock node remove <名字> [--stop]`、`paddock node logs <名字> [-n 200]`、`paddock node reconnect <名字>`；`paddock agentd [--nodes-listen ADDR] [--node --gateway-listen ADDR] [--detach]`。环境变量 `PADDOCK_NODE_PORT`（节点 API 端口，默认 3546）、`PADDOCK_NODE_GATEWAY_PORT`（默认 3535）。
 
+
+---
+
+## 11. 工作流引擎（`internal/workflow`）
+
+CONCEPTS.md 2.2 的工作流表全部实现：每次启动工作流就在项目的森林里种一棵树（存储里的一个团队），引擎记录这次运行（run）和它的每一步（轮次 / 评审轮 / 阶段 / 事件）。agentd 只用了已有的扩展点：`Manager.AddRoutes` 加路由，团队层的 `CreateTeam` / `Fork` / `delegate` 长节点。引擎自己的状态在 `$PADDOCK_HOME/workflows.db`（独立的 SQLite，WAL，单连接，自带迁移，不动 `internal/store` 的迁移序号；运行按 id 指向存储里的团队和会话）。
+
+| 部分 | 状态 | 说明 |
+|---|---|---|
+| 内置工作流 | ✅ | `single` / `lead_workers` / `versions` 直接交给团队模板（`team.CreateTeam`），主控 `report(done/failed)` 时运行结束；`loop`、`review`、`pipeline`、`watch` 见下。`GET /v1/workflows` 列出内置项和保存的模板 |
+| 循环直到完成 `loop` | ✅ | 每轮一个子节点：第 1 轮是新树（单 Agent 团队），之后每轮从上一轮的最新检查点 Fork（文件 + 对话，`Parent` = 上一轮），新节点成为团队主控（它的汇报直接给人），上一轮的进程停掉。停止条件：`command`（shell 退出 0，在该轮的 worktree 里跑）、`tests`（同上，不给命令时按 go.mod / Cargo.toml / package.json / pyproject / Makefile 推断）、`judge`（经网关 `127.0.0.1:3535/v1/messages` 问裁判模型 DONE / CONTINUE，模型取 `stop.model` → `PADDOCK_JUDGE_MODEL` → 网关模型列表里挑）、`report`（Agent 自己 `report(status=done)`）。没满足时把原因（命令输出末尾 / 裁判理由）交给下一轮。默认最多 10 轮 |
+| 实现 + 评审 `review` | ✅ | 作者节点是树根，一直是同一个会话；评审节点挂在作者下面、共用作者的 worktree（不另开），必须是另一个厂商的 Agent（`same_vendor` 才允许同一个）。作者写一轮 → 评审回复，最后一行 `VERDICT: APPROVE` / `VERDICT: CHANGES`（没有时看它的 report：done = 通过）→ 打回就把评审意见作为下一轮的提示交给作者。`max_rounds` 默认 5 |
+| 流水线 `pipeline` | ✅ | 有序的阶段，每段自己的 Agent / 模型 / 模式和提示；下一段从上一段的检查点 Fork（文件 + 对话作为上下文，`{{previous}}` 是上一段的结果），即自动交接；某段 `report(failed)` 时整条失败。内置模板：规划 → 实现 → 测试 → 评审 |
+| 盯守 `watch` | ✅ | 根节点是一个长期的盯守 Agent；引擎盯着来源，有事件就以根节点的身份 `delegate` 出一个帮手 Agent（自己的 worktree），等它这一轮结束再继续。来源：`pr`（GitHub PR：检查失败、有人 request changes → 帮手；合并 / 关闭 → 结束）、`ci`（某个 ref 的检查：失败 → 帮手；全部成功 → 结束）、`deploy`（定期跑一个命令：退出 0 或输出匹配 `until` → 结束；失败输出 → 帮手）。同一个事件只处理一次；间隔默认 60 秒（最少 30 秒，服从 GitHub 的 `X-Poll-Interval`），请求带 ETag，没变化时 304 不占额度 |
+| 自定义模板 | ✅ | 任何类型的工作流都能存成模板（成员组合、各段 Agent、停止条件、上限……），CRUD；内置项不能覆盖。提示模板变量：`{{goal}}`、`{{iteration}}`、`{{round}}`、`{{previous}}`、`{{feedback}}`、`{{stage}}`、`{{event}}`、`{{event.<字段>}}`、`{{scheduled_for}}` 和启动时给的 `vars`（目标本身也可以用这些变量） |
+| 上限与审批 | ✅ | `limits: {max_iterations, max_duration, max_cost}`：每步开始前检查轮数 / 花费 / 时长；时长到了还会取消当前这一轮。超出时运行变成 `waiting`，生成一张审批项（`type: workflow_limit`，写明哪个上限、用了多少），出现在 `GET /v1/workflows/approvals` 和事件流里，并可经 `ApprovalSink` 镜像进 agentd 的审批队列（agentd 的审批 API 还不接受外部条目，接上后在 cmd 里装一个 sink 即可）。回答 `continue` 把该上限再加一份（或 `add_iterations` / `add_duration` / `add_cost`）并继续，`stop` 结束。花费是这次运行所有会话的用量（ACP `usage_update` 的 cost，存储里的 per-session usage）；网关目前没有按会话的用量接口，有了以后换成它 |
+| 暂停 / 继续 / 停止 | ✅ | 暂停：当前这一步做完后停（`now: true` 立即取消当前轮）；继续：从记录的步骤接着跑（等待中的轮按提示里的标记 `[Paddock workflow <run> · <步骤>]` 在事件流里找到它的结束）；停止：取消当前轮并停掉这次运行的所有会话。agentd 退出时正在跑的运行记为暂停，下次启动自动继续；中途被打断的那一轮会被提示"接着做" |
+| 定时 | ✅ | cron 五段式（`*`、范围、步长、列表、月份 / 星期名，`@daily` 等，`CRON_TZ=` 前缀）+ 时区（IANA）。夏令时：固定钟点的任务在跳过的那一小时里，在跳过结束时跑一次；回拨时固定钟点只跑一次，小时为 `*` 的按真实时间每小时都跑。整个调度只有一个计时器，定在最早的下次运行；没有轮询。机器睡眠时单调时钟停走，所以计时器最长 15 分钟（`MaxTimer`）醒一次核对墙上时钟。错过的运行（睡眠、agentd 没开）：`missed: skip`（默认，跳过）/ `once`（补跑一次）/ `all`（每次都补，最多 5 次）。`overlap: skip`（默认）上一次还没结束就不启动新的。每次运行是一棵新树，团队设置里带 `workflow.schedule`，看板把它们归到这张定时卡片下 |
+| 事件触发 | ✅ | `git`：fsnotify 盯住仓库公共 git 目录里该分支的松散 ref 所在目录和 `packed-refs`（任何 worktree 里的提交、收到的 push、fetch 下来的远程分支 `refs/remotes/...` 都能看到），去抖 300ms，事件带新旧提交和 `git log`；agentd 没开期间的新提交在启动时补发。`files`：fsnotify 递归（跳过 `.git`、`.paddock`、`node_modules`、`vendor`、隐藏目录；新目录自动加入；最多 4096 个目录），glob 过滤（`**` 跨目录），去抖默认 2 秒，一阵改动只触发一次。`github`：`pr_opened`、`ci_failed`，用户已有的登录（`GH_TOKEN` / `GITHUB_TOKEN` / `gh auth token`），因为 Hub 没有公网 webhook，只能低频轮询：默认 5 分钟、最少 1 分钟，ETag 条件请求（304 不计额度），出错指数退避到 30 分钟；第一次只记基线不触发。`webhook`：`POST /v1/hooks/{id}`，只接受回环（同 agentd 其他接口），需要触发器的 token（`Authorization: Bearer`、`X-Paddock-Token` 或 `?token=`）；以后经中继转发 GitHub webhook 就可以停掉轮询。所有触发器都有 `overlap`（默认 skip）和 `cooldown` |
+| 看板 | ✅ | 每棵工作流树的团队设置里有 `workflow: {run, kind, badges, schedule, trigger, iteration, status}`（`TeamStatus` 原样带出）；标记：🔁 循环 / 评审循环，⏰ 定时，⚡ 触发，👁 盯守。`GET /v1/workflows/board`：最近的运行（每步状态和结论）、定时卡片（下次运行时间、上次结果）、触发器、待审批、全局下次运行时间；`GET /v1/workflows/events` 实时推送 |
+| 资源 | ✅ | 空闲时没有 goroutine 在转：调度一个计时器，git / 文件触发器阻塞在 fsnotify，GitHub 轮询和盯守用计时器睡眠；数据库只在状态变化时写；事件流在内存里只留最近 512 条 |
+| 测试 | ✅ | 真 agentd + 团队层 + 假 ACP Agent（两个"厂商"）：循环按命令条件停、到上限 → 审批 → 继续、按 report 停、按裁判（假网关）停；评审循环收敛和封顶；流水线交接（每段换 Agent，文件一路带下去）；single / versions 模板。假运行时 + 假时钟：cron 下次运行（含纽约 / 伦敦夏令时两个方向）、单计时器、补跑 vs 跳过、重启后补跑、花费 / 时长上限、暂停 / 继续 / 重启续跑、fsnotify 文件触发去抖、git 触发（含另一个 worktree 的提交）、webhook token、GitHub 触发（ETag / 304）、PR 盯守到合并。调度、上限、触发器、盯守和带真实 Agent 的流水线测试都检查全部停止后 goroutine 回到基线；`go test -race -count=3` |
+| 待做 | ⬜ | 审批项进 agentd 的统一审批队列（等它提供外部条目接口）；网关按会话的花费；GitHub webhook 经中继推送（替代轮询）；盯守帮手并行处理多个事件；post-receive / post-commit 钩子安装器（现在只用 fsnotify）；App 端的工作流页面 |
+
+### 工作流 API（同一个 agentd，`127.0.0.1:3536`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET / POST | `/v1/workflows` | 内置 + 保存的工作流 / 保存模板（Definition） |
+| GET / PUT / DELETE | `/v1/workflows/{id}` | 一个工作流 / 改模板 / 删模板 |
+| POST | `/v1/workflows/{id}/start` · `/v1/workflows/start` | StartRequest `{workflow, definition（覆盖设置）, project, dir, goal, title, vars, limits}` → Run |
+| GET | `/v1/workflows/runs?workflow=&schedule=&trigger=&status=&team=&project=&limit=` | 运行历史（新的在前） |
+| GET | `/v1/workflows/runs/{id}` | Run `{id, workflow, kind, name, badges, project, dir, goal, status: running/paused/waiting/done/failed/stopped, reason, team, root, schedule, trigger, event, limits, iteration, steps:[{n, kind: iteration/author/review/stage/event/lead, name, session, agent, model, status, verdict, summary, cost, started, ended}], cost, elapsed, approval}` |
+| POST | `/v1/workflows/runs/{id}/pause` · `/resume` · `/stop` | `pause {now?}` |
+| GET | `/v1/workflows/approvals` | 待审批的上限项 `{id, type: workflow_limit, run, run_name, kind, team, project, limit, used, max, message, options}` |
+| POST | `/v1/workflows/approvals/{id}/answer` | `{decision: continue/stop, add_iterations?, add_duration?, add_cost?}` → Run |
+| GET | `/v1/workflows/board` | `{runs:[{run, team, kind, badges, name, status, iteration, limit, cost, steps, schedule, trigger, approval}], schedules, triggers, approvals, next_run}` |
+| GET | `/v1/workflows/events?since=N` | SSE：`{seq, time, kind, data}`；kind：`run`、`step`、`approval`、`resolved`、`schedule`、`trigger`、`workflow`、`deleted` |
+| GET / POST | `/v1/schedules` | Schedule `{id, name, workflow, definition, project, dir, goal, vars, limits, cron, tz, missed: skip/once/all, overlap, paused, next_run, last_run, last_run_id, runs, skipped}` |
+| GET / PUT / DELETE | `/v1/schedules/{id}` | |
+| POST | `/v1/schedules/{id}/run` · `/pause` · `/resume` | 立即运行（不改时间表）/ 停用 / 启用 |
+| GET / POST | `/v1/triggers` | Trigger `{id, name, kind: git/github/files/webhook, workflow, definition, project, dir, goal, vars, limits, branch, repo, events, interval, watch, patterns, debounce, token, overlap, cooldown, paused, last_fired, last_run_id, fired, last_error}` |
+| GET / PUT / DELETE | `/v1/triggers/{id}` | |
+| POST | `/v1/triggers/{id}/fire` · `/pause` · `/resume` | 手动触发（body 是事件）/ 停用 / 启用 |
+| POST | `/v1/hooks/{id}` | Webhook：token 见上；body（JSON 或文本）和 `X-GitHub-Event` 等头放进事件 |
+
+CLI：`paddock workflow list | start [--agent A --model M --reviewer B[:M] --until tests|command|judge|report --cmd C --stage name=agent[:model]=prompt --max-iterations N --max-cost USD --max-time 2h --project P --dir D --yes] WORKFLOW "目标" | runs | show RUN | stop|pause|resume RUN | continue|end APPROVAL`；`paddock schedule add --cron "0 9 * * 1-5" [--tz Zone] [--missed skip|once|all] WORKFLOW "目标" | list | rm ID | run ID`；`paddock trigger add --kind git|github|files|webhook [--branch B --repo o/r --events pr_opened,ci_failed --patterns 'src/**/*.go' --debounce 2s --interval 5m] WORKFLOW "目标" | list | rm ID`。
