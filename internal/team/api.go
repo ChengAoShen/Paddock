@@ -40,6 +40,7 @@ import (
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
 func (h *Hub) Routes(mux *http.ServeMux) {
 	h.checkoutRoutes(mux)
+	h.recordRoutes(mux) // records.go: /v1/conversations
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Projects()
 		reply(w, v, err)
@@ -81,7 +82,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/teams/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
 		v, err := h.db.TeamMessages(r.PathValue("id"), since)
-		reply(w, v, err)
+		reply(w, h.messageViews(v), err)
 	})
 	mux.HandleFunc("POST /v1/teams/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

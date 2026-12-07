@@ -90,6 +90,9 @@ type Hub struct {
 	url      string
 	ln       net.Listener
 
+	// machinesFn lists the machines agents run on (SetMachines).
+	machinesFn func() []Machine
+
 	// Background work (name generation) runs under ctx and is waited for
 	// on Close; nameMu serializes renames so names stay unique.
 	ctx    context.Context

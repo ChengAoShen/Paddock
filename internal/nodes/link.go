@@ -29,6 +29,7 @@ type node struct {
 	info      *Info
 	outdated  bool
 	lastSeen  time.Time
+	latency   time.Duration // last round trip over the connection
 	client    *ssh.Client
 	remote    *agentd.Remote
 	metas     map[string]agentd.Meta     // namespaced id -> meta
@@ -104,6 +105,9 @@ func (n *node) status() Status {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	st := Status{Record: n.rec, Status: n.state, Error: n.err, Outdated: n.outdated, LastSeen: n.lastSeen}
+	if n.state == StatusOnline && n.latency > 0 {
+		st.LatencyMS = float64(n.latency.Microseconds()) / 1000
+	}
 	if n.info != nil {
 		i := *n.info
 		st.Info = &i
@@ -202,19 +206,20 @@ func (n *node) attach(client *ssh.Client, up net.Listener) {
 	n.mu.Lock()
 	n.guardSent = "" // a (re)started node may have lost it
 	n.mu.Unlock()
+	n.ping(client)
 	n.refresh(ctx, r, true)
 	if ready != nil {
 		close(ready)
 	}
 	go n.keepalive(ctx, client)
-	go n.poll(ctx, r)
+	go n.poll(ctx, r, client)
 
 	_ = client.Wait()
 	cancel()
 	n.mu.Lock()
 	if n.client == client {
 		n.client, n.remote = nil, nil
-		n.state = StatusOffline
+		n.state, n.latency = StatusOffline, 0
 		if n.info != nil {
 			n.info.Uplink = false
 		}
@@ -249,8 +254,27 @@ func (n *node) keepalive(ctx context.Context, c *ssh.Client) {
 	}
 }
 
-// poll refreshes the node's info, sessions and approvals.
-func (n *node) poll(ctx context.Context, r *agentd.Remote) {
+// ping measures the connection's round trip (the board shows it).
+func (n *node) ping(c *ssh.Client) {
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() { _, _, err := c.SendRequest("keepalive@openssh.com", true, nil); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			d := max(time.Since(start), time.Microsecond)
+			n.mu.Lock()
+			if n.client == c {
+				n.latency = d
+			}
+			n.mu.Unlock()
+		}
+	case <-time.After(10 * time.Second):
+	}
+}
+
+// poll refreshes the node's info, sessions, approvals and latency.
+func (n *node) poll(ctx context.Context, r *agentd.Remote, c *ssh.Client) {
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
 	for {
@@ -268,6 +292,7 @@ func (n *node) poll(ctx context.Context, r *agentd.Remote) {
 			n.info, n.lastSeen = &info, time.Now().UTC()
 			n.mu.Unlock()
 		}
+		n.ping(c)
 		n.refresh(ctx, r, false)
 	}
 }

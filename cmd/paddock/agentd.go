@@ -88,7 +88,7 @@ func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
 		return
 	}
 	m, h, closeAll := teamHub(cfg, log, "http://"+*listen)
-	stopNodes := startNodeHub(cfg, log, m, *nodesListen)
+	stopNodes := startNodeHub(cfg, log, m, h, *nodesListen)
 	stopWorkflows := startWorkflows(cfg, log, m, h)
 	closeTeam := closeAll
 	closeAll = func() { stopWorkflows(); stopNodes(); closeTeam() }

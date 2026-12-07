@@ -146,3 +146,86 @@ func loadAvg() float64 {
 }
 
 var errNoUplink = errors.New("not connected to the Hub")
+
+var (
+	memMu   sync.Mutex
+	memAt   time.Time
+	memUsed float64
+	memTot  uint64
+)
+
+// memory is the fraction of physical memory in use and the total in
+// bytes (0, 0 where unknown); cached for a few seconds.
+func memory() (used float64, total uint64) {
+	memMu.Lock()
+	defer memMu.Unlock()
+	if time.Since(memAt) < 5*time.Second {
+		return memUsed, memTot
+	}
+	memAt = time.Now()
+	memUsed, memTot = readMemory()
+	return memUsed, memTot
+}
+
+func readMemory() (float64, uint64) {
+	switch runtime.GOOS {
+	case "linux":
+		b, err := os.ReadFile("/proc/meminfo")
+		if err != nil {
+			return 0, 0
+		}
+		kv := map[string]uint64{}
+		for _, line := range strings.Split(string(b), "\n") {
+			k, v, ok := strings.Cut(line, ":")
+			if !ok {
+				continue
+			}
+			f := strings.Fields(v)
+			if len(f) > 0 {
+				n, _ := strconv.ParseUint(f[0], 10, 64)
+				kv[k] = n * 1024
+			}
+		}
+		total, avail := kv["MemTotal"], kv["MemAvailable"]
+		if total == 0 || avail > total {
+			return 0, total
+		}
+		return float64(total-avail) / float64(total), total
+	case "darwin":
+		out, err := exec.Command("sysctl", "-n", "hw.memsize").Output()
+		if err != nil {
+			return 0, 0
+		}
+		total, _ := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
+		vm, err := exec.Command("vm_stat").Output()
+		if err != nil || total == 0 {
+			return 0, total
+		}
+		page := uint64(4096)
+		var free uint64
+		for _, line := range strings.Split(string(vm), "\n") {
+			if _, after, ok := strings.Cut(line, "page size of "); ok {
+				if f := strings.Fields(after); len(f) > 0 {
+					if n, err := strconv.ParseUint(f[0], 10, 64); err == nil {
+						page = n
+					}
+				}
+				continue
+			}
+			k, v, ok := strings.Cut(line, ":")
+			if !ok {
+				continue
+			}
+			switch strings.TrimSpace(k) {
+			case "Pages free", "Pages inactive", "Pages speculative", "Pages purgeable":
+				n, _ := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(v), "."), 10, 64)
+				free += n
+			}
+		}
+		if free*page > total {
+			return 0, total
+		}
+		return float64(total-free*page) / float64(total), total
+	}
+	return 0, 0
+}

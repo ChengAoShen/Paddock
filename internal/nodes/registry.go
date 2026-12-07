@@ -65,7 +65,11 @@ type Info struct {
 	Version  string  `json:"version"` // agentd build: first 12 hex of its binary's SHA-256
 	PID      int     `json:"pid,omitempty"`
 	CPUs     int     `json:"cpus"`
-	Load     float64 `json:"load"`     // 1-minute load average (0 where unknown)
+	Load     float64 `json:"load"` // 1-minute load average (0 where unknown)
+	// MemUsed is the fraction of physical memory in use, MemTotal its
+	// size in bytes (0 where unknown).
+	MemUsed  float64 `json:"mem_used,omitempty"`
+	MemTotal uint64  `json:"mem_total,omitempty"`
 	Sessions int     `json:"sessions"` // live sessions
 	// Gateway is where the node's agents reach the Hub's gateway (and the
 	// team bus): the node's own loopback address.
@@ -92,6 +96,9 @@ type Status struct {
 	Info     *Info     `json:"info,omitempty"`
 	Outdated bool      `json:"outdated,omitempty"` // runs another agentd build (kept while sessions run)
 	LastSeen time.Time `json:"last_seen,omitzero"`
+	// LatencyMS is the last round trip over the node's connection
+	// (measured every few seconds while online).
+	LatencyMS float64 `json:"latency_ms,omitempty"`
 }
 
 // registry is nodes.json in the Hub's home.

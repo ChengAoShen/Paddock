@@ -166,8 +166,9 @@ func (n *Node) Info() Info {
 	agents := mergeAgents(n.m.Agents(), n.agents)
 	up := n.sconn != nil || n.uplink != ""
 	n.mu.Unlock()
+	mem, memTotal := memory()
 	return Info{Hostname: host, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: SelfVersion(), PID: os.Getpid(),
-		CPUs: runtime.NumCPU(), Load: loadAvg(), Sessions: live, Gateway: n.gateway, Agents: agents, Uplink: up}
+		CPUs: runtime.NumCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: n.gateway, Agents: agents, Uplink: up}
 }
 
 // detectAgents runs agentcfg's detection (versions) once in the background.

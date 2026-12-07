@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"paddock/internal/agentd"
+	"paddock/internal/team"
 )
 
 // Default ports on a node (its loopback).
@@ -287,8 +288,9 @@ func (h *Hub) localInfo() Info {
 			}
 		}
 	}
+	mem, memTotal := memory()
 	return Info{Hostname: host, OS: runtimeGOOS, Arch: runtimeGOARCH, Version: SelfVersion(), PID: os.Getpid(),
-		CPUs: numCPU(), Load: loadAvg(), Sessions: live, Gateway: h.opts.Gateway, Agents: mergeAgents(h.m.Agents(), nil), Uplink: true}
+		CPUs: numCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: h.opts.Gateway, Agents: mergeAgents(h.m.Agents(), nil), Uplink: true}
 }
 
 func liveStatus(s string) bool {
@@ -612,4 +614,19 @@ func newID() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
+}
+
+// Machines lists the Hub and its nodes for the board (team.Hub's
+// SetMachines).
+func (h *Hub) Machines() []team.Machine {
+	var out []team.Machine
+	for _, st := range h.Statuses() {
+		m := team.Machine{Name: st.Name, Kind: st.Kind, Online: st.Status == StatusOnline, Status: st.Status, Error: st.Error,
+			LastSeen: st.LastSeen, LatencyMS: st.LatencyMS, This: st.Kind == KindHub}
+		if i := st.Info; i != nil {
+			m.Hostname, m.OS, m.Arch, m.CPUs, m.Load, m.MemUsed, m.MemTotal, m.Sessions = i.Hostname, i.OS, i.Arch, i.CPUs, i.Load, i.MemUsed, i.MemTotal, i.Sessions
+		}
+		out = append(out, m)
+	}
+	return out
 }

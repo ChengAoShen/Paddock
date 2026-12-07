@@ -34,6 +34,7 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/nodes"
+	"paddock/internal/team"
 )
 
 func init() {
@@ -41,8 +42,9 @@ func init() {
 }
 
 // startNodeHub makes this agentd the Hub of its nodes; it returns the
-// function that disconnects them.
-func startNodeHub(cfg *config.Config, log *slog.Logger, m *agentd.Manager, listen string) func() {
+// function that disconnects them. The team layer (when there is one)
+// gets the machines for the board.
+func startNodeHub(cfg *config.Config, log *slog.Logger, m *agentd.Manager, th *team.Hub, listen string) func() {
 	opts := nodes.HubOptions{Home: config.Home(), Gateway: "http://" + cfg.Listen, Log: log}
 	if p, err := strconv.Atoi(os.Getenv("PADDOCK_NODE_PORT")); err == nil {
 		opts.NodePort = p
@@ -54,6 +56,9 @@ func startNodeHub(cfg *config.Config, log *slog.Logger, m *agentd.Manager, liste
 	if err != nil {
 		log.Warn("nodes unavailable", "err", err)
 		return func() {}
+	}
+	if th != nil {
+		th.SetMachines(h.Machines)
 	}
 	if listen != "" {
 		ln, err := h.ListenNodes(listen)

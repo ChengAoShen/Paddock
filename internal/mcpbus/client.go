@@ -31,7 +31,7 @@ func Main() error {
 		return fmt.Errorf("mcpbus: %s and %s must be set", EnvURL, EnvSession)
 	}
 	hc := &http.Client{} // calls may block (wait_for_message); the caller's context bounds them
-	call := func(ctx context.Context, tool string, args json.RawMessage) (Result, error) {
+	post := func(ctx context.Context, tool string, args json.RawMessage) (Result, error) {
 		body, _ := json.Marshal(map[string]any{"tool": tool, "arguments": args})
 		req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(base, "/")+"/v1/bus/call", bytes.NewReader(body))
 		if err != nil {
@@ -60,6 +60,12 @@ func Main() error {
 			return Result{}, err
 		}
 		return r, nil
+	}
+	call := func(ctx context.Context, tool string, args json.RawMessage) (Result, error) {
+		if tool != "wait_for_message" {
+			return post(ctx, tool, args)
+		}
+		return waitRetrying(ctx, args, post)
 	}
 	return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", Tools(), call)
 }
@@ -202,4 +208,37 @@ func (r Result) Joined() string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// waitRetrying runs wait_for_message, calling again for the rest of its
+// timeout when the connection to agentd breaks: on a node that lost its
+// link to the Hub, the node holds new connections until the Hub is back,
+// and the Hub leaves messages unread when the waiting caller is gone. So
+// the wait carries on across a reconnection instead of failing.
+func waitRetrying(ctx context.Context, args json.RawMessage, post func(context.Context, string, json.RawMessage) (Result, error)) (Result, error) {
+	var a map[string]any
+	if json.Unmarshal(args, &a) != nil || a == nil {
+		a = map[string]any{}
+	}
+	secs, _ := a["timeout_seconds"].(float64)
+	if secs <= 0 {
+		secs = 50
+	}
+	deadline := time.Now().Add(time.Duration(min(secs, 600)) * time.Second)
+	r, err := post(ctx, "wait_for_message", args)
+	for err != nil && ctx.Err() == nil {
+		left := time.Until(deadline)
+		if left < time.Second {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return r, err
+		case <-time.After(time.Second):
+		}
+		a["timeout_seconds"] = max(int((left - time.Second).Seconds()), 1)
+		b, _ := json.Marshal(a)
+		r, err = post(ctx, "wait_for_message", b)
+	}
+	return r, err
 }

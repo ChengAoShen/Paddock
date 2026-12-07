@@ -382,9 +382,9 @@ Plan = `{dry_run, mcp:[{name, action, reason, server, current, from, runs, binar
 | GET | `/v1/checkouts?project=` · `/v1/projects/{id}/checkouts` | 项目在各设备上的检出 `[{project, device（local 为 Hub）, path, remote, source: session/manual/clone, updated}]`。会话一跑就自动记录（按主检出和远程仓库归到同一项目） |
 | PUT / DELETE | `/v1/projects/{id}/checkouts/{device}` | `{path?, remote?, clone?}`：手动登记；`clone: true` 或不给 path 时在该设备上克隆项目的远程仓库 / 删除登记 |
 | GET / POST | `/v1/teams` | 团队列表（每项是 TeamStatus）/ 新建：`{title, description, dir, template: single/lead_workers/versions, lead:{agent, model, mode, name}, workers:[{agent, model, name, role}], worktree, gateway, auto_approve}` → TeamStatus |
-| GET | `/v1/teams/{id}` | TeamStatus：团队字段 + `task_info`、`state`（working / waiting / attention / done / idle）、`members:[会话行 + live_status, approvals, usage, subagents]`、`messages`、`unread_for_you`、`deliverables`、`approvals` |
+| GET | `/v1/teams/{id}` | TeamStatus：团队字段 + `task_info`、`state`（working / waiting / attention / done / idle）、`members:[会话行 + live_status, approvals, usage, subagents, machine, offline]`、`messages`、`unread_for_you`、`deliverables`、`approvals`、`machines`（见第 10 节“看板上的机器”） |
 | GET | `/v1/teams/{id}/tree` | `[Node]`：主控 → 工作 Agent → 子 Agent；Node = `{session, kind: agent/subagent, role, name, agent, model, status, title, branch, origin, report, summary, children}` |
-| GET / POST | `/v1/teams/{id}/messages` | 总线消息（`?since=<id>`）/ 人发消息：`{to（名字 / 角色 / 会话 / "*"，默认主控）, text, attachments:[hash]}` |
+| GET / POST | `/v1/teams/{id}/messages` | 总线消息（`?since=<id>`，每项另有 `from_device, to_device, cross_machine`）/ 人发消息：`{to（名字 / 角色 / 会话 / "*"，默认主控）, text, attachments:[hash]}` |
 | GET | `/v1/teams/{id}/events?since=N` | SSE：`id: <seq>`、`data: TeamEvent {seq, team, time, kind, data}`；kind：`team`、`member`、`message`、`report`、`status`、`waiting`、`subagent`、`renamed`、`deliverable`、`split`、`handoff`、`rewind`、`merge` |
 | POST | `/v1/teams/{id}/delegate` | 以主控的身份派活：`{task, to?, agent?, model?, device?, dir?, name?, role?}`（这里的 `name` 算人起的名字，`name_source: user`） |
 | PATCH | `/v1/sessions/{id}` | 人给 Agent 改名：`{name}` → 会话（重名自动加“·2”；空名 400）；发团队事件 `renamed` |
@@ -426,14 +426,14 @@ CLI：`paddock team start --lead claude --lead-model haiku --worker codex "任�
 | 终端 | ✅ | 节点会话的终端、终端模式切换经 Hub 代理（Hub 上的 WebSocket 接到节点 agentd 的 WebSocket）；远程设备经 `term` 流服务（见 DISTRIBUTED.md 10.4） |
 | 断线 | ✅ | 节点和 Hub 断开时：会话照常跑，事件在节点的 `events.jsonl` 里，重连后 Hub 从最后一个序号补齐；Hub 显示节点离线、会话 `offline: true`，对它的操作返回"节点离线"；Agent 的模型请求在节点上**暂停等待**（默认最多 15 分钟）重连后继续。SSH 每 15 秒 keepalive |
 | 托管模式 | 📝 | 文档化、未实现：节点断开期间临时下发一组受限 Key，让 Agent 直接请求厂商（见 DISTRIBUTED.md 第 3 节） |
-| 测试 | ✅ | 进程内 SSH 测试服务端（`internal/nodes/sshtest`：exec、direct-tcpip、tcpip-forward）+ 进程内节点：未知主机 / 信任 / 主机密钥变更、ssh_config 解析、会话放到节点、Hub 上审批、网关和总线经隧道、交付物经 Hub 取回、断线（离线状态、节点缓存、模型请求暂停、重连补发）、`delegate(device=…)`、连入节点配对（错码、一次性、证书不符被拒）。端到端（`TestE2E`）：真实的 Hub `paddock agentd` 进程经 SSH 部署并启动第二个真实的 `paddock agentd --node`（独立 HOME / 端口），在上面跑假 ACP Agent、在 Hub 上审批、验证网关反向隧道和节点上真实的 `paddock mcp-bus`。`PADDOCK_DOCKER=1` 时再测 Linux 容器节点（交叉编译 + 上传 + 会话） |
+| 测试 | ✅ | 进程内 SSH 测试服务端（`internal/nodes/sshtest`：exec、direct-tcpip、tcpip-forward）+ 进程内节点：未知主机 / 信任 / 主机密钥变更、ssh_config 解析、会话放到节点、Hub 上审批、网关和总线经隧道、交付物经 Hub 取回、断线（离线状态、节点缓存、模型请求暂停、重连补发）、`delegate(device=…)`、连入节点配对（错码、一次性、证书不符被拒）。端到端（`TestE2E`）：真实的 Hub `paddock agentd` 进程经 SSH 部署并启动第二个真实的 `paddock agentd --node`（独立 HOME / 端口），在上面跑假 ACP Agent、在 Hub 上审批、验证网关反向隧道和节点上真实的 `paddock mcp-bus`。`PADDOCK_DOCKER=1` 时再测 Linux 容器节点（交叉编译 + 上传 + 会话）。跨机器团队（`TestCrossMachineTeam`）：Docker 可用时 Hub 是真实的 `paddock agentd` 进程、节点是 Linux 容器（否则用进程内 SSH 节点）；本机主控用 `delegate(device=节点)` 把实验 Agent 放到服务器上、再派两个本机工作 Agent，服务器和本机互发消息（`send_message` / `wait_for_message`）、`list_teammates` 的 device、`share` / `report` / 交付物回到主控、节点上的审批在 Hub 上回答；回合中途和空闲时各断一次连接：看板显示离线、消息排队、重连后恰好送达一次；看板的机器和跨机器连线字段 |
 | 待做 | ⬜ | 连入节点走 WebSocket（现在是 TCP 上的 TLS，穿不过只放行 HTTP 的代理）；跨机器合并（自动推送分支）；节点上的 Agent 一键安装；Windows 节点和 ConPTY 实测 |
 
 ### 节点 API（Hub 的 agentd，`127.0.0.1:3536`）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v1/nodes` | `[Status]`，第一项是 Hub 自己（`kind: hub`）。Status = `{name, kind, host, fingerprint, added, status: online/connecting/offline, error, info: Info, outdated, last_seen}`；Info = `{hostname, os, arch, version, pid, cpus, load, sessions, gateway, agents:[{id, name, installed, version, acp}], uplink}` |
+| GET | `/v1/nodes` | `[Status]`，第一项是 Hub 自己（`kind: hub`）。Status = `{name, kind, host, fingerprint, added, status: online/connecting/offline, error, info: Info, outdated, last_seen, latency_ms}`（`latency_ms`：在线时经连接测得的往返时间，每 3 秒一次）；Info = `{hostname, os, arch, version, pid, cpus, load, mem_used（0–1，已用内存比例，未知为 0）, mem_total（字节）, sessions, gateway, agents:[{id, name, installed, version, acp}], uplink}` |
 | POST | `/v1/nodes` | 加 SSH 节点 `{kind: "ssh", host, name?, trust?}` → Status。主机不在 known_hosts 时返回 409 `{error, host, fingerprint}`，确认后带 `trust: <fingerprint>` 重发 |
 | POST | `/v1/nodes/invite` | `{name?}` → `{code, expires, fingerprint, listen}`（连入节点的一次性配对码） |
 | GET | `/v1/nodes/{name}` | Status |
@@ -442,6 +442,15 @@ CLI：`paddock team start --lead claude --lead-model haiku --worker codex "任�
 | GET | `/v1/nodes/{name}/logs?lines=N` | 节点 `agentd.log` 末尾（文本） |
 
 节点自己的 agentd（`paddock agentd --node`）多出 Hub 用的端点：`GET /v1/node/info`、`POST /v1/node/uplink {addr}`、`POST /v1/node/sessions/{id}/publish {kind, data}`、`GET|PUT /v1/node/sessions/{id}/file?path=`、`GET /v1/node/logs`、`POST /v1/node/shutdown`。它们和其余 API 一样只接受回环请求，Hub 经 SSH 通道访问。
+
+### 看板上的机器（团队 API 里的跨机器字段）
+
+看板读 `GET /v1/teams/{id}`（和 `GET /v1/teams` 的每一项）与 `GET /v1/teams/{id}/messages`，不用另外合并 `/v1/nodes`：
+
+- 成员（`members[]`）：`device`（存储里的设备，Hub 为空或 `local`）、`machine`（规范化的机器名，Hub 为 `local`）、`offline`（所在机器断开时为 true：节点变灰、显示"离线，重连中"）。
+- `machines:[Machine]`：Hub（总是第一项，`this: true`）和成员用到的每台机器。Machine = `{name, kind: hub/ssh/dial-in, hostname, os, arch, this, online, status: online/connecting/offline, error, last_seen, latency_ms, cpus, load, mem_used, mem_total, sessions（这台机器上所有在跑的会话）, agents（本团队在这台机器上的 Agent 数）}`。来自节点层（`team.Hub.SetMachines(nodes.Hub.Machines)`）；没有节点层时只根据成员的设备和 `offline` 给出最少的信息。
+- 消息（连线）：`/v1/teams/{id}/messages` 的每项和团队事件 `message` 的数据在总线消息字段之外多 `from_device`、`to_device`（机器名；人和发给 `*` 的为空）、`cross_machine`（两端在不同机器上；发给 `*` 时只要有一个队友和发送方不在同一台机器上即为 true）。
+- 断线时的消息：发给离线节点上 Agent 的消息留在 Hub 的收件箱里不被取走（空闲时不唤醒、等待中的调用已断开时不标记已读、唤醒失败时退回未读），节点重连后由回合结束或每 2 秒的清扫送达，恰好一次。
 
 CLI：`paddock node add ssh <host> [--name N] [--trust FP] [--yes]`、`paddock node invite [名字]`、`paddock node join <hub[:3537]> <code> [--name N] [--detach]`、`paddock node list [--json]`、`paddock node status <名字>`、`paddock node remove <名字> [--stop]`、`paddock node logs <名字> [-n 200]`、`paddock node reconnect <名字>`；`paddock agentd [--nodes-listen ADDR] [--node --gateway-listen ADDR] [--detach]`。环境变量 `PADDOCK_NODE_PORT`（节点 API 端口，默认 3546）、`PADDOCK_NODE_GATEWAY_PORT`（默认 3535）。
 

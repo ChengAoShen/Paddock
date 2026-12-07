@@ -115,6 +115,17 @@ func (s *Store) MarkRead(recipient string, ids []int64) error {
 	return nil
 }
 
+// MarkUnread puts messages back as unread for recipient (a delivery that
+// did not reach the agent).
+func (s *Store) MarkUnread(recipient string, ids []int64) error {
+	for _, id := range ids {
+		if _, err := s.db.Exec(`UPDATE inbox SET read_at='' WHERE recipient=? AND message_id=?`, recipient, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // UnreadRecipients lists recipients with unread messages.
 func (s *Store) UnreadRecipients() ([]string, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT recipient FROM inbox WHERE read_at=''`)

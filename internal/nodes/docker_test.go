@@ -37,7 +37,23 @@ func dockerHelper() bool {
 			os.Exit(1)
 		}
 		fmt.Println("HOSTKEY", ssh.FingerprintSHA256(srv.HostKey.PublicKey()))
-		select {}
+		// SSHTEST_CONTROL names a file: while it exists the server drops
+		// every connection and refuses new ones (a network failure).
+		ctl := os.Getenv("SSHTEST_CONTROL")
+		for dropped := false; ; time.Sleep(100 * time.Millisecond) {
+			if ctl == "" {
+				continue
+			}
+			_, err := os.Stat(ctl)
+			switch {
+			case err == nil && !dropped:
+				srv.DropAll()
+				dropped = true
+			case err != nil && dropped:
+				srv.Allow()
+				dropped = false
+			}
+		}
 	}
 	if u := os.Getenv("SSHTEST_GET"); u != "" {
 		res, err := http.Get(u)
