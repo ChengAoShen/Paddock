@@ -1,0 +1,449 @@
+package nui
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// App is the native UI's state: the data read from the Backend, the
+// settings, the router of the desktop window, and what the frame shows
+// (the sidebar's state, the palette, toasts). Make one per process with
+// New, give its View to the window, then Attach the window's Update:
+//
+//	a := nui.New(backend, nui.Options{Start: "/board"})
+//	win := mygo.NewWindow(mygo.WindowOptions{Content: ui.View(a.View), …})
+//	a.Attach(win.Update)
+//
+// Everything on App is used on the main thread (in views, or inside the
+// update function), except Attach, which may be called from anywhere.
+type App struct {
+	b    Backend
+	opts Options
+
+	upMu    sync.Mutex
+	update  func(func())
+	pending []func()
+	stop    func()
+
+	// Router is the desktop window's history of pages. Pages go through
+	// Page.Go, which uses the router of the window they are in.
+	Router *ui.Router
+
+	settings Settings
+	platform Platform
+
+	ws                *client.Workspace
+	wsErr             error
+	fetching, refetch bool
+	srcGen            int // bumps when the source switches: older results are dropped
+
+	cache map[string]*entry
+
+	nav     navState
+	palette paletteState
+	toast   toastState
+
+	themeKey string // the appearance and accent the tokens were made for
+}
+
+// Options configure an App.
+type Options struct {
+	// Start is the first page ("/board"); "/onboarding" until the user
+	// finished the welcome flow, as the shell decides.
+	Start string
+	// Sync loads data on the caller's goroutine instead of in the
+	// background: for view tests, whose Tester has no main loop.
+	Sync bool
+}
+
+// New makes the App over a backend. Nothing loads until Attach (or the
+// first frame, with Options.Sync).
+func New(b Backend, o Options) *App {
+	if o.Start == "" {
+		o.Start = "/board"
+	}
+	a := &App{b: b, opts: o, cache: map[string]*entry{}}
+	a.Router = ui.NewRouter(o.Start)
+	a.Router.Transition = ui.TransitionNone
+	a.settings = b.Settings()
+	a.platform = b.Platform()
+	a.applyLang()
+	a.nav.init()
+	if o.Sync {
+		a.update = func(fn func()) { fn() }
+		a.stop = b.Subscribe(func(e Event) { a.onEvent(e) })
+	}
+	return a
+}
+
+// Attach gives the App the function that runs code on the main thread and
+// draws a new frame (mygo.Window.Update), and starts following the
+// backend's changes. Call it once, after making the window.
+func (a *App) Attach(update func(func())) {
+	a.upMu.Lock()
+	a.update = update
+	queued := a.pending
+	a.pending = nil
+	a.upMu.Unlock()
+	for _, fn := range queued {
+		update(fn)
+	}
+	a.stop = a.b.Subscribe(func(e Event) { a.Update(func() { a.onEvent(e) }) })
+	a.Update(func() { a.reloadWorkspace() })
+}
+
+// Close stops following the backend.
+func (a *App) Close() {
+	if a.stop != nil {
+		a.stop()
+	}
+}
+
+// Update runs fn on the main thread and draws a new frame: from goroutines,
+// after background work. Before Attach it waits for the window.
+func (a *App) Update(fn func()) {
+	a.upMu.Lock()
+	up := a.update
+	if up == nil {
+		a.pending = append(a.pending, fn)
+	}
+	a.upMu.Unlock()
+	if up != nil {
+		up(fn)
+	}
+}
+
+// Backend is what the App reads from; pages check it for optional
+// abilities: `if term, ok := a.Backend().(nui.Terminals); ok { … }`.
+func (a *App) Backend() Backend { return a.b }
+
+// Platform says where the views run.
+func (a *App) Platform() Platform { return a.platform }
+
+// ── The workspace ───────────────────────────────────────────
+
+// Workspace is the last workspace read, nil until the first read ends.
+// It refreshes on its own as the backend reports changes.
+func (a *App) Workspace() *client.Workspace {
+	if a.ws == nil && a.opts.Sync && !a.fetching && a.wsErr == nil {
+		a.reloadWorkspace()
+	}
+	return a.ws
+}
+
+// WorkspaceErr is why the workspace could not be read (nil when it was).
+func (a *App) WorkspaceErr() error { return a.wsErr }
+
+// Refresh reads the workspace again now (after an action).
+func (a *App) Refresh() { a.reloadWorkspace() }
+
+func (a *App) reloadWorkspace() {
+	if a.fetching {
+		a.refetch = true
+		return
+	}
+	a.fetching = true
+	gen := a.srcGen
+	src := a.b.Source()
+	run := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		w, err := src.Workspace(ctx)
+		cancel()
+		a.Update(func() {
+			a.fetching = false
+			if gen != a.srcGen {
+				a.reloadWorkspace()
+				return
+			}
+			if err == nil {
+				a.ws, a.wsErr = w, nil
+			} else if a.ws == nil {
+				a.wsErr = err
+			}
+			if a.refetch {
+				a.refetch = false
+				a.reloadWorkspace()
+			}
+		})
+	}
+	if a.opts.Sync {
+		run()
+		return
+	}
+	go run()
+}
+
+func (a *App) onEvent(e Event) {
+	switch e.Kind {
+	case EventWorkspace:
+		a.markStale(func(key string) bool { return !strings.HasPrefix(key, "session:") })
+		a.reloadWorkspace()
+	case EventSession:
+		p := "session:" + e.SessionID
+		a.markStale(func(key string) bool { return key == p || strings.HasPrefix(key, p+":") })
+	case EventSettings:
+		a.settings = a.b.Settings()
+		a.applyLang()
+	case EventSource:
+		a.srcGen++
+		a.cache = map[string]*entry{}
+		a.ws, a.wsErr = nil, nil
+		a.settings = a.b.Settings()
+		a.reloadWorkspace()
+	}
+}
+
+// ── Loading anything else ───────────────────────────────────
+
+// Data is what Load returns: the value once read, an error, and whether a
+// read is going on (a value stays shown while it is read again).
+type Data[T any] struct {
+	Value   T
+	Err     error
+	Ready   bool // Value holds a read's result
+	Loading bool
+}
+
+type entry struct {
+	val     any
+	err     error
+	ready   bool
+	loading bool
+	stale   bool
+	gen     int
+	used    time.Time
+}
+
+// Load reads a value off the main thread and caches it by key, for views
+// that need more than the workspace: a session's conversation, the
+// approval rules, a diff. The first call starts the read and returns
+// Loading; the frame after it ends shows it. The value is read again,
+// while the old one stays shown, after a change it may depend on:
+//
+//   - keys "session:<id>" and "session:<id>:<anything>" after that
+//     session's change (session:changed);
+//   - every other key after a change of the workspace.
+//
+// fetch gets the current source; key must name everything fetch reads.
+//
+//	d := nui.Load(p.App, "session:"+id, func(ctx context.Context, s client.Source) (*client.SessionDetail, error) {
+//		return s.Session(ctx, id)
+//	})
+//	if !d.Ready { nui.Loading(c); return }
+func Load[T any](a *App, key string, fetch func(ctx context.Context, s client.Source) (T, error)) Data[T] {
+	e := a.cache[key]
+	if e == nil {
+		e = &entry{}
+		a.cache[key] = e
+	}
+	e.used = time.Now()
+	if (!e.ready || e.stale) && !e.loading {
+		e.loading, e.stale = true, false
+		gen := a.srcGen
+		src := a.b.Source()
+		run := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			v, err := fetch(ctx, src)
+			cancel()
+			a.Update(func() {
+				if gen != a.srcGen || a.cache[key] != e {
+					return
+				}
+				e.loading = false
+				if err == nil || !e.ready {
+					e.val, e.err, e.ready = v, err, true
+				}
+			})
+		}
+		if a.opts.Sync {
+			run()
+		} else {
+			go run()
+		}
+	}
+	d := Data[T]{Err: e.err, Ready: e.ready, Loading: e.loading}
+	if v, ok := e.val.(T); ok {
+		d.Value = v
+	}
+	return d
+}
+
+// Reload marks a key stale, so that its next Load reads it again (after
+// an action that changed it).
+func (a *App) Reload(key string) {
+	if e := a.cache[key]; e != nil {
+		e.stale = true
+	}
+}
+
+func (a *App) markStale(match func(string) bool) {
+	cutoff := time.Now().Add(-5 * time.Minute)
+	for k, e := range a.cache {
+		if e.used.Before(cutoff) && !e.loading {
+			delete(a.cache, k) // not shown for a while: forget it
+			continue
+		}
+		if match(k) {
+			e.stale = true
+		}
+	}
+}
+
+// ── Actions ─────────────────────────────────────────────────
+
+// Do runs an action off the main thread: an answer, a prompt, a control.
+// An error shows as a toast; after it succeeds the workspace is read again
+// and then, if given, runs on the main thread.
+//
+//	nui.Btn(c, nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnSm).OnClick(func() {
+//		p.App.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "stop") }, nil)
+//	})
+func (a *App) Do(fn func(ctx context.Context, s client.Source) error, then func()) {
+	src := a.b.Source()
+	run := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		err := fn(ctx, src)
+		cancel()
+		a.Update(func() {
+			if err != nil {
+				a.Toast(ErrText(err))
+				return
+			}
+			a.reloadWorkspace()
+			if then != nil {
+				then()
+			}
+		})
+	}
+	if a.opts.Sync {
+		run()
+		return
+	}
+	go run()
+}
+
+// ErrText is an error for people: client.ErrUnsupported says what it
+// means.
+func ErrText(err error) string {
+	if errors.Is(err, client.ErrUnsupported) {
+		return T("Not supported by this data source")
+	}
+	return err.Error()
+}
+
+// ── Settings ────────────────────────────────────────────────
+
+// Settings are the user's settings as last saved.
+func (a *App) Settings() Settings { return a.settings }
+
+// SaveSettings changes the settings: they apply at once, and are stored
+// by the backend in the background.
+//
+//	a.SaveSettings(func(s *nui.Settings) { s.Mask = on })
+func (a *App) SaveSettings(change func(*Settings)) {
+	s := a.settings
+	change(&s)
+	if s == a.settings {
+		return
+	}
+	a.settings = s
+	a.applyLang()
+	save := func() {
+		saved, err := a.b.SaveSettings(s)
+		a.Update(func() {
+			if err != nil {
+				a.Toast(ErrText(err))
+				return
+			}
+			a.settings = saved
+			a.applyLang()
+		})
+	}
+	if a.opts.Sync {
+		save()
+		return
+	}
+	go save()
+}
+
+// SetSource switches the data source (Settings › Data › Source).
+func (a *App) SetSource(kind string) {
+	run := func() {
+		err := a.b.SetSource(kind)
+		a.Update(func() {
+			if err != nil {
+				a.Toast(ErrText(err))
+				return
+			}
+			a.onEvent(Event{Kind: EventSource})
+		})
+	}
+	if a.opts.Sync {
+		run()
+		return
+	}
+	go run()
+}
+
+// Language is the views' language, "zh" or "en": the setting, else the
+// system's.
+func (a *App) Language() string {
+	switch a.settings.Language {
+	case "zh", "en":
+		return a.settings.Language
+	}
+	if a.platform.SystemLanguage == "zh" {
+		return "zh"
+	}
+	return "en"
+}
+
+func (a *App) applyLang() { SetLang(a.Language()) }
+
+// applyTheme gives the frame Paddock's theme: the appearance the user
+// chose (or the system's), in their accent; and the tokens Tok returns.
+func (a *App) applyTheme(c *ui.Context) {
+	base := c.Theme()
+	switch a.settings.Theme {
+	case "light":
+		if base.Dark {
+			base = ui.LightTheme().WithPreferences(c.Preferences())
+		}
+	case "dark":
+		if !base.Dark {
+			base = ui.DarkTheme().WithPreferences(c.Preferences())
+		}
+	}
+	accent := a.settings.Accent
+	if ParseHex(accent, ui.Color{}).A == 0 {
+		accent = DefaultAccent
+	}
+	key := strings.ToLower(accent)
+	if base.Dark {
+		key += "/dark"
+	}
+	if key != a.themeKey {
+		current = NewTokens(base.Dark, accent)
+		a.themeKey = key
+	}
+	c.SetTheme(uiTheme(base, current))
+}
+
+// ── Toasts ──────────────────────────────────────────────────
+
+type toastState struct {
+	msg   string
+	until time.Time
+}
+
+// Toast shows a short message at the bottom of the window for 5 seconds.
+func (a *App) Toast(msg string) {
+	a.toast = toastState{msg: msg, until: time.Now().Add(5 * time.Second)}
+}

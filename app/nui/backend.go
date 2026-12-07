@@ -1,0 +1,164 @@
+package nui
+
+import (
+	"context"
+	"time"
+
+	"paddock/app/client"
+)
+
+// Backend is everything the native views need from the outside world. The
+// desktop and phone apps implement it once over the Paddock and Shell
+// services (package main, nativeui.go); the browser build and the tests
+// use SourceBackend over client.NewMock. Pages never talk to package main.
+//
+// Data and actions go through Source(): the workspace, a session, Prompt,
+// Answer, Control, and the optional interfaces of package client by type
+// assertion (client.Approver, client.TeamOps, client.Conversations, …).
+// Read through App.Load and act through App.Do, which keep both off the
+// main thread.
+//
+// What only the shell can do (terminals, page bundles, the app's own
+// updates, pairing) is in the optional interfaces below: a page checks
+// for one with a type assertion on App.Backend() and hides what is
+// missing, as the web pages hide what `platform` says is not there.
+type Backend interface {
+	// Source is the current data source. It changes when the user switches
+	// sources (SetSource); the App asks for it again on every Load.
+	Source() client.Source
+	// SetSource switches to "mock", "live" or "hub" (Settings › Data).
+	SetSource(kind string) error
+
+	// Settings are the user's choices; SaveSettings stores them (the data
+	// source and the paired Hub change through SetSource only) and returns
+	// what was stored.
+	Settings() Settings
+	SaveSettings(Settings) (Settings, error)
+
+	// Platform says where the views run.
+	Platform() Platform
+
+	// Subscribe calls fn, from any goroutine, for every change: the
+	// workspace, a session's conversation, the settings. It returns a
+	// function that stops it. The App forwards changes to the main thread.
+	Subscribe(fn func(Event)) (stop func())
+}
+
+// Event is a change the views refresh on, the same three events the web
+// pages listen to (workspace:changed, session:changed, settings:changed).
+type Event struct {
+	Kind      EventKind
+	SessionID string // for EventSession
+}
+
+// EventKind names what changed.
+type EventKind int
+
+const (
+	// EventWorkspace: read the workspace again (and what derives from it).
+	EventWorkspace EventKind = iota
+	// EventSession: one session's conversation changed (Event.SessionID).
+	EventSession
+	// EventSettings: the settings changed (here or in a web page).
+	EventSettings
+	// EventSource: the data source was switched: everything is stale.
+	EventSource
+)
+
+// Settings mirror the app's settings.json (package main's Settings), with
+// the same JSON names.
+type Settings struct {
+	Source          string         `json:"source"` // mock | live | hub
+	Hub             string         `json:"hub,omitempty"`
+	Theme           string         `json:"theme"` // system | light | dark
+	Onboarded       bool           `json:"onboarded"`
+	PagesChannel    string         `json:"pages_channel"` // stable | beta
+	AutoUpdatePages bool           `json:"auto_update_pages"`
+	Notify          NotifySettings `json:"notify"`
+	Mask            bool           `json:"mask"`
+	GatewayLAN      bool           `json:"gateway_lan"`
+	Accent          string         `json:"accent,omitempty"`   // #rrggbb
+	Language        string         `json:"language,omitempty"` // zh | en | "" (the system's)
+}
+
+// NotifySettings choose which events notify.
+type NotifySettings struct {
+	Approvals bool `json:"approvals"`
+	Done      bool `json:"done"`
+	Errors    bool `json:"errors"`
+	Quota     bool `json:"quota"`
+	Mentions  bool `json:"mentions"`
+}
+
+// DefaultSettings are a first launch's.
+func DefaultSettings() Settings {
+	return Settings{Source: "mock", Theme: "system", PagesChannel: "stable", AutoUpdatePages: true,
+		Notify: NotifySettings{Approvals: true, Done: true, Errors: true, Quota: true, Mentions: true}}
+}
+
+// Platform says where the views run (package main's PlatformInfo).
+type Platform struct {
+	OS           string // darwin | windows | linux | ios | android | js
+	Phone        bool
+	Browser      bool // the WebAssembly build in a web page
+	ShellVersion string
+	// Sample: this build offers the sample workspace (development builds,
+	// the website).
+	Sample bool
+	// SystemLanguage is the system's language, "zh" or "en", which
+	// Settings.Language "" follows.
+	SystemLanguage string
+}
+
+// ── Optional abilities of the shell ─────────────────────────
+
+// Terminals opens native terminal windows (desktop).
+type Terminals interface {
+	// OpenTerminal shows a session's agent in its own TUI ("" opens a
+	// plain shell).
+	OpenTerminal(sessionID string) error
+	// OpenMachineShell opens a shell on a machine: this one when node is
+	// "", else one of the Hub's machines by name.
+	OpenMachineShell(node, label string) error
+}
+
+// PageUpdates is the hot-updated web page bundle (Settings › Page
+// updates). Only the desktop and phone apps have one.
+type PageUpdates interface {
+	PagesStatus() PagesStatus
+	CheckPages(ctx context.Context) (PagesStatus, error)
+	UpdatePagesNow() error
+	RollbackPages() error
+}
+
+// PagesStatus mirrors internal/hotupdate.Status.
+type PagesStatus struct {
+	Channel        string
+	Serving        string
+	Builtin        string
+	Previous       string
+	Pending        string
+	PendingNotes   string
+	Checked        time.Time
+	LastError      string
+	LastRolledBack string
+}
+
+// ShellUpdates checks for a new version of the app itself (desktop).
+type ShellUpdates interface {
+	CheckShellUpdate() error
+}
+
+// AppMenu pops the app's menu up (Windows and Linux, whose hidden title
+// bar has no menu bar): the top bar's menu button.
+type AppMenu interface {
+	ShowAppMenu(x, y int)
+}
+
+// FileURLs turns a deliverable or attachment ref ("dlv:<id>", "att:<hash>")
+// into a URL a web view in the window can load (the app's origin serves
+// them at /_files/). Hosts without a web origin (the browser build) don't
+// implement it: read the bytes with Source().File instead.
+type FileURLs interface {
+	FileURL(ref string) string
+}

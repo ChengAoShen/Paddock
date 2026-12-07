@@ -1,0 +1,560 @@
+package nui
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// The navigation panel of frame.tsx: the places, the project tree (each
+// project's agent forest), the machines, and Settings at the bottom with
+// the gateway's dot. On the icon rail the tree and the machines are an
+// icon each that opens them beside it.
+
+func (a *App) navPanel(c *ui.Context, rail bool) {
+	k := Tok(c)
+	w := a.Workspace()
+	head, _ := splitPath(a.Router.Path())
+	width, pad := float32(NavW), float32(10)
+	if rail {
+		width, pad = RailW, 6
+	}
+	p := Glass(c, ui.Column(c).Absolute().Left(InsetPx).Top(BarH+InsetPx).Bottom(InsetPx).Width(width).
+		Radius(RPanel).Padding(14, pad).Gap(2).ZIndex(1)).Label(T("Main navigation"))
+	if a.nav.overlay {
+		p.ZIndex(2).Shadow(0, 12, 48, 0, ui.RGBA(0, 0, 0, .18))
+	}
+	p.Children(func() {
+		ui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -4).Children(func() {
+			ui.Column(c).Gap(2).Padding(0, 4).Children(func() {
+				approvals, sessions := 0, 0
+				if w != nil {
+					approvals = len(w.Approvals)
+					for _, ag := range w.Agents {
+						if ag.Role != client.RoleSubagent {
+							sessions++
+						}
+					}
+				}
+				a.navItem(c, k, rail, head, "/board", "board", T("Team board"), func() {
+					if approvals > 0 {
+						Badge(c, approvals, 18).Tooltip(T("Awaiting approval · {0}", approvals))
+					}
+				}, approvals)
+				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() { Count(c, sessions) }, 0)
+				a.navItem(c, k, rail, head, "/quotas", "chart", T("Subscriptions & quotas"), nil, 0)
+				a.navItem(c, k, rail, head, "/routing", "routes", T("Routing & groups"), nil, 0)
+				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
+				a.navItem(c, k, rail, head, "/agents", "cpu", T("Agent programs"), nil, 0)
+				a.navItem(c, k, rail, head, "/library", "books.vertical", T("Library"), nil, 0)
+				if w == nil {
+					return
+				}
+				if rail {
+					ui.Box(c).Height(1).Background(k.Hairline).Margin(10, 6)
+					hot := len(w.Approvals)
+					for _, ag := range w.Agents {
+						if ag.Status == client.StatusError {
+							hot++
+						}
+					}
+					a.railFlyout(c, k, "projects", "folder", T("Projects"), hot, func() { a.projectTree(c, k, w, head) })
+					a.railFlyout(c, k, "machines", "device", T("Machines"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
+					return
+				}
+				a.projectTree(c, k, w, head)
+				a.sectionHead(c, k, "s:machines", T("Machines"), machineWarnings(w), nil)
+				if !a.nav.closed["s:machines"] {
+					a.machineRows(c, k, w, false)
+				}
+				add := ui.ButtonBase(c).Height(30).Margin(4, 10).Radius(RItem).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
+					Tooltip(T("Add a machine over SSH"))
+				add.Children(func() {
+					ui.Text(c, "＋ "+T("Add a machine over SSH")).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+				})
+				if add.Clicked() {
+					a.Go("/devices?add=ssh")
+				}
+			})
+		})
+		ui.Row(c).Gap(4).Children(func() {
+			a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0).Grow(1)
+			if !rail && w != nil {
+				a.gatewayDot(c, k, w)
+			}
+		})
+	})
+}
+
+// navItem is a place in the sidebar (.nav): its icon, filled when on, its
+// label, and what follows (a badge, a count). On the rail only the icon
+// shows, with the badge over its corner.
+func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int) ui.Element {
+	on := head == strings.TrimPrefix(path, "/")
+	b := ui.ButtonBase(c).Height(34).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).Label(label)
+	if rail {
+		b.Padding(0).Justify(ui.Center).Tooltip(label)
+	}
+	if on {
+		b.Background(k.AccentSoft).TextColor(k.AccentInk)
+	} else {
+		b.TextColor(k.Text)
+		if b.Hovered() {
+			b.Background(k.Hover)
+		}
+	}
+	b.Children(func() {
+		if on {
+			IconFill(c, icon, 16)
+		} else {
+			Icon(c, icon, 16)
+		}
+		if rail {
+			if railBadge > 0 {
+				Badge(c, railBadge, 15).Absolute().Top(1).Right(2)
+			}
+			return
+		}
+		t := ui.Text(c, label).SingleLine().Grow(1)
+		if on {
+			t.FontWeight(600)
+		}
+		if trail != nil {
+			trail()
+		}
+	})
+	if b.Clicked() {
+		a.nav.overlay = false
+		a.Go(path)
+	}
+	return b
+}
+
+// sectionHead is a collapsible section of the sidebar (projects,
+// machines); collapsed, it shows how many need a look.
+func (a *App) sectionHead(c *ui.Context, k *Tokens, key, label string, badge int, extra func()) {
+	open := !a.nav.closed[key]
+	ui.Row(c).Gap(4).Margin(18, 10, 6, 10).Children(func() {
+		b := ui.ButtonBase(c).Gap(4).TextColor(k.Text3).Label(label)
+		b.Children(func() {
+			if open {
+				Icon(c, "chevron.down", 10)
+			} else {
+				Icon(c, "chevron.right", 10)
+			}
+			ui.Text(c, label).FontSize(FSXs).FontWeight(600).LetterSpacing(0.44)
+		})
+		if b.Clicked() {
+			a.nav.closed[key] = open
+		}
+		if !open && badge > 0 {
+			Badge(c, badge, 16)
+		}
+		ui.Spacer(c)
+		if extra != nil {
+			extra()
+		}
+	})
+}
+
+// twisty is the small open/close arrow of a tree row (.tw); nil space
+// when the row has no children.
+func twisty(c *ui.Context, k *Tokens, has, open bool, label string) bool {
+	if !has {
+		ui.Box(c).Size(16, 16).Shrink(0)
+		return false
+	}
+	b := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().Shrink(0).TextColor(k.Text3).Label(label)
+	if b.Hovered() {
+		b.Background(k.Hover).TextColor(k.Text)
+	}
+	b.Children(func() {
+		if open {
+			Icon(c, "chevron.down", 10)
+		} else {
+			Icon(c, "chevron.right", 10)
+		}
+	})
+	return b.Clicked()
+}
+
+// ProjectOf is the project an agent works in, through its task.
+func ProjectOf(w *client.Workspace, ag client.Agent) string {
+	for _, t := range w.Tasks {
+		if t.ID == ag.TaskID {
+			return t.ProjectID
+		}
+	}
+	return ""
+}
+
+func pendingFor(w *client.Workspace, id string) int {
+	n := 0
+	for _, p := range w.Approvals {
+		if p.SessionID == id {
+			n++
+		}
+	}
+	return n
+}
+
+// projectTree: project → its agent forest, one tree per agent started in
+// it, with workers, sub-agents and forks under the agent they came from.
+// A project opens the board filtered to it; an agent opens its session.
+func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head string) {
+	hot := 0
+	for _, ag := range w.Agents {
+		if ag.Status == client.StatusWaiting || ag.Status == client.StatusError {
+			hot++
+		}
+	}
+	a.sectionHead(c, k, "s:projects", T("Projects"), hot, func() {
+		b := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in a project")).Tooltip(T("Start agents in a project"))
+		if b.Hovered() {
+			b.Background(k.Hover).TextColor(k.Text)
+		}
+		b.Children(func() { ui.Text(c, "＋").FontSize(13) })
+		if b.Clicked() {
+			a.Go("/new")
+		}
+	})
+	if a.nav.closed["s:projects"] {
+		return
+	}
+	kids := map[string][]client.Agent{}
+	for _, ag := range w.Agents {
+		if p := parentOf(ag); p != "" && p != ag.ID {
+			kids[p] = append(kids[p], ag)
+		}
+	}
+	var busy func(ag client.Agent) bool
+	busy = func(ag client.Agent) bool {
+		if ag.Status == client.StatusRunning || ag.Status == client.StatusWaiting || pendingFor(w, ag.ID) > 0 {
+			return true
+		}
+		for _, ch := range kids[ag.ID] {
+			if busy(ch) {
+				return true
+			}
+		}
+		return false
+	}
+	cur := ""
+	if head == "session" {
+		_, cur = splitPath(a.Router.Path())
+	}
+	filter := projectFilter(a.Router.Query("project"))
+	projects := append([]client.Project(nil), w.Projects...)
+	orphans := false
+	for _, ag := range w.Agents {
+		if parentOf(ag) == "" && !hasProject(projects, ProjectOf(w, ag)) {
+			orphans = true
+		}
+	}
+	if orphans {
+		projects = append(projects, client.Project{ID: "", Name: T("Other")})
+	}
+	for _, p := range projects {
+		var roots, all []client.Agent
+		for _, ag := range w.Agents {
+			if ProjectOf(w, ag) != p.ID && !(p.ID == "" && !hasProject(w.Projects, ProjectOf(w, ag))) {
+				continue
+			}
+			all = append(all, ag)
+			if parentOf(ag) == "" {
+				roots = append(roots, ag)
+			}
+		}
+		sort.SliceStable(roots, func(i, j int) bool {
+			bi, bj := busy(roots[i]), busy(roots[j])
+			if bi != bj {
+				return bi
+			}
+			return roots[i].Updated.After(roots[j].Updated)
+		})
+		key := "p:" + p.ID
+		open := !a.nav.closed[key]
+		pending, hotN := 0, 0
+		for _, ag := range all {
+			pending += pendingFor(w, ag.ID)
+			if ag.Status == client.StatusWaiting || ag.Status == client.StatusError {
+				hotN++
+			}
+		}
+		on := head == "board" && len(filter) == 1 && filter[0] == p.ID
+		ui.Column(c.Key("proj:" + p.ID)).Children(func() {
+			row := ui.ButtonBase(c).Height(30).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Tooltip(p.Path)
+			if on {
+				row.Background(k.AccentSoft).TextColor(k.AccentInk)
+			} else if row.Hovered() {
+				row.Background(k.Hover)
+			}
+			row.Children(func() {
+				label := T("Expand")
+				if open {
+					label = T("Collapse")
+				}
+				if twisty(c, k, true, open, label) {
+					a.nav.closed[key] = open
+				}
+				Icon(c, "folder", 15)
+				t := ui.Text(c, p.Name).SingleLine().Grow(1).FontWeight(500)
+				if on {
+					t.FontWeight(600)
+				}
+				switch {
+				case pending > 0:
+					Badge(c, pending, 16).Tooltip(T("Awaiting approval · {0}", pending))
+				case !open && hotN > 0:
+					Badge(c, hotN, 16).Tooltip(T("{0} waiting or in error", hotN))
+				case row.Hovered() && p.ID != "":
+					add := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in this project")).Tooltip(T("Start agents in this project"))
+					add.Children(func() { ui.Text(c, "＋").FontSize(13) })
+					if add.Clicked() {
+						a.Go("/new?project=" + p.ID)
+					}
+				default:
+					Count(c, len(all))
+				}
+			})
+			if row.Clicked() {
+				if p.ID == "" {
+					a.Go("/board")
+				} else {
+					a.Go("/board?project=" + p.ID)
+				}
+			}
+			if !open {
+				return
+			}
+			for _, ag := range roots {
+				a.agentRow(c, k, w, ag, 1, cur, kids, busy)
+			}
+			if len(roots) == 0 {
+				ui.Text(c, T("No agents yet")).FontSize(FSXs).TextColor(k.Text3).Padding(2, 0, 4, 40)
+			}
+		})
+	}
+}
+
+func parentOf(ag client.Agent) string {
+	if ag.ParentID != "" {
+		return ag.ParentID
+	}
+	return ag.Origin
+}
+
+func hasProject(ps []client.Project, id string) bool {
+	for _, p := range ps {
+		if p.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.Agent, depth int, cur string,
+	kids map[string][]client.Agent, busy func(client.Agent) bool) {
+	ch := kids[ag.ID]
+	key := "a:" + ag.ID
+	open := a.nav.opened[key]
+	if !open && !a.nav.closed[key] && busy(ag) {
+		for _, x := range ch {
+			if busy(x) {
+				open = true
+			}
+		}
+	}
+	n := pendingFor(w, ag.ID)
+	ui.Column(c.Key("agent:" + ag.ID)).Children(func() {
+		row := ui.ButtonBase(c).Height(28).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0)
+		on := cur == ag.ID
+		if on {
+			row.Background(k.AccentSoft).TextColor(k.AccentInk)
+		} else if row.Hovered() {
+			row.Background(k.Hover)
+		}
+		row.Children(func() {
+			label := T("Expand")
+			if open {
+				label = T("Collapse")
+			}
+			if twisty(c, k, len(ch) > 0, open, label) {
+				a.nav.opened[key] = !open
+				a.nav.closed[key] = open
+			}
+			Mark(c, ag.Icon, ag.ProgramName, 16).Radius(4)
+			name := RoleName(ag)
+			if depth == 1 && ag.Origin == "" {
+				for _, t := range w.Tasks {
+					if t.ID == ag.TaskID {
+						name = t.Title
+					}
+				}
+			}
+			if ag.Origin != "" {
+				name = "⑂ " + name
+			}
+			t := ui.Text(c, name).FontSize(FSSm).SingleLine().Grow(1).MinWidth(0)
+			if on {
+				t.FontWeight(600)
+			}
+			if ag.Mode == "bypass" {
+				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip("bypass")
+			}
+			if n > 0 {
+				Badge(c, n, 16).Tooltip(T("Awaiting approval · {0}", n))
+			} else {
+				StatusDot(c, ag.Status, 7)
+			}
+		})
+		if row.Clicked() {
+			a.Go("/session/" + ag.ID)
+		}
+		if open {
+			for _, x := range ch {
+				a.agentRow(c, k, w, x, depth+1, cur, kids, busy)
+			}
+		}
+	})
+}
+
+// machines are the Hub's machines (not phones, not paired devices).
+func machines(w *client.Workspace) []client.Device {
+	var ms []client.Device
+	for _, d := range w.Devices {
+		if d.Perm == "" && d.Kind != "phone" {
+			ms = append(ms, d)
+		}
+	}
+	return ms
+}
+
+func machineWarnings(w *client.Workspace) int {
+	n := 0
+	for _, d := range machines(w) {
+		if !d.Online || d.Error != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool) {
+	for _, d := range machines(w) {
+		dot := k.Orange
+		switch {
+		case d.Status == "connecting":
+		case d.Online:
+			dot = k.Green
+		case d.Error != "":
+			dot = k.Red
+		}
+		name := d.Name
+		if d.This {
+			name = T("This machine") + " " + d.Name
+		}
+		sub := []string{}
+		if d.Kind == "hub" {
+			sub = append(sub, strings.Split(d.OS, "/")[0])
+		} else {
+			sub = append(sub, "SSH")
+		}
+		if !d.Online {
+			sub = append(sub, T("disconnected, agents keep running"))
+		}
+		row := ui.ButtonBase(c.Key("m:"+d.ID)).Height(32).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).
+			Tooltip(strings.Join(append([]string{d.Name}, sub...), " · "))
+		if row.Hovered() {
+			row.Background(k.Hover)
+		}
+		row.Children(func() {
+			Dot(c, dot, 8)
+			ui.Text(c, name).FontWeight(500).SingleLine().Grow(1)
+			if d.Agents > 0 {
+				Count(c, d.Agents)
+			}
+			if term, ok := a.b.(Terminals); ok && d.Online && w.Hub.Perm != "view" && w.Hub.Perm != "approve" && row.Hovered() {
+				tb := ui.ButtonBase(c).Size(20, 20).Radius(4).Center().TextColor(k.Text3).Label(T("Open a terminal on this machine")).
+					Tooltip(T("Open a terminal on this machine"))
+				tb.Children(func() { Icon(c, "terminal", 13) })
+				if tb.Clicked() {
+					node := strings.TrimPrefix(d.ID, "node:")
+					if d.This {
+						node = ""
+					}
+					label := d.Name
+					go func() { _ = term.OpenMachineShell(node, label) }()
+				}
+			}
+		})
+		if row.Clicked() {
+			a.Go("/devices")
+		}
+	}
+}
+
+// gatewayDot is the Hub's gateway as a dot beside Settings.
+func (a *App) gatewayDot(c *ui.Context, k *Tokens, w *client.Workspace) {
+	gw := w.Hub
+	label, color := T("Hub offline"), k.Gray
+	switch {
+	case gw.Gateway:
+		label, color = T("Gateway running"), k.Green
+	case gw.Online:
+		label, color = T("Gateway not answering"), k.Orange
+	}
+	tip := label
+	if gw.Address != "" {
+		tip += " · " + gw.Address
+	}
+	b := ui.ButtonBase(c).Size(32, 32).Radius(RBtn).Center().Label(label).Tooltip(tip)
+	if b.Hovered() {
+		b.Background(k.Hover)
+	}
+	b.Children(func() { Dot(c, color, 8) })
+	if b.Clicked() {
+		a.Go("/devices")
+	}
+}
+
+// railFlyout is an icon of the rail opening a panel beside it.
+func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge int, content func()) {
+	open := a.nav.flyout == id
+	b := ui.ButtonBase(c).Height(34).Radius(RItem).Center().Label(label).Tooltip(label)
+	if open {
+		b.Background(k.AccentSoft).TextColor(k.AccentInk)
+	} else if b.Hovered() {
+		b.Background(k.Hover)
+	}
+	b.Children(func() {
+		if open {
+			IconFill(c, icon, 16)
+		} else {
+			Icon(c, icon, 16)
+		}
+		if badge > 0 {
+			Badge(c, badge, 15).Absolute().Top(1).Right(2)
+		}
+	})
+	if b.Clicked() {
+		if open {
+			a.nav.flyout = ""
+		} else {
+			a.nav.flyout = id
+		}
+	}
+	shown := a.nav.flyout == id
+	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
+		Glass(c, panel.Width(280).MaxHeight(420).Padding(10, 8).Radius(RPanel).Gap(2)).Background(k.SheetBG.Alpha(.96)).Children(func() {
+			SectLabel(c, label).Padding(0, 6, 6, 6)
+			ui.Scroll(c).Shrink(1).Children(func() { ui.Column(c).Gap(2).Children(content) })
+		})
+	})
+	if !shown && open {
+		a.nav.flyout = ""
+	}
+}

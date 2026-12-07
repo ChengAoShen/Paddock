@@ -1,0 +1,553 @@
+package nui
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// The shared pieces of the pages, the native counterparts of ui.tsx,
+// dropdown.tsx and the classes of styles.css. Each returns its element so
+// that a call after it can adjust it (`nui.Card(c).Padding(14, 16)`), and
+// takes values by pointer where the user changes them, as MyGo's own
+// widgets do (`nui.Toggle(c, &s.Mask).Changed()`).
+
+// ── Materials ───────────────────────────────────────────────
+
+// Glass styles e as theme.css's .glass: the translucent material of the
+// top bar, the sidebar and the stage's panels, with its hairline rim, the
+// light along its top edge and its soft shadow. Give it a Radius.
+func Glass(c *ui.Context, e ui.Element) ui.Element {
+	k := Tok(c)
+	return e.Background(k.GlassBG).Border(1, k.GlassBorder).
+		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Shadow(0, 8, 32, 0, k.GlassShadow)
+}
+
+// Frost styles e as theme.css's .frost: cards, segmented tracks, the
+// glass buttons of the top bar.
+func Frost(c *ui.Context, e ui.Element) ui.Element {
+	k := Tok(c)
+	return e.Background(k.FrostBG).Border(1, k.FrostBorder)
+}
+
+// Panel is a glass panel of the stage (.panel.glass): a column clipped to
+// its rounded corners. Pages that lay out their own stage (PageDef
+// OwnStage) build theirs with it.
+func Panel(c *ui.Context) ui.Element {
+	return Glass(c, ui.Column(c).Radius(RPanel).Clip().MinHeight(0).MinWidth(0))
+}
+
+// Card is the mockups' chip material (.card): frost, a hairline rim,
+// rounded 14. A column; pad it yourself or use CardList for rows.
+func Card(c *ui.Context) ui.Element {
+	return Frost(c, ui.Column(c).Radius(RCard).Clip())
+}
+
+// CardList is a card of rows divided by hairlines (.card.list): settings
+// rows, lists of items.
+func CardList(c *ui.Context, rows func()) ui.Element {
+	return Card(c).Dividers(1, Tok(c).Hairline).Children(rows)
+}
+
+// ── Headings and text ───────────────────────────────────────
+
+// PageHead is a page's title (.pagehead h1), with a line under it and
+// controls at its end (trailing may be nil).
+func PageHead(c *ui.Context, title, sub string, trailing func()) ui.Element {
+	k := Tok(c)
+	return ui.Row(c).AlignItems(ui.End).Gap(16).Margin(4, 0, 16, 0).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Text(c, title).FontSize(FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text)
+			if sub != "" {
+				ui.Text(c, sub).TextColor(k.Text2)
+			}
+		})
+		if trailing != nil {
+			trailing()
+		}
+	})
+}
+
+// GroupHead is the title over a card of settings (.ghead).
+func GroupHead(c *ui.Context, label string) ui.Element {
+	return ui.Text(c, label).FontSize(FSSm).FontWeight(500).TextColor(Tok(c).Text2).Padding(16, 4, 6, 4)
+}
+
+// SectLabel is a small capital-like label (.sectlabel, .label).
+func SectLabel(c *ui.Context, label string) ui.Element {
+	return ui.Text(c, label).FontSize(FSXs).FontWeight(600).LetterSpacing(0.44).TextColor(Tok(c).Text3)
+}
+
+// Faint is secondary small text (.faint.tiny), as a row's subtitle.
+func Faint(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s).FontSize(FSXs).TextColor(Tok(c).Text3)
+}
+
+// Muted is text in the second label color (.muted).
+func Muted(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s).TextColor(Tok(c).Text2)
+}
+
+// ErrorText is an error said in red (.err-item).
+func ErrorText(c *ui.Context, s string) ui.Element {
+	k := Tok(c)
+	return ui.Text(c, s).FontSize(FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(RBtn).Background(k.RedBG)
+}
+
+// ── Rows ────────────────────────────────────────────────────
+
+// SettingRow is a row of a settings card (settings.tsx's Row): a title,
+// a faint line under it, and the control at the end.
+func SettingRow(c *ui.Context, title, sub string, control func()) ui.Element {
+	k := Tok(c)
+	return ui.Row(c).MinHeight(52).Padding(8, 14).Gap(10).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, title).TextColor(k.Text)
+			if sub != "" {
+				Faint(c, sub)
+			}
+		})
+		if control != nil {
+			control()
+		}
+	})
+}
+
+// ── Buttons ─────────────────────────────────────────────────
+
+// BtnKind is a button's look (.btn, .btn.primary, .btn.ghost, .btn.danger).
+type BtnKind int
+
+const (
+	BtnDefault BtnKind = iota
+	BtnPrimary
+	BtnGhost
+	BtnDanger
+)
+
+// BtnSize is a button's height: 32 (default), 28 (.sm), 24 (.xs).
+type BtnSize int
+
+const (
+	BtnMd BtnSize = iota
+	BtnSm
+	BtnXs
+)
+
+// Btn is a button of the pages. icon names an icon before the label (""
+// for none). Read Clicked, or give OnClick; Disabled dims it.
+//
+//	if nui.Btn(c, nui.T("Check now"), "", nui.BtnDefault, nui.BtnSm).Clicked() { … }
+func Btn(c *ui.Context, label, icon string, kind BtnKind, size BtnSize) ui.Element {
+	k := Tok(c)
+	h, px, fs := float32(32), float32(12), float32(FSSm)
+	switch size {
+	case BtnSm:
+		h, px = 28, 10
+	case BtnXs:
+		h, px, fs = 24, 8, FSXs
+	}
+	b := ui.ButtonBase(c).Height(h).Padding(0, px).Gap(6).Radius(RBtn).Shrink(0)
+	fg := k.Text
+	switch kind {
+	case BtnPrimary:
+		b.Background(k.Accent)
+		fg = k.AccentFG
+	case BtnGhost:
+		if b.Hovered() {
+			b.Background(k.Hover)
+		}
+	default:
+		b.Background(k.BtnBG).Border(1, k.BtnBorder)
+		if kind == BtnDanger {
+			fg = k.RedFG
+		}
+	}
+	if b.Hovered() && kind != BtnGhost {
+		b.Opacity(0.92)
+	}
+	b.TextColor(fg).Label(label)
+	return b.Children(func() {
+		if icon != "" {
+			Icon(c, icon, 12)
+		}
+		if label != "" {
+			t := ui.Text(c, label).FontSize(fs).SingleLine()
+			if kind == BtnPrimary {
+				t.FontWeight(600)
+			} else {
+				t.FontWeight(500)
+			}
+		}
+	})
+}
+
+// IconBtn is a square button showing an icon (.iconbtn): label names it
+// for the tooltip and assistive technology.
+func IconBtn(c *ui.Context, icon, label string, size float32) ui.Element {
+	k := Tok(c)
+	b := ui.ButtonBase(c).Size(size+14, size+14).Radius(RBtn).Center().TextColor(k.Text2).Label(label).Tooltip(label)
+	if b.Hovered() {
+		b.Background(k.Hover).TextColor(k.Text)
+	}
+	return b.Children(func() { Icon(c, icon, size) })
+}
+
+// ── Choices ─────────────────────────────────────────────────
+
+// Option is a choice of a Seg or a Dropdown: its value and its label
+// (already translated); Icon names an icon, Logo a vendor logo key.
+type Option struct {
+	Value, Label string
+	Icon, Logo   string
+	Hint         string // a faint line after the label in a dropdown
+}
+
+// Opts makes options from value, label pairs.
+func Opts(pairs ...string) []Option {
+	o := make([]Option, 0, len(pairs)/2)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		o = append(o, Option{Value: pairs[i], Label: pairs[i+1]})
+	}
+	return o
+}
+
+// Seg is the segmented pills of the pages (.seg), for two to four short
+// options; *value is the chosen option's Value. Changed reports a choice.
+//
+//	if nui.Seg(c, &s.Theme, nui.Opts("system", nui.T("System"), "light", nui.T("Light"))).Changed() { save() }
+func Seg(c *ui.Context, value *string, options []Option) ui.Element {
+	k := Tok(c)
+	idx := -1
+	for i, o := range options {
+		if o.Value == *value {
+			idx = i
+		}
+	}
+	at := idx
+	seg := ui.SegmentedBase(c, &at, len(options))
+	Frost(c, seg.Track.Padding(3).Gap(2).Radius(10).Shrink(0)).Children(func() {
+		for i, o := range options {
+			s := seg.Segment(i).Height(26).Padding(0, 12).Radius(RTab).Label(o.Label)
+			on := i == at
+			if on {
+				s.Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow)
+			} else if s.Hovered() {
+				s.Background(k.Hover)
+			}
+			s.Children(func() {
+				if o.Icon != "" {
+					Icon(c, o.Icon, 13)
+				}
+				t := ui.Text(c, o.Label).FontSize(FSSm).SingleLine()
+				if on {
+					t.FontWeight(600).TextColor(k.Text)
+				} else {
+					t.TextColor(k.Text2)
+				}
+			})
+		}
+	})
+	if at != idx && at >= 0 && at < len(options) {
+		*value = options[at].Value
+		seg.Track.SetChanged()
+	}
+	return seg.Track
+}
+
+// DropdownOpts are a Dropdown's options beyond its choices.
+type DropdownOpts struct {
+	Label       string // shown before the choice in the button, faint ("Show")
+	Placeholder string // the button's text when the value matches no option
+	Small       bool   // 28 high (.dd.sm)
+	Icon        string // an icon before the choice
+	Width       float32
+}
+
+// Dropdown is the one menu for choosing from a list (dropdown.tsx): a
+// frost button with the choice and a chevron, opening a glass menu of the
+// options with a check at the chosen one. *value is the chosen Value;
+// Changed reports a choice. Segments (Seg) are for two to four short
+// options; anything longer, or any list from data, is a Dropdown.
+func Dropdown(c *ui.Context, value *string, options []Option, o DropdownOpts) ui.Element {
+	k := Tok(c)
+	text, logo, icon := o.Placeholder, "", o.Icon
+	if text == "" {
+		text = T("All")
+	}
+	for _, opt := range options {
+		if opt.Value == *value {
+			text, logo = opt.Label, opt.Logo
+			if opt.Icon != "" {
+				icon = opt.Icon
+			}
+		}
+	}
+	h, fs := float32(32), float32(FS)
+	if o.Small {
+		h, fs = 28, FSSm
+	}
+	chosen := *value
+	sel := ui.SelectBase(c, &chosen)
+	trig := Frost(c, sel.Trigger.Height(h).Padding(0, 10, 0, 12).Gap(6).Radius(RBtn).Shrink(0).MaxWidth(240))
+	if o.Width > 0 {
+		trig.Width(o.Width)
+	}
+	if sel.Open() {
+		trig.BorderColor(k.AccentLine)
+	} else if trig.Hovered() {
+		trig.Shadow(0, 0, 0, 3, k.AccentGlow)
+	}
+	trig.Label(o.Label).Children(func() {
+		if icon != "" {
+			Icon(c, icon, 13).TextColor(k.Text3)
+		}
+		if logo != "" {
+			Logo(c, logo, "", 14)
+		}
+		if o.Label != "" {
+			ui.Text(c, o.Label).FontSize(fs).TextColor(k.Text3).SingleLine()
+		}
+		ui.Text(c, text).FontSize(fs).TextColor(k.Text).SingleLine().Shrink(1)
+		Icon(c, "chevron.down", 12).TextColor(k.Text3)
+	})
+	sel.Popup(func(panel ui.Element) {
+		bg := ui.RGBA(255, 255, 255, .97)
+		if k.Dark {
+			bg = ui.RGBA(40, 40, 44, .97)
+		}
+		panel.Margin(4, 0, 0, 0).Padding(6).Gap(1).Radius(RTile).Background(bg).Border(1, k.GlassBorder).
+			Shadow(0, 8, 32, 0, k.GlassShadow).MinWidth(160).MaxWidth(360).MaxHeight(420)
+		ui.Scroll(c).Shrink(1).Children(func() {
+			for _, opt := range options {
+				it := sel.Item(opt.Value).MinHeight(32).Padding(0, 10, 0, 6).Gap(8).Radius(RBtn)
+				if it.Highlighted() {
+					it.Background(k.Hover)
+				}
+				on := opt.Value == *value
+				it.Children(func() {
+					ui.Box(c).Width(16).Shrink(0).Center().TextColor(k.AccentInk).Children(func() {
+						if on {
+							Icon(c, "check", 13)
+						}
+					})
+					if opt.Logo != "" {
+						Logo(c, opt.Logo, opt.Label, 16)
+					}
+					if opt.Icon != "" {
+						Icon(c, opt.Icon, 13)
+					}
+					t := ui.Text(c, opt.Label).FontSize(FS).TextColor(k.Text).SingleLine()
+					if on {
+						t.FontWeight(600)
+					}
+					if opt.Hint != "" {
+						Faint(c, opt.Hint).SingleLine()
+					}
+				})
+			}
+		})
+	})
+	if chosen != *value {
+		*value = chosen
+		sel.Trigger.SetChanged()
+	}
+	return sel.Trigger
+}
+
+// Toggle is the pages' switch (ui.tsx's Toggle): 34 × 20, the accent when
+// on. Changed reports a flip.
+func Toggle(c *ui.Context, on *bool) ui.Element {
+	k := Tok(c)
+	sw := ui.SwitchBase(c, on).Size(34, 20).Radius(10).Padding(2).Shrink(0)
+	track := k.BtnBorder
+	if *on {
+		track = k.Accent
+	}
+	knob := ui.RGB(255, 255, 255)
+	if *on {
+		knob = k.AccentFG
+	}
+	x := sw.Animate("knob", b2f(*on), 150*time.Millisecond)
+	return sw.Background(track).Children(func() {
+		ui.Box(c).Size(16, 16).Radius(8).Background(knob).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .2)).MarginLeft(x * 14)
+	})
+}
+
+func b2f(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// ── Status ──────────────────────────────────────────────────
+
+// StatusColor is a status's dot color (theme.css's status colors).
+func StatusColor(c *ui.Context, s client.Status) ui.Color {
+	k := Tok(c)
+	switch s {
+	case client.StatusRunning, client.StatusStarting:
+		return k.Green
+	case client.StatusWaiting:
+		return k.Orange
+	case client.StatusError:
+		return k.Red
+	}
+	return k.Gray
+}
+
+// StatusLabels are the statuses' words in English (lib.ts statusLabel).
+var StatusLabels = map[client.Status]string{
+	client.StatusRunning: "Running", client.StatusStarting: "Starting", client.StatusWaiting: "Waiting",
+	client.StatusError: "Error", client.StatusDone: "Done", client.StatusIdle: "Idle",
+	client.StatusQueued: "Queued", client.StatusStopped: "Stopped",
+}
+
+// StatusText is a status's word in the views' language.
+func StatusText(s client.Status) string {
+	if l, ok := StatusLabels[s]; ok {
+		return T(l)
+	}
+	return string(s)
+}
+
+// Dot is a status dot of a size (.dot: 7 by default).
+func Dot(c *ui.Context, color ui.Color, size float32) ui.Element {
+	return ui.Box(c).Size(size, size).Radius(size / 2).Background(color).Shrink(0)
+}
+
+// StatusDot is a status's dot.
+func StatusDot(c *ui.Context, s client.Status, size float32) ui.Element {
+	return Dot(c, StatusColor(c, s), size)
+}
+
+// Status is a dot and its word, never color alone (ui.tsx's Status).
+// label "" says the status's own word.
+func Status(c *ui.Context, s client.Status, label string) ui.Element {
+	k := Tok(c)
+	if label == "" {
+		label = StatusText(s)
+	}
+	fg := k.Text
+	switch s {
+	case client.StatusWaiting:
+		fg = k.OrangeFG
+	case client.StatusError:
+		fg = k.RedFG
+	}
+	return ui.Row(c).Gap(5).Shrink(0).Children(func() {
+		d := StatusDot(c, s, 7)
+		if s == client.StatusRunning || s == client.StatusStarting {
+			d.Shadow(0, 0, 0, 3, k.Green.Alpha(.18))
+		}
+		ui.Text(c, label).FontSize(11.5).FontWeight(550).TextColor(fg).SingleLine()
+	})
+}
+
+// Tone is a pill's color (.pill.ok/.warn/.error/.accent, gray otherwise).
+type Tone int
+
+const (
+	ToneGray Tone = iota
+	ToneOK
+	ToneWarn
+	ToneError
+	ToneAccent
+	ToneGold
+)
+
+// ToneOf is a status's tone.
+func ToneOf(s client.Status) Tone {
+	switch s {
+	case client.StatusRunning, client.StatusStarting:
+		return ToneOK
+	case client.StatusWaiting:
+		return ToneWarn
+	case client.StatusError:
+		return ToneError
+	}
+	return ToneGray
+}
+
+// Pill says a state in its color and words (.pill).
+func Pill(c *ui.Context, text string, tone Tone) ui.Element {
+	k := Tok(c)
+	fg, bg := k.GrayFG, k.GrayBG
+	switch tone {
+	case ToneOK:
+		fg, bg = k.GreenFG, k.GreenBG
+	case ToneWarn:
+		fg, bg = k.OrangeFG, k.OrangeBG
+	case ToneError:
+		fg, bg = k.RedFG, k.RedBG
+	case ToneAccent:
+		fg, bg = k.BlueFG, k.BlueBG
+	case ToneGold:
+		fg, bg = k.GoldFG, k.Gold.Alpha(.09)
+	}
+	return ui.Row(c).Gap(5).Padding(2, 8).Radius(999).Background(bg).Shrink(0).Children(func() {
+		ui.Text(c, text).FontSize(FSXs).FontWeight(600).TextColor(fg).SingleLine()
+	})
+}
+
+// Badge is a count that needs a look: approvals waiting (.badge), white
+// on the badge orange. size is its height (18 in the sidebar, 16 in the
+// tree, 15 on the rail).
+func Badge(c *ui.Context, n int, size float32) ui.Element {
+	fs := float32(FSXs)
+	if size < 17 {
+		fs = FS2xs
+	}
+	return ui.Row(c).Height(size).MinWidth(size).Padding(0, (size-8)/2).Radius(size / 2).Background(Tok(c).Badge).
+		Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, fmt.Sprint(n)).FontSize(fs).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
+	})
+}
+
+// Count is a quiet count (.count): how many, needing no look.
+func Count(c *ui.Context, n int) ui.Element {
+	s := ""
+	if n > 0 {
+		s = fmt.Sprint(n)
+	}
+	return ui.Text(c, s).FontSize(FSXs).TextColor(Tok(c).Text3).Shrink(0)
+}
+
+// Chip is a small tag (.chip): a faint name and its value.
+func Chip(c *ui.Context, name, value string) ui.Element {
+	k := Tok(c)
+	return ui.Row(c).Height(20).Padding(0, 7).Gap(5).Radius(RTag).Background(k.Well).Shrink(0).Children(func() {
+		if name != "" {
+			ui.Text(c, name).FontSize(FS2xs).FontWeight(500).TextColor(k.Text3).SingleLine()
+		}
+		if value != "" {
+			ui.Text(c, value).FontSize(FS2xs).FontWeight(500).TextColor(k.Text2).SingleLine()
+		}
+	})
+}
+
+// ── States ──────────────────────────────────────────────────
+
+// Empty says there is nothing here, and what to do (ui.tsx's Empty);
+// more builds what goes under the title (a sentence, a button), or nil.
+func Empty(c *ui.Context, title string, more func()) ui.Element {
+	k := Tok(c)
+	return ui.Column(c).Padding(40, 20).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).FontWeight(600).TextColor(k.Text).TextAlign(ui.Center)
+		if more != nil {
+			ui.Column(c).AlignItems(ui.Center).Gap(8).TextColor(k.Text2).Children(more)
+		}
+	})
+}
+
+// Loading is the placeholder while data loads.
+func Loading(c *ui.Context) ui.Element {
+	return ui.Row(c).Padding(40, 20).Justify(ui.Center).Gap(8).Children(func() {
+		ui.Spinner(c).Size(14, 14)
+		ui.Text(c, T("Loading…")).TextColor(Tok(c).Text3)
+	})
+}

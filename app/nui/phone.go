@@ -1,0 +1,49 @@
+package nui
+
+import (
+	"github.com/egoist/mygo/ui"
+)
+
+// Phones: the system's tab bar is the shell's (app/phone.go, a window per
+// tab); each tab's window shows PhoneView of its root page, with a router
+// of its own. Pages see Page.Phone and lay out for a narrow screen:
+// a large title, rows at least 44 high, sheets instead of menus.
+
+// phoneRoots are the pages a tab opens on, or reaches without a back bar
+// (main.tsx phoneRoots).
+var phoneRoots = map[string]bool{"board": true, "sessions": true, "quotas": true, "me": true, "session": true,
+	"onboarding": true, "new": true, "deliverables": true}
+
+// PhoneView is the content of a phone tab's window, starting at path
+// ("/board", "/sessions", "/quotas", "/me").
+func (a *App) PhoneView(path string) func(c *ui.Context) {
+	router := ui.NewRouter(path)
+	router.Transition = ui.TransitionNone
+	root, _ := splitPath(path)
+	return func(c *ui.Context) {
+		a.applyTheme(c)
+		k := Tok(c)
+		c.Root().Background(k.SheetBG)
+		ui.Column(c).Fill().Children(func() {
+			router.View(c, func(r *ui.Route) {
+				head, _ := splitPath(r.Path())
+				ui.Scroll(c).Grow(1).Children(func() {
+					ui.Column(c).Padding(8, 16, 24, 16).Gap(8).Children(func() {
+						if head != root && !phoneRoots[head] || router.CanGoBack() {
+							b := ui.ButtonBase(c).Height(36).Gap(2).Justify(ui.Start).TextColor(k.AccentInk).Label(T("Back"))
+							b.Children(func() {
+								Icon(c, "chevron.left", 18)
+								ui.Text(c, T("Back")).FontSize(16)
+							})
+							if b.Clicked() {
+								router.Back()
+							}
+						}
+						a.buildPage(c, r, router, true)
+					})
+				})
+			})
+		})
+		a.overlays(c)
+	}
+}

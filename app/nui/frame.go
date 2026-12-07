@@ -1,0 +1,569 @@
+package nui
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// The desktop frame of frame.tsx: a glass top bar under the window's
+// controls (back and forward, where you are, the sample-workspace pill,
+// running and waiting counts, search), the glass navigation panel inset
+// from the window's edges, and the stage where pages lay out their glass
+// panels. The window is transparent over the system's material
+// (vibrancy), under a tint of the appearance; without one (browsers) the
+// ambient washes of theme.css are drawn instead.
+
+// BP is a width breakpoint of layout.tsx: W ≥ 1440, S ≥ 1180, C ≥ 900,
+// N below (the frame); P is a phone.
+type BP int
+
+const (
+	BPP BP = iota
+	BPN
+	BPC
+	BPS
+	BPW
+)
+
+// BPOf is the breakpoint of a content width.
+func BPOf(width float32) BP {
+	switch {
+	case width < 600:
+		return BPP
+	case width < 900:
+		return BPN
+	case width < 1180:
+		return BPC
+	case width < 1440:
+		return BPS
+	}
+	return BPW
+}
+
+// navState is the sidebar's: collapsed to the rail (the person's choice
+// at S and W), shown over the content (N, or C expanded), and which tree
+// rows are open.
+type navState struct {
+	collapsed bool
+	overlay   bool
+	bp        BP
+	// closed: sections ("s:projects"), projects ("p:<id>") and agents
+	// ("a:<id>") the person closed; opened: agents they opened (agents
+	// are closed unless busy).
+	closed, opened map[string]bool
+	flyout         string // the rail's open flyout: "projects" | "machines"
+}
+
+func (n *navState) init() {
+	n.closed, n.opened = map[string]bool{}, map[string]bool{}
+}
+
+// ToggleNav collapses the sidebar to the rail or expands it (⌥⌘S).
+func (a *App) ToggleNav() {
+	if a.nav.bp <= BPC {
+		a.nav.overlay = !a.nav.overlay
+	} else {
+		a.nav.collapsed = !a.nav.collapsed
+	}
+}
+
+// Go goes to a page in the desktop window (menus, deep links).
+func (a *App) Go(path string) { a.Router.Push(path) }
+
+// View is the desktop window's content.
+func (a *App) View(c *ui.Context) {
+	a.applyTheme(c)
+	k := Tok(c)
+	width, _ := c.Size()
+	bp := BPOf(width)
+	if bp == BPP {
+		bp = BPN
+	}
+	if bp != a.nav.bp {
+		a.nav.bp, a.nav.overlay = bp, false
+	}
+	a.shortcuts(c)
+	if c.Vibrancy() {
+		c.Root().Background(ui.Transparent)
+	}
+	ui.Box(c).Fill().Children(func() {
+		a.backdrop(c, k)
+		rail := !a.nav.overlay && (bp == BPC || (bp >= BPS && a.nav.collapsed))
+		hidden := bp == BPN && !a.nav.overlay
+		left := float32(InsetPx)
+		switch {
+		case hidden || (a.nav.overlay && bp == BPN):
+		case rail || (a.nav.overlay && bp == BPC):
+			left += RailW + InsetPx
+		default:
+			left += NavW + InsetPx
+		}
+		a.stage(c, left)
+		if a.nav.overlay {
+			// A scrim under the sidebar shown over the content.
+			s := ui.Box(c).Absolute().Top(BarH).Left(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, .12))
+			if s.Clicked() {
+				a.nav.overlay = false
+			}
+		}
+		if !hidden {
+			a.navPanel(c, rail)
+		}
+		a.topBar(c, bp, rail || hidden)
+		a.overlays(c)
+	})
+}
+
+func (a *App) shortcuts(c *ui.Context) {
+	if c.Shortcut(ui.Cmd, ui.KeyK) {
+		a.OpenPalette()
+	}
+	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyS) {
+		a.ToggleNav()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyN) {
+		a.Go("/new")
+	}
+}
+
+// backdrop is what shows behind the panels: the window's tint over the
+// system's material, or the ambient washes where there is none.
+func (a *App) backdrop(c *ui.Context, k *Tokens) {
+	if c.Vibrancy() {
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.WindowTint).PassThrough()
+		return
+	}
+	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.Ambient[0]).PassThrough().Children(func() {
+		wash := func(x, y float32, col ui.Color) {
+			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().RadialGradient(ui.RadialGradient{
+				Center: ui.Point{X: x, Y: y},
+				Stops:  []ui.GradientStop{{Color: col, At: 0}, {Color: col.Alpha(0), At: 0.6}},
+			})
+		}
+		wash(0.08, 0, k.Ambient[1])
+		wash(1, 0.1, k.Ambient[2])
+		wash(0.6, 1, k.Ambient[3])
+	})
+}
+
+// stage holds the page: in one glass panel that scrolls, or laid out by
+// the page itself (PageDef.OwnStage).
+func (a *App) stage(c *ui.Context, left float32) {
+	st := ui.Column(c).Absolute().Top(BarH + InsetPx).Bottom(InsetPx).Left(left).Right(InsetPx).Gap(Gap).MinWidth(0)
+	st.Children(func() {
+		if a.wsErr != nil && a.ws == nil {
+			Panel(c).Grow(1).Children(func() { a.failed(c) })
+			return
+		}
+		a.Router.View(c, func(r *ui.Route) {
+			head, _ := splitPath(r.Path())
+			d, ok := Lookup(head)
+			if (ok && d.OwnStage) || (!ok && ownStage[head]) {
+				ui.Column(c).Grow(1).Gap(Gap).MinHeight(0).Children(func() { a.buildPage(c, r, a.Router, false) })
+				return
+			}
+			maxW := d.MaxWidth
+			if maxW == 0 {
+				maxW = 1240
+			}
+			Panel(c).Grow(1).Children(func() {
+				ui.Scroll(c).Grow(1).Children(func() {
+					ui.Column(c).Padding(18, 20, 24, 20).MaxWidth(maxW + 40).Children(func() {
+						a.buildPage(c, r, a.Router, false)
+					})
+				})
+			})
+		})
+	})
+}
+
+func (a *App) failed(c *ui.Context) {
+	Empty(c, T("Paddock could not read the workspace"), func() {
+		Muted(c, ErrText(a.wsErr))
+		Btn(c, T("Try again"), "", BtnDefault, BtnMd).OnClick(func() { a.wsErr = nil; a.reloadWorkspace() })
+	}).PaddingTop(80)
+}
+
+// ── The top bar ─────────────────────────────────────────────
+
+type crumb struct {
+	label, to  string
+	icon, name string // a logo key before the label (the session's agent)
+}
+
+func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
+	k := Tok(c)
+	bar := c.TitleBar()
+	w := a.Workspace()
+	head, rest := splitPath(a.Router.Path())
+	padLeft := bar.Left + 20
+	if bar.Left == 0 && runtime.GOOS != "darwin" && !a.platform.Browser {
+		padLeft = 8
+	}
+	row := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(BarH).Gap(16).Padding(0, bar.Right+20, 0, padLeft).DragWindow()
+	row.Background(k.GlassBG).BorderWidth(0, 0, 1, 0).BorderColor(k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow.Alpha(.5))
+	row.Children(func() {
+		if m, ok := a.b.(AppMenu); ok && (runtime.GOOS == "windows" || runtime.GOOS == "linux") {
+			mb := IconBtn(c, "line.3.horizontal", T("Menu"), 16).MarginRight(-8)
+			if mb.Clicked() {
+				b := mb.Bounds()
+				m.ShowAppMenu(int(b.X), int(b.Y+b.H+4))
+			}
+		}
+		a.navToggle(c, k, !navHidden)
+		a.navButtons(c, k)
+		crumbs := a.crumbs(w, head, rest)
+		if bp == BPN {
+			crumbs = crumbs[len(crumbs)-1:]
+		}
+		a.crumbRow(c, k, crumbs)
+		if w != nil && w.Source == "mock" && head != "onboarding" {
+			pill := ui.ButtonBase(c).Height(24).Padding(0, 10).Radius(12).Background(k.AccentSoft).MarginLeft(12).Shrink(0).
+				Tooltip(T("This is the sample workspace; nothing runs. Switch to this machine in Settings."))
+			if bp < BPS {
+				pill.Size(10, 10).Padding(0).Radius(5).Background(k.Accent)
+			}
+			pill.Children(func() {
+				if bp >= BPS {
+					ui.Text(c, T("Sample workspace")).FontSize(FSSm).TextColor(k.AccentInk).SingleLine()
+				}
+			})
+			if pill.Clicked() {
+				a.Go("/settings")
+			}
+		}
+		if (head == "board" || head == "session") && bp >= BPC && w != nil {
+			a.topCounts(c, k, w, head, rest, bp)
+		}
+		ui.Spacer(c)
+		if head != "onboarding" {
+			a.searchBox(c, k, bp)
+		}
+	})
+}
+
+func (a *App) navToggle(c *ui.Context, k *Tokens, shown bool) {
+	label := T("Show sidebar")
+	if shown {
+		label = T("Hide sidebar")
+	}
+	b := Frost(c, ui.ButtonBase(c).Size(34, 30).Radius(15).Center().Shrink(0).MarginRight(-8)).Label(label).Tooltip(label + " (⌥⌘S)")
+	b.TextColor(k.Text)
+	if shown {
+		b.TextColor(k.AccentInk)
+	}
+	if b.Hovered() {
+		b.Background(k.SegOn)
+	}
+	b.Children(func() { Icon(c, "sidebar.left", 16) })
+	if b.Clicked() {
+		a.ToggleNav()
+	}
+}
+
+func (a *App) navButtons(c *ui.Context, k *Tokens) {
+	Frost(c, ui.Row(c).Height(30).Padding(2).Radius(15).Shrink(0)).Label(T("Navigation")).Children(func() {
+		btn := func(icon, label string, can bool, do func()) {
+			b := ui.ButtonBase(c).Size(32, 26).Radius(13).Center().Disabled(!can).Label(label).Tooltip(label)
+			if can {
+				b.TextColor(k.Text)
+				if b.Hovered() {
+					b.Background(k.Hover)
+				}
+			} else {
+				b.TextColor(k.Placeholder).Opacity(.55)
+			}
+			b.Children(func() { Icon(c, icon, 15) })
+			if b.Clicked() {
+				do()
+			}
+		}
+		btn("chevron.left", T("Back")+" (⌘[)", a.Router.CanGoBack(), a.Router.Back)
+		btn("chevron.right", T("Forward")+" (⌘])", a.Router.CanGoForward(), a.Router.Forward)
+	})
+}
+
+// RoleName is an agent's name as the pages show it (board.tsx roleName):
+// "Lead" for an unnamed lead.
+func RoleName(ag client.Agent) string {
+	if ag.Name == "" || (ag.Role == client.RoleLead && strings.EqualFold(ag.Name, "lead")) {
+		if ag.Role == client.RoleLead {
+			return T("Lead")
+		}
+		if ag.Name == "" {
+			return ag.ID
+		}
+	}
+	return ag.Name
+}
+
+func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
+	cs := []crumb{{label: TitleOf(head), to: "/" + head}}
+	if w == nil {
+		return cs
+	}
+	switch head {
+	case "session":
+		ag, task, proj := findAgent(w, rest)
+		cs = cs[:0]
+		if proj != nil {
+			cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID})
+		} else {
+			cs = append(cs, crumb{label: T("Team board"), to: "/board"})
+		}
+		if task != nil {
+			to := "/board?task=" + task.ID
+			if task.Lead != "" && (ag == nil || task.Lead != ag.ID) {
+				to = "/session/" + task.Lead
+			}
+			cs = append(cs, crumb{label: task.Title, to: to})
+		}
+		if ag != nil {
+			name := RoleName(*ag)
+			if name == "" {
+				name = ag.ProgramName
+			}
+			cs = append(cs, crumb{label: name, icon: ag.Icon, name: ag.ProgramName})
+		}
+	case "board":
+		ids := projectFilter(a.Router.Query("project"))
+		if len(ids) == 1 {
+			name := ids[0]
+			for _, p := range w.Projects {
+				if p.ID == ids[0] {
+					name = p.Name
+				}
+			}
+			cs = append(cs, crumb{label: name})
+		} else if len(ids) > 1 {
+			cs = append(cs, crumb{label: T("{0} projects", len(ids))})
+		}
+	case "deliverables":
+		for _, d := range w.Deliverables {
+			if rest != "" && d.ID == rest {
+				cs = append(cs, crumb{label: d.Title})
+			}
+		}
+	}
+	return cs
+}
+
+func projectFilter(q string) []string {
+	var ids []string
+	for _, s := range strings.Split(q, ",") {
+		if s != "" {
+			ids = append(ids, s)
+		}
+	}
+	return ids
+}
+
+// findAgent finds a session's agent, task and project.
+func findAgent(w *client.Workspace, id string) (*client.Agent, *client.Task, *client.Project) {
+	var ag *client.Agent
+	for i := range w.Agents {
+		if w.Agents[i].ID == id {
+			ag = &w.Agents[i]
+		}
+	}
+	if ag == nil {
+		return nil, nil, nil
+	}
+	var task *client.Task
+	for i := range w.Tasks {
+		if w.Tasks[i].ID == ag.TaskID {
+			task = &w.Tasks[i]
+		}
+	}
+	if task == nil {
+		return ag, nil, nil
+	}
+	for i := range w.Projects {
+		if w.Projects[i].ID == task.ProjectID {
+			return ag, task, &w.Projects[i]
+		}
+	}
+	return ag, task, nil
+}
+
+func (a *App) crumbRow(c *ui.Context, k *Tokens, cs []crumb) {
+	ui.Row(c).Gap(4).MinWidth(0).Shrink(1).MarginLeft(8).Label(T("Location")).Children(func() {
+		for i, cr := range cs {
+			last := i == len(cs)-1
+			if i > 0 {
+				Icon(c, "chevron.right", 12).TextColor(k.Text3)
+			}
+			max := 22
+			if last {
+				max = 32
+			}
+			label := MidTrunc(cr.label, max)
+			content := func() {
+				if cr.icon != "" {
+					Mark(c, cr.icon, cr.name, 16)
+				}
+				t := ui.Text(c, label).SingleLine()
+				if last {
+					t.FontWeight(600).TextColor(k.Text)
+				} else {
+					t.FontWeight(500).TextColor(k.Text2)
+				}
+			}
+			if cr.to != "" && !last {
+				b := ui.ButtonBase(c).Height(28).Padding(0, 8).Gap(6).Radius(RBtn).Tooltip(cr.label).Shrink(0)
+				if b.Hovered() {
+					b.Background(k.Hover)
+				}
+				b.Children(content)
+				if b.Clicked() {
+					to := cr.to
+					a.Go(to)
+				}
+				continue
+			}
+			row := ui.Row(c).Height(28).Padding(0, 8).Gap(6).MinWidth(0)
+			if last {
+				row.Shrink(1)
+			} else {
+				row.Shrink(0)
+			}
+			row.Children(content)
+		}
+	})
+}
+
+// MidTrunc shortens a long label in the middle, keeping both ends
+// readable (frame.tsx mid).
+func MidTrunc(s string, max int) string {
+	rs := []rune(s)
+	if len(rs) <= max {
+		return s
+	}
+	head := (max - 1) * 6 / 10
+	if (max-1)*6%10 != 0 {
+		head++
+	}
+	return string(rs[:head]) + "…" + string(rs[len(rs)-(max-1-head):])
+}
+
+func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, rest string, bp BP) {
+	scope := w.Agents
+	machine := ""
+	if head == "session" {
+		ag, task, _ := findAgent(w, rest)
+		scope = nil
+		if task != nil {
+			for _, x := range w.Agents {
+				if x.TaskID == task.ID {
+					scope = append(scope, x)
+				}
+			}
+		}
+		if ag != nil {
+			machine = T("This machine")
+			if ag.Device != "" && ag.Device != w.Hub.Name {
+				machine = ag.Device
+			}
+		}
+	} else if ids := projectFilter(a.Router.Query("project")); len(ids) > 0 {
+		scope = nil
+		for _, x := range w.Agents {
+			for _, id := range ids {
+				if ProjectOf(w, x) == id {
+					scope = append(scope, x)
+				}
+			}
+		}
+	}
+	running, waiting := 0, 0
+	for _, x := range scope {
+		if x.Status == client.StatusRunning {
+			running++
+		}
+		if x.Status == client.StatusWaiting || pendingFor(w, x.ID) > 0 {
+			waiting++
+		}
+	}
+	if running == 0 && waiting == 0 && machine == "" {
+		return
+	}
+	pill := func(color ui.Color, n int, word string) {
+		label := fmt.Sprint(n)
+		if bp == BPW {
+			label = T(word, n)
+		}
+		ui.Row(c).Height(24).Padding(0, 10).Gap(6).Radius(12).Background(k.Well).Shrink(0).Tooltip(T(word, n)).Children(func() {
+			Dot(c, color, 7)
+			ui.Text(c, label).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+		})
+	}
+	ui.Row(c).Gap(8).Shrink(0).Children(func() {
+		if running > 0 && bp >= BPS {
+			pill(k.Green, running, "{0} running")
+		}
+		if waiting > 0 {
+			pill(k.Orange, waiting, "{0} waiting")
+		}
+		if machine != "" && bp == BPW {
+			ui.Row(c).Gap(4).Children(func() {
+				Icon(c, "device", 13).TextColor(k.Text3)
+				ui.Text(c, machine).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+			})
+		}
+	})
+}
+
+func (a *App) searchBox(c *ui.Context, k *Tokens, bp BP) {
+	tip := T("Search agents, sessions, messages…") + " (⌘K)"
+	if bp < BPS {
+		if IconBtn(c, "magnifyingglass", T("Search"), 16).Tooltip(tip).Clicked() {
+			a.OpenPalette()
+		}
+		return
+	}
+	width := float32(180)
+	if bp == BPW {
+		width = 220
+	}
+	b := ui.ButtonBase(c).Width(width).Height(32).Padding(0, 8, 0, 10).Gap(8).Radius(RBtn).Background(k.Well).Shrink(0).
+		Justify(ui.Start).Label(T("Search")).Tooltip(tip)
+	if b.Hovered() {
+		b.Background(k.Hover.Mix(k.Well, .5))
+	}
+	b.Children(func() {
+		Icon(c, "magnifyingglass", 15).TextColor(k.Text3)
+		ui.Text(c, T("Search")).TextColor(k.Placeholder).Grow(1).SingleLine()
+		ui.Text(c, "⌘K").FontSize(FSXs).TextColor(k.Text3).Padding(1, 6).Radius(4).Background(k.Well)
+	})
+	if b.Clicked() {
+		a.OpenPalette()
+	}
+}
+
+// ── Overlays: toasts and the palette ───────────────────────
+
+func (a *App) overlays(c *ui.Context) {
+	a.paletteView(c)
+	if a.toast.msg == "" {
+		return
+	}
+	now := time.Now()
+	if now.After(a.toast.until) {
+		a.toast = toastState{}
+		return
+	}
+	c.After(a.toast.until.Sub(now))
+	k := Tok(c)
+	ui.Overlay(c, func() {
+		Glass(c, ui.Row(c).Absolute().Bottom(24).Left(0).Right(0).Margin(0, ui.Auto).MaxWidth(520).Padding(10, 16).Radius(RTile)).
+			Background(k.SheetBG.Alpha(.96)).Children(func() {
+			ui.Text(c, a.toast.msg).TextColor(k.Text)
+		})
+	})
+}
