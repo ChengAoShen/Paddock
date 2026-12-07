@@ -57,7 +57,9 @@ func writeTree(top string) (string, error) {
 	defer os.Remove(tmpPath)
 	// Starting from the real index keeps git's stat cache, so unchanged
 	// files are not re-hashed.
+	var srcInfo os.FileInfo
 	if src, err := os.Open(idx); err == nil {
+		srcInfo, _ = src.Stat()
 		_, err = io.Copy(tmp, src)
 		src.Close()
 		if err != nil {
@@ -66,6 +68,12 @@ func writeTree(top string) (string, error) {
 		}
 	}
 	tmp.Close()
+	// Git trusts a cached stat only for files older than the index file
+	// itself ("racy git"); the copy must keep the real index's mtime, or a
+	// same-size edit made in the same second as the index would be missed.
+	if srcInfo != nil {
+		_ = os.Chtimes(tmpPath, srcInfo.ModTime(), srcInfo.ModTime())
+	}
 	if fi, _ := os.Stat(tmpPath); fi != nil && fi.Size() == 0 {
 		os.Remove(tmpPath) // git wants no file rather than an empty one
 	}
