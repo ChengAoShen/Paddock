@@ -26,7 +26,8 @@ const rows: Row[] = [
   { label: "Sub-agent, waiting", patch: { status: "running", activity: "" }, sub: true, pend: 1 },
 ];
 
-const levels: [Lod, number][] = [["far", 0.2], ["mid", 0.5], ["normal", 1], ["near", 1.8]];
+const lodName: Record<Lod, string> = { far: "Far", mid: "Mid", normal: "Normal", near: "Near" };
+const levels: [Lod, number][] = [["far", 0.2], ["mid", 0.5], ["normal", 1], ["near", 1.6]];
 
 export function NodeGallery() {
   const w = useWorkspace();
@@ -41,10 +42,10 @@ export function NodeGallery() {
     onRename: () => rerender((x) => x + 1), onRevoke: () => {}, onFold: () => {}, onAct: () => {}, pinTop: [], machine, multi: true,
   } as unknown as Ctx;
   return <div class="scroll"><div class="page wide cvg">
-    <div class="pagehead"><div class="grow"><h1>{tr("Board")}</h1></div></div>
-    <div class="cvg-grid" style={{ gridTemplateColumns: `160px ${levels.map(([, k]) => Math.ceil(SIZE.lead[0] * k) + 24 + "px").join(" ")}` }}>
+    <div class="pagehead"><div class="grow"><h1>{tr("Node states")}</h1></div></div>
+    <div class="cvg-grid" style={{ gridTemplateColumns: `140px ${levels.map(([, k]) => Math.ceil(SIZE.worker[0] * k) + "px").join(" ")}` }}>
       <span />
-      {levels.map(([lv, k]) => <span key={lv} class="label">{lv} · {Math.round(k * 100)}%</span>)}
+      {levels.map(([lv, k]) => <span key={lv} class="label">{tr(lodName[lv])} · {Math.round(k * 100)}%</span>)}
       {rows.map((r, i) => {
         const a = agents[i];
         const kind = r.sub ? "sub" : "worker";

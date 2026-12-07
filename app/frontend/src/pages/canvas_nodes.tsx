@@ -77,6 +77,7 @@ function MachineChip({ m }: { m: Machine }) {
 }
 
 function StatusTag({ a, ctx, n }: { a: Agent; ctx: Ctx; n: number }) {
+  if (!ctx.machine(a).online) return <span class="pill">{tr("Offline")}</span>;
   return n > 0 ? <span class="pill waiting">{tr("Awaiting approval · {0}", n)}</span> : <StatePill a={a} w={ctx.w} />;
 }
 
@@ -99,7 +100,7 @@ function Layer({ lv, n, a, ctx, out }: { lv: Lod; n: LNode; a: Agent; ctx: Ctx; 
   const cls = "ly ly-" + lv + (out ? " out" : "");
   const sub = n.kind === "sub";
   if (lv === "far") {
-    return <div class={cls}>{sub ? <span class={"dot cv-bigdot " + st} /> : <span class="cv-markdot"><Mark icon={a.icon} name={a.program_name} size={24} /><i class={"dot " + st} /></span>}
+    return <div class={cls}>{sub ? <span class={"dot cv-bigdot " + (off ? "" : st)} /> : <span class="cv-markdot"><Mark icon={a.icon} name={a.program_name} size={24} /><i class={"dot " + (off ? "" : st)} /></span>}
       {ctx.multi && !sub && <i class="cv-mdot cv-farm" style={{ "--mc": `var(--m${ctx.machine(a).slot})` } as Record<string, string>} title={ctx.machine(a).name} />}</div>;
   }
   if (lv === "mid") {
