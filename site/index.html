@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paddock — 你是老板，不是监工</title>
+<meta name="description" content="Paddock 把 Claude Code、Codex、Antigravity 等 Agent 组成跨厂商团队：统一额度池、关系图·时间线·看板列三种视图、一键工作流、多设备与手机远程。开源，MIT。">
+<link rel="icon" href="img/icon-light.png">
+<link rel="alternate" hreflang="en" href="en/">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="img/icon-dark.png"><img src="img/icon-light.png" alt=""></picture>Paddock</a>
+  <div class="links">
+    <a href="#boss">理念</a><a href="#views">三种视图</a><a href="#pool">额度池</a><a href="#flows">工作流</a><a href="#compare">对比</a><a href="#faq">常见问题</a>
+  </div>
+  <span class="spacer"></span>
+  <a class="lang" href="en/">English</a>
+  <a class="btn sm primary" href="#download">下载</a>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <span class="kicker">开源 · MIT · macOS / Windows / Linux / iOS / Android</span>
+  <h1>You are the boss,<br><span class="muted">not the supervisor.</span></h1>
+  <p class="lead"><b>你是老板，不是监工。</b>定目标、批关键操作、收交付物；Claude Code、Codex、Antigravity 等 Agent 组成跨厂商团队，用你所有订阅组成的额度池，在你所有的电脑上干活。</p>
+  <div class="ctas">
+    <a class="btn primary" href="#download" data-os-label='{"mac":"下载 macOS 版","windows":"下载 Windows 版","linux":"下载 Linux 版","ios":"下载 iOS 版","android":"下载 Android 版"}'>下载</a>
+    <a class="btn" href="#views">看看怎么用</a>
+  </div>
+  <div class="meta">免费开源 · 不转售 Token · 用你已经付费的订阅</div>
+  <div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="img/board-dark.jpg"><img src="img/board-light.jpg" width="1800" height="1125" alt="Paddock 团队看板：Agent 关系图、审批列表和各订阅的额度"></picture></div>
+</div></header>
+
+<section class="block" id="boss"><div class="wrap">
+  <div class="eyebrow">重塑管理 Agent 的方式</div>
+  <h2>别再盯着一排终端了</h2>
+  <p class="sub">一个 Agent 时，看着它干活还行；五个、十个、分在几台机器上时，人就成了瓶颈。Paddock 把人从“监工”换回“老板”。</p>
+  <div class="versus">
+    <div class="card them"><h3>监工</h3><ul>
+      <li>开一排终端，挨个切过去看进度</li>
+      <li>每条命令都要你点“允许”</li>
+      <li>一个订阅用完，手动换账号、换 Agent</li>
+      <li>把这个 Agent 的结果复制给那个 Agent</li>
+      <li>离开电脑，一切都停下来等你</li>
+    </ul></div>
+    <div class="card us"><h3>老板</h3><ul>
+      <li>选一个工作流，主控 Agent 自己拆解、派活</li>
+      <li>只有危险操作和关键决定才来找你</li>
+      <li>额度池自动换账号，每次切换都看得见</li>
+      <li>团队总线上 Agent 之间自己传消息、交接</li>
+      <li>手机上右滑允许、左滑拒绝，随时收交付物</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section class="block" id="views"><div class="wrap center">
+  <div class="eyebrow">三种视图</div>
+  <h2>同一个团队，三种看法</h2>
+  <p class="sub">分工看关系图，过程看时间线，状态看看板列。右边的审批队列把所有 Agent 的请求排成一列。</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" aria-controls="v-graph">关系图</button>
+    <button role="tab" aria-selected="false" aria-controls="v-time">时间线</button>
+    <button role="tab" aria-selected="false" aria-controls="v-cols">看板列</button>
+  </div>
+  <div id="v-graph" class="panel"><p class="tabtext">谁是主控、它派出了哪些工作 Agent、谁在等审批、消息怎么流动。缩放时信息量跟着变；多台机器上的 Agent 用颜色区分。</p>
+    <div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="img/board-dark.jpg"><img src="img/board-light.jpg" loading="lazy" width="1800" height="1125" alt="关系图视图"></picture></div></div>
+  <div id="v-time" class="panel" hidden><p class="tabtext">每个 Agent 在什么时候做了什么、等了多久审批、哪里卡住了——复盘一次长任务最快的方式。</p>
+    <div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="img/timeline-dark.jpg"><img src="img/timeline-light.jpg" loading="lazy" width="1800" height="1125" alt="时间线视图"></picture></div></div>
+  <div id="v-cols" class="panel" hidden><p class="tabtext">运行中、等待审批、出错、完成——像管理工单一样管理 Agent。</p>
+    <div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="img/columns-dark.jpg"><img src="img/columns-light.jpg" loading="lazy" width="1800" height="1125" alt="看板列视图"></picture></div></div>
+</div></section>
+
+<section class="block" id="agents"><div class="wrap center">
+  <div class="eyebrow">跨厂商</div>
+  <h2>你已经在用的 Agent，全都能进团队</h2>
+  <p class="sub">20 多个编程 Agent，一键安装；Claude Code 和 Codex 还能选原生协议直接驱动。</p>
+  <div class="logos">
+    <span><img src="img/logos/claudecode.svg" alt="">Claude Code</span><span><img src="img/logos/codex.svg" alt="">Codex</span>
+    <span><img src="img/logos/antigravity.svg" alt="">Antigravity</span><span><img class="mono" src="img/logos/githubcopilot.svg" alt="">Copilot CLI</span>
+    <span><img class="mono" src="img/logos/cursor.svg" alt="">Cursor CLI</span><span><img src="img/logos/geminicli.svg" alt="">Gemini CLI</span>
+    <span><img class="mono" src="img/logos/opencode.svg" alt="">OpenCode</span><span><img class="mono" src="img/logos/kimi.svg" alt="">Kimi Code</span>
+    <span><img src="img/logos/qwen.svg" alt="">Qwen Code</span><span><img class="mono" src="img/logos/cline.svg" alt="">Cline</span>
+    <span><img class="mono" src="img/logos/grok.svg" alt="">Grok Build</span><span><img class="mono" src="img/logos/goose.svg" alt="">Goose</span>
+    <span><img src="img/logos/kiro.svg" alt="">Kiro</span><span><img class="mono" src="img/logos/nousresearch.svg" alt="">Hermes</span>
+    <span><img src="img/logos/openclaw.svg" alt="">OpenClaw</span><span><img class="mono" src="img/logos/pi.svg" alt="">Pi</span>
+    <span><img class="mono" src="img/logos/qoder.svg" alt="">Qoder</span><span><img src="img/logos/codebuddy.svg" alt="">CodeBuddy</span>
+    <span><img src="img/logos/deepseek.svg" alt="">DeepSeek Harness</span><span><img src="img/logos/minimax.svg" alt="">MiniMax Code</span>
+  </div>
+</div></section>
+
+<section class="block" id="pool"><div class="wrap">
+  <div class="pool">
+    <div>
+      <div class="eyebrow">统一额度池</div>
+      <h2>所有订阅，所有 Agent 共用</h2>
+      <p class="sub">Claude、ChatGPT、Copilot、Gemini、Grok 订阅，智谱、Kimi、MiniMax、百炼、火山、OpenCode Go 等编程套餐，OpenRouter 等聚合平台和本地模型，放进同一个池子。一个账号用完，下一个接上——想要稳定？一键改成“仅额度用完时”或“关”。</p>
+      <div class="logos" style="justify-content:flex-start">
+        <span><img src="img/logos/claude.svg" alt="">Claude</span><span><img class="mono" src="img/logos/openai.svg" alt="">ChatGPT</span>
+        <span><img src="img/logos/gemini.svg" alt="">Gemini</span><span><img src="img/logos/zhipu.svg" alt="">智谱 GLM</span>
+        <span><img class="mono" src="img/logos/kimi.svg" alt="">Kimi</span><span><img src="img/logos/minimax.svg" alt="">MiniMax</span>
+        <span><img src="img/logos/bailian.svg" alt="">百炼</span><span><img src="img/logos/volcengine.svg" alt="">火山方舟</span>
+        <span><img src="img/logos/openrouter.svg" alt="">OpenRouter</span><span><img class="mono" src="img/logos/ollama.svg" alt="">Ollama</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="acct"><span>ChatGPT Pro <span class="tag">· 5 小时窗口</span></span><span class="bar"><i class="full" style="width:100%"></i></span><span class="pct">100%</span></div>
+      <div class="acct"><span>ChatGPT Plus <span class="tag">· 周窗口</span></span><span class="bar"><i style="width:31%"></i></span><span class="pct">31%</span></div>
+      <div class="acct"><span>Claude Max <span class="tag">· 5 小时窗口</span></span><span class="bar"><i style="width:62%"></i></span><span class="pct">62%</span></div>
+      <div class="acct"><span>GLM Coding Plan <span class="tag">· 月度</span></span><span class="bar"><i style="width:18%"></i></span><span class="pct">18%</span></div>
+      <div class="switch">已切换账号：ChatGPT Pro → ChatGPT Plus（额度用完）——这条会出现在对话里和路由日志中。</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="block" id="flows"><div class="wrap">
+  <div class="eyebrow">一键工作流</div>
+  <h2>选一种协作方式，团队自己运转</h2>
+  <p class="sub">新建任务时选好工作流和每个角色用哪个 Agent，Paddock 负责把它们组织起来。</p>
+  <div class="flows">
+    <div class="card"><b>主控 + 工作 Agent</b><span>主控拆解任务，派给不同厂商的 Agent 并行开发，汇总结果。</span></div>
+    <div class="card"><b>多版本择优</b><span>几个 Agent 各做一版，放在一起比，选最好的。</span></div>
+    <div class="card"><b>实现 + 评审循环</b><span>一个写、一个审，来回直到评审通过。</span></div>
+    <div class="card"><b>循环直到完成</b><span>反复迭代，直到测试通过或满足你给的条件。</span></div>
+    <div class="card"><b>流水线</b><span>按阶段接力：设计 → 实现 → 测试 → 文档。</span></div>
+    <div class="card"><b>定时 · 事件触发 · 盯守</b><span>按时间表、git 推送或 GitHub 事件自动开工，或一直盯着某件事。</span></div>
+  </div>
+  <div class="shot" style="margin-top:28px"><picture><source media="(prefers-color-scheme: dark)" srcset="img/new-dark.jpg"><img src="img/new-light.jpg" loading="lazy" width="1800" height="1125" alt="新建任务：选择项目、工作流和 Agent"></picture></div>
+</div></section>
+
+<section class="block" id="split"><div class="wrap">
+  <div class="split">
+    <div>
+      <div class="eyebrow">拆分与合回</div>
+      <h2>聊到一半，拆成几条线并行</h2>
+      <p class="sub">一段对话里讨论出了好几件事？不用新开会话、复制上下文。</p>
+      <ol class="steps">
+        <li><b>拆分</b>：Agent 建议怎么拆，你确认每条线的目标、交给哪个 Agent、在哪台机器上跑。</li>
+        <li><b>只带需要的上下文</b>：每条线拿到一个精简的上下文包，密钥自动打码。</li>
+        <li><b>并行开工</b>：每条线有自己的 worktree，原对话里能看到它们的进度。</li>
+        <li><b>合回</b>：做完把代码和对话纪要一起带回原对话。</li>
+      </ol>
+    </div>
+    <div class="card">
+      <div class="acct" style="grid-template-columns:1fr 120px 70px"><span><b>后端</b> <span class="tag">· Codex · 拆出</span></span><span class="bar"><i style="width:70%"></i></span><span class="pct">运行中</span></div>
+      <div class="acct" style="grid-template-columns:1fr 120px 70px"><span><b>前端</b> <span class="tag">· Antigravity · 拆出</span></span><span class="bar"><i style="width:100%;background:var(--green)"></i></span><span class="pct">完成</span></div>
+      <div class="acct" style="grid-template-columns:1fr 120px 70px"><span><b>测试</b> <span class="tag">· Claude Code · 服务器</span></span><span class="bar"><i style="width:35%"></i></span><span class="pct">运行中</span></div>
+      <div class="switch">前端已汇报：表单和深浅色都做好了。<a href="#split">合回来…</a></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="block" id="devices"><div class="wrap">
+  <div class="eyebrow">设备集合与手机远程</div>
+  <h2>每一台电脑的算力，都联合起来</h2>
+  <div class="grid3">
+    <div class="card"><h3>SSH 一键部署</h3><p>填一个服务器地址，Paddock 自己上传、启动，服务器上什么都不用装。断开 SSH，Agent 继续跑。</p></div>
+    <div class="card"><h3>配对码加入</h3><p>公司电脑、学校服务器在防火墙后面？在那台机器上输入配对码，主动连进来。</p></div>
+    <div class="card"><h3>手机随身带</h3><p>iOS、Android 上看进度、继续对话；审批卡片右滑允许、左滑拒绝；端到端加密。</p></div>
+  </div>
+</div></section>
+
+<section class="block" id="compare"><div class="wrap">
+  <div class="eyebrow">对比</div>
+  <h2>同时做到这四件事的，只有 Paddock</h2>
+  <p class="sub">统一额度池、跨厂商 Agent 团队、多设备、手机远程。以下根据各项目 2026 年 12 月公开的文档整理。</p>
+  <div class="cmpwrap"><table class="cmp">
+    <thead><tr><th></th><th class="us">Paddock</th><th>T3 Code</th><th>Multica</th><th>Paseo</th><th>Orca</th><th>Eta</th></tr></thead>
+    <tbody>
+      <tr><td>订阅 / Key 统一额度池，跨账号自动切换</td><td class="yes">✓</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td>切换账号</td><td>部分</td></tr>
+      <tr><td>跨厂商多 Agent 团队（主控派活）</td><td class="yes">✓</td><td>交接</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+      <tr><td>关系图 + 时间线 + 看板列</td><td class="yes">✓</td><td class="no">—</td><td>看板</td><td class="no">—</td><td class="no">—</td><td>看板</td></tr>
+      <tr><td>一键工作流（择优、评审循环、流水线、定时）</td><td class="yes">✓</td><td class="no">—</td><td>部分</td><td>部分</td><td class="yes">✓</td><td>部分</td></tr>
+      <tr><td>拆分 / 合回对话</td><td class="yes">✓</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+      <tr><td>多设备（SSH 部署、配对加入）</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+      <tr><td>手机远程（iOS + Android）</td><td class="yes">✓</td><td class="yes">✓</td><td>仅 iOS</td><td class="yes">✓</td><td class="yes">✓</td><td>侧载</td></tr>
+      <tr><td>开源协议</td><td>MIT</td><td>MIT</td><td>源码可见</td><td>Apache-2.0</td><td>MIT</td><td>MIT</td></tr>
+    </tbody>
+  </table></div>
+  <p class="fine">“部分”与“切换账号”的具体含义见 README 中的脚注。</p>
+</div></section>
+
+<section class="block" id="faq"><div class="wrap" style="max-width:860px">
+  <div class="eyebrow">常见问题</div>
+  <h2>常见问题</h2>
+  <details class="q"><summary>Paddock 收费吗？</summary><p>不收费，MIT 开源。Paddock 不转售 Token，用的是你自己已经付费的订阅和 Key。</p></details>
+  <details class="q"><summary>一定要走额度池吗？会不会被封号？</summary><p>不一定。每个 Agent 都可以选“直连自己的订阅”，完全不经过网关；自动切换也可以设成“仅额度用完时”或“关”。各厂商的使用条款请自行判断。</p></details>
+  <details class="q"><summary>我的代码和对话存在哪里？</summary><p>都在你自己的电脑上：会话、检查点和交付物存在本机；网关只在本机转发请求到你选的厂商。手机通过端到端加密的中继连接，中继看不到内容。</p></details>
+  <details class="q"><summary>支持哪些 Agent？要先装好吗？</summary><p>Claude Code、Codex、Antigravity、Copilot CLI、Cursor CLI、OpenCode、Kimi Code、Qwen Code、Hermes、OpenClaw、Pi 等 20 多个。没装的可以在“Agent 程序”页一键安装。</p></details>
+  <details class="q"><summary>和直接开几个终端跑 Agent 有什么区别？</summary><p>终端里你是监工：盯进度、逐条审批、手动传话。Paddock 里你是老板：主控派活，Agent 之间自己交接，只有关键决定找你，三种视图随时看全局，离开电脑也能用手机处理。</p></details>
+  <details class="q"><summary>为什么用 Go 写？</summary><p>后端、网关、桌面和手机客户端都是 Go，原生小巧、内存占用低，界面支持热更新。</p></details>
+</div></section>
+
+<section class="block" id="download"><div class="wrap">
+  <div class="eyebrow">下载</div>
+  <h2>开始当老板</h2>
+  <p class="sub">首个公开版本即将发布。</p>
+  <div class="dl">
+    <div class="card"><h3>macOS</h3><p>macOS 12+ · Apple 芯片 / Intel</p><div class="row"><span class="btn sm">即将发布</span></div></div>
+    <div class="card"><h3>Windows</h3><p>Windows 10+ · x64 / ARM64</p><div class="row"><span class="btn sm">即将发布</span></div></div>
+    <div class="card"><h3>Linux</h3><p>x86-64 / ARM64 · AppImage · deb</p><div class="row"><span class="btn sm">即将发布</span></div></div>
+    <div class="card"><h3>iPhone / iPad</h3><p>iPhone 和 iPad</p><div class="row"><span class="btn sm">即将上架</span></div></div>
+    <div class="card"><h3>Android</h3><p>APK · 应用商店即将上架</p><div class="row"><span class="btn sm">即将发布</span></div></div>
+    <div class="card"><h3>服务器</h3><p>不用安装：在桌面端用 SSH 添加，自动部署</p><div class="row"><a class="btn sm" href="#devices">怎么添加</a></div></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span>
+  <a href="#faq">常见问题</a><a href="en/">English</a>
+  <span>Paddock 不隶属于任何 Agent 或模型厂商；各商标归其所有者。</span>
+</div></footer>
+
+<script src="site.js"></script>
+</body>
+</html>
