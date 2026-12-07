@@ -199,6 +199,9 @@ async function start() {
     workspace.refresh();
   }
   render(<App />, document.getElementById("app")!);
+  // the launch icon fades once the first page is drawn
+  const boot = document.getElementById("boot");
+  if (boot) setTimeout(() => { boot.classList.add("gone"); setTimeout(() => boot.remove(), 250); }, 60);
 
   // Rendered (render is synchronous): end the bundle's trial. Not tied to
   // an animation frame, which a hidden window never gets.

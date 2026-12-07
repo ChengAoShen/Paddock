@@ -5,8 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>Paddock</title>
+    <style>
+      /* On phones, the icon of the launch screen stays where it was until the app has drawn. */
+      #boot { display: none; }
+      @media (pointer: coarse) {
+        #boot { display: flex; position: fixed; inset: 0; z-index: 9999; align-items: center; justify-content: center; background: #fff; transition: opacity .18s ease-out; }
+        #boot img { width: 120px; height: 120px; }
+        #boot.gone { opacity: 0; pointer-events: none; }
+      }
+      @media (pointer: coarse) and (prefers-color-scheme: dark) { #boot { background: #000; } }
+    </style>
   </head>
   <body>
+    <div id="boot" aria-hidden="true"><img src="/boot.png" alt="" /></div>
     <div id="app"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
