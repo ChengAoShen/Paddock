@@ -151,7 +151,30 @@ ALTER TABLE sessions ADD COLUMN name_source TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN delegated_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN task TEXT NOT NULL DEFAULT '';
 `,
+	// 5: conversation records (CONCEPTS.md §5.4): an explicit project
+	// (moved, detached, imported), archive and soft delete, where a
+	// detached tree came from, imports, and full-text search over message
+	// text (trigram: substrings, CJK included; contentless, so the text is
+	// not stored twice). The index is filled from the messages after the
+	// migration (see backfillFTS) and kept up to date by Append.
+	`
+ALTER TABLE sessions ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN archived TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN deleted TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN detached_from TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN imported TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN source_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN source_hash TEXT NOT NULL DEFAULT '';
+CREATE INDEX sessions_updated ON sessions(updated);
+CREATE INDEX sessions_source ON sessions(imported, source_id);
+CREATE INDEX sessions_deleted ON sessions(deleted) WHERE deleted != '';
+CREATE VIRTUAL TABLE message_fts USING fts5(text, content='', contentless_delete=1, tokenize='trigram');
+`,
 }
+
+// afterMigration runs Go code in the transaction of a migration (by its
+// 1-based number), for what SQL alone cannot do.
+var afterMigration = map[int]func(*sql.Tx) error{5: backfillFTS}
 
 func (s *Store) migrate() error {
 	var v int
@@ -166,6 +189,12 @@ func (s *Store) migrate() error {
 		if _, err := tx.Exec(migrations[i]); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+		if fn := afterMigration[i+1]; fn != nil {
+			if err := fn(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("migration %d: %w", i+1, err)
+			}
 		}
 		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
 			tx.Rollback()

@@ -163,21 +163,39 @@ func (s *Store) appendLocked(m Message, root bool) (Message, error) {
 		return m, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO messages(`+msgCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID, m.Session, m.Parent, m.Role, mustJSON(m.Content), m.Agent, m.Model, m.StopReason, m.Checkpoint, m.Turn,
-		m.SeqFrom, m.SeqTo, m.Origin, m.InputTokens, m.OutputTokens, ts(m.Created)); err != nil {
+	if err := insertMessage(tx, m); err != nil {
 		return m, err
-	}
-	for _, h := range m.Attachments {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO message_attachments(message_id, hash) VALUES(?,?)`, m.ID, h); err != nil {
-			return m, err
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return m, err
 	}
 	x.Head = m.ID
 	return m, s.putSession(x)
+}
+
+// insertMessage writes m, its attachments and its search index entry.
+func insertMessage(tx *sql.Tx, m Message) error {
+	res, err := tx.Exec(`INSERT INTO messages(`+msgCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ID, m.Session, m.Parent, m.Role, mustJSON(m.Content), m.Agent, m.Model, m.StopReason, m.Checkpoint, m.Turn,
+		m.SeqFrom, m.SeqTo, m.Origin, m.InputTokens, m.OutputTokens, ts(m.Created))
+	if err != nil {
+		return err
+	}
+	for _, h := range m.Attachments {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO message_attachments(message_id, hash) VALUES(?,?)`, m.ID, h); err != nil {
+			return err
+		}
+	}
+	if text := IndexText(m.Content); text != "" {
+		rowid, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO message_fts(rowid, text) VALUES(?,?)`, rowid, text); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Message finds a message.

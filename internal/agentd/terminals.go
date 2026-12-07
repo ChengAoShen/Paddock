@@ -415,6 +415,7 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 		saved.ACPSession = conv
 	}
 	_ = m.store.Save(saved)
+	m.terminalMode(saved, conv, true)
 	return t, nil
 }
 
@@ -433,6 +434,7 @@ func (m *Manager) leftTerminal(id string, resume bool) {
 		meta.Status = StatusExited
 	}
 	_ = m.store.Save(meta)
+	m.terminalMode(meta, meta.ACPSession, false)
 	if resume {
 		go func() {
 			if _, err := m.Resume(context.Background(), id); err != nil {

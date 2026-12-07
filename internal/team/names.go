@@ -246,6 +246,9 @@ func (h *Hub) autoName(id, task string) {
 // setName renames a session (unique in its tree) when ok allows it, and
 // announces it on the team's events (kind "renamed").
 func (h *Hub) setName(id, want, source string, ok func(store.Session) bool) (store.Session, error) {
+	// After the events queued so far: the session's creation event carries
+	// the title made with the old name. (Never called by the importer.)
+	h.Flush()
 	x, err := h.db.Session(id)
 	if err != nil {
 		return x, err
@@ -258,12 +261,22 @@ func (h *Hub) setName(id, want, source string, ok func(store.Session) bool) (sto
 	name := uniqueIn(h.takenNames(x, id), want)
 	prev := x.Name
 	allowed := true
+	// agentd has the title too, and the store copies it from the
+	// session's events: agentd's changes first.
+	if t, changed := renamedTitle(x.Title, prev, name); changed && (ok == nil || ok(x)) {
+		if _, err := h.m.SetTitle(context.Background(), id, t); err != nil {
+			h.log.Debug("title not changed in agentd", "session", id, "err", err)
+		}
+	}
 	x, err = h.db.UpdateSession(id, func(y *store.Session) {
 		if ok != nil && !ok(*y) {
 			allowed = false
 			return
 		}
 		y.Name, y.NameSource = name, source
+		if t, changed := renamedTitle(y.Title, prev, name); changed {
+			y.Title = t
+		}
 	})
 	if err != nil || !allowed {
 		return x, err
@@ -272,6 +285,18 @@ func (h *Hub) setName(id, want, source string, ok func(store.Session) bool) (sto
 		h.teamEvent(x.Team, "renamed", map[string]string{"session": id, "name": name, "previous": prev, "name_source": source})
 	}
 	return x, nil
+}
+
+// renamedTitle follows a rename in a title that starts with the old name:
+// a delegated agent's title is "<name>: <task>", and its first name is
+// often a fallback ("工作 Agent 1: 修复登录") replaced by the generated
+// one later.
+func renamedTitle(title, prev, name string) (string, bool) {
+	rest, ok := strings.CutPrefix(title, prev+": ")
+	if prev == "" || prev == name || !ok {
+		return title, false
+	}
+	return name + ": " + rest, true
 }
 
 // Rename is the person renaming an agent (PATCH /v1/sessions/{id}).

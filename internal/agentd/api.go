@@ -120,6 +120,7 @@ func (m *Manager) Handler() http.Handler {
 		reply(w, d, err)
 	})
 	m.approvalRoutes(mux)
+	m.recordRoutes(mux)
 	mux.HandleFunc("POST /v1/attachments", func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(io.LimitReader(r.Body, MaxAttachment+1))
 		if err != nil {

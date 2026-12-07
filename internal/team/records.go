@@ -1,0 +1,559 @@
+package team
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/agentd"
+	"paddock/internal/convimport"
+	"paddock/internal/store"
+	"paddock/internal/worktree"
+)
+
+// Conversation records (docs/CONCEPTS.md §5.4, API in docs/PLAN.md
+// "Conversations API"): every conversation of every project, agent and
+// device in one list with full-text search; taking one out of its tree,
+// moving it to another project, continuing it with another agent;
+// export; importing the agents' own histories; archive and delete.
+//
+//	GET    /v1/conversations                    list / search (ConvFilter as query parameters) → ConvPage
+//	GET    /v1/conversations/{id}?all=1         {conversation, head, messages}
+//	POST   /v1/conversations/{id}/detach        {project?}: a tree of its own
+//	POST   /v1/conversations/{id}/move          {project}: to another project (detached first if not a root)
+//	POST   /v1/conversations/{id}/attach        {parent}: hang it below another conversation
+//	POST   /v1/conversations/{id}/continue      ContinueRequest: carry on with an agent (handoff)
+//	POST   /v1/conversations/{id}/archive       {archived?, tree?}
+//	POST   /v1/conversations/{id}/unarchive     {tree?}
+//	DELETE /v1/conversations/{id}?purge=1       soft delete (purged after 30 days; purge=1 now)
+//	POST   /v1/conversations/{id}/restore       undo a soft delete
+//	GET    /v1/conversations/{id}/export        ?format=markdown|json|html&tree=1&mask=0&envelope=1
+//	GET    /v1/conversations/importable         ?source=claude,codex&limit=
+//	POST   /v1/conversations/import/preview     ImportRequest → ImportPlan (nothing written)
+//	POST   /v1/conversations/import             ImportRequest → ImportPlan
+
+// records is the conversation records' state of a Hub.
+type records struct {
+	once sync.Once
+	mu   sync.Mutex
+	// tails follow agents' histories while they run in terminal mode.
+	tails map[string]*termTail
+	// scan caches the importable list briefly (it reads many files).
+	scanAt   time.Time
+	scanList []convimport.Candidate
+}
+
+var recordsOf sync.Map // *Hub -> *records
+
+func (h *Hub) recs() *records {
+	v, _ := recordsOf.LoadOrStore(h, &records{tails: map[string]*termTail{}})
+	r := v.(*records)
+	r.once.Do(func() {
+		// Not in h.bg (which waits for name generation): it lives as long
+		// as the Hub and ends with h.ctx.
+		go h.purgeLoop(r)
+	})
+	return r
+}
+
+// purgeEvery is how often deleted conversations past PurgeAfter are
+// purged (also once shortly after start).
+var purgeEvery = 6 * time.Hour
+
+// purgeLoop purges expired conversations: once shortly after start, then
+// every purgeEvery. It writes only when something expired.
+func (h *Hub) purgeLoop(r *records) {
+	defer recordsOf.Delete(h)
+	t := time.NewTimer(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-h.ctx.Done():
+			r.stopTails()
+			return
+		case <-t.C:
+		}
+		if n, err := h.PurgeExpired(h.ctx, time.Now()); err != nil {
+			h.log.Warn("purge deleted conversations", "err", err)
+		} else if n > 0 {
+			h.log.Info("purged deleted conversations", "count", n)
+		}
+		t.Reset(purgeEvery)
+	}
+}
+
+// PurgeExpired purges the conversations deleted more than PurgeAfter
+// before now; it returns how many.
+func (h *Hub) PurgeExpired(ctx context.Context, now time.Time) (int, error) {
+	ids, err := h.db.Expired(now.Add(-store.PurgeAfter))
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	return len(ids), h.purge(ctx, ids)
+}
+
+// purge removes conversations for good, with agentd's files of them (so
+// they are not imported again from the event logs).
+func (h *Hub) purge(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		if _, err := h.m.Session(id); err == nil {
+			if err := h.m.Remove(ctx, id); err != nil {
+				h.log.Warn("remove session files", "session", id, "err", err)
+			}
+		}
+		h.mu.Lock()
+		delete(h.state, id)
+		delete(h.prefix, id)
+		h.mu.Unlock()
+	}
+	_, err := h.db.Purge(ids)
+	return err
+}
+
+// ---- operations ----
+
+func (h *Hub) conversation(id string) (store.ConvRow, error) {
+	h.Flush()
+	if _, err := h.db.Session(id); errors.Is(err, store.ErrNotFound) {
+		h.ensureRow(id)
+	}
+	x, err := h.db.Conversation(id)
+	if err != nil {
+		return x, notFound(fmt.Errorf("no conversation %s", id))
+	}
+	return x, nil
+}
+
+// resolveProject takes a project id or a repository path (made a project).
+func (h *Hub) resolveProject(p string) (store.Project, error) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return store.Project{}, badRequest(errors.New("give a project (id or repository path)"))
+	}
+	if pr, err := h.db.ProjectByID(p); err == nil {
+		return pr, nil
+	}
+	if filepath.IsAbs(p) {
+		root := p
+		if r, err := worktree.MainRoot(p); err == nil && r != "" {
+			root = r
+		}
+		return h.db.ProjectFor(root)
+	}
+	return store.Project{}, notFound(fmt.Errorf("no project %s", p))
+}
+
+// Detach makes a conversation (with what is below it) a tree of its own,
+// in its project or in project.
+func (h *Hub) Detach(id, project string) (store.ConvRow, error) {
+	x, err := h.conversation(id)
+	if err != nil {
+		return x, err
+	}
+	if x.Team != "" {
+		if t, err := h.db.Team(x.Team); err == nil && t.Lead == id {
+			return x, badRequest(fmt.Errorf("%s leads team %s: move the whole tree instead", id, x.Team))
+		}
+	}
+	pid := ""
+	if project != "" {
+		p, err := h.resolveProject(project)
+		if err != nil {
+			return x, err
+		}
+		pid = p.ID
+	}
+	if err := h.db.Detach(id, pid); err != nil {
+		return x, err
+	}
+	h.teamEvent(x.Team, "detached", map[string]string{"session": id, "project": pid})
+	return h.db.Conversation(id)
+}
+
+// Move moves a conversation's tree to another project; a conversation
+// that is not a root is detached first.
+func (h *Hub) Move(id, project string) (store.ConvRow, error) {
+	x, err := h.conversation(id)
+	if err != nil {
+		return x, err
+	}
+	p, err := h.resolveProject(project)
+	if err != nil {
+		return x, err
+	}
+	if x.Parent != "" {
+		return h.Detach(id, p.ID)
+	}
+	if x.Team != "" {
+		// A team's tree: the team's task moves, and every member with it.
+		if t, err := h.db.Team(x.Team); err == nil && t.Lead == id {
+			members, _ := h.db.TeamSessions(x.Team)
+			ids := []string{}
+			for _, m := range members {
+				ids = append(ids, m.ID)
+			}
+			if err := h.db.SetProject(ids, p.ID); err != nil {
+				return x, err
+			}
+			return h.db.Conversation(id)
+		}
+		return h.Detach(id, p.ID)
+	}
+	sub, err := h.db.Subtree(id)
+	if err != nil {
+		return x, err
+	}
+	if err := h.db.SetProject(sub, p.ID); err != nil {
+		return x, err
+	}
+	return h.db.Conversation(id)
+}
+
+// AttachTo hangs a conversation below parent (into its team and project).
+func (h *Hub) AttachTo(id, parent string) (store.ConvRow, error) {
+	if _, err := h.conversation(id); err != nil {
+		return store.ConvRow{}, err
+	}
+	p, err := h.conversation(parent)
+	if err != nil {
+		return store.ConvRow{}, err
+	}
+	if err := h.db.AttachTo(id, parent); err != nil {
+		return store.ConvRow{}, badRequest(err)
+	}
+	h.teamEvent(p.Team, "attached", map[string]string{"session": id, "parent": parent})
+	return h.db.Conversation(id)
+}
+
+// ContinueRequest carries a conversation on with an agent: the same
+// conversation, another agent or vendor (or the same one, when its
+// session is gone, as for an imported conversation).
+type ContinueRequest struct {
+	Agent string `json:"agent"`
+	Model string `json:"model,omitempty"`
+	Mode  string `json:"mode,omitempty"`
+	// How: "summary" (default; a cheap model writes a handoff note) or
+	// "full" (the conversation itself; for a live session of the same
+	// agent its own session is loaded).
+	How  string `json:"how,omitempty"`
+	Note string `json:"note,omitempty"` // first instruction
+	// Dir is where the agent works; default the conversation's directory.
+	Dir  string `json:"dir,omitempty"`
+	Node string `json:"node,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+// Continue starts a new session that carries the conversation on. A
+// conversation whose agentd session exists is handed off (Handoff); an
+// imported or otherwise session-less one starts a new session with its
+// history (copied into the new session's tree) and a handoff note or
+// transcript as context.
+func (h *Hub) Continue(ctx context.Context, id string, r ContinueRequest) (OpResult, error) {
+	x, err := h.conversation(id)
+	if err != nil {
+		return OpResult{}, err
+	}
+	how := firstNonEmpty(r.How, "summary")
+	if how != "summary" && how != "full" {
+		return OpResult{}, badRequest(errors.New("how must be summary or full"))
+	}
+	if x.Imported == "" && r.Dir == "" {
+		if _, err := h.m.Session(id); err == nil {
+			return h.Handoff(ctx, id, HandoffRequest{Agent: r.Agent, Model: r.Model, Mode: r.Mode, How: how, Note: r.Note})
+		}
+	}
+	src, err := h.db.Session(id)
+	if err != nil {
+		return OpResult{}, err
+	}
+	agent := firstNonEmpty(r.Agent, src.Agent)
+	if _, ok := findAgent(h.m.Agents(), agent); !ok && agentd.IsLocalNode(r.Node) {
+		return OpResult{}, badRequest(fmt.Errorf("unknown agent %q (available: %s)", agent, h.agentList()))
+	}
+	dir := firstNonEmpty(r.Dir, src.Dir)
+	if dir == "" {
+		return OpResult{}, badRequest(errors.New("the conversation has no directory: give dir"))
+	}
+	if agentd.IsLocalNode(r.Node) {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return OpResult{}, badRequest(fmt.Errorf("%s is not a directory here: give dir", dir))
+		}
+	}
+	hist, err := h.db.History(id)
+	if err != nil {
+		return OpResult{}, err
+	}
+	prefix, mode, err := h.handoffContext(ctx, src, hist, how)
+	if err != nil {
+		return OpResult{}, err
+	}
+	prompt := r.Note
+	if prompt == "" && prefix != "" {
+		prompt = "Continue the work from where it was left off."
+	}
+	model := r.Model
+	if model == "" && agent == src.Agent {
+		model = src.Model
+	}
+	row, nm, err := h.spawn(ctx, spawnReq{
+		create: agentd.CreateRequest{Agent: agent, Dir: dir, Model: model, Mode: r.Mode, Node: firstNonEmpty(r.Node, "local"),
+			Title: firstNonEmpty(src.Title, x.Title, "Continued conversation")},
+		row: store.Session{Parent: src.ID, Role: src.Role, Name: firstNonEmpty(normName(r.Name), src.Name), Origin: "continue",
+			NameSource: firstNonEmpty(src.NameSource, store.NameSystem), TaskText: src.TaskText},
+		prefix:   prefix,
+		prompt:   prompt,
+		copyFrom: src.Head,
+		strip:    agent != src.Agent || src.Agent == "" || x.Imported != "",
+	})
+	if err != nil {
+		return OpResult{}, err
+	}
+	if x.Project != "" {
+		_ = h.db.SetProject([]string{row.ID}, x.Project)
+	}
+	return OpResult{Session: row.ID, Mode: mode, Worktree: nm.Worktree, Branch: nm.Branch}, nil
+}
+
+// subtreeOf is id and what is below it when tree, else just id.
+func (h *Hub) subtreeOf(id string, tree bool) ([]string, error) {
+	if !tree {
+		return []string{id}, nil
+	}
+	return h.db.Subtree(id)
+}
+
+// Archive takes conversations off the board (still listed and found with
+// status=archived) or brings them back.
+func (h *Hub) Archive(id string, archived, tree bool) (store.ConvRow, error) {
+	x, err := h.conversation(id)
+	if err != nil {
+		return x, err
+	}
+	ids, err := h.subtreeOf(id, tree)
+	if err != nil {
+		return x, err
+	}
+	if err := h.db.SetArchived(ids, archived); err != nil {
+		return x, err
+	}
+	kind := "archived"
+	if !archived {
+		kind = "unarchived"
+	}
+	h.teamEvent(x.Team, kind, map[string]any{"session": id, "sessions": ids})
+	return h.db.Conversation(id)
+}
+
+// Delete deletes a conversation and everything below it: its agents are
+// stopped, and it is kept (status=deleted, restorable) for PurgeAfter,
+// or purged now.
+func (h *Hub) Delete(ctx context.Context, id string, now bool) (map[string]any, error) {
+	x, err := h.conversation(id)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := h.db.Subtree(id)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range ids {
+		if meta, err := h.m.Session(s); err == nil && meta.Status != agentd.StatusStopped && meta.Status != agentd.StatusExited && meta.Status != agentd.StatusError {
+			_ = h.m.Stop(ctx, s)
+		}
+		h.recs().stopTail(s)
+	}
+	if now {
+		if err := h.purge(ctx, ids); err != nil {
+			return nil, err
+		}
+		h.teamEvent(x.Team, "deleted", map[string]any{"session": id, "sessions": ids, "purged": true})
+		return map[string]any{"deleted": ids, "purged": true}, nil
+	}
+	if err := h.db.SoftDelete(ids); err != nil {
+		return nil, err
+	}
+	h.teamEvent(x.Team, "deleted", map[string]any{"session": id, "sessions": ids})
+	return map[string]any{"deleted": ids, "purge_at": time.Now().UTC().Add(store.PurgeAfter)}, nil
+}
+
+// Restore undoes a soft delete of a conversation and what is below it.
+func (h *Hub) Restore(id string) (store.ConvRow, error) {
+	x, err := h.conversation(id)
+	if err != nil {
+		return x, err
+	}
+	ids, err := h.db.Subtree(id)
+	if err != nil {
+		return x, err
+	}
+	if err := h.db.Undelete(ids); err != nil {
+		return x, err
+	}
+	return h.db.Conversation(id)
+}
+
+// ---- HTTP ----
+
+func splitList(v string) []string {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// parseDay reads an RFC 3339 time or a date (YYYY-MM-DD, local midnight).
+func parseDay(v string) (time.Time, error) {
+	if v == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+		return t, nil
+	}
+	return time.ParseInLocation("2006-01-02", v, time.Local)
+}
+
+// convFilter reads a ConvFilter from query parameters.
+func convFilter(r *http.Request) (store.ConvFilter, error) {
+	q := r.URL.Query()
+	f := store.ConvFilter{Query: firstNonEmpty(q.Get("q"), q.Get("query")), Projects: splitList(q.Get("project")),
+		Agents: splitList(firstNonEmpty(q.Get("agent"), q.Get("vendor"))), Devices: splitList(q.Get("device")),
+		Models: splitList(q.Get("model")), Status: q.Get("status"), State: splitList(q.Get("state")), Kind: q.Get("kind"),
+		Team: q.Get("team"), Imported: q.Get("imported"), Cursor: q.Get("cursor")}
+	var err error
+	if f.Since, err = parseDay(q.Get("since")); err != nil {
+		return f, fmt.Errorf("since: %w", err)
+	}
+	if f.Until, err = parseDay(q.Get("until")); err != nil {
+		return f, fmt.Errorf("until: %w", err)
+	}
+	if v := q.Get("limit"); v != "" {
+		if f.Limit, err = strconv.Atoi(v); err != nil {
+			return f, fmt.Errorf("limit: %w", err)
+		}
+	}
+	return f, nil
+}
+
+func boolParam(v string, def bool) bool {
+	switch strings.ToLower(v) {
+	case "1", "true", "yes":
+		return true
+	case "0", "false", "no":
+		return false
+	}
+	return def
+}
+
+// recordRoutes adds the conversation records API.
+func (h *Hub) recordRoutes(mux *http.ServeMux) {
+	h.recs()
+	mux.HandleFunc("GET /v1/conversations", func(w http.ResponseWriter, r *http.Request) {
+		f, err := convFilter(r)
+		if err != nil {
+			reply(w, nil, badRequest(err))
+			return
+		}
+		h.Flush()
+		pg, err := h.db.ListConversations(f)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			err = badRequest(err)
+		}
+		reply(w, pg, err)
+	})
+	mux.HandleFunc("GET /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		x, err := h.conversation(id)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		var msgs []store.Message
+		if boolParam(r.URL.Query().Get("all"), false) {
+			msgs, err = h.db.Messages(id)
+		} else {
+			msgs, err = h.db.History(id)
+		}
+		if msgs == nil {
+			msgs = []store.Message{}
+		}
+		reply(w, map[string]any{"conversation": x, "head": x.Head, "messages": msgs}, err)
+	})
+	type body struct {
+		Project  string `json:"project"`
+		Parent   string `json:"parent"`
+		Archived *bool  `json:"archived"`
+		Tree     *bool  `json:"tree"`
+	}
+	post := func(path string, fn func(r *http.Request, id string, b body) (any, error)) {
+		mux.HandleFunc("POST /v1/conversations/{id}/"+path, func(w http.ResponseWriter, r *http.Request) {
+			var b body
+			if !decode(w, r, &b) {
+				return
+			}
+			v, err := fn(r, r.PathValue("id"), b)
+			reply(w, v, err)
+		})
+	}
+	tree := func(b body) bool { return b.Tree == nil || *b.Tree }
+	post("detach", func(r *http.Request, id string, b body) (any, error) { return h.Detach(id, b.Project) })
+	post("move", func(r *http.Request, id string, b body) (any, error) { return h.Move(id, b.Project) })
+	post("attach", func(r *http.Request, id string, b body) (any, error) {
+		if b.Parent == "" {
+			return nil, badRequest(errors.New("give the parent conversation (to continue with an agent, use /continue)"))
+		}
+		return h.AttachTo(id, b.Parent)
+	})
+	post("archive", func(r *http.Request, id string, b body) (any, error) {
+		return h.Archive(id, b.Archived == nil || *b.Archived, tree(b))
+	})
+	post("unarchive", func(r *http.Request, id string, b body) (any, error) { return h.Archive(id, false, tree(b)) })
+	post("restore", func(r *http.Request, id string, b body) (any, error) { return h.Restore(id) })
+	mux.HandleFunc("POST /v1/conversations/{id}/continue", func(w http.ResponseWriter, r *http.Request) {
+		var req ContinueRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		v, err := h.Continue(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
+		reply(w, v, err)
+	})
+	mux.HandleFunc("DELETE /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Delete(context.WithoutCancel(r.Context()), r.PathValue("id"), boolParam(r.URL.Query().Get("purge"), false))
+		reply(w, v, err)
+	})
+	mux.HandleFunc("GET /v1/conversations/{id}/export", h.serveExport)
+	mux.HandleFunc("GET /v1/conversations/importable", func(w http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		list, err := h.Importable(splitList(r.URL.Query().Get("source")), boolParam(r.URL.Query().Get("refresh"), false), limit)
+		reply(w, list, err)
+	})
+	imp := func(dry bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var req ImportRequest
+			if !decode(w, r, &req) {
+				return
+			}
+			req.DryRun = req.DryRun || dry
+			p, err := h.Import(r.Context(), req)
+			reply(w, p, err)
+		}
+	}
+	mux.HandleFunc("POST /v1/conversations/import/preview", imp(true))
+	mux.HandleFunc("POST /v1/conversations/import", imp(false))
+}
+
+// jsonBody is v as indented JSON (exports).
+func jsonBody(v any) []byte {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	return b
+}

@@ -226,22 +226,11 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	prompt := r.Note
 	mode := how
 	hist, _ := h.db.History(id)
-	switch {
-	case how == "full" && agent == meta.Agent && canLoad && meta.ACPSession != "":
+	if how == "full" && agent == meta.Agent && canLoad && meta.ACPSession != "" {
 		create.LoadSession = meta.ACPSession
 		mode = "load"
-	case how == "summary":
-		sum, err := h.summarize(ctx, src, hist)
-		if err != nil {
-			return OpResult{}, fmt.Errorf("summary handoff: %w", err)
-		}
-		prefix = "[Paddock handoff] You are taking over work another agent (" + describe(src) + ") started in this working directory. Its handoff note:\n\n" + sum
-	default:
-		if len(hist) > 0 {
-			prefix = "[Paddock handoff] You are taking over a conversation another agent (" + describe(src) + ") had in this working directory. The conversation so far:\n\n" +
-				Transcript(hist, 80000) + "\n\n[End of handed-over conversation.]"
-		}
-		mode = "history"
+	} else if prefix, mode, err = h.handoffContext(ctx, src, hist, how); err != nil {
+		return OpResult{}, err
 	}
 	if prompt == "" && prefix != "" {
 		prompt = "Continue the work from where it was left off."
@@ -277,6 +266,24 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 		h.teamEvent(src.Team, "handoff", map[string]string{"from": id, "to": row.ID, "mode": mode})
 	}
 	return OpResult{Session: row.ID, Mode: mode, Worktree: nm.Worktree, Branch: nm.Branch}, nil
+}
+
+// handoffContext is what a new agent is told before it takes over src's
+// conversation hist: a handoff note a cheap model writes (how "summary"),
+// or the conversation itself ("full"; mode "history").
+func (h *Hub) handoffContext(ctx context.Context, src store.Session, hist []store.Message, how string) (prefix, mode string, err error) {
+	if how == "summary" {
+		sum, err := h.summarize(ctx, src, hist)
+		if err != nil {
+			return "", "", fmt.Errorf("summary handoff: %w", err)
+		}
+		return "[Paddock handoff] You are taking over work another agent (" + describe(src) + ") started in this working directory. Its handoff note:\n\n" + sum, "summary", nil
+	}
+	if len(hist) > 0 {
+		prefix = "[Paddock handoff] You are taking over a conversation another agent (" + describe(src) + ") had in this working directory. The conversation so far:\n\n" +
+			Transcript(hist, 80000) + "\n\n[End of handed-over conversation.]"
+	}
+	return prefix, "history", nil
 }
 
 // RewindRequest moves a session back to a message.

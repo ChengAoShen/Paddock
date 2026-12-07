@@ -105,6 +105,12 @@ func TestAgentNames(t *testing.T) {
 	}
 	// "Claude" is refused: a fallback, then the generated 测试.
 	waitFor(t, "generated name", 10e9, func() bool { x := byTask("为登录页"); return x.Name == "测试" && x.NameSource == store.NameAuto })
+	// The title, made with the fallback name, follows: in agentd and in
+	// the store (which takes it from agentd's).
+	tests := byTask("为登录页")
+	if meta, _ := e.m.Session(tests.ID); !strings.HasPrefix(meta.Title, "测试: 为登录页写测试") || !strings.HasPrefix(tests.Title, "测试: ") {
+		t.Fatalf("title after the generated name: agentd %q, store %q", meta.Title, tests.Title)
+	}
 	// The generated name is refused (a vendor): the fallback stays.
 	waitFor(t, "fallback", 10e9, func() bool { return byTask("看看").Name != "" })
 	if x := byTask("看看"); !strings.HasPrefix(x.Name, "工作 Agent ") || x.NameSource != store.NameFallback {
