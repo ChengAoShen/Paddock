@@ -124,6 +124,36 @@ if (typeof document !== "undefined") {
   });
 }
 
+// Away: the window hidden or not in front. WebKit then runs no rendering
+// updates, and its animation timeline lets go of what it animated only in
+// one: every element that ran an animation while the window was away is
+// kept, even after it left the page (measured in a background window, each
+// visit to the board kept its whole canvas, about 3 MB). So animations
+// stop while away (html.away, styles.css), as nobody sees them then.
+let awayNow = false;
+const awaySubs = new Set<(a: boolean) => void>();
+if (typeof document !== "undefined") {
+  const sync = () => {
+    const a = document.visibilityState === "hidden" || !document.hasFocus();
+    if (a === awayNow) return;
+    awayNow = a;
+    document.documentElement.classList.toggle("away", a);
+    awaySubs.forEach((f) => f(a));
+  };
+  addEventListener("focus", sync);
+  addEventListener("blur", sync);
+  document.addEventListener("visibilitychange", sync);
+  awayNow = !(document.visibilityState === "hidden" || !document.hasFocus()); // the opposite: sync applies it
+  sync();
+}
+
+/** useAway is true while the window is hidden or not in front. */
+export function useAway() {
+  const [away, setAway] = useState(awayNow);
+  useEffect(() => { awaySubs.add(setAway); return () => { awaySubs.delete(setAway); }; }, []);
+  return away;
+}
+
 /** usePageHidden is true while the window is hidden (minimized, another
  *  tab, the phone app in the background). */
 export function usePageHidden() {

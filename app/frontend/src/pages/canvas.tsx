@@ -6,6 +6,7 @@
 // the board's filters and search (route query and a small store) and its
 // top-bar controls (BoardViewSwitch, BoardFilterBar).
 
+import { useAway } from "../vlist";
 import "../canvas.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -184,6 +185,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
   const placed = useRef(false);
   const lastInput = useRef(0);
   const motion = useMemo(() => !matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  const away = useAway(); // no SMIL flow while away (vlist.tsx)
 
   const approvals = useMemo(() => approvalsOf(w), [w.approvals]);
   const keepFn = useMemo(() => filterKeep(filters, w), [filters, w.tasks, w.approvals, w.agents, w.hub.name]);
@@ -306,7 +308,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
   const animateTo = (to: View, ms = 300) => {
     cancelAnimationFrame(anim.current);
     const from = { ...view.current }, t0 = performance.now();
-    if (!motion) ms = 0;
+    if (!motion || away) ms = 0;
     const step = (now: number) => {
       const p = ms ? Math.min(1, (now - t0) / ms) : 1, e = 1 - Math.pow(1 - p, 3);
       view.current = { tx: from.tx + (to.tx - from.tx) * e, ty: from.ty + (to.ty - from.ty) * e, k: from.k + (to.k - from.k) * e };
@@ -314,8 +316,12 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
       apply();
       if (p < 1) anim.current = requestAnimationFrame(step);
     };
+    // Away, no frames run (a callback waiting for one keeps the canvas):
+    // the view moves at once.
+    if (away) { step(t0); return; }
     anim.current = requestAnimationFrame(step);
   };
+  useEffect(() => () => { cancelAnimationFrame(anim.current); cancelAnimationFrame(dragRaf.current); }, []);
   const top = phone ? 64 : 80; // room for the panel's own controls
   const fitView = (r: Rect, maxK = 1, minK = MINK): View => {
     // Insets: the toolbar above, the zoom control below (64 = 16 + 32 + 16).
@@ -774,7 +780,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerOver={onOver} onPointerOut={onOut} aria-label={tr("Agent graph")}>
     <div ref={worldRef} class={"cv-world lod-" + lod + (many ? " cv-many" : "") + (drag ? " cv-dragging" : "") + (motion ? "" : " cv-still")}>
       {c.groups.map((gr) => <GroupHead key={gr.key} g={gr} ctx={ctx} region={prefs.groupBy} hit={hitSet.has(baseKey(gr.key))} />)}
-      <Edges edges={c.edges} lines={lod !== "far" ? c.lines : []} instant={!!drag} motion={motion} far={lod === "far"} />
+      <Edges edges={c.edges} lines={lod !== "far" ? c.lines : []} instant={!!drag} motion={motion && !away} far={lod === "far"} />
       {words && c.lines.map((l) => { const [mx, my] = lineMid(l);
         return <div key={"c" + l.id} class="glass linechip cv-msg" title={l.text} style={{ transform: `translate(${mx}px, ${my}px) translate(-50%, -50%)` }}>
           <b>{clipName(nameOf(w, l.from))} → {clipName(nameOf(w, l.to))}</b>{"："}{l.text}</div>; })}
