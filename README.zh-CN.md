@@ -1,11 +1,6 @@
 <div align="center">
 
-[English](README.md) · **简体中文**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="design/logo/final/paddock-mark-white.png">
-  <img src="design/logo/final/paddock-mark-black.png" width="140" alt="Paddock">
-</picture>
+<img src="docs/images/logo.png" width="128" alt="Paddock">
 
 # Paddock
 
@@ -23,6 +18,8 @@
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
 
 **[官网](https://paddock.ing/zh/)** &nbsp;·&nbsp; **[下载](https://github.com/ChengAoShen/Paddock/releases/latest)**
+
+<sub>[English](README.md) · **简体中文**</sub>
 
 <br>
 

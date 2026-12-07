@@ -1,11 +1,6 @@
 <div align="center">
 
-**English** · [简体中文](README.zh-CN.md)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="design/logo/final/paddock-mark-white.png">
-  <img src="design/logo/final/paddock-mark-black.png" width="140" alt="Paddock">
-</picture>
+<img src="docs/images/logo.png" width="128" alt="Paddock">
 
 # Paddock
 
@@ -23,6 +18,8 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
 
 **[Website](https://paddock.ing)** &nbsp;·&nbsp; **[Download](https://github.com/ChengAoShen/Paddock/releases/latest)**
+
+<sub>**English** · [简体中文](README.zh-CN.md)</sub>
 
 <br>
 
