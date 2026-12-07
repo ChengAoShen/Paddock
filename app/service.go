@@ -48,6 +48,7 @@ func (p *Paddock) source() client.Source {
 func (p *Paddock) use(kind string) {
 	var src client.Source
 	client.Language = uiLanguage()
+	client.EnglishRoles = client.Language != "zh"
 	switch kind {
 	case "live":
 		o := client.LiveOptions{FileURL: fileURL}

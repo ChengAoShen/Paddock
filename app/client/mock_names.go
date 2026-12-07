@@ -138,7 +138,7 @@ func (m *Mock) nameAgentsLocked() {
 				name, src = base+" · 分叉", "auto"
 			}
 		}
-		a.Name, a.NameSource = uniqueName(name, taken[r]), src
+		a.Name, a.NameSource = uniqueName(enRoleName(name), taken[r]), src
 		taken[r][a.Name] = true
 		if a.DelegatedBy == "" && a.ParentID != "" && a.Origin == "" {
 			a.DelegatedBy = a.ParentID
@@ -250,4 +250,36 @@ func subtreeRoots(agents []Agent, id string) []string {
 		}
 	}
 	return out
+}
+
+// enRoles are the sample's role names in English, for pages in English.
+var enRoles = map[string]string{
+	"主控": "Coordinator", "探索代码": "Explore", "跑测试": "Test runner", "后端": "Backend", "前端": "Frontend", "登录页": "Sign-in page",
+	"安全审查": "Security review", "定价页择优": "Pricing pick", "定价页 B": "Pricing B", "定价页 C": "Pricing C", "修复测试": "Fix the test",
+	"迁移 CI": "Move CI", "单人对照": "Solo baseline", "代码检查": "Lint", "文档": "Docs", "规划": "Plan", "子任务": "Subtask",
+	"代码审查": "Code review", "审查": "Review", "导入对话": "Imported", "盯 PR #218": "Watch PR #218", "测试": "Tests",
+	"数据库": "Database", "接口": "API", "性能": "Performance", "迁移": "Migration", "设置页": "Settings page", "部署": "Deploy",
+}
+
+var roundName = regexp.MustCompile(`^第 (\d+) 轮$`)
+
+// EnglishRoles puts the sample's role names in English; the app sets it
+// for pages in English (the names are Chinese otherwise, as in the docs).
+var EnglishRoles bool
+
+// enRoleName gives a sample role name in English when EnglishRoles is set.
+func enRoleName(name string) string {
+	if !EnglishRoles || Language == "zh" {
+		return name
+	}
+	if v, ok := enRoles[name]; ok {
+		return v
+	}
+	if m := roundName.FindStringSubmatch(name); m != nil {
+		return "Round " + m[1]
+	}
+	if base, ok := strings.CutSuffix(name, " · 分叉"); ok {
+		return enRoleName(base) + " · fork"
+	}
+	return name
 }
