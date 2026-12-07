@@ -18,15 +18,15 @@ export function Agents() {
     <div class="page wide">
       <PageHead title={tr("Agent programs")} sub={tr("Coding agents on each device, how Paddock talks to them (ACP), and what each starts with. Every agent goes through the gateway unless set to direct.")} />
       {w.programs.length === 0 ? <Empty title={tr("No agent programs found")}>{tr("agentd lists the agents it can start; install one with its command.")}</Empty>
-        : <div class="card list">{w.programs.map((p) => {
+        : <div class="card list aglist">{w.programs.map((p) => {
           const d = w.defaults?.[p.id] ?? {};
           const isOpen = open === p.id;
           return <div key={p.id + p.device} style={{ borderTop: "1px solid var(--border)" }}>
-            <div class="row" style={{ minHeight: 46, padding: "0 12px" }}>
+            <div class="agrow">
               <Logo icon={p.icon} name={p.name} size={20} />
-              <div style={{ width: 170 }}><b>{p.name}</b><div class="faint tiny">{p.device} · {p.acp === "adapter" ? tr("ACP adapter") : tr("native ACP")}</div></div>
-              <div style={{ width: 170 }}>{p.installed ? <span class="row gap4"><span class="mono small">{p.version ?? "—"}</span>{p.latest && p.version && p.latest !== p.version && <span class="chip gold">{tr("{0} available", p.latest)}</span>}</span> : <span class="faint small">{tr("Not installed")}</span>}</div>
-              <div class="grow row gap4" style={{ minWidth: 0 }}>
+              <div style={{ minWidth: 0 }}><b class="nowrap">{p.name}</b><div class="faint tiny nowrap">{p.device} · {p.acp === "adapter" ? tr("ACP adapter") : tr("native ACP")}</div></div>
+              <div class="agver">{p.installed ? <span class="row gap4"><span class="mono small">{p.version ?? "—"}</span>{p.latest && p.version && p.latest !== p.version && <span class="chip gold">{tr("{0} available", p.latest)}</span>}</span> : <span class="faint small">{tr("Not installed")}</span>}</div>
+              <div class="agdefs row gap4">
                 {p.installed && <>
                   {d.model ? (d.model.startsWith("group/") ? <Icon name="arrow.triangle.branch" size={13} /> : <Logo icon={w.models?.find((m) => m.id === d.model)?.icon} size={13} />) : null}
                   <span class="mono small nowrap">{d.model || <span class="faint">{tr("agent's own model")}</span>}</span>
@@ -34,9 +34,9 @@ export function Agents() {
                   {d.effort && <span class="chip">{tr("effort {0}", tr(d.effort))}</span>}
                 </>}
               </div>
-              <div style={{ width: 130 }}>{!p.installed ? null : p.wiring === "direct" || d.direct ? <span class="muted small">{tr("Direct to vendor")}</span> : <span class="chip">{tr("Through gateway")}</span>}</div>
+              <div class="agwire">{!p.installed ? null : p.wiring === "direct" || d.direct ? <span class="muted small">{tr("Direct to vendor")}</span> : <span class="chip">{tr("Through gateway")}</span>}</div>
               {p.installed ? <button class="btn sm" disabled={!can(w, "full")} onClick={() => setOpen(isOpen ? "" : p.id)}>{isOpen ? tr("Done") : tr("Defaults")}</button>
-                : p.install && <code class="mono faint small" title={tr("Install command")}>{p.install}</code>}
+                : p.install && <code class="mono faint small nowrap aginstall" title={tr("Install command")}>{p.install}</code>}
             </div>
             {isOpen && <DefaultsEditor id={p.id} />}
           </div>;

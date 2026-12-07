@@ -713,3 +713,17 @@ iframe.sandbox { width: 100%; height: 100%; border: 0; background: #fff; display
 @container sess (max-width: 880px) { .cq-branch { display: none; } .pillpick.model { max-width: 240px; } }
 @container sess (max-width: 760px) { .cq-tokens { display: none; } .sesshead .cq-lbl { display: none; } .sesshead .cq-badge { display: inline-flex; } .pm-prog { display: none; } .toolcard .tt { max-width: 160px; } }
 @container sess (max-width: 600px) { .sesshead .sh-meta, .sesshead .seg, .sesshead .sh-branch { display: none; } .pillpick.model .pm-text { display: none; } .pillpick.mode .ddval { display: none; } .toolcard .tt { display: none; } .items { padding-left: 12px; padding-right: 12px; } .composer { padding-left: 12px; padding-right: 12px; } }
+
+/* Agent programs (LAYOUT.md §9): a grid per row, measured on the list's
+   own width; narrow, the defaults and the wiring go (the 默认值 editor
+   has them) and the name takes the room. */
+.aglist { container: aglist / inline-size; }
+.agrow { display: grid; grid-template-columns: 20px minmax(120px, 200px) minmax(80px, 180px) minmax(0, 1fr) auto auto; gap: 10px; align-items: center; min-height: 46px; padding: 0 12px; }
+.agrow .agdefs { min-width: 0; overflow: hidden; flex-wrap: nowrap; mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
+.agrow .agdefs > * { flex: none; }
+.agrow .aginstall { max-width: 280px; overflow: hidden; text-overflow: ellipsis; justify-self: end; }
+@container aglist (max-width: 720px) {
+  .agrow { grid-template-columns: 20px minmax(0, 1fr) auto auto; }
+  .agrow .agdefs, .agrow .agwire { display: none; }
+  .agrow .aginstall { max-width: 180px; }
+}
