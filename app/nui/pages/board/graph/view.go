@@ -509,7 +509,7 @@ func (g *gview) timers() {
 		g.apply()
 	}
 	// Search: reveal the asked-for match.
-	if q, i, ver := searchNow(); ver != s.searchVer {
+	if q, i, ver := searchNow(); ver != s.searchVer && s.placed && s.L != nil {
 		s.searchVer = ver
 		g.hits = hits(g.w, q)
 		if len(g.hits) > 0 {
