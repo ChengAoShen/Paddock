@@ -318,7 +318,7 @@ export function Canvas({ w, filters, phone, onClose }: { w: Workspace; filters: 
     const px = r.width / 2, py = r.height / 2; animateTo({ k: to, tx: px - ((px - v.tx) / v.k) * to, ty: py - ((py - v.ty) / v.k) * to }, 180); };
   const zoomTo100 = () => zoomBy(1 / view.current.k);
   // For the screenshot scripts and the debug console.
-  Object.assign(stats, { hover: (id: string) => { const n = L.byId.get(id), v = view.current; if (n) setHover({ id, x: v.tx + (n.x + n.w) * v.k + 12, y: Math.max(8, v.ty + n.y * v.k) }); }, focus: (id: string, k: number) => { const n = id ? L.byId.get(id) : L.nodes.find((x) => x.kind === "lead"); if (n) animateTo({ k, tx: size.current.w / 2 - (n.x + n.w / 2) * k, ty: size.current.h / 2 - (n.y + n.h / 2) * k }); }, zoom: (k: number) => zoomBy(k / view.current.k), fit: fitAll, prefs: setPrefs,
+  Object.assign(stats, { hover: (id: string) => { const n = L.byId.get(id), v = view.current; if (n) setHover({ id, x: v.tx + (n.x + n.w) * v.k + 12, y: Math.max(8, v.ty + n.y * v.k) }); else setHover(null); }, focus: (id: string, k: number) => { const n = id ? L.byId.get(id) : L.nodes.find((x) => x.kind === "lead"); if (n) animateTo({ k, tx: size.current.w / 2 - (n.x + n.w / 2) * k, ty: size.current.h / 2 - (n.y + n.h / 2) * k }); }, zoom: (k: number) => zoomBy(k / view.current.k), fit: fitAll, prefs: setPrefs,
     home: (k?: number) => { const f = firstView(); if (!k) return animateTo(f); const g = L.groups.find((x) => x.level === "region") ?? L.groups[0]; animateTo(g ? { k, tx: 24 - g.x * k, ty: top - g.y * k } : { ...f, k }); } });
 
   // Size, and the first placement.
@@ -885,7 +885,7 @@ export function PhoneTasks({ w, tasks }: { w: Workspace; tasks: Workspace["tasks
 
 // ── The board's toolbar: a glass bar inside the top of its panel ──
 
-const VIEWS = [["graph", "Graph"], ["timeline", "Timeline"], ["columns", "Columns"]] as const;
+const VIEWS = [["graph", "Graph", "board"], ["timeline", "Timeline", "chart.bar.xaxis"], ["columns", "Columns", "rectangle.split.3x1"]] as const;
 const STATUSES = [["running", "Running"], ["waiting", "Waiting for approval"], ["error", "Error"], ["done", "Done"]] as const;
 
 /** BoardBar is the board's own toolbar (CONCEPTS §3 按钮布局): the view
@@ -904,7 +904,7 @@ export function BoardBar({ view }: { view: string }) {
   const graph = view === "graph";
   return <div class="glass cv-bar" role="toolbar" aria-label={tr("Board")}>
     <div role="tablist" aria-label={tr("View")} class="seg cv-views">
-      {VIEWS.map(([v, l]) => <button key={v} role="tab" aria-selected={v === view} class={v === view ? "on" : ""} onClick={() => setBoardQuery({ view: v === "graph" ? undefined : v })}>{tr(l)}</button>)}
+      {VIEWS.map(([v, l, ic]) => <button key={v} role="tab" aria-selected={v === view} class={v === view ? "on" : ""} title={tr(l)} aria-label={tr(l)} onClick={() => setBoardQuery({ view: v === "graph" ? undefined : v })}><Icon name={ic} size={15} /><span class="cv-vl">{tr(l)}</span></button>)}
     </div>
     <span class="cv-barsep" />
     <div class="cv-barmid">

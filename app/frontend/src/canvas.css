@@ -145,9 +145,11 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 /* An offline machine's agents: grey, "offline, reconnecting". */
 .cv-n > .cv-card.off { filter: grayscale(1); opacity: .62; border-style: dashed; }
 .cv-offline { color: var(--text3); }
-.cv-mline { margin-top: 6px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r-tile); font-size: var(--fs-sm); }
+.cv-mline { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: var(--r-tile); font-size: var(--fs-sm); }
 .cv-mline b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cv-mline .spacer { flex: 1; }
+.cv-mrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cv-mos { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Regions and trees ─────────────────────────────────── */
 
@@ -278,7 +280,11 @@ button.cv-card { font: inherit; color: inherit; text-align: left; cursor: pointe
 .cv-bar .seg { padding: 2px; height: 32px; box-sizing: border-box; align-items: center; flex: none; }
 .cv-bar .seg button { height: 26px; padding: 0 12px; }
 .cv-barmid { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; overflow: hidden; padding: 4px; margin: -4px; }
-.cv-barmid .dd { flex: 0 1 auto; min-width: 56px; }
+.cv-barmid .dd { flex: none; padding: 0 8px 0 12px; }
+.cv-barmid .dd:last-of-type { flex: 0 1 auto; min-width: 72px; }
+.cv-bar { container-type: inline-size; }
+.cv-views button { display: inline-flex; align-items: center; gap: 6px; }
+@container (max-width: 1040px) { .cv-views .cv-vl { display: none; } .cv-bar .seg button { padding: 0 10px; } }
 .cv-barsep { width: 1px; height: 20px; background: var(--hairline); flex: none; }
 .cv-bar .spacer { flex: 1; min-width: 0; }
 .cv-new { height: 32px; padding: 0 14px; border-radius: var(--r-btn); display: inline-flex; align-items: center; gap: 6px; flex: none; }

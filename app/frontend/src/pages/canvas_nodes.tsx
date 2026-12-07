@@ -286,12 +286,10 @@ function MachineInfo({ m }: { m: Machine }) {
 export function MachineLine({ m }: { m: Machine }) {
   const d = m.dev;
   return <div class="glass cv-mline">
-    <i class="cv-mdot" style={{ "--mc": `var(--m${m.slot})` } as Record<string, string>} />
-    <b class="nowrap">{m.name}</b>
-    {d?.os && <span class="faint nowrap">{d.os}</span>}
-    <span class="spacer" />
-    <span class={"cv-mstate" + (m.online ? " on" : "")}><i class={"dot " + (m.online ? "running" : "")} />{m.online ? tr("Online") : tr("Offline, reconnecting")}</span>
-    {m.online && d?.latency_ms ? <span class="faint num">{tr("{0} ms", d.latency_ms)}</span> : null}
+    <div class="cv-mrow"><i class="cv-mdot" style={{ "--mc": `var(--m${m.slot})` } as Record<string, string>} /><b class="nowrap">{m.name}</b>
+      <span class="spacer" />{m.online && d?.latency_ms ? <span class="faint num nowrap">{tr("{0} ms", d.latency_ms)}</span> : null}</div>
+    <div class="cv-mrow"><span class={"cv-mstate" + (m.online ? " on" : "")}><i class={"dot " + (m.online ? "running" : "")} />{m.online ? tr("Online") : tr("Offline, reconnecting")}</span>
+      {d?.os && <span class="faint nowrap cv-mos">{d.os}</span>}</div>
   </div>;
 }
 
