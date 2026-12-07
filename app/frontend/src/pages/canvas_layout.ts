@@ -168,7 +168,11 @@ interface TNode { n: LNode; kids: TNode[]; ext: number; depth: number }
 interface Block { nodes: LNode[]; edges: LEdge[]; lines: LLine[]; labels: LLabel[]; groups: LGroup[]; minX: number; minY: number; maxX: number; maxY: number }
 const empty = (): Block => ({ nodes: [], edges: [], lines: [], labels: [], groups: [], minX: 0, minY: 0, maxX: 0, maxY: 0 });
 
-const statusOf = (list: Agent[], approvals: Map<string, number>) => ["waiting", "error", "running", "queued", "done"][Math.min(...list.map((a) => rank(a, approvals)), 4)];
+// idle and queued share a rank: a group reads queued only when one is
+const statusOf = (list: Agent[], approvals: Map<string, number>) => {
+  const r = Math.min(...list.map((a) => rank(a, approvals)), 4);
+  return r === 3 ? (list.some((a) => a.status === "queued") ? "queued" : "idle") : ["waiting", "error", "running", "", "done"][r];
+};
 
 function bbox(b: Block) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

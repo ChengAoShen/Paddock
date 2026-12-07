@@ -9,6 +9,8 @@
 package main
 
 import (
+	"fmt"
+
 	"log"
 	"net/http"
 	"net/url"
@@ -19,6 +21,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+
+	"paddock/internal/mcpbus"
 )
 
 var (
@@ -62,6 +66,16 @@ func pagesHandler() http.Handler {
 }
 
 func main() {
+	// agentd, running inside the app, starts each agent's `paddock` MCP
+	// server as this executable with "mcp-bus" (internal/team): serve it
+	// and exit, before any window
+	if len(os.Args) > 1 && os.Args[1] == "mcp-bus" {
+		if err := mcpbus.Main(); err != nil {
+			fmt.Fprintln(os.Stderr, "paddock mcp-bus:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	log.SetFlags(log.Ltime)
 	// A soft limit on the Go heap (CONCEPTS.md §13.5: the client stays
 	// under 300 MB with its web view): the GC works harder near it rather

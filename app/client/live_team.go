@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // The team layer on the live source: agentd's teams, trees, bus messages
@@ -210,8 +211,16 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 	}
 	for _, d := range tl.dlv {
 		a := agentByID[d.Session]
-		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: nonEmpty(names[d.Session], a.Name, "Agent"),
-			Icon: a.Icon, Title: nonEmpty(d.Title, filepath.Base(d.Path), d.URL), Kind: deliverableKind(d.Kind), Path: nonEmpty(d.Path, d.URL),
+		who := roleWord(nonEmpty(names[d.Session], a.Name, "Agent"))
+		title := nonEmpty(d.Title, filepath.Base(d.Path), d.URL)
+		if n, ok := strings.CutPrefix(title, "Changes by "); ok { // agentd's own title for a session's diff
+			title = fmt.Sprintf(zh("Changes by %s"), roleWord(n))
+			if r, _ := utf8.DecodeLastRuneInString(roleWord(n)); r >= 0x2E80 {
+				title = strings.Replace(title, " 的", "的", 1) // no space between Chinese words
+			}
+		}
+		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: who,
+			Icon: a.Icon, Title: title, Kind: deliverableKind(d.Kind), Path: nonEmpty(d.Path, d.URL),
 			Version: d.Latest, Created: d.Updated}
 		for _, v := range d.Versions {
 			if v.N == d.Latest {
@@ -366,4 +375,13 @@ func teamMachines(ms []Machine) []Machine {
 		out[i] = m
 	}
 	return out
+}
+
+// roleWord is a name that is only a role's word ("lead") in the pages'
+// language.
+func roleWord(n string) string {
+	if strings.EqualFold(n, "lead") {
+		return zh("Lead")
+	}
+	return n
 }
