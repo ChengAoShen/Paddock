@@ -31,7 +31,11 @@ func (s *Store) SetCheckout(c Checkout) error {
 		ON CONFLICT(project_id, device) DO UPDATE SET path=excluded.path,
 			remote=CASE WHEN excluded.remote<>'' THEN excluded.remote ELSE checkouts.remote END,
 			remote_key=CASE WHEN excluded.remote_key<>'' THEN excluded.remote_key ELSE checkouts.remote_key END,
-			source=excluded.source, updated=excluded.updated`,
+			-- a session running in a checkout Paddock cloned (or one set by
+			-- hand) keeps that provenance: "session" only tells it was used
+			source=CASE WHEN excluded.source='session' AND checkouts.path=excluded.path
+				AND checkouts.source IN ('clone','manual') THEN checkouts.source ELSE excluded.source END,
+			updated=excluded.updated`,
 		c.Project, c.Device, c.Path, c.Remote, worktree.NormalizeRemote(c.Remote), c.Source, now())
 	return err
 }
