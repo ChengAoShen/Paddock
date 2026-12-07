@@ -5,7 +5,7 @@
 
 设计稿：<https://claude.ai/artifact/Ue2CMUsNeBDzh8ow2A7Emf>（团队看板 / 会话详情 / 订阅与额度）
 
-相关文档：[分布式：主电脑、多台机器、手机](DISTRIBUTED.md) · [订阅与额度对照](QUOTAS.md)
+相关文档：**[产品概念与界面规划](CONCEPTS.md)** · [分布式：主电脑、多台机器、手机](DISTRIBUTED.md) · [订阅与额度对照](QUOTAS.md)
 
 ---
 
@@ -181,12 +181,12 @@
 
 ## 6. 界面规划
 
-风格：参考 Apple 的毛玻璃（Liquid Glass）效果。
-- 背景是柔和的彩色壁纸；面板半透明 + 背景模糊（`blur 28px` + 饱和度 180%），白色细边框和顶部内高光，阴影很淡。
+风格：Apple Liquid Glass 的真实用法 + CatVinci 配色，完整规范见 [CONCEPTS.md 第 4 节](CONCEPTS.md#4-视觉规范)。
+- 内容区实底（白 / 深灰），卡片不透明；玻璃只用在侧边栏、工具栏、浮层这些导航层，透出的是用户自己的桌面壁纸，App 不画彩色背景。
 - 字体：系统字体（SF Pro / 苹方），一个强调色（默认系统蓝，可切换）。
 - 状态色：绿（运行中）、橙（等待审批 / 冷却）、灰（完成）、红（出错），同时用文字标注，不只靠颜色。
 - **厂商和 Agent 图标一律用官方 logo**：订阅卡片、账号、模型选择器、Agent 头像、看板节点上，每家都显示自己的官方标志，不用字母色块代替。来源是 LobeHub 图标库 `@lobehub/icons-static-svg`（MIT，1000+ 个，覆盖国内厂商），SVG 打包进客户端、离线可用；预设里的 `icon` 字段就是它的文件名（如 `claude`、`deepseek`、`hunyuan`、`xiaomimimo`、`siliconcloud`）。有彩色版（`-color`）就用彩色版，没有就用单色版并按深浅模式着色；Agent 程序同样用官方图标（`claudecode`、`codex`、`geminicli`、`opencode`、`cursor`、`kiro`、`qoder`……）。图标库里没有的，再从厂商官网的品牌资源页取；都没有时才退回字母色块。图标只用来标识服务，不改动、不暗示官方合作，遵守各家品牌规范。
-- MyGo 实现：主体用 Web 前端（WKWebView / WebView2 / WebKitGTK 都支持 `backdrop-filter`）；MyGo 的 glass 插件可以给窗口本身加系统级毛玻璃。
+- MyGo 实现：原生优先，系统级窗口材质做侧边栏；只有 HTML 交付物和终端用 WebView（见 CONCEPTS.md 第 8 节"客户端架构与热更新"）。
 
 页面：
 1. **团队看板**：关系图 / 时间线 / 看板列三种视图，右侧审批和团队消息，底部额度条（设计稿已出）
@@ -201,11 +201,4 @@
 
 ## 7. 路线图
 
-| 阶段 | 内容 |
-|---|---|
-| **M0（已完成）** | 网关核心：三格式互转、账号池、Codex / Copilot / API Key、30 个厂商预设、状态持久化、额度查询；Claude Code 经网关用 ChatGPT 订阅已跑通 |
-| **M1** | agentd + ACP：启动 Claude Code / Codex / Gemini CLI，worktree、审批、diff；统一会话存储；MyGo 客户端第一版（团队看板、会话、订阅三页） |
-| **M2** | 团队总线（`paddock` MCP）、主控派活、子 Agent 树、跨 Agent 接力 |
-| **M3** | SSH 远程：自动部署 agentd、反向隧道、会话常驻、多机器 |
-| **M4** | 对标 magpie 其余功能：分组策略、会话粘性、隐私遮罩、Library、Profiles、各家额度接口、成本、Gemini 入口 |
-| **M5** | 手机端、Claude 订阅桥、局域网共享、同步、Docker |
+路线图与验收标准已移到 [CONCEPTS.md 第 14 节](CONCEPTS.md#14-路线图与验收)。
