@@ -1,0 +1,1172 @@
+// Package claudebridge serves Anthropic Messages requests from any agent
+// on a Claude subscription by driving the locally installed, signed-in
+// `claude` binary (Claude Code), as magpie's Claude subscription bridge
+// does (github.com/yetone/magpie, MIT; internal/gateway/claude_subscription.go
+// and internal/claudetui). The approach, ported and cut down:
+//
+//   - Each conversation gets a Claude Code process run in print mode with
+//     stream-json in and out (`claude -p --input-format stream-json
+//     --output-format stream-json --include-partial-messages`), no built-in
+//     tools (`--tools ""`), the caller's instructions as its system prompt,
+//     and one MCP server: this package's, over loopback HTTP, offering the
+//     calling agent's tools.
+//   - Claude Code's raw API stream events are relayed as the reply. When the
+//     model calls one of the agent's tools, the reply ends with stop_reason
+//     tool_use and the run waits inside the MCP tools/call; the agent runs
+//     the tool and sends its result in its next request, which is matched
+//     to the waiting run by tool_use id and answered there, so the run goes
+//     on with the prompt cache it has.
+//   - After a reply that calls no tool the run is kept idle for a while, and
+//     a next turn whose last reply is the one it gave goes on in it.
+//   - With no run to go on in (a restart, a run let go), a new one is told
+//     the conversation so far in one message, as magpie's renderClaudePrompt
+//     tells it.
+//   - Claude Code's rate_limit_event carries the account's plan windows,
+//     which are handed to the caller (Turn.OnLimits).
+//
+// Each account is a CLAUDE_CONFIG_DIR ("" for Claude Code's default home).
+// magpie's interactive-mode (TUI) driving, which Anthropic counts as the
+// cheaper `cli` entrypoint, is not ported: runs here are print mode.
+package claudebridge
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/translate"
+)
+
+// Options configure a Bridge.
+type Options struct {
+	// Binary is the claude executable; "" finds it (Find).
+	Binary string
+	// MaxRuns bounds the Claude Code processes running at once (magpie's
+	// claudeRoom); 0 means 8.
+	MaxRuns int
+	// IdleKeep is how long a run is kept after a reply that calls no tool,
+	// for the conversation's next turn; 0 means 10 minutes.
+	IdleKeep time.Duration
+	// WaitKeep is how long a run waits for the agent's tool results; 0
+	// means 30 minutes.
+	WaitKeep time.Duration
+	// RoomWait is how long a new run waits for a free place; 0 means 2 minutes.
+	RoomWait time.Duration
+	// Env is added to every run's environment (tests, proxies).
+	Env []string
+	Log *slog.Logger
+}
+
+// Bridge runs Claude Code processes for subscription requests.
+type Bridge struct {
+	opt   Options
+	slots chan struct{}
+	freed chan struct{} // closed and replaced when a run ends or goes idle
+
+	mu      sync.Mutex
+	runs    map[*run]bool
+	byToken map[string]*run
+
+	srvOnce sync.Once
+	srvErr  error
+	addr    string
+}
+
+// New returns a bridge.
+func New(opt Options) *Bridge {
+	if opt.MaxRuns <= 0 {
+		opt.MaxRuns = 8
+	}
+	if opt.IdleKeep <= 0 {
+		opt.IdleKeep = 10 * time.Minute
+	}
+	if opt.WaitKeep <= 0 {
+		opt.WaitKeep = 30 * time.Minute
+	}
+	if opt.RoomWait <= 0 {
+		opt.RoomWait = 2 * time.Minute
+	}
+	if opt.Log == nil {
+		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
+		runs: map[*run]bool{}, byToken: map[string]*run{}}
+}
+
+// Find locates the claude binary: $PADDOCK_CLAUDE_BIN, PATH, then where
+// the native installer and npm put it.
+func Find() (string, error) {
+	if p := os.Getenv("PADDOCK_CLAUDE_BIN"); p != "" {
+		return p, nil
+	}
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p, nil
+	}
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{
+		filepath.Join(home, ".local", "bin", "claude"),
+		filepath.Join(home, ".claude", "local", "claude"),
+		"/opt/homebrew/bin/claude", "/usr/local/bin/claude",
+	} {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p, nil
+		}
+	}
+	return "", errors.New("claude (Claude Code) is not installed")
+}
+
+func (b *Bridge) binary() (string, error) {
+	if b.opt.Binary != "" {
+		return b.opt.Binary, nil
+	}
+	return Find()
+}
+
+// Limit is one plan window as Claude Code tells it.
+type Limit struct {
+	Kind     string // five_hour, seven_day, seven_day_opus, ...
+	Used     float64
+	ResetsAt time.Time
+	Status   string // allowed | allowed_warning | rejected | ""
+}
+
+// Turn is one request.
+type Turn struct {
+	ConfigDir string // CLAUDE_CONFIG_DIR; "" is Claude Code's default home
+	Model     string
+	Req       translate.MsgRequest
+	// Effort is the reasoning effort asked (low | medium | high | xhigh |
+	// max); "" reads it from Req.Thinking's budget.
+	Effort string
+	// OnLimits receives the plan windows Claude Code reports.
+	OnLimits func([]Limit)
+}
+
+// Reply is the bridge's answer: an Anthropic SSE stream on 200, else an
+// Anthropic error body.
+type Reply struct {
+	Status int
+	Header http.Header
+	Body   io.ReadCloser
+}
+
+// ---- runs ----
+
+const (
+	stBusy = iota
+	stWaiting
+	stIdle
+	stDead
+)
+
+type toolUse struct {
+	idx     int
+	id      string
+	name    string // the agent's name
+	partial strings.Builder
+	input   json.RawMessage
+	done    bool
+	taken   bool
+}
+
+type mcpCall struct {
+	name  string
+	args  json.RawMessage
+	id    string
+	reply chan toolResult
+}
+
+type toolResult struct {
+	content []map[string]any
+	isError bool
+}
+
+type event struct {
+	kind  string // stream | result | rejected
+	raw   json.RawMessage
+	typ   string // stream event type
+	err   bool
+	text  string
+	reset time.Time
+}
+
+type run struct {
+	b         *Bridge
+	dir       string
+	model     string
+	sysHash   string
+	toolsHash string
+	token     string
+	tmp       string
+	tools     []map[string]any  // for tools/list
+	names     map[string]string // bridged name -> the agent's
+
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	events chan event
+	dead   chan struct{}
+	stderr *tail
+
+	mu       sync.Mutex
+	state    int
+	uses     []*toolUse // the current message's tool calls
+	lastIDs  map[string]bool
+	calls    []*mcpCall
+	results  map[string]toolResult
+	reply    string // the last reply's text, for the next turn to find
+	timer    *time.Timer
+	onLimits func([]Limit)
+	started  time.Time
+}
+
+// Serve answers one turn.
+func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
+	if r, results, extra := b.findWaiting(t); r != nil {
+		b.opt.Log.Debug("claude bridge: tool results go on in their run", "results", len(results))
+		r.resume(results, extra)
+		return b.stream(ctx, r, t)
+	}
+	if r, msgs := b.findIdle(t); r != nil {
+		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
+		if err := r.send(userBlocks(msgs)); err == nil {
+			return b.stream(ctx, r, t)
+		}
+		r.kill()
+	}
+	r, err := b.start(ctx, t)
+	if err != nil {
+		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
+	}
+	if err := r.send(firstPrompt(t.Req)); err != nil {
+		r.kill()
+		return errorReply(502, "claude: "+err.Error(), time.Time{})
+	}
+	return b.stream(ctx, r, t)
+}
+
+func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.Block) {
+	n := len(t.Req.Messages)
+	if n == 0 || t.Req.Messages[n-1].Role != "user" {
+		return nil, nil, nil
+	}
+	results := map[string]toolResult{}
+	var extra []translate.Block
+	for _, blk := range t.Req.Messages[n-1].Content {
+		switch blk.Type {
+		case "tool_result":
+			results[blk.ToolUseID] = resultOf(blk)
+		case "text", "image":
+			extra = append(extra, blk)
+		}
+	}
+	if len(results) == 0 {
+		return nil, nil, nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for r := range b.runs {
+		r.mu.Lock()
+		ok := r.state == stWaiting && r.dir == t.ConfigDir
+		if ok {
+			ok = false
+			for id := range results {
+				if r.lastIDs[id] {
+					ok = true
+				}
+			}
+		}
+		if ok {
+			r.state = stBusy
+			r.stopTimer()
+		}
+		r.mu.Unlock()
+		if ok {
+			return r, results, extra
+		}
+	}
+	return nil, nil, nil
+}
+
+func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
+	msgs := t.Req.Messages
+	last := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "assistant" {
+			last = i
+			break
+		}
+	}
+	if last < 0 || last == len(msgs)-1 {
+		return nil, nil
+	}
+	for _, m := range msgs[last+1:] {
+		for _, blk := range m.Content {
+			if blk.Type == "tool_result" {
+				return nil, nil
+			}
+		}
+	}
+	said := replyText(msgs[last].Content)
+	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for r := range b.runs {
+		r.mu.Lock()
+		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.Model && r.sysHash == sys &&
+			r.toolsHash == tools && said != "" && r.reply == said
+		if ok {
+			r.state = stBusy
+			r.stopTimer()
+		}
+		r.mu.Unlock()
+		if ok {
+			return r, msgs[last+1:]
+		}
+	}
+	return nil, nil
+}
+
+func replyText(c []translate.Block) string {
+	var sb strings.Builder
+	for _, b := range c {
+		if b.Type == "text" {
+			sb.WriteString(b.Text)
+		}
+	}
+	return strings.TrimSpace(sb.String())
+}
+
+// room takes a place for a new process: a free one, else an idle run's,
+// else it waits for one (magpie's claudeRoom).
+func (b *Bridge) room(ctx context.Context) (func(), error) {
+	deadline := time.NewTimer(b.opt.RoomWait)
+	defer deadline.Stop()
+	for {
+		select {
+		case b.slots <- struct{}{}:
+			var once sync.Once
+			return func() { once.Do(func() { <-b.slots; b.nudge() }) }, nil
+		default:
+		}
+		if r := b.oldestIdle(); r != nil {
+			r.kill()
+		}
+		b.mu.Lock()
+		freed := b.freed
+		b.mu.Unlock()
+		select {
+		case <-freed:
+		case <-time.After(200 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline.C:
+			return nil, fmt.Errorf("%d Claude Code processes are running, as many as may run at once; none ended within %s", b.opt.MaxRuns, b.opt.RoomWait)
+		}
+	}
+}
+
+func (b *Bridge) nudge() {
+	b.mu.Lock()
+	close(b.freed)
+	b.freed = make(chan struct{})
+	b.mu.Unlock()
+}
+
+func (b *Bridge) oldestIdle() *run {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var best *run
+	for r := range b.runs {
+		r.mu.Lock()
+		idle, at := r.state == stIdle, r.started
+		r.mu.Unlock()
+		if idle && (best == nil || at.Before(best.started)) {
+			best = r
+		}
+	}
+	return best
+}
+
+func randomToken() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func hashOf(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+func toolsKey(tools []translate.Tool) string {
+	b, _ := json.Marshal(tools)
+	return hashOf(string(b))
+}
+
+// cleanEnv is the environment a run gets: the gateway's, without what
+// would point Claude Code elsewhere (back at the gateway, at an API key,
+// another account), plus the account's config directory.
+func cleanEnv(base, extra []string, dir string) []string {
+	out := make([]string, 0, len(base)+8)
+	for _, e := range base {
+		k, _, _ := strings.Cut(e, "=")
+		switch k {
+		case "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+			"ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
+			"CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+			"CLAUDE_CODE_SSE_PORT", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT":
+			continue
+		}
+		out = append(out, e)
+	}
+	if dir != "" {
+		out = append(out, "CLAUDE_CONFIG_DIR="+dir)
+	}
+	out = append(out, "DISABLE_AUTOUPDATER=1", "MCP_TOOL_TIMEOUT=86400000", "MCP_TIMEOUT=60000",
+		"MAX_MCP_OUTPUT_TOKENS=1000000", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1")
+	if os.Geteuid() == 0 {
+		// Claude Code refuses --dangerously-skip-permissions as root unless
+		// told it is sandboxed (magpie's claudeCLI.asRoot)
+		out = append(out, "IS_SANDBOX=1")
+	}
+	return append(out, extra...)
+}
+
+func effortOf(t *translate.Thinking) string {
+	if t == nil || t.Type == "disabled" {
+		return ""
+	}
+	switch {
+	case t.BudgetTokens == 0:
+		return ""
+	case t.BudgetTokens <= 4096:
+		return "low"
+	case t.BudgetTokens <= 16384:
+		return "medium"
+	}
+	return "high"
+}
+
+func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
+	bin, err := b.binary()
+	if err != nil {
+		return nil, err
+	}
+	addr, err := b.server()
+	if err != nil {
+		return nil, err
+	}
+	release, err := b.room(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			release()
+		}
+	}()
+	tmp, err := os.MkdirTemp("", "paddock-claude-")
+	if err != nil {
+		return nil, err
+	}
+	r := &run{b: b, dir: t.ConfigDir, model: t.Model, token: randomToken(), tmp: tmp,
+		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools),
+		names: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}),
+		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, started: time.Now(),
+		onLimits: t.OnLimits}
+	for _, tl := range t.Req.Tools {
+		if tl.Type != "" && tl.Type != "custom" {
+			continue // server tools (web search) are Anthropic's, not the agent's
+		}
+		bn := bridgeName(tl.Name)
+		r.names[bn] = tl.Name
+		r.tools = append(r.tools, map[string]any{"name": bn, "description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)})
+	}
+	sysPath := filepath.Join(tmp, "system.md")
+	if err := os.WriteFile(sysPath, []byte(systemText(t.Req)), 0o600); err != nil {
+		os.RemoveAll(tmp)
+		return nil, err
+	}
+	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"paddock": map[string]any{"type": "http", "url": "http://" + addr + "/mcp/" + r.token},
+	}})
+	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
+		"--include-partial-messages", "--verbose", "--model", t.Model,
+		"--tools", "", "--strict-mcp-config", "--mcp-config", string(mcp),
+		"--setting-sources", "", "--settings", `{"disableDeepLinkRegistration":"disable"}`,
+		"--dangerously-skip-permissions", "--no-session-persistence",
+		"--system-prompt-file", sysPath}
+	e := t.Effort
+	if e == "" {
+		e = effortOf(t.Req.Thinking)
+	}
+	if e != "" {
+		args = append(args, "--effort", e)
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = tmp
+	cmd.Env = cleanEnv(os.Environ(), b.opt.Env, t.ConfigDir)
+	cmd.Stderr = r.stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		os.RemoveAll(tmp)
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		os.RemoveAll(tmp)
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		os.RemoveAll(tmp)
+		return nil, fmt.Errorf("start claude: %w", err)
+	}
+	ok = true
+	r.cmd, r.stdin = cmd, stdin
+	b.mu.Lock()
+	b.runs[r] = true
+	b.byToken[r.token] = r
+	b.mu.Unlock()
+	go func() {
+		r.read(stdout)
+		_ = cmd.Wait()
+		r.mu.Lock()
+		r.state = stDead
+		r.stopTimer()
+		r.mu.Unlock()
+		close(r.dead)
+		b.mu.Lock()
+		delete(b.runs, r)
+		delete(b.byToken, r.token)
+		b.mu.Unlock()
+		os.RemoveAll(tmp)
+		release()
+	}()
+	b.opt.Log.Info("claude bridge: run started", "model", t.Model, "account", accountName(t.ConfigDir), "tools", len(r.tools))
+	return r, nil
+}
+
+func accountName(dir string) string {
+	if dir == "" {
+		return "default"
+	}
+	return dir
+}
+
+// send writes one user message to the run.
+func (r *run) send(content []map[string]any) error {
+	line, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
+	if err != nil {
+		return err
+	}
+	_, err = r.stdin.Write(append(line, '\n'))
+	return err
+}
+
+func (r *run) kill() {
+	r.mu.Lock()
+	r.state = stDead
+	r.stopTimer()
+	r.mu.Unlock()
+	if r.cmd != nil && r.cmd.Process != nil {
+		_ = r.cmd.Process.Kill()
+	}
+}
+
+func (r *run) stopTimer() {
+	if r.timer != nil {
+		r.timer.Stop()
+		r.timer = nil
+	}
+}
+
+// park keeps the run for what comes next, for d at most.
+func (r *run) park(state int, d time.Duration) {
+	r.mu.Lock()
+	if r.state == stDead {
+		r.mu.Unlock()
+		return
+	}
+	r.state = state
+	r.stopTimer()
+	r.timer = time.AfterFunc(d, r.kill)
+	r.mu.Unlock()
+	if state == stIdle {
+		r.b.nudge()
+	}
+}
+
+// read parses Claude Code's stdout until it closes.
+func (r *run) read(stdout io.Reader) {
+	defer close(r.events)
+	br := bufio.NewReaderSize(stdout, 1<<20)
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			r.line(line)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (r *run) line(line []byte) {
+	var l struct {
+		Type   string          `json:"type"`
+		Event  json.RawMessage `json:"event"`
+		Parent *string         `json:"parent_tool_use_id"`
+		Info   json.RawMessage `json:"rate_limit_info"`
+		IsErr  bool            `json:"is_error"`
+		Result string          `json:"result"`
+		Sub    string          `json:"subtype"`
+		Errors []string        `json:"errors"`
+	}
+	if json.Unmarshal(line, &l) != nil {
+		return
+	}
+	switch l.Type {
+	case "stream_event":
+		if l.Parent != nil && *l.Parent != "" {
+			return
+		}
+		var ev struct {
+			Type  string           `json:"type"`
+			Index int              `json:"index"`
+			Block *translate.Block `json:"content_block"`
+			Delta *translate.Delta `json:"delta"`
+		}
+		if json.Unmarshal(l.Event, &ev) != nil {
+			return
+		}
+		r.track(ev.Type, ev.Index, ev.Block, ev.Delta)
+		r.events <- event{kind: "stream", raw: l.Event, typ: ev.Type}
+	case "rate_limit_event":
+		ls := ParseLimits(l.Info)
+		r.mu.Lock()
+		f := r.onLimits
+		r.mu.Unlock()
+		if f != nil && len(ls) > 0 {
+			f(ls)
+		}
+		var info struct {
+			Status   string `json:"status"`
+			ResetsAt int64  `json:"resetsAt"`
+		}
+		if json.Unmarshal(l.Info, &info) == nil && info.Status == "rejected" {
+			r.events <- event{kind: "rejected", reset: time.Unix(info.ResetsAt, 0)}
+		}
+	case "result":
+		text := l.Result
+		if text == "" && len(l.Errors) > 0 {
+			text = strings.Join(l.Errors, "; ")
+		}
+		if text == "" {
+			text = l.Sub
+		}
+		r.events <- event{kind: "result", err: l.IsErr, text: text}
+	}
+}
+
+// track follows the tool calls of the message being streamed, so the MCP
+// calls Claude Code makes for them can be matched to their ids.
+func (r *run) track(typ string, idx int, blk *translate.Block, d *translate.Delta) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch typ {
+	case "message_start":
+		r.uses = nil
+	case "content_block_start":
+		if blk != nil && blk.Type == "tool_use" {
+			name := blk.Name
+			if bn, ok := strings.CutPrefix(name, mcpPrefix); ok {
+				if orig, ok := r.names[bn]; ok {
+					name = orig
+				}
+			}
+			r.uses = append(r.uses, &toolUse{idx: idx, id: blk.ID, name: name})
+		}
+	case "content_block_delta":
+		if d != nil && d.Type == "input_json_delta" {
+			for _, u := range r.uses {
+				if u.idx == idx && !u.done {
+					u.partial.WriteString(d.PartialJSON)
+				}
+			}
+		}
+	case "content_block_stop":
+		for _, u := range r.uses {
+			if u.idx == idx && !u.done {
+				u.done = true
+				u.input = json.RawMessage(u.partial.String())
+				if len(bytes.TrimSpace(u.input)) == 0 {
+					u.input = json.RawMessage("{}")
+				}
+			}
+		}
+		r.matchLocked()
+	}
+}
+
+// matchLocked pairs MCP calls with the tool calls they run, and answers
+// those whose results are in.
+func (r *run) matchLocked() {
+	for _, c := range r.calls {
+		if c.id != "" {
+			continue
+		}
+		var pick *toolUse
+		for _, u := range r.uses {
+			if u.done && !u.taken && u.name == c.name {
+				if jsonEqual(u.input, c.args) {
+					pick = u
+					break
+				}
+				if pick == nil {
+					pick = u
+				}
+			}
+		}
+		if pick != nil {
+			pick.taken = true
+			c.id = pick.id
+		}
+	}
+	kept := r.calls[:0]
+	for _, c := range r.calls {
+		if res, ok := r.results[c.id]; ok && c.id != "" {
+			delete(r.results, c.id)
+			c.reply <- res
+			continue
+		}
+		kept = append(kept, c)
+	}
+	r.calls = kept
+}
+
+func jsonEqual(a, b json.RawMessage) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	xb, _ := json.Marshal(x)
+	yb, _ := json.Marshal(y)
+	return bytes.Equal(xb, yb)
+}
+
+// call is an MCP tools/call: it waits for the agent's result.
+func (r *run) call(ctx context.Context, name string, args json.RawMessage) (toolResult, error) {
+	if orig, ok := r.names[name]; ok {
+		name = orig
+	}
+	if len(args) == 0 || string(args) == "null" {
+		args = json.RawMessage("{}")
+	}
+	c := &mcpCall{name: name, args: args, reply: make(chan toolResult, 1)}
+	r.mu.Lock()
+	r.calls = append(r.calls, c)
+	r.matchLocked()
+	r.mu.Unlock()
+	select {
+	case res := <-c.reply:
+		return res, nil
+	case <-r.dead:
+		return toolResult{}, errors.New("run ended")
+	case <-ctx.Done():
+		return toolResult{}, ctx.Err()
+	}
+}
+
+// resume hands the agent's tool results to the waiting run.
+func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	// the user's words sent beside the results go with the last of them,
+	// marked as the user's (magpie: "The user's words beside tool results")
+	if len(extra) > 0 {
+		var lastID string
+		for _, u := range r.uses {
+			if _, ok := results[u.id]; ok {
+				lastID = u.id
+			}
+		}
+		if res, ok := results[lastID]; ok {
+			for _, blk := range extra {
+				switch blk.Type {
+				case "text":
+					res.content = append(res.content, map[string]any{"type": "text", "text": "[user message]\n" + blk.Text})
+				case "image":
+					if im := mcpImage(blk.Source); im != nil {
+						res.content = append(res.content, im)
+					}
+				}
+			}
+			results[lastID] = res
+		}
+	}
+	for id, res := range results {
+		r.results[id] = res
+	}
+	r.matchLocked()
+}
+
+// stream relays the run's next message as the reply.
+func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
+	r.mu.Lock()
+	if t.OnLimits != nil {
+		r.onLimits = t.OnLimits
+	}
+	r.mu.Unlock()
+	var rejected time.Time
+	var first event
+	for {
+		select {
+		case ev, ok := <-r.events:
+			if !ok {
+				msg := "Claude Code ended without a reply"
+				if s := strings.TrimSpace(r.stderr.String()); s != "" {
+					msg += ": " + s
+				}
+				return errorReply(statusOf(msg, 502), msg, rejected)
+			}
+			switch ev.kind {
+			case "rejected":
+				rejected = ev.reset
+				continue
+			case "result":
+				if ev.err || !rejected.IsZero() {
+					r.kill()
+					st := statusOf(ev.text, 502)
+					if !rejected.IsZero() {
+						st = 429
+					}
+					return errorReply(st, "claude: "+ev.text, rejected)
+				}
+				r.kill()
+				return errorReply(502, "Claude Code finished the turn without a message", time.Time{})
+			}
+			if ev.typ != "message_start" {
+				continue
+			}
+			first = ev
+		case <-ctx.Done():
+			r.kill()
+			return errorReply(499, "client went away", time.Time{})
+		}
+		break
+	}
+	pr, pw := io.Pipe()
+	go b.pump(ctx, r, first, pw)
+	h := http.Header{}
+	h.Set("Content-Type", "text/event-stream")
+	return &Reply{Status: 200, Header: h, Body: pr}
+}
+
+func (b *Bridge) pump(ctx context.Context, r *run, first event, pw *io.PipeWriter) {
+	stop := ""
+	var said strings.Builder
+	write := func(ev event) error {
+		raw := ev.raw
+		if ev.typ == "content_block_start" {
+			raw = r.rename(raw)
+		}
+		_, err := fmt.Fprintf(pw, "event: %s\ndata: %s\n\n", ev.typ, raw)
+		return err
+	}
+	if err := write(first); err != nil {
+		r.kill()
+		return
+	}
+	for {
+		var ev event
+		var ok bool
+		select {
+		case ev, ok = <-r.events:
+		case <-ctx.Done():
+			r.kill()
+			pw.CloseWithError(ctx.Err())
+			return
+		}
+		if !ok {
+			msg := "Claude Code ended mid-reply"
+			if s := strings.TrimSpace(r.stderr.String()); s != "" {
+				msg += ": " + s
+			}
+			fmt.Fprintf(pw, "event: error\ndata: %s\n\n", mustJSON(map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": msg}}))
+			pw.Close()
+			return
+		}
+		if ev.kind != "stream" {
+			continue
+		}
+		switch ev.typ {
+		case "message_start":
+			continue // another message in the same reply (shouldn't happen)
+		case "message_delta":
+			var d struct {
+				Delta struct {
+					StopReason string `json:"stop_reason"`
+				} `json:"delta"`
+			}
+			_ = json.Unmarshal(ev.raw, &d)
+			if d.Delta.StopReason != "" {
+				stop = d.Delta.StopReason
+			}
+		case "content_block_delta":
+			var d struct {
+				Delta translate.Delta `json:"delta"`
+			}
+			if json.Unmarshal(ev.raw, &d) == nil && d.Delta.Type == "text_delta" {
+				said.WriteString(d.Delta.Text)
+			}
+		}
+		if err := write(ev); err != nil {
+			r.kill()
+			return
+		}
+		if ev.typ != "message_stop" {
+			continue
+		}
+		if stop == translate.StopToolUse {
+			r.mu.Lock()
+			r.lastIDs = map[string]bool{}
+			for _, u := range r.uses {
+				r.lastIDs[u.id] = true
+			}
+			r.mu.Unlock()
+			pw.Close()
+			r.park(stWaiting, b.opt.WaitKeep)
+			return
+		}
+		// the turn is over: Claude Code's result line follows
+		wait := time.NewTimer(10 * time.Second)
+	drain:
+		for {
+			select {
+			case ev, ok := <-r.events:
+				if !ok || ev.kind == "result" {
+					break drain
+				}
+			case <-wait.C:
+				break drain
+			}
+		}
+		wait.Stop()
+		r.mu.Lock()
+		r.reply = strings.TrimSpace(said.String())
+		r.mu.Unlock()
+		pw.Close()
+		r.park(stIdle, b.opt.IdleKeep)
+		return
+	}
+}
+
+const mcpPrefix = "mcp__paddock__"
+
+// rename gives a tool call the agent's own name.
+func (r *run) rename(raw json.RawMessage) json.RawMessage {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return raw
+	}
+	cb, _ := m["content_block"].(map[string]any)
+	if cb == nil || cb["type"] != "tool_use" {
+		return raw
+	}
+	name, _ := cb["name"].(string)
+	if bn, ok := strings.CutPrefix(name, mcpPrefix); ok {
+		if orig, ok := r.names[bn]; ok {
+			cb["name"] = orig
+		} else {
+			cb["name"] = bn
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// statusOf reads an HTTP status from what Claude Code said of a failure.
+func statusOf(text string, def int) int {
+	t := strings.ToLower(text)
+	switch {
+	case strings.Contains(t, "prompt is too long"):
+		return 400
+	case strings.Contains(t, "rate limit") || strings.Contains(t, "usage limit") || strings.Contains(t, "limit reached") ||
+		strings.Contains(t, "hit your") || strings.Contains(t, " 429"):
+		return 429
+	case strings.Contains(t, "/login") || strings.Contains(t, "not logged in") || strings.Contains(t, "invalid api key") ||
+		strings.Contains(t, "oauth") || strings.Contains(t, " 401") || strings.Contains(t, "authentication"):
+		return 401
+	case strings.Contains(t, "overloaded") || strings.Contains(t, " 529"):
+		return 529
+	case strings.Contains(t, "as many as may run"):
+		return 503
+	case strings.Contains(t, "not installed") || strings.Contains(t, "executable file not found"):
+		return 503
+	}
+	return def
+}
+
+func errorReply(status int, msg string, reset time.Time) *Reply {
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	if !reset.IsZero() && reset.After(time.Now()) {
+		h.Set("anthropic-ratelimit-unified-status", "rejected")
+		h.Set("anthropic-ratelimit-unified-reset", strconv.FormatInt(reset.Unix(), 10))
+		h.Set("Retry-After", strconv.Itoa(int(time.Until(reset).Seconds())+1))
+	}
+	typ := "api_error"
+	switch status {
+	case 400:
+		typ = "invalid_request_error"
+	case 401:
+		typ = "authentication_error"
+	case 429:
+		typ = "rate_limit_error"
+	case 529:
+		typ = "overloaded_error"
+	}
+	body := mustJSON(map[string]any{"type": "error", "error": map[string]string{"type": typ, "message": msg}})
+	return &Reply{Status: status, Header: h, Body: io.NopCloser(bytes.NewReader(body))}
+}
+
+// tail keeps the last few KB a process wrote.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > 4096 {
+		t.buf = t.buf[len(t.buf)-4096:]
+	}
+	t.mu.Unlock()
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
+}
+
+// ---- the MCP server Claude Code calls the agent's tools through ----
+
+func (b *Bridge) server() (string, error) {
+	b.srvOnce.Do(func() {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			b.srvErr = err
+			return
+		}
+		b.addr = ln.Addr().String()
+		mux := http.NewServeMux()
+		mux.HandleFunc("/mcp/{token}", b.mcp)
+		go func() { _ = (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln) }()
+	})
+	return b.addr, b.srvErr
+}
+
+func (b *Bridge) mcp(w http.ResponseWriter, req *http.Request) {
+	b.mu.Lock()
+	r := b.byToken[req.PathValue("token")]
+	b.mu.Unlock()
+	if r == nil {
+		http.Error(w, "no such run", http.StatusNotFound)
+		return
+	}
+	if req.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var msg struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := json.NewDecoder(io.LimitReader(req.Body, 64<<20)).Decode(&msg); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(msg.ID) == 0 { // a notification
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	var result any
+	var rpcErr map[string]any
+	switch msg.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(msg.Params, &p)
+		if p.ProtocolVersion == "" {
+			p.ProtocolVersion = "2025-06-18"
+		}
+		result = map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]any{"name": "paddock", "version": "1"}}
+	case "ping":
+		result = map[string]any{}
+	case "tools/list":
+		tools := r.tools
+		if tools == nil {
+			tools = []map[string]any{}
+		}
+		result = map[string]any{"tools": tools}
+	case "tools/call":
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(msg.Params, &p)
+		res, err := r.call(req.Context(), p.Name, p.Arguments)
+		if err != nil {
+			rpcErr = map[string]any{"code": -32000, "message": err.Error()}
+			break
+		}
+		content := res.content
+		if len(content) == 0 {
+			content = []map[string]any{{"type": "text", "text": ""}}
+		}
+		result = map[string]any{"content": content, "isError": res.isError}
+	default:
+		rpcErr = map[string]any{"code": -32601, "message": "method not found: " + msg.Method}
+	}
+	out := map[string]any{"jsonrpc": "2.0", "id": msg.ID}
+	if rpcErr != nil {
+		out["error"] = rpcErr
+	} else {
+		out["result"] = result
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}

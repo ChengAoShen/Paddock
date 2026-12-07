@@ -71,7 +71,13 @@ var Presets = []Preset{
 	{ID: "copilot", Name: "GitHub Copilot", NameZH: "GitHub Copilot", Group: GroupIntl, Icon: "githubcopilot", Subscription: true,
 		Website: "https://github.com/features/copilot", Plans: []Plan{{ID: "signin", Name: "Free / Pro / Pro+ / Business", Kind: "plan"}}},
 	{ID: "claude", Name: "Claude", NameZH: "Claude 订阅", Group: GroupIntl, Icon: "claude", Subscription: true,
-		Website: "https://claude.ai", Plans: []Plan{{ID: "signin", Name: "Pro / Max (Claude Code sign-in, passed through)", Kind: "plan"}}},
+		Website: "https://claude.ai", Plans: []Plan{{ID: "signin", Name: "Pro / Max / Team (Claude Code sign-in, driven through claude)", Kind: "plan"}}},
+	{ID: "antigravity", Name: "Google Antigravity", NameZH: "Google Antigravity 订阅", Group: GroupIntl, Icon: "antigravity", Subscription: true,
+		Website: "https://antigravity.google", Plans: []Plan{{ID: "signin", Name: "Google AI Pro / Ultra (agy sign-in)", Kind: "plan"}}},
+	{ID: "gemini-cli", Name: "Gemini Code Assist", NameZH: "Gemini Code Assist 订阅", Group: GroupIntl, Icon: "gemini", Subscription: true,
+		Website: "https://codeassist.google", Plans: []Plan{{ID: "signin", Name: "Code Assist (Gemini CLI sign-in)", Kind: "plan"}}},
+	{ID: "grok", Name: "Grok (X subscription)", NameZH: "Grok 订阅", Group: GroupIntl, Icon: "grok", Subscription: true,
+		Website: "https://x.ai/cli", Plans: []Plan{{ID: "signin", Name: "SuperGrok / X Premium+ (Grok Build sign-in)", Kind: "plan"}}},
 
 	// ---- international API vendors ----
 	{ID: "anthropic", Name: "Anthropic API", Group: GroupIntl, Icon: "claude", KeysURL: "https://console.anthropic.com/settings/keys",

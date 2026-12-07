@@ -39,6 +39,21 @@ type Config struct {
 	CNYPerUSD float64 `json:"cny_per_usd,omitempty"`
 	// Mask swaps secrets in outbound requests for placeholders.
 	Mask *Mask `json:"mask,omitempty"`
+	// Warmup starts subscriptions' rolling windows at chosen times.
+	Warmup *Warmup `json:"warmup,omitempty"`
+}
+
+// Warmup sends each subscription account one tiny request at the given
+// times of day, so its 5-hour window starts then (and renews, say, by
+// lunch). An account whose 5-hour window is already running is left alone.
+type Warmup struct {
+	// Times are "HH:MM" in Zone (default the machine's local time).
+	Times []string `json:"times"`
+	// Zone is an IANA time zone, e.g. "Asia/Shanghai".
+	Zone string `json:"zone,omitempty"`
+	// Providers limits warm-up to these provider ids; empty means every
+	// provider that can warm up (claude, codex).
+	Providers []string `json:"providers,omitempty"`
 }
 
 // Mask is the privacy masking setting. Off unless Enabled.
@@ -57,7 +72,8 @@ type Provider struct {
 	// keys are needed. Plan picks one of the preset's plans or regions.
 	Preset string `json:"preset,omitempty"`
 	Plan   string `json:"plan,omitempty"`
-	// Kind: anthropic | openai-chat | openai-responses | codex | copilot.
+	// Kind: anthropic | openai-chat | openai-responses | codex | copilot |
+	// claude | antigravity | gemini-cli | grok.
 	// Not needed with a preset.
 	Kind    string `json:"kind,omitempty"`
 	BaseURL string `json:"base_url,omitempty"`
@@ -67,8 +83,21 @@ type Provider struct {
 	Keys      []string          `json:"keys,omitempty"`
 	// Models this provider serves; empty means it is asked (where it can be).
 	Models []string `json:"models,omitempty"`
-	// Homes are extra CODEX_HOME directories, one account each (codex kind).
+	// Homes are the sign-in homes, one account each: CODEX_HOME
+	// directories (codex), CLAUDE_CONFIG_DIR directories (claude; "" or
+	// "~/.claude" is Claude Code's default home), GROK_HOME directories
+	// (grok), or credential files (gemini-cli: oauth_creds.json,
+	// antigravity: the token file agy writes where it has no keyring).
 	Homes []string `json:"homes,omitempty"`
+	// Binary is the agent executable a subscription is driven through
+	// (claude: the Claude Code binary; default found on PATH).
+	Binary string `json:"binary,omitempty"`
+	// MaxRuns bounds how many agent processes the subscription runs at once
+	// (claude; default 8).
+	MaxRuns int `json:"max_runs,omitempty"`
+	// Project is the Google Cloud project for a gemini-cli sign-in that
+	// needs one (Code Assist Standard / Enterprise).
+	Project string `json:"project,omitempty"`
 	// Headers are extra request headers sent upstream.
 	Headers map[string]string `json:"headers,omitempty"`
 	// Proxy is the outbound proxy for this provider: an http://, https://

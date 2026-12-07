@@ -20,8 +20,8 @@ const (
 	Anthropic Format = "anthropic"
 	Chat      Format = "chat"
 	Responses Format = "responses"
-	// Gemini is generateContent; agents speak it to the gateway, no
-	// provider is sent it.
+	// Gemini is generateContent: agents speak it to the gateway, and
+	// Google's Code Assist (Antigravity, Gemini CLI sign-ins) is sent it.
 	Gemini Format = "gemini"
 )
 

@@ -20,6 +20,28 @@ import (
 
 func init() {
 	register("usage", "paddock usage [--refresh] [--json]   plan windows, balances, tokens and list-price cost", runUsage)
+	register("warmup", "paddock warmup                     start every subscription's window now (claude, codex)", runWarmup)
+}
+
+// runWarmup sends each warm-capable account its warm-up now; the daily
+// schedule is gateway.json's "warmup".
+func runWarmup(cfg *config.Config, log *slog.Logger, _ []string) {
+	g := build(cfg, log)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	res := g.WarmNow(ctx)
+	names := make([]string, 0, len(res))
+	for n := range res {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if res[n] != nil {
+			fmt.Printf("%-40s failed: %v\n", n, res[n])
+		} else {
+			fmt.Printf("%-40s warmed\n", n)
+		}
+	}
 }
 
 // runUsage shows each account's windows, balance, tokens and cost. It asks
@@ -128,13 +150,13 @@ func printUsage(st *gateway.Status) {
 
 func windowLine(name string, w pool.Window) string {
 	kind := w.Kind
-	if kind == "" {
-		kind = name
+	if kind == "" || (name != kind && name != "primary" && name != "secondary") {
+		kind = name // a named window (a model's, a pool's) says which
 	}
 	if w.Kind == pool.KindBalance {
 		return fmt.Sprintf("%-8s %.2f %s", kind, w.Balance, w.Currency)
 	}
-	s := fmt.Sprintf("%-8s %5.1f%% used", kind, w.UsedPercent)
+	s := fmt.Sprintf("%-18s %5.1f%% used", kind, w.UsedPercent)
 	if w.Limit > 0 {
 		s += fmt.Sprintf(" (%g / %g)", w.Used, w.Limit)
 	}

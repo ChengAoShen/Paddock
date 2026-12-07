@@ -37,8 +37,11 @@ type Gateway struct {
 	mask      *masking.Masker // nil when masking is off
 	sticky    *stickies
 	turns     sync.Map // model asked -> *atomic.Uint64, for rotate
-	// AnthropicBase is where Claude sign-in requests are passed through.
+	// AnthropicBase is where Claude sign-in requests are passed through
+	// when no provider serves the model.
 	AnthropicBase string
+	warmOnce      sync.Once
+	warm          *warmState
 }
 
 // New builds the gateway from config, discovering sign-ins when allowed.
@@ -68,7 +71,8 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	}
 	configured := map[string]bool{}
 	for _, pc := range cfg.Providers {
-		if pc.Preset == "codex" || pc.Preset == "copilot" || pc.Preset == "claude" {
+		switch pc.Preset {
+		case "codex", "copilot", "claude", "antigravity", "gemini-cli", "grok":
 			pc.Kind = pc.Preset
 		}
 		configured[pc.Kind] = true
@@ -78,8 +82,8 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			}
 			g.strategy[pc.ID] = pc.Strategy
 		}
-		if pc.Disabled || pc.Kind == "claude" {
-			continue // Claude sign-ins are passed through, never pooled
+		if pc.Disabled {
+			continue
 		}
 		switch pc.Kind {
 		case "codex":
@@ -87,6 +91,18 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			add(p, err)
 		case "copilot":
 			p, err := providers.NewCopilotProvider(pc)
+			add(p, err)
+		case "claude":
+			p, err := providers.NewClaudeProvider(pc)
+			add(p, err)
+		case "antigravity":
+			p, err := providers.NewAntigravityProvider(pc)
+			add(p, err)
+		case "gemini-cli":
+			p, err := providers.NewGeminiCLIProvider(pc)
+			add(p, err)
+		case "grok":
+			p, err := providers.NewGrokProvider(pc)
 			add(p, err)
 		default:
 			p, err := providers.NewKeyProvider(pc)
@@ -101,6 +117,26 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 		}
 		if !configured["copilot"] {
 			if p, err := providers.NewCopilotProvider(config.Provider{ID: "copilot", Kind: "copilot"}); err == nil {
+				add(p, nil)
+			}
+		}
+		if !configured["claude"] {
+			if p, err := providers.NewClaudeProvider(config.Provider{ID: "claude", Kind: "claude"}); err == nil {
+				add(p, nil)
+			}
+		}
+		if !configured["antigravity"] {
+			if p, err := providers.NewAntigravityProvider(config.Provider{ID: "antigravity", Kind: "antigravity"}); err == nil {
+				add(p, nil)
+			}
+		}
+		if !configured["gemini-cli"] {
+			if p, err := providers.NewGeminiCLIProvider(config.Provider{ID: "gemini-cli", Kind: "gemini-cli"}); err == nil {
+				add(p, nil)
+			}
+		}
+		if !configured["grok"] {
+			if p, err := providers.NewGrokProvider(config.Provider{ID: "grok", Kind: "grok"}); err == nil {
 				add(p, nil)
 			}
 		}
@@ -367,6 +403,16 @@ func pickFormat(fs []providers.Format, want providers.Format) providers.Format {
 // upstreamBody builds the body for the upstream format: the agent's own body
 // when formats match (with the model swapped), else a translation of the hub.
 func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byte, error) {
+	if f == providers.Gemini {
+		// a Gemini agent's own request goes as it came (its thought
+		// signatures and all); others are translated
+		if in.format == providers.Gemini {
+			return in.raw, nil
+		}
+		hub := in.hub
+		hub.Model = t.Model
+		return json.Marshal(translate.MessagesToGemini(hub))
+	}
 	if f == in.format {
 		var m map[string]any
 		if err := json.Unmarshal(in.raw, &m); err != nil {
@@ -451,7 +497,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var usage translate.Usage
 	var err error
 	committed := false
-	if in.stream && f == in.format && g.mask == nil {
+	if in.stream && f == in.format && g.mask == nil && f != providers.Gemini {
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
@@ -576,6 +622,8 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 		err = translate.DecodeChatStream(body, in.model, translate.NewEmitter(sink))
 	case providers.Responses:
 		err = translate.DecodeResponsesStream(body, in.model, translate.NewEmitter(sink))
+	case providers.Gemini:
+		err = translate.DecodeGeminiStream(body, in.model, translate.NewEmitter(sink))
 	}
 	if err != nil {
 		if !hold.committed {

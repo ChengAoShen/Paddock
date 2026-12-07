@@ -46,8 +46,14 @@ func main() {
 			}
 		}
 	case "accounts":
-		g := build(cfg, log)
-		out, _ := json.MarshalIndent(g.Snapshot(), "", "  ")
+		st, err := liveStatus(cfg)
+		if err != nil {
+			g := build(cfg, log)
+			_ = g.LoadState(filepath.Join(config.Home(), "state.json"))
+			s := g.Snapshot()
+			st = &s
+		}
+		out, _ := json.MarshalIndent(st, "", "  ")
 		fmt.Println(string(out))
 	case "env":
 		env(cfg, os.Args[2:])

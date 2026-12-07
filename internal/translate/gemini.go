@@ -6,23 +6,31 @@ import (
 	"strings"
 )
 
-// Gemini generateContent, inbound only: Gemini CLI points at the gateway
-// and asks /v1beta/models/{model}:generateContent or
-// :streamGenerateContent?alt=sse. Requests become the hub format; hub
-// events become Gemini responses, one chunk per delta.
+// Gemini generateContent. Inbound, Gemini CLI points at the gateway and
+// asks /v1beta/models/{model}:generateContent or
+// :streamGenerateContent?alt=sse: requests become the hub format; hub
+// events become Gemini responses, one chunk per delta. Upstream (Google's
+// Code Assist for Antigravity and Gemini CLI sign-ins, gemini_up.go), the
+// hub becomes a Gemini request and Gemini's stream becomes hub events.
 
 // GeminiRequest is a generateContent request.
 type GeminiRequest struct {
-	Contents          []GeminiContent `json:"contents"`
-	SystemInstruction *GeminiContent  `json:"systemInstruction,omitempty"`
-	Tools             []GeminiTool    `json:"tools,omitempty"`
-	ToolConfig        *struct {
-		FunctionCallingConfig *struct {
-			Mode                 string   `json:"mode"`
-			AllowedFunctionNames []string `json:"allowedFunctionNames,omitempty"`
-		} `json:"functionCallingConfig,omitempty"`
-	} `json:"toolConfig,omitempty"`
-	GenerationConfig *GeminiGenConfig `json:"generationConfig,omitempty"`
+	Contents          []GeminiContent   `json:"contents"`
+	SystemInstruction *GeminiContent    `json:"systemInstruction,omitempty"`
+	Tools             []GeminiTool      `json:"tools,omitempty"`
+	ToolConfig        *GeminiToolConfig `json:"toolConfig,omitempty"`
+	GenerationConfig  *GeminiGenConfig  `json:"generationConfig,omitempty"`
+}
+
+// GeminiToolConfig is toolConfig.
+type GeminiToolConfig struct {
+	FunctionCallingConfig *GeminiFunctionCalling `json:"functionCallingConfig,omitempty"`
+}
+
+// GeminiFunctionCalling is functionCallingConfig.
+type GeminiFunctionCalling struct {
+	Mode                 string   `json:"mode"`
+	AllowedFunctionNames []string `json:"allowedFunctionNames,omitempty"`
 }
 
 // GeminiContent is one turn.
@@ -71,26 +79,32 @@ type GeminiFunctionResponse struct {
 // GeminiTool holds function declarations; Google's built-in tools
 // (googleSearch, codeExecution) have no hub equivalent and are dropped.
 type GeminiTool struct {
-	FunctionDeclarations []struct {
-		Name                 string          `json:"name"`
-		Description          string          `json:"description,omitempty"`
-		Parameters           json.RawMessage `json:"parameters,omitempty"`
-		ParametersJSONSchema json.RawMessage `json:"parametersJsonSchema,omitempty"`
-	} `json:"functionDeclarations,omitempty"`
+	FunctionDeclarations []GeminiFunctionDecl `json:"functionDeclarations,omitempty"`
+}
+
+// GeminiFunctionDecl declares one function.
+type GeminiFunctionDecl struct {
+	Name                 string          `json:"name"`
+	Description          string          `json:"description,omitempty"`
+	Parameters           json.RawMessage `json:"parameters,omitempty"`
+	ParametersJSONSchema json.RawMessage `json:"parametersJsonSchema,omitempty"`
 }
 
 // GeminiGenConfig is generationConfig.
 type GeminiGenConfig struct {
-	MaxOutputTokens int      `json:"maxOutputTokens,omitempty"`
-	Temperature     *float64 `json:"temperature,omitempty"`
-	TopP            *float64 `json:"topP,omitempty"`
-	TopK            *float64 `json:"topK,omitempty"`
-	StopSequences   []string `json:"stopSequences,omitempty"`
-	ThinkingConfig  *struct {
-		ThinkingBudget  *int   `json:"thinkingBudget,omitempty"`
-		IncludeThoughts bool   `json:"includeThoughts,omitempty"`
-		ThinkingLevel   string `json:"thinkingLevel,omitempty"`
-	} `json:"thinkingConfig,omitempty"`
+	MaxOutputTokens int             `json:"maxOutputTokens,omitempty"`
+	Temperature     *float64        `json:"temperature,omitempty"`
+	TopP            *float64        `json:"topP,omitempty"`
+	TopK            *float64        `json:"topK,omitempty"`
+	StopSequences   []string        `json:"stopSequences,omitempty"`
+	ThinkingConfig  *GeminiThinking `json:"thinkingConfig,omitempty"`
+}
+
+// GeminiThinking is thinkingConfig.
+type GeminiThinking struct {
+	ThinkingBudget  *int   `json:"thinkingBudget,omitempty"`
+	IncludeThoughts bool   `json:"includeThoughts,omitempty"`
+	ThinkingLevel   string `json:"thinkingLevel,omitempty"`
 }
 
 // GeminiResponse is a generateContent response, or one streamed chunk.

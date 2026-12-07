@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -628,4 +629,34 @@ func jwtClaims(tok string) map[string]any {
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
 	return m
+}
+
+// Warm starts the account's windows with one tiny turn on its smallest
+// model (magpie's codex_warmup.go).
+func (p *CodexProvider) Warm(ctx context.Context, a *Account) error {
+	model := ""
+	for _, m := range p.Models(ctx) {
+		if model == "" || (strings.Contains(m, "mini") && !strings.Contains(model, "mini")) {
+			model = m
+		}
+	}
+	if model == "" {
+		return fmt.Errorf("codex: no model to warm up with")
+	}
+	body := []byte(`{"model":"` + model + `","input":"hi","reasoning":{"effort":"low"}}`)
+	req, err := p.Build(ctx, a, Request{Model: model, Format: Responses, Body: body})
+	if err != nil {
+		return err
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("codex warm-up: HTTP %d: %s", resp.StatusCode, truncateStr(string(b), 300))
+	}
+	p.Observe(a, resp)
+	return nil
 }

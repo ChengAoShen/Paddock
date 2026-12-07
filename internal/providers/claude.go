@@ -1,0 +1,219 @@
+package providers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"paddock/internal/claudebridge"
+	"paddock/internal/config"
+	"paddock/internal/pool"
+	"paddock/internal/translate"
+)
+
+// The Claude subscription: requests in Anthropic's format are answered by
+// the local Claude Code, signed in to the account, through the bridge
+// (internal/claudebridge). Each CLAUDE_CONFIG_DIR is one account. The
+// gateway sends the provider an ordinary HTTP request; the provider's
+// client hands it to the bridge instead of the network, so routing,
+// failover, stickiness and accounting work as for any provider.
+
+const claudeBridgeURL = "http://claude-bridge.paddock/v1/messages"
+
+// ClaudeProvider pools Claude subscription sign-ins.
+type ClaudeProvider struct {
+	id     string
+	accts  []*Account
+	dirs   map[string]string // account id -> config dir
+	infos  map[string]claudebridge.Info
+	bridge *claudebridge.Bridge
+	client *http.Client // to the bridge
+	usage  *http.Client // to Anthropic's usage endpoint
+}
+
+// NewClaudeProvider reads the Claude Code sign-ins in c.Homes (default:
+// Claude Code's own home). Homes not signed in are skipped; none at all,
+// or no claude binary, is an error.
+func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
+	bin := c.Binary
+	if bin == "" {
+		var err error
+		if bin, err = claudebridge.Find(); err != nil {
+			return nil, fmt.Errorf("provider %s: %w", c.ID, err)
+		}
+	}
+	usage, err := ClientFor(c.Proxy)
+	if err != nil {
+		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
+	}
+	var env []string
+	if c.Proxy != "" && !strings.EqualFold(c.Proxy, "direct") && !strings.EqualFold(c.Proxy, "none") {
+		env = append(env, "HTTPS_PROXY="+c.Proxy, "HTTP_PROXY="+c.Proxy)
+	}
+	p := &ClaudeProvider{id: c.ID, dirs: map[string]string{}, infos: map[string]claudebridge.Info{},
+		bridge: claudebridge.New(claudebridge.Options{Binary: bin, MaxRuns: c.MaxRuns, Env: env}), usage: usage}
+	p.client = &http.Client{Transport: claudeTransport{p}}
+	homes := c.Homes
+	if len(homes) == 0 {
+		homes = []string{""}
+	}
+	seen := map[string]bool{}
+	for _, h := range homes {
+		dir := claudeDir(h)
+		info, err := claudebridge.ReadInfo(dir)
+		if err != nil || seen[info.Account] {
+			continue
+		}
+		seen[info.Account] = true
+		label := info.Email
+		if label == "" {
+			label = filepath.Base(claudebridge.HomeDir(dir))
+		}
+		id := shortHash("claude:" + dir)
+		p.dirs[id], p.infos[id] = dir, info
+		p.accts = append(p.accts, &Account{ID: id, Label: label, plan: info.Plan, Auth: claudeAuth{dir}})
+	}
+	if len(p.accts) == 0 {
+		return nil, fmt.Errorf("provider %s: no Claude sign-in found in %v", c.ID, homes)
+	}
+	return p, nil
+}
+
+// claudeDir is a configured home as a config dir; "" is the default home.
+func claudeDir(h string) string {
+	h = strings.TrimSpace(h)
+	if strings.HasPrefix(h, "~/") {
+		home, _ := os.UserHomeDir()
+		h = filepath.Join(home, h[2:])
+	}
+	if h == claudebridge.HomeDir("") {
+		return ""
+	}
+	return h
+}
+
+func (p *ClaudeProvider) ID() string                       { return p.id }
+func (p *ClaudeProvider) Kind() string                     { return "claude" }
+func (p *ClaudeProvider) Accounts() []*Account             { return p.accts }
+func (p *ClaudeProvider) Formats(string) []Format          { return []Format{Anthropic} }
+func (p *ClaudeProvider) Client() *http.Client             { return p.client }
+func (p *ClaudeProvider) Observe(*Account, *http.Response) {}
+
+// Models are what Claude Code's catalog offers any of the accounts.
+func (p *ClaudeProvider) Models(context.Context) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range p.accts {
+		for _, m := range claudebridge.Models(p.dirs[a.ID], p.infos[a.ID]) {
+			if !seen[m] {
+				seen[m] = true
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+func (p *ClaudeProvider) Build(ctx context.Context, a *Account, r Request) (*http.Request, error) {
+	req, err := newReq(ctx, claudeBridgeURL, r.Body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Paddock-Account", a.ID)
+	req.Header.Set("X-Paddock-Model", r.Model)
+	return req, nil
+}
+
+// claudeTransport hands requests to the bridge.
+type claudeTransport struct{ p *ClaudeProvider }
+
+func (t claudeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	p := t.p
+	defer req.Body.Close()
+	var buf bytes.Buffer
+	if _, err := buf.ReadFrom(req.Body); err != nil {
+		return nil, err
+	}
+	var m translate.MsgRequest
+	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
+		return nil, err
+	}
+	id := req.Header.Get("X-Paddock-Account")
+	var acct *Account
+	for _, a := range p.accts {
+		if a.ID == id {
+			acct = a
+		}
+	}
+	if acct == nil {
+		return nil, fmt.Errorf("claude: no account %q", id)
+	}
+	model := req.Header.Get("X-Paddock-Model")
+	if model == "" {
+		model = m.Model
+	}
+	// Claude Code and Anthropic clients ask effort in output_config
+	var extra struct {
+		Output struct {
+			Effort string `json:"effort"`
+		} `json:"output_config"`
+	}
+	_ = json.Unmarshal(buf.Bytes(), &extra)
+	rep := p.bridge.Serve(req.Context(), claudebridge.Turn{ConfigDir: p.dirs[id], Model: model, Req: m, Effort: extra.Output.Effort,
+		OnLimits: func(ls []claudebridge.Limit) { SetClaudeWindows(acct, ls) }})
+	return &http.Response{StatusCode: rep.Status, Status: http.StatusText(rep.Status), Header: rep.Header,
+		Body: rep.Body, Request: req, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1}, nil
+}
+
+// SetClaudeWindows records Claude's plan windows on an account.
+func SetClaudeWindows(a *Account, ls []claudebridge.Limit) {
+	for _, l := range ls {
+		w := pool.Window{UsedPercent: l.Used, ResetAt: l.ResetsAt}
+		switch {
+		case l.Kind == "five_hour":
+			w.Minutes = 5 * 60
+		case strings.HasPrefix(l.Kind, "seven_day"):
+			w.Minutes = 7 * 24 * 60
+		}
+		w.Kind = pool.KindOf(w.Minutes)
+		if l.Status == "rejected" && w.UsedPercent < 100 {
+			w.UsedPercent = 100
+		}
+		a.State.SetWindow(l.Kind, w)
+	}
+}
+
+// PollUsage reads each account's windows from Anthropic's usage endpoint.
+func (p *ClaudeProvider) PollUsage(ctx context.Context) error {
+	var last error
+	for _, a := range p.accts {
+		ls, err := claudebridge.Usage(ctx, p.usage, p.dirs[a.ID])
+		if err != nil {
+			a.State.QuotaFailed(err.Error())
+			last = err
+			continue
+		}
+		SetClaudeWindows(a, ls)
+	}
+	return last
+}
+
+// Warm starts the account's 5-hour window with one tiny turn.
+func (p *ClaudeProvider) Warm(ctx context.Context, a *Account) error {
+	return p.bridge.Warm(ctx, p.dirs[a.ID])
+}
+
+type claudeAuth struct{ dir string }
+
+func (claudeAuth) Apply(context.Context, http.Header) error { return nil }
+
+// Refresh: Claude Code renews its own sign-in; a refusal it reports means
+// the account must sign in again.
+func (a claudeAuth) Refresh(context.Context) error {
+	return fmt.Errorf("the Claude sign-in in %s was refused; run claude /login there", claudebridge.HomeDir(a.dir))
+}

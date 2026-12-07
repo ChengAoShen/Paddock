@@ -58,11 +58,17 @@
 | Codex 钥匙串存储（`cli_auth_credentials_store = keyring`） | ⬜ | |
 | GitHub Copilot（编辑器登录） | 🟡 | 已实现，本机没有登录，未实测 |
 | Copilot CLI 登录 | ⬜ | |
-| Claude 订阅：透传给 Claude Code 自己用 | ✅ | |
-| Claude 订阅：给其他 Agent 用（驱动 `claude` + MCP 桥） | ⬜ | magpie 最复杂的部分，后期做 |
-| Gemini Code Assist / Antigravity / Grok 订阅 | ⬜ | |
-| 每日预热（在指定时间启动 5 小时窗口） | ⬜ | |
-| 多账号：同一订阅多个登录（多个 CODEX_HOME 等） | 🟡 | Codex 已支持 `homes`；Claude 待做 |
+| Claude 订阅：给任何 Agent 用（驱动本机 `claude` + MCP 桥） | ✅ | `internal/claudebridge`（移植自 magpie）：每段对话一个 `claude -p` stream-json 进程，调用方的系统提示作 system prompt、不带内置工具，调用方的工具经本机回环 HTTP 的 MCP 服务器提供；模型调用工具时回复以 `tool_use` 结束、进程在 MCP 调用里等，Agent 下一轮带回结果时按 tool_use id 接上原进程（提示缓存不丢）；无工具的回复后进程保留 10 分钟接下一轮；找不到进程时新进程收到整段历史。Anthropic / Chat / Responses / Gemini 入口都能用；已用真实账号跑通 Chat、Responses（Codex 格式）的流式回答与工具往返 |
+| Claude Code 自己的请求也进池子 | ✅ | 不再透传：Claude Code 经网关的请求和其他 Agent 一样按模型路由到 Claude 账号池（多账号、窗口、用完换号或按分组换到别的厂商），统计照记；它的 OAuth 凭据不再外发；Claude Code 的计费行与身份行去掉（运行的 claude 自己会加）、`output_config.effort` 传给 `--effort`。没有任何 Provider 服务该模型时才回退为透传。原来"Claude Code 直连以保留 Remote Control"的例外取消（远程控制由 Paddock 自己负责），`paddock use claude --direct` 是个别会话的直连开关。已用真实 Claude Code 跑通（含 Bash 工具往返） |
+| Claude 多账号（多个 `CLAUDE_CONFIG_DIR`） | ✅ | `providers[].homes`；按 accountUuid 去重；模型取 Claude Code 自己的 model-catalog |
+| Claude 额度窗口 | ✅ | 每次回答的 `rate_limit_event`（five_hour / seven_day / seven_day_opus …）实时写入窗口；`api/oauth/usage` 定时查询（凭据取 `.credentials.json` 或钥匙串，按 Claude Code 的刷新锁读取，见 claudelock 移植）；`rejected` 时账号休息到重置时间 |
+| Claude 并发上限 | ✅ | 同时运行的 claude 进程数 `max_runs`（默认 8）；满了先回收空闲进程，再等最多 2 分钟，仍满则 503 让路由换号 |
+| Claude TUI 驱动（交互模式，按 `cli` 入口计费，约为 `-p` 的一半额度） | ⬜ | magpie 默认用交互模式；目前只有 print 模式 |
+| Antigravity 订阅（agy 登录） | ✅ | 读 agy 的登录（钥匙串 `gemini`/`antigravity` 或 `~/.gemini/antigravity-cli/antigravity-oauth-token`，取较新的）、内存中刷新令牌、`loadCodeAssist` / `onboardUser` 取项目；`fetchAvailableModels` 列出账号的模型（Gemini 与 Antigravity 上的 Claude / GPT-OSS）；上游 Code Assist 的 Gemini 格式（`v1internal:streamGenerateContent`），翻译成各 Agent 的格式；窗口取 `retrieveUserQuotaSummary`（Gemini / Claude & GPT 两个池，5 小时 + 周）。已用真实账号跑通 Gemini 3 Flash 的工具往返和 Antigravity 上的 Claude Sonnet |
+| Gemini Code Assist（旧 Gemini CLI 登录） | 🟡 | `~/.gemini/oauth_creds.json`，按模型的日额度（`retrieveUserQuota`）；本机没有登录，只有假端点测试 |
+| Grok 订阅（Grok Build / X 订阅） | 🟡 | 按 magpie 读 `~/.grok/auth.json`，Responses 格式发往 `cli-chat-proxy.grok.com/v1`，过滤 Grok 不认的工具类型；令牌由 `grok models` 续期。magpie 已把 Grok 的续期和额度移到未公开的插件，额度未接；本机没有登录，只有假端点测试 |
+| 每日预热（在指定时间启动 5 小时窗口） | ✅ | `warmup: {"times": ["07:00"], "zone": "Asia/Shanghai", "providers": [...]}`：到点（晚到 1 小时内）给 5 小时窗口未开始的 Claude / Codex 账号发一个最小请求，每天每个时间点一次，记录在 `warmup.json`；`paddock warmup` 立即预热。Antigravity 按 magpie 不预热 |
+| 多账号：同一订阅多个登录（多个 CODEX_HOME 等） | ✅ | Codex、Claude、Grok 用 `homes`（目录），Antigravity / Gemini CLI 用 `homes`（凭据文件） |
 
 ### 2.3 厂商预设（填 Key 即用）
 | 状态 | 说明 |
@@ -74,7 +80,7 @@
 | 功能 | 状态 |
 |---|---|
 | 每个账号的请求数、token、缓存命中 | ✅ |
-| 订阅窗口（5 小时 / 周 / 月）读取与展示 | 🟡 Codex、Copilot（AI Credits / 高级请求，月）、MiniMax（5 小时 + 周）完成；窗口带类型 5h / day / week / month / balance；Claude 无接口 |
+| 订阅窗口（5 小时 / 周 / 月）读取与展示 | 🟡 Codex、Copilot（AI Credits / 高级请求，月）、MiniMax（5 小时 + 周）、Claude（5 小时 / 周 / 各模型周）、Antigravity（两个池的 5 小时 + 周）、Gemini CLI（各模型日额度）完成；窗口带类型 5h / day / week / month / balance |
 | 国内 Coding Plan 余额与额度查询 | 🟡 MiniMax `token_plan/remains`、DeepSeek `user/balance`、硅基流动 `user/info`（已被厂商下线，返回 410 时自动停查）；`paddock usage` 查看 |
 | 按列表价折算成本（美元 / 人民币），可自定义价格 | ✅ `internal/pricing` 内置价格表，`prices` / `cny_per_usd` 覆盖；按账号、按模型 |
 | 窗口即将重置但剩很多时提醒 | ⬜ |
@@ -93,7 +99,7 @@
 |---|---|
 | Agent 目录：Claude Code、Codex、Antigravity CLI（agy）、Gemini CLI（旧）、OpenCode、Qwen Code、Kimi Code、Copilot CLI、Crush、Factory Droid、DeepSeek Harness（dsh）、Codewhale、MiniMax Code、Goose；各 OS 配置路径、LobeHub 图标、ACP 原生/适配器启动命令 | ✅ `internal/agentcfg` |
 | 检测安装与版本、一键安装（npm / brew / winget / 官方脚本，`--yes` 才非交互执行） | ✅ `paddock agents`、`paddock agents install` |
-| 一键把 Agent 指向网关并选模型（原子改写配置、保留注释和格式；JSON/JSONC、TOML、YAML、.env；备份 + 逐键记录，`paddock restore` 精确还原，外部改动过则只撤回 Paddock 的键） | ✅ `paddock use` / `paddock restore`（`internal/agentcfg/edit`）。所有 Agent 默认经网关（Claude Code 自己的订阅原样透传），`--direct` 让 Claude Code 直连官方；dsh、MiniMax Code 暂需手动接入；agy / Gemini CLI 需网关的 Gemini 入口 |
+| 一键把 Agent 指向网关并选模型（原子改写配置、保留注释和格式；JSON/JSONC、TOML、YAML、.env；备份 + 逐键记录，`paddock restore` 精确还原，外部改动过则只撤回 Paddock 的键） | ✅ `paddock use` / `paddock restore`（`internal/agentcfg/edit`）。所有 Agent 默认经网关（Claude Code 也一样，它的请求进 Claude 账号池），`--direct` 让 Claude Code 直连官方；dsh、MiniMax Code 暂需手动接入；agy / Gemini CLI 需网关的 Gemini 入口 |
 | Profiles：一组 Agent 配置一键切换（切换时还原不在 profile 里的 Agent） | ✅ `paddock profile save/use/list/show/delete`（`internal/profile`） |
 | Library：指令、MCP 服务器、Skills 写一次，同步到每个 Agent 的格式（指令写在标记块里；只改动 Paddock 写入的条目，同名的用户条目保留并提示） | ✅ `paddock library sync [--dry-run]`（`internal/library`）；子 Agent、slash 命令、Skill router 待做 |
 | Agent 自动更新（检测有新版本、按安装方式更新） | 🟡 有版本检测；更新目前即重新运行安装命令 |

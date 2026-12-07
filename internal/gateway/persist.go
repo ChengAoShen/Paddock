@@ -69,10 +69,14 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 	poll()
 	save := time.NewTicker(30 * time.Second)
 	usage := time.NewTicker(5 * time.Minute)
+	warm := time.NewTicker(time.Minute)
 	defer save.Stop()
 	defer usage.Stop()
+	defer warm.Stop()
 	for {
 		select {
+		case now := <-warm.C:
+			g.WarmUp(ctx, now)
 		case <-ctx.Done():
 			if err := g.SaveState(statePath); err != nil {
 				g.log.Warn("saving state failed", "err", err)
