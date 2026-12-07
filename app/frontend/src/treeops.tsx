@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Paddock, type Agent, type ConversationRow, type Workspace } from "./mygo";
 import { useWorkspace, navigate, useRoute, errText, inShell, isPhone } from "./lib";
 import { Icon, Mark, Seg } from "./ui";
+import { roleName } from "./pages/board";
 import { t } from "./i18n";
 import { Dropdown, type Option } from "./dropdown";
 import "./convs.css";
@@ -385,7 +386,8 @@ const agentOf = (w: Workspace | undefined, a: TreeNode): Agent | undefined =>
 export function RoleName({ a, w: w0, max = 20, editable = true, class: cls = "" }: { a: TreeNode; w?: Workspace; max?: number; editable?: boolean; class?: string }) {
   const live = useWorkspace();
   const w = w0 ?? live;
-  const name = agentOf(w, a)?.name ?? a.name;
+  const ag = agentOf(w, a);
+  const name = ag ? roleName(ag) : a.name;
   const [edit, setEdit] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const done = useRef(false);

@@ -181,7 +181,10 @@ var mockZh = map[string]string{
 	"plan written":                                                   "计划已写好",
 	"form done":                                                      "表单完成",
 	"after review":                                                   "审查之后",
-	"before turn 1":                                                  "第 1 轮之前",
+	"allow once":                                                     "允许一次", "allow always": "始终允许", "reject once": "拒绝", "reject always": "始终拒绝",
+	"cancelled": "已取消", " (auto)": "（自动）", "Checkpoint %d · %s": "检查点 %d · %s", "Restored checkpoint %d": "已恢复到检查点 %d",
+	"before turn %d": "第 %d 轮之前", ": ": "：",
+	"before turn 1": "第 1 轮之前",
 
 	// Deliverables
 	"Design notes v3":      "设计笔记 v3",

@@ -126,12 +126,12 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		if i, ok := c.perms[r.ID]; ok {
 			it := &c.items[i]
 			it.Approval = ""
-			verdict := strings.ReplaceAll(r.Kind, "_", " ")
+			verdict := zh(strings.ReplaceAll(r.Kind, "_", " "))
 			if r.Outcome == "cancelled" {
-				verdict = "cancelled"
+				verdict = zh("cancelled")
 			}
 			if r.Auto {
-				verdict += " (auto)"
+				verdict += zh(" (auto)")
 			}
 			it.Text = strings.TrimSpace(it.Text + " · " + verdict)
 		}
@@ -149,13 +149,13 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		var cp AgentdCheckpoint
 		_ = json.Unmarshal(e.Data, &cp)
 		if cp.Commit != "" {
-			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf("Checkpoint %d · %s", cp.N, cp.Message)})
+			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf(zh("Checkpoint %d · %s"), cp.N, checkpointText(cp.Message))})
 		} else {
 			var r struct {
 				Restored int `json:"restored"`
 			}
 			_ = json.Unmarshal(e.Data, &r)
-			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf("Restored checkpoint %d", r.Restored)})
+			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf(zh("Restored checkpoint %d"), r.Restored)})
 		}
 	case "status":
 		var s struct {
@@ -421,4 +421,22 @@ func splitLines(s string) []string {
 		return nil
 	}
 	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+}
+
+// checkpointText is agentd's checkpoint message in the pages' language:
+// "before turn N: <prompt>" is the one it writes itself.
+func checkpointText(m string) string {
+	var n int
+	var rest string
+	if k, _ := fmt.Sscanf(m, "before turn %d:", &n); k == 1 {
+		if i := strings.Index(m, ":"); i >= 0 {
+			rest = strings.TrimSpace(m[i+1:])
+		}
+		s := fmt.Sprintf(zh("before turn %d"), n)
+		if rest != "" {
+			s += zh(": ") + rest
+		}
+		return s
+	}
+	return zh(m)
 }

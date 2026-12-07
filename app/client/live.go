@@ -579,7 +579,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	l.mu.Unlock()
 	if cps, err := l.agentd.Checkpoints(ctx, id); err == nil {
 		for _, cp := range cps {
-			d.Checkpoints = append(d.Checkpoints, Checkpoint{N: cp.N, Time: cp.Time, Message: cp.Message, Commit: cp.Commit})
+			d.Checkpoints = append(d.Checkpoints, Checkpoint{N: cp.N, Time: cp.Time, Message: checkpointText(cp.Message), Commit: cp.Commit})
 		}
 	}
 	return d, nil

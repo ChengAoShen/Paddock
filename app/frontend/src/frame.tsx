@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Shell } from "./mygo";
 import { useWorkspace, useRoute, navigate, usePagesStatus, inShell, platform, errText, canGoBack, canGoForward, goBack, goForward } from "./lib";
 import { t } from "./i18n";
+import { roleName } from "./pages/board";
 import { Icon, Mark } from "./ui";
 import { TreeBadges } from "./workflows";
 import { NodeMenuButton, SplitLink, RoleName, useHoverCard } from "./treeops";
@@ -157,7 +158,7 @@ function TopBar({ head, onSearch, nav }: { head: string; onSearch: () => void; n
     crumbs = [
       ...(proj ? [{ label: proj.name, to: "/board?project=" + proj.id }] : [{ label: t("Team board"), to: "/board" }]),
       ...(task ? [{ label: task.title, to: task.lead && task.lead !== a?.id ? "/session/" + task.lead : "/board?task=" + task.id }] : []),
-      ...(a ? [{ label: a.name || a.program_name, icon: <Mark icon={a.icon} name={a.program_name} size={16} /> }] : []),
+      ...(a ? [{ label: roleName(a) || a.program_name, icon: <Mark icon={a.icon} name={a.program_name} size={16} /> }] : []),
     ];
     scope = task ? w.agents.filter((x) => x.task_id === task.id) : [];
     machine = a ? (a.device && a.device !== w.hub.name ? a.device : t("This machine")) : "";

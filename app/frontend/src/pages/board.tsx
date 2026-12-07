@@ -40,7 +40,9 @@ export function StatePill({ a, w }: { a: Agent; w: Workspace }) {
 }
 const stateWord: Record<string, string> = { running: "Running", starting: "Starting", error: "Error", done: "Done", idle: "Idle", queued: "Queued", stopped: "Stopped", waiting: "Waiting for approval" };
 
-export const roleName = (a: Agent) => a.name || (a.role === "lead" ? tr("Lead") : a.id);
+// A name that is only the role's word ("lead", "Lead" from agentd's team
+// layer) reads as the role, in the pages' language.
+export const roleName = (a: Agent) => (!a.name || (a.role === "lead" && a.name.toLowerCase() === "lead") ? (a.role === "lead" ? tr("Lead") : a.name || a.id) : a.name);
 
 export function Board({ view }: { view: string; task?: string }) {
   const w = useWorkspace();

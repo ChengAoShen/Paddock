@@ -191,6 +191,7 @@ function GroupHead({ g, may }: { g: Group; may: boolean }) {
 }
 
 const stdIds = new Set(["allow", "always", "reject", "allow_once", "allow_always", "reject_once", "reject_always"]);
+const stdKinds = new Set(["allow_once", "allow_always", "reject_once", "reject_always"]);
 
 /** ApprovalItem is one queue card on its own, e.g. inline in a conversation. */
 export function ApprovalItem({ p, w }: { p: Approval; w: Workspace }) {
@@ -202,7 +203,12 @@ function Card({ p, a, may, sel, onSelect }: { p: Approval; a?: Agent; may: boole
   const [menu, setMenu] = useState<"" | "always" | "deny">("");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (sel) ref.current?.focus({ preventScroll: true }); }, [sel]);
-  const own = p.options.filter((o) => !stdIds.has(o.id));
+  // The agent's own choices, beyond what the buttons already answer: an
+  // option is covered when its id is a standard one or it is the only one
+  // of a standard kind (agents name the same allow/reject differently).
+  const perKind = new Map<string, number>();
+  p.options.forEach((o) => perKind.set(o.kind, (perKind.get(o.kind) ?? 0) + 1));
+  const own = p.options.filter((o) => !stdIds.has(o.id) && !(stdKinds.has(o.kind) && perKind.get(o.kind) === 1));
   const verb = p.kind === "mode" ? t("asks to switch mode") : p.command ? (p.read_only ? t("wants to read") : t("wants to run")) : p.diff || p.files?.length ? t("wants to edit") : t("asks");
   const long = (p.command?.length ?? 0) > 90 || (p.command ?? "").includes("\n");
   if (p.kind === "question") return <QuestionCard p={p} may={may} sel={sel} onSelect={onSelect} />;
