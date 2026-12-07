@@ -49,6 +49,7 @@ type App struct {
 	nav     navState
 	palette paletteState
 	toast   toastState
+	lists   listsState
 
 	themeKey string // the appearance and accent the tokens were made for
 }
@@ -76,6 +77,7 @@ func New(b Backend, o Options) *App {
 	a.platform = b.Platform()
 	a.applyLang()
 	a.nav.init()
+	a.loadNav()
 	if o.Sync {
 		a.update = func(fn func()) { fn() }
 		a.stop = b.Subscribe(func(e Event) { a.onEvent(e) })
@@ -405,7 +407,19 @@ func (a *App) Language() string {
 	return "en"
 }
 
-func (a *App) applyLang() { SetLang(a.Language()) }
+func (a *App) applyLang() {
+	l := a.Language()
+	SetLang(l)
+	// The sample workspace is made in the views' language, its role names
+	// too (client.EnglishRoles, as app/service.go sets them for the web
+	// pages): when the language changes, make it again.
+	if client.Language != l || client.EnglishRoles != (l != "zh") {
+		client.Language, client.EnglishRoles = l, l != "zh"
+		if a.ws != nil && a.ws.Source == "mock" {
+			a.SetSource(a.settings.Source)
+		}
+	}
+}
 
 // applyTheme gives the frame Paddock's theme: the appearance the user
 // chose (or the system's), in their accent; and the tokens Tok returns.

@@ -1,59 +1,133 @@
 package nui
 
 import (
+	"context"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
 )
 
-// The command palette (⌘K, pages/palette.tsx): a first version that finds
-// pages and agents by name and goes to them. The palette page's agent
-// grows it (commands, messages, MyGo's ui/command with its virtualized
-// results).
+// The command palette (⌘K, pages/palette.tsx): actions, the pages, the
+// tasks and the sessions by name, and the messages of every conversation
+// by their text (the source's full-text search, as Conversations
+// searches). Up and Down choose, Enter runs, Escape closes.
+//
+// MyGo's ui/command palette has no icons, groups or rows of two lines, so
+// the palette is drawn here.
 
 type paletteState struct {
 	open  bool
 	query string
+	sel   int
+	last  string // the query sel was chosen for
 }
 
 // OpenPalette opens the palette (⌘K, the menu bar's Command Palette).
 func (a *App) OpenPalette() { a.palette = paletteState{open: true} }
 
 type paletteItem struct {
-	icon, logo, name, label, sub, to string
+	group                  string
+	icon, logo, name       string
+	label, sub, hint, snip string
+	to                     string
+	run                    func()
+}
+
+// palettePages are the pages the palette goes to, with their icons.
+var palettePages = []struct{ head, icon string }{
+	{"board", "board"}, {"sessions", "bubble"}, {"deliverables", "photo.on.rectangle"}, {"quotas", "chart"},
+	{"routing", "routes"}, {"agents", "cpu"}, {"devices", "device"}, {"library", "books.vertical"}, {"settings", "gearshape"},
 }
 
 func (a *App) paletteItems() []paletteItem {
-	var items []paletteItem
-	for _, p := range []struct{ head, icon string }{
-		{"board", "board"}, {"sessions", "bubble"}, {"quotas", "chart"}, {"routing", "routes"},
-		{"deliverables", "photo.on.rectangle"}, {"agents", "cpu"}, {"library", "books.vertical"},
-		{"devices", "device"}, {"settings", "gearshape"}, {"new", "plus"},
-	} {
-		items = append(items, paletteItem{icon: p.icon, label: TitleOf(p.head), to: "/" + p.head})
+	q := strings.ToLower(strings.TrimSpace(a.palette.query))
+	match := func(s ...string) bool {
+		return q == "" || strings.Contains(strings.ToLower(strings.Join(s, " ")), q)
 	}
-	if w := a.Workspace(); w != nil {
-		for _, ag := range w.Agents {
-			sub := ag.ProgramName
-			for _, t := range w.Tasks {
-				if t.ID == ag.TaskID {
-					sub = t.Title + " · " + ag.ProgramName
-				}
-			}
-			items = append(items, paletteItem{logo: ag.Icon, name: ag.ProgramName, label: RoleName(ag), sub: sub, to: "/session/" + ag.ID})
+	var items []paletteItem
+	add := func(it paletteItem) {
+		if match(it.label, it.sub, it.hint) {
+			items = append(items, it)
 		}
 	}
-	q := strings.ToLower(strings.TrimSpace(a.palette.query))
-	if q == "" {
+	// Actions.
+	acts := T("Actions")
+	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
+	sidebar := T("Hide sidebar")
+	if a.nav.collapsed {
+		sidebar = T("Show sidebar")
+	}
+	add(paletteItem{group: acts, icon: "sidebar.left", label: sidebar, hint: "⌥⌘S", run: a.ToggleNav})
+	if term, ok := a.b.(Terminals); ok {
+		add(paletteItem{group: acts, icon: "terminal", label: T("Open Shell"), run: func() { go func() { _ = term.OpenTerminal("") }() }})
+	}
+	dark := T("Dark")
+	theme := "dark"
+	if a.themeKey != "" && strings.HasSuffix(a.themeKey, "/dark") {
+		dark, theme = T("Light"), "light"
+	}
+	add(paletteItem{group: acts, icon: "moon", label: T("Appearance") + ": " + dark, run: func() {
+		a.SaveSettings(func(s *Settings) { s.Theme = theme })
+	}})
+	// Pages.
+	for _, p := range palettePages {
+		add(paletteItem{group: T("Go to"), icon: p.icon, label: TitleOf(p.head), to: "/" + p.head})
+	}
+	w := a.Workspace()
+	if w == nil {
 		return items
 	}
-	var out []paletteItem
-	for _, it := range items {
-		if strings.Contains(strings.ToLower(it.label+" "+it.sub), q) {
-			out = append(out, it)
+	for _, t := range w.Tasks {
+		if t.Lead == "" {
+			continue
+		}
+		sub := ""
+		for _, p := range w.Projects {
+			if p.ID == t.ProjectID {
+				sub = p.Name
+			}
+		}
+		add(paletteItem{group: T("Tasks"), icon: "list.bullet", label: t.Title, sub: sub, to: "/session/" + t.Lead})
+	}
+	for _, ag := range w.Agents {
+		if ag.Role == client.RoleSubagent {
+			continue
+		}
+		sub := ag.ProgramName
+		for _, t := range w.Tasks {
+			if t.ID == ag.TaskID {
+				sub = t.Title + " · " + ag.ProgramName
+			}
+		}
+		add(paletteItem{group: T("Sessions"), logo: ag.Icon, name: ag.ProgramName, label: RoleName(ag), sub: sub, hint: ag.Model, to: "/session/" + ag.ID})
+	}
+	// Messages: the full-text search of the conversations, for a query
+	// of two characters or more.
+	if len([]rune(q)) >= 2 {
+		query := strings.TrimSpace(a.palette.query)
+		d := Load(a, "palette:msgs:"+query, func(ctx context.Context, s client.Source) ([]client.ConversationRow, error) {
+			cv, ok := s.(client.Conversations)
+			if !ok {
+				return nil, nil
+			}
+			return cv.List(ctx, client.ConvFilter{Archived: "all"}, query)
+		})
+		n := 0
+		for _, r := range d.Value {
+			if r.Snippet == "" || n >= 12 {
+				continue
+			}
+			n++
+			label := r.Title
+			if r.ParentID != "" || r.Origin != "" || label == "" {
+				label = r.Name + " · " + r.Title
+			}
+			items = append(items, paletteItem{group: T("Messages"), logo: r.Icon, name: r.ProgramName, label: label, snip: r.Snippet, to: "/session/" + r.ID})
 		}
 	}
-	return out
+	return items
 }
 
 func (a *App) paletteView(c *ui.Context) {
@@ -61,32 +135,62 @@ func (a *App) paletteView(c *ui.Context) {
 		return
 	}
 	k := Tok(c)
+	items := a.paletteItems()
+	if len(items) > 60 {
+		items = items[:60]
+	}
+	if a.palette.last != a.palette.query {
+		a.palette.sel, a.palette.last = 0, a.palette.query
+	}
+	if a.palette.sel >= len(items) {
+		a.palette.sel = max(len(items)-1, 0)
+	}
+	choose := func(it paletteItem) {
+		a.palette.open = false
+		if it.run != nil {
+			it.run()
+		}
+		if it.to != "" {
+			a.nav.overlay = false
+			a.Go(it.to)
+		}
+	}
+	var picked *paletteItem
 	ui.DialogBase(c, &a.palette.open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, .12)).AlignItems(ui.Start).Justify(ui.Start).PaddingTop(80)
 		bg := k.SheetBG.Alpha(.97)
-		panel.Width(600).MaxHeight(480).Padding(8).Gap(6).Radius(16).Background(bg).Border(1, k.Hairline).
-			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .2)).Margin(0, ui.Auto)
-		items := a.paletteItems()
+		panel.Width(600).MaxWidthPercent(94).MaxHeight(500).Padding(8).Gap(6).Radius(16).Background(bg).Border(1, k.Hairline).
+			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .2)).Margin(0, ui.Auto).Label(T("Search"))
 		ui.Row(c).Height(40).Padding(0, 10).Gap(8).Radius(RTile).Background(k.Well).Children(func() {
 			Icon(c, "magnifyingglass", 15).TextColor(k.Text3)
 			in := ui.TextInput(c, &a.palette.query).Placeholder(T("Search agents, sessions, messages…")).AutoFocus().Grow(1).
 				Background(ui.Transparent).Border(0, ui.Transparent)
-			if in.Submitted() && len(items) > 0 {
-				a.palette.open = false
-				a.Go(items[0].to)
+			if in.Shortcut(0, ui.KeyDown) && a.palette.sel < len(items)-1 {
+				a.palette.sel++
+			}
+			if in.Shortcut(0, ui.KeyUp) && a.palette.sel > 0 {
+				a.palette.sel--
+			}
+			if in.Submitted() && a.palette.sel < len(items) {
+				it := items[a.palette.sel]
+				picked = &it
 			}
 		})
-		ui.Scroll(c).Shrink(1).Children(func() {
+		ui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Gap(1).Children(func() {
 				if len(items) == 0 {
 					ui.Text(c, T("No matches")).FontSize(FSSm).TextColor(k.Text3).Padding(10)
 				}
+				last := ""
 				for i, it := range items {
-					if i >= 50 {
-						break
+					if it.group != last {
+						last = it.group
+						SectLabel(c.Key("g:"+it.group), it.group).Padding(8, 10, 4, 10)
 					}
-					row := ui.ButtonBase(c.Key(it.to)).MinHeight(34).Padding(0, 10).Gap(10).Radius(RBtn).Justify(ui.Start)
-					if row.Hovered() || (i == 0 && a.palette.query != "") {
+					row := ui.ButtonBase(c.Key(it.group+"|"+it.to+"|"+it.label)).MinHeight(34).Padding(5, 10).Gap(10).Radius(RBtn).Justify(ui.Start)
+					if i == a.palette.sel {
+						row.Background(k.AccentSoft)
+					} else if row.Hovered() {
 						row.Background(k.Hover)
 					}
 					row.Children(func() {
@@ -95,20 +199,32 @@ func (a *App) paletteView(c *ui.Context) {
 						} else {
 							Icon(c, it.icon, 15).TextColor(k.Text2)
 						}
-						ui.Text(c, it.label).TextColor(k.Text).SingleLine()
-						if it.sub != "" {
-							Faint(c, it.sub).SingleLine().Shrink(1)
+						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+							ui.Row(c).Gap(8).Children(func() {
+								ui.Text(c, it.label).TextColor(k.Text).SingleLine().Shrink(1)
+								if it.sub != "" {
+									Faint(c, it.sub).SingleLine().Shrink(2)
+								}
+							})
+							if it.snip != "" {
+								Highlight(c, it.snip, strings.TrimSpace(a.palette.query), ui.Span{Size: FSXs, Color: k.Text2}).SingleLine()
+							}
+						})
+						if it.hint != "" {
+							Faint(c, it.hint).SingleLine().Shrink(0)
 						}
 					})
 					if row.Clicked() {
-						to := it.to
-						a.palette.open = false
-						a.Go(to)
+						it := it
+						picked = &it
 					}
 				}
 			})
 		})
 	})
+	if picked != nil {
+		choose(*picked)
+	}
 	if !a.palette.open {
 		a.palette.query = ""
 	}

@@ -80,13 +80,26 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				}
 			})
 		})
-		ui.Row(c).Gap(4).Children(func() {
-			a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0).Grow(1)
-			if !rail && w != nil {
-				a.gatewayDot(c, k, w)
-			}
-		})
+		a.appUpdateRow(c, k, rail)
+		if rail {
+			// The rail: the gear centered as the other icons, the
+			// gateway's state a dot on its corner.
+			ui.Column(c).Children(func() {
+				a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0)
+				if w != nil {
+					a.gatewayDot(c, k, w, true)
+				}
+			})
+		} else {
+			ui.Row(c).Gap(4).Children(func() {
+				a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0).Grow(1)
+				if w != nil {
+					a.gatewayDot(c, k, w, false)
+				}
+			})
+		}
 	})
+	a.persistNav()
 }
 
 // navItem is a place in the sidebar (.nav): its icon, filled when on, its
@@ -371,6 +384,9 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 	n := pendingFor(w, ag.ID)
 	ui.Column(c.Key("agent:" + ag.ID)).Children(func() {
 		row := ui.ButtonBase(c).Height(28).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0)
+		node := NodeOfAgent(w, ag)
+		row.PopoverMenu(a.NodeMenu(node))
+		a.HoverCard(c, row, node)
 		on := cur == ag.ID
 		if on {
 			row.Background(k.AccentSoft).TextColor(k.AccentInk)
@@ -402,8 +418,19 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			if on {
 				t.FontWeight(600)
 			}
+			if depth == 1 && ag.Origin == "" {
+				for _, t := range w.Tasks {
+					if t.ID == ag.TaskID {
+						a.TreeBadges(c, w, t)
+					}
+				}
+			}
 			if ag.Mode == "bypass" {
 				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip("bypass")
+			}
+			// The "…" stays built (its menu anchors on it) and shows on hover.
+			if mb := a.NodeMenuButton(c, node, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
+				mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
 			}
 			if n > 0 {
 				Badge(c, n, 16).Tooltip(T("Awaiting approval · {0}", n))
@@ -414,6 +441,7 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 		if row.Clicked() {
 			a.Go("/session/" + ag.ID)
 		}
+		a.SplitLinks(c, w, ag.ID, float32(6+(depth+1)*14))
 		if open {
 			for _, x := range ch {
 				a.agentRow(c, k, w, x, depth+1, cur, kids, busy)
@@ -497,8 +525,9 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 	}
 }
 
-// gatewayDot is the Hub's gateway as a dot beside Settings.
-func (a *App) gatewayDot(c *ui.Context, k *Tokens, w *client.Workspace) {
+// gatewayDot is the Hub's gateway as a dot beside Settings, or, on the
+// rail (corner), over the top right corner of its icon.
+func (a *App) gatewayDot(c *ui.Context, k *Tokens, w *client.Workspace, corner bool) {
 	gw := w.Hub
 	label, color := T("Hub offline"), k.Gray
 	switch {
@@ -511,7 +540,13 @@ func (a *App) gatewayDot(c *ui.Context, k *Tokens, w *client.Workspace) {
 	if gw.Address != "" {
 		tip += " · " + gw.Address
 	}
-	b := ui.ButtonBase(c).Size(32, 32).Radius(RBtn).Center().Label(label).Tooltip(tip)
+	if corner {
+		// Over the gear's top right corner (the rail's item is 52 wide,
+		// its 16-wide icon centered).
+		Dot(c, color, 9).Absolute().Top(6).Left(30).Border(1.5, k.SheetBG).PassThrough().Label(label)
+		return
+	}
+	b := ui.ButtonBase(c).Size(34, 34).Radius(RBtn).Center().Shrink(0).Label(label).Tooltip(tip)
 	if b.Hovered() {
 		b.Background(k.Hover)
 	}
@@ -549,6 +584,8 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 	}
 	shown := a.nav.flyout == id
 	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
+		// Beside the icon, clear of the rail's panel (frame.tsx .sidefly).
+		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorTopLeft).Margin(-8, 0, 0, 6+InsetPx+2)
 		Glass(c, panel.Width(280).MaxHeight(420).Padding(10, 8).Radius(RPanel).Gap(2)).Background(k.SheetBG.Alpha(.96)).Children(func() {
 			SectLabel(c, label).Padding(0, 6, 6, 6)
 			ui.Scroll(c).Shrink(1).Children(func() { ui.Column(c).Gap(2).Children(content) })

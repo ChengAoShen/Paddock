@@ -550,6 +550,7 @@ func (a *App) searchBox(c *ui.Context, k *Tokens, bp BP) {
 
 func (a *App) overlays(c *ui.Context) {
 	a.paletteView(c)
+	a.listOverlays(c)
 	if a.toast.msg == "" {
 		return
 	}

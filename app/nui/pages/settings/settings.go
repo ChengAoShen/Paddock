@@ -1,6 +1,5 @@
 // Package settings is the native Settings page (frontend/src/pages/
-// settings.tsx): appearance, data source, page updates, the app's own
-// updates, approval rules, notifications and privacy.
+// settings.tsx): appearance, data source, the app's own updates, approval rules, notifications and privacy.
 //
 // It is the reference page: copy its patterns.
 //
@@ -17,7 +16,6 @@
 package settings
 
 import (
-	"context"
 	"runtime"
 	"strings"
 
@@ -49,7 +47,6 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		appearance(c, p)
 		data(c, p)
-		pageUpdates(c, p, st)
 		if !p.App.Platform().Phone {
 			appSection(c, p, st)
 		}
@@ -165,92 +162,6 @@ func data(c *ui.Context, p *nui.Page) {
 	})
 }
 
-func pageUpdates(c *ui.Context, p *nui.Page, st *state) {
-	k := nui.Tok(c)
-	s := p.App.Settings()
-	pu, has := p.App.Backend().(nui.PageUpdates)
-	var ps nui.PagesStatus
-	if has {
-		ps = pu.PagesStatus()
-	}
-	nui.GroupHead(c, nui.T("Page updates"))
-	nui.CardList(c, func() {
-		title := nui.T("Pages {0}", orDash(ps.Serving))
-		sub := nui.T("The screens are a signed bundle that updates without reinstalling.")
-		if has {
-			parts := []string{nui.T("Built in {0}", ps.Builtin)}
-			if ps.Previous != "" {
-				parts = append(parts, nui.T("previous {0}", ps.Previous))
-			}
-			if !ps.Checked.IsZero() {
-				parts = append(parts, nui.T("checked {0}", nui.AgoText(ps.Checked)))
-			}
-			if ps.LastRolledBack != "" {
-				parts = append(parts, nui.T("{0} did not start and was rolled back", ps.LastRolledBack))
-			}
-			sub = strings.Join(parts, " · ")
-		}
-		nui.SettingRow(c, title, sub, func() {
-			if ps.Pending != "" {
-				if nui.Btn(c, nui.T("Update to {0} now", ps.Pending), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-					run(p, st, "now", pu.UpdatePagesNow)
-				}
-				return
-			}
-			b := nui.Btn(c, nui.T("Check now"), "", nui.BtnDefault, nui.BtnSm).Disabled(!has || st.busy != "")
-			if b.Clicked() && has {
-				run(p, st, "check", func() error { _, err := pu.CheckPages(context.Background()); return err })
-			}
-		})
-		if ps.PendingNotes != "" {
-			ui.Text(c, ps.PendingNotes).FontSize(nui.FSSm).TextColor(k.Text2).Padding(8, 14)
-		}
-		nui.SettingRow(c, nui.T("Channel"), nui.T("Beta gets new screens first."), func() {
-			ch := s.PagesChannel
-			if nui.Seg(c, &ch, nui.Opts("stable", nui.T("Stable"), "beta", nui.T("Beta"))).Changed() {
-				p.App.SaveSettings(func(s *nui.Settings) { s.PagesChannel = ch })
-			}
-		})
-		nui.SettingRow(c, nui.T("Download updates automatically"),
-			nui.T("A new version switches on the next start, or when you choose. If it fails to start it goes back on its own."), func() {
-				on := s.AutoUpdatePages
-				if nui.Toggle(c, &on).Changed() {
-					p.App.SaveSettings(func(s *nui.Settings) { s.AutoUpdatePages = on })
-				}
-			})
-		if ps.Previous != "" {
-			nui.SettingRow(c, nui.T("Go back to the previous version"), ps.Previous, func() {
-				if nui.Btn(c, nui.T("Roll back"), "arrow.uturn.backward", nui.BtnDefault, nui.BtnSm).Clicked() {
-					run(p, st, "rollback", pu.RollbackPages)
-				}
-			})
-		}
-		if ps.LastError != "" {
-			msg, col := ps.LastError, k.RedFG
-			if offline(ps.LastError) {
-				msg, col = nui.T("The update server is not reachable now; the app keeps the pages it has."), k.Text2
-			}
-			ui.Text(c, msg).FontSize(nui.FSSm).TextColor(col).Padding(8, 14)
-		}
-	})
-}
-
-func offline(err string) bool {
-	for _, s := range []string{"no such host", "dial tcp", "timeout", "offline"} {
-		if strings.Contains(err, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "native"
-	}
-	return s
-}
-
 func appSection(c *ui.Context, p *nui.Page, st *state) {
 	up, has := p.App.Backend().(nui.ShellUpdates)
 	nui.GroupHead(c, nui.T("App"))
@@ -308,14 +219,10 @@ func privacy(c *ui.Context, p *nui.Page) {
 }
 
 func footer(c *ui.Context, p *nui.Page) {
-	pages := "native"
-	if pu, ok := p.App.Backend().(nui.PageUpdates); ok {
-		pages = orDash(pu.PagesStatus().Serving)
-	}
 	pf := p.App.Platform()
 	os := pf.OS
 	if os == "" {
 		os = runtime.GOOS
 	}
-	nui.Faint(c, nui.T("Pages {0} · shell {1} · {2}", pages, pf.ShellVersion, os)).Margin(18, 4)
+	nui.Faint(c, "Paddock "+pf.ShellVersion+" · "+os).Margin(18, 4)
 }
