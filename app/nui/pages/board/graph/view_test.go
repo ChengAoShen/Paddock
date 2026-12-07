@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -408,5 +409,74 @@ func TestGraphDragCard(t *testing.T) {
 	}
 	if p := a.Router.Path(); p != "/board" {
 		t.Errorf("a drag opened %q", p)
+	}
+}
+
+// At fit, in the board panel's size with the approvals docked (about
+// 840 × 700), every card of the sample is built and inside the view.
+func TestGraphFitBuildsEverything(t *testing.T) {
+	for _, animate := range []bool{false, true} {
+		t.Run(fmt.Sprint("animate=", animate), func(t *testing.T) {
+			client.Language, client.EnglishRoles = "en", true
+			nui.SetLang("en")
+			b := nui.NewSourceBackend(client.NewMock(animate), nui.Platform{Sample: true, ShellVersion: "test"})
+			defer b.Close()
+			a := nui.New(b, nui.Options{Start: "/board", Sync: true})
+			defer a.Close()
+			prefsMu.Lock()
+			prefsNow = defaultPrefs()
+			prefsVer++
+			prefsMu.Unlock()
+			var s0 *state
+			grab = func(s *state) { s0 = s }
+			defer func() { grab = nil }()
+			tt := ui.NewTester(a.View, 930, 780)
+			for i := 0; i < 60; i++ {
+				if animate {
+					time.Sleep(50 * time.Millisecond) // the sample changes as time goes
+				}
+				tt.Advance(50 * time.Millisecond)
+				tt.Frame()
+			}
+			t.Logf("view %vx%v k %.2f", s0.W, s0.H, s0.v.k)
+			for _, n := range s0.L.Nodes {
+				if !s0.built[n.ID] {
+					t.Errorf("%s (%s) not built at fit", n.ID, n.Kind)
+				}
+				v := s0.v
+				x0, y0 := v.tx+n.X*v.k, v.ty+n.Y*v.k
+				if x0 < -1 || y0 < -1 || x0+n.W*v.k > s0.W+1 || y0+n.H*v.k > s0.H+1 {
+					t.Errorf("%s outside the view at fit: %v,%v in %vx%v", n.ID, x0, y0, s0.W, s0.H)
+				}
+			}
+		})
+	}
+}
+
+// When the view's size changes (a window resized, the approvals docking),
+// the layout and the fit follow it.
+func TestGraphFollowsSize(t *testing.T) {
+	a := newApp(t, "")
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 4, 16*time.Millisecond)
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	tt.SetSize(930, 780)
+	frames(tt, 3, 16*time.Millisecond)
+	if s0.W > 860 {
+		t.Fatalf("width %v after the resize", s0.W)
+	}
+	for _, n := range s0.L.Nodes {
+		if !s0.built[n.ID] {
+			t.Errorf("%s not built after the resize", n.ID)
+		}
+		v := s0.v
+		x0, y0 := v.tx+n.X*v.k, v.ty+n.Y*v.k
+		if x0 < -1 || y0 < -1 || x0+n.W*v.k > s0.W+1 || y0+n.H*v.k > s0.H+1 {
+			t.Errorf("%s outside the view after the resize", n.ID)
+		}
 	}
 }

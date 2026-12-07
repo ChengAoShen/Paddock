@@ -202,46 +202,102 @@ func netMark(p *ui.Painter, k *nui.Tokens, x, y, px float32) {
 }
 
 // lineWords are the near level's words on the lines: the latest message
-// (on its arc, or along its edge) and "Dispatched N subtasks".
+// (along its arc, or its edge) and "Dispatched N subtasks" by a lead. Each
+// goes to the first point along its line where it covers no card and no
+// other label, from the middle outwards (from the lead for the dispatch
+// count); with no such point it doesn't show.
 func (g *gview) lineWords(cu Culled) {
 	c, k := g.c, g.k
 	fs := g.fz(11, 11, 13)
-	chip := func(key string, x, y float32, center bool, build func()) {
-		e := g.place(ui.Box(c.Key(key)), x, y, fs*22, 1)
-		e.Children(func() {
-			in := nui.Glass(c, ui.Row(c).Absolute().Left(0).Top(0).Padding(fs*.35, fs*.9).Radius(999).MaxWidth(fs*22).Shrink(0))
-			if center {
-				in.TranslatePercent(-50, -50)
+	h := fs * 1.7
+	pad := 6 / g.kq // a few DIPs clear of cards
+	var taken []Rect
+	for _, n := range cu.Nodes {
+		r := g.pos(n.ID, [4]float32{n.X, n.Y, n.W, n.H})
+		taken = append(taken, Rect{r[0] - pad, r[1] - pad, r[2] + 2*pad, r[3] + 2*pad})
+	}
+	free := func(r Rect) bool {
+		for _, t := range taken {
+			if r.X < t.X+t.W && t.X < r.X+r.W && r.Y < t.Y+t.H && t.Y < r.Y+r.H {
+				return false
 			}
-			in.Children(build)
+		}
+		return true
+	}
+	// spot finds a free centre for a w-wide label among points of a line.
+	spot := func(w float32, pts [][2]float32) (float32, float32, bool) {
+		for _, p := range pts {
+			r := Rect{p[0] - w/2, p[1] - h/2, w, h}
+			if free(r) {
+				taken = append(taken, Rect{r.X - pad, r.Y - pad, r.W + 2*pad, r.H + 2*pad})
+				return p[0], p[1], true
+			}
+		}
+		return 0, 0, false
+	}
+	along := func(e edgeGeo, ts []float32) [][2]float32 {
+		out := make([][2]float32, len(ts))
+		for i, t := range ts {
+			x, y := pointAt(e, t)
+			out[i] = [2]float32{x, y}
+		}
+		return out
+	}
+	middleOut := []float32{.5, .42, .58, .34, .66, .26, .74, .18, .82, .1, .9}
+	chip := func(key string, x, y, w float32, build func()) {
+		g.place(ui.Box(c.Key(key)), x-w/2, y-h/2, w, h).Children(func() {
+			nui.Glass(c, ui.Row(c).Fill().Padding(0, fs*.9).Radius(999).AlignItems(ui.Center).Justify(ui.Center)).Children(build)
 		})
 	}
-	msg := func(key string, x, y float32, from, to, text string) {
-		chip(key, x, y, true, func() {
+	msg := func(key string, e edgeGeo, from, to, text string) {
+		head := clipName(nameOf(g.w, from)) + " → " + clipName(nameOf(g.w, to))
+		w := min(fs*22, textWidth(head, fs, 600)+textWidth("："+text, fs, 400)+fs*1.8+2)
+		x, y, ok := spot(w, along(e, middleOut))
+		if !ok {
+			return
+		}
+		chip(key, x, y, w, func() {
 			ui.RichText(c,
-				ui.Span{Text: clipName(nameOf(g.w, from)) + " → " + clipName(nameOf(g.w, to)), Weight: 600, Color: k.OrangeFG, Size: fs},
+				ui.Span{Text: head, Weight: 600, Color: k.OrangeFG, Size: fs},
 				ui.Span{Text: "：" + text, Color: k.Text2, Size: fs}).FontSize(fs).MaxLines(1).Tooltip(text)
 		})
-	}
-	for _, l := range cu.Lines {
-		pts := g.pos("E"+l.ID, [4]float32{l.X1, l.Y1, l.X2, l.Y2})
-		x, y := lineMid(l, pts)
-		msg("lc:"+l.ID, x, y, l.From, l.To, l.Text)
 	}
 	for _, e := range cu.Edges {
 		if e.Flow == 0 || e.Text == "" {
 			continue
 		}
-		pts := g.pos("E"+e.ID, [4]float32{e.X1, e.Y1, e.X2, e.Y2})
 		from, to := e.From, e.To
 		if e.Flow < 0 {
 			from, to = to, from
 		}
-		msg("ec:"+e.ID, (pts[0]+pts[2])/2, (pts[1]+pts[3])/2, from, to, e.Text)
+		geo := edgeGeo{pts: g.pos("E"+e.ID, [4]float32{e.X1, e.Y1, e.X2, e.Y2}), h: e.H}
+		msg("ec:"+e.ID, geo, from, to, e.Text)
+	}
+	for _, l := range cu.Lines {
+		geo := edgeGeo{pts: g.pos("E"+l.ID, [4]float32{l.X1, l.Y1, l.X2, l.Y2}), side: l.Side}
+		msg("lc:"+l.ID, geo, l.From, l.To, l.Text)
 	}
 	for _, l := range cu.Labels {
-		chip("lb:"+l.ID, l.X, l.Y, false, func() {
-			ui.Text(c, nui.T("Dispatched {0} subtasks", l.N)).FontSize(fs).TextColor(k.AccentInk).SingleLine()
+		text := nui.T("Dispatched {0} subtasks", l.N)
+		w := textWidth(text, fs, 400) + fs*1.8 + 2
+		lead := l.ID[2:]
+		// Along the lead's dispatch edges, from the lead; then above it.
+		var pts [][2]float32
+		for _, e := range cu.Edges {
+			if e.From == lead && e.Kind == "dispatch" {
+				pts = append(pts, along(edgeGeo{pts: g.pos("E"+e.ID, [4]float32{e.X1, e.Y1, e.X2, e.Y2}), h: e.H}, []float32{.2, .35, .5})...)
+			}
+		}
+		if n := g.s.L.ByID[lead]; n != nil {
+			r := g.pos(n.ID, [4]float32{n.X, n.Y, n.W, n.H})
+			pts = append(pts, [2]float32{r[0] + r[2] - w/2, r[1] - h/2 - pad*2}, [2]float32{r[0] + r[2] - w/2, r[1] + r[3] + h/2 + pad*2})
+		}
+		x, y, ok := spot(w, pts)
+		if !ok {
+			continue
+		}
+		chip("lb:"+l.ID, x, y, w, func() {
+			ui.Text(c, text).FontSize(fs).TextColor(k.AccentInk).SingleLine()
 		})
 	}
 }

@@ -104,8 +104,14 @@ type Tokens struct {
 
 var white, black = ui.RGB(255, 255, 255), ui.RGB(0, 0, 0)
 
-// mix is CSS's color-mix(in srgb, a p, b).
-func mix(a ui.Color, p float32, b ui.Color) ui.Color { return a.Mix(b, 1-p) }
+// mix is CSS's color-mix(in srgb, a p, b), whose premultiplied alpha
+// fades a towards transparent rather than darkening it.
+func mix(a ui.Color, p float32, b ui.Color) ui.Color {
+	if b.A == 0 {
+		return a.Alpha(p)
+	}
+	return a.Mix(b, 1-p)
+}
 
 // NewTokens returns the tokens of an appearance and accent (#rrggbb).
 func NewTokens(dark bool, accentHex string) *Tokens {

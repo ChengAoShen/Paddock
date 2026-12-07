@@ -164,6 +164,9 @@ type state struct {
 	searchVer        int
 	menuOpen         string
 	headW            map[string]float32
+	built            map[string]bool    // the cards built in the last frame (tests)
+	heads            map[string]ui.Rect // the region heads' window rects, last frame (tests)
+	rootB            ui.Rect            // the view's window rect
 }
 
 type anchorT struct {
@@ -179,6 +182,26 @@ type viewAnim struct {
 
 // grab hands tests the graph's state.
 var grab func(*state)
+
+var last *state // the graph shown last (Debug)
+
+// DebugInfo is what the graph showed in its last frame, for tests of the
+// pages around it.
+type DebugInfo struct {
+	Nodes []*Node            // the layout's cards
+	Built map[string]bool    // those built (in view, or near it)
+	Heads map[string]ui.Rect // the region heads' window rects
+	Root  ui.Rect            // the graph's window rect
+	K     float32            // the zoom
+}
+
+// Debug reports what the graph showed in its last frame (main thread).
+func Debug() DebugInfo {
+	if last == nil || last.L == nil {
+		return DebugInfo{}
+	}
+	return DebugInfo{Nodes: last.L.Nodes, Built: last.built, Heads: last.heads, Root: last.rootB, K: last.v.k}
+}
 
 func (s *state) top(phone bool) float32 {
 	if phone {
@@ -204,6 +227,7 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	if grab != nil {
 		grab(s)
 	}
+	last = s
 	now := c.Now()
 	if s.opened.IsZero() {
 		s.opened = now
@@ -224,6 +248,16 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	if s.W == 0 {
 		c.AnimationFrame() // measure first
 	}
+	// A frame that changes the view's size (the window resized, the
+	// approvals docking beside it) reads the size of the frame before:
+	// once painted at its new size, build again, so that the layout, the
+	// fit and the culling follow it rather than wait for the next input.
+	app := p.App
+	root.Draw(func(_ *ui.Painter, r ui.Rect) {
+		if r.W > 0 && (r.W != s.W || r.H != s.H) {
+			app.Update(func() {})
+		}
+	})
 	g.layout(agents)
 	g.input()
 	g.timers()
@@ -829,6 +863,9 @@ func (g *gview) build() {
 		g.apply()
 	}
 	cu := g.cull()
+	s.built = map[string]bool{}
+	s.heads = map[string]ui.Rect{}
+	s.rootB = g.root.Bounds()
 	var dragIDs map[string]bool
 	if s.drag.moved && !s.drag.panning {
 		dragIDs = map[string]bool{}

@@ -11,6 +11,7 @@ package graph
 // overlaps for a moment).
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -272,6 +273,7 @@ func (g *gview) node(n *Node, lifted bool) {
 		}
 		op *= p
 	}
+	s.built[n.ID] = true
 	wrap := g.place(ui.Box(c.Key("n:"+n.ID)), r[0], r[1], r[2], r[3])
 	if op < 1 {
 		wrap.Opacity(op)
@@ -706,8 +708,6 @@ func (g *gview) chip(n *Node) {
 	want := g.fz(11, 11, 13)
 	bh := min(n.H+10, max(n.H, want*2))
 	fs := min(want, bh*.5)
-	b := ui.ButtonBase(c).Absolute().Left(0).Top(0).MinWidth(n.W).Height(bh).Padding(0, fs).Radius(999).Justify(ui.Center).AlignItems(ui.Center)
-	nui.Glass(c, b).Shadow(0, 2, 8, 0, k.GlassShadow)
 	label := ""
 	tip := nui.T("Show sub-agents")
 	if n.Rounds != "" {
@@ -718,14 +718,27 @@ func (g *gview) chip(n *Node) {
 	} else {
 		label = nui.T("{0} sub-agents", n.Hidden)
 	}
+	// The whole label, never cut: the chip is as wide as its words (it
+	// may grow right, into the gap before the next column, as it is a
+	// leaf); where they don't fit even so, or would be too small to
+	// read, it says "+N".
+	cw := n.W
+	short := fs*g.s.v.k < 7
+	if !short {
+		need := fs + fs*.3 + textWidth(label, fs, 600) + 2*fs
+		if need > n.W+56 {
+			short = true
+		} else {
+			cw = max(n.W, need)
+		}
+	}
+	b := ui.ButtonBase(c).Absolute().Left(0).Top(0).Width(cw).Height(bh).Radius(999).Justify(ui.Center).AlignItems(ui.Center)
+	nui.Glass(c, b).Shadow(0, 2, 8, 0, k.GlassShadow)
 	b.Label(label).Tooltip(tip)
 	fg := k.Text2
 	if b.Hovered() {
 		fg = k.AccentInk
 	}
-	// Too small to read: the count alone. Wider than the box: it grows
-	// to the right, where its column has room (it is a leaf).
-	short := fs*g.s.v.k < 7
 	b.Children(func() {
 		if g.lod == LodFar {
 			return
@@ -736,7 +749,7 @@ func (g *gview) chip(n *Node) {
 			if short {
 				t = itoa(n.Hidden)
 			}
-			ui.Text(c, t).FontSize(fs).FontWeight(600).TextColor(fg).SingleLine().LineHeight(1)
+			ui.Text(c, t).FontSize(fs).FontWeight(600).TextColor(fg).NoWrap().LineHeight(1).Shrink(0)
 		})
 	})
 	if b.Clicked() {
@@ -748,15 +761,24 @@ func (g *gview) chip(n *Node) {
 	}
 }
 
-// measureW estimates a line's width (the chip decides before layout).
-func measureW(s string, fs float32) float32 {
-	var w float32
-	for _, r := range s {
-		if wide(r) {
-			w += fs
-		} else {
-			w += fs * .58
+var widths = map[string]float32{}
+
+// textWidth measures a line of text at a size and weight, shaped by the
+// system's text engine at that size (the cards lay their text out in
+// world units, and the system font tracks small sizes wider); kept for
+// the next frames.
+func textWidth(s string, fs float32, weight int) float32 {
+	key := fmt.Sprintf("%s|%.2f|%d", s, fs, weight)
+	w, ok := widths[key]
+	if !ok {
+		if len(widths) > 4096 {
+			widths = map[string]float32{}
 		}
+		for _, gl := range ui.Shape(s, ui.Font{Size: fs, Weight: weight}) {
+			w = max(w, gl.X+gl.Advance)
+		}
+		w = w*1.02 + 1
+		widths[key] = w
 	}
 	return w
 }
@@ -991,6 +1013,11 @@ func (g *gview) regionHead(gr *Group) {
 	dx := max(0, min(left-r[0], r[2]-hw-32))
 	stuck := dy > .5 || dx > .5
 	pinned := contains(CurrentPrefs().PinTop, baseKey(gr.Key))
+	// Never under the toolbar: a head whose region scrolled away goes
+	// with it.
+	if v.ty+(r[1]+40-h+dy)*v.k < stickTop-0.5 {
+		return
+	}
 	head := g.place(ui.Row(c.Key("rh:"+gr.Key)), r[0]+16+dx, r[1]+40-h+dy, max(1, r[2]-32), h)
 	head.Children(func() {
 		// A row as wide as its content, never wider than its region.
@@ -1005,6 +1032,7 @@ func (g *gview) regionHead(gr *Group) {
 		hovered := inner.Hovered()
 		if b := inner.Bounds(); b.W > 0 {
 			s.headW[gr.Key] = b.W / v.k
+			s.heads[gr.Key] = b
 		}
 		inner.Children(func() {
 			if g.headButton("chevron.down", nui.T("Collapse the region"), fs*.8, false).Clicked() {
@@ -1116,11 +1144,5 @@ func (g *gview) treeHead(gr *Group) {
 	})
 }
 
-// accentLine is theme.css's --accent-line (the accent at 35%, 55% in the
-// dark), as a translucent accent: nui's AccentLine mixes towards black.
-func accentLine(k *nui.Tokens) ui.Color {
-	if k.Dark {
-		return k.Accent.Alpha(.55)
-	}
-	return k.Accent.Alpha(.35)
-}
+// accentLine is theme.css's --accent-line.
+func accentLine(k *nui.Tokens) ui.Color { return k.AccentLine }
