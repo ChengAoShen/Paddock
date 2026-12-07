@@ -1,0 +1,412 @@
+package graph
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// A stand-in for the board page (another package's), for these tests: the
+// graph in a panel under a glass toolbar, as the board shows it.
+func init() {
+	nui.Register(nui.PageDef{Head: "board", Title: "Team board", OwnStage: true, View: testBoard})
+}
+
+func testBoard(c *ui.Context, p *nui.Page) {
+	k := nui.Tok(c)
+	w := p.Workspace()
+	nui.Panel(c).Grow(1).Children(func() {
+		var agents []client.Agent
+		if w != nil {
+			agents = w.Agents
+			if f := p.Query("agent"); f != "" {
+				agents = nil
+				for _, a := range w.Agents {
+					if a.Program == f {
+						agents = append(agents, a)
+					}
+				}
+			}
+		}
+		View(c, p, agents)
+		nui.Glass(c, ui.Row(c).Absolute().Left(12).Right(12).Top(12).Height(48).Padding(0, 8).Gap(8).Radius(nui.RBtn+8).AlignItems(ui.Center)).
+			Background(k.GlassBG.Over(k.WindowTint)).Children(func() {
+			ui.Text(c, "toolbar (the board's)").TextColor(k.Text3)
+			ui.Box(c).Grow(1)
+			SortMenu(c)
+			LayoutMenu(c)
+		})
+	})
+}
+
+func newApp(t *testing.T, agents string) *nui.App {
+	t.Helper()
+	if agents != "" {
+		t.Setenv("PADDOCK_MOCK_AGENTS", agents)
+	}
+	client.Language, client.EnglishRoles = "en", true
+	nui.SetLang("en")
+	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
+	t.Cleanup(a.Close)
+	prefsMu.Lock()
+	prefsNow = defaultPrefs()
+	prefsVer++
+	prefsMu.Unlock()
+	SetSearch("", 0)
+	return a
+}
+
+// frames runs frames while time passes, as a window would.
+func frames(tt *ui.Tester, n int, step time.Duration) {
+	for i := 0; i < n; i++ {
+		tt.Advance(step)
+		tt.Frame()
+	}
+}
+
+func TestGraphShowsTheTeams(t *testing.T) {
+	a := newApp(t, "")
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 3, 16*time.Millisecond)
+	for _, s := range []string{"Paddock", "Coordinator", "Fit"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if !tt.HasText("1 sub-agent") {
+		t.Errorf("no singular chip in %q", tt.Texts())
+	}
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "1 sub-agents") {
+			t.Errorf("plural for one: %q", s)
+		}
+	}
+}
+
+// Opening the graph places the cards at once: nothing glides.
+func TestGraphOpensStill(t *testing.T) {
+	a := newApp(t, "")
+	tt := ui.NewTester(a.View, 1440, 900)
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	for i := 0; i < 6; i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		if s0 == nil {
+			continue
+		}
+		for id, tw := range s0.tw {
+			if !tw.t0.IsZero() {
+				t.Fatalf("frame %d: %s glides on opening", i, id)
+			}
+		}
+		if len(s0.fade) > 0 {
+			t.Fatalf("frame %d: cards fade in on opening", i)
+		}
+	}
+	if s0 == nil || !s0.placed {
+		t.Fatal("never placed")
+	}
+}
+
+// Panning never loses the work: a drag far off keeps a card in view.
+func TestGraphPanKeepsWorkInView(t *testing.T) {
+	a := newApp(t, "")
+	tt := ui.NewTester(a.View, 1440, 900)
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	frames(tt, 3, 16*time.Millisecond)
+	for i := 0; i < 40; i++ {
+		tt.Scroll(800, 500, 0, 400) // the touchpad: content goes up
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	for i := 0; i < 40; i++ {
+		tt.Scroll(800, 500, 600, 0)
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	if !visibleCard(s0, false) {
+		t.Fatalf("the view lost the work: %+v", s0.v)
+	}
+	// Zooming far in at a corner too.
+	for i := 0; i < 30; i++ {
+		tt.Pinch(300, 860, 1.3)
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	if !visibleCard(s0, false) {
+		t.Fatalf("the zoom lost the work: %+v", s0.v)
+	}
+}
+
+func visibleCard(s *state, phone bool) bool {
+	v := s.v
+	for _, n := range s.L.Nodes {
+		cx, cy := v.tx+(n.X+n.W/2)*v.k, v.ty+(n.Y+n.H/2)*v.k
+		if cx > 24 && cx < s.W-24 && cy > s.top(phone)+24 && cy < s.H-24 {
+			return true
+		}
+	}
+	return false
+}
+
+// Zooming across a level of detail shows one version of a card's words.
+func TestGraphOneLevelAtATime(t *testing.T) {
+	a := newApp(t, "")
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 3, 16*time.Millisecond)
+	count := func() int {
+		n := 0
+		for _, s := range tt.Texts() {
+			if s == "Coordinator" {
+				n++
+			}
+		}
+		return n
+	}
+	base := count() // the graph's card and the sidebar's row
+	for i := 0; i < 12; i++ {
+		tt.Pinch(800, 500, 1.15)
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		if n := count(); n > base {
+			t.Fatalf("step %d: %d Coordinator labels", i, n)
+		}
+	}
+}
+
+// A layout change after opening glides.
+func TestGraphChangesGlide(t *testing.T) {
+	a := newApp(t, "")
+	tt := ui.NewTester(a.View, 1440, 900)
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	frames(tt, 3, 16*time.Millisecond)
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	SetPrefs(func(p *Prefs) { p.Spacing = "spacious" })
+	tt.Frame()
+	gliding := 0
+	for _, tw := range s0.tw {
+		if !tw.t0.IsZero() {
+			gliding++
+		}
+	}
+	if gliding == 0 {
+		t.Error("nothing glides after a change")
+	}
+}
+
+// TestShots renders the graph to PNGs, to compare with the web's:
+// NUI_SHOTS=<dir> go test ./nui/pages/board/graph -run TestShots.
+func TestShots(t *testing.T) {
+	dir := os.Getenv("NUI_SHOTS")
+	if dir == "" {
+		t.Skip("NUI_SHOTS not set")
+	}
+	for _, tc := range []struct {
+		name, agents string
+		dark         bool
+		zoom         float32 // pinch steps of ×1.25 (<0 out)
+		w, h         int
+		setup        func()
+		focus        float32 // centre the lead at this zoom
+	}{
+		{name: "fit-light"},
+		{name: "fit-dark", dark: true},
+		{name: "100-light", focus: 1},
+		{name: "near-light", focus: 1.8},
+		{name: "near-dark", focus: 1.8, dark: true},
+		{name: "mid-light", focus: 0.5},
+		{name: "far-light", zoom: -4},
+		{name: "many-fit", agents: "150"},
+		{name: "many-mid", agents: "150", zoom: 3},
+		{name: "open-all", setup: func() { QuickFold("open") }},
+		{name: "by-machine", setup: func() { SetPrefs(func(p *Prefs) { p.GroupBy = ByDevice }) }},
+		{name: "top-down", setup: func() { SetPrefs(func(p *Prefs) { p.Dir = "tb" }) }},
+		{name: "search", setup: func() { SetSearch("Backend", 0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newApp(t, tc.agents)
+			var s0 *state
+			grab = func(s *state) { s0 = s }
+			defer func() { grab = nil }()
+			if tc.setup != nil {
+				tc.setup()
+			}
+			w, h := tc.w, tc.h
+			if w == 0 {
+				w, h = 1440, 900
+			}
+			tt := ui.NewTesterWith(a.View, w, h, ui.TesterOptions{Dark: tc.dark})
+			tt.SetScale(2)
+			frames(tt, 4, 16*time.Millisecond)
+			tt.Advance(2 * time.Second)
+			tt.Frame()
+			step := float32(1.25)
+			n := int(tc.zoom)
+			if n < 0 {
+				step, n = 0.8, -n
+			}
+			for i := 0; i < n; i++ {
+				tt.Pinch(float32(w)/2+60, float32(h)/2, step)
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+			if tc.focus > 0 && s0 != nil {
+				for _, n := range s0.L.Nodes {
+					if n.Kind == KindLead {
+						s0.v = viewT{k: tc.focus, tx: s0.W/2 - (n.X+n.W/2)*tc.focus, ty: (s0.H+80)/2 - (n.Y+n.H/2)*tc.focus}
+						s0.userView = true
+						break
+					}
+				}
+			}
+			frames(tt, 40, 20*time.Millisecond)
+			f, err := os.Create(filepath.Join(dir, "graph-"+tc.name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err := png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Panning 150 agents: a frame's cost (the view builds the cards in view
+// and a margin, not all of them).
+func TestGraphPanCost150(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing")
+	}
+	a := newApp(t, "150")
+	tt := ui.NewTester(a.View, 1440, 900)
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	frames(tt, 4, 16*time.Millisecond)
+	for _, k := range []float32{0.28, 0.6, 1} {
+		s0.v.k = k
+		frames(tt, 3, 16*time.Millisecond)
+		start := time.Now()
+		const n = 60
+		for i := 0; i < n; i++ {
+			dx := float32(8)
+			if i%30 >= 15 {
+				dx = -8
+			}
+			tt.Scroll(800, 500, dx, 3)
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+		per := time.Since(start) / n
+		t.Logf("zoom %.2f: %v a frame, %d of %d cards built", k, per, len(s0.L.Cull(s0.cullRect).Nodes), len(s0.L.Nodes))
+	}
+}
+
+// A click opens the agent's session (once no second click follows); a
+// moment over a card shows its hover card; a right click its menu.
+func TestGraphCardInput(t *testing.T) {
+	a := newApp(t, "")
+	tt := ui.NewTester(a.View, 1440, 900)
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	frames(tt, 3, 16*time.Millisecond)
+	s0.v = viewT{k: 1}
+	var lead *Node
+	for _, n := range s0.L.Nodes {
+		if n.Kind == KindLead {
+			lead = n
+			break
+		}
+	}
+	// Centre the lead.
+	s0.v = viewT{k: 1, tx: s0.W/2 - (lead.X + lead.W/2), ty: s0.H/2 - (lead.Y + lead.H/2)}
+	s0.userView = true
+	frames(tt, 2, 16*time.Millisecond)
+	r, ok := tt.Find("Coordinator")
+	if !ok {
+		t.Fatalf("no lead card: %q", tt.Texts())
+	}
+	x, y := r.X+r.W/2, r.Y+r.H/2
+	// The pointer rests on the card.
+	tt.Move(x, y)
+	frames(tt, 40, 20*time.Millisecond)
+	if !tt.HasText("Model") {
+		t.Errorf("no hover card: %q", tt.Texts())
+	}
+	if err := tt.RightClick("Coordinator"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	menu := strings.Join(tt.Menu(), "|")
+	for _, want := range []string{"Open session", "Rename", "Only this project"} {
+		if !strings.Contains(menu, want) {
+			t.Errorf("menu %q has no %q", menu, want)
+		}
+	}
+	tt.Press(5, 5)
+	tt.Release(5, 5)
+	frames(tt, 2, 16*time.Millisecond)
+	tt.ClickAt(x, y)
+	frames(tt, 30, 20*time.Millisecond)
+	if p := a.Router.Path(); p != "/session/"+lead.ID {
+		t.Errorf("path %q after a click on the lead, want /session/%s", p, lead.ID)
+	}
+}
+
+// Dragging a card moves it (and its subtree) and keeps the offset; it
+// opens nothing.
+func TestGraphDragCard(t *testing.T) {
+	a := newApp(t, "")
+	tt := ui.NewTester(a.View, 1440, 900)
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	frames(tt, 3, 16*time.Millisecond)
+	r, ok := tt.Find("Coordinator")
+	if !ok {
+		t.Fatal("no lead")
+	}
+	x, y := r.X+r.W/2, r.Y+r.H/2
+	tt.Press(x, y)
+	tt.Frame()
+	for i := 1; i <= 10; i++ {
+		tt.Move(x+float32(i)*6, y+float32(i)*3)
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	tt.Release(x+60, y+30)
+	frames(tt, 30, 20*time.Millisecond)
+	pos := CurrentPrefs().Pos[ByProject]
+	var lead string
+	for _, n := range s0.L.Nodes {
+		if n.Kind == KindLead {
+			lead = n.ID
+			break
+		}
+	}
+	if off := pos[lead]; off.X < 50 || off.Y < 20 {
+		t.Errorf("offset %+v after the drag, want about 60/k, 30/k", off)
+	}
+	if p := a.Router.Path(); p != "/board" {
+		t.Errorf("a drag opened %q", p)
+	}
+}

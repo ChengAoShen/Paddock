@@ -1,0 +1,245 @@
+package graph
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"paddock/app/client"
+)
+
+func mockWorkspace(t testing.TB, agents string) *client.Workspace {
+	t.Helper()
+	if agents != "" {
+		t.Setenv("PADDOCK_MOCK_AGENTS", agents)
+	}
+	client.Language, client.EnglishRoles = "en", true
+	m := client.NewMock(false)
+	t.Cleanup(func() { m.Close() })
+	w, err := m.Workspace(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func defaultPrefs() Prefs {
+	return Prefs{GroupBy: ByProject, Sort: SortAttention, Dir: "lr", Spacing: "compact", Base: "auto", Fold: map[string]bool{}, Pos: map[GroupBy]map[string]Offset{}}
+}
+
+func overlaps(L *Layout) []string {
+	var bad []string
+	for i, a := range L.Nodes {
+		for _, b := range L.Nodes[i+1:] {
+			if a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H {
+				bad = append(bad, fmt.Sprintf("%s %v ∩ %s %v", a.ID, [4]float32{a.X, a.Y, a.W, a.H}, b.ID, [4]float32{b.X, b.Y, b.W, b.H}))
+			}
+		}
+	}
+	return bad
+}
+
+func TestLayoutNoOverlaps(t *testing.T) {
+	for _, n := range []string{"", "150"} {
+		w := mockWorkspace(t, n)
+		for _, gb := range GroupBys {
+			for _, dir := range []Dir{"lr", "tb"} {
+				for _, sp := range []Spacing{"compact", "spacious"} {
+					for _, base := range []FoldBase{"auto", "open", "closed"} {
+						pr := defaultPrefs()
+						pr.GroupBy, pr.Dir, pr.Spacing, pr.Base = gb, dir, sp, base
+						L := Compute(InputFrom(w, pr, nil, nil, nil, 1200, 800), nil)
+						if len(L.Nodes) == 0 {
+							t.Fatalf("%s agents %s: no nodes", n, gb)
+						}
+						if bad := overlaps(L); len(bad) > 0 {
+							t.Errorf("agents %q %s %s %s %s: %d overlaps, first %s", n, gb, dir, sp, base, len(bad), bad[0])
+						}
+						// Every edge joins two cards on the graph.
+						for _, e := range L.Edges {
+							if L.ByID[e.From] == nil || L.ByID[e.To] == nil {
+								t.Errorf("edge %s joins missing cards", e.ID)
+							}
+						}
+						// Regions don't overlap each other.
+						var regions []*Group
+						for _, g := range L.Groups {
+							if g.Level == "region" && !g.Collapsed {
+								regions = append(regions, g)
+							}
+						}
+						for i, a := range regions {
+							for _, b := range regions[i+1:] {
+								if a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H {
+									t.Errorf("%s: regions %s and %s overlap", gb, a.Key, b.Key)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// The "+N sub-agents" chip hangs under its parent's last child, clear of
+// the card above it.
+func TestChipClearOfCardAbove(t *testing.T) {
+	w := mockWorkspace(t, "")
+	L := Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 1200, 800), nil)
+	chips := 0
+	for _, n := range L.Nodes {
+		if n.Kind != KindChip || n.Rounds != "" {
+			continue
+		}
+		chips++
+		if n.Hidden < 1 {
+			t.Errorf("chip %s hides %d", n.ID, n.Hidden)
+		}
+		for _, o := range L.Nodes {
+			if o == n || o.X >= n.X+n.W || n.X >= o.X+o.W || o.Y > n.Y {
+				continue
+			}
+			if o.Y+o.H > n.Y {
+				t.Errorf("chip %s at y %v overlaps %s ending at %v", n.ID, n.Y, o.ID, o.Y+o.H)
+			}
+		}
+	}
+	if chips == 0 {
+		t.Fatal("the sample has no sub-agent chip")
+	}
+}
+
+func positions(L *Layout) map[string][2]float32 {
+	m := map[string][2]float32{}
+	for _, n := range L.Nodes {
+		m[n.ID] = [2]float32{n.X, n.Y}
+	}
+	return m
+}
+
+func TestLayoutDeterministic(t *testing.T) {
+	w := mockWorkspace(t, "150")
+	a := Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 1400, 900), nil)
+	b := Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 1400, 900), nil)
+	pa, pb := positions(a), positions(b)
+	for id, p := range pa {
+		if pb[id] != p {
+			t.Fatalf("%s at %v then %v", id, p, pb[id])
+		}
+	}
+}
+
+// With an order snapshot applied, a change of status that the sort would
+// reorder for keeps the regions, trees and siblings where they were;
+// Desired says the order the sort wants, for the graph to apply later.
+func TestLayoutOrderSnapshotHolds(t *testing.T) {
+	w := mockWorkspace(t, "150")
+	pr := defaultPrefs()
+	pr.Base = "open"
+	first := Compute(InputFrom(w, pr, nil, nil, nil, 1400, 900), nil)
+	order := map[string]int{}
+	for i, k := range first.Desired {
+		order[k] = i
+	}
+	snap := Compute(InputFrom(w, pr, nil, order, nil, 1400, 900), nil)
+	// Flip statuses: errors become done and done become errors.
+	w2 := *w
+	w2.Agents = append([]client.Agent(nil), w.Agents...)
+	changed := 0
+	for i := range w2.Agents {
+		switch w2.Agents[i].Status {
+		case client.StatusDone:
+			w2.Agents[i].Status = client.StatusError
+			changed++
+		case client.StatusError:
+			w2.Agents[i].Status = client.StatusDone
+			changed++
+		}
+	}
+	if changed == 0 {
+		t.Fatal("nothing to change")
+	}
+	w2.Approvals = nil
+	after := Compute(InputFrom(&w2, pr, nil, order, nil, 1400, 900), nil)
+	ps, pa := positions(snap), positions(after)
+	for id, p := range ps {
+		if q, ok := pa[id]; ok && q != p {
+			t.Errorf("%s moved from %v to %v under the snapshot", id, p, q)
+		}
+	}
+	// Without the snapshot, the sort would order otherwise.
+	free := Compute(InputFrom(&w2, pr, nil, nil, nil, 1400, 900), nil)
+	same := len(free.Desired) == len(snap.Desired)
+	for i := range free.Desired {
+		if same && free.Desired[i] != snap.Desired[i] {
+			same = false
+		}
+	}
+	if same {
+		t.Errorf("the change wants no other order; the test proves nothing")
+	}
+}
+
+// New cards are marked as such against the previous layout; a filter keeps
+// its agents' ancestors as ghosts.
+func TestLayoutNewAndGhosts(t *testing.T) {
+	w := mockWorkspace(t, "")
+	pr := defaultPrefs()
+	pr.Base = "open"
+	L := Compute(InputFrom(w, pr, nil, nil, nil, 1200, 800), nil)
+	prev := map[string]bool{}
+	for _, n := range L.Nodes[1:] {
+		prev[n.ID] = true
+	}
+	L2 := Compute(InputFrom(w, pr, nil, nil, nil, 1200, 800), prev)
+	news := 0
+	for _, n := range L2.Nodes {
+		if n.IsNew {
+			news++
+		}
+	}
+	if news != 1 {
+		t.Errorf("%d new cards, want 1", news)
+	}
+	// Keep one sub-agent: its parent and lead show as ghosts.
+	var sub *client.Agent
+	for i := range w.Agents {
+		if w.Agents[i].Role == client.RoleSubagent && w.Agents[i].ParentID != "" {
+			sub = &w.Agents[i]
+			break
+		}
+	}
+	if sub == nil {
+		t.Skip("no sub-agent in the sample")
+	}
+	L3 := Compute(InputFrom(w, pr, map[string]bool{sub.ID: true}, nil, nil, 1200, 800), nil)
+	if n := L3.ByID[sub.ID]; n == nil || n.Ghost {
+		t.Fatalf("kept sub-agent missing or ghost: %+v", n)
+	}
+	if p := L3.ByID[sub.ParentID]; p == nil || !p.Ghost {
+		t.Errorf("parent not a ghost: %+v", p)
+	}
+}
+
+func TestShortPaths(t *testing.T) {
+	for in, want := range map[string]string{
+		"Editing internal/auth/passkey.go":            "Editing passkey.go",
+		"Reading https://github.com/a/b/pull/3 now":   "Reading github.com/…/3 now",
+		"Reading passkey_test.go":                     "Reading passkey_test.go",
+		"Wants to run npm install":                    "Wants to run npm install",
+		"Diff of ~/code/web/src/app.tsx and a/b/c.go": "Diff of ~/app.tsx and c.go",
+	} {
+		if got := ShortPaths(in); got != want {
+			t.Errorf("ShortPaths(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func BenchmarkLayout150(b *testing.B) {
+	w := mockWorkspace(b, "150")
+	pr := defaultPrefs()
+	for i := 0; i < b.N; i++ {
+		Compute(InputFrom(w, pr, nil, nil, nil, 1400, 900), nil)
+	}
+}
