@@ -8,9 +8,12 @@
 
 # Paddock
 
-### All Plan, All Agent, All Device is here.
+### You are the boss, not the supervisor.
 
-**我们现在有了许多马（LLM），有了驯服它们的 Harness，<br>但我们还缺少一个 Paddock 来一起管理这些马。**
+**你是老板，不是监工。** 定目标、批关键操作、收交付物，<br>其余的交给跨厂商的 Agent 团队。
+
+我们有了许多马（LLM），有了驯服它们的 Harness，但还缺少一个 Paddock 来一起管理这些马。<br>
+<sub>All Plan · All Agent · All Device</sub>
 
 [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)<br>
@@ -35,8 +38,9 @@
 
 ## 亮点
 
-- **统一额度池**：所有订阅、编程套餐、API Key 和本地模型放进一个池子，额度用完自动换账号。
+- **当老板，不当监工**：不用盯着一排终端逐个审批；主控分派、工作 Agent 并行，你只处理关键决定和最终交付。
 - **三种视图管 Agent**：关系图看分工，时间线看过程，看板列看状态。
+- **统一额度池**：所有订阅、编程套餐、API Key 和本地模型放进一个池子，额度用完自动换账号（也可以关掉）。
 - **一键启动工作流**：主控派活、多版本择优、评审循环、流水线、定时触发，选一个就开工。
 - **拆分与合回**：一段对话拆成几条并行的线，做完带着代码和纪要合回来。
 - **跨厂商 Agent**：Claude Code、Codex、Antigravity、Pi、Hermes 等 20 多个 Agent 统一管理。
