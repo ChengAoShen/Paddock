@@ -12,7 +12,7 @@ import { VList } from "../vlist";
 const routeRow = 36;
 
 // English names; shown through t().
-const strategyName: Record<string, string> = { smart: "Smart", pace: "Pace quotas", failover: "Failover", "round-robin": "Round robin", cheapest: "Cheapest first" };
+const strategyName: Record<string, string> = { smart: "Smart", order: "In order", rotate: "Round robin", usage: "Least used first", pace: "Pace quotas" };
 
 // Difficulty tiers (按难度路由), in order; English names shown through t().
 const tiers: [keyof Tiers & ("light" | "standard" | "heavy"), string][] = [["light", "Light tier"], ["standard", "Standard tier"], ["heavy", "Heavy tier"]];
