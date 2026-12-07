@@ -1,5 +1,7 @@
 <div align="center">
 
+**English** · [简体中文](README.zh-CN.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="design/logo/final/paddock-mark-white.png">
   <img src="design/logo/final/paddock-mark-black.png" width="140" alt="Paddock">
@@ -9,9 +11,7 @@
 
 ### You are the boss, not the supervisor.
 
-**你是老板，不是监工。** 定目标、批关键操作、收交付物，<br>其余的交给跨厂商的 Agent 团队。
-
-我们有了许多马（LLM），有了驯服它们的 Harness，但还缺少一个 Paddock 来一起管理这些马。<br>
+We have plenty of horses (LLMs) and the harnesses to tame them. What's missing is a paddock.<br>
 <sub>All Plan · All Agent · All Device</sub>
 
 [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
@@ -22,92 +22,84 @@
 ![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
 
-**[下载](#)** &nbsp;·&nbsp; **[概念](docs/CONCEPTS.md)** &nbsp;·&nbsp; **[界面布局](docs/LAYOUT.md)** &nbsp;·&nbsp; **[路线图](docs/PLAN.md)**
+**[Website](https://paddock.ing)** &nbsp;·&nbsp; **[Download](https://github.com/ChengAoShen/Paddock/releases/latest)** &nbsp;·&nbsp; **[Concepts](docs/CONCEPTS.md)** (中文) &nbsp;·&nbsp; **[Roadmap](docs/PLAN.md)** (中文)
 
 <br>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
-  <img src="docs/images/board-light.png" width="900" alt="Paddock 团队看板：多个项目里的 Agent 关系图、右侧审批列表、底部订阅额度">
+  <img src="docs/images/board-light.png" width="900" alt="Paddock's team board: a graph of the agents in several projects, the approvals on the right, subscription quotas at the bottom">
 </picture>
 
 </div>
 
 <br>
 
-## 亮点
+## Highlights
 
-- **管理 Agent 的新逻辑**：关系图看分工，时间线看过程，看板列看状态，审批集中处理；对话还能拆分并行、做完合回。
-- **多种使用方式，一键启动**：单个 Agent、主控派活、多版本择优、实现 + 评审循环、循环直到完成、流水线、定时与事件触发，选一种就开工。
-- **Agent 网与手机**：个人电脑、公司电脑、学校服务器联成一张网，SSH 一键部署；手机随时看进度、滑动审批、继续对话，随身带着一个 Agent 团队。
-- **统一额度池**：Claude、ChatGPT、Gemini、Kimi、智谱、OpenCode Go 等订阅和本地模型合在一起，用完自动换账号，把每一份额度用满。
-- **Go 原生**：最低的内存占用做最多的事，界面热更新。
+- **A new way to manage agents**: the graph shows who does what, the timeline shows how it went, the board shows where things stand, and approvals wait in one place. A conversation can split into parallel threads and merge back.
+- **Workflows in one click**: a single agent, a lead with workers, best of N, build + review, loop until done, pipelines, schedules and triggers. Pick one and the team gets to work.
+- **An agent network, and your phone**: your own computer, the office machine and a lab server join one network, set up over SSH in one click. From your phone, follow along, swipe to approve and keep a conversation going.
+- **One quota pool**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over, so every bit of quota gets used.
+- **Native Go**: the most done with the least memory, and the interface updates itself.
 
-## 详细介绍
+## In detail
 
-### 统一额度池
+### Graph · Timeline · Board
 
-Claude、ChatGPT、Gemini、GitHub Copilot、Grok 等订阅，Kimi、智谱 GLM、MiniMax、百炼、火山方舟、OpenCode Go 等编程套餐，OpenRouter、Vercel、Groq 等聚合平台与按量付费的 API Key，以及 Ollama、LM Studio 本地私有模型，全部放进一个池子。一个账户额度用完，自动切到下一个；路由分组按额度重置时间、轮换、用量或匀速分配请求，把每一份额度用到最满。每个请求去了哪个账号、为什么，路由页上实时可见。
+One team, three views, switch any time:
 
-### 关系图 · 时间线 · 看板列
+- **Graph**: who leads, which workers and sub-agents it sent out, and what they told each other. Zoomed out you see status dots; zoomed in, what each agent is doing. Groups fold, and agents on other machines get their own color.
+- **Timeline**: what each agent did and when, how long it waited for approval, and where it got stuck, laid out in time. Good for looking back over a long task.
+- **Board**: columns by state (running, waiting for approval, failed, done), to manage agents like tickets.
 
-同一个团队，三种看法，随时切换：
+The **approvals** list on the right queues every agent's requests. Allow or deny them in bulk per agent; dangerous operations are marked in red.
 
-- **关系图**：谁是主控、它派出了哪些工作 Agent 和子 Agent、它们之间传了什么消息。缩放时信息量跟着变，远看是状态点，近看是每个 Agent 正在做的事；分组可折叠，多台机器上的 Agent 用颜色区分。
-- **时间线**：每个 Agent 在什么时候做了什么、等了多久审批、哪里卡住了，按时间排开，适合复盘一次长任务。
-- **看板列**：按状态分列——运行中、等待审批、出错、完成——像管理工单一样管理 Agent。
+### Workflows in one click
 
-右侧的**审批列表**把所有 Agent 的请求排成一队，按 Agent 批量允许或拒绝，危险操作单独标红。
+Pick how they work together when you start a task, and Paddock sets the agents up:
 
-### 一键启动工作流
-
-新建任务时选一种协作方式，Paddock 负责把 Agent 组织起来：
-
-| 工作流 | 做什么 |
+| Workflow | What it does |
 |---|---|
-| 单个 Agent | 一个 Agent 在独立的 worktree 里完成任务 |
-| 主控 + 工作 Agent | 主控拆解任务，派给不同厂商的工作 Agent 并行开发，汇总结果 |
-| 多版本择优 | 几个 Agent 各做一版，对比后选最好的 |
-| 循环直到完成 | 反复迭代，直到测试通过或满足你给的条件 |
-| 实现 + 评审循环 | 一个写、一个审，来回直到评审通过 |
-| 流水线 | 按阶段接力：设计 → 实现 → 测试 → 文档 |
-| 定时 / 事件触发 / 盯守 | 按时间表、git 推送或 GitHub 事件自动开工，或持续盯着某件事 |
+| Single agent | One agent finishes the task in its own worktree |
+| Lead + workers | The lead splits the task, hands the parts to workers from different vendors in parallel, and gathers the results |
+| Best of N | Several agents each build a version; compare and keep the best |
+| Loop until done | Iterate until the tests pass or your condition is met |
+| Build + review | One writes, one reviews, back and forth until the review passes |
+| Pipeline | Stages hand over in turn: design → build → test → docs |
+| Scheduled / triggered / watching | Start on a schedule, a git push or a GitHub event, or keep watching something |
 
-做到一半，还能把一段对话**拆分**成几条并行的线，每条线只带它需要的上下文；做完再**合回来**，代码和对话纪要一起回到原对话。
+Halfway through, a conversation can **split** into parallel threads, each with only the context it needs; when they are done they **merge back**, code and a summary together, into the original conversation.
 
-### 跨厂商 Agent
+### Agents from every vendor
 
-支持 Claude Code、Codex、Antigravity、DeepSeek Harness、OpenCode、Qwen Code、Kimi Code、Copilot CLI、Pi、Hermes、OpenClaw、Cursor CLI、Cline、Grok Build、Qoder、Goose 等，每个 Agent 都能一键指向额度池，也可以直连自己的订阅。
+Claude Code, Codex, Antigravity, DeepSeek Harness, OpenCode, Qwen Code, Kimi Code, Copilot CLI, Pi, Hermes, OpenClaw, Cursor CLI, Cline, Grok Build, Qoder, Goose and more. Each can point at the quota pool in one click, or use its own subscription directly.
 
-### 设备集合
+### Devices
 
-个人电脑、公司电脑、学校服务器上的 Agent 联动协作。SSH 一键部署或配对码加入，服务器上无需安装，让每一处的算力都联合起来；主控可以把任务派到另一台机器上。
+Agents on your own computer, the office machine and a lab server work together. Deploy over SSH in one click, with nothing to install on the server, or join with a pairing code; the lead can send a task to another machine.
 
-### 手机远程
+### Phone
 
-iOS、Android 加入你的 Agent 网络：右滑允许、左滑拒绝审批，查看进度，继续对话，随身携带一个强大的 Agent 团队。
+iOS and Android join your agent network: swipe right to allow and left to deny, follow progress and keep conversations going. A whole agent team in your pocket.
 
-### Go 原生
+### Native Go
 
-后端、网关、桌面与手机客户端都用 Go 编写，用最低的内存占用实现最多的功能；界面支持热更新。
+The backend, the gateway and the desktop and phone apps are written in Go: the most features with the least memory. The interface updates itself.
 
-## 和同类产品的对比
-
-据我们调研（2026 年 12 月，以各项目公开的 README 和文档为准），同时做到**统一额度池 + 跨厂商多 Agent 团队 + 多设备 + 手机远程**的，目前只有 Paddock。
+## Compared with similar projects
 
 | | Paddock | [T3 Code](https://github.com/pingdotgg/t3code) | [Multica](https://github.com/multica-ai/multica) | [Paseo](https://github.com/getpaseo/paseo) | [Orca](https://github.com/stablyai/orca) | [Eta](https://github.com/0xfe-project/eta) |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
-| 订阅 / Key 统一额度池，跨账号自动切换 | ✅ | — | — | — | 切换账号¹ | 部分² |
-| 跨厂商多 Agent 团队（主控派活） | ✅ | 交接³ | ✅ | ✅ | ✅ | ✅ |
-| 关系图 + 时间线 + 看板列 | ✅ | — | 看板 | — | — | 看板 |
-| 一键工作流（择优、评审循环、流水线、定时…） | ✅ | — | 部分⁴ | 部分⁵ | ✅ | 部分⁴ |
-| 拆分 / 合回对话 | ✅ | — | — | — | — | — |
-| 多设备（SSH 部署、配对加入） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 手机远程（iOS + Android） | ✅ | ✅ | 仅 iOS | ✅ | ✅ | 侧载⁶ |
-| 开源协议 | MIT | MIT | 源码可见⁷ | Apache-2.0 | MIT | MIT |
+| One quota pool for subscriptions and keys, switching accounts automatically | ✅ | — | — | — | Account switching | Partly |
+| Cross-vendor agent teams (a lead hands out work) | ✅ | Handoff | ✅ | ✅ | ✅ | ✅ |
+| Graph + timeline + board | ✅ | — | Board | — | — | Board |
+| One-click workflows | ✅ | — | Partly | Partly | ✅ | Partly |
+| Split and merge conversations | ✅ | — | — | — | — | — |
+| Several devices (SSH deploy, pairing) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Phone control (iOS + Android) | ✅ | ✅ | iOS only | ✅ | ✅ | Sideload |
+| License | MIT | MIT | Source-available | Apache-2.0 | MIT | MIT |
 
-<sub>¹ 可在 Codex、Antigravity 账号间热切换，不做请求路由。² 内置 Agent 经 CLIProxyAPI 汇集 ChatGPT、Grok 订阅和 Gemini Key；外部 CLI 是否经过它未见说明。³ 一个对话中可换模型、把任务交给另一个 Agent，没有团队编排。⁴ 定时任务、负责人分派。⁵ 通过技能（交接、顾问、委员会）和定时任务。⁶ Android APK、iOS 和鸿蒙需侧载安装。⁷ Apache 2.0 加托管服务、商业嵌入等附加条件。</sub>
-
-## 许可
+## License
 
 [MIT](LICENSE)

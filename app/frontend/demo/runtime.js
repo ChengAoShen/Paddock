@@ -25,6 +25,19 @@
     const ext = d ? (d.path.match(/\.\w+$/) || [""])[0] : ref.startsWith("att:") ? ".png" : "";
     return "_files-" + lang + "/" + ref.replace(/[^\w.-]/g, "-") + ext;
   };
+
+  // A browser has no window buttons where the macOS app has its traffic
+  // lights: draw them in the space the top bar leaves for them.
+  if (!phone) addEventListener("DOMContentLoaded", () => {
+    const st = document.createElement("style");
+    st.textContent = ".demo-lights{position:fixed;left:20px;top:20px;z-index:60;display:flex;gap:8px;pointer-events:none}" +
+      ".demo-lights i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.25)}" +
+      ".demo-lights i:nth-child(1){background:#ff5f57}.demo-lights i:nth-child(2){background:#febc2e}.demo-lights i:nth-child(3){background:#28c840}";
+    document.head.appendChild(st);
+    const l = document.createElement("div");
+    l.className = "demo-lights"; l.innerHTML = "<i></i><i></i><i></i>";
+    document.body.appendChild(l);
+  });
   let data = null;
   const ready = fetch("data-" + lang + ".json").then((r) => r.json()).then((j) => { data = j; });
   const subs = new Map();
