@@ -93,6 +93,10 @@
 | 开源协议 | MIT | MIT | 源码可见 | Apache-2.0 | MIT | MIT |
 
 
+## 致谢
+
+感谢 [magpie](https://github.com/yetone/magpie)（MIT）：Paddock 接入各家订阅的部分代码参考并改编自它。
+
 ## 许可
 
 [MIT](LICENSE)

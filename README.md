@@ -92,6 +92,10 @@ The backend, the gateway and the desktop and phone apps are all written in Go: t
 | Phone control (iOS + Android) | ✅ | ✅ | iOS only | ✅ | ✅ | Sideload |
 | License | MIT | MIT | Source-available | Apache-2.0 | MIT | MIT |
 
+## Acknowledgements
+
+Thanks to [magpie](https://github.com/yetone/magpie) (MIT): parts of how Paddock connects the different subscriptions are adapted from its code.
+
 ## License
 
 [MIT](LICENSE)
