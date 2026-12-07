@@ -33,6 +33,7 @@ func init() {
 		"goose":     {wireGoose, stateGoose},
 		"agy":       {wireAgy, stateAgy},
 		"codewhale": {wireCodewhale, stateCodewhale},
+		"pi":        {wirePi, statePi},
 	} {
 		a := Find(id)
 		a.wire, a.state = f.wire, f.state
@@ -575,4 +576,51 @@ func stateCodewhale(e Env, base string) State {
 	d := read(Find("codewhale").Files(e).Config)
 	p := str(d, "provider")
 	return State{Model: str(d, "default_text_model"), Gateway: p != "" && atBase(str(d, "providers", p, "base_url"), base)}
+}
+
+// ---- Pi: a provider in models.json, the default in settings.json ----
+
+func piModels(settings string) string { return filepath.Join(filepath.Dir(settings), "models.json") }
+
+func wirePi(w *Wiring) error {
+	m, err := w.Doc(piModels(w.files.Config))
+	if err != nil {
+		return err
+	}
+	if err := m.Set(map[string]any{"baseUrl": w.v1(), "api": "openai-completions", "apiKey": w.Key,
+		"models": []any{map[string]any{"id": w.Model}}}, "providers", ours); err != nil {
+		return err
+	}
+	d, err := w.Doc(w.files.Config)
+	if err != nil {
+		return err
+	}
+	// enabledModels is Pi's Ctrl+P cycle: while it names anything, a model
+	// outside it is not offered, so the gateway's joins it
+	if l, ok := value(d, "enabledModels").([]any); ok {
+		ref := ours + "/" + w.Model
+		have := false
+		for _, x := range l {
+			have = have || x == ref
+		}
+		if !have {
+			if err := d.Set(append(l, ref), "enabledModels"); err != nil {
+				return err
+			}
+		}
+	}
+	if err := d.Set(ours, "defaultProvider"); err != nil {
+		return err
+	}
+	return d.Set(w.Model, "defaultModel")
+}
+
+func statePi(e Env, base string) State {
+	f := Find("pi").Files(e).Config
+	d := read(f)
+	m := str(d, "defaultModel")
+	if str(d, "defaultProvider") != ours {
+		return State{Model: m}
+	}
+	return State{Model: m, Gateway: atBase(str(read(piModels(f)), "providers", ours, "baseUrl"), base)}
 }

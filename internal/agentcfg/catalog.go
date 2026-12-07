@@ -364,6 +364,20 @@ var Agents = []*Agent{
 				Skills: e.home(".agents", "skills")}
 		},
 	},
+	{
+		// Pi (earendil-works/pi): ACP through the pi-acp adapter, which runs
+		// `pi --mode rpc`; providers in models.json, the default in settings.json
+		ID: "pi", Name: "Pi", Icon: "pi", Bin: "pi",
+		Docs: "https://pi.dev", ACP: []string{"npx", "-y", "pi-acp"},
+		Install: []Installer{
+			{Via: "script", OS: unix, Cmd: "curl -fsSL https://pi.dev/install.sh | sh"},
+			{Via: "npm", Cmd: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent"},
+		},
+		Files: func(e Env) Files {
+			d := e.dirEnv("PI_CODING_AGENT_DIR", ".pi", "agent")
+			return Files{Config: filepath.Join(d, "settings.json"), Instructions: filepath.Join(d, "AGENTS.md"), Skills: filepath.Join(d, "skills")}
+		},
+	},
 }
 
 // Find returns the agent with that id (or a common alias).
