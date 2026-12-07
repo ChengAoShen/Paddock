@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -21,9 +23,34 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func newFake(t *testing.T, max int) *Bridge {
+func newFake(t *testing.T, max int) *Bridge { return newFakeMode(t, max, ModePrint) }
+
+// testModes are the modes the bridge's tests run in: the interactive
+// mode's fake needs a Unix terminal.
+func testModes() []string {
+	if runtime.GOOS == "windows" {
+		return []string{ModePrint}
+	}
+	return []string{ModeInteractive, ModePrint}
+}
+
+func forModes(t *testing.T, f func(t *testing.T, mode string)) {
+	for _, m := range testModes() {
+		t.Run(m, func(t *testing.T) { f(t, m) })
+	}
+}
+
+// newFakeMode is a bridge on the fake claude. An interactive one runs in a
+// home of its own: Claude Code's ~/.claude (its transcripts) and Paddock's
+// work folder are under it.
+func newFakeMode(t *testing.T, max int, mode string, env ...string) *Bridge {
 	t.Helper()
-	b := New(Options{Binary: os.Args[0], Env: []string{"FAKE_CLAUDE=1"}, MaxRuns: max, RoomWait: 5 * time.Second})
+	if mode != ModePrint {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	}
+	b := New(Options{Binary: os.Args[0], Env: append([]string{"FAKE_CLAUDE=1"}, env...), MaxRuns: max, RoomWait: 5 * time.Second, Mode: mode})
 	t.Cleanup(func() {
 		b.mu.Lock()
 		for r := range b.runs {
@@ -46,112 +73,127 @@ func readAll(t *testing.T, r *Reply) string {
 var echoTool = translate.Tool{Name: "echo", Description: "echo", InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)}
 
 func TestPlainTurnAndNextTurnInSameRun(t *testing.T) {
-	b := newFake(t, 4)
-	var mu sync.Mutex
-	var got []Limit
-	on := func(ls []Limit) { mu.Lock(); got = append(got, ls...); mu.Unlock() }
-	req := translate.MsgRequest{Model: "claude-haiku-5-5", System: translate.SystemPrompt{{Type: "text", Text: "be brief"}},
-		Messages: []translate.Message{{Role: "user", Content: text("hi there")}}}
-	rep := b.Serve(context.Background(), Turn{Model: req.Model, Req: req, OnLimits: on})
-	if rep.Status != 200 {
-		t.Fatalf("status %d: %s", rep.Status, readAll(t, rep))
-	}
-	body := readAll(t, rep)
-	if !strings.Contains(body, "turn=1") || !strings.Contains(body, "event: message_stop") {
-		t.Fatalf("body %s", body)
-	}
-	// the reply as the agent echoes it, and a new question
-	var said strings.Builder
-	for _, line := range strings.Split(body, "\n") {
-		if d, ok := strings.CutPrefix(line, "data: "); ok {
-			var e translate.StreamEvent
-			if json.Unmarshal([]byte(d), &e) == nil && e.Delta != nil {
-				said.WriteString(e.Delta.Text)
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		var mu sync.Mutex
+		var got []Limit
+		on := func(ls []Limit) { mu.Lock(); got = append(got, ls...); mu.Unlock() }
+		req := translate.MsgRequest{Model: "claude-haiku-5-5", System: translate.SystemPrompt{{Type: "text", Text: "be brief"}},
+			Messages: []translate.Message{{Role: "user", Content: text("hi there")}}}
+		rep := b.Serve(context.Background(), Turn{Model: req.Model, Req: req, OnLimits: on})
+		if rep.Status != 200 {
+			t.Fatalf("status %d: %s", rep.Status, readAll(t, rep))
+		}
+		body := readAll(t, rep)
+		if !strings.Contains(body, "turn=1") || !strings.Contains(body, "event: message_stop") {
+			t.Fatalf("body %s", body)
+		}
+		// the reply as the agent echoes it, and a new question
+		var said strings.Builder
+		for _, line := range strings.Split(body, "\n") {
+			if d, ok := strings.CutPrefix(line, "data: "); ok {
+				var e translate.StreamEvent
+				if json.Unmarshal([]byte(d), &e) == nil && e.Delta != nil {
+					said.WriteString(e.Delta.Text)
+				}
 			}
 		}
-	}
-	req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(said.String())},
-		translate.Message{Role: "user", Content: text("again")})
-	rep = b.Serve(context.Background(), Turn{Model: req.Model, Req: req, OnLimits: on})
-	body = readAll(t, rep)
-	if !strings.Contains(body, "turn=2") || !strings.Contains(body, `said=\"again\"`) {
-		t.Fatalf("next turn did not go on in the run: %s", body)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	found := false
-	for _, l := range got {
-		if l.Kind == "five_hour" && l.Used == 25 && l.ResetsAt.UTC().Year() == 2100 {
-			found = true
+		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(said.String())},
+			translate.Message{Role: "user", Content: text("again")})
+		rep = b.Serve(context.Background(), Turn{Model: req.Model, Req: req, OnLimits: on})
+		body = readAll(t, rep)
+		if !strings.Contains(body, "turn=2") || !strings.Contains(body, `said=\"again\"`) {
+			t.Fatalf("next turn did not go on in the run: %s", body)
 		}
-	}
-	if !found {
-		t.Fatalf("limits %+v", got)
-	}
+		mu.Lock()
+		defer mu.Unlock()
+		found := false
+		for _, l := range got {
+			if l.Kind == "five_hour" && l.Used == 25 && l.ResetsAt.UTC().Year() == 2100 {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("limits %+v", got)
+		}
+	})
 }
 
 func TestToolRoundTrip(t *testing.T) {
-	b := newFake(t, 4)
-	req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool},
-		Messages: []translate.Message{{Role: "user", Content: text("please use tool")}}}
-	rep := b.Serve(context.Background(), Turn{Model: "m", Req: req})
-	body := readAll(t, rep)
-	if !strings.Contains(body, `"name":"echo"`) || !strings.Contains(body, `"stop_reason":"tool_use"`) || strings.Contains(body, "mcp__paddock__") {
-		t.Fatalf("first reply %s", body)
-	}
-	inner := text("pong")
-	req.Messages = append(req.Messages,
-		translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "toolu_fake1", Name: "echo", Input: json.RawMessage(`{"text":"ping"}`)}}},
-		translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "toolu_fake1", Content: &inner}}})
-	rep = b.Serve(context.Background(), Turn{Model: "m", Req: req})
-	body = readAll(t, rep)
-	if rep.Status != 200 || !strings.Contains(body, "tool said: ") || !strings.Contains(body, "pong") {
-		t.Fatalf("second reply %d %s", rep.Status, body)
-	}
-	b.mu.Lock()
-	n := len(b.runs)
-	b.mu.Unlock()
-	if n != 1 {
-		t.Fatalf("%d runs, want the one that waited", n)
-	}
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool},
+			Messages: []translate.Message{{Role: "user", Content: text("please use tool")}}}
+		rep := b.Serve(context.Background(), Turn{Model: "m", Req: req})
+		body := readAll(t, rep)
+		if !strings.Contains(body, `"name":"echo"`) || !strings.Contains(body, `"stop_reason":"tool_use"`) || strings.Contains(body, "mcp__paddock__") {
+			t.Fatalf("first reply %s", body)
+		}
+		inner := text("pong")
+		req.Messages = append(req.Messages,
+			translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "toolu_fake1", Name: "echo", Input: json.RawMessage(`{"text":"ping"}`)}}},
+			translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "toolu_fake1", Content: &inner}}})
+		rep = b.Serve(context.Background(), Turn{Model: "m", Req: req})
+		body = readAll(t, rep)
+		if rep.Status != 200 || !strings.Contains(body, "tool said: ") || !strings.Contains(body, "pong") {
+			t.Fatalf("second reply %d %s", rep.Status, body)
+		}
+		b.mu.Lock()
+		n := len(b.runs)
+		for r := range b.runs {
+			if r.tui != (mode == ModeInteractive) {
+				t.Errorf("run tui=%v in %s mode", r.tui, mode)
+			}
+		}
+		b.mu.Unlock()
+		if n != 1 {
+			t.Fatalf("%d runs, want the one that waited", n)
+		}
+	})
 }
 
 func TestNewRunIsToldTheHistory(t *testing.T) {
-	b := newFake(t, 4)
-	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{
-		{Role: "user", Content: text("first")}, {Role: "assistant", Content: text("an answer no run gave")},
-		{Role: "user", Content: text("second")}}}
-	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
-	if !strings.Contains(body, "turn=1") || !strings.Contains(body, "current_turn") {
-		t.Fatalf("%s", body)
-	}
-	p := firstPrompt(req)
-	s, _ := json.Marshal(p)
-	if !strings.Contains(string(s), "conversation_history") || !strings.Contains(string(s), "Assistant: an answer no run gave") {
-		t.Fatalf("prompt %s", s)
-	}
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{
+			{Role: "user", Content: text("first")}, {Role: "assistant", Content: text("an answer no run gave")},
+			{Role: "user", Content: text("second")}}}
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "turn=1") || !strings.Contains(body, "current_turn") {
+			t.Fatalf("%s", body)
+		}
+		p := firstPrompt(req)
+		s, _ := json.Marshal(p)
+		if !strings.Contains(string(s), "conversation_history") || !strings.Contains(string(s), "Assistant: an answer no run gave") {
+			t.Fatalf("prompt %s", s)
+		}
+	})
 }
 
 func TestRejectedIsRateLimited(t *testing.T) {
-	b := newFake(t, 4)
-	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("FAIL_LIMIT")}}}
-	rep := b.Serve(context.Background(), Turn{Model: "m", Req: req})
-	if rep.Status != 429 || rep.Header.Get("Retry-After") == "" || rep.Header.Get("anthropic-ratelimit-unified-status") != "rejected" {
-		t.Fatalf("%d %v", rep.Status, rep.Header)
-	}
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("FAIL_LIMIT")}}}
+		rep := b.Serve(context.Background(), Turn{Model: "m", Req: req})
+		if rep.Status != 429 || rep.Header.Get("Retry-After") == "" || rep.Header.Get("anthropic-ratelimit-unified-status") != "rejected" {
+			t.Fatalf("%d %v", rep.Status, rep.Header)
+		}
+	})
 }
 
 func TestConfigDirAndRoom(t *testing.T) {
-	b := newFake(t, 1)
-	dir := t.TempDir()
-	for i, d := range []string{dir, ""} {
-		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("conversation " + string(rune('a'+i)))}}}
-		rep := b.Serve(context.Background(), Turn{ConfigDir: d, Model: "m", Req: req})
-		body := readAll(t, rep)
-		if rep.Status != 200 || !strings.Contains(body, "dir="+d+" ") {
-			t.Fatalf("%d %s", rep.Status, body)
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 1, mode)
+		dir := t.TempDir()
+		for i, d := range []string{dir, ""} {
+			req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("conversation " + string(rune('a'+i)))}}}
+			rep := b.Serve(context.Background(), Turn{ConfigDir: d, Model: "m", Req: req})
+			body := readAll(t, rep)
+			if rep.Status != 200 || !strings.Contains(body, "dir="+d+" ") {
+				t.Fatalf("%d %s", rep.Status, body)
+			}
 		}
-	}
+	})
 }
 
 func TestNames(t *testing.T) {

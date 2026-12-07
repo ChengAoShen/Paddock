@@ -66,6 +66,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			errs = append(errs, fmt.Errorf("provider %s defined twice", p.ID()))
 			return
 		}
+		if l, ok := p.(interface{ SetLog(*slog.Logger) }); ok {
+			l.SetLog(log)
+		}
 		g.providers = append(g.providers, p)
 		g.byID[p.ID()] = p
 	}
@@ -93,6 +96,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			p, err := providers.NewCopilotProvider(pc)
 			add(p, err)
 		case "claude":
+			if pc.Mode == "" {
+				pc.Mode = cfg.ClaudeMode()
+			}
 			p, err := providers.NewClaudeProvider(pc)
 			add(p, err)
 		case "antigravity":
@@ -121,7 +127,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			}
 		}
 		if !configured["claude"] {
-			if p, err := providers.NewClaudeProvider(config.Provider{ID: "claude", Kind: "claude"}); err == nil {
+			if p, err := providers.NewClaudeProvider(config.Provider{ID: "claude", Kind: "claude", Mode: cfg.ClaudeMode()}); err == nil {
 				add(p, nil)
 			}
 		}

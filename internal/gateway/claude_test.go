@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -40,9 +41,22 @@ func claudeHome(t *testing.T, email string) string {
 
 func claudeGW(t *testing.T, homes ...string) (*httptest.Server, *Gateway) {
 	t.Helper()
+	return claudeGWMode(t, "", homes...)
+}
+
+// claudeGWMode is claudeGW with the bridge's mode configured; the
+// interactive mode's work folder goes in a home of the test's own.
+func claudeGWMode(t *testing.T, mode string, homes ...string) (*httptest.Server, *Gateway) {
+	t.Helper()
 	t.Setenv("FAKE_CLAUDE", "1") // the runs the bridge starts act as claude
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	f := false
 	cfg := &config.Config{Discover: &f, Providers: []config.Provider{{ID: "claude", Kind: "claude", Binary: os.Args[0], Homes: homes}}}
+	if mode != "" {
+		cfg.Claude = &config.Claude{Mode: mode}
+	}
 	g, errs := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	for _, e := range errs {
 		t.Fatal(e)
@@ -74,6 +88,23 @@ func TestClaudeBridgeChatToolRoundTrip(t *testing.T) {
 	}
 	if w := a.Windows["five_hour"]; w.UsedPercent != 25 || w.Kind != "5h" {
 		t.Fatalf("windows %+v", a.Windows)
+	}
+}
+
+// The interactive mode is the default; print mode is a config fallback.
+func TestClaudeBridgeModes(t *testing.T) {
+	for _, mode := range []string{"", "print"} {
+		gw, _ := claudeGWMode(t, mode, claudeHome(t, "a@example.com"))
+		code, body := post(t, gw.URL+"/v1/chat/completions", `{"model":"claude/claude-haiku-5-5","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+		tui := strings.Contains(body, "mode=tui")
+		if code != 200 || !strings.Contains(body, "turn=1") || tui != (mode == "" && runtime.GOOS != "windows") {
+			t.Fatalf("mode %q: %d %s", mode, code, body)
+		}
+	}
+	f := false
+	if _, errs := New(&config.Config{Discover: &f, Claude: &config.Claude{Mode: "tui"}, Providers: []config.Provider{{ID: "claude", Kind: "claude", Binary: os.Args[0], Homes: []string{claudeHome(t, "a@example.com")}}}},
+		slog.New(slog.NewTextHandler(io.Discard, nil))); len(errs) == 0 {
+		t.Fatal("an unknown mode was taken")
 	}
 }
 

@@ -55,6 +55,10 @@ func Main() {
 		fmt.Println(`{"type":"result","is_error":false,"result":"hi"}`)
 		os.Exit(0)
 	}
+	if !contains(args, "-p") {
+		interactive(args, mcpURL)
+		os.Exit(0)
+	}
 	emit(map[string]any{"type": "system", "subtype": "init", "model": model})
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 64<<20)

@@ -25,8 +25,13 @@
 //     which are handed to the caller (Turn.OnLimits).
 //
 // Each account is a CLAUDE_CONFIG_DIR ("" for Claude Code's default home).
-// magpie's interactive-mode (TUI) driving, which Anthropic counts as the
-// cheaper `cli` entrypoint, is not ported: runs here are print mode.
+//
+// By default a run is Claude Code's interactive mode, not -p (tui.go, as
+// magpie's default): Anthropic counts the interactive mode's `cli`
+// entrypoint at about half the plan allowance of -p's `sdk-cli`. The run
+// is driven in a terminal and speaks the same stream-json to the bridge,
+// so everything above holds for both. Options.Mode "print" keeps -p, and
+// a run whose interactive mode fails to start falls back to -p, logged.
 package claudebridge
 
 import (
@@ -71,8 +76,21 @@ type Options struct {
 	RoomWait time.Duration
 	// Env is added to every run's environment (tests, proxies).
 	Env []string
-	Log *slog.Logger
+	// Mode is how Claude Code runs: "interactive" (the default; its TUI
+	// driven in a terminal) or "print" (claude -p).
+	Mode string
+	Log  *slog.Logger
 }
+
+// Modes of Options.Mode.
+const (
+	ModeInteractive = "interactive"
+	ModePrint       = "print"
+)
+
+// tuiDownFor is how long an account whose interactive mode failed to start
+// runs -p before the interactive mode is tried again.
+var tuiDownFor = 10 * time.Minute
 
 // Bridge runs Claude Code processes for subscription requests.
 type Bridge struct {
@@ -83,6 +101,7 @@ type Bridge struct {
 	mu      sync.Mutex
 	runs    map[*run]bool
 	byToken map[string]*run
+	tuiDown map[string]time.Time // account -> until when it runs -p
 
 	srvOnce sync.Once
 	srvErr  error
@@ -107,7 +126,14 @@ func New(opt Options) *Bridge {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
-		runs: map[*run]bool{}, byToken: map[string]*run{}}
+		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]time.Time{}}
+}
+
+// SetLog sets the bridge's log; call it before the bridge serves.
+func (b *Bridge) SetLog(l *slog.Logger) {
+	if l != nil {
+		b.opt.Log = l
+	}
 }
 
 // Find locates the claude binary: $PADDOCK_CLAUDE_BIN, PATH, then where
@@ -218,8 +244,10 @@ type run struct {
 	tools     []map[string]any  // for tools/list
 	names     map[string]string // bridged name -> the agent's
 
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
+	proc   process
+	tui    bool          // the interactive mode, not -p
+	listed chan struct{} // closed once Claude Code has listed the tools
+	lonce  sync.Once
 	events chan event
 	dead   chan struct{}
 	stderr *tail
@@ -325,12 +353,13 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	}
 	said := replyText(msgs[last].Content)
 	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
+	img := hasImage(userBlocks(msgs[last+1:]))
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.runs {
 		r.mu.Lock()
 		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.Model && r.sysHash == sys &&
-			r.toolsHash == tools && said != "" && r.reply == said
+			r.toolsHash == tools && said != "" && r.reply == said && !(r.tui && img)
 		if ok {
 			r.state = stBusy
 			r.stopTimer()
@@ -432,7 +461,14 @@ func cleanEnv(base, extra []string, dir string) []string {
 			"ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
 			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
 			"CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
-			"CLAUDE_CODE_SSE_PORT", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT":
+			"CLAUDE_CODE_SSE_PORT", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT",
+			// what a Claude Code above marks its children with: a child
+			// session keeps no transcript (magpie's childEnv)
+			"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
+			"CLAUDE_CODE_EXECPATH", "CLAUDE_PID", "CLAUDE_EFFORT":
+			continue
+		}
+		if strings.HasPrefix(k, "CLAUDE_CODE_MESSAGING_") {
 			continue
 		}
 		out = append(out, e)
@@ -441,7 +477,11 @@ func cleanEnv(base, extra []string, dir string) []string {
 		out = append(out, "CLAUDE_CONFIG_DIR="+dir)
 	}
 	out = append(out, "DISABLE_AUTOUPDATER=1", "MCP_TOOL_TIMEOUT=86400000", "MCP_TIMEOUT=60000",
-		"MAX_MCP_OUTPUT_TOKENS=1000000", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1")
+		"MAX_MCP_OUTPUT_TOKENS=1000000", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1",
+		// wait on the agent's tool for as long as it takes: the interactive
+		// mode otherwise moves a call past 120s to the background and its
+		// model goes on without the result (magpie's claudeToolWaitVars)
+		"CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0")
 	if os.Geteuid() == 0 {
 		// Claude Code refuses --dangerously-skip-permissions as root unless
 		// told it is sandboxed (magpie's claudeCLI.asRoot)
@@ -490,7 +530,7 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	}
 	r := &run{b: b, dir: t.ConfigDir, model: t.Model, token: randomToken(), tmp: tmp,
 		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools),
-		names: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}),
+		names: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
 		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, started: time.Now(),
 		onLimits: t.OnLimits}
 	for _, tl := range t.Req.Tools {
@@ -522,48 +562,130 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	if e != "" {
 		args = append(args, "--effort", e)
 	}
-	cmd := exec.Command(bin, args...)
-	cmd.Dir = tmp
-	cmd.Env = cleanEnv(os.Environ(), b.opt.Env, t.ConfigDir)
-	cmd.Stderr = r.stderr
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		os.RemoveAll(tmp)
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		os.RemoveAll(tmp)
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		os.RemoveAll(tmp)
-		return nil, fmt.Errorf("start claude: %w", err)
-	}
-	ok = true
-	r.cmd, r.stdin = cmd, stdin
+	env := cleanEnv(os.Environ(), b.opt.Env, t.ConfigDir)
+	// the run takes MCP calls (tools/list) as soon as it starts
 	b.mu.Lock()
 	b.runs[r] = true
 	b.byToken[r.token] = r
 	b.mu.Unlock()
+	unregister := func() {
+		b.mu.Lock()
+		delete(b.runs, r)
+		delete(b.byToken, r.token)
+		b.mu.Unlock()
+	}
+	var p process
+	if why := b.printWhy(t); why == "" {
+		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, r.listed, r.stderr)
+		switch {
+		case err == nil:
+			p, r.tui = tp, true
+		case ctx.Err() != nil:
+			unregister()
+			os.RemoveAll(tmp)
+			return nil, ctx.Err()
+		default:
+			b.mu.Lock()
+			b.tuiDown[t.ConfigDir] = time.Now().Add(tuiDownFor)
+			b.mu.Unlock()
+			b.opt.Log.Warn("claude bridge: the interactive mode didn't start; running claude -p", "account", accountName(t.ConfigDir),
+				"for", tuiDownFor, "err", err)
+		}
+	} else if b.interactive() {
+		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
+	}
+	if p == nil {
+		pp, err := startPrint(bin, args, env, tmp, r.stderr)
+		if err != nil {
+			unregister()
+			os.RemoveAll(tmp)
+			return nil, err
+		}
+		p = pp
+	}
+	ok = true
+	r.proc = p
 	go func() {
-		r.read(stdout)
-		_ = cmd.Wait()
+		r.read(p.Stdout())
+		_ = p.Wait()
 		r.mu.Lock()
 		r.state = stDead
 		r.stopTimer()
 		r.mu.Unlock()
 		close(r.dead)
-		b.mu.Lock()
-		delete(b.runs, r)
-		delete(b.byToken, r.token)
-		b.mu.Unlock()
+		unregister()
 		os.RemoveAll(tmp)
 		release()
 	}()
-	b.opt.Log.Info("claude bridge: run started", "model", t.Model, "account", accountName(t.ConfigDir), "tools", len(r.tools))
+	mode := ModePrint
+	if r.tui {
+		mode = ModeInteractive
+	}
+	b.opt.Log.Info("claude bridge: run started", "model", t.Model, "account", accountName(t.ConfigDir), "tools", len(r.tools), "mode", mode)
 	return r, nil
 }
+
+func (b *Bridge) interactive() bool { return b.opt.Mode != ModePrint }
+
+// printWhy is why a new run for t is -p, "" when it is the interactive
+// mode's: print mode chosen, the account's interactive mode failing to
+// start a moment ago, or an image to send (the interactive mode would
+// paste it as a file, which isn't ported; magpie sends such a turn to -p
+// too when its paste isn't taken).
+func (b *Bridge) printWhy(t Turn) string {
+	if !b.interactive() {
+		return "print mode"
+	}
+	b.mu.Lock()
+	until := b.tuiDown[t.ConfigDir]
+	b.mu.Unlock()
+	if time.Now().Before(until) {
+		return "the interactive mode failed to start a moment ago"
+	}
+	if hasImage(firstPrompt(t.Req)) {
+		return "the conversation has images"
+	}
+	return ""
+}
+
+func hasImage(blocks []map[string]any) bool {
+	for _, b := range blocks {
+		if b["type"] != "text" {
+			return true
+		}
+	}
+	return false
+}
+
+// printProc is a claude -p process.
+type printProc struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout io.Reader
+}
+
+func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*printProc, error) {
+	cmd := exec.Command(bin, args...)
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start claude: %w", err)
+	}
+	return &printProc{cmd: cmd, stdin: stdin, stdout: stdout}, nil
+}
+
+func (p *printProc) Write(b []byte) (int, error) { return p.stdin.Write(b) }
+func (p *printProc) Close() error                { return p.stdin.Close() }
+func (p *printProc) Stdout() io.Reader           { return p.stdout }
+func (p *printProc) Wait() error                 { return p.cmd.Wait() }
+func (p *printProc) Kill()                       { _ = p.cmd.Process.Kill() }
 
 func accountName(dir string) string {
 	if dir == "" {
@@ -578,7 +700,7 @@ func (r *run) send(content []map[string]any) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.stdin.Write(append(line, '\n'))
+	_, err = r.proc.Write(append(line, '\n'))
 	return err
 }
 
@@ -587,8 +709,8 @@ func (r *run) kill() {
 	r.state = stDead
 	r.stopTimer()
 	r.mu.Unlock()
-	if r.cmd != nil && r.cmd.Process != nil {
-		_ = r.cmd.Process.Kill()
+	if r.proc != nil {
+		r.proc.Kill()
 	}
 }
 
@@ -1137,6 +1259,7 @@ func (b *Bridge) mcp(w http.ResponseWriter, req *http.Request) {
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
+		r.lonce.Do(func() { close(r.listed) })
 		tools := r.tools
 		if tools == nil {
 			tools = []map[string]any{}

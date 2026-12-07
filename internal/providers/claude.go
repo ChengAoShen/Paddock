@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,6 +48,11 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 			return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 		}
 	}
+	switch c.Mode {
+	case "", claudebridge.ModeInteractive, claudebridge.ModePrint:
+	default:
+		return nil, fmt.Errorf("provider %s: unknown claude mode %q (interactive or print)", c.ID, c.Mode)
+	}
 	usage, err := ClientFor(c.Proxy)
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
@@ -56,7 +62,7 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 		env = append(env, "HTTPS_PROXY="+c.Proxy, "HTTP_PROXY="+c.Proxy)
 	}
 	p := &ClaudeProvider{id: c.ID, dirs: map[string]string{}, infos: map[string]claudebridge.Info{},
-		bridge: claudebridge.New(claudebridge.Options{Binary: bin, MaxRuns: c.MaxRuns, Env: env}), usage: usage}
+		bridge: claudebridge.New(claudebridge.Options{Binary: bin, MaxRuns: c.MaxRuns, Env: env, Mode: c.Mode}), usage: usage}
 	p.client = &http.Client{Transport: claudeTransport{p}}
 	homes := c.Homes
 	if len(homes) == 0 {
@@ -96,6 +102,9 @@ func claudeDir(h string) string {
 	}
 	return h
 }
+
+// SetLog has the bridge log to l (which mode a run is in, a fallback).
+func (p *ClaudeProvider) SetLog(l *slog.Logger) { p.bridge.SetLog(l) }
 
 func (p *ClaudeProvider) ID() string                       { return p.id }
 func (p *ClaudeProvider) Kind() string                     { return "claude" }

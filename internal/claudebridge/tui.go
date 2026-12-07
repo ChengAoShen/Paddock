@@ -1,0 +1,888 @@
+package claudebridge
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Claude Code's interactive mode, driven as a person at a keyboard drives
+// it. Anthropic counts a request by its entrypoint: the interactive mode's
+// "cli", where -p's is "sdk-cli", which costs about twice as much of the
+// plan's allowance (anthropics/claude-code#97074). Ported from magpie's
+// claude-tui-helper (internal/claudetui, github.com/yetone/magpie, MIT),
+// cut down and run in-process: tuiProc stands where the -p process stands,
+// taking the same stream-json user lines on its input and telling the
+// same stream-json on its output, so a run goes on as a -p run does.
+//
+//   - Claude Code runs in a pseudo-terminal (term.go) with the -p run's
+//     model, tools, MCP server, settings, effort and system prompt, its
+//     permission prompts kept and only Paddock's MCP tools allowed
+//     (interactiveArgs), under a session id of the run's own.
+//   - It is ready once its prompt shows and it has listed the tools of the
+//     run's MCP server; the trust question (asked of Paddock's own work
+//     folder) and the first-run screens are answered as a person would.
+//   - Each user message is typed into the prompt in parts Claude Code takes
+//     as typed (bracketed pastes) and sent with Enter.
+//   - Replies stream from the tap (tap.go); the session's transcript
+//     (<config>/projects/*/<session>.jsonl) says when a message was taken,
+//     when a turn ended (turn_duration) and when it failed (a <synthetic>
+//     API error).
+
+// how long Claude Code may take to show its prompt, a pasted message to
+// show in it, and a sent one to reach its transcript
+var (
+	readyWait = 45 * time.Second
+	pasteWait = 10 * time.Second
+	sentWait  = 3 * time.Second
+)
+
+// process is a run's Claude Code: stream-json in (Write) and out (Stdout).
+type process interface {
+	io.WriteCloser
+	Stdout() io.Reader
+	Wait() error
+	Kill()
+}
+
+type tuiProc struct {
+	t        *term
+	sid      string
+	projects string
+	tap      *tap
+	listed   <-chan struct{}
+	errs     io.Writer
+
+	inR  *io.PipeReader
+	inW  *io.PipeWriter
+	outR *io.PipeReader
+	outW *io.PipeWriter
+
+	outMu  sync.Mutex
+	rowsMu sync.Mutex
+	rows   int
+	rowsCh chan struct{}
+	done   chan struct{}
+}
+
+func (p *tuiProc) Write(b []byte) (int, error) { return p.inW.Write(b) }
+func (p *tuiProc) Close() error                { return p.inW.Close() }
+func (p *tuiProc) Stdout() io.Reader           { return p.outR }
+func (p *tuiProc) Wait() error                 { <-p.done; return p.t.Exit() }
+func (p *tuiProc) Kill()                       { go p.t.stop() }
+
+// interactiveArgs are -p arguments made the interactive mode's (magpie's
+// interactiveArgs): without what only -p takes, permission prompts kept
+// and Paddock's MCP tools allowed, where -p skipped them all.
+func interactiveArgs(pargs []string, sid string) []string {
+	var out []string
+	for i := 0; i < len(pargs); i++ {
+		switch pargs[i] {
+		case "-p", "--print", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions",
+			"--no-session-persistence", "--replay-user-messages":
+			continue
+		case "--output-format", "--input-format", "--permission-mode":
+			i++
+			continue
+		}
+		out = append(out, pargs[i])
+	}
+	return append(out, "--permission-mode", "default", "--allowedTools", "mcp__paddock", "--no-chrome", "--session-id", sid)
+}
+
+// tuiEnv is env for a Claude Code in a terminal: without what a Claude
+// Code above marks its children with (a child session keeps no
+// transcript), in a terminal it can draw in, with extra (the tap's).
+func tuiEnv(env, extra []string) []string {
+	out := make([]string, 0, len(env)+len(extra)+1)
+	for _, e := range env {
+		k, _, _ := strings.Cut(e, "=")
+		switch {
+		case k == "TERM", k == "COLUMNS", k == "LINES", k == "BUN_OPTIONS", k == tapEnv:
+			continue
+		}
+		out = append(out, e)
+	}
+	return append(append(out, extra...), "TERM=xterm-256color")
+}
+
+func newSessionID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// configHome is the folder Claude Code keeps its state in for dir.
+func configHome(dir string) string {
+	if dir != "" {
+		return dir
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude")
+}
+
+// workDir is the folder interactive runs work in: one of Paddock's own,
+// the same for every run, so Claude Code asks to trust it once per account
+// and keeps one entry for it (magpie's claudeWorkDir, #4830).
+func workDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "paddock", "claude-work")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// startTUI starts Claude Code's interactive mode with the -p run's
+// arguments, and returns once it is ready for a message. It never becomes
+// a -p run itself: an error is the caller's to fall back on.
+func startTUI(ctx context.Context, bin string, pargs, env []string, configDir string, listed <-chan struct{}, errs io.Writer) (*tuiProc, error) {
+	dir, err := workDir()
+	if err != nil {
+		return nil, err
+	}
+	tp, tenv := newTap()
+	if tp == nil {
+		return nil, errors.New("the tap that streams Claude Code's replies could not be written")
+	}
+	p := &tuiProc{sid: newSessionID(), projects: filepath.Join(configHome(configDir), "projects"), tap: tp, listed: listed,
+		errs: errs, rowsCh: make(chan struct{}, 1), done: make(chan struct{})}
+	tp.out = p
+	t, err := startTerm(bin, interactiveArgs(pargs, p.sid), tuiEnv(env, tenv), dir)
+	if err != nil {
+		tp.drop()
+		return nil, fmt.Errorf("Claude Code's interactive mode could not start: %w", err)
+	}
+	p.t = t
+	if err := p.ready(ctx); err != nil {
+		t.stop()
+		tp.drop()
+		p.dropSession()
+		return nil, err
+	}
+	tp.read()
+	if !tp.on {
+		t.stop()
+		tp.drop()
+		p.dropSession()
+		return nil, errors.New("Claude Code didn't load the tap that streams its replies (not a Bun build with FetchSession)")
+	}
+	p.inR, p.inW = io.Pipe()
+	p.outR, p.outW = io.Pipe()
+	go p.take()
+	go func() {
+		p.tail()
+		tp.drop()
+		p.dropSession()
+		p.outW.Close()
+		close(p.done)
+	}()
+	return p, nil
+}
+
+// dropSession removes what Claude Code kept of the run's session: Paddock
+// never resumes one, as a -p run kept none (--no-session-persistence).
+// The work folder is Paddock's alone, so a session in its project folder
+// a day old was left by a Paddock that ended without removing it.
+func (p *tuiProc) dropSession() {
+	m, _ := filepath.Glob(filepath.Join(p.projects, "*", p.sid+"*"))
+	for _, f := range m {
+		_ = os.RemoveAll(f)
+	}
+	if len(m) == 0 {
+		return
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(m[0]), "*.jsonl"))
+	for _, f := range left {
+		if fi, err := os.Stat(f); err == nil && time.Since(fi.ModTime()) > 24*time.Hour {
+			_ = os.Remove(f)
+		}
+	}
+}
+
+func (p *tuiProc) emit(v any) {
+	b, _ := json.Marshal(v)
+	p.outMu.Lock()
+	defer p.outMu.Unlock()
+	_, _ = p.outW.Write(append(b, '\n'))
+}
+
+func (p *tuiProc) fail(why string) {
+	fmt.Fprintf(p.errs, "%s\n", why)
+	p.emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": why})
+}
+
+// ---- getting to the prompt ----
+
+var (
+	trustNo   = regexp.MustCompile(`❯\s*(?:\d\.\s*)?No,\s*exit`)
+	trustYes  = regexp.MustCompile(`❯\s*(?:\d\.\s*)?Yes,\s*I trust`)
+	noRow     = regexp.MustCompile(`No,\s*exit`)
+	trustRow  = regexp.MustCompile(`Yes,\s*I trust`)
+	signIn    = regexp.MustCompile(`Select login method|Log in with your Claude account|claude\.ai/oauth/authorize`)
+	firstRun  = regexp.MustCompile(`Security notes:.*Press Enter to continue`)
+	termSetup = regexp.MustCompile(`terminal setup\?.*Esc to skip`)
+	promptRow = regexp.MustCompile(`^\s*─{20,}\s*$`)
+)
+
+const (
+	trustAsk  = "trust this folder"
+	chromeAsk = "keep browser tools off"
+	themeAsk  = "Choose the text style"
+	// the most a dialog draws under its option rows, and under its heading
+	dialogFoot  = 160
+	dialogBody  = 1500
+	trustSettle = 300 * time.Millisecond
+)
+
+// tailAfter is how many characters of words follow byte offset end.
+func tailAfter(words string, end int) int { return utf8.RuneCountInString(words[end:]) }
+
+// optionDialog is whether words end on a question whose option rows have
+// only its footer under them and its words ask near (magpie's
+// tuidrive.Dialog.Options): the same words further up are history.
+func optionDialog(words, ask string, rows ...*regexp.Regexp) bool {
+	start, end := len(words), -1
+	for _, re := range rows {
+		m := re.FindAllStringIndex(words, -1)
+		if len(m) == 0 {
+			return false
+		}
+		start, end = min(start, m[len(m)-1][0]), max(end, m[len(m)-1][1])
+	}
+	if tailAfter(words, end) > dialogFoot {
+		return false
+	}
+	h := strings.LastIndex(words, ask)
+	return h >= 0 && (h >= start || tailAfter(words[:start], h) <= dialogBody)
+}
+
+func headingDialog(words, ask string) bool {
+	h := strings.LastIndex(words, ask)
+	return h >= 0 && tailAfter(words, h+len(ask)) <= dialogBody
+}
+
+func lastMatchNear(re *regexp.Regexp, words string, n int) bool {
+	m := re.FindAllStringIndex(words, -1)
+	return len(m) > 0 && tailAfter(words, m[len(m)-1][1]) <= n
+}
+
+func lastAt(re *regexp.Regexp, p string) int {
+	m := re.FindAllStringIndex(p, -1)
+	if len(m) == 0 {
+		return -1
+	}
+	return m[len(m)-1][0]
+}
+
+// prompt is the prompt as the screen shows it: the rows between the
+// screen's last two rules, words one space apart.
+func (p *tuiProc) prompt() string {
+	rows := strings.Split(p.t.Now(), "\n")
+	end := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if !promptRow.MatchString(rows[i]) {
+			continue
+		}
+		if end < 0 {
+			end = i
+			continue
+		}
+		return strings.Join(strings.Fields(strings.Join(rows[i+1:end], " ")), " ")
+	}
+	return ""
+}
+
+func (p *tuiProc) toolsListed() bool {
+	if p.listed == nil {
+		return true
+	}
+	select {
+	case <-p.listed:
+		return true
+	default:
+		return false
+	}
+}
+
+// ready waits for Claude Code's prompt and for it to have listed the
+// run's tools (magpie's ready): a message sent before is answered without
+// them. The trust question is about Paddock's own work folder and is
+// answered yes; the first-run screens are gone through as a person would.
+func (p *tuiProc) ready(ctx context.Context) error {
+	deadline := time.After(readyWait)
+	var yesAt, downAt time.Time
+	shownAt := map[string]time.Time{}
+	pressed := map[string]int{}
+	answered := 0
+	prompted := false
+	onboard := func(screen, key string) error {
+		if shownAt[screen].IsZero() {
+			shownAt[screen] = time.Now()
+		}
+		if time.Since(shownAt[screen]) < trustSettle {
+			return nil
+		}
+		if pressed[screen] >= 3 {
+			return fmt.Errorf("Claude Code's interactive mode stays on its first-run screens; run Claude Code once in a terminal and go through them: %s", p.t.LastScreen())
+		}
+		pressed[screen]++
+		delete(shownAt, screen)
+		p.t.ClearScreen()
+		return p.t.keys(key)
+	}
+	for {
+		seen := p.t.Seen()
+		words := strings.Join(strings.Fields(seen), " ")
+		atPrompt := strings.HasPrefix(p.prompt(), "❯")
+		switch {
+		case atPrompt:
+		case signIn.MatchString(seen) && lastMatchNear(signIn, words, dialogBody):
+			return fmt.Errorf("Claude Code's interactive mode asks to sign in: %s", p.t.LastScreen())
+		case lastMatchNear(firstRun, words, dialogFoot):
+			if err := onboard("notes", "\r"); err != nil {
+				return err
+			}
+		case lastMatchNear(termSetup, words, dialogFoot):
+			if err := onboard("terminal", "\x1b"); err != nil {
+				return err
+			}
+		case optionDialog(words, trustAsk, noRow, trustRow) && answered < 3:
+			// the choice is the last drawn after ❯, "No, exit" at first: Enter
+			// goes only to a Yes drawn trustSettle ago and not drawn over
+			no, yes := lastAt(trustNo, seen), lastAt(trustYes, seen)
+			switch {
+			case yes > no:
+				if yesAt.IsZero() {
+					yesAt = time.Now()
+				}
+				if time.Since(yesAt) >= trustSettle {
+					answered++
+					yesAt = time.Time{}
+					p.t.ClearScreen()
+					_ = p.t.keys("\r")
+				}
+			case no >= 0:
+				yesAt = time.Time{}
+				if time.Since(downAt) >= time.Second {
+					downAt = time.Now()
+					_ = p.t.keys("\x1b[B")
+				}
+			}
+		case headingDialog(words, chromeAsk):
+			if err := onboard("chrome", "\x1b"); err != nil {
+				return err
+			}
+		case headingDialog(words, themeAsk):
+			if err := onboard("theme", "\r"); err != nil {
+				return err
+			}
+		case strings.Contains(seen, "❯ ") && !strings.Contains(words, "No, exit"):
+			atPrompt = true
+		}
+		if atPrompt {
+			if p.toolsListed() {
+				// a moment for its input to be listened to
+				time.Sleep(300 * time.Millisecond)
+				return nil
+			}
+			prompted = true
+		}
+		select {
+		case <-p.t.Changed():
+		case <-time.After(200 * time.Millisecond):
+		case <-p.t.Exited():
+			return fmt.Errorf("Claude Code's interactive mode ended as it started (%v): %s", p.t.Exit(), p.t.LastScreen())
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline:
+			if prompted {
+				return fmt.Errorf("Claude Code showed its prompt but hadn't listed Paddock's tools in %s", readyWait)
+			}
+			return fmt.Errorf("Claude Code showed no prompt in %s: %s", readyWait, p.t.LastScreen())
+		}
+	}
+}
+
+// ---- typing a message ----
+
+// take types each user message the bridge sends, in order.
+func (p *tuiProc) take() {
+	sc := bufio.NewScanner(p.inR)
+	sc.Buffer(make([]byte, 64<<10), 256<<20)
+	for sc.Scan() {
+		var m struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(sc.Bytes(), &m) != nil || m.Type != "user" {
+			continue
+		}
+		var parts []string
+		for _, c := range m.Message.Content {
+			switch c.Type {
+			case "text":
+				parts = append(parts, c.Text)
+			default:
+				// images go to -p runs (Bridge.wantsPrint)
+				p.fail("a " + c.Type + " block can't be typed into Claude Code's interactive mode")
+				p.t.stop()
+				return
+			}
+		}
+		if err := p.send(strings.Join(parts, "\n\n")); err != nil {
+			p.fail(err.Error())
+			p.t.stop()
+			return
+		}
+	}
+}
+
+// send types text into the prompt and presses Enter, again while the
+// message hasn't reached the transcript: an Enter that lands while the
+// paste is still being taken in is part of it (magpie's send).
+func (p *tuiProc) send(text string) error {
+	p.rowsMu.Lock()
+	before := p.rows
+	p.rowsMu.Unlock()
+	text = pasteable(text)
+	if strings.TrimSpace(text) == "" {
+		text = "."
+	}
+	if err := p.typeText(text); err != nil {
+		return err
+	}
+	time.Sleep(150 * time.Millisecond)
+	for try := 0; try < 4; try++ {
+		if err := p.t.keys("\r"); err != nil {
+			return err
+		}
+		by := time.After(sentWait)
+	wait:
+		for {
+			p.rowsMu.Lock()
+			sent := p.rows > before
+			p.rowsMu.Unlock()
+			if sent {
+				return nil
+			}
+			select {
+			case <-p.rowsCh:
+			case <-by:
+				break wait
+			case <-p.t.Exited():
+				return fmt.Errorf("Claude Code ended (%v): %s", p.t.Exit(), p.t.LastScreen())
+			}
+		}
+	}
+	return fmt.Errorf("Claude Code did not take the message: %s", p.t.LastScreen())
+}
+
+// pasteable is text a paste can carry (magpie's pasteable and pasteClean):
+// no control characters or bidi marks, lines ended by \n, and not opening
+// with what the prompt takes as a command (/), a shell line (!), a memory
+// (#) or a background task (&).
+func pasteable(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\r', r == 0x2028, r == 0x2029:
+			return '\n'
+		case r == '\n', r == '\t':
+			return r
+		case r < 0x20, 0x7f <= r && r <= 0x9f, r == 0x061c, r == 0x200e, r == 0x200f,
+			0x202a <= r && r <= 0x202e, 0x2066 <= r && r <= 0x2069:
+			return -1
+		}
+		return r
+	}, text)
+	if t := strings.TrimLeft(text, " \t\n"); t != "" && strings.ContainsRune("/!#&", rune(t[0])) {
+		text = "\n" + t
+	}
+	return text
+}
+
+// A paste Claude Code takes as typed words: at most partUnits UTF-16 units
+// (a tab four) and partBreaks line breaks, partBytes with its marks. A
+// longer paste is held as "[Pasted text #n]" and sent to the model as
+// pasted material, not the user's words (magpie's parts, FremontDango).
+const (
+	partUnits  = 780
+	partBreaks = 2
+	partBytes  = 1000
+)
+
+// typedHead and typedTail bound how much of a message is typed at its
+// start and end; past them the middle goes as one paste, as typing costs
+// the square of the size (magpie's typedSplit).
+var (
+	typedHead      = 64 << 10
+	typedTail      = 192 << 10
+	typedHeadParts = 500
+	typedTailParts = 1500
+)
+
+var imageEnd = regexp.MustCompile(`(?i)\.(?:png|jpe?g|gif|webp)["']?(?:[ \t\n]|$)`)
+
+// parts is text cut into pastes Claude Code takes as typed: cut after a
+// line break, else a space, else between characters, never leaving a line
+// that ends naming an image file (Claude Code tries such a line as one).
+func parts(text string) []string {
+	cuts := map[int]bool{}
+	for _, m := range imageEnd.FindAllStringIndex(text, -1) {
+		cuts[m[0]+1] = true
+	}
+	var out []string
+	for start := 0; start < len(text); {
+		units, size, breaks := 0, 0, 0
+		line, space := -1, -1
+		end := len(text)
+		for i := start; i < len(text); {
+			if i > start && cuts[i] {
+				end = i
+				break
+			}
+			r, n := utf8.DecodeRuneInString(text[i:])
+			u := 1
+			if r >= 0x10000 {
+				u = 2
+			}
+			if r == '\t' {
+				u = 4
+			}
+			if r == '\n' && breaks == partBreaks {
+				end = i
+				break
+			}
+			if units+u > partUnits || size+n > partBytes {
+				switch {
+				case line > start:
+					end = line
+				case space > start:
+					end = space
+				default:
+					end = charEnd(text, start, i)
+				}
+				break
+			}
+			units, size = units+u, size+n
+			i += n
+			switch r {
+			case '\n':
+				breaks++
+				line = i
+			case ' ', '\t':
+				space = i
+			}
+		}
+		out = append(out, text[start:end])
+		start = end
+	}
+	return out
+}
+
+// charEnd steps a cut back past marks that join what follows to what
+// comes before, so a character drawn as one isn't cut in two.
+func charEnd(text string, start, i int) int {
+	for end := i; end > start; {
+		r, _ := utf8.DecodeRuneInString(text[end:])
+		pr, n := utf8.DecodeLastRuneInString(text[:end])
+		if !unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) && !unicode.In(pr, unicode.Cf) {
+			return end
+		}
+		end -= n
+	}
+	return i
+}
+
+func typedSplit(ps []string) (head []string, middle string, tail []string) {
+	h, n := 0, 0
+	for h < len(ps) && h < typedHeadParts && n+len(ps[h]) <= typedHead {
+		n += len(ps[h])
+		h++
+	}
+	t, n := len(ps), 0
+	for t > h && len(ps)-t < typedTailParts && n+len(ps[t-1]) <= typedTail {
+		t--
+		n += len(ps[t])
+	}
+	if t == h {
+		return ps, "", nil
+	}
+	return ps[:h], strings.Join(ps[h:t], ""), ps[t:]
+}
+
+// typeText types text as parts, each a bracketed paste, a huge middle as
+// one paste, and waits for the prompt to show the end of each.
+func (p *tuiProc) typeText(text string) error {
+	head, middle, tail := typedSplit(parts(text))
+	after := 0
+	write := func(ps []string) error {
+		for i, s := range ps {
+			if i == len(ps)-1 {
+				p.t.ClearScreen()
+			}
+			if err := p.t.keys("\x1b[200~" + s + "\x1b[201~"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := write(head); err != nil {
+		return err
+	}
+	if middle == "" {
+		_, err := p.shown(text, after, typedWait(len(text)))
+		return err
+	}
+	p.t.ClearScreen()
+	if err := p.t.keys("\x1b[200~" + middle + "\x1b[201~"); err != nil {
+		return err
+	}
+	after, err := p.shown(middle, after, typedWait(len(strings.Join(head, "")))+time.Duration(len(middle)/(64<<10))*time.Second)
+	if err != nil {
+		return err
+	}
+	if err := write(tail); err != nil {
+		return err
+	}
+	rest := strings.Join(tail, "")
+	_, err = p.shown(rest, after, typedWait(len(rest)))
+	return err
+}
+
+func typedWait(n int) time.Duration { return pasteWait + time.Duration(n/(16<<10))*time.Second }
+
+var (
+	textShown = regexp.MustCompile(`\[Pasted text #(\d+)`)
+	textLast  = regexp.MustCompile(`\[Pasted text #(\d+) \+\d+ lines\]$`)
+)
+
+// shown waits, up to wait, for the prompt to show pasted text: its last
+// words, or "[Pasted text #n" numbered past after. It goes on when it
+// still doesn't, as magpie's does.
+func (p *tuiProc) shown(text string, after int, wait time.Duration) (int, error) {
+	tail := strings.TrimSpace(text)
+	if i := strings.LastIndexByte(tail, '\n'); i >= 0 {
+		tail = strings.TrimSpace(tail[i+1:])
+	}
+	if r := []rune(tail); len(r) > 16 {
+		tail = string(r[len(r)-16:])
+	}
+	words := strings.Join(strings.Fields(tail), " ")
+	by := time.After(wait)
+	for {
+		plain := p.t.Plain()
+		for _, m := range textShown.FindAllStringSubmatch(plain, -1) {
+			if n, _ := strconv.Atoi(m[1]); n > after {
+				return n, nil
+			}
+		}
+		if words == "" || strings.Contains(strings.Join(strings.Fields(plain), " "), words) {
+			return after, nil
+		}
+		on := p.prompt()
+		if m := textLast.FindStringSubmatch(on); m != nil {
+			if n, _ := strconv.Atoi(m[1]); n > after {
+				return n, nil
+			}
+		}
+		if strings.HasSuffix(on, words) {
+			return after, nil
+		}
+		select {
+		case <-p.t.Changed():
+		case <-time.After(100 * time.Millisecond):
+		case <-by:
+			return after, nil
+		case <-p.t.Exited():
+			return 0, fmt.Errorf("Claude Code ended (%v): %s", p.t.Exit(), p.t.LastScreen())
+		}
+	}
+}
+
+// ---- reading the answers ----
+
+func (p *tuiProc) transcript() string {
+	m, _ := filepath.Glob(filepath.Join(p.projects, "*", p.sid+".jsonl"))
+	if len(m) == 0 {
+		return ""
+	}
+	return m[0]
+}
+
+// tail reads the session's transcript as Claude Code writes it, and the
+// tap meanwhile, and tells the bridge what they say, until Claude Code
+// ends.
+func (p *tuiProc) tail() {
+	var f *os.File
+	defer func() {
+		if f != nil {
+			f.Close()
+		}
+	}()
+	var rd *bufio.Reader
+	var part []byte
+	failed := false
+	for {
+		if f == nil {
+			if path := p.transcript(); path != "" {
+				if f, _ = os.Open(path); f != nil {
+					rd = bufio.NewReaderSize(f, 1<<20)
+				}
+			}
+		}
+		for rd != nil {
+			line, err := rd.ReadBytes('\n')
+			part = append(part, line...)
+			if err != nil {
+				break
+			}
+			failed = p.row(part, failed)
+			part = nil
+		}
+		p.tap.read()
+		wait := 50 * time.Millisecond
+		if p.tap.going(false) {
+			wait = tapPoll
+		}
+		select {
+		case <-p.t.Exited():
+			// what it wrote last
+			for rd != nil {
+				line, err := rd.ReadBytes('\n')
+				part = append(part, line...)
+				if err != nil {
+					break
+				}
+				failed = p.row(part, failed)
+				part = nil
+			}
+			p.tap.settle()
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// row tells what a transcript row says (magpie's translator): a message
+// typed in reached it; an API error (a <synthetic> message) is the turn's
+// error result, with its allowance; turn_duration ends the turn.
+func (p *tuiProc) row(b []byte, failed bool) bool {
+	var r struct {
+		Type        string          `json:"type"`
+		Subtype     string          `json:"subtype"`
+		IsSidechain bool            `json:"isSidechain"`
+		IsMeta      bool            `json:"isMeta"`
+		IsAPIError  bool            `json:"isApiErrorMessage"`
+		Message     json.RawMessage `json:"message"`
+		APIParams   struct {
+			RateLimitInfo json.RawMessage `json:"rate_limit_info"`
+		} `json:"apiErrorParams"`
+	}
+	if json.Unmarshal(b, &r) != nil || r.IsSidechain {
+		return failed
+	}
+	switch r.Type {
+	case "user":
+		if !r.IsMeta && isPrompt(r.Message) {
+			p.rowsMu.Lock()
+			p.rows++
+			p.rowsMu.Unlock()
+			select {
+			case p.rowsCh <- struct{}{}:
+			default:
+			}
+			return false
+		}
+	case "assistant":
+		var m struct {
+			ID      string `json:"id"`
+			Model   string `json:"model"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		_ = json.Unmarshal(r.Message, &m)
+		if m.Model != "<synthetic>" {
+			if m.ID != "" && !p.tap.before(m.ID) {
+				fmt.Fprintf(p.errs, "a reply (%s) wasn't streamed by the tap\n", m.ID)
+			}
+			return failed
+		}
+		if !r.IsAPIError {
+			return failed
+		}
+		var text strings.Builder
+		for _, c := range m.Content {
+			if c.Type == "text" {
+				text.WriteString(c.Text)
+			}
+		}
+		p.tap.settle()
+		if len(r.APIParams.RateLimitInfo) > 0 && string(r.APIParams.RateLimitInfo) != "null" {
+			p.emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": r.APIParams.RateLimitInfo})
+		}
+		p.emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": text.String()})
+		return true
+	case "system":
+		if r.Subtype == "turn_duration" {
+			p.tap.settle()
+			if !failed {
+				p.emit(map[string]any{"type": "result", "subtype": "success", "is_error": false})
+			}
+			return false
+		}
+	}
+	return failed
+}
+
+// isPrompt says whether a user row is a message typed in, not a tool's
+// result.
+func isPrompt(raw json.RawMessage) bool {
+	var m struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(raw, &m) != nil || len(m.Content) == 0 {
+		return false
+	}
+	if m.Content[0] == '"' {
+		return true
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(m.Content, &blocks) != nil {
+		return false
+	}
+	for _, b := range blocks {
+		if b.Type == "tool_result" {
+			return false
+		}
+	}
+	return len(blocks) > 0
+}

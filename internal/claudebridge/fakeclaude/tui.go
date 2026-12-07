@@ -1,0 +1,218 @@
+package fakeclaude
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// The fake's interactive mode, enough of Claude Code's TUI for the bridge's
+// driver (as magpie's claudetui tests fake it): it draws a prompt between
+// two rules, takes bracketed pastes and typed keys, sends the prompt on
+// Enter, writes each turn to the session's transcript
+// (<config>/projects/work/<session>.jsonl) and streams each reply to the
+// tap file the preloaded tap.js names, as the real tap writes it. It lists
+// the bridge's MCP tools as it starts and calls them for "use tool".
+//
+// FAKE_TUI_FAIL=1 ends it at once; FAKE_NO_TAP=1 loads no tap; FAKE_TRUST=1
+// asks to trust the folder first (No chosen; Down then Enter says yes).
+
+type tuiFake struct {
+	sid     string
+	mcpURL  string
+	tap     *os.File
+	streams int
+	rows    string // the transcript
+	turn    int
+}
+
+func interactive(args []string, mcpURL string) {
+	if os.Getenv("FAKE_TUI_FAIL") == "1" {
+		fmt.Print("something went wrong\r\n")
+		os.Exit(3)
+	}
+	f := &tuiFake{mcpURL: mcpURL}
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == "--session-id" {
+			f.sid = args[i+1]
+		}
+	}
+	home := os.Getenv("CLAUDE_CONFIG_DIR")
+	if home == "" {
+		h, _ := os.UserHomeDir()
+		home = filepath.Join(h, ".claude")
+	}
+	dir := filepath.Join(home, "projects", "work")
+	_ = os.MkdirAll(dir, 0o700)
+	f.rows = filepath.Join(dir, f.sid+".jsonl")
+	_ = os.WriteFile(filepath.Join(dir, f.sid+".args"), []byte(strings.Join(args, "\n")), 0o600)
+	if _, js, ok := strings.Cut(os.Getenv("BUN_OPTIONS"), "--preload "); ok && os.Getenv("FAKE_NO_TAP") != "1" {
+		if _, err := os.Stat(strings.Fields(js)[0]); err == nil {
+			f.tap, _ = os.OpenFile(os.Getenv("PADDOCK_CLAUDE_TAP"), os.O_APPEND|os.O_WRONLY, 0)
+		}
+	}
+	if f.tap != nil {
+		f.tap.WriteString(`{"tap":"on"}` + "\n")
+	}
+	raw()
+	r := bufio.NewReader(os.Stdin)
+	if os.Getenv("FAKE_TRUST") == "1" {
+		trust(r)
+	}
+	// Claude Code connects its MCP servers beside its prompt
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		rpc(mcpURL, 1, "initialize", map[string]any{"protocolVersion": "2025-06-18"})
+		rpc(mcpURL, 2, "tools/list", map[string]any{})
+	}()
+	rule := strings.Repeat("─", 80)
+	prompt := func(typed string) { fmt.Print("\x1b[2J\x1b[H" + rule + "\r\n❯ " + typed + "\r\n" + rule + "\r\n") }
+	prompt("")
+	var typed, paste strings.Builder
+	pasting := false
+	for {
+		c, err := r.ReadByte()
+		if err != nil {
+			return
+		}
+		switch {
+		case c == 0x1b:
+			seq := make([]byte, 5)
+			if _, err := io.ReadFull(r, seq); err != nil {
+				return
+			}
+			pasting = string(seq) == "[200~"
+			if pasting {
+				paste.Reset()
+				continue
+			}
+			typed.WriteString(paste.String())
+			prompt(typed.String())
+		case pasting:
+			paste.WriteByte(c)
+		case c == '\r':
+			line := typed.String()
+			typed.Reset()
+			f.answer(line)
+			prompt("")
+		default:
+			typed.WriteByte(c)
+			prompt(typed.String())
+		}
+	}
+}
+
+// trust asks whether to trust the folder as Claude Code does: "No, exit"
+// chosen until Down moves the choice.
+func trust(r *bufio.Reader) {
+	yes := false
+	draw := func() {
+		mark := map[bool]string{true: "❯", false: " "}
+		fmt.Printf("\x1b[2J\x1b[HQuick safety check: Is this a project you created or one you trust?\r\n\r\n %s 1. No, exit\r\n %s 2. Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\r\n", mark[!yes], mark[yes])
+	}
+	draw()
+	for {
+		c, err := r.ReadByte()
+		if err != nil {
+			os.Exit(0)
+		}
+		if c == 0x1b {
+			seq := make([]byte, 2)
+			if _, err := io.ReadFull(r, seq); err != nil {
+				os.Exit(0)
+			}
+			yes = seq[1] == 'B'
+			draw()
+			continue
+		}
+		if c == '\r' {
+			if !yes {
+				os.Exit(1)
+			}
+			return
+		}
+	}
+}
+
+func (f *tuiFake) row(v any) {
+	b, _ := json.Marshal(v)
+	w, _ := os.OpenFile(f.rows, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	w.Write(append(b, '\n'))
+	w.Close()
+}
+
+// stream writes one reply to the tap as tap.js does, with the account's
+// windows as its headers, and its rows to the transcript after.
+func (f *tuiFake) stream(id string, texts []string, tc *toolCall, stop string) {
+	f.streams++
+	s := f.streams
+	put := func(v any) {
+		b, _ := json.Marshal(v)
+		f.tap.Write(append(b, '\n'))
+	}
+	put(map[string]any{"s": s, "open": true, "h": map[string]string{
+		"anthropic-ratelimit-unified-status": "allowed", "anthropic-ratelimit-unified-reset": "4102444800",
+		"anthropic-ratelimit-unified-5h-utilization": "0.25", "anthropic-ratelimit-unified-5h-reset": "4102444800",
+		"anthropic-ratelimit-unified-7d-utilization": "0.5", "anthropic-ratelimit-unified-7d-reset": "4102444800"}})
+	ev := func(e map[string]any) { put(map[string]any{"s": s, "e": e}) }
+	ev(map[string]any{"type": "message_start", "message": map[string]any{"id": id, "type": "message", "role": "assistant", "model": "fake",
+		"content": []any{}, "usage": map[string]any{"input_tokens": 10, "output_tokens": 1}}})
+	idx := 0
+	var content []any
+	if len(texts) > 0 {
+		ev(map[string]any{"type": "content_block_start", "index": idx, "content_block": map[string]any{"type": "text", "text": ""}})
+		for _, t := range texts {
+			ev(map[string]any{"type": "content_block_delta", "index": idx, "delta": map[string]any{"type": "text_delta", "text": t}})
+		}
+		ev(map[string]any{"type": "content_block_stop", "index": idx})
+		content = append(content, map[string]any{"type": "text", "text": strings.Join(texts, "")})
+		idx++
+	}
+	if tc != nil {
+		ev(map[string]any{"type": "content_block_start", "index": idx, "content_block": map[string]any{"type": "tool_use", "id": tc.id, "name": tc.name, "input": map[string]any{}}})
+		ev(map[string]any{"type": "content_block_delta", "index": idx, "delta": map[string]any{"type": "input_json_delta", "partial_json": tc.input}})
+		ev(map[string]any{"type": "content_block_stop", "index": idx})
+		content = append(content, map[string]any{"type": "tool_use", "id": tc.id, "name": tc.name, "input": json.RawMessage(tc.input)})
+	}
+	ev(map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop}, "usage": map[string]any{"output_tokens": 5}})
+	ev(map[string]any{"type": "message_stop"})
+	put(map[string]any{"s": s, "end": "done"})
+	for _, c := range content {
+		f.row(map[string]any{"type": "assistant", "message": map[string]any{"id": id, "model": "fake", "role": "assistant", "content": []any{c}}})
+	}
+}
+
+// answer takes a message sent from the prompt, as -p's fake answers one.
+func (f *tuiFake) answer(t string) {
+	f.turn++
+	n := f.turn
+	f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": t}})
+	if f.tap == nil {
+		return
+	}
+	switch {
+	case strings.Contains(t, "FAIL_LIMIT"):
+		f.row(map[string]any{"type": "assistant", "isApiErrorMessage": true,
+			"apiErrorParams": map[string]any{"rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}},
+			"message": map[string]any{"id": "x", "model": "<synthetic>", "role": "assistant",
+				"content": []any{map[string]any{"type": "text", "text": "You've hit your session limit"}}}})
+	case strings.Contains(t, "use tool"):
+		f.stream(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{"toolu_fake1", "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
+		res := callTool(f.mcpURL, "echo", `{"text":"ping"}`)
+		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_fake1", "content": res}}}})
+		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
+	default:
+		short := t
+		if len(short) > 40 {
+			short = short[len(short)-40:]
+		}
+		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui", n, os.Getenv("CLAUDE_CONFIG_DIR"), short)}, nil, "end_turn")
+	}
+	f.row(map[string]any{"type": "system", "subtype": "turn_duration", "durationMs": 5})
+}

@@ -41,6 +41,26 @@ type Config struct {
 	Mask *Mask `json:"mask,omitempty"`
 	// Warmup starts subscriptions' rolling windows at chosen times.
 	Warmup *Warmup `json:"warmup,omitempty"`
+	// Claude configures the Claude subscription bridge.
+	Claude *Claude `json:"claude,omitempty"`
+}
+
+// Claude configures how the Claude subscription bridge runs Claude Code.
+type Claude struct {
+	// Mode is "interactive" (the default: Claude Code's TUI driven in a
+	// terminal, which Anthropic counts at about half the plan allowance of
+	// -p) or "print" (claude -p). An account whose interactive mode fails
+	// to start falls back to print mode for a while, logged.
+	Mode string `json:"mode,omitempty"`
+}
+
+// ClaudeMode is the configured mode of the Claude bridge, "" for the
+// default (interactive).
+func (c *Config) ClaudeMode() string {
+	if c.Claude == nil {
+		return ""
+	}
+	return c.Claude.Mode
 }
 
 // Warmup sends each subscription account one tiny request at the given
@@ -95,6 +115,9 @@ type Provider struct {
 	// MaxRuns bounds how many agent processes the subscription runs at once
 	// (claude; default 8).
 	MaxRuns int `json:"max_runs,omitempty"`
+	// Mode is how a claude provider runs Claude Code: "interactive" or
+	// "print"; empty takes the top-level "claude": {"mode"}.
+	Mode string `json:"mode,omitempty"`
 	// Project is the Google Cloud project for a gemini-cli sign-in that
 	// needs one (Code Assist Standard / Enterprise).
 	Project string `json:"project,omitempty"`
