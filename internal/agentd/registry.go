@@ -90,7 +90,7 @@ func Builtins() []Agent {
 	if p, err := exec.LookPath("claude"); err == nil {
 		claude.Env = map[string]string{"CLAUDE_CODE_EXECUTABLE": p}
 	}
-	return []Agent{
+	return withCatalog([]Agent{
 		claude,
 		{
 			ID: "codex", Name: "Codex", Icon: "codex",
@@ -132,7 +132,29 @@ func Builtins() []Agent {
 			Install: "npm i -g @qwen-code/qwen-code",
 			TUI:     &TUI{Command: "qwen", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
 		},
+	})
+}
+
+// withCatalog adds the catalog's other ACP agents (Kimi Code, Copilot CLI,
+// Droid, DeepSeek Harness, Codewhale, MiniMax Code, Goose…), started with
+// their own ACP command; they reach the gateway through their wiring
+// (agentcfg), not through GatewayEnv.
+func withCatalog(list []Agent) []Agent {
+	have := map[string]bool{"agy": true} // agentcfg's agy is "antigravity" here
+	for _, a := range list {
+		have[a.ID] = true
 	}
+	for _, c := range agentcfg.Agents {
+		if have[c.ID] || len(c.ACP) == 0 {
+			continue
+		}
+		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon, Command: c.ACP[0], Args: append([]string(nil), c.ACP[1:]...)}
+		if len(c.Install) > 0 {
+			a.Install = c.Install[0].Cmd
+		}
+		list = append(list, a)
+	}
+	return list
 }
 
 // Registry holds the known agents: the built-ins, overridden or extended
