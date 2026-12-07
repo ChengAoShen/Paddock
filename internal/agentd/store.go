@@ -73,7 +73,10 @@ type Meta struct {
 	Repo     string `json:"repo,omitempty"`
 	Worktree string `json:"worktree,omitempty"`
 	Branch   string `json:"branch,omitempty"`
-	Model    string `json:"model,omitempty"`
+	// RepoBranch is the branch the repository's checkout was on when the
+	// worktree was made (what the project is on; Branch is the session's).
+	RepoBranch string `json:"repo_branch,omitempty"`
+	Model      string `json:"model,omitempty"`
 	// Mode is the agent's own ACP mode id (as it last reported it) and
 	// PermissionMode Paddock's mode: ask, edit, plan or bypass. ModeGrant
 	// is set while a temporary mode (an approved mode request) is on.

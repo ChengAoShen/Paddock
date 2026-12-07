@@ -254,6 +254,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 			return Meta{}, err
 		}
 		meta.Repo, meta.Worktree, meta.Branch, meta.Dir = top, w.Path, w.Branch, w.Path
+		meta.RepoBranch = worktree.CurrentBranch(top)
 		// Keep the same subdirectory inside the worktree.
 		if rt, err := filepath.EvalSymlinks(top); err == nil {
 			if rd, err := filepath.EvalSymlinks(dir); err == nil {

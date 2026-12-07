@@ -199,3 +199,21 @@ func TestSnapshotEmptyRepoAndWorktree(t *testing.T) {
 		t.Errorf("worktree status %q", st)
 	}
 }
+
+func TestCurrentBranch(t *testing.T) {
+	repo := newRepo(t)
+	b := CurrentBranch(repo)
+	if b == "" {
+		t.Fatal("no branch on a fresh repository")
+	}
+	w, err := Create(CreateOptions{Repo: repo, Name: "cb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := CurrentBranch(w.Path); got != w.Branch || CurrentBranch(repo) != b {
+		t.Fatalf("worktree on %q (want %q), checkout on %q (want %q)", got, w.Branch, CurrentBranch(repo), b)
+	}
+	if CurrentBranch(t.TempDir()) != "" {
+		t.Fatal("a branch outside any repository")
+	}
+}

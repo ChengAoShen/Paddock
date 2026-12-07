@@ -41,6 +41,7 @@ type AgentdMeta struct {
 	Repo        string `json:"repo,omitempty"`
 	Worktree    string `json:"worktree,omitempty"`
 	Branch      string `json:"branch,omitempty"`
+	RepoBranch  string `json:"repo_branch,omitempty"`
 	Model       string `json:"model,omitempty"`
 	Mode        string `json:"mode,omitempty"`
 	Effort      string `json:"effort,omitempty"`

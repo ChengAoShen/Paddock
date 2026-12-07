@@ -338,7 +338,12 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		pid := "p:" + repo
 		if !projects[pid] {
 			projects[pid] = true
-			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: s.Branch})
+			// the project's branch is its checkout's, not a session's worktree branch
+			br := s.RepoBranch
+			if br == "" && s.Worktree == "" {
+				br = s.Branch
+			}
+			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: br})
 		}
 		title := s.Title
 		if title == "" {

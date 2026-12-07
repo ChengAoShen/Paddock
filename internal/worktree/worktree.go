@@ -198,3 +198,13 @@ func exclude(top string) error {
 	_, err = f.WriteString(line + "\n")
 	return err
 }
+
+// CurrentBranch is the branch checked out in dir ("" when detached or
+// not a repository).
+func CurrentBranch(dir string) string {
+	b, err := git(dir, nil, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(b)
+}
