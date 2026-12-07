@@ -422,6 +422,9 @@ export function SplitInline({ sessionId, itemId, st: st0, except }: { sessionId:
   return <div class="sp-inline">
     {outs.length > 0 && <div class="col sp-folds">{outs.map((o) => <SplitFold key={o.session} o={o} />)}</div>}
     {outs.filter((o) => o.result).map((o) => <SplitResult key={"r" + o.session} o={o} session={sessionId} />)}
+    {/* joining back needs no report: a line that stopped without one can be brought back too */}
+    {outs.some((o) => !o.rejoined && !o.result) && <div class="row"><button class="btn sm" onClick={() => openRejoin(sessionId)}>
+      <Icon name="rejoin" size={13} />{t("Join back…")}</button></div>}
     {hint && <SplitHintCard session={sessionId} hint={hint} />}
   </div>;
 }

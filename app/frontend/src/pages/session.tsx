@@ -262,13 +262,29 @@ function Conversation({ d, w, reload }: { d: SessionDetail; w?: Workspace; reloa
  *  checkpoints can't. */
 const splittable = (it: Item) => it.id !== "older" && it.kind !== "checkpoint";
 
+const sysLabel: Record<string, string> = {
+  merge: "Paddock asked the agent to merge the lines' branches", rejoin: "Lines joined back: their digest",
+  split: "Paddock: a split line's context", fork: "Paddock: this branch's context", handoff: "Paddock: the work handed over",
+  rewind: "Paddock: the conversation was rewound",
+};
+
 function ItemView({ it, w }: { it: Item; w?: Workspace }) {
   switch (it.kind) {
-    case "user":
+    case "user": {
+      // What Paddock itself told the agent (a split's context, a merge, a
+      // rejoin's digest…) is not the person's message: a folded note
+      const sys = /^\[Paddock (\w+)\]\s*/.exec(it.text ?? "");
+      if (sys && !it.images?.length) {
+        return <details class="fold thought sysmsg">
+          <summary><Icon name="chevron.right" size={11} class="chev" /><Icon name={({ merge: "rejoin", rejoin: "rejoin", split: "split", fork: "fork" } as Record<string, string>)[sys[1]] ?? "suggest"} size={13} /><span class="muted">{t(sysLabel[sys[1]] ?? "Paddock told the agent")}</span></summary>
+          <div class="body" style={{ whiteSpace: "pre-wrap" }}>{(it.text ?? "").slice(sys[0].length)}</div>
+        </details>;
+      }
       return <div class="bubble user">
         {it.text && <div style={{ whiteSpace: "pre-wrap" }}>{it.text}</div>}
         {it.images?.map((im, i) => <img key={i} src={im.url} alt="" />)}
       </div>;
+    }
     case "agent":
       return <div class="agentmsg" onClick={copyCode} dangerouslySetInnerHTML={{ __html: codeBlocks(md(it.text ?? "")) }} />;
     case "thought":
