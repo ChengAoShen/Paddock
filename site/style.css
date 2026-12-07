@@ -90,21 +90,10 @@ section.s { padding: 160px 0 0; }
 .mach b { font-weight: 600; font-size: 15px; } .mach small { display: block; color: var(--text3); font-size: 12px; margin-top: 2px; }
 .mach .ag { display: flex; gap: 6px; }
 .mach .ag img { width: 22px; height: 22px; border-radius: 6px; background: #fff; padding: 3px; }
-.phone { width: 260px; height: 520px; margin: 0 auto; border-radius: 44px; padding: 9px; background: #1c1c1f; box-shadow: 0 40px 100px -20px rgba(0,0,0,.9), inset 0 0 0 1.5px #3a3a3f; }
-.phone .scr { position: relative; height: 100%; border-radius: 36px; background: #0b0b0c; overflow: hidden; padding: 46px 14px 14px; }
-.phone .island { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 86px; height: 24px; border-radius: 14px; background: #000; }
-.phone h6 { margin: 0 2px 12px; font-size: 18px; font-weight: 650; }
-.ap { position: relative; border-radius: 16px; background: #161618; border: 1px solid var(--line); padding: 13px; margin-bottom: 10px; font-size: 12px; color: var(--text2); }
-.ap b { display: block; color: var(--text); font-size: 13px; margin-bottom: 6px; }
-.ap code { display: block; font: 11px/1.4 ui-monospace, Menlo, monospace; color: #d4d4d8; background: #0b0b0c; border-radius: 8px; padding: 7px 8px; }
-.ap .row { display: flex; gap: 8px; margin-top: 10px; }
-.ap .row span { flex: 1; text-align: center; padding: 7px 0; border-radius: 9px; font-weight: 600; font-size: 12px; background: #232326; color: var(--text); }
-.ap .row span.ok { background: #fff; color: #000; }
-.ap.go { animation: swipe 5s var(--ease) infinite; }
-.ap.go::before { content: "允许"; position: absolute; inset: 0; border-radius: inherit; display: grid; place-items: center; font-weight: 700; font-size: 15px;
-  color: #04140d; background: var(--green); opacity: 0; animation: allow 5s var(--ease) infinite; }
-@keyframes swipe { 0%,35% { transform: none; opacity: 1; } 62% { transform: translateX(46%); opacity: 1; } 75%,90% { transform: translateX(120%); opacity: 0; } 100% { transform: none; opacity: 0; } }
-@keyframes allow { 0%,35% { opacity: 0; } 55%,62% { opacity: .95; } 75%,100% { opacity: 0; } }
+.phone { width: 280px; margin: 0 auto; border-radius: 44px; padding: 9px; background: #1c1c1f; box-shadow: 0 40px 100px -20px rgba(0,0,0,.9), inset 0 0 0 1.5px #3a3a3f; }
+.phone .scr { position: relative; border-radius: 36px; background: #0b0b0c; overflow: hidden; }
+.phone .scr img { display: block; width: 100%; height: auto; }
+.phone .island { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: 86px; height: 24px; border-radius: 14px; background: #000; }
 
 /* pool */
 .pool { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: stretch; }
