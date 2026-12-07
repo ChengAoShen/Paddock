@@ -352,3 +352,6 @@ func StatusOf(e Env, a *Agent, base string) Status {
 	s.Wired, _ = LoadManifest(e, a.ID)
 	return s
 }
+
+// Wireable reports whether Paddock can point a's own config at the gateway.
+func (a *Agent) Wireable() bool { return a.wire != nil }

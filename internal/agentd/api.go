@@ -135,6 +135,7 @@ func (m *Manager) Handler() http.Handler {
 		d, err := m.SetDefault(r.PathValue("agent"), v)
 		reply(w, d, err)
 	})
+	m.setupRoutes(mux)
 	m.approvalRoutes(mux)
 	m.recordRoutes(mux)
 	mux.HandleFunc("POST /v1/attachments", func(w http.ResponseWriter, r *http.Request) {

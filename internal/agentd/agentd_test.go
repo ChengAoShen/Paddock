@@ -416,3 +416,41 @@ func TestMachineTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestAgentSetup: pool points an agent's own config at the gateway (and
+// keeps the default); direct puts the config back. HOME is a temp dir.
+func TestAgentSetup(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	reg := &Registry{agents: map[string]Agent{}}
+	m, err := New(Options{Home: t.TempDir(), Registry: reg, Gateway: "http://127.0.0.1:3535"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	if _, err := m.SetUp("goose", "pool", ""); err == nil {
+		t.Fatal("pool without a model")
+	}
+	s, err := m.SetUp("goose", "pool", "group/coding")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Mode != "pool" || !s.Wireable || !s.Wired || !s.Gateway || len(s.Changes) == 0 || !strings.HasPrefix(s.Changes[0], home) {
+		t.Fatalf("pool %+v", s)
+	}
+	if d, _ := m.Defaults(); d["goose"].Model != "group/coding" || d["goose"].Direct {
+		t.Fatalf("default %+v", d["goose"])
+	}
+	s, err = m.SetUp("goose", "direct", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Mode != "direct" || s.Wired || s.Gateway {
+		t.Fatalf("direct %+v", s)
+	}
+	// Claude Code takes the gateway at launch: only the default changes.
+	if s, err := m.SetUp("claude", "direct", ""); err != nil || s.Wireable || len(s.Changes) != 0 {
+		t.Fatalf("claude %+v %v", s, err)
+	}
+}
