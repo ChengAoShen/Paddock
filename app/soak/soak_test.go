@@ -25,6 +25,9 @@ func TestSlope(t *testing.T) {
 // TestCounters checks the counters the soak reads: this process's
 // footprint, and that a write to disk shows in its logical writes.
 func TestCounters(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the soak reads process counters on macOS only")
+	}
 	u0, err := ReadUsage(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
