@@ -57,12 +57,14 @@ func (p *Paddock) use(kind string) {
 	case "hub":
 		id := settings.get().Hub
 		if id == "" {
+			client.MockLanguage = uiLanguage()
 			kind, src = "mock", client.NewMock(true)
 			break
 		}
 		src = link.source(id)
 	default:
 		kind = "mock"
+		client.MockLanguage = uiLanguage()
 		if o, ok := soakOptions(); ok {
 			src = client.NewSoak(o)
 		} else {

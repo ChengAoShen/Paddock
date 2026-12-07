@@ -91,7 +91,7 @@ func seedWorkflows(s *mockState, now time.Time) {
 	for i, r := range rounds {
 		id := fmt.Sprintf("a-loop-%d", i+1)
 		start := ago(time.Duration(38-12*i) * m)
-		a := Agent{ID: id, TaskID: "t-loop", ParentID: parent, Name: fmt.Sprintf("Round %d", i+1), Role: RoleLead, Iteration: i + 1,
+		a := Agent{ID: id, TaskID: "t-loop", ParentID: parent, Name: fmt.Sprintf(zh("Round %d"), i+1), Role: RoleLead, Iteration: i + 1,
 			Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-sonnet-4.5", ModelIcon: "anthropic", Device: "Studio Mac",
 			Status: r.st, Activity: r.activity, Mode: "edits", Branch: "paddock/quota-tests", Turns: 3, TokensIn: 70_000, TokensOut: 5_000, CostUSD: r.cost,
 			Started: start, Updated: start.Add(11 * m)}
@@ -393,7 +393,7 @@ func (m *Mock) nextRoundLocked(wf *WorkflowInfo, now time.Time) error {
 		return fmt.Errorf("%s has no rounds", wf.Title)
 	}
 	if cur.Status == StatusRunning || cur.Status == StatusStarting {
-		cur.Status, cur.Activity, cur.Updated = StatusDone, fmt.Sprintf("Round %d done: tests still failing", max(cur.Iteration, 1)), now
+		cur.Status, cur.Activity, cur.Updated = StatusDone, fmt.Sprintf(zh("Round %d done: tests still failing"), max(cur.Iteration, 1)), now
 		if len(wf.Runs) > 0 && wf.Runs[0].Status == StatusRunning {
 			wf.Runs[0].Status, wf.Runs[0].Ended, wf.Runs[0].Summary = StatusDone, now, cur.Activity
 		}
@@ -412,7 +412,7 @@ func (m *Mock) nextRoundLocked(wf *WorkflowInfo, now time.Time) error {
 	wf.Round++
 	n := *cur
 	n.ID = fmt.Sprintf("%s-round%d", wf.TaskID, wf.Round)
-	n.ParentID, n.Iteration, n.Name, n.Role = cur.ID, wf.Round, fmt.Sprintf("Round %d", wf.Round), RoleWorker
+	n.ParentID, n.Iteration, n.Name, n.Role = cur.ID, wf.Round, fmt.Sprintf(zh("Round %d"), wf.Round), RoleWorker
 	n.Status, n.Activity, n.Turns, n.TokensIn, n.TokensOut, n.CostUSD, n.Started, n.Updated, n.Timeline = StatusRunning, "Reading the last round's notes and test output", 0, 0, 0, 0, now, now, nil
 	if wf.Kind == WorkflowReview {
 		// Turns alternate: odd rounds the implementer, even the reviewer.
@@ -429,7 +429,7 @@ func (m *Mock) nextRoundLocked(wf *WorkflowInfo, now time.Time) error {
 		}
 	}
 	m.st.ws.Agents = append(m.st.ws.Agents, n)
-	m.st.sessions[n.ID] = &SessionDetail{Agent: n, Items: []Item{{ID: n.ID + "-1", Kind: "user", Time: now, Text: fmt.Sprintf("Round %d. Go on from where round %d stopped.", wf.Round, cur.Iteration)}}, Busy: true}
+	m.st.sessions[n.ID] = &SessionDetail{Agent: n, Items: []Item{{ID: n.ID + "-1", Kind: "user", Time: now, Text: fmt.Sprintf(zh("Round %d. Go on from where round %d stopped."), wf.Round, cur.Iteration)}}, Busy: true}
 	if t := m.taskLocked(wf.TaskID); t != nil {
 		t.Status, t.Updated = StatusRunning, now
 	}

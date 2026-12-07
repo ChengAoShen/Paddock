@@ -36,6 +36,10 @@ func NewMock(animate bool) *Mock {
 	seedWorkflows(m.st, time.Now())
 	mockMany(m.st, time.Now())     // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
 	mockMachines(m.st, time.Now()) // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
+	zhAll(&m.st.ws)
+	zhAll(&m.st.sessions)
+	zhAll(&m.st.rules)
+	zhAll(&m.st.wfSpecs)
 	if animate {
 		go m.run()
 	}
@@ -184,7 +188,7 @@ func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
 	m.addItemLocked(id, it)
 	d.Busy = true
 	if a := m.agentLocked(id); a != nil {
-		a.Status, a.Activity, a.Turns = StatusRunning, "Reading your message", a.Turns+1
+		a.Status, a.Activity, a.Turns = StatusRunning, zh("Reading your message"), a.Turns+1
 	}
 	m.notify(Change{Kind: "session", SessionID: id})
 	m.notify(Change{Kind: "workspace"})
@@ -198,15 +202,15 @@ func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		reply := "Got it. I'll fold that in and report back on the team channel."
+		reply := zh("Got it. I'll fold that in and report back on the team channel.")
 		if len(in.Images) > 0 {
 			reply = fmt.Sprintf("Thanks for the screenshot%s. I can see the layout; adjusting the spacing to match it.", plural(len(in.Images)))
 		}
-		m.addItemLocked(id, Item{Kind: "thought", Text: "The user added context mid-task; adjust without restarting the plan.", Duration: 3})
+		m.addItemLocked(id, Item{Kind: "thought", Text: zh("The user added context mid-task; adjust without restarting the plan."), Duration: 3})
 		m.addItemLocked(id, Item{Kind: "agent", Text: reply})
 		d.Busy = false
 		if a := m.agentLocked(id); a != nil {
-			a.Activity = "Applying your note"
+			a.Activity = zh("Applying your note")
 		}
 		m.notify(Change{Kind: "session", SessionID: id})
 		m.notify(Change{Kind: "workspace"})
@@ -293,9 +297,9 @@ func (m *Mock) answerLocked(approvalID, decision, reason string) (string, error)
 		if !pending {
 			a.Status = StatusRunning
 			if allowed {
-				a.Activity = "Continuing: " + ap.Title
+				a.Activity = zh("Continuing: ") + ap.Title
 			} else {
-				a.Activity = "Finding another way (denied: " + ap.Title + ")"
+				a.Activity = zh("Finding another way (denied: ") + ap.Title + zh(")")
 			}
 		}
 	}
@@ -365,10 +369,10 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 		} else {
 			leadID = aid
 		}
-		name := map[Role]string{RoleLead: "Lead", RoleWorker: fmt.Sprintf("Worker %d", i), RoleReviewer: "Reviewer"}[role]
+		name := map[Role]string{RoleLead: zh("Lead"), RoleWorker: fmt.Sprintf("Worker %d", i), RoleReviewer: zh("Reviewer")}[role]
 		a := Agent{ID: aid, TaskID: id, ParentID: parent, Name: name, Role: role, Program: mem.Program, ProgramName: nonEmpty(names[mem.Program], mem.Program),
 			Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model, ModelIcon: IconFor(mem.Model), Device: nonEmpty(mem.Device, "Studio Mac"),
-			Status: StatusStarting, Activity: "Starting in a new worktree", Branch: t.Branch, Started: now, Updated: now,
+			Status: StatusStarting, Activity: zh("Starting in a new worktree"), Branch: t.Branch, Started: now, Updated: now,
 			Timeline: []Span{{Start: now, Kind: "think", Label: "Start"}}}
 		m.st.ws.Agents = append(m.st.ws.Agents, a)
 		d := &SessionDetail{Agent: a, Task: t, Models: []ModelOption{{Value: a.Model, Name: a.Model}}}
@@ -400,13 +404,13 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 		for i := range m.st.ws.Agents {
 			a := &m.st.ws.Agents[i]
 			if a.TaskID == id {
-				a.Status, a.Activity = StatusRunning, "Reading the codebase"
+				a.Status, a.Activity = StatusRunning, zh("Reading the codebase")
 			}
 		}
 		if tt := m.taskLocked(id); tt != nil {
 			tt.Status, tt.Progress = StatusRunning, 0.05
 		}
-		m.addItemLocked(leadID, Item{Kind: "thought", Text: "Start by reading the project layout and the files the task names.", Duration: 4})
+		m.addItemLocked(leadID, Item{Kind: "thought", Text: zh("Start by reading the project layout and the files the task names."), Duration: 4})
 		m.notify(Change{Kind: "workspace"})
 		m.notify(Change{Kind: "session", SessionID: leadID})
 	}()
@@ -453,7 +457,7 @@ func (m *Mock) Control(ctx context.Context, id, action string) error {
 	}
 	switch action {
 	case "cancel":
-		a.Status, a.Activity = StatusIdle, "Turn cancelled"
+		a.Status, a.Activity = StatusIdle, zh("Turn cancelled")
 	case "stop":
 		a.Status, a.Activity = StatusStopped, "Stopped"
 	case "resume":
@@ -498,9 +502,9 @@ func (m *Mock) run() {
 	t := time.NewTicker(4 * time.Second)
 	defer t.Stop()
 	activities := map[string][]string{
-		"a-lead":      {"Reviewing Backend's WebAuthn handlers", "Reading internal/auth/passkey_test.go", "Checking challenge expiry paths", "Writing review notes for Backend"},
-		"a-tests":     {"go test ./internal/auth/...", "Running 48 tests (31 passed)", "Re-running TestFinishLoginExpired"},
-		"a-pv-claude": {"Comparing the three variants", "Merging B's table with A's FAQ", "Checking contrast in dark mode"},
+		"a-lead":      {zh("Reviewing Backend's WebAuthn handlers"), zh("Reading internal/auth/passkey_test.go"), zh("Checking challenge expiry paths"), zh("Writing review notes for Backend")},
+		"a-tests":     {"go test ./internal/auth/...", zh("Running 48 tests (31 passed)"), zh("Re-running TestFinishLoginExpired")},
+		"a-pv-claude": {zh("Comparing the three variants"), zh("Merging B's table with A's FAQ"), zh("Checking contrast in dark mode")},
 	}
 	for {
 		select {
