@@ -53,6 +53,7 @@ func (p *Paddock) use(kind string) {
 		o := client.LiveOptions{FileURL: fileURL}
 		if !isPhone() {
 			o.Paired = localPaired
+			ensureLocal()
 		}
 		src = client.NewLive(o)
 	case "hub":

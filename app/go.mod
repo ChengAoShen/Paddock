@@ -3,6 +3,7 @@ module paddock/app
 go 1.27.4
 
 require (
+	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.11.2-0.20261204000232-e577a4d76f94
 	golang.org/x/image v0.46.0
 	paddock v0.0.0
@@ -16,8 +17,8 @@ require (
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/flynn/noise v1.1.0 // indirect
+	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.18.6 // indirect
