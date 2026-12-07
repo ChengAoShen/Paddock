@@ -121,6 +121,10 @@ func (d *desktopShell) runDebugScript(base string) {
 			_ = os.WriteFile(base+".out", []byte("ok"), 0o644)
 			return
 		}
+		if d.win.Page() == nil {
+			_ = os.WriteFile(base+".out", []byte("error: the window shows native UI"), 0o644)
+			return
+		}
 		v, err := d.win.Page().Eval(string(src))
 		out := []byte(fmt.Sprint(v))
 		if err != nil {

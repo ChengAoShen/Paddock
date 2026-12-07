@@ -36,7 +36,7 @@ func setAppMenu(d *desktopShell) {
 		return &mygo.MenuItem{Label: label, Accelerator: accel, Click: func(*mygo.MenuItem, *mygo.Window) { d.go_(path) }}
 	}
 	start := nav(tr("Start Agents…", "启动 Agent…"), "CmdOrCtrl+N", "/new")
-	palette := &mygo.MenuItem{Label: tr("Command Palette", "命令面板"), Accelerator: "CmdOrCtrl+K", Click: func(*mygo.MenuItem, *mygo.Window) { _ = OpenPalette.Emit(d.win, true) }}
+	palette := &mygo.MenuItem{Label: tr("Command Palette", "命令面板"), Accelerator: "CmdOrCtrl+K", Click: func(*mygo.MenuItem, *mygo.Window) { d.openPalette() }}
 	shellItem := &mygo.MenuItem{Label: tr("Open Shell", "打开终端"), Accelerator: "CmdOrCtrl+T", Click: func(*mygo.MenuItem, *mygo.Window) { d.openTerminal("") }}
 	settingsItem := nav(tr("Settings…", "设置…"), "CmdOrCtrl+,", "/settings")
 	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: []*mygo.MenuItem{

@@ -47,7 +47,7 @@ func startDesktop() {
 	if !settings.get().Onboarded {
 		path = "/onboarding"
 	}
-	d.win = mygo.NewWindow(mygo.WindowOptions{
+	opts := mygo.WindowOptions{
 		Title:          "Paddock",
 		URL:            "/#" + path,
 		Width:          1440,
@@ -59,8 +59,21 @@ func startDesktop() {
 		Transparent:    true,
 		Vibrancy:       mygo.VibrancyUnderWindow,
 		StateKey:       "main-1440",
+	}
+	if nativeUI() {
+		// The same window, chrome and material, drawn by package nui
+		// instead of the web pages (PADDOCK_UI=native).
+		opts.URL, opts.Content = "", ui.View(newNativeApp(path).View)
+	}
+	d.win = mygo.NewWindow(opts)
+	if nuiApp != nil {
+		nuiApp.Attach(d.win.Update)
+	}
+	onReload(func() {
+		if p := d.win.Page(); p != nil {
+			p.Reload()
+		}
 	})
-	onReload(func() { d.win.Page().Reload() })
 	shell.onTerminal = func(id string) { d.openTerminal(id) }
 	setAppMenu(d)
 }
@@ -71,10 +84,29 @@ func (d *desktopShell) go_(path string) {
 		d.openTerminal("")
 		return
 	}
+	if a := nuiApp; a != nil {
+		a.Update(func() { a.Go(path) })
+		return
+	}
 	_ = Navigate.Emit(d.win, path)
 }
 
-func (d *desktopShell) toast(msg string) { _ = Toast.Emit(d.win, msg) }
+func (d *desktopShell) toast(msg string) {
+	if a := nuiApp; a != nil {
+		a.Update(func() { a.Toast(msg) })
+		return
+	}
+	_ = Toast.Emit(d.win, msg)
+}
+
+// openPalette opens the command palette (⌘K from the menu bar).
+func (d *desktopShell) openPalette() {
+	if a := nuiApp; a != nil {
+		a.Update(a.OpenPalette)
+		return
+	}
+	_ = OpenPalette.Emit(d.win, true)
+}
 
 func (d *desktopShell) pagesReady(version string) { broadcastPagesStatus() }
 

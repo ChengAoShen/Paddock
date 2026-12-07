@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"paddock/app/client"
+	"paddock/app/nui"
 )
 
 // WorkspaceChanged tells the pages to read the workspace again.
@@ -92,12 +93,14 @@ func (p *Paddock) use(kind string) {
 	}
 	if old != nil {
 		_ = old.Close()
+		nativeNotify(nui.Event{Kind: nui.EventSource})
 	}
 	go func() {
 		for ch := range src.Changes(ctx) {
 			switch ch.Kind {
 			case "session":
 				SessionChanged.Broadcast(ch.SessionID)
+				nativeNotify(nui.Event{Kind: nui.EventSession, SessionID: ch.SessionID})
 			default:
 				p.refresh(ctx)
 			}
@@ -116,6 +119,7 @@ func (p *Paddock) refresh(ctx context.Context) {
 		gen := p.gen
 		p.mu.Unlock()
 		WorkspaceChanged.Broadcast(gen)
+		nativeNotify(nui.Event{Kind: nui.EventWorkspace})
 	}
 	if p.onChange != nil {
 		p.onChange()

@@ -65,15 +65,39 @@ func startPhone() {
 		first = "/onboarding"
 	}
 	var items []mygo.TabItem
+	if nativeUI() {
+		newNativeApp(first)
+	}
 	for i, tab := range phoneTabs {
 		route := tab.route
 		if i == 0 {
 			route = first
 		}
 		title := tr(tab.title, tabTitles[tab.title])
-		w := mygo.NewWindow(mygo.WindowOptions{Title: title, URL: "/#" + route, Hidden: true,
-			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)"})
-		onReload(func() { w.Page().Reload() })
+		o := mygo.WindowOptions{Title: title, URL: "/#" + route, Hidden: true,
+			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)"}
+		if nuiApp != nil {
+			// Each tab's window shows the native UI, with a router of its
+			// own (PADDOCK_UI=native).
+			o.URL, o.Content = "", ui.View(nuiApp.PhoneView(route))
+		}
+		w := mygo.NewWindow(o)
+		if nuiApp != nil && i == 0 {
+			first := w
+			nuiApp.Attach(func(fn func()) {
+				first.Update(func() {
+					fn()
+					for _, o := range p.wins {
+						o.Invalidate()
+					}
+				})
+			})
+		}
+		onReload(func() {
+			if pg := w.Page(); pg != nil {
+				pg.Reload()
+			}
+		})
 		p.wins = append(p.wins, w)
 		items = append(items, mygo.TabItem{Title: title, Symbol: tab.symbol, Icon: tabIconPNG(tab.symbol), Window: w})
 	}

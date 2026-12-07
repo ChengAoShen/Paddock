@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+
+	"paddock/app/nui"
 )
 
 // Settings are the user's choices, kept in settings.json in the app's
@@ -112,6 +114,7 @@ func (st *settingsStore) update(fn func(*Settings)) Settings {
 	}
 	if path != "" && s != old {
 		SettingsChanged.Broadcast(s)
+		nativeNotify(nui.Event{Kind: nui.EventSettings})
 	}
 	return s
 }
