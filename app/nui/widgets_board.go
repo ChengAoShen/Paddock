@@ -382,7 +382,7 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 	if o.Small {
 		h, fs = 28, FSSm
 	}
-	b := Frost(c, ui.ButtonBase(c).Height(h).Padding(0, 10, 0, 12).Gap(6).Radius(RBtn).Shrink(0).MaxWidth(240))
+	b := Frost(c, ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 12).Gap(6).Radius(RBtn).Shrink(0).MaxWidth(240))
 	if o.Width > 0 {
 		b.Width(o.Width)
 	}

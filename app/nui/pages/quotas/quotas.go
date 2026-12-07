@@ -170,14 +170,15 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 	k := nui.Tok(c)
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
-	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(16).Gap(12).MinWidth(0))
+	// The web's line heights: 1.45 (the body's), 1.25 in the head.
+	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(16).Gap(12).MinWidth(0).LineHeight(1.45))
 	if !p.Phone {
 		card.MinHeight(286)
 	}
 	card.Children(func() {
 		ui.Row(c).Gap(10).Children(func() {
 			nui.Mark(c, a.Icon, a.Provider, 34)
-			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).Children(func() {
+			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
 				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine()
 				sub := a.Plan
 				if sub == "" {
