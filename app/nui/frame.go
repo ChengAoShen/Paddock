@@ -206,6 +206,12 @@ func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
 	if bar.Left == 0 && runtime.GOOS != "darwin" && !a.platform.Browser {
 		padLeft = 8
 	}
+	if bar.Left == 0 && a.platform.Browser && !a.platform.Phone {
+		// The website's demo stands for the macOS app: its window buttons,
+		// drawn where the app leaves them room.
+		padLeft = 20 + 3*12 + 2*8 + 20
+		defer trafficLights(c)
+	}
 	row := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(BarH).Gap(16).Padding(0, bar.Right+20, 0, padLeft).DragWindow()
 	row.Background(k.GlassBG).BorderWidth(0, 0, 1, 0).BorderColor(k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow.Alpha(.5))
 	row.Children(func() {
@@ -566,5 +572,15 @@ func (a *App) overlays(c *ui.Context) {
 			Background(k.SheetBG.Alpha(.96)).Children(func() {
 			ui.Text(c, a.toast.msg).TextColor(k.Text)
 		})
+	})
+}
+
+// trafficLights draws macOS's window buttons, for the browser build, which
+// has none (the website's demo shows the macOS app).
+func trafficLights(c *ui.Context) {
+	ui.Row(c).Absolute().Top((BarH - 12) / 2).Left(20).Gap(8).PassThrough().Children(func() {
+		for i, col := range []ui.Color{ui.RGB(0xff, 0x5f, 0x57), ui.RGB(0xfe, 0xbc, 0x2e), ui.RGB(0x28, 0xc8, 0x40)} {
+			ui.Box(c.Key(i)).Size(12, 12).Radius(6).Background(col).Border(.5, ui.RGBA(0, 0, 0, .25))
+		}
 	})
 }

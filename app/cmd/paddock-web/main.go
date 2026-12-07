@@ -6,14 +6,18 @@
 //	GOOS=js GOARCH=wasm go build -o web/app.wasm ./cmd/paddock-web
 //
 // The page that loads it is cmd/paddock-web/web/index.html (with Go's
-// wasm_exec.js beside it). ?lang=zh or ?lang=en and #/settings work as on
-// the web demo.
+// wasm_exec.js beside it); build.sh builds the website's copy (site/demo).
+// The website's contract: ?lang=zh or ?lang=en, &phone for a phone's
+// layout (a tab's view, the website draws the tab bar), and the route in
+// the fragment (#/board?view=graph, #/session/a-lead), followed when the
+// website changes it.
 package main
 
 import (
 	"log"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -26,18 +30,45 @@ import (
 func main() {
 	lang := pageLanguage()
 	client.Language, client.EnglishRoles = lang, lang != "zh"
+	start := hashRoute()
+	if start == "" {
+		start = "/board"
+	}
+	phone := queryPhone()
 	b := nui.NewSourceBackend(client.NewMock(true), nui.Platform{
-		Browser: runtime.GOOS == "js", Sample: true, ShellVersion: "web", SystemLanguage: lang,
+		Browser: runtime.GOOS == "js", Phone: phone, Sample: true, ShellVersion: "web", SystemLanguage: lang,
 	})
-	a := nui.New(b, nui.Options{Start: "/board"})
+	a := nui.New(b, nui.Options{Start: start})
+	// A phone's tab has a router of its own: a new route is a new view.
+	route, view := start, a.PhoneView(start)
+	content := a.View
+	if phone {
+		content = func(c *ui.Context) {
+			ui.Box(c.Key(route)).Fill().Children(func() { view(c) })
+		}
+	}
+	var once sync.Once
+	page := func(c *ui.Context) {
+		content(c)
+		once.Do(drawn)
+	}
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title: "Paddock", Width: 1440, Height: 900, MinWidth: 900, MinHeight: 600,
 			TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: nui.BarH,
 			Transparent: true, Vibrancy: mygo.VibrancyUnderWindow,
-			Content: ui.View(a.View),
+			Content: ui.View(page),
 		})
 		a.Attach(win.Update)
+		onHashChange(func(r string) {
+			win.Update(func() {
+				if phone {
+					route, view = r, a.PhoneView(r)
+				} else {
+					a.Go(r)
+				}
+			})
+		})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

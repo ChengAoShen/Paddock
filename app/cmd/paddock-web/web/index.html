@@ -1,14 +1,54 @@
 <!doctype html>
-<html>
+<html lang="en" data-mygo-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Paddock</title>
-    <style>html, body { margin: 0; height: 100%; background: #eef0f4; } @media (prefers-color-scheme: dark) { html, body { background: #161618; } } #mygo { position: fixed; inset: 0; }</style>
+    <!-- Paddock's native UI on the sample workspace, in WebAssembly: the
+         website's live demo. ?lang=en|zh, &phone, &theme=light|dark (dark
+         by default), the route in the fragment (#/session/a-lead).
+         build.sh copies this page beside the app's WebAssembly, named by
+         its content and split in parts. -->
+    <script>
+      const theme = new URLSearchParams(location.search).get("theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.mygoTheme = theme;
+    </script>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1c1e; }
+      html[data-mygo-theme="light"], html[data-mygo-theme="light"] body { background: #eef0f4; }
+      #mygo { position: fixed; inset: 0; }
+      .error { position: fixed; inset: 0; margin: 0; padding: 24px; color: #8e8e93; font: 13px system-ui, sans-serif; }
+    </style>
     <script src="wasm_exec.js"></script>
     <script>
+      // The WebAssembly, in parts when it is larger than a static host takes
+      // in one file (Cloudflare: 25 MiB): fetched at once, compiled as they
+      // stream in, in order.
+      const parts = ["app.wasm"];
+      const wasm = () => {
+        const rs = parts.map((p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ": " + r.status); return r; }));
+        let i = 0, reader = null;
+        const body = new ReadableStream({
+          async pull(c) {
+            for (;;) {
+              if (!reader) { if (i === rs.length) return c.close(); reader = (await rs[i++]).body.getReader(); }
+              const { done, value } = await reader.read();
+              if (!done) return c.enqueue(value);
+              reader = null;
+            }
+          },
+        });
+        return new Response(body, { headers: { "Content-Type": "application/wasm" } });
+      };
       const go = new Go();
-      WebAssembly.instantiateStreaming(fetch("app.wasm"), go.importObject).then((r) => go.run(r.instance));
+      WebAssembly.instantiateStreaming(wasm(), go.importObject)
+        .then((r) => go.run(r.instance))
+        .catch((e) => {
+          const p = document.createElement("p");
+          p.className = "error";
+          p.textContent = "The demo did not load: " + e;
+          document.body.replaceChildren(p);
+        });
     </script>
   </head>
   <body><div id="mygo"></div></body>

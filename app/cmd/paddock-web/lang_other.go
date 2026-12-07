@@ -6,3 +6,13 @@ import "os"
 
 // queryLang is PADDOCK_LANG on desktops.
 func queryLang() string { return os.Getenv("PADDOCK_LANG") }
+
+// queryPhone is PADDOCK_PHONE=1 on desktops.
+func queryPhone() bool { return os.Getenv("PADDOCK_PHONE") == "1" }
+
+// hashRoute is PADDOCK_ROUTE on desktops.
+func hashRoute() string { return os.Getenv("PADDOCK_ROUTE") }
+
+func onHashChange(func(string)) {}
+
+func drawn() {}
