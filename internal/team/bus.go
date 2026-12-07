@@ -24,34 +24,37 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return mcpbus.Result{}, fmt.Errorf("no agent session %s", session)
 	}
 	var a struct {
-		To          string   `json:"to"`
-		Text        string   `json:"text"`
-		Attachments []string `json:"attachments"`
-		All         bool     `json:"all"`
-		Timeout     int      `json:"timeout_seconds"`
-		From        string   `json:"from"`
-		Task        string   `json:"task"`
-		Agent       string   `json:"agent"`
-		Model       string   `json:"model"`
-		Device      string   `json:"device"`
-		Dir         string   `json:"dir"`
-		Name        string   `json:"name"`
-		Role        string   `json:"role"`
-		Capability  string   `json:"capability"`
-		Question    string   `json:"question"`
-		Image       string   `json:"image"`
-		Status      string   `json:"status"`
-		Summary     string   `json:"summary"`
-		Path        string   `json:"path"`
-		Snippet     string   `json:"snippet"`
-		Note        string   `json:"note"`
-		URL         string   `json:"url"`
-		Title       string   `json:"title"`
-		Query       string   `json:"query"`
-		Count       int      `json:"count"`
-		MaxChars    int      `json:"max_chars"`
-		Prompt      string   `json:"prompt"`
-		Size        string   `json:"size"`
+		To          string          `json:"to"`
+		Text        string          `json:"text"`
+		Attachments []string        `json:"attachments"`
+		All         bool            `json:"all"`
+		Timeout     int             `json:"timeout_seconds"`
+		From        string          `json:"from"`
+		Task        string          `json:"task"`
+		Agent       string          `json:"agent"`
+		Model       string          `json:"model"`
+		Device      string          `json:"device"`
+		Dir         string          `json:"dir"`
+		Name        string          `json:"name"`
+		Role        string          `json:"role"`
+		Capability  string          `json:"capability"`
+		Question    string          `json:"question"`
+		Image       string          `json:"image"`
+		Status      string          `json:"status"`
+		Summary     string          `json:"summary"`
+		Path        string          `json:"path"`
+		Snippet     string          `json:"snippet"`
+		Note        string          `json:"note"`
+		URL         string          `json:"url"`
+		Title       string          `json:"title"`
+		Query       string          `json:"query"`
+		Count       int             `json:"count"`
+		MaxChars    int             `json:"max_chars"`
+		Prompt      string          `json:"prompt"`
+		Size        string          `json:"size"`
+		Mode        string          `json:"mode"`
+		Reason      string          `json:"reason"`
+		Duration    json.RawMessage `json:"duration"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return mcpbus.Errorf("bad arguments: %v", err), nil
@@ -85,6 +88,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return h.generateImage(ctx, me, a.Prompt, a.Size, a.Path)
 	case "vision":
 		return h.vision(ctx, me, a.Image, a.Question)
+	case "request_mode":
+		return h.requestMode(ctx, me, a.Mode, a.Reason, a.Duration)
 	}
 	return mcpbus.Errorf("unknown tool %q", tool), nil
 }
@@ -522,6 +527,10 @@ func (h *Hub) report(me store.Session, status, summary string) (mcpbus.Result, e
 			if to == store.ToHuman && t.Lead != "" && t.Lead != me.ID {
 				to = t.Lead
 			}
+			if status == "done" || status == "failed" {
+				// The task is over: a temporary mode (e.g. bypass) ends.
+				go h.m.EndTask(context.Background(), me.ID)
+			}
 			if t.Lead == me.ID && (status == "done" || status == "failed") {
 				_, _ = h.db.UpdateTeam(t.ID, func(t *store.Team) { t.Status = status })
 				if t.Task != "" {
@@ -634,4 +643,84 @@ func (h *Hub) imageArg(me store.Session, image string) (data []byte, mimeType, u
 		mt = "image/png"
 	}
 	return data, mt, "", nil
+}
+
+// requestModeWait is how long request_mode waits for the person.
+var requestModeWait = 15 * time.Minute
+
+// requestMode asks the person to switch the agent's session to a
+// permission mode (ask, edit, plan, bypass), for a while or until the
+// task is done; it waits for the answer.
+func (h *Hub) requestMode(ctx context.Context, me store.Session, mode, reason string, rawDur json.RawMessage) (mcpbus.Result, error) {
+	dur := ""
+	if len(rawDur) > 0 && string(rawDur) != "null" {
+		var s string
+		var n float64
+		switch {
+		case json.Unmarshal(rawDur, &s) == nil:
+			dur = s
+		case json.Unmarshal(rawDur, &n) == nil:
+			dur = fmt.Sprintf("%gm", n)
+		default:
+			return mcpbus.Errorf("duration: give minutes (a number) or a string like \"30m\""), nil
+		}
+	}
+	if strings.TrimSpace(reason) == "" {
+		return mcpbus.Errorf("say why you need the mode (reason)"), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestModeWait)
+	defer cancel()
+	res, err := h.m.RequestMode(ctx, me.ID, agentd.ModeAskRequest{Mode: mode, Reason: reason, Duration: dur})
+	if err != nil {
+		if ctx.Err() != nil {
+			return mcpbus.Text("No answer yet; the request was withdrawn. Carry on in your current mode, or ask again later."), nil
+		}
+		return mcpbus.Errorf("%v", err), nil
+	}
+	if !res.Approved {
+		msg := "Denied: the session stays in " + res.Mode + " mode."
+		if res.Reason != "" {
+			msg += " Reason: " + res.Reason
+		}
+		return mcpbus.Text(msg), nil
+	}
+	msg := "Approved: the session is now in " + res.Mode + " mode"
+	if res.Until != nil {
+		msg += " until " + res.Until.Local().Format("15:04")
+	} else {
+		msg += " until your task is done (report done) or the person revokes it"
+	}
+	msg += ". Dangerous operations (deleting outside the workspace, force pushes, secrets, credentials) still need the person's approval."
+	if res.Reason != "" && res.Approved {
+		msg += " (" + res.Reason + ")"
+	}
+	return mcpbus.Text(msg), nil
+}
+
+// ApprovalContext implements agentd.ApprovalContexter: a session's
+// project, task, team and name, for grouping approvals and scoping rules.
+func (h *Hub) ApprovalContext(session string) agentd.ApprovalContext {
+	var c agentd.ApprovalContext
+	x, err := h.db.Session(session)
+	if err != nil {
+		return c
+	}
+	c.Team, c.Name = x.Team, x.Name
+	if x.Team != "" {
+		if t, err := h.db.Team(x.Team); err == nil && t.Task != "" {
+			c.Task = t.Task
+			if task, err := h.db.Task(t.Task); err == nil {
+				c.TaskTitle, c.Project = task.Title, task.Project
+			}
+		}
+	}
+	if ps, err := h.db.Projects(); err == nil {
+		for _, p := range ps {
+			if (c.Project != "" && p.ID == c.Project) || (c.Project == "" && x.Repo != "" && p.Repo == x.Repo) {
+				c.Project, c.ProjectName = p.ID, p.Name
+				break
+			}
+		}
+	}
+	return c
 }

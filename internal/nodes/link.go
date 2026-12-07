@@ -33,6 +33,7 @@ type node struct {
 	remote    *agentd.Remote
 	metas     map[string]agentd.Meta     // namespaced id -> meta
 	approvals map[string]agentd.Approval // namespaced approval id -> approval
+	guardSent string                     // the guard configuration last given to the node
 	last      map[string]int64           // namespaced id -> last copied seq
 	following map[string]bool
 	subs      map[string]map[chan agentd.Event]struct{}
@@ -198,6 +199,9 @@ func (n *node) attach(client *ssh.Client, up net.Listener) {
 	n.ready = nil
 	n.mu.Unlock()
 	n.h.log.Info("node online", "node", n.rec.Name, "os", info.OS, "arch", info.Arch, "version", info.Version)
+	n.mu.Lock()
+	n.guardSent = "" // a (re)started node may have lost it
+	n.mu.Unlock()
 	n.refresh(ctx, r, true)
 	if ready != nil {
 		close(ready)
@@ -293,14 +297,26 @@ func (n *node) refresh(ctx context.Context, r *agentd.Remote, all bool) {
 	n.mu.Unlock()
 	var aps []agentd.Approval
 	if err := r.Do(ctx, "GET", "/v1/approvals", nil, &aps); err == nil {
+		var fresh []agentd.Approval
 		n.mu.Lock()
+		old := n.approvals
 		n.approvals = map[string]agentd.Approval{}
 		for _, a := range aps {
 			a.ID, a.Session = n.ns(a.ID), n.ns(a.Session)
+			a.Node = n.rec.Name
 			n.approvals[a.ID] = a
+			if _, had := old[a.ID]; !had {
+				fresh = append(fresh, a)
+			}
 		}
 		n.mu.Unlock()
+		// Requests the Hub has not seen as events (e.g. pending across a
+		// Hub restart) get the Hub's rules too.
+		for _, a := range fresh {
+			go n.h.m.NodeApproval(a)
+		}
 	}
+	n.pushGuard(ctx, r)
 	for _, id := range follow {
 		go n.follow(ctx, r, id)
 	}
@@ -381,7 +397,7 @@ func (n *node) handle(id string, e agentd.Event) {
 	case agentd.EventPermission:
 		var a agentd.Approval
 		if json.Unmarshal(e.Data, &a) == nil {
-			a.ID, a.Session = n.ns(a.ID), id
+			a.ID, a.Session, a.Node = n.ns(a.ID), id, n.rec.Name
 			e.Data, _ = json.Marshal(a)
 			n.mu.Lock()
 			n.approvals[a.ID] = a
@@ -424,6 +440,20 @@ func (n *node) handle(id string, e agentd.Event) {
 			if m, ok := n.metas[id]; ok {
 				m.ACPSession = r.ACPSession
 				n.metas[id] = m
+			}
+			n.mu.Unlock()
+		}
+	case agentd.EventMode:
+		var ev agentd.ModeEvent
+		if json.Unmarshal(e.Data, &ev) == nil {
+			n.mu.Lock()
+			if m, ok := n.metas[id]; ok {
+				m.PermissionMode, m.ModeGrant = ev.PermissionMode, ev.Grant
+				if ev.AgentMode != "" {
+					m.Mode = ev.AgentMode
+				}
+				n.metas[id] = m
+				_ = n.h.m.SessionStore().Save(m)
 			}
 			n.mu.Unlock()
 		}
@@ -580,4 +610,23 @@ func (n *node) raw(ctx context.Context, method, path string, body []byte) ([]byt
 		return nil, fmt.Errorf("%s: %s", n.rec.Name, res.Status)
 	}
 	return b, nil
+}
+
+// pushGuard gives the node the Hub's guard configuration (when it
+// changed): the node applies the session's mode and the guard itself, so
+// that bypass and auto-edit keep working while the Hub is unreachable.
+func (n *node) pushGuard(ctx context.Context, r *agentd.Remote) {
+	b, _ := json.Marshal(n.h.m.Guard().Config())
+	n.mu.Lock()
+	same := n.guardSent == string(b)
+	n.mu.Unlock()
+	if same {
+		return
+	}
+	if err := r.Do(ctx, "PUT", "/v1/guard", json.RawMessage(b), nil); err != nil {
+		return
+	}
+	n.mu.Lock()
+	n.guardSent = string(b)
+	n.mu.Unlock()
 }

@@ -2,12 +2,14 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"paddock/internal/acp"
 	"paddock/internal/worktree"
@@ -88,6 +90,71 @@ func (m *Manager) AddRoutes(f func(mux *http.ServeMux)) {
 func (m *Manager) Relay(e Event) {
 	if x := m.extension(); x != nil {
 		x.Event(e)
+	}
+	switch e.Kind {
+	case EventPermission:
+		var a Approval
+		if json.Unmarshal(e.Data, &a) == nil {
+			m.enrich(&a)
+			raw, _ := json.Marshal(a)
+			m.feed(FeedApproval, e.Session, json.RawMessage(raw))
+			go m.NodeApproval(a)
+		}
+	case EventResolved:
+		var r Resolution
+		if json.Unmarshal(e.Data, &r) == nil {
+			m.mu.Lock()
+			delete(m.autoSeen, r.ID)
+			m.mu.Unlock()
+		}
+		m.feedEvent(e)
+	default:
+		m.feedEvent(e)
+	}
+}
+
+// NodeApproval runs the Hub's rules on a pending request of a node's
+// session (namespaced ids). Rules live on the Hub, so they are evaluated
+// here; the node already applied the session's mode and its guard, and
+// the Hub checks its own guard again before a rule may allow anything.
+func (m *Manager) NodeApproval(a Approval) {
+	rs := m.ruleStore()
+	if rs == nil || a.Type != ApprovalPermission && a.Type != "" || len(a.Danger) > 0 {
+		return
+	}
+	m.mu.Lock()
+	seen := m.autoSeen[a.ID]
+	m.autoSeen[a.ID] = true
+	if len(m.autoSeen) > 4096 {
+		clear(m.autoSeen)
+	}
+	m.mu.Unlock()
+	if seen {
+		return
+	}
+	meta, err := m.Session(a.Session)
+	if err != nil {
+		return
+	}
+	m.enrich(&a)
+	hits := m.guard.Check(a.Facts, guardScope(meta))
+	rules, err := rs.Rules()
+	if err != nil {
+		return
+	}
+	r, ok := matchRules(rules, subjectOf(a, meta))
+	if !ok || r.Decision != "reject" && len(hits) > 0 {
+		return
+	}
+	_ = rs.TouchRule(r.ID)
+	d := acp.AllowOnce
+	if r.Decision == "reject" {
+		d = acp.RejectOnce
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := m.AnswerWith(ctx, a.ID, AnswerRequest{Decision: d, By: "rule", RuleID: r.ID}); err != nil {
+		m.log.Warn("rule answer for node approval failed", "approval", a.ID, "err", err)
 	}
 }
 

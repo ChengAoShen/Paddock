@@ -37,6 +37,15 @@ type Handler interface {
 	RequestPermission(ctx context.Context, req RequestPermissionRequest) (PermissionOutcome, error)
 }
 
+// Elicitor is a Handler that can also ask the user structured questions
+// (elicitation/create); the client then advertises elicitation support.
+// ctx ends like a permission request's.
+type Elicitor interface {
+	Elicit(ctx context.Context, req ElicitationRequest) (ElicitationResponse, error)
+	// ElicitationComplete reports that a url-mode elicitation finished.
+	ElicitationComplete(n ElicitationComplete)
+}
+
 // Options says how to start an agent.
 type Options struct {
 	Command string
@@ -173,6 +182,9 @@ func (c *Client) Initialize(ctx context.Context) (*InitializeResponse, error) {
 		ProtocolVersion:    ProtocolVersion,
 		ClientCapabilities: ClientCapabilities{FS: FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true}, Terminal: true},
 		ClientInfo:         &info,
+	}
+	if _, ok := c.opts.Handler.(Elicitor); ok {
+		req.ClientCapabilities.Elicitation = &ElicitationCapabilities{Form: &struct{}{}, URL: &struct{}{}}
 	}
 	var res InitializeResponse
 	if err := c.call(ctx, "initialize", req, &res); err != nil {
@@ -412,6 +424,13 @@ func (c *Client) root(sessionID string) string {
 
 // notify handles notifications from the agent.
 func (c *Client) notify(method string, params json.RawMessage) {
+	if method == "elicitation/complete" {
+		var n ElicitationComplete
+		if el, ok := c.opts.Handler.(Elicitor); ok && json.Unmarshal(params, &n) == nil {
+			el.ElicitationComplete(n)
+		}
+		return
+	}
 	if method != "session/update" {
 		c.log.Debug("acp: notification ignored", "method", method)
 		return
@@ -458,6 +477,12 @@ func (c *Client) serve(ctx context.Context, method string, params json.RawMessag
 			return nil, err
 		}
 		return c.permission(ctx, req)
+	case "elicitation/create":
+		var req ElicitationRequest
+		if err := decode(&req); err != nil {
+			return nil, err
+		}
+		return c.elicit(ctx, req)
 	case "fs/read_text_file":
 		var req ReadTextFileRequest
 		if err := decode(&req); err != nil {
@@ -547,6 +572,48 @@ func (c *Client) permission(ctx context.Context, req RequestPermissionRequest) (
 		return RequestPermissionResponse{}, err
 	}
 	return RequestPermissionResponse{Outcome: out}, nil
+}
+
+// elicit asks the handler, answering "cancel" if the turn is cancelled or
+// the handler cannot ask.
+func (c *Client) elicit(ctx context.Context, req ElicitationRequest) (ElicitationResponse, error) {
+	el, ok := c.opts.Handler.(Elicitor)
+	if !ok {
+		return ElicitationResponse{Action: "cancel"}, nil
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.mu.Lock()
+	s := c.sessions[req.SessionID]
+	key := 0
+	if s != nil {
+		s.nextC++
+		key = s.nextC
+		s.cancels[key] = cancel
+	}
+	closed := c.closed
+	c.mu.Unlock()
+	if s != nil {
+		defer func() {
+			c.mu.Lock()
+			delete(s.cancels, key)
+			c.mu.Unlock()
+		}()
+	}
+	if closed {
+		return ElicitationResponse{Action: "cancel"}, nil
+	}
+	out, err := el.Elicit(ctx, req)
+	if ctx.Err() != nil || (err != nil && errors.Is(err, context.Canceled)) {
+		return ElicitationResponse{Action: "cancel"}, nil
+	}
+	if err != nil {
+		return ElicitationResponse{}, err
+	}
+	if out.Action == "" {
+		out.Action = "cancel"
+	}
+	return out, nil
 }
 
 // AbsDir makes dir absolute and clean, as session/new requires.

@@ -43,25 +43,9 @@ type PromptRecord struct {
 	Context string       `json:"context,omitempty"`
 	Images  []Attachment `json:"images,omitempty"`
 	Files   []string     `json:"files,omitempty"`
-}
-
-// Approval is a pending permission request any client may answer.
-type Approval struct {
-	ID       string                 `json:"id"`
-	Session  string                 `json:"session"`
-	ToolCall acp.ToolCall           `json:"tool_call"`
-	Options  []acp.PermissionOption `json:"options"`
-	Created  time.Time              `json:"created"`
-	ch       chan acp.PermissionOutcome
-}
-
-// Resolution is how a permission request ended.
-type Resolution struct {
-	ID       string `json:"id"`
-	Outcome  string `json:"outcome"` // selected | cancelled
-	OptionID string `json:"option_id,omitempty"`
-	Kind     string `json:"kind,omitempty"`
-	Auto     bool   `json:"auto,omitempty"`
+	// Origin is set when Paddock sent the prompt itself: "approval" for a
+	// deny reason delivered on its own.
+	Origin string `json:"origin,omitempty"`
 }
 
 // Session is a live agent session. It runs on its own, independent of
@@ -83,6 +67,11 @@ type Session struct {
 	stopped bool
 	pending int // permission requests waiting
 
+	notes      []string                // deny reasons for the next turn
+	wantMode   string                  // the agent mode Paddock last set (its echo is not the agent's own switch)
+	grantTimer *time.Timer             // ends a mode grant
+	calls      map[string]acp.ToolCall // recent tool calls by id (permission requests refer to them)
+
 	wake    chan struct{}
 	quit    chan struct{}
 	loading atomic.Bool // session/load is replaying history
@@ -93,8 +82,9 @@ func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.dropGrant(&meta) // grants do not survive a restart
 	return &Session{m: m, agent: a, meta: meta, log: f, seq: last, subs: map[chan Event]struct{}{},
-		wake: make(chan struct{}, 1), quit: make(chan struct{})}, nil
+		wake: make(chan struct{}, 1), quit: make(chan struct{}), calls: map[string]acp.ToolCall{}}, nil
 }
 
 // Meta is a copy of the session's description.
@@ -127,6 +117,7 @@ func (s *Session) publishLocked(kind string, raw json.RawMessage) {
 	if x := s.m.extension(); x != nil {
 		x.Event(e)
 	}
+	s.m.feedEvent(e)
 	for ch := range s.subs {
 		select {
 		case ch <- e:
@@ -276,11 +267,7 @@ func (s *Session) start(resume bool) {
 		s.mu.Unlock()
 	}
 	sid := s.Meta().ACPSession
-	if meta.Mode != "" {
-		if err := client.SetMode(ctx, sid, meta.Mode); err != nil {
-			s.publish(EventNotice, map[string]string{"message": "mode not set: " + err.Error()})
-		}
-	}
+	s.startMode(ctx, client, sid)
 	if meta.Model != "" {
 		if err := client.SetModel(ctx, sid, meta.Model); err != nil {
 			s.publish(EventNotice, map[string]string{"message": "model not set: " + err.Error()})
@@ -293,12 +280,14 @@ func (s *Session) start(resume bool) {
 	}
 	models, current := client.Models(sid)
 	s.publish(EventReady, map[string]any{
-		"agent":        info.AgentInfo,
-		"capabilities": info.AgentCapabilities,
-		"acp_session":  sid,
-		"modes":        client.Modes(sid),
-		"models":       models,
-		"model":        current,
+		"agent":           info.AgentInfo,
+		"capabilities":    info.AgentCapabilities,
+		"acp_session":     sid,
+		"modes":           client.Modes(sid),
+		"models":          models,
+		"model":           current,
+		"permission_mode": s.Meta().PermissionMode,
+		"mode":            s.Meta().Mode,
 	})
 	s.mu.Lock()
 	s.ready = true
@@ -363,6 +352,12 @@ func (s *Session) shutdown() {
 	}
 	s.stopped = true
 	close(s.quit)
+	if s.grantTimer != nil {
+		s.grantTimer.Stop()
+		s.grantTimer = nil
+	}
+	dropped := s.meta.ModeGrant != nil
+	s.m.dropGrant(&s.meta)
 	for ch := range s.subs {
 		delete(s.subs, ch)
 		close(ch)
@@ -373,6 +368,9 @@ func (s *Session) shutdown() {
 	}
 	c := s.client
 	s.mu.Unlock()
+	if dropped {
+		s.save()
+	}
 	if c != nil {
 		go c.Close()
 	}
@@ -472,8 +470,16 @@ func (s *Session) turn(p PromptRecord) {
 	if x := s.m.extension(); x != nil {
 		if pre := x.PromptPrefix(meta.ID); pre != "" {
 			p.Context = pre
-			blocks = append([]acp.ContentBlock{acp.TextBlock(pre)}, blocks...)
 		}
+	}
+	if notes := s.takeNotes(); notes != "" {
+		if p.Context != "" {
+			p.Context += "\n\n"
+		}
+		p.Context += notes
+	}
+	if p.Context != "" {
+		blocks = append([]acp.ContentBlock{acp.TextBlock(p.Context)}, blocks...)
 	}
 	s.publish(EventPrompt, p)
 	s.setStatus(StatusRunning, "")
@@ -491,6 +497,7 @@ func (s *Session) turn(p PromptRecord) {
 	s.mu.Unlock()
 	if !stopped {
 		s.setStatus(StatusIdle, "")
+		s.flushNotes()
 	}
 }
 
@@ -572,27 +579,155 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	if s.loading.Load() {
 		return // history the agent replays is already in our log
 	}
-	if n.Update.Kind == acp.UpdateSessionInfo && n.Update.Title != "" {
-		s.mu.Lock()
-		s.meta.Title = n.Update.Title
-		s.mu.Unlock()
-	}
-	s.publish(EventUpdate, n)
-}
-
-// RequestPermission implements acp.Handler: the request waits in the
-// approval queue until a client answers or the turn is cancelled.
-func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.PermissionOutcome, error) {
-	a := &Approval{ID: newID(), Session: s.meta.ID, ToolCall: req.ToolCall, Options: req.Options, Created: time.Now().UTC(),
-		ch: make(chan acp.PermissionOutcome, 1)}
-	if s.Meta().AutoApprove {
-		o, ok := acp.PickOption(req.Options, acp.AllowOnce)
-		if ok {
-			s.publish(EventPermission, a)
-			s.publish(EventResolved, Resolution{ID: a.ID, Outcome: "selected", OptionID: o.OptionID, Kind: o.Kind, Auto: true})
-			return acp.Selected(o.OptionID), nil
+	switch n.Update.Kind {
+	case acp.UpdateSessionInfo:
+		if n.Update.Title != "" {
+			s.mu.Lock()
+			s.meta.Title = n.Update.Title
+			s.mu.Unlock()
+		}
+	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
+		if tc := n.Update.ToolCall; tc != nil && tc.ToolCallID != "" {
+			s.rememberCall(*tc)
 		}
 	}
+	s.publish(EventUpdate, n)
+	if n.Update.Kind == acp.UpdateCurrentMode && n.Update.ModeID != "" {
+		s.agentModeUpdate(n.Update.ModeID)
+	}
+}
+
+// rememberCall keeps a tool call's latest fields: a permission request
+// often carries only its id, title and input.
+func (s *Session) rememberCall(tc acp.ToolCall) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, ok := s.calls[tc.ToolCallID]
+	if !ok && len(s.calls) >= 512 {
+		clear(s.calls)
+	}
+	s.calls[tc.ToolCallID] = mergeCall(old, tc)
+}
+
+// mergeCall fills b's empty fields from a.
+func mergeCall(a, b acp.ToolCall) acp.ToolCall {
+	if b.Title == "" {
+		b.Title = a.Title
+	}
+	if b.Kind == "" {
+		b.Kind = a.Kind
+	}
+	if b.Status == "" {
+		b.Status = a.Status
+	}
+	if len(b.Content) == 0 {
+		b.Content = a.Content
+	}
+	if len(b.Locations) == 0 {
+		b.Locations = a.Locations
+	}
+	if len(b.RawInput) == 0 || string(b.RawInput) == "{}" {
+		b.RawInput = a.RawInput
+	}
+	if len(b.Meta) == 0 {
+		b.Meta = a.Meta
+	}
+	return b
+}
+
+func (s *Session) knownCall(tc acp.ToolCall) acp.ToolCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old, ok := s.calls[tc.ToolCallID]; ok && tc.ToolCallID != "" {
+		return mergeCall(old, tc)
+	}
+	return tc
+}
+
+// newApproval describes a request of this session.
+func (s *Session) newApproval(meta Meta, typ string, tc acp.ToolCall, opts []acp.PermissionOption) *Approval {
+	pm := meta.PermissionMode
+	if pm == "" {
+		pm = ModeAsk
+	}
+	a := &Approval{ID: newID(), Session: meta.ID, Type: typ, ToolCall: tc, Options: opts, Created: time.Now().UTC(),
+		Agent: meta.Agent, AgentName: meta.AgentName, Node: meta.Node, PermissionMode: pm,
+		Facts: ExtractFacts(tc, meta.Dir), ch: make(chan verdict, 1)}
+	if a.Options == nil {
+		a.Options = []acp.PermissionOption{}
+	}
+	s.m.enrich(a)
+	return a
+}
+
+// RequestPermission implements acp.Handler. The request is answered by
+// the session's mode or a rule when they say so (never when the guard
+// flags it); otherwise it waits in the queue until a client answers it
+// or the turn is cancelled.
+func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.PermissionOutcome, error) {
+	meta := s.Meta()
+	tc := s.knownCall(req.ToolCall)
+	a := s.newApproval(meta, ApprovalPermission, tc, req.Options)
+	if q := choicesQuestion(a.Facts, tc, req.Options); q != nil {
+		a.Type, a.Question = ApprovalQuestion, q
+	} else if mr := s.agentModeRequest(a.Facts, tc, req.Options, a.PermissionMode); mr != nil {
+		a.Type, a.Mode = ApprovalMode, mr
+	} else {
+		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
+	}
+	if v := s.m.decide(meta, a, s.agent, s.availModes()); v != nil {
+		s.publish(EventPermission, a)
+		s.publish(EventResolved, v.res)
+		return v.outcome, nil
+	}
+	v, err := s.wait(ctx, a)
+	if err != nil {
+		return acp.Cancelled(), err
+	}
+	rejected := strings.HasPrefix(v.res.Kind, "reject")
+	if a.Type == ApprovalMode && !rejected && v.mode != "" {
+		s.agentGrant(a, v)
+	}
+	if rejected && v.res.Reason != "" {
+		s.addNote(denyNote(a, v.res.Reason))
+	}
+	return v.outcome, nil
+}
+
+// agentGrant applies an approved request of the agent's own (e.g.
+// ExitPlanMode) before the agent hears the answer: the agent switches
+// itself to the option's mode, which Paddock then expects.
+func (s *Session) agentGrant(a *Approval, v verdict) {
+	avail := s.availModes()
+	want := agentModeFor(s.agent, v.mode, avail)
+	if pick([]string{v.outcome.OptionID}, avail) != "" {
+		want = v.outcome.OptionID // the option is a mode id the agent switches to
+	}
+	s.mu.Lock()
+	prev := s.meta.PermissionMode
+	if prev == "" {
+		prev = ModeAsk
+	}
+	s.meta.PermissionMode = v.mode
+	if want != "" {
+		s.wantMode = want
+	}
+	var g *ModeGrant
+	if v.dur > 0 {
+		g = &ModeGrant{Mode: v.mode, Previous: a.Mode.From, Reason: a.Mode.Reason, Approval: a.ID, Granted: time.Now().UTC()}
+		g.Until = g.Granted.Add(v.dur)
+		id := a.ID
+		s.grantTimer = time.AfterFunc(v.dur, func() { _, _ = s.endGrant(id, "expire") })
+	}
+	s.meta.ModeGrant = g
+	ev := ModeEvent{PermissionMode: v.mode, AgentMode: want, Previous: prev, Grant: g, Cause: "grant"}
+	s.mu.Unlock()
+	s.publish(EventMode, ev)
+	s.save()
+}
+
+// wait queues a and waits for its answer (or ctx).
+func (s *Session) wait(ctx context.Context, a *Approval) (verdict, error) {
 	s.m.addApproval(a)
 	defer s.m.removeApproval(a.ID)
 	s.publish(EventPermission, a)
@@ -610,19 +745,98 @@ func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissi
 		}
 	}()
 	select {
-	case out := <-a.ch:
-		r := Resolution{ID: a.ID, Outcome: out.Outcome, OptionID: out.OptionID}
-		for _, o := range req.Options {
-			if o.OptionID == out.OptionID {
-				r.Kind = o.Kind
-			}
-		}
-		s.publish(EventResolved, r)
-		return out, nil
+	case v := <-a.ch:
+		s.publish(EventResolved, v.res)
+		return v, nil
 	case <-ctx.Done():
-		s.publish(EventResolved, Resolution{ID: a.ID, Outcome: "cancelled"})
-		return acp.Cancelled(), ctx.Err()
+		s.publish(EventResolved, Resolution{ID: a.ID, Type: a.Type, Outcome: "cancelled"})
+		return verdict{}, ctx.Err()
 	}
+}
+
+// Elicit implements acp.Elicitor: the agent's question waits in the queue
+// like a permission request (rules and modes never answer it).
+func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.ElicitationResponse, error) {
+	meta := s.Meta()
+	tc := s.knownCall(acp.ToolCall{ToolCallID: req.ToolCallID})
+	if tc.Title == "" {
+		tc.Title = req.Message
+	}
+	a := s.newApproval(meta, ApprovalQuestion, tc, nil)
+	a.Question = questionFromElicitation(req)
+	v, err := s.wait(ctx, a)
+	if err != nil {
+		return acp.ElicitationResponse{Action: "cancel"}, err
+	}
+	if v.elicit == nil {
+		return acp.ElicitationResponse{Action: "cancel"}, nil
+	}
+	if v.elicit.Action == "decline" && v.res.Reason != "" {
+		s.addNote(denyNote(a, v.res.Reason))
+	}
+	return *v.elicit, nil
+}
+
+// ElicitationComplete implements acp.Elicitor: a url question finished on
+// the agent's side, so its card goes.
+func (s *Session) ElicitationComplete(n acp.ElicitationComplete) {
+	if n.ElicitationID == "" {
+		return
+	}
+	id := s.Meta().ID
+	s.m.mu.Lock()
+	var hit *Approval
+	for k, a := range s.m.approvals {
+		if a.Session == id && a.Question != nil && a.Question.ElicitationID == n.ElicitationID {
+			hit = a
+			delete(s.m.approvals, k)
+			break
+		}
+	}
+	s.m.mu.Unlock()
+	if hit != nil {
+		hit.ch <- verdict{elicit: &acp.ElicitationResponse{Action: "accept"}, res: Resolution{ID: hit.ID, Type: hit.Type, Outcome: "completed", By: "agent"}}
+	}
+}
+
+// startMode puts a starting agent in the session's mode.
+func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
+	meta := s.Meta()
+	var avail []acp.SessionMode
+	cur := ""
+	if st := c.Modes(sid); st != nil {
+		avail, cur = st.AvailableModes, st.CurrentModeID
+	}
+	want := meta.Mode
+	pm := meta.PermissionMode
+	if pm != "" {
+		want = agentModeFor(s.agent, pm, avail)
+	} else if want != "" {
+		pm = unifiedFor(s.agent, want, avail)
+	}
+	if want != "" && want != cur {
+		s.mu.Lock()
+		s.wantMode = want
+		s.mu.Unlock()
+		if err := c.SetMode(ctx, sid, want); err != nil {
+			s.publish(EventNotice, map[string]string{"message": "mode not set: " + err.Error()})
+			want = cur
+		}
+	} else if want == "" {
+		want = cur
+		if pm == "" {
+			pm = unifiedFor(s.agent, cur, avail)
+		}
+	}
+	if pm == "" {
+		pm = ModeAsk
+	}
+	s.mu.Lock()
+	s.wantMode = want
+	s.meta.Mode, s.meta.PermissionMode = want, pm
+	ev := ModeEvent{PermissionMode: pm, AgentMode: want, Cause: "start"}
+	s.mu.Unlock()
+	s.publish(EventMode, ev)
 }
 
 func firstLine(s string, max int) string {

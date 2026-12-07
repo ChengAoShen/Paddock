@@ -35,6 +35,7 @@ const (
 	EventNotice     = "notice"     // informational: {message}
 	EventBus        = "bus"        // a team bus message to or from the session (internal/team)
 	EventTerminal   = "terminal"   // the session switched between conversation and terminal mode: {view, terminal}
+	EventMode       = "mode"       // the session's permission mode changed: ModeEvent
 )
 
 // Session statuses.
@@ -69,21 +70,26 @@ type Meta struct {
 	// Dir is where the agent works: the worktree when there is one.
 	Dir string `json:"dir"`
 	// Repo and Branch are set when the session has its own worktree.
-	Repo        string    `json:"repo,omitempty"`
-	Worktree    string    `json:"worktree,omitempty"`
-	Branch      string    `json:"branch,omitempty"`
-	Model       string    `json:"model,omitempty"`
-	Mode        string    `json:"mode,omitempty"`
-	Effort      string    `json:"effort,omitempty"`
-	Gateway     bool      `json:"gateway,omitempty"`
-	AutoApprove bool      `json:"auto_approve,omitempty"`
-	ACPSession  string    `json:"acp_session,omitempty"`
-	Title       string    `json:"title,omitempty"`
-	Status      string    `json:"status"`
-	Error       string    `json:"error,omitempty"`
-	Turns       int       `json:"turns"`
-	Created     time.Time `json:"created"`
-	Updated     time.Time `json:"updated"`
+	Repo     string `json:"repo,omitempty"`
+	Worktree string `json:"worktree,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+	Model    string `json:"model,omitempty"`
+	// Mode is the agent's own ACP mode id (as it last reported it) and
+	// PermissionMode Paddock's mode: ask, edit, plan or bypass. ModeGrant
+	// is set while a temporary mode (an approved mode request) is on.
+	Mode           string     `json:"mode,omitempty"`
+	PermissionMode string     `json:"permission_mode,omitempty"`
+	ModeGrant      *ModeGrant `json:"mode_grant,omitempty"`
+	Effort         string     `json:"effort,omitempty"`
+	Gateway        bool       `json:"gateway,omitempty"`
+	AutoApprove    bool       `json:"auto_approve,omitempty"`
+	ACPSession     string     `json:"acp_session,omitempty"`
+	Title          string     `json:"title,omitempty"`
+	Status         string     `json:"status"`
+	Error          string     `json:"error,omitempty"`
+	Turns          int        `json:"turns"`
+	Created        time.Time  `json:"created"`
+	Updated        time.Time  `json:"updated"`
 	// Node is the machine the session runs on (a node's name; empty for
 	// this one) and Offline is set while that node is disconnected.
 	Node    string `json:"node,omitempty"`

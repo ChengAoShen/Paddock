@@ -228,7 +228,8 @@
 | 实测 | ✅ | Claude Code（`@agentclientprotocol/claude-agent-acp` 0.115）与 Codex（`@agentclientprotocol/codex-acp` 2.13）各跑通一次：流式消息、工具调用、权限请求、写文件 |
 | 终端 | ✅ | 会话的 PTY（Unix 用 creack/pty，Windows 用 ConPTY）：`agent`（Agent 自己的 TUI，在会话目录里接上同一段对话）和 shell（`$SHELL -l`，Windows 为 pwsh / powershell / cmd）。没人看时照常跑；任意多个观看者（可只读），后来的先收到最近 1 MiB 输出（按行截断）再收实时输出，接入时让全屏程序重绘；改大小通知其他观看者；断开不结束，`DELETE` 才结束。CLI：`paddock term <会话> [--shell] [--readonly] [--conversation]`（本机 agentd 或经已配对的 Hub，raw 模式，`Ctrl-]` 断开） |
 | 对话 / 终端切换 | ✅ | `POST /v1/sessions/{id}/view {view: terminal}`：本轮没在跑时先打检查点，停掉 ACP 进程，用 resume 在 PTY 里启动原生 TUI（Claude Code `claude --resume <id>`、Codex `codex resume <id>`、Antigravity `agy --conversation <id>`、Gemini `--resume`、OpenCode `--session`、Qwen `--resume`；ACP 会话 id 就是 Agent 自己的会话 id），环境变量同 ACP 进程（经网关时 Codex 另加 `-c openai_base_url=…`）。`{view: conversation}` 或 TUI 自己退出时打检查点并用 `session/load` 回到 ACP。实测：Claude Code 两个方向都接上了同一段对话。限制见 CONCEPTS.md 第 7 节 |
-| 待做 | ⬜ | WebSocket、终端输出实时推送、按规则自动审批、`agy` / OpenCode 实测（统一会话格式、团队总线、子 Agent 树见第 9 节） |
+| 审批与权限模式 | ✅ | 见下方"审批、规则、危险操作、权限模式"一节（CONCEPTS.md 5.5） |
+| 待做 | ⬜ | WebSocket、终端输出实时推送、`agy` / OpenCode 实测（统一会话格式、团队总线、子 Agent 树见第 9 节） |
 
 ### agentd API
 
@@ -240,14 +241,23 @@
 | GET | `/v1/defaults` | 每个 Agent 的默认设置（`defaults.json`，`paddock default` 管理）：`{agent: {model, mode, effort, direct, device}}` |
 | PUT | `/v1/defaults/{agent}` | 替换一个 Agent 的默认设置（空对象即清除）→ 全部默认设置。新建任何会话（API、团队成员、`delegate` 的工作 Agent、换 Agent 的 Fork）时，没给的 model / mode / effort 取默认值；`direct: true` 让该 Agent（如 Claude Code）不经网关；没指定机器时放到 `device`（Fork / 交接 / 合并留在原会话的机器上，`node: "local"` 明确指 Hub） |
 | GET / POST | `/v1/sessions` | 会话列表 / 新建：`{agent, dir, worktree, model, mode, effort, direct, env, auto_approve, title, prompt, node, id, mcp}` → Meta。**默认所有会话都经 Paddock 网关**（Claude Code 也一样），`direct: true` 才让 Agent 直连厂商（`paddock run --direct` / `paddock team start --direct`；旧的 `gateway` 字段保留但不再需要）。`node`：在哪台机器上跑（节点名、`auto` 按负载、空为本机，见第 10 节）；`id`、`mcp` 供 Hub 在节点上建会话时用 |
-| GET | `/v1/sessions/{id}` | Meta：`id, agent, dir, repo, worktree, branch, model, status, turns, title, acp_session, view（terminal 时为终端模式）, checkout（主仓库检出）, remote（远程仓库地址）, created, updated` |
+| GET | `/v1/sessions/{id}` | Meta：`id, agent, dir, repo, worktree, branch, model, mode（Agent 自己的 ACP 模式）, permission_mode（ask / edit / plan / bypass）, mode_grant（临时模式：{mode, previous, reason, until, approval, granted}）, status, turns, title, acp_session, view（terminal 时为终端模式）, checkout（主仓库检出）, remote（远程仓库地址）, created, updated` |
 | POST | `/v1/sessions/{id}/prompt` | `{text, images:[{data(base64), mime_type} 或 {hash}], files:[相对路径]}`，排队执行 |
 | GET | `/v1/sessions/{id}/events?since=N` | SSE：`id: <seq>`，`data: Event`；先补发历史再推实时，支持 `Last-Event-ID` |
 | POST | `/v1/sessions/{id}/cancel` · `/stop` · `/resume` | 取消当前轮（并清空队列）/ 结束进程 / 重新拉起 |
 | GET | `/v1/sessions/{id}/checkpoints` · `/checkpoints/{n}/diff` | 检查点列表 / 从 n 到现在的 patch |
 | POST | `/v1/sessions/{id}/checkpoints/{n}/restore` | 恢复，返回自动备份的检查点 |
-| GET | `/v1/approvals` | 待审批：`{id, session, tool_call, options:[{optionId, name, kind}], created}` |
-| POST | `/v1/approvals/{id}` | `{decision}`：`allow_once / allow_always / reject_once / reject_always`、`allow / always / reject` 或 optionId |
+| GET | `/v1/approvals` | 待处理项（审批 / 模式申请 / 提问），按时间排序，Approval 见下节 |
+| POST | `/v1/approvals/{id}` | 回答一项：AnswerRequest（见下节） |
+| POST | `/v1/approvals/answer` | 批量回答：`{ids?, select?, decision, reason?, …}` → `{answered, skipped, failed}` |
+| GET | `/v1/approvals/events` | SSE：队列的实时变化（`snapshot / approval / resolved / mode / rule / rule_deleted`） |
+| GET / POST | `/v1/rules` | 审批规则列表 / 新建（Rule） |
+| GET / PUT / DELETE | `/v1/rules/{id}` | 单条规则 |
+| GET / PUT | `/v1/guard` | 危险操作守卫：`{config: GuardConfig, checks:[{check, message}]}` / 替换配置 |
+| POST | `/v1/guard/check` | `{tool_call, session? 或 dir?}` → `{facts, danger}`：试一下某个工具调用会不会被拦 |
+| POST | `/v1/sessions/{id}/mode` | `{mode, duration?, reason?}` → Meta：切换权限模式（`ask / edit / plan / bypass` 或 Agent 自己的模式 id）；给了 duration 就是临时的（到期切回） |
+| POST | `/v1/sessions/{id}/mode/request` | `{mode, reason, duration?}` → `{approved, mode, until, reason, approval}`：代 Agent 申请模式（同 `request_mode` 工具），阻塞到有人回答 |
+| POST | `/v1/sessions/{id}/mode/revoke` | 立即收回临时模式 → Meta（`?cause=task_done` 表示任务结束，没有临时模式时不报错） |
 | POST / GET | `/v1/attachments` · `/v1/attachments/{hash}` | 上传（原始 body + Content-Type）→ `{hash, mime, size}` / 下载 |
 | POST | `/v1/sessions/{id}/checkpoints` | `{message}` → `{checkpoint, created}`：立即打一个检查点（和上一个相同时 `created: false`；节点会话在节点上打） |
 | GET | `/v1/sessions/{id}/git` | `{repo, root, main, remote}`：会话目录所在的仓库、worktree 根、主检出、远程地址（节点会话在节点上查） |
@@ -266,8 +276,9 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 | `ready` | `{agent, capabilities, acp_session, modes, models:[{value,name}], model}` |
 | `prompt` | `{text, images:[{hash, mime, size}], files}` |
 | `update` | ACP `session/update` 原文 `{sessionId, update:{sessionUpdate, ...}}` |
-| `permission` | 同 `/v1/approvals` 的一项 |
-| `resolved` | `{id, outcome: selected/cancelled, option_id, kind, auto}` |
+| `permission` | 同 `/v1/approvals` 的一项（审批、模式申请或提问） |
+| `resolved` | Resolution：`{id, type, outcome: selected/cancelled/accept/decline/completed, option_id, kind, auto, by, rule, reason, answers, mode, until}` |
+| `mode` | ModeEvent：`{permission_mode, agent_mode, previous, grant, cause: start/set/grant/expire/revoke/task_done/agent}` |
 | `turn_end` | `{stop_reason}` 或 `{error}` |
 | `status` | `{status, error}` |
 | `checkpoint` | `{session, n, commit, tree, time, message}`；恢复时 `{restored, backup}` |
@@ -279,6 +290,56 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 
 磁盘：`$PADDOCK_HOME/sessions/index.json`、`sessions/<id>/{meta.json, events.jsonl, agent.log}`、`attachments/<sha256>.<ext>`、`paddock.db`（统一会话存储，见第 9 节）。
 
+### 审批、规则、危险操作、权限模式（CONCEPTS.md 5.5）
+
+实现在 `internal/agentd`（facts.go 解析请求、guard.go 守卫、rules.go 规则匹配、approvals.go 队列 / 批量 / 提问 / 实时流、modes.go 模式与申请、approvalsapi.go 端点），规则表在 `internal/store`（迁移 3 `approval_rules`），`request_mode` 在 `internal/team` 的总线。
+
+**一个请求怎么处理**（`session/request_permission`、`elicitation/create`、`request_mode`）：
+1. **读出要做什么**（Facts）：工具名（Claude Code 的 `_meta.claudeCode.toolName`）、ACP kind、标题、命令（`rawInput.command` 字符串或 argv，`bash -lc` 解包；没有时取标题里的命令）、拆开的子命令（`&& || ; |`、换行、`sh -c` / `eval` / `$(…)` / 反引号都拆出来，去掉 `FOO=1`、`sudo`、`env`、`timeout` 等前缀）、cwd、路径（locations、diff、`file_path` / `path` / `paths`、Codex 的 `changes` 和补丁头）、网址、是否只读（kind read/search/think/fetch，或全部子命令是已知只读命令，或 Codex 的 `parsed_cmd` 都是 read/list/search）。Claude Code 的权限请求只带 id、标题、输入，kind 和位置来自之前的 `tool_call` 更新，会话按 toolCallId 合并。
+2. **分类**：选项不是允许/拒绝（或 `AskUserQuestion` 工具）→ 提问；kind `switch_mode` / `ExitPlanMode` / `EnterPlanMode` → 模式申请（按选项算出每个模式对应哪个选项）；其余是审批，先过**危险操作守卫**。
+3. **自动处理**（只对普通审批）：拒绝规则先生效（危险操作也可以被拒绝规则拒掉）；守卫命中的永远问人；`plan` 模式下 Agent 没有自己的规划模式时，非只读请求自动拒绝；`bypass`（以及旧的 `auto_approve`）全部允许；`edit` 允许工作区内的编辑和只读请求；然后匹配允许规则。自动处理同样写 `permission` + `resolved`（`auto: true, by: rule/bypass/auto_edit/plan/auto_approve, rule`），所以会话里有记录，规则的 `hits / last_used` 累加。
+4. 其余进队列等人回答（或本轮被取消）。
+
+**Approval**（队列的一项）：`{id, session, type: permission/mode/question, tool_call, options, created, agent, agent_name, node, project, project_name, team, task, task_title, name, permission_mode, tool, kind, title, command, commands, cwd, paths, urls, read_only, danger:[{check, message}], mode_request, question}`。分组字段由团队层（`ApprovalContexter`）补全。`mode_request = {mode, from, reason, duration, source: tool/agent, options}`；`question = {message, fields:[{key, title, question, type: single/multi/text/boolean/number, options:[{value, label, description}], other, required}], url, elicitation_id, choices, source: elicitation/permission}`。
+
+**AnswerRequest**：`{decision, reason?, scope?, dir?, rule?, mode?, duration?, answers?, choice?, choices?, text?}`。
+- `decision`：`allow_once / allow_always / reject_once / reject_always`、简写 `allow / always / reject(deny)`、optionId；提问用 `accept`（给了答案时默认）/ `decline` / `cancel`。
+- **总是允许 / 总是拒绝**变成规则：`scope` = `command`（这条命令，默认用于命令）、`prefix`（这类命令：前一两个词 + `*`，如 `npm install *`）、`tool`（这个工具，默认）、`dir`（这个目录里的这类操作，默认取路径的公共目录）、`url`（这个域名，默认用于 fetch）、`session`（整个会话）；或直接给 `rule`。规则默认限定同一个 Agent、同一个项目（团队层的项目 id，没有时用主检出路径）。**Paddock 记规则，给 Agent 的回答是"允许一次"**，这样 Agent 自己不会记住，规则在设置里可见、可删；危险操作的"总是"只当一次，不建规则。没有规则库时（节点自己、没有团队层）照旧把 allow_always 交给 Agent。
+- `reason`（拒绝时）：作为消息交给 Agent：Agent 空闲时立刻作为一轮提示发过去（`origin: approval`），忙时在本轮结束后发，或者附在下一条提示前面。
+- 提问：`answers` 按字段 key 给（单选是值或标签，多选是列表），`choice / choices / text` 是第一题的简写（`text` 进它的"其他"框）。按 Agent 要的格式回：elicitation 回 `{action: accept, content}`（Claude Code 的 `question_N` / `question_N_custom`）、选项式回所选 optionId。
+- 模式申请：`mode`、`duration` 可以改批准的模式和时长。
+
+**批量**：`POST /v1/approvals/answer` `{ids}` 或 `{select: {all, session, agent, team, task, project, node, kind, tool, type, read_only}}` 加同样的回答字段。用选择器时：允许类回答跳过守卫命中的项、提问和模式申请（除非 `select.type` 点名）；拒绝类回答把提问当 decline。返回 `{answered, skipped:[{id, reason}], failed:[{id, reason}]}`。
+
+**实时流** `GET /v1/approvals/events`（SSE，`event:` 为 kind，`data:` 为 `{seq, time, kind, session, data}`）：先 `snapshot`（待处理列表），然后 `approval`（新项）、`resolved`（被回答或撤回：各设备据此去掉卡片）、`mode`（模式变化：金色 bypass 标签）、`rule` / `rule_deleted`。节点会话的事件经 Hub 转发也进这个流。
+
+**规则** Rule：`{id, decision: allow/reject, agent, project, device, session, team, task, tool, kind, command, dir, url, note, source: always/manual, approval, hits, last_used, created, updated}`；设置的字段都要匹配，空字段不限。`command` 是 glob（`*` 任意字符），**每个子命令都要匹配**（`npm install *` 不会放过 `npm install x && rm -rf y` 或 `$(…)` 里的命令），或者整行完全相同；`dir` 要求所有路径（和命令的 cwd）都在目录里；`url` 是域名（含子域名）或网址 glob；`project` 是项目 id 或路径。拒绝规则优先。新建的规则至少要有一个字段。
+
+**危险操作守卫**（`guard.json`，`GET/PUT /v1/guard`）：内置检查（可用 `disable` 关掉）：
+- `rm-outside-workspace`：递归删除（`rm -r`、`rmdir`、带通配的 rm、`find -delete` / `-exec rm`）的目标在工作区外（会跟踪 `cd`，`~` / `$HOME` 展开，其他变量和替换当作未知）；临时目录默认允许（`allow_delete` 可改）；
+- `git-force-push`：`git push --force / -f / --force-with-lease / +refspec / --delete / :branch / --mirror`、`branch -D`、`filter-branch` 等，目标不是 Paddock 自己的分支（`private_branches`，默认 `paddock/*`）；
+- `git-discard`：`reset --hard`、`clean -f`、`checkout -f`、`restore`，除非在会话自己的 Paddock worktree 里；
+- `secret-files`：改动 `.env`、`.env.*`（`.env.example` 等模板除外）、`*.pem`、`*.key`、`id_rsa*`、`.npmrc`、`credentials*.json` 等（编辑类 kind，或会写它们的命令：重定向、`sed -i`、`cp`、`rm`…），`secrets` 可加；
+- `credential-dirs`：任何访问 `~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、`~/.config/gcloud`、`~/.config/gh`、`~/.docker/config.json`、`~/.codex/auth.json`、`~/.claude/.credentials.json`、钥匙串（含 `security find-*-password`）等，`protect` 可加路径；
+- `paddock-home`：访问 Paddock 自己的目录（`$PADDOCK_HOME`）；
+- `privileged`（sudo / doas / su）、`disk`（mkfs、`dd of=/dev/…`、`diskutil erase…`、`chmod/chown -R` 到 `/` 或 `~`）、`pipe-to-shell`（`curl … | sh`）；
+- `patterns`：自定义 `{id, message, command（正则）, path（glob）, url（正则）, kinds}`。
+
+**权限模式**：`ask`（每步询问）/ `edit`（自动允许编辑）/ `plan`（只读规划）/ `bypass`。别名：`default / manual → ask`、`acceptEdits / auto-edit → edit`、`bypassPermissions / yolo / full-access → bypass`；其他字符串当作 Agent 自己的模式 id。新建会话的 `mode` 字段两种都收（默认值仍来自 `defaults.json`）。每个 Agent 的映射在注册表的 `modes`（`agents.json` 可覆盖）：Claude Code `{ask: default, edit: acceptEdits, plan: plan, bypass: bypassPermissions}`，Codex `{ask: read-only, edit: workspace-write|auto, plan: read-only, bypass: agent-full-access|full-access}`；其他 Agent 按它报告的可用模式猜（plan/architect/read-only → plan，bypass/yolo/full → bypass，accept/edit/auto → edit，default/ask/code → ask）。
+- **默认由 Paddock 执行 edit 和 bypass**：Agent 留在它"会问"的模式（Claude Code `default`、Codex `read-only`），每个请求仍到 Paddock，由 Paddock 按模式放行，守卫一直有效。原因：Agent 原生的 `bypassPermissions` / `full-access` 根本不发权限请求，`acceptEdits` 不问编辑，危险操作就拦不住了。`modes.native: true` 改为切到 Agent 自己的模式（更少的往返，但守卫只能看到 Agent 还会问的请求）。`plan` 总是用 Agent 自己的规划模式；没有的 Agent 由 Paddock 拒绝非只读请求。
+- Agent 自己切换模式（`current_mode_update`，例如在别处批准了 ExitPlanMode）时，Paddock 把它映射回权限模式、清掉临时模式，Paddock 执行的模式下再把 Agent 切回"会问"的模式。
+
+**模式申请**：
+- `paddock` MCP 总线的 `request_mode(mode, reason, duration?)`（duration：分钟数或 `"30m"`、`"2h"`，不给就是到任务结束），队列里出现一张 `type: mode` 的卡（理由、时长、当前模式），工具调用一直等到有人回答（最多 15 分钟，超时撤回）。批准后切换（可以改模式和时长），返回 `Approved … until 15:04`；拒绝返回理由。
+- Agent 自己的申请：Claude Code 的 ExitPlanMode（kind `switch_mode`，`rawInput.plan` 作为理由）也是一张模式卡；批准某个模式时，在 Paddock 执行的模式下选 Agent 的"手动批准"选项（`exit-plan-default`），由 Paddock 设成所选模式（不会选 `exit-plan-bypass` 让 Agent 自己放开）；选"继续规划"就是拒绝。
+- **切回**：到期（`expire`）、任务结束（Agent `report` done/failed 时 → `task_done`）、`POST …/mode/revoke`（`revoke`）都切回申请前的模式。临时模式不跨进程：会话停止或 agentd 重启后回到之前的模式。危险操作在 bypass 期间仍然要问。
+
+**提问**（Agent 的提问也走审批队列）：Paddock 在 `initialize` 声明 `elicitation: {form, url}`，Claude Code 适配器（0.115）因此启用 `AskUserQuestion`，把它作为 `elicitation/create`（form 模式：单选 `oneOf`、多选 `items.anyOf`、每题一个 `question_N_custom` "其他"框）发过来；MCP 服务器的 elicitation 同样经适配器转来；url 模式是"请打开这个链接"，Agent 发 `elicitation/complete` 时卡片自动消失。选项不是允许/拒绝的权限请求也当提问。提问不受规则、模式、bypass 影响，只能由人回答。
+
+**节点会话**：**规则在 Hub 上评估**（规则存在 Hub 的库里，作用域引用只有 Hub 知道的项目 / 任务 / 团队；只有一份数据，撤销立即生效，不存在复制滞后）：Hub 收到节点转来的 `permission` 事件（以及轮询发现的、Hub 重启前就在等的请求）时用自己的规则和守卫判断，命中就经节点 API 回答（`by: rule`）。"总是允许"的规则也在 Hub 上建，节点收到的是"允许一次"。**模式和守卫在节点本地执行**：权限模式是会话状态，`/mode` 经 Hub 转到节点；Hub 把自己的守卫配置推给节点（连上时和变化后），所以节点和 Hub 断开时 bypass / edit 仍然照常自动放行、危险操作仍然拦下（规则要等重连后由 Hub 处理）。`request_mode` 对节点会话经 Hub 转到节点的 `/mode/request`。
+
+**限制**：Agent 自己的设置（如 Claude Code `settings.json` 的 allow 规则）放行、不发请求的操作，Paddock 看不到；`native` 映射下同理。守卫基于命令行的静态解析：脚本文件里的命令、别名、复杂的变量拼接看不到（未知变量的递归删除按危险处理）。
+
 ---
 
 ## 9. M3 进度：跨厂商 Agent 团队
@@ -287,7 +348,7 @@ Event：`{seq, time, session, kind, data}`。status 取值：`starting / idle / 
 |---|---|---|
 | 统一会话存储 `internal/store` | ✅ | `$PADDOCK_HOME/paddock.db`（modernc.org/sqlite，WAL，`PRAGMA user_version` 迁移）：工作区 / 项目 / 任务 / 团队 / 会话（子 Agent 用 `parent` 挂在父会话下）/ 消息树（每条消息有 `parent`，会话的 `head` 指向当前叶子，分叉、回滚都不丢历史）/ 用量 / 附件（按哈希）/ 总线消息与收件箱 / 团队事件 / 交付物与版本。内容块是 Anthropic Messages 格式加 ACP 字段（tool kind、status、paths）；`StripVendor` 跨厂商时剥掉 thinking 签名、redacted thinking、Responses 加密 reasoning |
 | 从 JSONL 导入 `internal/team` | ✅ | `events.jsonl` 仍是原始日志；存储由它生成：agentd 的每个事件实时导入（每轮一条 user + 一条 assistant 消息，工具调用合并为 tool_use / tool_result，记录轮前检查点号），启动时补导入没导完的会话（`imported_seq`） |
-| 团队总线 `paddock` MCP `internal/mcpbus` | ✅ | 每个会话由 agentd 注入一个 stdio MCP 服务器（`paddock mcp-bus`，`session/new` 和 `session/load` 都带上），它只是代理：工具在 agentd 里执行（`POST /v1/bus/call`，按会话派生的 HMAC token 认证）。工具：`list_teammates`、`send_message`、`read_inbox`、`wait_for_message`、`delegate`、`ask`、`report`、`share`、`present`、`publish`（暂为本机链接）、`web_search`、`web_fetch`、`generate_image`、`vision` |
+| 团队总线 `paddock` MCP `internal/mcpbus` | ✅ | 每个会话由 agentd 注入一个 stdio MCP 服务器（`paddock mcp-bus`，`session/new` 和 `session/load` 都带上），它只是代理：工具在 agentd 里执行（`POST /v1/bus/call`，按会话派生的 HMAC token 认证）。工具：`list_teammates`、`send_message`、`read_inbox`、`wait_for_message`、`delegate`、`ask`、`report`、`share`、`present`、`publish`（暂为本机链接）、`web_search`、`web_fetch`、`generate_image`、`vision`、`request_mode`（申请权限模式，见第 8 节） |
 | 消息投递 | ✅ | 持久化在 SQLite；`to` 可以是名字 / 角色 / 会话 id / `*` / `you`（人）。在 `wait_for_message` 的直接唤醒；空闲的 Agent 自动收到一轮提示（消息内容 + 附件复制到 `.paddock/inbox/`）；忙的在本轮结束后或下一轮提示前收到（`PromptPrefix`）；都出现在发送方和接收方的事件流（`bus`）与团队事件流 |
 | 团队编排 | ✅ | `POST /v1/teams` 模板：`single`（单 Agent）、`lead_workers`（主控拿到团队提示，用 `delegate` 派活；`workers` 是建议名单）、`versions`（N 个 Agent 各做一版，主控等汇报后比较、挑选、合并）。`delegate` 在主仓库下新开 worktree（从委派者当前文件的检查点分出）、任意厂商、加入团队；完成用 `report` 汇报给委派者（同时抄送"你"）。`device` 可指定节点或 `auto`，`dir` 是该设备上的检出（见第 10 节）；不给 `dir` 时用项目在该设备上登记的检出，没有就按远程仓库自动克隆并登记 |
 | 对话操作 | ✅ | Fork（从消息分叉：复制到该点的历史 + 从该点检查点建新 worktree + 新会话，可换 Agent / 模型；历史作为上下文交给新 Agent）、拆分（每项一个 Fork，原会话变主控并建团队）、交接（同一 Agent 且支持 `session/load` 时原生加载；否则历史作为上下文；或经网关用便宜模型写交接摘要）、回滚（恢复检查点 + 移动树指针，被撤销的支线保留，下一轮告知 Agent）、合并（给各分支打快照提交，交给主控 Agent 比较并合并） |

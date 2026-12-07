@@ -37,6 +37,10 @@ type Agent struct {
 	Defaults *agentcfg.Default `json:"defaults,omitempty"`
 	// TUI is the agent's own terminal interface, for terminal mode.
 	TUI *TUI `json:"tui,omitempty"`
+	// Modes maps Paddock's permission modes (ask, edit, plan, bypass) to
+	// the agent's own ACP modes; agents without one are guessed from the
+	// modes they report.
+	Modes *ModeMap `json:"modes,omitempty"`
 }
 
 // TUI says how to run an agent's own interface in a terminal, continuing
@@ -80,6 +84,7 @@ func Builtins() []Agent {
 		// --fork-session); --session-id starts one with an id we pick.
 		TUI: &TUI{Command: "claude", Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
 			Model: []string{"--model", "{model}"}},
+		Modes: &ModeMap{Ask: []string{"default"}, Edit: []string{"acceptEdits"}, Plan: []string{"plan"}, Bypass: []string{"bypassPermissions"}},
 	}
 	// Reuse the installed Claude Code rather than the adapter's bundled copy.
 	if p, err := exec.LookPath("claude"); err == nil {
@@ -95,6 +100,10 @@ func Builtins() []Agent {
 			// The adapter's session id is the Codex thread id: codex resume <id>.
 			TUI: &TUI{Command: "codex", Resume: []string{"resume", "{session}"}, Model: []string{"-m", "{model}"},
 				Gateway: []string{"-c", `openai_base_url="{gateway}/v1"`}},
+			// codex-acp 2.x: read-only / workspace-write / agent (auto review) /
+			// agent-full-access; older: read-only / auto / full-access.
+			Modes: &ModeMap{Ask: []string{"read-only"}, Edit: []string{"workspace-write", "auto"}, Plan: []string{"read-only"},
+				Bypass: []string{"agent-full-access", "full-access"}},
 		},
 		{
 			// Antigravity CLI's native ACP server (v1.5.0+); it reuses the
@@ -175,6 +184,9 @@ func LoadRegistry(home string) (*Registry, error) {
 		}
 		if a.TUI != nil {
 			base.TUI = a.TUI
+		}
+		if a.Modes != nil {
+			base.Modes = a.Modes
 		}
 		base.ID = a.ID
 		r.agents[a.ID] = base

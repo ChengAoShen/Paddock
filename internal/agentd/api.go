@@ -31,12 +31,12 @@ import (
 //	POST /v1/sessions/{id}/checkpoints/{n}/restore
 //	GET  /v1/defaults                             per-agent defaults (model, mode, effort, direct, device)
 //	PUT  /v1/defaults/{agent}                     replace one agent's defaults
-//	GET  /v1/approvals                            pending permission requests
-//	POST /v1/approvals/{id}                       answer: {"decision": "allow_once"}
 //	POST /v1/attachments                          upload (raw body, Content-Type)
 //	GET  /v1/attachments/{hash}                   download
 //
-// and the terminal, git and checkout endpoints (see termRoutes).
+// and the approval queue, rules, guard and mode endpoints (see
+// approvalRoutes) and the terminal, git and checkout endpoints (see
+// termRoutes).
 //
 // It only answers requests addressed to a loopback host, from no browser
 // origin or a loopback one, so web pages cannot drive it.
@@ -119,16 +119,7 @@ func (m *Manager) Handler() http.Handler {
 		d, err := m.SetDefault(r.PathValue("agent"), v)
 		reply(w, d, err)
 	})
-	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, m.Approvals(), nil) })
-	mux.HandleFunc("POST /v1/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Decision string `json:"decision"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		reply(w, ok, m.Answer(r.Context(), r.PathValue("id"), req.Decision))
-	})
+	m.approvalRoutes(mux)
 	mux.HandleFunc("POST /v1/attachments", func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(io.LimitReader(r.Body, MaxAttachment+1))
 		if err != nil {

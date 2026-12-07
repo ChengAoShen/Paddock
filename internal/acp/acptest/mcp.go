@@ -30,6 +30,27 @@ type Step struct {
 	Subagent string          `json:"subagent,omitempty"`
 	Result   string          `json:"result,omitempty"`
 	Say      string          `json:"say,omitempty"`
+	// Perm asks permission for a tool call (said as "perm: <option id>"
+	// or "perm: cancelled"); Ask sends an elicitation/create form (said as
+	// "ask: <action> <content JSON>").
+	Perm *Perm           `json:"perm,omitempty"`
+	Ask  json.RawMessage `json:"ask,omitempty"`
+}
+
+// Perm is a permission request: the tool call is announced first
+// (tool_call update with Kind, Paths as locations, Input as rawInput and
+// Tool as _meta.claudeCode.toolName), then requested with only its id,
+// title and input, as claude-agent-acp does. Options default to allow
+// once / always / reject.
+type Perm struct {
+	Title   string                 `json:"title,omitempty"`
+	Kind    string                 `json:"kind,omitempty"`
+	Tool    string                 `json:"tool,omitempty"`
+	Input   json.RawMessage        `json:"input,omitempty"`
+	Paths   []string               `json:"paths,omitempty"`
+	Options []acp.PermissionOption `json:"options,omitempty"`
+	// Bare skips the tool_call update (the request carries kind itself).
+	Bare bool `json:"bare,omitempty"`
 }
 
 // Script renders steps as the prompt line the fake agent runs.
@@ -94,6 +115,66 @@ func (a *agent) runScript(ctx context.Context, sid, cwd string, steps []Step) (a
 		switch {
 		case st.Say != "":
 			a.say(sid, st.Say+"\n")
+		case st.Perm != nil:
+			p := st.Perm
+			tc := map[string]any{"toolCallId": id, "title": p.Title}
+			full := map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "title": p.Title, "kind": p.Kind, "status": "pending"}
+			if len(p.Input) > 0 {
+				tc["rawInput"] = p.Input
+				full["rawInput"] = p.Input
+			}
+			if p.Tool != "" {
+				full["_meta"] = map[string]any{"claudeCode": map[string]any{"toolName": p.Tool}}
+			}
+			var locs []any
+			for _, x := range p.Paths {
+				locs = append(locs, map[string]any{"path": x})
+			}
+			if locs != nil {
+				full["locations"] = locs
+			}
+			if p.Bare {
+				tc["kind"] = p.Kind
+				if locs != nil {
+					tc["locations"] = locs
+				}
+			} else {
+				a.update(sid, full)
+			}
+			opts := p.Options
+			if opts == nil {
+				opts = []acp.PermissionOption{{OptionID: "yes", Name: "Allow", Kind: acp.AllowOnce},
+					{OptionID: "always", Name: "Always allow", Kind: acp.AllowAlways}, {OptionID: "no", Name: "Reject", Kind: acp.RejectOnce}}
+			}
+			var perm acp.RequestPermissionResponse
+			err := a.conn.Call(ctx, "session/request_permission", map[string]any{"sessionId": sid, "toolCall": tc, "options": opts}, &perm)
+			out := perm.Outcome.OptionID
+			if err != nil {
+				out = "error " + err.Error()
+			} else if perm.Outcome.Outcome != "selected" {
+				out = perm.Outcome.Outcome
+			}
+			a.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed"})
+			a.say(sid, "perm: "+out+"\n")
+		case len(st.Ask) > 0:
+			var req map[string]any
+			_ = json.Unmarshal(st.Ask, &req)
+			req["sessionId"] = sid
+			if req["mode"] == nil {
+				req["mode"] = "form"
+			}
+			var res json.RawMessage
+			err := a.conn.Call(ctx, "elicitation/create", req, &res)
+			if err != nil {
+				a.say(sid, "ask: error "+err.Error()+"\n")
+			} else {
+				var r struct {
+					Action  string          `json:"action"`
+					Content json.RawMessage `json:"content"`
+				}
+				_ = json.Unmarshal(res, &r)
+				a.say(sid, "ask: "+r.Action+" "+string(r.Content)+"\n")
+			}
 		case st.Write != "":
 			path := filepath.Join(cwd, st.Write)
 			a.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "title": "Write " + st.Write, "kind": "edit",

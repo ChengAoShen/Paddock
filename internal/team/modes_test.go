@@ -1,0 +1,87 @@
+package team
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"paddock/internal/acp"
+	"paddock/internal/acp/acptest"
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+)
+
+// request_mode on the `paddock` MCP bus: a mode item in the queue with
+// the team's grouping fields; approved, the session switches; report
+// done ends the grant. Rules live in the Hub's store.
+func TestRequestModeTool(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	script := acptest.Script(
+		acptest.Step{Tool: "request_mode", Args: args(map[string]any{"mode": "bypass", "reason": "long test run", "duration": 30})},
+		acptest.Step{Perm: &acptest.Perm{Title: "make test", Kind: "execute", Tool: "Bash", Input: args(map[string]string{"command": "make test"})}},
+		acptest.Step{Tool: "report", Args: args(map[string]string{"status": "done", "summary": "tests pass"})},
+	)
+	var ts TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Title: "Tests", Description: script, Dir: repo, Template: TemplateSingle,
+		Lead: MemberSpec{Agent: "fake"}}, &ts)
+	id := ts.Lead
+	var a agentd.Approval
+	waitFor(t, "mode request", 20e9, func() bool {
+		for _, x := range e.m.Approvals() {
+			if x.Type == agentd.ApprovalMode {
+				a = x
+				return true
+			}
+		}
+		return false
+	})
+	if a.Session != id || a.Mode.Mode != "bypass" || a.Mode.Reason != "long test run" || a.Mode.Duration != "30m" || a.Team != ts.ID || a.Task == "" || a.TaskTitle != "Tests" || a.Project == "" {
+		t.Fatalf("mode item %+v %+v", a, a.Mode)
+	}
+	e.post(t, "/v1/approvals/"+a.ID, agentd.AnswerRequest{Decision: "allow"}, nil)
+	e.idle(t, id, 1)
+	var text strings.Builder
+	sawBypass := false
+	for _, ev := range e.h.readLog(id) {
+		switch ev.Kind {
+		case agentd.EventUpdate:
+			var n acp.SessionNotification
+			_ = json.Unmarshal(ev.Data, &n)
+			if n.Update.Kind == acp.UpdateAgentMessage && n.Update.Content != nil {
+				text.WriteString(n.Update.Content.Text)
+			}
+		case agentd.EventResolved:
+			if strings.Contains(string(ev.Data), `"by":"bypass"`) {
+				sawBypass = true
+			}
+		}
+	}
+	if !strings.Contains(text.String(), "request_mode: Approved: the session is now in bypass mode until") || !sawBypass || !strings.Contains(text.String(), "perm: yes") {
+		t.Fatalf("agent saw: %s (bypass auto: %v)", text.String(), sawBypass)
+	}
+	// report done ended the grant.
+	waitFor(t, "grant ended", 10e9, func() bool {
+		meta, _ := e.m.Session(id)
+		return meta.PermissionMode == agentd.ModeAsk && meta.ModeGrant == nil
+	})
+
+	// Rules over the API, matched for this team's project.
+	var rule store.Rule
+	e.post(t, "/v1/rules", store.Rule{Tool: "Bash", Command: "make *", Project: a.Project}, &rule)
+	var rules []store.Rule
+	e.get(t, "/v1/rules", &rules)
+	if len(rules) != 1 || rules[0].ID != rule.ID {
+		t.Fatalf("rules %+v", rules)
+	}
+	if err := e.m.Prompt(ctx, id, agentd.PromptRequest{Text: acptest.Script(acptest.Step{Perm: &acptest.Perm{Title: "make lint", Kind: "execute", Tool: "Bash", Input: args(map[string]string{"command": "make lint"})}})}); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(t, id, 2)
+	got, _ := e.h.db.Rule(rule.ID)
+	if got.Hits != 1 {
+		t.Errorf("rule hits %d", got.Hits)
+	}
+}

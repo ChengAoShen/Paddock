@@ -38,6 +38,10 @@ import (
 
 const envKey = "PADDOCK_FAKE_ACP_AGENT"
 
+// ModesEnv lists the modes the fake agent reports (comma-separated, the
+// first is current); default "default,plan".
+const ModesEnv = "PADDOCK_FAKE_ACP_MODES"
+
 // IsAgent reports whether this process was started as the fake agent.
 func IsAgent() bool { return os.Getenv(envKey) == "1" }
 
@@ -57,12 +61,14 @@ type agent struct {
 	cancels map[string]context.CancelFunc
 	mcp     map[string][]acp.McpServer
 	clients map[string]*mcpClient
+	mode    map[string]string
+	modeLog []string
 	n       int
 }
 
 // Main runs the fake agent on stdin/stdout until stdin closes.
 func Main() {
-	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}}
+	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}}
 	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
 	<-a.conn.Done()
 }
@@ -114,9 +120,25 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if method == "session/load" {
 			a.update(id, map[string]any{"sessionUpdate": "user_message_chunk", "content": acp.TextBlock("earlier prompt")})
 		}
+		modes := []any{map[string]any{"id": "default", "name": "Default"}, map[string]any{"id": "plan", "name": "Plan"}}
+		current := "default"
+		if v := os.Getenv(ModesEnv); v != "" { // e.g. Claude Code's: default,acceptEdits,plan,bypassPermissions
+			modes = nil
+			for i, m := range strings.Split(v, ",") {
+				if i == 0 {
+					current = m
+				}
+				modes = append(modes, map[string]any{"id": m, "name": m})
+			}
+		}
+		a.mu.Lock()
+		if m := a.mode[id]; m != "" {
+			current = m
+		}
+		a.mu.Unlock()
 		return map[string]any{
 			"sessionId": id,
-			"modes":     map[string]any{"currentModeId": "default", "availableModes": []any{map[string]any{"id": "default", "name": "Default"}, map[string]any{"id": "plan", "name": "Plan"}}},
+			"modes":     map[string]any{"currentModeId": current, "availableModes": modes},
 			"configOptions": []any{map[string]any{
 				"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "fake-small",
 				"options": []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}},
@@ -125,6 +147,10 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 	case "session/set_mode":
 		var req acp.SetModeRequest
 		_ = json.Unmarshal(params, &req)
+		a.mu.Lock()
+		a.mode[req.SessionID] = req.ModeID
+		a.modeLog = append(a.modeLog, req.ModeID)
+		a.mu.Unlock()
 		a.update(req.SessionID, map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": req.ModeID})
 		return map[string]any{}, nil
 	case "session/set_config_option":
@@ -243,6 +269,13 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 			"content": []any{map[string]any{"type": "diff", "path": path, "newText": "hi\nthere\n"}}})
 		a.update(sid, map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "write file", "priority": "high", "status": "completed"}}})
 		a.update(sid, map[string]any{"sessionUpdate": "some_future_update", "x": 1})
+		return done()
+	case "modes":
+		a.mu.Lock()
+		log := strings.Join(a.modeLog, ",")
+		cur := a.mode[sid]
+		a.mu.Unlock()
+		a.say(sid, "modes: "+log+" current="+cur)
 		return done()
 	case "outside":
 		err := a.conn.Call(ctx, "fs/write_text_file", acp.WriteTextFileRequest{SessionID: sid, Path: filepath.Join(filepath.Dir(cwd), "escape.txt"), Content: "x"}, nil)

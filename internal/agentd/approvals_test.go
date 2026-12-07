@@ -1,0 +1,617 @@
+package agentd
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"paddock/internal/acp"
+	"paddock/internal/acp/acptest"
+	"paddock/internal/store"
+)
+
+// policyEnv is a Manager with a rule store and two fake agents: "fake"
+// (modes default, plan) and "cc" (Claude Code's modes and mode map).
+type policyEnv struct {
+	m  *Manager
+	db *store.Store
+}
+
+func newPolicyEnv(t *testing.T) *policyEnv {
+	t.Helper()
+	reg := &Registry{agents: map[string]Agent{}}
+	env := map[string]string{}
+	for _, kv := range acptest.Env() {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	reg.Add(Agent{ID: "fake", Name: "Fake", Command: acptest.Command(), Args: acptest.Args(), Env: env})
+	ccEnv := map[string]string{acptest.ModesEnv: "default,acceptEdits,plan,bypassPermissions"}
+	for k, v := range env {
+		ccEnv[k] = v
+	}
+	cc := Builtins()[0].Modes
+	reg.Add(Agent{ID: "cc", Name: "CC", Command: acptest.Command(), Args: acptest.Args(), Env: ccEnv, Modes: cc})
+	home := t.TempDir()
+	m, err := New(Options{Home: home, Registry: reg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(home, "paddock.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetRules(db)
+	t.Cleanup(func() { m.Close(); db.Close() })
+	return &policyEnv{m: m, db: db}
+}
+
+// start makes a session and waits until it is idle.
+func (e *policyEnv) start(t *testing.T, req CreateRequest) (Meta, <-chan Event) {
+	t.Helper()
+	if req.Dir == "" {
+		req.Dir = t.TempDir()
+	}
+	meta, err := e.m.Create(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ch, err := e.m.Events(ctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, ch, func(ev Event) bool { return ev.Kind == EventStatus && strings.Contains(string(ev.Data), `"idle"`) })
+	return e.m.get(meta.ID).Meta(), ch
+}
+
+func nextEvent(t *testing.T, ch <-chan Event, stop func(Event) bool) Event {
+	t.Helper()
+	timeout := time.After(15 * time.Second)
+	for {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				t.Fatal("event stream ended")
+			}
+			if stop(ev) {
+				return ev
+			}
+		case <-timeout:
+			t.Fatal("timed out waiting for an event")
+		}
+	}
+}
+
+// turn sends a prompt and reads until the turn ends: answer is called for
+// each pending item (nil answer: leave it). It returns the agent's text
+// and the resolutions seen.
+func turn(t *testing.T, m *Manager, ch <-chan Event, id, prompt string, answer func(Approval) *AnswerRequest) (string, []Resolution) {
+	t.Helper()
+	if prompt != "" {
+		if err := m.Prompt(context.Background(), id, PromptRequest{Text: prompt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var text strings.Builder
+	var res []Resolution
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				t.Fatalf("stream ended: %s", text.String())
+			}
+			switch ev.Kind {
+			case EventUpdate:
+				var n acp.SessionNotification
+				_ = json.Unmarshal(ev.Data, &n)
+				if n.Update.Kind == acp.UpdateAgentMessage && n.Update.Content != nil {
+					text.WriteString(n.Update.Content.Text)
+				}
+			case EventPermission:
+				var a Approval
+				_ = json.Unmarshal(ev.Data, &a)
+				if answer != nil {
+					go func() {
+						// The resolved event of an automatic answer follows at once.
+						time.Sleep(20 * time.Millisecond)
+						if _, pending := m.approval(a.ID); !pending {
+							return
+						}
+						if req := answer(a); req != nil {
+							if err := m.AnswerWith(context.Background(), a.ID, *req); err != nil {
+								t.Errorf("answer %s: %v", a.ID, err)
+							}
+						}
+					}()
+				}
+			case EventResolved:
+				var r Resolution
+				_ = json.Unmarshal(ev.Data, &r)
+				res = append(res, r)
+			case EventTurnEnd:
+				return text.String(), res
+			}
+		case <-timeout:
+			t.Fatalf("turn did not end: %s", text.String())
+		}
+	}
+}
+
+func permStep(p acptest.Perm) string { return acptest.Script(acptest.Step{Perm: &p}) }
+
+func bashPerm(cmd string) acptest.Perm {
+	in, _ := json.Marshal(map[string]string{"command": cmd})
+	return acptest.Perm{Title: cmd, Kind: "execute", Tool: "Bash", Input: in}
+}
+
+func TestRulesAutoApprove(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "fake"})
+	allow := func(Approval) *AnswerRequest { return &AnswerRequest{Decision: "always", Scope: ScopePrefix} }
+
+	// First time: asked; "always" (this kind of command) makes a rule and
+	// the agent is answered once.
+	text, res := turn(t, e.m, ch, meta.ID, permStep(bashPerm("npm install left-pad")), allow)
+	if !strings.Contains(text, "perm: yes") || len(res) != 1 || res[0].Rule == "" || res[0].Auto {
+		t.Fatalf("first: %q %+v", text, res)
+	}
+	rules, _ := e.db.Rules()
+	if len(rules) != 1 || rules[0].Command != "npm install *" || rules[0].Agent != "fake" || rules[0].Project != meta.Dir || rules[0].Source != "always" {
+		t.Fatalf("rule %+v", rules)
+	}
+	// Second time, another package: answered by the rule, logged.
+	text, res = turn(t, e.m, ch, meta.ID, permStep(bashPerm("npm install lodash")), func(Approval) *AnswerRequest {
+		t.Error("asked again")
+		return nil
+	})
+	if !strings.Contains(text, "perm: yes") || len(res) != 1 || !res[0].Auto || res[0].By != "rule" || res[0].Rule != rules[0].ID {
+		t.Fatalf("second: %q %+v", text, res)
+	}
+	if r, _ := e.db.Rule(rules[0].ID); r.Hits != 1 {
+		t.Errorf("hits %d", r.Hits)
+	}
+	// A compound command is matched part by part: the rm is not covered.
+	var asked bool
+	text, _ = turn(t, e.m, ch, meta.ID, permStep(bashPerm("npm install x && rm -rf build")), func(Approval) *AnswerRequest {
+		asked = true
+		return &AnswerRequest{Decision: "reject"}
+	})
+	if !asked || !strings.Contains(text, "perm: no") {
+		t.Errorf("compound: asked=%v %q", asked, text)
+	}
+	// Reject rules win; CRUD through the API helpers.
+	rr, err := e.m.PutRule(store.Rule{Decision: "deny", Tool: "Bash", Command: "npm install evil*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, res = turn(t, e.m, ch, meta.ID, permStep(bashPerm("npm install evil-pkg")), nil)
+	if !strings.Contains(text, "perm: no") || res[0].Rule != rr.ID {
+		t.Errorf("reject rule: %q %+v", text, res)
+	}
+	if _, err := e.m.PutRule(store.Rule{Decision: "allow"}); err == nil {
+		t.Error("an empty rule was accepted")
+	}
+	if err := e.m.DeleteRule(rr.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.DeleteRule(rr.ID); err == nil {
+		t.Error("deleted twice")
+	}
+	// Scopes: dir and url, tool.
+	ws := meta.Dir
+	f := Facts{Kind: "edit", Tool: "Edit", Paths: []string{filepath.Join(ws, "src/a.go"), filepath.Join(ws, "src/b/c.go")}}
+	r, err := ruleFor(Approval{Facts: f, Agent: "fake", Session: meta.ID}, meta, ScopeDir, "")
+	if err != nil || r.Dir != filepath.Join(ws, "src") || r.Kind != "edit" {
+		t.Errorf("dir rule %+v %v", r, err)
+	}
+	sub := ruleSubject{Facts: Facts{Kind: "edit", Paths: []string{filepath.Join(ws, "src/z.go")}}, Agent: "fake", Project: ws}
+	if !ruleMatches(r, sub) {
+		t.Error("dir rule does not match inside")
+	}
+	sub.Paths = []string{filepath.Join(ws, "other.go")}
+	if ruleMatches(r, sub) {
+		t.Error("dir rule matches outside")
+	}
+	r, _ = ruleFor(Approval{Facts: Facts{Kind: "fetch", URLs: []string{"https://docs.github.com/x"}}}, meta, "", "")
+	if r.URL != "docs.github.com" || !urlMatches("github.com", "https://api.github.com/") || urlMatches("github.com", "https://evilgithub.com") {
+		t.Errorf("url rule %+v", r)
+	}
+	r, _ = ruleFor(Approval{Session: meta.ID}, meta, ScopeSession, "")
+	if r.Session != meta.ID || r.Project != "" || !ruleMatches(r, ruleSubject{Session: meta.ID, Agent: "fake"}) {
+		t.Errorf("session rule %+v", r)
+	}
+}
+
+func TestGuardOverridesRulesAndBypass(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "fake", Mode: "bypass"})
+	if meta.PermissionMode != ModeBypass {
+		t.Fatalf("mode %+v", meta)
+	}
+	// A rule allowing any rm, and bypass: a normal rm runs by itself...
+	if _, err := e.m.PutRule(store.Rule{Tool: "Bash", Command: "rm *"}); err != nil {
+		t.Fatal(err)
+	}
+	text, res := turn(t, e.m, ch, meta.ID, permStep(bashPerm("rm -rf build")), nil)
+	if !strings.Contains(text, "perm: yes") || !res[0].Auto || res[0].By != "bypass" {
+		t.Fatalf("bypass: %q %+v", text, res)
+	}
+	// ...a dangerous one still asks, flagged, and "always" makes no rule.
+	home, _ := os.UserHomeDir()
+	var seen Approval
+	text, res = turn(t, e.m, ch, meta.ID, permStep(bashPerm("rm -rf "+filepath.Join(home, "Documents"))), func(a Approval) *AnswerRequest {
+		seen = a
+		return &AnswerRequest{Decision: "always"}
+	})
+	if len(seen.Danger) == 0 || seen.Danger[0].Check != GuardRmOutside || res[0].Auto || res[0].Rule != "" || !strings.Contains(text, "perm: yes") {
+		t.Fatalf("dangerous: %+v %+v %q", seen, res, text)
+	}
+	if rules, _ := e.db.Rules(); len(rules) != 1 {
+		t.Errorf("a rule was made for a dangerous request: %+v", rules)
+	}
+	// .env edit and force push too.
+	for _, p := range []acptest.Perm{
+		{Title: "Edit .env", Kind: "edit", Tool: "Edit", Paths: []string{filepath.Join(meta.Dir, ".env")}},
+		bashPerm("git push --force origin main"),
+	} {
+		var asked bool
+		turn(t, e.m, ch, meta.ID, permStep(p), func(a Approval) *AnswerRequest {
+			asked = len(a.Danger) > 0
+			return &AnswerRequest{Decision: "reject"}
+		})
+		if !asked {
+			t.Errorf("%s was not asked", p.Title)
+		}
+	}
+	// Batch selectors skip dangerous items.
+}
+
+func TestBatchAnswersAndReasons(t *testing.T) {
+	e := newPolicyEnv(t)
+	var ids []string
+	var chs []<-chan Event
+	for range 3 {
+		meta, ch := e.start(t, CreateRequest{Agent: "fake"})
+		ids, chs = append(ids, meta.ID), append(chs, ch)
+	}
+	ro := acptest.Perm{Title: "Read a.txt", Kind: "read", Tool: "Read", Input: json.RawMessage(`{"file_path":"a.txt"}`)}
+	home, _ := os.UserHomeDir()
+	prompts := []string{permStep(ro), permStep(bashPerm("make deploy")), permStep(bashPerm("rm -rf " + home + "/x"))}
+	for i, id := range ids {
+		if err := e.m.Prompt(context.Background(), id, PromptRequest{Text: prompts[i]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor := func(n int) []Approval {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if l := e.m.Approvals(); len(l) == n {
+				return l
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("want %d approvals, have %d", n, len(e.m.Approvals()))
+		return nil
+	}
+	list := waitFor(3)
+	slices.SortFunc(list, func(a, b Approval) int { return slices.Index(ids, a.Session) - slices.Index(ids, b.Session) })
+	if !list[0].ReadOnly || list[0].Agent != "fake" || list[0].Type != ApprovalPermission || list[0].Kind != "read" {
+		t.Errorf("grouping fields %+v", list[0])
+	}
+	feedCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	feed := e.m.ApprovalFeed(feedCtx)
+	if ev := <-feed; ev.Kind != FeedSnapshot {
+		t.Fatalf("feed starts with %s", ev.Kind)
+	}
+	// "Allow all read-only".
+	yes := true
+	res, err := e.m.AnswerBatch(context.Background(), BatchRequest{Select: &Selector{ReadOnly: &yes}, AnswerRequest: AnswerRequest{Decision: "allow"}})
+	if err != nil || len(res.Answered) != 1 {
+		t.Fatalf("read-only batch %+v %v", res, err)
+	}
+	if ev := <-feed; ev.Kind != FeedResolved || ev.Session != ids[0] {
+		t.Errorf("feed %+v", ev)
+	}
+	// "Allow all": the dangerous one is skipped.
+	res, _ = e.m.AnswerBatch(context.Background(), BatchRequest{Select: &Selector{All: true}, AnswerRequest: AnswerRequest{Decision: "allow"}})
+	if len(res.Answered) != 1 || len(res.Skipped) != 1 || res.Skipped[0].ID == "" {
+		t.Fatalf("allow all %+v", res)
+	}
+	// "Reject all" with a reason: reaches the agent as its next prompt.
+	res, _ = e.m.AnswerBatch(context.Background(), BatchRequest{Select: &Selector{All: true}, AnswerRequest: AnswerRequest{Decision: "reject", Reason: "never delete outside the repo"}})
+	if len(res.Answered) != 1 || res.Answered[0] != list[2].ID {
+		t.Fatalf("reject all %+v", res)
+	}
+	text, _ := turn(t, e.m, chs[2], ids[2], "", nil) // the rejected turn
+	if !strings.Contains(text, "perm: no") {
+		t.Errorf("rejected turn %q", text)
+	}
+	text, _ = turn(t, e.m, chs[2], ids[2], "", nil) // the reason, delivered by itself
+	if !strings.Contains(text, "never delete outside the repo") || !strings.Contains(text, "denied your request (rm -rf") {
+		t.Errorf("reason not delivered: %q", text)
+	}
+	if _, err := e.m.AnswerBatch(context.Background(), BatchRequest{AnswerRequest: AnswerRequest{Decision: "allow"}}); err == nil {
+		t.Error("a batch without ids or selector was accepted")
+	}
+	res, _ = e.m.AnswerBatch(context.Background(), BatchRequest{IDs: []string{"nope"}, AnswerRequest: AnswerRequest{Decision: "allow"}})
+	if len(res.Failed) != 1 {
+		t.Errorf("unknown id %+v", res)
+	}
+
+	// A reason given while the agent is busy goes with its next prompt.
+	meta, ch := e.start(t, CreateRequest{Agent: "fake"})
+	turn(t, e.m, ch, meta.ID, permStep(bashPerm("make")), func(Approval) *AnswerRequest {
+		return &AnswerRequest{Decision: "deny", Reason: "use the Makefile target test"}
+	})
+	text, _ = turn(t, e.m, ch, meta.ID, "", nil)
+	if !strings.Contains(text, "use the Makefile target test") {
+		t.Errorf("reason: %q", text)
+	}
+}
+
+func TestPermissionModes(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "cc", Mode: "acceptEdits"})
+	if meta.PermissionMode != ModeEdit || meta.Mode != "default" {
+		t.Fatalf("start: edit mode enforced by Paddock (agent stays in default): %+v", meta)
+	}
+	edit := acptest.Perm{Title: "Write a.go", Kind: "edit", Tool: "Write", Paths: []string{filepath.Join(meta.Dir, "a.go")}}
+	text, res := turn(t, e.m, ch, meta.ID, permStep(edit), nil)
+	if !strings.Contains(text, "perm: yes") || res[0].By != "auto_edit" {
+		t.Fatalf("auto edit: %q %+v", text, res)
+	}
+	outside := edit
+	outside.Paths = []string{"/etc/hosts"}
+	text, _ = turn(t, e.m, ch, meta.ID, permStep(outside), func(Approval) *AnswerRequest { return &AnswerRequest{Decision: "reject"} })
+	if !strings.Contains(text, "perm: no") {
+		t.Errorf("outside edit not asked: %q", text)
+	}
+	// Live switch to bypass: a command runs by itself.
+	m2, err := e.m.SetMode(context.Background(), meta.ID, ModeSetRequest{Mode: "bypass"})
+	if err != nil || m2.PermissionMode != ModeBypass || m2.Mode != "default" {
+		t.Fatalf("set bypass %+v %v", m2, err)
+	}
+	nextEvent(t, ch, func(ev Event) bool { return ev.Kind == EventMode && strings.Contains(string(ev.Data), `"bypass"`) })
+	text, res = turn(t, e.m, ch, meta.ID, permStep(bashPerm("make all")), nil)
+	if !strings.Contains(text, "perm: yes") || res[0].By != "bypass" {
+		t.Fatalf("bypass: %q %+v", text, res)
+	}
+	// Plan: the agent's own plan mode.
+	if m2, _ = e.m.SetMode(context.Background(), meta.ID, ModeSetRequest{Mode: "plan"}); m2.Mode != "plan" {
+		t.Fatalf("plan %+v", m2)
+	}
+	text, _ = turn(t, e.m, ch, meta.ID, "modes", nil)
+	if !strings.Contains(text, "modes: acceptEdits") && !strings.Contains(text, "current=plan") {
+		t.Errorf("agent modes: %q", text)
+	}
+	// The agent's own mode id is taken too; native mapping uses it.
+	if m2, _ = e.m.SetMode(context.Background(), meta.ID, ModeSetRequest{Mode: "acceptEdits"}); m2.PermissionMode != ModeEdit {
+		t.Errorf("native id %+v", m2)
+	}
+	cc := Builtins()[0]
+	avail := []acp.SessionMode{{ID: "default"}, {ID: "acceptEdits"}, {ID: "plan"}, {ID: "bypassPermissions"}}
+	cc.Modes.Native = true
+	if agentModeFor(cc, ModeBypass, avail) != "bypassPermissions" || agentModeFor(cc, ModeEdit, avail) != "acceptEdits" {
+		t.Error("native mapping")
+	}
+	codex := Builtins()[1]
+	cavail := []acp.SessionMode{{ID: "read-only"}, {ID: "workspace-write"}, {ID: "agent"}, {ID: "agent-full-access"}}
+	if agentModeFor(codex, ModeAsk, cavail) != "read-only" || agentModeFor(codex, ModeBypass, cavail) != "read-only" || nativeMode(codex, ModeBypass, cavail) != "agent-full-access" || hasNativePlan(codex, cavail) {
+		t.Error("codex mapping")
+	}
+	other := Agent{ID: "x"}
+	oavail := []acp.SessionMode{{ID: "code", Name: "Code"}, {ID: "architect", Name: "Architect"}, {ID: "yolo", Name: "YOLO"}}
+	if agentModeFor(other, ModePlan, oavail) != "architect" || nativeMode(other, ModeBypass, oavail) != "yolo" || agentModeFor(other, ModeAsk, oavail) != "code" {
+		t.Error("guessed mapping")
+	}
+
+	// Plan for an agent without a plan mode: non-read-only requests are refused.
+	fm, fch := e.start(t, CreateRequest{Agent: "fake"})
+	if _, err := e.m.SetMode(context.Background(), fm.ID, ModeSetRequest{Mode: "plan"}); err != nil {
+		t.Fatal(err)
+	}
+	// fake has a "plan" mode: guessed as native, so it asks normally.
+	text, _ = turn(t, e.m, fch, fm.ID, permStep(bashPerm("make")), func(Approval) *AnswerRequest { return &AnswerRequest{Decision: "allow"} })
+	if !strings.Contains(text, "perm: yes") {
+		t.Errorf("fake plan: %q", text)
+	}
+	// Stopped sessions keep a mode for later.
+	_ = e.m.Stop(context.Background(), fm.ID)
+	if m3, err := e.m.SetMode(context.Background(), fm.ID, ModeSetRequest{Mode: "edit"}); err != nil || m3.PermissionMode != ModeEdit {
+		t.Errorf("stopped: %+v %v", m3, err)
+	}
+}
+
+func TestRequestMode(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "cc"})
+	ask := func(req ModeAskRequest, answer AnswerRequest) ModeResult {
+		t.Helper()
+		done := make(chan ModeResult, 1)
+		go func() {
+			r, err := e.m.RequestMode(context.Background(), meta.ID, req)
+			if err != nil {
+				t.Error(err)
+			}
+			done <- r
+		}()
+		var a Approval
+		nextEvent(t, ch, func(ev Event) bool {
+			if ev.Kind != EventPermission {
+				return false
+			}
+			_ = json.Unmarshal(ev.Data, &a)
+			_, pending := e.m.approval(a.ID)
+			return pending // not one withdrawn earlier
+		})
+		if a.Type != ApprovalMode || a.Mode == nil || a.Mode.Mode != NormalizeMode(req.Mode) || a.Mode.Reason != req.Reason || a.Mode.From != ModeAsk {
+			t.Fatalf("mode item %+v %+v", a, a.Mode)
+		}
+		if err := e.m.AnswerWith(context.Background(), a.ID, answer); err != nil {
+			t.Fatal(err)
+		}
+		return <-done
+	}
+	// Denied, with a reason.
+	r := ask(ModeAskRequest{Mode: "bypass", Reason: "long build", Duration: "30m"}, AnswerRequest{Decision: "deny", Reason: "not now"})
+	if r.Approved || r.Reason != "not now" || e.m.get(meta.ID).Meta().PermissionMode != ModeAsk {
+		t.Fatalf("deny %+v", r)
+	}
+	// Approved for a short while: expires back to ask.
+	r = ask(ModeAskRequest{Mode: "bypass", Reason: "long build", Duration: "30m"}, AnswerRequest{Decision: "allow", Duration: "300ms"})
+	if !r.Approved || r.Mode != ModeBypass || r.Until == nil {
+		t.Fatalf("approve %+v", r)
+	}
+	cur := e.m.get(meta.ID).Meta()
+	if cur.PermissionMode != ModeBypass || cur.ModeGrant == nil || cur.ModeGrant.Previous != ModeAsk {
+		t.Fatalf("granted %+v", cur)
+	}
+	ev := nextEvent(t, ch, func(ev Event) bool { return ev.Kind == EventMode && strings.Contains(string(ev.Data), `"expire"`) })
+	if !strings.Contains(string(ev.Data), `"permission_mode":"ask"`) || e.m.get(meta.ID).Meta().ModeGrant != nil {
+		t.Fatalf("expire %s", ev.Data)
+	}
+	// Approved until the task ends: revoke, then task done.
+	r = ask(ModeAskRequest{Mode: "edit", Reason: "refactor"}, AnswerRequest{Decision: "allow"})
+	if !r.Approved || r.Until != nil {
+		t.Fatalf("until task %+v", r)
+	}
+	m2, err := e.m.RevokeMode(context.Background(), meta.ID)
+	if err != nil || m2.PermissionMode != ModeAsk || m2.ModeGrant != nil {
+		t.Fatalf("revoke %+v %v", m2, err)
+	}
+	if _, err := e.m.RevokeMode(context.Background(), meta.ID); err == nil {
+		t.Error("revoked nothing")
+	}
+	ask(ModeAskRequest{Mode: "bypass", Reason: "tests"}, AnswerRequest{Decision: "allow", Mode: "edit"})
+	if mm := e.m.get(meta.ID).Meta(); mm.PermissionMode != ModeEdit {
+		t.Errorf("approver's mode: %+v", mm)
+	}
+	e.m.EndTask(context.Background(), meta.ID)
+	if mm := e.m.get(meta.ID).Meta(); mm.PermissionMode != ModeAsk || mm.ModeGrant != nil {
+		t.Errorf("task done: %+v", mm)
+	}
+	// Withdrawn when the caller gives up.
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := e.m.RequestMode(ctx, meta.ID, ModeAskRequest{Mode: "bypass", Reason: "x"}); err == nil {
+		t.Error("no error after timeout")
+	}
+	if len(e.m.Approvals()) != 0 {
+		t.Error("withdrawn request still pending")
+	}
+	if _, err := e.m.RequestMode(context.Background(), meta.ID, ModeAskRequest{Mode: "turbo"}); err == nil {
+		t.Error("unknown mode accepted")
+	}
+	// A grant does not survive a restart.
+	ask(ModeAskRequest{Mode: "bypass", Reason: "x"}, AnswerRequest{Decision: "allow"})
+	_ = e.m.Stop(context.Background(), meta.ID)
+	if mm, _ := e.m.Session(meta.ID); mm.PermissionMode != ModeAsk || mm.ModeGrant != nil {
+		t.Errorf("after stop: %+v", mm)
+	}
+}
+
+func TestAgentModeRequestExitPlan(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "cc", Mode: "plan"})
+	if meta.Mode != "plan" || meta.PermissionMode != ModePlan {
+		t.Fatalf("start %+v", meta)
+	}
+	// Claude Code's ExitPlanMode request (claude-agent-acp 0.115 options).
+	exit := acptest.Perm{Title: "Ready to code?", Kind: "switch_mode", Tool: "ExitPlanMode", Input: json.RawMessage(`{"plan":"1. add tests\n2. fix bug"}`),
+		Options: []acp.PermissionOption{{OptionID: "exit-plan-bypass", Name: "Yes, and bypass permissions", Kind: acp.AllowAlways},
+			{OptionID: "exit-plan-default", Name: "Yes, manually approve edits", Kind: acp.AllowOnce}, {OptionID: "reject", Name: "No, keep planning", Kind: acp.RejectOnce}}}
+	var seen Approval
+	text, res := turn(t, e.m, ch, meta.ID, permStep(exit), func(a Approval) *AnswerRequest {
+		seen = a
+		return &AnswerRequest{Decision: "allow", Mode: "bypass"}
+	})
+	if seen.Type != ApprovalMode || seen.Mode.Source != "agent" || !strings.Contains(seen.Mode.Reason, "add tests") || seen.Mode.Mode != ModeBypass {
+		t.Fatalf("mode item %+v %+v", seen, seen.Mode)
+	}
+	// Paddock enforces bypass: the agent is told "manually approve".
+	if !strings.Contains(text, "perm: exit-plan-default") || res[0].Mode != ModeBypass {
+		t.Fatalf("answer %q %+v", text, res)
+	}
+	if mm := e.m.get(meta.ID).Meta(); mm.PermissionMode != ModeBypass {
+		t.Errorf("mode after %+v", mm)
+	}
+	// Keep planning.
+	_, _ = e.m.SetMode(context.Background(), meta.ID, ModeSetRequest{Mode: "plan"})
+	text, _ = turn(t, e.m, ch, meta.ID, permStep(exit), func(a Approval) *AnswerRequest {
+		return &AnswerRequest{Decision: "reject", Reason: "plan the tests too"}
+	})
+	if !strings.Contains(text, "perm: reject") || e.m.get(meta.ID).Meta().PermissionMode != ModePlan {
+		t.Errorf("keep planning %q", text)
+	}
+}
+
+func TestQuestions(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "fake", Mode: "bypass"})
+	// Claude Code's AskUserQuestion as a form elicitation.
+	form := `{"message":"Which database?","toolCallId":"tq","requestedSchema":{"type":"object","properties":{
+		"question_0":{"type":"string","title":"DB","oneOf":[{"const":"Postgres","title":"Postgres","description":"relational"},{"const":"SQLite","title":"SQLite"}]},
+		"question_0_custom":{"type":"string","title":"Other"},
+		"question_1":{"type":"array","title":"Extras","description":"Which extras?","items":{"anyOf":[{"const":"cache","title":"Cache"},{"const":"search","title":"Search"}]}},
+		"question_1_custom":{"type":"string","title":"Other"}}}}`
+	var seen Approval
+	text, res := turn(t, e.m, ch, meta.ID, acptest.Script(acptest.Step{Ask: json.RawMessage(form)}), func(a Approval) *AnswerRequest {
+		seen = a
+		return &AnswerRequest{Choice: "postgres", Text: "use v17", Answers: map[string]any{"question_1": []any{"Cache", "search"}}}
+	})
+	q := seen.Question
+	if seen.Type != ApprovalQuestion || q == nil || len(q.Fields) != 2 || q.Fields[0].Type != "single" || q.Fields[0].Other != "question_0_custom" ||
+		q.Fields[1].Type != "multi" || q.Fields[0].Options[0].Description != "relational" {
+		t.Fatalf("question %+v", q)
+	}
+	if !strings.Contains(text, `ask: accept {"question_0":"Postgres","question_0_custom":"use v17","question_1":["cache","search"]}`) || res[0].Auto {
+		t.Fatalf("answer %q %+v", text, res)
+	}
+	// Bad answers are refused and the question stays.
+	_, _ = turn(t, e.m, ch, meta.ID, acptest.Script(acptest.Step{Ask: json.RawMessage(form)}), func(a Approval) *AnswerRequest {
+		if err := e.m.AnswerWith(context.Background(), a.ID, AnswerRequest{Choice: "MySQL"}); err == nil {
+			t.Error("a non-choice was accepted")
+		}
+		return &AnswerRequest{Decision: "decline"}
+	})
+	// Batch "allow all" leaves questions; batch reject declines them.
+	if err := e.m.Prompt(context.Background(), meta.ID, PromptRequest{Text: acptest.Script(acptest.Step{Ask: json.RawMessage(form)})}); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, ch, func(ev Event) bool { return ev.Kind == EventPermission })
+	br, _ := e.m.AnswerBatch(context.Background(), BatchRequest{Select: &Selector{All: true}, AnswerRequest: AnswerRequest{Decision: "allow"}})
+	if len(br.Answered) != 0 || len(br.Skipped) != 1 {
+		t.Fatalf("batch allow %+v", br)
+	}
+	br, _ = e.m.AnswerBatch(context.Background(), BatchRequest{Select: &Selector{Type: "question"}, AnswerRequest: AnswerRequest{Decision: "reject"}})
+	if len(br.Answered) != 1 {
+		t.Fatalf("batch decline %+v", br)
+	}
+	text, _ = turn(t, e.m, ch, meta.ID, "", nil)
+	if !strings.Contains(text, "ask: decline") {
+		t.Errorf("decline %q", text)
+	}
+	// A permission request whose options are answers.
+	choices := acptest.Perm{Title: "Pick a color", Kind: "other", Options: []acp.PermissionOption{{OptionID: "red", Name: "Red", Kind: "choice"}, {OptionID: "blue", Name: "Blue", Kind: "choice"}}}
+	text, _ = turn(t, e.m, ch, meta.ID, permStep(choices), func(a Approval) *AnswerRequest {
+		if a.Type != ApprovalQuestion || !a.Question.Choices || len(a.Question.Fields[0].Options) != 2 {
+			t.Errorf("choices %+v", a.Question)
+		}
+		return &AnswerRequest{Choice: "Blue"}
+	})
+	if !strings.Contains(text, "perm: blue") {
+		t.Errorf("choice %q", text)
+	}
+	if !slices.Contains([]string{ApprovalQuestion}, seen.Type) {
+		t.Error("type")
+	}
+}

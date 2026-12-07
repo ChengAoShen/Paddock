@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,12 +67,16 @@ type Manager struct {
 
 	ext    atomic.Pointer[Extension]
 	nodesR atomic.Pointer[NodeRouter]
+	rules  atomic.Pointer[RuleStore]
+	guard  *Guard
+	fd     feed
 
 	mu        sync.Mutex
 	live      map[string]*Session
 	approvals map[string]*Approval
 	routes    []func(*http.ServeMux)
 	terms     map[string]*Term // session + "/" + terminal name
+	autoSeen  map[string]bool  // node approvals the Hub's rules have looked at
 }
 
 // Extension adds to agentd from outside the package (the team bus in
@@ -123,7 +126,8 @@ func New(opts Options) (*Manager, error) {
 		}
 	}
 	return &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
-		live: map[string]*Session{}, approvals: map[string]*Approval{}, terms: map[string]*Term{}}, nil
+		live: map[string]*Session{}, approvals: map[string]*Approval{}, terms: map[string]*Term{}, guard: NewGuard(opts.Home),
+		autoSeen: map[string]bool{}}, nil
 }
 
 // Agents lists the known agents.
@@ -147,7 +151,9 @@ type CreateRequest struct {
 	// (paddock/<session id>) made from Dir's repository.
 	Worktree bool   `json:"worktree,omitempty"`
 	Model    string `json:"model,omitempty"`
-	Mode     string `json:"mode,omitempty"`
+	// Mode is a permission mode (ask, edit, plan, bypass) or the agent's
+	// own mode id.
+	Mode string `json:"mode,omitempty"`
 	// Effort is the reasoning effort to select, when the agent offers it.
 	// Empty model, mode and effort come from the agent's defaults
 	// (defaults.json, see Defaults).
@@ -224,6 +230,11 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
 		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
+	if pm := NormalizeMode(req.Mode); pm != "" {
+		meta.PermissionMode, meta.Mode = pm, ""
+	} else if req.Mode != "" {
+		meta.PermissionMode = unifiedFor(a, req.Mode, nil)
+	}
 	if req.Worktree {
 		top, err := worktree.Root(dir)
 		if err != nil {
@@ -530,68 +541,6 @@ func (m *Manager) Events(ctx context.Context, id string, since int64) (<-chan Ev
 		}
 	}()
 	return out, nil
-}
-
-// ---- approvals ----
-
-func (m *Manager) addApproval(a *Approval) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.approvals[a.ID] = a
-}
-
-func (m *Manager) removeApproval(id string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.approvals, id)
-}
-
-// Approvals lists pending permission requests, oldest first.
-func (m *Manager) Approvals() []Approval {
-	m.mu.Lock()
-	out := []Approval{}
-	for _, a := range m.approvals {
-		out = append(out, *a)
-	}
-	m.mu.Unlock()
-	if r := m.router(); r != nil {
-		out = append(out, r.Approvals()...)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
-	return out
-}
-
-// Answer resolves a permission request. decision is an option kind
-// (allow_once, allow_always, reject_once, reject_always), one of the
-// shorthands allow / always / reject, or an option id.
-func (m *Manager) Answer(ctx context.Context, id, decision string) error {
-	if r := m.remote(id); r != nil {
-		return r.Answer(ctx, id, decision)
-	}
-	m.mu.Lock()
-	a := m.approvals[id]
-	if a != nil {
-		delete(m.approvals, id)
-	}
-	m.mu.Unlock()
-	if a == nil {
-		return fmt.Errorf("no pending approval %s", id)
-	}
-	switch strings.ToLower(decision) {
-	case "allow", "yes", "once", "y":
-		decision = acp.AllowOnce
-	case "always", "a":
-		decision = acp.AllowAlways
-	case "reject", "no", "deny", "n":
-		decision = acp.RejectOnce
-	}
-	o, ok := acp.PickOption(a.Options, decision)
-	if !ok {
-		m.addApproval(a)
-		return fmt.Errorf("no option %q", decision)
-	}
-	a.ch <- acp.Selected(o.OptionID)
-	return nil
 }
 
 // ---- checkpoints ----

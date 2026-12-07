@@ -134,6 +134,17 @@ CREATE TABLE checkouts (
 CREATE INDEX checkouts_remote ON checkouts(remote_key);
 CREATE INDEX checkouts_path ON checkouts(device, path);
 `,
+	// 3: approval rules ("always allow" answers and rules made by hand).
+	`
+CREATE TABLE approval_rules (
+	id TEXT PRIMARY KEY, decision TEXT NOT NULL DEFAULT 'allow',
+	agent TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '',
+	session TEXT NOT NULL DEFAULT '', team TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '',
+	tool TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', command TEXT NOT NULL DEFAULT '',
+	dir TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+	source TEXT NOT NULL DEFAULT '', approval TEXT NOT NULL DEFAULT '', hits INTEGER NOT NULL DEFAULT 0,
+	last_used TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, updated TEXT NOT NULL);
+`,
 }
 
 func (s *Store) migrate() error {

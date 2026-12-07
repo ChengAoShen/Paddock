@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -37,6 +38,16 @@ type FileSystemCapabilities struct {
 type ClientCapabilities struct {
 	FS       FileSystemCapabilities `json:"fs"`
 	Terminal bool                   `json:"terminal"`
+	// Elicitation is set when the handler can answer elicitation/create
+	// (structured questions to the user: Claude Code's AskUserQuestion,
+	// MCP servers' elicitations).
+	Elicitation *ElicitationCapabilities `json:"elicitation,omitempty"`
+}
+
+// ElicitationCapabilities says which elicitation modes the client renders.
+type ElicitationCapabilities struct {
+	Form *struct{} `json:"form,omitempty"`
+	URL  *struct{} `json:"url,omitempty"`
 }
 
 type InitializeRequest struct {
@@ -357,6 +368,8 @@ type ToolCall struct {
 	Locations  []ToolCallLocation `json:"locations,omitempty"`
 	RawInput   json.RawMessage    `json:"rawInput,omitempty"`
 	RawOutput  json.RawMessage    `json:"rawOutput,omitempty"`
+	// Meta is the tool call's _meta (e.g. claudeCode.toolName).
+	Meta json.RawMessage `json:"_meta,omitempty"`
 }
 
 type PlanEntry struct {
@@ -575,4 +588,96 @@ type TerminalOutputResponse struct {
 	Output     string      `json:"output"`
 	Truncated  bool        `json:"truncated"`
 	ExitStatus *ExitStatus `json:"exitStatus,omitempty"`
+}
+
+// ElicitationRequest is elicitation/create: the agent asks the user
+// something. Mode "form" carries a JSON Schema of primitive fields (a
+// string with enum / oneOf is a single choice, an array with items.enum /
+// items.anyOf a multiple choice, a plain string free text); mode "url"
+// asks the user to open URL.
+type ElicitationRequest struct {
+	SessionID       string          `json:"sessionId,omitempty"`
+	ToolCallID      string          `json:"toolCallId,omitempty"`
+	RequestID       json.RawMessage `json:"requestId,omitempty"`
+	Mode            string          `json:"mode"`
+	Message         string          `json:"message"`
+	RequestedSchema *ElicitSchema   `json:"requestedSchema,omitempty"`
+	ElicitationID   string          `json:"elicitationId,omitempty"`
+	URL             string          `json:"url,omitempty"`
+	Meta            json.RawMessage `json:"_meta,omitempty"`
+}
+
+// ElicitSchema is a form's schema: an object of properties.
+type ElicitSchema struct {
+	Type       string                    `json:"type,omitempty"`
+	Title      string                    `json:"title,omitempty"`
+	Properties map[string]ElicitProperty `json:"properties,omitempty"`
+	Required   []string                  `json:"required,omitempty"`
+	// Order keeps the properties in the order the agent sent them.
+	Order []string `json:"-"`
+}
+
+// UnmarshalJSON keeps the order of the properties.
+func (s *ElicitSchema) UnmarshalJSON(b []byte) error {
+	type plain ElicitSchema
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*s = ElicitSchema(p)
+	var raw struct {
+		Properties json.RawMessage `json:"properties"`
+	}
+	if json.Unmarshal(b, &raw) == nil && len(raw.Properties) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(raw.Properties))
+		if t, err := dec.Token(); err == nil && t == json.Delim('{') {
+			for dec.More() {
+				t, err := dec.Token()
+				if err != nil {
+					break
+				}
+				k, _ := t.(string)
+				s.Order = append(s.Order, k)
+				var skip json.RawMessage
+				if dec.Decode(&skip) != nil {
+					break
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// ElicitProperty is one field of a form.
+type ElicitProperty struct {
+	Type        string          `json:"type"`
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	Enum        []string        `json:"enum,omitempty"`
+	EnumNames   []string        `json:"enumNames,omitempty"`
+	OneOf       []ElicitOption  `json:"oneOf,omitempty"`
+	AnyOf       []ElicitOption  `json:"anyOf,omitempty"`
+	Items       *ElicitProperty `json:"items,omitempty"`
+	Default     json.RawMessage `json:"default,omitempty"`
+	Meta        json.RawMessage `json:"_meta,omitempty"`
+}
+
+// ElicitOption is a titled choice (oneOf / anyOf entries).
+type ElicitOption struct {
+	Const       string `json:"const"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// ElicitationResponse answers: Action accept (with Content), decline or
+// cancel.
+type ElicitationResponse struct {
+	Action  string         `json:"action"`
+	Content map[string]any `json:"content,omitempty"`
+}
+
+// ElicitationComplete is elicitation/complete: a url-mode elicitation
+// finished on the agent's side.
+type ElicitationComplete struct {
+	ElicitationID string `json:"elicitationId"`
 }

@@ -11,7 +11,7 @@ type Tool struct {
 }
 
 // Instructions is what the server tells the agent about itself.
-const Instructions = `This is Paddock's team bus. You may be one of several AI coding agents (possibly from different vendors) working on the same task, each in its own git worktree. Use list_teammates to see the team, send_message / read_inbox / wait_for_message to talk (the person supervising is "you"), delegate to hand a sub-task to a teammate or a new agent, report to update your status on the board (always report "done" with a summary when you finish a task you were given), present to show finished files (screenshots, pages, reports) to the person.`
+const Instructions = `This is Paddock's team bus. You may be one of several AI coding agents (possibly from different vendors) working on the same task, each in its own git worktree. Use list_teammates to see the team, send_message / read_inbox / wait_for_message to talk (the person supervising is "you"), delegate to hand a sub-task to a teammate or a new agent, report to update your status on the board (always report "done" with a summary when you finish a task you were given), present to show finished files (screenshots, pages, reports) to the person, request_mode to ask for a different permission mode (e.g. bypass for a while).`
 
 func schema(props string, required ...string) json.RawMessage {
 	req, _ := json.Marshal(required)
@@ -50,6 +50,8 @@ func Tools() []Tool {
 			InputSchema: schema(`"url":{"type":"string"},"max_chars":{"type":"integer","description":"default 20000"}`, "url")},
 		{Name: "generate_image", Description: "Generate an image from a prompt with an image-capable subscription in Paddock's pool (e.g. ChatGPT/Codex image generation). Saves a PNG in your working directory and presents it.",
 			InputSchema: schema(`"prompt":{"type":"string"},"size":{"type":"string","description":"e.g. 1024x1024, 1536x1024, auto"},"path":{"type":"string","description":"where to save, relative to your directory"}`, "prompt")},
+		{Name: "request_mode", Description: "Ask the person to switch your session's permission mode, e.g. to bypass for a long run of builds and tests instead of asking at every step. Modes: ask (every step asks), edit (edits inside the workspace allowed), plan (read-only planning), bypass (everything allowed except dangerous operations, which always ask). Waits for the answer; approved, the mode switches at once and switches back when the duration ends or your task is done.",
+			InputSchema: schema(`"mode":{"type":"string","enum":["ask","edit","plan","bypass"]},"reason":{"type":"string","description":"why you need it, shown to the person"},"duration":{"type":["string","integer"],"description":"how long: minutes, or e.g. \"30m\", \"2h\"; omit for until your task is done"}`, "mode", "reason")},
 		{Name: "vision", Description: "Ask a vision-capable model a question about an image (path in your working directory, URL, or attachment hash). For models that cannot see images themselves.",
 			InputSchema: schema(`"image":{"type":"string"},"question":{"type":"string"}`, "image", "question")},
 	}

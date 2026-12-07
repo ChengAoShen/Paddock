@@ -30,7 +30,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.Model != "fake-large" || meta.Mode != "plan" || meta.Effort != "high" || meta.Gateway {
+	if meta.Model != "fake-large" || meta.PermissionMode != "plan" || meta.Effort != "high" || meta.Gateway {
 		t.Fatalf("defaults not applied: %+v", meta)
 	}
 	meta, _ = m.Create(context.Background(), CreateRequest{Agent: "fake", Dir: t.TempDir(), Model: "fake-small"})

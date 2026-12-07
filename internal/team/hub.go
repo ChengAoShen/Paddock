@@ -127,6 +127,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL}
 	h.qcond = sync.NewCond(&h.qmu)
 	m.Extend(h)
+	m.SetRules(db) // approval rules live in the Hub's store
 	go h.run()
 	go h.sweep()
 	return h, nil
