@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { Paddock, Shell, type AgentDefault, type Device, type HubSummary, type PairingOffer, type NodeInvite } from "../mygo";
-import { useWorkspace, agoText, nativeChrome, isPhone, inShell, errText, can, workspace, useRoute, navigate } from "../lib";
+import { useWorkspace, agoText, nativeChrome, isPhone, inShell, errText, can, workspace, useRoute, navigate, platform } from "../lib";
 import { Logo, Icon, PageHead, Empty, Bar, Seg, Toggle, ModelPicker, agentModes, agentEfforts, tj } from "../ui";
 import { Loading } from "./board";
 import { LibImport } from "./libimport";
@@ -205,6 +205,10 @@ function NodeCard({ d, manage }: { d: Device; manage: boolean }) {
       : <div class="faint small">{d.error ? d.error : d.last_seen ? tr("Last seen {0}", agoText(d.last_seen)) : tr("Not connected yet")}</div>}
     {progs.length > 0 && <div class="row gap4" style={{ flexWrap: "wrap" }}>{progs.map((p) => <span key={p.id} class="chip row gap4" title={p.name}><Logo icon={p.icon} name={p.name} size={11} />{p.name}</span>)}</div>}
     {d.agentd && <div class="faint tiny mono">agentd {d.agentd}</div>}
+    {platform.terminal && !isPhone() && d.online && d.kind !== "phone" && can(w, "full") && <div class="row gap4">
+      <button class="btn sm" onClick={() => Shell.openMachineShell(d.this ? "" : name, d.name).catch((e) => alert(errText(e)))}>
+        <Icon name="terminal" size={13} />{tr("Terminal")}</button>
+      <span class="faint tiny">{tr("A shell in its home folder")}</span></div>}
     {manage && isNode && <div class="row gap4">
       <button class="btn sm" disabled={busy} onClick={() => act(() => Paddock.reconnectNode(name))}>{tr("Reconnect")}</button>
       <button class="btn sm" disabled={busy} onClick={async () => { try { setLogs(logs === null ? await Paddock.nodeLogs(name) : null); } catch (e) { alert(errText(e)); } }}>{logs === null ? tr("Logs") : tr("Hide logs")}</button>

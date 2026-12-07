@@ -61,6 +61,11 @@ func (r *TermRequest) normalize() error {
 
 func termKey(session, name string) string { return session + "/" + name }
 
+// MachineTerm is the session id of a machine's own terminals (a shell in
+// the home folder, no agent session): "machine" here, "machine@<node>" on
+// another machine.
+const MachineTerm = "machine"
+
 func (m *Manager) term(session, name string) *Term {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -138,6 +143,25 @@ func (m *Manager) StartTerminal(ctx context.Context, id string, req TermRequest)
 		return info, nil
 	}
 	if t := m.term(id, req.Name); t != nil && t.Running() {
+		return t.Info(), nil
+	}
+	if id == MachineTerm || strings.HasPrefix(id, MachineTerm+"@") {
+		// the machine's own shell, in the home folder, with no session
+		if req.Kind == TermAgent {
+			return TermInfo{}, badRequest(errors.New("a machine terminal is a shell"))
+		}
+		shell, args := m.opts.Shell, m.opts.ShellArgs
+		if shell == "" {
+			shell, args = defaultShell()
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return TermInfo{}, err
+		}
+		t, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: home, Cols: req.Cols, Rows: req.Rows}, termEnv(nil, ""), nil)
+		if err != nil {
+			return TermInfo{}, err
+		}
 		return t.Info(), nil
 	}
 	if req.Kind == TermAgent {

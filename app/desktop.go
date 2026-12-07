@@ -98,6 +98,54 @@ func (d *desktopShell) openTerminal(sessionID string) { d.openSessionTerminal(se
 // openShell shows a shell in a session's worktree.
 func (d *desktopShell) openShell(sessionID string) { d.openSessionTerminal(sessionID, "shell") }
 
+// openMachineShell shows a shell on a machine (its home folder): this one
+// when node is "", another of the Hub's machines by its name.
+func (d *desktopShell) openMachineShell(node, label string) {
+	sid := "machine"
+	if node != "" {
+		sid += "@" + node
+	}
+	key := sid + "/shell"
+	d.mu.Lock()
+	if tw := d.terms[key]; tw != nil {
+		d.mu.Unlock()
+		tw.win.Show()
+		tw.win.Focus()
+		return
+	}
+	d.mu.Unlock()
+	spec := termSpec{Session: sid}
+	if hubTerminalsAvailable() {
+		spec.Agentd = "shell"
+	} else if node != "" {
+		return // another machine's shell needs the Hub's terminals
+	}
+	tw := &termWindow{status: tr("Connecting…", "正在连接…")}
+	tw.win = mygo.NewWindow(mygo.WindowOptions{
+		Title: tr("Shell", "终端") + " · " + label, Width: 960, Height: 600, MinWidth: 480, MinHeight: 300,
+		BackgroundColor: "light-dark(#ffffff, #1c1c1e)",
+		Content:         ui.View(tw.view),
+	})
+	tw.win.OnClose(func(*mygo.CloseEvent) {
+		tw.mu.Lock()
+		tw.closed = true
+		term := tw.term
+		tw.mu.Unlock()
+		if term != nil {
+			term.Close()
+		}
+		d.mu.Lock()
+		if d.terms[key] == tw {
+			delete(d.terms, key)
+		}
+		d.mu.Unlock()
+	})
+	d.mu.Lock()
+	d.terms[key] = tw
+	d.mu.Unlock()
+	go tw.run(spec, nil)
+}
+
 // openSessionTerminal shows a session's terminal name ("agent" or
 // "shell"). With this machine's agentd or a paired Hub, the terminal is
 // agentd's (the agent's TUI resumes the session's conversation, in

@@ -738,3 +738,8 @@ iframe.sandbox { width: 100%; height: 100%; border: 0; background: #fff; display
 html.away *, html.away *::before, html.away *::after { animation: none !important; transition: none !important; }
 
 .native-chrome .ptitle { display: none; }
+
+/* a machine's terminal, on its sidebar row: shown on hover */
+.machine .machine-term { display: none; border: 0; background: none; padding: 2px; border-radius: 6px; color: var(--text-2); cursor: pointer; }
+.machine:hover .machine-term, .machine .machine-term:focus-visible { display: inline-flex; }
+.machine .machine-term:hover { background: var(--hover); color: var(--text); }

@@ -105,6 +105,16 @@ func attachTerminal(ctx context.Context, o agentd.TermOpen) (*agentd.TermConn, e
 	return nil, errors.New("the sample workspace has no Hub terminals")
 }
 
+// OpenMachineShell opens a shell on a machine of the workspace, in its own
+// window: node "" is this one, else a machine of the Hub by its name.
+func (s *Shell) OpenMachineShell(node, label string) error {
+	if s.onTerminal == nil || desktop == nil {
+		return errNoTerminal
+	}
+	desktop.openMachineShell(node, label)
+	return nil
+}
+
 // OpenShell opens a shell in a session's worktree in its own window: a
 // terminal of the Hub's terminal service, else a local one.
 func (s *Shell) OpenShell(sessionID string) error {

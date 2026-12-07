@@ -394,3 +394,25 @@ func TestInstallRoutes(t *testing.T) {
 		t.Fatalf("no job yet: %d", resp.StatusCode)
 	}
 }
+
+// TestMachineTerminal: a machine's own shell opens in the home folder,
+// with no agent session.
+func TestMachineTerminal(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	m := newManager(t)
+	ctx := context.Background()
+	info, err := m.StartTerminal(ctx, MachineTerm, TermRequest{Name: "shell", Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Dir != home || info.Kind != TermShell || info.Session != MachineTerm {
+		t.Fatalf("info %+v", info)
+	}
+	if _, err := m.StartTerminal(ctx, MachineTerm, TermRequest{Name: "agent"}); err == nil {
+		t.Fatal("an agent terminal on a machine")
+	}
+	if err := m.KillTerminal(ctx, MachineTerm, "shell"); err != nil {
+		t.Fatal(err)
+	}
+}

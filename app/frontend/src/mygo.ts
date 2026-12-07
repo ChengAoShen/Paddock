@@ -1201,6 +1201,11 @@ export const Shell = {
   forgetHub: bind<[string], void>("Shell.ForgetHub", (id: string) => [id]),
   /** Hubs lists the Hubs this device has paired with. */
   hubs: bind<[], HubSummary[]>("Shell.Hubs", () => []),
+  /**
+   * OpenMachineShell opens a shell on a machine of the workspace, in its own
+   * window: node "" is this one, else a machine of the Hub by its name.
+   */
+  openMachineShell: bind<[string, string], void>("Shell.OpenMachineShell", (node: string, label: string) => [node, label]),
   /** OpenPalette opens the native command palette (⌘K). */
   openPalette: bind<[], void>("Shell.OpenPalette", () => []),
   /**

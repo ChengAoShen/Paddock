@@ -6,7 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Shell } from "./mygo";
-import { useWorkspace, useRoute, navigate, usePagesStatus, inShell, platform, errText, canGoBack, canGoForward, goBack, goForward } from "./lib";
+import { useWorkspace, useRoute, navigate, usePagesStatus, inShell, platform, errText, canGoBack, canGoForward, goBack, goForward, can } from "./lib";
 import { t } from "./i18n";
 import { roleName } from "./pages/board";
 import { Icon, Mark } from "./ui";
@@ -216,6 +216,9 @@ function NavPanel({ head, rail, over, grip }: { head: string; rail: boolean; ove
       <span class="dot" style={{ width: 8, height: 8, background: dot }} />
       <span class="two"><b>{d.this ? t("This machine") + " " + d.name : d.name}</b></span>
       <span class="count">{d.agents || ""}</span>
+      {platform.terminal && d.online && can(w!, "full") && <button class="machine-term" title={t("Open a terminal on this machine")} aria-label={t("Open a terminal on this machine")}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); Shell.openMachineShell(d.this ? "" : d.id.replace(/^node:/, ""), d.name).catch(() => {}); }}>
+        <Icon name="terminal" size={13} /></button>}
     </a>;
   });
   const machineWarn = machines.filter((d) => !d.online || d.error).length;

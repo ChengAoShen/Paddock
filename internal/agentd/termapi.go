@@ -97,6 +97,10 @@ func firstNonEmptyStr(xs ...string) string {
 // origin check of the WebSocket's own.
 func (m *Manager) serveTermWS(w http.ResponseWriter, r *http.Request) {
 	o := termOpenFrom(r)
+	if node, ok := strings.CutPrefix(o.Session, MachineTerm+"@"); ok && !IsLocalNode(node) {
+		m.proxyMachineWS(w, r, o, node)
+		return
+	}
 	if m.remote(o.Session) != nil {
 		m.proxyTermWS(w, r, o)
 		return
@@ -273,6 +277,35 @@ func BridgeTerm(ctx context.Context, viewer, upstream TermMsgConn, hello func(in
 }
 
 // proxyTermWS relays a viewer to the terminal of a session on a node.
+// proxyMachineWS opens a shell on another machine: its agentd's own
+// machine terminal, through the node's connection.
+func (m *Manager) proxyMachineWS(w http.ResponseWriter, r *http.Request, o TermOpen, node string) {
+	rt := m.router()
+	if rt == nil {
+		reply(w, nil, notFound(fmt.Errorf("no machine %s", node)))
+		return
+	}
+	api, err := rt.API(node)
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	id := o.Session
+	o.Session = MachineTerm
+	up, err := DialTermWS(r.Context(), api, o)
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		up.Close()
+		return
+	}
+	ws.SetReadLimit(maxTermFrame)
+	BridgeTerm(r.Context(), WSMsgConn(ws), up, func(info *TermInfo) { info.Session = id })
+}
+
 func (m *Manager) proxyTermWS(w http.ResponseWriter, r *http.Request, o TermOpen) {
 	api, local, err := m.nodeAPI(o.Session)
 	if err != nil {
