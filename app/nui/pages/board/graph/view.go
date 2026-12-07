@@ -767,19 +767,15 @@ func (g *gview) input() {
 			s.lastInput, s.anim, s.hoverID = ev.Time, nil, ""
 			s.markUser("view.go:754")
 			if ev.Mods&(ui.Ctrl|ui.Super) != 0 {
-				var f float32
-				switch {
-				case !ev.Precise && ev.DY < 0:
-					f = 1.25
-				case !ev.Precise && ev.DY > 0:
-					f = 0.8
-				default:
-					rate := 0.0025
-					if ev.Mods&ui.Ctrl != 0 {
-						rate = 0.01
-					}
-					f = float32(math.Exp(-float64(ev.DY) * rate))
+				// Always by how far it scrolled: a browser may flag a
+				// touchpad's small pinch steps as wheel notches, and a fixed
+				// step per event made a light pinch jump to the limit. A
+				// mouse notch (~100 px) still zooms by about a fifth.
+				rate := 0.0022
+				if (ev.Precise || math.Abs(float64(ev.DY)) < 50) && ev.Mods&ui.Ctrl != 0 {
+					rate = 0.01 // a pinch (Ctrl held), however the browser flagged it
 				}
+				f := float32(math.Exp(-float64(ev.DY) * rate))
 				if f != 0 {
 					s.zoomAt(ev.X, ev.Y, s.v.k*f)
 				}

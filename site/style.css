@@ -248,9 +248,10 @@ iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 
 .phone .pstatus, .phone .pview, .phone .ptabs { display: none; }
 .phone .scr:has(.is-live) > img { visibility: hidden; }
 .phone .scr .pview.is-live { visibility: visible; }
-.phone .scr:has(.is-live) .pstatus { display: flex; position: absolute; top: 0; left: 0; right: 0; height: 30px; padding: 0 26px; align-items: center; justify-content: space-between; z-index: 3; font-size: 11px; color: #fff; }
-.phone .pstatus span { width: 18px; height: 8px; border: 1px solid rgba(255,255,255,.7); border-radius: 3px; box-shadow: inset 0 0 0 1.5px #0b0b0c; background: #fff; }
-.phone .scr .pview { display: block; visibility: hidden; position: absolute; top: 30px; left: 0; right: 0; bottom: 52px; overflow: hidden; background: #1c1c1e; }
+/* the status bar is the app's own top: its colour, the time and battery level with the island */
+.phone .scr:has(.is-live) .pstatus { display: flex; position: absolute; top: 0; left: 0; right: 0; height: 40px; padding: 4px 30px 0 34px; align-items: center; justify-content: space-between; z-index: 3; font-size: 11.5px; font-weight: 600; color: #fff; background: rgb(30,30,33); }
+.phone .pstatus span { width: 18px; height: 8px; border: 1px solid rgba(255,255,255,.7); border-radius: 3px; box-shadow: inset 0 0 0 1.5px rgb(30,30,33); background: #fff; }
+.phone .scr .pview { display: block; visibility: hidden; position: absolute; top: 40px; left: 0; right: 0; bottom: 52px; overflow: hidden; background: rgb(30,30,33); }
 .phone .scr:has(.is-live) .ptabs { display: flex; position: absolute; left: 0; right: 0; bottom: 0; height: 52px; padding: 5px 8px 12px; background: rgba(22,22,24,.96); border-top: 1px solid rgba(255,255,255,.08); z-index: 3; }
 .phone .ptabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; color: #8e8e93; font: inherit; font-size: 9.5px; cursor: pointer; }
 .phone .ptabs button.on { color: #0a84ff; }

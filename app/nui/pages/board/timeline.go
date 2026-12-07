@@ -234,7 +234,12 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 				zoomAt(float64(ev.Scale), ev.X-tlHead)
 				return true
 			case ev.Kind == ui.InputScroll && ev.Mods&(ui.Cmd|ui.Ctrl) != 0:
-				zoomAt(math.Exp(-float64(ev.DY)*0.01), ev.X-tlHead)
+				// a touchpad's fine steps at 0.01; a mouse notch (~100 px) by about a fifth, as on the graph
+				rate := 0.0022
+				if ev.Precise || math.Abs(float64(ev.DY)) < 50 {
+					rate = 0.01 // a touchpad, however the browser flagged it
+				}
+				zoomAt(math.Exp(-float64(ev.DY)*rate), ev.X-tlHead)
 				return true
 			}
 			return false
