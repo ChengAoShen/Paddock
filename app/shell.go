@@ -33,6 +33,11 @@ type PlatformInfo struct {
 	NativeChrome bool `json:"native_chrome"`
 	// Terminal is true when the shell has a native terminal.
 	Terminal bool `json:"terminal"`
+	// Vibrancy is true when the window is transparent over the system's
+	// material: the page leaves its background clear.
+	Vibrancy bool `json:"vibrancy"`
+	// Language is the pages' language: "zh" or "en".
+	Language string `json:"language"`
 }
 
 // RouteInfo is what the page tells the shell about the page shown.
@@ -53,6 +58,15 @@ type Shell struct {
 	onTerminal func(sessionID string)
 	onApproval func(id string)
 	onReady    func(version string)
+	onAppMenu  func(x, y int)
+}
+
+// ShowAppMenu pops the app's menu up at a point of the page: the top bar's
+// menu button on Windows and Linux, whose hidden title bar has no menu bar.
+func (s *Shell) ShowAppMenu(x, y int) {
+	if s.onAppMenu != nil {
+		s.onAppMenu(x, y)
+	}
 }
 
 func (s *Shell) currentRoute() RouteInfo {
@@ -65,7 +79,8 @@ func (s *Shell) currentRoute() RouteInfo {
 func (s *Shell) Platform() PlatformInfo {
 	phone := isPhone()
 	return PlatformInfo{OS: runtime.GOOS, Layout: map[bool]string{true: "phone", false: "desktop"}[phone],
-		ShellVersion: shellVersion(), NativeChrome: true, Terminal: !phone}
+		ShellVersion: shellVersion(), NativeChrome: phone, Terminal: !phone && terminals != nil,
+		Vibrancy: !phone && (runtime.GOOS == "darwin" || runtime.GOOS == "windows"), Language: uiLanguage()}
 }
 
 // Ready is called once the pages rendered, with the version they were

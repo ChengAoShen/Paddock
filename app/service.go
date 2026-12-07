@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -61,7 +63,11 @@ func (p *Paddock) use(kind string) {
 		src = link.source(id)
 	default:
 		kind = "mock"
-		src = client.NewMock(true)
+		if o, ok := soakOptions(); ok {
+			src = client.NewSoak(o)
+		} else {
+			src = client.NewMock(true)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
@@ -179,6 +185,31 @@ func (p *Paddock) CreateTask(ctx context.Context, t client.NewTask) (*client.Tas
 // ("resume") a session.
 func (p *Paddock) Control(ctx context.Context, sessionID, action string) error {
 	return p.source().Control(ctx, sessionID, action)
+}
+
+// OlderItems reads the items of a session that fell out of the in-memory
+// window (the notice with id "older" stands for them) from the Hub: up to
+// limit items before the item before, oldest first.
+func (p *Paddock) OlderItems(ctx context.Context, sessionID, before string, limit int) ([]client.Item, error) {
+	o, ok := p.source().(client.HistoryOps)
+	if !ok {
+		return nil, client.ErrUnsupported
+	}
+	return o.Older(ctx, sessionID, before, limit)
+}
+
+// soakOptions reads the soak test's settings (app/soak): PADDOCK_SOAK
+// agents streaming PADDOCK_SOAK_RATE events a second each (1 by default)
+// for PADDOCK_SOAK_FOR (forever by default), on the sample workspace.
+func soakOptions() (client.SoakOptions, bool) {
+	n, _ := strconv.Atoi(os.Getenv("PADDOCK_SOAK"))
+	if n <= 0 {
+		return client.SoakOptions{}, false
+	}
+	o := client.SoakOptions{Agents: n}
+	o.Rate, _ = strconv.ParseFloat(os.Getenv("PADDOCK_SOAK_RATE"), 64)
+	o.For, _ = time.ParseDuration(os.Getenv("PADDOCK_SOAK_FOR"))
+	return o, true
 }
 
 // Restore puts a session's files back as they were at checkpoint n.
@@ -328,4 +359,17 @@ func (p *Paddock) NodeLogs(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	return o.NodeLogs(ctx, name)
+}
+
+// ── Terminal mode ──────────────────────────────────────────
+
+// SetView switches a session between conversation mode ("conversation")
+// and terminal mode ("terminal": its agent's own TUI, resuming the same
+// conversation, in a terminal on the Hub).
+func (p *Paddock) SetView(ctx context.Context, sessionID, view string) error {
+	o, ok := p.source().(client.ViewOps)
+	if !ok {
+		return client.ErrUnsupported
+	}
+	return o.SetView(ctx, sessionID, view)
 }

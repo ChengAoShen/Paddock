@@ -5,54 +5,66 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/draw"
 	"image/png"
 	"log"
 	"os"
+	"strconv"
+	"strings"
+
+	xdraw "golang.org/x/image/draw"
 )
 
-// saveShot writes the window as one PNG: the native shell (sidebar,
-// toolbar) captured by MyGo, with the page's own capture laid under it.
-// Design reviews use it where the screen cannot be recorded; the glass
-// itself (NSGlassEffectView) is drawn by the window server and is not in
-// either capture. Shown in the View menu only when PADDOCK_SHOT names the
-// file.
+// saveShot writes the window as a PNG for design reviews, where the
+// screen cannot be recorded. The page is transparent where the desktop
+// shows through; the capture lays it over PADDOCK_WALLPAPER (if set)
+// under an approximation of the under-window material: the wallpaper
+// blurred, under a tint of the appearance. Shown in the View menu only
+// when PADDOCK_SHOT names the file.
 func (d *desktopShell) saveShot(path string) {
 	go func() {
-		native, err := d.win.CapturePage()
+		b, err := d.win.CapturePage()
 		if err != nil {
 			log.Printf("shot: %v", err)
 			return
 		}
-		nimg, err := png.Decode(bytes.NewReader(native))
+		page, err := png.Decode(bytes.NewReader(b))
 		if err != nil {
 			log.Printf("shot: %v", err)
 			return
 		}
-		var wimg image.Image
-		if d.page != nil && d.term == nil {
-			if web, err := d.page.CapturePage(); err == nil {
-				wimg, _ = png.Decode(bytes.NewReader(web))
+		r := page.Bounds()
+		// The scale comes from PADDOCK_SHOT_SCALE, or from a file named like
+		// the capture plus ".scale", so a running app can switch to @2x.
+		sc, _ := strconv.Atoi(os.Getenv("PADDOCK_SHOT_SCALE"))
+		if b, err := os.ReadFile(path + ".scale"); err == nil {
+			sc, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+		if sc > 1 {
+			done := make(chan struct{})
+			captureScaled(d.win, r.Dx(), sc, func(b []byte, err error) {
+				defer close(done)
+				if err == nil {
+					if p, err2 := png.Decode(bytes.NewReader(b)); err2 == nil {
+						page = p
+						return
+					}
+				}
+				log.Printf("shot: @%dx: %v", sc, err)
+			})
+			<-done
+			r = page.Bounds()
+		}
+		out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+		dark := isDarkNow()
+		if wp := os.Getenv("PADDOCK_WALLPAPER"); wp != "" {
+			if f, err := os.Open(wp); err == nil {
+				if img, _, err := image.Decode(f); err == nil {
+					material(out, img, dark)
+				}
+				f.Close()
 			}
 		}
-		out := image.NewRGBA(nimg.Bounds())
-		// The sidebar's material is see-through in the capture: lay it on
-		// a flat tone of the system's sidebar for the appearance, which
-		// the page's background tells.
-		under := color.RGBA{0xec, 0xec, 0xee, 0xff}
-		probe := nimg
-		if wimg != nil {
-			probe = wimg
-		}
-		pb := probe.Bounds()
-		if c := color.RGBAModel.Convert(probe.At(pb.Max.X-3, pb.Max.Y-3)).(color.RGBA); int(c.R)+int(c.G)+int(c.B) < 300 {
-			under = color.RGBA{0x2a, 0x2a, 0x2d, 0xff}
-		}
-		draw.Draw(out, out.Bounds(), &image.Uniform{under}, image.Point{}, draw.Src)
-		draw.Draw(out, out.Bounds(), nimg, image.Point{}, draw.Over)
-		if wimg != nil {
-			composite(out, nimg, wimg)
-		}
+		xdraw.Draw(out, out.Bounds(), page, r.Min, xdraw.Over)
 		var buf bytes.Buffer
 		_ = png.Encode(&buf, out)
 		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
@@ -62,38 +74,36 @@ func (d *desktopShell) saveShot(path string) {
 	}()
 }
 
-// composite puts the page under the native capture: the page fills the
-// right of the window, at full height; native pixels that differ from the
-// window's background (toolbar text, capsules) stay on top.
-func composite(out *image.RGBA, native, web image.Image) {
-	nb, wb := native.Bounds(), web.Bounds()
-	scale := float64(nb.Dy()) / float64(wb.Dy())
-	ww := int(float64(wb.Dx()) * scale)
-	x0 := nb.Dx() - ww
-	bg := color.RGBAModel.Convert(native.At(nb.Dx()-3, nb.Dy()-3)).(color.RGBA)
-	near := func(c color.RGBA) bool {
-		if c.A < 8 {
-			return true
-		}
-		d := func(a, b uint8) int {
-			if a > b {
-				return int(a - b)
-			}
-			return int(b - a)
-		}
-		return d(c.R, bg.R)+d(c.G, bg.G)+d(c.B, bg.B) < 12
+// material draws the wallpaper as the window's material shows it: covered,
+// heavily blurred (a small copy scaled up), under the appearance's tint.
+func material(dst *image.RGBA, wall image.Image, dark bool) {
+	db, wb := dst.Bounds(), wall.Bounds()
+	// Cover: crop the wallpaper to the window's aspect.
+	ar := float64(db.Dx()) / float64(db.Dy())
+	cw, ch := wb.Dx(), int(float64(wb.Dx())/ar)
+	if ch > wb.Dy() {
+		ch, cw = wb.Dy(), int(float64(wb.Dy())*ar)
 	}
-	for y := 0; y < nb.Dy(); y++ {
-		for x := x0; x < nb.Dx(); x++ {
-			n := color.RGBAModel.Convert(native.At(x, y)).(color.RGBA)
-			if !near(n) {
-				continue
-			}
-			wx := wb.Min.X + int(float64(x-x0)/scale)
-			wy := wb.Min.Y + int(float64(y)/scale)
-			out.Set(x, y, web.At(wx, wy))
-		}
+	crop := image.Rect(wb.Min.X+(wb.Dx()-cw)/2, wb.Min.Y+(wb.Dy()-ch)/2, 0, 0)
+	crop.Max = crop.Min.Add(image.Pt(cw, ch))
+	small := image.NewRGBA(image.Rect(0, 0, 48, int(48/ar)))
+	xdraw.BiLinear.Scale(small, small.Bounds(), wall, crop, xdraw.Src, nil)
+	xdraw.CatmullRom.Scale(dst, db, small, small.Bounds(), xdraw.Src, nil)
+	tint := color.NRGBA{236, 236, 240, 150}
+	if dark {
+		tint = color.NRGBA{30, 30, 32, 165}
 	}
+	xdraw.Draw(dst, db, &image.Uniform{tint}, image.Point{}, xdraw.Over)
+}
+
+func isDarkNow() bool {
+	switch settings.get().Theme {
+	case "dark":
+		return true
+	case "light":
+		return false
+	}
+	return os.Getenv("PADDOCK_SHOT_DARK") == "1"
 }
 
 // runDebugScript evaluates <PADDOCK_SHOT>.js in the page and writes the
@@ -101,10 +111,17 @@ func composite(out *image.RGBA, native, web image.Image) {
 func (d *desktopShell) runDebugScript(base string) {
 	go func() {
 		src, err := os.ReadFile(base + ".js")
-		if err != nil || d.page == nil {
+		if err != nil {
 			return
 		}
-		v, err := d.page.Page().Eval(string(src))
+		// "//size W H" resizes the window instead (the layout audits).
+		var wd, ht int
+		if n, _ := fmt.Sscanf(string(src), "//size %d %d", &wd, &ht); n == 2 {
+			d.win.SetSize(wd, ht)
+			_ = os.WriteFile(base+".out", []byte("ok"), 0o644)
+			return
+		}
+		v, err := d.win.Page().Eval(string(src))
 		out := []byte(fmt.Sprint(v))
 		if err != nil {
 			out = []byte("error: " + err.Error())

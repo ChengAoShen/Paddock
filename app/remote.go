@@ -161,6 +161,9 @@ func (h *hubLink) pair(ctx context.Context, offer string) (*HubSummary, error) {
 	}
 	settings.update(func(s *Settings) { s.Source, s.Hub = "hub", rec.ID })
 	data.use("hub")
+	if phone != nil {
+		go phone.registerPush()
+	}
 	return &HubSummary{ID: rec.ID, Name: rec.Name, Perm: string(rec.Perm), PairedAt: rec.PairedAt, Current: true}, nil
 }
 

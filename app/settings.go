@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -31,6 +32,10 @@ type Settings struct {
 	Mask bool `json:"mask"`
 	// GatewayLAN shares the gateway on the local network.
 	GatewayLAN bool `json:"gateway_lan"`
+	// Accent is the accent color (#rrggbb): the design's blue by default.
+	Accent string `json:"accent,omitempty"`
+	// Language is "zh" or "en"; empty follows the system.
+	Language string `json:"language,omitempty"`
 }
 
 // NotifySettings choose which events notify.
@@ -46,6 +51,9 @@ type settingsStore struct {
 	mu   sync.Mutex
 	s    Settings
 	path string
+	// saved is what settings.json holds, so an update that changes
+	// nothing writes nothing (CONCEPTS.md §13.5).
+	saved []byte
 }
 
 var settings = &settingsStore{s: Settings{Source: "mock", Theme: "system", PagesChannel: "stable", AutoUpdatePages: true,
@@ -57,6 +65,13 @@ func (st *settingsStore) load(dir string) {
 	st.path = filepath.Join(dir, "settings.json")
 	if b, err := os.ReadFile(st.path); err == nil {
 		_ = json.Unmarshal(b, &st.s)
+		st.saved = b
+	}
+	// A first launch on a desktop opens this machine's real workspace; the
+	// sample one is chosen in onboarding ("Look around first") or by
+	// PADDOCK_SOURCE=mock. A phone shows the sample until it pairs.
+	if st.saved == nil && !isPhone() {
+		st.s.Source = "live"
 	}
 	if v := os.Getenv("PADDOCK_SOURCE"); v == "mock" || v == "live" {
 		st.s.Source = v
@@ -77,15 +92,20 @@ func (st *settingsStore) get() Settings {
 
 func (st *settingsStore) update(fn func(*Settings)) Settings {
 	st.mu.Lock()
+	old := st.s
 	fn(&st.s)
 	s := st.s
 	path := st.path
+	var write []byte
+	if b, err := json.MarshalIndent(s, "", "  "); err == nil && path != "" && !bytes.Equal(b, st.saved) {
+		write, st.saved = b, b
+	}
 	st.mu.Unlock()
-	if path != "" {
-		if b, err := json.MarshalIndent(s, "", "  "); err == nil {
-			_ = os.MkdirAll(filepath.Dir(path), 0o755)
-			_ = os.WriteFile(path, b, 0o644)
-		}
+	if write != nil {
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+		_ = os.WriteFile(path, write, 0o644)
+	}
+	if path != "" && s != old {
 		SettingsChanged.Broadcast(s)
 	}
 	return s

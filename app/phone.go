@@ -49,11 +49,13 @@ var phone *phoneShell
 // iOS, Material's bottom navigation on Android), each tab a page.
 var phoneTabs = []struct{ title, symbol, route string }{
 	{"Board", "square.grid.2x2", "/board"},
-	{"Approvals", "checkmark.shield", "/approvals"},
-	{"Sessions", "bubble.left.and.bubble.right", "/sessions"},
+	{"Conversations", "bubble.left.and.bubble.right", "/sessions"},
 	{"Quotas", "gauge.with.dots.needle.50percent", "/quotas"},
 	{"Me", "person.crop.circle", "/me"},
 }
+
+// tabTitles are the tabs' names in Chinese.
+var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Quotas": "额度", "Me": "我的"}
 
 func startPhone() {
 	p := &phoneShell{}
@@ -68,11 +70,12 @@ func startPhone() {
 		if i == 0 {
 			route = first
 		}
-		w := mygo.NewWindow(mygo.WindowOptions{Title: tab.title, URL: "/#" + route, Hidden: true,
+		title := tr(tab.title, tabTitles[tab.title])
+		w := mygo.NewWindow(mygo.WindowOptions{Title: title, URL: "/#" + route, Hidden: true,
 			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)"})
 		onReload(func() { w.Page().Reload() })
 		p.wins = append(p.wins, w)
-		items = append(items, mygo.TabItem{Title: tab.title, Symbol: tab.symbol, Icon: tabIconPNG(tab.symbol), Window: w})
+		items = append(items, mygo.TabItem{Title: title, Symbol: tab.symbol, Icon: tabIconPNG(tab.symbol), Window: w})
 	}
 	tabs, err := mygo.NewTabs(items...)
 	if err != nil {
@@ -83,10 +86,15 @@ func startPhone() {
 	data.onChange = func() { p.updateBadge() }
 	shell.onPalette = nil
 	shell.onTerminal = nil
-	go p.registerPush()
+	// Notifications are asked for once there is a Hub to notify about,
+	// not on first launch (pair asks right after pairing).
+	if hs, err := link.hubs().List(); err == nil && len(hs) > 0 {
+		go p.registerPush()
+	}
 }
 
-// updateBadge shows the number of approvals on the Approvals tab.
+// updateBadge shows the number of approvals (and questions) on the Board
+// tab, where they are answered.
 func (p *phoneShell) updateBadge() {
 	if p.tabs == nil {
 		return
@@ -99,7 +107,7 @@ func (p *phoneShell) updateBadge() {
 	if n > 0 {
 		label = itoa(n)
 	}
-	p.tabs.SetBadge(1, label)
+	p.tabs.SetBadge(0, label)
 }
 
 func itoa(n int) string {
@@ -122,7 +130,7 @@ func (p *phoneShell) registerPush() {
 	})
 	push.OnOpened(func(data []byte) {
 		if strings.Contains(string(data), "approval") && p.tabs != nil {
-			p.tabs.Select(1)
+			p.tabs.Select(0) // approvals are answered on the Board
 		}
 	})
 	if _, err := push.Register(context.Background()); err != nil {
@@ -224,4 +232,15 @@ func tabIconPNG(symbol string) []byte {
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, svg.Image(72, 72, color.Black))
 	return buf.Bytes()
+}
+
+// ShowTab switches the phone's tab bar to tab i (0 Board, 1 Conversations,
+// 2 Quotas, 3 Me), e.g. when a page links to another tab. False on a
+// desktop or for a tab that does not exist.
+func (s *Shell) ShowTab(i int) bool {
+	if phone == nil || phone.tabs == nil || i < 0 || i >= len(phoneTabs) {
+		return false
+	}
+	phone.wins[0].Update(func() { phone.tabs.Select(i) })
+	return true
 }

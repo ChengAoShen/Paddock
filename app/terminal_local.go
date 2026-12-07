@@ -22,5 +22,16 @@ func (localTerminals) Open(s termSpec) (termSession, error) {
 
 func (l localTerm) View(c *ui.Context) ui.Element { return terminal.View(c, l.t) }
 func (l localTerm) Close()                        { l.t.Close() }
+func (l localTerm) Done() <-chan struct{}         { return l.t.Done() }
+func (l localTerm) Readonly() bool                { return false }
+
+func (l localTerm) Exit() (int, bool) {
+	select {
+	case <-l.t.Done():
+		return l.t.ExitCode(), true
+	default:
+		return 0, false
+	}
+}
 
 func init() { terminals = localTerminals{} }

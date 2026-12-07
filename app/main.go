@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -62,6 +63,12 @@ func pagesHandler() http.Handler {
 
 func main() {
 	log.SetFlags(log.Ltime)
+	// A soft limit on the Go heap (CONCEPTS.md §13.5: the client stays
+	// under 300 MB with its web view): the GC works harder near it rather
+	// than letting garbage double the heap. GOMEMLIMIT overrides it.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(64 << 20)
+	}
 	mygo.Bind(data)
 	mygo.Bind(shell)
 	useDesktopPlugins()
@@ -75,6 +82,11 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		dir, err := mygo.App.Path(mygo.PathUserData)
+		if v := os.Getenv("PADDOCK_HOME"); v != "" {
+			// A data directory of its own: a second instance (the soak
+			// test) that must not share settings and pages with the user's.
+			dir, err = v, os.MkdirAll(v, 0o755)
+		}
 		if err != nil || dir == "" {
 			dir = filepath.Join(os.TempDir(), "paddock")
 		}
