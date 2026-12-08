@@ -240,6 +240,14 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 			ui.Text(c, nui.T("Your own sign-in: direct sessions and your own agents draw on it too, beside the pool.")).
 				FontSize(nui.FSXs).TextColor(k.Text2)
 		}
+		if n := len(a.Sessions); n > 0 {
+			on := nui.T("{0} sessions on it now", n)
+			if n == 1 {
+				on = nui.T("1 session on it now")
+			}
+			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().
+				Tooltip(sessionsTip(p.Workspace(), a.Sessions))
+		}
 		ui.Column(c).Gap(10).Children(func() {
 			for i, q := range a.Windows {
 				ui.Column(c.Key(i)).Gap(5).Children(func() {
@@ -300,14 +308,55 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 			if a.CostUSD > 0 || a.CostCNY > 0 {
 				chip(c, money(a.CostUSD, a.CostCNY))
 			}
+			if tip := longTip(a); tip != "" {
+				chip(c, nui.T("1M context")).Tooltip(tip)
+			}
+			if len(a.Fast) > 0 {
+				tip := nui.T("Fast mode for {0}", strings.Join(a.Fast, ", "))
+				if a.FastNote != "" {
+					tip += " (" + nui.T(a.FastNote) + ")"
+				}
+				chip(c, nui.T("Fast mode")).Tooltip(tip)
+			}
 		})
 	})
 }
 
+// sessionsTip names the sessions on an account now, by their agent and
+// name, one a line.
+func sessionsTip(w *client.Workspace, ids []string) string {
+	var lines []string
+	for _, id := range ids {
+		name := id
+		if w != nil {
+			for _, ag := range w.Agents {
+				if ag.ID == id {
+					name = ag.ProgramName + " · " + ag.Name
+				}
+			}
+		}
+		lines = append(lines, name)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// longTip says which models' 1M context the plan has: included, or on
+// usage credits (which Paddock does not spend unasked); "" for none.
+func longTip(a client.Account) string {
+	var parts []string
+	if len(a.Long) > 0 {
+		parts = append(parts, nui.T("Included for {0}", strings.Join(a.Long, ", ")))
+	}
+	if len(a.LongCredits) > 0 {
+		parts = append(parts, nui.T("On usage credits only for {0}: the pool runs it with the standard window", strings.Join(a.LongCredits, ", ")))
+	}
+	return strings.Join(parts, "\n")
+}
+
 // chip is a .chip with one text, as the cards' foot shows.
-func chip(c *ui.Context, s string) {
+func chip(c *ui.Context, s string) ui.Element {
 	k := nui.Tok(c)
-	ui.Row(c.Key(s)).Height(22).Padding(0, 7).Radius(nui.RTag).Background(k.Well).Shrink(0).Children(func() {
+	return ui.Row(c.Key(s)).Height(22).Padding(0, 7).Radius(nui.RTag).Background(k.Well).Shrink(0).Children(func() {
 		ui.Text(c, s).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.Text2).SingleLine()
 	})
 }

@@ -152,7 +152,7 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 		parts = append(parts, d.Account)
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a))
+		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a) + poolTip(d.PoolUse))
 		if a.Role != client.RoleSubagent {
 			ui.Text(c, nui.RouteLabel(a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0).Tooltip(routeTip(d))
 		}
@@ -175,6 +175,43 @@ func usageTip(a client.Agent) string {
 		in += " (" + nui.T("{0} cached", nui.TokensText(a.TokensCached)) + ")"
 	}
 	return fmt.Sprintf("%s · %s %s · $%.2f · %d %s", in, nui.TokensText(a.TokensOut), nui.T("Output"), a.CostUSD, a.Turns, nui.T("turns"))
+}
+
+// poolTip is, for a pooled session, what it used of each account of the
+// pool: its share of each of the account's windows ("this session used
+// 23% of Claude Max's 5h window"), the gateway's estimate.
+func poolTip(uses []client.PoolUse) string {
+	var lines []string
+	for _, u := range uses {
+		for _, w := range u.Windows {
+			name := nui.T(windowNames[w.Kind])
+			if name == "" {
+				name = w.Kind
+			}
+			if w.Scope != "" {
+				name += " · " + nui.T(w.Scope)
+			}
+			lines = append(lines, nui.T("This session used {0} of {1}'s {2} window ({3} used in all)",
+				percent(w.Share), u.Account, name, percent(w.Used)))
+		}
+		if len(u.Windows) == 0 && u.Requests > 0 {
+			lines = append(lines, nui.T("This session used {0} tokens of {1}", nui.TokensText(u.TokensIn+u.TokensOut), u.Account))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n" + strings.Join(lines, "\n")
+}
+
+var windowNames = map[string]string{"5h": "5h", "day": "Day", "week": "Week", "month": "Month"}
+
+// percent is a share as people read it: a tenth below 10 %, whole above.
+func percent(p float64) string {
+	if p > 0 && p < 10 {
+		return fmt.Sprintf("%.1f%%", p)
+	}
+	return fmt.Sprintf("%.0f%%", p)
 }
 
 // contextUse is how full the model's window is: faint, orange from 80%,

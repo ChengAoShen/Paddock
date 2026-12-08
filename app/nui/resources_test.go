@@ -39,6 +39,13 @@ func TestQuotasPage(t *testing.T) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
+	// the sessions on an account now, and what its plan offers beyond its
+	// models
+	for _, s := range []string{"1 session on it now", "2 sessions on it now", "1M context", "Fast mode"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
 	a.Router.Push("/quotas?add=1")
 	tt.Frame()
 	if !tt.HasText("Add a subscription or API key") {

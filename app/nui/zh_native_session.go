@@ -18,6 +18,8 @@ var zhNativeSession = map[string]string{
 	"+{0} more queued":                  "还有 {0} 条排队",
 	"{0} attachments":                   "{0} 个附件",
 	"Sent to {0}":                       "已发送给 {0}",
+	"This session used {0} of {1}'s {2} window ({3} used in all)": "本会话占用了 {1} {2}的 {0}（该窗口共已用 {3}）",
+	"This session used {0} tokens of {1}":                         "本会话用了 {1} 的 {0} tokens",
 
 	"Queue":                                 "排队",
 	"Steer":                                 "引导",
