@@ -48,3 +48,10 @@ func (nuiBackend) ChooseFile(title string, exts []string) (string, error) {
 	return shell.ChooseFile(title, exts)
 }
 func (nuiBackend) ChooseFolder(title string) (string, error) { return shell.ChooseFolder(title) }
+
+var _ nui.HubUpdates = nuiBackend{}
+
+func (nuiBackend) HubUpdateInfo() (nui.HubUpdateInfo, error) { return shell.HubUpdateInfo() }
+func (nuiBackend) UpdateHub(step func(nui.HubUpdateStep)) (string, error) {
+	return shell.UpdateHub(step)
+}

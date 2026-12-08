@@ -121,3 +121,41 @@ type NodeState struct {
 	Name  string
 	Error string
 }
+
+// HubUpdates updates the Hub this machine joined (Devices › Machines, the
+// Hub's card), with full permission there. The Hub updates itself from
+// its own update feed; nothing is sent to it but the request.
+type HubUpdates interface {
+	// HubUpdateInfo asks the Hub about updating itself.
+	HubUpdateInfo() (HubUpdateInfo, error)
+	// UpdateHub asks the Hub to update and follows it, telling step each
+	// step, until it is back on the version it went to (returned). A
+	// *HubStayed error says why it stayed on its version.
+	UpdateHub(step func(HubUpdateStep)) (string, error)
+}
+
+// HubUpdateInfo is what the Hub says about updating itself.
+type HubUpdateInfo struct {
+	Current, Latest string
+	// Available: Latest is newer than Current. CanUpdate: the Hub can
+	// update itself from here; when not, Manual says what someone at the
+	// Hub does.
+	Available, CanUpdate bool
+	Manual               string
+	// Running is how many agents run on the Hub: the update stops them.
+	Running int
+	// Error: the Hub could not read its update feed.
+	Error string
+}
+
+// HubUpdateStep is how far the Hub's update is: checking, downloading
+// (Percent), verifying, installing, restarting, reconnecting.
+type HubUpdateStep struct {
+	Step    string
+	Percent int
+}
+
+// HubStayed is an update that did not happen: the Hub stays on From.
+type HubStayed struct{ From, Reason string }
+
+func (e *HubStayed) Error() string { return "the Hub stayed on " + e.From + ": " + e.Reason }

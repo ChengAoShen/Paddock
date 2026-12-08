@@ -13,6 +13,7 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/hubserve"
+	"paddock/internal/remote"
 )
 
 // This computer as a Hub (docs/DISTRIBUTED.md §10): while the workspace is
@@ -147,6 +148,9 @@ func (h *hubHost) pass() {
 			Home: home, Listen: st.Listen, Relay: st.Relay, Agentd: ad,
 			MDNS: true, Owner: "the Paddock app", Log: slog.Default(),
 			Notify: notifyWanted,
+			// a full device may have this app update itself (hubupdate.go)
+			Self:    remote.HubSelf{Release: appRelease(), Build: "app"},
+			Updater: newAppUpdater(),
 		})
 		if !errors.As(err, &busy) && err != nil {
 			slog.Warn("hub unavailable", "err", err)
