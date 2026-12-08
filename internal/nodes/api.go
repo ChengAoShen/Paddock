@@ -31,6 +31,8 @@ type AddRequest struct {
 //
 //	GET    /v1/nodes                    [Status], this machine first (kind "hub")
 //	POST   /v1/nodes                    AddRequest -> Status; 409 {error, host, fingerprint} for an unknown host key
+//	POST   /v1/nodes/make-hub           MakeHubRequest -> lines of HubStep, then {done, link|error}: set an SSH
+//	                                    host up as a Hub and get a pairing link of it (409/401 as POST /v1/nodes)
 //	POST   /v1/nodes/invite             {name?} -> {code, expires, fingerprint, listen}
 //	GET    /v1/nodes/{name}             Status
 //	DELETE /v1/nodes/{name}?stop=1      forget the node (stop: shut its agentd down)
@@ -58,22 +60,12 @@ func (h *Hub) routes(mux *http.ServeMux) {
 			return
 		}
 		st, err := h.AddSSHPassword(r.Context(), req.Host, req.Name, req.Trust, req.Password)
-		var ae *AuthError
-		if errors.As(err, &ae) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": ae.Error(), "host": ae.Host, "needs_password": true, "password_refused": ae.Tried})
-			return
-		}
-		var uh *UnknownHostError
-		if errors.As(err, &uh) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": uh.Error(), "host": uh.Host, "fingerprint": uh.Fingerprint})
+		if err != nil && writeDialError(w, err) {
 			return
 		}
 		writeJSON(w, st, err)
 	})
+	mux.HandleFunc("POST /v1/nodes/make-hub", h.serveMakeHub)
 	mux.HandleFunc("POST /v1/nodes/invite", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Name string `json:"name"`

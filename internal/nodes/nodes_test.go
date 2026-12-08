@@ -46,6 +46,9 @@ func TestMain(m *testing.M) {
 	if dockerHelper() {
 		return
 	}
+	if fakeCLI() {
+		return
+	}
 	os.Exit(m.Run())
 }
 

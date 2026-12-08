@@ -353,23 +353,34 @@ func (h *Hub) Logs(ctx context.Context, name string, lines int) (string, error) 
 // connectSSH connects to an SSH node and makes sure the right agentd
 // runs there.
 func (h *Hub) connectSSH(ctx context.Context, n *node, trust, password string) (*ssh.Client, error) {
+	client, err := h.dialHost(ctx, n.rec.Host, trust, password)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.deploy(ctx, client, n); err != nil {
+		client.Close()
+		return nil, err
+	}
+	return client, nil
+}
+
+// dialHost connects to an SSH host with the user's keys and the Hub's
+// own; with a password, it installs the Hub's key there for the next
+// time.
+func (h *Hub) dialHost(ctx context.Context, host, trust, password string) (*ssh.Client, error) {
 	key, kerr := h.sshKey()
 	if kerr != nil {
 		h.log.Warn("hub ssh key", "err", kerr)
 	}
-	client, err := dialSSH(ctx, h.opts.SSHDir, n.rec.Host, trust, sshCreds{Key: key, Password: password})
+	client, err := dialSSH(ctx, h.opts.SSHDir, host, trust, sshCreds{Key: key, Password: password})
 	if err != nil {
 		return nil, err
 	}
 	if password != "" && key != nil {
 		if err := installKey(client, key.PublicKey()); err != nil {
 			client.Close()
-			return nil, fmt.Errorf("install Paddock's key on %s: %w", n.rec.Host, err)
+			return nil, fmt.Errorf("install Paddock's key on %s: %w", host, err)
 		}
-	}
-	if err := h.deploy(ctx, client, n); err != nil {
-		client.Close()
-		return nil, err
 	}
 	return client, nil
 }
