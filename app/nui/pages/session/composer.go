@@ -807,6 +807,9 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	for _, m := range d.Models {
 		key := iconOf(m.Value)
 		pool := strings.HasPrefix(m.Value, "group/")
+		if pool && (a.Direct || a.Only != "") {
+			continue
+		}
 		if pool {
 			key = "group"
 		} else if key == "" {
@@ -819,6 +822,9 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		push(key, modelItem{id: m.Value, name: name, pool: pool, own: true})
 	}
 	for _, m := range models {
+		if a.Direct || a.Only != "" {
+			break // the pool's models are not the agent's own sign-in's: a direct session is not offered them
+		}
 		key := m.Icon
 		if m.Group {
 			key = "group"

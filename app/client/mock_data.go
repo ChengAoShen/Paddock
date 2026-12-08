@@ -70,7 +70,7 @@ func seed(now time.Time) *mockState {
 			Branch: "paddock/passkey-signin/frontend", Turns: 5, TokensIn: 190_000, TokensOut: 27_300, CostUSD: 0, Started: ago(39 * m), Updated: ago(1 * m),
 			Timeline: []Span{span(39*m, 30*m, "think", "Read design"), span(30*m, 11*m, "edit", "Sign-in form"), span(11*m, 4*m, "tool", "Screenshot"), span(4*m, 0, "wait", "Approval")}},
 		{ID: "a-review", TaskID: "t-passkey", ParentID: "a-lead", Name: "Security review", Role: RoleReviewer, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode",
-			Model: "glm-5.3", ModelIcon: "zhipu", Device: "build-server", Status: StatusIdle, Activity: "Waiting for the handlers to land",
+			Model: "glm-5.3", ModelIcon: "zhipu", Device: "build-server", Direct: true, Status: StatusIdle, Activity: "Waiting for the handlers to land",
 			Turns: 1, TokensIn: 22_000, TokensOut: 1_800, CostUSD: 0, Started: ago(35 * m), Updated: ago(25 * m),
 			Timeline: []Span{span(35*m, 25*m, "think", "Threat model")}},
 
