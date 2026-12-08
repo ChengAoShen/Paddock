@@ -37,7 +37,7 @@ const DefaultPort = 9333
 const EnvPath = "PADDOCK_BROWSER"
 
 // ErrNotInstalled is returned when no Chromium-family browser is found.
-var ErrNotInstalled = errors.New("no Chrome, Edge, Chromium or Brave is installed on this computer: install one (for example Google Chrome) to let agents use a browser")
+var ErrNotInstalled = errors.New("no Chrome, Edge, Chromium or Brave is installed on this machine: install one (for example Google Chrome) to let agents use a browser")
 
 // Settings are the browser's settings, <Paddock home>/browser/settings.json.
 type Settings struct {

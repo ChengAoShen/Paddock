@@ -123,7 +123,7 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 		return
 	}
 	printQR(os.Stdout, off.URL())
-	fmt.Printf("\nScan with the Paddock app, or on another computer run:\n  paddock join '%s'\n\n", off.URL())
+	fmt.Printf("\nScan with the Paddock app, or on another machine run:\n  paddock join '%s'\n\n", off.URL())
 	fmt.Printf("Permission: %s · valid until %s · hub %s\n", perm, time.Unix(off.Expires, 0).Format("15:04"), hub.Name)
 	if len(off.Addrs) > 0 {
 		fmt.Printf("Direct: %s\n", strings.Join(off.Addrs, ", "))
@@ -217,7 +217,7 @@ func pairThroughHub(hubID string, perm pairing.Perm, name string, asJSON, noWait
 		return
 	}
 	printQR(os.Stdout, rep.URL)
-	fmt.Printf("\nThe device pairs with %s, the Hub of this network. Scan with the Paddock app, or on another computer run:\n  paddock join '%s'\n\n", rec.Name, rep.URL)
+	fmt.Printf("\nThe device pairs with %s, the Hub of this network. Scan with the Paddock app, or on another machine run:\n  paddock join '%s'\n\n", rec.Name, rep.URL)
 	fmt.Printf("Permission: %s · valid until %s\n", rep.Perm, time.Unix(rep.Expires, 0).Format("15:04"))
 	if rep.Relay == "" {
 		fmt.Println("Relay:  none (the Hub's relay is off: same network or private network only)")

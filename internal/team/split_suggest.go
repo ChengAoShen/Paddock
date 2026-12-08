@@ -189,7 +189,7 @@ Rules:
 - files: paths relevant to that line, from the conversation.
 - decisions: decisions and constraints already made that the line must respect.
 - questions: open questions for that line.
-- agent: the best suited installed agent id from the list; device: a machine name from the list ("local" is this computer). Prefer agents whose quota is not tight. Experiments that need a GPU or long runs go to a server when there is one.
+- agent: the best suited installed agent id from the list; device: a machine name from the list ("local" is this machine). Prefer agents whose quota is not tight. Experiments that need a GPU or long runs go to a server when there is one.
 - why: a few words on that choice.`
 
 // askSplit asks the model, validating its answer and retrying with the
@@ -811,7 +811,7 @@ func (e splitEnv) describe() string {
 		fmt.Fprintf(&b, "\n- %s", m.Name)
 		switch {
 		case m.Kind == "hub":
-			b.WriteString(" (this computer)")
+			b.WriteString(" (this machine)")
 		case !m.Online:
 			b.WriteString(" (offline)")
 		default:

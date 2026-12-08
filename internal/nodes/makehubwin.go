@@ -233,7 +233,7 @@ func winPairScript(exe, name string) string {
 }
 
 // winFirewallNote is said when the Firewall is not opened for the Hub.
-const winFirewallNote = "Windows Firewall may block other devices: allow Paddock on the Windows computer (Windows Security > Firewall > Allow an app), or use the relay."
+const winFirewallNote = "Windows Firewall may block other devices: allow Paddock on the Windows machine (Windows Security > Firewall > Allow an app), or use the relay."
 
 // winLogonNote is said when the services were started.
 const winLogonNote = "A scheduled task (" + hubTask + ") keeps the Hub running and starts it again when this user logs on to Windows; it does not run while that user is logged off."
@@ -242,7 +242,7 @@ const winLogonNote = "A scheduled task (" + hubTask + ") keeps the Hub running a
 func (h *Hub) setUpWindowsHub(ctx context.Context, client *ssh.Client, p platform, name string, step func(HubStep),
 	begin func(string), done func(), fail func(error) (HubSetup, error)) (HubSetup, error) {
 	if p.Arch != "amd64" && p.Arch != "arm64" {
-		return fail(fmt.Errorf("this Windows computer has a %s processor: Paddock runs on Windows for x64 and Arm64 only", p.Arch))
+		return fail(fmt.Errorf("this Windows machine has a %s processor: Paddock runs on Windows for x64 and Arm64 only", p.Arch))
 	}
 	bin, err := h.opts.Binary(p.OS, p.Arch, func(msg string) { step(HubStep{Step: "upload", State: "running", Detail: msg}) })
 	if err != nil {

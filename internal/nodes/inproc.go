@@ -58,7 +58,7 @@ func StartLocal(ctx context.Context, o LocalOptions) (*Local, error) {
 	jc, joined := LoadJoin(o.Home)
 	if !joined || (o.Hub != "" && jc.Hub != withPort(o.Hub, DefaultHubPort)) {
 		if o.Code == "" {
-			return nil, errors.New("this computer has not joined the Hub yet: a code is needed")
+			return nil, errors.New("this machine has not joined the Hub yet: a code is needed")
 		}
 		var err error
 		if jc, err = JoinVia(ctx, o.Dial, o.Home, o.Hub, o.Code, o.Name); err != nil {
