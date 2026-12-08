@@ -716,7 +716,9 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			Notices(c, w.Notices)
 		}
 		if len(tasks) == 0 {
-			nui.Empty(c, nui.T("No tasks yet"), nil)
+			if w.Hub.Online || w.Source == "mock" { // an unreachable Hub's tasks are unknown, not none
+				nui.Empty(c, nui.T("No tasks yet"), nil)
+			}
 			return
 		}
 		phoneTasks(c, p, w, tasks)
