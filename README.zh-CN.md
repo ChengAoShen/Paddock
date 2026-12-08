@@ -40,6 +40,24 @@
 - **统一额度池**：Claude、ChatGPT、Gemini、Kimi、智谱、OpenCode Go 等订阅和本地模型合在一起，用完自动换账号，把每一份额度用满。
 - **Go 原生**：界面原生绘制，不用网页引擎，最低的内存占用做最多的事。
 
+## 快速开始
+
+**安装**（在 [Releases](https://github.com/ChengAoShen/Paddock/releases/latest) 下载）：
+
+- **macOS**：下载 `.dmg`（Apple 芯片和 Intel 通用），或 `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
+- **Windows**：运行 `paddock-setup-…-amd64.exe`（或 `arm64`），或在 PowerShell 里 `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
+- **Linux**：`.deb` / `.rpm`，或 `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
+- **Android**：`.apk`；iOS 即将上架 TestFlight。
+
+**第一次使用**：
+
+1. 打开 Paddock，选择**这台电脑**：它会在 **Agent 程序** 里找到你已安装的 Agent（Claude Code、Codex、OpenCode……），其他的可以一键安装和设置。
+2. 在**订阅与额度**里加入你的订阅和 API Key，所有 Agent 都能用这个额度池。
+3. 点看板上的**新建**：选项目、工作流和 Agent，写下任务，开始。审批会集中到看板右侧。
+4. 手机上：在电脑的 **设备 › 配对设备** 打开二维码，用手机扫码。
+
+**从源码运行**（Go 1.27+）：`cd app && go tool mygo dev`
+
 ## 详细介绍
 
 ### 关系图 · 时间线 · 看板列

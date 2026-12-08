@@ -40,6 +40,24 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 - **One quota pool**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over, so every bit of quota gets used.
 - **Native Go**: the interface is drawn natively, no web view: the most done with the least memory.
 
+## Quick start
+
+**Install** (from [Releases](https://github.com/ChengAoShen/Paddock/releases/latest)):
+
+- **macOS**: download the `.dmg` (Apple silicon and Intel), or `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
+- **Windows**: run `paddock-setup-…-amd64.exe` (or `arm64`), or in PowerShell `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
+- **Linux**: the `.deb` / `.rpm`, or `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
+- **Android**: the `.apk`; iOS is on its way to TestFlight.
+
+**First run**:
+
+1. Open Paddock and choose **This computer**: it finds the agents you have installed (Claude Code, Codex, OpenCode…) under **Agent programs**, and installs or sets up the others in one click.
+2. Add your subscriptions and API keys under **Subscriptions & quotas**; every agent can then use the pool.
+3. **New team**: pick a project, a workflow and the agents, write the task, and start. Approvals come to the board's right panel.
+4. On your phone, open **Devices › Pair a device** on the computer and scan the code.
+
+**From source** (Go 1.27+): `cd app && go tool mygo dev`
+
 ## In detail
 
 ### Graph · Timeline · Board
