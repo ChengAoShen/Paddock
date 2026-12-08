@@ -354,6 +354,17 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 	if tm.Template != KindSingle || tm.Status != "done" {
 		t.Fatalf("team %+v", tm)
 	}
+	// single whose agent never reports (nothing asks it to): its turn
+	// ending ends the run, with what it said.
+	goal = "Do it quietly.\n" + script(acptest.Step{Write: "quiet.txt", Content: "x"}, acptest.Step{Say: "wrote quiet.txt"})
+	r, err = env.e.Start(StartRequest{Workflow: KindSingle, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = waitStatus(t, env.e, r.ID, RunDone, 30*time.Second)
+	if len(r.Steps) != 1 || !strings.Contains(r.Steps[0].Summary, "wrote quiet.txt") {
+		t.Fatalf("quiet single: %+v", r.Steps)
+	}
 	// versions: delegated to the team template (two workers, lead picks).
 	goal = "Pick.\n" + script(acptest.Step{Tool: "report", Args: json.RawMessage(`{"status":"done","summary":"picked"}`)})
 	r, err = env.e.Start(StartRequest{Workflow: KindVersions, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"},

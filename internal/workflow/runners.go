@@ -232,6 +232,24 @@ func runTeam(ctx context.Context, x *job) error {
 		x.bump()
 	}
 	i, _ := x.last("lead")
+	if r.Kind == KindSingle {
+		// A single agent gets the goal as it is, with no brief asking it
+		// to report: its turn ending is the end of the work (as a loop
+		// iteration's or a pipeline stage's), its report, if it made one,
+		// what it says.
+		t, err := x.await(ctx, i)
+		if err != nil {
+			return err
+		}
+		status, sum := x.e.rt.Report(x.step(i).Session)
+		sum = firstNonEmpty(sum, t.Text)
+		if status == "failed" || t.Error != "" || t.StopReason == "refusal" {
+			x.finishStep(i, StepFailed, "failed", sum)
+			return fmt.Errorf("the agent did not finish: %s", truncate(firstNonEmpty(sum, t.Error, t.StopReason), 300))
+		}
+		x.finishStep(i, StepDone, firstNonEmpty(status, "done"), sum)
+		return nil
+	}
 	status, err := x.e.rt.WaitTeam(ctx, x.run().Team)
 	if err != nil {
 		return err
