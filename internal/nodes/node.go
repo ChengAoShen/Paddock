@@ -21,6 +21,7 @@ import (
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/poolshare"
 )
 
 // NodeOptions configure the node side of agentd.
@@ -38,6 +39,9 @@ type NodeOptions struct {
 	// Dial reaches the Hub (dial-in nodes; nil: TCP to JoinConfig.Hub).
 	Dial Dialer
 	Log  *slog.Logger
+	// SignIns finds the machine's agent sign-ins for its Info
+	// (poolshare.Recent); nil reports none.
+	SignIns func() []poolshare.Found
 }
 
 // Node is the node side: an agentd.Extension adding /v1/node/* to the
@@ -170,8 +174,12 @@ func (n *Node) Info() Info {
 	up := n.sconn != nil || n.uplink != ""
 	n.mu.Unlock()
 	mem, memTotal := memory()
-	return Info{Hostname: host, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: SelfVersion(), PID: os.Getpid(),
+	info := Info{Hostname: host, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: SelfVersion(), PID: os.Getpid(),
 		CPUs: runtime.NumCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: n.gateway, Agents: agents, Uplink: up}
+	if n.opts.SignIns != nil {
+		info.SignIns = n.opts.SignIns()
+	}
+	return info
 }
 
 // detectAgents runs agentcfg's detection (versions) in the background:

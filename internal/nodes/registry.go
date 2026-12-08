@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/poolshare"
 )
 
 // Connection kinds.
@@ -78,6 +80,10 @@ type Info struct {
 	Gateway string      `json:"gateway,omitempty"`
 	Agents  []AgentInfo `json:"agents"`
 	Uplink  bool        `json:"uplink"` // the node can reach the Hub now
+	// SignIns are the agent sign-ins found on the machine: who, never a
+	// token (internal/poolshare); the Hub offers to add those not in its
+	// pool.
+	SignIns []poolshare.Found `json:"signins,omitempty"`
 }
 
 // AgentInfo is an agent program on a node: ACP means agentd can drive it

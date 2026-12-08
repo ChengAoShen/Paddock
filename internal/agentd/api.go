@@ -224,6 +224,7 @@ func (m *Manager) Handler() http.Handler {
 	})
 	m.termRoutes(mux)
 	m.dirRoutes(mux)
+	m.signInRoutes(mux)
 	if x := m.extension(); x != nil {
 		x.Routes(mux)
 	}
