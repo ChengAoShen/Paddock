@@ -192,6 +192,20 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.steer(req.Prompt), nil
+	case acp.AsyncTaskStopMethod:
+		var req acp.AsyncTaskStopRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad(err)
+		}
+		s, err := a.session(req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		stopped, err := s.stopTask(ctx, req.AsyncTaskID)
+		if err != nil {
+			return nil, err
+		}
+		return acp.AsyncTaskStopResponse{Stopped: stopped}, nil
 	case "session/set_mode":
 		var req acp.SetModeRequest
 		if err := json.Unmarshal(params, &req); err != nil {

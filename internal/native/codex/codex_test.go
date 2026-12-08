@@ -683,7 +683,8 @@ func TestNoModelList(t *testing.T) {
 	}
 }
 
-// "/compact" is announced as a command and compacts the thread.
+// "/compact" is announced as a command (first of Codex's own) and
+// compacts the thread.
 func TestCompact(t *testing.T) {
 	setup(t)
 	c := newClient(t)
@@ -693,7 +694,7 @@ func TestCompact(t *testing.T) {
 		t.Fatalf("compact = %+v, %v", res, err)
 	}
 	us := c.take()
-	if len(us) == 0 || us[0].Update.Kind != acp.UpdateCommands || len(us[0].Update.Commands) != 1 || us[0].Update.Commands[0].Name != "compact" {
+	if len(us) == 0 || us[0].Update.Kind != acp.UpdateCommands || len(us[0].Update.Commands) < 5 || us[0].Update.Commands[0].Name != "compact" {
 		t.Fatalf("commands not announced: %v", summary(us))
 	}
 	if got := strings.Join(summary(us), ","); !strings.Contains(got, acp.UpdateCompaction+"  completed") {

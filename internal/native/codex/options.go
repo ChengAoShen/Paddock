@@ -41,14 +41,6 @@ const (
 	effortOption = "reasoning_effort"
 )
 
-// commands are the slash commands the driver handles itself.
-var commands = []acp.AvailableCommand{{Name: "compact", Description: "Summarize the conversation so far to free up context"}}
-
-// isCompact reports whether a prompt is the /compact command.
-func isCompact(blocks []acp.ContentBlock) bool {
-	return len(blocks) == 1 && blocks[0].Type == acp.BlockText && strings.TrimSpace(blocks[0].Text) == "/compact"
-}
-
 // modelInfo is a model of model/list.
 type modelInfo struct {
 	ID            string `json:"id"`

@@ -506,6 +506,7 @@ type SessionUpdate struct {
 	Title     string             // session_info_update, subagent_update
 	Usage     *Usage             // usage_update
 	SessionID string             // subagent_update: the sub-agent's session
+	Task      *AsyncTask         // async_task_spawned, _progress, _state_update (tasks.go)
 
 	Raw json.RawMessage
 }
@@ -566,6 +567,10 @@ func (u *SessionUpdate) UnmarshalJSON(b []byte) error {
 		var v Usage
 		_ = json.Unmarshal(b, &v)
 		u.Usage = &v
+	case UpdateAsyncTaskSpawned, UpdateAsyncTaskProgress, UpdateAsyncTaskState:
+		var v AsyncTask
+		_ = json.Unmarshal(b, &v)
+		u.Task = &v
 	}
 	return nil
 }

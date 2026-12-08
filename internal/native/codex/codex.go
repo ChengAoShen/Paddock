@@ -19,8 +19,10 @@
 // The model and the reasoning effort are config options, their choices
 // read from the app-server's model/list; a change goes with the next
 // turn/start. What a session starts with beyond its directory comes in
-// session/new's _meta.paddock (see Launch). The prompt "/compact" compacts
-// the thread (thread/compact/start), and is announced as a command.
+// session/new's _meta.paddock (see Launch). Codex's own commands (/compact,
+// /review and its kin, /goal) and its skills are slash commands of the
+// prompt, announced as commands (commands.go); the commands it leaves
+// running past a turn are background tasks (tasks.go).
 package codex
 
 import (
@@ -190,6 +192,30 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.steer(ctx, req.Prompt)
+	case acp.AsyncTaskStopMethod:
+		var req acp.AsyncTaskStopRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad(err)
+		}
+		s, err := a.session(req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		stopped, err := s.stopTerm(ctx, req.AsyncTaskID)
+		if err != nil {
+			return nil, err
+		}
+		return acp.AsyncTaskStopResponse{Stopped: stopped}, nil
+	case acp.GoalMethod:
+		var req acp.GoalRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad(err)
+		}
+		s, err := a.session(req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{}, s.controlGoal(ctx, req.Action, req.Objective)
 	case "session/set_mode":
 		var req acp.SetModeRequest
 		if err := json.Unmarshal(params, &req); err != nil {
@@ -285,6 +311,13 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 	}
 	s.id = res.Thread.ID
 	s.models = listModels(ctx, proc)
+	s.skills = listSkills(ctx, proc, cwd)
+	var goal struct {
+		Goal *acp.Goal `json:"goal"`
+	}
+	if proc.call(ctx, "thread/goal/get", map[string]any{"threadId": s.id}, &goal) == nil {
+		s.goal = goal.Goal
+	}
 	s.mu.Lock()
 	s.model, s.effort = res.Model, res.Effort
 	if l.Model != "" {

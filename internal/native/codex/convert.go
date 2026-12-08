@@ -74,6 +74,8 @@ type threadItem struct {
 
 	Command          string  `json:"command"` // commandExecution
 	Cwd              string  `json:"cwd"`
+	ProcessID        string  `json:"processId"` // its process, which may outlive the turn
+	Source           string  `json:"source"`
 	AggregatedOutput *string `json:"aggregatedOutput"`
 	ExitCode         *int    `json:"exitCode"`
 	Status           string  `json:"status"`
@@ -95,6 +97,8 @@ type threadItem struct {
 	} `json:"action"`
 
 	Path string `json:"path"` // imageView
+
+	Review string `json:"review"` // enteredReviewMode (what), exitedReviewMode (what it found)
 
 	// collabAgentToolCall: Tool is spawnAgent, sendInput, wait, ...; the
 	// receivers are the threads of the agents it is about (for a spawn,

@@ -59,7 +59,9 @@ func startAppServer(ctx context.Context, opts Options, dir string, args []string
 		p.err = cmd.Wait()
 		close(p.exited)
 	}()
-	init := map[string]any{"clientInfo": map[string]any{"name": "paddock", "title": "Paddock", "version": "0.1.0"}}
+	// The experimental API has the background terminals (tasks.go).
+	init := map[string]any{"clientInfo": map[string]any{"name": "paddock", "title": "Paddock", "version": "0.1.0"},
+		"capabilities": map[string]any{"experimentalApi": true}}
 	if err := p.call(ctx, "initialize", init, nil); err != nil {
 		p.close()
 		return nil, err

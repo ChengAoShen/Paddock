@@ -29,6 +29,16 @@ const fakeEnv = "PADDOCK_FAKE_CODEX_APP_SERVER"
 //	       the model and effort of this turn/start
 //	fail   fail the turn with "boom"
 //	crash  write to stderr and exit
+//	bg     leave a command running (its process p1) and end the turn;
+//	       thread/backgroundTerminals/list lists it and one more,
+//	       terminate ends it (failed, as Codex reports a killed one)
+//	calls  say the requests of the commands so far (review/start,
+//	       thread/goal/*, backgroundTerminals, skills, a skill's turn
+//	       input), each as method and params, one a line
+//
+// review/start runs a review turn (entered and exited review mode, then
+// the review as a message); thread/goal/set with status active starts a
+// turn of its own, as Codex does.
 type fakeCodex struct {
 	conn *acp.Conn
 
@@ -39,7 +49,12 @@ type fakeCodex struct {
 	n          int
 	turns      int // "work" turns, for the thread's token total
 	interrupts map[string]chan struct{}
+	caps       any      // initialize's capabilities
+	calls      []string // the command requests, as "method params"
 }
+
+// review is the rendered review the fake's review turn ends with.
+const review = "One issue.\n\nReview comment:\n\n- [P1] Guard the divisor — /w/main.go:5-7\n  `div` divides by zero\n  when b is 0."
 
 func fakeMain() {
 	f := &fakeCodex{interrupts: map[string]chan struct{}{}}
@@ -55,6 +70,9 @@ func (f *fakeCodex) request(ctx context.Context, method string, params json.RawM
 		if ci, _ := p["clientInfo"].(map[string]any); ci["name"] != "paddock" {
 			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "clientInfo.name missing"}
 		}
+		f.mu.Lock()
+		f.caps = p["capabilities"]
+		f.mu.Unlock()
 		return map[string]any{"codexHome": os.Getenv("HOME") + "/.codex", "platformFamily": "unix", "platformOs": "macos", "userAgent": "fake/0"}, nil
 	case "thread/start", "thread/resume":
 		f.mu.Lock()
@@ -80,7 +98,19 @@ func (f *fakeCodex) request(ctx context.Context, method string, params json.RawM
 		}
 		return map[string]any{"thread": th, "model": model, "reasoningEffort": "medium", "modelProvider": "openai", "cwd": p["cwd"],
 			"approvalPolicy": p["approvalPolicy"], "approvalsReviewer": "user", "sandbox": map[string]any{"type": "readOnly"}}, nil
+	case "review/start", "thread/goal/set", "thread/goal/clear", "thread/backgroundTerminals/terminate", "thread/backgroundTerminals/list", "skills/list":
+		f.mu.Lock()
+		f.calls = append(f.calls, method+" "+string(params))
+		f.mu.Unlock()
+		return f.command(method, p)
 	case "turn/start":
+		if in, _ := p["input"].([]any); len(in) > 0 {
+			if first, _ := in[0].(map[string]any); first["type"] == "skill" {
+				f.mu.Lock()
+				f.calls = append(f.calls, "turn/start input "+string(must(json.Marshal(in))))
+				f.mu.Unlock()
+			}
+		}
 		f.mu.Lock()
 		f.n++
 		id := fmt.Sprintf("turn-%d", f.n)
@@ -136,6 +166,73 @@ func (f *fakeCodex) request(ctx context.Context, method string, params json.RawM
 		}
 		f.mu.Unlock()
 		return map[string]any{}, nil
+	}
+	return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: method}
+}
+
+func must(b []byte, _ error) []byte { return b }
+
+// command answers the requests of Codex's commands (see fakeCodex).
+func (f *fakeCodex) command(method string, p map[string]any) (any, error) {
+	newTurn := func() string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.n++
+		return fmt.Sprintf("turn-%d", f.n)
+	}
+	switch method {
+	case "skills/list":
+		return map[string]any{"data": []any{map[string]any{"cwd": p["cwds"], "errors": []any{}, "skills": []any{
+			map[string]any{"name": "pdf", "description": "Read and write PDFs", "path": "/skills/pdf/SKILL.md", "enabled": true, "scope": "user"},
+			map[string]any{"name": "review", "description": "A skill named like a command", "path": "/skills/review/SKILL.md", "enabled": true, "scope": "user"},
+			map[string]any{"name": "off", "description": "disabled", "path": "/skills/off/SKILL.md", "enabled": false, "scope": "user"},
+		}}}}, nil
+	case "review/start":
+		id := newTurn()
+		go func() {
+			f.notify("turn/started", map[string]any{"turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}})
+			f.notify("item/started", map[string]any{"turnId": id, "item": map[string]any{"type": "enteredReviewMode", "id": "rv1", "review": "current changes"}})
+			f.notify("item/completed", map[string]any{"turnId": id, "item": map[string]any{"type": "enteredReviewMode", "id": "rv1", "review": "current changes"}})
+			f.notify("item/started", map[string]any{"turnId": id, "item": map[string]any{"type": "exitedReviewMode", "id": "rv2", "review": review}})
+			f.notify("item/completed", map[string]any{"turnId": id, "item": map[string]any{"type": "exitedReviewMode", "id": "rv2", "review": review}})
+			f.notify("item/completed", map[string]any{"turnId": id, "item": map[string]any{"type": "agentMessage", "id": "rm", "text": review}})
+			f.done(id, "completed", "")
+		}()
+		f.mu.Lock()
+		thread := f.thread
+		f.mu.Unlock()
+		return map[string]any{"turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}, "reviewThreadId": thread}, nil
+	case "thread/goal/set":
+		goal := map[string]any{"objective": "ship it", "status": "active", "tokenBudget": nil, "tokensUsed": 0, "timeUsedSeconds": 0, "createdAt": 1, "updatedAt": 1}
+		if o, ok := p["objective"].(string); ok {
+			goal["objective"] = o
+		}
+		if st, ok := p["status"].(string); ok {
+			goal["status"] = st
+		}
+		go func() {
+			f.notify("thread/goal/updated", map[string]any{"turnId": nil, "goal": goal})
+			if goal["status"] == "active" {
+				id := newTurn()
+				f.notify("turn/started", map[string]any{"turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}})
+				f.say(id, "g1", "pursuing "+fmt.Sprint(goal["objective"]))
+				f.done(id, "completed", "")
+			}
+		}()
+		return map[string]any{"goal": goal}, nil
+	case "thread/goal/clear":
+		go f.notify("thread/goal/cleared", map[string]any{})
+		return map[string]any{"cleared": true}, nil
+	case "thread/backgroundTerminals/list":
+		return map[string]any{"nextCursor": nil, "data": []any{
+			map[string]any{"itemId": "bg1", "processId": "p1", "command": "npm run dev", "cwd": "/w", "osPid": nil, "cpuPercent": nil, "rssKb": nil},
+			map[string]any{"itemId": "bg0", "processId": "p0", "command": "tail -f log", "cwd": "/w", "osPid": nil, "cpuPercent": nil, "rssKb": nil},
+		}}, nil
+	case "thread/backgroundTerminals/terminate":
+		go f.notify("item/completed", map[string]any{"turnId": "turn-bg", "item": map[string]any{"type": "commandExecution", "id": "bg1",
+			"command": "/bin/zsh -lc 'npm run dev'", "processId": "p1", "source": "unifiedExecStartup", "status": "failed",
+			"aggregatedOutput": "ready\nkilled\n", "exitCode": nil}})
+		return map[string]any{"terminated": true}, nil
 	}
 	return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: method}
 }
@@ -283,6 +380,20 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		start := fmt.Sprintf("thread model=%v config=%s instructions=%v", f.start["model"], cfg, f.start["developerInstructions"])
 		f.mu.Unlock()
 		f.say(turn, "m1", fmt.Sprintf("%s\nturn model=%v effort=%v", start, p["model"], p["effort"]))
+		f.done(turn, "completed", "")
+	case "bg":
+		item := map[string]any{"type": "commandExecution", "id": "bg1", "command": "/bin/zsh -lc 'npm run dev'", "cwd": "/w", "processId": "p1",
+			"source": "unifiedExecStartup", "status": "inProgress", "commandActions": []any{}}
+		f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": item})
+		f.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "bg1", "delta": "ready\n"})
+		f.say(turn, "m1", "started")
+		f.done(turn, "completed", "")
+	case "calls":
+		f.mu.Lock()
+		calls := strings.Join(f.calls, "\n")
+		caps := string(must(json.Marshal(f.caps)))
+		f.mu.Unlock()
+		f.say(turn, "m1", "caps "+caps+"\n"+calls)
 		f.done(turn, "completed", "")
 	case "fail":
 		f.notify("error", map[string]any{"turnId": turn, "willRetry": false, "error": map[string]any{"message": "boom"}})

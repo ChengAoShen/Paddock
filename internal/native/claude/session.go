@@ -71,6 +71,11 @@ type session struct {
 
 	compacting bool   // Claude said it is compacting, and not yet that it has
 	rateLimit  string // the rate limit state last told
+
+	// Background tasks, by Claude Code's task id (tasks.go), and whether
+	// their output is being read.
+	tasks   map[string]*bgTask
+	polling bool
 }
 
 // toolUse is a tool call Claude made.
@@ -219,7 +224,9 @@ func (s *session) launch(ctx context.Context) error {
 	go s.read(p, out)
 	ictx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	resp, err := s.control(ictx, map[string]any{"subtype": "initialize"})
+	// The page has a Stop for each background task (stop_task), so a Stop
+	// of the turn need not end them.
+	resp, err := s.control(ictx, map[string]any{"subtype": "initialize", "perTaskStopAffordance": true})
 	if err != nil {
 		p.stop()
 		return err
@@ -345,6 +352,7 @@ type line struct {
 	Response  json.RawMessage `json:"response"`
 	Message   json.RawMessage `json:"message"`
 	Event     json.RawMessage `json:"event"`
+	raw       []byte          // the line as it came
 
 	// system
 	Model          string   `json:"model"`
@@ -397,6 +405,7 @@ func (s *session) read(p *proc, out io.Reader) {
 		if len(strings.TrimSpace(string(b))) > 0 {
 			var l line
 			if json.Unmarshal(b, &l) == nil {
+				l.raw = b
 				s.handle(p, &l)
 			}
 		}
@@ -411,6 +420,7 @@ func (s *session) read(p *proc, out io.Reader) {
 		cancel()
 	}
 	s.mu.Unlock()
+	s.tasksGone()
 }
 
 func (s *session) handle(p *proc, l *line) {
@@ -524,6 +534,8 @@ func (s *session) system(l *line) {
 		case was && !on: // over without a boundary
 			s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"})
 		}
+	case "task_started", "task_updated", "task_progress", "task_notification", "background_tasks_changed":
+		s.taskEvent(l.Subtype, l.raw)
 	case "compact_boundary":
 		s.mu.Lock()
 		s.compacting = false

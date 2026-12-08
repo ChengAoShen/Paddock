@@ -52,6 +52,17 @@ type session struct {
 	limits    map[string]string        // rate limit windows' state last told, by name
 	total     *tokenBreakdown          // the thread's tokens as last told
 	threads   map[string]string        // a sub-agent's thread id: the spawn call (item id) it belongs to
+
+	// Commands still running, by item id, and those running in the
+	// background (tasks.go); the skills, the goal as Codex last told it and
+	// the review running (commands.go).
+	execs        map[string]threadItem
+	terms        map[string]*bgTerm
+	skills       []skill
+	goal         *acp.Goal
+	review       string
+	reviewTarget string
+	reviewText   string // the review last told, until Codex says it again
 }
 
 // turn is a running session/prompt.
@@ -126,11 +137,28 @@ func (s *session) tool(tc acp.ToolCall) {
 	}{kind, tc})
 }
 
-// prompt runs one turn and waits for turn/completed.
+// prompt runs one turn and waits for turn/completed. A prompt that is
+// one of Codex's commands runs as that command (commands.go).
 func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, error) {
 	input := userInput(blocks)
 	if len(input) == 0 {
 		return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "empty prompt"}
+	}
+	name, rest, isCmd := slash(blocks)
+	cmd, cmdErr, hasCmd := s.turnCommand(name, rest)
+	switch {
+	case !isCmd:
+	case cmdErr != nil:
+		return nil, cmdErr
+	case name == "goal" && !hasCmd:
+		if err := s.goalNow(ctx, rest); err != nil {
+			return nil, err
+		}
+		return acp.PromptResponse{StopReason: acp.StopEndTurn}, nil
+	case !hasCmd:
+		if in := s.skillInput(name, rest); in != nil {
+			input = in
+		}
 	}
 	tctx, stop := context.WithCancel(context.Background())
 	t := &turn{done: make(chan turnInfo, 1), ctx: tctx, stop: stop, streamed: map[string]bool{}}
@@ -158,13 +186,20 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 	s.announced = true
 	s.mu.Unlock()
 	if announce {
-		s.update(map[string]any{"sessionUpdate": acp.UpdateCommands, "availableCommands": commands})
+		s.update(map[string]any{"sessionUpdate": acp.UpdateCommands, "availableCommands": s.commandList()})
+		s.mu.Lock()
+		g := s.goal
+		s.mu.Unlock()
+		if g != nil {
+			s.update(map[string]any{"sessionUpdate": acp.UpdateGoal, "goal": g})
+		}
 	}
 	method := "turn/start"
-	if isCompact(blocks) {
-		// Compaction runs as a turn of its own: its turn/started and
-		// turn/completed arrive like any other's.
-		method, params, dirty = "thread/compact/start", map[string]any{"threadId": s.id}, false
+	if hasCmd {
+		// Compaction and a review run as turns of their own: their
+		// turn/started and turn/completed arrive like any other's. A goal's
+		// turn is one Codex starts after the goal is set, if it does.
+		method, params, dirty = cmd.method, cmd.params, false
 	}
 	defer func() {
 		s.mu.Lock()
@@ -192,8 +227,19 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 	}
 
 	reqDone := ctx.Done()
+	var grace <-chan time.Time
+	if cmd.goal {
+		grace = time.After(goalGrace)
+	}
 	for {
 		select {
+		case <-grace: // no turn followed the goal (it is paused, or complete)
+			s.mu.Lock()
+			started := t.id != ""
+			s.mu.Unlock()
+			if !started {
+				return acp.PromptResponse{StopReason: acp.StopEndTurn}, nil
+			}
 		case info := <-t.done:
 			switch info.Status {
 			case "interrupted":
@@ -287,18 +333,19 @@ func (s *session) current(id string) *turn {
 // runs on the app-server read loop, in order.
 func (s *session) serverNotify(method string, params json.RawMessage) {
 	var p struct {
-		TurnID string      `json:"turnId"`
-		ItemID string      `json:"itemId"`
-		Delta  string      `json:"delta"`
-		Item   threadItem  `json:"item"`
-		Turn   turnInfo    `json:"turn"`
-		Plan   []planStep  `json:"plan"`
-		Usage  *tokenUsage `json:"tokenUsage"`
-		Error  *turnError  `json:"error"`
-		Retry  bool        `json:"willRetry"`
-		Index  int         `json:"summaryIndex"`
-		Limits *rateLimits `json:"rateLimits"`
-		Thread string      `json:"threadId"`
+		TurnID string          `json:"turnId"`
+		ItemID string          `json:"itemId"`
+		Delta  string          `json:"delta"`
+		Item   threadItem      `json:"item"`
+		Turn   turnInfo        `json:"turn"`
+		Plan   []planStep      `json:"plan"`
+		Usage  *tokenUsage     `json:"tokenUsage"`
+		Error  *turnError      `json:"error"`
+		Retry  bool            `json:"willRetry"`
+		Index  int             `json:"summaryIndex"`
+		Limits *rateLimits     `json:"rateLimits"`
+		Thread string          `json:"threadId"`
+		Goal   json.RawMessage `json:"goal"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return
@@ -318,6 +365,7 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		}
 		s.mu.Unlock()
 	case "turn/completed":
+		s.detach() // what still runs now runs in the background
 		if t := s.current(p.Turn.ID); t != nil {
 			select {
 			case t.done <- p.Turn:
@@ -340,6 +388,7 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			s.text(acp.UpdateAgentThought, p.Delta)
 		}
 	case "item/commandExecution/outputDelta":
+		s.termOutput(p.ItemID, p.Delta)
 		if p.ItemID != "" && p.Delta != "" {
 			s.update(struct {
 				Kind string `json:"sessionUpdate"`
@@ -347,7 +396,10 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			}{acp.UpdateToolCallUpdate, acp.ToolCall{ToolCallID: p.ItemID, Content: []acp.ToolCallContent{textContent(p.Delta)}, Meta: appendMeta}})
 		}
 	case "item/started":
-		if p.Item.Type == "contextCompaction" {
+		s.noteExec(method, p.Item)
+		if p.Item.Type == "enteredReviewMode" {
+			s.reviewItem(p.Item, false)
+		} else if p.Item.Type == "contextCompaction" {
 			s.update(map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "started"})
 		} else if p.Item.Type == "collabAgentToolCall" {
 			s.collab(p.Item)
@@ -355,9 +407,13 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			s.tool(tc)
 		}
 	case "item/completed":
+		s.noteExec(method, p.Item)
 		switch p.Item.Type {
+		case "enteredReviewMode":
+		case "exitedReviewMode":
+			s.reviewItem(p.Item, true)
 		case "agentMessage":
-			if !s.streamed(p.Item.ID) {
+			if !s.streamed(p.Item.ID) && !s.reviewEcho(p.Item.Text) {
 				s.text(acp.UpdateAgentMessage, p.Item.Text)
 			}
 		case "reasoning":
@@ -373,6 +429,10 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 				s.tool(tc)
 			}
 		}
+	case "thread/goal/updated":
+		s.goalChanged(p.Goal)
+	case "thread/goal/cleared":
+		s.goalChanged(nil)
 	case "turn/plan/updated":
 		s.update(map[string]any{"sessionUpdate": acp.UpdatePlan, "entries": planEntries(p.Plan)})
 	case "thread/tokenUsage/updated":

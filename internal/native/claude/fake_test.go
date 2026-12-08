@@ -34,6 +34,10 @@ const fakeEnv = "PADDOCK_FAKE_CLAUDE"
 //	other  refuse: the conversation began on another sign-in (an error
 //	       result); other2 the same as a message and a plain result
 //	crash  write to stderr and exit 3
+//	bg     a Bash command run in the background (the level first, then
+//	       its task_started, as Claude Code sends them); get_task_output
+//	       answers its output, and stop_task stops it, the request said
+//	       back as the error of its task_updated
 type fake struct {
 	wmu       sync.Mutex
 	mu        sync.Mutex
@@ -46,6 +50,7 @@ type fake struct {
 	cwd       string
 	inited    bool
 	n         int
+	stopTasks any // initialize's perTaskStopAffordance
 }
 
 func fakeMain() {
@@ -102,6 +107,9 @@ func (f *fake) input(m map[string]any, users chan map[string]any) {
 		}
 		switch req["subtype"] {
 		case "initialize":
+			f.mu.Lock()
+			f.stopTasks = req["perTaskStopAffordance"]
+			f.mu.Unlock()
 			ok(map[string]any{"commands": []any{map[string]any{"name": "compact", "description": "Compact the conversation", "argumentHint": "[focus]"}},
 				"models": []any{
 					map[string]any{"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)", "supportsEffort": true, "supportedEffortLevels": []any{"low", "medium", "high", "xhigh", "max"}},
@@ -121,6 +129,18 @@ func (f *fake) input(m map[string]any, users chan map[string]any) {
 			ok(map[string]any{"mode": req["mode"]})
 		case "set_model":
 			ok(map[string]any{})
+		case "get_task_output":
+			ok(map[string]any{"output": "tick 1\ntick 2\n", "total_bytes": 14, "truncated": false})
+		case "stop_task":
+			raw, _ := json.Marshal(req)
+			ok(map[string]any{})
+			sys := func(subtype string, m map[string]any) {
+				m["type"], m["subtype"], m["session_id"] = "system", subtype, f.sid
+				f.out(m)
+			}
+			sys("task_updated", map[string]any{"task_id": req["task_id"], "patch": map[string]any{"status": "killed", "end_time": 1, "error": string(raw)}})
+			sys("task_notification", map[string]any{"task_id": req["task_id"], "tool_use_id": "tu1", "status": "stopped", "summary": "Stopped", "output_file": "/tmp/x"})
+			sys("background_tasks_changed", map[string]any{"tasks": []any{}})
 		case "apply_flag_settings":
 			settings, _ := req["settings"].(map[string]any)
 			f.mu.Lock()
@@ -376,6 +396,22 @@ func (f *fake) turn(u map[string]any) {
 		}
 		f.out(map[string]any{"type": "result", "subtype": "success", "is_error": word == "other", "result": msg,
 			"session_id": f.sid, "num_turns": 0, "usage": map[string]any{"input_tokens": 0, "output_tokens": 0}})
+	case "bg":
+		sys := func(subtype string, m map[string]any) {
+			m["type"], m["subtype"], m["session_id"] = "system", subtype, f.sid
+			f.out(m)
+		}
+		in := map[string]any{"command": "npm run dev", "description": "Start the dev server", "run_in_background": true}
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": in})
+		sys("background_tasks_changed", map[string]any{"tasks": []any{map[string]any{"task_id": "t1", "task_type": "local_bash", "description": "Start the dev server"},
+			map[string]any{"task_id": "t0", "task_type": "local_bash", "description": "watcher", "ambient": true}}})
+		sys("task_started", map[string]any{"task_id": "t1", "tool_use_id": "tu1", "description": "Start the dev server", "task_type": "local_bash", "is_backgrounded": true})
+		f.toolResult("tu1", "Command running in background with ID: t1.", false)
+		f.mu.Lock()
+		stop := f.stopTasks
+		f.mu.Unlock()
+		f.say("m2", fmt.Sprintf("started stop=%v", stop))
+		f.result("success", "end_turn")
 	case "crash":
 		fmt.Fprintln(os.Stderr, "fatal: boom")
 		os.Exit(3)
