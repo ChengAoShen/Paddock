@@ -3,6 +3,19 @@ package nui
 // zhNative are the Chinese of strings added since the web pages (whose
 // strings are in zh_gen.go).
 var zhNative = map[string]string{
+	// Subscriptions & quotas: more accounts, and how they take turns.
+	"Another account of a subscription": "订阅的另一个账号",
+	"A terminal opens: sign in there, then close it. The account joins the pool, and agents switch to it when another runs out.": "会打开一个终端：在里面登录，然后关闭它。账号会加入额度池，其他账号用完时 Agent 会自动换到它。",
+	"Claude account":                            "Claude 账号",
+	"ChatGPT account (Codex)":                   "ChatGPT 账号（Codex）",
+	"Coding plans and API keys":                 "编程套餐与 API Key",
+	"Smart: the one that resets soonest first":  "智能：最先重置的优先",
+	"In order: the next only when one runs out": "按顺序：用完一个再换下一个",
+	"Take turns":                                "轮流使用",
+	"Least used first":                          "用得最少的优先",
+	"Even pace: each lasts until it renews":     "匀速：每个都撑到重置",
+	"{0}: {1} accounts take turns":              "{0}：{1} 个账号轮换",
+	"Account order":                             "账号顺序",
 	// Agent programs › set up: switching between a vendor's own accounts.
 	"Its own subscription, switching accounts when one runs out":                 "用自己的订阅，额度用完自动换账号",
 	"When an account runs out, switch to my next {0} account":                    "一个账号额度用完时，自动换到下一个 {0} 账号",

@@ -264,7 +264,7 @@ func (s *GatewayStatus) Accounts() []Account {
 	for _, p := range s.Providers {
 		for _, a := range p.Accounts {
 			acc := Account{
-				ID: p.ID + "/" + a.ID, Provider: p.ID, Label: a.Label, Plan: a.Plan,
+				ID: p.ID + "/" + a.ID, Provider: p.ID, Kind: p.Kind, Strategy: p.Strategy, Label: a.Label, Plan: a.Plan,
 				Icon: IconFor(p.ID, p.Kind), Category: categoryOf(p.ID, p.Kind, a),
 				RestUntil: a.RestUntil, RestWhy: a.RestWhy, Requests: a.Requests,
 				TokensIn: a.TokensIn, TokensOut: a.TokensOut, CostUSD: a.CostUSD, CostCNY: a.CostCNY,

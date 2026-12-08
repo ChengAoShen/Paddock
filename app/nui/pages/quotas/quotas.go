@@ -5,6 +5,7 @@
 package quotas
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -101,7 +102,7 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 			stats(false)
 			cards()
-			addDialog(c, p)
+			addDialog(c, p, w.Source == "live")
 			return
 		}
 		ui.Row(c).AlignItems(ui.End).Gap(24).Shrink(0).Children(func() {
@@ -138,9 +139,10 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Text(c, nui.T("Subscriptions you are signed in to are found on their own; add API keys to the gateway's config.")).TextAlign(ui.Center)
 			})
 		} else {
+			orderRow(c, p, w)
 			cards()
 		}
-		addDialog(c, p)
+		addDialog(c, p, w.Source == "live")
 	})
 }
 
@@ -270,12 +272,31 @@ func chip(c *ui.Context, s string) {
 
 // addDialog is "Add a subscription or API key" (AddAccount), open while
 // the query says add.
-func addDialog(c *ui.Context, p *nui.Page) {
+func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	k := nui.Tok(c)
 	open := p.Query("add") != ""
 	was := open
 	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), 520, func() {
 		ui.Column(c).Gap(12).Children(func() {
+			if adder, ok := p.App.Backend().(nui.AccountAdder); ok && live {
+				nui.SectLabel(c, nui.T("Another account of a subscription"))
+				ui.Text(c, nui.T("A terminal opens: sign in there, then close it. The account joins the pool, and agents switch to it when another runs out.")).
+					FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.5)
+				ui.Row(c).Gap(8).Children(func() {
+					for _, o := range [][2]string{{"claude", "Claude account"}, {"codex", "ChatGPT account (Codex)"}} {
+						kind := o[0]
+						if nui.Btn(c.Key(kind), nui.T(o[1]), "plus", nui.BtnDefault, nui.BtnMd).Clicked() {
+							err := adder.AddAccount(kind, func(msg string) {
+								p.App.Update(func() { p.App.Toast(msg) })
+							})
+							if err != nil {
+								p.App.Toast(nui.ErrText(err))
+							}
+						}
+					}
+				})
+				nui.SectLabel(c, nui.T("Coding plans and API keys")).Margin(6, 0, 0, 0)
+			}
 			ui.Text(c, nui.T("Subscriptions you are signed in to on this machine (Claude Code, Codex, GitHub Copilot, Gemini) join the pool on their own. Coding plans and API keys go in the gateway's config:")).
 				FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.5)
 			nui.CodeBox(c, "paddock presets          # "+nui.T("list the providers Paddock knows")+"\npaddock accounts         # "+nui.T("show the pool and its windows"))
@@ -358,4 +379,65 @@ func vendorColor(icon string, def ui.Color) ui.Color {
 		return ui.Hex(h)
 	}
 	return def
+}
+
+// strategies are how a subscription's accounts take turns.
+var strategies = [][2]string{
+	{"", "Smart: the one that resets soonest first"},
+	{"order", "In order: the next only when one runs out"},
+	{"rotate", "Take turns"},
+	{"usage", "Least used first"},
+	{"pace", "Even pace: each lasts until it renews"},
+}
+
+// orderRow picks, for each subscription with several accounts, how they
+// take turns.
+func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
+	type prov struct {
+		id, label, strategy string
+		n                   int
+	}
+	var list []*prov
+	byID := map[string]*prov{}
+	for _, a := range w.Accounts {
+		pr := byID[a.Provider]
+		if pr == nil {
+			pr = &prov{id: a.Provider, label: a.Provider, strategy: a.Strategy}
+			if a.Kind == "claude" {
+				pr.label = "Claude"
+			} else if a.Kind == "codex" {
+				pr.label = "ChatGPT"
+			}
+			byID[a.Provider] = pr
+			list = append(list, pr)
+		}
+		pr.n++
+	}
+	set, ok := p.App.Backend().Source().(client.StrategySetter)
+	if !ok {
+		return
+	}
+	k := nui.Tok(c)
+	for _, pr := range list {
+		if pr.n < 2 {
+			continue
+		}
+		ui.Row(c.Key("order:" + pr.id)).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Text(c, nui.T("{0}: {1} accounts take turns", pr.label, pr.n)).FontSize(nui.FSSm).TextColor(k.Text2)
+			var opts []nui.Option
+			for _, s := range strategies {
+				opts = append(opts, nui.Option{Value: s[0], Label: nui.T(s[1])})
+			}
+			v := pr.strategy
+			if v == "smart" {
+				v = ""
+			}
+			if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Label: nui.T("Account order")}).Changed() {
+				id := pr.id
+				p.App.Do(func(ctx context.Context, s client.Source) error {
+					return set.SetStrategy(ctx, id, v)
+				}, nil)
+			}
+		})
+	}
 }

@@ -29,6 +29,8 @@ type termSpec struct {
 	// (the agent's own TUI; the session switches to terminal mode) or
 	// "shell". "" runs Command in a local pseudo-terminal.
 	Agentd string
+	// Env adds to a local terminal's environment ("KEY=value").
+	Env []string
 }
 
 // termSession is a running terminal.

@@ -13,7 +13,7 @@ type localTerminals struct{}
 type localTerm struct{ t *terminal.Terminal }
 
 func (localTerminals) Open(s termSpec) (termSession, error) {
-	t, err := terminal.New(terminal.Options{ShellIntegration: true, Dir: s.Dir, Command: s.Command})
+	t, err := terminal.New(terminal.Options{ShellIntegration: true, Dir: s.Dir, Command: s.Command, Env: s.Env})
 	if err != nil {
 		return nil, err
 	}

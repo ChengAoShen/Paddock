@@ -38,6 +38,51 @@ func (l *Live) SetFailover(ctx context.Context, mode string) error {
 	return l.putSettings(ctx, string(b))
 }
 
+// AccountsRescanner has the gateway pick up accounts signed in to the
+// homes Paddock manages; restart: a subscription new to the gateway
+// needs Paddock restarted.
+type AccountsRescanner interface {
+	RescanAccounts(ctx context.Context) (added int, restart bool, err error)
+}
+
+// StrategySetter sets how a provider's accounts take turns.
+type StrategySetter interface {
+	SetStrategy(ctx context.Context, provider, strategy string) error
+}
+
+var (
+	_ AccountsRescanner = (*Live)(nil)
+	_ StrategySetter    = (*Live)(nil)
+)
+
+func (l *Live) RescanAccounts(ctx context.Context) (int, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.gateway.Base, "/")+"/paddock/accounts/rescan", nil)
+	if err != nil {
+		return 0, false, err
+	}
+	res, err := httpClient(l.gateway.HTTP).Do(req)
+	if err != nil {
+		return 0, false, err
+	}
+	defer res.Body.Close()
+	var out struct {
+		Added   int  `json:"added"`
+		Restart bool `json:"restart"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return 0, false, err
+	}
+	l.notify(Change{Kind: "workspace"})
+	return out.Added, out.Restart, nil
+}
+
+// SetStrategy sets provider's account order: smart (""), order, rotate,
+// usage or pace.
+func (l *Live) SetStrategy(ctx context.Context, provider, strategy string) error {
+	b, _ := json.Marshal(map[string]string{"provider": provider, "strategy": strategy})
+	return l.putSettings(ctx, string(b))
+}
+
 // putSettings sends one PUT /paddock/settings and refreshes the workspace.
 func (l *Live) putSettings(ctx context.Context, body string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, strings.TrimRight(l.gateway.Base, "/")+"/paddock/settings",

@@ -304,6 +304,8 @@ type TeamMessage struct {
 type Account struct {
 	ID        string        `json:"id"`
 	Provider  string        `json:"provider"`
+	Kind      string        `json:"kind,omitempty"`     // the provider's kind (claude, codex…)
+	Strategy  string        `json:"strategy,omitempty"` // how its provider's accounts take turns
 	Label     string        `json:"label"`
 	Plan      string        `json:"plan,omitempty"`
 	Icon      string        `json:"icon"`

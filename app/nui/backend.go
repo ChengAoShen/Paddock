@@ -118,6 +118,12 @@ type Terminals interface {
 	OpenMachineShell(node, label string) error
 }
 
+// AccountAdder signs in to one more account of a subscription ("claude",
+// "codex") in a terminal of its own (desktop); done says how it went.
+type AccountAdder interface {
+	AddAccount(kind string, done func(msg string)) error
+}
+
 // SessionShells opens a shell in a session's worktree (desktop): a
 // terminal of the Hub's terminal service, else a local one.
 type SessionShells interface {
