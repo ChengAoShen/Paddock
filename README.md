@@ -35,7 +35,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 - **Workflows in one click**: a single agent, a lead with workers, best of N, build + review, loop until done, pipelines, schedules and triggers. Pick one and the team gets to work.
 - **Switch agents, keep going**: context moves over directly. Hand a conversation, with its images, tool results and file changes, to another vendor's agent (Claude Code to Codex to Qwen Code).
 - **An agent network, and your phone**: your own computer, the office machine and a GPU server join one network, set up over SSH in one click. From your phone, follow along, swipe to approve and keep a conversation going.
-- **A Secretary Bot**: one standing bot watches every team for you. It briefs you on what needs you and puts its advice on each approval, one tap to take it. It has a long memory and remembers how you like things done.
+- **A Secretary Bot**: one standing bot with a long memory. It remembers how you like things done, watches every team for you, briefs you on what needs you and puts its advice on each approval, one tap to take it.
 - **One quota pool**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over, so every bit of quota gets used.
 - **Native Go**: the interface is drawn natively, no web view: the most done with the least memory.
 
