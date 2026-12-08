@@ -1,0 +1,82 @@
+package session
+
+import (
+	"context"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// The secretary's conversation is this page too (client.RoleSecretary),
+// without what has no sense for it: no worktree, changes, split, fork,
+// hand-off, merge, agent to add or terminal; its menu has what it has.
+
+func isSecretary(a client.Agent) bool { return a.Role == client.RoleSecretary }
+
+// secretarySeen tells the Hub the person saw what the secretary said,
+// once per reply shown.
+var secretarySeenAt = map[string]int{}
+
+func secretarySeen(p *nui.Page, w *client.Workspace, d *client.SessionDetail) {
+	if w == nil || w.Secretary == nil || w.Secretary.Unread == 0 || w.Secretary.Session != d.Agent.ID {
+		return
+	}
+	n := len(d.Items)
+	if secretarySeenAt[d.Agent.ID] == n {
+		return
+	}
+	secretarySeenAt[d.Agent.ID] = n
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		if ops, ok := s.(client.SecretaryOps); ok {
+			return ops.SecretarySeen(ctx)
+		}
+		return nil
+	}, nil)
+}
+
+// secretaryMenu is the secretary's ⋯: find, compact, its settings, a
+// fresh conversation.
+func secretaryMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	b := nui.IconBtn(c, "more", nui.T("More"), 18)
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		if m.Item(nui.T("Find in conversation")).Chosen() {
+			openFind(st)
+		}
+		ok, why := canCompact(d)
+		if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize the conversation so far to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
+			compactNow(p, d)
+		}
+		m.Separator()
+		if m.Item(nui.T("Secretary settings")).Chosen() {
+			p.Go("/settings?section=secretary")
+		}
+		if m.Item(nui.T("Reset the secretary's conversation")).Subtitle(nui.T("A fresh conversation; its notes stay")).Chosen() {
+			ask(st, nui.T("Start a fresh conversation with the secretary? It keeps its notes (NOTES.md)."), nui.T("Reset"), func() {
+				ResetSecretary(p)
+			})
+		}
+	})
+}
+
+// ResetSecretary starts the secretary's conversation afresh and opens it.
+func ResetSecretary(p *nui.Page) {
+	var id string
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		ops, ok := s.(client.SecretaryOps)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		sec, err := ops.ResetSecretary(ctx)
+		if sec != nil {
+			id = sec.Session
+		}
+		return err
+	}, func() {
+		if id != "" {
+			p.App.Reload("session:" + id)
+			p.Replace("/session/" + id)
+		}
+	})
+}

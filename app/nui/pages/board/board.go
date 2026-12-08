@@ -420,6 +420,9 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 	k := nui.Tok(c)
 	n := len(approvals.Waiting(w, nil))
 	cur := st.tab
+	if cur == "secretary" && !secretaryOn(w) {
+		cur = "" // turned off meanwhile (secretary.go)
+	}
 	if cur == "" {
 		cur = "messages"
 		if n > 0 {
@@ -455,9 +458,14 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 				st.tab = id
 			}
 		}
+		secretaryTab(c, p, w, cur) // first, never the default (secretary.go)
 		tab("approvals", nui.T("Approvals"), n, nui.T("↑↓ select · ⏎ allow · ⌘⏎ always allow · ⌫ deny"))
 		tab("messages", nui.T("Team messages"), 0, "")
 	})
+	if cur == "secretary" {
+		secretaryPanel(c, p, w)
+		return
+	}
 	if cur == "approvals" {
 		nui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -6).Padding(2, nui.Gutter(6), 6, 6).Children(func() {
 			approvals.Queue(c, p, w, approvals.Opts{Keys: true})
@@ -672,6 +680,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	}
 	tasks := nui.SortTasks(w)
 	ui.Column(c).Gap(12).Children(func() {
+		PhoneSecretaryRow(c, p, w) // secretary.go
 		approvals.Phone(c, p, w)
 		if len(w.Notices) > 0 {
 			Notices(c, w.Notices)

@@ -88,7 +88,8 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if w != nil && width >= 600 {
 			headBranches(c, p, d, w)
 		}
-		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && width >= 600 {
+		sec := isSecretary(a) // secretary.go: none of a worktree's tools
+		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && width >= 600 && !sec {
 			view := "conversation"
 			if a.View == client.ViewTerminal {
 				view = "terminal"
@@ -102,13 +103,13 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		// Split has a button where the header has the room for a word on
 		// it; narrower, it is a line of the ⋯ menu (an icon alone said
 		// nothing, and crowded the name).
-		if full && !p.Phone && width >= 760 {
+		if full && !p.Phone && width >= 760 && !sec {
 			if nui.Btn(c, nui.T("Split"), "split", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Split this conversation into lines (⌘⇧S)")).Clicked() {
 				openSplit(st, selectionOf(st, d), "")
 			}
 		}
 		bgChip(c, p, st, d, width) // background.go
-		if !p.Phone {
+		if !p.Phone && !sec {
 			label := nui.T("Changes")
 			if n := len(d.Files); n > 0 {
 				label += fmt.Sprintf(" · %d", n)
@@ -122,8 +123,12 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				side = !side
 			}
 		}
-		sideButton(c, p, st, width) // side.go
-		if full {
+		if !sec {
+			sideButton(c, p, st, width) // side.go
+		}
+		if full && sec {
+			secretaryMenu(c, p, st, d, w)
+		} else if full {
 			opsMenu(c, p, st, d, w)
 		}
 	})

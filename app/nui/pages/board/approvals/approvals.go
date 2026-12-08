@@ -492,6 +492,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 			if ap.Reason != "" {
 				reason(c, ap.Reason)
 			}
+			suggestion(c, p, ap, may)
 			if may {
 				ui.Row(c).Gap(8).Children(func() {
 					if nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, btnSize(phone)).Clicked() {
@@ -594,6 +595,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 			}
 			nui.Faint(c, strings.Join(parts, " · ")).SingleLine()
 		}
+		suggestion(c, p, ap, may) // the secretary's advice (suggestion.go)
 		if may {
 			ui.Row(c).Gap(8).Children(func() {
 				deny := nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, btnSize(phone)).

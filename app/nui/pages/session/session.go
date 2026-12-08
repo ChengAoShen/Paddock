@@ -159,6 +159,10 @@ func view(c *ui.Context, p *nui.Page) {
 	st.dir = det.Agent.Dir
 	p.App.SessionShown(id)
 	p.SetTitle(nui.RoleName(det.Agent))
+	if isSecretary(det.Agent) { // secretary.go
+		p.SetTitle(nui.T("Secretary"))
+		secretarySeen(p, w, det)
+	}
 	if p.SystemBar {
 		// The page's header names the agent, under the system's bar.
 		p.SetTitle(nui.T("Conversation"))
@@ -238,7 +242,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		}
 		return s >= minConv
 	}
-	treeOn := bp >= nui.BPS && fits(true, false)
+	treeOn := bp >= nui.BPS && fits(true, false) && !isSecretary(d.Agent) // the secretary has no tree, no changes
 	// The side question docks before the changes do (it is what was just
 	// asked for), and goes over the conversation only when it cannot.
 	btwDocked := st.btw.open && fits(treeOn, false, sw)
@@ -247,8 +251,8 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	if btwDocked {
 		more = append(more, sw)
 	}
-	sideDocked := side && fits(treeOn, true, more...)
-	st.sideFly = side && !sideDocked
+	sideDocked := side && fits(treeOn, true, more...) && !isSecretary(d.Agent)
+	st.sideFly = side && !sideDocked && !isSecretary(d.Agent)
 	if treeOn {
 		st.treeFly = false
 	}
@@ -259,7 +263,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			})
 		}
 		nui.Panel(c).Grow(1).MinWidth(0).Children(func() {
-			header(c, p, st, d, w, !treeOn)
+			header(c, p, st, d, w, !treeOn && !isSecretary(d.Agent))
 			conversation(c, p, st, d, w)
 		})
 		if btwDocked {
@@ -278,9 +282,14 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
 	ui.Column(c).Grow(1).MinHeight(0).Background(k.SheetBG).Children(func() {
-		phoneBack(c, p, func() {
-			nui.Seg(c, &st.phoneTab, nui.Opts("chat", nui.T("Chat"), "changes", nui.T("Changes")))
-		})
+		if isSecretary(d.Agent) {
+			st.phoneTab = "chat"
+			phoneBack(c, p, nil)
+		} else {
+			phoneBack(c, p, func() {
+				nui.Seg(c, &st.phoneTab, nui.Opts("chat", nui.T("Chat"), "changes", nui.T("Changes")))
+			})
+		}
 		header(c, p, st, d, w, false)
 		if st.phoneTab == "changes" {
 			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
