@@ -158,6 +158,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				activity = "Node " + sm.Node + " is offline"
 			}
 			name := nonEmpty(m.Name, string(role))
+			if role == RoleAdvisor {
+				name = roleWord(name)
+			}
 			names[m.ID] = name
 			mode, until := modeOf(sm)
 			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role, Mode: mode, ModeUntil: until,
@@ -444,6 +447,9 @@ func (l *Live) teamMachines(ms []Machine) []Machine {
 func roleWord(n string) string {
 	if strings.EqualFold(n, "lead") {
 		return zh("Lead")
+	}
+	if n == "Advisor" { // the advisor's system name (internal/team advisor.go)
+		return zh("Advisor")
 	}
 	return n
 }
