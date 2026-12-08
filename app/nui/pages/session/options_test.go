@@ -108,6 +108,31 @@ func TestEffortPillNeverSaysDefault(t *testing.T) {
 	}
 }
 
+// On a phone a pill answers a finger over 44 points of height, not only
+// on its 28 high outline: a finger 20 above or below its middle opens its
+// menu.
+func TestPhonePillTouchArea(t *testing.T) {
+	a, _ := newApp(t, "/session/a-backend", true)
+	tt := ui.NewTester(a.View, 402, 874)
+	tt.Frame()
+	info, ok := tt.AccessByRole(ui.RoleMenuButton, "Ask before changes")
+	if !ok {
+		t.Fatalf("no mode pill in %q", tt.Texts())
+	}
+	r := info.Bounds
+	mid := r.Y + r.H/2
+	for _, y := range []float32{mid, mid - 20, mid + 20} {
+		tt.FingerDown(r.X+r.W/2, y)
+		tt.FingerUp(r.X+r.W/2, y)
+		tt.Frame()
+		if len(tt.Menu()) == 0 {
+			t.Errorf("a tap at y %v of the pill %v opened no menu", y, r)
+		}
+		tt.CloseMenu()
+		tt.Frame()
+	}
+}
+
 // An agent that reports no settings gets no pill and no menu.
 func TestNoOptionsNoPill(t *testing.T) {
 	a, m := newApp(t, "/session/a-explore", false)
