@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"log"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -21,8 +22,20 @@ import (
 //go:embed resources/tray.png
 var trayIcon []byte
 
+// trayTemplate is the mark alone, in the image's alpha: macOS draws a
+// template by its alpha only, in the menu bar's own colour, and the
+// notification areas' icon (the mark on a white tile) showed there as a
+// blank tile.
+//
+//go:embed resources/tray_template.png
+var trayTemplate []byte
+
 func (d *desktopShell) startTray() {
-	t, err := mygo.NewTray(mygo.TrayOptions{ID: "paddock", Icon: trayIcon, IconIsTemplate: true, ToolTip: "Paddock"})
+	icon, template := trayIcon, false
+	if runtime.GOOS == "darwin" {
+		icon, template = trayTemplate, true
+	}
+	t, err := mygo.NewTray(mygo.TrayOptions{ID: "paddock", Icon: icon, IconIsTemplate: template, ToolTip: "Paddock"})
 	if err != nil {
 		log.Printf("tray: %v", err)
 		return
