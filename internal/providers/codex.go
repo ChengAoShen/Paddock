@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,6 +45,8 @@ func CodexHome() string {
 // CodexProvider pools ChatGPT sign-ins, one per CODEX_HOME.
 type CodexProvider struct {
 	id     string
+	mu     sync.RWMutex // accts, seen: AddHomes adds to them
+	seen   map[string]bool
 	accts  []*Account
 	cache  *codexCache
 	client *http.Client
@@ -61,27 +64,46 @@ func NewCodexProvider(c config.Provider) (*CodexProvider, error) {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
 	p := &CodexProvider{id: c.ID, cache: &codexCache{path: filepath.Join(homes[0], "models_cache.json")}, client: client}
-	seen := map[string]bool{}
-	for _, h := range homes {
-		auth, err := loadCodexAuth(h)
-		if err != nil {
-			continue
-		}
-		auth.client = client
-		if seen[auth.accountID+auth.email] {
-			continue
-		}
-		seen[auth.accountID+auth.email] = true
-		label := auth.email
-		if label == "" {
-			label = filepath.Base(h)
-		}
-		p.accts = append(p.accts, &Account{ID: shortHash(h), Label: label, plan: auth.plan, Auth: auth})
-	}
+	p.seen = map[string]bool{}
+	p.AddHomes(homes)
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no ChatGPT sign-in found in %v", c.ID, homes)
 	}
 	return p, nil
+}
+
+// AddHomes adds the ChatGPT sign-ins at homes (CODEX_HOME directories)
+// that are not in the pool yet; it returns how many.
+func (p *CodexProvider) AddHomes(homes []string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, h := range homes {
+		id := shortHash(h)
+		dup := false
+		for _, a := range p.accts {
+			dup = dup || a.ID == id
+		}
+		if dup {
+			continue
+		}
+		auth, err := loadCodexAuth(h)
+		if err != nil {
+			continue
+		}
+		auth.client = p.client
+		if p.seen[auth.accountID+auth.email] {
+			continue
+		}
+		p.seen[auth.accountID+auth.email] = true
+		label := auth.email
+		if label == "" {
+			label = filepath.Base(h)
+		}
+		p.accts = append(p.accts, &Account{ID: id, Label: label, plan: auth.plan, Auth: auth})
+		n++
+	}
+	return n
 }
 
 func shortHash(s string) string {
@@ -89,9 +111,13 @@ func shortHash(s string) string {
 	return hex.EncodeToString(sum[:])[:8]
 }
 
-func (p *CodexProvider) ID() string              { return p.id }
-func (p *CodexProvider) Kind() string            { return "codex" }
-func (p *CodexProvider) Accounts() []*Account    { return p.accts }
+func (p *CodexProvider) ID() string   { return p.id }
+func (p *CodexProvider) Kind() string { return "codex" }
+func (p *CodexProvider) Accounts() []*Account {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return slices.Clone(p.accts)
+}
 func (p *CodexProvider) Formats(string) []Format { return []Format{Responses} }
 func (p *CodexProvider) Client() *http.Client    { return p.client }
 
@@ -180,7 +206,7 @@ func (p *CodexProvider) Observe(a *Account, resp *http.Response) {
 // PollUsage asks the backend how much of each account's plan is used.
 func (p *CodexProvider) PollUsage(ctx context.Context) error {
 	var lastErr error
-	for _, a := range p.accts {
+	for _, a := range p.Accounts() {
 		if err := p.pollOne(ctx, a); err != nil {
 			lastErr = err
 		}

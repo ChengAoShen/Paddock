@@ -41,11 +41,41 @@ func (g *Gateway) strategyFor(model string) string {
 		return pool.Smart
 	}
 	if pid, _, ok := strings.Cut(model, "/"); ok {
-		if s := g.strategy[pid]; s != "" {
+		if s := g.providerStrategy(pid); s != "" {
 			return s
 		}
 	}
 	return pool.Smart
+}
+
+// orderFor is strategyFor, with a bare model that only one provider
+// serves (Claude Code asking its own model) ordered by that provider's
+// strategy.
+func (g *Gateway) orderFor(model string, targets []Target) string {
+	s := g.strategyFor(model)
+	if strings.Contains(model, "/") || len(targets) == 0 {
+		return s
+	}
+	if _, aliased := g.cfg.Aliases[strings.TrimSuffix(model, "[1m]")]; aliased {
+		return s
+	}
+	pid := targets[0].Provider.ID()
+	for _, t := range targets[1:] {
+		if t.Provider.ID() != pid {
+			return s
+		}
+	}
+	if ps := g.providerStrategy(pid); ps != "" {
+		return ps
+	}
+	return s
+}
+
+// providerStrategy is the strategy set for provider id's accounts.
+func (g *Gateway) providerStrategy(id string) string {
+	g.smu.RLock()
+	defer g.smu.RUnlock()
+	return g.strategy[id]
 }
 
 // turn counts requests for a model, so rotate starts one later each time.

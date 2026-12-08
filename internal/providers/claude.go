@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"paddock/internal/claudebridge"
 	"paddock/internal/config"
@@ -29,6 +31,8 @@ const claudeBridgeURL = "http://claude-bridge.paddock/v1/messages"
 // ClaudeProvider pools Claude subscription sign-ins.
 type ClaudeProvider struct {
 	id     string
+	mu     sync.RWMutex // accts, dirs, infos: AddHomes adds to them
+	seen   map[string]bool
 	accts  []*Account
 	dirs   map[string]string // account id -> config dir
 	infos  map[string]claudebridge.Info
@@ -68,26 +72,46 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	if len(homes) == 0 {
 		homes = []string{""}
 	}
-	seen := map[string]bool{}
-	for _, h := range homes {
-		dir := claudeDir(h)
-		info, err := claudebridge.ReadInfo(dir)
-		if err != nil || seen[info.Account] {
-			continue
-		}
-		seen[info.Account] = true
-		label := info.Email
-		if label == "" {
-			label = filepath.Base(claudebridge.HomeDir(dir))
-		}
-		id := shortHash("claude:" + dir)
-		p.dirs[id], p.infos[id] = dir, info
-		p.accts = append(p.accts, &Account{ID: id, Label: label, plan: info.Plan, Auth: claudeAuth{dir}})
-	}
+	p.seen = map[string]bool{}
+	p.AddHomes(homes)
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no Claude sign-in found in %v", c.ID, homes)
 	}
 	return p, nil
+}
+
+// AddHomes adds the accounts signed in at homes (CLAUDE_CONFIG_DIR
+// directories) that are not in the pool yet; it returns how many.
+func (p *ClaudeProvider) AddHomes(homes []string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, h := range homes {
+		dir := claudeDir(h)
+		id := shortHash("claude:" + dir)
+		if _, ok := p.dirs[id]; ok {
+			continue
+		}
+		info, err := claudebridge.ReadInfo(dir)
+		if err != nil || p.seen[info.Account] {
+			continue
+		}
+		p.seen[info.Account] = true
+		label := info.Email
+		if label == "" {
+			label = filepath.Base(claudebridge.HomeDir(dir))
+		}
+		p.dirs[id], p.infos[id] = dir, info
+		p.accts = append(p.accts, &Account{ID: id, Label: label, plan: info.Plan, Auth: claudeAuth{dir}})
+		n++
+	}
+	return n
+}
+
+func (p *ClaudeProvider) dir(id string) string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.dirs[id]
 }
 
 // claudeDir is a configured home as a config dir; "" is the default home.
@@ -106,9 +130,13 @@ func claudeDir(h string) string {
 // SetLog has the bridge log to l (which mode a run is in, a fallback).
 func (p *ClaudeProvider) SetLog(l *slog.Logger) { p.bridge.SetLog(l) }
 
-func (p *ClaudeProvider) ID() string                       { return p.id }
-func (p *ClaudeProvider) Kind() string                     { return "claude" }
-func (p *ClaudeProvider) Accounts() []*Account             { return p.accts }
+func (p *ClaudeProvider) ID() string   { return p.id }
+func (p *ClaudeProvider) Kind() string { return "claude" }
+func (p *ClaudeProvider) Accounts() []*Account {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return slices.Clone(p.accts)
+}
 func (p *ClaudeProvider) Formats(string) []Format          { return []Format{Anthropic} }
 func (p *ClaudeProvider) Client() *http.Client             { return p.client }
 func (p *ClaudeProvider) Observe(*Account, *http.Response) {}
@@ -117,6 +145,8 @@ func (p *ClaudeProvider) Observe(*Account, *http.Response) {}
 func (p *ClaudeProvider) Models(context.Context) []string {
 	seen := map[string]bool{}
 	var out []string
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	for _, a := range p.accts {
 		for _, m := range claudebridge.Models(p.dirs[a.ID], p.infos[a.ID]) {
 			if !seen[m] {
@@ -154,7 +184,7 @@ func (t claudeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	id := req.Header.Get("X-Paddock-Account")
 	var acct *Account
-	for _, a := range p.accts {
+	for _, a := range p.Accounts() {
 		if a.ID == id {
 			acct = a
 		}
@@ -173,7 +203,7 @@ func (t claudeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		} `json:"output_config"`
 	}
 	_ = json.Unmarshal(buf.Bytes(), &extra)
-	rep := p.bridge.Serve(req.Context(), claudebridge.Turn{ConfigDir: p.dirs[id], Model: model, Req: m, Effort: extra.Output.Effort,
+	rep := p.bridge.Serve(req.Context(), claudebridge.Turn{ConfigDir: p.dir(id), Model: model, Req: m, Effort: extra.Output.Effort,
 		OnLimits: func(ls []claudebridge.Limit) { SetClaudeWindows(acct, ls) }})
 	return &http.Response{StatusCode: rep.Status, Status: http.StatusText(rep.Status), Header: rep.Header,
 		Body: rep.Body, Request: req, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1}, nil
@@ -200,8 +230,8 @@ func SetClaudeWindows(a *Account, ls []claudebridge.Limit) {
 // PollUsage reads each account's windows from Anthropic's usage endpoint.
 func (p *ClaudeProvider) PollUsage(ctx context.Context) error {
 	var last error
-	for _, a := range p.accts {
-		ls, err := claudebridge.Usage(ctx, p.usage, p.dirs[a.ID])
+	for _, a := range p.Accounts() {
+		ls, err := claudebridge.Usage(ctx, p.usage, p.dir(a.ID))
 		if err != nil {
 			a.State.QuotaFailed(err.Error())
 			last = err
@@ -214,7 +244,7 @@ func (p *ClaudeProvider) PollUsage(ctx context.Context) error {
 
 // Warm starts the account's 5-hour window with one tiny turn.
 func (p *ClaudeProvider) Warm(ctx context.Context, a *Account) error {
-	return p.bridge.Warm(ctx, p.dirs[a.ID])
+	return p.bridge.Warm(ctx, p.dir(a.ID))
 }
 
 type claudeAuth struct{ dir string }

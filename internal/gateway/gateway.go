@@ -37,6 +37,7 @@ type Gateway struct {
 	log         *slog.Logger
 	prices      *pricing.Table
 	mask        *masking.Masker // nil when masking is off
+	smu         sync.RWMutex    // strategy: PUT /paddock/settings changes it
 	sticky      *stickies
 	routes      routeLog
 	failover    map[string]string // provider id -> its Failover, when set
@@ -128,7 +129,8 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	}
 	if cfg.DiscoverOn() {
 		if !configured["codex"] {
-			if p, err := providers.NewCodexProvider(config.Provider{ID: "codex", Kind: "codex"}); err == nil {
+			homes := append([]string{providers.CodexHome()}, providers.ManagedHomes(config.Home(), "codex")...)
+			if p, err := providers.NewCodexProvider(config.Provider{ID: "codex", Kind: "codex", Homes: homes}); err == nil {
 				add(p, nil)
 			}
 		}
@@ -138,7 +140,8 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			}
 		}
 		if !configured["claude"] {
-			if p, err := providers.NewClaudeProvider(config.Provider{ID: "claude", Kind: "claude", Mode: cfg.ClaudeMode()}); err == nil {
+			homes := append([]string{""}, providers.ManagedHomes(config.Home(), "claude")...)
+			if p, err := providers.NewClaudeProvider(config.Provider{ID: "claude", Kind: "claude", Mode: cfg.ClaudeMode(), Homes: homes}); err == nil {
 				add(p, nil)
 			}
 		}
@@ -156,6 +159,15 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			if p, err := providers.NewGrokProvider(config.Provider{ID: "grok", Kind: "grok"}); err == nil {
 				add(p, nil)
 			}
+		}
+	}
+	for id, s := range cfg.Strategies {
+		if !validStrategy(s) {
+			errs = append(errs, fmt.Errorf("strategies: %s: unknown strategy %q", id, s))
+			continue
+		}
+		if g.strategy[id] == "" {
+			g.strategy[id] = s
 		}
 	}
 	for _, gr := range cfg.Groups {
@@ -193,8 +205,9 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /paddock/status", g.status)
 	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
 	mux.HandleFunc("PUT /paddock/settings", g.putSettings)
+	mux.HandleFunc("POST /paddock/accounts/rescan", g.rescanAccounts)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
-	return mux
+	return withOnly(mux)
 }
 
 // Target is one provider and model to try.
@@ -207,7 +220,44 @@ func (t Target) String() string { return t.Provider.ID() + "/" + t.Model }
 
 // Resolve turns the model an agent asked for into targets, best first.
 func (g *Gateway) Resolve(ctx context.Context, model string) []Target {
-	return g.resolve(ctx, model, 0)
+	out := g.resolve(ctx, model, 0)
+	if kind := onlyKind(ctx); kind != "" {
+		kept := out[:0:0]
+		for _, t := range out {
+			if t.Provider.Kind() == kind {
+				kept = append(kept, t)
+			}
+		}
+		out = kept
+	}
+	return out
+}
+
+type onlyKey struct{}
+
+// onlyKind is the kind of subscription a request is held to: it came in
+// under /only/<kind>/ (an agent on its own vendor's accounts, switching
+// between them).
+func onlyKind(ctx context.Context) string {
+	k, _ := ctx.Value(onlyKey{}).(string)
+	return k
+}
+
+// withOnly serves /only/<kind>/<path> as <path>, held to that kind.
+func withOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/only/"); ok {
+			kind, path, _ := strings.Cut(rest, "/")
+			if kind != "" {
+				r2 := r.Clone(context.WithValue(r.Context(), onlyKey{}, kind))
+				r2.URL.Path = "/" + path
+				r2.URL.RawPath = ""
+				next.ServeHTTP(w, r2)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target {
@@ -366,7 +416,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 		}
 	}
-	ordered := pool.OrderBy(g.strategyFor(in.routeAs()), seats, time.Now(), g.turn(in.routeAs()))
+	ordered := pool.OrderBy(g.orderFor(in.routeAs(), targets), seats, time.Now(), g.turn(in.routeAs()))
 	if in.stick != "" {
 		ordered = g.sticky.first(in.stick, ordered)
 	}
@@ -419,7 +469,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			case i == 0 && in.stick != "":
 				entry.Reason = "session sticky (prompt cache)"
 			case i == 0:
-				entry.Reason = "first by " + g.strategyFor(in.routeAs())
+				entry.Reason = "first by " + g.orderFor(in.routeAs(), targets)
 			default:
 				entry.Reason = "earlier accounts resting or lacking the model"
 			}
@@ -987,7 +1037,7 @@ type AccountStatus struct {
 func (g *Gateway) Snapshot() Status {
 	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate(), Failover: g.globalFailover()}
 	for _, p := range g.providers {
-		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.strategy[p.ID()]}
+		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID())}
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
 			ps.Accounts = append(ps.Accounts, AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)})

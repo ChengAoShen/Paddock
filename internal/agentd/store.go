@@ -88,14 +88,18 @@ type Meta struct {
 	ModeGrant      *ModeGrant `json:"mode_grant,omitempty"`
 	Effort         string     `json:"effort,omitempty"`
 	Gateway        bool       `json:"gateway,omitempty"`
-	AutoApprove    bool       `json:"auto_approve,omitempty"`
-	ACPSession     string     `json:"acp_session,omitempty"`
-	Title          string     `json:"title,omitempty"`
-	Status         string     `json:"status"`
-	Error          string     `json:"error,omitempty"`
-	Turns          int        `json:"turns"`
-	Created        time.Time  `json:"created"`
-	Updated        time.Time  `json:"updated"`
+	// Only limits the gateway to one kind of subscription ("claude",
+	// "codex"): an agent on its own vendor's accounts, switching between
+	// them (agentcfg.Default.Switch).
+	Only        string    `json:"only,omitempty"`
+	AutoApprove bool      `json:"auto_approve,omitempty"`
+	ACPSession  string    `json:"acp_session,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	Status      string    `json:"status"`
+	Error       string    `json:"error,omitempty"`
+	Turns       int       `json:"turns"`
+	Created     time.Time `json:"created"`
+	Updated     time.Time `json:"updated"`
 	// Node is the machine the session runs on (a node's name; empty for
 	// this one) and Offline is set while that node is disconnected.
 	Node    string `json:"node,omitempty"`

@@ -19,6 +19,40 @@ import (
 //	GET  /v1/agents/{id}/setup               -> AgentSetup
 //	POST /v1/agents/{id}/setup {"mode": "pool"|"direct", "model": "group/coding"} -> AgentSetup
 
+// switchKinds are the agents whose own subscriptions the gateway can
+// switch between (agentcfg.Default.Switch), by the kind of its provider.
+var switchKinds = map[string]string{"claude": "claude", "codex": "codex"}
+
+// switchKind is the subscription kind a new session of agent id is held
+// to: its default is its own sign-in with Switch on, and it asks for the
+// vendor's own model (none, or a bare id), not a pool ref.
+func (m *Manager) switchKind(id, model string) string {
+	kind := switchKinds[id]
+	if kind == "" || strings.Contains(model, "/") {
+		return ""
+	}
+	d, err := m.Defaults()
+	if err != nil {
+		return ""
+	}
+	if v := d[id]; v.Direct && v.Switch {
+		return kind
+	}
+	return ""
+}
+
+// gatewayFor is the gateway URL a session's agent is given: the gateway,
+// under /only/<kind> when held to one kind of subscription.
+func gatewayFor(base string, meta Meta) string {
+	if !meta.Gateway {
+		return ""
+	}
+	if meta.Only != "" {
+		return base + "/only/" + meta.Only
+	}
+	return base
+}
+
 // gatewayKey is the token agents send the gateway.
 const gatewayKey = "paddock"
 
@@ -28,6 +62,11 @@ type AgentSetup struct {
 	// Mode is "pool" (through the gateway) or "direct" (its own sign-in).
 	Mode  string `json:"mode"`
 	Model string `json:"model,omitempty"` // the default model
+	// Switch: direct, but moving to the next signed-in account of the
+	// vendor when one runs out; Switchable: the agent can (Claude Code,
+	// Codex).
+	Switch     bool `json:"switch,omitempty"`
+	Switchable bool `json:"switchable,omitempty"`
 	// Wireable: Paddock can point the agent's own config at the gateway;
 	// Wired: it has (and can put the config back).
 	Wireable bool `json:"wireable"`
@@ -50,9 +89,10 @@ func (m *Manager) Setup(id string) (AgentSetup, error) {
 		return AgentSetup{}, err
 	}
 	v := d[id]
-	s := AgentSetup{Agent: id, Mode: "pool", Model: v.Model}
+	s := AgentSetup{Agent: id, Mode: "pool", Model: v.Model, Switchable: switchKinds[id] != ""}
 	if v.Direct {
 		s.Mode = "direct"
+		s.Switch = v.Switch
 	}
 	if a := agentcfg.Find(catalogID(id)); a != nil && !launchWired[id] {
 		st := agentcfg.StatusOf(m.defaultsEnv(), a, m.opts.Gateway)
@@ -67,6 +107,12 @@ func (m *Manager) Setup(id string) (AgentSetup, error) {
 // SetUp sets agent id up for mode with model (pool: required unless the
 // default already names one).
 func (m *Manager) SetUp(id, mode, model string) (AgentSetup, error) {
+	return m.SetUpSwitch(id, mode, model, nil)
+}
+
+// SetUpSwitch is SetUp that also sets Switch (direct only) when sw is
+// not nil.
+func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, error) {
 	if mode != "pool" && mode != "direct" {
 		return AgentSetup{}, badRequest(errors.New(`mode is "pool" or "direct"`))
 	}
@@ -79,6 +125,12 @@ func (m *Manager) SetUp(id, mode, model string) (AgentSetup, error) {
 		v.Model = model
 	}
 	v.Direct = mode == "direct"
+	if sw != nil {
+		v.Switch = *sw && switchKinds[id] != ""
+	}
+	if !v.Direct {
+		v.Switch = false
+	}
 	if _, err := m.SetDefault(id, v); err != nil {
 		return AgentSetup{}, err
 	}
@@ -111,13 +163,14 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/setup", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Mode  string `json:"mode"`
-			Model string `json:"model"`
+			Mode   string `json:"mode"`
+			Model  string `json:"model"`
+			Switch *bool  `json:"switch"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		s, err := m.SetUp(r.PathValue("id"), strings.TrimSpace(req.Mode), strings.TrimSpace(req.Model))
+		s, err := m.SetUpSwitch(r.PathValue("id"), strings.TrimSpace(req.Mode), strings.TrimSpace(req.Model), req.Switch)
 		reply(w, s, err)
 	})
 }

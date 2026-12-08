@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"paddock/internal/config"
+	"paddock/internal/providers"
 )
 
 // failoverFor is provider id's failover setting: "on", "quota" or "off".
@@ -47,9 +48,15 @@ func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 		Failover string        `json:"failover"`
 		Group    string        `json:"group"`
 		Tiers    *config.Tiers `json:"tiers"`
+		Provider string        `json:"provider"`
+		Strategy *string       `json:"strategy"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.Provider != "" && req.Strategy != nil {
+		g.putStrategy(w, req.Provider, *req.Strategy)
 		return
 	}
 	if req.Group != "" {
@@ -71,6 +78,64 @@ func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 	g.failoverAll.Store(req.Failover)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"failover": req.Failover})
+}
+
+// putStrategy sets how provider id's accounts are ordered ("" is the
+// default, smart), kept in gateway.json's "strategies".
+func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
+	if !validStrategy(s) {
+		http.Error(w, "unknown strategy "+s, http.StatusBadRequest)
+		return
+	}
+	if g.byID[id] == nil {
+		http.Error(w, "no provider "+id, http.StatusNotFound)
+		return
+	}
+	g.smu.Lock()
+	all := map[string]string{}
+	for k, v := range g.cfg.Strategies {
+		all[k] = v
+	}
+	if s == "" {
+		delete(all, id)
+		delete(g.strategy, id)
+	} else {
+		all[id] = s
+		g.strategy[id] = s
+	}
+	g.cfg.Strategies = all
+	g.smu.Unlock()
+	if p := SettingsPath(); p != "" {
+		if err := setJSONKey(p, "strategies", all); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"provider": id, "strategy": s})
+}
+
+// rescanAccounts adds the accounts signed in since the gateway started in
+// the homes Paddock manages (POST /paddock/accounts/rescan). A
+// subscription with no provider yet needs a restart: "restart" says so.
+func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
+	added, restart := 0, false
+	for _, kind := range []string{"claude", "codex"} {
+		homes := providers.ManagedHomes(config.Home(), kind)
+		if len(homes) == 0 {
+			continue
+		}
+		found := false
+		for _, p := range g.providers {
+			if ha, ok := p.(providers.HomeAdder); ok && p.Kind() == kind {
+				found = true
+				added += ha.AddHomes(homes)
+			}
+		}
+		restart = restart || !found
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"added": added, "restart": restart})
 }
 
 // putTiers sets or clears a group's difficulty tiers.

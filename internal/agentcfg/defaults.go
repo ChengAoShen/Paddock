@@ -17,6 +17,11 @@ type Default struct {
 	Mode   string `json:"mode,omitempty"`   // the agent's permission or session mode
 	Effort string `json:"effort,omitempty"` // reasoning effort, when the agent has one
 	Direct bool   `json:"direct,omitempty"` // the agent on its own sign-in, not the gateway (a config-file wiring must be restored for it)
+	// Switch, with Direct: the agent stays on its own vendor's
+	// subscription, but when one signed-in account runs out the next takes
+	// over (its requests go through the gateway, limited to that vendor's
+	// accounts). Claude Code and Codex.
+	Switch bool   `json:"switch,omitempty"`
 	Device string `json:"device,omitempty"` // node to run on; empty is the Hub
 	// Driver is how Paddock talks to the agent: "" the ACP adapter, or
 	// "native" its own protocol (Claude Code's stream-json, Codex's

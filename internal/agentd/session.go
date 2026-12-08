@@ -224,10 +224,7 @@ func (s *Session) start(resume bool) {
 		s.fail(err)
 		return
 	}
-	gateway := ""
-	if meta.Gateway {
-		gateway = s.m.opts.Gateway
-	}
+	gateway := gatewayFor(s.m.opts.Gateway, meta)
 	ag := s.agent
 	if meta.Driver == "native" {
 		ag = NativeAgent(ag, s.m.self())

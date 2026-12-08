@@ -36,7 +36,11 @@ type Config struct {
 	// moves on only when the account is out of quota or rate limited;
 	// "off" never switches: the error reaches the agent. A provider's own
 	// Failover overrides it.
-	Failover string `json:"failover,omitempty"`
+	// Strategies order a provider's accounts by its id, for providers
+	// found on their own as well (see Group.Strategy); a provider's own
+	// Strategy wins.
+	Strategies map[string]string `json:"strategies,omitempty"`
+	Failover   string            `json:"failover,omitempty"`
 	// Prices override or add to the built-in price table, by model name
 	// (a prefix matches longer names): {"glm-5.4": {"currency": "USD",
 	// "input": 1.4, "output": 4.4}}, per million tokens.

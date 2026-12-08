@@ -405,10 +405,7 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 			s.publish(EventCheckpoint, cp)
 		}
 	}
-	gateway := ""
-	if meta.Gateway {
-		gateway = m.opts.Gateway
-	}
+	gateway := gatewayFor(m.opts.Gateway, meta)
 	info := TermInfo{Session: id, Name: TermAgent, Kind: TermAgent, Command: a.TUI.Command, Args: tuiArgs(a.TUI, meta, conv, resume, gateway),
 		Dir: meta.Dir, Cols: cols, Rows: rows}
 	if resume {

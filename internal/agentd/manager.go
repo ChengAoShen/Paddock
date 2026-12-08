@@ -246,6 +246,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
 		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
+	if kind := m.switchKind(a.ID, req.Model); kind != "" {
+		meta.Gateway, meta.Only = true, kind
+	}
 	if req.Driver == "native" && a.Native != "" {
 		meta.Driver = "native"
 	}
