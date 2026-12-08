@@ -92,11 +92,23 @@ func (l *Live) Side(ctx context.Context, id string) (*SideThread, error) {
 	}
 	out := &SideThread{SessionID: st.Session, Parent: id, Status: mapStatus(st.Status), Questions: st.Questions, Truncated: st.Truncated, Updated: st.Updated}
 	c := l.conv(st.Session)
-	l.mu.Lock()
-	out.Items = c.window()
-	out.Busy = c.busy || out.Status == StatusRunning || out.Status == StatusWaiting
-	l.mu.Unlock()
-	return out, nil
+	// A thread that was asked something has items: wait a moment for the
+	// first of them, so that an answer read just as its events come in is
+	// not shown as an empty thread until the next change.
+	for i := 0; ; i++ {
+		l.mu.Lock()
+		out.Items = c.window()
+		out.Busy = c.busy || out.Status == StatusRunning || out.Status == StatusWaiting
+		l.mu.Unlock()
+		if len(out.Items) > 0 || st.Questions == 0 || i == 20 {
+			return out, nil
+		}
+		select {
+		case <-ctx.Done():
+			return out, nil
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 func (l *Live) EndSide(ctx context.Context, id string) error {

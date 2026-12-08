@@ -780,7 +780,8 @@ func (s *Session) turn(p PromptRecord) {
 		s.meta.Title = firstLine(p.Text, 80)
 	}
 	s.mu.Unlock()
-	if worktree.IsRepo(meta.Dir) {
+	// A side thread only reads: its turns change nothing to go back to.
+	if meta.SideOf == "" && worktree.IsRepo(meta.Dir) {
 		cp, created, err := worktree.Snapshot(meta.Dir, meta.ID, fmt.Sprintf("before turn %d: %s", n, firstLine(p.Text, 60)))
 		if err != nil {
 			s.publish(EventNotice, map[string]string{"message": "checkpoint failed: " + err.Error()})
