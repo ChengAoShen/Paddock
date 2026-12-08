@@ -134,7 +134,11 @@ func (p *CodexProvider) Models(context.Context) []string {
 func (p *CodexProvider) Build(ctx context.Context, a *Account, r Request) (*http.Request, error) {
 	auth := a.Auth.(*codexAuth)
 	codexClient := isCodexClient(r.Inbound)
-	body, cacheKey, err := codexBody(r.Body, r.Model, p.cache, codexClient, r.Session)
+	in, err := codexIntent(r.Body, r)
+	if err != nil {
+		return nil, err
+	}
+	body, cacheKey, err := codexBody(in, r.Model, p.cache, codexClient, r.Session)
 	if err != nil {
 		return nil, err
 	}
@@ -268,6 +272,43 @@ func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 		a.SetPlan(out.PlanType)
 	}
 	return nil
+}
+
+// codexIntent says in the Responses body what the request asked beyond
+// the model, whichever agent and format it came in: fast serving as the
+// service tier (codexBody makes Codex's "fast" the backend's "priority"),
+// the effort as reasoning.effort (Claude's max and xhigh kept, which a
+// translation from Anthropic's thinking budget would round to high).
+func codexIntent(body []byte, r Request) ([]byte, error) {
+	if r.Speed == "" && r.Effort == "" {
+		return body, nil
+	}
+	var b map[string]any
+	if err := json.Unmarshal(body, &b); err != nil {
+		return nil, err
+	}
+	if r.Speed == SpeedFast {
+		b["service_tier"] = "priority"
+	}
+	if e := codexEffort(r.Effort); e != "" {
+		rs, _ := b["reasoning"].(map[string]any)
+		if rs == nil {
+			rs = map[string]any{}
+		}
+		rs["effort"] = e
+		b["reasoning"] = rs
+	}
+	return json.Marshal(b)
+}
+
+// codexEffort is effort in the ChatGPT backend's words: none, minimal,
+// low, medium, high, xhigh, max (Codex's ultra, made max by codexBody).
+func codexEffort(e string) string {
+	switch e = strings.ToLower(strings.TrimSpace(e)); e {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
+		return e
+	}
+	return ""
 }
 
 // codexBody shapes a Responses body the way the ChatGPT backend accepts it.

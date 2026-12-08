@@ -232,7 +232,40 @@ func (p *ClaudeProvider) Build(ctx context.Context, a *Account, r Request) (*htt
 	}
 	req.Header.Set("X-Paddock-Account", a.ID)
 	req.Header.Set("X-Paddock-Model", r.Model)
+	if r.Long {
+		req.Header.Set("X-Paddock-Long", "1")
+	}
+	if r.Speed != "" {
+		req.Header.Set("X-Paddock-Speed", r.Speed)
+	}
+	if r.Effort != "" {
+		req.Header.Set("X-Paddock-Effort", r.Effort)
+	}
 	return req, nil
+}
+
+// Caps is what a's plan offers of the models its catalog lists.
+func (p *ClaudeProvider) Caps(a *Account) Caps {
+	p.mu.RLock()
+	models := claudebridge.Models(p.dirs[a.ID], p.infos[a.ID])
+	p.mu.RUnlock()
+	return claudeCaps(models, a.Plan())
+}
+
+// LongModels are the [1m] variants a plan of the pool's includes (Opus
+// 4.6's on Max and above): the variants Claude Code's own picker offers.
+func (p *ClaudeProvider) LongModels(context.Context) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range p.Accounts() {
+		for _, m := range p.Caps(a).Long {
+			if !seen[m] {
+				seen[m] = true
+				out = append(out, m+"[1m]")
+			}
+		}
+	}
+	return out
 }
 
 // claudeTransport hands requests to the bridge.
@@ -270,8 +303,20 @@ func (t claudeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		} `json:"output_config"`
 	}
 	_ = json.Unmarshal(buf.Bytes(), &extra)
-	rep := p.bridge.Serve(req.Context(), claudebridge.Turn{ConfigDir: p.dir(id), Model: model, Req: m, Effort: extra.Output.Effort,
-		OnLimits: func(ls []claudebridge.Limit) { SetClaudeWindows(acct, ls) }})
+	effort := req.Header.Get("X-Paddock-Effort")
+	if effort == "" {
+		effort = extra.Output.Effort
+	}
+	ctx := req.Context()
+	long, fast, notes := claudeIntent(model, acct.Plan(), req.Header.Get("X-Paddock-Long") == "1",
+		req.Header.Get("X-Paddock-Speed") == SpeedFast)
+	for _, n := range notes {
+		Note(ctx, acct.Label+": "+n)
+	}
+	rep := p.bridge.Serve(ctx, claudebridge.Turn{ConfigDir: p.dir(id), Model: model, Req: m, Effort: ClaudeEffort(effort),
+		Long: long, Fast: fast,
+		OnLimits: func(ls []claudebridge.Limit) { SetClaudeWindows(acct, ls) },
+		OnNotice: func(n string) { Note(ctx, acct.Label+": "+n) }})
 	return &http.Response{StatusCode: rep.Status, Status: http.StatusText(rep.Status), Header: rep.Header,
 		Body: rep.Body, Request: req, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1}, nil
 }
@@ -287,11 +332,27 @@ func SetClaudeWindows(a *Account, ls []claudebridge.Limit) {
 			w.Minutes = 7 * 24 * 60
 		}
 		w.Kind = pool.KindOf(w.Minutes)
+		w.Model = claudeWindowModel(l.Kind)
 		if l.Status == "rejected" && w.UsedPercent < 100 {
 			w.UsedPercent = 100
 		}
 		a.State.SetWindow(l.Kind, w)
 	}
+}
+
+// claudeWindowModel is the model family a window of kind counts alone
+// (seven_day_opus: Opus; "Week · Opus" on the Quotas page), "" for the
+// plan's windows.
+func claudeWindowModel(kind string) string {
+	i := strings.LastIndex(kind, "_")
+	if i < 0 {
+		return ""
+	}
+	switch fam := kind[i+1:]; fam {
+	case "opus", "sonnet", "haiku", "fable", "mythos":
+		return fam
+	}
+	return ""
 }
 
 // PollUsage reads each account's windows from Anthropic's usage endpoint,

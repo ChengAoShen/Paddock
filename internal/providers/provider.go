@@ -71,6 +71,85 @@ type Request struct {
 	UserTurn bool          // the last message is the person's, not a tool result
 	Images   bool
 	Session  string // conversation key, for upstream prompt caching
+	// What the agent asked of the model beyond the model itself, in one
+	// notion for every vendor; each provider says it its own way, and
+	// notes (Note) what the account it is sent to cannot do.
+	//
+	// Long: the 1M-token context window (a model id ending in [1m], or
+	// Anthropic's context-1m beta).
+	Long bool
+	// Speed is "fast" for the vendor's faster, dearer serving (Claude's
+	// fast mode, OpenAI's priority tier), "" for the standard.
+	Speed string
+	// Effort is the reasoning effort asked, in the agent's own words
+	// (low, medium, high, xhigh, max, Codex's ultra...); "" for the
+	// model's default.
+	Effort string
+}
+
+// SpeedFast is Request.Speed for fast serving.
+const SpeedFast = "fast"
+
+// Notes collects what a provider did otherwise than the request asked (a
+// 1M context or fast mode the account's plan does not offer), so the
+// routing log and the session say so rather than nothing.
+type Notes struct {
+	mu sync.Mutex
+	l  []string
+}
+
+type notesKey struct{}
+
+// WithNotes is ctx carrying n, for Note.
+func WithNotes(ctx context.Context, n *Notes) context.Context {
+	return context.WithValue(ctx, notesKey{}, n)
+}
+
+// Note adds msg to the notes ctx carries (none: it is dropped).
+func Note(ctx context.Context, msg string) {
+	n, _ := ctx.Value(notesKey{}).(*Notes)
+	if n == nil || msg == "" {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, m := range n.l {
+		if m == msg {
+			return
+		}
+	}
+	n.l = append(n.l, msg)
+}
+
+// List is the notes so far.
+func (n *Notes) List() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]string(nil), n.l...)
+}
+
+// Caps is what an account's plan offers beyond its models, as far as
+// Paddock knows it: the models whose 1M context the plan includes, those
+// it offers only on usage credits, and the models fast mode is offered
+// for (Claude's on usage credits alone).
+type Caps struct {
+	Long        []string `json:"long,omitempty"`
+	LongCredits []string `json:"long_credits,omitempty"`
+	Fast        []string `json:"fast,omitempty"`
+	// FastNote qualifies Fast (a Team plan's owner must turn it on).
+	FastNote string `json:"fast_note,omitempty"`
+}
+
+// Capable is a provider that can say what an account's plan offers.
+type Capable interface {
+	Caps(a *Account) Caps
+}
+
+// LongLister is a provider whose accounts offer some models' 1M-context
+// variants (model[1m]) beside the models: the gateway's model list shows
+// them, so agents' pickers offer them.
+type LongLister interface {
+	LongModels(ctx context.Context) []string
 }
 
 // Provider is a source of models.
