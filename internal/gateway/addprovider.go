@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -97,6 +98,7 @@ func (g *Gateway) addProvider(w http.ResponseWriter, r *http.Request) {
 	g.byID[id] = p
 	g.keyed[id] = true
 	g.pmu.Unlock()
+	g.log.Info("provider added", "id", id, "name", pre.Name, "plan", req.Plan, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
 }
@@ -191,6 +193,7 @@ func (g *Gateway) setProviderKey(w http.ResponseWriter, r *http.Request) {
 	}
 	g.byID[id] = p
 	g.pmu.Unlock()
+	g.log.Info("provider key replaced", "id", id, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
 }
@@ -211,6 +214,7 @@ func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
 	delete(g.byID, id)
 	delete(g.keyed, id)
 	g.pmu.Unlock()
+	g.log.Info("provider removed", "id", id, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 }
@@ -238,6 +242,22 @@ func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	g.log.Info("account removed", "provider", p.ID(), "account", acct, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+// requester names who asked: a paired device, as the Hub's device link
+// says (remote.Server sets these headers on what it passes on, replacing
+// any the device sent), or this machine.
+func requester(r *http.Request) string {
+	id := r.Header.Get("X-Paddock-Device")
+	if id == "" {
+		return "this machine"
+	}
+	name, err := url.QueryUnescape(r.Header.Get("X-Paddock-Device-Name"))
+	if err != nil || name == "" {
+		return "device " + id
+	}
+	return "device " + id + " (" + name + ")"
 }

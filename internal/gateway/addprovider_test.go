@@ -111,3 +111,63 @@ func TestAddProvider(t *testing.T) {
 		t.Fatalf("gateway.json: %s", raw)
 	}
 }
+
+// Who added, re-keyed or removed a provider is in the log, by device
+// when a paired one asked; the key is in no answer and no log line.
+func TestProviderChangesLoggedKeyNeverShown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.json")
+	old := SettingsPath
+	SettingsPath = func() string { return path }
+	defer func() { SettingsPath = old }()
+	f := false
+	var logs strings.Builder
+	g, errs := New(&config.Config{Discover: &f}, slog.New(slog.NewTextHandler(&logs, nil)))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	s := httptest.NewServer(g.Handler())
+	defer s.Close()
+	const key, key2 = "sk-test-SECRETSECRET-1234", "sk-test-OTHERSECRET-9876"
+	var answers strings.Builder
+	do := func(method, p, body string, device bool) string {
+		req, _ := http.NewRequest(method, s.URL+p, strings.NewReader(body))
+		if device {
+			req.Header.Set("X-Paddock-Device", "DEV1")
+			req.Header.Set("X-Paddock-Device-Name", "Desk+Mac")
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		answers.Write(b)
+		if res.StatusCode != 200 {
+			t.Fatalf("%s %s: %d %s", method, p, res.StatusCode, b)
+		}
+		return string(b)
+	}
+	var out struct{ ID string }
+	json.Unmarshal([]byte(do("POST", "/paddock/providers", `{"preset":"deepseek","plan":"api","key":"`+key+`"}`, true)), &out)
+	do("GET", "/paddock/status", "", true)
+	do("PUT", "/paddock/providers/"+out.ID, `{"key":"`+key2+`"}`, true)
+	if st := do("GET", "/paddock/status", "", true); !strings.Contains(st, "…9876") {
+		t.Fatalf("the key shows as its last 4: %s", st)
+	}
+	do("GET", "/paddock/routes", "", true)
+	do("DELETE", "/paddock/providers/"+out.ID, "", false)
+	for _, secret := range []string{key, key2, "SECRET"} {
+		if strings.Contains(answers.String(), secret) || strings.Contains(logs.String(), secret) {
+			t.Fatalf("%q shown:\nanswers %s\nlog %s", secret, answers.String(), logs.String())
+		}
+	}
+	for _, want := range []string{
+		`msg="provider added" id=` + out.ID + ` name=DeepSeek plan=api by="device DEV1 (Desk Mac)"`,
+		`msg="provider key replaced" id=` + out.ID + ` by="device DEV1 (Desk Mac)"`,
+		`msg="provider removed" id=` + out.ID + ` by="this machine"`,
+	} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log lacks %s:\n%s", want, logs.String())
+		}
+	}
+}
