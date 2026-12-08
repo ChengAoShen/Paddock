@@ -1,34 +1,32 @@
-<div align="center">
+<p align="center">
+  <img src="docs/images/logo.png" alt="Paddock" width="128" height="128" />
+</p>
 
-<img src="docs/images/logo.png" width="128" alt="Paddock">
+<h1 align="center">Paddock</h1>
 
-# Paddock
+<p align="center">
+  <strong>当老板，不当监工。让所有人都能管理一支 Agent 团队。</strong><br>
+  跨厂商 Agent 团队 · 关系图、时间线、看板列 · 一键工作流 · 统一额度池 · 手机远程 · Go 原生，不用 Electron。
+</p>
 
-### Be the boss, not the supervisor.
+<p align="center">
+  <a href="https://github.com/ChengAoShen/Paddock/releases/latest"><img src="https://img.shields.io/github/v/release/ChengAoShen/Paddock?style=flat-square&color=1f6feb&label=release" alt="Release"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-111111?style=flat-square" alt="Platforms">
+  <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Built with Go and MyGo"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ChengAoShen/Paddock?style=flat-square" alt="MIT License"></a>
+</p>
 
-我们有了许多马（LLM），有了驯服它们的 Harness，还缺一个 Paddock。<br>
-<sub>All Plan · All Agent · All Device</sub>
+<p align="center">
+  <a href="README.md">English</a> · 简体中文 · <a href="https://paddock.ing/zh/">官网</a> · <a href="https://github.com/ChengAoShen/Paddock/releases/latest">下载</a>
+</p>
 
-[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
-![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)<br>
-![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
-![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
-![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
+    <img src="docs/images/board-light.png" width="900" alt="Paddock 团队看板：多个项目里的 Agent 关系图、右侧审批列表、底部订阅额度">
+  </picture>
+</p>
 
-**[官网](https://paddock.ing/zh/)** &nbsp;·&nbsp; **[下载](https://github.com/ChengAoShen/Paddock/releases/latest)**
-
-<sub>[English](README.md) · **简体中文**</sub>
-
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
-  <img src="docs/images/board-light.png" width="900" alt="Paddock 团队看板：多个项目里的 Agent 关系图、右侧审批列表、底部订阅额度">
-</picture>
-
-</div>
 
 <br>
 

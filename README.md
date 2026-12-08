@@ -1,34 +1,32 @@
-<div align="center">
+<p align="center">
+  <img src="docs/images/logo.png" alt="Paddock" width="128" height="128" />
+</p>
 
-<img src="docs/images/logo.png" width="128" alt="Paddock">
+<h1 align="center">Paddock</h1>
 
-# Paddock
+<p align="center">
+  <strong>Be the boss, not the supervisor. Anyone can run a team of agents.</strong><br>
+  Cross-vendor agent teams · Graph, timeline &amp; board · One-click workflows · One quota pool · Phone control · Native Go, zero Electron.
+</p>
 
-### Be the boss, not the supervisor.
+<p align="center">
+  <a href="https://github.com/ChengAoShen/Paddock/releases/latest"><img src="https://img.shields.io/github/v/release/ChengAoShen/Paddock?style=flat-square&color=1f6feb&label=release" alt="Release"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-111111?style=flat-square" alt="Platforms">
+  <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Built with Go and MyGo"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ChengAoShen/Paddock?style=flat-square" alt="MIT License"></a>
+</p>
 
-We have plenty of horses (LLMs) and the harnesses to tame them. What's missing is a paddock.<br>
-<sub>All Plan · All Agent · All Device</sub>
+<p align="center">
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="https://paddock.ing">Website</a> · <a href="https://github.com/ChengAoShen/Paddock/releases/latest">Download</a>
+</p>
 
-[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
-![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)<br>
-![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
-![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
-![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
+    <img src="docs/images/board-light.png" width="900" alt="Paddock's team board: a graph of the agents in several projects, the approvals on the right, subscription quotas at the bottom">
+  </picture>
+</p>
 
-**[Website](https://paddock.ing)** &nbsp;·&nbsp; **[Download](https://github.com/ChengAoShen/Paddock/releases/latest)**
-
-<sub>**English** · [简体中文](README.zh-CN.md)</sub>
-
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
-  <img src="docs/images/board-light.png" width="900" alt="Paddock's team board: a graph of the agents in several projects, the approvals on the right, subscription quotas at the bottom">
-</picture>
-
-</div>
 
 <br>
 
