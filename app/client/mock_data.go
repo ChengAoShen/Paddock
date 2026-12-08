@@ -403,10 +403,26 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 				{ID: "e4", Title: "Search \"sessions.Create\"", Kind: "search", Status: "completed"},
 				{ID: "e5", Title: "Read internal/auth/sessions.go", Kind: "read", Status: "completed", Locations: []string{"internal/auth/sessions.go"}},
 			},
-			Summary: "Sign-in goes web/src/routes/signin → POST /auth/login (internal/auth/handlers.go) → sessions.Create. 14 files touched by auth; no WebAuthn code yet. Tests in internal/auth/*_test.go use an in-memory store."}})
+			Summary: "Sign-in goes web/src/routes/signin → POST /auth/login (internal/auth/handlers.go) → sessions.Create. 14 files touched by auth; no WebAuthn code yet. Tests in internal/auth/*_test.go use an in-memory store.",
+			Final:   "Sign-in goes `web/src/routes/signin` → `POST /auth/login` (`internal/auth/handlers.go`) → `sessions.Create`.\n\n- 14 files touched by auth; no WebAuthn code yet\n- Tests in `internal/auth/*_test.go` use an in-memory store",
+			Message: "Mapped the flow; writing it up.", Live: "Read internal/auth/sessions.go", LiveKind: "tool"}})
+		// A Codex-style sub-agent, still working (its steps come from its own
+		// thread; its words are its latest message), and one an agent that
+		// is neither Claude nor Codex spawned, which tells only its result.
+		add(Item{Kind: "subagent", Time: at(46), Sub: &SubAgentRef{Name: "gpt-6.2-sol", Task: zh("Review internal/auth for replay and expiry gaps"), Status: StatusRunning, Duration: 94, Tools: 3,
+			Steps: []*ToolCall{
+				{ID: "c1", Title: "Run git diff main -- internal/auth", Kind: "execute", Status: "completed", Input: "git diff main -- internal/auth", Output: " internal/auth/passkey.go | 88 ++++\n 1 file changed, 88 insertions(+)"},
+				{ID: "c2", Title: "Read internal/auth/passkey.go", Kind: "read", Status: "completed", Locations: []string{"internal/auth/passkey.go"}, Output: "package auth …"},
+				{ID: "c3", Title: "Search \"expires\" in internal/auth", Kind: "search", Status: "in_progress"},
+			},
+			Message: zh("The challenge is stored without an expiry; FinishLogin never checks one."), Live: zh("The challenge is stored without an expiry; FinishLogin never checks one."), LiveKind: "message"}})
+		add(Item{Kind: "subagent", Time: at(45), Sub: &SubAgentRef{Name: "Reviewer", Task: zh("Check the CSS for the new passkey button"), Status: StatusDone, Duration: 41,
+			Summary: "The button reuses .btn-primary; no new colors. One missing focus ring on .passkey-btn:focus-visible.",
+			Final:   "The button reuses `.btn-primary`; no new colors.\n\n- Missing focus ring on `.passkey-btn:focus-visible`\n- Dark mode contrast is fine"}})
 		add(Item{Kind: "agent", Time: at(42), Text: "Here's the plan. I'll split it across the team:\n\n1. **Backend (Codex)** – `BeginLogin` / `FinishLogin` with discoverable credentials, a credential table, and handlers at `/auth/passkey/*`.\n2. **Frontend (Antigravity)** – a \"Sign in with a passkey\" button on `/signin`, falling back to the password form.\n3. **Security review (OpenCode on build-server)** – replay protection, challenge expiry, origin checks.\n\nI'll review each piece and run the tests before asking you to merge."})
-		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc2", Title: "paddock · delegate → Backend (Codex, gpt-6.2-sol)", Kind: "other", Status: "completed", Input: "task: BeginLogin/FinishLogin + handlers, contract docs/auth.md §4"}})
-		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc3", Title: "paddock · delegate → Frontend (Antigravity, gemini-3.1-pro)", Kind: "other", Status: "completed", Input: "task: passkey button on /signin with fallback"}})
+		// Paddock's delegate tool starts sessions of their own: cards that open them.
+		add(Item{Kind: "subagent", Time: at(41), Sub: &SubAgentRef{SessionID: "a-backend", Name: "Backend", Task: zh("BeginLogin/FinishLogin + handlers, contract docs/auth.md §4"), Status: StatusRunning}})
+		add(Item{Kind: "subagent", Time: at(41), Sub: &SubAgentRef{SessionID: "a-frontend", Name: "Frontend", Task: zh("passkey button on /signin with fallback"), Status: StatusRunning}})
 		add(Item{Kind: "deliverable", Time: at(18), Deliverable: "d-notes", Text: "Design notes v3"})
 		add(Item{Kind: "notice", Time: at(15), Text: "Context compacted", Note: &Note{Kind: "compaction", Before: 452000, After: 38000}})
 		add(Item{Kind: "tool", Time: at(12), Tool: &ToolCall{ID: "tc4", Title: "Search \"challenge\" in internal/auth", Kind: "search", Status: "completed", Output: "internal/auth/passkey.go:21\ninternal/auth/passkey_test.go:14\ninternal/auth/handlers.go:88"}})
