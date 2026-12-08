@@ -344,7 +344,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		if !a.Installed {
 			p.Wiring = "unwired"
 		}
-		p.Tunable = a.Tunable
+		p.Tunable, p.UserDefaultMode = a.Tunable, a.UserDefaultMode
 		if r := a.Reported; r != nil {
 			p.Reported = &AgentReported{Modes: r.Modes, Models: r.Models, Options: configOptions(r.Options), Capabilities: r.Capabilities}
 		}
