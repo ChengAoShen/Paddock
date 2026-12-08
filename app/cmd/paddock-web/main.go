@@ -35,7 +35,11 @@ func main() {
 		start = "/board"
 	}
 	phone := queryPhone()
-	b := nui.NewSourceBackend(client.NewMock(true), nui.Platform{
+	// The demo shows the Secretary Bot on, with its sample conversation
+	// (the app's own is off until the person turns it on).
+	mock := client.NewMock(true)
+	mock.SetSecretary(true)
+	b := nui.NewSourceBackend(mock, nui.Platform{
 		Browser: runtime.GOOS == "js", Phone: phone, Sample: true, ShellVersion: "web", SystemLanguage: lang,
 	})
 	// ?theme=light|dark picks the appearance (the README's screenshots);

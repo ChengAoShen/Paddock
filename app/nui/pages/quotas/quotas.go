@@ -329,7 +329,7 @@ func sessionsTip(w *client.Workspace, ids []string) string {
 	for _, id := range ids {
 		name := id
 		if w != nil && w.Secretary != nil && w.Secretary.Session == id {
-			name = nui.T("Secretary") // in no list of agents
+			name = nui.T("Secretary Bot") // in no list of agents
 		}
 		if w != nil {
 			for _, ag := range w.Agents {

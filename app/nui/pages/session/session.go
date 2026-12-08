@@ -160,7 +160,7 @@ func view(c *ui.Context, p *nui.Page) {
 	p.App.SessionShown(id)
 	p.SetTitle(nui.RoleName(det.Agent))
 	if isSecretary(det.Agent) { // secretary.go
-		p.SetTitle(nui.T("Secretary"))
+		p.SetTitle(nui.T("Secretary Bot"))
 		secretarySeen(p, w, det)
 	}
 	if p.SystemBar {

@@ -170,7 +170,7 @@ func (h *Hub) members(team string) ([]store.Session, error) {
 func (h *Hub) resolve(me store.Session, to string) ([]string, string, error) {
 	t := strings.TrimSpace(strings.TrimPrefix(to, "@"))
 	switch strings.ToLower(t) {
-	case "you", "human", "user", "me", "secretary", "秘书":
+	case "you", "human", "user", "me", "secretary", "secretary bot", "秘书", "秘书 bot":
 		// The secretary is the person's: an answer to it reaches the person,
 		// whose messages it reads (secretary.go).
 		return []string{store.ToHuman}, store.ToHuman, nil

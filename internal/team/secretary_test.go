@@ -220,7 +220,7 @@ func TestSecretaryTools(t *testing.T) {
 	}
 	waitFor(t, "the worker got it", 30*time.Second, func() bool {
 		for _, ev := range e.h.readLog(w.ID) {
-			if ev.Kind == agentd.EventPrompt && strings.Contains(string(ev.Data), "message from Secretary") && strings.Contains(string(ev.Data), "status please") {
+			if ev.Kind == agentd.EventPrompt && strings.Contains(string(ev.Data), "message from Secretary Bot") && strings.Contains(string(ev.Data), "status please") {
 				return true
 			}
 		}
@@ -229,7 +229,7 @@ func TestSecretaryTools(t *testing.T) {
 	e.idle(t, w.ID, 1)
 	// The agent's answer to "Secretary" reaches the person.
 	row := e.h.ensureRow(w.ID)
-	if r, _ := e.h.sendFromAgent(row, "Secretary", "all good", nil, "message"); r.IsError {
+	if r, _ := e.h.sendFromAgent(row, "Secretary Bot", "all good", nil, "message"); r.IsError {
 		t.Fatal(r.Content[0].Text)
 	}
 	rm := e.call(t, sec, "read_messages", nil)

@@ -167,8 +167,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	go h.sweep()
 	h.reaped = make(chan struct{})
 	go h.reapSides()
-	h.bg.Add(1)
-	go h.briefLoop()
+	go h.briefLoop() // secretary.go; Close waits for it (sec.stopped)
 	return h, nil
 }
 
@@ -236,6 +235,7 @@ func (h *Hub) Close() error {
 	<-h.done
 	h.cancel()
 	h.bg.Wait()
+	<-h.sec.stopped
 	<-h.reaped
 	h.mu.Lock()
 	if h.ln != nil {

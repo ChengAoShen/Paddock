@@ -498,6 +498,9 @@ func nameOf(w *client.Workspace, id string) string {
 	case "*":
 		return nui.T("Everyone")
 	}
+	if isSecretary(w, id) {
+		return nui.T("Secretary Bot")
+	}
 	for _, a := range w.Agents {
 		if a.ID == id {
 			return nui.RoleName(a)
@@ -529,8 +532,12 @@ func feed(c *ui.Context, w *client.Workspace) {
 		for _, m := range list {
 			m := m
 			ui.Row(c.Key(m.ID)).Gap(10).AlignItems(ui.Start).Children(func() {
-				ic, _ := icon(m.From)
-				nui.Mark(c, ic, nameOf(w, m.From), 24)
+				if isSecretary(w, m.From) { // secretary.go: its mark is Paddock's
+					nui.SecretaryAvatar(c, 24)
+				} else {
+					ic, _ := icon(m.From)
+					nui.Mark(c, ic, nameOf(w, m.From), 24)
+				}
 				ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
 					ui.RichText(c,
 						ui.Span{Text: nameOf(w, m.From), Weight: 700, Color: k.Text, Size: nui.FSXs},

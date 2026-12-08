@@ -49,11 +49,11 @@ func secretaryMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 			compactNow(p, d)
 		}
 		m.Separator()
-		if m.Item(nui.T("Secretary settings")).Chosen() {
+		if m.Item(nui.T("Secretary Bot settings")).Chosen() {
 			p.Go("/settings?section=secretary")
 		}
-		if m.Item(nui.T("Reset the secretary's conversation")).Subtitle(nui.T("A fresh conversation; its notes stay")).Chosen() {
-			ask(st, nui.T("Start a fresh conversation with the secretary? It keeps its notes (NOTES.md)."), nui.T("Reset"), func() {
+		if m.Item(nui.T("Reset Secretary Bot's conversation")).Subtitle(nui.T("A fresh conversation; its notes stay")).Chosen() {
+			ask(st, nui.T("Start a fresh conversation with Secretary Bot? It keeps its notes (NOTES.md)."), nui.T("Reset"), func() {
 				ResetSecretary(p)
 			})
 		}

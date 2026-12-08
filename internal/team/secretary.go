@@ -49,7 +49,7 @@ const (
 )
 
 // SecretaryName is how agents see the secretary's messages.
-const SecretaryName = "Secretary"
+const SecretaryName = "Secretary Bot"
 
 const (
 	secretaryKey  = "secretary/config"
@@ -119,6 +119,8 @@ type SecretaryState struct {
 	// Dir is its folder and Notes its NOTES.md.
 	Dir   string `json:"dir"`
 	Notes string `json:"notes"`
+	// NotesPreview is the start of NOTES.md.
+	NotesPreview string `json:"notes_preview,omitempty"`
 	// Last is the last thing it said, at LastTime; Unread how many of
 	// its replies came after the person last looked.
 	Last     string    `json:"last,omitempty"`
@@ -143,6 +145,8 @@ type secretary struct {
 	// tick is how often it looks; debounce the least time between two
 	// briefings.
 	tick, debounce time.Duration
+	// stopped closes when the briefing loop has ended.
+	stopped chan struct{}
 }
 
 type briefItem struct{ key, line string }
@@ -152,7 +156,7 @@ type briefItem struct{ key, line string }
 var secretaryTick = 10 * time.Second
 
 func newSecretary() *secretary {
-	return &secretary{sugg: map[string]SecretarySuggestion{}, tick: secretaryTick, debounce: 60 * time.Second}
+	return &secretary{sugg: map[string]SecretarySuggestion{}, tick: secretaryTick, debounce: 60 * time.Second, stopped: make(chan struct{})}
 }
 
 // ---- settings and state ----
@@ -200,6 +204,9 @@ func (h *Hub) Secretary() SecretaryState {
 		Notes: filepath.Join(h.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: h.proposals()}
 	if st.Agent == "" {
 		st.Agent = h.secretaryAgent()
+	}
+	if b, err := os.ReadFile(st.Notes); err == nil {
+		st.NotesPreview = secClip(string(b), 800)
 	}
 	for _, a := range h.m.Agents() {
 		if a.ID == st.Agent {
@@ -1041,7 +1048,7 @@ func (h *Hub) attention(self string) []briefItem {
 // briefLoop looks at what needs the person every tick and briefs the
 // secretary.
 func (h *Hub) briefLoop() {
-	defer h.bg.Done()
+	defer close(h.sec.stopped)
 	t := time.NewTicker(h.sec.tick)
 	defer t.Stop()
 	for {

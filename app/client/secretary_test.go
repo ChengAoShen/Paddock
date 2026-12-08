@@ -137,19 +137,19 @@ func TestMockSecretary(t *testing.T) {
 	}
 	w, _ = m.Workspace(ctx)
 	s := w.Secretary
-	if !s.Enabled || s.Session != MockSecretaryID || s.Unread != 1 || !strings.Contains(s.Last, "3 things need you") || len(s.Proposals) != 1 {
+	if !s.Enabled || s.Session != MockSecretaryID || s.Unread != 2 || !strings.Contains(s.Last, "Two agents are blocked") || !strings.Contains(s.NotesPreview, "admins") || len(s.Proposals) != 1 {
 		t.Fatalf("on: %+v", s)
 	}
 	sugg := 0
 	for _, a := range w.Approvals {
 		if a.Suggestion != nil {
 			sugg++
-			if a.ID != "ap-1" || a.Suggestion.Decision != "allow" {
+			if !(a.ID == "ap-1" && a.Suggestion.Decision == "allow" || a.ID == "ap-6" && a.Suggestion.Decision == "reject") {
 				t.Fatalf("suggestion %+v", a)
 			}
 		}
 	}
-	if sugg != 1 {
+	if sugg != 2 {
 		t.Fatalf("suggestions %d", sugg)
 	}
 	d, err := m.Session(ctx, MockSecretaryID)
@@ -165,7 +165,7 @@ func TestMockSecretary(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		w, _ = m.Workspace(ctx)
-		if w.Secretary.Unread == 1 && strings.Contains(w.Secretary.Last, "passkey team") {
+		if w.Secretary.Unread == 1 && strings.Contains(w.Secretary.Last, "passkey team is halfway") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -185,5 +185,35 @@ func TestMockSecretary(t *testing.T) {
 	}
 	if w, _ = m.Workspace(ctx); w.Secretary.Enabled || w.Secretary.Running() {
 		t.Fatalf("off: %+v", w.Secretary)
+	}
+}
+
+// The sample Secretary Bot answers by what is asked: what is blocked, the
+// approvals, or what it sees counted from the sample.
+func TestMockSecretaryReplies(t *testing.T) {
+	m := NewMock(false)
+	defer m.Close()
+	m.SetTurnTime(5 * time.Millisecond)
+	m.SetSecretary(true)
+	ctx := context.Background()
+	for _, c := range []struct{ ask, want string }{
+		{"anything blocked?", "Two agents are blocked"},
+		{"which approvals?", "Approvals waiting: "},
+		{"hello", "Here is what I see: "},
+	} {
+		if err := m.Prompt(ctx, MockSecretaryID, PromptInput{Text: c.ask}); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			w, _ := m.Workspace(ctx)
+			if strings.HasPrefix(w.Secretary.Last, c.want) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%q: %q", c.ask, w.Secretary.Last)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
 }

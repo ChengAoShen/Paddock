@@ -72,7 +72,11 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				st.treeFly = true
 			}
 		}
-		nui.Mark(c, a.Icon, a.ProgramName, 28)
+		if isSecretary(a) {
+			nui.SecretaryAvatar(c, 28) // Paddock's mark, not its program's (secretary.go)
+		} else {
+			nui.Mark(c, a.Icon, a.ProgramName, 28)
+		}
 		ui.Column(c).Gap(2).MinWidth(0).Shrink(1).Children(func() {
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				nameView(c, p, st, a, full)

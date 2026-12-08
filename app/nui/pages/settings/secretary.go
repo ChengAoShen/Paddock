@@ -33,11 +33,14 @@ func secretary(c *ui.Context, p *nui.Page) {
 			return err
 		}, nil)
 	}
-	nui.GroupHead(c, nui.T("Secretary"))
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		nui.SecretaryAvatar(c, 22)
+		nui.GroupHead(c, nui.T("Secretary Bot"))
+	})
 	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Secretary"), nui.T("One standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used."), func() {
+		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Secretary Bot is one standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used."), func() {
 			on := cur.Enabled
-			if nui.Toggle(c, &on).Label(nui.T("Turn the secretary on")).Changed() {
+			if nui.Toggle(c, &on).Label(nui.T("Turn Secretary Bot on")).Changed() {
 				save(func(x *client.SecretarySettings) { x.Enabled = on })
 			}
 		})
@@ -120,4 +123,12 @@ func secretary(c *ui.Context, p *nui.Page) {
 			})
 		})
 	})
+	if cur.Enabled && s.NotesPreview != "" {
+		// What it keeps in NOTES.md, its memory.
+		k := nui.Tok(c)
+		nui.Frost(c, ui.Column(c).Padding(10, 14).Radius(nui.RCard).Gap(4).Margin(8, 0, 0, 0)).Label(nui.T("Its notes")).Children(func() {
+			nui.Faint(c, nui.T("Its notes")+" · NOTES.md")
+			ui.Text(c, s.NotesPreview).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(8)
+		})
+	}
 }

@@ -45,21 +45,21 @@ func TestSecretaryOffEntry(t *testing.T) {
 	if !tt.HasText("npm install @simplewebauthn/browser@13") {
 		t.Fatalf("the panel is not on Approvals: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Secretary"); !ok || r.W > 34 {
+	if r, ok := tt.Find("Secretary Bot"); !ok || r.W > 34 {
 		t.Fatalf("no quiet secretary entry: %+v %v", r, ok)
 	}
-	if err := tt.Click("Secretary"); err != nil {
+	if err := tt.Click("Secretary Bot"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
-	if a.Router.Path() != "/settings" || !tt.HasText("One standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used.") {
+	if a.Router.Path() != "/settings" || !tt.HasText("Secretary Bot is one standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used.") {
 		t.Fatalf("not in Settings › Secretary: %s %q", a.Router.Path(), tt.Texts())
 	}
 	if tt.HasText("What it may do") {
 		t.Fatal("its settings show while off")
 	}
-	if err := tt.Click("Turn the secretary on"); err != nil {
+	if err := tt.Click("Turn Secretary Bot on"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -100,37 +100,41 @@ func TestSecretaryTab(t *testing.T) {
 	tt.Frame()
 	// The board's state outlives the test: leave the Approvals tab on.
 	t.Cleanup(func() { a.Go("/board"); tt.Frame(); _ = tt.Click("Approvals"); tt.Frame() })
-	if !tt.HasText("Secretary") || !tt.HasText("npm install @simplewebauthn/browser@13") {
+	if !tt.HasText("Secretary Bot") || !tt.HasText("npm install @simplewebauthn/browser@13") {
 		t.Fatalf("tabs: %q", tt.Texts())
 	}
 	// The suggestion on the approval, and Take it.
 	var line string
 	for _, s := range tt.Texts() {
-		if strings.HasPrefix(s, "Secretary suggests: allow") {
+		if strings.HasPrefix(s, "Secretary Bot suggests: allow") {
 			line = s
 		}
 	}
-	if !strings.Contains(line, "A pinned dependency from the plan") {
-		t.Fatalf("no suggestion line: %q", tt.Texts())
+	if !strings.Contains(line, "The plan pins this version") || !tt.HasText("Secretary Bot suggests: deny — It deletes fixtures") {
+		t.Fatalf("no suggestion lines: %q", tt.Texts())
 	}
+	before, _ := b.Source().Workspace(context.Background())
 	if err := tt.Click("Take it"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
 	w, _ := b.Source().Workspace(context.Background())
+	if len(w.Approvals) != len(before.Approvals)-1 {
+		t.Fatal("Take it did not answer")
+	}
 	for _, ap := range w.Approvals {
-		if ap.ID == "ap-1" {
-			t.Fatal("Take it did not answer")
+		if ap.Suggestion != nil && ap.ID != "ap-1" && ap.ID != "ap-6" {
+			t.Fatalf("a suggestion on %s", ap.ID)
 		}
 	}
 
-	if err := tt.Click("Secretary"); err != nil {
+	if err := tt.Click("Secretary Bot"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("3 things need you:") || !tt.HasText("The secretary proposes a rule") || !tt.HasText("Always allow go test ./...") {
+	if !tt.HasText("Two agents are blocked:") || !tt.HasText("Secretary Bot proposes a rule") || !tt.HasText("Always allow go test ./... in this repo?") {
 		t.Fatalf("the tab: %q", tt.Texts())
 	}
 	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
@@ -151,7 +155,7 @@ func TestSecretaryTab(t *testing.T) {
 		t.Fatalf("no rule: %+v", rules[len(rules)-1])
 	}
 
-	if err := tt.Click("Message the secretary"); err != nil {
+	if err := tt.Click("Message Secretary Bot"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("What's going on?")
@@ -186,17 +190,17 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	if !tt.HasText("Not set up") {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	row, _ := tt.Find("Secretary")
+	row, _ := tt.Find("Secretary Bot")
 	appr, ok := tt.Find("npm install @simplewebauthn/browser@13")
 	if ok && appr.Y < row.Y {
 		t.Error("the row is not above the approvals")
 	}
-	if err := tt.Click("Secretary"); err != nil {
+	if err := tt.Click("Secretary Bot"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Turn the secretary on") && !tt.HasText("One standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used.") {
+	if !tt.HasText("Turn Secretary Bot on") && !tt.HasText("Secretary Bot is one standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used.") {
 		t.Fatalf("not in Settings: %q", tt.Texts())
 	}
 
@@ -205,7 +209,7 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	tt = ui.NewTester(a2.PhoneView("/board"), 402, 874)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("3 things need you:") || tt.HasText("Not set up") {
+	if !tt.HasText("Two agents are blocked:") || tt.HasText("Not set up") {
 		t.Fatalf("on: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Unread"); !ok {
@@ -214,13 +218,13 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
 		shot(t, tt, filepath.Join(dir, "native-secretary-phone.png"))
 	}
-	if err := tt.Click("Secretary"); err != nil {
+	if err := tt.Click("Secretary Bot"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("What's going on?") {
+	if !tt.HasText("What is blocked right now?") {
 		t.Fatalf("not in its conversation: %q", tt.Texts())
 	}
 	_ = b
