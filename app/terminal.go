@@ -95,7 +95,7 @@ var (
 func attachTerminal(ctx context.Context, o agentd.TermOpen) (*agentd.TermConn, error) {
 	switch data.source().Kind() {
 	case "live":
-		localHubOnce.Do(func() { localHub = remote.Local(remote.LocalOptions{}) })
+		localHubOnce.Do(func() { localHub = remote.Local(localHubOptions()) })
 		return localHub.Terminal(ctx, o)
 	case "hub":
 		c, _, err := link.connect(ctx, settings.get().Hub)

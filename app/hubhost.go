@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
 
@@ -142,9 +140,8 @@ func (h *hubHost) pass() {
 	var err error
 	if want && cur == nil {
 		ad := agentd.DefaultListen
-		if dev := os.Getenv("PADDOCK_AGENTD"); dev != "" {
-			// development: the throwaway agentd the app shows (service.go)
-			ad = strings.TrimPrefix(dev, "http://")
+		if dev := devAgentd(); dev != "" {
+			ad = dev // development: the throwaway agentd the app shows
 		}
 		cur, err = hubStart(context.Background(), hubserve.Options{
 			Home: home, Listen: st.Listen, Relay: st.Relay, Agentd: ad,

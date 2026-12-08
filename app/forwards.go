@@ -29,7 +29,7 @@ func forwardClient(ctx context.Context, connect bool) (*remote.Client, error) {
 	}
 	switch data.source().Kind() {
 	case "live":
-		localHubOnce.Do(func() { localHub = remote.Local(remote.LocalOptions{}) })
+		localHubOnce.Do(func() { localHub = remote.Local(localHubOptions()) })
 		return localHub, nil
 	case "hub":
 		if !connect {
@@ -120,6 +120,6 @@ func closeForwards() {
 	if c != nil {
 		c.CloseForwards()
 	}
-	localHubOnce.Do(func() { localHub = remote.Local(remote.LocalOptions{}) })
+	localHubOnce.Do(func() { localHub = remote.Local(localHubOptions()) })
 	localHub.CloseForwards()
 }

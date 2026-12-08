@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/internal/config"
+	"paddock/internal/remote"
 )
 
 // Paddock is the data source chosen in Settings, which the native UI reads
@@ -169,6 +171,28 @@ func (p *Paddock) SetSource(kind string) error {
 	settings.update(func(s *Settings) { s.Source = kind })
 	p.use(kind)
 	return nil
+}
+
+// devAgentd is PADDOCK_AGENTD's address (host:port) on a desktop: in
+// development, the throwaway agentd that "live" shows; "" otherwise.
+func devAgentd() string {
+	if isPhone() {
+		return ""
+	}
+	return strings.TrimPrefix(os.Getenv("PADDOCK_AGENTD"), "http://")
+}
+
+// localHubOptions is how this machine's services are dialled directly
+// (terminals, port forwards): its own, or in development the throwaway
+// agentd and its home's gateway.
+func localHubOptions() remote.LocalOptions {
+	o := remote.LocalOptions{Agentd: devAgentd()}
+	if o.Agentd != "" {
+		if cfg, err := config.Load(config.Path()); err == nil {
+			o.Gateway = cfg.Listen
+		}
+	}
+	return o
 }
 
 // soakOptions reads the soak test's settings (app/soak): PADDOCK_SOAK
