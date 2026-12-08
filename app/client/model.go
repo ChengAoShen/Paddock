@@ -503,7 +503,7 @@ type Item struct {
 	Sub         *SubAgentRef `json:"sub,omitempty"`
 	Deliverable string       `json:"deliverable,omitempty"` // its id
 	Approval    string       `json:"approval,omitempty"`    // its id, while pending
-	Duration    float64      `json:"duration,omitempty"`    // seconds, of thoughts
+	Duration    float64      `json:"duration,omitempty"`    // seconds, of thoughts and tool calls
 }
 
 // Attachment is an image or file sent with a message.

@@ -244,7 +244,12 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 			break
 		}
 		if i, ok := c.tools[tc.ToolCallID]; ok {
-			mergeTool(c.items[i].Tool, toolOf(tc))
+			it := &c.items[i]
+			mergeTool(it.Tool, toolOf(tc))
+			// A call's time is its start; its update that finishes it ends it.
+			if (tc.Status == "completed" || tc.Status == "failed") && !t.IsZero() && !it.Time.IsZero() && t.After(it.Time) {
+				it.Duration = t.Sub(it.Time).Seconds()
+			}
 		} else {
 			c.tools[tc.ToolCallID] = len(c.items)
 			c.add(Item{Kind: "tool", Time: t, Tool: toolOf(tc)})
