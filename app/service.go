@@ -12,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/internal/config"
 )
 
 // Paddock is the data source chosen in Settings, which the native UI reads
@@ -47,8 +48,13 @@ func (p *Paddock) use(kind string) {
 		o := client.LiveOptions{FileURL: fileURL}
 		if dev := os.Getenv("PADDOCK_AGENTD"); dev != "" && !isPhone() {
 			// Development: another agentd than this machine's own (a
-			// throwaway one, with its own home), and no services started.
+			// throwaway one, with its own home), and no services started:
+			// the gateway is the one of that home (PADDOCK_HOME), not
+			// this machine's own.
 			o.Agentd = dev
+			if cfg, err := config.Load(config.Path()); err == nil {
+				o.Gateway = "http://" + cfg.Listen
+			}
 		} else if !isPhone() {
 			o.Paired = localPaired
 			ensureLocal()

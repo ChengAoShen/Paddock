@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -139,8 +141,13 @@ func (h *hubHost) pass() {
 	var busy *hubserve.BusyError
 	var err error
 	if want && cur == nil {
+		ad := agentd.DefaultListen
+		if dev := os.Getenv("PADDOCK_AGENTD"); dev != "" {
+			// development: the throwaway agentd the app shows (service.go)
+			ad = strings.TrimPrefix(dev, "http://")
+		}
 		cur, err = hubStart(context.Background(), hubserve.Options{
-			Home: home, Listen: st.Listen, Relay: st.Relay, Agentd: agentd.DefaultListen,
+			Home: home, Listen: st.Listen, Relay: st.Relay, Agentd: ad,
 			MDNS: true, Owner: "the Paddock app", Log: slog.Default(),
 			Notify: notifyWanted,
 		})
@@ -237,9 +244,9 @@ func hubOfferRoutes() (addrs []string, relayURL string, err error) {
 		}
 		return hubserve.Addrs(listen, hubserve.ListenPort(listen)), relayOf(busy.Info, st), nil
 	case herr != nil:
-		return nil, "", errors.New("this computer's Hub is not running: " + herr.Error())
+		return nil, "", errors.New("this machine's Hub is not running: " + herr.Error())
 	}
-	return nil, "", errors.New("this computer's Hub is not running: switch the workspace to This computer")
+	return nil, "", errors.New("this machine's Hub is not running: switch the workspace to This machine")
 }
 
 // relayOf is the relay the Hub in another process uses: what it wrote in
