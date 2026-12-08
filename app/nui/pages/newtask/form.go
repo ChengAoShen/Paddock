@@ -20,6 +20,7 @@ const (
 	kSolo        = "solo"
 	kLeadWorkers = "lead-workers"
 	kVariants    = "variants"
+	kAdvised     = client.TemplateAdvised // an executor and its advisor (advisor.go)
 	kLoop        = "loop"
 	kReview      = "review"
 	kPipeline    = "pipeline"
@@ -28,7 +29,7 @@ const (
 	kWatch       = "watch"
 )
 
-func isTeam(k string) bool { return k == kSolo || k == kLeadWorkers || k == kVariants }
+func isTeam(k string) bool { return k == kSolo || k == kLeadWorkers || k == kVariants || k == kAdvised }
 
 var backendKind = map[string]string{
 	kSolo: client.WorkflowSingle, kLeadWorkers: client.WorkflowLeadWorkers, kVariants: client.WorkflowVersions,
@@ -47,6 +48,9 @@ type preset struct {
 	Shape    string
 	Members  []client.Member
 	Stages   []stage
+	// Advisor is the team's advisor (nil: none, as in the templates saved
+	// before there were advisors).
+	Advisor *client.AdvisorSpec `json:",omitempty"`
 }
 
 // presets are the templates saved.
@@ -61,6 +65,7 @@ var builtins = []workflow{
 	{ID: kSolo, Kind: kSolo, Name: "Single agent", Desc: "One agent and its sub-agents"},
 	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "A lead hands out work to workers of any vendor"},
 	{ID: kVariants, Kind: kVariants, Name: "Best of versions", Desc: "Several make a version, the lead picks the best"},
+	{ID: kAdvised, Kind: kAdvised, Name: "Executor + advisor", Desc: "A fast agent works. A strong one advises."},
 	{ID: kLoop, Kind: kLoop, Name: "Loop until done", Desc: "Repeats the goal until the stop condition holds"},
 	{ID: kReview, Kind: kReview, Name: "Implement + review loop", Desc: "One writes, another reviews, until it passes"},
 	{ID: kPipeline, Kind: kPipeline, Name: "Pipeline", Desc: "Stages in order, handing over by themselves"},
@@ -108,6 +113,7 @@ type form struct {
 	members       []client.Member
 	stages        []stage
 	perm          string
+	adv           advisor // the advisor: always with kAdvised, else when on (advisor.go)
 
 	// Workflow rules.
 	until, command                 string
@@ -130,6 +136,7 @@ func newForm() form {
 		wfID: kSolo, perm: "auto-edit", until: "tests", maxRounds: "5", maxMinutes: "60", maxCost: "5",
 		starts: kSolo, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, time.Local),
 		hours: "6", raw: "0 3 * * *", missed: "skip", tz: localZone(), source: "ci_failed", target: "pr",
+		adv: advisor{spec: client.DefaultAdvisorSpec()},
 	}
 }
 
@@ -164,7 +171,7 @@ func (f *form) workflow() workflow {
 // a single agent given workers is a lead with workers.
 func (f *form) kind() string {
 	wf := f.workflow()
-	if !isTeam(wf.Kind) {
+	if !isTeam(wf.Kind) || wf.Kind == kAdvised {
 		return wf.Kind
 	}
 	if len(f.members) <= 1 {
@@ -257,6 +264,10 @@ func teamFor(w *client.Workspace, kind string) []client.Member {
 	switch kind {
 	case kSolo:
 		return []client.Member{lead}
+	case kAdvised:
+		// The executor: the second of the preferred, so that by default
+		// another vendor than the advisor's does the work.
+		return []client.Member{fromDefaults(w, "lead", pick(1))}
 	case kLeadWorkers:
 		return []client.Member{lead, fromDefaults(w, "worker", pick(1)), fromDefaults(w, "worker", pick(2))}
 	}

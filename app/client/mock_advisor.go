@@ -45,7 +45,8 @@ func init() {
 
 // seedAdvisor adds the sample's team with an advisor.
 func seedAdvisor(s *mockState, now time.Time) {
-	ago := func(d time.Duration) time.Time { return now.Add(-d).UTC().Truncate(time.Second) }
+	// Earlier in the day than the other sample tasks: it sorts after them.
+	ago := func(d time.Duration) time.Time { return now.Add(-4*time.Hour - d).UTC().Truncate(time.Second) }
 	m := time.Minute
 	t := Task{ID: "t-retry", ProjectID: "paddock", Title: "Add retries to the quota poller", Status: StatusDone, Branch: "paddock/quota-retries",
 		Template: TemplateAdvised, Lead: "a-retry", Progress: 1, Created: ago(70 * m), Updated: ago(44 * m),
