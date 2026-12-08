@@ -84,7 +84,8 @@ type agent struct {
 	config  map[string]map[string]any // session -> option id -> value
 	setLog  []string                  // "id=value" of every set_config_option
 	newReq  map[string]string         // session -> its session/new (or load) params
-	used    map[string][2]int64       // session -> the context use last reported (used, size)
+	launch  map[string]string         // session -> the model it was launched on
+	used   map[string][2]int64       // session -> the context use last reported (used, size)
 }
 
 // OptionsEnv, when set, lists the config options the fake agent reports
@@ -96,6 +97,58 @@ const OptionsEnv = "PADDOCK_FAKE_ACP_OPTIONS"
 // ModelsEnv lists more model values the fake agent offers, after its own
 // fake-small and fake-large (comma-separated: gpt-6-luna, paddock/x/y).
 const ModelsEnv = "PADDOCK_FAKE_ACP_MODELS"
+
+// LaunchModelEnv, when set, is the model row the fake agent starts on
+// whatever it was launched with (as the Claude adapter does when
+// ANTHROPIC_MODEL names another). Unset, a model it was launched with
+// (_meta.claudeCode.options.model, CODEX_CONFIG's model) is its current
+// one, listed among its rows as the adapters list it.
+const LaunchModelEnv = "PADDOCK_FAKE_ACP_LAUNCH_MODEL"
+
+// RefuseUnlistedEnv, when "1", makes the fake agent refuse a model it
+// does not list.
+const RefuseUnlistedEnv = "PADDOCK_FAKE_ACP_REFUSE_UNLISTED"
+
+// lists reports whether the session's model option offers v.
+func (a *agent) lists(sid, v string) bool {
+	for _, o := range a.options(sid) {
+		m := o.(map[string]any)
+		if m["id"] != "model" {
+			continue
+		}
+		for _, x := range m["options"].([]any) {
+			if x.(map[string]any)["value"] == v {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// launchModel is the model a session/new or session/load launches on.
+func launchModel(params json.RawMessage) string {
+	if v := os.Getenv(LaunchModelEnv); v != "" {
+		return v
+	}
+	var p struct {
+		Meta struct {
+			ClaudeCode struct {
+				Options struct {
+					Model string `json:"model"`
+				} `json:"options"`
+			} `json:"claudeCode"`
+		} `json:"_meta"`
+	}
+	_ = json.Unmarshal(params, &p)
+	if m := p.Meta.ClaudeCode.Options.Model; m != "" {
+		return m
+	}
+	var cfg struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal([]byte(os.Getenv("CODEX_CONFIG")), &cfg)
+	return cfg.Model
+}
 
 // CommandsEnv lists the slash commands the fake agent advertises after a
 // session opens (comma-separated: compact, review).
@@ -121,13 +174,22 @@ func (a *agent) options(sid string) []any {
 		return def
 	}
 	models := []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}}
+	listed := map[string]bool{"fake-small": true, "fake-large": true}
 	for _, v := range strings.Split(os.Getenv(ModelsEnv), ",") {
 		if v != "" {
 			models = append(models, map[string]any{"value": v, "name": v})
+			listed[v] = true
+		}
+	}
+	current := "fake-small"
+	if l := a.launch[sid]; l != "" {
+		current = l
+		if !listed[l] {
+			models = append(models, map[string]any{"value": l, "name": l})
 		}
 	}
 	out := []any{map[string]any{
-		"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": val("model", "fake-small"),
+		"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": val("model", current),
 		"options": models,
 	}}
 	for _, id := range strings.Split(os.Getenv(OptionsEnv), ",") {
@@ -152,7 +214,7 @@ func (a *agent) options(sid string) []any {
 // Main runs the fake agent on stdin/stdout until stdin closes.
 func Main() {
 	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}, running: map[string]bool{},
-		config: map[string]map[string]any{}, newReq: map[string]string{}, used: map[string][2]int64{}}
+		config: map[string]map[string]any{}, newReq: map[string]string{}, launch: map[string]string{}, used: map[string][2]int64{}}
 	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
 	<-a.conn.Done()
 }
@@ -248,6 +310,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		a.cwd[id] = req.Cwd
 		a.mcp[id] = req.McpServers
 		a.newReq[id] = string(params)
+		a.launch[id] = launchModel(params)
 		a.mu.Unlock()
 		if cmds := os.Getenv(CommandsEnv); cmds != "" {
 			var list []any
@@ -298,6 +361,9 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		_ = json.Unmarshal(params, &req)
 		if req.ConfigID == "" {
 			req.ConfigID = "model"
+		}
+		if v, _ := req.Value.(string); req.ConfigID == "model" && os.Getenv(RefuseUnlistedEnv) == "1" && !a.lists(req.SessionID, v) {
+			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "unknown model " + v}
 		}
 		a.mu.Lock()
 		if a.config[req.SessionID] == nil {

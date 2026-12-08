@@ -81,7 +81,6 @@ func TestPoolModelAtLaunch(t *testing.T) {
 // Paddock's wiring named (paddock/<ref>) likewise.
 func TestPoolModelTakesOfferedRow(t *testing.T) {
 	for _, c := range []struct{ agent, models, model, want string }{
-		{"codex", "gpt-6.2-sol,gpt-6-luna", "codex/gpt-6-luna", "gpt-6-luna"},
 		{"fake", "gpt-6.2-sol,gpt-6-luna", "codex/gpt-6-luna", "gpt-6-luna"},
 		{"fake", "paddock/claude/claude-opus-5-5", "claude/claude-opus-5-5", "paddock/claude/claude-opus-5-5"},
 	} {
@@ -123,6 +122,117 @@ func TestModelRefused(t *testing.T) {
 	}
 }
 
+// readyModel reads the session's events to its next ready event and says
+// the model the agent then runs, with the notices before it.
+func readyModel(t *testing.T, ch <-chan Event) (model string, notices []string) {
+	t.Helper()
+	ev := nextEvent(t, ch, func(e Event) bool {
+		if e.Kind == EventNotice {
+			var n map[string]any
+			_ = json.Unmarshal(e.Data, &n)
+			msg, _ := n["message"].(string)
+			notices = append(notices, msg)
+		}
+		return e.Kind == EventReady
+	})
+	var r struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(ev.Data, &r)
+	return r.Model, notices
+}
+
+// After Stop and Resume the agent runs the session's model again, for an
+// own model, a pool model the adapter took at launch, and a pool model
+// that is one of the agent's own rows; nothing is said.
+func TestResumeKeepsModel(t *testing.T) {
+	for _, c := range []struct{ agent, models, model, want string }{
+		{"fake", "", "fake-large", "fake-large"},
+		{"claude", "", "claude/claude-haiku-5-5", "claude/claude-haiku-5-5"},
+		{"codex", "gpt-6.2-sol,gpt-6-luna", "codex/gpt-6-luna", "gpt-6-luna"},
+		{"codex", "gpt-6.2-sol,gpt-6-luna", "gpt-6-luna", "gpt-6-luna"},
+	} {
+		m := fakeAs(t, c.agent, c.models)
+		id, _, _ := started(t, m, c.agent, c.model)
+		ctx := context.Background()
+		if err := m.Stop(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		waitStatus(t, m, id, StatusStopped)
+		seq := lastSeq(t, m, id)
+		if _, err := m.Resume(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		ch, err := m.Events(ctx, id, seq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, notices := readyModel(t, ch)
+		if got != c.want || len(notices) > 0 {
+			t.Errorf("%s %s: resumed on %q (notices %q), want %q", c.agent, c.model, got, notices, c.want)
+		}
+		if meta, _ := m.Session(id); meta.Model != c.model {
+			t.Errorf("%s: recorded model %q", c.agent, meta.Model)
+		}
+	}
+}
+
+// An adapter launched on a pool model that says it runs another row (the
+// Claude adapter does when ANTHROPIC_MODEL names one, or a resumed
+// transcript's model) is put back on the session's model by its id; when
+// it refuses, one notice names the model it runs and the session records
+// that one.
+func TestLaunchModelPutBack(t *testing.T) {
+	m := fakeWith(t, map[string]string{acptest.LaunchModelEnv: "fake-large"})
+	a, _ := m.reg.Get("fake")
+	a.ID = "claude"
+	m.reg.Add(a)
+	id, notices, launch := started(t, m, "claude", "claude/claude-haiku-5-5")
+	if len(notices) > 0 || setLine(launch) != "model=claude/claude-haiku-5-5" {
+		t.Errorf("not put back: notices %v, set %q", notices, setLine(launch))
+	}
+	if meta, _ := m.Session(id); meta.Model != "claude/claude-haiku-5-5" {
+		t.Errorf("model %q", meta.Model)
+	}
+
+	m = fakeWith(t, map[string]string{acptest.LaunchModelEnv: "fake-large", acptest.RefuseUnlistedEnv: "1"})
+	a, _ = m.reg.Get("fake")
+	a.ID = "claude"
+	m.reg.Add(a)
+	id, notices, _ = started(t, m, "claude", "claude/claude-haiku-5-5")
+	if len(notices) != 1 || notices[0]["message"] != "Fake could not be set to claude-haiku-5-5; it is running on Fake Large" {
+		t.Errorf("notices %v", notices)
+	}
+	if meta, _ := m.Session(id); meta.Model != "fake-large" {
+		t.Errorf("recorded model %q, want the one it runs", meta.Model)
+	}
+}
+
+// An agent started by a Paddock that runs inside Claude Code is no child
+// of that Claude Code session: none of its marks reach the agent (a child
+// takes the session's model and keeps no transcript), nor the
+// environment's ANTHROPIC_MODEL when the session names its model.
+func TestAgentIsNoChildOfClaudeCode(t *testing.T) {
+	for k, v := range map[string]string{"CLAUDE_CODE_SESSION_ID": "outer", "CLAUDE_CODE_CHILD_SESSION": "1", "CLAUDE_EFFORT": "max",
+		"CLAUDE_CODE_MESSAGING_SOCKET": "/x", "CLAUDECODE": "1", "ANTHROPIC_MODEL": "opus", "CLAUDE_CODE_USE_BEDROCK": "kept"} {
+		t.Setenv(k, v)
+	}
+	m := fakeAs(t, "fake", "")
+	id, _, _ := started(t, m, "fake", "fake-large")
+	ctx := context.Background()
+	ch, _ := m.Events(ctx, id, lastSeq(t, m, id))
+	if err := m.Prompt(ctx, id, PromptRequest{Text: "launch CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_EFFORT CLAUDE_CODE_MESSAGING_SOCKET CLAUDECODE ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK"}); err != nil {
+		t.Fatal(err)
+	}
+	text := until(t, m, ch, "", isKind(EventTurnEnd))
+	for _, want := range []string{"env CLAUDE_CODE_SESSION_ID=\n", "env CLAUDE_CODE_CHILD_SESSION=\n", "env CLAUDE_EFFORT=\n",
+		"env CLAUDE_CODE_MESSAGING_SOCKET=\n", "env CLAUDECODE=\n", "env ANTHROPIC_MODEL=\n", "env CLAUDE_CODE_USE_BEDROCK=kept"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+}
+
 // In place: a pool model is the row that runs it; one no row runs is
 // refused for an adapter (the conversation is handed over instead), and an
 // own model switches as before.
@@ -145,7 +255,7 @@ func TestSetModelInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch, _ := m.Events(ctx, id, lastSeq(t, m, id))
-	if s := setLine(until(t, m, ch, "", isKind(EventTurnEnd))); s != "model=fake-small,model=gpt-6-luna,model=fake-large" {
+	if s := setLine(until(t, m, ch, "", isKind(EventTurnEnd))); s != "model=gpt-6-luna,model=fake-large" {
 		t.Errorf("set %q", s)
 	}
 }

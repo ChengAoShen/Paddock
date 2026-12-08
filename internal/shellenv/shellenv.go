@@ -111,3 +111,33 @@ func extraDirs() []string {
 	}
 	return out
 }
+
+// parentVars are what a running Claude Code sets in the environment of the
+// commands it runs: they mark a child of that session (it keeps no
+// transcript of its own, takes the session's model and effort) and point
+// at the session's own sockets. A Paddock started from inside Claude Code
+// inherits them; the agents it starts are sessions of their own.
+var parentVars = map[string]bool{
+	"CLAUDECODE": true, "CLAUDE_CODE_ENTRYPOINT": true, "CLAUDE_CODE_SSE_PORT": true,
+	"CLAUDE_CODE_CHILD_SESSION": true, "CLAUDE_CODE_SESSION_ID": true, "CLAUDE_CODE_SESSION_ATTENDED": true,
+	"CLAUDE_CODE_EXECPATH": true, "CLAUDE_PID": true, "CLAUDE_EFFORT": true, "CLAUDE_CODE_CHILD_NOTES_DIR": true,
+	"CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS": true,
+}
+
+// ParentSession reports whether k is a variable a Claude Code sets for the
+// commands it runs (see parentVars), not one a user sets.
+func ParentSession(k string) bool {
+	return parentVars[k] || strings.HasPrefix(k, "CLAUDE_CODE_MESSAGING_")
+}
+
+// ParentSessionNames are the names among env (KEY=value) that
+// ParentSession reports.
+func ParentSessionNames(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); ParentSession(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}

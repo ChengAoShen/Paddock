@@ -134,7 +134,7 @@ func TestApply(t *testing.T) {
 		{name: "codex adapter", program: "codex", model: "gpt-6.2-sol", effort: "high",
 			s: Settings{Compact: &Compact{Tokens: 150000}, Dirs: []string{"/data"}, Instructions: "Be brief.", Options: map[string]any{"web_search": "live", "fast-mode": true}, Args: []string{"--x"}},
 			want: want{args: []string{"--x"}, prompt: "Be brief.",
-				jsonEnv: `{"CODEX_CONFIG":{"model_auto_compact_token_limit":150000,"sandbox_workspace_write":{"writable_roots":["/data"]},"web_search":"live"}}`,
+				jsonEnv: `{"CODEX_CONFIG":{"model":"gpt-6.2-sol","model_auto_compact_token_limit":150000,"sandbox_workspace_write":{"writable_roots":["/data"]},"web_search":"live"}}`,
 				options: map[string]any{"fast-mode": true}}},
 		{name: "codex native", program: "codex", driver: "native", model: "gpt-6.2-sol", effort: "high",
 			s: Settings{Compact: &Compact{Tokens: 150000}, Dirs: []string{"/data"}, Instructions: "Be brief.", Options: map[string]any{"web_search": "live"}, Args: []string{"-c", "a=1"}},
@@ -234,9 +234,18 @@ func TestApplyPoolModel(t *testing.T) {
 	if got := marshal(l.JSONEnv); got != `{"CODEX_CONFIG":{"model":"group/coding","model_reasoning_effort":"xhigh"}}` || !l.LaunchModel || !l.OwnEffort {
 		t.Errorf("codex: env %s launch %v effort %v", got, l.LaunchModel, l.OwnEffort)
 	}
-	for _, own := range []struct{ program, model string }{{"claude", "opus"}, {"codex", "gpt-6-luna"}, {"claude", ""}} {
+	for _, own := range []struct{ program, model string }{{"claude", "opus"}, {"claude", ""}, {"codex", ""}} {
 		if l := Apply(own.program, "", own.model, "", "", Settings{}); l.LaunchModel || l.Meta != nil || l.JSONEnv != nil {
 			t.Errorf("%s %q went at launch: %+v", own.program, own.model, l)
+		}
+	}
+	// Codex's own models go in its config too, so a resumed thread goes on
+	// with the model it recorded (Codex warned "resuming with" its
+	// default); a Codex model of the pool goes as itself.
+	for _, c := range []struct{ model, want string }{{"gpt-6-luna", "gpt-6-luna"}, {"codex/gpt-6-luna", "gpt-6-luna"}} {
+		l := Apply("codex", "", c.model, "", "high", Settings{})
+		if got := marshal(l.JSONEnv); got != `{"CODEX_CONFIG":{"model":"`+c.want+`"}}` || l.LaunchModel || l.OwnEffort {
+			t.Errorf("codex %s: env %s launch %v effort %v", c.model, got, l.LaunchModel, l.OwnEffort)
 		}
 	}
 	if !TakesPoolModels("claude") || !TakesPoolModels("codex") || TakesPoolModels("opencode") {

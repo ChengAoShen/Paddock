@@ -144,6 +144,9 @@ func (s *Session) startModel(ctx context.Context, c *acp.Client, sid, model stri
 		return
 	}
 	_, cur := c.Models(sid)
+	if cur == model {
+		return
+	}
 	// The agent's own row first, even where it lists the pool model too
 	// (the Codex adapter lists the one it was launched on): it keeps the
 	// agent's own settings for the model, its efforts.
@@ -152,10 +155,23 @@ func (s *Session) startModel(ctx context.Context, c *acp.Client, sid, model stri
 			return
 		}
 		model = row
-	} else if _, offered := c.OfferedModel(sid, model); !offered && (l.LaunchModel || cur == model) {
+	} else if _, offered := c.OfferedModel(sid, model); !offered && l.LaunchModel && cur == "" {
 		return
 	}
-	err := c.SetModel(ctx, sid, model)
+	var err error
+	if _, offered := c.OfferedModel(sid, model); !offered && l.LaunchModel {
+		// Launched on it, yet the agent says it runs another row (the
+		// environment's ANTHROPIC_MODEL, a resumed transcript's model):
+		// put it back by its id, which Claude Code takes unlisted.
+		err = c.SetModelID(ctx, sid, model)
+		if err == nil {
+			if _, now := c.Models(sid); now != model && now != "" {
+				err = fmt.Errorf("the agent stayed on %s", now)
+			}
+		}
+	} else {
+		err = c.SetModel(ctx, sid, model)
+	}
 	if err == nil {
 		return
 	}

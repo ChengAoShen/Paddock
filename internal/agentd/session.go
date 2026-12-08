@@ -18,6 +18,7 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
+	"paddock/internal/shellenv"
 	"paddock/internal/worktree"
 )
 
@@ -329,12 +330,18 @@ func (s *Session) start(resume bool) {
 		}
 	}
 	env["PADDOCK_SESSION"] = meta.ID
+	// A Claude Code adapter refuses to start inside another Claude Code
+	// session, and a Claude Code that sees a session's marks runs as its
+	// child, on its model: agentd sessions are top-level. A session that
+	// names its model runs that one, not the environment's.
+	unset := shellenv.ParentSessionNames(os.Environ())
+	if meta.Model != "" {
+		unset = append(unset, "ANTHROPIC_MODEL")
+	}
 	client, err := acp.Start(acp.Options{
 		Command: ag.Command, Args: append(append([]string(nil), ag.Args...), launch.Args...),
-		Env: envList(env),
-		// A Claude Code adapter refuses to start inside another Claude
-		// Code session; agentd sessions are top-level.
-		Unset:    []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"},
+		Env:      envList(env),
+		Unset:    unset,
 		Dir:      meta.Dir,
 		Handler:  s,
 		Stderr:   logf,

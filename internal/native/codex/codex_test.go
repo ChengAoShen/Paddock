@@ -399,6 +399,25 @@ func TestLoadResumesThread(t *testing.T) {
 	}
 }
 
+// A thread resumes on the session's model (a pool model Codex lists, as
+// itself), not Codex's default, and its turns go on with it.
+func TestLoadKeepsModel(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	var res acp.LoadSessionResponse
+	c.call("session/load", acp.LoadSessionRequest{SessionID: "thr-old", Cwd: t.TempDir(), Meta: json.RawMessage(`{"paddock":{"model":"codex/fake-mini","effort":"low"}}`)}, &res)
+	if o := optionsByID(res.ConfigOptions); o["model"].Current() != "fake-mini" {
+		t.Fatalf("model option = %+v", o["model"])
+	}
+	c.take()
+	if _, err := c.prompt("thr-old", "sent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.Contains(got, "thread model=fake-mini ") || !strings.Contains(got, "turn model=fake-mini effort=low") {
+		t.Errorf("sent %q", got)
+	}
+}
+
 func TestCommandLineOverrides(t *testing.T) {
 	setup(t)
 	t.Setenv(BaseURLEnv, "http://127.0.0.1:9/v1")

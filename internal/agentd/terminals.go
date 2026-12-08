@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"paddock/internal/shellenv"
 	"paddock/internal/worktree"
 )
 
@@ -218,7 +219,7 @@ func termEnv(extra []string, session string) []string {
 	var out []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if !drop[k] {
+		if !drop[k] && !shellenv.ParentSession(k) {
 			out = append(out, kv)
 		}
 	}

@@ -380,11 +380,21 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		if len(sw) > 0 {
 			cfg["sandbox_workspace_write"] = sw
 		}
-		// A pool model goes as the config's model (and its effort with
-		// it): the adapter's model option takes only the models Codex
-		// lists. What Codex runs is what thread/start is given.
-		if PoolModel(model) {
-			cfg["model"] = model
+		// The model goes as the config's model: what thread/start and
+		// thread/resume are given, so a resumed thread goes on with the
+		// model it recorded rather than Codex's default (which Codex warns
+		// of). A Codex model of the pool (codex/gpt-6-luna) goes as itself,
+		// as the row the session then runs (the gateway serves it from the
+		// pool); any other pool model as the ref, with its effort, since
+		// the adapter's model option takes only the models Codex lists.
+		if model != "" && model != "default" {
+			if id, ok := strings.CutPrefix(model, "codex/"); ok && id != "" {
+				cfg["model"] = id
+			} else {
+				cfg["model"] = model
+			}
+		}
+		if PoolModel(model) && cfg["model"] == model {
 			if effort != "" {
 				cfg["model_reasoning_effort"] = effort
 				l.OwnEffort = true

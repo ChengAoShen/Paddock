@@ -598,7 +598,7 @@ func TestLoadResumes(t *testing.T) {
 	var res acp.LoadSessionResponse
 	c.call("session/load", acp.LoadSessionRequest{SessionID: "abc-123", Cwd: dir, McpServers: []acp.McpServer{
 		{Name: "bus", Command: "/bin/bus", Args: []string{"serve"}},
-	}}, &res)
+	}, Meta: json.RawMessage(`{"paddock":{"model":"claude/claude-haiku-5-5","effort":"low"}}`)}, &res)
 	if res.Modes == nil || res.Modes.CurrentModeID != "default" {
 		t.Fatalf("load = %+v", res)
 	}
@@ -606,7 +606,8 @@ func TestLoadResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	txt := c.text()
-	for _, want := range []string{"--resume abc-123", "--input-format stream-json", "--permission-prompt-tool stdio",
+	// The session's model and effort go on, as at its start.
+	for _, want := range []string{"--resume abc-123", "--model claude/claude-haiku-5-5", "--effort low", "--input-format stream-json", "--permission-prompt-tool stdio",
 		`--mcp-config {"mcpServers":{"bus":{"args":["serve"],"command":"/bin/bus","env":{},"type":"stdio"}}}`,
 		"home=" + os.Getenv("HOME"), "var=passed"} {
 		if !strings.Contains(txt, want) {
