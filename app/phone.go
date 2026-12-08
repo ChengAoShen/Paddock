@@ -116,6 +116,10 @@ func startPhone() {
 	if hs, err := link.hubs().List(); err == nil && len(hs) > 0 {
 		go p.registerPush()
 	}
+	if u := pendingPair; u != "" {
+		pendingPair = ""
+		go p.pairScanned(u)
+	}
 }
 
 // updateBadge shows the number of approvals (and questions) on the Board
@@ -263,6 +267,24 @@ func (p *phoneShell) pairScanned(code string) {
 		hub = off.HubName
 	}
 	a.Update(func() { a.PairFailed(err, hub, func() { go p.pairScanned(code) }) })
+}
+
+// pendingPair is a pairing link the app was opened with before the phone's
+// tabs were up; startPhone pairs with it.
+var pendingPair string
+
+// openPairLink pairs with a paddock://pair link the system opened the app
+// with: the Camera app's scan of a Hub's code, or a link tapped in a
+// message. Other URLs are not its.
+func openPairLink(u string) {
+	if !strings.HasPrefix(u, "paddock://pair") {
+		return
+	}
+	if phone == nil {
+		pendingPair = u
+		return
+	}
+	go phone.pairScanned(u)
 }
 
 // pasteLink leads to the field where a pairing link is pasted: Me.

@@ -127,6 +127,10 @@ func main() {
 		log.Fatal(err)
 	}
 
+	if phoneOS {
+		// Before Run, to get the link the app was launched with.
+		mygo.App.OnOpenURL(openPairLink)
+	}
 	mygo.App.WhenReady(func() {
 		dir, err := mygo.App.Path(mygo.PathUserData)
 		if v := os.Getenv("PADDOCK_HOME"); v != "" {
