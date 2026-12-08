@@ -108,7 +108,13 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 		dp, hasPairing := p.App.Backend().(nui.DevicePairing)
-		manage := can(w, "full") && w.Source != "hub" && inShell && !p.Phone && hasPairing
+		// Pairing and managing devices: on this computer's own Hub, or
+		// through the Hub of another computer this one joined, which makes
+		// the code (the device then pairs with that Hub) and needs this
+		// computer to have full permission there.
+		canPair := inShell && !p.Phone && hasPairing
+		manage := canPair && can(w, "full")
+		viaHub := w.Source == "hub"
 		manageNodes := inShell && (w.Source == "mock" || can(w, "full"))
 
 		if p.Phone {
@@ -185,11 +191,14 @@ func view(c *ui.Context, p *nui.Page) {
 				}
 			}
 		})
+		if canPair && viaHub && !manage {
+			nui.Faint(c, nui.T("Pairing a phone needs full permission on this network's Hub ({0}): pair it there, or ask for full permission.", w.Hub.Name)).Margin(0, 0, 10, 0)
+		}
 		if st.err != "" {
 			nui.ErrorText(c, st.err).Margin(0, 0, 10, 0)
 		}
 		if st.offer != nil {
-			offerCard(c, p, st)
+			offerCard(c, p, st, w, viaHub)
 		}
 		if len(paired) == 0 {
 			nui.Card(c).Children(func() {
@@ -428,7 +437,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 }
 
 // offerCard shows a pairing code to scan.
-func offerCard(c *ui.Context, p *nui.Page, st *state) {
+func offerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, viaHub bool) {
 	k := nui.Tok(c)
 	off := st.offer
 	nui.Card(c).Padding(14, 16).Margin(0, 0, 12, 0).Children(func() {
@@ -442,13 +451,22 @@ func offerCard(c *ui.Context, p *nui.Page, st *state) {
 				ui.Text(c, nui.T("Scan with the Paddock app")).FontSize(nui.FSH2).Bold().TextColor(k.Text)
 				ui.Text(c, nui.T("Me › Pair with a Hub, then point the camera here. The code works once, until {0}, and gives {1} permission.",
 					off.Expires.Local().Format("15:04"), tr(permName, off.Perm))).FontSize(nui.FSSm).TextColor(k.Text2)
+				if viaHub {
+					// The code is the Hub's: the phone joins its network.
+					ui.Text(c, nui.T("The phone pairs with {0}, the Hub of this network, not with this computer.", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text)
+				}
 				relay := nui.T("The relay is off: the phone reaches this Hub on the same or a private network (Settings › Phones & remote).")
-				if off.Relay != "" {
+				switch {
+				case off.Relay != "":
 					relay = nui.T("Away from this network the phone goes through the relay; it sees only encrypted bytes.")
+				case viaHub:
+					relay = nui.T("The Hub's relay is off: the phone reaches it on the same or a private network.")
 				}
 				ui.Text(c, relay).FontSize(nui.FSSm).TextColor(k.Text2)
 				ui.Text(c, nui.T("Another computer: copy the link, then paste it there under Devices › Hubs this device can reach.")).FontSize(nui.FSSm).TextColor(k.Text)
-				nui.Faint(c, nui.T("Keep Paddock open until the device has paired."))
+				if !viaHub { // else the Hub completes it
+					nui.Faint(c, nui.T("Keep Paddock open until the device has paired."))
+				}
 				ui.Row(c).Gap(6).Children(func() {
 					if nui.Btn(c, nui.T("Copy link"), "link", nui.BtnDefault, nui.BtnSm).Clicked() {
 						c.WriteClipboard(off.URL)
@@ -479,6 +497,9 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(8).Children(func() {
 				ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
+				if d.This {
+					nui.Chip(c, "", nui.T("This computer"))
+				}
 				switch {
 				case d.Revoked:
 					nui.Chip(c, "", nui.T("Revoked"))
@@ -495,9 +516,14 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 			if !d.LastSeen.IsZero() {
 				line += " · " + nui.T("seen {0}", nui.AgoText(d.LastSeen))
 			}
-			nui.Faint(c, line).SingleLine()
+			if d.PairedFrom != "" {
+				line += " · " + nui.T("Paired from {0}", d.PairedFrom)
+			}
+			nui.Faint(c, strings.TrimPrefix(line, " · ")).SingleLine()
 		})
-		if manage && !d.Revoked {
+		// This computer's own record, on the Hub it joined: it cannot change
+		// or revoke itself there (it forgets the Hub instead).
+		if manage && !d.Revoked && !d.This {
 			perm := d.Perm
 			var opts []nui.Option
 			for _, v := range []string{"view", "approve", "full"} {
@@ -505,15 +531,24 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 			}
 			if nui.Dropdown(c, &perm, opts, nui.DropdownOpts{Small: true}).Changed() {
 				id := d.ID
-				go func() {
-					err := dp.SetDevicePerm(id, perm)
-					p.App.Update(func() {
-						if err != nil {
-							p.App.Toast(nui.ErrText(err))
-						}
-						p.App.Refresh()
-					})
-				}()
+				set := func() {
+					go func() {
+						err := dp.SetDevicePerm(id, perm)
+						p.App.Update(func() {
+							if err != nil {
+								p.App.Toast(nui.ErrText(err))
+							}
+							p.App.Refresh()
+						})
+					}()
+				}
+				if d.Perm == "full" {
+					// Not silently: it may be the device that manages the
+					// others from afar.
+					st.confirm(nui.T("Lower permission"), nui.T("Lower {0} to {1}? It can no longer start tasks, pair devices or manage them.", d.Name, tr(permName, perm)), nui.T("Lower"), set)
+				} else {
+					set()
+				}
 			}
 			if nui.Btn(c, nui.T("Revoke"), "", nui.BtnDanger, nui.BtnSm).Clicked() {
 				id := d.ID

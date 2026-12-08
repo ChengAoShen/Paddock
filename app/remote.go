@@ -137,11 +137,18 @@ func (h *hubLink) source(id string) client.Source {
 			if cl == nil || !cl.Perm().Allows(pairing.PermFull) {
 				return nil, errors.New("listing devices needs full permission")
 			}
-			var ds []pairing.PairedDevice
-			if err := cl.Get(ctx, "http://"+remote.ServiceHub+"/v1/devices", &ds); err != nil {
+			ds, err := cl.Devices(ctx)
+			if err != nil {
 				return nil, err
 			}
-			return pairedDevices(ds), nil
+			out := pairedDevices(ds)
+			// This computer is one of them.
+			if me, err := h.device(); err == nil {
+				for i := range out {
+					out[i].This = out[i].ID == "dev:"+me.ID()
+				}
+			}
+			return out, nil
 		},
 	})
 }
@@ -235,6 +242,10 @@ func hubRegistry() *pairing.Registry { return pairing.OpenRegistry(config.Home()
 
 func pairedDevices(ds []pairing.PairedDevice) []client.Device {
 	var out []client.Device
+	names := map[string]string{}
+	for _, d := range ds {
+		names[d.ID] = d.Name
+	}
 	for _, d := range ds {
 		kind := "desktop"
 		if d.Platform == "ios" || d.Platform == "android" {
@@ -243,8 +254,40 @@ func pairedDevices(ds []pairing.PairedDevice) []client.Device {
 		online := !d.LastSeen.IsZero() && time.Since(d.LastSeen) < 2*time.Minute && !d.Revoked
 		out = append(out, client.Device{ID: "dev:" + d.ID, Name: d.Name, Kind: kind, OS: d.Platform, Online: online,
 			LastSeen: d.LastSeen, Perm: string(d.Perm), Route: d.LastRoute, Revoked: d.Revoked})
+		if d.PairedBy != "" {
+			from := names[d.PairedBy]
+			if from == "" {
+				from = d.PairedBy[:min(6, len(d.PairedBy))]
+			}
+			out[len(out)-1].PairedFrom = from
+		}
 	}
 	return out
+}
+
+// joinedHub is the Hub of another computer this one works with now
+// (Devices: the source is "hub"), connected; nil when this computer's
+// own Hub is the one.
+func joinedHub(ctx context.Context) (*remote.Client, error) {
+	st := settings.get()
+	if st.Source != "hub" || st.Hub == "" {
+		return nil, nil
+	}
+	c, _, err := link.connect(ctx, st.Hub)
+	return c, err
+}
+
+// hubErr says why the joined Hub refused a device request: too old to
+// know it, or what it answered (a refusal's reason without its status).
+func hubErr(err error) error {
+	var se *remote.StatusError
+	switch {
+	case errors.Is(err, remote.ErrHubTooOld):
+		return client.ErrOldHubPairing
+	case errors.As(err, &se) && se.Body != "":
+		return errors.New(strings.TrimSpace(se.Body))
+	}
+	return err
 }
 
 // localPaired lists this Hub's paired devices; those connected to the
@@ -283,6 +326,20 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 	if err != nil {
 		return nil, err
 	}
+	// This computer joined another computer's Hub: that Hub makes the
+	// offer (this device needs full permission there), with its routes;
+	// the device pairs with it, not with this computer.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if cl, err := joinedHub(ctx); err != nil {
+		return nil, err
+	} else if cl != nil {
+		rep, err := cl.CreateOffer(ctx, p, "")
+		if err != nil {
+			return nil, hubErr(err)
+		}
+		return newPairingOffer(rep.URL, rep.Expires, string(rep.Perm), rep.Relay)
+	}
 	home := config.Home()
 	hub, err := pairing.LoadOrCreateHub(home)
 	if err != nil {
@@ -298,13 +355,17 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 	if err != nil {
 		return nil, err
 	}
-	code, err := qr.Encode(off.URL(), qr.L)
+	return newPairingOffer(off.URL(), off.Expires, string(p), relayURL)
+}
+
+func newPairingOffer(url string, expires int64, perm, relayURL string) (*PairingOffer, error) {
+	code, err := qr.Encode(url, qr.L)
 	if err != nil {
 		return nil, err
 	}
 	code.Scale = 8
-	return &PairingOffer{URL: off.URL(), QR: "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
-		Expires: off.Expires, Perm: string(p), Relay: relayURL}, nil
+	return &PairingOffer{URL: url, QR: "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
+		Expires: expires, Perm: perm, Relay: relayURL}, nil
 }
 
 // remoteJSON is the Hub's remote settings file (remote.json under the
@@ -368,6 +429,18 @@ func (s *Shell) SetDevicePerm(id, perm string) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if cl, err := joinedHub(ctx); err != nil {
+		return err
+	} else if cl != nil {
+		// Another computer's Hub: it changes it (not this device's own).
+		if err := cl.SetDevicePerm(ctx, strings.TrimPrefix(id, "dev:"), p); err != nil {
+			return hubErr(err)
+		}
+		data.refreshSoon()
+		return nil
+	}
 	if err := hubRegistry().SetPerm(strings.TrimPrefix(id, "dev:"), p); err != nil {
 		return err
 	}
@@ -378,6 +451,17 @@ func (s *Shell) SetDevicePerm(id, perm string) error {
 
 // RevokeDevice revokes a paired device: it is disconnected and refused.
 func (s *Shell) RevokeDevice(id string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if cl, err := joinedHub(ctx); err != nil {
+		return err
+	} else if cl != nil {
+		if err := cl.RevokeDevice(ctx, strings.TrimPrefix(id, "dev:")); err != nil {
+			return hubErr(err)
+		}
+		data.refreshSoon()
+		return nil
+	}
 	if err := hubRegistry().Revoke(strings.TrimPrefix(id, "dev:")); err != nil {
 		return err
 	}

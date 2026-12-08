@@ -496,6 +496,9 @@ type Device struct {
 	Perm    string `json:"perm,omitempty"`
 	Route   string `json:"route,omitempty"`
 	Revoked bool   `json:"revoked,omitempty"`
+	// PairedFrom names the paired device that made its pairing code over
+	// its link ("" when the Hub's own machine made it).
+	PairedFrom string `json:"paired_from,omitempty"`
 	// Nodes: connecting while the Hub reaches it, why it failed, whether
 	// its agentd is older than the Hub's, which agent programs it has.
 	Status   string   `json:"status,omitempty"`
@@ -863,6 +866,10 @@ var ErrUnsupported = errors.New("not supported by this data source")
 // ErrOldHub is returned for what a newer Hub can do and this one cannot
 // yet: its Paddock is older than this app's.
 var ErrOldHub = errors.New("this Hub's Paddock is older than this app and cannot do this yet: update Paddock on the Hub")
+
+// ErrOldHubPairing: the Hub this computer joined cannot make a pairing
+// code (or manage its devices) for it: its Paddock predates that.
+var ErrOldHubPairing = errors.New("this Hub's Paddock is too old to pair from here: pair on the Hub itself or update it")
 
 // Source is where the workspace comes from and where actions go.
 type Source interface {
