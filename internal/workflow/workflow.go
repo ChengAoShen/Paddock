@@ -28,6 +28,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"paddock/internal/agentd"
 )
 
 // Workflow kinds.
@@ -229,7 +231,13 @@ type Definition struct {
 	Pipeline *Pipeline `json:"pipeline,omitempty"`
 	Watch    *Watch    `json:"watch,omitempty"`
 
-	Limits      Limits `json:"limits,omitempty"`
+	Limits Limits `json:"limits,omitempty"`
+	// Mode is the permission mode every agent of a run works in, unless
+	// its member sets its own: ask (the default: edits and commands wait
+	// for a person), edit (edits inside the workspace go ahead, commands
+	// ask), plan or bypass. While an agent of a run waits for an answer
+	// the run says so (Run.Asking).
+	Mode        string `json:"mode,omitempty"`
 	AutoApprove bool   `json:"auto_approve,omitempty"`
 	Direct      bool   `json:"direct,omitempty"`
 	Worktree    *bool  `json:"worktree,omitempty"`
@@ -280,6 +288,13 @@ func (d *Definition) Validate() error {
 	}
 	if d.Lead.Agent == "" {
 		d.Lead.Agent = "claude"
+	}
+	if d.Mode != "" {
+		pm := agentd.NormalizeMode(d.Mode)
+		if pm == "" {
+			return fmt.Errorf("unknown permission mode %q (%s)", d.Mode, strings.Join(agentd.Modes, ", "))
+		}
+		d.Mode = pm
 	}
 	switch d.Kind {
 	case KindSingle, KindLead:
@@ -377,6 +392,14 @@ func (d *Definition) Validate() error {
 		return fmt.Errorf("unknown workflow kind %q (%s)", d.Kind, strings.Join(Kinds, ", "))
 	}
 	return nil
+}
+
+// member is m in the run's mode when it sets none of its own.
+func (d *Definition) member(m Member) Member {
+	if m.Mode == "" {
+		m.Mode = d.Mode
+	}
+	return m
 }
 
 // Expand fills a prompt template: {{goal}}, {{iteration}}, {{round}},

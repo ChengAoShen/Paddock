@@ -184,13 +184,18 @@ func (x *job) await(ctx context.Context, i int) (Turn, error) {
 
 func (x *job) node(m Member, name, role, prompt, title string) NodeSpec {
 	d := x.def()
-	m.Name, m.Role = firstNonEmpty(name, m.Name), firstNonEmpty(role, m.Role)
+	m = d.member(m)
+	m.Name, m.Role =firstNonEmpty(name, m.Name), firstNonEmpty(role, m.Role)
 	return NodeSpec{Member: m, Prompt: prompt, Title: title, Direct: d.Direct, AutoApprove: d.AutoApprove}
 }
 
 func (x *job) treeSpec(template string, lead Member, workers []Member, goal string) TreeSpec {
 	d := x.def()
-	return TreeSpec{Template: template, Title: x.run().Name, Goal: goal, Dir: d.Dir, Lead: lead, Workers: workers,
+	ws := make([]Member, len(workers))
+	for i, w := range workers {
+		ws[i] = d.member(w)
+	}
+	return TreeSpec{Template: template, Title: x.run().Name, Goal: goal, Dir: d.Dir, Lead: d.member(lead), Workers: ws,
 		Worktree: d.Worktree, Direct: d.Direct, AutoApprove: d.AutoApprove}
 }
 

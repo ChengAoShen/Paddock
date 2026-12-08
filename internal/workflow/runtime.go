@@ -164,7 +164,7 @@ func (r *HubRuntime) Attach(ctx context.Context, teamID, parent, dir string, s N
 }
 
 func (r *HubRuntime) Delegate(ctx context.Context, from string, s NodeSpec) (Node, error) {
-	args, _ := json.Marshal(map[string]string{"task": s.Prompt, "agent": s.Agent, "model": s.Model, "name": s.Name, "role": s.Role, "device": s.Device})
+	args, _ := json.Marshal(map[string]string{"task": s.Prompt, "agent": s.Agent, "model": s.Model, "mode": s.Mode, "name": s.Name, "role": s.Role, "device": s.Device})
 	res, err := r.H.Call(ctx, from, "delegate", args)
 	if err != nil {
 		return Node{}, err

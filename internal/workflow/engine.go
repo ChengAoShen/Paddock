@@ -425,6 +425,9 @@ func overlay(def *Definition, o *Definition) {
 	if o.Limits != (Limits{}) {
 		def.Limits = o.Limits
 	}
+	if o.Mode != "" {
+		def.Mode = o.Mode
+	}
 	if o.AutoApprove {
 		def.AutoApprove = true
 	}
