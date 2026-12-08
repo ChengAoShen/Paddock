@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +41,9 @@ func git(dir string, env []string, args ...string) (string, error) {
 func Files(dir string) ([]string, error) {
 	out, err := git(dir, nil, "ls-files", "-co", "--exclude-standard")
 	if err != nil {
-		return nil, err
+		// Not a git work tree (a plain folder a single agent talks in):
+		// the folder's own files.
+		return plainFiles(dir)
 	}
 	var list []string
 	seen := map[string]bool{}
@@ -225,4 +228,44 @@ func CurrentBranch(dir string) string {
 		return ""
 	}
 	return strings.TrimSpace(b)
+}
+
+// maxPlainFiles and maxPlainDepth bound the walk of a folder that is not
+// a git work tree.
+const (
+	maxPlainFiles = 20000
+	maxPlainDepth = 8
+)
+
+// plainFiles lists the files under dir, as slash paths from it: hidden
+// entries and the folders of dependencies and builds are left out, and
+// the walk stops at maxPlainFiles.
+func plainFiles(dir string) ([]string, error) {
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("%s is not a folder", dir)
+	}
+	skip := map[string]bool{"node_modules": true, "vendor": true, "target": true, "dist": true, "build": true, "__pycache__": true}
+	var list []string
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, p)
+		name := d.Name()
+		if d.IsDir() {
+			if strings.HasPrefix(name, ".") || skip[name] || strings.Count(rel, string(filepath.Separator)) >= maxPlainDepth {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasPrefix(name, ".") || !d.Type().IsRegular() {
+			return nil
+		}
+		list = append(list, filepath.ToSlash(rel))
+		if len(list) >= maxPlainFiles {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return list, nil
 }

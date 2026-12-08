@@ -36,7 +36,10 @@ type composer struct {
 	// draft.
 	fileHits []string
 	fileQ    string
-	picked   []string
+	// fileAsked: the files for fileQ were asked for ("" is a query too: a
+	// bare "@" lists the worktree's first files).
+	fileAsked bool
+	picked    []string
 
 	modelOpen bool
 	modelQ    string
@@ -168,7 +171,7 @@ func mentionedPaths(text string, picked []string) []string {
 // findFiles asks for the worktree's files matching q; they arrive in
 // cp.fileHits if q is still what is being typed.
 func findFiles(p *nui.Page, cp *composer, id, q string) {
-	cp.fileQ, cp.fileHits = q, nil
+	cp.fileQ, cp.fileHits, cp.fileAsked = q, nil, true
 	get := func() []string {
 		ff, ok := p.App.Backend().Source().(client.FileFinder)
 		if !ok {
@@ -406,12 +409,12 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 	st.comp.mentions = who
 	st.comp.mentionStart = ms
 	// Files of the worktree, for a mention that has a path's start.
-	if ms >= 0 && q != "" && cp.dismissed != cp.text && !disabled {
-		if cp.fileQ != q {
+	if ms >= 0 && cp.dismissed != cp.text && !disabled {
+		if !cp.fileAsked || cp.fileQ != q {
 			findFiles(p, cp, st.id, q)
 		}
 	} else {
-		cp.fileQ = ""
+		cp.fileQ, cp.fileAsked = "", false
 		cp.fileHits = nil
 	}
 	if cp.pickMention {
@@ -422,7 +425,7 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 			f := cp.fileHits[i-len(who)]
 			in.ReplaceText(ms, caret, "@"+f+" ")
 			cp.picked = append(cp.picked, f)
-			cp.fileQ, cp.fileHits = "", nil
+			cp.fileQ, cp.fileHits, cp.fileAsked = "", nil, false
 		}
 	}
 	in.OnPaste(cp.ats.Paste(c, p.App))
@@ -484,7 +487,9 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 		return
 	}
 	n := len(cp.mentions) + len(cp.fileHits)
-	nui.Card(c).Padding(4).Gap(1).MaxWidth(360).Children(func() {
+	// As wide as its longest row needs, up to the composer's own width: a
+	// command's description is cut only where there is no more room.
+	nui.Card(c).Padding(4).Gap(1).MaxWidth(720).Children(func() {
 		if len(cmds) > 0 {
 			for i, cmd := range cmds {
 				o := ui.ButtonBase(c.Key(cmd.Name)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("/" + cmd.Name)

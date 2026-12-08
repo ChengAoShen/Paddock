@@ -95,10 +95,12 @@ func (m *Manager) Files(ctx context.Context, id, q string) ([]string, error) {
 		var out []string
 		return out, api.Do(ctx, "GET", "/v1/sessions/"+local+"/files?q="+url.QueryEscape(q), nil, &out)
 	}
-	dir, err := m.repoDir(id)
+	// A folder that is no git repository has files to mention too.
+	meta, err := m.Session(id)
 	if err != nil {
 		return nil, err
 	}
+	dir := meta.Dir
 	all, err := worktree.Files(dir)
 	if err != nil {
 		return nil, err
