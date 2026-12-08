@@ -2,11 +2,9 @@ package nui
 
 import "github.com/egoist/mygo/ui"
 
-// dockH is the terminal panel's height while the app runs; dockDrag is a
-// resize under way.
+// dockH is the terminal panel's height while the app runs.
 var (
-	dockH    float32 = 300
-	dockDrag dragState
+	dockH float32 = 300
 	// dockFocused: a terminal of the panel has the keyboard (as of the
 	// last frame), so ⌘W closes its tab rather than the window.
 	dockFocused bool
@@ -14,11 +12,6 @@ var (
 
 // DockFocused reports whether a terminal of the panel has the keyboard.
 func DockFocused() bool { return dockFocused }
-
-type dragState struct {
-	on     bool
-	y0, h0 float32
-}
 
 // terminalDock is the terminal panel under the page: a strip of tabs over
 // the terminal shown, its top edge dragged to resize. Minimized it is a
@@ -39,21 +32,13 @@ func (a *App) terminalDock(c *ui.Context, td TerminalDock) {
 	}
 	p.Children(func() {
 		if open {
-			// The top edge resizes. The edge moves with the pointer, so
-			// the drag is measured in the window, from where it began.
-			grip := ui.Box(c).Height(8).Shrink(0).Cursor(ui.CursorResizeRow).Label(T("Resize"))
+			// The top edge resizes.
+			grip := ui.ButtonBase(c).Height(8).Shrink(0).Cursor(ui.CursorResizeRow).Label(T("Resize the terminal panel"))
 			grip.Children(func() {
 				ui.Box(c).Width(36).Height(3).Radius(2).Margin(3, 0, 0, 0).AlignSelf(ui.Center).Background(k.Text3.Alpha(.35))
 			})
-			if grip.Pressed() {
-				_, py, _ := grip.PointerPosition()
-				gy := grip.Bounds().Y + py
-				if !dockDrag.on {
-					dockDrag = dragState{on: true, y0: gy, h0: h}
-				}
-				dockH = min(max(dockDrag.h0-(gy-dockDrag.y0), 140), winH*0.75)
-			} else {
-				dockDrag.on = false
+			if _, dy, ok := grip.Dragged(); ok && dy != 0 {
+				dockH = min(max(h-dy, 140), winH*0.75)
 			}
 		}
 		ui.Row(c).Height(34).Padding(0, 6, 0, 10).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {

@@ -106,7 +106,7 @@ func view(c *ui.Context, p *nui.Page) {
 			keyEditDialog(c, p)
 			return
 		}
-		ui.Row(c).AlignItems(ui.End).Gap(24).Shrink(0).Children(func() {
+		ui.Row(c).AlignItems(ui.Start).Gap(24).Shrink(0).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, nui.T("Subscriptions")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
 					Tooltip(nui.T("Every subscription, coding plan and API key goes into one pool any agent can use; when one runs out, the next takes over."))
