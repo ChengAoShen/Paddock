@@ -351,7 +351,7 @@ func groupHead(c *ui.Context, p *nui.Page, g group, may bool) {
 			reads = append(reads, x)
 		}
 	}
-	ui.Row(c).Gap(6).Wrap().GapY(6).MinWidth(0).Children(func() {
+	ui.Column(c).Gap(6).MinWidth(0).Children(func() {
 		ui.Row(c).Gap(6).MinWidth(0).Shrink(1).Children(func() {
 			name := g.items[0].Agent
 			if a != nil {
@@ -367,19 +367,22 @@ func groupHead(c *ui.Context, p *nui.Page, g group, may bool) {
 			})
 		})
 		if may && len(g.items) > 1 {
-			ui.Row(c).Gap(4).Wrap().GapY(4).Children(func() {
+			// The agent is named just above, so the buttons need not: Allow all,
+			// Allow read-only, and a quiet Deny all at the end.
+			ui.Row(c).Gap(4).MinWidth(0).Children(func() {
 				if len(plain) > 0 {
-					if nui.Btn(c, nui.T("Allow all from this agent"), "", nui.BtnDefault, nui.BtnXs).
+					if nui.Btn(c, nui.T("Allow all"), "", nui.BtnDefault, nui.BtnXs).
 						Tooltip(nui.T("Dangerous operations and mode requests still ask")).Clicked() {
 						AnswerBatch(p, ids(plain), "allow_once")
 					}
 				}
 				if len(reads) > 0 && len(reads) < len(plain) {
-					if nui.Btn(c, nui.T("Allow all read-only"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+					if nui.Btn(c, nui.T("Allow read-only"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
 						AnswerBatch(p, ids(reads), "allow_once")
 					}
 				}
-				if nui.Btn(c, nui.T("Deny all"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+				ui.Spacer(c).MinWidth(0)
+				if nui.Btn(c, nui.T("Deny all"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
 					AnswerBatch(p, ids(g.items), "reject_once")
 				}
 			})
