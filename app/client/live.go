@@ -41,6 +41,32 @@ type Live struct {
 	once   sync.Once
 	// archived is which sessions are archived (live_convs.go).
 	archived archivedSet
+	// hubSelf asks the Hub its release; the answer is kept a minute.
+	hubSelf            func(ctx context.Context) (string, string, error)
+	selfMu             sync.Mutex
+	selfRel, selfBuild string
+	selfAt             time.Time
+}
+
+// hubRelease is the Paddock release the Hub runs and what hosts it, asked
+// at most once a minute ("" when unknown).
+func (l *Live) hubRelease(ctx context.Context) (release, build string) {
+	if l.hubSelf == nil {
+		return "", ""
+	}
+	l.selfMu.Lock()
+	defer l.selfMu.Unlock()
+	if !l.selfAt.IsZero() && time.Since(l.selfAt) < time.Minute {
+		return l.selfRel, l.selfBuild
+	}
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	r, b, err := l.hubSelf(rctx)
+	if err != nil {
+		return l.selfRel, l.selfBuild // asked again next time
+	}
+	l.selfRel, l.selfBuild, l.selfAt = r, b, time.Now()
+	return r, b
 }
 
 type liveConv struct {
@@ -70,6 +96,9 @@ type LiveOptions struct {
 	// Local is this computer's agent sign-ins, offered to a Hub it is
 	// joined to (poolshare.go).
 	Local *LocalSignIns
+	// HubSelf says the Paddock release the Hub runs and what hosts it
+	// ("app" or "cli"); nil, or "" release, when unknown.
+	HubSelf func(ctx context.Context) (release, build string, err error)
 }
 
 // NewLive makes a Live source and starts watching for changes.
@@ -89,7 +118,7 @@ func NewLive(o LiveOptions) *Live {
 	if o.Kind == "" {
 		o.Kind = "live"
 	}
-	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, local: o.Local, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
+	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, local: o.Local, hubSelf: o.HubSelf, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
 		fileURL: o.FileURL, convs: map[string]*liveConv{}, subs: map[chan Change]struct{}{}, kick: make(chan struct{}, 1), closed: make(chan struct{})}
 	go l.poll()
 	return l
@@ -249,6 +278,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Hub.Link, w.Hub.Perm = nonEmpty(route, "offline"), nonEmpty(perm, "view")
 		w.Hub.Encrypted = route != "local"
 	}
+	w.Hub.Release, w.Hub.Build = l.hubRelease(ctx)
 	var (
 		wg       sync.WaitGroup
 		gs       *GatewayStatus

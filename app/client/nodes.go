@@ -39,6 +39,7 @@ type NodeInfo struct {
 	OS       string      `json:"os"`
 	Arch     string      `json:"arch"`
 	Version  string      `json:"version"`
+	Release  string      `json:"release,omitempty"`
 	CPUs     int         `json:"cpus"`
 	Load     float64     `json:"load"`
 	Sessions int         `json:"sessions"`
@@ -279,6 +280,7 @@ func nodeDevices(ns []NodeStatus) []Device {
 		if n.Info != nil {
 			d.OS = n.Info.OS + "/" + n.Info.Arch
 			d.Agentd = n.Info.Version
+			d.Release = n.Info.Release
 			d.Agents = n.Info.Sessions
 			if n.Info.CPUs > 0 {
 				d.Load = n.Info.Load / float64(n.Info.CPUs)

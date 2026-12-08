@@ -135,6 +135,14 @@ func (h *hubLink) source(id string) client.Source {
 			}
 			return string(cl.Route()), string(cl.Perm())
 		},
+		HubSelf: func(ctx context.Context) (string, string, error) {
+			cl := get()
+			if cl == nil {
+				return "", "", errors.New("not connected")
+			}
+			w, err := cl.Whoami(ctx)
+			return w.Hub.Release, w.Hub.Build, err
+		},
 		Paired: func(ctx context.Context) ([]client.Device, error) {
 			cl := get()
 			if cl == nil || !cl.Perm().Allows(pairing.PermFull) {

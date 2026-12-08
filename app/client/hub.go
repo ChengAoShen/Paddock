@@ -22,8 +22,9 @@ type HubOptions struct {
 	// Link and Paired: see LiveOptions.
 	Link   func() (route, perm string)
 	Paired func(ctx context.Context) ([]Device, error)
-	// Local: see LiveOptions.
-	Local *LocalSignIns
+	// Local and HubSelf: see LiveOptions.
+	Local   *LocalSignIns
+	HubSelf func(ctx context.Context) (release, build string, err error)
 }
 
 // NewHub makes a source for a remote Hub.
@@ -46,5 +47,6 @@ func NewHub(o HubOptions) *Live {
 		Link:    o.Link,
 		Paired:  o.Paired,
 		Local:   o.Local,
+		HubSelf: o.HubSelf,
 	})
 }

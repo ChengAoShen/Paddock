@@ -91,6 +91,10 @@ type HubInfo struct {
 	// Perm is what this device may do on the Hub: view | approve | full.
 	// The pages hide what it may not.
 	Perm string `json:"perm"`
+	// Release is the Paddock release the Hub runs (0.0.6, "dev"); "" when
+	// it does not say (older than 0.0.6). Build is "app" or "cli".
+	Release string `json:"release,omitempty"`
+	Build   string `json:"build,omitempty"`
 }
 
 // Project is a repository.
@@ -516,7 +520,8 @@ type Device struct {
 	Kind     string    `json:"kind"` // hub | ssh | node | phone | desktop
 	OS       string    `json:"os"`
 	Online   bool      `json:"online"`
-	Agentd   string    `json:"agentd,omitempty"`     // its version
+	Agentd   string    `json:"agentd,omitempty"`     // its build
+	Release  string    `json:"release,omitempty"`    // the Paddock release it runs, "" when it does not say
 	Load     float64   `json:"load"`                 // 0..1
 	Mem      float64   `json:"mem,omitempty"`        // memory in use, 0..1, when the node reports it
 	Latency  int       `json:"latency_ms,omitempty"` // round trip from the Hub, ms
