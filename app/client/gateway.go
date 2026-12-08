@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -55,6 +56,79 @@ type GatewayAccount struct {
 	CostUSD    float64                  `json:"cost_usd,omitempty"`
 	CostCNY    float64                  `json:"cost_cny,omitempty"`
 	QuotaError string                   `json:"quota_error,omitempty"`
+	Caps       *GatewayCaps             `json:"caps,omitempty"`
+	Sessions   []string                 `json:"sessions,omitempty"`
+}
+
+// GatewayCaps is providers.Caps: what an account's plan offers beyond its
+// models.
+type GatewayCaps struct {
+	Long        []string `json:"long,omitempty"`
+	LongCredits []string `json:"long_credits,omitempty"`
+	Fast        []string `json:"fast,omitempty"`
+	FastNote    string   `json:"fast_note,omitempty"`
+}
+
+// gwSessionUsage is GET /paddock/usage/sessions (gateway.SessionUsage).
+type gwSessionUsage struct {
+	Session  string `json:"session"`
+	Accounts []struct {
+		Provider     string  `json:"provider"`
+		Label        string  `json:"label"`
+		Requests     int     `json:"requests"`
+		InputTokens  int64   `json:"input_tokens"`
+		OutputTokens int64   `json:"output_tokens"`
+		CostUSD      float64 `json:"cost_usd"`
+		Windows      []struct {
+			Name    string    `json:"name"`
+			Kind    string    `json:"kind"`
+			Used    float64   `json:"used_percent"`
+			Share   float64   `json:"share_percent"`
+			ResetAt time.Time `json:"reset_at"`
+		} `json:"windows"`
+	} `json:"accounts"`
+}
+
+// SessionUsage is what Paddock session id used of each pool account, nil
+// from a gateway that does not say.
+func (g *Gateway) SessionUsage(ctx context.Context, id string) []PoolUse {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(g.Base, "/")+"/paddock/usage/sessions?session="+url.QueryEscape(id), nil)
+	if err != nil {
+		return nil
+	}
+	res, err := httpClient(g.HTTP).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var l []gwSessionUsage
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&l) != nil {
+		return nil
+	}
+	return poolUses(l, id)
+}
+
+func poolUses(l []gwSessionUsage, id string) []PoolUse {
+	var out []PoolUse
+	for _, s := range l {
+		if s.Session != id {
+			continue
+		}
+		for _, a := range s.Accounts {
+			u := PoolUse{Account: a.Provider + " · " + a.Label, Requests: a.Requests, TokensIn: a.InputTokens, TokensOut: a.OutputTokens, CostUSD: a.CostUSD}
+			for _, w := range a.Windows {
+				kind := w.Kind
+				if kind == "" {
+					kind = w.Name
+				}
+				u.Windows = append(u.Windows, PoolShare{Kind: kind, Scope: windowScope(w.Name), Used: w.Used, Share: w.Share, ResetAt: w.ResetAt})
+			}
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // GatewayWindow is pool.Window.
@@ -131,6 +205,12 @@ type gwRoute struct {
 	// Tier is a difficulty-routed group's choice: light, standard, heavy.
 	Tier       string `json:"tier"`
 	TierReason string `json:"tier_reason"`
+	// Why the session's request went to this account (sticky, order,
+	// used_up, error); SwitchedFrom the session's account before, when
+	// it changed. Notices are what the account did otherwise than asked.
+	Why          string   `json:"why"`
+	SwitchedFrom string   `json:"switched_from"`
+	Notices      []string `json:"notices"`
 }
 
 // Routes fetches the gateway's recent requests, newest first; nil from a
@@ -277,7 +357,10 @@ func (s *GatewayStatus) Accounts() []Account {
 				Icon: IconFor(p.ID, p.Kind), Category: categoryOf(p.ID, p.Kind, a),
 				RestUntil: a.RestUntil, RestWhy: a.RestWhy, Requests: a.Requests,
 				TokensIn: a.TokensIn, TokensOut: a.TokensOut, CostUSD: a.CostUSD, CostCNY: a.CostCNY,
-				Error: a.QuotaError,
+				Error: a.QuotaError, Sessions: a.Sessions,
+			}
+			if c := a.Caps; c != nil {
+				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote
 			}
 			if acc.Label == "" {
 				acc.Label = a.ID

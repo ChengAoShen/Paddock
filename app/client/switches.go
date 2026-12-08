@@ -29,24 +29,50 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 		}
 		return r.Provider + " · " + r.Account
 	}
-	for i := 1; i < len(mine); i++ {
-		prev, cur := mine[i-1], mine[i]
+	insert := func(n Item) {
+		at, _ := slices.BinarySearchFunc(items, n.Time, func(it Item, t time.Time) int { return it.Time.Compare(t) })
+		items = slices.Insert(items, at, n)
+	}
+	for i := range mine {
+		cur := mine[i]
+		// what the account did otherwise than asked (a 1M context or fast
+		// mode its plan lacks), said once while it stays the same
+		if len(cur.Notices) > 0 && (i == 0 || !slices.Equal(cur.Notices, mine[i-1].Notices)) {
+			for j, s := range cur.Notices {
+				insert(Item{ID: fmt.Sprintf("pn%d-%d", cur.Time.UnixNano(), j), Kind: "notice", Time: cur.Time, Text: s})
+			}
+		}
+		if i == 0 {
+			continue
+		}
+		prev := mine[i-1]
 		if label(prev) == label(cur) {
 			continue
 		}
 		text := fmt.Sprintf(zh("Switched account: %s → %s"), label(prev), label(cur))
-		if cur.Reason != "" {
-			text += " (" + cur.Reason + ")"
+		if why := switchWhy(cur); why != "" {
+			text += " (" + why + ")"
 		}
-		n := Item{ID: fmt.Sprintf("sw%d", cur.Time.UnixNano()), Kind: "notice", Time: cur.Time, Text: text}
-		at, _ := slices.BinarySearchFunc(items, n.Time, func(it Item, t time.Time) int { return it.Time.Compare(t) })
-		items = slices.Insert(items, at, n)
+		insert(Item{ID: fmt.Sprintf("sw%d", cur.Time.UnixNano()), Kind: "notice", Time: cur.Time, Text: text})
 	}
 	last := mine[len(mine)-1]
 	if tier := tierLabel[last.Tier]; tier != "" {
 		return label(last) + " · " + zh(tier), items
 	}
 	return label(last), items
+}
+
+// whyNames say why the gateway moved a session to another account.
+var whyNames = map[string]string{"used_up": "used up", "error": "it failed", "order": "your account order", "sticky": "kept for the prompt cache"}
+
+// switchWhy is why the session moved to r's account: the gateway's reason
+// (used up, an error, the account order), else, from a gateway that does
+// not say, its routing note.
+func switchWhy(r gwRoute) string {
+	if s := whyNames[r.Why]; s != "" {
+		return zh(s)
+	}
+	return r.Reason
 }
 
 // ownSignIn names the account of a request the gateway passed through on

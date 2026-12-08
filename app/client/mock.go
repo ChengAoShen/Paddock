@@ -152,7 +152,19 @@ func (m *Mock) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	m.nameAgentsLocked()
 	m.syncSessionLocked(d)
 	d.Steer = mockSteers(d.Agent.Program)
-	return clone(d), nil
+	out := clone(d)
+	if u, ok := mockPoolUse[id]; ok && out.Account == "" {
+		out.Account, out.PoolUse = u.Account, []PoolUse{u}
+	}
+	return out, nil
+}
+
+// mockPoolUse is what the sample's pooled sessions used of their account.
+var mockPoolUse = map[string]PoolUse{
+	"a-lead": {Account: "claude · Claude Max", Requests: 214, TokensIn: 3_100_000, TokensOut: 182_000, CostUSD: 14.6,
+		Windows: []PoolShare{{Kind: "5h", Used: 81, Share: 23, ResetAt: time.Now().Add(41 * time.Minute)}, {Kind: "week", Used: 54, Share: 4.2}}},
+	"a-backend": {Account: "codex · ChatGPT Pro", Requests: 96, TokensIn: 1_400_000, TokensOut: 88_000,
+		Windows: []PoolShare{{Kind: "5h", Used: 62, Share: 11}}},
 }
 
 // mockSteers: the sample's Claude Code and Codex take a message for the

@@ -1,6 +1,7 @@
 package client
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -40,5 +41,47 @@ func TestAccountSwitches(t *testing.T) {
 	}
 	if e := routeEntries(own); e[0].Account != ownSignIn {
 		t.Fatalf("routing log: %+v", e[0])
+	}
+}
+
+// The notice says why the gateway moved the session: the reason it logged
+// (used up, an error, the account order); what an account did otherwise
+// than asked is said once while it stays the same.
+func TestSwitchReasonAndNotices(t *testing.T) {
+	t0 := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	note := []string{"a@x: 1M context: claude-opus-4-6[1m] is on usage credits only on the pro plan; ran with the standard window"}
+	routes := []gwRoute{
+		{Time: at(4), Session: "s", Provider: "claude", Account: "c@x", Status: 200, Why: "error", SwitchedFrom: "b@x"},
+		{Time: at(3), Session: "s", Provider: "claude", Account: "b@x", Status: 200, Why: "used_up", SwitchedFrom: "a@x", Reason: "failover: 1 earlier tries failed"},
+		{Time: at(2), Session: "s", Provider: "claude", Account: "a@x", Status: 200, Why: "sticky", Notices: note},
+		{Time: at(1), Session: "s", Provider: "claude", Account: "a@x", Status: 200, Why: "order", Notices: note},
+	}
+	_, out := accountSwitches(routes, "s", nil)
+	var texts []string
+	for _, it := range out {
+		texts = append(texts, it.Text)
+	}
+	want := []string{note[0], "Switched account: claude · a@x → claude · b@x (used up)", "Switched account: claude · b@x → claude · c@x (it failed)"}
+	if strings.Join(texts, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("notices:\n%s", strings.Join(texts, "\n"))
+	}
+}
+
+// A session's use of the pool, from the gateway's per-session usage.
+func TestPoolUses(t *testing.T) {
+	var l []gwSessionUsage
+	if err := json.Unmarshal([]byte(`[{"session":"s","accounts":[{"provider":"claude","account":"x","label":"a@x","requests":3,
+		"input_tokens":30,"output_tokens":6,"windows":[{"name":"five_hour","kind":"5h","used_percent":40,"share_percent":10},
+		{"name":"seven_day_opus","kind":"week","model":"opus","used_percent":20,"share_percent":2}]}]}]`), &l); err != nil {
+		t.Fatal(err)
+	}
+	u := poolUses(l, "s")
+	if len(u) != 1 || u[0].Account != "claude · a@x" || u[0].Requests != 3 || len(u[0].Windows) != 2 ||
+		u[0].Windows[0].Share != 10 || u[0].Windows[1].Scope != "Opus" {
+		t.Fatalf("%+v", u)
+	}
+	if poolUses(l, "other") != nil {
+		t.Fatal("another session's use")
 	}
 }

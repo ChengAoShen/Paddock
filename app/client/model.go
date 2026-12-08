@@ -350,6 +350,37 @@ type Account struct {
 	CostUSD   float64       `json:"cost_usd"`
 	CostCNY   float64       `json:"cost_cny"`
 	Error     string        `json:"error,omitempty"`
+	// What the plan offers beyond its models: the models whose 1M context
+	// it includes (Long) or has on usage credits (LongCredits), and those
+	// with fast mode, which FastNote qualifies (on usage credits).
+	Long        []string `json:"long,omitempty"`
+	LongCredits []string `json:"long_credits,omitempty"`
+	Fast        []string `json:"fast,omitempty"`
+	FastNote    string   `json:"fast_note,omitempty"`
+	// Sessions are the Paddock sessions on this account now (their last
+	// request was answered by it, lately).
+	Sessions []string `json:"sessions,omitempty"`
+}
+
+// PoolUse is what a session used of one pool account (the gateway's
+// estimate: its requests' part of what the account served in each window).
+type PoolUse struct {
+	Account   string      `json:"account"` // provider · label
+	Requests  int         `json:"requests"`
+	TokensIn  int64       `json:"tokens_in"`
+	TokensOut int64       `json:"tokens_out"`
+	CostUSD   float64     `json:"cost_usd,omitempty"`
+	Windows   []PoolShare `json:"windows,omitempty"`
+}
+
+// PoolShare is a session's share of one window of an account: Share
+// percent of the whole window, which is Used percent full.
+type PoolShare struct {
+	Kind    string    `json:"kind"`            // 5h | day | week | month
+	Scope   string    `json:"scope,omitempty"` // Opus, Sonnet… for a model's own window
+	Used    float64   `json:"used_percent"`
+	Share   float64   `json:"share_percent"`
+	ResetAt time.Time `json:"reset_at,omitzero"`
 }
 
 // QuotaWindow is one limit of an account.
@@ -526,6 +557,9 @@ type SessionDetail struct {
 	// Account is what the gateway last answered this session with
 	// ("provider · account"); empty when unknown or direct.
 	Account string `json:"account,omitempty"`
+	// PoolUse is what the session used of each pool account, with its
+	// share of each account's windows; empty when direct or unknown.
+	PoolUse []PoolUse `json:"pool_use,omitempty"`
 	// SignIn is set while a Claude Code session is under another sign-in
 	// than it began on and has been held, or refused, for it.
 	SignIn *SignInHold `json:"sign_in,omitempty"`

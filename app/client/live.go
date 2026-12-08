@@ -615,6 +615,9 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	l.mu.Unlock()
 	d.Account, d.Items = accountSwitches(l.gateway.rawRoutes(ctx), id, d.Items)
+	if d.Account != "" {
+		d.PoolUse = l.gateway.SessionUsage(ctx, id)
+	}
 	if cps, err := l.agentd.Checkpoints(ctx, id); err == nil {
 		for _, cp := range cps {
 			d.Checkpoints = append(d.Checkpoints, Checkpoint{N: cp.N, Time: cp.Time, Message: checkpointText(cp.Message), Commit: cp.Commit})

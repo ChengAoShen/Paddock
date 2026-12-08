@@ -188,10 +188,11 @@ func seed(now time.Time) *mockState {
 	w.Accounts = []Account{
 		{ID: "codex/pro", Provider: "codex", Label: "ChatGPT Pro", Plan: "Pro", Icon: "openai", Category: "subscription",
 			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 62, ResetAt: in(97 * m)}, {Kind: "week", UsedPercent: 38, ResetAt: in(3*24*time.Hour + 5*time.Hour)}},
-			Requests: 1840, TokensIn: 21_400_000, TokensOut: 1_320_000, CostUSD: 96.4, CostCNY: 694},
+			Requests: 1840, TokensIn: 21_400_000, TokensOut: 1_320_000, CostUSD: 96.4, CostCNY: 694, Sessions: []string{"a-backend", "a-flaky"}},
 		{ID: "claude/max", Provider: "claude", Label: "Claude Max", Plan: "Max 20×", Icon: "claude", Category: "subscription", Own: true,
 			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 81, ResetAt: in(41 * m)}, {Kind: "week", UsedPercent: 54, ResetAt: in(4*24*time.Hour + 2*time.Hour)}},
-			Requests: 2210, TokensIn: 30_900_000, TokensOut: 1_980_000, CostUSD: 151.2, CostCNY: 1089},
+			Requests: 2210, TokensIn: 30_900_000, TokensOut: 1_980_000, CostUSD: 151.2, CostCNY: 1089, Sessions: []string{"a-lead"},
+			Long: []string{"claude-opus-4-6"}, LongCredits: []string{"claude-sonnet-4-6"}, Fast: []string{"claude-opus-5-5", "claude-fable-5-2"}, FastNote: "usage credits"},
 		{ID: "copilot/pro-plus", Provider: "copilot", Label: "GitHub Copilot", Plan: "Pro+", Icon: "githubcopilot", Category: "subscription",
 			Windows:  []QuotaWindow{{Kind: "month", UsedPercent: 47, Used: 705, Limit: 1500, ResetAt: in(19 * 24 * time.Hour)}},
 			Requests: 705, TokensIn: 6_100_000, TokensOut: 410_000, CostUSD: 28.2, CostCNY: 203},
