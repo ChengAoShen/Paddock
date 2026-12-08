@@ -170,7 +170,11 @@ type Reported struct {
 	Modes         []acp.SessionMode  `json:"modes,omitempty"`
 	Models        []acp.ConfigValue  `json:"models,omitempty"`
 	ConfigOptions []acp.ConfigOption `json:"configOptions,omitempty"`
-	Time          time.Time          `json:"time"`
+	// Capabilities are the session capabilities it advertised
+	// (additionalDirectories, systemPrompt…): what of the working settings
+	// it takes through session/new.
+	Capabilities []string  `json:"capabilities,omitempty"`
+	Time         time.Time `json:"time"`
 }
 
 var reportedMu sync.Mutex
@@ -219,8 +223,8 @@ func (m *Manager) noteReported(meta Meta, r Reported) {
 	all := m.loadReported()
 	key := reportedKey(meta.Agent, meta.Driver)
 	old := all[key]
-	a, _ := json.Marshal(Reported{Modes: old.Modes, Models: old.Models, ConfigOptions: old.ConfigOptions})
-	b, _ := json.Marshal(Reported{Modes: r.Modes, Models: r.Models, ConfigOptions: r.ConfigOptions})
+	a, _ := json.Marshal(Reported{Modes: old.Modes, Models: old.Models, ConfigOptions: old.ConfigOptions, Capabilities: old.Capabilities})
+	b, _ := json.Marshal(Reported{Modes: r.Modes, Models: r.Models, ConfigOptions: r.ConfigOptions, Capabilities: r.Capabilities})
 	if string(a) == string(b) {
 		return
 	}

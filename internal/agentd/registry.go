@@ -47,6 +47,10 @@ type Agent struct {
 	// ready (its modes, models and config options), through the driver its
 	// defaults name; filled in by Manager.Agents, absent until one has run.
 	Reported *Reported `json:"reported,omitempty"`
+	// Tunable says which working settings Paddock can give the agent
+	// (through the driver its defaults name), and in which unit: what the
+	// defaults editor offers. Filled in by Manager.Agents.
+	Tunable agentcfg.Caps `json:"tunable,omitzero"`
 	// TUI is the agent's own terminal interface, for terminal mode.
 	TUI *TUI `json:"tui,omitempty"`
 	// Modes maps Paddock's permission modes (ask, edit, plan, bypass) to
@@ -266,6 +270,21 @@ func (r *Registry) List() []Agent {
 
 // env builds the agent's extra environment for a session.
 func (a Agent) env(session, gateway string, extra map[string]string) []string {
+	return envList(a.envMap(session, gateway, extra))
+}
+
+// envList is an environment as sorted "KEY=value" lines.
+func envList(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// envMap is env by name.
+func (a Agent) envMap(session, gateway string, extra map[string]string) map[string]string {
 	m := map[string]string{}
 	for k, v := range a.Env {
 		m[k] = v
@@ -279,12 +298,7 @@ func (a Agent) env(session, gateway string, extra map[string]string) []string {
 		m[k] = v
 	}
 	m["PADDOCK_SESSION"] = session
-	out := make([]string, 0, len(m))
-	for k, v := range m {
-		out = append(out, k+"="+v)
-	}
-	sort.Strings(out)
-	return out
+	return m
 }
 
 // NativeAgent is how a session runs agent a through Paddock's built-in

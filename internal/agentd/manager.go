@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/agentcfg"
 	"paddock/internal/worktree"
 )
 
@@ -158,6 +159,7 @@ func (m *Manager) Agents() []Agent {
 		if r, ok := rep[reportedKey(list[i].ID, v.Driver)]; ok {
 			list[i].Reported = &r
 		}
+		list[i].Tunable = agentcfg.Supports(list[i].ID, v.Driver)
 	}
 	return list
 }
@@ -210,6 +212,10 @@ type CreateRequest struct {
 	// MCP adds MCP servers to the session (kept for resumes). An empty
 	// command means this executable.
 	MCP []acp.McpServer `json:"mcp,omitempty"`
+	// Settings are the agent's working settings (auto-compaction, limits,
+	// more directories, instructions, its own options, extra environment
+	// and arguments); nil takes the agent's defaults.
+	Settings *agentcfg.Settings `json:"settings,omitempty"`
 }
 
 // Create starts a session. It returns once the session is recorded; the
@@ -253,6 +259,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
 		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
+	if req.Settings != nil && !req.Settings.IsZero() {
+		meta.Settings = req.Settings
+	}
 	if kind := m.switchKind(a.ID, req.Model); kind != "" {
 		meta.Gateway, meta.Only = true, kind
 	}

@@ -11,7 +11,9 @@ import (
 // Default is how Paddock starts an agent when a task doesn't say otherwise:
 // Claude Code on opus, Codex on gpt-6.2-sol at high effort, and so on.
 // New sessions, team members and delegated workers all start from it; the
-// new-task screen shows it pre-filled.
+// new-task screen shows it pre-filled. Its Settings (where auto-compaction
+// starts, limits, more directories, instructions, the agent's own options,
+// extra environment and arguments) are the agent's working settings.
 type Default struct {
 	Model  string `json:"model,omitempty"`  // a model id, provider/model or group/NAME
 	Mode   string `json:"mode,omitempty"`   // the agent's permission or session mode
@@ -27,6 +29,12 @@ type Default struct {
 	// "native" its own protocol (Claude Code's stream-json, Codex's
 	// app-server) through Paddock's built-in driver.
 	Driver string `json:"driver,omitempty"`
+	Settings
+}
+
+// IsZero reports whether d sets nothing.
+func (d Default) IsZero() bool {
+	return d.Model == "" && d.Mode == "" && d.Effort == "" && !d.Direct && !d.Switch && d.Device == "" && d.Driver == "" && d.Settings.IsZero()
 }
 
 // Defaults are the per-agent defaults, by agent id, in defaults.json.
@@ -51,7 +59,7 @@ func LoadDefaults(e Env) (Defaults, error) {
 // Save writes the defaults, dropping empty entries.
 func (d Defaults) Save(e Env) error {
 	for id, v := range d {
-		if v == (Default{}) {
+		if v.IsZero() {
 			delete(d, id)
 		}
 	}

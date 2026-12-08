@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"paddock/internal/acp"
+	"paddock/internal/agentcfg"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -129,6 +130,10 @@ type Meta struct {
 	// works in (on its machine) and Remote that repository's origin URL.
 	Checkout string `json:"checkout,omitempty"`
 	Remote   string `json:"remote,omitempty"`
+	// Settings are the working settings the session started with (the
+	// agent's defaults then, or the create request's), kept so that a
+	// resume starts the agent the same way.
+	Settings *agentcfg.Settings `json:"settings,omitempty"`
 }
 
 // Store keeps sessions on disk under root (config.Home()/sessions):

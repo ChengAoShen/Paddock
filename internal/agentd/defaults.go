@@ -40,8 +40,9 @@ func (m *Manager) SetDefault(agent string, v agentcfg.Default) (agentcfg.Default
 
 // fillDefaults completes a create request from the agent's defaults:
 // empty model, mode and effort; Direct when the default says so; the
-// default device when none is given (only where other machines can be
-// reached: a node never places sessions elsewhere).
+// working settings when the request has none; the default device when
+// none is given (only where other machines can be reached: a node never
+// places sessions elsewhere).
 func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	d, err := m.Defaults()
 	if err != nil || len(d) == 0 {
@@ -54,6 +55,10 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	}
 	if req.Driver == "" {
 		req.Driver = v.Driver
+	}
+	if req.Settings == nil && !v.Settings.IsZero() {
+		st := v.Settings
+		req.Settings = &st
 	}
 	if req.Node == "" && v.Device != "" && m.router() != nil {
 		req.Node = v.Device

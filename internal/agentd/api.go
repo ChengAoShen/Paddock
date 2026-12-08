@@ -34,7 +34,7 @@ import (
 //	GET  /v1/sessions/{id}/checkpoints            list checkpoints
 //	GET  /v1/sessions/{id}/checkpoints/{n}/diff   patch from checkpoint n to now
 //	POST /v1/sessions/{id}/checkpoints/{n}/restore
-//	GET  /v1/defaults                             per-agent defaults (model, mode, effort, direct, device)
+//	GET  /v1/defaults                             per-agent defaults (model, mode, effort, direct, device, working settings)
 //	PUT  /v1/defaults/{agent}                     replace one agent's defaults
 //	POST /v1/attachments                          upload (raw body, Content-Type)
 //	GET  /v1/attachments/{hash}                   download

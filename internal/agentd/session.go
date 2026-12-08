@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/agentcfg"
 	"paddock/internal/worktree"
 )
 
@@ -293,9 +295,22 @@ func (s *Session) start(resume bool) {
 	if meta.Driver == "native" {
 		ag = NativeAgent(ag, s.m.self())
 	}
+	launch := s.launch(meta)
+	env := ag.envMap(meta.ID, gateway, nil)
+	for k, obj := range launch.JSONEnv {
+		if v, err := agentcfg.MergeJSON(env[k], obj); err == nil {
+			env[k] = v
+		}
+	}
+	for _, extra := range []map[string]string{launch.Env, s.envExtra} {
+		for k, v := range extra {
+			setEnv(env, k, v)
+		}
+	}
+	env["PADDOCK_SESSION"] = meta.ID
 	client, err := acp.Start(acp.Options{
-		Command: ag.Command, Args: ag.Args,
-		Env: ag.env(meta.ID, gateway, s.envExtra),
+		Command: ag.Command, Args: append(append([]string(nil), ag.Args...), launch.Args...),
+		Env: envList(env),
 		// A Claude Code adapter refuses to start inside another Claude
 		// Code session; agentd sessions are top-level.
 		Unset:   []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"},
@@ -330,7 +345,9 @@ func (s *Session) start(resume bool) {
 	}
 	if resume && meta.ACPSession != "" && client.CanLoad() {
 		s.loading.Store(true)
-		_, err = client.LoadSession(ctx, acp.LoadSessionRequest{SessionID: meta.ACPSession, Cwd: meta.Dir, McpServers: s.m.mcpServers(meta)})
+		load := acp.LoadSessionRequest{SessionID: meta.ACPSession, Cwd: meta.Dir, McpServers: s.m.mcpServers(meta)}
+		load.AdditionalDirectories, _, load.Meta = sessionExtras(client, launch)
+		_, err = client.LoadSession(ctx, load)
 		s.loading.Store(false)
 		if err != nil {
 			s.publish(EventNotice, map[string]string{"message": "could not reload the agent's session, starting a new one: " + err.Error()})
@@ -340,7 +357,7 @@ func (s *Session) start(resume bool) {
 		s.publish(EventNotice, map[string]string{"message": "the agent cannot reload its earlier session; continuing in a new one without its history"})
 	}
 	if !resume || err != nil {
-		res, err := s.newACPSession(ctx, client, info, meta.Dir)
+		res, err := s.newACPSession(ctx, client, info, meta.Dir, launch)
 		if err != nil {
 			s.fail(err)
 			return
@@ -351,16 +368,18 @@ func (s *Session) start(resume bool) {
 	}
 	sid := s.Meta().ACPSession
 	s.startMode(ctx, client, sid)
-	if meta.Model != "" {
+	// A built-in driver took the model and the effort with session/new.
+	if meta.Model != "" && !launch.OwnModel {
 		if err := client.SetModel(ctx, sid, meta.Model); err != nil {
 			s.publish(EventNotice, map[string]string{"message": "model not set: " + err.Error()})
 		}
 	}
-	if meta.Effort != "" {
-		if err := setEffort(ctx, client, sid, meta.Effort); err != nil {
+	if meta.Effort != "" && !launch.OwnModel {
+		if err := setEffort(ctx, client, sid, meta.Effort); err != nil && !launch.OwnEffort {
 			s.publish(EventNotice, map[string]string{"message": "effort not set: " + err.Error()})
 		}
 	}
+	s.startOptions(ctx, client, sid, launch)
 	models, current := client.Models(sid)
 	options := client.ConfigOptions(sid)
 	if options == nil {
@@ -370,6 +389,10 @@ func (s *Session) start(resume bool) {
 	if st := client.Modes(sid); st != nil {
 		rep.Modes = st.AvailableModes
 	}
+	for c := range info.AgentCapabilities.SessionCapabilities {
+		rep.Capabilities = append(rep.Capabilities, c)
+	}
+	sort.Strings(rep.Capabilities)
 	s.m.noteReported(meta, rep)
 	s.publish(EventReady, map[string]any{
 		"agent":           info.AgentInfo,
@@ -398,8 +421,13 @@ func (s *Session) start(resume bool) {
 }
 
 // newACPSession opens a session, signing in first if the agent asks.
-func (s *Session) newACPSession(ctx context.Context, c *acp.Client, info *acp.InitializeResponse, dir string) (*acp.NewSessionResponse, error) {
+func (s *Session) newACPSession(ctx context.Context, c *acp.Client, info *acp.InitializeResponse, dir string, l agentcfg.Launch) (*acp.NewSessionResponse, error) {
 	req := acp.NewSessionRequest{Cwd: dir, McpServers: s.m.mcpServers(s.Meta())}
+	var prompt string
+	req.AdditionalDirectories, prompt, req.Meta = sessionExtras(c, l)
+	if prompt != "" {
+		req.SystemPrompt = &acp.SystemPrompt{Mode: "append", Content: []acp.ContentBlock{acp.TextBlock(prompt)}}
+	}
 	res, err := c.NewSession(ctx, req)
 	if !acp.IsCode(err, acp.CodeAuthRequired) {
 		return res, err
