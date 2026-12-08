@@ -358,15 +358,17 @@ func TestAgentsPage(t *testing.T) {
 	}
 	for range 20 {
 		tt.Frame()
-		if tt.HasText("Through the quota pool") {
+		if tt.HasText("Set up Claude Code") && tt.HasText("Apply") {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !tt.HasText("Through the quota pool") || !tt.HasText("Direct to its own subscription") {
+	// The sheet offers the defaults' ways by their names (the editor
+	// behind it does too: Click takes the one on top).
+	if !tt.HasText("Set up Claude Code") || !tt.HasText("Apply") || !tt.HasText("Quota pool") || !tt.HasText("Direct sign-in") {
 		t.Fatalf("no setup sheet: %q", tt.Texts())
 	}
-	if err := tt.Click("Direct to its own subscription"); err != nil {
+	if err := tt.Click("Direct sign-in"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

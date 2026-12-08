@@ -33,6 +33,10 @@ var zhNativeRoute = map[string]string{
 	"Through the gateway, but only on your own {0} accounts: when one runs out the next takes over. No other vendor is used.":                    "经过网关，但只用你自己的 {0} 账号：一个用完就换下一个。不会用到别家厂商。",
 	"Skips the gateway: the agent's own sign-in, as if Paddock weren't there. No routing, no switching accounts, usage not counted per session.": "不经过网关：用智能体自己的登录，就像没有 Paddock 一样。不路由，不切换账号，也不按会话统计用量。",
 	"Through the gateway: routed to the pool's accounts and models, switching when one runs out.":                                                "经过网关：路由到额度池的账号和模型，一个用完就换下一个。",
+
+	"Quota pool · {0}":                       "额度池 · {0}",
+	"Pick the model it starts with.":         "选一个它启动时用的模型。",
+	"Add more accounts under Subscriptions.": "可在“订阅”中添加更多账号。",
 }
 
 func init() {

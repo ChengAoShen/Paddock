@@ -416,9 +416,8 @@ type setupSheet struct {
 	id     string
 	loaded bool
 	cur    *client.AgentSetup
-	mode   string
+	mode   string // wayPool, wayOnly (direct, switching its own accounts) or wayDirect
 	model  string
-	sw     bool // direct: switch between its own accounts
 	busy   bool
 	err    string
 	done   *client.AgentSetup
@@ -427,12 +426,13 @@ type setupSheet struct {
 
 func openSetup(st *state, id string) {
 	st.setup = id
-	st.sheet = setupSheet{id: id, mode: "pool", gen: st.sheet.gen + 1}
+	st.sheet = setupSheet{id: id, mode: wayPool, gen: st.sheet.gen + 1}
 }
 
-// setupDialog sets an agent up: through the quota pool (a model of it;
-// Paddock points the agent's own config at the gateway, backed up) or
-// direct to its own subscription.
+// setupDialog sets an agent up one of the three ways the defaults offer
+// (routeChoice): through the quota pool (a model of it; Paddock points the
+// agent's own config at the gateway, backed up), on its vendor's own
+// accounts only (Claude Code, Codex), or direct on its own sign-in.
 func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	k := nui.Tok(c)
 	s := &st.sheet
@@ -467,8 +467,10 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					if v.Mode != "" {
 						s.mode = v.Mode
 					}
+					if s.mode == wayDirect && v.Switch && v.Switchable {
+						s.mode = wayOnly
+					}
 					s.model = v.Model
-					s.sw = v.Switch
 				}
 			})
 		}
@@ -480,12 +482,16 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			name = pr.Name
 		}
 	}
+	vendor := nui.VendorName(id, name)
 	launch := id == "claude" || id == "codex"
 	apply := func() {
 		s.busy, s.err = true, ""
-		mode, model, sw := s.mode, "", s.sw
-		if mode == "pool" {
+		mode, model, sw := s.mode, "", s.mode == wayOnly
+		switch mode {
+		case wayPool:
 			model = s.model
+		case wayOnly:
+			mode = wayDirect // direct, switching between its own accounts
 		}
 		switchable := s.cur != nil && s.cur.Switchable
 		src := p.App.Backend().Source()
@@ -535,12 +541,12 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 				ui.Spinner(c).Size(16, 16)
 			case s.done != nil:
 				d := s.done
-				title := nui.T("Direct to its own subscription")
+				title := nui.T("Direct sign-in")
 				if d.Switch {
-					title = nui.T("Its own subscription, switching accounts when one runs out")
+					title = nui.T("{0} accounts only", vendor)
 				}
 				if d.Mode == "pool" {
-					title = nui.T("Through the quota pool · {0}", d.Model)
+					title = nui.T("Quota pool · {0}", d.Model)
 				}
 				ui.Text(c, title).FontWeight(600).TextColor(k.Text)
 				if len(d.Changes) > 0 {
@@ -554,24 +560,21 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					ui.Text(c, nui.T("Its own config needed no change.")).FontSize(nui.FSSm).TextColor(k.Text3)
 				}
 			default:
-				choice("pool", nui.T("Through the quota pool"), nui.T("Every plan in the pool, switching accounts when one runs out. Pick the model it starts with."))
-				if s.mode == "pool" {
+				choice(wayPool, nui.T("Quota pool"), wayLine(wayPool, vendor)+" "+nui.T("Pick the model it starts with."))
+				if s.mode == wayPool {
 					ui.Row(c).PaddingLeft(4).Children(func() {
 						nui.ModelPicker(c, &s.model, w.Models, "", 320)
 					})
 				}
-				choice("direct", nui.T("Direct to its own subscription"), nui.T("Its own sign-in, as if Paddock weren't there: no routing, no pooling."))
-				if s.mode == "direct" && s.cur != nil && s.cur.Switchable {
-					ui.Column(c).Gap(2).PaddingLeft(4).Children(func() {
-						nui.CheckBox(c, &s.sw, nui.T("When an account runs out, switch to my next {0} account", name))
-						nui.Faint(c, nui.T("Stays on {0}'s own models. Add more accounts under Subscriptions.", name))
-					})
+				if s.cur != nil && s.cur.Switchable {
+					choice(wayOnly, nui.T("{0} accounts only", vendor), wayLine(wayOnly, vendor)+" "+nui.T("Add more accounts under Subscriptions."))
 				}
+				choice(wayDirect, nui.T("Direct sign-in"), wayLine(wayDirect, vendor))
 				if cur := s.cur; cur != nil && !launch {
 					note := cur.Note
 					if cur.Wireable {
 						note = ""
-						if s.mode == "pool" {
+						if s.mode == wayPool {
 							note = nui.T("Paddock points its own config at the gateway and keeps a backup.")
 						} else if cur.Wired {
 							note = nui.T("Paddock puts its own config back as it was.")
@@ -596,7 +599,7 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
 			open = false
 		}
-		dis := s.busy || s.cur == nil || (s.mode == "pool" && s.model == "")
+		dis := s.busy || s.cur == nil || (s.mode == wayPool && s.model == "")
 		label := nui.T("Apply")
 		if s.busy && s.loaded {
 			label = "…"
