@@ -54,8 +54,9 @@ func TestSessionStartsWithSettings(t *testing.T) {
 		if got["model"] != `"fake-large"` || got["effort"] != `"low"` || got["fast"] != "true" {
 			t.Fatalf("%s: ready's options = %v", when, got)
 		}
-		// What this agent cannot take is said, once.
-		for _, s := range []string{"auto-compact", "max turns", "option nope"} {
+		// What this agent cannot take is said, once (not auto-compact:
+		// Paddock does that between turns).
+		for _, s := range []string{"max turns", "option nope"} {
 			if !strings.Contains(notice, s) {
 				t.Errorf("%s: no %q in the notice %q", when, s, notice)
 			}

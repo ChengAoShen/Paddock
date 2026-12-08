@@ -100,8 +100,13 @@ type Caps struct {
 	Compact string `json:"compact,omitempty"`
 	// CompactToggle: auto-compaction can be turned off and on.
 	CompactToggle bool `json:"compact_toggle,omitempty"`
-	MaxTurns      bool `json:"max_turns,omitempty"`
-	Budget        bool `json:"budget,omitempty"`
+	// CompactVia, with Compact "percent": the threshold is Paddock's, not
+	// the program's: Paddock runs this command (compact, compress...)
+	// between turns once the context is that full (NativeCompact false,
+	// and the program's sessions have listed such a command).
+	CompactVia string `json:"compact_via,omitempty"`
+	MaxTurns   bool   `json:"max_turns,omitempty"`
+	Budget     bool   `json:"budget,omitempty"`
 	// Dirs and Instructions: taken by the program itself; any other ACP
 	// agent takes them when it advertises additionalDirectories or
 	// systemPrompt.
@@ -113,6 +118,36 @@ type Caps struct {
 	// Efforts are the effort levels a program takes at launch only
 	// (Copilot's --effort), for a program that reports no effort option.
 	Efforts []string `json:"efforts,omitempty"`
+}
+
+// NativeCompact reports whether program has a mechanism of its own that
+// Apply sets for the auto-compact threshold (an environment variable or a
+// config key). For any other program Paddock watches the session's context
+// itself and runs the agent's compact command between turns (agentd's
+// autoCompact), so that a native one is never doubled.
+func NativeCompact(program string) bool {
+	switch program {
+	case "claude", "codex", "goose", "antigravity", "agy":
+		return true
+	}
+	return false
+}
+
+// compactNames are the commands that compact an agent's context, in the
+// order they are preferred.
+var compactNames = []string{"compact", "compress", "summarize"}
+
+// CompactCommand is the name (without the slash) of the command among
+// names that compacts the agent's context, or "".
+func CompactCommand(names []string) string {
+	for _, want := range compactNames {
+		for _, n := range names {
+			if strings.TrimPrefix(n, "/") == want {
+				return want
+			}
+		}
+	}
+	return ""
 }
 
 // Supports says which settings program takes through driver ("" its ACP
@@ -293,15 +328,9 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 			l.Args = append(l.Args, "--effort="+effort)
 			l.OwnEffort = true
 		}
-		if !c.IsZero() {
-			skip("auto-compact")
-		}
-		general(&l, s, dirs, skip)
+		general(&l, s, dirs, skip) // auto-compact: Paddock's, between turns
 	default:
-		if !c.IsZero() {
-			skip("auto-compact (set it in the program's own settings)")
-		}
-		general(&l, s, dirs, skip)
+		general(&l, s, dirs, skip) // so is this program's
 	}
 	for k, v := range s.Env {
 		l.Env[k] = v

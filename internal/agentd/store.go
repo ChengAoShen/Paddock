@@ -128,6 +128,9 @@ type Meta struct {
 	// filled when the session is read, like Queue.
 	QueuePaused bool `json:"queue_paused,omitempty"`
 	Steer       bool `json:"steer,omitempty"`
+	// AutoCompact is set while Paddock compacts the session's context
+	// itself between turns (filled when the session is read, like Queue).
+	AutoCompact *AutoCompact `json:"auto_compact,omitempty"`
 	// View is "terminal" while the session is in terminal mode (the
 	// agent's own interface runs in its "agent" terminal), else empty
 	// (conversation mode, over ACP).

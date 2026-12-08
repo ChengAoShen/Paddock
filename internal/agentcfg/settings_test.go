@@ -133,7 +133,7 @@ func TestApply(t *testing.T) {
 		{name: "copilot effort", program: "copilot", effort: "xhigh", s: Settings{Args: []string{"--x"}}, want: want{args: []string{"--effort=xhigh", "--x"}}},
 		{name: "another agent", program: "gemini", s: Settings{Compact: &Compact{At: .8}, MaxTurns: 2, Dirs: []string{"/data"}, Instructions: "Hi.", Env: map[string]string{"A": "b"}, Args: []string{"--y"}, Options: map[string]any{"o": "v"}},
 			want: want{env: map[string]string{"A": "b"}, args: []string{"--y"}, dirs: []string{"/data"}, prompt: "Hi.", options: map[string]any{"o": "v"},
-				skipped: []string{"auto-compact (set it in the program's own settings)", "max turns"}}},
+				skipped: []string{"max turns"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := Apply(tc.program, tc.driver, tc.model, tc.effort, tc.s)
@@ -203,6 +203,35 @@ func TestSupports(t *testing.T) {
 	for _, id := range []string{"goose", "antigravity", "copilot", "gemini"} {
 		if c := Supports(id, ""); !reflect.DeepEqual(c, Caps{}) {
 			t.Errorf("%s = %+v", id, c)
+		}
+	}
+}
+
+// A program with a mechanism of its own is not doubled by Paddock's;
+// the agent's compact command is found by one rule.
+func TestNativeCompactAndCommand(t *testing.T) {
+	for _, p := range []string{"claude", "codex", "goose", "antigravity", "agy"} {
+		if !NativeCompact(p) {
+			t.Errorf("%s has a native threshold", p)
+		}
+	}
+	for _, p := range []string{"copilot", "gemini", "qwen", "opencode", "kimi", "minimax", "qoder"} {
+		if NativeCompact(p) {
+			t.Errorf("%s has none", p)
+		}
+	}
+	for _, tc := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"review", "/compact"}, "compact"},
+		{[]string{"summarize", "compress"}, "compress"},
+		{[]string{"summarize"}, "summarize"},
+		{[]string{"review", "help"}, ""},
+		{nil, ""},
+	} {
+		if got := CompactCommand(tc.names); got != tc.want {
+			t.Errorf("CompactCommand(%v) = %q, want %q", tc.names, got, tc.want)
 		}
 	}
 }

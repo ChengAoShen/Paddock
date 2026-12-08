@@ -173,8 +173,12 @@ type Reported struct {
 	// Capabilities are the session capabilities it advertised
 	// (additionalDirectories, systemPrompt…): what of the working settings
 	// it takes through session/new.
-	Capabilities []string  `json:"capabilities,omitempty"`
-	Time         time.Time `json:"time"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Compact is the name of the command its sessions listed that
+	// compacts the context (compact, compress, summarize), kept for the
+	// defaults editor: Paddock-side auto-compact is offered by it.
+	Compact string    `json:"compact,omitempty"`
+	Time    time.Time `json:"time"`
 }
 
 var reportedMu sync.Mutex
@@ -229,7 +233,34 @@ func (m *Manager) noteReported(meta Meta, r Reported) {
 		return
 	}
 	r.Time = time.Now().UTC()
+	r.Compact = old.Compact
 	all[key] = r
+	m.writeReported(all)
+}
+
+// noteCompact keeps the compact command a session's agent listed (""
+// leaves what is kept: a session that lists no commands yet says nothing).
+func (m *Manager) noteCompact(meta Meta, name string) {
+	if name == "" {
+		return
+	}
+	reportedMu.Lock()
+	defer reportedMu.Unlock()
+	all := m.loadReported()
+	key := reportedKey(meta.Agent, meta.Driver)
+	r := all[key]
+	if r.Compact == name {
+		return
+	}
+	r.Compact = name
+	if r.Time.IsZero() {
+		r.Time = time.Now().UTC()
+	}
+	all[key] = r
+	m.writeReported(all)
+}
+
+func (m *Manager) writeReported(all map[string]Reported) {
 	out, err := json.MarshalIndent(all, "", "  ")
 	if err != nil {
 		return

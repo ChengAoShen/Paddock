@@ -18,6 +18,9 @@
 //	draw     show an image in a message and one in a tool call's result
 //	outside  try to write outside the session directory and report the error
 //	wait     ask permission and block until the turn is cancelled
+//	usage N SIZE  report the context use (usage_update) and end the turn
+//	/compact (or /compress, /summarize) compact: say "compacted" and
+//	         report the use as 10 (CompactStuckEnv: unchanged)
 //	launch   report the session/new params, the config options set, the
 //	         process arguments and the named environment variables
 //	anything else: echo the prompt (and any image's mime type)
@@ -75,6 +78,7 @@ type agent struct {
 	config  map[string]map[string]any // session -> option id -> value
 	setLog  []string                  // "id=value" of every set_config_option
 	newReq  map[string]string         // session -> its session/new (or load) params
+	used    map[string][2]int64       // session -> the context use last reported (used, size)
 }
 
 // OptionsEnv, when set, lists the config options the fake agent reports
@@ -82,6 +86,14 @@ type agent struct {
 // "fast" (a boolean) and "collab" (Codex's collaboration_mode: default,
 // plan).
 const OptionsEnv = "PADDOCK_FAKE_ACP_OPTIONS"
+
+// CommandsEnv lists the slash commands the fake agent advertises after a
+// session opens (comma-separated: compact, review).
+const CommandsEnv = "PADDOCK_FAKE_ACP_COMMANDS"
+
+// CompactStuckEnv, when "1", makes the fake agent's compaction free
+// nothing: the context use it reports stays as it was.
+const CompactStuckEnv = "PADDOCK_FAKE_ACP_COMPACT_STUCK"
 
 // CapsEnv lists the session capabilities the fake agent advertises
 // (comma-separated: additionalDirectories, systemPrompt).
@@ -124,7 +136,7 @@ func (a *agent) options(sid string) []any {
 // Main runs the fake agent on stdin/stdout until stdin closes.
 func Main() {
 	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}, running: map[string]bool{},
-		config: map[string]map[string]any{}, newReq: map[string]string{}}
+		config: map[string]map[string]any{}, newReq: map[string]string{}, used: map[string][2]int64{}}
 	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
 	<-a.conn.Done()
 }
@@ -208,6 +220,13 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		a.mcp[id] = req.McpServers
 		a.newReq[id] = string(params)
 		a.mu.Unlock()
+		if cmds := os.Getenv(CommandsEnv); cmds != "" {
+			var list []any
+			for _, c := range strings.Split(cmds, ",") {
+				list = append(list, map[string]any{"name": c, "description": "fake " + c})
+			}
+			go a.update(id, map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": list})
+		}
 		if method == "session/load" {
 			a.update(id, map[string]any{"sessionUpdate": "user_message_chunk", "content": acp.TextBlock("earlier prompt")})
 		}
@@ -273,6 +292,13 @@ func (a *agent) update(sid string, u map[string]any) {
 	_ = a.conn.Notify("session/update", map[string]any{"sessionId": sid, "update": u})
 }
 
+func (a *agent) reportUse(sid string, used, size int64) {
+	a.mu.Lock()
+	a.used[sid] = [2]int64{used, size}
+	a.mu.Unlock()
+	a.update(sid, map[string]any{"sessionUpdate": "usage_update", "used": used, "size": size})
+}
+
 func (a *agent) say(sid, text string) {
 	a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": acp.TextBlock(text)})
 }
@@ -323,6 +349,20 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		// Claude Code's words (the conversation began on another account).
 		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: "Internal error",
 			Data: json.RawMessage(`"This session belongs to another account, so nothing was sent. Send a message to choose which account to use."`)}
+	case "usage":
+		var used, size int64
+		_, _ = fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(text, "usage")), "%d %d", &used, &size)
+		a.reportUse(sid, used, size)
+		return done()
+	case "/compact", "/compress", "/summarize":
+		a.say(sid, "compacted")
+		if os.Getenv(CompactStuckEnv) != "1" {
+			a.mu.Lock()
+			size := a.used[sid][1]
+			a.mu.Unlock()
+			a.reportUse(sid, 10, size)
+		}
+		return done()
 	case "work":
 		a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": acp.TextBlock("thinking...")})
 		a.say(sid, "Hello ")

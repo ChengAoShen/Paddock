@@ -128,6 +128,15 @@ type Session struct {
 	// (signin.go); adopt: when the user lets it go on, the next turn that
 	// goes through makes the current sign-in the session's.
 	signInHold, adopt bool
+	// Paddock's own auto-compaction (autocompact.go): the context use the
+	// agent last reported, the command it lists to compact, a turn that
+	// ended and was not yet looked at, a compaction running, and the use
+	// at which one freed nothing.
+	ctxUsed, ctxSize int64
+	compactCmd       string
+	compactCheck     bool
+	compacting       bool
+	compactStuck     int64
 
 	notes      []string                // deny reasons for the next turn
 	wantMode   string                  // the agent mode Paddock last set (its echo is not the agent's own switch)
@@ -157,6 +166,7 @@ func (s *Session) Meta() Meta {
 	meta.Queue = s.queuedLocked()
 	meta.QueuePaused = (s.paused || s.signInHold) && len(s.queue) > 0
 	meta.Steer = s.steer
+	meta.AutoCompact = s.autoCompactLocked()
 	return meta
 }
 
@@ -586,7 +596,7 @@ func (s *Session) deliver(p PromptRecord, how string) error {
 // steered and no turn starts for it. false: nothing was sent.
 func (s *Session) steerInto(p PromptRecord) (bool, error) {
 	s.mu.Lock()
-	ok := s.steer && s.running && !s.stopped
+	ok := s.steer && s.running && !s.compacting && !s.stopped
 	c, sid := s.client, s.meta.ACPSession
 	s.mu.Unlock()
 	if !ok {
@@ -743,6 +753,7 @@ func (s *Session) loop() {
 			return
 		}
 		for {
+			s.autoCompact() // between turns, before the next prompt
 			p, ok := s.next()
 			if !ok {
 				break
@@ -833,6 +844,11 @@ func (s *Session) turn(p PromptRecord) {
 	s.save()
 	if !stopped {
 		s.flushNotes()
+		if err == nil && res.StopReason == acp.StopEndTurn {
+			s.mu.Lock()
+			s.compactCheck = true // autoCompact looks at the context now
+			s.mu.Unlock()
+		}
 	}
 }
 
@@ -945,6 +961,14 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 		}
 	case acp.UpdateAgentMessage:
 		s.keepImage(n.Update.Content)
+	case acp.UpdateUsage:
+		if u := n.Update.Usage; u != nil {
+			s.mu.Lock()
+			s.ctxUsed, s.ctxSize = u.Used, u.Size
+			s.mu.Unlock()
+		}
+	case acp.UpdateCommands:
+		s.noteCommands(n.Update.Commands)
 	}
 	s.publish(EventUpdate, n)
 	if n.Update.Kind == acp.UpdateCurrentMode && n.Update.ModeID != "" {
@@ -1132,6 +1156,7 @@ func (s *Session) wait(ctx context.Context, a *Approval) (verdict, error) {
 		s.pending--
 		left, stopped, running := s.pending, s.stopped, s.running
 		s.mu.Unlock()
+		defer s.poke() // a compaction the question held back runs now
 		if left == 0 && !stopped {
 			// A request withdrawn by a cancel can end after its turn has:
 			// the session is idle then, not running.

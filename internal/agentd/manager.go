@@ -165,6 +165,11 @@ func (m *Manager) Agents() []Agent {
 			list[i].Reported = &r
 		}
 		list[i].Tunable = agentcfg.Supports(list[i].ID, v.Driver)
+		// A program with no threshold of its own, whose sessions listed a
+		// compact command: Paddock runs it between turns (autoCompact).
+		if t := &list[i].Tunable; t.Compact == "" && !agentcfg.NativeCompact(list[i].ID) && list[i].Reported != nil && list[i].Reported.Compact != "" {
+			t.Compact, t.CompactToggle, t.CompactVia = "percent", true, list[i].Reported.Compact
+		}
 	}
 	return list
 }
