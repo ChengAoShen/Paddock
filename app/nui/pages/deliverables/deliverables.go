@@ -22,7 +22,6 @@ func init() {
 
 var (
 	taskFilter = "all"
-	grid       ui.GridState
 )
 
 // kindIcon is a kind's icon on its card (session.tsx kindIcon).
@@ -123,16 +122,10 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	for _, t := range w.Tasks {
 		titles[t.ID] = t.Title
 	}
-	grid.Key = func(i int) any {
-		if i < len(items) {
-			return items[i].ID
-		}
-		return i
-	}
 	card := func(i int) {
 		d := items[i]
 		on := sel != nil && sel.ID == d.ID
-		b := nui.Frost(c, ui.ButtonBase(c).Grow(1).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(d.Title)
+		b := nui.Frost(c, ui.ButtonBase(c).Grow(1).Height(206).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(d.Title)
 		b.Column()
 		if on {
 			b.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
@@ -181,7 +174,16 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 		})
 		return
 	}
-	ui.GridView(c, &grid, len(items), 210, 206, card).Gap(12).Grow(1).MinHeight(0).Padding(2, 2, 24, 2)
+	// A grid whose columns share the width alike, so no row's cards differ
+	// from another's by a pixel (GridView shares a row's width by its own
+	// count).
+	nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+		nui.CardGrid(c, 210, 0, 12).Padding(2, 2, 24, 2).Children(func() {
+			for i := range items {
+				card(i)
+			}
+		})
+	})
 }
 
 func itoa(n int) string {
