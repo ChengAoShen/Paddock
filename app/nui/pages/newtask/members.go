@@ -32,8 +32,10 @@ func narrow(c *ui.Context, p *nui.Page) bool {
 
 // memberRow edits one agent: its role (role builds the cell; nil leaves
 // the column out, as in a stage), its program, model, mode, effort and
-// device; remove (nil: none) takes it away.
-func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member, first bool, role func(), remove func()) {
+// device; remove (nil: none) takes it away. inset indents it under a
+// stage's head; a row with neither role nor remove nor inset (the sheet
+// that adds an agent) fills its width.
+func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member, first bool, role func(), remove func(), inset bool) {
 	k := nui.Tok(c)
 	progs := installed(w)
 	var progOpts []nui.Option
@@ -66,7 +68,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 		return nui.ModelPicker(c, &m.Model, client.RunnableModels(w, m.Program), "", width)
 	}
 	extras := func() {
-		ui.Row(c).Gap(4).MinWidth(0).Children(func() {
+		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 			if modes, ok := agentModes[m.Program]; ok {
 				opts := []nui.Option{{Value: "", Label: nui.T("Default mode")}}
 				for _, o := range modes {
@@ -97,8 +99,11 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 		}
 	}
 	box := ui.Column(c).Gap(6).Padding(8, 0)
-	if role == nil {
+	alone := role == nil && remove == nil && !inset
+	if inset {
 		box.Padding(4, 0, 4, 26)
+	} else if role == nil {
+		box.Padding(4, 0)
 	} else if !first {
 		box.BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline)
 	}
@@ -121,14 +126,19 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 	if role == nil {
 		tracks = tracks[1:]
 	}
+	if alone {
+		tracks = tracks[:len(tracks)-1]
+	}
 	box.Children(func() {
 		ui.Grid(c).ColumnTracks(tracks...).GapX(8).GapY(6).AlignItems(ui.Center).Children(func() {
 			if role != nil {
 				ui.Row(c).Justify(ui.Start).Children(role)
 			}
 			program()
-			ui.Row(c).Children(func() { model(200) })
-			removeBtn()
+			ui.Row(c).Children(func() { model(200).Grow(1).MaxWidth(1e5) })
+			if !alone {
+				removeBtn()
+			}
 			if role != nil {
 				ui.Box(c)
 			}
@@ -189,7 +199,7 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 				remove = func() { f.members = append(f.members[:i:i], f.members[i+1:]...) }
 			}
 			ui.Column(c.Key(fmt.Sprint("m", i))).Children(func() {
-				memberRow(c, p, w, m, i == 0, role, remove)
+				memberRow(c, p, w, m, i == 0, role, remove, false)
 			})
 		}
 	})
@@ -253,7 +263,7 @@ func stagesView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 					remove = func() { s.Members = append(s.Members[:j:j], s.Members[j+1:]...) }
 				}
 				ui.Column(c.Key(fmt.Sprint("m", j))).Children(func() {
-					memberRow(c, p, w, &s.Members[j], j == 0, nil, remove)
+					memberRow(c, p, w, &s.Members[j], j == 0, nil, remove, true)
 				})
 			}
 			ui.Row(c).Children(func() {

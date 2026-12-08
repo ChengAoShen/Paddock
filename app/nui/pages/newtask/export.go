@@ -13,7 +13,7 @@ import (
 // MemberRow edits one agent: its program (the installed ones, with their
 // marks), model, mode, effort and device.
 func MemberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member) {
-	memberRow(c, p, w, m, true, nil, nil)
+	memberRow(c, p, w, m, true, nil, nil, false)
 }
 
 // DefaultMember is a worker of program as its defaults have it; with none
