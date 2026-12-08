@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"paddock/internal/agentd"
 	"paddock/internal/store"
@@ -44,6 +46,10 @@ type Runtime interface {
 	Dir(session string) string
 	Cancel(ctx context.Context, session string)
 	Stop(ctx context.Context, session string)
+	// Asks are the approval items the run's agents wait on a person for:
+	// the sessions', and any other session's of team (workers a lead
+	// delegated to). Limit items are not among them.
+	Asks(team string, sessions []string) []Ask
 	// Tag marks the team with the run (team settings "workflow"), for the
 	// board; lead, when set, becomes the team's lead (the newest node of a
 	// chain, so its reports go to the person).
@@ -95,6 +101,18 @@ type Tag struct {
 	Trigger   string `json:"trigger,omitempty"`
 	Iteration int    `json:"iteration,omitempty"`
 	Status    string `json:"status,omitempty"`
+}
+
+// Ask is an item in the approval queue an agent of a run waits on: a
+// permission (an edit, a command), a mode request or a question. A run
+// started with nobody there stays on it until someone answers.
+type Ask struct {
+	ID      string    `json:"id"`
+	Session string    `json:"session"`
+	Type    string    `json:"type"`           // permission | mode | question
+	Kind    string    `json:"kind,omitempty"` // edit, execute, fetch…
+	Title   string    `json:"title,omitempty"`
+	Created time.Time `json:"created"`
 }
 
 // ErrSessionEnded: the session stopped before the awaited turn ended.
@@ -342,6 +360,18 @@ func (r *HubRuntime) Stop(ctx context.Context, session string) {
 	if meta, err := r.M.Session(session); err == nil && !ended(meta.Status) {
 		_ = r.M.Stop(ctx, session)
 	}
+}
+
+func (r *HubRuntime) Asks(teamID string, sessions []string) []Ask {
+	var out []Ask
+	for _, a := range r.M.Approvals() {
+		if a.Type == agentd.ApprovalWorkflowLimit || !(teamID != "" && a.Team == teamID || slices.Contains(sessions, a.Session)) {
+			continue
+		}
+		out = append(out, Ask{ID: a.ID, Session: a.Session, Type: a.Type, Kind: firstNonEmpty(a.Kind, a.ToolCall.Kind),
+			Title: firstNonEmpty(a.Title, a.ToolCall.Title), Created: a.Created})
+	}
+	return out
 }
 
 func (r *HubRuntime) Tag(teamID string, tag Tag, lead string) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -110,6 +111,7 @@ type fakeRT struct {
 	stopped  map[string]bool
 	tags     map[string]Tag
 	modes    map[string]string // session -> the permission mode it started in
+	asks     []Ask             // the approval queue (Asks)
 	trees    int
 	behave   func(session, prompt string) string
 	turnCost float64
@@ -227,6 +229,24 @@ func (f *fakeRT) Stop(ctx context.Context, session string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopped[session] = true
+}
+
+func (f *fakeRT) Asks(team string, sessions []string) []Ask {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []Ask
+	for _, a := range f.asks {
+		if team != "" && f.team[a.Session] == team || slices.Contains(sessions, a.Session) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (f *fakeRT) setAsks(a ...Ask) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asks = a
 }
 
 func (f *fakeRT) Tag(team string, tag Tag, lead string) {

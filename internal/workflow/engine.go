@@ -60,6 +60,11 @@ type Run struct {
 	Cost      float64  `json:"cost"`
 	Elapsed   Duration `json:"elapsed"` // running time, without pauses
 	Approval  string   `json:"approval,omitempty"`
+	// Asking are the approval items the run's agents wait on a person for
+	// (an edit or command their permission mode does not allow by
+	// itself): a run that is running but asking goes no further until
+	// someone answers them in the approval queue. Filled in when read.
+	Asking []Ask `json:"asking,omitempty"`
 	// Interrupted: a turn of the run was cancelled (a duration limit, a
 	// pause "now"); team runs tell their lead to continue on resume.
 	Interrupted bool `json:"interrupted,omitempty"`
@@ -517,10 +522,24 @@ func (e *Engine) Run(id string) (*Run, error) {
 	if c := e.runs[id]; c != nil {
 		r := c.run.clone()
 		e.mu.Unlock()
+		e.asking(r)
 		return r, nil
 	}
 	e.mu.Unlock()
-	return e.db.run(id)
+	r, err := e.db.run(id)
+	if err == nil {
+		e.asking(r)
+	}
+	return r, err
+}
+
+// asking fills in what the agents of a run that is not over wait on.
+func (e *Engine) asking(r *Run) {
+	r.Asking = nil
+	if r.finished() || e.rt == nil {
+		return
+	}
+	r.Asking = e.rt.Asks(r.Team, r.sessions())
 }
 
 // Runs is the run history, newest first.
@@ -536,6 +555,9 @@ func (e *Engine) Runs(f RunFilter) ([]*Run, error) {
 		}
 	}
 	e.mu.Unlock()
+	for _, r := range list {
+		e.asking(r)
+	}
 	return list, nil
 }
 

@@ -1,6 +1,9 @@
 package workflow
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -60,4 +63,75 @@ func TestRunModeReachesEveryNode(t *testing.T) {
 	if _, err := e.Start(StartRequest{Dir: t.TempDir(), Goal: "g", Definition: &Definition{Kind: KindSingle, Mode: "whatever"}}); err == nil {
 		t.Fatal("an unknown mode should be refused")
 	}
+}
+
+// A run whose agent waits on a person says so: the run, the run list, the
+// board and the HTTP API carry the approval items of its sessions and of
+// its team (workers), not other runs'; a run that is over asks nothing.
+func TestRunShowsWhatItsAgentsAsk(t *testing.T) {
+	rt := newFakeRT()
+	rt.hold = make(chan struct{})
+	e := openTest(t, rt, nil)
+	defer e.Close()
+	r, err := e.Start(StartRequest{Workflow: KindLoop, Dir: t.TempDir(), Goal: "g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "first iteration", 2*time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
+	r = runStatus(t, e, r.ID)
+	if len(r.Asking) != 0 {
+		t.Fatalf("asking %+v before anything asked", r.Asking)
+	}
+	sess := r.Steps[0].Session
+	rt.mu.Lock()
+	rt.team["worker"] = r.Team
+	rt.team["other"] = "t-other"
+	rt.mu.Unlock()
+	rt.setAsks(Ask{ID: "a1", Session: sess, Type: "permission", Kind: "edit", Title: "Edit files"},
+		Ask{ID: "a2", Session: "worker", Type: "permission", Kind: "execute", Title: "go test ./..."},
+		Ask{ID: "a3", Session: "other", Type: "permission", Kind: "edit", Title: "not this run's"})
+	ids := func(as []Ask) string {
+		var s []string
+		for _, a := range as {
+			s = append(s, a.ID)
+		}
+		return strings.Join(s, ",")
+	}
+	if got := ids(runStatus(t, e, r.ID).Asking); got != "a1,a2" {
+		t.Fatalf("run asking %q", got)
+	}
+	runs, _ := e.Runs(RunFilter{})
+	if got := ids(runs[0].Asking); got != "a1,a2" {
+		t.Fatalf("runs asking %q", got)
+	}
+	b, _ := e.Board()
+	if got := ids(b.Runs[0].Asking); got != "a1,a2" {
+		t.Fatalf("board asking %q", got)
+	}
+	srv := httptest.NewServer(routes(e))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/v1/workflows/runs/" + r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Asking []Ask `json:"asking"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&wire)
+	resp.Body.Close()
+	if got := ids(wire.Asking); got != "a1,a2" {
+		t.Fatalf("API asking %q", got)
+	}
+	if _, err := e.Stop(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if a := runStatus(t, e, r.ID).Asking; len(a) != 0 {
+		t.Fatalf("a stopped run asks %+v", a)
+	}
+}
+
+func routes(e *Engine) http.Handler {
+	mux := http.NewServeMux()
+	e.Routes(mux)
+	return mux
 }
