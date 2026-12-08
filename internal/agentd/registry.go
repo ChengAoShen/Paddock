@@ -52,6 +52,10 @@ type Agent struct {
 	// (through the driver its defaults name), and in which unit: what the
 	// defaults editor offers. Filled in by Manager.Agents.
 	Tunable agentcfg.Caps `json:"tunable,omitzero"`
+	// UserDefaultMode is the permission mode the person's own Claude Code
+	// defaults to (settings.json permissions.defaultMode) when it is not the
+	// plain default: Paddock sessions do not inherit it, the app offers it.
+	UserDefaultMode string `json:"user_default_mode,omitempty"`
 	// TUI is the agent's own terminal interface, for terminal mode.
 	TUI *TUI `json:"tui,omitempty"`
 	// Modes maps Paddock's permission modes (ask, edit, plan, bypass) to

@@ -1,6 +1,9 @@
 package agentd
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -163,3 +166,30 @@ func (s *Session) refused(p PromptRecord, err error) {
 
 // refusal: err is Claude Code refusing the turn for the sign-in.
 func refusal(err error) bool { return err != nil && acp.ErrorKind(err) == acp.ErrorKindAccount }
+
+// userClaudeDefaultMode reads the one key permissions.defaultMode of the
+// person's own Claude Code settings ("" when unset or "default"). Nothing
+// else of the file is read into memory.
+func userClaudeDefaultMode() string {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".claude")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		return ""
+	}
+	var v struct {
+		Permissions struct {
+			DefaultMode string `json:"defaultMode"`
+		} `json:"permissions"`
+	}
+	if json.Unmarshal(b, &v) != nil || v.Permissions.DefaultMode == "default" {
+		return ""
+	}
+	return v.Permissions.DefaultMode
+}
