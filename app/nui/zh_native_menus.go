@@ -10,7 +10,7 @@ func init() {
 		"The lead compares and merges":                      "主控比较并合并",
 		"Summarize to free up context":                      "总结以腾出上下文",
 		"Codex keeps working toward it":                     "Codex 持续朝它推进",
-		"The agent's own TUI":                               "Agent 自带界面",
+		"Agent's terminal":                                  "Agent 终端",
 		"Give each line of work to the agent that suits it": "把每条线交给合适的 Agent",
 		"Asks before each command and edit":                 "每个命令和编辑前都询问",
 		"Edits go ahead; commands still ask":                "编辑直接通过，命令仍询问",

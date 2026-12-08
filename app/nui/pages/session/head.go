@@ -515,7 +515,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			nui.MenuGroup(m, "terminal", nui.T("Terminal"), false)
 		}
 		if hasTerm && !p.Phone {
-			if item(nui.T("The agent's own TUI"), "cpu", "").Tooltip(nui.T("Open the agent's own TUI in the terminal")).Chosen() {
+			if item(nui.T("Agent's terminal"), "cpu", "").Tooltip(nui.T("Open the agent's own TUI in the terminal")).Chosen() {
 				was := "conversation"
 				if a.View == client.ViewTerminal {
 					was = "terminal"
