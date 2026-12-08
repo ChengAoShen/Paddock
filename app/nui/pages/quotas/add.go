@@ -63,7 +63,13 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 			addBody(c, p, si, pa, live)
 		})
 	}, func() {
-		if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
+		// Nothing to finish until a provider is chosen.
+		none := addForm.vendor == "" && (si != nil || pa != nil)
+		label := nui.T("Done")
+		if none {
+			label = nui.T("Choose a provider")
+		}
+		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(none).Clicked() {
 			open = false
 		}
 	})

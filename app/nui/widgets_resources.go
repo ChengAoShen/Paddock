@@ -38,10 +38,14 @@ func CardGrid(c *ui.Context, minW float32, maxCols int, gap float32) ui.Element 
 	return g.Columns(n)
 }
 
+// phoneSheetW is the widest window SheetDialog is a sheet from the bottom in.
+const phoneSheetW = 500
+
 // SheetDialog is a dialog over the window (treeops.tsx's Modal, .nm-modal):
 // a glass sheet with its title and a close button, its body, and a row of
 // buttons at its foot (foot may be nil). It shows while *open; Escape or
-// a click outside closes it.
+// a click outside closes it. At a phone's width it is a sheet from the
+// bottom.
 func SheetDialog(c *ui.Context, open *bool, title string, width float32, body func(), foot func()) ui.Element {
 	k := Tok(c)
 	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
@@ -53,6 +57,12 @@ func SheetDialog(c *ui.Context, open *bool, title string, width float32, body fu
 		}
 		panel.Width(w).MaxHeight(wh-80).Radius(RPanel).Clip().Background(k.FrostBG.Over(k.SheetBG)).
 			Border(1, k.FrostBorder).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, .25)).Label(title)
+		if ww <= phoneSheetW {
+			// A phone's width: a sheet from the bottom, as the phone's other
+			// panels are, not a dialog in the middle.
+			backdrop.Justify(ui.End).AlignItems(ui.Stretch)
+			panel.Width(ww).MaxHeight(wh*.88).Radius(18, 18, 0, 0)
+		}
 		ui.Row(c).Padding(14, 14, 6, 20).Gap(8).Children(func() {
 			ui.Text(c, title).FontSize(FSH2).Bold().TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
 			if IconBtn(c, "xmark", T("Close"), 12).Clicked() {

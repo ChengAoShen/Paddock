@@ -40,6 +40,7 @@ var zhNative = map[string]string{
 	"Add subscription":                       "添加订阅",
 	"Import conversations from other agents": "导入其他 Agent 的对话",
 	"Choose a vendor":                        "选择服务商",
+	"Choose a provider":                      "选择服务商",
 	"API key":                                "API Key",
 	"Get a key: {0}":                         "获取 Key：{0}",
 	"Add to the pool":                        "加入额度池",
