@@ -487,6 +487,9 @@ type Program struct {
 	// what it offered when a session of it last ran (nil until one has).
 	Tunable  AgentCaps      `json:"tunable,omitzero"`
 	Reported *AgentReported `json:"reported,omitempty"`
+	// UserDefaultMode is the mode the person's own Claude Code defaults to
+	// when it is not the plain one (offered, never inherited).
+	UserDefaultMode string `json:"user_default_mode,omitempty"`
 }
 
 // Device is a machine of the workspace.

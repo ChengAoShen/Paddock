@@ -1245,6 +1245,11 @@ func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
 	}
 	want := meta.Mode
 	pm := meta.PermissionMode
+	if pm == "" && want == "" {
+		// Paddock decides: the agent's own default (Claude Code's
+		// permissions.defaultMode) never becomes the session's mode.
+		pm = ModeAsk
+	}
 	if pm != "" {
 		want = agentModeFor(s.agent, pm, avail)
 	} else if want != "" {
@@ -1254,9 +1259,14 @@ func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
 		s.mu.Lock()
 		s.wantMode = want
 		s.mu.Unlock()
-		if err := c.SetMode(ctx, sid, want); err != nil {
-			s.publish(EventNotice, map[string]string{"message": "mode not set: " + err.Error()})
+		err := c.SetMode(ctx, sid, want)
+		if err != nil {
+			err = c.SetMode(ctx, sid, want) // once more
+		}
+		if err != nil {
+			s.publish(EventNotice, map[string]string{"message": "The agent is in " + cur + ", not the " + want + " Paddock chose: " + err.Error()})
 			want = cur
+			pm = unifiedFor(s.agent, cur, avail) // what is in force
 		}
 	} else if want == "" {
 		want = cur

@@ -73,11 +73,14 @@ type Manager struct {
 	installs installs // one-click installs of agents (install.go)
 	log      *slog.Logger
 
-	ext    atomic.Pointer[Extension]
-	nodesR atomic.Pointer[NodeRouter]
-	rules  atomic.Pointer[RuleStore]
-	guard  *Guard
-	fd     feed
+	ext atomic.Pointer[Extension]
+	// promptHook may rewrite the text of a prompt before it is delivered
+	// (the Hub adds its pending notes to the secretary's next message).
+	promptHook atomic.Pointer[func(id, text string) string]
+	nodesR     atomic.Pointer[NodeRouter]
+	rules      atomic.Pointer[RuleStore]
+	guard      *Guard
+	fd         feed
 
 	signIns signInCache // who Claude Code's default home is signed in as
 
@@ -165,6 +168,9 @@ func (m *Manager) Agents() []Agent {
 			list[i].Reported = &r
 		}
 		list[i].Tunable = agentcfg.Supports(list[i].ID, v.Driver)
+		if claudeCode(list[i]) {
+			list[i].UserDefaultMode = userClaudeDefaultMode()
+		}
 		// A program with no threshold of its own, whose sessions listed a
 		// compact command: Paddock runs it between turns (autoCompact).
 		if t := &list[i].Tunable; t.Compact == "" && !agentcfg.NativeCompact(list[i].ID) && list[i].Reported != nil && list[i].Reported.Compact != "" {
@@ -477,6 +483,9 @@ func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) erro
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
+	}
+	if hp := m.promptHook.Load(); hp != nil {
+		req.Text = (*hp)(id, req.Text)
 	}
 	rec := PromptRecord{Text: req.Text, Files: req.Files}
 	for _, u := range req.Uploads {
@@ -872,3 +881,7 @@ func saveUpload(dir string, u FileUpload) (string, error) {
 		return rel, err
 	}
 }
+
+// SetPromptHook sets a function that may rewrite the text of a prompt to a
+// local session just before it is delivered.
+func (m *Manager) SetPromptHook(f func(id, text string) string) { m.promptHook.Store(&f) }

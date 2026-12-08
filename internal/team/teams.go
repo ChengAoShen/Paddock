@@ -369,10 +369,15 @@ func (h *Hub) agentList() string {
 	return strings.Join(ids, ", ")
 }
 
+// busToolNames says once how the bus tools are named: through the quota
+// pool Claude Code defers MCP tools behind its tool search, and an agent
+// told only a bare name calls it and fails.
+const busToolNames = "The tools are on the `paddock` MCP server: in Claude Code they are named `mcp__paddock__<tool>` (load them with tool search if they are not listed yet); other agents show them as `paddock` tools."
+
 func (h *Hub) leadPrompt(lead store.Session, req CreateTeamRequest) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are %q, the lead of a Paddock agent team. Your teammates are AI coding agents, possibly from other vendors, each working in its own git worktree.\n", lead.Name)
-	b.WriteString("Use the `paddock` MCP tools:\n")
+	b.WriteString(busToolNames + " Use them:\n")
 	b.WriteString("- delegate(task, agent?, model?, name?, role?) hands a well-described sub-task to a new teammate (it starts in a worktree branched from your current files);\n")
 	b.WriteString("- send_message / read_inbox / wait_for_message to coordinate (\"you\" is the person supervising);\n")
 	b.WriteString("- list_teammates to see who is doing what; present to show finished files to the person.\n")
@@ -406,7 +411,7 @@ func (h *Hub) versionsLeadPrompt(lead store.Session, vs []store.Session) string 
 		}
 		fmt.Fprintf(&b, "): branch %s, worktree %s\n", v.Branch, v.Worktree)
 	}
-	b.WriteString("Wait for their reports with the `paddock` wait_for_message tool (they report when done). Then compare the versions (e.g. `git diff HEAD...<branch>` and by reading their worktrees), pick the best one (or combine the best parts), merge it into your branch, and finish with report(status=\"done\", summary) explaining your choice. Do not do the task yourself before the versions arrive.")
+	b.WriteString(busToolNames + " Wait for their reports with wait_for_message (they report when done). Then compare the versions (e.g. `git diff HEAD...<branch>` and by reading their worktrees), pick the best one (or combine the best parts), merge it into your branch, and finish with report(status=\"done\", summary) explaining your choice. Do not do the task yourself before the versions arrive.")
 	return b.String()
 }
 
@@ -420,7 +425,7 @@ func workerPrompt(me, lead store.Session, task string) string {
 	if me.Branch != "" {
 		fmt.Fprintf(&b, " You work in your own git worktree on branch %s.", me.Branch)
 	}
-	b.WriteString(" Use the `paddock` MCP tools to coordinate: list_teammates, send_message (to a teammate's name, or \"you\" for the person supervising), read_inbox / wait_for_message.")
+	b.WriteString(" " + busToolNames + " Use them to coordinate: list_teammates, send_message (to a teammate's name, or \"you\" for the person supervising), read_inbox / wait_for_message.")
 	b.WriteString(" When you finish, commit your work on your branch if you can and call report(status=\"done\", summary=...) — that is how the lead learns you are done. If you are stuck, report(status=\"blocked\", ...).\n\n## Task\n\n")
 	b.WriteString(task)
 	return b.String()

@@ -302,6 +302,46 @@ func printQR(w io.Writer, text string) {
 	io.WriteString(w, b.String())
 }
 
+// devicesTable lists the paired devices, with who paired each one: the
+// name of the device whose offer it used, "-" when it was paired at this
+// computer.
+func devicesTable(list []pairing.PairedDevice) string {
+	names := map[string]string{}
+	for _, d := range list {
+		names[d.ID] = d.Name
+	}
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tNAME\tPLATFORM\tPERM\tPAIRED\tPAIRED BY\tLAST SEEN\tSTATE")
+	for _, d := range list {
+		seen := "never"
+		if !d.LastSeen.IsZero() {
+			seen = d.LastSeen.Local().Format("2006-01-02 15:04") + " via " + d.LastRoute
+		}
+		state := "active"
+		if d.Revoked {
+			state = "revoked " + d.RevokedAt.Local().Format("2006-01-02")
+		}
+		if d.Push != nil && !d.Revoked {
+			state += ", push"
+		}
+		by := "-"
+		if d.PairedBy != "" {
+			by = firstNonEmptyStr(names[d.PairedBy], d.PairedBy)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", d.ID, d.Name, d.Platform, d.Perm, d.PairedAt.Local().Format("2006-01-02"), by, seen, state)
+	}
+	tw.Flush()
+	return b.String()
+}
+
+func firstNonEmptyStr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
 func runDevices(cfg *config.Config, log *slog.Logger, args []string) {
 	reg := pairing.OpenRegistry(config.Home())
 	if len(args) == 0 || args[0] == "list" {
@@ -313,23 +353,7 @@ func runDevices(cfg *config.Config, log *slog.Logger, args []string) {
 			fmt.Println("No paired devices. Run `paddock pair` to add one.")
 			return
 		}
-		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tPLATFORM\tPERM\tPAIRED\tLAST SEEN\tSTATE")
-		for _, d := range list {
-			seen := "never"
-			if !d.LastSeen.IsZero() {
-				seen = d.LastSeen.Local().Format("2006-01-02 15:04") + " via " + d.LastRoute
-			}
-			state := "active"
-			if d.Revoked {
-				state = "revoked " + d.RevokedAt.Local().Format("2006-01-02")
-			}
-			if d.Push != nil && !d.Revoked {
-				state += ", push"
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", d.ID, d.Name, d.Platform, d.Perm, d.PairedAt.Local().Format("2006-01-02"), seen, state)
-		}
-		tw.Flush()
+		fmt.Print(devicesTable(list))
 		return
 	}
 	need := func(n int, usage string) {

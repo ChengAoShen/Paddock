@@ -352,6 +352,8 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: inside the workspace", "")
 	case pm == ModeEdit && a.ReadOnly && a.Kind != "execute" && len(a.Paths) == 0 && a.Kind != "fetch":
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: read-only", "")
+	case (pm == ModeAsk || pm == "" || pm == ModeEdit) && readsInside(a, workspace(meta)):
+		return auto(acp.AllowOnce, "read_only", "read-only inside the workspace", "")
 	}
 	if rs := m.ruleStore(); rs != nil {
 		if rules, err := rs.Rules(); err == nil {
@@ -400,7 +402,8 @@ func decideSecretary(meta Meta, a *Approval) verdict {
 	switch {
 	case a.Type != ApprovalPermission || len(a.Danger) > 0:
 	case strings.HasPrefix(tool, "mcp__paddock__") || strings.HasPrefix(title, "mcp__paddock__") ||
-		(a.Kind == "" || a.Kind == "other") && a.Command == "" && strings.HasPrefix(title, "paddock"):
+		(a.Kind == "" || a.Kind == "other") && a.Command == "" && strings.HasPrefix(title, "paddock"),
+		codexPaddockCall(a):
 		kind, reason = acp.AllowOnce, "secretary: its own tools"
 	case a.ReadOnly:
 		kind, reason = acp.AllowOnce, "secretary: read-only"
@@ -414,6 +417,131 @@ func decideSecretary(meta Meta, a *Approval) verdict {
 	}
 	res.Outcome = "cancelled"
 	return verdict{outcome: acp.Cancelled(), res: res}
+}
+
+// codexPaddockCall: Codex (through ACP) asks permission for an MCP tool
+// call as kind "execute", titled "<server>: <tool>", with _meta
+// is_mcp_tool_call true. It is the secretary's own paddock tool only when
+// the meta says it is an MCP call, the server (the meta's, when it names
+// one, else the title's) is `paddock`, and nothing in it is a command: a
+// shell command merely titled "paddock: ..." is not.
+func codexPaddockCall(a *Approval) bool {
+	if a.Command != "" || len(a.Commands) > 0 || len(a.ToolCall.Meta) == 0 {
+		return false
+	}
+	var meta any
+	if json.Unmarshal(a.ToolCall.Meta, &meta) != nil {
+		return false
+	}
+	isMCP, server := false, ""
+	var walk func(v any)
+	walk = func(v any) {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return
+		}
+		for k, x := range m {
+			switch k {
+			case "is_mcp_tool_call", "isMcpToolCall":
+				if b, _ := x.(bool); b {
+					isMCP = true
+				}
+			case "mcp_server", "mcpServer", "server", "server_name", "serverName":
+				if str, ok := x.(string); ok {
+					server = strings.ToLower(str)
+				}
+			default:
+				walk(x)
+			}
+		}
+	}
+	walk(meta)
+	if !isMCP {
+		return false
+	}
+	title := strings.ToLower(a.Title)
+	if i := strings.Index(title, ": "); i > 0 {
+		if server != "" && server != title[:i] {
+			return false
+		}
+		server = title[:i]
+	}
+	return server == "paddock"
+}
+
+// readsInside: the request only reads, and what it reads is inside the
+// workspace. Anything the facts cannot show to be inside (an absolute,
+// ~ or .. path argument, a variable or substitution, a redirection from a
+// file, a URL) is not: it asks.
+func readsInside(a *Approval, ws []string) bool {
+	if !a.ReadOnly || a.Kind == "fetch" || len(a.URLs) > 0 || len(ws) == 0 || !allWithin(a.Paths, ws) {
+		return false
+	}
+	if a.Kind == "execute" {
+		if len(a.Commands) == 0 || a.Cwd == "" || !within(a.Cwd, ws...) || strings.Contains(a.Command, "<") {
+			return false
+		}
+		for _, c := range a.Commands {
+			w := Words(c)
+			if len(w) == 0 || !readOnlyCommand(c) || stripPrefixes(w)[0] != w[0] {
+				return false
+			}
+			for _, x := range w[1:] {
+				if outsideArg(x) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	// Other tools: no string of the input points outside (a Glob's
+	// pattern, a Grep's path).
+	var in any
+	if len(a.ToolCall.RawInput) > 0 && json.Unmarshal(a.ToolCall.RawInput, &in) == nil {
+		return !stringsOutside(in, ws, 0)
+	}
+	return true
+}
+
+// outsideArg: a command argument that may point out of the workspace.
+func outsideArg(x string) bool {
+	if x == "/dev/null" {
+		return false
+	}
+	if i := strings.Index(x, "="); i > 0 && strings.HasPrefix(x, "-") {
+		x = x[i+1:] // --file=/etc/passwd
+	}
+	x = strings.TrimLeft(x, "-")
+	return strings.ContainsAny(x, "${}`") || strings.Contains(x, "..") || strings.HasPrefix(x, "/") ||
+		strings.HasPrefix(x, "~") || strings.Contains(x, "=~") || strings.Contains(x, ":~") || strings.Contains(x, ",/")
+}
+
+func stringsOutside(v any, ws []string, depth int) bool {
+	if depth > 6 {
+		return true
+	}
+	switch x := v.(type) {
+	case string:
+		if strings.Contains(x, "..") {
+			return true
+		}
+		if strings.HasPrefix(x, "/") || strings.HasPrefix(x, "~") {
+			return !within(expandHome(x), ws...)
+		}
+	case []any:
+		for _, e := range x {
+			if stringsOutside(e, ws, depth+1) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, e := range x {
+			if stringsOutside(e, ws, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func allWithin(paths, roots []string) bool {

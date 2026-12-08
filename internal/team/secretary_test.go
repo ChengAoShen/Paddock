@@ -404,3 +404,29 @@ func TestSecretaryBrief(t *testing.T) {
 		t.Fatalf("briefs %d", briefs())
 	}
 }
+
+// A setting changed while the secretary runs reaches its conversation: not
+// as a turn of its own, but with its next message; and its system prompt
+// does not state the permission as a rule.
+func TestSecretarySettingsChangeReachesConversation(t *testing.T) {
+	e := newEnv(t)
+	st := e.enableSecretary(t, SecretarySettings{Act: SecretaryAdvise, Brief: true})
+	if strings.Contains(secretaryBrief(SecretarySettings{Act: SecretaryAdvise}), "You advise only") {
+		t.Fatal("the prompt hard-codes advise as a rule")
+	}
+	before, _ := e.m.Session(st.Session)
+	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Enabled: true, Agent: "fake", Act: SecretaryAnswer, Brief: true}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	after, _ := e.m.Session(st.Session)
+	if after.Status != agentd.StatusIdle || after.Updated != before.Updated {
+		t.Fatalf("the change started a turn: %+v", after)
+	}
+	got := e.h.withSecretaryNote(st.Session, "[Paddock brief] New:\n- x")
+	if !strings.HasPrefix(got, "[Paddock settings]") || !strings.Contains(got, "Act: answer") || !strings.HasSuffix(got, "- x") {
+		t.Fatalf("brief: %q", got)
+	}
+	if again := e.h.withSecretaryNote(st.Session, "hello"); again != "hello" {
+		t.Fatalf("the note was sent twice: %q", again)
+	}
+}

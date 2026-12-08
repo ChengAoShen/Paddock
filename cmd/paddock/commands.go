@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
@@ -31,4 +32,69 @@ func extraNames() string {
 		return ""
 	}
 	return " | " + strings.Join(names, " | ")
+}
+
+// builtinUsage is the usage of the commands main.go runs itself.
+var builtinUsage = map[string]string{
+	"gateway":  "paddock gateway: serve the model gateway (alias: serve)",
+	"serve":    "paddock serve: serve the model gateway (alias of gateway)",
+	"models":   "paddock models: list the models every provider serves",
+	"accounts": "paddock accounts: list the accounts found and their state",
+	"env":      "paddock env claude [MODEL] | codex: print the env or config that points the agent at the gateway",
+	"presets":  "paddock presets: list the built-in vendors and their plans",
+	"version":  "paddock version: print Paddock's version",
+}
+
+// wantsHelp reports a request for help: `help [command]`, -h or --help
+// alone, or either flag right after the command (or its subcommand).
+// Nothing is started for it.
+func wantsHelp(args []string) (topic string, ok bool) {
+	if len(args) == 0 {
+		return "", false
+	}
+	isHelp := func(s string) bool { return s == "-h" || s == "--help" || s == "-help" }
+	switch {
+	case args[0] == "help":
+		if len(args) > 1 {
+			return args[1], true
+		}
+		return "", true
+	case isHelp(args[0]):
+		return "", true
+	case len(args) > 1 && isHelp(args[1]), len(args) > 2 && isHelp(args[2]):
+		return args[0], true
+	}
+	return "", false
+}
+
+// printHelp writes the usage of one command, or of all.
+func printHelp(topic string) {
+	if topic != "" {
+		if u, ok := builtinUsage[topic]; ok {
+			fmt.Println(u)
+			return
+		}
+		if c, ok := commands[topic]; ok {
+			fmt.Println(c.usage)
+			return
+		}
+	}
+	fmt.Println("usage: paddock <command> [args]   (paddock help <command> for one command)")
+	var names []string
+	for n := range builtinUsage {
+		names = append(names, n)
+	}
+	for n := range commands {
+		if _, dup := builtinUsage[n]; !dup {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if u, ok := builtinUsage[n]; ok {
+			fmt.Println("  " + u)
+		} else {
+			fmt.Println("  " + strings.SplitN(commands[n].usage, "\n", 2)[0])
+		}
+	}
 }

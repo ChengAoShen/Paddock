@@ -402,8 +402,9 @@ var sysRe = regexp.MustCompile(`^\[Paddock (\w+)\]\s*`)
 var sysLabel = map[string]string{
 	"merge": "Paddock asked the agent to merge the lines' branches", "rejoin": "Lines joined back: their digest",
 	"split": "Paddock: a split line's context", "fork": "Paddock: this branch's context", "handoff": "Paddock: the work handed over",
-	"rewind": "Paddock: the conversation was rewound",
-	"brief":  "Paddock: what newly needs you", // to the secretary (internal/team secretary.go)
+	"rewind":   "Paddock: the conversation was rewound",
+	"brief":    "Paddock: what newly needs you", // to the secretary (internal/team secretary.go)
+	"settings": "Settings changed",              // to the secretary: what it may do now
 }
 
 var sysIcon = map[string]string{"merge": "rejoin", "rejoin": "rejoin", "split": "split", "fork": "fork"}

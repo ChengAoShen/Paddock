@@ -282,7 +282,7 @@ func TestBatchAnswersAndReasons(t *testing.T) {
 		meta, ch := e.start(t, CreateRequest{Agent: "fake"})
 		ids, chs = append(ids, meta.ID), append(chs, ch)
 	}
-	ro := acptest.Perm{Title: "Read a.txt", Kind: "read", Tool: "Read", Input: json.RawMessage(`{"file_path":"a.txt"}`)}
+	ro := acptest.Perm{Title: "Read a.txt", Kind: "read", Tool: "Read", Input: json.RawMessage(`{"file_path":"/etc/hosts"}`)} // outside the workspace: still asks
 	home, _ := os.UserHomeDir()
 	prompts := []string{permStep(ro), permStep(bashPerm("make deploy")), permStep(bashPerm("rm -rf " + home + "/x"))}
 	for i, id := range ids {
@@ -433,7 +433,11 @@ func TestPermissionModes(t *testing.T) {
 
 func TestRequestMode(t *testing.T) {
 	e := newPolicyEnv(t)
-	meta, ch := e.start(t, CreateRequest{Agent: "cc"})
+	meta, _ := e.start(t, CreateRequest{Agent: "cc"})
+	ch, err := e.m.Events(context.Background(), meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ask := func(req ModeAskRequest, answer AnswerRequest) ModeResult {
 		t.Helper()
 		done := make(chan ModeResult, 1)
@@ -613,5 +617,30 @@ func TestQuestions(t *testing.T) {
 	}
 	if !slices.Contains([]string{ApprovalQuestion}, seen.Type) {
 		t.Error("type")
+	}
+}
+
+// Paddock decides a session's mode: an agent that starts in bypass on its
+// own (Claude Code with defaultMode bypassPermissions in the person's
+// settings) is put in ask when nothing else was chosen, and in the mode
+// that was chosen otherwise; Meta records the one in force.
+func TestStartModeIsPaddocksChoice(t *testing.T) {
+	e := newPolicyEnv(t)
+	a, _ := e.m.reg.Get("cc")
+	a.Env = map[string]string{}
+	for _, kv := range acptest.Env() {
+		k, v, _ := strings.Cut(kv, "=")
+		a.Env[k] = v
+	}
+	a.Env[acptest.ModesEnv] = "bypassPermissions,default,plan,acceptEdits"
+	e.m.reg.Add(a)
+	for _, c := range []struct{ ask, want, agent string }{
+		{"", ModeAsk, "default"}, {"ask", ModeAsk, "default"}, {"edit", ModeEdit, "default"},
+		{"plan", ModePlan, "plan"}, {"bypass", ModeBypass, "default"},
+	} {
+		meta, _ := e.start(t, CreateRequest{Agent: "cc", Mode: c.ask})
+		if meta.PermissionMode != c.want || meta.Mode != c.agent {
+			t.Errorf("asked %q: paddock mode %q, agent mode %q; want %q, %q", c.ask, meta.PermissionMode, meta.Mode, c.want, c.agent)
+		}
 	}
 }

@@ -25,7 +25,11 @@ func TestCreateTeamAloneWithoutPrompt(t *testing.T) {
 	if ts.TaskInfo == nil || ts.TaskInfo.Title != filepath.Base(dir) {
 		t.Fatalf("task %+v, want titled by the project %q", ts.TaskInfo, filepath.Base(dir))
 	}
-	time.Sleep(300 * time.Millisecond)
+	waitFor(t, "the lead ready", 30*time.Second, func() bool {
+		m, err := e.m.Session(ts.Lead)
+		return err == nil && m.Status == agentd.StatusIdle
+	})
+	time.Sleep(300 * time.Millisecond) // then: nothing is sent
 	meta, err := e.m.Session(ts.Lead)
 	if err != nil || meta.Turns != 0 || meta.Status != agentd.StatusIdle || meta.Title != "" {
 		t.Fatalf("lead %+v %v", meta, err)

@@ -636,14 +636,39 @@ func readOnlyCommand(cmd string) bool {
 	if len(redirectTargets(w)) > 0 {
 		return false // writes a file
 	}
-	name := filepath.Base(w[0])
+	for _, x := range w[1:] {
+		// Command substitution, process substitution and variables run or
+		// read something the words do not show.
+		if strings.ContainsAny(x, "$`") || strings.HasPrefix(x, "<(") || strings.HasPrefix(x, ">(") {
+			return false
+		}
+	}
+	if strings.ContainsAny(w[0], "/$`=") {
+		return false // a program by path (./cat) is not the tool of that name
+	}
+	name := w[0]
 	switch name {
-	case "ls", "cat", "head", "tail", "less", "more", "wc", "pwd", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag",
-		"which", "whereis", "type", "file", "stat", "du", "df", "tree", "diff", "cmp", "sort", "uniq", "cut", "tr", "nl",
-		"basename", "dirname", "realpath", "readlink", "date", "whoami", "id", "uname", "hostname", "env", "printenv",
-		"true", "false", "test", "[", "jq", "yq", "column", "fd", "bat", "md5sum", "sha256sum", "shasum", "od", "hexdump",
-		"strings", "ps", "top", "uptime", "free", "lsof", "man", "tldr", "seq", "cd":
+	case "ls", "cat", "head", "tail", "wc", "pwd", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag",
+		"which", "whereis", "type", "file", "stat", "du", "df", "diff", "cmp", "cut", "tr", "nl",
+		"basename", "dirname", "realpath", "readlink", "whoami", "id", "uname",
+		"true", "false", "test", "[", "column", "bat", "md5sum", "sha256sum", "shasum", "od", "hexdump",
+		"strings", "ps", "uptime", "free", "lsof", "seq", "cd":
+		if name == "rg" && hasAnyPrefix(w[1:], "--pre", "--hostname-bin") {
+			return false
+		}
 		return true
+	case "hostname", "date":
+		return len(w) == 1 || (name == "date" && !hasAnyPrefix(w[1:], "-s", "--set", "-f"))
+	case "sort":
+		return !hasAnyPrefix(w[1:], "-o", "--output") && !hasAnyShort(w[1:], 'o')
+	case "uniq":
+		return len(nonFlags(w[1:])) < 2 // uniq in out writes out
+	case "tree":
+		return !hasAnyPrefix(w[1:], "-o", "--output")
+	case "fd":
+		return !hasAnyPrefix(w[1:], "-x", "-X", "--exec")
+	case "jq", "yq":
+		return !hasAnyPrefix(w[1:], "-i", "--inplace", "--in-place")
 	case "find":
 		for _, x := range w[1:] {
 			switch x {
@@ -654,12 +679,23 @@ func readOnlyCommand(cmd string) bool {
 		return true
 	case "sed":
 		for _, x := range w[1:] {
-			if strings.HasPrefix(x, "-i") || x == "--in-place" {
+			if strings.HasPrefix(x, "-i") || x == "--in-place" || strings.HasPrefix(x, "--in-place") {
 				return false
 			}
 		}
+		// The script's w, e and r commands write a file, run a command or
+		// read one; a script with such a letter is not judged read-only.
+		if f := nonFlags(w[1:]); len(f) > 0 && strings.ContainsAny(f[0], "weWErR") {
+			return false
+		}
 		return true
 	case "git":
+		for _, x := range w[1:] {
+			if x == "-c" || strings.HasPrefix(x, "--output") || strings.HasPrefix(x, "--ext-diff") || x == "-O" ||
+				strings.HasPrefix(x, "--open-files-in-pager") || strings.HasPrefix(x, "--exec-path") || strings.HasPrefix(x, "--textconv") {
+				return false // runs a program or writes a file
+			}
+		}
 		sub := gitSubcommand(w)
 		switch sub {
 		case "status", "log", "diff", "show", "blame", "rev-parse", "ls-files", "ls-tree", "describe", "shortlog",
@@ -681,6 +717,9 @@ func readOnlyCommand(cmd string) bool {
 		}
 		return false
 	case "go":
+		if len(w) > 1 && w[1] == "env" && (hasAny(w, "-w", "-u")) {
+			return false
+		}
 		return len(w) > 1 && (w[1] == "version" || w[1] == "env" || w[1] == "list" || w[1] == "doc" || w[1] == "vet")
 	case "npm", "pnpm", "yarn":
 		return len(w) > 1 && (w[1] == "ls" || w[1] == "list" || w[1] == "view" || w[1] == "outdated" || w[1] == "--version" || w[1] == "-v")
@@ -764,4 +803,26 @@ func gitArgs(w []string) (sub string, args []string, dir string) {
 		}
 	}
 	return "", nil, dir
+}
+
+// hasAnyPrefix: some word starts with one of the prefixes.
+func hasAnyPrefix(w []string, prefixes ...string) bool {
+	for _, x := range w {
+		for _, p := range prefixes {
+			if strings.HasPrefix(x, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasAnyShort: some short-option group (-abc) holds the letter.
+func hasAnyShort(w []string, c rune) bool {
+	for _, x := range w {
+		if len(x) > 1 && x[0] == '-' && x[1] != '-' && strings.ContainsRune(x, c) {
+			return true
+		}
+	}
+	return false
 }

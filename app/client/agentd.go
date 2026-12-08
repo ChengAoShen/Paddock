@@ -40,6 +40,8 @@ type AgentdAgent struct {
 		Capabilities []string      `json:"capabilities"`
 	} `json:"reported,omitempty"`
 	Tunable AgentCaps `json:"tunable,omitzero"`
+	// UserDefaultMode: the person's own Claude Code default mode, if any.
+	UserDefaultMode string `json:"user_default_mode,omitempty"`
 }
 
 // AgentdMeta is a session's description.

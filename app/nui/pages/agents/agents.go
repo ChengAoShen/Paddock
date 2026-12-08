@@ -360,6 +360,20 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 		editorField(c, p, label, note, build)
 	}
 	top := func() {
+		if pr.UserDefaultMode == "bypassPermissions" && cur.Mode == "" {
+			// Not inherited: offered once; either answer is kept as the
+			// default mode, which hides this.
+			k := nui.Tok(c)
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				ui.Text(c, nui.T("Your Claude Code defaults to bypass. Paddock asks before changes.")).FontSize(nui.FSSm).TextColor(k.Text2)
+				if nui.Btn(c, nui.T("Use bypass here too"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					save(func(d *client.AgentDefault) { d.Mode = "bypassPermissions" })
+				}
+				if nui.Btn(c, nui.T("Dismiss"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					save(func(d *client.AgentDefault) { d.Mode = "default" })
+				}
+			})
+		}
 		editorRow(c, p, "defaults", 4, func() {
 			field(nui.T("Default model"), func() {
 				v := cur.Model

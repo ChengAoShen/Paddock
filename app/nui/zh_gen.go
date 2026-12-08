@@ -119,7 +119,7 @@ var zhStrings = map[string]string{
 	"Archived":                    "已归档",
 	"It leaves the board and sidebar. You can restore it from Conversations.": "它会从看板和侧边栏消失，可在“对话”里恢复。",
 	"Ask":                      "询问",
-	"Ask every step":           "每步询问",
+	"Ask before changes":       "改动前询问",
 	"Asks for {0} for {1} min": "申请 {0} {1} 分钟",
 	"At":                       "时间",
 	"Attach files":             "添加文件",
