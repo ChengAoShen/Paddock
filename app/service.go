@@ -79,6 +79,7 @@ func (p *Paddock) use(kind string) {
 	if !isPhone() {
 		// "This computer" hosts the Hub for paired devices (hubhost.go)
 		setHubHosting(kind == "live")
+		forwardsFollowSource(kind)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()

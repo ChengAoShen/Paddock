@@ -208,3 +208,41 @@ func TestLocalhostLinkOnAPhone(t *testing.T) {
 		t.Fatalf("asked %v: %q", b.asked, tt.Texts())
 	}
 }
+
+// viewHub is the sample as a remote Hub's that this device may only view.
+type viewHub struct{ *client.Mock }
+
+func (r viewHub) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := r.Mock.Workspace(ctx)
+	if w != nil {
+		cp := *w
+		cp.Source, cp.Hub.Perm = "hub", "view"
+		w = &cp
+	}
+	return w, err
+}
+
+// A device with less than full permission is not offered a forward the
+// Hub would refuse: the link opens as it is.
+func TestLocalhostLinkWithoutFullPermission(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	nui.SyncReads = true
+	states = map[string]*state{}
+	side = false
+	b := &fwdBackend{SourceBackend: nui.NewSourceBackend(viewHub{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})}
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	st := states["a-lead"]
+	if st == nil || st.runs.ok {
+		t.Fatalf("a view-only device is offered a forward: %+v", st)
+	}
+	st.md.OnLink("http://localhost:3000/")
+	tt.Frame()
+	if st.forward != nil || len(b.asked) != 0 || len(tt.OpenedURLs()) != 1 {
+		t.Fatalf("asked %v, opened %v", b.asked, tt.OpenedURLs())
+	}
+}

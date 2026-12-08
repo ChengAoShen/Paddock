@@ -133,6 +133,12 @@ func view(c *ui.Context, p *nui.Page) {
 		hubName = w.Hub.Name
 	}
 	root.Children(func() {
+		if ps.view != nil && (!remote || !can(w, "full")) {
+			// The source changed, or this device may no longer use the
+			// Hub in full: the viewer ends.
+			ps.view.close()
+			ps.view = nil
+		}
 		if remote && ps.view != nil {
 			viewerView(c, p, ps, hb, root.LayoutBounds().W)
 			return

@@ -15,7 +15,7 @@ var (
 	termWSPath   = regexp.MustCompile(`^/v1/sessions/[^/]+/terminals/[^/]+/ws$`)
 	tunnelPath   = regexp.MustCompile(`^/v1/nodes/.+/tunnel/?$`)
 	framePath    = regexp.MustCompile(`^/v1/browser/tabs/.+/frame/?$`)
-	dirsPath     = regexp.MustCompile(`^/v1/(nodes/[^/]+/)?dirs/?$`)
+	dirsPath     = regexp.MustCompile(`^/v1/(nodes/.+/)?dirs/?$`)
 )
 
 // AgentdPolicy: view-only devices read; approve devices also answer

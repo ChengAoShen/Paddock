@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -72,8 +73,17 @@ func startDesktop() {
 	})
 	d.startTray()
 	mygo.App.OnNotificationClick(d.noticeClicked)
-	// The Hub hosted here ends its sessions and leaves the relay.
-	mygo.App.OnQuit(stopHubHosting)
+	// The Hub hosted here ends its sessions and leaves the relay; the
+	// forwarded ports close.
+	mygo.App.OnQuit(func() {
+		done := make(chan struct{})
+		go func() { closeForwards(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(time.Second): // a connection being made holds the link
+		}
+		stopHubHosting()
+	})
 }
 
 // go_ goes to a page.

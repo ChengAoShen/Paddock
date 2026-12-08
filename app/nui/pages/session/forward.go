@@ -28,7 +28,9 @@ type elsewhere struct {
 }
 
 func whereRuns(p *nui.Page, w *client.Workspace, ag client.Agent) elsewhere {
-	if p.Phone || w == nil {
+	// The Hub forwards ports for devices with full permission only: the
+	// others open the link as it is.
+	if p.Phone || w == nil || !nui.Can(w, "full") {
 		return elsewhere{}
 	}
 	if _, ok := p.App.Backend().(nui.PortForwards); !ok {

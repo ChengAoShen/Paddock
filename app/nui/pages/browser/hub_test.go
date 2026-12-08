@@ -47,7 +47,9 @@ func (s *hubSource) Kind() string { return "hub" }
 func (s *hubSource) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)
 	if w != nil {
+		s.mu.Lock()
 		w.Source, w.Hub.Perm = "hub", s.perm
+		s.mu.Unlock()
 	}
 	return w, err
 }
@@ -314,6 +316,34 @@ func TestHubBrowserViewer(t *testing.T) {
 	}
 	if len(src.sent()) != n+1 {
 		t.Errorf("input sent after the viewer closed: %+v", src.sent()[n+1:])
+	}
+}
+
+// The viewer ends when this device's permission drops below full while
+// it shows: no more pictures are asked for.
+func TestHubBrowserViewerPermissionDrops(t *testing.T) {
+	src := newHubSource("full")
+	a, tt := hubTester(t, src, false)
+	waitText(t, tt, "Sign in to Example")
+	if err := tt.Click("Sign in to Example"); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "All tabs")
+	n := src.asked()
+	waitFor(t, tt, "pictures", func() bool { return src.asked() >= n+2 })
+	src.mu.Lock()
+	src.perm = "view"
+	src.mu.Unlock()
+	a.Refresh()
+	waitFor(t, tt, "the viewer to close", func() bool { return !tt.HasText("All tabs") })
+	time.Sleep(500 * time.Millisecond)
+	n = src.asked()
+	for range 10 {
+		tt.Frame()
+		time.Sleep(50 * time.Millisecond)
+	}
+	if src.asked() != n {
+		t.Fatalf("%d pictures asked for after the permission dropped", src.asked()-n)
 	}
 }
 

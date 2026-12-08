@@ -215,6 +215,12 @@ func viewerView(c *ui.Context, p *nui.Page, ps *state, hb client.HubBrowser, wid
 	k := nui.Tok(c)
 	v := ps.view
 	v.seen.Store(time.Now().UnixNano())
+	if v.closed.Load() {
+		// Shown again after a while away (another page, a hidden window):
+		// its watcher stopped by itself and starts again.
+		v.closed.Store(false)
+		go v.watch(p.App)
+	}
 	hub := ""
 	if w := p.Workspace(); w != nil {
 		hub = w.Hub.Name

@@ -411,6 +411,9 @@ func (c *Client) CloseForward(local int) error {
 	return nil
 }
 
+// CloseForwards closes every forward and its connections (Close does too).
+func (c *Client) CloseForwards() { c.closeForwards() }
+
 func (c *Client) closeForwards() {
 	c.fw.mu.Lock()
 	list := c.fw.list

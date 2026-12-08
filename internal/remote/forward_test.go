@@ -212,9 +212,21 @@ func TestForwardEndToEnd(t *testing.T) {
 	if list := c.Forwards(); len(list) != 1 || list[0].Local != nf.Local {
 		t.Fatalf("forwards after closing one: %+v", list)
 	}
+	// The source moving elsewhere closes them all, the connection kept.
+	c.CloseForwards()
+	if _, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(nf.Local), time.Second); err == nil {
+		t.Error("a forward outlived CloseForwards")
+	}
+	if len(c.Forwards()) != 0 {
+		t.Errorf("forwards after CloseForwards: %+v", c.Forwards())
+	}
+	again, err := c.Forward(ctx, ForwardTarget{Host: "localhost", Port: hubPort})
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Closing the client (the app quits) ends the rest.
 	c.Close()
-	if _, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(nf.Local), time.Second); err == nil {
+	if _, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(again.Local), time.Second); err == nil {
 		t.Error("a forward outlived its client")
 	}
 }

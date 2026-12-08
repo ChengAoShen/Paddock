@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"paddock/app/client"
@@ -84,4 +85,41 @@ func (nuiBackend) ClosePortForward(local int) error {
 
 func portForward(f remote.Forward) nui.PortForward {
 	return nui.PortForward{Node: f.Node, Host: f.Host, Port: f.Port, Local: f.Local, Conns: f.Conns, Error: f.Error}
+}
+
+// forwardsAt is where the forwards open now go: the source's kind, and
+// the Hub for a paired one.
+var forwardsAt struct {
+	mu  sync.Mutex
+	key string
+}
+
+// forwardsFollowSource ends the forwards when the data source moves to
+// another place (another Hub, this computer, the sample): their ports
+// would still listen, unlisted, to a machine no longer shown.
+func forwardsFollowSource(kind string) {
+	key := kind
+	if kind == "hub" {
+		key += ":" + settings.get().Hub
+	}
+	forwardsAt.mu.Lock()
+	prev := forwardsAt.key
+	forwardsAt.key = key
+	forwardsAt.mu.Unlock()
+	if prev != "" && prev != key {
+		closeForwards()
+	}
+}
+
+// closeForwards ends every forward: the paired Hub connection's and this
+// machine's. The app quitting does it too.
+func closeForwards() {
+	link.mu.Lock()
+	c := link.client
+	link.mu.Unlock()
+	if c != nil {
+		c.CloseForwards()
+	}
+	localHubOnce.Do(func() { localHub = remote.Local(remote.LocalOptions{}) })
+	localHub.CloseForwards()
 }
