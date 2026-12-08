@@ -134,9 +134,9 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 	k := nui.Tok(c)
 	pf := p.App.Platform()
 	w := p.Workspace()
-	ui.Text(c, nui.T("Where do your agents run?")).FontSize(24).Bold().TextColor(k.Text)
-	nui.Muted(c, nui.T("You can change this later in Settings.")).Margin(6, 0, 0, 0)
-	ui.Column(c).Gap(12).Margin(18, 0, 0, 0).Children(func() {
+	ui.Text(c, nui.T("Where do your agents run?")).FontSize(28).Bold().LetterSpacing(-0.5).TextColor(k.Text)
+	ui.Text(c, nui.T("You can change this later in Settings.")).FontSize(15).LineHeight(1.55).TextColor(k.Text2).Margin(10, 0, 0, 0)
+	ui.Column(c).Gap(12).Margin(22, 0, 0, 0).Children(func() {
 		desktop := !pf.Phone && !pf.Browser
 		if desktop {
 			sub := nui.T("Agents run here. You can add your other computers later.")
@@ -153,11 +153,14 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 		}
 		if pf.Sample && desktop {
 			// quiet: a link under the two ways to start
-			b := ui.ButtonBase(c.Key("mock")).Padding(4, 2).Justify(ui.Start).Label(nui.T("Look around a sample workspace first"))
+			b := ui.ButtonBase(c.Key("mock")).Padding(6, 0).Justify(ui.Start).Label(nui.T("Look around a sample workspace first"))
 			b.Children(func() {
-				t := ui.Text(c, nui.T("Look around a sample workspace first")).FontSize(nui.FSSm).TextColor(k.Text2)
+				t := ui.Text(c, nui.T("Look around a sample workspace first")).FontSize(nui.FSSm).TextColor(k.AccentInk)
+				if st.choice == "mock" || b.Hovered() {
+					t.Underline()
+				}
 				if st.choice == "mock" {
-					t.TextColor(k.Accent).FontWeight(600)
+					t.FontWeight(600)
 				}
 			})
 			if b.Clicked() {
