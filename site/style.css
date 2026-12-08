@@ -229,7 +229,8 @@ footer a:hover { color: var(--text); }
 /* the nav's buttons keep to one line */
 .top .btn, .top .nav-gh, .top .lang { white-space: nowrap; flex: none; }
 /* the language, GitHub and download sit together at the right, 12px apart, all one height */
-.top .lang { display: inline-flex; align-items: center; height: 34px; padding: 0 8px; border-radius: 8px; }
+.top .lang { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 8px; border: 1px solid var(--line2); box-sizing: border-box; }
+.top .lang svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .top .lang:hover { background: rgba(255,255,255,.06); }
 .top .lang + .nav-gh, .top .nav-gh + .btn { margin-left: -18px; }
 .top .nav-gh { height: 34px; box-sizing: border-box; }
@@ -279,4 +280,4 @@ iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 
 .nav-gh:hover { color: var(--text); border-color: rgba(255,255,255,.3); }
 .nav-gh svg { width: 15px; height: 15px; }
 .nav-gh .star-count { padding-left: 8px; border-left: 1px solid var(--line2); color: var(--text3); }
-@media (max-width: 720px) { .nav-gh span { display: none; } .nav-gh { padding: 7px; margin-right: 6px; } }
+@media (max-width: 720px) { .nav-gh span { display: none; } .top .nav-gh { width: 34px; padding: 0; justify-content: center; } }
