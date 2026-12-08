@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"paddock/internal/acp"
@@ -188,8 +189,16 @@ func toolCall(it threadItem) (tc acp.ToolCall, ok bool) {
 	return tc, true
 }
 
-// runTitle is a command's title.
+// shellWrap is how Codex runs a command: through a login shell
+// (/bin/zsh -lc '…'), which is no part of what the person reads.
+var shellWrap = regexp.MustCompile(`^(?:\S*/)?(?:zsh|bash|sh) -l?c (?:'([^']*)'|"([^"\\$]*)")$`)
+
+// runTitle is a command's title: the command itself, without the shell
+// Codex wraps it in.
 func runTitle(cmd string) string {
+	if m := shellWrap.FindStringSubmatch(cmd); m != nil {
+		cmd = m[1] + m[2]
+	}
 	if cmd == "" {
 		return "Run command"
 	}

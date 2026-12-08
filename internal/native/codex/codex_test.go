@@ -477,6 +477,9 @@ func TestToolTitles(t *testing.T) {
 		item, kind, want string
 	}{
 		{`{"type":"commandExecution","id":"1","command":"go test ./..."}`, "execute", "Run go test ./..."},
+		{`{"type":"commandExecution","id":"1","command":"/bin/zsh -lc 'sleep 2; echo one'"}`, "execute", "Run sleep 2; echo one"},
+		{`{"type":"commandExecution","id":"1","command":"bash -lc \"go vet ./...\""}`, "execute", "Run go vet ./..."},
+		{`{"type":"commandExecution","id":"1","command":"/bin/zsh -lc 'echo '\\''hi'\\'''"}`, "execute", "Run /bin/zsh -lc 'echo '\\''hi'\\'''"},
 		{`{"type":"fileChange","id":"1","changes":[{"path":"/w/a/b.go","kind":{"type":"update"},"diff":""}]}`, "edit", "Edit b.go"},
 		{`{"type":"mcpToolCall","id":"1","server":"github","tool":"create_issue"}`, "other", "github: create_issue"},
 		{`{"type":"webSearch","id":"1","query":"webauthn"}`, "fetch", `Search "webauthn"`},
