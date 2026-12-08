@@ -59,7 +59,7 @@ type workflow struct {
 
 var builtins = []workflow{
 	{ID: kSolo, Kind: kSolo, Name: "Single agent", Desc: "One agent; the sub-agents it starts hang under it."},
-	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "The lead delegates to worker agents of any vendor."},
+	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "Starts with the lead alone; it starts the workers below, of any vendor, itself when it hands out work."},
 	{ID: kVariants, Kind: kVariants, Name: "Best of versions", Desc: "Several agents or models each make a version; the lead compares and picks or merges."},
 	{ID: kLoop, Kind: kLoop, Name: "Loop until done", Desc: "The same goal round after round until the stop condition holds."},
 	{ID: kReview, Kind: kReview, Name: "Implement + review loop", Desc: "One agent writes, another reviews; it goes back and forth until it passes."},

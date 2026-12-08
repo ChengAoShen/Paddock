@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -219,7 +220,7 @@ func InputFrom(w *client.Workspace, pr Prefs, keep map[string]bool, order map[st
 		wfs = append(wfs, WorkflowRef{ID: f.ID, ProjectID: f.ProjectID, TaskID: f.TaskID, Title: f.Title})
 	}
 	return &Input{
-		Agents: w.Agents, Tasks: w.Tasks, Projects: w.Projects, Messages: w.Messages, Approvals: ApprovalsOf(w),
+		Agents: append(slices.Clone(w.Agents), client.PlannedAgents(w)...), Tasks: w.Tasks, Projects: w.Projects, Messages: w.Messages, Approvals: ApprovalsOf(w),
 		GroupBy: pr.GroupBy, Sort: pr.Sort, Order: order, PinTop: pr.PinTop, Dir: pr.Dir, Spacing: pr.Spacing, Base: pr.Base,
 		Fold: pr.Fold, Offsets: offsets, Keep: keep, Hub: w.Hub.Name, ViewW: vw, ViewH: vh, Names: names, Workflows: wfs,
 	}

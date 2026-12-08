@@ -599,6 +599,13 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 			leadID = aid
 		}
 		name := map[Role]string{RoleLead: zh("Lead"), RoleWorker: fmt.Sprintf("Worker %d", i), RoleReviewer: zh("Reviewer")}[role]
+		if nt.Template == "lead-workers" && i > 0 {
+			// As the daemon does: only the lead starts; the others are the
+			// team's roster, which the lead starts when it delegates.
+			t.Planned = append(t.Planned, PlannedMember{Name: name, Role: string(role), Program: mem.Program,
+				ProgramName: nonEmpty(names[mem.Program], mem.Program), Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model})
+			continue
+		}
 		a := Agent{ID: aid, TaskID: id, ParentID: parent, Name: name, Role: role, Program: mem.Program, ProgramName: nonEmpty(names[mem.Program], mem.Program),
 			Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model, ModelIcon: IconFor(mem.Model), Device: nonEmpty(mem.Device, "Studio Mac"),
 			Status: StatusStarting, Activity: zh("Starting in a new worktree"), Branch: t.Branch, Started: now, Updated: now,

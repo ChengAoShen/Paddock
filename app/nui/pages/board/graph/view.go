@@ -343,6 +343,11 @@ func (g *gview) layout(agents []client.Agent) {
 	s, w := g.s, g.w
 	pr := CurrentPrefs()
 	keep, keepSig := hashIDs(w, agents)
+	for _, pa := range client.PlannedAgents(w) {
+		if keep[pa.ParentID] { // a team the filters keep has its planned teammates
+			keep[pa.ID] = true
+		}
+	}
 	sortSig := fmt.Sprint(pr.Sort, pr.GroupBy, pr.TidyAt)
 	if sortSig != s.sortSig {
 		s.sortSig = sortSig
@@ -1142,6 +1147,9 @@ func (g *gview) tap(n *Node) {
 		return
 	}
 	s.selected = n.Agent.ID
+	if n.Agent.Planned {
+		return // no session to open
+	}
 	if g.p.Phone {
 		s.sheet = n.Agent.ID
 		return

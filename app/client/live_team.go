@@ -199,6 +199,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			}
 		}
 		task.Machines = l.teamMachines(t.Machines)
+		if t.Template == "lead_workers" {
+			task.Planned = rosterOf(t.Settings, progName, icon)
+		}
 		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)
 

@@ -110,6 +110,10 @@ type Task struct {
 	// Machines are the machines the team's agents run on, the Hub first
 	// (for the board's machine marks, regions and cross-machine edges).
 	Machines []Machine `json:"machines,omitempty"`
+	// Planned are the teammates a lead-workers team was set up with, as
+	// the team's roster has them: the lead starts them when it hands out
+	// work (see StillPlanned for those that still have not started).
+	Planned []PlannedMember `json:"planned,omitempty"`
 }
 
 // Role is an agent's place in its team.
@@ -146,9 +150,13 @@ type Agent struct {
 	ModelIcon   string `json:"model_icon,omitempty"`
 	Device      string `json:"device"`
 	Offline     bool   `json:"offline,omitempty"` // its node is disconnected
-	Effort      string `json:"effort,omitempty"`
-	Driver      string `json:"driver,omitempty"` // "native": Paddock's built-in driver for Program, else its ACP adapter
-	Direct      bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
+	// Planned marks a placeholder (PlannedAgents): a teammate the team
+	// was set up with that the lead has not started. It has no session
+	// and is in no workspace list, only drawn in a team's tree.
+	Planned bool   `json:"planned,omitempty"`
+	Effort  string `json:"effort,omitempty"`
+	Driver  string `json:"driver,omitempty"` // "native": Paddock's built-in driver for Program, else its ACP adapter
+	Direct  bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
 	// Only: through the gateway, but on that vendor's own accounts alone
 	// ("claude", "codex"): the agent's own sign-ins, switching between
 	// them. Neither Direct nor Only: the quota pool.

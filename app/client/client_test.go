@@ -159,8 +159,18 @@ func TestMockActions(t *testing.T) {
 			n++
 		}
 	}
-	if n != 2 {
-		t.Fatalf("new task has %d agents", n)
+	// As the daemon does: the lead only; the worker is planned until the
+	// lead starts it.
+	if n != 1 || len(w.Tasks[0].Planned) != 1 {
+		t.Fatalf("new task has %d agents, %d planned", n, len(w.Tasks[0].Planned))
+	}
+	if pa := PlannedAgents(w); len(pa) != 1 || !pa[0].Planned || pa[0].ParentID != w.Tasks[0].Lead || pa[0].Program != "codex" {
+		t.Fatalf("planned agents: %+v", pa)
+	}
+	// A worker the lead starts takes the placeholder's place.
+	w.Agents = append(w.Agents, Agent{ID: "w1", TaskID: task.ID, ParentID: w.Tasks[0].Lead, Name: "Reviewer of the tests", Role: RoleWorker, Program: "codex"})
+	if left := StillPlanned(w, w.Tasks[0]); len(left) != 0 || len(PlannedAgents(w)) != 0 {
+		t.Fatalf("still planned after the lead started a codex worker: %+v", left)
 	}
 	if _, err := m.CreateTask(ctx, NewTask{Prompt: "x"}); err == nil {
 		t.Fatal("task without agents accepted")

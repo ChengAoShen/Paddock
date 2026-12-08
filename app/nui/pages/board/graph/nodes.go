@@ -164,6 +164,10 @@ func (g *gview) statePill(a *client.Agent, fs float32) {
 }
 
 func (g *gview) statusTag(a *client.Agent, fs float32) {
+	if a.Planned {
+		pill(g.c, nui.T("Planned"), nui.ToneGray, fs)
+		return
+	}
 	if !g.machines.of(a).online {
 		pill(g.c, nui.T("Offline"), nui.ToneGray, fs)
 		return
@@ -309,6 +313,7 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	a := n.Agent
 	pend := g.approvals[a.ID]
 	m := g.machines.of(a)
+	plan := a.Planned // a teammate not started yet: dimmed and dashed, nothing to open
 	off := !m.online
 	running := (a.Status == client.StatusRunning || a.Status == client.StatusStarting) && !off
 	waiting := (pend > 0 || a.Status == client.StatusWaiting) && !off
@@ -326,7 +331,7 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	}
 	card := ui.Column(c).Fill().Radius(radius).Background(k.FrostBG).Border(1, border).
 		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Label(nui.RoleName(*a))
-	if off {
+	if off || plan {
 		card.BorderStyle(ui.BorderDashed)
 	}
 	selected := s.selected == a.ID
@@ -385,20 +390,22 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	// (a finger pans), a right click opens the menu.
 	g.cardInput(card, n)
 	menu := func(mn *ui.Menu) { g.menuItems(mn, n, a) }
-	card.PopoverMenu(menu)
+	if !plan {
+		card.PopoverMenu(menu)
+	}
 
 	card.Children(func() {
 		layer := ui.Column(c).Fill().Clip().Radius(radius)
-		if off {
+		if off || plan {
 			layer.Opacity(.55)
 		}
 		layer.Children(func() { g.layer(n, a, pend, off) })
-		showActs := (hovered || s.menuOpen == a.ID) && g.lod != LodFar && !(s.drag.moved) && !(g.lod == LodMid && sub) && !g.p.Phone
+		showActs := !plan && (hovered || s.menuOpen == a.ID) && g.lod != LodFar && !(s.drag.moved) && !(g.lod == LodMid && sub) && !g.p.Phone
 		if showActs && s.link.from == "" {
 			g.actions(n, a, menu)
 		}
 		linking := s.link.from == a.ID
-		if linking || s.link.from == "" && g.lod != LodFar && !s.drag.moved && (hovered || selected || s.menuOpen == a.ID) && g.canLink(n, a) {
+		if linking || !plan && s.link.from == "" && g.lod != LodFar && !s.drag.moved && (hovered || selected || s.menuOpen == a.ID) && g.canLink(n, a) {
 			g.linkHandle(n, a)
 		}
 	})
@@ -648,6 +655,8 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	}
 	activity := func() string {
 		switch {
+		case a.Planned:
+			return nui.T("Planned: not started yet")
 		case off:
 			return nui.T("Offline, reconnecting")
 		case sub && pend > 0 && !near:
@@ -701,7 +710,9 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 		if off {
 			t.TextColor(k.Text3)
 		}
-		if a.Activity != "" {
+		if a.Planned {
+			t.Tooltip(nui.T(client.NotStartedYet))
+		} else if a.Activity != "" {
 			t.Tooltip(a.Activity)
 		}
 		if near {
@@ -883,7 +894,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 					pill(c, stateWord(gr.Status), tone, tSm)
 				}
 			})
-			parts := []string{nui.AgentsText(len(gr.Agents)), money(gr.Cost)}
+			parts := []string{nui.AgentsText(started(gr.Agents)), money(gr.Cost)}
 			if t := nui.AgoText(recent); t != "" {
 				parts = append(parts, t)
 			}
@@ -951,7 +962,7 @@ func (g *gview) strip(n *Node) {
 		nui.Icon(c, "chevron.right", fs*.9).TextColor(k.Text3)
 		nui.Icon(c, regionIcon(), fs*1.05).TextColor(k.Text3)
 		ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
-		ui.Text(c, nui.AgentsText(len(gr.Agents))).FontSize(fs).TextColor(k.Text3).SingleLine().Shrink(0)
+		ui.Text(c, nui.AgentsText(started(gr.Agents))).FontSize(fs).TextColor(k.Text3).SingleLine().Shrink(0)
 		g.counts(gr, fs*.92)
 		ui.Box(c).Grow(1)
 		if gr.Cost > 0 {
@@ -1078,7 +1089,7 @@ func (g *gview) regionHead(gr *Group) {
 				g.machineInfo(g.machines.of(gr.Agents[0]), fs*.85)
 			}
 			if g.lod != LodFar {
-				ui.Text(c, nui.AgentsText(len(gr.Agents))).FontSize(fs * .85).TextColor(k.Text3).SingleLine().Shrink(0)
+				ui.Text(c, nui.AgentsText(started(gr.Agents))).FontSize(fs * .85).TextColor(k.Text3).SingleLine().Shrink(0)
 			}
 			if g.lod >= LodNormal {
 				g.counts(gr, fs*.85)
@@ -1180,3 +1191,15 @@ func (g *gview) treeHead(gr *Group) {
 
 // accentLine is theme.css's --accent-line.
 func accentLine(k *nui.Tokens) ui.Color { return k.AccentLine }
+
+// started counts the agents that have a session: a planned teammate is
+// drawn, but not counted.
+func started(as []*client.Agent) int {
+	n := 0
+	for _, a := range as {
+		if !a.Planned {
+			n++
+		}
+	}
+	return n
+}

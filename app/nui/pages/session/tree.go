@@ -1,6 +1,8 @@
 package session
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -106,6 +108,9 @@ func treeRows(d *client.SessionDetail, w *client.Workspace) []treeRow {
 	if len(all) == 0 {
 		all = []client.Agent{d.Agent}
 	}
+	// The teammates a team was set up with and its lead has not started
+	// yet stand under the lead, dimmed.
+	all = append(slices.Clone(all), client.PlannedAgents(w)...)
 	root, ok := findAgent(all, d.Agent.ID)
 	if !ok {
 		root = d.Agent
@@ -246,6 +251,21 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	if a.SplitAt != "" {
 		par, _ := findAgent(all, a.ParentID)
 		note = "✂ " + nui.T("Split from {0}", par.Name)
+	}
+	if a.Planned {
+		// A placeholder: no session to open, and dimmed.
+		label = nui.RoleName(a) + " · " + a.ProgramName
+		note = nui.T(client.NotStartedYet)
+		ui.Row(c).MarginLeft(float32(r.depth)*16).Opacity(.55).Tooltip(note).Label(label+" · "+note).MinHeight(44).Padding(6, 8).Gap(8).
+			Radius(10).BorderStyle(ui.BorderDashed).Border(1, k.Hairline).Children(func() {
+			nui.Mark(c, a.Icon, a.ProgramName, 22)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
+				ui.Text(c, label).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine()
+				ui.Text(c, note).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+			})
+			ui.Text(c, nui.T("Planned")).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
+		})
+		return
 	}
 	on := a.ID == d.Agent.ID
 	b := ui.ButtonBase(c).MinHeight(44).Padding(6, 8).Gap(8).Radius(10).MarginLeft(float32(r.depth) * 16).Justify(ui.Start).Label(label)
