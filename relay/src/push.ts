@@ -17,6 +17,8 @@ export interface PushMessage {
   body: string;
   badge?: number | null;
   collapse?: string;
+  // What the push is about; the app opens the right tab for it when tapped.
+  kind?: string;
 }
 
 export interface Outcome {
@@ -27,6 +29,8 @@ export interface Outcome {
 }
 
 export type Fetch = typeof fetch;
+
+export const KINDS = ["approvals", "done", "errors", "quota", "mentions"];
 
 export const LIMITS = { targets: 32, title: 64, body: 180, collapse: 64, token: 512 };
 
@@ -43,6 +47,7 @@ export function validate(to: unknown, msg: PushMessage): string | null {
   if (msg.collapse !== undefined && msg.collapse !== null && (typeof msg.collapse !== "string" || msg.collapse.length > LIMITS.collapse)) {
     return "bad collapse key";
   }
+  if (msg.kind !== undefined && msg.kind !== null && !KINDS.includes(msg.kind)) return "bad kind";
   if (msg.badge !== undefined && msg.badge !== null && (!Number.isInteger(msg.badge) || msg.badge < 0 || msg.badge > 9999)) {
     return "bad badge";
   }
@@ -129,7 +134,7 @@ async function sendAPNs(env: Env, t: PushTarget, m: PushMessage, f: Fetch, now: 
     "apns-expiration": String(now + 3600),
   };
   if (m.collapse) headers["apns-collapse-id"] = m.collapse;
-  const r = await f(`${host}/3/device/${t.token}`, { method: "POST", headers, body: JSON.stringify({ aps }) });
+  const r = await f(`${host}/3/device/${t.token}`, { method: "POST", headers, body: JSON.stringify(m.kind ? { aps, kind: m.kind } : { aps }) });
   if (r.ok) return { ok: true, status: r.status };
   let reason = "";
   try {
@@ -158,7 +163,9 @@ async function sendFCM(env: Env, t: PushTarget, m: PushMessage, f: Fetch, now: n
   const apns: Record<string, unknown> = { headers: { "apns-priority": "10" } };
   if (m.badge !== undefined && m.badge !== null) apns.payload = { aps: { badge: m.badge } };
   if (m.collapse) (apns.headers as Record<string, string>)["apns-collapse-id"] = m.collapse;
-  const body = { message: { token: t.token, notification: { title: m.title, body: m.body }, android, apns } };
+  const message: Record<string, unknown> = { token: t.token, notification: { title: m.title, body: m.body }, android, apns };
+  if (m.kind) message.data = { kind: m.kind };
+  const body = { message };
   const r = await f(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`, {
     method: "POST",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },

@@ -203,6 +203,41 @@ func TestHubRelayAndPush(t *testing.T) {
 	if p := string(rl.PushLog()[0]); !strings.Contains(p, "2 approvals waiting") || !strings.Contains(p, "test-token") {
 		t.Fatalf("push %s", p)
 	}
+
+	// The other kinds: a kind and a count, no badge, gated by their setting.
+	notify.Store(false)
+	if n, err := h.Notify(ctx, KindDone, 1); n != 0 || err != nil || len(rl.PushLog()) != 1 {
+		t.Fatalf("done notifications off: reached %d, %v, pushes %d", n, err, len(rl.PushLog()))
+	}
+	notify.Store(true)
+	if _, err := h.Notify(ctx, KindDone, 3); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "kind push", 5*time.Second, func() bool { return len(rl.PushLog()) == 2 })
+	if p := string(rl.PushLog()[1]); !strings.Contains(p, "3 tasks finished") || !strings.Contains(p, `"kind":"done"`) || strings.Contains(p, `"badge":`) && !strings.Contains(p, `"badge":null`) {
+		t.Fatalf("push %s", p)
+	}
+	if n, _ := h.Notify(ctx, KindApprovals, 1); n != 0 {
+		t.Fatal("approvals have their own watcher")
+	}
+}
+
+func TestPushText(t *testing.T) {
+	for _, c := range []struct {
+		kind string
+		n    int
+		want string
+	}{
+		{KindDone, 1, "1 task finished"}, {KindDone, 2, "2 tasks finished"}, {KindErrors, 1, "1 agent stopped with an error"},
+		{KindQuota, 1, "A subscription is nearly used up"}, {KindMentions, 4, "4 new messages for you"}, {KindApprovals, 2, "2 approvals waiting"},
+	} {
+		if got, _, ok := PushText(c.kind, c.n); !ok || got != c.want {
+			t.Errorf("PushText(%s, %d) = %q, want %q", c.kind, c.n, got, c.want)
+		}
+	}
+	if _, _, ok := PushText("secrets", 1); ok {
+		t.Error("an unknown kind has no text")
+	}
 }
 
 // Against the deployed relay (network): PADDOCK_REAL_RELAY=1, or a URL.

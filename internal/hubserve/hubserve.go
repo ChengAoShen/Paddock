@@ -117,8 +117,9 @@ type Options struct {
 	MDNS    bool   // advertise on the local network
 	Owner   string // who runs it, for BusyError: "paddock hub", "Paddock app"
 	Log     *slog.Logger
-	// Notify says whether a kind of notification is wanted ("approvals");
-	// nil sends them all.
+	// Notify says whether a kind of notification is wanted (the Kind
+	// constants: "approvals", "done", "errors", "quota", "mentions"); nil
+	// sends them all.
 	Notify func(kind string) bool
 	// ApprovalsEvery is how often agentd's approvals are polled; 3s.
 	ApprovalsEvery time.Duration
@@ -175,6 +176,7 @@ type Hub struct {
 	Relay    string // "" is none
 	Server   *remote.Server
 
+	notify func(kind string) bool
 	link   *relay.HubLink
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -270,7 +272,7 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 
 	ctx, cancel := context.WithCancel(ctx)
 	h := &Hub{ID: hub.ID(), Name: hub.Name, Listen: o.Listen, Port: port, Relay: o.Relay, Server: srv,
-		cancel: cancel, done: make(chan struct{})}
+		notify: o.Notify, cancel: cancel, done: make(chan struct{})}
 	var link *relay.HubLink
 	if o.Relay != "" {
 		link, err = relay.NewHubLink(relay.HubOptions{Relay: o.Relay, HubID: hub.ID(), Log: log,
@@ -340,6 +342,56 @@ func Serve(ctx context.Context, o Options, ready chan<- struct{}) error {
 	return ctx.Err()
 }
 
+// The kinds of notification a device is told about; a push carries the
+// kind and a count, never what it is about.
+const (
+	KindApprovals = "approvals"
+	KindDone      = "done"
+	KindErrors    = "errors"
+	KindQuota     = "quota"
+	KindMentions  = "mentions"
+)
+
+// PushText is a push's body for n events of kind, and its collapse key: a
+// summary only ("2 tasks finished"), since the relay and the push services
+// see it. ok is false for a kind it does not know.
+func PushText(kind string, n int) (body, collapse string, ok bool) {
+	one, many := "", ""
+	switch kind {
+	case KindApprovals:
+		one, many = "1 approval waiting", "%d approvals waiting"
+	case KindDone:
+		one, many = "1 task finished", "%d tasks finished"
+	case KindErrors:
+		one, many = "1 agent stopped with an error", "%d agents stopped with an error"
+	case KindQuota:
+		one, many = "A subscription is nearly used up", "%d subscriptions are nearly used up"
+	case KindMentions:
+		one, many = "1 new message for you", "%d new messages for you"
+	default:
+		return "", "", false
+	}
+	if n <= 1 {
+		return one, kind, true
+	}
+	return fmt.Sprintf(many, n), kind, true
+}
+
+// Notify tells devices that n events of kind (not approvals, which
+// watchApprovals follows itself) need a look: in-app to connected ones, a
+// push to the others, if the Hub's Notify option wants that kind. The push
+// leaves the icon's badge alone. It returns how many devices were reached.
+func (h *Hub) Notify(ctx context.Context, kind string, n int) (int, error) {
+	body, collapse, ok := PushText(kind, n)
+	if !ok || kind == KindApprovals || n <= 0 {
+		return 0, nil
+	}
+	if h.notify != nil && !h.notify(kind) {
+		return 0, nil
+	}
+	return h.Server.Notify(ctx, remote.Notification{Title: "Paddock", Body: body, Collapse: collapse, Kind: kind, KeepBadge: true})
+}
+
 // watchApprovals notifies devices when approvals start waiting in agentd:
 // in-app to connected ones, a push through the relay to the others.
 func watchApprovals(ctx context.Context, srv *remote.Server, o Options, log *slog.Logger) {
@@ -366,7 +418,7 @@ func watchApprovals(ctx context.Context, srv *remote.Server, o Options, log *slo
 				body = fmt.Sprintf("%d approvals waiting", n)
 			}
 			nctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			reached, err := srv.Notify(nctx, remote.Notification{Title: "Paddock", Body: body, Badge: n, Collapse: "approvals", Need: pairing.PermApprove})
+			reached, err := srv.Notify(nctx, remote.Notification{Title: "Paddock", Body: body, Badge: n, Collapse: "approvals", Kind: KindApprovals, Need: pairing.PermApprove})
 			cancel()
 			log.Info("approvals waiting", "count", n, "notified", reached, "err", err)
 		}

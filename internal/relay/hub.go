@@ -331,6 +331,10 @@ type Push struct {
 	Body     string       `json:"body"`
 	Badge    *int         `json:"badge,omitempty"`
 	Collapse string       `json:"collapse,omitempty"` // replaces an earlier push with the same key
+	// Kind is what the push is about (approvals, done, errors, quota,
+	// mentions), which the app reads from a tapped notification to open the
+	// right tab. A word from that list, never content.
+	Kind string `json:"kind,omitempty"`
 }
 
 // PushOutcome is one target's result.
@@ -344,7 +348,7 @@ type PushOutcome struct {
 // Push asks the relay to deliver a notification.
 func (h *HubLink) Push(ctx context.Context, p Push) ([]PushOutcome, error) {
 	raw, err := h.request(ctx, map[string]any{"t": "push", "to": p.To, "title": p.Title, "body": p.Body,
-		"badge": p.Badge, "collapse": p.Collapse})
+		"badge": p.Badge, "collapse": p.Collapse, "kind": p.Kind})
 	if err != nil {
 		return nil, err
 	}

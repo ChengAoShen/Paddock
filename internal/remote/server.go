@@ -572,6 +572,12 @@ type Notification struct {
 	Badge    int
 	Collapse string       // push collapse key, e.g. "approvals"
 	Need     pairing.Perm // only devices with at least this permission
+	// Kind is what it is about: approvals, done, errors, quota or
+	// mentions. Devices use it to open the right tab when it is tapped.
+	Kind string
+	// KeepBadge leaves the app icon's badge as it is (it counts approvals,
+	// which only an approvals push may change).
+	KeepBadge bool
 }
 
 // Notify delivers n. It returns how many devices were reached.
@@ -583,7 +589,7 @@ func (s *Server) Notify(ctx context.Context, n Notification) (int, error) {
 	connected := map[string]bool{}
 	for _, si := range s.Sessions() {
 		if si.Device.Perm.Allows(n.Need) {
-			if si.session.SendMessage(mustJSON(Message{T: "notify", Title: n.Title, Body: n.Body, Badge: n.Badge})) == nil {
+			if si.session.SendMessage(mustJSON(Message{T: "notify", Title: n.Title, Body: n.Body, Badge: n.Badge, Kind: n.Kind})) == nil {
 				connected[si.Device.ID] = true
 				reached++
 			}
@@ -611,8 +617,12 @@ func (s *Server) Notify(ctx context.Context, n Notification) (int, error) {
 	if len(to) == 0 {
 		return reached, nil
 	}
-	badge := n.Badge
-	res, err := link.Push(ctx, relay.Push{To: to, Title: n.Title, Body: n.Body, Badge: &badge, Collapse: n.Collapse})
+	p := relay.Push{To: to, Title: n.Title, Body: n.Body, Collapse: n.Collapse, Kind: n.Kind}
+	if !n.KeepBadge {
+		badge := n.Badge
+		p.Badge = &badge
+	}
+	res, err := link.Push(ctx, p)
 	for i, r := range res {
 		if i < len(ids) {
 			if r.OK {

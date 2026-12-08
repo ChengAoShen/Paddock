@@ -46,6 +46,12 @@ describe("push validation", () => {
     expect(validate([{ platform: "fcm", token: "t" }], { title: "x", body: "y".repeat(500) })).toMatch(/body/);
     expect(validate(new Array(40).fill({ platform: "fcm", token: "t" }), ok)).toMatch(/too many/);
   });
+
+  it("takes a kind from a short list, and nothing else to open a tab by", () => {
+    const to = [{ platform: "apns", token: "abc123" }];
+    expect(validate(to, { title: "Paddock", body: "1 task finished", kind: "done" })).toBeNull();
+    expect(validate(to, { title: "Paddock", body: "1 task finished", kind: "my secret prompt" })).toMatch(/kind/);
+  });
 });
 
 describe("APNs", () => {

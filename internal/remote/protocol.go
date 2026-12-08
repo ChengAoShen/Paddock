@@ -62,6 +62,7 @@ type Message struct {
 	Title string   `json:"title,omitempty"`
 	Body  string   `json:"body,omitempty"`
 	Badge int      `json:"badge,omitempty"`
+	Kind  string   `json:"kind,omitempty"` // what a notify is about (see Notification.Kind)
 	Addrs []string `json:"addrs,omitempty"`
 	Relay string   `json:"relay,omitempty"`
 }

@@ -18,7 +18,7 @@ import { Bucket } from "./ratelimit";
 //
 // Text messages: "ping" -> "pong" is answered by the runtime without
 // waking the room. The Hub may send JSON control messages:
-//   {"t":"push","id":…,"to":[…],"title":…,"body":…,"badge":…,"collapse":…}
+//   {"t":"push","id":…,"to":[…],"title":…,"body":…,"badge":…,"collapse":…,"kind":…}
 //   {"t":"revoke","id":…,"peer":"dev:…","until":unix}
 // and gets {"t":"push_result","id":…,"results":[…]} / {"t":"ack","id":…}
 // or {"t":"error","id":…,"error":…}.
@@ -255,7 +255,7 @@ export class Room extends DurableObject<Env> {
     const id = typeof m.id === "string" ? m.id.slice(0, 64) : undefined;
     switch (m.t) {
       case "push": {
-        const msg: PushMessage = { title: m.title ?? "", body: m.body, badge: m.badge, collapse: m.collapse || undefined };
+        const msg: PushMessage = { title: m.title ?? "", body: m.body, badge: m.badge, collapse: m.collapse || undefined, kind: m.kind || undefined };
         const bad = validate(m.to, msg);
         if (bad) return this.reply(ws, { t: "push_result", id, error: bad, results: [] });
         if (!(await this.takePush())) return this.reply(ws, { t: "push_result", id, error: "push rate limit", results: [] });
