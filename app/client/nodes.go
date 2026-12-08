@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"paddock/internal/poolshare"
 )
 
 // Distributed nodes (docs/PLAN.md §10): machines that run agents for the
@@ -46,6 +48,8 @@ type NodeInfo struct {
 		Installed bool   `json:"installed"`
 		Version   string `json:"version,omitempty"`
 	} `json:"agents"`
+	// SignIns are the machine's agent sign-ins (newer machines).
+	SignIns []poolshare.Found `json:"signins,omitempty"`
 }
 
 // NodeInvite is a one-time code for a node behind NAT to join.

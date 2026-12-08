@@ -22,6 +22,7 @@ import (
 	"paddock/internal/config"
 	"paddock/internal/hubserve"
 	"paddock/internal/pairing"
+	"paddock/internal/poolshare"
 	"paddock/internal/relay"
 	"paddock/internal/remote"
 )
@@ -125,6 +126,8 @@ func (h *hubLink) source(id string) client.Source {
 	return client.NewHub(client.HubOptions{
 		Name: name, Transport: tr, Gateway: "http://" + remote.ServiceGateway, Agentd: "http://" + remote.ServiceAgentd,
 		FileURL: fileURL,
+		// This computer's agent sign-ins, offered to the Hub's pool.
+		Local: localSignIns(),
 		Link: func() (string, string) {
 			cl := get()
 			if cl == nil {
@@ -519,3 +522,14 @@ func (s *Shell) ForgetHub(id string) error {
 
 // appIdentifier is the bundle id (mygo.json), the APNs topic.
 const appIdentifier = "ing.paddock.app"
+
+// localSignIns is this computer's agent sign-ins (internal/poolshare),
+// which a Hub it is joined to offers to add to its pool; a phone has
+// none.
+func localSignIns() *client.LocalSignIns {
+	if isPhone() {
+		return nil
+	}
+	name, _ := os.Hostname()
+	return &client.LocalSignIns{Name: name, Find: poolshare.Recent, Export: poolshare.Export}
+}
