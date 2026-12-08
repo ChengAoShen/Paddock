@@ -15,6 +15,7 @@ func useDesktopPlugins() {
 	if isPhone() {
 		return
 	}
+	useUpdateMirror() // dl.paddock.ing, else GitHub (updatemirror.go)
 	mygo.Use(updater.Plugin)
 	if runtime.GOOS != "darwin" {
 		// No menu bar, not even MyGo's default one (see setAppMenu).

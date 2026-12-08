@@ -24,9 +24,19 @@ import (
 // download) it reports through progress, which may be nil.
 type BinaryFinder func(goos, goarch string, progress func(string)) (string, error)
 
-// DefaultReleases is where Paddock's releases keep their files:
-// <DefaultReleases>/v<version>/<name> (updates.github in app/mygo.json).
+// DefaultMirror is Paddock's download mirror (deploy/dl), which keeps a
+// copy of each release's files, reachable where GitHub is not:
+// <DefaultMirror>/v<version>/<name>. The CLI is fetched from it first.
+const DefaultMirror = "https://dl.paddock.ing"
+
+// DefaultReleases is where Paddock's releases keep their files, on GitHub:
+// <DefaultReleases>/v<version>/<name>. The CLI is fetched from there when
+// the mirror does not give it.
 const DefaultReleases = "https://github.com/ChengAoShen/Paddock/releases/download"
+
+// headerTimeout is how long a server may take to answer a download before
+// the next one is asked.
+var headerTimeout = 30 * time.Second
 
 // BinarySource says where a Hub gets the CLI for its nodes.
 type BinarySource struct {
@@ -45,8 +55,9 @@ type BinarySource struct {
 	// Bundled is the CLI shipped with the app for this machine's platform
 	// (bin/paddock among its resources); "" or missing when none.
 	Bundled string
-	// Releases replaces DefaultReleases (tests).
-	Releases string
+	// Mirror and Releases replace DefaultMirror and DefaultReleases
+	// (tests).
+	Mirror, Releases string
 	// HTTP downloads; nil means a client with a 10-minute timeout.
 	HTTP *http.Client
 }
@@ -90,7 +101,8 @@ var buildMu sync.Mutex
 //     build, the module around the working directory) with GOOS/GOARCH
 //     and CGO_ENABLED=0;
 //  5. downloaded from the release of this version, checked against the
-//     release's SHA256SUMS.
+//     release's SHA256SUMS: from Paddock's mirror (dl.paddock.ing), else
+//     from GitHub.
 //
 // What it fetches or builds it keeps in home/bin, with its sidecar.
 func DefaultBinary(src BinarySource) BinaryFinder {
@@ -199,27 +211,82 @@ func build(src, goos, goarch, dst string) error {
 	return os.Rename(dst+".tmp", dst)
 }
 
-// fetch downloads the release's CLI for the platform to dst, refusing one
-// whose SHA-256 is not the one the release's SHA256SUMS lists.
+// releaseSource is a server of the release's files.
+type releaseSource struct {
+	name, base string // base: <base>/v<version>/<name>
+}
+
+// sources are where the CLI is fetched from, in order: the mirror, then
+// GitHub.
+func (s BinarySource) sources() []releaseSource {
+	mirror, releases := s.Mirror, s.Releases
+	if mirror == "" {
+		mirror = DefaultMirror
+	}
+	if releases == "" {
+		releases = DefaultReleases
+	}
+	return []releaseSource{{"dl.paddock.ing", mirror}, {"GitHub", releases}}
+}
+
+// fetch downloads the release's CLI for the platform to dst from the first
+// source that gives it, refusing one whose SHA-256 is not the one that
+// source's SHA256SUMS lists.
 func (s BinarySource) fetch(goos, goarch, dst string, progress func(string)) error {
 	v := strings.TrimPrefix(s.Version, "v")
-	base := s.Releases
-	if base == "" {
-		base = DefaultReleases
-	}
-	base = strings.TrimSuffix(base, "/") + "/v" + v + "/"
 	hc := s.HTTP
 	if hc == nil {
 		hc = &http.Client{Timeout: 10 * time.Minute}
 	}
 	asset := cliAsset(v, goos, goarch)
-	what := fmt.Sprintf("Getting Paddock for %s/%s…", goos, goarch)
-	progress(what)
+	var failed []string
+	for i, src := range s.sources() {
+		what := fmt.Sprintf("Getting Paddock for %s/%s from %s…", goos, goarch, src.name)
+		if i == 0 {
+			progress(what)
+		} else {
+			// in plain words here; the error, if it comes to that, says why
+			progress(s.sources()[i-1].name + " did not give it. " + what)
+		}
+		err := fetchFrom(hc, strings.TrimSuffix(src.base, "/")+"/v"+v+"/", asset, dst, func(pct int) { progress(fmt.Sprintf("%s %d%%", what, pct)) })
+		if err == nil {
+			return nil
+		}
+		failed = append(failed, fmt.Sprintf("%s did not give it (%v)", src.name, err))
+	}
+	return errors.New(strings.Join(failed, "; "))
+}
 
-	resp, err := hc.Get(base + "SHA256SUMS")
+// get requests u, giving up when the server has not answered within
+// headerTimeout; the body then takes as long as the client allows. Close
+// the body, and call done.
+func get(hc *http.Client, u string) (resp *http.Response, done func(), err error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	timer := time.AfterFunc(headerTimeout, cancel)
+	resp, err = hc.Do(req)
+	if !timer.Stop() && err != nil {
+		err = fmt.Errorf("no answer within %v", headerTimeout)
+	}
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	return resp, cancel, nil
+}
+
+// fetchFrom downloads asset from base to dst, checked against base's
+// SHA256SUMS.
+func fetchFrom(hc *http.Client, base, asset, dst string, report func(pct int)) error {
+	resp, done, err := get(hc, base+"SHA256SUMS")
 	if err != nil {
 		return fmt.Errorf("download SHA256SUMS: %w", err)
 	}
+	defer done()
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download %sSHA256SUMS: %s", base, resp.Status)
@@ -235,11 +302,13 @@ func (s BinarySource) fetch(goos, goarch, dst string, progress func(string)) err
 	if want == "" {
 		return fmt.Errorf("the release's SHA256SUMS does not list %s", asset)
 	}
+	resp.Body.Close()
 
-	resp, err = hc.Get(base + asset)
+	resp, done, err = get(hc, base+asset)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", asset, err)
 	}
+	defer done()
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download %s%s: %s", base, asset, resp.Status)
@@ -250,7 +319,7 @@ func (s BinarySource) fetch(goos, goarch, dst string, progress func(string)) err
 	}
 	defer os.Remove(tmp.Name())
 	h := sha256.New()
-	pw := &progressWriter{total: resp.ContentLength, report: func(pct int) { progress(fmt.Sprintf("%s %d%%", what, pct)) }}
+	pw := &progressWriter{total: resp.ContentLength, report: report}
 	_, err = io.Copy(io.MultiWriter(tmp, h, pw), resp.Body)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
