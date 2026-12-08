@@ -1,6 +1,6 @@
 // dl.paddock.ing
 //
-//   /latest.json                 {version, tag, assets: [{name, sha256}]} of the latest release
+//   /latest.json                 {version, tag, assets: [{name}]} of the latest release
 //   /latest/<name>               a file of the latest release
 //   /v<version>/<name>           a file of that release
 //   /f/<name>                    a file by its name alone: the release is the version in the
@@ -52,16 +52,23 @@ async function latest(env, ctx) {
     if (Date.now() - old.at < 5 * 60 * 1000) return old;
   }
   try {
-    // The redirect of /releases/latest names the tag; the release's
-    // SHA256SUMS lists its files. (GitHub's API refuses shared addresses.)
+    // The redirect of /releases/latest names the tag. (GitHub's API refuses
+    // shared addresses.)
     const r = await fetch(`${GH}/latest`, { headers: UA, redirect: "manual" });
     const m = (r.headers.get("Location") || "").match(/\/releases\/tag\/([^/?#]+)$/);
     if (!m || !TAG.test(m[1])) throw new Error("GitHub " + r.status);
     const tag = m[1];
-    const sums = await fetch(`${GH}/download/${tag}/SHA256SUMS`, { headers: UA });
-    if (!sums.ok) throw new Error("GitHub " + sums.status);
-    const assets = (await sums.text()).split("\n").map((l) => l.trim().split(/\s+/)).filter((f) => f.length === 2 && NAME.test(f[1].replace(/^\*/, "")))
-      .map((f) => ({ name: f[1].replace(/^\*/, ""), sha256: f[0] }));
+    // The release page's list of files names them all (SHA256SUMS leaves
+    // out what was uploaded after it, the APK for one).
+    const page = await fetch(`${GH}/expanded_assets/${tag}`, { headers: UA });
+    if (!page.ok) throw new Error("GitHub " + page.status);
+    const names = new Set();
+    for (const m of (await page.text()).matchAll(/\/releases\/download\/[^/"]+\/([^"?#]+)"/g)) {
+      const n = decodeURIComponent(m[1]);
+      if (NAME.test(n)) names.add(n);
+    }
+    if (names.size === 0) throw new Error("GitHub listed no files");
+    const assets = [...names].sort().map((name) => ({ name }));
     const now = { at: Date.now(), tag, version: tag.replace(/^v/, ""), assets };
     ctx.waitUntil(env.FILES.put("latest.json", JSON.stringify(now), { httpMetadata: { contentType: "application/json" } }));
     return now;
