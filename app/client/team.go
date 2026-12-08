@@ -37,6 +37,8 @@ type TeamStatus struct {
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// Machines are the Hub and the machines the members run on.
 	Machines []Machine `json:"machines,omitempty"`
+	// Advisor is the team's advisor (advisor.go).
+	Advisor *advisorWire `json:"advisor,omitempty"`
 }
 
 // Machine is a computer a team's agents run on, as the board shows it
@@ -213,6 +215,7 @@ type TeamCreate struct {
 	Worktree    *bool            `json:"worktree,omitempty"`
 	Gateway     bool             `json:"gateway,omitempty"`
 	AutoApprove bool             `json:"auto_approve,omitempty"`
+	Advisor     *advisorSpecWire `json:"advisor,omitempty"`
 }
 
 // OpResult is what a conversation operation returns.

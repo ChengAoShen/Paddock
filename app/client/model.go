@@ -117,6 +117,8 @@ type Task struct {
 	// the team's roster has them: the lead starts them when it hands out
 	// work (see StillPlanned for those that still have not started).
 	Planned []PlannedMember `json:"planned,omitempty"`
+	// Advisor is the team's advisor, when it has one (advisor.go).
+	Advisor *TaskAdvisor `json:"advisor,omitempty"`
 }
 
 // Role is an agent's place in its team.
@@ -130,6 +132,9 @@ const (
 	// RoleSecretary is the Hub's secretary: a conversation of its own, of
 	// no team, in no list (secretary.go).
 	RoleSecretary Role = "secretary"
+	// RoleAdvisor is a team's advisor (advisor.go): it reads and advises,
+	// never takes tasks or changes anything.
+	RoleAdvisor Role = "advisor"
 )
 
 // Agent is an agent session: a program with a model on a device, maybe a
@@ -854,9 +859,12 @@ type NewTask struct {
 	Images      []ImageInput `json:"images,omitempty"`
 	ProjectPath string       `json:"project_path"`
 	Branch      string       `json:"branch,omitempty"`
-	Template    string       `json:"template"` // solo | lead-workers | variants
+	Template    string       `json:"template"` // solo | lead-workers | variants | executor-advisor
 	Members     []Member     `json:"members"`
 	Permission  string       `json:"permission"` // ask | auto-edit | full-auto
+	// Advisor gives the team an advisor (advisor.go): the executor-advisor
+	// template always has one, the others when the person adds it.
+	Advisor *AdvisorSpec `json:"advisor,omitempty"`
 }
 
 // Member is one agent of a new team.

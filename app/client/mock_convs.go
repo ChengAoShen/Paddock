@@ -54,6 +54,9 @@ func (m *Mock) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 	query = strings.TrimSpace(query)
 	rows := []ConversationRow{}
 	for _, a := range w.Agents {
+		if a.Role == RoleAdvisor {
+			continue // a team's advisor is in no list, as on a Hub
+		}
 		r := rowOf(&w, a)
 		r.Archived = isArchived[a.ID]
 		if strings.HasPrefix(a.ID, "imp-") {

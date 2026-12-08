@@ -378,8 +378,25 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 				Asked  string `json:"asked"`
 				Actual string `json:"actual"`
 			} `json:"model"`
+			// Advisor: the team's advisor objected, held a done report, saw it
+			// go through over its objection, or answered the person
+			// (internal/team advisor.go).
+			Advisor *struct {
+				Kind     string `json:"kind"`
+				Model    string `json:"model"`
+				Question string `json:"question"`
+				Answer   string `json:"answer"`
+			} `json:"advisor"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
+		if a := m.Advisor; e.Kind == "notice" && a != nil && a.Kind != "" {
+			sev := "warning"
+			if a.Kind == "answer" {
+				sev = "info"
+			}
+			c.note(e.Time, m.Message, Note{Kind: "advisor_" + a.Kind, Severity: sev, Title: a.Question, Detail: a.Answer, Agent: a.Model})
+			break
+		}
 		if e.Kind == "notice" && m.Compact != "" {
 			c.autoCompact(e.Time, m.Compact, m.Percent, m.Message)
 			break
