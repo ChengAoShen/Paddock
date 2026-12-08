@@ -10,7 +10,8 @@
 // composer.go the composer, changes.go the changes panel, find.go the
 // search in the conversation, actions.go a message's actions, split.go the
 // split cards, panel and rejoin dialog, files.go images and attachments,
-// side.go the side question ("/btw") and its panel.
+// side.go the side question ("/btw") and its panel, background.go the
+// background tasks, Codex's reviews and its goal.
 package session
 
 import (
@@ -59,6 +60,7 @@ type state struct {
 	chg  changesState
 	find findState
 	btw  btwState // the side question panel (side.go)
+	bg   bgState  // the background tasks, the review and goal dialogs (background.go)
 
 	zoom string // the image opened larger, by its ref ("" for none)
 
@@ -184,7 +186,7 @@ func view(c *ui.Context, p *nui.Page) {
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
 	if !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.menuOpen || st.comp.menuShown(d) || st.btw.open {
+		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -340,6 +342,11 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.btw.open && (p.Phone || st.btwFly) {
 		sideSheet(c, p, st, d, w)
 	}
+	if st.bg.open && p.Phone && len(d.Tasks) > 0 {
+		tasksSheet(c, p, st, d)
+	}
+	reviewDialog(c, p, st, d)
+	goalDialog(c, p, st, d)
 	if st.split != nil {
 		splitPanelView(c, p, st, d, w)
 	}

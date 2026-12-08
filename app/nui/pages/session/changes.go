@@ -41,12 +41,13 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 		removed += f.Removed
 	}
 	ui.Column(c).Padding(14, 14, 20, 14).Children(func() {
-		ui.Row(c).Margin(4, 0, 8, 0).Children(func() {
+		ui.Row(c).Margin(4, 0, 8, 0).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, nui.T("Changed files")).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).Grow(1)
 			if len(d.Files) > 0 {
 				ui.Text(c, fmt.Sprintf("+%d", added)).FontSize(nui.FSXs).TextColor(k.Green)
 				ui.Text(c, fmt.Sprintf(" −%d", removed)).FontSize(nui.FSXs).TextColor(k.Red)
 			}
+			reviewButton(c, p, st, d) // background.go: Codex reviews them
 		})
 		if len(d.Files) == 0 {
 			ui.Text(c, nui.T("No changes in this worktree yet.")).FontSize(nui.FSSm).TextColor(k.Text3)

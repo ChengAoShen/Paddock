@@ -106,6 +106,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				openSplit(st, selectionOf(st, d), "")
 			}
 		}
+		bgChip(c, p, st, d, width) // background.go
 		if !p.Phone {
 			label := nui.T("Changes")
 			if n := len(d.Files); n > 0 {
@@ -359,7 +360,8 @@ func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 }
 
 // opsMenu is the header's ⋯: fork, hand off, undo the last turn, merge
-// into the lead, compact now, rename, export, the terminal, stop the team.
+// into the lead, compact now, Codex's review and goal, rename, export,
+// the terminal, stop the team.
 func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	a := d.Agent
 	var progs []client.Program
@@ -450,6 +452,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize the conversation so far to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
 				compactNow(p, d)
 			}
+			codexMenu(m, p, st, d) // background.go: review, goal
 		}
 		m.Separator()
 		if m.Item(nui.T("Rename…")).Chosen() {

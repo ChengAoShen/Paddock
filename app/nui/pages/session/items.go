@@ -221,6 +221,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 	})
+	goalBar(c, p, st, d, w) // background.go
 	composerView(c, p, st, d, w)
 }
 
@@ -495,6 +496,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		if it.Sub != nil {
 			subAgent(c, p, st, w, it)
 		}
+	case "review":
+		if it.Review != nil {
+			reviewCard(c, p, st, it)
+		}
 	case "deliverable":
 		deliverable(c, p, w, it)
 	case "permission":
@@ -533,7 +538,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 }
 
 var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "title": "rename",
-	"account": "person.crop.circle"}
+	"account": "person.crop.circle", "task": "terminal"}
 
 // noteText words a note (client.Note): what happened around the
 // conversation, in the page's language. A notice is in the agent's words.
@@ -568,6 +573,14 @@ func noteText(n *client.Note) string {
 		return nui.T("Title: {0}", n.Title)
 	case "account":
 		return accountNote(n)
+	case "task": // a background task ended (Detail its status)
+		switch n.Detail {
+		case client.TaskFailed:
+			return nui.T("Background task failed: {0}", n.Title)
+		case client.TaskStopped:
+			return nui.T("Background task stopped: {0}", n.Title)
+		}
+		return nui.T("Background task finished: {0}", n.Title)
 	}
 	s := nui.T(n.Title)
 	if n.Detail != "" {
