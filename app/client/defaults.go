@@ -59,14 +59,17 @@ type AgentCaps struct {
 	// Compact is the threshold's unit: percent (of the window), tokens,
 	// fraction (0-1), tokens_or_percent, or "" when it lives only in the
 	// program's own settings.
-	Compact       string   `json:"compact,omitempty"`
-	CompactToggle bool     `json:"compact_toggle,omitempty"`
-	MaxTurns      bool     `json:"max_turns,omitempty"`
-	Budget        bool     `json:"budget,omitempty"`
-	Dirs          bool     `json:"dirs,omitempty"`
-	Instructions  bool     `json:"instructions,omitempty"`
-	WebSearch     bool     `json:"web_search,omitempty"`
-	Efforts       []string `json:"efforts,omitempty"`
+	Compact       string `json:"compact,omitempty"`
+	CompactToggle bool   `json:"compact_toggle,omitempty"`
+	// CompactVia: the threshold is Paddock's, which runs this command
+	// between turns (the program has none of its own).
+	CompactVia   string   `json:"compact_via,omitempty"`
+	MaxTurns     bool     `json:"max_turns,omitempty"`
+	Budget       bool     `json:"budget,omitempty"`
+	Dirs         bool     `json:"dirs,omitempty"`
+	Instructions bool     `json:"instructions,omitempty"`
+	WebSearch    bool     `json:"web_search,omitempty"`
+	Efforts      []string `json:"efforts,omitempty"`
 }
 
 // AgentReported is what a program offered when a session of it last

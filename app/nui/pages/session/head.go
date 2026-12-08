@@ -198,7 +198,7 @@ func contextUse(c *ui.Context, p *nui.Page, a client.Agent) {
 	if !p.Phone {
 		label = nui.T("Context") + " " + label
 	}
-	tip := nui.T("{0} of {1} tokens of context used", nui.TokensText(a.ContextUsed), nui.TokensText(a.ContextSize))
+	tip := contextTip(a)
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Text(c, label).FontSize(nui.FSXs).TextColor(col).SingleLine()
 		if !p.Phone {
@@ -207,6 +207,17 @@ func contextUse(c *ui.Context, p *nui.Page, a client.Agent) {
 			})
 		}
 	}).Tooltip(tip)
+}
+
+// contextTip is the context meter's tooltip: the tokens used, and where
+// Paddock compacts when it does that itself (the agent has no threshold of
+// its own).
+func contextTip(a client.Agent) string {
+	tip := nui.T("{0} of {1} tokens of context used", nui.TokensText(a.ContextUsed), nui.TokensText(a.ContextSize))
+	if n := a.AutoCompact.Percent(a.ContextSize); n > 0 {
+		tip += "\n" + nui.T("Compacts at {0}% between turns", n)
+	}
+	return tip
 }
 
 // nameView is the agent's name; a double click renames it.
@@ -390,7 +401,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		if nui.Can(w, "full") {
 			ok, why := canCompact(d)
 			if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize the conversation so far to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
-				compactNow(p, a.ID)
+				compactNow(p, d)
 			}
 		}
 		m.Separator()

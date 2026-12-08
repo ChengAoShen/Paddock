@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -14,7 +13,8 @@ import (
 
 // canCompact reports whether the session's agent can be told to compact
 // its conversation now, and why not: it is told with its own command
-// (/compact, which Paddock's Codex driver turns into thread/compact/start),
+// (compact, compress or summarize, as client.CompactCommand finds it;
+// /compact, which Paddock's Codex driver turns into thread/compact/start),
 // so an agent that lists none cannot. Paddock's built-in drivers always
 // take it, though they list their commands only once a turn has run.
 func canCompact(d *client.SessionDetail) (bool, string) {
@@ -25,19 +25,21 @@ func canCompact(d *client.SessionDetail) (bool, string) {
 	if d.Agent.Driver == "native" && (d.Agent.Program == "claude" || d.Agent.Program == "codex") {
 		return true, ""
 	}
-	for _, cmd := range d.Commands {
-		if strings.TrimPrefix(cmd.Name, "/") == "compact" {
-			return true, ""
-		}
+	if client.CompactCommand(d.Commands) != "" {
+		return true, ""
 	}
 	return false, nui.T("This agent has no compact command")
 }
 
 // compactNow sends the agent its compact command; during a turn it waits
 // in the queue like any message.
-func compactNow(p *nui.Page, id string) {
+func compactNow(p *nui.Page, d *client.SessionDetail) {
+	id, cmd := d.Agent.ID, client.CompactCommand(d.Commands)
+	if cmd == "" {
+		cmd = "compact" // a built-in driver that has not listed its commands yet
+	}
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		return s.Prompt(ctx, id, client.PromptInput{Text: "/compact"})
+		return s.Prompt(ctx, id, client.PromptInput{Text: "/" + cmd})
 	}, func() { p.App.Reload("session:" + id) })
 }
 
@@ -64,6 +66,6 @@ func compactButton(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *clien
 		ui.Text(c, nui.T("Compact now")).FontSize(nui.FS2xs).SingleLine()
 	})
 	if ok && b.Clicked() {
-		compactNow(p, d.Agent.ID)
+		compactNow(p, d)
 	}
 }

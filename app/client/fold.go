@@ -345,8 +345,16 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 	case "error", "notice":
 		var m struct {
 			Message string `json:"message"`
+			// Compact: Paddock's own compaction between turns: start,
+			// end or failed.
+			Compact string `json:"compact"`
+			Percent int    `json:"percent"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
+		if e.Kind == "notice" && m.Compact != "" {
+			c.autoCompact(e.Time, m.Compact, m.Percent, m.Message)
+			break
+		}
 		c.add(Item{Kind: e.Kind, Time: e.Time, Text: m.Message})
 	}
 }
@@ -570,6 +578,28 @@ func (c *conversation) note(t time.Time, text string, n Note) {
 	c.add(Item{Kind: "notice", Time: t, Text: text, Note: &n})
 }
 
+// autoCompact folds Paddock's own compaction (agentd runs the agent's
+// compact command between turns) into the line the agent's compaction
+// makes: "Compacting at 82% of the context" while it runs, then "Context
+// compacted" with what the agent told; "Could not free context" is a
+// warning of its own.
+func (c *conversation) autoCompact(t time.Time, phase string, percent int, message string) {
+	switch phase {
+	case "start":
+		c.note(t, message, Note{Kind: "compaction", Running: true, Percent: percent})
+	case "end":
+		it := c.last("notice")
+		if it == nil || it.Note == nil || it.Note.Kind != "compaction" {
+			c.note(t, "Context compacted", Note{Kind: "compaction"})
+			break
+		}
+		it.Note.Running = false
+		it.Text = "Context compacted"
+	case "failed":
+		c.note(t, message, Note{Kind: "notice", Severity: "warning", Title: message})
+	}
+}
+
 // compaction folds the agent's compacting of its context into one line:
 // "Compacting…" while it runs, then that it was compacted, with the
 // tokens before and after when the agent tells them, and its summary.
@@ -611,6 +641,9 @@ func (c *conversation) compaction(t time.Time, kind string, raw json.RawMessage,
 	it.Text = "Context compacted"
 	if n.Running {
 		it.Text = "Compacting context…"
+		if n.Percent > 0 {
+			it.Text = fmt.Sprintf("Compacting at %d%% of the context", n.Percent)
+		}
 	}
 }
 

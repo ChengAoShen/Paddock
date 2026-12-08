@@ -287,6 +287,39 @@ func TestUsageTip(t *testing.T) {
 	}
 }
 
+// The context meter's tooltip adds where Paddock compacts when the agent
+// has no threshold of its own; the sample's OpenCode is such a session.
+func TestContextTipAutoCompact(t *testing.T) {
+	nui.SetLang("en")
+	a := client.Agent{ContextUsed: 168000, ContextSize: 200000}
+	if got, want := contextTip(a), "168k of 200k tokens of context used"; got != want {
+		t.Errorf("contextTip = %q, want %q", got, want)
+	}
+	a.AutoCompact = &client.AutoCompact{At: .8, Command: "compact"}
+	if got, want := contextTip(a), "168k of 200k tokens of context used\nCompacts at 80% between turns"; got != want {
+		t.Errorf("contextTip = %q, want %q", got, want)
+	}
+	a.AutoCompact = &client.AutoCompact{Tokens: 150000, Command: "compact"}
+	if got := contextTip(a); !strings.HasSuffix(got, "Compacts at 75% between turns") {
+		t.Errorf("contextTip for a token threshold = %q", got)
+	}
+	_, m := newApp(t, "/session/a-review", false)
+	if d := detail(t, m, "a-review"); d.Agent.AutoCompact == nil || !strings.Contains(contextTip(d.Agent), "between turns") {
+		t.Errorf("the sample's OpenCode session: %+v", d.Agent.AutoCompact)
+	}
+	if d := detail(t, m, "a-lead"); strings.Contains(contextTip(d.Agent), "between turns") {
+		t.Error("Claude's native threshold is shown as Paddock's")
+	}
+	n := &client.Note{Kind: "compaction", Running: true, Percent: 82}
+	if got, want := noteText(n), "Compacting at 82% of the context"; got != want {
+		t.Errorf("noteText = %q, want %q", got, want)
+	}
+	n.Running = false
+	if got := noteText(n); got != "Context compacted" {
+		t.Errorf("noteText = %q", got)
+	}
+}
+
 // An image of a tool's result shows under its card; a click opens it larger.
 func TestAgentImages(t *testing.T) {
 	a, m := newApp(t, "/session/a-frontend", false)

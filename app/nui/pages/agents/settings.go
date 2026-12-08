@@ -447,7 +447,11 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 				r.Children(func() {
 					nui.Toggle(c, &d.custom).Label(nui.T("Set where it compacts"))
 					if !d.custom {
-						nui.Faint(c, nui.T("The agent's own threshold"))
+						if caps.CompactVia != "" {
+							nui.Faint(c, nui.T("Not compacted unless you ask"))
+						} else {
+							nui.Faint(c, nui.T("The agent's own threshold"))
+						}
 						return
 					}
 					sl := ui.Slider(c, &d.share, 50, 95).Width(160).Label(nui.T("Compact threshold"))
@@ -458,6 +462,10 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 					text := nui.T("Compact at {0}% of the window", int(d.share))
 					if caps.Compact == "fraction" {
 						text = nui.T("Compact at {0} of the window", fmt.Sprintf("%.2f", d.share/100))
+					}
+					if caps.CompactVia != "" {
+						// The program has no threshold: Paddock runs its command.
+						text = nui.T("Compact at {0}% of the window (Paddock runs {1} between turns)", int(d.share), "/"+caps.CompactVia)
 					}
 					ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 				})

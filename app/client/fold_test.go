@@ -111,6 +111,45 @@ func TestFoldCompaction(t *testing.T) {
 
 // The agent's notices are lines; one told again (a retry's next attempt)
 // takes the place of the last.
+// Paddock's own compaction between turns is one quiet line, not a user
+// bubble: "Compacting at 82% of the context", then the compaction, whether
+// the agent tells it or not; a compaction that freed nothing says so once.
+func TestFoldAutoCompact(t *testing.T) {
+	f := newFolder()
+	f.event("turn_end", map[string]any{"stop_reason": "end_turn"})
+	f.event("notice", map[string]any{"compact": "start", "percent": 82, "command": "compact", "message": "Compacting at 82% of the context"})
+	if len(f.c.items) != 1 || f.c.items[0].Kind != "notice" || f.c.items[0].Text != "Compacting at 82% of the context" ||
+		!f.c.items[0].Note.Running || f.c.items[0].Note.Percent != 82 {
+		t.Fatalf("while it runs: %+v", f.c.items)
+	}
+	// The agent's own notices join the line.
+	f.update(map[string]any{"sessionUpdate": "compaction_update", "status": "started"})
+	if len(f.c.items) != 1 || f.c.items[0].Text != "Compacting at 82% of the context" {
+		t.Fatalf("the agent's start: %+v", f.c.items)
+	}
+	f.update(map[string]any{"sessionUpdate": "compaction_update", "status": "completed", "tokensBefore": 164000, "tokensAfter": 12000})
+	f.event("notice", map[string]any{"compact": "end", "message": "Context compacted"})
+	it := f.c.items[0]
+	if len(f.c.items) != 1 || it.Note.Running || it.Text != "Context compacted" || it.Note.Before != 164000 || it.Note.After != 12000 || it.Note.Percent != 82 {
+		t.Fatalf("done: %+v %+v", f.c.items, it.Note)
+	}
+	// An agent that says nothing of it still gets its line closed.
+	f.event("notice", map[string]any{"compact": "start", "percent": 90, "message": "Compacting at 90% of the context"})
+	f.event("notice", map[string]any{"compact": "end", "message": "Context compacted"})
+	f.event("notice", map[string]any{"compact": "failed", "message": "Could not free context"})
+	if len(f.c.items) != 3 || f.c.items[1].Note.Running || f.c.items[1].Text != "Context compacted" {
+		t.Fatalf("a silent agent: %+v", f.c.items)
+	}
+	if n := f.c.items[2]; n.Kind != "notice" || n.Text != "Could not free context" || n.Note.Severity != "warning" {
+		t.Fatalf("failed: %+v", n)
+	}
+	for _, it := range f.c.items {
+		if it.Kind == "user" {
+			t.Error("a user bubble for Paddock's own compaction")
+		}
+	}
+}
+
 func TestFoldNotices(t *testing.T) {
 	f := newFolder()
 	f.update(map[string]any{"sessionUpdate": "notice", "severity": "warning", "title": "Retrying the request", "description": "attempt 1 of 10"})

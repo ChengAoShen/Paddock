@@ -240,6 +240,10 @@ func mockCaps(program, driver string) AgentCaps {
 		return AgentCaps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true}
 	case "codex":
 		return AgentCaps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true}
+	case "opencode":
+		// No threshold of its own, and its sessions list /compact: Paddock
+		// runs it between turns (agentcfg.Caps.CompactVia).
+		return AgentCaps{Compact: "percent", CompactToggle: true, CompactVia: "compact"}
 	}
 	return AgentCaps{}
 }

@@ -72,6 +72,8 @@ func seed(now time.Time) *mockState {
 		{ID: "a-review", TaskID: "t-passkey", ParentID: "a-lead", Name: "Security review", Role: RoleReviewer, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode",
 			Model: "glm-5.3", ModelIcon: "zhipu", Device: "build-server", Direct: true, Status: StatusIdle, Activity: "Waiting for the handlers to land",
 			Turns: 1, TokensIn: 22_000, TokensOut: 1_800, CostUSD: 0, Started: ago(35 * m), Updated: ago(25 * m),
+			// OpenCode has no threshold of its own: Paddock compacts it between turns.
+			ContextUsed: 168_000, ContextSize: 200_000, AutoCompact: &AutoCompact{At: .8, Command: "compact"},
 			Timeline: []Span{span(35*m, 25*m, "think", "Threat model")}},
 
 		{ID: "a-pv-claude", TaskID: "t-pricing", Name: "Variant A", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
@@ -261,7 +263,7 @@ func seed(now time.Time) *mockState {
 		"claude":      {Model: "claude-opus-5-5", Mode: "acceptEdits", Effort: "high"},
 		"codex":       {Model: "gpt-6.2-sol", Mode: "auto", Effort: "medium"},
 		"antigravity": {Model: "gemini-3.1-pro", Mode: "default"},
-		"opencode":    {Model: "group/cheap", Device: "build-server"},
+		"opencode":    {Model: "group/cheap", Device: "build-server", Compact: &CompactDefault{At: .8}},
 		"kimi":        {Model: "kimi-k3"},
 	}
 	for i := range w.Programs {

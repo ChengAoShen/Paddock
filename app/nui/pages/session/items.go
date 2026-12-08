@@ -509,6 +509,9 @@ func noteText(n *client.Note) string {
 	switch n.Kind {
 	case "compaction":
 		if n.Running {
+			if n.Percent > 0 {
+				return nui.T("Compacting at {0}% of the context", n.Percent)
+			}
 			return nui.T("Compacting context…")
 		}
 		s := nui.T("Context compacted")

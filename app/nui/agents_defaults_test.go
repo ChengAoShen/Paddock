@@ -153,6 +153,21 @@ func TestDefaultsEditorByProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	// OpenCode has no threshold of its own but its sessions list /compact:
+	// the slider is Paddock's, said so.
+	openDefaults(t, tt, "OpenCode")
+	for _, s := range []string{"Auto-compact", "Compact threshold", "Compact at 80% of the window (Paddock runs /compact between turns)"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q for OpenCode in %q", s, tt.Texts())
+		}
+	}
+	if tt.HasText("Set in OpenCode's own settings.") {
+		t.Errorf("OpenCode's threshold is said to be its own: %q", tt.Texts())
+	}
+	if err := tt.Click("Done"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	openDefaults(t, tt, "Kimi CLI")
 	if !tt.HasText("Set in Kimi CLI's own settings.") || tt.HasText("Compact at (tokens)") || tt.HasText("Extra directories") || !tt.HasText("Advanced") {
 		t.Errorf("a program with no settings of Paddock's: %q", tt.Texts())

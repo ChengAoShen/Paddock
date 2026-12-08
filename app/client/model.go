@@ -176,11 +176,14 @@ type Agent struct {
 	TokensCached int64 `json:"tokens_cached,omitempty"`
 	// ContextUsed of ContextSize tokens fill the model's window; Size 0
 	// when unknown.
-	ContextUsed int64     `json:"context_used,omitempty"`
-	ContextSize int64     `json:"context_size,omitempty"`
-	CostUSD     float64   `json:"cost_usd"`
-	Started     time.Time `json:"started"`
-	Updated     time.Time `json:"updated"`
+	ContextUsed int64   `json:"context_used,omitempty"`
+	ContextSize int64   `json:"context_size,omitempty"`
+	CostUSD     float64 `json:"cost_usd"`
+	// AutoCompact is set while Paddock itself compacts the session's
+	// context between turns (its program has no threshold of its own).
+	AutoCompact *AutoCompact `json:"auto_compact,omitempty"`
+	Started     time.Time    `json:"started"`
+	Updated     time.Time    `json:"updated"`
 	// Timeline is the agent's activity over time, for the timeline view.
 	Timeline []Span `json:"timeline,omitempty"`
 	// Iteration is the round of a loop this agent runs (from 1); a loop's
@@ -578,6 +581,29 @@ type Item struct {
 	Note *Note `json:"note,omitempty"`
 }
 
+// AutoCompact is Paddock's own auto-compaction of a session
+// (agentd.AutoCompact): between turns, once the context is At of the
+// window (a share, 0.8) or Tokens full, it runs Command.
+type AutoCompact struct {
+	At      float64 `json:"at,omitempty"`
+	Tokens  int64   `json:"tokens,omitempty"`
+	Command string  `json:"command"`
+}
+
+// Percent is the share of a window of size at which it compacts, 0 when
+// unknown.
+func (a *AutoCompact) Percent(size int64) int {
+	switch {
+	case a == nil:
+		return 0
+	case a.At > 0:
+		return int(a.At*100 + .5)
+	case a.Tokens > 0 && size > 0:
+		return int(float64(a.Tokens)*100/float64(size) + .5)
+	}
+	return 0
+}
+
 // Note is something that happened around the conversation, told in a
 // quiet line of it: the context was compacted, the agent retries a
 // request or nears a limit (a notice), its mode, model or title changed.
@@ -594,6 +620,9 @@ type Note struct {
 	Running bool  `json:"running,omitempty"`
 	Before  int64 `json:"before,omitempty"`
 	After   int64 `json:"after,omitempty"`
+	// Percent: Paddock ran the compaction itself, the context being that
+	// full (a share of the window; 0 when not its own).
+	Percent int `json:"percent,omitempty"`
 }
 
 // Attachment is an image or file sent with a message.
@@ -661,6 +690,21 @@ type Checkpoint struct {
 type Command struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+}
+
+// CompactCommand is the name (without the slash) of the command among cmds
+// that compacts the agent's context: compact, else compress, else
+// summarize; "" when it lists none. "Compact now" sends it, and so does
+// Paddock's own auto-compaction (agentcfg.CompactCommand is the same rule).
+func CompactCommand(cmds []Command) string {
+	for _, want := range []string{"compact", "compress", "summarize"} {
+		for _, c := range cmds {
+			if strings.TrimPrefix(c.Name, "/") == want {
+				return want
+			}
+		}
+	}
+	return ""
 }
 
 // ModelOption is a model the session can switch to.
