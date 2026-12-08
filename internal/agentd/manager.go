@@ -290,6 +290,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
 		Gateway: !req.Direct, Only: req.Only, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now, SideOf: req.SideOf, Role: req.Role}
+	meta.TitleKept = req.Title != ""
 	if req.Settings != nil && !req.Settings.IsZero() {
 		meta.Settings = req.Settings
 	}

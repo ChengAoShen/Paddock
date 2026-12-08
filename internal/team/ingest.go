@@ -206,7 +206,7 @@ func (h *Hub) ingest(e agentd.Event) {
 		_, _ = h.db.UpdateSession(e.Session, func(x *store.Session) {
 			x.ImportedSeq = e.Seq
 			if x.Title == "" {
-				x.Title = firstLine(p.Text, 80)
+				x.Title = agentd.PromptTitle(p.Text)
 			}
 		})
 	case agentd.EventUpdate:
@@ -378,7 +378,9 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 			_ = h.db.SetUsage(store.Usage{Session: row.ID, Used: u.Usage.Used, Size: u.Usage.Size, Cost: u.Usage.Cost})
 		}
 	case acp.UpdateSessionInfo:
-		if u.Title != "" {
+		// A title given to the session (a team agent's, after its task) is
+		// not replaced by the agent's own.
+		if meta, err := h.m.Session(row.ID); u.Title != "" && (err != nil || !meta.TitleKept) {
 			_, _ = h.db.UpdateSession(row.ID, func(x *store.Session) { x.Title = u.Title })
 		}
 	}

@@ -143,6 +143,11 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 	// stays. In the same team, a lead that moved under a member's tree
 	// leaves the lead to the root above it.
 	if whole {
+		// Its messages and deliverables go with it: the board shows a
+		// team's history by the team.
+		if err := h.db.MoveTeamRecords(oldTeam, team); err != nil {
+			h.log.Warn("team history not moved", "from", oldTeam, "to", team, "err", err)
+		}
 		_, _ = h.db.UpdateTeam(oldTeam, func(t *store.Team) { t.Status, t.Lead = statusMerged, "" })
 		h.teamEvent(oldTeam, "team", map[string]string{"status": statusMerged, "into": team})
 	} else if oldTeam == team {
@@ -166,7 +171,8 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 		}
 		want, source := x.Name, firstNonEmpty(x.NameSource, store.NameSystem)
 		if want == "" || (want == "lead" && source == store.NameSystem) {
-			want = firstNonEmpty(x.Agent, "Agent")
+			// The program by its name (Claude Code), not its id (claude).
+			want = firstNonEmpty(h.programName(x.Agent), "Agent")
 		}
 		if _, err := h.setName(s, want, source, nil); err != nil {
 			h.log.Debug("name after attach", "session", s, "err", err)
@@ -275,6 +281,17 @@ func (h *Hub) attachable(id string) (store.Session, error) {
 		return x, badRequest(fmt.Errorf("%s is deleted", label(x)))
 	}
 	return x, nil
+}
+
+// programName is an agent program's name as people know it (Claude Code
+// for claude), its id when agentd does not know it.
+func (h *Hub) programName(id string) string {
+	for _, a := range h.m.Agents() {
+		if a.ID == id && a.Name != "" {
+			return a.Name
+		}
+	}
+	return id
 }
 
 // rootOf is the top of x's chain of parents within its team.

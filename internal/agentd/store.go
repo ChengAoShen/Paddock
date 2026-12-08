@@ -103,16 +103,20 @@ type Meta struct {
 	// Code session began (identity only), which Claude Code holds the
 	// conversation to; SignInNow, filled when the session is read, is who
 	// it is signed in as now when that is someone else (signin.go).
-	SignIn      *SignIn   `json:"sign_in,omitempty"`
-	SignInNow   *SignIn   `json:"sign_in_now,omitempty"`
-	AutoApprove bool      `json:"auto_approve,omitempty"`
-	ACPSession  string    `json:"acp_session,omitempty"`
-	Title       string    `json:"title,omitempty"`
-	Status      string    `json:"status"`
-	Error       string    `json:"error,omitempty"`
-	Turns       int       `json:"turns"`
-	Created     time.Time `json:"created"`
-	Updated     time.Time `json:"updated"`
+	SignIn      *SignIn `json:"sign_in,omitempty"`
+	SignInNow   *SignIn `json:"sign_in_now,omitempty"`
+	AutoApprove bool    `json:"auto_approve,omitempty"`
+	ACPSession  string  `json:"acp_session,omitempty"`
+	Title       string  `json:"title,omitempty"`
+	// TitleKept: the title was given (by whoever made the session, as a
+	// team names its agents after their tasks, or by the person): the
+	// agent's own titles (session_info_update) do not replace it.
+	TitleKept bool      `json:"title_kept,omitempty"`
+	Status    string    `json:"status"`
+	Error     string    `json:"error,omitempty"`
+	Turns     int       `json:"turns"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
 	// Node is the machine the session runs on (a node's name; empty for
 	// this one) and Offline is set while that node is disconnected.
 	Node    string `json:"node,omitempty"`

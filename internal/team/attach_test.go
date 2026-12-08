@@ -161,6 +161,9 @@ func TestAttachLeadMovesTeam(t *testing.T) {
 		store.Session{ID: "w", Parent: "l1", Name: "后端", Role: "worker"},
 		store.Session{ID: "loose", Name: "merger", Role: "merger"}) // top-level, no parent
 	e.put(t, store.Session{ID: "s", Name: "lead", NameSource: store.NameSystem})
+	if _, err := e.h.Send(store.BusMessage{Team: t1.ID, From: "w", FromName: "后端", To: "l1", Kind: "report", Text: "Report (done): ok"}, []string{"l1"}); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := e.h.AttachSession(ctx, "l1", AttachRequest{Parent: "s"}); err != nil {
 		t.Fatal(err)
@@ -169,8 +172,13 @@ func TestAttachLeadMovesTeam(t *testing.T) {
 	if s.Team == "" || s.Team == t1.ID || l1.Team != s.Team || l1.Parent != "s" || l1.Role != "worker" {
 		t.Fatalf("s=%+v l1=%+v", s, l1)
 	}
-	if l1.Name == "lead" || l1.Name == s.Name {
-		t.Fatalf("l1 kept a clashing name %q (s %q)", l1.Name, s.Name)
+	// The old lead is named after its program as people know it, not its id.
+	if l1.Name != "Fake" {
+		t.Fatalf("l1's name %q (s %q), want the program's name", l1.Name, s.Name)
+	}
+	// The merged team's messages are the new team's.
+	if msgs, _ := e.h.db.TeamMessages(s.Team, 0); len(msgs) != 1 || msgs[0].Text != "Report (done): ok" {
+		t.Fatalf("messages of the team now: %+v", msgs)
 	}
 	for _, id := range []string{"w", "loose"} {
 		if x := e.row(t, id); x.Team != s.Team || x.Parent != "l1" {

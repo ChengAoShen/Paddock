@@ -161,6 +161,25 @@ func (s *Store) TeamMessages(team string, since int64) ([]BusMessage, error) {
 	return out, rows.Err()
 }
 
+// MoveTeamRecords gives team from's bus messages and deliverables to team
+// to (a team merged into another keeps its history there).
+func (s *Store) MoveTeamRecords(from, to string) error {
+	if from == "" || to == "" || from == to {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`UPDATE bus_messages SET team_id=? WHERE team_id=?`, `UPDATE deliverables SET team_id=? WHERE team_id=?`} {
+		if _, err := tx.Exec(q, to, from); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // TeamEvent is one event of a team's stream (bus messages, members
 // joining, reports, deliverables, status).
 type TeamEvent struct {

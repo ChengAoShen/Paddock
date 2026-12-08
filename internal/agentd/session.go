@@ -780,7 +780,7 @@ func (s *Session) turn(p PromptRecord) {
 	meta := s.meta
 	c := s.client
 	if s.meta.Title == "" {
-		s.meta.Title = firstLine(p.Text, 80)
+		s.meta.Title = PromptTitle(p.Text)
 	}
 	s.mu.Unlock()
 	// A side thread only reads: its turns change nothing to go back to.
@@ -953,7 +953,9 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	case acp.UpdateSessionInfo:
 		if n.Update.Title != "" {
 			s.mu.Lock()
-			s.meta.Title = n.Update.Title
+			if !s.meta.TitleKept {
+				s.meta.Title = n.Update.Title
+			}
 			s.mu.Unlock()
 		}
 	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
@@ -1291,6 +1293,23 @@ func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
 	ev := ModeEvent{PermissionMode: pm, AgentMode: want, Cause: "start"}
 	s.mu.Unlock()
 	s.publish(EventMode, ev)
+}
+
+// PromptTitle is a conversation's title made from a prompt: its first
+// line, or for a team agent's first prompt the first line of its task (what
+// follows "## Task", after Paddock's brief); none for a note of Paddock's
+// own ("[Paddock …]": team messages, reports).
+func PromptTitle(text string) string {
+	t := strings.TrimSpace(text)
+	if strings.HasPrefix(t, "[Paddock") {
+		return ""
+	}
+	if strings.HasPrefix(t, "You are ") {
+		if _, task, ok := strings.Cut(t, "\n\n## Task\n\n"); ok {
+			t = task
+		}
+	}
+	return firstLine(t, 80)
 }
 
 func firstLine(s string, max int) string {

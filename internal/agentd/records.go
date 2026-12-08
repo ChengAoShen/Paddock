@@ -50,7 +50,7 @@ func (m *Manager) SetTitle(ctx context.Context, id, title string) (Meta, error) 
 	}
 	if s := m.get(id); s != nil {
 		s.mu.Lock()
-		s.meta.Title = title
+		s.meta.Title, s.meta.TitleKept = title, true
 		s.mu.Unlock()
 		s.save()
 		return s.Meta(), nil
@@ -59,7 +59,7 @@ func (m *Manager) SetTitle(ctx context.Context, id, title string) (Meta, error) 
 	if err != nil {
 		return Meta{}, notFound(fmt.Errorf("no session %s", id))
 	}
-	meta.Title, meta.Updated = title, time.Now().UTC()
+	meta.Title, meta.TitleKept, meta.Updated = title, true, time.Now().UTC()
 	if err := m.store.Save(meta); err != nil {
 		return meta, err
 	}

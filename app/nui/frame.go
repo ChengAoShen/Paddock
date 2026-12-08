@@ -312,8 +312,8 @@ func (a *App) navButtons(c *ui.Context, k *Tokens) {
 // RoleName is an agent's name as the pages show it (board.tsx roleName):
 // "Lead" for an unnamed lead.
 func RoleName(ag client.Agent) string {
-	if ag.Name == "" || (ag.Role == client.RoleLead && strings.EqualFold(ag.Name, "lead")) {
-		if ag.Role == client.RoleLead {
+	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") {
+		if ag.Role == client.RoleLead || ag.Name != "" {
 			return T("Lead")
 		}
 		if ag.Name == "" {
