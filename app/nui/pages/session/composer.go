@@ -865,8 +865,8 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	label := a.ProgramName + " · " + model
 	b := pill(c, label, false).Disabled(!nui.Can(w, "full")).Tooltip(nui.T("Agent and model"))
 	shown := label
-	if p.Phone { // the mark says the program
-		shown = model
+	if p.Phone { // the mark says the program and the vendor
+		shown = phoneModelName(model)
 		b.MinWidth(58) // never under its mark and chevron
 	}
 	if cp.modelOpen {
@@ -885,6 +885,16 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		nui.MenuGlass(c, panel)
 		modelMenu(c, p, st, d, w, models, iconOf)
 	})
+}
+
+// phoneModelName is a model's name in a phone's pill, where the program's
+// mark already says the vendor: without a "vendor/" route and without
+// "claude-" ("claude/claude-opus-5-5" is "opus-5-5").
+func phoneModelName(model string) string {
+	if i := strings.LastIndex(model, "/"); i >= 0 && i < len(model)-1 {
+		model = model[i+1:]
+	}
+	return strings.TrimPrefix(model, "claude-")
 }
 
 func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, models []client.ModelInfo, iconOf func(string) string) {

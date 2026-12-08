@@ -176,3 +176,19 @@ func TestSwitchesInPlace(t *testing.T) {
 		}
 	}
 }
+
+// A phone's model pill names the model without the vendor's route and
+// without "claude-": the program's mark says the vendor.
+func TestPhoneModelName(t *testing.T) {
+	for in, want := range map[string]string{
+		"claude-opus-5-5":        "opus-5-5",
+		"claude/claude-opus-5-5": "opus-5-5",
+		"codex/gpt-6-luna":       "gpt-6-luna",
+		"gpt-6.2-sol":            "gpt-6.2-sol",
+		"group/coding":           "coding",
+	} {
+		if got := phoneModelName(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
