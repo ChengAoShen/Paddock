@@ -13,6 +13,10 @@ import (
 	"time"
 )
 
+// Now is the pool's clock: a cooldown's end and a window's renewal are
+// read against it. Tests move it on.
+var Now = time.Now
+
 // Failure is why an upstream refused a request.
 type Failure int
 
@@ -53,6 +57,16 @@ type Window struct {
 	// Balance and Currency describe a balance window.
 	Balance  float64 `json:"balance,omitempty"`
 	Currency string  `json:"currency,omitempty"`
+	// Model, when set, is the model family the window counts alone
+	// (Claude's "Week · Opus" is "opus"): it limits only requests for a
+	// model of that family. Without it the window limits every request.
+	Model string `json:"model,omitempty"`
+}
+
+// Counts reports whether the window limits a request for model: a
+// window of the whole plan does, a model family's only that family's.
+func (w Window) Counts(model string) bool {
+	return w.Model == "" || strings.Contains(strings.ToLower(model), w.Model)
 }
 
 // KindOf names a window by its length in minutes.
@@ -134,7 +148,7 @@ func (s *State) Snapshot() Snapshot {
 			snap.Models[k] = *v
 		}
 	}
-	if time.Now().Before(s.restUntil) {
+	if Now().Before(s.restUntil) {
 		snap.RestUntil, snap.RestWhy = s.restUntil, s.restWhy.String()
 	}
 	if len(s.windows) > 0 {
@@ -158,7 +172,7 @@ func (s *State) Restore(snap Snapshot) {
 			s.models[k] = &v
 		}
 	}
-	if time.Now().Before(snap.RestUntil) {
+	if Now().Before(snap.RestUntil) {
 		s.restUntil = snap.RestUntil
 		for f := FailNone; f <= FailClient; f++ {
 			if f.String() == snap.RestWhy {
@@ -193,7 +207,7 @@ func (s *State) RestUntil() time.Time {
 func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
+	now := Now()
 	if now.Sub(s.lastFail) > 30*time.Minute {
 		s.streak = 0
 	}
@@ -210,7 +224,7 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 		d = 15 * time.Minute
 		if !resetAt.IsZero() {
 			d = min(resetAt.Sub(now), 8*24*time.Hour)
-		} else if w, ok := s.fullestWindowLocked(); ok && !w.ResetAt.IsZero() {
+		} else if w, ok := s.fullestWindowLocked(nil); ok && !w.ResetAt.IsZero() {
 			d = min(w.ResetAt.Sub(now), 8*24*time.Hour)
 		}
 	case FailCredit:
@@ -272,7 +286,7 @@ func (s *State) SetWindow(name string, w Window) {
 		s.windows = map[string]Window{}
 	}
 	s.windows[name] = w
-	s.updated = time.Now()
+	s.updated = Now()
 	s.quotaErr = ""
 	s.mu.Unlock()
 }
@@ -284,24 +298,92 @@ func (s *State) QuotaFailed(why string) {
 	s.mu.Unlock()
 }
 
-// Used is the fullest window's used percent, -1 if unknown.
+// Used is the fullest window's used percent, -1 if unknown: every
+// window, a model family's too.
 func (s *State) Used() (float64, time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	w, ok := s.fullestWindowLocked()
+	w, ok := s.fullestWindowLocked(nil)
 	if !ok {
 		return -1, time.Time{}
 	}
 	return w.UsedPercent, w.ResetAt
 }
 
-func (s *State) fullestWindowLocked() (Window, bool) {
+// UsedFor is Used for a request for model: the plan's windows and those
+// of model's family, not another family's ("" is the plan's alone).
+func (s *State) UsedFor(model string) (float64, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.fullestWindowLocked(func(w Window) bool { return w.Counts(model) })
+	if !ok {
+		return -1, time.Time{}
+	}
+	return w.UsedPercent, w.ResetAt
+}
+
+// Spent reports whether a window that limits model is used up and not yet
+// renewed, and when the last such window renews (zero if none says).
+func (s *State) Spent(model string) (bool, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := Now()
+	spent := false
+	var until time.Time
+	for _, w := range s.windows {
+		if !w.Counts(model) || w.UsedPercent < 100 || (!w.ResetAt.IsZero() && !w.ResetAt.After(now)) {
+			continue
+		}
+		spent = true
+		if w.ResetAt.After(until) {
+			until = w.ResetAt
+		}
+	}
+	return spent, until
+}
+
+// SpentOnly reports whether model is held back by a window of its own
+// family alone, the plan's windows having room: another family's model
+// may still be sent to the account.
+func (s *State) SpentOnly(model string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := Now()
+	own := false
+	for _, w := range s.windows {
+		if !w.Counts(model) || w.UsedPercent < 100 || (!w.ResetAt.IsZero() && !w.ResetAt.After(now)) {
+			continue
+		}
+		if w.Model == "" {
+			return false
+		}
+		own = true
+	}
+	return own
+}
+
+// Rest is the cooldown's end and its cause (FailNone when not resting).
+func (s *State) Rest() (time.Time, Failure) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !Now().Before(s.restUntil) {
+		return time.Time{}, FailNone
+	}
+	return s.restUntil, s.restWhy
+}
+
+// fullestWindowLocked is the fullest window not yet renewed among those
+// keep takes (every one when keep is nil).
+func (s *State) fullestWindowLocked(keep func(Window) bool) (Window, bool) {
 	var best Window
 	ok := false
-	now := time.Now()
+	now := Now()
 	for _, w := range s.windows {
 		if !w.ResetAt.IsZero() && w.ResetAt.Before(now) {
 			continue // renewed since we read it
+		}
+		if keep != nil && !keep(w) {
+			continue
 		}
 		if !ok || w.UsedPercent > best.UsedPercent {
 			best, ok = w, true
@@ -338,9 +420,18 @@ var Strategies = []string{Smart, Ordered, Rotate, LeastUsed, Pace}
 // Order sorts candidates the smart way (see OrderBy).
 func Order[T Candidate](cands []T, now time.Time) []T { return OrderBy(Smart, cands, now, 0) }
 
-// OrderBy sorts candidates for the next request by strategy, keeping
-// config order among equals. Under every strategy resting accounts are
-// dropped and nearly spent ones (≥98 %) go last; among the rest:
+// OrderBy is OrderFor a request whose model no window of a model family
+// limits.
+func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64) []T {
+	return OrderFor(strategy, cands, now, turn, "")
+}
+
+// OrderFor sorts candidates for the next request, for model, by strategy,
+// keeping config order among equals. Under every strategy resting accounts
+// are dropped, and so are those a window that limits model has used up
+// (the plan's, or model's family's: an account whose "Week · Opus" is
+// spent still serves Sonnet); nearly spent ones (≥98 %) go last. Use is
+// read from the windows that limit model. Among the rest:
 //
 //   - smart: the one whose fullest window resets soonest first (90 %+ after
 //     the others), so quota that would expire unused is spent first;
@@ -349,7 +440,7 @@ func Order[T Candidate](cands []T, now time.Time) []T { return OrderBy(Smart, ca
 //   - usage: the least used first (unknown counts as unused);
 //   - pace: the most allowance left per hour until reset first, so each
 //     window lasts until it renews (unknown goes after known).
-func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64) []T {
+func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint64, model string) []T {
 	type ranked struct {
 		c     T
 		tier  int
@@ -364,7 +455,10 @@ func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64
 		if st.Resting(now) {
 			continue
 		}
-		used, reset := st.Used()
+		if spent, _ := st.Spent(model); spent {
+			continue
+		}
+		used, reset := st.UsedFor(model)
 		r := ranked{c: c, tier: 1, used: used, reset: reset, i: i}
 		switch {
 		case used >= 98:
@@ -452,7 +546,7 @@ func Classify(status int, h http.Header, body []byte) (Failure, time.Time) {
 		return FailQuota, reset
 	case status == 429:
 		// A reset further than a few minutes away is a plan window, not a rate.
-		if !reset.IsZero() && time.Until(reset) > 5*time.Minute {
+		if !reset.IsZero() && reset.Sub(Now()) > 5*time.Minute {
 			return FailQuota, reset
 		}
 		return FailRate, reset
@@ -467,7 +561,7 @@ func Classify(status int, h http.Header, body []byte) (Failure, time.Time) {
 }
 
 func resetFrom(h http.Header, body []byte) time.Time {
-	now := time.Now()
+	now := Now()
 	if m := reUnixReset.FindSubmatch(body); m != nil {
 		if n, err := strconv.ParseInt(string(m[1]), 10, 64); err == nil {
 			return time.Unix(n, 0)

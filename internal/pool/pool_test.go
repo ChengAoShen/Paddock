@@ -101,3 +101,49 @@ func TestBalanceWindowCountsAsSpent(t *testing.T) {
 		t.Fatal("KindOf")
 	}
 }
+
+// A model family's own window holds back only that family's requests;
+// the plan's window spent holds back every request.
+func TestModelWindowIsRespected(t *testing.T) {
+	now := time.Now()
+	cands := mk(now, "a", 10.0, 1.0, "b", 40.0, 2.0)
+	cands[0].st.SetWindow("seven_day_opus", Window{Model: "opus", UsedPercent: 100, ResetAt: now.Add(48 * time.Hour)})
+	if got := names(OrderFor(Smart, cands, now, 0, "claude-opus-4-8")); got != "b" {
+		t.Fatalf("opus: %s, want only b", got)
+	}
+	if got := names(OrderFor(Smart, cands, now, 0, "claude-sonnet-5-5")); got != "ab" {
+		t.Fatalf("sonnet: %s, want ab", got)
+	}
+	if !cands[0].st.SpentOnly("claude-opus-4-8") || cands[0].st.SpentOnly("claude-sonnet-5-5") {
+		t.Fatal("SpentOnly")
+	}
+	if used, _ := cands[0].st.UsedFor("claude-sonnet-5-5"); used != 10 {
+		t.Fatalf("sonnet's use read from opus's window: %v", used)
+	}
+	cands[1].st.SetWindow("w", Window{UsedPercent: 100, ResetAt: now.Add(time.Hour)})
+	if got := names(OrderFor(Smart, cands, now, 0, "claude-sonnet-5-5")); got != "a" {
+		t.Fatalf("plan window spent: %s, want a", got)
+	}
+}
+
+// An account used up comes back when its window renews, read against the
+// pool's clock, with no restart and no new poll.
+func TestSpentComesBackAtReset(t *testing.T) {
+	start := time.Now()
+	clock := start
+	Now = func() time.Time { return clock }
+	defer func() { Now = time.Now }()
+	cands := mk(start, "a", 100.0, 5.0, "b", 20.0, 100.0)
+	cands[1].st.Fail(FailQuota, start.Add(3*time.Hour)) // b told its reset by a 429
+	if got := names(OrderFor(Smart, cands, clock, 0, "m")); got != "" {
+		t.Fatalf("both spent: %q", got)
+	}
+	clock = start.Add(3*time.Hour + time.Second)
+	if got := names(OrderFor(Smart, cands, clock, 0, "m")); got != "b" {
+		t.Fatalf("after b's reset: %q", got)
+	}
+	clock = start.Add(5*time.Hour + time.Second)
+	if got := names(OrderFor(Smart, cands, clock, 0, "m")); got != "ab" {
+		t.Fatalf("after a's window renewed: %q", got)
+	}
+}
