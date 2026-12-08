@@ -57,7 +57,7 @@ func secretaryMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 				ResetSecretary(p)
 			})
 		}
-	})
+	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 }
 
 // ResetSecretary starts the secretary's conversation afresh and opens it.
