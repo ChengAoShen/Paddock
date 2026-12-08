@@ -5,7 +5,7 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"Pair with your Hub": "和你的 Hub 配对",
-		"In Paddock on your machine, open Devices › Phones, then scan its code": "在机器上的 Paddock 里打开 设备 › 手机，然后扫码",
+		"On the Hub's machine open Devices › Phones, then scan the code": "在 Hub 所在的机器上打开 设备 › 手机，然后扫码",
 		"Paste a link instead":    "改为粘贴链接",
 		"Pair":                    "配对",
 		"Scan another Hub's code": "扫码连接另一个 Hub",

@@ -103,7 +103,7 @@ func PairCard(c *ui.Context, p *Page) {
 	k := Tok(c)
 	Card(c).Padding(16).Gap(10).Children(func() {
 		ui.Text(c, T("Pair with your Hub")).FontSize(17).FontWeight(700).TextColor(k.Text)
-		ui.Text(c, T("In Paddock on your machine, open Devices › Phones, then scan its code")).
+		ui.Text(c, T("On the Hub's machine open Devices › Phones, then scan the code")).
 			FontSize(FSSm).LineHeight(1.5).TextColor(k.Text2).Wrap()
 		if Btn(c, T("Scan code"), "qrcode", BtnPrimary, BtnMd).Height(44).FillWidth().Clicked() {
 			ScanPairing(p, pr)

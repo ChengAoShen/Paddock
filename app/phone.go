@@ -356,8 +356,8 @@ func (p *phoneShell) openScanner() {
 			})
 			ui.Column(c).Padding(20).Gap(8).Background(ui.RGB(0, 0, 0)).Children(func() {
 				ui.Text(c, tr("Scan the code your Hub shows", "扫描 Hub 显示的二维码")).FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
-				msg := tr("In Paddock on your machine, open Devices › Phones. The code exchanges keys; nothing goes through an account.",
-					"在机器上的 Paddock 里打开 设备 › 手机。二维码只用来交换密钥，不经过任何账号。")
+				msg := tr("On the Hub's machine open Devices › Phones. The code exchanges keys; nothing goes through an account.",
+					"在 Hub 所在的机器上打开 设备 › 手机。二维码只用来交换密钥，不经过任何账号。")
 				if p.scanErr != "" {
 					msg = p.scanErr
 				}

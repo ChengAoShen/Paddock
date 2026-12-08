@@ -55,7 +55,7 @@ func pairPhone(t *testing.T, src client.Source, start string) (*nui.App, *scanBa
 func TestPhoneBoardUnpairedShowsPairCard(t *testing.T) {
 	a, b := pairPhone(t, client.NewEmpty(), "/board")
 	tt := phoneTester(a, "/board")
-	for _, s := range []string{"Pair with your Hub", "In Paddock on your machine, open Devices › Phones, then scan its code", "Scan code", "Paste a link instead"} {
+	for _, s := range []string{"Pair with your Hub", "On the Hub's machine open Devices › Phones, then scan the code", "Scan code", "Paste a link instead"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}

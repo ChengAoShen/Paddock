@@ -183,7 +183,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()
 			}
 		} else if !pf.Browser {
-			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("In Paddock on your machine, open Devices › Phones"))
+			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("On the Hub's machine open Devices › Phones"))
 		}
 		if pf.Sample && desktop {
 			// quiet: a link under the two ways to start
