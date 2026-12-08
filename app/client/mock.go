@@ -129,6 +129,9 @@ func (m *Mock) syncSessionLocked(d *SessionDetail) {
 	if t := m.taskLocked(d.Agent.TaskID); t != nil {
 		d.Task = *t
 	}
+	if d.Options == nil {
+		d.Options = mockOptions(d.Agent.Program, d.Agent.Effort)
+	}
 	d.Team = d.Team[:0]
 	for _, o := range m.st.ws.Agents {
 		if o.TaskID == d.Agent.TaskID {

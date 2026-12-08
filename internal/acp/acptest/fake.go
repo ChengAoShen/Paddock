@@ -18,6 +18,8 @@
 //	draw     show an image in a message and one in a tool call's result
 //	outside  try to write outside the session directory and report the error
 //	wait     ask permission and block until the turn is cancelled
+//	launch   report the session/new params, the config options set, the
+//	         process arguments and the named environment variables
 //	anything else: echo the prompt (and any image's mime type)
 //
 // A prompt with a line "mcp [steps...]" runs that script instead (see
@@ -70,11 +72,53 @@ type agent struct {
 	modeLog []string
 	running map[string]bool // sessions with a prompt running
 	n       int
+	config  map[string]map[string]any // session -> option id -> value
+	setLog  []string                  // "id=value" of every set_config_option
+	newReq  map[string]string         // session -> its session/new (or load) params
+}
+
+// OptionsEnv, when set, lists the config options the fake agent reports
+// besides its model: "effort" (a thought_level select: low, medium, high)
+// and "fast" (a boolean, when the client advertises boolean options).
+const OptionsEnv = "PADDOCK_FAKE_ACP_OPTIONS"
+
+// CapsEnv lists the session capabilities the fake agent advertises
+// (comma-separated: additionalDirectories, systemPrompt).
+const CapsEnv = "PADDOCK_FAKE_ACP_CAPS"
+
+// options are the session's config options as they now are.
+func (a *agent) options(sid string) []any {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	cur := a.config[sid]
+	val := func(id string, def any) any {
+		if v, ok := cur[id]; ok {
+			return v
+		}
+		return def
+	}
+	out := []any{map[string]any{
+		"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": val("model", "fake-small"),
+		"options": []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}},
+	}}
+	for _, id := range strings.Split(os.Getenv(OptionsEnv), ",") {
+		switch id {
+		case "effort":
+			out = append(out, map[string]any{
+				"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": val("effort", "medium"),
+				"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "medium", "name": "Medium"}, map[string]any{"value": "high", "name": "High"}},
+			})
+		case "fast":
+			out = append(out, map[string]any{"id": "fast", "name": "Fast mode", "type": "boolean", "currentValue": val("fast", false)})
+		}
+	}
+	return out
 }
 
 // Main runs the fake agent on stdin/stdout until stdin closes.
 func Main() {
-	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}, running: map[string]bool{}}
+	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}, running: map[string]bool{},
+		config: map[string]map[string]any{}, newReq: map[string]string{}}
 	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
 	<-a.conn.Done()
 }
@@ -99,12 +143,19 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if !req.ClientCapabilities.FS.WriteTextFile || !req.ClientCapabilities.Terminal {
 			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "fake agent needs fs and terminal"}
 		}
+		caps := map[string]any{}
+		for _, c := range strings.Split(os.Getenv(CapsEnv), ",") {
+			if c != "" {
+				caps[c] = map[string]any{}
+			}
+		}
 		res := map[string]any{
 			"protocolVersion": 1,
 			"agentCapabilities": map[string]any{
-				"loadSession":        true,
-				"promptCapabilities": map[string]any{"image": true, "embeddedContext": true},
-				"futureCapability":   map[string]any{"x": 1}, // unknown fields must be ignored
+				"loadSession":         true,
+				"promptCapabilities":  map[string]any{"image": true, "embeddedContext": true},
+				"sessionCapabilities": caps,
+				"futureCapability":    map[string]any{"x": 1}, // unknown fields must be ignored
 			},
 			"authMethods": []any{map[string]any{"id": "fake", "name": "Fake login"}},
 			"agentInfo":   map[string]any{"name": "fake-agent", "version": "0.0.1"},
@@ -149,6 +200,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		}
 		a.cwd[id] = req.Cwd
 		a.mcp[id] = req.McpServers
+		a.newReq[id] = string(params)
 		a.mu.Unlock()
 		if method == "session/load" {
 			a.update(id, map[string]any{"sessionUpdate": "user_message_chunk", "content": acp.TextBlock("earlier prompt")})
@@ -170,12 +222,9 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		}
 		a.mu.Unlock()
 		return map[string]any{
-			"sessionId": id,
-			"modes":     map[string]any{"currentModeId": current, "availableModes": modes},
-			"configOptions": []any{map[string]any{
-				"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "fake-small",
-				"options": []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}},
-			}},
+			"sessionId":     id,
+			"modes":         map[string]any{"currentModeId": current, "availableModes": modes},
+			"configOptions": a.options(id),
 		}, nil
 	case "session/set_mode":
 		var req acp.SetModeRequest
@@ -189,13 +238,21 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 	case "session/set_config_option":
 		var req struct {
 			SessionID string `json:"sessionId"`
-			Value     string `json:"value"`
+			ConfigID  string `json:"configId"`
+			Value     any    `json:"value"`
 		}
 		_ = json.Unmarshal(params, &req)
-		return map[string]any{"configOptions": []any{map[string]any{
-			"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": req.Value,
-			"options": []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}},
-		}}}, nil
+		if req.ConfigID == "" {
+			req.ConfigID = "model"
+		}
+		a.mu.Lock()
+		if a.config[req.SessionID] == nil {
+			a.config[req.SessionID] = map[string]any{}
+		}
+		a.config[req.SessionID][req.ConfigID] = req.Value
+		a.setLog = append(a.setLog, fmt.Sprintf("%s=%v", req.ConfigID, req.Value))
+		a.mu.Unlock()
+		return map[string]any{"configOptions": a.options(req.SessionID)}, nil
 	case "session/prompt":
 		var req acp.PromptRequest
 		if err := json.Unmarshal(params, &req); err != nil {
@@ -317,6 +374,18 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": img})
 		a.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": "shot", "title": "Screenshot", "kind": "other", "status": "completed",
 			"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "image", "data": "eW8=", "mimeType": "image/png"}}}}) // "yo"
+		return done()
+	case "launch":
+		// What the agent was started with: its session/new params, the
+		// config options set since, its arguments and the environment
+		// variables named after the word.
+		a.mu.Lock()
+		msg := "new: " + a.newReq[sid] + "\nset: " + strings.Join(a.setLog, ",") + "\nargs: " + strings.Join(os.Args[1:], " ")
+		a.mu.Unlock()
+		for _, k := range strings.Fields(text)[1:] {
+			msg += "\nenv " + k + "=" + os.Getenv(k)
+		}
+		a.say(sid, msg)
 		return done()
 	case "modes":
 		a.mu.Lock()

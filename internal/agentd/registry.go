@@ -43,6 +43,10 @@ type Agent struct {
 	// Defaults are the agent's defaults (model, mode, effort, direct,
 	// device), filled in by Manager.Agents.
 	Defaults *agentcfg.Default `json:"defaults,omitempty"`
+	// Reported is what the agent offered when a session of it last became
+	// ready (its modes, models and config options), through the driver its
+	// defaults name; filled in by Manager.Agents, absent until one has run.
+	Reported *Reported `json:"reported,omitempty"`
 	// TUI is the agent's own terminal interface, for terminal mode.
 	TUI *TUI `json:"tui,omitempty"`
 	// Modes maps Paddock's permission modes (ask, edit, plan, bypass) to

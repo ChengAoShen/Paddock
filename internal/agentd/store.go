@@ -23,7 +23,7 @@ import (
 // Event kinds in a session's log.
 const (
 	EventSession    = "session"    // the session was created or resumed: Meta
-	EventReady      = "ready"      // the agent is up: agent info, modes, models
+	EventReady      = "ready"      // the agent is up: agent info, modes, models, configOptions
 	EventPrompt     = "prompt"     // the user's prompt: PromptRecord
 	EventUpdate     = "update"     // an ACP session/update, as received
 	EventPermission = "permission" // the agent asks: Approval
@@ -41,6 +41,7 @@ const (
 	// terminal (terminal/create), as it comes: TermOutput. A tool call
 	// names the terminal in its content ({type: "terminal", terminalId}).
 	EventTermOutput = "terminal_output"
+	EventConfig     = "config" // Paddock changed one of the agent's config options: ConfigEvent
 )
 
 // Session statuses.

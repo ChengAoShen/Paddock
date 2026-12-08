@@ -488,7 +488,13 @@ type SessionDetail struct {
 	Checkpoints []Checkpoint  `json:"checkpoints"`
 	Commands    []Command     `json:"commands"`
 	Models      []ModelOption `json:"models"`
-	Busy        bool          `json:"busy"` // a turn is running
+	// Options are the settings the agent itself reports (effort, fast
+	// mode…), as they now are; Modes its own session modes and AgentMode
+	// the one it is in.
+	Options   []ConfigOption `json:"options,omitempty"`
+	Modes     []ModeOption   `json:"modes,omitempty"`
+	AgentMode string         `json:"agent_mode,omitempty"`
+	Busy      bool           `json:"busy"` // a turn is running
 	// Queue is the messages sent during a turn, waiting for their own.
 	// QueuePaused: they wait for the user, who stopped the turn (Resume,
 	// or the next message sent, lets them go on).

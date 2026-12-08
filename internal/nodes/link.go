@@ -482,6 +482,22 @@ func (n *node) handle(id string, e agentd.Event) {
 			}
 			n.mu.Unlock()
 		}
+	case agentd.EventConfig:
+		var ev agentd.ConfigEvent
+		if json.Unmarshal(e.Data, &ev) == nil && (ev.Model != "" || ev.Effort != "") {
+			n.mu.Lock()
+			if m, ok := n.metas[id]; ok {
+				if ev.Model != "" {
+					m.Model = ev.Model
+				}
+				if ev.Effort != "" {
+					m.Effort = ev.Effort
+				}
+				n.metas[id] = m
+				_ = n.h.m.SessionStore().Save(m)
+			}
+			n.mu.Unlock()
+		}
 	case agentd.EventCheckpoint:
 		var raw map[string]json.RawMessage
 		if json.Unmarshal(e.Data, &raw) == nil && raw["session"] != nil {

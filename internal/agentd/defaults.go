@@ -74,11 +74,8 @@ func (m *Manager) DefaultDevice(agent string) string {
 // setEffort selects a reasoning effort through the agent's session config
 // option for it (category thought_level, or an id naming effort).
 func setEffort(ctx context.Context, c *acp.Client, sid, effort string) error {
-	for _, o := range c.ConfigOptions(sid) {
-		id := strings.ToLower(o.ID)
-		if o.Category == "thought_level" || strings.Contains(id, "effort") || strings.Contains(id, "reasoning") || strings.Contains(id, "thought") {
-			return c.SetConfigOption(ctx, sid, o.ID, effort)
-		}
+	if o, ok := effortOption(c.ConfigOptions(sid)); ok {
+		return c.SetConfigOption(ctx, sid, o.ID, effort)
 	}
 	return errors.New("the agent has no effort setting")
 }

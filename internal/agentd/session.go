@@ -362,6 +362,15 @@ func (s *Session) start(resume bool) {
 		}
 	}
 	models, current := client.Models(sid)
+	options := client.ConfigOptions(sid)
+	if options == nil {
+		options = []acp.ConfigOption{}
+	}
+	rep := Reported{Models: models, ConfigOptions: options}
+	if st := client.Modes(sid); st != nil {
+		rep.Modes = st.AvailableModes
+	}
+	s.m.noteReported(meta, rep)
 	s.publish(EventReady, map[string]any{
 		"agent":           info.AgentInfo,
 		"capabilities":    info.AgentCapabilities,
@@ -369,6 +378,7 @@ func (s *Session) start(resume bool) {
 		"modes":           client.Modes(sid),
 		"models":          models,
 		"model":           current,
+		"configOptions":   options,
 		"permission_mode": s.Meta().PermissionMode,
 		"mode":            s.Meta().Mode,
 		"steer":           client.CanSteer(),

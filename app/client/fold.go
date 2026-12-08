@@ -33,13 +33,17 @@ type conversation struct {
 	plan     []PlanEntry
 	commands []Command
 	models   []ModelOption
-	files    map[string]*ChangedFile
-	order    []string
-	queue    []QueuedPrompt // messages waiting for their turn
-	paused   bool           // the queue waits for the user (a Stop kept it)
-	steer    bool           // the agent takes a message for its running turn
-	busy     bool
-	status   string
+	// options are the agent's config options as last reported and modes
+	// its own session modes.
+	options []ConfigOption
+	modes   []ModeOption
+	files   map[string]*ChangedFile
+	order   []string
+	queue   []QueuedPrompt // messages waiting for their turn
+	paused  bool           // the queue waits for the user (a Stop kept it)
+	steer   bool           // the agent takes a message for its running turn
+	busy    bool
+	status  string
 	// model, agentMode and title are the session's as last told, for a
 	// line when one changes; modeAt is the line of the last mode change.
 	model     string
@@ -234,11 +238,27 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			Model  string        `json:"model"`
 			Mode   string        `json:"mode"`
 			Steer  bool          `json:"steer"`
+			Modes  *struct {
+				Current   string       `json:"currentModeId"`
+				Available []ModeOption `json:"availableModes"`
+			} `json:"modes"`
+			Options []wireOption `json:"configOptions"`
 		}
 		_ = json.Unmarshal(e.Data, &r)
 		c.models, c.steer = r.Models, r.Steer
+		c.options = configOptions(r.Options)
 		c.queue, c.paused = nil, false // a restarted agent starts with none
-		c.model, c.agentMode = r.Model, r.Mode
+		c.model, c.agentMode, c.modes = r.Model, r.Mode, nil
+		if r.Modes != nil {
+			c.modes, c.agentMode = r.Modes.Available, firstNonEmpty(r.Modes.Current, r.Mode)
+		}
+	case "config":
+		var r struct {
+			Options []wireOption `json:"configOptions"`
+		}
+		if json.Unmarshal(e.Data, &r) == nil && r.Options != nil {
+			c.options = configOptions(r.Options)
+		}
 	case "mode":
 		var m struct {
 			PermissionMode string `json:"permission_mode"`
@@ -320,6 +340,7 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 				Message string `json:"message"`
 			} `json:"paddock"`
 		} `json:"_meta"`
+		Options []wireOption `json:"configOptions"` // config_option_update
 	}
 	_ = json.Unmarshal(raw, &head)
 	switch head.Kind {
@@ -363,6 +384,7 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 			c.modeAt = c.items[len(c.items)-1].ID
 		}
 	case "config_option_update":
+		c.options = configOptions(head.Options)
 		var o struct {
 			Options []struct {
 				ID           string          `json:"id"`

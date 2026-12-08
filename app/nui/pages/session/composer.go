@@ -247,6 +247,8 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 				modelPill(c, p, st, d, w)
 				modePill(c, p, a, nui.Can(w, "approve"))
+				effortPill(c, p, d, nui.Can(w, "full"))
+				optionsPill(c, p, d, nui.Can(w, "full"))
 				bypassPill(c, p, a)
 				ui.Spacer(c)
 				switch {
@@ -722,9 +724,9 @@ type vendor struct {
 
 // modelPill is the agent and its model; it opens the models grouped by
 // vendor, with search, each vendor's quota left, and whether a model comes
-// from a subscription or a pool. Choosing one continues the conversation
-// there (the same agent with the full history, or another agent with a
-// summary).
+// from a subscription or a pool. Choosing one of the agent's own models
+// switches it in place; any other continues the conversation there (the
+// same agent with the full history, or another agent with a summary).
 func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
 	a := d.Agent
@@ -912,7 +914,13 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 				if o.Hovered() {
 					o.Background(k.Hover)
 				}
-				if o.Clicked() {
+				if o.Clicked() && it.own && ownsModel(d, it.id) {
+					// The agent's own model: it switches in place.
+					cp.modelOpen = false
+					if !on {
+						setConfig(p, a.ID, "model", it.id)
+					}
+				} else if o.Clicked() {
 					cp.modelOpen = false
 					prog := a.Program
 					if !it.own {

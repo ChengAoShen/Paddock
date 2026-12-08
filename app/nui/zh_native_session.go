@@ -3,6 +3,9 @@ package nui
 // zhNativeSession are the Chinese of strings only the native session page
 // has.
 var zhNativeSession = map[string]string{
+	"Effort":                            "推理强度",
+	"Reasoning effort":                  "推理强度",
+	"Agent options":                     "Agent 选项",
 	"Double-click to rename":            "双击重命名",
 	"Latest message":                    "最新消息",
 	"Final message":                     "最终回复",

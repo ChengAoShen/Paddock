@@ -27,6 +27,7 @@ import (
 //	POST /v1/sessions/{id}/queue/{qid}/send       send a waiting message now (QueueSendRequest)
 //	POST /v1/sessions/{id}/queue/{qid}/move       reorder the waiting messages (QueueMoveRequest)
 //	POST /v1/sessions/{id}/queue/resume           let a paused queue go on
+//	POST /v1/sessions/{id}/config                 set one of the agent's config options (ConfigSetRequest) -> Meta
 //	POST /v1/sessions/{id}/cancel                 cancel the current turn (CancelRequest: drop or keep the queue)
 //	POST /v1/sessions/{id}/stop                   stop the agent
 //	POST /v1/sessions/{id}/resume                 restart a stopped session
@@ -107,6 +108,14 @@ func (m *Manager) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/queue/resume", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, m.ResumeQueue(r.Context(), r.PathValue("id")))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/config", func(w http.ResponseWriter, r *http.Request) {
+		var req ConfigSetRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		meta, err := m.SetConfig(r.Context(), r.PathValue("id"), req)
+		reply(w, meta, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		// No body, or an empty one, is the cancel there always was: the

@@ -147,9 +147,16 @@ func New(opts Options) (*Manager, error) {
 func (m *Manager) Agents() []Agent {
 	list := m.reg.List()
 	d, _ := m.Defaults()
+	reportedMu.Lock()
+	rep := m.loadReported()
+	reportedMu.Unlock()
 	for i := range list {
-		if v, ok := d[list[i].ID]; ok {
+		v, ok := d[list[i].ID]
+		if ok {
 			list[i].Defaults = &v
+		}
+		if r, ok := rep[reportedKey(list[i].ID, v.Driver)]; ok {
+			list[i].Reported = &r
 		}
 	}
 	return list

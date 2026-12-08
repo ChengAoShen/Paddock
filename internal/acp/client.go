@@ -183,16 +183,17 @@ func (c *Client) Info() *InitializeResponse {
 }
 
 // Initialize negotiates the protocol, advertising file and terminal
-// support.
+// support and boolean config options.
 func (c *Client) Initialize(ctx context.Context) (*InitializeResponse, error) {
 	info := c.opts.ClientInfo
 	if info.Name == "" {
 		info = Implementation{Name: "paddock", Title: "Paddock"}
 	}
 	req := InitializeRequest{
-		ProtocolVersion:    ProtocolVersion,
-		ClientCapabilities: ClientCapabilities{FS: FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true}, Terminal: true},
-		ClientInfo:         &info,
+		ProtocolVersion: ProtocolVersion,
+		ClientCapabilities: ClientCapabilities{FS: FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true}, Terminal: true,
+			Session: &ClientSessionCapabilities{ConfigOptions: &ConfigOptionsCapabilities{Boolean: &struct{}{}}}},
+		ClientInfo: &info,
 	}
 	if _, ok := c.opts.Handler.(Elicitor); ok {
 		req.ClientCapabilities.Elicitation = &ElicitationCapabilities{Form: &struct{}{}, URL: &struct{}{}}
@@ -327,6 +328,17 @@ func (c *Client) Modes(sessionID string) *SessionModeState {
 	return nil
 }
 
+// Has reports whether the agent advertises a session capability
+// (additionalDirectories, systemPrompt, resume…).
+func (c *Client) Has(sessionCapability string) bool {
+	i := c.Info()
+	if i == nil {
+		return false
+	}
+	_, ok := i.AgentCapabilities.SessionCapabilities[sessionCapability]
+	return ok
+}
+
 // ConfigOptions are the session's settings, as last reported.
 func (c *Client) ConfigOptions(sessionID string) []ConfigOption {
 	c.mu.Lock()
@@ -421,6 +433,13 @@ func (c *Client) SetModel(ctx context.Context, sessionID, model string) error {
 		}
 		return fmt.Errorf("model %q not offered; choose one of: %s", model, strings.Join(names, ", "))
 	}
+	return c.SetModelID(ctx, sessionID, id)
+}
+
+// SetModelID picks the session's model by its exact id, offered or not:
+// for an agent that takes ids beyond the ones it lists (Claude Code takes
+// any model's full name).
+func (c *Client) SetModelID(ctx context.Context, sessionID, id string) error {
 	if o, ok := c.option(sessionID, "model"); ok {
 		return c.SetConfigOption(ctx, sessionID, o.ID, id)
 	}

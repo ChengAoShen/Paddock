@@ -600,6 +600,8 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Files = c.changedFiles()
 	d.Commands = append([]Command(nil), c.commands...)
 	d.Models = append([]ModelOption(nil), c.models...)
+	d.Options = append([]ConfigOption(nil), c.options...)
+	d.Modes, d.AgentMode = append([]ModeOption(nil), c.modes...), c.agentMode
 	d.Queue = append([]QueuedPrompt(nil), c.queue...)
 	d.QueuePaused, d.Steer = c.paused, c.steer
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting

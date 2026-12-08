@@ -42,6 +42,19 @@ type ClientCapabilities struct {
 	// (structured questions to the user: Claude Code's AskUserQuestion,
 	// MCP servers' elicitations).
 	Elicitation *ElicitationCapabilities `json:"elicitation,omitempty"`
+	// Session says what the client renders of a session's settings.
+	Session *ClientSessionCapabilities `json:"session,omitempty"`
+}
+
+// ClientSessionCapabilities are the client's session capabilities: here,
+// that it shows boolean config options (an agent then sends an on/off
+// setting as a boolean instead of a two-value select).
+type ClientSessionCapabilities struct {
+	ConfigOptions *ConfigOptionsCapabilities `json:"configOptions,omitempty"`
+}
+
+type ConfigOptionsCapabilities struct {
+	Boolean *struct{} `json:"boolean,omitempty"`
 }
 
 // ElicitationCapabilities says which elicitation modes the client renders.
@@ -182,12 +195,30 @@ func (m McpServer) MarshalJSON() ([]byte, error) {
 type NewSessionRequest struct {
 	Cwd        string      `json:"cwd"`
 	McpServers []McpServer `json:"mcpServers"`
+	// AdditionalDirectories are more roots the session may work in
+	// (absolute paths), for agents that advertise
+	// sessionCapabilities.additionalDirectories.
+	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// SystemPrompt adds to the agent's system prompt, for agents that
+	// advertise sessionCapabilities.systemPrompt.
+	SystemPrompt *SystemPrompt `json:"systemPrompt,omitempty"`
+	// Meta is the request's _meta: an agent's own extensions.
+	Meta json.RawMessage `json:"_meta,omitempty"`
+}
+
+// SystemPrompt is a client's system prompt: Mode "append" adds Content
+// (text blocks) to the agent's own.
+type SystemPrompt struct {
+	Mode    string         `json:"mode"`
+	Content []ContentBlock `json:"content"`
 }
 
 type LoadSessionRequest struct {
-	SessionID  string      `json:"sessionId"`
-	Cwd        string      `json:"cwd"`
-	McpServers []McpServer `json:"mcpServers"`
+	SessionID             string          `json:"sessionId"`
+	Cwd                   string          `json:"cwd"`
+	McpServers            []McpServer     `json:"mcpServers"`
+	AdditionalDirectories []string        `json:"additionalDirectories,omitempty"`
+	Meta                  json.RawMessage `json:"_meta,omitempty"`
 }
 
 type SessionMode struct {
@@ -253,6 +284,13 @@ func (o ConfigOption) Current() string {
 	var s string
 	_ = json.Unmarshal(o.CurrentValue, &s)
 	return s
+}
+
+// On is the current value of a boolean option.
+func (o ConfigOption) On() bool {
+	var b bool
+	_ = json.Unmarshal(o.CurrentValue, &b)
+	return b
 }
 
 type NewSessionResponse struct {
