@@ -110,6 +110,15 @@ func startPhone() {
 		p.wins[0].Show()
 	}
 	p.tabs = tabs
+	if tabs != nil {
+		// A tab shown again draws anew: what changed while it was hidden
+		// (an approval that came in) was built but not shown.
+		tabs.OnSelect(func(i int) {
+			if i >= 0 && i < len(p.wins) {
+				p.wins[i].Invalidate()
+			}
+		})
+	}
 	data.onChange = func() { p.updateBadge() }
 	shell.onTerminal = nil
 	nui.PickFiles = phonePick
