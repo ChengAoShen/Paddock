@@ -161,6 +161,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	h.qcond = sync.NewCond(&h.qmu)
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	m.Extend(h)
+	m.SetPromptHook(h.withSecretaryNote)
 	m.SetRules(db) // approval rules live in the Hub's store
 	h.reconcileEnded()
 	go h.run()

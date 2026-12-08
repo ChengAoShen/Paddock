@@ -74,6 +74,9 @@ type Manager struct {
 	log      *slog.Logger
 
 	ext    atomic.Pointer[Extension]
+	// promptHook may rewrite the text of a prompt before it is delivered
+	// (the Hub adds its pending notes to the secretary's next message).
+	promptHook atomic.Pointer[func(id, text string) string]
 	nodesR atomic.Pointer[NodeRouter]
 	rules  atomic.Pointer[RuleStore]
 	guard  *Guard
@@ -478,6 +481,9 @@ func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) erro
 	if err != nil {
 		return err
 	}
+	if hp := m.promptHook.Load(); hp != nil {
+		req.Text = (*hp)(id, req.Text)
+	}
 	rec := PromptRecord{Text: req.Text, Files: req.Files}
 	for _, u := range req.Uploads {
 		rel, err := saveUpload(s.Meta().Dir, u)
@@ -872,3 +878,7 @@ func saveUpload(dir string, u FileUpload) (string, error) {
 		return rel, err
 	}
 }
+
+// SetPromptHook sets a function that may rewrite the text of a prompt to a
+// local session just before it is delivered.
+func (m *Manager) SetPromptHook(f func(id, text string) string) { m.promptHook.Store(&f) }

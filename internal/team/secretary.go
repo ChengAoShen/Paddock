@@ -138,6 +138,7 @@ type secretary struct {
 	sugg   map[string]SecretarySuggestion
 	known  map[string]bool // what needs the person, as last seen
 	queued []briefItem     // new since the last briefing
+	note   string          // what changed in its settings, for its next message
 	briefs []time.Time     // briefings sent
 	last   time.Time       // the last briefing
 	// open serializes creating, resetting and switching it.
@@ -318,6 +319,13 @@ func (h *Hub) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryS
 		if _, err := h.OpenSecretary(ctx); err != nil {
 			return h.Secretary(), err
 		}
+		if r.Session != "" && (s.Act != prev.Act || s.Control != prev.Control || s.Brief != prev.Brief || s.HourlyCap != prev.HourlyCap) {
+			// The conversation runs on: tell it with its next message
+			// (not a turn of its own, which would spend quota).
+			h.sec.mu.Lock()
+			h.sec.note = secretarySettingsNote(s)
+			h.sec.mu.Unlock()
+		}
 		if s.Model != "" && s.Model != prev.Model && r.Session != "" {
 			if meta, err := h.m.Session(r.Session); err == nil && meta.Model != s.Model {
 				if _, err := h.m.SetConfig(ctx, r.Session, agentd.ConfigSetRequest{ID: "model", Value: s.Model}); err != nil {
@@ -327,6 +335,54 @@ func (h *Hub) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryS
 		}
 	}
 	return h.Secretary(), nil
+}
+
+// secretarySettingsNote is the quiet message that tells the running
+// secretary what it may do now.
+func secretarySettingsNote(s SecretarySettings) string {
+	return "[Paddock settings] The person changed your settings. What you may do now:\n" + secretarySettingsLines(s) +
+		"This replaces what you were told before about these settings."
+}
+
+// secretarySettingsLines says what the settings let it do.
+func secretarySettingsLines(s SecretarySettings) string {
+	var b strings.Builder
+	if s.Act == SecretaryAnswer {
+		b.WriteString("- Act: answer. You may answer clearly safe, routine approvals and questions with answer_approval; anything dangerous or unsure stays for the person (suggest instead).\n")
+	} else {
+		b.WriteString("- Act: advise only. answer_approval is refused; use suggest.\n")
+	}
+	if s.Control {
+		b.WriteString("- Control: on. You may stop or resume agents (stop_session, resume_session).\n")
+	} else {
+		b.WriteString("- Control: off. You may not stop or resume agents.\n")
+	}
+	if s.Brief {
+		fmt.Fprintf(&b, "- Briefs: on, at most %d an hour.\n", s.HourlyCap)
+	} else {
+		b.WriteString("- Briefs: off. Paddock sends you no [Paddock brief] unless the person asks.\n")
+	}
+	return b.String()
+}
+
+// withSecretaryNote adds the pending settings note to a message for the
+// secretary: before a Paddock message (it folds with it), after the
+// person's own words.
+func (h *Hub) withSecretaryNote(id, text string) string {
+	if id == "" || id != h.secRecord().Session || strings.HasPrefix(text, "[Paddock settings]") {
+		return text
+	}
+	h.sec.mu.Lock()
+	note := h.sec.note
+	h.sec.note = ""
+	h.sec.mu.Unlock()
+	if note == "" {
+		return text
+	}
+	if strings.HasPrefix(text, "[Paddock ") {
+		return note + "\n\n" + text
+	}
+	return text + "\n\n" + note
 }
 
 func live(status string) bool {
@@ -449,20 +505,9 @@ What you do:
 - On an approval, give your advice with suggest (allow or reject, one short reason); the person takes it with one click.
 - To make an answer standing, use propose_rule: the person confirms it. You never add rules yourself.
 `)
-	if s.Act == SecretaryAnswer {
-		b.WriteString(`- The person lets you answer routine approvals and questions with answer_approval: only clearly safe, routine ones (reads, builds, tests, edits inside the agent's own worktree). Anything you are unsure of, anything dangerous, any request for another permission mode stays for the person: suggest instead.
+	b.WriteString(`- What you may do (answer routine approvals with answer_approval, stop or resume agents) is set by the person in Settings and told to you by Paddock: the current setting is given in each "[Paddock ...]" note. The tools refuse what you may not do. Settings can change while you run; the latest "[Paddock settings]" note wins, and you never treat an earlier refusal as a rule. Where you may answer, only clearly safe, routine approvals (reads, builds, tests, edits inside the agent's own worktree); anything you are unsure of, anything dangerous, any request for another permission mode stays for the person: suggest instead. Where you may not, suggest and tell the person.
 `)
-	} else {
-		b.WriteString(`- You advise only: you do not answer approvals yourself (answer_approval is refused); suggest instead.
-`)
-	}
-	if s.Control {
-		b.WriteString(`- You may stop or resume an agent (stop_session, resume_session) when it clearly runs astray or the person asks; say why.
-`)
-	} else {
-		b.WriteString(`- You do not stop or resume agents yourself; tell the person when one should be.
-`)
-	}
+	b.WriteString("\nYour settings when you started (later \"[Paddock settings]\" notes replace them):\n" + secretarySettingsLines(s))
 	b.WriteString(`
 Messages starting with "[Paddock brief]" are Paddock telling you what newly needs the person. Look into what matters, then leave a short note for the person (and suggestions on approvals where you have a view). If nothing needs them, reply with one short line. Never work on code yourself: you read and coordinate; the agents do the work.`)
 	return b.String()
