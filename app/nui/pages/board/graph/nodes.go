@@ -527,6 +527,13 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if m.Item(nui.T("Only this project")).Chosen() {
 		g.act("only", id)
 	}
+	if !sub && g.canFull {
+		m.Separator()
+		if m.Item(nui.T("Delete…")).Danger().Chosen() {
+			// The one confirm and action of the sidebar's menu.
+			g.p.App.OpenNodeDialog(nui.NodeOfAgent(g.p.App.Workspace(), *a), "delete")
+		}
+	}
 }
 
 // actions is the glass capsule of hover actions over a card's top right edge.

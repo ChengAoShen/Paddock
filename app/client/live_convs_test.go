@@ -46,6 +46,8 @@ func TestLiveConversations(t *testing.T) {
 				if !arch {
 					continue
 				}
+			case "deleted":
+				continue
 			case "all":
 			default:
 				if arch {
@@ -113,4 +115,88 @@ func containsAll(s string, parts ...string) bool {
 		}
 	}
 	return true
+}
+
+// TestLiveDelete: Delete calls DELETE on the conversation, its error
+// comes back, and the board (agentd's session index still lists a soft
+// deleted session) leaves it out afterwards.
+func TestLiveDelete(t *testing.T) {
+	var mu sync.Mutex
+	deleted := map[string]bool{}
+	var calls []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"id":"codex","name":"Codex","icon":"codex","installed":true}]`)
+	})
+	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"id":"s1","agent":"codex","status":"working","created":"2026-12-06T10:00:00Z","updated":"2026-12-06T10:05:00Z"},
+			{"id":"s2","agent":"codex","status":"idle","created":"2026-12-06T10:00:00Z","updated":"2026-12-06T10:05:00Z"}]`)
+	})
+	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[]`) })
+	mux.HandleFunc("GET /v1/conversations", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		out := []map[string]any{}
+		if r.URL.Query().Get("status") == "deleted" {
+			for id := range deleted {
+				out = append(out, map[string]any{"id": id})
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"conversations": out})
+	})
+	mux.HandleFunc("DELETE /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, r.PathValue("id"))
+		if r.PathValue("id") == "bad" {
+			http.Error(w, `{"error":"no conversation bad"}`, http.StatusNotFound)
+			return
+		}
+		deleted[r.PathValue("id")] = true
+		fmt.Fprint(w, `{"deleted":["s1"]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	ctx := context.Background()
+
+	board := func() []string {
+		w, err := l.Workspace(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, a := range w.Agents {
+			ids = append(ids, a.ID)
+		}
+		return ids
+	}
+	if ids := board(); !slices.Contains(ids, "s1") || !slices.Contains(ids, "s2") {
+		t.Fatalf("board before: %v", ids)
+	}
+	if err := l.Delete(ctx, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if ids := board(); slices.Contains(ids, "s1") || !slices.Contains(ids, "s2") {
+		t.Fatalf("board after deleting s1: %v", ids)
+	}
+	if err := l.Delete(ctx, "bad"); err == nil {
+		t.Fatal("a failed delete must come back as an error")
+	}
+	if !slices.Equal(calls, []string{"s1", "bad"}) {
+		t.Fatalf("calls %v", calls)
+	}
+}
+
+func TestWithoutHidden(t *testing.T) {
+	teams := []TeamStatus{
+		{ID: "t1", Members: []TeamMember{{ID: "a"}, {ID: "b"}}},
+		{ID: "t2", Members: []TeamMember{{ID: "c"}}},
+		{ID: "t3"},
+	}
+	got := withoutHidden(teams, map[string]bool{"a": true, "c": true})
+	if len(got) != 2 || got[0].ID != "t1" || len(got[0].Members) != 1 || got[0].Members[0].ID != "b" || got[1].ID != "t3" {
+		t.Fatalf("%+v", got)
+	}
 }

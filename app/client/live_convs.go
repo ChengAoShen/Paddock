@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -126,6 +127,7 @@ func (l *Live) Archive(ctx context.Context, id string, archived bool) error {
 func (l *Live) Delete(ctx context.Context, id string) error {
 	err := l.agentd.do(ctx, http.MethodDelete, convPath(id, ""), nil, nil)
 	l.dropConv(id)
+	l.archived.drop() // the board reads which are deleted again
 	l.notify(Change{Kind: "workspace"})
 	return err
 }
@@ -214,6 +216,24 @@ func (a *archivedSet) drop() {
 	a.mu.Unlock()
 }
 
+// withoutHidden takes the archived and deleted sessions out of the teams'
+// members, and the teams all of whose members went.
+func withoutHidden(teams []TeamStatus, hidden map[string]bool) []TeamStatus {
+	if len(hidden) == 0 {
+		return teams
+	}
+	out := make([]TeamStatus, 0, len(teams))
+	for _, t := range teams {
+		n := len(t.Members)
+		t.Members = slices.DeleteFunc(slices.Clone(t.Members), func(m TeamMember) bool { return hidden[m.ID] })
+		if n == 0 || len(t.Members) > 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// archivedIDs is the sessions off the board: archived or deleted.
 func (l *Live) archivedIDs(ctx context.Context) map[string]bool {
 	a := &l.archived
 	a.mu.Lock()
@@ -221,15 +241,17 @@ func (l *Live) archivedIDs(ctx context.Context) map[string]bool {
 	if a.ids != nil && time.Since(a.read) < 30*time.Second {
 		return a.ids
 	}
-	var pg struct {
-		Conversations []struct {
-			ID string `json:"id"`
-		} `json:"conversations"`
-	}
 	ids := map[string]bool{}
-	if err := l.agentd.do(ctx, http.MethodGet, "/v1/conversations?status=archived&kind=all&limit=500", nil, &pg); err == nil {
-		for _, c := range pg.Conversations {
-			ids[c.ID] = true
+	for _, status := range []string{"archived", "deleted"} {
+		var pg struct {
+			Conversations []struct {
+				ID string `json:"id"`
+			} `json:"conversations"`
+		}
+		if err := l.agentd.do(ctx, http.MethodGet, "/v1/conversations?status="+status+"&kind=all&limit=500", nil, &pg); err == nil {
+			for _, c := range pg.Conversations {
+				ids[c.ID] = true
+			}
 		}
 	}
 	a.ids, a.read = ids, time.Now()

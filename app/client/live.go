@@ -247,6 +247,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		gerr     error
 		agents   []AgentdAgent
 		sessions []AgentdMeta
+		hidden   map[string]bool
 		approv   []AgentdApproval
 		limits   map[string]LimitInfo
 		wfs      []WorkflowInfo
@@ -268,9 +269,12 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 		sessions, aerr = l.agentd.Sessions(ctx)
 		if aerr == nil {
-			// Archived conversations stay searchable but leave the board.
-			if arch := l.archivedIDs(ctx); len(arch) > 0 {
-				sessions = slices.DeleteFunc(sessions, func(s AgentdMeta) bool { return arch[s.ID] })
+			// Archived conversations stay searchable but leave the board;
+			// deleted ones (kept 30 days; agentd's session index does not
+			// know) leave it too.
+			hidden = l.archivedIDs(ctx)
+			if len(hidden) > 0 {
+				sessions = slices.DeleteFunc(sessions, func(s AgentdMeta) bool { return hidden[s.ID] })
 			}
 		}
 		if aerr == nil {
@@ -281,6 +285,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 		if aerr == nil {
 			tl = l.readTeams(ctx)
+			tl.teams = withoutHidden(tl.teams, hidden)
 			wfs, _ = l.Workflows(ctx) // nil when this agentd has no workflow engine
 			defs, _ = l.agentd.Defaults(ctx)
 			nodes, nerr = l.agentd.Nodes(ctx)

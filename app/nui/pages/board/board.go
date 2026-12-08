@@ -261,11 +261,17 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 						if card.Hovered() {
 							card.Shadow(0, 0, 0, 3, k.AccentGlow)
 						}
+						node := nui.NodeOfAgent(w, a)
+						card.PopoverMenu(p.App.NodeMenu(node)) // right-click: the sidebar's menu, with its Delete…
 						card.Children(func() {
 							ui.Row(c).Gap(6).Children(func() {
 								nui.Logo(c, a.Icon, a.ProgramName, 15)
 								ui.Text(c, a.Name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
 								nui.Faint(c, string(a.Role)).SingleLine()
+								// The "…" stays built (its menu anchors on it) and shows on hover.
+								if mb := p.App.NodeMenuButton(c, node, 20); !card.Hovered() && !mb.Hovered() && !mb.Focused() {
+									mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
+								}
 							})
 							proj, title := pname(a.TaskID)
 							var parts []string

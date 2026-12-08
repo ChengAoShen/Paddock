@@ -447,6 +447,9 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 		if h.Hovered() {
 			h.Background(over(k.Hover, headBG))
 		}
+		if a.Role != client.RoleSubagent {
+			h.PopoverMenu(p.App.NodeMenu(nui.NodeOfAgent(p.App.Workspace(), a))) // right-click: the sidebar's menu, with its Delete…
+		}
 		h.Children(func() {
 			m := nui.Mark(c, a.Icon, a.ProgramName, 20)
 			if a.Offline {

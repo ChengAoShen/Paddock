@@ -3,6 +3,7 @@ package nui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -262,6 +263,14 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 			}
 		}
 	}
+	running := 0 // of them, working or waiting now (a delete stops them first)
+	if w != nil {
+		for _, ag := range w.Agents {
+			if slices.Contains(ids, ag.ID) && (ag.Status == client.StatusRunning || ag.Status == client.StatusStarting || ag.Status == client.StatusWaiting) {
+				running++
+			}
+		}
+	}
 	name := NodeLabel(n)
 	what := T("“{0}”", name)
 	if below > 0 {
@@ -381,6 +390,12 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 	case "delete":
 		Modal(c, &d.open, T("Delete"), 460, func() {
 			para(T("Delete {0}?", what))
+			if n.Role == client.RoleLead && below > 0 {
+				muted(T("It is a team's lead: the team's members are deleted with it."))
+			}
+			if running > 0 {
+				muted(T("{0} running now will be stopped first.", running))
+			}
 			muted(T("Their attachments, deliverables and checkpoint references are deleted with them. This cannot be undone; archive keeps them instead."))
 			errLine()
 		}, func() {

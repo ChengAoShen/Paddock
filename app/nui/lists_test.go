@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -212,5 +213,65 @@ func TestMeNotPaired(t *testing.T) {
 		tt.SetScale(2)
 		tt.Frame()
 		shot(t, tt, filepath.Join(dir, "native-phone-me-empty.png"))
+	}
+}
+
+// A sidebar row's menu and a board card's menu share the one Delete…
+// confirm: the agent is gone from the workspace afterwards.
+func TestDeleteFromSidebarAndBoard(t *testing.T) {
+	nui.SetLang("en")
+	has := func(a *nui.App, name string) bool {
+		for _, ag := range a.Workspace().Agents {
+			if ag.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	// The sidebar row, a graph node and a column card (these two names
+	// are on the board only, not in the sidebar).
+	for _, c := range []struct{ from, layout, name string }{
+		{"/settings", "", "Explore"}, {"/board", "", "Pricing C"}, {"/board", "Columns", "Pricing C"}} {
+		from := c.from + " " + c.layout
+		a, _ := newApp(t, c.from)
+		tt := ui.NewTester(a.View, 1440, 900)
+		tt.Frame()
+		if c.layout != "" {
+			if err := tt.Click(c.layout); err != nil {
+				t.Fatalf("%s: %v", from, err)
+			}
+			tt.Frame()
+		}
+		if !has(a, c.name) {
+			t.Fatalf("the sample has no %s", c.name)
+		}
+		if err := tt.RightClick(c.name); err != nil {
+			t.Fatalf("%s: %v", from, err)
+		}
+		tt.Frame()
+		if err := tt.ChooseMenuItem("Delete…"); err != nil {
+			t.Fatalf("%s: %v; menu %q", from, err, tt.Menu())
+		}
+		tt.Frame()
+		// The dialog's button is the last one named Delete (Settings has
+		// its own "Delete" buttons behind the dialog).
+		var confirm *ui.AccessInfo
+		for _, x := range tt.AccessAll() {
+			if x.Role == ui.RoleButton && x.Name == "Delete" {
+				confirm = &x
+			}
+		}
+		if confirm == nil {
+			t.Fatalf("%s: no confirm button; %q", from, tt.Texts())
+		}
+		tt.ClickAt(confirm.Bounds.X+confirm.Bounds.W/2, confirm.Bounds.Y+confirm.Bounds.H/2)
+		for i := 0; i < 100 && has(a, c.name); i++ { // the action runs off the main thread
+			tt.Frame()
+			time.Sleep(10 * time.Millisecond)
+		}
+		if has(a, c.name) {
+			t.Logf("%q", tt.Texts())
+			t.Errorf("%s: %s is still in the workspace", from, c.name)
+		}
 	}
 }
