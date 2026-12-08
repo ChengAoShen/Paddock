@@ -15,12 +15,11 @@ func init() {
 		// The Hub refusing a request of this machine.
 		"{0} does not allow this from another machine":                                                 "{0} 不允许从其他机器执行此操作",
 		"Update Paddock on {0} to manage subscriptions from here; until then add them on that machine": "请先更新 {0} 上的 Paddock 才能在这里管理订阅，在那之前请在那台机器上添加",
-		// Agent programs › Devices.
-		"Programs":    "程序",
-		"connecting…": "连接中…",
-		"Unknown":     "未知",
-		"Installed":   "已安装",
-		"Offline: what it has installed is unknown.": "离线：不清楚它装了什么。",
+		// Agent programs › the machine picked.
+		"connecting…":                          "连接中…",
+		"Installed":                            "已安装",
+		"Also on:":                             "也在：",
+		"It has not reported its programs yet": "它还没有报告装了哪些程序",
 		// A localhost link of a conversation that runs on another machine.
 		"This address is on {0}": "这个地址在 {0} 上",
 		"{0} is a port on {1}, where this conversation runs. This machine cannot reach it directly.":     "{0} 是 {1} 上的端口，这台机器无法直接访问。",
