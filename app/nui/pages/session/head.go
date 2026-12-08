@@ -17,6 +17,10 @@ type headState struct {
 	renaming bool
 	name     string
 	confirm  *confirmAsk
+	// metaRoom is the room the name column had last frame (its width and
+	// the spacer's after it); ctxW what the context use took of it when
+	// last shown. The meta line fits in it (meta).
+	metaRoom, ctxW float32
 }
 
 // confirmAsk is an action that asks first (the web's confirm()).
@@ -77,7 +81,8 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		} else {
 			nui.Mark(c, a.Icon, a.ProgramName, 28)
 		}
-		ui.Column(c).Gap(2).MinWidth(0).Shrink(1).Children(func() {
+		col := ui.Column(c).Gap(2).MinWidth(0).Shrink(1)
+		col.Children(func() {
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				nameView(c, p, st, a, full)
 				if w != nil {
@@ -85,10 +90,13 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				}
 			})
 			if width >= 600 || p.Phone {
-				meta(c, p, d, w, width)
+				meta(c, p, st, d, w, width)
 			}
 		})
-		ui.Spacer(c)
+		sp := ui.Spacer(c)
+		if cb, sb := col.LayoutBounds(), sp.LayoutBounds(); cb.W > 0 {
+			st.head.metaRoom = cb.W + sb.W
+		}
 		if w != nil && width >= 600 {
 			headBranches(c, p, d, w)
 		}
@@ -149,8 +157,9 @@ func labelIf(show bool, s string) string {
 }
 
 // meta is the muted line under the name: program · machine · branch ·
-// tokens · account; the usage in its tooltip.
-func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace, width float32) {
+// tokens · account; the usage in its tooltip. Where the room is short the
+// last of them go first, whole, rather than the line becoming "…".
+func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, width float32) {
 	k := nui.Tok(c)
 	a := d.Agent
 	machine := nui.T("This machine")
@@ -170,17 +179,62 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	if d.Account != "" && width >= 880 {
 		parts = append(parts, d.Account)
 	}
+	textW := func(s string) float32 {
+		w, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSXs})
+		return w
+	}
+	// The route and the context use (with its compact button) always show,
+	// as before; the words take what room is left, most needed first (the
+	// program's name, then the machine, the branch, the tokens and the
+	// account), each whole or not at all: none when not even the name fits
+	// (the mark beside says the program; their tooltip goes to the route).
+	// The room is the name column's (stable whatever the line holds); the
+	// context use's width its own when last shown.
+	showRoute := a.Role != client.RoleSubagent
+	fit, whole := st.head.metaRoom > 0 && width >= 520, true
+	if fit {
+		budget := st.head.metaRoom - st.head.ctxW - 8
+		if showRoute {
+			budget -= textW(nui.RouteLabel(a)) + 8
+		}
+		parts = fitParts(parts, budget, textW)
+		whole = textW(parts[0]) <= budget
+	}
+	tip := machine + " · " + usageTip(a) + poolTip(d.PoolUse)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		info := ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(machine + " · " + usageTip(a) + poolTip(d.PoolUse))
-		if width < 520 {
-			info.Shrink(0)
+		if !fit || whole {
+			info := ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)
+			if width < 520 || fit {
+				info.Shrink(0) // whole: what does not fit is left out above
+			}
 		}
-		if a.Role != client.RoleSubagent {
-			ui.Text(c, nui.RouteLabel(a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0).Tooltip(routeTip(d))
+		if showRoute {
+			rt := routeTip(d)
+			if fit && !whole {
+				rt = a.ProgramName + " · " + tip + "\n\n" + rt
+			}
+			ui.Text(c, nui.RouteLabel(a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0).Tooltip(rt)
 		}
-		contextUse(c, p, a)
-		compactButton(c, p, d, w)
+		cx := ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0)
+		cx.Children(func() {
+			contextUse(c, p, a)
+			compactButton(c, p, d, w)
+		})
+		if b := cx.LayoutBounds(); b.W > 0 {
+			st.head.ctxW = b.W
+		}
 	})
+}
+
+// fitParts keeps the first of parts (in their order of importance) whose
+// words, joined by " · ", fit in room; the first always stays.
+func fitParts(parts []string, room float32, width func(string) float32) []string {
+	for n := len(parts); n > 1; n-- {
+		if width(strings.Join(parts[:n], " · ")) <= room {
+			return parts[:n]
+		}
+	}
+	return parts[:min(1, len(parts))]
 }
 
 // routeTip is how the session reaches its models, what that means for its

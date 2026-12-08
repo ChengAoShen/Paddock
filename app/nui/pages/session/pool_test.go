@@ -48,9 +48,11 @@ func TestHeaderPoolUse(t *testing.T) {
 	if len(d.PoolUse) != 1 || !strings.Contains(poolTip(d.PoolUse), "of claude · Claude Max's 5h window") {
 		t.Fatalf("mock pool use %+v", d.PoolUse)
 	}
+	// In the line where the header has the room, else in its tooltip (the
+	// line leaves out what does not fit, whole).
 	found := false
-	for _, s := range tt.Texts() {
-		if strings.Contains(s, "claude · Claude Max") {
+	for _, x := range tt.AccessAll() {
+		if strings.Contains(x.Name, "claude · Claude Max") || strings.Contains(x.Description, "claude · Claude Max") {
 			found = true
 		}
 	}
