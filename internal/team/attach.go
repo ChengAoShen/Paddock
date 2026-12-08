@@ -180,20 +180,22 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 		h.teamEvent(oldTeam, "detached", map[string]string{"session": id, "into": team})
 	}
 	what := label(me) + " now works under " + label(parent)
-	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": what})
-	h.m.Publish(parent.ID, agentd.EventNotice, map[string]string{"message": what})
+	// Each side's notice is worded for its reader: the same sentence in
+	// both conversations is ambiguous when the names are generic.
+	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": "You now work under " + labelWith(parent)})
+	h.m.Publish(parent.ID, agentd.EventNotice, map[string]string{"message": labelWith(me) + " now works under you"})
 	if oldParent != "" && oldParent != parent.ID {
 		if op, err := h.db.Session(oldParent); err == nil && op.Kind == store.KindAgent {
-			h.m.Publish(oldParent, agentd.EventNotice, map[string]string{"message": label(me) + " no longer works under " + label(op) + ": it works under " + label(parent)})
+			h.m.Publish(oldParent, agentd.EventNotice, map[string]string{"message": labelWith(me) + " no longer works under you: it moved under " + label(parent)})
 			h.addPrefix(oldParent, fmt.Sprintf("[Paddock team] %q no longer works under you: the person moved it under %q. Do not wait for its report.", me.Name, parent.Name))
 		}
 	}
 	h.addPrefix(id, fmt.Sprintf("[Paddock team] The person moved you into a Paddock agent team: you now work under %q (%s), your lead. "+
-		"Use the `paddock` MCP tools to coordinate: list_teammates, send_message (to %q, a teammate's name, or \"you\" for the person), read_inbox / wait_for_message. "+
+		busToolNames+" Use them to coordinate: list_teammates, send_message (to %q, a teammate's name, or \"you\" for the person), read_inbox / wait_for_message. "+
 		"When you finish your current work, report(status=\"done\", summary=...) so your lead learns it; if you are stuck, report(status=\"blocked\", ...). Your name in the team is %q.",
 		parent.Name, describe(parent), parent.Name, me.Name))
 	h.addPrefix(parent.ID, fmt.Sprintf("[Paddock team] The person put %q (%s) under you: it is now one of your team's agents and reports to you. "+
-		"Give it work with delegate(task, to=%q) or send_message, and see the team with list_teammates.", me.Name, describe(me), me.Name))
+		"Give it work with delegate(task, to=%q) or send_message, and see the team with list_teammates. "+busToolNames, me.Name, describe(me), me.Name))
 	return OpResult{Session: id, Sessions: ids, Note: what}, nil
 }
 
@@ -240,10 +242,10 @@ func (h *Hub) DetachSession(ctx context.Context, id string) (OpResult, error) {
 	}
 	h.teamEvent(oldTeam, "detached", map[string]string{"session": id})
 	what := label(me) + " works on its own now"
-	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": what})
+	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": "You work on your own now: no one is your lead"})
 	h.addPrefix(id, "[Paddock team] The person took you out of your team: you no longer work under a lead and need not report to one.")
 	if op, err := h.db.Session(oldParent); err == nil && op.Kind == store.KindAgent {
-		h.m.Publish(oldParent, agentd.EventNotice, map[string]string{"message": label(me) + " no longer works under " + label(op)})
+		h.m.Publish(oldParent, agentd.EventNotice, map[string]string{"message": labelWith(me) + " no longer works under you"})
 		h.addPrefix(oldParent, fmt.Sprintf("[Paddock team] %q no longer works under you: the person took it out of the team. Do not wait for its report.", me.Name))
 	}
 	return OpResult{Session: id, Sessions: append([]string{id}, below...), Note: what}, nil
@@ -288,6 +290,14 @@ func (h *Hub) rootOf(x store.Session) string {
 }
 
 // label names a session for a person.
+// labelWith is the name and the agent program: "Ann (claude)".
+func labelWith(x store.Session) string {
+	if x.Agent == "" {
+		return label(x)
+	}
+	return label(x) + " (" + x.Agent + ")"
+}
+
 func label(x store.Session) string {
 	return firstNonEmpty(x.Name, x.Title, x.Agent, x.ID)
 }

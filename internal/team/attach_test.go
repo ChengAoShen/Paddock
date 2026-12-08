@@ -2,11 +2,14 @@ package team
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"paddock/internal/agentd"
 	"paddock/internal/store"
 )
 
@@ -220,5 +223,49 @@ func TestAttachDetachHTTP(t *testing.T) {
 	}
 	if _, err := e.h.DetachSession(context.Background(), "a"); err == nil || !strings.Contains(err.Error(), "leads its team") {
 		t.Fatalf("detach a lead: %v", err)
+	}
+}
+
+// noticesOf are the notice texts logged in a session's conversation.
+func (e *env) noticesOf(t *testing.T, id string) []string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ch, err := e.m.Events(ctx, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for ev := range ch {
+		if ev.Kind == agentd.EventNotice {
+			var d struct{ Message string }
+			_ = json.Unmarshal(ev.Data, &d)
+			out = append(out, d.Message)
+		}
+	}
+	return out
+}
+
+// Each side of an attach reads a notice worded for it, not the same
+// sentence (ambiguous when the names are generic).
+func TestAttachNoticesAreWordedPerReader(t *testing.T) {
+	e := newEnv(t)
+	a, p, old := e.worker(t), e.worker(t), e.worker(t)
+	ctx := context.Background()
+	if _, err := e.h.AttachSession(ctx, a.ID, AttachRequest{Parent: old.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.AttachSession(ctx, a.ID, AttachRequest{Parent: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	join := func(id string) string { return strings.Join(e.noticesOf(t, id), "\n") }
+	if got := join(a.ID); !strings.Contains(got, "You now work under") {
+		t.Errorf("moved agent: %q", got)
+	}
+	if got := join(p.ID); !strings.Contains(got, "now works under you") || strings.Contains(got, "You now work") {
+		t.Errorf("new parent: %q", got)
+	}
+	if got := join(old.ID); !strings.Contains(got, "no longer works under you: it moved under") {
+		t.Errorf("old parent: %q", got)
 	}
 }
