@@ -305,7 +305,9 @@ func firstLine(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		l = strings.TrimSpace(strings.NewReplacer("**", "", "`", "", "#", "").Replace(l))
 		if l != "" {
-			return l
+			// A line that only announces a list ("Two agents are blocked:")
+			// reads whole without the colon.
+			return strings.TrimRight(l, ":：")
 		}
 	}
 	return ""
