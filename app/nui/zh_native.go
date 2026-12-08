@@ -3,6 +3,8 @@ package nui
 // zhNative are the Chinese of strings added since the web pages (whose
 // strings are in zh_gen.go).
 var zhNative = map[string]string{
+	// Approval rules: what a Hub's rule says beyond the form.
+	"Tool kind": "工具类型",
 	// Subscriptions & quotas: more accounts, and how they take turns.
 	"Sign in with an account":    "登录账号",
 	"Sign in":                    "登录",

@@ -279,6 +279,18 @@ type Rule struct {
 	Note     string    `json:"note,omitempty"`
 	Uses     int       `json:"uses"`
 	Created  time.Time `json:"created"`
+	// What a Hub's rule may also say (kept as is when the rule is edited):
+	// Team and Task it is limited to, the tool Kind (read, edit, execute,
+	// fetch…), the URL host of a fetch; Source is how it was made (always,
+	// manual, api) and Approval the request an "always" came from.
+	Team     string    `json:"team,omitempty"`
+	Task     string    `json:"task,omitempty"`
+	Kind     string    `json:"kind,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	Source   string    `json:"source,omitempty"`
+	Approval string    `json:"approval,omitempty"`
+	LastUsed time.Time `json:"last_used,omitzero"`
+	Updated  time.Time `json:"updated,omitzero"`
 }
 
 // FileFinder is what a source does to complete an "@file" in a message: it
@@ -300,6 +312,9 @@ type Approver interface {
 	// SetMode switches a session's permission mode live; minutes > 0
 	// time-boxes it (bypass), after which it returns to the agent's default.
 	SetMode(ctx context.Context, sessionID, mode string, minutes int) error
+	// RevokeMode ends a time-boxed mode now (back to the mode before it),
+	// or, when the mode is not time-boxed, returns the session to ask.
+	RevokeMode(ctx context.Context, sessionID string) error
 }
 
 // ApprovalOption is one answer to an approval.

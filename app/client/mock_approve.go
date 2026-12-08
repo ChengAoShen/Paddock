@@ -229,3 +229,8 @@ func (m *Mock) SetMode(ctx context.Context, sessionID, mode string, minutes int)
 	m.notify(Change{Kind: "session", SessionID: sessionID})
 	return nil
 }
+
+// RevokeMode: the mock keeps no mode before a bypass; it returns to ask.
+func (m *Mock) RevokeMode(ctx context.Context, sessionID string) error {
+	return m.SetMode(ctx, sessionID, "ask", 0)
+}

@@ -156,7 +156,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			}
 			name := nonEmpty(m.Name, string(role))
 			names[m.ID] = name
-			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role,
+			mode, until := modeOf(sm)
+			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role, Mode: mode, ModeUntil: until,
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
 				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: l.machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
 				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only,

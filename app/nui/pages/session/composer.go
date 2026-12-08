@@ -246,10 +246,12 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					cp.ats.Pick(p.App, false)
 				}
 				modelPill(c, p, st, d, w)
-				modePill(c, p, a, nui.Can(w, "approve"))
+				// Switching modes is a full device's (the Hub's relay keeps
+				// POST /v1/sessions/…/mode to them).
+				modePill(c, p, a, nui.Can(w, "full"))
 				effortPill(c, p, d, nui.Can(w, "full"))
 				optionsPill(c, p, d, nui.Can(w, "full"))
-				bypassPill(c, p, a)
+				bypassPill(c, p, a, nui.Can(w, "full"))
 				ui.Spacer(c)
 				switch {
 				case disabled:
@@ -690,8 +692,9 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	})
 }
 
-// bypassPill is the gold sign of a session in bypass, with its revoke.
-func bypassPill(c *ui.Context, p *nui.Page, a client.Agent) {
+// bypassPill is the gold sign of a session in bypass, with its revoke
+// (for who may change the mode).
+func bypassPill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	if a.Mode != "bypass" {
 		return
 	}
@@ -704,12 +707,27 @@ func bypassPill(c *ui.Context, p *nui.Page, a client.Agent) {
 			left = " · " + nui.T("{0} min left", min)
 		}
 		ui.Text(c, "bypass"+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
+		if !may {
+			return
+		}
 		x := ui.ButtonBase(c).Size(16, 16).Radius(8).Center().TextColor(k.GoldFG).Label(nui.T("Revoke bypass")).Tooltip(nui.T("Revoke bypass"))
 		x.Children(func() { nui.Icon(c, "xmark", 10) })
 		if x.Clicked() {
-			setMode(p, a.ID, "ask", 0)
+			revokeMode(p, a.ID)
 		}
 	})
+}
+
+// revokeMode ends a time-boxed mode (back to the mode before it), or a
+// bypass until revoked (back to ask).
+func revokeMode(p *nui.Page, id string) {
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		ap, ok := s.(client.Approver)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return ap.RevokeMode(ctx, id)
+	}, func() { p.App.Reload("session:" + id) })
 }
 
 func setMode(p *nui.Page, id, mode string, minutes int) {

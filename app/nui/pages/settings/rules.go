@@ -173,6 +173,13 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 					nui.Chip(c, nui.T(f.label), v)
 					n++
 				}
+				// What a Hub's rule says beyond the form's fields.
+				for _, x := range [][2]string{{"Tool kind", r.Kind}, {"URL", r.URL}, {"Team", r.Team}, {"Task", r.Task}} {
+					if x[1] != "" {
+						nui.Chip(c, nui.T(x[0]), x[1])
+						n++
+					}
+				}
 				if n == 0 {
 					nui.Chip(c, "", nui.T("Everything"))
 				}

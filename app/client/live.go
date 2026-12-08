@@ -391,7 +391,8 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		if s.Offline {
 			activity = "Node " + s.Node + " is offline"
 		}
-		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent,
+		mode, until := modeOf(s)
+		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent, Mode: mode, ModeUntil: until,
 			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
 			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, StartedAs: s.SignIn.Name(), SignedInAs: s.SignInNow.Name(), Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
 			Started: s.Created, Updated: s.Updated, View: viewOf(s.View), AutoCompact: s.AutoCompact})
@@ -404,26 +405,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		agentOf[a.ID] = a
 	}
 	for _, a := range approv {
-		ag := agentOf[a.Session]
-		ap := Approval{ID: a.ID, SessionID: a.Session, TaskID: nonEmpty(ag.TaskID, a.Session), Agent: nonEmpty(ag.ProgramName, a.Session),
-			Icon: ag.Icon, Kind: nonEmpty(a.ToolCall.Kind, "other"), Title: nonEmpty(a.ToolCall.Title, "Permission requested"), Created: a.Created}
-		tc := toolOf(a.ToolCall)
-		if tc.Kind == "execute" || tc.Input != "" && !strings.HasPrefix(tc.Input, "{") {
-			ap.Command = tc.Input
-		}
-		ap.Diff = tc.Diff
-		for _, o := range a.Options {
-			ap.Options = append(ap.Options, ApprovalOption{ID: o.OptionID, Name: o.Name, Kind: o.Kind})
-		}
-		if a.Type == "workflow_limit" { // a workflow run reached a limit: a person continues or stops it
-			ap.Kind, ap.Agent, ap.TaskID = "workflow_limit", nonEmpty(a.Name, ap.Agent), nonEmpty(a.Team, ap.TaskID)
-			li := LimitInfo{Message: ap.Title, RunName: a.Name}
-			if x, ok := limits[a.ID]; ok {
-				li = x
-			}
-			ap.Limit = &li
-		}
-		w.Approvals = append(w.Approvals, ap)
+		w.Approvals = append(w.Approvals, approvalOf(a, agentOf[a.Session], limits))
 	}
 	if nerr == nil && len(nodes) > 0 {
 		w.Devices = nodeDevices(nodes)

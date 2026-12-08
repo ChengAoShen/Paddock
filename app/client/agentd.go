@@ -55,8 +55,14 @@ type AgentdMeta struct {
 	RepoBranch string `json:"repo_branch,omitempty"`
 	Model      string `json:"model,omitempty"`
 	Mode       string `json:"mode,omitempty"`
-	Effort     string `json:"effort,omitempty"`
-	Driver     string `json:"driver,omitempty"` // "native": Paddock's built-in driver
+	// PermissionMode is Paddock's permission mode (ask, edit, plan,
+	// bypass); ModeGrant is set while a time-boxed one is on.
+	PermissionMode string           `json:"permission_mode,omitempty"`
+	ModeGrant      *AgentdModeGrant `json:"mode_grant,omitempty"`
+	// Checkout is the main checkout of the session's repository.
+	Checkout string `json:"checkout,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	Driver   string `json:"driver,omitempty"` // "native": Paddock's built-in driver
 	// Gateway: the session goes through Paddock's gateway (agentd sends
 	// no "direct": a session without it is direct); Only holds it there to
 	// one vendor's own accounts ("claude", "codex").
@@ -198,6 +204,71 @@ type AgentdApproval struct {
 		Kind     string `json:"kind"`
 	} `json:"options"`
 	Created time.Time `json:"created"`
+
+	// What agentd made of the request (its Facts), and where it belongs.
+	Agent    string   `json:"agent,omitempty"`
+	Project  string   `json:"project,omitempty"`
+	Tool     string   `json:"tool,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Command  string   `json:"command,omitempty"`
+	Commands []string `json:"commands,omitempty"`
+	Cwd      string   `json:"cwd,omitempty"`
+	Paths    []string `json:"paths,omitempty"`
+	URLs     []string `json:"urls,omitempty"`
+	ReadOnly bool     `json:"read_only,omitempty"`
+	// Danger lists the guard's hits: such a request always asks.
+	Danger []struct {
+		Check   string `json:"check"`
+		Message string `json:"message"`
+	} `json:"danger,omitempty"`
+	ModeRequest *AgentdModeRequest `json:"mode_request,omitempty"`
+	Question    *AgentdQuestion    `json:"question,omitempty"`
+}
+
+// AgentdModeGrant is a time-boxed permission mode.
+type AgentdModeGrant struct {
+	Mode     string    `json:"mode"`
+	Previous string    `json:"previous"`
+	Reason   string    `json:"reason,omitempty"`
+	Until    time.Time `json:"until,omitzero"`
+	Approval string    `json:"approval,omitempty"`
+	Granted  time.Time `json:"granted"`
+}
+
+// AgentdModeRequest is an agent asking for a permission mode.
+type AgentdModeRequest struct {
+	Mode     string `json:"mode"`
+	From     string `json:"from"`
+	Reason   string `json:"reason,omitempty"`
+	Duration string `json:"duration,omitempty"`
+	Source   string `json:"source"`
+}
+
+// AgentdQuestion is what an agent asks the person: a form of fields, a
+// URL to open, or (Choices) a permission request whose options are the
+// answers.
+type AgentdQuestion struct {
+	Message string                `json:"message"`
+	Fields  []AgentdQuestionField `json:"fields,omitempty"`
+	URL     string                `json:"url,omitempty"`
+	Choices bool                  `json:"choices,omitempty"`
+	Source  string                `json:"source"`
+}
+
+// AgentdQuestionField is one question of a form.
+type AgentdQuestionField struct {
+	Key      string `json:"key"`
+	Title    string `json:"title,omitempty"`
+	Question string `json:"question,omitempty"`
+	Type     string `json:"type"` // single | multi | text | boolean | number
+	Options  []struct {
+		Value       string `json:"value"`
+		Label       string `json:"label"`
+		Description string `json:"description,omitempty"`
+	} `json:"options,omitempty"`
+	Other    string `json:"other,omitempty"`
+	Required bool   `json:"required,omitempty"`
 }
 
 // AgentdCheckpoint is a checkpoint of a session's files.
