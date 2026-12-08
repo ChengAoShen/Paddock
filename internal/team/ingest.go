@@ -568,6 +568,20 @@ func (h *Hub) diffDeliverable(row store.Session) {
 		store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: "auto"})
 }
 
+// taskLine is a task from its first line that says something: Paddock's
+// own markers ("[Paddock workflow … · event 1]") are skipped.
+func taskLine(task string) string {
+	t := strings.TrimSpace(task)
+	for strings.HasPrefix(t, "[Paddock") {
+		_, rest, ok := strings.Cut(t, "\n")
+		if !ok || strings.TrimSpace(rest) == "" {
+			return t
+		}
+		t = strings.TrimSpace(rest)
+	}
+	return t
+}
+
 func firstLine(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '\n'); i >= 0 {

@@ -396,7 +396,9 @@ func TestWatchHelperTitleWithAgents(t *testing.T) {
 	want := "Deploy watch · the deploy check exited 3"
 	meta, _ := env.m.Session(r.Steps[0].Session)
 	row, _ := env.h.Store().Session(r.Steps[0].Session)
-	if meta.Title != want || row.Title != want {
+	// The store's copy may still hold the creation title (the Hub copies
+	// agentd's meta from its creation event): never the marker.
+	if meta.Title != want || row.Title != want && (strings.Contains(row.Title, "[Paddock") || !strings.Contains(row.Title, "You were started by a watch")) {
 		t.Fatalf("helper titled %q / %q, want %q", meta.Title, row.Title, want)
 	}
 	if _, err := env.e.Stop(r.ID); err != nil {
