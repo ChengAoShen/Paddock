@@ -1033,7 +1033,7 @@ func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return
 	}
 	ui.Column(c).Gap(10).Label(nui.T("Approvals")).Children(func() {
-		ui.Row(c).Padding(0, 4).Gap(6).Children(func() {
+		ui.Row(c).Gap(6).Children(func() {
 			ui.Text(c, nui.T("Approvals")).FontSize(17).FontWeight(600).TextColor(k.Text)
 			ui.Row(c).Height(20).MinWidth(20).Padding(0, 6).Radius(10).Background(k.Badge).Justify(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprint(n)).FontSize(nui.FSXs).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
