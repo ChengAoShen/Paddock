@@ -28,6 +28,11 @@ func TestAgentdPolicy(t *testing.T) {
 		{"GET", "/v1/nodes", pairing.PermView},
 		{"POST", "/v1/approvals/a1", pairing.PermApprove},
 		{"POST", "/v1/sessions/s1/prompt", pairing.PermFull},
+		// A session's background tasks are seen by all; stopping one, or
+		// its goal, is like prompting it.
+		{"GET", "/v1/sessions/s1/tasks", pairing.PermView},
+		{"POST", "/v1/sessions/s1/tasks/t1/stop", pairing.PermFull},
+		{"POST", "/v1/sessions/s1/goal", pairing.PermFull},
 		// Installing an agent program, on the Hub or on a node of it.
 		{"POST", "/v1/agents/codex/install", pairing.PermFull},
 		{"GET", "/v1/agents/codex/install", pairing.PermView},

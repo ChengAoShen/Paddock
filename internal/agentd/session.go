@@ -142,6 +142,7 @@ type Session struct {
 	wantMode   string                  // the agent mode Paddock last set (its echo is not the agent's own switch)
 	grantTimer *time.Timer             // ends a mode grant
 	calls      map[string]acp.ToolCall // recent tool calls by id (permission requests refer to them)
+	tasks      []BackgroundTask        // the agent's background tasks (tasks.go)
 
 	wake    chan struct{}
 	quit    chan struct{}
@@ -970,6 +971,8 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 		}
 	case acp.UpdateCommands:
 		s.noteCommands(n.Update.Commands)
+	case acp.UpdateAsyncTaskSpawned, acp.UpdateAsyncTaskProgress, acp.UpdateAsyncTaskState:
+		s.noteTask(n.Update.Kind, n.Update.Task)
 	}
 	s.publish(EventUpdate, n)
 	if n.Update.Kind == acp.UpdateCurrentMode && n.Update.ModeID != "" {

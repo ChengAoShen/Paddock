@@ -32,6 +32,9 @@ import (
 //	POST /v1/sessions/{id}/cancel                 cancel the current turn (CancelRequest: drop or keep the queue)
 //	POST /v1/sessions/{id}/stop                   stop the agent
 //	POST /v1/sessions/{id}/resume                 restart a stopped session
+//	GET  /v1/sessions/{id}/tasks                  the agent's background tasks (BackgroundTask)
+//	POST /v1/sessions/{id}/tasks/{tid}/stop       stop one
+//	POST /v1/sessions/{id}/goal                   set, pause, resume or clear its goal (GoalRequest)
 //	GET  /v1/sessions/{id}/checkpoints            list checkpoints
 //	GET  /v1/sessions/{id}/checkpoints/{n}/diff   patch from checkpoint n to now
 //	POST /v1/sessions/{id}/checkpoints/{n}/restore
@@ -139,6 +142,20 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
 		meta, err := m.Resume(r.Context(), r.PathValue("id"))
 		reply(w, meta, err)
+	})
+	mux.HandleFunc("GET /v1/sessions/{id}/tasks", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.Tasks(r.Context(), r.PathValue("id"))
+		reply(w, list, err)
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/tasks/{tid}/stop", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, ok, m.StopTask(r.Context(), r.PathValue("id"), r.PathValue("tid")))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/goal", func(w http.ResponseWriter, r *http.Request) {
+		var req GoalRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, ok, m.Goal(r.Context(), r.PathValue("id"), req))
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/events", m.serveEvents)
 	mux.HandleFunc("GET /v1/sessions/{id}/checkpoints", func(w http.ResponseWriter, r *http.Request) {

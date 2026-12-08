@@ -23,6 +23,12 @@
 //	         report the use as 10 (CompactStuckEnv: unchanged)
 //	launch   report the session/new params, the config options set, the
 //	         process arguments and the named environment variables
+//	bg       start two background tasks (async_task_spawned): t1, which
+//	         _session/async_task/stop stops (its end's summary is the
+//	         request), and t2, which cannot be stopped; t1 tells its output
+//
+// _session/goal is said back as a message: "goal: <action> <objective>".
+//
 //	anything else: echo the prompt (and any image's mime type)
 //
 // A prompt with a line "mcp [steps...]" runs that script instead (see
@@ -205,6 +211,19 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		}
 		a.say(req.SessionID, "steered: "+text)
 		return acp.SteeringResponse{Outcome: acp.SteerInjected}, nil
+	case acp.AsyncTaskStopMethod:
+		var req acp.AsyncTaskStopRequest
+		_ = json.Unmarshal(params, &req)
+		if req.AsyncTaskID != "t1" {
+			return acp.AsyncTaskStopResponse{}, nil
+		}
+		a.update(req.SessionID, map[string]any{"sessionUpdate": acp.UpdateAsyncTaskState, "asyncTaskId": "t1", "state": acp.TaskStopped, "summary": string(params)})
+		return acp.AsyncTaskStopResponse{Stopped: true}, nil
+	case acp.GoalMethod:
+		var req acp.GoalRequest
+		_ = json.Unmarshal(params, &req)
+		a.say(req.SessionID, strings.TrimSpace("goal: "+req.Action+" "+req.Objective))
+		return map[string]any{}, nil
 	case "authenticate":
 		return map[string]any{}, nil
 	case "session/new", "session/load":
@@ -349,6 +368,14 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		// Claude Code's words (the conversation began on another account).
 		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: "Internal error",
 			Data: json.RawMessage(`"This session belongs to another account, so nothing was sent. Send a message to choose which account to use."`)}
+	case "bg":
+		a.update(sid, map[string]any{"sessionUpdate": acp.UpdateAsyncTaskSpawned, "asyncTaskId": "t1", "name": "Start the dev server", "taskType": "shell",
+			"canStop": true, "toolCallId": "tc1", "command": "npm run dev"})
+		a.update(sid, map[string]any{"sessionUpdate": acp.UpdateAsyncTaskProgress, "asyncTaskId": "t1", "output": "ready on :5173"})
+		a.update(sid, map[string]any{"sessionUpdate": acp.UpdateAsyncTaskSpawned, "asyncTaskId": "t2", "description": "Watch the logs", "taskType": "monitor", "canStop": false})
+		a.update(sid, map[string]any{"sessionUpdate": acp.UpdateAsyncTaskProgress, "asyncTaskId": "t9", "output": "a task never announced"})
+		a.say(sid, "started")
+		return done()
 	case "usage":
 		var used, size int64
 		_, _ = fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(text, "usage")), "%d %d", &used, &size)
