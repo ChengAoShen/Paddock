@@ -32,6 +32,7 @@ const (
 	StepRunning = "running"
 	StepDone    = "done"
 	StepFailed  = "failed"
+	StepStopped = "stopped" // its run was stopped in the middle of it
 )
 
 // Run is one start of a workflow: one tree.
@@ -656,6 +657,15 @@ func (e *Engine) Stop(id string) (*Run, error) {
 func (e *Engine) finish(r *Run, status, reason string) {
 	now := e.clock.Now().UTC()
 	r.Status, r.Reason, r.Updated, r.Ended = status, reason, now, &now
+	// A step the run ended in the middle of ends with it.
+	for i := range r.Steps {
+		if s := &r.Steps[i]; s.Status == StepRunning {
+			s.Status, s.Ended = StepFailed, &now
+			if status == RunStopped {
+				s.Status = StepStopped
+			}
+		}
+	}
 	if status == RunStopped {
 		for _, s := range r.sessions() {
 			e.rt.Stop(context.Background(), s)

@@ -130,6 +130,27 @@ func TestRunShowsWhatItsAgentsAsk(t *testing.T) {
 	}
 }
 
+// Stopping a run in the middle of a step ends the step too: no step of a
+// run that is over is left running.
+func TestStopEndsTheRunningStep(t *testing.T) {
+	rt := newFakeRT()
+	rt.hold = make(chan struct{})
+	e := openTest(t, rt, nil)
+	defer e.Close()
+	r, err := e.Start(StartRequest{Workflow: KindLoop, Dir: t.TempDir(), Goal: "g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "first iteration", 2*time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
+	r, err = e.Stop(r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := r.Steps[0]; r.Status != RunStopped || s.Status != StepStopped || s.Ended == nil {
+		t.Fatalf("run %s, step %+v", r.Status, s)
+	}
+}
+
 func routes(e *Engine) http.Handler {
 	mux := http.NewServeMux()
 	e.Routes(mux)
