@@ -134,6 +134,11 @@ footer { margin-top: 160px; border-top: 1px solid var(--line); padding: 30px 0 4
 footer .wrap { display: flex; flex-wrap: wrap; gap: 26px; align-items: center; }
 footer a:hover { color: var(--text); }
 
+.sec .pts { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; font-size: clamp(18px, 2vw, 22px); line-height: 1.4; letter-spacing: -.01em; }
+.sec .pts li { padding-left: 22px; position: relative; }
+.sec .pts li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+@media (min-width: 981px) { .net.sec { grid-template-columns: 1fr 1fr; } .sec .pts { max-width: 400px; } }
+
 /* reveal */
 .rv { opacity: 0; transform: translateY(28px); transition: opacity 1s var(--ease), transform 1s var(--ease); }
 .rv.in { opacity: 1; transform: none; }

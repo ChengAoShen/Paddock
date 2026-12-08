@@ -195,10 +195,10 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     });
   }
 
-  const scr = document.querySelector(".phone .scr");
-  if (big && scr) {
+  for (const scr of big ? document.querySelectorAll(".phone .scr") : []) {
     const tabs = zh ? ["看板", "对话", "额度", "我"] : ["Board", "Chats", "Quotas", "Me"];
     const routes = ["#/board", "#/sessions", "#/quotas", "#/me"];
+    const start = +(scr.dataset.tab || 0);
     const icons = [
       '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
       '<path d="M4 5h16v11H9l-5 4z"/>',
@@ -207,12 +207,12 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     ];
     const bar = document.createElement("nav");
     bar.className = "ptabs";
-    bar.innerHTML = tabs.map((t, i) => `<button type="button"${i ? "" : ' class="on"'}><svg viewBox="0 0 24 24">${icons[i]}</svg>${t}</button>`).join("");
+    bar.innerHTML = tabs.map((t, i) => `<button type="button"${i === start ? ' class="on"' : ""}><svg viewBox="0 0 24 24">${icons[i]}</svg>${t}</button>`).join("");
     const status = document.createElement("div");
     status.className = "pstatus"; status.innerHTML = "<b>9:41</b><span></span>";
     const holder = document.createElement("div"); holder.className = "pview";
     scr.append(status, holder, bar);
-    live(holder, 375, 708, "&phone", "#/board", (f) => {
+    live(holder, 375, 708, "&phone", scr.dataset.route || "#/board", (f) => {
       bar.querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => {
         bar.querySelector(".on")?.classList.remove("on"); b.classList.add("on");
         f.contentWindow.location.hash = routes[i];
