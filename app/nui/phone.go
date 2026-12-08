@@ -14,6 +14,11 @@ import (
 var phoneRoots = map[string]bool{"board": true, "sessions": true, "quotas": true, "me": true, "session": true,
 	"onboarding": true, "new": true, "deliverables": true}
 
+// PhoneMaxWidth is the widest a phone page's column grows: on an iPad's
+// screen the page stays a readable column in the middle; on a phone
+// (under this wide) it changes nothing.
+const PhoneMaxWidth = 760
+
 // PhoneView is the content of a phone tab's window, starting at path
 // ("/board", "/sessions", "/quotas", "/me").
 func (a *App) PhoneView(path string) func(c *ui.Context) { return a.PhoneViewBar(path, nil) }
@@ -49,7 +54,7 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 					return
 				}
 				Scroll(c).Grow(1).Children(func() {
-					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).Children(func() {
+					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).FillWidth().MaxWidth(PhoneMaxWidth).AlignSelf(ui.Center).Children(func() {
 						if !sys && (head != root && !phoneRoots[head] || router.CanGoBack()) {
 							b := ui.ButtonBase(c).Height(36).Gap(2).Justify(ui.Start).TextColor(k.AccentInk).Label(T("Back"))
 							b.Children(func() {
