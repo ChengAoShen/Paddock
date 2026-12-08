@@ -13,7 +13,7 @@ import (
 	"paddock/app/nui"
 	"paddock/internal/nodes"
 	"paddock/internal/remote"
-	"paddock/internal/selfupdate"
+	"paddock/internal/relver"
 )
 
 // appRelease is this app's Paddock release (0.0.6), "dev" for a
@@ -74,7 +74,7 @@ func newAppUpdater() appUpdater {
 // itself.
 func (a appUpdater) manual() string {
 	switch {
-	case selfupdate.IsDev(a.release):
+	case relver.IsDev(a.release):
 		return "This Hub runs a development build of Paddock: build it again from its source."
 	case a.goos == "linux" && os.Getenv("APPIMAGE") != "":
 		return "Someone at the Hub downloads the new Paddock AppImage from paddock.ing."
@@ -86,7 +86,7 @@ func (a appUpdater) manual() string {
 
 func (a appUpdater) Check(ctx context.Context) (remote.UpdateCheck, error) {
 	c := remote.UpdateCheck{Current: a.release}
-	if selfupdate.IsDev(a.release) || !a.u.Enabled() {
+	if relver.IsDev(a.release) || !a.u.Enabled() {
 		c.Manual = a.manual()
 		return c, nil
 	}
@@ -102,7 +102,7 @@ func (a appUpdater) Check(ctx context.Context) (remote.UpdateCheck, error) {
 }
 
 func (a appUpdater) Update(ctx context.Context, progress func(remote.UpdateStep)) error {
-	if selfupdate.IsDev(a.release) || !a.u.Enabled() {
+	if relver.IsDev(a.release) || !a.u.Enabled() {
 		return errors.New(a.manual())
 	}
 	v, install, err := a.u.Check(ctx)

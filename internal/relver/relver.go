@@ -1,11 +1,7 @@
-// Package selfupdate is how a Paddock updates itself to the latest
-// release: the release version comparison every machine uses, the check of
-// a release's SHA256SUMS against its signature (made with the updater key
-// of app/mygo.json, whose public half is compiled in here), and the CLI's
-// own update (`paddock update`, and a Hub run by `paddock hub` updated at a
-// paired device's request): download, verify, replace the binary, restart
-// the services, roll back when the new one does not come up.
-package selfupdate
+// Package relver compares Paddock's release versions, as every machine
+// reports its own: 0.0.6, or a development build ("dev"), which is never
+// older or newer than anything.
+package relver
 
 import (
 	"strconv"

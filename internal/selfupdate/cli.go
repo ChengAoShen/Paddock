@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"paddock/internal/nodes"
+	"paddock/internal/relver"
 )
 
 // The CLI's self-update. A release's CLI is fetched as a Hub fetches its
@@ -92,7 +93,7 @@ type Plan struct {
 func (c *CLI) Check(ctx context.Context) (Plan, error) {
 	c.defaults()
 	p := Plan{Current: nodes.ReleaseName(c.Version)}
-	if IsDev(c.Version) {
+	if relver.IsDev(c.Version) {
 		p.Manual = "This is a development build of Paddock: build it again from its source."
 		return p, nil
 	}
@@ -101,7 +102,7 @@ func (c *CLI) Check(ctx context.Context) (Plan, error) {
 		return p, err
 	}
 	p.Latest = latest
-	p.Available = Older(c.Version, latest)
+	p.Available = relver.Older(c.Version, latest)
 	if !p.Available {
 		return p, nil
 	}
