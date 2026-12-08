@@ -250,12 +250,12 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 	if s.Paste {
 		ui.Column(c).Gap(6).Children(func() {
 			hint := nui.T("If the page shows a code, paste it here")
-		if w := p.Workspace(); w != nil && w.Source == "hub" {
-			// The page sends the browser back to the Hub's own address,
-			// which this machine's browser cannot reach.
-			hint = nui.T("When the page shows a code, or ends on a page that does not load, paste it or its address here")
-		}
-		ui.Text(c, hint).FontSize(nui.FSSm).TextColor(k.Text2)
+			if w := p.Workspace(); w != nil && w.Source == "hub" {
+				// The page sends the browser back to the Hub's own address,
+				// which this machine's browser cannot reach.
+				hint = nui.T("When the page shows a code, or ends on a page that does not load, paste it or its address here")
+			}
+			ui.Text(c, hint).FontSize(nui.FSSm).TextColor(k.Text2)
 			ui.Row(c).Gap(8).Children(func() {
 				in := nui.TextBox(c, &f.paste, nui.T("Code or address")).Grow(1).MinWidth(0)
 				ok := strings.TrimSpace(f.paste) != "" && !f.busy
