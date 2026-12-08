@@ -676,6 +676,21 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	}
 }
 
+// TermOutput is the data of a "terminal_output" event: what an ACP
+// terminal wrote since the last one, and how it ended with the last.
+type TermOutput struct {
+	Terminal string          `json:"terminal"`
+	Output   string          `json:"output,omitempty"`
+	Exit     *acp.ExitStatus `json:"exit,omitempty"`
+}
+
+// TerminalOutput implements acp.TerminalWatcher: the output of the
+// agent's terminals goes in the log, for the conversation to show under
+// the tool call that runs them.
+func (s *Session) TerminalOutput(sessionID, terminalID, out string, exit *acp.ExitStatus) {
+	s.publish(EventTermOutput, TermOutput{Terminal: terminalID, Output: out, Exit: exit})
+}
+
 // rememberCall keeps a tool call's latest fields: a permission request
 // often carries only its id, title and input.
 func (s *Session) rememberCall(tc acp.ToolCall) {

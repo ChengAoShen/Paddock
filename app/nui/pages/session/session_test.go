@@ -231,6 +231,22 @@ func TestFolding(t *testing.T) {
 	}
 }
 
+// A running tool shows the end of its output without being opened.
+func TestRunningToolShowsOutput(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if !tt.HasText("# paddock/web/internal/auth\ninternal/auth/passkey.go:88:2: unreachable code") {
+		t.Errorf("no output under the running tool: %q", tt.Texts())
+	}
+	if got := tail("a\nb\nc\n", 2); got != "b\nc" {
+		t.Errorf("tail = %q", got)
+	}
+	if got := tail("a", 2); got != "a" {
+		t.Errorf("tail = %q", got)
+	}
+}
+
 func TestPhoneLayout(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", true)
 	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)

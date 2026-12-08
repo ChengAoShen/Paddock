@@ -151,6 +151,7 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		item := map[string]any{"type": "commandExecution", "id": "cmd1", "command": "ls", "cwd": cwd, "commandActions": []any{}, "status": "inProgress"}
 		if cmd == "accept" || cmd == "acceptForSession" {
 			f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": item})
+			f.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "cmd1", "delta": "a.txt\n"})
 			item["status"], item["aggregatedOutput"], item["exitCode"] = "completed", "a.txt\n", 0
 		} else {
 			item["status"] = "declined"

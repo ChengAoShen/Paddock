@@ -131,6 +131,11 @@ type AgentdToolCall struct {
 			ToolName string `json:"toolName"`
 			Parent   string `json:"parentToolUseId"`
 		} `json:"claudeCode"`
+		// Paddock.Append: the update's text is more output, to add to what
+		// came before (the native Codex driver streams a command's).
+		Paddock struct {
+			Append bool `json:"append"`
+		} `json:"paddock"`
 	} `json:"_meta"`
 }
 

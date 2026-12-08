@@ -266,3 +266,38 @@ func TestConfine(t *testing.T) {
 		}
 	}
 }
+
+// watcher is a recorder that also takes terminals' output.
+type watcher struct {
+	recorder
+	out  strings.Builder
+	exit *acp.ExitStatus
+}
+
+func (w *watcher) TerminalOutput(session, id, out string, exit *acp.ExitStatus) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.out.WriteString(out)
+	if exit != nil {
+		w.exit = exit
+	}
+}
+
+// A handler that watches terminals gets a command's output and its exit.
+func TestTerminalWatcher(t *testing.T) {
+	w := &watcher{recorder: recorder{answer: acp.AllowOnce}}
+	c, sid, _ := start(t, w)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := c.Prompt(ctx, sid, []acp.ContentBlock{acp.TextBlock("work please")}); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if out := w.out.String(); !strings.Contains(out, "out") || !strings.Contains(out, "err") {
+		t.Errorf("watched output %q", out)
+	}
+	if w.exit == nil || w.exit.ExitCode == nil || *w.exit.ExitCode != 3 {
+		t.Errorf("watched exit %+v", w.exit)
+	}
+}

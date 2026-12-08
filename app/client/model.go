@@ -523,6 +523,10 @@ type ToolCall struct {
 	Output    string   `json:"output,omitempty"`
 	Locations []string `json:"locations,omitempty"`
 	Diff      string   `json:"diff,omitempty"` // unified diff of an edit
+	// more: Output is more of a running tool's output, to add (fold.go);
+	// term: the ACP terminal whose output it shows.
+	more bool
+	term string
 }
 
 // SubAgentRef is a sub-agent the agent started, folded in its conversation.

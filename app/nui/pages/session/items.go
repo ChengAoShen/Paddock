@@ -648,8 +648,25 @@ func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 					pre(c, p, tc.Output, k.Text2)
 				}
 			})
+		} else if tc.Status == "in_progress" && tc.Output != "" {
+			// A running tool shows where its output is without being opened.
+			ui.Column(c).Padding(0, 12, 12, 12).Children(func() { pre(c, p, tail(tc.Output, 6), k.Text2) })
 		}
 	})
+}
+
+// tail is the last n lines of s.
+func tail(s string, n int) string {
+	s = strings.TrimRight(s, "\n")
+	for i := len(s); n > 0; n-- {
+		if i = strings.LastIndexByte(s[:i], '\n'); i < 0 {
+			return s
+		}
+		if n == 1 {
+			return s[i+1:]
+		}
+	}
+	return s
 }
 
 // pre is a tool's input or output (.toolcard .body pre): monospaced in a

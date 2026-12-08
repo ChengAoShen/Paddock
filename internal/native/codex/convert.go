@@ -170,6 +170,11 @@ func toolStatus(s string) string {
 	return ""
 }
 
+// appendMeta marks a tool_call_update whose text content is more output,
+// to add to what came before (ACP content otherwise replaces it): Codex
+// streams a command's output this way, and ends with all of it.
+var appendMeta = json.RawMessage(`{"paddock":{"append":true}}`)
+
 func textContent(s string) acp.ToolCallContent {
 	b := acp.TextBlock(s)
 	return acp.ToolCallContent{Type: "content", Content: &b}

@@ -168,6 +168,21 @@ func TestSessionWorktreeApprovalsCheckpoints(t *testing.T) {
 			t.Errorf("no %s event in log (%v)", k, kinds)
 		}
 	}
+	// The terminal the agent ran left its output and its exit in the log.
+	var term strings.Builder
+	var exit *acp.ExitStatus
+	for _, e := range evs {
+		var o TermOutput
+		if e.Kind == EventTermOutput && json.Unmarshal(e.Data, &o) == nil && o.Terminal != "" {
+			term.WriteString(o.Output)
+			if o.Exit != nil {
+				exit = o.Exit
+			}
+		}
+	}
+	if out := term.String(); !strings.Contains(out, "out") || !strings.Contains(out, "err") || exit == nil || exit.ExitCode == nil || *exit.ExitCode != 3 {
+		t.Errorf("terminal output %q, exit %+v", out, exit)
+	}
 }
 
 func TestAPIImagesStopResume(t *testing.T) {

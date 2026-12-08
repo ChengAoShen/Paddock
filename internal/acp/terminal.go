@@ -29,11 +29,26 @@ type terminal struct {
 	truncated bool
 	exit      *ExitStatus
 	done      chan struct{}
+
+	// watch gets the output as it comes, in pieces (see flush); pend is
+	// what it has not had yet.
+	watch func(out string, exit *ExitStatus)
+	pend  []byte
+	timer *time.Timer
 }
+
+// watchEvery is how often a watched terminal's new output is handed on.
+const watchEvery = 200 * time.Millisecond
 
 func (t *terminal) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.watch != nil {
+		t.pend = append(t.pend, p...)
+		if t.timer == nil {
+			t.timer = time.AfterFunc(watchEvery, func() { t.flush(nil) })
+		}
+	}
 	t.buf = append(t.buf, p...)
 	if over := len(t.buf) - t.limit; over > 0 {
 		// Cut at a character boundary.
@@ -44,6 +59,35 @@ func (t *terminal) Write(p []byte) (int, error) {
 		t.truncated = true
 	}
 	return len(p), nil
+}
+
+// flush hands the watcher the output since the last time: whole
+// characters only, until the end (exit is set then).
+func (t *terminal) flush(exit *ExitStatus) {
+	t.mu.Lock()
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
+	n := len(t.pend)
+	if exit == nil {
+		// Keep back a character that is still arriving.
+		for i := 1; i <= utf8.UTFMax && i <= n; i++ {
+			if b := t.pend[n-i]; utf8.RuneStart(b) {
+				if !utf8.FullRune(t.pend[n-i:]) {
+					n -= i
+				}
+				break
+			}
+		}
+	}
+	out := string(t.pend[:n])
+	t.pend = append(t.pend[:0], t.pend[n:]...)
+	watch := t.watch
+	t.mu.Unlock()
+	if watch != nil && (out != "" || exit != nil) {
+		watch(out, exit)
+	}
 }
 
 func (t *terminal) output() TerminalOutputResponse {
@@ -57,6 +101,8 @@ type terminals struct {
 	mu   sync.Mutex
 	next atomic.Int64
 	m    map[string]*terminal
+	// watch, when set, gets every terminal's output as it comes.
+	watch func(session, id, out string, exit *ExitStatus)
 }
 
 func (ts *terminals) create(root string, req CreateTerminalRequest) (string, error) {
@@ -79,6 +125,10 @@ func (ts *terminals) create(root string, req CreateTerminalRequest) (string, err
 		cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
 	}
 	t := &terminal{session: req.SessionID, cmd: cmd, limit: limit, done: make(chan struct{})}
+	id := "term-" + strconv.FormatInt(ts.next.Add(1), 10)
+	if w := ts.watch; w != nil {
+		t.watch = func(out string, exit *ExitStatus) { w(req.SessionID, id, out, exit) }
+	}
 	cmd.Stdout, cmd.Stderr = t, t
 	cmd.WaitDelay = 2 * time.Second // do not hang on pipes a stray grandchild keeps open
 	setGroup(cmd)
@@ -107,9 +157,9 @@ func (ts *terminals) create(root string, req CreateTerminalRequest) (string, err
 		t.mu.Lock()
 		t.exit = st
 		t.mu.Unlock()
+		t.flush(st)
 		close(t.done)
 	}()
-	id := "term-" + strconv.FormatInt(ts.next.Add(1), 10)
 	ts.mu.Lock()
 	if ts.m == nil {
 		ts.m = map[string]*terminal{}

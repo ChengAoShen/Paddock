@@ -396,6 +396,8 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "tool", Time: at(12), Tool: &ToolCall{ID: "tc4", Title: "Search \"challenge\" in internal/auth", Kind: "search", Status: "completed", Output: "internal/auth/passkey.go:21\ninternal/auth/passkey_test.go:14\ninternal/auth/handlers.go:88"}})
 		add(Item{Kind: "subagent", Time: at(9), Sub: &SubAgentRef{SessionID: "a-tests", Name: "Test runner", Task: "Run go test ./internal/auth/... and report failures", Status: StatusRunning, Duration: 520, Tools: 4}})
 		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot", Text: "Frontend shared a screenshot"})
+		add(Item{Kind: "tool", Time: at(2), Tool: &ToolCall{ID: "tc5", Title: "go vet ./internal/auth/...", Kind: "execute", Status: "in_progress", Input: "go vet ./internal/auth/...",
+			Output: "# paddock/web/internal/auth\ninternal/auth/passkey.go:88:2: unreachable code"}})
 		add(Item{Kind: "agent", Time: at(1), Text: "Backend's handlers look right. One issue: `FinishLogin` doesn't check that the challenge hasn't expired before verifying. I've asked Codex to add the check; it's waiting for your approval to edit `passkey.go`."})
 		d.Plan = []PlanEntry{{Content: "Map the current sign-in flow", Status: "completed"}, {Content: "Delegate backend and frontend", Status: "completed"},
 			{Content: "Review WebAuthn handlers", Status: "in_progress"}, {Content: "Run the auth test suite", Status: "in_progress"}, {Content: "Security review sign-off", Status: "pending"}, {Content: "Merge into main", Status: "pending"}}

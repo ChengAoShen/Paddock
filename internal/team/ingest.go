@@ -316,6 +316,12 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 				b = &m.Content[i]
 			}
 			if text != "" {
+				if appended(tc.Meta) {
+					text = m.Content[j].Content + text
+					if len(text) > 16000 {
+						text = "…" + strings.ToValidUTF8(text[len(text)-16000:], "")
+					}
+				}
 				m.Content[j].Content = text
 			}
 			m.Content[j].IsError = b.Status == acp.ToolFailed
@@ -422,6 +428,18 @@ func toolText(content []acp.ToolCallContent, raw json.RawMessage) (string, []acp
 		text = text[:16000] + "\n…(truncated)"
 	}
 	return text, imgs
+}
+
+// appended reports whether a tool call update's text is more output to
+// add (_meta.paddock.append, as the native Codex driver streams a
+// command's) instead of all of it.
+func appended(meta json.RawMessage) bool {
+	var m struct {
+		Paddock struct {
+			Append bool `json:"append"`
+		} `json:"paddock"`
+	}
+	return len(meta) > 0 && json.Unmarshal(meta, &m) == nil && m.Paddock.Append
 }
 
 func addUnique(list []string, s string) []string {

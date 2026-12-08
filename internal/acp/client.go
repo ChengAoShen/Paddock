@@ -46,6 +46,14 @@ type Elicitor interface {
 	ElicitationComplete(n ElicitationComplete)
 }
 
+// TerminalWatcher is a Handler that also wants the output of the commands
+// the agent runs in terminals (terminal/create) as it comes: out is what
+// came since the last call, exit is set with the last one. Calls for one
+// terminal come in order, off the read loop.
+type TerminalWatcher interface {
+	TerminalOutput(sessionID, terminalID, out string, exit *ExitStatus)
+}
+
 // Options says how to start an agent.
 type Options struct {
 	Command string
@@ -115,6 +123,9 @@ func Start(opts Options) (*Client, error) {
 		return nil, fmt.Errorf("start %s: %w", opts.Command, err)
 	}
 	c := &Client{opts: opts, cmd: cmd, log: opts.Log, sessions: map[string]*sessionState{}, exit: make(chan struct{})}
+	if w, ok := opts.Handler.(TerminalWatcher); ok {
+		c.term.watch = w.TerminalOutput
+	}
 	c.conn = NewConn(stdout, stdin, Handlers{Request: c.serve, Notify: c.notify})
 	go func() {
 		<-c.conn.Done()

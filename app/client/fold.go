@@ -16,9 +16,12 @@ type conversation struct {
 	tools   map[string]int // toolCallId → index in items
 	// subs: a sub-agent's tool call id → when it started; steps: a step's
 	// tool call id → its sub-agent's (see subagentTool).
-	subs     map[string]time.Time
-	steps    map[string]string
-	perms    map[string]int // approval id → index
+	subs  map[string]time.Time
+	steps map[string]string
+	perms map[string]int // approval id → index
+	// terms are the ACP terminals the agent ran, by id: their output comes
+	// in "terminal_output" events, the tool call showing one names it.
+	terms    map[string]*termOutput
 	plan     []PlanEntry
 	commands []Command
 	models   []ModelOption
@@ -38,7 +41,13 @@ type conversation struct {
 
 func newConversation() *conversation {
 	return &conversation{tools: map[string]int{}, perms: map[string]int{}, files: map[string]*ChangedFile{},
-		subs: map[string]time.Time{}, steps: map[string]string{}}
+		subs: map[string]time.Time{}, steps: map[string]string{}, terms: map[string]*termOutput{}}
+}
+
+// termOutput is an ACP terminal's output so far and the tool call showing it.
+type termOutput struct {
+	tool string
+	out  string
 }
 
 // last returns the last item if it has kind k.
@@ -193,6 +202,30 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		_ = json.Unmarshal(e.Data, &r)
 		c.models = r.Models
 		c.queue = nil // a restarted agent starts with none
+	case "terminal_output":
+		var o struct {
+			Terminal string `json:"terminal"`
+			Output   string `json:"output"`
+			Exit     *struct {
+				ExitCode *int    `json:"exitCode"`
+				Signal   *string `json:"signal"`
+			} `json:"exit"`
+		}
+		_ = json.Unmarshal(e.Data, &o)
+		if o.Terminal == "" {
+			break
+		}
+		tm := c.term(o.Terminal)
+		tm.out += o.Output
+		if x := o.Exit; x != nil && x.ExitCode != nil && *x.ExitCode != 0 {
+			tm.out = strings.TrimRight(tm.out, "\n") + fmt.Sprintf("\n[exit code %d]", *x.ExitCode)
+		} else if x != nil && x.Signal != nil {
+			tm.out = strings.TrimRight(tm.out, "\n") + fmt.Sprintf("\n[%s]", *x.Signal)
+		}
+		tm.out = capText(tm.out)
+		if i, ok := c.tools[tm.tool]; ok && c.items[i].Tool != nil {
+			c.items[i].Tool.Output = tm.out
+		}
 	case "error", "notice":
 		var m struct {
 			Message string `json:"message"`
@@ -243,16 +276,25 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 			c.noteFiles(tc)
 			break
 		}
+		tool := toolOf(tc)
+		if tool.term != "" {
+			// The terminal's output is the call's, whichever came first.
+			tm := c.term(tool.term)
+			tm.tool = tc.ToolCallID
+			if tm.out != "" {
+				tool.Output, tool.more = tm.out, false
+			}
+		}
 		if i, ok := c.tools[tc.ToolCallID]; ok {
 			it := &c.items[i]
-			mergeTool(it.Tool, toolOf(tc))
+			mergeTool(it.Tool, tool)
 			// A call's time is its start; its update that finishes it ends it.
 			if (tc.Status == "completed" || tc.Status == "failed") && !t.IsZero() && !it.Time.IsZero() && t.After(it.Time) {
 				it.Duration = t.Sub(it.Time).Seconds()
 			}
 		} else {
 			c.tools[tc.ToolCallID] = len(c.items)
-			c.add(Item{Kind: "tool", Time: t, Tool: toolOf(tc)})
+			c.add(Item{Kind: "tool", Time: t, Tool: tool})
 		}
 		c.noteFiles(tc)
 	case "plan":
@@ -264,9 +306,24 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 	}
 }
 
-// toolOf converts an ACP tool call.
+// term is the output kept for an ACP terminal.
+func (c *conversation) term(id string) *termOutput {
+	tm := c.terms[id]
+	if tm == nil {
+		if len(c.terms) >= 64 {
+			clear(c.terms) // old terminals' output is in their tool calls
+		}
+		tm = &termOutput{}
+		c.terms[id] = tm
+	}
+	return tm
+}
+
+// toolOf converts an ACP tool call. Text marked as more output
+// (_meta.paddock.append) is to add to the call's (mergeTool); a terminal
+// in the content is named, for its output to be shown (conversation.term).
 func toolOf(tc AgentdToolCall) *ToolCall {
-	t := &ToolCall{ID: tc.ToolCallID, Title: tc.Title, Kind: tc.Kind, Status: tc.Status}
+	t := &ToolCall{ID: tc.ToolCallID, Title: tc.Title, Kind: tc.Kind, Status: tc.Status, more: tc.Meta.Paddock.Append}
 	for _, l := range tc.Locations {
 		t.Locations = append(t.Locations, l.Path)
 	}
@@ -278,11 +335,12 @@ func toolOf(tc AgentdToolCall) *ToolCall {
 	}
 	for _, raw := range tc.Content {
 		var c struct {
-			Type    string `json:"type"`
-			Path    string `json:"path"`
-			OldText string `json:"oldText"`
-			NewText string `json:"newText"`
-			Content struct {
+			Type     string `json:"type"`
+			Path     string `json:"path"`
+			OldText  string `json:"oldText"`
+			NewText  string `json:"newText"`
+			Terminal string `json:"terminalId"`
+			Content  struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"content"`
@@ -291,9 +349,11 @@ func toolOf(tc AgentdToolCall) *ToolCall {
 		switch c.Type {
 		case "diff":
 			t.Diff += UnifiedDiff(c.Path, c.OldText, c.NewText)
+		case "terminal":
+			t.term = c.Terminal
 		case "content":
 			if c.Content.Text != "" {
-				if t.Output != "" {
+				if t.Output != "" && !t.more {
 					t.Output += "\n"
 				}
 				t.Output += c.Content.Text
@@ -317,7 +377,14 @@ func mergeTool(dst, src *ToolCall) {
 		dst.Input = src.Input
 	}
 	if src.Output != "" {
-		dst.Output = src.Output
+		if src.more {
+			dst.Output = capText(dst.Output + src.Output)
+		} else {
+			dst.Output = src.Output
+		}
+	}
+	if src.term != "" {
+		dst.term = src.term
 	}
 	if src.Diff != "" {
 		dst.Diff = src.Diff

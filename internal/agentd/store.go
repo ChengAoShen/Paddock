@@ -37,6 +37,10 @@ const (
 	EventTerminal   = "terminal"   // the session switched between conversation and terminal mode: {view, terminal}
 	EventQueue      = "queue"      // the prompts waiting for their turn changed: {queue: [QueuedPrompt]}
 	EventMode       = "mode"       // the session's permission mode changed: ModeEvent
+	// EventTermOutput is the output of a command the agent runs in an ACP
+	// terminal (terminal/create), as it comes: TermOutput. A tool call
+	// names the terminal in its content ({type: "terminal", terminalId}).
+	EventTermOutput = "terminal_output"
 )
 
 // Session statuses.

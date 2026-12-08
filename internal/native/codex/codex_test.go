@@ -193,6 +193,9 @@ func summary(us []acp.SessionNotification) []string {
 					s += fmt.Sprintf(" out(%q)", c.Content.Text)
 				}
 			}
+			if strings.Contains(string(tc.Meta), `"append":true`) {
+				s += " +"
+			}
 			out = append(out, s)
 		case acp.UpdatePlan:
 			s := u.Kind
@@ -235,6 +238,7 @@ func TestPromptStreamsUpdatesAndApprovals(t *testing.T) {
 			if tc.cmd == "completed" {
 				want = append(want,
 					`tool_call_update cmd1 execute in_progress "ls"`,
+					`tool_call_update cmd1   "" out("a.txt\n") +`,
 					`tool_call_update cmd1 execute completed "ls" out("a.txt")`)
 			} else {
 				want = append(want, `tool_call_update cmd1 execute failed "ls"`)

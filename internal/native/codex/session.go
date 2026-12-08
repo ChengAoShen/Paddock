@@ -278,6 +278,13 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		if !s.streamed(p.ItemID) {
 			s.text(acp.UpdateAgentThought, p.Delta)
 		}
+	case "item/commandExecution/outputDelta":
+		if p.ItemID != "" && p.Delta != "" {
+			s.update(struct {
+				Kind string `json:"sessionUpdate"`
+				acp.ToolCall
+			}{acp.UpdateToolCallUpdate, acp.ToolCall{ToolCallID: p.ItemID, Content: []acp.ToolCallContent{textContent(p.Delta)}, Meta: appendMeta}})
+		}
 	case "item/started":
 		if tc, ok := toolCall(p.Item); ok {
 			s.tool(tc)
