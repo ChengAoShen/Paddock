@@ -42,6 +42,7 @@ type conversation struct {
 	queue   []QueuedPrompt // messages waiting for their turn
 	paused  bool           // the queue waits for the user (a Stop kept it)
 	steer   bool           // the agent takes a message for its running turn
+	signIn  *SignInHold    // held for the sign-in (an account event), until let go on
 	busy    bool
 	status  string
 	// model, agentMode and title are the session's as last told, for a
@@ -148,8 +149,13 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			} `json:"images"`
 			Files   []string `json:"files"`
 			Steered bool     `json:"steered"`
+			Retry   bool     `json:"retry"`
 		}
 		_ = json.Unmarshal(e.Data, &p)
+		if p.Retry { // sent again after Claude Code refused it unsent: shown already
+			c.busy = true
+			break
+		}
 		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered}
 		for _, f := range p.Files {
 			it.Files = append(it.Files, filepath.Base(f))
@@ -196,10 +202,15 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		var t struct {
 			StopReason string `json:"stop_reason"`
 			Error      string `json:"error"`
+			ErrorKind  string `json:"error_kind"`
 		}
 		_ = json.Unmarshal(e.Data, &t)
-		if t.Error != "" {
+		switch {
+		case t.ErrorKind == "account_mismatch": // the account event told it, with the ways out
+		case t.Error != "":
 			c.add(Item{Kind: "error", Time: e.Time, Text: t.Error})
+		default:
+			c.signIn = nil // a turn went through
 		}
 	case "checkpoint":
 		var cp AgentdCheckpoint
@@ -224,6 +235,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 		if s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
 			c.queue, c.paused = nil, false // what waited is gone with the agent
+			c.signIn = nil
 		}
 	case "queue":
 		var q struct {
@@ -232,6 +244,28 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 		_ = json.Unmarshal(e.Data, &q)
 		c.queue, c.paused = q.Queue, q.Paused && len(q.Queue) > 0
+		if !q.Paused && c.signIn != nil {
+			c.signIn = nil // let go on (Retry)
+		}
+	case "account":
+		var a struct {
+			State     string        `json:"state"`
+			Message   string        `json:"message"`
+			StartedAs *AgentdSignIn `json:"started_as"`
+			Now       *AgentdSignIn `json:"now"`
+			Held      bool          `json:"held"`
+			Prompt    string        `json:"prompt"`
+		}
+		_ = json.Unmarshal(e.Data, &a)
+		h := &SignInHold{Refused: a.State == "refused", Message: a.Message, StartedAs: a.StartedAs.Name(), Now: a.Now.Name(),
+			Held: a.Held, Prompt: a.Prompt}
+		c.signIn = h
+		n := Note{Kind: "account", Severity: "warning", Title: h.StartedAs, Detail: h.Now}
+		text := "Signed in as " + nonEmpty(h.Now, "another account") + "; this conversation began as " + nonEmpty(h.StartedAs, "another account")
+		if h.Refused {
+			n.Severity, text = "error", nonEmpty(a.Message, "Claude Code sent nothing: this conversation began on another account")
+		}
+		c.note(e.Time, text, n)
 	case "ready":
 		var r struct {
 			Models []ModelOption `json:"models"`

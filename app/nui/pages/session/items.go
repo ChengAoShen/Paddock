@@ -25,6 +25,7 @@ const (
 	rowQueued                 // a message waiting for its turn
 	rowMore                   // "+N more queued"
 	rowPaused                 // "Queue paused", with Resume
+	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
 )
 
 type row struct {
@@ -166,6 +167,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { queuedBubble(c, p, st, d, r.q, r.i, r.n, full) })
 			case rowPaused:
 				column(c, func() { pausedQueue(c, p, d, full) })
+			case rowSignIn:
+				column(c, func() { signInPanel(c, p, d, w, full) })
 			case rowMore:
 				column(c, func() { moreQueued(c, r.n) })
 			case rowWorking:
@@ -497,7 +500,8 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	}
 }
 
-var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "title": "rename"}
+var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "title": "rename",
+	"account": "person.crop.circle"}
 
 // noteText words a note (client.Note): what happened around the
 // conversation, in the page's language. A notice is in the agent's words.
@@ -527,6 +531,8 @@ func noteText(n *client.Note) string {
 		return nui.T("Model: {0}", n.Title)
 	case "title":
 		return nui.T("Title: {0}", n.Title)
+	case "account":
+		return accountNote(n)
 	}
 	s := nui.T(n.Title)
 	if n.Detail != "" {

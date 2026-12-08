@@ -393,7 +393,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent,
 			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
-			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
+			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, StartedAs: s.SignIn.Name(), SignedInAs: s.SignInNow.Name(), Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
 			Started: s.Created, Updated: s.Updated, View: viewOf(s.View)})
 	}
 	if tl.err == nil && aerr == nil {
@@ -608,6 +608,10 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Modes, d.AgentMode = append([]ModeOption(nil), c.modes...), c.agentMode
 	d.Queue = append([]QueuedPrompt(nil), c.queue...)
 	d.QueuePaused, d.Steer = c.paused, c.steer
+	if c.signIn != nil {
+		h := *c.signIn
+		d.SignIn = &h
+	}
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	l.mu.Unlock()
 	d.Account, d.Items = accountSwitches(l.gateway.rawRoutes(ctx), id, d.Items)

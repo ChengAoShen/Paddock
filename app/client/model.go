@@ -153,6 +153,11 @@ type Agent struct {
 	// ("claude", "codex"): the agent's own sign-ins, switching between
 	// them. Neither Direct nor Only: the quota pool.
 	Only string `json:"only,omitempty"`
+	// StartedAs is the Claude account a Claude Code session began on
+	// (Claude Code keeps its conversation to it); SignedInAs the one
+	// signed in now, when that is another.
+	StartedAs  string `json:"started_as,omitempty"`
+	SignedInAs string `json:"signed_in_as,omitempty"`
 	// Mode is the permission mode: ask (every step), edits (edits allowed),
 	// plan (read only) or bypass; ModeUntil ends a time-boxed bypass.
 	Mode      string    `json:"mode,omitempty"`
@@ -518,6 +523,23 @@ type SessionDetail struct {
 	// Account is what the gateway last answered this session with
 	// ("provider · account"); empty when unknown or direct.
 	Account string `json:"account,omitempty"`
+	// SignIn is set while a Claude Code session is under another sign-in
+	// than it began on and has been held, or refused, for it.
+	SignIn *SignInHold `json:"sign_in,omitempty"`
+}
+
+// SignInHold is a Claude Code session held because the conversation
+// began on another account than the one signed in now: Claude Code sends
+// nothing of it from another sign-in. Its prompts wait (Retry sends them).
+type SignInHold struct {
+	// Refused: Claude Code refused a turn (Message is its words); else the
+	// session was resumed under another sign-in and nothing was sent yet.
+	Refused   bool   `json:"refused,omitempty"`
+	Message   string `json:"message,omitempty"`
+	StartedAs string `json:"started_as,omitempty"`
+	Now       string `json:"now,omitempty"`
+	Held      bool   `json:"held,omitempty"` // its prompts wait for the user
+	Prompt    string `json:"prompt,omitempty"`
 }
 
 // QueuedPrompt is a message waiting for the running turn to end.
@@ -770,7 +792,7 @@ type ForkInput struct {
 type HandoffInput struct {
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
-	How   string `json:"how,omitempty"` // full | summary
+	How   string `json:"how,omitempty"` // full | summary | history (a copy, seeded with the transcript)
 	Note  string `json:"note,omitempty"`
 }
 

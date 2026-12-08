@@ -159,7 +159,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role,
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
 				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: l.machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
-				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only, Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
+				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only,
+				StartedAs: sm.SignIn.Name(), SignedInAs: sm.SignInNow.Name(), Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, Started: m.Created, Updated: m.Updated})
 		}

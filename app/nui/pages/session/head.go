@@ -164,7 +164,7 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 // routeTip is how the session reaches its models, what that means for its
 // usage, and whose sign-in it began on when that is known.
 func routeTip(d *client.SessionDetail) string {
-	return nui.RouteTip(d.Agent)
+	return signInTip(nui.RouteTip(d.Agent), d.Agent)
 }
 
 // usageTip is the agent's usage in full: input (and how much of it the

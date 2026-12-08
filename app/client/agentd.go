@@ -60,9 +60,13 @@ type AgentdMeta struct {
 	// Gateway: the session goes through Paddock's gateway (agentd sends
 	// no "direct": a session without it is direct); Only holds it there to
 	// one vendor's own accounts ("claude", "codex").
-	Gateway     bool   `json:"gateway,omitempty"`
-	Only        string `json:"only,omitempty"`
-	AutoApprove bool   `json:"auto_approve,omitempty"`
+	Gateway bool   `json:"gateway,omitempty"`
+	Only    string `json:"only,omitempty"`
+	// SignIn is who a Claude Code session began as, SignInNow who is
+	// signed in now when that is someone else.
+	SignIn      *AgentdSignIn `json:"sign_in,omitempty"`
+	SignInNow   *AgentdSignIn `json:"sign_in_now,omitempty"`
+	AutoApprove bool          `json:"auto_approve,omitempty"`
 	// Node runs the session (empty: the Hub); Offline while it is
 	// disconnected. Node sessions' ids are "<node>_<id>".
 	Node       string `json:"node,omitempty"`
@@ -77,6 +81,27 @@ type AgentdMeta struct {
 	Queue   []QueuedPrompt `json:"queue,omitempty"`
 	Created time.Time      `json:"created"`
 	Updated time.Time      `json:"updated"`
+}
+
+// AgentdSignIn is who a Claude Code home is signed in as (identity only).
+type AgentdSignIn struct {
+	Email   string `json:"email,omitempty"`
+	Account string `json:"account,omitempty"`
+	Org     string `json:"org,omitempty"`
+	OrgName string `json:"org_name,omitempty"`
+}
+
+// Name is the sign-in as people know it: its email, and its organization
+// when it has a name.
+func (s *AgentdSignIn) Name() string {
+	if s == nil {
+		return ""
+	}
+	n := nonEmpty(s.Email, s.Account)
+	if s.OrgName != "" && !strings.Contains(s.OrgName, s.Email) {
+		n += " (" + s.OrgName + ")"
+	}
+	return n
 }
 
 // AgentdCreate is POST /v1/sessions's body.

@@ -333,7 +333,7 @@ func (m *Mock) ResumeQueue(ctx context.Context, id string) error {
 	if !ok {
 		return fmt.Errorf("no session %s", id)
 	}
-	d.QueuePaused = false
+	d.QueuePaused, d.SignIn = false, nil
 	m.nextLocked(id, d)
 	m.notify(Change{Kind: "session", SessionID: id})
 	m.notify(Change{Kind: "workspace"})

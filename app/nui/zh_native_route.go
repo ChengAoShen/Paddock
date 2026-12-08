@@ -13,6 +13,21 @@ var zhNativeRoute = map[string]string{
 
 	"Your own sign-in: direct sessions and your own agents draw on it too, beside the pool.": "你自己的登录：直连会话和你自己运行的智能体也在用它，额度池之外。",
 
+	"another account": "另一个账号",
+	"Claude Code sent nothing: this conversation began as {0}": "Claude Code 什么也没发送：这段对话是用 {0} 开始的",
+	"Signed in as {0}; this conversation began as {1}":         "当前登录的是 {0}；这段对话是用 {1} 开始的",
+	"Started as {0}":       "开始时的账号：{0}",
+	"Now signed in as {0}": "当前登录：{0}",
+	"This conversation began on another Claude account": "这段对话是用另一个 Claude 账号开始的",
+	"It began as {0}; you are signed in as {1}. Claude Code sends nothing of it from another account, so your message is kept here, unsent.":       "它是用 {0} 开始的，而你现在登录的是 {1}。Claude Code 不会用别的账号继续这段对话，所以你的消息留在这里，没有发出。",
+	"It began as {0}; you are signed in as {1}. Claude Code would refuse to go on with it from this account, so nothing is sent until you choose.": "它是用 {0} 开始的，而你现在登录的是 {1}。Claude Code 会拒绝用这个账号继续，所以在你做出选择之前什么都不会发送。",
+	"Open in terminal to choose":                                   "在终端中打开并选择",
+	"Claude Code's own interface asks which account to go on with": "Claude Code 自己的界面会询问用哪个账号继续",
+	"Continue in a copy":                                           "在副本中继续",
+	"A new session on the account you are signed in to, given this conversation's transcript": "用当前登录的账号开一个新会话，并带上这段对话的记录",
+	"Send the kept message again":                                         "重新发送保留的消息",
+	"Or sign in to {0} again (run claude, then /login), and press Retry.": "或者重新登录 {0}（运行 claude，再执行 /login），然后点“重试”。",
+
 	"Models through": "模型经由",
 	"Direct sign-in": "直连登录",
 	"Through the gateway, but only on your own {0} accounts: when one runs out the next takes over. No other vendor is used.":                    "经过网关，但只用你自己的 {0} 账号：一个用完就换下一个。不会用到别家厂商。",
