@@ -235,7 +235,11 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
 			input(c, p, st, d, stopped, working)
-			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+			row := ui.Row(c).Gap(8).MinWidth(0)
+			if p.Phone {
+				row.Gap(4) // two attach buttons and three pills in a phone's width
+			}
+			row.Children(func() {
 				if p.Phone {
 					if nui.IconBtn(c, "picture", nui.T("Add photos"), 16).Clicked() {
 						cp.ats.Pick(p.App, true)
@@ -248,13 +252,22 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				if nui.IconBtn(c, "paperclip", attachLabel, 16).MarginLeft(-6).Clicked() {
 					cp.ats.Pick(p.App, false)
 				}
-				modelPill(c, p, st, d, w)
-				// Switching modes is a full device's (the Hub's relay keeps
-				// POST /v1/sessions/…/mode to them).
-				modePill(c, p, a, nui.Can(w, "full"))
-				effortPill(c, p, d, nui.Can(w, "full"))
-				optionsPill(c, p, d, nui.Can(w, "full"))
-				bypassPill(c, p, a, nui.Can(w, "full"))
+				pills := func() {
+					modelPill(c, p, st, d, w)
+					// Switching modes is a full device's (the Hub's relay keeps
+					// POST /v1/sessions/…/mode to them).
+					modePill(c, p, a, nui.Can(w, "full"))
+					effortPill(c, p, d, nui.Can(w, "full"))
+					optionsPill(c, p, d, nui.Can(w, "full"))
+					bypassPill(c, p, a, nui.Can(w, "full"))
+				}
+				if p.Phone {
+					// Queue and its chevron take a finger's width each: the
+					// pills give way under them rather than over each other.
+					ui.Row(c).Gap(4).MinWidth(0).Shrink(1).Clip().Children(pills)
+				} else {
+					pills()
+				}
 				ui.Spacer(c)
 				if stopped {
 					if nui.Btn(c, nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
@@ -670,9 +683,14 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 		label = "bypass"
 	}
 	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(nui.T("Permission mode"))
+	if p.Phone {
+		b.Shrink(0)
+	}
 	b.Children(func() {
 		nui.Icon(c, icon, 13)
-		ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
+		if !p.Phone { // a phone shows the icon: the row has the model to fit
+			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
+		}
 		nui.Icon(c, "chevron.down", 12)
 	})
 	if !may {
@@ -789,12 +807,17 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	}
 	label := a.ProgramName + " · " + model
 	b := pill(c, label, false).Disabled(!nui.Can(w, "full")).Tooltip(nui.T("Agent and model"))
+	shown := label
+	if p.Phone { // the mark says the program
+		shown = model
+		b.MinWidth(58) // never under its mark and chevron
+	}
 	if cp.modelOpen {
 		b.Background(k.Hover)
 	}
 	b.Children(func() {
 		nui.Logo(c, cur, a.ProgramName, 14)
-		ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
+		ui.Text(c, shown).FontSize(nui.FSSm).SingleLine().Shrink(1)
 		nui.Icon(c, "chevron.down", 12)
 	})
 	if b.Clicked() {
