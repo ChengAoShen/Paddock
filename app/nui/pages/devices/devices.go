@@ -8,6 +8,8 @@ package devices
 import (
 	"context"
 	"errors"
+	"net"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -184,6 +186,10 @@ func view(c *ui.Context, p *nui.Page) {
 					pairedRow(c.Key(d.ID), p, st, d, manage, dp)
 				}
 			})
+		}
+
+		if pf, ok := p.App.Backend().(nui.PortForwards); ok && !p.Phone {
+			forwardsSection(c, p, w, pf)
 		}
 
 		if hl, ok := p.App.Backend().(nui.HubLinks); ok && inShell {
@@ -951,4 +957,51 @@ func sshTarget(h client.SSHHost) string {
 		t = h.User + "@" + t
 	}
 	return t
+}
+
+// forwardsSection lists the ports forwarded to this computer (a localhost
+// link of a conversation that runs on the Hub or a node, opened through
+// the Hub), each with a button that closes it. Nothing shows while there
+// are none.
+func forwardsSection(c *ui.Context, p *nui.Page, w *client.Workspace, pf nui.PortForwards) {
+	list := pf.PortForwards()
+	if len(list) == 0 {
+		return
+	}
+	k := nui.Tok(c)
+	nui.SectLabel(c, nui.T("Forwarded ports")).Margin(22, 0, 8, 0)
+	nui.CardList(c, func() {
+		for _, f := range list {
+			machine := f.Node
+			if machine == "" {
+				machine = w.Hub.Name
+			}
+			local := "127.0.0.1:" + strconv.Itoa(f.Local)
+			ui.Row(c.Key(strconv.Itoa(f.Local))).Gap(10).AlignItems(ui.Center).MinHeight(46).Padding(0, 12).Children(func() {
+				nui.Icon(c, "link", 14).TextColor(k.Text2)
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, net.JoinHostPort(f.Host, strconv.Itoa(f.Port))).Font(nui.Mono).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine()
+						ui.Text(c, nui.T("on {0}", machine)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+					})
+					sub := nui.T("Opens here as {0}", local)
+					if f.Conns > 0 {
+						sub += " · " + nui.T("{0} open", f.Conns)
+					}
+					nui.Faint(c, sub).SingleLine()
+					if f.Error != "" {
+						ui.Text(c, f.Error).FontSize(nui.FSXs).TextColor(k.Red)
+					}
+				})
+				if nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					c.Services().OpenURL("http://" + local + "/")
+				}
+				if nui.Btn(c, nui.T("Close port"), "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Stop forwarding this port")).Clicked() {
+					if err := pf.ClosePortForward(f.Local); err != nil {
+						p.App.Toast(nui.ErrText(err))
+					}
+				}
+			})
+		}
+	})
 }

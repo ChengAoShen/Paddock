@@ -3,6 +3,7 @@ package nui_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -160,8 +161,27 @@ func (s *resSource) AddNode(ctx context.Context, host, name, trust, password str
 // show, and two Hubs this device paired with. Nothing is paired.
 type resBackend struct {
 	*nui.SourceBackend
-	revoked []string
-	joined  string
+	revoked  []string
+	joined   string
+	forwards []nui.PortForward // none unless a test forwards some
+}
+
+func (b *resBackend) ForwardPort(node, host string, port int) (nui.PortForward, error) {
+	f := nui.PortForward{Node: node, Host: host, Port: port, Local: 50001 + len(b.forwards)}
+	b.forwards = append(b.forwards, f)
+	return f, nil
+}
+
+func (b *resBackend) PortForwards() []nui.PortForward { return b.forwards }
+
+func (b *resBackend) ClosePortForward(local int) error {
+	for i, f := range b.forwards {
+		if f.Local == local {
+			b.forwards = append(b.forwards[:i:i], b.forwards[i+1:]...)
+			return nil
+		}
+	}
+	return errors.New("no such forward")
 }
 
 func (b *resBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, error) {
@@ -553,5 +573,54 @@ func TestAgentsDevicesPhone(t *testing.T) {
 	}
 	if tt.HasText("Install") {
 		t.Errorf("a phone offers to install: %q", tt.Texts())
+	}
+}
+
+// Devices lists the ports forwarded to this computer, each with a button
+// that closes it; a phone has no such list.
+func TestDevicesForwardedPorts(t *testing.T) {
+	nui.SetLang("en")
+	a, _, b := newResAppB(t, "/devices", nui.Platform{})
+	tt := ui.NewTester(a.View, 1440, 1000)
+	tt.Frame()
+	settle(tt)
+	if tt.HasText("Forwarded ports") {
+		t.Fatalf("the list shows with nothing forwarded: %q", tt.Texts())
+	}
+	b.ForwardPort("", "localhost", 3000)
+	b.ForwardPort("build-server", "127.0.0.1", 8080)
+	b.forwards[1].Conns = 2
+	settle(tt)
+	for _, s := range []string{"Forwarded ports", "localhost:3000", "on Studio Mac", "Opens here as 127.0.0.1:50001",
+		"127.0.0.1:8080", "on build-server", "Opens here as 127.0.0.1:50002 · 2 open", "Close port"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if err := tt.Click("Close port"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(b.forwards) != 1 || b.forwards[0].Port != 8080 {
+		t.Fatalf("forwards after closing the first: %+v", b.forwards)
+	}
+	if tt.HasText("localhost:3000") || !tt.HasText("127.0.0.1:8080") {
+		t.Errorf("the list after closing: %q", tt.Texts())
+	}
+	if err := tt.Click("Close port"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("Forwarded ports") {
+		t.Errorf("the empty list stays: %q", tt.Texts())
+	}
+
+	pa, _, pb := newResAppB(t, "/devices", nui.Platform{Phone: true})
+	pb.ForwardPort("", "localhost", 3000)
+	pt := ui.NewTester(pa.PhoneView("/devices"), 402, 874)
+	pt.Frame()
+	settle(pt)
+	if pt.HasText("Forwarded ports") {
+		t.Errorf("a phone lists forwarded ports: %q", pt.Texts())
 	}
 }

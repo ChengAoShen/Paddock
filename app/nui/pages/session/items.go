@@ -49,9 +49,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		st.mdSoft.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.55, Text: k.Text2, Muted: k.Text3,
 			Link: k.AccentInk, Code: k.Text2, CodeBackground: k.Well, BlockSpacing: 0.5, ListIndent: mdListIndent}
 		svc := c.Services()
-		st.md.OnLink = func(url string) { openLink(p, svc, url) }
+		st.md.OnLink = func(url string) { followLink(p, st, svc, url) }
 		st.mdSoft.OnLink = st.md.OnLink
 	}
+	st.runs = whereRuns(p, w, d.Agent)
 	full := nui.Can(w, "full")
 	ss := splitState(p, d.Agent.ID)
 

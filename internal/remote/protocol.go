@@ -78,4 +78,5 @@ const (
 	ServiceAgentd  = "agentd"  // the agent runtime API (internal/agentd)
 	ServiceGateway = "gateway" // gateway status (not model traffic)
 	ServiceTerm    = "term"    // session terminals (raw stream; see TermService)
+	ServiceForward = "forward" // a TCP connection to a loopback port of the Hub or a node (raw stream; see ForwardService)
 )

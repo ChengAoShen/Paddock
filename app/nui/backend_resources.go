@@ -59,3 +59,28 @@ type FilePicker interface {
 	ChooseFile(title string, exts []string) (string, error)
 	ChooseFolder(title string) (string, error)
 }
+
+// PortForwards forwards ports of the Hub's machines to this computer
+// (desktop): a listener on this computer's loopback whose connections go,
+// through the Hub, to a port of the loopback of the Hub's machine or of
+// one of its nodes. The Hub allows it to devices with full permission,
+// for loopback addresses, and for ports below 1024 only when it lists
+// them. Forwards end when closed or when the app quits.
+type PortForwards interface {
+	// ForwardPort makes the forward to port of host (localhost,
+	// 127.0.0.1 or ::1) on node ("" is the Hub's own machine), or finds
+	// the one that goes there already.
+	ForwardPort(node, host string, port int) (PortForward, error)
+	PortForwards() []PortForward
+	ClosePortForward(local int) error
+}
+
+// PortForward is one forwarded port.
+type PortForward struct {
+	Node  string // "" is the Hub's own machine
+	Host  string
+	Port  int
+	Local int    // the port on this computer's 127.0.0.1
+	Conns int    // connections open now
+	Error string // why its last connection failed
+}

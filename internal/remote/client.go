@@ -26,7 +26,9 @@ type Client struct {
 	dial func(ctx context.Context, svc string) (net.Conn, error)
 	http *http.Client
 
-	local bool
+	local      bool
+	agentdAddr string   // local only: the Hub's agentd, for tunnels to its nodes
+	fw         forwards // forwarded ports (forward.go)
 
 	// remote only
 	opts  ClientOptions
@@ -87,7 +89,7 @@ func Local(o LocalOptions) *Client {
 		o.Gateway = "127.0.0.1:3535"
 	}
 	addrs := map[string]string{ServiceAgentd: o.Agentd, ServiceGateway: o.Gateway}
-	c := &Client{local: true, route: "local", perm: pairing.PermFull}
+	c := &Client{local: true, agentdAddr: o.Agentd, route: "local", perm: pairing.PermFull}
 	c.dial = func(ctx context.Context, svc string) (net.Conn, error) {
 		a, ok := addrs[svc]
 		if !ok {
@@ -339,6 +341,7 @@ func (c *Client) RegisterPush(ctx context.Context, t pairing.PushTarget) error {
 
 // Close ends the session and waits for anything the Hub sent to be saved.
 func (c *Client) Close() error {
+	c.closeForwards()
 	c.mu.Lock()
 	if c.sess != nil && !c.local {
 		c.sess.Close()

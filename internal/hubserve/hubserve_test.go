@@ -3,9 +3,12 @@ package hubserve
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -268,4 +271,101 @@ func TestHubRealRelay(t *testing.T) {
 		t.Fatalf("sessions %+v", ss)
 	}
 	t.Logf("paired and connected through %s: route %s, ping %s", h.Relay, c.Route(), rtt)
+}
+
+// A full device forwards a port of the Hub's own loopback, and of a node
+// through the Hub's agentd; lesser devices cannot.
+func TestHubForwardsPorts(t *testing.T) {
+	skipOnCI(t)
+	// What listens on the "Hub": it answers with what it reads.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); io.Copy(c, c) }()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	// A stand-in agentd whose node tunnel goes to the same port.
+	var tunnelled atomic.Int32
+	agentd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/agents":
+			w.Write([]byte(`[{"id":"hubserve-agent"}]`))
+		case r.URL.Path == "/v1/nodes/gpu/tunnel" && r.Method == "POST" && r.Header.Get("Upgrade") == remote.TunnelUpgrade:
+			tunnelled.Add(1)
+			up, err := net.Dial("tcp", "127.0.0.1:"+r.URL.Query().Get("port"))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+			conn, buf, _ := w.(http.Hijacker).Hijack()
+			buf.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + remote.TunnelUpgrade + "\r\n\r\n")
+			buf.Flush()
+			remote.Pipe(conn, up)
+		case strings.HasSuffix(r.URL.Path, "/tunnel"):
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":"no node"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer agentd.Close()
+	home := t.TempDir()
+	h := start(t, Options{Home: home, Listen: "127.0.0.1:0", Agentd: strings.TrimPrefix(agentd.URL, "http://"), Gateway: "127.0.0.1:1", Owner: "test"})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	echo := func(local int) string {
+		t.Helper()
+		c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(local), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(10 * time.Second))
+		io.WriteString(c, "hello")
+		buf := make([]byte, 16)
+		n, _ := io.ReadFull(c, buf[:5])
+		return string(buf[:n])
+	}
+
+	full, _, _ := pairAndConnect(t, home, h, pairing.PermFull, relay.RouteLAN)
+	f, err := full.Forward(ctx, remote.ForwardTarget{Host: "127.0.0.1", Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := echo(f.Local); got != "hello" {
+		t.Fatalf("the hub's port: %q", got)
+	}
+	nf, err := full.Forward(ctx, remote.ForwardTarget{Node: "gpu", Host: "127.0.0.1", Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := echo(nf.Local); got != "hello" || tunnelled.Load() != 1 {
+		t.Fatalf("the node's port: %q, %d tunnels", got, tunnelled.Load())
+	}
+	if _, err := full.Forward(ctx, remote.ForwardTarget{Host: "127.0.0.1", Port: 22}); err == nil {
+		t.Fatal("port 22 forwarded")
+	}
+	// The tunnel itself is the Hub's: no device reaches it through agentd.
+	res, err := full.HTTPClient().Post("http://agentd/v1/nodes/gpu/tunnel?port="+strconv.Itoa(port), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden || tunnelled.Load() != 1 {
+		t.Fatalf("a device asked agentd for the tunnel: %s, %d tunnels", res.Status, tunnelled.Load())
+	}
+
+	view, _, _ := pairAndConnect(t, home, h, pairing.PermView, relay.RouteLAN)
+	if _, err := view.Forward(ctx, remote.ForwardTarget{Host: "127.0.0.1", Port: port}); err == nil || !strings.Contains(err.Error(), "full permission") {
+		t.Fatalf("a view-only device: %v", err)
+	}
 }

@@ -13,15 +13,20 @@ type Policy func(perm pairing.Perm, r *http.Request) bool
 var (
 	approvalPath = regexp.MustCompile(`^/v1/approvals/[^/]+$`)
 	termWSPath   = regexp.MustCompile(`^/v1/sessions/[^/]+/terminals/[^/]+/ws$`)
+	tunnelPath   = regexp.MustCompile(`^/v1/nodes/.+/tunnel/?$`)
 )
 
 // AgentdPolicy: view-only devices read; approve devices also answer
 // approvals; full devices do everything (start tasks, prompt, stop,
 // restore, upload, type into terminals). Attaching to a terminal is a GET
 // that types and may start programs, so it needs full permission unless
-// it only watches (readonly=1).
+// it only watches (readonly=1). The tunnel to a node's ports is the
+// Hub's own: devices forward ports through the forward service, where the
+// forwarding policy is (CheckForward).
 func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	switch {
+	case tunnelPath.MatchString(r.URL.Path):
+		return false
 	case termWSPath.MatchString(r.URL.Path):
 		if q := r.URL.Query().Get("readonly"); q == "1" || q == "true" {
 			return perm.Allows(pairing.PermView)

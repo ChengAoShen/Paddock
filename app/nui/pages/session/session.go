@@ -70,6 +70,11 @@ type state struct {
 	// seen is the last reply's length when first shown (streaming).
 	seen map[string]int
 
+	// Where the conversation runs, as of the last frame, and the question
+	// a localhost link asks when that is another machine (forward.go).
+	runs    elsewhere
+	forward *forwardAsk
+
 	// The message menu (right-click on an item, or its bar's button, or a
 	// phone's long press): the item it is open on.
 	menuItem string
@@ -318,6 +323,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.zoom != "" {
 		imageDialog(c, p, st)
 	}
+	forwardDialog(c, p, st)
 	_ = k
 }
 

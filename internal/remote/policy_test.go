@@ -12,6 +12,14 @@ import (
 // device uses beyond reading and prompting.
 func TestAgentdPolicy(t *testing.T) {
 	perms := []pairing.Perm{pairing.PermView, pairing.PermApprove, pairing.PermFull}
+	// The Hub's tunnel to a node's ports is not for devices at all.
+	for _, p := range perms {
+		for _, m := range []string{"GET", "POST"} {
+			if AgentdPolicy(p, httptest.NewRequest(m, "http://agentd/v1/nodes/gpu/tunnel?port=3000", http.NoBody)) {
+				t.Errorf("%s the node tunnel as %s: allowed", m, p)
+			}
+		}
+	}
 	for _, tc := range []struct {
 		method, path string
 		need         pairing.Perm

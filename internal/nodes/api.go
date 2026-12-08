@@ -1,14 +1,20 @@
 package nodes
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
+
+// tunnelUpgrade is the Upgrade token of the node tunnel (the remote
+// layer's TunnelUpgrade).
+const tunnelUpgrade = "paddock-tunnel"
 
 // AddRequest adds a node (POST /v1/nodes).
 type AddRequest struct {
@@ -32,6 +38,9 @@ type AddRequest struct {
 //	GET    /v1/nodes/{name}/logs?lines= the node's agentd.log (text)
 //	POST   /v1/nodes/{name}/agents/{id}/install  {via?} -> agentd.InstallJob, on that machine ("local": this one)
 //	GET    /v1/nodes/{name}/agents/{id}/install  its last install there
+//	POST   /v1/nodes/{name}/tunnel?host=&port=   Upgrade: paddock-tunnel -> 101, then a TCP connection to that
+//	                                    loopback port of the node (this machine's processes only: the remote
+//	                                    layer refuses it to devices, who forward ports under its policy)
 func (h *Hub) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/nodes", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, h.Statuses(), nil) })
 	mux.HandleFunc("POST /v1/nodes", func(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +129,42 @@ func (h *Hub) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/nodes/{name}/agents/{id}/install", func(w http.ResponseWriter, r *http.Request) {
 		j, err := h.InstallStatus(r.Context(), r.PathValue("name"), r.PathValue("id"))
 		writeJSON(w, j, err)
+	})
+	mux.HandleFunc("POST /v1/nodes/{name}/tunnel", func(w http.ResponseWriter, r *http.Request) {
+		port, _ := strconv.Atoi(r.URL.Query().Get("port"))
+		host := r.URL.Query().Get("host")
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		if !strings.EqualFold(r.Header.Get("Upgrade"), tunnelUpgrade) {
+			writeJSON(w, nil, errors.New("want Upgrade: "+tunnelUpgrade))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		up, err := h.DialLoopback(ctx, r.PathValue("name"), host, port)
+		cancel()
+		if err != nil {
+			writeJSON(w, nil, err)
+			return
+		}
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			up.Close()
+			writeJSON(w, nil, errors.New("this connection cannot be upgraded"))
+			return
+		}
+		conn, buf, err := hj.Hijack()
+		if err != nil {
+			up.Close()
+			return
+		}
+		_, _ = buf.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + tunnelUpgrade + "\r\n\r\n")
+		_ = buf.Flush()
+		// What the client sent right after its request is in buf already.
+		pipe(struct {
+			io.Reader
+			io.WriteCloser
+		}{buf.Reader, conn}, up)
 	})
 	mux.HandleFunc("GET /v1/nodes/{name}/logs", func(w http.ResponseWriter, r *http.Request) {
 		lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))

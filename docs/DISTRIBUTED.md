@@ -158,6 +158,8 @@ Hub ────── remote.Server：按设备权限转发到 agentd（127.0.0
 
 终端服务 `term`（`remote.TermService`，view 权限即可打开）：流上是帧 `kind(1) | 长度(4, 大端) | payload`，kind 1 为终端字节、2 为 JSON 控制消息。客户端的第一帧是控制消息 `{"t":"open", session, name, cols, rows, no_create, readonly}`；之后与 agentd 的终端 WebSocket 相同（`hello` → 最近输出 → 实时输出、`resize`、`exit`、`error`；客户端发 `resize`）。权限低于 full 的设备被强制为只读且不能开新终端（终端不存在时返回 `error`）。经 `agentd` HTTP 服务访问终端 WebSocket 时同样要求 full，除非带 `readonly=1`。Hub 自身 API（`hub`）：`GET /v1/whoami`、`PUT|DELETE /v1/push`（登记推送目标）、`GET /v1/devices`、`GET /v1/sessions`（后两个需 full）。
 
+端口转发服务 `forward`（`remote.ForwardService`，仅 full 权限）：每条流承载一条 TCP 连接，去往 Hub 所在机器回环地址上的一个端口，或经 Hub 中转去往某个节点的回环端口（agent 在那里启动的 `http://localhost:3000` 之类）。目标写在流的 OPEN 头 meta 里：`node`（空为 Hub 本机）、`host`（只允许 `127.0.0.1` / `localhost` / `::1`）、`port`，以及可选的 `check: "1"`（只问是否允许，不建立连接）。Hub 先回一个字节 `0x01` 表示接通，之后流即连接本身；拒绝时以原因 reset 这条流。策略（`remote.CheckForward`）：只给 full 设备；只转发回环地址；低于 1024 的端口默认拒绝，除非 Hub 上的 `PADDOCK_FORWARD_PORTS`（如 `80,443`）列出。设备侧 `Client.Forward` 在本机 `127.0.0.1:<空闲端口>` 开监听，每个接入的连接变成一条这样的流；`Forwards` 列出，`CloseForward` 关闭，连接关闭（退出应用、换 Hub）时全部结束。去节点的连接由 Hub 的 agentd 中转：`POST /v1/nodes/{name}/tunnel?host=&port=`（`Upgrade: paddock-tunnel`，101 之后即 TCP 字节流），SSH 节点走 `direct-tcpip`，拨入节点走通道 `paddock-forward`（节点侧同样只拨回环地址）；这个 HTTP 端点只给 Hub 本机的进程，`AgentdPolicy` 对所有设备一律拒绝，设备只能经 `forward` 服务。旧 Hub 没有这个服务时流被以 `unknown service` reset，客户端报“Hub 版本过旧”。
+
 客户端 Go API（给 `app/`）：
 
 ```go

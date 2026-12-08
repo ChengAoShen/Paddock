@@ -361,6 +361,10 @@ func (n *Node) dialInOnce(ctx context.Context, id *identity, cfg JoinConfig, scf
 	}()
 	go func() {
 		for nc := range chans {
+			if nc.ChannelType() == forwardChannel {
+				go serveForward(nc)
+				continue
+			}
 			if nc.ChannelType() != "direct-tcpip" {
 				_ = nc.Reject(ssh.UnknownChannelType, "unsupported")
 				continue
@@ -389,6 +393,33 @@ func (n *Node) dialInOnce(ctx context.Context, id *identity, cfg JoinConfig, scf
 		err = <-done
 	}
 	return err
+}
+
+// serveForward connects a Hub's forwardChannel to the port of this
+// machine's loopback it names, and to nothing else.
+func serveForward(nc ssh.NewChannel) {
+	var m forwardMsg
+	if err := ssh.Unmarshal(nc.ExtraData(), &m); err != nil {
+		_ = nc.Reject(ssh.ConnectionFailed, "bad forward request")
+		return
+	}
+	hosts := loopbackHosts(m.Host)
+	if len(hosts) != 1 || m.Port < 1 || m.Port > 65535 {
+		_ = nc.Reject(ssh.Prohibited, "only this machine's own localhost can be reached")
+		return
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(hosts[0], strconv.Itoa(int(m.Port))), 10*time.Second)
+	if err != nil {
+		_ = nc.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	ch, reqs, err := nc.Accept()
+	if err != nil {
+		conn.Close()
+		return
+	}
+	go ssh.DiscardRequests(reqs)
+	pipe(chanConn{ch}, conn)
 }
 
 // ---- helpers ----

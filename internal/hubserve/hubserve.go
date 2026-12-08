@@ -269,6 +269,14 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 	srv.Proxy(remote.ServiceGateway, o.Gateway, remote.GatewayPolicy)
 	// Terminals: full devices type, view-only ones watch (TermService).
 	srv.HandleStream(remote.ServiceTerm, pairing.PermView, remote.TermService(o.Agentd))
+	// Port forwards, for full devices: a loopback port of this machine,
+	// or of a node through agentd's tunnel to it (ForwardService).
+	srv.HandleStream(remote.ServiceForward, pairing.PermFull, remote.ForwardService(remote.ForwardOptions{
+		AllowPorts: remote.ForwardPorts(),
+		DialNode: func(ctx context.Context, t remote.ForwardTarget) (net.Conn, error) {
+			return remote.DialNodeTunnel(ctx, o.Agentd, t)
+		},
+	}))
 
 	ctx, cancel := context.WithCancel(ctx)
 	h := &Hub{ID: hub.ID(), Name: hub.Name, Listen: o.Listen, Port: port, Relay: o.Relay, Server: srv,

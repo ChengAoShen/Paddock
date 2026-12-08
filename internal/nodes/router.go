@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/url"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
 
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
@@ -410,4 +414,74 @@ func (h *Hub) InstallStatus(ctx context.Context, name, agent string) (agentd.Ins
 	}
 	var j agentd.InstallJob
 	return j, r.Do(ctx, "GET", "/v1/agents/"+url.PathEscape(agent)+"/install", nil, &j)
+}
+
+// forwardChannel is the channel a Hub opens on a dial-in node for a
+// connection to a port of the node's own loopback (an SSH node's sshd
+// does that itself, as direct-tcpip).
+const forwardChannel = "paddock-forward"
+
+// forwardMsg is forwardChannel's payload.
+type forwardMsg struct {
+	Host string
+	Port uint32
+}
+
+// loopbackHosts are the addresses to try for a loopback host name:
+// "localhost" on IPv4 and then IPv6, as servers listen on either. Nil
+// for a host that is not the machine's own.
+func loopbackHosts(host string) []string {
+	switch strings.ToLower(strings.Trim(host, "[]")) {
+	case "127.0.0.1":
+		return []string{"127.0.0.1"}
+	case "::1":
+		return []string{"::1"}
+	case "localhost":
+		return []string{"127.0.0.1", "::1"}
+	}
+	return nil
+}
+
+// DialLoopback connects to a port of a connected node's own loopback,
+// over the Hub's connection to it: the port forwards of devices (the
+// remote layer's forward service) and of this machine's desktop.
+func (h *Hub) DialLoopback(ctx context.Context, name, host string, port int) (net.Conn, error) {
+	hosts := loopbackHosts(host)
+	if hosts == nil {
+		return nil, fmt.Errorf("only the node's own localhost can be reached, not %q", host)
+	}
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("no port %d", port)
+	}
+	n := h.node(name)
+	if n == nil {
+		return nil, fmt.Errorf("no node %s", name)
+	}
+	n.mu.Lock()
+	client, kind := n.client, n.rec.Kind
+	n.mu.Unlock()
+	if client == nil {
+		return nil, fmt.Errorf("node %s is offline", name)
+	}
+	var err error
+	for _, hst := range hosts {
+		var conn net.Conn
+		if kind == KindSSH {
+			conn, err = client.DialContext(ctx, "tcp", net.JoinHostPort(hst, strconv.Itoa(port)))
+		} else {
+			var ch ssh.Channel
+			var reqs <-chan *ssh.Request
+			ch, reqs, err = client.OpenChannel(forwardChannel, ssh.Marshal(forwardMsg{Host: hst, Port: uint32(port)}))
+			if err == nil {
+				go ssh.DiscardRequests(reqs)
+				conn = chanConn{ch}
+			} else if oe, ok := err.(*ssh.OpenChannelError); ok && oe.Reason == ssh.UnknownChannelType {
+				return nil, fmt.Errorf("node %s runs an older Paddock that cannot forward ports: update it", name)
+			}
+		}
+		if err == nil {
+			return conn, nil
+		}
+	}
+	return nil, fmt.Errorf("%s port %d: %w", name, port, err)
 }
