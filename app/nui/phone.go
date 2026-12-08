@@ -1,6 +1,7 @@
 package nui
 
 import (
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,6 +49,15 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 				if d, ok := Lookup(head); ok && d.PhoneScreen {
 					a.buildPageBar(c, r, router, true, bar)
 					return
+				}
+				// Under the floating tab bar the page fades into the
+				// background, as the system's scroll edge does, rather than
+				// showing rows cut off through the glass.
+				if _, _, sb, _ := c.SafeArea(); sb > 0 {
+					defer func() {
+						ui.Box(c).Absolute().Left(0).Right(0).Bottom(-sb).Height(sb + 18).PassThrough().
+							Material(glass.ScrollEdge{Bottom: true, Background: k.SheetBG})
+					}()
 				}
 				Scroll(c).Grow(1).Children(func() {
 					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).Children(func() {
