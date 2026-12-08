@@ -72,6 +72,9 @@ type PairedDevice struct {
 	// a device with full permission made the offer over its link rather
 	// than the Hub's own machine.
 	PairedBy string `json:"paired_by,omitempty"`
+	// Online: connected to the Hub now. Never stored: the Hub sets it
+	// when it lists its devices (remote.Server.DevicesNow).
+	Online bool `json:"online,omitempty"`
 }
 
 type pendingOffer struct {

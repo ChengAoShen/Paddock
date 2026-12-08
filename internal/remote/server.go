@@ -148,6 +148,30 @@ func (s *Server) HandleStream(name string, need pairing.Perm, h func(st *mux.Str
 	s.mu.Unlock()
 }
 
+// TouchEvery is how often a connected device's last_seen is written.
+var TouchEvery = time.Minute
+
+// DevicesNow lists the paired devices as they are now: one with a live
+// session is Online, seen now, by its live route. This is what decides
+// whether a device is online, wherever it is shown.
+func (s *Server) DevicesNow() ([]pairing.PairedDevice, error) {
+	list, err := s.opts.Registry.Devices()
+	if err != nil {
+		return nil, err
+	}
+	live := map[string]relay.Route{}
+	for _, si := range s.Sessions() {
+		live[si.Device.ID] = si.Route
+	}
+	now := time.Now().UTC()
+	for i := range list {
+		if r, ok := live[list[i].ID]; ok && !list[i].Revoked {
+			list[i].Online, list[i].LastSeen, list[i].LastRoute = true, now, string(r)
+		}
+	}
+	return list, nil
+}
+
 // SessionInfo describes a connected device.
 type SessionInfo struct {
 	Device  pairing.PairedDevice
@@ -322,10 +346,20 @@ func (s *Server) serveSession(ctx context.Context, sess *secure.Session, dev *pa
 	}
 	_ = ms.SendMessage(mustJSON(Message{T: "addrs", Addrs: s.addrs(), Relay: s.opts.Relay}))
 	go func() {
-		select {
-		case <-ctx.Done():
-			ms.Close()
-		case <-ms.Done():
+		// last_seen stays fresh while the device is connected, and says
+		// when it left once it has.
+		t := time.NewTicker(TouchEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				ms.Close()
+			case <-ms.Done():
+				_ = s.opts.Registry.Touch(dev.ID, string(route))
+				return
+			case <-t.C:
+				_ = s.opts.Registry.Touch(dev.ID, string(route))
+			}
 		}
 	}()
 	for {
@@ -514,7 +548,7 @@ func (s *Server) hubAPI() http.Handler {
 		}
 	}
 	m.HandleFunc("GET /v1/devices", full(func(w http.ResponseWriter, r *http.Request) {
-		list, err := s.opts.Registry.Devices()
+		list, err := s.DevicesNow()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

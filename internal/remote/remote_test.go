@@ -215,6 +215,52 @@ func TestPairAndUseOverLAN(t *testing.T) {
 	}
 }
 
+// A connected device is online in the Hub's list however long ago it
+// connected; its last_seen is kept fresh while connected and written
+// when it leaves.
+func TestDevicesOnlineWhileConnected(t *testing.T) {
+	old := TouchEvery
+	TouchEvery = 50 * time.Millisecond
+	defer func() { TouchEvery = old }()
+	e := newEnv(t)
+	dev, store, rec := e.pair(t, pairing.PermFull, relay.RouteLAN)
+	other, _, _ := e.pair(t, pairing.PermView, relay.RouteLAN)
+	c := connect(t, dev, store, rec, relay.RouteLAN, nil)
+	// as if it connected long ago
+	e.reg.Touch(dev.ID(), "lan")
+	first, _ := e.reg.Device(dev.ID())
+	time.Sleep(200 * time.Millisecond)
+	if d, _ := e.reg.Device(dev.ID()); !d.LastSeen.After(first.LastSeen) {
+		t.Fatalf("last_seen not refreshed while connected: %v then %v", first.LastSeen, d.LastSeen)
+	}
+	ds, err := c.Devices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]pairing.PairedDevice{}
+	for _, d := range ds {
+		seen[d.ID] = d
+	}
+	if me := seen[dev.ID()]; !me.Online || me.LastRoute != "lan" || time.Since(me.LastSeen) > time.Second {
+		t.Fatalf("the asking device: %+v", me)
+	}
+	if o := seen[other.ID()]; o.Online {
+		t.Fatalf("a device not connected is online: %+v", o)
+	}
+	// Online is never stored.
+	if d, _ := e.reg.Device(dev.ID()); d.Online {
+		t.Fatal("online stored in the registry")
+	}
+	c.Close()
+	time.Sleep(200 * time.Millisecond)
+	if d, _ := e.reg.Device(dev.ID()); time.Since(d.LastSeen) > time.Second {
+		t.Fatalf("last_seen not written on leaving: %v", d.LastSeen)
+	}
+	if list, _ := e.srv.DevicesNow(); len(list) != 2 || list[0].Online || list[1].Online {
+		t.Fatalf("after leaving: %+v", list)
+	}
+}
+
 // Through the link, the gateway refuses with a code and a reason, and a
 // request it serves carries which device made it.
 func TestGatewayRefusalOverLink(t *testing.T) {

@@ -142,11 +142,9 @@ func (h *hubLink) source(id string) client.Source {
 				return nil, err
 			}
 			out := pairedDevices(ds)
-			// This computer is one of them.
+			// This computer is one of them, connected: it is asking.
 			if me, err := h.device(); err == nil {
-				for i := range out {
-					out[i].This = out[i].ID == "dev:"+me.ID()
-				}
+				markThis(out, me.ID(), string(cl.Route()))
 			}
 			return out, nil
 		},
@@ -251,7 +249,9 @@ func pairedDevices(ds []pairing.PairedDevice) []client.Device {
 		if d.Platform == "ios" || d.Platform == "android" {
 			kind = "phone"
 		}
-		online := !d.LastSeen.IsZero() && time.Since(d.LastSeen) < 2*time.Minute && !d.Revoked
+		// The Hub says who is connected now; a Hub from before that keeps
+		// last_seen from connecting only, which a recent one stands for.
+		online := (d.Online || !d.LastSeen.IsZero() && time.Since(d.LastSeen) < 2*time.Minute) && !d.Revoked
 		out = append(out, client.Device{ID: "dev:" + d.ID, Name: d.Name, Kind: kind, OS: d.Platform, Online: online,
 			LastSeen: d.LastSeen, Perm: string(d.Perm), Route: d.LastRoute, Revoked: d.Revoked})
 		if d.PairedBy != "" {
@@ -263,6 +263,19 @@ func pairedDevices(ds []pairing.PairedDevice) []client.Device {
 		}
 	}
 	return out
+}
+
+// markThis marks this device among the Hub's paired ones: online, by the
+// route it is asking over, whatever the list says.
+func markThis(out []client.Device, id, route string) {
+	for i := range out {
+		if out[i].This = out[i].ID == "dev:"+id; out[i].This && !out[i].Revoked {
+			out[i].Online, out[i].LastSeen = true, time.Now()
+			if route != "" {
+				out[i].Route = route
+			}
+		}
+	}
 }
 
 // joinedHub is the Hub of another computer this one works with now
