@@ -26,17 +26,14 @@ func ReleaseName(v string) string {
 	return v
 }
 
-// releaseBases are where release files are, in the order they are asked:
-// <base>/v<version>/<name>.
-//
-// NOTE for the merge with the download mirror (dl.paddock.ing): once
-// binary.go has its sources(), this returns their bases, in their order.
+// releaseBases are where release files are, in the order they are asked
+// (sources: the mirror, then GitHub): <base>/v<version>/<name>.
 func (s BinarySource) releaseBases() []string {
-	base := s.Releases
-	if base == "" {
-		base = DefaultReleases
+	var out []string
+	for _, src := range s.sources() {
+		out = append(out, strings.TrimSuffix(src.base, "/"))
 	}
-	return []string{strings.TrimSuffix(base, "/")}
+	return out
 }
 
 func (s BinarySource) client() *http.Client {

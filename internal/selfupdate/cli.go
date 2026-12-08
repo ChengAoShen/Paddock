@@ -74,8 +74,8 @@ func (c *CLI) defaults() {
 	if c.Log == nil {
 		c.Log = slog.New(slog.DiscardHandler)
 	}
-	if TestBuild && testReleases != "" && c.Source.Releases == "" {
-		c.Source.Releases = testReleases
+	if TestBuild && testReleases != "" && c.Source.Releases == "" && c.Source.Mirror == "" {
+		c.Source.Mirror, c.Source.Releases = testReleases, testReleases
 	}
 }
 

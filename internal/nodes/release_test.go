@@ -29,7 +29,7 @@ func TestLatestRelease(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer mirror.Close()
-	v, err := BinarySource{Releases: mirror.URL}.LatestRelease(context.Background())
+	v, err := BinarySource{Mirror: mirror.URL, Releases: mirror.URL + "/github"}.LatestRelease(context.Background())
 	if err != nil || v != "0.0.7" {
 		t.Fatalf("mirror: %q %v", v, err)
 	}
@@ -42,11 +42,11 @@ func TestLatestRelease(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer gh.Close()
-	v, err = BinarySource{Releases: gh.URL + "/o/r/releases/download"}.LatestRelease(context.Background())
+	v, err = BinarySource{Mirror: gh.URL + "/mirror", Releases: gh.URL + "/o/r/releases/download"}.LatestRelease(context.Background())
 	if err != nil || v != "0.0.8" {
 		t.Fatalf("github: %q %v", v, err)
 	}
-	if _, err := (BinarySource{Releases: gh.URL + "/nothing"}).LatestRelease(context.Background()); err == nil {
+	if _, err := (BinarySource{Mirror: gh.URL + "/nothing", Releases: gh.URL + "/nothing"}).LatestRelease(context.Background()); err == nil {
 		t.Fatal("no latest release, no error")
 	}
 }
@@ -54,7 +54,7 @@ func TestLatestRelease(t *testing.T) {
 func TestReleaseFileAndFetchCLI(t *testing.T) {
 	rel := newFakeRelease(t)
 	rel.bins["1.2.3"] = []byte("the cli")
-	src := BinarySource{Releases: rel.URL}
+	src := BinarySource{Mirror: rel.URL, Releases: rel.URL}
 	b, err := src.ReleaseFile(context.Background(), "1.2.3", "SHA256SUMS", 1<<20)
 	if err != nil || len(b) == 0 {
 		t.Fatal(b, err)

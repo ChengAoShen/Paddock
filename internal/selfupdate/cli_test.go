@@ -193,7 +193,7 @@ func TestCLIUpdateRestarts(t *testing.T) {
 	rel := newRelease(t, priv, "0.0.7", bin)
 	m := newHubMachine(t, old)
 
-	c := &CLI{Home: m.home, Version: "0.0.6", Exe: m.exe, Source: nodes.BinarySource{Releases: rel.URL}, Key: pub, StartWait: 20 * time.Second}
+	c := &CLI{Home: m.home, Version: "0.0.6", Exe: m.exe, Source: nodes.BinarySource{Mirror: rel.URL, Releases: rel.URL}, Key: pub, StartWait: 20 * time.Second}
 	ctx := context.Background()
 	p, err := c.Check(ctx)
 	if err != nil || !p.Available || p.Latest != "0.0.7" || p.Current != "0.0.6" || p.Manual != "" {
@@ -239,7 +239,7 @@ func TestCLIUpdateRollsBack(t *testing.T) {
 	bin, _ := os.ReadFile(broken)
 	rel := newRelease(t, priv, "0.0.7", bin)
 	m := newHubMachine(t, old)
-	c := &CLI{Home: m.home, Version: "0.0.6", Exe: m.exe, Source: nodes.BinarySource{Releases: rel.URL}, Key: pub, StartWait: 4 * time.Second}
+	c := &CLI{Home: m.home, Version: "0.0.6", Exe: m.exe, Source: nodes.BinarySource{Mirror: rel.URL, Releases: rel.URL}, Key: pub, StartWait: 4 * time.Second}
 	ctx := context.Background()
 	p, _ := c.Check(ctx)
 	staged, err := c.Download(ctx, p, nil)
@@ -272,7 +272,7 @@ func TestCLIInstallRollsBackThroughTheRunningRelease(t *testing.T) {
 	bin, _ := os.ReadFile(broken)
 	rel := newRelease(t, priv, "0.0.7", bin)
 	m := newHubMachine(t, old)
-	c := &CLI{Home: m.home, Version: "0.0.6", Exe: m.exe, Source: nodes.BinarySource{Releases: rel.URL}, Key: pub, StartWait: 3 * time.Second}
+	c := &CLI{Home: m.home, Version: "0.0.6", Exe: m.exe, Source: nodes.BinarySource{Mirror: rel.URL, Releases: rel.URL}, Key: pub, StartWait: 3 * time.Second}
 	ctx := context.Background()
 	p, _ := c.Check(ctx)
 	staged, err := c.Download(ctx, p, nil)
@@ -335,7 +335,7 @@ func TestCLIUpdateRefusesUnverified(t *testing.T) {
 				resp.Body.Close()
 				rel.sig = SignSums(priv, b[:n])
 			}
-			c := &CLI{Home: t.TempDir(), Version: "0.0.6", Exe: exe, Source: nodes.BinarySource{Releases: rel.URL}, Key: pub}
+			c := &CLI{Home: t.TempDir(), Version: "0.0.6", Exe: exe, Source: nodes.BinarySource{Mirror: rel.URL, Releases: rel.URL}, Key: pub}
 			p, err := c.Check(ctx)
 			if err != nil || !p.Available {
 				t.Fatal(p, err)
@@ -382,7 +382,7 @@ func TestCLICheck(t *testing.T) {
 	exe := filepath.Join(dir, "paddock")
 	os.WriteFile(exe, []byte("x"), 0o755)
 	ctx := context.Background()
-	c := &CLI{Home: t.TempDir(), Version: "0.0.7", Exe: exe, Source: nodes.BinarySource{Releases: rel.URL}}
+	c := &CLI{Home: t.TempDir(), Version: "0.0.7", Exe: exe, Source: nodes.BinarySource{Mirror: rel.URL, Releases: rel.URL}}
 	if p, err := c.Check(ctx); err != nil || p.Available {
 		t.Fatalf("up to date: %+v %v", p, err)
 	}
