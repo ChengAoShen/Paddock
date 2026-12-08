@@ -328,19 +328,6 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 						}
 					}
 				}
-				if it.Kind == "user" {
-					if m.Item(nui.T("Rewind to here")).Tooltip(nui.T("Undo this message and everything after it")).Chosen() {
-						ask(st, nui.T("Rewind the conversation to this message? Files go back to before it; the later part is kept as a branch."), nui.T("Rewind to here"), func() {
-							p.App.Do(func(ctx context.Context, s client.Source) error {
-								t, err := teamOps(s)
-								if err != nil {
-									return err
-								}
-								return t.RewindTo(ctx, d.Agent.ID, id, at)
-							}, func() { p.App.Reload("session:" + d.Agent.ID) })
-						})
-					}
-				}
 				m.Separator()
 				m.EditItems()
 			}

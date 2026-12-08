@@ -45,11 +45,11 @@ type composer struct {
 
 func (cp *composer) empty() bool { return strings.TrimSpace(cp.text) == "" && len(cp.ats.List) == 0 }
 
-// menuShown: a menu of the composer is open (slash commands, mentions,
+// menuShown: a menu of the composer is open (slash commands, mentions, files,
 // the model's), and Escape is its.
 func (cp *composer) menuShown(d *client.SessionDetail) bool {
 	cmds := slashCommands(cp.text, d.Commands)
-	return cp.modelOpen || ((len(cmds) > 0 || len(cp.mentions) > 0) && cp.dismissed != cp.text)
+	return cp.modelOpen || ((len(cmds) > 0 || len(cp.mentions) > 0 || len(cp.fileHits) > 0) && cp.dismissed != cp.text)
 }
 
 // slashCommands are the agent's commands matching a draft that is only

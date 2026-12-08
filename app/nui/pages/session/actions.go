@@ -56,8 +56,8 @@ func forkFrom(p *nui.Page, d *client.SessionDetail, it *client.Item) {
 func rewindTo(p *nui.Page, st *state, d *client.SessionDetail, it *client.Item, edit bool) {
 	id, item, at, text := d.Agent.ID, it.ID, it.Time, it.Text
 	lost := len(it.Images)+len(it.Files) > 0
-	q := nui.T("Rewind to before this message? Files go back to before its turn and the conversation to the message before it; the undone branch is kept.")
-	ok := nui.T("Rewind code and conversation")
+	q := nui.T("Rewind the conversation to this message? Files go back to before it; the later part is kept as a branch.")
+	ok := nui.T("Rewind to here")
 	if edit {
 		q = nui.T("Edit this message and send it again? Files go back to before its turn and the conversation to the message before it; the undone branch is kept, and its text goes into the composer.")
 		ok = nui.T("Edit & resend")
@@ -99,7 +99,7 @@ func messageItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.S
 		if m.Item(nui.T("Edit & resend")).Disabled(!idle).Tooltip(nui.T("Put it back in the composer, from before it")).Chosen() {
 			rewindTo(p, st, d, it, true)
 		}
-		if m.Item(nui.T("Rewind code and conversation")).Disabled(!idle).Tooltip(nui.T("Files and conversation go back to before this message")).Chosen() {
+		if m.Item(nui.T("Rewind to here")).Disabled(!idle).Tooltip(nui.T("Undo this message and everything after it")).Chosen() {
 			rewindTo(p, st, d, it, false)
 		}
 	}
@@ -137,7 +137,7 @@ func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *
 				if btn("edit", nui.T("Edit & resend"), !idle).Clicked() && idle {
 					rewindTo(p, st, d, it, true)
 				}
-				if btn("undo", nui.T("Rewind code and conversation"), !idle).Clicked() && idle {
+				if btn("undo", nui.T("Rewind to here"), !idle).Clicked() && idle {
 					rewindTo(p, st, d, it, false)
 				}
 			}

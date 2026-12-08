@@ -16,11 +16,8 @@ var zhNativeSession = map[string]string{
 
 	"Send a message, paste or drop images and files, @ to mention a file or another agent": "发消息，可粘贴或拖入图片和文件，@ 提及文件或其他 Agent",
 
-	"Edit & resend":                                         "编辑并重发",
-	"Rewind code and conversation":                          "回退代码和对话",
-	"Put it back in the composer, from before it":           "放回输入框，从它之前重新开始",
-	"Files and conversation go back to before this message": "文件和对话都回到这条消息之前",
-	"Rewind to before this message? Files go back to before its turn and the conversation to the message before it; the undone branch is kept.":                                            "回退到这条消息之前？文件回到它那一轮之前，对话回到它的上一条消息；被撤销的分支会保留。",
+	"Edit & resend": "编辑并重发",
+	"Put it back in the composer, from before it": "放回输入框，从它之前重新开始",
 	"Edit this message and send it again? Files go back to before its turn and the conversation to the message before it; the undone branch is kept, and its text goes into the composer.": "编辑这条消息并重新发送？文件回到它那一轮之前，对话回到它的上一条消息；被撤销的分支会保留，它的文字会放进输入框。",
 	"Its attachments cannot be restored: attach them again.": "它的附件无法恢复，请重新添加。",
 	"Show in Changes":             "在变更中查看",

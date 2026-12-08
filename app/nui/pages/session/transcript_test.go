@@ -133,7 +133,7 @@ func TestMessageMenuByKind(t *testing.T) {
 	}
 	tt.Frame()
 	menu := strings.Join(tt.Menu(), "|")
-	for _, s := range []string{"Copy", "Edit & resend", "Rewind code and conversation", "Fork from here", "Split out"} {
+	for _, s := range []string{"Copy", "Edit & resend", "Rewind to here", "Fork from here", "Split out"} {
 		if !strings.Contains(menu, s) {
 			t.Errorf("user message menu has no %q: %q", s, menu)
 		}
@@ -147,7 +147,7 @@ func TestMessageMenuByKind(t *testing.T) {
 	tt.ClickAt(r.X+760-14, r.Y)
 	tt.Frame()
 	menu = strings.Join(tt.Menu(), "|")
-	if !strings.Contains(menu, "Copy") || !strings.Contains(menu, "Fork from here") || strings.Contains(menu, "Edit & resend") || strings.Contains(menu, "Rewind code and conversation") {
+	if !strings.Contains(menu, "Copy") || !strings.Contains(menu, "Fork from here") || strings.Contains(menu, "Edit & resend") || strings.Contains(menu, "Rewind to here") {
 		t.Errorf("reply menu: %q", menu)
 	}
 	if err := tt.ChooseMenuItem("Copy"); err != nil {
@@ -166,14 +166,14 @@ func TestRewindToHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Rewind code and conversation"); err != nil {
+	if err := tt.ChooseMenuItem("Rewind to here"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if !tt.HasText("Rewind to before this message?") {
+	if !tt.HasText("Rewind the conversation to this message?") {
 		t.Fatalf("no question: %q", tt.Texts())
 	}
-	if err := tt.Click("Rewind code and conversation"); err != nil {
+	if err := tt.Click("Rewind to here"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -199,7 +199,7 @@ func TestMessageMenuOnPhone(t *testing.T) {
 	tt.FingerUp(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Copy", "Edit & resend", "Rewind code and conversation", "Fork from here"} {
+	for _, s := range []string{"Copy", "Edit & resend", "Rewind to here", "Fork from here"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in the long press menu: %q", s, tt.Texts())
 		}
