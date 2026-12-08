@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"rsc.io/qr"
 
 	"paddock/app/client"
@@ -193,8 +194,11 @@ func (h *hubLink) registerPush(c *remote.Client) {
 	h.mu.Unlock()
 	target := pairing.PushTarget{Platform: "fcm", Token: t}
 	if runtime.GOOS == "ios" {
-		// Development builds get sandbox APNs tokens.
-		target = pairing.PushTarget{Platform: "apns", Token: t, Topic: appIdentifier, Sandbox: os.Getenv("PADDOCK_APNS_PRODUCTION") == ""}
+		// Development builds (mygo dev) get sandbox APNs tokens; release
+		// builds (mygo build: TestFlight, the App Store) production ones,
+		// which the sandbox refuses as BadDeviceToken.
+		target = pairing.PushTarget{Platform: "apns", Token: t, Topic: appIdentifier,
+			Sandbox: mygo.IsDev() && os.Getenv("PADDOCK_APNS_PRODUCTION") == ""}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
