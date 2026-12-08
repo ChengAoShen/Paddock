@@ -60,7 +60,7 @@ func joinedApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tes
 func TestJoinedFull(t *testing.T) {
 	src := &joinedSample{Mock: client.NewMock(false), perm: "full"}
 	_, tt := joinedApp(t, src, "/quotas")
-	if !tt.HasText("These are Mini's subscriptions") || !tt.HasText("Add subscription") {
+	if !tt.HasText("Mini's pool, shared by every machine") || !tt.HasText("Add subscription") {
 		t.Fatalf("%q", tt.Texts())
 	}
 	if tt.HasText("Managing subscriptions needs full permission on Mini") {
@@ -115,7 +115,7 @@ func TestJoinedOldHub(t *testing.T) {
 func TestJoinedApprove(t *testing.T) {
 	src := &joinedSample{Mock: client.NewMock(false), perm: "approve"}
 	_, tt := joinedApp(t, src, "/quotas?add=1")
-	if !tt.HasText("These are Mini's subscriptions") || !tt.HasText("Managing subscriptions needs full permission on Mini") {
+	if !tt.HasText("Mini's pool, shared by every machine") || !tt.HasText("Managing subscriptions needs full permission on Mini") {
 		t.Fatalf("%q", tt.Texts())
 	}
 	for _, s := range []string{"Add subscription", "Add a subscription or API key", "Account order"} {

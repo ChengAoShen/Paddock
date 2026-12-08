@@ -24,6 +24,7 @@ type Live struct {
 	name    string
 	link    func() (string, string)
 	paired  func(context.Context) ([]Device, error)
+	local   *LocalSignIns
 	gateway *Gateway
 	agentd  *Agentd
 	// FileURL makes the URL a page loads an attachment from.
@@ -66,6 +67,9 @@ type LiveOptions struct {
 	Paired func(ctx context.Context) ([]Device, error)
 	// Name is the Hub's name; this machine's when empty.
 	Name string
+	// Local is this computer's agent sign-ins, offered to a Hub it is
+	// joined to (poolshare.go).
+	Local *LocalSignIns
 }
 
 // NewLive makes a Live source and starts watching for changes.
@@ -85,7 +89,7 @@ func NewLive(o LiveOptions) *Live {
 	if o.Kind == "" {
 		o.Kind = "live"
 	}
-	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
+	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, local: o.Local, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
 		fileURL: o.FileURL, convs: map[string]*liveConv{}, subs: map[chan Change]struct{}{}, kick: make(chan struct{}, 1), closed: make(chan struct{})}
 	go l.poll()
 	return l
@@ -434,6 +438,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Devices = []Device{{ID: "this", Name: l.machine(), Kind: "hub", OS: runtime.GOOS, Online: w.Hub.Agentd,
 			Agentd: ifThen(w.Hub.Agentd, "running", ""), Agents: running, Address: "127.0.0.1", This: l.kind != "hub", LastSeen: time.Now().UTC()}}
 	}
+	w.SignIns = l.machineSignIns(nodes)
 	if l.paired != nil {
 		if ds, err := l.paired(ctx); err == nil {
 			w.Devices = append(w.Devices, ds...)

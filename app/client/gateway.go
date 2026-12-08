@@ -43,6 +43,8 @@ type GatewayProvider struct {
 type GatewayAccount struct {
 	Removable  bool                     `json:"removable,omitempty"`
 	Own        bool                     `json:"own,omitempty"`
+	Key        string                   `json:"key,omitempty"`
+	Machine    string                   `json:"machine,omitempty"`
 	ID         string                   `json:"id"`
 	Label      string                   `json:"label"`
 	Plan       string                   `json:"plan,omitempty"`
@@ -353,7 +355,7 @@ func (s *GatewayStatus) Accounts() []Account {
 	for _, p := range s.Providers {
 		for _, a := range p.Accounts {
 			acc := Account{
-				ID: p.ID + "/" + a.ID, Provider: p.ID, Kind: p.Kind, Strategy: p.Strategy, Editable: p.Editable, Removable: a.Removable, Own: a.Own, Label: a.Label, Plan: a.Plan,
+				ID: p.ID + "/" + a.ID, Provider: p.ID, Kind: p.Kind, Strategy: p.Strategy, Editable: p.Editable, Removable: a.Removable, Own: a.Own, Key: a.Key, Machine: a.Machine, Label: a.Label, Plan: a.Plan,
 				Icon: IconFor(p.ID, p.Kind), Category: categoryOf(p.ID, p.Kind, a),
 				RestUntil: a.RestUntil, RestWhy: a.RestWhy, Requests: a.Requests,
 				TokensIn: a.TokensIn, TokensOut: a.TokensOut, CostUSD: a.CostUSD, CostCNY: a.CostCNY,

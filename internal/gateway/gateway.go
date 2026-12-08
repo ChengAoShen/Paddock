@@ -23,6 +23,7 @@ import (
 	"paddock/internal/config"
 	"paddock/internal/masking"
 	"paddock/internal/pool"
+	"paddock/internal/poolshare"
 	"paddock/internal/pricing"
 	"paddock/internal/providers"
 	"paddock/internal/signin"
@@ -235,6 +236,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /paddock/usage/sessions", g.usageHandler)
 	mux.HandleFunc("PUT /paddock/settings", g.putSettings)
 	mux.HandleFunc("POST /paddock/accounts/rescan", g.rescanAccounts)
+	mux.HandleFunc("POST /paddock/accounts/import", g.importAccount)
 	mux.HandleFunc("GET /paddock/presets", g.listPresets)
 	mux.HandleFunc("POST /paddock/providers", g.addProvider)
 	mux.HandleFunc("PUT /paddock/providers/{id}", g.setProviderKey)
@@ -1249,6 +1251,12 @@ type AccountStatus struct {
 	// Codex's home), which the user's own agents and Paddock's direct
 	// sessions use too, beside the pool.
 	Own bool `json:"own,omitempty"`
+	// Key is who the account is, hashed (poolshare.Key): a sign-in found
+	// on another machine with the same key is in the pool already.
+	Key string `json:"key,omitempty"`
+	// Machine is the machine the sign-in was copied from (POST
+	// /paddock/accounts/import); empty for one signed in on the Hub.
+	Machine string `json:"machine,omitempty"`
 	pool.Snapshot
 	CostCNY float64 `json:"cost_cny,omitempty"`
 	// Caps is what the plan offers beyond its models (the 1M context,
@@ -1281,7 +1289,14 @@ func (g *Gateway) Snapshot() Status {
 				}
 			}
 			if ar != nil {
-				as.Removable = providers.IsManagedHome(config.Home(), ar.AccountHome(a.ID))
+				home := ar.AccountHome(a.ID)
+				as.Removable = providers.IsManagedHome(config.Home(), home)
+				if as.Removable {
+					as.Machine = sourceOf(home)
+				}
+			}
+			if id, ok := p.(providers.Identifier); ok {
+				as.Key = poolshare.Key(p.Kind(), id.Identity(a.ID))
 			}
 			if ol, ok := p.(providers.OwnLoginer); ok {
 				as.Own = ol.OwnLogin(a.ID)

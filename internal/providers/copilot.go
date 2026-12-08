@@ -64,12 +64,7 @@ func NewCopilotProvider(c config.Provider) (*CopilotProvider, error) {
 		tokens[k] = ""
 	}
 	if len(tokens) == 0 {
-		dir := os.Getenv("XDG_CONFIG_HOME")
-		if dir == "" {
-			h, _ := os.UserHomeDir()
-			dir = filepath.Join(h, ".config")
-		}
-		tokens = CopilotTokens(filepath.Join(dir, "github-copilot"))
+		tokens = CopilotTokens(CopilotDir())
 	}
 	for tok, user := range tokens {
 		p.addLocked(tok, user, "")

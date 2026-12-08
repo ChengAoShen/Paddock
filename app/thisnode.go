@@ -15,6 +15,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/internal/nodes"
+	"paddock/internal/poolshare"
 	"paddock/internal/remote"
 )
 
@@ -183,7 +184,8 @@ func (n *thisNodeState) join(hub string) (*nodes.Local, error) {
 	}
 	name, _ := os.Hostname()
 	o := nodes.LocalOptions{Home: nodeHome(hub), Hub: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), Name: name,
-		Dial: func(ctx context.Context, addr string) (net.Conn, error) { return dialHubPort(ctx, hub, addr) }, Log: slog.Default()}
+		Dial: func(ctx context.Context, addr string) (net.Conn, error) { return dialHubPort(ctx, hub, addr) }, Log: slog.Default(),
+		SignIns: poolshare.Recent}
 	if _, joined := nodes.LoadJoin(o.Home); !joined {
 		inv, err := api.InviteNode(ctx, name)
 		if err != nil {

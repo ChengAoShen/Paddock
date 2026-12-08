@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"paddock/internal/poolshare"
 )
 
 // Distributed nodes (docs/PLAN.md §10): machines that run agents for the
@@ -33,14 +35,16 @@ type NodeStatus struct {
 
 // NodeInfo is what a node reports about itself.
 type NodeInfo struct {
-	Hostname string  `json:"hostname"`
-	OS       string  `json:"os"`
-	Arch     string  `json:"arch"`
-	Version  string  `json:"version"`
-	CPUs     int     `json:"cpus"`
-	Load     float64 `json:"load"`
-	Sessions int     `json:"sessions"`
+	Hostname string      `json:"hostname"`
+	OS       string      `json:"os"`
+	Arch     string      `json:"arch"`
+	Version  string      `json:"version"`
+	CPUs     int         `json:"cpus"`
+	Load     float64     `json:"load"`
+	Sessions int         `json:"sessions"`
 	Agents   []NodeAgent `json:"agents"`
+	// SignIns are the machine's agent sign-ins (newer machines).
+	SignIns []poolshare.Found `json:"signins,omitempty"`
 }
 
 // NodeAgent is an agent program as a node reports it.

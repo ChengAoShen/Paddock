@@ -74,6 +74,9 @@ type Workspace struct {
 	// Secretary is the Hub's secretary (secretary.go); nil when the Hub
 	// has none to offer.
 	Secretary *Secretary `json:"secretary,omitempty"`
+	// SignIns are the agent sign-ins found on the network's other
+	// machines, in the pool or not (PoolOffers: those not).
+	SignIns []MachineSignIn `json:"signins,omitempty"`
 }
 
 // HubInfo is the workspace's Hub and how the client reaches it.
@@ -381,7 +384,12 @@ type Account struct {
 	Removable bool   `json:"removable,omitempty"` // signed in through Paddock: signing out removes it
 	// Own: the agent's own default sign-in (Claude Code's, Codex's), the
 	// one your own agents and Paddock's direct sessions use too.
-	Own       bool          `json:"own,omitempty"`
+	Own bool `json:"own,omitempty"`
+	// Key is who a signed-in account is, hashed (MachineSignIn.Key);
+	// Machine is the machine its sign-in was copied from ("" for one
+	// signed in on the Hub).
+	Key       string        `json:"key,omitempty"`
+	Machine   string        `json:"machine,omitempty"`
 	Label     string        `json:"label"`
 	Plan      string        `json:"plan,omitempty"`
 	Icon      string        `json:"icon"`

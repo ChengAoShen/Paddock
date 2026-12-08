@@ -42,6 +42,8 @@ type AddRequest struct {
 //	POST   /v1/nodes/{name}/agents/{id}/install  {via?} -> agentd.InstallJob, on that machine ("local": this one)
 //	GET    /v1/nodes/{name}/agents/{id}/install  its last install there
 //	GET    /v1/nodes/{name}/dirs?path=  folders in a folder of that machine's home (agentd.DirList)
+//	POST   /v1/nodes/{name}/signins/import  {kind, key}: add that machine's sign-in to the Hub's pool
+//	                                    (ImportSignIn; the gateway's answer)
 //	POST   /v1/nodes/{name}/tunnel?host=&port=   Upgrade: paddock-tunnel -> 101, then a TCP connection to that
 //	                                    loopback port of the node (this machine's processes only: the remote
 //	                                    layer refuses it to devices, who forward ports under its policy)
@@ -162,6 +164,7 @@ func (h *Hub) routes(mux *http.ServeMux) {
 			io.WriteCloser
 		}{buf.Reader, conn}, up)
 	})
+	mux.HandleFunc("POST /v1/nodes/{name}/signins/import", h.serveImportSignIn)
 	mux.HandleFunc("GET /v1/nodes/{name}/dirs", func(w http.ResponseWriter, r *http.Request) {
 		l, err := h.Dirs(r.Context(), r.PathValue("name"), r.URL.Query().Get("path"))
 		writeJSON(w, l, err)

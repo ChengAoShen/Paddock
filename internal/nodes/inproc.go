@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/poolshare"
 )
 
 // A node run inside another program: the desktop app that is a device of
@@ -35,6 +36,8 @@ type LocalOptions struct {
 	// Agentd changes the agentd options (tests).
 	Agentd func(*agentd.Options)
 	Log    *slog.Logger
+	// SignIns: see NodeOptions.
+	SignIns func() []poolshare.Found
 }
 
 // Local is a node running in this process.
@@ -84,7 +87,7 @@ func StartLocal(ctx context.Context, o LocalOptions) (*Local, error) {
 		api.Close()
 		return nil, err
 	}
-	n := NewNode(m, gw, NodeOptions{Home: o.Home, API: api.Addr().String(), Dial: o.Dial, Log: o.Log})
+	n := NewNode(m, gw, NodeOptions{Home: o.Home, API: api.Addr().String(), Dial: o.Dial, Log: o.Log, SignIns: o.SignIns})
 	srv := &http.Server{Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(api) }()
 	rctx, stop := context.WithCancel(context.Background())
