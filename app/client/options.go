@@ -232,3 +232,41 @@ var (
 	_ ConfigOps = (*Live)(nil)
 	_ ConfigOps = (*Mock)(nil)
 )
+
+// mockCaps mirrors agentcfg.Supports for the sample programs.
+func mockCaps(program, driver string) AgentCaps {
+	switch program {
+	case "claude":
+		return AgentCaps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true}
+	case "codex":
+		return AgentCaps{Compact: "tokens", Dirs: true, Instructions: driver == "native", WebSearch: true}
+	case "goose":
+		return AgentCaps{Compact: "fraction", CompactToggle: true, MaxTurns: true}
+	case "antigravity":
+		return AgentCaps{Compact: "tokens_or_percent"}
+	case "copilot":
+		return AgentCaps{Efforts: []string{"low", "medium", "high", "xhigh", "max"}}
+	}
+	return AgentCaps{}
+}
+
+// mockReported is what the sample's Claude Code and Codex reported; the
+// other programs have not run a session yet.
+func mockReported(program string) *AgentReported {
+	switch program {
+	case "claude":
+		return &AgentReported{
+			Modes: []ModeOption{{ID: "default", Name: "Default"}, {ID: "acceptEdits", Name: "Accept Edits"}, {ID: "plan", Name: "Plan Mode"},
+				{ID: "auto", Name: "Auto"}, {ID: "bypassPermissions", Name: "Bypass Permissions"}},
+			Options:      mockOptions(program, ""),
+			Capabilities: []string{"additionalDirectories", "systemPrompt"},
+		}
+	case "codex":
+		return &AgentReported{
+			Modes: []ModeOption{{ID: "read-only", Name: "Read-only"}, {ID: "workspace-write", Name: "Workspace access"}, {ID: "agent", Name: "Auto review"},
+				{ID: "agent-full-access", Name: "Full access"}},
+			Options: mockOptions(program, ""),
+		}
+	}
+	return nil
+}

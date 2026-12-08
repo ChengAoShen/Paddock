@@ -400,6 +400,10 @@ type Program struct {
 	// Code's stream-json, Codex's app-server), chosen per agent instead
 	// of the ACP adapter (AgentDefault.Driver).
 	Native bool `json:"native,omitempty"`
+	// Tunable says which working settings Paddock can give it; Reported
+	// what it offered when a session of it last ran (nil until one has).
+	Tunable  AgentCaps      `json:"tunable,omitzero"`
+	Reported *AgentReported `json:"reported,omitempty"`
 }
 
 // Device is a machine of the workspace.

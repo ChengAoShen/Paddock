@@ -1,0 +1,535 @@
+package agents
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// ── What the agent offers ───────────────────────────────────
+
+// knownModes and knownEfforts stand in until a session of the agent has
+// run and reported its own (Program.Reported): the modes of the ACP
+// adapters, and of Paddock's built-in drivers under "<id>:native".
+var knownModes = map[string][][2]string{
+	"claude":       {{"default", "Ask"}, {"acceptEdits", "Accept edits"}, {"plan", "Plan only"}, {"auto", "Auto"}, {"bypassPermissions", "Bypass"}},
+	"codex":        {{"read-only", "Read only"}, {"workspace-write", "Workspace access"}, {"agent", "Auto review"}, {"agent-full-access", "Full access"}},
+	"codex:native": {{"read-only", "Read only"}, {"auto", "Auto"}, {"full-access", "Full access"}},
+}
+
+var knownEfforts = map[string][]string{
+	"claude": {"low", "medium", "high", "xhigh", "max"},
+	"codex":  {"low", "medium", "high", "xhigh"},
+}
+
+// modesOf are the agent's own modes (id, label): as it last reported
+// them, else the ones Paddock knows.
+func modesOf(pr client.Program, driver string) [][2]string {
+	if r := pr.Reported; r != nil && len(r.Modes) > 0 {
+		out := make([][2]string, 0, len(r.Modes))
+		for _, m := range r.Modes {
+			name := m.Name
+			if name == "" {
+				name = m.ID
+			}
+			out = append(out, [2]string{m.ID, name})
+		}
+		return out
+	}
+	if driver == "native" {
+		if m := knownModes[pr.ID+":native"]; m != nil {
+			return m
+		}
+	}
+	return knownModes[pr.ID]
+}
+
+// effortsOf are the agent's effort levels (id, label): its reported
+// effort option's, else the ones it takes at launch, else the known ones.
+func effortsOf(pr client.Program) [][2]string {
+	if r := pr.Reported; r != nil {
+		if o, ok := client.EffortOption(r.Options); ok && len(o.Choices) > 0 {
+			out := make([][2]string, 0, len(o.Choices))
+			for _, ch := range o.Choices {
+				if ch.Value != "default" {
+					out = append(out, [2]string{ch.Value, ch.Name})
+				}
+			}
+			return out
+		}
+	}
+	ids := pr.Tunable.Efforts
+	if len(ids) == 0 {
+		ids = knownEfforts[pr.ID]
+	}
+	out := make([][2]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, [2]string{id, effortLabel(id)})
+	}
+	return out
+}
+
+// effortLabel is an effort level in the pages' language.
+func effortLabel(id string) string {
+	switch id {
+	case "minimal":
+		return nui.T("minimal")
+	case "low":
+		return nui.T("low")
+	case "medium":
+		return nui.T("medium")
+	case "high":
+		return nui.T("high")
+	case "xhigh":
+		return nui.T("extra high")
+	case "max":
+		return nui.T("max")
+	}
+	return id
+}
+
+func modeLabel(pr client.Program, driver, mode string) string {
+	for _, m := range modesOf(pr, driver) {
+		if m[0] == mode {
+			return m[1]
+		}
+	}
+	return mode
+}
+
+// ── The working settings ────────────────────────────────────
+
+// draft is a program's working settings while they are edited: text as
+// typed, saved together.
+type draft struct {
+	compact      string  // "" the agent's own, "on", "off"
+	custom       bool    // a threshold of Paddock's
+	share        float64 // 50…95, percent of the window
+	tokens       string  // a token count; Antigravity's also "80%"
+	turns        string
+	budget       string
+	dirs         []string
+	dir          string // the path being added
+	instructions string
+	env          string // KEY=value lines
+	args         string // one argument per line
+	advanced     bool
+	err          string
+}
+
+func newDraft(cur client.AgentDefault, caps client.AgentCaps) *draft {
+	d := &draft{share: 80, dirs: slices.Clone(cur.Dirs), instructions: cur.Instructions, args: strings.Join(cur.Args, "\n")}
+	if cp := cur.Compact; cp != nil {
+		if cp.Auto != nil {
+			d.compact = "off"
+			if *cp.Auto {
+				d.compact = "on"
+			}
+		}
+		if cp.At > 0 {
+			d.custom, d.share = true, math.Max(50, math.Min(95, math.Round(cp.At*100)))
+		}
+		if cp.Tokens > 0 {
+			d.tokens = strconv.FormatInt(cp.Tokens, 10)
+		} else if cp.At > 0 && caps.Compact == "tokens_or_percent" {
+			d.tokens = strconv.Itoa(int(math.Round(cp.At*100))) + "%"
+		}
+	}
+	if cur.MaxTurns > 0 {
+		d.turns = strconv.Itoa(cur.MaxTurns)
+	}
+	if cur.BudgetUSD > 0 {
+		d.budget = strconv.FormatFloat(cur.BudgetUSD, 'f', -1, 64)
+	}
+	keys := make([]string, 0, len(cur.Env))
+	for k := range cur.Env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for i, k := range keys {
+		if i > 0 {
+			d.env += "\n"
+		}
+		d.env += k + "=" + cur.Env[k]
+	}
+	d.advanced = len(cur.Env) > 0 || len(cur.Args) > 0
+	return d
+}
+
+// tokenCount reads "150000", "150,000" or "150k".
+func tokenCount(s string) (int64, error) {
+	s = strings.ToLower(strings.NewReplacer(",", "", "_", "", " ", "").Replace(s))
+	mul := int64(1)
+	switch {
+	case strings.HasSuffix(s, "k"):
+		mul, s = 1000, strings.TrimSuffix(s, "k")
+	case strings.HasSuffix(s, "m"):
+		mul, s = 1000000, strings.TrimSuffix(s, "m")
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f <= 0 {
+		return 0, errors.New(nui.T("The token count must be a number, such as 150000 or 150k."))
+	}
+	return int64(f * float64(mul)), nil
+}
+
+// apply is cur with the draft's settings, as the program takes them.
+func (d *draft) apply(cur client.AgentDefault, caps client.AgentCaps, anyDirs, anyPrompt bool) (client.AgentDefault, error) {
+	out := cur
+	cp := client.CompactDefault{}
+	if caps.CompactToggle && d.compact != "" {
+		on := d.compact == "on"
+		cp.Auto = &on
+	}
+	tokens := strings.TrimSpace(d.tokens)
+	switch caps.Compact {
+	case "percent", "fraction":
+		if d.custom {
+			cp.At = math.Round(d.share) / 100
+		}
+	case "tokens":
+		if tokens != "" {
+			n, err := tokenCount(tokens)
+			if err != nil {
+				return out, err
+			}
+			cp.Tokens = n
+		}
+	case "tokens_or_percent":
+		if pct, ok := strings.CutSuffix(tokens, "%"); ok {
+			n, err := strconv.ParseFloat(strings.TrimSpace(pct), 64)
+			if err != nil || n <= 0 || n > 100 {
+				return out, errors.New(nui.T("The share must be between 1% and 100%."))
+			}
+			cp.At = n / 100
+		} else if tokens != "" {
+			n, err := tokenCount(tokens)
+			if err != nil {
+				return out, err
+			}
+			cp.Tokens = n
+		}
+	}
+	out.Compact = nil
+	if cp.Auto != nil || cp.At > 0 || cp.Tokens > 0 {
+		out.Compact = &cp
+	}
+	out.MaxTurns, out.BudgetUSD = 0, 0
+	if caps.MaxTurns && strings.TrimSpace(d.turns) != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(d.turns))
+		if err != nil || n <= 0 {
+			return out, errors.New(nui.T("Max turns must be a whole number."))
+		}
+		out.MaxTurns = n
+	}
+	if caps.Budget && strings.TrimSpace(d.budget) != "" {
+		f, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(d.budget), "$"), 64)
+		if err != nil || f <= 0 {
+			return out, errors.New(nui.T("The budget must be an amount in dollars."))
+		}
+		out.BudgetUSD = f
+	}
+	out.Dirs = nil
+	if anyDirs {
+		dirs := slices.Clone(d.dirs)
+		if p := strings.TrimSpace(d.dir); p != "" {
+			dirs = append(dirs, p)
+		}
+		for _, p := range dirs {
+			if !filepath.IsAbs(p) && !strings.HasPrefix(p, "/") && !(len(p) > 2 && p[1] == ':') {
+				return out, errors.New(nui.T("{0} is not an absolute path.", p))
+			}
+			if !slices.Contains(out.Dirs, p) {
+				out.Dirs = append(out.Dirs, p)
+			}
+		}
+	}
+	out.Instructions = ""
+	if anyPrompt {
+		out.Instructions = strings.TrimSpace(d.instructions)
+	}
+	out.Env = nil
+	for _, line := range strings.Split(d.env, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if k = strings.TrimSpace(k); !ok || k == "" || strings.ContainsAny(k, " \t") {
+			return out, errors.New(nui.T("Environment lines are KEY=value: {0}", line))
+		}
+		if out.Env == nil {
+			out.Env = map[string]string{}
+		}
+		out.Env[k] = v
+	}
+	out.Args = nil
+	for _, line := range strings.Split(d.args, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out.Args = append(out.Args, line)
+		}
+	}
+	return out, nil
+}
+
+func sameDefault(a, b client.AgentDefault) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+
+// tri is a setting left to the agent, on, or off.
+func tri() []nui.Option {
+	return []nui.Option{{Value: "", Label: nui.T("Agent's default")}, {Value: "on", Label: nui.T("On")}, {Value: "off", Label: nui.T("Off")}}
+}
+
+// settingsEditor is the working settings of a program: where it compacts
+// (in the program's own unit), its limits, the options it reports, more
+// directories, instructions, and an Advanced fold of extra environment
+// and arguments. What the program has no way to take is not shown.
+func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cur client.AgentDefault, save func(change func(d *client.AgentDefault), done func())) {
+	k := nui.Tok(c)
+	caps := pr.Tunable
+	d := st.drafts[pr.ID]
+	if d == nil {
+		d = newDraft(cur, caps)
+		st.drafts[pr.ID] = d
+	}
+	anyDirs := caps.Dirs || pr.Reported.Has("additionalDirectories")
+	anyPrompt := caps.Instructions || pr.Reported.Has("systemPrompt")
+	field := func(label string, build func()) {
+		ui.Column(c.Key(label)).Gap(4).MinWidth(0).Children(func() {
+			nui.SectLabel(c, label)
+			build()
+		})
+	}
+	row := func(key string, build func()) {
+		ui.Row(c.Key(key)).Wrap().Gap(16).AlignItems(ui.End).Padding(0, 12, 12, 44).Children(build)
+	}
+
+	// The agent's own options, and Codex's web search: chosen, saved.
+	var own []client.ConfigOption
+	if pr.Reported != nil {
+		own = client.OtherOptions(pr.Reported.Options)
+	}
+	setOption := func(id string, v any) {
+		save(func(dd *client.AgentDefault) {
+			opts := map[string]any{}
+			for k, x := range dd.Options {
+				opts[k] = x
+			}
+			if v == nil {
+				delete(opts, id)
+			} else {
+				opts[id] = v
+			}
+			dd.Options = opts
+			if len(opts) == 0 {
+				dd.Options = nil
+			}
+		}, nil)
+	}
+	if len(own) > 0 || caps.WebSearch {
+		row("options", func() {
+			for _, o := range own {
+				o := o
+				field(o.Name, func() {
+					if o.Type == "boolean" {
+						v := ""
+						if on, ok := cur.Options[o.ID].(bool); ok {
+							v = "off"
+							if on {
+								v = "on"
+							}
+						}
+						if nui.Dropdown(c, &v, tri(), nui.DropdownOpts{}).Tooltip(o.Description).Changed() {
+							switch v {
+							case "":
+								setOption(o.ID, nil)
+							default:
+								setOption(o.ID, v == "on")
+							}
+						}
+						return
+					}
+					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
+					for _, ch := range o.Choices {
+						opts = append(opts, nui.Option{Value: ch.Value, Label: ch.Name})
+					}
+					v, _ := cur.Options[o.ID].(string)
+					if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Tooltip(o.Description).Changed() {
+						if v == "" {
+							setOption(o.ID, nil)
+						} else {
+							setOption(o.ID, v)
+						}
+					}
+				})
+			}
+			if caps.WebSearch {
+				field(nui.T("Web search"), func() {
+					v, _ := cur.Options["web_search"].(string)
+					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}, {Value: "disabled", Label: nui.T("Off")},
+						{Value: "cached", Label: nui.T("Cached")}, {Value: "live", Label: nui.T("Live")}}
+					if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Changed() {
+						if v == "" {
+							setOption("web_search", nil)
+						} else {
+							setOption("web_search", v)
+						}
+					}
+				})
+			}
+		})
+	}
+
+	// Where it compacts, in the program's own unit, and its limits.
+	row("context", func() {
+		if caps.CompactToggle {
+			field(nui.T("Auto-compact"), func() {
+				nui.Dropdown(c, &d.compact, tri(), nui.DropdownOpts{})
+			})
+		}
+		switch caps.Compact {
+		case "percent", "fraction":
+			field(nui.T("Compact threshold"), func() {
+				ui.Row(c).Height(32).Gap(10).AlignItems(ui.Center).Children(func() {
+					nui.Toggle(c, &d.custom).Label(nui.T("Set where it compacts"))
+					if !d.custom {
+						nui.Faint(c, nui.T("The agent's own threshold"))
+						return
+					}
+					ui.Slider(c, &d.share, 50, 95).Width(160).Label(nui.T("Compact threshold"))
+					d.share = math.Round(d.share)
+					text := nui.T("Compact at {0}% of the window", int(d.share))
+					if caps.Compact == "fraction" {
+						text = nui.T("Compact at {0} of the window", fmt.Sprintf("%.2f", d.share/100))
+					}
+					ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+				})
+			})
+		case "tokens":
+			field(nui.T("Compact at (tokens)"), func() {
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono)
+					nui.Faint(c, nui.T("{0} takes a token count, not a share of the window.", pr.Name))
+				})
+			})
+		case "tokens_or_percent":
+			field(nui.T("Compact at (tokens or %)"), func() {
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono)
+					nui.Faint(c, nui.T("A token count such as 700000, or a share of the window such as 80%."))
+				})
+			})
+		default:
+			field(nui.T("Auto-compact"), func() {
+				ui.Row(c).Height(32).AlignItems(ui.Center).Children(func() {
+					nui.Faint(c, nui.T("Set in {0}'s own settings.", pr.Name))
+				})
+			})
+		}
+		if caps.MaxTurns {
+			field(nui.T("Max turns"), func() {
+				nui.TextBox(c, &d.turns, nui.T("No limit")).Width(110).Font(nui.Mono)
+			})
+		}
+		if caps.Budget {
+			field(nui.T("Budget (USD)"), func() {
+				nui.TextBox(c, &d.budget, nui.T("No limit")).Width(110).Font(nui.Mono)
+			})
+		}
+	})
+
+	if anyDirs {
+		row("dirs", func() {
+			field(nui.T("Extra directories"), func() {
+				ui.Column(c).Gap(4).Width(520).MaxWidthPercent(100).Children(func() {
+					for i, dir := range d.dirs {
+						i, dir := i, dir
+						ui.Row(c.Key("d" + dir)).Gap(6).AlignItems(ui.Center).Children(func() {
+							nui.Icon(c, "folder", 13).TextColor(k.Text3)
+							ui.Text(c, dir).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1)
+							if nui.IconBtn(c, "xmark", nui.T("Remove {0}", dir), 12).Clicked() {
+								d.dirs = slices.Delete(slices.Clone(d.dirs), i, i+1)
+							}
+						})
+					}
+					ui.Row(c).Gap(6).Children(func() {
+						in := nui.TextBox(c, &d.dir, nui.T("An absolute path on the machine the agent runs on")).Grow(1).MinWidth(0).Font(nui.Mono)
+						add := nui.Btn(c, nui.T("Add"), "", nui.BtnDefault, nui.BtnSm).Disabled(strings.TrimSpace(d.dir) == "")
+						if (in.Submitted() || add.Clicked()) && strings.TrimSpace(d.dir) != "" {
+							if v := strings.TrimSpace(d.dir); !slices.Contains(d.dirs, v) {
+								d.dirs = append(d.dirs, v)
+							}
+							d.dir = ""
+						}
+					})
+				})
+			})
+		})
+	}
+	if anyPrompt {
+		row("prompt", func() {
+			field(nui.T("Custom instructions"), func() {
+				nui.TextAreaBox(c, &d.instructions, nui.T("Added to the agent's own system prompt")).Lines(3, 10).Width(520).MaxWidthPercent(100)
+			})
+		})
+	}
+
+	row("advanced", func() {
+		label := nui.T("Advanced")
+		icon := "chevron.right"
+		if d.advanced {
+			icon = "chevron.down"
+		}
+		if nui.Btn(c, label, icon, nui.BtnDefault, nui.BtnSm).Clicked() {
+			d.advanced = !d.advanced
+		}
+		if d.advanced {
+			field(nui.T("Extra environment"), func() {
+				nui.TextAreaBox(c, &d.env, "KEY=value").Lines(2, 8).Width(300).Font(nui.Mono)
+			})
+			field(nui.T("Extra arguments"), func() {
+				nui.TextAreaBox(c, &d.args, nui.T("One argument per line")).Lines(2, 8).Width(300).Font(nui.Mono)
+			})
+		}
+	})
+
+	next, err := d.apply(cur, caps, anyDirs, anyPrompt)
+	dirty := err != nil || !sameDefault(next, cur)
+	row("save", func() {
+		if nui.Btn(c, nui.T("Save settings"), "", nui.BtnPrimary, nui.BtnSm).Disabled(!dirty).Clicked() && dirty {
+			if err != nil {
+				d.err = err.Error()
+			} else {
+				d.err = ""
+				id := pr.ID
+				save(func(dd *client.AgentDefault) {
+					dd.Compact, dd.MaxTurns, dd.BudgetUSD = next.Compact, next.MaxTurns, next.BudgetUSD
+					dd.Dirs, dd.Instructions, dd.Env, dd.Args = next.Dirs, next.Instructions, next.Env, next.Args
+				}, func() { delete(st.drafts, id) })
+			}
+		}
+		if dirty {
+			if nui.Btn(c, nui.T("Revert"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+				delete(st.drafts, pr.ID)
+			}
+		}
+		if d.err != "" {
+			nui.ErrorText(c, d.err)
+		} else {
+			nui.Faint(c, nui.T("New sessions start with these; running ones keep theirs."))
+		}
+	})
+}

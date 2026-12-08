@@ -31,27 +31,15 @@ func rank(id string) int {
 	return len(fame)
 }
 
-// agentModes and agentEfforts are ui.tsx's: the modes and efforts an
-// agent takes, English labels.
-var agentModes = map[string][][2]string{
-	"claude": {{"default", "Ask"}, {"acceptEdits", "Accept edits"}, {"plan", "Plan only"}, {"bypassPermissions", "Bypass"}},
-	"codex":  {{"read-only", "Read only"}, {"auto", "Auto"}, {"full-access", "Full access"}},
-}
-
-var agentEfforts = map[string][]string{
-	"claude":   {"low", "medium", "high"},
-	"codex":    {"minimal", "low", "medium", "high"},
-	"opencode": {"low", "medium", "high"},
-}
-
 type state struct {
-	tab   string // "devices": the matrix of programs by machines
-	asked string // the ?view= the tab was last set from
-	open  string // the program whose defaults show
-	setup string // the program being set up
-	jobs  map[string]*job
-	errs  map[string]string // DefaultsEditor's errors, by program
-	sheet setupSheet
+	tab    string // "devices": the matrix of programs by machines
+	asked  string // the ?view= the tab was last set from
+	open   string // the program whose defaults show
+	setup  string // the program being set up
+	jobs   map[string]*job
+	errs   map[string]string // DefaultsEditor's errors, by program
+	drafts map[string]*draft // the working settings being edited, by program
+	sheet  setupSheet
 }
 
 // installPoll is how often a running install is asked how it goes.
@@ -65,7 +53,9 @@ type job struct {
 
 func view(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c)
-	st := ui.Local(root, "agents", func() state { return state{jobs: map[string]*job{}, errs: map[string]string{}} })
+	st := ui.Local(root, "agents", func() state {
+		return state{jobs: map[string]*job{}, errs: map[string]string{}, drafts: map[string]*draft{}}
+	})
 	w := p.Workspace()
 	root.Children(func() {
 		// Programs, or (when agents run on more than one machine) which
@@ -130,7 +120,7 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Column(c.Key(pr.ID + "@" + pr.Device)).Children(func() {
 					programRow(c, p, st, w, pr, narrow)
 					if st.open == pr.ID {
-						defaultsEditor(c, p, st, w, pr.ID)
+						defaultsEditor(c, p, st, w, pr)
 					}
 				})
 			}
@@ -188,10 +178,10 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					ui.Text(c, nui.T("agent's own model")).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
 				}
 				if d.Mode != "" {
-					nui.Chip(c, "", nui.T(modeLabel(pr.ID, d.Mode)))
+					nui.Chip(c, "", nui.T(modeLabel(pr, d.Driver, d.Mode)))
 				}
 				if d.Effort != "" {
-					nui.Chip(c, "", nui.T("effort {0}", nui.T(d.Effort)))
+					nui.Chip(c, "", nui.T("effort {0}", effortLabel(d.Effort)))
 				}
 			})
 		}
@@ -236,15 +226,6 @@ func modelIcon(w *client.Workspace, id string) string {
 		}
 	}
 	return ""
-}
-
-func modeLabel(agent, mode string) string {
-	for _, m := range agentModes[agent] {
-		if m[0] == mode {
-			return m[1]
-		}
-	}
-	return mode
 }
 
 // can is lib.ts's can: what this device may do on the Hub.
@@ -342,11 +323,13 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev
 	}
 }
 
-// defaultsEditor sets what a new session of the agent starts with.
-func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, id string) {
-	k := nui.Tok(c)
+// defaultsEditor sets what a new session of the agent starts with: its
+// model, mode and effort (from the lists the agent last reported), where
+// it runs, and its working settings (settingsEditor).
+func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program) {
+	id := pr.ID
 	cur := w.Defaults[id]
-	save := func(change func(d *client.AgentDefault)) {
+	saveThen := func(change func(d *client.AgentDefault), done func()) {
 		d := cur
 		change(&d)
 		delete(st.errs, id)
@@ -360,8 +343,9 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				p.App.Update(func() { st.errs[id] = nui.ErrText(err) })
 			}
 			return err
-		}, nil)
+		}, done)
 	}
+	save := func(change func(d *client.AgentDefault)) { saveThen(change, nil) }
 	field := func(label string, build func()) {
 		ui.Column(c.Key(label)).Gap(4).Children(func() {
 			nui.SectLabel(c, label)
@@ -375,7 +359,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				save(func(d *client.AgentDefault) { d.Model = v })
 			}
 		})
-		if modes := agentModes[id]; modes != nil {
+		if modes := modesOf(pr, cur.Driver); len(modes) > 0 {
 			field(nui.T("Mode"), func() {
 				opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
 				for _, m := range modes {
@@ -387,11 +371,11 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				}
 			})
 		}
-		if efforts := agentEfforts[id]; efforts != nil {
+		if efforts := effortsOf(pr); len(efforts) > 0 {
 			field(nui.T("Reasoning effort"), func() {
 				opts := []nui.Option{{Value: "", Label: nui.T("Default")}}
 				for _, e := range efforts {
-					opts = append(opts, nui.Option{Value: e, Label: nui.T(e)})
+					opts = append(opts, nui.Option{Value: e[0], Label: nui.T(e[1])})
 				}
 				v := cur.Effort
 				if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Changed() {
@@ -411,13 +395,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				save(func(d *client.AgentDefault) { d.Device = v })
 			}
 		})
-		native := false
-		for _, pr := range w.Programs {
-			if pr.ID == id && pr.Native {
-				native = true
-			}
-		}
-		if native {
+		if pr.Native {
 			field(nui.T("Connection"), func() {
 				v := cur.Driver
 				opts := []nui.Option{{Value: "", Label: nui.T("ACP adapter")}, {Value: "native", Label: nui.T("Native protocol")}}
@@ -442,8 +420,8 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 		if e := st.errs[id]; e != "" {
 			nui.ErrorText(c, e)
 		}
-		_ = k
 	})
+	settingsEditor(c, p, st, pr, cur, saveThen)
 }
 
 // ── Set up ──────────────────────────────────────────────────

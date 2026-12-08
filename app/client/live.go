@@ -337,6 +337,10 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		if !a.Installed {
 			p.Wiring = "unwired"
 		}
+		p.Tunable = a.Tunable
+		if r := a.Reported; r != nil {
+			p.Reported = &AgentReported{Modes: r.Modes, Models: r.Models, Options: configOptions(r.Options), Capabilities: r.Capabilities}
+		}
 		w.Programs = append(w.Programs, p)
 	}
 	projects := map[string]bool{}

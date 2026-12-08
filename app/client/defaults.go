@@ -20,11 +20,76 @@ type AgentDefault struct {
 	Effort string `json:"effort,omitempty"` // reasoning effort
 	// Direct sends Claude Code straight to Anthropic instead of through
 	// the gateway (every agent goes through the gateway by default).
-	Direct bool   `json:"direct,omitempty"`
+	Direct bool `json:"direct,omitempty"`
+	// Switch, with Direct: its own vendor's accounts, the next taking
+	// over when one runs out (set through Set up; kept here so that saving
+	// the defaults does not drop it).
+	Switch bool   `json:"switch,omitempty"`
 	Device string `json:"device,omitempty"` // node; empty is the Hub
 	// Driver: "native" talks to the agent in its own protocol through
 	// Paddock's built-in driver; "" uses the ACP adapter.
 	Driver string `json:"driver,omitempty"`
+
+	// The working settings (agentcfg.Settings): where auto-compaction
+	// starts, limits, more directories, instructions, the agent's own
+	// options, extra environment and arguments. Which of them a program
+	// takes is its Program.Tunable.
+	Compact      *CompactDefault   `json:"compact,omitempty"`
+	MaxTurns     int               `json:"max_turns,omitempty"`
+	BudgetUSD    float64           `json:"budget_usd,omitempty"`
+	Dirs         []string          `json:"dirs,omitempty"`
+	Instructions string            `json:"instructions,omitempty"`
+	Options      map[string]any    `json:"options,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	Args         []string          `json:"args,omitempty"`
+}
+
+// CompactDefault says when the agent compacts its conversation by itself:
+// Auto on or off (nil leaves the agent's own), At a fraction of the
+// context window, Tokens a token count.
+type CompactDefault struct {
+	Auto   *bool   `json:"auto,omitempty"`
+	At     float64 `json:"at,omitempty"`
+	Tokens int64   `json:"tokens,omitempty"`
+}
+
+// AgentCaps says which working settings Paddock can give a program, and
+// in which unit (agentcfg.Caps): the defaults editor offers only these.
+type AgentCaps struct {
+	// Compact is the threshold's unit: percent (of the window), tokens,
+	// fraction (0-1), tokens_or_percent, or "" when it lives only in the
+	// program's own settings.
+	Compact       string   `json:"compact,omitempty"`
+	CompactToggle bool     `json:"compact_toggle,omitempty"`
+	MaxTurns      bool     `json:"max_turns,omitempty"`
+	Budget        bool     `json:"budget,omitempty"`
+	Dirs          bool     `json:"dirs,omitempty"`
+	Instructions  bool     `json:"instructions,omitempty"`
+	WebSearch     bool     `json:"web_search,omitempty"`
+	Efforts       []string `json:"efforts,omitempty"`
+}
+
+// AgentReported is what a program offered when a session of it last
+// became ready: its own modes, models and config options (their choices,
+// not a session's values), and the session capabilities it advertised.
+type AgentReported struct {
+	Modes        []ModeOption   `json:"modes,omitempty"`
+	Models       []ModelOption  `json:"models,omitempty"`
+	Options      []ConfigOption `json:"options,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
+}
+
+// Has reports whether the program advertised a session capability.
+func (r *AgentReported) Has(capability string) bool {
+	if r == nil {
+		return false
+	}
+	for _, c := range r.Capabilities {
+		if c == capability {
+			return true
+		}
+	}
+	return false
 }
 
 // ModelInfo is a model agents can ask for: the gateway's models and its
@@ -106,6 +171,7 @@ func (m *Mock) SetDefault(ctx context.Context, agent string, d AgentDefault) err
 	for i := range m.st.ws.Programs {
 		p := &m.st.ws.Programs[i]
 		if p.ID == agent {
+			p.Tunable = mockCaps(agent, d.Driver)
 			p.Model = d.Model
 			p.Wiring = "gateway"
 			if d.Direct {

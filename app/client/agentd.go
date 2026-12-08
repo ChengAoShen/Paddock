@@ -31,6 +31,15 @@ type AgentdAgent struct {
 	Install   string   `json:"install,omitempty"`
 	Installed bool     `json:"installed"`
 	Native    string   `json:"native,omitempty"` // Paddock's built-in driver of its own protocol
+	// Reported is what it offered when a session of it last became ready;
+	// Tunable which working settings Paddock can give it.
+	Reported *struct {
+		Modes        []ModeOption  `json:"modes"`
+		Models       []ModelOption `json:"models"`
+		Options      []wireOption  `json:"configOptions"`
+		Capabilities []string      `json:"capabilities"`
+	} `json:"reported,omitempty"`
+	Tunable AgentCaps `json:"tunable,omitzero"`
 }
 
 // AgentdMeta is a session's description.

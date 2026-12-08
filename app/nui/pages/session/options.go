@@ -13,7 +13,9 @@ import (
 
 // effortPill is the agent's reasoning effort (its thought_level config
 // option), beside the model and the mode; nothing for an agent that
-// reports none.
+// reports none. What the agent says of the option (Claude Code through
+// the built-in driver takes a new effort only when it next starts) is the
+// pill's tooltip and the menu's last line.
 func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	o, ok := client.EffortOption(d.Options)
 	if !ok || len(o.Choices) == 0 {
@@ -23,7 +25,12 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	if label == "" {
 		label = nui.T("Effort")
 	}
-	b := pill(c, nui.T("Effort")+": "+label, false).Disabled(!may).Tooltip(nui.T("Reasoning effort"))
+	tip := nui.T("Reasoning effort")
+	note := nui.T(o.Description)
+	if note != "" {
+		tip += " · " + note
+	}
+	b := pill(c, nui.T("Effort")+": "+label, false).Disabled(!may).Tooltip(tip)
 	b.Children(func() {
 		nui.Icon(c, "psychology", 13)
 		ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
@@ -38,6 +45,10 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 			if m.Item(ch.Name).Radio(ch.Value == o.Value).Chosen() {
 				setConfig(p, id, o.ID, ch.Value)
 			}
+		}
+		if note != "" {
+			m.Separator()
+			m.Item(note).Disabled(true)
 		}
 	})
 }

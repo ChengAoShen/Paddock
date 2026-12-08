@@ -266,6 +266,7 @@ func seed(now time.Time) *mockState {
 	}
 	for i := range w.Programs {
 		p := &w.Programs[i]
+		p.Tunable, p.Reported = mockCaps(p.ID, w.Defaults[p.ID].Driver), mockReported(p.ID)
 		if d, ok := w.Defaults[p.ID]; ok && p.Installed {
 			p.Model = d.Model
 		}
