@@ -75,6 +75,8 @@ type state struct {
 	hubErr   string
 
 	asked string // the ?add= query already acted on
+
+	upd hubUpdState // the joined Hub's update (hubupdate.go)
 }
 
 // askState is a confirmation asked (revoke, remove, forget).
@@ -328,6 +330,10 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 	}
 	isNode := strings.HasPrefix(d.ID, "node:") && d.Kind != "hub"
 	busy := st.busy[d.ID]
+	release := d.Release
+	if d.Kind == "hub" {
+		release = nui.HubRelease(w)
+	}
 	act := func(fn func(ctx context.Context, ops client.NodeOps) error) {
 		st.busy[d.ID] = true
 		p.App.Do(func(ctx context.Context, s client.Source) error {
@@ -376,6 +382,11 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 					if d.Outdated {
 						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Older than the Hub. Reconnect to update it."))
 					}
+					if d.Kind == "hub" {
+						if rel := hubRelation(w, p.App.Platform().Release); rel != "" {
+							nui.Chip(c, "", rel)
+						}
+					}
 				})
 				var line string
 				if d.Kind != "hub" { // its badge says it
@@ -386,6 +397,9 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 				}
 				if d.Address != "" {
 					line = strings.TrimPrefix(line+" · "+nui.MachineName(d.Address), " · ")
+				}
+				if v := nui.ReleaseText(release); v != "" {
+					line = strings.TrimPrefix(line+" · "+v, " · ")
 				}
 				nui.Faint(c, line).SingleLine()
 			})
@@ -430,8 +444,12 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 				}
 			})
 		}
-		if d.Agentd != "" {
+		if d.Agentd != "" && release == "" {
+			// a machine older than 0.0.6 says its build only
 			ui.Text(c, "agentd "+d.Agentd).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3)
+		}
+		if d.Kind == "hub" {
+			hubUpdateArea(c, p, st, w, nui.MachineName(d.Name))
 		}
 		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && d.Online && d.Kind != "phone" && can(w, "full") {
 			ui.Row(c).Gap(4).Children(func() {

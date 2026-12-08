@@ -170,6 +170,7 @@ func (a *App) reloadWorkspace() {
 			}
 			if err == nil {
 				a.ws, a.wsErr = w, nil
+				noteVersions(w, a.platform.Release)
 				a.reportInbox()
 				for _, fn := range workspaceWatchers {
 					fn(a, w)
@@ -351,7 +352,7 @@ func ErrText(err error) string {
 		return T("This Hub's Paddock is too old to pair from here; pair on the Hub itself or update it.")
 	}
 	if errors.Is(err, client.ErrOldHub) {
-		return T("This Hub's Paddock is older than this app and cannot do this yet. Update Paddock on the Hub.")
+		return T("{0}. Update Paddock there to do this.", olderHubNow())
 	}
 	var re *client.RefusedError
 	if errors.As(err, &re) {

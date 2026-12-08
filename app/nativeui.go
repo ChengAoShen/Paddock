@@ -61,7 +61,7 @@ func (nuiBackend) SaveSettings(n nui.Settings) (nui.Settings, error) {
 }
 
 func (nuiBackend) Platform() nui.Platform {
-	return nui.Platform{OS: runtime.GOOS, Phone: isPhone(), ShellVersion: shellVersion(),
+	return nui.Platform{OS: runtime.GOOS, Phone: isPhone(), ShellVersion: shellVersion(), Release: appRelease(),
 		Sample: sampleAllowed(), SystemLanguage: systemLanguage()}
 }
 

@@ -5,7 +5,6 @@ package nui
 // on the Hub): added to zhNative.
 func init() {
 	for en, zh := range map[string]string{
-		"This Hub's Paddock is older than this app and cannot do this yet. Update Paddock on the Hub.": "这个 Hub 上的 Paddock 比本应用旧，暂时做不了这件事。请在 Hub 上更新 Paddock。",
 		// Subscriptions on a joined machine: the Hub's pool.
 		"These are {0}'s subscriptions":                                                                  "这些是 {0} 上的订阅",
 		"Managing subscriptions needs full permission on {0}":                                            "管理订阅需要 {0} 上的完全权限",

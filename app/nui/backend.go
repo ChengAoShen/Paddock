@@ -106,6 +106,9 @@ type Platform struct {
 	Phone        bool
 	Browser      bool // the WebAssembly build in a web page
 	ShellVersion string
+	// Release is this app's Paddock release (0.0.6), "dev" for a
+	// development build: what the Hub's release is compared with.
+	Release string
 	// Sample: the sample workspace is offered (development builds, the
 	// website, and a phone not paired with a Hub yet, release builds
 	// included: "Look around first"). It can change while the app runs.

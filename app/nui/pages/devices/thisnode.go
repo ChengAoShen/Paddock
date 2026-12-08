@@ -141,6 +141,9 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 				if ns.On {
 					line = nui.T("Runs agents for {0}", w.Hub.Name)
 				}
+				if v := nui.ReleaseText(p.App.Platform().Release); v != "" {
+					line += " · " + v
+				}
 				nui.Faint(c, line).SingleLine()
 			})
 			s, label := joinedStatus(w, ns)

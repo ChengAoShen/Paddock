@@ -178,7 +178,8 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		full := can(w, "full")
 		if st.old {
-			nui.Notice(c, nui.T("{0} runs an older Paddock. Below is this machine's browser, which the Hub's agents don't use.", hubName)).Margin(0, 0, 12, 0)
+			older := nui.OlderHubText(hubName, nui.HubRelease(w), p.App.Platform().Release)
+			nui.Notice(c, nui.T("{0}. Below is this machine's browser, which the Hub's agents don't use.", older)).Margin(0, 0, 12, 0)
 		}
 		statusCard(c, p, st, hb, full)
 		agentsCard(c, p, st, hb, full)
