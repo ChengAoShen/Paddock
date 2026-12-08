@@ -19,7 +19,17 @@ type RouteEntry struct {
 	Reason   string    `json:"reason"`
 	Status   int       `json:"status"`
 	Latency  int       `json:"latency_ms"` // to the first byte of the answer
-	Session  string    `json:"session,omitempty"`
+	// Session is the Paddock session that asked (the agent's own
+	// conversation id when the request named none); AgentSession is the
+	// agent's id beside Paddock's.
+	Session      string `json:"session,omitempty"`
+	AgentSession string `json:"agent_session,omitempty"`
+	// InputTokens and OutputTokens are what the answer used, when it said.
+	InputTokens  int `json:"input_tokens,omitempty"`
+	OutputTokens int `json:"output_tokens,omitempty"`
+	// Own: the agent's own sign-in answered, passed through, not the
+	// pool's accounts (nothing is counted against them).
+	Own bool `json:"own,omitempty"`
 	// Tier is the difficulty a tiered group scored the request
 	// (light, standard, heavy); TierReason says why.
 	Tier       string `json:"tier,omitempty"`

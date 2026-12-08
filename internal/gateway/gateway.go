@@ -5,6 +5,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -237,7 +238,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("DELETE /paddock/accounts/{provider}/{account}", g.removeAccount)
 	g.signins.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
-	return withOnly(mux)
+	return withOnly(withSession(mux))
 }
 
 // Target is one provider and model to try.
@@ -280,6 +281,33 @@ func withOnly(next http.Handler) http.Handler {
 			kind, path, _ := strings.Cut(rest, "/")
 			if kind != "" {
 				r2 := r.Clone(context.WithValue(r.Context(), onlyKey{}, kind))
+				r2.URL.Path = "/" + path
+				r2.URL.RawPath = ""
+				next.ServeHTTP(w, r2)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type sessionKey struct{}
+
+// pathSession is the Paddock session a request named by its path.
+func pathSession(ctx context.Context) string {
+	s, _ := ctx.Value(sessionKey{}).(string)
+	return s
+}
+
+// withSession serves /s/<session>/<path> as <path>, the request made by
+// Paddock session <session>: how an agent that cannot add a header (Codex,
+// whose only setting is its base URL) says whose request it is.
+func withSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/s/"); ok {
+			id, path, _ := strings.Cut(rest, "/")
+			if id != "" {
+				r2 := r.Clone(context.WithValue(r.Context(), sessionKey{}, id))
 				r2.URL.Path = "/" + path
 				r2.URL.RawPath = ""
 				next.ServeHTTP(w, r2)
@@ -336,7 +364,12 @@ type inbound struct {
 	model   string
 	stream  bool
 	session string
-	stick   string // session stickiness key, "" when off
+	// paddock is Paddock's own session id (x-paddock-session, or the
+	// /s/<id>/ path prefix for agents that send no header), what the
+	// app knows a session by; session is the agent's own conversation id.
+	paddock string
+	stick   string          // session stickiness key, "" when off
+	used    translate.Usage // what the answer used, once served
 	// via is what the request is routed as when it differs from model: a
 	// difficulty-routed group's chosen tier ref.
 	via                      string
@@ -399,9 +432,11 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 	if len(targets) == 0 {
 		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
 			start := time.Now()
-			g.passthrough(w, r, in.raw)
-			g.routes.add(RouteEntry{Time: start, Model: in.model, Provider: "anthropic", Upstream: in.model, Session: in.session,
-				Reason: "the agent's own Claude sign-in, passed through", Status: http.StatusOK, Latency: int(time.Since(start).Milliseconds())})
+			status, u := g.passthrough(w, r, in.raw)
+			g.routes.add(RouteEntry{Time: start, Model: in.model, Provider: "anthropic", Upstream: in.model, Account: OwnSignIn, Own: true,
+				Session: in.logSession(), AgentSession: in.agentSession(), Reason: "the agent's own Claude sign-in, passed through",
+				Status: status, InputTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, OutputTokens: u.OutputTokens,
+				Latency: int(time.Since(start).Milliseconds())})
 			return
 		}
 		writeError(w, in.format, http.StatusNotFound, "not_found_error", fmt.Sprintf("no provider serves model %q", in.model))
@@ -454,7 +489,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	lacking := map[int]bool{} // targets whose provider lacks the model
 	var last *attemptErr
 	start := time.Now()
-	entry := RouteEntry{Time: start, Model: in.model, Session: in.session, Tier: in.tier, TierReason: in.tierWhy}
+	entry := RouteEntry{Time: start, Model: in.model, Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy}
 	if strings.HasPrefix(in.model, "group/") {
 		entry.Group = strings.TrimPrefix(in.model, "group/")
 	}
@@ -490,6 +525,8 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
 		if done {
 			entry.Provider, entry.Upstream, entry.Account, entry.Status = s.t.Provider.ID(), s.t.Model, s.a.Label, http.StatusOK
+			entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
+			entry.OutputTokens = in.used.OutputTokens
 			if aerr != nil {
 				entry.Status = aerr.status
 			}
@@ -663,6 +700,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		return false, &attemptErr{status: 502, msg: err.Error()}
 	}
 	a.State.Succeed()
+	in.used = usage
 	g.charge(t, a, usage)
 	if in.stick != "" {
 		g.sticky.set(in.stick, t, a)
@@ -931,9 +969,15 @@ func writeError(w http.ResponseWriter, f providers.Format, status int, typ, msg 
 
 // ---- Claude sign-in passthrough ----
 
+// OwnSignIn is the account a passed-through request is logged under: the
+// agent's own Claude sign-in (the user's login), not one of the pool's.
+const OwnSignIn = "your own sign-in"
+
 // passthrough relays an Anthropic request carrying the agent's own Claude
-// credential to Anthropic unchanged, counting nothing against the pool.
-func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte) {
+// credential to Anthropic unchanged, counting nothing against the pool. It
+// returns the status Anthropic answered and the usage the answer reported.
+func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte) (int, translate.Usage) {
+	var usage translate.Usage
 	path := r.URL.Path
 	if !strings.HasPrefix(path, "/v1/") {
 		path = "/v1" + path
@@ -941,11 +985,11 @@ func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, g.AnthropicBase+path+queryOf(r), strings.NewReader(string(raw)))
 	if err != nil {
 		writeError(w, providers.Anthropic, 500, "api_error", err.Error())
-		return
+		return 500, usage
 	}
 	for k, vs := range r.Header {
 		switch strings.ToLower(k) {
-		case "host", "content-length", "accept-encoding", "connection":
+		case "host", "content-length", "accept-encoding", "connection", "x-paddock-session":
 			continue
 		}
 		req.Header[k] = vs
@@ -953,7 +997,7 @@ func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte
 	resp, err := providers.HTTPClient.Do(req)
 	if err != nil {
 		writeError(w, providers.Anthropic, 502, "api_error", err.Error())
-		return
+		return 502, usage
 	}
 	defer resp.Body.Close()
 	for k, vs := range resp.Header {
@@ -965,19 +1009,56 @@ func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte
 	}
 	w.WriteHeader(resp.StatusCode)
 	fl, _ := w.(http.Flusher)
+	sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	var held []byte // the part of the answer not yet read for usage
 	buf := make([]byte, 32<<10)
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
+				return resp.StatusCode, usage
 			}
 			if fl != nil {
 				fl.Flush()
 			}
+			if resp.StatusCode == http.StatusOK {
+				held = append(held, buf[:n]...)
+				if sse {
+					held = peekSSEUsage(held, &usage)
+				} else if len(held) > 4<<20 {
+					held = nil // too big to be an answer worth reading
+				}
+			}
 		}
 		if rerr != nil {
-			return
+			break
+		}
+	}
+	if !sse && len(held) > 0 {
+		var m struct {
+			Usage translate.Usage `json:"usage"`
+		}
+		if json.Unmarshal(held, &m) == nil {
+			usage = m.Usage
+		}
+	}
+	return resp.StatusCode, usage
+}
+
+// peekSSEUsage reads the usage of the whole lines of an Anthropic stream
+// in b into u, returning what is left of b (an unfinished line).
+func peekSSEUsage(b []byte, u *translate.Usage) []byte {
+	for {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			return b
+		}
+		line := bytes.TrimSpace(b[:i])
+		b = b[i+1:]
+		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			if got, ok := translate.PeekUsage(string(providers.Anthropic), bytes.TrimSpace(data)); ok {
+				mergeUsage(u, got)
+			}
 		}
 	}
 }
@@ -995,7 +1076,7 @@ func (g *Gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 	var m translate.MsgRequest
 	_ = json.Unmarshal(raw, &m)
 	if len(g.Resolve(r.Context(), m.Model)) == 0 && hasAnthropicCredential(r) {
-		g.passthrough(w, r, raw)
+		_, _ = g.passthrough(w, r, raw)
 		return
 	}
 	// About four characters a token is close enough for context meters.

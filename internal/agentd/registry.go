@@ -23,7 +23,8 @@ type Agent struct {
 	Env     map[string]string `json:"env,omitempty"`
 	// GatewayEnv is added when a session is pointed at Paddock's gateway.
 	// "{gateway}" becomes the gateway's base URL and "{session}" the
-	// Paddock session id.
+	// Paddock session id (which the gateway's routing log names the
+	// session's requests by: a header, or the /s/<id>/ path prefix).
 	GatewayEnv map[string]string `json:"gateway_env,omitempty"`
 	// AuthMethod is the ACP auth method to use when the agent asks for
 	// sign-in; empty picks the first one the agent can do by itself.
@@ -62,8 +63,8 @@ type Agent struct {
 // TUI says how to run an agent's own interface in a terminal, continuing
 // a session's conversation. In the argument lists "{session}" becomes the
 // agent's session id (the ACP session id: the adapters use the agent's
-// own conversation id), "{model}" the session's model and "{gateway}"
-// Paddock's gateway URL.
+// own conversation id), "{model}" the session's model, "{gateway}"
+// Paddock's gateway URL and "{paddock}" the Paddock session id.
 type TUI struct {
 	Command string   `json:"command"`
 	Args    []string `json:"args,omitempty"`
@@ -112,12 +113,13 @@ func Builtins() []Agent {
 		{
 			ID: "codex", Name: "Codex", Icon: "codex", Native: "codex",
 			Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},
-			GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/v1"}`},
+			// Codex takes no extra header: the base URL carries the session.
+			GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/s/{session}/v1"}`},
 			Install:    "npm i -g @agentclientprotocol/codex-acp (needs Codex signed in)",
 			Needs:      "codex",
 			// The adapter's session id is the Codex thread id: codex resume <id>.
 			TUI: &TUI{Command: "codex", Resume: []string{"resume", "{session}"}, Model: []string{"-m", "{model}"},
-				Gateway: []string{"-c", `openai_base_url="{gateway}/v1"`}},
+				Gateway: []string{"-c", `openai_base_url="{gateway}/s/{paddock}/v1"`}},
 			// codex-acp 2.x: read-only / workspace-write / agent (auto review) /
 			// agent-full-access; older: read-only / auto / full-access.
 			// Planning is its collaboration mode (a config option), on top
@@ -311,7 +313,7 @@ func NativeAgent(a Agent, self string) Agent {
 	}
 	a.Command, a.Args = self, []string{"acp-native", a.Native}
 	if a.Native == "codex" {
-		a.GatewayEnv = map[string]string{"PADDOCK_CODEX_BASE_URL": "{gateway}/v1"}
+		a.GatewayEnv = map[string]string{"PADDOCK_CODEX_BASE_URL": "{gateway}/s/{session}/v1"}
 	}
 	return a
 }

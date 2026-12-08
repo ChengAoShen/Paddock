@@ -400,6 +400,12 @@ func TestTUIArgs(t *testing.T) {
 	if got != "--x --session-id n1" {
 		t.Fatalf("new args: %s", got)
 	}
+	// Codex's interface names the Paddock session in its base URL.
+	codex := Builtins()[1]
+	got = strings.Join(tuiArgs(codex.TUI, Meta{ID: "s9"}, "t1", true, "http://gw"), " ")
+	if !strings.Contains(got, `openai_base_url="http://gw/s/s9/v1"`) {
+		t.Fatalf("codex args: %s", got)
+	}
 	if u := newUUID(); len(u) != 36 || u[14] != '4' {
 		t.Fatalf("uuid %s", u)
 	}

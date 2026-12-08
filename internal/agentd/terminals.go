@@ -347,7 +347,7 @@ func (m *Manager) SetView(ctx context.Context, id string, req ViewRequest) (Meta
 // is the conversation to continue (or to start, with resume false).
 func tuiArgs(tui *TUI, meta Meta, id string, resume bool, gateway string) []string {
 	args := append([]string(nil), tui.Args...)
-	r := strings.NewReplacer("{session}", id, "{model}", meta.Model, "{gateway}", gateway)
+	r := strings.NewReplacer("{session}", id, "{model}", meta.Model, "{gateway}", gateway, "{paddock}", meta.ID)
 	add := func(list []string) {
 		for _, a := range list {
 			args = append(args, r.Replace(a))

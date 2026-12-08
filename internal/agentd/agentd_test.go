@@ -365,7 +365,7 @@ func TestRegistry(t *testing.T) {
 	}
 	env := c.env("s1", "http://127.0.0.1:3535", map[string]string{"Y": "2"})
 	joined := strings.Join(env, " ")
-	for _, want := range []string{`CODEX_CONFIG={"openai_base_url":"http://127.0.0.1:3535/v1"}`, "X=1", "Y=2", "PADDOCK_SESSION=s1"} {
+	for _, want := range []string{`CODEX_CONFIG={"openai_base_url":"http://127.0.0.1:3535/s/s1/v1"}`, "X=1", "Y=2", "PADDOCK_SESSION=s1"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("env lacks %s: %v", want, env)
 		}
@@ -403,8 +403,9 @@ func TestNativeDriver(t *testing.T) {
 	if text := until(t, m, ch, "", isKind(EventTurnEnd)); !strings.Contains(text, "hello") {
 		t.Fatalf("native session answered %q", text)
 	}
-	// The driver of Codex takes the gateway as PADDOCK_CODEX_BASE_URL.
-	if a := NativeAgent(Agent{Command: "x", Native: "codex"}, "/self"); a.Command != "/self" || a.Args[1] != "codex" || a.GatewayEnv["PADDOCK_CODEX_BASE_URL"] != "{gateway}/v1" {
+	// The driver of Codex takes the gateway as PADDOCK_CODEX_BASE_URL,
+	// under the session's /s/<id>/ prefix (Codex sends no session header).
+	if a := NativeAgent(Agent{Command: "x", Native: "codex"}, "/self"); a.Command != "/self" || a.Args[1] != "codex" || a.GatewayEnv["PADDOCK_CODEX_BASE_URL"] != "{gateway}/s/{session}/v1" {
 		t.Fatalf("NativeAgent %+v", a)
 	}
 }

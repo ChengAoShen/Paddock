@@ -109,12 +109,35 @@ type stickies struct {
 func newStickies() *stickies { return &stickies{m: map[string]stick{}} }
 
 // sessionFrom reads the conversation's id from the agent's headers.
+// Paddock's own session id comes apart from it (x-paddock-session, or the
+// /s/<id>/ path prefix): it names the session in the routing log, and
+// stickiness stays keyed by the agent's id.
 func sessionFrom(r *http.Request, in *inbound) {
 	for _, h := range sessionHeaders {
 		if v := r.Header.Get(h); v != "" && in.session == "" {
 			in.session = v
 		}
 	}
+	in.paddock = r.Header.Get("x-paddock-session")
+	if in.paddock == "" {
+		in.paddock = pathSession(r.Context())
+	}
+}
+
+// logSession is the session a route entry names: Paddock's when known.
+func (in *inbound) logSession() string {
+	if in.paddock != "" {
+		return in.paddock
+	}
+	return in.session
+}
+
+// agentSession is the agent's own id when the entry names Paddock's.
+func (in *inbound) agentSession() string {
+	if in.paddock != "" && in.session != in.paddock {
+		return in.session
+	}
+	return ""
 }
 
 // stickKey names the conversation: the model asked for and the agent's
