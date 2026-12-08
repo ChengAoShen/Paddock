@@ -849,7 +849,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 					pill(c, stateWord(gr.Status), tone, tSm)
 				}
 			})
-			parts := []string{nui.T("{0} agents", len(gr.Agents)), money(gr.Cost)}
+			parts := []string{nui.AgentsText(len(gr.Agents)), money(gr.Cost)}
 			if t := nui.AgoText(recent); t != "" {
 				parts = append(parts, t)
 			}
@@ -917,7 +917,7 @@ func (g *gview) strip(n *Node) {
 		nui.Icon(c, "chevron.right", fs*.9).TextColor(k.Text3)
 		nui.Icon(c, regionIcon(), fs*1.05).TextColor(k.Text3)
 		ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
-		ui.Text(c, nui.T("{0} agents", len(gr.Agents))).FontSize(fs).TextColor(k.Text3).SingleLine().Shrink(0)
+		ui.Text(c, nui.AgentsText(len(gr.Agents))).FontSize(fs).TextColor(k.Text3).SingleLine().Shrink(0)
 		g.counts(gr, fs*.92)
 		ui.Box(c).Grow(1)
 		if gr.Cost > 0 {
@@ -1044,7 +1044,7 @@ func (g *gview) regionHead(gr *Group) {
 				g.machineInfo(g.machines.of(gr.Agents[0]), fs*.85)
 			}
 			if g.lod != LodFar {
-				ui.Text(c, nui.T("{0} agents", len(gr.Agents))).FontSize(fs * .85).TextColor(k.Text3).SingleLine().Shrink(0)
+				ui.Text(c, nui.AgentsText(len(gr.Agents))).FontSize(fs * .85).TextColor(k.Text3).SingleLine().Shrink(0)
 			}
 			if g.lod >= LodNormal {
 				g.counts(gr, fs*.85)

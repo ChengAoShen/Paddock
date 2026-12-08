@@ -265,7 +265,7 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 					ui.Row(c).Width(tlHead).Height(tlRuler).Shrink(0).Padding(0, 16).Sticky().Left(0).ZIndex(5).Background(headBG).
 						BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Children(func() {
-						ui.Text(c, nui.T("{0} agents", len(agents))).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+						ui.Text(c, nui.AgentsText(len(agents))).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 					})
 					ui.Box(c).Width(total).Height(tlRuler).Shrink(0).Children(func() {
 						for _, tk := range ticks {

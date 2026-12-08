@@ -761,9 +761,4 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 }
 
 // agentsText counts agents: "1 agent", "3 agents".
-func agentsText(n int) string {
-	if n == 1 {
-		return nui.T("{0} agent", n)
-	}
-	return nui.T("{0} agents", n)
-}
+func agentsText(n int) string { return nui.AgentsText(n) }

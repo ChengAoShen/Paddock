@@ -486,3 +486,11 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 	}
 	return b
 }
+
+// AgentsText counts agents: "1 agent", "3 agents".
+func AgentsText(n int) string {
+	if n == 1 {
+		return T("{0} agent", n)
+	}
+	return T("{0} agents", n)
+}

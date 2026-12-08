@@ -360,7 +360,11 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 	note += ":\n" + strings.Join(lines, "\n")
 	h.addPrefix(id, note)
 	h.teamEvent(src.Team, "rewind", map[string]any{"session": id, "head": head, "restored": out.Restored})
-	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": fmt.Sprintf("rewound to %s", firstNonEmpty(head, "the start"))})
+	what := "Rewound to the start"
+	if len(lines) > 0 {
+		what = "Rewound to before: " + firstLine(undone[0].Text(), 80)
+	}
+	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": what})
 	return out, nil
 }
 

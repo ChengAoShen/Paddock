@@ -31,7 +31,9 @@ func init() {
 // by session id), so a draft and the folds opened survive going elsewhere
 // and coming back, as the web keeps them in the page.
 type state struct {
-	id   string
+	id string
+	// dir is the session's directory: paths under it show without it.
+	dir  string
 	list ui.ListState
 	md   markdown.Options
 	// mdSoft is thoughts' and plans' Markdown.
@@ -148,6 +150,7 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	det := d.Value
 	st := stateOf(id)
+	st.dir = det.Agent.Dir
 	p.App.SessionShown(id)
 	p.SetTitle(nui.RoleName(det.Agent))
 	if p.SystemBar {

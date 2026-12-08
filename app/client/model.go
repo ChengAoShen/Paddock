@@ -521,7 +521,13 @@ type Item struct {
 	Files  []string     `json:"files,omitempty"`  // names of the files a user message attached
 	// Steered: a user message sent while the agent worked and read by the
 	// turn that was running.
-	Steered     bool         `json:"steered,omitempty"`
+	Steered bool `json:"steered,omitempty"`
+	// Detail is more about a line, for its tooltip (what a checkpoint
+	// was taken before).
+	Detail string `json:"detail,omitempty"`
+	// Quiet: a line that needs no attention (a permission a rule or the
+	// mode answered by itself); the page shows it faint.
+	Quiet       bool         `json:"quiet,omitempty"`
 	Tool        *ToolCall    `json:"tool,omitempty"`
 	Sub         *SubAgentRef `json:"sub,omitempty"`
 	Deliverable string       `json:"deliverable,omitempty"` // its id

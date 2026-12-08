@@ -181,6 +181,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			}
 			if r.Auto {
 				verdict += zh(" (auto)")
+				it.Quiet = r.Outcome != "cancelled"
 			}
 			it.Text = strings.TrimSpace(it.Text + " · " + verdict)
 		}
@@ -198,7 +199,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		var cp AgentdCheckpoint
 		_ = json.Unmarshal(e.Data, &cp)
 		if cp.Commit != "" {
-			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf(zh("Checkpoint %d · %s"), cp.N, checkpointText(cp.Message))})
+			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: fmt.Sprintf(zh("Checkpoint %d"), cp.N), Detail: checkpointText(cp.Message)})
 		} else {
 			var r struct {
 				Restored int `json:"restored"`

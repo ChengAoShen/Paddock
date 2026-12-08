@@ -471,6 +471,11 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				}
 			}
 		}
+		if it.Quiet {
+			// Answered by a rule or the mode: a faint line, not a card.
+			quietLine(c, "checkmark.shield", it.Text, "")
+			return
+		}
 		nui.Card(c).Padding(10, 12).BorderColor(k.Orange.Alpha(.55)).Children(func() {
 			ui.Row(c).Gap(8).Children(func() {
 				nui.Icon(c, "checkmark.shield", 14).TextColor(k.Text2)
@@ -479,7 +484,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			})
 		})
 	case "checkpoint":
-		notice(c, k.AccentInk, k.AccentSoft, "restore", it.Text+" · "+nui.Clock(it.Time))
+		quietLine(c, "restore", it.Text+" · "+nui.Clock(it.Time), it.Detail)
 	case "error":
 		ui.Text(c, it.Text).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).
 			Border(1, k.Red.Alpha(.4))
@@ -555,6 +560,22 @@ func noteLine(c *ui.Context, it *client.Item) {
 }
 
 // notice is a short line in a pill, centered (.notice-item).
+// quietLine is a line of the record that asks for nothing: a checkpoint,
+// a permission answered by itself. Faint, centred, with more in its tip.
+func quietLine(c *ui.Context, icon, text, tip string) {
+	k := nui.Tok(c)
+	ui.Row(c).Justify(ui.Center).Children(func() {
+		row := ui.Row(c).Gap(5).Padding(1, 10).Shrink(1).MinWidth(0)
+		if tip != "" {
+			row.Tooltip(tip)
+		}
+		row.Children(func() {
+			nui.Icon(c, icon, 11).TextColor(k.Text3)
+			ui.Text(c, text).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
+		})
+	})
+}
+
 func notice(c *ui.Context, fg, bg ui.Color, icon, text string) {
 	ui.Row(c).Justify(ui.Center).Children(func() {
 		ui.Row(c).Gap(4).Padding(4, 10).Radius(999).Background(bg).Shrink(1).MinWidth(0).Children(func() {
@@ -702,8 +723,10 @@ func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 		h.Children(func() {
 			nui.Icon(c, iconOr(toolIcon, tc.Kind, "wrench"), 15).TextColor(k.Text3)
 			ui.Text(c, tc.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Shrink(1)
-			if len(tc.Locations) > 0 {
-				ui.Text(c, tc.Locations[0]).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().TruncateMiddle().
+			// Where: from the session's directory, and not when the title
+			// has said it.
+			if loc := relPath(st.dir, tc.Locations); loc != "" && !strings.HasSuffix(tc.Title, loc) {
+				ui.Text(c, loc).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().TruncateMiddle().
 					Shrink(2).MaxWidth(260).Tooltip(tc.Locations[0])
 			}
 			ui.Spacer(c)
@@ -1067,4 +1090,19 @@ func openLink(p *nui.Page, svc ui.Services, url string) {
 	if ui.SafeToOpen(url) {
 		svc.OpenURL(url)
 	}
+}
+
+// relPath is the first of a tool's paths as the person names it: from the
+// session's directory when it is under it.
+func relPath(dir string, locs []string) string {
+	if len(locs) == 0 {
+		return ""
+	}
+	p := locs[0]
+	if dir != "" {
+		if rest, ok := strings.CutPrefix(p, strings.TrimRight(dir, "/")+"/"); ok {
+			return rest
+		}
+	}
+	return p
 }
