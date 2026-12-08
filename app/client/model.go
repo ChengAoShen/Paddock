@@ -149,6 +149,10 @@ type Agent struct {
 	Effort      string `json:"effort,omitempty"`
 	Driver      string `json:"driver,omitempty"` // "native": Paddock's built-in driver for Program, else its ACP adapter
 	Direct      bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
+	// Only: through the gateway, but on that vendor's own accounts alone
+	// ("claude", "codex"): the agent's own sign-ins, switching between
+	// them. Neither Direct nor Only: the quota pool.
+	Only string `json:"only,omitempty"`
 	// Mode is the permission mode: ask (every step), edits (edits allowed),
 	// plan (read only) or bypass; ModeUntil ends a time-boxed bypass.
 	Mode      string    `json:"mode,omitempty"`

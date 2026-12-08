@@ -44,21 +44,24 @@ type AgentdAgent struct {
 
 // AgentdMeta is a session's description.
 type AgentdMeta struct {
-	ID          string `json:"id"`
-	Agent       string `json:"agent"`
-	AgentName   string `json:"agent_name,omitempty"`
-	Icon        string `json:"icon,omitempty"`
-	Dir         string `json:"dir"`
-	Repo        string `json:"repo,omitempty"`
-	Worktree    string `json:"worktree,omitempty"`
-	Branch      string `json:"branch,omitempty"`
-	RepoBranch  string `json:"repo_branch,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Mode        string `json:"mode,omitempty"`
-	Effort      string `json:"effort,omitempty"`
-	Driver      string `json:"driver,omitempty"` // "native": Paddock's built-in driver
-	Direct      bool   `json:"direct,omitempty"`
+	ID         string `json:"id"`
+	Agent      string `json:"agent"`
+	AgentName  string `json:"agent_name,omitempty"`
+	Icon       string `json:"icon,omitempty"`
+	Dir        string `json:"dir"`
+	Repo       string `json:"repo,omitempty"`
+	Worktree   string `json:"worktree,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	RepoBranch string `json:"repo_branch,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Effort     string `json:"effort,omitempty"`
+	Driver     string `json:"driver,omitempty"` // "native": Paddock's built-in driver
+	// Gateway: the session goes through Paddock's gateway (agentd sends
+	// no "direct": a session without it is direct); Only holds it there to
+	// one vendor's own accounts ("claude", "codex").
 	Gateway     bool   `json:"gateway,omitempty"`
+	Only        string `json:"only,omitempty"`
 	AutoApprove bool   `json:"auto_approve,omitempty"`
 	// Node runs the session (empty: the Hub); Offline while it is
 	// disconnected. Node sessions' ids are "<node>_<id>".

@@ -153,9 +153,18 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a))
+		if a.Role != client.RoleSubagent {
+			ui.Text(c, nui.RouteLabel(a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0).Tooltip(routeTip(d))
+		}
 		contextUse(c, p, a)
 		compactButton(c, p, d, w)
 	})
+}
+
+// routeTip is how the session reaches its models, what that means for its
+// usage, and whose sign-in it began on when that is known.
+func routeTip(d *client.SessionDetail) string {
+	return nui.RouteTip(d.Agent)
 }
 
 // usageTip is the agent's usage in full: input (and how much of it the

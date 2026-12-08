@@ -196,7 +196,7 @@ func fakeHub(t *testing.T) (*httptest.Server, *[]string) {
 		fmt.Fprint(w, `[{"id":"codex","name":"Codex","icon":"codex","command":"codex-acp","installed":true},{"id":"qwen","name":"Qwen Code","icon":"qwen","command":"qwen","installed":false}]`)
 	})
 	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `[{"id":"s1","agent":"codex","agent_name":"Codex","icon":"codex","dir":"/src/paddock","repo":"/src/paddock","branch":"paddock/s1","status":"waiting","turns":1,"created":"2026-12-06T10:00:00Z","updated":"2026-12-06T10:05:00Z"}]`)
+		fmt.Fprint(w, `[{"id":"s1","agent":"codex","agent_name":"Codex","icon":"codex","dir":"/src/paddock","repo":"/src/paddock","branch":"paddock/s1","gateway":true,"only":"codex","status":"waiting","turns":1,"created":"2026-12-06T10:00:00Z","updated":"2026-12-06T10:05:00Z"}]`)
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/usage", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"session":"s1","used":27733,"size":1000000,"cost":{"amount":0.0657,"currency":"USD"},"input_tokens":110726,"output_tokens":121,"cached_tokens":97020}`)
@@ -255,6 +255,11 @@ func TestLive(t *testing.T) {
 	}
 	if len(w.Tasks) != 1 || w.Agents[0].Status != StatusWaiting || w.Agents[0].Icon != "codex" {
 		t.Fatalf("tasks %+v agents %+v", w.Tasks, w.Agents)
+	}
+	// agentd says "gateway" (and "only"), never "direct": a session
+	// through the gateway on Codex's accounts is not direct.
+	if a := w.Agents[0]; a.Direct || a.Only != "codex" {
+		t.Fatalf("route %+v", a)
 	}
 	if len(w.Approvals) != 1 || w.Approvals[0].Command != "npm test" || len(w.Approvals[0].Options) != 2 {
 		t.Fatalf("approvals %+v", w.Approvals)

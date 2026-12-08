@@ -117,8 +117,9 @@ func stateWord(s string) string {
 	return s
 }
 
-// modelLine is a card's model row: the model, "direct", and the machine
-// when it isn't the Hub (unless noDevice).
+// modelLine is a card's model row: the model, how the session reaches it
+// (the quota pool, its vendor's accounts, direct), and the machine when it
+// isn't the Hub (unless noDevice).
 func modelLine(a *client.Agent, w *client.Workspace, noDevice bool) string {
 	var parts []string
 	if a.Model != "" {
@@ -126,8 +127,8 @@ func modelLine(a *client.Agent, w *client.Workspace, noDevice bool) string {
 	} else {
 		parts = append(parts, nui.T("agent's own model"))
 	}
-	if a.Direct || w.Defaults[a.Program].Direct {
-		parts = append(parts, nui.T("direct"))
+	if a.Role != client.RoleSubagent {
+		parts = append(parts, nui.RouteLabel(*a))
 	}
 	if !noDevice && a.Device != "" && a.Device != w.Hub.Name {
 		parts = append(parts, a.Device)
