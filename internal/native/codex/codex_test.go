@@ -399,6 +399,39 @@ func TestLoadResumesThread(t *testing.T) {
 	}
 }
 
+// Codex's approval of an MCP tool call (an elicitation it marks
+// mcp_tool_call) is a permission request for that tool call, as the Codex
+// adapter asks it: the server, the tool and its arguments, and
+// _meta.is_mcp_tool_call, so Paddock tells its own tools from any other
+// call; the answer goes back as Codex takes it.
+func TestMCPToolApproval(t *testing.T) {
+	for _, c := range []struct{ answer, want string }{
+		{optAllow, `tool approval=accept meta=null`},
+		{optAlways, `tool approval=accept meta={"persist":"session"}`},
+		{optReject, `tool approval=cancel meta=null`},
+		{"", `tool approval=cancel meta=null`},
+	} {
+		setup(t)
+		cl := newClient(t)
+		sid := cl.newSession(nil)
+		cl.answer = c.answer
+		if _, err := cl.prompt(sid, "mcp"); err != nil {
+			t.Fatal(err)
+		}
+		if got := messages(cl.take()); !strings.Contains(got, c.want+" err=<nil>") {
+			t.Errorf("%q: %q, want %q", c.answer, got, c.want)
+		}
+		if len(cl.perms) != 1 {
+			t.Fatalf("permission requests: %d", len(cl.perms))
+		}
+		tc := cl.perms[0].ToolCall
+		if tc.ToolCallID != "mcp1" || tc.Kind != "other" || tc.Title != "paddock: list_teammates" ||
+			string(tc.RawInput) != `{"arguments":{"all":true},"server":"paddock","tool":"list_teammates"}` || string(tc.Meta) != `{"is_mcp_tool_call":true}` {
+			t.Errorf("tool call %+v raw %s meta %s", tc, tc.RawInput, tc.Meta)
+		}
+	}
+}
+
 // A thread resumes on the session's model (a pool model Codex lists, as
 // itself), not Codex's default, and its turns go on with it.
 func TestLoadKeepsModel(t *testing.T) {

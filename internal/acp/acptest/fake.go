@@ -85,7 +85,7 @@ type agent struct {
 	setLog  []string                  // "id=value" of every set_config_option
 	newReq  map[string]string         // session -> its session/new (or load) params
 	launch  map[string]string         // session -> the model it was launched on
-	used   map[string][2]int64       // session -> the context use last reported (used, size)
+	used    map[string][2]int64       // session -> the context use last reported (used, size)
 }
 
 // OptionsEnv, when set, lists the config options the fake agent reports

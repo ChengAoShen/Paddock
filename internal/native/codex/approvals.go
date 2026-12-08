@@ -157,8 +157,12 @@ func (s *session) mcpElicit(ctx context.Context, params json.RawMessage) any {
 		RequestedSchema json.RawMessage `json:"requestedSchema"`
 		URL             string          `json:"url"`
 		ElicitationID   string          `json:"elicitationId"`
+		Meta            json.RawMessage `json:"_meta"`
 	}
 	_ = json.Unmarshal(params, &p)
+	if approval, persist := mcpApproval(p.Meta); approval {
+		return s.mcpToolApproval(ctx, p.ServerName, p.Message, persist)
+	}
 	decline := map[string]any{"action": "decline", "content": nil, "_meta": nil}
 	if (p.Mode != "form" && p.Mode != "url") || !s.agent.elicitation() {
 		return decline
@@ -178,6 +182,89 @@ func (s *session) mcpElicit(ctx context.Context, params json.RawMessage) any {
 		out["content"] = res.Content
 	}
 	return out
+}
+
+// mcpApproval reads an elicitation's _meta: Codex asks whether to run an
+// MCP tool as an elicitation whose _meta.codex_approval_kind is
+// "mcp_tool_call", and says in _meta.persist whether "allow for the
+// session" may be answered.
+func mcpApproval(raw json.RawMessage) (approval, session bool) {
+	var m struct {
+		Kind    string `json:"codex_approval_kind"`
+		Persist any    `json:"persist"`
+	}
+	if json.Unmarshal(raw, &m) != nil || m.Kind != "mcp_tool_call" {
+		return false, false
+	}
+	switch v := m.Persist.(type) {
+	case string:
+		session = v == "session"
+	case []any:
+		for _, x := range v {
+			session = session || x == "session"
+		}
+	}
+	return true, session
+}
+
+// mcpToolApproval asks the client whether an MCP tool runs, as a
+// permission request for the tool call Codex started (its server, tool
+// and arguments, _meta.is_mcp_tool_call), as the Codex adapter asks it: so
+// that Paddock tells an MCP tool's call from a command, and its own
+// `paddock` tools from any other server's.
+func (s *session) mcpToolApproval(ctx context.Context, server, message string, persist bool) any {
+	s.mu.Lock()
+	it, ok := s.mcpCalls[server]
+	s.mu.Unlock()
+	tc := acp.ToolCall{ToolCallID: it.ID, Kind: "other", Title: server + ": " + it.Tool}
+	if !ok || it.ID == "" {
+		tc = acp.ToolCall{ToolCallID: "mcp-approval-" + server, Kind: "other", Title: message}
+	}
+	args := it.Arguments
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	tc.RawInput = rawJSON(map[string]any{"server": server, "tool": it.Tool, "arguments": args})
+	tc.Meta = rawJSON(map[string]any{"is_mcp_tool_call": true})
+	tc.Status = acp.ToolPending
+	opts := []acp.PermissionOption{{OptionID: optAllow, Name: "Allow", Kind: acp.AllowOnce}}
+	if persist {
+		opts = append(opts, acp.PermissionOption{OptionID: optAlways, Name: "Allow for this session", Kind: acp.AllowAlways})
+	}
+	opts = append(opts, acp.PermissionOption{OptionID: optReject, Name: "Cancel", Kind: acp.RejectOnce})
+	if t := s.current(""); t != nil {
+		var stop context.CancelFunc
+		ctx, stop = mergeCtx(ctx, t.ctx)
+		defer stop()
+	}
+	var res acp.RequestPermissionResponse
+	err := s.agent.conn.Call(ctx, "session/request_permission", acp.RequestPermissionRequest{SessionID: s.id, ToolCall: tc, Options: opts}, &res)
+	switch {
+	case err != nil || res.Outcome.Outcome != "selected":
+	case res.Outcome.OptionID == optAllow:
+		return map[string]any{"action": "accept", "content": nil, "_meta": nil}
+	case res.Outcome.OptionID == optAlways && persist:
+		return map[string]any{"action": "accept", "content": nil, "_meta": map[string]any{"persist": "session"}}
+	}
+	return map[string]any{"action": "cancel", "content": nil, "_meta": nil}
+}
+
+// noteMCP keeps the MCP tool call each server is running, which Codex's
+// approval of it (an elicitation naming the server alone) belongs to.
+func (s *session) noteMCP(method string, it threadItem) {
+	if it.Type != "mcpToolCall" || it.Server == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mcpCalls == nil {
+		s.mcpCalls = map[string]threadItem{}
+	}
+	if method == "item/started" {
+		s.mcpCalls[it.Server] = it
+	} else if s.mcpCalls[it.Server].ID == it.ID {
+		delete(s.mcpCalls, it.Server)
+	}
 }
 
 // userInput asks the user the request_user_input tool's questions as one

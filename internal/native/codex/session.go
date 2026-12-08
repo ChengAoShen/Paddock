@@ -57,6 +57,7 @@ type session struct {
 	// background (tasks.go); the skills, the goal as Codex last told it and
 	// the review running (commands.go).
 	execs        map[string]threadItem
+	mcpCalls     map[string]threadItem // the MCP tool call running, by server (approvals.go)
 	terms        map[string]*bgTerm
 	skills       []skill
 	goal         *acp.Goal
@@ -397,6 +398,7 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		}
 	case "item/started":
 		s.noteExec(method, p.Item)
+		s.noteMCP(method, p.Item)
 		if p.Item.Type == "enteredReviewMode" {
 			s.reviewItem(p.Item, false)
 		} else if p.Item.Type == "contextCompaction" {
@@ -408,6 +410,7 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		}
 	case "item/completed":
 		s.noteExec(method, p.Item)
+		s.noteMCP(method, p.Item)
 		switch p.Item.Type {
 		case "enteredReviewMode":
 		case "exitedReviewMode":

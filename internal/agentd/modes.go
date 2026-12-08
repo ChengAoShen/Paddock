@@ -341,6 +341,9 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		return nil
 	}
 	pm := meta.PermissionMode
+	if tool, ok := paddockTool(a); ok && !asksPerson[tool] && (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModePlan && busReads[tool]) {
+		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
+	}
 	switch {
 	case pm == ModePlan && !a.ReadOnly && !hasNativePlan(agent, avail):
 		return auto(acp.RejectOnce, "plan", "the session is in read-only planning mode", "")
@@ -368,6 +371,53 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		}
 	}
 	return nil
+}
+
+// ByPaddock is a Resolution's By when Paddock let one of its own `paddock`
+// tools run: the tools check what an agent may do themselves.
+const ByPaddock = "paddock"
+
+// asksPerson are the `paddock` tools whose call itself asks the person
+// something (request_mode puts a mode request to them; propose_rule a
+// rule card they confirm): their calls are answered as any other call.
+var asksPerson = map[string]bool{"request_mode": true, "propose_rule": true}
+
+// busReads are the `paddock` tools that change nothing (reading the team,
+// the inbox, the Hub), which go ahead in plan mode too. delegate,
+// send_message, report, present and the rest are refused there as any
+// other change is (or asked, for an agent with a plan mode of its own).
+var busReads = map[string]bool{"list_teammates": true, "read_inbox": true, "wait_for_message": true,
+	"overview": true, "list_approvals": true, "read_messages": true, "session_summary": true}
+
+// paddockTool says whether a permission request is a call of one of
+// Paddock's own `paddock` MCP tools, and which. Claude Code (its adapter
+// and Paddock's driver) names the tool mcp__paddock__<tool> in
+// _meta.claudeCode.toolName; Codex (its adapter and Paddock's driver)
+// asks for an MCP call with _meta.is_mcp_tool_call, the server and tool
+// in its input and no command (codexPaddockCall). A title alone is never
+// taken for it; another agent's MCP calls are asked about as before.
+func paddockTool(a *Approval) (string, bool) {
+	if rest, ok := strings.CutPrefix(metaToolName(a.ToolCall.Meta), "mcp__paddock__"); ok && rest != "" {
+		return rest, true
+	}
+	if !codexPaddockCall(a) {
+		return "", false
+	}
+	var in struct {
+		Server string `json:"server"`
+		Tool   string `json:"tool"`
+	}
+	_ = json.Unmarshal(a.ToolCall.RawInput, &in)
+	_, titled, _ := strings.Cut(a.Title, ": ")
+	switch {
+	case in.Server != "" && !strings.EqualFold(in.Server, "paddock"):
+		return "", false
+	case in.Tool != "":
+		return in.Tool, true
+	case titled != "":
+		return strings.TrimSpace(titled), true
+	}
+	return "", false
 }
 
 // decideSide answers every request of a side thread (Meta.SideOf): no one

@@ -255,3 +255,22 @@ func TestFoldMessagesByID(t *testing.T) {
 		t.Fatalf("unnamed chunks: %+v", f2.c.items)
 	}
 }
+
+// A call of Paddock's own tool that Paddock let run shows as the call
+// alone: no line says it was allowed. Any other automatic answer keeps
+// its quiet line.
+func TestFoldPaddockToolAnswerHidden(t *testing.T) {
+	f := newFolder()
+	f.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "paddock: list_teammates", "kind": "other", "status": "pending"})
+	f.event("permission", map[string]any{"id": "p1", "tool_call": map[string]any{"toolCallId": "c1", "title": "paddock: list_teammates"}})
+	f.event("resolved", map[string]any{"id": "p1", "outcome": "selected", "kind": "allow_once", "auto": true, "by": "paddock"})
+	f.event("permission", map[string]any{"id": "p2", "tool_call": map[string]any{"toolCallId": "c2", "title": "Read a.go"}})
+	f.event("resolved", map[string]any{"id": "p2", "outcome": "selected", "kind": "allow_once", "auto": true, "by": "read_only"})
+	var kinds []string
+	for _, it := range f.c.window() {
+		kinds = append(kinds, it.Kind+":"+it.Text)
+	}
+	if len(kinds) != 2 || kinds[0] != "tool:" || kinds[1] != "permission:Read a.go · allow once (auto)" {
+		t.Fatalf("items %q", kinds)
+	}
+}

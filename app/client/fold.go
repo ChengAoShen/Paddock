@@ -132,8 +132,18 @@ func (c *conversation) window() []Item {
 	if c.dropped > 0 && len(c.items) > 0 {
 		out = append(out, olderNotice(c.dropped, c.items[0]))
 	}
-	return append(out, c.items...)
+	for _, it := range c.items {
+		if it.Kind != hiddenItem {
+			out = append(out, it)
+		}
+	}
+	return out
 }
+
+// hiddenItem is the kind of an item kept for its place (the indexes into
+// the items) but never shown: a permission Paddock granted for one of its
+// own tools, whose call shows as itself.
+const hiddenItem = "hidden"
 
 // apply folds one event in.
 func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) string) {
@@ -190,6 +200,10 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		if i, ok := c.perms[r.ID]; ok {
 			it := &c.items[i]
 			it.Approval = ""
+			if r.Auto && r.By == "paddock" && r.Outcome == "selected" { // Paddock's own tool: its call says enough
+				it.Kind = hiddenItem
+				break
+			}
 			verdict := zh(strings.ReplaceAll(r.Kind, "_", " "))
 			if r.Outcome == "cancelled" {
 				verdict = zh("cancelled")

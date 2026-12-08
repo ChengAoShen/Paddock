@@ -328,6 +328,26 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		f.notify("thread/tokenUsage/updated", map[string]any{"turnId": turn, "tokenUsage": map[string]any{"last": usage, "total": total, "modelContextWindow": 200000}})
 		f.say(turn, "m2", "decision="+cmd+","+edit)
 		f.done(turn, "completed", "")
+	case "mcp":
+		// An MCP tool call that Codex asks to run (an elicitation of its
+		// own kind), then an elicitation of the server's own.
+		item := map[string]any{"type": "mcpToolCall", "id": "mcp1", "server": "paddock", "tool": "list_teammates", "arguments": map[string]any{"all": true}, "status": "inProgress"}
+		f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": item})
+		var res struct {
+			Action string `json:"action"`
+			Meta   any    `json:"_meta"`
+		}
+		f.mu.Lock()
+		th := f.thread
+		f.mu.Unlock()
+		err := f.conn.Call(context.Background(), "mcpServer/elicitation/request", map[string]any{"threadId": th, "turnId": turn, "serverName": "paddock",
+			"mode": "form", "message": `Allow the paddock MCP server to run tool "list_teammates"?`, "requestedSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+			"_meta": map[string]any{"codex_approval_kind": "mcp_tool_call", "persist": []any{"session", "always"}}}, &res)
+		meta, _ := json.Marshal(res.Meta)
+		f.say(turn, "m1", fmt.Sprintf("tool approval=%s meta=%s err=%v", res.Action, meta, err))
+		item["status"] = "completed"
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": item})
+		f.done(turn, "completed", "")
 	case "spawn":
 		// A sub-agent: spawned (the call ends at once), working in a thread
 		// of its own, and ended as a wait call tells.

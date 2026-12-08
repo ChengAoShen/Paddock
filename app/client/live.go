@@ -814,7 +814,7 @@ read:
 	}
 	var out []Item
 	for _, it := range c.items {
-		if n := itemSeq(it.ID); n >= 0 && n < end {
+		if n := itemSeq(it.ID); n >= 0 && n < end && it.Kind != hiddenItem {
 			out = append(out, it)
 		}
 	}
