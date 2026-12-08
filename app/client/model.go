@@ -94,6 +94,9 @@ type HubInfo struct {
 	// Perm is what this device may do on the Hub: view | approve | full.
 	// The pages hide what it may not.
 	Perm string `json:"perm"`
+	// OldRouting: a Hub this machine joined whose gateway has no routing
+	// routes (it is from before them): the routing page only shows.
+	OldRouting bool `json:"old_routing,omitempty"`
 }
 
 // Project is a repository.
@@ -379,7 +382,10 @@ type TeamMessage struct {
 
 // Account is one subscription or key in the pool.
 type Account struct {
-	ID        string `json:"id"`
+	ID string `json:"id"`
+	// Mask is an API-key account's masked key ("sk-…1234"), which its
+	// Label no longer is: the name is the provider's (NameAccounts).
+	Mask      string `json:"mask,omitempty"`
 	Provider  string `json:"provider"`
 	Kind      string `json:"kind,omitempty"`      // the provider's kind (claude, codex…)
 	Strategy  string `json:"strategy,omitempty"`  // how its provider's accounts take turns
@@ -499,6 +505,9 @@ type RouteEntry struct {
 	// Decision says in plain words why a request through an automatic
 	// group went where it went.
 	Decision string `json:"decision,omitempty"`
+	// Mask is the masked key of an API-key account that Account names by
+	// its provider.
+	Mask string `json:"mask,omitempty"`
 	// Session is the Paddock session that asked; Provider, Upstream and
 	// AccountID where it went (Account is the label shown).
 	Session   string  `json:"session,omitempty"`

@@ -55,7 +55,7 @@ func view(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	root.Children(func() {
 		more := func() {
-			if w != nil {
+			if w != nil && canEdit(w) {
 				moreMenu(c, p, w, &st.im)
 			}
 		}
@@ -71,7 +71,16 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
-		importDialog(c, p, w, &st.im)
+		edit := canEdit(w)
+		switch {
+		case w.Hub.OldRouting:
+			ui.Text(c, nui.T("Update Paddock on {0} to manage routing from here", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3).Margin(0, 0, 12, 0)
+		case !edit:
+			ui.Text(c, nui.T("Changing routing needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3).Margin(0, 0, 12, 0)
+		}
+		if edit {
+			importDialog(c, p, w, &st.im)
+		}
 		if len(w.Accounts) == 0 {
 			nui.Card(c).Padding(14, 16).Margin(0, 0, 22, 0).Children(func() {
 				ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -84,9 +93,11 @@ func view(c *ui.Context, p *nui.Page) {
 		} else {
 			flowView(c, p, w, &st.flow)
 		}
-		groupsSection(c, p, w, st)
-		trySection(c, p, w, &st.try)
-		failoverCard(c, p, w)
+		groupsSection(c, p, w, st, edit)
+		if !w.Hub.OldRouting {
+			trySection(c, p, w, &st.try)
+		}
+		failoverCard(c, p, w, edit)
 		// The log.
 		nui.SectLabel(c, nui.T("Recent requests")).Margin(4, 0, 8, 0)
 		if len(w.RouteLog) == 0 {
@@ -99,8 +110,14 @@ func view(c *ui.Context, p *nui.Page) {
 	})
 }
 
+// canEdit: this machine is the Hub, or a device with full permission on
+// one that has the routing routes. Otherwise the page only shows.
+func canEdit(w *client.Workspace) bool {
+	return (w.Hub.Perm == "" || w.Hub.Perm == "full") && !w.Hub.OldRouting
+}
+
 // failoverCard is when the gateway switches accounts.
-func failoverCard(c *ui.Context, p *nui.Page, w *client.Workspace) {
+func failoverCard(c *ui.Context, p *nui.Page, w *client.Workspace, edit bool) {
 	k := nui.Tok(c)
 	nui.Card(c).Padding(14, 16).Margin(0, 0, 22, 0).Children(func() {
 		ui.Row(c).Wrap().Gap(16).Children(func() {
@@ -114,6 +131,10 @@ func failoverCard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				mode = "on"
 			}
 			ui.Row(c).AlignSelf(ui.Center).Children(func() {
+				if !edit {
+					ui.Text(c, nui.T(failoverName[mode])).FontSize(nui.FSSm).TextColor(k.Text2)
+					return
+				}
 				if nui.Seg(c, &mode, nui.Opts("on", nui.T("On"), "quota", nui.T("Only when out of quota"), "off", nui.T("Off"))).Changed() {
 					m := mode
 					p.App.Do(func(ctx context.Context, s client.Source) error {
@@ -186,7 +207,7 @@ func routeLog(c *ui.Context, log []client.RouteEntry) {
 						})
 					})
 					row(2, func() {
-						ui.Row(c).Gap(4).MinWidth(0).Children(func() {
+						ui.Row(c).Gap(4).MinWidth(0).Tooltip(r.Mask).Children(func() {
 							nui.Logo(c, r.Icon, r.Account, 14)
 							ui.Text(c, r.Account).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 						})

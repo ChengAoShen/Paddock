@@ -302,6 +302,9 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 	}()
 	wg.Wait()
+	// A joined machine whose Hub answers but has no flow route is from
+	// before the routing routes (or its policy refuses them).
+	w.Hub.OldRouting = l.link != nil && gerr == nil && w.Flow == nil
 	if w.RouteLog == nil {
 		w.RouteLog = []RouteEntry{}
 	}
@@ -309,6 +312,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if gerr == nil {
 		w.Hub.Gateway = true
 		w.Accounts = gs.Accounts()
+		NameAccounts(w)
 		w.Groups = gs.Groups
 		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY
 		w.Failover = gs.Failover

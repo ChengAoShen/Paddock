@@ -90,11 +90,11 @@ func editorFor(g client.Group, mode string) *editor {
 }
 
 // groupsSection is the groups' heading, the editor and the cards.
-func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
+func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, edit bool) {
 	k := nui.Tok(c)
 	ui.Row(c).Margin(4, 0, 8, 0).Gap(8).Children(func() {
 		nui.SectLabel(c, nui.T("Groups")).Grow(1)
-		if st.ed == nil && nui.Btn(c, nui.T("New group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
+		if edit && st.ed == nil && nui.Btn(c, nui.T("New group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 			st.ed = newEditor()
 		}
 	})
@@ -107,14 +107,16 @@ func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	if len(w.Groups) == 0 {
 		if st.ed == nil {
 			nui.Empty(c, nui.T("No groups"), func() {
-				ui.Text(c, nui.T("Make one with New group above")).TextAlign(ui.Center)
+				if edit {
+					ui.Text(c, nui.T("Make one with New group above")).TextAlign(ui.Center)
+				}
 			})
 		}
 		return
 	}
 	nui.CardGrid(c, 300, 0, 12).Margin(0, 0, 22, 0).Children(func() {
 		for _, g := range w.Groups {
-			groupCard(c.Key(g.ID), p, w, st, g)
+			groupCard(c.Key(g.ID), p, w, st, g, edit)
 		}
 	})
 }
@@ -130,7 +132,7 @@ func shortRef(ref string) string {
 	return ref
 }
 
-func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g client.Group) {
+func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g client.Group, edit bool) {
 	k := nui.Tok(c)
 	editing := st.ed != nil && st.ed.id == g.ID && st.ed.mode != "new"
 	nui.Card(c).Padding(14, 16).MinWidth(0).Gap(8).Children(func() {
@@ -164,6 +166,9 @@ func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g cli
 		groupBody(c, g)
 		if st.del == g.ID {
 			deleteConfirm(c, p, w, st, g)
+			return
+		}
+		if !edit {
 			return
 		}
 		ui.Row(c).Gap(6).Wrap().Margin(4, 0, 0, 0).Children(func() {

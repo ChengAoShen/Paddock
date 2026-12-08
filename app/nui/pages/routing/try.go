@@ -63,9 +63,9 @@ func trySection(c *ui.Context, p *nui.Page, w *client.Workspace, ts *tryState) {
 			ui.Text(c, nui.T(r.Nothing)).FontSize(nui.FSSm).TextColor(k.RedFG)
 		default:
 			if r.Decision != "" {
-				ui.Text(c, r.Decision).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text)
+				ui.Text(c, w.Unmask(r.Decision)).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text)
 			} else if len(r.Seats) > 0 {
-				ui.Text(c, nui.T("{0} on {1}, first by {2}", r.Seats[0].Model, r.Seats[0].Account, nui.T(strategyName[r.Strategy]))).
+				ui.Text(c, nui.T("{0} on {1}, first by {2}", r.Seats[0].Model, w.Unmask(r.Seats[0].Account), nui.T(strategyName[r.Strategy]))).
 					FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text)
 			}
 			ui.Column(c).Gap(3).Children(func() {
@@ -74,7 +74,7 @@ func trySection(c *ui.Context, p *nui.Page, w *client.Workspace, ts *tryState) {
 						nui.Faint(c, fmt.Sprint(i+1)).Width(14).Shrink(0)
 						nui.Logo(c, client.IconFor(s.Provider, s.Model), "", 13)
 						ui.Text(c, s.Model).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-						nui.Faint(c, s.Account).SingleLine().Shrink(1).MinWidth(0)
+						nui.Faint(c, w.Unmask(s.Account)).SingleLine().Shrink(1).MinWidth(0)
 						if s.Used >= 0 {
 							nui.Faint(c, nui.T("{0}% used", int(s.Used))).Shrink(0)
 						}
@@ -85,7 +85,7 @@ func trySection(c *ui.Context, p *nui.Page, w *client.Workspace, ts *tryState) {
 				}
 				for i, s := range r.Skipped {
 					ui.Row(c.Key(fmt.Sprint("x", i))).Gap(6).Children(func() {
-						nui.Faint(c, nui.T("Skipped, resting or used up: {0} · {1}", s.Model, s.Account)).SingleLine()
+						nui.Faint(c, nui.T("Skipped, resting or used up: {0} · {1}", s.Model, w.Unmask(s.Account))).SingleLine()
 					})
 				}
 			})
