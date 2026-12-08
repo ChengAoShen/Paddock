@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -71,8 +72,8 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 		reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/rules", func(w http.ResponseWriter, r *http.Request) {
-		var x store.Rule
-		if !decode(w, r, &x) {
+		x, ok := decodeRule(w, r)
+		if !ok {
 			return
 		}
 		x.ID = ""
@@ -104,8 +105,8 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 			reply(w, nil, notFound(fmt.Errorf("no rule %s", r.PathValue("id"))))
 			return
 		}
-		var x store.Rule
-		if !decode(w, r, &x) {
+		x, ok := decodeRule(w, r)
+		if !ok {
 			return
 		}
 		x.ID = r.PathValue("id")
@@ -210,6 +211,26 @@ func (m *Manager) PutRule(x store.Rule) (store.Rule, error) {
 		m.feed(FeedRule, "", saved)
 	}
 	return saved, err
+}
+
+// ruleFields are the names a rule body may carry.
+const ruleFields = "decision, agent, project, device, session, team, task, tool, kind, command, dir, url, note"
+
+// decodeRule reads a rule body and refuses a field a rule does not have: a
+// misspelled selector (pattern, scope) must not be dropped, which would
+// leave a wider rule than the body says.
+func decodeRule(w http.ResponseWriter, r *http.Request) (store.Rule, bool) {
+	var x store.Rule
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&x); err != nil {
+		if f, found := strings.CutPrefix(err.Error(), "json: unknown field "); found {
+			err = fmt.Errorf("a rule has no field %s; its fields are: %s", f, ruleFields)
+		}
+		reply(w, nil, badRequest(err))
+		return x, false
+	}
+	return x, true
 }
 
 // DeleteRule removes a rule.
