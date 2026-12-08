@@ -66,13 +66,15 @@ func view(c *ui.Context, p *nui.Page) {
 		if !p.Phone && ww >= 1100 {
 			ui.Row(c).AlignItems(ui.Start).Gap(20).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(16).Children(func() { steps(c, p, w, f) })
-				ui.Column(c).Width(nui.AsideW).Shrink(0).Gap(16).Children(func() { side(c, p, w, f) })
+				// Held in view while the steps scroll: Start stays at hand
+				// however many agents the team has.
+				ui.Column(c).Width(nui.AsideW).Shrink(0).Gap(16).Sticky().Top(16).Children(func() { side(c, p, w, f, false) })
 			})
 			return
 		}
 		ui.Column(c).Gap(16).Children(func() {
 			steps(c, p, w, f)
-			side(c, p, w, f)
+			side(c, p, w, f, true)
 		})
 	})
 }
@@ -437,7 +439,9 @@ func addFiles(f *form, paths []string) {
 
 // ── The right column ────────────────────────────────────────
 
-func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
+// side is the preview and the start card; pin keeps the start card at the
+// bottom of the view while the steps above it scroll (one column).
+func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 	k := nui.Tok(c)
 	kind, team := f.kind(), f.team()
 	if team == "" {
@@ -473,7 +477,11 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 			preview(c, w, f, kind, team)
 		})
 	})
-	card(c, "start").Children(func() {
+	startCard := card(c, "start")
+	if pin {
+		startCard.Sticky().Bottom(8)
+	}
+	startCard.Children(func() {
 		nui.SectLabel(c, nui.T("Permissions"))
 		tip := nui.T("Edits go ahead, commands ask")
 		switch f.perm {
