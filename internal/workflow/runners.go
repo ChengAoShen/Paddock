@@ -185,7 +185,7 @@ func (x *job) await(ctx context.Context, i int) (Turn, error) {
 func (x *job) node(m Member, name, role, prompt, title string) NodeSpec {
 	d := x.def()
 	m = d.member(m)
-	m.Name, m.Role =firstNonEmpty(name, m.Name), firstNonEmpty(role, m.Role)
+	m.Name, m.Role = firstNonEmpty(name, m.Name), firstNonEmpty(role, m.Role)
 	return NodeSpec{Member: m, Prompt: prompt, Title: title, Direct: d.Direct, AutoApprove: d.AutoApprove}
 }
 
