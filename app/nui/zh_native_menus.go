@@ -12,7 +12,7 @@ func init() {
 		"Codex keeps working toward it":                     "Codex 持续朝它推进",
 		"Agent's terminal":                                  "Agent 终端",
 		"Give each line of work to the agent that suits it": "把每条线交给合适的 Agent",
-		"Asks before each command and edit":                 "每个命令和编辑前都询问",
+		"Reads go ahead; changes ask":                       "读取直接进行，改动先询问",
 		"Edits go ahead; commands still ask":                "编辑直接通过，命令仍询问",
 		"Reads and plans; changes nothing":                  "只读和规划，不改动",
 		"Stop this turn, then send":                         "停下本轮，再发送",

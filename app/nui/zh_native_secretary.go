@@ -22,7 +22,7 @@ func init() {
 		"deny":                                                                                                  "拒绝",
 		"Take it":                                                                                               "照办",
 		"Answer as Secretary Bot suggests":                                                                      "按秘书 Bot 的建议回答",
-		"Paddock: settings changed":                                                                             "Paddock：设置已更改",
+		"Settings changed":                                                                                      "设置已更改",
 		"Paddock: what newly needs you":                                                                         "Paddock：新的待你处理事项",
 		"Secretary Bot settings":                                                                                "秘书 Bot 设置",
 		"Reset Secretary Bot's conversation":                                                                    "重置秘书 Bot 的对话",

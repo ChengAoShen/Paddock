@@ -708,7 +708,7 @@ func pillMenu(c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) 
 
 // modes are the permission modes (approvals.tsx modes).
 var modes = [][3]string{
-	{"ask", "Ask every step", "Asks before each command and edit"},
+	{"ask", "Ask before changes", "Reads go ahead; changes ask"},
 	{"edits", "Auto-allow edits", "Edits go ahead; commands still ask"},
 	{"plan", "Read-only plan", "Reads and plans; changes nothing"},
 }
@@ -719,7 +719,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	if cur == "" {
 		cur = "ask"
 	}
-	icon, label := "checkmark.shield", nui.T("Ask every step")
+	icon, label := "checkmark.shield", nui.T("Ask before changes")
 	switch cur {
 	case "plan":
 		icon = "eye"

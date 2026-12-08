@@ -404,7 +404,7 @@ var sysLabel = map[string]string{
 	"split": "Paddock: a split line's context", "fork": "Paddock: this branch's context", "handoff": "Paddock: the work handed over",
 	"rewind":   "Paddock: the conversation was rewound",
 	"brief":    "Paddock: what newly needs you", // to the secretary (internal/team secretary.go)
-	"settings": "Paddock: settings changed",     // to the secretary: what it may do now
+	"settings": "Settings changed",              // to the secretary: what it may do now
 }
 
 var sysIcon = map[string]string{"merge": "rejoin", "rejoin": "rejoin", "split": "split", "fork": "fork"}
