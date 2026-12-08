@@ -467,7 +467,7 @@ var zhStrings = map[string]string{
 	"Merge with the next line":          "和下一条线合并",
 	"Message between agents":            "Agent 间消息",
 	"Message the team":                  "给团队发消息",
-	"Messages":                          "消息数",
+	"Messages":                          "消息",
 	"Messages and approvals":            "消息与审批",
 	"Mid":                               "中",
 	"Minimap":                           "小地图",

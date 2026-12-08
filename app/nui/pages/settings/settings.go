@@ -163,6 +163,9 @@ func accentSwatches(c *ui.Context, p *nui.Page, chosen string) {
 				// The ring: the panel's color, then the accent's (box-shadow
 				// 0 0 0 2px glass, 0 0 0 4px accent).
 				b.Shadow(0, 0, 0, 4, nui.ParseHex(hex, k.Accent)).Shadow(0, 0, 0, 2, k.SheetBG)
+			} else if k.Dark {
+				// a light edge: the darkest swatch is the panel's color in the dark
+				b.InsetShadow(0, 0, 0, 1, ui.RGBA(255, 255, 255, .22))
 			} else {
 				b.InsetShadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .12))
 			}
