@@ -478,7 +478,13 @@ type SessionDetail struct {
 	Models      []ModelOption `json:"models"`
 	Busy        bool          `json:"busy"` // a turn is running
 	// Queue is the messages sent during a turn, waiting for their own.
-	Queue []QueuedPrompt `json:"queue,omitempty"`
+	// QueuePaused: they wait for the user, who stopped the turn (Resume,
+	// or the next message sent, lets them go on).
+	Queue       []QueuedPrompt `json:"queue,omitempty"`
+	QueuePaused bool           `json:"queue_paused,omitempty"`
+	// Steer: the agent takes a message for the turn that is running
+	// (DeliverSteer); one that cannot reads new messages between turns.
+	Steer bool `json:"steer,omitempty"`
 	// Account is what the gateway last answered this session with
 	// ("provider · account"); empty when unknown or direct.
 	Account string `json:"account,omitempty"`
@@ -495,12 +501,15 @@ type QueuedPrompt struct {
 
 // Item is one entry of a conversation.
 type Item struct {
-	ID          string       `json:"id"`
-	Kind        string       `json:"kind"` // user | agent | thought | tool | subagent | deliverable | permission | notice | error | checkpoint
-	Time        time.Time    `json:"time"`
-	Text        string       `json:"text,omitempty"`
-	Images      []Attachment `json:"images,omitempty"` // of a user's or an agent's message
-	Files       []string     `json:"files,omitempty"`  // names of the files a user message attached
+	ID     string       `json:"id"`
+	Kind   string       `json:"kind"` // user | agent | thought | tool | subagent | deliverable | permission | notice | error | checkpoint
+	Time   time.Time    `json:"time"`
+	Text   string       `json:"text,omitempty"`
+	Images []Attachment `json:"images,omitempty"` // of a user's or an agent's message
+	Files  []string     `json:"files,omitempty"`  // names of the files a user message attached
+	// Steered: a user message sent while the agent worked and read by the
+	// turn that was running.
+	Steered     bool         `json:"steered,omitempty"`
 	Tool        *ToolCall    `json:"tool,omitempty"`
 	Sub         *SubAgentRef `json:"sub,omitempty"`
 	Deliverable string       `json:"deliverable,omitempty"` // its id
@@ -611,6 +620,29 @@ type PromptInput struct {
 	// Paths are files of the session's worktree (relative paths, from
 	// SessionFiles) that agentd attaches as they are.
 	Paths []string `json:"paths,omitempty"`
+	// Delivery is how the message reaches an agent that is working (a
+	// Deliver constant; empty queues it).
+	Delivery string `json:"delivery,omitempty"`
+}
+
+// How a message sent while the agent works is delivered.
+const (
+	DeliverQueue     = "queue"     // after the running turn and what already waits
+	DeliverSteer     = "steer"     // into the running turn, read at its next step (SessionDetail.Steer)
+	DeliverInterrupt = "interrupt" // the turn stops and the message runs next; the queue stays
+)
+
+// QueueOps is what a source does with the messages waiting for their turn
+// beyond Source.Unqueue.
+type QueueOps interface {
+	// SendQueued sends a waiting message now: delivery is DeliverSteer or
+	// DeliverInterrupt; empty steers when the agent can and interrupts
+	// otherwise.
+	SendQueued(ctx context.Context, sessionID, queueID, delivery string) error
+	// MoveQueued moves a waiting message to position to (0 goes next).
+	MoveQueued(ctx context.Context, sessionID, queueID string, to int) error
+	// ResumeQueue lets a paused queue go on.
+	ResumeQueue(ctx context.Context, sessionID string) error
 }
 
 // FileInput is a file sent with a message: its name and base64 data.
@@ -662,7 +694,8 @@ type Source interface {
 	Prompt(ctx context.Context, sessionID string, in PromptInput) error
 	Answer(ctx context.Context, approvalID, decision string) error
 	CreateTask(ctx context.Context, t NewTask) (*Task, error)
-	// Control cancels the turn, stops or resumes a session.
+	// Control cancels the turn (the messages waiting stay, paused), stops
+	// or resumes a session.
 	Control(ctx context.Context, sessionID, action string) error
 	Restore(ctx context.Context, sessionID string, n int) error
 	// Unqueue takes back a message still waiting for its turn.

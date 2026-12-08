@@ -590,6 +590,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Commands = append([]Command(nil), c.commands...)
 	d.Models = append([]ModelOption(nil), c.models...)
 	d.Queue = append([]QueuedPrompt(nil), c.queue...)
+	d.QueuePaused, d.Steer = c.paused, c.steer
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	l.mu.Unlock()
 	d.Account, d.Items = accountSwitches(l.gateway.rawRoutes(ctx), id, d.Items)
@@ -613,7 +614,7 @@ func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
 	for _, f := range in.Files {
 		p.Uploads = append(p.Uploads, AgentdUpload{Name: f.Name, Data: f.Data})
 	}
-	p.Files = in.Paths
+	p.Files, p.Delivery = in.Paths, in.Delivery
 	return l.agentd.Prompt(ctx, id, p)
 }
 
@@ -637,6 +638,18 @@ func (l *Live) Control(ctx context.Context, id, action string) error {
 
 func (l *Live) Unqueue(ctx context.Context, id, qid string) error {
 	return l.agentd.Unqueue(ctx, id, qid)
+}
+
+func (l *Live) SendQueued(ctx context.Context, id, qid, delivery string) error {
+	return l.agentd.SendQueued(ctx, id, qid, delivery)
+}
+
+func (l *Live) MoveQueued(ctx context.Context, id, qid string, to int) error {
+	return l.agentd.MoveQueued(ctx, id, qid, to)
+}
+
+func (l *Live) ResumeQueue(ctx context.Context, id string) error {
+	return l.agentd.ResumeQueue(ctx, id)
 }
 
 func (l *Live) Restore(ctx context.Context, id string, n int) error {

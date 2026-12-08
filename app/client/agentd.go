@@ -96,6 +96,8 @@ type AgentdPrompt struct {
 	Images  []AgentdImage  `json:"images,omitempty"`
 	Files   []string       `json:"files,omitempty"`
 	Uploads []AgentdUpload `json:"uploads,omitempty"`
+	// Delivery: queue (the default), steer or interrupt.
+	Delivery string `json:"delivery,omitempty"`
 }
 
 // AgentdUpload is a file sent with a prompt.
@@ -262,14 +264,33 @@ func (a *Agentd) Prompt(ctx context.Context, id string, p AgentdPrompt) error {
 	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/prompt", p, nil)
 }
 
-// Control posts cancel, stop or resume.
+// Control posts cancel, stop or resume. A cancel keeps the queued
+// messages, paused: it is the user's Stop.
 func (a *Agentd) Control(ctx context.Context, id, action string) error {
+	var body any
 	switch action {
-	case "cancel", "stop", "resume":
+	case "cancel":
+		body = map[string]bool{"keep_queue": true}
+	case "stop", "resume":
 	default:
 		return fmt.Errorf("agentd: unknown action %q", action)
 	}
-	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/"+action, nil, nil)
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/"+action, body, nil)
+}
+
+// SendQueued sends a queued message now ("" picks steer or interrupt).
+func (a *Agentd) SendQueued(ctx context.Context, id, qid, delivery string) error {
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/queue/"+qid+"/send", map[string]string{"delivery": delivery}, nil)
+}
+
+// MoveQueued moves a queued message to position to.
+func (a *Agentd) MoveQueued(ctx context.Context, id, qid string, to int) error {
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/queue/"+qid+"/move", map[string]int{"to": to}, nil)
+}
+
+// ResumeQueue lets a paused queue go on.
+func (a *Agentd) ResumeQueue(ctx context.Context, id string) error {
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/queue/resume", struct{}{}, nil)
 }
 
 // Unqueue takes back a queued message.

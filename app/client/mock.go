@@ -31,13 +31,16 @@ type Mock struct {
 	turns  map[string]bool
 	queued map[string]PromptInput
 	nq     int
+	// gen counts a session's turns: a turn that was stopped finds another
+	// number when its time is up, and ends without a word.
+	gen map[string]int
 	// Speed scales the mock's pace; tests set it high.
 	delay time.Duration
 }
 
 // NewMock makes the sample workspace. animate starts its clock.
 func NewMock(animate bool) *Mock {
-	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), turns: map[string]bool{}, queued: map[string]PromptInput{}, delay: 1500 * time.Millisecond}
+	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), turns: map[string]bool{}, queued: map[string]PromptInput{}, gen: map[string]int{}, delay: 1500 * time.Millisecond}
 	seedWorkflows(m.st, time.Now())
 	mockMany(m.st, time.Now())     // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
 	mockMachines(m.st, time.Now()) // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
@@ -143,8 +146,13 @@ func (m *Mock) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	}
 	m.nameAgentsLocked()
 	m.syncSessionLocked(d)
+	d.Steer = mockSteers(d.Agent.Program)
 	return clone(d), nil
 }
+
+// mockSteers: the sample's Claude Code and Codex take a message for the
+// turn that runs, as the real ones do; the others read between turns.
+func mockSteers(program string) bool { return program == "claude" || program == "codex" }
 
 func (m *Mock) Diff(ctx context.Context, id string, n int) (string, error) {
 	m.mu.Lock()
@@ -186,16 +194,158 @@ func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
 	if !ok {
 		return fmt.Errorf("no session %s", id)
 	}
-	if m.turns[id] {
+	steers := mockSteers(m.programLocked(id))
+	switch {
+	case !m.turns[id]:
+		// Idle: it runs now, and a paused queue goes on behind it.
+		d.QueuePaused = false
+		m.startTurnLocked(id, d, in)
+	case in.Delivery == DeliverSteer && steers:
+		m.steerLocked(id, in)
+	case in.Delivery == DeliverInterrupt:
+		m.stopTurnLocked(id, d)
+		m.startTurnLocked(id, d, in)
+	default:
 		m.nq++
 		q := QueuedPrompt{ID: fmt.Sprintf("%s-q%d", id, m.nq), Text: in.Text, Images: len(in.Images), Files: len(in.Files), Time: time.Now().UTC()}
-		d.Queue = append(d.Queue, q)
+		if in.Delivery == DeliverSteer { // an agent that cannot steer runs it next
+			d.Queue = append([]QueuedPrompt{q}, d.Queue...)
+		} else {
+			d.Queue = append(d.Queue, q)
+		}
 		m.queued[q.ID] = in
 		m.notify(Change{Kind: "session", SessionID: id})
-		return nil
 	}
-	m.startTurnLocked(id, d, in)
 	return nil
+}
+
+func (m *Mock) programLocked(id string) string {
+	if a := m.agentLocked(id); a != nil {
+		return a.Program
+	}
+	return ""
+}
+
+// steerLocked shows a message the running turn takes: it is in the
+// conversation at once, marked, and no turn of its own follows.
+func (m *Mock) steerLocked(id string, in PromptInput) {
+	m.addItemLocked(id, m.userItem(in, true))
+	m.notify(Change{Kind: "session", SessionID: id})
+}
+
+// stopTurnLocked ends the running turn where it is.
+func (m *Mock) stopTurnLocked(id string, d *SessionDetail) {
+	if !m.turns[id] {
+		return
+	}
+	m.gen[id]++
+	delete(m.turns, id)
+	d.Busy = false
+	m.addItemLocked(id, Item{Kind: "notice", Text: zh("Turn cancelled")})
+}
+
+// nextLocked starts the first waiting message, unless the queue is paused.
+func (m *Mock) nextLocked(id string, d *SessionDetail) {
+	if len(d.Queue) == 0 {
+		d.QueuePaused = false
+	}
+	if m.turns[id] || d.QueuePaused || len(d.Queue) == 0 {
+		return
+	}
+	q := d.Queue[0]
+	d.Queue = slices.Delete(d.Queue, 0, 1)
+	next := m.queued[q.ID]
+	delete(m.queued, q.ID)
+	m.startTurnLocked(id, d, next)
+}
+
+// SendQueued sends a waiting message now: steered into the running turn
+// when the agent can, else the turn stops and it runs next.
+func (m *Mock) SendQueued(ctx context.Context, id, qid, delivery string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.st.sessions[id]
+	if !ok {
+		return fmt.Errorf("no session %s", id)
+	}
+	i := slices.IndexFunc(d.Queue, func(q QueuedPrompt) bool { return q.ID == qid })
+	if i < 0 {
+		return fmt.Errorf("no queued prompt %s", qid)
+	}
+	can := mockSteers(m.programLocked(id)) && m.turns[id]
+	if delivery == "" {
+		delivery = DeliverInterrupt
+		if can {
+			delivery = DeliverSteer
+		}
+	}
+	in := m.queued[qid]
+	switch {
+	case delivery == DeliverSteer && can:
+		d.Queue = slices.Delete(d.Queue, i, i+1)
+		delete(m.queued, qid)
+		m.steerLocked(id, in)
+	case delivery == DeliverSteer || delivery == DeliverInterrupt:
+		q := d.Queue[i]
+		d.Queue = append([]QueuedPrompt{q}, slices.Delete(d.Queue, i, i+1)...)
+		d.QueuePaused = false
+		if delivery == DeliverInterrupt {
+			m.stopTurnLocked(id, d)
+		}
+		m.nextLocked(id, d)
+	default:
+		return fmt.Errorf("unknown delivery %q", delivery)
+	}
+	m.notify(Change{Kind: "session", SessionID: id})
+	m.notify(Change{Kind: "workspace"})
+	return nil
+}
+
+// MoveQueued moves a waiting message to position to.
+func (m *Mock) MoveQueued(ctx context.Context, id, qid string, to int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.st.sessions[id]
+	if !ok {
+		return fmt.Errorf("no session %s", id)
+	}
+	i := slices.IndexFunc(d.Queue, func(q QueuedPrompt) bool { return q.ID == qid })
+	if i < 0 {
+		return fmt.Errorf("no queued prompt %s", qid)
+	}
+	q := d.Queue[i]
+	rest := slices.Delete(slices.Clone(d.Queue), i, i+1)
+	d.Queue = slices.Insert(rest, max(0, min(to, len(rest))), q)
+	m.notify(Change{Kind: "session", SessionID: id})
+	return nil
+}
+
+// ResumeQueue lets a paused queue go on.
+func (m *Mock) ResumeQueue(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.st.sessions[id]
+	if !ok {
+		return fmt.Errorf("no session %s", id)
+	}
+	d.QueuePaused = false
+	m.nextLocked(id, d)
+	m.notify(Change{Kind: "session", SessionID: id})
+	m.notify(Change{Kind: "workspace"})
+	return nil
+}
+
+// userItem is the conversation's entry for a message sent.
+func (m *Mock) userItem(in PromptInput, steered bool) Item {
+	it := Item{Kind: "user", Text: in.Text, Steered: steered}
+	for i, im := range in.Images {
+		it.Images = append(it.Images, Attachment{Mime: im.Mime, URL: "data:" + im.Mime + ";base64," + im.Data, Hash: fmt.Sprintf("pasted-%d", i)})
+	}
+	for _, f := range in.Files {
+		it.Files = append(it.Files, f.Name)
+	}
+	it.Files = append(it.Files, in.Paths...)
+	return it
 }
 
 // Unqueue takes a waiting message back.
@@ -212,6 +362,9 @@ func (m *Mock) Unqueue(ctx context.Context, id, qid string) error {
 	}
 	d.Queue = slices.Delete(d.Queue, i, i+1)
 	delete(m.queued, qid)
+	if len(d.Queue) == 0 {
+		d.QueuePaused = false
+	}
 	m.notify(Change{Kind: "session", SessionID: id})
 	return nil
 }
@@ -220,15 +373,9 @@ func (m *Mock) Unqueue(ctx context.Context, id, qid string) error {
 // ends, the next queued message goes.
 func (m *Mock) startTurnLocked(id string, d *SessionDetail, in PromptInput) {
 	m.turns[id] = true
-	it := Item{Kind: "user", Text: in.Text}
-	for i, im := range in.Images {
-		it.Images = append(it.Images, Attachment{Mime: im.Mime, URL: "data:" + im.Mime + ";base64," + im.Data, Hash: fmt.Sprintf("pasted-%d", i)})
-	}
-	for _, f := range in.Files {
-		it.Files = append(it.Files, f.Name)
-	}
-	it.Files = append(it.Files, in.Paths...)
-	m.addItemLocked(id, it)
+	m.gen[id]++
+	gen := m.gen[id]
+	m.addItemLocked(id, m.userItem(in, false))
 	d.Busy = true
 	if a := m.agentLocked(id); a != nil {
 		a.Status, a.Activity, a.Turns = StatusRunning, zh("Reading your message"), a.Turns+1
@@ -244,6 +391,9 @@ func (m *Mock) startTurnLocked(id string, d *SessionDetail, in PromptInput) {
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		if m.gen[id] != gen {
+			return // stopped meanwhile
+		}
 		reply := zh("Got it. I'll fold that in and report back on the team channel.")
 		if len(in.Images) > 0 {
 			reply = fmt.Sprintf("Thanks for the screenshot%s. I can see the layout; adjusting the spacing to match it.", plural(len(in.Images)))
@@ -255,13 +405,7 @@ func (m *Mock) startTurnLocked(id string, d *SessionDetail, in PromptInput) {
 			a.Activity = zh("Applying your note")
 		}
 		delete(m.turns, id)
-		if len(d.Queue) > 0 {
-			q := d.Queue[0]
-			d.Queue = slices.Delete(d.Queue, 0, 1)
-			next := m.queued[q.ID]
-			delete(m.queued, q.ID)
-			m.startTurnLocked(id, d, next)
-		}
+		m.nextLocked(id, d)
 		m.notify(Change{Kind: "session", SessionID: id})
 		m.notify(Change{Kind: "workspace"})
 	}()
@@ -506,12 +650,12 @@ func (m *Mock) Control(ctx context.Context, id, action string) error {
 	}
 	switch action {
 	case "cancel":
+		// The user's Stop: the turn ends, what waited stays, paused.
 		a.Status, a.Activity = StatusIdle, zh("Turn cancelled")
 		if d := m.st.sessions[id]; d != nil {
-			for _, q := range d.Queue {
-				delete(m.queued, q.ID)
-			}
-			d.Queue = nil
+			m.gen[id]++
+			delete(m.turns, id)
+			d.QueuePaused = len(d.Queue) > 0
 		}
 	case "stop":
 		a.Status, a.Activity = StatusStopped, "Stopped"

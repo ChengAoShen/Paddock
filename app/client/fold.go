@@ -31,6 +31,8 @@ type conversation struct {
 	files    map[string]*ChangedFile
 	order    []string
 	queue    []QueuedPrompt // messages waiting for their turn
+	paused   bool           // the queue waits for the user (a Stop kept it)
+	steer    bool           // the agent takes a message for its running turn
 	busy     bool
 	status   string
 	// model, agentMode and title are the session's as last told, for a
@@ -121,10 +123,11 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 				Hash string `json:"hash"`
 				Mime string `json:"mime"`
 			} `json:"images"`
-			Files []string `json:"files"`
+			Files   []string `json:"files"`
+			Steered bool     `json:"steered"`
 		}
 		_ = json.Unmarshal(e.Data, &p)
-		it := Item{Kind: "user", Time: e.Time, Text: p.Text}
+		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered}
 		for _, f := range p.Files {
 			it.Files = append(it.Files, filepath.Base(f))
 		}
@@ -196,23 +199,25 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			c.busy = false
 		}
 		if s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
-			c.queue = nil // what waited is gone with the agent
+			c.queue, c.paused = nil, false // what waited is gone with the agent
 		}
 	case "queue":
 		var q struct {
-			Queue []QueuedPrompt `json:"queue"`
+			Queue  []QueuedPrompt `json:"queue"`
+			Paused bool           `json:"paused"`
 		}
 		_ = json.Unmarshal(e.Data, &q)
-		c.queue = q.Queue
+		c.queue, c.paused = q.Queue, q.Paused && len(q.Queue) > 0
 	case "ready":
 		var r struct {
 			Models []ModelOption `json:"models"`
 			Model  string        `json:"model"`
 			Mode   string        `json:"mode"`
+			Steer  bool          `json:"steer"`
 		}
 		_ = json.Unmarshal(e.Data, &r)
-		c.models = r.Models
-		c.queue = nil // a restarted agent starts with none
+		c.models, c.steer = r.Models, r.Steer
+		c.queue, c.paused = nil, false // a restarted agent starts with none
 		c.model, c.agentMode = r.Model, r.Mode
 	case "mode":
 		var m struct {
