@@ -40,6 +40,10 @@ type Services struct {
 type Options struct {
 	Agentd string // agentd's address, agentd.DefaultListen
 	Log    *slog.Logger
+	// Version is the app's release version, whose CLI the machines added
+	// over SSH get; BundledCLI the CLI shipped with the app for this
+	// machine's platform, if any (nodes.HubOptions).
+	Version, BundledCLI string
 }
 
 // Start brings up whatever is not already serving. A service that cannot
@@ -61,7 +65,7 @@ func Start(o Options) (*Services, error) {
 	if err := s.gateway(cfg, log); err != nil {
 		errs = append(errs, err)
 	}
-	if err := s.agentd(cfg, log, o.Agentd); err != nil {
+	if err := s.agentd(cfg, log, o); err != nil {
 		errs = append(errs, err)
 	}
 	return s, errors.Join(errs...)
@@ -138,7 +142,8 @@ func (s *Services) gateway(cfg *config.Config, log *slog.Logger) error {
 	return nil
 }
 
-func (s *Services) agentd(cfg *config.Config, log *slog.Logger, addr string) error {
+func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error {
+	addr := o.Agentd
 	if _, joined := nodes.LoadJoin(config.Home()); joined {
 		// a machine joined to another Hub runs `paddock agentd` as its node
 		return errors.New("this machine is a node of another Hub: start it with `paddock agentd`")
@@ -167,7 +172,8 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, addr string) err
 	} else {
 		closeAll = append(closeAll, func() { _ = h.Close() })
 	}
-	if nh, err := nodes.NewHub(m, nodes.HubOptions{Home: config.Home(), Gateway: gw, Log: log}); err != nil {
+	if nh, err := nodes.NewHub(m, nodes.HubOptions{Home: config.Home(), Gateway: gw, Log: log,
+		Version: o.Version, BundledCLI: o.BundledCLI}); err != nil {
 		log.Warn("nodes unavailable", "err", err)
 	} else {
 		if h != nil {

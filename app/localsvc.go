@@ -2,7 +2,12 @@ package main
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
 	"sync"
+
+	"github.com/egoist/mygo"
 
 	"paddock/internal/localhost"
 )
@@ -18,12 +23,32 @@ var (
 
 func ensureLocal() {
 	localOnce.Do(func() {
-		s, err := localhost.Start(localhost.Options{Log: slog.Default()})
+		s, err := localhost.Start(localhost.Options{Log: slog.Default(), Version: mygo.App.Version(), BundledCLI: bundledCLI()})
 		if err != nil {
 			slog.Warn("local services", "err", err)
 		}
 		localSvc = s
 	})
+}
+
+// bundledCLI is the `paddock` CLI the release ships among the app's
+// resources (bin/paddock), which the Hub puts on machines of this
+// platform it adds over SSH; "" when it has none (a build from source).
+// Never the app's own executable: that is the app, not the CLI.
+func bundledCLI() string {
+	dir, err := mygo.App.Path(mygo.PathResources)
+	if err != nil || dir == "" {
+		return ""
+	}
+	name := "paddock"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	p := filepath.Join(dir, "bin", name)
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
 }
 
 func stopLocal() {

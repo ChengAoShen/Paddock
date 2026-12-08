@@ -41,8 +41,19 @@ type HubOptions struct {
 	Gateway string
 	// SSHDir is the user's ssh directory (default ~/.ssh).
 	SSHDir string
-	// Binary finds the agentd binary to upload; default DefaultBinary.
+	// Binary finds the agentd binary to upload; default DefaultBinary
+	// with the fields below.
 	Binary BinaryFinder
+	// Version is this Paddock's release version ("" or "dev": a build
+	// from source), whose CLI nodes get.
+	Version string
+	// SelfCLI: this executable is the CLI (cmd/paddock sets it), which
+	// nodes of this machine's platform may run. The desktop app never
+	// sets it: its executable is the app.
+	SelfCLI bool
+	// BundledCLI is the CLI shipped with the app for this machine's
+	// platform, if any.
+	BundledCLI string
 	// Manual: never upload or start agentd on SSH nodes, only connect to
 	// one that runs already.
 	Manual bool
@@ -98,7 +109,7 @@ func NewHub(m *agentd.Manager, opts HubOptions) (*Hub, error) {
 		opts.SSHDir = filepath.Join(home, ".ssh")
 	}
 	if opts.Binary == nil {
-		opts.Binary = DefaultBinary(opts.Home)
+		opts.Binary = DefaultBinary(BinarySource{Home: opts.Home, Version: opts.Version, Self: opts.SelfCLI, Bundled: opts.BundledCLI})
 	}
 	if opts.NodePort == 0 {
 		opts.NodePort = DefaultNodePort
@@ -377,7 +388,10 @@ func (h *Hub) deploy(ctx context.Context, client *ssh.Client, n *node) error {
 	if err != nil {
 		return err
 	}
-	bin, err := h.opts.Binary(p.OS, p.Arch)
+	bin, err := h.opts.Binary(p.OS, p.Arch, func(msg string) {
+		// what takes a while shows as the connecting node's line
+		n.setState(StatusConnecting, msg)
+	})
 	if err != nil {
 		return err
 	}

@@ -46,7 +46,8 @@ func init() {
 // function that disconnects them. The team layer (when there is one)
 // gets the machines for the board.
 func startNodeHub(cfg *config.Config, log *slog.Logger, m *agentd.Manager, th *team.Hub, listen string) func() {
-	opts := nodes.HubOptions{Home: config.Home(), Gateway: "http://" + cfg.Listen, Log: log}
+	// this executable is the CLI: nodes of this machine's platform run it
+	opts := nodes.HubOptions{Home: config.Home(), Gateway: "http://" + cfg.Listen, Log: log, Version: version, SelfCLI: true}
 	if p, err := strconv.Atoi(os.Getenv("PADDOCK_NODE_PORT")); err == nil {
 		opts.NodePort = p
 	}
