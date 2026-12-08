@@ -21,9 +21,9 @@ type AgentDefault struct {
 	// Direct sends Claude Code straight to Anthropic instead of through
 	// the gateway (every agent goes through the gateway by default).
 	Direct bool `json:"direct,omitempty"`
-	// Switch, with Direct: its own vendor's accounts, the next taking
-	// over when one runs out (set through Set up; kept here so that saving
-	// the defaults does not drop it).
+	// Switch, with Direct: the agent stays on its vendor's own accounts,
+	// through the gateway, which moves to the next one when one runs out
+	// (Claude Code, Codex). Kept here so saving the defaults keeps it.
 	Switch bool   `json:"switch,omitempty"`
 	Device string `json:"device,omitempty"` // node; empty is the Hub
 	// Driver: "native" talks to the agent in its own protocol through

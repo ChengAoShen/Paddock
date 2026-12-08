@@ -189,6 +189,8 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		ui.Row(c).Children(func() {
 			switch {
 			case narrow || !pr.Installed:
+			case d.Direct && d.Switch && switchable[pr.ID]:
+				ui.Text(c, nui.T("{0} accounts only", nui.VendorName(pr.ID, pr.Name))).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 			case pr.Wiring == "direct" || d.Direct:
 				ui.Text(c, nui.T("Direct to vendor")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 			default:
@@ -399,25 +401,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				}
 			})
 		}
-		label := nui.T("Direct to its own subscription")
-		if id == "claude" {
-			label = nui.T("Direct to Anthropic")
-		}
-		field(label, func() {
-			r := ui.Row(c).Gap(8)
-			if p.Phone {
-				r.MinHeight(44).AlignItems(ui.Center).Wrap()
-			} else {
-				r.Height(30)
-			}
-			r.Children(func() {
-				on := cur.Direct
-				if nui.Toggle(c, &on).Label(label).Changed() {
-					save(func(d *client.AgentDefault) { d.Direct = on })
-				}
-				nui.Faint(c, nui.T("Skips the gateway: no routing, no quota pooling"))
-			})
-		})
+		field(nui.T("Models through"), func() { routeChoice(c, p, w, id, cur, save) })
 		if e := st.errs[id]; e != "" {
 			nui.ErrorText(c, e)
 		}
