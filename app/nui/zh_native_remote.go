@@ -6,12 +6,11 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"This Hub's Paddock is older than this app and cannot do this yet. Update Paddock on the Hub.": "这个 Hub 上的 Paddock 比本应用旧，暂时做不了这件事。请在 Hub 上更新 Paddock。",
-		// Agent programs › Devices.
-		"Programs":    "程序",
-		"connecting…": "连接中…",
-		"Unknown":     "未知",
-		"Installed":   "已安装",
-		"Offline: what it has installed is unknown.": "离线：不清楚它装了什么。",
+		// Agent programs › the machine picked.
+		"connecting…":                          "连接中…",
+		"Installed":                            "已安装",
+		"Also on:":                             "也在：",
+		"It has not reported its programs yet": "它还没有报告装了哪些程序",
 		// A localhost link of a conversation that runs on another machine.
 		"This address is on {0}": "这个地址在 {0} 上",
 		"{0} is a port on {1}, where this conversation runs. This machine cannot reach it directly.":     "{0} 是 {1} 上的端口，这台机器无法直接访问。",
