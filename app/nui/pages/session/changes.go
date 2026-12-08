@@ -50,7 +50,7 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 			reviewButton(c, p, st, d) // background.go: Codex reviews them
 		})
 		if len(d.Files) == 0 {
-			ui.Text(c, nui.T("No changes in this worktree yet.")).FontSize(nui.FSSm).TextColor(k.Text3)
+			ui.Text(c, nui.T("No changes yet.")).FontSize(nui.FSSm).TextColor(k.Text3)
 		} else {
 			nui.CardList(c, func() {
 				for _, f := range d.Files {
@@ -96,7 +96,7 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 			ui.Text(c, nui.T("Checkpoints")).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).Grow(1)
 		})
 		if len(d.Checkpoints) == 0 {
-			ui.Text(c, nui.T("The worktree is checkpointed before every turn.")).FontSize(nui.FSSm).TextColor(k.Text3)
+			ui.Text(c, nui.T("A checkpoint is saved before every turn.")).FontSize(nui.FSSm).TextColor(k.Text3)
 			return
 		}
 		ui.Column(c).Gap(4).Children(func() {
@@ -133,7 +133,7 @@ func checkpoint(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 				}
 			}
 			if nui.Btn(c, nui.T("Restore"), "restore", nui.BtnDefault, nui.BtnSm).Clicked() {
-				ask(st, nui.T("Put {0}'s worktree back to checkpoint {1}? Later changes are kept in the checkpoint history.", nui.RoleName(d.Agent), n), nui.T("Restore"), func() {
+				ask(st, nui.T("Put {0}'s files back to checkpoint {1}? Later changes stay in the history.", nui.RoleName(d.Agent), n), nui.T("Restore"), func() {
 					p.App.Do(func(ctx context.Context, s client.Source) error { return s.Restore(ctx, id, n) },
 						func() { p.App.Reload("session:" + id) })
 				})
@@ -151,7 +151,7 @@ func checkpoint(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 			case diff.Err != nil:
 				nui.ErrorText(c, nui.ErrText(diff.Err))
 			case diff.Value == "":
-				nui.Faint(c, nui.T("No changes in this worktree yet."))
+				nui.Faint(c, nui.T("No changes yet."))
 			default:
 				approvals.Diff(c, diff.Value, 200)
 			}

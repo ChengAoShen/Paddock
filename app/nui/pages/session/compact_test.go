@@ -73,7 +73,7 @@ func TestCompactNow(t *testing.T) {
 	// A stopped session says so.
 	d.Agent.Status = client.StatusStopped
 	d.Commands = []client.Command{{Name: "compact"}}
-	if ok, why := canCompact(d); ok || why != "The session is not running" {
+	if ok, why := canCompact(d); ok || why != "The conversation is not running" {
 		t.Errorf("a stopped session: %v %q", ok, why)
 	}
 	// The phone has no room for it by the meter (it is in the menu).

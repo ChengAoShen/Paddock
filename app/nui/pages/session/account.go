@@ -25,12 +25,12 @@ func accountNote(n *client.Note) string {
 		began = nui.T("another account")
 	}
 	if n.Severity == "error" {
-		return nui.T("Claude Code sent nothing: this conversation began as {0}", began)
+		return nui.T("Not sent: this conversation began as {0}", began)
 	}
 	if now == "" {
 		now = nui.T("another account")
 	}
-	return nui.T("Signed in as {0}; this conversation began as {1}", now, began)
+	return nui.T("Signed in as {0}, but this conversation began as {1}", now, began)
 }
 
 // signInTip adds who a Claude Code session began as, and who is signed in
@@ -70,9 +70,9 @@ func signInPanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.
 		now = nui.T("another account")
 	}
 	title := nui.T("This conversation began on another Claude account")
-	body := nui.T("It began as {0}; you are signed in as {1}. Claude Code sends nothing of it from another account, so your message is kept here, unsent.", began, now)
+	body := nui.T("It began as {0}, but you are signed in as {1}. Your message is kept here, unsent.", began, now)
 	if !h.Refused {
-		body = nui.T("It began as {0}; you are signed in as {1}. Claude Code would refuse to go on with it from this account, so nothing is sent until you choose.", began, now)
+		body = nui.T("It began as {0}, but you are signed in as {1}. Nothing is sent until you choose.", began, now)
 	}
 	ui.Column(c).Gap(8).Padding(12, 14).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.OrangeFG).MaxWidth(640).
 		Label(title).Children(func() {
@@ -89,13 +89,13 @@ func signInPanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.
 			here := w == nil || a.Device == "" || a.Device == w.Hub.Name
 			if hasTerm && !p.Phone && here {
 				b := nui.Btn(c, nui.T("Open in terminal to choose"), "terminal", nui.BtnPrimary, nui.BtnSm).
-					Tooltip(nui.T("Claude Code's own interface asks which account to go on with"))
+					Tooltip(nui.T("Claude Code asks which account to use"))
 				if b.Clicked() {
 					setView(p, a.ID, "terminal", "conversation", term)
 				}
 			}
 			copyBtn := nui.Btn(c, nui.T("Continue in a copy"), "fork", nui.BtnDefault, nui.BtnSm).
-				Tooltip(nui.T("A new session on the account you are signed in to, given this conversation's transcript"))
+				Tooltip(nui.T("A new conversation on your current account, with this transcript"))
 			if copyBtn.Clicked() {
 				note := heldPrompt(d)
 				goTo(p, func(ctx context.Context, s client.Source) (string, error) {
@@ -111,6 +111,6 @@ func signInPanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.
 				queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.ResumeQueue(ctx, id) }, nil)
 			}
 		})
-		nui.Faint(c, nui.T("Or sign in to {0} again (run claude, then /login), and press Retry.", began))
+		nui.Faint(c, nui.T("Or sign in to {0} again with claude /login, then press Retry.", began))
 	})
 }

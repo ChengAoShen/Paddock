@@ -161,8 +161,8 @@ func forwardDialog(c *ui.Context, p *nui.Page, st *state) {
 	svc := c.Services()
 	addr := net.JoinHostPort(fa.host, strconv.Itoa(fa.port))
 	nui.Modal(c, &fa.open, nui.T("This address is on {0}", fa.at.machine), 480, func() {
-		ui.Text(c, nui.T("{0} is a port of {1}, where this conversation runs. This computer's browser cannot reach it as it is.", addr, fa.at.machine)).TextColor(k.Text)
-		ui.Text(c, nui.T("Opened through the Hub, the port is forwarded to this computer over the encrypted link, until you close it under Devices or quit Paddock.")).FontSize(nui.FSSm).TextColor(k.Text2)
+		ui.Text(c, nui.T("{0} is a port on {1}, where this conversation runs. This machine cannot reach it directly.", addr, fa.at.machine)).TextColor(k.Text)
+		ui.Text(c, nui.T("Opened through the Hub, it stays forwarded here until you close it in Devices or quit Paddock.")).FontSize(nui.FSSm).TextColor(k.Text2)
 		if fa.err != "" {
 			nui.ErrorText(c, fa.err)
 		}

@@ -218,9 +218,9 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		outer.Padding(8, 12, 12, 12)
 	}
 	if !nui.Can(w, "full") {
-		msg := nui.T("This device can only view; messages need full permission.")
+		msg := nui.T("This device can only view. Sending needs full permission.")
 		if nui.Can(w, "approve") {
-			msg = nui.T("This device can view and approve; messages need full permission.")
+			msg = nui.T("This device can view and approve. Sending needs full permission.")
 		}
 		outer.Padding(16).Children(func() { nui.Faint(c, msg).TextAlign(ui.Center) })
 		return
@@ -390,7 +390,7 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 			}
 			if !d.Steer {
 				mn.Separator()
-				mn.Item(nui.T("{0} reads new messages only between turns", d.Agent.ProgramName)).Disabled(true)
+				mn.Item(nui.T("{0} reads messages only between turns", d.Agent.ProgramName)).Disabled(true)
 			}
 		}, nui.MenuLook(c))
 	})
@@ -404,7 +404,7 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, stopped, working bool) {
 	k := nui.Tok(c)
 	cp := &st.comp
-	ph := nui.T("Send a message, paste or drop images and files, @ to mention a file or another agent")
+	ph := nui.T("Message, drop files, or @ a file or agent")
 	if p.Phone {
 		ph = nui.T("Send a message") // the buttons under it say the rest
 	}

@@ -20,7 +20,7 @@ func TestSignInHold(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"This conversation began on another Claude account", "Continue in a copy", "Retry",
-		"Or sign in to alice@example.com again (run claude, then /login), and press Retry."} {
+		"Or sign in to alice@example.com again with claude /login, then press Retry."} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

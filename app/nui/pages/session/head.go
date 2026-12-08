@@ -108,7 +108,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		// it; narrower, it is a line of the ⋯ menu (an icon alone said
 		// nothing, and crowded the name).
 		if full && !p.Phone && width >= 760 && !sec {
-			if nui.Btn(c, nui.T("Split"), "split", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Split this conversation into lines (⌘⇧S)")).Clicked() {
+			if nui.Btn(c, nui.T("Split"), "split", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Split into lines of work · ⌘⇧S")).Clicked() {
 				openSplit(st, selectionOf(st, d), "")
 			}
 		}
@@ -119,7 +119,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				label += fmt.Sprintf(" · %d", n)
 			}
 			kind := nui.BtnDefault
-			b := nui.Btn(c, labelIf(width >= 760, label), "sidebar.right", kind, nui.BtnSm).Tooltip(nui.T("The worktree's changes and checkpoints"))
+			b := nui.Btn(c, labelIf(width >= 760, label), "sidebar.right", kind, nui.BtnSm).Tooltip(nui.T("Changes and checkpoints"))
 			if side {
 				b.Background(k.AccentSoft)
 			}
@@ -213,11 +213,11 @@ func poolTip(uses []client.PoolUse) string {
 			if w.Scope != "" {
 				name += " · " + nui.T(w.Scope)
 			}
-			lines = append(lines, nui.T("This session used {0} of {1}'s {2} window ({3} used in all)",
+			lines = append(lines, nui.T("This conversation used {0} of {1}'s {2} window, {3} in all",
 				percent(w.Share), u.Account, name, percent(w.Used)))
 		}
 		if len(u.Windows) == 0 && u.Requests > 0 {
-			lines = append(lines, nui.T("This session used {0} tokens of {1}", nui.TokensText(u.TokensIn+u.TokensOut), u.Account))
+			lines = append(lines, nui.T("This conversation used {0} tokens of {1}", nui.TokensText(u.TokensIn+u.TokensOut), u.Account))
 		}
 	}
 	if len(lines) == 0 {
@@ -274,7 +274,7 @@ func contextUse(c *ui.Context, p *nui.Page, a client.Agent) {
 func contextTip(a client.Agent) string {
 	tip := nui.T("{0} of {1} tokens of context used", nui.TokensText(a.ContextUsed), nui.TokensText(a.ContextSize))
 	if n := a.AutoCompact.Percent(a.ContextSize); n > 0 {
-		tip += "\n" + nui.T("Compacts at {0}% between turns", n)
+		tip += "\n" + nui.T("Compacts at {0}%", n)
 	}
 	return tip
 }
@@ -426,7 +426,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		if item(nui.T("Undo last turn"), "arrow.uturn.backward", "").Chosen() {
-			ask(st, nui.T("Undo the last turn? Files go back to before it; the undone branch is kept."), nui.T("Undo last turn"), func() {
+			ask(st, nui.T("Undo the last turn? Files go back too. The undone part is kept as a branch."), nui.T("Undo last turn"), func() {
 				p.App.Do(func(ctx context.Context, s client.Source) error {
 					t, err := teamOps(s)
 					if err != nil {
@@ -438,7 +438,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		}
 
 		nui.MenuGroup(m, "branch", nui.T("Branch out"), false)
-		if item(nui.T("Fork"), "fork", nui.T("New session in its own worktree")).Chosen() {
+		if item(nui.T("Fork"), "fork", nui.T("A new conversation with its own copy of the files")).Chosen() {
 			goTo(p, func(ctx context.Context, s client.Source) (string, error) {
 				t, err := teamOps(s)
 				if err != nil {
@@ -476,7 +476,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		})
 		if !p.Phone {
-			it := item(nui.T("Split into lines…"), "split", "").Tooltip(nui.T("Give each line of work to the agent that suits it"))
+			it := item(nui.T("Split into lines…"), "split", "").Tooltip(nui.T("Give each line of work to a suitable agent"))
 			if full {
 				it.Shortcut(ui.Cmd|ui.Shift, ui.KeyS)
 			}
@@ -484,7 +484,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				openSplit(st, selectionOf(st, d), "")
 			}
 		}
-		if item(nui.T("Add an agent…"), "new", nui.T("It works in its own worktree")).Chosen() {
+		if item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back")).Chosen() {
 			addagent.Open(w, a.ID)
 		}
 
@@ -515,7 +515,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			nui.MenuGroup(m, "terminal", nui.T("Terminal"), false)
 		}
 		if hasTerm && !p.Phone {
-			if item(nui.T("Agent's terminal"), "cpu", "").Tooltip(nui.T("Open the agent's own TUI in the terminal")).Chosen() {
+			if item(nui.T("Agent's terminal"), "cpu", "").Tooltip(nui.T("Open the agent's own interface in a terminal")).Chosen() {
 				was := "conversation"
 				if a.View == client.ViewTerminal {
 					was = "terminal"
@@ -524,7 +524,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		if hasShell && !p.Phone {
-			if item(nui.T("Open a shell here"), "terminal", "").Tooltip(nui.T("In the session's worktree")).Chosen() {
+			if item(nui.T("Open a shell here"), "terminal", "").Tooltip(nui.T("In this conversation's folder")).Chosen() {
 				if err := sh.OpenShell(a.ID); err != nil {
 					p.App.Toast(nui.ErrText(err))
 				}

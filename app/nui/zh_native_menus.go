@@ -4,14 +4,14 @@ package nui
 // zhNative.
 func init() {
 	for en, zh := range map[string]string{
-		"Branch out":                                        "分出",
-		"New session in its own worktree":                   "在独立工作树里开新会话",
-		"It works in its own worktree":                      "在独立工作树里工作",
+		"Branch out": "分出",
+		"A new conversation with its own copy of the files": "新对话，独立的文件副本",
+		"It works alongside, then reports back":             "并行工作，完成后汇报",
 		"The lead compares and merges":                      "主控比较并合并",
 		"Summarize to free up context":                      "总结以腾出上下文",
 		"Codex keeps working toward it":                     "Codex 持续朝它推进",
 		"Agent's terminal":                                  "Agent 终端",
-		"Give each line of work to the agent that suits it": "把每条线交给合适的 Agent",
+		"Give each line of work to a suitable agent":        "每条线交给合适的 Agent",
 		"Asks before each command and edit":                 "每个命令和编辑前都询问",
 		"Edits go ahead; commands still ask":                "编辑直接通过，命令仍询问",
 		"Reads and plans; changes nothing":                  "只读和规划，不改动",

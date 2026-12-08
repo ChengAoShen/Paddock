@@ -91,7 +91,7 @@ func TestMessageActionsOnHover(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Edit this message and send it again?") {
+	if !tt.HasText("Edit and resend this message? Files and conversation go back to before it. The undone part is kept as a branch.") {
 		t.Fatalf("no question: %q", tt.Texts())
 	}
 	n := len(detail(t, m, "a-backend").Items)
@@ -170,7 +170,7 @@ func TestRewindToHere(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if !tt.HasText("Rewind the conversation to this message?") {
+	if !tt.HasText("Rewind to this message? Files go back too. The later part is kept as a branch.") {
 		t.Fatalf("no question: %q", tt.Texts())
 	}
 	if err := tt.Click("Rewind to here"); err != nil {

@@ -132,7 +132,7 @@ func form(c *ui.Context, p *nui.Page, w *client.Workspace, s *sheet, leadName st
 		})
 		ui.Column(c).Gap(6).Children(func() {
 			nui.SectLabel(c, nui.T("What should it do?"))
-			area := nui.TextAreaBox(c, &s.task, nui.T("Describe the task: what to change, where, and how to know it is done.")).Lines(4, 10).FontSize(nui.FS)
+			area := nui.TextAreaBox(c, &s.task, nui.T("What to change, where, and how to know it is done")).Lines(4, 10).FontSize(nui.FS)
 			if s.tried && strings.TrimSpace(s.task) == "" {
 				area.BorderColor(k.Red)
 				nui.ErrorText(c, nui.T("Say what it should do."))
@@ -151,7 +151,7 @@ func form(c *ui.Context, p *nui.Page, w *client.Workspace, s *sheet, leadName st
 				}
 				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
 			})
-			ui.Text(c, nui.T("It starts in its own worktree, branched from {0}'s files, and reports to {0} when it is done.", leadName)).
+			ui.Text(c, nui.T("It works on its own and reports to {0} when done.", leadName)).
 				FontSize(nui.FSXs).LineHeight(1.5).TextColor(k.Text3)
 		})
 		if s.err != "" {

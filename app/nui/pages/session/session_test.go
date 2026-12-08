@@ -50,7 +50,7 @@ func TestSessionShowsTheConversation(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	for _, s := range []string{"This agent tree", "Plan", "Map the current sign-in flow", "Current session", "Split",
+	for _, s := range []string{"This agent tree", "Plan", "Map the current sign-in flow", "Current conversation", "Split",
 		"Changes · 5", "Working…", "Search \"challenge\" in internal/auth", "Sub-agent · Test runner"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -266,8 +266,8 @@ func TestNoteLines(t *testing.T) {
 		{Kind: "title", Title: "Passkeys"}:                                             "Title: Passkeys",
 		{Kind: "notice", Title: "Rate limit reached"}:                                  "Rate limit reached",
 		{Kind: "notice", Title: "Heads up", Detail: "disk low"}:                        "Heads up · disk low",
-		{Kind: "model_refused", Agent: "Codex", Title: "gpt-9", Detail: "GPT-6.2 Sol"}: "Codex could not be set to gpt-9; it is running on GPT-6.2 Sol",
-		{Kind: "model_refused", Agent: "Goose", Title: "claude-opus-5-5"}:              "Goose could not be set to claude-opus-5-5; it is running on its own default model",
+		{Kind: "model_refused", Agent: "Codex", Title: "gpt-9", Detail: "GPT-6.2 Sol"}: "Codex could not switch to gpt-9 and stays on GPT-6.2 Sol",
+		{Kind: "model_refused", Agent: "Goose", Title: "claude-opus-5-5"}:              "Goose could not switch to claude-opus-5-5 and stays on its own default model",
 	} {
 		if got := noteText(n); got != want {
 			t.Errorf("noteText(%+v) = %q, want %q", *n, got, want)
@@ -275,7 +275,7 @@ func TestNoteLines(t *testing.T) {
 	}
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
-	if got := noteText(&client.Note{Kind: "model_refused", Agent: "Codex", Title: "gpt-9"}); got != "Codex 无法切换到 gpt-9，正在使用 它自己的默认模型" {
+	if got := noteText(&client.Note{Kind: "model_refused", Agent: "Codex", Title: "gpt-9"}); got != "Codex 无法切换到 gpt-9，仍在用 它自己的默认模型" {
 		t.Errorf("zh: %q", got)
 	}
 }
@@ -303,18 +303,18 @@ func TestContextTipAutoCompact(t *testing.T) {
 		t.Errorf("contextTip = %q, want %q", got, want)
 	}
 	a.AutoCompact = &client.AutoCompact{At: .8, Command: "compact"}
-	if got, want := contextTip(a), "168k of 200k tokens of context used\nCompacts at 80% between turns"; got != want {
+	if got, want := contextTip(a), "168k of 200k tokens of context used\nCompacts at 80%"; got != want {
 		t.Errorf("contextTip = %q, want %q", got, want)
 	}
 	a.AutoCompact = &client.AutoCompact{Tokens: 150000, Command: "compact"}
-	if got := contextTip(a); !strings.HasSuffix(got, "Compacts at 75% between turns") {
+	if got := contextTip(a); !strings.HasSuffix(got, "Compacts at 75%") {
 		t.Errorf("contextTip for a token threshold = %q", got)
 	}
 	_, m := newApp(t, "/session/a-review", false)
-	if d := detail(t, m, "a-review"); d.Agent.AutoCompact == nil || !strings.Contains(contextTip(d.Agent), "between turns") {
+	if d := detail(t, m, "a-review"); d.Agent.AutoCompact == nil || !strings.Contains(contextTip(d.Agent), "Compacts at") {
 		t.Errorf("the sample's OpenCode session: %+v", d.Agent.AutoCompact)
 	}
-	if d := detail(t, m, "a-lead"); strings.Contains(contextTip(d.Agent), "between turns") {
+	if d := detail(t, m, "a-lead"); strings.Contains(contextTip(d.Agent), "Compacts at") {
 		t.Error("Claude's native threshold is shown as Paddock's")
 	}
 	n := &client.Note{Kind: "compaction", Running: true, Percent: 82}
@@ -591,7 +591,7 @@ func TestRewindToAMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Rewind the conversation to this message?") {
+	if !tt.HasText("Rewind to this message? Files go back too. The later part is kept as a branch.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
 	if err := tt.Click("Rewind to here"); err != nil {

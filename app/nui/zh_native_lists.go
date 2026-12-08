@@ -7,9 +7,9 @@ func init() {
 	for en, zh := range map[string]string{
 		"Paddock {0} available": "Paddock {0} 可更新",
 		"Update":                "更新",
-		"Stopped. Resume it, or send a message, to continue.": "已停止。点“恢复”或发一条消息即可继续。",
-		"Start its agent again where it left off":             "重新启动 Agent，接着之前的对话",
-		"Send a message to resume this conversation":          "发一条消息即可恢复这个对话",
+		"Stopped. Resume or send a message to go on.": "已停止，恢复或发消息即可继续。",
+		"Start its agent again where it left off":     "重新启动 Agent，接着之前的对话",
+		"Send a message to resume this conversation":  "发一条消息即可恢复这个对话",
 		"Open Shell":      "打开终端",
 		"Open in the app": "在应用中打开",
 		"Prototypes and PDFs show in the Paddock app on a computer.": "原型和 PDF 在电脑上的 Paddock 应用中显示。",

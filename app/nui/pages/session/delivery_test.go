@@ -121,11 +121,11 @@ func TestWorkingSendMenuWithoutSteer(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	want := "Queue|Stop and send|-|Antigravity CLI reads new messages only between turns"
+	want := "Queue|Stop and send|-|Antigravity CLI reads messages only between turns"
 	if got := strings.Join(tt.Menu(), "|"); got != want {
 		t.Fatalf("menu %q", got)
 	}
-	if err := tt.ChooseMenuItem("Antigravity CLI reads new messages only between turns"); err == nil {
+	if err := tt.ChooseMenuItem("Antigravity CLI reads messages only between turns"); err == nil {
 		t.Error("the hint can be chosen")
 	}
 	tt.CloseMenu()

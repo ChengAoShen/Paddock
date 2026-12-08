@@ -61,7 +61,7 @@ func btwQuestion(text string) (string, bool) {
 // withBtw puts Paddock's /btw first among the agent's commands; an agent
 // command of the same name gives way to it.
 func withBtw(cmds []client.Command) []client.Command {
-	out := []client.Command{{Name: btwCmd, Description: nui.T("Ask a side question; the agent keeps working and its conversation stays as it is")}}
+	out := []client.Command{{Name: btwCmd, Description: nui.T("Ask a side question without interrupting")}}
 	for _, c := range cmds {
 		if c.Name != btwCmd {
 			out = append(out, c)
@@ -159,7 +159,7 @@ func sideButton(c *ui.Context, p *nui.Page, st *state, width float32) {
 	has := loadSide(p, st.id, st.btw.sid).Value != nil
 	label := nui.T("Side question")
 	b := ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6).Radius(nui.RBtn).Shrink(0).Background(k.BtnBG).Border(1, k.BtnBorder).
-		TextColor(k.Text).Label(label).Tooltip(nui.T("Ask about the work without interrupting it (/btw, ⌘⇧B)"))
+		TextColor(k.Text).Label(label).Tooltip(nui.T("Ask about the work without interrupting it · /btw · ⌘⇧B"))
 	if st.btw.open {
 		b.Background(k.AccentSoft)
 	} else if b.Hovered() {
@@ -205,7 +205,7 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		nui.Icon(c, "bubble", 15).TextColor(k.AccentInk)
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, nui.T("Side question")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine()
-			ui.Text(c, nui.T("Not part of the conversation; the agent keeps working.")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
+			ui.Text(c, nui.T("Kept out of the conversation")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
 		})
 		if side != nil && full {
 			if nui.Btn(c, nui.T("Clear"), "", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("End the side thread")).Clicked() {
@@ -217,7 +217,7 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		}
 	})
 	if side != nil && side.Truncated {
-		nui.Faint(c, nui.T("The conversation is long: the side thread started from its latest part.")).Padding(6, 16, 0, 16)
+		nui.Faint(c, nui.T("The conversation is long, so this starts from its latest part")).Padding(6, 16, 0, 16)
 	}
 
 	var items []client.Item
@@ -256,7 +256,7 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		list.Children(func() {
 			if n == 0 {
 				ui.Column(c).Padding(24, 16).Gap(6).Children(func() {
-					nui.Faint(c, nui.T("Ask about the work in progress: what it is doing, why, where something is. The answer stays here, out of the conversation, and the agent keeps working."))
+					nui.Faint(c, nui.T("Ask what it is doing, why, or where something is"))
 				})
 			}
 		})
@@ -282,11 +282,11 @@ func answerActions(c *ui.Context, p *nui.Page, st *state, it *client.Item, full,
 			return
 		}
 		if nui.Btn(c, nui.T("Insert into the conversation"), "quote", nui.BtnGhost, nui.BtnSm).
-			Tooltip(nui.T("Quote it in the composer, to edit and send")).Clicked() {
+			Tooltip(nui.T("Quote it in the composer")).Clicked() {
 			insertAnswer(p, st, text)
 		}
 		if latest && nui.Btn(c, nui.T("Continue as its own conversation"), "branch", nui.BtnGhost, nui.BtnSm).
-			Tooltip(nui.T("A fork of this conversation, in a worktree of its own, with the side conversation in it")).Clicked() {
+			Tooltip(nui.T("A new conversation from here, with this side thread")).Clicked() {
 			continueSide(p, st)
 		}
 	})

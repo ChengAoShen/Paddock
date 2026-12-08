@@ -108,7 +108,7 @@ func TestAddAgentSheet(t *testing.T) {
 	if !tt.HasText("Say what it should do.") || len(taskAgents(t, m, "t-flaky")) != before {
 		t.Fatalf("an empty task was accepted: %q", tt.Texts())
 	}
-	if err := tt.Click("Describe the task: what to change, where, and how to know it is done."); err != nil {
+	if err := tt.Click("What to change, where, and how to know it is done"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("Review the polling change")
@@ -166,7 +166,7 @@ func TestAddAgentFromTeammate(t *testing.T) {
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "It joins") {
 		t.Fatalf("no \"It joins\": %q", tt.Texts())
 	}
-	if err := tt.Click("Describe the task: what to change, where, and how to know it is done."); err != nil {
+	if err := tt.Click("What to change, where, and how to know it is done"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("Check the redirect")
@@ -249,7 +249,7 @@ func TestTreeProjectView(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Agents in this project") || !tt.HasText(label) || !tt.HasText("Current session") {
+	if !tt.HasText("Agents in this project") || !tt.HasText(label) || !tt.HasText("Current conversation") {
 		t.Fatalf("the project's agents: want %q in %q", label, tt.Texts())
 	}
 	// The choice is the app's, not the session's.

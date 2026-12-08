@@ -20,7 +20,7 @@ import (
 func canCompact(d *client.SessionDetail) (bool, string) {
 	switch d.Agent.Status {
 	case client.StatusStopped, client.StatusError, client.StatusDone, client.StatusQueued:
-		return false, nui.T("The session is not running")
+		return false, nui.T("The conversation is not running")
 	}
 	if d.Agent.Driver == "native" && (d.Agent.Program == "claude" || d.Agent.Program == "codex") {
 		return true, ""
@@ -53,7 +53,7 @@ func compactButton(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *clien
 	}
 	k := nui.Tok(c)
 	ok, why := canCompact(d)
-	tip := nui.T("Summarize the conversation so far to free up context")
+	tip := nui.T("Summarize to free up context")
 	if !ok {
 		tip = why
 	}

@@ -194,7 +194,7 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	})
 	if nui.Can(w, "full") {
 		if nui.Btn(c, nui.T("Add an agent…"), "plus", nui.BtnDefault, nui.BtnSm).Justify(ui.Center).MarginTop(8).Shrink(0).
-			Tooltip(nui.T("Add another agent to this conversation: it works in its own worktree under the lead")).Clicked() {
+			Tooltip(nui.T("Add another agent under the lead")).Clicked() {
 			addagent.Open(w, d.Agent.ID)
 		}
 	}
@@ -233,7 +233,7 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	note := ""
 	switch {
 	case a.ID == d.Agent.ID:
-		note = nui.T("Current session")
+		note = nui.T("Current conversation")
 	case a.Origin != "":
 		o, _ := findAgent(all, a.Origin)
 		name := a.Origin

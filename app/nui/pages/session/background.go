@@ -142,7 +142,7 @@ func tasksPanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 		nui.Icon(c, "terminal", 14).TextColor(k.AccentInk)
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, nui.T("Background tasks")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine()
-			ui.Text(c, nui.T("What the agent keeps running after its turn")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
+			ui.Text(c, nui.T("Tasks still running after the turn")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
 		})
 		if nui.IconBtn(c, "xmark", nui.T("Close"), 12).Clicked() {
 			st.bg.open = false
@@ -188,7 +188,7 @@ func taskRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, t c
 			ui.Text(c, t.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).Tooltip(t.Title)
 			ui.Text(c, status+" · "+taskElapsed(t)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
 			if t.Running() && t.CanStop && full {
-				if nui.Btn(c, nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnXs).Label(nui.T("Stop {0}", t.Title)).Tooltip(nui.T("Stop this task; the agent goes on")).Clicked() {
+				if nui.Btn(c, nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnXs).Label(nui.T("Stop {0}", t.Title)).Tooltip(nui.T("Stop this task. The agent goes on.")).Clicked() {
 					stopTask(p, st, d.Agent.ID, t.ID)
 				}
 			}
@@ -303,7 +303,7 @@ func reviewButton(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if !canReview(d) || !nui.Can(p.Workspace(), "full") {
 		return
 	}
-	nui.Btn(c, nui.T("Review changes…"), "magnifyingglass", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Codex reviews the changes and lists what it finds")).
+	nui.Btn(c, nui.T("Review changes…"), "magnifyingglass", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Codex reviews the changes")).
 		PopoverMenuButton(func(m *ui.Menu) { reviewMenu(m, p, st, d) })
 }
 
@@ -560,7 +560,7 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 		panel.Width(460).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
 		panel.Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
-			nui.Faint(c, nui.T("Codex keeps working toward it over turns until it is done, paused or cleared."))
+			nui.Faint(c, nui.T("Codex keeps working toward it until done, paused or cleared."))
 			ui.TextArea(c, &ga.text).Lines(3, 8).FillWidth().AutoFocus().Label(nui.T("Objective")).Placeholder(nui.T("What should be true when Codex is done?"))
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {

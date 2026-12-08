@@ -56,10 +56,10 @@ func forkFrom(p *nui.Page, d *client.SessionDetail, it *client.Item) {
 func rewindTo(p *nui.Page, st *state, d *client.SessionDetail, it *client.Item, edit bool) {
 	id, item, at, text := d.Agent.ID, it.ID, it.Time, it.Text
 	lost := len(it.Images)+len(it.Files) > 0
-	q := nui.T("Rewind the conversation to this message? Files go back to before it; the later part is kept as a branch.")
+	q := nui.T("Rewind to this message? Files go back too. The later part is kept as a branch.")
 	ok := nui.T("Rewind to here")
 	if edit {
-		q = nui.T("Edit this message and send it again? Files go back to before its turn and the conversation to the message before it; the undone branch is kept, and its text goes into the composer.")
+		q = nui.T("Edit and resend this message? Files and conversation go back to before it. The undone part is kept as a branch.")
 		ok = nui.T("Edit & resend")
 		if lost {
 			q += " " + nui.T("Its attachments cannot be restored: attach them again.")
@@ -96,7 +96,7 @@ func messageItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.S
 	}
 	idle := !d.Busy && !it.Time.IsZero()
 	if it.Kind == "user" {
-		if m.Item(nui.T("Edit & resend")).Disabled(!idle).Tooltip(nui.T("Put it back in the composer, from before it")).Chosen() {
+		if m.Item(nui.T("Edit & resend")).Disabled(!idle).Tooltip(nui.T("Put it back in the composer and go back to before it")).Chosen() {
 			rewindTo(p, st, d, it, true)
 		}
 		if m.Item(nui.T("Rewind to here")).Disabled(!idle).Tooltip(nui.T("Undo this message and everything after it")).Chosen() {
@@ -104,7 +104,7 @@ func messageItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.S
 		}
 	}
 	if m.Item(nui.T("Fork from here")).Disabled(it.Time.IsZero()).
-		Tooltip(nui.T("A copy of the conversation as it was at this message, in its own worktree")).Chosen() {
+		Tooltip(nui.T("A new conversation from this point")).Chosen() {
 		forkFrom(p, d, it)
 	}
 }

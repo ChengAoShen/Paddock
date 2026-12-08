@@ -99,8 +99,8 @@ var zhNative = map[string]string{
 	"Leave the sample": "退出示例",
 	// The session page: rewind to a message; context use in the header.
 	"Rewind to here": "回退到这里",
-	"Undo this message and everything after it":                                                                "撤销这条消息及之后的一切",
-	"Rewind the conversation to this message? Files go back to before it; the later part is kept as a branch.": "把对话回退到这条消息？文件回到这条消息之前；之后的部分会作为分支保留。",
+	"Undo this message and everything after it":                                      "撤销这条消息及之后的一切",
+	"Rewind to this message? Files go back too. The later part is kept as a branch.": "回退到这条消息？文件一并回退，之后的部分保留为分支。",
 	"Context":                           "上下文",
 	"{0} of {1} tokens of context used": "上下文已用 {0} / {1} tokens",
 }

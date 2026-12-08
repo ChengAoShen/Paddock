@@ -136,7 +136,7 @@ func view(c *ui.Context, p *nui.Page) {
 		p.Route.HideTabs()
 	}
 	if id == "" {
-		frame(c, p, func() { nui.Empty(c, nui.T("No session"), nil) })
+		frame(c, p, func() { nui.Empty(c, nui.T("No conversation"), nil) })
 		return
 	}
 	d := loadDetail(p, id)
@@ -148,7 +148,7 @@ func view(c *ui.Context, p *nui.Page) {
 		// Not the page before's title in the bar, and a way on.
 		p.SetTitle(nui.T("Conversation"))
 		frame(c, p, func() {
-			nui.Empty(c, nui.T("Session not found"), func() {
+			nui.Empty(c, nui.T("Conversation not found"), func() {
 				if d.Err != nil {
 					nui.Muted(c, nui.ErrText(d.Err))
 				}

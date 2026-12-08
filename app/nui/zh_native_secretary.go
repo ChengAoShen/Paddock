@@ -26,7 +26,7 @@ func init() {
 		"Secretary Bot settings":                    "秘书 Bot 设置",
 		"Reset Secretary Bot's conversation":        "重置秘书 Bot 的对话",
 		"A fresh conversation; its notes stay":      "开始新的对话，笔记保留",
-		"Start a fresh conversation with Secretary Bot? It keeps its notes (NOTES.md).": "和秘书 Bot 开始新的对话？它的笔记（NOTES.md）会保留。",
+		"Start a fresh conversation with Secretary Bot? Its notes stay.": "和秘书 Bot 重新开始对话？笔记会保留。",
 		"Reset": "重置",
 		"Secretary Bot is one standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used.": "秘书 Bot 是一个常驻对话，替你盯着这台 Hub 上的所有团队：告诉你哪些事等你处理，对审批给出建议。关闭时不运行，也不消耗额度。",
 		"Turn Secretary Bot on": "开启秘书 Bot",

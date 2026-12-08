@@ -44,7 +44,7 @@ func splitter(s client.Source) (client.Splitter, error) {
 func failText(err error) string {
 	s := nui.ErrText(err)
 	if strings.Contains(strings.ToLower(err.Error()), "not supported") {
-		return nui.T("This data source can't split yet: the Hub's split endpoints are coming.")
+		return nui.T("This Hub cannot split conversations yet.")
 	}
 	return s
 }
@@ -473,7 +473,7 @@ func splitHead(c *ui.Context, sp *splitPanel, d *client.SessionDetail, w *client
 	src := nui.T("Suggested lines for the whole conversation")
 	switch {
 	case sp.sel.From != "":
-		src = nui.T("From a point in history: the code starts from that message's checkpoint.")
+		src = nui.T("From this message: the code starts from its checkpoint")
 	case len(sp.sel.Items) > 0 || sp.sel.Text != "":
 		src = nui.T("From the selection")
 	}
@@ -725,7 +725,7 @@ func packView(c *ui.Context, lc *lineCard, d *client.SessionDetail) {
 			pk.Excerpts = append(pk.Excerpts[:drop:drop], pk.Excerpts[drop+1:]...)
 		}
 		if len(pk.Excerpts) == 0 {
-			nui.Faint(c, nui.T("No excerpts: the line starts from its goal alone."))
+			nui.Faint(c, nui.T("No excerpts. The line starts from its goal."))
 		}
 		var addable []nui.Option
 		for _, it := range d.Items {
@@ -888,7 +888,7 @@ func rejoinView(c *ui.Context, p *nui.Page, st *state) {
 				}
 			})
 			ui.Column(c).Padding(14, 20).Gap(2).Children(func() {
-				nui.SettingRow(c, nui.T("Merge the code"), nui.T("The lead compares the branches' diffs and merges them."), func() { nui.Toggle(c, &rj.code) }).Padding(8, 0)
+				nui.SettingRow(c, nui.T("Merge the code"), nui.T("The lead compares the branches and merges them"), func() { nui.Toggle(c, &rj.code) }).Padding(8, 0)
 				nui.SettingRow(c, nui.T("Add a digest of the conversations"), nui.T("A merged summary joins this conversation."), func() { nui.Toggle(c, &rj.digest) }).Padding(8, 0)
 				if rj.err != "" {
 					nui.ErrorText(c, rj.err)

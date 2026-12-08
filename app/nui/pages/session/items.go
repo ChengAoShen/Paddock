@@ -336,7 +336,7 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 						openSplit(st, client.SplitSelection{From: cur.ID}, cur.ID)
 					}
 					if !msg && !cur.Time.IsZero() {
-						if m.Item(nui.T("Fork from here")).Tooltip(nui.T("A copy of the conversation as it was at this message, in its own worktree")).Chosen() {
+						if m.Item(nui.T("Fork from here")).Tooltip(nui.T("A new conversation from this point")).Chosen() {
 							forkFrom(p, d, &cur)
 						}
 					}
@@ -575,7 +575,7 @@ func noteText(n *client.Note) string {
 		if running == "" {
 			running = nui.T("its own default model")
 		}
-		return nui.T("{0} could not be set to {1}; it is running on {2}", n.Agent, n.Title, running)
+		return nui.T("{0} could not switch to {1} and stays on {2}", n.Agent, n.Title, running)
 	case "title":
 		return nui.T("Title: {0}", n.Title)
 	case "account":

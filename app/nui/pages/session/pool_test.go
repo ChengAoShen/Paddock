@@ -19,9 +19,9 @@ func TestPoolTip(t *testing.T) {
 		{Kind: "5h", Used: 81, Share: 23}, {Kind: "week", Scope: "Opus", Used: 54, Share: 4.2}}},
 		{Account: "codex · ChatGPT Pro", Requests: 2, TokensIn: 1500, TokensOut: 100}}
 	got := poolTip(uses)
-	want := "\nThis session used 23% of claude · Claude Max's 5h window (81% used in all)" +
-		"\nThis session used 4.2% of claude · Claude Max's Week · Opus window (54% used in all)" +
-		"\nThis session used 1.6k tokens of codex · ChatGPT Pro"
+	want := "\nThis conversation used 23% of claude · Claude Max's 5h window, 81% in all" +
+		"\nThis conversation used 4.2% of claude · Claude Max's Week · Opus window, 54% in all" +
+		"\nThis conversation used 1.6k tokens of codex · ChatGPT Pro"
 	if got != want {
 		t.Errorf("poolTip =\n%q, want\n%q", got, want)
 	}
@@ -30,7 +30,7 @@ func TestPoolTip(t *testing.T) {
 	}
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
-	if got := poolTip(uses[:1]); !strings.Contains(got, "本会话占用了 claude · Claude Max 5 小时窗口的 23%") {
+	if got := poolTip(uses[:1]); !strings.Contains(got, "本对话用了 claude · Claude Max 5 小时窗口的 23%") {
 		t.Errorf("zh %q", got)
 	}
 }

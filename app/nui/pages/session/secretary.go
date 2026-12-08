@@ -45,7 +45,7 @@ func secretaryMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 			openFind(st)
 		}
 		ok, why := canCompact(d)
-		if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize the conversation so far to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
+		if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
 			compactNow(p, d)
 		}
 		m.Separator()
@@ -53,7 +53,7 @@ func secretaryMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 			p.Go("/settings?section=secretary")
 		}
 		if m.Item(nui.T("Reset Secretary Bot's conversation")).Subtitle(nui.T("A fresh conversation; its notes stay")).Chosen() {
-			ask(st, nui.T("Start a fresh conversation with Secretary Bot? It keeps its notes (NOTES.md)."), nui.T("Reset"), func() {
+			ask(st, nui.T("Start a fresh conversation with Secretary Bot? Its notes stay."), nui.T("Reset"), func() {
 				ResetSecretary(p)
 			})
 		}
