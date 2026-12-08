@@ -386,7 +386,14 @@ func (p *phoneShell) openScanner() {
 		}
 		p.scanErr, p.scanFix = "", false
 	})
+	// Over the tab it was opened from (the Board's card, onboarding, Me):
+	// pushed on another tab's window it showed nowhere.
 	parent := p.wins[len(p.wins)-1]
+	if p.tabs != nil {
+		if i := p.tabs.Selected(); i >= 0 && i < len(p.wins) {
+			parent = p.wins[i]
+		}
+	}
 	parent.Push(win)
 }
 
