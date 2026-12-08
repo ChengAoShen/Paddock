@@ -65,8 +65,9 @@ func TestCandidates(t *testing.T) {
 func TestSettings(t *testing.T) {
 	home := t.TempDir()
 	b := New(home)
-	if !b.Settings.AgentsOn() || b.Port() != DefaultPort {
-		t.Fatalf("defaults: %+v", b.Settings)
+	// A home that is not the default one has a port of its own.
+	if !b.Settings.AgentsOn() || b.Port() <= DefaultPort || b.Port() > DefaultPort+500 || b.Port() != New(home).Port() {
+		t.Fatalf("defaults: %+v port %d", b.Settings, b.Port())
 	}
 	if b.Profile() != filepath.Join(home, "browser", "profile") {
 		t.Errorf("profile %q", b.Profile())

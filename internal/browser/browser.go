@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"net/url"
@@ -92,12 +93,47 @@ func (b *Browser) SaveSettings(s Settings) error {
 	return nil
 }
 
-// Port is the DevTools port.
+// Port is the DevTools port: the settings', else DefaultPort for the
+// default Paddock home and one derived from the home for any other, so
+// that two homes (a second Paddock, a test's) never share one browser.
 func (b *Browser) Port() int {
 	if b.Settings.Port > 0 {
 		return b.Settings.Port
 	}
-	return DefaultPort
+	return HomePort(b.Home)
+}
+
+// HomePort is the DevTools port of a Paddock home without a port of its
+// own: DefaultPort for the default home (~/.config/paddock, or under
+// XDG_CONFIG_HOME), else one of the 500 after it, by a hash of the home's
+// path.
+func HomePort(home string) int {
+	if home == "" || samePath(home, defaultHome()) {
+		return DefaultPort
+	}
+	h := fnv.New32a()
+	h.Write([]byte(filepath.Clean(home)))
+	return DefaultPort + 1 + int(h.Sum32()%500)
+}
+
+// defaultHome is Paddock's home when PADDOCK_HOME does not name one
+// (config.Home).
+func defaultHome() string {
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		return filepath.Join(x, "paddock")
+	}
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, ".config", "paddock")
+}
+
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
 }
 
 // Endpoint is the DevTools HTTP endpoint, http://127.0.0.1:<port>.
