@@ -696,8 +696,9 @@ func (h *Hub) startLine(ctx context.Context, src store.Session, meta agentd.Meta
 	if mode == "plain" {
 		role = "line"
 	}
-	create := agentd.CreateRequest{Agent: agent, Model: model, Mode: firstNonEmpty(p.Mode, meta.Mode), Direct: !meta.Gateway,
+	create := agentd.CreateRequest{Agent: agent, Model: model, Mode: firstNonEmpty(p.Mode, meta.Mode),
 		AutoApprove: meta.AutoApprove, Title: name + ": " + firstLine(p.Goal, 60)}
+	create.FollowMeta(meta)
 	cross := dev != here
 	if !cross {
 		// The session's machine: a worktree from the split point there.

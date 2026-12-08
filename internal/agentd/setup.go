@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -23,22 +24,41 @@ import (
 // switch between (agentcfg.Default.Switch), by the kind of its provider.
 var switchKinds = map[string]string{"claude": "claude", "codex": "codex"}
 
-// switchKind is the subscription kind a new session of agent id is held
-// to: its default is its own sign-in with Switch on, and it asks for the
-// vendor's own model (none, or a bare id), not a pool ref.
-func (m *Manager) switchKind(id, model string) string {
-	kind := switchKinds[id]
-	if kind == "" || strings.Contains(model, "/") {
-		return ""
+// poolRef: model is one only the quota pool serves (provider/model,
+// group/NAME) for agent id, one whose own sign-in knows bare model ids
+// (Claude Code, Codex; other agents name their own models with a slash).
+func poolRef(id, model string) bool {
+	return switchKinds[id] != "" && strings.Contains(model, "/")
+}
+
+// Follow makes req, a session made from another one (a fork, handoff,
+// split, continue, a team's worker), reach its models the way that one
+// does: through the pool (gateway without only), on its own vendor's
+// accounts (only, mapped to req's agent's vendor), or direct. A request
+// that names a way already keeps it, and one asking for a model only the
+// pool serves goes through the pool. With none of the three (gateway
+// false and only empty meaning "not known"), use FollowMeta or leave the
+// agent's default to decide.
+func (req *CreateRequest) Follow(gateway bool, only string) {
+	if req.Pool || req.Direct || req.Only != "" {
+		return
 	}
-	d, err := m.Defaults()
-	if err != nil {
-		return ""
+	switch {
+	case gateway && only == "", poolRef(req.Agent, req.Model):
+		req.Pool = true
+	case only != "" && switchKinds[req.Agent] != "":
+		req.Only = switchKinds[req.Agent]
+	default:
+		req.Direct = true
 	}
-	if v := d[id]; v.Direct && v.Switch {
-		return kind
-	}
-	return ""
+}
+
+// FollowMeta is Follow of session meta.
+func (req *CreateRequest) FollowMeta(meta Meta) { req.Follow(meta.Gateway, meta.Only) }
+
+// errDirectPool is a direct session asked for a model only the pool has.
+func errDirectPool(agent, model string) error {
+	return badRequest(fmt.Errorf("%s is a model of the quota pool: a direct session talks to %s's own sign-in, which cannot serve it; pick the agent's own model, or the quota pool", model, agent))
 }
 
 // gatewayFor is the gateway URL a session's agent is given: the gateway,

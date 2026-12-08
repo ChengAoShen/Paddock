@@ -41,6 +41,24 @@ type Settings struct {
 	AutoApprove bool         `json:"auto_approve,omitempty"`
 	Mode        string       `json:"mode,omitempty"`
 	Roster      []MemberSpec `json:"roster,omitempty"` // suggested workers for delegate
+	// Pool and Only are the way the team's first session reached its
+	// models when the team was made around it (the quota pool, or its
+	// vendor's own accounts): its teammates reach theirs the same way.
+	// With none of Direct, Pool and Only, each agent's default decides.
+	Pool bool   `json:"pool,omitempty"`
+	Only string `json:"only,omitempty"`
+}
+
+// route makes req reach its models the way the team's settings say.
+func (s Settings) route(req *agentd.CreateRequest) {
+	switch {
+	case s.Only != "":
+		req.Follow(true, s.Only)
+	case s.Direct:
+		req.Follow(false, "")
+	case s.Pool:
+		req.Follow(true, "")
+	}
 }
 
 // CreateTeamRequest starts a team for a task.
@@ -107,7 +125,8 @@ func (h *Hub) ensureTeam(me store.Session) store.Session {
 			task.Project = p.ID
 		}
 	}
-	set, _ := json.Marshal(Settings{Direct: !meta.Gateway, AutoApprove: meta.AutoApprove, Mode: meta.Mode})
+	set, _ := json.Marshal(Settings{Direct: !meta.Gateway, Pool: meta.Gateway && meta.Only == "", Only: meta.Only,
+		AutoApprove: meta.AutoApprove, Mode: meta.Mode})
 	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Template: TemplateSingle, Lead: me.ID, Settings: set})
 	if err != nil {
 		return me
@@ -470,10 +489,12 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 	if dir == "" {
 		return store.Session{}, agentd.Meta{}, errors.New("the delegating session has no directory")
 	}
+	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Node: "local",
+		Mode: firstNonEmpty(spec.Mode, set.Mode), AutoApprove: set.AutoApprove,
+		Title: name + ": " + firstLine(task, 60)}
+	set.route(&create)
 	row, meta, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Node: "local",
-			Mode: firstNonEmpty(spec.Mode, set.Mode), Direct: set.Direct, AutoApprove: set.AutoApprove,
-			Title: name + ": " + firstLine(task, 60)},
+		create: create,
 		row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
 			DelegatedBy: nm.By, TaskText: task},
 	})
@@ -523,8 +544,9 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 		return store.Session{}, agentd.Meta{}, errors.New("give the project's directory on that device (dir)")
 	}
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Node: node,
-		Mode: firstNonEmpty(spec.Mode, set.Mode), Direct: set.Direct, AutoApprove: set.AutoApprove,
+		Mode: firstNonEmpty(spec.Mode, set.Mode), AutoApprove: set.AutoApprove,
 		Title: name + ": " + firstLine(task, 60)}
+	set.route(&create) // the node is told the way, not left to its own defaults
 	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
 		DelegatedBy: nm.By, TaskText: task}
 	x, meta, err := h.spawn(ctx, spawnReq{create: create, row: row})

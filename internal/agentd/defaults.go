@@ -43,15 +43,34 @@ func (m *Manager) SetDefault(agent string, v agentcfg.Default) (agentcfg.Default
 // working settings when the request has none; the default device when
 // none is given (only where other machines can be reached: a node never
 // places sessions elsewhere).
+//
+// The way the session reaches its models is settled here too, once, so a
+// node given the request keeps it rather than deciding again from its own
+// defaults: a request naming one (Pool, Direct, Only) keeps it; otherwise
+// the agent's default does (Direct, with Switch held to the vendor's own
+// accounts), except that a pool model asked of a direct agent goes through
+// the pool (the model pickers offer it only there).
 func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	d, err := m.Defaults()
-	if err != nil || len(d) == 0 {
-		return req
+	if err != nil {
+		d = nil
 	}
 	req.Model, req.Mode, req.Effort = d.Fill(req.Agent, req.Model, req.Mode, req.Effort)
 	v := d[req.Agent]
-	if v.Direct {
-		req.Direct = true
+	if !req.Pool && !req.Direct && req.Only == "" {
+		switch {
+		case !v.Direct || poolRef(req.Agent, req.Model):
+			req.Pool = true
+		case v.Switch && switchKinds[req.Agent] != "":
+			req.Only = switchKinds[req.Agent]
+		default:
+			req.Direct = true
+		}
+	}
+	if req.Only != "" {
+		req.Pool, req.Direct = false, false
+	} else if req.Pool {
+		req.Direct = false
 	}
 	if req.Driver == "" {
 		req.Driver = v.Driver

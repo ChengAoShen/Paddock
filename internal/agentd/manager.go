@@ -186,6 +186,14 @@ type CreateRequest struct {
 	// Direct lets the agent talk to its vendor itself (its own sign-in
 	// and endpoints) instead of through Paddock's gateway.
 	Direct bool `json:"direct,omitempty"`
+	// Pool sends the session through the quota pool even when the
+	// agent's default is Direct; Only holds it to one vendor's own
+	// accounts through the gateway ("claude", "codex": Direct with
+	// Switch). With none of Pool, Direct and Only the agent's default
+	// decides (fillDefaults), and the request goes on to a node with the
+	// one chosen, so the node does not decide again.
+	Pool bool   `json:"pool,omitempty"`
+	Only string `json:"only,omitempty"`
 	// Env adds environment variables for the agent.
 	Env map[string]string `json:"env,omitempty"`
 	// AutoApprove answers every permission request with "allow once".
@@ -224,6 +232,9 @@ type CreateRequest struct {
 // agent starts in the background (watch the events for "ready").
 func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	req = m.fillDefaults(req)
+	if req.Direct && poolRef(req.Agent, req.Model) {
+		return Meta{}, errDirectPool(req.Agent, req.Model)
+	}
 	if !IsLocalNode(req.Node) {
 		r := m.router()
 		if r == nil {
@@ -260,15 +271,12 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	}
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
-		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now, SideOf: req.SideOf}
+		Gateway: !req.Direct, Only: req.Only, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now, SideOf: req.SideOf}
 	if req.Settings != nil && !req.Settings.IsZero() {
 		meta.Settings = req.Settings
 	}
 	if req.SideOf != "" {
 		meta.AutoApprove = false // a side thread's requests are Paddock's to answer (decideSide)
-	}
-	if kind := m.switchKind(a.ID, req.Model); kind != "" {
-		meta.Gateway, meta.Only = true, kind
 	}
 	if req.Driver == "native" && a.Native != "" {
 		meta.Driver = "native"

@@ -163,10 +163,12 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 			nameSource = store.NameUser
 		}
 	}
+	create := agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: inRepo, Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
+		Mode: firstNonEmpty(r.Mode, meta.Mode), AutoApprove: meta.AutoApprove,
+		Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"}
+	create.FollowMeta(meta) // the fork reaches its models as the session does
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: inRepo, Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
-			Mode: firstNonEmpty(r.Mode, meta.Mode), Direct: !meta.Gateway, AutoApprove: meta.AutoApprove,
-			Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"},
+		create: create,
 		row: store.Session{Team: team, Parent: parent, Role: firstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom,
 			NameSource: nameSource},
 		prefix:   prefix,
@@ -211,8 +213,11 @@ type HandoffRequest struct {
 	Model string `json:"model,omitempty"`
 	Mode  string `json:"mode,omitempty"`
 	// How: "full" (default; native session/load when it is the same
-	// agent, else the history as context), or "summary" (a cheap model
-	// writes a handoff note through the gateway).
+	// agent, else the history as context), "summary" (a cheap model
+	// writes a handoff note through the gateway) or "history" (the
+	// history as context in a new session, even of the same agent: a
+	// copy, for a conversation its agent will not go on with, as Claude
+	// Code's on another sign-in than the one it began on).
 	How  string `json:"how,omitempty"`
 	Note string `json:"note,omitempty"` // first instruction for the new agent
 }
@@ -226,14 +231,15 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	}
 	agent := firstNonEmpty(r.Agent, meta.Agent)
 	how := firstNonEmpty(r.How, "full")
-	if how != "full" && how != "summary" {
-		return OpResult{}, fmt.Errorf("how must be full or summary")
+	if how != "full" && how != "summary" && how != "history" {
+		return OpResult{}, fmt.Errorf("how must be full, summary or history")
 	}
 	h.mu.Lock()
 	canLoad := h.caps[id]
 	h.mu.Unlock()
 	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: r.Model, Mode: firstNonEmpty(r.Mode, meta.Mode), Node: firstNonEmpty(meta.Node, "local"),
-		Direct: !meta.Gateway, AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
+		AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
+	create.FollowMeta(meta)
 	var prefix string
 	prompt := r.Note
 	mode := how
@@ -457,9 +463,12 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 		h.teamEvent(team, "merge", map[string]any{"into": into, "sessions": r.Sessions})
 		return OpResult{Session: into}, nil
 	}
+	set := h.settings(team)
+	create := agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: firstNonEmpty(node, "local"),
+		AutoApprove: set.AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")}
+	set.route(&create)
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: firstNonEmpty(node, "local"),
-			Direct: h.settings(team).Direct, AutoApprove: h.settings(team).AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")},
+		create: create,
 		row:    store.Session{Team: team, Role: "merger", Name: h.uniqueName(team, "merger"), Origin: "merge", NameSource: store.NameSystem},
 		prompt: b.String(),
 	})

@@ -241,9 +241,11 @@ type ContinueRequest struct {
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Mode  string `json:"mode,omitempty"`
-	// How: "summary" (default; a cheap model writes a handoff note) or
+	// How: "summary" (default; a cheap model writes a handoff note),
 	// "full" (the conversation itself; for a live session of the same
-	// agent its own session is loaded).
+	// agent its own session is loaded) or "history" (the conversation
+	// itself, always as context in a new session: never the agent's own
+	// session, which another sign-in may not be allowed to go on with).
 	How  string `json:"how,omitempty"`
 	Note string `json:"note,omitempty"` // first instruction
 	// Dir is where the agent works; default the conversation's directory.
@@ -263,8 +265,8 @@ func (h *Hub) Continue(ctx context.Context, id string, r ContinueRequest) (OpRes
 		return OpResult{}, err
 	}
 	how := firstNonEmpty(r.How, "summary")
-	if how != "summary" && how != "full" {
-		return OpResult{}, badRequest(errors.New("how must be summary or full"))
+	if how != "summary" && how != "full" && how != "history" {
+		return OpResult{}, badRequest(errors.New("how must be summary, full or history"))
 	}
 	if x.Imported == "" && r.Dir == "" {
 		if _, err := h.m.Session(id); err == nil {
@@ -304,9 +306,13 @@ func (h *Hub) Continue(ctx context.Context, id string, r ContinueRequest) (OpRes
 	if model == "" && agent == src.Agent {
 		model = src.Model
 	}
+	create := agentd.CreateRequest{Agent: agent, Dir: dir, Model: model, Mode: r.Mode, Node: firstNonEmpty(r.Node, "local"),
+		Title: firstNonEmpty(src.Title, x.Title, "Continued conversation")}
+	if meta, err := h.m.Session(id); err == nil {
+		create.FollowMeta(meta) // as the session it continues did; else the agent's default
+	}
 	row, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: agent, Dir: dir, Model: model, Mode: r.Mode, Node: firstNonEmpty(r.Node, "local"),
-			Title: firstNonEmpty(src.Title, x.Title, "Continued conversation")},
+		create: create,
 		row: store.Session{Parent: src.ID, Role: src.Role, Name: firstNonEmpty(normName(r.Name), src.Name), Origin: "continue",
 			NameSource: firstNonEmpty(src.NameSource, store.NameSystem), TaskText: src.TaskText},
 		prefix:   prefix,

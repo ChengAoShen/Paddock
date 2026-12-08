@@ -554,6 +554,34 @@ func TestForkRewindHandoff(t *testing.T) {
 	}
 }
 
+// A fork or handoff of a direct session is direct too, though the
+// agent's default is the pool; a "history" handoff to the same agent
+// starts a copy with the transcript rather than loading its session.
+func TestDerivedKeepsRoute(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	meta, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: t.TempDir(), Direct: true, AutoApprove: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.m.Prompt(ctx, meta.ID, turnScript(acptest.Step{Say: "hello"}))
+	e.idle(t, meta.ID, 1)
+	var fr OpResult
+	e.post(t, "/v1/sessions/"+meta.ID+"/fork", ForkRequest{Prompt: acptest.Script(acptest.Step{Say: "forked"})}, &fr)
+	if fm, err := e.m.Session(fr.Session); err != nil || fm.Gateway {
+		t.Fatalf("fork of a direct session: %+v %v", fm, err)
+	}
+	var hr OpResult
+	e.post(t, "/v1/sessions/"+meta.ID+"/handoff", HandoffRequest{Agent: "fake", How: "history"}, &hr)
+	if hr.Mode != "history" {
+		t.Fatalf("history handoff %+v", hr)
+	}
+	hm, err := e.m.Session(hr.Session)
+	if err != nil || hm.Gateway || (hm.ACPSession != "" && hm.ACPSession == meta.ACPSession) {
+		t.Fatalf("history handoff: %+v %v", hm, err)
+	}
+}
+
 func TestCapabilityTools(t *testing.T) {
 	dir := t.TempDir()
 	e := newEnv(t)
