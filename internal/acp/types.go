@@ -375,7 +375,9 @@ type SetModelRequest struct {
 
 // ---- session/update ----
 
-// Session update kinds.
+// Session update kinds. UpdateSubagent is a sub-agent with a session of its
+// own (sessionId, title), or news of the one a tool call runs (toolCallId
+// with message, thought and/or status: its latest message, for its card).
 const (
 	UpdateUserMessage     = "user_message_chunk"
 	UpdateAgentMessage    = "agent_message_chunk"
@@ -388,9 +390,6 @@ const (
 	UpdateConfigOption    = "config_option_update"
 	UpdateSessionInfo     = "session_info_update"
 	UpdateUsage           = "usage_update"
-	// UpdateSubagent: a sub-agent with a session of its own (sessionId,
-	// title), or news of the one a tool call runs (toolCallId with message,
-	// thought and/or status): its latest message and thinking, for its card.
 	UpdateSubagent        = "subagent_update"
 	UpdateNotice          = "notice"
 	UpdateCompaction      = "compaction_update"
