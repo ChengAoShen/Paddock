@@ -14,6 +14,7 @@ var (
 	approvalPath = regexp.MustCompile(`^/v1/approvals/[^/]+$`)
 	termWSPath   = regexp.MustCompile(`^/v1/sessions/[^/]+/terminals/[^/]+/ws$`)
 	tunnelPath   = regexp.MustCompile(`^/v1/nodes/.+/tunnel/?$`)
+	framePath    = regexp.MustCompile(`^/v1/browser/tabs/.+/frame/?$`)
 )
 
 // AgentdPolicy: view-only devices read; approve devices also answer
@@ -22,11 +23,17 @@ var (
 // that types and may start programs, so it needs full permission unless
 // it only watches (readonly=1). The tunnel to a node's ports is the
 // Hub's own: devices forward ports through the forward service, where the
-// forwarding policy is (CheckForward).
+// forwarding policy is (CheckForward). The Hub's browser shows its status
+// and small pictures of its tabs to every device; its remote viewer, and
+// what changes it, need full permission.
 func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	switch {
 	case tunnelPath.MatchString(r.URL.Path):
 		return false
+	case framePath.MatchString(r.URL.Path):
+		// The remote viewer of the Hub's browser: a GET that shows a
+		// signed-in page whole, with the input that goes with it.
+		return perm.Allows(pairing.PermFull)
 	case termWSPath.MatchString(r.URL.Path):
 		if q := r.URL.Query().Get("readonly"); q == "1" || q == "true" {
 			return perm.Allows(pairing.PermView)

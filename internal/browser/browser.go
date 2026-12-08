@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -306,6 +307,11 @@ func (b *Browser) launchArgs() []string {
 		"--remote-debugging-address=127.0.0.1",
 		"--no-first-run",
 		"--no-default-browser-check",
+	}
+	// A machine with no screen (a server): no window to open. The tabs
+	// are seen and used through the remote viewer (view.go).
+	if NoDisplay() && !slices.ContainsFunc(b.Args, func(a string) bool { return strings.HasPrefix(a, "--headless") }) {
+		args = append(args, "--headless=new", "--window-size=1280,800")
 	}
 	return append(args, b.Args...)
 }

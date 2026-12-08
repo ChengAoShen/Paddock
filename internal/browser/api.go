@@ -1,0 +1,327 @@
+package browser
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The browser over the Hub's API, for an app that is not on the Hub's
+// machine (a desktop or phone paired with a remote Hub): what the Browser
+// page shows and does, and the remote viewer of one tab.
+//
+//	GET  /v1/browser                       Status: the browser, whether it runs, its tabs
+//	POST /v1/browser/open                  start it (and bring it to the front, where there is a screen) -> Status
+//	PUT  /v1/browser/settings              {"agents": bool}: let agents use it -> Status
+//	GET  /v1/browser/tabs/{id}/shot?width= a small JPEG of the tab
+//	POST /v1/browser/tabs/{id}/activate    bring the tab to the front
+//	GET  /v1/browser/tabs/{id}/frame?have= the viewer's picture: a JPEG at the tab's size, its size in CSS pixels
+//	                                       in X-Paddock-Width/-Height and its tag in X-Paddock-Frame; 304 when the
+//	                                       picture is the one tagged have
+//	POST /v1/browser/tabs/{id}/input       {"events": [InputEvent]}: the viewer's clicks, wheel and keys
+//
+// The remote layer lets devices with view permission read the status and
+// the small pictures, and only devices with full permission do the rest,
+// the viewer's pictures included (remote.AgentdPolicy). Only pictures and
+// input events cross: logins stay in the profile on this machine.
+
+// Status is the browser as the Browser page shows it.
+type Status struct {
+	Machine string `json:"machine"`           // the machine's name
+	Browser string `json:"browser,omitempty"` // "Google Chrome"; empty when none is installed
+	Missing bool   `json:"missing,omitempty"` // no browser installed
+	// NoDisplay: the machine has no screen, so the browser runs without a
+	// window and is used through the viewer.
+	NoDisplay bool      `json:"no_display,omitempty"`
+	Running   bool      `json:"running"`
+	Version   string    `json:"version,omitempty"`
+	Agents    bool      `json:"agents"` // agents get the browser tools
+	Profile   string    `json:"profile"`
+	Tabs      []TabInfo `json:"tabs"`
+}
+
+// TabInfo is an open page of the browser.
+type TabInfo struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+// API serves the browser of a Paddock home over HTTP.
+type API struct {
+	// Browser is the browser, its settings read again (default New(Home)).
+	Browser func() *Browser
+	// Machine names this machine (default the host name).
+	Machine func() string
+	// Idle is how long a tab's viewer stays attached after its last
+	// picture or input (default 15s): a viewer that closes just stops
+	// asking.
+	Idle time.Duration
+	// Every is the least time between two pictures of a tab (default
+	// 250ms: four a second).
+	Every time.Duration
+
+	mu      sync.Mutex
+	viewers map[string]*viewing
+}
+
+// NewAPI is the API of the browser under home.
+func NewAPI(home string) *API {
+	return &API{Browser: func() *Browser { return New(home) }}
+}
+
+// viewing is a tab's viewer while someone looks at it.
+type viewing struct {
+	mu    sync.Mutex // one picture at a time
+	v     *Viewer
+	timer *time.Timer
+	at    time.Time // when frame was taken
+	frame Frame
+	tag   string
+}
+
+func (a *API) idle() time.Duration {
+	if a.Idle > 0 {
+		return a.Idle
+	}
+	return 15 * time.Second
+}
+
+func (a *API) every() time.Duration {
+	if a.Every > 0 {
+		return a.Every
+	}
+	return 250 * time.Millisecond
+}
+
+// Status reads the browser's state.
+func (a *API) Status(ctx context.Context) Status {
+	b := a.Browser()
+	st := Status{Agents: b.Settings.AgentsOn(), Profile: b.Profile(), NoDisplay: NoDisplay(), Tabs: []TabInfo{}}
+	if a.Machine != nil {
+		st.Machine = a.Machine()
+	} else {
+		st.Machine, _ = os.Hostname()
+	}
+	if inst, err := b.Installed(); err != nil {
+		st.Missing = true
+	} else {
+		st.Browser = inst.Name
+	}
+	if v := b.Running(ctx); v != nil {
+		st.Running, st.Version = true, v.Browser
+		tabs, _ := b.Tabs(ctx)
+		for _, t := range tabs {
+			st.Tabs = append(st.Tabs, TabInfo{ID: t.ID, Title: t.Title, URL: t.URL})
+		}
+	}
+	return st
+}
+
+// viewer is the viewer of tab id, attached now if it was not.
+func (a *API) viewer(ctx context.Context, id string) (*viewing, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if vw := a.viewers[id]; vw != nil {
+		vw.timer.Reset(a.idle())
+		return vw, nil
+	}
+	v, err := a.Browser().View(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	vw := &viewing{v: v}
+	vw.timer = time.AfterFunc(a.idle(), func() { a.drop(id, vw) })
+	if a.viewers == nil {
+		a.viewers = map[string]*viewing{}
+	}
+	a.viewers[id] = vw
+	return vw, nil
+}
+
+func (a *API) drop(id string, vw *viewing) {
+	a.mu.Lock()
+	if a.viewers[id] == vw {
+		delete(a.viewers, id)
+	}
+	a.mu.Unlock()
+	vw.timer.Stop()
+	vw.v.Close()
+}
+
+// Viewing is how many tabs have a viewer attached now.
+func (a *API) Viewing() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.viewers)
+}
+
+// Close detaches every viewer.
+func (a *API) Close() {
+	a.mu.Lock()
+	vs := a.viewers
+	a.viewers = nil
+	a.mu.Unlock()
+	for _, vw := range vs {
+		vw.timer.Stop()
+		vw.v.Close()
+	}
+}
+
+// frame is the tab's picture, taken now unless one was a moment ago.
+func (a *API) frame(ctx context.Context, id string) (Frame, string, error) {
+	vw, err := a.viewer(ctx, id)
+	if err != nil {
+		return Frame{}, "", err
+	}
+	vw.mu.Lock()
+	defer vw.mu.Unlock()
+	if vw.tag != "" && time.Since(vw.at) < a.every() {
+		return vw.frame, vw.tag, nil
+	}
+	f, err := vw.v.Frame(ctx)
+	if err != nil {
+		a.drop(id, vw) // the tab was closed, or the browser quit
+		return Frame{}, "", err
+	}
+	sum := sha1.Sum(f.JPEG)
+	vw.frame, vw.at, vw.tag = f, time.Now(), hex.EncodeToString(sum[:8])
+	return f, vw.tag, nil
+}
+
+// Routes registers the browser's endpoints.
+func (a *API) Routes(mux *http.ServeMux) {
+	reply := func(w http.ResponseWriter, v any, err error) {
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			code := http.StatusBadRequest
+			if strings.HasPrefix(err.Error(), "no tab ") {
+				code = http.StatusNotFound
+			}
+			w.WriteHeader(code)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	tab := func(ctx context.Context, id string) (*Browser, Tab, error) {
+		b := a.Browser()
+		tabs, err := b.Tabs(ctx)
+		if err != nil {
+			return b, Tab{}, errors.New("the browser is not running")
+		}
+		for _, t := range tabs {
+			if t.ID == id {
+				return b, t, nil
+			}
+		}
+		return b, Tab{}, errors.New("no tab " + id + ": it was closed")
+	}
+	mux.HandleFunc("GET /v1/browser", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, a.Status(r.Context()), nil)
+	})
+	mux.HandleFunc("POST /v1/browser/open", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.Browser().Open(r.Context()); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, a.Status(r.Context()), nil)
+	})
+	mux.HandleFunc("PUT /v1/browser/settings", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Agents *bool `json:"agents"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		b := a.Browser()
+		s := b.Settings
+		if req.Agents != nil {
+			s.Agents = req.Agents
+		}
+		if err := b.SaveSettings(s); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, a.Status(r.Context()), nil)
+	})
+	mux.HandleFunc("GET /v1/browser/tabs/{id}/shot", func(w http.ResponseWriter, r *http.Request) {
+		b, t, err := tab(r.Context(), r.PathValue("id"))
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		width, _ := strconv.ParseFloat(r.URL.Query().Get("width"), 64)
+		if width <= 0 || width > 1024 {
+			width = 480
+		}
+		data, err := b.Thumbnail(r.Context(), t, width)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(data)
+	})
+	mux.HandleFunc("POST /v1/browser/tabs/{id}/activate", func(w http.ResponseWriter, r *http.Request) {
+		b, t, err := tab(r.Context(), r.PathValue("id"))
+		if err == nil {
+			err = b.Activate(r.Context(), t.ID)
+		}
+		reply(w, map[string]bool{"ok": true}, err)
+	})
+	mux.HandleFunc("GET /v1/browser/tabs/{id}/frame", func(w http.ResponseWriter, r *http.Request) {
+		f, tag, err := a.frame(r.Context(), r.PathValue("id"))
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		w.Header().Set("X-Paddock-Frame", tag)
+		w.Header().Set("X-Paddock-Width", strconv.FormatFloat(f.Width, 'f', -1, 64))
+		w.Header().Set("X-Paddock-Height", strconv.FormatFloat(f.Height, 'f', -1, 64))
+		w.Header().Set("Cache-Control", "no-store")
+		if have := r.URL.Query().Get("have"); have != "" && have == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(f.JPEG)
+	})
+	mux.HandleFunc("POST /v1/browser/tabs/{id}/input", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Events []InputEvent `json:"events"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		vw, err := a.viewer(r.Context(), r.PathValue("id"))
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		if err := vw.v.Input(r.Context(), req.Events); err != nil {
+			if !strings.HasPrefix(err.Error(), "input: ") {
+				a.drop(r.PathValue("id"), vw) // the tab was closed, or the browser quit
+			}
+			reply(w, nil, err)
+			return
+		}
+		// What the input changed shows in the next picture at once.
+		vw.mu.Lock()
+		vw.at = time.Time{}
+		vw.mu.Unlock()
+		reply(w, map[string]bool{"ok": true}, nil)
+	})
+}

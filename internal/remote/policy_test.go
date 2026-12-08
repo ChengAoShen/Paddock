@@ -33,6 +33,15 @@ func TestAgentdPolicy(t *testing.T) {
 		{"GET", "/v1/agents/codex/install", pairing.PermView},
 		{"POST", "/v1/nodes/gpu/agents/codex/install", pairing.PermFull},
 		{"GET", "/v1/nodes/gpu/agents/codex/install", pairing.PermView},
+		// The Hub's browser: seen by all, used by full devices only.
+		{"GET", "/v1/browser", pairing.PermView},
+		{"GET", "/v1/browser/tabs/T1/shot", pairing.PermView},
+		{"POST", "/v1/browser/open", pairing.PermFull},
+		{"PUT", "/v1/browser/settings", pairing.PermFull},
+		{"POST", "/v1/browser/tabs/T1/activate", pairing.PermFull},
+		{"GET", "/v1/browser/tabs/T1/frame", pairing.PermFull},
+		{"GET", "/v1/browser/tabs/T1/frame/", pairing.PermFull},
+		{"POST", "/v1/browser/tabs/T1/input", pairing.PermFull},
 	} {
 		for _, p := range perms {
 			r := httptest.NewRequest(tc.method, "http://agentd"+tc.path, http.NoBody)

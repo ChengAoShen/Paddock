@@ -18,6 +18,7 @@ import (
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/browser"
 	"paddock/internal/config"
 	"paddock/internal/gateway"
 	"paddock/internal/library"
@@ -157,6 +158,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, addr string) err
 		return err
 	}
 	m.AddRoutes(library.Routes(agentcfg.System))
+	m.AddRoutes(browser.NewAPI(config.Home()).Routes) // /v1/browser: the agents' browser, for apps on other machines
 	closeAll := []func(){m.Close}
 	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: "http://" + addr, Browser: true, Gateway: gw, Log: log})
 	if err != nil {

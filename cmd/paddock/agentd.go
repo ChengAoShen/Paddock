@@ -30,6 +30,7 @@ import (
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/browser"
 	"paddock/internal/config"
 	"paddock/internal/library"
 	"paddock/internal/nodes"
@@ -47,7 +48,8 @@ func manager(cfg *config.Config, log *slog.Logger) *agentd.Manager {
 	if err != nil {
 		fatal("agentd: %v", err)
 	}
-	m.AddRoutes(library.Routes(agentcfg.System)) // /v1/library: import, update, sync
+	m.AddRoutes(library.Routes(agentcfg.System))      // /v1/library: import, update, sync
+	m.AddRoutes(browser.NewAPI(config.Home()).Routes) // /v1/browser: the agents' browser, for apps on other machines
 	return m
 }
 

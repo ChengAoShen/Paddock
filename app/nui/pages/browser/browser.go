@@ -4,10 +4,17 @@
 // front, lists its open tabs with a picture of each (refreshed every few
 // seconds while the page shows), and turns the agents' browser tools on
 // or off.
+//
+// The browser is the one of the machine the agents run on: this computer
+// when it is the Hub, and the Hub's machine when the app is paired with a
+// remote Hub (the source's client.HubBrowser). There the page says whose
+// browser it is, and a tab opens in a viewer (viewer.go) to sign in to
+// sites from here.
 package browser
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"time"
 
@@ -23,8 +30,8 @@ func init() {
 	nui.Register(nui.PageDef{Head: "browser", Title: "Browser", MaxWidth: 1100, View: view})
 }
 
-// Local is the browser the page shows: this computer's, under Paddock's
-// home. Tests replace it.
+// Local is this computer's browser, under Paddock's home: the one the
+// page shows unless the source is a remote Hub. Tests replace it.
 var Local = func() *browser.Browser { return browser.New(config.Home()) }
 
 // refresh is how often the status, the tabs and their pictures are read
@@ -33,62 +40,155 @@ const refresh = 3 * time.Second
 
 const statusKey = "browser:status"
 
+// tab is an open page of the browser shown.
+type tab struct {
+	id, title, url string
+	local          browser.Tab // this computer's browser: how to reach the tab
+}
+
 type status struct {
-	install browser.Install
-	missing bool // no browser installed
-	running *browser.Version
-	tabs    []browser.Tab
-	agents  bool
-	profile string
+	hub       bool   // the browser of a remote Hub's machine
+	old       bool   // the remote Hub is older than this: this computer's browser shows instead
+	machine   string // the Hub machine's name
+	name      string // "Google Chrome"
+	missing   bool   // no browser installed
+	noDisplay bool   // the Hub's machine has no screen: the browser has no window
+	running   bool
+	tabs      []tab
+	agents    bool
+	profile   string
 }
 
 type state struct {
 	ticking bool                // a refresh is scheduled
 	shots   map[string]struct{} // tabs whose picture is loaded
+	view    *viewer             // a tab of the Hub's browser open in the viewer
 }
 
-func readStatus(ctx context.Context) (status, error) {
+// hubBrowser is the source's browser when the source is a remote Hub:
+// that machine's, where the agents run.
+func hubBrowser(s client.Source) (client.HubBrowser, bool) {
+	if s == nil || s.Kind() != "hub" {
+		return nil, false
+	}
+	hb, ok := s.(client.HubBrowser)
+	return hb, ok
+}
+
+func readStatus(ctx context.Context, src client.Source) (status, error) {
+	if hb, ok := hubBrowser(src); ok {
+		bs, err := hb.BrowserStatus(ctx)
+		switch {
+		case errors.Is(err, client.ErrOldHub):
+			// A Hub from before it shared its browser: today's page.
+			st := localStatus(ctx)
+			st.old = true
+			return st, nil
+		case err != nil:
+			return status{}, err
+		}
+		st := status{hub: true, machine: bs.Machine, name: bs.Browser, missing: bs.Missing, noDisplay: bs.NoDisplay,
+			running: bs.Running, agents: bs.Agents, profile: bs.Profile}
+		for _, t := range bs.Tabs {
+			st.tabs = append(st.tabs, tab{id: t.ID, title: t.Title, url: t.URL})
+		}
+		return st, nil
+	}
+	return localStatus(ctx), nil
+}
+
+func localStatus(ctx context.Context) status {
 	b := Local()
 	st := status{agents: b.Settings.AgentsOn(), profile: b.Profile()}
 	inst, err := b.Installed()
-	st.install, st.missing = inst, err != nil
-	if st.running = b.Running(ctx); st.running != nil {
-		st.tabs, _ = b.Tabs(ctx)
+	st.name, st.missing = inst.Name, err != nil
+	if v := b.Running(ctx); v != nil {
+		st.running = true
+		tabs, _ := b.Tabs(ctx)
+		for _, t := range tabs {
+			st.tabs = append(st.tabs, tab{id: t.ID, title: t.Title, url: t.URL, local: t})
+		}
 	}
-	return st, nil
+	return st
+}
+
+// can is what this device may do on the Hub.
+func can(w *client.Workspace, need string) bool {
+	rank := map[string]int{"view": 1, "approve": 2, "full": 3}
+	p := "full"
+	if w != nil && w.Hub.Perm != "" {
+		p = w.Hub.Perm
+	}
+	return rank[p] >= rank[need]
 }
 
 func view(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c)
 	ps := ui.Local(root, "browser", func() state { return state{shots: map[string]struct{}{}} })
+	hb, remote := hubBrowser(p.App.Backend().Source())
+	w := p.Workspace()
+	// The Hub machine's name, as the rest of the app calls it.
+	hubName := ""
+	if w != nil {
+		hubName = w.Hub.Name
+	}
 	root.Children(func() {
-		nui.PageHead(c, nui.T("Browser"), nui.T("A browser just for your agents. Sign in to sites here once; agents reuse the logins."), nil)
-		if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		if remote && ps.view != nil {
+			viewerView(c, p, ps, hb, root.LayoutBounds().W)
+			return
+		}
+		sub := nui.T("A browser just for your agents. Sign in to sites here once; agents reuse the logins.")
+		if remote && hubName != "" {
+			sub = nui.T("The agents' browser on {0}. Sign in to sites there once; agents reuse the logins.", hubName)
+		}
+		nui.PageHead(c, nui.T("Browser"), sub, nil)
+		if (runtime.GOOS == "ios" || runtime.GOOS == "android") && !remote {
 			nui.Empty(c, nui.T("Only on a computer"), func() {
 				ui.Text(c, nui.T("Agents' browser runs on the computer that hosts the Hub.")).TextAlign(ui.Center)
 			})
 			return
 		}
-		d := nui.Load(p.App, statusKey, func(ctx context.Context, _ client.Source) (status, error) { return readStatus(ctx) })
+		d := nui.Load(p.App, statusKey, readStatus)
 		schedule(p, ps)
 		if !d.Ready {
 			nui.Loading(c)
 			return
 		}
+		if d.Err != nil {
+			// The Hub did not answer: say so, not an empty page.
+			nui.Empty(c, nui.T("The browser on {0} cannot be reached", hubName), func() {
+				ui.Text(c, nui.ErrText(d.Err)).TextAlign(ui.Center)
+			})
+			return
+		}
 		st := d.Value
-		statusCard(c, p, st)
-		agentsCard(c, p, st)
+		if st.hub {
+			st.machine = nonEmpty(hubName, st.machine)
+		}
+		full := can(w, "full")
+		if st.old {
+			nui.Notice(c, nui.T("{0} runs an older Paddock that does not show its browser to other devices. Below is this computer's browser, which the Hub's agents do not use.", hubName)).Margin(0, 0, 12, 0)
+		}
+		statusCard(c, p, st, hb, full)
+		agentsCard(c, p, st, hb, full)
 		if st.missing {
 			return
 		}
+		// A tab of the Hub's browser opens in the viewer: on a computer,
+		// for devices that may use the Hub in full.
+		viewable := st.hub && full && !p.Phone
 		ui.Row(c).Margin(18, 0, 8, 0).Children(func() {
 			nui.SectLabel(c, nui.T("Open tabs")).Grow(1)
-			if len(st.tabs) > 0 {
+			switch {
+			case len(st.tabs) == 0:
+			case viewable:
+				nui.Faint(c, nui.T("Click a tab to see and use it from here"))
+			case !st.hub:
 				nui.Faint(c, nui.T("Click a tab to show it in the browser"))
 			}
 		})
 		switch {
-		case st.running == nil:
+		case !st.running:
 			nui.Empty(c, nui.T("The browser is closed"), func() {
 				ui.Text(c, nui.T("It opens by itself when an agent needs it, or click Open browser.")).TextAlign(ui.Center)
 			})
@@ -97,11 +197,18 @@ func view(c *ui.Context, p *nui.Page) {
 		default:
 			nui.CardGrid(c, 240, 0, 12).Children(func() {
 				for _, t := range st.tabs {
-					tabCard(c.Key(t.ID), p, ps, t)
+					tabCard(c.Key(t.id), p, ps, st, t, hb, viewable)
 				}
 			})
 		}
 	})
+}
+
+func nonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // schedule reads the status and the pictures again in a few seconds, as
@@ -124,21 +231,21 @@ func schedule(p *nui.Page, ps *state) {
 	})
 }
 
-func statusCard(c *ui.Context, p *nui.Page, st status) {
+func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, full bool) {
 	k := nui.Tok(c)
 	nui.Card(c).Padding(14, 16).Children(func() {
 		ui.Row(c).Wrap().Gap(16).Children(func() {
 			ui.Column(c).Grow(1).Basis(260).MinWidth(0).Gap(6).Children(func() {
 				ui.Row(c).Gap(8).Children(func() {
 					nui.Icon(c, "globe", 18).TextColor(k.Text2)
-					name := st.install.Name
+					name := st.name
 					if st.missing {
 						name = nui.T("No browser found")
 					}
 					ui.Text(c, name).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
 					if !st.missing {
 						ui.Row(c).Gap(5).Shrink(0).Children(func() {
-							if st.running != nil {
+							if st.running {
 								nui.Dot(c, k.Green, 7)
 								nui.Faint(c, nui.T("Running"))
 							} else {
@@ -148,19 +255,44 @@ func statusCard(c *ui.Context, p *nui.Page, st status) {
 						})
 					}
 				})
-				if st.missing {
+				switch {
+				case st.missing && st.hub:
+					ui.Text(c, nui.T("No Chrome, Edge, Chromium or Brave is installed on {0}. Install one there to let agents use a browser.", st.machine)).
+						FontSize(nui.FSSm).TextColor(k.Text2)
+				case st.missing:
 					ui.Text(c, nui.T("Install Google Chrome, Microsoft Edge, Chromium or Brave, then come back here.")).
+						FontSize(nui.FSSm).TextColor(k.Text2)
+				case st.hub && st.noDisplay:
+					ui.Text(c, nui.T("{0} has no screen, so the browser runs there without a window. Open a tab below to see it and sign in to sites from here.", st.machine)).
 						FontSize(nui.FSSm).TextColor(k.Text2)
 				}
 				ui.Row(c).Gap(6).Children(func() {
 					nui.Faint(c, nui.T("Profile")).Shrink(0)
 					ui.Text(c, st.profile).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(st.profile)
 				})
-				nui.Faint(c, nui.T("Its own profile, apart from your everyday browser. Logins stay after it closes."))
+				if st.hub {
+					nui.Faint(c, nui.T("Its own profile on {0}. Logins stay there: only pictures of its tabs come to this device.", st.machine))
+				} else {
+					nui.Faint(c, nui.T("Its own profile, apart from your everyday browser. Logins stay after it closes."))
+				}
 			})
-			if !st.missing {
+			switch {
+			case st.missing:
+			case st.hub:
+				// Bringing a window to the front of another machine's
+				// screen helps nobody here: only starting it is offered.
+				if !st.running {
+					ui.Row(c).AlignSelf(ui.Center).Children(func() {
+						if nui.Btn(c, nui.T("Open browser"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!full).Clicked() && full {
+							p.App.Do(func(ctx context.Context, _ client.Source) error {
+								return hb.OpenBrowser(ctx)
+							}, func() { p.App.Reload(statusKey) })
+						}
+					})
+				}
+			default:
 				label := nui.T("Open browser")
-				if st.running != nil {
+				if st.running {
 					label = nui.T("Bring to front")
 				}
 				ui.Row(c).AlignSelf(ui.Center).Children(func() {
@@ -175,41 +307,58 @@ func statusCard(c *ui.Context, p *nui.Page, st status) {
 	})
 }
 
-func agentsCard(c *ui.Context, p *nui.Page, st status) {
+func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, full bool) {
+	sub := nui.T("New conversations on this computer get browser tools. Needs Node.js.")
+	if st.hub {
+		sub = nui.T("New conversations on {0} get browser tools. Needs Node.js there.", st.machine)
+	}
 	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Let agents use this browser"),
-			nui.T("New conversations on this computer get browser tools. Needs Node.js."), func() {
-				on := st.agents
-				if nui.Toggle(c, &on).Changed() {
-					p.App.Do(func(context.Context, client.Source) error {
-						b := Local()
-						s := b.Settings
-						s.Agents = &on
-						return b.SaveSettings(s)
-					}, func() { p.App.Reload(statusKey) })
+		nui.SettingRow(c, nui.T("Let agents use this browser"), sub, func() {
+			on := st.agents
+			tg := nui.Toggle(c, &on)
+			if st.hub {
+				tg.Disabled(!full)
+			}
+			if !tg.Changed() || (st.hub && !full) {
+				return
+			}
+			p.App.Do(func(ctx context.Context, _ client.Source) error {
+				if st.hub {
+					return hb.SetBrowserAgents(ctx, on)
 				}
-			})
+				b := Local()
+				s := b.Settings
+				s.Agents = &on
+				return b.SaveSettings(s)
+			}, func() { p.App.Reload(statusKey) })
+		})
 	}).Margin(12, 0, 0, 0)
 }
 
 func shotKey(id string) string { return "browser:shot:" + id }
 
-func tabCard(c *ui.Context, p *nui.Page, ps *state, t browser.Tab) {
+func tabCard(c *ui.Context, p *nui.Page, ps *state, st status, t tab, hb client.HubBrowser, viewable bool) {
 	k := nui.Tok(c)
-	title := t.Title
+	title := t.title
 	if title == "" {
-		title = t.URL
+		title = t.url
 	}
 	b := nui.Frost(c, ui.ButtonBase(c).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(title)
 	b.Column()
-	if b.Hovered() {
+	if b.Hovered() && (!st.hub || viewable) {
 		b.Shadow(0, 4, 16, 0, k.GlassShadow)
 	}
 	b.Children(func() {
 		ui.Box(c).Height(140).Shrink(0).Background(k.Well).Center().Clip().BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
-			ps.shots[t.ID] = struct{}{}
-			img := nui.Load(p.App, shotKey(t.ID), func(ctx context.Context, _ client.Source) (ui.ImageSource, error) {
-				data, err := Local().Thumbnail(ctx, t, 480)
+			ps.shots[t.id] = struct{}{}
+			img := nui.Load(p.App, shotKey(t.id), func(ctx context.Context, _ client.Source) (ui.ImageSource, error) {
+				var data []byte
+				var err error
+				if st.hub {
+					data, err = hb.BrowserShot(ctx, t.id)
+				} else {
+					data, err = Local().Thumbnail(ctx, t.local, 480)
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -223,11 +372,17 @@ func tabCard(c *ui.Context, p *nui.Page, ps *state, t browser.Tab) {
 		})
 		ui.Column(c).Padding(9, 11).Gap(3).Children(func() {
 			ui.Text(c, title).FontWeight(600).TextColor(k.Text).SingleLine()
-			nui.Faint(c, t.URL).SingleLine()
+			nui.Faint(c, t.url).SingleLine()
 		})
 	})
-	if b.Clicked() {
-		id := t.ID
+	if !b.Clicked() {
+		return
+	}
+	switch {
+	case viewable:
+		openViewer(p, ps, hb, t)
+	case !st.hub:
+		id := t.id
 		p.App.Do(func(ctx context.Context, _ client.Source) error {
 			return Local().Activate(ctx, id)
 		}, nil)

@@ -369,3 +369,74 @@ func TestHubForwardsPorts(t *testing.T) {
 		t.Fatalf("a view-only device: %v", err)
 	}
 }
+
+// The Hub's browser over the link: every device reads its status and the
+// small pictures; only a full device gets the viewer's pictures, sends
+// input or changes anything.
+func TestHubBrowserOverTheLink(t *testing.T) {
+	skipOnCI(t)
+	var inputs atomic.Int32
+	agentd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/agents":
+			w.Write([]byte(`[{"id":"hubserve-agent"}]`))
+		case r.URL.Path == "/v1/browser":
+			w.Write([]byte(`{"machine":"hub","running":true,"tabs":[{"id":"T1"}]}`))
+		case r.URL.Path == "/v1/browser/tabs/T1/shot":
+			w.Write([]byte("small"))
+		case r.URL.Path == "/v1/browser/tabs/T1/frame":
+			w.Header().Set("X-Paddock-Frame", "tag1")
+			w.Header().Set("X-Paddock-Width", "1280")
+			w.Write([]byte("whole"))
+		case r.URL.Path == "/v1/browser/tabs/T1/input" && r.Method == "POST":
+			inputs.Add(1)
+			w.Write([]byte(`{"ok":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer agentd.Close()
+	home := t.TempDir()
+	h := start(t, Options{Home: home, Listen: "127.0.0.1:0", Agentd: strings.TrimPrefix(agentd.URL, "http://"), Gateway: "127.0.0.1:1", Owner: "test"})
+	do := func(c *remote.Client, method, path string) (int, string, http.Header) {
+		t.Helper()
+		req, _ := http.NewRequest(method, "http://agentd"+path, strings.NewReader(`{"events":[{"type":"text","text":"x"}]}`))
+		res, err := c.HTTPClient().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b), res.Header
+	}
+	for _, perm := range []pairing.Perm{pairing.PermView, pairing.PermApprove, pairing.PermFull} {
+		c, _, _ := pairAndConnect(t, home, h, perm, relay.RouteLAN)
+		full := perm == pairing.PermFull
+		if code, body, _ := do(c, "GET", "/v1/browser"); code != 200 || !strings.Contains(body, `"T1"`) {
+			t.Errorf("%s: status %d %s", perm, code, body)
+		}
+		if code, body, _ := do(c, "GET", "/v1/browser/tabs/T1/shot"); code != 200 || body != "small" {
+			t.Errorf("%s: shot %d %s", perm, code, body)
+		}
+		code, body, hdr := do(c, "GET", "/v1/browser/tabs/T1/frame")
+		if full && (code != 200 || body != "whole" || hdr.Get("X-Paddock-Frame") != "tag1" || hdr.Get("X-Paddock-Width") != "1280") {
+			t.Errorf("full: frame %d %q %v", code, body, hdr)
+		}
+		if !full && (code != http.StatusForbidden || strings.Contains(body, "whole")) {
+			t.Errorf("%s: frame %d %q", perm, code, body)
+		}
+		before := inputs.Load()
+		code, _, _ = do(c, "POST", "/v1/browser/tabs/T1/input")
+		if full && (code != 200 || inputs.Load() != before+1) {
+			t.Errorf("full: input %d", code)
+		}
+		if !full && (code != http.StatusForbidden || inputs.Load() != before) {
+			t.Errorf("%s: input %d reached the hub's browser", perm, code)
+		}
+		for _, p := range [][2]string{{"POST", "/v1/browser/open"}, {"PUT", "/v1/browser/settings"}} {
+			if code, _, _ := do(c, p[0], p[1]); !full && code != http.StatusForbidden {
+				t.Errorf("%s: %s %s: %d", perm, p[0], p[1], code)
+			}
+		}
+	}
+}

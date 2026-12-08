@@ -23,6 +23,19 @@ func init() {
 		"Bring to front":              "切换到前台",
 		"Let agents use this browser": "允许智能体使用这个浏览器",
 		"New conversations on this computer get browser tools. Needs Node.js.": "这台电脑上新建的对话会获得浏览器工具。需要安装 Node.js。",
+		// The browser of a remote Hub's machine, and the viewer of one tab.
+		"The agents' browser on {0}. Sign in to sites there once; agents reuse the logins.": "{0} 上专供智能体使用的浏览器。在那里登录一次网站，智能体就能沿用这些登录。",
+		"The browser on {0} cannot be reached":                                              "无法连接 {0} 上的浏览器",
+		"{0} runs an older Paddock that does not show its browser to other devices. Below is this computer's browser, which the Hub's agents do not use.": "{0} 上的 Paddock 版本较旧，还不能把它的浏览器显示给其他设备。下面是这台电脑的浏览器，Hub 上的智能体并不使用它。",
+		"No Chrome, Edge, Chromium or Brave is installed on {0}. Install one there to let agents use a browser.":                                          "{0} 上没有安装 Chrome、Edge、Chromium 或 Brave。请在那台机器上安装一个，智能体才能使用浏览器。",
+		"{0} has no screen, so the browser runs there without a window. Open a tab below to see it and sign in to sites from here.":                       "{0} 没有屏幕，浏览器在那里以无窗口方式运行。打开下面的标签页，就能在这里查看并登录网站。",
+		"Its own profile on {0}. Logins stay there: only pictures of its tabs come to this device.":                                                       "使用 {0} 上独立的配置文件。登录状态留在那里：传到这台设备的只有标签页的画面。",
+		"New conversations on {0} get browser tools. Needs Node.js there.":                                                                                "{0} 上新建的对话会获得浏览器工具。那台机器需要安装 Node.js。",
+		"Click a tab to see and use it from here": "点击标签页，即可在这里查看并操作",
+		"All tabs":              "所有标签页",
+		"Press {0} in the page": "在页面中按下 {0}",
+		"A tab of the agents' browser on {0}. Click and type here as in the page: only its picture comes to this computer, and what you type goes into the page there.": "这是 {0} 上智能体浏览器的一个标签页。像在页面里一样点击和输入即可：传到这台电脑的只有画面，你输入的内容会进入那边的页面。",
+		"The tab, shown from {0}": "来自 {0} 的标签页画面",
 	} {
 		zhNative[en] = zh
 	}
