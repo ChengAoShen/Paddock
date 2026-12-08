@@ -70,6 +70,7 @@ func startDesktop() {
 			d.win.Show()
 		}
 	})
+	d.startTray()
 	// The Hub hosted here ends its sessions and leaves the relay.
 	mygo.App.OnQuit(stopHubHosting)
 }

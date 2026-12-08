@@ -1,0 +1,94 @@
+//go:build !ios && !android && !js
+
+package main
+
+import (
+	_ "embed"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"paddock/app/client"
+)
+
+// The icon in the macOS menu bar and the Windows / Linux notification
+// area: what the team is doing at a glance, approvals waiting (the count
+// beside the icon on macOS), and the way back to the window, which ⌘W
+// only hides.
+
+//go:embed resources/tray.png
+var trayIcon []byte
+
+func (d *desktopShell) startTray() {
+	t, err := mygo.NewTray(mygo.TrayOptions{ID: "paddock", Icon: trayIcon, IconIsTemplate: true, ToolTip: "Paddock"})
+	if err != nil {
+		log.Printf("tray: %v", err)
+		return
+	}
+	last := ""
+	refresh := func() {
+		w := data.cached()
+		running, waiting, approvals := 0, 0, 0
+		if w != nil {
+			for _, a := range w.Agents {
+				switch a.Status {
+				case client.StatusRunning:
+					running++
+				case client.StatusWaiting:
+					waiting++
+				}
+			}
+			approvals = len(w.Approvals)
+		}
+		key := fmt.Sprint(running, waiting, approvals, uiLanguage())
+		if key == last {
+			return
+		}
+		last = key
+		title := ""
+		if approvals > 0 {
+			title = fmt.Sprint(approvals)
+		}
+		t.SetTitle(title)
+		t.SetToolTip(fmt.Sprintf(tr("Paddock: %d running, %d waiting", "Paddock：%d 个运行中，%d 个等待"), running, waiting))
+		t.SetMenu(d.trayMenu(running, waiting, approvals))
+	}
+	refresh()
+	go func() {
+		for range time.Tick(3 * time.Second) {
+			mygo.RunOnMain(refresh)
+		}
+	}()
+}
+
+func (d *desktopShell) trayMenu(running, waiting, approvals int) *mygo.Menu {
+	show := func(path string) func(*mygo.MenuItem, *mygo.Window) {
+		return func(*mygo.MenuItem, *mygo.Window) {
+			d.win.Show()
+			d.win.Focus()
+			if path != "" {
+				d.go_(path)
+			}
+		}
+	}
+	appr := tr("Approvals", "待审批")
+	if approvals > 0 {
+		appr = fmt.Sprintf(tr("Approvals (%d)", "待审批（%d）"), approvals)
+	}
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: fmt.Sprintf(tr("%d running · %d waiting", "%d 个运行中 · %d 个等待"), running, waiting), Disabled: true},
+		mygo.Separator(),
+		{Label: tr("Show Paddock", "显示 Paddock"), Click: show("")},
+		{Label: appr, Click: show("/board")},
+		{Label: tr("Open Shell", "打开终端"), Click: func(*mygo.MenuItem, *mygo.Window) {
+			d.win.Show()
+			d.win.Focus()
+			d.openTerminal("")
+		}},
+		{Label: tr("Settings…", "设置…"), Click: show("/settings")},
+		mygo.Separator(),
+		{Role: mygo.RoleQuit, Label: tr("Quit Paddock", "退出 Paddock")},
+	})
+}
