@@ -183,6 +183,21 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 		_ = json.Unmarshal(e.Data, &n)
 		c.update(e.Time, n.Update, attachmentURL)
+	case "deliverable":
+		// A file the session made or a message named: it follows what came
+		// before it. Announced twice in a row (new, then named), once shown.
+		var d struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		_ = json.Unmarshal(e.Data, &d)
+		if d.ID == "" {
+			break
+		}
+		if n := len(c.items); n > 0 && c.items[n-1].Kind == "deliverable" && c.items[n-1].Deliverable == d.ID {
+			break
+		}
+		c.add(Item{Kind: "deliverable", Time: e.Time, Deliverable: d.ID, Text: d.Title})
 	case "permission":
 		var a AgentdApproval
 		_ = json.Unmarshal(e.Data, &a)

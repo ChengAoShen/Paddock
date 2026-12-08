@@ -114,6 +114,10 @@ func followLink(p *nui.Page, st *state, svc ui.Services, link string) {
 		st.forward = &forwardAsk{open: true, url: link, at: st.runs, host: host, port: port}
 		return
 	}
+	if id, ok := imageDeliverable(p.Workspace(), link); ok { // an image the message names
+		p.Go("/deliverables/" + id)
+		return
+	}
 	openLink(p, svc, link)
 }
 

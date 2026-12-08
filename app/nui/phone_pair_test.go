@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"paddock/app/client"
 	"paddock/app/nui"
@@ -63,11 +64,11 @@ func TestPhoneBoardUnpairedShowsPairCard(t *testing.T) {
 	if err := tt.Click("Scan code"); err != nil {
 		t.Fatal(err)
 	}
-	for range 50 {
-		if b.scans.Load() > 0 {
-			break
-		}
+	// The scan starts off the frame's goroutine: give it time on a busy
+	// machine, not a count of frames.
+	for end := time.Now().Add(5 * time.Second); b.scans.Load() == 0 && time.Now().Before(end); {
 		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
 	}
 	if b.scans.Load() != 1 {
 		t.Fatalf("scans %d", b.scans.Load())
@@ -144,11 +145,11 @@ func TestPhoneMeLeadsWithHub(t *testing.T) {
 	if err := tt.Click("Scan another Hub's code"); err != nil {
 		t.Fatal(err)
 	}
-	for range 50 {
-		if b.scans.Load() > 0 {
-			break
-		}
+	// The scan starts off the frame's goroutine: give it time on a busy
+	// machine, not a count of frames.
+	for end := time.Now().Add(5 * time.Second); b.scans.Load() == 0 && time.Now().Before(end); {
 		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
 	}
 	if b.scans.Load() != 1 {
 		t.Fatalf("scans %d", b.scans.Load())

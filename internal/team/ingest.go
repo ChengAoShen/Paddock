@@ -412,6 +412,9 @@ func (h *Hub) flushTurn(id, stop string, seq int64) {
 			x.ImportedSeq = seq
 		}
 	})
+	if row, err := h.db.Session(id); err == nil {
+		h.deliverMessageImages(row, m)
+	}
 }
 
 // toolText is the readable output of a tool call and any images in it.

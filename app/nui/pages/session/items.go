@@ -591,10 +591,11 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		userBubble(c, p, it)
 	case "agent":
 		show := func() {
+			text := linkLocalImages(it.Text)
 			if streaming {
-				markdown.Stream(c, it.Text, &st.md)
+				markdown.Stream(c, text, &st.md)
 			} else {
-				markdown.View(c, it.Text, &st.md)
+				markdown.View(c, text, &st.md)
 			}
 		}
 		if len(it.Images) == 0 {
@@ -1155,6 +1156,10 @@ func deliverable(c *ui.Context, p *nui.Page, w *client.Workspace, it *client.Ite
 	if dl == nil {
 		return
 	}
+	if dl.Kind == "image" {
+		inlineImage(c, p, dl)
+		return
+	}
 	b := nui.Frost(c, ui.ButtonBase(c)).Padding(8).Gap(10).Radius(nui.RCard).Justify(ui.Start).Label(dl.Title)
 	if b.Hovered() {
 		b.Background(k.Hover)
@@ -1176,6 +1181,36 @@ func deliverable(c *ui.Context, p *nui.Page, w *client.Workspace, it *client.Ite
 			ui.Text(c, dl.Path).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 		})
 		nui.Icon(c, "chevron.right", 14).TextColor(k.Text3)
+	})
+}
+
+// inlineImage is an image deliverable shown as the picture itself, as large
+// as the column allows up to 360 high; a click opens it in the deliverables
+// page. (An image a message names comes after the message.)
+func inlineImage(c *ui.Context, p *nui.Page, dl *client.Deliverable) {
+	k := nui.Tok(c)
+	ref := "dlv:" + dl.ID
+	pic := pictureOf(p, ref)
+	b := ui.ButtonBase(c).Radius(10).Clip().Border(1, k.Hairline).MaxWidthPercent(100).Label(dl.Title).Tooltip(dl.Title)
+	if b.Clicked() {
+		p.Go("/deliverables/" + dl.ID)
+	}
+	b.Children(func() {
+		w, h := float32(0), float32(0)
+		if pic.bmp != nil {
+			w, h = ui.ImageSize(pic.bmp)
+		}
+		if w <= 0 || h <= 0 {
+			picView(c, p, ref, 240, 150)
+			return
+		}
+		if h > 360 {
+			w, h = w*360/h, 360
+		}
+		if w > 560 {
+			w, h = 560, h*560/w
+		}
+		ui.Image(c, pic.bmp).Fit(ui.Contain).Width(w).Height(h).MaxWidthPercent(100)
 	})
 }
 
