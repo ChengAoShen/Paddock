@@ -81,7 +81,7 @@ func (g *gview) linkHandle(n *Node, a *client.Agent) {
 	sz := handleSize(g.kq)
 	h := ui.ButtonBase(c.Key("link:"+a.ID)).Absolute().Right(sz/4).Top((n.H-sz)/2).Size(sz, sz).Radius(sz/2).Center().ZIndex(4).
 		Background(k.SegOn).Border(max(1, 1.5/g.kq), k.Accent).TextColor(k.Accent).
-		Label(nui.T("Put under another agent")).Tooltip(nui.T("Drag to another agent to put this one under it"))
+		Label(nui.T("Put under another agent")).Tooltip(nui.T("Drag onto another agent to put it under that one"))
 	if h.Hovered() || s.link.from == a.ID {
 		h.Background(k.Accent).TextColor(k.AccentInk).Shadow(0, 0, 0, 3, k.AccentGlow)
 	}
@@ -256,7 +256,7 @@ func (g *gview) attachWhat(a, p *client.Agent) string {
 	case team <= 1:
 		return nui.T("{0} becomes the lead of a team. Both agents are told.", nui.RoleName(*p))
 	}
-	return nui.T("What works under it moves with it. Both agents are told.")
+	return nui.T("Its agents move with it. Both agents are told.")
 }
 
 // targetOptions are the agents id may go under, for the picker.

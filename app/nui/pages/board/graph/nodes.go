@@ -182,10 +182,10 @@ func (g *gview) statusTag(a *client.Agent, fs float32) {
 // bypass is the gold bypass mark, with a one-click revoke.
 func (g *gview) bypass(a *client.Agent, fs float32) {
 	c, k := g.c, g.k
-	tip := nui.T("Bypass: everything is allowed, except dangerous operations")
+	tip := nui.T("Bypass: all allowed except dangerous operations")
 	if !a.ModeUntil.IsZero() {
 		if left := int(math.Round(time.Until(a.ModeUntil).Minutes())); left > 0 {
-			tip = nui.T("Bypass: everything is allowed for {0} more min, except dangerous operations", left)
+			tip = nui.T("Bypass for {0} more min: all allowed except dangerous operations", left)
 		}
 	}
 	ui.Row(c).Height(fs*1.8).Padding(0, fs*.65).Gap(3).Radius(999).Background(k.Gold.Alpha(.2)).
@@ -491,7 +491,7 @@ func (g *gview) cardInput(card ui.Element, n *Node) {
 func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	sub := n.Kind == KindSub
 	id := a.ID
-	if m.Item(nui.T("Open session")).Chosen() {
+	if m.Item(nui.T("Open conversation")).Chosen() {
 		g.act("open", id)
 	}
 	if !sub && m.Item(nui.T("Fork")).Chosen() {
@@ -559,7 +559,7 @@ func (g *gview) actions(n *Node, a *client.Agent, menu func(*ui.Menu)) {
 			}
 			return b.Children(func() { nui.Icon(c, icon, 14) })
 		}
-		if btn("open", nui.T("Open session")).Clicked() {
+		if btn("open", nui.T("Open conversation")).Clicked() {
 			g.act("open", a.ID)
 		}
 		if n.Kind != KindSub && btn("fork", nui.T("Fork")).Clicked() {

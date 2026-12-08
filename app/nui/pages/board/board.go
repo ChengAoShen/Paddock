@@ -138,7 +138,7 @@ func view(c *ui.Context, p *nui.Page) {
 				case len(w.Tasks) == 0:
 					ui.Column(c).Grow(1).PaddingTop(64).Children(func() {
 						nui.Empty(c, nui.T("No tasks yet"), func() {
-							ui.Text(c, nui.T("Start one with New task (⌘N): a lead agent and its team, each in its own worktree.")).TextAlign(ui.Center).FontSize(nui.FSSm)
+							ui.Text(c, nui.T("Press ⌘N to start a team")).TextAlign(ui.Center).FontSize(nui.FSSm)
 						})
 					})
 				case viewName == "columns":
@@ -524,7 +524,7 @@ func feed(c *ui.Context, w *client.Workspace) {
 		list = list[len(list)-12:]
 	}
 	if len(list) == 0 {
-		ui.Text(c, nui.T("The lead and its workers talk on the team bus; their messages show here.")).FontSize(nui.FSSm).TextColor(k.Text3).Grow(1)
+		ui.Text(c, nui.T("Messages between the team's agents show here")).FontSize(nui.FSSm).TextColor(k.Text3).Grow(1)
 		return
 	}
 	icon := func(id string) (string, string) {

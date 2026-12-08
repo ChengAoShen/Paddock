@@ -358,7 +358,7 @@ func TestGraphCardInput(t *testing.T) {
 	}
 	tt.Frame()
 	menu := strings.Join(tt.Menu(), "|")
-	for _, want := range []string{"Open session", "Rename", "Only this project"} {
+	for _, want := range []string{"Open conversation", "Rename", "Only this project"} {
 		if !strings.Contains(menu, want) {
 			t.Errorf("menu %q has no %q", menu, want)
 		}

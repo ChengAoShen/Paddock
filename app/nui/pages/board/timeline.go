@@ -394,7 +394,7 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 	glow := nui.VendorColor(a.Icon, k.Accent)
 	row := ui.Row(c.Key(a.ID)).Reverse().Height(tlRow) // the head paints over the track
 	if a.Offline {
-		row.Tooltip(nui.T("Its computer is offline: what it did last is greyed"))
+		row.Tooltip(nui.T("Its machine is offline"))
 	}
 	row.Children(func() {
 		ui.Box(c).Width(total).Height(tlRow).Shrink(0).ZIndex(-1).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline.Alpha(float32(k.Hairline.A) / 255 * .6)).Children(func() {

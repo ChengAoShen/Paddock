@@ -159,7 +159,7 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	})
 	nui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -6).Padding(2, nui.Gutter(6), 6, 6).Gap(10).Children(func() {
 		if s.Last == "" {
-			ui.Text(c, nui.T("Ask it what is going on, or what needs you. It keeps an eye on every team and tells you what matters.")).
+			ui.Text(c, nui.T("Ask it what is going on or what needs you")).
 				FontSize(nui.FSSm).TextColor(k.Text3)
 		} else {
 			nui.Frost(c, ui.Column(c).Padding(9, 12).Radius(4, 12, 12, 12).Gap(4)).Children(func() {

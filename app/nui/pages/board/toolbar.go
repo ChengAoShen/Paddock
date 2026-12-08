@@ -448,7 +448,7 @@ func layoutMenu(c *ui.Context) {
 				graph.SetPrefs(func(p *graph.Prefs) { p.Dir = graph.Dir(dir) })
 			}
 			ui.Box(c)
-			if nui.Btn(c, nui.T("Tidy up"), "", nui.BtnDefault, nui.BtnMd).Tooltip(nui.T("Lay out again and forget dragged positions")).
+			if nui.Btn(c, nui.T("Tidy up"), "", nui.BtnDefault, nui.BtnMd).Tooltip(nui.T("Lay out again, forgetting dragged positions")).
 				AlignSelf(ui.Start).Clicked() {
 				graph.Tidy()
 				layoutOpen = false

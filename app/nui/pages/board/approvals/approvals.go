@@ -216,7 +216,7 @@ func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 	list := Waiting(w, o.Filter)
 	if len(list) == 0 {
 		nui.Empty(c, nui.T("Nothing to approve"), func() {
-			ui.Text(c, nui.T("Agents ask here before running commands, editing outside their worktree or using the network.")).
+			ui.Text(c, nui.T("Agents ask here before risky steps")).
 				FontSize(nui.FSSm).TextColor(k.Text2).TextAlign(ui.Center)
 		})
 		return
@@ -253,7 +253,7 @@ func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 	}
 	ui.Column(c).Gap(14).Children(func() {
 		if !may {
-			notice(c, nui.T("This device can view only. Ask the Hub's owner for approve permission (Devices)."))
+			notice(c, nui.T("This device can only view. Ask the Hub's owner for approval rights."))
 		}
 		for gi, g := range groups {
 			g := g
@@ -487,7 +487,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 	case "mode":
 		shell(c, ap, sel, phone).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
-				nui.Pill(c, ap.Mode, nui.ToneGold).Tooltip(nui.T("Dangerous operations still ask. It returns to the agent's default when the time is up, or when you revoke it."))
+				nui.Pill(c, ap.Mode, nui.ToneGold).Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
 				ui.Text(c, nui.T("Asks for {0} for {1} min", ap.Mode, ap.Minutes)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 				ui.Spacer(c)
 				nui.Faint(c, nui.Ago(ap.Created))
@@ -602,7 +602,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 		if may {
 			ui.Row(c).Gap(8).Children(func() {
 				deny := nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, btnSize(phone)).
-					Tooltip(nui.T("Deny") + " (⌫) · " + nui.T("Why, or what to do instead (optional; the agent reads it)"))
+					Tooltip(nui.T("Deny") + " (⌫) · " + nui.T("Why, or what to do instead"))
 				if st.menu == "deny" {
 					deny.BorderColor(k.AccentLine)
 				}
@@ -714,9 +714,9 @@ func scopeBox(c *ui.Context, p *nui.Page, ap client.Approval, a *client.Agent, s
 	if a != nil {
 		sess = a.Name + " · " + a.ProgramName
 	}
-	opts = append(opts, opt{"session", "This session", sess})
+	opts = append(opts, opt{"session", "This conversation", sess})
 	box(c).Children(func() {
-		nui.Faint(c, nui.T("Always allow, without asking again, for:"))
+		nui.Faint(c, nui.T("Always allow for:"))
 		for _, o := range opts {
 			o := o
 			on := st.scope == o.key
@@ -770,7 +770,7 @@ func radio(c *ui.Context, on bool) ui.Element {
 
 func denyBox(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState) {
 	box(c).Children(func() {
-		in := ui.TextArea(c, &st.why).Placeholder(nui.T("Why, or what to do instead (optional; the agent reads it)")).FontSize(nui.FSSm).Lines(2, 6).AutoFocus()
+		in := ui.TextArea(c, &st.why).Placeholder(nui.T("Why, or what to do instead")).FontSize(nui.FSSm).Lines(2, 6).AutoFocus()
 		send := func() {
 			st.menu = ""
 			AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once", Reason: strings.TrimSpace(st.why)})

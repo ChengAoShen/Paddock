@@ -325,7 +325,7 @@ func (g *gview) sheetView() {
 			kv(nui.T("Computer"), a.Device)
 			kv("Tokens", tokens(a.TokensIn+a.TokensOut))
 			kv(nui.T("Cost"), money(a.CostUSD))
-			if nui.Btn(c, nui.T("Open session"), "", nui.BtnPrimary, nui.BtnMd).Height(44).Clicked() {
+			if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnMd).Height(44).Clicked() {
 				s.sheet = ""
 				g.act("open", a.ID)
 			}
@@ -403,7 +403,7 @@ func LayoutMenu(c *ui.Context) ui.Element {
 				SetPrefs(func(p *Prefs) { p.Dir = Dir(dir) })
 			}
 			ui.Box(c)
-			if nui.Btn(c, nui.T("Tidy up"), "", nui.BtnDefault, nui.BtnMd).Tooltip(nui.T("Lay out again and forget dragged positions")).Clicked() {
+			if nui.Btn(c, nui.T("Tidy up"), "", nui.BtnDefault, nui.BtnMd).Tooltip(nui.T("Lay out again, forgetting dragged positions")).Clicked() {
 				Tidy()
 				layoutOpen = false
 			}
