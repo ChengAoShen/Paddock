@@ -525,14 +525,14 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 				if r.Model != "" {
 					who += " · " + r.Model
 				}
-				who += " · " + where(r, w)
-				// shortened by characters, not by a width cap: a capped text keeps its
-				// whole box after the ellipsis, which left a gap before the "·" that follows
-				ui.Text(c, nui.MidTrunc(who, 52)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(0)
+				// The program and model stay whole; where it sits gives way
+				// at its end (so it still reads) once the activity has.
+				ui.Text(c, who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(0)
+				ui.Text(c, "· "+where(r, w)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
 				if r.Snippet != "" {
-					nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(1)
+					nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(4).MinWidth(0)
 				} else if r.Activity != "" {
-					ui.Text(c, "· "+r.Activity).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
+					ui.Text(c, "· "+r.Activity).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(4).MinWidth(0)
 				}
 			})
 		})
