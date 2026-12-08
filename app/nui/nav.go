@@ -542,7 +542,7 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 		row.Children(func() {
 			Dot(c, dot, 8)
 			ui.Text(c, name).FontWeight(500).SingleLine().Shrink(1).MinWidth(0)
-			if d.This {
+			if IsThisDevice(w, d) {
 				ThisMachineTag(c)
 			}
 			ui.Spacer(c)

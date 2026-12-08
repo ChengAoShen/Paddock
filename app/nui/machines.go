@@ -43,6 +43,24 @@ func IsHere(w *client.Workspace, name string) bool {
 // Hub's "Hub" tag is beside its own.
 func ThisMachineTag(c *ui.Context) ui.Element { return Chip(c, "", T("This machine")) }
 
+// IsThisDevice: d, a machine of w, is the one the app runs on (the client
+// marks it; another machine's Hub is never this one).
+func IsThisDevice(w *client.Workspace, d client.Device) bool {
+	return d.This && (w == nil || w.Source != "hub" || d.Kind != "hub")
+}
+
+// MachineTags are the grey tags after a machine's name: "Hub" for the
+// Hub, "This machine" for the one the app runs on; both for a Hub that
+// is this machine.
+func MachineTags(c *ui.Context, w *client.Workspace, d client.Device) {
+	if d.Kind == "hub" {
+		Chip(c, "", T("Hub"))
+	}
+	if IsThisDevice(w, d) {
+		ThisMachineTag(c)
+	}
+}
+
 // MachineOption is a machine as a choice of a picker: its name, with
 // "This machine" beside it for this one.
 func MachineOption(w *client.Workspace, name string) Option {

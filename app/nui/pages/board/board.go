@@ -139,6 +139,13 @@ func view(c *ui.Context, p *nui.Page) {
 					ui.Column(c).Grow(1).PaddingTop(64).Children(func() {
 						nui.Empty(c, nui.T("No tasks yet"), func() {
 							ui.Text(c, nui.T("Press ⌘N to start a team")).TextAlign(ui.Center).FontSize(nui.FSSm)
+							// A fresh install: the phone, to approve from anywhere.
+							if ok, _ := p.App.CanPairPhone(); ok && nui.PairedPhones(w) == 0 {
+								ui.Text(c, nui.T("Pair your phone to approve from anywhere")).TextAlign(ui.Center).FontSize(nui.FSSm).Margin(10, 0, 0, 0)
+								if nui.Btn(c, nui.T("Pair your phone"), "qrcode", nui.BtnDefault, nui.BtnSm).Margin(6, 0, 0, 0).Clicked() {
+									p.App.OpenPairPhone()
+								}
+							}
 						})
 					})
 				case viewName == "columns":

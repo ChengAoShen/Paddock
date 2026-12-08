@@ -695,7 +695,7 @@ var zhStrings = map[string]string{
 	"Scan a Hub's code":  "扫描 Hub 的配对码",
 	"Scan code":          "扫码",
 	"Scan the code in Devices › Pair a device":             "扫描「设备 › 配对设备」里的配对码",
-	"Scan with the Paddock app":                            "用 Paddock App 扫码",
+	"Scan with the Paddock app":                            "用手机上的 Paddock 扫码",
 	"Scheduled":                                            "定时",
 	"Screenshots, documents and patches the agents shared": "Agent 分享的截图、文档和补丁",
 	"Scripts": "脚本",

@@ -146,55 +146,57 @@ func view(c *ui.Context, p *nui.Page) {
 			ns = tn.ThisNodeState()
 		}
 		sort.SliceStable(nodes, func(i, j int) bool { return nodes[i].This && !nodes[j].This })
+		// Two areas on a computer: the machines that run agents, and the
+		// phones and other clients paired to follow along.
+		area := "machines"
 		if !p.Phone {
-			p.App.PairPhoneCard(c)
-		}
-		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-			nui.SectLabel(c, nui.T("Machines")).Grow(1)
-			if manageNodes && !p.Phone {
-				addNodeButtons(c, p, st)
-			}
-		})
-		g := nui.CardGrid(c, 290, 0, 12).Margin(0, 0, 22, 0)
-		if p.Phone {
-			g.Columns(1)
-		}
-		g.Children(func() {
-			if joined {
-				thisComputerCard(c.Key("this-computer"), p, st, w, tn, ns)
-			}
-			for _, d := range nodes {
-				if joined && ns.Name != "" && strings.TrimPrefix(d.ID, "node:") == ns.Name {
-					continue // this computer, shown first
+			area = devicesArea(p, w)
+			ui.Row(c).Margin(0, 0, 14, 0).Children(func() {
+				v := area
+				if nui.Seg(c, &v, nui.Opts("machines", nui.T("Machines"), "phones", nui.T("Phones"))).Changed() {
+					p.Replace("/devices?area=" + v)
 				}
-				nodeCard(c.Key(d.ID), p, st, w, d, manageNodes)
-			}
-		})
-
-		// Paired phones and computers; pairing one is the card on top.
-		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-			nui.SectLabel(c, nui.T("Paired devices")).Grow(1)
-		})
-		if len(paired) == 0 {
-			nui.Card(c).Children(func() {
-				nui.Empty(c, nui.T("No paired devices"), func() {
-					ui.Text(c, nui.T("Pair a phone to approve from anywhere")).TextAlign(ui.Center)
-				})
 			})
+		}
+		if area == "phones" {
+			phonesArea(c, p, st, paired, manage, dp)
 		} else {
-			nui.CardList(c, func() {
-				for _, d := range paired {
-					pairedRow(c.Key(d.ID), p, st, d, manage, dp)
+			ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
+				nui.SectLabel(c, nui.T("Machines")).Grow(1)
+				if manageNodes && !p.Phone {
+					addNodeButtons(c, p, st)
 				}
 			})
-		}
-
-		if pf, ok := p.App.Backend().(nui.PortForwards); ok && !p.Phone {
-			forwardsSection(c, p, w, pf)
-		}
-
-		if hl, ok := p.App.Backend().(nui.HubLinks); ok && inShell {
-			hubsSection(c, p, st, hl)
+			g := nui.CardGrid(c, 290, 0, 12).Margin(0, 0, 22, 0)
+			if p.Phone {
+				g.Columns(1)
+			}
+			g.Children(func() {
+				if joined {
+					thisComputerCard(c.Key("this-computer"), p, st, w, tn, ns)
+				}
+				for _, d := range nodes {
+					if joined && ns.Name != "" && strings.TrimPrefix(d.ID, "node:") == ns.Name {
+						continue // this computer, shown first
+					}
+					nodeCard(c.Key(d.ID), p, st, w, d, manageNodes)
+				}
+			})
+			if p.Phone && len(paired) > 0 {
+				// The phone: who else follows the Hub, read-only.
+				nui.SectLabel(c, nui.T("Paired devices")).Margin(4, 0, 8, 0)
+				nui.CardList(c, func() {
+					for _, d := range paired {
+						pairedRow(c.Key(d.ID), p, st, d, false, dp)
+					}
+				})
+			}
+			if pf, ok := p.App.Backend().(nui.PortForwards); ok && !p.Phone {
+				forwardsSection(c, p, w, pf)
+			}
+			if hl, ok := p.App.Backend().(nui.HubLinks); ok && inShell {
+				hubsSection(c, p, st, hl)
+			}
 		}
 
 		switch ui.AlertDialog(c, &st.ask.open, st.ask.title, st.ask.msg, nui.T("Cancel"), st.ask.confirm) {
@@ -206,6 +208,54 @@ func view(c *ui.Context, p *nui.Page) {
 		addNodeDialogs(c, p, st)
 		makeHubDialog(c, p, st)
 		renameDialog(c, p, st)
+	})
+}
+
+// devicesArea is the area shown: as asked (?area=), else Phones while no
+// phone was ever paired and this app may pair one, else Machines.
+func devicesArea(p *nui.Page, w *client.Workspace) string {
+	switch q := p.Query("area"); q {
+	case "machines", "phones":
+		return q
+	}
+	if ok, _ := p.App.CanPairPhone(); ok && !nui.EverPairedPhone(w) {
+		return "phones"
+	}
+	return "machines"
+}
+
+// phonesArea is Devices › Phones: Pair a phone beside the paired phones,
+// and the other paired clients under their own heading.
+func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, manage bool, dp nui.DevicePairing) {
+	var phones, others []client.Device
+	for _, d := range paired {
+		if d.Kind == "phone" {
+			phones = append(phones, d)
+		} else {
+			others = append(others, d)
+		}
+	}
+	ui.Row(c).Wrap().Gap(20).AlignItems(ui.Start).Margin(0, 0, 22, 0).Children(func() {
+		ui.Column(c).Grow(1).Basis(480).MinWidth(0).Children(func() { p.App.PairBlock(c) })
+		if len(paired) == 0 {
+			return
+		}
+		ui.Column(c).Grow(1).Basis(380).MinWidth(0).Gap(8).Children(func() {
+			list := func(title string, ds []client.Device) {
+				if len(ds) == 0 {
+					return
+				}
+				nui.SectLabel(c, title).Margin(4, 0, 0, 0)
+				nui.CardList(c, func() {
+					for _, d := range ds {
+						pairedRow(c.Key(d.ID), p, st, d, manage, dp)
+					}
+				})
+			}
+			list(nui.T("Paired phones"), phones)
+			list(nui.T("Other clients"), others)
+			p.App.HidePairButton(c)
+		})
 	})
 }
 
@@ -282,14 +332,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 				// As high as a chip, so that cards with one or none align.
 				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
 					ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-					if d.Kind == "hub" {
-						nui.Chip(c, "", nui.T("Hub"))
-					}
-					// The client marks it: the Hub here, or this machine among
-					// another one's nodes; another machine's Hub is not this one.
-					if d.This && (w.Source != "hub" || d.Kind != "hub") {
-						nui.ThisMachineTag(c)
-					}
+					nui.MachineTags(c, w, d)
 					if d.Outdated {
 						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Older than the Hub. Reconnect to update it."))
 					}

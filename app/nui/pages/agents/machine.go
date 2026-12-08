@@ -120,14 +120,7 @@ func alsoOn(ms []client.Device, cur client.Device, id string) []client.Device {
 }
 
 // machineTags are the grey tags beside a machine's name.
-func machineTags(c *ui.Context, d client.Device) {
-	if d.This {
-		nui.Chip(c, "", nui.T("This machine"))
-	}
-	if onHub(d) {
-		nui.Chip(c, "", nui.T("Hub"))
-	}
-}
+func machineTags(c *ui.Context, w *client.Workspace, d client.Device) { nui.MachineTags(c, w, d) }
 
 // machinePicker says which machine's programs show: its name and tags,
 // and with more than one machine a dropdown of them all, the offline ones
@@ -143,8 +136,8 @@ func machinePicker(c *ui.Context, app *nui.App, ms []client.Device, cur client.D
 	}
 	if len(ms) < 2 {
 		ui.Row(c.Key("machine")).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, cur.Name).FontWeight(600).TextColor(k.Text).SingleLine()
-			machineTags(c, cur)
+			ui.Text(c, nui.MachineName(cur.Name)).FontWeight(600).TextColor(k.Text).SingleLine()
+			machineTags(c, app.Workspace(), cur)
 		})
 		return
 	}
@@ -156,10 +149,10 @@ func machinePicker(c *ui.Context, app *nui.App, ms []client.Device, cur client.D
 	} else if trig.Hovered() {
 		trig.Shadow(0, 0, 0, 3, k.AccentGlow)
 	}
-	trig.Label(cur.Name).Children(func() {
+	trig.Label(nui.MachineName(cur.Name)).Children(func() {
 		dot(cur)
-		ui.Text(c, cur.Name).TextColor(k.Text).SingleLine().Shrink(1)
-		machineTags(c, cur)
+		ui.Text(c, nui.MachineName(cur.Name)).TextColor(k.Text).SingleLine().Shrink(1)
+		machineTags(c, app.Workspace(), cur)
 		nui.Icon(c, "chevron.down", 12).TextColor(k.Text3)
 	})
 	sel.Popup(func(panel ui.Element) {
@@ -178,7 +171,7 @@ func machinePicker(c *ui.Context, app *nui.App, ms []client.Device, cur client.D
 						}
 					})
 					dot(d)
-					t := ui.Text(c, d.Name).FontSize(nui.FS).SingleLine()
+					t := ui.Text(c, nui.MachineName(d.Name)).FontSize(nui.FS).SingleLine()
 					if d.Online {
 						t.TextColor(k.Text)
 					} else {
@@ -187,7 +180,7 @@ func machinePicker(c *ui.Context, app *nui.App, ms []client.Device, cur client.D
 					if d.ID == cur.ID {
 						t.FontWeight(600)
 					}
-					machineTags(c, d)
+					machineTags(c, app.Workspace(), d)
 					if !d.Online {
 						nui.Faint(c, nui.T("Offline")).SingleLine()
 					}

@@ -266,7 +266,6 @@ func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
 			a.pairPhoneButton(c, k, w)
 			a.searchBox(c, k, bp)
 		}
-		a.pairSheet(c)
 	})
 }
 

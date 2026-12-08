@@ -69,7 +69,7 @@ func pairApp(t *testing.T, src client.Source) (*pairBackend, *ui.Tester) {
 	t.Cleanup(func() { nui.SyncReads = false })
 	b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/devices", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/devices?area=phones", Sync: true})
 	t.Cleanup(a.Close)
 	tt := ui.NewTester(a.View, 1440, 1400)
 	tt.Frame()
@@ -96,7 +96,7 @@ func waitFor(t *testing.T, tt *ui.Tester, s string) {
 // this computer's own record, which it cannot change from here.
 func TestPairThroughJoinedHub(t *testing.T) {
 	b, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false)}})
-	for _, s := range []string{"Pair a device", "iPhone", "MacBook Air", "Paired from MacBook Air", "This machine"} {
+	for _, s := range []string{"Scan to pair with Studio Mac", "iPhone", "MacBook Air", "Paired from MacBook Air", "This machine"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -104,14 +104,8 @@ func TestPairThroughJoinedHub(t *testing.T) {
 	if tt.HasText("Pairing a phone needs full permission on the Hub, Studio Mac") {
 		t.Errorf("the line for less than full, with full: %q", tt.Texts())
 	}
-	if err := tt.Click("Full"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("Pair a device"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, tt, "The phone pairs with the Hub, Studio Mac")
+	// The code is there on opening, giving full permission.
+	waitFor(t, tt, "Scan to pair with Studio Mac")
 	if len(b.offers) != 1 || b.offers[0] != "full" {
 		t.Fatalf("offers %v", b.offers)
 	}
@@ -142,8 +136,8 @@ func TestPairThroughJoinedHub(t *testing.T) {
 // why and what to do.
 func TestPairThroughJoinedHubNeedsFull(t *testing.T) {
 	_, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false), perm: "approve"}})
-	if tt.HasText("Pair a device") {
-		t.Errorf("a pairing button without full permission: %q", tt.Texts())
+	if tt.HasText("How to pair") {
+		t.Errorf("a pairing code without full permission: %q", tt.Texts())
 	}
 	if !tt.HasText("Pairing a phone needs full permission on the Hub, Studio Mac") {
 		t.Errorf("no line saying why: %q", tt.Texts())
@@ -157,8 +151,67 @@ func TestPairThroughJoinedHubNeedsFull(t *testing.T) {
 func TestPairThroughJoinedHubTooOld(t *testing.T) {
 	b, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false)}})
 	b.tooOld = true
-	if err := tt.Click("Pair a device"); err != nil {
+	if err := tt.Click("New code"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, tt, "This Hub's Paddock is too old to pair from here; pair on the Hub itself or update it.")
+}
+
+// A fresh Devices page with no phone ever paired opens on Phones, the
+// code there without a click; with a phone paired, on Machines.
+func TestPhonesFirstUntilPaired(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	open := func(src client.Source) (*pairBackend, *nui.App, *ui.Tester) {
+		b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
+		t.Cleanup(func() { b.Close() })
+		a := nui.New(b, nui.Options{Start: "/board", Sync: true})
+		t.Cleanup(a.Close)
+		tt := ui.NewTester(a.View, 1440, 1400)
+		tt.Frame()
+		tt.Frame()
+		return b, a, tt
+	}
+	b, a, tt := open(noPhones{client.NewMock(false)})
+	// The top bar's phone button goes there.
+	if err := tt.Click("Pair your phone"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	tt.Frame()
+	tt.Frame()
+	if a.Router.Path() != "/devices" || !tt.HasText("How to pair") || len(b.offers) != 1 || b.offers[0] != "full" {
+		t.Fatalf("%s %v: %q", a.Router.Path(), b.offers, tt.Texts())
+	}
+	a.Router.Push("/devices")
+	tt.Frame()
+	if !tt.HasText("How to pair") {
+		t.Fatalf("no phone paired, not on Phones: %q", tt.Texts())
+	}
+	_, a, tt = open(client.NewMock(false))
+	a.Router.Push("/devices")
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("How to pair") || !tt.HasText("build-server") {
+		t.Fatalf("a phone paired, not on Machines: %q", tt.Texts())
+	}
+}
+
+// noPhones is the sample with no device paired.
+type noPhones struct{ *client.Mock }
+
+func (n noPhones) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := n.Mock.Workspace(ctx)
+	if w != nil {
+		cp := *w
+		cp.Devices = nil
+		for _, d := range w.Devices {
+			if d.Perm == "" {
+				cp.Devices = append(cp.Devices, d)
+			}
+		}
+		w = &cp
+	}
+	return w, err
 }
