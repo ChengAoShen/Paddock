@@ -120,7 +120,7 @@ func runWatch(ctx context.Context, x *job) error {
 			if !strings.Contains(p, m) {
 				p = m + "\n" + p
 			}
-			node, err := x.e.rt.Delegate(ctx, r.Root, x.node(w.Helper, "Helper", "helper", p, ""))
+			node, err := x.e.rt.Delegate(ctx, r.Root, x.node(w.Helper, "Helper", "helper", p, r.Name+" · "+ev.Summary))
 			if err != nil {
 				return err
 			}

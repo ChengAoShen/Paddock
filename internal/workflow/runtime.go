@@ -154,15 +154,16 @@ func (r *HubRuntime) Continue(ctx context.Context, from string, s NodeSpec) (Nod
 	if err != nil {
 		return Node{}, err
 	}
+	if s.Title != "" {
+		// The conversation too (agentd's title is the fork's "… (fork)"),
+		// first: the Hub copies agentd's title into the store.
+		_, _ = r.M.SetTitle(ctx, res.Session, s.Title)
+	}
 	row, _ := r.H.Store().UpdateSession(res.Session, func(x *store.Session) {
 		if s.Title != "" {
 			x.Title = s.Title
 		}
 	})
-	if s.Title != "" {
-		// The conversation too (agentd's title is the fork's "… (fork)").
-		_, _ = r.M.SetTitle(ctx, res.Session, s.Title)
-	}
 	return Node{Session: res.Session, Team: row.Team}, nil
 }
 
@@ -205,6 +206,12 @@ func (r *HubRuntime) Delegate(ctx context.Context, from string, s NodeSpec) (Nod
 		return Node{}, fmt.Errorf("delegate: unexpected result %q", text.String())
 	}
 	row, _ := r.H.Store().Session(out.Session)
+	if s.Title != "" {
+		// Not the first line of its task (the workflow's step marker).
+		// agentd's first: the Hub copies its title into the store.
+		_, _ = r.M.SetTitle(ctx, out.Session, s.Title)
+		_, _ = r.H.Store().UpdateSession(out.Session, func(x *store.Session) { x.Title = s.Title })
+	}
 	return Node{Session: out.Session, Team: row.Team}, nil
 }
 

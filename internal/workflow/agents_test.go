@@ -378,3 +378,28 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 		t.Fatalf("versions team has %d members", len(members))
 	}
 }
+
+// A deploy watch's helper is named after the event, not after the first
+// line of its task (the step marker).
+func TestWatchHelperTitleWithAgents(t *testing.T) {
+	env := newAgentEnv(t)
+	repo := initRepo(t)
+	r, err := env.e.Start(StartRequest{Dir: repo, Goal: "keep it up", Title: "Deploy watch", Definition: &Definition{Kind: KindWatch, Lead: Member{Agent: "fake"},
+		Watch: &Watch{Source: WatchDeploy, Command: "exit 3"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "a helper", 20*time.Second, func() bool {
+		r = runStatus(t, env.e, r.ID)
+		return len(r.Steps) == 1 && r.Steps[0].Status == StepDone
+	})
+	want := "Deploy watch · the deploy check exited 3"
+	meta, _ := env.m.Session(r.Steps[0].Session)
+	row, _ := env.h.Store().Session(r.Steps[0].Session)
+	if meta.Title != want || row.Title != want {
+		t.Fatalf("helper titled %q / %q, want %q", meta.Title, row.Title, want)
+	}
+	if _, err := env.e.Stop(r.ID); err != nil {
+		t.Fatal(err)
+	}
+}
