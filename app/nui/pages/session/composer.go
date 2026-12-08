@@ -378,6 +378,9 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 	k := nui.Tok(c)
 	cp := &st.comp
 	ph := nui.T("Send a message, paste or drop images and files, @ to mention a file or another agent")
+	if p.Phone {
+		ph = nui.T("Send a message") // the buttons under it say the rest
+	}
 	if disabled {
 		ph = nui.T("This session has stopped. Resume it to continue.")
 	}
