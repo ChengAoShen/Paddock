@@ -93,18 +93,20 @@ func splitInline(c *ui.Context, p *nui.Page, st *state, ss *client.SplitState, i
 				}
 			})
 		}
-		pending := false
+		pending, offered := false, false
 		for _, o := range outs {
 			if o.Result != nil {
 				splitResult(c.Key("r"+o.Session), p, st, o)
+				offered = offered || !o.Rejoined
 			}
 			if !o.Rejoined && o.Result == nil {
 				pending = true
 			}
 		}
 		// Joining back needs no report: a line that stopped without one
-		// can be brought back too.
-		if pending {
+		// can be brought back too (the dialog has every line, so once a
+		// report's card offers it, a second button would only repeat it).
+		if pending && !offered {
 			ui.Row(c).Children(func() {
 				if nui.Btn(c, nui.T("Join back…"), "rejoin", nui.BtnDefault, nui.BtnSm).Clicked() {
 					openRejoin(p, st)
