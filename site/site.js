@@ -80,14 +80,6 @@ for (const pick of document.querySelectorAll(".lang-pick")) {
   document.addEventListener("click", (e) => { if (!pick.contains(e.target)) close(); });
 }
 
-// The GitHub buttons show the star count; offline or rate-limited, they stay plain.
-fetch("https://api.github.com/repos/ChengAoShen/Paddock", { headers: { Accept: "application/vnd.github+json" } })
-  .then((r) => (r.ok ? r.json() : null)).then((j) => {
-    const n = j?.stargazers_count; if (typeof n !== "number") return;
-    const t = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
-    document.querySelectorAll(".star-count").forEach((c) => { c.textContent = t; c.hidden = false; });
-  }).catch(() => {});
-
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
   { threshold: 0.15, rootMargin: "0px 0px -60px 0px" });
 document.querySelectorAll(".rv").forEach((el) => io.observe(el));

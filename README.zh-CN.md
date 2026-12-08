@@ -10,7 +10,8 @@
 <sub>All Plan · All Agent · All Device</sub>
 
 [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
-![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)<br>
+![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)
+[![LINUX DO](https://img.shields.io/badge/LINUX%20DO-community-1f6feb)](https://linux.do)<br>
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
