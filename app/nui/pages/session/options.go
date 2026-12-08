@@ -38,7 +38,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	if note != "" {
 		tip += " · " + note
 	}
-	b := pill(c, nui.T("Effort")+": "+label, false).Disabled(!may).Tooltip(tip)
+	b := pill(c, nui.T("Effort: {0}", label), false).Disabled(!may).Tooltip(tip)
 	if p.Phone {
 		b.Shrink(0)
 	}
