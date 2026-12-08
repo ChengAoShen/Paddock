@@ -125,6 +125,29 @@ func (d *desktopShell) dockBack(tw *termWindow) {
 	d.redraw()
 }
 
+// closeKey is ⌘W: the focused terminal tab of the panel, else the window
+// in front. The main window hides (the Dock icon shows it again), the
+// app staying open with its Hub.
+func (d *desktopShell) closeKey(w *mygo.Window) {
+	if w == nil {
+		return
+	}
+	if w != d.win {
+		w.Close()
+		return
+	}
+	if nui.DockFocused() {
+		d.mu.Lock()
+		tw := d.terms[d.dockActive]
+		d.mu.Unlock()
+		if tw != nil {
+			d.closeTerm(tw)
+			return
+		}
+	}
+	w.Hide()
+}
+
 func (d *desktopShell) redraw() {
 	if d.win != nil {
 		d.win.Invalidate()

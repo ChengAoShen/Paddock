@@ -64,6 +64,12 @@ func startDesktop() {
 	})
 	a.Attach(d.win.Update)
 	shell.onTerminal = func(id string) { d.openTerminal(id) }
+	// The main window, hidden by ⌘W, shows again from the Dock icon.
+	mygo.App.OnActivate(func(visible bool) {
+		if !visible {
+			d.win.Show()
+		}
+	})
 	// The Hub hosted here ends its sessions and leaves the relay.
 	mygo.App.OnQuit(stopHubHosting)
 }

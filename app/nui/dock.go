@@ -7,7 +7,13 @@ import "github.com/egoist/mygo/ui"
 var (
 	dockH    float32 = 300
 	dockDrag dragState
+	// dockFocused: a terminal of the panel has the keyboard (as of the
+	// last frame), so ⌘W closes its tab rather than the window.
+	dockFocused bool
 )
+
+// DockFocused reports whether a terminal of the panel has the keyboard.
+func DockFocused() bool { return dockFocused }
 
 type dragState struct {
 	on     bool
@@ -19,6 +25,7 @@ type dragState struct {
 // slim bar that opens it again; with no terminals it is not there.
 func (a *App) terminalDock(c *ui.Context, td TerminalDock) {
 	tabs := td.DockTabs()
+	dockFocused = false
 	if len(tabs) == 0 {
 		return
 	}
@@ -113,13 +120,7 @@ func (a *App) terminalDock(c *ui.Context, td TerminalDock) {
 		})
 		if open {
 			area := ui.Column(c).Grow(1).MinHeight(0).Radius(8).Clip().Margin(0, 6, 6, 6).Background(ui.Hex("#18181b"))
-			if area.FocusWithin() && c.Shortcut(ui.Cmd, ui.KeyW) {
-				for _, t := range tabs {
-					if t.Active {
-						td.CloseDockTab(t.ID)
-					}
-				}
-			}
+			dockFocused = area.FocusWithin()
 			area.Children(func() {
 				for _, t := range tabs {
 					if t.Active {
