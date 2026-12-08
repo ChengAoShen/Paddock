@@ -19,6 +19,7 @@ import (
 
 	"paddock/app/nui"
 	"paddock/app/shellicons"
+	"paddock/internal/pairing"
 )
 
 type phoneShell struct {
@@ -272,7 +273,11 @@ func (p *phoneShell) openScanner() {
 							h, err := link.pair(ctx, code.Text, true)
 							if err != nil {
 								if a := nuiApp; a != nil {
-									a.Update(func() { a.Toast(err.Error()) })
+									hub := ""
+									if off, perr := pairing.ParseOffer(code.Text); perr == nil {
+										hub = off.HubName
+									}
+									a.Update(func() { a.Toast(nui.PairErrText(err, hub)) })
 								}
 							} else {
 								p.paired(h.Name)

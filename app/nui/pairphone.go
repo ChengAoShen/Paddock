@@ -1,7 +1,10 @@
 package nui
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -113,6 +116,21 @@ func (a *App) newPairingCode() {
 		return
 	}
 	go run()
+}
+
+// PairErrText is a phone's failed pairing in words: one that could not
+// reach the Hub (hub, its name in the code) says what to check.
+func PairErrText(err error, hub string) string {
+	if err == nil {
+		return ""
+	}
+	if hub == "" {
+		hub = T("the Hub")
+	}
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "could not reach the hub") {
+		return T("Could not reach {0}. Is the phone on its network, or is its relay on?", hub)
+	}
+	return ErrText(err)
 }
 
 // OpenPairPhone goes to Devices › Phones (the top bar's button, the

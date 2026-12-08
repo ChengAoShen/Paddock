@@ -1,6 +1,9 @@
 package nui
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -37,5 +40,25 @@ func TestDeviceOnline(t *testing.T) {
 	local := &client.Workspace{Source: "live", Hub: client.HubInfo{Name: "Mini"}}
 	if !IsThisDevice(local, client.Device{Kind: "hub", This: true}) || IsThisDevice(w, client.Device{Kind: "hub", This: true}) {
 		t.Fatal("which Hub is this machine")
+	}
+}
+
+// A phone's pairing that could not reach the Hub says what to check.
+func TestPairErrText(t *testing.T) {
+	defer SetLang("en")
+	unreachable := errors.New("relay: could not reach the hub: lan: timeout; relay: off")
+	for _, tc := range []struct {
+		lang string
+		err  error
+		want string
+	}{
+		{"en", unreachable, "Could not reach Mini. Is the phone on its network, or is its relay on?"},
+		{"zh", fmt.Errorf("pair: %w", context.DeadlineExceeded), "连不上 Mini。手机和它在同一网络吗？或者它的中继开了吗？"},
+		{"en", errors.New("pairing offer expired"), "pairing offer expired"},
+	} {
+		SetLang(tc.lang)
+		if got := PairErrText(tc.err, "Mini"); got != tc.want {
+			t.Errorf("%v: %q", tc.err, got)
+		}
 	}
 }

@@ -25,6 +25,7 @@ func init() {
 		"The phone must be on {0}'s network": "手机必须和 {0} 在同一网络",
 		"Turn on the relay":                  "打开中继",
 		"The phone must be on {0}'s network · Turn on the relay on {0} to pair from anywhere": "手机必须和 {0} 在同一网络 · 在 {0} 上打开中继即可随处配对",
+		"Could not reach {0}. Is the phone on its network, or is its relay on?":               "连不上 {0}。手机和它在同一网络吗？或者它的中继开了吗？",
 		// A device's quiet line.
 		"local network":      "局域网",
 		"relay":              "中继",
