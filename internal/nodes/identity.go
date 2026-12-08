@@ -185,12 +185,22 @@ func withPort(addr, port string) string {
 // Join pairs this machine with the Hub at hubAddr using a one-time code
 // shown by the Hub (`paddock node invite`), and saves node.json in home.
 func Join(ctx context.Context, home, hubAddr, code, name string) (JoinConfig, error) {
+	return JoinVia(ctx, nil, home, hubAddr, code, name)
+}
+
+// Dialer reaches a Hub's address: nil is a TCP connection. A desktop app
+// paired with the Hub reaches it over its device link instead (a forward
+// of the Hub's loopback port), which works where TCP does not (a relay).
+type Dialer func(ctx context.Context, addr string) (net.Conn, error)
+
+// JoinVia is Join with the Hub reached through dial.
+func JoinVia(ctx context.Context, dial Dialer, home, hubAddr, code, name string) (JoinConfig, error) {
 	id, err := nodeIdentity(home)
 	if err != nil {
 		return JoinConfig{}, err
 	}
 	hubAddr = withPort(hubAddr, DefaultHubPort)
-	conn, err := dialHub(ctx, id, hubAddr, "")
+	conn, err := dialHub(ctx, id, hubAddr, "", dial)
 	if err != nil {
 		return JoinConfig{}, err
 	}
@@ -222,10 +232,16 @@ func Join(ctx context.Context, home, hubAddr, code, name string) (JoinConfig, er
 }
 
 // dialHub opens TLS to the Hub with this node's certificate; pin, when
-// set, is the Hub certificate's fingerprint it must have.
-func dialHub(ctx context.Context, id *identity, addr, pin string) (*tls.Conn, error) {
-	d := &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 15 * time.Second}
-	raw, err := d.DialContext(ctx, "tcp", addr)
+// set, is the Hub certificate's fingerprint it must have. dial (nil: TCP)
+// carries the connection.
+func dialHub(ctx context.Context, id *identity, addr, pin string, dial Dialer) (*tls.Conn, error) {
+	if dial == nil {
+		d := &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 15 * time.Second}
+		dial = func(ctx context.Context, addr string) (net.Conn, error) { return d.DialContext(ctx, "tcp", addr) }
+	}
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	raw, err := dial(dctx, addr)
+	cancel()
 	if err != nil {
 		return nil, err
 	}

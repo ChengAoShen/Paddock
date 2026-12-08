@@ -46,6 +46,11 @@ func TestAgentdPolicy(t *testing.T) {
 		{"GET", "/v1/dirs?path=~/Projects", pairing.PermFull},
 		{"GET", "/v1/dirs/", pairing.PermFull},
 		{"GET", "/v1/nodes/gpu/dirs?path=", pairing.PermFull},
+		{"GET", "/v1/nodes/a%2Fb/dirs", pairing.PermFull},
+		// This computer joining the Hub as a node.
+		{"GET", "/v1/nodes/invite", pairing.PermFull},
+		{"POST", "/v1/nodes/invite", pairing.PermFull},
+		{"DELETE", "/v1/nodes/desk?stop=1", pairing.PermFull},
 	} {
 		for _, p := range perms {
 			r := httptest.NewRequest(tc.method, "http://agentd"+tc.path, http.NoBody)

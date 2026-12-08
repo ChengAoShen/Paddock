@@ -16,6 +16,7 @@ var (
 	tunnelPath   = regexp.MustCompile(`^/v1/nodes/.+/tunnel/?$`)
 	framePath    = regexp.MustCompile(`^/v1/browser/tabs/.+/frame/?$`)
 	dirsPath     = regexp.MustCompile(`^/v1/(nodes/.+/)?dirs/?$`)
+	invitePath   = regexp.MustCompile(`^/v1/nodes/invite/?$`)
 )
 
 // AgentdPolicy: view-only devices read; approve devices also answer
@@ -28,12 +29,13 @@ var (
 // and small pictures of its tabs to every device; its remote viewer, and
 // what changes it, need full permission. Listing a machine's folders (the
 // project picker) needs full permission too: only who can start agents
-// there needs to see them.
+// there needs to see them. So does where machines join the Hub (a
+// desktop asks before it offers to run agents for it), as does an invite.
 func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	switch {
 	case tunnelPath.MatchString(r.URL.Path):
 		return false
-	case dirsPath.MatchString(r.URL.Path):
+	case dirsPath.MatchString(r.URL.Path), invitePath.MatchString(r.URL.Path):
 		return perm.Allows(pairing.PermFull)
 	case framePath.MatchString(r.URL.Path):
 		// The remote viewer of the Hub's browser: a GET that shows a

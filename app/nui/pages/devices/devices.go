@@ -142,6 +142,11 @@ func view(c *ui.Context, p *nui.Page) {
 				nodeCard(c.Key(d.ID), p, st, w, d, manageNodes)
 			}
 		})
+		// This computer, paired with another computer's Hub, can run
+		// agents for it too.
+		if tn, ok := p.App.Backend().(nui.ThisNode); ok && inShell && !p.Phone && w.Source == "hub" {
+			thisNodeSection(c, p, st, w, tn)
+		}
 
 		// Paired phones and computers.
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {

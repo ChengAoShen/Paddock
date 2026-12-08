@@ -84,3 +84,30 @@ type PortForward struct {
 	Conns int    // connections open now
 	Error string // why its last connection failed
 }
+
+// ThisNode is a desktop paired with another computer's Hub that can also
+// run agents for it, as one of its nodes (the Devices page's switch for
+// this computer). The app joins the Hub over its device link with an
+// invite the Hub makes for it, runs the node in its own process with a
+// home of its own, starts it again at launch while the source is that
+// Hub, and stops it when the app quits or the source changes. Turning it
+// off removes this computer from the Hub, which stops its sessions.
+type ThisNode interface {
+	ThisNodeState() NodeState
+	// SetThisNode turns it on or off; it returns when the node started (or
+	// failed to) or stopped.
+	SetThisNode(on bool) error
+}
+
+// NodeState is ThisNode's state.
+type NodeState struct {
+	// Offered: the switch shows (a desktop, full permission, a Hub that
+	// takes machines by invite and is new enough to say so).
+	Offered bool
+	On      bool
+	// Status is "starting", "online" or "error" while On.
+	Status string
+	// Name is the name the Hub knows this computer by, once joined.
+	Name  string
+	Error string
+}

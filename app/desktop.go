@@ -74,13 +74,20 @@ func startDesktop() {
 	d.startTray()
 	mygo.App.OnNotificationClick(d.noticeClicked)
 	// The Hub hosted here ends its sessions and leaves the relay; the
-	// forwarded ports close.
+	// forwarded ports close; this computer's node (when it runs agents for
+	// the Hub) stops, to start again at the next launch.
 	mygo.App.OnQuit(func() {
 		done := make(chan struct{})
 		go func() { closeForwards(); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(time.Second): // a connection being made holds the link
+		}
+		stopped := make(chan struct{})
+		go func() { thisNode.stop(); close(stopped) }()
+		select {
+		case <-stopped:
+		case <-time.After(5 * time.Second):
 		}
 		stopHubHosting()
 	})

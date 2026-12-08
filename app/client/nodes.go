@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -53,6 +54,9 @@ type NodeInvite struct {
 	Expires     time.Time `json:"expires"`
 	Fingerprint string    `json:"fingerprint,omitempty"`
 	Listen      string    `json:"listen,omitempty"`
+	// Port is the port of the Hub's machine where machines join (newer
+	// Hubs).
+	Port int `json:"port,omitempty"`
 }
 
 // NodeOps are sources that manage the Hub's nodes.
@@ -150,6 +154,21 @@ func (l *Live) AddNode(ctx context.Context, host, name, trust, password string) 
 	}
 	l.notify(Change{Kind: "workspace"})
 	return nil
+}
+
+// NodeJoinPort is the port of the Hub's machine where machines join with
+// an invite: 0 when the Hub does not take them. A Hub older than the
+// question says ErrOldHub. Full permission.
+func (l *Live) NodeJoinPort(ctx context.Context) (int, error) {
+	var out struct {
+		Port int `json:"port"`
+	}
+	err := l.agentd.doNew(ctx, http.MethodGet, "/v1/nodes/invite", nil, &out)
+	if err != nil && strings.Contains(err.Error(), "no node invite") {
+		// An older Hub takes the path for a node named "invite".
+		err = ErrOldHub
+	}
+	return out.Port, err
 }
 
 func (l *Live) InviteNode(ctx context.Context, name string) (*NodeInvite, error) {

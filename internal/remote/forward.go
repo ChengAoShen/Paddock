@@ -482,6 +482,27 @@ func (f *forward) handle(conn net.Conn) {
 	Pipe(conn, up)
 }
 
+// DialForward opens one connection to t through the Hub, under the same
+// policy as a forward, with no listener here: a program of this computer
+// that talks to a port of the Hub's machine itself (the desktop's node
+// reaches the Hub's dial-in port this way, over any route the device link
+// takes, the relay's included).
+func (c *Client) DialForward(ctx context.Context, t ForwardTarget) (net.Conn, error) {
+	if t.Host == "" {
+		t.Host = "127.0.0.1"
+	}
+	if err := CheckForward(pairing.PermFull, t, allPorts); err != nil {
+		return nil, err
+	}
+	if c.local && t.Node == "" {
+		return DialLoopback(ctx, func(ctx context.Context, addr string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", addr)
+		}, t.Host, t.Port)
+	}
+	return c.openForward(ctx, t, false)
+}
+
 // openForward opens one connection to t: through the forward service, or
 // on the Hub machine itself through its agentd's tunnel to the node.
 func (c *Client) openForward(ctx context.Context, t ForwardTarget, check bool) (net.Conn, error) {

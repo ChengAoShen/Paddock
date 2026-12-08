@@ -35,7 +35,9 @@ type NodeOptions struct {
 	// Retry is the longest wait between attempts to reach the Hub
 	// (dial-in nodes; default 30s).
 	Retry time.Duration
-	Log   *slog.Logger
+	// Dial reaches the Hub (dial-in nodes; nil: TCP to JoinConfig.Hub).
+	Dial Dialer
+	Log  *slog.Logger
 }
 
 // Node is the node side: an agentd.Extension adding /v1/node/* to the
@@ -320,7 +322,7 @@ func (n *Node) RunDialIn(ctx context.Context, cfg JoinConfig) error {
 }
 
 func (n *Node) dialInOnce(ctx context.Context, id *identity, cfg JoinConfig, scfg *ssh.ServerConfig) error {
-	conn, err := dialHub(ctx, id, cfg.Hub, cfg.HubFingerprint)
+	conn, err := dialHub(ctx, id, cfg.Hub, cfg.HubFingerprint, n.opts.Dial)
 	if err != nil {
 		return err
 	}

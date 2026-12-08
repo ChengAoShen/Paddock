@@ -324,3 +324,49 @@ func TestForwardLocalClient(t *testing.T) {
 		t.Fatalf("local forward to another host: %v", err)
 	}
 }
+
+// DialForward: one connection to a port of the Hub's machine, under the
+// forwarding policy, with no listener on this side.
+func TestDialForward(t *testing.T) {
+	e := newEnv(t)
+	port := echoServer(t, "hub")
+	e.srv.HandleStream(ServiceForward, pairing.PermFull, ForwardService(ForwardOptions{}))
+	dev, store, rec := e.pair(t, pairing.PermFull, relay.RouteLAN)
+	c := connect(t, dev, store, rec, relay.RouteLAN, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	conn, err := c.DialForward(ctx, ForwardTarget{Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	io.WriteString(conn, "ping")
+	buf := make([]byte, 64)
+	if n, err := conn.Read(buf); err != nil || string(buf[:n]) != "hub:ping" {
+		t.Fatalf("through DialForward: %q %v", buf[:n], err)
+	}
+	if len(c.Forwards()) != 0 {
+		t.Errorf("DialForward left a forward: %+v", c.Forwards())
+	}
+	// The connection outlives the context it was made with (a node's link
+	// to the Hub is made with a deadline, then lasts).
+	short, stop := context.WithTimeout(ctx, 10*time.Second)
+	long, err := c.DialForward(short, ForwardTarget{Port: port})
+	stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer long.Close()
+	_ = long.SetDeadline(time.Now().Add(10 * time.Second))
+	io.WriteString(long, "later")
+	if n, err := long.Read(buf); err != nil || string(buf[:n]) != "hub:later" {
+		t.Fatalf("after its context ended: %q %v", buf[:n], err)
+	}
+	if _, err := c.DialForward(ctx, ForwardTarget{Host: "10.0.0.5", Port: port}); err == nil || !strings.Contains(err.Error(), "localhost") {
+		t.Errorf("another host: %v", err)
+	}
+	if _, err := c.DialForward(ctx, ForwardTarget{Port: 22}); err == nil || !strings.Contains(err.Error(), "below 1024") {
+		t.Errorf("a low port: %v", err)
+	}
+}

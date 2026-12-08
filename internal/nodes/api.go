@@ -34,6 +34,7 @@ type AddRequest struct {
 //	POST   /v1/nodes/invite             {name?} -> {code, expires, fingerprint, listen}
 //	GET    /v1/nodes/{name}             Status
 //	DELETE /v1/nodes/{name}?stop=1      forget the node (stop: shut its agentd down)
+//	GET    /v1/nodes/invite             {listen, port}: where dial-in nodes join (port 0: they cannot)
 //	POST   /v1/nodes/{name}/reconnect   reconnect (and redeploy when needed)
 //	GET    /v1/nodes/{name}/logs?lines= the node's agentd.log (text)
 //	POST   /v1/nodes/{name}/agents/{id}/install  {via?} -> agentd.InstallJob, on that machine ("local": this one)
@@ -79,13 +80,15 @@ func (h *Hub) routes(mux *http.ServeMux) {
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 		code, exp, err := h.Invite(req.Name)
-		listen := ""
-		h.mu.Lock()
-		if h.ln != nil {
-			listen = reachableAddr(h.ln.Addr())
-		}
-		h.mu.Unlock()
-		writeJSON(w, map[string]any{"code": code, "expires": exp.UTC().Format(time.RFC3339), "fingerprint": h.HubFingerprint(), "listen": listen}, err)
+		listen, port := h.dialInAddr()
+		writeJSON(w, map[string]any{"code": code, "expires": exp.UTC().Format(time.RFC3339), "fingerprint": h.HubFingerprint(), "listen": listen, "port": port}, err)
+	})
+	// Whether machines can join by invite, and on which port of this
+	// machine: what a desktop paired with this Hub asks before it offers
+	// to run agents for it (it reaches that port over its device link).
+	mux.HandleFunc("GET /v1/nodes/invite", func(w http.ResponseWriter, r *http.Request) {
+		listen, port := h.dialInAddr()
+		writeJSON(w, map[string]any{"listen": listen, "port": port}, nil)
 	})
 	mux.HandleFunc("GET /v1/nodes/{name}", func(w http.ResponseWriter, r *http.Request) {
 		n := h.node(r.PathValue("name"))
@@ -210,4 +213,19 @@ func lanIPv4() string {
 		}
 	}
 	return ""
+}
+
+// dialInAddr is where dial-in nodes connect: an address to show, and the
+// port (0 when this Hub does not accept them).
+func (h *Hub) dialInAddr() (string, int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ln == nil {
+		return "", 0
+	}
+	port := 0
+	if a, ok := h.ln.Addr().(*net.TCPAddr); ok {
+		port = a.Port
+	}
+	return reachableAddr(h.ln.Addr()), port
 }

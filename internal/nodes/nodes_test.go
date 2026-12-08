@@ -639,7 +639,7 @@ func TestDialIn(t *testing.T) {
 	// A node with another certificate cannot connect under that name.
 	other := t.TempDir()
 	id, _ := nodeIdentity(other)
-	conn, err := dialHub(ctx, id, ln.Addr().String(), jc.HubFingerprint)
+	conn, err := dialHub(ctx, id, ln.Addr().String(), jc.HubFingerprint, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

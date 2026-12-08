@@ -160,6 +160,8 @@ Hub ────── remote.Server：按设备权限转发到 agentd（127.0.0
 
 端口转发服务 `forward`（`remote.ForwardService`，仅 full 权限）：每条流承载一条 TCP 连接，去往 Hub 所在机器回环地址上的一个端口，或经 Hub 中转去往某个节点的回环端口（agent 在那里启动的 `http://localhost:3000` 之类）。目标写在流的 OPEN 头 meta 里：`node`（空为 Hub 本机）、`host`（只允许 `127.0.0.1` / `localhost` / `::1`）、`port`，以及可选的 `check: "1"`（只问是否允许，不建立连接）。Hub 先回一个字节 `0x01` 表示接通，之后流即连接本身；拒绝时以原因 reset 这条流。策略（`remote.CheckForward`）：只给 full 设备；只转发回环地址；低于 1024 的端口默认拒绝，除非 Hub 上的 `PADDOCK_FORWARD_PORTS`（如 `80,443`）列出。设备侧 `Client.Forward` 在本机 `127.0.0.1:<空闲端口>` 开监听，每个接入的连接变成一条这样的流；`Forwards` 列出，`CloseForward` 关闭，连接关闭（退出应用、换 Hub）时全部结束。去节点的连接由 Hub 的 agentd 中转：`POST /v1/nodes/{name}/tunnel?host=&port=`（`Upgrade: paddock-tunnel`，101 之后即 TCP 字节流），SSH 节点走 `direct-tcpip`，拨入节点走通道 `paddock-forward`（节点侧同样只拨回环地址）；这个 HTTP 端点只给 Hub 本机的进程，`AgentdPolicy` 对所有设备一律拒绝，设备只能经 `forward` 服务。旧 Hub 没有这个服务时流被以 `unknown service` reset，客户端报“Hub 版本过旧”。
 
+桌面端也当节点（Devices 页「也在这台电脑上运行智能体」）：来源是另一台电脑的 Hub 时，应用先问 `GET /v1/nodes/invite`（仅 full；返回 Hub 接受拨入节点的端口，0 为不接受；旧 Hub 把这个路径当成名为 invite 的节点而报错，开关就不显示），再 `POST /v1/nodes/invite` 要一个邀请码，然后在自己进程里跑节点（`nodes.StartLocal`：与 `paddock node join` + `paddock agentd --node` 同一条路径），家目录在应用数据目录的 `node/<hub id>` 下，agentd 与网关都用回环上的空闲端口（不占 3535/3536）。节点到 Hub 的 TLS 连接走设备链路上的转发（`Client.DialForward` 到 Hub 本机的拨入端口），所以经中继也能加入。设置里记下 `node_of`，来源仍是这个 Hub 时下次启动自动再开；换来源或退出应用时节点停止；关掉开关等于 `paddock node remove NAME --stop`。
+
 客户端 Go API（给 `app/`）：
 
 ```go

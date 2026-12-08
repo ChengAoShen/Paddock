@@ -37,6 +37,10 @@ type Settings struct {
 	// WorkingEnter is what Enter does with a message while the agent
 	// works: "steer", or empty to queue it.
 	WorkingEnter string `json:"working_enter,omitempty"`
+	// NodeOf is the paired Hub (its id) this computer also runs agents
+	// for, as one of its nodes (thisnode.go): the node starts at launch
+	// while the source is that Hub.
+	NodeOf string `json:"node_of,omitempty"`
 }
 
 // NotifySettings choose which events notify.

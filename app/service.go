@@ -36,6 +36,9 @@ func (p *Paddock) source() client.Source {
 
 // use switches the data source and forwards its changes to the native UI.
 func (p *Paddock) use(kind string) {
+	// This computer's node stops before another source starts (this
+	// computer's own agentd among them): never both.
+	thisNodeLeave(kind)
 	var src client.Source
 	client.Language = uiLanguage()
 	client.EnglishRoles = client.Language != "zh"
@@ -104,6 +107,7 @@ func (p *Paddock) use(kind string) {
 		}
 	}()
 	p.refresh(ctx)
+	thisNodeFollowSource(kind)
 }
 
 // refresh reloads the workspace for the shell and tells the native UI.
