@@ -54,6 +54,8 @@ func init() {
 		"not verified by Paddock":                                             "Paddock 未验证",
 		"Set from {0}'s documentation; Paddock has not run it to confirm.":    "依据 {0} 的文档设置；Paddock 没有实际运行确认。",
 		"Smart approve":           "智能批准",
+		"Bypass permissions":      "绕过权限",
+		"Don't ask":               "不再询问",
 		"AI credits per response": "每次回复的 AI 额度",
 		"A soft limit that starts over with each message.":      "软上限，每条消息重新计算。",
 		"The AI credit limit must be a number of credits.":      "AI 额度上限必须是数字。",

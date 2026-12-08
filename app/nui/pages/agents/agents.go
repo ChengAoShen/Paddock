@@ -179,10 +179,10 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					ui.Text(c, nui.T("agent's own model")).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
 				}
 				if d.Mode != "" {
-					nui.Chip(c, "", nui.T(modeLabel(pr, d.Driver, d.Mode)))
+					nui.Chip(c, "", nui.AgentChoice(d.Mode, modeLabel(pr, d.Driver, d.Mode)))
 				}
 				if d.Effort != "" {
-					nui.Chip(c, "", nui.T("effort {0}", effortLabel(d.Effort)))
+					nui.Chip(c, "", nui.T("effort {0}", nui.AgentChoice(d.Effort, effortLabel(d.Effort))))
 				}
 			})
 		}
@@ -371,7 +371,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				tagged(nui.T("Mode"), func() {
 					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
 					for _, m := range modes {
-						opts = append(opts, nui.Option{Value: m[0], Label: nui.T(m[1])})
+						opts = append(opts, nui.Option{Value: m[0], Label: nui.AgentChoice(m[0], m[1])})
 					}
 					v := cur.Mode
 					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
@@ -383,7 +383,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				tagged(nui.T("Reasoning effort"), func() {
 					opts := []nui.Option{{Value: "", Label: nui.T("Default")}}
 					for _, e := range efforts {
-						opts = append(opts, nui.Option{Value: e[0], Label: nui.T(e[1])})
+						opts = append(opts, nui.Option{Value: e[0], Label: nui.AgentChoice(e[0], e[1])})
 					}
 					v := cur.Effort
 					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {

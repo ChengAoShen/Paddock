@@ -584,7 +584,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 					}
 					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
 					for _, ch := range o.Choices {
-						opts = append(opts, nui.Option{Value: ch.Value, Label: ch.Name})
+						opts = append(opts, nui.Option{Value: ch.Value, Label: nui.AgentChoice(ch.Value, ch.Name)})
 					}
 					v, _ := cur.Options[o.ID].(string)
 					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Tooltip(o.Description).Changed() {

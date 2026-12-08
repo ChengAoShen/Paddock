@@ -29,7 +29,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 		def = w.Defaults[d.Agent.Program].Effort
 	}
 	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
-	label := cur.Name
+	label := nui.AgentChoice(cur.Value, cur.Name)
 	if !known {
 		label = nui.T("Set by the agent") // none chosen and the agent does not tell its own
 	}
@@ -55,7 +55,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	id := d.Agent.ID
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		for _, ch := range levels {
-			if m.Item(ch.Name).Radio(known && ch.Value == cur.Value).Chosen() {
+			if m.Item(nui.AgentChoice(ch.Value, ch.Name)).Radio(known && ch.Value == cur.Value).Chosen() {
 				setConfig(p, id, o.ID, ch.Value)
 			}
 		}
@@ -92,11 +92,11 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 			}
 			m.Submenu(o.Name, func(m *ui.Menu) {
 				for _, ch := range o.Choices {
-					if m.Item(ch.Name).Radio(ch.Value == o.Value).Trailing(ch.Group).Chosen() {
+					if m.Item(nui.AgentChoice(ch.Value, ch.Name)).Radio(ch.Value == o.Value).Trailing(ch.Group).Chosen() {
 						setConfig(p, id, o.ID, ch.Value)
 					}
 				}
-			}).Trailing(o.Label())
+			}).Trailing(nui.AgentChoice(o.Value, o.Label()))
 		}
 	}
 	b.Children(func() {
