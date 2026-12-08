@@ -201,10 +201,10 @@ func TestPaletteHasNextAttention(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	if !tt.HasText("Next session needing attention") {
+	if !tt.HasText("Next conversation needing attention") {
 		t.Fatalf("not in the palette: %q", tt.Texts())
 	}
-	if err := tt.Click("Next session needing attention"); err != nil {
+	if err := tt.Click("Next conversation needing attention"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

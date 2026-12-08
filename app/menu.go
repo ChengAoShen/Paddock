@@ -58,7 +58,7 @@ func setAppMenu(d *desktopShell) {
 	// ⌘T is: the main window takes it where there is no menu bar.
 	start := item(tr("Start Agents…", "启动 Agent…"), "CmdOrCtrl+N", 0, ui.KeyUnknown, func() { d.go_("/new") })
 	palette := item(tr("Command Palette", "命令面板"), "CmdOrCtrl+K", 0, ui.KeyUnknown, d.openPalette)
-	nextItem := item(tr("Next Session Needing Attention", "下一个需要处理的会话"), "CmdOrCtrl+J", ui.Cmd, ui.KeyJ, d.nextAttention)
+	nextItem := item(tr("Next Conversation Needing Attention", "下一个需要处理的对话"), "CmdOrCtrl+J", ui.Cmd, ui.KeyJ, d.nextAttention)
 	shellItem := item(tr("Open Shell", "打开终端"), "CmdOrCtrl+T", ui.Cmd, ui.KeyT, func() { d.openTerminal("") })
 	settingsItem := item(tr("Settings…", "设置…"), "CmdOrCtrl+,", ui.Cmd, ui.KeyComma, func() { d.go_("/settings") })
 	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: []*mygo.MenuItem{

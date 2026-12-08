@@ -85,8 +85,8 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 				nui.Dropdown(c.Key("effort"), &m.Effort, opts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Effort"), Width: 100}).
 					Shrink(0).Tooltip(nui.T("Reasoning effort"))
 			}
-			nui.Dropdown(c.Key("device"), &m.Device, devOpts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Device")}).
-				Grow(1).Tooltip(nui.T("Device"))
+			nui.Dropdown(c.Key("device"), &m.Device, devOpts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Machine")}).
+				Grow(1).Tooltip(nui.T("Machine"))
 		})
 	}
 	removeBtn := func() {

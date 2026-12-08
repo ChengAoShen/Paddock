@@ -25,7 +25,7 @@ func TestTreeShowsPlannedTeammates(t *testing.T) {
 	if !tt.HasText("Worker 1 · Codex") || !tt.HasText("Worker 2 · Kimi CLI") {
 		t.Fatalf("no planned workers in the tree: %q", tt.Texts())
 	}
-	if !tt.HasText("Not started yet: the lead starts it when it hands out work") {
+	if !tt.HasText("Not started yet. The lead starts it when needed.") {
 		t.Errorf("planned workers are not explained: %q", tt.Texts())
 	}
 }

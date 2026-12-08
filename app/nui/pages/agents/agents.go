@@ -74,7 +74,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		tabs := func() {
 			if len(ms) > 1 {
-				nui.Seg(c, &st.tab, nui.Opts("", nui.T("Programs"), "devices", nui.T("Devices")))
+				nui.Seg(c, &st.tab, nui.Opts("", nui.T("Programs"), "devices", nui.T("Machines")))
 			}
 		}
 		if p.Phone {
@@ -391,7 +391,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 					}
 				})
 			}
-			field(nui.T("Device"), func() {
+			field(nui.T("Machine"), func() {
 				opts := []nui.Option{{Value: "", Label: nui.T("The Hub")}}
 				for _, d := range w.Devices {
 					if d.Perm == "" && d.Kind != "phone" {

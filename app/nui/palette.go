@@ -55,7 +55,7 @@ func (a *App) paletteItems() []paletteItem {
 	// Actions.
 	acts := T("Actions")
 	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
-	add(paletteItem{group: acts, icon: "bell", label: T("Next session needing attention"), hint: "⌘J", run: a.NextAttention})
+	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
 	add(paletteItem{group: acts, icon: "import", label: T("Import conversations from other agents"), to: "/sessions?import=1"})
 	sidebar := T("Hide sidebar")
 	if a.nav.collapsed {
@@ -103,7 +103,7 @@ func (a *App) paletteItems() []paletteItem {
 				sub = t.Title + " · " + ag.ProgramName
 			}
 		}
-		add(paletteItem{group: T("Sessions"), logo: ag.Icon, name: ag.ProgramName, label: RoleName(ag), sub: sub, hint: ag.Model, to: "/session/" + ag.ID})
+		add(paletteItem{group: T("Conversations"), logo: ag.Icon, name: ag.ProgramName, label: RoleName(ag), sub: sub, hint: ag.Model, to: "/session/" + ag.ID})
 	}
 	// Messages: the full-text search of the conversations, for a query
 	// of two characters or more.
@@ -165,7 +165,7 @@ func (a *App) paletteView(c *ui.Context) {
 			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .2)).Margin(0, ui.Auto).Label(T("Search"))
 		ui.Row(c).Height(40).Padding(0, 10).Gap(8).Radius(RTile).Background(k.Well).Children(func() {
 			Icon(c, "magnifyingglass", 15).TextColor(k.Text3)
-			in := ui.TextInput(c, &a.palette.query).Placeholder(T("Search agents, sessions, messages…")).AutoFocus().Grow(1).
+			in := ui.TextInput(c, &a.palette.query).Placeholder(T("Search agents, conversations, messages…")).AutoFocus().Grow(1).
 				Background(ui.Transparent).Border(0, ui.Transparent)
 			if in.Shortcut(0, ui.KeyDown) && a.palette.sel < len(items)-1 {
 				a.palette.sel++

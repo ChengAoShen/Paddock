@@ -290,13 +290,13 @@ func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.Con
 			dd(&f.since, nui.T("Time"), since)
 		})
 		if len(devs) > 1 || f.device != "" {
-			ui.Row(c).Gap(8).Children(func() { multi(&f.device, nui.T("Device"), devs) })
+			ui.Row(c).Gap(8).Children(func() { multi(&f.device, nui.T("Machine"), devs) })
 		}
 		return
 	}
 	multi(&f.project, nui.T("Project"), projects)
 	multi(&f.program, nui.T("Agent"), sorted(programs))
-	multi(&f.device, nui.T("Device"), devs)
+	multi(&f.device, nui.T("Machine"), devs)
 	dd(&f.since, nui.T("Time"), since)
 	dd(&f.status, nui.T("Status"), withAll(sts))
 }

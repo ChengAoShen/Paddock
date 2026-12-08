@@ -17,9 +17,9 @@ func init() {
 		"A lead hands out work to workers of any vendor": "主控把工作分给任意厂商的 Agent",
 		"Planned":                  "已计划",
 		"Planned: not started yet": "已计划:尚未启动",
-		"Not started yet: the lead starts it when it hands out work": "尚未启动:主控分派工作时才会启动它",
-		"It is a team's lead: its members are deleted too.":          "它是团队主控，成员会一并删除。",
-		"{0} running now will be stopped first.":                     "其中 {0} 个正在运行，会先停止。",
+		"Not started yet. The lead starts it when needed.":  "尚未启动，主控需要时会启动它",
+		"It is a team's lead: its members are deleted too.": "它是团队主控，成员会一并删除。",
+		"{0} running now will be stopped first.":            "其中 {0} 个正在运行，会先停止。",
 	} {
 		zhNative[en] = zh
 	}

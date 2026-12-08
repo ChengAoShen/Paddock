@@ -572,9 +572,9 @@ func (a *App) gatewayDot(c *ui.Context, k *Tokens, w *client.Workspace, corner b
 	label, color := T("Hub offline"), k.Gray
 	switch {
 	case gw.Gateway:
-		label, color = T("Gateway running"), k.Green
+		label, color = T("Hub running"), k.Green
 	case gw.Online:
-		label, color = T("Gateway not answering"), k.Orange
+		label, color = T("Hub online, pool not answering"), k.Orange
 	}
 	tip := label
 	if gw.Address != "" {

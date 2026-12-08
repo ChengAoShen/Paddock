@@ -156,7 +156,7 @@ func splitPath(path string) (head, rest string) {
 var pageTitles = map[string]string{
 	"board": "Team board", "sessions": "Conversations", "quotas": "Subscriptions", "routing": "Routing & groups",
 	"deliverables": "Deliverables", "agents": "Agent programs", "library": "Library", "devices": "Devices", "settings": "Settings",
-	"new": "Start agents in a project", "terminal": "Terminal", "onboarding": "Welcome", "session": "Session", "me": "Me",
+	"new": "Start agents in a project", "terminal": "Terminal", "onboarding": "Welcome", "session": "Conversation", "me": "Me",
 }
 
 // TitleOf is a head's page title, translated.

@@ -20,7 +20,7 @@ type PlannedMember struct {
 }
 
 // NotStartedYet is a planned teammate's note.
-const NotStartedYet = "Not started yet: the lead starts it when it hands out work"
+const NotStartedYet = "Not started yet. The lead starts it when needed."
 
 // rosterOf reads the roster out of a team's settings.
 func rosterOf(settings json.RawMessage, progName func(string) string, icon func(string) string) []PlannedMember {

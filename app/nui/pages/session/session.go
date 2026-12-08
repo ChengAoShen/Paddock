@@ -27,7 +27,7 @@ import (
 )
 
 func init() {
-	nui.Register(nui.PageDef{Head: "session", Title: "Session", OwnStage: true, PhoneScreen: true, View: view})
+	nui.Register(nui.PageDef{Head: "session", Title: "Conversation", OwnStage: true, PhoneScreen: true, View: view})
 }
 
 // state is one session's page state. It outlives the page (package-level,
