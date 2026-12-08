@@ -13,11 +13,15 @@ import (
 // device uses beyond reading and prompting.
 func TestAgentdPolicy(t *testing.T) {
 	perms := []pairing.Perm{pairing.PermView, pairing.PermApprove, pairing.PermFull}
-	// The Hub's tunnel to a node's ports is not for devices at all.
+	// The Hub's tunnel to a node's ports is not for devices at all, nor
+	// are a machine's sign-in files.
 	for _, p := range perms {
 		for _, m := range []string{"GET", "POST"} {
-			if AgentdPolicy(p, httptest.NewRequest(m, "http://agentd/v1/nodes/gpu/tunnel?port=3000", http.NoBody)) {
-				t.Errorf("%s the node tunnel as %s: allowed", m, p)
+			for _, path := range []string{"/v1/nodes/gpu/tunnel?port=3000", "/v1/signins/export", "/v1/signins/export/",
+				"/v1/nodes/gpu/signins/export"} {
+				if AgentdPolicy(p, httptest.NewRequest(m, "http://agentd"+path, http.NoBody)) {
+					t.Errorf("%s %s as %s: allowed", m, path, p)
+				}
 			}
 		}
 	}
@@ -57,6 +61,9 @@ func TestAgentdPolicy(t *testing.T) {
 		{"GET", "/v1/nodes/invite", pairing.PermFull},
 		{"POST", "/v1/nodes/invite", pairing.PermFull},
 		{"DELETE", "/v1/nodes/desk?stop=1", pairing.PermFull},
+		// The sign-ins found on the machines, and adding one to the pool.
+		{"GET", "/v1/signins", pairing.PermView},
+		{"POST", "/v1/nodes/gpu/signins/import", pairing.PermFull},
 	} {
 		for _, p := range perms {
 			r := httptest.NewRequest(tc.method, "http://agentd"+tc.path, http.NoBody)
@@ -112,6 +119,9 @@ func TestGatewayPolicy(t *testing.T) {
 		// Managing the pool: full devices.
 		{"PUT", "/paddock/settings", pairing.PermFull},
 		{"POST", "/paddock/accounts/rescan", pairing.PermFull},
+		{"POST", "/paddock/accounts/import", pairing.PermFull},
+		{"GET", "/paddock/accounts/import", never},
+		{"POST", "/paddock/accounts/import/x", never},
 		{"DELETE", "/paddock/accounts/claude/abc123", pairing.PermFull},
 		{"POST", "/paddock/providers", pairing.PermFull},
 		{"PUT", "/paddock/providers/zhipu-coding", pairing.PermFull},

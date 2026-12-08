@@ -18,6 +18,9 @@ var (
 	framePath    = regexp.MustCompile(`^/v1/browser/tabs/.+/frame/?$`)
 	dirsPath     = regexp.MustCompile(`^/v1/(nodes/.+/)?dirs/?$`)
 	invitePath   = regexp.MustCompile(`^/v1/nodes/invite/?$`)
+	// exportPath hands a machine's sign-in files over: the Hub's agentd
+	// asks a node for one (internal/poolshare); no device may.
+	exportPath = regexp.MustCompile(`^/v1/(nodes/.+/)?signins/export`)
 )
 
 // AgentdPolicy: view-only devices read; approve devices also answer
@@ -32,9 +35,13 @@ var (
 // project picker) needs full permission too: only who can start agents
 // there needs to see them. So does where machines join the Hub (a
 // desktop asks before it offers to run agents for it), as does an invite.
+// A machine's sign-in files are handed over only to the Hub itself: a
+// full device adds a node's sign-in to the pool (POST /v1/nodes/{name}/
+// signins/import, by the default rule) and the files go from the node to
+// the Hub's gateway, never to the device.
 func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	switch {
-	case tunnelPath.MatchString(r.URL.Path):
+	case tunnelPath.MatchString(r.URL.Path), exportPath.MatchString(r.URL.Path):
 		return false
 	case dirsPath.MatchString(r.URL.Path), invitePath.MatchString(r.URL.Path):
 		return perm.Allows(pairing.PermFull)
@@ -101,6 +108,7 @@ var gatewayRoutes = []struct {
 
 	{http.MethodPut, "/paddock/settings", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/rescan", pairing.PermFull},
+	{http.MethodPost, "/paddock/accounts/import", pairing.PermFull},
 	{http.MethodDelete, "/paddock/accounts/{}/{}", pairing.PermFull},
 	{http.MethodPost, "/paddock/providers", pairing.PermFull},
 	{http.MethodPut, "/paddock/providers/{}", pairing.PermFull},
