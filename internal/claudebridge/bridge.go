@@ -181,8 +181,34 @@ type Turn struct {
 	// Effort is the reasoning effort asked (low | medium | high | xhigh |
 	// max); "" reads it from Req.Thinking's budget.
 	Effort string
+	// Long runs the model's 1M-context variant (--model '<model>[1m]',
+	// code.claude.com/docs/en/model-config): the caller has settled that
+	// the account's plan has it.
+	Long bool
+	// Fast runs in fast mode (--settings '{"fastMode":true}',
+	// code.claude.com/docs/en/fast-mode).
+	Fast bool
 	// OnLimits receives the plan windows Claude Code reports.
 	OnLimits func([]Limit)
+	// OnNotice receives what Claude Code tells of the turn beside it (a
+	// system notification: "Fast mode disabled · Out of usage credits").
+	OnNotice func(string)
+}
+
+// runModel is the --model a turn runs: its 1M variant when asked.
+func (t Turn) runModel() string {
+	if t.Long && !strings.HasSuffix(t.Model, "[1m]") {
+		return t.Model + "[1m]"
+	}
+	return t.Model
+}
+
+// effort is the --effort a turn runs at.
+func (t Turn) effort() string {
+	if t.Effort != "" {
+		return t.Effort
+	}
+	return effortOf(t.Req.Thinking)
 }
 
 // Reply is the bridge's answer: an Anthropic SSE stream on 200, else an
@@ -236,7 +262,9 @@ type event struct {
 type run struct {
 	b         *Bridge
 	dir       string
-	model     string
+	model     string // as run: with [1m] for the 1M variant
+	effort    string
+	fast      bool
 	sysHash   string
 	toolsHash string
 	token     string
@@ -261,6 +289,7 @@ type run struct {
 	reply    string // the last reply's text, for the next turn to find
 	timer    *time.Timer
 	onLimits func([]Limit)
+	onNotice func(string)
 	started  time.Time
 }
 
@@ -307,11 +336,17 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 	if len(results) == 0 {
 		return nil, nil, nil
 	}
+	var moved []*run
+	defer func() {
+		for _, r := range moved {
+			r.kill()
+		}
+	}()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.runs {
 		r.mu.Lock()
-		ok := r.state == stWaiting && r.dir == t.ConfigDir
+		ok := r.state == stWaiting
 		if ok {
 			ok = false
 			for id := range results {
@@ -319,6 +354,13 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 					ok = true
 				}
 			}
+		}
+		if ok && r.dir != t.ConfigDir {
+			// the conversation moved to another account (this one used up
+			// or failing): the new account's run is told it all, and this
+			// run's wait is over
+			moved = append(moved, r)
+			ok = false
 		}
 		if ok {
 			r.state = stBusy
@@ -358,7 +400,7 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	defer b.mu.Unlock()
 	for r := range b.runs {
 		r.mu.Lock()
-		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.Model && r.sysHash == sys &&
+		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.runModel() && r.effort == t.effort() && r.fast == t.Fast && r.sysHash == sys &&
 			r.toolsHash == tools && said != "" && r.reply == said && !(r.tui && img)
 		if ok {
 			r.state = stBusy
@@ -501,8 +543,23 @@ func effortOf(t *translate.Thinking) string {
 		return "low"
 	case t.BudgetTokens <= 16384:
 		return "medium"
+	case t.BudgetTokens <= 32768:
+		return "high"
+	case t.BudgetTokens <= 65536:
+		return "xhigh"
 	}
-	return "high"
+	return "max"
+}
+
+// runSettings is the --settings a run gets: deep links left alone, and
+// fast mode when the turn asks it.
+func runSettings(fast bool) string {
+	s := map[string]any{"disableDeepLinkRegistration": "disable"}
+	if fast {
+		s["fastMode"] = true
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
@@ -528,11 +585,11 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &run{b: b, dir: t.ConfigDir, model: t.Model, token: randomToken(), tmp: tmp,
+	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), fast: t.Fast, token: randomToken(), tmp: tmp,
 		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools),
 		names: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
 		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, started: time.Now(),
-		onLimits: t.OnLimits}
+		onLimits: t.OnLimits, onNotice: t.OnNotice}
 	for _, tl := range t.Req.Tools {
 		if tl.Type != "" && tl.Type != "custom" {
 			continue // server tools (web search) are Anthropic's, not the agent's
@@ -550,17 +607,13 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		"paddock": map[string]any{"type": "http", "url": "http://" + addr + "/mcp/" + r.token},
 	}})
 	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
-		"--include-partial-messages", "--verbose", "--model", t.Model,
+		"--include-partial-messages", "--verbose", "--model", r.model,
 		"--tools", "", "--strict-mcp-config", "--mcp-config", string(mcp),
-		"--setting-sources", "", "--settings", `{"disableDeepLinkRegistration":"disable"}`,
+		"--setting-sources", "", "--settings", runSettings(t.Fast),
 		"--dangerously-skip-permissions", "--no-session-persistence",
 		"--system-prompt-file", sysPath}
-	e := t.Effort
-	if e == "" {
-		e = effortOf(t.Req.Thinking)
-	}
-	if e != "" {
-		args = append(args, "--effort", e)
+	if r.effort != "" {
+		args = append(args, "--effort", r.effort)
 	}
 	env := cleanEnv(os.Environ(), b.opt.Env, t.ConfigDir)
 	// the run takes MCP calls (tools/list) as soon as it starts
@@ -797,6 +850,29 @@ func (r *run) line(line []byte) {
 		if json.Unmarshal(l.Info, &info) == nil && info.Status == "rejected" {
 			r.events <- event{kind: "rejected", reset: time.Unix(info.ResetsAt, 0)}
 		}
+	case "system":
+		if l.Sub != "notification" {
+			return
+		}
+		// Claude Code tells a fast-mode turn retried at standard speed this
+		// way ("Fast mode disabled · Out of usage credits",
+		// code.claude.com/docs/en/fast-mode); which field carries the words
+		// isn't documented, so the likely ones are read
+		var n map[string]any
+		_ = json.Unmarshal(line, &n)
+		text := ""
+		for _, k := range []string{"text", "message", "notification", "content", "title"} {
+			if s, ok := n[k].(string); ok && strings.TrimSpace(s) != "" {
+				text = strings.TrimSpace(s)
+				break
+			}
+		}
+		r.mu.Lock()
+		f := r.onNotice
+		r.mu.Unlock()
+		if f != nil && text != "" {
+			f(text)
+		}
 	case "result":
 		text := l.Result
 		if text == "" && len(l.Errors) > 0 {
@@ -957,6 +1033,7 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 	if t.OnLimits != nil {
 		r.onLimits = t.OnLimits
 	}
+	r.onNotice = t.OnNotice // this turn's: an earlier turn's request is over
 	r.mu.Unlock()
 	var rejected time.Time
 	var first event

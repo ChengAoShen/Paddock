@@ -29,6 +29,7 @@ type tuiFake struct {
 	streams int
 	rows    string // the transcript
 	turn    int
+	flags   string // what it was started as (flagsOf)
 }
 
 func interactive(args []string, mcpURL string) {
@@ -36,7 +37,7 @@ func interactive(args []string, mcpURL string) {
 		fmt.Print("something went wrong\r\n")
 		os.Exit(3)
 	}
-	f := &tuiFake{mcpURL: mcpURL}
+	f := &tuiFake{mcpURL: mcpURL, flags: flagsOf(args)}
 	for i := 0; i < len(args)-1; i++ {
 		if args[i] == "--session-id" {
 			f.sid = args[i+1]
@@ -201,7 +202,7 @@ func (f *tuiFake) answer(t string) {
 			"apiErrorParams": map[string]any{"rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}},
 			"message": map[string]any{"id": "x", "model": "<synthetic>", "role": "assistant",
 				"content": []any{map[string]any{"type": "text", "text": "You've hit your session limit"}}}})
-	case strings.Contains(t, "use tool"):
+	case strings.Contains(current(t), "use tool"):
 		f.stream(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{"toolu_fake1", "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
 		res := callTool(f.mcpURL, "echo", `{"text":"ping"}`)
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
@@ -212,7 +213,7 @@ func (f *tuiFake) answer(t string) {
 		if len(short) > 40 {
 			short = short[len(short)-40:]
 		}
-		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui", n, os.Getenv("CLAUDE_CONFIG_DIR"), short)}, nil, "end_turn")
+		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui %s", n, os.Getenv("CLAUDE_CONFIG_DIR"), short, f.flags)}, nil, "end_turn")
 	}
 	f.row(map[string]any{"type": "system", "subtype": "turn_duration", "durationMs": 5})
 }

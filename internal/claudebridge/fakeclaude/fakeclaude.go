@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -81,27 +82,64 @@ func Main() {
 		}
 		t := text.String()
 		n++
+		_, opusSpent := os.Stat(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".fake-opus-spent"))
 		switch {
+		case opusSpent == nil && strings.Contains(model, "opus"):
+			// this account's "Week · Opus" is used up; its other models go on
+			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "seven_day_opus"}})
+			emit(map[string]any{"type": "result", "is_error": true, "result": "You've hit your Opus limit"})
 		case strings.Contains(t, "FAIL_LIMIT"):
 			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}})
 			emit(map[string]any{"type": "result", "is_error": true, "result": "You've hit your session limit"})
-		case strings.Contains(t, "use tool"):
+		case strings.Contains(current(t), "use tool"):
 			message(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{"toolu_fake1", "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
 			res := callTool(mcpURL, "echo", `{"text":"ping"}`)
 			message(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
 			limits()
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		default:
+			if strings.Contains(t, "CREDITS_OUT") && strings.Contains(flagsOf(args), "fast=true") {
+				// fast mode refused: Claude Code goes on at standard speed and says so
+				emit(map[string]any{"type": "system", "subtype": "notification", "text": "Fast mode disabled · Out of usage credits"})
+			}
 			short := t
 			if len(short) > 40 {
 				short = short[len(short)-40:]
 			}
-			message(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q", n, os.Getenv("CLAUDE_CONFIG_DIR"), short)}, nil, "end_turn")
+			message(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q %s", n, os.Getenv("CLAUDE_CONFIG_DIR"), short, flagsOf(args))}, nil, "end_turn")
 			limits()
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		}
 	}
 	os.Exit(0)
+}
+
+// current is the turn to answer in a message that tells the conversation
+// so far: what follows its last "Human: ", as a person reads it.
+func current(t string) string {
+	if i := strings.LastIndex(t, "Human: "); i >= 0 {
+		return t[i:]
+	}
+	return t
+}
+
+// flagsOf tells, for the reply, what the run was started as: its model
+// (with [1m] for the 1M variant), effort and fast mode.
+func flagsOf(args []string) string {
+	model, effort, fast := "", "", false
+	for i := 0; i < len(args)-1; i++ {
+		switch args[i] {
+		case "--model":
+			model = args[i+1]
+		case "--effort":
+			effort = args[i+1]
+		case "--settings":
+			var s map[string]any
+			_ = json.Unmarshal([]byte(args[i+1]), &s)
+			fast = s["fastMode"] == true
+		}
+	}
+	return fmt.Sprintf("model=%s effort=%s fast=%v", model, effort, fast)
 }
 
 func contains(xs []string, s string) bool {
