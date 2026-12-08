@@ -325,13 +325,13 @@ func triggerSource(t wfTrigger) string {
 	return t.Kind
 }
 
-func memberOf(m Member) wfMember {
-	return wfMember{Agent: m.Program, Model: m.Model, Mode: m.Mode, Role: string(m.Role), Device: nodeName(m.Device)}
+func (l *Live) memberOf(m Member) wfMember {
+	return wfMember{Agent: m.Program, Model: m.Model, Mode: m.Mode, Role: string(m.Role), Device: l.nodeName(m.Device)}
 }
 
 // definitionOf turns the page's spec into the engine's definition of what
 // to run (for a schedule or trigger: what each run starts).
-func definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
+func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 	kind := spec.Kind
 	if kind == WorkflowSchedule || kind == WorkflowTrigger {
 		kind = nonEmpty(spec.Starts, WorkflowSingle)
@@ -341,9 +341,9 @@ func definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 	}
 	d := &wfDefinition{Kind: kind, Name: spec.Title, AutoApprove: spec.Permission == "full-auto"}
 	if len(spec.Members) > 0 {
-		d.Lead = memberOf(spec.Members[0])
+		d.Lead = l.memberOf(spec.Members[0])
 		for _, m := range spec.Members[1:] {
-			d.Workers = append(d.Workers, memberOf(m))
+			d.Workers = append(d.Workers, l.memberOf(m))
 		}
 	}
 	if l := spec.Limits; l != nil {
@@ -363,7 +363,7 @@ func definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 		if len(spec.Members) < 2 {
 			return nil, fmt.Errorf("an implement + review loop needs an implementer and a reviewer")
 		}
-		d.Review = &wfReview{Author: memberOf(spec.Members[0]), Reviewer: memberOf(spec.Members[1])}
+		d.Review = &wfReview{Author: l.memberOf(spec.Members[0]), Reviewer: l.memberOf(spec.Members[1])}
 		if spec.Limits != nil {
 			d.Review.MaxRounds = spec.Limits.MaxRounds
 		}
@@ -374,7 +374,7 @@ func definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 			if len(s.Members) == 0 {
 				continue
 			}
-			d.Pipeline.Stages = append(d.Pipeline.Stages, wfStage{Name: s.Name, wfMember: memberOf(s.Members[0])})
+			d.Pipeline.Stages = append(d.Pipeline.Stages, wfStage{Name: s.Name, wfMember: l.memberOf(s.Members[0])})
 		}
 		if len(d.Pipeline.Stages) > 0 {
 			d.Lead = d.Pipeline.Stages[0].wfMember
@@ -422,7 +422,7 @@ func (l *Live) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowI
 	if strings.TrimSpace(spec.ProjectPath) == "" {
 		return nil, fmt.Errorf("choose a project")
 	}
-	def, err := definitionOf(spec)
+	def, err := l.definitionOf(spec)
 	if err != nil {
 		return nil, err
 	}

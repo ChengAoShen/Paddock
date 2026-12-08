@@ -234,6 +234,7 @@ func nodeDevices(ns []NodeStatus) []Device {
 				if a.Installed {
 					d.Programs = append(d.Programs, a.ID)
 				}
+				d.Installs = append(d.Installs, DeviceProgram{ID: a.ID, Name: a.Name, Installed: a.Installed, Version: a.Version})
 			}
 		}
 		if n.Status == "connecting" {
@@ -301,9 +302,38 @@ var (
 )
 
 // nodeName is the node a member runs on: empty for the Hub itself.
-func nodeName(device string) string {
-	if device == hostname() {
+func (l *Live) nodeName(device string) string {
+	if device == l.machine() || device == hostname() {
 		return ""
 	}
 	return device
+}
+
+// machine names the machine the source's agentd runs on: this one, or the
+// remote Hub's (never this desktop, which runs no agents then).
+func (l *Live) machine() string { return nonEmpty(l.name, hostname()) }
+
+// doNew is do for an endpoint that newer Hubs have: a Hub without it
+// answers 404 with no JSON error, which is ErrOldHub.
+func (a *Agentd) doNew(ctx context.Context, method, path string, body, out any) error {
+	code, b, err := a.raw(ctx, method, path, body)
+	if err != nil {
+		return err
+	}
+	if code >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return fmt.Errorf("agentd: %s", e.Error)
+		}
+		if code == http.StatusNotFound || code == http.StatusMethodNotAllowed {
+			return ErrOldHub
+		}
+		return fmt.Errorf("agentd: %s %s: %s", method, path, http.StatusText(code))
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(b, out)
 }

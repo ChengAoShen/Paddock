@@ -74,6 +74,7 @@ type Hub struct {
 	ln      net.Listener
 	id      *identity
 	closed  bool
+	agents  []AgentInfo // this machine's detected agent programs (versions)
 }
 
 type invite struct {
@@ -121,6 +122,15 @@ func NewHub(m *agentd.Manager, opts HubOptions) (*Hub, error) {
 	m.SetNodes(h)
 	m.AddRoutes(h.routes)
 	h.api = m.Handler()
+	// The Hub's own versions, as the nodes report theirs.
+	detect := func() {
+		out := detectAgents()
+		h.mu.Lock()
+		h.agents = out
+		h.mu.Unlock()
+	}
+	go detect()
+	m.OnInstall(func(string) { detect() })
 	for _, n := range h.nodes {
 		if n.rec.Kind == KindSSH {
 			go n.runSSH(nil)
@@ -298,8 +308,11 @@ func (h *Hub) localInfo() Info {
 		}
 	}
 	mem, memTotal := memory()
+	h.mu.Lock()
+	detected := h.agents
+	h.mu.Unlock()
 	return Info{Hostname: host, OS: runtimeGOOS, Arch: runtimeGOARCH, Version: SelfVersion(), PID: os.Getpid(),
-		CPUs: numCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: h.opts.Gateway, Agents: mergeAgents(h.m.Agents(), nil), Uplink: true}
+		CPUs: numCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: h.opts.Gateway, Agents: mergeAgents(h.m.Agents(), detected), Uplink: true}
 }
 
 func liveStatus(s string) bool {

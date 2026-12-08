@@ -342,6 +342,9 @@ func ErrText(err error) string {
 	if errors.Is(err, client.ErrUnsupported) {
 		return T("Not supported by this data source")
 	}
+	if errors.Is(err, client.ErrOldHub) {
+		return T("This Hub's Paddock is older than this app and cannot do this yet. Update Paddock on the Hub.")
+	}
 	return err.Error()
 }
 

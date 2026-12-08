@@ -428,6 +428,18 @@ type Device struct {
 	Error    string   `json:"error,omitempty"`
 	Outdated bool     `json:"outdated,omitempty"`
 	Programs []string `json:"programs,omitempty"`
+	// Installs: every agent program the machine reports, installed or
+	// not, with its version (Programs keeps the installed ids). Empty for
+	// a machine that has not reported: its programs are unknown.
+	Installs []DeviceProgram `json:"installs,omitempty"`
+}
+
+// DeviceProgram is an agent program as one machine has it.
+type DeviceProgram struct {
+	ID        string `json:"id"`
+	Name      string `json:"name,omitempty"`
+	Installed bool   `json:"installed"`
+	Version   string `json:"version,omitempty"`
 }
 
 // LibraryItem is an instruction file, MCP server, skill or sub-agent
@@ -682,6 +694,10 @@ type Change struct {
 
 // ErrUnsupported is returned for actions a source cannot take.
 var ErrUnsupported = errors.New("not supported by this data source")
+
+// ErrOldHub is returned for what a newer Hub can do and this one cannot
+// yet: its Paddock is older than this app's.
+var ErrOldHub = errors.New("this Hub's Paddock is older than this app and cannot do this yet: update Paddock on the Hub")
 
 // Source is where the workspace comes from and where actions go.
 type Source interface {

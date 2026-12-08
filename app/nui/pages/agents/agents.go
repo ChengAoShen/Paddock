@@ -45,12 +45,17 @@ var agentEfforts = map[string][]string{
 }
 
 type state struct {
+	tab   string // "devices": the matrix of programs by machines
+	asked string // the ?view= the tab was last set from
 	open  string // the program whose defaults show
 	setup string // the program being set up
 	jobs  map[string]*job
 	errs  map[string]string // DefaultsEditor's errors, by program
 	sheet setupSheet
 }
+
+// installPoll is how often a running install is asked how it goes.
+var installPoll = 1500 * time.Millisecond
 
 // job is an install followed until it ends (InstallButton).
 type job struct {
@@ -63,13 +68,39 @@ func view(c *ui.Context, p *nui.Page) {
 	st := ui.Local(root, "agents", func() state { return state{jobs: map[string]*job{}, errs: map[string]string{}} })
 	w := p.Workspace()
 	root.Children(func() {
+		// Programs, or (when agents run on more than one machine) which
+		// machine has which.
+		var ms []client.Device
+		if w != nil {
+			ms = machines(w)
+		}
+		// /agents?view=devices opens on the matrix.
+		if q := p.Query("view"); q != st.asked {
+			st.asked, st.tab = q, ""
+			if q == "devices" {
+				st.tab = q
+			}
+		}
+		tabs := func() {
+			if len(ms) > 1 {
+				nui.Seg(c, &st.tab, nui.Opts("", nui.T("Programs"), "devices", nui.T("Devices")))
+			}
+		}
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Agent programs"))
+			if len(ms) > 1 {
+				ui.Row(c).Margin(0, 0, 10, 0).Children(tabs)
+			}
 		} else {
-			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each device, how Paddock talks to them (ACP), and what each starts with. Every agent goes through the gateway unless set to direct."), nil)
+			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each device, how Paddock talks to them (ACP), and what each starts with. Every agent goes through the gateway unless set to direct."), tabs)
 		}
 		if w == nil {
 			nui.Loading(c)
+			return
+		}
+		if st.tab == "devices" && len(ms) > 1 {
+			deviceMatrix(c, p, st, w, ms)
+			setupDialog(c, p, st, w)
 			return
 		}
 		if len(w.Programs) == 0 {
@@ -192,7 +223,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					}
 				}
 			} else if pr.Install != "" {
-				installButton(c, p, st, pr, !full)
+				installButton(c, p, st, pr, "", !full)
 			}
 		})
 	})
@@ -227,10 +258,15 @@ func can(w *client.Workspace, need string) bool {
 }
 
 // installButton installs an agent program with one click and follows it
-// until it is done (InstallButton).
-func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, disabled bool) {
+// until it is done (InstallButton). dev is the machine: "" the Hub, else
+// a node's Device.ID (the Devices view), installed through the Hub.
+func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev string, disabled bool) {
 	k := nui.Tok(c)
-	j := st.jobs[pr.ID]
+	key := pr.ID
+	if dev != "" {
+		key = dev + "/" + pr.ID
+	}
+	j := st.jobs[key]
 	tail := ""
 	if j != nil {
 		lines := strings.Split(strings.TrimSpace(j.log), "\n")
@@ -242,26 +278,31 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dis
 	start := func() {
 		id := pr.ID
 		nj := &job{running: true}
-		st.jobs[id] = nj
+		st.jobs[key] = nj
 		src := p.App.Backend().Source()
 		go func() {
-			in, ok := src.(client.Installer)
 			fail := func(err error) {
 				p.App.Update(func() { nj.running, nj.err = false, nui.ErrText(err) })
 			}
-			if !ok {
-				fail(client.ErrUnsupported)
-				return
+			// The Hub's own install is the one every Hub has; a node's
+			// goes through the Hub to that machine.
+			install, status := func() (*client.AgentInstall, error) { return nil, client.ErrUnsupported }, func() (*client.AgentInstall, error) { return nil, client.ErrUnsupported }
+			if in, ok := src.(client.Installer); ok && dev == "" {
+				install = func() (*client.AgentInstall, error) { return in.InstallAgent(context.Background(), id) }
+				status = func() (*client.AgentInstall, error) { return in.AgentInstallStatus(context.Background(), id) }
+			} else if in, ok := src.(client.MachineInstaller); ok {
+				install = func() (*client.AgentInstall, error) { return in.InstallAgentOn(context.Background(), dev, id) }
+				status = func() (*client.AgentInstall, error) { return in.AgentInstallStatusOn(context.Background(), dev, id) }
 			}
-			r, err := in.InstallAgent(context.Background(), id)
+			r, err := install()
 			if err != nil {
 				fail(err)
 				return
 			}
 			for r != nil && r.Running {
 				p.App.Update(func() { nj.log = r.Log })
-				time.Sleep(1500 * time.Millisecond)
-				if next, err := in.AgentInstallStatus(context.Background(), id); err == nil && next != nil {
+				time.Sleep(installPoll)
+				if next, err := status(); err == nil && next != nil {
 					r = next
 				}
 			}
@@ -272,7 +313,9 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dis
 				}
 				if nj.ok {
 					p.App.Refresh()
-					openSetup(st, id)
+					if dev == "" {
+						openSetup(st, id) // set up on the Hub, where the pool is
+					}
 				}
 			})
 		}()

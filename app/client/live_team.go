@@ -158,7 +158,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			names[m.ID] = name
 			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role,
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
-				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
+				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: l.machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
 				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.Direct, Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, Started: m.Created, Updated: m.Updated})
@@ -171,7 +171,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 					inTeam[n.Session] = true
 					agents = append(agents, Agent{ID: n.Session, TaskID: t.ID, ParentID: parent, Name: nonEmpty(n.Name, n.Title, "Sub-agent"),
 						Role: RoleSubagent, Program: n.Agent, ProgramName: progName(n.Agent), Icon: icon(n.Agent), Model: n.Model,
-						Status: mapSubStatus(n.Status), Activity: nonEmpty(n.Summary, n.Title, n.Report), Device: hostname(),
+						Status: mapSubStatus(n.Status), Activity: nonEmpty(n.Summary, n.Title, n.Report), Device: l.machine(),
 						Started: t.Created, Updated: t.Updated})
 				}
 				walk(n.Session, n.Children)
@@ -196,7 +196,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				task.Workflow = "t:" + wt.Trigger
 			}
 		}
-		task.Machines = teamMachines(t.Machines)
+		task.Machines = l.teamMachines(t.Machines)
 		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)
 
@@ -206,7 +206,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				ats = append(ats, Attachment{Hash: a.Hash, Mime: a.Mime})
 			}
 			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: m.Text, Time: m.Created,
-				Attachments: ats, FromDevice: machineName(m.FromDevice), ToDevice: machineName(m.ToDevice), CrossMachine: m.CrossMachine})
+				Attachments: ats, FromDevice: l.machineName(m.FromDevice), ToDevice: l.machineName(m.ToDevice), CrossMachine: m.CrossMachine})
 		}
 	}
 	w.Tasks = append(teamTasks, tasks...)
@@ -271,7 +271,7 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 		tmpl = "single"
 	}
 	spec := func(m Member) TeamMemberSpec {
-		s := TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: m.Mode, Device: nodeName(m.Device)}
+		s := TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: m.Mode, Device: l.nodeName(m.Device)}
 		if s.Mode == "" && t.Permission == "auto-edit" && m.Program == "claude" {
 			s.Mode = "acceptEdits"
 		}
@@ -403,22 +403,22 @@ func (l *Live) dropConv(id string) {
 }
 
 // machineName names a machine as the workspace does: the Hub ("local" on
-// the wire, or nothing) by this host's name, a node by its own.
-func machineName(n string) string {
+// the wire, or nothing) by its machine's name, a node by its own.
+func (l *Live) machineName(n string) string {
 	if n == "" {
 		return ""
 	}
 	if n == "local" {
-		return hostname()
+		return l.machine()
 	}
 	return n
 }
 
 // teamMachines names the team's machines as the workspace does.
-func teamMachines(ms []Machine) []Machine {
+func (l *Live) teamMachines(ms []Machine) []Machine {
 	out := make([]Machine, len(ms))
 	for i, m := range ms {
-		m.Name = machineName(m.Name)
+		m.Name = l.machineName(m.Name)
 		out[i] = m
 	}
 	return out

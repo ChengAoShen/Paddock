@@ -380,3 +380,34 @@ func (h *Hub) WriteFile(id, path string, data []byte) error {
 	_, err = n.raw(context.Background(), "PUT", "/v1/node/sessions/"+local+"/file?path="+url.QueryEscape(path), data)
 	return err
 }
+
+// Install starts installing an agent program on a machine: this one, or
+// a connected node (its agentd's own POST /v1/agents/{id}/install).
+func (h *Hub) Install(ctx context.Context, name, agent, via string) (agentd.InstallJob, error) {
+	if agentd.IsLocalNode(name) {
+		return h.m.Install(agent, via)
+	}
+	r, err := h.API(name)
+	if err != nil {
+		return agentd.InstallJob{}, err
+	}
+	var j agentd.InstallJob
+	return j, r.Do(ctx, "POST", "/v1/agents/"+url.PathEscape(agent)+"/install", map[string]string{"via": via}, &j)
+}
+
+// InstallStatus is the last install of an agent program on a machine.
+func (h *Hub) InstallStatus(ctx context.Context, name, agent string) (agentd.InstallJob, error) {
+	if agentd.IsLocalNode(name) {
+		j, ok := h.m.InstallStatus(agent)
+		if !ok {
+			return j, fmt.Errorf("no session: no install of %s", agent)
+		}
+		return j, nil
+	}
+	r, err := h.API(name)
+	if err != nil {
+		return agentd.InstallJob{}, err
+	}
+	var j agentd.InstallJob
+	return j, r.Do(ctx, "GET", "/v1/agents/"+url.PathEscape(agent)+"/install", nil, &j)
+}

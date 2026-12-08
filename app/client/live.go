@@ -235,7 +235,7 @@ func mapStatus(s string) Status {
 // may be down: the workspace then says so in Notices.
 func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	w := &Workspace{Source: l.kind, Updated: time.Now().UTC(),
-		Hub: HubInfo{Name: nonEmpty(l.name, hostname()), Address: l.agentd.Base, Link: "local", Perm: "full"}}
+		Hub: HubInfo{Name: l.machine(), Address: l.agentd.Base, Link: "local", Perm: "full"}}
 	if l.link != nil {
 		route, perm := l.link()
 		w.Hub.Link, w.Hub.Perm = nonEmpty(route, "offline"), nonEmpty(perm, "view")
@@ -313,11 +313,22 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Defaults = map[string]AgentDefault{}
 	}
 	w.Models = modelList(models, w.Groups)
+	// The Hub machine's versions, as it reports them among the nodes.
+	versions := map[string]string{}
+	if nerr == nil {
+		for _, n := range nodes {
+			if n.Kind == "hub" && n.Info != nil {
+				for _, a := range n.Info.Agents {
+					versions[a.ID] = a.Version
+				}
+			}
+		}
+	}
 	byID := map[string]AgentdAgent{}
 	for _, a := range agents {
 		byID[a.ID] = a
 		d := w.Defaults[a.ID]
-		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, hostname()), Installed: a.Installed, Native: a.Native != "",
+		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, l.machine()), Version: versions[a.ID], Installed: a.Installed, Native: a.Native != "",
 			ACP: "native", Wiring: ifThen(d.Direct, "direct", "gateway"), Install: a.Install, Model: d.Model}
 		switch a.ID {
 		case "claude", "codex":
@@ -378,7 +389,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent,
 			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
-			Device: nonEmpty(s.Node, hostname()), Offline: s.Offline, Effort: s.Effort, Direct: s.Direct, Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
+			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Direct: s.Direct, Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
 			Started: s.Created, Updated: s.Updated, View: viewOf(s.View)})
 	}
 	if tl.err == nil && aerr == nil {
@@ -416,7 +427,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			w.Devices[i].This = w.Devices[i].This && l.kind != "hub"
 		}
 	} else {
-		w.Devices = []Device{{ID: "this", Name: hostname(), Kind: "hub", OS: runtime.GOOS, Online: w.Hub.Agentd,
+		w.Devices = []Device{{ID: "this", Name: l.machine(), Kind: "hub", OS: runtime.GOOS, Online: w.Hub.Agentd,
 			Agentd: ifThen(w.Hub.Agentd, "running", ""), Agents: running, Address: "127.0.0.1", This: l.kind != "hub", LastSeen: time.Now().UTC()}}
 	}
 	if l.paired != nil {
@@ -671,7 +682,7 @@ func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 	}
 	var lead AgentdMeta
 	for i, m := range t.Members {
-		req := AgentdCreate{Agent: m.Program, Dir: t.ProjectPath, Worktree: true, Model: m.Model, Mode: m.Mode, Effort: m.Effort, Direct: m.Direct, Node: nodeName(m.Device),
+		req := AgentdCreate{Agent: m.Program, Dir: t.ProjectPath, Worktree: true, Model: m.Model, Mode: m.Mode, Effort: m.Effort, Direct: m.Direct, Node: l.nodeName(m.Device),
 			Gateway:     m.Model != "" && !strings.HasPrefix(m.Model, "default"),
 			AutoApprove: t.Permission == "full-auto", Title: t.Title}
 		if req.Mode == "" && t.Permission == "auto-edit" {

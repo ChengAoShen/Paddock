@@ -448,6 +448,8 @@ var extraShots = []shotCase{
 	{name: "agents-defaults-light", path: "/agents", lang: "en", w: 1440, h: 900, do: click("Defaults")},
 	{name: "agents-setup-dark", path: "/agents", lang: "en", dark: true, w: 1440, h: 900, do: click("Set up")},
 	{name: "agents-setup-done-zh", path: "/agents", lang: "zh", w: 1080, h: 800, do: click("设置|应用")},
+	{name: "agents-devices-light", path: "/agents?view=devices", lang: "en", w: 1440, h: 900},
+	{name: "agents-devices-phone-zh", path: "/agents?view=devices", lang: "zh", dark: true, phone: true, w: 402, h: 874},
 	{name: "devices-pair-light", path: "/devices", lang: "en", w: 1440, h: 1000, do: click("Pair a device")},
 	{name: "devices-ssh-dark", path: "/devices?add=ssh", lang: "en", dark: true, w: 1440, h: 900, do: func(t *testing.T, a *nui.App, tt *ui.Tester) {
 		tt.Type("dev@tiny-box")
@@ -470,4 +472,86 @@ var extraShots = []shotCase{
 	{name: "quotas-add-key-dark", path: "/quotas?add=1", lang: "en", dark: true, w: 1440, h: 900, do: click("Choose a vendor|Claude / Anthropic|API key")},
 	{name: "quotas-add-key-zh-light", path: "/quotas?add=1", lang: "zh", w: 1440, h: 900, do: click("选择服务商|智谱 GLM")},
 	{name: "quotas-add-signin-phone", path: "/quotas?add=1", lang: "zh", dark: true, phone: true, w: 402, h: 874, do: click("选择服务商|ChatGPT / OpenAI|登录")},
+}
+
+// The Devices view of the agent programs: every machine that runs agents
+// against every program, and an install on a chosen node.
+func TestAgentsDevicesMatrix(t *testing.T) {
+	nui.SetLang("en")
+	a, src := newResApp(t, "/agents?view=devices", nui.Platform{})
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	settle(tt)
+	// Machines as columns, the version where installed, the offline
+	// machine unknown, Install where a machine lacks a program.
+	for _, s := range []string{"Programs", "Studio Mac", "build-server", "gpu-workstation", "The Hub", "offline", "2.0.41", "0.61.2", "1.0.92", "Unknown", "Install", "Qwen Code"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if tt.HasText("Set up") || tt.HasText("Through gateway") {
+		t.Errorf("the programs list shows under the matrix: %q", tt.Texts())
+	}
+	// The first Install is Antigravity on the build server (the Hub has it).
+	has := func(dev, id string) bool {
+		w, _ := src.Workspace(context.Background())
+		for _, d := range w.Devices {
+			if d.ID == dev {
+				for _, x := range d.Installs {
+					if x.ID == id {
+						return x.Installed
+					}
+				}
+			}
+		}
+		return false
+	}
+	if has("build", "antigravity") {
+		t.Fatal("the sample's build server has Antigravity already")
+	}
+	if err := tt.Click("Install"); err != nil {
+		t.Fatal(err)
+	}
+	for range 400 {
+		tt.Frame()
+		if has("build", "antigravity") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !has("build", "antigravity") {
+		t.Fatalf("not installed on the build server: %q", tt.Texts())
+	}
+	settle(tt)
+	if !tt.HasText("1.0.0") {
+		t.Errorf("the new version does not show: %q", tt.Texts())
+	}
+	if tt.HasText("Through the quota pool") {
+		t.Error("an install on a node opens the Hub's setup")
+	}
+	// Back to the programs.
+	if err := tt.Click("Programs"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Set up") || tt.HasText("Unknown") {
+		t.Errorf("programs view: %q", tt.Texts())
+	}
+}
+
+// A phone reads the same as a list per machine, with nothing to install.
+func TestAgentsDevicesPhone(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newResApp(t, "/agents?view=devices", nui.Platform{Phone: true})
+	tt := ui.NewTester(a.PhoneView("/agents?view=devices"), 402, 874)
+	tt.Frame()
+	settle(tt)
+	for _, s := range []string{"Studio Mac · The Hub", "build-server · Ubuntu 26.04", "gpu-workstation · offline", "Offline: what it has installed is unknown.", "0.61.2", "Not installed"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if tt.HasText("Install") {
+		t.Errorf("a phone offers to install: %q", tt.Texts())
+	}
 }

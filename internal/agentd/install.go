@@ -32,6 +32,15 @@ type InstallJob struct {
 type installs struct {
 	mu   sync.Mutex
 	jobs map[string]*InstallJob
+	done []func(id string) // OnInstall's
+}
+
+// OnInstall has fn called when an install ends, whatever its result: the
+// machine's list of agent programs (and their versions) is stale then.
+func (m *Manager) OnInstall(fn func(id string)) {
+	m.installs.mu.Lock()
+	m.installs.done = append(m.installs.done, fn)
+	m.installs.mu.Unlock()
 }
 
 const installLogMax = 16 << 10
@@ -101,7 +110,11 @@ func (m *Manager) Install(id, via string) (InstallJob, error) {
 		if err != nil {
 			j.Error = err.Error()
 		}
+		done := in.done
 		in.mu.Unlock()
+		for _, fn := range done {
+			fn(id)
+		}
 		m.log.Info("agent install", "agent", id, "via", inst.Via, "err", err)
 	}(*pick)
 	return cp, nil

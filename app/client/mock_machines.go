@@ -29,7 +29,9 @@ func mockMachines(s *mockState, now time.Time) {
 	}
 	w.Devices = append(keep,
 		Device{ID: "node:gpu-server", Name: gpu, Kind: "ssh", OS: "Ubuntu 24.04", Online: true, Agentd: "0.3.0", Load: 0.82, Mem: 0.71, Latency: 38,
-			Address: "gpu.tail1234.ts.net", LastSeen: ago(3 * time.Second), Programs: []string{"codex", "opencode", "claude"}},
+			Address: "gpu.tail1234.ts.net", LastSeen: ago(3 * time.Second), Programs: []string{"codex", "opencode", "claude"},
+			Installs: []DeviceProgram{{ID: "claude", Name: "Claude Code", Installed: true, Version: "2.0.43"}, {ID: "codex", Name: "Codex", Installed: true, Version: "0.63.0"},
+				{ID: "opencode", Name: "OpenCode", Installed: true, Version: "1.0.98"}, {ID: "kimi", Name: "Kimi CLI"}, {ID: "qwen", Name: "Qwen Code"}}},
 		Device{ID: "node:macbook", Name: laptop, Kind: "node", OS: "macOS 27.2", Online: false, Agentd: "0.3.0", Address: "relay",
 			LastSeen: ago(12 * time.Minute), Status: "connecting"})
 	// The sample's other machines' agents move to the GPU server.

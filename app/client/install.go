@@ -2,8 +2,11 @@ package client
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -41,6 +44,121 @@ func (l *Live) AgentInstallStatus(ctx context.Context, agent string) (*AgentInst
 		l.notify(Change{Kind: "workspace"}) // the program shows installed
 	}
 	return &j, err
+}
+
+// MachineInstaller installs agent programs on a chosen machine of the
+// workspace: device is a Device.ID (the Hub's own, or "", is Installer's
+// install; a node's goes through the Hub to that node's agentd). A Hub
+// older than the route says ErrOldHub.
+type MachineInstaller interface {
+	InstallAgentOn(ctx context.Context, device, agent string) (*AgentInstall, error)
+	AgentInstallStatusOn(ctx context.Context, device, agent string) (*AgentInstall, error)
+}
+
+var (
+	_ MachineInstaller = (*Live)(nil)
+	_ MachineInstaller = (*Mock)(nil)
+)
+
+// deviceNode is the Hub's name of the node behind a Device.ID: empty for
+// the Hub itself.
+func deviceNode(device string) string {
+	switch n := strings.TrimPrefix(device, "node:"); n {
+	case "", "local", "this", "hub":
+		return ""
+	default:
+		return n
+	}
+}
+
+func (l *Live) InstallAgentOn(ctx context.Context, device, agent string) (*AgentInstall, error) {
+	node := deviceNode(device)
+	if node == "" {
+		return l.InstallAgent(ctx, agent)
+	}
+	var j AgentInstall
+	err := l.agentd.doNew(ctx, http.MethodPost, "/v1/nodes/"+url.PathEscape(node)+"/agents/"+url.PathEscape(agent)+"/install", map[string]any{}, &j)
+	return &j, err
+}
+
+func (l *Live) AgentInstallStatusOn(ctx context.Context, device, agent string) (*AgentInstall, error) {
+	node := deviceNode(device)
+	if node == "" {
+		return l.AgentInstallStatus(ctx, agent)
+	}
+	var j AgentInstall
+	err := l.agentd.doNew(ctx, http.MethodGet, "/v1/nodes/"+url.PathEscape(node)+"/agents/"+url.PathEscape(agent)+"/install", nil, &j)
+	if err == nil && !j.Running && j.OK {
+		l.notify(Change{Kind: "workspace"}) // the node reports it installed
+	}
+	return &j, err
+}
+
+// The sample's installs take one poll: the first status says done and the
+// machine has the program.
+func (m *Mock) InstallAgentOn(ctx context.Context, device, agent string) (*AgentInstall, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.device(device)
+	if d == nil {
+		return nil, errors.New("no machine " + device)
+	}
+	if !d.Online {
+		return nil, errors.New("node " + d.Name + " is offline")
+	}
+	cmd := ""
+	for _, p := range m.st.ws.Programs {
+		if p.ID == agent {
+			cmd = p.Install
+		}
+	}
+	if cmd == "" {
+		return nil, errors.New("no installer known for " + agent)
+	}
+	return &AgentInstall{Agent: agent, Via: "npm", Cmd: cmd, Running: true, Log: "$ " + cmd + "\n", Started: time.Now()}, nil
+}
+
+func (m *Mock) AgentInstallStatusOn(ctx context.Context, device, agent string) (*AgentInstall, error) {
+	m.mu.Lock()
+	d := m.device(device)
+	if d == nil {
+		m.mu.Unlock()
+		return nil, errors.New("no machine " + device)
+	}
+	found := false
+	for i := range d.Installs {
+		if d.Installs[i].ID == agent {
+			d.Installs[i].Installed, d.Installs[i].Version, found = true, "1.0.0", true
+		}
+	}
+	if !found {
+		d.Installs = append(d.Installs, DeviceProgram{ID: agent, Installed: true, Version: "1.0.0"})
+	}
+	if !slices.Contains(d.Programs, agent) {
+		d.Programs = append(d.Programs, agent)
+	}
+	if d.Kind == "hub" {
+		for i := range m.st.ws.Programs {
+			if p := &m.st.ws.Programs[i]; p.ID == agent {
+				p.Installed, p.Version, p.Wiring = true, "1.0.0", "gateway"
+			}
+		}
+	}
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+	return &AgentInstall{Agent: agent, Via: "npm", OK: true, Log: "installed\n", Started: time.Now()}, nil
+}
+
+// device is the sample's machine by Device.ID ("": the Hub). Call it with
+// m.mu held.
+func (m *Mock) device(id string) *Device {
+	for i := range m.st.ws.Devices {
+		d := &m.st.ws.Devices[i]
+		if d.ID == id || (deviceNode(id) == "" && d.Kind == "hub") {
+			return d
+		}
+	}
+	return nil
 }
 
 // AgentSetup is how an agent program is set up (agentd's AgentSetup):

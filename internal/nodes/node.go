@@ -72,6 +72,7 @@ func NewNode(m *agentd.Manager, gw net.Listener, opts NodeOptions) *Node {
 	m.Extend(n)
 	go n.serveGateway(gw)
 	go n.detectAgents()
+	m.OnInstall(func(string) { n.detectAgents() })
 	return n
 }
 
@@ -171,8 +172,18 @@ func (n *Node) Info() Info {
 		CPUs: runtime.NumCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: n.gateway, Agents: agents, Uplink: up}
 }
 
-// detectAgents runs agentcfg's detection (versions) once in the background.
+// detectAgents runs agentcfg's detection (versions) in the background:
+// once at start, and again when an install ends.
 func (n *Node) detectAgents() {
+	out := detectAgents()
+	n.mu.Lock()
+	n.agents = out
+	n.mu.Unlock()
+}
+
+// detectAgents is agentcfg's detection of every agent program on this
+// machine, with versions (it runs each one's --version).
+func detectAgents() []AgentInfo {
 	e := agentcfg.System()
 	out := make([]AgentInfo, len(agentcfg.Agents))
 	var wg sync.WaitGroup
@@ -185,9 +196,7 @@ func (n *Node) detectAgents() {
 		}()
 	}
 	wg.Wait()
-	n.mu.Lock()
-	n.agents = out
-	n.mu.Unlock()
+	return out
 }
 
 // mergeAgents lists agentd's agents (ACP-drivable) with agentcfg's

@@ -284,6 +284,21 @@ func seed(now time.Time) *mockState {
 		{ID: "laptop", Name: "MacBook Air", Kind: "desktop", OS: "macOS 27.2", Online: false, LastSeen: ago(26 * time.Hour), Perm: "full", Route: "lan"},
 	}
 
+	// What each machine has: the Hub what Programs says, the build server
+	// fewer and older, the offline workstation nothing known.
+	for _, p := range w.Programs {
+		w.Devices[0].Installs = append(w.Devices[0].Installs, DeviceProgram{ID: p.ID, Name: p.Name, Installed: p.Installed, Version: p.Version})
+		if p.Installed {
+			w.Devices[0].Programs = append(w.Devices[0].Programs, p.ID)
+		}
+		on := map[string]string{"claude": "2.0.41", "codex": "0.61.2", "opencode": "1.0.92"}
+		v, ok := on[p.ID]
+		w.Devices[1].Installs = append(w.Devices[1].Installs, DeviceProgram{ID: p.ID, Name: p.Name, Installed: ok, Version: v})
+		if ok {
+			w.Devices[1].Programs = append(w.Devices[1].Programs, p.ID)
+		}
+	}
+
 	w.Library = []LibraryItem{
 		{ID: "l-style", Kind: "instructions", Name: "House style", Description: "Go and TypeScript conventions, commit messages, review checklist.", Targets: []string{"claude", "codex", "antigravity", "opencode"}, Updated: ago(26 * time.Hour)},
 		{ID: "l-paddock", Kind: "instructions", Name: "Team etiquette", Description: "How to use the paddock tools: report, share, ask before large refactors.", Targets: []string{"claude", "codex", "antigravity", "opencode", "kimi"}, Updated: ago(3 * time.Hour)},

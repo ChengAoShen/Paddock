@@ -30,6 +30,8 @@ type AddRequest struct {
 //	DELETE /v1/nodes/{name}?stop=1      forget the node (stop: shut its agentd down)
 //	POST   /v1/nodes/{name}/reconnect   reconnect (and redeploy when needed)
 //	GET    /v1/nodes/{name}/logs?lines= the node's agentd.log (text)
+//	POST   /v1/nodes/{name}/agents/{id}/install  {via?} -> agentd.InstallJob, on that machine ("local": this one)
+//	GET    /v1/nodes/{name}/agents/{id}/install  its last install there
 func (h *Hub) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/nodes", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, h.Statuses(), nil) })
 	mux.HandleFunc("POST /v1/nodes", func(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +108,18 @@ func (h *Hub) routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /v1/nodes/{name}/reconnect", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true}, h.Reconnect(r.PathValue("name")))
+	})
+	mux.HandleFunc("POST /v1/nodes/{name}/agents/{id}/install", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Via string `json:"via"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
+		j, err := h.Install(r.Context(), r.PathValue("name"), r.PathValue("id"), req.Via)
+		writeJSON(w, j, err)
+	})
+	mux.HandleFunc("GET /v1/nodes/{name}/agents/{id}/install", func(w http.ResponseWriter, r *http.Request) {
+		j, err := h.InstallStatus(r.Context(), r.PathValue("name"), r.PathValue("id"))
+		writeJSON(w, j, err)
 	})
 	mux.HandleFunc("GET /v1/nodes/{name}/logs", func(w http.ResponseWriter, r *http.Request) {
 		lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
