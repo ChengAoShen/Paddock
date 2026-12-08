@@ -80,25 +80,33 @@ for (const pick of document.querySelectorAll(".lang-pick")) {
   document.addEventListener("click", (e) => { if (!pick.contains(e.target)) close(); });
 }
 
-// The download menus link each item straight to its file in the latest
-// release (the names carry the version); offline, they keep the release page.
-fetch("https://api.github.com/repos/ChengAoShen/Paddock/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
-  .then((r) => (r.ok ? r.json() : null)).then((rel) => {
-    if (!rel?.assets) return;
-    for (const a of document.querySelectorAll("[data-asset]")) {
-      // patterns in order of preference, " || " between them
-      for (const p of a.dataset.asset.split(" || ")) {
-        const re = new RegExp(p), f = rel.assets.find((x) => re.test(x.name));
-        if (f) { a.href = f.browser_download_url; break; }
-      }
+// The downloads come from Paddock's own domain (dl.paddock.ing keeps a copy
+// of every release's files, for people who cannot reach GitHub), which also
+// says what the latest release holds; GitHub is asked only if it does not
+// answer. Each menu item links straight to its file (the names carry the
+// version), and the big button to this device's own: the APK on Android,
+// the installer on a desktop (a Mac's Apple silicon build: the browser does
+// not say which chip). iOS has no file. Offline, the links keep the release
+// page.
+const DL = "https://dl.paddock.ing";
+const release = () =>
+  fetch(DL + "/latest.json").then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then((rel) => rel.assets.map((a) => ({ name: a.name, url: `${DL}/${rel.tag}/${a.name}` })))
+    .catch(() => fetch("https://api.github.com/repos/ChengAoShen/Paddock/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((rel) => rel.assets.map((a) => ({ name: a.name, url: a.browser_download_url }))));
+release().then((files) => {
+  for (const a of document.querySelectorAll("[data-asset]")) {
+    // patterns in order of preference, " || " between them
+    for (const p of a.dataset.asset.split(" || ")) {
+      const re = new RegExp(p), f = files.find((x) => re.test(x.name));
+      if (f) { a.href = f.url; break; }
     }
-    // The big button downloads this device's own file: the APK on Android,
-    // the installer on a desktop (a Mac's Apple silicon build: the browser
-    // does not say which chip). iOS has no file: it keeps the release page.
-    const mine = { android: /-android\.apk$/, windows: /^paddock-setup-.*-amd64\.exe$/, linux: /_amd64\.deb$/, mac: /-arm64\.dmg$|^paddock-[0-9.]+\.dmg$/ }[os];
-    const file = mine && rel.assets.find((x) => mine.test(x.name));
-    if (file) for (const a of document.querySelectorAll(".dl-main")) a.href = file.browser_download_url;
-  }).catch(() => {});
+  }
+  const mine = { android: /-android\.apk$/, windows: /^paddock-setup-.*-amd64\.exe$/, linux: /_amd64\.deb$/, mac: /-arm64\.dmg$|^paddock-[0-9.]+\.dmg$/ }[os];
+  const file = mine && files.find((x) => mine.test(x.name));
+  if (file) for (const a of document.querySelectorAll(".dl-main")) a.href = file.url;
+}).catch(() => {});
 
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
   { threshold: 0.15, rootMargin: "0px 0px -60px 0px" });

@@ -1,0 +1,12 @@
+// dl.paddock.ing: Paddock's downloads on its own domain, for people who
+// cannot reach GitHub. A release's files are read from GitHub the first
+// time they are asked for and kept in the bucket; after that the bucket
+// serves them. Deploy: npx wrangler deploy -c deploy/dl/wrangler.jsonc
+{
+  "name": "paddock-dl",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "routes": [{ "pattern": "dl.paddock.ing", "custom_domain": true }],
+  "workers_dev": false,
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "paddock-downloads" }]
+}
