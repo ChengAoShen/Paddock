@@ -73,14 +73,14 @@ type Manager struct {
 	installs installs // one-click installs of agents (install.go)
 	log      *slog.Logger
 
-	ext    atomic.Pointer[Extension]
+	ext atomic.Pointer[Extension]
 	// promptHook may rewrite the text of a prompt before it is delivered
 	// (the Hub adds its pending notes to the secretary's next message).
 	promptHook atomic.Pointer[func(id, text string) string]
-	nodesR atomic.Pointer[NodeRouter]
-	rules  atomic.Pointer[RuleStore]
-	guard  *Guard
-	fd     feed
+	nodesR     atomic.Pointer[NodeRouter]
+	rules      atomic.Pointer[RuleStore]
+	guard      *Guard
+	fd         feed
 
 	signIns signInCache // who Claude Code's default home is signed in as
 
