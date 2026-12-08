@@ -47,6 +47,8 @@ type Gateway struct {
 	last        sessionLast // each Paddock session's last account
 	ledger      ledger      // what each session used of each account
 	routes      routeLog
+	flow        flowLog           // the Routing page's flow: requests counted by path, by minute
+	undo        undoState         // the routing setup before the last import
 	failover    map[string]string // provider id -> its Failover, when set
 	failoverAll atomic.Value      // the gateway's Failover once changed at run time (string)
 	turns       sync.Map          // model asked -> *atomic.Uint64, for rotate
@@ -232,6 +234,13 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /models", g.listModels)
 	mux.HandleFunc("GET /paddock/status", g.status)
 	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
+	mux.HandleFunc("GET /paddock/flow", g.flowHandler)
+	mux.HandleFunc("POST /paddock/route/try", g.tryRoute)
+	mux.HandleFunc("PUT /paddock/groups/{id}", g.putGroup)
+	mux.HandleFunc("DELETE /paddock/groups/{id}", g.deleteGroup)
+	mux.HandleFunc("GET /paddock/routing/export", g.exportRouting)
+	mux.HandleFunc("POST /paddock/routing/import", g.importRouting)
+	mux.HandleFunc("POST /paddock/routing/undo", g.undoImport)
 	mux.HandleFunc("GET /paddock/usage/sessions", g.usageHandler)
 	mux.HandleFunc("PUT /paddock/settings", g.putSettings)
 	mux.HandleFunc("POST /paddock/accounts/rescan", g.rescanAccounts)
@@ -252,6 +261,8 @@ func (g *Gateway) Handler() http.Handler {
 type Target struct {
 	Provider providers.Provider
 	Model    string
+	// fallback: reached through a group's Fallback, tried after the members.
+	fallback bool
 }
 
 func (t Target) String() string { return t.Provider.ID() + "/" + t.Model }
@@ -342,11 +353,17 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 		if len(gr.Models) == 0 && gr.Tiers != nil {
 			out = g.resolve(ctx, tierDefault(gr.Tiers), depth+1)
 		}
+		if gr.Fallback != "" && gr.Fallback != model {
+			for _, t := range g.resolve(ctx, gr.Fallback, depth+1) {
+				t.fallback = true
+				out = append(out, t)
+			}
+		}
 		return out
 	}
 	if pid, m, ok := strings.Cut(model, "/"); ok {
 		if p := g.provider(pid); p != nil {
-			return []Target{{p, m}}
+			return []Target{{Provider: p, Model: m}}
 		}
 	}
 	// A bare model: every provider that lists it, in config order.
@@ -354,7 +371,7 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 	for _, p := range g.provs() {
 		for _, m := range p.Models(ctx) {
 			if m == model {
-				out = append(out, Target{p, m})
+				out = append(out, Target{Provider: p, Model: m})
 				break
 			}
 		}
@@ -484,10 +501,12 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
 			start := time.Now()
 			status, u := g.passthrough(w, r, in.raw)
-			g.routes.add(RouteEntry{Time: start, Model: in.model, Provider: "anthropic", Upstream: in.model, Account: OwnSignIn, Own: true,
+			e := RouteEntry{Time: start, Model: in.model, Provider: "anthropic", Upstream: in.model, Account: OwnSignIn, Own: true,
 				Session: in.logSession(), AgentSession: in.agentSession(), Reason: "the agent's own Claude sign-in, passed through",
 				Status: status, InputTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, OutputTokens: u.OutputTokens,
-				Latency: int(time.Since(start).Milliseconds())})
+				Latency: int(time.Since(start).Milliseconds())}
+			g.routes.add(e)
+			g.flow.add(e, nil)
 			return
 		}
 		writeError(w, in.format, http.StatusNotFound, "not_found_error", fmt.Sprintf("no provider serves model %q", in.model))
@@ -522,12 +541,23 @@ type built struct {
 	err  error
 }
 
-func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, targets []Target) {
+// routePlan is the order a request's seats are tried in (route; the
+// dry run, tryRoute, makes the same).
+type routePlan struct {
+	ordered []seat
+	ranked  bool  // an automatic group's ranking: strongest model first
+	rank    []int // each target's rank (rankOf)
+	stuck   bool  // the first seat is the session's sticky one
+	soonest time.Time
+}
+
+// plan orders targets' seats for in (steps 1–4 above); turn is rotate's.
+func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
+	var p routePlan
 	var seats []seat
-	var soonest time.Time
 	later := func(t time.Time) {
-		if !t.IsZero() && (soonest.IsZero() || t.Before(soonest)) {
-			soonest = t
+		if !t.IsZero() && (p.soonest.IsZero() || t.Before(p.soonest)) {
+			p.soonest = t
 		}
 	}
 	for i, t := range targets {
@@ -540,11 +570,28 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			seats = append(seats, seat{t, a, i})
 		}
 	}
-	ordered := pool.OrderFor(g.orderFor(in.routeAs(), targets), seats, pool.Now(), g.turn(in.routeAs()), targets[0].Model)
-	stuck := false
-	if in.stick != "" {
-		ordered, stuck = g.sticky.first(in.stick, ordered)
+	p.ordered = pool.OrderFor(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, targets[0].Model)
+	p.ranked = g.ranked(in.routeAs())
+	p.rank = rankOf(targets)
+	if p.ranked {
+		p.ordered = rankSeats(p.ordered, p.rank)
 	}
+	p.ordered = fallbackLast(p.ordered, targets)
+	if in.stick != "" {
+		was := p.ordered
+		p.ordered, p.stuck = g.sticky.first(in.stick, p.ordered)
+		// An automatic group's ranking wins over stickiness: a session
+		// is not kept on a weaker model than the strongest available.
+		if p.stuck && p.ranked && len(was) > 0 && p.rank[p.ordered[0].ti] != p.rank[was[0].ti] {
+			p.ordered, p.stuck = was, false
+		}
+	}
+	return p
+}
+
+func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, targets []Target) {
+	p := g.plan(in, targets, g.turn(in.routeAs()))
+	ordered, ranked, stuck, soonest := p.ordered, p.ranked, p.stuck, p.soonest
 	prev, hadPrev := g.last.get(in.logSession())
 	failed := map[string]pool.Failure{} // accounts that refused this request, by sessionAcct.key
 	bodies := map[int]built{}
@@ -559,9 +606,11 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		entry.Group = in.tierGroup
 	}
 	tried := 0
+	var refused []flowRefusal
 	defer func() {
 		entry.Latency = int(time.Since(start).Milliseconds())
 		g.routes.add(entry)
+		g.flow.add(entry, refused)
 	}()
 	for i, s := range ordered {
 		if lacking[s.ti] {
@@ -614,12 +663,17 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			default:
 				entry.Why = WhyOrder
 			}
+			if id := entry.Group; IsAutomatic(id) {
+				entry.Decision = g.decide(in, targets, s, i, tried, stuck, ranked)
+			}
 			g.last.set(in.logSession(), cur)
 			return
 		}
 		if aerr != nil {
 			last = aerr
 			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
+			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
+				Status: aerr.status, Reason: refusalWhy(aerr)})
 			if aerr.status == http.StatusBadRequest || aerr.status == http.StatusUnprocessableEntity {
 				// The request itself is wrong; no account will take it.
 				entry.Provider, entry.Account, entry.Status, entry.Reason = s.t.Provider.ID(), s.a.Label, aerr.status, aerr.msg
@@ -1211,7 +1265,7 @@ func (g *Gateway) listModels(w http.ResponseWriter, r *http.Request) {
 // Status is the gateway's state, for the GUI.
 type Status struct {
 	Providers []ProviderStatus `json:"providers"`
-	Groups    []config.Group   `json:"groups"`
+	Groups    []GroupStatus    `json:"groups"`
 	// Models totals every account's use per upstream model.
 	Models    map[string]ModelStatus `json:"models,omitempty"`
 	CostUSD   float64                `json:"cost_usd"`
@@ -1298,7 +1352,7 @@ func (g *Gateway) Snapshot() Status {
 		s.Providers = append(s.Providers, ps)
 	}
 	s.CostCNY = g.prices.CNY(s.CostUSD)
-	s.Groups = g.groupList()
+	s.Groups = g.groupStatus()
 	if g.mask != nil {
 		rec := g.mask.Record()
 		s.Masking = &rec

@@ -163,6 +163,13 @@ type Group struct {
 	// is scored light, standard or heavy and sent to that tier's ref.
 	// Models, when set, serve a tier left empty.
 	Tiers *Tiers `json:"tiers,omitempty"`
+	// Fallback is a group ("group/<id>") or model ref tried only after
+	// every member is used up, resting or failing.
+	Fallback string `json:"fallback,omitempty"`
+	// Auto marks an automatic group's customisation (group/best, fast,
+	// balanced): Models are pinned in front of the automatic ranking,
+	// which stays behind them, instead of replacing it.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // Tiers are a difficulty-routed group's destinations, each a ref
