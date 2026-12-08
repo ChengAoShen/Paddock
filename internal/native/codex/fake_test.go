@@ -21,7 +21,8 @@ const fakeEnv = "PADDOCK_FAKE_CODEX_APP_SERVER"
 //	work   reasoning, a streamed message, a command that asks approval, a
 //	       file change that asks approval, a plan, token usage, then a
 //	       message naming both decisions
-//	wait   say "waiting" and block until turn/interrupt
+//	wait   say "waiting" and block until turn/interrupt; a turn/steer
+//	       meanwhile is said back as its params
 //	args   say the command line and the policies thread/start and
 //	       turn/start carried
 //	fail   fail the turn with "boom"
@@ -82,6 +83,15 @@ func (f *fakeCodex) request(ctx context.Context, method string, params json.RawM
 		f.mu.Unlock()
 		go f.run(id, p, stop)
 		return map[string]any{"turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}}, nil
+	case "turn/steer":
+		f.mu.Lock()
+		_, active := f.interrupts[fmt.Sprint(p["expectedTurnId"])]
+		f.mu.Unlock()
+		if !active {
+			return nil, &acp.RPCError{Code: acp.CodeInvalidRequest, Message: "no active turn to steer"}
+		}
+		f.say(fmt.Sprint(p["expectedTurnId"]), "s1", " steer="+string(params))
+		return map[string]any{"turnId": p["expectedTurnId"]}, nil
 	case "turn/interrupt":
 		f.mu.Lock()
 		if c := f.interrupts[fmt.Sprint(p["turnId"])]; c != nil {
@@ -214,4 +224,7 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		f.say(turn, "m1", "echo: "+text)
 		f.done(turn, "completed", "")
 	}
+	f.mu.Lock()
+	delete(f.interrupts, turn)
+	f.mu.Unlock()
 }

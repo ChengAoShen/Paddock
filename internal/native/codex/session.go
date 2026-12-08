@@ -198,6 +198,31 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 	}
 }
 
+// steer adds input to the running turn (turn/steer). Codex refuses it
+// when no turn is active or the turn is no longer the expected one: the
+// input was not taken then, and the client is told to prompt.
+func (s *session) steer(ctx context.Context, blocks []acp.ContentBlock) (any, error) {
+	input := userInput(blocks)
+	if len(input) == 0 {
+		return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "empty prompt"}
+	}
+	idle := acp.SteeringResponse{Outcome: acp.SteerPromptRequired, Reason: "noRunningTurn"}
+	s.mu.Lock()
+	id := ""
+	if t := s.turn; t != nil && !t.cancelled {
+		id = t.id
+	}
+	s.mu.Unlock()
+	if id == "" {
+		return idle, nil
+	}
+	params := map[string]any{"threadId": s.id, "input": input, "expectedTurnId": id}
+	if err := s.server().call(ctx, "turn/steer", params, nil); err != nil {
+		return idle, nil
+	}
+	return acp.SteeringResponse{Outcome: acp.SteerInjected}, nil
+}
+
 // cancel interrupts the running turn, if any.
 func (s *session) cancel() {
 	s.mu.Lock()

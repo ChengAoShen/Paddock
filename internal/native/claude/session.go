@@ -83,6 +83,7 @@ type turn struct {
 	cancelled bool
 	said      bool // agent text was sent
 	finished  bool
+	steered   int // messages written into the turn while it ran
 }
 
 type turnEnd struct {
@@ -362,6 +363,9 @@ type line struct {
 		CacheRead     int64 `json:"cache_read_input_tokens"`
 		CacheCreation int64 `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
+	// Queued counts the user's messages Claude Code still holds when it
+	// ends a turn: it goes on to answer them without further input.
+	Queued     int `json:"queued_turn_count"`
 	ModelUsage map[string]struct {
 		ContextWindow int64 `json:"contextWindow"`
 	} `json:"modelUsage"`
@@ -632,6 +636,34 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 	}
 }
 
+// steer writes a message into the running turn: Claude Code reads a user
+// message of priority "next" once the tool calls it is running finish,
+// and answers it in the same turn. Without a turn to steer nothing is
+// written and the client is told to prompt.
+func (s *session) steer(blocks []acp.ContentBlock) acp.SteeringResponse {
+	idle := acp.SteeringResponse{Outcome: acp.SteerPromptRequired, Reason: "noRunningTurn"}
+	s.mu.Lock()
+	t, p := s.turn, s.p
+	if t == nil || t.cancelled || t.finished {
+		s.mu.Unlock()
+		return idle
+	}
+	t.steered++
+	s.mu.Unlock()
+	// The origin says a person typed it: Claude Code then counts it in a
+	// result's queued_turn_count, which is how result knows the turn goes on.
+	msg := map[string]any{"type": "user", "session_id": s.id, "parent_tool_use_id": nil,
+		"priority": "next", "origin": map[string]any{"kind": "human"},
+		"message": map[string]any{"role": "user", "content": claudeContent(blocks)}}
+	if err := p.send(msg); err != nil {
+		s.mu.Lock()
+		t.steered--
+		s.mu.Unlock()
+		return idle
+	}
+	return acp.SteeringResponse{Outcome: acp.SteerInjected}
+}
+
 // finish ends turn t, if it is still the running one.
 func (s *session) finish(t *turn, e turnEnd) {
 	s.mu.Lock()
@@ -670,7 +702,12 @@ func (s *session) cancel() {
 		select {
 		case <-t.ended:
 		case <-ctx.Done():
-			s.finish(t, turnEnd{stop: acp.StopCancelled})
+			s.mu.Lock()
+			still := t.cancelled // not if Claude went on to a steered message
+			s.mu.Unlock()
+			if still {
+				s.finish(t, turnEnd{stop: acp.StopCancelled})
+			}
 		}
 	}()
 }
@@ -698,6 +735,14 @@ func (s *session) result(l *line) {
 		return
 	}
 	s.mu.Lock()
+	// A steered message Claude had not read when its turn ended (or was
+	// interrupted) starts another at once: the prompt goes on with it,
+	// and a later Stop interrupts that one.
+	if t.steered > 0 && l.Queued > 0 {
+		t.cancelled = false
+		s.mu.Unlock()
+		return
+	}
 	cancelled, said := t.cancelled, t.said
 	s.mu.Unlock()
 	e := turnEnd{stop: acp.StopEndTurn}

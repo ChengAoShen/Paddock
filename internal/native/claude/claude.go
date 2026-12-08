@@ -137,6 +137,8 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 				McpCapabilities:    acp.McpCapabilities{HTTP: true, SSE: true},
 			},
 			AgentInfo: &acp.Implementation{Name: "paddock-claude", Title: "Claude Code (native)"},
+			// Claude Code reads a user message written while it works.
+			Meta: &acp.InitializeMeta{Steering: &acp.SteeringCapability{Supported: true}},
 		}, nil
 	case "authenticate":
 		return map[string]any{}, nil
@@ -175,6 +177,16 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.prompt(ctx, req.Prompt)
+	case acp.SteeringMethod:
+		var req acp.SteeringRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad(err)
+		}
+		s, err := a.session(req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		return s.steer(req.Prompt), nil
 	case "session/set_mode":
 		var req acp.SetModeRequest
 		if err := json.Unmarshal(params, &req); err != nil {

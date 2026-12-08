@@ -558,9 +558,9 @@ func (s *Session) steerInto(p PromptRecord) (bool, error) {
 		return false, nil // the turn ended first
 	}
 	if p.ID == "" {
-		p.ID = newID()
+		p.ID, p.Queued = newID(), time.Now().UTC()
 	}
-	p.Steered, p.Queued = true, time.Time{}
+	p.Steered = true
 	s.publish(EventPrompt, p)
 	return true, nil
 }

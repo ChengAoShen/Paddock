@@ -142,6 +142,8 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 				McpCapabilities:    acp.McpCapabilities{HTTP: true},
 			},
 			AgentInfo: &acp.Implementation{Name: "paddock-codex", Title: "Codex (native)", Version: "0.1.0"},
+			// turn/steer adds input to the turn that runs.
+			Meta: &acp.InitializeMeta{Steering: &acp.SteeringCapability{Supported: true}},
 		}, nil
 	case "authenticate":
 		return map[string]any{}, nil
@@ -172,6 +174,16 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.prompt(ctx, req.Prompt)
+	case acp.SteeringMethod:
+		var req acp.SteeringRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad(err)
+		}
+		s, err := a.session(req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		return s.steer(ctx, req.Prompt)
 	case "session/set_mode":
 		var req acp.SetModeRequest
 		if err := json.Unmarshal(params, &req); err != nil {

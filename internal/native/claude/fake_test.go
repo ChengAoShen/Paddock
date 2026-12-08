@@ -26,6 +26,10 @@ const fakeEnv = "PADDOCK_FAKE_CLAUDE"
 //	mode   report the permission mode
 //	image  report the images received
 //	args   report argv, $HOME and $PADDOCK_TEST_VAR
+//	steer  wait for a message written while it works and say its line
+//	late   end the turn with the message still queued, then answer it
+//	       in a turn of its own (as Claude Code does)
+//	halt   as late, but the first turn ends by an interrupt
 //	max    end with stop_reason max_tokens
 //	crash  write to stderr and exit 3
 type fake struct {
@@ -33,6 +37,7 @@ type fake struct {
 	mu        sync.Mutex
 	replies   map[string]chan map[string]any
 	interrupt chan struct{}
+	steers    chan string // the lines of user messages that carry a priority
 	mode      string
 	sid       string
 	cwd       string
@@ -41,7 +46,7 @@ type fake struct {
 }
 
 func fakeMain() {
-	f := &fake{replies: map[string]chan map[string]any{}, interrupt: make(chan struct{}, 1), mode: "default"}
+	f := &fake{replies: map[string]chan map[string]any{}, interrupt: make(chan struct{}, 1), steers: make(chan string, 8), mode: "default"}
 	f.cwd, _ = os.Getwd()
 	for i, a := range os.Args {
 		if (a == "--session-id" || a == "--resume") && i+1 < len(os.Args) {
@@ -58,7 +63,11 @@ func fakeMain() {
 			b, err := br.ReadBytes('\n')
 			var m map[string]any
 			if json.Unmarshal(b, &m) == nil {
-				f.input(m, users)
+				if _, steer := m["priority"]; steer && m["type"] == "user" {
+					f.steers <- strings.TrimSpace(string(b))
+				} else {
+					f.input(m, users)
+				}
 			}
 			if err != nil {
 				close(users)
@@ -157,9 +166,12 @@ func (f *fake) say(id, text string) {
 	f.assistant(id, map[string]any{"type": "text", "text": text})
 }
 
-func (f *fake) result(subtype, stop string) {
+func (f *fake) result(subtype, stop string) { f.resultQueued(subtype, stop, 0) }
+
+// resultQueued is a result with queued user messages still to answer.
+func (f *fake) resultQueued(subtype, stop string, queued int) {
 	f.out(map[string]any{"type": "result", "subtype": subtype, "is_error": subtype != "success", "stop_reason": stop,
-		"result": "", "total_cost_usd": 0.25, "session_id": f.sid, "num_turns": 1,
+		"result": "", "total_cost_usd": 0.25, "session_id": f.sid, "num_turns": 1, "queued_turn_count": queued,
 		"usage":      map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 20},
 		"modelUsage": map[string]any{"claude-fake-1": map[string]any{"contextWindow": 100000}}})
 }
@@ -286,6 +298,22 @@ func (f *fake) turn(u map[string]any) {
 		case <-time.After(5 * time.Second):
 		}
 		f.result("error_during_execution", "")
+	case "steer":
+		f.say("m1", "Working")
+		f.say("m2", "steered: "+<-f.steers)
+		f.result("success", "end_turn")
+	case "late", "halt":
+		f.say("m1", "Working")
+		line := <-f.steers
+		if word == "halt" {
+			<-f.interrupt
+			f.resultQueued("error_during_execution", "", 1)
+		} else {
+			f.resultQueued("success", "end_turn", 1)
+		}
+		time.Sleep(100 * time.Millisecond)
+		f.say("m2", "then: "+line)
+		f.result("success", "end_turn")
 	case "mode":
 		f.mu.Lock()
 		m := f.mode
