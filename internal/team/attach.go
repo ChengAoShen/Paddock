@@ -90,9 +90,11 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 
 	// What moves: id's subtree, and its old team whole when the old lead
 	// is in it (a team does not stay without its lead).
+	// A team's advisor never moves: it is the old team's, and ends with it
+	// when the whole team moves (advisor.go).
 	moving := map[string]bool{}
 	for _, s := range sub {
-		if x, err := h.db.Session(s); err == nil && x.Kind != store.KindSide {
+		if x, err := h.db.Session(s); err == nil && x.Kind != store.KindSide && x.Kind != store.KindAdvisor {
 			moving[s] = true
 		}
 	}
@@ -107,7 +109,7 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 	if whole {
 		all, _ := h.db.TeamSessions(oldTeam)
 		for _, x := range all {
-			if x.Kind != store.KindSide {
+			if x.Kind != store.KindSide && x.Kind != store.KindAdvisor {
 				moving[x.ID] = true
 			}
 		}
@@ -147,6 +149,9 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 		// team's history by the team.
 		if err := h.db.MoveTeamRecords(oldTeam, team); err != nil {
 			h.log.Warn("team history not moved", "from", oldTeam, "to", team, "err", err)
+		}
+		if c, ok := h.advisorOf(oldTeam); ok {
+			h.dropAdvisor(ctx, oldTeam, c)
 		}
 		_, _ = h.db.UpdateTeam(oldTeam, func(t *store.Team) { t.Status, t.Lead = statusMerged, "" })
 		h.teamEvent(oldTeam, "team", map[string]string{"status": statusMerged, "into": team})
@@ -200,6 +205,9 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 		busToolNames+" Use them to coordinate: list_teammates, send_message (to %q, a teammate's name, or \"you\" for the person), read_inbox / wait_for_message. "+
 		"When you finish your current work, report(status=\"done\", summary=...) so your lead learns it; if you are stuck, report(status=\"blocked\", ...). Your name in the team is %q.",
 		parent.Name, describe(parent), parent.Name, me.Name))
+	if c, ok := h.advisorOf(team); ok {
+		h.addPrefix(id, "[Paddock team] "+advisorNote(c))
+	}
 	h.addPrefix(parent.ID, fmt.Sprintf("[Paddock team] The person put %q (%s) under you: it is now one of your team's agents and reports to you. "+
 		"Give it work with delegate(task, to=%q) or send_message, and see the team with list_teammates. "+busToolNames, me.Name, describe(me), me.Name))
 	return OpResult{Session: id, Sessions: ids, Note: what}, nil

@@ -49,6 +49,7 @@ type App struct {
 
 	nav     navState
 	palette paletteState
+	pair    pairState
 	toast   toastState
 	lists   listsState
 	prefs   prefStore

@@ -47,7 +47,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 		if d.Kind == "phone" {
 			continue
 		}
-		o := nui.Option{Value: d.Name, Label: d.Name}
+		o := nui.MachineOption(w, d.Name)
 		if !d.Online {
 			o.Hint = nui.T("offline")
 		}
@@ -158,7 +158,7 @@ func roleChip(c *ui.Context, s string) {
 func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind string) {
 	k := nui.Tok(c)
 	team := f.team()
-	canAdd := team != ""
+	canAdd := team != "" && team != kAdvised
 	if !narrow(c, p) {
 		ui.Grid(c).ColumnTracks(ui.Fixed(116), ui.Fr(1), ui.Fr(1), ui.Fixed(28)).GapX(8).PaddingBottom(4).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
@@ -174,6 +174,8 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 			m := &f.members[i]
 			role := func() {
 				switch {
+				case kind == kAdvised:
+					roleChip(c, nui.T("Executor"))
 				case kind == kReview && i == 0:
 					roleChip(c, nui.T("Implementer"))
 				case kind == kReview:
@@ -202,6 +204,9 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 				memberRow(c, p, w, m, i == 0, role, remove, false)
 			})
 		}
+		if kind == kAdvised {
+			advisorRows(c, p, w, f)
+		}
 	})
 	ui.Row(c).Wrap().Gap(8).MarginTop(8).Children(func() {
 		if canAdd {
@@ -223,6 +228,9 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 		ui.Spacer(c)
 		saveAs(c, f, len(f.members) == 0)
 	})
+	if isTeam(kind) && kind != kAdvised {
+		addAdvisor(c, p, w, f)
+	}
 }
 
 func stagesView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {

@@ -55,10 +55,7 @@ type scanner interface {
 }
 
 type state struct {
-	perm  string
-	offer *nui.PairingOffer
-	qr    ui.ImageSource
-	err   string
+	err string
 
 	logs map[string]*string // a node's log while shown
 	busy map[string]bool
@@ -95,7 +92,7 @@ func view(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	root := ui.Column(c)
 	st := ui.Local(root, "devices", func() state {
-		return state{perm: "approve", logs: map[string]*string{}, busy: map[string]bool{}}
+		return state{logs: map[string]*string{}, busy: map[string]bool{}}
 	})
 	w := p.Workspace()
 	pf := p.App.Platform()
@@ -120,7 +117,6 @@ func view(c *ui.Context, p *nui.Page) {
 		// computer to have full permission there.
 		canPair := inShell && !p.Phone && hasPairing
 		manage := canPair && can(w, "full")
-		viaHub := w.Source == "hub"
 		manageNodes := inShell && (w.Source == "mock" || can(w, "full"))
 
 		if p.Phone {
@@ -150,82 +146,57 @@ func view(c *ui.Context, p *nui.Page) {
 			ns = tn.ThisNodeState()
 		}
 		sort.SliceStable(nodes, func(i, j int) bool { return nodes[i].This && !nodes[j].This })
-		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-			nui.SectLabel(c, nui.T("Machines")).Grow(1)
-			if manageNodes && !p.Phone {
-				addNodeButtons(c, p, st)
-			}
-		})
-		g := nui.CardGrid(c, 290, 0, 12).Margin(0, 0, 22, 0)
-		if p.Phone {
-			g.Columns(1)
-		}
-		g.Children(func() {
-			if joined {
-				thisComputerCard(c.Key("this-computer"), p, st, w, tn, ns)
-			}
-			for _, d := range nodes {
-				if joined && ns.Name != "" && strings.TrimPrefix(d.ID, "node:") == ns.Name {
-					continue // this computer, shown first
+		// Two areas on a computer: the machines that run agents, and the
+		// phones and other clients paired to follow along.
+		area := "machines"
+		if !p.Phone {
+			area = devicesArea(p, w)
+			ui.Row(c).Margin(0, 0, 14, 0).Children(func() {
+				v := area
+				if nui.Seg(c, &v, nui.Opts("machines", nui.T("Machines"), "phones", nui.T("Phones"))).Changed() {
+					p.Replace("/devices?area=" + v)
 				}
-				nodeCard(c.Key(d.ID), p, st, w, d, manageNodes)
-			}
-		})
-
-		// Paired phones and computers.
-		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-			nui.SectLabel(c, nui.T("Paired devices")).Grow(1)
-			if manage {
-				nui.Seg(c, &st.perm, permOpts())
-				if nui.Btn(c, nui.T("Pair a device"), "qrcode", nui.BtnPrimary, nui.BtnSm).Clicked() {
-					st.err = ""
-					perm := st.perm
-					go func() {
-						off, err := dp.CreatePairingOffer(perm)
-						var img ui.ImageSource
-						if err == nil && off != nil && len(off.QR) > 0 {
-							img, _ = ui.DecodeImage(off.QR)
-						}
-						p.App.Update(func() {
-							if err != nil {
-								st.err = nui.ErrText(err)
-								return
-							}
-							st.offer, st.qr = off, img
-						})
-					}()
-				}
-			}
-		})
-		if canPair && viaHub && !manage {
-			nui.Faint(c, nui.T("Pairing a phone needs full permission on the Hub, {0}", w.Hub.Name)).Margin(0, 0, 10, 0)
-		}
-		if st.err != "" {
-			nui.ErrorText(c, st.err).Margin(0, 0, 10, 0)
-		}
-		if st.offer != nil {
-			offerCard(c, p, st, w, viaHub)
-		}
-		if len(paired) == 0 {
-			nui.Card(c).Children(func() {
-				nui.Empty(c, nui.T("No paired devices"), func() {
-					ui.Text(c, nui.T("Pair a phone to approve from anywhere")).TextAlign(ui.Center)
-				})
 			})
+		}
+		if area == "phones" {
+			phonesArea(c, p, st, paired, manage, dp)
 		} else {
-			nui.CardList(c, func() {
-				for _, d := range paired {
-					pairedRow(c.Key(d.ID), p, st, d, manage, dp)
+			ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
+				nui.SectLabel(c, nui.T("Machines")).Grow(1)
+				if manageNodes && !p.Phone {
+					addNodeButtons(c, p, st)
 				}
 			})
-		}
-
-		if pf, ok := p.App.Backend().(nui.PortForwards); ok && !p.Phone {
-			forwardsSection(c, p, w, pf)
-		}
-
-		if hl, ok := p.App.Backend().(nui.HubLinks); ok && inShell {
-			hubsSection(c, p, st, hl)
+			g := nui.CardGrid(c, 290, 0, 12).Margin(0, 0, 22, 0)
+			if p.Phone {
+				g.Columns(1)
+			}
+			g.Children(func() {
+				if joined {
+					thisComputerCard(c.Key("this-computer"), p, st, w, tn, ns)
+				}
+				for _, d := range nodes {
+					if joined && ns.Name != "" && strings.TrimPrefix(d.ID, "node:") == ns.Name {
+						continue // this computer, shown first
+					}
+					nodeCard(c.Key(d.ID), p, st, w, d, manageNodes)
+				}
+			})
+			if p.Phone && len(paired) > 0 {
+				// The phone: who else follows the Hub, read-only.
+				nui.SectLabel(c, nui.T("Paired devices")).Margin(4, 0, 8, 0)
+				nui.CardList(c, func() {
+					for _, d := range paired {
+						pairedRow(c.Key(d.ID), p, st, d, false, dp)
+					}
+				})
+			}
+			if pf, ok := p.App.Backend().(nui.PortForwards); ok && !p.Phone {
+				forwardsSection(c, p, w, pf)
+			}
+			if hl, ok := p.App.Backend().(nui.HubLinks); ok && inShell {
+				hubsSection(c, p, st, hl)
+			}
 		}
 
 		switch ui.AlertDialog(c, &st.ask.open, st.ask.title, st.ask.msg, nui.T("Cancel"), st.ask.confirm) {
@@ -238,6 +209,91 @@ func view(c *ui.Context, p *nui.Page) {
 		makeHubDialog(c, p, st)
 		renameDialog(c, p, st)
 	})
+}
+
+// devicesArea is the area shown: as asked (?area=), else Phones while no
+// phone was ever paired and this app may pair one, else Machines.
+func devicesArea(p *nui.Page, w *client.Workspace) string {
+	switch q := p.Query("area"); q {
+	case "machines", "phones":
+		return q
+	}
+	if ok, _ := p.App.CanPairPhone(); ok && !nui.EverPairedPhone(w) {
+		return "phones"
+	}
+	return "machines"
+}
+
+// phonesArea is Devices › Phones: Pair a phone beside the paired phones,
+// and the other paired clients under their own heading.
+func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, manage bool, dp nui.DevicePairing) {
+	var phones, others []client.Device
+	for _, d := range paired {
+		switch {
+		case d.Kind == "phone":
+			phones = append(phones, d)
+		case nodeNamed(p.Workspace(), d.Name) != nil:
+			// It runs agents too: it is under Machines, once.
+		default:
+			others = append(others, d)
+		}
+	}
+	ui.Row(c).Wrap().Gap(20).AlignItems(ui.Start).Margin(0, 0, 22, 0).Children(func() {
+		ui.Column(c).Grow(1).Basis(480).MinWidth(0).Children(func() { p.App.PairBlock(c) })
+		if len(paired) == 0 {
+			return
+		}
+		ui.Column(c).Grow(1).Basis(380).MinWidth(0).Gap(8).Children(func() {
+			list := func(title string, ds []client.Device) {
+				if len(ds) == 0 {
+					return
+				}
+				nui.SectLabel(c, title).Margin(4, 0, 0, 0)
+				nui.CardList(c, func() {
+					for _, d := range ds {
+						pairedRow(c.Key(d.ID), p, st, d, manage, dp)
+					}
+				})
+			}
+			list(nui.T("Paired phones"), phones)
+			list(nui.T("Other clients"), others)
+			p.App.HidePairButton(c)
+		})
+	})
+}
+
+// nodeNamed is the machine of the Hub (not a paired device) named name,
+// if any: a computer that both runs agents and follows along is one.
+func nodeNamed(w *client.Workspace, name string) *client.Device {
+	if w == nil {
+		return nil
+	}
+	for i, d := range w.Devices {
+		if d.Perm == "" && d.Kind != "phone" && sameName(d, name) {
+			return &w.Devices[i]
+		}
+	}
+	return nil
+}
+
+// sameName: machine d (by its node name or the name shown) is name.
+func sameName(d client.Device, name string) bool {
+	n := nui.MachineName(name)
+	return strings.EqualFold(nui.MachineName(strings.TrimPrefix(d.ID, "node:")), n) || strings.EqualFold(nui.MachineName(d.Name), n)
+}
+
+// clientPerm is the permission a machine of the Hub has as a paired
+// client too, "" for none.
+func clientPerm(w *client.Workspace, node client.Device) string {
+	if w == nil || node.Kind == "hub" {
+		return ""
+	}
+	for _, d := range w.Devices {
+		if d.Perm != "" && !d.Revoked && d.Kind != "phone" && sameName(node, d.Name) {
+			return d.Perm
+		}
+	}
+	return ""
 }
 
 // can is lib.ts's can: what this device may do on the Hub.
@@ -297,7 +353,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			}
 			// A computer reached over SSH can become the Hub; the Hub
 			// itself has nothing to become.
-			if d.Kind == "ssh" && d.Address != "" && canMakeHub(p) && m.Item(nui.T("Make this the Hub…")).Chosen() {
+			if d.Kind == "ssh" && d.Address != "" && canMakeHub(p) && m.Item(nui.T("Set as Hub…")).Chosen() {
 				openMakeHub(st, d.Address)
 			}
 		}, nui.ContextLook(c))
@@ -312,12 +368,10 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				// As high as a chip, so that cards with one or none align.
 				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
-					ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-					if d.Kind == "hub" {
-						nui.Chip(c, "", nui.T("Hub"))
-					}
-					if d.This && w.Source != "hub" { // another computer's Hub is not this one
-						nui.Chip(c, "", nui.T("This machine"))
+					ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+					nui.MachineTags(c, w, d)
+					if cp := clientPerm(w, d); cp != "" {
+						nui.Chip(c, "", tr(permName, cp)).Tooltip(nui.T("It also follows the Hub as a paired client"))
 					}
 					if d.Outdated {
 						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Older than the Hub. Reconnect to update it."))
@@ -328,10 +382,10 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 					line = tr(kindName, d.Kind)
 				}
 				if d.OS != "" {
-					line = strings.TrimPrefix(line+" · "+d.OS, " · ")
+					line = strings.TrimPrefix(line+" · "+nui.PlatformName(strings.Split(d.OS, "/")[0]), " · ")
 				}
 				if d.Address != "" {
-					line = strings.TrimPrefix(line+" · "+d.Address, " · ")
+					line = strings.TrimPrefix(line+" · "+nui.MachineName(d.Address), " · ")
 				}
 				nui.Faint(c, line).SingleLine()
 			})
@@ -444,57 +498,17 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 	})
 }
 
-// offerCard shows a pairing code to scan.
-func offerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, viaHub bool) {
-	k := nui.Tok(c)
-	off := st.offer
-	nui.Card(c).Padding(14, 16).Margin(0, 0, 12, 0).Children(func() {
-		ui.Row(c).Gap(20).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).Size(168, 168).Padding(6).Radius(8).Background(ui.RGB(255, 255, 255)).Border(1, k.Hairline).Shrink(0).Children(func() {
-				if st.qr != nil {
-					ui.Image(c, st.qr).Fill().Label(nui.T("Pairing code"))
-				}
-			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Text(c, nui.T("Scan with the Paddock app")).FontSize(nui.FSH2).Bold().TextColor(k.Text)
-				ui.Text(c, nui.T("In the app, open Me › Pair with a Hub and scan. Works once, until {0}, with {1} permission.",
-					off.Expires.Local().Format("15:04"), tr(permName, off.Perm))).FontSize(nui.FSSm).TextColor(k.Text2)
-				if viaHub {
-					// The code is the Hub's: the phone joins its network.
-					ui.Text(c, nui.T("The phone pairs with the Hub, {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text)
-				}
-				relay := nui.T("The relay is off, so the phone must be on the same or a private network.")
-				switch {
-				case off.Relay != "":
-					relay = nui.T("Away from this network, the phone connects through the encrypted relay.")
-				case viaHub:
-					relay = nui.T("The Hub's relay is off, so the phone must be on the same or a private network.")
-				}
-				ui.Text(c, relay).FontSize(nui.FSSm).TextColor(k.Text2)
-				ui.Text(c, nui.T("On another machine, paste the link in Devices › Hubs this device can reach.")).FontSize(nui.FSSm).TextColor(k.Text)
-				if !viaHub { // else the Hub completes it
-					nui.Faint(c, nui.T("Keep Paddock open until the device has paired."))
-				}
-				ui.Row(c).Gap(6).Children(func() {
-					if nui.Btn(c, nui.T("Copy link"), "link", nui.BtnDefault, nui.BtnSm).Clicked() {
-						c.WriteClipboard(off.URL)
-						p.App.Toast(nui.T("Copied"))
-					}
-					if nui.Btn(c, nui.T("Done"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-						st.offer, st.qr = nil, nil
-					}
-				})
-			})
-		})
-	})
-}
-
 // pairedRow is a paired phone or computer.
 func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bool, dp nui.DevicePairing) {
 	k := nui.Tok(c)
+	w := p.Workspace()
+	this := nui.IsThisDevice(w, d)
 	row := ui.Row(c).MinHeight(48).Padding(0, 12).Gap(10)
 	if d.Revoked {
 		row.Opacity(.55)
+	}
+	if d.PairedFrom != "" {
+		row.Tooltip(nui.T("Paired from {0}", d.PairedFrom))
 	}
 	row.Children(func() {
 		icon := "cpu"
@@ -503,62 +517,57 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 		}
 		nui.Icon(c, icon, 16).TextColor(k.Text2)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			// Its name and tags; then, quiet, its system and whether it is
+			// online.
 			ui.Row(c).Gap(8).Children(func() {
-				ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
-				if d.This {
-					nui.Chip(c, "", nui.T("This machine"))
-				}
-				switch {
-				case d.Revoked:
-					nui.Chip(c, "", nui.T("Revoked"))
-				case d.Online:
-					nui.Status(c, client.StatusRunning, nui.T("Online"))
-				default:
-					nui.Status(c, client.StatusDone, nui.T("Offline"))
+				ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
+				if this {
+					nui.ThisMachineTag(c)
 				}
 			})
-			line := d.OS
-			if d.Route != "" {
-				line += " · " + nui.T("last via {0}", tr(routeName, d.Route))
-			}
-			if !d.LastSeen.IsZero() {
-				line += " · " + nui.T("seen {0}", nui.AgoText(d.LastSeen))
-			}
-			if d.PairedFrom != "" {
-				line += " · " + nui.T("Paired from {0}", d.PairedFrom)
-			}
-			nui.Faint(c, strings.TrimPrefix(line, " · ")).SingleLine()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				col := k.Text3
+				if nui.DeviceOnline(w, d) && !d.Revoked {
+					col = k.Green
+				}
+				nui.Dot(c, col, 6)
+				nui.Faint(c, nui.DeviceLine(w, d)).SingleLine()
+			})
 		})
-		// This computer's own record, on the Hub it joined: it cannot change
-		// or revoke itself there (it forgets the Hub instead).
-		if manage && !d.Revoked && !d.This {
-			perm := d.Perm
-			var opts []nui.Option
-			for _, v := range []string{"view", "approve", "full"} {
-				opts = append(opts, nui.Option{Value: v, Label: tr(permName, v)})
+		// This machine's own record, on the Hub it joined: it cannot
+		// change or revoke itself there (it forgets the Hub instead).
+		if !manage || d.Revoked || this {
+			ui.Text(c, tr(permName, d.Perm)).FontSize(nui.FSSm).TextColor(k.Text2).Shrink(0)
+			return
+		}
+		perm := d.Perm
+		var opts []nui.Option
+		for _, v := range []string{"view", "approve", "full"} {
+			opts = append(opts, nui.Option{Value: v, Label: tr(permName, v)})
+		}
+		if nui.Dropdown(c, &perm, opts, nui.DropdownOpts{Small: true}).Changed() {
+			id := d.ID
+			set := func() {
+				go func() {
+					err := dp.SetDevicePerm(id, perm)
+					p.App.Update(func() {
+						if err != nil {
+							p.App.Toast(nui.ErrText(err))
+						}
+						p.App.Refresh()
+					})
+				}()
 			}
-			if nui.Dropdown(c, &perm, opts, nui.DropdownOpts{Small: true}).Changed() {
-				id := d.ID
-				set := func() {
-					go func() {
-						err := dp.SetDevicePerm(id, perm)
-						p.App.Update(func() {
-							if err != nil {
-								p.App.Toast(nui.ErrText(err))
-							}
-							p.App.Refresh()
-						})
-					}()
-				}
-				if d.Perm == "full" {
-					// Not silently: it may be the device that manages the
-					// others from afar.
-					st.confirm(nui.T("Lower permission"), nui.T("Lower {0} to {1}? It can no longer start teams or manage devices.", d.Name, tr(permName, perm)), nui.T("Lower"), set)
-				} else {
-					set()
-				}
+			if d.Perm == "full" {
+				// Not silently: it may be the device that manages the
+				// others from afar.
+				st.confirm(nui.T("Lower permission"), nui.T("Lower {0} to {1}? It can no longer start teams or manage devices.", d.Name, tr(permName, perm)), nui.T("Lower"), set)
+			} else {
+				set()
 			}
-			if nui.Btn(c, nui.T("Revoke"), "", nui.BtnDanger, nui.BtnSm).Clicked() {
+		}
+		nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
+			if m.Item(nui.T("Revoke…")).Chosen() {
 				id := d.ID
 				st.confirm(nui.T("Revoke"), nui.T("Revoke {0}? It is disconnected at once and cannot reconnect.", d.Name), nui.T("Revoke"), func() {
 					go func() {
@@ -572,9 +581,7 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 					}()
 				})
 			}
-		} else {
-			nui.Chip(c, "", tr(permName, d.Perm))
-		}
+		}, nui.MenuLook(c))
 	})
 }
 
@@ -976,7 +983,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 				}
 			default:
 				ok := strings.TrimSpace(a.host) != "" && !a.busy
-				if canMakeHub(p) && nui.Btn(c, nui.T("Make this the Hub…"), "", nui.BtnGhost, nui.BtnMd).Disabled(!ok).Clicked() && ok {
+				if canMakeHub(p) && nui.Btn(c, nui.T("Set as Hub…"), "", nui.BtnGhost, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 					host := strings.TrimSpace(a.host)
 					if a.picked != nil && host == sshTarget(*a.picked) {
 						host = a.picked.Alias

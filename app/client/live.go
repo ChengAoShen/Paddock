@@ -236,6 +236,10 @@ func mapStatus(s string) Status {
 func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	w := &Workspace{Source: l.kind, Updated: time.Now().UTC(),
 		Hub: HubInfo{Name: l.machine(), Address: l.agentd.Base, Link: "local", Perm: "full"}}
+	w.Here = l.machine()
+	if l.kind == "hub" {
+		w.Here = hostname()
+	}
 	if l.link != nil {
 		route, perm := l.link()
 		w.Hub.Link, w.Hub.Perm = nonEmpty(route, "offline"), nonEmpty(perm, "view")
@@ -325,7 +329,8 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if nerr == nil {
 		for _, n := range nodes {
 			if n.Kind == "hub" && n.Info != nil {
-				for _, a := range n.Info.Agents {
+				ins, _ := dedupPrograms(n.Info.Agents)
+				for _, a := range ins {
 					versions[a.ID] = a.Version
 				}
 			}
@@ -418,7 +423,12 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if nerr == nil && len(nodes) > 0 {
 		w.Devices = nodeDevices(nodes)
 		for i := range w.Devices {
-			w.Devices[i].This = w.Devices[i].This && l.kind != "hub"
+			if l.kind == "hub" {
+				// Another machine's Hub: this machine is among its nodes
+				// when it runs agents for it, by the name it joined as.
+				d := w.Devices[i]
+				w.Devices[i].This = d.Kind != "hub" && strings.EqualFold(strings.TrimSuffix(strings.TrimPrefix(d.ID, "node:"), ".local"), w.Here)
+			}
 		}
 	} else {
 		w.Devices = []Device{{ID: "this", Name: l.machine(), Kind: "hub", OS: runtime.GOOS, Online: w.Hub.Agentd,

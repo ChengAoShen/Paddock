@@ -162,17 +162,28 @@ func Builtins() []Agent {
 	})
 }
 
+// RegistryID is the id this registry gives a program that agentcfg's
+// catalog knows under another one: Antigravity CLI is "agy" there and
+// "antigravity" here. Everything that lines the two up (detection, the
+// machines' lists) goes through it, so a program is never listed twice.
+func RegistryID(cfgID string) string {
+	if cfgID == "agy" {
+		return "antigravity"
+	}
+	return cfgID
+}
+
 // withCatalog adds the catalog's other ACP agents (Kimi Code, Copilot CLI,
 // Droid, DeepSeek Harness, Codewhale, MiniMax Code, Goose…), started with
 // their own ACP command; they reach the gateway through their wiring
 // (agentcfg), not through GatewayEnv.
 func withCatalog(list []Agent) []Agent {
-	have := map[string]bool{"agy": true} // agentcfg's agy is "antigravity" here
+	have := map[string]bool{}
 	for _, a := range list {
 		have[a.ID] = true
 	}
 	for _, c := range agentcfg.Agents {
-		if have[c.ID] || len(c.ACP) == 0 {
+		if have[RegistryID(c.ID)] || len(c.ACP) == 0 {
 			continue
 		}
 		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon, Command: c.ACP[0], Args: append([]string(nil), c.ACP[1:]...)}

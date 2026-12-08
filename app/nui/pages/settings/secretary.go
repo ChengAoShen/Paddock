@@ -33,10 +33,7 @@ func secretary(c *ui.Context, p *nui.Page) {
 			return err
 		}, nil)
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		nui.SecretaryAvatar(c, 22)
-		nui.GroupHead(c, nui.T("Secretary Bot"))
-	})
+	nui.GroupHead(c, nui.T("Secretary Bot"))
 	nui.CardList(c, func() {
 		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
 			on := cur.Enabled

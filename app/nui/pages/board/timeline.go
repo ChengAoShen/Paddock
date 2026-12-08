@@ -10,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/board/graph"
 )
 
 // The board's timeline view (pages/board_timeline.tsx): a fixed column of
@@ -61,7 +62,7 @@ type tlRowT struct {
 
 func depth(a client.Agent) int {
 	switch a.Role {
-	case client.RoleLead:
+	case client.RoleLead, client.RoleAdvisor: // the advisor beside its lead, not under it
 		return 0
 	case client.RoleSubagent:
 		return 2
@@ -110,6 +111,9 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			}
 			if depth(a) != depth(b) {
 				return depth(a) < depth(b)
+			}
+			if aa, ba := a.Role == client.RoleAdvisor, b.Role == client.RoleAdvisor; aa != ba {
+				return ba // the lead first, its advisor after it
 			}
 			return at[a.ID] < at[b.ID]
 		})
@@ -443,7 +447,7 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 		})
 		d := depth(a)
 		h := ui.ButtonBase(c).Width(tlHead).Height(tlRow).Shrink(0).Gap(8).Padding(0, 12, 0, float32(16+16*d)).Justify(ui.Start).
-			Sticky().Left(0).ZIndex(3).Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(nui.RoleName(a)).Tooltip(nui.RoleName(a))
+			Sticky().Left(0).ZIndex(3).Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(graph.CardName(a)).Tooltip(graph.CardName(a))
 		if h.Hovered() {
 			h.Background(over(k.Hover, headBG))
 		}
@@ -455,7 +459,7 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 			if a.Offline {
 				m.Opacity(.6)
 			}
-			t := ui.Text(c, nui.ClipName(nui.RoleName(a))).SingleLine().Grow(1).MinWidth(0)
+			t := ui.Text(c, nui.ClipName(graph.CardName(a))).SingleLine().Grow(1).MinWidth(0)
 			switch d {
 			case 0:
 				t.FontSize(nui.FS).FontWeight(600).TextColor(k.Text)

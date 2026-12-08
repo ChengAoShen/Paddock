@@ -13,11 +13,13 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
+	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/plugins/push"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
 	"paddock/app/shellicons"
+	"paddock/internal/pairing"
 )
 
 type phoneShell struct {
@@ -30,6 +32,7 @@ type phoneShell struct {
 	cam     *camera.Camera
 	scanned string
 	scanErr string
+	scanFix bool // the camera is turned off: Settings can turn it on
 }
 
 var phone *phoneShell
@@ -217,6 +220,29 @@ func (s *Shell) ScanPairingCode() error {
 	return nil
 }
 
+// paired is what a phone does once a scan or a pasted link paired: it
+// says so and lands on the Board, which is now the Hub's.
+func (p *phoneShell) paired(hub string) {
+	a := nuiApp
+	if a == nil {
+		return
+	}
+	a.Update(func() {
+		a.Toast(nui.T("Paired with {0}", hub))
+		if p.tabs != nil {
+			p.tabs.Select(0)
+		}
+	})
+}
+
+// pasteLink leads to the field where a pairing link is pasted: Me.
+func (p *phoneShell) pasteLink() {
+	nui.RequestPairPaste()
+	if p.tabs != nil {
+		p.tabs.Select(len(phoneTabs) - 1)
+	}
+}
+
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
@@ -226,6 +252,12 @@ func (p *phoneShell) openScanner() {
 	view := func(c *ui.Context) {
 		t := c.Theme()
 		ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
+			if p.cam == nil && p.scanErr == "" {
+				if st, err := permissionflow.Check(permissionflow.Camera); err == nil && st == permissionflow.Denied {
+					p.scanErr = tr("Camera is off for Paddock. Turn it on in Settings to scan.", "Paddock 没有相机权限。请在设置里打开后再扫码。")
+					p.scanFix = true
+				}
+			}
 			if p.cam == nil && p.scanErr == "" {
 				cam, err := camera.New(win, camera.Options{OnCode: func(code camera.Code) {
 					win.Update(func() {
@@ -238,10 +270,17 @@ func (p *phoneShell) openScanner() {
 						go func() {
 							ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 							defer cancel()
-							if _, err := link.pair(ctx, code.Text, true); err != nil {
+							h, err := link.pair(ctx, code.Text, true)
+							if err != nil {
 								if a := nuiApp; a != nil {
-									a.Update(func() { a.Toast(err.Error()) })
+									hub := ""
+									if off, perr := pairing.ParseOffer(code.Text); perr == nil {
+										hub = off.HubName
+									}
+									a.Update(func() { a.Toast(nui.PairErrText(err, hub)) })
 								}
+							} else {
+								p.paired(h.Name)
 							}
 							p.mu.Lock()
 							p.scanned = ""
@@ -250,7 +289,8 @@ func (p *phoneShell) openScanner() {
 					})
 				}})
 				if err != nil {
-					p.scanErr = err.Error()
+					log.Printf("camera: %v", err)
+					p.scanErr = tr("The camera did not start. Paste the pairing link instead.", "相机没有启动。请改为粘贴配对链接。")
 				} else {
 					p.cam = cam
 				}
@@ -270,6 +310,15 @@ func (p *phoneShell) openScanner() {
 					msg = p.scanErr
 				}
 				ui.Text(c, msg).FontSize(13).TextColor(ui.RGBA(255, 255, 255, 0.7))
+				if p.scanErr != "" {
+					if p.scanFix && ui.Button(c, tr("Open Settings", "打开设置")).Clicked() {
+						go func() { _ = permissionflow.OpenSettings(permissionflow.Camera) }()
+					}
+					if ui.Button(c, tr("Paste a link instead", "改为粘贴链接")).Clicked() {
+						win.Close()
+						p.pasteLink()
+					}
+				}
 				if ui.Button(c, "Cancel").Clicked() {
 					win.Close()
 				}
@@ -283,7 +332,7 @@ func (p *phoneShell) openScanner() {
 			p.cam.Destroy()
 			p.cam = nil
 		}
-		p.scanErr = ""
+		p.scanErr, p.scanFix = "", false
 	})
 	parent := p.wins[len(p.wins)-1]
 	parent.Push(win)

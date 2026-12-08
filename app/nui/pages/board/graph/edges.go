@@ -139,6 +139,9 @@ func (g *gview) edges(cu Culled) {
 				switch e.kind {
 				case "sub":
 					col = k.Dash
+				case "advise": // the advisor beside its lead: quiet, dashed
+					col = k.Dash
+					path.Dash(0, 3*px, 4*px)
 				case "msg":
 					col = k.Orange.Alpha(.55)
 					path.Dash(0, 4*px, 5*px)

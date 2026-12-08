@@ -12,7 +12,7 @@ import (
 // among the computers; a switch runs agents here too, for that Hub.
 // Turning it off takes this computer out of the Hub's computers, whose
 // conversations here stop: they are named first. Its menu makes this
-// computer the Hub again (Settings › Data › Source › This computer).
+// computer the Hub: Set as Hub, here or in Settings › Data › Source.
 
 // nodeSwitch is the switch's work under way.
 type nodeSwitch struct {
@@ -40,13 +40,13 @@ func liveHere(w *client.Workspace, name string) int {
 }
 
 // useThisAsHub asks, then leaves the other network (its agents here stop
-// first) and makes this computer the Hub again.
+// first) and makes this computer the Hub.
 func useThisAsHub(p *nui.Page, st *state, w *client.Workspace, tn nui.ThisNode, ns nui.NodeState) {
 	msg := nui.T("This machine leaves {0}'s network. Conversations and subscriptions on {0} stay there.", w.Hub.Name)
 	if n := liveHere(w, ns.Name); ns.On && n > 0 {
 		msg = nui.T("{0} conversations running here will stop.", n) + " " + msg
 	}
-	st.confirm(nui.T("Make this machine the Hub again?"), msg, nui.T("Use this machine"), func() {
+	st.confirm(nui.T("Set this machine as the Hub?"), msg, nui.T("Use this machine"), func() {
 		work := func() {
 			var err error
 			if ns.On {
@@ -67,6 +67,26 @@ func useThisAsHub(p *nui.Page, st *state, w *client.Workspace, tn nui.ThisNode, 
 		}
 		go work()
 	})
+}
+
+// linkUp: this machine reaches the Hub it joined.
+func linkUp(w *client.Workspace) bool { return w.Hub.Online && w.Hub.Link != "offline" }
+
+// joinedStatus is this machine's dot and word: lit while it reaches the
+// Hub, as a machine online is; grey when it does not; as a node's while
+// it runs agents for the Hub.
+func joinedStatus(w *client.Workspace, ns nui.NodeState) (client.Status, string) {
+	switch {
+	case !ns.On && !linkUp(w):
+		return client.StatusDone, nui.T("Not connected")
+	case !ns.On:
+		return client.StatusRunning, nui.T("Connected")
+	case ns.Status == "online":
+		return client.StatusRunning, nui.T("Online")
+	case ns.Status == "error":
+		return client.StatusError, nui.T("Offline")
+	}
+	return client.StatusWaiting, nui.T("Connecting")
 }
 
 // thisComputerCard is this computer, joined to another computer's Hub.
@@ -90,9 +110,14 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 		}
 		go run()
 	}
+	// Settings › Data › Source's Set as Hub comes here to ask.
+	if p.Query("sethub") != "" {
+		p.Replace("/devices")
+		useThisAsHub(p, st, w, tn, ns)
+	}
 	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
 	card.PopoverMenu(func(m *ui.Menu) {
-		if m.Item(nui.T("Make this machine the Hub again")).Chosen() {
+		if m.Item(nui.T("Set as Hub")).Chosen() {
 			useThisAsHub(p, st, w, tn, ns)
 		}
 	}, nui.ContextLook(c))
@@ -100,25 +125,26 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 		ui.Row(c).Gap(10).Children(func() {
 			nui.Icon(c, "device", 18).TextColor(k.Text2)
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				// Its name, as the Hub knows it once it runs agents there,
+				// then the tag; the tag alone when the name is unknown.
+				name := w.Here
+				if ns.On && ns.Name != "" {
+					name = ns.Name
+				}
 				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
-					ui.Text(c, nui.T("This machine")).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+					if name != "" {
+						ui.Text(c, nui.MachineName(name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+					}
+					nui.ThisMachineTag(c)
 				})
-				line := nui.T("This machine · connected only")
+				line := nui.T("Connected only")
 				if ns.On {
-					line = nui.T("This machine · runs agents for {0}", w.Hub.Name)
+					line = nui.T("Runs agents for {0}", w.Hub.Name)
 				}
 				nui.Faint(c, line).SingleLine()
 			})
-			switch {
-			case !ns.On:
-				nui.Status(c, client.StatusDone, nui.T("Connected"))
-			case ns.Status == "online":
-				nui.Status(c, client.StatusRunning, nui.T("Online"))
-			case ns.Status == "error":
-				nui.Status(c, client.StatusError, nui.T("Offline"))
-			default:
-				nui.Status(c, client.StatusWaiting, nui.T("Connecting"))
-			}
+			s, label := joinedStatus(w, ns)
+			nui.Status(c, s, label)
 		})
 		// Running agents for the Hub needs full permission there; once on,
 		// it can be turned off whatever the permission is now.
@@ -166,7 +192,7 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 				}
 			})
 		}
-		if nui.Btn(c, nui.T("Make this machine the Hub again"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+		if nui.Btn(c, nui.T("Set as Hub"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
 			useThisAsHub(p, st, w, tn, ns)
 		}
 	})

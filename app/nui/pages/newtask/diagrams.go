@@ -226,6 +226,13 @@ func MiniTree(c *ui.Context, kind string, colors []ui.Color) ui.Element {
 			m.line((&ui.Path{}).MoveTo(a, b).CubeTo(a, c2, c1, c2, c1, b), true)
 		case kPipeline:
 			m.chain(4, 28, false, true, false)
+		case kAdvised:
+			// The executor, and beside it the advisor watching its work.
+			m.seg(48, 28, 82, 28, true)
+			m.circle(40, 28, 6.5, cRoot, nil)
+			cx, cy := m.at(92, 28)
+			p.StrokePath((&ui.Path{}).Circle(cx, cy, 9), 1.5, k.AccentLine)
+			m.circle(92, 28, 5, cAlt, nil)
 		case kSchedule:
 			m.seg(6, 50, 126, 50, true)
 			for i, x := range []float32{22, 66, 110} {
@@ -468,6 +475,10 @@ func preview(c *ui.Context, w *client.Workspace, f *form, kind, team string) {
 		return nui.T(until)
 	}
 	switch kind {
+	case kAdvised:
+		fillAdvisor(w, f)
+		adv := client.Member{Program: f.adv.spec.Program}
+		chainPreview(c, w, []chainNode{{at(0), nui.T("Executor"), false}, {&adv, nui.T("Advisor"), false}}, "", "")
 	case kLoop:
 		var nodes []chainNode
 		for r := 1; r <= 3; r++ {

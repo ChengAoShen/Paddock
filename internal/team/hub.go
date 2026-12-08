@@ -115,6 +115,10 @@ type Hub struct {
 	reaped chan struct{}
 	// sec is the secretary's live state (secretary.go).
 	sec *secretary
+	// adv serializes the consultations of each team's advisor (team id →
+	// *sync.Mutex) and advRec its records (advisor.go).
+	adv    sync.Map
+	advRec sync.Mutex
 }
 
 // Attach opens the store, installs the Hub on m and imports any agentd
@@ -298,8 +302,11 @@ func (h *Hub) run() {
 // MCPServers gives every session the `paddock` MCP server, but side
 // threads.
 func (h *Hub) MCPServers(meta agentd.Meta) []acp.McpServer {
-	if meta.SideOf != "" {
-		return nil // a side thread is not of the team, and only reads (side.go)
+	if meta.SideOf != "" || meta.Role == agentd.RoleAdvisor {
+		// A side thread is not of the team, and only reads (side.go); an
+		// advisor only reads and advises, and is given what it needs with
+		// each consultation (advisor.go).
+		return nil
 	}
 	url, err := h.baseURL()
 	if err != nil {

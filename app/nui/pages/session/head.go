@@ -100,7 +100,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if w != nil && width >= 600 {
 			headBranches(c, p, d, w)
 		}
-		sec := isSecretary(a) // secretary.go: none of a worktree's tools
+		sec := bare(a) // secretary.go, advisor.go: none of a worktree's tools
 		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && width >= 600 && !sec {
 			view := "conversation"
 			if a.View == client.ViewTerminal {
@@ -138,8 +138,10 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if !sec {
 			sideButton(c, p, st, width) // side.go
 		}
-		if full && sec {
+		if full && isSecretary(a) {
 			secretaryMenu(c, p, st, d, w)
+		} else if full && isAdvisor(a) {
+			advisorMenu(c, p, st, d)
 		} else if full {
 			opsMenu(c, p, st, d, w)
 		}
@@ -162,10 +164,8 @@ func labelIf(show bool, s string) string {
 func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, width float32) {
 	k := nui.Tok(c)
 	a := d.Agent
-	machine := nui.T("This machine")
-	if w != nil && a.Device != "" && a.Device != w.Hub.Name {
-		machine = a.Device
-	}
+	// The machine by its name; "This machine" beside it, in the tooltip.
+	machine, here := nui.AgentMachine(w, a.Device)
 	parts := []string{a.ProgramName, machine}
 	if width < 520 { // a phone: the program's name whole, the rest in the tooltip
 		parts = parts[:1]
@@ -200,7 +200,11 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 		parts = fitParts(parts, budget, textW)
 		whole = textW(parts[0]) <= budget
 	}
-	tip := machine + " · " + usageTip(a) + poolTip(d.PoolUse)
+	where := machine
+	if here {
+		where += " · " + nui.T("This machine")
+	}
+	tip := where + " · " + usageTip(a) + poolTip(d.PoolUse)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		if !fit || whole {
 			info := ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)
@@ -544,8 +548,14 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 
 		lead := d.Task.Lead
 		merge := lead != "" && lead != a.ID
-		if merge || full && (canReview(d) || canGoal(d)) {
+		askAdv := canAskAdvisor(p, d, w)
+		if merge || askAdv || full && (canReview(d) || canGoal(d)) {
 			nui.MenuGroup(m, "team", nui.T("Team"), false)
+		}
+		if askAdv {
+			if item(nui.T("Ask the advisor…"), "bubble", nui.T("Its answer shows in this conversation")).Chosen() {
+				openAskAdvisor(st)
+			}
 		}
 		if merge {
 			if item(nui.T("Merge into lead"), "rejoin", nui.T("The lead compares and merges")).Chosen() {

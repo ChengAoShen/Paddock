@@ -129,6 +129,9 @@ func fromMeta(x *store.Session, meta agentd.Meta) {
 	if meta.Role == agentd.RoleSecretary {
 		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindSecretary, "secretary", "secretary", SecretaryName, store.NameSystem // in no list, of no team (secretary.go)
 	}
+	if meta.Role == agentd.RoleAdvisor {
+		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindAdvisor, "advisor", "advisor", AdvisorName, store.NameSystem // of its team, never a teammate (advisor.go)
+	}
 	x.Agent, x.Dir, x.Repo, x.Worktree, x.Branch = meta.Agent, meta.Dir, meta.Repo, meta.Worktree, meta.Branch
 	if meta.Node != "" {
 		x.Device = meta.Node
@@ -540,7 +543,8 @@ func (h *Hub) stateResult(session, tool string) (int, bool) {
 }
 
 func (h *Hub) diffDeliverable(row store.Session) {
-	if row.Dir == "" || !remote(row) && !worktree.IsRepo(row.Dir) {
+	if row.Dir == "" || row.Kind == store.KindAdvisor || !remote(row) && !worktree.IsRepo(row.Dir) {
+		// An advisor changes nothing: the files of its folder are its lead's.
 		return
 	}
 	// Through agentd: a session on another machine is diffed there.
@@ -562,6 +566,20 @@ func (h *Hub) diffDeliverable(row store.Session) {
 	}
 	h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, URL: "diff://" + row.ID, Title: title, Kind: "diff"},
 		store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: "auto"})
+}
+
+// taskLine is a task from its first line that says something: Paddock's
+// own markers ("[Paddock workflow … · event 1]") are skipped.
+func taskLine(task string) string {
+	t := strings.TrimSpace(task)
+	for strings.HasPrefix(t, "[Paddock") {
+		_, rest, ok := strings.Cut(t, "\n")
+		if !ok || strings.TrimSpace(rest) == "" {
+			return t
+		}
+		t = strings.TrimSpace(rest)
+	}
+	return t
 }
 
 func firstLine(s string, max int) string {

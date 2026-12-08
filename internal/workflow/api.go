@@ -331,6 +331,7 @@ type BoardItem struct {
 	Schedule  string     `json:"schedule,omitempty"`
 	Trigger   string     `json:"trigger,omitempty"`
 	Approval  string     `json:"approval,omitempty"`
+	Asking    []Ask      `json:"asking,omitempty"` // approval items its agents wait on (Run.Asking)
 }
 
 // StepInfo is a step on the board (per-iteration status).
@@ -362,7 +363,7 @@ func (e *Engine) Board() (Board, error) {
 	b := Board{Runs: []BoardItem{}, Approvals: e.Approvals()}
 	for _, r := range runs {
 		it := BoardItem{Run: r.ID, Team: r.Team, Kind: r.Kind, Badges: r.Badges, Name: r.Name, Status: r.Status, Reason: r.Reason,
-			Iteration: r.Iteration, Limit: r.Limits.MaxIterations, Cost: r.Cost, Schedule: r.Schedule, Trigger: r.Trigger, Approval: r.Approval, Steps: []StepInfo{}}
+			Iteration: r.Iteration, Limit: r.Limits.MaxIterations, Cost: r.Cost, Schedule: r.Schedule, Trigger: r.Trigger, Approval: r.Approval, Asking: r.Asking, Steps: []StepInfo{}}
 		for _, s := range r.Steps {
 			it.Steps = append(it.Steps, StepInfo{N: s.N, Kind: s.Kind, Name: s.Name, Session: s.Session, Status: s.Status, Verdict: s.Verdict})
 		}

@@ -1,0 +1,331 @@
+package nui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// Pairing a phone: Devices › Phones shows the code a phone scans as soon
+// as it opens; the top bar's phone button, the palette and the empty
+// Board go there. The phone's own words name the place as this says it:
+// Devices › Phones.
+
+// PhonesPath is where a phone is paired.
+const PhonesPath = "/devices?area=phones"
+
+// pairState is the pairing code shown, one per App.
+type pairState struct {
+	perm      string // what the next code gives: full, approve or view
+	offer     *PairingOffer
+	qr        ui.ImageSource
+	err       string
+	busy      bool
+	known     map[string]bool // the devices paired when the code was made
+	how       bool            // How to pair is open
+	resetting bool            // a new code comes after Paired with
+}
+
+// PairedPhones counts the phones paired with the Hub.
+func PairedPhones(w *client.Workspace) int {
+	n := 0
+	if w == nil {
+		return 0
+	}
+	for _, d := range w.Devices {
+		if d.Perm != "" && d.Kind == "phone" && !d.Revoked {
+			n++
+		}
+	}
+	return n
+}
+
+// EverPairedPhone: a phone has been paired with the Hub, revoked since or
+// not.
+func EverPairedPhone(w *client.Workspace) bool {
+	if w == nil {
+		return false
+	}
+	for _, d := range w.Devices {
+		if d.Perm != "" && d.Kind == "phone" {
+			return true
+		}
+	}
+	return false
+}
+
+// CanPairPhone: this app may show a pairing code (a computer, a backend
+// that makes them); why, when not, is the one line to say instead (a
+// device short of full permission on the Hub).
+func (a *App) CanPairPhone() (ok bool, why string) {
+	if a.platform.Phone || a.platform.Browser {
+		return false, ""
+	}
+	if _, has := a.b.(DevicePairing); !has {
+		return false, ""
+	}
+	if w := a.Workspace(); w != nil && w.Hub.Perm != "" && w.Hub.Perm != "full" {
+		return false, T("Pairing a phone needs full permission on the Hub, {0}", w.Hub.Name)
+	}
+	return true, ""
+}
+
+// newPairingCode asks the backend for a code giving the chosen permission.
+func (a *App) newPairingCode() {
+	dp, ok := a.b.(DevicePairing)
+	if !ok || a.pair.busy {
+		return
+	}
+	if a.pair.perm == "" {
+		a.pair.perm = "full"
+	}
+	a.pair.busy, a.pair.err = true, ""
+	known := map[string]bool{}
+	if w := a.Workspace(); w != nil {
+		for _, d := range w.Devices {
+			if d.Perm != "" {
+				known[d.ID] = true
+			}
+		}
+	}
+	perm := a.pair.perm
+	run := func() {
+		off, err := dp.CreatePairingOffer(perm)
+		var img ui.ImageSource
+		if err == nil && off != nil && len(off.QR) > 0 {
+			img, _ = ui.DecodeImage(off.QR)
+		}
+		a.Update(func() {
+			a.pair.busy = false
+			if err != nil {
+				a.pair.err = ErrText(err)
+				return
+			}
+			a.pair.offer, a.pair.qr, a.pair.known = off, img, known
+			a.tick(off)
+		})
+	}
+	if a.opts.Sync || SyncReads {
+		run()
+		return
+	}
+	go run()
+}
+
+// PairErrText is a phone's failed pairing in words: one that could not
+// reach the Hub (hub, its name in the code) says what to check.
+func PairErrText(err error, hub string) string {
+	if err == nil {
+		return ""
+	}
+	if hub == "" {
+		hub = T("the Hub")
+	}
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "could not reach the hub") {
+		return T("Could not reach {0}. Is the phone on its network, or is its relay on?", hub)
+	}
+	return ErrText(err)
+}
+
+// OpenPairPhone goes to Devices › Phones (the top bar's button, the
+// palette, the empty Board, onboarding).
+func (a *App) OpenPairPhone() { a.Go(PhonesPath) }
+
+// newlyPaired is the device paired since the code was made, if any.
+func (a *App) newlyPaired(w *client.Workspace) *client.Device {
+	if w == nil || a.pair.known == nil {
+		return nil
+	}
+	for i, d := range w.Devices {
+		if d.Perm != "" && !d.Revoked && !a.pair.known[d.ID] {
+			return &w.Devices[i]
+		}
+	}
+	return nil
+}
+
+// permMeaning says what a pairing's permission lets the phone do.
+var permMeaning = map[string]string{"full": "Can do everything", "approve": "Can answer approvals", "view": "Can only look"}
+
+// countdown is the time a code has left, as m:ss.
+func countdown(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	s := int(d.Seconds())
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// tick redraws each second while off is the code shown and unexpired, so
+// its countdown moves.
+func (a *App) tick(off *PairingOffer) {
+	if a.opts.Sync || SyncReads || off == nil {
+		return
+	}
+	go func() {
+		for time.Now().Before(off.Expires.Add(time.Second)) {
+			time.Sleep(time.Second)
+			gone := make(chan bool, 1)
+			a.Update(func() { gone <- a.pair.offer != off })
+			if <-gone {
+				return
+			}
+		}
+	}()
+}
+
+// PairBlock is Pair a phone, kept minimal: the code, large, with one line,
+// the permission it gives, a copy-link button and its countdown; the
+// steps and where it works behind How to pair. Shown unasked only: why
+// it will not work from away (the relay is off). Once a phone pairs with
+// it, a check and who for a moment, then a new code.
+func (a *App) PairBlock(c *ui.Context) {
+	k := Tok(c)
+	w := a.Workspace()
+	ok, why := a.CanPairPhone()
+	if !ok && why == "" {
+		return
+	}
+	st := &a.pair
+	hubName := ""
+	joined := w != nil && w.Source == "hub"
+	if w != nil {
+		hubName = w.Hub.Name
+	}
+	Card(c).Padding(18, 20).Gap(10).MinWidth(0).Children(func() {
+		if !ok {
+			ui.Text(c, why).FontSize(FSSm).TextColor(k.Text2)
+			return
+		}
+		paired := a.newlyPaired(w)
+		if paired == nil && !st.busy && st.err == "" && (st.offer == nil || time.Now().After(st.offer.Expires)) {
+			a.newPairingCode()
+		}
+		ui.Box(c).Size(240, 240).Padding(8).Radius(8).Background(ui.RGB(255, 255, 255)).Border(1, k.Hairline).Shrink(0).Center().Children(func() {
+			switch {
+			case paired != nil:
+				Icon(c, "check", 48).TextColor(k.Green)
+			case st.qr != nil:
+				ui.Image(c, st.qr).Fill().Label(T("Pairing code"))
+			case st.busy:
+				ui.Spinner(c).Size(16, 16)
+			}
+		})
+		if paired != nil {
+			ui.Text(c, T("Paired with {0}", paired.Name)).FontWeight(600).TextColor(k.GreenFG)
+			if !st.resetting {
+				st.resetting = true
+				reset := func() { st.resetting = false; a.newPairingCode() }
+				if a.opts.Sync || SyncReads {
+					return // tests reset by hand
+				}
+				time.AfterFunc(4*time.Second, func() { a.Update(reset) })
+			}
+			return
+		}
+		line := T("Scan with the Paddock app")
+		if joined {
+			line = T("Scan to pair with {0}", hubName)
+		}
+		ui.Text(c, line).FontSize(FSSm).TextColor(k.Text)
+		if st.err != "" {
+			ErrorText(c, st.err)
+		}
+		if off := st.offer; off != nil && off.Relay == "" {
+			// The one warning: from away it will not work.
+			if joined {
+				ui.Text(c, T("The phone must be on {0}'s network · Turn on the relay on {0} to pair from anywhere", hubName)).FontSize(FSSm).TextColor(k.OrangeFG)
+			} else {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, T("The phone must be on {0}'s network", hubName)).FontSize(FSSm).TextColor(k.OrangeFG)
+					if Btn(c, T("Turn on the relay"), "", BtnGhost, BtnSm).Clicked() {
+						a.Go("/settings")
+					}
+				})
+			}
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			if st.perm == "" {
+				st.perm = "full"
+			}
+			var opts []Option
+			for _, pm := range [][2]string{{"full", "Full"}, {"approve", "Approve"}, {"view", "View only"}} {
+				opts = append(opts, Option{Value: pm[0], Label: T(pm[1]), Hint: T(permMeaning[pm[0]])})
+			}
+			if Dropdown(c, &st.perm, opts, DropdownOpts{Small: true}).Changed() {
+				a.newPairingCode()
+			}
+			if off := st.offer; off != nil && IconBtn(c, "link", T("Copy the link"), 14).Clicked() {
+				c.WriteClipboard(off.URL)
+				a.Toast(T("Copied"))
+			}
+			ui.Spacer(c)
+			if off := st.offer; off != nil {
+				ui.Text(c, countdown(time.Until(off.Expires))).FontSize(FSXs).TextColor(k.Text3).Font(Mono)
+			}
+			if IconBtn(c, "arrow.uturn.backward", T("New code"), 12).Clicked() && !st.busy {
+				a.newPairingCode()
+			}
+		})
+		how := ui.ButtonBase(c).Gap(4).Justify(ui.Start).Label(T("How to pair"))
+		how.Children(func() {
+			chev := "chevron.right"
+			if st.how {
+				chev = "chevron.down"
+			}
+			Icon(c, chev, 11).TextColor(k.Text3)
+			ui.Text(c, T("How to pair")).FontSize(FSXs).TextColor(k.Text3)
+		})
+		if how.Clicked() {
+			st.how = !st.how
+		}
+		if st.how {
+			ui.Column(c).Gap(4).Children(func() {
+				for i, s := range []string{"Install Paddock on your phone", "Open it and tap Scan code", "Point it at this code"} {
+					ui.Text(c.Key(s), fmt.Sprint(i+1)+". "+T(s)).FontSize(FSXs).TextColor(k.Text2)
+				}
+				if off := st.offer; off != nil && off.Relay != "" {
+					ui.Text(c, T("Away from this network, the phone connects through the encrypted relay.")).FontSize(FSXs).TextColor(k.Text3)
+				}
+			})
+		}
+	})
+}
+
+// pairPhoneButton is the top bar's phone button: Devices › Phones from any
+// page. Once a phone is paired and the person hid it (Devices › Phones),
+// it goes.
+func (a *App) pairPhoneButton(c *ui.Context, k *Tokens, w *client.Workspace) {
+	if ok, _ := a.CanPairPhone(); !ok {
+		return
+	}
+	if a.settings.PairButtonOff && PairedPhones(w) > 0 {
+		return
+	}
+	b := Frost(c, ui.ButtonBase(c).Size(34, 30).Radius(15).Center().Shrink(0)).Label(T("Pair your phone")).Tooltip(T("Pair your phone"))
+	b.TextColor(k.Text)
+	if b.Hovered() {
+		b.Background(k.SegOn)
+	}
+	b.Children(func() { Icon(c, "qrcode", 16) })
+	if b.Clicked() {
+		a.OpenPairPhone()
+	}
+}
+
+// HidePairButton is the line under the paired phones that takes the top
+// bar's button away, once one is paired.
+func (a *App) HidePairButton(c *ui.Context) {
+	if a.settings.PairButtonOff || PairedPhones(a.Workspace()) == 0 {
+		return
+	}
+	if Btn(c, T("Hide the phone button in the top bar"), "", BtnGhost, BtnSm).Clicked() {
+		a.SaveSettings(func(s *Settings) { s.PairButtonOff = true })
+	}
+}

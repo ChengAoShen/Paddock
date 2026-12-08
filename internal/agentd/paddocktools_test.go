@@ -113,6 +113,42 @@ func TestPaddockToolsGoAhead(t *testing.T) {
 			t.Errorf("%s: taken for Paddock's tool", shape)
 		}
 	}
+	// request_mode for the mode the session is already in goes ahead (the
+	// call answers "already in this mode"); for another mode, or while a
+	// grant is in force, it asks.
+	withMode := func(shape, mode string) *Approval {
+		a := paddockCall(shape, "request_mode")
+		if shape == "claude" {
+			a.ToolCall.RawInput = json.RawMessage(`{"mode":"` + mode + `","reason":"r"}`)
+		} else {
+			a.ToolCall.RawInput = json.RawMessage(`{"server":"paddock","tool":"request_mode","arguments":{"mode":"` + mode + `","reason":"r"}}`)
+		}
+		a.Facts = ExtractFacts(a.ToolCall, "/w/proj")
+		return a
+	}
+	for _, shape := range []string{"claude", "codex", "codex-native"} {
+		for _, c := range []struct {
+			cur, asked string
+			grant      bool
+			want       string
+		}{
+			{ModeEdit, "edit", false, goes},
+			{ModeEdit, "acceptEdits", false, goes},
+			{ModeAsk, "ask", false, goes},
+			{"", "ask", false, goes},
+			{ModeEdit, "bypass", false, asks},
+			{ModeAsk, "edit", false, asks},
+			{ModeEdit, "edit", true, asks},
+		} {
+			meta := Meta{ID: "s1", Dir: "/w/proj", PermissionMode: c.cur}
+			if c.grant {
+				meta.ModeGrant = &ModeGrant{Previous: ModeAsk}
+			}
+			if got := verdictOf(e.m.decide(meta, withMode(shape, c.asked), plain, nil)); got != c.want {
+				t.Errorf("%s request_mode %s in %q (grant %v): %s, want %s", shape, c.asked, c.cur, c.grant, got, c.want)
+			}
+		}
+	}
 	// A reject rule still rejects.
 	if _, err := e.m.PutRule(store.Rule{Decision: "reject", Tool: "list_teammates"}); err != nil {
 		t.Fatal(err)

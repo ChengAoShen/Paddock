@@ -221,7 +221,7 @@ func (g *gview) markDot(a *client.Agent, size float32, st string, off bool) {
 func (g *gview) counts(gr *Group, fs float32) {
 	c, k := g.c, g.k
 	var run, wait, errs int
-	for _, a := range gr.Agents {
+	for _, a := range working(gr.Agents) {
 		switch {
 		case g.approvals[a.ID] > 0 || a.Status == client.StatusWaiting:
 			wait++
@@ -323,14 +323,18 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 		radius = nui.RTile
 	}
 	border := k.FrostBorder
+	advisor := n.Kind == KindAdvisor
 	if n.Kind == KindLead {
 		border = accentLine(k)
+	}
+	if advisor {
+		border = k.Dash // a muted outline: it advises, it does not work
 	}
 	if a.Status == client.StatusError {
 		border = k.Red.Alpha(.55)
 	}
 	card := ui.Column(c).Fill().Radius(radius).Background(k.FrostBG).Border(1, border).
-		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Label(nui.RoleName(*a))
+		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Label(CardName(*a))
 	if off || plan {
 		card.BorderStyle(ui.BorderDashed)
 	}
@@ -489,6 +493,10 @@ func (g *gview) cardInput(card ui.Element, n *Node) {
 
 // menuItems are a card's menu (canvas_nodes.tsx's MenuItems).
 func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
+	if IsAdvisor(a) {
+		g.advisorMenu(m, a)
+		return
+	}
 	sub := n.Kind == KindSub
 	id := a.ID
 	if m.Item(nui.T("Open conversation")).Chosen() {
@@ -529,6 +537,9 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Chosen() {
 		g.act("addagent", id)
 	}
+	if !sub && g.canAddAdvisor(a) && m.Item(nui.T("Add an advisor…")).Chosen() {
+		g.act("addadvisor", id)
+	}
 	if g.canLink(n, a) {
 		m.Separator()
 		if m.Item(nui.T("Move under…")).Chosen() {
@@ -565,7 +576,7 @@ func (g *gview) actions(n *Node, a *client.Agent, menu func(*ui.Menu)) {
 		if btn("open", nui.T("Open conversation")).Clicked() {
 			g.act("open", a.ID)
 		}
-		if n.Kind != KindSub && btn("fork", nui.T("Fork")).Clicked() {
+		if n.Kind != KindSub && n.Kind != KindAdvisor && btn("fork", nui.T("Fork")).Clicked() {
 			g.act("fork", a.ID)
 		}
 		open := s.menuOpen == a.ID
@@ -594,7 +605,7 @@ func (g *gview) name(a *client.Agent, sub bool, fs float32, grow bool) {
 		}
 		return
 	}
-	name := nui.RoleName(*a)
+	name := CardName(*a)
 	if sub {
 		name = clipName(a.Name)
 	}
@@ -701,7 +712,12 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 			g.statusTag(a, tSm)
 		})
 		ui.Row(c).Gap(tSm * .5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			ui.Text(c, modelLine(a, g.w, true)).FontSize(tSm).TextColor(k.Text2).SingleLine().Grow(1).MinWidth(0).Shrink(1)
+			line := modelLine(a, g.w, true)
+			if n.Kind == KindAdvisor {
+				line = g.advisorLine(a)
+				nui.Icon(c, "suggest", tSm).TextColor(k.Text3).Shrink(0).Tooltip(nui.T("Advisor"))
+			}
+			ui.Text(c, line).FontSize(tSm).TextColor(k.Text2).SingleLine().Grow(1).MinWidth(0).Shrink(1)
 			if g.multi() {
 				m := g.machines.of(a)
 				ui.Row(c).Gap(tSm * .4).AlignItems(ui.Center).Shrink(0).MaxWidth(n.W * .45).Tooltip(m.name).Children(func() {
@@ -1208,7 +1224,7 @@ func accentLine(k *nui.Tokens) ui.Color { return k.AccentLine }
 func started(as []*client.Agent) int {
 	n := 0
 	for _, a := range as {
-		if !a.Planned {
+		if !a.Planned && !IsAdvisor(a) {
 			n++
 		}
 	}

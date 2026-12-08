@@ -158,11 +158,20 @@ type Meta struct {
 	// one long-lived conversation that oversees the Hub for the person. It
 	// is left out of the session list (GET /v1/sessions without
 	// secretary=1), and its own requests ask no one (decideSecretary).
+	// RoleAdvisor is a team's advisor: its requests ask no one either
+	// (decideAdvisor).
 	Role string `json:"role,omitempty"`
 }
 
 // RoleSecretary is Meta.Role of the Hub's secretary.
 const RoleSecretary = "secretary"
+
+// RoleAdvisor is Meta.Role of a team's advisor (internal/team advisor.go):
+// a standing conversation that reads and advises the team's working
+// agents and never changes anything. Its requests ask no one
+// (decideAdvisor): reads inside its workspace go ahead, the rest is
+// refused.
+const RoleAdvisor = "advisor"
 
 // Store keeps sessions on disk under root (config.Home()/sessions):
 //

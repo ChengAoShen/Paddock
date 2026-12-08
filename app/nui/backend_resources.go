@@ -38,7 +38,7 @@ type HubLinks interface {
 }
 
 // HubJoiner pairs this computer with a Hub without switching to it
-// (Devices › Make this the Hub…): the Hub's ID and name come back, and
+// (Devices › Set as Hub…): the Hub's ID and name come back, and
 // SwitchToHub switches to it once the user says so; with runAgents this
 // computer also runs agents for it (ThisNode on), as a computer of that
 // network.

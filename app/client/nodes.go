@@ -40,12 +40,42 @@ type NodeInfo struct {
 	CPUs     int     `json:"cpus"`
 	Load     float64 `json:"load"`
 	Sessions int     `json:"sessions"`
-	Agents   []struct {
-		ID        string `json:"id"`
-		Name      string `json:"name"`
-		Installed bool   `json:"installed"`
-		Version   string `json:"version,omitempty"`
-	} `json:"agents"`
+	Agents   []NodeAgent `json:"agents"`
+}
+
+// NodeAgent is an agent program as a node reports it.
+type NodeAgent struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Installed bool   `json:"installed"`
+	Version   string `json:"version,omitempty"`
+}
+
+// dedupPrograms is a machine's program list with one entry per program:
+// a node of an older version reports Antigravity CLI twice, as "antigravity"
+// and as agentcfg's "agy"; they are one program, with the version either
+// one has.
+func dedupPrograms(in []NodeAgent) (installs []DeviceProgram, installed []string) {
+	at := map[string]int{}
+	for _, a := range in {
+		if a.ID == "agy" {
+			a.ID = "antigravity"
+		}
+		if i, ok := at[a.ID]; ok {
+			x := &installs[i]
+			x.Installed = x.Installed || a.Installed
+			x.Version = nonEmpty(x.Version, a.Version)
+			continue
+		}
+		at[a.ID] = len(installs)
+		installs = append(installs, DeviceProgram{ID: a.ID, Name: a.Name, Installed: a.Installed, Version: a.Version})
+	}
+	for _, x := range installs {
+		if x.Installed {
+			installed = append(installed, x.ID)
+		}
+	}
+	return
 }
 
 // NodeInvite is a one-time code for a node behind NAT to join.
@@ -249,12 +279,7 @@ func nodeDevices(ns []NodeStatus) []Device {
 			if n.Info.CPUs > 0 {
 				d.Load = n.Info.Load / float64(n.Info.CPUs)
 			}
-			for _, a := range n.Info.Agents {
-				if a.Installed {
-					d.Programs = append(d.Programs, a.ID)
-				}
-				d.Installs = append(d.Installs, DeviceProgram{ID: a.ID, Name: a.Name, Installed: a.Installed, Version: a.Version})
-			}
+			d.Installs, d.Programs = dedupPrograms(n.Info.Agents)
 		}
 		if n.Status == "connecting" {
 			d.Status = "connecting"

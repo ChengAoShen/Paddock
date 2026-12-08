@@ -193,7 +193,7 @@ func (g *gview) hoverCard() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).MarginBottom(2).Children(func() {
 				nui.Mark(c, a.Icon, a.ProgramName, 28)
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, nui.RoleName(*a)).FontSize(nui.FS).FontWeight(600).TextColor(k.Text)
+					ui.Text(c, CardName(*a)).FontSize(nui.FS).FontWeight(600).TextColor(k.Text)
 					sub := a.ProgramName
 					if w, ok := sourceNames[a.NameSource]; ok {
 						sub += " · " + nui.T(w)
@@ -216,7 +216,7 @@ func (g *gview) hoverCard() {
 			row(nui.T("Model"), a.Model, true)
 			row(nui.T("Machine"), a.Device, false)
 			by := a.DelegatedBy
-			if by == "" && a.Origin == "" {
+			if by == "" && a.Origin == "" && !IsAdvisor(a) { // an advisor takes no tasks
 				by = a.ParentID
 			}
 			byName := nui.WhoName(g.w, by)
@@ -288,7 +288,7 @@ func (g *gview) sheetView() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 				nui.Mark(c, a.Icon, a.ProgramName, 34)
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, nui.RoleName(*a)+" · "+a.ProgramName).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine()
+					ui.Text(c, CardName(*a)+" · "+a.ProgramName).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine()
 					nui.Faint(c, modelLine(a, g.w, false)).SingleLine()
 				})
 				if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Clicked() {
@@ -328,6 +328,11 @@ func (g *gview) sheetView() {
 			if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnMd).Height(44).Clicked() {
 				s.sheet = ""
 				g.act("open", a.ID)
+			}
+			if t := findTask(g.w, a.TaskID); IsAdvisor(a) && t != nil && t.Advisor != nil && t.Lead != "" && g.advisorOps() &&
+				nui.Btn(c, nui.T("Ask the advisor…"), "suggest", nui.BtnDefault, nui.BtnMd).Height(44).Clicked() {
+				s.sheet = ""
+				s.ask = askDlg{open: true, task: t.ID, lead: t.Lead}
 			}
 			if n := s.L.ByID[a.ID]; n != nil && g.canLink(n, a) {
 				ui.Row(c).Gap(8).Children(func() {

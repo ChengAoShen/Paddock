@@ -46,8 +46,9 @@ func TestListFiltersAndSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	w, _ := m.Workspace(ctx)
-	if len(all) != len(w.Agents) {
-		t.Fatalf("listed %d, want every agent (%d)", len(all), len(w.Agents))
+	agents := slices.DeleteFunc(slices.Clone(w.Agents), func(a Agent) bool { return a.Role == RoleAdvisor })
+	if len(all) != len(agents) {
+		t.Fatalf("listed %d, want every agent but advisors (%d)", len(all), len(agents))
 	}
 	for i := 1; i < len(all); i++ {
 		if all[i].Updated.After(all[i-1].Updated) {

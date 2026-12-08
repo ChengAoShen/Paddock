@@ -12,6 +12,34 @@ import (
 	"paddock/internal/store"
 )
 
+// request_mode for the mode the session is already in asks nobody and
+// tells the agent to go ahead (Codex in Paddock's edit mode sees a
+// read-only sandbox of its own and asks for edit mode).
+func TestRequestModeAlreadyInIt(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	script := acptest.Script(acptest.Step{Tool: "request_mode", Args: args(map[string]any{"mode": "edit", "reason": "write haiku.md"})})
+	var ts TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Title: "Edit", Description: script, Dir: repo, Template: TemplateSingle,
+		Lead: MemberSpec{Agent: "fake", Mode: "edit"}}, &ts)
+	e.idle(t, ts.Lead, 1)
+	var text strings.Builder
+	for _, ev := range e.h.readLog(ts.Lead) {
+		var n acp.SessionNotification
+		if ev.Kind == agentd.EventUpdate && json.Unmarshal(ev.Data, &n) == nil && n.Update.Kind == acp.UpdateAgentMessage && n.Update.Content != nil {
+			text.WriteString(n.Update.Content.Text)
+		}
+	}
+	if !strings.Contains(text.String(), "request_mode: You are already in edit mode: go ahead. Paddock approves your edits") {
+		t.Fatalf("agent saw: %s", text.String())
+	}
+	for _, x := range e.m.Approvals() {
+		if x.Type == agentd.ApprovalMode {
+			t.Fatalf("a mode item was queued: %+v", x)
+		}
+	}
+}
+
 // request_mode on the `paddock` MCP bus: a mode item in the queue with
 // the team's grouping fields; approved, the session switches; report
 // done ends the grant. Rules live in the Hub's store.
@@ -83,5 +111,24 @@ func TestRequestModeTool(t *testing.T) {
 	got, _ := e.h.db.Rule(rule.ID)
 	if got.Hits != 1 {
 		t.Errorf("rule hits %d", got.Hits)
+	}
+}
+
+// A fork to another program starts in the source's permission mode, not
+// in the source program's own mode id (Codex's ask mode is "read-only",
+// which Claude would take for plan); to the same program, in its mode id.
+func TestForkMode(t *testing.T) {
+	codex := agentd.Meta{Agent: "codex", Mode: "read-only", PermissionMode: agentd.ModeEdit}
+	for _, c := range []struct {
+		asked, agent string
+		want         string
+	}{
+		{"", "claude", agentd.ModeEdit},
+		{"", "codex", "read-only"},
+		{"bypass", "claude", "bypass"},
+	} {
+		if got := forkMode(c.asked, c.agent, codex); got != c.want {
+			t.Errorf("fork of codex to %s asking %q: %q, want %q", c.agent, c.asked, got, c.want)
+		}
 	}
 }

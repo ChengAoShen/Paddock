@@ -11,7 +11,7 @@ import (
 	"paddock/app/nui"
 )
 
-// ── Make this the Hub ───────────────────────────────────────
+// ── Set as Hub ──────────────────────────────────────────────
 
 // hubState is the sheet that makes a computer reached over SSH the Hub
 // (desktop): this Hub puts Paddock there, starts the Hub's services and
@@ -176,7 +176,7 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 	k := nui.Tok(c)
 	open := true
 	host := h.host
-	nui.SheetDialog(c, &open, nui.T("Make {0} the Hub", host), 500, func() {
+	nui.SheetDialog(c, &open, nui.T("Set {0} as the Hub", host), 500, func() {
 		ui.Column(c).Gap(12).Children(func() {
 			switch {
 			case !h.started && h.fingerprint != "" && !h.needPassword:

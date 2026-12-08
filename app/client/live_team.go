@@ -68,8 +68,8 @@ func teamTaskStatus(state string) Status {
 	return StatusIdle
 }
 
-var templateFromTeam = map[string]string{"single": "solo", "lead_workers": "lead-workers", "versions": "variants"}
-var templateToTeam = map[string]string{"solo": "single", "lead-workers": "lead_workers", "variants": "versions"}
+var templateFromTeam = map[string]string{"single": "solo", "lead_workers": "lead-workers", "versions": "variants", "executor_advisor": TemplateAdvised}
+var templateToTeam = map[string]string{"solo": "single", "lead-workers": "lead_workers", "variants": "versions", TemplateAdvised: "executor_advisor"}
 
 // applyTeams replaces the one-task-per-session view of team members with
 // their teams, and adds sub-agents, messages and deliverables.
@@ -145,6 +145,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				parent = m.Parent
 			}
 			activity := m.Title
+			if role == RoleAdvisor {
+				activity = "" // its title is its name
+			}
 			switch st {
 			case StatusWaiting:
 				activity = "Waiting for your approval"
@@ -155,6 +158,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				activity = "Node " + sm.Node + " is offline"
 			}
 			name := nonEmpty(m.Name, string(role))
+			if role == RoleAdvisor {
+				name = roleWord(name)
+			}
 			names[m.ID] = name
 			mode, until := modeOf(sm)
 			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role, Mode: mode, ModeUntil: until,
@@ -202,6 +208,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		if t.Template == "lead_workers" {
 			task.Planned = rosterOf(t.Settings, progName, icon)
 		}
+		task.Advisor = t.Advisor.task()
 		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)
 
@@ -272,13 +279,15 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 	if tmpl == "" {
 		tmpl = "lead_workers"
 	}
-	if len(t.Members) == 1 {
+	if len(t.Members) == 1 && tmpl != "executor_advisor" {
 		tmpl = "single"
 	}
 	spec := func(m Member) TeamMemberSpec {
 		s := TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: m.Mode, Device: l.nodeName(m.Device)}
-		if s.Mode == "" && t.Permission == "auto-edit" && m.Program == "claude" {
-			s.Mode = "acceptEdits"
+		if s.Mode == "" && t.Permission == "auto-edit" {
+			// Paddock's edit mode, which it enforces for any agent (Codex
+			// and the rest asked for every edit under auto-edit).
+			s.Mode = "edit"
 		}
 		return s
 	}
@@ -287,6 +296,12 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 		Worktree: &yes, AutoApprove: t.Permission == "full-auto"}
 	for _, m := range t.Members[1:] {
 		req.Workers = append(req.Workers, spec(m))
+	}
+	switch {
+	case t.Advisor != nil:
+		req.Advisor = t.Advisor.wire()
+	case tmpl == "executor_advisor":
+		req.Advisor = DefaultAdvisorSpec().wire()
 	}
 	for _, m := range t.Members {
 		if m.Model != "" && !strings.HasPrefix(m.Model, "default") {
@@ -434,6 +449,9 @@ func (l *Live) teamMachines(ms []Machine) []Machine {
 func roleWord(n string) string {
 	if strings.EqualFold(n, "lead") {
 		return zh("Lead")
+	}
+	if n == "Advisor" { // the advisor's system name (internal/team advisor.go)
+		return zh("Advisor")
 	}
 	return n
 }

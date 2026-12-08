@@ -263,6 +263,7 @@ func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
 		}
 		ui.Spacer(c)
 		if head != "onboarding" {
+			a.pairPhoneButton(c, k, w)
 			a.searchBox(c, k, bp)
 		}
 	})
@@ -500,7 +501,7 @@ func MidTrunc(s string, max int) string {
 
 func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, rest string, bp BP) {
 	scope := w.Agents
-	machine := ""
+	machine, here := "", false
 	if head == "session" {
 		ag, task, _ := findAgent(w, rest)
 		scope = nil
@@ -512,10 +513,7 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			}
 		}
 		if ag != nil {
-			machine = T("This machine")
-			if ag.Device != "" && ag.Device != w.Hub.Name {
-				machine = ag.Device
-			}
+			machine, here = AgentMachine(w, ag.Device)
 		}
 	} else if ids := projectFilter(a.Router.Query("project")); len(ids) > 0 {
 		scope = nil
@@ -560,6 +558,9 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			ui.Row(c).Gap(4).Children(func() {
 				Icon(c, "device", 13).TextColor(k.Text3)
 				ui.Text(c, machine).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+				if here {
+					ThisMachineTag(c)
+				}
 			})
 		}
 	})

@@ -32,8 +32,6 @@ func rank(id string) int {
 }
 
 type state struct {
-	tab    string // "devices": the matrix of programs by machines
-	asked  string // the ?view= the tab was last set from
 	open   string // the program whose defaults show
 	setup  string // the program being set up
 	jobs   map[string]*job
@@ -59,48 +57,46 @@ func view(c *ui.Context, p *nui.Page) {
 	})
 	w := p.Workspace()
 	root.Children(func() {
-		// Programs, or (when agents run on more than one machine) which
-		// machine has which.
+		// The programs of one machine, chosen at the top right.
 		var ms []client.Device
 		if w != nil {
 			ms = machines(w)
 		}
-		// /agents?view=devices opens on the matrix.
-		if q := p.Query("view"); q != st.asked {
-			st.asked, st.tab = q, ""
-			if q == "devices" {
-				st.tab = q
-			}
-		}
-		tabs := func() {
-			if len(ms) > 1 {
-				nui.Seg(c, &st.tab, nui.Opts("", nui.T("Programs"), "devices", nui.T("Machines")))
+		cur, haveMachine := shownMachine(p.App, ms)
+		picker := func() {
+			if haveMachine {
+				machinePicker(c, p.App, ms, cur)
 			}
 		}
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Agent programs"))
-			if len(ms) > 1 {
-				ui.Row(c).Margin(0, 0, 10, 0).Children(tabs)
+			if haveMachine {
+				ui.Row(c).Margin(0, 0, 10, 0).Children(picker)
 			}
 		} else {
-			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each machine and how each starts"), tabs)
+			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each machine and how each starts"), picker)
 		}
 		if w == nil {
 			nui.Loading(c)
 			return
 		}
-		if st.tab == "devices" && len(ms) > 1 {
-			deviceMatrix(c, p, st, w, ms)
-			setupDialog(c, p, st, w)
+		// Without a list of machines these are the Hub's.
+		here := onHub(cur) || !haveMachine
+		progs := w.Programs
+		if haveMachine {
+			progs = programsOn(w, cur)
+		}
+		if !here && len(cur.Installs)+len(cur.Programs) == 0 {
+			nui.Empty(c, nui.T("It has not reported its programs yet"), nil)
 			return
 		}
-		if len(w.Programs) == 0 {
+		if len(progs) == 0 {
 			nui.Empty(c, nui.T("No agent programs found"), func() {
 				ui.Text(c, nui.T("Install a coding agent and it shows up here")).TextAlign(ui.Center)
 			})
 			return
 		}
-		progs := slices.Clone(w.Programs)
+		progs = slices.Clone(progs)
 		// Installed first, then the rest; each in the usual order.
 		slices.SortStableFunc(progs, func(a, b client.Program) int {
 			if a.Installed != b.Installed {
@@ -119,8 +115,8 @@ func view(c *ui.Context, p *nui.Page) {
 		list.Children(func() {
 			for _, pr := range progs {
 				ui.Column(c.Key(pr.ID + "@" + pr.Device)).Children(func() {
-					programRow(c, p, st, w, pr, narrow)
-					if st.open == pr.ID {
+					programRow(c, p, st, w, pr, narrow, onMachine{ms: ms, cur: cur, here: here})
+					if here && st.open == pr.ID {
 						defaultsEditor(c, p, st, w, pr)
 					}
 				})
@@ -130,7 +126,23 @@ func view(c *ui.Context, p *nui.Page) {
 	})
 }
 
-func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, narrow bool) {
+// onMachine is the machine a row is shown for: the machines, the one
+// shown, and whether it is the Hub (whose rows have defaults and setup).
+type onMachine struct {
+	ms   []client.Device
+	cur  client.Device
+	here bool
+}
+
+// dev is the machine's id for an install: "" the Hub, else the node's.
+func (m onMachine) dev() string {
+	if m.here {
+		return ""
+	}
+	return m.cur.ID
+}
+
+func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, narrow bool, m onMachine) {
 	k := nui.Tok(c)
 	d := w.Defaults[pr.ID]
 	full := can(w, "full")
@@ -142,9 +154,16 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		nui.Logo(c, pr.Icon, pr.Name, 20)
 		ui.Column(c).MinWidth(0).Children(func() {
 			ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()
-			// The machine, only when agents run on more than one.
-			if multiDevice(w) && pr.Device != "" {
-				nui.Faint(c, pr.Device).SingleLine()
+			// The other machines that have it: one click shows them.
+			if others := alsoOn(m.ms, m.cur, pr.ID); len(others) > 0 {
+				ui.Row(c.Key("also")).Gap(2).AlignItems(ui.Center).MinWidth(0).Clip().Children(func() {
+					nui.Faint(c, nui.T("Also on:")).SingleLine().Shrink(0)
+					for _, o := range others {
+						if nui.Btn(c.Key(o.ID), o.Name, "", nui.BtnGhost, nui.BtnXs).Clicked() {
+							chosenMachine[p.App] = o.ID
+						}
+					}
+				})
 			}
 		})
 		if !narrow {
@@ -165,7 +184,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 			})
 			// The defaults, cut at the end.
 			ui.Row(c).Gap(4).MinWidth(0).Clip().Children(func() {
-				if !pr.Installed {
+				if !pr.Installed || !m.here {
 					return
 				}
 				if d.Model != "" {
@@ -189,7 +208,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		// The wiring.
 		ui.Row(c).Children(func() {
 			switch {
-			case narrow || !pr.Installed:
+			case narrow || !pr.Installed || !m.here:
 			case d.Direct && d.Switch && switchable[pr.ID]:
 				ui.Text(c, nui.T("{0} accounts only", nui.VendorName(pr.ID, pr.Name))).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 			case pr.Wiring == "direct" || d.Direct:
@@ -200,7 +219,12 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		})
 		// The actions.
 		ui.Row(c).Gap(4).Justify(ui.End).Children(func() {
-			if pr.Installed {
+			// A newer version than this machine has, and an installer.
+			update := pr.Installed && pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version && pr.Install != ""
+			if (!pr.Installed || update) && pr.Install != "" {
+				installButton(c, p, st, pr, m.dev(), update, !full)
+			}
+			if pr.Installed && m.here {
 				if nui.Btn(c, nui.T("Set up"), "", nui.BtnDefault, nui.BtnSm).Disabled(!full).Clicked() && full {
 					openSetup(st, pr.ID)
 				}
@@ -215,8 +239,6 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 						st.open = pr.ID
 					}
 				}
-			} else if pr.Install != "" {
-				installButton(c, p, st, pr, "", !full)
 			}
 		})
 	})
@@ -243,8 +265,8 @@ func can(w *client.Workspace, need string) bool {
 
 // installButton installs an agent program with one click and follows it
 // until it is done (InstallButton). dev is the machine: "" the Hub, else
-// a node's Device.ID (the Devices view), installed through the Hub.
-func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev string, disabled bool) {
+// a node's Device.ID (the machine picked), installed through the Hub.
+func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev string, update, disabled bool) {
 	k := nui.Tok(c)
 	key := pr.ID
 	if dev != "" {
@@ -297,7 +319,7 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev
 				}
 				if nj.ok {
 					p.App.Refresh()
-					if dev == "" {
+					if dev == "" && !update {
 						openSetup(st, id) // set up on the Hub, where the pool is
 					}
 				}
@@ -320,7 +342,11 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev
 			start()
 		}
 	default:
-		if nui.Btn(c, nui.T("Install"), "download", nui.BtnDefault, nui.BtnSm).Disabled(disabled).Tooltip(pr.Install).Clicked() && !disabled {
+		label := nui.T("Install")
+		if update {
+			label = nui.T("Update")
+		}
+		if nui.Btn(c, label, "download", nui.BtnDefault, nui.BtnSm).Disabled(disabled).Tooltip(pr.Install).Clicked() && !disabled {
 			start()
 		}
 	}
@@ -409,7 +435,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				opts := []nui.Option{{Value: "", Label: nui.T("The Hub")}}
 				for _, d := range w.Devices {
 					if d.Perm == "" && d.Kind != "phone" {
-						opts = append(opts, nui.Option{Value: d.Name, Label: d.Name})
+						opts = append(opts, nui.MachineOption(w, d.Name))
 					}
 				}
 				v := cur.Device
@@ -638,14 +664,4 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		st.setup = ""
 		st.sheet = setupSheet{gen: s.gen + 1}
 	}
-}
-
-// multiDevice: the workspace's programs are on more than one machine.
-func multiDevice(w *client.Workspace) bool {
-	for _, pr := range w.Programs {
-		if pr.Device != w.Programs[0].Device {
-			return true
-		}
-	}
-	return false
 }

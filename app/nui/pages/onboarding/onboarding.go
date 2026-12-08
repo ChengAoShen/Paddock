@@ -43,7 +43,16 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 	}
+	// This machine on a computer: one more, optional step, the phone.
+	phoneStep := false
+	if ok, _ := p.App.CanPairPhone(); ok && st.choice == "live" {
+		phoneStep = true
+	}
 	finish := func() {
+		if phoneStep && st.step < 2 {
+			st.step = 2
+			return
+		}
 		p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
 		p.App.Refresh()
 		if st.choice == "live" {
@@ -67,7 +76,11 @@ func view(c *ui.Context, p *nui.Page) {
 	body := func() {
 		ui.Column(c).MaxWidth(560).Margin(0, ui.Auto).Padding(top, side, 40, side).Gap(0).Children(func() {
 			ui.Row(c).Gap(6).Margin(0, 0, 22, 0).Children(func() {
-				for i := 0; i < 2; i++ {
+				steps := 2
+				if phoneStep {
+					steps = 3
+				}
+				for i := 0; i < steps; i++ {
 					col := k.Track
 					if i <= st.step {
 						col = k.Accent
@@ -75,9 +88,12 @@ func view(c *ui.Context, p *nui.Page) {
 					ui.Box(c.Key(i)).Size(22, 4).Radius(2).Background(col)
 				}
 			})
-			if st.step == 0 {
+			switch st.step {
+			case 0:
 				intro(c, st)
-			} else {
+			case 2:
+				phone(c, p, finish)
+			default:
 				choose(c, p, st, finish)
 			}
 		})
@@ -90,6 +106,24 @@ func view(c *ui.Context, p *nui.Page) {
 		nui.Panel(c).Grow(1).Children(func() {
 			nui.Scroll(c).Grow(1).Children(body)
 		})
+	})
+}
+
+// phone is the last step on a computer: pair a phone now, or skip.
+func phone(c *ui.Context, p *nui.Page, finish func()) {
+	k := nui.Tok(c)
+	ui.Text(c, nui.T("Pair your phone")).FontSize(nui.FSH1).Bold().TextColor(k.Text).Margin(0, 0, 6, 0)
+	ui.Text(c, nui.T("Approve and follow your agents from anywhere. You can do this later in Devices › Phones.")).
+		FontSize(nui.FSSm).TextColor(k.Text2).Margin(0, 0, 18, 0)
+	p.App.PairBlock(c)
+	ui.Row(c).Margin(28, 0, 0, 0).Children(func() {
+		if nui.Btn(c, nui.T("Skip"), "", nui.BtnGhost, nui.BtnMd).Clicked() {
+			finish()
+		}
+		ui.Spacer(c)
+		if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Height(38).Padding(0, 20).Clicked() {
+			finish()
+		}
 	})
 }
 
@@ -149,7 +183,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()
 			}
 		} else if !pf.Browser {
-			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("Scan the code in Devices › Pair a device"))
+			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("On the computer open Devices › Phones"))
 		}
 		if pf.Sample && desktop {
 			// quiet: a link under the two ways to start
