@@ -13,8 +13,13 @@
 // the next prompt. The environment passes through unchanged, so agentd's
 // ANTHROPIC_BASE_URL and friends reach Claude Code.
 //
-// Modes are Claude Code's permission modes: default, acceptEdits, plan and
-// bypassPermissions.
+// Modes are Claude Code's permission modes: default, acceptEdits, plan, auto
+// and bypassPermissions.
+//
+// What a session starts with beyond its directory comes in session/new's
+// _meta.paddock (see Launch): the effort, the model and more arguments for
+// the claude command line (--add-dir, --max-turns, --settings…), which are
+// given again whenever the child is started.
 package claude
 
 import (
@@ -147,7 +152,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, bad(err)
 		}
-		s, err := a.open(ctx, newUUID(), req.Cwd, req.McpServers, false)
+		s, err := a.open(ctx, newUUID(), req.Cwd, req.McpServers, false, launchOf(req.Meta))
 		if err != nil {
 			return nil, err
 		}
@@ -162,7 +167,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		}
 		s, err := a.session(req.SessionID)
 		if err != nil {
-			if s, err = a.open(ctx, req.SessionID, req.Cwd, req.McpServers, true); err != nil {
+			if s, err = a.open(ctx, req.SessionID, req.Cwd, req.McpServers, true, launchOf(req.Meta)); err != nil {
 				return nil, err
 			}
 		}
@@ -210,11 +215,17 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		if req.ConfigID != "model" {
+		switch req.ConfigID {
+		case "model":
+			if err := s.setModel(ctx, req.Value); err != nil {
+				return nil, err
+			}
+		case "effort":
+			if err := s.setEffort(req.Value); err != nil {
+				return nil, bad(err)
+			}
+		default:
 			return nil, bad(fmt.Errorf("unknown config option %q", req.ConfigID))
-		}
-		if err := s.setModel(ctx, req.Value); err != nil {
-			return nil, err
 		}
 		return map[string]any{"configOptions": s.configOptions()}, nil
 	case "session/set_model":
@@ -231,13 +242,41 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 	return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: "method not found: " + method}
 }
 
+// Launch is what session/new and session/load take in _meta.paddock: how
+// the session's claude is started, besides what ACP itself carries.
+type Launch struct {
+	// Effort is --effort (low, medium, high, xhigh, max); empty leaves
+	// Claude Code's own.
+	Effort string `json:"effort,omitempty"`
+	// Model is --model: an alias or a model's full name.
+	Model string `json:"model,omitempty"`
+	// Args are more arguments for claude, as they are.
+	Args []string `json:"args,omitempty"`
+}
+
+// launchOf reads _meta.paddock.
+func launchOf(meta json.RawMessage) Launch {
+	var m struct {
+		Paddock Launch `json:"paddock"`
+	}
+	_ = json.Unmarshal(meta, &m)
+	return m.Paddock
+}
+
 // open starts a session's child and registers the session.
-func (a *agent) open(ctx context.Context, id, cwd string, mcp []acp.McpServer, resume bool) (*session, error) {
+func (a *agent) open(ctx context.Context, id, cwd string, mcp []acp.McpServer, resume bool, l Launch) (*session, error) {
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
 	s := newSession(a, id, cwd, mcp)
 	s.prompted = resume
+	s.extra = l.Args
+	if validEffort(l.Effort) {
+		s.effort = l.Effort
+	}
+	if l.Model != "" {
+		s.model = l.Model
+	}
 	if err := s.launch(ctx); err != nil {
 		return nil, err
 	}

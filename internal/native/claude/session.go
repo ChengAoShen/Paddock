@@ -22,6 +22,7 @@ const (
 	modeDefault = "default"
 	modeEdits   = "acceptEdits"
 	modePlan    = "plan"
+	modeAuto    = "auto"
 	modeBypass  = "bypassPermissions"
 )
 
@@ -47,6 +48,10 @@ type session struct {
 	mode     string
 	model    string // the model option's value
 	modelID  string // the model Claude reports using
+	// effort is --effort for the next start of the child ("" leaves
+	// Claude Code's own) and extra more arguments for every start.
+	effort string
+	extra  []string
 
 	// What Claude Code's initialize reply says about its commands, by
 	// name; and the list last announced.
@@ -127,7 +132,7 @@ func (s *session) args() []string {
 		args = append(args, "--allow-dangerously-skip-permissions")
 	}
 	s.mu.Lock()
-	resume, mode, model := s.prompted, s.mode, s.model
+	resume, mode, model, effort := s.prompted, s.mode, s.model, s.effort
 	s.mu.Unlock()
 	if resume {
 		args = append(args, "--resume", s.id)
@@ -140,6 +145,10 @@ func (s *session) args() []string {
 	if model != "default" {
 		args = append(args, "--model", model)
 	}
+	if effort != "" {
+		args = append(args, "--effort", effort)
+	}
+	args = append(args, s.extra...)
 	if len(s.mcp) > 0 {
 		args = append(args, "--mcp-config", mcpConfig(s.mcp))
 	}
@@ -826,6 +835,7 @@ func (s *session) modes() []acp.SessionMode {
 		{ID: modeDefault, Name: "Default", Description: "Ask before edits and commands"},
 		{ID: modeEdits, Name: "Accept Edits", Description: "Edit files without asking"},
 		{ID: modePlan, Name: "Plan Mode", Description: "Plan without changing anything"},
+		{ID: modeAuto, Name: "Auto", Description: "Claude Code decides what is safe to run without asking"},
 	}
 	if canBypass() {
 		m = append(m, acp.SessionMode{ID: modeBypass, Name: "Bypass Permissions", Description: "Never ask"})
@@ -943,11 +953,65 @@ var models = []acp.ConfigValue{
 	{Value: "haiku", Name: "Haiku"},
 }
 
+// efforts are --effort's levels; "default" passes none.
+var efforts = []acp.ConfigValue{
+	{Value: "default", Name: "Default"},
+	{Value: "low", Name: "Low"},
+	{Value: "medium", Name: "Medium"},
+	{Value: "high", Name: "High"},
+	{Value: "xhigh", Name: "Extra high"},
+	{Value: "max", Name: "Max"},
+}
+
+func validEffort(v string) bool {
+	for _, e := range efforts {
+		if e.Value == v && v != "default" {
+			return true
+		}
+	}
+	return false
+}
+
+// effortNote says when a changed effort takes hold: Claude Code takes it
+// on its command line, and nothing documented changes it while it runs.
+const effortNote = "Applies when Claude Code next starts: a new session, or this one resumed."
+
 func (s *session) configOptions() []acp.ConfigOption {
 	s.mu.Lock()
-	cur, _ := json.Marshal(s.model)
+	model, effort := s.model, s.effort
 	s.mu.Unlock()
-	return []acp.ConfigOption{{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: cur, Options: models}}
+	if effort == "" {
+		effort = "default"
+	}
+	cur, _ := json.Marshal(model)
+	eff, _ := json.Marshal(effort)
+	// A model given by its full name is a choice too, so it shows.
+	list := models
+	known := false
+	for _, m := range models {
+		known = known || m.Value == model
+	}
+	if !known {
+		list = append(append([]acp.ConfigValue(nil), models...), acp.ConfigValue{Value: model, Name: model})
+	}
+	return []acp.ConfigOption{
+		{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: cur, Options: list},
+		{ID: "effort", Name: "Effort", Description: effortNote, Category: "thought_level", Type: "select", CurrentValue: eff, Options: efforts},
+	}
+}
+
+// setEffort keeps the effort for the next start of the child.
+func (s *session) setEffort(v string) error {
+	if v != "default" && !validEffort(v) {
+		return fmt.Errorf("unknown effort %q", v)
+	}
+	if v == "default" {
+		v = ""
+	}
+	s.mu.Lock()
+	s.effort = v
+	s.mu.Unlock()
+	return nil
 }
 
 // setModel switches the model (an alias or a full model id).

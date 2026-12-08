@@ -25,6 +25,8 @@ const fakeEnv = "PADDOCK_FAKE_CODEX_APP_SERVER"
 //	       meanwhile is said back as its params
 //	args   say the command line and the policies thread/start and
 //	       turn/start carried
+//	sent   say the model, config and instructions thread/start carried and
+//	       the model and effort of this turn/start
 //	fail   fail the turn with "boom"
 //	crash  write to stderr and exit
 type fakeCodex struct {
@@ -72,7 +74,11 @@ func (f *fakeCodex) request(ctx context.Context, method string, params json.RawM
 					"status": "completed", "aggregatedOutput": "hi\n", "exitCode": 0},
 			}}}
 		}
-		return map[string]any{"thread": th, "model": "fake", "modelProvider": "openai", "cwd": p["cwd"],
+		model := "fake"
+		if m, ok := p["model"].(string); ok {
+			model = m
+		}
+		return map[string]any{"thread": th, "model": model, "reasoningEffort": "medium", "modelProvider": "openai", "cwd": p["cwd"],
 			"approvalPolicy": p["approvalPolicy"], "approvalsReviewer": "user", "sandbox": map[string]any{"type": "readOnly"}}, nil
 	case "turn/start":
 		f.mu.Lock()
@@ -92,6 +98,36 @@ func (f *fakeCodex) request(ctx context.Context, method string, params json.RawM
 		}
 		f.say(fmt.Sprint(p["expectedTurnId"]), "s1", " steer="+string(params))
 		return map[string]any{"turnId": p["expectedTurnId"]}, nil
+	case "model/list":
+		if os.Getenv("PADDOCK_FAKE_CODEX_NO_MODELS") == "1" {
+			return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: method}
+		}
+		efforts := func(ids ...string) []any {
+			var out []any
+			for _, id := range ids {
+				out = append(out, map[string]any{"reasoningEffort": id, "description": id})
+			}
+			return out
+		}
+		return map[string]any{"data": []any{
+			map[string]any{"id": "fake", "model": "fake", "displayName": "Fake", "description": "", "hidden": false, "isDefault": true,
+				"defaultReasoningEffort": "medium", "supportedReasoningEfforts": efforts("low", "medium", "high")},
+			map[string]any{"id": "fake-mini", "model": "fake-mini", "displayName": "Fake Mini", "description": "", "hidden": false, "isDefault": false,
+				"defaultReasoningEffort": "low", "supportedReasoningEfforts": efforts("low")},
+			map[string]any{"id": "secret", "model": "secret", "displayName": "Secret", "description": "", "hidden": true, "isDefault": false,
+				"defaultReasoningEffort": "low", "supportedReasoningEfforts": efforts("low")},
+		}}, nil
+	case "thread/compact/start":
+		f.mu.Lock()
+		f.n++
+		id := fmt.Sprintf("turn-%d", f.n)
+		f.mu.Unlock()
+		go func() {
+			f.notify("turn/started", map[string]any{"turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}})
+			f.notify("item/completed", map[string]any{"turnId": id, "item": map[string]any{"type": "contextCompaction", "id": "cc1"}})
+			f.done(id, "completed", "")
+		}()
+		return map[string]any{}, nil
 	case "turn/interrupt":
 		f.mu.Lock()
 		if c := f.interrupts[fmt.Sprint(p["turnId"])]; c != nil {
@@ -240,6 +276,13 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": map[string]any{"type": "contextCompaction", "id": "cc1"}})
 		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": map[string]any{"type": "contextCompaction", "id": "cc1"}})
 		f.say(turn, "m1", "recovered")
+		f.done(turn, "completed", "")
+	case "sent":
+		f.mu.Lock()
+		cfg, _ := json.Marshal(f.start["config"])
+		start := fmt.Sprintf("thread model=%v config=%s instructions=%v", f.start["model"], cfg, f.start["developerInstructions"])
+		f.mu.Unlock()
+		f.say(turn, "m1", fmt.Sprintf("%s\nturn model=%v effort=%v", start, p["model"], p["effort"]))
 		f.done(turn, "completed", "")
 	case "fail":
 		f.notify("error", map[string]any{"turnId": turn, "willRetry": false, "error": map[string]any{"message": "boom"}})

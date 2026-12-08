@@ -55,6 +55,49 @@ type ModeMap struct {
 	Plan   []string `json:"plan,omitempty"`
 	Bypass []string `json:"bypass,omitempty"`
 	Native bool     `json:"native,omitempty"`
+	// PlanOption is a config option of the agent that is its planning
+	// switch, where planning is not one of its modes (Codex's
+	// collaboration mode): set to On in plan, to Off in any other mode.
+	PlanOption *PlanOption `json:"plan_option,omitempty"`
+}
+
+// PlanOption names a select config option and its two values.
+type PlanOption struct {
+	ID  string `json:"id"`
+	On  string `json:"on"`
+	Off string `json:"off"`
+}
+
+// syncPlan sets the agent's planning option to match permission mode pm,
+// when the agent has one (ModeMap.PlanOption) and it is not already so. It
+// reports whether it changed the option.
+func (s *Session) syncPlan(ctx context.Context, c *acp.Client, sid, pm string) bool {
+	if s.agent.Modes == nil || s.agent.Modes.PlanOption == nil || c == nil || sid == "" {
+		return false
+	}
+	po := s.agent.Modes.PlanOption
+	want := po.Off
+	if pm == ModePlan {
+		want = po.On
+	}
+	for _, o := range c.ConfigOptions(sid) {
+		if o.ID != po.ID {
+			continue
+		}
+		has := false
+		for _, v := range o.Flat() {
+			has = has || v.Value == want
+		}
+		if !has || o.Current() == want {
+			return false
+		}
+		if err := c.SetConfigOption(ctx, sid, o.ID, want); err != nil {
+			s.publish(EventNotice, map[string]string{"message": o.Name + " not set: " + err.Error()})
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 func (mm *ModeMap) list(pm string) []string {
@@ -400,6 +443,9 @@ func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *
 		if err := c.SetMode(ctx, sid, agentMode); err != nil {
 			return s.Meta(), fmt.Errorf("set the agent's mode %s: %w", agentMode, err)
 		}
+	}
+	if ready && pm != "" && s.syncPlan(ctx, c, sid, pm) {
+		s.publish(EventConfig, ConfigEvent{ConfigOptions: c.ConfigOptions(sid)})
 	}
 	s.mu.Lock()
 	prev := s.meta.PermissionMode

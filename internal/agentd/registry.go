@@ -116,8 +116,11 @@ func Builtins() []Agent {
 				Gateway: []string{"-c", `openai_base_url="{gateway}/v1"`}},
 			// codex-acp 2.x: read-only / workspace-write / agent (auto review) /
 			// agent-full-access; older: read-only / auto / full-access.
+			// Planning is its collaboration mode (a config option), on top
+			// of read-only.
 			Modes: &ModeMap{Ask: []string{"read-only"}, Edit: []string{"workspace-write", "auto"}, Plan: []string{"read-only"},
-				Bypass: []string{"agent-full-access", "full-access"}},
+				Bypass:     []string{"agent-full-access", "full-access"},
+				PlanOption: &PlanOption{ID: "collaboration_mode", On: "plan", Off: "default"}},
 		},
 		{
 			// Antigravity CLI's native ACP server (v1.5.0+); it reuses the

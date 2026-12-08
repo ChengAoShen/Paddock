@@ -15,6 +15,12 @@
 //	read-only    on-request, read-only sandbox
 //	auto         on-request, workspace-write sandbox (default)
 //	full-access  never ask, no sandbox
+//
+// The model and the reasoning effort are config options, their choices
+// read from the app-server's model/list; a change goes with the next
+// turn/start. What a session starts with beyond its directory comes in
+// session/new's _meta.paddock (see Launch). The prompt "/compact" compacts
+// the thread (thread/compact/start), and is announced as a command.
 package codex
 
 import (
@@ -161,9 +167,9 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		}
 		modes := s.modeState()
 		if method == "session/new" {
-			return acp.NewSessionResponse{SessionID: s.id, Modes: modes}, nil
+			return acp.NewSessionResponse{SessionID: s.id, Modes: modes, ConfigOptions: s.configOptions()}, nil
 		}
-		return acp.LoadSessionResponse{Modes: modes}, nil
+		return acp.LoadSessionResponse{Modes: modes, ConfigOptions: s.configOptions()}, nil
 	case "session/prompt":
 		var req acp.PromptRequest
 		if err := json.Unmarshal(params, &req); err != nil {
@@ -197,6 +203,36 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			return nil, bad(err)
 		}
 		return map[string]any{}, nil
+	case "session/set_config_option":
+		var req struct {
+			SessionID string `json:"sessionId"`
+			ConfigID  string `json:"configId"`
+			Value     string `json:"value"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad(err)
+		}
+		s, err := a.session(req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.setConfig(req.ConfigID, req.Value); err != nil {
+			return nil, bad(err)
+		}
+		return map[string]any{"configOptions": s.configOptions()}, nil
+	case "session/set_model":
+		var req acp.SetModelRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad(err)
+		}
+		s, err := a.session(req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.setConfig(modelOption, req.ModelID); err != nil {
+			return nil, bad(err)
+		}
+		return map[string]any{}, nil
 	}
 	return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: "method not found: " + method}
 }
@@ -208,8 +244,9 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
+	l := launchOf(req.Meta)
 	s := &session{agent: a, cwd: cwd, mode: defaultMode, items: map[string]*acp.ToolCall{}, threads: map[string]string{}}
-	args := appServerArgs(os.Getenv(BaseURLEnv), req.McpServers)
+	args := append(appServerArgs(os.Getenv(BaseURLEnv), req.McpServers), l.Args...)
 	proc, err := startAppServer(ctx, a.opts, cwd, args, acp.Handlers{Request: s.serverRequest, Notify: s.serverNotify})
 	if err != nil {
 		return nil, err
@@ -219,8 +256,19 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 	s.mu.Unlock()
 	m := modes[defaultMode]
 	params := map[string]any{"cwd": cwd, "approvalPolicy": m.approval, "sandbox": m.sandbox}
+	if l.Model != "" {
+		params["model"] = l.Model
+	}
+	if len(l.Config) > 0 {
+		params["config"] = l.Config
+	}
+	if l.Instructions != "" {
+		params["developerInstructions"] = l.Instructions
+	}
 	var res struct {
 		Thread thread `json:"thread"`
+		Model  string `json:"model"`
+		Effort string `json:"reasoningEffort"`
 	}
 	method := "thread/start"
 	if req.SessionID != "" {
@@ -236,6 +284,16 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: method + ": no thread id"}
 	}
 	s.id = res.Thread.ID
+	s.models = listModels(ctx, proc)
+	s.mu.Lock()
+	s.model, s.effort = res.Model, res.Effort
+	if l.Model != "" {
+		s.model, s.modelSet = l.Model, true
+	}
+	if l.Effort != "" {
+		s.effort, s.effortSet = l.Effort, true
+	}
+	s.mu.Unlock()
 	a.mu.Lock()
 	old := a.sessions[s.id]
 	a.sessions[s.id] = s

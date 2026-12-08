@@ -38,7 +38,15 @@ type session struct {
 
 	mu        sync.Mutex
 	mode      string
-	modeDirty bool                     // send the mode with the next turn/start
+	modeDirty bool // send the mode with the next turn/start
+	// models are the app-server's (model/list); model and effort the
+	// thread's, sent with turn/start once Paddock has chosen them.
+	models    []modelInfo
+	model     string
+	effort    string
+	modelSet  bool
+	effortSet bool
+	announced bool                     // the commands were announced
 	turn      *turn                    // the running prompt, if any
 	items     map[string]*acp.ToolCall // tool calls shown, by item id
 	limits    map[string]string        // rate limit windows' state last told, by name
@@ -140,7 +148,24 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 		params["approvalPolicy"] = m.approval
 		params["sandboxPolicy"] = map[string]any{"type": m.policy}
 	}
+	if s.modelSet && s.model != "" {
+		params["model"] = s.model
+	}
+	if s.effortSet && s.effort != "" {
+		params["effort"] = s.effort
+	}
+	announce := !s.announced
+	s.announced = true
 	s.mu.Unlock()
+	if announce {
+		s.update(map[string]any{"sessionUpdate": acp.UpdateCommands, "availableCommands": commands})
+	}
+	method := "turn/start"
+	if isCompact(blocks) {
+		// Compaction runs as a turn of its own: its turn/started and
+		// turn/completed arrive like any other's.
+		method, params, dirty = "thread/compact/start", map[string]any{"threadId": s.id}, false
+	}
 	defer func() {
 		s.mu.Lock()
 		s.turn = nil
@@ -150,7 +175,7 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 	var res struct {
 		Turn turnInfo `json:"turn"`
 	}
-	if err := s.server().call(ctx, "turn/start", params, &res); err != nil {
+	if err := s.server().call(ctx, method, params, &res); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

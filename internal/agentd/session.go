@@ -1173,6 +1173,7 @@ func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
 	if pm == "" {
 		pm = ModeAsk
 	}
+	s.syncPlan(ctx, c, sid, pm)
 	s.mu.Lock()
 	s.wantMode = want
 	s.meta.Mode, s.meta.PermissionMode = want, pm

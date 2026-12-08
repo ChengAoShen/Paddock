@@ -505,7 +505,8 @@ func TestCancel(t *testing.T) {
 func TestModeAndModel(t *testing.T) {
 	c := newClient(t)
 	s := c.newSession(t.TempDir())
-	if len(s.ConfigOptions) != 1 || s.ConfigOptions[0].Category != "model" || s.ConfigOptions[0].Current() != "default" {
+	if len(s.ConfigOptions) != 2 || s.ConfigOptions[0].Category != "model" || s.ConfigOptions[0].Current() != "default" ||
+		s.ConfigOptions[1].Category != "thought_level" || s.ConfigOptions[1].Current() != "default" {
 		t.Fatalf("config options = %+v", s.ConfigOptions)
 	}
 	c.call("session/set_mode", acp.SetModeRequest{SessionID: s.SessionID, ModeID: "acceptEdits"}, nil)
@@ -516,8 +517,13 @@ func TestModeAndModel(t *testing.T) {
 		ConfigOptions []acp.ConfigOption `json:"configOptions"`
 	}
 	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: s.SessionID, ConfigID: "model", Value: "opus"}, &cfg)
-	if len(cfg.ConfigOptions) != 1 || cfg.ConfigOptions[0].Current() != "opus" {
+	if len(cfg.ConfigOptions) != 2 || cfg.ConfigOptions[0].Current() != "opus" {
 		t.Fatalf("set model = %+v", cfg)
+	}
+	// A model by its full name is taken, and shows as a choice.
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: s.SessionID, ConfigID: "model", Value: "claude-opus-5-5[1m]"}, &cfg)
+	if o := cfg.ConfigOptions[0]; o.Current() != "claude-opus-5-5[1m]" || len(o.Options) != 5 {
+		t.Fatalf("set a full model name = %+v", o)
 	}
 	if _, err := c.prompt(s.SessionID, acp.TextBlock("mode")); err != nil {
 		t.Fatal(err)
@@ -605,4 +611,56 @@ func TestPromptContent(t *testing.T) {
 	}
 	want := []string{"text:look", "text:[@a.go](file:///w/a.go)", "text:[@b.go](file:///w/b.go)\n<context ref=\"file:///w/b.go\">\npackage b\n</context>"}
 	expect(t, texts, want)
+}
+
+// What _meta.paddock names goes on claude's command line, at the first
+// start and at every later one; a changed effort waits for the next start.
+func TestLaunchEffortAndArgs(t *testing.T) {
+	c := newClient(t)
+	var s acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{},
+		Meta: json.RawMessage(`{"paddock":{"effort":"high","model":"claude-opus-5-5","args":["--max-turns","3","--add-dir","/tmp/x"]}}`)}, &s)
+	if len(s.ConfigOptions) != 2 || s.ConfigOptions[0].Current() != "claude-opus-5-5" || s.ConfigOptions[1].ID != "effort" ||
+		s.ConfigOptions[1].Current() != "high" || s.ConfigOptions[1].Description == "" {
+		t.Fatalf("config options = %+v", s.ConfigOptions)
+	}
+	auto := false
+	for _, m := range s.Modes.AvailableModes {
+		auto = auto || m.ID == "auto"
+	}
+	if !auto {
+		t.Fatalf("no auto mode in %+v", s.Modes.AvailableModes)
+	}
+	c.call("session/set_mode", acp.SetModeRequest{SessionID: s.SessionID, ModeID: "auto"}, nil)
+	if _, err := c.prompt(s.SessionID, acp.TextBlock("args")); err != nil {
+		t.Fatal(err)
+	}
+	txt := c.text()
+	for _, want := range []string{"--effort high", "--model claude-opus-5-5", "--max-turns 3 --add-dir /tmp/x", "--session-id " + s.SessionID} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("no %q in the first start's args: %q", want, txt)
+		}
+	}
+	var cfg struct {
+		ConfigOptions []acp.ConfigOption `json:"configOptions"`
+	}
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: s.SessionID, ConfigID: "effort", Value: "xhigh"}, &cfg)
+	if len(cfg.ConfigOptions) != 2 || cfg.ConfigOptions[1].Current() != "xhigh" {
+		t.Fatalf("set effort = %+v", cfg)
+	}
+	if err := c.try("session/set_config_option", acp.SetConfigOptionRequest{SessionID: s.SessionID, ConfigID: "effort", Value: "bogus"}, nil); !acp.IsCode(err, acp.CodeInvalidParams) {
+		t.Fatalf("bogus effort: %v", err)
+	}
+	// The running claude keeps its effort; the next one gets the new.
+	_, _ = c.prompt(s.SessionID, acp.TextBlock("crash"))
+	c.take()
+	if _, err := c.prompt(s.SessionID, acp.TextBlock("args")); err != nil {
+		t.Fatal(err)
+	}
+	txt = c.text()
+	for _, want := range []string{"--effort xhigh", "--resume " + s.SessionID, "--max-turns 3", "--permission-mode auto"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("no %q in the restart's args: %q", want, txt)
+		}
+	}
 }

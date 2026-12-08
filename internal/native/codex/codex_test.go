@@ -216,6 +216,8 @@ func summary(us []acp.SessionNotification) []string {
 			var m struct{ Severity, Title, Description, Status string }
 			_ = json.Unmarshal(u.Raw, &m)
 			out = append(out, strings.TrimSpace(strings.Join([]string{u.Kind, m.Severity, m.Status, m.Title, m.Description}, " ")))
+		case acp.UpdateCommands:
+			// Announced once, with the first prompt (see TestCompact).
 		default:
 			out = append(out, u.Kind)
 		}
@@ -567,5 +569,141 @@ func TestUserInput(t *testing.T) {
 		`{"text":"\u003cfile path=\"/w/a.go\"\u003e\npackage a\n\u003c/file\u003e","type":"text"},{"text":"File: /w/b.txt","type":"text"}]`
 	if string(b) != want {
 		t.Errorf("userInput =\n%s\nwant\n%s", b, want)
+	}
+}
+
+func optionsByID(list []acp.ConfigOption) map[string]acp.ConfigOption {
+	out := map[string]acp.ConfigOption{}
+	for _, o := range list {
+		out[o.ID] = o
+	}
+	return out
+}
+
+// The model and the effort are config options read from model/list; what
+// is chosen goes with the next turn/start, and _meta.paddock with
+// thread/start.
+func TestModelAndEffortOptions(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	var res acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{}}, &res)
+	o := optionsByID(res.ConfigOptions)
+	if len(o) != 2 || o["model"].Category != "model" || o["model"].Current() != "fake" || len(o["model"].Options) != 2 ||
+		o["reasoning_effort"].Category != "thought_level" || o["reasoning_effort"].Current() != "medium" || len(o["reasoning_effort"].Options) != 3 {
+		t.Fatalf("config options = %+v", res.ConfigOptions)
+	}
+	sid := res.SessionID
+	// Nothing chosen: the turn carries neither.
+	if _, err := c.prompt(sid, "sent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.Contains(got, "thread model=<nil> config=null instructions=<nil>") || !strings.HasSuffix(got, "turn model=<nil> effort=<nil>") {
+		t.Errorf("an untouched session sent %q", got)
+	}
+	var cfg struct {
+		ConfigOptions []acp.ConfigOption `json:"configOptions"`
+	}
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "reasoning_effort", Value: "high"}, &cfg)
+	if got := optionsByID(cfg.ConfigOptions)["reasoning_effort"].Current(); got != "high" {
+		t.Fatalf("effort = %q", got)
+	}
+	if err := c.callErr("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "reasoning_effort", Value: "ultra"}, nil); !acp.IsCode(err, acp.CodeInvalidParams) {
+		t.Errorf("an effort the model lacks: %v", err)
+	}
+	if err := c.callErr("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "nope", Value: "x"}, nil); !acp.IsCode(err, acp.CodeInvalidParams) {
+		t.Errorf("an unknown option: %v", err)
+	}
+	if _, err := c.prompt(sid, "sent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn model=<nil> effort=high") {
+		t.Errorf("after the effort: %q", got)
+	}
+	// Another model: its efforts replace the list, and an effort it lacks
+	// gives way to its default.
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "model", Value: "fake-mini"}, &cfg)
+	o = optionsByID(cfg.ConfigOptions)
+	if o["model"].Current() != "fake-mini" || o["reasoning_effort"].Current() != "low" || len(o["reasoning_effort"].Options) != 1 {
+		t.Fatalf("after the model: %+v", cfg.ConfigOptions)
+	}
+	if _, err := c.prompt(sid, "sent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn model=fake-mini effort=low") {
+		t.Errorf("after the model: %q", got)
+	}
+	c.call("session/set_model", acp.SetModelRequest{SessionID: sid, ModelID: "fake"}, nil)
+	if _, err := c.prompt(sid, "sent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.Contains(got, "turn model=fake effort=") {
+		t.Errorf("after set_model: %q", got)
+	}
+}
+
+func TestLaunchMeta(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	var res acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{}, Meta: json.RawMessage(`{"paddock":{
+		"model":"gpt-x","effort":"high","instructions":"Be brief.","config":{"model_auto_compact_token_limit":150000,"web_search":"live"},
+		"args":["-c","sandbox_workspace_write.writable_roots=[\"/data\"]"]}}`)}, &res)
+	o := optionsByID(res.ConfigOptions)
+	// A model the list lacks is still the current choice.
+	if o["model"].Current() != "gpt-x" || len(o["model"].Options) != 3 {
+		t.Fatalf("model option = %+v", o["model"])
+	}
+	if _, err := c.prompt(res.SessionID, "sent"); err != nil {
+		t.Fatal(err)
+	}
+	got := messages(c.take())
+	for _, want := range []string{`thread model=gpt-x config={"model_auto_compact_token_limit":150000,"web_search":"live"} instructions=Be brief.`, "turn model=gpt-x effort=high"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in %q", want, got)
+		}
+	}
+	if _, err := c.prompt(res.SessionID, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.Contains(got, `args=app-server -c sandbox_workspace_write.writable_roots=["/data"]`) {
+		t.Errorf("args = %q", got)
+	}
+}
+
+// An app-server without model/list gives a session without options.
+func TestNoModelList(t *testing.T) {
+	setup(t)
+	t.Setenv("PADDOCK_FAKE_CODEX_NO_MODELS", "1")
+	c := newClient(t)
+	var res acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{}}, &res)
+	if len(res.ConfigOptions) != 0 {
+		t.Fatalf("config options = %+v", res.ConfigOptions)
+	}
+}
+
+// "/compact" is announced as a command and compacts the thread.
+func TestCompact(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	res, err := c.prompt(sid, "/compact")
+	if err != nil || res.StopReason != acp.StopEndTurn {
+		t.Fatalf("compact = %+v, %v", res, err)
+	}
+	us := c.take()
+	if len(us) == 0 || us[0].Update.Kind != acp.UpdateCommands || len(us[0].Update.Commands) != 1 || us[0].Update.Commands[0].Name != "compact" {
+		t.Fatalf("commands not announced: %v", summary(us))
+	}
+	if got := strings.Join(summary(us), ","); !strings.Contains(got, acp.UpdateCompaction+"  completed") {
+		t.Errorf("updates = %q", got)
+	}
+	// The session goes on.
+	if _, err := c.prompt(sid, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); got != "echo: hello" {
+		t.Errorf("after compacting: %q", got)
 	}
 }

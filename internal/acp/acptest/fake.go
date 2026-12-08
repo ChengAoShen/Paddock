@@ -78,8 +78,9 @@ type agent struct {
 }
 
 // OptionsEnv, when set, lists the config options the fake agent reports
-// besides its model: "effort" (a thought_level select: low, medium, high)
-// and "fast" (a boolean, when the client advertises boolean options).
+// besides its model: "effort" (a thought_level select: low, medium, high),
+// "fast" (a boolean) and "collab" (Codex's collaboration_mode: default,
+// plan).
 const OptionsEnv = "PADDOCK_FAKE_ACP_OPTIONS"
 
 // CapsEnv lists the session capabilities the fake agent advertises
@@ -110,6 +111,11 @@ func (a *agent) options(sid string) []any {
 			})
 		case "fast":
 			out = append(out, map[string]any{"id": "fast", "name": "Fast mode", "type": "boolean", "currentValue": val("fast", false)})
+		case "collab":
+			out = append(out, map[string]any{
+				"id": "collaboration_mode", "name": "Collaboration mode", "category": "collaboration_mode", "type": "select", "currentValue": val("collaboration_mode", "default"),
+				"options": []any{map[string]any{"value": "default", "name": "Default"}, map[string]any{"value": "plan", "name": "Plan"}},
+			})
 		}
 	}
 	return out

@@ -121,3 +121,43 @@ func TestConfigOptions(t *testing.T) {
 		}
 	}
 }
+
+// An agent whose planning is a config option (Codex's collaboration mode)
+// gets it set with the plan mode, and unset with any other.
+func TestPlanOption(t *testing.T) {
+	m := fakeWith(t, map[string]string{acptest.OptionsEnv: "collab", acptest.ModesEnv: "read-only,workspace-write"})
+	a, _ := m.reg.Get("fake")
+	a.Modes = &ModeMap{Ask: []string{"read-only"}, Edit: []string{"workspace-write"}, Plan: []string{"read-only"},
+		PlanOption: &PlanOption{ID: "collaboration_mode", On: "plan", Off: "default"}}
+	m.reg.Add(a)
+	ctx := context.Background()
+	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Mode: "plan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := m.Events(ctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rd readyData
+	_ = json.Unmarshal(nextEvent(t, ch, isKind(EventReady)).Data, &rd)
+	if len(rd.ConfigOptions) != 2 || rd.ConfigOptions[1].Current() != "plan" {
+		t.Fatalf("a session started in plan: %+v", rd.ConfigOptions)
+	}
+	nextEvent(t, ch, func(e Event) bool { return e.Kind == EventStatus && strings.Contains(string(e.Data), StatusIdle) })
+	if _, err := m.SetMode(ctx, meta.ID, ModeSetRequest{Mode: "ask"}); err != nil {
+		t.Fatal(err)
+	}
+	var ev ConfigEvent
+	_ = json.Unmarshal(nextEvent(t, ch, isKind(EventConfig)).Data, &ev)
+	if len(ev.ConfigOptions) != 2 || ev.ConfigOptions[1].Current() != "default" {
+		t.Fatalf("after leaving plan: %+v", ev.ConfigOptions)
+	}
+	if _, err := m.SetMode(ctx, meta.ID, ModeSetRequest{Mode: "plan"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(nextEvent(t, ch, isKind(EventConfig)).Data, &ev)
+	if ev.ConfigOptions[1].Current() != "plan" {
+		t.Fatalf("back in plan: %+v", ev.ConfigOptions)
+	}
+}
