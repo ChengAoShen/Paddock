@@ -28,6 +28,10 @@ type App struct {
 	b    Backend
 	opts Options
 
+	// leadChip is what a phone's frame leaves for the first row of a
+	// PhoneLeadRow page (LeadChip), for one frame.
+	leadChip func(c *ui.Context)
+
 	upMu    sync.Mutex
 	update  func(func())
 	pending []func()

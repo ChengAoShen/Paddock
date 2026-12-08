@@ -62,8 +62,9 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 						}
 						// The sample on a phone says so on every page, as the
 						// desktop's top bar does.
+						a.leadChip = nil
 						if w := a.Workspace(); w != nil && w.Source == "mock" && head != "onboarding" {
-							ui.Row(c).Padding(4, 0, 0, 0).Children(func() {
+							chip := func(c *ui.Context) {
 								b := ui.ButtonBase(c).Height(26).Padding(0, 12).Gap(6).Radius(13).Background(k.AccentSoft).
 									Label(T("Sample workspace"))
 								b.Children(func() {
@@ -73,7 +74,12 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 								if b.Clicked() && head != "me" {
 									router.Push("/me")
 								}
-							})
+							}
+							if d, ok := Lookup(head); ok && d.PhoneLeadRow && r.Path() == "/"+head {
+								a.leadChip = chip
+							} else {
+								ui.Row(c).Padding(4, 0, 0, 0).Children(func() { chip(c) })
+							}
 						}
 						a.buildPageBar(c, r, router, true, bar)
 					})
