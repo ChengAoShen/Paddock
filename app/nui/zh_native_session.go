@@ -4,6 +4,8 @@ package nui
 // has.
 var zhNativeSession = map[string]string{
 	"Double-click to rename":            "双击重命名",
+	"Latest message":                    "最新消息",
+	"Final message":                     "最终回复",
 	"Copy as Markdown":                  "复制为 Markdown",
 	"Save as a Markdown file…":          "保存为 Markdown 文件…",
 	"Open a shell here":                 "在此打开终端",

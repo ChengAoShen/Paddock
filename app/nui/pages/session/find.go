@@ -65,7 +65,10 @@ func itemText(it *client.Item) string {
 		add(tc.Input, tc.Diff, tc.Output)
 	}
 	if sub := it.Sub; sub != nil {
-		add(sub.Name, sub.Task, sub.Summary)
+		add(sub.Name, sub.Task, sub.Summary, sub.Message, sub.Final)
+		for _, s := range sub.Steps {
+			add(s.Title, s.Input, s.Output)
+		}
 	}
 	add(it.Files...)
 	return strings.Join(parts, "\n")

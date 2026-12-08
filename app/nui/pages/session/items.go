@@ -458,7 +458,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		}
 	case "subagent":
 		if it.Sub != nil {
-			subAgent(c, p, st, it)
+			subAgent(c, p, st, w, it)
 		}
 	case "deliverable":
 		deliverable(c, p, w, it)
@@ -712,78 +712,83 @@ func card(c *ui.Context) ui.Element {
 // toolCard is a tool call (.toolcard): its title and target, its time and
 // state; it opens to its input, diff and output.
 func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
+	card(c).Children(func() { toolRow(c, p, st, it.ID, it.Tool, it.Duration, 36) })
+}
+
+// toolRow is what a tool card holds: the row of the call (height high; key
+// is where its open state is kept, dur its time in seconds) and, once it is
+// open, its input, diff and output; the images of its result show either
+// way. A sub-agent's steps are drawn with it too.
+func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolCall, dur float64, height float32) {
 	k := nui.Tok(c)
-	tc := it.Tool
-	open := st.open[it.ID]
-	card(c).Children(func() {
-		h := ui.ButtonBase(c).Height(36).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(tc.Title)
-		if h.Clicked() {
-			toggle(st, it.ID)
+	open := st.open[key]
+	h := ui.ButtonBase(c).Height(height).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(tc.Title)
+	if h.Clicked() {
+		toggle(st, key)
+	}
+	h.Children(func() {
+		nui.Icon(c, iconOr(toolIcon, tc.Kind, "wrench"), 15).TextColor(k.Text3)
+		ui.Text(c, tc.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Shrink(1)
+		// Where: from the session's directory, and not when the title has
+		// said it.
+		if loc := relPath(st.dir, tc.Locations); loc != "" && !strings.HasSuffix(tc.Title, loc) {
+			ui.Text(c, loc).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().TruncateMiddle().
+				Shrink(2).MaxWidth(260).Tooltip(tc.Locations[0])
 		}
-		h.Children(func() {
-			nui.Icon(c, iconOr(toolIcon, tc.Kind, "wrench"), 15).TextColor(k.Text3)
-			ui.Text(c, tc.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Shrink(1)
-			// Where: from the session's directory, and not when the title
-			// has said it.
-			if loc := relPath(st.dir, tc.Locations); loc != "" && !strings.HasSuffix(tc.Title, loc) {
-				ui.Text(c, loc).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().TruncateMiddle().
-					Shrink(2).MaxWidth(260).Tooltip(tc.Locations[0])
-			}
-			ui.Spacer(c)
-			if it.Duration > 0 {
-				ui.Text(c, nui.DurationText(it.Duration)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-			}
-			tdot(c, toolState(tc.Status))
-			ui.Box(c).TextColor(k.Text3).Rotate(h.Animate("chev", b2f(open)*180, 150e6)).Children(func() { nui.Icon(c, "chevron.down", 14) })
-		})
-		if open {
-			ui.Column(c).Padding(0, 12, 12, 12).Gap(8).Children(func() {
-				if edits(tc) {
-					for i, l := range tc.Locations {
-						if i == 3 {
-							break
-						}
-						path := l
-						b := ui.ButtonBase(c.Key(i)).Padding(2, 6).Radius(nui.RBtn).AlignSelf(ui.Start).MinWidth(0).Label(nui.T("Show in Changes")).Tooltip(l)
-						if b.Hovered() {
-							b.Background(k.Hover)
-						}
-						if b.Clicked() {
-							openInChanges(p, st, path)
-						}
-						b.Children(func() {
-							ui.Text(c, l).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.AccentInk).SingleLine().TruncateMiddle()
-						})
-					}
-				}
-				if tc.Input != "" {
-					pre(c, p, tc.Input, k.Text)
-				}
-				if tc.Diff != "" {
-					path := ""
-					if len(tc.Locations) > 0 {
-						path = tc.Locations[0]
-					}
-					diffBlock(c, p, st, it.ID+"\x00diff", tc.Diff, path)
-				}
-				switch {
-				case tc.Output == "":
-				case tc.Kind == "switch_mode":
-					// ExitPlanMode's plan is Markdown.
-					ui.Column(c).Padding(8, 10).Radius(nui.RBtn).Background(k.Well).Children(func() { markdown.View(c, tc.Output, &st.mdSoft) })
-				default:
-					pre(c, p, tc.Output, k.Text2)
-				}
-			})
-		} else if tc.Status == "in_progress" && tc.Output != "" {
-			// A running tool shows where its output is without being opened.
-			ui.Column(c).Padding(0, 12, 12, 12).Children(func() { pre(c, p, tail(tc.Output, 6), k.Text2) })
+		ui.Spacer(c)
+		if dur > 0 {
+			ui.Text(c, nui.DurationText(dur)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
 		}
-		// The images of its result show whether it is open or not.
-		if len(tc.Images) > 0 {
-			ui.Column(c).Padding(0, 12, 12, 12).Children(func() { thumbs(c, p, st, tc.Images) })
-		}
+		tdot(c, toolState(tc.Status))
+		ui.Box(c).TextColor(k.Text3).Rotate(h.Animate("chev", b2f(open)*180, 150e6)).Children(func() { nui.Icon(c, "chevron.down", 14) })
 	})
+	if open {
+		ui.Column(c).Padding(0, 12, 12, 12).Gap(8).Children(func() {
+			if edits(tc) {
+				for i, l := range tc.Locations {
+					if i == 3 {
+						break
+					}
+					path := l
+					b := ui.ButtonBase(c.Key(i)).Padding(2, 6).Radius(nui.RBtn).AlignSelf(ui.Start).MinWidth(0).Label(nui.T("Show in Changes")).Tooltip(l)
+					if b.Hovered() {
+						b.Background(k.Hover)
+					}
+					if b.Clicked() {
+						openInChanges(p, st, path)
+					}
+					b.Children(func() {
+						ui.Text(c, l).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.AccentInk).SingleLine().TruncateMiddle()
+					})
+				}
+			}
+			if tc.Input != "" {
+				pre(c, p, tc.Input, k.Text)
+			}
+			if tc.Diff != "" {
+				path := ""
+				if len(tc.Locations) > 0 {
+					path = tc.Locations[0]
+				}
+				diffBlock(c, p, st, key+"\x00diff", tc.Diff, path)
+			}
+			switch {
+			case tc.Output == "":
+			case tc.Kind == "switch_mode":
+				// ExitPlanMode's plan is Markdown.
+				ui.Column(c).Padding(8, 10).Radius(nui.RBtn).Background(k.Well).Children(func() { markdown.View(c, tc.Output, &st.mdSoft) })
+			default:
+				pre(c, p, tc.Output, k.Text2)
+			}
+		})
+	} else if tc.Status == "in_progress" && tc.Output != "" {
+		// A running tool shows where its output is without being opened.
+		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { pre(c, p, tail(tc.Output, 6), k.Text2) })
+	}
+	// The images of its result show whether it is open or not.
+	if len(tc.Images) > 0 {
+		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { thumbs(c, p, st, tc.Images) })
+	}
 }
 
 // thumbs are images the agent showed, in a message or a tool's result:
@@ -904,84 +909,6 @@ func diffBlock(c *ui.Context, p *nui.Page, st *state, key, diff, path string) {
 			if nui.Btn(c, nui.T("Show less"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
 				toggle(st, key)
 			}
-		}
-	})
-}
-
-// subAgent is a sub-agent: one inside this session (Claude Code's Task
-// tool) folds its steps under it; one with a session of its own opens it.
-func subAgent(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
-	k := nui.Tok(c)
-	sub := it.Sub
-	done := sub.Status == client.StatusDone || sub.Status == "completed"
-	word, col := "Running", k.AccentInk
-	if done {
-		word, col = "Done", k.GreenFG
-	} else if sub.Status == client.StatusError {
-		word, col = "Error", k.RedFG
-	}
-	state := nui.T(word)
-	if sub.Duration > 0 {
-		state += " · " + nui.DurationText(sub.Duration)
-	}
-	if sub.SessionID == "" {
-		open := st.open[it.ID]
-		card(c).Children(func() {
-			h := ui.ButtonBase(c).Height(36).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(sub.Name)
-			if h.Clicked() {
-				toggle(st, it.ID)
-			}
-			h.Children(func() {
-				nui.Icon(c, "people", 15).TextColor(k.Text3)
-				ui.Text(c, nui.T("Sub-agent")+" · "+sub.Name).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Shrink(0)
-				ui.Text(c, sub.Task).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Grow(1).Shrink(1)
-				ui.Text(c, nui.T("{0} tool calls", sub.Tools)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-				ui.Text(c, state).FontSize(nui.FSSm).FontWeight(600).TextColor(col).Shrink(0)
-				ui.Box(c).TextColor(k.Text3).Rotate(h.Animate("chev", b2f(open)*180, 150e6)).Children(func() { nui.Icon(c, "chevron.down", 14) })
-			})
-			if open {
-				ui.Column(c).Padding(0, 12, 12, 12).Gap(2).Children(func() {
-					if sub.Summary != "" {
-						ui.Text(c, sub.Summary).FontSize(nui.FSSm).TextColor(k.Text2).PaddingBottom(6)
-						ui.Box(c).Height(1).Background(k.Hairline).MarginBottom(2)
-					}
-					for i, s := range sub.Steps {
-						if s == nil {
-							continue
-						}
-						ui.Row(c.Key(i)).MinHeight(24).Gap(8).MinWidth(0).Children(func() {
-							nui.Icon(c, iconOr(toolIcon, s.Kind, "wrench"), 13).TextColor(k.Text3)
-							ui.Text(c, s.Title).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Grow(1).Shrink(1)
-							if len(s.Locations) > 0 {
-								ui.Text(c, s.Locations[0]).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(2)
-							}
-							st := toolState(s.Status)
-							if st == "waiting" {
-								st = "running"
-							}
-							tdot(c, st)
-						})
-					}
-				})
-			}
-		})
-		return
-	}
-	b := nui.Frost(c, ui.ButtonBase(c)).Column().Padding(10, 12).Gap(4).Radius(nui.RTile).AlignItems(ui.Stretch).Label(sub.Name)
-	if b.Hovered() {
-		b.Background(k.Hover)
-	}
-	if b.Clicked() {
-		p.Go("/session/" + sub.SessionID)
-	}
-	b.Children(func() {
-		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
-			ui.Text(c, nui.T("Sub-agent")+" · "+sub.Name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
-			ui.Text(c, sub.Task).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Grow(1).Shrink(1)
-			ui.Text(c, state).FontSize(nui.FSSm).FontWeight(600).TextColor(col).Shrink(0)
-		})
-		if sub.Summary != "" {
-			ui.Text(c, sub.Summary).FontSize(nui.FSSm).TextColor(k.Text2)
 		}
 	})
 }
