@@ -11,6 +11,7 @@ func init() {
 		"You sign in here and the account is kept on {0}":                                                "在这里登录，账号保存在 {0} 上",
 		"When the page shows a code, or ends on a page that does not load, paste it or its address here": "页面显示代码，或最后停在打不开的页面时，把代码或那个地址粘贴到这里",
 		"Changing routing needs full permission on {0}":                                                  "修改路由需要 {0} 上的完全权限",
+		"Update Paddock on {0} to manage routing from here":                                              "请先更新 {0} 上的 Paddock 才能在这里管理路由",
 		// The Hub refusing a request of this machine.
 		"{0} does not allow this from another machine":                                                 "{0} 不允许从其他机器执行此操作",
 		"Update Paddock on {0} to manage subscriptions from here; until then add them on that machine": "请先更新 {0} 上的 Paddock 才能在这里管理订阅，在那之前请在那台机器上添加",

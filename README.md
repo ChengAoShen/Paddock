@@ -41,13 +41,13 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 
 ## Quick start
 
-**Install** (from [Releases](https://github.com/ChengAoShen/Paddock/releases/latest)):
+**Install** (from [paddock.ing](https://paddock.ing), or [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases/latest)):
 
 | System | Download | Or from a terminal |
 |---|---|---|
-| **macOS** | `.dmg` for Apple silicon or Intel | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
-| **Windows** | `paddock-setup-…-amd64.exe` (or `arm64`), or the portable `.zip`: unzip and run `Paddock.exe` | `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 \| iex` (PowerShell) |
-| **Linux** | `.deb` or `.rpm` | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
+| **macOS** | `.dmg` for Apple silicon or Intel | `curl -fsSL https://dl.paddock.ing/latest/install.sh \| sh` |
+| **Windows** | `paddock-setup-…-amd64.exe` (or `arm64`), or the portable `.zip`: unzip and run `Paddock.exe` | `irm https://dl.paddock.ing/latest/install.ps1 \| iex` (PowerShell) |
+| **Linux** | `.deb` or `.rpm` | `curl -fsSL https://dl.paddock.ing/latest/install.sh \| sh` |
 | **Android** | `.apk` | |
 | **iOS** | TestFlight; App Store soon | |
 

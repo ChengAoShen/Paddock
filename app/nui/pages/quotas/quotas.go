@@ -37,7 +37,13 @@ var windowName = map[string]string{
 
 type state struct {
 	filter string
+	// focus is the account the page was opened on (?account=<id>), marked
+	// for a moment; focused is the last one asked for, scrolled to once.
+	focus, focused, scrolled string
 }
+
+// highlightFor is how long the account opened by ?account= is marked.
+const highlightFor = 1800 * time.Millisecond
 
 func resting(a client.Account) bool { return !a.RestUntil.IsZero() && a.RestUntil.After(time.Now()) }
 
@@ -53,6 +59,16 @@ func view(c *ui.Context, p *nui.Page) {
 		if w == nil {
 			nui.Loading(c)
 			return
+		}
+		if q := p.Query("account"); q != "" && q != st.focused {
+			st.focus, st.focused, st.scrolled = q, q, ""
+			time.AfterFunc(highlightFor, func() {
+				p.App.Update(func() {
+					if st.focus == q {
+						st.focus = ""
+					}
+				})
+			})
 		}
 		rest, toks := 0, int64(0)
 		for _, a := range w.Accounts {
@@ -103,7 +119,12 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			g.Children(func() {
 				for _, a := range list {
-					accountCard(c.Key(a.ID), p, a, full)
+					hl := st.focus == a.ID
+					scroll := st.focused == a.ID && st.scrolled != a.ID
+					if scroll {
+						st.scrolled = a.ID
+					}
+					accountCard(c.Key(a.ID), p, a, full, hl, scroll)
 				}
 			})
 		}
@@ -224,7 +245,7 @@ func stat(c *ui.Context, v, label string, color ui.Color) {
 }
 
 // accountCard is one account of the pool (.qcard).
-func accountCard(c *ui.Context, p *nui.Page, a client.Account, full bool) {
+func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scroll bool) {
 	k := nui.Tok(c)
 	ed, canEdit := p.App.Backend().Source().(client.AccountEditor)
 	canEdit = canEdit && full && (a.Editable || a.Removable)
@@ -235,11 +256,18 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full bool) {
 	if !p.Phone {
 		card.MinHeight(286)
 	}
+	// Opened from the flow (?account=): scrolled to, marked for a moment.
+	if mark {
+		card.Border(2, k.Accent)
+	}
+	if scroll {
+		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+	}
 	card.Children(func() {
 		ui.Row(c).Gap(10).Children(func() {
 			nui.Mark(c, a.Icon, a.Provider, 34)
 			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
-				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine()
+				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(a.Mask)
 				sub := a.Plan
 				if sub == "" {
 					sub = a.Provider

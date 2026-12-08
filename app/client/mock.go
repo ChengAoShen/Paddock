@@ -23,6 +23,7 @@ type mockState struct {
 type Mock struct {
 	mu     sync.Mutex
 	st     *mockState
+	undo   *mockUndo // the routing setup before the last import (mock_routing.go)
 	subs   map[chan Change]struct{}
 	closed chan struct{}
 	once   sync.Once
@@ -810,8 +811,10 @@ func (m *Mock) run() {
 			}
 		}
 		if m.tick%2 == 0 {
-			m.st.ws.RouteLog = append([]RouteEntry{{Time: now, Model: "group/coding", Group: "coding", Account: "ChatGPT Pro", Icon: "openai",
-				Reason: "session sticky (prompt cache)", Status: 200, Latency: 1200 + m.tick%7*90}}, m.st.ws.RouteLog...)
+			m.st.ws.RouteLog = append([]RouteEntry{{Time: now, Model: "group/coding → gpt-6.2-sol", Group: "coding", Account: "codex · ChatGPT Pro", Icon: "openai",
+				Reason: "session sticky (prompt cache)", Status: 200, Latency: 1200 + m.tick%7*90, Session: "a-backend", Provider: "codex",
+				Upstream: "gpt-6.2-sol", AccountID: "pro", Tokens: 31_000, CostUSD: 0.12}}, m.st.ws.RouteLog...)
+			stepFlow(m.st.ws.Flow, 5, now)
 			if len(m.st.ws.RouteLog) > 40 {
 				m.st.ws.RouteLog = m.st.ws.RouteLog[:40]
 			}

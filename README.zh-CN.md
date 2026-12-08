@@ -41,13 +41,13 @@
 
 ## 快速开始
 
-**安装**（在 [Releases](https://github.com/ChengAoShen/Paddock/releases/latest) 下载）：
+**安装**（在 [paddock.ing](https://paddock.ing/zh/) 下载，或 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases/latest)）：
 
 | 系统 | 下载 | 或在终端里 |
 |---|---|---|
-| **macOS** | Apple 芯片或 Intel 的 `.dmg` | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
-| **Windows** | `paddock-setup-…-amd64.exe`（或 `arm64`），或便携版 `.zip`：解压后运行 `Paddock.exe` | `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 \| iex`（PowerShell） |
-| **Linux** | `.deb` 或 `.rpm` | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
+| **macOS** | Apple 芯片或 Intel 的 `.dmg` | `curl -fsSL https://dl.paddock.ing/latest/install.sh \| sh` |
+| **Windows** | `paddock-setup-…-amd64.exe`（或 `arm64`），或便携版 `.zip`：解压后运行 `Paddock.exe` | `irm https://dl.paddock.ing/latest/install.ps1 \| iex`（PowerShell） |
+| **Linux** | `.deb` 或 `.rpm` | `curl -fsSL https://dl.paddock.ing/latest/install.sh \| sh` |
 | **Android** | `.apk` | |
 | **iOS** | TestFlight；即将上架 App Store | |
 

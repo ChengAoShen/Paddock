@@ -52,6 +52,9 @@ type Workspace struct {
 	Accounts  []Account     `json:"accounts"`
 	Groups    []Group       `json:"groups"`
 	RouteLog  []RouteEntry  `json:"route_log"`
+	// Flow is the requests routed lately, counted by path, for the
+	// Routing page's flow (nil from a gateway that does not count them).
+	Flow *Flow `json:"flow,omitempty"`
 	// Failover is when the gateway moves a request to another account:
 	// "on" on any failure, "quota" only when one runs out, "off" never.
 	Failover     string        `json:"failover,omitempty"`
@@ -95,6 +98,9 @@ type HubInfo struct {
 	// it does not say (older than 0.0.6). Build is "app" or "cli".
 	Release string `json:"release,omitempty"`
 	Build   string `json:"build,omitempty"`
+	// OldRouting: a Hub this machine joined whose gateway has no routing
+	// routes (it is from before them): the routing page only shows.
+	OldRouting bool `json:"old_routing,omitempty"`
 }
 
 // Project is a repository.
@@ -380,7 +386,10 @@ type TeamMessage struct {
 
 // Account is one subscription or key in the pool.
 type Account struct {
-	ID        string `json:"id"`
+	ID string `json:"id"`
+	// Mask is an API-key account's masked key ("sk-…1234"), which its
+	// Label no longer is: the name is the provider's (NameAccounts).
+	Mask      string `json:"mask,omitempty"`
 	Provider  string `json:"provider"`
 	Kind      string `json:"kind,omitempty"`      // the provider's kind (claude, codex…)
 	Strategy  string `json:"strategy,omitempty"`  // how its provider's accounts take turns
@@ -459,6 +468,18 @@ type Group struct {
 	Models   []string `json:"models"`
 	// Tiers make the group route by difficulty (internal/config.Tiers).
 	Tiers *Tiers `json:"tiers,omitempty"`
+	// Fallback is tried after every member is used up or failing.
+	Fallback string `json:"fallback,omitempty"`
+	// Auto: an automatic group's pin, kept in front of its ranking.
+	Auto bool `json:"auto,omitempty"`
+	// Automatic: one of the gateway's automatic groups (auto, best,
+	// balanced, fast), computed from the pool; Customised: the person
+	// pinned a model or tier of it, which reset undoes.
+	Automatic  bool `json:"automatic,omitempty"`
+	Customised bool `json:"customised,omitempty"`
+	// Picks are what the group serves first now, by tier for a
+	// difficulty-routed group (light, standard, heavy), else under "".
+	Picks map[string]string `json:"picks,omitempty"`
 }
 
 // Tiers are a difficulty-routed group's refs per tier ("group/<id>" or
@@ -485,6 +506,20 @@ type RouteEntry struct {
 	// standard, heavy), with why.
 	Tier       string `json:"tier,omitempty"`
 	TierReason string `json:"tier_reason,omitempty"`
+	// Decision says in plain words why a request through an automatic
+	// group went where it went.
+	Decision string `json:"decision,omitempty"`
+	// Mask is the masked key of an API-key account that Account names by
+	// its provider.
+	Mask string `json:"mask,omitempty"`
+	// Session is the Paddock session that asked; Provider, Upstream and
+	// AccountID where it went (Account is the label shown).
+	Session   string  `json:"session,omitempty"`
+	Provider  string  `json:"provider,omitempty"`
+	Upstream  string  `json:"upstream,omitempty"`
+	AccountID string  `json:"account_id,omitempty"`
+	Tokens    int64   `json:"tokens,omitempty"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
 }
 
 // Program is an agent program on a device.

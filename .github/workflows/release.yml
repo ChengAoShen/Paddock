@@ -1,9 +1,19 @@
 # Release: push a tag v<version> (the version in app/mygo.json) and every
 # desktop platform and Android build at the same time, signed, into one
-# draft release, which is published once they all uploaded. Apps update
-# from the release (updates.github in app/mygo.json). iOS goes to
+# draft release, which is published once they all uploaded. iOS goes to
 # TestFlight by its own workflow (ios.yml). The headless CLI goes with
-# them (job cli): paddock-cli-<version>-<os>-<arch>, in SHA256SUMS.
+# them (job cli): paddock-cli-<version>-<os>-<arch>. The last job (publish)
+# makes SHA256SUMS of every file of the release, then publishes it.
+#
+# Downloads go through Paddock's mirror, https://dl.paddock.ing (deploy/dl),
+# which copies the release's files from GitHub the first time they are
+# asked for: apps update from https://dl.paddock.ing/f (updates.url in
+# app/mygo.json), whose update-<target>.json is the latest release's, and
+# whose archives and deltas the manifests name there; install.sh and
+# install.ps1 download from it, and from GitHub when it fails
+# (deploy/dl/install-fallback.py). The files are still all on the GitHub
+# release, which the mirror copies, and from which apps of 0.0.5 and
+# before read the manifests (their archives' addresses are the mirror's).
 #
 # Secrets (gh secret set NAME):
 #   MYGO_UPDATER_PRIVATE_KEY     signs the updates (app/keys/mygo-update.key)
@@ -130,12 +140,42 @@ jobs:
               -o "app/resources/$os-$arch/bin/paddock$exe" ./cmd/paddock
           done
 
-      - name: Build and upload
+      # Not mygo build -upload: it uploads to GitHub only with
+      # updates.github, and the updates are at updates.url (the mirror).
+      - name: Build
+        if: matrix.name != 'Android'
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo "::error::MYGO_UPDATER_PRIVATE_KEY is not set: the build would have no signed updates"; exit 1; }
+          go tool mygo build -platform "${{ matrix.platform }}"
+
+      - name: Upload
         if: matrix.name != 'Android'
         env:
           GH_TOKEN: ${{ github.token }}
-          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: go tool mygo build -platform "${{ matrix.platform }}" -upload
+        run: |
+          shopt -s nullglob
+          # install.sh and install.ps1 fall back to GitHub when the mirror fails
+          python3 ../deploy/dl/install-fallback.py dist/*/install.sh dist/*/install.ps1
+          # what mygo build -upload uploads: the installers and update files,
+          # one install script of a name (the same for every target), and
+          # the manifests last, so that none names a file not there yet
+          files=(dist/*/*.dmg dist/*/*-setup-*.exe dist/*/*.deb dist/*/*.rpm dist/*/*.tar.gz dist/*/*.delta)
+          scripts=(dist/*/install.sh dist/*/install.ps1)
+          seen=" "
+          for s in "${scripts[@]}"; do
+            n="$(basename "$s")"
+            case "$seen" in *" $n "*) ;; *) files+=("$s"); seen="$seen$n " ;; esac
+          done
+          manifests=(dist/*/update-*.json)
+          IFS=, read -ra platforms <<< "${{ matrix.platform }}"
+          if [ "${#manifests[@]}" != "${#platforms[@]}" ]; then
+            echo "::error::${#manifests[@]} update manifests for ${#platforms[@]} platforms: ${manifests[*]}"
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$GITHUB_REF_NAME" "${manifests[@]}" --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Portable Windows builds (.zip, nothing to install)
         if: matrix.name == 'Windows'
@@ -242,16 +282,26 @@ jobs:
         with:
           name: cli-sums
           path: ${{ runner.temp }}/cli-sums
-      - name: The CLI's lines in SHA256SUMS
+      - name: SHA256SUMS of every file of the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # after every build: their uploads merge SHA256SUMS one at a time,
-          # and the app's Hubs check the CLI they fetch against it
+          # After every upload (builds, Windows' portable zips, Android's APK,
+          # the CLI, the manifests): of the files as the release has them.
+          # install.ps1 checks the installer against it, the app's Hubs the
+          # CLI they fetch, people what they downloaded.
           cd "$RUNNER_TEMP"
-          mkdir -p sums && touch sums/SHA256SUMS
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir sums --clobber || true
-          cat sums/SHA256SUMS cli-sums/cli-SHA256SUMS | sort -k2 -u > SHA256SUMS
+          mkdir assets
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
+          rm -f assets/SHA256SUMS
+          (cd assets && sha256sum -- *) | sort -k2 > SHA256SUMS
+          # the CLI's sums, made where it was built, must be those of the
+          # files uploaded
+          while read -r sum name; do
+            grep -qxF "$sum  $name" SHA256SUMS || { echo "::error::$name: SHA-256 $sum where it was built, not as uploaded"; exit 1; }
+          done < cli-sums/cli-SHA256SUMS
+          echo "SHA256SUMS lists $(wc -l < SHA256SUMS) files"
+          grep -q ' paddock-setup-.*-amd64\.exe$' SHA256SUMS || { echo "::error::no Windows installer in SHA256SUMS (install.ps1 needs it)"; exit 1; }
           gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
       - env:
           GH_TOKEN: ${{ github.token }}

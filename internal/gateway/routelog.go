@@ -47,6 +47,9 @@ type RouteEntry struct {
 	// Notices are what the account did otherwise than the request asked
 	// (a 1M context or fast mode its plan does not offer).
 	Notices []string `json:"notices,omitempty"`
+	// Decision says in plain words why a request through an automatic
+	// group went where it went (auto.go decision).
+	Decision string `json:"decision,omitempty"`
 }
 
 // routeLog keeps the last requests, newest first.

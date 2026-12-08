@@ -221,6 +221,7 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 					chosen, changed = "", true
 				}
 				exact := false
+				headed := 0 // 1: under "Automatic", 2: after it
 				for _, m := range models {
 					if q != "" && !strings.Contains(strings.ToLower(m.ID), q) {
 						continue
@@ -228,11 +229,27 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 					if strings.ToLower(m.ID) == q {
 						exact = true
 					}
+					// The automatic groups first, under their heading, each
+					// with what it picks.
+					if m.Automatic && headed == 0 {
+						headed = 1
+						ui.Text(c.Key("h:auto"), T("Automatic")).FontSize(FS2xs).FontWeight(600).TextColor(k.Text3).Padding(4, 8, 2, 8)
+					} else if !m.Automatic && headed == 1 {
+						headed = 2
+						ui.Box(c.Key("h:rest")).Height(1).Background(k.Hairline).Margin(3, 6)
+					}
 					if row("m:"+m.ID, func() {
 						if m.Group {
 							Icon(c, "arrow.triangle.branch", 13).TextColor(k.Text2)
 						} else {
 							Logo(c, m.Icon, m.ID, 14)
+						}
+						if m.Hint != "" {
+							ui.Column(c).MinWidth(0).Children(func() {
+								ui.Text(c, m.ID).Font(Mono).FontSize(FSSm).TextColor(k.Text).SingleLine()
+								ui.Text(c, T(m.Hint)).FontSize(FS2xs).TextColor(k.Text3).SingleLine()
+							})
+							return
 						}
 						ui.Text(c, m.ID).Font(Mono).FontSize(FSSm).TextColor(k.Text).SingleLine()
 					}) {

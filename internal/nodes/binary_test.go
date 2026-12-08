@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // fakeRelease serves releases as GitHub does: /v<version>/SHA256SUMS and
@@ -66,7 +67,7 @@ func TestDefaultBinaryDownloads(t *testing.T) {
 	rel := newFakeRelease(t)
 	rel.bins["1.2.3"] = []byte(strings.Repeat("paddock 1.2.3 for linux/arm64\n", 4000))
 	home := t.TempDir()
-	src := BinarySource{Home: home, Version: "1.2.3", Releases: rel.URL}
+	src := BinarySource{Home: home, Version: "1.2.3", Mirror: rel.URL, Releases: downURL(t)}
 	var said []string
 	path, err := DefaultBinary(src)("linux", "arm64", func(s string) { said = append(said, s) })
 	if err != nil {
@@ -78,7 +79,7 @@ func TestDefaultBinaryDownloads(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != string(rel.bins["1.2.3"]) {
 		t.Fatal("the copy is not the release's CLI")
 	}
-	if len(said) == 0 || said[0] != "Getting Paddock for linux/arm64…" || !strings.HasSuffix(said[len(said)-1], "100%") {
+	if len(said) == 0 || said[0] != "Getting Paddock for linux/arm64 from dl.paddock.ing…" || !strings.HasSuffix(said[len(said)-1], "100%") {
 		t.Fatalf("progress %q", said)
 	}
 	if runtime.GOOS != "windows" {
@@ -128,7 +129,7 @@ func TestDefaultBinaryRefusesWrongHash(t *testing.T) {
 	rel.bins["1.2.3"] = []byte("not what the sums say")
 	rel.sums["1.2.3"] = strings.Repeat("ab", 32)
 	home := t.TempDir()
-	_, err := DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Releases: rel.URL})("linux", "arm64", nil)
+	_, err := DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Mirror: rel.URL, Releases: rel.URL})("linux", "arm64", nil)
 	if err == nil {
 		t.Fatal("took a CLI whose SHA-256 is not the release's")
 	}
@@ -143,7 +144,7 @@ func TestDefaultBinaryRefusesWrongHash(t *testing.T) {
 	}
 
 	// a release without that version says what is missing
-	_, err = DefaultBinary(BinarySource{Home: home, Version: "9.9.9", Releases: rel.URL})("linux", "arm64", nil)
+	_, err = DefaultBinary(BinarySource{Home: home, Version: "9.9.9", Mirror: rel.URL, Releases: rel.URL})("linux", "arm64", nil)
 	if err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("missing release: %v", err)
 	}
@@ -180,5 +181,90 @@ func TestDefaultBinaryLocalChoices(t *testing.T) {
 	got, err = DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Bundled: bundled})(runtime.GOOS, runtime.GOARCH, nil)
 	if err != nil || got != own {
 		t.Fatalf("by hand: %s, %v", got, err)
+	}
+}
+
+// downURL is the address of a server that is not there.
+func downURL(t *testing.T) string {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	return srv.URL
+}
+
+func TestDefaultBinaryMirrorFirstThenGitHub(t *testing.T) {
+	t.Setenv("PADDOCK_SRC", "")
+	bin := []byte("paddock 1.2.3")
+	mirror, github := newFakeRelease(t), newFakeRelease(t)
+	github.bins["1.2.3"] = bin
+
+	// the mirror is down: GitHub gives it, and the progress says so
+	home := t.TempDir()
+	var said []string
+	path, err := DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Mirror: downURL(t), Releases: github.URL})("linux", "arm64", func(s string) { said = append(said, s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != string(bin) {
+		t.Fatalf("got %q", b)
+	}
+	if said[0] != "Getting Paddock for linux/arm64 from dl.paddock.ing…" || said[1] != "dl.paddock.ing did not give it. Getting Paddock for linux/arm64 from GitHub…" {
+		t.Fatalf("progress %q", said)
+	}
+
+	// the mirror lacks the release (404): GitHub's
+	home = t.TempDir()
+	if _, err := DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Mirror: mirror.URL, Releases: github.URL})("linux", "arm64", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// the mirror's copy does not match its SHA256SUMS: refused, GitHub's
+	// taken instead
+	sum := sha256.Sum256(bin)
+	mirror.bins["1.2.3"] = []byte("tampered")
+	mirror.sums["1.2.3"] = hex.EncodeToString(sum[:])
+	home = t.TempDir()
+	path, err = DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Mirror: mirror.URL, Releases: github.URL})("linux", "arm64", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != string(bin) {
+		t.Fatalf("took the mirror's mismatched copy: %q", b)
+	}
+	if mirror.asked[len(mirror.asked)-1] != "/v1.2.3/paddock-cli-1.2.3-linux-arm64" || github.asked[len(github.asked)-1] != "/v1.2.3/paddock-cli-1.2.3-linux-arm64" {
+		t.Fatalf("asked mirror %v, GitHub %v", mirror.asked, github.asked)
+	}
+
+	// both mismatched: refused, nothing kept, both named
+	github.bins["1.2.3"] = []byte("tampered too")
+	github.sums["1.2.3"] = mirror.sums["1.2.3"]
+	home = t.TempDir()
+	_, err = DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Mirror: mirror.URL, Releases: github.URL})("linux", "arm64", nil)
+	if err == nil || !strings.Contains(err.Error(), "dl.paddock.ing did not give it") || !strings.Contains(err.Error(), "GitHub did not give it") || strings.Count(err.Error(), "does not match the release's SHA256SUMS") != 2 {
+		t.Fatalf("both mismatched: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(home, "bin", "*")); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// A mirror that takes the request and never answers is given up on.
+func TestDefaultBinaryMirrorSilent(t *testing.T) {
+	t.Setenv("PADDOCK_SRC", "")
+	old := headerTimeout
+	headerTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { headerTimeout = old })
+	stop := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-stop:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(silent.Close)
+	t.Cleanup(func() { close(stop) })
+	github := newFakeRelease(t)
+	github.bins["1.2.3"] = []byte("paddock 1.2.3")
+	if _, err := DefaultBinary(BinarySource{Home: t.TempDir(), Version: "1.2.3", Mirror: silent.URL, Releases: github.URL})("linux", "arm64", nil); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -4,8 +4,20 @@
 //   /latest/<name>               a file of the latest release
 //   /v<version>/<name>           a file of that release
 //   /f/<name>                    a file by its name alone: the release is the version in the
-//                                name (paddock-0.0.5-…), or the latest one for a name without
-//                                (install.sh, update-darwin-arm64.json, SHA256SUMS)
+//                                name (paddock-0.0.5-…; a delta's is the version it goes to:
+//                                paddock-0.0.5-to-0.0.6-… is 0.0.6's), or the latest one for a
+//                                name without (install.sh, update-darwin-arm64.json, SHA256SUMS)
+//
+// The CLI has names without the version too, a stable link to the latest
+// one: /latest/paddock-cli-linux-amd64 (or /f/…) is
+// paddock-cli-<version>-linux-amd64 of the latest release, and
+// /v0.0.5/paddock-cli-linux-amd64 that release's.
+//
+// The app's updater (updates.url in app/mygo.json is https://dl.paddock.ing/f)
+// reads /f/update-<target>.json, the latest release's, and the archives and
+// deltas it names: /f/paddock-<version>-<target>.tar.gz and
+// /f/paddock-<from>-to-<version>-<target>.delta. Apps of 0.0.5 and before
+// read the manifest from GitHub and follow the same addresses.
 //
 // A release's files never change, so one fetched from GitHub is kept in the
 // bucket (v<version>/<name>) and served from there afterwards. What "latest"
@@ -25,21 +37,51 @@ export default {
       if (parts.length === 0) return Response.redirect("https://paddock.ing/", 302);
       if (parts.length === 1 && parts[0] === "latest.json") return json(await latest(env, ctx), 300);
       if (parts.length !== 2 || !NAME.test(parts[1])) return text("not found", 404);
-      const [where, name] = parts;
+      const where = parts[0];
+      let name = parts[1];
       let tag, fixed = true; // fixed: the address names its release, so the file never changes
       if (where === "latest") { tag = (await latest(env, ctx)).tag; fixed = false; }
       else if (where === "f") {
-        const m = name.match(/(?:^|[-_])(\d+\.\d+\.\d+)(?=[-_.]|$)/);
-        if (m) tag = "v" + m[1];
+        const v = releaseOf(name);
+        if (v) tag = "v" + v;
         else { tag = (await latest(env, ctx)).tag; fixed = false; }
       } else if (TAG.test(where)) tag = where;
       else return text("not found", 404);
+      const cli = name.match(CLI);
+      if (cli) name = `paddock-cli-${tag.slice(1)}-${cli[1]}`;
       return await file(req, env, ctx, tag, name, fixed);
     } catch (e) {
       return text("upstream error: " + e.message, 502);
     }
   },
 };
+
+// A version in a file name, a prerelease's too (0.1.0-beta.1, 0.1.0-rc2).
+const VER = String.raw`\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.?\d+)*)?`;
+const DELTA = new RegExp(`-to-(${VER})-`);
+const VERSIONED = new RegExp(`(?:^|[-_])(${VER})(?=[-_.]|$)`);
+// The CLI named without its version: paddock-cli-linux-amd64[.exe].
+const CLI = /^paddock-cli-((?:linux|darwin|windows)-(?:amd64|arm64)(?:\.exe)?)$/;
+
+// releaseOf returns the version of the release a file belongs to, by its
+// name, or "" for a name without one (the latest release's):
+//
+//   paddock-0.0.5-darwin-arm64.tar.gz           0.0.5
+//   paddock-0.0.5-to-0.0.6-darwin-arm64.delta   0.0.6, the version it goes to
+//   paddock_0.0.5_amd64.deb                     0.0.5
+//   paddock-0.0.5-1.aarch64.rpm                 0.0.5
+//   paddock-setup-0.0.5-arm64.exe               0.0.5
+//   paddock-0.0.5-windows-amd64-portable.zip    0.0.5
+//   paddock-cli-0.0.5-linux-amd64               0.0.5
+//   paddock-0.1.0-beta.1-darwin-arm64.tar.gz    0.1.0-beta.1
+//   update-darwin-arm64.json, install.sh,
+//   SHA256SUMS, paddock-cli-linux-amd64         "" (the latest release)
+//
+// (test/index.test.js checks these.)
+function releaseOf(name) {
+  const m = name.match(DELTA) || name.match(VERSIONED);
+  return m ? m[1] : "";
+}
 
 // latest is the latest release: from the bucket's note of it while that is
 // fresh, else from GitHub (its API, or the redirect of /releases/latest

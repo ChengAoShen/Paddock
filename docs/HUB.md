@@ -2,10 +2,10 @@
 
 The Hub is the one machine that keeps the agents, conversations and subscriptions. The desktop app is a Hub by itself; this page is for a server without a screen, and for making another machine the Hub from the app.
 
-**A headless server as the Hub**, with the CLI from [Releases](https://github.com/ChengAoShen/Paddock/releases/latest) (`paddock-cli-<version>-<os>-<arch>`, listed in `SHA256SUMS`):
+**A headless server as the Hub**, with the latest CLI from `https://dl.paddock.ing/latest/paddock-cli-<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `darwin-amd64`, `windows-amd64.exe`, `windows-arm64.exe`; Paddock's download mirror, the same files as [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases/latest), where they are `paddock-cli-<version>-<os>-<arch>`, listed in `SHA256SUMS`):
 
 ```sh
-curl -fLo paddock https://github.com/ChengAoShen/Paddock/releases/download/v0.0.5/paddock-cli-0.0.5-linux-amd64
+curl -fLo paddock https://dl.paddock.ing/latest/paddock-cli-linux-amd64
 chmod +x paddock
 ./paddock gateway &          # the model gateway (keep it running: nohup, tmux, a service)
 ./paddock agentd --detach    # the agent service, in the background

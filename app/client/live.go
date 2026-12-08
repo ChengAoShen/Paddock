@@ -299,7 +299,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
-	go func() { defer wg.Done(); w.RouteLog = l.gateway.Routes(ctx) }()
+	go func() { defer wg.Done(); w.RouteLog, w.Flow = l.gateway.Routes(ctx), l.gateway.Flow(ctx) }()
 	go func() { defer wg.Done(); models, _ = l.gateway.Models(ctx) }()
 	go func() {
 		defer wg.Done()
@@ -332,6 +332,9 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 	}()
 	wg.Wait()
+	// A joined machine whose Hub answers but has no flow route is from
+	// before the routing routes (or its policy refuses them).
+	w.Hub.OldRouting = l.link != nil && gerr == nil && w.Flow == nil
 	if w.RouteLog == nil {
 		w.RouteLog = []RouteEntry{}
 	}
@@ -339,6 +342,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if gerr == nil {
 		w.Hub.Gateway = true
 		w.Accounts = gs.Accounts()
+		NameAccounts(w)
 		w.Groups = gs.Groups
 		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY
 		w.Failover = gs.Failover
