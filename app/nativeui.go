@@ -141,8 +141,5 @@ func systemLanguage() string {
 			return "en"
 		}
 	}
-	if strings.HasPrefix(strings.ToLower(mygo.App.Locale()), "zh") {
-		return "zh"
-	}
-	return "en"
+	return osLanguage(mygo.App.PreferredLanguages())
 }
