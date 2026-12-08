@@ -563,6 +563,11 @@ type SessionDetail struct {
 	// SignIn is set while a Claude Code session is under another sign-in
 	// than it began on and has been held, or refused, for it.
 	SignIn *SignInHold `json:"sign_in,omitempty"`
+	// Tasks are what the agent runs in the background (the last ended ones
+	// too); Goal the objective Codex pursues, while it has one
+	// (background.go).
+	Tasks []BackgroundTask `json:"tasks,omitempty"`
+	Goal  *Goal            `json:"goal,omitempty"`
 }
 
 // SignInHold is a Claude Code session held because the conversation
@@ -591,7 +596,7 @@ type QueuedPrompt struct {
 // Item is one entry of a conversation.
 type Item struct {
 	ID     string       `json:"id"`
-	Kind   string       `json:"kind"` // user | agent | thought | tool | subagent | deliverable | permission | notice | error | checkpoint
+	Kind   string       `json:"kind"` // user | agent | thought | tool | subagent | deliverable | permission | notice | error | checkpoint | review
 	Time   time.Time    `json:"time"`
 	Text   string       `json:"text,omitempty"`
 	Images []Attachment `json:"images,omitempty"` // of a user's or an agent's message
@@ -607,6 +612,7 @@ type Item struct {
 	Quiet       bool         `json:"quiet,omitempty"`
 	Tool        *ToolCall    `json:"tool,omitempty"`
 	Sub         *SubAgentRef `json:"sub,omitempty"`
+	Review      *Review      `json:"review,omitempty"`      // a review's findings (background.go)
 	Deliverable string       `json:"deliverable,omitempty"` // its id
 	Approval    string       `json:"approval,omitempty"`    // its id, while pending
 	Duration    float64      `json:"duration,omitempty"`    // seconds, of thoughts and tool calls
@@ -642,7 +648,7 @@ func (a *AutoCompact) Percent(size int64) int {
 // quiet line of it: the context was compacted, the agent retries a
 // request or nears a limit (a notice), its mode, model or title changed.
 type Note struct {
-	Kind string `json:"kind"` // compaction | notice | mode | model | title
+	Kind string `json:"kind"` // compaction | notice | mode | model | title | task
 	// Severity is a notice's: info, warning or error.
 	Severity string `json:"severity,omitempty"`
 	// Title is a notice's title; else the mode, model or title changed to.

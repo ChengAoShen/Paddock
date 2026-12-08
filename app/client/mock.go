@@ -420,12 +420,14 @@ func (m *Mock) startTurnLocked(id string, d *SessionDetail, in PromptInput) {
 		if m.gen[id] != gen {
 			return // stopped meanwhile
 		}
-		reply := zh("Got it. I'll fold that in and report back on the team channel.")
-		if len(in.Images) > 0 {
-			reply = fmt.Sprintf("Thanks for the screenshot%s. I can see the layout; adjusting the spacing to match it.", plural(len(in.Images)))
+		if !m.mockCommandLocked(id, d, in.Text) { // Codex's /review and /goal (mock_background.go)
+			reply := zh("Got it. I'll fold that in and report back on the team channel.")
+			if len(in.Images) > 0 {
+				reply = fmt.Sprintf("Thanks for the screenshot%s. I can see the layout; adjusting the spacing to match it.", plural(len(in.Images)))
+			}
+			m.addItemLocked(id, Item{Kind: "thought", Text: zh("The user added context mid-task; adjust without restarting the plan."), Duration: 3})
+			m.addItemLocked(id, Item{Kind: "agent", Text: reply})
 		}
-		m.addItemLocked(id, Item{Kind: "thought", Text: zh("The user added context mid-task; adjust without restarting the plan."), Duration: 3})
-		m.addItemLocked(id, Item{Kind: "agent", Text: reply})
 		d.Busy = false
 		if a := m.agentLocked(id); a != nil {
 			a.Activity = zh("Applying your note")

@@ -608,6 +608,11 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Modes, d.AgentMode = append([]ModeOption(nil), c.modes...), c.agentMode
 	d.Queue = append([]QueuedPrompt(nil), c.queue...)
 	d.QueuePaused, d.Steer = c.paused, c.steer
+	d.Tasks = append([]BackgroundTask(nil), c.tasks...)
+	if c.goal != nil {
+		g := *c.goal
+		d.Goal = &g
+	}
 	if c.signIn != nil {
 		h := *c.signIn
 		d.SignIn = &h

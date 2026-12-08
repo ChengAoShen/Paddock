@@ -435,6 +435,8 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot", Text: "Frontend shared a screenshot"})
 		add(Item{Kind: "notice", Time: at(3), Text: "Retrying the request · attempt 2 of 10 · in 4s · overloaded",
 			Note: &Note{Kind: "notice", Severity: "warning", Title: "Retrying the request", Detail: "attempt 2 of 10 · in 4s · overloaded"}})
+		add(Item{Kind: "notice", Time: at(2.5), Text: "Background task finished: Run the auth tests",
+			Note: &Note{Kind: "task", Severity: "info", Title: zh("Run the auth tests"), Detail: TaskDone}})
 		add(Item{Kind: "tool", Time: at(2), Tool: &ToolCall{ID: "tc5", Title: "Run go vet ./internal/auth/...", Kind: "execute", Status: "in_progress", Input: "go vet ./internal/auth/...",
 			Output: "# paddock/web/internal/auth\ninternal/auth/passkey.go:88:2: unreachable code"}})
 		add(Item{Kind: "agent", Time: at(1), Text: "Backend's handlers look right. One issue: `FinishLogin` doesn't check that the challenge hasn't expired before verifying. I've asked Codex to add the check; it's waiting for your approval to edit `passkey.go`."})
@@ -443,6 +445,14 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		d.Files = []ChangedFile{{Path: "docs/passkey-design.md", Added: 64, Removed: 0, Status: "added"}, {Path: "internal/auth/passkey.go", Added: 112, Removed: 4, Status: "modified"},
 			{Path: "internal/auth/handlers.go", Added: 38, Removed: 2, Status: "modified"}, {Path: "web/src/routes/signin/+page.svelte", Added: 57, Removed: 9, Status: "modified"}, {Path: "web/src/lib/passkey.ts", Added: 81, Removed: 0, Status: "added"}}
 		d.Checkpoints = []Checkpoint{{N: 1, Time: at(50), Message: "before turn 1"}, {N: 2, Time: at(42), Message: "plan written"}, {N: 3, Time: at(18), Message: "design notes v3"}, {N: 4, Time: at(2), Message: "after review"}}
+		// What Claude Code runs in the background: the dev server, still
+		// going, and the test run that finished.
+		d.Tasks = []BackgroundTask{
+			{ID: "bg-dev", Title: zh("Start the web dev server"), Command: "npm run dev", Type: "shell", Status: TaskRunning, Started: at(30), CanStop: true,
+				Output: "  VITE v6.2.0  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n  page reload src/routes/signin/+page.svelte"},
+			{ID: "bg-test", Title: zh("Run the auth tests"), Command: "go test ./internal/auth/...", Type: "shell", Status: TaskDone, Started: at(6), Ended: at(2.5), CanStop: true,
+				Output: "ok  \tpaddock/web/internal/auth\t0.412s", Summary: "exit code 0"},
+		}
 		d.Busy = true
 	case "a-backend":
 		add(Item{Kind: "user", Time: at(41), Text: "From Lead: add BeginLogin/FinishLogin in internal/auth with discoverable credentials. Contract in docs/auth.md §4."})
@@ -455,6 +465,7 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		d.Files = []ChangedFile{{Path: "internal/auth/passkey.go", Added: 112, Removed: 4, Status: "modified"}, {Path: "internal/auth/handlers.go", Added: 38, Removed: 2, Status: "modified"}, {Path: "internal/auth/store.sql", Added: 12, Removed: 0, Status: "added"}}
 		d.Checkpoints = []Checkpoint{{N: 1, Time: at(40), Message: "before turn 1"}, {N: 2, Time: at(14), Message: "handlers"}, {N: 3, Time: at(6), Message: "credential store"}}
 		d.Plan = []PlanEntry{{Content: "Relying party config", Status: "completed"}, {Content: "Credential table", Status: "completed"}, {Content: "Begin/finish handlers", Status: "completed"}, {Content: "Challenge expiry check", Status: "in_progress"}}
+		d.Commands = append(d.Commands, mockCodexCommands...) // Codex's own
 		d.Busy = true
 	case "a-frontend":
 		add(Item{Kind: "user", Time: at(41), Text: "From Lead: passkey button on /signin using the challenge endpoint; fall back to password if the browser has no WebAuthn."})
@@ -478,6 +489,15 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		}
 		if a.Status == StatusDone {
 			d.Checkpoints = []Checkpoint{{N: 1, Time: a.Started, Message: "before turn 1"}, {N: 2, Time: a.Updated, Message: "done"}}
+		}
+		if a.ID == "a-flaky" {
+			// Codex reviewed its fix, and keeps a goal (paused, the fix done).
+			d.Commands = append(d.Commands, mockCodexCommands...)
+			add(Item{Kind: "user", Time: a.Updated.Add(time.Minute), Text: "/review"})
+			r := mockReview()
+			add(Item{Kind: "review", Time: a.Updated.Add(2 * time.Minute), Review: r, Text: reviewText(r)})
+			d.Files = []ChangedFile{{Path: "internal/pool/poll.go", Added: 14, Removed: 6, Status: "modified"}}
+			d.Goal = &Goal{Objective: zh("The quota polling test passes 200 runs in a row"), Status: "paused", TokensUsed: 182_000, Seconds: 1460}
 		}
 		d.Busy = a.Status == StatusRunning
 	}

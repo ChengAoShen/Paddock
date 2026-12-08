@@ -43,6 +43,8 @@ type conversation struct {
 	paused  bool           // the queue waits for the user (a Stop kept it)
 	steer   bool           // the agent takes a message for its running turn
 	signIn  *SignInHold    // held for the sign-in (an account event), until let go on
+	tasks   []BackgroundTask
+	goal    *Goal
 	busy    bool
 	status  string
 	// model, agentMode and title are the session's as last told, for a
@@ -236,6 +238,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		if s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
 			c.queue, c.paused = nil, false // what waited is gone with the agent
 			c.signIn = nil
+			c.tasksGone(e.Time)
 		}
 	case "queue":
 		var q struct {
@@ -282,6 +285,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		c.models, c.steer = r.Models, r.Steer
 		c.options = configOptions(r.Options)
 		c.queue, c.paused = nil, false // a restarted agent starts with none
+		c.tasksGone(e.Time)
 		c.model, c.agentMode, c.modes = r.Model, r.Mode, nil
 		if r.Modes != nil {
 			c.modes, c.agentMode = r.Modes.Available, firstNonEmpty(r.Modes.Current, r.Mode)
@@ -560,6 +564,12 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 		}
 		c.delegated(tc.ToolCallID)
 		c.noteFiles(tc)
+	case "async_task_spawned", "async_task_progress", "async_task_state_update":
+		c.task(t, head.Kind, raw)
+	case "goal_update":
+		c.goalUpdate(raw)
+	case "review_update":
+		c.reviewUpdate(t, raw)
 	case "plan":
 		c.plan = head.Entries
 	case "available_commands_update":

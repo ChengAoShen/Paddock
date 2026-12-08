@@ -66,7 +66,16 @@ func zhValue(v reflect.Value) {
 }
 
 var mockZh = map[string]string{
-	"Sign-in UI": "登录页 UI", "Backend API": "后端接口", "Load study": "性能调研", "Legacy cleanup": "遗留问题",
+	// Background tasks, the goal and the review (mock_background.go)
+	"Start the web dev server": "启动 Web 开发服务器", "Run the auth tests": "运行认证测试",
+	"The quota polling test passes 200 runs in a row": "额度轮询测试连续 200 次通过",
+	"Two issues in the polling fix.":                  "轮询修复里有两个问题。",
+	"Stop the ticker when the poller exits":           "轮询器退出时停止 ticker",
+	"The ticker started in run is never stopped, so each restart of the poller leaks one and the test's goroutine count grows.": "run 中启动的 ticker 从未停止，轮询器每重启一次就泄漏一个，测试里的 goroutine 数不断增长。",
+	"Read the clock through pool.Now": "通过 pool.Now 读取时钟",
+	"The test sleeps on the wall clock while the poller reads pool.Now; move the test's clock instead of sleeping.": "测试按真实时钟睡眠，而轮询器读的是 pool.Now；应拨动测试时钟而不是睡眠。",
+	"Working toward the goal.": "正在朝目标推进。",
+	"Sign-in UI":               "登录页 UI", "Backend API": "后端接口", "Load study": "性能调研", "Legacy cleanup": "遗留问题",
 	"Interface line": "界面", "Research line": "调研", "Testing line": "测试", "Build line": "实现",
 	// Tasks, projects, agents
 	"Passkey sign-in for the web app":               "Web 端通行密钥登录",
