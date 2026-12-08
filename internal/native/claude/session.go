@@ -799,14 +799,20 @@ func (s *session) text(kind, text string) {
 	if text == "" {
 		return
 	}
+	u := map[string]any{"sessionUpdate": kind, "content": acp.TextBlock(text)}
 	if kind == acp.UpdateAgentMessage {
 		s.mu.Lock()
 		if s.turn != nil {
 			s.turn.said = true
 		}
+		// Which of Claude's messages the text is of: two in a row are two
+		// paragraphs, and one goes on after what came in between.
+		if s.streamMsg != "" {
+			u["_meta"] = map[string]any{"paddock": map[string]any{"message": s.streamMsg}}
+		}
 		s.mu.Unlock()
 	}
-	s.a.update(s.id, map[string]any{"sessionUpdate": kind, "content": acp.TextBlock(text)})
+	s.a.update(s.id, u)
 }
 
 // ---- modes and models ----

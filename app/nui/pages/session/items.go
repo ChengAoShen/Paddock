@@ -44,10 +44,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if st.mdTok != k {
 		st.mdTok = k
 		st.md.Theme = &markdown.Theme{FontSize: nui.FS, CodeFont: nui.Mono, LineHeight: 1.6, Text: k.Text, Muted: k.Text3,
-			Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.6}
+			Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.6, ListIndent: mdListIndent}
 		// Thoughts and plans read as the reply does, smaller and softer.
 		st.mdSoft.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.55, Text: k.Text2, Muted: k.Text3,
-			Link: k.AccentInk, Code: k.Text2, CodeBackground: k.Well, BlockSpacing: 0.5}
+			Link: k.AccentInk, Code: k.Text2, CodeBackground: k.Well, BlockSpacing: 0.5, ListIndent: mdListIndent}
 		svc := c.Services()
 		st.md.OnLink = func(url string) { openLink(p, svc, url) }
 		st.mdSoft.OnLink = st.md.OnLink
@@ -303,6 +303,11 @@ func splittable(it *client.Item) bool {
 // fork there. A message shows its actions while the pointer is on it; a
 // right-click (a long press on a phone) opens them as a menu, with
 // splitting from it.
+// mdListIndent is the room of a list's markers, in ems: the library
+// measures a number without the tabular figures it draws it with, and at
+// its own 1.6 the point of "44." fell to a line of its own.
+const mdListIndent = 2.2
+
 func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full bool) {
 	k := nui.Tok(c)
 	ui.Column(c).AlignItems(ui.Center).Children(func() {

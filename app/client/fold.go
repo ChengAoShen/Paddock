@@ -22,6 +22,9 @@ type conversation struct {
 	subs  map[string]time.Time
 	steps map[string]string
 	perms map[string]int // approval id → index
+	// msg is the agent's message being written, where the driver names
+	// it, and msgItem the item that shows it.
+	msg, msgItem string
 	// terms are the ACP terminals the agent ran, by id: their output comes
 	// in "terminal_output" events, the tool call showing one names it.
 	terms    map[string]*termOutput
@@ -65,6 +68,20 @@ type termOutput struct {
 func (c *conversation) last(k string) *Item {
 	if n := len(c.items); n > 0 && c.items[n-1].Kind == k {
 		return &c.items[n-1]
+	}
+	return nil
+}
+
+// byID finds one of the latest items by its id (a message still being
+// written is never far from the end).
+func (c *conversation) byID(id string) *Item {
+	if id == "" {
+		return nil
+	}
+	for i := len(c.items) - 1; i >= 0 && i >= len(c.items)-40; i-- {
+		if c.items[i].ID == id {
+			return &c.items[i]
+		}
 	}
 	return nil
 }
@@ -290,6 +307,11 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 		Commands []Command   `json:"availableCommands"`
 		Title    string      `json:"title"`
 		Session  string      `json:"sessionId"`
+		Meta     struct {
+			Paddock struct {
+				Message string `json:"message"`
+			} `json:"paddock"`
+		} `json:"_meta"`
 	}
 	_ = json.Unmarshal(raw, &head)
 	switch head.Kind {
@@ -398,6 +420,19 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 			} else {
 				c.add(Item{Kind: "agent", Time: t, Images: []Attachment{im}})
 			}
+			break
+		}
+		if mid := head.Meta.Paddock.Message; mid != "" {
+			// The driver names the message a chunk belongs to: it goes on
+			// in its own item even when something came in between (a
+			// message the user sent while the agent wrote), and the next
+			// message is an item of its own, not more of this one.
+			if it := c.byID(c.msgItem); it != nil && mid == c.msg {
+				it.Text = capText(it.Text + head.Content.Text)
+				break
+			}
+			c.add(Item{Kind: "agent", Time: t, Text: head.Content.Text})
+			c.msg, c.msgItem = mid, c.items[len(c.items)-1].ID
 			break
 		}
 		if it := c.last("agent"); it != nil {

@@ -181,3 +181,38 @@ func TestFoldAgentImages(t *testing.T) {
 		t.Errorf("image message %+v", it)
 	}
 }
+
+// Chunks the driver names by message: a message goes on in its own item
+// after a steered prompt came in between, and the next one is a new item.
+func TestFoldMessagesByID(t *testing.T) {
+	f := newFolder()
+	chunk := func(id, text string) {
+		f.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text},
+			"_meta": map[string]any{"paddock": map[string]any{"message": id}}})
+	}
+	chunk("m1", "1. one\n2. tw")
+	f.event("prompt", map[string]any{"text": "and bananas", "steered": true})
+	chunk("m1", "o\n3. three")
+	chunk("m2", "A second message.")
+	chunk("m3", "A third.")
+	var got []string
+	for _, it := range f.c.items {
+		got = append(got, it.Kind+":"+it.Text)
+	}
+	want := []string{"agent:1. one\n2. two\n3. three", "user:and bananas", "agent:A second message.", "agent:A third."}
+	if len(got) != len(want) {
+		t.Fatalf("items: %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("item %d: %q, want %q (all: %q)", i, got[i], want[i], got)
+		}
+	}
+	// Chunks without a name fold as before: onto the last agent item.
+	f2 := newFolder()
+	f2.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "a"}})
+	f2.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "b"}})
+	if len(f2.c.items) != 1 || f2.c.items[0].Text != "ab" {
+		t.Fatalf("unnamed chunks: %+v", f2.c.items)
+	}
+}

@@ -105,6 +105,9 @@ func (s *session) assistant(parent string, raw json.RawMessage) {
 	}
 	s.mu.Lock()
 	streamed := s.streamed[m.ID]
+	if parent == "" && !streamed && m.ID != "" {
+		s.streamMsg = m.ID // its text is told below, as this message's
+	}
 	if parent == "" && m.Usage != nil {
 		s.used = m.Usage.Input + m.Usage.Output + m.Usage.CacheRead + m.Usage.CacheCreation
 		s.haveUsage = true
