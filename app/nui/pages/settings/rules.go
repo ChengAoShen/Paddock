@@ -230,7 +230,7 @@ func ruleEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 							}
 							nui.Dropdown(c, v, opts, nui.DropdownOpts{Small: true, Placeholder: nui.T("Any")})
 						default:
-							in := ui.TextInput(c, v).Placeholder(nui.T("Any")).Grow(1).MinWidth(0).FontSize(nui.FSSm)
+							in := ui.TextInput(c, v).Placeholder(nui.T("Any")).Grow(1).MinWidth(0).FontSize(nui.FSSm).Background(ui.Color{}).Border(0, ui.Color{}).Padding(0)
 							if fd.key == "pattern" || fd.key == "dir" {
 								in.Font(nui.Mono)
 							}
@@ -240,7 +240,7 @@ func ruleEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		})
 		ui.Row(c).MinHeight(38).Padding(0, 12).Gap(8).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Children(func() {
 			ui.Text(c, nui.T("Note")).FontSize(nui.FSSm).TextColor(k.Text2)
-			ui.TextInput(c, &f.r.Note).Grow(1).FontSize(nui.FSSm)
+			ui.TextInput(c, &f.r.Note).Grow(1).FontSize(nui.FSSm).Background(ui.Color{}).Border(0, ui.Color{}).Padding(0)
 		})
 		ui.Row(c).Gap(6).Children(func() {
 			ui.Spacer(c)
