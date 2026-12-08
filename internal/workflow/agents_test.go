@@ -146,6 +146,10 @@ func TestLoopWithAgents(t *testing.T) {
 		if i > 0 && row.Parent != r.Steps[i-1].Session {
 			t.Fatalf("iteration %d's parent is %s, want iteration %d (%s)", i+1, row.Parent, i, r.Steps[i-1].Session)
 		}
+		// The conversation is called after its iteration, not "… (fork)".
+		if meta, _ := env.m.Session(s.Session); i > 0 && meta.Title != fmt.Sprintf("%s · iteration %d", r.Name, i+1) {
+			t.Fatalf("iteration %d is titled %q", i+1, meta.Title)
+		}
 	}
 	// The last iteration continued from the earlier ones' files.
 	last := env.m

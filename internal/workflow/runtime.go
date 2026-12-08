@@ -159,6 +159,10 @@ func (r *HubRuntime) Continue(ctx context.Context, from string, s NodeSpec) (Nod
 			x.Title = s.Title
 		}
 	})
+	if s.Title != "" {
+		// The conversation too (agentd's title is the fork's "… (fork)").
+		_, _ = r.M.SetTitle(ctx, res.Session, s.Title)
+	}
 	return Node{Session: res.Session, Team: row.Team}, nil
 }
 
