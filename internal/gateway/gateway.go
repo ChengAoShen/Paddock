@@ -1143,6 +1143,10 @@ type AccountStatus struct {
 	Plan  string `json:"plan,omitempty"`
 	// Removable: signed in to a home Paddock made; signing out removes it.
 	Removable bool `json:"removable,omitempty"`
+	// Own: the agent's own default sign-in (Claude Code's ~/.claude,
+	// Codex's home), which the user's own agents and Paddock's direct
+	// sessions use too, beside the pool.
+	Own bool `json:"own,omitempty"`
 	pool.Snapshot
 	CostCNY float64 `json:"cost_cny,omitempty"`
 }
@@ -1158,6 +1162,9 @@ func (g *Gateway) Snapshot() Status {
 			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)}
 			if ar != nil {
 				as.Removable = providers.IsManagedHome(config.Home(), ar.AccountHome(a.ID))
+			}
+			if ol, ok := p.(providers.OwnLoginer); ok {
+				as.Own = ol.OwnLogin(a.ID)
 			}
 			ps.Accounts = append(ps.Accounts, as)
 			s.CostUSD += snap.CostUSD

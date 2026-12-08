@@ -196,6 +196,16 @@ func TestConfigDirAndRoom(t *testing.T) {
 	})
 }
 
+// A run is pointed at its account's home alone: a secure-storage dir
+// from the environment would read another home's sign-in.
+func TestCleanEnvDropsOtherHomes(t *testing.T) {
+	env := cleanEnv([]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR=/elsewhere", "CLAUDE_CONFIG_DIR=/other", "KEEP=1"}, nil, "/mine")
+	joined := strings.Join(env, "\n")
+	if strings.Contains(joined, "/elsewhere") || strings.Contains(joined, "/other") || !strings.Contains(joined, "CLAUDE_CONFIG_DIR=/mine") || !strings.Contains(joined, "KEEP=1") {
+		t.Fatalf("env %v", env)
+	}
+}
+
 func TestNames(t *testing.T) {
 	if bridgeName("Bash") != "Bash" || bridgeName("mcp__linear__get") != "mcp__linear__get" {
 		t.Fatal("plain names changed")

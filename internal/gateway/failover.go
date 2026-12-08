@@ -119,7 +119,11 @@ func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
 // rescanAccounts adds the accounts signed in since the gateway started in
 // the homes Paddock manages (POST /paddock/accounts/rescan). A
 // subscription with no provider yet needs a restart: "restart" says so.
+//
+// Who each home is signed in as is read again first: a /login in one,
+// the default home's especially (the user's own login), is followed.
 func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
+	g.rereadAccounts()
 	added, restart := 0, false
 	for _, kind := range signin.Kinds {
 		homes := providers.ManagedHomes(config.Home(), kind)
@@ -132,6 +136,16 @@ func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"added": added, "restart": restart})
+}
+
+// rereadAccounts has each provider that can read again who its homes are
+// signed in as (providers.ClaudeProvider.Reread).
+func (g *Gateway) rereadAccounts() {
+	for _, p := range g.provs() {
+		if rr, ok := p.(interface{ Reread() bool }); ok && rr.Reread() {
+			g.log.Info("accounts changed sign-in", "provider", p.ID())
+		}
+	}
 }
 
 // addHomes adds sign-in homes to the running providers of kind; found

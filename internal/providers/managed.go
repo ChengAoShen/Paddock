@@ -48,6 +48,26 @@ func IsManagedHome(paddockHome, home string) bool {
 	return home != "" && strings.HasPrefix(filepath.Clean(home)+string(filepath.Separator), root) && filepath.Clean(home) != filepath.Clean(root)
 }
 
+// OwnLoginer is a subscription provider whose accounts may include the
+// agent's own default sign-in (Claude Code's ~/.claude, Codex's
+// CODEX_HOME): the login the user's own agents, and Paddock's direct
+// sessions, use too.
+type OwnLoginer interface {
+	OwnLogin(id string) bool
+}
+
+func (p *ClaudeProvider) OwnLogin(id string) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	dir, ok := p.dirs[id]
+	return ok && dir == ""
+}
+
+func (p *CodexProvider) OwnLogin(id string) bool {
+	home := p.AccountHome(id)
+	return home != "" && filepath.Clean(home) == filepath.Clean(CodexHome())
+}
+
 func (p *ClaudeProvider) AccountHome(id string) string { return p.dir(id) }
 
 func (p *ClaudeProvider) RemoveAccount(id string) (string, bool) {
@@ -57,6 +77,7 @@ func (p *ClaudeProvider) RemoveAccount(id string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	delete(p.parked, id)
 	delete(p.seen, p.infos[id].Account)
 	delete(p.dirs, id)
 	delete(p.infos, id)

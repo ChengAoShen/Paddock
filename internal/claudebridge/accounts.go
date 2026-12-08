@@ -52,6 +52,16 @@ type Info struct {
 	Account string
 }
 
+// ErrSignedOut is ReadInfo's answer for a home signed in to no account.
+var ErrSignedOut = errors.New("not signed in to a Claude account")
+
+// SignedOut: err (from ReadInfo) says the home has no sign-in, rather
+// than that its state file could not be read just then (Claude Code
+// rewrites it as it runs).
+func SignedOut(err error) bool {
+	return errors.Is(err, ErrSignedOut) || errors.Is(err, os.ErrNotExist)
+}
+
 // ReadInfo reads the signed-in account of dir; an error means none.
 func ReadInfo(dir string) (Info, error) {
 	b, err := os.ReadFile(statePath(dir))
@@ -70,7 +80,7 @@ func ReadInfo(dir string) (Info, error) {
 		return Info{}, err
 	}
 	if st.OAuth == nil || st.OAuth.Account == "" {
-		return Info{}, errors.New("not signed in to a Claude account")
+		return Info{}, ErrSignedOut
 	}
 	plan := strings.TrimPrefix(st.OAuth.OrgType, "claude_")
 	return Info{Email: st.OAuth.Email, Plan: plan, Org: st.OAuth.Org, Account: st.OAuth.Account}, nil

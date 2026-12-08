@@ -36,6 +36,7 @@ type ClaudeProvider struct {
 	accts  []*Account
 	dirs   map[string]string // account id -> config dir
 	infos  map[string]claudebridge.Info
+	parked map[string]string // account id -> config dir, set aside by Reread
 	bridge *claudebridge.Bridge
 	client *http.Client // to the bridge
 	usage  *http.Client // to Anthropic's usage endpoint
@@ -97,15 +98,81 @@ func (p *ClaudeProvider) AddHomes(homes []string) int {
 			continue
 		}
 		p.seen[info.Account] = true
-		label := info.Email
-		if label == "" {
-			label = filepath.Base(claudebridge.HomeDir(dir))
-		}
+		delete(p.parked, id)
 		p.dirs[id], p.infos[id] = dir, info
-		p.accts = append(p.accts, &Account{ID: id, Label: label, plan: info.Plan, Auth: claudeAuth{dir}})
+		p.accts = append(p.accts, &Account{ID: id, Label: claudeLabel(dir, info), plan: info.Plan, Auth: claudeAuth{dir}})
 		n++
 	}
 	return n
+}
+
+func claudeLabel(dir string, info claudebridge.Info) string {
+	if info.Email != "" {
+		return info.Email
+	}
+	return filepath.Base(claudebridge.HomeDir(dir))
+}
+
+// Reread reads again who each home is signed in as. A /login in a home
+// (the default home is the user's own login as well as the pool's first
+// account) makes it another account: a fresh one, with that account's
+// label, plan and quota. A home signed out, or now signed in to an
+// account an earlier home has, is set aside, and comes back when it is
+// signed in to an account of its own again. A state file that cannot be
+// read just then (Claude Code rewrites it as it runs) leaves its account
+// as it was. Reread reports whether anything changed.
+func (p *ClaudeProvider) Reread() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	changed := false
+	seen := map[string]bool{}
+	kept := make([]*Account, 0, len(p.accts))
+	for _, a := range p.accts {
+		dir := p.dirs[a.ID]
+		old := p.infos[a.ID]
+		info, err := claudebridge.ReadInfo(dir)
+		if err != nil && !claudebridge.SignedOut(err) {
+			info, err = old, nil
+		}
+		if err != nil || seen[info.Account] {
+			p.park(a.ID, dir)
+			changed = true
+			continue
+		}
+		seen[info.Account] = true
+		if info.Account != old.Account || claudeLabel(dir, info) != a.Label {
+			a = &Account{ID: a.ID, Label: claudeLabel(dir, info), plan: info.Plan, Auth: claudeAuth{dir}}
+			changed = true
+		} else if info.Plan != old.Plan {
+			a.SetPlan(info.Plan)
+		}
+		p.infos[a.ID] = info
+		kept = append(kept, a)
+	}
+	for id, dir := range p.parked {
+		info, err := claudebridge.ReadInfo(dir)
+		if err != nil || seen[info.Account] {
+			continue
+		}
+		delete(p.parked, id)
+		seen[info.Account] = true
+		p.dirs[id], p.infos[id] = dir, info
+		kept = append(kept, &Account{ID: id, Label: claudeLabel(dir, info), plan: info.Plan, Auth: claudeAuth{dir}})
+		changed = true
+	}
+	p.accts, p.seen = kept, seen
+	return changed
+}
+
+// park sets account id (home dir) aside until Reread finds it signed in
+// to an account no other home has. p.mu is held.
+func (p *ClaudeProvider) park(id, dir string) {
+	if p.parked == nil {
+		p.parked = map[string]string{}
+	}
+	p.parked[id] = dir
+	delete(p.dirs, id)
+	delete(p.infos, id)
 }
 
 func (p *ClaudeProvider) dir(id string) string {
@@ -227,8 +294,10 @@ func SetClaudeWindows(a *Account, ls []claudebridge.Limit) {
 	}
 }
 
-// PollUsage reads each account's windows from Anthropic's usage endpoint.
+// PollUsage reads each account's windows from Anthropic's usage endpoint,
+// after reading again who each home is signed in as (Reread).
 func (p *ClaudeProvider) PollUsage(ctx context.Context) error {
+	p.Reread()
 	var last error
 	for _, a := range p.Accounts() {
 		ls, err := claudebridge.Usage(ctx, p.usage, p.dir(a.ID))
