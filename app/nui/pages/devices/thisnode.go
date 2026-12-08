@@ -42,11 +42,11 @@ func liveHere(w *client.Workspace, name string) int {
 // useThisAsHub asks, then leaves the other network (its agents here stop
 // first) and makes this computer the Hub again.
 func useThisAsHub(p *nui.Page, st *state, w *client.Workspace, tn nui.ThisNode, ns nui.NodeState) {
-	msg := nui.T("This computer leaves {0}'s network and is the Hub again. Conversations and subscriptions on {0} stay there.", w.Hub.Name)
+	msg := nui.T("This machine leaves {0}'s network. Conversations and subscriptions on {0} stay there.", w.Hub.Name)
 	if n := liveHere(w, ns.Name); ns.On && n > 0 {
-		msg = nui.T("{0} conversations are running on this computer and will stop.", n) + " " + msg
+		msg = nui.T("{0} conversations running here will stop.", n) + " " + msg
 	}
-	st.confirm(nui.T("Use this computer as the Hub again?"), msg, nui.T("Use this computer"), func() {
+	st.confirm(nui.T("Make this machine the Hub again?"), msg, nui.T("Use this machine"), func() {
 		work := func() {
 			var err error
 			if ns.On {
@@ -92,7 +92,7 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 	}
 	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
 	card.PopoverMenu(func(m *ui.Menu) {
-		if m.Item(nui.T("Use this computer as the Hub again")).Chosen() {
+		if m.Item(nui.T("Make this machine the Hub again")).Chosen() {
 			useThisAsHub(p, st, w, tn, ns)
 		}
 	}, nui.ContextLook(c))
@@ -101,11 +101,11 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 			nui.Icon(c, "device", 18).TextColor(k.Text2)
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
-					ui.Text(c, nui.T("This computer")).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+					ui.Text(c, nui.T("This machine")).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 				})
-				line := nui.T("This computer · connected only")
+				line := nui.T("This machine · connected only")
 				if ns.On {
-					line = nui.T("This computer · runs agents for {0}", w.Hub.Name)
+					line = nui.T("This machine · runs agents for {0}", w.Hub.Name)
 				}
 				nui.Faint(c, line).SingleLine()
 			})
@@ -125,13 +125,13 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 		if ns.Offered && (ns.On || can(w, "full")) {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, nui.T("Also run agents on this computer")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+					ui.Text(c, nui.T("Also run agents on this machine")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 					var line string
 					switch {
 					case thisSwitch.busy && !ns.On:
 						line = nui.T("Stopping…")
 					case !ns.On:
-						line = nui.T("{0} can start agents here too, as one of its computers.", w.Hub.Name)
+						line = nui.T("{0} can start agents here too", w.Hub.Name)
 					case ns.Status == "online":
 						line = nui.T("Online as \"{0}\"", ns.Name)
 					case ns.Status == "error":
@@ -159,14 +159,14 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 						set(true)
 					} else if n := liveHere(w, ns.Name); n > 0 {
 						st.confirm(nui.T("Stop running agents here?"),
-							nui.T("{0} conversations are running on this computer and will stop.", n), nui.T("Stop"), func() { set(false) })
+							nui.T("{0} conversations running here will stop.", n), nui.T("Stop"), func() { set(false) })
 					} else {
 						set(false)
 					}
 				}
 			})
 		}
-		if nui.Btn(c, nui.T("Use this computer as the Hub again"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+		if nui.Btn(c, nui.T("Make this machine the Hub again"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
 			useThisAsHub(p, st, w, tn, ns)
 		}
 	})

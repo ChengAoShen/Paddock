@@ -512,7 +512,7 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			}
 		}
 		if ag != nil {
-			machine = T("This computer")
+			machine = T("This machine")
 			if ag.Device != "" && ag.Device != w.Hub.Name {
 				machine = ag.Device
 			}

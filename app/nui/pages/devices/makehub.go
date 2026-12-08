@@ -66,7 +66,7 @@ func hubStepLabel(step, host string) string {
 	case "pair":
 		return nui.T("Get a pairing code from it")
 	}
-	return nui.T("Pair this computer with it")
+	return nui.T("Pair this machine with it")
 }
 
 // startMakeHub runs the steps; fp is the host key the user trusted.
@@ -180,13 +180,13 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 		ui.Column(c).Gap(12).Children(func() {
 			switch {
 			case !h.started && h.fingerprint != "" && !h.needPassword:
-				ui.Text(c, nui.T("First time connecting to {0}. To be sure it is really that computer, compare this fingerprint with the one the host shows:", h.trustHost)).
+				ui.Text(c, nui.T("First time connecting to {0}. Check that the host shows this fingerprint:", h.trustHost)).
 					FontSize(nui.FSSm).TextColor(k.Text)
 				ui.Text(c, h.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
 				nui.Faint(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
 				return
 			case !h.started && h.needPassword:
-				ui.Text(c, nui.T("{0} did not accept any of your SSH keys. Enter its login password once: Paddock uses it only to install its own key there, and does not save it.", host)).
+				ui.Text(c, nui.T("{0} did not accept your SSH keys. Enter its password once to install a key. It is not saved.", host)).
 					FontSize(nui.FSSm).TextColor(k.Text)
 				if nui.TextBox(c, &h.password, "").Password().AutoFocus().Submitted() && h.password != "" && !h.busy {
 					startMakeHub(p, st, h.fingerprint)
@@ -196,9 +196,9 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 				}
 				return
 			}
-			ui.Text(c, nui.T("{0} becomes the Hub: new agents, conversations and subscriptions live there. This computer becomes one of its computers and runs agents for it too (you can turn that off).", host)).
+			ui.Text(c, nui.T("{0} becomes the Hub, where new agents, conversations and subscriptions live. This machine runs agents for it too.", host)).
 				FontSize(nui.FSSm).TextColor(k.Text)
-			ui.Text(c, nui.T("Conversations and subscriptions already on the current Hub stay there and are not moved.")).FontSize(nui.FSSm).TextColor(k.Text2)
+			ui.Text(c, nui.T("What is on the current Hub stays there.")).FontSize(nui.FSSm).TextColor(k.Text2)
 			if h.started {
 				nui.CardList(c, func() {
 					for _, s := range hubSteps {
@@ -207,15 +207,15 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 				})
 			}
 			if h.made != nil && !h.made.Persistent {
-				nui.Faint(c, nui.T("Its services run until {0} restarts; after a restart, run {1} and {2} there again.", host, "paddock agentd --detach", "paddock hub"))
+				nui.Faint(c, nui.T("Its services run until {0} restarts. After that, run {1} and {2} there again.", host, "paddock agentd --detach", "paddock hub"))
 			}
 			if h.err != "" && !anyFailed(h) {
 				nui.ErrorText(c, h.err)
 			}
 			if h.hubID != "" {
-				ui.Text(c, nui.T("This computer is paired with {0}. Nothing has switched yet.", h.hubTo)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+				ui.Text(c, nui.T("This machine is paired with {0}. Nothing has switched yet.", h.hubTo)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 			}
-			nui.Faint(c, nui.T("To switch back: Settings › Data › Source › This computer."))
+			nui.Faint(c, nui.T("To switch back: Settings › Data › Source › This machine."))
 		})
 	}, func() {
 		switch {

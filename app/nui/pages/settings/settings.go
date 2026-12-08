@@ -207,7 +207,7 @@ func data(c *ui.Context, p *nui.Page) {
 				opts = append(opts, nui.Option{Value: "mock", Label: nui.T("Sample")})
 			}
 			if !pf.Phone && !pf.Browser {
-				opts = append(opts, nui.Option{Value: "live", Label: nui.T("This computer")})
+				opts = append(opts, nui.Option{Value: "live", Label: nui.T("This machine")})
 			}
 			if !pf.Browser {
 				opts = append(opts, nui.Option{Value: "hub", Label: hubLabel})

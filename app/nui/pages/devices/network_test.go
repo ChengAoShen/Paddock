@@ -71,18 +71,18 @@ func TestComputersHubBadge(t *testing.T) {
 		if s == "Hub" {
 			hubs++
 		}
-		if s == "This computer" && first < 0 {
+		if s == "This machine" && first < 0 {
 			first = i
 		}
 	}
-	if !tt.HasText("Computers") || hubs != 1 || first < 0 {
-		t.Fatalf("Computers %v, %d Hub badges, This computer at %d: %q", tt.HasText("Computers"), hubs, first, texts)
+	if !tt.HasText("Machines") || hubs != 1 || first < 0 {
+		t.Fatalf("Computers %v, %d Hub badges, This computer at %d: %q", tt.HasText("Machines"), hubs, first, texts)
 	}
 	if tt.HasText("Computers that run agents") || tt.HasText("SSH node") {
 		t.Fatalf("old words: %q", texts)
 	}
 	// this computer (the Hub) comes before the others
-	if i := strings.Index(strings.Join(texts, "\n"), "build-server"); i < strings.Index(strings.Join(texts, "\n"), "This computer") {
+	if i := strings.Index(strings.Join(texts, "\n"), "build-server"); i < strings.Index(strings.Join(texts, "\n"), "This machine") {
 		t.Fatalf("not first: %q", texts)
 	}
 }
@@ -99,8 +99,8 @@ func TestMakeThisTheHub(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	frames(tt)
-	for _, s := range []string{"Make build.tail1234.ts.net the Hub", "Conversations and subscriptions already on the current Hub stay there and are not moved.",
-		"To switch back: Settings › Data › Source › This computer."} {
+	for _, s := range []string{"Make build.tail1234.ts.net the Hub", "What is on the current Hub stays there.",
+		"To switch back: Settings › Data › Source › This machine."} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -112,7 +112,7 @@ func TestMakeThisTheHub(t *testing.T) {
 	if len(b.joined) != 1 || !strings.HasPrefix(b.joined[0], "paddock://pair?o=") {
 		t.Fatalf("joined %v", b.joined)
 	}
-	if !tt.HasText("This computer is paired with gpu-box. Nothing has switched yet.") || len(b.switched) != 0 {
+	if !tt.HasText("This machine is paired with gpu-box. Nothing has switched yet.") || len(b.switched) != 0 {
 		t.Fatalf("switched before asked (%v): %q", b.switched, tt.Texts())
 	}
 	if err := tt.Click("Switch to it now"); err != nil {
@@ -166,24 +166,24 @@ func TestMakeThisTheHubFails(t *testing.T) {
 func TestThisComputerRow(t *testing.T) {
 	src := &hubSample{Mock: client.NewMock(false)}
 	_, b, tt := netApp(t, src, true)
-	if !tt.HasText("This computer · connected only") || tt.HasText("Make this the Hub…") {
+	if !tt.HasText("This machine · connected only") || tt.HasText("Make this the Hub…") {
 		t.Fatalf("row: %q", tt.Texts())
 	}
 	if err := tt.Click("Run agents here"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt)
-	if !tt.HasText("This computer · runs agents for Studio Mac") {
+	if !tt.HasText("This machine · runs agents for Studio Mac") {
 		t.Fatalf("row when on: %q", tt.Texts())
 	}
-	if err := tt.Click("Use this computer as the Hub again"); err != nil {
+	if err := tt.Click("Make this machine the Hub again"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt)
-	if !tt.HasText("This computer leaves Studio Mac's network and is the Hub again. Conversations and subscriptions on Studio Mac stay there.") {
+	if !tt.HasText("This machine leaves Studio Mac's network. Conversations and subscriptions on Studio Mac stay there.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
-	if err := tt.Click("Use this computer"); err != nil {
+	if err := tt.Click("Use this machine"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt)

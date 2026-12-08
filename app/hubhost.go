@@ -16,7 +16,7 @@ import (
 )
 
 // This computer as a Hub (docs/DISTRIBUTED.md §10): while the workspace is
-// "This computer", the app serves paired phones and laptops itself — the
+// "This machine", the app serves paired phones and laptops itself — the
 // same internal/hubserve that `paddock hub` runs, with the same identity
 // and registry under the Paddock home. One process per home hosts it
 // (hub.lock): if a `paddock hub` already does, the app leaves it be and
@@ -49,7 +49,7 @@ var hubStart = hubserve.Start
 // busy or failed Hub.
 var hubHostEvery = 3 * time.Second
 
-// setHubHosting turns hosting on (source "This computer") or off.
+// setHubHosting turns hosting on (source "This machine") or off.
 func setHubHosting(on bool) {
 	h := hubHosting
 	h.mu.Lock()

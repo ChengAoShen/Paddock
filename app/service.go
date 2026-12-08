@@ -80,7 +80,7 @@ func (p *Paddock) use(kind string) {
 		}
 	}
 	if !isPhone() {
-		// "This computer" hosts the Hub for paired devices (hubhost.go)
+		// "This machine" hosts the Hub for paired devices (hubhost.go)
 		setHubHosting(kind == "live")
 		forwardsFollowSource(kind)
 	}

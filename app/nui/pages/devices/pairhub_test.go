@@ -96,12 +96,12 @@ func waitFor(t *testing.T, tt *ui.Tester, s string) {
 // this computer's own record, which it cannot change from here.
 func TestPairThroughJoinedHub(t *testing.T) {
 	b, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false)}})
-	for _, s := range []string{"Pair a device", "iPhone", "MacBook Air", "Paired from MacBook Air", "This computer"} {
+	for _, s := range []string{"Pair a device", "iPhone", "MacBook Air", "Paired from MacBook Air", "This machine"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("Pairing a phone needs full permission on this network's Hub (Studio Mac): pair it there, or ask for full permission.") {
+	if tt.HasText("Pairing a phone needs full permission on the Hub, Studio Mac") {
 		t.Errorf("the line for less than full, with full: %q", tt.Texts())
 	}
 	if err := tt.Click("Full"); err != nil {
@@ -111,7 +111,7 @@ func TestPairThroughJoinedHub(t *testing.T) {
 	if err := tt.Click("Pair a device"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, tt, "The phone pairs with Studio Mac, the Hub of this network, not with this computer.")
+	waitFor(t, tt, "The phone pairs with the Hub, Studio Mac")
 	if len(b.offers) != 1 || b.offers[0] != "full" {
 		t.Fatalf("offers %v", b.offers)
 	}
@@ -145,7 +145,7 @@ func TestPairThroughJoinedHubNeedsFull(t *testing.T) {
 	if tt.HasText("Pair a device") {
 		t.Errorf("a pairing button without full permission: %q", tt.Texts())
 	}
-	if !tt.HasText("Pairing a phone needs full permission on this network's Hub (Studio Mac): pair it there, or ask for full permission.") {
+	if !tt.HasText("Pairing a phone needs full permission on the Hub, Studio Mac") {
 		t.Errorf("no line saying why: %q", tt.Texts())
 	}
 	if tt.HasText("Revoke") {

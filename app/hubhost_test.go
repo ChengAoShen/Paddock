@@ -120,7 +120,7 @@ func pairedState(t *testing.T, id string) (online bool, route string) {
 	return false, ""
 }
 
-// The app hosts the Hub on "This computer": Devices › Pair a device makes
+// The app hosts the Hub on "This machine": Devices › Pair a device makes
 // a code that pairs over the LAN at once, the list shows the device
 // online, revoking disconnects it, and switching the source away stops
 // the Hub (releasing hub.lock).

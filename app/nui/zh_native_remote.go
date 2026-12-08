@@ -36,13 +36,13 @@ func init() {
 		// Import: whose conversations are listed.
 		"Conversations found on {0}": "在 {0} 上找到的对话",
 		// Devices › this computer as one of the Hub's machines.
-		"Also run agents on this computer": "也在这台电脑上运行 Agent",
-		"Run agents here":                  "在这里运行 Agent",
-		"Stopping…":                        "正在停止…",
-		"{0} can start agents here too, as one of its computers.": "{0} 也可以在这里启动 Agent，把这台电脑当作它的一台电脑。",
-		"Online as \"{0}\"":         "已上线，名为「{0}」",
-		"Stop running agents here?": "停止在这里运行 Agent？",
-		"{0} conversations are running on this computer and will stop.": "这台电脑上有 {0} 个对话正在运行，它们会停止。",
+		"Also run agents on this machine":           "也在这台机器上运行 Agent",
+		"Run agents here":                           "在这里运行 Agent",
+		"Stopping…":                                 "正在停止…",
+		"{0} can start agents here too":             "{0} 也能在这里启动 Agent",
+		"Online as \"{0}\"":                         "已上线，名为「{0}」",
+		"Stop running agents here?":                 "停止在这里运行 Agent？",
+		"{0} conversations running here will stop.": "这里正在运行的 {0} 个对话会停止。",
 	} {
 		zhNative[en] = zh
 	}

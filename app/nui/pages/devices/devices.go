@@ -28,8 +28,8 @@ var kindName = map[string]string{"hub": "Hub", "ssh": "Over SSH", "node": "Joine
 
 var permName = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
 
-var routeName = map[string]string{"local": "This computer", "lan": "Local network", "private": "Private network", "direct": "Direct",
-	"relay": "Relay (end-to-end encrypted)", "offline": "Offline"}
+var routeName = map[string]string{"local": "This machine", "lan": "Local network", "private": "Private network", "direct": "Direct",
+	"relay": "Encrypted relay", "offline": "Offline"}
 
 func tr(table map[string]string, k string) string {
 	if v, ok := table[k]; ok {
@@ -145,7 +145,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		sort.SliceStable(nodes, func(i, j int) bool { return nodes[i].This && !nodes[j].This })
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-			nui.SectLabel(c, nui.T("Computers")).Grow(1)
+			nui.SectLabel(c, nui.T("Machines")).Grow(1)
 			if manageNodes && !p.Phone {
 				addNodeButtons(c, p, st)
 			}
@@ -168,7 +168,7 @@ func view(c *ui.Context, p *nui.Page) {
 
 		// Paired phones and computers.
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-			nui.SectLabel(c, nui.T("Paired phones and computers")).Grow(1)
+			nui.SectLabel(c, nui.T("Paired devices")).Grow(1)
 			if manage {
 				nui.Seg(c, &st.perm, nui.Opts("view", nui.T("View"), "approve", nui.T("Approve"), "full", nui.T("Full")))
 				if nui.Btn(c, nui.T("Pair a device"), "qrcode", nui.BtnPrimary, nui.BtnSm).Clicked() {
@@ -192,7 +192,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		})
 		if canPair && viaHub && !manage {
-			nui.Faint(c, nui.T("Pairing a phone needs full permission on this network's Hub ({0}): pair it there, or ask for full permission.", w.Hub.Name)).Margin(0, 0, 10, 0)
+			nui.Faint(c, nui.T("Pairing a phone needs full permission on the Hub, {0}", w.Hub.Name)).Margin(0, 0, 10, 0)
 		}
 		if st.err != "" {
 			nui.ErrorText(c, st.err).Margin(0, 0, 10, 0)
@@ -203,7 +203,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if len(paired) == 0 {
 			nui.Card(c).Children(func() {
 				nui.Empty(c, nui.T("No paired devices"), func() {
-					ui.Text(c, nui.T("Pair a phone to approve from anywhere: it reaches this Hub on the local network, a private network or through the relay.")).TextAlign(ui.Center)
+					ui.Text(c, nui.T("Pair a phone to approve from anywhere")).TextAlign(ui.Center)
 				})
 			})
 		} else {
@@ -311,10 +311,10 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 						nui.Chip(c, "", nui.T("Hub"))
 					}
 					if d.This && w.Source != "hub" { // another computer's Hub is not this one
-						nui.Chip(c, "", nui.T("This computer"))
+						nui.Chip(c, "", nui.T("This machine"))
 					}
 					if d.Outdated {
-						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Its agentd is older than the Hub's; reconnect to update it"))
+						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Older than the Hub. Reconnect to update it."))
 					}
 				})
 				var line string
@@ -336,9 +336,9 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			ui.Grid(c).ColumnTracks(ui.Fixed(54), ui.Fr(1), ui.Fixed(74)).GapX(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, nui.T("Load")).FontSize(nui.FSSm).TextColor(k.Text2)
 				nui.LoadBar(c, float32(min(100, d.Load*100)))
-				n := nui.T("{0} sessions", d.Agents)
+				n := nui.T("{0} conversations", d.Agents)
 				if d.Agents == 1 {
-					n = nui.T("{0} session", d.Agents)
+					n = nui.T("{0} conversation", d.Agents)
 				}
 				ui.Text(c, n).FontSize(nui.FSXs).TextColor(k.Text2).TextAlign(ui.End).SingleLine()
 			})
@@ -418,7 +418,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 				}
 				ui.Box(c).Grow(1)
 				if nui.Btn(c, nui.T("Remove"), "", nui.BtnDanger, nui.BtnSm).Disabled(busy).Clicked() && !busy {
-					st.confirm(nui.T("Remove"), nui.T("Remove {0}? Its agentd is stopped; sessions on it end.", d.Name), nui.T("Remove"), func() {
+					st.confirm(nui.T("Remove"), nui.T("Remove {0}? Conversations running on it end.", d.Name), nui.T("Remove"), func() {
 						act(func(ctx context.Context, ops client.NodeOps) error { return ops.RemoveNode(ctx, name) })
 					})
 				}
@@ -449,21 +449,21 @@ func offerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, viaHu
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
 				ui.Text(c, nui.T("Scan with the Paddock app")).FontSize(nui.FSH2).Bold().TextColor(k.Text)
-				ui.Text(c, nui.T("Me › Pair with a Hub, then point the camera here. The code works once, until {0}, and gives {1} permission.",
+				ui.Text(c, nui.T("In the app, open Me › Pair with a Hub and scan. Works once, until {0}, with {1} permission.",
 					off.Expires.Local().Format("15:04"), tr(permName, off.Perm))).FontSize(nui.FSSm).TextColor(k.Text2)
 				if viaHub {
 					// The code is the Hub's: the phone joins its network.
-					ui.Text(c, nui.T("The phone pairs with {0}, the Hub of this network, not with this computer.", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text)
+					ui.Text(c, nui.T("The phone pairs with the Hub, {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text)
 				}
-				relay := nui.T("The relay is off: the phone reaches this Hub on the same or a private network (Settings › Phones & remote).")
+				relay := nui.T("The relay is off, so the phone must be on the same or a private network.")
 				switch {
 				case off.Relay != "":
-					relay = nui.T("Away from this network the phone goes through the relay; it sees only encrypted bytes.")
+					relay = nui.T("Away from this network, the phone connects through the encrypted relay.")
 				case viaHub:
-					relay = nui.T("The Hub's relay is off: the phone reaches it on the same or a private network.")
+					relay = nui.T("The Hub's relay is off, so the phone must be on the same or a private network.")
 				}
 				ui.Text(c, relay).FontSize(nui.FSSm).TextColor(k.Text2)
-				ui.Text(c, nui.T("Another computer: copy the link, then paste it there under Devices › Hubs this device can reach.")).FontSize(nui.FSSm).TextColor(k.Text)
+				ui.Text(c, nui.T("On another machine, paste the link in Devices › Hubs this device can reach.")).FontSize(nui.FSSm).TextColor(k.Text)
 				if !viaHub { // else the Hub completes it
 					nui.Faint(c, nui.T("Keep Paddock open until the device has paired."))
 				}
@@ -498,7 +498,7 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 			ui.Row(c).Gap(8).Children(func() {
 				ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 				if d.This {
-					nui.Chip(c, "", nui.T("This computer"))
+					nui.Chip(c, "", nui.T("This machine"))
 				}
 				switch {
 				case d.Revoked:
@@ -545,7 +545,7 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 				if d.Perm == "full" {
 					// Not silently: it may be the device that manages the
 					// others from afar.
-					st.confirm(nui.T("Lower permission"), nui.T("Lower {0} to {1}? It can no longer start tasks, pair devices or manage them.", d.Name, tr(permName, perm)), nui.T("Lower"), set)
+					st.confirm(nui.T("Lower permission"), nui.T("Lower {0} to {1}? It can no longer start teams or manage devices.", d.Name, tr(permName, perm)), nui.T("Lower"), set)
 				} else {
 					set()
 				}
@@ -638,7 +638,7 @@ func hubsSection(c *ui.Context, p *nui.Page, st *state, hl nui.HubLinks) {
 					}
 					return
 				}
-				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…  (from paddock pair on the Hub)")).Font(nui.Mono).Grow(1).MinWidth(0)
+				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).Grow(1).MinWidth(0)
 				ok := canJoin && strings.HasPrefix(st.code, "paddock://") && !st.joining
 				if nui.Btn(c, nui.T("Join"), "", nui.BtnDefault, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 					st.joining, st.hubErr = true, ""
@@ -705,12 +705,12 @@ func renameDialog(c *ui.Context, p *nui.Page, st *state) {
 			return ops.RenameNode(ctx, name, label)
 		}, nil)
 	}
-	nui.SheetDialog(c, &open, nui.T("Rename computer"), 400, func() {
+	nui.SheetDialog(c, &open, nui.T("Rename machine"), 400, func() {
 		ui.Column(c).Gap(6).Children(func() {
 			if nui.TextBox(c, &st.renameTo, "").AutoFocus().Submitted() {
 				save()
 			}
-			ui.Text(c, nui.T("Only how it is shown in Paddock; leave empty for the default.")).FontSize(nui.FSSm).TextColor(k.Text2)
+			ui.Text(c, nui.T("Only the name shown in Paddock. Empty for the default.")).FontSize(nui.FSSm).TextColor(k.Text2)
 		})
 	}, func() {
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
@@ -728,7 +728,7 @@ func renameDialog(c *ui.Context, p *nui.Page, st *state) {
 // addNodeButtons is Add a computer: over SSH, or (from its sheet) with an
 // invite code for one this computer cannot reach.
 func addNodeButtons(c *ui.Context, p *nui.Page, st *state) {
-	if nui.Btn(c, nui.T("Add a computer"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
+	if nui.Btn(c, nui.T("Add a machine"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 		st.add = addState{ssh: true}
 	}
 }
@@ -843,16 +843,16 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 	}
 	if a.ssh {
 		open := true
-		nui.SheetDialog(c, &open, nui.T("Add a computer"), 460, func() {
+		nui.SheetDialog(c, &open, nui.T("Add a machine"), 460, func() {
 			ui.Column(c).Gap(12).Children(func() {
 				switch {
 				case a.fingerprint != "" && !a.needPassword:
-					ui.Text(c, nui.T("First time connecting to {0}. To be sure it is really that computer, compare this fingerprint with the one the host shows:", a.trustHost)).
+					ui.Text(c, nui.T("First time connecting to {0}. Check that the host shows this fingerprint:", a.trustHost)).
 						FontSize(nui.FSSm).TextColor(k.Text)
 					ui.Text(c, a.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
 					nui.Faint(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
 				case a.needPassword:
-					ui.Text(c, nui.T("{0} did not accept any of your SSH keys. Enter its login password once: Paddock uses it only to install its own key there, and does not save it.", strings.TrimSpace(a.host))).
+					ui.Text(c, nui.T("{0} did not accept your SSH keys. Enter its password once to install a key. It is not saved.", strings.TrimSpace(a.host))).
 						FontSize(nui.FSSm).TextColor(k.Text)
 					ui.Column(c).Gap(4).Children(func() {
 						nui.SectLabel(c, nui.T("Password"))
@@ -864,7 +864,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 						nui.ErrorText(c, nui.T("Wrong password, try again."))
 					}
 				default:
-					ui.Text(c, nui.T("It joins this network and runs agents for the Hub. Paddock reaches it over SSH and installs itself there.")).FontSize(nui.FSSm).TextColor(k.Text2)
+					ui.Text(c, nui.T("It joins this network and runs agents for the Hub")).FontSize(nui.FSSm).TextColor(k.Text2)
 					ui.Row(c.Key("f:invite")).Gap(6).AlignItems(ui.Center).Children(func() {
 						nui.Faint(c, nui.T("Cannot reach it from here?"))
 						if nui.Btn(c, nui.T("Invite it with a code"), "link", nui.BtnGhost, nui.BtnSm).Clicked() {
@@ -937,8 +937,8 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 						}
 					})
 					ui.Column(c.Key("f:pw")).Gap(4).Children(func() {
-						nui.SectLabel(c, nui.T("Password (only without an SSH key)"))
-						nui.TextBox(c, &a.password, nui.T("Used once to set up a key; not saved")).Password()
+						nui.SectLabel(c, nui.T("Password, if no SSH key"))
+						nui.TextBox(c, &a.password, nui.T("Used once to set up a key, not saved")).Password()
 					})
 					ui.Column(c.Key("f:name")).Gap(4).Children(func() {
 						nui.SectLabel(c, nui.T("Name (optional)"))
@@ -946,7 +946,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 					})
 				}
 				if a.busy {
-					nui.Faint(c, nui.T("Connecting and installing… this can take a minute the first time."))
+					nui.Faint(c, nui.T("Connecting and installing… up to a minute the first time"))
 				}
 				if a.err != "" {
 					nui.ErrorText(c, a.err)
@@ -988,9 +988,9 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 	}
 	if a.invite {
 		open := true
-		nui.SheetDialog(c, &open, nui.T("Invite a computer"), 460, func() {
+		nui.SheetDialog(c, &open, nui.T("Invite a machine"), 460, func() {
 			ui.Column(c).Gap(12).Children(func() {
-				ui.Text(c, nui.T("For a computer this one cannot reach directly, such as a home PC behind a router or a laptop that changes networks. Install Paddock on it and run the command below there: it then connects to this computer by itself.")).FontSize(nui.FSSm).TextColor(k.Text2)
+				ui.Text(c, nui.T("For a machine this one cannot reach. Install Paddock there and run this command.")).FontSize(nui.FSSm).TextColor(k.Text2)
 				if a.busy {
 					nui.Loading(c)
 				}

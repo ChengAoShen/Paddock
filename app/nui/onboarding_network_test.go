@@ -45,7 +45,7 @@ func onboardingApp(t *testing.T) (*nui.App, *joinBackend, *ui.Tester) {
 // sample are the other ways.
 func TestOnboardingDefaultsToThisComputer(t *testing.T) {
 	a, _, tt := onboardingApp(t)
-	for _, s := range []string{"Use this computer", "Join a network", "Look around a sample workspace first"} {
+	for _, s := range []string{"Use this machine", "Join a network", "Look around a sample workspace first"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}

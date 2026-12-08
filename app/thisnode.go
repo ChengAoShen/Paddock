@@ -24,7 +24,7 @@ import (
 // full permission); the node runs in this process (nodes.StartLocal) with
 // its home under the app's data directory, its agentd and gateway on free
 // loopback ports (never this computer's own 3535/3536, which only run
-// while the source is "This computer", and then the node does not); and
+// while the source is "This machine", and then the node does not); and
 // it reaches the Hub's dial-in port over the device link (a forward), so
 // it joins wherever the app reaches the Hub, through the relay too.
 // Settings.NodeOf remembers the choice: the node starts again at launch

@@ -143,7 +143,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 			if w != nil && w.Hub.Agentd {
 				sub = nui.T("Agents run here (Paddock is already running on it). You can add your other computers later.")
 			}
-			choice(c, st, "live", "cpu", nui.T("Use this computer"), sub)
+			choice(c, st, "live", "cpu", nui.T("Use this machine"), sub)
 			choice(c, st, "hub", "link", nui.T("Join a network"), nui.T("Connect to another computer's Paddock: paste the pairing link its Devices › Pair a device shows."))
 			if st.choice == "hub" {
 				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()

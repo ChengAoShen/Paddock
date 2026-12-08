@@ -73,18 +73,18 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 						}
 					}
 					a.railFlyout(c, k, "projects", "folder", T("Projects"), hot, func() { a.projectTree(c, k, w, head) })
-					a.railFlyout(c, k, "machines", "device", T("Computers"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
+					a.railFlyout(c, k, "machines", "device", T("Machines"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
 					return
 				}
 				a.projectTree(c, k, w, head)
-				a.sectionHead(c, k, "s:machines", T("Computers"), machineWarnings(w), nil)
+				a.sectionHead(c, k, "s:machines", T("Machines"), machineWarnings(w), nil)
 				if !a.nav.closed["s:machines"] {
 					a.machineRows(c, k, w, false)
 					// Folded with the machines it adds to.
 					add := ui.ButtonBase(c).Height(30).Margin(4, 10).Radius(RItem).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
-						Tooltip(T("Add a computer over SSH"))
+						Tooltip(T("Add a machine over SSH"))
 					add.Children(func() {
-						ui.Text(c, "＋ "+T("Add a computer over SSH")).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+						ui.Text(c, "＋ "+T("Add a machine over SSH")).FontSize(FSSm).TextColor(k.Text2).SingleLine()
 					})
 					if add.Clicked() {
 						a.Go("/devices?add=ssh")
@@ -525,7 +525,7 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 					a.Go("/devices?rename=" + url.QueryEscape(id))
 				}
 				if term, ok := a.b.(Terminals); ok && d.Online {
-					if m.Item(T("Open a terminal on this computer")).Chosen() {
+					if m.Item(T("Open a terminal on this machine")).Chosen() {
 						node := id
 						if d.This || id == "local" {
 							node = ""
@@ -546,8 +546,8 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 				Count(c, d.Agents)
 			}
 			if term, ok := a.b.(Terminals); ok && d.Online && w.Hub.Perm != "view" && w.Hub.Perm != "approve" && row.Hovered() {
-				tb := ui.ButtonBase(c).Size(20, 20).Radius(4).Center().TextColor(k.Text3).Label(T("Open a terminal on this computer")).
-					Tooltip(T("Open a terminal on this computer"))
+				tb := ui.ButtonBase(c).Size(20, 20).Radius(4).Center().TextColor(k.Text3).Label(T("Open a terminal on this machine")).
+					Tooltip(T("Open a terminal on this machine"))
 				tb.Children(func() { Icon(c, "terminal", 13) })
 				if tb.Clicked() {
 					node := strings.TrimPrefix(d.ID, "node:")

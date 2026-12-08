@@ -82,7 +82,7 @@ func nodeApp(t *testing.T, src client.Source, offered bool) (*nui.App, *nodeBack
 func TestThisComputerSwitch(t *testing.T) {
 	src := &hubSample{Mock: client.NewMock(false)}
 	a, b, tt := nodeApp(t, src, true)
-	if !tt.HasText("Also run agents on this computer") || !tt.HasText("Studio Mac can start agents here too, as one of its computers.") {
+	if !tt.HasText("Also run agents on this machine") || !tt.HasText("Studio Mac can start agents here too") {
 		t.Fatalf("no switch: %q", tt.Texts())
 	}
 	if err := tt.Click("Run agents here"); err != nil {
@@ -109,7 +109,7 @@ func TestThisComputerSwitch(t *testing.T) {
 	if len(b.calls) != 1 {
 		t.Fatalf("turned off without asking: %v", b.calls)
 	}
-	if !tt.HasText("2 conversations are running on this computer and will stop.") {
+	if !tt.HasText("2 conversations running here will stop.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
 	if err := tt.Click("Stop"); err != nil {
@@ -129,17 +129,17 @@ func TestThisComputerSwitch(t *testing.T) {
 // of full permission): no switch.
 func TestThisComputerSwitchHidden(t *testing.T) {
 	_, _, tt := nodeApp(t, &hubSample{Mock: client.NewMock(false)}, false)
-	if tt.HasText("Also run agents on this computer") {
+	if tt.HasText("Also run agents on this machine") {
 		t.Fatalf("a switch the Hub cannot take: %q", tt.Texts())
 	}
 	// Nor for a device that may only approve.
 	_, _, tt = nodeApp(t, &hubSample{Mock: client.NewMock(false), perm: "approve"}, true)
-	if tt.HasText("Also run agents on this computer") {
+	if tt.HasText("Also run agents on this machine") {
 		t.Fatalf("a switch without full permission: %q", tt.Texts())
 	}
 	// Nor with this computer as the source.
 	_, _, tt = nodeApp(t, client.NewMock(false), true)
-	if tt.HasText("Also run agents on this computer") {
+	if tt.HasText("Also run agents on this machine") {
 		t.Fatalf("a switch without a remote Hub: %q", tt.Texts())
 	}
 }
