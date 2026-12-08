@@ -14,6 +14,7 @@ package graph
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -181,6 +182,35 @@ func (g *gview) detach(id string) {
 	}, nil)
 }
 
+// distinctNames names two agents for one sentence: by their names, and
+// when those are the same ("Put Lead under Lead?") with their program and
+// task too: "Lead · Claude Code (Passkey sign-in)".
+func distinctNames(w *client.Workspace, a, b client.Agent) (string, string) {
+	an, bn := nui.RoleName(a), nui.RoleName(b)
+	if !strings.EqualFold(an, bn) {
+		return an, bn
+	}
+	full := func(x client.Agent, name string) string {
+		if x.ProgramName != "" {
+			name += " · " + x.ProgramName
+		}
+		task := x.TaskDesc
+		for _, t := range w.Tasks {
+			if t.ID == x.TaskID && t.Title != "" {
+				task = t.Title
+			}
+		}
+		if task = strings.TrimSpace(strings.SplitN(task, "\n", 2)[0]); task != "" {
+			if r := []rune(task); len(r) > 40 {
+				task = string(r[:40]) + "…"
+			}
+			name += " (" + task + ")"
+		}
+		return name
+	}
+	return full(a, an), full(b, bn)
+}
+
 // attachDialog asks before a drop takes effect, or picks where to.
 func (g *gview) attachDialog() {
 	c, s, w := g.c, g.s, g.w
@@ -200,7 +230,8 @@ func (g *gview) attachDialog() {
 			*d = attachDlg{}
 			return
 		}
-		title = nui.T("Put {0} under {1}?", nui.RoleName(*a), nui.RoleName(*p))
+		an, pn := distinctNames(w, *a, *p)
+		title = nui.T("Put {0} under {1}?", an, pn)
 	}
 	nui.Modal(c, &d.open, title, 460, func() {
 		if d.pick {
