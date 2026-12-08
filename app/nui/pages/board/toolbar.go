@@ -67,7 +67,7 @@ func filterDefs(w *client.Workspace) []filterDef {
 	}
 	return []filterDef{
 		{"project", nui.T("Project"), projects}, {"status", nui.T("Status"), sts},
-		{"agent", nui.T("Agent type"), programs}, {"device", nui.T("Computer"), devices},
+		{"agent", nui.T("Agent type"), programs}, {"device", nui.T("Machine"), devices},
 	}
 }
 

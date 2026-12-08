@@ -111,7 +111,7 @@ func view(c *ui.Context, p *nui.Page) {
 				})
 			} else {
 				nui.Empty(c, nui.T("No conversations yet"), func() {
-					ui.Text(c, nui.T("Start agents in a project, or import the conversations you had in Claude Code, Codex and other agents.")).
+					ui.Text(c, nui.T("Start agents in a project, or import past conversations")).
 						TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(420)
 				})
 			}
@@ -171,7 +171,7 @@ func view(c *ui.Context, p *nui.Page) {
 				if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnMd).Clicked() {
 					openImport(p)
 				}
-			}).Margin(4, 0, 6, 0).Tooltip(nui.T("Every conversation of every project and agent. Each is a record of its own: open one to see it alone, or split, move and export it."))
+			}).Margin(4, 0, 6, 0).Tooltip(nui.T("Every conversation of every project and agent"))
 			if !f.any() {
 				inbox(c, p)
 			}
@@ -422,9 +422,9 @@ func where(r client.ConversationRow, w *client.Workspace) string {
 	case r.ParentID != "":
 		return nui.T("Under {0}", name(r.ParentID))
 	case r.Children == 1:
-		return nui.T("Tree · {0} conversation under it", r.Children)
+		return nui.T("{0} conversation under it", r.Children)
 	case r.Children > 1:
-		return nui.T("Tree · {0} conversations under it", r.Children)
+		return nui.T("{0} conversations under it", r.Children)
 	}
 	return nui.T("Independent tree")
 }

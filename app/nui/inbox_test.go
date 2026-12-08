@@ -147,7 +147,7 @@ func TestInboxRowButtons(t *testing.T) {
 	if a.InboxCount() != n-1 || inboxHas(a, first.SessionID) {
 		t.Fatalf("the row's button did not mark %s as read: %d of %d", first.SessionID, a.InboxCount(), n)
 	}
-	if err := tt.Click("Snooze until new activity"); err != nil {
+	if err := tt.Click("Snooze until something new happens"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -232,7 +232,7 @@ func TestInboxOnThePhone(t *testing.T) {
 	a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
 	t.Cleanup(a.Close)
 	tt := phoneTester(a, "/sessions")
-	if !tt.HasText("Inbox") || !tt.HasText("Waiting for 3 approvals") || !tt.HasText("Mark as read") || !tt.HasText("Snooze until new activity") {
+	if !tt.HasText("Inbox") || !tt.HasText("Waiting for 3 approvals") || !tt.HasText("Mark as read") || !tt.HasText("Snooze until something new happens") {
 		t.Fatalf("no inbox: %q", tt.Texts())
 	}
 	n := a.InboxCount()

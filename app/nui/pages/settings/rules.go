@@ -18,7 +18,7 @@ import (
 
 // ruleFields are a rule's scope, in the form's order.
 var ruleFields = []struct{ key, label string }{
-	{"agent", "Agent"}, {"project", "Project"}, {"device", "Computer"}, {"tool", "Tool"}, {"pattern", "Command pattern"}, {"dir", "Directory"},
+	{"agent", "Agent"}, {"project", "Project"}, {"device", "Machine"}, {"tool", "Tool"}, {"pattern", "Command pattern"}, {"dir", "Directory"},
 }
 
 func field(r *client.Rule, key string) *string {

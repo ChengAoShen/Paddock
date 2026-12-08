@@ -48,7 +48,7 @@ func importDialog(c *ui.Context, p *nui.Page) {
 	if d.Ready && d.Err != nil && errText == "" {
 		errText = nui.ErrText(d.Err)
 		if strings.Contains(strings.ToLower(d.Err.Error()), "not supported") {
-			errText = nui.T("This data source can't import yet: the Hub reads the agents' histories once its import endpoint lands (docs/PLAN.md).")
+			errText = nui.T("This Hub cannot import conversations yet.")
 		}
 	}
 	n := 0

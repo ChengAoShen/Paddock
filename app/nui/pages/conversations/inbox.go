@@ -130,7 +130,7 @@ func desktopInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 		if nui.IconBtn(c.Key("read"), "check", nui.T("Mark as read"), 13).Clicked() {
 			p.App.InboxRead(it)
 		}
-		if nui.IconBtn(c.Key("snooze"), "clock", nui.T("Snooze until new activity"), 13).Clicked() {
+		if nui.IconBtn(c.Key("snooze"), "clock", nui.T("Snooze until something new happens"), 13).Clicked() {
 			p.App.InboxSnooze(it)
 		}
 	})
@@ -162,7 +162,7 @@ func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 		if nui.IconBtn(c.Key("read"), "check", nui.T("Mark as read"), 18).Size(44, 44).Clicked() {
 			p.App.InboxRead(it)
 		}
-		if nui.IconBtn(c.Key("snooze"), "clock", nui.T("Snooze until new activity"), 18).Size(44, 44).Clicked() {
+		if nui.IconBtn(c.Key("snooze"), "clock", nui.T("Snooze until something new happens"), 18).Size(44, 44).Clicked() {
 			p.App.InboxSnooze(it)
 		}
 	})

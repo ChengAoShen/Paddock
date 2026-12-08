@@ -180,7 +180,7 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 			splitHint = T("Already an independent tree")
 		}
 		if n.Resumable && !n.Archived {
-			if item("resume", "play", T("Resume"), false, T("Start its agent again, with the conversation so far")).Chosen() {
+			if item("resume", "play", T("Resume"), false, T("Start its agent again where it left off")).Chosen() {
 				a.ResumeNode(n.ID)
 			}
 			m.Separator()
@@ -346,7 +346,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 	switch d.step {
 	case "rename":
 		Modal(c, &d.open, T("Rename"), 400, func() {
-			in := ui.TextInput(c, &d.value).Placeholder(T("What it does, e.g. Backend, Tests, Code review")).AutoFocus()
+			in := ui.TextInput(c, &d.value).Placeholder(T("What it does, e.g. Backend or Tests")).AutoFocus()
 			if in.Submitted() {
 				a.renameNode(d)
 			}
@@ -360,7 +360,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 		})
 	case "split":
 		Modal(c, &d.open, T("Split out as its own tree"), 480, func() {
-			para(T("{0} becomes an independent tree. The conversations don't change; a “Split out →” link stays at the old place.", what))
+			para(T("{0} becomes a tree of its own. A link stays at the old place.", what))
 			SectLabel(c, T("Into project"))
 			projectPick(&d.value, n.Project)
 			errLine()
@@ -380,7 +380,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 			para(T("Move {0} to:", what))
 			projectPick(&d.value, n.Project)
 			if !n.Root() {
-				muted(T("It is not a tree's root, so it is split out into its own tree first; a link stays at the old place."))
+				muted(T("It is split out into its own tree first. A link stays at the old place."))
 			}
 			errLine()
 		}, func() {
@@ -393,7 +393,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 		})
 	case "attach":
 		Modal(c, &d.open, T("Attach under…"), 480, func() {
-			para(T("Hang {0} under another conversation. Only the link changes; it joins that tree.", what))
+			para(T("Put {0} under another conversation, in that tree.", what))
 			Dropdown(c, &d.value, attachOptions(w, n, ids), DropdownOpts{Placeholder: T("Find a conversation"), Width: 360})
 			errLine()
 		}, func() {
@@ -409,7 +409,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 	case "archive":
 		Modal(c, &d.open, T("Archive"), 460, func() {
 			para(T("Archive {0}?", what))
-			muted(T("Archived conversations leave the board and the sidebar but stay searchable in Conversations, where you can restore them."))
+			muted(T("It leaves the board and sidebar. You can restore it from Conversations."))
 			errLine()
 		}, func() {
 			cancel()
@@ -423,12 +423,12 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 		Modal(c, &d.open, T("Delete"), 460, func() {
 			para(T("Delete {0}?", what))
 			if n.Role == client.RoleLead && below > 0 {
-				muted(T("It is a team's lead: the team's members are deleted with it."))
+				muted(T("It is a team's lead: its members are deleted too."))
 			}
 			if running > 0 {
 				muted(T("{0} running now will be stopped first.", running))
 			}
-			muted(T("Their attachments, deliverables and checkpoint references are deleted with them. This cannot be undone; archive keeps them instead."))
+			muted(T("Attachments and deliverables go too. This cannot be undone; archive keeps them."))
 			errLine()
 		}, func() {
 			cancel()
@@ -595,7 +595,7 @@ func (a *App) exportDialog(c *ui.Context, d *nodeDialog, below int) {
 			if d.tree && below > 0 {
 				label = T("“{0}” and its branches", NodeLabel(n))
 			}
-			ui.Text(c, T("A link to {0} through the relay, end-to-end encrypted. It is private until you share it.", label)).
+			ui.Text(c, T("An end-to-end encrypted link to {0}. Private until you share it.", label)).
 				FontSize(FSSm).TextColor(k.Text2).Wrap()
 			if d.link != "" {
 				ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(RBtn).Background(k.Well).Children(func() {
@@ -750,7 +750,7 @@ func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
 			})
 		}
 		row(T("Model"), model, true)
-		row(T("Computer"), device, false)
+		row(T("Machine"), device, false)
 		row(T("Task from"), by, false)
 		row(T("Forked from"), fork, false)
 		if desc != "" {

@@ -8,7 +8,7 @@ func init() {
 		"Paddock {0} available": "Paddock {0} 可更新",
 		"Update":                "更新",
 		"Stopped. Resume it, or send a message, to continue.": "已停止。点“恢复”或发一条消息即可继续。",
-		"Start its agent again, with the conversation so far": "重新启动它的 Agent,接着已有的对话",
+		"Start its agent again where it left off":             "重新启动 Agent，接着之前的对话",
 		"Send a message to resume this conversation":          "发一条消息即可恢复这个对话",
 		"Open Shell":      "打开终端",
 		"Open in the app": "在应用中打开",
@@ -17,9 +17,9 @@ func init() {
 		"Starts with the lead alone; it starts the workers below, of any vendor, itself when it hands out work.": "先只启动主控;它分派工作时,会自行启动下面任意厂商的工作 Agent。",
 		"Planned":                  "已计划",
 		"Planned: not started yet": "已计划:尚未启动",
-		"Not started yet: the lead starts it when it hands out work":   "尚未启动:主控分派工作时才会启动它",
-		"It is a team's lead: the team's members are deleted with it.": "它是团队的主控:团队成员会一并删除。",
-		"{0} running now will be stopped first.":                       "其中 {0} 个正在运行,会先停止。",
+		"Not started yet: the lead starts it when it hands out work": "尚未启动:主控分派工作时才会启动它",
+		"It is a team's lead: its members are deleted too.":          "它是团队主控，成员会一并删除。",
+		"{0} running now will be stopped first.":                     "其中 {0} 个正在运行，会先停止。",
 	} {
 		zhNative[en] = zh
 	}

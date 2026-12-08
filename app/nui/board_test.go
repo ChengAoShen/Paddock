@@ -96,7 +96,7 @@ func TestBoardToolbarFits(t *testing.T) {
 					t.Fatalf("%s %d: no toolbar", lang, w)
 				}
 				want := map[string]bool{nui.T("Graph"): true, nui.T("Timeline"): true, nui.T("Columns"): true, nui.T("Project"): true,
-					nui.T("Status"): true, nui.T("Agent type"): true, nui.T("Computer"): true, nui.T("Sort"): true, nui.T("Layout"): true,
+					nui.T("Status"): true, nui.T("Agent type"): true, nui.T("Machine"): true, nui.T("Sort"): true, nui.T("Layout"): true,
 					nui.T("Filters"): true, nui.T("New team"): true, nui.T("Clear filters"): true, nui.T("Approvals and team messages"): true}
 				var boxes []ui.Rect
 				var names []string

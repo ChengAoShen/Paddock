@@ -24,7 +24,7 @@ func init() {
 }
 
 // English names; shown through T.
-var kindName = map[string]string{"hub": "Hub", "ssh": "Over SSH", "node": "Joined with an invite", "phone": "Phone", "desktop": "Computer"}
+var kindName = map[string]string{"hub": "Hub", "ssh": "Over SSH", "node": "Joined with an invite", "phone": "Phone", "desktop": "Desktop"}
 
 var permName = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
 
