@@ -289,7 +289,7 @@ func remoteSection(c *ui.Context, p *nui.Page, st *state) {
 		nui.SettingRow(c, nui.T("Relay for phones away from home"),
 			nui.T("End-to-end encrypted"), func() {
 				on := d.Value
-				if nui.Toggle(c, &on).Disabled(!d.Ready || st.busy == "relay").Changed() {
+				if nui.Toggle(c, &on).Label(nui.T("Relay for phones away from home")).Disabled(!d.Ready || st.busy == "relay").Changed() {
 					run(p, st, "relay", func() error {
 						defer p.App.Update(func() { p.App.Reload("settings:relay") })
 						return rs.SetRelayEnabled(on)
@@ -306,7 +306,7 @@ func notifications(c *ui.Context, p *nui.Page) {
 		row := func(label string, v bool, set func(*nui.NotifySettings, bool)) {
 			nui.SettingRow(c.Key(label), nui.T(label), "", func() {
 				on := v
-				if nui.Toggle(c, &on).Changed() {
+				if nui.Toggle(c, &on).Label(nui.T(label)).Changed() {
 					p.App.SaveSettings(func(s *nui.Settings) { set(&s.Notify, on) })
 				}
 			})
@@ -326,7 +326,7 @@ func privacy(c *ui.Context, p *nui.Page) {
 		nui.SettingRow(c, nui.T("Mask secrets before they reach a vendor"),
 			nui.T("Keys and personal data in prompts become placeholders"), func() {
 				on := s.Mask
-				if nui.Toggle(c, &on).Changed() {
+				if nui.Toggle(c, &on).Label(nui.T("Mask secrets before they reach a vendor")).Changed() {
 					p.App.SaveSettings(func(s *nui.Settings) { s.Mask = on })
 				}
 			})
@@ -334,7 +334,7 @@ func privacy(c *ui.Context, p *nui.Page) {
 			nui.SettingRow(c, nui.T("Share subscriptions on the local network"),
 				nui.T("Other machines use them through this one"), func() {
 					on := s.GatewayLAN
-					if nui.Toggle(c, &on).Changed() {
+					if nui.Toggle(c, &on).Label(nui.T("Share subscriptions on the local network")).Changed() {
 						p.App.SaveSettings(func(s *nui.Settings) { s.GatewayLAN = on })
 					}
 				})
