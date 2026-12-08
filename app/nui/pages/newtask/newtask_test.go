@@ -53,7 +53,7 @@ func TestStartTeam(t *testing.T) {
 	frames(tt, 3)
 	for _, s := range []string{"Start agents in a project", "Project", "Workflow", "Agents", "Prompt", "Permissions",
 		"Single agent", "Lead + workers", "Best of versions", "Loop until done", "Implement + review loop", "Pipeline",
-		"Scheduled", "Event trigger", "Watch", "Branch (optional)", "New project…", "Write a prompt to start."} {
+		"Scheduled", "Event trigger", "Watch", "Branch (optional)", "New project…"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -68,6 +68,9 @@ func TestStartTeam(t *testing.T) {
 	frames(tt, 2)
 	if !tt.HasText("Add worker") || !tt.HasText("worker") {
 		t.Errorf("no workers after choosing Lead + workers: %q", tt.Texts())
+	}
+	if !tt.HasText("Write a prompt to start.") {
+		t.Errorf("a team with no prompt does not ask for one: %q", tt.Texts())
 	}
 	typeInto(t, tt, "What should the agents do? Paste screenshots or mockups — every agent sees them.", "Add passkey sign-in")
 	frames(tt, 2)
@@ -102,6 +105,7 @@ func TestStartSchedule(t *testing.T) {
 		}
 	}
 	typeInto(t, tt, "Title (optional)", "Nightly dependency check")
+	typeInto(t, tt, "What should the agents do? Paste screenshots or mockups — every agent sees them.", "Update the dependencies")
 	if err := tt.Click("Create"); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +281,7 @@ func TestFolderPicker(t *testing.T) {
 	if tt.HasText("Folders on Studio Mac") {
 		t.Fatal("the picker stays open")
 	}
-	typeInto(t, tt, "What should the agents do? Paste screenshots or mockups — every agent sees them.", "Look around")
+	typeInto(t, tt, "What should the agent do? (optional: you can also just start talking)", "Look around")
 	if err := tt.Click("Start"); err != nil {
 		t.Fatal(err)
 	}
@@ -353,5 +357,39 @@ func TestFolderPickerDegrades(t *testing.T) {
 		}
 		a.Close()
 		b.Close()
+	}
+}
+
+// Start with no prompt on a single agent makes the session and opens it.
+func TestStartSingleWithoutPrompt(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	src := &recordTasks{Mock: client.NewMock(false)}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/new", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 2400)
+	frames(tt, 3)
+	if !tt.HasText("What should the agent do? (optional: you can also just start talking)") || tt.HasText("Write a prompt to start.") {
+		t.Fatalf("the prompt is not optional: %q", tt.Texts())
+	}
+	if err := tt.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 3)
+	if len(src.made) != 1 || src.made[0].Prompt != "" || len(src.made[0].Members) != 1 {
+		t.Fatalf("started with %+v", src.made)
+	}
+	p := a.Router.Path()
+	if !strings.HasPrefix(p, "/session/") {
+		t.Fatalf("went to %q after Start, want the new session", p)
+	}
+	d, err := src.Session(context.Background(), strings.TrimPrefix(p, "/session/"))
+	if err != nil || len(d.Items) != 0 || d.Busy {
+		t.Fatalf("the session %+v %v, want idle with nothing said", d, err)
+	}
+	if d.Task.Title == "" {
+		t.Error("the task has no title")
 	}
 }

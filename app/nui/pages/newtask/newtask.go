@@ -348,6 +348,8 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	nui.TextBox(c, &f.title, nui.T("Title (optional)"))
 	ph := nui.T("What should the agents do? Paste screenshots or mockups — every agent sees them.")
 	switch {
+	case kind == kSolo:
+		ph = nui.T("What should the agent do? (optional: you can also just start talking)")
 	case kind == kWatch:
 		ph = nui.T("e.g. Answer review comments and fix CI until it is merged.")
 	case kind == kLoop && f.until == "judge":

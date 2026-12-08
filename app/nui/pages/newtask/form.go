@@ -434,7 +434,7 @@ func (f *form) missing(w *client.Workspace) string {
 		return nui.T("Say what to watch.")
 	case k == kLoop && f.until == "command" && trim(f.command) == "":
 		return nui.T("Give the command to check.")
-	case trim(f.prompt) == "" && trim(f.title) == "":
+	case trim(f.prompt) == "" && k != kSolo:
 		return nui.T("Write a prompt to start.")
 	}
 	return ""
