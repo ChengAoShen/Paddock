@@ -51,6 +51,7 @@ type Server struct {
 	httpSrv *http.Server
 	once    sync.Once
 	done    chan struct{}
+	touches sync.WaitGroup // sessions' last_seen writers, waited for by Close
 }
 
 type httpService struct {
@@ -106,6 +107,13 @@ func (s *Server) Close() error {
 		s.httpSrv.Close()
 		for _, ls := range s.Sessions() {
 			ls.session.Close()
+		}
+		// a session's last_seen is written as it ends: let it be
+		ended := make(chan struct{})
+		go func() { s.touches.Wait(); close(ended) }()
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Second):
 		}
 	})
 	return nil
@@ -345,7 +353,9 @@ func (s *Server) serveSession(ctx context.Context, sess *secure.Session, dev *pa
 		_ = ms.SendMessage(mustJSON(Message{T: "token", Token: s.opts.Hub.IssueToken(pairing.DeviceSubject(dev.ID), pairing.DeviceTokenTTL)}))
 	}
 	_ = ms.SendMessage(mustJSON(Message{T: "addrs", Addrs: s.addrs(), Relay: s.opts.Relay}))
+	s.touches.Add(1)
 	go func() {
+		defer s.touches.Done()
 		// last_seen stays fresh while the device is connected, and says
 		// when it left once it has.
 		t := time.NewTicker(TouchEvery)
