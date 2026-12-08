@@ -94,8 +94,11 @@ type ConversationRow struct {
 	Children int    `json:"children"` // nodes under it
 	// SplitFrom is the node this tree was split out of; SplitTo the trees
 	// split out of this node.
-	SplitFrom string   `json:"split_from,omitempty"`
-	SplitTo   []string `json:"split_to,omitempty"`
+	SplitFrom string `json:"split_from,omitempty"`
+	// HandedTo: see Agent.HandedTo.
+	HandedTo     string   `json:"handed_to,omitempty"`
+	HandedToName string   `json:"handed_to_name,omitempty"`
+	SplitTo      []string `json:"split_to,omitempty"`
 	// Imported from an agent's own history (its program id), if so.
 	Imported string `json:"imported,omitempty"`
 }
@@ -152,7 +155,8 @@ func RowsFromWorkspace(w *Workspace, f ConvFilter, query string) []ConversationR
 func rowOf(w *Workspace, a Agent) ConversationRow {
 	r := ConversationRow{ID: a.ID, Name: a.Name, TaskID: a.TaskID, Role: a.Role, Program: a.Program, ProgramName: a.ProgramName, Icon: a.Icon,
 		Model: a.Model, ModelIcon: a.ModelIcon, Device: a.Device, Status: a.Status, Activity: a.Activity, Started: a.Started, Updated: a.Updated,
-		Messages: a.Turns, CostUSD: a.CostUSD, Resumable: a.Status == StatusStopped, ParentID: a.ParentID, Origin: a.Origin, SplitFrom: a.SplitFrom}
+		Messages: a.Turns, CostUSD: a.CostUSD, Resumable: a.Status == StatusStopped && a.HandedTo == "", ParentID: a.ParentID, Origin: a.Origin, SplitFrom: a.SplitFrom,
+		HandedTo: a.HandedTo, HandedToName: a.HandedToName}
 	for _, t := range w.Tasks {
 		if t.ID == a.TaskID {
 			r.Title, r.Project = t.Title, t.ProjectID

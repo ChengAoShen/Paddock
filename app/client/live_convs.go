@@ -87,6 +87,14 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 	for _, x := range pg.Conversations {
 		parent[x.ID] = nonEmpty(x.Parent, x.Origin)
 	}
+	// A handed-off conversation was taken over by the row that has it as
+	// its parent and began as a handoff.
+	took := map[string]adConvRow{}
+	for _, x := range pg.Conversations {
+		if x.Origin == "handoff" && x.Parent != "" {
+			took[x.Parent] = x
+		}
+	}
 	rows := make([]ConversationRow, 0, len(pg.Conversations))
 	for _, x := range pg.Conversations {
 		root := x.ID
@@ -102,6 +110,11 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 			Model: x.Model, ModelIcon: IconFor(x.Model), Device: x.Device, Status: status, Resumable: x.Status == "stopped" || x.Status == "exited", Snippet: x.Snippet, Started: x.Created, Updated: x.Updated,
 			Messages: x.Messages, Archived: x.Archived, ParentID: x.Parent, Origin: x.Origin, RootID: root, Children: x.Children,
 			SplitFrom: x.Detached, SplitTo: x.DetachedTo, Imported: x.Imported})
+		if x.Status == "handed_off" {
+			if t, ok := took[x.ID]; ok {
+				rows[len(rows)-1].HandedTo, rows[len(rows)-1].HandedToName = t.ID, t.Agent
+			}
+		}
 	}
 	return rows, nil
 }

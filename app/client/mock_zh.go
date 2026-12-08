@@ -315,7 +315,7 @@ var mockZh = map[string]string{
 	"Checking its changes":                                                                         "检查它的改动",
 	"Claude reads widely and writes careful notes":                                                 "Claude 读得广、笔记写得细",
 	"Codex is strongest at backend changes":                                                        "Codex 最擅长后端改动",
-	"Experiments run on the GPU computer":                                                           "实验在 GPU 电脑上跑",
+	"Experiments run on the GPU computer":                                                          "实验在 GPU 电脑上跑",
 	"Finish BeginLogin/FinishLogin with discoverable credentials and the challenge store.":         "完成 BeginLogin/FinishLogin，支持可发现凭据和挑战存储。",
 	"Measure the WebAuthn round trip and the challenge store under load; write up what to change.": "测量 WebAuthn 往返和挑战存储在负载下的表现，写出需要改什么。",
 	"Merging the lines' branches":                                                                  "正在合并各条线的分支",

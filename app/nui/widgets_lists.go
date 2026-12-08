@@ -32,6 +32,17 @@ type TreeNode struct {
 	Children                         int
 	// Resumable: its agent is not running; Resume (or a message) brings it back.
 	Resumable bool
+	// HandedTo: the session that took its work over (HandedToName its agent):
+	// it is not resumed, the successor is opened.
+	HandedTo, HandedToName string
+}
+
+// HandedOffText says a conversation was handed off, and to whom.
+func HandedOffText(name string) string {
+	if name == "" {
+		return T("Handed off")
+	}
+	return T("Handed off to {0}", name)
 }
 
 // NodeOfAgent is an agent as a node.
@@ -46,7 +57,8 @@ func NodeOfAgent(w *client.Workspace, ag client.Agent) TreeNode {
 		}
 		n.Children = len(subtree(w.Agents, ag.ID)) - 1
 	}
-	n.Resumable = ag.Status == client.StatusStopped
+	n.Resumable = ag.Status == client.StatusStopped && ag.HandedTo == ""
+	n.HandedTo, n.HandedToName = ag.HandedTo, ag.HandedToName
 	return n
 }
 
@@ -54,7 +66,7 @@ func NodeOfAgent(w *client.Workspace, ag client.Agent) TreeNode {
 func NodeOfRow(r client.ConversationRow) TreeNode {
 	return TreeNode{ID: r.ID, Name: r.Name, Title: r.Title, TaskID: r.TaskID, Project: r.Project, Program: r.Program,
 		ProgramName: r.ProgramName, Icon: r.Icon, Model: r.Model, Device: r.Device, ParentID: r.ParentID, Origin: r.Origin,
-		SplitFrom: r.SplitFrom, Role: r.Role, Archived: r.Archived, Children: r.Children, Resumable: r.Resumable}
+		SplitFrom: r.SplitFrom, Role: r.Role, Archived: r.Archived, Children: r.Children, Resumable: r.Resumable, HandedTo: r.HandedTo, HandedToName: r.HandedToName}
 }
 
 func (n TreeNode) up() string {
@@ -170,6 +182,11 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if n.Resumable && !n.Archived {
 			if item("resume", "play", T("Resume"), false, T("Start its agent again, with the conversation so far")).Chosen() {
 				a.ResumeNode(n.ID)
+			}
+			m.Separator()
+		} else if n.HandedTo != "" {
+			if item("handed", "arrow.right", HandedOffText(n.HandedToName), false, T("Open the conversation that took it over")).Chosen() {
+				a.Go("/session/" + n.HandedTo)
 			}
 			m.Separator()
 		}

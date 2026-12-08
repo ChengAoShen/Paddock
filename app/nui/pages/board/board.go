@@ -276,11 +276,6 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 								nui.Logo(c, a.Icon, a.ProgramName, 15)
 								ui.Text(c, a.Name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
 								nui.Faint(c, string(a.Role)).SingleLine()
-								if a.Status == client.StatusStopped {
-									if nui.Btn(c.Key("resume:"+a.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-										p.App.ResumeNode(a.ID)
-									}
-								}
 								// The "…" stays built (its menu anchors on it) and shows on hover.
 								if mb := p.App.NodeMenuButton(c, node, 20); !card.Hovered() && !mb.Hovered() && !mb.Focused() {
 									mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
@@ -299,6 +294,19 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 							}
 							if subs > 0 {
 								nui.Faint(c, nui.SubAgents(subs)).MarginTop(6)
+							}
+							// Its own line, so the name keeps its room: Resume, or,
+							// for a conversation handed off, the one that took over.
+							if a.Status == client.StatusStopped {
+								ui.Row(c).MarginTop(6).Children(func() {
+									if a.HandedTo != "" {
+										if nui.Btn(c.Key("handed:"+a.ID), nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnXs).Padding(0, 4).Clicked() {
+											p.Go("/session/" + a.HandedTo)
+										}
+									} else if nui.Btn(c.Key("resume:"+a.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+										p.App.ResumeNode(a.ID)
+									}
+								})
 							}
 						})
 						if card.Clicked() {

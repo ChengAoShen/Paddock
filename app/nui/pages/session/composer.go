@@ -271,7 +271,11 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					pills()
 				}
 				ui.Spacer(c)
-				if stopped {
+				if stopped && a.HandedTo != "" {
+					if nui.Btn(c, nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+						p.Go("/session/" + a.HandedTo)
+					}
+				} else if stopped {
 					if nui.Btn(c, nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 						control(p, a.ID, "resume")
 					}

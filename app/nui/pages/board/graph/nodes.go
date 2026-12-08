@@ -513,6 +513,10 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			if m.Item(nui.T("Stop")).Chosen() {
 				g.act("stop", id)
 			}
+		case a.HandedTo != "":
+			if m.Item(nui.HandedOffText(a.HandedToName)).Chosen() {
+				g.p.Go("/session/" + a.HandedTo)
+			}
 		case a.Status != client.StatusDone:
 			if m.Item(nui.T("Resume")).Chosen() {
 				g.act("resume", id)

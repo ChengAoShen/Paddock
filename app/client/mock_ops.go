@@ -83,6 +83,7 @@ func (m *Mock) Handoff(ctx context.Context, id string, in HandoffInput) (string,
 	a.Status, a.Activity = StatusStopped, "Handed off"
 	if n := m.agentLocked(nid); n != nil {
 		n.Role, n.ParentID = a.Role, a.ParentID
+		a.HandedTo, a.HandedToName = nid, n.ProgramName
 	}
 	m.addItemLocked(id, Item{Kind: "notice", Text: "Handed off to " + programIcon[in.Agent][0]})
 	m.recomputeTasksLocked()
