@@ -1267,6 +1267,11 @@ func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
 	if pm == "" {
 		pm = ModeAsk
 	}
+	if meta.Mode == "" && meta.PermissionMode == "" && pm != ModeAsk && cur != "" {
+		// Paddock asked for no mode: the agent's own settings chose this one
+		// (Claude Code's permissions.defaultMode, Codex's config).
+		s.publish(EventNotice, map[string]string{"message": "The permission mode (" + cur + ") is from the agent's own settings, not chosen by Paddock; change it with the mode picker or set a default mode for this agent in Paddock's settings."})
+	}
 	s.syncPlan(ctx, c, sid, pm)
 	s.mu.Lock()
 	s.wantMode = want

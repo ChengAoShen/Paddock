@@ -433,7 +433,11 @@ func TestPermissionModes(t *testing.T) {
 
 func TestRequestMode(t *testing.T) {
 	e := newPolicyEnv(t)
-	meta, ch := e.start(t, CreateRequest{Agent: "cc"})
+	meta, _ := e.start(t, CreateRequest{Agent: "cc"})
+	ch, err := e.m.Events(context.Background(), meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ask := func(req ModeAskRequest, answer AnswerRequest) ModeResult {
 		t.Helper()
 		done := make(chan ModeResult, 1)
@@ -613,5 +617,32 @@ func TestQuestions(t *testing.T) {
 	}
 	if !slices.Contains([]string{ApprovalQuestion}, seen.Type) {
 		t.Error("type")
+	}
+}
+
+// A session Paddock gave no mode runs in the one the agent's own settings
+// chose (Claude Code's defaultMode); when that is not ask, the
+// conversation says where it comes from.
+func TestStartModeFromAgentSettingsIsSaid(t *testing.T) {
+	e := newPolicyEnv(t)
+	a, _ := e.m.reg.Get("cc")
+	a.Env = map[string]string{}
+	for _, kv := range acptest.Env() {
+		k, v, _ := strings.Cut(kv, "=")
+		a.Env[k] = v
+	}
+	a.Env[acptest.ModesEnv] = "bypassPermissions,default,plan,acceptEdits"
+	e.m.reg.Add(a)
+	meta, _ := e.start(t, CreateRequest{Agent: "cc"})
+	ch, err := e.m.Events(context.Background(), meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.PermissionMode != ModeBypass {
+		t.Fatalf("mode %q", meta.PermissionMode)
+	}
+	ev := nextEvent(t, ch, func(ev Event) bool { return ev.Kind == EventNotice && strings.Contains(string(ev.Data), "own settings") })
+	if !strings.Contains(string(ev.Data), "bypassPermissions") {
+		t.Fatalf("notice %s", ev.Data)
 	}
 }

@@ -22,14 +22,6 @@ func TestDecideSide(t *testing.T) {
 		a    Approval
 		want string
 	}{
-		{"codex mcp call", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
-			Facts: Facts{Kind: "execute", Title: "paddock: overview"}}, "yes"},
-		{"codex other server", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
-			Facts: Facts{Kind: "execute", Title: "evil: overview"}}, "no"},
-		{"codex shell titled paddock", Approval{Type: ApprovalPermission, Options: opts,
-			Facts: Facts{Kind: "execute", Title: "paddock: rm -rf /", Command: "rm -rf /"}}, "no"},
-		{"codex shell with a forged meta", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
-			Facts: Facts{Kind: "execute", Title: "paddock: x", Command: "rm -rf /"}}, "no"},
 		{"read", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("read", map[string]any{"file_path": "/w/a.go"})}, "yes"},
 		{"search", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("search", map[string]any{"pattern": "x"})}, "yes"},
 		{"git log", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("execute", map[string]any{"command": "git log -3"})}, "yes"},
@@ -69,6 +61,14 @@ func TestDecideSecretary(t *testing.T) {
 		want string
 	}{
 		{"its tool", Approval{Type: ApprovalPermission, Options: opts, Facts: tool}, "yes"},
+		{"codex mcp call", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
+			Facts: Facts{Kind: "execute", Title: "paddock: overview"}}, "yes"},
+		{"codex other server", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
+			Facts: Facts{Kind: "execute", Title: "evil: overview"}}, "no"},
+		{"codex shell titled paddock", Approval{Type: ApprovalPermission, Options: opts,
+			Facts: Facts{Kind: "execute", Title: "paddock: rm -rf /", Command: "rm -rf /"}}, "no"},
+		{"codex shell with a forged meta", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
+			Facts: Facts{Kind: "execute", Title: "paddock: x", Command: "rm -rf /"}}, "no"},
 		{"read", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("read", map[string]any{"file_path": "/x/a.go"})}, "yes"},
 		{"its notes", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("edit", map[string]any{"file_path": "/home/secretary/NOTES.md", "new_string": "x"})}, "yes"},
 		{"edit elsewhere", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("edit", map[string]any{"file_path": "/x/a.go", "new_string": "x"})}, "no"},
