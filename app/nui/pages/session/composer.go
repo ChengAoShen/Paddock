@@ -823,6 +823,7 @@ func setMode(p *nui.Page, id, mode string, minutes int) {
 type modelItem struct {
 	id, name  string
 	pool, own bool
+	hint      string // an automatic group's: what it picks
 }
 
 type vendor struct {
@@ -910,7 +911,9 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		if pool && (a.Direct || a.Only != "") {
 			continue
 		}
-		if pool {
+		if client.IsAutomaticGroup(m.Value) {
+			key = "automatic"
+		} else if pool {
 			key = "group"
 		} else if key == "" {
 			key = a.Icon
@@ -919,7 +922,7 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		if name == "" {
 			name = m.Value
 		}
-		push(key, modelItem{id: m.Value, name: name, pool: pool, own: true})
+		push(key, modelItem{id: m.Value, name: name, pool: pool, own: true, hint: client.AutomaticHints[m.Value]})
 	}
 	progFor := func(icon string) string {
 		if w != nil {
@@ -948,16 +951,22 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 			continue
 		}
 		key := m.Icon
-		if m.Group {
+		switch {
+		case m.Automatic:
+			key = "automatic"
+		case m.Group:
 			key = "group"
-		} else if key == "" {
+		case key == "":
 			key = "other"
 		}
-		push(key, modelItem{id: m.ID, name: m.ID, pool: m.Group})
+		push(key, modelItem{id: m.ID, name: m.ID, pool: m.Group, hint: m.Hint})
 	}
 	vendorName := func(icon string) string {
 		if icon == "group" {
 			return nui.T("Pools")
+		}
+		if icon == "automatic" {
+			return nui.T("Automatic")
 		}
 		if w != nil {
 			for _, pr := range w.Programs {
@@ -1004,6 +1013,8 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 				return 0
 			case "group":
 				return 2
+			case "automatic":
+				return -1
 			}
 			return 1
 		}
@@ -1030,7 +1041,7 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 			v := v
 			ui.Row(c.Key("g"+v.key)).Padding(8, 10, 4, 10).Children(func() {
 				ui.Text(c, vendorName(v.icon)).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).Grow(1)
-				if v.icon != "group" {
+				if v.icon != "group" && v.icon != "automatic" {
 					ui.Text(c, quota(v.icon)).FontSize(nui.FSXs).TextColor(k.Text3)
 				}
 			})
@@ -1073,12 +1084,20 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 							nui.Icon(c, "check", 13)
 						}
 					})
-					if v.icon != "group" {
+					if v.icon != "group" && v.icon != "automatic" {
 						nui.Logo(c, v.icon, "", 14)
 					} else {
 						nui.Icon(c, "people", 14)
 					}
-					t := ui.Text(c, it.name).FontSize(nui.FS).TextColor(k.Text).SingleLine().Grow(1).Shrink(1)
+					var t ui.Element
+					if it.hint != "" {
+						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+							t = ui.Text(c, it.name).FontSize(nui.FS).TextColor(k.Text).SingleLine()
+							ui.Text(c, nui.T(it.hint)).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+						})
+					} else {
+						t = ui.Text(c, it.name).FontSize(nui.FS).TextColor(k.Text).SingleLine().Grow(1).Shrink(1)
+					}
 					if on {
 						t.FontWeight(600)
 					}

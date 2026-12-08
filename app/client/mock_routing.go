@@ -125,6 +125,15 @@ func mockProviderName(id string) string {
 	return id
 }
 
+// ClearFlow empties the sample's traffic, as on a fresh install (the
+// Routing page's empty state).
+func (m *Mock) ClearFlow() {
+	m.mu.Lock()
+	m.st.ws.Flow = &Flow{Windows: map[string][]FlowEdge{}}
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+}
+
 // stepFlow counts a request of path i in the sample's flow, as the
 // gateway would.
 func stepFlow(f *Flow, i int, now time.Time) {
