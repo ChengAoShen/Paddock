@@ -30,7 +30,7 @@ func (s *session) serverRequest(ctx context.Context, method string, params json.
 		_ = json.Unmarshal(params, &p)
 		def := acp.ToolCall{ToolCallID: p.ItemID, Kind: "execute", Title: "Run command"}
 		if p.Command != nil {
-			def.Title = *p.Command
+			def.Title = runTitle(*p.Command)
 			def.RawInput = rawJSON(map[string]any{"command": *p.Command, "cwd": p.Cwd, "reason": p.Reason})
 		}
 		tc := s.known(p.ItemID, def)
@@ -69,7 +69,8 @@ func (s *session) serverRequest(ctx context.Context, method string, params json.
 		_ = json.Unmarshal(params, &p)
 		tc := acp.ToolCall{ToolCallID: p.CallID, Kind: "edit", Title: "Edit files"}
 		if method == "execCommandApproval" {
-			tc = acp.ToolCall{ToolCallID: p.CallID, Kind: "execute", Title: strings.Join(p.Command, " ")}
+			cmd := strings.Join(p.Command, " ")
+			tc = acp.ToolCall{ToolCallID: p.CallID, Kind: "execute", Title: runTitle(cmd), RawInput: rawJSON(map[string]any{"command": cmd})}
 		}
 		tc = s.known(p.CallID, tc)
 		var d any

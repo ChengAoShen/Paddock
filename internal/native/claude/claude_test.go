@@ -304,8 +304,8 @@ func TestToolsPermissionsAndPlan(t *testing.T) {
 		t.Fatalf("bash result = %+v", done)
 	}
 	expect(t, c.take(), []string{
-		"call:tu1:execute:pending:Terminal",
-		"upd:tu1:execute:in_progress:echo hi",
+		"call:tu1:execute:pending:Run command",
+		"upd:tu1:execute:in_progress:Run echo hi",
 		"upd:tu1::pending:",
 		"upd:tu1::in_progress:",
 		"msg:bash: allow input",
@@ -337,7 +337,7 @@ func TestToolsPermissionsAndPlan(t *testing.T) {
 		Command string `json:"command"`
 	}
 	_ = json.Unmarshal(p.ToolCall.RawInput, &in)
-	if p.SessionID != s.SessionID || p.ToolCall.ToolCallID != "tu1" || p.ToolCall.Title != "echo hi" || in.Command != "echo hi" {
+	if p.SessionID != s.SessionID || p.ToolCall.ToolCallID != "tu1" || p.ToolCall.Title != "Run echo hi" || in.Command != "echo hi" {
 		t.Fatalf("permission request = %+v", p)
 	}
 }
@@ -350,8 +350,8 @@ func TestToolRunsWithoutPermission(t *testing.T) {
 		t.Fatalf("prompt = %q, %v", stop, err)
 	}
 	expect(t, c.take(), []string{
-		"call:tu1:execute:pending:Terminal",
-		"upd:tu1:execute:in_progress:pwd",
+		"call:tu1:execute:pending:Run command",
+		"upd:tu1:execute:in_progress:Run pwd",
 		"upd:tu1::completed:",
 		"msg:Done.",
 		"usage:115/100000",
@@ -374,6 +374,35 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 		"msg:Done.",
 		"usage:115/100000",
 	})
+}
+
+// The same action reads the same whatever the tool is called: these are
+// the words the Codex driver uses too.
+func TestToolTitles(t *testing.T) {
+	s := &session{cwd: "/w"}
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"Bash", `{"command":"go test ./..."}`, "Run go test ./..."},
+		{"Read", `{"file_path":"/w/a/b.go"}`, "Read a/b.go"},
+		{"Edit", `{"file_path":"/w/a/b.go"}`, "Edit a/b.go"},
+		{"MultiEdit", `{"file_path":"/elsewhere/b.go"}`, "Edit /elsewhere/b.go"},
+		{"Grep", `{"pattern":"TODO","path":"/w/internal"}`, `Search "TODO" in internal`},
+		{"Glob", `{"pattern":"**/*.go"}`, `Search "**/*.go"`},
+		{"WebSearch", `{"query":"webauthn"}`, `Search "webauthn"`},
+		{"WebFetch", `{"url":"https://example.com/"}`, "Fetch https://example.com/"},
+		{"mcp__github__create_issue", `{}`, "github: create_issue"},
+		{"BashOutput", `{}`, "Read command output"},
+	} {
+		var in map[string]any
+		_ = json.Unmarshal([]byte(tc.input), &in)
+		if got := s.toolTitle(tc.name, in); got != tc.want {
+			t.Errorf("%s: title %q, want %q", tc.name, got, tc.want)
+		}
+		if toolKind(tc.name) != "other" && s.toolTitle(tc.name, nil) == tc.name {
+			t.Errorf("%s: its kind is known, yet its title is the tool's name", tc.name)
+		}
+	}
 }
 
 func TestReject(t *testing.T) {

@@ -326,19 +326,26 @@ func toolKind(name string) string {
 	return "other"
 }
 
-// toolTitle is a tool call's title, as the ACP adapter words it.
+// toolTitle is a tool call's title: what it does in the words every
+// driver uses for the same action ("Run cmd", "Read x", "Edit x",
+// "Search \"q\"", "Fetch url"; an MCP tool is "server: tool"), not
+// Claude Code's name for the tool.
 func (s *session) toolTitle(name string, in map[string]any) string {
 	str := func(k string) string { v, _ := in[k].(string); return v }
 	path := func(k string) string { return s.display(str(k)) }
 	switch name {
 	case "Bash", "PowerShell":
 		if c := str("command"); c != "" {
-			return c
+			return "Run " + c
 		}
-		return "Terminal"
+		return "Run command"
+	case "BashOutput":
+		return "Read command output"
+	case "KillShell":
+		return "Stop command"
 	case "Read":
 		if str("file_path") == "" {
-			return "Read File"
+			return "Read file"
 		}
 		t := "Read " + path("file_path")
 		off, _ := in["offset"].(float64)
@@ -351,51 +358,50 @@ func (s *session) toolTitle(name string, in map[string]any) string {
 			t += fmt.Sprintf(" (from line %d)", int(off))
 		}
 		return t
+	case "NotebookRead":
+		if p := path("notebook_path"); p != "" {
+			return "Read " + p
+		}
+		return "Read notebook"
 	case "Write":
 		if p := path("file_path"); p != "" {
 			return "Write " + p
 		}
-		return "Write"
+		return "Write file"
 	case "Edit", "MultiEdit":
 		if p := path("file_path"); p != "" {
 			return "Edit " + p
 		}
-		return "Edit"
+		return "Edit file"
 	case "NotebookEdit":
 		if p := path("notebook_path"); p != "" {
-			return "Edit notebook " + p
+			return "Edit " + p
 		}
 		return "Edit notebook"
-	case "Glob":
-		t := "Find"
-		if p := str("path"); p != "" {
-			t += " `" + p + "`"
-		}
+	case "Glob", "Grep":
+		t := "Search files"
 		if p := str("pattern"); p != "" {
-			t += " `" + p + "`"
+			t = fmt.Sprintf("Search %q", p)
 		}
-		return t
-	case "Grep":
-		t := "grep"
-		if p := str("pattern"); p != "" {
-			t += fmt.Sprintf(" %q", p)
-		}
-		if p := str("path"); p != "" {
-			t += " " + p
+		if p := path("path"); p != "" {
+			t += " in " + p
 		}
 		return t
 	case "LS":
-		return "List " + path("path")
+		if p := path("path"); p != "" {
+			return "List " + p
+		}
+		return "List files"
 	case "WebFetch":
 		if u := str("url"); u != "" {
 			return "Fetch " + u
 		}
-		return "Fetch"
+		return "Fetch page"
 	case "WebSearch":
 		if q := str("query"); q != "" {
 			return fmt.Sprintf("Search %q", q)
 		}
-		return "Web search"
+		return "Search the web"
 	case "Task", "Agent":
 		if d := str("description"); d != "" {
 			return d

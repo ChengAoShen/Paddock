@@ -214,7 +214,7 @@ func TestFolding(t *testing.T) {
 	if tt.HasText("paddock/web/internal/auth") {
 		t.Fatal("tool card open before a click")
 	}
-	if err := tt.Click("go test ./internal/auth/..."); err != nil {
+	if err := tt.Click("Run go test ./internal/auth/..."); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

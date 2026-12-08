@@ -237,15 +237,15 @@ func TestPromptStreamsUpdatesAndApprovals(t *testing.T) {
 				`agent_thought_chunk thinking`,
 				`agent_message_chunk Hello `,
 				`agent_message_chunk world.`,
-				`tool_call cmd1 execute pending "ls"`,
+				`tool_call cmd1 execute pending "Run ls"`,
 			}
 			if tc.cmd == "completed" {
 				want = append(want,
-					`tool_call_update cmd1 execute in_progress "ls"`,
+					`tool_call_update cmd1 execute in_progress "Run ls"`,
 					`tool_call_update cmd1   "" out("a.txt\n") +`,
-					`tool_call_update cmd1 execute completed "ls" out("a.txt")`)
+					`tool_call_update cmd1 execute completed "Run ls" out("a.txt")`)
 			} else {
-				want = append(want, `tool_call_update cmd1 execute failed "ls"`)
+				want = append(want, `tool_call_update cmd1 execute failed "Run ls"`)
 			}
 			want = append(want,
 				`tool_call fc1 edit in_progress "Edit a.txt" diff(a.txt "keep\nold\n"→"keep\nnew\n")`,
@@ -269,7 +269,7 @@ func TestPromptStreamsUpdatesAndApprovals(t *testing.T) {
 				t.Errorf("second prompt = %+v, %v", res, err)
 			}
 			cmd, edit := c.perms[0], c.perms[1]
-			if cmd.SessionID != sid || cmd.ToolCall.ToolCallID != "cmd1" || cmd.ToolCall.Title != "ls" || cmd.ToolCall.Kind != "execute" ||
+			if cmd.SessionID != sid || cmd.ToolCall.ToolCallID != "cmd1" || cmd.ToolCall.Title != "Run ls" || cmd.ToolCall.Kind != "execute" ||
 				!strings.Contains(string(cmd.ToolCall.RawInput), `"command":"ls"`) {
 				t.Errorf("command permission = %+v", cmd)
 			}
@@ -377,7 +377,7 @@ func TestLoadResumesThread(t *testing.T) {
 		`user_message_chunk earlier`,
 		`agent_thought_chunk pondered`,
 		`agent_message_chunk earlier answer`,
-		`tool_call old-cmd execute completed "echo hi" out("hi")`,
+		`tool_call old-cmd execute completed "Run echo hi" out("hi")`,
 	}
 	if got := summary(c.take()); !reflect.DeepEqual(got, want) {
 		t.Errorf("replay:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
@@ -468,6 +468,29 @@ func TestFailures(t *testing.T) {
 	}
 	if err := c.callErr("session/prompt", acp.PromptRequest{SessionID: "nope", Prompt: []acp.ContentBlock{acp.TextBlock("x")}}, nil); !acp.IsCode(err, acp.CodeNotFound) {
 		t.Errorf("unknown session: %v", err)
+	}
+}
+
+// The same action reads the same as from the Claude driver.
+func TestToolTitles(t *testing.T) {
+	for _, tc := range []struct {
+		item, kind, want string
+	}{
+		{`{"type":"commandExecution","id":"1","command":"go test ./..."}`, "execute", "Run go test ./..."},
+		{`{"type":"fileChange","id":"1","changes":[{"path":"/w/a/b.go","kind":{"type":"update"},"diff":""}]}`, "edit", "Edit b.go"},
+		{`{"type":"mcpToolCall","id":"1","server":"github","tool":"create_issue"}`, "other", "github: create_issue"},
+		{`{"type":"webSearch","id":"1","query":"webauthn"}`, "fetch", `Search "webauthn"`},
+		{`{"type":"webSearch","id":"1","query":"","action":{"type":"openPage","url":"https://example.com/"}}`, "fetch", "Fetch https://example.com/"},
+		{`{"type":"imageView","id":"1","path":"/w/shot.png"}`, "read", "Read shot.png"},
+	} {
+		var it threadItem
+		if err := json.Unmarshal([]byte(tc.item), &it); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := toolCall(it)
+		if !ok || got.Title != tc.want || got.Kind != tc.kind {
+			t.Errorf("%s: %q (%s), want %q (%s)", it.Type, got.Title, got.Kind, tc.want, tc.kind)
+		}
 	}
 }
 

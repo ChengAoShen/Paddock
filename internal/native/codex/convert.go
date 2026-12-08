@@ -106,12 +106,14 @@ type fileChange struct {
 }
 
 // toolCall is how an item shows as an ACP tool call; ok is false for items
-// that are not tool calls (messages, reasoning, ...).
+// that are not tool calls (messages, reasoning, ...). Titles are in the
+// words every driver uses for the same action ("Run cmd", "Read x",
+// "Edit x", "Search \"q\"", "Fetch url"; an MCP tool is "server: tool").
 func toolCall(it threadItem) (tc acp.ToolCall, ok bool) {
 	tc = acp.ToolCall{ToolCallID: it.ID, Status: toolStatus(it.Status)}
 	switch it.Type {
 	case "commandExecution":
-		tc.Kind, tc.Title = "execute", it.Command
+		tc.Kind, tc.Title = "execute", runTitle(it.Command)
 		tc.RawInput = rawJSON(map[string]any{"command": it.Command, "cwd": it.Cwd})
 		out := ""
 		if it.AggregatedOutput != nil {
@@ -141,7 +143,7 @@ func toolCall(it threadItem) (tc acp.ToolCall, ok bool) {
 	case "mcpToolCall", "dynamicToolCall":
 		tc.Kind, tc.Title = "other", it.Tool
 		if it.Server != "" {
-			tc.Title = it.Server + "." + it.Tool
+			tc.Title = it.Server + ": " + it.Tool
 		}
 		tc.RawInput = it.Arguments
 		if it.Result != nil {
@@ -156,13 +158,15 @@ func toolCall(it threadItem) (tc acp.ToolCall, ok bool) {
 			tc.Content = append(tc.Content, textContent(it.Error.Message))
 		}
 	case "webSearch":
-		tc.Kind, tc.Title = "fetch", "Search: "+it.Query
+		tc.Kind, tc.Title = "fetch", fmt.Sprintf("Search %q", it.Query)
 		if a := it.Action; a != nil && a.Type == "openPage" && a.URL != "" {
-			tc.Title = "Open " + a.URL
+			tc.Title = "Fetch " + a.URL
+		} else if it.Query == "" {
+			tc.Title = "Search the web"
 		}
 		tc.RawInput = rawJSON(map[string]any{"query": it.Query, "action": it.Action})
 	case "imageView":
-		tc.Kind, tc.Title = "read", "View "+filepath.Base(it.Path)
+		tc.Kind, tc.Title = "read", "Read "+filepath.Base(it.Path)
 		tc.Locations = []acp.ToolCallLocation{{Path: it.Path}}
 	case "imageGeneration":
 		tc.Kind, tc.Title = "other", "Generate image"
@@ -175,6 +179,14 @@ func toolCall(it threadItem) (tc acp.ToolCall, ok bool) {
 		tc.Status = acp.ToolInProgress
 	}
 	return tc, true
+}
+
+// runTitle is a command's title.
+func runTitle(cmd string) string {
+	if cmd == "" {
+		return "Run command"
+	}
+	return "Run " + cmd
 }
 
 // toolStatus maps item status to ACP tool status.

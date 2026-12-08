@@ -399,7 +399,7 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot", Text: "Frontend shared a screenshot"})
 		add(Item{Kind: "notice", Time: at(3), Text: "Retrying the request · attempt 2 of 10 · in 4s · overloaded",
 			Note: &Note{Kind: "notice", Severity: "warning", Title: "Retrying the request", Detail: "attempt 2 of 10 · in 4s · overloaded"}})
-		add(Item{Kind: "tool", Time: at(2), Tool: &ToolCall{ID: "tc5", Title: "go vet ./internal/auth/...", Kind: "execute", Status: "in_progress", Input: "go vet ./internal/auth/...",
+		add(Item{Kind: "tool", Time: at(2), Tool: &ToolCall{ID: "tc5", Title: "Run go vet ./internal/auth/...", Kind: "execute", Status: "in_progress", Input: "go vet ./internal/auth/...",
 			Output: "# paddock/web/internal/auth\ninternal/auth/passkey.go:88:2: unreachable code"}})
 		add(Item{Kind: "agent", Time: at(1), Text: "Backend's handlers look right. One issue: `FinishLogin` doesn't check that the challenge hasn't expired before verifying. I've asked Codex to add the check; it's waiting for your approval to edit `passkey.go`."})
 		d.Plan = []PlanEntry{{Content: "Map the current sign-in flow", Status: "completed"}, {Content: "Delegate backend and frontend", Status: "completed"},
@@ -413,7 +413,7 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "thought", Time: at(40.5), Duration: 9, Text: "Need a relying party config, a credentials table, and two handlers. Reuse sessions.Create after FinishLogin."})
 		add(Item{Kind: "tool", Time: at(33), Tool: &ToolCall{ID: "b1", Title: "Edit internal/auth/handlers.go", Kind: "edit", Status: "completed", Locations: []string{"internal/auth/handlers.go"},
 			Diff: "--- a/internal/auth/handlers.go\n+++ b/internal/auth/handlers.go\n@@ -84,6 +84,10 @@\n \tmux.HandleFunc(\"POST /auth/login\", h.login)\n+\tmux.HandleFunc(\"POST /auth/passkey/begin\", h.passkeyBegin)\n+\tmux.HandleFunc(\"POST /auth/passkey/finish\", h.passkeyFinish)\n \tmux.HandleFunc(\"POST /auth/logout\", h.logout)\n"}})
-		add(Item{Kind: "tool", Time: at(14), Tool: &ToolCall{ID: "b2", Title: "go test ./internal/auth/...", Kind: "execute", Status: "completed", Input: "go test ./internal/auth/...", Output: "ok  \tpaddock/web/internal/auth\t0.412s"}})
+		add(Item{Kind: "tool", Time: at(14), Tool: &ToolCall{ID: "b2", Title: "Run go test ./internal/auth/...", Kind: "execute", Status: "completed", Input: "go test ./internal/auth/...", Output: "ok  \tpaddock/web/internal/auth\t0.412s"}})
 		add(Item{Kind: "agent", Time: at(6), Text: "Handlers and the credential store are in. Lead asked for an expiry check in FinishLogin; editing passkey.go now."})
 		add(Item{Kind: "permission", Time: at(2), Text: "Edit internal/auth/passkey.go", Approval: "ap-2", Tool: &ToolCall{ID: "b3", Title: "Edit internal/auth/passkey.go", Kind: "edit", Status: "pending", Diff: passkeyDiff}})
 		d.Files = []ChangedFile{{Path: "internal/auth/passkey.go", Added: 112, Removed: 4, Status: "modified"}, {Path: "internal/auth/handlers.go", Added: 38, Removed: 2, Status: "modified"}, {Path: "internal/auth/store.sql", Added: 12, Removed: 0, Status: "added"}}
