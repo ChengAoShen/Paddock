@@ -10,8 +10,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 <sub>All Plan · All Agent · All Device</sub>
 
 [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
-![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)
-[![LINUX DO](https://img.shields.io/badge/LINUX%20DO-community-1f6feb)](https://linux.do)<br>
+![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)<br>
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
@@ -96,6 +95,8 @@ The backend, the gateway and the desktop and phone apps are all written in Go, a
 ## Acknowledgements
 
 Thanks to [magpie](https://github.com/yetone/magpie) (MIT): parts of how Paddock connects the different subscriptions are adapted from its code.
+
+Thanks to the [LINUX DO](https://linux.do) community.
 
 ## License
 
