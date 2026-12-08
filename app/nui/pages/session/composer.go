@@ -660,6 +660,9 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 		b.Background(k.Hover).TextColor(k.Text)
 	}
 	if pillPhone {
+		// Tighter inside, so that the model's short name fits beside
+		// the mode and effort pills in a phone's width.
+		b.Padding(0, 8).Gap(4)
 		touchPill(b, col, 28)
 	}
 	return b
