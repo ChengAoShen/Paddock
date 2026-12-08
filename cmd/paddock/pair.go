@@ -18,17 +18,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -38,6 +36,7 @@ import (
 
 	"paddock/internal/agentd"
 	"paddock/internal/config"
+	"paddock/internal/hubserve"
 	"paddock/internal/pairing"
 	"paddock/internal/relay"
 	"paddock/internal/remote"
@@ -51,63 +50,12 @@ func init() {
 	register("remote", "call a paired Hub's API", runRemote)
 }
 
-type remoteSettings struct {
-	Relay  string `json:"relay,omitempty"`
-	Listen string `json:"listen,omitempty"`
-}
-
-func loadRemoteSettings() remoteSettings {
-	var s remoteSettings
-	if b, err := os.ReadFile(filepath.Join(config.Home(), "remote.json")); err == nil {
-		if err := json.Unmarshal(b, &s); err != nil {
-			fatal("remote.json: %v", err)
-		}
-	}
-	if v := os.Getenv("PADDOCK_RELAY"); v != "" {
-		s.Relay = v
-	}
-	s.Relay = relay.URL(s.Relay)
-	if s.Listen == "" {
-		s.Listen = ":" + strconv.Itoa(relay.DefaultLANPort)
+func loadRemoteSettings() hubserve.Settings {
+	s, err := hubserve.LoadSettings(config.Home())
+	if err != nil {
+		fatal("%v", err)
 	}
 	return s
-}
-
-// relayFlag reads a --relay value: empty, "off" or "none" is no relay.
-func relayFlag(v string) string {
-	if v == "" {
-		return ""
-	}
-	return relay.URL(v)
-}
-
-// hubAddrs is where devices can dial the hub: the listen address itself
-// if it names a host, else every LAN / private-network address.
-func hubAddrs(listen string, port int) []string {
-	host, _, _ := net.SplitHostPort(listen)
-	if ip := net.ParseIP(host); host != "" && (ip == nil || !ip.IsUnspecified()) {
-		return []string{net.JoinHostPort(host, strconv.Itoa(port))}
-	}
-	return relay.Addresses(port)
-}
-
-func listenPort(listen string) int {
-	_, p, err := net.SplitHostPort(listen)
-	if err != nil {
-		return relay.DefaultLANPort
-	}
-	n, _ := strconv.Atoi(p)
-	return n
-}
-
-// hubRunning reports whether a hub already listens on this machine.
-func hubRunning(port int) bool {
-	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 300*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	c.Close()
-	return true
 }
 
 func runHub(cfg *config.Config, log *slog.Logger, args []string) {
@@ -118,98 +66,16 @@ func runHub(cfg *config.Config, log *slog.Logger, args []string) {
 	agentdAddr := fs.String("agentd", agentd.DefaultListen, "agentd address to serve to devices")
 	noMDNS := fs.Bool("no-mdns", false, "do not advertise on the local network")
 	_ = fs.Parse(args)
-	*relayURL = relayFlag(*relayURL)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := serveHub(ctx, cfg, log, *listen, *relayURL, *agentdAddr, !*noMDNS, nil); err != nil && ctx.Err() == nil {
+	err := hubserve.Serve(ctx, hubserve.Options{Home: config.Home(), Listen: *listen, Relay: hubserve.RelayFlag(*relayURL),
+		Agentd: *agentdAddr, Gateway: cfg.Listen, MDNS: !*noMDNS, Owner: "paddock hub", Log: log}, nil)
+	var busy *hubserve.BusyError
+	if errors.As(err, &busy) {
+		fatal("%v: it serves paired devices already (pairing, devices and pushes work through it); quit it first to run the Hub here", busy)
+	}
+	if err != nil && ctx.Err() == nil {
 		fatal("hub: %v", err)
-	}
-}
-
-// serveHub runs the Hub side until ctx ends. ready, if set, is closed once
-// the LAN listener is up.
-func serveHub(ctx context.Context, cfg *config.Config, log *slog.Logger, listen, relayURL, agentdAddr string, mdns bool, ready chan<- struct{}) error {
-	home := config.Home()
-	hub, err := pairing.LoadOrCreateHub(home)
-	if err != nil {
-		return err
-	}
-	reg := pairing.OpenRegistry(home)
-	ln, err := relay.ListenLAN(listen)
-	if err != nil {
-		return fmt.Errorf("listen %s: %w", listen, err)
-	}
-	port := ln.Port()
-	if mdns {
-		if err := ln.Advertise(hub.ID()); err != nil {
-			log.Warn("mDNS advertising unavailable", "err", err)
-		}
-	}
-	srv := remote.NewServer(remote.ServerOptions{
-		Hub: hub, Registry: reg, Log: log, Relay: relayURL,
-		Addrs: func() []string { return hubAddrs(listen, port) },
-	})
-	defer srv.Close()
-	srv.Proxy(remote.ServiceAgentd, agentdAddr, remote.AgentdPolicy)
-	srv.Proxy(remote.ServiceGateway, cfg.Listen, remote.GatewayPolicy)
-	// Terminals: full devices type, view-only ones watch (TermService).
-	srv.HandleStream(remote.ServiceTerm, pairing.PermView, remote.TermService(agentdAddr))
-
-	errc := make(chan error, 3)
-	go func() { errc <- srv.ServeLAN(ctx, ln) }()
-	go srv.Watch(ctx)
-	if relayURL != "" {
-		link, err := relay.NewHubLink(relay.HubOptions{Relay: relayURL, HubID: hub.ID(), Log: log,
-			Token: func() string { return hub.IssueToken("hub", pairing.HubTokenTTL) }})
-		if err != nil {
-			return err
-		}
-		go link.Run(ctx)
-		go srv.ServeRelay(ctx, link)
-	}
-	go watchApprovals(ctx, srv, agentdAddr, log)
-	log.Info("hub serving", "id", hub.ID(), "name", hub.Name, "listen", ln.Addr().String(), "relay", relayURL, "addrs", hubAddrs(listen, port))
-	if ready != nil {
-		close(ready)
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case err := <-errc:
-		return err
-	}
-}
-
-// watchApprovals notifies devices when approvals start waiting in agentd.
-func watchApprovals(ctx context.Context, srv *remote.Server, agentdAddr string, log *slog.Logger) {
-	c := remote.Local(remote.LocalOptions{Agentd: agentdAddr})
-	last := 0
-	t := time.NewTicker(3 * time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		var pending []json.RawMessage
-		rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		err := c.Get(rctx, "http://agentd/v1/approvals", &pending)
-		cancel()
-		if err != nil {
-			continue
-		}
-		if n := len(pending); n > last {
-			body := "1 approval waiting"
-			if n > 1 {
-				body = fmt.Sprintf("%d approvals waiting", n)
-			}
-			nctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			reached, err := srv.Notify(nctx, remote.Notification{Title: "Paddock", Body: body, Badge: n, Collapse: "approvals", Need: pairing.PermApprove})
-			cancel()
-			log.Info("approvals waiting", "count", n, "notified", reached, "err", err)
-		}
-		last = len(pending)
 	}
 }
 
@@ -224,7 +90,7 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 	asJSON := fs.Bool("json", false, "print the offer as JSON and exit")
 	noWait := fs.Bool("no-wait", false, "print the code and exit")
 	_ = fs.Parse(args)
-	*relayURL = relayFlag(*relayURL)
+	*relayURL = hubserve.RelayFlag(*relayURL)
 	perm, err := pairing.ParsePerm(*permS)
 	if err != nil {
 		fatal("%v", err)
@@ -234,9 +100,9 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 	if err != nil {
 		fatal("%v", err)
 	}
-	port := listenPort(*listen)
+	port := hubserve.ListenPort(*listen)
 	reg := pairing.OpenRegistry(home)
-	off, err := reg.CreateOffer(hub, pairing.OfferOptions{TTL: *ttl, Perm: perm, Name: *name, Addrs: hubAddrs(*listen, port), Relay: *relayURL})
+	off, err := reg.CreateOffer(hub, pairing.OfferOptions{TTL: *ttl, Perm: perm, Name: *name, Addrs: hubserve.Addrs(*listen, port), Relay: *relayURL})
 	if err != nil {
 		fatal("%v", err)
 	}
@@ -263,19 +129,17 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 	defer stop()
 	ctx, cancel := context.WithDeadline(ctx, time.Unix(off.Expires, 0))
 	defer cancel()
-	if !hubRunning(port) {
+	if holder, busy := hubserve.Holder(home); busy {
+		fmt.Printf("\nThe Hub runs in %s; it completes the pairing.\n", ownerName(holder))
+	} else if !hubserve.Listening(port) {
 		fmt.Println("\nNo hub is running here; serving until paired (run `paddock hub` to keep serving).")
 		quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-		ready := make(chan struct{})
-		go func() {
-			if err := serveHub(ctx, cfg, quiet, *listen, *relayURL, agentd.DefaultListen, true, ready); err != nil && ctx.Err() == nil {
-				fatal("hub: %v", err)
-			}
-		}()
-		select {
-		case <-ready:
-		case <-ctx.Done():
+		h, err := hubserve.Start(ctx, hubserve.Options{Home: home, Listen: *listen, Relay: *relayURL,
+			Gateway: cfg.Listen, MDNS: true, Owner: "paddock pair", Log: quiet})
+		if err != nil {
+			fatal("hub: %v", err)
 		}
+		defer h.Close()
 	}
 	fmt.Print("\nWaiting for the device… ")
 	for {
@@ -297,6 +161,16 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 		time.Sleep(time.Second) // let the hub finish its reply
 		return
 	}
+}
+
+func ownerName(i hubserve.LockInfo) string {
+	if i.Owner == "" {
+		return "another process"
+	}
+	if i.PID > 0 {
+		return fmt.Sprintf("%s (pid %d)", i.Owner, i.PID)
+	}
+	return i.Owner
 }
 
 // printQR draws a QR code with half-block characters and explicit colours

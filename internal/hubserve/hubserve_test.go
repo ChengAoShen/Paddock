@@ -1,0 +1,235 @@
+package hubserve
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"paddock/internal/pairing"
+	"paddock/internal/relay"
+	"paddock/internal/relay/relaytest"
+	"paddock/internal/remote"
+)
+
+// stand-in agentd: one agent, and n approvals waiting.
+func fakeAgentd(t *testing.T, approvals *atomic.Int32) string {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/agents":
+			w.Write([]byte(`[{"id":"hubserve-agent"}]`))
+		case "/v1/approvals":
+			n := int(approvals.Load())
+			w.Write([]byte("[" + strings.TrimSuffix(strings.Repeat(`{"id":"a"},`, n), ",") + "]"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(s.Close)
+	return strings.TrimPrefix(s.URL, "http://")
+}
+
+func start(t *testing.T, o Options) *Hub {
+	t.Helper()
+	h, err := Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.Close)
+	return h
+}
+
+func pairAndConnect(t *testing.T, home string, h *Hub, perm pairing.Perm, only relay.Route) (*remote.Client, *pairing.HubRecord, chan remote.Message) {
+	t.Helper()
+	hub, err := pairing.LoadOrCreateHub(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, err := pairing.OpenRegistry(home).CreateOffer(hub, pairing.OfferOptions{Perm: perm, Addrs: h.Addrs(), Relay: h.Relay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dev, _ := pairing.LoadOrCreateDevice(dir)
+	store := pairing.OpenHubs(dir)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rec, err := remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: off.URL(), Name: "Test Phone", Platform: "ios", Store: store, Only: []relay.Route{only}})
+	if err != nil {
+		t.Fatalf("pair via %s: %v", only, err)
+	}
+	msgs := make(chan remote.Message, 8)
+	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: store, Only: []relay.Route{only},
+		OnMessage: func(m remote.Message) {
+			select {
+			case msgs <- m:
+			default:
+			}
+		}})
+	if err != nil {
+		t.Fatalf("connect via %s: %v", only, err)
+	}
+	t.Cleanup(func() { c.Close() })
+	if c.Route() != only {
+		t.Fatalf("route %s, want %s", c.Route(), only)
+	}
+	var agents []map[string]string
+	if err := c.Get(ctx, "http://agentd/v1/agents", &agents); err != nil || len(agents) != 1 || agents[0]["id"] != "hubserve-agent" {
+		t.Fatalf("agents via %s: %v %v", only, agents, err)
+	}
+	return c, rec, msgs
+}
+
+func waitFor(t *testing.T, what string, d time.Duration, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func skipOnCI(t *testing.T) {
+	// as internal/remote: loopback LAN connections get reset on GitHub runners
+	if os.Getenv("GITHUB_ACTIONS") != "" {
+		t.Skip("loopback LAN connections get reset on GitHub runners")
+	}
+}
+
+// A Hub pairs a device over the LAN, serves it agentd, tells it about
+// approvals, applies a revoke at once, and holds hub.lock while it runs.
+func TestHubLAN(t *testing.T) {
+	skipOnCI(t)
+	home := t.TempDir()
+	var approvals atomic.Int32
+	h := start(t, Options{Home: home, Listen: "127.0.0.1:0", Agentd: fakeAgentd(t, &approvals), Gateway: "127.0.0.1:1",
+		Owner: "test", ApprovalsEvery: 50 * time.Millisecond})
+	if got := h.Addrs(); len(got) != 1 || !strings.HasPrefix(got[0], "127.0.0.1:") {
+		t.Fatalf("addrs %v", got)
+	}
+
+	// One Hub per home: a second one is busy, and says who holds it.
+	_, err := Start(context.Background(), Options{Home: home, Listen: "127.0.0.1:0"})
+	var busy *BusyError
+	if !errors.As(err, &busy) || busy.Info.Owner != "test" || busy.Info.PID != os.Getpid() {
+		t.Fatalf("second hub: %v", err)
+	}
+	if i, held := Holder(home); !held || i.Owner != "test" {
+		t.Fatalf("holder %+v %v", i, held)
+	}
+
+	c, rec, msgs := pairAndConnect(t, home, h, pairing.PermApprove, relay.RouteLAN)
+	waitFor(t, "session", 5*time.Second, func() bool { return len(h.Server.Sessions()) == 1 })
+
+	approvals.Store(2)
+	timeout := time.After(5 * time.Second)
+	for got := false; !got; {
+		select {
+		case m := <-msgs:
+			if m.T != "notify" {
+				continue
+			}
+			if m.Body != "2 approvals waiting" {
+				t.Fatalf("notify %+v", m)
+			}
+			got = true
+		case <-timeout:
+			t.Fatal("no approvals notification")
+		}
+	}
+
+	if err := pairing.OpenRegistry(home).Revoke(rec.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	h.Server.Refresh()
+	waitFor(t, "revoked session to close", time.Second, func() bool { return len(h.Server.Sessions()) == 0 })
+	_ = c
+
+	h.Close()
+	if _, held := Holder(home); held {
+		t.Fatal("hub.lock still held after Close")
+	}
+	h2 := start(t, Options{Home: home, Listen: "127.0.0.1:0", Agentd: "127.0.0.1:1", Gateway: "127.0.0.1:1"})
+	if h2.ID != h.ID {
+		t.Fatal("the same home must keep its Hub identity")
+	}
+}
+
+// Through a relay (the in-process stand-in): pairing and the session go
+// through it with no LAN route, and approvals reach a device that is not
+// connected as a push — unless the notification setting is off.
+func TestHubRelayAndPush(t *testing.T) {
+	home := t.TempDir()
+	rl := relaytest.New()
+	t.Cleanup(rl.Close)
+	var approvals atomic.Int32
+	var notify atomic.Bool
+	notify.Store(true)
+	h := start(t, Options{Home: home, Listen: "127.0.0.1:0", Relay: rl.URL(), Agentd: fakeAgentd(t, &approvals), Gateway: "127.0.0.1:1",
+		ApprovalsEvery: 50 * time.Millisecond, Notify: func(kind string) bool { return notify.Load() }})
+	waitFor(t, "relay link", 5*time.Second, h.RelayOnline)
+
+	c, rec, _ := pairAndConnect(t, home, h, pairing.PermApprove, relay.RouteRelay)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := c.RegisterPush(ctx, pairing.PushTarget{Platform: "apns", Token: "test-token", Topic: "ing.paddock.app", Sandbox: true}); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	waitFor(t, "session to end", 5*time.Second, func() bool { return len(h.Server.Sessions()) == 0 })
+	d, err := pairing.OpenRegistry(home).Device(rec.DeviceID)
+	if err != nil || d.Push == nil {
+		t.Fatalf("push target not kept: %+v %v", d, err)
+	}
+
+	notify.Store(false)
+	approvals.Store(1)
+	time.Sleep(300 * time.Millisecond)
+	if got := rl.PushLog(); len(got) != 0 {
+		t.Fatalf("approvals notifications off, pushed %s", got)
+	}
+	notify.Store(true)
+	approvals.Store(2)
+	waitFor(t, "push through the relay", 5*time.Second, func() bool { return len(rl.PushLog()) == 1 })
+	if p := string(rl.PushLog()[0]); !strings.Contains(p, "2 approvals waiting") || !strings.Contains(p, "test-token") {
+		t.Fatalf("push %s", p)
+	}
+}
+
+// Against the deployed relay (network): PADDOCK_REAL_RELAY=1, or a URL.
+// A device pairs and opens a session through the relay alone, the Hub
+// listening on loopback only. No push target is registered: nothing is
+// sent to any phone.
+func TestHubRealRelay(t *testing.T) {
+	url := os.Getenv("PADDOCK_REAL_RELAY")
+	if url == "" {
+		t.Skip("set PADDOCK_REAL_RELAY=1 (or a relay URL) to test against the deployed relay")
+	}
+	if url == "1" {
+		url = relay.DefaultURL
+	}
+	home := t.TempDir()
+	var approvals atomic.Int32
+	h := start(t, Options{Home: home, Listen: "127.0.0.1:0", Relay: relay.URL(url), Agentd: fakeAgentd(t, &approvals), Gateway: "127.0.0.1:1"})
+	waitFor(t, "relay link", 20*time.Second, h.RelayOnline)
+	c, _, _ := pairAndConnect(t, home, h, pairing.PermApprove, relay.RouteRelay)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	rtt, err := c.Ping(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss := h.Server.Sessions()
+	if len(ss) != 1 || ss[0].Route != relay.RouteRelay {
+		t.Fatalf("sessions %+v", ss)
+	}
+	t.Logf("paired and connected through %s: route %s, ping %s", h.Relay, c.Route(), rtt)
+}

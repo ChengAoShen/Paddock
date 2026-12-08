@@ -47,6 +47,7 @@ type Server struct {
 	link     *relay.HubLink
 
 	conns   chan net.Conn
+	kick    chan struct{} // Refresh: re-read the registry now
 	httpSrv *http.Server
 	once    sync.Once
 	done    chan struct{}
@@ -85,7 +86,7 @@ func NewServer(o ServerOptions) *Server {
 		o.WatchEvery = 2 * time.Second
 	}
 	s := &Server{opts: o, log: o.Log, http: map[string]httpService{}, streams: map[string]streamService{},
-		sessions: map[*liveSession]struct{}{}, conns: make(chan net.Conn, 16), done: make(chan struct{})}
+		sessions: map[*liveSession]struct{}{}, conns: make(chan net.Conn, 16), kick: make(chan struct{}, 1), done: make(chan struct{})}
 	s.httpSrv = &http.Server{
 		Handler:           http.HandlerFunc(s.serveHTTP),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -517,6 +518,7 @@ func (s *Server) Watch(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-s.kick:
 		}
 		list, err := s.opts.Registry.Devices()
 		if err != nil {
@@ -550,6 +552,15 @@ func (s *Server) Watch(ctx context.Context) {
 				cancel()
 			}
 		}
+	}
+}
+
+// Refresh makes Watch re-read the registry now rather than at its next
+// tick, after a revoke or permission change made in this process.
+func (s *Server) Refresh() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
 	}
 }
 

@@ -38,6 +38,13 @@ func New() *Server {
 	return s
 }
 
+// PushLog is a copy of the pushes received so far (race-free).
+func (s *Server) PushLog() []json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]json.RawMessage(nil), s.Pushes...)
+}
+
 // URL is the relay base URL (ws://…).
 func (s *Server) URL() string { return "ws" + strings.TrimPrefix(s.Server.URL, "http") }
 
