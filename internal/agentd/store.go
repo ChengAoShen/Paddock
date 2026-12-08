@@ -98,7 +98,13 @@ type Meta struct {
 	// Only limits the gateway to one kind of subscription ("claude",
 	// "codex"): an agent on its own vendor's accounts, switching between
 	// them (agentcfg.Default.Switch).
-	Only        string    `json:"only,omitempty"`
+	Only string `json:"only,omitempty"`
+	// SignIn is who Claude Code's home was signed in as when a Claude
+	// Code session began (identity only), which Claude Code holds the
+	// conversation to; SignInNow, filled when the session is read, is who
+	// it is signed in as now when that is someone else (signin.go).
+	SignIn      *SignIn   `json:"sign_in,omitempty"`
+	SignInNow   *SignIn   `json:"sign_in_now,omitempty"`
 	AutoApprove bool      `json:"auto_approve,omitempty"`
 	ACPSession  string    `json:"acp_session,omitempty"`
 	Title       string    `json:"title,omitempty"`

@@ -59,6 +59,9 @@ type Options struct {
 	// task is placed here without a checkout (default ~/paddock).
 	CheckoutDir string
 	Log         *slog.Logger
+	// SignIn reads who Claude Code's default home is signed in as (nil:
+	// not signed in); nil reads its state file (tests give their own).
+	SignIn func() *SignIn
 }
 
 // Manager owns the sessions.
@@ -75,6 +78,8 @@ type Manager struct {
 	rules  atomic.Pointer[RuleStore]
 	guard  *Guard
 	fd     feed
+
+	signIns signInCache // who Claude Code's default home is signed in as
 
 	mu        sync.Mutex
 	live      map[string]*Session
@@ -281,6 +286,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if req.Driver == "native" && a.Native != "" {
 		meta.Driver = "native"
 	}
+	if claudeCode(a) {
+		meta.SignIn = m.currentSignIn() // who the conversation will belong to
+	}
 	if pm := NormalizeMode(req.Mode); pm != "" {
 		meta.PermissionMode, meta.Mode = pm, ""
 	} else if req.Mode != "" {
@@ -367,6 +375,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	m.mu.Unlock()
 	_ = m.store.Save(meta)
 	s.publish(EventSession, meta)
+	s.checkSignIn() // before anything is sent
 	m.goStart(s, true)
 	return meta, nil
 }
@@ -416,7 +425,7 @@ func (m *Manager) Sessions() ([]Meta, error) {
 		} else if isLive(meta.Status) {
 			meta.Status = StatusExited
 		}
-		list = append(list, m.termStatus(meta))
+		list = append(list, m.withSignInNow(m.termStatus(meta)))
 	}
 	if r != nil {
 		list = append(list, r.Sessions()...)
@@ -439,7 +448,7 @@ func (m *Manager) Session(id string) (Meta, error) {
 		return r.Session(id)
 	}
 	if s := m.get(id); s != nil {
-		return s.Meta(), nil
+		return m.withSignInNow(s.Meta()), nil
 	}
 	meta, err := m.store.Load(id)
 	if err != nil {
@@ -448,7 +457,7 @@ func (m *Manager) Session(id string) (Meta, error) {
 	if isLive(meta.Status) {
 		meta.Status = StatusExited
 	}
-	return m.termStatus(meta), nil
+	return m.withSignInNow(m.termStatus(meta)), nil
 }
 
 // Prompt sends a user message: it runs now, or, while a turn runs, is

@@ -49,6 +49,7 @@ type Info struct {
 	Email   string
 	Plan    string // pro, max, team, enterprise...
 	Org     string
+	OrgName string
 	Account string
 }
 
@@ -73,6 +74,7 @@ func ReadInfo(dir string) (Info, error) {
 			Email   string `json:"emailAddress"`
 			OrgType string `json:"organizationType"`
 			Org     string `json:"organizationUuid"`
+			OrgName string `json:"organizationName"`
 			Account string `json:"accountUuid"`
 		} `json:"oauthAccount"`
 	}
@@ -83,7 +85,7 @@ func ReadInfo(dir string) (Info, error) {
 		return Info{}, ErrSignedOut
 	}
 	plan := strings.TrimPrefix(st.OAuth.OrgType, "claude_")
-	return Info{Email: st.OAuth.Email, Plan: plan, Org: st.OAuth.Org, Account: st.OAuth.Account}, nil
+	return Info{Email: st.OAuth.Email, Plan: plan, Org: st.OAuth.Org, OrgName: st.OAuth.OrgName, Account: st.OAuth.Account}, nil
 }
 
 // DefaultModels are offered when Claude Code has kept no catalog.

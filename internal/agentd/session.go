@@ -86,6 +86,10 @@ type PromptRecord struct {
 	// Origin is set when Paddock sent the prompt itself: "approval" for a
 	// deny reason delivered on its own.
 	Origin string `json:"origin,omitempty"`
+	// Retry: the prompt was sent before and Claude Code refused it unsent
+	// (the conversation began on another sign-in); its event is in the
+	// log already.
+	Retry bool `json:"retry,omitempty"`
 }
 
 // QueuedPrompt is a prompt that waits for the running turn to end.
@@ -119,6 +123,12 @@ type Session struct {
 	stopped bool
 	pending int // permission requests waiting
 
+	// signInHold: the queue waits for the user whatever is sent, as the
+	// Claude Code session is under another sign-in than it began on
+	// (signin.go); adopt: when the user lets it go on, the next turn that
+	// goes through makes the current sign-in the session's.
+	signInHold, adopt bool
+
 	notes      []string                // deny reasons for the next turn
 	wantMode   string                  // the agent mode Paddock last set (its echo is not the agent's own switch)
 	grantTimer *time.Timer             // ends a mode grant
@@ -145,7 +155,7 @@ func (s *Session) Meta() Meta {
 	defer s.mu.Unlock()
 	meta := s.meta
 	meta.Queue = s.queuedLocked()
-	meta.QueuePaused = s.paused && len(s.queue) > 0
+	meta.QueuePaused = (s.paused || s.signInHold) && len(s.queue) > 0
 	meta.Steer = s.steer
 	return meta
 }
@@ -169,7 +179,7 @@ func (s *Session) publishQueueLocked() {
 	raw, _ := json.Marshal(struct {
 		Queue  []QueuedPrompt `json:"queue"`
 		Paused bool           `json:"paused,omitempty"`
-	}{s.queuedLocked(), s.paused})
+	}{s.queuedLocked(), s.paused || s.signInHold})
 	s.publishLocked(EventQueue, raw)
 }
 
@@ -534,7 +544,7 @@ func (s *Session) enqueue(p PromptRecord, first bool) error {
 	if p.ID == "" {
 		p.ID, p.Queued = newID(), time.Now().UTC()
 	}
-	if first || s.paused {
+	if first || s.paused && !s.signInHold { // held for the sign-in, the refused prompt stays first
 		s.queue = append([]PromptRecord{p}, s.queue...)
 	} else {
 		s.queue = append(s.queue, p)
@@ -683,8 +693,9 @@ func (s *Session) moveQueued(qid string, to int) error {
 // resumeQueue lets a paused queue go on.
 func (s *Session) resumeQueue() {
 	s.mu.Lock()
-	if s.paused {
-		s.paused = false
+	if s.paused || s.signInHold {
+		s.adopt = s.adopt || s.signInHold
+		s.paused, s.signInHold = false, false
 		s.publishQueueLocked()
 	}
 	s.mu.Unlock()
@@ -714,7 +725,7 @@ func (s *Session) poke() {
 func (s *Session) next() (PromptRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ready || s.stopped || s.paused || len(s.queue) == 0 {
+	if !s.ready || s.stopped || s.paused || s.signInHold || len(s.queue) == 0 {
 		return PromptRecord{}, false
 	}
 	p := s.queue[0]
@@ -791,7 +802,17 @@ func (s *Session) turn(p PromptRecord) {
 	end := map[string]any{}
 	if err != nil {
 		end["error"] = err.Error()
+		if refusal(err) {
+			end["error_kind"] = acp.ErrorKindAccount
+			s.refused(p, err)
+		}
 	} else {
+		s.mu.Lock()
+		if s.adopt { // the user let it go on, and it did: on the sign-in it has now
+			s.adopt = false
+			s.m.adoptSignIn(&s.meta)
+		}
+		s.mu.Unlock()
 		end["stop_reason"] = res.StopReason
 		if res.Usage != nil {
 			end["usage"] = res.Usage // the turn's tokens, from agents that tell them

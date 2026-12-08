@@ -451,6 +451,9 @@ func (m *Manager) leftTerminal(id string, resume bool) {
 		_, _, _ = worktree.Snapshot(meta.Dir, id, "after terminal mode")
 	}
 	meta.View, meta.Updated = "", time.Now().UTC()
+	// Claude Code's own interface asked which account to go on with, if
+	// it had to: the conversation goes on with the sign-in there is now.
+	m.adoptSignIn(&meta)
 	if meta.Status == StatusTerminal {
 		meta.Status = StatusExited
 	}
