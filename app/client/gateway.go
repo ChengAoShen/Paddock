@@ -211,6 +211,11 @@ type gwRoute struct {
 	Why          string   `json:"why"`
 	SwitchedFrom string   `json:"switched_from"`
 	Notices      []string `json:"notices"`
+	Decision     string   `json:"decision"`
+	AccountID    string   `json:"account_id"`
+	InputTokens  int64    `json:"input_tokens"`
+	OutputTokens int64    `json:"output_tokens"`
+	CostUSD      float64  `json:"cost_usd"`
 }
 
 // Routes fetches the gateway's recent requests, newest first; nil from a
@@ -257,7 +262,9 @@ func routeEntries(l []gwRoute) []RouteEntry {
 			model += " → " + r.Upstream
 		}
 		out = append(out, RouteEntry{Time: r.Time, Model: model, Group: r.Group, Account: acct, Icon: IconFor(r.Provider, r.Upstream),
-			Reason: r.Reason, Status: r.Status, Latency: r.Latency, Tier: r.Tier, TierReason: r.TierReason})
+			Reason: r.Reason, Status: r.Status, Latency: r.Latency, Tier: r.Tier, TierReason: r.TierReason,
+			Decision: r.Decision, Session: r.Session, Provider: r.Provider, Upstream: r.Upstream, AccountID: r.AccountID,
+			Tokens: r.InputTokens + r.OutputTokens, CostUSD: r.CostUSD})
 	}
 	return out
 }
