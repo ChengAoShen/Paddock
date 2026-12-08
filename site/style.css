@@ -290,3 +290,21 @@ iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 
 .nav-gh svg { width: 15px; height: 15px; }
 .nav-gh .star-count { padding-left: 8px; border-left: 1px solid var(--line2); color: var(--text3); }
 @media (max-width: 720px) { .nav-gh span { display: none; } .top .nav-gh { width: 34px; padding: 0; justify-content: center; } }
+
+/* Hand-off between agents */
+.handoff { display: flex; align-items: center; justify-content: center; gap: 0; padding: 32px 20px; background: var(--bg1); border: 1px solid var(--line); border-radius: 16px; }
+.ho-agent { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 150px; text-align: center; }
+.ho-agent img { width: 40px; height: 40px; padding: 10px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); box-sizing: content-box; }
+.ho-agent b { font-size: 15px; font-weight: 600; }
+.ho-agent span { font-size: 13px; color: var(--text3); }
+.ho-link { position: relative; flex: 1; max-width: 160px; height: 2px; margin: 0 6px 44px; background: var(--line); }
+.ho-link i { position: absolute; top: -5px; left: 0; width: 18px; height: 12px; border-radius: 3px; background: var(--green); opacity: .9; animation: ho-move 2.4s cubic-bezier(.5,0,.3,1) infinite; }
+.ho-link + .ho-agent + .ho-link i { animation-delay: 1.2s; }
+@keyframes ho-move { 0% { left: 0; opacity: 0 } 15% { opacity: .9 } 85% { opacity: .9 } 100% { left: calc(100% - 18px); opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { .ho-link i { animation: none; left: calc(50% - 9px); } }
+@media (max-width: 640px) {
+  .handoff { flex-direction: column; padding: 22px 16px; }
+  .ho-link { width: 2px; height: 34px; max-width: none; flex: none; margin: 8px 0; }
+  .ho-link i { width: 12px; height: 14px; left: -5px; top: 0; animation-name: ho-down; }
+  @keyframes ho-down { 0% { top: 0; opacity: 0 } 15% { opacity: .9 } 85% { opacity: .9 } 100% { top: calc(100% - 14px); opacity: 0 } }
+}
