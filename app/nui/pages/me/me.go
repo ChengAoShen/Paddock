@@ -95,7 +95,7 @@ func view(c *ui.Context, p *nui.Page) {
 	if pr, ok := p.App.Backend().(nui.Pairing); ok {
 		nui.GroupHead(c, nui.T("Hub"))
 		nui.CardList(c, func() {
-			sub := nui.T("Scan the code that `paddock pair` or Devices › Pair a device shows on your computer.")
+			sub := nui.T("Scan the code that “paddock pair” or Devices › Pair a device shows on your computer.")
 			nui.SettingRow(c, nui.T("Pair with a Hub"), sub, func() {
 				if nui.Btn(c, nui.T("Scan code"), "qrcode", nui.BtnPrimary, nui.BtnSm).Clicked() {
 					msg = ""

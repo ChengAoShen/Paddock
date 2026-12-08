@@ -697,7 +697,7 @@ var zhStrings = map[string]string{
 	"Say what to watch.": "填写要盯守的对象。",
 	"Scan a Hub's code":  "扫描 Hub 的配对码",
 	"Scan code":          "扫码",
-	"Scan the code that `paddock pair` or Devices › Pair a device shows on your computer.": "扫描电脑上 `paddock pair` 或「设备 › 配对设备」显示的配对码。",
+	"Scan the code that “paddock pair” or Devices › Pair a device shows on your computer.": "扫描电脑上“paddock pair”或「设备 › 配对设备」显示的配对码。",
 	"Scan with the Paddock app": "用 Paddock App 扫码",
 	"Scheduled":                 "定时",
 	"Screenshots, documents, prototypes and patches the agents shared.": "Agent 分享的截图、文档、原型和补丁。",
