@@ -31,6 +31,7 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 	sent := ""
 	return func(c *ui.Context) {
 		a.applyTheme(c)
+		phoneMenus = true
 		k := Tok(c)
 		c.Root().Background(k.SheetBG)
 		// The system's bar has the title and the back button where it
