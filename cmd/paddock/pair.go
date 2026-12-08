@@ -12,7 +12,8 @@ package main
 //
 // Settings for the hub live in remote.json under the Paddock home:
 // {"relay": "wss://relay.example.com", "listen": ":3537"}; flags override,
-// and PADDOCK_RELAY sets the relay too.
+// and PADDOCK_RELAY sets the relay too. With neither, the relay is
+// relay.DefaultURL (wss://relay.paddock.ing); "off" turns it off.
 
 import (
 	"context"
@@ -65,10 +66,19 @@ func loadRemoteSettings() remoteSettings {
 	if v := os.Getenv("PADDOCK_RELAY"); v != "" {
 		s.Relay = v
 	}
+	s.Relay = relay.URL(s.Relay)
 	if s.Listen == "" {
 		s.Listen = ":" + strconv.Itoa(relay.DefaultLANPort)
 	}
 	return s
+}
+
+// relayFlag reads a --relay value: empty, "off" or "none" is no relay.
+func relayFlag(v string) string {
+	if v == "" {
+		return ""
+	}
+	return relay.URL(v)
 }
 
 // hubAddrs is where devices can dial the hub: the listen address itself
@@ -104,10 +114,11 @@ func runHub(cfg *config.Config, log *slog.Logger, args []string) {
 	st := loadRemoteSettings()
 	fs := flag.NewFlagSet("hub", flag.ExitOnError)
 	listen := fs.String("listen", st.Listen, "LAN/private-network address for devices")
-	relayURL := fs.String("relay", st.Relay, "relay base URL (wss://…); empty disables the relay")
+	relayURL := fs.String("relay", st.Relay, "relay base URL (wss://…); empty or off disables the relay")
 	agentdAddr := fs.String("agentd", agentd.DefaultListen, "agentd address to serve to devices")
 	noMDNS := fs.Bool("no-mdns", false, "do not advertise on the local network")
 	_ = fs.Parse(args)
+	*relayURL = relayFlag(*relayURL)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := serveHub(ctx, cfg, log, *listen, *relayURL, *agentdAddr, !*noMDNS, nil); err != nil && ctx.Err() == nil {
@@ -213,6 +224,7 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 	asJSON := fs.Bool("json", false, "print the offer as JSON and exit")
 	noWait := fs.Bool("no-wait", false, "print the code and exit")
 	_ = fs.Parse(args)
+	*relayURL = relayFlag(*relayURL)
 	perm, err := pairing.ParsePerm(*permS)
 	if err != nil {
 		fatal("%v", err)
@@ -242,7 +254,7 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 	if off.Relay != "" {
 		fmt.Printf("Relay:  %s\n", off.Relay)
 	} else {
-		fmt.Println("Relay:  none (same network or private network only; set --relay or remote.json)")
+		fmt.Println("Relay:  none (same network or private network only; remote.json or --relay turned it off)")
 	}
 	if *noWait {
 		return

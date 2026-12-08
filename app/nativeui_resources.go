@@ -39,8 +39,10 @@ func (nuiBackend) Hubs() ([]nui.HubSummary, error) {
 	return out, err
 }
 
-func (nuiBackend) UseHub(id string) error    { return shell.UseHub(id) }
-func (nuiBackend) ForgetHub(id string) error { return shell.ForgetHub(id) }
+func (nuiBackend) RelayEnabled() bool            { return shell.RelayEnabled() }
+func (nuiBackend) SetRelayEnabled(on bool) error { return shell.SetRelayEnabled(on) }
+func (nuiBackend) UseHub(id string) error        { return shell.UseHub(id) }
+func (nuiBackend) ForgetHub(id string) error     { return shell.ForgetHub(id) }
 
 func (nuiBackend) ChooseFile(title string, exts []string) (string, error) {
 	return shell.ChooseFile(title, exts)

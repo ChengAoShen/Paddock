@@ -56,6 +56,24 @@ const (
 	maxBackoff = 30 * time.Second
 )
 
+// DefaultURL is the Paddock relay (the Worker in relay/, deployed at
+// relay.paddock.ing): the relay a Hub uses, and puts in its pairing
+// offers, unless remote.json's "relay" or PADDOCK_RELAY names another.
+const DefaultURL = "wss://relay.paddock.ing"
+
+// URL resolves a relay setting (remote.json's "relay", overridden by
+// PADDOCK_RELAY): empty is DefaultURL, "off" or "none" is no relay (the
+// LAN and private networks only), anything else is used as it is.
+func URL(setting string) string {
+	switch strings.ToLower(strings.TrimSpace(setting)) {
+	case "":
+		return DefaultURL
+	case "off", "none":
+		return ""
+	}
+	return strings.TrimSpace(setting)
+}
+
 // RoomURL is the WebSocket URL of a Hub's room for role "hub" or "device".
 func RoomURL(base, hubID, role string) (string, error) {
 	u, err := url.Parse(strings.TrimRight(base, "/"))

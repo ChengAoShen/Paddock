@@ -49,6 +49,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		appearance(c, p)
 		data(c, p)
+		remoteSection(c, p, st)
 		rules(c, p, st)
 		notifications(c, p)
 		privacy(c, p)
@@ -192,6 +193,30 @@ func appSection(c *ui.Context, p *nui.Page, st *state) {
 			nui.T("The app itself (window, sidebar, terminal) updates from paddock.ing, signed."), func() {
 				if nui.Btn(c, nui.T("Check for updates"), "", nui.BtnDefault, nui.BtnSm).Disabled(!has).Clicked() && has {
 					run(p, st, "shell", up.CheckShellUpdate)
+				}
+			})
+	})
+}
+
+// remoteSection is the relay of this computer's Hub (desktop): on by
+// default, off for the local network and private networks only.
+func remoteSection(c *ui.Context, p *nui.Page, st *state) {
+	rs, ok := p.App.Backend().(nui.RelaySetting)
+	pf := p.App.Platform()
+	if !ok || pf.Phone || pf.Browser {
+		return
+	}
+	d := nui.Load(p.App, "settings:relay", func(context.Context, client.Source) (bool, error) { return rs.RelayEnabled(), nil })
+	nui.GroupHead(c, nui.T("Phones & remote"))
+	nui.CardList(c, func() {
+		nui.SettingRow(c, nui.T("Relay for phones away from home"),
+			nui.T("End-to-end encrypted: the relay only forwards what it cannot read. Off: phones connect over the local network or Tailscale only, and get no push notifications."), func() {
+				on := d.Value
+				if nui.Toggle(c, &on).Disabled(!d.Ready || st.busy == "relay").Changed() {
+					run(p, st, "relay", func() error {
+						defer p.App.Update(func() { p.App.Reload("settings:relay") })
+						return rs.SetRelayEnabled(on)
+					})
 				}
 			})
 	})

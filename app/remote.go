@@ -270,17 +270,8 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 	if err != nil {
 		return nil, err
 	}
-	var rs struct {
-		Relay  string `json:"relay"`
-		Listen string `json:"listen"`
-	}
-	if b, err := os.ReadFile(filepath.Join(home, "remote.json")); err == nil {
-		_ = json.Unmarshal(b, &rs)
-	}
-	if v := os.Getenv("PADDOCK_RELAY"); v != "" {
-		rs.Relay = v
-	}
-	off, err := hubRegistry().CreateOffer(hub, pairing.OfferOptions{Perm: p, Addrs: relay.Addresses(relay.DefaultLANPort), Relay: rs.Relay})
+	relayURL := hubRelay()
+	off, err := hubRegistry().CreateOffer(hub, pairing.OfferOptions{Perm: p, Addrs: relay.Addresses(relay.DefaultLANPort), Relay: relayURL})
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +281,64 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 	}
 	code.Scale = 8
 	return &PairingOffer{URL: off.URL(), QR: "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
-		Expires: off.Expires, Perm: string(p), Relay: rs.Relay}, nil
+		Expires: off.Expires, Perm: string(p), Relay: relayURL}, nil
+}
+
+// remoteJSON is the Hub's remote settings file (remote.json under the
+// Paddock home), shared with `paddock hub` and `paddock pair`.
+func remoteJSON() string { return filepath.Join(config.Home(), "remote.json") }
+
+// hubRelay is the relay this Hub uses and puts in its pairing offers:
+// remote.json's "relay", overridden by PADDOCK_RELAY, resolved by
+// relay.URL (unset is wss://relay.paddock.ing, "off" is none).
+func hubRelay() string {
+	var rs struct {
+		Relay string `json:"relay"`
+	}
+	if b, err := os.ReadFile(remoteJSON()); err == nil {
+		_ = json.Unmarshal(b, &rs)
+	}
+	if v := os.Getenv("PADDOCK_RELAY"); v != "" {
+		rs.Relay = v
+	}
+	return relay.URL(rs.Relay)
+}
+
+// RelayEnabled tells whether this Hub uses the relay for devices away
+// from home (Settings › Phones & remote).
+func (s *Shell) RelayEnabled() bool { return hubRelay() != "" }
+
+// SetRelayEnabled turns the relay on or off in remote.json, keeping its
+// other settings and a relay of one's own. Off: pairing offers carry no
+// relay and the Hub (paddock hub, on its next start) does not connect to
+// it; paired phones use the local network or a private one (Tailscale).
+func (s *Shell) SetRelayEnabled(on bool) error {
+	m := map[string]any{}
+	path := remoteJSON()
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &m); err != nil {
+			return fmt.Errorf("remote.json: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	cur, _ := m["relay"].(string)
+	switch {
+	case on && relay.URL(cur) == "":
+		delete(m, "relay") // the default relay
+	case !on:
+		m["relay"] = "off"
+	default:
+		return nil
+	}
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o600)
 }
 
 // SetDevicePerm changes a paired device's permission (view, approve,
