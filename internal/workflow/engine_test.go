@@ -309,6 +309,13 @@ func TestPipelineFake(t *testing.T) {
 	if p := rt.promptsOf(r.Steps[2].Session)[0]; !strings.Contains(p, "check after: result of build") {
 		t.Fatalf("handoff prompt %q", p)
 	}
+	// Each stage is told which part of the goal is its own.
+	if p := rt.promptsOf(r.Steps[0].Session)[0]; !strings.Contains(p, "The stages, in order: plan → build → check. Do only the plan stage's part of the goal; leave the later stages' parts to them.") {
+		t.Fatalf("first stage prompt %q", p)
+	}
+	if p := rt.promptsOf(r.Steps[2].Session)[0]; !strings.Contains(p, "Do only the check stage's part of the goal.") {
+		t.Fatalf("last stage prompt %q", p)
+	}
 }
 
 func TestPauseResumeAndRestart(t *testing.T) {

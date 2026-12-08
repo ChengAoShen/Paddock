@@ -504,6 +504,19 @@ func runPipeline(ctx context.Context, x *job) error {
 		if next > 0 {
 			header += fmt.Sprintf(" The previous stage (%s, %s) handed over to you: its files are in your working directory and its conversation is above.", last.Name, last.Agent)
 		}
+		if len(stages) > 1 {
+			// Each stage sees the whole goal: say which part is its own,
+			// or the first stage does everything.
+			names := make([]string, len(stages))
+			for i, s := range stages {
+				names[i] = s.Name
+			}
+			header += fmt.Sprintf("\nThe stages, in order: %s. Do only the %s stage's part of the goal", strings.Join(names, " → "), st.Name)
+			if next+1 < len(stages) {
+				header += "; leave the later stages' parts to them"
+			}
+			header += "."
+		}
 		prompt = header + "\n\n" + prompt
 		r := x.run()
 		var node Node
