@@ -5,7 +5,72 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/addagent"
 )
+
+// treeView is the column's view, one choice for every session while the app
+// runs: "team" (this conversation's tree) or "project" (every agent of its
+// project, by team).
+var treeView = "team"
+
+// projectGroup is one team (or one solo agent) of a project: its task and
+// its tree under the lead.
+type projectGroup struct {
+	task client.Task
+	rows []treeRow
+}
+
+// projectGroups are the agents of project pid by task, the task of d first;
+// each task's tree starts at the agents that have no parent in it. Sub-agents
+// stay out: they are their parents' own.
+func projectGroups(d *client.SessionDetail, w *client.Workspace, pid string) []projectGroup {
+	var out []projectGroup
+	for _, t := range w.Tasks {
+		if t.ProjectID != pid {
+			continue
+		}
+		var in []client.Agent
+		ids := map[string]bool{}
+		for _, a := range w.Agents {
+			if a.TaskID == t.ID && a.Role != client.RoleSubagent {
+				in = append(in, a)
+				ids[a.ID] = true
+			}
+		}
+		if len(in) == 0 {
+			continue
+		}
+		g := projectGroup{task: t}
+		seen := map[string]bool{}
+		var walk func(a client.Agent, depth int)
+		walk = func(a client.Agent, depth int) {
+			if seen[a.ID] {
+				return
+			}
+			seen[a.ID] = true
+			g.rows = append(g.rows, treeRow{a, depth})
+			for _, k := range in {
+				if up(k) == a.ID && k.ID != a.ID {
+					walk(k, depth+1)
+				}
+			}
+		}
+		for _, a := range in {
+			if !ids[up(a)] {
+				walk(a, 0)
+			}
+		}
+		for _, a := range in {
+			walk(a, 0) // a cycle with no root
+		}
+		if t.ID == d.Agent.TaskID {
+			out = append([]projectGroup{g}, out...)
+		} else {
+			out = append(out, g)
+		}
+	}
+	return out
+}
 
 // up is an agent's parent in the tree: the agent that started it, or the
 // session it was forked from.
@@ -79,9 +144,25 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	if w != nil && len(w.Agents) > 0 {
 		all = w.Agents
 	}
-	nui.SectLabel(c, nui.T("This agent tree")).Padding(0, 6, 4, 6)
+	// A session of a project can show the project's agents too.
+	byProject := d.Task.ProjectID != "" && w != nil
+	project := byProject && treeView == "project"
+	if byProject {
+		ui.Row(c).Padding(0, 0, 8, 0).Children(func() {
+			nui.Seg(c, &treeView, nui.Opts("team", nui.T("Team"), "project", nui.T("Project"))).Grow(1)
+		})
+	}
+	label := nui.T("This agent tree")
+	if project {
+		label = nui.T("Agents in this project")
+	}
+	nui.SectLabel(c, label).Padding(0, 6, 4, 6)
 	nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
+			if project {
+				projectView(c, p, d, w, all)
+				return
+			}
 			for _, r := range treeRows(d, w) {
 				treeAgentRow(c.Key(r.a.ID), p, d, all, r)
 			}
@@ -106,6 +187,31 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 			}
 		})
 	})
+	if nui.Can(w, "full") {
+		if nui.Btn(c, nui.T("Add an agent…"), "plus", nui.BtnDefault, nui.BtnSm).Justify(ui.Center).MarginTop(8).Shrink(0).
+			Tooltip(nui.T("Add another agent to this conversation: it works in its own worktree under the lead")).Clicked() {
+			addagent.Open(w, d.Agent.ID)
+		}
+	}
+}
+
+// projectView lists the project's teams, each with its tree under its lead,
+// and its agents alone as single rows.
+func projectView(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace, all []client.Agent) {
+	groups := projectGroups(d, w, d.Task.ProjectID)
+	for _, g := range groups {
+		ui.Column(c.Key(g.task.ID)).Gap(6).Children(func() {
+			if len(g.rows) > 1 {
+				nui.SectLabel(c, nui.MidTrunc(g.task.Title, 40)).Padding(6, 6, 0, 6).Tooltip(g.task.Title)
+			}
+			for _, r := range g.rows {
+				treeAgentRow(c.Key(r.a.ID), p, d, all, r)
+			}
+		})
+	}
+	if len(groups) == 0 {
+		nui.Faint(c, nui.T("No agents in this project yet.")).Padding(0, 6)
+	}
 }
 
 func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []client.Agent, r treeRow) {

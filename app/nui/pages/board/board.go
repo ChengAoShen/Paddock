@@ -19,6 +19,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/addagent"
 	"paddock/app/nui/pages/board/approvals"
 	"paddock/app/nui/pages/board/graph"
 )
@@ -72,6 +73,7 @@ func view(c *ui.Context, p *nui.Page) {
 		nui.Panel(c).Grow(1).Children(func() { nui.Loading(c).PaddingTop(140) })
 		return
 	}
+	addagent.View(c, p, w) // opened from a card's menu in the graph
 	winW, _ := c.Size()
 	bp := nui.BPOf(winW)
 	root := ui.Row(c).Grow(1).Gap(nui.InsetPx).MinHeight(0).AlignItems(ui.Stretch)

@@ -39,6 +39,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/addagent"
 )
 
 var errUnsupported = errors.New(nui.T("Not supported by this data source"))
@@ -1057,6 +1058,8 @@ func (g *gview) act(what, id string) {
 		if a != nil {
 			s.renaming, s.renameText = id, a.Name
 		}
+	case "addagent":
+		addagent.Open(w, id)
 	case "only":
 		if a != nil {
 			for _, t := range w.Tasks {

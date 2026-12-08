@@ -497,6 +497,9 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			}
 		}
 	}
+	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Subtitle(nui.T("To this task's team, under its lead")).Chosen() {
+		g.act("addagent", id)
+	}
 	if m.Item(nui.T("Only this project")).Chosen() {
 		g.act("only", id)
 	}

@@ -463,9 +463,18 @@ func (a *App) applyTheme(c *ui.Context) {
 type toastState struct {
 	msg   string
 	until time.Time
+	// label and act are a button on the toast (Open), when it has one.
+	label string
+	act   func()
 }
 
 // Toast shows a short message at the bottom of the window for 5 seconds.
 func (a *App) Toast(msg string) {
 	a.toast = toastState{msg: msg, until: time.Now().Add(5 * time.Second)}
+}
+
+// ToastAction is a toast with a button (Added Reviewer · Open); it stays
+// a little longer, for the button to be reached.
+func (a *App) ToastAction(msg, label string, act func()) {
+	a.toast = toastState{msg: msg, until: time.Now().Add(8 * time.Second), label: label, act: act}
 }

@@ -3,6 +3,21 @@ package nui
 // zhNativeSession are the Chinese of strings only the native session page
 // has.
 var zhNativeSession = map[string]string{
+	"Add an agent…": "添加 Agent…",
+	"Add an agent":  "添加 Agent",
+	"Add another agent to this conversation: it works in its own worktree under the lead": "给这段对话再加一个 Agent：它在自己的工作树里干活，听命于负责人",
+	"Another agent works on it in its own worktree":                                       "另一个 Agent 在自己的工作树里接着做",
+	"To this task's team, under its lead":                                                 "加入这个任务的团队，听命于它的负责人",
+	"Agents in this project":                                                              "此项目的 Agent",
+	"No agents in this project yet.":                                                      "此项目还没有 Agent。",
+	"Name or role (optional)":                                                             "名称或角色（可选）",
+	"What should it do?":                                                                  "它要做什么？",
+	"Describe the task: what to change, where, and how to know it is done.":               "描述任务：改什么、在哪里改、怎样算完成。",
+	"Say what it should do.":                                                              "请说明它要做什么。",
+	"Works under":                                                                         "听命于",
+	"It joins {0}'s team":                                                                 "它加入 {0} 的团队",
+	"It starts in its own worktree, branched from {0}'s files, and reports to {0} when it is done.": "它在自己的工作树里开始，从 {0} 当前的文件分出，做完后向 {0} 汇报。",
+	"Added {0}":                         "已添加 {0}",
 	"Effort":                            "推理强度",
 	"Reasoning effort":                  "推理强度",
 	"Agent options":                     "Agent 选项",

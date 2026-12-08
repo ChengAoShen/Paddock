@@ -1,0 +1,220 @@
+// Package addagent is the sheet that adds an agent to a conversation that
+// runs, turning it into a team: its program, model, mode, effort and
+// machine (the start page's row), an optional name, and what it should do.
+// The session page and the Team board both open it (Open) and draw it (View).
+package addagent
+
+import (
+	"context"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+	"paddock/app/nui/pages/newtask"
+)
+
+// sheet is the sheet's state: one at a time, kept while the app runs.
+type sheet struct {
+	open bool
+	from string // the session it was opened on
+	m    client.Member
+	name string
+	task string
+	// tried: Start was pressed with nothing to do, so the field says so.
+	tried bool
+	busy  bool
+	err   string
+}
+
+var cur sheet
+
+// Open opens the sheet for the conversation session, with the agent
+// program of that conversation (or the first installed one) chosen.
+func Open(w *client.Workspace, session string) {
+	prog := ""
+	if a, ok := agentOf(w, session); ok {
+		prog = a.Program
+	}
+	cur = sheet{open: true, from: session, m: newtask.DefaultMember(w, prog)}
+}
+
+// Shown tells whether the sheet is open.
+func Shown() bool { return cur.open }
+
+func agentOf(w *client.Workspace, id string) (client.Agent, bool) {
+	if w != nil {
+		for _, a := range w.Agents {
+			if a.ID == id {
+				return a, true
+			}
+		}
+	}
+	return client.Agent{}, false
+}
+
+// leadOf is the agent the new one works under: the lead of the session's
+// task, else the session itself (a conversation alone is its own lead).
+func leadOf(w *client.Workspace, id string) (lead client.Agent, self bool) {
+	a, _ := agentOf(w, id)
+	if a.ID == "" {
+		a.ID = id
+	}
+	if w != nil {
+		for _, t := range w.Tasks {
+			if t.ID == a.TaskID && t.Lead != "" {
+				if l, ok := agentOf(w, t.Lead); ok {
+					return l, l.ID == a.ID
+				}
+			}
+		}
+	}
+	return a, true
+}
+
+// View draws the sheet while it is open: a sheet over the window, and on a
+// phone one the width of the screen from the bottom, its rows 44 high.
+func View(c *ui.Context, p *nui.Page, w *client.Workspace) {
+	if !cur.open {
+		return
+	}
+	s := &cur
+	lead, self := leadOf(w, s.from)
+	leadName := nui.RoleName(lead)
+	title := nui.T("Add an agent")
+	body := func() { form(c, p, w, s, leadName, self) }
+	foot := func() { footer(c, p, w, s) }
+	if !p.Phone {
+		nui.SheetDialog(c, &s.open, title, 560, body, foot)
+		return
+	}
+	k := nui.Tok(c)
+	ui.DialogBase(c, &s.open, func(backdrop, panel ui.Element) {
+		backdrop.Background(k.Scrim).Justify(ui.End).AlignItems(ui.Stretch)
+		_, h := c.Size()
+		panel.MaxHeight(h*.92).Radius(18, 18, 0, 0).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(title)
+		ui.Row(c).Padding(14, 14, 6, 20).Gap(8).Children(func() {
+			ui.Text(c, title).FontSize(nui.FSH2).Bold().TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
+			if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Size(44, 44).Clicked() {
+				s.open = false
+			}
+		})
+		nui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(4, 20-nui.ScrollGutter, 6, 20).Children(body)
+		})
+		ui.Column(c).Padding(12, 20, 16, 20).Gap(8).Children(foot)
+	})
+}
+
+func form(c *ui.Context, p *nui.Page, w *client.Workspace, s *sheet, leadName string, self bool) {
+	k := nui.Tok(c)
+	ui.Column(c).Gap(14).Children(func() {
+		ui.Column(c).Gap(6).Children(func() {
+			nui.SectLabel(c, nui.T("Agent program"))
+			newtask.MemberRow(c, p, w, &s.m)
+		})
+		ui.Column(c).Gap(6).Children(func() {
+			nui.SectLabel(c, nui.T("Name or role (optional)"))
+			ph := s.m.Program
+			for _, pr := range w.Programs {
+				if pr.ID == s.m.Program {
+					ph = pr.Name
+				}
+			}
+			in := nui.TextBox(c, &s.name, ph)
+			if p.Phone {
+				in.MinHeight(44)
+			}
+			if in.Changed() && len([]rune(s.name)) > 32 {
+				s.name = string([]rune(s.name)[:32])
+			}
+		})
+		ui.Column(c).Gap(6).Children(func() {
+			nui.SectLabel(c, nui.T("What should it do?"))
+			area := nui.TextAreaBox(c, &s.task, nui.T("Describe the task: what to change, where, and how to know it is done.")).Lines(4, 10).FontSize(nui.FS)
+			if s.tried && strings.TrimSpace(s.task) == "" {
+				area.BorderColor(k.Red)
+				nui.ErrorText(c, nui.T("Say what it should do."))
+			}
+		})
+		ui.Column(c).Gap(6).Children(func() {
+			nui.SectLabel(c, nui.T("Works under"))
+			row := ui.Row(c).Gap(8).Padding(0, 12).MinHeight(32).Radius(nui.RBtn).Background(k.Well).AlignItems(ui.Center)
+			if p.Phone {
+				row.MinHeight(44)
+			}
+			row.Children(func() {
+				label := leadName
+				if !self {
+					label = nui.T("It joins {0}'s team", leadName)
+				}
+				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
+			})
+			ui.Text(c, nui.T("It starts in its own worktree, branched from {0}'s files, and reports to {0} when it is done.", leadName)).
+				FontSize(nui.FSXs).LineHeight(1.5).TextColor(k.Text3)
+		})
+		if s.err != "" {
+			nui.ErrorText(c, s.err)
+		}
+	})
+}
+
+func footer(c *ui.Context, p *nui.Page, w *client.Workspace, s *sheet) {
+	cancel := nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd)
+	start := nui.Btn(c, nui.T("Start"), "play", nui.BtnPrimary, nui.BtnMd).Disabled(s.busy)
+	if p.Phone {
+		start.MinHeight(44).Justify(ui.Center)
+		cancel.MinHeight(44).Justify(ui.Center)
+	}
+	if cancel.Clicked() {
+		s.open = false
+	}
+	if start.Clicked() {
+		begin(p, w, s)
+	}
+}
+
+// begin adds the agent: a field left empty says so; a refusal of the Hub
+// shows in the sheet, which stays open; else the sheet closes and a toast
+// offers to open the new conversation.
+func begin(p *nui.Page, w *client.Workspace, s *sheet) {
+	if s.busy {
+		return
+	}
+	if strings.TrimSpace(s.task) == "" {
+		s.tried = true
+		return
+	}
+	s.busy, s.err = true, ""
+	in := client.AddAgentInput{Program: s.m.Program, Model: s.m.Model, Mode: s.m.Mode, Effort: s.m.Effort, Device: s.m.Device,
+		Name: strings.TrimSpace(s.name), Task: s.task}
+	from := s.from
+	var id string
+	var fail error
+	p.App.Do(func(ctx context.Context, src client.Source) error {
+		ad, ok := src.(client.AgentAdder)
+		if !ok {
+			fail = client.ErrUnsupported
+			return nil
+		}
+		id, fail = ad.AddAgent(ctx, from, in)
+		return nil
+	}, func() {
+		s.busy = false
+		if fail != nil {
+			s.err = nui.ErrText(fail)
+			return
+		}
+		s.open = false
+		name := in.Name
+		if a, ok := agentOf(p.Workspace(), id); ok {
+			name = nui.RoleName(a)
+		}
+		if name == "" {
+			name = in.Program
+		}
+		p.App.Reload("session:" + from)
+		p.App.ToastAction(nui.T("Added {0}", name), nui.T("Open"), func() { p.Go("/session/" + id) })
+	})
+}

@@ -23,6 +23,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/addagent"
 )
 
 func init() {
@@ -357,6 +358,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 		imageDialog(c, p, st)
 	}
 	forwardDialog(c, p, st)
+	addagent.View(c, p, w)
 	_ = k
 }
 

@@ -579,9 +579,16 @@ func (a *App) overlays(c *ui.Context) {
 	c.After(a.toast.until.Sub(now))
 	k := Tok(c)
 	ui.Overlay(c, func() {
-		Glass(c, ui.Row(c).Absolute().Bottom(24).Left(0).Right(0).Margin(0, ui.Auto).MaxWidth(520).Padding(10, 16).Radius(RTile)).
+		Glass(c, ui.Row(c).Absolute().Bottom(24).Left(0).Right(0).Margin(0, ui.Auto).MaxWidth(520).Padding(10, 16).Gap(12).Radius(RTile)).
 			Background(k.SheetBG.Alpha(.96)).Children(func() {
 			ui.Text(c, a.toast.msg).TextColor(k.Text)
+			if a.toast.act != nil {
+				if Btn(c, a.toast.label, "", BtnGhost, BtnSm).Clicked() {
+					act := a.toast.act
+					a.toast = toastState{}
+					act()
+				}
+			}
 		})
 	})
 }

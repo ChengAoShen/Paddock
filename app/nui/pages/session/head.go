@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/addagent"
 )
 
 // headState is the header's: renaming, a question waiting for a yes.
@@ -457,6 +458,9 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		m.Separator()
 		if m.Item(nui.T("Rename…")).Chosen() {
 			st.head.renaming, st.head.name = true, a.Name
+		}
+		if m.Item(nui.T("Add an agent…")).Subtitle(nui.T("Another agent works on it in its own worktree")).Chosen() {
+			addagent.Open(w, a.ID)
 		}
 		m.Submenu(nui.T("Export…"), func(m *ui.Menu) {
 			if m.Item(nui.T("Copy as Markdown")).Chosen() {
