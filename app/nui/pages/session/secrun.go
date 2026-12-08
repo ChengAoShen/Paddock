@@ -153,7 +153,7 @@ func secRun(c *ui.Context, p *nui.Page, st *state, key string, run []*client.Ite
 			}
 			b.Children(func() {
 				nui.Icon(c, "wrench", 11).TextColor(k.Text3)
-				ui.Text(c, runWords(run)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
+				ui.Text(c, runWords(run)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(1)
 				nui.Icon(c, map[bool]string{false: "chevron.down", true: "chevron.up"}[open], 10).TextColor(k.Text3)
 			})
 		})
