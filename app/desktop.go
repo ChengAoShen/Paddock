@@ -122,7 +122,7 @@ func (d *desktopShell) openMachineShell(node, label string) {
 	tw := &termWindow{status: tr("Connecting…", "正在连接…")}
 	tw.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: tr("Shell", "终端") + " · " + label, Width: 960, Height: 600, MinWidth: 480, MinHeight: 300,
-		BackgroundColor: "light-dark(#ffffff, #1c1c1e)",
+		BackgroundColor: "#18181b",
 		Content:         ui.View(tw.view),
 	})
 	tw.win.OnClose(func(*mygo.CloseEvent) {
@@ -194,7 +194,7 @@ func (d *desktopShell) openSessionTerminal(sessionID, name string) {
 	tw := &termWindow{status: tr("Connecting…", "正在连接…")}
 	tw.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Width: 960, Height: 600, MinWidth: 480, MinHeight: 300,
-		BackgroundColor: "light-dark(#ffffff, #1c1c1e)",
+		BackgroundColor: "#18181b",
 		Content:         ui.View(tw.view),
 	})
 	tw.win.OnClose(func(*mygo.CloseEvent) {
@@ -274,19 +274,18 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 }
 
 func (tw *termWindow) view(c *ui.Context) {
-	t := c.Theme()
 	tw.mu.Lock()
 	term, status := tw.term, tw.status
 	tw.mu.Unlock()
 	switch {
 	case term == nil:
-		ui.Text(c, status).Padding(24).TextColor(t.TextMuted)
+		ui.Text(c, status).Padding(24).TextColor(ui.DarkTheme().TextMuted)
 	case status == "":
 		term.View(c).Fill().AutoFocus()
 	default:
 		ui.Column(c).Fill().Children(func() {
 			term.View(c).Grow(1).AutoFocus()
-			ui.Text(c, status).Padding(6).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, status).Padding(6).FontSize(12).TextColor(ui.DarkTheme().TextMuted)
 		})
 	}
 }

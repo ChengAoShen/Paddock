@@ -95,7 +95,7 @@ func (d *desktopShell) openLoginTerminal(title string, spec termSpec, finish fun
 	var once sync.Once
 	tw.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Width: 900, Height: 560, MinWidth: 480, MinHeight: 300,
-		BackgroundColor: "light-dark(#ffffff, #1c1c1e)",
+		BackgroundColor: "#18181b",
 		Content:         ui.View(tw.view),
 	})
 	tw.win.OnClose(func(*mygo.CloseEvent) {

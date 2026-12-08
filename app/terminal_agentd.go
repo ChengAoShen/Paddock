@@ -54,7 +54,7 @@ func (agentdTerminals) Open(s termSpec) (termSession, error) {
 		return nil, err
 	}
 	conn := &sizedConn{TermConn: tc}
-	t, err := terminal.New(terminal.Options{Conn: conn, ResizeByConn: true, NoExitMessage: true})
+	t, err := terminal.New(terminal.Options{Conn: conn, ResizeByConn: true, NoExitMessage: true, Theme: terminal.DarkTheme()})
 	if err != nil {
 		tc.Close()
 		return nil, err
