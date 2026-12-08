@@ -231,6 +231,7 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	outer.Children(func() {
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
 		cp.ats.Drop(c, p.App, box)
+		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
 		box.Children(func() {
 			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
@@ -650,6 +651,34 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 		b.Background(k.Hover).TextColor(k.Text)
 	}
 	return b
+}
+
+// composerTop is where the composer's card starts, in the window.
+var composerTop float32
+
+// pillOpen is whether a pill's menu shows, by the pill's name; one shows at
+// a time.
+var pillOpen = map[string]*bool{}
+
+// pillMenu gives the pill b (inside its Children) a menu that opens above
+// the whole composer rather than over its input: the menu hangs from a
+// point at the card's top edge, over the pill, and the pill's click opens
+// it.
+func pillMenu(c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) {
+	open := pillOpen[name]
+	if open == nil {
+		open = new(bool)
+		pillOpen[name] = open
+	}
+	if b.Clicked() {
+		*open = !*open
+	}
+	y := float32(0)
+	if h := b.Bounds().Y - composerTop; composerTop > 0 && h > 0 && h < 400 {
+		y = -h
+	}
+	look := nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, Open: open})
+	ui.Box(c.Key(name+"-menu")).Absolute().Left(0).Top(y).Size(28, 1).PopoverMenuButton(build, look)
 }
 
 // modes are the permission modes (approvals.tsx modes).

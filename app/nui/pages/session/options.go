@@ -80,12 +80,8 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 	if b.Hovered() {
 		b.Background(k.Hover).TextColor(k.Text)
 	}
-	b.Children(func() { nui.Icon(c, "more", 14) })
-	if !may {
-		return
-	}
 	id := d.Agent.ID
-	b.PopoverMenuButton(func(m *ui.Menu) {
+	menu := func(m *ui.Menu) {
 		for _, o := range opts {
 			o := o
 			if o.Type == "boolean" {
@@ -102,7 +98,13 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 				}
 			}).Trailing(o.Label())
 		}
-	}, nui.MenuLook(c))
+	}
+	b.Children(func() {
+		nui.Icon(c, "more", 14)
+		if may {
+			pillMenu(c, b, "options", menu)
+		}
+	})
 }
 
 // setConfig sets one of the agent's config options on the session.
