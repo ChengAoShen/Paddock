@@ -5,4 +5,9 @@ package nui
 var zhNative = map[string]string{
 	"Not native yet":                    "尚未原生化",
 	"Not supported by this data source": "当前数据源不支持",
+	// Settings › Data › Source: the two roles.
+	"This computer":          "这台电脑",
+	"Another computer's Hub": "另一台电脑的 Hub",
+	"This computer is the Hub: agents run here, other computers join it as nodes, phones pair with it.": "这台电脑就是 Hub：Agent 在这里运行，其他电脑作为节点加入，手机与它配对。",
+	"This device only remote-controls another computer's Hub, which runs the agents.":                   "这台设备只远程控制另一台电脑的 Hub，Agent 在那里运行。",
 }

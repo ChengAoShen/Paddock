@@ -16,11 +16,13 @@
 package settings
 
 import (
+	"context"
 	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 )
 
@@ -47,12 +49,12 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		appearance(c, p)
 		data(c, p)
-		if !p.App.Platform().Phone {
-			appSection(c, p, st)
-		}
 		rules(c, p, st)
 		notifications(c, p)
 		privacy(c, p)
+		if !p.App.Platform().Phone {
+			appSection(c, p, st)
+		}
 		if st.msg != "" {
 			nui.ErrorText(c, st.msg).Margin(12, 0, 0, 0)
 		}
@@ -131,17 +133,26 @@ func accentSwatches(c *ui.Context, p *nui.Page, chosen string) {
 	})
 }
 
+// data is the Source: the sample, or one of two roles. "live" (this
+// computer) makes this computer the Hub: agents run here, other computers
+// join it as nodes, phones pair with it. "hub" makes this device only a
+// remote control of another computer's Hub. They are not combined. A
+// release build on a desktop shows the choice only once this device has
+// paired with a Hub (or is not on "live"); phones always use a paired Hub.
 func data(c *ui.Context, p *nui.Page) {
 	s := p.App.Settings()
 	pf := p.App.Platform()
+	if !pf.Sample && !pf.Phone && !pf.Browser && s.Source == "live" && !hasPairedHub(p) {
+		return
+	}
 	nui.GroupHead(c, nui.T("Data"))
 	nui.CardList(c, func() {
-		sub := nui.T("A paired Hub, through the local network, a private network or the relay.")
+		sub := nui.T("This device only remote-controls another computer's Hub, which runs the agents.")
 		switch s.Source {
 		case "mock":
 			sub = nui.T("A sample workspace that moves on its own: nothing runs.")
 		case "live":
-			sub = nui.T("This machine's gateway (3535) and agentd (3536).")
+			sub = nui.T("This computer is the Hub: agents run here, other computers join it as nodes, phones pair with it.")
 		}
 		nui.SettingRow(c, nui.T("Source"), sub, func() {
 			var opts []nui.Option
@@ -149,10 +160,10 @@ func data(c *ui.Context, p *nui.Page) {
 				opts = append(opts, nui.Option{Value: "mock", Label: nui.T("Sample")})
 			}
 			if !pf.Phone && !pf.Browser {
-				opts = append(opts, nui.Option{Value: "live", Label: nui.T("This machine")})
+				opts = append(opts, nui.Option{Value: "live", Label: nui.T("This computer")})
 			}
 			if !pf.Browser {
-				opts = append(opts, nui.Option{Value: "hub", Label: nui.T("Paired Hub")})
+				opts = append(opts, nui.Option{Value: "hub", Label: nui.T("Another computer's Hub")})
 			}
 			src := s.Source
 			if nui.Seg(c, &src, opts).Changed() {
@@ -160,6 +171,17 @@ func data(c *ui.Context, p *nui.Page) {
 			}
 		})
 	})
+}
+
+// hasPairedHub: this device paired with at least one Hub (the Devices
+// page's "Hubs this device can reach").
+func hasPairedHub(p *nui.Page) bool {
+	hl, ok := p.App.Backend().(nui.HubLinks)
+	if !ok {
+		return false
+	}
+	d := nui.Load(p.App, "settings:hubs", func(context.Context, client.Source) ([]nui.HubSummary, error) { return hl.Hubs() })
+	return len(d.Value) > 0
 }
 
 func appSection(c *ui.Context, p *nui.Page, st *state) {
