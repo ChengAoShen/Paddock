@@ -509,7 +509,10 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	}
 	if g.canFull {
 		switch {
-		case a.Status == client.StatusRunning || a.Status == client.StatusStarting || a.Status == client.StatusWaiting:
+		case a.Status == client.StatusRunning || a.Status == client.StatusStarting || a.Status == client.StatusWaiting ||
+			a.Status == client.StatusIdle || a.Status == client.StatusQueued:
+			// an idle agent's process still runs: it stops; only a stopped
+			// one (or one that failed) resumes
 			if m.Item(nui.T("Stop")).Chosen() {
 				g.act("stop", id)
 			}
@@ -517,7 +520,7 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			if m.Item(nui.HandedOffText(a.HandedToName)).Chosen() {
 				g.p.Go("/session/" + a.HandedTo)
 			}
-		case a.Status != client.StatusDone:
+		case a.Status == client.StatusStopped || a.Status == client.StatusError:
 			if m.Item(nui.T("Resume")).Chosen() {
 				g.act("resume", id)
 			}
