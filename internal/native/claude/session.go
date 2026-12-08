@@ -287,6 +287,9 @@ func (p *proc) exitError() error {
 	if t := strings.TrimSpace(p.stderr.String()); t != "" {
 		msg += "\n" + t
 	}
+	if acp.AccountRefusal(msg) {
+		return acp.AccountError(msg)
+	}
 	return &acp.RPCError{Code: acp.CodeInternal, Message: msg}
 }
 
@@ -770,9 +773,20 @@ func (s *session) result(l *line) {
 		e.usage = &acp.PromptUsage{InputTokens: u.Input, OutputTokens: u.Output, CachedReadTokens: u.CacheRead, CachedWriteTokens: u.CacheCreation,
 			TotalTokens: u.Input + u.Output + u.CacheRead + u.CacheCreation}
 	}
+	refusal := ""
+	for _, t := range append([]string{l.Result}, l.Errors...) {
+		if acp.AccountRefusal(t) {
+			refusal = t
+		}
+	}
 	switch {
 	case cancelled:
 		e.stop = acp.StopCancelled
+	case refusal != "":
+		// Claude Code would not send the turn: the conversation began on
+		// another sign-in. Told as its own kind, so the prompt is kept and
+		// the ways out offered, whether or not the result says is_error.
+		e.err = acp.AccountError(refusal)
 	case l.Subtype == "error_max_turns":
 		e.stop = acp.StopMaxTurnRequests
 	case l.IsError || (l.Subtype != "" && l.Subtype != "success"):

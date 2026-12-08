@@ -31,6 +31,8 @@ const fakeEnv = "PADDOCK_FAKE_CLAUDE"
 //	       in a turn of its own (as Claude Code does)
 //	halt   as late, but the first turn ends by an interrupt
 //	max    end with stop_reason max_tokens
+//	other  refuse: the conversation began on another sign-in (an error
+//	       result); other2 the same as a message and a plain result
 //	crash  write to stderr and exit 3
 type fake struct {
 	wmu       sync.Mutex
@@ -363,6 +365,17 @@ func (f *fake) turn(u map[string]any) {
 	case "max":
 		f.say("m1", "truncated")
 		f.result("success", "max_tokens")
+	case "other", "other2":
+		// The conversation began on another sign-in: Claude Code sends
+		// nothing. How its print mode tells it is not documented (a real
+		// account is needed to see it), so both shapes it might take: an
+		// error result, or its words as a message and a plain result.
+		msg := "Nothing was sent: this session can't continue on your current sign-in. To continue it here, sign in again with the account or API key it began with."
+		if word == "other2" {
+			f.say("m1", msg)
+		}
+		f.out(map[string]any{"type": "result", "subtype": "success", "is_error": word == "other", "result": msg,
+			"session_id": f.sid, "num_turns": 0, "usage": map[string]any{"input_tokens": 0, "output_tokens": 0}})
 	case "crash":
 		fmt.Fprintln(os.Stderr, "fatal: boom")
 		os.Exit(3)

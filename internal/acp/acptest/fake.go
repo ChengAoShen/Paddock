@@ -318,6 +318,11 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		return acp.PromptResponse{StopReason: acp.StopEndTurn, Usage: &acp.PromptUsage{TotalTokens: 30, InputTokens: 20, OutputTokens: 10}}, nil
 	}
 	switch word {
+	case "other":
+		// Claude Code's adapter, refused for the sign-in: its error carries
+		// Claude Code's words (the conversation began on another account).
+		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: "Internal error",
+			Data: json.RawMessage(`"This session belongs to another account, so nothing was sent. Send a message to choose which account to use."`)}
 	case "work":
 		a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": acp.TextBlock("thinking...")})
 		a.say(sid, "Hello ")

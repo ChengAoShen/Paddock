@@ -582,6 +582,14 @@ func TestImagesAndStopReasons(t *testing.T) {
 	if stop, err := c.prompt(s.SessionID, acp.TextBlock("max")); err != nil || stop != acp.StopMaxTokens {
 		t.Fatalf("max = %q, %v", stop, err)
 	}
+	// A conversation begun on another sign-in: the turn fails with an
+	// error of its own kind, whichever way Claude Code tells it.
+	for _, word := range []string{"other", "other2"} {
+		_, err := c.prompt(s.SessionID, acp.TextBlock(word))
+		if err == nil || acp.ErrorKind(err) != acp.ErrorKindAccount || !strings.Contains(err.Error(), "current sign-in") {
+			t.Fatalf("%s: %v (kind %q)", word, err, acp.ErrorKind(err))
+		}
+	}
 }
 
 func TestLoadResumes(t *testing.T) {
