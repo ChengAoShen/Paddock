@@ -195,7 +195,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					})
 				})
 			}
-		}).Fill().Padding(pad, pad, 8, pad).Gap(16).Justify(ui.End).Selectable().Label(nui.T("Conversation"))
+		}).Fill().Padding(pad, pad, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
 		list.Children(func() {
 			if len(rows) == 0 {
 				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
@@ -1249,4 +1249,15 @@ func relPath(dir string, locs []string) string {
 		}
 	}
 	return p
+}
+
+// TopAlign sets a short conversation at the top of the page instead of its
+// bottom: for the store screenshots only.
+var TopAlign bool
+
+func listJustify() ui.Align {
+	if TopAlign {
+		return ui.Start
+	}
+	return ui.End
 }
