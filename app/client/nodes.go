@@ -57,8 +57,10 @@ type NodeInvite struct {
 // NodeOps are sources that manage the Hub's nodes.
 type NodeOps interface {
 	// AddNode adds an SSH host; an unknown host key returns
-	// *UnknownHostError, to be confirmed with trust set to its fingerprint.
-	AddNode(ctx context.Context, host, name, trust string) error
+	// *UnknownHostError, to be confirmed with trust set to its fingerprint;
+	// a host that refuses every key returns *PasswordError, to be added
+	// again with its password (used once to install the Hub's key).
+	AddNode(ctx context.Context, host, name, trust, password string) error
 	InviteNode(ctx context.Context, name string) (*NodeInvite, error)
 	RemoveNode(ctx context.Context, name string) error
 	ReconnectNode(ctx context.Context, name string) error
@@ -79,6 +81,16 @@ type UnknownHostError struct {
 }
 
 func (e *UnknownHostError) Error() string { return e.Message }
+
+// PasswordError is an SSH host that accepted none of the keys: ask for
+// its password. Refused: the password given was wrong.
+type PasswordError struct {
+	Host    string `json:"host"`
+	Refused bool   `json:"password_refused"`
+	Message string `json:"error"`
+}
+
+func (e *PasswordError) Error() string { return e.Message }
 
 // raw is a request whose status and body the caller reads itself.
 func (a *Agentd) raw(ctx context.Context, method, path string, body any) (int, []byte, error) {
@@ -106,10 +118,16 @@ func (a *Agentd) raw(ctx context.Context, method, path string, body any) (int, [
 	return res.StatusCode, b, err
 }
 
-func (l *Live) AddNode(ctx context.Context, host, name, trust string) error {
-	code, b, err := l.agentd.raw(ctx, http.MethodPost, "/v1/nodes", map[string]any{"kind": "ssh", "host": host, "name": name, "trust": trust})
+func (l *Live) AddNode(ctx context.Context, host, name, trust, password string) error {
+	code, b, err := l.agentd.raw(ctx, http.MethodPost, "/v1/nodes", map[string]any{"kind": "ssh", "host": host, "name": name, "trust": trust, "password": password})
 	if err != nil {
 		return err
+	}
+	if code == http.StatusUnauthorized {
+		var pe PasswordError
+		if json.Unmarshal(b, &pe) == nil && pe.Message != "" {
+			return &pe
+		}
 	}
 	if code == http.StatusConflict {
 		var uh UnknownHostError
@@ -185,7 +203,7 @@ func nodeDevices(ns []NodeStatus) []Device {
 	return out
 }
 
-func (m *Mock) AddNode(ctx context.Context, host, name, trust string) error {
+func (m *Mock) AddNode(ctx context.Context, host, name, trust, password string) error {
 	if name == "" {
 		name = host
 	}

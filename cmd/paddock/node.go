@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"golang.org/x/term"
 	"io"
 	"log/slog"
 	"net"
@@ -251,9 +252,25 @@ func runNode(cfg *config.Config, log *slog.Logger, args []string) {
 }
 
 func nodeAddSSH(c *hubClient, host, name, trust string, yes bool) {
+	password := ""
 	for {
 		var st nodes.Status
-		err := c.do("POST", "/v1/nodes", nodes.AddRequest{Kind: nodes.KindSSH, Host: host, Name: name, Trust: trust}, &st)
+		err := c.do("POST", "/v1/nodes", nodes.AddRequest{Kind: nodes.KindSSH, Host: host, Name: name, Trust: trust, Password: password}, &st)
+		if he, ok := err.(*hubError); ok && he.NeedsPassword {
+			if he.Refused {
+				fmt.Println("Wrong password.")
+			} else {
+				fmt.Printf("%s accepted none of your ssh keys. Its password is used once to install\nPaddock's own key there and is not saved.\n", host)
+			}
+			fmt.Printf("Password for %s: ", host)
+			b, rerr := term.ReadPassword(int(os.Stdin.Fd()))
+			fmt.Println()
+			if rerr != nil || len(b) == 0 {
+				fatal("not added")
+			}
+			password = string(b)
+			continue
+		}
 		if he, ok := err.(*hubError); ok && he.Fingerprint != "" && trust == "" {
 			fmt.Printf("The host key of %s is not in known_hosts.\nIts fingerprint is %s.\n", he.Host, he.Fingerprint)
 			if !yes {
@@ -327,6 +344,10 @@ type hubError struct {
 	Message     string `json:"error"`
 	Host        string `json:"host"`
 	Fingerprint string `json:"fingerprint"`
+	// NeedsPassword: the host refused every key; Refused: and the
+	// password given.
+	NeedsPassword bool `json:"needs_password"`
+	Refused       bool `json:"password_refused"`
 }
 
 func (e *hubError) Error() string { return e.Message }

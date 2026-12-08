@@ -128,7 +128,7 @@ func (n *node) runSSH(client *ssh.Client) {
 		if client == nil {
 			n.setState(StatusConnecting, n.status().Error)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			c, err := n.h.connectSSH(ctx, n, "")
+			c, err := n.h.connectSSH(ctx, n, "", "")
 			cancel()
 			if err != nil {
 				n.setState(StatusOffline, err.Error())

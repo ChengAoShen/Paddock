@@ -310,15 +310,15 @@ func TestKnownHosts(t *testing.T) {
 	defer srv.Close()
 	dir := sshSetup(t, "box", srv, priv)
 	ctx := context.Background()
-	_, err = dialSSH(ctx, dir, "box", "")
+	_, err = dialSSH(ctx, dir, "box", "", sshCreds{})
 	var uh *UnknownHostError
 	if !errors.As(err, &uh) || uh.Fingerprint != ssh.FingerprintSHA256(srv.HostKey.PublicKey()) {
 		t.Fatalf("want unknown host with the server's fingerprint, got %v", err)
 	}
-	if _, err := dialSSH(ctx, dir, "box", "SHA256:wrong"); !errors.As(err, &uh) {
+	if _, err := dialSSH(ctx, dir, "box", "SHA256:wrong", sshCreds{}); !errors.As(err, &uh) {
 		t.Fatalf("a wrong trust must not connect: %v", err)
 	}
-	c, err := dialSSH(ctx, dir, "box", uh.Fingerprint)
+	c, err := dialSSH(ctx, dir, "box", uh.Fingerprint, sshCreds{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestKnownHosts(t *testing.T) {
 		t.Fatalf("exec: %q %v", out, err)
 	}
 	// Now known: no trust needed.
-	c, err = dialSSH(ctx, dir, "box", "")
+	c, err = dialSSH(ctx, dir, "box", "", sshCreds{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestKnownHosts(t *testing.T) {
 	srv3, err := sshtest.Start(srv.Addr, client.PublicKey())
 	if err == nil {
 		defer srv3.Close()
-		if _, err := dialSSH(ctx, dir, "box", ""); err == nil || !strings.Contains(err.Error(), "changed") {
+		if _, err := dialSSH(ctx, dir, "box", "", sshCreds{}); err == nil || !strings.Contains(err.Error(), "changed") {
 			t.Fatalf("changed host key must be refused: %v", err)
 		}
 	}

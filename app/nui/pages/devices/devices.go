@@ -584,16 +584,20 @@ type addState struct {
 	host, name  string
 	trustHost   string
 	fingerprint string
-	inv         *client.NodeInvite
-	busy        bool
-	err         string
+	// password: the host refused every key; asked once to install the
+	// Hub's own key there, never stored.
+	needPassword, refused bool
+	password              string
+	inv                   *client.NodeInvite
+	busy                  bool
+	err                   string
 }
 
 func addNodeButtons(c *ui.Context, p *nui.Page, st *state) {
 	if nui.Btn(c, nui.T("Add SSH host"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 		st.add = addState{ssh: true}
 	}
-	if nui.Btn(c, nui.T("Invite code"), "link", nui.BtnDefault, nui.BtnSm).Clicked() {
+	if nui.Btn(c, nui.T("Add with invite code"), "link", nui.BtnDefault, nui.BtnSm).Clicked() {
 		makeInvite(p, st)
 	}
 }
@@ -657,7 +661,15 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 				p.App.Update(func() { a.busy = false })
 				return client.ErrUnsupported
 			}
-			err := ops.AddNode(ctx, host, name, fp)
+			err := ops.AddNode(ctx, host, name, fp, a.password)
+			var pe *client.PasswordError
+			if errors.As(err, &pe) {
+				p.App.Update(func() {
+					a.busy, a.err = false, ""
+					a.needPassword, a.refused, a.password = true, pe.Refused, ""
+				})
+				return nil
+			}
 			var uh *client.UnknownHostError
 			if errors.As(err, &uh) {
 				p.App.Update(func() {
@@ -683,25 +695,42 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 		open := true
 		nui.SheetDialog(c, &open, nui.T("Add an SSH host"), 460, func() {
 			ui.Column(c).Gap(12).Children(func() {
-				ui.Text(c, nui.T("The Hub connects with your SSH config and keys, copies agentd there and starts it. Agents on it reach the gateway through the same connection.")).
-					FontSize(nui.FSSm).TextColor(k.Text2)
-				if a.fingerprint == "" {
+				switch {
+				case a.fingerprint != "" && !a.needPassword:
+					ui.Text(c, nui.T("First time connecting to {0}. To be sure it is really that machine, compare this fingerprint with the one the host shows:", a.trustHost)).
+						FontSize(nui.FSSm).TextColor(k.Text)
+					ui.Text(c, a.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
+					nui.Faint(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
+				case a.needPassword:
+					ui.Text(c, nui.T("{0} did not accept any of your SSH keys. Enter its login password once: Paddock uses it only to install its own key there, and does not save it.", strings.TrimSpace(a.host))).
+						FontSize(nui.FSSm).TextColor(k.Text)
+					ui.Column(c).Gap(4).Children(func() {
+						nui.SectLabel(c, nui.T("Password"))
+						if nui.TextBox(c, &a.password, "").Password().AutoFocus().Submitted() && a.password != "" && !a.busy {
+							add(a.fingerprint)
+						}
+					})
+					if a.refused {
+						nui.ErrorText(c, nui.T("Wrong password, try again."))
+					}
+				default:
+					ui.Text(c, nui.T("Run agents on another computer you can reach over SSH, such as a server or a workstation. Paddock signs in, installs its small background service there and starts it; nothing else on that machine changes.")).
+						FontSize(nui.FSSm).TextColor(k.Text2)
 					ui.Column(c).Gap(4).Children(func() {
 						nui.SectLabel(c, nui.T("Host"))
-						if nui.TextBox(c, &a.host, nui.T("user@build-server or an ssh_config alias")).Font(nui.Mono).AutoFocus().Submitted() && strings.TrimSpace(a.host) != "" && !a.busy {
+						if nui.TextBox(c, &a.host, "user@192.168.1.20").Font(nui.Mono).AutoFocus().Submitted() && strings.TrimSpace(a.host) != "" && !a.busy {
 							add("")
 						}
+						nui.Faint(c, nui.T("What you would type after ssh: user@address, or a Host name from ~/.ssh/config. Keys and settings from ~/.ssh are used; if none works you will be asked for a password."))
 					})
 					ui.Column(c).Gap(4).Children(func() {
 						nui.SectLabel(c, nui.T("Name (optional)"))
 						nui.TextBox(c, &a.name, "build-server")
+						nui.Faint(c, nui.T("How the machine is shown in Paddock. Defaults to the host name."))
 					})
-				} else {
-					ui.Column(c).Gap(8).Children(func() {
-						ui.Text(c, nui.T("{0} is not a known host. Check its key fingerprint before trusting it:", a.trustHost)).FontSize(nui.FSSm).TextColor(k.Text)
-						ui.Text(c, a.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
-						nui.Faint(c, nui.T("On the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
-					})
+				}
+				if a.busy {
+					nui.Faint(c, nui.T("Connecting and installing… this can take a minute the first time."))
 				}
 				if a.err != "" {
 					nui.ErrorText(c, a.err)
@@ -711,11 +740,17 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
 				open = false
 			}
-			if a.fingerprint != "" {
+			switch {
+			case a.needPassword:
+				ok := a.password != "" && !a.busy
+				if nui.Btn(c, nui.T("Continue"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
+					add(a.fingerprint)
+				}
+			case a.fingerprint != "":
 				if nui.Btn(c, nui.T("Trust and add"), "", nui.BtnPrimary, nui.BtnMd).Disabled(a.busy).Clicked() && !a.busy {
 					add(a.fingerprint)
 				}
-			} else {
+			default:
 				ok := strings.TrimSpace(a.host) != "" && !a.busy
 				if nui.Btn(c, nui.T("Add"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 					add("")
@@ -730,13 +765,13 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 		open := true
 		nui.SheetDialog(c, &open, nui.T("Invite a machine"), 460, func() {
 			ui.Column(c).Gap(12).Children(func() {
-				ui.Text(c, nui.T("For a machine the Hub cannot reach (behind NAT): run this on it. The code works once.")).FontSize(nui.FSSm).TextColor(k.Text2)
+				ui.Text(c, nui.T("For a computer this one cannot reach directly, such as a home PC behind a router or a laptop that changes networks. Install Paddock on it and run the command below there: it then connects to this computer by itself.")).FontSize(nui.FSSm).TextColor(k.Text2)
 				if a.busy {
 					nui.Loading(c)
 				}
 				if inv := a.inv; inv != nil {
 					ui.Text(c, joinCommand(inv)).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(10).Radius(6).Background(k.Well).Selectable()
-					line := nui.T("Expires {0}", inv.Expires.Local().Format("15:04"))
+					line := nui.T("Works once, expires {0}", inv.Expires.Local().Format("15:04"))
 					if inv.Fingerprint != "" {
 						fp := inv.Fingerprint
 						if len(fp) > 24 {

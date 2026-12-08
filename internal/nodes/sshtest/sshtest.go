@@ -26,6 +26,11 @@ type Server struct {
 	HostKey ssh.Signer
 	// Env is added to the environment of commands (e.g. HOME).
 	Env []string
+	// Password, if set, is accepted for any user.
+	Password string
+	// AuthorizedKeys, if set, is an authorized_keys file whose keys are
+	// accepted too (read at each login, as sshd does).
+	AuthorizedKeys string
 
 	ln       net.Listener
 	cfg      *ssh.ServerConfig
@@ -53,8 +58,27 @@ func Start(addr string, authorized ...ssh.PublicKey) (*Server, error) {
 				return &ssh.Permissions{}, nil
 			}
 		}
+		if s.AuthorizedKeys != "" {
+			b, _ := os.ReadFile(s.AuthorizedKeys)
+			for len(b) > 0 {
+				k, _, _, rest, err := ssh.ParseAuthorizedKey(b)
+				if err != nil {
+					break
+				}
+				if string(k.Marshal()) == string(key.Marshal()) {
+					return &ssh.Permissions{}, nil
+				}
+				b = rest
+			}
+		}
 		return nil, errors.New("unknown key")
 	}}
+	s.cfg.PasswordCallback = func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
+		if s.Password != "" && string(pw) == s.Password {
+			return &ssh.Permissions{}, nil
+		}
+		return nil, errors.New("wrong password")
+	}
 	s.cfg.AddHostKey(host)
 	if err := s.listen(addr); err != nil {
 		return nil, err

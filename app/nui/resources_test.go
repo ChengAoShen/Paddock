@@ -91,11 +91,11 @@ func (s *resSource) SetFailover(ctx context.Context, mode string) error { return
 
 func (s *resSource) SetTiers(ctx context.Context, group string, t *client.Tiers) error { return nil }
 
-func (s *resSource) AddNode(ctx context.Context, host, name, trust string) error {
+func (s *resSource) AddNode(ctx context.Context, host, name, trust, password string) error {
 	if trust == "" {
 		return &client.UnknownHostError{Host: host, Fingerprint: "SHA256:q3Vx1d9mFv2c8cPpJ0eYb7nK4QwZ5tRr8sLm2uHa6Xo", Message: "unknown host"}
 	}
-	return s.Mock.AddNode(ctx, host, name, trust)
+	return s.Mock.AddNode(ctx, host, name, trust, password)
 }
 
 // resBackend is the SourceBackend with the shell's pairing: a QR code to

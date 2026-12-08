@@ -15,6 +15,9 @@ type AddRequest struct {
 	Host  string `json:"host"`
 	Name  string `json:"name,omitempty"`
 	Trust string `json:"trust,omitempty"` // host key fingerprint the user accepted
+	// Password, for a host that refused every key: used once to install
+	// the Hub's key there, never stored.
+	Password string `json:"password,omitempty"`
 }
 
 // routes are the Hub's node endpoints:
@@ -40,7 +43,14 @@ func (h *Hub) routes(mux *http.ServeMux) {
 			writeJSON(w, nil, errors.New(`kind must be "ssh"; dial-in nodes join with a code from POST /v1/nodes/invite`))
 			return
 		}
-		st, err := h.AddSSH(r.Context(), req.Host, req.Name, req.Trust)
+		st, err := h.AddSSHPassword(r.Context(), req.Host, req.Name, req.Trust, req.Password)
+		var ae *AuthError
+		if errors.As(err, &ae) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": ae.Error(), "host": ae.Host, "needs_password": true, "password_refused": ae.Tried})
+			return
+		}
 		var uh *UnknownHostError
 		if errors.As(err, &uh) {
 			w.Header().Set("Content-Type", "application/json")

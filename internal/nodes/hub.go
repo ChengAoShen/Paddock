@@ -60,11 +60,13 @@ type HubOptions struct {
 // Hub connects this agentd to its nodes and serves their sessions as its
 // own (it is the Manager's agentd.NodeRouter).
 type Hub struct {
-	m    *agentd.Manager
-	opts HubOptions
-	log  *slog.Logger
-	reg  *registry
-	api  http.Handler
+	keyMu sync.Mutex
+	key   ssh.Signer // sshKey's
+	m     *agentd.Manager
+	opts  HubOptions
+	log   *slog.Logger
+	reg   *registry
+	api   http.Handler
 
 	mu      sync.Mutex
 	nodes   map[string]*node
@@ -187,6 +189,13 @@ func (h *Hub) loadMirror() {
 // trust is a host key fingerprint the user accepted (see
 // UnknownHostError).
 func (h *Hub) AddSSH(ctx context.Context, host, name, trust string) (Status, error) {
+	return h.AddSSHPassword(ctx, host, name, trust, "")
+}
+
+// AddSSHPassword is AddSSH for a host that takes a password: the password
+// is used once to install the Hub's own key there (see AuthError), then
+// forgotten; every later connection uses the key.
+func (h *Hub) AddSSHPassword(ctx context.Context, host, name, trust, password string) (Status, error) {
 	if host == "" {
 		return Status{}, errors.New("give the ssh host")
 	}
@@ -203,7 +212,7 @@ func (h *Hub) AddSSH(ctx context.Context, host, name, trust string) (Status, err
 	}
 	rec := Record{Name: name, Kind: KindSSH, Host: host, Added: time.Now().UTC()}
 	n := newNode(h, rec)
-	client, err := h.connectSSH(ctx, n, trust)
+	client, err := h.connectSSH(ctx, n, trust, password)
 	if err != nil {
 		return Status{}, err
 	}
@@ -319,10 +328,20 @@ func (h *Hub) Logs(ctx context.Context, name string, lines int) (string, error) 
 
 // connectSSH connects to an SSH node and makes sure the right agentd
 // runs there.
-func (h *Hub) connectSSH(ctx context.Context, n *node, trust string) (*ssh.Client, error) {
-	client, err := dialSSH(ctx, h.opts.SSHDir, n.rec.Host, trust)
+func (h *Hub) connectSSH(ctx context.Context, n *node, trust, password string) (*ssh.Client, error) {
+	key, kerr := h.sshKey()
+	if kerr != nil {
+		h.log.Warn("hub ssh key", "err", kerr)
+	}
+	client, err := dialSSH(ctx, h.opts.SSHDir, n.rec.Host, trust, sshCreds{Key: key, Password: password})
 	if err != nil {
 		return nil, err
+	}
+	if password != "" && key != nil {
+		if err := installKey(client, key.PublicKey()); err != nil {
+			client.Close()
+			return nil, fmt.Errorf("install Paddock's key on %s: %w", n.rec.Host, err)
+		}
 	}
 	if err := h.deploy(ctx, client, n); err != nil {
 		client.Close()

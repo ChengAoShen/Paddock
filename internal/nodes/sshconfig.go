@@ -242,21 +242,49 @@ func (e *UnknownHostError) Error() string {
 // dialSSH connects to target the way `ssh target` would: ~/.ssh/config,
 // the ssh agent and key files, known_hosts. trust is a key fingerprint
 // the user accepted for a host not in known_hosts yet; it is added there.
-func dialSSH(ctx context.Context, sshDir, target, trust string) (*ssh.Client, error) {
-	return dialSSHDepth(ctx, sshDir, target, trust, 0)
+func dialSSH(ctx context.Context, sshDir, target, trust string, cr sshCreds) (*ssh.Client, error) {
+	c, err := dialSSHDepth(ctx, sshDir, target, trust, cr, 0)
+	if err != nil && strings.Contains(err.Error(), "unable to authenticate") {
+		return nil, &AuthError{Host: target, Tried: cr.Password != "", err: err}
+	}
+	return c, err
 }
 
-func dialSSHDepth(ctx context.Context, sshDir, target, trust string, depth int) (*ssh.Client, error) {
+// sshCreds are what Paddock adds to the user's own ssh setup: the Hub's
+// key, and a password while a node is being added (never stored).
+type sshCreds struct {
+	Key      ssh.Signer
+	Password string
+}
+
+// AuthError is a host that refused every key: it needs a password once,
+// to install the Hub's key (Tried: the password given was refused too).
+type AuthError struct {
+	Host  string
+	Tried bool
+	err   error
+}
+
+func (e *AuthError) Error() string {
+	if e.Tried {
+		return fmt.Sprintf("%s refused the password", e.Host)
+	}
+	return fmt.Sprintf("%s did not accept any ssh key; enter its password once to install Paddock's key", e.Host)
+}
+
+func (e *AuthError) Unwrap() error { return e.err }
+
+func dialSSHDepth(ctx context.Context, sshDir, target, trust string, cr sshCreds, depth int) (*ssh.Client, error) {
 	t := resolveSSH(sshDir, target)
 	cfg := &ssh.ClientConfig{
 		User:            t.User,
-		Auth:            authMethods(t),
+		Auth:            authMethods(t, cr),
 		HostKeyCallback: hostKeyCallback(t, trust),
 		Timeout:         20 * time.Second,
 	}
 	if t.ProxyJump != "" && !strings.EqualFold(t.ProxyJump, "none") && depth < 4 {
 		hop := strings.TrimSpace(strings.Split(t.ProxyJump, ",")[0])
-		jump, err := dialSSHDepth(ctx, sshDir, hop, "", depth+1)
+		jump, err := dialSSHDepth(ctx, sshDir, hop, "", sshCreds{Key: cr.Key}, depth+1)
 		if err != nil {
 			return nil, fmt.Errorf("proxy jump %s: %w", hop, err)
 		}
@@ -291,7 +319,7 @@ func dialSSHDepth(ctx context.Context, sshDir, target, trust string, depth int) 
 	return ssh.NewClient(c, chans, reqs), nil
 }
 
-func authMethods(t sshTarget) []ssh.AuthMethod {
+func authMethods(t sshTarget, cr sshCreds) []ssh.AuthMethod {
 	var signers []ssh.Signer
 	var agentSigners func() ([]ssh.Signer, error)
 	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
@@ -309,15 +337,31 @@ func authMethods(t sshTarget) []ssh.AuthMethod {
 		}
 		// Keys with a passphrase are used through the ssh agent.
 	}
-	return []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+	methods := []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		out := append([]ssh.Signer(nil), signers...)
 		if agentSigners != nil {
 			if more, err := agentSigners(); err == nil {
 				out = append(out, more...)
 			}
 		}
+		if cr.Key != nil {
+			out = append(out, cr.Key)
+		}
 		return out, nil
 	})}
+	if pw := cr.Password; pw != "" {
+		methods = append(methods, ssh.Password(pw),
+			ssh.KeyboardInteractive(func(_, _ string, qs []string, echos []bool) ([]string, error) {
+				ans := make([]string, len(qs))
+				for i := range qs {
+					if !echos[i] { // the password prompt; leave others empty
+						ans[i] = pw
+					}
+				}
+				return ans, nil
+			}))
+	}
+	return methods
 }
 
 func hostKeyCallback(t sshTarget, trust string) ssh.HostKeyCallback {
