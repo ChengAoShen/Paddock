@@ -10,7 +10,8 @@
   ],
   "updates": {
     "publicKey": "yGYtU+C42DHd/efb2hWdKS8iyXiE+XzP8L+TkiovEuM=",
-    "github": "ChengAoShen/Paddock"
+    "github": "ChengAoShen/Paddock",
+    "deltas": 1
   },
   "macos": {
     "minimumSystemVersion": "13.0",
