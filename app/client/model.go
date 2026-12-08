@@ -504,6 +504,27 @@ type Item struct {
 	Deliverable string       `json:"deliverable,omitempty"` // its id
 	Approval    string       `json:"approval,omitempty"`    // its id, while pending
 	Duration    float64      `json:"duration,omitempty"`    // seconds, of thoughts and tool calls
+	// Note makes a notice a quiet line the page words itself; Text says
+	// the same in English, for what reads the items as text.
+	Note *Note `json:"note,omitempty"`
+}
+
+// Note is something that happened around the conversation, told in a
+// quiet line of it: the context was compacted, the agent retries a
+// request or nears a limit (a notice), its mode, model or title changed.
+type Note struct {
+	Kind string `json:"kind"` // compaction | notice | mode | model | title
+	// Severity is a notice's: info, warning or error.
+	Severity string `json:"severity,omitempty"`
+	// Title is a notice's title; else the mode, model or title changed to.
+	Title string `json:"title,omitempty"`
+	// Detail is a notice's description, a compaction's summary.
+	Detail string `json:"detail,omitempty"`
+	// A compaction: Running until it is done, the context's tokens before
+	// and after when the agent tells them.
+	Running bool  `json:"running,omitempty"`
+	Before  int64 `json:"before,omitempty"`
+	After   int64 `json:"after,omitempty"`
 }
 
 // Attachment is an image or file sent with a message.

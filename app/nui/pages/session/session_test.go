@@ -247,6 +247,32 @@ func TestRunningToolShowsOutput(t *testing.T) {
 	}
 }
 
+// What happened around the conversation reads as quiet lines of it.
+func TestNoteLines(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	for _, s := range []string{"Context compacted · 452k → 38k tokens", "Retrying the request · attempt 2 of 10 · in 4s · overloaded"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	for n, want := range map[*client.Note]string{
+		{Kind: "compaction", Running: true}:                     "Compacting context…",
+		{Kind: "compaction", Before: 1200}:                      "Context compacted · from 1.2k tokens",
+		{Kind: "mode", Title: "edit"}:                           "Mode: Auto-allow edits",
+		{Kind: "mode", Title: "full-access"}:                    "Mode: full-access",
+		{Kind: "model", Title: "Opus"}:                          "Model: Opus",
+		{Kind: "title", Title: "Passkeys"}:                      "Title: Passkeys",
+		{Kind: "notice", Title: "Rate limit reached"}:           "Rate limit reached",
+		{Kind: "notice", Title: "Heads up", Detail: "disk low"}: "Heads up · disk low",
+	} {
+		if got := noteText(n); got != want {
+			t.Errorf("noteText(%+v) = %q, want %q", *n, got, want)
+		}
+	}
+}
+
 func TestPhoneLayout(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", true)
 	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)

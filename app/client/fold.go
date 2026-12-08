@@ -30,6 +30,12 @@ type conversation struct {
 	queue    []QueuedPrompt // messages waiting for their turn
 	busy     bool
 	status   string
+	// model, agentMode and title are the session's as last told, for a
+	// line when one changes; modeAt is the line of the last mode change.
+	model     string
+	agentMode string
+	title     string
+	modeAt    string
 	// thoughtStart is when the open thought began.
 	thoughtStart time.Time
 	// nextID numbers items; dropped counts those the window let go
@@ -198,10 +204,38 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 	case "ready":
 		var r struct {
 			Models []ModelOption `json:"models"`
+			Model  string        `json:"model"`
+			Mode   string        `json:"mode"`
 		}
 		_ = json.Unmarshal(e.Data, &r)
 		c.models = r.Models
 		c.queue = nil // a restarted agent starts with none
+		c.model, c.agentMode = r.Model, r.Mode
+	case "mode":
+		var m struct {
+			PermissionMode string `json:"permission_mode"`
+			AgentMode      string `json:"agent_mode"`
+			Previous       string `json:"previous"`
+			Cause          string `json:"cause"`
+		}
+		_ = json.Unmarshal(e.Data, &m)
+		mode := firstNonEmpty(m.PermissionMode, m.AgentMode)
+		if m.AgentMode != "" {
+			c.agentMode = m.AgentMode
+		}
+		if mode == "" || m.Cause == "start" {
+			break
+		}
+		// The agent's own word for the change (current_mode_update) came
+		// just before: one line, in Paddock's.
+		if it := c.last("notice"); it != nil && it.Note != nil && it.Note.Kind == "mode" && it.ID == c.modeAt {
+			it.Note.Title, it.Text = mode, "Mode: "+mode
+			break
+		}
+		if mode != m.Previous {
+			c.note(e.Time, "Mode: "+mode, Note{Kind: "mode", Title: mode})
+			c.modeAt = c.items[len(c.items)-1].ID
+		}
 	case "terminal_output":
 		var o struct {
 			Terminal string `json:"terminal"`
@@ -249,6 +283,99 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 	}
 	_ = json.Unmarshal(raw, &head)
 	switch head.Kind {
+	case "compaction_update", "compaction_summary_chunk":
+		c.compaction(t, head.Kind, raw, head.Content.Text)
+	case "notice":
+		var n struct {
+			Severity    string `json:"severity"`
+			Title       string `json:"title"`
+			Description string `json:"description"`
+		}
+		_ = json.Unmarshal(raw, &n)
+		if n.Title == "" {
+			n.Title, n.Description = n.Description, ""
+		}
+		if n.Title == "" {
+			break
+		}
+		text := n.Title
+		if n.Description != "" {
+			text += " · " + n.Description
+		}
+		// A notice told again (the next retry) takes the place of the last.
+		if it := c.last("notice"); it != nil && it.Note != nil && it.Note.Kind == "notice" && it.Note.Title == n.Title {
+			it.Time, it.Text, it.Note.Severity, it.Note.Detail = t, text, n.Severity, n.Description
+			break
+		}
+		c.note(t, text, Note{Kind: "notice", Severity: n.Severity, Title: n.Title, Detail: n.Description})
+	case "current_mode_update":
+		var m struct {
+			ModeID string `json:"currentModeId"`
+		}
+		_ = json.Unmarshal(raw, &m)
+		if m.ModeID == "" || m.ModeID == c.agentMode {
+			break
+		}
+		known := c.agentMode != ""
+		c.agentMode = m.ModeID
+		if known {
+			c.note(t, "Mode: "+m.ModeID, Note{Kind: "mode", Title: m.ModeID})
+			c.modeAt = c.items[len(c.items)-1].ID
+		}
+	case "config_option_update":
+		var o struct {
+			Options []struct {
+				ID           string          `json:"id"`
+				Category     string          `json:"category"`
+				CurrentValue json.RawMessage `json:"currentValue"`
+				Options      []struct {
+					Value   string        `json:"value"`
+					Name    string        `json:"name"`
+					Options []ModelOption `json:"options"`
+				} `json:"options"`
+			} `json:"configOptions"`
+		}
+		_ = json.Unmarshal(raw, &o)
+		for _, opt := range o.Options {
+			if opt.Category != "model" && (opt.Category != "" || opt.ID != "model") {
+				continue
+			}
+			// The models offered now, groups flattened.
+			var models []ModelOption
+			for _, v := range opt.Options {
+				if len(v.Options) > 0 {
+					models = append(models, v.Options...)
+				} else {
+					models = append(models, ModelOption{Value: v.Value, Name: v.Name})
+				}
+			}
+			c.models = models
+			var cur string
+			_ = json.Unmarshal(opt.CurrentValue, &cur)
+			if cur == "" || cur == c.model {
+				break
+			}
+			known := c.model != ""
+			c.model = cur
+			if known {
+				name := cur
+				for _, m := range models {
+					if m.Value == cur && m.Name != "" {
+						name = m.Name
+					}
+				}
+				c.note(t, "Model: "+name, Note{Kind: "model", Title: name})
+			}
+			break
+		}
+	case "session_info_update":
+		if head.Title != "" && head.Title != c.title {
+			known := c.title != ""
+			c.title = head.Title
+			if known {
+				c.note(t, "Title: "+head.Title, Note{Kind: "title", Title: head.Title})
+			}
+		}
 	case "agent_message_chunk":
 		if it := c.last("agent"); it != nil {
 			it.Text = capText(it.Text + head.Content.Text)
@@ -303,6 +430,55 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 		c.commands = head.Commands
 	case "subagent_update":
 		c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{SessionID: head.Session, Name: head.Title, Status: StatusRunning}})
+	}
+}
+
+// note adds a quiet line (model.go Note).
+func (c *conversation) note(t time.Time, text string, n Note) {
+	c.add(Item{Kind: "notice", Time: t, Text: text, Note: &n})
+}
+
+// compaction folds the agent's compacting of its context into one line:
+// "Compacting…" while it runs, then that it was compacted, with the
+// tokens before and after when the agent tells them, and its summary.
+func (c *conversation) compaction(t time.Time, kind string, raw json.RawMessage, chunk string) {
+	var u struct {
+		Status       string `json:"status"`
+		TokensBefore int64  `json:"tokensBefore"`
+		TokensAfter  int64  `json:"tokensAfter"`
+		PreTokens    int64  `json:"preTokens"`
+		PostTokens   int64  `json:"postTokens"`
+		Summary      string `json:"summary"`
+	}
+	_ = json.Unmarshal(raw, &u)
+	starts := false
+	switch u.Status {
+	case "started", "in_progress", "pending", "compacting":
+		starts = kind == "compaction_update"
+	}
+	it := c.last("notice")
+	if it == nil || it.Note == nil || it.Note.Kind != "compaction" || (starts && !it.Note.Running) {
+		c.note(t, "", Note{Kind: "compaction", Running: starts})
+		it = &c.items[len(c.items)-1]
+	}
+	n := it.Note
+	if kind == "compaction_summary_chunk" {
+		n.Detail = capText(n.Detail + chunk)
+	} else {
+		if v := max(u.TokensBefore, u.PreTokens); v > 0 {
+			n.Before = v
+		}
+		if v := max(u.TokensAfter, u.PostTokens); v > 0 {
+			n.After = v
+		}
+		if u.Summary != "" {
+			n.Detail = capText(u.Summary)
+		}
+		n.Running = starts
+	}
+	it.Text = "Context compacted"
+	if n.Running {
+		it.Text = "Compacting context…"
 	}
 }
 

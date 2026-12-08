@@ -462,8 +462,74 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		ui.Text(c, it.Text).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).
 			Border(1, k.Red.Alpha(.4))
 	default:
+		if it.Note != nil {
+			noteLine(c, it)
+			return
+		}
 		notice(c, k.OrangeFG, k.OrangeBG, "", it.Text)
 	}
+}
+
+var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "title": "rename"}
+
+// noteText words a note (client.Note): what happened around the
+// conversation, in the page's language. A notice is in the agent's words.
+func noteText(n *client.Note) string {
+	switch n.Kind {
+	case "compaction":
+		if n.Running {
+			return nui.T("Compacting context…")
+		}
+		s := nui.T("Context compacted")
+		switch {
+		case n.Before > 0 && n.After > 0:
+			s += " · " + nui.T("{0} → {1} tokens", nui.TokensText(n.Before), nui.TokensText(n.After))
+		case n.Before > 0:
+			s += " · " + nui.T("from {0} tokens", nui.TokensText(n.Before))
+		}
+		return s
+	case "mode":
+		name := n.Title
+		for _, m := range modes {
+			if m[0] == name || m[0] == name+"s" { // agentd's "edit" is the page's "edits"
+				name = nui.T(m[1])
+			}
+		}
+		return nui.T("Mode: {0}", name)
+	case "model":
+		return nui.T("Model: {0}", n.Title)
+	case "title":
+		return nui.T("Title: {0}", n.Title)
+	}
+	s := nui.T(n.Title)
+	if n.Detail != "" {
+		s += " · " + n.Detail
+	}
+	return s
+}
+
+// noteLine is a note: a quiet line, centered, that is not a pill. Only a
+// warning or an error takes a color; a compaction's summary is its tooltip.
+func noteLine(c *ui.Context, it *client.Item) {
+	k := nui.Tok(c)
+	n := it.Note
+	col := k.Text3
+	switch n.Severity {
+	case "warning":
+		col = k.OrangeFG
+	case "error":
+		col = k.RedFG
+	}
+	ui.Row(c).Justify(ui.Center).Children(func() {
+		row := ui.Row(c).Gap(5).Padding(2, 10).Shrink(1).MinWidth(0)
+		if n.Kind == "compaction" && n.Detail != "" {
+			row.Tooltip(n.Detail)
+		}
+		row.Children(func() {
+			nui.Icon(c, iconOr(noteIcon, n.Kind, "bell"), 12).TextColor(col)
+			ui.Text(c, noteText(n)).FontSize(nui.FSXs).TextColor(col).Shrink(1)
+		})
+	})
 }
 
 // notice is a short line in a pill, centered (.notice-item).

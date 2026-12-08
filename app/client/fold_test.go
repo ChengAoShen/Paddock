@@ -63,3 +63,93 @@ func TestFoldTerminalOutput(t *testing.T) {
 		t.Fatalf("output that came first %q", got)
 	}
 }
+
+func notes(c *conversation) []string {
+	var out []string
+	for _, it := range c.items {
+		if it.Kind == "notice" && it.Note != nil {
+			out = append(out, it.Note.Kind+": "+it.Text)
+		}
+	}
+	return out
+}
+
+func wantNotes(t *testing.T, c *conversation, want ...string) {
+	t.Helper()
+	got := notes(c)
+	if len(got) != len(want) {
+		t.Fatalf("notes %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("notes %q, want %q", got, want)
+		}
+	}
+}
+
+// A compaction is one line: running, then done with its tokens and summary.
+func TestFoldCompaction(t *testing.T) {
+	f := newFolder()
+	f.update(map[string]any{"sessionUpdate": "compaction_update", "status": "started"})
+	wantNotes(t, f.c, "compaction: Compacting context…")
+	f.update(map[string]any{"sessionUpdate": "compaction_summary_chunk", "content": map[string]any{"type": "text", "text": "The user asked "}})
+	f.update(map[string]any{"sessionUpdate": "compaction_summary_chunk", "content": map[string]any{"type": "text", "text": "for passkeys."}})
+	f.update(map[string]any{"sessionUpdate": "compaction_update", "status": "completed", "tokensBefore": 150000, "tokensAfter": 9000})
+	wantNotes(t, f.c, "compaction: Context compacted")
+	n := f.c.items[0].Note
+	if n.Running || n.Before != 150000 || n.After != 9000 || n.Detail != "The user asked for passkeys." {
+		t.Fatalf("note %+v", n)
+	}
+	// One told only when it is over.
+	f.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "On it."}})
+	f.update(map[string]any{"sessionUpdate": "compaction_update", "preTokens": 80000})
+	wantNotes(t, f.c, "compaction: Context compacted", "compaction: Context compacted")
+	if n := f.c.items[2].Note; n.Running || n.Before != 80000 {
+		t.Fatalf("second note %+v", n)
+	}
+}
+
+// The agent's notices are lines; one told again (a retry's next attempt)
+// takes the place of the last.
+func TestFoldNotices(t *testing.T) {
+	f := newFolder()
+	f.update(map[string]any{"sessionUpdate": "notice", "severity": "warning", "title": "Retrying the request", "description": "attempt 1 of 10"})
+	f.update(map[string]any{"sessionUpdate": "notice", "severity": "warning", "title": "Retrying the request", "description": "attempt 2 of 10"})
+	f.update(map[string]any{"sessionUpdate": "notice", "severity": "error", "title": "Rate limit reached"})
+	wantNotes(t, f.c, "notice: Retrying the request · attempt 2 of 10", "notice: Rate limit reached")
+	if n := f.c.items[0].Note; n.Severity != "warning" || n.Title != "Retrying the request" || n.Detail != "attempt 2 of 10" {
+		t.Fatalf("note %+v", n)
+	}
+	// agentd's own notices stay as they were.
+	f.event("notice", map[string]string{"message": "checkpoint failed"})
+	if it := f.c.items[2]; it.Kind != "notice" || it.Note != nil || it.Text != "checkpoint failed" {
+		t.Fatalf("agentd notice %+v", it)
+	}
+}
+
+// Mode, model and title changes are lines; what only repeats the known
+// state is not, and the agent's word for a mode change and Paddock's are
+// one line.
+func TestFoldModeModelTitle(t *testing.T) {
+	f := newFolder()
+	model := func(cur string) map[string]any {
+		return map[string]any{"sessionUpdate": "config_option_update", "configOptions": []any{map[string]any{
+			"id": "model", "category": "model", "type": "select", "currentValue": cur,
+			"options": []any{map[string]any{"value": "default", "name": "Default"}, map[string]any{"value": "opus", "name": "Opus"}, map[string]any{"value": "haiku", "name": "Haiku"}}}}}
+	}
+	f.event("ready", map[string]any{"model": "default", "mode": "default", "models": []any{map[string]any{"value": "default", "name": "Default"}}})
+	f.update(map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": "default"})
+	f.update(model("default"))
+	f.update(map[string]any{"sessionUpdate": "session_info_update", "title": "Passkeys"})
+	wantNotes(t, f.c)
+	if len(f.c.models) != 3 || f.c.models[1].Name != "Opus" {
+		t.Fatalf("models not refreshed: %+v", f.c.models)
+	}
+	f.update(model("opus"))
+	f.update(map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": "acceptEdits"})
+	f.event("mode", map[string]any{"permission_mode": "edit", "agent_mode": "acceptEdits", "previous": "ask", "cause": "agent"})
+	f.update(map[string]any{"sessionUpdate": "session_info_update", "title": "Passkey sign-in"})
+	f.event("mode", map[string]any{"permission_mode": "plan", "agent_mode": "plan", "previous": "edit", "cause": "set"})
+	f.update(map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": "plan"})
+	wantNotes(t, f.c, "model: Model: Opus", "mode: Mode: edit", "title: Title: Passkey sign-in", "mode: Mode: plan")
+}

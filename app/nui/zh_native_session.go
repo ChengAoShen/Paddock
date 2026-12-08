@@ -30,6 +30,17 @@ var zhNativeSession = map[string]string{
 	"No matches":                  "没有匹配",
 	"Previous match":              "上一个匹配",
 	"Next match":                  "下一个匹配",
+	// Quiet lines of the conversation: what happened around it.
+	"Compacting context…":  "正在压缩上下文…",
+	"Context compacted":    "已压缩上下文",
+	"{0} → {1} tokens":     "{0} → {1} tokens",
+	"from {0} tokens":      "压缩前 {0} tokens",
+	"Mode: {0}":            "模式：{0}",
+	"Model: {0}":           "模型：{0}",
+	"Title: {0}":           "标题：{0}",
+	"Retrying the request": "正在重试请求",
+	"Rate limit reached":   "已达到速率限制",
+	"Rate limit warning":   "即将达到速率限制",
 }
 
 func init() {

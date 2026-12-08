@@ -393,9 +393,12 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc2", Title: "paddock · delegate → Backend (Codex, gpt-6.2-sol)", Kind: "other", Status: "completed", Input: "task: BeginLogin/FinishLogin + handlers, contract docs/auth.md §4"}})
 		add(Item{Kind: "tool", Time: at(41), Tool: &ToolCall{ID: "tc3", Title: "paddock · delegate → Frontend (Antigravity, gemini-3.1-pro)", Kind: "other", Status: "completed", Input: "task: passkey button on /signin with fallback"}})
 		add(Item{Kind: "deliverable", Time: at(18), Deliverable: "d-notes", Text: "Design notes v3"})
+		add(Item{Kind: "notice", Time: at(15), Text: "Context compacted", Note: &Note{Kind: "compaction", Before: 452000, After: 38000}})
 		add(Item{Kind: "tool", Time: at(12), Tool: &ToolCall{ID: "tc4", Title: "Search \"challenge\" in internal/auth", Kind: "search", Status: "completed", Output: "internal/auth/passkey.go:21\ninternal/auth/passkey_test.go:14\ninternal/auth/handlers.go:88"}})
 		add(Item{Kind: "subagent", Time: at(9), Sub: &SubAgentRef{SessionID: "a-tests", Name: "Test runner", Task: "Run go test ./internal/auth/... and report failures", Status: StatusRunning, Duration: 520, Tools: 4}})
 		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot", Text: "Frontend shared a screenshot"})
+		add(Item{Kind: "notice", Time: at(3), Text: "Retrying the request · attempt 2 of 10 · in 4s · overloaded",
+			Note: &Note{Kind: "notice", Severity: "warning", Title: "Retrying the request", Detail: "attempt 2 of 10 · in 4s · overloaded"}})
 		add(Item{Kind: "tool", Time: at(2), Tool: &ToolCall{ID: "tc5", Title: "go vet ./internal/auth/...", Kind: "execute", Status: "in_progress", Input: "go vet ./internal/auth/...",
 			Output: "# paddock/web/internal/auth\ninternal/auth/passkey.go:88:2: unreachable code"}})
 		add(Item{Kind: "agent", Time: at(1), Text: "Backend's handlers look right. One issue: `FinishLogin` doesn't check that the challenge hasn't expired before verifying. I've asked Codex to add the check; it's waiting for your approval to edit `passkey.go`."})
