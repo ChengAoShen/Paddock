@@ -13,24 +13,46 @@ import (
 // rest are counted.
 const maxQueued = 3
 
-// queueRows are the rows for the messages waiting for their turn: the
-// first few, then a count of the rest.
-func queueRows(q []client.QueuedPrompt) []row {
+// queueRows are the rows for the messages waiting for their turn: a note
+// when they are paused, the first few, then a count of the rest.
+func queueRows(d *client.SessionDetail) []row {
+	q := d.Queue
 	var out []row
+	if d.QueuePaused && len(q) > 0 {
+		out = append(out, row{kind: rowPaused, key: "\x00paused"})
+	}
 	for i := range q {
 		if i == maxQueued {
 			out = append(out, row{kind: rowMore, n: len(q) - maxQueued, key: "\x00more"})
 			break
 		}
-		out = append(out, row{kind: rowQueued, q: &q[i], key: "q" + q[i].ID})
+		out = append(out, row{kind: rowQueued, q: &q[i], i: i, n: len(q), key: "q" + q[i].ID})
 	}
 	return out
 }
 
+// queueDo does something to the queue of session id and shows the result.
+func queueDo(p *nui.Page, id string, fn func(ctx context.Context, q client.QueueOps) error, then func()) {
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		q, ok := s.(client.QueueOps)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return fn(ctx, q)
+	}, func() {
+		if then != nil {
+			then()
+		}
+		p.App.Reload("session:" + id)
+	})
+}
+
 // queuedBubble is a message waiting for its turn: a muted bubble at the
-// right, labelled Queued, that can be taken back (the cross) or taken
-// back into the composer to change (Edit, when the draft is empty).
-func queuedBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, q *client.QueuedPrompt, full bool) {
+// right, labelled Queued. It can be sent now (into the running turn when
+// the agent takes that, else the turn stops for it), moved before or
+// after its neighbours, taken back into the composer to change (Edit,
+// when the draft is empty) or taken back for good (the cross).
+func queuedBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, q *client.QueuedPrompt, i, n int, full bool) {
 	k := nui.Tok(c)
 	cp := &st.comp
 	id, qid, text := d.Agent.ID, q.ID, q.Text
@@ -43,6 +65,20 @@ func queuedBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				p.App.Reload("session:" + id)
 			})
 	}
+	// A phone's buttons are a finger wide.
+	icon := func(name, label string) ui.Element {
+		if p.Phone {
+			return nui.IconBtn(c, name, label, 30)
+		}
+		return nui.IconBtn(c, name, label, 11)
+	}
+	btn := func(label string) ui.Element {
+		b := nui.Btn(c, label, "", nui.BtnGhost, nui.BtnSm)
+		if p.Phone {
+			b.MinHeight(44)
+		}
+		return b
+	}
 	ui.Row(c).Justify(ui.End).Children(func() {
 		ui.Column(c).MaxWidthPercent(70).Padding(8, 8, 10, 14).Gap(4).Radius(16, 16, 4, 16).Background(k.Well).
 			Border(1, k.Hairline).Children(func() {
@@ -53,8 +89,12 @@ func queuedBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				if !full {
 					return
 				}
+				if btn(nui.T("Send now")).Clicked() {
+					queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.SendQueued(ctx, id, qid, "") },
+						func() { st.list.ScrollToEnd() })
+				}
 				if text != "" && q.Images == 0 && q.Files == 0 && cp.empty() {
-					if nui.Btn(c, nui.T("Edit"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+					if btn(nui.T("Edit")).Clicked() {
 						unqueue(func() {
 							if cp.empty() {
 								cp.text = text
@@ -62,7 +102,13 @@ func queuedBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 						})
 					}
 				}
-				if nui.IconBtn(c, "xmark", nui.T("Remove"), 11).Clicked() {
+				if i > 0 && icon("chevron.up", nui.T("Move up")).Clicked() {
+					queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.MoveQueued(ctx, id, qid, i-1) }, nil)
+				}
+				if i < n-1 && icon("chevron.down", nui.T("Move down")).Clicked() {
+					queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.MoveQueued(ctx, id, qid, i+1) }, nil)
+				}
+				if icon("xmark", nui.T("Remove")).Clicked() {
 					unqueue(nil)
 				}
 			})
@@ -73,6 +119,27 @@ func queuedBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				nui.Faint(c, nui.T("{0} attachments", n))
 			}
 		})
+	})
+}
+
+// pausedQueue says the waiting messages are held back since the turn was
+// stopped, with the way on: Resume (the next message sent does it too).
+func pausedQueue(c *ui.Context, p *nui.Page, d *client.SessionDetail, full bool) {
+	k := nui.Tok(c)
+	id := d.Agent.ID
+	ui.Row(c).Justify(ui.End).Gap(6).AlignItems(ui.Center).Children(func() {
+		nui.Icon(c, "pause", 12).TextColor(k.Text3)
+		nui.Faint(c, nui.T("Queue paused")).Shrink(0)
+		if !full {
+			return
+		}
+		b := nui.Btn(c, nui.T("Resume queue"), "", nui.BtnGhost, nui.BtnSm)
+		if p.Phone {
+			b.MinHeight(44)
+		}
+		if b.Clicked() {
+			queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.ResumeQueue(ctx, id) }, nil)
+		}
 	})
 }
 

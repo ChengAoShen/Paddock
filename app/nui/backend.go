@@ -76,6 +76,10 @@ type Settings struct {
 	GatewayLAN bool           `json:"gateway_lan"`
 	Accent     string         `json:"accent,omitempty"`   // #rrggbb
 	Language   string         `json:"language,omitempty"` // zh | en | "" (the system's)
+	// WorkingEnter is what Enter does with a message while the agent
+	// works: "steer" (into the running turn, for agents that take it) or
+	// "" (queue it, which every agent can).
+	WorkingEnter string `json:"working_enter,omitempty"`
 }
 
 // NotifySettings choose which events notify.

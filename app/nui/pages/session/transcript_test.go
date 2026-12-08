@@ -623,7 +623,7 @@ func TestStopBesideSendWhileTyping(t *testing.T) {
 	}
 	tt.Type("one more thing")
 	tt.Frame()
-	if _, ok := tt.Find("Send"); !ok {
+	if _, ok := tt.Find("Queue"); !ok { // Send, as it goes while the agent works
 		t.Fatal("no Send")
 	}
 	if err := tt.Click("Stop"); err != nil {

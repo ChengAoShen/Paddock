@@ -24,13 +24,14 @@ const (
 	rowWorking                // "Working…"
 	rowQueued                 // a message waiting for its turn
 	rowMore                   // "+N more queued"
+	rowPaused                 // "Queue paused", with Resume
 )
 
 type row struct {
 	kind rowKind
 	it   *client.Item
 	q    *client.QueuedPrompt
-	n    int
+	i, n int // a queued message's place and how many wait; or how many more
 	key  string
 }
 
@@ -96,7 +97,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if d.Busy {
 		rows = append(rows, row{kind: rowWorking, key: "\x00working"})
 	}
-	rows = append(rows, queueRows(d.Queue)...)
+	rows = append(rows, queueRows(d)...)
 	// The last reply streams in (pace and fade) only once it grows while
 	// shown: opening a busy session shows what came so far at once.
 	streaming := ""
@@ -161,7 +162,9 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			case rowRest:
 				column(c, func() { splitInline(c, p, st, ss, "", ids) })
 			case rowQueued:
-				column(c, func() { queuedBubble(c, p, st, d, r.q, full) })
+				column(c, func() { queuedBubble(c, p, st, d, r.q, r.i, r.n, full) })
+			case rowPaused:
+				column(c, func() { pausedQueue(c, p, d, full) })
 			case rowMore:
 				column(c, func() { moreQueued(c, r.n) })
 			case rowWorking:
@@ -598,8 +601,24 @@ func b2f(b bool) float32 {
 }
 
 // userBubble is the person's message (.bubble.user): text in the accent,
-// its images and the files it attached.
+// its images and the files it attached. One sent while the agent worked
+// and read by that turn says so under it.
 func userBubble(c *ui.Context, p *nui.Page, it *client.Item) {
+	if !it.Steered {
+		userBubbleBody(c, p, it)
+		return
+	}
+	k := nui.Tok(c)
+	ui.Column(c).Gap(3).Children(func() {
+		userBubbleBody(c, p, it)
+		ui.Row(c).Justify(ui.End).Gap(4).AlignItems(ui.Center).Children(func() {
+			nui.Icon(c, "bolt", 11).TextColor(k.Text3)
+			nui.Faint(c, nui.T("Sent while working"))
+		})
+	})
+}
+
+func userBubbleBody(c *ui.Context, p *nui.Page, it *client.Item) {
 	k := nui.Tok(c)
 	ui.Row(c).Justify(ui.End).Children(func() {
 		ui.Column(c).MaxWidthPercent(70).Padding(10, 14).Gap(8).Radius(16, 16, 4, 16).Background(k.Accent).

@@ -48,6 +48,7 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.PhoneTitle(c, p, nui.T("Settings"))
 		}
 		appearance(c, p)
+		messages(c, p)
 		data(c, p)
 		remoteSection(c, p, st)
 		rules(c, p, st)
@@ -104,6 +105,32 @@ func appearance(c *ui.Context, p *nui.Page) {
 				p.App.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 			}
 		})
+	})
+}
+
+// messages is how a message sent while the agent works goes by default:
+// queued behind the turn (every agent can), or steered into it.
+func messages(c *ui.Context, p *nui.Page) {
+	s := p.App.Settings()
+	nui.GroupHead(c, nui.T("Messages"))
+	nui.CardList(c, func() {
+		other := "Ctrl+⏎"
+		if ui.Cmd != ui.Ctrl {
+			other = "⌘⏎"
+		}
+		nui.SettingRow(c, nui.T("When the agent is working, Enter…"),
+			nui.T("{0} does the other. An agent that cannot be steered always queues.", other), func() {
+				how := s.WorkingEnter
+				if how != client.DeliverSteer {
+					how = client.DeliverQueue
+				}
+				if nui.Seg(c, &how, nui.Opts(client.DeliverQueue, nui.T("Queue"), client.DeliverSteer, nui.T("Steer"))).Changed() {
+					if how == client.DeliverQueue {
+						how = ""
+					}
+					p.App.SaveSettings(func(s *nui.Settings) { s.WorkingEnter = how })
+				}
+			})
 	})
 }
 

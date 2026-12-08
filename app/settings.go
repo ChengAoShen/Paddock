@@ -34,6 +34,9 @@ type Settings struct {
 	Accent string `json:"accent,omitempty"`
 	// Language is "zh" or "en"; empty follows the system.
 	Language string `json:"language,omitempty"`
+	// WorkingEnter is what Enter does with a message while the agent
+	// works: "steer", or empty to queue it.
+	WorkingEnter string `json:"working_enter,omitempty"`
 }
 
 // NotifySettings choose which events notify.

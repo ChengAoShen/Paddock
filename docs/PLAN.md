@@ -242,9 +242,13 @@
 | PUT | `/v1/defaults/{agent}` | 替换一个 Agent 的默认设置（空对象即清除）→ 全部默认设置。新建任何会话（API、团队成员、`delegate` 的工作 Agent、换 Agent 的 Fork）时，没给的 model / mode / effort 取默认值；`direct: true` 让该 Agent（如 Claude Code）不经网关；没指定机器时放到 `device`（Fork / 交接 / 合并留在原会话的机器上，`node: "local"` 明确指 Hub） |
 | GET / POST | `/v1/sessions` | 会话列表 / 新建：`{agent, dir, worktree, model, mode, effort, direct, env, auto_approve, title, prompt, node, id, mcp}` → Meta。**默认所有会话都经 Paddock 网关**（Claude Code 也一样），`direct: true` 才让 Agent 直连厂商（`paddock run --direct` / `paddock team start --direct`；旧的 `gateway` 字段保留但不再需要）。`node`：在哪台机器上跑（节点名、`auto` 按负载、空为本机，见第 10 节）；`id`、`mcp` 供 Hub 在节点上建会话时用 |
 | GET | `/v1/sessions/{id}` | Meta：`id, agent, dir, repo, worktree, branch, model, mode（Agent 自己的 ACP 模式）, permission_mode（ask / edit / plan / bypass）, mode_grant（临时模式：{mode, previous, reason, until, approval, granted}）, status, turns, title, acp_session, view（terminal 时为终端模式）, checkout（主仓库检出）, remote（远程仓库地址）, created, updated` |
-| POST | `/v1/sessions/{id}/prompt` | `{text, images:[{data(base64), mime_type} 或 {hash}], files:[相对路径]}`，排队执行 |
+| POST | `/v1/sessions/{id}/prompt` | `{text, images:[{data(base64), mime_type} 或 {hash}], files:[相对路径], delivery}`。Agent 空闲时立即执行；一轮进行中时按 `delivery` 送达：`queue`（默认，排在本轮和已排队的之后）、`steer`（送进正在进行的这一轮，Agent 下一步就读到；仅 Meta `steer: true` 的 Agent，否则排到队首）、`interrupt`（停下本轮，接着执行这条，队列其余保留）。送进本轮的消息记为带 `steered: true` 的 `prompt` 事件，不另起一轮 |
+| DELETE | `/v1/sessions/{id}/queue/{qid}` | 撤回一条排队中的消息 |
+| POST | `/v1/sessions/{id}/queue/{qid}/send` | 立即发送一条排队中的消息：`{delivery: steer / interrupt}`，不给则能 steer 就 steer，否则 interrupt |
+| POST | `/v1/sessions/{id}/queue/{qid}/move` | `{to}`：把排队中的消息移到第 `to` 位（0 为下一条） |
+| POST | `/v1/sessions/{id}/queue/resume` | 让暂停的队列继续 |
 | GET | `/v1/sessions/{id}/events?since=N` | SSE：`id: <seq>`，`data: Event`；先补发历史再推实时，支持 `Last-Event-ID` |
-| POST | `/v1/sessions/{id}/cancel` · `/stop` · `/resume` | 取消当前轮（并清空队列）/ 结束进程 / 重新拉起 |
+| POST | `/v1/sessions/{id}/cancel` · `/stop` · `/resume` | 取消当前轮 / 结束进程 / 重新拉起。`cancel` 不带请求体时清空队列（工作流、CLI 的用法）；`{keep_queue: true}`（界面的"停止"）保留队列并暂停：`queue` 事件和 Meta 带 `paused` / `queue_paused`，`queue/resume` 或下一条消息让它继续（那条消息先执行） |
 | GET | `/v1/sessions/{id}/checkpoints` · `/checkpoints/{n}/diff` | 检查点列表 / 从 n 到现在的 patch |
 | POST | `/v1/sessions/{id}/checkpoints/{n}/restore` | 恢复，返回自动备份的检查点 |
 | GET | `/v1/approvals` | 待处理项（审批 / 模式申请 / 提问 / 工作流上限 `workflow_limit`），按时间排序，Approval 见下节 |

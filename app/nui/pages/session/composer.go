@@ -204,7 +204,8 @@ func findFiles(p *nui.Page, cp *composer, id, q string) {
 // glass card at the bottom. The input on top; under it attach, the agent
 // and model pill and the permission-mode pill on the left, and a round
 // send button on the right that is Stop while the agent works and its
-// draft is empty.
+// draft is empty; with a draft, Send then says how it will go (Queue or
+// Steer) and has the other ways in a menu.
 func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	cp := &st.comp
 	a := d.Agent
@@ -230,7 +231,7 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		box.Children(func() {
 			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
-			input(c, p, st, d, disabled)
+			input(c, p, st, d, disabled, working)
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				if p.Phone {
 					if nui.IconBtn(c, "picture", nui.T("Add photos"), 16).Clicked() {
@@ -268,6 +269,8 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 						if cp.empty() {
 							break
 						}
+						sendWorking(c, p, st, d)
+						break
 					}
 					b := roundBtn(c, "arrow.up", nui.T("Send"), cp.sending || cp.empty())
 					b.Tooltip(nui.T("Send") + " (⏎)")
@@ -298,10 +301,80 @@ func roundBtn(c *ui.Context, icon, label string, off bool) ui.Element {
 	})
 }
 
+// workingDelivery is how a message sent while the agent works goes: as
+// the setting says (queued, unless the person chose to steer and the
+// agent takes that), or, with other, the other of the two.
+func workingDelivery(p *nui.Page, d *client.SessionDetail, other bool) string {
+	steer := p.App.Settings().WorkingEnter == client.DeliverSteer
+	if other {
+		steer = !steer
+	}
+	if steer && d.Steer {
+		return client.DeliverSteer
+	}
+	return client.DeliverQueue
+}
+
+// sendWorking is Send while the agent works: the button does what Enter
+// does and says so (Queue or Steer); the chevron beside it has the other
+// ways, and says once why an agent that cannot be steered has no Steer.
+func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	k := nui.Tok(c)
+	cp := &st.comp
+	how := workingDelivery(p, d, false)
+	label := nui.T("Queue")
+	if how == client.DeliverSteer {
+		label = nui.T("Steer")
+	}
+	// A phone's are a finger high.
+	h, w := float32(32), float32(26)
+	if p.Phone {
+		h, w = 44, 44
+	}
+	ui.Row(c).Gap(1).Shrink(0).Children(func() {
+		b := ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 14).Radius(h/2, 4, 4, h/2).Background(k.Accent).TextColor(k.AccentFG).
+			Center().Shrink(0).Label(label).Disabled(cp.sending).Tooltip(label + " (⏎)")
+		if cp.sending {
+			b.Opacity(.35)
+		} else if b.Hovered() {
+			b.Opacity(.9)
+		}
+		b.Children(func() { ui.Text(c, label).FontSize(nui.FSSm).FontWeight(600) })
+		if b.Clicked() && !cp.sending {
+			sendAs(p, st, d, how)
+		}
+		m := ui.ButtonBase(c).Size(w, h).Radius(4, h/2, h/2, 4).Background(k.Accent).TextColor(k.AccentFG).Center().Shrink(0).
+			Label(nui.T("More ways to send")).Tooltip(nui.T("More ways to send")).Disabled(cp.sending)
+		if cp.sending {
+			m.Opacity(.35)
+		} else if m.Hovered() {
+			m.Opacity(.9)
+		}
+		m.Children(func() { nui.Icon(c, "chevron.down", 14) })
+		m.PopoverMenuButton(func(mn *ui.Menu) {
+			if mn.Item(nui.T("Queue")).Subtitle(nui.T("After this turn")).Chosen() {
+				sendAs(p, st, d, client.DeliverQueue)
+			}
+			if d.Steer && mn.Item(nui.T("Steer now")).Subtitle(nui.T("Into this turn, at its next step")).Chosen() {
+				sendAs(p, st, d, client.DeliverSteer)
+			}
+			if mn.Item(nui.T("Stop and send")).Subtitle(nui.T("Stop this turn, then run this message")).Chosen() {
+				sendAs(p, st, d, client.DeliverInterrupt)
+			}
+			if !d.Steer {
+				mn.Separator()
+				mn.Item(nui.T("{0} reads new messages only between turns", d.Agent.ProgramName)).Disabled(true)
+			}
+		})
+	})
+}
+
 // input is the draft: Enter sends (Shift+Enter breaks the line; on a
-// phone Enter breaks it, the button sends); ↑↓ and Tab move in the slash
-// and mention menus; a pasted image or file attaches.
-func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disabled bool) {
+// phone Enter breaks it, the button sends); while the agent works Enter
+// sends the way the setting says and ⌘/Ctrl+Enter the other way; ↑↓ and
+// Tab move in the slash and mention menus; a pasted image or file
+// attaches.
+func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disabled, working bool) {
 	k := nui.Tok(c)
 	cp := &st.comp
 	ph := nui.T("Send a message, paste or drop images and files, @ to mention a file or another agent")
@@ -373,10 +446,14 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 				return true
 			}
 		}
-		if tk.Key == ui.KeyEnter && tk.Mods == 0 && !p.Phone {
+		if tk.Key == ui.KeyEnter && (tk.Mods == 0 || tk.Mods == ui.Cmd) && !p.Phone {
 			if !cp.sending && !(strings.TrimSpace(text) == "" && len(cp.ats.List) == 0) && !disabled {
 				cp.text = text
-				send(p, st, d)
+				how := ""
+				if working {
+					how = workingDelivery(p, d, tk.Mods != 0)
+				}
+				sendAs(p, st, d, how)
 				tk.SetText("")
 			}
 			return true
@@ -454,13 +531,17 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 
 // send sends the draft and what is attached; the composer empties at once
 // and gets its draft back if the message did not go.
-func send(p *nui.Page, st *state, d *client.SessionDetail) {
+func send(p *nui.Page, st *state, d *client.SessionDetail) { sendAs(p, st, d, "") }
+
+// sendAs is send with how the message reaches an agent that is working
+// (a client.Deliver constant; empty queues it).
+func sendAs(p *nui.Page, st *state, d *client.SessionDetail, how string) {
 	cp := &st.comp
 	if to, rest, ok := teamTarget(d, cp.text); ok && (rest != "" || len(cp.ats.List) > 0) {
 		sendTeam(p, st, d, to, rest)
 		return
 	}
-	in := client.PromptInput{Text: cp.text, Paths: mentionedPaths(cp.text, cp.picked)}
+	in := client.PromptInput{Text: cp.text, Paths: mentionedPaths(cp.text, cp.picked), Delivery: how}
 	for _, at := range cp.ats.List {
 		if at.Image() {
 			in.Images = append(in.Images, client.ImageInput{Data: at.Data, Mime: at.Mime})
