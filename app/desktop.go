@@ -41,6 +41,7 @@ func startDesktop() {
 		path = "/onboarding"
 	}
 	a := newNativeApp(path)
+	setAppMenu(d) // before the window, whose view takes its shortcuts
 	d.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "Paddock",
 		Width:          1440,
@@ -52,11 +53,10 @@ func startDesktop() {
 		Transparent:    true,
 		Vibrancy:       mygo.VibrancyUnderWindow,
 		StateKey:       "main-1440",
-		Content:        ui.View(a.View),
+		Content:        ui.View(withShortcuts(a.View)),
 	})
 	a.Attach(d.win.Update)
 	shell.onTerminal = func(id string) { d.openTerminal(id) }
-	setAppMenu(d)
 }
 
 // go_ goes to a page.

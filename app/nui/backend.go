@@ -128,8 +128,8 @@ type ShellUpdates interface {
 	CheckShellUpdate() error
 }
 
-// AppMenu pops the app's menu up (Windows and Linux, whose hidden title
-// bar has no menu bar): the top bar's menu button.
+// AppMenu pops the app's menu up (Windows and Linux, which have no menu
+// bar: the window draws its own top bar): the top bar's menu button.
 type AppMenu interface {
 	ShowAppMenu(x, y int)
 }
