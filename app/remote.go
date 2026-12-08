@@ -146,8 +146,9 @@ func (h *hubLink) source(id string) client.Source {
 	})
 }
 
-// pair completes a scanned or pasted pairing offer and switches to the Hub.
-func (h *hubLink) pair(ctx context.Context, offer string) (*HubSummary, error) {
+// pair completes a scanned or pasted pairing offer and, with use, switches
+// to the Hub.
+func (h *hubLink) pair(ctx context.Context, offer string, use bool) (*HubSummary, error) {
 	dev, err := h.device()
 	if err != nil {
 		return nil, err
@@ -160,6 +161,9 @@ func (h *hubLink) pair(ctx context.Context, offer string) (*HubSummary, error) {
 		Platform: platformName(), Store: h.hubs()})
 	if err != nil {
 		return nil, err
+	}
+	if !use {
+		return &HubSummary{ID: rec.ID, Name: rec.Name, Perm: string(rec.Perm), PairedAt: rec.PairedAt}, nil
 	}
 	settings.update(func(s *Settings) { s.Source, s.Hub = "hub", rec.ID })
 	data.use("hub")

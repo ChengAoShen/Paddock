@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -23,7 +24,7 @@ func init() {
 }
 
 // English names; shown through T.
-var kindName = map[string]string{"hub": "Hub", "ssh": "SSH node", "node": "Node", "phone": "Phone", "desktop": "Computer"}
+var kindName = map[string]string{"hub": "Hub", "ssh": "Over SSH", "node": "Joined with an invite", "phone": "Phone", "desktop": "Computer"}
 
 var permName = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
 
@@ -58,6 +59,7 @@ type state struct {
 
 	ask askState
 	add addState
+	hub hubState
 
 	// rename: the machine (its node id, "local" for the Hub) being renamed.
 	rename, renameTo string
@@ -126,9 +128,18 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		}
 
-		// Machines.
+		// Computers: this one first, the Hub with its badge. This
+		// computer, joined to another computer's Hub, has a card of its
+		// own (it can run agents for it too).
+		tn, hasTN := p.App.Backend().(nui.ThisNode)
+		joined := hasTN && inShell && !p.Phone && w.Source == "hub"
+		var ns nui.NodeState
+		if joined {
+			ns = tn.ThisNodeState()
+		}
+		sort.SliceStable(nodes, func(i, j int) bool { return nodes[i].This && !nodes[j].This })
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-			nui.SectLabel(c, nui.T("Machines that run agents")).Grow(1)
+			nui.SectLabel(c, nui.T("Computers")).Grow(1)
 			if manageNodes && !p.Phone {
 				addNodeButtons(c, p, st)
 			}
@@ -138,15 +149,16 @@ func view(c *ui.Context, p *nui.Page) {
 			g.Columns(1)
 		}
 		g.Children(func() {
+			if joined {
+				thisComputerCard(c.Key("this-computer"), p, st, w, tn, ns)
+			}
 			for _, d := range nodes {
+				if joined && ns.Name != "" && strings.TrimPrefix(d.ID, "node:") == ns.Name {
+					continue // this computer, shown first
+				}
 				nodeCard(c.Key(d.ID), p, st, w, d, manageNodes)
 			}
 		})
-		// This computer, paired with another computer's Hub, can run
-		// agents for it too.
-		if tn, ok := p.App.Backend().(nui.ThisNode); ok && inShell && !p.Phone && w.Source == "hub" {
-			thisNodeSection(c, p, st, w, tn)
-		}
 
 		// Paired phones and computers.
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
@@ -208,6 +220,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 		addNodeDialogs(c, p, st)
+		makeHubDialog(c, p, st)
 		renameDialog(c, p, st)
 	})
 }
@@ -267,6 +280,11 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			if m.Item(nui.T("Rename…")).Chosen() {
 				st.rename, st.renameTo = id, d.Name
 			}
+			// A computer reached over SSH can become the Hub; the Hub
+			// itself has nothing to become.
+			if d.Kind == "ssh" && d.Address != "" && canMakeHub(p) && m.Item(nui.T("Make this the Hub…")).Chosen() {
+				openMakeHub(st, d.Address)
+			}
 		})
 	}
 	card.Children(func() {
@@ -280,19 +298,25 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 				// As high as a chip, so that cards with one or none align.
 				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
 					ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-					if d.This {
-						nui.Chip(c, "", nui.T("This machine"))
+					if d.Kind == "hub" {
+						nui.Chip(c, "", nui.T("Hub"))
+					}
+					if d.This && w.Source != "hub" { // another computer's Hub is not this one
+						nui.Chip(c, "", nui.T("This computer"))
 					}
 					if d.Outdated {
 						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Its agentd is older than the Hub's; reconnect to update it"))
 					}
 				})
-				line := tr(kindName, d.Kind)
+				var line string
+				if d.Kind != "hub" { // its badge says it
+					line = tr(kindName, d.Kind)
+				}
 				if d.OS != "" {
-					line += " · " + d.OS
+					line = strings.TrimPrefix(line+" · "+d.OS, " · ")
 				}
 				if d.Address != "" {
-					line += " · " + d.Address
+					line = strings.TrimPrefix(line+" · "+d.Address, " · ")
 				}
 				nui.Faint(c, line).SingleLine()
 			})
@@ -646,7 +670,7 @@ func renameDialog(c *ui.Context, p *nui.Page, st *state) {
 			return ops.RenameNode(ctx, name, label)
 		}, nil)
 	}
-	nui.SheetDialog(c, &open, nui.T("Rename machine"), 400, func() {
+	nui.SheetDialog(c, &open, nui.T("Rename computer"), 400, func() {
 		ui.Column(c).Gap(6).Children(func() {
 			if nui.TextBox(c, &st.renameTo, "").AutoFocus().Submitted() {
 				save()
@@ -666,12 +690,11 @@ func renameDialog(c *ui.Context, p *nui.Page, st *state) {
 	}
 }
 
+// addNodeButtons is Add a computer: over SSH, or (from its sheet) with an
+// invite code for one this computer cannot reach.
 func addNodeButtons(c *ui.Context, p *nui.Page, st *state) {
-	if nui.Btn(c, nui.T("Add SSH host"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
+	if nui.Btn(c, nui.T("Add a computer"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 		st.add = addState{ssh: true}
-	}
-	if nui.Btn(c, nui.T("Add with invite code"), "link", nui.BtnDefault, nui.BtnSm).Clicked() {
-		makeInvite(p, st)
 	}
 }
 
@@ -785,7 +808,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 	}
 	if a.ssh {
 		open := true
-		nui.SheetDialog(c, &open, nui.T("Add an SSH host"), 460, func() {
+		nui.SheetDialog(c, &open, nui.T("Add a computer"), 460, func() {
 			ui.Column(c).Gap(12).Children(func() {
 				switch {
 				case a.fingerprint != "" && !a.needPassword:
@@ -806,7 +829,13 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 						nui.ErrorText(c, nui.T("Wrong password, try again."))
 					}
 				default:
-					ui.Text(c, nui.T("Add another machine to the network.")).FontSize(nui.FSSm).TextColor(k.Text2)
+					ui.Text(c, nui.T("It joins this network and runs agents for the Hub. Paddock reaches it over SSH and installs itself there.")).FontSize(nui.FSSm).TextColor(k.Text2)
+					ui.Row(c.Key("f:invite")).Gap(6).AlignItems(ui.Center).Children(func() {
+						nui.Faint(c, nui.T("Cannot reach it from here?"))
+						if nui.Btn(c, nui.T("Invite it with a code"), "link", nui.BtnGhost, nui.BtnSm).Clicked() {
+							makeInvite(p, st)
+						}
+					})
 					if !a.hostsLoaded {
 						a.hostsLoaded = true
 						src := p.App.Backend().Source()
@@ -904,6 +933,15 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 				}
 			default:
 				ok := strings.TrimSpace(a.host) != "" && !a.busy
+				if canMakeHub(p) && nui.Btn(c, nui.T("Make this the Hub…"), "", nui.BtnGhost, nui.BtnMd).Disabled(!ok).Clicked() && ok {
+					host := strings.TrimSpace(a.host)
+					if a.picked != nil && host == sshTarget(*a.picked) {
+						host = a.picked.Alias
+					}
+					closed()
+					openMakeHub(st, host)
+					return
+				}
 				if nui.Btn(c, nui.T("Add"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 					add("")
 				}
@@ -915,7 +953,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 	}
 	if a.invite {
 		open := true
-		nui.SheetDialog(c, &open, nui.T("Invite a machine"), 460, func() {
+		nui.SheetDialog(c, &open, nui.T("Invite a computer"), 460, func() {
 			ui.Column(c).Gap(12).Children(func() {
 				ui.Text(c, nui.T("For a computer this one cannot reach directly, such as a home PC behind a router or a laptop that changes networks. Install Paddock on it and run the command below there: it then connects to this computer by itself.")).FontSize(nui.FSSm).TextColor(k.Text2)
 				if a.busy {

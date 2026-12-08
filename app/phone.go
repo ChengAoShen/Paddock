@@ -238,7 +238,7 @@ func (p *phoneShell) openScanner() {
 						go func() {
 							ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 							defer cancel()
-							if _, err := link.pair(ctx, code.Text); err != nil {
+							if _, err := link.pair(ctx, code.Text, true); err != nil {
 								if a := nuiApp; a != nil {
 									a.Update(func() { a.Toast(err.Error()) })
 								}

@@ -82,7 +82,7 @@ func TestSidebarMachineMenu(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if !tt.HasText("Rename machine") {
+	if !tt.HasText("Rename computer") {
 		t.Fatalf("no rename sheet: %q", tt.Texts())
 	}
 }

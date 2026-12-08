@@ -87,11 +87,41 @@ func (nuiBackend) ScanPairingCode() error { return shell.ScanPairingCode() }
 func (nuiBackend) PairWith(offer string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	h, err := link.pair(ctx, offer)
+	h, err := link.pair(ctx, offer, true)
 	if err != nil {
 		return "", err
 	}
 	return h.Name, nil
+}
+
+var _ nui.HubJoiner = nuiBackend{}
+
+// JoinHub pairs with an offer of a Hub this computer just set up, and
+// stays on the source it has (Devices › Make this the Hub…).
+func (nuiBackend) JoinHub(offer string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	h, err := link.pair(ctx, offer, false)
+	if err != nil {
+		return "", "", err
+	}
+	return h.ID, h.Name, nil
+}
+
+// SwitchToHub makes a paired Hub the source; with runAgents this computer
+// runs agents for it too (Settings.NodeOf, started once the source is it).
+func (nuiBackend) SwitchToHub(id string, runAgents bool) error {
+	if _, err := link.hubs().Get(id); err != nil {
+		return err
+	}
+	settings.update(func(s *Settings) {
+		s.Source, s.Hub = "hub", id
+		if runAgents {
+			s.NodeOf = id
+		}
+	})
+	data.use("hub")
+	return nil
 }
 
 var watchUpdates sync.Once

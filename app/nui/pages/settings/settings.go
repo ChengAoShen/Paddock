@@ -181,12 +181,16 @@ func data(c *ui.Context, p *nui.Page) {
 	}
 	nui.GroupHead(c, nui.T("Data"))
 	nui.CardList(c, func() {
-		sub := nui.T("This device only remote-controls another computer's Hub, which runs the agents.")
+		sub := nui.T("This computer is part of another computer's network: its Hub keeps the agents, conversations and subscriptions.")
 		switch s.Source {
 		case "mock":
 			sub = nui.T("A sample workspace that moves on its own: nothing runs.")
 		case "live":
-			sub = nui.T("This computer is the Hub: agents run here, other computers join it as nodes, phones pair with it.")
+			sub = nui.T("This computer is the Hub: agents run here, the computers you add run agents for it, phones pair with it.")
+		}
+		hubLabel := nui.T("Another computer's network")
+		if name := currentHubName(p); name != "" {
+			hubLabel = nui.T("{0} (another computer's network)", name)
 		}
 		nui.SettingRow(c, nui.T("Source"), sub, func() {
 			var opts []nui.Option
@@ -197,7 +201,7 @@ func data(c *ui.Context, p *nui.Page) {
 				opts = append(opts, nui.Option{Value: "live", Label: nui.T("This computer")})
 			}
 			if !pf.Browser {
-				opts = append(opts, nui.Option{Value: "hub", Label: nui.T("Another computer's Hub")})
+				opts = append(opts, nui.Option{Value: "hub", Label: hubLabel})
 			}
 			src := s.Source
 			if nui.Seg(c, &src, opts).Changed() {
@@ -216,6 +220,22 @@ func hasPairedHub(p *nui.Page) bool {
 	}
 	d := nui.Load(p.App, "settings:hubs", func(context.Context, client.Source) ([]nui.HubSummary, error) { return hl.Hubs() })
 	return len(d.Value) > 0
+}
+
+// currentHubName is the name of the paired Hub the source points at
+// ("" when none is known).
+func currentHubName(p *nui.Page) string {
+	hl, ok := p.App.Backend().(nui.HubLinks)
+	if !ok {
+		return ""
+	}
+	d := nui.Load(p.App, "settings:hubs", func(context.Context, client.Source) ([]nui.HubSummary, error) { return hl.Hubs() })
+	for _, h := range d.Value {
+		if h.Current || h.ID == p.App.Settings().Hub {
+			return h.Name
+		}
+	}
+	return ""
 }
 
 func appSection(c *ui.Context, p *nui.Page, st *state) {

@@ -82,7 +82,7 @@ func nodeApp(t *testing.T, src client.Source, offered bool) (*nui.App, *nodeBack
 func TestThisComputerSwitch(t *testing.T) {
 	src := &hubSample{Mock: client.NewMock(false)}
 	a, b, tt := nodeApp(t, src, true)
-	if !tt.HasText("Also run agents on this computer") || !tt.HasText("Studio Mac can start agents here too, as one of its machines.") {
+	if !tt.HasText("Also run agents on this computer") || !tt.HasText("Studio Mac can start agents here too, as one of its computers.") {
 		t.Fatalf("no switch: %q", tt.Texts())
 	}
 	if err := tt.Click("Run agents here"); err != nil {

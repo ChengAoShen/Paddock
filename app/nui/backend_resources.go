@@ -37,6 +37,16 @@ type HubLinks interface {
 	ForgetHub(id string) error
 }
 
+// HubJoiner pairs this computer with a Hub without switching to it
+// (Devices › Make this the Hub…): the Hub's ID and name come back, and
+// SwitchToHub switches to it once the user says so; with runAgents this
+// computer also runs agents for it (ThisNode on), as a computer of that
+// network.
+type HubJoiner interface {
+	JoinHub(offer string) (id, name string, err error)
+	SwitchToHub(id string, runAgents bool) error
+}
+
 // RelaySetting is whether this computer's Hub uses the Paddock relay for
 // phones away from home (desktop Settings › Phones & remote).
 type RelaySetting interface {

@@ -1,9 +1,14 @@
 // Package onboarding is the welcome flow (frontend/src/pages/
-// onboarding.tsx): what Paddock is, then where the agents run (this
-// machine, a Hub, or the sample when the build offers it), then the board.
+// onboarding.tsx): what Paddock is, then where the agents run, then the
+// board. A computer is used on its own by default (it is the Hub of its
+// network); it can join another computer's network instead, with the
+// pairing link that computer's Devices page shows; the sample stays a
+// quiet third way when the build offers it. Phones pair, or look around.
 package onboarding
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
@@ -18,7 +23,8 @@ type state struct {
 	choice   string
 	err      string
 	busy     bool
-	scanning bool // waiting for a pairing that switches the source to a Hub
+	scanning bool   // waiting for a pairing that switches the source to a Hub
+	code     string // the pairing link pasted to join a network (desktop)
 }
 
 var vendors = []string{"claudecode", "codex", "antigravity", "opencode", "kimi", "qwen", "githubcopilot"}
@@ -131,21 +137,33 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 	ui.Text(c, nui.T("Where do your agents run?")).FontSize(24).Bold().TextColor(k.Text)
 	nui.Muted(c, nui.T("You can change this later in Settings.")).Margin(6, 0, 0, 0)
 	ui.Column(c).Gap(12).Margin(18, 0, 0, 0).Children(func() {
-		if !pf.Phone && !pf.Browser {
-			sub := nui.T("Uses the gateway (paddock) and agentd (paddock agentd) on this machine.")
+		desktop := !pf.Phone && !pf.Browser
+		if desktop {
+			sub := nui.T("Agents run here. You can add your other computers later.")
 			if w != nil && w.Hub.Agentd {
-				sub = nui.T("agentd is running here.")
+				sub = nui.T("Agents run here (Paddock is already running on it). You can add your other computers later.")
 			}
-			choice(c, st, "live", "cpu", nui.T("On this machine"), sub)
-		}
-		if !pf.Browser {
-			if pf.Phone {
-				choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("Scan the code that `paddock pair` or Devices › Pair a device shows on your computer."))
-			} else {
-				choice(c, st, "hub", "qrcode", nui.T("On another machine (a Hub)"), nui.T("Paste the pairing link from `paddock pair` on that machine."))
+			choice(c, st, "live", "cpu", nui.T("Use this computer"), sub)
+			choice(c, st, "hub", "link", nui.T("Join a network"), nui.T("Connect to another computer's Paddock: paste the pairing link its Devices › Pair a device shows."))
+			if st.choice == "hub" {
+				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()
 			}
+		} else if !pf.Browser {
+			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("Scan the code that `paddock pair` or Devices › Pair a device shows on your computer."))
 		}
-		if pf.Sample {
+		if pf.Sample && desktop {
+			// quiet: a link under the two ways to start
+			b := ui.ButtonBase(c.Key("mock")).Padding(4, 2).Justify(ui.Start).Label(nui.T("Look around a sample workspace first"))
+			b.Children(func() {
+				t := ui.Text(c, nui.T("Look around a sample workspace first")).FontSize(nui.FSSm).TextColor(k.Text2)
+				if st.choice == "mock" {
+					t.TextColor(k.Accent).FontWeight(600)
+				}
+			})
+			if b.Clicked() {
+				st.choice = "mock"
+			}
+		} else if pf.Sample {
 			choice(c, st, "mock", "sparkle", nui.T("Look around first"), nui.T("A sample workspace with a team at work. Nothing runs."))
 		}
 	})
@@ -184,8 +202,35 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 				})
 			}()
 		case st.choice == "hub":
-			p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
-			p.Replace("/devices")
+			pr, ok := p.App.Backend().(nui.Pairing)
+			if !ok {
+				p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
+				p.Replace("/devices")
+				return
+			}
+			code := strings.TrimSpace(st.code)
+			if !strings.HasPrefix(code, "paddock://") {
+				st.err = nui.T("Paste the pairing link from the other computer first.")
+				return
+			}
+			// Pairing switches the source to that computer's Hub.
+			st.busy = true
+			work := func() {
+				_, err := pr.PairWith(code)
+				p.App.Update(func() {
+					st.busy = false
+					if err != nil {
+						st.err = nui.ErrText(err)
+						return
+					}
+					finish()
+				})
+			}
+			if nui.SyncReads {
+				work()
+				return
+			}
+			go work()
 		default:
 			if p.App.Settings().Source != st.choice {
 				p.App.SetSource(st.choice)

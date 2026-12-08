@@ -249,7 +249,7 @@ func TestDevicesPage(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	settle(tt)
-	for _, s := range []string{"Devices", "Machines that run agents", "Studio Mac", "build-server", "Paired phones and computers", "Hubs this device can reach", "Pair a device"} {
+	for _, s := range []string{"Devices", "Computers", "Studio Mac", "build-server", "Paired phones and computers", "Hubs this device can reach", "Pair a device"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -257,7 +257,7 @@ func TestDevicesPage(t *testing.T) {
 	// An SSH host: its unknown key is shown before it is trusted.
 	a.Router.Push("/devices?add=ssh")
 	settle(tt)
-	if !tt.HasText("Add an SSH host") {
+	if !tt.HasText("Add a computer") {
 		t.Fatalf("no SSH dialog: %q", tt.Texts())
 	}
 	tt.Type("dev@tiny-box")
