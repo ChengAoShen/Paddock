@@ -337,7 +337,7 @@ func Dropdown(c *ui.Context, value *string, options []Option, o DropdownOpts) ui
 		}
 		panel.Margin(4, 0, 0, 0).Padding(6).Gap(1).Radius(RTile).Background(bg).Border(1, k.GlassBorder).
 			Shadow(0, 8, 32, 0, k.GlassShadow).MinWidth(160).MaxWidth(360).MaxHeight(420)
-		ui.Scroll(c).Shrink(1).Children(func() {
+		Scroll(c).Shrink(1).Children(func() {
 			for _, opt := range options {
 				it := sel.Item(opt.Value).MinHeight(32).Padding(0, 10, 0, 6).Gap(8).Radius(RBtn)
 				if it.Highlighted() {

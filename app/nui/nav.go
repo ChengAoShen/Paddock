@@ -28,8 +28,10 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 		p.ZIndex(2).Shadow(0, 12, 48, 0, ui.RGBA(0, 0, 0, .18))
 	}
 	p.Children(func() {
-		ui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -4).Children(func() {
-			ui.Column(c).Gap(2).Padding(0, 4).Children(func() {
+		// The scroll view reaches into the panel's padding on the right, so
+		// its gutter keeps the rows as wide as they would be without one.
+		Scroll(c).Grow(1).MinHeight(0).Margin(0, -min(ScrollGutter, pad), 0, -4).Children(func() {
+			ui.Column(c).Gap(2).Padding(0, 0, 0, 4).Children(func() {
 				approvals, sessions := 0, 0
 				if w != nil {
 					approvals = len(w.Approvals)
@@ -588,7 +590,7 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorTopLeft).Margin(-8, 0, 0, 6+InsetPx+2)
 		Glass(c, panel.Width(280).MaxHeight(420).Padding(10, 8).Radius(RPanel).Gap(2)).Background(k.SheetBG.Alpha(.96)).Children(func() {
 			SectLabel(c, label).Padding(0, 6, 6, 6)
-			ui.Scroll(c).Shrink(1).Children(func() { ui.Column(c).Gap(2).Children(content) })
+			Scroll(c).Shrink(1).Children(func() { ui.Column(c).Gap(2).Children(content) })
 		})
 	})
 	if !shown && open {

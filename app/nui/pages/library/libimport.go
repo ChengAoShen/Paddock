@@ -245,8 +245,8 @@ func importDialog(c *ui.Context, p *nui.Page, s *importSheet) bool {
 			}
 		})
 		// The body.
-		ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(14, 16).Gap(10).Children(func() {
+		nui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(14, 16-nui.ScrollGutter, 14, 16).Gap(10).Children(func() {
 				switch {
 				case s.done != nil:
 					doneView(c, s, imported, importedOne)

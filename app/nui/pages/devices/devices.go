@@ -366,7 +366,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			if text == "" {
 				text = nui.T("The log is empty.")
 			}
-			ui.Scroll(c).MaxHeight(220).Radius(6).Background(k.Well).Children(func() {
+			nui.Scroll(c).MaxHeight(220).Radius(6).Background(k.Well).Children(func() {
 				ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Padding(8).Selectable()
 			})
 		}

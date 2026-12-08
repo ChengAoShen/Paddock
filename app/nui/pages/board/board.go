@@ -141,7 +141,7 @@ func view(c *ui.Context, p *nui.Page) {
 						})
 					})
 				case viewName == "columns":
-					ui.Scroll(c).Grow(1).Padding(64, 16, 16, 16).Children(func() {
+					nui.Scroll(c).Grow(1).Padding(64, 16, 16, 16).Children(func() {
 						if len(agents) == 0 {
 							nui.Empty(c, nui.T("No agents match the filters."), nil)
 							return
@@ -439,7 +439,7 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 		tab("messages", nui.T("Team messages"), 0, "")
 	})
 	if cur == "approvals" {
-		ui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -6).Padding(2, 6, 6, 6).Children(func() {
+		nui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -6).Padding(2, nui.Gutter(6), 6, 6).Children(func() {
 			approvals.Queue(c, p, w, approvals.Opts{Keys: true})
 		})
 		l := ui.ButtonBase(c).Shrink(0).Justify(ui.Start).Label(nui.T("Approval rules"))
@@ -496,7 +496,7 @@ func feed(c *ui.Context, w *client.Workspace) {
 		}
 		return "", ""
 	}
-	sc := ui.Scroll(c).Grow(1).MinHeight(0).Gap(10)
+	sc := nui.Scroll(c).Grow(1).MinHeight(0).Gap(10)
 	sc.Children(func() {
 		for _, m := range list {
 			m := m

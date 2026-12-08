@@ -558,7 +558,7 @@ func toolCard(c *ui.Context, st *state, it *client.Item) {
 // well, 320 high at most.
 func pre(c *ui.Context, s string, col ui.Color) {
 	k := nui.Tok(c)
-	ui.Scroll(c).MaxHeight(320).Radius(nui.RBtn).Background(k.Well).Children(func() {
+	nui.Scroll(c).MaxHeight(320).Radius(nui.RBtn).Background(k.Well).Children(func() {
 		ui.Text(c, strings.TrimRight(s, "\n")).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).TextColor(col).Padding(8, 10).PreserveSpaces()
 	})
 }

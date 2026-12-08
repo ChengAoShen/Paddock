@@ -759,7 +759,7 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		nui.Icon(c, "search", 13).TextColor(k.Text3)
 		ui.TextInputBase(c, &cp.modelQ).Grow(1).FontSize(nui.FSSm).Placeholder(nui.T("Search models")).AutoFocus().Label(nui.T("Search models"))
 	})
-	ui.Scroll(c).Shrink(1).Children(func() {
+	nui.Scroll(c).Shrink(1).Children(func() {
 		shown := 0
 		for _, v := range groups {
 			var items []modelItem

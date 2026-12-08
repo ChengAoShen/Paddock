@@ -423,8 +423,8 @@ func splitPanelView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDeta
 		panel.Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(nui.T("Split"))
 		panel.Children(func() {
 			splitHead(c, sp, d, w)
-			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).Padding(8, 24, 16, 24).Gap(12).Children(func() {
+			nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+				ui.Column(c).Padding(8, 24-nui.ScrollGutter, 16, 24).Gap(12).Children(func() {
 					if sp.cards == nil {
 						ui.Row(c).Gap(8).Padding(24, 0).Children(func() {
 							ui.Spinner(c).Size(14, 14)

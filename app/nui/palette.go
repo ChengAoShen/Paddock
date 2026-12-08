@@ -176,7 +176,7 @@ func (a *App) paletteView(c *ui.Context) {
 				picked = &it
 			}
 		})
-		ui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
+		Scroll(c).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Gap(1).Children(func() {
 				if len(items) == 0 {
 					ui.Text(c, T("No matches")).FontSize(FSSm).TextColor(k.Text3).Padding(10)

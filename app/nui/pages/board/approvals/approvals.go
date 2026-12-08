@@ -978,7 +978,7 @@ func Diff(c *ui.Context, text string, max int) ui.Element {
 	}
 	bg2 := k.Well
 	return ui.Column(c).Radius(9).Border(1, k.BtnBorder).Clip().Background(k.FieldBG).Children(func() {
-		sc := ui.ScrollHorizontal(c)
+		sc := ui.ScrollHorizontal(c).PaddingBottom(nui.ScrollGutter)
 		sc.Children(func() {
 			// At least the box's width (its last frame's), so that a
 			// line's color spans it.

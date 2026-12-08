@@ -39,6 +39,14 @@ const (
 	InsetPx = 8   // the frame's margin around panels
 )
 
+// Scroll bars: a thin, rounded, translucent thumb (no track) in a gutter
+// that scroll views keep clear of content (Scroll, Gutter), so the bar
+// never sits over what it scrolls.
+const (
+	ScrollThumb  = 4 // the thumb's width
+	ScrollGutter = 8 // the bar's track: the thumb and 2 DIPs either side
+)
+
 // Type sizes (theme.css --fs-*).
 const (
 	FS     = 13
@@ -264,5 +272,30 @@ func uiTheme(base *ui.Theme, k *Tokens) *ui.Theme {
 	t.Danger = k.Red
 	t.Warning = k.Orange
 	t.Success = k.Green
+	t.ScrollbarStyle = scrollbarStyle(k)
 	return &t
 }
+
+// scrollbarStyle is every scroll bar's look, liquid-glass-like: a thin
+// rounded thumb of low alpha over no track, a little stronger while the
+// pointer is over the bar and while it is dragged.
+func scrollbarStyle(k *Tokens) ui.ScrollbarStyle {
+	tint := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
+	if k.Dark {
+		tint = func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
+	}
+	return ui.ScrollbarStyle{
+		TrackWidth: ScrollGutter, ThumbWidth: ScrollThumb, MinLength: 28,
+		Thumb: tint(.2), Hover: tint(.34), Active: tint(.44),
+	}
+}
+
+// Scroll is the app's vertical scroll view: ui.Scroll with its gutter.
+// Set the right padding with Gutter when the view pads itself.
+//
+//	nui.Scroll(c).Grow(1).Children(func() { … })
+func Scroll(c *ui.Context) ui.Element { return ui.Scroll(c).PaddingRight(ScrollGutter) }
+
+// Gutter is a right (or, for a horizontal view, bottom) padding of a
+// scroll view that keeps at least ScrollGutter clear for its bar.
+func Gutter(pad float32) float32 { return max(pad, ScrollGutter) }

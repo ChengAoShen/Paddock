@@ -201,7 +201,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		})
 		if sideDocked {
 			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Changes")).Children(func() {
-				ui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
+				nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
 			})
 		}
 	})
@@ -217,7 +217,7 @@ func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 		})
 		header(c, p, st, d, w, false)
 		if st.phoneTab == "changes" {
-			ui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
+			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
 			return
 		}
 		conversation(c, p, st, d, w)
@@ -259,7 +259,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.sideFly && !p.Phone {
 		open := true
 		drawer(c, &open, false, 360, nui.T("Changes"), func() {
-			ui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
+			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
 		})
 		if !open {
 			side = false

@@ -59,8 +59,8 @@ func SheetDialog(c *ui.Context, open *bool, title string, width float32, body fu
 				*open = false
 			}
 		})
-		ui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(4, 20, 6, 20).Children(body)
+		Scroll(c).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(4, 20-ScrollGutter, 6, 20).Children(body)
 		})
 		if foot != nil {
 			ui.Row(c).Padding(12, 20, 16, 20).Gap(8).Justify(ui.End).Children(foot)
@@ -209,7 +209,7 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 			b.Children(build)
 			return b.Clicked()
 		}
-		ui.Scroll(c).MaxHeight(260).Children(func() {
+		Scroll(c).MaxHeight(260).Children(func() {
 			ui.Column(c).Gap(1).Children(func() {
 				if row("none", func() { ui.Text(c, none).FontSize(FSSm).TextColor(k.Text3) }) {
 					chosen, changed = "", true

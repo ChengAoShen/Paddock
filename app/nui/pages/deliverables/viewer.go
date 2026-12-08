@@ -85,8 +85,8 @@ func imageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	case img.Err != nil:
 		nui.Empty(c, nui.T("Could not load: {0}", nui.ErrText(img.Err)), nil)
 	default:
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(16).AlignItems(ui.Center).Children(func() {
+		nui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Padding(16, 16-nui.ScrollGutter, 16, 16).AlignItems(ui.Center).Children(func() {
 				e := ui.Image(c, img.Value).Fit(ui.Contain).Radius(8).Border(1, k.Hairline).MaxWidthPercent(100)
 				if w, h := ui.ImageSize(img.Value); w > 0 && h > 0 {
 					e.AspectRatio(w / h).Width(w)
@@ -112,7 +112,7 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	phoneH := float32(560)
 	switch d.Kind {
 	case "markdown":
-		s := ui.Scroll(c).Grow(1)
+		s := nui.Scroll(c).Grow(1)
 		s.Children(func() {
 			ui.Column(c).Padding(20, 28).MaxWidth(760).Margin(0, ui.Auto).Children(func() {
 				markdown.View(c, text, &mdOpts)
@@ -133,8 +133,8 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 			}
 			diffs[key] = ds
 		}
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(14).Gap(14).Children(func() {
+		nui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Padding(14, 14-nui.ScrollGutter, 14, 14).Gap(14).Children(func() {
 				for i, st := range ds {
 					ui.Column(c.Key(i)).Radius(nui.RTile).Clip().Border(1, k.Hairline).Children(func() {
 						editor.DiffView(c, st).FillWidth()

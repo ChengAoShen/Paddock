@@ -230,8 +230,8 @@ func Modal(c *ui.Context, open *bool, title string, width float32, body, foot fu
 				*open = false
 			}
 		})
-		ui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(6, 18, 14, 18).Gap(10).Children(body)
+		Scroll(c).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(6, 18-ScrollGutter, 14, 18).Gap(10).Children(body)
 		})
 		if foot != nil {
 			ui.Row(c).Padding(12, 18).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline).Children(foot)

@@ -319,7 +319,7 @@ func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.Convers
 		nui.Card(c).Children(func() { build() })
 		return
 	}
-	build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, 0)
+	build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, nui.ScrollGutter-4, 4, 4)
 }
 
 // where says where a conversation sits in its tree.

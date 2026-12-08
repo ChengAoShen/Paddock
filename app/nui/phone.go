@@ -31,8 +31,8 @@ func (a *App) PhoneView(path string) func(c *ui.Context) {
 					a.buildPage(c, r, router, true)
 					return
 				}
-				ui.Scroll(c).Grow(1).Children(func() {
-					ui.Column(c).Padding(8, 16, 24, 16).Gap(8).Children(func() {
+				Scroll(c).Grow(1).Children(func() {
+					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).Children(func() {
 						if head != root && !phoneRoots[head] || router.CanGoBack() {
 							b := ui.ButtonBase(c).Height(36).Gap(2).Justify(ui.Start).TextColor(k.AccentInk).Label(T("Back"))
 							b.Children(func() {

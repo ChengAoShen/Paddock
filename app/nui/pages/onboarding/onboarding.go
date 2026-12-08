@@ -77,7 +77,7 @@ func view(c *ui.Context, p *nui.Page) {
 			return
 		}
 		nui.Panel(c).Grow(1).Children(func() {
-			ui.Scroll(c).Grow(1).Children(body)
+			nui.Scroll(c).Grow(1).Children(body)
 		})
 	})
 }

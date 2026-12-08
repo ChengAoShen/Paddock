@@ -80,7 +80,7 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 		all = w.Agents
 	}
 	nui.SectLabel(c, nui.T("This agent tree")).Padding(0, 6, 4, 6)
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+	nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			for _, r := range treeRows(d, w) {
 				treeAgentRow(c.Key(r.a.ID), p, d, all, r)
