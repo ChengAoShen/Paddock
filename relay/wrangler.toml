@@ -13,8 +13,8 @@ compatibility_date = "2026-11-01"
 # Replace with your own domain once the zone is on Cloudflare, e.g.
 #   routes = [{ pattern = "relay.example.com", custom_domain = true }]
 # Until then the worker is served on <name>.<account>.workers.dev.
-# routes = [{ pattern = "relay.paddock.ing", custom_domain = true }]
-workers_dev = true
+routes = [{ pattern = "relay.paddock.ing", custom_domain = true }]
+workers_dev = false
 
 [[durable_objects.bindings]]
 name = "ROOMS"
@@ -28,7 +28,7 @@ new_sqlite_classes = ["Room"]
 # touched. Pick any integer namespace_id unique within your account.
 [[ratelimits]]
 name = "CONNECT_LIMITER"
-namespace_id = "1001"
+namespace_id = "71201"
 simple = { limit = 60, period = 60 }
 
 [vars]
