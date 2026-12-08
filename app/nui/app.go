@@ -170,6 +170,9 @@ func (a *App) reloadWorkspace() {
 			if err == nil {
 				a.ws, a.wsErr = w, nil
 				a.reportInbox()
+				for _, fn := range workspaceWatchers {
+					fn(a, w)
+				}
 			} else if a.ws == nil {
 				a.wsErr = err
 			}
@@ -479,6 +482,9 @@ type toastState struct {
 	// label and act are a button on the toast (Open), when it has one.
 	label string
 	act   func()
+	// label2 and act2 are a second button (ToastChoice's not now).
+	label2 string
+	act2   func()
 }
 
 // Toast shows a short message at the bottom of the window for 5 seconds.
@@ -490,4 +496,23 @@ func (a *App) Toast(msg string) {
 // a little longer, for the button to be reached.
 func (a *App) ToastAction(msg, label string, act func()) {
 	a.toast = toastState{msg: msg, until: time.Now().Add(8 * time.Second), label: label, act: act}
+}
+
+// ToastChoice is a toast that asks: a button for yes and one for not now
+// (either closes it); it stays a while, for the person to answer.
+func (a *App) ToastChoice(msg, yes string, onYes func(), no string, onNo func()) {
+	a.toast = toastState{msg: msg, until: time.Now().Add(15 * time.Second), label: yes, act: onYes, label2: no, act2: onNo}
+}
+
+// Toasting says whether a toast shows now.
+func (a *App) Toasting() bool { return a.toast.msg != "" && time.Now().Before(a.toast.until) }
+
+// workspaceWatchers are told of each workspace read (OnWorkspace).
+var workspaceWatchers []func(*App, *client.Workspace)
+
+// OnWorkspace has fn told of every workspace the App reads, on the main
+// thread: for what a page offers wherever the person is (a toast).
+// Call it from an init.
+func OnWorkspace(fn func(*App, *client.Workspace)) {
+	workspaceWatchers = append(workspaceWatchers, fn)
 }

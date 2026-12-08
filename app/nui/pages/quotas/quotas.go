@@ -88,8 +88,9 @@ func view(c *ui.Context, p *nui.Page) {
 		full := canManage(w)
 		signs := w.Source == "live" || hub
 		whose := func() {
-			if hub {
-				ui.Text(c, nui.T("These are {0}'s subscriptions", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
+			// One pool, on the Hub, whichever machine shows it.
+			if w.Hub.Name != "" {
+				ui.Text(c, nui.T("{0}'s pool, shared by every machine", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
 			}
 			if !full {
 				ui.Text(c, nui.T("Managing subscriptions needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3)
@@ -124,6 +125,7 @@ func view(c *ui.Context, p *nui.Page) {
 			whose()
 			stats(false)
 			cards()
+			otherMachines(c, p, w, full)
 			if full {
 				addDialog(c, p, signs)
 				keyEditDialog(c, p)
@@ -173,11 +175,25 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			cards()
 		}
+		otherMachines(c, p, w, full)
 		if full {
 			addDialog(c, p, signs)
 			keyEditDialog(c, p)
 		}
 	})
+}
+
+// signedOn is the machine an account was signed in on: the one its
+// sign-in was copied from, else the Hub; "" for what is no sign-in (an
+// API key).
+func signedOn(w *client.Workspace, a client.Account) string {
+	if a.Key == "" || w == nil {
+		return ""
+	}
+	if a.Machine != "" {
+		return a.Machine
+	}
+	return w.Hub.Name
 }
 
 // canManage: this device may change the pool (full permission on the
@@ -333,6 +349,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full bool) {
 			}
 			if tip := longTip(a); tip != "" {
 				chip(c, nui.T("1M context")).Tooltip(tip)
+			}
+			if m := signedOn(p.Workspace(), a); m != "" {
+				chip(c, m).Tooltip(nui.T("Signed in on {0}", m))
 			}
 			if len(a.Fast) > 0 {
 				tip := nui.T("Fast mode for {0}", strings.Join(a.Fast, ", "))

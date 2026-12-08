@@ -614,6 +614,13 @@ func (a *App) overlays(c *ui.Context) {
 			Glass(c, ui.Row(c).MaxWidth(520).Padding(10, 16).Gap(12).Radius(RTile).AlignItems(ui.Center)).
 				Background(k.SheetBG.Alpha(.96)).Children(func() {
 				ui.Text(c, a.toast.msg).TextColor(k.Text).Shrink(1).MinWidth(0)
+				if a.toast.act2 != nil {
+					if Btn(c, a.toast.label2, "", BtnGhost, BtnSm).Clicked() {
+						act := a.toast.act2
+						a.toast = toastState{}
+						act()
+					}
+				}
 				if a.toast.act != nil {
 					if Btn(c, a.toast.label, "", BtnGhost, BtnSm).Clicked() {
 						act := a.toast.act
