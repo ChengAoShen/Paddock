@@ -221,3 +221,137 @@ func TestOwnStringsHaveChinese(t *testing.T) {
 		}
 	}
 }
+
+// A new project's folder is chosen on the machine the agents run on: the
+// picker lists its folders, goes in and up, and fills the path.
+func TestFolderPicker(t *testing.T) {
+	nui.SetLang("en")
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	client.Language, client.EnglishRoles = "en", true
+	src := &recordTasks{Mock: client.NewMock(false)}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/new", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 2400)
+	frames(tt, 3)
+	if tt.HasText("Browse…") {
+		t.Fatal("Browse… before New project…")
+	}
+	if err := tt.Click("New project…"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if err := tt.Click("Browse…"); err != nil {
+		t.Fatalf("no Browse…: %q", tt.Texts())
+	}
+	frames(tt, 2)
+	for _, s := range []string{"Folders on Studio Mac", "/Users/demo", "Projects", "Documents", "Use this folder"} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q in the picker: %q", s, tt.Texts())
+		}
+	}
+	if err := tt.Click("Projects"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if !tt.HasText("/Users/demo/Projects") || !tt.HasText("research") {
+		t.Fatalf("not in Projects: %q", tt.Texts())
+	}
+	if err := tt.Click("research"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if err := tt.Click("Up"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if !tt.HasText("/Users/demo/Projects") || !tt.HasText("Paddock") {
+		t.Fatalf("up did not go back to Projects: %q", tt.Texts())
+	}
+	if err := tt.Click("Use this folder"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if tt.HasText("Folders on Studio Mac") {
+		t.Fatal("the picker stays open")
+	}
+	typeInto(t, tt, "What should the agents do? Paste screenshots or mockups — every agent sees them.", "Look around")
+	if err := tt.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if len(src.made) != 1 || src.made[0].ProjectPath != "/Users/demo/Projects" {
+		t.Fatalf("started with %+v, want the chosen folder", src.made)
+	}
+}
+
+// recordTasks is the sample, keeping the tasks asked of it.
+type recordTasks struct {
+	*client.Mock
+	made []client.NewTask
+}
+
+func (r *recordTasks) CreateTask(ctx context.Context, nt client.NewTask) (*client.Task, error) {
+	r.made = append(r.made, nt)
+	return r.Mock.CreateTask(ctx, nt)
+}
+
+// oldHub is the sample as a Hub from before the folder listing, or one
+// this device may only view.
+type oldHub struct {
+	*client.Mock
+	perm string
+}
+
+func (o *oldHub) ListDirs(ctx context.Context, device, path string) (*client.DirList, error) {
+	return nil, client.ErrOldHub
+}
+
+func (o *oldHub) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := o.Mock.Workspace(ctx)
+	if w != nil && o.perm != "" {
+		cp := *w
+		cp.Hub.Perm = o.perm
+		w = &cp
+	}
+	return w, err
+}
+
+// Without the listing, or without full permission, the path is typed as
+// before.
+func TestFolderPickerDegrades(t *testing.T) {
+	nui.SetLang("en")
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	client.Language, client.EnglishRoles = "en", true
+	for _, perm := range []string{"", "view"} {
+		b := nui.NewSourceBackend(&oldHub{Mock: client.NewMock(false), perm: perm}, nui.Platform{Sample: true, ShellVersion: "test"})
+		a := nui.New(b, nui.Options{Start: "/new", Sync: true})
+		tt := ui.NewTester(a.View, 1440, 2400)
+		frames(tt, 3)
+		if err := tt.Click("New project…"); err != nil {
+			t.Fatal(err)
+		}
+		frames(tt, 2)
+		if perm == "view" {
+			if tt.HasText("Browse…") {
+				t.Error("Browse… for a device that may only view")
+			}
+		} else {
+			if err := tt.Click("Browse…"); err != nil {
+				t.Fatal(err)
+			}
+			frames(tt, 2)
+			if tt.HasText("Browse…") || tt.HasText("Use this folder") {
+				t.Errorf("an older Hub keeps the picker: %q", tt.Texts())
+			}
+			if !tt.HasText("~/Projects/my-app") {
+				t.Errorf("no path to type: %q", tt.Texts())
+			}
+		}
+		a.Close()
+		b.Close()
+	}
+}

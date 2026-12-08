@@ -15,6 +15,7 @@ var (
 	termWSPath   = regexp.MustCompile(`^/v1/sessions/[^/]+/terminals/[^/]+/ws$`)
 	tunnelPath   = regexp.MustCompile(`^/v1/nodes/.+/tunnel/?$`)
 	framePath    = regexp.MustCompile(`^/v1/browser/tabs/.+/frame/?$`)
+	dirsPath     = regexp.MustCompile(`^/v1/(nodes/[^/]+/)?dirs/?$`)
 )
 
 // AgentdPolicy: view-only devices read; approve devices also answer
@@ -25,11 +26,15 @@ var (
 // Hub's own: devices forward ports through the forward service, where the
 // forwarding policy is (CheckForward). The Hub's browser shows its status
 // and small pictures of its tabs to every device; its remote viewer, and
-// what changes it, need full permission.
+// what changes it, need full permission. Listing a machine's folders (the
+// project picker) needs full permission too: only who can start agents
+// there needs to see them.
 func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	switch {
 	case tunnelPath.MatchString(r.URL.Path):
 		return false
+	case dirsPath.MatchString(r.URL.Path):
+		return perm.Allows(pairing.PermFull)
 	case framePath.MatchString(r.URL.Path):
 		// The remote viewer of the Hub's browser: a GET that shows a
 		// signed-in page whole, with the input that goes with it.

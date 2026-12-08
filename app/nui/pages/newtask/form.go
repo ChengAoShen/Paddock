@@ -101,6 +101,8 @@ type form struct {
 	images        []image
 	project       string // a project id, or "new"
 	newPath       string
+	pick          *folderPicker // the folder picker, while open (folders.go)
+	noPicker      bool          // the Hub cannot list folders: the path is typed
 	branch        string
 	wfID          string
 	members       []client.Member

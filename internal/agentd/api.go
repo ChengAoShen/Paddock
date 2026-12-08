@@ -37,6 +37,7 @@ import (
 //	PUT  /v1/defaults/{agent}                     replace one agent's defaults
 //	POST /v1/attachments                          upload (raw body, Content-Type)
 //	GET  /v1/attachments/{hash}                   download
+//	GET  /v1/dirs?path=                           folders in a folder under home (names)
 //
 // and the approval queue, rules, guard and mode endpoints (see
 // approvalRoutes) and the terminal, git and checkout endpoints (see
@@ -187,6 +188,7 @@ func (m *Manager) Handler() http.Handler {
 		_, _ = w.Write(data)
 	})
 	m.termRoutes(mux)
+	m.dirRoutes(mux)
 	if x := m.extension(); x != nil {
 		x.Routes(mux)
 	}

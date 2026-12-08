@@ -91,7 +91,7 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	}
 	card(c, "project").Children(func() {
 		step(nui.T("Project"))
-		projects(c, w, f)
+		projects(c, p, w, f)
 	})
 	card(c, "workflow").Children(func() {
 		step(nui.T("Workflow"))
@@ -131,7 +131,7 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 
 // ── 1 Project ───────────────────────────────────────────────
 
-func projects(c *ui.Context, w *client.Workspace, f *form) {
+func projects(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	k := nui.Tok(c)
 	grid := nui.CardGrid(c, 230, 0, 8)
 	cols := 1
@@ -174,7 +174,12 @@ func projects(c *ui.Context, w *client.Workspace, f *form) {
 		}
 	})
 	if f.project == "new" {
-		nui.TextBox(c, &f.newPath, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder or a git repository on the Hub"))
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			nui.TextBox(c, &f.newPath, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder or a git repository on the Hub")).
+				Grow(1).MinWidth(0)
+			browseButton(c, p, w, f)
+		})
+		pickerDialog(c, p, w, f)
 	}
 	// On the cards' grid: the field takes one column, edge to edge.
 	ui.Grid(c).Columns(cols).Gap(8).Children(func() {

@@ -57,7 +57,25 @@ func importDialog(c *ui.Context, p *nui.Page) {
 			n++
 		}
 	}
+	// A remote Hub reads its own machine's histories, not this computer's.
+	where := ""
+	if src := p.App.Backend().Source(); src != nil && src.Kind() == "hub" {
+		name := ""
+		if w != nil {
+			name = w.Hub.Name
+		}
+		if name == "" {
+			name = nui.T("the Hub")
+		}
+		where = nui.T("Conversations found on {0}", name)
+	}
 	nui.Modal(c, &imp.open, nui.T("Import external conversations"), 640, func() {
+		if where != "" {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				nui.Icon(c, "circle.hexagongrid", 13).TextColor(k.Text3)
+				nui.Faint(c, where)
+			})
+		}
 		switch {
 		case !d.Ready:
 			nui.Faint(c, nui.T("Looking for conversations…"))

@@ -42,6 +42,10 @@ func TestAgentdPolicy(t *testing.T) {
 		{"GET", "/v1/browser/tabs/T1/frame", pairing.PermFull},
 		{"GET", "/v1/browser/tabs/T1/frame/", pairing.PermFull},
 		{"POST", "/v1/browser/tabs/T1/input", pairing.PermFull},
+		// A machine's folders, for the project picker: full devices only.
+		{"GET", "/v1/dirs?path=~/Projects", pairing.PermFull},
+		{"GET", "/v1/dirs/", pairing.PermFull},
+		{"GET", "/v1/nodes/gpu/dirs?path=", pairing.PermFull},
 	} {
 		for _, p := range perms {
 			r := httptest.NewRequest(tc.method, "http://agentd"+tc.path, http.NoBody)

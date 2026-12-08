@@ -25,6 +25,16 @@ func init() {
 		"{0} open":                  "{0} 个连接",
 		"Close port":                "关闭端口",
 		"Stop forwarding this port": "停止转发这个端口",
+		// New task › the folder picker.
+		"the Hub": "Hub",
+		"Browse…": "浏览…",
+		"Choose a folder on the machine the agents run on": "在运行智能体的机器上选择文件夹",
+		"Folders on {0}":   "{0} 上的文件夹",
+		"Up":               "上一级",
+		"No folders here.": "这里没有文件夹。",
+		"Use this folder":  "使用这个文件夹",
+		// Import: whose conversations are listed.
+		"Conversations found on {0}": "在 {0} 上找到的对话",
 	} {
 		zhNative[en] = zh
 	}

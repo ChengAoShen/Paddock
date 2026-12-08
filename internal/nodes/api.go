@@ -38,6 +38,7 @@ type AddRequest struct {
 //	GET    /v1/nodes/{name}/logs?lines= the node's agentd.log (text)
 //	POST   /v1/nodes/{name}/agents/{id}/install  {via?} -> agentd.InstallJob, on that machine ("local": this one)
 //	GET    /v1/nodes/{name}/agents/{id}/install  its last install there
+//	GET    /v1/nodes/{name}/dirs?path=  folders in a folder of that machine's home (agentd.DirList)
 //	POST   /v1/nodes/{name}/tunnel?host=&port=   Upgrade: paddock-tunnel -> 101, then a TCP connection to that
 //	                                    loopback port of the node (this machine's processes only: the remote
 //	                                    layer refuses it to devices, who forward ports under its policy)
@@ -165,6 +166,10 @@ func (h *Hub) routes(mux *http.ServeMux) {
 			io.Reader
 			io.WriteCloser
 		}{buf.Reader, conn}, up)
+	})
+	mux.HandleFunc("GET /v1/nodes/{name}/dirs", func(w http.ResponseWriter, r *http.Request) {
+		l, err := h.Dirs(r.Context(), r.PathValue("name"), r.URL.Query().Get("path"))
+		writeJSON(w, l, err)
 	})
 	mux.HandleFunc("GET /v1/nodes/{name}/logs", func(w http.ResponseWriter, r *http.Request) {
 		lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))

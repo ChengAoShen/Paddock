@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -414,6 +415,28 @@ func (h *Hub) InstallStatus(ctx context.Context, name, agent string) (agentd.Ins
 	}
 	var j agentd.InstallJob
 	return j, r.Do(ctx, "GET", "/v1/agents/"+url.PathEscape(agent)+"/install", nil, &j)
+}
+
+// Dirs lists the folders in a folder of a machine's home: this one
+// (agentd.ListDirs), or a connected node's (its agentd's GET /v1/dirs).
+func (h *Hub) Dirs(ctx context.Context, name, path string) (agentd.DirList, error) {
+	if agentd.IsLocalNode(name) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return agentd.DirList{}, err
+		}
+		return agentd.ListDirs(home, path)
+	}
+	r, err := h.API(name)
+	if err != nil {
+		return agentd.DirList{}, err
+	}
+	var l agentd.DirList
+	err = r.Do(ctx, "GET", "/v1/dirs?path="+url.QueryEscape(path), nil, &l)
+	if err != nil && strings.Contains(err.Error(), "404 Not Found") {
+		err = fmt.Errorf("node %s runs an older Paddock that cannot list its folders; update it, or type the path", name)
+	}
+	return l, err
 }
 
 // forwardChannel is the channel a Hub opens on a dial-in node for a
