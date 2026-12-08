@@ -93,6 +93,8 @@ var zhNativeSession = map[string]string{
 	"Continue as its own conversation":           "作为独立对话继续",
 	"A fork of this conversation, in a worktree of its own, with the side conversation in it":                                                                 "从本对话分叉，使用自己的工作树，并带上旁支对话",
 	"Ask about the work in progress: what it is doing, why, where something is. The answer stays here, out of the conversation, and the agent keeps working.": "询问进行中的工作：在做什么、为什么、某样东西在哪里。回答留在这里，不进入对话，Agent 继续工作。",
+	"Split into lines…": "拆分成多条线…",
+	"Give each line of work to the agent that suits it (⌘⇧S)": "把每条工作线交给合适的 Agent（⌘⇧S）",
 }
 
 func init() {

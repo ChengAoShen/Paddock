@@ -65,7 +65,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	full := nui.Can(w, "full")
 	hd.Children(func() {
 		if treeBtn {
-			if nui.IconBtn(c, "board", nui.T("Agent tree"), 16).Clicked() {
+			// The column's own sign, as the Changes button's: the board's
+			// mark here read as "split" or "the board".
+			if nui.IconBtn(c, "sidebar.left", nui.T("Agent tree"), 16).Clicked() {
 				st.treeFly = true
 			}
 		}
@@ -96,8 +98,11 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				setView(p, a.ID, view, was, term)
 			}
 		}
-		if full && !p.Phone {
-			if nui.Btn(c, labelIf(width >= 760, nui.T("Split")), "split", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Split this conversation into lines (⌘⇧S)")).Clicked() {
+		// Split has a button where the header has the room for a word on
+		// it; narrower, it is a line of the ⋯ menu (an icon alone said
+		// nothing, and crowded the name).
+		if full && !p.Phone && width >= 760 {
+			if nui.Btn(c, nui.T("Split"), "split", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Split this conversation into lines (⌘⇧S)")).Clicked() {
 				openSplit(st, selectionOf(st, d), "")
 			}
 		}
@@ -412,6 +417,11 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 			}
 		})
+		if !p.Phone {
+			if m.Item(nui.T("Split into lines…")).Subtitle(nui.T("Give each line of work to the agent that suits it (⌘⇧S)")).Chosen() {
+				openSplit(st, selectionOf(st, d), "")
+			}
+		}
 		if m.Item(nui.T("Undo last turn")).Chosen() {
 			ask(st, nui.T("Undo the last turn? Files go back to before it; the undone branch is kept."), nui.T("Undo last turn"), func() {
 				p.App.Do(func(ctx context.Context, s client.Source) error {
