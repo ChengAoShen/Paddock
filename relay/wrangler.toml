@@ -46,7 +46,7 @@ PUSH_PER_10_MIN = "120"
 # APNs: your app's bundle ID and team (public values).
 APNS_TOPIC = "ing.paddock.app"
 APNS_TEAM_ID = "74WR45TF7C"
-APNS_KEY_ID = "KEYID00000"
+APNS_KEY_ID = "8AJF829Z67"
 
 # Secrets (never in this file): set with `npx wrangler secret put NAME`.
 #   APNS_KEY_P8           contents of the AuthKey_XXXX.p8 file from Apple
