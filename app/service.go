@@ -42,7 +42,11 @@ func (p *Paddock) use(kind string) {
 	switch kind {
 	case "live":
 		o := client.LiveOptions{FileURL: fileURL}
-		if !isPhone() {
+		if dev := os.Getenv("PADDOCK_AGENTD"); dev != "" && !isPhone() {
+			// Development: another agentd than this machine's own (a
+			// throwaway one, with its own home), and no services started.
+			o.Agentd = dev
+		} else if !isPhone() {
 			o.Paired = localPaired
 			ensureLocal()
 		}
