@@ -325,7 +325,8 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if nerr == nil {
 		for _, n := range nodes {
 			if n.Kind == "hub" && n.Info != nil {
-				for _, a := range n.Info.Agents {
+				ins, _ := dedupPrograms(n.Info.Agents)
+				for _, a := range ins {
 					versions[a.ID] = a.Version
 				}
 			}

@@ -211,11 +211,13 @@ func mergeAgents(reg []agentd.Agent, detected []AgentInfo) []AgentInfo {
 		out = append(out, AgentInfo{ID: a.ID, Name: a.Name, Installed: a.Installed, ACP: true})
 	}
 	for _, d := range detected {
+		d.ID = agentd.RegistryID(d.ID) // agentcfg's "agy" is the registry's "antigravity"
 		if i, ok := idx[d.ID]; ok {
 			out[i].Version = d.Version
 			continue
 		}
 		if d.Installed {
+			idx[d.ID] = len(out)
 			out = append(out, d)
 		}
 	}
