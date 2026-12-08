@@ -25,6 +25,7 @@ import (
 
 	"paddock/internal/mcpbus"
 	"paddock/internal/native"
+	"paddock/internal/shellenv"
 )
 
 var (
@@ -86,6 +87,11 @@ func main() {
 		return
 	}
 	log.SetFlags(log.Ltime)
+	// Opened from Finder or a launcher, the app gets a bare PATH and
+	// would not see agents installed in ~/.local/bin, Homebrew, npm etc.
+	if !phoneOS {
+		shellenv.Fix()
+	}
 	// A soft limit on the Go heap (CONCEPTS.md §13.5: the client stays
 	// under 300 MB): the GC works harder near it rather
 	// than letting garbage double the heap. GOMEMLIMIT overrides it.
