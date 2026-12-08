@@ -250,7 +250,7 @@ func TestRunningToolShowsOutput(t *testing.T) {
 // What happened around the conversation reads as quiet lines of it.
 func TestNoteLines(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1500)
 	tt.Frame()
 	for _, s := range []string{"Context compacted · 452k → 38k tokens", "Retrying the request · attempt 2 of 10 · in 4s · overloaded"} {
 		if !tt.HasText(s) {
@@ -333,7 +333,7 @@ func TestAgentImages(t *testing.T) {
 	if d := detail(t, m, "a-frontend"); len(d.Items[2].Tool.Images) != 1 {
 		t.Fatalf("the sample has no tool image: %+v", d.Items[2].Tool)
 	}
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1500)
 	tt.Frame()
 	if err := tt.Click("Image"); err != nil {
 		t.Fatalf("no image under the tool card: %v", err)

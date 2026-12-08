@@ -453,6 +453,9 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "tool", Time: at(11), Tool: &ToolCall{ID: "f2", Title: "paddock · screenshot http://localhost:5173/signin", Kind: "fetch", Status: "completed",
 			Images: []Attachment{{Hash: "mock-design", Mime: "image/png", URL: "att:mock-design"}}}})
 		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot"})
+		// A message that names an image file: the picture follows it.
+		add(Item{Kind: "agent", Time: at(10), Text: "The button is in. Here is the sign-in screen with it: ![Sign-in screen](screenshots/signin.png)"})
+		add(Item{Kind: "deliverable", Time: at(10), Deliverable: "d-shot"})
 		add(Item{Kind: "permission", Time: at(1), Text: "Run npm install", Approval: "ap-1", Tool: &ToolCall{ID: "f3", Title: "npm install @simplewebauthn/browser@13", Kind: "execute", Status: "pending", Input: "npm install @simplewebauthn/browser@13"}})
 		d.Files = []ChangedFile{{Path: "web/src/routes/signin/+page.svelte", Added: 57, Removed: 9, Status: "modified"}, {Path: "web/src/lib/passkey.ts", Added: 81, Removed: 0, Status: "added"}}
 		d.Checkpoints = []Checkpoint{{N: 1, Time: at(39), Message: "before turn 1"}, {N: 2, Time: at(11), Message: "form done"}}
