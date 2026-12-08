@@ -397,6 +397,7 @@ var extraShots = []shotCase{
 		click("Add")(t, a, tt)
 	}},
 	{name: "devices-invite-zh", path: "/devices?add=invite", lang: "zh", w: 1080, h: 800},
+	{name: "devices-ssh-form-zh", path: "/devices?add=ssh", lang: "zh", w: 1080, h: 800},
 	{name: "library-import-light", path: "/library", lang: "en", w: 1440, h: 900, do: click("Import")},
 	{name: "library-plan-dark", path: "/library", lang: "en", dark: true, w: 1440, h: 900, do: click("Import|Agents|Preview|Details")},
 	{name: "library-skills-zh", path: "/library", lang: "zh", w: 1080, h: 800, do: click("导入|技能|Git")},

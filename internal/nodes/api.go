@@ -87,6 +87,13 @@ func (h *Hub) routes(mux *http.ServeMux) {
 		stop, _ := strconv.ParseBool(r.URL.Query().Get("stop"))
 		writeJSON(w, map[string]bool{"ok": true}, h.Remove(r.Context(), r.PathValue("name"), stop))
 	})
+	mux.HandleFunc("GET /v1/nodes/ssh-hosts", func(w http.ResponseWriter, r *http.Request) {
+		hosts := h.ConfigHosts()
+		if hosts == nil {
+			hosts = []SSHHost{}
+		}
+		writeJSON(w, hosts, nil)
+	})
 	mux.HandleFunc("PUT /v1/nodes/{name}/label", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`

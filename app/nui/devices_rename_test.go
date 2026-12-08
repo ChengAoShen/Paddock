@@ -39,3 +39,50 @@ func TestDeviceRightClickRenames(t *testing.T) {
 		t.Fatalf("not renamed: %q", tt.Texts())
 	}
 }
+
+// The sidebar's Rename… opens the Devices page's sheet for that machine.
+func TestSidebarMachineRename(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/settings")
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if tt.HasText("This machine Studio Mac") {
+		t.Fatal("sidebar still prefixes This machine")
+	}
+	a.Go("/devices?rename=build")
+	for range 3 {
+		tt.Frame()
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("Build Box")
+	tt.Key(0, ui.KeyEnter)
+	for range 5 {
+		tt.Frame()
+	}
+	for _, d := range a.Workspace().Devices {
+		if d.ID == "build" && d.Name == "Build Box" {
+			return
+		}
+	}
+	t.Fatalf("not renamed: %q", tt.Texts())
+}
+
+func TestSidebarMachineMenu(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/settings")
+	tt := ui.NewTester(a.View, 1440, 1600)
+	tt.Frame()
+	if err := tt.RightClick("gpu-workstation"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Rename…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Menu())
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if !tt.HasText("Rename machine") {
+		t.Fatalf("no rename sheet: %q", tt.Texts())
+	}
+}

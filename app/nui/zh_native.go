@@ -20,6 +20,11 @@ var zhNative = map[string]string{
 	"Its own subscription, switching accounts when one runs out":                 "用自己的订阅，额度用完自动换账号",
 	"When an account runs out, switch to my next {0} account":                    "一个账号额度用完时，自动换到下一个 {0} 账号",
 	"Stays on {0}'s own models. Add more accounts under Subscriptions & quotas.": "仍只用 {0} 自己的模型。在「订阅与额度」里添加更多账号。",
+	// Devices › Add an SSH host, simpler.
+	"Add another machine to the network.":  "添加另一台设备，加入网络。",
+	"From your SSH config":                 "来自你的 SSH 配置",
+	"Password (only without an SSH key)":   "密码（没有 SSH 密钥时才需要）",
+	"Used once to set up a key; not saved": "只用一次来配好密钥，不会保存",
 	// Devices › rename a machine.
 	"Rename machine": "重命名机器",
 	"Only how it is shown in Paddock; leave empty for the default.": "只改它在 Paddock 里显示的名字；留空则恢复默认。",

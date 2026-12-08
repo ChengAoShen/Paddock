@@ -157,6 +157,33 @@ func (l *Live) InviteNode(ctx context.Context, name string) (*NodeInvite, error)
 	return &out, l.agentd.do(ctx, http.MethodPost, "/v1/nodes/invite", map[string]any{"name": name}, &out)
 }
 
+// SSHHost is a host named in the Hub's ssh config.
+type SSHHost struct {
+	Alias    string `json:"alias"`
+	HostName string `json:"host_name,omitempty"`
+	User     string `json:"user,omitempty"`
+}
+
+// SSHHostLister lists the hosts in the Hub's ssh config, to pick one to
+// add.
+type SSHHostLister interface {
+	SSHHosts(ctx context.Context) ([]SSHHost, error)
+}
+
+var (
+	_ SSHHostLister = (*Live)(nil)
+	_ SSHHostLister = (*Mock)(nil)
+)
+
+func (l *Live) SSHHosts(ctx context.Context) ([]SSHHost, error) {
+	var out []SSHHost
+	return out, l.agentd.do(ctx, http.MethodGet, "/v1/nodes/ssh-hosts", nil, &out)
+}
+
+func (m *Mock) SSHHosts(ctx context.Context) ([]SSHHost, error) {
+	return []SSHHost{{Alias: "gpu-box", HostName: "10.0.0.7", User: "me"}, {Alias: "lab-server", HostName: "lab.example.edu"}}, nil
+}
+
 func (l *Live) RenameNode(ctx context.Context, name, label string) error {
 	err := l.agentd.do(ctx, http.MethodPut, "/v1/nodes/"+url.PathEscape(name)+"/label", map[string]string{"label": label}, nil)
 	l.notify(Change{Kind: "workspace"})

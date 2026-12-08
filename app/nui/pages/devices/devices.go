@@ -59,6 +59,7 @@ type state struct {
 
 	// rename: the machine (its node id, "local" for the Hub) being renamed.
 	rename, renameTo string
+	renameAsked      string // the ?rename= query already acted on
 
 	hubs     []nui.HubSummary
 	hubsRead bool
@@ -606,9 +607,12 @@ type addState struct {
 	// Hub's own key there, never stored.
 	needPassword, refused bool
 	password              string
-	inv                   *client.NodeInvite
-	busy                  bool
-	err                   string
+	// hosts: the Hub's ssh config, offered to pick from.
+	hosts       []client.SSHHost
+	hostsLoaded bool
+	inv         *client.NodeInvite
+	busy        bool
+	err         string
 }
 
 // renameDialog renames a machine as shown (st.rename).
@@ -691,6 +695,22 @@ func joinCommand(inv *client.NodeInvite) string {
 func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 	k := nui.Tok(c)
 	a := &st.add
+	// /devices?rename=<id> (the sidebar's Rename…) opens the rename sheet.
+	if q := p.Query("rename"); q != "" && q != st.renameAsked && p.App.Workspace() != nil {
+		st.renameAsked = q
+		for _, d := range p.App.Workspace().Devices {
+			id := strings.TrimPrefix(d.ID, "node:")
+			if d.Kind == "hub" {
+				id = "local"
+			}
+			if id == q {
+				st.rename, st.renameTo = q, d.Name
+			}
+		}
+		p.Replace("/devices")
+	} else if q == "" {
+		st.renameAsked = ""
+	}
 	// /devices?add=ssh (the sidebar's Add a machine over SSH) opens the form.
 	if q := p.Query("add"); q != st.asked {
 		st.asked = q
@@ -770,19 +790,57 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 						nui.ErrorText(c, nui.T("Wrong password, try again."))
 					}
 				default:
-					ui.Text(c, nui.T("Run agents on another computer you can reach over SSH, such as a server or a workstation. Paddock signs in, installs its small background service there and starts it; nothing else on that machine changes.")).
-						FontSize(nui.FSSm).TextColor(k.Text2)
-					ui.Column(c).Gap(4).Children(func() {
+					ui.Text(c, nui.T("Add another machine to the network.")).FontSize(nui.FSSm).TextColor(k.Text2)
+					if !a.hostsLoaded {
+						a.hostsLoaded = true
+						src := p.App.Backend().Source()
+						go func() {
+							var hs []client.SSHHost
+							if l, ok := src.(client.SSHHostLister); ok {
+								hs, _ = l.SSHHosts(context.Background())
+							}
+							p.App.Update(func() { a.hosts = hs })
+						}()
+					}
+					if len(a.hosts) > 0 {
+						ui.Column(c.Key("f:hosts")).Gap(6).Children(func() {
+							nui.SectLabel(c, nui.T("From your SSH config"))
+							ui.Row(c).Wrap().Gap(6).Children(func() {
+								for _, h := range a.hosts {
+									tip := h.HostName
+									if h.User != "" && tip != "" {
+										tip = h.User + "@" + tip
+									}
+									b := ui.ButtonBase(c.Key("h:"+h.Alias)).Height(26).Padding(0, 10).Radius(nui.RTag).Background(k.Well).Label(h.Alias)
+									if tip != "" {
+										b.Tooltip(tip)
+									}
+									if a.host == h.Alias {
+										b.Border(1, k.Accent)
+									}
+									b.Children(func() {
+										ui.Text(c, h.Alias).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
+									})
+									if b.Clicked() {
+										a.host = h.Alias
+									}
+								}
+							})
+						})
+					}
+					ui.Column(c.Key("f:host")).Gap(4).Children(func() {
 						nui.SectLabel(c, nui.T("Host"))
 						if nui.TextBox(c, &a.host, "user@192.168.1.20").Font(nui.Mono).AutoFocus().Submitted() && strings.TrimSpace(a.host) != "" && !a.busy {
 							add("")
 						}
-						nui.Faint(c, nui.T("What you would type after ssh: user@address, or a Host name from ~/.ssh/config. Keys and settings from ~/.ssh are used; if none works you will be asked for a password."))
 					})
-					ui.Column(c).Gap(4).Children(func() {
+					ui.Column(c.Key("f:pw")).Gap(4).Children(func() {
+						nui.SectLabel(c, nui.T("Password (only without an SSH key)"))
+						nui.TextBox(c, &a.password, nui.T("Used once to set up a key; not saved")).Password()
+					})
+					ui.Column(c.Key("f:name")).Gap(4).Children(func() {
 						nui.SectLabel(c, nui.T("Name (optional)"))
 						nui.TextBox(c, &a.name, "build-server")
-						nui.Faint(c, nui.T("How the machine is shown in Paddock. Defaults to the host name."))
 					})
 				}
 				if a.busy {

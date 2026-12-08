@@ -1,6 +1,7 @@
 package nui
 
 import (
+	"net/url"
 	"sort"
 	"strings"
 
@@ -485,9 +486,6 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 			dot = k.Red
 		}
 		name := d.Name
-		if d.This {
-			name = T("This machine") + " " + d.Name
-		}
 		sub := []string{}
 		if d.Kind == "hub" {
 			sub = append(sub, strings.Split(d.OS, "/")[0])
@@ -499,6 +497,27 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 		}
 		row := ui.ButtonBase(c.Key("m:"+d.ID)).Height(32).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).
 			Tooltip(strings.Join(append([]string{d.Name}, sub...), " · "))
+		if w.Hub.Perm != "view" && w.Hub.Perm != "approve" && d.Kind != "phone" && d.Kind != "desktop" {
+			id := strings.TrimPrefix(d.ID, "node:")
+			if d.Kind == "hub" {
+				id = "local"
+			}
+			row.PopoverMenu(func(m *ui.Menu) {
+				if m.Item(T("Rename…")).Chosen() {
+					a.Go("/devices?rename=" + url.QueryEscape(id))
+				}
+				if term, ok := a.b.(Terminals); ok && d.Online {
+					if m.Item(T("Open a terminal on this machine")).Chosen() {
+						node := id
+						if d.This || id == "local" {
+							node = ""
+						}
+						label := d.Name
+						go func() { _ = term.OpenMachineShell(node, label) }()
+					}
+				}
+			})
+		}
 		if row.Hovered() {
 			row.Background(k.Hover)
 		}

@@ -409,3 +409,69 @@ func addKnownHost(file, hostname string, key ssh.PublicKey) error {
 
 // portOf parses a port, 0 when not a number.
 func portOf(s string) int { n, _ := strconv.Atoi(s); return n }
+
+// SSHHost is a host the user's ssh config names, as the add-a-machine
+// sheet offers it.
+type SSHHost struct {
+	Alias    string `json:"alias"`
+	HostName string `json:"host_name,omitempty"`
+	User     string `json:"user,omitempty"`
+}
+
+// ConfigHosts lists the Host names in sshDir/config (and the files it
+// includes) that name one machine: no patterns.
+func ConfigHosts(sshDir string) []SSHHost {
+	seen := map[string]bool{}
+	var out []SSHHost
+	var walk func(file string, depth int)
+	walk = func(file string, depth int) {
+		if depth > 8 {
+			return
+		}
+		f, err := os.Open(file)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || line[0] == '#' {
+				continue
+			}
+			k, v := splitKV(line)
+			switch k {
+			case "host":
+				for _, h := range splitArgs(v) {
+					if h == "" || strings.ContainsAny(h, "*?!") || seen[h] {
+						continue
+					}
+					seen[h] = true
+					t := resolveSSH(sshDir, h)
+					hn := t.HostName
+					if hn == h {
+						hn = ""
+					}
+					out = append(out, SSHHost{Alias: h, HostName: hn, User: t.User})
+				}
+			case "include":
+				for _, pat := range splitArgs(v) {
+					if strings.HasPrefix(pat, "~/") {
+						pat = filepath.Join(filepath.Dir(sshDir), pat[2:])
+					} else if !filepath.IsAbs(pat) {
+						pat = filepath.Join(sshDir, pat)
+					}
+					files, _ := filepath.Glob(pat)
+					for _, inc := range files {
+						walk(inc, depth+1)
+					}
+				}
+			}
+		}
+	}
+	walk(filepath.Join(sshDir, "config"), 0)
+	return out
+}
+
+// ConfigHosts lists the hosts in the Hub's ssh config.
+func (h *Hub) ConfigHosts() []SSHHost { return ConfigHosts(h.opts.SSHDir) }
