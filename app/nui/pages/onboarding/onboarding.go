@@ -96,7 +96,7 @@ func view(c *ui.Context, p *nui.Page) {
 func intro(c *ui.Context, st *state) {
 	k := nui.Tok(c)
 	ui.Text(c, nui.T("Your agents, one team")).FontSize(28).Bold().LetterSpacing(-0.5).TextColor(k.Text)
-	ui.Text(c, nui.T("Paddock runs Claude Code, Codex, Antigravity and the others side by side — each in its own worktree, talking on a shared team bus — and spends your subscriptions before any pay-as-you-go key.")).
+	ui.Text(c, nui.T("Claude Code, Codex and others work side by side as one team, using your subscriptions first.")).
 		FontSize(15).LineHeight(1.55).TextColor(k.Text2).Wrap().Margin(10, 0, 0, 0)
 	ui.Row(c).Gap(10).Wrap().Margin(22, 0, 28, 0).Children(func() {
 		for _, v := range vendors {
@@ -107,9 +107,9 @@ func intro(c *ui.Context, st *state) {
 	})
 	ui.Column(c).Gap(12).Children(func() {
 		for _, f := range [][3]string{
-			{"people", "Teams across vendors", "A lead plans and delegates; workers build in parallel; you approve what matters."},
-			{"gauge", "Every subscription in one place", "Quotas and resets for ChatGPT, Claude, Copilot, GLM, Kimi and more; requests route to what has room."},
-			{"laptopcomputer.and.iphone", "From your phone", "Pair once, then approve and follow along from anywhere — end-to-end encrypted."},
+			{"people", "Teams across vendors", "A lead delegates, workers build in parallel, you approve"},
+			{"gauge", "Every subscription in one place", "Every quota at a glance. Requests go where there is room."},
+			{"laptopcomputer.and.iphone", "From your phone", "Pair once, approve from anywhere. End-to-end encrypted."},
 		} {
 			ui.Row(c.Key(f[1])).Gap(12).AlignItems(ui.Start).Children(func() {
 				ui.Box(c).Size(30, 30).Radius(8).Center().Shrink(0).Background(k.Well).Border(1, k.Hairline).TextColor(k.Text).Children(func() {
@@ -139,17 +139,17 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 	ui.Column(c).Gap(12).Margin(22, 0, 0, 0).Children(func() {
 		desktop := !pf.Phone && !pf.Browser
 		if desktop {
-			sub := nui.T("Agents run here. You can add your other computers later.")
+			sub := nui.T("Agents run here. Add other machines later.")
 			if w != nil && w.Hub.Agentd {
-				sub = nui.T("Agents run here (Paddock is already running on it). You can add your other computers later.")
+				sub = nui.T("Paddock already runs here. Add other machines later.")
 			}
 			choice(c, st, "live", "cpu", nui.T("Use this machine"), sub)
-			choice(c, st, "hub", "link", nui.T("Join a network"), nui.T("Connect to another computer's Paddock: paste the pairing link its Devices › Pair a device shows."))
+			choice(c, st, "hub", "link", nui.T("Join a network"), nui.T("Paste the pairing link from another machine's Devices page"))
 			if st.choice == "hub" {
 				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()
 			}
 		} else if !pf.Browser {
-			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("Scan the code that “paddock pair” or Devices › Pair a device shows on your computer."))
+			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("Scan the code in Devices › Pair a device"))
 		}
 		if pf.Sample && desktop {
 			// quiet: a link under the two ways to start
@@ -167,7 +167,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 				st.choice = "mock"
 			}
 		} else if pf.Sample {
-			choice(c, st, "mock", "sparkle", nui.T("Look around first"), nui.T("A sample workspace with a team at work. Nothing runs."))
+			choice(c, st, "mock", "sparkle", nui.T("Look around first"), nui.T("A sample team at work. Nothing runs."))
 		}
 	})
 	if st.err != "" {
@@ -213,7 +213,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 			}
 			code := strings.TrimSpace(st.code)
 			if !strings.HasPrefix(code, "paddock://") {
-				st.err = nui.T("Paste the pairing link from the other computer first.")
+				st.err = nui.T("Paste the pairing link from the other machine first.")
 				return
 			}
 			// Pairing switches the source to that computer's Hub.

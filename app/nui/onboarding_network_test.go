@@ -73,7 +73,7 @@ func TestOnboardingJoinsANetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Paste the pairing link from the other computer first.") || b.joined != "" {
+	if !tt.HasText("Paste the pairing link from the other machine first.") || b.joined != "" {
 		t.Fatalf("started without a link: %q", tt.Texts())
 	}
 	if err := tt.Click("paddock://pair?o=…"); err != nil {

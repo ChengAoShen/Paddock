@@ -95,7 +95,7 @@ func view(c *ui.Context, p *nui.Page) {
 	if pr, ok := p.App.Backend().(nui.Pairing); ok {
 		nui.GroupHead(c, nui.T("Hub"))
 		nui.CardList(c, func() {
-			sub := nui.T("Scan the code that “paddock pair” or Devices › Pair a device shows on your computer.")
+			sub := nui.T("Scan the code in Devices › Pair a device")
 			nui.SettingRow(c, nui.T("Pair with a Hub"), sub, func() {
 				if nui.Btn(c, nui.T("Scan code"), "qrcode", nui.BtnPrimary, nui.BtnSm).Clicked() {
 					msg = ""
@@ -127,7 +127,7 @@ func sample(c *ui.Context, p *nui.Page, source string) {
 	switch {
 	case source == "mock" && pf.Phone:
 		nui.CardList(c, func() {
-			nui.SettingRow(c, nui.T("Sample workspace"), nui.T("A sample workspace with a team at work. Nothing runs."), func() {
+			nui.SettingRow(c, nui.T("Sample workspace"), nui.T("A sample team at work. Nothing runs."), func() {
 				if nui.Btn(c, nui.T("Leave the sample"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 					p.App.SetSource("hub")
 				}
@@ -135,7 +135,7 @@ func sample(c *ui.Context, p *nui.Page, source string) {
 		}).Margin(8, 0, 0, 0)
 	case source != "mock" && pf.Sample:
 		nui.CardList(c, func() {
-			nui.SettingRow(c, nui.T("Look around first"), nui.T("A sample workspace with a team at work. Nothing runs."), func() {
+			nui.SettingRow(c, nui.T("Look around first"), nui.T("A sample team at work. Nothing runs."), func() {
 				if nui.Btn(c, nui.T("Try the sample"), "sparkle", nui.BtnDefault, nui.BtnSm).Clicked() {
 					p.App.SetSource("mock")
 				}
