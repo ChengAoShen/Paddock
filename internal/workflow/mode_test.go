@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -238,6 +240,27 @@ func TestTriggeredRunToldItsEvent(t *testing.T) {
 	p := rt.promptsOf(r.Steps[0].Session)[0]
 	if !strings.HasPrefix(p, "Summarise the deploy.\n\nWhat started this run (a webhook trigger): {") || !strings.Contains(p, `"service":"api"`) {
 		t.Fatalf("prompt %q", p)
+	}
+}
+
+// A deploy watch runs its check command in the project, as the person
+// would: a relative path in it is the project's.
+func TestWatchDeployChecksInTheProject(t *testing.T) {
+	rt := newFakeRT()
+	e := openTest(t, rt, nil)
+	defer e.Close()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "deployed"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.Start(StartRequest{Dir: dir, Goal: "watch it", Definition: &Definition{Kind: KindWatch, Lead: Member{Agent: "codex"},
+		Watch: &Watch{Source: WatchDeploy, Command: "test -f deployed"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
+	if r.Reason != "deploy succeeded" || len(r.Steps) != 0 {
+		t.Fatalf("watch ended %q after %d helper steps", r.Reason, len(r.Steps))
 	}
 }
 

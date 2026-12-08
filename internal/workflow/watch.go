@@ -93,7 +93,7 @@ func runWatch(ctx context.Context, x *job) error {
 			status, sum := x.e.rt.Report(s.Session)
 			x.finishStep(i, StepDone, firstNonEmpty(status, "done"), firstNonEmpty(sum, t.Text))
 		}
-		events, terminal, state, err := x.e.observe(ctx, w, &st)
+		events, terminal, state, err := x.e.observe(ctx, w, d.Dir, &st)
 		if err != nil {
 			x.e.log.Info("watch check failed", "run", x.c.run.ID, "err", err)
 		}
@@ -165,10 +165,10 @@ func describeWatch(w *Watch, repo string) string {
 
 // observe checks the watched thing once: events to hand to helpers, a
 // terminal reason ("" while it goes on) and a short state for the board.
-func (e *Engine) observe(ctx context.Context, w *Watch, st *watchState) ([]watchEvent, string, string, error) {
+func (e *Engine) observe(ctx context.Context, w *Watch, dir string, st *watchState) ([]watchEvent, string, string, error) {
 	switch w.Source {
 	case WatchDeploy:
-		out, code, err := Shell(ctx, "", w.Command, 10*time.Minute)
+		out, code, err := Shell(ctx, dir, w.Command, 10*time.Minute) // in the project, as the person would run it
 		if err != nil {
 			return nil, "", "", err
 		}
