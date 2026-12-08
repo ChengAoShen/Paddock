@@ -39,6 +39,7 @@ type fake struct {
 	interrupt chan struct{}
 	steers    chan string // the lines of user messages that carry a priority
 	mode      string
+	effort    string // the effortLevel apply_flag_settings last set
 	sid       string
 	cwd       string
 	inited    bool
@@ -99,7 +100,12 @@ func (f *fake) input(m map[string]any, users chan map[string]any) {
 		}
 		switch req["subtype"] {
 		case "initialize":
-			ok(map[string]any{"commands": []any{map[string]any{"name": "compact", "description": "Compact the conversation", "argumentHint": "[focus]"}}})
+			ok(map[string]any{"commands": []any{map[string]any{"name": "compact", "description": "Compact the conversation", "argumentHint": "[focus]"}},
+				"models": []any{
+					map[string]any{"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)", "supportsEffort": true, "supportedEffortLevels": []any{"low", "medium", "high", "xhigh", "max"}},
+					map[string]any{"value": "sonnet", "resolvedModel": "claude-sonnet-5-5", "displayName": "Sonnet 5.5", "supportsEffort": true, "supportedEffortLevels": []any{"low", "medium", "high"}},
+					map[string]any{"value": "claude-haiku-4-5-20251001", "resolvedModel": "claude-haiku-4-5-20251001", "displayName": "Haiku 4.5"},
+				}})
 		case "interrupt":
 			ok(map[string]any{})
 			select {
@@ -112,6 +118,12 @@ func (f *fake) input(m map[string]any, users chan map[string]any) {
 			f.mu.Unlock()
 			ok(map[string]any{"mode": req["mode"]})
 		case "set_model":
+			ok(map[string]any{})
+		case "apply_flag_settings":
+			settings, _ := req["settings"].(map[string]any)
+			f.mu.Lock()
+			f.effort = fmt.Sprint(settings["effortLevel"])
+			f.mu.Unlock()
 			ok(map[string]any{})
 		default:
 			f.out(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id, "error": "unsupported"}})
@@ -302,6 +314,9 @@ func (f *fake) turn(u map[string]any) {
 		sys("status", map[string]any{"status": nil})
 		f.say("m1", "Done.")
 		f.result("success", "end_turn")
+	case "/compact":
+		f.out(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": f.sid, "compact_metadata": map[string]any{"trigger": "manual", "pre_tokens": 59000}})
+		f.result("success", "")
 	case "wait":
 		f.say("m1", "Working")
 		in := map[string]any{"command": "sleep 100"}
@@ -340,7 +355,10 @@ func (f *fake) turn(u map[string]any) {
 		f.say("m1", fmt.Sprintf("image: %s %d", strings.Join(images, ","), len(images)))
 		f.result("success", "end_turn")
 	case "args":
-		f.say("m1", fmt.Sprintf("args=%s home=%s var=%s", strings.Join(os.Args[1:], " "), os.Getenv("HOME"), os.Getenv("PADDOCK_TEST_VAR")))
+		f.mu.Lock()
+		effort := f.effort
+		f.mu.Unlock()
+		f.say("m1", fmt.Sprintf("args=%s home=%s var=%s effort=%s", strings.Join(os.Args[1:], " "), os.Getenv("HOME"), os.Getenv("PADDOCK_TEST_VAR"), effort))
 		f.result("success", "end_turn")
 	case "max":
 		f.say("m1", "truncated")

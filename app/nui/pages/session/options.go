@@ -13,9 +13,8 @@ import (
 
 // effortPill is the agent's reasoning effort (its thought_level config
 // option), beside the model and the mode; nothing for an agent that
-// reports none. What the agent says of the option (Claude Code through
-// the built-in driver takes a new effort only when it next starts) is the
-// pill's tooltip and the menu's last line.
+// reports none. What the agent says of the option, when it says
+// anything, is the pill's tooltip and the menu's last line.
 func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	o, ok := client.EffortOption(d.Options)
 	if !ok || len(o.Choices) == 0 {

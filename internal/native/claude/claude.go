@@ -221,8 +221,8 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 		case "effort":
-			if err := s.setEffort(req.Value); err != nil {
-				return nil, bad(err)
+			if err := s.setEffort(ctx, req.Value); err != nil {
+				return nil, err
 			}
 		default:
 			return nil, bad(fmt.Errorf("unknown config option %q", req.ConfigID))

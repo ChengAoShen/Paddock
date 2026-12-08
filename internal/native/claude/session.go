@@ -52,6 +52,8 @@ type session struct {
 	// Claude Code's own) and extra more arguments for every start.
 	effort string
 	extra  []string
+	// catalog are the models initialize listed, with their efforts.
+	catalog []claudeModel
 
 	// What Claude Code's initialize reply says about its commands, by
 	// name; and the list last announced.
@@ -522,6 +524,9 @@ func (s *session) system(l *line) {
 	case "compact_boundary":
 		s.mu.Lock()
 		s.compacting = false
+		// The context the last reply used is gone; how much is left Claude
+		// tells with its next reply, so the result does not tell the old.
+		s.haveUsage = false
 		s.mu.Unlock()
 		u := map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"}
 		if m := l.CompactMetadata; m.PreTokens > 0 || m.Trigger != "" {
@@ -903,12 +908,16 @@ func (s *session) noteCommandInfo(resp json.RawMessage) {
 			Name        string `json:"name"`
 			Description string `json:"description"`
 		} `json:"commands"`
+		Models []claudeModel `json:"models"`
 	}
 	if json.Unmarshal(resp, &r) != nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(r.Models) > 0 {
+		s.catalog = r.Models
+	}
 	for _, c := range r.Commands {
 		if c.Description != "" {
 			if s.cmdInfo == nil {
@@ -972,41 +981,95 @@ func validEffort(v string) bool {
 	return false
 }
 
-// effortNote says when a changed effort takes hold: Claude Code takes it
-// on its command line, and nothing documented changes it while it runs.
-const effortNote = "Applies when Claude Code next starts: a new session, or this one resumed."
+// claudeModel is a model of initialize's reply: the models Claude Code
+// offers this account, and the efforts each takes.
+type claudeModel struct {
+	Value          string   `json:"value"`
+	Resolved       string   `json:"resolvedModel"`
+	Name           string   `json:"displayName"`
+	SupportsEffort bool     `json:"supportsEffort"`
+	Efforts        []string `json:"supportedEffortLevels"`
+}
 
+// The model and effort options: the models Claude Code listed (the
+// aliases when it listed none), and the efforts of the current model;
+// no effort option for a model Claude Code says takes none.
 func (s *session) configOptions() []acp.ConfigOption {
 	s.mu.Lock()
-	model, effort := s.model, s.effort
+	model, effort, catalog := s.model, s.effort, s.catalog
 	s.mu.Unlock()
 	if effort == "" {
 		effort = "default"
 	}
 	cur, _ := json.Marshal(model)
 	eff, _ := json.Marshal(effort)
+	list, levels := models, efforts
+	if len(catalog) > 0 {
+		list = nil
+		for _, m := range catalog {
+			name := m.Name
+			if name == "" {
+				name = m.Value
+			}
+			list = append(list, acp.ConfigValue{Value: m.Value, Name: name})
+		}
+		for _, m := range catalog {
+			if m.Value != model && (m.Resolved != model || model == "") {
+				continue
+			}
+			levels = nil
+			if m.SupportsEffort {
+				levels = []acp.ConfigValue{efforts[0]}
+				for _, e := range efforts[1:] {
+					if slices.Contains(m.Efforts, e.Value) {
+						levels = append(levels, e)
+					}
+				}
+			}
+			break
+		}
+	}
 	// A model given by its full name is a choice too, so it shows.
-	list := models
 	known := false
-	for _, m := range models {
+	for _, m := range list {
 		known = known || m.Value == model
 	}
 	if !known {
-		list = append(append([]acp.ConfigValue(nil), models...), acp.ConfigValue{Value: model, Name: model})
+		list = append(append([]acp.ConfigValue(nil), list...), acp.ConfigValue{Value: model, Name: model})
 	}
-	return []acp.ConfigOption{
-		{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: cur, Options: list},
-		{ID: "effort", Name: "Effort", Description: effortNote, Category: "thought_level", Type: "select", CurrentValue: eff, Options: efforts},
+	out := []acp.ConfigOption{{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: cur, Options: list}}
+	if len(levels) > 1 {
+		out = append(out, acp.ConfigOption{ID: "effort", Name: "Effort", Category: "thought_level", Type: "select", CurrentValue: eff, Options: levels})
 	}
+	return out
 }
 
-// setEffort keeps the effort for the next start of the child.
-func (s *session) setEffort(v string) error {
+// setEffort changes the effort: a running claude takes it at once (the
+// effortLevel of its flag settings, apply_flag_settings), and every later
+// start takes it as --effort. A model without efforts leaves it unused.
+func (s *session) setEffort(ctx context.Context, v string) error {
 	if v != "default" && !validEffort(v) {
-		return fmt.Errorf("unknown effort %q", v)
+		return &acp.RPCError{Code: acp.CodeInvalidParams, Message: fmt.Sprintf("unknown effort %q", v)}
 	}
+	var level any = v
 	if v == "default" {
-		v = ""
+		v, level = "", nil // the flag layer's effort cleared: Claude Code's own
+	}
+	s.mu.Lock()
+	p := s.p
+	s.mu.Unlock()
+	alive := p != nil
+	if alive {
+		select {
+		case <-p.exited:
+			alive = false
+		default:
+		}
+	}
+	if alive {
+		if _, err := s.control(ctx, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}}); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	s.effort = v

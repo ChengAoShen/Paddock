@@ -401,6 +401,45 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 	})
 }
 
+// The models are those Claude Code lists, and the efforts the current
+// one takes: none for a model without efforts.
+func TestModelsAndEfforts(t *testing.T) {
+	c := newClient(t)
+	var s acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{},
+		Meta: json.RawMessage(`{"paddock":{"model":"sonnet"}}`)}, &s)
+	if len(s.ConfigOptions) != 2 || len(s.ConfigOptions[0].Options) != 3 || s.ConfigOptions[0].Options[2].Name != "Haiku 4.5" {
+		t.Fatalf("config options = %+v", s.ConfigOptions)
+	}
+	var levels []string
+	for _, o := range s.ConfigOptions[1].Options {
+		levels = append(levels, o.Value)
+	}
+	expect(t, levels, []string{"default", "low", "medium", "high"})
+	var cfg struct {
+		ConfigOptions []acp.ConfigOption `json:"configOptions"`
+	}
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: s.SessionID, ConfigID: "model", Value: "claude-haiku-4-5-20251001"}, &cfg)
+	if len(cfg.ConfigOptions) != 1 || cfg.ConfigOptions[0].Current() != "claude-haiku-4-5-20251001" {
+		t.Fatalf("after switching to Haiku 4.5: %+v", cfg.ConfigOptions)
+	}
+}
+
+// After a compaction the context the last reply used is not told again:
+// what is left comes with the next reply.
+func TestCompactForgetsUsage(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	if _, err := c.prompt(s.SessionID, acp.TextBlock("retry")); err != nil {
+		t.Fatal(err)
+	}
+	c.take()
+	if stop, err := c.prompt(s.SessionID, acp.TextBlock("/compact")); err != nil || stop != acp.StopEndTurn {
+		t.Fatalf("prompt = %q, %v", stop, err)
+	}
+	expect(t, c.take(), []string{"compaction:completed:manual:59000"})
+}
+
 // The same action reads the same whatever the tool is called: these are
 // the words the Codex driver uses too.
 func TestToolTitles(t *testing.T) {
@@ -522,7 +561,7 @@ func TestModeAndModel(t *testing.T) {
 	}
 	// A model by its full name is taken, and shows as a choice.
 	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: s.SessionID, ConfigID: "model", Value: "claude-opus-5-5[1m]"}, &cfg)
-	if o := cfg.ConfigOptions[0]; o.Current() != "claude-opus-5-5[1m]" || len(o.Options) != 5 {
+	if o := cfg.ConfigOptions[0]; o.Current() != "claude-opus-5-5[1m]" || len(o.Options) != 4 {
 		t.Fatalf("set a full model name = %+v", o)
 	}
 	if _, err := c.prompt(s.SessionID, acp.TextBlock("mode")); err != nil {
@@ -614,14 +653,15 @@ func TestPromptContent(t *testing.T) {
 }
 
 // What _meta.paddock names goes on claude's command line, at the first
-// start and at every later one; a changed effort waits for the next start.
+// start and at every later one; a changed effort reaches the running
+// claude at once and goes on the command line of the next.
 func TestLaunchEffortAndArgs(t *testing.T) {
 	c := newClient(t)
 	var s acp.NewSessionResponse
 	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{},
 		Meta: json.RawMessage(`{"paddock":{"effort":"high","model":"claude-opus-5-5","args":["--max-turns","3","--add-dir","/tmp/x"]}}`)}, &s)
 	if len(s.ConfigOptions) != 2 || s.ConfigOptions[0].Current() != "claude-opus-5-5" || s.ConfigOptions[1].ID != "effort" ||
-		s.ConfigOptions[1].Current() != "high" || s.ConfigOptions[1].Description == "" {
+		s.ConfigOptions[1].Current() != "high" {
 		t.Fatalf("config options = %+v", s.ConfigOptions)
 	}
 	auto := false
@@ -651,7 +691,13 @@ func TestLaunchEffortAndArgs(t *testing.T) {
 	if err := c.try("session/set_config_option", acp.SetConfigOptionRequest{SessionID: s.SessionID, ConfigID: "effort", Value: "bogus"}, nil); !acp.IsCode(err, acp.CodeInvalidParams) {
 		t.Fatalf("bogus effort: %v", err)
 	}
-	// The running claude keeps its effort; the next one gets the new.
+	// The running claude takes it now; the next one gets it at its start.
+	if _, err := c.prompt(s.SessionID, acp.TextBlock("args")); err != nil {
+		t.Fatal(err)
+	}
+	if txt := c.text(); !strings.Contains(txt, "effort=xhigh") {
+		t.Errorf("the running claude's effort: %q", txt)
+	}
 	_, _ = c.prompt(s.SessionID, acp.TextBlock("crash"))
 	c.take()
 	if _, err := c.prompt(s.SessionID, acp.TextBlock("args")); err != nil {
