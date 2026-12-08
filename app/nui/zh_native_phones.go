@@ -17,7 +17,7 @@ func init() {
 		"New code":                                 "换一个二维码",
 		"Pair your phone to approve from anywhere": "配对手机，随时随地审批",
 		"Hide the phone button in the top bar":     "隐藏顶栏的手机按钮",
-		"On the computer open Devices › Phones":    "在电脑上打开 设备 › 手机",
+		"In Paddock on your machine, open Devices › Phones":                                        "在机器上的 Paddock 里打开 设备 › 手机",
 		"Approve and follow your agents from anywhere. You can do this later in Devices › Phones.": "随时随地审批、查看你的 Agent。也可以以后在 设备 › 手机 里配对。",
 		"Scan to pair with {0}":              "扫码与 {0} 配对",
 		"Copy the link":                      "复制链接",
