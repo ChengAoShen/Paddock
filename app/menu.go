@@ -65,7 +65,7 @@ func setAppMenu(d *desktopShell) {
 		nav(tr("Team Board", "团队看板"), 1, ui.Key1, "/board"),
 		nav(tr("Conversations", "对话"), 2, ui.Key2, "/sessions"),
 		nav(tr("Deliverables", "交付物"), 3, ui.Key3, "/deliverables"),
-		nav(tr("Subscriptions & Quotas", "订阅与额度"), 4, ui.Key4, "/quotas"),
+		nav(tr("Subscriptions", "订阅"), 4, ui.Key4, "/quotas"),
 		nav(tr("Routing & Groups", "路由与分组"), 5, ui.Key5, "/routing"),
 		nav(tr("Agent Programs", "Agent 程序"), 6, ui.Key6, "/agents"),
 		nav(tr("Devices", "设备"), 7, ui.Key7, "/devices"),

@@ -40,12 +40,12 @@ var phone *phoneShell
 var phoneTabs = []struct{ title, symbol, route string }{
 	{"Board", "square.grid.2x2", "/board"},
 	{"Conversations", "bubble.left.and.bubble.right", "/sessions"},
-	{"Quotas", "gauge.with.dots.needle.50percent", "/quotas"},
+	{"Subscriptions", "gauge.with.dots.needle.50percent", "/quotas"},
 	{"Me", "person.crop.circle", "/me"},
 }
 
 // tabTitles are the tabs' names in Chinese.
-var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Quotas": "额度", "Me": "我的"}
+var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Subscriptions": "订阅", "Me": "我的"}
 
 func startPhone() {
 	p := &phoneShell{}
@@ -176,7 +176,7 @@ func (p *phoneShell) registerPush() {
 // pushTab is the tab a tapped push opens, by the kind it carries (the
 // Hub's push says "kind": approvals are answered on the Board, a finished
 // turn, an error or a message waits in the Conversations inbox, a
-// subscription's limit is on the Quotas tab). A push without a kind, from
+// subscription's limit is on the Subscriptions tab). A push without a kind, from
 // an older Hub, is read for its word; -1 opens nothing.
 func pushTab(data []byte) int {
 	var m struct {
