@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -186,4 +188,68 @@ func (m *Mock) Presets(ctx context.Context) ([]Preset, error) {
 
 func (m *Mock) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
 	return preset, nil
+}
+
+// AccountEditor changes the pool's accounts: an API key's key, removing
+// one Paddock added, signing out of one Paddock signed in to.
+type AccountEditor interface {
+	SetProviderKey(ctx context.Context, provider, key string) error
+	RemoveProvider(ctx context.Context, provider string) error
+	RemoveAccount(ctx context.Context, provider, account string) error
+}
+
+var _ AccountEditor = (*Live)(nil)
+
+func (l *Live) gw(ctx context.Context, method, path string, body any) error {
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = strings.NewReader(string(b))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(l.gateway.Base, "/")+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := httpClient(l.gateway.HTTP).Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		return &importError{strings.TrimSpace(string(msg))}
+	}
+	l.notify(Change{Kind: "workspace"})
+	return nil
+}
+
+func (l *Live) SetProviderKey(ctx context.Context, provider, key string) error {
+	return l.gw(ctx, http.MethodPut, "/paddock/providers/"+url.PathEscape(provider), map[string]string{"key": key})
+}
+
+func (l *Live) RemoveProvider(ctx context.Context, provider string) error {
+	return l.gw(ctx, http.MethodDelete, "/paddock/providers/"+url.PathEscape(provider), nil)
+}
+
+func (l *Live) RemoveAccount(ctx context.Context, provider, account string) error {
+	return l.gw(ctx, http.MethodDelete, "/paddock/accounts/"+url.PathEscape(provider)+"/"+url.PathEscape(account), nil)
+}
+
+var _ AccountEditor = (*Mock)(nil)
+
+func (m *Mock) SetProviderKey(ctx context.Context, provider, key string) error { return nil }
+func (m *Mock) RemoveProvider(ctx context.Context, provider string) error {
+	m.mu.Lock()
+	m.st.ws.Accounts = slices.DeleteFunc(m.st.ws.Accounts, func(a Account) bool { return a.Provider == provider })
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+	return nil
+}
+func (m *Mock) RemoveAccount(ctx context.Context, provider, account string) error {
+	m.mu.Lock()
+	m.st.ws.Accounts = slices.DeleteFunc(m.st.ws.Accounts, func(a Account) bool { return a.ID == provider+"/"+account })
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+	return nil
 }

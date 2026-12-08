@@ -95,7 +95,149 @@ func (g *Gateway) addProvider(w http.ResponseWriter, r *http.Request) {
 	g.pmu.Lock()
 	g.providers = append(slices.Clip(g.providers), p)
 	g.byID[id] = p
+	g.keyed[id] = true
 	g.pmu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
+}
+
+func (g *Gateway) isKeyed(id string) bool {
+	g.pmu.RLock()
+	defer g.pmu.RUnlock()
+	return g.keyed[id]
+}
+
+// editProviders rewrites gateway.json's "providers", fn changing the one
+// with id (nil drops it); it reports whether that one was there.
+func editProviders(id string, fn func(*config.Provider) bool) (bool, error) {
+	path := SettingsPath()
+	if path == "" {
+		return true, nil
+	}
+	var file struct {
+		Providers []json.RawMessage `json:"providers"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	if len(b) > 0 {
+		if err := json.Unmarshal(b, &file); err != nil {
+			return false, err
+		}
+	}
+	found := false
+	var out []json.RawMessage
+	for _, raw := range file.Providers {
+		var pc config.Provider
+		if json.Unmarshal(raw, &pc) == nil && pc.ID == id {
+			found = true
+			if !fn(&pc) {
+				continue
+			}
+			raw, _ = json.Marshal(pc)
+		}
+		out = append(out, raw)
+	}
+	if !found {
+		return false, nil
+	}
+	if out == nil {
+		out = []json.RawMessage{}
+	}
+	return true, setJSONKey(path, "providers", out)
+}
+
+// setProviderKey replaces a keyed provider's key (PUT /paddock/providers/{id}).
+func (g *Gateway) setProviderKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Key string `json:"key"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Key) == "" {
+		http.Error(w, "an API key is needed", http.StatusBadRequest)
+		return
+	}
+	if !g.isKeyed(id) {
+		http.Error(w, "no provider "+id+" Paddock can edit", http.StatusNotFound)
+		return
+	}
+	var pc config.Provider
+	found, err := editProviders(id, func(c *config.Provider) bool {
+		c.Keys = []string{strings.TrimSpace(req.Key)}
+		pc = *c
+		return true
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		http.Error(w, "provider "+id+" is not in gateway.json", http.StatusNotFound)
+		return
+	}
+	p, err := providers.NewKeyProvider(pc)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	g.pmu.Lock()
+	for i, x := range g.providers {
+		if x.ID() == id {
+			ps := slices.Clone(g.providers)
+			ps[i] = p
+			g.providers = ps
+		}
+	}
+	g.byID[id] = p
+	g.pmu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
+}
+
+// removeProvider drops a keyed provider (DELETE /paddock/providers/{id}).
+func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !g.isKeyed(id) {
+		http.Error(w, "no provider "+id+" Paddock can remove", http.StatusNotFound)
+		return
+	}
+	if _, err := editProviders(id, func(*config.Provider) bool { return false }); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	g.pmu.Lock()
+	g.providers = slices.DeleteFunc(slices.Clone(g.providers), func(p providers.Provider) bool { return p.ID() == id })
+	delete(g.byID, id)
+	delete(g.keyed, id)
+	g.pmu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+// removeAccount signs out of an account Paddock signed in to: it leaves
+// the pool and its home is deleted (DELETE /paddock/accounts/{provider}/{account}).
+func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
+	p := g.provider(r.PathValue("provider"))
+	ar, ok := p.(providers.AccountRemover)
+	if p == nil || !ok {
+		http.Error(w, "no such provider", http.StatusNotFound)
+		return
+	}
+	acct := r.PathValue("account")
+	if !providers.IsManagedHome(config.Home(), ar.AccountHome(acct)) {
+		http.Error(w, "only accounts signed in through Paddock can be removed here", http.StatusBadRequest)
+		return
+	}
+	home, ok := ar.RemoveAccount(acct)
+	if !ok {
+		http.Error(w, "no such account", http.StatusNotFound)
+		return
+	}
+	if err := os.RemoveAll(home); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 }

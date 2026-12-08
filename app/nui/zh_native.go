@@ -39,6 +39,11 @@ var zhNative = map[string]string{
 	"Added to the pool":                      "已加入额度池",
 	"No host in your SSH config matches.":    "SSH 配置里没有匹配的主机。",
 	"{0} hosts · type in Host to filter":     "共 {0} 台主机 · 在「主机」里输入即可筛选",
+	"Sign in below. When it says you are signed in, click Done.": "在下面登录。显示已登录后，点「完成」。",
+	"Change key…":           "更换 Key…",
+	"Remove from the pool":  "从额度池移除",
+	"Sign out and remove":   "退出登录并移除",
+	"Change the key of {0}": "更换 {0} 的 Key",
 	// The terminal panel under the page.
 	"New shell":              "新终端",
 	"In its own window":      "在独立窗口中",

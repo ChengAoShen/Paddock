@@ -103,6 +103,7 @@ func view(c *ui.Context, p *nui.Page) {
 			stats(false)
 			cards()
 			addDialog(c, p, w.Source == "live")
+			keyEditDialog(c, p)
 			return
 		}
 		ui.Row(c).AlignItems(ui.End).Gap(24).Shrink(0).Children(func() {
@@ -110,12 +111,10 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Text(c, nui.T("Subscriptions")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
 					Tooltip(nui.T("Every subscription, coding plan and API key goes into one pool any agent can use; when one runs out, the next takes over."))
 			})
-			stats(true)
-		})
-		ui.Row(c).Shrink(0).Gap(8).Children(func() {
-			if nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Clicked() {
+			if nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
 				p.Go("/quotas?add=1")
 			}
+			stats(true)
 		})
 		ui.Row(c).Shrink(0).Children(func() {
 			var opts []nui.Option
@@ -148,6 +147,7 @@ func view(c *ui.Context, p *nui.Page) {
 			cards()
 		}
 		addDialog(c, p, w.Source == "live")
+		keyEditDialog(c, p)
 	})
 }
 
@@ -175,6 +175,8 @@ func stat(c *ui.Context, v, label string, color ui.Color) {
 // accountCard is one account of the pool (.qcard).
 func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 	k := nui.Tok(c)
+	ed, canEdit := p.App.Backend().Source().(client.AccountEditor)
+	canEdit = canEdit && (a.Editable || a.Removable)
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
 	// The web's line heights: 1.45 (the body's), 1.25 in the head.
@@ -200,6 +202,25 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 				nui.Pill(c, nui.T("Error"), nui.ToneError)
 			default:
 				nui.Pill(c, nui.T("Available"), nui.ToneOK)
+			}
+			if canEdit {
+				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
+					if a.Editable {
+						if m.Item(nui.T("Change key…")).Chosen() {
+							keyEdit.provider, keyEdit.label, keyEdit.key, keyEdit.open = a.Provider, a.Label, "", true
+						}
+						if m.Item(nui.T("Remove from the pool")).Chosen() {
+							prov := a.Provider
+							p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveProvider(ctx, prov) }, nil)
+						}
+					}
+					if a.Removable {
+						if m.Item(nui.T("Sign out and remove")).Chosen() {
+							prov, acct := a.Provider, strings.TrimPrefix(a.ID, a.Provider+"/")
+							p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveAccount(ctx, prov, acct) }, nil)
+						}
+					}
+				})
 			}
 		})
 		line := a.Provider
@@ -285,7 +306,11 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	k := nui.Tok(c)
 	open := p.Query("add") != ""
 	was := open
-	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), 520, func() {
+	width := float32(520)
+	if login != "" {
+		width = 720
+	}
+	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), width, func() {
 		ui.Column(c).Gap(12).Children(func() {
 			if adder, ok := p.App.Backend().(nui.AccountAdder); ok && live {
 				nui.SectLabel(c, nui.T("Another account of a subscription"))
@@ -294,16 +319,34 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 				ui.Row(c).Gap(8).Children(func() {
 					for _, o := range [][2]string{{"claude", "Claude account"}, {"codex", "ChatGPT account (Codex)"}} {
 						kind := o[0]
-						if nui.Btn(c.Key(kind), nui.T(o[1]), "plus", nui.BtnDefault, nui.BtnMd).Clicked() {
-							err := adder.AddAccount(kind, func(msg string) {
-								p.App.Update(func() { p.App.Toast(msg) })
+						if nui.Btn(c.Key(kind), nui.T(o[1]), "plus", nui.BtnDefault, nui.BtnMd).Disabled(login != "").Clicked() && login == "" {
+							id, err := adder.AddAccount(kind, func(msg string) {
+								p.App.Update(func() {
+									login = ""
+									p.App.Toast(msg)
+								})
 							})
 							if err != nil {
 								p.App.Toast(nui.ErrText(err))
+							} else {
+								login = id
 							}
 						}
 					}
 				})
+				if login != "" {
+					// The agent's own sign-in, right here.
+					id := login
+					ui.Text(c, nui.T("Sign in below. When it says you are signed in, click Done.")).FontSize(nui.FSSm).TextColor(k.Text)
+					ui.Column(c.Key("login:" + id)).Height(300).Radius(8).Clip().Background(ui.Hex("#18181b")).Children(func() {
+						adder.AccountTerm(c, id)
+					})
+					ui.Row(c).Gap(8).Children(func() {
+						if nui.Btn(c, nui.T("Done"), "checkmark", nui.BtnPrimary, nui.BtnMd).Clicked() {
+							adder.EndAccount(id)
+						}
+					})
+				}
 				nui.SectLabel(c, nui.T("Coding plans and API keys")).Margin(6, 0, 0, 0)
 			}
 			if pa, ok := p.App.Backend().Source().(client.ProviderAdder); ok && live {
@@ -320,9 +363,15 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 		}
 	})
 	if was && !open {
+		if adder, ok := p.App.Backend().(nui.AccountAdder); ok && login != "" {
+			adder.EndAccount(login)
+		}
 		p.Replace("/quotas")
 	}
 }
+
+// login is the sign-in running in the add sheet (its terminal's id).
+var login string
 
 // ── Formatting (lib.ts) ─────────────────────────────────────
 
@@ -538,5 +587,35 @@ func keyForm(c *ui.Context, p *nui.Page, pa client.ProviderAdder) {
 			}
 		})
 		_ = k
+	})
+}
+
+// keyEdit is the Change key sheet.
+var keyEdit struct {
+	open                 bool
+	provider, label, key string
+}
+
+func keyEditDialog(c *ui.Context, p *nui.Page) {
+	if !keyEdit.open {
+		return
+	}
+	ed, ok := p.App.Backend().Source().(client.AccountEditor)
+	if !ok {
+		keyEdit.open = false
+		return
+	}
+	nui.SheetDialog(c, &keyEdit.open, nui.T("Change the key of {0}", keyEdit.label), 440, func() {
+		nui.TextBox(c, &keyEdit.key, nui.T("API key")).Password().AutoFocus()
+	}, func() {
+		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
+			keyEdit.open = false
+		}
+		ok := strings.TrimSpace(keyEdit.key) != ""
+		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
+			prov, key := keyEdit.provider, strings.TrimSpace(keyEdit.key)
+			keyEdit.open = false
+			p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.SetProviderKey(ctx, prov, key) }, nil)
+		}
 	})
 }

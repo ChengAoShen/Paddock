@@ -78,3 +78,35 @@ func TestCodexAddHomes(t *testing.T) {
 		t.Fatalf("accounts %v", labels)
 	}
 }
+
+func TestCodexRemoveManagedAccount(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "default")
+	codexHome(t, first, "a@example.com", "acct-a")
+	p, err := NewCodexProvider(config.Provider{ID: "codex", Kind: "codex", Homes: []string{first}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(root, "accounts", "codex", "2")
+	codexHome(t, second, "b@example.com", "acct-b")
+	p.AddHomes(ManagedHomes(root, "codex"))
+	var managed string
+	for _, a := range p.Accounts() {
+		if IsManagedHome(root, p.AccountHome(a.ID)) {
+			managed = a.ID
+		}
+	}
+	if managed == "" || IsManagedHome(root, first) {
+		t.Fatal("managed home not told apart")
+	}
+	if home, ok := p.RemoveAccount(managed); !ok || home != second {
+		t.Fatalf("remove: %q %v", home, ok)
+	}
+	if n := len(p.Accounts()); n != 1 {
+		t.Fatalf("%d accounts left", n)
+	}
+	// Signed in again, it comes back.
+	if n := p.AddHomes([]string{second}); n != 1 {
+		t.Fatalf("re-add %d", n)
+	}
+}

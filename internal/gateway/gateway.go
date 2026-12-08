@@ -40,6 +40,7 @@ type Gateway struct {
 	mask        *masking.Masker // nil when masking is off
 	smu         sync.RWMutex    // strategy: PUT /paddock/settings changes it
 	pmu         sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
+	keyed       map[string]bool // providers from gateway.json's keys and presets: the app may edit them
 	sticky      *stickies
 	routes      routeLog
 	failover    map[string]string // provider id -> its Failover, when set
@@ -54,7 +55,7 @@ type Gateway struct {
 
 // New builds the gateway from config, discovering sign-ins when allowed.
 func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
-	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, groups: map[string]config.Group{}, log: log,
+	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, keyed: map[string]bool{}, groups: map[string]config.Group{}, log: log,
 		strategy: map[string]string{}, prices: pricing.New(cfg.Prices, cfg.CNYPerUSD), sticky: newStickies(),
 		AnthropicBase: "https://api.anthropic.com"}
 	var errs []error
@@ -127,6 +128,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 		default:
 			p, err := providers.NewKeyProvider(pc)
 			add(p, err)
+			if err == nil {
+				g.keyed[pc.ID] = true
+			}
 		}
 	}
 	if cfg.DiscoverOn() {
@@ -224,6 +228,9 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("POST /paddock/accounts/rescan", g.rescanAccounts)
 	mux.HandleFunc("GET /paddock/presets", g.listPresets)
 	mux.HandleFunc("POST /paddock/providers", g.addProvider)
+	mux.HandleFunc("PUT /paddock/providers/{id}", g.setProviderKey)
+	mux.HandleFunc("DELETE /paddock/providers/{id}", g.removeProvider)
+	mux.HandleFunc("DELETE /paddock/accounts/{provider}/{account}", g.removeAccount)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	return withOnly(mux)
 }
@@ -1038,6 +1045,7 @@ type ModelStatus struct {
 type ProviderStatus struct {
 	ID       string          `json:"id"`
 	Kind     string          `json:"kind"`
+	Editable bool            `json:"editable,omitempty"` // from gateway.json's keys: its key changes, it can go
 	Strategy string          `json:"strategy,omitempty"`
 	Accounts []AccountStatus `json:"accounts"`
 }
@@ -1047,6 +1055,8 @@ type AccountStatus struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	Plan  string `json:"plan,omitempty"`
+	// Removable: signed in to a home Paddock made; signing out removes it.
+	Removable bool `json:"removable,omitempty"`
 	pool.Snapshot
 	CostCNY float64 `json:"cost_cny,omitempty"`
 }
@@ -1055,10 +1065,15 @@ type AccountStatus struct {
 func (g *Gateway) Snapshot() Status {
 	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate(), Failover: g.globalFailover()}
 	for _, p := range g.provs() {
-		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID())}
+		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID()), Editable: g.isKeyed(p.ID())}
+		ar, _ := p.(providers.AccountRemover)
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
-			ps.Accounts = append(ps.Accounts, AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)})
+			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)}
+			if ar != nil {
+				as.Removable = providers.IsManagedHome(config.Home(), ar.AccountHome(a.ID))
+			}
+			ps.Accounts = append(ps.Accounts, as)
 			s.CostUSD += snap.CostUSD
 			for m, u := range snap.Models {
 				ms := s.Models[m]

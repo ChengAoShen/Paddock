@@ -3,7 +3,9 @@ package providers
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // ManagedHomes are the sign-in homes Paddock made for more accounts of a
@@ -29,4 +31,64 @@ func ManagedHomes(paddockHome, kind string) []string {
 // while it runs.
 type HomeAdder interface {
 	AddHomes(homes []string) int
+}
+
+// AccountRemover is a subscription provider that can let go of one of
+// its accounts while it runs, returning the account's home.
+type AccountRemover interface {
+	// AccountHome is account id's sign-in home ("" if unknown).
+	AccountHome(id string) string
+	RemoveAccount(id string) (home string, ok bool)
+}
+
+// IsManagedHome says whether home is one Paddock made (under
+// <paddockHome>/accounts/), which it may delete.
+func IsManagedHome(paddockHome, home string) bool {
+	root := filepath.Join(paddockHome, "accounts") + string(filepath.Separator)
+	return home != "" && strings.HasPrefix(filepath.Clean(home)+string(filepath.Separator), root) && filepath.Clean(home) != filepath.Clean(root)
+}
+
+func (p *ClaudeProvider) AccountHome(id string) string { return p.dir(id) }
+
+func (p *ClaudeProvider) RemoveAccount(id string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	dir, ok := p.dirs[id]
+	if !ok {
+		return "", false
+	}
+	delete(p.seen, p.infos[id].Account)
+	delete(p.dirs, id)
+	delete(p.infos, id)
+	p.accts = slices.DeleteFunc(slices.Clone(p.accts), func(a *Account) bool { return a.ID == id })
+	return dir, true
+}
+
+func (p *CodexProvider) AccountHome(id string) string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	for _, a := range p.accts {
+		if ca, ok := a.Auth.(*codexAuth); ok && a.ID == id {
+			return ca.home
+		}
+	}
+	return ""
+}
+
+func (p *CodexProvider) RemoveAccount(id string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, a := range p.accts {
+		if a.ID != id {
+			continue
+		}
+		home := ""
+		if ca, ok := a.Auth.(*codexAuth); ok {
+			home = ca.home
+			delete(p.seen, ca.accountID+ca.email)
+		}
+		p.accts = slices.DeleteFunc(slices.Clone(p.accts), func(x *Account) bool { return x.ID == id })
+		return home, true
+	}
+	return "", false
 }

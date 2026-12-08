@@ -204,7 +204,7 @@ func seed(now time.Time) *mockState {
 		{ID: "kimi/code", Provider: "kimi-code", Label: "Kimi Code", Plan: "Membership", Icon: "kimi", Category: "coding-plan",
 			Windows:   []QuotaWindow{{Kind: "week", UsedPercent: 100, ResetAt: in(26 * time.Hour)}},
 			RestUntil: in(26 * time.Hour), RestWhy: "weekly limit reached", Requests: 610, TokensIn: 9_200_000, TokensOut: 700_000, CostUSD: 4.6, CostCNY: 33},
-		{ID: "deepseek/api", Provider: "deepseek", Label: "DeepSeek API", Icon: "deepseek", Category: "payg",
+		{ID: "deepseek/api", Provider: "deepseek", Label: "DeepSeek API", Icon: "deepseek", Editable: true, Category: "payg",
 			Windows:  []QuotaWindow{{Kind: "balance", Balance: 86.4, Currency: "CNY"}},
 			Requests: 1290, TokensIn: 14_000_000, TokensOut: 900_000, CostUSD: 4.9, CostCNY: 35.3},
 		{ID: "ollama/local", Provider: "ollama", Label: "Ollama", Plan: "qwen3-coder:30b", Icon: "ollama", Category: "local",

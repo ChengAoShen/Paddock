@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/internal/claudebridge"
@@ -45,17 +45,17 @@ func signedIn(kind, home string) bool {
 
 // AddAccount opens the sign-in terminal for kind; done reports the
 // outcome in a sentence for the user.
-func (nuiBackend) AddAccount(kind string, done func(msg string)) error {
+func (nuiBackend) AddAccount(kind string, done func(msg string)) (string, error) {
 	how, ok := accountLogin[kind]
 	if !ok {
-		return fmt.Errorf("no sign-in for %q", kind)
+		return "", fmt.Errorf("no sign-in for %q", kind)
 	}
 	if desktop == nil || terminals == nil {
-		return errNoTerminal
+		return "", errNoTerminal
 	}
 	home := filepath.Join(config.Home(), "accounts", kind, time.Now().UTC().Format("20060102-150405"))
 	if err := os.MkdirAll(home, 0o700); err != nil {
-		return err
+		return "", err
 	}
 	finish := func() {
 		if !signedIn(kind, home) {
@@ -80,19 +80,31 @@ func (nuiBackend) AddAccount(kind string, done func(msg string)) error {
 			done(tr("Account added to the pool.", "账号已加入额度池。"))
 		}
 	}
-	mygo.RunOnMain(func() {
-		desktop.openLoginTerminal(tr(how.title[0], how.title[1]), termSpec{Command: how.command, Env: []string{how.env + "=" + home}}, finish)
-	})
-	return nil
-}
-
-// openLoginTerminal runs spec in a tab of the terminal panel; finish
-// runs once when the tab (or the window it popped out to) closes; the
-// program exiting cleanly closes it.
-func (d *desktopShell) openLoginTerminal(title string, spec termSpec, finish func()) {
+	d := desktop
 	d.mu.Lock()
 	d.shells++
 	key := fmt.Sprintf("login/%d", d.shells)
+	tw := &termWindow{key: key, title: tr(how.title[0], how.title[1]), onClose: finish, status: tr("Starting…", "正在启动…")}
+	d.terms[key] = tw // not a tab: the add sheet shows it
 	d.mu.Unlock()
-	d.present(key, title, &termWindow{onClose: finish}, spec, nil)
+	go tw.run(termSpec{Command: how.command, Env: []string{how.env + "=" + home}}, nil)
+	return key, nil
+}
+
+// AccountTerm draws a sign-in's terminal in the add sheet.
+func (nuiBackend) AccountTerm(c *ui.Context, id string) {
+	if d := desktop; d != nil {
+		d.mu.Lock()
+		tw := d.terms[id]
+		d.mu.Unlock()
+		if tw != nil {
+			tw.body(c)
+		}
+	}
+}
+
+// EndAccount closes a sign-in's terminal: the account joins if it got a
+// sign-in.
+func (nuiBackend) EndAccount(id string) {
+	dockDo(id, func(d *desktopShell, tw *termWindow) { d.closeTerm(tw) })
 }
