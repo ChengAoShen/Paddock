@@ -34,8 +34,9 @@ type HubSetup struct {
 	// with full permission, for the device that asked.
 	Link     string `json:"link"`
 	Platform string `json:"platform"`
-	// Persistent: the services start again when that machine restarts.
-	// Not yet: they run detached until then.
+	// Persistent: the services start again by themselves (on a Windows
+	// computer, when that user logs on). Not on Unix yet: they run
+	// detached until the machine restarts.
 	Persistent bool `json:"persistent"`
 }
 
@@ -76,7 +77,7 @@ func (h *Hub) setUpHub(ctx context.Context, client *ssh.Client, name string, ste
 		return fail(err)
 	}
 	if p.OS == "windows" {
-		return fail(errors.New("a Windows machine cannot be made the Hub over SSH yet: run `paddock agentd --detach` and `paddock hub` there, then `paddock pair`, and paste its link in Devices › Join"))
+		return h.setUpWindowsHub(ctx, client, p, name, step, begin, done, fail)
 	}
 	bin, err := h.opts.Binary(p.OS, p.Arch, func(msg string) { step(HubStep{Step: "upload", State: "running", Detail: msg}) })
 	if err != nil {
@@ -97,14 +98,7 @@ func (h *Hub) setUpHub(ctx context.Context, client *ssh.Client, name string, ste
 	done()
 
 	begin("start")
-	serving := func(port int) bool {
-		c, err := client.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
-			return false
-		}
-		c.Close()
-		return true
-	}
+	serving := func(port int) bool { return hubServing(ctx, client, port) }
 	logs := `"$HOME/` + NodeDir + `"`
 	// in the background past the SSH session; `agentd --detach` does that
 	// itself and waits until it serves
@@ -176,6 +170,17 @@ func (h *Hub) setUpHub(ctx context.Context, client *ssh.Client, name string, ste
 	}
 	done()
 	return HubSetup{Link: offer.URL, Platform: p.OS + "/" + p.Arch}, nil
+}
+
+// hubServing: something listens on the host's loopback port (asked
+// through the SSH connection).
+func hubServing(ctx context.Context, client *ssh.Client, port int) bool {
+	c, err := client.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // shellSafe keeps what may stand inside single quotes: letters, digits,

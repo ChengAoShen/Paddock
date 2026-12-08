@@ -79,15 +79,32 @@ func detectPlatform(c *ssh.Client) (platform, error) {
 			return p, nil
 		}
 	}
-	out, err := run(c, "echo %OS% %PROCESSOR_ARCHITECTURE%", nil)
+	// cmd.exe expands %OS%; when PowerShell is the SSH shell it prints it
+	// as it is, and the PowerShell probe (the same under either shell) tells
+	out, err := run(c, "echo %OS% %PROCESSOR_ARCHITECTURE% %PROCESSOR_ARCHITEW6432%", nil)
+	if err != nil || !strings.Contains(out, "Windows_NT") {
+		out, err = psRun(c, winProbeScript)
+	}
 	if err == nil && strings.Contains(out, "Windows_NT") {
-		p := platform{OS: "windows", Arch: "amd64"}
-		if strings.Contains(strings.ToUpper(out), "ARM64") {
-			p.Arch = "arm64"
-		}
-		return p, nil
+		return platform{OS: "windows", Arch: winArch(out)}, nil
 	}
 	return platform{}, fmt.Errorf("cannot tell the host's OS (uname and %%OS%% failed): %v", err)
+}
+
+// winArch is the CPU a Windows machine reports in its environment
+// (PROCESSOR_ARCHITECTURE, and ARCHITEW6432 for a 32-bit process on a
+// 64-bit system): amd64, arm64, or 386 for a 32-bit Windows.
+func winArch(out string) string {
+	u := strings.ToUpper(out)
+	switch {
+	case strings.Contains(u, "ARM64"):
+		return "arm64"
+	case strings.Contains(u, "AMD64"):
+		return "amd64"
+	case strings.Contains(u, "X86"):
+		return "386"
+	}
+	return "amd64"
 }
 
 // paths on the node, in the node's shell syntax.
@@ -104,13 +121,10 @@ func nodePaths(p platform, version string) (dir, bin string) {
 func upload(c *ssh.Client, p platform, version string, data []byte) error {
 	dir, bin := nodePaths(p, version)
 	if p.OS == "windows" {
-		if out, err := run(c, `if exist "`+bin+`" (echo have) else (echo missing)`, nil); err == nil && strings.Contains(out, "have") {
+		if out, err := psRun(c, winExistsScript(p.exe(version))); err == nil && strings.Contains(out, "have") {
 			return nil
 		}
-		ps := strings.NewReplacer("%USERPROFILE%", "$env:USERPROFILE").Replace(bin)
-		cmd := `powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path (Split-Path '` + ps + `') | Out-Null; ` +
-			`$i=[Console]::OpenStandardInput(); $f=[IO.File]::Create('` + ps + `.tmp'); $i.CopyTo($f); $f.Close(); Move-Item -Force '` + ps + `.tmp' '` + ps + `'"`
-		_, err := run(c, cmd, data)
+		_, err := run(c, psEncoded(winUploadScript(p.exe(version))), data)
 		return err
 	}
 	if out, err := run(c, `test -x "`+bin+`" && echo have || echo missing`, nil); err != nil || !strings.Contains(out, "have") {
@@ -138,13 +152,13 @@ func start(c *ssh.Client, p platform, version string, apiPort, gwPort int) error
 // starts (a signature macOS refuses) says so.
 func startCLI(c *ssh.Client, p platform, bin, args string) error {
 	dir, _ := nodePaths(p, "")
-	var cmd string
+	var out string
+	var err error
 	if p.OS == "windows" {
-		cmd = `cd /d "%USERPROFILE%" && set "PADDOCK_HOME=` + dir + `" && "` + bin + `" ` + args
+		out, err = psRunQuiet(c, winStartScript(bin, args))
 	} else {
-		cmd = `cd "$HOME" && mkdir -p "` + dir + `" && PADDOCK_HOME="` + dir + `" "` + bin + `" ` + args + ` </dev/null`
+		out, err = runQuiet(c, `cd "$HOME" && mkdir -p "`+dir+`" && PADDOCK_HOME="`+dir+`" "`+bin+`" `+args+` </dev/null`)
 	}
-	out, err := runQuiet(c, cmd)
 	if err == nil {
 		return nil
 	}

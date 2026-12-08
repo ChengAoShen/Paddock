@@ -26,6 +26,10 @@ type Server struct {
 	HostKey ssh.Signer
 	// Env is added to the environment of commands (e.g. HOME).
 	Env []string
+	// Exec, if set, answers every exec request instead of the local
+	// shell (a machine whose shell is not sh, such as Windows): stdout
+	// and the exit status. It may run concurrently.
+	Exec func(cmd string, stdin []byte) (stdout string, code int)
 	// Password, if set, is accepted for any user.
 	Password string
 	// AuthorizedKeys, if set, is an authorized_keys file whose keys are
@@ -293,6 +297,15 @@ func (s *Server) session(nch ssh.NewChannel) {
 				return
 			}
 			_ = r.Reply(true, nil)
+			if s.Exec != nil {
+				// a scripted machine: the command, its stdin, and
+				// what it prints and exits with
+				in, _ := io.ReadAll(ch)
+				out, code := s.Exec(p.Command, in)
+				_, _ = io.WriteString(ch, out)
+				_, _ = ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, uint32(code)))
+				return
+			}
 			cmd := exec.Command("/bin/sh", "-c", p.Command)
 			cmd.Env = append(append(os.Environ(), s.Env...), env...)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
