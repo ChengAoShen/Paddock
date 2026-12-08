@@ -80,6 +80,9 @@ type Settings struct {
 	// works: "steer" (into the running turn, for agents that take it) or
 	// "" (queue it, which every agent can).
 	WorkingEnter string `json:"working_enter,omitempty"`
+	// PairButtonOff hides the top bar's Pair your phone button, once a
+	// phone is paired (Devices keeps the card).
+	PairButtonOff bool `json:"pair_button_off,omitempty"`
 }
 
 // NotifySettings choose which events notify.

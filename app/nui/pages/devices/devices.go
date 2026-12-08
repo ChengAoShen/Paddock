@@ -55,10 +55,7 @@ type scanner interface {
 }
 
 type state struct {
-	perm  string
-	offer *nui.PairingOffer
-	qr    ui.ImageSource
-	err   string
+	err string
 
 	logs map[string]*string // a node's log while shown
 	busy map[string]bool
@@ -95,7 +92,7 @@ func view(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	root := ui.Column(c)
 	st := ui.Local(root, "devices", func() state {
-		return state{perm: "approve", logs: map[string]*string{}, busy: map[string]bool{}}
+		return state{logs: map[string]*string{}, busy: map[string]bool{}}
 	})
 	w := p.Workspace()
 	pf := p.App.Platform()
@@ -120,7 +117,6 @@ func view(c *ui.Context, p *nui.Page) {
 		// computer to have full permission there.
 		canPair := inShell && !p.Phone && hasPairing
 		manage := canPair && can(w, "full")
-		viaHub := w.Source == "hub"
 		manageNodes := inShell && (w.Source == "mock" || can(w, "full"))
 
 		if p.Phone {
@@ -150,6 +146,9 @@ func view(c *ui.Context, p *nui.Page) {
 			ns = tn.ThisNodeState()
 		}
 		sort.SliceStable(nodes, func(i, j int) bool { return nodes[i].This && !nodes[j].This })
+		if !p.Phone {
+			p.App.PairPhoneCard(c)
+		}
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
 			nui.SectLabel(c, nui.T("Machines")).Grow(1)
 			if manageNodes && !p.Phone {
@@ -172,40 +171,10 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		})
 
-		// Paired phones and computers.
+		// Paired phones and computers; pairing one is the card on top.
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
 			nui.SectLabel(c, nui.T("Paired devices")).Grow(1)
-			if manage {
-				nui.Seg(c, &st.perm, permOpts())
-				if nui.Btn(c, nui.T("Pair a device"), "qrcode", nui.BtnPrimary, nui.BtnSm).Clicked() {
-					st.err = ""
-					perm := st.perm
-					go func() {
-						off, err := dp.CreatePairingOffer(perm)
-						var img ui.ImageSource
-						if err == nil && off != nil && len(off.QR) > 0 {
-							img, _ = ui.DecodeImage(off.QR)
-						}
-						p.App.Update(func() {
-							if err != nil {
-								st.err = nui.ErrText(err)
-								return
-							}
-							st.offer, st.qr = off, img
-						})
-					}()
-				}
-			}
 		})
-		if canPair && viaHub && !manage {
-			nui.Faint(c, nui.T("Pairing a phone needs full permission on the Hub, {0}", w.Hub.Name)).Margin(0, 0, 10, 0)
-		}
-		if st.err != "" {
-			nui.ErrorText(c, st.err).Margin(0, 0, 10, 0)
-		}
-		if st.offer != nil {
-			offerCard(c, p, st, w, viaHub)
-		}
 		if len(paired) == 0 {
 			nui.Card(c).Children(func() {
 				nui.Empty(c, nui.T("No paired devices"), func() {
@@ -443,51 +412,6 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 				ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Padding(8).Selectable()
 			})
 		}
-	})
-}
-
-// offerCard shows a pairing code to scan.
-func offerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, viaHub bool) {
-	k := nui.Tok(c)
-	off := st.offer
-	nui.Card(c).Padding(14, 16).Margin(0, 0, 12, 0).Children(func() {
-		ui.Row(c).Gap(20).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).Size(168, 168).Padding(6).Radius(8).Background(ui.RGB(255, 255, 255)).Border(1, k.Hairline).Shrink(0).Children(func() {
-				if st.qr != nil {
-					ui.Image(c, st.qr).Fill().Label(nui.T("Pairing code"))
-				}
-			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Text(c, nui.T("Scan with the Paddock app")).FontSize(nui.FSH2).Bold().TextColor(k.Text)
-				ui.Text(c, nui.T("In the app, open Me › Pair with a Hub and scan. Works once, until {0}, with {1} permission.",
-					off.Expires.Local().Format("15:04"), tr(permName, off.Perm))).FontSize(nui.FSSm).TextColor(k.Text2)
-				if viaHub {
-					// The code is the Hub's: the phone joins its network.
-					ui.Text(c, nui.T("The phone pairs with the Hub, {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text)
-				}
-				relay := nui.T("The relay is off, so the phone must be on the same or a private network.")
-				switch {
-				case off.Relay != "":
-					relay = nui.T("Away from this network, the phone connects through the encrypted relay.")
-				case viaHub:
-					relay = nui.T("The Hub's relay is off, so the phone must be on the same or a private network.")
-				}
-				ui.Text(c, relay).FontSize(nui.FSSm).TextColor(k.Text2)
-				ui.Text(c, nui.T("On another machine, paste the link in Devices › Hubs this device can reach.")).FontSize(nui.FSSm).TextColor(k.Text)
-				if !viaHub { // else the Hub completes it
-					nui.Faint(c, nui.T("Keep Paddock open until the device has paired."))
-				}
-				ui.Row(c).Gap(6).Children(func() {
-					if nui.Btn(c, nui.T("Copy link"), "link", nui.BtnDefault, nui.BtnSm).Clicked() {
-						c.WriteClipboard(off.URL)
-						p.App.Toast(nui.T("Copied"))
-					}
-					if nui.Btn(c, nui.T("Done"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-						st.offer, st.qr = nil, nil
-					}
-				})
-			})
-		})
 	})
 }
 

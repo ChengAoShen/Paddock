@@ -57,6 +57,9 @@ func (a *App) paletteItems() []paletteItem {
 	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
 	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
 	add(paletteItem{group: acts, icon: "import", label: T("Import conversations from other agents"), to: "/sessions?import=1"})
+	if ok, _ := a.CanPairPhone(); ok {
+		add(paletteItem{group: acts, icon: "qrcode", label: T("Pair your phone"), run: a.OpenPairPhone})
+	}
 	sidebar := T("Hide sidebar")
 	if a.nav.collapsed {
 		sidebar = T("Show sidebar")

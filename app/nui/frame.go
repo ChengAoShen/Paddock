@@ -263,8 +263,10 @@ func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
 		}
 		ui.Spacer(c)
 		if head != "onboarding" {
+			a.pairPhoneButton(c, k, w)
 			a.searchBox(c, k, bp)
 		}
+		a.pairSheet(c)
 	})
 }
 
