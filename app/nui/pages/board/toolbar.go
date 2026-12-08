@@ -15,7 +15,7 @@ import (
 //
 // Nothing in it may overlap at any width: as the bar narrows, the views
 // lose their words, the sort its long name, then the sort and New team
-// show their icons alone, then the filters fold into a ⋯ menu, then the
+// show their icons alone one after the other, then the filters fold into a ⋯ menu, then the
 // sort too.
 
 var views = []struct{ id, label, icon string }{
@@ -71,14 +71,18 @@ func filterDefs(w *client.Workspace) []filterDef {
 	}
 }
 
-// fold is how far the bar folds, 0 (all of it) to 5.
+// foldSlack is the room kept in hand when a fold is chosen.
+const foldSlack = 24
+
+// fold is how far the bar folds, 0 (none of it) to 6.
 type fold int
 
 const (
 	foldNone      fold = iota
 	foldViewWords      // the views show icons alone
 	foldSortShort      // the sort says a short word
-	foldIcons          // the sort and New team show icons alone
+	foldSortIcon       // the sort shows its icon alone
+	foldIcons          // New team shows its icon alone too
 	foldFilters        // the filters go into the ⋯ menu
 	foldSort           // the sort too
 )
@@ -177,7 +181,7 @@ func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName st
 		}
 		switch {
 		case lv >= foldSort:
-		case lv >= foldIcons:
+		case lv >= foldSortIcon:
 			item(12 + 13 + 6 + 12 + 10 + 2)
 		case lv >= foldSortShort:
 			item(13 + 6 + dd(nui.T(sortShort[curSort()])))
@@ -201,7 +205,9 @@ func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName st
 		return sum + float32(n-1)*8
 	}
 	for lv := foldNone; lv < foldSort; lv++ {
-		if width(lv) <= avail {
+		// The measure runs a little short of the laid-out bar (borders, the
+		// text's own rounding): keep that much in hand rather than truncate.
+		if width(lv)+foldSlack <= avail {
 			return lv
 		}
 	}
@@ -309,7 +315,7 @@ func sortChoice(c *ui.Context, o nui.DropdownOpts) ui.Element {
 func sortDropdown(c *ui.Context, lv fold) {
 	o := nui.DropdownOpts{Icon: "unfold_more", Label: ""}
 	switch {
-	case lv >= foldIcons:
+	case lv >= foldSortIcon:
 		o.IconOnly = true
 	case lv >= foldSortShort:
 		o.Text = nui.T(sortShort[curSort()])
