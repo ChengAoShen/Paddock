@@ -405,6 +405,7 @@ type setupSheet struct {
 	cur    *client.AgentSetup
 	mode   string
 	model  string
+	sw     bool // direct: switch between its own accounts
 	busy   bool
 	err    string
 	done   *client.AgentSetup
@@ -454,6 +455,7 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 						s.mode = v.Mode
 					}
 					s.model = v.Model
+					s.sw = v.Switch
 				}
 			})
 		}
@@ -468,15 +470,19 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	launch := id == "claude" || id == "codex"
 	apply := func() {
 		s.busy, s.err = true, ""
-		mode, model := s.mode, ""
+		mode, model, sw := s.mode, "", s.sw
 		if mode == "pool" {
 			model = s.model
 		}
+		switchable := s.cur != nil && s.cur.Switchable
 		src := p.App.Backend().Source()
 		go func() {
 			var v *client.AgentSetup
 			var err error
-			if ops, ok := src.(client.SetupOps); ok {
+			swo, hasSwitch := src.(client.SwitchOps)
+			if ops, ok := src.(client.SetupOps); ok && mode == "direct" && switchable && hasSwitch {
+				v, err = swo.SetUpDirect(context.Background(), id, sw)
+			} else if ok {
 				v, err = ops.SetUpAgent(context.Background(), id, mode, model)
 			} else {
 				err = client.ErrUnsupported
@@ -517,6 +523,9 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			case s.done != nil:
 				d := s.done
 				title := nui.T("Direct to its own subscription")
+				if d.Switch {
+					title = nui.T("Its own subscription, switching accounts when one runs out")
+				}
 				if d.Mode == "pool" {
 					title = nui.T("Through the quota pool · {0}", d.Model)
 				}
@@ -539,6 +548,12 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					})
 				}
 				choice("direct", nui.T("Direct to its own subscription"), nui.T("Its own sign-in, as if Paddock weren't there: no routing, no pooling."))
+				if s.mode == "direct" && s.cur != nil && s.cur.Switchable {
+					ui.Column(c).Gap(2).PaddingLeft(4).Children(func() {
+						nui.CheckBox(c, &s.sw, nui.T("When an account runs out, switch to my next {0} account", name))
+						nui.Faint(c, nui.T("Stays on {0}'s own models. Add more accounts under Subscriptions & quotas.", name))
+					})
+				}
 				if cur := s.cur; cur != nil && !launch {
 					note := cur.Note
 					if cur.Wireable {

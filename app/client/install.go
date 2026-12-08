@@ -54,6 +54,25 @@ type AgentSetup struct {
 	Gateway  bool     `json:"gateway"`  // its own config points at the gateway now
 	Note     string   `json:"note,omitempty"`
 	Changes  []string `json:"changes,omitempty"` // files the last setup changed
+	// Switch: direct, but moving to its next signed-in account when one
+	// runs out; Switchable: the agent can (Claude Code, Codex).
+	Switch     bool `json:"switch,omitempty"`
+	Switchable bool `json:"switchable,omitempty"`
+}
+
+// SwitchOps sets an agent direct to its own subscription, switching
+// between its signed-in accounts (on) or not.
+type SwitchOps interface {
+	SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*AgentSetup, error)
+}
+
+var _ SwitchOps = (*Live)(nil)
+
+func (l *Live) SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*AgentSetup, error) {
+	var s AgentSetup
+	err := l.agentd.do(ctx, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/setup", map[string]any{"mode": "direct", "switch": switchAccounts}, &s)
+	l.notify(Change{Kind: "workspace"})
+	return &s, err
 }
 
 // SetupOps reads and changes how agent programs are set up.
