@@ -56,7 +56,9 @@ func view(c *ui.Context, p *nui.Page) {
 			return
 		}
 		if p.Phone {
-			ui.Text(c, nui.T("Start agents in a project")).FontSize(26).Bold().Padding(6, 0, 10, 0).TextColor(nui.Tok(c).Text)
+			if !p.SystemBar {
+				ui.Text(c, nui.T("Start agents in a project")).FontSize(26).Bold().Padding(6, 0, 10, 0).TextColor(nui.Tok(c).Text)
+			}
 		} else {
 			nui.PageHead(c, nui.T("Start agents in a project"), "", nil)
 		}

@@ -56,15 +56,20 @@ func inbox(c *ui.Context, p *nui.Page) {
 	}
 	k := nui.Tok(c)
 	shown := items
-	if !inboxAll && len(shown) > inboxShown {
-		shown = shown[:inboxShown]
+	// A phone shows three: the list of conversations stays in sight under them.
+	most := inboxShown
+	if p.Phone {
+		most = 3
+	}
+	if !inboxAll && len(shown) > most {
+		shown = shown[:most]
 	}
 	ui.Column(c).Gap(6).Children(func() {
 		ui.Row(c).Gap(8).Padding(0, 4).Children(func() {
 			nui.SectLabel(c, nui.T("Inbox"))
 			nui.Badge(c, len(items), 16)
 			ui.Spacer(c)
-			if len(items) > inboxShown {
+			if len(items) > most {
 				label := nui.T("Show all")
 				if inboxAll {
 					label = nui.T("Show fewer")
@@ -131,13 +136,13 @@ func desktopInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 	})
 }
 
-// phoneInboxRow is a row at least 44 high; its actions are buttons, not
-// swipes.
+// phoneInboxRow is a row at least 44 high: the row opens the session, and
+// its two actions are icons at its end, each 44 across (no swipes).
 func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 	k := nui.Tok(c)
 	c = inboxKey(c, it)
-	ui.Column(c).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
-		open := ui.ButtonBase(c.Key("open")).MinHeight(60).Padding(10, 14).Gap(12).Justify(ui.Start).AlignItems(ui.Start).Label(nui.T("Open") + " " + it.Title)
+	ui.Row(c).AlignItems(ui.Center).PaddingRight(6).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
+		open := ui.ButtonBase(c.Key("open")).MinHeight(60).Padding(10, 6, 10, 14).Gap(12).Grow(1).MinWidth(0).Justify(ui.Start).AlignItems(ui.Start).Label(nui.T("Open") + " " + it.Title)
 		open.Children(func() {
 			nui.Mark(c, it.Icon, it.Program, 30)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
@@ -154,13 +159,11 @@ func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 		if open.Clicked() {
 			p.Go("/session/" + it.SessionID)
 		}
-		ui.Row(c).Gap(8).Padding(0, 14, 0, 54).Children(func() {
-			if nui.Btn(c.Key("read"), nui.T("Mark as read"), "check", nui.BtnDefault, nui.BtnSm).Clicked() {
-				p.App.InboxRead(it)
-			}
-			if nui.Btn(c.Key("snooze"), nui.T("Snooze until new activity"), "clock", nui.BtnDefault, nui.BtnSm).Clicked() {
-				p.App.InboxSnooze(it)
-			}
-		})
+		if nui.IconBtn(c.Key("read"), "check", nui.T("Mark as read"), 18).Size(44, 44).Clicked() {
+			p.App.InboxRead(it)
+		}
+		if nui.IconBtn(c.Key("snooze"), "clock", nui.T("Snooze until new activity"), 18).Size(44, 44).Clicked() {
+			p.App.InboxSnooze(it)
+		}
 	})
 }

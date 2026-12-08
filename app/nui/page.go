@@ -181,7 +181,7 @@ func (a *App) buildPage(c *ui.Context, r *ui.Route, router *ui.Router, phone boo
 
 // phoneTitles are the names a phone's bar gives the pages its tabs open
 // on, the tabs' own.
-var phoneTitles = map[string]string{"board": "Board", "quotas": "Quotas"}
+var phoneTitles = map[string]string{"board": "Board", "quotas": "Quotas", "new": "New team"}
 
 // buildPageBar is buildPage that collects the page's buttons for the
 // system's navigation bar in bar, where the bar shows (bar is not nil).
