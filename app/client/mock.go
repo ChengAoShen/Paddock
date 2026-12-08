@@ -36,6 +36,8 @@ type Mock struct {
 	gen map[string]int
 	// Speed scales the mock's pace; tests set it high.
 	delay time.Duration
+	// sides are the sessions' side threads, by session (mock_side.go).
+	sides map[string]*SideThread
 }
 
 // NewMock makes the sample workspace. animate starts its clock.

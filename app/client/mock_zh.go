@@ -91,6 +91,12 @@ var mockZh = map[string]string{
 	"Security review":            "安全审查",
 	"Fork · solo":                "分叉 · 单人",
 
+	// Side questions (mock_side.go)
+	"Read the conversation so far": "读取了目前的对话",
+	"%s is still at it: %s. Nothing was changed to answer this, and the main conversation goes on as it was.": "%s 还在忙：%s。回答这个问题没有改动任何东西，主对话照常进行。",
+	"%s is waiting for the next instruction. Nothing was changed to answer this.":                             "%s 在等下一条指示。回答这个问题没有改动任何东西。",
+	"The side conversation, carried over:":                                                                    "带过来的旁支对话：",
+
 	// What agents are doing
 	"Applying your note":                                "正在采纳你的补充",
 	"Reading your message":                              "正在阅读你的消息",
