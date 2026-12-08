@@ -381,6 +381,20 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	})
 }
 
+// briefRe is what Paddock's team layer puts before a team agent's task
+// (internal/team: leadPrompt, workerPrompt), up to the task itself.
+var briefRe = regexp.MustCompile(`(?s)^You are "[^"\n]*".*?\n\n## Task\n\n`)
+
+// teamBrief splits a team agent's first message into Paddock's
+// instructions and the task the person (or the lead) gave.
+func teamBrief(text string) (brief, task string, ok bool) {
+	m := briefRe.FindString(text)
+	if m == "" {
+		return "", text, false
+	}
+	return strings.TrimSpace(strings.TrimSuffix(m, "## Task\n\n")), strings.TrimSpace(text[len(m):]), true
+}
+
 var sysRe = regexp.MustCompile(`^\[Paddock (\w+)\]\s*`)
 
 // sysLabel says what Paddock itself told the agent.
@@ -421,6 +435,24 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				ui.Text(c, nui.T(label)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
 			}, func() {
 				ui.Text(c, it.Text[len(m[0]):]).FontSize(nui.FSSm).TextColor(k.Text2)
+			})
+			return
+		}
+		if brief, task, ok := teamBrief(it.Text); ok {
+			// What Paddock put before the task (who the agent is on the
+			// team, the tools it has) is folded away: the message is the task.
+			ui.Column(c).Gap(6).Children(func() {
+				fold(c, st, it.ID+"\x00brief", true, func() {
+					nui.Icon(c, "people", 13).TextColor(k.Text2)
+					ui.Text(c, nui.T("Paddock's team instructions")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
+				}, func() {
+					ui.Text(c, brief).FontSize(nui.FSSm).TextColor(k.Text2)
+				})
+				if task != "" || len(it.Images) > 0 || len(it.Files) > 0 {
+					own := *it
+					own.Text = task
+					userBubble(c, p, &own)
+				}
 			})
 			return
 		}

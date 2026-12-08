@@ -639,7 +639,16 @@ func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
 		p.Uploads = append(p.Uploads, AgentdUpload{Name: f.Name, Data: f.Data})
 	}
 	p.Files, p.Delivery = in.Paths, in.Delivery
-	return l.agentd.Prompt(ctx, id, p)
+	err := l.agentd.Prompt(ctx, id, p)
+	if err != nil && strings.Contains(err.Error(), "is in terminal mode") {
+		// A message written in the conversation is for the conversation:
+		// the agent's own interface is closed and the session comes back.
+		if err := l.SetView(ctx, id, ViewConversation); err != nil {
+			return err
+		}
+		err = l.agentd.Prompt(ctx, id, p)
+	}
+	return err
 }
 
 // SessionFiles lists the worktree's files of a session matching q.

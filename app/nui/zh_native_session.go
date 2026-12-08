@@ -35,6 +35,7 @@ var zhNativeSession = map[string]string{
 	"Move down":                                 "下移",
 	"Queue paused":                              "队列已暂停",
 	"Resume queue":                              "继续队列",
+	"Paddock's team instructions":               "Paddock 的团队说明",
 	"Sent while working":                        "工作中送达",
 	"Messages":                                  "消息",
 	"When the agent is working, Enter…":         "Agent 工作时，按 Enter…",

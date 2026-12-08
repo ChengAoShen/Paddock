@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
+	"log"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 )
 
@@ -43,6 +48,7 @@ func (d *desktopShell) show(tw *termWindow) {
 // closeTerm closes tw for good: its terminal (one of the Hub's keeps
 // running), its tab or window.
 func (d *desktopShell) closeTerm(tw *termWindow) {
+	d.backToConversation(tw.key)
 	tw.mu.Lock()
 	tw.closed = true
 	term := tw.term
@@ -262,3 +268,32 @@ func dockDo(id string, fn func(*desktopShell, *termWindow)) {
 }
 
 var _ nui.TerminalDock = nuiBackend{}
+
+// backToConversation switches a session whose agent terminal closes back
+// to conversation mode, when it is in terminal mode: with its terminal
+// gone there is nothing else to talk to it through.
+func (d *desktopShell) backToConversation(key string) {
+	id, ok := strings.CutSuffix(key, "/agent")
+	w := data.cached()
+	if !ok || id == "" || w == nil {
+		return
+	}
+	for _, a := range w.Agents {
+		if a.ID != id || a.View != client.ViewTerminal {
+			continue
+		}
+		v, ok := data.source().(client.ViewOps)
+		if !ok {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := v.SetView(ctx, id, client.ViewConversation); err != nil {
+				log.Printf("terminal: back to conversation: %v", err)
+			}
+			data.refreshSoon()
+		}()
+		return
+	}
+}
