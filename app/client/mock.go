@@ -56,6 +56,15 @@ func NewMock(animate bool) *Mock {
 	return m
 }
 
+// SetTurnTime sets how long the sample's turns take (1.5 s as it starts):
+// a test that acts while a turn runs makes it long, so that a slow
+// machine does not end the turn under it.
+func (m *Mock) SetTurnTime(d time.Duration) {
+	m.mu.Lock()
+	m.delay = d
+	m.mu.Unlock()
+}
+
 func (m *Mock) Kind() string { return "mock" }
 
 func (m *Mock) Close() error {

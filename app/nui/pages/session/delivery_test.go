@@ -26,6 +26,7 @@ func typeDraft(t *testing.T, tt *ui.Tester, s string) {
 func working(t *testing.T, id string, phone bool) (*nui.App, *client.Mock, *ui.Tester) {
 	t.Helper()
 	a, m := newApp(t, "/session/"+id, phone)
+	m.SetTurnTime(time.Minute) // the turn runs for as long as the test acts on it
 	tt := ui.NewTester(a.View, 1440, 900)
 	if phone {
 		tt = ui.NewTester(a.PhoneView("/session/"+id), 402, 874)
