@@ -332,6 +332,18 @@ func (g *gview) sheetView() {
 				s.sheet = ""
 				g.act("open", a.ID)
 			}
+			if n := s.L.ByID[a.ID]; n != nil && g.canLink(n, a) {
+				ui.Row(c).Gap(8).Children(func() {
+					if nui.Btn(c, nui.T("Move under…"), "attach", nui.BtnDefault, nui.BtnMd).Height(44).Grow(1).Clicked() {
+						s.sheet = ""
+						g.act("move-under", a.ID)
+					}
+					if client.CanDetach(g.w, a.ID) && nui.Btn(c, nui.T("Detach from team"), "", nui.BtnDefault, nui.BtnMd).Height(44).Grow(1).Clicked() {
+						s.sheet = ""
+						g.act("detach", a.ID)
+					}
+				})
+			}
 		})
 	})
 }

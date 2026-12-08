@@ -262,6 +262,9 @@ func (g *gview) node(n *Node, lifted bool) {
 		isHit = g.hitSet[baseKey(n.Sum)]
 	}
 	dim := (len(g.hits) > 0 && !isHit) || n.Ghost
+	if s.link.from != "" && (n.Agent == nil || n.Agent.ID != s.link.from && !g.linkOK[n.Agent.ID]) {
+		dim = true // where the line may not end
+	}
 	op := float32(1)
 	if dim {
 		op = .32
@@ -366,6 +369,11 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 			}
 			ring(p, r, 3, radius+3, 2, k.Orange.Alpha(al))
 		}
+		if s.link.over == a.ID {
+			ring(p, r, 3, radius+3, 3, k.Accent)
+		} else if g.linkOK[a.ID] {
+			ring(p, r, 3, radius+3, 1.5, k.Accent.Alpha(.45))
+		}
 		if selected {
 			ring(p, r, 2, radius+2, 2, k.Accent)
 		} else if isHit {
@@ -386,8 +394,12 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 		}
 		layer.Children(func() { g.layer(n, a, pend, off) })
 		showActs := (hovered || s.menuOpen == a.ID) && g.lod != LodFar && !(s.drag.moved) && !(g.lod == LodMid && sub) && !g.p.Phone
-		if showActs {
+		if showActs && s.link.from == "" {
 			g.actions(n, a, menu)
+		}
+		linking := s.link.from == a.ID
+		if linking || s.link.from == "" && g.lod != LodFar && !s.drag.moved && (hovered || selected || s.menuOpen == a.ID) && g.canLink(n, a) {
+			g.linkHandle(n, a)
 		}
 	})
 }
@@ -395,6 +407,9 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 // cardInput handles a card's clicks and drags.
 func (g *gview) cardInput(card ui.Element, n *Node) {
 	s := g.s
+	if s.link.from != "" {
+		return // the press is the line's (link.go)
+	}
 	if card.Pressed() && s.drag.id == "" {
 		s.drag = dragState{id: n.ID}
 		s.lastInput = g.now
@@ -499,6 +514,15 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	}
 	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Subtitle(nui.T("To this task's team, under its lead")).Chosen() {
 		g.act("addagent", id)
+	}
+	if g.canLink(n, a) {
+		m.Separator()
+		if m.Item(nui.T("Move under…")).Chosen() {
+			g.act("move-under", id)
+		}
+		if client.CanDetach(g.w, id) && m.Item(nui.T("Detach from team")).Chosen() {
+			g.act("detach", id)
+		}
 	}
 	if m.Item(nui.T("Only this project")).Chosen() {
 		g.act("only", id)

@@ -22,8 +22,9 @@
 // a pinch, Ctrl/Cmd + wheel, Cmd +/−/0/1 or the corner control. Cards show
 // more as the view zooms in (far, mid, normal, near). A click opens an
 // agent's session, a double click zooms to it, a drag moves it (and its
-// subtree), a right click opens its menu. Layout changes animate, but not
-// the first placement.
+// subtree), a right click opens its menu, and a line dragged from its
+// handle to another card puts the agent under that one (link.go). Layout
+// changes animate, but not the first placement.
 package graph
 
 import (
@@ -168,6 +169,8 @@ type state struct {
 	openAt           time.Time
 	searchVer        int
 	menuOpen         string
+	link             linkState // a line drawn from a card's handle (link.go)
+	dlg              attachDlg // "Put X under Y?" or the "Move under…" picker
 	headW            map[string]float32
 	built            map[string]bool    // the cards built in the last frame (tests)
 	heads            map[string]ui.Rect // the region heads' window rects, last frame (tests)
@@ -316,6 +319,7 @@ type gview struct {
 	canFull   bool
 	subCount  map[string]int
 	lastMsg   map[string]client.TeamMessage
+	linkOK    map[string]bool // while a line is drawn: the agents it may end at
 }
 
 func hashIDs(w *client.Workspace, agents []client.Agent) (map[string]bool, uint64) {
@@ -823,7 +827,9 @@ func (g *gview) input() {
 	c.OnShortcut(ui.Cmd, ui.KeyMinus, func() { g.zoomBy(0.8) })
 	c.OnShortcut(ui.Cmd, ui.Key0, func() { g.fitAll() })
 	c.OnShortcut(ui.Cmd, ui.Key1, func() { g.zoomBy(1 / s.v.k) })
-	if s.selected != "" || s.sheet != "" {
+	if s.link.from != "" {
+		c.OnShortcut(0, ui.KeyEscape, func() { s.link = linkState{} })
+	} else if s.selected != "" || s.sheet != "" {
 		c.OnShortcut(0, ui.KeyEscape, func() {
 			s.selected, s.sheet = "", ""
 			SetSearch("", 0)
@@ -899,6 +905,7 @@ func (g *gview) build() {
 	if s.placed && s.anim == nil {
 		g.apply()
 	}
+	g.linkOK = g.linkTargets()
 	cu := g.cull()
 	s.built = map[string]bool{}
 	s.heads = map[string]ui.Rect{}
@@ -941,6 +948,9 @@ func (g *gview) build() {
 		for _, n := range lifted {
 			g.node(n, true)
 		}
+		if s.link.from != "" {
+			g.linkLine()
+		}
 		// Heads over the cards (a stuck region head floats over them).
 		for _, gr := range cu.Groups {
 			if gr.Level == "tree" && g.lod != LodFar {
@@ -960,6 +970,7 @@ func (g *gview) build() {
 		if g.p.Phone {
 			g.sheetView()
 		}
+		g.attachDialog()
 	})
 }
 
@@ -1054,6 +1065,10 @@ func (g *gview) act(what, id string) {
 		}
 	case "stop", "resume":
 		p.App.Do(func(ctx context.Context, src client.Source) error { return src.Control(ctx, id, what) }, nil)
+	case "move-under":
+		g.moveUnder(id)
+	case "detach":
+		g.detach(id)
 	case "rename":
 		if a != nil {
 			s.renaming, s.renameText = id, a.Name
