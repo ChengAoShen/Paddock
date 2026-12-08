@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,11 @@ type session struct {
 	mode     string
 	model    string // the model option's value
 	modelID  string // the model Claude reports using
+
+	// What Claude Code's initialize reply says about its commands, by
+	// name; and the list last announced.
+	cmdInfo  map[string]string
+	commands []string
 
 	// Message mapping state, used by the read loop.
 	tools     map[string]*toolUse // by tool_use_id
@@ -191,10 +197,12 @@ func (s *session) launch(ctx context.Context) error {
 	go s.read(p, out)
 	ictx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if _, err := s.control(ictx, map[string]any{"subtype": "initialize"}); err != nil {
+	resp, err := s.control(ictx, map[string]any{"subtype": "initialize"})
+	if err != nil {
 		p.stop()
 		return err
 	}
+	s.noteCommandInfo(resp)
 	return nil
 }
 
@@ -314,8 +322,10 @@ type line struct {
 	Event     json.RawMessage `json:"event"`
 
 	// system
-	Model          string `json:"model"`
-	PermissionMode string `json:"permissionMode"`
+	Model          string   `json:"model"`
+	PermissionMode string   `json:"permissionMode"`
+	SlashCommands  []string `json:"slash_commands"`
+	Skills         []string `json:"skills"`
 
 	// result
 	IsError    bool     `json:"is_error"`
@@ -398,6 +408,9 @@ func (s *session) handle(p *proc, l *line) {
 			s.mu.Lock()
 			s.modelID = l.Model
 			s.mu.Unlock()
+		}
+		if l.Subtype == "init" {
+			s.commandsChanged(append(l.SlashCommands, l.Skills...))
 		}
 		if l.PermissionMode != "" {
 			s.modeChanged(l.PermissionMode)
@@ -648,6 +661,56 @@ func (s *session) modeChanged(id string) {
 	if !same {
 		s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateCurrentMode, "currentModeId": id})
 	}
+}
+
+// noteCommandInfo keeps the descriptions of the commands in Claude Code's
+// initialize reply ({"commands": [{name, description}]}).
+func (s *session) noteCommandInfo(resp json.RawMessage) {
+	var r struct {
+		Commands []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"commands"`
+	}
+	if json.Unmarshal(resp, &r) != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range r.Commands {
+		if c.Description != "" {
+			if s.cmdInfo == nil {
+				s.cmdInfo = map[string]string{}
+			}
+			s.cmdInfo[strings.TrimPrefix(c.Name, "/")] = c.Description
+		}
+	}
+}
+
+// commandsChanged announces the slash commands and skills the init message
+// lists as available_commands_update, which fills the "/" menu; the
+// description is there when Claude Code gave one.
+func (s *session) commandsChanged(names []string) {
+	var list []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		if n = strings.TrimPrefix(n, "/"); n != "" && !seen[n] {
+			seen[n] = true
+			list = append(list, n)
+		}
+	}
+	s.mu.Lock()
+	if len(list) == 0 || slices.Equal(list, s.commands) {
+		s.mu.Unlock()
+		return
+	}
+	s.commands = list
+	cmds := make([]acp.AvailableCommand, len(list))
+	for i, n := range list {
+		cmds[i] = acp.AvailableCommand{Name: n, Description: s.cmdInfo[n]}
+	}
+	s.mu.Unlock()
+	s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateCommands, "availableCommands": cmds})
 }
 
 // models are Claude Code's model aliases.

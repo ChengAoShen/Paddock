@@ -266,6 +266,13 @@ type Rule struct {
 	Created  time.Time `json:"created"`
 }
 
+// FileFinder is what a source does to complete an "@file" in a message: it
+// lists the files of a session's worktree (git's ignored ones left out)
+// that match q, best first. A source without it offers no files.
+type FileFinder interface {
+	SessionFiles(ctx context.Context, sessionID, q string) ([]string, error)
+}
+
 // Approver is what a source does beyond Source.Answer: scoped and batch
 // answers, standing rules and permission modes. A source without it gets
 // fallbacks (one answer at a time; rules and modes unsupported).
@@ -572,6 +579,9 @@ type PromptInput struct {
 	// Files are other files picked or dropped: the agent gets them under
 	// .paddock/attachments in its directory.
 	Files []FileInput `json:"files,omitempty"`
+	// Paths are files of the session's worktree (relative paths, from
+	// SessionFiles) that agentd attaches as they are.
+	Paths []string `json:"paths,omitempty"`
 }
 
 // FileInput is a file sent with a message: its name and base64 data.

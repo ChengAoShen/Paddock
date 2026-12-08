@@ -88,7 +88,7 @@ func (f *fake) input(m map[string]any, users chan map[string]any) {
 		}
 		switch req["subtype"] {
 		case "initialize":
-			ok(map[string]any{"commands": []any{}})
+			ok(map[string]any{"commands": []any{map[string]any{"name": "compact", "description": "Compact the conversation", "argumentHint": "[focus]"}}})
 		case "interrupt":
 			ok(map[string]any{})
 			select {
@@ -195,11 +195,18 @@ func (f *fake) turn(u map[string]any) {
 	}
 	if !f.inited {
 		f.inited = true
-		f.out(map[string]any{"type": "system", "subtype": "init", "session_id": f.sid, "model": "claude-fake-1",
-			"permissionMode": f.mode, "cwd": f.cwd, "tools": []any{"Bash", "Edit"}})
+		init := map[string]any{"type": "system", "subtype": "init", "session_id": f.sid, "model": "claude-fake-1",
+			"permissionMode": f.mode, "cwd": f.cwd, "tools": []any{"Bash", "Edit"}}
+		if strings.HasPrefix(text, "commands") {
+			init["slash_commands"] = []any{"compact", "/review", "compact", "init"}
+			init["skills"] = []any{"pdf", "review"}
+		}
+		f.out(init)
 	}
 	word, _, _ := strings.Cut(strings.TrimSpace(text), " ")
 	switch word {
+	case "commands":
+		f.result("success", "end_turn")
 	case "hello":
 		f.stream(map[string]any{"type": "message_start", "message": map[string]any{"id": "m1"}})
 		f.stream(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "thinking", "thinking": ""}})

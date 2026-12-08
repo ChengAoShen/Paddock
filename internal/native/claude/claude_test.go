@@ -211,6 +211,30 @@ func TestStreamedText(t *testing.T) {
 	expect(t, c.take(), []string{"thought:Hmm.", "msg:Hello ", "msg:world", "usage:115/100000"})
 }
 
+// The init message's slash commands and skills fill the "/" menu: one
+// available_commands_update, each name once, with the description Claude
+// Code gave in its initialize reply.
+func TestSlashCommandsFromInit(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	if _, err := c.prompt(s.SessionID, acp.TextBlock("commands")); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var got []acp.AvailableCommand
+	n := 0
+	for _, u := range c.updates {
+		if u.Kind == acp.UpdateCommands {
+			got, n = u.Commands, n+1
+		}
+	}
+	want := []acp.AvailableCommand{{Name: "compact", Description: "Compact the conversation"}, {Name: "review"}, {Name: "init"}, {Name: "pdf"}}
+	if n != 1 || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("%d updates, commands %+v, want %+v", n, got, want)
+	}
+}
+
 func TestToolsPermissionsAndPlan(t *testing.T) {
 	c := newClient(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())

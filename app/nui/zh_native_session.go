@@ -12,6 +12,9 @@ var zhNativeSession = map[string]string{
 	"Jump to latest":                    "跳到最新",
 	"+{0} more queued":                  "还有 {0} 条排队",
 	"{0} attachments":                   "{0} 个附件",
+	"Sent to {0}":                       "已发送给 {0}",
+
+	"Send a message, paste or drop images and files, @ to mention a file or another agent": "发消息，可粘贴或拖入图片和文件，@ 提及文件或其他 Agent",
 }
 
 func init() {

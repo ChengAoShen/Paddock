@@ -487,6 +487,107 @@ func TestRewindToAMessage(t *testing.T) {
 	}
 }
 
+func TestMentionAFile(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("look at @auth/lo")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("@internal/auth/login.go") || !tt.HasText("@internal/auth/login_test.go") || tt.HasText("@README.md") {
+		t.Fatalf("no file menu: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if got := states["a-backend"].comp.text; got != "look at @internal/auth/login.go " {
+		t.Fatalf("Tab chose %q", got)
+	}
+	tt.Type("and @README")
+	tt.Frame()
+	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	// Dropping the first mention from the text drops its path.
+	cp := &states["a-backend"].comp
+	cp.text = strings.Replace(cp.text, "@internal/auth/login.go", "login.go", 1)
+	n := len(detail(t, m, "a-backend").Items)
+	send(&nui.Page{App: a}, states["a-backend"], detail(t, m, "a-backend"))
+	d := detail(t, m, "a-backend")
+	if len(d.Items) != n+1 {
+		t.Fatalf("not sent: %d items", len(d.Items))
+	}
+	if got := d.Items[n]; len(got.Files) != 1 || got.Files[0] != "README.md" || !strings.Contains(got.Text, "@README.md") {
+		t.Errorf("sent %+v", got)
+	}
+}
+
+func TestMentionATeammateSends(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := tt.Click("Send a message"); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := m.Workspace(t.Context())
+	before := len(ws.Messages)
+	n := len(detail(t, m, "a-backend").Items)
+	fe := nameOf(t, m, "a-backend", "a-frontend")
+	tt.Type("@" + fe + " use the new token ")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	ws, _ = m.Workspace(t.Context())
+	if len(ws.Messages) != before+1 {
+		t.Fatalf("no team message: %d (before %d) text %q items %d", len(ws.Messages), before, states["a-backend"].comp.text, len(detail(t, m, "a-backend").Items)-n)
+	}
+	if got := ws.Messages[before]; got.To != "a-frontend" || got.Text != "use the new token" {
+		t.Errorf("sent %+v", got)
+	}
+	if len(detail(t, m, "a-backend").Items) != n {
+		t.Error("the session was prompted too")
+	}
+	if !tt.HasText("Sent to " + fe) {
+		t.Errorf("no toast: %q", tt.Texts())
+	}
+	// A mention in the middle is plain text for this session.
+	tt.Type("ask @" + fe + " later")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	ws, _ = m.Workspace(t.Context())
+	if len(ws.Messages) != before+1 || len(detail(t, m, "a-backend").Items) != n+1 {
+		t.Error("a mid-message mention was routed")
+	}
+}
+
+func TestTeamTarget(t *testing.T) {
+	d := &client.SessionDetail{Agent: client.Agent{ID: "me", TaskID: "t"}, Team: []client.Agent{
+		{ID: "me", TaskID: "t", Name: "Me"},
+		{ID: "fe", TaskID: "t", Name: "Frontend", Role: client.RoleWorker},
+		{ID: "fe2", TaskID: "t", Name: "Front end", Role: client.RoleWorker},
+		{ID: "sub", TaskID: "t", Name: "Sub", Role: client.RoleSubagent},
+		{ID: "other", TaskID: "u", Name: "Other"},
+	}}
+	for _, tc := range []struct{ text, to, rest string }{
+		{"@frontend do it", "fe", "do it"},
+		{"@Frontend\nline", "fe", "line"},
+		{"@Frontend", "", ""},
+		{"@front do it", "", ""},
+		{"@Front end do it", "fe2", "do it"},
+		{"hi @Frontend", "", ""},
+		{"@Me hi", "", ""},
+		{"@Sub hi", "", ""},
+		{"@Other hi", "", ""},
+		{"@README.md read", "", ""},
+	} {
+		a, rest, ok := teamTarget(d, tc.text)
+		if a.ID != tc.to || rest != tc.rest || ok != (tc.to != "") {
+			t.Errorf("teamTarget(%q) = %q %q %v", tc.text, a.ID, rest, ok)
+		}
+	}
+}
+
 // TestContextUse: the header shows how full the context is; hidden when the
 // size is unknown; only the percentage on a phone.
 func TestContextUse(t *testing.T) {
@@ -510,4 +611,16 @@ func TestContextUse(t *testing.T) {
 			t.Errorf("context use of an unknown size: %q", s)
 		}
 	}
+}
+
+// nameOf is a teammate's name in a session's team.
+func nameOf(t *testing.T, m *client.Mock, session, id string) string {
+	t.Helper()
+	for _, a := range detail(t, m, session).Team {
+		if a.ID == id {
+			return nui.RoleName(a)
+		}
+	}
+	t.Fatalf("no %s in the team of %s", id, session)
+	return ""
 }

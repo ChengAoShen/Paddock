@@ -227,6 +227,7 @@ func (m *Mock) startTurnLocked(id string, d *SessionDetail, in PromptInput) {
 	for _, f := range in.Files {
 		it.Files = append(it.Files, f.Name)
 	}
+	it.Files = append(it.Files, in.Paths...)
 	m.addItemLocked(id, it)
 	d.Busy = true
 	if a := m.agentLocked(id); a != nil {

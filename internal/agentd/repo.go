@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -76,6 +78,76 @@ func (m *Manager) Git(ctx context.Context, id string) (GitInfo, error) {
 		return GitInfo{}, err
 	}
 	return gitInfo(meta.Dir), nil
+}
+
+// maxFiles caps what Files returns.
+const maxFiles = 50
+
+// Files lists the files of a session's work tree that match q (a path
+// prefix, a part of a path or its letters in order), best first, git's
+// ignored files left out; on whichever machine runs the session.
+func (m *Manager) Files(ctx context.Context, id, q string) ([]string, error) {
+	if m.remote(id) != nil {
+		api, local, err := m.nodeAPI(id)
+		if err != nil {
+			return nil, err
+		}
+		var out []string
+		return out, api.Do(ctx, "GET", "/v1/sessions/"+local+"/files?q="+url.QueryEscape(q), nil, &out)
+	}
+	dir, err := m.repoDir(id)
+	if err != nil {
+		return nil, err
+	}
+	all, err := worktree.Files(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range matchFiles(all, q) {
+		if _, err := os.Lstat(filepath.Join(dir, f)); err == nil {
+			if out = append(out, f); len(out) == maxFiles {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// matchFiles are the paths matching q, best first: a path that starts
+// with it, one whose name does, one that contains it, one that has its
+// letters in order.
+func matchFiles(all []string, q string) []string {
+	q = strings.ToLower(q)
+	if q == "" {
+		return all
+	}
+	var ranks [4][]string
+	for _, f := range all {
+		l := strings.ToLower(f)
+		switch {
+		case strings.HasPrefix(l, q):
+			ranks[0] = append(ranks[0], f)
+		case strings.HasPrefix(path.Base(l), q):
+			ranks[1] = append(ranks[1], f)
+		case strings.Contains(l, q):
+			ranks[2] = append(ranks[2], f)
+		case inOrder(l, q):
+			ranks[3] = append(ranks[3], f)
+		}
+	}
+	return append(append(append(ranks[0], ranks[1]...), ranks[2]...), ranks[3]...)
+}
+
+// inOrder reports whether s has q's letters in order.
+func inOrder(s, q string) bool {
+	qs := []rune(q)
+	for _, r := range s {
+		if len(qs) > 0 && qs[0] == r {
+			qs = qs[1:]
+		}
+	}
+	return len(qs) == 0
 }
 
 // SnapshotResult is a checkpoint taken on request.

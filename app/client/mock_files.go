@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -337,3 +338,32 @@ label{display:block;font-size:12px;color:#86868b;margin:14px 0 6px}input{width:1
 document.getElementById('pk').onclick=function(){var m=document.getElementById('msg');m.textContent='Waiting for your passkey…';setTimeout(function(){m.textContent='Signed in (prototype)';},900)};
 </script></body></html>
 `
+
+var _ FileFinder = (*Mock)(nil)
+var _ FileFinder = (*Live)(nil)
+
+// mockWorktree are the files of every sample session's worktree.
+var mockWorktree = []string{
+	"README.md",
+	"go.mod",
+	"internal/auth/challenge.go",
+	"internal/auth/login.go",
+	"internal/auth/login_test.go",
+	"internal/server/routes.go",
+	"web/src/login.tsx",
+}
+
+// SessionFiles lists the sample worktree's files containing q.
+func (m *Mock) SessionFiles(ctx context.Context, id, q string) ([]string, error) {
+	if _, err := m.Session(ctx, id); err != nil {
+		return nil, err
+	}
+	q = strings.ToLower(q)
+	var out []string
+	for _, f := range mockWorktree {
+		if strings.Contains(strings.ToLower(f), q) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}

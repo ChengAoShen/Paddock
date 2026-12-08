@@ -35,6 +35,24 @@ func git(dir string, env []string, args ...string) (string, error) {
 	return strings.TrimRight(out.String(), "\n"), nil
 }
 
+// Files are the files of dir's work tree that git does not ignore,
+// tracked or not, as paths relative to dir.
+func Files(dir string) ([]string, error) {
+	out, err := git(dir, nil, "ls-files", "-co", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	var list []string
+	seen := map[string]bool{}
+	for _, f := range strings.Split(out, "\n") {
+		if f != "" && !seen[f] {
+			seen[f] = true
+			list = append(list, f)
+		}
+	}
+	return list, nil
+}
+
 // Root is the top directory of the work tree containing dir.
 func Root(dir string) (string, error) {
 	return git(dir, nil, "rev-parse", "--show-toplevel")

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -275,6 +276,12 @@ func (a *Agentd) Unqueue(ctx context.Context, id, qid string) error {
 func (a *Agentd) Checkpoints(ctx context.Context, id string) ([]AgentdCheckpoint, error) {
 	var list []AgentdCheckpoint
 	return list, a.do(ctx, http.MethodGet, "/v1/sessions/"+id+"/checkpoints", nil, &list)
+}
+
+// Files lists the files of a session's work tree matching q.
+func (a *Agentd) Files(ctx context.Context, id, q string) ([]string, error) {
+	var list []string
+	return list, a.do(ctx, http.MethodGet, "/v1/sessions/"+id+"/files?q="+url.QueryEscape(q), nil, &list)
 }
 
 // Diff returns the patch from checkpoint n to now.

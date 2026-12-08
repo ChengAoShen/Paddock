@@ -605,7 +605,13 @@ func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
 	for _, f := range in.Files {
 		p.Uploads = append(p.Uploads, AgentdUpload{Name: f.Name, Data: f.Data})
 	}
+	p.Files = in.Paths
 	return l.agentd.Prompt(ctx, id, p)
+}
+
+// SessionFiles lists the worktree's files of a session matching q.
+func (l *Live) SessionFiles(ctx context.Context, id, q string) ([]string, error) {
+	return l.agentd.Files(ctx, id, q)
 }
 
 func (l *Live) Answer(ctx context.Context, id, decision string) error {

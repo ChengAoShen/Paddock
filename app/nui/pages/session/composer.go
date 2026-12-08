@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -30,6 +31,12 @@ type composer struct {
 	// The agents matching the mention being typed, and where it starts.
 	mentions     []client.Agent
 	mentionStart int
+	// The files of the worktree matching the mention being typed (fileQ is
+	// what they were asked for), and the paths chosen from them for the
+	// draft.
+	fileHits []string
+	fileQ    string
+	picked   []string
 
 	modelOpen bool
 	modelQ    string
@@ -101,6 +108,89 @@ func mentionable(d *client.SessionDetail, w *client.Workspace, q string) []clien
 		}
 	}
 	return out
+}
+
+// maxFileHits is how many files the mention menu offers.
+const maxFileHits = 8
+
+// teamTarget is the teammate a draft starting with "@Name " is for, and
+// the rest of it: such a message goes to that agent, not to this session.
+// A mention further in is plain text.
+func teamTarget(d *client.SessionDetail, text string) (client.Agent, string, bool) {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "@") {
+		return client.Agent{}, "", false
+	}
+	// A name can have spaces (the menu inserts it whole): the longest
+	// name that the draft starts with, then a space, wins.
+	var to client.Agent
+	var rest string
+	best := 0
+	for _, a := range d.Team {
+		if a.ID == d.Agent.ID || a.Role == client.RoleSubagent || a.TaskID != d.Agent.TaskID {
+			continue
+		}
+		for _, name := range []string{a.Name, nui.RoleName(a)} {
+			n := len(name)
+			if n <= best || len(text) <= n+1 || !strings.EqualFold(text[1:1+n], name) {
+				continue
+			}
+			if r, _ := utf8.DecodeRuneInString(text[1+n:]); unicode.IsSpace(r) {
+				to, rest, best = a, strings.TrimSpace(text[1+n:]), n
+			}
+		}
+	}
+	return to, rest, best > 0
+}
+
+// mentionedPaths are the chosen files the draft still mentions.
+func mentionedPaths(text string, picked []string) []string {
+	var out []string
+	words := strings.Fields(text)
+	for _, p := range picked {
+		for _, w := range words {
+			if w == "@"+p {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// findFiles asks for the worktree's files matching q; they arrive in
+// cp.fileHits if q is still what is being typed.
+func findFiles(p *nui.Page, cp *composer, id, q string) {
+	cp.fileQ, cp.fileHits = q, nil
+	get := func() []string {
+		ff, ok := p.App.Backend().Source().(client.FileFinder)
+		if !ok {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		list, err := ff.SessionFiles(ctx, id, q)
+		if err != nil {
+			return nil
+		}
+		if len(list) > maxFileHits {
+			list = list[:maxFileHits]
+		}
+		return list
+	}
+	got := func(list []string) {
+		if cp.fileQ == q {
+			cp.fileHits = list
+		}
+	}
+	if nui.SyncReads {
+		got(get())
+		return
+	}
+	go func() {
+		list := get()
+		p.App.Update(func() { got(list) })
+	}()
 }
 
 // composerView is the composer (session.tsx Composer): a large rounded
@@ -196,7 +286,7 @@ func roundBtn(c *ui.Context, icon, label string, off bool) ui.Element {
 func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disabled bool) {
 	k := nui.Tok(c)
 	cp := &st.comp
-	ph := nui.T("Send a message, paste or drop images and files, @ to mention another agent")
+	ph := nui.T("Send a message, paste or drop images and files, @ to mention a file or another agent")
 	if disabled {
 		ph = nui.T("This session has stopped. Resume it to continue.")
 	}
@@ -214,11 +304,24 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 	}
 	st.comp.mentions = who
 	st.comp.mentionStart = ms
+	// Files of the worktree, for a mention that has a path's start.
+	if ms >= 0 && q != "" && cp.dismissed != cp.text && !disabled {
+		if cp.fileQ != q {
+			findFiles(p, cp, st.id, q)
+		}
+	} else {
+		cp.fileQ = ""
+		cp.fileHits = nil
+	}
 	if cp.pickMention {
 		cp.pickMention = false
-		if len(who) > 0 {
-			a := who[cp.sel%len(who)]
-			in.ReplaceText(ms, caret, "@"+nui.RoleName(a)+" ")
+		if i := cp.sel % max(1, len(who)+len(cp.fileHits)); i < len(who) {
+			in.ReplaceText(ms, caret, "@"+nui.RoleName(who[i])+" ")
+		} else if i-len(who) < len(cp.fileHits) {
+			f := cp.fileHits[i-len(who)]
+			in.ReplaceText(ms, caret, "@"+f+" ")
+			cp.picked = append(cp.picked, f)
+			cp.fileQ, cp.fileHits = "", nil
 		}
 	}
 	in.OnPaste(cp.ats.Paste(c, p.App))
@@ -230,7 +333,7 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 		}
 		n := len(cmds)
 		if n == 0 {
-			n = len(cp.mentions)
+			n = len(cp.mentions) + len(cp.fileHits)
 		}
 		if n > 0 && tk.Mods == 0 {
 			switch tk.Key {
@@ -272,9 +375,10 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 	if cp.dismissed == cp.text {
 		cmds = nil
 	}
-	if len(cmds) == 0 && len(cp.mentions) == 0 {
+	if len(cmds) == 0 && len(cp.mentions) == 0 && len(cp.fileHits) == 0 {
 		return
 	}
+	n := len(cp.mentions) + len(cp.fileHits)
 	nui.Card(c).Padding(4).Gap(1).MaxWidth(360).Children(func() {
 		if len(cmds) > 0 {
 			for i, cmd := range cmds {
@@ -297,7 +401,7 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 		}
 		for i, a := range cp.mentions {
 			o := ui.ButtonBase(c.Key(a.ID)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("@" + nui.RoleName(a))
-			if i == cp.sel%len(cp.mentions) {
+			if i == cp.sel%n {
 				o.Background(k.AccentSoft)
 			} else if o.Hovered() {
 				o.Background(k.Hover)
@@ -311,6 +415,22 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 				ui.Text(c, a.ProgramName).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
 			})
 		}
+		for j, f := range cp.fileHits {
+			i := len(cp.mentions) + j
+			o := ui.ButtonBase(c.Key("f:"+f)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("@" + f)
+			if i == cp.sel%n {
+				o.Background(k.AccentSoft)
+			} else if o.Hovered() {
+				o.Background(k.Hover)
+			}
+			if o.Clicked() {
+				cp.sel, cp.pickMention = i, true
+			}
+			o.Children(func() {
+				nui.Icon(c, "doc", 14).TextColor(k.Text3)
+				ui.Text(c, f).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1)
+			})
+		}
 	})
 }
 
@@ -318,7 +438,11 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 // and gets its draft back if the message did not go.
 func send(p *nui.Page, st *state, d *client.SessionDetail) {
 	cp := &st.comp
-	in := client.PromptInput{Text: cp.text}
+	if to, rest, ok := teamTarget(d, cp.text); ok && (rest != "" || len(cp.ats.List) > 0) {
+		sendTeam(p, st, d, to, rest)
+		return
+	}
+	in := client.PromptInput{Text: cp.text, Paths: mentionedPaths(cp.text, cp.picked)}
 	for _, at := range cp.ats.List {
 		if at.Image() {
 			in.Images = append(in.Images, client.ImageInput{Data: at.Data, Mime: at.Mime})
@@ -326,8 +450,8 @@ func send(p *nui.Page, st *state, d *client.SessionDetail) {
 			in.Files = append(in.Files, client.FileInput{Name: at.Name, Data: at.Data})
 		}
 	}
-	text, ats := cp.text, cp.ats
-	cp.text, cp.ats, cp.sending, cp.sel, cp.dismissed = "", nui.Attachments{}, true, 0, ""
+	text, ats, picked := cp.text, cp.ats, cp.picked
+	cp.text, cp.ats, cp.picked, cp.sending, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, true, 0, ""
 	id := d.Agent.ID
 	st.list.ScrollToEnd()
 	p.App.Do(func(ctx context.Context, s client.Source) error {
@@ -335,11 +459,37 @@ func send(p *nui.Page, st *state, d *client.SessionDetail) {
 		p.App.Update(func() {
 			cp.sending = false
 			if err != nil && cp.text == "" && len(cp.ats.List) == 0 {
-				cp.text, cp.ats = text, ats
+				cp.text, cp.ats, cp.picked = text, ats, picked
 			}
 		})
 		return err
 	}, func() { p.App.Reload("session:" + id) })
+}
+
+// sendTeam sends a draft that starts with "@Name " to that teammate, as
+// the board's composer does, and says so.
+func sendTeam(p *nui.Page, st *state, d *client.SessionDetail, to client.Agent, body string) {
+	cp := &st.comp
+	files := cp.ats.Files()
+	text, ats, picked := cp.text, cp.ats, cp.picked
+	cp.text, cp.ats, cp.picked, cp.sending, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, true, 0, ""
+	task, id, name := d.Agent.TaskID, d.Agent.ID, nui.RoleName(to)
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		t, err := teamOps(s)
+		if err == nil {
+			err = t.SendTeam(ctx, task, to.ID, body, files...)
+		}
+		p.App.Update(func() {
+			cp.sending = false
+			if err != nil && cp.text == "" && len(cp.ats.List) == 0 {
+				cp.text, cp.ats, cp.picked = text, ats, picked
+			}
+		})
+		return err
+	}, func() {
+		p.App.Toast(nui.T("Sent to {0}", name))
+		p.App.Reload("session:" + id)
+	})
 }
 
 // control stops, cancels or resumes the session.

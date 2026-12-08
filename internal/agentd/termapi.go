@@ -22,7 +22,8 @@ import (
 //	DELETE /v1/sessions/{id}/terminals/{name}           kill
 //	POST   /v1/sessions/{id}/view                       ViewRequest -> Meta (terminal / conversation mode)
 //	GET    /v1/sessions/{id}/git                        GitInfo
-//	POST   /v1/sessions/{id}/checkpoints                {message} -> SnapshotResult
+//	GET    /v1/sessions/{id}/files?q=                   [path] the work tree's files matching q
+//	POST   /v1/sessions/{id}/checkpoints               {message} -> SnapshotResult
 //	POST   /v1/checkouts                                CloneRequest -> CloneResult (on this machine)
 func (m *Manager) termRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/sessions/{id}/terminals", func(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +63,13 @@ func (m *Manager) termRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/sessions/{id}/git", func(w http.ResponseWriter, r *http.Request) {
 		g, err := m.Git(r.Context(), r.PathValue("id"))
 		reply(w, g, err)
+	})
+	mux.HandleFunc("GET /v1/sessions/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.Files(r.Context(), r.PathValue("id"), r.URL.Query().Get("q"))
+		if list == nil {
+			list = []string{}
+		}
+		reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/checkpoints", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
