@@ -79,7 +79,7 @@ func recommend(text string) (agent, model, device, why string) {
 	}
 	switch {
 	case has("experiment", "benchmark", "gpu", "实验", "训练"):
-		return "claude", "claude-sonnet-5-5", "gpu-workstation", "Experiments run on the GPU machine"
+		return "claude", "claude-sonnet-5-5", "gpu-workstation", "Experiments run on the GPU computer"
 	case has("ui", "page", "form", "button", "css", "页", "界面", "前端", "frontend", "screenshot"):
 		return "antigravity", "gemini-3.1-pro", "Studio Mac", "Antigravity is strongest at UI work"
 	case has("research", "perf", "调研", "性能", "investigate", "compare"):

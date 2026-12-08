@@ -237,7 +237,7 @@ func TestShots(t *testing.T) {
 		{name: "many-fit", agents: "150"},
 		{name: "many-mid", agents: "150", zoom: 3},
 		{name: "open-all", setup: func() { QuickFold("open") }},
-		{name: "by-machine", setup: func() { SetPrefs(func(p *Prefs) { p.GroupBy = ByDevice }) }},
+		{name: "by-computer", setup: func() { SetPrefs(func(p *Prefs) { p.GroupBy = ByDevice }) }},
 		{name: "top-down", setup: func() { SetPrefs(func(p *Prefs) { p.Dir = "tb" }) }},
 		{name: "search", setup: func() { SetSearch("Backend", 0) }},
 	} {

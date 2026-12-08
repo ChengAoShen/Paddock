@@ -245,7 +245,7 @@ func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
 		a.crumbRow(c, k, crumbs)
 		if w != nil && w.Source == "mock" && head != "onboarding" {
 			pill := ui.ButtonBase(c).Height(24).Padding(0, 10).Radius(12).Background(k.AccentSoft).MarginLeft(12).Shrink(0).
-				Tooltip(T("This is the sample workspace; nothing runs. Switch to this machine in Settings."))
+				Tooltip(T("This is the sample workspace; nothing runs. Switch to this computer in Settings."))
 			if bp < BPS {
 				pill.Size(10, 10).Padding(0).Radius(5).Background(k.Accent)
 			}
@@ -512,7 +512,7 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			}
 		}
 		if ag != nil {
-			machine = T("This machine")
+			machine = T("This computer")
 			if ag.Device != "" && ag.Device != w.Hub.Name {
 				machine = ag.Device
 			}

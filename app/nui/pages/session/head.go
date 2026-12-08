@@ -153,7 +153,7 @@ func labelIf(show bool, s string) string {
 func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace, width float32) {
 	k := nui.Tok(c)
 	a := d.Agent
-	machine := nui.T("This machine")
+	machine := nui.T("This computer")
 	if w != nil && a.Device != "" && a.Device != w.Hub.Name {
 		machine = a.Device
 	}

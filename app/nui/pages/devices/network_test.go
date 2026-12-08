@@ -78,7 +78,7 @@ func TestComputersHubBadge(t *testing.T) {
 	if !tt.HasText("Computers") || hubs != 1 || first < 0 {
 		t.Fatalf("Computers %v, %d Hub badges, This computer at %d: %q", tt.HasText("Computers"), hubs, first, texts)
 	}
-	if tt.HasText("Machines that run agents") || tt.HasText("SSH node") {
+	if tt.HasText("Computers that run agents") || tt.HasText("SSH node") {
 		t.Fatalf("old words: %q", texts)
 	}
 	// this computer (the Hub) comes before the others

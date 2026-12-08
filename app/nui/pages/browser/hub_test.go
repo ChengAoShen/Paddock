@@ -176,7 +176,7 @@ func TestHubBrowserPage(t *testing.T) {
 	}
 	for _, s := range []string{"Bring to front", "Open browser", "Click a tab to show it in the browser"} {
 		if tt.HasText(s) {
-			t.Errorf("%q shows for another machine's browser", s)
+			t.Errorf("%q shows for another computer's browser", s)
 		}
 	}
 	shot(t, tt, "browser-hub")

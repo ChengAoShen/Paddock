@@ -64,7 +64,7 @@ func TestDefaultsEditorClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("Be brief.")
-	if err := tt.Click("An absolute path on the machine the agent runs on"); err != nil {
+	if err := tt.Click("An absolute path on the computer the agent runs on"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("/data/shared")

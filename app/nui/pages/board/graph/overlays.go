@@ -214,7 +214,7 @@ func (g *gview) hoverCard() {
 				})
 			}
 			row(nui.T("Model"), a.Model, true)
-			row(nui.T("Machine"), a.Device, false)
+			row(nui.T("Computer"), a.Device, false)
 			by := a.DelegatedBy
 			if by == "" && a.Origin == "" {
 				by = a.ParentID
@@ -322,7 +322,7 @@ func (g *gview) sheetView() {
 					kv(nui.T("Task"), t.Title)
 				}
 			}
-			kv(nui.T("Machine"), a.Device)
+			kv(nui.T("Computer"), a.Device)
 			kv("Tokens", tokens(a.TokensIn+a.TokensOut))
 			kv(nui.T("Cost"), money(a.CostUSD))
 			if nui.Btn(c, nui.T("Open session"), "", nui.BtnPrimary, nui.BtnMd).Height(44).Clicked() {

@@ -55,7 +55,7 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), 520, func() {
 		ui.Column(c).Gap(12).Children(func() {
 			if si == nil && pa == nil {
-				ui.Text(c, nui.T("Subscriptions you are signed in to on this machine (Claude Code, Codex, GitHub Copilot, Gemini) join the pool on their own. Coding plans and API keys go in the gateway's config:")).
+				ui.Text(c, nui.T("Subscriptions you are signed in to on this computer (Claude Code, Codex, GitHub Copilot, Gemini) join the pool on their own. Coding plans and API keys go in the gateway's config:")).
 					FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.5)
 				nui.CodeBox(c, "paddock presets          # "+nui.T("list the providers Paddock knows")+"\npaddock accounts         # "+nui.T("show the pool and its windows"))
 				return

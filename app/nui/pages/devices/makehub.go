@@ -180,7 +180,7 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 		ui.Column(c).Gap(12).Children(func() {
 			switch {
 			case !h.started && h.fingerprint != "" && !h.needPassword:
-				ui.Text(c, nui.T("First time connecting to {0}. To be sure it is really that machine, compare this fingerprint with the one the host shows:", h.trustHost)).
+				ui.Text(c, nui.T("First time connecting to {0}. To be sure it is really that computer, compare this fingerprint with the one the host shows:", h.trustHost)).
 					FontSize(nui.FSSm).TextColor(k.Text)
 				ui.Text(c, h.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
 				nui.Faint(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))

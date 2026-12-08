@@ -733,7 +733,7 @@ func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
 			})
 		}
 		row(T("Model"), model, true)
-		row(T("Machine"), device, false)
+		row(T("Computer"), device, false)
 		row(T("Task from"), by, false)
 		row(T("Forked from"), fork, false)
 		if desc != "" {

@@ -18,7 +18,7 @@ import (
 
 // ruleFields are a rule's scope, in the form's order.
 var ruleFields = []struct{ key, label string }{
-	{"agent", "Agent"}, {"project", "Project"}, {"device", "Machine"}, {"tool", "Tool"}, {"pattern", "Command pattern"}, {"dir", "Directory"},
+	{"agent", "Agent"}, {"project", "Project"}, {"device", "Computer"}, {"tool", "Tool"}, {"pattern", "Command pattern"}, {"dir", "Directory"},
 }
 
 func field(r *client.Rule, key string) *string {
@@ -79,7 +79,7 @@ func rules(c *ui.Context, p *nui.Page, st *state) {
 		ui.Row(c).Gap(8).Children(func() {
 			show := []nui.Option{
 				{Value: "", Label: nui.T("All")}, {Value: "agent", Label: nui.T("By agent")}, {Value: "project", Label: nui.T("By project")},
-				{Value: "device", Label: nui.T("By machine")}, {Value: "pattern", Label: nui.T("By pattern")},
+				{Value: "device", Label: nui.T("By computer")}, {Value: "pattern", Label: nui.T("By pattern")},
 			}
 			nui.Dropdown(c, &st.by, show, nui.DropdownOpts{Label: nui.T("Show"), Small: true})
 			ui.Spacer(c)

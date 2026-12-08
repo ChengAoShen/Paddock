@@ -317,7 +317,7 @@ func privacy(c *ui.Context, p *nui.Page) {
 			})
 		if !p.App.Platform().Phone {
 			nui.SettingRow(c, nui.T("Share the gateway on the local network"),
-				nui.T("Other machines can use your subscriptions through this one."), func() {
+				nui.T("Other computers can use your subscriptions through this one."), func() {
 					on := s.GatewayLAN
 					if nui.Toggle(c, &on).Changed() {
 						p.App.SaveSettings(func(s *nui.Settings) { s.GatewayLAN = on })

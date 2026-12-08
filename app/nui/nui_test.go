@@ -30,7 +30,7 @@ func TestFrameShowsTheWorkspace(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	for _, s := range []string{"Team board", "Conversations", "Projects", "Machines", "Sample workspace", "Search", "Settings", "Appearance", "Accent color"} {
+	for _, s := range []string{"Team board", "Conversations", "Projects", "Computers", "Sample workspace", "Search", "Settings", "Appearance", "Accent color"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

@@ -39,7 +39,7 @@ func init() {
 		"{0} is not an absolute path.":                                   "{0} 不是绝对路径。",
 		"{0} takes a token count, not a share of the window.":                 "{0} 按 token 数压缩，不按上下文比例。",
 		"A token count such as 700000, or a share of the window such as 80%.": "token 数（如 700000），或上下文比例（如 80%）。",
-		"An absolute path on the machine the agent runs on":                   "Agent 所在机器上的绝对路径",
+		"An absolute path on the computer the agent runs on":                  "Agent 所在电脑上的绝对路径",
 		"Added to the agent's own system prompt":                              "追加到 Agent 自己的系统提示词",
 		"New sessions start with these; running ones keep theirs.":            "新会话按此启动；运行中的会话保持原样。",
 		"The token count must be a number, such as 150000 or 150k.":           "token 数必须是数字，如 150000 或 150k。",

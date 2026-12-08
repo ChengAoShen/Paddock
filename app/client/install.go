@@ -101,7 +101,7 @@ func (m *Mock) InstallAgentOn(ctx context.Context, device, agent string) (*Agent
 	defer m.mu.Unlock()
 	d := m.device(device)
 	if d == nil {
-		return nil, errors.New("no machine " + device)
+		return nil, errors.New("no computer " + device)
 	}
 	if !d.Online {
 		return nil, errors.New("node " + d.Name + " is offline")
@@ -123,7 +123,7 @@ func (m *Mock) AgentInstallStatusOn(ctx context.Context, device, agent string) (
 	d := m.device(device)
 	if d == nil {
 		m.mu.Unlock()
-		return nil, errors.New("no machine " + device)
+		return nil, errors.New("no computer " + device)
 	}
 	found := false
 	for i := range d.Installs {

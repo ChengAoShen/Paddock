@@ -50,7 +50,7 @@ func TestOnboardingDefaultsToThisComputer(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("On another machine (a Hub)") || tt.HasText("paddock://pair?o=…") {
+	if tt.HasText("On another computer (a Hub)") || tt.HasText("paddock://pair?o=…") {
 		t.Fatalf("old wording, or the link field before Join a network: %q", tt.Texts())
 	}
 	if err := tt.Click("Start"); err != nil {

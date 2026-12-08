@@ -17,7 +17,7 @@ func init() {
 
 var (
 	permName  = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
-	routeName = map[string]string{"local": "This machine", "lan": "Local network", "private": "Private network", "direct": "Direct",
+	routeName = map[string]string{"local": "This computer", "lan": "Local network", "private": "Private network", "direct": "Direct",
 		"relay": "Relay (end-to-end encrypted)", "offline": "Offline"}
 )
 

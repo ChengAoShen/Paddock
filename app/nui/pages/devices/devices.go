@@ -28,7 +28,7 @@ var kindName = map[string]string{"hub": "Hub", "ssh": "Over SSH", "node": "Joine
 
 var permName = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
 
-var routeName = map[string]string{"local": "This machine", "lan": "Local network", "private": "Private network", "direct": "Direct",
+var routeName = map[string]string{"local": "This computer", "lan": "Local network", "private": "Private network", "direct": "Direct",
 	"relay": "Relay (end-to-end encrypted)", "offline": "Offline"}
 
 func tr(table map[string]string, k string) string {
@@ -847,7 +847,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 			ui.Column(c).Gap(12).Children(func() {
 				switch {
 				case a.fingerprint != "" && !a.needPassword:
-					ui.Text(c, nui.T("First time connecting to {0}. To be sure it is really that machine, compare this fingerprint with the one the host shows:", a.trustHost)).
+					ui.Text(c, nui.T("First time connecting to {0}. To be sure it is really that computer, compare this fingerprint with the one the host shows:", a.trustHost)).
 						FontSize(nui.FSSm).TextColor(k.Text)
 					ui.Text(c, a.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
 					nui.Faint(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))

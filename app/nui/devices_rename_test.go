@@ -46,8 +46,8 @@ func TestSidebarMachineRename(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if tt.HasText("This machine Studio Mac") {
-		t.Fatal("sidebar still prefixes This machine")
+	if tt.HasText("This computer Studio Mac") {
+		t.Fatal("sidebar still prefixes This computer")
 	}
 	a.Go("/devices?rename=build")
 	for range 3 {
@@ -93,19 +93,19 @@ func TestMachinesFoldHidesAdd(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 1600)
 	tt.Frame()
-	if !tt.HasText("＋ Add a machine over SSH") {
+	if !tt.HasText("＋ Add a computer over SSH") {
 		t.Fatal("no add button while open")
 	}
-	if err := tt.Click("Machines"); err != nil {
+	if err := tt.Click("Computers"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
 		tt.Frame()
 	}
-	if tt.HasText("gpu-workstation") || tt.HasText("＋ Add a machine over SSH") {
+	if tt.HasText("gpu-workstation") || tt.HasText("＋ Add a computer over SSH") {
 		t.Fatalf("still shown when folded: %q", tt.Texts())
 	}
-	tt.Click("Machines") // unfold, for the next test's sidebar state
+	tt.Click("Computers") // unfold, for the next test's sidebar state
 	tt.Frame()
 }
 

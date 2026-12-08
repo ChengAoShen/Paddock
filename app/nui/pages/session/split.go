@@ -605,7 +605,7 @@ func lineCardView(c *ui.Context, p *nui.Page, sp *splitPanel, d *client.SessionD
 				lc.Why = ""
 			}
 			nui.Dropdown(c, &lc.Model, models, nui.DropdownOpts{Label: nui.T("Model"), Small: true})
-			nui.Dropdown(c, &lc.Device, devices, nui.DropdownOpts{Label: nui.T("Device"), Small: true, Placeholder: nui.T("Same machine")})
+			nui.Dropdown(c, &lc.Device, devices, nui.DropdownOpts{Label: nui.T("Device"), Small: true, Placeholder: nui.T("Same computer")})
 		})
 		if lc.Why != "" {
 			ui.Row(c).Gap(4).AlignItems(ui.Start).Children(func() {

@@ -768,7 +768,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 								})
 							}
 							ui.Row(c).Gap(6).Children(func() {
-								in := nui.TextBox(c, &d.dir, nui.T("An absolute path on the machine the agent runs on")).Grow(1).MinWidth(0).Font(nui.Mono)
+								in := nui.TextBox(c, &d.dir, nui.T("An absolute path on the computer the agent runs on")).Grow(1).MinWidth(0).Font(nui.Mono)
 								add := nui.Btn(c, nui.T("Add"), "", nui.BtnDefault, nui.BtnSm).Disabled(strings.TrimSpace(d.dir) == "")
 								if p.Phone {
 									in.Height(44)
