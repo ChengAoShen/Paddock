@@ -71,6 +71,7 @@ func startDesktop() {
 		}
 	})
 	d.startTray()
+	mygo.App.OnNotificationClick(d.noticeClicked)
 	// The Hub hosted here ends its sessions and leaves the relay.
 	mygo.App.OnQuit(stopHubHosting)
 }
@@ -89,6 +90,13 @@ func (d *desktopShell) go_(path string) {
 func (d *desktopShell) openPalette() {
 	a := nuiApp
 	a.Update(a.OpenPalette)
+}
+
+// nextAttention opens the next session that needs the person (⌘J from the
+// menu bar).
+func (d *desktopShell) nextAttention() {
+	a := nuiApp
+	a.Update(a.NextAttention)
 }
 
 // ── Terminal windows ───────────────────────────────────────

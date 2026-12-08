@@ -142,7 +142,7 @@ func (h *hubHost) pass() {
 		cur, err = hubStart(context.Background(), hubserve.Options{
 			Home: home, Listen: st.Listen, Relay: st.Relay, Agentd: agentd.DefaultListen,
 			MDNS: true, Owner: "the Paddock app", Log: slog.Default(),
-			Notify: func(kind string) bool { return kind != "approvals" || settings.get().Notify.Approvals },
+			Notify: notifyWanted,
 		})
 		if !errors.As(err, &busy) && err != nil {
 			slog.Warn("hub unavailable", "err", err)
@@ -154,6 +154,25 @@ func (h *hubHost) pass() {
 	h.mu.Lock()
 	h.cur, h.applied, h.busy, h.lastErr = cur, st, busy, err
 	h.mu.Unlock()
+}
+
+// notifyWanted says whether the person wants a kind of notification
+// (Settings › Notifications); a kind not known is not sent.
+func notifyWanted(kind string) bool {
+	n := settings.get().Notify
+	switch kind {
+	case hubserve.KindApprovals:
+		return n.Approvals
+	case hubserve.KindDone:
+		return n.Done
+	case hubserve.KindErrors:
+		return n.Errors
+	case hubserve.KindQuota:
+		return n.Quota
+	case hubserve.KindMentions:
+		return n.Mentions
+	}
+	return false
 }
 
 // running is the Hub this app hosts (nil if none), and whether another

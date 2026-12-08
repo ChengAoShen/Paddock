@@ -54,9 +54,11 @@ func setAppMenu(d *desktopShell) {
 		return item(label, "Alt+CmdOrCtrl+"+string(rune('0'+n)), ui.Cmd|ui.Alt, key, func() { d.go_(path) })
 	}
 	// ⌘N and ⌘K: the frame takes them itself (nui's App.shortcuts), so
-	// they are no window shortcut of their own here.
+	// they are no window shortcut of their own here. ⌘J is the menu's, as
+	// ⌘T is: the main window takes it where there is no menu bar.
 	start := item(tr("Start Agents…", "启动 Agent…"), "CmdOrCtrl+N", 0, ui.KeyUnknown, func() { d.go_("/new") })
 	palette := item(tr("Command Palette", "命令面板"), "CmdOrCtrl+K", 0, ui.KeyUnknown, d.openPalette)
+	nextItem := item(tr("Next Session Needing Attention", "下一个需要处理的会话"), "CmdOrCtrl+J", ui.Cmd, ui.KeyJ, d.nextAttention)
 	shellItem := item(tr("Open Shell", "打开终端"), "CmdOrCtrl+T", ui.Cmd, ui.KeyT, func() { d.openTerminal("") })
 	settingsItem := item(tr("Settings…", "设置…"), "CmdOrCtrl+,", ui.Cmd, ui.KeyComma, func() { d.go_("/settings") })
 	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: []*mygo.MenuItem{
@@ -84,7 +86,7 @@ func setAppMenu(d *desktopShell) {
 				{Role: mygo.RoleHide},
 				{Role: mygo.RoleQuit},
 			}},
-			{Label: tr("File", "文件"), Submenu: []*mygo.MenuItem{start, palette, shellItem, mygo.Separator(),
+			{Label: tr("File", "文件"), Submenu: []*mygo.MenuItem{start, palette, nextItem, shellItem, mygo.Separator(),
 				{Label: tr("Close", "关闭"), Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { d.closeKey(w) }}}},
 			{Role: mygo.RoleEditMenu},
 			view,
@@ -98,7 +100,7 @@ func setAppMenu(d *desktopShell) {
 		// No Edit menu: text inputs cut, copy, paste and undo with their
 		// own Ctrl keys.
 		items = []*mygo.MenuItem{
-			{Label: tr("&File", "文件(&F)"), Submenu: []*mygo.MenuItem{start, palette, shellItem, mygo.Separator(), settingsItem, mygo.Separator(), {Role: mygo.RoleQuit, Label: tr("Exit", "退出")}}},
+			{Label: tr("&File", "文件(&F)"), Submenu: []*mygo.MenuItem{start, palette, nextItem, shellItem, mygo.Separator(), settingsItem, mygo.Separator(), {Role: mygo.RoleQuit, Label: tr("Exit", "退出")}}},
 			view,
 			{Label: tr("&Help", "帮助(&H)"), Submenu: []*mygo.MenuItem{updater.MenuItem(), mygo.Separator(), {Role: mygo.RoleAbout, Label: tr("About Paddock", "关于 Paddock")}}},
 		}

@@ -110,8 +110,10 @@ func (p *Paddock) refresh(ctx context.Context) {
 	w, err := src.Workspace(ctx)
 	if err == nil {
 		p.mu.Lock()
+		prev := p.cache
 		p.cache = w
 		p.mu.Unlock()
+		notifyWorkspace(prev, w)
 		nativeNotify(nui.Event{Kind: nui.EventWorkspace})
 	}
 	if p.onChange != nil {

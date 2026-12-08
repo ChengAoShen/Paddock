@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"image/color"
 	"image/png"
 	"log"
@@ -131,6 +132,19 @@ func (p *phoneShell) updateBadge() {
 	p.tabs.SetBadge(0, label)
 }
 
+// setInboxBadge shows how many sessions need the person on the
+// Conversations tab, where the inbox is.
+func (p *phoneShell) setInboxBadge(n int) {
+	if p.tabs == nil {
+		return
+	}
+	label := ""
+	if n > 0 {
+		label = itoa(n)
+	}
+	p.tabs.SetBadge(1, label)
+}
+
 func itoa(n int) string {
 	const digits = "0123456789"
 	if n < 10 {
@@ -140,7 +154,8 @@ func itoa(n int) string {
 }
 
 // registerPush asks for notifications and hands the token to the Hub
-// link, which gives it to the Hub; pushes say only "N approvals".
+// link, which gives it to the Hub; pushes say only what kind of thing
+// ("2 approvals waiting", "1 task finished"), never what it is about.
 func (p *phoneShell) registerPush() {
 	push.OnToken(func(t string) {
 		p.mu.Lock()
@@ -149,13 +164,46 @@ func (p *phoneShell) registerPush() {
 		link.setPushToken(t)
 	})
 	push.OnOpened(func(data []byte) {
-		if strings.Contains(string(data), "approval") && p.tabs != nil {
-			p.tabs.Select(0) // approvals are answered on the Board
+		if tab := pushTab(data); tab >= 0 && p.tabs != nil {
+			p.tabs.Select(tab)
 		}
 	})
 	if _, err := push.Register(context.Background()); err != nil {
 		log.Printf("push: %v", err)
 	}
+}
+
+// pushTab is the tab a tapped push opens, by the kind it carries (the
+// Hub's push says "kind": approvals are answered on the Board, a finished
+// turn, an error or a message waits in the Conversations inbox, a
+// subscription's limit is on the Quotas tab). A push without a kind, from
+// an older Hub, is read for its word; -1 opens nothing.
+func pushTab(data []byte) int {
+	var m struct {
+		Kind string `json:"kind"`
+	}
+	_ = json.Unmarshal(data, &m)
+	kind := m.Kind
+	if kind == "" {
+		s := string(data)
+		for _, k := range []string{"approvals", "done", "errors", "quota", "mentions"} {
+			if strings.Contains(s, `"`+k+`"`) {
+				kind = k
+			}
+		}
+		if kind == "" && strings.Contains(s, "approval") {
+			kind = "approvals"
+		}
+	}
+	switch kind {
+	case "approvals":
+		return 0
+	case "done", "errors", "mentions":
+		return 1
+	case "quota":
+		return 2
+	}
+	return -1
 }
 
 // ScanPairingCode opens the camera over the current tab to scan a Hub's
