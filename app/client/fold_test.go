@@ -153,3 +153,31 @@ func TestFoldModeModelTitle(t *testing.T) {
 	f.update(map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": "plan"})
 	wantNotes(t, f.c, "model: Model: Opus", "mode: Mode: edit", "title: Title: Passkey sign-in", "mode: Mode: plan")
 }
+
+// Images the agent shows, in a message or a tool's result, are
+// attachments named by the hash of their bytes: what agentd keeps them as.
+func TestFoldAgentImages(t *testing.T) {
+	f := newFolder()
+	const hash = "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4" // sha256("hi")
+	img := map[string]any{"type": "image", "data": "aGk=", "mimeType": "image/png"}
+	f.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "The chart:"}})
+	f.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": img})
+	f.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "s1", "title": "browser: screenshot", "kind": "other", "status": "in_progress"})
+	f.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "s1", "status": "completed",
+		"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "captured"}}, map[string]any{"type": "content", "content": img}}})
+	f.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": img})
+	if len(f.c.items) != 3 {
+		t.Fatalf("items %+v", f.c.items)
+	}
+	want := Attachment{Hash: hash, Mime: "image/png", URL: "att:" + hash}
+	if it := f.c.items[0]; it.Kind != "agent" || it.Text != "The chart:" || len(it.Images) != 1 || it.Images[0] != want {
+		t.Errorf("message %+v", it)
+	}
+	if tc := f.c.items[1].Tool; tc.Output != "captured" || len(tc.Images) != 1 || tc.Images[0] != want {
+		t.Errorf("tool %+v", tc)
+	}
+	// An image alone is a message of its own.
+	if it := f.c.items[2]; it.Kind != "agent" || it.Text != "" || len(it.Images) != 1 {
+		t.Errorf("image message %+v", it)
+	}
+}

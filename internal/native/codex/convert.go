@@ -149,8 +149,15 @@ func toolCall(it threadItem) (tc acp.ToolCall, ok bool) {
 		if it.Result != nil {
 			for _, c := range it.Result.Content {
 				var b acp.ContentBlock
-				if json.Unmarshal(c, &b) == nil && b.Type == acp.BlockText && b.Text != "" {
+				if json.Unmarshal(c, &b) != nil {
+					continue
+				}
+				switch {
+				case b.Type == acp.BlockText && b.Text != "":
 					tc.Content = append(tc.Content, textContent(b.Text))
+				case b.Type == acp.BlockImage && b.Data != "":
+					img := acp.ImageBlock(b.Data, b.MimeType)
+					tc.Content = append(tc.Content, acp.ToolCallContent{Type: "content", Content: &img})
 				}
 			}
 		}

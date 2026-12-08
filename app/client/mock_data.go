@@ -423,7 +423,8 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 	case "a-frontend":
 		add(Item{Kind: "user", Time: at(41), Text: "From Lead: passkey button on /signin using the challenge endpoint; fall back to password if the browser has no WebAuthn."})
 		add(Item{Kind: "tool", Time: at(30), Tool: &ToolCall{ID: "f1", Title: "Edit web/src/routes/signin/+page.svelte", Kind: "edit", Status: "completed", Locations: []string{"web/src/routes/signin/+page.svelte"}}})
-		add(Item{Kind: "tool", Time: at(11), Tool: &ToolCall{ID: "f2", Title: "paddock · screenshot http://localhost:5173/signin", Kind: "fetch", Status: "completed"}})
+		add(Item{Kind: "tool", Time: at(11), Tool: &ToolCall{ID: "f2", Title: "paddock · screenshot http://localhost:5173/signin", Kind: "fetch", Status: "completed",
+			Images: []Attachment{{Hash: "mock-design", Mime: "image/png", URL: "att:mock-design"}}}})
 		add(Item{Kind: "deliverable", Time: at(11), Deliverable: "d-shot"})
 		add(Item{Kind: "permission", Time: at(1), Text: "Run npm install", Approval: "ap-1", Tool: &ToolCall{ID: "f3", Title: "npm install @simplewebauthn/browser@13", Kind: "execute", Status: "pending", Input: "npm install @simplewebauthn/browser@13"}})
 		d.Files = []ChangedFile{{Path: "web/src/routes/signin/+page.svelte", Added: 57, Removed: 9, Status: "modified"}, {Path: "web/src/lib/passkey.ts", Added: 81, Removed: 0, Status: "added"}}

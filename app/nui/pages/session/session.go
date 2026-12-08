@@ -55,6 +55,8 @@ type state struct {
 	chg  changesState
 	find findState
 
+	zoom string // the image opened larger, by its ref ("" for none)
+
 	split      *splitPanel // the split panel, while open
 	splitStart bool        // its lines are still to ask for
 	rejoin     *rejoinDialog
@@ -289,7 +291,8 @@ func phoneBack(c *ui.Context, p *nui.Page, end func()) {
 }
 
 // overlays are what shows over the page: the drawers of a narrow window,
-// the split panel, the rejoin dialog and the message menu.
+// the split panel, the rejoin dialog, an image opened larger and the
+// message menu.
 func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
 	if st.treeFly && !p.Phone {
@@ -311,6 +314,9 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	}
 	if st.rejoin != nil {
 		rejoinView(c, p, st)
+	}
+	if st.zoom != "" {
+		imageDialog(c, p, st)
 	}
 	_ = k
 }

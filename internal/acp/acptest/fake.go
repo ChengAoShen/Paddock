@@ -15,6 +15,7 @@
 //	work     stream a thought and message, run a tool call that asks
 //	         permission, writes hello.txt, reads it back and runs a
 //	         terminal command, then a plan; reports each result
+//	draw     show an image in a message and one in a tool call's result
 //	outside  try to write outside the session directory and report the error
 //	wait     ask permission and block until the turn is cancelled
 //	anything else: echo the prompt (and any image's mime type)
@@ -271,6 +272,13 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 			"content": []any{map[string]any{"type": "diff", "path": path, "newText": "hi\nthere\n"}}})
 		a.update(sid, map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "write file", "priority": "high", "status": "completed"}}})
 		a.update(sid, map[string]any{"sessionUpdate": "some_future_update", "x": 1})
+		return done()
+	case "draw":
+		img := map[string]any{"type": "image", "data": "aGk=", "mimeType": "image/png"} // "hi"
+		a.say(sid, "A chart:")
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": img})
+		a.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": "shot", "title": "Screenshot", "kind": "other", "status": "completed",
+			"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "image", "data": "eW8=", "mimeType": "image/png"}}}}) // "yo"
 		return done()
 	case "modes":
 		a.mu.Lock()

@@ -499,8 +499,8 @@ type Item struct {
 	Kind        string       `json:"kind"` // user | agent | thought | tool | subagent | deliverable | permission | notice | error | checkpoint
 	Time        time.Time    `json:"time"`
 	Text        string       `json:"text,omitempty"`
-	Images      []Attachment `json:"images,omitempty"`
-	Files       []string     `json:"files,omitempty"` // names of the files a user message attached
+	Images      []Attachment `json:"images,omitempty"` // of a user's or an agent's message
+	Files       []string     `json:"files,omitempty"`  // names of the files a user message attached
 	Tool        *ToolCall    `json:"tool,omitempty"`
 	Sub         *SubAgentRef `json:"sub,omitempty"`
 	Deliverable string       `json:"deliverable,omitempty"` // its id
@@ -546,6 +546,8 @@ type ToolCall struct {
 	Output    string   `json:"output,omitempty"`
 	Locations []string `json:"locations,omitempty"`
 	Diff      string   `json:"diff,omitempty"` // unified diff of an edit
+	// Images are the images in its result (a screenshot, a chart).
+	Images []Attachment `json:"images,omitempty"`
 	// more: Output is more of a running tool's output, to add (fold.go);
 	// term: the ACP terminal whose output it shows.
 	more bool

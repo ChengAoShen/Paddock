@@ -312,7 +312,7 @@ func TestToolOutputCopy(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("go test ./internal/auth/..."); err != nil {
+	if err := tt.Click("Run go test ./internal/auth/..."); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

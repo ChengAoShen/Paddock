@@ -287,6 +287,28 @@ func TestUsageTip(t *testing.T) {
 	}
 }
 
+// An image of a tool's result shows under its card; a click opens it larger.
+func TestAgentImages(t *testing.T) {
+	a, m := newApp(t, "/session/a-frontend", false)
+	if d := detail(t, m, "a-frontend"); len(d.Items[2].Tool.Images) != 1 {
+		t.Fatalf("the sample has no tool image: %+v", d.Items[2].Tool)
+	}
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := tt.Click("Image"); err != nil {
+		t.Fatalf("no image under the tool card: %v", err)
+	}
+	tt.Frame()
+	if st := states["a-frontend"]; st.zoom != "att:mock-design" {
+		t.Fatalf("the image did not open: %q", st.zoom)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if st := states["a-frontend"]; st.zoom != "" {
+		t.Errorf("the image did not close: %q", st.zoom)
+	}
+}
+
 func TestPhoneLayout(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", true)
 	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)

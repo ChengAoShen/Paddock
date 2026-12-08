@@ -671,7 +671,12 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
 		if tc := n.Update.ToolCall; tc != nil && tc.ToolCallID != "" {
 			s.rememberCall(*tc)
+			for _, c := range tc.Content {
+				s.keepImage(c.Content)
+			}
 		}
+	case acp.UpdateAgentMessage:
+		s.keepImage(n.Update.Content)
 	}
 	s.publish(EventUpdate, n)
 	if n.Update.Kind == acp.UpdateCurrentMode && n.Update.ModeID != "" {
@@ -692,6 +697,22 @@ type TermOutput struct {
 // the tool call that runs them.
 func (s *Session) TerminalOutput(sessionID, terminalID, out string, exit *acp.ExitStatus) {
 	s.publish(EventTermOutput, TermOutput{Terminal: terminalID, Output: out, Exit: exit})
+}
+
+// keepImage stores an image the agent shows (in a message or a tool's
+// result) as an attachment, before its event is told: who folds the event
+// names the image by the hash of its bytes and reads it from there.
+func (s *Session) keepImage(b *acp.ContentBlock) {
+	if b == nil || b.Type != acp.BlockImage || b.Data == "" {
+		return
+	}
+	raw, err := base64.StdEncoding.DecodeString(b.Data)
+	if err != nil {
+		return
+	}
+	if _, err := s.m.SaveAttachment(raw, b.MimeType); err != nil {
+		s.m.log.Warn("agent image not kept", "session", s.meta.ID, "err", err)
+	}
 }
 
 // rememberCall keeps a tool call's latest fields: a permission request

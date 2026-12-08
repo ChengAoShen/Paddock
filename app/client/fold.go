@@ -1,6 +1,9 @@
 package client
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -135,7 +138,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			Update json.RawMessage `json:"update"`
 		}
 		_ = json.Unmarshal(e.Data, &n)
-		c.update(e.Time, n.Update)
+		c.update(e.Time, n.Update, attachmentURL)
 	case "permission":
 		var a AgentdApproval
 		_ = json.Unmarshal(e.Data, &a)
@@ -269,12 +272,14 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 	}
 }
 
-func (c *conversation) update(t time.Time, raw json.RawMessage) {
+func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL func(hash string) string) {
 	var head struct {
 		Kind    string `json:"sessionUpdate"`
 		Content struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Data     string `json:"data"`
+			MimeType string `json:"mimeType"`
 		} `json:"content"`
 		Entries  []PlanEntry `json:"entries"`
 		Commands []Command   `json:"availableCommands"`
@@ -377,6 +382,19 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 			}
 		}
 	case "agent_message_chunk":
+		if head.Content.Type == "image" {
+			// An image the agent shows goes with its message.
+			im, ok := imageOf(head.Content.Data, head.Content.MimeType, attachmentURL)
+			if !ok {
+				break
+			}
+			if it := c.last("agent"); it != nil {
+				it.Images = append(it.Images, im)
+			} else {
+				c.add(Item{Kind: "agent", Time: t, Images: []Attachment{im}})
+			}
+			break
+		}
 		if it := c.last("agent"); it != nil {
 			it.Text = capText(it.Text + head.Content.Text)
 		} else {
@@ -404,6 +422,11 @@ func (c *conversation) update(t time.Time, raw json.RawMessage) {
 			break
 		}
 		tool := toolOf(tc)
+		for i := range tool.Images {
+			if attachmentURL != nil {
+				tool.Images[i].URL = attachmentURL(tool.Images[i].Hash)
+			}
+		}
 		if tool.term != "" {
 			// The terminal's output is the call's, whichever came first.
 			tm := c.term(tool.term)
@@ -482,6 +505,22 @@ func (c *conversation) compaction(t time.Time, kind string, raw json.RawMessage,
 	}
 }
 
+// imageOf is an image the agent sent (base64) as an attachment: named by
+// the hash of its bytes, under which agentd keeps it (Session.keepImage),
+// so the conversation holds no image data.
+func imageOf(data, mime string, attachmentURL func(hash string) string) (Attachment, bool) {
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil || len(raw) == 0 {
+		return Attachment{}, false
+	}
+	sum := sha256.Sum256(raw)
+	a := Attachment{Hash: hex.EncodeToString(sum[:]), Mime: mime}
+	if attachmentURL != nil {
+		a.URL = attachmentURL(a.Hash)
+	}
+	return a, true
+}
+
 // term is the output kept for an ACP terminal.
 func (c *conversation) term(id string) *termOutput {
 	tm := c.terms[id]
@@ -517,8 +556,10 @@ func toolOf(tc AgentdToolCall) *ToolCall {
 			NewText  string `json:"newText"`
 			Terminal string `json:"terminalId"`
 			Content  struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Data     string `json:"data"`
+				MimeType string `json:"mimeType"`
 			} `json:"content"`
 		}
 		_ = json.Unmarshal(raw, &c)
@@ -528,6 +569,11 @@ func toolOf(tc AgentdToolCall) *ToolCall {
 		case "terminal":
 			t.term = c.Terminal
 		case "content":
+			if c.Content.Type == "image" {
+				if im, ok := imageOf(c.Content.Data, c.Content.MimeType, nil); ok {
+					t.Images = append(t.Images, im)
+				}
+			}
 			if c.Content.Text != "" {
 				if t.Output != "" && !t.more {
 					t.Output += "\n"
@@ -561,6 +607,9 @@ func mergeTool(dst, src *ToolCall) {
 	}
 	if src.term != "" {
 		dst.term = src.term
+	}
+	if len(src.Images) > 0 {
+		dst.Images = src.Images
 	}
 	if src.Diff != "" {
 		dst.Diff = src.Diff

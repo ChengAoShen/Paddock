@@ -2,7 +2,9 @@ package agentd
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -186,6 +188,29 @@ func TestSessionWorktreeApprovalsCheckpoints(t *testing.T) {
 	}
 	if out := term.String(); !strings.Contains(out, "out") || !strings.Contains(out, "err") || exit == nil || exit.ExitCode == nil || *exit.ExitCode != 3 {
 		t.Errorf("terminal output %q, exit %+v", out, exit)
+	}
+}
+
+// The images an agent shows, in a message or a tool's result, are kept
+// as attachments under the hash of their bytes.
+func TestAgentImagesKept(t *testing.T) {
+	m := newManager(t)
+	ctx := context.Background()
+	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "draw it"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := m.Events(ctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, m, ch, "", isKind(EventTurnEnd))
+	for _, want := range []string{"hi", "yo"} {
+		sum := sha256.Sum256([]byte(want))
+		a, b, err := m.Attachment(hex.EncodeToString(sum[:]))
+		if err != nil || string(b) != want || a.Mime != "image/png" {
+			t.Errorf("image %q: %+v %q %v", want, a, b, err)
+		}
 	}
 }
 

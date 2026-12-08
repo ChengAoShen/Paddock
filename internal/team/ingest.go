@@ -313,6 +313,9 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 		var images []acp.ContentBlock
 		if text, imgs := toolText(tc.Content, tc.RawOutput); text != "" || len(imgs) > 0 {
 			images = imgs
+			for _, img := range imgs {
+				_, _ = h.saveB64(img.Data, img.MimeType) // shown in the conversation whatever the call's end
+			}
 			j, ok := st.results[tc.ToolCallID]
 			if !ok {
 				m.Content = append(m.Content, store.Block{Type: "tool_result", ToolUseID: tc.ToolCallID})

@@ -494,6 +494,23 @@ func TestToolTitles(t *testing.T) {
 	}
 }
 
+// An MCP tool's result keeps its images next to its text.
+func TestMcpResultImages(t *testing.T) {
+	var it threadItem
+	err := json.Unmarshal([]byte(`{"type":"mcpToolCall","id":"m1","server":"browser","tool":"screenshot","status":"completed","result":{"content":[
+		{"type":"text","text":"captured"},{"type":"image","data":"aGk=","mimeType":"image/png"}]}}`), &it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc, ok := toolCall(it)
+	if !ok || len(tc.Content) != 2 || tc.Content[0].Content.Text != "captured" {
+		t.Fatalf("content %+v", tc.Content)
+	}
+	if img := tc.Content[1].Content; img.Type != acp.BlockImage || img.Data != "aGk=" || img.MimeType != "image/png" {
+		t.Fatalf("image %+v", img)
+	}
+}
+
 func TestSplitDiff(t *testing.T) {
 	old, upd := splitDiff("--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n@@ -9 +9,2 @@\n-x\n+y\n+z\n\\ No newline at end of file\n")
 	if old != "a\nb\nc\nx\n" || upd != "a\nB\nc\ny\nz\n" {

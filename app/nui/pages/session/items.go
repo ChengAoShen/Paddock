@@ -414,11 +414,24 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		}
 		userBubble(c, p, it)
 	case "agent":
-		if streaming {
-			markdown.Stream(c, it.Text, &st.md)
-		} else {
-			markdown.View(c, it.Text, &st.md)
+		show := func() {
+			if streaming {
+				markdown.Stream(c, it.Text, &st.md)
+			} else {
+				markdown.View(c, it.Text, &st.md)
+			}
 		}
+		if len(it.Images) == 0 {
+			show()
+			break
+		}
+		// The images the agent shows, under what it says.
+		ui.Column(c).Gap(8).Children(func() {
+			if it.Text != "" {
+				show()
+			}
+			thumbs(c, p, st, it.Images)
+		})
 	case "thought":
 		head := nui.T("Thinking")
 		if it.Duration > 0 {
@@ -718,7 +731,49 @@ func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 			// A running tool shows where its output is without being opened.
 			ui.Column(c).Padding(0, 12, 12, 12).Children(func() { pre(c, p, tail(tc.Output, 6), k.Text2) })
 		}
+		// The images of its result show whether it is open or not.
+		if len(tc.Images) > 0 {
+			ui.Column(c).Padding(0, 12, 12, 12).Children(func() { thumbs(c, p, st, tc.Images) })
+		}
 	})
+}
+
+// thumbs are images the agent showed, in a message or a tool's result:
+// small, as a user's are; a click opens one larger (imageDialog).
+func thumbs(c *ui.Context, p *nui.Page, st *state, images []client.Attachment) {
+	k := nui.Tok(c)
+	ui.Row(c).Gap(8).Wrap().Children(func() {
+		for i, im := range images {
+			ref := imageRef(im)
+			b := ui.ButtonBase(c.Key(i)).MaxWidth(220).Radius(10).Clip().Border(1, k.Hairline).Label(nui.T("Image")).Tooltip(nui.T("Open larger"))
+			if b.Clicked() {
+				st.zoom = ref
+			}
+			b.Children(func() { picView(c, p, ref, 220, 140) })
+		}
+	})
+}
+
+// imageDialog is the image opened from the conversation, whole.
+func imageDialog(c *ui.Context, p *nui.Page, st *state) {
+	k := nui.Tok(c)
+	open := true
+	nui.Modal(c, &open, nui.T("Image"), 960, func() {
+		pic := pictureOf(p, st.zoom)
+		if pic.bmp == nil {
+			picView(c, p, st.zoom, 0, 240)
+			return
+		}
+		ui.Column(c).AlignItems(ui.Center).Children(func() {
+			e := ui.Image(c, pic.bmp).Fit(ui.Contain).Radius(8).Border(1, k.Hairline).MaxWidthPercent(100)
+			if w, h := ui.ImageSize(pic.bmp); w > 0 && h > 0 {
+				e.AspectRatio(w / h).Width(w)
+			}
+		})
+	}, nil)
+	if !open {
+		st.zoom = ""
+	}
 }
 
 // tail is the last n lines of s.
