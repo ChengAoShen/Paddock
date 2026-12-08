@@ -238,7 +238,13 @@ func (ts *triggerSet) fire(id string, event map[string]any) (*Run, error) {
 			vars["event."+k] = s
 		}
 	}
-	r, err := e.Start(StartRequest{Workflow: t.Workflow, Definition: t.Definition, Project: t.Project, Dir: t.Dir, Goal: t.Goal,
+	goal := t.Goal
+	if strings.TrimSpace(goal) != "" && !strings.Contains(goal, "{{event") {
+		// The agent is told what fired it (the changed files, the new
+		// commit, the webhook's payload), unless the goal places it.
+		goal += "\n\nWhat started this run (a " + firstNonEmpty(t.Kind, "trigger") + " trigger): {{event}}"
+	}
+	r, err := e.Start(StartRequest{Workflow: t.Workflow, Definition: t.Definition, Project: t.Project, Dir: t.Dir, Goal: goal,
 		Title: t.Name, Vars: vars, Limits: t.Limits, Trigger: t.ID, Event: evb})
 	ts.update(id, func(t *Trigger) {
 		if err != nil {

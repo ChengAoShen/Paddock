@@ -220,6 +220,27 @@ func TestTeamRunContinuesAfterRestart(t *testing.T) {
 	}
 }
 
+// A triggered run's agent is told what fired it when the goal (as the app
+// writes it: the person's prompt) does not place the event itself.
+func TestTriggeredRunToldItsEvent(t *testing.T) {
+	rt := newFakeRT()
+	e := openTest(t, rt, nil)
+	defer e.Close()
+	tr, err := e.SaveTrigger(Trigger{Kind: TriggerWebhook, Dir: t.TempDir(), Goal: "Summarise the deploy."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.FireTrigger(tr.ID, map[string]any{"kind": "webhook", "payload": map[string]any{"service": "api"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
+	p := rt.promptsOf(r.Steps[0].Session)[0]
+	if !strings.HasPrefix(p, "Summarise the deploy.\n\nWhat started this run (a webhook trigger): {") || !strings.Contains(p, `"service":"api"`) {
+		t.Fatalf("prompt %q", p)
+	}
+}
+
 func routes(e *Engine) http.Handler {
 	mux := http.NewServeMux()
 	e.Routes(mux)
