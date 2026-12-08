@@ -47,8 +47,14 @@ func view(c *ui.Context, p *nui.Page) {
 		} else {
 			nui.PhoneTitle(c, p, nui.T("Settings"))
 		}
+		if p.Query("section") == "secretary" {
+			secretary(c, p) // secretary.go: first when asked for
+		}
 		appearance(c, p)
 		messages(c, p)
+		if p.Query("section") != "secretary" {
+			secretary(c, p)
+		}
 		data(c, p)
 		remoteSection(c, p, st)
 		rules(c, p, st)
