@@ -31,6 +31,12 @@ var permName = map[string]string{"view": "View only", "approve": "Approve", "ful
 var routeName = map[string]string{"local": "This machine", "lan": "Local network", "private": "Private network", "direct": "Direct",
 	"relay": "Encrypted relay", "offline": "Offline"}
 
+// permOpts are the permissions a new pairing may give, named as the
+// chips name them: "View only" (仅查看), never the Board's "View" (视图).
+func permOpts() []nui.Option {
+	return nui.Opts("view", tr(permName, "view"), "approve", tr(permName, "approve"), "full", tr(permName, "full"))
+}
+
 func tr(table map[string]string, k string) string {
 	if v, ok := table[k]; ok {
 		return nui.T(v)
@@ -170,7 +176,7 @@ func view(c *ui.Context, p *nui.Page) {
 		ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
 			nui.SectLabel(c, nui.T("Paired devices")).Grow(1)
 			if manage {
-				nui.Seg(c, &st.perm, nui.Opts("view", nui.T("View"), "approve", nui.T("Approve"), "full", nui.T("Full")))
+				nui.Seg(c, &st.perm, permOpts())
 				if nui.Btn(c, nui.T("Pair a device"), "qrcode", nui.BtnPrimary, nui.BtnSm).Clicked() {
 					st.err = ""
 					perm := st.perm
