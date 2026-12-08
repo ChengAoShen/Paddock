@@ -69,6 +69,8 @@ type Options struct {
 	Stderr     io.Writer
 	ClientInfo Implementation
 	Log        *slog.Logger
+	// ReadOnly refuses the agent's fs/write_text_file (a side thread's).
+	ReadOnly bool
 }
 
 // sessionState is what the client tracks per agent session.
@@ -549,6 +551,9 @@ func (c *Client) serve(ctx context.Context, method string, params json.RawMessag
 		var req WriteTextFileRequest
 		if err := decode(&req); err != nil {
 			return nil, err
+		}
+		if c.opts.ReadOnly {
+			return nil, &RPCError{Code: CodeInternal, Message: "this session is read-only: it must not change files"}
 		}
 		if err := writeText(root, req); err != nil {
 			return nil, err

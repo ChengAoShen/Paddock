@@ -132,7 +132,7 @@ func (h *Hub) Create(ctx context.Context, name string, req agentd.CreateRequest)
 	if st := n.status(); st.Info != nil {
 		gw = st.Info.Gateway
 	}
-	for _, s := range h.m.MCPServers(agentd.Meta{ID: id, Agent: req.Agent, Node: name}) {
+	for _, s := range h.m.MCPServers(agentd.Meta{ID: id, Agent: req.Agent, Node: name, SideOf: req.SideOf}) {
 		bus := false
 		for i, e := range s.Env {
 			if e.Name == mcpbus.EnvURL {

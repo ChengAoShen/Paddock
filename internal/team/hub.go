@@ -109,6 +109,10 @@ type Hub struct {
 	cancel context.CancelFunc
 	bg     sync.WaitGroup
 	nameMu sync.Mutex
+	// sideMu serializes what starts, continues and ends side threads
+	// (side.go); reaped closes when their reaper has stopped.
+	sideMu sync.Mutex
+	reaped chan struct{}
 }
 
 // Attach opens the store, installs the Hub on m and imports any agentd
@@ -158,6 +162,8 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	m.SetRules(db) // approval rules live in the Hub's store
 	go h.run()
 	go h.sweep()
+	h.reaped = make(chan struct{})
+	go h.reapSides()
 	return h, nil
 }
 
@@ -202,6 +208,7 @@ func (h *Hub) Close() error {
 	<-h.done
 	h.cancel()
 	h.bg.Wait()
+	<-h.reaped
 	h.mu.Lock()
 	if h.ln != nil {
 		h.ln.Close()
@@ -259,8 +266,12 @@ func (h *Hub) run() {
 	}
 }
 
-// MCPServers gives every session the `paddock` MCP server.
+// MCPServers gives every session the `paddock` MCP server, but side
+// threads.
 func (h *Hub) MCPServers(meta agentd.Meta) []acp.McpServer {
+	if meta.SideOf != "" {
+		return nil // a side thread is not of the team, and only reads (side.go)
+	}
 	url, err := h.baseURL()
 	if err != nil {
 		h.log.Warn("team bus unavailable", "err", err)

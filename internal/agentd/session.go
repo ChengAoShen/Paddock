@@ -313,11 +313,12 @@ func (s *Session) start(resume bool) {
 		Env: envList(env),
 		// A Claude Code adapter refuses to start inside another Claude
 		// Code session; agentd sessions are top-level.
-		Unset:   []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"},
-		Dir:     meta.Dir,
-		Handler: s,
-		Stderr:  logf,
-		Log:     s.m.log,
+		Unset:    []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"},
+		Dir:      meta.Dir,
+		Handler:  s,
+		Stderr:   logf,
+		Log:      s.m.log,
+		ReadOnly: meta.SideOf != "", // a side thread writes nothing, asked or not
 	})
 	if err != nil {
 		logf.Close()
@@ -1039,6 +1040,12 @@ func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissi
 	} else {
 		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
 	}
+	if meta.SideOf != "" {
+		v := decideSide(a)
+		s.publish(EventPermission, a)
+		s.publish(EventResolved, v.res)
+		return v.outcome, nil
+	}
 	if v := s.m.decide(meta, a, s.agent, s.availModes()); v != nil {
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, v.res)
@@ -1134,6 +1141,13 @@ func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.E
 	}
 	a := s.newApproval(meta, ApprovalQuestion, tc, nil)
 	a.Question = questionFromElicitation(req)
+	if meta.SideOf != "" {
+		// A side thread asks no one (decideSide).
+		res := Resolution{ID: a.ID, Type: a.Type, Outcome: "decline", Auto: true, By: "side", Reason: "a side question asks no one; answer with what you can read"}
+		s.publish(EventPermission, a)
+		s.publish(EventResolved, res)
+		return acp.ElicitationResponse{Action: "decline"}, nil
+	}
 	v, err := s.wait(ctx, a)
 	if err != nil {
 		return acp.ElicitationResponse{Action: "cancel"}, err

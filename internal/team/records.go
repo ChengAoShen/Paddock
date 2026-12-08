@@ -103,6 +103,7 @@ func (h *Hub) PurgeExpired(ctx context.Context, now time.Time) (int, error) {
 // purge removes conversations for good, with agentd's files of them (so
 // they are not imported again from the event logs).
 func (h *Hub) purge(ctx context.Context, ids []string) error {
+	h.dropSides(ctx, ids)
 	for _, id := range ids {
 		if _, err := h.m.Session(id); err == nil {
 			if err := h.m.Remove(ctx, id); err != nil {
@@ -344,6 +345,9 @@ func (h *Hub) Archive(id string, archived, tree bool) (store.ConvRow, error) {
 	if err := h.db.SetArchived(ids, archived); err != nil {
 		return x, err
 	}
+	if archived {
+		h.dropSides(context.Background(), ids)
+	}
 	kind := "archived"
 	if !archived {
 		kind = "unarchived"
@@ -370,6 +374,7 @@ func (h *Hub) Delete(ctx context.Context, id string, now bool) (map[string]any, 
 		}
 		h.recs().stopTail(s)
 	}
+	h.dropSides(ctx, ids)
 	if now {
 		if err := h.purge(ctx, ids); err != nil {
 			return nil, err

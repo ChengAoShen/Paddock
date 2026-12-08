@@ -368,6 +368,25 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 	return nil
 }
 
+// decideSide answers every request of a side thread (Meta.SideOf): no one
+// is asked, since a side question must not ask for the person's attention.
+// What only reads goes ahead (unless the guard flags it); everything else
+// (an edit, a command that is not read-only, a mode or a question) is
+// refused, so that a side thread never changes anything.
+func decideSide(a *Approval) verdict {
+	kind, reason := acp.RejectOnce, "a side question only reads: it must not change anything"
+	if a.Type == ApprovalPermission && a.ReadOnly && len(a.Danger) == 0 {
+		kind, reason = acp.AllowOnce, "side question: read-only"
+	}
+	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: "side", Reason: reason}
+	if o, ok := acp.PickOption(a.Options, kind); ok {
+		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
+		return verdict{outcome: acp.Selected(o.OptionID), res: res}
+	}
+	res.Outcome = "cancelled"
+	return verdict{outcome: acp.Cancelled(), res: res}
+}
+
 func allWithin(paths, roots []string) bool {
 	for _, p := range paths {
 		if !within(p, roots...) {

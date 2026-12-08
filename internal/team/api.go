@@ -36,6 +36,7 @@ import (
 //	GET  /v1/sessions/{id}/usage
 //	POST /v1/sessions/{id}/fork · /split · /handoff · /rewind
 //	POST /v1/sessions/{id}/split/suggest · /split/preview · /rejoin · GET /v1/sessions/{id}/splits
+//	GET|POST|DELETE /v1/sessions/{id}/side · POST /v1/sessions/{id}/side/continue   side questions (side.go)
 //	POST /v1/merge                         MergeRequest
 //	GET  /v1/deliverables?team=&session= · /v1/deliverables/{id} · /v1/deliverables/{id}/content?version=N
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
@@ -211,6 +212,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		return h.Fork(ctx, id, req)
 	})
 	h.splitRoutes(mux) // split, split/suggest, split/preview, splits, rejoin (split.go)
+	h.sideRoutes(mux)  // side questions (side.go)
 	op("handoff", func(ctx context.Context, id string, b []byte) (OpResult, error) {
 		var req HandoffRequest
 		if err := json.Unmarshal(b, &req); err != nil {

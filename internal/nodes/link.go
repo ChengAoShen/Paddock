@@ -301,7 +301,9 @@ func (n *node) poll(ctx context.Context, r *agentd.Remote, c *ssh.Client) {
 // news. all follows every session once (catching up after a reconnect).
 func (n *node) refresh(ctx context.Context, r *agentd.Remote, all bool) {
 	var list []agentd.Meta
-	if err := r.Do(ctx, "GET", "/v1/sessions", nil, &list); err != nil {
+	// side=1: the node's side threads too (their parents' panels follow
+	// them; the Hub leaves them out of its own list).
+	if err := r.Do(ctx, "GET", "/v1/sessions?side=1", nil, &list); err != nil {
 		return
 	}
 	var follow []string

@@ -49,6 +49,9 @@ type Team struct {
 const (
 	KindAgent    = "agent"    // an agentd session
 	KindSubagent = "subagent" // opened by an agent itself (e.g. Claude Code's Task)
+	// KindSide is a side thread: an agentd session answering side questions
+	// about another's work (agentd.Meta.SideOf). It is in no list.
+	KindSide = "side"
 )
 
 // Where a session's name came from, in order of precedence: a name the

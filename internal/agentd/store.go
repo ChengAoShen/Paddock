@@ -134,6 +134,12 @@ type Meta struct {
 	// agent's defaults then, or the create request's), kept so that a
 	// resume starts the agent the same way.
 	Settings *agentcfg.Settings `json:"settings,omitempty"`
+	// SideOf is set on a side thread (a side question about the work of
+	// another session): that session's id. A side thread only reads (every
+	// request of it is answered by Paddock: read-only ones allowed, the
+	// rest refused, no one asked), is left out of the session list (GET
+	// /v1/sessions without side=1) and gets no team tools.
+	SideOf string `json:"side_of,omitempty"`
 }
 
 // Store keeps sessions on disk under root (config.Home()/sessions):

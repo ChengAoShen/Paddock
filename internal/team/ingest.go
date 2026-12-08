@@ -123,6 +123,9 @@ func (h *Hub) ensureRow(id string) store.Session {
 
 func fromMeta(x *store.Session, meta agentd.Meta) {
 	x.Kind = store.KindAgent
+	if meta.SideOf != "" {
+		x.Kind, x.Origin, x.Role = store.KindSide, "side", "side" // in no list, of no team (side.go)
+	}
 	x.Agent, x.Dir, x.Repo, x.Worktree, x.Branch = meta.Agent, meta.Dir, meta.Repo, meta.Worktree, meta.Branch
 	if meta.Node != "" {
 		x.Device = meta.Node

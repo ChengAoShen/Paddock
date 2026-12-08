@@ -216,6 +216,8 @@ type CreateRequest struct {
 	// more directories, instructions, its own options, extra environment
 	// and arguments); nil takes the agent's defaults.
 	Settings *agentcfg.Settings `json:"settings,omitempty"`
+	// SideOf makes the session a side thread of that session (Meta.SideOf).
+	SideOf string `json:"side_of,omitempty"`
 }
 
 // Create starts a session. It returns once the session is recorded; the
@@ -258,9 +260,12 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	}
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
-		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now}
+		Gateway: !req.Direct, AutoApprove: req.AutoApprove, Title: req.Title, Status: StatusStarting, Created: now, Updated: now, SideOf: req.SideOf}
 	if req.Settings != nil && !req.Settings.IsZero() {
 		meta.Settings = req.Settings
+	}
+	if req.SideOf != "" {
+		meta.AutoApprove = false // a side thread's requests are Paddock's to answer (decideSide)
 	}
 	if kind := m.switchKind(a.ID, req.Model); kind != "" {
 		meta.Gateway, meta.Only = true, kind

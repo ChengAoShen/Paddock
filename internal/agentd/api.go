@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,7 +19,7 @@ import (
 // Handler serves the local API:
 //
 //	GET  /v1/agents                               known agents
-//	GET  /v1/sessions                             all sessions
+//	GET  /v1/sessions?side=1                      all sessions (side threads only with side=1)
 //	POST /v1/sessions                             start one (CreateRequest)
 //	GET  /v1/sessions/{id}                        one session's Meta
 //	POST /v1/sessions/{id}/prompt                 send a message (PromptRequest)
@@ -67,6 +68,10 @@ func (m *Manager) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		list, err := m.Sessions()
+		if r.URL.Query().Get("side") == "" {
+			// A side thread is its parent's business, not the board's.
+			list = slices.DeleteFunc(list, func(x Meta) bool { return x.SideOf != "" })
+		}
 		if list == nil {
 			list = []Meta{}
 		}

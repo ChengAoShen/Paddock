@@ -35,6 +35,9 @@ type ForkRequest struct {
 	Prompt string `json:"prompt,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Role   string `json:"role,omitempty"`
+	// note is more context for the new branch, after the history (a side
+	// conversation it goes on from: ContinueSide).
+	note string
 }
 
 // OpResult is what an operation started.
@@ -145,6 +148,9 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 		copyFrom = history[len(history)-1].ID
 		prefix = "[Paddock fork] This conversation is a branch of an earlier one (" + describe(src) + "). Its history up to the branch point, for context:\n\n" +
 			Transcript(history, 60000) + "\n\n[End of earlier conversation. Your working directory holds the files as they were at that point.]"
+	}
+	if r.note != "" {
+		prefix = strings.TrimSpace(prefix + "\n\n" + r.note)
 	}
 	if prompt == "" {
 		prompt = "(This is a forked conversation. Acknowledge briefly and wait for the next instruction.)"
