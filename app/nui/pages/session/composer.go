@@ -210,6 +210,7 @@ func findFiles(p *nui.Page, cp *composer, id, q string) {
 // draft is empty; with a draft, Send then says how it will go (Queue or
 // Steer) and has the other ways in a menu.
 func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	pillPhone = p.Phone
 	cp := &st.comp
 	a := d.Agent
 	outer := ui.Column(c).Shrink(0).Padding(8, 24, 20, 24).AlignItems(ui.Center)
@@ -644,13 +645,33 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 	k := nui.Tok(c)
 	b := ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6).Radius(14).Border(1, k.Hairline).TextColor(k.Text2).
 		MinWidth(0).MaxWidth(280).Shrink(1).Label(label)
+	col := k.Hairline
 	if gold {
-		b.BorderColor(k.Gold.Alpha(.6)).TextColor(k.GoldFG)
+		col = k.Gold.Alpha(.6)
+		b.BorderColor(col).TextColor(k.GoldFG)
 	}
 	if b.Hovered() {
 		b.Background(k.Hover).TextColor(k.Text)
 	}
+	if pillPhone {
+		touchPill(b, col, 28)
+	}
 	return b
+}
+
+// pillPhone is whether the composer is a phone's: its pills take a finger's
+// height.
+var pillPhone bool
+
+// touchPill gives a 28 high pill a 44 high touch area without making it look
+// bigger: the button is 44 high and paints its outline 8 in from the top
+// and the bottom; the row takes the extra back with a negative margin.
+func touchPill(b ui.Element, outline ui.Color, h float32) {
+	b.Height(44).Border(0, outline).Background(ui.Color{}).Margin(-8, 0).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			box := ui.Rect{X: r.X + .5, Y: r.Y + (r.H-h)/2 + .5, W: r.W - 1, H: h - 1}
+			p.Stroke(box, outline, h/2, 1)
+		})
 }
 
 // composerTop is where the composer's card starts, in the window.

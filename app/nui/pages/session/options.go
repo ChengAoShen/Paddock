@@ -99,6 +99,12 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 			}).Trailing(nui.AgentChoice(o.Value, o.Label()))
 		}
 	}
+	if pillPhone {
+		// 44 square to touch, the 28 circle to see.
+		b.Size(44, 44).Border(0, k.Hairline).Margin(-8, -8).Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Stroke(ui.Rect{X: r.X + (r.W-28)/2 + .5, Y: r.Y + (r.H-28)/2 + .5, W: 27, H: 27}, k.Hairline, 14, 1)
+		})
+	}
 	b.Children(func() {
 		nui.Icon(c, "more", 14)
 		if may {

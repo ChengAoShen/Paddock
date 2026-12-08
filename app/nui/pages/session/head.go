@@ -158,17 +158,23 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 		machine = a.Device
 	}
 	parts := []string{a.ProgramName, machine}
+	if width < 520 { // a phone: the program's name whole, the rest in the tooltip
+		parts = parts[:1]
+	}
 	if a.Branch != "" && width >= 880 {
 		parts = append(parts, a.Branch)
 	}
-	if width >= 760 {
+	if width >= 760 && a.TokensIn+a.TokensOut > 0 {
 		parts = append(parts, nui.TokensText(a.TokensIn+a.TokensOut)+" tokens")
 	}
 	if d.Account != "" && width >= 880 {
 		parts = append(parts, d.Account)
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a) + poolTip(d.PoolUse))
+		info := ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(machine + " · " + usageTip(a) + poolTip(d.PoolUse))
+		if width < 520 {
+			info.Shrink(0)
+		}
 		if a.Role != client.RoleSubagent {
 			ui.Text(c, nui.RouteLabel(a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0).Tooltip(routeTip(d))
 		}
