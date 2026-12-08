@@ -771,9 +771,11 @@ func (g *gview) input() {
 				// touchpad's small pinch steps as wheel notches, and a fixed
 				// step per event made a light pinch jump to the limit. A
 				// mouse notch (~100 px) still zooms by about a fifth.
+				// The same rates as the timeline's: a touchpad's fine steps
+				// (with Cmd, or Ctrl as a browser's pinch) at 0.01.
 				rate := 0.0022
-				if (ev.Precise || math.Abs(float64(ev.DY)) < 50) && ev.Mods&ui.Ctrl != 0 {
-					rate = 0.01 // a pinch (Ctrl held), however the browser flagged it
+				if ev.Precise || math.Abs(float64(ev.DY)) < 50 {
+					rate = 0.01
 				}
 				f := float32(math.Exp(-float64(ev.DY) * rate))
 				if f != 0 {

@@ -177,8 +177,14 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 		if px < 0 {
 			px = (width - tlHead) / 2
 		}
-		ms := t0 + float64(ts.scroll.X+px)/kk
-		nk := math.Min(math.Max(kk*f, fitK), 2.0/1000)
+		// From the zoom as it is now, not as this frame began: a pinch
+		// sends several small steps a frame, and each builds on the last.
+		cur := ts.ppm
+		if cur == 0 {
+			cur = kk
+		}
+		ms := t0 + float64(ts.scroll.X+px)/cur
+		nk := math.Min(math.Max(cur*f, fitK), 2.0/1000)
 		ts.ppm = nk
 		ts.scroll.X = float32((ms-t0)*nk) - px
 	}
