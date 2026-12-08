@@ -168,7 +168,7 @@ func TestHubBrowserPage(t *testing.T) {
 	_, tt := hubTester(t, src, false)
 	waitText(t, tt, "Sign in to Example")
 	for _, s := range []string{"The agents' browser on Studio Mac. Sign in to sites there once; agents reuse the logins.", "Google Chrome", "Running",
-		"/home/hub/.paddock/browser/profile", "Its own profile on Studio Mac. Logins stay there: only pictures of its tabs come to this device.",
+		"~/.paddock/browser/profile", "Its own profile on Studio Mac. Logins stay there: only pictures of its tabs come to this device.",
 		"New conversations on Studio Mac get browser tools. Needs Node.js there.", "Click a tab to see and use it from here", "https://example.com/login"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())

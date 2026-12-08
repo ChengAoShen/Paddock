@@ -15,6 +15,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"regexp"
 	"runtime"
 	"time"
 
@@ -25,6 +26,10 @@ import (
 	"paddock/internal/browser"
 	"paddock/internal/config"
 )
+
+// homeRel is a home folder at a path's start, shown as ~ (as the
+// projects' paths are); the profile's tooltip has the whole path.
+var homeRel = regexp.MustCompile(`^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\Users\\[^\\]+)`)
 
 func init() {
 	nui.Register(nui.PageDef{Head: "browser", Title: "Browser", MaxWidth: 1100, View: view})
@@ -274,7 +279,7 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 				}
 				ui.Row(c).Gap(6).Children(func() {
 					nui.Faint(c, nui.T("Profile")).Shrink(0)
-					ui.Text(c, st.profile).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(st.profile)
+					ui.Text(c, homeRel.ReplaceAllString(st.profile, "~")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(st.profile)
 				})
 				if st.hub {
 					nui.Faint(c, nui.T("Its own profile on {0}. Logins stay there: only pictures of its tabs come to this device.", st.machine))
