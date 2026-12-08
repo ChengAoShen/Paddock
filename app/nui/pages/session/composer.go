@@ -739,7 +739,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 		}
 	}
 	if cur == "bypass" {
-		label = nui.BypassWord
+		label = nui.Bypass()
 	}
 	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(nui.T("Permission mode"))
 	if p.Phone {
@@ -789,7 +789,7 @@ func bypassPill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
 			left = " · " + nui.T("{0} min left", min)
 		}
-		ui.Text(c, nui.BypassWord+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
+		ui.Text(c, nui.Bypass()+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
 		if !may {
 			return
 		}

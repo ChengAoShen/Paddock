@@ -13,7 +13,7 @@ func TestAgentChoice(t *testing.T) {
 		{"xhigh", "Xhigh", "超高"},
 		{"high", "High", "高"},
 		{"acceptEdits", "Accept Edits", "自动接受编辑"},
-		{"bypassPermissions", "bypassPermissions", "绕过权限"},
+		{"bypassPermissions", "bypassPermissions", "免审批"},
 		{"some-id", "Accept Edits", "自动接受编辑"},
 		{"x-custom", "Custom mode", "Custom mode"},
 		{"x-custom", "", "x-custom"},

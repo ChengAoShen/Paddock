@@ -53,7 +53,7 @@ func init() {
 		"not verified by Paddock":                                   "Paddock 未验证",
 		"Taken from {0}'s documentation, not tested by Paddock":     "依据 {0} 的文档，Paddock 未实测",
 		"Smart approve":                                             "智能批准",
-		"Bypass permissions":                                        "绕过权限",
+		"Bypass permissions":                                        "免审批",
 		"Don't ask":                                                 "不再询问",
 		"AI credits per response":                                   "每次回复的 AI 额度",
 		"A soft limit that starts over with each message.":          "软上限，每条消息重新计算。",

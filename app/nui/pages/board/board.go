@@ -813,7 +813,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 								nui.StatePill(c, a, w)
 							}
 							if a.Mode == "bypass" {
-								nui.Pill(c, nui.BypassWord, nui.ToneGold)
+								nui.Pill(c, nui.Bypass(), nui.ToneGold)
 							}
 						})
 						if row.Clicked() {
