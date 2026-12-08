@@ -254,6 +254,11 @@ func TestScanListsEachOnce(t *testing.T) {
 	fork := strings.Replace(codexFixture, `"id":"0199-abc"`, `"id":"0199-fork"`, 1)
 	fork = strings.SplitN(fork, "\n", 2)[0] + "\n" + codexFixture
 	os.WriteFile(filepath.Join(xdir, "rollout-2026-12-02T09-00-00-0199-fork.jsonl"), []byte(fork), 0o600)
+	// The list is newest first by the files' times, which two files
+	// written one after the other may share: say them.
+	older, newer := time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(xdir, "rollout-2026-12-02T08-00-00-0199-abc.jsonl"), older, older)
+	os.Chtimes(filepath.Join(xdir, "rollout-2026-12-02T09-00-00-0199-fork.jsonl"), newer, newer)
 	for i, dir := range []string{"/work/a", "/work/b"} {
 		d := ClaudeProjectDir(l.Claude, dir)
 		os.MkdirAll(d, 0o700)
