@@ -10,6 +10,11 @@
 </p>
 
 <p align="center">
+  We have plenty of horses (LLMs) and the harnesses to tame them. What's missing is a paddock.<br>
+  <sub>All Plan · All Agent · All Device</sub>
+</p>
+
+<p align="center">
   <a href="https://github.com/ChengAoShen/Paddock/releases/latest"><img src="https://img.shields.io/github/v/release/ChengAoShen/Paddock?style=flat-square&color=1f6feb&label=release" alt="Release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-111111?style=flat-square" alt="Platforms">
   <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Built with Go and MyGo"></a>
