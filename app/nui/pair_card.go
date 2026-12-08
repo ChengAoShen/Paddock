@@ -15,6 +15,7 @@ var (
 	pairPaste bool   // the link field is open
 	pairCode  string // the link typed or pasted
 	pairBusy  bool
+	pairRetry bool // the last attempt did not reach the Hub: Retry
 )
 
 // RequestPairPaste opens the link field the next time pairing shows (the
@@ -46,13 +47,13 @@ func pairWithLink(p *Page, pr Pairing) {
 		pairMsg = T("Paste the pairing link from the other machine first.")
 		return
 	}
-	pairMsg, pairBusy = "", true
+	pairMsg, pairBusy, pairRetry = "", true, false
 	work := func() {
 		_, err := pr.PairWith(code)
 		p.App.Update(func() {
 			pairBusy = false
 			if err != nil {
-				pairMsg = ErrText(err)
+				pairMsg, pairRetry = PairErrText(err, ""), PairUnreachable(err)
 				return
 			}
 			pairCode, pairPaste = "", false
@@ -77,6 +78,9 @@ func pairTail(c *ui.Context, p *Page, pr Pairing) {
 	}
 	if pairMsg != "" {
 		ErrorText(c, pairMsg)
+	}
+	if pairRetry && !pairBusy && Btn(c, T("Retry"), "", BtnDefault, BtnMd).Clicked() {
+		pairWithLink(p, pr)
 	}
 }
 

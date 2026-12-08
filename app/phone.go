@@ -235,6 +235,36 @@ func (p *phoneShell) paired(hub string) {
 	})
 }
 
+// pairWithCode pairs with a scanned code (a test replaces it).
+var pairWithCode = func(ctx context.Context, code string) (string, error) {
+	h, err := link.pair(ctx, code, true)
+	if err != nil {
+		return "", err
+	}
+	return h.Name, nil
+}
+
+// pairScanned pairs with a scanned code; a Hub it could not reach is
+// offered again (Retry), with the same code, while that is still good.
+func (p *phoneShell) pairScanned(code string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	name, err := pairWithCode(ctx, code)
+	if err == nil {
+		p.paired(name)
+		return
+	}
+	a := nuiApp
+	if a == nil {
+		return
+	}
+	hub := ""
+	if off, perr := pairing.ParseOffer(code); perr == nil {
+		hub = off.HubName
+	}
+	a.Update(func() { a.PairFailed(err, hub, func() { go p.pairScanned(code) }) })
+}
+
 // pasteLink leads to the field where a pairing link is pasted: Me.
 func (p *phoneShell) pasteLink() {
 	nui.RequestPairPaste()
@@ -268,20 +298,7 @@ func (p *phoneShell) openScanner() {
 						mygo.Haptics.Success()
 						win.Close()
 						go func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-							defer cancel()
-							h, err := link.pair(ctx, code.Text, true)
-							if err != nil {
-								if a := nuiApp; a != nil {
-									hub := ""
-									if off, perr := pairing.ParseOffer(code.Text); perr == nil {
-										hub = off.HubName
-									}
-									a.Update(func() { a.Toast(nui.PairErrText(err, hub)) })
-								}
-							} else {
-								p.paired(h.Name)
-							}
+							p.pairScanned(code.Text)
 							p.mu.Lock()
 							p.scanned = ""
 							p.mu.Unlock()

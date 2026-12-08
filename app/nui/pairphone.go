@@ -127,10 +127,26 @@ func PairErrText(err error, hub string) string {
 	if hub == "" {
 		hub = T("the Hub")
 	}
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "could not reach the hub") {
+	if PairUnreachable(err) {
 		return T("Could not reach {0}. Is the phone on its network, or is its relay on?", hub)
 	}
 	return ErrText(err)
+}
+
+// PairUnreachable: the pairing failed for not reaching the Hub, which a
+// moment later may answer (offered again: Retry).
+func PairUnreachable(err error) bool {
+	return err != nil && (errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "could not reach the hub"))
+}
+
+// PairFailed tells of a phone's failed pairing: a toast, with Retry when
+// the Hub was not reached.
+func (a *App) PairFailed(err error, hub string, retry func()) {
+	if PairUnreachable(err) && retry != nil {
+		a.ToastAction(PairErrText(err, hub), T("Retry"), retry)
+		return
+	}
+	a.Toast(PairErrText(err, hub))
 }
 
 // OpenPairPhone goes to Devices › Phones (the top bar's button, the
