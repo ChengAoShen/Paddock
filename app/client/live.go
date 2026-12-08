@@ -565,6 +565,14 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	if len(d.Team) == 0 {
 		d.Team = []Agent{d.Agent}
 	}
+	if d.Agent.TaskID == d.Agent.ID {
+		// A session of no team: its usage is not in the workspace's teams.
+		if u, err := l.agentd.SessionUsage(ctx, id); err == nil {
+			a := &d.Agent
+			a.TokensIn, a.TokensOut, a.TokensCached, a.CostUSD = u.InputTokens, u.OutputTokens, u.CachedTokens, u.USD()
+			a.ContextUsed, a.ContextSize = u.Used, u.Size
+		}
+	}
 	if d.Agent.Role == RoleSubagent {
 		// A sub-agent lives inside its parent's session: what the store
 		// knows of it is its title and summary.

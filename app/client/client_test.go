@@ -198,6 +198,9 @@ func fakeHub(t *testing.T) (*httptest.Server, *[]string) {
 	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"id":"s1","agent":"codex","agent_name":"Codex","icon":"codex","dir":"/src/paddock","repo":"/src/paddock","branch":"paddock/s1","status":"waiting","turns":1,"created":"2026-12-06T10:00:00Z","updated":"2026-12-06T10:05:00Z"}]`)
 	})
+	mux.HandleFunc("GET /v1/sessions/{id}/usage", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"session":"s1","used":27733,"size":1000000,"cost":{"amount":0.0657,"currency":"USD"},"input_tokens":110726,"output_tokens":121,"cached_tokens":97020}`)
+	})
 	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"id":"p2","session":"s1","tool_call":{"toolCallId":"t3","title":"Run npm test","kind":"execute","rawInput":{"command":"npm test"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"reject","name":"Reject","kind":"reject_once"}],"created":"2026-12-06T10:05:00Z"}]`)
 	})
@@ -263,6 +266,10 @@ func TestLive(t *testing.T) {
 	d, err := l.Session(ctx, "s1")
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A session of no team has its stored usage: tokens, cost, context.
+	if a := d.Agent; a.TokensIn != 110726 || a.TokensOut != 121 || a.TokensCached != 97020 || a.CostUSD != 0.0657 || a.ContextUsed != 27733 || a.ContextSize != 1000000 {
+		t.Fatalf("usage %+v", a)
 	}
 	kinds := []string{}
 	for _, it := range d.Items {

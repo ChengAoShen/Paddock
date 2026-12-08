@@ -297,6 +297,12 @@ func (a *Agentd) DeliverableContent(ctx context.Context, id string, version int)
 	return res.Header.Get("Content-Type"), b, err
 }
 
+// SessionUsage is a session's stored usage.
+func (a *Agentd) SessionUsage(ctx context.Context, id string) (TeamUsage, error) {
+	var u TeamUsage
+	return u, a.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(id)+"/usage", nil, &u)
+}
+
 func (a *Agentd) SessionMessages(ctx context.Context, id string) ([]StoredMessage, error) {
 	var out struct {
 		Messages []StoredMessage `json:"messages"`

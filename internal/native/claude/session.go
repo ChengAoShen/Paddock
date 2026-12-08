@@ -540,7 +540,11 @@ func (s *session) rateLimited(r rateLimitInfo) {
 		if u <= 1 {
 			u *= 100
 		}
-		parts = append(parts, fmt.Sprintf("%.0f%% used", u))
+		if w := limitWindow(r.Type); w != "" {
+			parts = append(parts, fmt.Sprintf("%.0f%% of the %s limit used", u, w))
+		} else {
+			parts = append(parts, fmt.Sprintf("%.0f%% used", u))
+		}
 	}
 	if r.ResetsAt > 0 {
 		parts = append(parts, "resets "+resetText(time.Unix(int64(r.ResetsAt), 0)))
@@ -550,6 +554,17 @@ func (s *session) rateLimited(r rateLimitInfo) {
 	} else {
 		s.notice("warning", "Rate limit warning", strings.Join(parts, " · "))
 	}
+}
+
+// limitWindow names a rate limit by its rateLimitType: "5h", "weekly".
+func limitWindow(typ string) string {
+	switch typ {
+	case "five_hour":
+		return "5h"
+	case "seven_day":
+		return "weekly"
+	}
+	return strings.ReplaceAll(typ, "_", " ")
 }
 
 // resetText is when a limit resets: the time, with the day when it is
@@ -686,6 +701,8 @@ func (s *session) result(l *line) {
 	cancelled, said := t.cancelled, t.said
 	s.mu.Unlock()
 	e := turnEnd{stop: acp.StopEndTurn}
+	// The result's usage is this turn's alone (all its requests);
+	// total_cost_usd, sent above, is the session's so far, resumes included.
 	if u := l.Usage; u != nil {
 		e.usage = &acp.PromptUsage{InputTokens: u.Input, OutputTokens: u.Output, CachedReadTokens: u.CacheRead, CachedWriteTokens: u.CacheCreation,
 			TotalTokens: u.Input + u.Output + u.CacheRead + u.CacheCreation}
