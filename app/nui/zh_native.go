@@ -17,6 +17,9 @@ var zhNative = map[string]string{
 	"Phones & remote":                 "手机与远程",
 	"Relay for phones away from home": "手机不在家时经中继连接",
 	"End-to-end encrypted: the relay only forwards what it cannot read. Off: phones connect over the local network or Tailscale only, and get no push notifications.": "端到端加密：中继只转发它读不懂的内容。关闭后，手机只能通过局域网或 Tailscale 连接，也收不到推送通知。",
+	// Devices › Pair a device: this app hosts the Hub.
+	"The relay is off: the phone reaches this Hub on the same or a private network (Settings › Phones & remote).": "中继已关闭：手机需要在同一网络或私有网络中连接这个 Hub（设置 › 手机与远程）。",
+	"Keep Paddock open until the device has paired.":                                                              "设备完成配对前，请保持 Paddock 打开。",
 	// The phone's Me tab: the sample before pairing.
 	"Try the sample":   "看看示例",
 	"Leave the sample": "退出示例",

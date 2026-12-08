@@ -19,6 +19,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/internal/config"
+	"paddock/internal/hubserve"
 	"paddock/internal/pairing"
 	"paddock/internal/relay"
 	"paddock/internal/remote"
@@ -219,8 +220,8 @@ func (t *lazyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // ── This machine as a Hub ──────────────────────────────────
 
 // The desktop on the Hub machine manages the Hub's paired devices
-// directly in its registry (as `paddock devices` does); a running
-// `paddock hub` re-reads it within two seconds.
+// directly in its registry (as `paddock devices` does): the Hub hosted
+// here applies a change at once, a `paddock hub` within two seconds.
 
 func hubRegistry() *pairing.Registry { return pairing.OpenRegistry(config.Home()) }
 
@@ -238,12 +239,21 @@ func pairedDevices(ds []pairing.PairedDevice) []client.Device {
 	return out
 }
 
+// localPaired lists this Hub's paired devices; those connected to the
+// Hub hosted here are online, with their route.
 func localPaired(ctx context.Context) ([]client.Device, error) {
 	ds, err := hubRegistry().Devices()
 	if err != nil {
 		return nil, err
 	}
-	return pairedDevices(ds), nil
+	out := pairedDevices(ds)
+	live := liveSessions()
+	for i := range out {
+		if r, ok := live[strings.TrimPrefix(out[i].ID, "dev:")]; ok && !out[i].Revoked {
+			out[i].Online, out[i].Route = true, r
+		}
+	}
+	return out, nil
 }
 
 // PairingOffer is a one-time code for a device to pair with this Hub.
@@ -270,8 +280,13 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 	if err != nil {
 		return nil, err
 	}
-	relayURL := hubRelay()
-	off, err := hubRegistry().CreateOffer(hub, pairing.OfferOptions{Perm: p, Addrs: relay.Addresses(relay.DefaultLANPort), Relay: relayURL})
+	// Where the Hub serving this machine listens, and its relay: the one
+	// this app hosts, or a `paddock hub` running here (hubhost.go).
+	addrs, relayURL, err := hubOfferRoutes()
+	if err != nil {
+		return nil, err
+	}
+	off, err := hubRegistry().CreateOffer(hub, pairing.OfferOptions{Perm: p, Addrs: addrs, Relay: relayURL})
 	if err != nil {
 		return nil, err
 	}
@@ -292,16 +307,8 @@ func remoteJSON() string { return filepath.Join(config.Home(), "remote.json") }
 // remote.json's "relay", overridden by PADDOCK_RELAY, resolved by
 // relay.URL (unset is wss://relay.paddock.ing, "off" is none).
 func hubRelay() string {
-	var rs struct {
-		Relay string `json:"relay"`
-	}
-	if b, err := os.ReadFile(remoteJSON()); err == nil {
-		_ = json.Unmarshal(b, &rs)
-	}
-	if v := os.Getenv("PADDOCK_RELAY"); v != "" {
-		rs.Relay = v
-	}
-	return relay.URL(rs.Relay)
+	st, _ := hubserve.LoadSettings(config.Home())
+	return st.Relay
 }
 
 // RelayEnabled tells whether this Hub uses the relay for devices away
@@ -310,8 +317,9 @@ func (s *Shell) RelayEnabled() bool { return hubRelay() != "" }
 
 // SetRelayEnabled turns the relay on or off in remote.json, keeping its
 // other settings and a relay of one's own. Off: pairing offers carry no
-// relay and the Hub (paddock hub, on its next start) does not connect to
-// it; paired phones use the local network or a private one (Tailscale).
+// relay and the Hub hosted here leaves it at once (a `paddock hub` on its
+// next start); paired phones use the local network or a private one
+// (Tailscale).
 func (s *Shell) SetRelayEnabled(on bool) error {
 	m := map[string]any{}
 	path := remoteJSON()
@@ -338,7 +346,11 @@ func (s *Shell) SetRelayEnabled(on bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0o600)
+	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	hubRelayChanged()
+	return nil
 }
 
 // SetDevicePerm changes a paired device's permission (view, approve,
@@ -351,6 +363,7 @@ func (s *Shell) SetDevicePerm(id, perm string) error {
 	if err := hubRegistry().SetPerm(strings.TrimPrefix(id, "dev:"), p); err != nil {
 		return err
 	}
+	hubAfterChange()
 	data.refreshSoon()
 	return nil
 }
@@ -360,6 +373,7 @@ func (s *Shell) RevokeDevice(id string) error {
 	if err := hubRegistry().Revoke(strings.TrimPrefix(id, "dev:")); err != nil {
 		return err
 	}
+	hubAfterChange()
 	data.refreshSoon()
 	return nil
 }

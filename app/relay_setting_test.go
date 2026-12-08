@@ -1,3 +1,5 @@
+//go:build !ios && !android
+
 package main
 
 import (
@@ -40,6 +42,7 @@ func TestPairingOfferRelaySetting(t *testing.T) {
 	oldPhone := phoneOS
 	phoneOS = false
 	t.Cleanup(func() { phoneOS = oldPhone })
+	hostHub(t, home, `{"listen":"127.0.0.1:0"}`, "127.0.0.1:1", true)
 	sh := &Shell{}
 
 	if got := offerRelay(t); got != "wss://relay.paddock.ing" {
@@ -71,7 +74,7 @@ func TestPairingOfferRelaySetting(t *testing.T) {
 	}
 
 	// A relay of one's own stays, and the environment overrides the file.
-	if err := os.WriteFile(filepath.Join(home, "remote.json"), []byte(`{"relay":"wss://relay.example.com","listen":":4000"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "remote.json"), []byte(`{"relay":"wss://relay.example.com","listen":"127.0.0.1:0"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := sh.SetRelayEnabled(true); err != nil {

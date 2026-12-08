@@ -72,6 +72,10 @@ func (p *Paddock) use(kind string) {
 			src = client.NewMock(true)
 		}
 	}
+	if !isPhone() {
+		// "This computer" hosts the Hub for paired devices (hubhost.go)
+		setHubHosting(kind == "live")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
 	old, oldCancel := p.src, p.cancel
@@ -99,7 +103,11 @@ func (p *Paddock) use(kind string) {
 
 // refresh reloads the workspace for the shell and tells the native UI.
 func (p *Paddock) refresh(ctx context.Context) {
-	w, err := p.source().Workspace(ctx)
+	src := p.source()
+	if src == nil { // no source chosen yet (tests)
+		return
+	}
+	w, err := src.Workspace(ctx)
 	if err == nil {
 		p.mu.Lock()
 		p.cache = w

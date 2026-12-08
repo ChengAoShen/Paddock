@@ -57,6 +57,8 @@ func startDesktop() {
 	})
 	a.Attach(d.win.Update)
 	shell.onTerminal = func(id string) { d.openTerminal(id) }
+	// The Hub hosted here ends its sessions and leaves the relay.
+	mygo.App.OnQuit(stopHubHosting)
 }
 
 // go_ goes to a page.

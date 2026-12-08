@@ -388,7 +388,7 @@ func offerCard(c *ui.Context, st *state) {
 				ui.Text(c, nui.T("Scan with the Paddock app")).FontSize(nui.FSH2).Bold().TextColor(k.Text)
 				ui.Text(c, nui.T("Me › Pair with a Hub, then point the camera here. The code works once, until {0}, and gives {1} permission.",
 					off.Expires.Local().Format("15:04"), tr(permName, off.Perm))).FontSize(nui.FSSm).TextColor(k.Text2)
-				relay := nui.T("No relay is set: the phone reaches this Hub on the same or a private network (set one in remote.json).")
+				relay := nui.T("The relay is off: the phone reaches this Hub on the same or a private network (Settings › Phones & remote).")
 				if off.Relay != "" {
 					relay = nui.T("Away from this network the phone goes through the relay; it sees only encrypted bytes.")
 				}
@@ -398,7 +398,7 @@ func offerCard(c *ui.Context, st *state) {
 					u = u[:48]
 				}
 				ui.Text(c, nui.T("On another computer: {0}", "paddock join '"+u+"…'")).FontSize(nui.FSSm).TextColor(k.Text).Selectable()
-				nui.Faint(c, nui.T("Keep {0} running so the device can complete pairing.", "paddock hub"))
+				nui.Faint(c, nui.T("Keep Paddock open until the device has paired."))
 				ui.Row(c).Children(func() {
 					if nui.Btn(c, nui.T("Done"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 						st.offer, st.qr = nil, nil
