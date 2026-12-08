@@ -24,10 +24,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -38,6 +40,7 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/hubserve"
+	"paddock/internal/nodes"
 	"paddock/internal/pairing"
 	"paddock/internal/relay"
 	"paddock/internal/remote"
@@ -69,8 +72,15 @@ func runHub(cfg *config.Config, log *slog.Logger, args []string) {
 	_ = fs.Parse(args)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ready := make(chan struct{})
+	go func() {
+		<-ready
+		recordService(log, "hub", net.JoinHostPort("127.0.0.1", strconv.Itoa(hubserve.ListenPort(*listen))))
+	}()
 	err := hubserve.Serve(ctx, hubserve.Options{Home: config.Home(), Listen: *listen, Relay: hubserve.RelayFlag(*relayURL),
-		Agentd: *agentdAddr, Gateway: cfg.Listen, MDNS: !*noMDNS, Owner: "paddock hub", Log: log}, nil)
+		Agentd: *agentdAddr, Gateway: cfg.Listen, MDNS: !*noMDNS, Owner: "paddock hub", Log: log,
+		Self:    remote.HubSelf{Release: nodes.ReleaseName(version), Build: "cli"},
+		Updater: hubUpdater{cliUpdater(log)}}, ready)
 	var busy *hubserve.BusyError
 	if errors.As(err, &busy) {
 		fatal("%v: it serves paired devices already (pairing, devices and pushes work through it); quit it first to run the Hub here", busy)

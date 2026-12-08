@@ -7,6 +7,7 @@
 //	paddock presets            list the built-in vendors and their plans
 //	paddock env codex          print the Codex config that points it at the gateway
 //	paddock version            print Paddock's version
+//	paddock update [--check]   update this CLI to the latest signed release
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -139,8 +141,13 @@ func serve(cfg *config.Config, log *slog.Logger) {
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		fatal("%v", err)
+	}
+	recordService(log, "gateway", cfg.Listen)
 	log.Info("gateway listening", "addr", "http://"+cfg.Listen)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		fatal("%v", err)
 	}
 }

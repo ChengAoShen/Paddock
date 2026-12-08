@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -106,8 +107,14 @@ func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		closeAll()
+		fatal("%v", err)
+	}
+	recordService(log, "agentd", *listen)
 	log.Info("agentd listening", "addr", "http://"+*listen, "home", config.Home())
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		closeAll()
 		fatal("%v", err)
 	}
