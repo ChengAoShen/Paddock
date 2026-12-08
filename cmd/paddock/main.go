@@ -23,9 +23,14 @@ import (
 	"paddock/internal/config"
 	"paddock/internal/gateway"
 	"paddock/internal/providers"
+	"paddock/internal/signin"
 )
 
 func main() {
+	// Claude Code, signing in for Paddock, handed over the page to open
+	if signin.TookOpenedURL(os.Args[1:]) {
+		return
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg, err := config.Load(config.Path())
 	if err != nil {

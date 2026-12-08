@@ -9,6 +9,7 @@ import (
 
 	"paddock/internal/config"
 	"paddock/internal/providers"
+	"paddock/internal/signin"
 )
 
 // failoverFor is provider id's failover setting: "on", "quota" or "off".
@@ -120,22 +121,38 @@ func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
 // subscription with no provider yet needs a restart: "restart" says so.
 func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
 	added, restart := 0, false
-	for _, kind := range []string{"claude", "codex"} {
+	for _, kind := range signin.Kinds {
 		homes := providers.ManagedHomes(config.Home(), kind)
 		if len(homes) == 0 {
 			continue
 		}
-		found := false
-		for _, p := range g.provs() {
-			if ha, ok := p.(providers.HomeAdder); ok && p.Kind() == kind {
-				found = true
-				added += ha.AddHomes(homes)
-			}
-		}
+		n, found := g.addHomes(kind, homes)
+		added += n
 		restart = restart || !found
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"added": added, "restart": restart})
+}
+
+// addHomes adds sign-in homes to the running providers of kind; found
+// is false when none runs.
+func (g *Gateway) addHomes(kind string, homes []string) (added int, found bool) {
+	for _, p := range g.provs() {
+		if ha, ok := p.(providers.HomeAdder); ok && p.Kind() == kind {
+			found = true
+			added += ha.AddHomes(homes)
+		}
+	}
+	return added, found
+}
+
+// addHome hands a home a sign-in just made to the pool (signin.Added).
+func (g *Gateway) addHome(kind, home string) (added, restart bool) {
+	n, found := g.addHomes(kind, []string{home})
+	if found {
+		g.log.Info("account signed in", "kind", kind, "home", home, "added", n)
+	}
+	return n > 0, !found
 }
 
 // putTiers sets or clears a group's difficulty tiers.

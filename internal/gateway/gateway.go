@@ -24,6 +24,7 @@ import (
 	"paddock/internal/pool"
 	"paddock/internal/pricing"
 	"paddock/internal/providers"
+	"paddock/internal/signin"
 	"paddock/internal/translate"
 )
 
@@ -51,6 +52,7 @@ type Gateway struct {
 	AnthropicBase string
 	warmOnce      sync.Once
 	warm          *warmState
+	signins       *signin.Manager
 }
 
 // New builds the gateway from config, discovering sign-ins when allowed.
@@ -58,6 +60,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, keyed: map[string]bool{}, groups: map[string]config.Group{}, log: log,
 		strategy: map[string]string{}, prices: pricing.New(cfg.Prices, cfg.CNYPerUSD), sticky: newStickies(),
 		AnthropicBase: "https://api.anthropic.com"}
+	g.signins = &signin.Manager{Home: config.Home, Added: g.addHome}
 	var errs []error
 	if mc := cfg.Mask; mc != nil && mc.Enabled {
 		key, err := masking.LoadKey(filepath.Join(config.Home(), "mask.key"))
@@ -141,7 +144,8 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			}
 		}
 		if !configured["copilot"] {
-			if p, err := providers.NewCopilotProvider(config.Provider{ID: "copilot", Kind: "copilot"}); err == nil {
+			homes := providers.ManagedHomes(config.Home(), "copilot")
+			if p, err := providers.NewCopilotProvider(config.Provider{ID: "copilot", Kind: "copilot", Homes: homes}); err == nil {
 				add(p, nil)
 			}
 		}
@@ -231,6 +235,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("PUT /paddock/providers/{id}", g.setProviderKey)
 	mux.HandleFunc("DELETE /paddock/providers/{id}", g.removeProvider)
 	mux.HandleFunc("DELETE /paddock/accounts/{provider}/{account}", g.removeAccount)
+	g.signins.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	return withOnly(mux)
 }

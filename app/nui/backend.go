@@ -141,16 +141,6 @@ type TerminalDock interface {
 	NewDockShell()
 }
 
-// AccountAdder signs in to one more account of a subscription ("claude",
-// "codex") in a terminal of its own (desktop); done says how it went.
-type AccountAdder interface {
-	// AddAccount starts the sign-in; its terminal shows in the add
-	// sheet (AccountTerm) until it ends or EndAccount closes it.
-	AddAccount(kind string, done func(msg string)) (id string, err error)
-	AccountTerm(c *ui.Context, id string)
-	EndAccount(id string)
-}
-
 // SessionShells opens a shell in a session's worktree (desktop): a
 // terminal of the Hub's terminal service, else a local one.
 type SessionShells interface {

@@ -50,6 +50,64 @@ func TestQuotasPage(t *testing.T) {
 	}
 }
 
+// The add form: a vendor, then signing in (the mock's sign-ins wait
+// until something is pasted) or an API key.
+func TestQuotasAddSignIn(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/quotas?add=1")
+	tt := ui.NewTester(a.View, 1440, 900)
+	settle(tt)
+	for _, l := range []string{"Choose a vendor", "GitHub Copilot", "Sign in"} {
+		if err := tt.Click(l); err != nil {
+			t.Fatalf("%s: %v in %q", l, err, tt.Texts())
+		}
+		settle(tt)
+	}
+	for _, s := range []string{"WDJB-MJHT", "Open the sign-in page", "https://github.com/login/device", "Waiting for the sign-in…"} {
+		if !tt.HasText(s) {
+			t.Errorf("copilot: no %q in %q", s, tt.Texts())
+		}
+	}
+	if tt.HasText("Code or address") {
+		t.Error("copilot offers a paste box")
+	}
+	// Claude: both ways; the sign-in finishes with the code pasted
+	for _, l := range []string{"GitHub Copilot", "Claude / Anthropic"} {
+		if err := tt.Click(l); err != nil {
+			t.Fatalf("%s: %v in %q", l, err, tt.Texts())
+		}
+		settle(tt)
+	}
+	if !tt.HasText("Sign in with an account") || !tt.HasText("API key") {
+		t.Fatalf("no choice of way: %q", tt.Texts())
+	}
+	if err := tt.Click("Sign in"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Code or address"); err != nil {
+		t.Fatalf("no paste box: %q", tt.Texts())
+	}
+	tt.Type("abc#xyz")
+	if err := tt.Click("Continue"); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		settle(tt)
+	}
+	if !tt.HasText("Signed in: you@example.com") {
+		t.Errorf("no toast: %q", tt.Texts())
+	}
+	if tt.HasText("Waiting for the sign-in…") || !tt.HasText("Choose a vendor") {
+		t.Errorf("form not reset: %q", tt.Texts())
+	}
+	for _, s := range tt.Texts() {
+		if strings.Contains(strings.ToLower(s), "terminal") {
+			t.Errorf("still speaks of a terminal: %q", s)
+		}
+	}
+}
+
 // resSource is the sample workspace with the actions the mock lacks:
 // setting agents up, installing them (at once), the gateway's settings,
 // and an SSH host whose key is unknown until trusted. Nothing runs.
@@ -402,4 +460,14 @@ var extraShots = []shotCase{
 	{name: "library-plan-dark", path: "/library", lang: "en", dark: true, w: 1440, h: 900, do: click("Import|Agents|Preview|Details")},
 	{name: "library-skills-zh", path: "/library", lang: "zh", w: 1080, h: 800, do: click("导入|技能|Git")},
 	{name: "quotas-add-phone", path: "/quotas?add=1", lang: "zh", dark: true, phone: true, w: 402, h: 874},
+	{name: "quotas-add-codex-light", path: "/quotas?add=1", lang: "en", w: 1440, h: 900, do: click("Choose a vendor|ChatGPT / OpenAI")},
+	{name: "quotas-add-signin-light", path: "/quotas?add=1", lang: "en", w: 1440, h: 900, do: click("Choose a vendor|Claude / Anthropic|Sign in")},
+	{name: "quotas-add-signin-dark", path: "/quotas?add=1", lang: "en", dark: true, w: 1440, h: 900, do: click("Choose a vendor|ChatGPT / OpenAI|Sign in")},
+	{name: "quotas-add-signin-zh-light", path: "/quotas?add=1", lang: "zh", w: 1080, h: 800, do: click("选择服务商|Claude / Anthropic|登录")},
+	{name: "quotas-add-signin-zh-dark", path: "/quotas?add=1", lang: "zh", dark: true, w: 1440, h: 900, do: click("选择服务商|ChatGPT / OpenAI|登录")},
+	{name: "quotas-add-copilot-light", path: "/quotas?add=1", lang: "en", w: 1440, h: 900, do: click("Choose a vendor|GitHub Copilot|Sign in")},
+	{name: "quotas-add-copilot-zh-dark", path: "/quotas?add=1", lang: "zh", dark: true, w: 1440, h: 900, do: click("选择服务商|GitHub Copilot|登录")},
+	{name: "quotas-add-key-dark", path: "/quotas?add=1", lang: "en", dark: true, w: 1440, h: 900, do: click("Choose a vendor|Claude / Anthropic|API key")},
+	{name: "quotas-add-key-zh-light", path: "/quotas?add=1", lang: "zh", w: 1440, h: 900, do: click("选择服务商|智谱 GLM")},
+	{name: "quotas-add-signin-phone", path: "/quotas?add=1", lang: "zh", dark: true, phone: true, w: 402, h: 874, do: click("选择服务商|ChatGPT / OpenAI|登录")},
 }

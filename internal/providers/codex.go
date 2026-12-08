@@ -686,3 +686,23 @@ func (p *CodexProvider) Warm(ctx context.Context, a *Account) error {
 	p.Observe(a, resp)
 	return nil
 }
+
+// CodexClientID is Codex CLI's own OAuth client, which `codex login` signs
+// in with.
+const CodexClientID = codexClientID
+
+// CodexClientHeaders are the originator and User-Agent Codex CLI sends.
+func CodexClientHeaders(h http.Header) {
+	h.Set("originator", "codex_cli_rs")
+	h.Set("User-Agent", fmt.Sprintf("codex_cli_rs/%s (%s; %s) paddock", codexVersionFloor, osName(), runtime.GOARCH))
+}
+
+// CodexSignIn reads the ChatGPT sign-in in home's auth.json: its email
+// and plan; an error means there is none.
+func CodexSignIn(home string) (email, plan string, err error) {
+	a, err := loadCodexAuth(home)
+	if err != nil {
+		return "", "", err
+	}
+	return a.email, a.plan, nil
+}

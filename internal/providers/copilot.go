@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,11 +34,16 @@ func copilotEditorHeaders(h http.Header) {
 	h.Set("User-Agent", copilotUA)
 }
 
-// CopilotProvider pools GitHub accounts signed in to Copilot in an editor.
+// CopilotProvider pools GitHub accounts signed in to Copilot in an editor,
+// and those Paddock signed in to (homes under <paddockHome>/accounts/copilot).
 type CopilotProvider struct {
 	id     string
-	accts  []*Account
 	client *http.Client
+
+	amu   sync.RWMutex // accts, seen, homes: AddHomes adds to them
+	accts []*Account
+	seen  map[string]bool   // tokens and users in the pool
+	homes map[string]string // account id -> its managed home
 
 	mu       sync.Mutex
 	models   map[string][]Format
@@ -46,44 +52,107 @@ type CopilotProvider struct {
 }
 
 // NewCopilotProvider reads the editor sign-ins (apps.json, hosts.json), or
-// the GitHub tokens given as keys.
+// the GitHub tokens given as keys, and the sign-ins in c.Homes.
 func NewCopilotProvider(c config.Provider) (*CopilotProvider, error) {
 	client, err := ClientFor(c.Proxy)
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
-	p := &CopilotProvider{id: c.ID, client: client}
+	p := &CopilotProvider{id: c.ID, client: client, seen: map[string]bool{}, homes: map[string]string{}}
 	tokens := map[string]string{} // token -> user
 	for _, k := range c.Keys {
 		tokens[k] = ""
 	}
 	if len(tokens) == 0 {
-		for tok, user := range copilotEditorTokens() {
-			tokens[tok] = user
+		dir := os.Getenv("XDG_CONFIG_HOME")
+		if dir == "" {
+			h, _ := os.UserHomeDir()
+			dir = filepath.Join(h, ".config")
 		}
+		tokens = CopilotTokens(filepath.Join(dir, "github-copilot"))
 	}
 	for tok, user := range tokens {
-		label := user
-		if label == "" {
-			label = keyTail(tok)
-		}
-		p.accts = append(p.accts, &Account{ID: shortHash(tok), Label: label, Auth: &copilotAuth{gh: tok, client: client}})
+		p.addLocked(tok, user, "")
 	}
+	p.AddHomes(c.Homes)
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no Copilot sign-in found", c.ID)
 	}
 	return p, nil
 }
 
-func copilotEditorTokens() map[string]string {
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		h, _ := os.UserHomeDir()
-		dir = filepath.Join(h, ".config")
+// addLocked adds a GitHub token, unless it or its user is in the pool.
+func (p *CopilotProvider) addLocked(tok, user, home string) bool {
+	u := "user:" + strings.ToLower(user)
+	if p.seen[tok] || user != "" && p.seen[u] {
+		return false
 	}
+	p.seen[tok] = true
+	if user != "" {
+		p.seen[u] = true
+	}
+	label := user
+	if label == "" {
+		label = keyTail(tok)
+	}
+	id := shortHash(tok)
+	p.accts = append(slices.Clip(p.accts), &Account{ID: id, Label: label, Auth: &copilotAuth{gh: tok, client: p.client}})
+	if home != "" {
+		p.homes[id] = home
+	}
+	return true
+}
+
+// AddHomes adds the GitHub sign-ins kept in homes (folders holding an
+// apps.json as Copilot's editors write it) not in the pool yet.
+func (p *CopilotProvider) AddHomes(homes []string) int {
+	p.amu.Lock()
+	defer p.amu.Unlock()
+	n := 0
+	for _, h := range homes {
+		for tok, user := range CopilotTokens(h) {
+			if p.addLocked(tok, user, h) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func (p *CopilotProvider) AccountHome(id string) string {
+	p.amu.RLock()
+	defer p.amu.RUnlock()
+	return p.homes[id]
+}
+
+func (p *CopilotProvider) RemoveAccount(id string) (string, bool) {
+	p.amu.Lock()
+	defer p.amu.Unlock()
+	for _, a := range p.accts {
+		if a.ID != id {
+			continue
+		}
+		if ca, ok := a.Auth.(*copilotAuth); ok {
+			delete(p.seen, ca.gh)
+		}
+		delete(p.seen, "user:"+strings.ToLower(a.Label))
+		home := p.homes[id]
+		delete(p.homes, id)
+		p.accts = slices.DeleteFunc(slices.Clone(p.accts), func(x *Account) bool { return x.ID == id })
+		return home, true
+	}
+	return "", false
+}
+
+// CopilotTokens reads the GitHub sign-ins in dir's apps.json or
+// hosts.json (Copilot's editors' format): token -> user.
+func CopilotTokens(dir string) map[string]string {
 	out := map[string]string{}
+	if dir == "" {
+		return out
+	}
 	for _, f := range []string{"apps.json", "hosts.json"} {
-		b, err := os.ReadFile(filepath.Join(dir, "github-copilot", f))
+		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil {
 			continue
 		}
@@ -106,9 +175,13 @@ func copilotEditorTokens() map[string]string {
 	return out
 }
 
-func (p *CopilotProvider) ID() string           { return p.id }
-func (p *CopilotProvider) Kind() string         { return "copilot" }
-func (p *CopilotProvider) Accounts() []*Account { return p.accts }
+func (p *CopilotProvider) ID() string   { return p.id }
+func (p *CopilotProvider) Kind() string { return "copilot" }
+func (p *CopilotProvider) Accounts() []*Account {
+	p.amu.RLock()
+	defer p.amu.RUnlock()
+	return slices.Clone(p.accts)
+}
 func (p *CopilotProvider) Client() *http.Client { return p.client }
 
 func (p *CopilotProvider) Models(ctx context.Context) []string {
@@ -138,7 +211,7 @@ func (p *CopilotProvider) list(ctx context.Context) {
 	p.listedAt = time.Now()
 	p.mu.Unlock()
 
-	a := p.accts[0].Auth.(*copilotAuth)
+	a := p.Accounts()[0].Auth.(*copilotAuth)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	base, err := a.base(ctx)

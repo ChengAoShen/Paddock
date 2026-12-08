@@ -28,6 +28,7 @@ import (
 	"paddock/internal/mcpbus"
 	"paddock/internal/native"
 	"paddock/internal/shellenv"
+	"paddock/internal/signin"
 )
 
 var (
@@ -70,6 +71,10 @@ func filesHandler() http.Handler {
 }
 
 func main() {
+	// Claude Code, signing in for Paddock, handed over the page to open
+	if signin.TookOpenedURL(os.Args[1:]) {
+		return
+	}
 	// agentd, running inside the app, starts each agent's `paddock` MCP
 	// server as this executable with "mcp-bus" (internal/team): serve it
 	// and exit, before any window

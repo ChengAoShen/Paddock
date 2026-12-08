@@ -179,6 +179,10 @@ var _ ProviderAdder = (*Mock)(nil)
 // Presets in the sample workspace: a few, as the gateway lists them.
 func (m *Mock) Presets(ctx context.Context) ([]Preset, error) {
 	return []Preset{
+		{ID: "anthropic", Name: "Anthropic API", Icon: "claude", KeysURL: "https://console.anthropic.com/settings/keys",
+			Plans: []PresetPlan{{ID: "api", Name: "Pay as you go", Kind: "payg"}}},
+		{ID: "openai", Name: "OpenAI API", Icon: "openai", KeysURL: "https://platform.openai.com/api-keys",
+			Plans: []PresetPlan{{ID: "api", Name: "Pay as you go", Kind: "payg"}}},
 		{ID: "zhipu", Name: "Zhipu GLM", NameZH: "智谱 GLM", Icon: "zhipu", KeysURL: "https://open.bigmodel.cn/usercenter/apikeys",
 			Plans: []PresetPlan{{ID: "coding", Name: "Coding Plan", Kind: "plan"}, {ID: "api", Name: "API", Kind: "payg"}}},
 		{ID: "kimi", Name: "Kimi", Icon: "kimi", Plans: []PresetPlan{{ID: "coding", Name: "Kimi Code", Kind: "plan"}}},
