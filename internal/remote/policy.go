@@ -55,6 +55,21 @@ func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	}
 }
 
+// HubPolicy is for the Hub's own API (service "hub"): every device reads
+// who it is and sets where its own notifications go; the rest (the paired
+// devices, who is connected, a pairing offer for another device, a
+// device's permission, a revocation) needs full permission. A view or
+// approve device cannot bring another device in, even one with less.
+func HubPolicy(perm pairing.Perm, r *http.Request) bool {
+	switch {
+	case r.URL.Path == "/v1/whoami" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		return perm.Allows(pairing.PermView)
+	case r.URL.Path == "/v1/push" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
+		return perm.Allows(pairing.PermView)
+	}
+	return perm.Allows(pairing.PermFull)
+}
+
 // GatewayPolicy exposes status only: model traffic stays on the Hub, where
 // the credentials are, whatever the device's permission.
 func GatewayPolicy(perm pairing.Perm, r *http.Request) bool {

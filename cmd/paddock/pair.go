@@ -4,6 +4,7 @@ package main
 //
 //	paddock hub [--listen :3537] [--relay URL]   serve paired devices (LAN + relay)
 //	paddock pair [--perm approve] [--name N]     show a pairing QR code and wait
+//	paddock pair --remote [--hub ID]             the same, from a machine that joined a Hub (full permission)
 //	paddock devices                              list paired devices
 //	paddock devices revoke|rm|perm|rename ID …   manage one
 //	paddock join URL [--name N]                  pair this machine with a Hub, as a client
@@ -89,7 +90,17 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 	listen := fs.String("listen", st.Listen, "hub LAN address (used if no hub is running)")
 	asJSON := fs.Bool("json", false, "print the offer as JSON and exit")
 	noWait := fs.Bool("no-wait", false, "print the code and exit")
+	viaHub := fs.Bool("remote", false, "ask the Hub this machine joined (paddock join) for the code: the device joins that Hub's network (needs full permission there)")
+	hubID := fs.String("hub", "", "with --remote: which joined Hub, by ID or name (default: the most recent)")
 	_ = fs.Parse(args)
+	if *viaHub {
+		perm, err := pairing.ParsePerm(*permS)
+		if err != nil {
+			fatal("%v", err)
+		}
+		pairThroughHub(*hubID, perm, *name, *asJSON, *noWait)
+		return
+	}
 	*relayURL = hubserve.RelayFlag(*relayURL)
 	perm, err := pairing.ParsePerm(*permS)
 	if err != nil {
@@ -160,6 +171,82 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 		fmt.Printf("paired: %s (%s, %s)\n", d.Name, d.ID, d.Perm)
 		time.Sleep(time.Second) // let the hub finish its reply
 		return
+	}
+}
+
+// pairThroughHub asks a Hub this machine joined for a pairing offer, as
+// a device with full permission there may: the new device pairs with
+// that Hub, by its own routes, and is listed there as paired from here.
+func pairThroughHub(hubID string, perm pairing.Perm, name string, asJSON, noWait bool) {
+	home := config.Home()
+	store := pairing.OpenHubs(home)
+	rec, err := store.Get(hubID)
+	if err != nil {
+		fatal("no joined Hub (run `paddock join` first): %v", err)
+	}
+	dev, err := pairing.LoadOrCreateDevice(home)
+	if err != nil {
+		fatal("%v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: store})
+	if err != nil {
+		cancel()
+		fatal("%v", err)
+	}
+	defer c.Close()
+	// The devices before, to tell the new one (or one paired again) by.
+	before := map[string]time.Time{}
+	if list, err := c.Devices(ctx); err == nil {
+		for _, d := range list {
+			before[d.ID] = d.PairedAt
+		}
+	}
+	rep, err := c.CreateOffer(ctx, perm, name)
+	cancel()
+	var se *remote.StatusError
+	if errors.As(err, &se) && se.Code == http.StatusForbidden {
+		fatal("pairing a device needs full permission on %s; this machine has %s", rec.Name, c.Perm())
+	}
+	if err != nil {
+		fatal("%v", err)
+	}
+	if asJSON {
+		out, _ := json.Marshal(map[string]any{"url": rep.URL, "offer": rep.ID, "expires": rep.Expires, "hub": rec.Name})
+		fmt.Println(string(out))
+		return
+	}
+	printQR(os.Stdout, rep.URL)
+	fmt.Printf("\nThe device pairs with %s, the Hub of this network. Scan with the Paddock app, or on another computer run:\n  paddock join '%s'\n\n", rec.Name, rep.URL)
+	fmt.Printf("Permission: %s · valid until %s\n", rep.Perm, time.Unix(rep.Expires, 0).Format("15:04"))
+	if rep.Relay == "" {
+		fmt.Println("Relay:  none (the Hub's relay is off: same network or private network only)")
+	}
+	if noWait {
+		return
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel = context.WithDeadline(ctx, time.Unix(rep.Expires, 0))
+	defer cancel()
+	fmt.Print("Waiting for the device… ")
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("the code expired.")
+			os.Exit(1)
+		case <-time.After(time.Second):
+		}
+		list, err := c.Devices(ctx)
+		if err != nil {
+			continue
+		}
+		for _, d := range list {
+			if at, ok := before[d.ID]; d.PairedBy == dev.ID() && (!ok || !at.Equal(d.PairedAt)) {
+				fmt.Printf("paired: %s (%s, %s)\n", d.Name, d.ID, d.Perm)
+				return
+			}
+		}
 	}
 }
 

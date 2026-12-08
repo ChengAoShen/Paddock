@@ -65,3 +65,29 @@ func TestAgentdPolicy(t *testing.T) {
 		}
 	}
 }
+
+// The Hub's own API: every device reads who it is and sets its pushes;
+// pairing another device, and managing the paired ones, needs full.
+func TestHubPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		need         pairing.Perm
+	}{
+		{"GET", "/v1/whoami", pairing.PermView},
+		{"PUT", "/v1/push", pairing.PermView},
+		{"DELETE", "/v1/push", pairing.PermView},
+		{"GET", "/v1/devices", pairing.PermFull},
+		{"GET", "/v1/sessions", pairing.PermFull},
+		{"POST", "/v1/offers", pairing.PermFull},
+		{"PUT", "/v1/devices/ABCD/perm", pairing.PermFull},
+		{"POST", "/v1/devices/ABCD/revoke", pairing.PermFull},
+		{"POST", "/v1/whoami", pairing.PermFull},
+	} {
+		for _, p := range []pairing.Perm{pairing.PermView, pairing.PermApprove, pairing.PermFull} {
+			r := httptest.NewRequest(tc.method, "http://hub"+tc.path, http.NoBody)
+			if got, want := HubPolicy(p, r), p.Allows(tc.need); got != want {
+				t.Errorf("%s %s as %s: allowed %v, want %v", tc.method, tc.path, p, got, want)
+			}
+		}
+	}
+}

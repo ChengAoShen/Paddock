@@ -68,6 +68,10 @@ type PairedDevice struct {
 	Revoked   bool        `json:"revoked,omitempty"`
 	RevokedAt time.Time   `json:"revoked_at,omitzero"`
 	Push      *PushTarget `json:"push,omitempty"`
+	// PairedBy is the paired device whose offer it used (its ID), when
+	// a device with full permission made the offer over its link rather
+	// than the Hub's own machine.
+	PairedBy string `json:"paired_by,omitempty"`
 }
 
 type pendingOffer struct {
@@ -77,6 +81,7 @@ type pendingOffer struct {
 	Name    string    `json:"name,omitempty"` // suggested device name
 	Expires time.Time `json:"expires"`
 	Device  string    `json:"device,omitempty"` // set once used
+	By      string    `json:"by,omitempty"`     // the paired device that made it ("" for the Hub's machine)
 }
 
 type registryFile struct {
@@ -132,6 +137,7 @@ type OfferOptions struct {
 	Name  string        // suggested device name
 	Addrs []string      // direct addresses (host:port)
 	Relay string        // relay base URL
+	By    string        // the paired device asking for it ("" for the Hub's own machine)
 }
 
 // CreateOffer opens a one-time pairing offer and records its secret.
@@ -159,7 +165,7 @@ func (r *Registry) CreateOffer(h *Hub, o OfferOptions) (*Offer, error) {
 		off.RelayToken = h.IssueToken(PairingSubject(off.ID), o.TTL)
 	}
 	err := r.update(func(f *registryFile) error {
-		f.Offers = append(f.Offers, &pendingOffer{ID: off.ID, Secret: off.Secret, Perm: o.Perm, Name: o.Name, Expires: exp})
+		f.Offers = append(f.Offers, &pendingOffer{ID: off.ID, Secret: off.Secret, Perm: o.Perm, Name: o.Name, Expires: exp, By: o.By})
 		return nil
 	})
 	if err != nil {
@@ -244,6 +250,7 @@ func (r *Registry) CompletePairing(req PairRequest) (*PairedDevice, error) {
 		}
 		d.Name, d.Platform, d.PublicKey, d.Perm, d.PairedAt = name, req.Platform, EncodeKey(req.PublicKey), o.Perm, now
 		d.Revoked, d.RevokedAt = false, time.Time{}
+		d.PairedBy = o.By
 		out = *d
 		return nil
 	})

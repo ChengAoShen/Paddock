@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -337,6 +338,52 @@ func (c *Client) do(req *http.Request, out any) error {
 // RegisterPush tells the Hub where to send this device's notifications.
 func (c *Client) RegisterPush(ctx context.Context, t pairing.PushTarget) error {
 	return c.Send(ctx, http.MethodPut, "http://hub/v1/push", t, nil)
+}
+
+// ErrHubTooOld: the Hub does not know a request of its device API (it
+// answered 404 or 405 from its router): its Paddock predates it.
+var ErrHubTooOld = errors.New("this Hub's Paddock is too old to pair from here; pair on the Hub itself or update it")
+
+// manage makes a request of the Hub's device API, which a Hub too old
+// for it answers from its router: ErrHubTooOld.
+func (c *Client) manage(ctx context.Context, method, url string, body, out any) error {
+	err := c.Send(ctx, method, url, body, out)
+	var se *StatusError
+	if errors.As(err, &se) && (se.Code == http.StatusMethodNotAllowed ||
+		(se.Code == http.StatusNotFound && strings.Contains(se.Body, "404 page not found"))) {
+		return ErrHubTooOld
+	}
+	return err
+}
+
+// CreateOffer asks the Hub for a pairing offer for another device, giving
+// perm (at most this device's own; the Hub refuses unless it is full).
+// The offer carries the Hub's own routes and records this device as the
+// one that made it.
+func (c *Client) CreateOffer(ctx context.Context, perm pairing.Perm, name string) (*OfferReply, error) {
+	var out OfferReply
+	if err := c.manage(ctx, http.MethodPost, "http://hub/v1/offers", OfferRequest{Perm: perm, Name: name}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Devices lists the Hub's paired devices (full permission).
+func (c *Client) Devices(ctx context.Context) ([]pairing.PairedDevice, error) {
+	var out []pairing.PairedDevice
+	return out, c.Get(ctx, "http://hub/v1/devices", &out)
+}
+
+// SetDevicePerm changes another device's permission on the Hub (full
+// permission; not above this device's own, and not this device's).
+func (c *Client) SetDevicePerm(ctx context.Context, id string, perm pairing.Perm) error {
+	return c.manage(ctx, http.MethodPut, "http://hub/v1/devices/"+url.PathEscape(id)+"/perm", PermRequest{Perm: perm}, nil)
+}
+
+// RevokeDevice revokes another device on the Hub (full permission; not
+// this device: it forgets the Hub instead).
+func (c *Client) RevokeDevice(ctx context.Context, id string) error {
+	return c.manage(ctx, http.MethodPost, "http://hub/v1/devices/"+url.PathEscape(id)+"/revoke", nil, nil)
 }
 
 // Close ends the session and waits for anything the Hub sent to be saved.

@@ -95,7 +95,7 @@ func NewServer(o ServerOptions) *Server {
 		},
 	}
 	go s.httpSrv.Serve(streamListener{s})
-	s.Handle(ServiceHub, pairing.PermView, nil, s.hubAPI())
+	s.Handle(ServiceHub, pairing.PermView, HubPolicy, s.hubAPI())
 	return s
 }
 
@@ -435,6 +435,11 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 //	PUT  /v1/push          register this device's push target (PushTarget JSON); DELETE clears it
 //	GET  /v1/devices       all paired devices (full permission)
 //	GET  /v1/sessions      connected devices (full permission)
+//	POST /v1/offers        a pairing offer for another device (OfferRequest; full)
+//	PUT  /v1/devices/{id}/perm    another device's permission (PermRequest; full)
+//	POST /v1/devices/{id}/revoke  revoke another device (full)
+//
+// A Hub from before the last three answers them 404 (ErrHubTooOld).
 func (s *Server) hubAPI() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /v1/whoami", func(w http.ResponseWriter, r *http.Request) {
@@ -485,6 +490,89 @@ func (s *Server) hubAPI() http.Handler {
 		}
 		writeJSON(w, list)
 	}))
+	m.HandleFunc("POST /v1/offers", full(func(w http.ResponseWriter, r *http.Request) {
+		d, _ := DeviceFrom(r)
+		var req OfferRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		p := req.Perm
+		if p == "" {
+			p = pairing.PermApprove
+		}
+		if !p.Valid() {
+			http.Error(w, fmt.Sprintf("unknown permission %q", req.Perm), http.StatusBadRequest)
+			return
+		}
+		if !s.livePerm(d).Allows(p) {
+			http.Error(w, "forbidden: a device cannot give more than its own permission", http.StatusForbidden)
+			return
+		}
+		// The routes are this Hub's own, as `paddock pair` and the Hub's
+		// desktop put in theirs; so is the TTL.
+		off, err := s.opts.Registry.CreateOffer(s.opts.Hub, pairing.OfferOptions{TTL: OfferTTL, Perm: p,
+			Name: trimName(req.Name, 64), Addrs: s.addrs(), Relay: s.opts.Relay, By: d.ID})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.log.Info("pairing offer made for a device", "by", d.ID, "name", d.Name, "perm", p)
+		writeJSON(w, OfferReply{URL: off.URL(), ID: off.ID, Expires: off.Expires, Perm: p, Relay: off.Relay, HubName: off.HubName})
+	}))
+	// Another device's permission or revocation. A device may not change
+	// or revoke itself this way (it forgets the Hub instead), so the
+	// device acting keeps its full permission: the Hub is never left
+	// without the device managing it from here (and the Hub's own machine
+	// manages every device anyway). It cannot give more than it has.
+	other := func(w http.ResponseWriter, r *http.Request) (*pairing.PairedDevice, *pairing.PairedDevice, bool) {
+		d, _ := DeviceFrom(r)
+		t, err := s.opts.Registry.Device(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "no such device", http.StatusNotFound)
+			return nil, nil, false
+		}
+		if t.ID == d.ID {
+			http.Error(w, "forbidden: a device cannot change or revoke itself; forget the Hub on it instead", http.StatusForbidden)
+			return nil, nil, false
+		}
+		return d, t, true
+	}
+	m.HandleFunc("PUT /v1/devices/{id}/perm", full(func(w http.ResponseWriter, r *http.Request) {
+		d, t, ok := other(w, r)
+		if !ok {
+			return
+		}
+		var req PermRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil || !req.Perm.Valid() {
+			http.Error(w, "perm must be view, approve or full", http.StatusBadRequest)
+			return
+		}
+		if !s.livePerm(d).Allows(req.Perm) {
+			http.Error(w, "forbidden: a device cannot give more than its own permission", http.StatusForbidden)
+			return
+		}
+		if err := s.opts.Registry.SetPerm(t.ID, req.Perm); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.log.Info("device permission changed by a device", "by", d.ID, "device", t.ID, "perm", req.Perm)
+		s.Refresh()
+		writeJSON(w, map[string]bool{"ok": true})
+	}))
+	m.HandleFunc("POST /v1/devices/{id}/revoke", full(func(w http.ResponseWriter, r *http.Request) {
+		d, t, ok := other(w, r)
+		if !ok {
+			return
+		}
+		if err := s.opts.Registry.Revoke(t.ID); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.log.Info("device revoked by a device", "by", d.ID, "device", t.ID)
+		s.Refresh()
+		writeJSON(w, map[string]bool{"ok": true})
+	}))
 	m.HandleFunc("GET /v1/sessions", full(func(w http.ResponseWriter, r *http.Request) {
 		type row struct {
 			Device string    `json:"device"`
@@ -499,6 +587,41 @@ func (s *Server) hubAPI() http.Handler {
 		writeJSON(w, out)
 	}))
 	return m
+}
+
+// OfferTTL is how long a pairing offer made for a device stays good: as
+// long as one made on the Hub's machine (`paddock pair`, the desktop).
+const OfferTTL = 10 * time.Minute
+
+// OfferRequest asks the Hub for a pairing offer (POST hub /v1/offers).
+type OfferRequest struct {
+	Perm pairing.Perm `json:"perm"`           // at most the asking device's own
+	Name string       `json:"name,omitempty"` // suggested device name
+}
+
+// OfferReply is the offer made: its link (the QR code's text), what it
+// gives and whether it carries a relay.
+type OfferReply struct {
+	URL     string       `json:"url"`
+	ID      string       `json:"id"`
+	Expires int64        `json:"expires"`
+	Perm    pairing.Perm `json:"perm"`
+	Relay   string       `json:"relay,omitempty"`
+	HubName string       `json:"hub_name,omitempty"`
+}
+
+// PermRequest sets a device's permission (PUT hub /v1/devices/{id}/perm).
+type PermRequest struct {
+	Perm pairing.Perm `json:"perm"`
+}
+
+// livePerm is d's permission now (the registry's), not as its session
+// started: a device demoted meanwhile gives no more than it has.
+func (s *Server) livePerm(d *pairing.PairedDevice) pairing.Perm {
+	if cur, err := s.opts.Registry.Device(d.ID); err == nil && !cur.Revoked {
+		return cur.Perm
+	}
+	return ""
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
