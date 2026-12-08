@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"paddock/internal/agentd"
@@ -25,8 +26,10 @@ type MemberSpec struct {
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Mode  string `json:"mode,omitempty"`
-	Name  string `json:"name,omitempty"`
-	Role  string `json:"role,omitempty"`
+	// Effort is the reasoning effort, where the program offers it.
+	Effort string `json:"effort,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Role   string `json:"role,omitempty"`
 	// Device is the machine to run on: a node's name, "auto" (by load) or
 	// empty for this one; Dir is the project's checkout there (default the
 	// same path as here).
@@ -222,7 +225,10 @@ func (h *Hub) spawn(ctx context.Context, r spawnReq) (store.Session, agentd.Meta
 
 // CreateTeam starts a team for a task from a template.
 func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus, error) {
-	if strings.TrimSpace(req.Description) == "" {
+	// A single agent may start with nothing to do: it opens idle, for the
+	// person to talk to. Any other team needs the task told to its lead.
+	alone := strings.TrimSpace(req.Description) == "" && len(req.Workers) == 0 && (req.Template == "" || req.Template == TemplateSingle)
+	if strings.TrimSpace(req.Description) == "" && !alone {
 		return TeamStatus{}, errors.New("describe the task")
 	}
 	if req.Lead.Agent == "" {
@@ -271,7 +277,13 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	if req.Worktree != nil {
 		wt = *req.Worktree && (isRepo || remoteLead)
 	}
-	title := firstNonEmpty(req.Title, firstLine(req.Description, 80))
+	title := firstNonEmpty(req.Title, firstLine(req.Description, 80), filepath.Base(firstNonEmpty(repo, dir)))
+	// With no first message the session has no title yet: agentd names it
+	// from the first one, and the task is called after the project till then.
+	sessionTitle := title
+	if alone {
+		sessionTitle = ""
+	}
 	task := store.Task{Title: title, Description: req.Description}
 	if isRepo {
 		main, err := worktree.MainRoot(repo)
@@ -301,7 +313,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	}
 	lead, leadMeta, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Model: req.Lead.Model, Mode: req.Lead.Mode,
-			Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Title: title, Node: req.Lead.Device},
+			Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Title: sessionTitle, Node: req.Lead.Device},
 		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
 			TaskText: req.Description},
 	})
@@ -315,6 +327,9 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	var prompt string
 	switch req.Template {
 	case TemplateSingle:
+		if alone {
+			return h.TeamStatus(t.ID) // idle: nothing is sent to the agent
+		}
 		prompt = req.Description
 	case TemplateLead:
 		prompt = h.leadPrompt(lead, req) + "\n\n## Task\n\n" + req.Description
@@ -413,10 +428,14 @@ func workerPrompt(me, lead store.Session, task string) string {
 
 // DelegateRequest is a delegate call (from an agent or the board).
 type DelegateRequest struct {
-	Task   string `json:"task"`
-	To     string `json:"to,omitempty"`
-	Agent  string `json:"agent,omitempty"`
-	Model  string `json:"model,omitempty"`
+	Task  string `json:"task"`
+	To    string `json:"to,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	Model string `json:"model,omitempty"`
+	// Mode and Effort are the new teammate's (the team's mode when empty,
+	// and the program's own effort).
+	Mode   string `json:"mode,omitempty"`
+	Effort string `json:"effort,omitempty"`
 	Device string `json:"device,omitempty"`
 	// Dir is the project's checkout on Device (default the delegator's
 	// repository path).
@@ -448,7 +467,7 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 		}
 		return mcpbus.Text(fmt.Sprintf("Task sent to %s; they will report back to you.", h.nameOf(target))), nil
 	}
-	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Name: r.Name, Role: r.Role, Device: r.Device, Dir: r.Dir}
+	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Mode: r.Mode, Effort: r.Effort, Name: r.Name, Role: r.Role, Device: r.Device, Dir: r.Dir}
 	if spec.Agent == "" {
 		// The team's roster suggests one; else the same program as me.
 		for _, w := range h.settings(me.Team).Roster {
@@ -508,7 +527,7 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 	if dir == "" {
 		return store.Session{}, agentd.Meta{}, errors.New("the delegating session has no directory")
 	}
-	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Node: "local",
+	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Effort: spec.Effort, Node: "local",
 		Mode: firstNonEmpty(spec.Mode, set.Mode), AutoApprove: set.AutoApprove,
 		Title: name + ": " + firstLine(task, 60)}
 	set.route(&create)
@@ -562,7 +581,7 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	if dir == "" {
 		return store.Session{}, agentd.Meta{}, errors.New("give the project's directory on that device (dir)")
 	}
-	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Node: node,
+	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Effort: spec.Effort, Node: node,
 		Mode: firstNonEmpty(spec.Mode, set.Mode), AutoApprove: set.AutoApprove,
 		Title: name + ": " + firstLine(task, 60)}
 	set.route(&create) // the node is told the way, not left to its own defaults

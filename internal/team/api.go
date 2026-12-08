@@ -25,6 +25,7 @@ import (
 //	POST /v1/teams/{id}/messages           {to, text, attachments:[hash]} from the human
 //	GET  /v1/teams/{id}/events?since=N     SSE of TeamEvent
 //	POST /v1/teams/{id}/delegate           DelegateRequest (on behalf of the lead)
+//	POST /v1/sessions/{id}/delegate        DelegateRequest, under the lead of the session's team
 //	POST /v1/teams/{id}/merge              MergeRequest
 //	POST /v1/teams/{id}/stop               stop every member
 //	GET  /v1/inbox?unread=1 · POST /v1/inbox/read {ids}   the human's inbox
@@ -111,6 +112,36 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		}
 		req.byUser = true
 		res, err := h.delegate(context.WithoutCancel(r.Context()), h.ensureRow(t.Lead), req)
+		if err == nil && res.IsError {
+			err = errors.New(res.Joined())
+		}
+		replyText(w, res.Joined(), err)
+	})
+	// The same for a conversation: under the lead of its team, which a
+	// session in none becomes the lead of as it delegates.
+	mux.HandleFunc("POST /v1/sessions/{id}/delegate", func(w http.ResponseWriter, r *http.Request) {
+		var req DelegateRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		x, err := h.db.Session(r.PathValue("id"))
+		if err != nil {
+			reply(w, nil, notFound(fmt.Errorf("no session %s", r.PathValue("id"))))
+			return
+		}
+		lead := h.ensureTeam(x)
+		if lead.Team == "" {
+			reply(w, nil, errors.New("could not make a team of the conversation"))
+			return
+		}
+		if t, err := h.db.Team(lead.Team); err == nil && t.Lead != "" && t.Lead != lead.ID {
+			if lead, err = h.db.Session(t.Lead); err != nil {
+				reply(w, nil, notFound(err))
+				return
+			}
+		}
+		req.byUser = true
+		res, err := h.delegate(context.WithoutCancel(r.Context()), lead, req)
 		if err == nil && res.IsError {
 			err = errors.New(res.Joined())
 		}
