@@ -73,14 +73,15 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				a.sectionHead(c, k, "s:machines", T("Machines"), machineWarnings(w), nil)
 				if !a.nav.closed["s:machines"] {
 					a.machineRows(c, k, w, false)
-				}
-				add := ui.ButtonBase(c).Height(30).Margin(4, 10).Radius(RItem).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
-					Tooltip(T("Add a machine over SSH"))
-				add.Children(func() {
-					ui.Text(c, "＋ "+T("Add a machine over SSH")).FontSize(FSSm).TextColor(k.Text2).SingleLine()
-				})
-				if add.Clicked() {
-					a.Go("/devices?add=ssh")
+					// Folded with the machines it adds to.
+					add := ui.ButtonBase(c).Height(30).Margin(4, 10).Radius(RItem).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
+						Tooltip(T("Add a machine over SSH"))
+					add.Children(func() {
+						ui.Text(c, "＋ "+T("Add a machine over SSH")).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+					})
+					if add.Clicked() {
+						a.Go("/devices?add=ssh")
+					}
 				}
 			})
 		})

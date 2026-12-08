@@ -513,13 +513,17 @@ func (s *Session) turn(p PromptRecord) {
 	} else {
 		end["stop_reason"] = res.StopReason
 	}
-	s.publish(EventTurnEnd, end)
-	s.save()
+	// Idle before the turn's end is told: one who acts on turn_end (a
+	// restore, the next prompt) finds the session no longer running.
 	s.mu.Lock()
 	stopped := s.stopped
 	s.mu.Unlock()
 	if !stopped {
 		s.setStatus(StatusIdle, "")
+	}
+	s.publish(EventTurnEnd, end)
+	s.save()
+	if !stopped {
 		s.flushNotes()
 	}
 }

@@ -86,3 +86,25 @@ func TestSidebarMachineMenu(t *testing.T) {
 		t.Fatalf("no rename sheet: %q", tt.Texts())
 	}
 }
+
+// Folding Machines folds its Add a machine over SSH too.
+func TestMachinesFoldHidesAdd(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/settings")
+	tt := ui.NewTester(a.View, 1440, 1600)
+	tt.Frame()
+	if !tt.HasText("＋ Add a machine over SSH") {
+		t.Fatal("no add button while open")
+	}
+	if err := tt.Click("Machines"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if tt.HasText("gpu-workstation") || tt.HasText("＋ Add a machine over SSH") {
+		t.Fatalf("still shown when folded: %q", tt.Texts())
+	}
+	tt.Click("Machines") // unfold, for the next test's sidebar state
+	tt.Frame()
+}
