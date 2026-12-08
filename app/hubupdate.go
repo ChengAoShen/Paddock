@@ -12,8 +12,8 @@ import (
 
 	"paddock/app/nui"
 	"paddock/internal/nodes"
-	"paddock/internal/remote"
 	"paddock/internal/relver"
+	"paddock/internal/remote"
 )
 
 // appRelease is this app's Paddock release (0.0.6), "dev" for a
