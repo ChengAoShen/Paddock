@@ -91,6 +91,11 @@ func Main() {
 		case strings.Contains(t, "FAIL_LIMIT"):
 			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}})
 			emit(map[string]any{"type": "result", "is_error": true, "result": "You've hit your session limit"})
+		case strings.Contains(t, "use search"):
+			say := func(id string, texts []string, tc *toolCall, stop string) { message(id, texts, tc, stop) }
+			search(mcpURL, n, t, say, func(string, string) {})
+			limits()
+			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		case strings.Contains(current(t), "use tool"):
 			message(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{"toolu_fake1", "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
 			res := callTool(mcpURL, "echo", `{"text":"ping"}`)
@@ -190,6 +195,42 @@ func rpc(url string, id int, method string, params any) map[string]any {
 	var out map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return out
+}
+
+// loaded is the deferred tool "use search" loads: the agent's MCP tool,
+// which the run offers as mcp__paddock__ + its name.
+const loaded = "mcp__paddock__list_teammates"
+
+// search loads a deferred tool through the agent's ToolSearch and calls
+// it, as Claude Code does with tool search on; told of a ToolSearch that
+// loaded it already (a conversation told in full), it calls the tool. A
+// tool the run doesn't offer fails as Claude Code fails it.
+func search(url string, n int, t string, say func(id string, texts []string, tc *toolCall, stop string), result func(id, res string)) {
+	if !strings.Contains(current(t), "Tool loaded: "+loaded) {
+		say(fmt.Sprintf("msg_%d_s", n), nil, &toolCall{"toolu_fake_s", "mcp__paddock__ToolSearch", `{"query":"select:` + loaded + `"}`}, "tool_use")
+		result("toolu_fake_s", callTool(url, "ToolSearch", `{"query":"select:`+loaded+`"}`))
+	}
+	if !listed(url, loaded) {
+		say(fmt.Sprintf("msg_%d_e", n), []string{"Error: No such tool available: mcp__paddock__" + loaded}, nil, "end_turn")
+		return
+	}
+	say(fmt.Sprintf("msg_%d_c", n), nil, &toolCall{"toolu_fake2", "mcp__paddock__" + loaded, `{}`}, "tool_use")
+	res := callTool(url, loaded, `{}`)
+	result("toolu_fake2", res)
+	say(fmt.Sprintf("msg_%d_d", n), []string{"teammates said: ", res}, nil, "end_turn")
+}
+
+// listed reports whether the run's MCP server lists the tool.
+func listed(url, name string) bool {
+	list := rpc(url, 2, "tools/list", map[string]any{})
+	r, _ := list["result"].(map[string]any)
+	tools, _ := r["tools"].([]any)
+	for _, tl := range tools {
+		if m, ok := tl.(map[string]any); ok && m["name"] == name {
+			return true
+		}
+	}
+	return false
 }
 
 func callTool(url, name, args string) string {

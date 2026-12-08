@@ -104,6 +104,10 @@ type Block struct {
 	Content   *Content `json:"content,omitempty"`
 	IsError   bool     `json:"is_error,omitempty"`
 
+	// tool_reference (in a tool search's tool_result): the deferred tool
+	// it loaded
+	ToolName string `json:"tool_name,omitempty"`
+
 	// thinking / redacted_thinking
 	Thinking  string `json:"thinking,omitempty"`
 	Signature string `json:"signature,omitempty"`
@@ -128,6 +132,10 @@ type Tool struct {
 	// Server tools (web_search etc.) carry a Type and are passed through only
 	// to Anthropic upstreams.
 	Type string `json:"type,omitempty"`
+	// DeferLoading marks a tool loaded through tool search: Claude Code
+	// sends a deferred tool's definition once its ToolSearch has loaded it
+	// (a tool_reference in the result), and a placeholder before.
+	DeferLoading bool `json:"defer_loading,omitempty"`
 }
 
 // ToolChoice is auto | any | tool | none.

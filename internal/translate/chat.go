@@ -417,6 +417,12 @@ func toolResultText(b Block) string {
 			sb.WriteString(c.Text)
 		case "image":
 			sb.WriteString("[image]")
+		case "tool_reference":
+			// a tool search's result: the tool is among the request's tools
+			if sb.Len() > 0 {
+				sb.WriteString("\n")
+			}
+			sb.WriteString("Tool loaded: " + c.ToolName)
 		}
 	}
 	if b.IsError && sb.Len() > 0 {

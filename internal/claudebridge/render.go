@@ -171,6 +171,8 @@ func renderBlocks(out []map[string]any, text *strings.Builder, blocks []translat
 						text.WriteString(c.Text)
 					case "image":
 						out = imageBlock(out, text, c.Source)
+					case "tool_reference":
+						text.WriteString(loadedText(c.ToolName) + "\n")
 					}
 				}
 			}
@@ -221,10 +223,20 @@ func resultOf(b translate.Block) toolResult {
 				if im := mcpImage(c.Source); im != nil {
 					res.content = append(res.content, im)
 				}
+			case "tool_reference":
+				res.content = append(res.content, map[string]any{"type": "text", "text": loadedText(c.ToolName)})
 			}
 		}
 	}
 	return res
+}
+
+// loadedText tells a run of a tool the agent's tool search loaded (a
+// tool_reference), under the name the run calls it by: an MCP tool of the
+// agent's, mcp__paddock__list_teammates, is the run's
+// mcp__paddock__mcp__paddock__list_teammates.
+func loadedText(name string) string {
+	return fmt.Sprintf("Tool loaded: %s (call it as %s%s)", name, mcpPrefix, bridgeName(name))
 }
 
 func mcpImage(src *translate.ImageSource) map[string]any {

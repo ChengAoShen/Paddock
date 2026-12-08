@@ -245,3 +245,72 @@ func TestWarm(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Claude Code with tool search sends its MCP tools deferred: a
+// placeholder at first, and a tool's definition once its ToolSearch has
+// loaded it, in the request with that result (a tool_reference). The run
+// that waited on the ToolSearch can't call the tool, so a new one is told
+// the conversation with every tool, and calls it.
+func TestDeferredToolLoadedByToolSearch(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		search := translate.Tool{Name: "ToolSearch", Description: "Fetches full schema definitions for deferred tools",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`)}
+		placeholder := translate.Tool{Name: deferredPlaceholder, Description: "never call this tool", DeferLoading: true,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)}
+		teammates := translate.Tool{Name: "mcp__paddock__list_teammates", Description: "List the agents on your team", DeferLoading: true,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)}
+		req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{search, placeholder},
+			Messages: []translate.Message{{Role: "user", Content: text("please use search")}}}
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, `"name":"ToolSearch"`) || !strings.Contains(body, `"stop_reason":"tool_use"`) {
+			t.Fatalf("first reply %s", body)
+		}
+		b.mu.Lock()
+		for r := range b.runs {
+			for _, tl := range r.tools {
+				if tl["name"] == deferredPlaceholder {
+					t.Errorf("the placeholder is offered")
+				}
+			}
+		}
+		b.mu.Unlock()
+		ref := translate.Content{{Type: "tool_reference", ToolName: teammates.Name}}
+		req.Tools = []translate.Tool{search, teammates, placeholder}
+		req.Messages = append(req.Messages,
+			translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "toolu_fake_s", Name: "ToolSearch",
+				Input: json.RawMessage(`{"query":"select:mcp__paddock__list_teammates"}`)}}},
+			translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "toolu_fake_s", Content: &ref}, {Type: "text", Text: "Tool loaded."}}})
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if strings.Contains(body, "No such tool") || !strings.Contains(body, `"name":"mcp__paddock__list_teammates"`) || !strings.Contains(body, `"stop_reason":"tool_use"`) {
+			t.Fatalf("after the tool search %s", body)
+		}
+		team := text("alice, bob")
+		req.Messages = append(req.Messages,
+			translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "toolu_fake2", Name: "mcp__paddock__list_teammates", Input: json.RawMessage(`{}`)}}},
+			translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "toolu_fake2", Content: &team}}})
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "teammates said: ") || !strings.Contains(body, "alice, bob") {
+			t.Fatalf("the tool's result %s", body)
+		}
+	})
+}
+
+// The same tools in another order, or with the placeholder, are the same
+// run's; a tool search's result names the loaded tool as the run calls it.
+func TestToolsKeyAndToolReference(t *testing.T) {
+	a := translate.Tool{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	c := translate.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	p := translate.Tool{Name: deferredPlaceholder, DeferLoading: true}
+	if toolsKey([]translate.Tool{a, c}) != toolsKey([]translate.Tool{c, p, a}) {
+		t.Fatal("order or the placeholder changed the key")
+	}
+	if toolsKey([]translate.Tool{a}) == toolsKey([]translate.Tool{a, c}) {
+		t.Fatal("a new tool kept the key")
+	}
+	ref := translate.Content{{Type: "tool_reference", ToolName: "mcp__paddock__delegate"}}
+	res := resultOf(translate.Block{Type: "tool_result", Content: &ref})
+	if len(res.content) != 1 || !strings.Contains(res.content[0]["text"].(string), "mcp__paddock__mcp__paddock__delegate") {
+		t.Fatalf("%v", res.content)
+	}
+}

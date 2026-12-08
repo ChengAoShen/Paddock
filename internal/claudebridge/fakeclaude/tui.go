@@ -202,6 +202,11 @@ func (f *tuiFake) answer(t string) {
 			"apiErrorParams": map[string]any{"rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}},
 			"message": map[string]any{"id": "x", "model": "<synthetic>", "role": "assistant",
 				"content": []any{map[string]any{"type": "text", "text": "You've hit your session limit"}}}})
+	case strings.Contains(t, "use search"):
+		search(f.mcpURL, n, t, f.stream, func(id, res string) {
+			f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+				"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": res}}}})
+		})
 	case strings.Contains(current(t), "use tool"):
 		f.stream(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{"toolu_fake1", "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
 		res := callTool(f.mcpURL, "echo", `{"text":"ping"}`)

@@ -16,6 +16,12 @@
 //     the tool and sends its result in its next request, which is matched
 //     to the waiting run by tool_use id and answered there, so the run goes
 //     on with the prompt cache it has.
+//   - A run offers the tools of the request it started with, deferred ones
+//     included (it has no tool search). Claude Code's tool search sends an
+//     MCP tool's definition only once its ToolSearch has loaded it: the
+//     request bringing a tool a run lacks goes to a new run, told the
+//     conversation so far, the ToolSearch result naming the tool as the
+//     run calls it.
 //   - After a reply that calls no tool the run is kept idle for a while, and
 //     a next turn whose last reply is the one it gave goes on in it.
 //   - With no run to go on in (a restart, a run let go), a new one is told
@@ -51,6 +57,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -271,6 +278,7 @@ type run struct {
 	tmp       string
 	tools     []map[string]any  // for tools/list
 	names     map[string]string // bridged name -> the agent's
+	defs      map[string]string // bridged name -> its definition's hash
 
 	proc   process
 	tui    bool          // the interactive mode, not -p
@@ -355,10 +363,12 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 				}
 			}
 		}
-		if ok && r.dir != t.ConfigDir {
+		if ok && (r.dir != t.ConfigDir || !r.offers(t.Req.Tools)) {
 			// the conversation moved to another account (this one used up
-			// or failing): the new account's run is told it all, and this
-			// run's wait is over
+			// or failing), or the agent has tools now that this run can't
+			// call (Claude Code sends a deferred tool once its ToolSearch
+			// has loaded it, in the request with that result): a new run
+			// is told it all, with every tool, and this run's wait is over
 			moved = append(moved, r)
 			ok = false
 		}
@@ -486,9 +496,50 @@ func hashOf(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// toolsKey is the hash of the agent's tools a run offers, in any order.
 func toolsKey(tools []translate.Tool) string {
-	b, _ := json.Marshal(tools)
+	var keys []string
+	for _, tl := range agentTools(tools) {
+		keys = append(keys, bridgeName(tl.Name)+"="+toolHash(tl))
+	}
+	slices.Sort(keys)
+	return hashOf(strings.Join(keys, "\n"))
+}
+
+func toolHash(tl translate.Tool) string {
+	b, _ := json.Marshal(translate.Tool{Name: tl.Name, Description: tl.Description, InputSchema: tl.InputSchema})
 	return hashOf(string(b))
+}
+
+// deferredPlaceholder is the tool Claude Code sends, deferred, to keep its
+// tool search on before any tool is loaded: "never call this tool".
+const deferredPlaceholder = "DeferredToolPlaceholder"
+
+// agentTools are the tools a run offers: the agent's own (server tools,
+// web search, are Anthropic's), deferred ones included, since a run has no
+// tool search and takes every tool it is given.
+func agentTools(tools []translate.Tool) []translate.Tool {
+	var out []translate.Tool
+	for _, tl := range tools {
+		if tl.Type != "" && tl.Type != "custom" {
+			continue
+		}
+		if tl.DeferLoading && tl.Name == deferredPlaceholder {
+			continue
+		}
+		out = append(out, tl)
+	}
+	return out
+}
+
+// offers reports whether the run offers each of these tools as they are.
+func (r *run) offers(tools []translate.Tool) bool {
+	for _, tl := range agentTools(tools) {
+		if r.defs[bridgeName(tl.Name)] != toolHash(tl) {
+			return false
+		}
+	}
+	return true
 }
 
 // cleanEnv is the environment a run gets: the gateway's, without what
@@ -587,15 +638,13 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	}
 	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), fast: t.Fast, token: randomToken(), tmp: tmp,
 		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools),
-		names: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
+		names: map[string]string{}, defs: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
 		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, started: time.Now(),
 		onLimits: t.OnLimits, onNotice: t.OnNotice}
-	for _, tl := range t.Req.Tools {
-		if tl.Type != "" && tl.Type != "custom" {
-			continue // server tools (web search) are Anthropic's, not the agent's
-		}
+	for _, tl := range agentTools(t.Req.Tools) {
 		bn := bridgeName(tl.Name)
 		r.names[bn] = tl.Name
+		r.defs[bn] = toolHash(tl)
 		r.tools = append(r.tools, map[string]any{"name": bn, "description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)})
 	}
 	sysPath := filepath.Join(tmp, "system.md")
