@@ -72,7 +72,7 @@ func TestStartTeam(t *testing.T) {
 	if !tt.HasText("Write a prompt to start.") {
 		t.Errorf("a team with no prompt does not ask for one: %q", tt.Texts())
 	}
-	typeInto(t, tt, "What should the agents do? Paste screenshots or mockups — every agent sees them.", "Add passkey sign-in")
+	typeInto(t, tt, "What should the agents do? Screenshots welcome", "Add passkey sign-in")
 	frames(tt, 2)
 	if tt.HasText("Write a prompt to start.") {
 		t.Fatalf("still asks for a prompt: %q", tt.Texts())
@@ -105,7 +105,7 @@ func TestStartSchedule(t *testing.T) {
 		}
 	}
 	typeInto(t, tt, "Title (optional)", "Nightly dependency check")
-	typeInto(t, tt, "What should the agents do? Paste screenshots or mockups — every agent sees them.", "Update the dependencies")
+	typeInto(t, tt, "What should the agents do? Screenshots welcome", "Update the dependencies")
 	if err := tt.Click("Create"); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestFolderPicker(t *testing.T) {
 	if tt.HasText("Folders on Studio Mac") {
 		t.Fatal("the picker stays open")
 	}
-	typeInto(t, tt, "What should the agent do? (optional: you can also just start talking)", "Look around")
+	typeInto(t, tt, "What should the agent do? You can leave it empty", "Look around")
 	if err := tt.Click("Start"); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func TestStartSingleWithoutPrompt(t *testing.T) {
 	t.Cleanup(a.Close)
 	tt := ui.NewTester(a.View, 1440, 2400)
 	frames(tt, 3)
-	if !tt.HasText("What should the agent do? (optional: you can also just start talking)") || tt.HasText("Write a prompt to start.") {
+	if !tt.HasText("What should the agent do? You can leave it empty") || tt.HasText("Write a prompt to start.") {
 		t.Fatalf("the prompt is not optional: %q", tt.Texts())
 	}
 	if err := tt.Click("Start"); err != nil {

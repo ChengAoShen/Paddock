@@ -327,7 +327,7 @@ func teamPreview(c *ui.Context, w *client.Workspace, shape string, members []cli
 	}
 	box := ui.Box(c).Size(W, H+14).Shrink(0)
 	if ghost {
-		box.Tooltip(nui.T("Sub-agents it starts hang under it"))
+		box.Tooltip(nui.T("Its sub-agents show under it"))
 	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		m := mini{p, k, r.X, r.Y}

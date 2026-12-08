@@ -68,7 +68,7 @@ func browseButton(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	if _, ok := folderLister(p, w); !ok {
 		return
 	}
-	if nui.Btn(c, nui.T("Browse…"), "folder", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Choose a folder on the computer the agents run on")).Clicked() {
+	if nui.Btn(c, nui.T("Browse…"), "folder", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Choose a folder on the machine the agents run on")).Clicked() {
 		dev, name := pickMachine(w, f)
 		f.pick = &folderPicker{open: true, device: dev, machine: name}
 		listDirs(p, w, f, strings.TrimSpace(f.newPath))

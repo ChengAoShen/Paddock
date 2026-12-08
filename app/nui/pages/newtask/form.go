@@ -58,15 +58,15 @@ type workflow struct {
 }
 
 var builtins = []workflow{
-	{ID: kSolo, Kind: kSolo, Name: "Single agent", Desc: "One agent; the sub-agents it starts hang under it."},
-	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "Starts with the lead alone; it starts the workers below, of any vendor, itself when it hands out work."},
-	{ID: kVariants, Kind: kVariants, Name: "Best of versions", Desc: "Several agents or models each make a version; the lead compares and picks or merges."},
-	{ID: kLoop, Kind: kLoop, Name: "Loop until done", Desc: "The same goal round after round until the stop condition holds."},
-	{ID: kReview, Kind: kReview, Name: "Implement + review loop", Desc: "One agent writes, another reviews; it goes back and forth until it passes."},
-	{ID: kPipeline, Kind: kPipeline, Name: "Pipeline", Desc: "Stages in order, each with its own agents, handing over automatically."},
-	{ID: kSchedule, Kind: kSchedule, Name: "Scheduled", Desc: "Starts a workflow on a schedule; every run grows a new tree."},
-	{ID: kTrigger, Kind: kTrigger, Name: "Event trigger", Desc: "Starts a workflow on a push, a PR, a CI failure, a file change or a webhook."},
-	{ID: kWatch, Kind: kWatch, Name: "Watch", Desc: "A long-lived agent watches a PR, CI run or deploy and acts on each change."},
+	{ID: kSolo, Kind: kSolo, Name: "Single agent", Desc: "One agent and its sub-agents"},
+	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "A lead hands out work to workers of any vendor"},
+	{ID: kVariants, Kind: kVariants, Name: "Best of versions", Desc: "Several make a version, the lead picks the best"},
+	{ID: kLoop, Kind: kLoop, Name: "Loop until done", Desc: "Repeats the goal until the stop condition holds"},
+	{ID: kReview, Kind: kReview, Name: "Implement + review loop", Desc: "One writes, another reviews, until it passes"},
+	{ID: kPipeline, Kind: kPipeline, Name: "Pipeline", Desc: "Stages in order, handing over by themselves"},
+	{ID: kSchedule, Kind: kSchedule, Name: "Scheduled", Desc: "Starts on a schedule"},
+	{ID: kTrigger, Kind: kTrigger, Name: "Event trigger", Desc: "Starts when something happens, like a push or a PR"},
+	{ID: kWatch, Kind: kWatch, Name: "Watch", Desc: "An agent watches a PR, CI or deploy and acts on changes"},
 }
 
 func allWorkflows() []workflow {

@@ -28,7 +28,7 @@ func init() {
 		// New task › the folder picker.
 		"the Hub": "Hub",
 		"Browse…": "浏览…",
-		"Choose a folder on the computer the agents run on": "在运行 Agent 的电脑上选择文件夹",
+		"Choose a folder on the machine the agents run on": "在运行 Agent 的机器上选文件夹",
 		"Folders on {0}":   "{0} 上的文件夹",
 		"Up":               "上一级",
 		"No folders here.": "这里没有文件夹。",

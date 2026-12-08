@@ -346,14 +346,14 @@ func saveAs(c *ui.Context, f *form, disabled bool) {
 func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind string) {
 	k := nui.Tok(c)
 	nui.TextBox(c, &f.title, nui.T("Title (optional)"))
-	ph := nui.T("What should the agents do? Paste screenshots or mockups — every agent sees them.")
+	ph := nui.T("What should the agents do? Screenshots welcome")
 	switch {
 	case kind == kSolo:
-		ph = nui.T("What should the agent do? (optional: you can also just start talking)")
+		ph = nui.T("What should the agent do? You can leave it empty")
 	case kind == kWatch:
-		ph = nui.T("e.g. Answer review comments and fix CI until it is merged.")
+		ph = nui.T("e.g. Fix CI and answer reviews until it is merged")
 	case kind == kLoop && f.until == "judge":
-		ph = nui.T("What counts as done? The judge checks this every round.")
+		ph = nui.T("What counts as done? Checked every round")
 	}
 	svc := c.Services()
 	area := nui.TextAreaBox(c, &f.prompt, ph).Lines(6, 16).FontSize(nui.FS)
@@ -423,7 +423,7 @@ func addFiles(f *form, paths []string) {
 	for _, path := range paths {
 		mt := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
 		if !strings.HasPrefix(mt, "image/") {
-			f.note = nui.T("Only pictures go with a new task; attach other files in the conversation.")
+			f.note = nui.T("Only images can be attached here. Add other files in the conversation.")
 			continue
 		}
 		b, err := os.ReadFile(path)
@@ -475,12 +475,12 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	})
 	card(c, "start").Children(func() {
 		nui.SectLabel(c, nui.T("Permissions"))
-		tip := nui.T("Edits inside the worktree are fine; commands, network and anything outside ask you.")
+		tip := nui.T("Edits go ahead, commands ask")
 		switch f.perm {
 		case "ask":
-			tip = nui.T("Agents ask before every edit and command.")
+			tip = nui.T("Agents ask before each edit and command")
 		case "full-auto":
-			tip = nui.T("Agents run unattended inside their worktree. Network and destructive commands still ask.")
+			tip = nui.T("Agents run on their own. Network and destructive commands still ask.")
 		}
 		ui.Row(c).Tooltip(tip).Children(func() {
 			nui.Seg(c, &f.perm, nui.Opts("ask", nui.T("Ask"), "auto-edit", nui.T("Auto-edit"), "full-auto", nui.T("Full auto")))
