@@ -112,10 +112,11 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 	}
 	sample(c, p, w.Source)
-	nui.GroupHead(c, nui.T("Settings"))
+	// One row: its own name is its head (a "Settings" head over a
+	// "Settings" row said it twice).
 	nui.CardList(c, func() {
 		row("gearshape", nui.T("Settings"), nil, "/settings")
-	})
+	}).MarginTop(8) // apart from the sample, as the cards above are
 }
 
 // sample offers the sample workspace while the phone has no Hub (the
