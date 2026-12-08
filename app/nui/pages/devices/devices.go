@@ -229,9 +229,12 @@ func devicesArea(p *nui.Page, w *client.Workspace) string {
 func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, manage bool, dp nui.DevicePairing) {
 	var phones, others []client.Device
 	for _, d := range paired {
-		if d.Kind == "phone" {
+		switch {
+		case d.Kind == "phone":
 			phones = append(phones, d)
-		} else {
+		case nodeNamed(p.Workspace(), d.Name) != nil:
+			// It runs agents too: it is under Machines, once.
+		default:
 			others = append(others, d)
 		}
 	}
@@ -257,6 +260,40 @@ func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, m
 			p.App.HidePairButton(c)
 		})
 	})
+}
+
+// nodeNamed is the machine of the Hub (not a paired device) named name,
+// if any: a computer that both runs agents and follows along is one.
+func nodeNamed(w *client.Workspace, name string) *client.Device {
+	if w == nil {
+		return nil
+	}
+	for i, d := range w.Devices {
+		if d.Perm == "" && d.Kind != "phone" && sameName(d, name) {
+			return &w.Devices[i]
+		}
+	}
+	return nil
+}
+
+// sameName: machine d (by its node name or the name shown) is name.
+func sameName(d client.Device, name string) bool {
+	n := nui.MachineName(name)
+	return strings.EqualFold(nui.MachineName(strings.TrimPrefix(d.ID, "node:")), n) || strings.EqualFold(nui.MachineName(d.Name), n)
+}
+
+// clientPerm is the permission a machine of the Hub has as a paired
+// client too, "" for none.
+func clientPerm(w *client.Workspace, node client.Device) string {
+	if w == nil || node.Kind == "hub" {
+		return ""
+	}
+	for _, d := range w.Devices {
+		if d.Perm != "" && !d.Revoked && d.Kind != "phone" && sameName(node, d.Name) {
+			return d.Perm
+		}
+	}
+	return ""
 }
 
 // can is lib.ts's can: what this device may do on the Hub.
@@ -333,6 +370,9 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
 					ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 					nui.MachineTags(c, w, d)
+					if cp := clientPerm(w, d); cp != "" {
+						nui.Chip(c, "", tr(permName, cp)).Tooltip(nui.T("It also follows the Hub as a paired client"))
+					}
 					if d.Outdated {
 						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Older than the Hub. Reconnect to update it."))
 					}
@@ -342,10 +382,10 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 					line = tr(kindName, d.Kind)
 				}
 				if d.OS != "" {
-					line = strings.TrimPrefix(line+" · "+d.OS, " · ")
+					line = strings.TrimPrefix(line+" · "+nui.PlatformName(strings.Split(d.OS, "/")[0]), " · ")
 				}
 				if d.Address != "" {
-					line = strings.TrimPrefix(line+" · "+d.Address, " · ")
+					line = strings.TrimPrefix(line+" · "+nui.MachineName(d.Address), " · ")
 				}
 				nui.Faint(c, line).SingleLine()
 			})
@@ -461,9 +501,14 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 // pairedRow is a paired phone or computer.
 func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bool, dp nui.DevicePairing) {
 	k := nui.Tok(c)
+	w := p.Workspace()
+	this := nui.IsThisDevice(w, d)
 	row := ui.Row(c).MinHeight(48).Padding(0, 12).Gap(10)
 	if d.Revoked {
 		row.Opacity(.55)
+	}
+	if d.PairedFrom != "" {
+		row.Tooltip(nui.T("Paired from {0}", d.PairedFrom))
 	}
 	row.Children(func() {
 		icon := "cpu"
@@ -472,62 +517,57 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 		}
 		nui.Icon(c, icon, 16).TextColor(k.Text2)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			// Its name and tags; then, quiet, its system and whether it is
+			// online.
 			ui.Row(c).Gap(8).Children(func() {
 				ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
-				if d.This {
+				if this {
 					nui.ThisMachineTag(c)
 				}
-				switch {
-				case d.Revoked:
-					nui.Chip(c, "", nui.T("Revoked"))
-				case d.Online:
-					nui.Status(c, client.StatusRunning, nui.T("Online"))
-				default:
-					nui.Status(c, client.StatusDone, nui.T("Offline"))
-				}
 			})
-			line := d.OS
-			if d.Route != "" {
-				line += " · " + nui.T("last via {0}", tr(routeName, d.Route))
-			}
-			if !d.LastSeen.IsZero() {
-				line += " · " + nui.T("seen {0}", nui.AgoText(d.LastSeen))
-			}
-			if d.PairedFrom != "" {
-				line += " · " + nui.T("Paired from {0}", d.PairedFrom)
-			}
-			nui.Faint(c, strings.TrimPrefix(line, " · ")).SingleLine()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				col := k.Text3
+				if nui.DeviceOnline(w, d) && !d.Revoked {
+					col = k.Green
+				}
+				nui.Dot(c, col, 6)
+				nui.Faint(c, nui.DeviceLine(w, d)).SingleLine()
+			})
 		})
-		// This computer's own record, on the Hub it joined: it cannot change
-		// or revoke itself there (it forgets the Hub instead).
-		if manage && !d.Revoked && !d.This {
-			perm := d.Perm
-			var opts []nui.Option
-			for _, v := range []string{"view", "approve", "full"} {
-				opts = append(opts, nui.Option{Value: v, Label: tr(permName, v)})
+		// This machine's own record, on the Hub it joined: it cannot
+		// change or revoke itself there (it forgets the Hub instead).
+		if !manage || d.Revoked || this {
+			ui.Text(c, tr(permName, d.Perm)).FontSize(nui.FSSm).TextColor(k.Text2).Shrink(0)
+			return
+		}
+		perm := d.Perm
+		var opts []nui.Option
+		for _, v := range []string{"view", "approve", "full"} {
+			opts = append(opts, nui.Option{Value: v, Label: tr(permName, v)})
+		}
+		if nui.Dropdown(c, &perm, opts, nui.DropdownOpts{Small: true}).Changed() {
+			id := d.ID
+			set := func() {
+				go func() {
+					err := dp.SetDevicePerm(id, perm)
+					p.App.Update(func() {
+						if err != nil {
+							p.App.Toast(nui.ErrText(err))
+						}
+						p.App.Refresh()
+					})
+				}()
 			}
-			if nui.Dropdown(c, &perm, opts, nui.DropdownOpts{Small: true}).Changed() {
-				id := d.ID
-				set := func() {
-					go func() {
-						err := dp.SetDevicePerm(id, perm)
-						p.App.Update(func() {
-							if err != nil {
-								p.App.Toast(nui.ErrText(err))
-							}
-							p.App.Refresh()
-						})
-					}()
-				}
-				if d.Perm == "full" {
-					// Not silently: it may be the device that manages the
-					// others from afar.
-					st.confirm(nui.T("Lower permission"), nui.T("Lower {0} to {1}? It can no longer start teams or manage devices.", d.Name, tr(permName, perm)), nui.T("Lower"), set)
-				} else {
-					set()
-				}
+			if d.Perm == "full" {
+				// Not silently: it may be the device that manages the
+				// others from afar.
+				st.confirm(nui.T("Lower permission"), nui.T("Lower {0} to {1}? It can no longer start teams or manage devices.", d.Name, tr(permName, perm)), nui.T("Lower"), set)
+			} else {
+				set()
 			}
-			if nui.Btn(c, nui.T("Revoke"), "", nui.BtnDanger, nui.BtnSm).Clicked() {
+		}
+		nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
+			if m.Item(nui.T("Revoke…")).Chosen() {
 				id := d.ID
 				st.confirm(nui.T("Revoke"), nui.T("Revoke {0}? It is disconnected at once and cannot reconnect.", d.Name), nui.T("Revoke"), func() {
 					go func() {
@@ -541,9 +581,7 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 					}()
 				})
 			}
-		} else {
-			nui.Chip(c, "", tr(permName, d.Perm))
-		}
+		}, nui.MenuLook(c))
 	})
 }
 

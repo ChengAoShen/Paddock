@@ -49,6 +49,79 @@ func IsThisDevice(w *client.Workspace, d client.Device) bool {
 	return d.This && (w == nil || w.Source != "hub" || d.Kind != "hub")
 }
 
+// DeviceOnline is whether a machine or paired device is online, the one
+// answer for every list: this machine, the source being a Hub, is online
+// whenever its link to the Hub is up (the requests come from it); any
+// other, as the Hub says.
+func DeviceOnline(w *client.Workspace, d client.Device) bool {
+	if w != nil && w.Source == "hub" && IsThisDevice(w, d) {
+		return w.Hub.Online && w.Hub.Link != "offline"
+	}
+	return d.Online
+}
+
+// PlatformName is a device's system as people say it: Mac, iPhone,
+// Android, Windows, Linux; "" for none.
+func PlatformName(os string) string {
+	l := strings.ToLower(os)
+	switch {
+	case strings.HasPrefix(l, "macos"), strings.HasPrefix(l, "darwin"), strings.HasPrefix(l, "mac"):
+		return "Mac"
+	case strings.HasPrefix(l, "ipados"):
+		return "iPad"
+	case strings.HasPrefix(l, "ios"), strings.HasPrefix(l, "iphone"):
+		return "iPhone"
+	case strings.HasPrefix(l, "android"):
+		return "Android"
+	case strings.HasPrefix(l, "windows"):
+		return "Windows"
+	case strings.HasPrefix(l, "linux"), strings.HasPrefix(l, "ubuntu"), strings.HasPrefix(l, "debian"), strings.HasPrefix(l, "fedora"):
+		return "Linux"
+	}
+	return os
+}
+
+// RouteName is how a device reaches the Hub, as people know it.
+func RouteName(route string) string {
+	switch route {
+	case "lan":
+		return T("local network")
+	case "private", "tailscale":
+		return "Tailscale"
+	case "relay":
+		return T("relay")
+	case "local":
+		return T("this machine")
+	case "direct":
+		return T("direct")
+	}
+	return route
+}
+
+// DeviceLine is a device's quiet second line, three facts at most: its
+// system, online and how, or offline and when it was last seen.
+func DeviceLine(w *client.Workspace, d client.Device) string {
+	var parts []string
+	if os := PlatformName(d.OS); os != "" {
+		parts = append(parts, os)
+	}
+	switch {
+	case d.Revoked:
+		parts = append(parts, T("Revoked"))
+	case DeviceOnline(w, d):
+		on := T("Online")
+		if d.Route != "" {
+			on += " · " + RouteName(d.Route)
+		}
+		parts = append(parts, on)
+	case !d.LastSeen.IsZero():
+		parts = append(parts, T("Offline · seen {0}", AgoText(d.LastSeen)))
+	default:
+		parts = append(parts, T("Offline"))
+	}
+	return strings.Join(parts, " · ")
+}
+
 // MachineTags are the grey tags after a machine's name: "Hub" for the
 // Hub, "This machine" for the one the app runs on; both for a Hub that
 // is this machine.

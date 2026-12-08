@@ -25,6 +25,13 @@ func init() {
 		"The phone must be on {0}'s network": "手机必须和 {0} 在同一网络",
 		"Turn on the relay":                  "打开中继",
 		"The phone must be on {0}'s network · Turn on the relay on {0} to pair from anywhere": "手机必须和 {0} 在同一网络 · 在 {0} 上打开中继即可随处配对",
+		// A device's quiet line.
+		"local network":      "局域网",
+		"relay":              "中继",
+		"this machine":       "本机",
+		"Offline · seen {0}": "离线 · {0}在线",
+		"Revoke…":            "撤销…",
+		"It also follows the Hub as a paired client": "它也作为已配对的客户端连着 Hub",
 	} {
 		zhNative[en] = zh
 	}

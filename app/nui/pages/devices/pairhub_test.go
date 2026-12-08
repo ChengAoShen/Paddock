@@ -96,7 +96,7 @@ func waitFor(t *testing.T, tt *ui.Tester, s string) {
 // this computer's own record, which it cannot change from here.
 func TestPairThroughJoinedHub(t *testing.T) {
 	b, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false)}})
-	for _, s := range []string{"Scan to pair with Studio Mac", "iPhone", "MacBook Air", "Paired from MacBook Air", "This machine"} {
+	for _, s := range []string{"Scan to pair with Studio Mac", "iPhone", "MacBook Air", "This machine", "Mac · Online · local network"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -114,8 +114,12 @@ func TestPairThroughJoinedHub(t *testing.T) {
 	}
 	// One Revoke button: the iPhone's; this computer (the MacBook Air)
 	// has none.
-	if err := tt.Click("Revoke"); err != nil {
+	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Revoke…"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -142,7 +146,7 @@ func TestPairThroughJoinedHubNeedsFull(t *testing.T) {
 	if !tt.HasText("Pairing a phone needs full permission on the Hub, Studio Mac") {
 		t.Errorf("no line saying why: %q", tt.Texts())
 	}
-	if tt.HasText("Revoke") {
+	if tt.HasText("Revoke…") {
 		t.Errorf("revoke without full permission: %q", tt.Texts())
 	}
 }
@@ -214,4 +218,27 @@ func (n noPhones) Workspace(ctx context.Context) (*client.Workspace, error) {
 		w = &cp
 	}
 	return w, err
+}
+
+// alsoNode is the sample with a paired computer that runs agents too.
+type alsoNode struct{ *client.Mock }
+
+func (a alsoNode) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := a.Mock.Workspace(ctx)
+	if w != nil {
+		cp := *w
+		cp.Devices = append(append([]client.Device(nil), w.Devices...),
+			client.Device{ID: "bs", Name: "build-server.local", Kind: "desktop", Perm: "approve", OS: "linux"})
+		w = &cp
+	}
+	return w, err
+}
+
+// A computer that runs agents and follows along is listed once, under
+// Machines, with its permission as a client there.
+func TestComputerListedOnce(t *testing.T) {
+	_, tt := pairApp(t, alsoNode{client.NewMock(false)})
+	if tt.HasText("build-server.local") || tt.HasText("Linux · Offline") {
+		t.Fatalf("listed under Phones too: %q", tt.Texts())
+	}
 }
