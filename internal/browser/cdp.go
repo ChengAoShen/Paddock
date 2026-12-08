@@ -95,5 +95,15 @@ func (b *Browser) Quit(ctx context.Context) error {
 		return err
 	}
 	defer conn.CloseNow()
-	return conn.Write(ctx, websocket.MessageText, []byte(`{"id":1,"method":"Browser.close"}`))
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"id":1,"method":"Browser.close"}`)); err != nil {
+		return err
+	}
+	for b.Running(ctx) != nil { // until it has gone
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return nil
 }

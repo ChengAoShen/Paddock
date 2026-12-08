@@ -1,0 +1,145 @@
+package browser_test
+
+import (
+	"context"
+	"image/png"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+	_ "paddock/app/nui/pages/all"
+	page "paddock/app/nui/pages/browser"
+	"paddock/internal/browser"
+)
+
+func freePort(t *testing.T) int {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// local points the page at a browser under a temporary home on a free
+// port (never the person's).
+func local(t *testing.T, find func() (browser.Install, error), args ...string) *browser.Browser {
+	home, err := os.MkdirTemp("", "paddock-browser-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The browser may write its profile a moment after it quits.
+	t.Cleanup(func() {
+		for i := 0; i < 20 && os.RemoveAll(home) != nil; i++ {
+			time.Sleep(250 * time.Millisecond)
+		}
+	})
+	b := browser.New(home)
+	b.Settings.Port = freePort(t)
+	b.Find, b.Args = find, args
+	old := page.Local
+	page.Local = func() *browser.Browser {
+		c := browser.New(b.Home)
+		c.Settings.Port, c.Find, c.Args = b.Settings.Port, b.Find, b.Args
+		return c
+	}
+	t.Cleanup(func() { page.Local = old })
+	return b
+}
+
+func newTester(t *testing.T, lang string, dark bool) (*nui.App, *ui.Tester) {
+	client.Language, client.EnglishRoles = "en", true
+	nui.SetLang(lang)
+	t.Cleanup(func() { nui.SetLang("en") })
+	sb := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { sb.Close() })
+	a := nui.New(sb, nui.Options{Start: "/browser", Sync: true})
+	t.Cleanup(a.Close)
+	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
+	tt := ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{Dark: dark})
+	tt.SetScale(2)
+	return a, tt
+}
+
+func shot(t *testing.T, tt *ui.Tester, name string) {
+	dir := os.Getenv("NUI_SHOTS")
+	if dir == "" {
+		return
+	}
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	_ = png.Encode(f, tt.Image())
+}
+
+func TestNoBrowserInstalled(t *testing.T) {
+	local(t, func() (browser.Install, error) { return browser.Install{}, browser.ErrNotInstalled })
+	_, tt := newTester(t, "en", false)
+	for range 3 {
+		tt.Frame()
+	}
+	for _, s := range []string{"Browser", "No browser found", "Let agents use this browser", "Profile"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if tt.HasText("Open browser") {
+		t.Error("Open browser without a browser")
+	}
+	shot(t, tt, "browser-missing")
+}
+
+// The page with a real browser: headless, a temporary profile, a page of
+// its own. It skips when no browser is installed.
+func TestTabs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("short")
+	}
+	if _, err := browser.Find(); err != nil {
+		t.Skip(err)
+	}
+	b := local(t, browser.Find, "--headless=new", "--window-size=1200,800")
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Quit(context.Background()) })
+	html := "data:text/html," + url.PathEscape(`<title>Paddock test page</title><body style="background:#3b7;font:40px sans-serif">Hello from a test</body>`)
+	req, _ := http.NewRequest("PUT", b.Endpoint()+"/json/new?"+html, nil)
+	if res, err := http.DefaultClient.Do(req); err != nil {
+		t.Fatal(err)
+	} else {
+		res.Body.Close()
+	}
+	time.Sleep(500 * time.Millisecond)
+	for _, v := range []struct {
+		lang string
+		dark bool
+	}{{"en", false}, {"zh", true}} {
+		_, tt := newTester(t, v.lang, v.dark)
+		for range 3 {
+			tt.Frame()
+		}
+		if v.lang == "en" {
+			for _, s := range []string{"Running", "Bring to front", "Paddock test page"} {
+				if !tt.HasText(s) {
+					t.Errorf("no %q in %q", s, tt.Texts())
+				}
+			}
+			if err := tt.Click("Paddock test page"); err != nil {
+				t.Error(err)
+			}
+		}
+		shot(t, tt, "browser-tabs-"+v.lang)
+	}
+}

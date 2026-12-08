@@ -184,9 +184,7 @@ func TestRealBrowser(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = b.Quit(context.Background())
-		for i := 0; i < 50 && b.Running(context.Background()) != nil; i++ {
-			time.Sleep(100 * time.Millisecond)
-		}
+		time.Sleep(500 * time.Millisecond) // its last writes to the profile
 	})
 	if err := b.Ensure(ctx); err != nil { // reused
 		t.Fatal(err)
