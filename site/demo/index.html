@@ -19,12 +19,22 @@
       #mygo { position: fixed; inset: 0; }
       .error { position: fixed; inset: 0; margin: 0; padding: 24px; color: #8e8e93; font: 13px system-ui, sans-serif; }
     </style>
+    <script>
+      // In the website's frame, a scroll the app took keeps the wheel until
+      // the gesture ends: at the end of a list the page around does not
+      // start to move under the same swipe, only with the next one.
+      let taken = 0;
+      addEventListener("wheel", (e) => {
+        if (e.defaultPrevented) taken = e.timeStamp;
+        else if (e.cancelable && e.timeStamp - taken < 220) { e.preventDefault(); taken = e.timeStamp; }
+      }, { passive: false });
+    </script>
     <script src="wasm_exec.js"></script>
     <script>
       // The WebAssembly, in parts when it is larger than a static host takes
       // in one file (Cloudflare: 25 MiB): fetched at once, compiled as they
       // stream in, in order.
-      const parts = ["paddock-web.0bc56225503b.1.wasm", "paddock-web.0bc56225503b.2.wasm", "paddock-web.0bc56225503b.3.wasm"];
+      const parts = ["paddock-web.5f696df3d8ca.1.wasm", "paddock-web.5f696df3d8ca.2.wasm", "paddock-web.5f696df3d8ca.3.wasm"];
       const wasm = () => {
         const rs = parts.map((p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ": " + r.status); return r; }));
         let i = 0, reader = null;

@@ -19,6 +19,16 @@
       #mygo { position: fixed; inset: 0; }
       .error { position: fixed; inset: 0; margin: 0; padding: 24px; color: #8e8e93; font: 13px system-ui, sans-serif; }
     </style>
+    <script>
+      // In the website's frame, a scroll the app took keeps the wheel until
+      // the gesture ends: at the end of a list the page around does not
+      // start to move under the same swipe, only with the next one.
+      let taken = 0;
+      addEventListener("wheel", (e) => {
+        if (e.defaultPrevented) taken = e.timeStamp;
+        else if (e.cancelable && e.timeStamp - taken < 220) { e.preventDefault(); taken = e.timeStamp; }
+      }, { passive: false });
+    </script>
     <script src="wasm_exec.js"></script>
     <script>
       // The WebAssembly, in parts when it is larger than a static host takes

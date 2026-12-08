@@ -244,7 +244,9 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			case ev.Kind == ui.InputZoom:
 				zoomAt(float64(ev.Scale), ev.X-tlHead)
 				return true
-			case ev.Kind == ui.InputScroll && ev.Mods&(ui.Cmd|ui.Ctrl) != 0:
+			case ev.Kind == ui.InputScroll && ev.Mods&(ui.Ctrl|ui.Super) != 0:
+				// Either key, as on the graph: a browser sends a touchpad's
+				// pinch as scrolling with Control, which is Super there on a Mac.
 				// a touchpad's fine steps at 0.01; a mouse notch (~100 px) by about a fifth, as on the graph
 				rate := 0.0022
 				if ev.Precise || math.Abs(float64(ev.DY)) < 50 {
