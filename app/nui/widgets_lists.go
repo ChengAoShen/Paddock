@@ -110,7 +110,7 @@ func failText(err error) string {
 		return ""
 	}
 	if strings.Contains(strings.ToLower(err.Error()), "not supported") {
-		return T("This data source can't do that yet: the Hub's endpoint is coming.")
+		return T("This Hub cannot do that yet.")
 	}
 	return ErrText(err)
 }
@@ -428,7 +428,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 			if running > 0 {
 				muted(T("{0} running now will be stopped first.", running))
 			}
-			muted(T("Attachments and deliverables go too. This cannot be undone; archive keeps them."))
+			muted(T("Attachments and deliverables go too. This cannot be undone. Archive keeps them."))
 			errLine()
 		}, func() {
 			cancel()
