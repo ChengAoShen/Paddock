@@ -62,6 +62,24 @@ for (const split of document.querySelectorAll(".dl-split")) {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 }
 
+// The language menu: the globe opens the list of the site's languages.
+for (const pick of document.querySelectorAll(".lang-pick")) {
+  const btn = pick.querySelector(".lang"), menu = pick.querySelector(".lang-menu");
+  const close = (focus) => { if (menu.hidden) return; menu.hidden = true; btn.setAttribute("aria-expanded", "false"); if (focus) btn.focus(); };
+  btn.addEventListener("click", () => {
+    if (!menu.hidden) return close();
+    menu.hidden = false; btn.setAttribute("aria-expanded", "true");
+    (menu.querySelector('[aria-checked="true"]') || menu.querySelector("a"))?.focus();
+  });
+  menu.addEventListener("keydown", (e) => {
+    const l = [...menu.querySelectorAll("a")], at = l.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); l[(at + 1) % l.length].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); l[(at - 1 + l.length) % l.length].focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); close(true); }
+  });
+  document.addEventListener("click", (e) => { if (!pick.contains(e.target)) close(); });
+}
+
 // The GitHub buttons show the star count; offline or rate-limited, they stay plain.
 fetch("https://api.github.com/repos/ChengAoShen/Paddock", { headers: { Accept: "application/vnd.github+json" } })
   .then((r) => (r.ok ? r.json() : null)).then((j) => {

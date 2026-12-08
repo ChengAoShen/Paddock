@@ -229,10 +229,19 @@ footer a:hover { color: var(--text); }
 /* the nav's buttons keep to one line */
 .top .btn, .top .nav-gh, .top .lang { white-space: nowrap; flex: none; }
 /* the language, GitHub and download sit together at the right, 12px apart, all one height */
-.top .lang { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 8px; border: 1px solid var(--line2); box-sizing: border-box; }
+.lang-pick { position: relative; flex: none; }
+.top .lang { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line2); box-sizing: border-box; background: none; color: var(--text2); font: inherit; cursor: pointer; }
+.top .lang b { font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.top .lang:hover, .top .lang[aria-expanded="true"] { color: var(--text); border-color: rgba(255,255,255,.3); }
+.lang-menu { position: absolute; top: calc(100% + 8px); right: 0; min-width: 160px; z-index: 30; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #121214;
+  box-shadow: 0 24px 60px -20px rgba(0,0,0,.9); animation: menuin .18s var(--ease); }
+.lang-menu a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; color: var(--text2); font-size: 14px; text-decoration: none; }
+.lang-menu a:hover, .lang-menu a:focus-visible { background: rgba(255,255,255,.07); color: var(--text); outline: none; }
+.lang-menu a[aria-checked="true"] { color: var(--text); font-weight: 500; }
+.lang-menu .ck { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .top .lang svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .top .lang:hover { background: rgba(255,255,255,.06); }
-.top .lang + .nav-gh, .top .nav-gh + .btn { margin-left: -18px; }
+.top .lang-pick + .nav-gh, .top .nav-gh + .btn { margin-left: -18px; }
 .top .nav-gh { height: 34px; box-sizing: border-box; }
 
 /* no word left alone on a line: headings balance their lines, text avoids orphans */
