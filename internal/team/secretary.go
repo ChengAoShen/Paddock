@@ -138,9 +138,10 @@ type secretary struct {
 	sugg   map[string]SecretarySuggestion
 	known  map[string]bool // what needs the person, as last seen
 	queued []briefItem     // new since the last briefing
-	note   string          // what changed in its settings, for its next message
-	briefs []time.Time     // briefings sent
-	last   time.Time       // the last briefing
+	note   string          // what changed in its settings, for its next message (under noteMu: a prompt is sent while mu is held)
+	noteMu sync.Mutex
+	briefs []time.Time // briefings sent
+	last   time.Time   // the last briefing
 	// open serializes creating, resetting and switching it.
 	open sync.Mutex
 	// tick is how often it looks; debounce the least time between two
@@ -322,9 +323,9 @@ func (h *Hub) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryS
 		if r.Session != "" && (s.Act != prev.Act || s.Control != prev.Control || s.Brief != prev.Brief || s.HourlyCap != prev.HourlyCap) {
 			// The conversation runs on: tell it with its next message
 			// (not a turn of its own, which would spend quota).
-			h.sec.mu.Lock()
+			h.sec.noteMu.Lock()
 			h.sec.note = secretarySettingsNote(s)
-			h.sec.mu.Unlock()
+			h.sec.noteMu.Unlock()
 		}
 		if s.Model != "" && s.Model != prev.Model && r.Session != "" {
 			if meta, err := h.m.Session(r.Session); err == nil && meta.Model != s.Model {
@@ -372,10 +373,10 @@ func (h *Hub) withSecretaryNote(id, text string) string {
 	if id == "" || id != h.secRecord().Session || strings.HasPrefix(text, "[Paddock settings]") {
 		return text
 	}
-	h.sec.mu.Lock()
+	h.sec.noteMu.Lock()
 	note := h.sec.note
 	h.sec.note = ""
-	h.sec.mu.Unlock()
+	h.sec.noteMu.Unlock()
 	if note == "" {
 		return text
 	}
