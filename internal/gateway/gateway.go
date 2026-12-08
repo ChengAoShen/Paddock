@@ -44,6 +44,8 @@ type Gateway struct {
 	pmu         sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
 	keyed       map[string]bool // providers from gateway.json's keys and presets: the app may edit them
 	sticky      *stickies
+	last        sessionLast // each Paddock session's last account
+	ledger      ledger      // what each session used of each account
 	routes      routeLog
 	failover    map[string]string // provider id -> its Failover, when set
 	failoverAll atomic.Value      // the gateway's Failover once changed at run time (string)
@@ -229,6 +231,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /models", g.listModels)
 	mux.HandleFunc("GET /paddock/status", g.status)
 	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
+	mux.HandleFunc("GET /paddock/usage/sessions", g.usageHandler)
 	mux.HandleFunc("PUT /paddock/settings", g.putSettings)
 	mux.HandleFunc("POST /paddock/accounts/rescan", g.rescanAccounts)
 	mux.HandleFunc("GET /paddock/presets", g.listPresets)
@@ -377,6 +380,49 @@ type inbound struct {
 	// geminiArray: a Gemini stream asked without alt=sse, answered as a
 	// JSON array of one response.
 	geminiArray bool
+	// What the agent asked beyond the model, in one notion for every
+	// vendor (providers.Request): the 1M context, fast serving, effort.
+	long          bool
+	speed, effort string
+	// notes are what the account that answered did otherwise than asked.
+	notes []string
+	cost  float64 // the answer's list-price cost, in USD, when priced
+}
+
+// intentFrom reads what the agent asked beyond the model, whichever
+// vendor's words it used: the 1M context as a model id ending in [1m] or
+// Anthropic's context-1m beta; fast serving as Anthropic's "speed":"fast"
+// or OpenAI's service_tier "fast" (Codex) or "priority"; effort as
+// Anthropic's output_config.effort, the Responses reasoning.effort or
+// Chat's reasoning_effort.
+func intentFrom(r *http.Request, in *inbound) {
+	in.long = strings.HasSuffix(in.model, "[1m]") || strings.Contains(r.Header.Get("anthropic-beta"), "context-1m")
+	var b struct {
+		Speed       string `json:"speed"`
+		ServiceTier string `json:"service_tier"`
+		Output      struct {
+			Effort string `json:"effort"`
+		} `json:"output_config"`
+		Reasoning *struct {
+			Effort string `json:"effort"`
+		} `json:"reasoning"`
+		ReasoningEffort string `json:"reasoning_effort"`
+	}
+	if in.format == providers.Gemini || json.Unmarshal(in.raw, &b) != nil {
+		return
+	}
+	switch {
+	case b.Speed == "fast", b.ServiceTier == "fast", b.ServiceTier == "priority":
+		in.speed = providers.SpeedFast
+	}
+	switch {
+	case b.Output.Effort != "":
+		in.effort = b.Output.Effort
+	case b.Reasoning != nil && b.Reasoning.Effort != "":
+		in.effort = b.Reasoning.Effort
+	default:
+		in.effort = b.ReasoningEffort
+	}
 }
 
 // sessionHeaders name a conversation, in the order they are trusted.
@@ -405,6 +451,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 	}
 	in.model, in.stream = in.hub.Model, in.hub.Stream
 	sessionFrom(r, in)
+	intentFrom(r, in)
 	return in, nil
 }
 
@@ -451,6 +498,7 @@ type attemptErr struct {
 	status int
 	msg    string
 	retry  time.Time
+	kind   pool.Failure // why the account refused (FailClient: the request)
 }
 
 // seat is one account of one target: the unit routing orders.
@@ -473,18 +521,28 @@ type built struct {
 func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, targets []Target) {
 	var seats []seat
 	var soonest time.Time
-	for i, t := range targets {
-		for _, a := range t.Provider.Accounts() {
-			seats = append(seats, seat{t, a, i})
-			if ru := a.State.RestUntil(); !ru.IsZero() && (soonest.IsZero() || ru.Before(soonest)) {
-				soonest = ru
-			}
+	later := func(t time.Time) {
+		if !t.IsZero() && (soonest.IsZero() || t.Before(soonest)) {
+			soonest = t
 		}
 	}
-	ordered := pool.OrderBy(g.orderFor(in.routeAs(), targets), seats, time.Now(), g.turn(in.routeAs()))
-	if in.stick != "" {
-		ordered = g.sticky.first(in.stick, ordered)
+	for i, t := range targets {
+		for _, a := range t.Provider.Accounts() {
+			later(a.State.RestUntil())
+			if spent, until := a.State.Spent(t.Model); spent {
+				later(until) // a window that limits this model is used up
+				continue
+			}
+			seats = append(seats, seat{t, a, i})
+		}
 	}
+	ordered := pool.OrderFor(g.orderFor(in.routeAs(), targets), seats, pool.Now(), g.turn(in.routeAs()), targets[0].Model)
+	stuck := false
+	if in.stick != "" {
+		ordered, stuck = g.sticky.first(in.stick, ordered)
+	}
+	prev, hadPrev := g.last.get(in.logSession())
+	failed := map[string]pool.Failure{} // accounts that refused this request, by sessionAcct.key
 	bodies := map[int]built{}
 	lacking := map[int]bool{} // targets whose provider lacks the model
 	var last *attemptErr
@@ -524,26 +582,40 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		tried++
 		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
 		if done {
-			entry.Provider, entry.Upstream, entry.Account, entry.Status = s.t.Provider.ID(), s.t.Model, s.a.Label, http.StatusOK
+			entry.Provider, entry.Upstream, entry.Account, entry.AccountID, entry.Status = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID, http.StatusOK
 			entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
 			entry.OutputTokens = in.used.OutputTokens
+			entry.CostUSD = in.cost
+			entry.Notices = in.notes
 			if aerr != nil {
 				entry.Status = aerr.status
 			}
 			switch {
 			case tried > 1:
 				entry.Reason = fmt.Sprintf("failover: %d earlier tries failed", tried-1)
-			case i == 0 && in.stick != "":
+			case i == 0 && stuck:
 				entry.Reason = "session sticky (prompt cache)"
 			case i == 0:
 				entry.Reason = "first by " + g.orderFor(in.routeAs(), targets)
 			default:
 				entry.Reason = "earlier accounts resting or lacking the model"
 			}
+			cur := sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID, Label: s.a.Label}
+			switch {
+			case hadPrev && prev.key() != cur.key():
+				entry.SwitchedFrom = prev.Label
+				entry.Why = g.switchWhy(prev, failed, s.t.Model)
+			case i == 0 && stuck:
+				entry.Why = WhySticky
+			default:
+				entry.Why = WhyOrder
+			}
+			g.last.set(in.logSession(), cur)
 			return
 		}
 		if aerr != nil {
 			last = aerr
+			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
 			if aerr.status == http.StatusBadRequest || aerr.status == http.StatusUnprocessableEntity {
 				// The request itself is wrong; no account will take it.
 				entry.Provider, entry.Account, entry.Status, entry.Reason = s.t.Provider.ID(), s.a.Label, aerr.status, aerr.msg
@@ -635,9 +707,10 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 // why the next account should be tried.
 func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t Target, a *providers.Account,
 	f providers.Format, body []byte) (done bool, aerr *attemptErr) {
-	ctx := r.Context()
+	notes := &providers.Notes{}
+	ctx := providers.WithNotes(r.Context(), notes)
 	preq := providers.Request{Model: t.Model, Format: f, Body: body, Inbound: r, Session: in.session,
-		UserTurn: userTurn(in.hub), Images: hasImages(in.hub)}
+		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 
 	var resp *http.Response
 	for try := 0; try < 2; try++ {
@@ -645,7 +718,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		if err != nil {
 			a.State.Fail(pool.FailAuth, time.Time{})
 			g.log.Warn("build failed", "target", t, "account", a.Label, "err", err)
-			return false, &attemptErr{status: 502, msg: err.Error()}
+			return false, &attemptErr{status: 502, msg: err.Error(), kind: pool.FailAuth}
 		}
 		resp, err = providers.ClientOf(t.Provider).Do(req)
 		if err != nil {
@@ -654,7 +727,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			}
 			a.State.Fail(pool.FailServer, time.Time{})
 			g.log.Warn("upstream unreachable", "target", t, "account", a.Label, "err", err)
-			return false, &attemptErr{status: 502, msg: err.Error()}
+			return false, &attemptErr{status: 502, msg: err.Error(), kind: pool.FailServer}
 		}
 		if resp.StatusCode == http.StatusUnauthorized && try == 0 {
 			resp.Body.Close()
@@ -662,7 +735,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 				continue
 			}
 			a.State.Fail(pool.FailAuth, time.Time{})
-			return false, &attemptErr{status: 401, msg: "sign-in for " + a.Label + " was refused"}
+			return false, &attemptErr{status: 401, msg: "sign-in for " + a.Label + " was refused", kind: pool.FailAuth}
 		}
 		break
 	}
@@ -675,11 +748,18 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		msg := fmt.Sprintf("%s (%s): %s", t, a.Label, strings.TrimSpace(string(eb)))
 		if kind == pool.FailClient {
 			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))
-			return false, &attemptErr{status: resp.StatusCode, msg: msg}
+			return false, &attemptErr{status: resp.StatusCode, msg: msg, kind: kind}
+		}
+		if kind == pool.FailQuota && a.State.SpentOnly(t.Model) {
+			// only this model's family's window is spent ("Week · Opus"):
+			// the window itself keeps this model off the account, which
+			// still serves the others
+			g.log.Warn("model window spent", "target", t, "account", a.Label)
+			return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset, kind: kind}
 		}
 		d := a.State.Fail(kind, reset)
 		g.log.Warn("account resting", "target", t, "account", a.Label, "why", kind, "for", d.Round(time.Second))
-		return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset}
+		return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset, kind: kind}
 	}
 
 	var usage translate.Usage
@@ -697,11 +777,14 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		}
 		a.State.Fail(kind, reset)
 		g.log.Warn("stream failed before content", "target", t, "account", a.Label, "err", err)
-		return false, &attemptErr{status: 502, msg: err.Error()}
+		return false, &attemptErr{status: 502, msg: err.Error(), kind: kind}
 	}
 	a.State.Succeed()
 	in.used = usage
-	g.charge(t, a, usage)
+	in.notes = notes.List()
+	in.cost = g.charge(t, a, usage)
+	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
+		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens), cost: in.cost})
 	if in.stick != "" {
 		g.sticky.set(in.stick, t, a)
 	}
@@ -1097,6 +1180,13 @@ func (g *Gateway) listModels(w http.ResponseWriter, r *http.Request) {
 		for _, m := range p.Models(r.Context()) {
 			data = append(data, entry{p.ID() + "/" + m, "model", p.ID()})
 		}
+		// the 1M variants an account's plan offers, as Claude Code names
+		// them, so agents' model pickers show them
+		if ll, ok := p.(providers.LongLister); ok {
+			for _, m := range ll.LongModels(r.Context()) {
+				data = append(data, entry{p.ID() + "/" + m, "model", p.ID()})
+			}
+		}
 	}
 	for _, gr := range g.groupList() {
 		data = append(data, entry{"group/" + gr.ID, "model", "paddock"})
@@ -1149,17 +1239,35 @@ type AccountStatus struct {
 	Own bool `json:"own,omitempty"`
 	pool.Snapshot
 	CostCNY float64 `json:"cost_cny,omitempty"`
+	// Caps is what the plan offers beyond its models (the 1M context,
+	// fast mode), where the provider can say.
+	Caps *providers.Caps `json:"caps,omitempty"`
+	// Sessions are the Paddock sessions on this account now: it answered
+	// their last request, within the last half hour.
+	Sessions []string `json:"sessions,omitempty"`
 }
+
+// activeFor is how recently a session's last request must have been
+// answered for the session to count as on its account now.
+const activeFor = 30 * time.Minute
 
 // Snapshot returns the gateway's state.
 func (g *Gateway) Snapshot() Status {
 	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate(), Failover: g.globalFailover()}
+	on := g.last.active(pool.Now().Add(-activeFor))
 	for _, p := range g.provs() {
 		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID()), Editable: g.isKeyed(p.ID())}
 		ar, _ := p.(providers.AccountRemover)
+		cp, _ := p.(providers.Capable)
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
-			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD)}
+			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
+				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()]}
+			if cp != nil {
+				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
+					as.Caps = &c
+				}
+			}
 			if ar != nil {
 				as.Removable = providers.IsManagedHome(config.Home(), ar.AccountHome(a.ID))
 			}

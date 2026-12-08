@@ -34,6 +34,19 @@ type RouteEntry struct {
 	// (light, standard, heavy); TierReason says why.
 	Tier       string `json:"tier,omitempty"`
 	TierReason string `json:"tier_reason,omitempty"`
+	// AccountID is the account's id within the provider (Account is its
+	// label); CostUSD the answer's list-price cost, when priced.
+	AccountID string  `json:"account_id,omitempty"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
+	// Why the session's request went to this account: WhySticky (the
+	// account that answered it last), WhyOrder (the user's account order),
+	// or, when SwitchedFrom names the session's account before, why it
+	// left it: WhyUsedUp, WhyError, or WhyOrder.
+	Why          string `json:"why,omitempty"`
+	SwitchedFrom string `json:"switched_from,omitempty"`
+	// Notices are what the account did otherwise than the request asked
+	// (a 1M context or fast mode its plan does not offer).
+	Notices []string `json:"notices,omitempty"`
 }
 
 // routeLog keeps the last requests, newest first.

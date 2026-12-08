@@ -1,5 +1,36 @@
 package gateway
 
+// How a request's account is chosen (Gateway.route):
+//
+//  1. The model asked resolves to targets (provider, model), best first;
+//     every account of every target is a seat.
+//  2. Seats are dropped whose account is resting (a cooldown after a
+//     refusal: until the vendor's reset for a used-up window, a short
+//     ladder for rate limits and errors; pool.State.Fail) or which a
+//     window that limits the seat's model has used up: the plan's (5h,
+//     week) or the model family's own ("Week · Opus" keeps Opus off the
+//     account, not Sonnet). Both end by the clock (pool.Now), when the
+//     reset passes, without a restart or a new poll.
+//  3. The rest are put in the account order set for the provider or
+//     group (pool.OrderFor): smart (the window that renews soonest first),
+//     order (as listed), rotate (take turns), usage (least used first),
+//     pace (most left per hour to the reset first). Nearly spent accounts
+//     (≥98 % of a window that limits the model) go last under each.
+//  4. Stickiness: a conversation goes back to the account that answered
+//     it last (its prompt cache is there), if that account is still among
+//     the seats (not resting, not spent) and below 98 %. So stickiness
+//     never wins over a used-up account; it wins over the order only.
+//  5. Seats are tried in turn. A refusal rests the account (step 2) and
+//     the next seat is tried, unless the request itself was wrong or
+//     switching is off (Failover); a refusal for a model family's own
+//     window rests nothing, the window does it.
+//
+// Each request is logged (RouteEntry) with the Paddock session, the
+// account, and, where the session's account changed, the one before and
+// why (Why: used up, error, the user's order) or why it stayed (sticky).
+// A Claude conversation moved to another account is told in full to that
+// account's Claude Code (claudebridge: a new run is sent the transcript).
+
 import (
 	"crypto/sha256"
 	"encoding/hex"
@@ -173,37 +204,39 @@ func stripCache(m translate.Message) translate.Message {
 }
 
 // first moves the seat that last answered key to the front, if routing
-// still offers it and it is not nearly spent.
-func (s *stickies) first(key string, seats []seat) []seat {
+// still offers it (it is neither resting nor used up: routing dropped
+// those) and it is not nearly spent for its model. It reports whether
+// the first seat is the sticky one.
+func (s *stickies) first(key string, seats []seat) ([]seat, bool) {
 	s.mu.Lock()
 	st, ok := s.m[key]
 	s.mu.Unlock()
-	if !ok || time.Since(st.at) > stickTTL {
-		return seats
+	if !ok || pool.Now().Sub(st.at) > stickTTL {
+		return seats, false
 	}
 	for i, c := range seats {
 		if c.t.Provider.ID() != st.provider || c.t.Model != st.model || c.a.ID != st.account {
 			continue
 		}
-		if i == 0 {
-			return seats
+		if used, _ := c.a.State.UsedFor(c.t.Model); used >= 98 {
+			return seats, false
 		}
-		if used, _ := c.a.State.Used(); used >= 98 {
-			return seats
+		if i == 0 {
+			return seats, true
 		}
 		out := make([]seat, 0, len(seats))
 		out = append(out, c)
 		out = append(out, seats[:i]...)
-		return append(out, seats[i+1:]...)
+		return append(out, seats[i+1:]...), true
 	}
-	return seats
+	return seats, false
 }
 
 // set remembers who answered key.
 func (s *stickies) set(key string, t Target, a *providers.Account) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
+	now := pool.Now()
 	s.m[key] = stick{t.Provider.ID(), t.Model, a.ID, now}
 	if len(s.m) > 4096 {
 		for k, v := range s.m {
@@ -216,8 +249,9 @@ func (s *stickies) set(key string, t Target, a *providers.Account) {
 
 // ---- cost ----
 
-// charge counts a served request's tokens and list-price cost on the account.
-func (g *Gateway) charge(t Target, a *providers.Account, u translate.Usage) {
+// charge counts a served request's tokens and list-price cost on the
+// account, and returns the cost (0 when the model has no price).
+func (g *Gateway) charge(t Target, a *providers.Account, u translate.Usage) float64 {
 	usd, _ := g.prices.Cost(t.Model, pricing.Tokens{Input: u.InputTokens, Output: u.OutputTokens,
 		CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens})
 	a.State.Record(t.Model, pool.ModelUsage{
@@ -227,6 +261,114 @@ func (g *Gateway) charge(t Target, a *providers.Account, u translate.Usage) {
 		CacheWrite: int64(u.CacheCreationInputTokens),
 		CostUSD:    usd,
 	})
+	return usd
+}
+
+// ---- the session's account, and why it changed ----
+
+// Why a request went to its account, as the routing log says it.
+const (
+	WhySticky = "sticky"  // the account that answered the session last
+	WhyOrder  = "order"   // first in the user's account order
+	WhyUsedUp = "used_up" // the session's account is used up
+	WhyError  = "error"   // the session's account failed or is resting after a failure
+)
+
+// sessionAcct is the account that answered a session, and when.
+type sessionAcct struct {
+	Provider, Account, Label string
+	At                       time.Time
+}
+
+func (s sessionAcct) key() string { return s.Provider + "/" + s.Account }
+
+// sessionLast remembers each Paddock session's last account.
+type sessionLast struct {
+	mu sync.Mutex
+	m  map[string]sessionAcct
+}
+
+func (l *sessionLast) get(session string) (sessionAcct, bool) {
+	if session == "" {
+		return sessionAcct{}, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a, ok := l.m[session]
+	return a, ok
+}
+
+func (l *sessionLast) set(session string, a sessionAcct) {
+	if session == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string]sessionAcct{}
+	}
+	if len(l.m) > 4096 {
+		for s, v := range l.m {
+			if pool.Now().Sub(v.At) > stickTTL {
+				delete(l.m, s)
+			}
+		}
+	}
+	a.At = pool.Now()
+	l.m[session] = a
+}
+
+// active is the sessions whose last request was answered since, by the
+// account (sessionAcct.key) that answered it, sorted.
+func (l *sessionLast) active(since time.Time) map[string][]string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[string][]string{}
+	for s, a := range l.m {
+		if !a.At.Before(since) {
+			out[a.key()] = append(out[a.key()], s)
+		}
+	}
+	for _, ss := range out {
+		slices.Sort(ss)
+	}
+	return out
+}
+
+// switchWhy is why a session's request left prev, its account before:
+// prev refused this request, is resting or used up for model, or the
+// account order put another first (stickiness off, lapsed, or prev
+// nearly spent).
+func (g *Gateway) switchWhy(prev sessionAcct, failed map[string]pool.Failure, model string) string {
+	if f, ok := failed[prev.key()]; ok {
+		return whyOf(f)
+	}
+	p := g.provider(prev.Provider)
+	if p == nil {
+		return WhyOrder
+	}
+	for _, a := range p.Accounts() {
+		if a.ID != prev.Account {
+			continue
+		}
+		if spent, _ := a.State.Spent(model); spent {
+			return WhyUsedUp
+		}
+		if _, f := a.State.Rest(); f != pool.FailNone {
+			return whyOf(f)
+		}
+		if used, _ := a.State.UsedFor(model); used >= 98 {
+			return WhyUsedUp
+		}
+	}
+	return WhyOrder
+}
+
+func whyOf(f pool.Failure) string {
+	if f == pool.FailQuota || f == pool.FailCredit {
+		return WhyUsedUp
+	}
+	return WhyError
 }
 
 // ---- groups ----
