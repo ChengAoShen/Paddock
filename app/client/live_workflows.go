@@ -73,6 +73,7 @@ type (
 		Pipeline    *wfPipeline `json:"pipeline,omitempty"`
 		Watch       *wfWatch    `json:"watch,omitempty"`
 		Limits      wfLimits    `json:"limits,omitempty"`
+		Mode        string      `json:"mode,omitempty"` // every agent's permission mode, unless its member has one
 		AutoApprove bool        `json:"auto_approve,omitempty"`
 	}
 	wfStart struct {
@@ -82,7 +83,15 @@ type (
 		Goal       string        `json:"goal,omitempty"`
 		Title      string        `json:"title,omitempty"`
 	}
+	wfAsk struct {
+		ID      string `json:"id"`
+		Session string `json:"session"`
+		Type    string `json:"type"`
+		Kind    string `json:"kind,omitempty"`
+		Title   string `json:"title,omitempty"`
+	}
 	wfStep struct {
+		Session string     `json:"session,omitempty"`
 		Status  string     `json:"status"`
 		Summary string     `json:"summary,omitempty"`
 		Cost    float64    `json:"cost,omitempty"`
@@ -104,6 +113,7 @@ type (
 		Limits    wfLimits   `json:"limits"`
 		Iteration int        `json:"iteration"`
 		Steps     []wfStep   `json:"steps"`
+		Asking    []wfAsk    `json:"asking,omitempty"` // approval items its agents wait on a person for
 		Cost      float64    `json:"cost"`
 		Started   time.Time  `json:"started"`
 		Ended     *time.Time `json:"ended,omitempty"`
@@ -202,6 +212,27 @@ func runStatus(s string) Status {
 	return StatusStopped
 }
 
+// asking is what a run that is running waits on a person for, said as a
+// summary ("" when nothing): its agents' approval items.
+func asking(r wfRun, session string) string {
+	if r.Status != "running" {
+		return ""
+	}
+	var titles []string
+	for _, a := range r.Asking {
+		if session == "" || a.Session == session {
+			titles = append(titles, nonEmpty(a.Title, a.Kind, a.Type))
+		}
+	}
+	switch len(titles) {
+	case 0:
+		return ""
+	case 1:
+		return "Waiting for approval: " + titles[0]
+	}
+	return fmt.Sprintf("Waiting for %d approvals: %s", len(titles), strings.Join(titles, "; "))
+}
+
 func runOf(r wfRun) WorkflowRun {
 	out := WorkflowRun{ID: r.ID, TaskID: r.Team, Started: r.Started, Status: runStatus(r.Status), CostUSD: r.Cost, Summary: r.Reason}
 	if r.Ended != nil {
@@ -209,6 +240,9 @@ func runOf(r wfRun) WorkflowRun {
 	}
 	if n := len(r.Steps); n > 0 && out.Summary == "" {
 		out.Summary = r.Steps[n-1].Summary
+	}
+	if w := asking(r, ""); w != "" {
+		out.Status, out.Summary = StatusWaiting, w
 	}
 	switch {
 	case r.Schedule != "":
@@ -251,8 +285,8 @@ func (l *Live) Workflows(ctx context.Context) ([]WorkflowInfo, error) {
 		if s.NextRun != nil && !s.Paused {
 			info.NextRun = *s.NextRun
 		}
-		if len(info.Runs) > 0 && info.Runs[0].Status == StatusRunning {
-			info.Status, info.TaskID = StatusRunning, info.Runs[0].TaskID
+		if len(info.Runs) > 0 && (info.Runs[0].Status == StatusRunning || info.Runs[0].Status == StatusWaiting) {
+			info.Status, info.TaskID = info.Runs[0].Status, info.Runs[0].TaskID
 		}
 		out = append(out, info)
 	}
@@ -266,8 +300,8 @@ func (l *Live) Workflows(ctx context.Context) ([]WorkflowInfo, error) {
 		if t.Kind == "webhook" {
 			info.WebhookURL = l.agentd.url("/v1/hooks/" + t.ID + "?token=" + url.QueryEscape(t.Token))
 		}
-		if len(info.Runs) > 0 && info.Runs[0].Status == StatusRunning {
-			info.Status, info.TaskID = StatusRunning, info.Runs[0].TaskID
+		if len(info.Runs) > 0 && (info.Runs[0].Status == StatusRunning || info.Runs[0].Status == StatusWaiting) {
+			info.Status, info.TaskID = info.Runs[0].Status, info.Runs[0].TaskID
 		}
 		out = append(out, info)
 	}
@@ -286,6 +320,9 @@ func (l *Live) Workflows(ctx context.Context) ([]WorkflowInfo, error) {
 		if (st == StatusDone || st == StatusStopped || st == StatusError) && r.Ended != nil && time.Since(*r.Ended) > 24*time.Hour {
 			continue
 		}
+		if asking(r, "") != "" {
+			st = StatusWaiting
+		}
 		info := WorkflowInfo{ID: "r:" + r.ID, Kind: r.Kind, ProjectID: projectOf(nonEmpty(r.Dir, r.Project)), Title: r.Name, Badges: r.Badges,
 			Status: st, TaskID: r.Team, Round: r.Iteration, CostUSD: r.Cost, Limits: limitsOf(r.Limits), Paused: r.Status == "paused", Created: r.Started}
 		for i := len(r.Steps) - 1; i >= 0 && len(info.Runs) < 10; i-- {
@@ -293,6 +330,13 @@ func (l *Live) Workflows(ctx context.Context) ([]WorkflowInfo, error) {
 			wr := WorkflowRun{ID: fmt.Sprintf("%s-%d", r.ID, i+1), TaskID: r.Team, Started: s.Started, Status: runStatus(s.Status), Summary: s.Summary, CostUSD: s.Cost, Trigger: "round"}
 			if s.Ended != nil {
 				wr.Ended = *s.Ended
+			}
+			on := s.Session
+			if i == len(r.Steps)-1 {
+				on = "" // the newest step also waits on its workers' items
+			}
+			if w := asking(r, on); w != "" && s.Status == "running" {
+				wr.Status, wr.Summary = StatusWaiting, w
 			}
 			info.Runs = append(info.Runs, wr)
 		}
@@ -339,7 +383,7 @@ func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 	if len(spec.Members) == 0 && len(spec.Stages) == 0 {
 		return nil, fmt.Errorf("a workflow needs at least one agent")
 	}
-	d := &wfDefinition{Kind: kind, Name: spec.Title, AutoApprove: spec.Permission == "full-auto"}
+	d := &wfDefinition{Kind: kind, Name: spec.Title, Mode: runMode(spec.Permission), AutoApprove: spec.Permission == "full-auto"}
 	if len(spec.Members) > 0 {
 		d.Lead = l.memberOf(spec.Members[0])
 		for _, m := range spec.Members[1:] {
@@ -404,6 +448,20 @@ func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 		d.Workers = nil
 	}
 	return d, nil
+}
+
+// runMode is the permission mode a workflow's agents run in for the form's
+// permission choice: ask (edits and commands wait for a person), auto-edit
+// (edits inside the workspace go ahead, commands ask); full auto is
+// auto_approve, on top of the agents' default mode.
+func runMode(permission string) string {
+	switch permission {
+	case "ask":
+		return "ask"
+	case "auto-edit":
+		return "edit"
+	}
+	return ""
 }
 
 // parsePR reads "https://github.com/o/r/pull/12", "o/r#12" or "12".
