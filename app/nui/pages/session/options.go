@@ -18,12 +18,20 @@ import (
 // anything, is the pill's tooltip and the menu's last line.
 func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	o, ok := client.EffortOption(d.Options)
-	if !ok || len(o.Choices) == 0 {
+	levels := client.EffortLevels(o)
+	if !ok || len(levels) == 0 {
 		return
 	}
-	label := o.Label()
-	if label == "" {
-		label = nui.T("Effort")
+	// The level in force: what the agent reports, else what the session
+	// started with, else Paddock's default for the agent. Never "default".
+	def := ""
+	if w := p.App.Workspace(); w != nil {
+		def = w.Defaults[d.Agent.Program].Effort
+	}
+	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
+	label := cur.Name
+	if !known {
+		label = nui.T("Set by the agent") // none chosen and the agent does not tell its own
 	}
 	tip := nui.T("Reasoning effort")
 	note := nui.T(o.Description)
@@ -41,8 +49,8 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	}
 	id := d.Agent.ID
 	b.PopoverMenuButton(func(m *ui.Menu) {
-		for _, ch := range o.Choices {
-			if m.Item(ch.Name).Radio(ch.Value == o.Value).Chosen() {
+		for _, ch := range levels {
+			if m.Item(ch.Name).Radio(known && ch.Value == cur.Value).Chosen() {
 				setConfig(p, id, o.ID, ch.Value)
 			}
 		}

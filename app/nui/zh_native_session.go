@@ -20,6 +20,7 @@ var zhNativeSession = map[string]string{
 	"Added {0}":                         "已添加 {0}",
 	"Effort":                            "推理强度",
 	"Reasoning effort":                  "推理强度",
+	"Set by the agent":                  "由 Agent 自行决定",
 	"Agent options":                     "Agent 选项",
 	"Double-click to rename":            "双击重命名",
 	"Latest message":                    "最新消息",

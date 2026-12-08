@@ -1,6 +1,7 @@
 package session
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestEffortPillAndOptionsMenu(t *testing.T) {
 	}
 	tt.Frame()
 	menu := strings.Join(tt.Menu(), "|")
-	for _, ch := range eff.Choices {
+	for _, ch := range client.EffortLevels(eff) {
 		if !strings.Contains(menu, ch.Name) {
 			t.Errorf("effort menu has no %q: %q", ch.Name, menu)
 		}
@@ -75,6 +76,35 @@ func TestEffortPillAndOptionsMenu(t *testing.T) {
 	d = detail(t, m, "a-backend")
 	if option(t, d, "collaboration_mode").Value != "plan" || !option(t, d, "fast-mode").On {
 		t.Fatalf("after the menu: %+v", d.Options)
+	}
+}
+
+// With no effort chosen (the agent says "default"), the pill shows the
+// level in force: the session's own, else Paddock's default for the
+// agent; the menu lists real levels only.
+func TestEffortPillNeverSaysDefault(t *testing.T) {
+	a, m := newApp(t, "/session/a-lead", false)
+	d := detail(t, m, "a-lead")
+	eff, ok := client.EffortOption(d.Options)
+	if !ok || !slices.ContainsFunc(eff.Choices, func(c client.ConfigChoice) bool { return c.Value == "default" }) {
+		t.Fatalf("the sample claude session lists no default effort: %+v", d.Options)
+	}
+	if err := m.SetConfig(t.Context(), "a-lead", eff.ID, "default"); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Effort: Default"); ok {
+		t.Fatalf("the pill says Default: %q", tt.Texts())
+	}
+	// The sample's defaults for claude: high.
+	if err := tt.Click("Effort: High"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if menu := strings.Join(tt.Menu(), "|"); strings.Contains(menu, "Default") || !strings.Contains(menu, "High") {
+		t.Fatalf("effort menu: %q", menu)
 	}
 }
 
