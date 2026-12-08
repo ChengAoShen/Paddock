@@ -153,7 +153,7 @@ func TestCodexConfigEnv(t *testing.T) {
 			codex = a
 		}
 	}
-	l := agentcfg.Apply("codex", "", "", "", agentcfg.Settings{Compact: &agentcfg.Compact{Tokens: 150000}})
+	l := agentcfg.Apply("codex", "", "", "", "", agentcfg.Settings{Compact: &agentcfg.Compact{Tokens: 150000}})
 	build := func(gateway string) string {
 		env := codex.envMap("s1", gateway, nil)
 		for k, obj := range l.JSONEnv {

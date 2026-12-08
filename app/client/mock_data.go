@@ -256,7 +256,8 @@ func seed(now time.Time) *mockState {
 		{ID: "opencode", Name: "OpenCode", Icon: "opencode", Device: "build-server", Version: "1.0.92", Latest: "1.0.98", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/cheap", Install: "npm i -g opencode-ai"},
 		{ID: "kimi", Name: "Kimi CLI", Icon: "kimi", Device: "Studio Mac", Version: "0.58", Latest: "0.58", Installed: true, ACP: "native", Wiring: "direct", Model: "kimi-k3", Install: "uv tool install kimi-cli"},
 		{ID: "qwen", Name: "Qwen Code", Icon: "qwen", Device: "Studio Mac", Installed: false, ACP: "native", Wiring: "unwired", Install: "npm i -g @qwen-code/qwen-code"},
-		{ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Device: "Studio Mac", Installed: false, ACP: "native", Wiring: "unwired", Install: "npm i -g @github/copilot"},
+		{ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Device: "Studio Mac", Version: "1.0.3", Latest: "1.0.3", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "npm i -g @github/copilot"},
+		{ID: "goose", Name: "Goose", Icon: "goose", Device: "Studio Mac", Version: "1.8.0", Latest: "1.8.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "brew install block-goose-cli"},
 		{ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli", Device: "Studio Mac", Version: "0.17.1", Latest: "0.18.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @google/gemini-cli"},
 	}
 

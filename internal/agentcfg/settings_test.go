@@ -26,6 +26,14 @@ func TestDefaultIsZero(t *testing.T) {
 		"options": {Settings: Settings{Options: map[string]any{"fast": true}}},
 		"env":     {Settings: Settings{Env: map[string]string{"A": "b"}}},
 		"args":    {Settings: Settings{Args: []string{"--x"}}},
+		"style":   {Settings: Settings{OutputStyle: "Concise"}},
+		"allow":   {Settings: Settings{AllowedTools: []string{"Read"}}},
+		"deny":    {Settings: Settings{DisallowedTools: []string{"Edit"}}},
+		"hooks":   {Settings: Settings{HooksOff: true}},
+		"network": {Settings: Settings{NetworkAccess: ptr(false)}},
+		"review":  {Settings: Settings{ApprovalsReviewer: "user"}},
+		"sandbox": {Settings: Settings{Sandbox: true}},
+		"credits": {Settings: Settings{MaxAICredits: 5}},
 	} {
 		if d.IsZero() {
 			t.Errorf("%s: a default that sets something is zero", name)
@@ -41,11 +49,14 @@ func TestDefaultsSettingsRoundTrip(t *testing.T) {
 		"claude": {Model: "opus", Settings: Settings{Compact: &Compact{Auto: ptr(true), At: .75}, MaxTurns: 40, BudgetUSD: 2.5,
 			Dirs: []string{"/data"}, Instructions: "Answer in English.", Options: map[string]any{"fast": true, "effort": "xhigh"},
 			Env: map[string]string{"FOO": "bar"}, Args: []string{"--verbose"}}},
-		"codex":  {Settings: Settings{Compact: &Compact{Tokens: 150000}}},
+		"codex": {Settings: Settings{Compact: &Compact{Tokens: 150000}, NetworkAccess: ptr(true), ApprovalsReviewer: "auto_review",
+			Options: map[string]any{"web_search": "cached"}}},
+		"extras": {Settings: Settings{OutputStyle: "Explanatory", AllowedTools: []string{"Bash(git diff:*)", "WebSearch"}, DisallowedTools: []string{"Edit"},
+			HooksOff: true, Sandbox: true, MaxAICredits: 2.5}},
 		"empty":  {Settings: Settings{Compact: &Compact{}}},
 		"empty2": {},
 	}
-	want := map[string]Default{"claude": d["claude"], "codex": d["codex"]}
+	want := map[string]Default{"claude": d["claude"], "codex": d["codex"], "extras": d["extras"]}
 	if err := d.Save(e); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +69,9 @@ func TestDefaultsSettingsRoundTrip(t *testing.T) {
 	}
 	// The fields sit beside model and mode, by their own names.
 	b := readFile(t, DefaultsPath(e))
-	for _, s := range []string{`"compact": {`, `"at": 0.75`, `"max_turns": 40`, `"budget_usd": 2.5`, `"dirs": [`, `"instructions": "Answer in English."`, `"tokens": 150000`} {
+	for _, s := range []string{`"compact": {`, `"at": 0.75`, `"max_turns": 40`, `"budget_usd": 2.5`, `"dirs": [`, `"instructions": "Answer in English."`, `"tokens": 150000`,
+		`"output_style": "Explanatory"`, `"allowed_tools": [`, `"disallowed_tools": [`, `"hooks_off": true`, `"network_access": true`,
+		`"approvals_reviewer": "auto_review"`, `"sandbox": true`, `"max_ai_credits": 2.5`} {
 		if !strings.Contains(b, s) {
 			t.Errorf("no %s in defaults.json:\n%s", s, b)
 		}
@@ -90,10 +103,10 @@ func TestApply(t *testing.T) {
 	}
 	dirs := []string{"/data", "/more"}
 	for _, tc := range []struct {
-		name                           string
-		program, driver, model, effort string
-		s                              Settings
-		want                           want
+		name                                 string
+		program, driver, model, mode, effort string
+		s                                    Settings
+		want                                 want
 	}{
 		{name: "claude adapter", program: "claude", model: "opus", effort: "high", s: full, want: want{
 			env:  map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80", "X": "1"},
@@ -105,6 +118,14 @@ func TestApply(t *testing.T) {
 			meta: `{"paddock":{"args":["--settings","{\"autoCompactEnabled\":false}","--max-turns","30","--max-budget-usd","2.5",` +
 				`"--add-dir","/data","--add-dir","/more","--append-system-prompt","Be brief.","--debug"],"effort":"high","model":"opus"}}`,
 			options: map[string]any{"fast": true}, own: true}},
+		{name: "claude extras, adapter", program: "claude", s: Settings{OutputStyle: " Explanatory ", HooksOff: true,
+			AllowedTools: []string{"Bash(git diff:*)", "WebSearch", " ", "WebSearch"}, DisallowedTools: []string{"Edit"}}, want: want{
+			meta: `{"claudeCode":{"options":{"allowedTools":["Bash(git diff:*)","WebSearch"],"disallowedTools":["Edit"],` +
+				`"settings":{"disableAllHooks":true,"outputStyle":"Explanatory"}}}}`}},
+		{name: "claude extras, native", program: "claude", driver: "native", s: Settings{OutputStyle: "my-style", HooksOff: true,
+			AllowedTools: []string{"Bash(git diff:*)", "WebSearch"}, DisallowedTools: []string{"Edit"}}, want: want{own: true,
+			meta: `{"paddock":{"args":["--allowedTools","Bash(git diff:*)","WebSearch","--disallowedTools","Edit",` +
+				`"--settings","{\"disableAllHooks\":true,\"outputStyle\":\"my-style\"}"]}}`}},
 		{name: "claude window in tokens", program: "claude", s: Settings{Compact: &Compact{Tokens: 400000}}, want: want{
 			env: map[string]string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}}},
 		{name: "claude window too small", program: "claude", s: Settings{Compact: &Compact{Tokens: 5000}}, want: want{
@@ -120,23 +141,44 @@ func TestApply(t *testing.T) {
 			want: want{own: true,
 				meta: `{"paddock":{"args":["-c","sandbox_workspace_write.writable_roots=[\"/data\"]","-c","a=1"],` +
 					`"config":{"model_auto_compact_token_limit":150000,"web_search":"live"},"effort":"high","instructions":"Be brief.","model":"gpt-6.2-sol"}}`}},
+		{name: "codex extras, adapter", program: "codex",
+			s:    Settings{NetworkAccess: ptr(true), ApprovalsReviewer: "auto_review", Dirs: []string{"/data"}, Options: map[string]any{"web_search": "disabled"}},
+			want: want{dirs: nil, jsonEnv: `{"CODEX_CONFIG":{"approvals_reviewer":"auto_review","sandbox_workspace_write":{"network_access":true,"writable_roots":["/data"]},"web_search":"disabled"}}`}},
+		{name: "codex extras, native", program: "codex", driver: "native", s: Settings{NetworkAccess: ptr(false), ApprovalsReviewer: "user", Options: map[string]any{"web_search": "cached"}},
+			want: want{own: true, meta: `{"paddock":{"args":["-c","sandbox_workspace_write.network_access=false"],"config":{"approvals_reviewer":"user","web_search":"cached"}}}`}},
+		{name: "codex has no output style", program: "codex", s: Settings{OutputStyle: "Concise", HooksOff: true, AllowedTools: []string{"Read"}, Sandbox: true},
+			want: want{skipped: []string{"allowed and disallowed tools", "hooks off", "output style", "sandbox"}}},
+		{name: "claude has no sandbox or network switch", program: "claude", s: Settings{NetworkAccess: ptr(true), ApprovalsReviewer: "user", MaxAICredits: 3},
+			want: want{skipped: []string{"AI credit limit", "approvals reviewer", "network access in the sandbox"}}},
 		{name: "codex takes no share, no limits", program: "codex", s: Settings{Compact: &Compact{Auto: ptr(false), At: .8}, MaxTurns: 3, BudgetUSD: 1},
 			want: want{skipped: []string{"auto-compact on/off", "budget", "compact at a share of the window (Codex takes a token count)", "max turns"}}},
 		{name: "goose", program: "goose", s: Settings{Compact: &Compact{At: .7}, MaxTurns: 50, Dirs: []string{"/data"}}, want: want{
 			env: map[string]string{"GOOSE_AUTO_COMPACT_THRESHOLD": "0.7", "GOOSE_MAX_TURNS": "50"}, dirs: []string{"/data"}}},
 		{name: "goose off", program: "goose", s: Settings{Compact: &Compact{Auto: ptr(false), At: .7}}, want: want{
 			env: map[string]string{"GOOSE_AUTO_COMPACT_THRESHOLD": "0.0"}}},
+		{name: "goose mode and model", program: "goose", model: "gpt-4o", mode: "smart_approve", want: want{
+			env: map[string]string{"GOOSE_MODE": "smart_approve", "GOOSE_MODEL": "gpt-4o"}}},
+		{name: "goose, a mode it does not know and a model group", program: "goose", model: "group/cheap", mode: "plan"},
+		{name: "antigravity mode and effort", program: "antigravity", mode: "accept-edits", effort: "high", want: want{
+			args: []string{"--mode=accept-edits", "--effort=high"}, own: false}},
+		{name: "antigravity, a mode it does not know", program: "agy", mode: "bypassPermissions"},
+		{name: "antigravity shorthand tokens", program: "antigravity", s: Settings{Compact: &Compact{Tokens: 800000}}, want: want{
+			env: map[string]string{"AGY_CLI_AUTO_COMPACT_OVERRIDE": "800000"}}},
 		{name: "antigravity tokens", program: "antigravity", s: Settings{Compact: &Compact{Tokens: 700000}}, want: want{
 			env: map[string]string{"AGY_CLI_AUTO_COMPACT_OVERRIDE": "700000"}}},
 		{name: "antigravity share", program: "antigravity", s: Settings{Compact: &Compact{At: .8}}, want: want{
 			env: map[string]string{"AGY_CLI_AUTO_COMPACT_OVERRIDE": "80%"}}},
 		{name: "copilot effort", program: "copilot", effort: "xhigh", s: Settings{Args: []string{"--x"}}, want: want{args: []string{"--effort=xhigh", "--x"}}},
+		{name: "copilot extras", program: "copilot", model: "gpt-5", effort: "max", s: Settings{Sandbox: true, MaxAICredits: 2.5,
+			AllowedTools: []string{"shell(git:*)", "MyMCP"}, DisallowedTools: []string{"shell(git push)"}, Args: []string{"--x"}}, want: want{
+			env:  map[string]string{"COPILOT_MODEL": "gpt-5"},
+			args: []string{"--effort=max", "--sandbox", "--max-ai-credits=2.5", "--allow-tool=shell(git:*),MyMCP", "--deny-tool=shell(git push)", "--x"}}},
 		{name: "another agent", program: "gemini", s: Settings{Compact: &Compact{At: .8}, MaxTurns: 2, Dirs: []string{"/data"}, Instructions: "Hi.", Env: map[string]string{"A": "b"}, Args: []string{"--y"}, Options: map[string]any{"o": "v"}},
 			want: want{env: map[string]string{"A": "b"}, args: []string{"--y"}, dirs: []string{"/data"}, prompt: "Hi.", options: map[string]any{"o": "v"},
 				skipped: []string{"max turns"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			l := Apply(tc.program, tc.driver, tc.model, tc.effort, tc.s)
+			l := Apply(tc.program, tc.driver, tc.model, tc.mode, tc.effort, tc.s)
 			w := tc.want
 			if w.env == nil {
 				w.env = map[string]string{}
@@ -171,11 +213,11 @@ func TestApply(t *testing.T) {
 		})
 	}
 	// An adapter that does not advertise systemPrompt takes Claude's in _meta.
-	l := Apply("claude", "", "", "", Settings{Instructions: "Be brief."})
+	l := Apply("claude", "", "", "", "", Settings{Instructions: "Be brief."})
 	if got := marshal(l.PromptMeta); got != `{"systemPrompt":{"append":"Be brief."}}` {
 		t.Errorf("prompt meta = %s", got)
 	}
-	if !Apply("copilot", "", "", "high", Settings{}).OwnEffort {
+	if !Apply("copilot", "", "", "", "high", Settings{}).OwnEffort {
 		t.Error("copilot's effort is not its own")
 	}
 }
@@ -199,11 +241,24 @@ func TestSupports(t *testing.T) {
 	if !Supports("codex", "native").Instructions {
 		t.Error("the built-in Codex driver takes instructions")
 	}
-	// Not seen to work against the program itself: not offered.
-	for _, id := range []string{"goose", "antigravity", "copilot", "gemini"} {
-		if c := Supports(id, ""); !reflect.DeepEqual(c, Caps{}) {
-			t.Errorf("%s = %+v", id, c)
-		}
+	if c := Supports("claude", "native"); !c.OutputStyle || !c.Tools || !c.HooksOff || c.Unverified || c.NetworkAccess {
+		t.Errorf("claude's extras = %+v", c)
+	}
+	if c := Supports("codex", ""); !c.NetworkAccess || !c.ApprovalsReviewer || c.Unverified || c.Tools {
+		t.Errorf("codex's extras = %+v", c)
+	}
+	// Mapped from documentation only: offered, and said not to be verified.
+	if c := Supports("goose", ""); c.Compact != "fraction" || !c.CompactToggle || !c.MaxTurns || !c.Unverified {
+		t.Errorf("goose = %+v", c)
+	}
+	if c := Supports("antigravity", ""); c.Compact != "tokens_or_percent" || !c.Unverified || !reflect.DeepEqual(c, Supports("agy", "")) {
+		t.Errorf("antigravity = %+v", c)
+	}
+	if c := Supports("copilot", ""); !c.Tools || !c.Sandbox || !c.MaxAICredits || !c.Unverified || len(c.Efforts) != 5 {
+		t.Errorf("copilot = %+v", c)
+	}
+	if c := Supports("gemini", ""); !reflect.DeepEqual(c, Caps{}) {
+		t.Errorf("gemini = %+v", c)
 	}
 }
 

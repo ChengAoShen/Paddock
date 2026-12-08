@@ -237,9 +237,16 @@ var (
 func mockCaps(program, driver string) AgentCaps {
 	switch program {
 	case "claude":
-		return AgentCaps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true}
+		return AgentCaps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true,
+			OutputStyle: true, Tools: true, HooksOff: true}
 	case "codex":
-		return AgentCaps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true}
+		return AgentCaps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true, NetworkAccess: true, ApprovalsReviewer: true}
+	case "goose":
+		return AgentCaps{Compact: "fraction", CompactToggle: true, MaxTurns: true, Unverified: true}
+	case "antigravity":
+		return AgentCaps{Compact: "tokens_or_percent", Unverified: true}
+	case "copilot":
+		return AgentCaps{Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Tools: true, Sandbox: true, MaxAICredits: true, Unverified: true}
 	case "opencode":
 		// No threshold of its own, and its sessions list /compact: Paddock
 		// runs it between turns (agentcfg.Caps.CompactVia).

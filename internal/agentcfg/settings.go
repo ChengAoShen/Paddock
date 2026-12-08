@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,27 @@ type Settings struct {
 	// as they are: the way to reach what Paddock has no field for.
 	Env  map[string]string `json:"env,omitempty"`
 	Args []string          `json:"args,omitempty"`
+
+	// OutputStyle is Claude Code's outputStyle (Default, Proactive,
+	// Concise, Explanatory, Learning or a style of the user's own).
+	OutputStyle string `json:"output_style,omitempty"`
+	// AllowedTools and DisallowedTools are permission rules in the
+	// program's own syntax (Bash(git diff:*), WebSearch): tools that run
+	// without asking and tools that are refused. Claude Code and Copilot.
+	AllowedTools    []string `json:"allowed_tools,omitempty"`
+	DisallowedTools []string `json:"disallowed_tools,omitempty"`
+	// HooksOff turns off the user's own Claude Code hooks (and its custom
+	// status line); without it they run as in the user's terminal.
+	HooksOff bool `json:"hooks_off,omitempty"`
+	// NetworkAccess is Codex's sandbox_workspace_write.network_access;
+	// ApprovalsReviewer its approvals_reviewer (user, auto_review).
+	NetworkAccess     *bool  `json:"network_access,omitempty"`
+	ApprovalsReviewer string `json:"approvals_reviewer,omitempty"`
+	// Sandbox turns on Copilot's OS-level shell sandbox (--sandbox) and
+	// MaxAICredits its soft limit of AI credits per response
+	// (--max-ai-credits); 0 is none.
+	Sandbox      bool    `json:"sandbox,omitempty"`
+	MaxAICredits float64 `json:"max_ai_credits,omitempty"`
 }
 
 // Compact says when the agent compacts its conversation by itself.
@@ -56,7 +78,8 @@ func (c *Compact) IsZero() bool {
 // IsZero reports whether s sets nothing.
 func (s Settings) IsZero() bool {
 	return s.Compact.IsZero() && s.MaxTurns == 0 && s.BudgetUSD == 0 && len(s.Dirs) == 0 && s.Instructions == "" &&
-		len(s.Options) == 0 && len(s.Env) == 0 && len(s.Args) == 0
+		len(s.Options) == 0 && len(s.Env) == 0 && len(s.Args) == 0 && s.OutputStyle == "" && len(s.AllowedTools) == 0 &&
+		len(s.DisallowedTools) == 0 && !s.HooksOff && s.NetworkAccess == nil && s.ApprovalsReviewer == "" && !s.Sandbox && s.MaxAICredits == 0
 }
 
 // Launch is what a program's settings come to when a session of it
@@ -118,6 +141,20 @@ type Caps struct {
 	// Efforts are the effort levels a program takes at launch only
 	// (Copilot's --effort), for a program that reports no effort option.
 	Efforts []string `json:"efforts,omitempty"`
+	// OutputStyle, Tools (allowed and disallowed), HooksOff (Claude Code);
+	// NetworkAccess, ApprovalsReviewer (Codex); Sandbox, MaxAICredits
+	// (Copilot).
+	OutputStyle       bool `json:"output_style,omitempty"`
+	Tools             bool `json:"tools,omitempty"`
+	HooksOff          bool `json:"hooks_off,omitempty"`
+	NetworkAccess     bool `json:"network_access,omitempty"`
+	ApprovalsReviewer bool `json:"approvals_reviewer,omitempty"`
+	Sandbox           bool `json:"sandbox,omitempty"`
+	MaxAICredits      bool `json:"max_ai_credits,omitempty"`
+	// Unverified: the mappings come from the program's documentation;
+	// Paddock has not run the program to see them work. The editor says so
+	// beside each of its fields.
+	Unverified bool `json:"unverified,omitempty"`
 }
 
 // NativeCompact reports whether program has a mechanism of its own that
@@ -152,31 +189,42 @@ func CompactCommand(names []string) string {
 
 // Supports says which settings program takes through driver ("" its ACP
 // command, "native" Paddock's built-in driver). program is agentd's id.
-// Only what was seen to work against the program itself is offered:
-// Claude Code and Codex, both ways. Goose, Antigravity and Copilot keep
-// their Apply mapping (a default set through the API still reaches
-// them), but the editor does not offer it until it has been seen to work.
+// Claude Code and Codex were seen to work against the program itself, both
+// ways. Goose, Antigravity and Copilot are mapped from their documentation
+// only (Unverified): the editor offers their settings with that said.
 func Supports(program, driver string) Caps {
 	switch program {
 	case "claude":
-		// Env vars, the autoCompactEnabled setting, --max-turns,
-		// --max-budget-usd, --add-dir, --append-system-prompt; the
-		// adapter takes the same as SDK options.
-		return Caps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true}
+		// Env vars, the autoCompactEnabled, outputStyle and
+		// disableAllHooks settings, --max-turns, --max-budget-usd,
+		// --add-dir, --append-system-prompt, --allowedTools and
+		// --disallowedTools; the adapter takes the same as SDK options.
+		return Caps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true,
+			OutputStyle: true, Tools: true, HooksOff: true}
 	case "codex":
-		// model_auto_compact_token_limit, web_search and
-		// sandbox_workspace_write.writable_roots are config keys; the
-		// developer instructions go with thread/start (the built-in
-		// driver) or as session/new's systemPrompt (the adapter).
-		return Caps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true}
+		// model_auto_compact_token_limit, web_search, approvals_reviewer,
+		// sandbox_workspace_write.network_access and .writable_roots are
+		// config keys; the developer instructions go with thread/start
+		// (the built-in driver) or as session/new's systemPrompt (the
+		// adapter).
+		return Caps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true, NetworkAccess: true, ApprovalsReviewer: true}
+	case "goose":
+		return Caps{Compact: "fraction", CompactToggle: true, MaxTurns: true, Unverified: true}
+	case "antigravity", "agy":
+		return Caps{Compact: "tokens_or_percent", Unverified: true}
+	case "copilot":
+		return Caps{Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Tools: true, Sandbox: true, MaxAICredits: true, Unverified: true}
 	}
 	return Caps{}
 }
 
 // Apply turns settings into what a session of program starts with.
-// model and effort are the session's ("" when unset): a built-in driver
-// takes them at launch, and so does Copilot's effort.
-func Apply(program, driver, model, effort string, s Settings) Launch {
+// model, mode and effort are the session's ("" when unset): a built-in
+// driver takes the model and effort at launch, Copilot its effort, and
+// Goose and Antigravity the mode they name themselves (mode is the
+// program's own id, which the session keeps only when it is no
+// permission mode of Paddock's).
+func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 	l := Launch{Env: map[string]string{}, Options: map[string]any{}}
 	for k, v := range s.Options {
 		l.Options[k] = v
@@ -201,13 +249,28 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 		} else if c.Tokens > 0 {
 			skip("compact at fewer than 100000 tokens")
 		}
-		var settings map[string]any
+		// settings-reference: any settings file.
+		settings := map[string]any{}
 		if c.Auto != nil {
-			settings = map[string]any{"autoCompactEnabled": *c.Auto} // settings-reference: any settings file
+			settings["autoCompactEnabled"] = *c.Auto
 		}
+		if st := strings.TrimSpace(s.OutputStyle); st != "" {
+			settings["outputStyle"] = st
+		}
+		if s.HooksOff {
+			settings["disableAllHooks"] = true
+		}
+		allow, deny := cleanList(s.AllowedTools), cleanList(s.DisallowedTools)
 		if native {
 			var args []string
-			if settings != nil {
+			// Variadic flags: their values end at the next flag.
+			if len(allow) > 0 {
+				args = append(args, append([]string{"--allowedTools"}, allow...)...)
+			}
+			if len(deny) > 0 {
+				args = append(args, append([]string{"--disallowedTools"}, deny...)...)
+			}
+			if len(settings) > 0 {
 				b, _ := json.Marshal(settings)
 				args = append(args, "--settings", string(b))
 			}
@@ -230,8 +293,14 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 		}
 		// The adapter passes _meta.claudeCode.options to the Agent SDK.
 		opts := map[string]any{}
-		if settings != nil {
+		if len(settings) > 0 {
 			opts["settings"] = settings
+		}
+		if len(allow) > 0 {
+			opts["allowedTools"] = allow
+		}
+		if len(deny) > 0 {
+			opts["disallowedTools"] = deny
 		}
 		if s.MaxTurns > 0 {
 			opts["maxTurns"] = s.MaxTurns
@@ -265,6 +334,9 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 				cfg["web_search"] = v
 			}
 		}
+		if v := strings.TrimSpace(s.ApprovalsReviewer); v != "" {
+			cfg["approvals_reviewer"] = v
+		}
 		if s.MaxTurns > 0 {
 			skip("max turns")
 		}
@@ -277,13 +349,23 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 				b, _ := json.Marshal(dirs) // a JSON array of strings is a TOML one
 				args = append(args, "-c", "sandbox_workspace_write.writable_roots="+string(b))
 			}
+			if s.NetworkAccess != nil {
+				args = append(args, "-c", "sandbox_workspace_write.network_access="+strconv.FormatBool(*s.NetworkAccess))
+			}
 			args = append(args, s.Args...)
 			l.Meta = paddockMeta(model, effort, args, cfg, s.Instructions)
 			l.OwnModel = true
 			break
 		}
+		sw := map[string]any{}
 		if len(dirs) > 0 {
-			cfg["sandbox_workspace_write"] = map[string]any{"writable_roots": dirs}
+			sw["writable_roots"] = dirs
+		}
+		if s.NetworkAccess != nil {
+			sw["network_access"] = *s.NetworkAccess
+		}
+		if len(sw) > 0 {
+			cfg["sandbox_workspace_write"] = sw
 		}
 		if len(cfg) > 0 {
 			l.JSONEnv = map[string]map[string]any{"CODEX_CONFIG": cfg}
@@ -304,14 +386,25 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 		if s.MaxTurns > 0 {
 			l.Env["GOOSE_MAX_TURNS"] = strconv.Itoa(s.MaxTurns)
 		}
+		// GOOSE_MODE: auto, approve or smart_approve. GOOSE_MODEL: the
+		// model, of the provider Paddock's wiring (or the user's own
+		// GOOSE_PROVIDER, an Extra environment line) names.
+		switch mode {
+		case "auto", "approve", "smart_approve":
+			l.Env["GOOSE_MODE"] = mode
+		}
+		if own(model) {
+			l.Env["GOOSE_MODEL"] = model
+		}
 		if s.BudgetUSD > 0 {
 			skip("budget")
 		}
 		l.Dirs, l.Prompt = dirs, s.Instructions
 		l.Args = append(l.Args, s.Args...)
 	case "antigravity", "agy":
-		// AGY_CLI_AUTO_COMPACT_OVERRIDE: a token count (700000) or a
-		// percentage of the window (80%).
+		// AGY_CLI_AUTO_COMPACT_OVERRIDE: a token count (700000, 800K,
+		// 0.5M) or a percentage of the window (80%); --mode (accept-edits,
+		// auto, plan) and --effort for the session.
 		switch {
 		case c.Tokens > 0:
 			l.Env["AGY_CLI_AUTO_COMPACT_OVERRIDE"] = strconv.FormatInt(c.Tokens, 10)
@@ -321,6 +414,14 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 		if c.Auto != nil {
 			skip("auto-compact on/off")
 		}
+		switch mode {
+		case "accept-edits", "auto", "plan":
+			l.Args = append(l.Args, "--mode="+mode)
+		}
+		if effort != "" {
+			l.Args = append(l.Args, "--effort="+effort)
+			l.OwnEffort = true
+		}
 		general(&l, s, dirs, skip)
 	case "copilot":
 		// copilot --effort=LEVEL (low, medium, high, xhigh, max).
@@ -328,9 +429,45 @@ func Apply(program, driver, model, effort string, s Settings) Launch {
 			l.Args = append(l.Args, "--effort="+effort)
 			l.OwnEffort = true
 		}
+		// COPILOT_MODEL, --sandbox, --max-ai-credits, and --allow-tool /
+		// --deny-tool (a comma-separated list each).
+		if own(model) {
+			l.Env["COPILOT_MODEL"] = model
+		}
+		if s.Sandbox {
+			l.Args = append(l.Args, "--sandbox")
+		}
+		if s.MaxAICredits > 0 {
+			l.Args = append(l.Args, "--max-ai-credits="+formatFloat(s.MaxAICredits))
+		}
+		if allow := cleanList(s.AllowedTools); len(allow) > 0 {
+			l.Args = append(l.Args, "--allow-tool="+strings.Join(allow, ","))
+		}
+		if deny := cleanList(s.DisallowedTools); len(deny) > 0 {
+			l.Args = append(l.Args, "--deny-tool="+strings.Join(deny, ","))
+		}
 		general(&l, s, dirs, skip) // auto-compact: Paddock's, between turns
 	default:
 		general(&l, s, dirs, skip) // so is this program's
+	}
+	// What a program has no field for is said, not dropped silently.
+	caps := Supports(program, driver)
+	for _, x := range []struct {
+		set  bool
+		has  bool
+		name string
+	}{
+		{s.OutputStyle != "", caps.OutputStyle, "output style"},
+		{len(s.AllowedTools) > 0 || len(s.DisallowedTools) > 0, caps.Tools, "allowed and disallowed tools"},
+		{s.HooksOff, caps.HooksOff, "hooks off"},
+		{s.NetworkAccess != nil, caps.NetworkAccess, "network access in the sandbox"},
+		{s.ApprovalsReviewer != "", caps.ApprovalsReviewer, "approvals reviewer"},
+		{s.Sandbox, caps.Sandbox, "sandbox"},
+		{s.MaxAICredits > 0, caps.MaxAICredits, "AI credit limit"},
+	} {
+		if x.set && !x.has {
+			skip(x.name)
+		}
 	}
 	for k, v := range s.Env {
 		l.Env[k] = v
@@ -394,6 +531,21 @@ func cleanDirs(dirs []string) []string {
 	}
 	return out
 }
+
+// cleanList trims the entries and keeps each non-empty one once.
+func cleanList(list []string) []string {
+	var out []string
+	for _, x := range list {
+		if x = strings.TrimSpace(x); x != "" && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// own reports whether model is one the program can be asked for by name
+// (not one of Paddock's model groups).
+func own(model string) bool { return model != "" && !strings.HasPrefix(model, "group/") }
 
 func clamp(v, lo, hi int) int { return max(lo, min(hi, v)) }
 

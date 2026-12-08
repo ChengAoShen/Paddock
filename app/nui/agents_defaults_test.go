@@ -37,7 +37,7 @@ func defaultOf(t *testing.T, src *resSource, id string) client.AgentDefault {
 func TestDefaultsEditorClaude(t *testing.T) {
 	nui.SetLang("en")
 	a, src := newResApp(t, "/agents", nui.Platform{})
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := ui.NewTester(a.View, 1440, 2000)
 	tt.Frame()
 	tt.Frame()
 	openDefaults(t, tt, "Claude Code")
@@ -107,7 +107,7 @@ func TestDefaultsEditorClaude(t *testing.T) {
 func TestDefaultsEditorByProgram(t *testing.T) {
 	nui.SetLang("en")
 	a, src := newResApp(t, "/agents", nui.Platform{})
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := ui.NewTester(a.View, 1440, 2000)
 	tt.Frame()
 	tt.Frame()
 	openDefaults(t, tt, "Codex")
@@ -179,7 +179,7 @@ func TestDefaultsEditorByProgram(t *testing.T) {
 func TestDefaultsEditorPhone(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newResApp(t, "/agents", nui.Platform{})
-	tt := ui.NewTester(a.PhoneView("/agents"), 390, 2200)
+	tt := ui.NewTester(a.PhoneView("/agents"), 390, 3600)
 	tt.Frame()
 	tt.Frame()
 	openDefaults(t, tt, "Claude Code")

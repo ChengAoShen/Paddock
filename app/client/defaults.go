@@ -42,6 +42,18 @@ type AgentDefault struct {
 	Options      map[string]any    `json:"options,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
 	Args         []string          `json:"args,omitempty"`
+
+	// More of them, each for the programs whose Program.Tunable offers it:
+	// Claude Code's output style, tools and hooks, Codex's sandbox network
+	// access and approvals reviewer, Copilot's sandbox and AI-credit limit.
+	OutputStyle       string   `json:"output_style,omitempty"`
+	AllowedTools      []string `json:"allowed_tools,omitempty"`
+	DisallowedTools   []string `json:"disallowed_tools,omitempty"`
+	HooksOff          bool     `json:"hooks_off,omitempty"`
+	NetworkAccess     *bool    `json:"network_access,omitempty"`
+	ApprovalsReviewer string   `json:"approvals_reviewer,omitempty"`
+	Sandbox           bool     `json:"sandbox,omitempty"`
+	MaxAICredits      float64  `json:"max_ai_credits,omitempty"`
 }
 
 // CompactDefault says when the agent compacts its conversation by itself:
@@ -70,6 +82,17 @@ type AgentCaps struct {
 	Instructions bool     `json:"instructions,omitempty"`
 	WebSearch    bool     `json:"web_search,omitempty"`
 	Efforts      []string `json:"efforts,omitempty"`
+
+	OutputStyle       bool `json:"output_style,omitempty"`
+	Tools             bool `json:"tools,omitempty"`
+	HooksOff          bool `json:"hooks_off,omitempty"`
+	NetworkAccess     bool `json:"network_access,omitempty"`
+	ApprovalsReviewer bool `json:"approvals_reviewer,omitempty"`
+	Sandbox           bool `json:"sandbox,omitempty"`
+	MaxAICredits      bool `json:"max_ai_credits,omitempty"`
+	// Unverified: set from the program's documentation; Paddock has not
+	// run it to confirm. The editor tags the program's fields.
+	Unverified bool `json:"unverified,omitempty"`
 }
 
 // AgentReported is what a program offered when a session of it last

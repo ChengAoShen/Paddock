@@ -39,6 +39,7 @@ type state struct {
 	jobs   map[string]*job
 	errs   map[string]string // DefaultsEditor's errors, by program
 	drafts map[string]*draft // the working settings being edited, by program
+	groups map[string]bool   // the editor's folds, as left (kept between launches)
 	sheet  setupSheet
 }
 
@@ -348,65 +349,76 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 		}, done)
 	}
 	save := func(change func(d *client.AgentDefault)) { saveThen(change, nil) }
-	field := func(label string, build func()) { editorField(c, p, label, build) }
-	editorRow(c, p, "defaults", 4, func() {
-		field(nui.T("Default model"), func() {
-			v := cur.Model
-			if fit(p, nui.ModelPicker(c, &v, w.Models, "", 240)).Changed() {
-				save(func(d *client.AgentDefault) { d.Model = v })
+	field := func(label string, build func()) { editorField(c, p, label, "", build) }
+	// Mode and effort are the program's own: said when only its
+	// documentation vouches for them.
+	tagged := func(label string, build func()) {
+		note := ""
+		if pr.Tunable.Unverified {
+			note = pr.Name
+		}
+		editorField(c, p, label, note, build)
+	}
+	top := func() {
+		editorRow(c, p, "defaults", 4, func() {
+			field(nui.T("Default model"), func() {
+				v := cur.Model
+				if fit(p, nui.ModelPicker(c, &v, w.Models, "", 240)).Changed() {
+					save(func(d *client.AgentDefault) { d.Model = v })
+				}
+			})
+			if modes := modesOf(pr, cur.Driver); len(modes) > 0 {
+				tagged(nui.T("Mode"), func() {
+					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
+					for _, m := range modes {
+						opts = append(opts, nui.Option{Value: m[0], Label: nui.T(m[1])})
+					}
+					v := cur.Mode
+					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
+						save(func(d *client.AgentDefault) { d.Mode = v })
+					}
+				})
+			}
+			if efforts := effortsOf(pr); len(efforts) > 0 {
+				tagged(nui.T("Reasoning effort"), func() {
+					opts := []nui.Option{{Value: "", Label: nui.T("Default")}}
+					for _, e := range efforts {
+						opts = append(opts, nui.Option{Value: e[0], Label: nui.T(e[1])})
+					}
+					v := cur.Effort
+					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
+						save(func(d *client.AgentDefault) { d.Effort = v })
+					}
+				})
+			}
+			field(nui.T("Device"), func() {
+				opts := []nui.Option{{Value: "", Label: nui.T("The Hub")}}
+				for _, d := range w.Devices {
+					if d.Perm == "" && d.Kind != "phone" {
+						opts = append(opts, nui.Option{Value: d.Name, Label: d.Name})
+					}
+				}
+				v := cur.Device
+				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
+					save(func(d *client.AgentDefault) { d.Device = v })
+				}
+			})
+			if pr.Native {
+				field(nui.T("Connection"), func() {
+					v := cur.Driver
+					opts := []nui.Option{{Value: "", Label: nui.T("ACP adapter")}, {Value: "native", Label: nui.T("Native protocol")}}
+					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Field: p.Phone})).Changed() {
+						save(func(d *client.AgentDefault) { d.Driver = v })
+					}
+				})
+			}
+			field(nui.T("Models through"), func() { routeChoice(c, p, w, id, cur, save) })
+			if e := st.errs[id]; e != "" {
+				nui.ErrorText(c, e)
 			}
 		})
-		if modes := modesOf(pr, cur.Driver); len(modes) > 0 {
-			field(nui.T("Mode"), func() {
-				opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
-				for _, m := range modes {
-					opts = append(opts, nui.Option{Value: m[0], Label: nui.T(m[1])})
-				}
-				v := cur.Mode
-				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-					save(func(d *client.AgentDefault) { d.Mode = v })
-				}
-			})
-		}
-		if efforts := effortsOf(pr); len(efforts) > 0 {
-			field(nui.T("Reasoning effort"), func() {
-				opts := []nui.Option{{Value: "", Label: nui.T("Default")}}
-				for _, e := range efforts {
-					opts = append(opts, nui.Option{Value: e[0], Label: nui.T(e[1])})
-				}
-				v := cur.Effort
-				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-					save(func(d *client.AgentDefault) { d.Effort = v })
-				}
-			})
-		}
-		field(nui.T("Device"), func() {
-			opts := []nui.Option{{Value: "", Label: nui.T("The Hub")}}
-			for _, d := range w.Devices {
-				if d.Perm == "" && d.Kind != "phone" {
-					opts = append(opts, nui.Option{Value: d.Name, Label: d.Name})
-				}
-			}
-			v := cur.Device
-			if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-				save(func(d *client.AgentDefault) { d.Device = v })
-			}
-		})
-		if pr.Native {
-			field(nui.T("Connection"), func() {
-				v := cur.Driver
-				opts := []nui.Option{{Value: "", Label: nui.T("ACP adapter")}, {Value: "native", Label: nui.T("Native protocol")}}
-				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Field: p.Phone})).Changed() {
-					save(func(d *client.AgentDefault) { d.Driver = v })
-				}
-			})
-		}
-		field(nui.T("Models through"), func() { routeChoice(c, p, w, id, cur, save) })
-		if e := st.errs[id]; e != "" {
-			nui.ErrorText(c, e)
-		}
-	})
-	settingsEditor(c, p, st, pr, cur, saveThen)
+	}
+	settingsEditor(c, p, st, pr, cur, top, saveThen)
 }
 
 // ── Set up ──────────────────────────────────────────────────

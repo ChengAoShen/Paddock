@@ -77,7 +77,7 @@ func TestDraftApply(t *testing.T) {
 	}
 	// It reads back as it was written.
 	back := newDraft(got, claude)
-	if back.compact != "off" || !back.custom || back.share != 72 || back.turns != "40" || back.budget != "2.5" || !back.advanced || back.env != "A=1\nB= two words" {
+	if back.compact != "off" || !back.custom || back.share != 72 || back.turns != "40" || back.budget != "2.5" || back.env != "A=1\nB= two words" {
 		t.Fatalf("read back = %+v", back)
 	}
 	if again, err := back.apply(got, claude, true, true); err != nil || !sameDefault(again, got) {

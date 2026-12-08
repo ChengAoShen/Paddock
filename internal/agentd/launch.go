@@ -19,7 +19,7 @@ func (s *Session) launch(meta Meta) agentcfg.Launch {
 	if meta.Settings != nil {
 		st = *meta.Settings
 	}
-	return agentcfg.Apply(meta.Agent, meta.Driver, meta.Model, meta.Effort, st)
+	return agentcfg.Apply(meta.Agent, meta.Driver, meta.Model, meta.Mode, meta.Effort, st)
 }
 
 // setEnv sets a variable of the agent's environment. A JSON object given
