@@ -805,27 +805,41 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 					if len(a.hosts) > 0 {
 						ui.Column(c.Key("f:hosts")).Gap(6).Children(func() {
 							nui.SectLabel(c, nui.T("From your SSH config"))
-							ui.Row(c).Wrap().Gap(6).Children(func() {
-								for _, h := range a.hosts {
-									tip := h.HostName
-									if h.User != "" && tip != "" {
-										tip = h.User + "@" + tip
+							// A short list that scrolls, filtered by what the
+							// Host field holds; each shows where it goes.
+							q := strings.ToLower(strings.TrimSpace(a.host))
+							var shown []client.SSHHost
+							for _, h := range a.hosts {
+								if q == "" || strings.Contains(strings.ToLower(h.Alias+" "+h.HostName+" "+h.User), q) || h.Alias == a.host {
+									shown = append(shown, h)
+								}
+							}
+							if len(shown) == 0 {
+								nui.Faint(c, nui.T("No host in your SSH config matches."))
+								return
+							}
+							nui.Scroll(c).MaxHeight(168).Radius(8).Border(1, k.FieldBorder).Children(func() {
+								for _, h := range shown {
+									to := h.HostName
+									if h.User != "" && to != "" {
+										to = h.User + "@" + to
 									}
-									b := ui.ButtonBase(c.Key("h:"+h.Alias)).Height(26).Padding(0, 10).Radius(nui.RTag).Background(k.Well).Label(h.Alias)
-									if tip != "" {
-										b.Tooltip(tip)
-									}
+									row := ui.ButtonBase(c.Key("h:"+h.Alias)).Height(30).Padding(0, 10).Gap(10).Justify(ui.Start).Label(h.Alias)
 									if a.host == h.Alias {
-										b.Border(1, k.Accent)
+										row.Background(k.AccentSoft)
+									} else if row.Hovered() {
+										row.Background(k.Hover)
 									}
-									b.Children(func() {
-										ui.Text(c, h.Alias).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
+									row.Children(func() {
+										ui.Text(c, h.Alias).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(0)
+										ui.Text(c, to).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1).MinWidth(0)
 									})
-									if b.Clicked() {
+									if row.Clicked() {
 										a.host = h.Alias
 									}
 								}
 							})
+							nui.Faint(c, nui.T("{0} hosts · type in Host to filter", len(a.hosts)))
 						})
 					}
 					ui.Column(c.Key("f:host")).Gap(4).Children(func() {

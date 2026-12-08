@@ -37,6 +37,8 @@ var zhNative = map[string]string{
 	"Get a key: {0}":                         "获取 Key：{0}",
 	"Add to the pool":                        "加入额度池",
 	"Added to the pool":                      "已加入额度池",
+	"No host in your SSH config matches.":    "SSH 配置里没有匹配的主机。",
+	"{0} hosts · type in Host to filter":     "共 {0} 台主机 · 在「主机」里输入即可筛选",
 	// The terminal panel under the page.
 	"New shell":              "新终端",
 	"In its own window":      "在独立窗口中",

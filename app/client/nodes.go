@@ -181,7 +181,9 @@ func (l *Live) SSHHosts(ctx context.Context) ([]SSHHost, error) {
 }
 
 func (m *Mock) SSHHosts(ctx context.Context) ([]SSHHost, error) {
-	return []SSHHost{{Alias: "gpu-box", HostName: "10.0.0.7", User: "me"}, {Alias: "lab-server", HostName: "lab.example.edu"}}, nil
+	return []SSHHost{{Alias: "gpu-box", HostName: "10.0.0.7", User: "me"}, {Alias: "lab-server", HostName: "lab.example.edu"},
+		{Alias: "studio", HostName: "studio.local", User: "kelvin"}, {Alias: "studio-2", HostName: "192.168.1.31"}, {Alias: "mac-mini", HostName: "mini.local"},
+		{Alias: "nas", HostName: "192.168.1.5", User: "admin"}, {Alias: "pi", HostName: "raspberrypi.local", User: "pi"}}, nil
 }
 
 func (l *Live) RenameNode(ctx context.Context, name, label string) error {
