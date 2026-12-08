@@ -180,7 +180,11 @@ func mcpConfig(servers []acp.McpServer) string {
 func (s *session) launch(ctx context.Context) error {
 	cmd := exec.Command(s.a.opts.bin(), s.args()...)
 	cmd.Dir = s.cwd
-	cmd.Env = append(os.Environ(), s.a.opts.Env...)
+	// A sub-agent's text and thinking come with its tool calls when asked
+	// for (documented as --forward-subagent-text; the variable does the
+	// same, and a Claude Code without it ignores it where the flag would
+	// be refused): they are its card's latest message.
+	cmd.Env = append(append(os.Environ(), "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1"), s.a.opts.Env...)
 	stderr := s.a.opts.Stderr
 	if stderr == nil {
 		stderr = os.Stderr

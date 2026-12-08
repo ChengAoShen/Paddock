@@ -196,7 +196,14 @@ func summary(us []acp.SessionNotification) []string {
 			if strings.Contains(string(tc.Meta), `"append":true`) {
 				s += " +"
 			}
+			if i := strings.Index(string(tc.Meta), `"parentToolCallId":"`); i >= 0 {
+				s += " parent=" + strings.SplitN(string(tc.Meta)[i+20:], `"`, 2)[0]
+			}
 			out = append(out, s)
+		case acp.UpdateSubagent:
+			var m struct{ ToolCallID, Message, Thought string }
+			_ = json.Unmarshal(u.Raw, &m)
+			out = append(out, fmt.Sprintf("%s %s %s%s", u.Kind, m.ToolCallID, m.Message, m.Thought))
 		case acp.UpdatePlan:
 			s := u.Kind
 			for _, e := range u.Plan {
@@ -468,6 +475,33 @@ func TestFailures(t *testing.T) {
 	}
 	if err := c.callErr("session/prompt", acp.PromptRequest{SessionID: "nope", Prompt: []acp.ContentBlock{acp.TextBlock("x")}}, nil); !acp.IsCode(err, acp.CodeNotFound) {
 		t.Errorf("unknown session: %v", err)
+	}
+}
+
+// A spawned sub-agent is a tool call that stays in progress while the agent
+// works and ends with it; its thread's tool calls are steps (tagged with the
+// call they belong to) and its messages its latest message; another
+// thread's items are no one's.
+func TestSubagentThread(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	if res, err := c.prompt(sid, "spawn"); err != nil || res.StopReason != acp.StopEndTurn {
+		t.Fatalf("prompt = %+v, %v", res, err)
+	}
+	want := []string{
+		`tool_call sp1 other in_progress "Spawn agent"`,
+		`tool_call_update sp1 other in_progress "Spawn agent"`,
+		`tool_call child-1:c1 execute in_progress "Run git diff" parent=sp1`,
+		`tool_call_update child-1:c1 execute completed "Run git diff" out("+a") parent=sp1`,
+		`subagent_update sp1 Looks fine.`,
+		`tool_call w1 other completed "Agent: wait"`,
+		`tool_call_update sp1  completed "" out("Looks fine.")`,
+		`agent_message_chunk Done.`,
+	}
+	got := summary(c.take())
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("updates:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
 	}
 }
 

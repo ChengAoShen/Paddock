@@ -1,0 +1,13 @@
+[
+  {"name": "claude Task", "title": "Explore the sign-in flow", "claudeTool": "Task", "input": {"description": "Explore the sign-in flow", "subagent_type": "Explore", "prompt": "map it"}, "subagent": true},
+  {"name": "claude Agent, no input yet", "title": "Task", "claudeTool": "Agent", "input": null, "subagent": true},
+  {"name": "claude Bash", "title": "Run go test", "claudeTool": "Bash", "input": {"command": "go test"}, "subagent": false},
+  {"name": "codex spawn", "title": "Agent: reviewer", "input": {"subagent_type": "reviewer", "description": "Review the diff", "prompt": "Review the diff"}, "subagent": true},
+  {"name": "acp spawn_agent by its title", "title": "spawn_agent", "input": null, "subagent": true},
+  {"name": "acp Spawn_Subagent", "title": "Spawn_Subagent", "input": {"prompt": "x"}, "subagent": true},
+  {"name": "acp agent_type", "title": "Hand over to a helper", "input": {"agent_type": "helper", "description": "Help"}, "subagent": true},
+  {"name": "acp task with a prompt", "title": "task", "input": {"prompt": "write the tests"}, "subagent": true},
+  {"name": "acp task without a prompt", "title": "task", "input": {"id": 4}, "subagent": false},
+  {"name": "plain read", "title": "Read main.go", "input": {"path": "main.go"}, "subagent": false},
+  {"name": "paddock delegate", "title": "paddock: delegate", "input": {"task": "do it", "agent": "codex"}, "subagent": false}
+]

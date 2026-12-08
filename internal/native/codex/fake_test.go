@@ -111,6 +111,12 @@ func (f *fakeCodex) notify(method string, p map[string]any) {
 	_ = f.conn.Notify(method, p)
 }
 
+// notifyIn is a notification of another thread: a sub-agent's.
+func (f *fakeCodex) notifyIn(thread, method string, p map[string]any) {
+	p["threadId"] = thread
+	_ = f.conn.Notify(method, p)
+}
+
 func (f *fakeCodex) say(turn, item, text string) {
 	f.notify("item/agentMessage/delta", map[string]any{"turnId": turn, "itemId": item, "delta": text})
 }
@@ -188,6 +194,27 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		f.mu.Unlock()
 		f.notify("thread/tokenUsage/updated", map[string]any{"turnId": turn, "tokenUsage": map[string]any{"last": usage, "total": total, "modelContextWindow": 200000}})
 		f.say(turn, "m2", "decision="+cmd+","+edit)
+		f.done(turn, "completed", "")
+	case "spawn":
+		// A sub-agent: spawned (the call ends at once), working in a thread
+		// of its own, and ended as a wait call tells.
+		spawn := map[string]any{"type": "collabAgentToolCall", "id": "sp1", "tool": "spawnAgent", "status": "inProgress",
+			"senderThreadId": "thread-1", "receiverThreadIds": []any{}, "prompt": "Review the diff\nand report", "agentsStates": map[string]any{}}
+		f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": spawn})
+		spawn["status"], spawn["receiverThreadIds"] = "completed", []any{"child-1"}
+		spawn["agentsStates"] = map[string]any{"child-1": map[string]any{"status": "running"}}
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": spawn})
+		f.notifyIn("child-1", "item/reasoning/summaryTextDelta", map[string]any{"turnId": "ct1", "itemId": "cr1", "delta": "x"})
+		f.notifyIn("child-1", "item/started", map[string]any{"turnId": "ct1", "item": map[string]any{"type": "commandExecution", "id": "c1", "command": "git diff", "status": "inProgress"}})
+		f.notifyIn("child-1", "item/completed", map[string]any{"turnId": "ct1", "item": map[string]any{"type": "commandExecution", "id": "c1", "command": "git diff",
+			"status": "completed", "aggregatedOutput": "+a\n", "exitCode": 0}})
+		f.notifyIn("child-1", "item/completed", map[string]any{"turnId": "ct1", "item": map[string]any{"type": "agentMessage", "id": "cm1", "text": "Looks fine."}})
+		f.notifyIn("child-2", "item/completed", map[string]any{"turnId": "ct2", "item": map[string]any{"type": "agentMessage", "id": "xm", "text": "not ours"}})
+		f.notifyIn("child-1", "turn/completed", map[string]any{"turn": map[string]any{"id": "ct1", "status": "completed", "items": []any{}}})
+		wait := map[string]any{"type": "collabAgentToolCall", "id": "w1", "tool": "wait", "status": "completed", "senderThreadId": "thread-1",
+			"receiverThreadIds": []any{"child-1"}, "agentsStates": map[string]any{"child-1": map[string]any{"status": "completed", "message": "Looks fine."}}}
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": wait})
+		f.say(turn, "m1", "Done.")
 		f.done(turn, "completed", "")
 	case "wait":
 		f.say(turn, "m1", "waiting")

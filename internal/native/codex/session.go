@@ -43,6 +43,7 @@ type session struct {
 	items     map[string]*acp.ToolCall // tool calls shown, by item id
 	limits    map[string]string        // rate limit windows' state last told, by name
 	total     *tokenBreakdown          // the thread's tokens as last told
+	threads   map[string]string        // a sub-agent's thread id: the spawn call (item id) it belongs to
 }
 
 // turn is a running session/prompt.
@@ -272,8 +273,13 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		Retry  bool        `json:"willRetry"`
 		Index  int         `json:"summaryIndex"`
 		Limits *rateLimits `json:"rateLimits"`
+		Thread string      `json:"threadId"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
+		return
+	}
+	if p.Thread != "" && p.Thread != s.id {
+		s.subagentNotify(method, p.Thread, p.Item)
 		return
 	}
 	switch method {
@@ -318,6 +324,8 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 	case "item/started":
 		if p.Item.Type == "contextCompaction" {
 			s.update(map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "started"})
+		} else if p.Item.Type == "collabAgentToolCall" {
+			s.collab(p.Item)
 		} else if tc, ok := toolCall(p.Item); ok {
 			s.tool(tc)
 		}
@@ -333,6 +341,8 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			}
 		case "contextCompaction":
 			s.update(map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"})
+		case "collabAgentToolCall":
+			s.collab(p.Item)
 		default:
 			if tc, ok := toolCall(p.Item); ok {
 				s.tool(tc)
@@ -516,6 +526,8 @@ func (s *session) replay(th thread) {
 				s.text(acp.UpdateAgentThought, joinParts(it.Summary))
 			case "contextCompaction":
 				s.update(map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"})
+			case "collabAgentToolCall":
+				s.collab(it)
 			default:
 				if tc, ok := toolCall(it); ok {
 					s.tool(tc)

@@ -119,17 +119,42 @@ func (s *session) assistant(parent string, raw json.RawMessage) {
 	for _, b := range m.Content {
 		switch b.Type {
 		case "text":
-			if parent == "" && !streamed {
+			if parent != "" {
+				s.subagentSays(parent, "message", b.Text)
+			} else if !streamed {
 				s.text(acp.UpdateAgentMessage, b.Text)
 			}
 		case "thinking":
-			if parent == "" && !streamed {
+			if parent != "" {
+				s.subagentSays(parent, "thought", shortThought(b.Thinking))
+			} else if !streamed {
 				s.text(acp.UpdateAgentThought, b.Thinking)
 			}
 		case "tool_use":
 			s.toolUse(parent, b.ID, b.Name, b.Input)
 		}
 	}
+}
+
+// subagentSays tells what a sub-agent says (field is message or thought)
+// as a subagent_update of its tool call, which its card shows as its
+// latest message; it is no part of the conversation's own text. Claude
+// Code sends it only when asked to forward it (see launch).
+func (s *session) subagentSays(parent, field, text string) {
+	if text = strings.TrimSpace(text); text != "" {
+		s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateSubagent, "toolCallId": parent, field: text})
+	}
+}
+
+// shortThought is the first lines of a sub-agent's thinking, which a card
+// shows as a hint of what it is doing, not as a transcript.
+func shortThought(s string) string {
+	const max = 240
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > max {
+		s = strings.TrimSpace(string(r[:max])) + "…"
+	}
+	return s
 }
 
 // user maps a user message: Claude reports tool results this way.

@@ -149,8 +149,12 @@ func (f *fake) stream(ev map[string]any) {
 	f.out(map[string]any{"type": "stream_event", "event": ev, "parent_tool_use_id": nil, "session_id": f.sid})
 }
 
-func (f *fake) assistant(id string, blocks ...any) {
-	f.out(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "session_id": f.sid, "message": map[string]any{
+func (f *fake) assistant(id string, blocks ...any) { f.assistantIn(nil, id, blocks...) }
+
+// assistantIn is an assistant message of the sub-agent run by the tool call
+// parent (nil: the main conversation).
+func (f *fake) assistantIn(parent any, id string, blocks ...any) {
+	f.out(map[string]any{"type": "assistant", "parent_tool_use_id": parent, "session_id": f.sid, "message": map[string]any{
 		"id": id, "role": "assistant", "model": "claude-fake-1", "content": blocks,
 		"usage": map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 0},
 	}})
@@ -270,6 +274,18 @@ func (f *fake) turn(u map[string]any) {
 		f.stream(map[string]any{"type": "content_block_stop", "index": 0})
 		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": in})
 		f.toolResult("tu1", f.cwd, false)
+		f.say("m2", "Done.")
+		f.result("success", "end_turn")
+	case "sub":
+		// A Task call whose sub-agent thinks, reads a file and says what it found.
+		in := map[string]any{"description": "Map sign-in", "subagent_type": "Explore", "prompt": "map it"}
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Task", "input": in})
+		f.assistantIn("tu1", "s1", map[string]any{"type": "thinking", "thinking": "Where is the handler?"},
+			map[string]any{"type": "tool_use", "id": "tu2", "name": "Read", "input": map[string]any{"file_path": filepath.Join(f.cwd, "h.go")}})
+		f.out(map[string]any{"type": "user", "parent_tool_use_id": "tu1", "session_id": f.sid, "message": map[string]any{
+			"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu2", "content": "package h"}}}})
+		f.assistantIn("tu1", "s2", map[string]any{"type": "text", "text": "The handler is h.go."})
+		f.toolResult("tu1", "Found it: h.go", false)
 		f.say("m2", "Done.")
 		f.result("success", "end_turn")
 	case "retry":

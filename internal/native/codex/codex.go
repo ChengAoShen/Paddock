@@ -208,7 +208,7 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	s := &session{agent: a, cwd: cwd, mode: defaultMode, items: map[string]*acp.ToolCall{}}
+	s := &session{agent: a, cwd: cwd, mode: defaultMode, items: map[string]*acp.ToolCall{}, threads: map[string]string{}}
 	args := appServerArgs(os.Getenv(BaseURLEnv), req.McpServers)
 	proc, err := startAppServer(ctx, a.opts, cwd, args, acp.Handlers{Request: s.serverRequest, Notify: s.serverNotify})
 	if err != nil {

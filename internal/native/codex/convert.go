@@ -95,6 +95,22 @@ type threadItem struct {
 	} `json:"action"`
 
 	Path string `json:"path"` // imageView
+
+	// collabAgentToolCall: Tool is spawnAgent, sendInput, wait, ...; the
+	// receivers are the threads of the agents it is about (for a spawn,
+	// the new one), with the last status known of each.
+	SenderThread    string                 `json:"senderThreadId"`
+	ReceiverThreads []string               `json:"receiverThreadIds"`
+	Prompt          *string                `json:"prompt"`
+	Model           *string                `json:"model"`
+	AgentsStates    map[string]agentStatus `json:"agentsStates"`
+}
+
+// agentStatus is a CollabAgentState: pendingInit, running, interrupted,
+// completed, errored, shutdown or notFound, with its last message.
+type agentStatus struct {
+	Status  string  `json:"status"`
+	Message *string `json:"message"`
 }
 
 type fileChange struct {
@@ -180,6 +196,20 @@ func toolCall(it threadItem) (tc acp.ToolCall, ok bool) {
 		tc.Kind, tc.Title = "other", "Generate image"
 	case "collabAgentToolCall":
 		tc.Kind, tc.Title = "other", "Agent: "+it.Tool
+		if it.Tool == "spawnAgent" {
+			// A sub-agent: the input says so in the words every agent's
+			// sub-agent calls have (internal/subagent), which gives it a card.
+			tc.Title = "Spawn agent"
+			prompt, model := "", ""
+			if it.Prompt != nil {
+				prompt = *it.Prompt
+			}
+			if it.Model != nil {
+				model = *it.Model
+			}
+			tc.RawInput = rawJSON(map[string]any{"subagent_type": firstNonEmpty(model, "general-purpose"),
+				"description": firstLine(prompt, 120), "prompt": prompt, "threads": it.ReceiverThreads})
+		}
 	default:
 		return tc, false
 	}

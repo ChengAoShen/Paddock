@@ -179,6 +179,10 @@ func summary(u acp.SessionUpdate) string {
 			parts = append(parts, e.Content+"="+e.Status)
 		}
 		return "plan:" + strings.Join(parts, ",")
+	case acp.UpdateSubagent:
+		var m struct{ ToolCallID, Message, Thought string }
+		_ = json.Unmarshal(u.Raw, &m)
+		return fmt.Sprintf("sub:%s:%s:%s", m.ToolCallID, m.Message, m.Thought)
 	case acp.UpdateUsage:
 		return fmt.Sprintf("usage:%d/%d", u.Usage.Used, u.Usage.Size)
 	case acp.UpdateCurrentMode:
@@ -352,6 +356,27 @@ func TestToolRunsWithoutPermission(t *testing.T) {
 	expect(t, c.take(), []string{
 		"call:tu1:execute:pending:Run command",
 		"upd:tu1:execute:in_progress:Run pwd",
+		"upd:tu1::completed:",
+		"msg:Done.",
+		"usage:115/100000",
+	})
+}
+
+// A sub-agent's text and thinking are told as updates of its Task call
+// (its card's latest message), not as the conversation's own, and its tool
+// calls carry the call they belong to.
+func TestSubagentSays(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	if stop, err := c.prompt(s.SessionID, acp.TextBlock("sub")); err != nil || stop != acp.StopEndTurn {
+		t.Fatalf("prompt = %q, %v", stop, err)
+	}
+	expect(t, c.take(), []string{
+		"call:tu1:think:in_progress:Map sign-in",
+		"sub:tu1::Where is the handler?",
+		"call:tu2:read:in_progress:Read h.go",
+		"upd:tu2::completed:",
+		"sub:tu1:The handler is h.go.:",
 		"upd:tu1::completed:",
 		"msg:Done.",
 		"usage:115/100000",

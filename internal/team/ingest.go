@@ -12,6 +12,7 @@ import (
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
 	"paddock/internal/store"
+	"paddock/internal/subagent"
 	"paddock/internal/worktree"
 )
 
@@ -465,24 +466,11 @@ func addUnique(list []string, s string) []string {
 }
 
 // subagentInfo describes a sub-agent an agent opened itself.
-type subagentInfo struct {
-	Type, Description, Prompt string
-	// Placeholder: the input had no description yet (Description is the
-	// tool call's name).
-	Placeholder bool
-}
+type subagentInfo = subagent.Call
 
-// subagentOf recognizes a tool call that runs a sub-agent: Claude Code's
-// Task/Agent tool (rawInput.subagent_type; _meta.claudeCode.toolName) and
-// similar spawn tools of other agents.
+// subagentOf recognizes a tool call that runs a sub-agent by the rule the
+// conversation's cards use too (internal/subagent).
 func subagentOf(raw json.RawMessage, b store.Block) (subagentInfo, bool) {
-	var in map[string]any
-	_ = json.Unmarshal(b.Input, &in)
-	str := func(k string) string { s, _ := in[k].(string); return s }
-	info := subagentInfo{Type: str("subagent_type"), Description: str("description"), Prompt: str("prompt")}
-	if info.Type == "" {
-		info.Type = str("agent_type")
-	}
 	var meta struct {
 		Meta struct {
 			ClaudeCode struct {
@@ -491,22 +479,7 @@ func subagentOf(raw json.RawMessage, b store.Block) (subagentInfo, bool) {
 		} `json:"_meta"`
 	}
 	_ = json.Unmarshal(raw, &meta)
-	switch meta.Meta.ClaudeCode.ToolName {
-	case "Task", "Agent":
-		if info.Type == "" {
-			info.Type = "general-purpose"
-		}
-	}
-	if info.Type == "" {
-		switch strings.ToLower(b.Name) {
-		case "spawn_agent", "spawn_subagent", "subagent":
-			info.Type = "subagent"
-		}
-	}
-	if info.Description == "" {
-		info.Description, info.Placeholder = b.Name, true
-	}
-	return info, info.Type != ""
+	return subagent.Of(b.Name, b.Input, meta.Meta.ClaudeCode.ToolName)
 }
 
 func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, m *store.Message) {
