@@ -37,7 +37,25 @@ type PromptRequest struct {
 	// saved under .paddock/attachments in the session directory, then
 	// attached as Files.
 	Uploads []FileUpload `json:"uploads,omitempty"`
+	// Delivery is how the prompt reaches an agent that is working: one of
+	// the Deliver constants; empty is DeliverQueue.
+	Delivery string `json:"delivery,omitempty"`
 }
+
+// Deliveries: how a prompt sent while a turn runs reaches the agent. An
+// idle agent runs the prompt at once whichever is asked.
+const (
+	// DeliverQueue runs it after the running turn and the prompts already
+	// waiting.
+	DeliverQueue = "queue"
+	// DeliverSteer hands it to the running turn, which reads it at its
+	// next step (agents that can: Meta.Steer). Without a turn to steer, or
+	// with an agent that cannot, it runs next.
+	DeliverSteer = "steer"
+	// DeliverInterrupt stops the running turn and runs it next; the other
+	// waiting prompts stay, after it.
+	DeliverInterrupt = "interrupt"
+)
 
 // FileUpload is a file sent with a prompt: its Name and base64 Data.
 type FileUpload struct {
@@ -60,6 +78,9 @@ type PromptRecord struct {
 	Context string       `json:"context,omitempty"`
 	Images  []Attachment `json:"images,omitempty"`
 	Files   []string     `json:"files,omitempty"`
+	// Steered: the prompt was handed to the turn that was running
+	// (DeliverSteer); no turn of its own follows it.
+	Steered bool `json:"steered,omitempty"`
 	// Origin is set when Paddock sent the prompt itself: "approval" for a
 	// deny reason delivered on its own.
 	Origin string `json:"origin,omitempty"`
@@ -89,6 +110,9 @@ type Session struct {
 	seq     int64
 	subs    map[chan Event]struct{}
 	queue   []PromptRecord
+	paused  bool // the queue waits for the user: a Stop left prompts in it
+	running bool // a turn is running
+	steer   bool // the agent takes a message for its running turn
 	ready   bool
 	stopped bool
 	pending int // permission requests waiting
@@ -119,6 +143,8 @@ func (s *Session) Meta() Meta {
 	defer s.mu.Unlock()
 	meta := s.meta
 	meta.Queue = s.queuedLocked()
+	meta.QueuePaused = s.paused && len(s.queue) > 0
+	meta.Steer = s.steer
 	return meta
 }
 
@@ -132,9 +158,16 @@ func (s *Session) queuedLocked() []QueuedPrompt {
 }
 
 // publishQueueLocked tells clients the queue as it now is (all of it:
-// an event after a restart or a cancel replaces what came before).
+// an event after a restart or a cancel replaces what came before), and
+// whether it is paused.
 func (s *Session) publishQueueLocked() {
-	raw, _ := json.Marshal(map[string]any{"queue": s.queuedLocked()})
+	if len(s.queue) == 0 {
+		s.paused = false // nothing to hold back
+	}
+	raw, _ := json.Marshal(struct {
+		Queue  []QueuedPrompt `json:"queue"`
+		Paused bool           `json:"paused,omitempty"`
+	}{s.queuedLocked(), s.paused})
 	s.publishLocked(EventQueue, raw)
 }
 
@@ -338,8 +371,10 @@ func (s *Session) start(resume bool) {
 		"model":           current,
 		"permission_mode": s.Meta().PermissionMode,
 		"mode":            s.Meta().Mode,
+		"steer":           client.CanSteer(),
 	})
 	s.mu.Lock()
+	s.steer = client.CanSteer()
 	s.ready = true
 	stopped = s.stopped
 	s.mu.Unlock()
@@ -448,19 +483,173 @@ func (s *Session) stop() {
 }
 
 // enqueue adds a prompt; it runs once the agent is ready and earlier
-// prompts are done.
-func (s *Session) enqueue(p PromptRecord) error {
+// prompts are done. first puts it before those; a paused queue takes it
+// first too and goes on (a message sent after a Stop is what the user
+// wants now, and the prompts held back follow it).
+func (s *Session) enqueue(p PromptRecord, first bool) error {
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
 		return errors.New("session is not running; resume it first")
 	}
-	p.ID, p.Queued = newID(), time.Now().UTC()
-	s.queue = append(s.queue, p)
+	if p.ID == "" {
+		p.ID, p.Queued = newID(), time.Now().UTC()
+	}
+	if first || s.paused {
+		s.queue = append([]PromptRecord{p}, s.queue...)
+	} else {
+		s.queue = append(s.queue, p)
+	}
+	s.paused = false
 	s.publishQueueLocked()
 	s.mu.Unlock()
 	s.poke()
 	return nil
+}
+
+// deliver takes a new prompt the way how says (a Deliver constant).
+func (s *Session) deliver(p PromptRecord, how string) error {
+	switch how {
+	case "", DeliverQueue:
+		return s.enqueue(p, false)
+	case DeliverSteer:
+		if ok, err := s.steerInto(p); ok || err != nil {
+			return err
+		}
+		return s.enqueue(p, true)
+	case DeliverInterrupt:
+		s.mu.Lock()
+		running := s.running
+		s.mu.Unlock()
+		if err := s.enqueue(p, true); err != nil {
+			return err
+		}
+		if running {
+			return s.cancel(cancelKeep)
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown delivery %q (queue, steer, interrupt)", how)
+}
+
+// steerInto hands p to the running turn, if there is one and the agent
+// steers. The prompt then belongs to that turn: its event is marked
+// steered and no turn starts for it. false: nothing was sent.
+func (s *Session) steerInto(p PromptRecord) (bool, error) {
+	s.mu.Lock()
+	ok := s.steer && s.running && !s.stopped
+	c, sid := s.client, s.meta.ACPSession
+	s.mu.Unlock()
+	if !ok {
+		return false, nil
+	}
+	blocks, err := s.blocks(p, c.Info())
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	outcome, err := c.Steer(ctx, sid, blocks)
+	if err != nil {
+		s.m.log.Warn("steer failed; the prompt runs next instead", "session", s.meta.ID, "err", err)
+		return false, nil
+	}
+	if outcome != acp.SteerInjected && outcome != acp.SteerStartedNewTurn {
+		return false, nil // the turn ended first
+	}
+	if p.ID == "" {
+		p.ID = newID()
+	}
+	p.Steered, p.Queued = true, time.Time{}
+	s.publish(EventPrompt, p)
+	return true, nil
+}
+
+// sendQueued sends a waiting prompt now: steered into the running turn,
+// or (interrupt) next, stopping that turn. An empty how steers when the
+// agent can and interrupts otherwise.
+func (s *Session) sendQueued(qid, how string) error {
+	s.mu.Lock()
+	i := s.queuedIndexLocked(qid)
+	if i < 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("no queued prompt %s", qid)
+	}
+	if how == "" {
+		how = DeliverInterrupt
+		if s.steer && s.running {
+			how = DeliverSteer
+		}
+	}
+	if how != DeliverSteer && how != DeliverInterrupt {
+		s.mu.Unlock()
+		return fmt.Errorf("unknown delivery %q (steer, interrupt)", how)
+	}
+	p, running := s.queue[i], s.running
+	s.queue = append(s.queue[:i:i], s.queue[i+1:]...)
+	if how == DeliverInterrupt {
+		s.queue = append([]PromptRecord{p}, s.queue...)
+		s.paused = false
+		s.publishQueueLocked()
+		s.mu.Unlock()
+		s.poke()
+		if running {
+			return s.cancel(cancelKeep)
+		}
+		return nil
+	}
+	s.publishQueueLocked()
+	s.mu.Unlock()
+	ok, err := s.steerInto(p)
+	if ok {
+		return nil
+	}
+	// Not sent: it waits where a prompt sent now belongs, at the front.
+	if e := s.enqueue(p, true); e != nil {
+		return e
+	}
+	return err
+}
+
+// queuedIndexLocked is where the waiting prompt qid is, or -1.
+func (s *Session) queuedIndexLocked(qid string) int {
+	for i, p := range s.queue {
+		if p.ID == qid {
+			return i
+		}
+	}
+	return -1
+}
+
+// moveQueued moves a waiting prompt to position to (0 runs next; past
+// the end is the end).
+func (s *Session) moveQueued(qid string, to int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.queuedIndexLocked(qid)
+	if i < 0 {
+		return fmt.Errorf("no queued prompt %s", qid)
+	}
+	to = max(0, min(to, len(s.queue)-1))
+	if to == i {
+		return nil
+	}
+	p := s.queue[i]
+	q := append(s.queue[:i:i], s.queue[i+1:]...)
+	s.queue = append(q[:to:to], append([]PromptRecord{p}, q[to:]...)...)
+	s.publishQueueLocked()
+	return nil
+}
+
+// resumeQueue lets a paused queue go on.
+func (s *Session) resumeQueue() {
+	s.mu.Lock()
+	if s.paused {
+		s.paused = false
+		s.publishQueueLocked()
+	}
+	s.mu.Unlock()
+	s.poke()
 }
 
 // unqueue takes a waiting prompt back. A prompt whose turn has started is
@@ -468,12 +657,10 @@ func (s *Session) enqueue(p PromptRecord) error {
 func (s *Session) unqueue(qid string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i, p := range s.queue {
-		if p.ID == qid {
-			s.queue = append(s.queue[:i:i], s.queue[i+1:]...)
-			s.publishQueueLocked()
-			return nil
-		}
+	if i := s.queuedIndexLocked(qid); i >= 0 {
+		s.queue = append(s.queue[:i:i], s.queue[i+1:]...)
+		s.publishQueueLocked()
+		return nil
 	}
 	return fmt.Errorf("no queued prompt %s", qid)
 }
@@ -488,11 +675,12 @@ func (s *Session) poke() {
 func (s *Session) next() (PromptRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ready || s.stopped || len(s.queue) == 0 {
+	if !s.ready || s.stopped || s.paused || len(s.queue) == 0 {
 		return PromptRecord{}, false
 	}
 	p := s.queue[0]
 	s.queue = s.queue[1:]
+	s.running = true // from here, so that nothing sent meanwhile takes the turn for over
 	s.publishQueueLocked()
 	return p, true
 }
@@ -517,6 +705,11 @@ func (s *Session) loop() {
 // turn runs one prompt: checkpoint the tree, send the prompt, wait for
 // the agent to end the turn.
 func (s *Session) turn(p PromptRecord) {
+	defer func() {
+		s.mu.Lock()
+		s.running = false
+		s.mu.Unlock()
+	}()
 	s.mu.Lock()
 	s.meta.Turns++
 	n := s.meta.Turns
@@ -565,6 +758,9 @@ func (s *Session) turn(p PromptRecord) {
 			end["usage"] = res.Usage // the turn's tokens, from agents that tell them
 		}
 	}
+	s.mu.Lock()
+	s.running = false // what is sent from now on is for the next turn
+	s.mu.Unlock()
 	// Idle before the turn's end is told: one who acts on turn_end (a
 	// restore, the next prompt) finds the session no longer running.
 	s.mu.Lock()
@@ -641,11 +837,23 @@ func (s *Session) blocks(p PromptRecord, info *acp.InitializeResponse) ([]acp.Co
 	return out, nil
 }
 
-// cancel stops the current turn and drops queued prompts.
-func (s *Session) cancel() error {
+// What a cancel does with the prompts that wait.
+const (
+	cancelDrop  = iota // drop them (the turn's owner gives up: a workflow, the CLI)
+	cancelPause        // keep them, paused until the user resumes or sends (the Stop button)
+	cancelKeep         // keep them going: the next one runs once the turn has stopped
+)
+
+// cancel stops the current turn; queue says what becomes of the waiting
+// prompts.
+func (s *Session) cancel(queue int) error {
 	s.mu.Lock()
-	if len(s.queue) > 0 {
-		s.queue = nil
+	if len(s.queue) > 0 && queue != cancelKeep {
+		if queue == cancelDrop {
+			s.queue = nil
+		} else {
+			s.paused = true
+		}
 		s.publishQueueLocked()
 	}
 	c, sid := s.client, s.meta.ACPSession
@@ -856,10 +1064,16 @@ func (s *Session) wait(ctx context.Context, a *Approval) (verdict, error) {
 	defer func() {
 		s.mu.Lock()
 		s.pending--
-		left, stopped := s.pending, s.stopped
+		left, stopped, running := s.pending, s.stopped, s.running
 		s.mu.Unlock()
 		if left == 0 && !stopped {
-			s.setStatus(StatusRunning, "")
+			// A request withdrawn by a cancel can end after its turn has:
+			// the session is idle then, not running.
+			if running {
+				s.setStatus(StatusRunning, "")
+			} else {
+				s.setStatus(StatusIdle, "")
+			}
 		}
 	}()
 	select {

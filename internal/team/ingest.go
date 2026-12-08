@@ -93,7 +93,10 @@ func (h *Hub) stateOf(id string, row store.Session) *ingestState {
 					st.checkpoint = c.N
 				}
 			case agentd.EventPrompt:
-				st.turn++
+				var p agentd.PromptRecord
+				if _ = json.Unmarshal(e.Data, &p); !p.Steered {
+					st.turn++
+				}
 			}
 		}
 	}
@@ -171,7 +174,9 @@ func (h *Hub) ingest(e agentd.Event) {
 		h.flushTurn(e.Session, "", e.Seq-1)
 		var p agentd.PromptRecord
 		_ = json.Unmarshal(e.Data, &p)
-		st.turn++
+		if !p.Steered { // a steered prompt belongs to the turn that runs
+			st.turn++
+		}
 		msg := store.Message{Session: e.Session, Role: "user", Agent: row.Agent, Model: st.model, Checkpoint: st.checkpoint,
 			Turn: st.turn, SeqFrom: e.Seq, SeqTo: e.Seq, Created: e.Time}
 		if p.Context != "" {

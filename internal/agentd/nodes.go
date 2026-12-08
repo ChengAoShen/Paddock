@@ -32,6 +32,10 @@ type NodeRouter interface {
 	Prompt(ctx context.Context, id string, req PromptRequest) error
 	Cancel(ctx context.Context, id string) error
 	Unqueue(ctx context.Context, id, qid string) error
+	// SessionDo sends a request about the session to its node's API:
+	// method on /v1/sessions/<its id there>/<sub>, with body as JSON (the
+	// queue's send, move and resume, and a cancel that keeps the queue).
+	SessionDo(ctx context.Context, id, method, sub string, body any) error
 	Stop(ctx context.Context, id string) error
 	Events(ctx context.Context, id string, since int64) (<-chan Event, error)
 	Approvals() []Approval

@@ -422,8 +422,9 @@ func (m *Manager) Session(id string) (Meta, error) {
 	return m.termStatus(meta), nil
 }
 
-// Prompt queues a user message. Pasted images are stored as attachments
-// first.
+// Prompt sends a user message: it runs now, or, while a turn runs, is
+// delivered as req.Delivery says (queued by default). Pasted images are
+// stored as attachments first.
 func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) error {
 	if r := m.remote(id); r != nil {
 		return r.Prompt(ctx, id, req)
@@ -463,10 +464,12 @@ func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) erro
 	if strings.TrimSpace(rec.Text) == "" && len(rec.Images) == 0 && len(rec.Files) == 0 {
 		return errors.New("empty prompt")
 	}
-	return s.enqueue(rec)
+	return s.deliver(rec, req.Delivery)
 }
 
-// Cancel stops the session's current turn and drops queued prompts.
+// Cancel stops the session's current turn and drops queued prompts: for
+// one who gives the turn up with all that was to follow (a workflow, the
+// CLI). StopTurn keeps them.
 func (m *Manager) Cancel(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.Cancel(ctx, id)
@@ -475,7 +478,77 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return s.cancel()
+	return s.cancel(cancelDrop)
+}
+
+// StopTurn stops the session's current turn and keeps the queued prompts,
+// paused: they run after ResumeQueue or behind the next prompt sent (the
+// user's Stop).
+func (m *Manager) StopTurn(ctx context.Context, id string) error {
+	if r := m.remote(id); r != nil {
+		return r.SessionDo(ctx, id, "POST", "cancel", CancelRequest{KeepQueue: true})
+	}
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	return s.cancel(cancelPause)
+}
+
+// CancelRequest is POST /v1/sessions/{id}/cancel's body; an empty one is
+// Cancel, KeepQueue is StopTurn.
+type CancelRequest struct {
+	KeepQueue bool `json:"keep_queue,omitempty"`
+}
+
+// SendQueued sends a waiting prompt now: DeliverSteer hands it to the
+// running turn, DeliverInterrupt stops that turn and runs it next, and an
+// empty delivery steers when the agent can and interrupts otherwise.
+func (m *Manager) SendQueued(ctx context.Context, id, qid, delivery string) error {
+	if r := m.remote(id); r != nil {
+		return r.SessionDo(ctx, id, "POST", "queue/"+qid+"/send", QueueSendRequest{Delivery: delivery})
+	}
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	return s.sendQueued(qid, delivery)
+}
+
+// QueueSendRequest is POST /v1/sessions/{id}/queue/{qid}/send's body.
+type QueueSendRequest struct {
+	Delivery string `json:"delivery,omitempty"`
+}
+
+// MoveQueued moves a waiting prompt to position to of the queue (0 runs
+// next).
+func (m *Manager) MoveQueued(ctx context.Context, id, qid string, to int) error {
+	if r := m.remote(id); r != nil {
+		return r.SessionDo(ctx, id, "POST", "queue/"+qid+"/move", QueueMoveRequest{To: to})
+	}
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	return s.moveQueued(qid, to)
+}
+
+// QueueMoveRequest is POST /v1/sessions/{id}/queue/{qid}/move's body.
+type QueueMoveRequest struct {
+	To int `json:"to"`
+}
+
+// ResumeQueue lets a queue that a StopTurn paused go on.
+func (m *Manager) ResumeQueue(ctx context.Context, id string) error {
+	if r := m.remote(id); r != nil {
+		return r.SessionDo(ctx, id, "POST", "queue/resume", struct{}{})
+	}
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	s.resumeQueue()
+	return nil
 }
 
 // Unqueue takes one waiting prompt back; the running turn goes on.

@@ -98,6 +98,23 @@ func (r *Remote) Cancel(ctx context.Context, id string) error {
 	return r.do(ctx, "POST", "/v1/sessions/"+id+"/cancel", struct{}{}, nil)
 }
 
+// StopTurn cancels the turn and keeps the queued prompts, paused.
+func (r *Remote) StopTurn(ctx context.Context, id string) error {
+	return r.do(ctx, "POST", "/v1/sessions/"+id+"/cancel", CancelRequest{KeepQueue: true}, nil)
+}
+
+func (r *Remote) SendQueued(ctx context.Context, id, qid, delivery string) error {
+	return r.do(ctx, "POST", "/v1/sessions/"+id+"/queue/"+qid+"/send", QueueSendRequest{Delivery: delivery}, nil)
+}
+
+func (r *Remote) MoveQueued(ctx context.Context, id, qid string, to int) error {
+	return r.do(ctx, "POST", "/v1/sessions/"+id+"/queue/"+qid+"/move", QueueMoveRequest{To: to}, nil)
+}
+
+func (r *Remote) ResumeQueue(ctx context.Context, id string) error {
+	return r.do(ctx, "POST", "/v1/sessions/"+id+"/queue/resume", struct{}{}, nil)
+}
+
 func (r *Remote) Unqueue(ctx context.Context, id, qid string) error {
 	return r.do(ctx, "DELETE", "/v1/sessions/"+id+"/queue/"+qid, nil, nil)
 }

@@ -282,6 +282,28 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentB
 	return &res, nil
 }
 
+// CanSteer reports whether the agent takes a message for the turn that is
+// running (it advertised _meta.steering in initialize).
+func (c *Client) CanSteer() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.init != nil && c.init.Meta != nil && c.init.Meta.Steering != nil && c.init.Meta.Steering.Supported
+}
+
+// Steer hands blocks to the session's running turn (_session/steering)
+// and returns the outcome: SteerInjected when the turn took them,
+// SteerPromptRequired when no turn could (nothing was sent: Prompt them).
+// Only for agents that CanSteer; session/prompt is untouched by it.
+func (c *Client) Steer(ctx context.Context, sessionID string, blocks []ContentBlock) (string, error) {
+	req := SteeringRequest{SessionID: sessionID, Prompt: blocks, Meta: &SteeringMeta{}}
+	req.Meta.Steering.IdleBehavior = SteerPromptRequired
+	var res SteeringResponse
+	if err := c.call(ctx, SteeringMethod, req, &res); err != nil {
+		return "", err
+	}
+	return res.Outcome, nil
+}
+
 // Cancel asks the agent to stop the session's current turn and answers
 // its pending permission requests with "cancelled".
 func (c *Client) Cancel(sessionID string) error {

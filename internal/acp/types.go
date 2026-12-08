@@ -93,6 +93,53 @@ type InitializeResponse struct {
 	AgentCapabilities AgentCapabilities `json:"agentCapabilities"`
 	AuthMethods       []AuthMethod      `json:"authMethods,omitempty"`
 	AgentInfo         *Implementation   `json:"agentInfo,omitempty"`
+	// Meta is the response's _meta: extensions the agent has beyond the
+	// protocol (see SteeringCapability).
+	Meta *InitializeMeta `json:"_meta,omitempty"`
+}
+
+// InitializeMeta is what Paddock reads of an initialize response's _meta.
+type InitializeMeta struct {
+	Steering *SteeringCapability `json:"steering,omitempty"`
+}
+
+// SteeringCapability says the agent takes _session/steering: a message
+// for the turn that is running (the extension the Claude and Codex ACP
+// adapters ship ahead of the protocol).
+type SteeringCapability struct {
+	Supported bool `json:"supported"`
+}
+
+// SteeringMethod is the extension request that steers a running turn.
+const SteeringMethod = "_session/steering"
+
+// SteeringRequest is _session/steering's params: the prompt, as
+// session/prompt takes it. Meta's idleBehavior "promptRequired" asks an
+// agent with no turn to steer to leave the message to the client rather
+// than start a turn of its own for it.
+type SteeringRequest struct {
+	SessionID string         `json:"sessionId"`
+	Prompt    []ContentBlock `json:"prompt"`
+	Meta      *SteeringMeta  `json:"_meta,omitempty"`
+}
+
+type SteeringMeta struct {
+	Steering struct {
+		IdleBehavior string `json:"idleBehavior,omitempty"`
+	} `json:"steering"`
+}
+
+// Outcomes of _session/steering.
+const (
+	SteerInjected       = "injected"       // the message joined the running turn
+	SteerStartedNewTurn = "startedNewTurn" // no turn ran; the agent started one for it
+	SteerPromptRequired = "promptRequired" // no turn ran; the message was not taken: send it as a prompt
+)
+
+// SteeringResponse is _session/steering's result.
+type SteeringResponse struct {
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 type AuthenticateRequest struct {

@@ -251,6 +251,14 @@ func (h *Hub) Unqueue(ctx context.Context, id, qid string) error {
 	return r.Do(ctx, "DELETE", "/v1/sessions/"+local+"/queue/"+qid, nil, nil)
 }
 
+func (h *Hub) SessionDo(ctx context.Context, id, method, sub string, body any) error {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return err
+	}
+	return r.Do(ctx, method, "/v1/sessions/"+local+"/"+sub, body, nil)
+}
+
 func (h *Hub) Cancel(ctx context.Context, id string) error {
 	_, local, r, err := h.online(id)
 	if err != nil {

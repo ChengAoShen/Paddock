@@ -43,6 +43,10 @@ const envKey = "PADDOCK_FAKE_ACP_AGENT"
 // first is current); default "default,plan".
 const ModesEnv = "PADDOCK_FAKE_ACP_MODES"
 
+// SteerEnv, when "1", makes the fake agent take _session/steering: a
+// message for a running turn is said back as "steered: <text>".
+const SteerEnv = "PADDOCK_FAKE_ACP_STEER"
+
 // IsAgent reports whether this process was started as the fake agent.
 func IsAgent() bool { return os.Getenv(envKey) == "1" }
 
@@ -64,12 +68,13 @@ type agent struct {
 	clients map[string]*mcpClient
 	mode    map[string]string
 	modeLog []string
+	running map[string]bool // sessions with a prompt running
 	n       int
 }
 
 // Main runs the fake agent on stdin/stdout until stdin closes.
 func Main() {
-	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}}
+	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}, running: map[string]bool{}}
 	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
 	<-a.conn.Done()
 }
@@ -94,7 +99,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if !req.ClientCapabilities.FS.WriteTextFile || !req.ClientCapabilities.Terminal {
 			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "fake agent needs fs and terminal"}
 		}
-		return map[string]any{
+		res := map[string]any{
 			"protocolVersion": 1,
 			"agentCapabilities": map[string]any{
 				"loadSession":        true,
@@ -103,7 +108,34 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			},
 			"authMethods": []any{map[string]any{"id": "fake", "name": "Fake login"}},
 			"agentInfo":   map[string]any{"name": "fake-agent", "version": "0.0.1"},
-		}, nil
+		}
+		if os.Getenv(SteerEnv) == "1" {
+			res["_meta"] = map[string]any{"steering": map[string]any{"supported": true}, "other": 1}
+		}
+		return res, nil
+	case acp.SteeringMethod:
+		if os.Getenv(SteerEnv) != "1" {
+			break
+		}
+		var req acp.SteeringRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: err.Error()}
+		}
+		a.mu.Lock()
+		running := a.running[req.SessionID]
+		a.mu.Unlock()
+		if !running {
+			if req.Meta == nil || req.Meta.Steering.IdleBehavior != acp.SteerPromptRequired {
+				return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "fake agent steers only with idleBehavior promptRequired"}
+			}
+			return acp.SteeringResponse{Outcome: acp.SteerPromptRequired, Reason: "noRunningTurn"}, nil
+		}
+		text := ""
+		for _, b := range req.Prompt {
+			text += b.Text
+		}
+		a.say(req.SessionID, "steered: "+text)
+		return acp.SteeringResponse{Outcome: acp.SteerInjected}, nil
 	case "authenticate":
 		return map[string]any{}, nil
 	case "session/new", "session/load":
@@ -188,8 +220,14 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 	defer cancel()
 	a.mu.Lock()
 	a.cancels[sid] = cancel
+	a.running[sid] = true
 	cwd := a.cwd[sid]
 	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.running, sid)
+		a.mu.Unlock()
+	}()
 	var text string
 	var images []string
 	for _, b := range req.Prompt {

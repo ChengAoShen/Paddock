@@ -24,7 +24,10 @@ import (
 //	POST /v1/sessions/{id}/prompt                 send a message (PromptRequest)
 //	GET  /v1/sessions/{id}/events?since=N         event stream (SSE; Last-Event-ID works)
 //	DELETE /v1/sessions/{id}/queue/{qid}          take a waiting message back
-//	POST /v1/sessions/{id}/cancel                 cancel the current turn
+//	POST /v1/sessions/{id}/queue/{qid}/send       send a waiting message now (QueueSendRequest)
+//	POST /v1/sessions/{id}/queue/{qid}/move       reorder the waiting messages (QueueMoveRequest)
+//	POST /v1/sessions/{id}/queue/resume           let a paused queue go on
+//	POST /v1/sessions/{id}/cancel                 cancel the current turn (CancelRequest: drop or keep the queue)
 //	POST /v1/sessions/{id}/stop                   stop the agent
 //	POST /v1/sessions/{id}/resume                 restart a stopped session
 //	GET  /v1/sessions/{id}/checkpoints            list checkpoints
@@ -89,7 +92,30 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/sessions/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, m.Unqueue(r.Context(), r.PathValue("id"), r.PathValue("qid")))
 	})
+	mux.HandleFunc("POST /v1/sessions/{id}/queue/{qid}/send", func(w http.ResponseWriter, r *http.Request) {
+		var req QueueSendRequest
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req) // no body: send it the best way
+		reply(w, ok, m.SendQueued(r.Context(), r.PathValue("id"), r.PathValue("qid"), req.Delivery))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/queue/{qid}/move", func(w http.ResponseWriter, r *http.Request) {
+		var req QueueMoveRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, ok, m.MoveQueued(r.Context(), r.PathValue("id"), r.PathValue("qid"), req.To))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/queue/resume", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, ok, m.ResumeQueue(r.Context(), r.PathValue("id")))
+	})
 	mux.HandleFunc("POST /v1/sessions/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		// No body, or an empty one, is the cancel there always was: the
+		// queue goes with the turn.
+		var req CancelRequest
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
+		if req.KeepQueue {
+			reply(w, ok, m.StopTurn(r.Context(), r.PathValue("id")))
+			return
+		}
 		reply(w, ok, m.Cancel(r.Context(), r.PathValue("id")))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/stop", func(w http.ResponseWriter, r *http.Request) {

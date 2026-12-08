@@ -35,7 +35,7 @@ const (
 	EventNotice     = "notice"     // informational: {message}
 	EventBus        = "bus"        // a team bus message to or from the session (internal/team)
 	EventTerminal   = "terminal"   // the session switched between conversation and terminal mode: {view, terminal}
-	EventQueue      = "queue"      // the prompts waiting for their turn changed: {queue: [QueuedPrompt]}
+	EventQueue      = "queue"      // the prompts waiting for their turn changed: {queue: [QueuedPrompt], paused}
 	EventMode       = "mode"       // the session's permission mode changed: ModeEvent
 	// EventTermOutput is the output of a command the agent runs in an ACP
 	// terminal (terminal/create), as it comes: TermOutput. A tool call
@@ -114,6 +114,12 @@ type Meta struct {
 	// Queue is the prompts waiting for their turn (filled when the
 	// session is read; not stored).
 	Queue []QueuedPrompt `json:"queue,omitempty"`
+	// QueuePaused: the queue waits for the user (a Stop left prompts in
+	// it; a resume or the next prompt lets it go on). Steer: the agent
+	// takes a prompt for the turn that is running (DeliverSteer). Both are
+	// filled when the session is read, like Queue.
+	QueuePaused bool `json:"queue_paused,omitempty"`
+	Steer       bool `json:"steer,omitempty"`
 	// View is "terminal" while the session is in terminal mode (the
 	// agent's own interface runs in its "agent" terminal), else empty
 	// (conversation mode, over ACP).
