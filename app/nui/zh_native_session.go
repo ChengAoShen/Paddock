@@ -91,6 +91,11 @@ var zhNativeSession = map[string]string{
 	"its own default model":                             "它自己的默认模型",
 	"Title: {0}":                                        "标题：{0}",
 	"Retrying the request":                              "正在重试请求",
+	"attempt {0} of {1}":                                "第 {0} 次，共 {1} 次",
+	"attempt {0}":                                       "第 {0} 次",
+	"in {0}":                                            "{0}后",
+	"overloaded":                                        "服务过载",
+	"rate limited":                                      "被限速",
 	"Rate limit reached":                                "已达到速率限制",
 	"Rate limit warning":                                "即将达到速率限制",
 

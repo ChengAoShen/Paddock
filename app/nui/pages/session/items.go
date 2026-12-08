@@ -591,9 +591,35 @@ func noteText(n *client.Note) string {
 	}
 	s := nui.T(n.Title)
 	if n.Detail != "" {
-		s += " · " + n.Detail
+		s += " · " + noticeDetail(n.Detail)
 	}
 	return s
+}
+
+var attemptOf = regexp.MustCompile(`^attempt (\d+)(?: of (\d+))?$`)
+var inDelay = regexp.MustCompile(`^in (.+)$`)
+
+// noticeDetail words a notice's detail in the UI's language: a retry's
+// "attempt 2 of 10 · in 4s · overloaded" is told by the agent's driver in
+// English, so its parts go through the translation table; anything it does
+// not know stays as told.
+func noticeDetail(d string) string {
+	parts := strings.Split(d, " · ")
+	for i, part := range parts {
+		switch m := attemptOf.FindStringSubmatch(part); {
+		case m != nil && m[2] != "":
+			parts[i] = nui.T("attempt {0} of {1}", m[1], m[2])
+		case m != nil:
+			parts[i] = nui.T("attempt {0}", m[1])
+		default:
+			if m := inDelay.FindStringSubmatch(part); m != nil {
+				parts[i] = nui.T("in {0}", m[1])
+			} else {
+				parts[i] = nui.T(part)
+			}
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // noteLine is a note: a quiet line, centered, that is not a pill. Only a
