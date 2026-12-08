@@ -22,11 +22,15 @@ const (
 	rowItem                   // an item, what split off after it, the branches there
 	rowRest                   // splits anchored to none of the items shown
 	rowWorking                // "Working…"
+	rowQueued                 // a message waiting for its turn
+	rowMore                   // "+N more queued"
 )
 
 type row struct {
 	kind rowKind
 	it   *client.Item
+	q    *client.QueuedPrompt
+	n    int
 	key  string
 }
 
@@ -77,6 +81,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if d.Busy {
 		rows = append(rows, row{kind: rowWorking, key: "\x00working"})
 	}
+	rows = append(rows, queueRows(d.Queue)...)
 	// The last reply streams in (pace and fade) only once it grows while
 	// shown: opening a busy session shows what came so far at once.
 	streaming := ""
@@ -122,6 +127,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full)
 			case rowRest:
 				column(c, func() { splitInline(c, p, st, ss, "", ids) })
+			case rowQueued:
+				column(c, func() { queuedBubble(c, p, st, d, r.q, full) })
+			case rowMore:
+				column(c, func() { moreQueued(c, r.n) })
 			case rowWorking:
 				column(c, func() {
 					ui.Row(c).Gap(8).Children(func() {

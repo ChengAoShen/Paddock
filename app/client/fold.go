@@ -24,6 +24,7 @@ type conversation struct {
 	models   []ModelOption
 	files    map[string]*ChangedFile
 	order    []string
+	queue    []QueuedPrompt // messages waiting for their turn
 	busy     bool
 	status   string
 	// thoughtStart is when the open thought began.
@@ -176,12 +177,22 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		if s.Status == "idle" || s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
 			c.busy = false
 		}
+		if s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
+			c.queue = nil // what waited is gone with the agent
+		}
+	case "queue":
+		var q struct {
+			Queue []QueuedPrompt `json:"queue"`
+		}
+		_ = json.Unmarshal(e.Data, &q)
+		c.queue = q.Queue
 	case "ready":
 		var r struct {
 			Models []ModelOption `json:"models"`
 		}
 		_ = json.Unmarshal(e.Data, &r)
 		c.models = r.Models
+		c.queue = nil // a restarted agent starts with none
 	case "error", "notice":
 		var m struct {
 			Message string `json:"message"`

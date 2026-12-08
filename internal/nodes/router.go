@@ -243,6 +243,14 @@ func (h *Hub) Prompt(ctx context.Context, id string, req agentd.PromptRequest) e
 	return r.Do(ctx, "POST", "/v1/sessions/"+local+"/prompt", req, nil)
 }
 
+func (h *Hub) Unqueue(ctx context.Context, id, qid string) error {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return err
+	}
+	return r.Do(ctx, "DELETE", "/v1/sessions/"+local+"/queue/"+qid, nil, nil)
+}
+
 func (h *Hub) Cancel(ctx context.Context, id string) error {
 	_, local, r, err := h.online(id)
 	if err != nil {

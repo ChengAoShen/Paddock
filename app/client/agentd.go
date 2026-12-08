@@ -57,11 +57,12 @@ type AgentdMeta struct {
 	Title      string `json:"title,omitempty"`
 	Status     string `json:"status"`
 	// View is "terminal" in terminal mode ("" or "conversation" otherwise).
-	View    string    `json:"view,omitempty"`
-	Error   string    `json:"error,omitempty"`
-	Turns   int       `json:"turns"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
+	View    string         `json:"view,omitempty"`
+	Error   string         `json:"error,omitempty"`
+	Turns   int            `json:"turns"`
+	Queue   []QueuedPrompt `json:"queue,omitempty"`
+	Created time.Time      `json:"created"`
+	Updated time.Time      `json:"updated"`
 }
 
 // AgentdCreate is POST /v1/sessions's body.
@@ -263,6 +264,11 @@ func (a *Agentd) Control(ctx context.Context, id, action string) error {
 		return fmt.Errorf("agentd: unknown action %q", action)
 	}
 	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/"+action, nil, nil)
+}
+
+// Unqueue takes back a queued message.
+func (a *Agentd) Unqueue(ctx context.Context, id, qid string) error {
+	return a.do(ctx, http.MethodDelete, "/v1/sessions/"+id+"/queue/"+qid, nil, nil)
 }
 
 // Checkpoints lists a session's checkpoints.

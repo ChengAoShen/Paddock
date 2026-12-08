@@ -98,6 +98,10 @@ func (r *Remote) Cancel(ctx context.Context, id string) error {
 	return r.do(ctx, "POST", "/v1/sessions/"+id+"/cancel", struct{}{}, nil)
 }
 
+func (r *Remote) Unqueue(ctx context.Context, id, qid string) error {
+	return r.do(ctx, "DELETE", "/v1/sessions/"+id+"/queue/"+qid, nil, nil)
+}
+
 func (r *Remote) Stop(ctx context.Context, id string) error {
 	return r.do(ctx, "POST", "/v1/sessions/"+id+"/stop", struct{}{}, nil)
 }

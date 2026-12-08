@@ -23,6 +23,7 @@ import (
 //	GET  /v1/sessions/{id}                        one session's Meta
 //	POST /v1/sessions/{id}/prompt                 send a message (PromptRequest)
 //	GET  /v1/sessions/{id}/events?since=N         event stream (SSE; Last-Event-ID works)
+//	DELETE /v1/sessions/{id}/queue/{qid}          take a waiting message back
 //	POST /v1/sessions/{id}/cancel                 cancel the current turn
 //	POST /v1/sessions/{id}/stop                   stop the agent
 //	POST /v1/sessions/{id}/resume                 restart a stopped session
@@ -84,6 +85,9 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		reply(w, ok, m.Prompt(r.Context(), r.PathValue("id"), req))
+	})
+	mux.HandleFunc("DELETE /v1/sessions/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, ok, m.Unqueue(r.Context(), r.PathValue("id"), r.PathValue("qid")))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, m.Cancel(r.Context(), r.PathValue("id")))

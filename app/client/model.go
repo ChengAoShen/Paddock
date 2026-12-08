@@ -468,9 +468,20 @@ type SessionDetail struct {
 	Commands    []Command     `json:"commands"`
 	Models      []ModelOption `json:"models"`
 	Busy        bool          `json:"busy"` // a turn is running
+	// Queue is the messages sent during a turn, waiting for their own.
+	Queue []QueuedPrompt `json:"queue,omitempty"`
 	// Account is what the gateway last answered this session with
 	// ("provider · account"); empty when unknown or direct.
 	Account string `json:"account,omitempty"`
+}
+
+// QueuedPrompt is a message waiting for the running turn to end.
+type QueuedPrompt struct {
+	ID     string    `json:"id"`
+	Text   string    `json:"text,omitempty"`
+	Images int       `json:"images,omitempty"`
+	Files  int       `json:"files,omitempty"`
+	Time   time.Time `json:"time"`
 }
 
 // Item is one entry of a conversation.
@@ -615,6 +626,8 @@ type Source interface {
 	// Control cancels the turn, stops or resumes a session.
 	Control(ctx context.Context, sessionID, action string) error
 	Restore(ctx context.Context, sessionID string, n int) error
+	// Unqueue takes back a message still waiting for its turn.
+	Unqueue(ctx context.Context, sessionID, queueID string) error
 	// File returns an attachment or deliverable's bytes and type.
 	File(ctx context.Context, ref string) (mime string, data []byte, err error)
 	// Changes delivers changes until ctx ends.

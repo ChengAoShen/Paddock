@@ -31,6 +31,7 @@ type NodeRouter interface {
 	Resume(ctx context.Context, id string) (Meta, error)
 	Prompt(ctx context.Context, id string, req PromptRequest) error
 	Cancel(ctx context.Context, id string) error
+	Unqueue(ctx context.Context, id, qid string) error
 	Stop(ctx context.Context, id string) error
 	Events(ctx context.Context, id string, since int64) (<-chan Event, error)
 	Approvals() []Approval

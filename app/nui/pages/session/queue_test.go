@@ -1,0 +1,57 @@
+package session
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// A message sent while the agent works shows as queued, and can be taken
+// back, or taken back into the composer.
+func TestQueuedMessage(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	send := func(s string) {
+		t.Helper()
+		if err := tt.Click("Send a message"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type(s)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+	}
+	send("first thing")
+	send("second thing")
+	d := detail(t, m, "a-backend")
+	if len(d.Queue) != 1 || d.Queue[0].Text != "second thing" {
+		t.Fatalf("queue %+v", d.Queue)
+	}
+	tt.Frame()
+	if !tt.HasText("Queued") || !tt.HasText("second thing") {
+		t.Fatalf("queued message not shown: %q", tt.Texts())
+	}
+	if err := tt.Click("Remove"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if d = detail(t, m, "a-backend"); len(d.Queue) != 0 {
+		t.Fatalf("not removed: %+v", d.Queue)
+	}
+	if tt.HasText("Queued") {
+		t.Errorf("removed message still shown: %q", tt.Texts())
+	}
+	// Edit takes it back into the draft.
+	send("third thing")
+	tt.Frame()
+	if err := tt.Click("Edit"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if st := states["a-backend"]; st.comp.text != "third thing" {
+		t.Errorf("draft %q", st.comp.text)
+	}
+	if d = detail(t, m, "a-backend"); len(d.Queue) != 0 {
+		t.Fatalf("edited message still queued: %+v", d.Queue)
+	}
+}

@@ -26,13 +26,18 @@ type Mock struct {
 	closed chan struct{}
 	once   sync.Once
 	tick   int
+	// turns are the sessions with a turn of the mock's own running; a
+	// message sent to one waits in its queue (queued holds what to send).
+	turns  map[string]bool
+	queued map[string]PromptInput
+	nq     int
 	// Speed scales the mock's pace; tests set it high.
 	delay time.Duration
 }
 
 // NewMock makes the sample workspace. animate starts its clock.
 func NewMock(animate bool) *Mock {
-	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), delay: 1500 * time.Millisecond}
+	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), turns: map[string]bool{}, queued: map[string]PromptInput{}, delay: 1500 * time.Millisecond}
 	seedWorkflows(m.st, time.Now())
 	mockMany(m.st, time.Now())     // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
 	mockMachines(m.st, time.Now()) // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
@@ -176,11 +181,45 @@ func (m *Mock) addItemLocked(id string, it Item) {
 
 func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	d, ok := m.st.sessions[id]
 	if !ok {
-		m.mu.Unlock()
 		return fmt.Errorf("no session %s", id)
 	}
+	if m.turns[id] {
+		m.nq++
+		q := QueuedPrompt{ID: fmt.Sprintf("%s-q%d", id, m.nq), Text: in.Text, Images: len(in.Images), Files: len(in.Files), Time: time.Now().UTC()}
+		d.Queue = append(d.Queue, q)
+		m.queued[q.ID] = in
+		m.notify(Change{Kind: "session", SessionID: id})
+		return nil
+	}
+	m.startTurnLocked(id, d, in)
+	return nil
+}
+
+// Unqueue takes a waiting message back.
+func (m *Mock) Unqueue(ctx context.Context, id, qid string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.st.sessions[id]
+	if !ok {
+		return fmt.Errorf("no session %s", id)
+	}
+	i := slices.IndexFunc(d.Queue, func(q QueuedPrompt) bool { return q.ID == qid })
+	if i < 0 {
+		return fmt.Errorf("no queued prompt %s", qid)
+	}
+	d.Queue = slices.Delete(d.Queue, i, i+1)
+	delete(m.queued, qid)
+	m.notify(Change{Kind: "session", SessionID: id})
+	return nil
+}
+
+// startTurnLocked shows the message and runs a turn on it; when the turn
+// ends, the next queued message goes.
+func (m *Mock) startTurnLocked(id string, d *SessionDetail, in PromptInput) {
+	m.turns[id] = true
 	it := Item{Kind: "user", Text: in.Text}
 	for i, im := range in.Images {
 		it.Images = append(it.Images, Attachment{Mime: im.Mime, URL: "data:" + im.Mime + ";base64," + im.Data, Hash: fmt.Sprintf("pasted-%d", i)})
@@ -195,7 +234,6 @@ func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
 	}
 	m.notify(Change{Kind: "session", SessionID: id})
 	m.notify(Change{Kind: "workspace"})
-	m.mu.Unlock()
 
 	go func() {
 		select {
@@ -215,10 +253,17 @@ func (m *Mock) Prompt(ctx context.Context, id string, in PromptInput) error {
 		if a := m.agentLocked(id); a != nil {
 			a.Activity = zh("Applying your note")
 		}
+		delete(m.turns, id)
+		if len(d.Queue) > 0 {
+			q := d.Queue[0]
+			d.Queue = slices.Delete(d.Queue, 0, 1)
+			next := m.queued[q.ID]
+			delete(m.queued, q.ID)
+			m.startTurnLocked(id, d, next)
+		}
 		m.notify(Change{Kind: "session", SessionID: id})
 		m.notify(Change{Kind: "workspace"})
 	}()
-	return nil
 }
 
 func plural(n int) string {
@@ -461,6 +506,12 @@ func (m *Mock) Control(ctx context.Context, id, action string) error {
 	switch action {
 	case "cancel":
 		a.Status, a.Activity = StatusIdle, zh("Turn cancelled")
+		if d := m.st.sessions[id]; d != nil {
+			for _, q := range d.Queue {
+				delete(m.queued, q.ID)
+			}
+			d.Queue = nil
+		}
 	case "stop":
 		a.Status, a.Activity = StatusStopped, "Stopped"
 	case "resume":

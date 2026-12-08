@@ -10,6 +10,8 @@ var zhNativeSession = map[string]string{
 	"In the session's worktree":         "在会话的工作树中",
 	"Copy the conversation as Markdown": "把对话复制为 Markdown",
 	"Jump to latest":                    "跳到最新",
+	"+{0} more queued":                  "还有 {0} 条排队",
+	"{0} attachments":                   "{0} 个附件",
 }
 
 func init() {

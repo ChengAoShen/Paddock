@@ -478,6 +478,18 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	return s.cancel()
 }
 
+// Unqueue takes one waiting prompt back; the running turn goes on.
+func (m *Manager) Unqueue(ctx context.Context, id, qid string) error {
+	if r := m.remote(id); r != nil {
+		return r.Unqueue(ctx, id, qid)
+	}
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	return s.unqueue(qid)
+}
+
 // Stop ends the session's agent process. The log stays; Resume restarts it.
 func (m *Manager) Stop(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {

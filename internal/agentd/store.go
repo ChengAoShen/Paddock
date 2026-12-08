@@ -35,6 +35,7 @@ const (
 	EventNotice     = "notice"     // informational: {message}
 	EventBus        = "bus"        // a team bus message to or from the session (internal/team)
 	EventTerminal   = "terminal"   // the session switched between conversation and terminal mode: {view, terminal}
+	EventQueue      = "queue"      // the prompts waiting for their turn changed: {queue: [QueuedPrompt]}
 	EventMode       = "mode"       // the session's permission mode changed: ModeEvent
 )
 
@@ -106,6 +107,9 @@ type Meta struct {
 	Offline bool   `json:"offline,omitempty"`
 	// MCP are MCP servers the create request added.
 	MCP []acp.McpServer `json:"mcp,omitempty"`
+	// Queue is the prompts waiting for their turn (filled when the
+	// session is read; not stored).
+	Queue []QueuedPrompt `json:"queue,omitempty"`
 	// View is "terminal" while the session is in terminal mode (the
 	// agent's own interface runs in its "agent" terminal), else empty
 	// (conversation mode, over ACP).

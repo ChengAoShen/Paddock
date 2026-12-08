@@ -581,6 +581,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Files = c.changedFiles()
 	d.Commands = append([]Command(nil), c.commands...)
 	d.Models = append([]ModelOption(nil), c.models...)
+	d.Queue = append([]QueuedPrompt(nil), c.queue...)
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	l.mu.Unlock()
 	d.Account, d.Items = accountSwitches(l.gateway.rawRoutes(ctx), id, d.Items)
@@ -618,6 +619,10 @@ func (l *Live) Answer(ctx context.Context, id, decision string) error {
 
 func (l *Live) Control(ctx context.Context, id, action string) error {
 	return l.agentd.Control(ctx, id, action)
+}
+
+func (l *Live) Unqueue(ctx context.Context, id, qid string) error {
+	return l.agentd.Unqueue(ctx, id, qid)
 }
 
 func (l *Live) Restore(ctx context.Context, id string, n int) error {

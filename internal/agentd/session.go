@@ -50,7 +50,11 @@ const maxUpload = 32 << 20
 
 // PromptRecord is how a prompt is logged: images by attachment hash.
 type PromptRecord struct {
-	Text string `json:"text"`
+	// ID and Queued are set while the prompt waits for its turn (see
+	// QueuedPrompt); the prompt event keeps them.
+	ID     string    `json:"id,omitempty"`
+	Queued time.Time `json:"queued,omitempty"`
+	Text   string    `json:"text"`
 	// Context is text Paddock sent before the prompt (an extension's
 	// PromptPrefix: unread team messages, a rewind note).
 	Context string       `json:"context,omitempty"`
@@ -59,6 +63,15 @@ type PromptRecord struct {
 	// Origin is set when Paddock sent the prompt itself: "approval" for a
 	// deny reason delivered on its own.
 	Origin string `json:"origin,omitempty"`
+}
+
+// QueuedPrompt is a prompt that waits for the running turn to end.
+type QueuedPrompt struct {
+	ID     string    `json:"id"`
+	Text   string    `json:"text,omitempty"`
+	Images int       `json:"images,omitempty"`
+	Files  int       `json:"files,omitempty"`
+	Time   time.Time `json:"time"`
 }
 
 // Session is a live agent session. It runs on its own, independent of
@@ -104,7 +117,25 @@ func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {
 func (s *Session) Meta() Meta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.meta
+	meta := s.meta
+	meta.Queue = s.queuedLocked()
+	return meta
+}
+
+// queuedLocked lists the waiting prompts; the caller holds s.mu.
+func (s *Session) queuedLocked() []QueuedPrompt {
+	var out []QueuedPrompt
+	for _, p := range s.queue {
+		out = append(out, QueuedPrompt{ID: p.ID, Text: p.Text, Images: len(p.Images), Files: len(p.Files), Time: p.Queued})
+	}
+	return out
+}
+
+// publishQueueLocked tells clients the queue as it now is (all of it:
+// an event after a restart or a cancel replaces what came before).
+func (s *Session) publishQueueLocked() {
+	raw, _ := json.Marshal(map[string]any{"queue": s.queuedLocked()})
+	s.publishLocked(EventQueue, raw)
 }
 
 // publish appends an event to the log and hands it to subscribers. A
@@ -424,10 +455,27 @@ func (s *Session) enqueue(p PromptRecord) error {
 		s.mu.Unlock()
 		return errors.New("session is not running; resume it first")
 	}
+	p.ID, p.Queued = newID(), time.Now().UTC()
 	s.queue = append(s.queue, p)
+	s.publishQueueLocked()
 	s.mu.Unlock()
 	s.poke()
 	return nil
+}
+
+// unqueue takes a waiting prompt back. A prompt whose turn has started is
+// no longer in the queue and is left alone.
+func (s *Session) unqueue(qid string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, p := range s.queue {
+		if p.ID == qid {
+			s.queue = append(s.queue[:i:i], s.queue[i+1:]...)
+			s.publishQueueLocked()
+			return nil
+		}
+	}
+	return fmt.Errorf("no queued prompt %s", qid)
 }
 
 func (s *Session) poke() {
@@ -445,6 +493,7 @@ func (s *Session) next() (PromptRecord, bool) {
 	}
 	p := s.queue[0]
 	s.queue = s.queue[1:]
+	s.publishQueueLocked()
 	return p, true
 }
 
@@ -592,7 +641,10 @@ func (s *Session) blocks(p PromptRecord, info *acp.InitializeResponse) ([]acp.Co
 // cancel stops the current turn and drops queued prompts.
 func (s *Session) cancel() error {
 	s.mu.Lock()
-	s.queue = nil
+	if len(s.queue) > 0 {
+		s.queue = nil
+		s.publishQueueLocked()
+	}
 	c, sid := s.client, s.meta.ACPSession
 	s.mu.Unlock()
 	if c == nil || sid == "" {

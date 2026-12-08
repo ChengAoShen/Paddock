@@ -1,0 +1,93 @@
+package agentd
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestQueueListedAndRemoved(t *testing.T) {
+	m := newManager(t)
+	srv := httptest.NewServer(m.Handler())
+	defer srv.Close()
+	r := &Remote{Base: srv.URL, HTTP: srv.Client()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	meta, err := r.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "work"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := r.Events(ctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The turn waits on a permission request, so what follows queues.
+	until(t, r, ch, "", isKind(EventPermission))
+	for _, req := range []PromptRequest{{Text: "one", Files: []string{"a.txt"}}, {Text: "two"}} {
+		if err := r.Prompt(ctx, meta.ID, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until(t, r, ch, "", func(e Event) bool {
+		var q struct {
+			Queue []QueuedPrompt `json:"queue"`
+		}
+		_ = json.Unmarshal(e.Data, &q)
+		return e.Kind == EventQueue && len(q.Queue) == 2
+	})
+	got, err := m.Session(meta.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Queue) != 2 || got.Queue[0].Text != "one" || got.Queue[1].Text != "two" || got.Queue[0].Files != 1 || got.Queue[0].ID == "" || got.Queue[0].Time.IsZero() {
+		t.Fatalf("queue %+v", got.Queue)
+	}
+	if err := r.Unqueue(ctx, meta.ID, "nope"); err == nil {
+		t.Error("removing an unknown prompt succeeded")
+	}
+	if err := r.Unqueue(ctx, meta.ID, got.Queue[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = m.Session(meta.ID)
+	if len(got.Queue) != 1 || got.Queue[0].Text != "two" {
+		t.Fatalf("after removal: %+v", got.Queue)
+	}
+	// The running turn is untouched; answering lets it end, then "two" runs.
+	appr := m.Approvals()
+	if len(appr) != 1 {
+		t.Fatal("running turn disturbed")
+	}
+	if err := m.Answer(ctx, appr[0].ID, "yes"); err != nil {
+		t.Fatal(err)
+	}
+	until(t, r, ch, "yes", func(e Event) bool {
+		return e.Kind == EventPrompt && strings.Contains(string(e.Data), `"two"`)
+	})
+	until(t, r, ch, "yes", isKind(EventTurnEnd))
+	if got, _ = m.Session(meta.ID); len(got.Queue) != 0 {
+		t.Errorf("queue left: %+v", got.Queue)
+	}
+}
+
+func TestCancelClearsQueue(t *testing.T) {
+	m := newManager(t)
+	ctx := context.Background()
+	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "work"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := m.Events(ctx, meta.ID, 0)
+	until(t, m, ch, "", isKind(EventPermission))
+	if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "later"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Cancel(ctx, meta.ID); err != nil {
+		t.Fatal(err)
+	}
+	until(t, m, ch, "", isKind(EventTurnEnd))
+	if got, _ := m.Session(meta.ID); len(got.Queue) != 0 {
+		t.Errorf("queue after cancel: %+v", got.Queue)
+	}
+}
