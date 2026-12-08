@@ -35,8 +35,10 @@ var windowNames = map[string]string{"5m": "5 min", "1h": "1 hour", "today": "Tod
 // colNames are the columns' headings, English.
 var colNames = [4]string{"Who asks", "Asked for", "Model", "Account"}
 
-// node heights by column
-var nodeH = [4]float32{46, 46, 40, 58}
+// nodeH is every node's height, in every column (one row pitch, nodeH
+// plus nodeGap), so neighbouring columns' rows line up. It holds a
+// second line: the program, "Automatic" or the quota bar.
+const nodeH = 54
 
 const (
 	nodeGap   = 8
@@ -58,23 +60,15 @@ func flowLayout(g *client.FlowGraph, W float32) (map[string]*placed, float32, fl
 	gapX := (W - 4*nodeW) / 3
 	tall := float32(0)
 	for c := range g.Cols {
-		h := float32(0)
-		for range g.Cols[c] {
-			h += nodeH[c] + nodeGap
-		}
-		tall = max(tall, h)
+		tall = max(tall, float32(len(g.Cols[c]))*(nodeH+nodeGap))
 	}
 	out := map[string]*placed{}
 	for c := range g.Cols {
-		h := float32(0)
-		for range g.Cols[c] {
-			h += nodeH[c] + nodeGap
-		}
-		y := flowPadY + (tall-h)/2
+		y := float32(flowPadY)
 		x := float32(c) * (nodeW + gapX)
 		for _, n := range g.Cols[c] {
-			out[n.ID] = &placed{n: n, x: x, y: y, w: nodeW, h: nodeH[c]}
-			y += nodeH[c] + nodeGap
+			out[n.ID] = &placed{n: n, x: x, y: y, w: nodeW, h: nodeH}
+			y += nodeH + nodeGap
 		}
 	}
 	return out, flowPadY + tall + 4, nodeW
@@ -332,7 +326,7 @@ func desktopFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.Flow
 func flowNode(c *ui.Context, p *nui.Page, pl *placed, lit bool) ui.Element {
 	k := nui.Tok(c)
 	n := pl.n
-	b := ui.ButtonBase(c).Absolute().Left(pl.x).Top(pl.y).Size(pl.w, pl.h).Padding(6, 10).Radius(10).
+	b := ui.ButtonBase(c).Absolute().Left(pl.x).Top(pl.y).Size(pl.w, pl.h).Padding(10, 10, 6, 10).Radius(10).
 		Background(k.SheetBG.Alpha(.92)).Border(1, k.GlassBorder).Justify(ui.Start).AlignItems(ui.Stretch).Label(n.Label)
 	b.Shadow(0, 2, 8, 0, k.GlassShadow)
 	if b.Hovered() {
@@ -357,11 +351,11 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, lit bool) ui.Element {
 		}
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Justify(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Justify(ui.Start).Children(func() {
 			ui.Row(c).Gap(6).MinWidth(0).AlignItems(ui.Center).Children(func() {
 				switch {
 				case n.Group != "":
-					nui.Icon(c, "arrow.triangle.branch", 13).TextColor(k.Text2)
+					nui.Icon(c, "arrow.triangle.branch", 14).TextColor(k.Text2)
 				case n.Icon != "":
 					nui.Logo(c, n.Icon, "", 14)
 				}
@@ -590,7 +584,7 @@ func phoneFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 								switch {
 								case n.Group != "":
-									nui.Icon(c, "arrow.triangle.branch", 13).TextColor(k.Text2)
+									nui.Icon(c, "arrow.triangle.branch", 14).TextColor(k.Text2)
 								case n.Icon != "":
 									nui.Logo(c, n.Icon, "", 14)
 								}
