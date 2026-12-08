@@ -68,6 +68,12 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
+		// On a joined machine the routing is the Hub's; changing it needs
+		// full permission there.
+		full := w.Hub.Perm == "" || w.Hub.Perm == "full"
+		if !full {
+			ui.Text(c, nui.T("Changing routing needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3).Margin(0, 0, 12, 0)
+		}
 		// Failover.
 		nui.Card(c).Padding(14, 16).Margin(0, 0, 22, 0).Children(func() {
 			ui.Row(c).Wrap().Gap(16).Children(func() {
@@ -81,6 +87,10 @@ func view(c *ui.Context, p *nui.Page) {
 					mode = "on"
 				}
 				ui.Row(c).AlignSelf(ui.Center).Children(func() {
+					if !full {
+						ui.Text(c, nui.T(map[string]string{"on": "On", "quota": "Only when out of quota", "off": "Off"}[mode])).FontSize(nui.FSSm).TextColor(k.Text2)
+						return
+					}
 					if nui.Seg(c, &mode, nui.Opts("on", nui.T("On"), "quota", nui.T("Only when out of quota"), "off", nui.T("Off"))).Changed() {
 						m := mode
 						p.App.Do(func(ctx context.Context, s client.Source) error {
@@ -97,7 +107,7 @@ func view(c *ui.Context, p *nui.Page) {
 		// Groups.
 		ui.Row(c).Margin(4, 0, 8, 0).Children(func() {
 			nui.SectLabel(c, nui.T("Groups")).Grow(1)
-			if !st.adding && nui.Btn(c, nui.T("Difficulty group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
+			if full && !st.adding && nui.Btn(c, nui.T("Difficulty group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 				st.adding, st.edit = true, ""
 				st.form = tierForm{}
 			}
@@ -119,7 +129,7 @@ func view(c *ui.Context, p *nui.Page) {
 		} else {
 			nui.CardGrid(c, 290, 0, 12).Margin(0, 0, 22, 0).Children(func() {
 				for _, g := range w.Groups {
-					groupCard(c.Key(g.ID), p, st, g, w.Models)
+					groupCard(c.Key(g.ID), p, st, g, w.Models, full)
 				}
 			})
 		}
@@ -136,7 +146,7 @@ func view(c *ui.Context, p *nui.Page) {
 }
 
 // groupCard is a group: its strategy, its models in order or its tiers.
-func groupCard(c *ui.Context, p *nui.Page, st *state, g client.Group, models []client.ModelInfo) {
+func groupCard(c *ui.Context, p *nui.Page, st *state, g client.Group, models []client.ModelInfo, full bool) {
 	k := nui.Tok(c)
 	nui.Card(c).Padding(14, 16).MinWidth(0).Children(func() {
 		editing := st.edit == g.ID && !st.adding
@@ -151,7 +161,7 @@ func groupCard(c *ui.Context, p *nui.Page, st *state, g client.Group, models []c
 				name = nui.T(s)
 			}
 			nui.Chip(c, "", name)
-			if !editing && nui.Btn(c, "", "wrench", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Route by difficulty")).Label(nui.T("Route by difficulty")).Clicked() {
+			if full && !editing && nui.Btn(c, "", "wrench", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Route by difficulty")).Label(nui.T("Route by difficulty")).Clicked() {
 				st.edit, st.adding = g.ID, false
 				st.form = tierForm{id: g.ID}
 				if g.Tiers != nil {

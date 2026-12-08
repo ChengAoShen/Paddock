@@ -1,0 +1,129 @@
+package quotas
+
+import (
+	"context"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// joinedSample is the sample as another machine's Hub, seen with perm;
+// adding a key answers as a Hub from before devices could manage its
+// pool, when old.
+type joinedSample struct {
+	*client.Mock
+	perm  string
+	old   bool
+	added []string
+}
+
+func (h *joinedSample) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := h.Mock.Workspace(ctx)
+	if w != nil {
+		cp := *w
+		cp.Source, cp.Hub.Name, cp.Hub.Perm = "hub", "Mini", h.perm
+		w = &cp
+	}
+	return w, err
+}
+
+func (h *joinedSample) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
+	if h.old {
+		return "", &client.RefusedError{Hub: "Mini", Raw: `forbidden: device permission is "full"`, OldHub: true}
+	}
+	h.added = append(h.added, preset)
+	return preset, nil
+}
+
+func joinedApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tester) {
+	t.Helper()
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	resetAdd()
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 1000)
+	tt.Frame()
+	tt.Frame()
+	return a, tt
+}
+
+// With full permission on the Hub, a joined machine sees the Hub's
+// subscriptions as the Hub's and adds a key to them.
+func TestJoinedFull(t *testing.T) {
+	src := &joinedSample{Mock: client.NewMock(false), perm: "full"}
+	_, tt := joinedApp(t, src, "/quotas")
+	if !tt.HasText("These are Mini's subscriptions") || !tt.HasText("Add subscription") {
+		t.Fatalf("%q", tt.Texts())
+	}
+	if tt.HasText("Managing subscriptions needs full permission on Mini") {
+		t.Fatal("a full device told it lacks permission")
+	}
+	if err := tt.Click("Add subscription"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Add a subscription or API key") {
+		t.Fatalf("no sheet: %q", tt.Texts())
+	}
+	addForm.vendor = "deepseek"
+	addForm.key = "sk-test-123"
+	tt.Frame()
+	if err := tt.Click("Add to the pool"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	for i := 0; i < 20 && len(src.added) == 0; i++ {
+		tt.Frame()
+	}
+	if len(src.added) != 1 || src.added[0] != "deepseek" {
+		t.Fatalf("added %v", src.added)
+	}
+	if addForm.key != "" {
+		t.Fatal("the key stays in the app once sent")
+	}
+}
+
+// An older Hub refuses: the sheet says to update it, not the Hub's words.
+func TestJoinedOldHub(t *testing.T) {
+	src := &joinedSample{Mock: client.NewMock(false), perm: "full", old: true}
+	_, tt := joinedApp(t, src, "/quotas?add=1")
+	addForm.vendor = "deepseek"
+	addForm.key = "sk-test-123"
+	tt.Frame()
+	if err := tt.Click("Add to the pool"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	want := "Update Paddock on Mini to manage subscriptions from here; until then add them on that machine"
+	for i := 0; i < 20 && !tt.HasText(want); i++ {
+		tt.Frame()
+	}
+	if !tt.HasText(want) || tt.HasText(`forbidden: device permission is "full"`) {
+		t.Fatalf("%q", tt.Texts())
+	}
+}
+
+// With less than full, the Hub's subscriptions show, with no way to
+// change them and one line saying why.
+func TestJoinedApprove(t *testing.T) {
+	src := &joinedSample{Mock: client.NewMock(false), perm: "approve"}
+	_, tt := joinedApp(t, src, "/quotas?add=1")
+	if !tt.HasText("These are Mini's subscriptions") || !tt.HasText("Managing subscriptions needs full permission on Mini") {
+		t.Fatalf("%q", tt.Texts())
+	}
+	for _, s := range []string{"Add subscription", "Add a subscription or API key", "Account order"} {
+		if tt.HasText(s) || tt.Click(s) == nil {
+			t.Errorf("%q offered without full permission", s)
+		}
+	}
+	if !tt.HasText("ChatGPT Pro") {
+		t.Fatalf("the accounts are not shown: %q", tt.Texts())
+	}
+}

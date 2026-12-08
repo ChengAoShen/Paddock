@@ -82,6 +82,19 @@ func view(c *ui.Context, p *nui.Page) {
 				list = append(list, a)
 			}
 		}
+		// On a joined machine the pool is the Hub's; changing it needs
+		// full permission there.
+		hub := w.Source == "hub"
+		full := canManage(w)
+		signs := w.Source == "live" || hub
+		whose := func() {
+			if hub {
+				ui.Text(c, nui.T("These are {0}'s subscriptions", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
+			}
+			if !full {
+				ui.Text(c, nui.T("Managing subscriptions needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3)
+			}
+		}
 		cards := func() {
 			g := nui.CardGrid(c, 260, 4, 14)
 			if p.Phone {
@@ -89,7 +102,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			g.Children(func() {
 				for _, a := range list {
-					accountCard(c.Key(a.ID), p, a)
+					accountCard(c.Key(a.ID), p, a, full)
 				}
 			})
 		}
@@ -103,23 +116,27 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Row(c).Gap(8).Children(func() {
 					nui.PhoneTitle(c, p, nui.T("Subscriptions"))
 					ui.Spacer(c)
-					if nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
+					if full && nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
 						add()
 					}
 				})
 			}
+			whose()
 			stats(false)
 			cards()
-			addDialog(c, p, w.Source == "live")
-			keyEditDialog(c, p)
+			if full {
+				addDialog(c, p, signs)
+				keyEditDialog(c, p)
+			}
 			return
 		}
 		ui.Row(c).AlignItems(ui.Start).Gap(24).Shrink(0).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, nui.T("Subscriptions")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
 					Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
+				whose()
 			})
-			if nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
+			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
 				p.Go("/quotas?add=1")
 			}
 			stats(true)
@@ -151,12 +168,22 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Text(c, nui.T("Signed-in subscriptions show up here on their own")).TextAlign(ui.Center)
 			})
 		} else {
-			orderRow(c, p, w)
+			if full {
+				orderRow(c, p, w)
+			}
 			cards()
 		}
-		addDialog(c, p, w.Source == "live")
-		keyEditDialog(c, p)
+		if full {
+			addDialog(c, p, signs)
+			keyEditDialog(c, p)
+		}
 	})
+}
+
+// canManage: this device may change the pool (full permission on the
+// Hub; this machine's own pool always).
+func canManage(w *client.Workspace) bool {
+	return w.Hub.Perm == "" || w.Hub.Perm == "full"
 }
 
 func hasCategory(w *client.Workspace, cat string) bool {
@@ -181,10 +208,10 @@ func stat(c *ui.Context, v, label string, color ui.Color) {
 }
 
 // accountCard is one account of the pool (.qcard).
-func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
+func accountCard(c *ui.Context, p *nui.Page, a client.Account, full bool) {
 	k := nui.Tok(c)
 	ed, canEdit := p.App.Backend().Source().(client.AccountEditor)
-	canEdit = canEdit && (a.Editable || a.Removable)
+	canEdit = canEdit && full && (a.Editable || a.Removable)
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
 	// The web's line heights: 1.45 (the body's), 1.25 in the head.
@@ -538,7 +565,7 @@ func keyEditDialog(c *ui.Context, p *nui.Page) {
 		ok := strings.TrimSpace(keyEdit.key) != ""
 		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 			prov, key := keyEdit.provider, strings.TrimSpace(keyEdit.key)
-			keyEdit.open = false
+			keyEdit.open, keyEdit.key = false, "" // the key is the Hub's to keep, not this app's
 			p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.SetProviderKey(ctx, prov, key) }, nil)
 		}
 	})

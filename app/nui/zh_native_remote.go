@@ -6,8 +6,14 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"This Hub's Paddock is older than this app and cannot do this yet. Update Paddock on the Hub.": "这个 Hub 上的 Paddock 比本应用旧，暂时做不了这件事。请在 Hub 上更新 Paddock。",
+		// Subscriptions on a joined machine: the Hub's pool.
+		"These are {0}'s subscriptions":                                                                  "这些是 {0} 上的订阅",
+		"Managing subscriptions needs full permission on {0}":                                            "管理订阅需要 {0} 上的完全权限",
+		"You sign in here and the account is kept on {0}":                                                "在这里登录，账号保存在 {0} 上",
+		"When the page shows a code, or ends on a page that does not load, paste it or its address here": "页面显示代码，或最后停在打不开的页面时，把代码或那个地址粘贴到这里",
+		"Changing routing needs full permission on {0}":                                                  "修改路由需要 {0} 上的完全权限",
 		// The Hub refusing a request of this machine.
-		"{0} does not allow this from another machine":                                             "{0} 不允许从其他机器执行此操作",
+		"{0} does not allow this from another machine":                                                 "{0} 不允许从其他机器执行此操作",
 		"Update Paddock on {0} to manage subscriptions from here; until then add them on that machine": "请先更新 {0} 上的 Paddock 才能在这里管理订阅，在那之前请在那台机器上添加",
 		// Agent programs › Devices.
 		"Programs":    "程序",
