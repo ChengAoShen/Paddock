@@ -67,6 +67,25 @@ var zhNativeSession = map[string]string{
 	"Retrying the request": "正在重试请求",
 	"Rate limit reached":   "已达到速率限制",
 	"Rate limit warning":   "即将达到速率限制",
+
+	// Side questions (side.go)
+	"Side question":     "旁支提问",
+	"Has a side thread": "有旁支对话",
+	"Ask about the work without interrupting it (/btw, ⌘⇧B)":                           "询问进行中的工作而不打断它（/btw，⌘⇧B）",
+	"Ask a side question; the agent keeps working and its conversation stays as it is": "提一个旁支问题；Agent 继续工作，对话保持原样",
+	"Not part of the conversation; the agent keeps working.":                           "不进入对话；Agent 继续工作。",
+	"End the side thread": "结束旁支对话",
+	"Close side question": "关闭旁支提问",
+	"The conversation is long: the side thread started from its latest part.": "对话较长：旁支对话从最近的部分开始。",
+	"Answering…":                                 "正在回答…",
+	"Side conversation":                          "旁支对话",
+	"Ask a side question":                        "提一个旁支问题",
+	"Inserted into the composer":                 "已插入输入框",
+	"Insert into the conversation":               "插入到对话",
+	"Quote it in the composer, to edit and send": "作为引用放进输入框，可编辑后发送",
+	"Continue as its own conversation":           "作为独立对话继续",
+	"A fork of this conversation, in a worktree of its own, with the side conversation in it":                                                                 "从本对话分叉，使用自己的工作树，并带上旁支对话",
+	"Ask about the work in progress: what it is doing, why, where something is. The answer stays here, out of the conversation, and the agent keeps working.": "询问进行中的工作：在做什么、为什么、某样东西在哪里。回答留在这里，不进入对话，Agent 继续工作。",
 }
 
 func init() {

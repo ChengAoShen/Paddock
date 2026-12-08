@@ -52,14 +52,14 @@ func (cp *composer) menuShown(d *client.SessionDetail) bool {
 	return cp.modelOpen || ((len(cmds) > 0 || len(cp.mentions) > 0 || len(cp.fileHits) > 0) && cp.dismissed != cp.text)
 }
 
-// slashCommands are the agent's commands matching a draft that is only
-// "/…", eight at most.
+// slashCommands are the commands matching a draft that is only "/…", eight
+// at most: Paddock's /btw first (side.go), then the agent's.
 func slashCommands(text string, cmds []client.Command) []client.Command {
 	if !strings.HasPrefix(text, "/") || strings.ContainsAny(text, " \n") {
 		return nil
 	}
 	var out []client.Command
-	for _, c := range cmds {
+	for _, c := range withBtw(cmds) {
 		if strings.HasPrefix("/"+c.Name, text) {
 			out = append(out, c)
 			if len(out) == 8 {
@@ -495,6 +495,9 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 				o.Children(func() {
 					ui.Text(c, "/"+cmd.Name).Font(nui.Mono).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Shrink(0)
 					ui.Text(c, cmd.Description).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
+					if cmd.Name == btwCmd { // Paddock's, not the agent's
+						ui.Text(c, "Paddock").FontSize(nui.FS2xs).TextColor(k.AccentInk).Padding(1, 6).Radius(6).Background(k.AccentSoft).Shrink(0)
+					}
 				})
 			}
 			return
@@ -542,6 +545,12 @@ func send(p *nui.Page, st *state, d *client.SessionDetail) { sendAs(p, st, d, ""
 // (a client.Deliver constant; empty queues it).
 func sendAs(p *nui.Page, st *state, d *client.SessionDetail, how string) {
 	cp := &st.comp
+	if q, ok := btwQuestion(cp.text); ok {
+		// "/btw …" is a side question: not for this conversation (side.go).
+		cp.text, cp.sel, cp.dismissed = "", 0, ""
+		askSide(p, st, q)
+		return
+	}
 	if to, rest, ok := teamTarget(d, cp.text); ok && (rest != "" || len(cp.ats.List) > 0) {
 		sendTeam(p, st, d, to, rest)
 		return

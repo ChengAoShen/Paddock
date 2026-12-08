@@ -9,7 +9,8 @@
 // header and its menu, tree.go the agent tree, items.go the timeline,
 // composer.go the composer, changes.go the changes panel, find.go the
 // search in the conversation, actions.go a message's actions, split.go the
-// split cards, panel and rejoin dialog, files.go images and attachments.
+// split cards, panel and rejoin dialog, files.go images and attachments,
+// side.go the side question ("/btw") and its panel.
 package session
 
 import (
@@ -51,11 +52,13 @@ type state struct {
 	phoneTab string // "chat" | "changes"
 	treeFly  bool   // the tree over the conversation (narrow windows)
 	sideFly  bool   // the changes over the conversation
+	btwFly   bool   // the side question over the conversation (no room beside it)
 
 	comp composer
 	head headState
 	chg  changesState
 	find findState
+	btw  btwState // the side question panel (side.go)
 
 	zoom string // the image opened larger, by its ref ("" for none)
 
@@ -163,6 +166,9 @@ func view(c *ui.Context, p *nui.Page) {
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		openFind(st)
 	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
+		st.btw.open = !st.btw.open
+	}
 	if p.Phone {
 		phone(c, p, st, det, w)
 	} else {
@@ -178,7 +184,7 @@ func view(c *ui.Context, p *nui.Page) {
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
 	if !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.menuOpen || st.comp.menuShown(d) {
+		st.menuOpen || st.comp.menuShown(d) || st.btw.open {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -216,7 +222,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	if bp != nui.BPW {
 		tw, sw = 240, 300
 	}
-	fits := func(tree, sd bool) bool {
+	fits := func(tree, sd bool, more ...float32) bool {
 		s := space
 		if tree {
 			s -= tw + nui.Gap
@@ -224,10 +230,21 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		if sd {
 			s -= sw + nui.Gap
 		}
+		for _, x := range more {
+			s -= x + nui.Gap
+		}
 		return s >= minConv
 	}
 	treeOn := bp >= nui.BPS && fits(true, false)
-	sideDocked := side && fits(treeOn, true)
+	// The side question docks before the changes do (it is what was just
+	// asked for), and goes over the conversation only when it cannot.
+	btwDocked := st.btw.open && fits(treeOn, false, sw)
+	st.btwFly = st.btw.open && !btwDocked
+	var more []float32
+	if btwDocked {
+		more = append(more, sw)
+	}
+	sideDocked := side && fits(treeOn, true, more...)
 	st.sideFly = side && !sideDocked
 	if treeOn {
 		st.treeFly = false
@@ -242,6 +259,9 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			header(c, p, st, d, w, !treeOn)
 			conversation(c, p, st, d, w)
 		})
+		if btwDocked {
+			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Side question")).Children(func() { sidePanel(c, p, st, d, w) })
+		}
 		if sideDocked {
 			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Changes")).Children(func() {
 				nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
@@ -316,6 +336,9 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 		if !open {
 			side = false
 		}
+	}
+	if st.btw.open && (p.Phone || st.btwFly) {
+		sideSheet(c, p, st, d, w)
 	}
 	if st.split != nil {
 		splitPanelView(c, p, st, d, w)

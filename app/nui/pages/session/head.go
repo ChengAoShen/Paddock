@@ -115,6 +115,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				side = !side
 			}
 		}
+		sideButton(c, p, st, width) // side.go
 		if full {
 			opsMenu(c, p, st, d, w)
 		}
