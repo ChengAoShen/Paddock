@@ -142,7 +142,8 @@ func TestSetEnvMergesJSON(t *testing.T) {
 	}
 }
 
-// Codex's adapter gets one CODEX_CONFIG: the gateway's address and the
+// Codex's adapter gets one CODEX_CONFIG: the gateway's address (under the
+// session's /s/<id>/ prefix, Codex sending no session header) and the
 // settings, and the settings alone for a direct session.
 func TestCodexConfigEnv(t *testing.T) {
 	var codex Agent
@@ -163,7 +164,7 @@ func TestCodexConfigEnv(t *testing.T) {
 		}
 		return env["CODEX_CONFIG"]
 	}
-	if got := build("http://127.0.0.1:3535"); got != `{"model_auto_compact_token_limit":150000,"openai_base_url":"http://127.0.0.1:3535/v1"}` {
+	if got := build("http://127.0.0.1:3535"); got != `{"model_auto_compact_token_limit":150000,"openai_base_url":"http://127.0.0.1:3535/s/s1/v1"}` {
 		t.Errorf("through the gateway: %s", got)
 	}
 	if got := build(""); got != `{"model_auto_compact_token_limit":150000}` {
