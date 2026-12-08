@@ -103,8 +103,18 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				}
 			})
 		} else {
-			ui.Row(c).Gap(4).Children(func() {
-				a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0).Grow(1)
+			// Selected, the highlight spans the row, the gateway's dot
+			// included, as a project's row does.
+			row := ui.Row(c).Gap(4).Radius(RItem)
+			on := head == "settings" && w != nil
+			if on {
+				row.Background(k.AccentSoft)
+			}
+			row.Children(func() {
+				item := a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0).Grow(1)
+				if on {
+					item.Background(ui.Color{})
+				}
 				if w != nil {
 					a.gatewayDot(c, k, w, false)
 				}
