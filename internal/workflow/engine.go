@@ -231,6 +231,10 @@ func Open(opts Options) (*Engine, error) {
 			if st == RunPaused && r.Reason != reasonShutdown {
 				continue
 			}
+			// agentd's stop ended its sessions' turns: a team run's lead
+			// is told to carry on (loops and the rest prompt their step
+			// again when they find its session ended).
+			r.Interrupted = true
 			if e.rt == nil || opts.NoResume {
 				r.Status, r.Reason = RunPaused, reasonShutdown
 				_ = d.putRun(r)

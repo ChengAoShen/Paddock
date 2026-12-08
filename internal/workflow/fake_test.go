@@ -196,7 +196,19 @@ func (f *fakeRT) WaitTurn(ctx context.Context, session, marker string) (Turn, er
 	return Turn{Text: text, StopReason: "end_turn"}, nil
 }
 
-func (f *fakeRT) WaitTeam(ctx context.Context, team string) (string, error) { return "done", nil }
+func (f *fakeRT) WaitTeam(ctx context.Context, team string) (string, error) {
+	f.mu.Lock()
+	hold := f.hold
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return "done", nil
+}
 
 func (f *fakeRT) Report(session string) (string, string) {
 	f.mu.Lock()

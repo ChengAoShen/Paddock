@@ -182,6 +182,44 @@ func TestRunNames(t *testing.T) {
 	}
 }
 
+// A team run (single, lead + workers, versions; what schedules and
+// triggers start by default) whose lead was mid-turn when agentd stopped
+// tells its lead to carry on when agentd starts again: its turn ended
+// with agentd and nothing else would prompt it.
+func TestTeamRunContinuesAfterRestart(t *testing.T) {
+	home := t.TempDir()
+	rt := newFakeRT()
+	rt.hold = make(chan struct{})
+	e, err := Open(Options{Home: home, Runtime: rt, GitHub: noGitHub{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.Start(StartRequest{Workflow: KindSingle, Dir: t.TempDir(), Goal: "write hello.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the lead", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
+	lead := runStatus(t, e, r.ID).Steps[0].Session
+	e.Close()
+	rt.mu.Lock()
+	rt.hold = make(chan struct{}) // the reopened run waits on its team again
+	rt.mu.Unlock()
+	e, err = Open(Options{Home: home, Runtime: rt, GitHub: noGitHub{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	waitUntil(t, "the lead told to carry on", 2*time.Second, func() bool { return len(rt.promptsOf(lead)) == 2 })
+	if p := rt.promptsOf(lead)[1]; !strings.Contains(p, "· continue 2]") || !strings.Contains(p, "Carry on with the task") {
+		t.Fatalf("continue prompt %q", p)
+	}
+	close(rt.hold)
+	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
+	if len(r.Steps) != 2 || r.Steps[0].Verdict != "interrupted" || r.Steps[1].Status != StepDone {
+		t.Fatalf("steps %+v", r.Steps)
+	}
+}
+
 func routes(e *Engine) http.Handler {
 	mux := http.NewServeMux()
 	e.Routes(mux)

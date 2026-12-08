@@ -217,14 +217,14 @@ func runTeam(ctx context.Context, x *job) error {
 		x.addStep(Step{N: 1, Kind: "lead", Name: "lead", Session: n.Session, Agent: r.Def.Lead.Agent, Model: r.Def.Lead.Model, Marker: m, Prompt: goal})
 		x.bump()
 	} else if i, s := x.last("lead"); i >= 0 && r.Interrupted {
-		// Its turn was cancelled (a limit, or paused now): tell the lead
-		// to carry on.
+		// Its turn was cancelled (a limit, paused now, Paddock stopped):
+		// tell the lead to carry on.
 		if s.Status == StepRunning {
 			x.finishStep(i, StepDone, "interrupted", "")
 		}
 		x.e.update(x.c, func(r *Run) { r.Interrupted = false })
 		m := x.marker(r.Iteration+1, "continue")
-		p := m + "\nYou were paused (" + firstNonEmpty(r.Reason, "limit") + ") and may continue now. Carry on with the task and report when done."
+		p := m + "\nYour work was interrupted (" + firstNonEmpty(r.Reason, "a pause, a limit or a restart of Paddock") + ") and may continue now. Carry on with the task and report when done."
 		if err := x.e.rt.Prompt(ctx, s.Session, p); err != nil {
 			return err
 		}
