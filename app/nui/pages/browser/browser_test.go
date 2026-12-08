@@ -127,9 +127,15 @@ func TestTabs(t *testing.T) {
 		dark bool
 	}{{"en", false}, {"zh", true}} {
 		_, tt := newTester(t, v.lang, v.dark)
-		for range 3 {
+		// The page polls the browser's tabs: wait for the test page's
+		// (slow CI machines take a few seconds to load it).
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 			tt.Frame()
+			if tt.HasText("Paddock test page") {
+				break
+			}
 		}
+		tt.Frame()
 		if v.lang == "en" {
 			for _, s := range []string{"Running", "Bring to front", "Paddock test page"} {
 				if !tt.HasText(s) {
