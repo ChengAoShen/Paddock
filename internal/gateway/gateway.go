@@ -242,6 +242,9 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("DELETE /paddock/accounts/{provider}/{account}", g.removeAccount)
 	g.signins.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	// Codex's web search (search.go)
+	mux.HandleFunc("POST /v1/alpha/search", g.alphaSearch)
+	mux.HandleFunc("POST /alpha/search", g.alphaSearch)
 	return withOnly(withSession(mux))
 }
 

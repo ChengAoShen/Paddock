@@ -91,6 +91,13 @@ func Main() {
 		case strings.Contains(t, "FAIL_LIMIT"):
 			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}})
 			emit(map[string]any{"type": "result", "is_error": true, "result": "You've hit your session limit"})
+		case strings.Contains(t, "use websearch"):
+			webSearch(args, n, t, message, func(id string, isErr bool, res any) {
+				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "tool_use_result": res, "message": map[string]any{"role": "user",
+					"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "is_error": isErr, "content": fmt.Sprint(res)}}}})
+			})
+			limits()
+			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		case strings.Contains(t, "use search"):
 			say := func(id string, texts []string, tc *toolCall, stop string) { message(id, texts, tc, stop) }
 			search(mcpURL, n, t, say, func(string, string) {})
@@ -144,7 +151,7 @@ func flagsOf(args []string) string {
 			fast = s["fastMode"] == true
 		}
 	}
-	return fmt.Sprintf("model=%s effort=%s fast=%v", model, effort, fast)
+	return fmt.Sprintf("model=%s effort=%s fast=%v bash=%v", model, effort, fast, BuiltinOn(args, "Bash"))
 }
 
 func contains(xs []string, s string) bool {
@@ -197,9 +204,10 @@ func rpc(url string, id int, method string, params any) map[string]any {
 	return out
 }
 
-// loaded is the deferred tool "use search" loads: the agent's MCP tool,
-// which the run offers as mcp__paddock__ + its name.
-const loaded = "mcp__paddock__list_teammates"
+// loaded is the deferred tool "use search" loads: the agent's tool from
+// Paddock's MCP server, which the run's server offers as list_teammates,
+// so the run calls it by the agent's own name.
+const loaded, loadedMCP = "mcp__paddock__list_teammates", "list_teammates"
 
 // search loads a deferred tool through the agent's ToolSearch and calls
 // it, as Claude Code does with tool search on; told of a ToolSearch that
@@ -210,14 +218,77 @@ func search(url string, n int, t string, say func(id string, texts []string, tc 
 		say(fmt.Sprintf("msg_%d_s", n), nil, &toolCall{"toolu_fake_s", "mcp__paddock__ToolSearch", `{"query":"select:` + loaded + `"}`}, "tool_use")
 		result("toolu_fake_s", callTool(url, "ToolSearch", `{"query":"select:`+loaded+`"}`))
 	}
-	if !listed(url, loaded) {
-		say(fmt.Sprintf("msg_%d_e", n), []string{"Error: No such tool available: mcp__paddock__" + loaded}, nil, "end_turn")
+	if !listed(url, loadedMCP) {
+		say(fmt.Sprintf("msg_%d_e", n), []string{"Error: No such tool available: " + loaded}, nil, "end_turn")
 		return
 	}
-	say(fmt.Sprintf("msg_%d_c", n), nil, &toolCall{"toolu_fake2", "mcp__paddock__" + loaded, `{}`}, "tool_use")
-	res := callTool(url, loaded, `{}`)
+	say(fmt.Sprintf("msg_%d_c", n), nil, &toolCall{"toolu_fake2", loaded, `{}`}, "tool_use")
+	res := callTool(url, loadedMCP, `{}`)
 	result("toolu_fake2", res)
 	say(fmt.Sprintf("msg_%d_d", n), []string{"teammates said: ", res}, nil, "end_turn")
+}
+
+// webSearch answers "use websearch" as Claude Code with its own WebSearch
+// does: a message calling it, the result (user, with what it found as
+// tool_use_result), and a message after; "websearch fails" has the search
+// fail. A run without the tool answers in words.
+func webSearch(args []string, n int, t string, say func(id string, texts []string, tc *toolCall, stop string), user func(id string, isErr bool, res any)) {
+	if !BuiltinOn(args, "WebSearch") || os.Getenv("FAKE_NO_WEBSEARCH") == "1" {
+		say(fmt.Sprintf("msg_%d", n), []string{"I have no web search"}, nil, "end_turn")
+		return
+	}
+	say(fmt.Sprintf("msg_%d_a", n), []string{"Searching. "}, &toolCall{"toolu_web1", "WebSearch", `{"query":"go version"}`}, "tool_use")
+	if strings.Contains(t, "websearch fails") {
+		user("toolu_web1", true, "Error: search unavailable")
+		say(fmt.Sprintf("msg_%d_b", n), []string{"The search failed."}, nil, "end_turn")
+		return
+	}
+	user("toolu_web1", false, map[string]any{"query": "go version", "durationSeconds": 1.5, "results": []any{
+		map[string]any{"tool_use_id": "srvtoolu_fake1", "content": []any{
+			map[string]any{"title": "All releases", "url": "https://go.dev/dl"},
+			map[string]any{"title": "Release History", "url": "https://go.dev/doc/devel/release"}}},
+		"Go 1.27 is the current stable release."}})
+	say(fmt.Sprintf("msg_%d_b", n), []string{"Go 1.27 (https://go.dev/dl)"}, nil, "end_turn")
+}
+
+// BuiltinOn says whether Claude Code, started with args, would run its own
+// tool name without asking anyone: the tool is in its set (--tools; every
+// one without the flag), not denied (--disallowedTools), and allowed
+// (--allowedTools), or permissions are skipped. Claude Code runs a read-only
+// command (ls) without asking in its default mode too.
+func BuiltinOn(args []string, name string) bool {
+	tools, hasTools, mode := "", false, "default"
+	var allowed, denied string
+	for i := 0; i < len(args); i++ {
+		v := ""
+		if i+1 < len(args) {
+			v = args[i+1]
+		}
+		switch args[i] {
+		case "--tools":
+			tools, hasTools = v, true
+		case "--allowedTools":
+			allowed = v
+		case "--disallowedTools":
+			denied = v
+		case "--permission-mode":
+			mode = v
+		case "--dangerously-skip-permissions":
+			mode = "bypassPermissions"
+		}
+	}
+	in := func(list string) bool {
+		for _, x := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' }) {
+			if x == name {
+				return true
+			}
+		}
+		return false
+	}
+	if hasTools && tools != "default" && !in(tools) || in(denied) {
+		return false
+	}
+	return mode != "dontAsk" || in(allowed)
 }
 
 // listed reports whether the run's MCP server lists the tool.

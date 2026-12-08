@@ -310,7 +310,12 @@ func TestToolsKeyAndToolReference(t *testing.T) {
 	}
 	ref := translate.Content{{Type: "tool_reference", ToolName: "mcp__paddock__delegate"}}
 	res := resultOf(translate.Block{Type: "tool_result", Content: &ref})
-	if len(res.content) != 1 || !strings.Contains(res.content[0]["text"].(string), "mcp__paddock__mcp__paddock__delegate") {
+	if len(res.content) != 1 || !strings.Contains(res.content[0]["text"].(string), "(call it as mcp__paddock__delegate)") {
 		t.Fatalf("%v", res.content)
+	}
+	// Paddock's own MCP tools are offered without the prefix, so the run
+	// calls them by the agent's name; others keep theirs
+	if offeredName("mcp__paddock__delegate") != "delegate" || offeredName("mcp__linear__get") != "mcp__linear__get" || offeredName("echo") != "echo" {
+		t.Fatal("offered names")
 	}
 }

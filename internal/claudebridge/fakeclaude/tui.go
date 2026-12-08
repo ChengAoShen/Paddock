@@ -30,6 +30,7 @@ type tuiFake struct {
 	rows    string // the transcript
 	turn    int
 	flags   string // what it was started as (flagsOf)
+	args    []string
 }
 
 func interactive(args []string, mcpURL string) {
@@ -37,7 +38,7 @@ func interactive(args []string, mcpURL string) {
 		fmt.Print("something went wrong\r\n")
 		os.Exit(3)
 	}
-	f := &tuiFake{mcpURL: mcpURL, flags: flagsOf(args)}
+	f := &tuiFake{mcpURL: mcpURL, flags: flagsOf(args), args: args}
 	for i := 0; i < len(args)-1; i++ {
 		if args[i] == "--session-id" {
 			f.sid = args[i+1]
@@ -202,6 +203,11 @@ func (f *tuiFake) answer(t string) {
 			"apiErrorParams": map[string]any{"rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}},
 			"message": map[string]any{"id": "x", "model": "<synthetic>", "role": "assistant",
 				"content": []any{map[string]any{"type": "text", "text": "You've hit your session limit"}}}})
+	case strings.Contains(t, "use websearch"):
+		webSearch(f.args, n, t, f.stream, func(id string, isErr bool, res any) {
+			f.row(map[string]any{"type": "user", "toolUseResult": res, "message": map[string]any{"role": "user",
+				"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "is_error": isErr, "content": fmt.Sprint(res)}}}})
+		})
 	case strings.Contains(t, "use search"):
 		search(f.mcpURL, n, t, f.stream, func(id, res string) {
 			f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",

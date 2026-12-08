@@ -7,9 +7,11 @@
 //   - Each conversation gets a Claude Code process run in print mode with
 //     stream-json in and out (`claude -p --input-format stream-json
 //     --output-format stream-json --include-partial-messages`), no built-in
-//     tools (`--tools ""`), the caller's instructions as its system prompt,
-//     and one MCP server: this package's, over loopback HTTP, offering the
-//     calling agent's tools.
+//     tools (`--tools ""`, denied besides: toolArgs), the caller's
+//     instructions as its system prompt, and one MCP server: this
+//     package's, over loopback HTTP, offering the calling agent's tools. A
+//     request offering Anthropic's web search gets Claude Code's WebSearch
+//     too, its results told as the server tool's blocks (search.go).
 //   - Claude Code's raw API stream events are relayed as the reply. When the
 //     model calls one of the agent's tools, the reply ends with stop_reason
 //     tool_use and the run waits inside the MCP tools/call; the agent runs
@@ -258,9 +260,10 @@ type toolResult struct {
 }
 
 type event struct {
-	kind  string // stream | result | rejected
+	kind  string // stream | result | rejected | own
 	raw   json.RawMessage
-	typ   string // stream event type
+	own   ownResult // kind own: the result of a call Claude Code ran itself
+	typ   string    // stream event type
 	err   bool
 	text  string
 	reset time.Time
@@ -274,6 +277,7 @@ type run struct {
 	fast      bool
 	sysHash   string
 	toolsHash string
+	web       string // the request's web search tool, "" for none: the run has Claude Code's WebSearch
 	token     string
 	tmp       string
 	tools     []map[string]any  // for tools/list
@@ -290,7 +294,8 @@ type run struct {
 
 	mu       sync.Mutex
 	state    int
-	uses     []*toolUse // the current message's tool calls
+	uses     []*toolUse      // the current message's tool calls
+	ownIDs   map[string]bool // Claude Code's own calls (WebSearch) whose results are to come
 	lastIDs  map[string]bool
 	calls    []*mcpCall
 	results  map[string]toolResult
@@ -363,7 +368,7 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 				}
 			}
 		}
-		if ok && (r.dir != t.ConfigDir || !r.offers(t.Req.Tools)) {
+		if ok && (r.dir != t.ConfigDir || !r.offers(t.Req.Tools) || r.web != webSearchTool(t.Req.Tools)) {
 			// the conversation moved to another account (this one used up
 			// or failing), or the agent has tools now that this run can't
 			// call (Claude Code sends a deferred tool once its ToolSearch
@@ -411,7 +416,7 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	for r := range b.runs {
 		r.mu.Lock()
 		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.runModel() && r.effort == t.effort() && r.fast == t.Fast && r.sysHash == sys &&
-			r.toolsHash == tools && said != "" && r.reply == said && !(r.tui && img)
+			r.toolsHash == tools && r.web == webSearchTool(t.Req.Tools) && said != "" && r.reply == said && !(r.tui && img)
 		if ok {
 			r.state = stBusy
 			r.stopTimer()
@@ -535,7 +540,7 @@ func agentTools(tools []translate.Tool) []translate.Tool {
 // offers reports whether the run offers each of these tools as they are.
 func (r *run) offers(tools []translate.Tool) bool {
 	for _, tl := range agentTools(tools) {
-		if r.defs[bridgeName(tl.Name)] != toolHash(tl) {
+		if r.defs[tl.Name] != toolHash(tl) {
 			return false
 		}
 	}
@@ -570,7 +575,7 @@ func cleanEnv(base, extra []string, dir string) []string {
 		out = append(out, "CLAUDE_CONFIG_DIR="+dir)
 	}
 	out = append(out, "DISABLE_AUTOUPDATER=1", "MCP_TOOL_TIMEOUT=86400000", "MCP_TIMEOUT=60000",
-		"MAX_MCP_OUTPUT_TOKENS=1000000", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1",
+		"MAX_MCP_OUTPUT_TOKENS=1000000", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1",
 		// wait on the agent's tool for as long as it takes: the interactive
 		// mode otherwise moves a call past 120s to the background and its
 		// model goes on without the result (magpie's claudeToolWaitVars)
@@ -613,6 +618,36 @@ func runSettings(fast bool) string {
 	return string(b)
 }
 
+// builtins are Claude Code's own tools that touch the computer or act for
+// the agent: a run never runs one. The agent's tools are its own (offered
+// over MCP, run by the agent, through its approvals and in its folder); a
+// run is given none of Claude Code's (--tools), may use none it is not
+// allowed (--permission-mode dontAsk: denied, never asked or skipped), and
+// is denied these by name besides, should a Claude Code ever give one
+// regardless of --tools.
+var builtins = []string{"Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor", "Edit", "MultiEdit", "Write",
+	"Read", "Glob", "Grep", "LS", "NotebookEdit", "NotebookRead", "LSP", "WebFetch", ownSearch, "Agent", "Task", "TaskOutput",
+	"TaskStop", "TodoWrite", "Skill", "SlashCommand", "EnterPlanMode", "ExitPlanMode", "EnterWorktree", "ExitWorktree",
+	"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "ListMcpResourcesTool", "ReadMcpResourceTool"}
+
+// toolArgs are a run's tool flags: the agent's tools (Paddock's MCP server)
+// and, with web, Claude Code's WebSearch (search.go), and nothing else.
+func toolArgs(web bool) []string {
+	own, allowed := "", "mcp__paddock"
+	var denied []string
+	for _, n := range builtins {
+		if web && n == ownSearch {
+			continue
+		}
+		denied = append(denied, n)
+	}
+	if web {
+		own, allowed = ownSearch, allowed+","+ownSearch
+	}
+	return []string{"--tools", own, "--permission-mode", "dontAsk", "--allowedTools", allowed,
+		"--disallowedTools", strings.Join(denied, ",")}
+}
+
 func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	bin, err := b.binary()
 	if err != nil {
@@ -637,14 +672,17 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		return nil, err
 	}
 	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), fast: t.Fast, token: randomToken(), tmp: tmp,
-		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools),
+		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools), web: webSearchTool(t.Req.Tools),
 		names: map[string]string{}, defs: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
-		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, started: time.Now(),
+		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, ownIDs: map[string]bool{}, started: time.Now(),
 		onLimits: t.OnLimits, onNotice: t.OnNotice}
 	for _, tl := range agentTools(t.Req.Tools) {
-		bn := bridgeName(tl.Name)
+		bn := offeredName(tl.Name)
+		if _, taken := r.names[bn]; taken {
+			bn = bridgeName(tl.Name) // the agent has both X and mcp__paddock__X
+		}
 		r.names[bn] = tl.Name
-		r.defs[bn] = toolHash(tl)
+		r.defs[tl.Name] = toolHash(tl)
 		r.tools = append(r.tools, map[string]any{"name": bn, "description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)})
 	}
 	sysPath := filepath.Join(tmp, "system.md")
@@ -657,10 +695,10 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	}})
 	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
 		"--include-partial-messages", "--verbose", "--model", r.model,
-		"--tools", "", "--strict-mcp-config", "--mcp-config", string(mcp),
+		"--strict-mcp-config", "--mcp-config", string(mcp),
 		"--setting-sources", "", "--settings", runSettings(t.Fast),
-		"--dangerously-skip-permissions", "--no-session-persistence",
-		"--system-prompt-file", sysPath}
+		"--no-session-persistence", "--system-prompt-file", sysPath}
+	args = append(args, toolArgs(r.web != "")...)
 	if r.effort != "" {
 		args = append(args, "--effort", r.effort)
 	}
@@ -697,7 +735,16 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
 	}
 	if p == nil {
-		pp, err := startPrint(bin, args, env, tmp, r.stderr)
+		// in the agent's own folder when it names one here, so the run's
+		// model is told the folder the agent's tools run in (clientWorkDir);
+		// the run reads nothing there (no settings, CLAUDE.md or git
+		// status: --setting-sources "", CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS)
+		// and has no tool of Claude Code's to touch it with (toolArgs)
+		work := clientWorkDir(t.Req)
+		if work == "" {
+			work = tmp
+		}
+		pp, err := startPrint(bin, args, env, work, r.stderr)
 		if err != nil {
 			unregister()
 			os.RemoveAll(tmp)
@@ -869,6 +916,21 @@ func (r *run) line(line []byte) {
 		return
 	}
 	switch l.Type {
+	case "user":
+		// the result of a call Claude Code ran itself (its WebSearch): the
+		// agent's tools are answered over MCP, never told here
+		if l.Parent != nil && *l.Parent != "" {
+			return
+		}
+		for _, res := range ownResults(line) {
+			r.mu.Lock()
+			mine := r.ownIDs[res.id]
+			delete(r.ownIDs, res.id)
+			r.mu.Unlock()
+			if mine {
+				r.events <- event{kind: "own", own: res}
+			}
+		}
 	case "stream_event":
 		if l.Parent != nil && *l.Parent != "" {
 			return
@@ -943,7 +1005,9 @@ func (r *run) track(typ string, idx int, blk *translate.Block, d *translate.Delt
 	case "message_start":
 		r.uses = nil
 	case "content_block_start":
-		if blk != nil && blk.Type == "tool_use" {
+		if blk != nil && blk.Type == "tool_use" && blk.Name == ownSearch {
+			r.ownIDs[blk.ID] = true // Claude Code's to run, not the agent's
+		} else if blk != nil && blk.Type == "tool_use" {
 			name := blk.Name
 			if bn, ok := strings.CutPrefix(name, mcpPrefix); ok {
 				if orig, ok := r.names[bn]; ok {
@@ -1086,6 +1150,7 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 	r.mu.Unlock()
 	var rejected time.Time
 	var first event
+	var early []event // what Claude Code's own calls found, told before this reply began
 	for {
 		select {
 		case ev, ok := <-r.events:
@@ -1099,6 +1164,9 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 			switch ev.kind {
 			case "rejected":
 				rejected = ev.reset
+				continue
+			case "own":
+				early = append(early, ev)
 				continue
 			case "result":
 				if ev.err || !rejected.IsZero() {
@@ -1123,15 +1191,36 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 		break
 	}
 	pr, pw := io.Pipe()
-	go b.pump(ctx, r, first, pw)
+	go b.pump(ctx, r, first, early, forcedSearch(t.Req), pw)
 	h := http.Header{}
 	h.Set("Content-Type", "text/event-stream")
 	return &Reply{Status: 200, Header: h, Body: pr}
 }
 
-func (b *Bridge) pump(ctx context.Context, r *run, first event, pw *io.PipeWriter) {
+// pump relays the run's message as the reply. A message that ends calling
+// only Claude Code's own tools (its WebSearch, search.go) doesn't end the
+// reply: its calls are left out, what they found is told as the server
+// tool's blocks, and the message after goes on in the same reply, its
+// blocks numbered on and its usage added.
+func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, forced bool, pw *io.PipeWriter) {
 	stop := ""
 	var said strings.Builder
+	out := 0                          // the reply's next block index
+	idx := map[int]int{}              // this message's block index -> the reply's
+	own := map[int]*strings.Builder{} // this message's own calls, by index: their input
+	ownIDs := map[int]string{}        // and their ids
+	queries := map[string]string{}    // own call id -> its input
+	told := map[string]bool{}         // own calls whose results were told
+	client := false                   // this message calls one of the agent's tools
+	inside := false                   // a message ended on own calls: the reply goes on
+	searched, searches := false, 0    // own calls made, results told
+	var start map[string]any          // this message's usage, as its message_start told it
+	prior := map[string]float64{}     // the usage of the messages before it in this reply
+	merged := false
+	send := func(typ string, v any) error {
+		_, err := fmt.Fprintf(pw, "event: %s\ndata: %s\n\n", typ, mustJSON(v))
+		return err
+	}
 	write := func(ev event) error {
 		raw := ev.raw
 		if ev.typ == "content_block_start" {
@@ -1140,19 +1229,106 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, pw *io.PipeWrite
 		_, err := fmt.Fprintf(pw, "event: %s\ndata: %s\n\n", ev.typ, raw)
 		return err
 	}
+	// whole tells a block of the reply's own: a server tool's call (its
+	// input in one delta, as Anthropic streams it) or result
+	whole := func(cb map[string]any) error {
+		input, isUse := cb["input"]
+		if isUse {
+			c := map[string]any{}
+			for k, v := range cb {
+				c[k] = v
+			}
+			c["input"] = map[string]any{}
+			cb = c
+		}
+		err := send("content_block_start", map[string]any{"type": "content_block_start", "index": out, "content_block": cb})
+		if isUse && err == nil {
+			err = send("content_block_delta", map[string]any{"type": "content_block_delta", "index": out,
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": string(mustJSON(input))}})
+		}
+		if err == nil {
+			err = send("content_block_stop", map[string]any{"type": "content_block_stop", "index": out})
+		}
+		out++
+		return err
+	}
+	tell := func(res ownResult) error {
+		var in struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal([]byte(queries[res.id]), &in)
+		use, result := searchBlocks(r.web, in.Query, res)
+		searches++
+		told[res.id] = true
+		if err := whole(use); err != nil {
+			return err
+		}
+		return whole(result)
+	}
+	// end ends a reply whose last message Claude Code never finished
+	end := func() error {
+		if err := send("message_delta", map[string]any{"type": "message_delta",
+			"delta": map[string]any{"stop_reason": translate.StopEndTurn, "stop_sequence": nil}, "usage": summed(prior, nil, searches)}); err != nil {
+			return err
+		}
+		return send("message_stop", map[string]any{"type": "message_stop"})
+	}
 	if err := write(first); err != nil {
 		r.kill()
 		return
 	}
+	start = messageUsage(first.raw)
+	for _, ev := range early {
+		if err := tell(ev.own); err != nil {
+			r.kill()
+			return
+		}
+	}
+	var backlog []event // events read ahead while waiting for an own call's result
 	for {
 		var ev event
-		var ok bool
-		select {
-		case ev, ok = <-r.events:
-		case <-ctx.Done():
-			r.kill()
-			pw.CloseWithError(ctx.Err())
-			return
+		ok := true
+		if len(backlog) > 0 {
+			ev, backlog = backlog[0], backlog[1:]
+		} else {
+			select {
+			case ev, ok = <-r.events:
+			case <-ctx.Done():
+				r.kill()
+				pw.CloseWithError(ctx.Err())
+				return
+			}
+		}
+		if ok && ev.kind == "stream" && ev.typ == "message_start" && inside {
+			// the interactive mode may tell the message after an own call
+			// before that call's result (the tap is read ahead of the
+			// transcript): the result goes first, as it came
+			backlog = append([]event{ev}, backlog...)
+			wait := time.NewTimer(3 * time.Second)
+		ahead:
+			for len(untold(queries, told)) > 0 {
+				select {
+				case e, more := <-r.events:
+					if !more {
+						break ahead
+					}
+					if e.kind == "own" {
+						if err := tell(e.own); err != nil {
+							wait.Stop()
+							r.kill()
+							return
+						}
+						continue
+					}
+					backlog = append(backlog, e)
+				case <-wait.C:
+					break ahead
+				case <-ctx.Done():
+					break ahead
+				}
+			}
+			wait.Stop()
+			ev, backlog = backlog[0], backlog[1:]
 		}
 		if !ok {
 			msg := "Claude Code ended mid-reply"
@@ -1163,28 +1339,136 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, pw *io.PipeWrite
 			pw.Close()
 			return
 		}
-		if ev.kind != "stream" {
+		switch ev.kind {
+		case "own":
+			if err := tell(ev.own); err != nil {
+				r.kill()
+				return
+			}
+			continue
+		case "result":
+			if !inside {
+				continue
+			}
+			// Claude Code ended the turn after its own call, before another
+			// message: the reply ends here
+			if ev.err {
+				_ = send("error", map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": "claude: " + ev.text}})
+				pw.Close()
+				r.kill()
+				return
+			}
+			_ = end()
+			r.mu.Lock()
+			r.reply = strings.TrimSpace(said.String())
+			r.mu.Unlock()
+			pw.Close()
+			r.park(stIdle, b.opt.IdleKeep)
+			return
+		case "stream":
+		default:
 			continue
 		}
+		var at struct {
+			Index int `json:"index"`
+		}
+		_ = json.Unmarshal(ev.raw, &at)
 		switch ev.typ {
 		case "message_start":
-			continue // another message in the same reply (shouldn't happen)
-		case "message_delta":
-			var d struct {
-				Delta struct {
-					StopReason string `json:"stop_reason"`
-				} `json:"delta"`
+			if inside {
+				// the message after Claude Code's own call: the same reply
+				inside, idx, own, ownIDs, client = false, map[int]int{}, map[int]*strings.Builder{}, map[int]string{}, false
+				start = messageUsage(ev.raw)
 			}
-			_ = json.Unmarshal(ev.raw, &d)
-			if d.Delta.StopReason != "" {
-				stop = d.Delta.StopReason
+			continue
+		case "content_block_start":
+			var s struct {
+				Block struct {
+					Type string `json:"type"`
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"content_block"`
 			}
+			_ = json.Unmarshal(ev.raw, &s)
+			if s.Block.Type == "tool_use" && s.Block.Name == ownSearch {
+				own[at.Index], ownIDs[at.Index] = &strings.Builder{}, s.Block.ID
+				searched = true
+				continue
+			}
+			if s.Block.Type == "tool_use" {
+				client = true
+			}
+			idx[at.Index] = out
+			out++
 		case "content_block_delta":
+			if in := own[at.Index]; in != nil {
+				var d struct {
+					Delta translate.Delta `json:"delta"`
+				}
+				_ = json.Unmarshal(ev.raw, &d)
+				in.WriteString(d.Delta.PartialJSON)
+				continue
+			}
 			var d struct {
 				Delta translate.Delta `json:"delta"`
 			}
 			if json.Unmarshal(ev.raw, &d) == nil && d.Delta.Type == "text_delta" {
 				said.WriteString(d.Delta.Text)
+			}
+		case "content_block_stop":
+			if in := own[at.Index]; in != nil {
+				queries[ownIDs[at.Index]] = in.String()
+				continue
+			}
+		case "message_delta":
+			var d struct {
+				Delta struct {
+					StopReason string `json:"stop_reason"`
+				} `json:"delta"`
+				Usage map[string]any `json:"usage"`
+			}
+			_ = json.Unmarshal(ev.raw, &d)
+			final := overlay(start, d.Usage)
+			if d.Delta.StopReason == translate.StopToolUse && len(own) > 0 && !client {
+				// Claude Code runs its own call and goes on: not the end
+				addUsage(prior, final)
+				inside, merged = true, true
+				continue
+			}
+			if d.Delta.StopReason != "" {
+				stop = d.Delta.StopReason
+			}
+			if forced && !searched {
+				// the agent asked a search and none could be made (the
+				// account's Claude Code offered no WebSearch): say so, as
+				// Anthropic does, rather than answer as if it had searched
+				id := "srvtoolu_" + randomToken()[:24]
+				if err := whole(map[string]any{"type": "server_tool_use", "id": id, "name": r.web, "input": map[string]any{"query": ""}}); err != nil {
+					r.kill()
+					return
+				}
+				if err := whole(searchError(id)); err != nil {
+					r.kill()
+					return
+				}
+				b.opt.Log.Warn("claude bridge: a web search was asked and the run made none", "account", accountName(r.dir))
+			}
+			if merged || searches > 0 {
+				var m map[string]any
+				_ = json.Unmarshal(ev.raw, &m)
+				m["usage"] = summed(prior, final, searches)
+				ev.raw = mustJSON(m)
+			}
+		case "message_stop":
+			if inside {
+				continue
+			}
+		}
+		if n, ok := idx[at.Index]; ok && n != at.Index && strings.HasPrefix(ev.typ, "content_block_") {
+			var m map[string]any
+			if json.Unmarshal(ev.raw, &m) == nil {
+				m["index"] = n
+				ev.raw = mustJSON(m)
 			}
 		}
 		if err := write(ev); err != nil {

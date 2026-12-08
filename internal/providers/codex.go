@@ -165,6 +165,45 @@ func (p *CodexProvider) Build(ctx context.Context, a *Account, r Request) (*http
 	return req, nil
 }
 
+// codexSearchURL is where Codex's own web search (its web.run tool) goes on
+// a ChatGPT sign-in: alpha/search under the backend's Codex address. Codex
+// asks it under its model provider's base, so through the gateway it
+// arrives as /v1/alpha/search.
+const codexSearchURL = "https://chatgpt.com/backend-api/codex/alpha/search"
+
+// BuildSearch makes the request for Codex's web search on account a: the
+// agent's body as it came, model swapped, with the account's sign-in and
+// the headers its Responses requests carry.
+func (p *CodexProvider) BuildSearch(ctx context.Context, a *Account, in *http.Request, model string, body []byte) (*http.Request, error) {
+	var b map[string]any
+	if err := json.Unmarshal(body, &b); err != nil {
+		return nil, err
+	}
+	b["model"] = model
+	out, err := json.Marshal(b)
+	if err != nil {
+		return nil, err
+	}
+	req, err := newReq(ctx, codexSearchURL, out)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Auth.(*codexAuth).Apply(ctx, req.Header); err != nil {
+		return nil, err
+	}
+	h := req.Header
+	h.Set("version", p.cache.clientVersion())
+	for _, k := range []string{"originator", "User-Agent", "X-Codex-Turn-Metadata", "OpenAI-Beta"} {
+		if v := in.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
+	}
+	if h.Get("originator") == "" {
+		h.Set("originator", "codex_cli_rs")
+	}
+	return req, nil
+}
+
 func osName() string {
 	switch runtime.GOOS {
 	case "darwin":

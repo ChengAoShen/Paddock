@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -51,9 +53,27 @@ func systemText(m translate.MsgRequest) string {
 		case "any":
 			s += "\n\nIn this turn, answer by calling one of your tools."
 		case "tool":
-			s += fmt.Sprintf("\n\nIn this turn, answer by calling the tool %s.", bridgeName(tc.Name))
+			if tc.Name == webSearchTool(m.Tools) {
+				// Anthropic's web search is the run's WebSearch (search.go)
+				s += "\n\nIn this turn, search the web with your " + ownSearch + " tool."
+				break
+			}
+			s += fmt.Sprintf("\n\nIn this turn, answer by calling the tool %s%s.", mcpPrefix, offeredName(tc.Name))
 		case "none":
 			s += "\n\nIn this turn, answer in words; call no tool."
+		}
+	}
+	for _, tl := range m.Tools {
+		// the web search's limits, which the run's WebSearch takes as input
+		if strings.HasPrefix(tl.Type, "web_search_") && len(tl.AllowedDomains)+len(tl.BlockedDomains) > 0 {
+			s += "\n\nSearch the web with " + ownSearch
+			if len(tl.AllowedDomains) > 0 {
+				s += " only on " + strings.Join(tl.AllowedDomains, ", ") + " (its allowed_domains)"
+			}
+			if len(tl.BlockedDomains) > 0 {
+				s += ", never on " + strings.Join(tl.BlockedDomains, ", ") + " (its blocked_domains)"
+			}
+			s += "."
 		}
 	}
 	return s
@@ -157,7 +177,7 @@ func renderBlocks(out []map[string]any, text *strings.Builder, blocks []translat
 			if args == "" {
 				args = "{}"
 			}
-			fmt.Fprintf(text, "\n[tool call %s id=%s args=%s]", bridgeName(b.Name), b.ID, args)
+			fmt.Fprintf(text, "\n[tool call %s id=%s args=%s]", offeredName(b.Name), b.ID, args)
 		case "tool_result":
 			errMark := ""
 			if b.IsError {
@@ -177,6 +197,22 @@ func renderBlocks(out []map[string]any, text *strings.Builder, blocks []translat
 				}
 			}
 			open = b.ToolUseID
+		case "server_tool_use":
+			// a search made earlier (Anthropic's server tool), told in words
+			fmt.Fprintf(text, "\n[%s %s]", b.Name, string(b.Input))
+		case "web_search_tool_result":
+			text.WriteString("\n[web search results:")
+			if b.Content != nil {
+				for _, c := range *b.Content {
+					switch {
+					case c.URL != "":
+						fmt.Fprintf(text, "\n- %s (%s)", c.Title, c.URL)
+					case c.ErrorCode != "":
+						fmt.Fprintf(text, " failed: %s", c.ErrorCode)
+					}
+				}
+			}
+			text.WriteString("]\n")
 		}
 		// thinking is never told as words: Anthropic refuses earlier
 		// reasoning pasted into a user message (magpie #6623)
@@ -236,7 +272,7 @@ func resultOf(b translate.Block) toolResult {
 // agent's, mcp__paddock__list_teammates, is the run's
 // mcp__paddock__mcp__paddock__list_teammates.
 func loadedText(name string) string {
-	return fmt.Sprintf("Tool loaded: %s (call it as %s%s)", name, mcpPrefix, bridgeName(name))
+	return fmt.Sprintf("Tool loaded: %s (call it as %s%s)", name, mcpPrefix, offeredName(name))
 }
 
 func mcpImage(src *translate.ImageSource) map[string]any {
@@ -251,6 +287,64 @@ func mcpImage(src *translate.ImageSource) map[string]any {
 // name it would change is cut and given a hash of the whole (magpie's
 // bridgeToolName): unique and the same in every run.
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,51}$`)
+
+// workDirLine is a working directory as agents tell their model it: Claude
+// Code ("Primary working directory: /x", "/y (was /x)" once it moved),
+// Codex (<cwd>/x</cwd>), OpenCode and others ("Working directory: /x",
+// "Current working directory: /x").
+var workDirLine = regexp.MustCompile("(?m)(?:^[ \\t>*-]*(?:Primary working directory|Current working directory|Working directory|CWD):[ \\t]*`?([^`\\n]+?)`?(?:[ \\t]+\\(was [^)\\n]*\\))?[ \\t]*$|<cwd>([^<\\n]+)</cwd>)")
+
+// clientWorkDir is the folder the agent tells its model it works in, the
+// last it names in its instructions or the conversation's user messages;
+// "" when it names none that is a folder here. Claude Code tells a run's
+// model the folder the run is in as its working directory, beside the
+// agent's: a run in a folder of Paddock's own had its model name that
+// folder (/var/folders/…/paddock-claude-…) to the agent's tools, which run
+// in the agent's (magpie's clientWorkDir).
+func clientWorkDir(m translate.MsgRequest) string {
+	texts := []string{m.System.Text()}
+	for _, msg := range m.Messages {
+		if msg.Role != "user" {
+			continue
+		}
+		for _, b := range msg.Content {
+			if b.Type == "text" {
+				texts = append(texts, b.Text)
+			}
+		}
+	}
+	dir := ""
+	for _, t := range texts {
+		for _, mm := range workDirLine.FindAllStringSubmatch(t, -1) {
+			d := strings.TrimSpace(mm[1] + mm[2])
+			if filepath.IsAbs(d) {
+				dir = d
+			}
+		}
+	}
+	if dir == "" {
+		return ""
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return filepath.Clean(dir)
+}
+
+// offeredName is the name a run's MCP server offers the agent's tool
+// under. Claude Code calls an MCP tool mcp__paddock__<name>, so a tool the
+// agent has from Paddock's own MCP server (mcp__paddock__list_teammates) is
+// offered without that prefix: the run calls it by the very name the agent
+// does, and the prompts that name it (rather than
+// mcp__paddock__mcp__paddock__list_teammates, which a model told the
+// agent's name never calls).
+func offeredName(name string) string {
+	if rest, ok := strings.CutPrefix(name, mcpPrefix); ok && rest != "" {
+		return bridgeName(rest)
+	}
+	return bridgeName(name)
+}
+
 var hashTail = regexp.MustCompile(`_[0-9a-f]{12}$`)
 
 func bridgeName(name string) string {

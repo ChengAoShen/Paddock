@@ -7,7 +7,10 @@
 // formats match, the gateway passes the body through untouched instead.
 package translate
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ---- Anthropic Messages wire types ----
 
@@ -76,12 +79,30 @@ func (c *Content) UnmarshalJSON(b []byte) error {
 		*c = []Block{{Type: "text", Text: str}}
 		return nil
 	}
+	if len(b) > 0 && b[0] == '{' {
+		// a server tool's failure is one object, not a list
+		// (web_search_tool_result_error)
+		var one Block
+		if err := json.Unmarshal(b, &one); err != nil {
+			return err
+		}
+		*c = []Block{one}
+		return nil
+	}
 	var blocks []Block
 	if err := json.Unmarshal(b, &blocks); err != nil {
 		return err
 	}
 	*c = blocks
 	return nil
+}
+
+// MarshalJSON writes a server tool's failure back as the one object it was.
+func (c Content) MarshalJSON() ([]byte, error) {
+	if len(c) == 1 && strings.HasSuffix(c[0].Type, "_tool_result_error") {
+		return json.Marshal(c[0])
+	}
+	return json.Marshal([]Block(c))
 }
 
 // Block is a content block. Only the fields of its Type are set.
@@ -113,6 +134,14 @@ type Block struct {
 	Signature string `json:"signature,omitempty"`
 	Data      string `json:"data,omitempty"`
 
+	// web_search_result (in a web_search_tool_result's content), and a
+	// server tool's failure (web_search_tool_result_error)
+	URL              string  `json:"url,omitempty"`
+	Title            string  `json:"title,omitempty"`
+	EncryptedContent *string `json:"encrypted_content,omitempty"`
+	PageAge          *string `json:"page_age,omitempty"`
+	ErrorCode        string  `json:"error_code,omitempty"`
+
 	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 }
 
@@ -132,6 +161,11 @@ type Tool struct {
 	// Server tools (web_search etc.) carry a Type and are passed through only
 	// to Anthropic upstreams.
 	Type string `json:"type,omitempty"`
+	// a web search or fetch server tool's limits
+	MaxUses        int             `json:"max_uses,omitempty"`
+	AllowedDomains []string        `json:"allowed_domains,omitempty"`
+	BlockedDomains []string        `json:"blocked_domains,omitempty"`
+	UserLocation   json.RawMessage `json:"user_location,omitempty"`
 	// DeferLoading marks a tool loaded through tool search: Claude Code
 	// sends a deferred tool's definition once its ToolSearch has loaded it
 	// (a tool_reference in the result), and a placeholder before.

@@ -94,13 +94,19 @@ func interactiveArgs(pargs []string, sid string) []string {
 		case "-p", "--print", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions",
 			"--no-session-persistence", "--replay-user-messages":
 			continue
-		case "--output-format", "--input-format", "--permission-mode":
+		case "--output-format", "--input-format", "--permission-mode", "--allowedTools":
 			i++
 			continue
 		}
 		out = append(out, pargs[i])
 	}
-	return append(out, "--permission-mode", "default", "--allowedTools", "mcp__paddock", "--no-chrome", "--session-id", sid)
+	allowed := "mcp__paddock"
+	for i := 0; i+1 < len(pargs); i++ {
+		if pargs[i] == "--tools" && pargs[i+1] != "" {
+			allowed += "," + pargs[i+1] // Claude Code's own tools the run has (WebSearch)
+		}
+	}
+	return append(out, "--permission-mode", "default", "--allowedTools", allowed, "--no-chrome", "--session-id", sid)
 }
 
 // tuiEnv is env for a Claude Code in a terminal: without what a Claude
@@ -799,7 +805,9 @@ func (p *tuiProc) row(b []byte, failed bool) bool {
 		IsMeta      bool            `json:"isMeta"`
 		IsAPIError  bool            `json:"isApiErrorMessage"`
 		Message     json.RawMessage `json:"message"`
-		APIParams   struct {
+		// what Claude Code's own tool gave, beside its result
+		ToolUseResult json.RawMessage `json:"toolUseResult"`
+		APIParams     struct {
 			RateLimitInfo json.RawMessage `json:"rate_limit_info"`
 		} `json:"apiErrorParams"`
 	}
@@ -817,6 +825,11 @@ func (p *tuiProc) row(b []byte, failed bool) bool {
 			default:
 			}
 			return false
+		}
+		// a result of Claude Code's own call (its WebSearch), as -p tells
+		// it (magpie's translator); the bridge tells only its own calls'
+		if len(r.ToolUseResult) > 0 && string(r.ToolUseResult) != "null" {
+			p.emit(map[string]any{"type": "user", "message": r.Message, "tool_use_result": r.ToolUseResult})
 		}
 	case "assistant":
 		var m struct {
