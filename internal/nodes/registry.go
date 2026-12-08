@@ -49,6 +49,8 @@ const (
 type Record struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
+	// Label is the name shown for the machine; Name stays its id.
+	Label string `json:"label,omitempty"`
 	// Host is the ssh target as given: an alias from ~/.ssh/config or
 	// [user@]host[:port].
 	Host string `json:"host,omitempty"`

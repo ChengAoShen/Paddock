@@ -280,7 +280,7 @@ func (h *Hub) Reconnect(name string) error {
 func (h *Hub) Statuses() []Status {
 	host, _ := os.Hostname()
 	local := h.localInfo()
-	out := []Status{{Record: Record{Name: "local", Kind: KindHub, Host: host}, Status: StatusOnline, Info: &local, LastSeen: time.Now().UTC()}}
+	out := []Status{{Record: Record{Name: "local", Kind: KindHub, Host: host, Label: h.localLabel()}, Status: StatusOnline, Info: &local, LastSeen: time.Now().UTC()}}
 	for _, n := range h.list() {
 		out = append(out, n.status())
 	}

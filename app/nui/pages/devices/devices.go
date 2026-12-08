@@ -57,6 +57,9 @@ type state struct {
 	ask askState
 	add addState
 
+	// rename: the machine (its node id, "local" for the Hub) being renamed.
+	rename, renameTo string
+
 	hubs     []nui.HubSummary
 	hubsRead bool
 	code     string
@@ -193,6 +196,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 		addNodeDialogs(c, p, st)
+		renameDialog(c, p, st)
 	})
 }
 
@@ -239,7 +243,21 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			return fn(ctx, ops)
 		}, nil)
 	}
-	nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0).Children(func() {
+	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
+	// Machines (not paired phones or computers) rename on a right click;
+	// the Hub itself is "local".
+	if manage && d.Kind != "phone" && d.Kind != "desktop" {
+		id := strings.TrimPrefix(d.ID, "node:")
+		if d.Kind == "hub" {
+			id = "local"
+		}
+		card.PopoverMenu(func(m *ui.Menu) {
+			if m.Item(nui.T("Rename…")).Chosen() {
+				st.rename, st.renameTo = id, d.Name
+			}
+		})
+	}
+	card.Children(func() {
 		ui.Row(c).Gap(10).Children(func() {
 			icon := "cpu"
 			if d.Kind == "phone" {
@@ -591,6 +609,44 @@ type addState struct {
 	inv                   *client.NodeInvite
 	busy                  bool
 	err                   string
+}
+
+// renameDialog renames a machine as shown (st.rename).
+func renameDialog(c *ui.Context, p *nui.Page, st *state) {
+	if st.rename == "" {
+		return
+	}
+	k := nui.Tok(c)
+	open := true
+	save := func() {
+		name, label := st.rename, strings.TrimSpace(st.renameTo)
+		st.rename = ""
+		p.App.Do(func(ctx context.Context, s client.Source) error {
+			ops, ok := s.(client.NodeOps)
+			if !ok {
+				return client.ErrUnsupported
+			}
+			return ops.RenameNode(ctx, name, label)
+		}, nil)
+	}
+	nui.SheetDialog(c, &open, nui.T("Rename machine"), 400, func() {
+		ui.Column(c).Gap(6).Children(func() {
+			if nui.TextBox(c, &st.renameTo, "").AutoFocus().Submitted() {
+				save()
+			}
+			ui.Text(c, nui.T("Only how it is shown in Paddock; leave empty for the default.")).FontSize(nui.FSSm).TextColor(k.Text2)
+		})
+	}, func() {
+		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
+			open = false
+		}
+		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
+			save()
+		}
+	})
+	if !open {
+		st.rename = ""
+	}
 }
 
 func addNodeButtons(c *ui.Context, p *nui.Page, st *state) {

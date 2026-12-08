@@ -3,6 +3,9 @@ package nui
 // zhNative are the Chinese of strings added since the web pages (whose
 // strings are in zh_gen.go).
 var zhNative = map[string]string{
+	// Devices › rename a machine.
+	"Rename machine": "重命名机器",
+	"Only how it is shown in Paddock; leave empty for the default.": "只改它在 Paddock 里显示的名字；留空则恢复默认。",
 	// Devices › Add an SSH host / invite code.
 	"Add with invite code": "用邀请码添加",
 	"First time connecting to {0}. To be sure it is really that machine, compare this fingerprint with the one the host shows:": "第一次连接 {0}。为确认连上的确实是那台机器，请把下面的指纹和它自己显示的对比一下：",

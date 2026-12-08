@@ -18,6 +18,7 @@ import (
 // NodeStatus is GET /v1/nodes's item; the first is the Hub itself.
 type NodeStatus struct {
 	Name        string    `json:"name"`
+	Label       string    `json:"label,omitempty"`
 	Kind        string    `json:"kind"` // hub | ssh | dial-in
 	Host        string    `json:"host,omitempty"`
 	Fingerprint string    `json:"fingerprint,omitempty"`
@@ -63,6 +64,9 @@ type NodeOps interface {
 	AddNode(ctx context.Context, host, name, trust, password string) error
 	InviteNode(ctx context.Context, name string) (*NodeInvite, error)
 	RemoveNode(ctx context.Context, name string) error
+	// RenameNode sets the name a machine is shown by ("local": the Hub);
+	// empty goes back to the default.
+	RenameNode(ctx context.Context, name, label string) error
 	ReconnectNode(ctx context.Context, name string) error
 	NodeLogs(ctx context.Context, name string) (string, error)
 }
@@ -153,6 +157,12 @@ func (l *Live) InviteNode(ctx context.Context, name string) (*NodeInvite, error)
 	return &out, l.agentd.do(ctx, http.MethodPost, "/v1/nodes/invite", map[string]any{"name": name}, &out)
 }
 
+func (l *Live) RenameNode(ctx context.Context, name, label string) error {
+	err := l.agentd.do(ctx, http.MethodPut, "/v1/nodes/"+url.PathEscape(name)+"/label", map[string]string{"label": label}, nil)
+	l.notify(Change{Kind: "workspace"})
+	return err
+}
+
 func (l *Live) RemoveNode(ctx context.Context, name string) error {
 	err := l.agentd.do(ctx, http.MethodDelete, "/v1/nodes/"+url.PathEscape(name)+"?stop=1", nil, nil)
 	l.notify(Change{Kind: "workspace"})
@@ -175,7 +185,11 @@ func (l *Live) NodeLogs(ctx context.Context, name string) (string, error) {
 func nodeDevices(ns []NodeStatus) []Device {
 	var out []Device
 	for _, n := range ns {
-		d := Device{ID: "node:" + n.Name, Name: n.Name, Kind: n.Kind, Online: n.Status == "online", Address: n.Host,
+		shown := n.Name
+		if n.Label != "" {
+			shown = n.Label
+		}
+		d := Device{ID: "node:" + n.Name, Name: shown, Kind: n.Kind, Online: n.Status == "online", Address: n.Host,
 			LastSeen: n.LastSeen, This: n.Kind == "hub"}
 		if n.Kind == "dial-in" {
 			d.Kind = "node"
@@ -201,6 +215,20 @@ func nodeDevices(ns []NodeStatus) []Device {
 		out = append(out, d)
 	}
 	return out
+}
+
+func (m *Mock) RenameNode(ctx context.Context, name, label string) error {
+	m.mu.Lock()
+	for i, d := range m.st.ws.Devices {
+		if d.ID == "node:"+name || d.ID == name || (name == "local" && d.Kind == "hub") {
+			if label != "" {
+				m.st.ws.Devices[i].Name = label
+			}
+		}
+	}
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+	return nil
 }
 
 func (m *Mock) AddNode(ctx context.Context, host, name, trust, password string) error {

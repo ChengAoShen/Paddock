@@ -87,6 +87,16 @@ func (h *Hub) routes(mux *http.ServeMux) {
 		stop, _ := strconv.ParseBool(r.URL.Query().Get("stop"))
 		writeJSON(w, map[string]bool{"ok": true}, h.Remove(r.Context(), r.PathValue("name"), stop))
 	})
+	mux.HandleFunc("PUT /v1/nodes/{name}/label", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Label string `json:"label"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+			writeJSON(w, nil, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true}, h.SetLabel(r.PathValue("name"), req.Label))
+	})
 	mux.HandleFunc("POST /v1/nodes/{name}/reconnect", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true}, h.Reconnect(r.PathValue("name")))
 	})
