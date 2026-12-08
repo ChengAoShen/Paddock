@@ -224,10 +224,15 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 	}
 	nowX := x(nowMs)
 	height := float32(len(rows)) * tlRow
-	headBG := over(k.SegOn, over(k.WindowTint, k.WindowTint))
+	// The sticky ruler and lane heads paint over the bars that scroll under
+	// them, so they are opaque: the board panel's own color (its glass over
+	// the window's tint), and for the heads that with the frost of cards
+	// over it, as the panels' glass (not a flat grey).
+	panelBG := over(k.GlassBG, k.WindowTint.Alpha(1))
+	headBG := over(k.FrostBG, panelBG)
 
 	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
-		sc := ui.ScrollBoth(c).Grow(1).TrackScroll(&ts.scroll)
+		sc := ui.ScrollBoth(c).Grow(1).TrackScroll(&ts.scroll).PaddingRight(nui.ScrollGutter).PaddingBottom(nui.ScrollGutter)
 		sc.HandleInput(func(ev ui.InputEvent) bool {
 			switch {
 			case ev.Kind == ui.InputZoom:
@@ -244,11 +249,11 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			}
 			return false
 		})
-		ts.width = sc.Bounds().W
+		ts.width = sc.Bounds().W - nui.ScrollGutter
 		sc.Children(func() {
 			ui.Column(c).Width(tlHead + total).Height(tlRuler + height).Children(func() {
 				// The ruler, stuck to the top; its corner stuck to the left too.
-				ui.Row(c).Height(tlRuler).Sticky().Top(0).ZIndex(4).Background(over(k.GlassBG, k.WindowTint)).
+				ui.Row(c).Height(tlRuler).Sticky().Top(0).ZIndex(4).Background(panelBG).
 					BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 					ui.Row(c).Width(tlHead).Height(tlRuler).Shrink(0).Padding(0, 16).Sticky().Left(0).ZIndex(5).Background(headBG).
 						BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Children(func() {
@@ -295,7 +300,7 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					})
 					for _, r := range rows {
 						if r.seg {
-							segRow(c, r, total)
+							segRow(c, r, total, headBG)
 						} else {
 							lane(c, p, r.a, total, x, nowMs, headBG)
 						}
@@ -334,17 +339,18 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 	}
 }
 
-func segRow(c *ui.Context, r tlRowT, total float32) {
+func segRow(c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
 	k := nui.Tok(c)
 	key := "tl:" + r.key
 	folded := tlFold[key]
 	// Reversed: the track is built first, so that the head paints over it.
-	ui.Row(c.Key("s" + r.key)).Reverse().Height(tlRow).Background(k.Hover.Alpha(float32(k.Hover.A) / 255 * .7)).Children(func() {
+	segBG := k.Hover.Alpha(float32(k.Hover.A) / 255 * .7)
+	ui.Row(c.Key("s" + r.key)).Reverse().Height(tlRow).Background(segBG).Children(func() {
 		ui.Box(c).Width(total).Height(tlRow).Shrink(0).ZIndex(-1).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline.Alpha(float32(k.Hairline.A) / 255 * .6))
 		h := ui.ButtonBase(c).Width(tlHead).Height(tlRow).Shrink(0).Padding(0, 12).Gap(6).Justify(ui.Start).Sticky().Left(0).ZIndex(3).
-			Background(over(k.SegOn, over(k.WindowTint, k.WindowTint))).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(r.title)
+			Background(over(segBG, headBG)).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(r.title)
 		if h.Hovered() {
-			h.Background(over(k.Hover, over(k.SegOn, over(k.WindowTint, k.WindowTint))))
+			h.Background(over(k.Hover, over(segBG, headBG)))
 		}
 		h.Children(func() {
 			icon := "chevron.down"
