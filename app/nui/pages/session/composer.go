@@ -734,7 +734,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 		}
 	}
 	if cur == "bypass" {
-		label = "bypass"
+		label = nui.BypassWord
 	}
 	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(nui.T("Permission mode"))
 	if p.Phone {
@@ -761,7 +761,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 		for _, o := range []struct {
 			label string
 			min   int
-		}{{"bypass · 30 minutes", 30}, {"bypass · 2 hours", 120}, {"bypass · until I revoke it", 0}} {
+		}{{"Bypass · 30 minutes", 30}, {"Bypass · 2 hours", 120}, {"Bypass · until I revoke it", 0}} {
 			on := cur == "bypass" && ((o.min == 0) == a.ModeUntil.IsZero())
 			if m.Item(nui.T(o.label)).Radio(on && (o.min != 120)).Tooltip(hint).Chosen() {
 				setMode(p, a.ID, "bypass", o.min)
@@ -784,7 +784,7 @@ func bypassPill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
 			left = " · " + nui.T("{0} min left", min)
 		}
-		ui.Text(c, "bypass"+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
+		ui.Text(c, nui.BypassWord+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
 		if !may {
 			return
 		}

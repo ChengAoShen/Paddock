@@ -2,6 +2,11 @@ package nui
 
 import "strings"
 
+// BypassWord is Paddock's bypass mode as its pills and signs name it:
+// capitalised as the other modes are, and the same word in Chinese (the
+// mode's name, not a translation). The id stays "bypass".
+const BypassWord = "Bypass"
+
 // agentChoices are the effort levels and permission modes agents name, by
 // the value they use (lower case, with no dashes or spaces), each with the
 // English label the translation table has. Only the display goes through

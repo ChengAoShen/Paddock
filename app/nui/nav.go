@@ -448,7 +448,7 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 				}
 			}
 			if ag.Mode == "bypass" {
-				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip("bypass")
+				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip(BypassWord)
 			}
 			// The "…" stays built (its menu anchors on it) and shows on hover.
 			if mb := a.NodeMenuButton(c, node, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {

@@ -190,7 +190,7 @@ func (g *gview) bypass(a *client.Agent, fs float32) {
 	}
 	ui.Row(c).Height(fs*1.8).Padding(0, fs*.65).Gap(3).Radius(999).Background(k.Gold.Alpha(.2)).
 		InsetShadow(0, 0, 0, 1, k.Gold.Alpha(.45)).Shrink(0).AlignItems(ui.Center).Tooltip(tip).Children(func() {
-		ui.Text(c, "bypass").FontSize(fs).FontWeight(600).TextColor(k.GoldFG).SingleLine()
+		ui.Text(c, nui.BypassWord).FontSize(fs).FontWeight(600).TextColor(k.GoldFG).SingleLine()
 		if g.canFull {
 			x := ui.ButtonBase(c).Size(fs, fs).Center().TextColor(k.GoldFG).Label(nui.T("Revoke bypass")).Tooltip(nui.T("Revoke bypass"))
 			if x.Hovered() {
