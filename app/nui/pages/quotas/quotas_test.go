@@ -21,7 +21,7 @@ func TestSessionsTip(t *testing.T) {
 func TestLongTip(t *testing.T) {
 	nui.SetLang("en")
 	a := client.Account{Long: []string{"claude-opus-4-6"}, LongCredits: []string{"claude-sonnet-4-6"}}
-	want := "Included for claude-opus-4-6\nOn usage credits only for claude-sonnet-4-6: the pool runs it with the standard window"
+	want := "Included for claude-opus-4-6\nUsage credits only for claude-sonnet-4-6, so the pool uses the standard window"
 	if got := longTip(a); got != want {
 		t.Fatalf("%q", got)
 	}

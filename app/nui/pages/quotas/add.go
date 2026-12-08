@@ -55,7 +55,7 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), 520, func() {
 		ui.Column(c).Gap(12).Children(func() {
 			if si == nil && pa == nil {
-				ui.Text(c, nui.T("Subscriptions you are signed in to on this computer (Claude Code, Codex, GitHub Copilot, Gemini) join the pool on their own. Coding plans and API keys go in the gateway's config:")).
+				ui.Text(c, nui.T("Signed-in subscriptions on this machine join by themselves. Add coding plans and API keys from the command line:")).
 					FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.5)
 				nui.CodeBox(c, "paddock presets          # "+nui.T("list the providers Paddock knows")+"\npaddock accounts         # "+nui.T("show the pool and its windows"))
 				return
@@ -246,7 +246,7 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 	})
 	if s.Paste {
 		ui.Column(c).Gap(6).Children(func() {
-			ui.Text(c, nui.T("If the page shows a code or the browser couldn't come back, paste it here")).FontSize(nui.FSSm).TextColor(k.Text2)
+			ui.Text(c, nui.T("If the page shows a code, paste it here")).FontSize(nui.FSSm).TextColor(k.Text2)
 			ui.Row(c).Gap(8).Children(func() {
 				in := nui.TextBox(c, &f.paste, nui.T("Code or address")).Grow(1).MinWidth(0)
 				ok := strings.TrimSpace(f.paste) != "" && !f.busy

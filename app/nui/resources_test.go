@@ -34,14 +34,14 @@ func TestQuotasPage(t *testing.T) {
 	tt.Frame()
 	for _, s := range []string{"Subscriptions", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type",
 		// the default sign-in, which direct sessions use too
-		"Your own sign-in: direct sessions and your own agents draw on it too, beside the pool."} {
+		"Your own sign-in, also used outside the pool"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
 	// the sessions on an account now, and what its plan offers beyond its
 	// models
-	for _, s := range []string{"1 session on it now", "2 sessions on it now", "1M context", "Fast mode"} {
+	for _, s := range []string{"1 conversation on it now", "2 conversations on it now", "1M context", "Fast mode"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

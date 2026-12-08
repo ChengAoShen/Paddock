@@ -62,7 +62,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Routing & groups"))
 		} else {
-			nui.PageHead(c, nui.T("Routing & groups"), nui.T("A group is one name for several models. Choose it as an agent's model and every request goes to one of them: the one with quota left, or the one that suits how hard the request is."), nil)
+			nui.PageHead(c, nui.T("Routing & groups"), nui.T("One name for several models; the right one is picked for you"), nil)
 		}
 		if w == nil {
 			nui.Loading(c)
@@ -73,7 +73,7 @@ func view(c *ui.Context, p *nui.Page) {
 			ui.Row(c).Wrap().Gap(16).Children(func() {
 				ui.Column(c).Grow(1).Basis(240).MinWidth(0).Gap(4).Children(func() {
 					ui.Text(c, nui.T("Switch accounts automatically")).FontWeight(600).TextColor(k.Text)
-					ui.Text(c, nui.T("When an account fails, the gateway can move the request to the next account or model; every switch shows in the conversation and the log below.")).
+					ui.Text(c, nui.T("Switches to the next account when one fails")).
 						FontSize(nui.FSSm).TextColor(k.Text3)
 				})
 				mode := w.Failover
@@ -105,7 +105,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if st.adding {
 			nui.Card(c).Padding(14, 16).Margin(0, 0, 12, 0).Children(func() {
 				ui.Text(c, nui.T("Route by difficulty")).FontWeight(600).TextColor(k.Text)
-				ui.Text(c, nui.T("Paddock rates each request light, standard or heavy from its size, its effort setting and what it asks for, and sends it to the model you set for that level.")).
+				ui.Text(c, nui.T("Each request goes to the model you set for how hard it is")).
 					FontSize(nui.FSSm).TextColor(k.Text3).Margin(4, 0, 0, 0)
 				tierEditor(c, p, st, "", nil, w.Models)
 			})
@@ -113,7 +113,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if len(w.Groups) == 0 {
 			if !st.adding {
 				nui.Empty(c, nui.T("No groups"), func() {
-					ui.Text(c, nui.T("Add one with Difficulty group above: light requests go to a cheaper model, heavy ones to a stronger one. It then shows among the models to choose, as group/name.")).TextAlign(ui.Center)
+					ui.Text(c, nui.T("Add one with Difficulty group above")).TextAlign(ui.Center)
 				})
 			}
 		} else {
@@ -127,7 +127,7 @@ func view(c *ui.Context, p *nui.Page) {
 		nui.SectLabel(c, nui.T("Recent requests")).Margin(4, 0, 8, 0)
 		if len(w.RouteLog) == 0 {
 			nui.Empty(c, nui.T("No routing log"), func() {
-				ui.Text(c, nui.T("Requests show here as agents use the gateway.")).TextAlign(ui.Center)
+				ui.Text(c, nui.T("Requests show here as agents work")).TextAlign(ui.Center)
 			})
 			return
 		}

@@ -6,12 +6,12 @@ var zhNative = map[string]string{
 	// Approval rules: what a Hub's rule says beyond the form.
 	"Tool kind": "工具类型",
 	// Subscriptions & quotas: more accounts, and how they take turns.
-	"Sign in with an account":    "登录账号",
-	"Sign in":                    "登录",
-	"Enter this code on GitHub:": "在 GitHub 上输入这个代码：",
-	"Open the sign-in page":      "打开登录页面",
-	"Waiting for the sign-in…":   "正在等待登录…",
-	"If the page shows a code or the browser couldn't come back, paste it here": "如果页面显示了代码，或浏览器没能跳回来，请粘贴到这里",
+	"Sign in with an account":                    "登录账号",
+	"Sign in":                                    "登录",
+	"Enter this code on GitHub:":                 "在 GitHub 上输入这个代码：",
+	"Open the sign-in page":                      "打开登录页面",
+	"Waiting for the sign-in…":                   "正在等待登录…",
+	"If the page shows a code, paste it here":    "页面显示代码时，粘贴到这里",
 	"Code or address":                            "代码或地址",
 	"{0} is in the pool already":                 "{0} 已经在额度池里了",
 	"Signed in: {0}. Restart Paddock to use it.": "已登录：{0}。重启 Paddock 后即可使用。",

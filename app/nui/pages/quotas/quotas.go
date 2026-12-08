@@ -117,7 +117,7 @@ func view(c *ui.Context, p *nui.Page) {
 		ui.Row(c).AlignItems(ui.Start).Gap(24).Shrink(0).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, nui.T("Subscriptions")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
-					Tooltip(nui.T("Every subscription, coding plan and API key goes into one pool any agent can use; when one runs out, the next takes over."))
+					Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
 			})
 			if nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
 				p.Go("/quotas?add=1")
@@ -148,7 +148,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		if len(w.Accounts) == 0 {
 			nui.Empty(c, nui.T("No accounts"), func() {
-				ui.Text(c, nui.T("Subscriptions you are signed in to are found on their own; add API keys to the gateway's config.")).TextAlign(ui.Center)
+				ui.Text(c, nui.T("Signed-in subscriptions show up here on their own")).TextAlign(ui.Center)
 			})
 		} else {
 			orderRow(c, p, w)
@@ -237,13 +237,13 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 		}
 		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 		if a.Own {
-			ui.Text(c, nui.T("Your own sign-in: direct sessions and your own agents draw on it too, beside the pool.")).
+			ui.Text(c, nui.T("Your own sign-in, also used outside the pool")).
 				FontSize(nui.FSXs).TextColor(k.Text2)
 		}
 		if n := len(a.Sessions); n > 0 {
-			on := nui.T("{0} sessions on it now", n)
+			on := nui.T("{0} conversations on it now", n)
 			if n == 1 {
-				on = nui.T("1 session on it now")
+				on = nui.T("1 conversation on it now")
 			}
 			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().
 				Tooltip(sessionsTip(p.Workspace(), a.Sessions))
@@ -351,7 +351,7 @@ func longTip(a client.Account) string {
 		parts = append(parts, nui.T("Included for {0}", strings.Join(a.Long, ", ")))
 	}
 	if len(a.LongCredits) > 0 {
-		parts = append(parts, nui.T("On usage credits only for {0}: the pool runs it with the standard window", strings.Join(a.LongCredits, ", ")))
+		parts = append(parts, nui.T("Usage credits only for {0}, so the pool uses the standard window", strings.Join(a.LongCredits, ", ")))
 	}
 	return strings.Join(parts, "\n")
 }
