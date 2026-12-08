@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -341,7 +342,14 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		return nil
 	}
 	pm := meta.PermissionMode
-	if tool, ok := paddockTool(a); ok && !asksPerson[tool] && (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModePlan && busReads[tool]) {
+	tool, isPaddock := paddockTool(a)
+	if isPaddock && !asksPerson[tool] && (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModePlan && busReads[tool]) {
+		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
+	}
+	// Asking for the mode the session is already in asks nobody: the call
+	// answers so at once (Codex, kept in its read-only sandbox while
+	// Paddock enforces edit mode, asks for edit mode it already has).
+	if isPaddock && tool == "request_mode" && meta.ModeGrant == nil && NormalizeMode(requestedMode(a)) == cmp.Or(pm, ModeAsk) {
 		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
 	}
 	switch {
@@ -371,6 +379,19 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		}
 	}
 	return nil
+}
+
+// requestedMode is the mode a request_mode call asks for: its arguments
+// are the input (Claude Code) or the input's "arguments" (Codex).
+func requestedMode(a *Approval) string {
+	var in struct {
+		Mode      string `json:"mode"`
+		Arguments struct {
+			Mode string `json:"mode"`
+		} `json:"arguments"`
+	}
+	_ = json.Unmarshal(a.ToolCall.RawInput, &in)
+	return cmp.Or(in.Mode, in.Arguments.Mode)
 }
 
 // ByPaddock is a Resolution's By when Paddock let one of its own `paddock`

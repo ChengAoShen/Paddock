@@ -729,6 +729,13 @@ func (h *Hub) requestMode(ctx context.Context, me store.Session, mode, reason st
 		}
 		return mcpbus.Text(msg), nil
 	}
+	if res.Reason == "already in this mode" {
+		msg := "You are already in " + res.Mode + " mode: go ahead."
+		if res.Mode == agentd.ModeEdit || res.Mode == agentd.ModeBypass {
+			msg += " Paddock approves your edits inside your workspace itself, even where your own sandbox says it is read-only: make them."
+		}
+		return mcpbus.Text(msg), nil
+	}
 	msg := "Approved: the session is now in " + res.Mode + " mode"
 	if res.Until != nil {
 		msg += " until " + res.Until.Local().Format("15:04")
