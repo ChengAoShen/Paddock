@@ -167,8 +167,8 @@ func TestHubBrowserPage(t *testing.T) {
 	src := newHubSource("full")
 	_, tt := hubTester(t, src, false)
 	waitText(t, tt, "Sign in to Example")
-	for _, s := range []string{"The agents' browser on Studio Mac. Sign in to sites there once; agents reuse the logins.", "Google Chrome", "Running",
-		"~/.paddock/browser/profile", "Its own profile on Studio Mac. Logins stay there: only pictures of its tabs come to this device.",
+	for _, s := range []string{"The agents' browser on Studio Mac. Sign in once and they reuse it.", "Google Chrome", "Running",
+		"~/.paddock/browser/profile", "Its own profile on Studio Mac. Logins stay there.",
 		"New conversations on Studio Mac get browser tools. Needs Node.js there.", "Click a tab to see and use it from here", "https://example.com/login"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -201,12 +201,12 @@ func TestHubBrowserNoDisplayOrNoBrowser(t *testing.T) {
 	src := newHubSource("full")
 	src.st.NoDisplay = true
 	_, tt := hubTester(t, src, false)
-	waitText(t, tt, "Studio Mac has no screen, so the browser runs there without a window. Open a tab below to see it and sign in to sites from here.")
+	waitText(t, tt, "Studio Mac has no screen. Open a tab below to see it here.")
 
 	src = newHubSource("full")
 	src.st = client.BrowserStatus{Machine: "studio.local", Missing: true, Agents: true, Profile: "/home/hub/.paddock/browser/profile"}
 	_, tt = hubTester(t, src, false)
-	waitText(t, tt, "No Chrome, Edge, Chromium or Brave is installed on Studio Mac. Install one there to let agents use a browser.")
+	waitText(t, tt, "Studio Mac has no Chrome, Edge, Chromium or Brave. Install one there.")
 	for _, s := range []string{"No browser found", "Let agents use this browser"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -226,8 +226,8 @@ func TestHubBrowserOlderHub(t *testing.T) {
 	src := newHubSource("full")
 	src.err = client.ErrOldHub
 	_, tt := hubTester(t, src, false)
-	waitText(t, tt, "Studio Mac runs an older Paddock that does not show its browser to other devices. Below is this computer's browser, which the Hub's agents do not use.")
-	if !tt.HasText("No browser found") || !tt.HasText("New conversations on this computer get browser tools. Needs Node.js.") {
+	waitText(t, tt, "Studio Mac runs an older Paddock. Below is this machine's browser, which the Hub's agents don't use.")
+	if !tt.HasText("No browser found") || !tt.HasText("New conversations on this machine get browser tools. Needs Node.js.") {
 		t.Errorf("not this computer's browser: %q", tt.Texts())
 	}
 }
@@ -249,7 +249,7 @@ func TestHubBrowserViewer(t *testing.T) {
 		pic = r
 		return ok && r.W > 0
 	})
-	if !tt.HasText("A tab of the agents' browser on Studio Mac. Click and type here as in the page: only its picture comes to this computer, and what you type goes into the page there.") {
+	if !tt.HasText("A tab on Studio Mac. Click and type here as in the page.") {
 		t.Errorf("the viewer does not say whose tab it is: %q", tt.Texts())
 	}
 	// 1000 by 500 CSS pixels, shown at that size or the page's width.
@@ -424,7 +424,7 @@ func TestHubViewerRealBrowser(t *testing.T) {
 	defer src.Close()
 
 	_, tt := hubTester(t, src, false)
-	waitText(t, tt, "The agents' browser on lab-server. Sign in to sites there once; agents reuse the logins.")
+	waitText(t, tt, "The agents' browser on lab-server. Sign in once and they reuse it.")
 	// The tab shows under the page's address until it has loaded.
 	waitFor(t, tt, "the tab's card", func() bool { return tt.Click("Hub sign-in") == nil })
 	var pic ui.Rect

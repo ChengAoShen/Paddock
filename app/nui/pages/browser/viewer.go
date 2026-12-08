@@ -249,7 +249,7 @@ func viewerView(c *ui.Context, p *nui.Page, ps *state, hb client.HubBrowser, wid
 			}
 		}
 	})
-	nui.Faint(c, nui.T("A tab of the agents' browser on {0}. Click and type here as in the page: only its picture comes to this computer, and what you type goes into the page there.", hub)).Margin(0, 0, 10, 0)
+	nui.Faint(c, nui.T("A tab on {0}. Click and type here as in the page.", hub)).Margin(0, 0, 10, 0)
 	if v.err != "" {
 		nui.ErrorText(c, v.err).Margin(0, 0, 10, 0)
 	}

@@ -41,7 +41,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Library"))
 		} else {
-			nui.PageHead(c, nui.T("Library"), nui.T("Instructions, MCP servers, skills and sub-agents, written once and installed into every agent's own format."), importBtn)
+			nui.PageHead(c, nui.T("Library"), nui.T("Instructions, skills and MCP servers, written once for every agent"), importBtn)
 		}
 		if w == nil {
 			nui.Loading(c)

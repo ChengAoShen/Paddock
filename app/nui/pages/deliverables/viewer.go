@@ -172,7 +172,7 @@ func webBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	urls, ok2 := p.App.Backend().(nui.FileURLs)
 	if !ok || !ok2 || p.Phone {
 		nui.Empty(c, nui.T("Open in the app"), func() {
-			ui.Text(c, nui.T("Prototypes and PDFs show in the Paddock app on a computer.")).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
+			ui.Text(c, nui.T("Open prototypes and PDFs in the desktop app")).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
 		}).Grow(1).Justify(ui.Center)
 		return
 	}

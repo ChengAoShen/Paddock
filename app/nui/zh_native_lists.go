@@ -12,7 +12,7 @@ func init() {
 		"Send a message to resume this conversation":  "发一条消息即可恢复这个对话",
 		"Open Shell":      "打开终端",
 		"Open in the app": "在应用中打开",
-		"Prototypes and PDFs show in the Paddock app on a computer.": "原型和 PDF 在电脑上的 Paddock 应用中显示。",
+		"Open prototypes and PDFs in the desktop app": "原型和 PDF 请在桌面端查看",
 		"No Hub": "没有 Hub",
 		"A lead hands out work to workers of any vendor": "主控把工作分给任意厂商的 Agent",
 		"Planned":                  "已计划",

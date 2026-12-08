@@ -148,14 +148,14 @@ func view(c *ui.Context, p *nui.Page) {
 			viewerView(c, p, ps, hb, root.LayoutBounds().W)
 			return
 		}
-		sub := nui.T("A browser just for your agents. Sign in to sites here once; agents reuse the logins.")
+		sub := nui.T("A browser for your agents. Sign in once and they reuse it.")
 		if remote && hubName != "" {
-			sub = nui.T("The agents' browser on {0}. Sign in to sites there once; agents reuse the logins.", hubName)
+			sub = nui.T("The agents' browser on {0}. Sign in once and they reuse it.", hubName)
 		}
 		nui.PageHead(c, nui.T("Browser"), sub, nil)
 		if (runtime.GOOS == "ios" || runtime.GOOS == "android") && !remote {
-			nui.Empty(c, nui.T("Only on a computer"), func() {
-				ui.Text(c, nui.T("Agents' browser runs on the computer that hosts the Hub.")).TextAlign(ui.Center)
+			nui.Empty(c, nui.T("Only on a desktop"), func() {
+				ui.Text(c, nui.T("It runs on the Hub's machine")).TextAlign(ui.Center)
 			})
 			return
 		}
@@ -178,7 +178,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		full := can(w, "full")
 		if st.old {
-			nui.Notice(c, nui.T("{0} runs an older Paddock that does not show its browser to other devices. Below is this computer's browser, which the Hub's agents do not use.", hubName)).Margin(0, 0, 12, 0)
+			nui.Notice(c, nui.T("{0} runs an older Paddock. Below is this machine's browser, which the Hub's agents don't use.", hubName)).Margin(0, 0, 12, 0)
 		}
 		statusCard(c, p, st, hb, full)
 		agentsCard(c, p, st, hb, full)
@@ -201,7 +201,7 @@ func view(c *ui.Context, p *nui.Page) {
 		switch {
 		case !st.running:
 			nui.Empty(c, nui.T("The browser is closed"), func() {
-				ui.Text(c, nui.T("It opens by itself when an agent needs it, or click Open browser.")).TextAlign(ui.Center)
+				ui.Text(c, nui.T("It opens when an agent needs it")).TextAlign(ui.Center)
 			})
 		case len(st.tabs) == 0:
 			nui.Empty(c, nui.T("No open tabs"), nil)
@@ -268,13 +268,13 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 				})
 				switch {
 				case st.missing && st.hub:
-					ui.Text(c, nui.T("No Chrome, Edge, Chromium or Brave is installed on {0}. Install one there to let agents use a browser.", st.machine)).
+					ui.Text(c, nui.T("{0} has no Chrome, Edge, Chromium or Brave. Install one there.", st.machine)).
 						FontSize(nui.FSSm).TextColor(k.Text2)
 				case st.missing:
-					ui.Text(c, nui.T("Install Google Chrome, Microsoft Edge, Chromium or Brave, then come back here.")).
+					ui.Text(c, nui.T("Install Chrome, Edge, Chromium or Brave, then come back")).
 						FontSize(nui.FSSm).TextColor(k.Text2)
 				case st.hub && st.noDisplay:
-					ui.Text(c, nui.T("{0} has no screen, so the browser runs there without a window. Open a tab below to see it and sign in to sites from here.", st.machine)).
+					ui.Text(c, nui.T("{0} has no screen. Open a tab below to see it here.", st.machine)).
 						FontSize(nui.FSSm).TextColor(k.Text2)
 				}
 				ui.Row(c).Gap(6).Children(func() {
@@ -282,9 +282,9 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 					ui.Text(c, homeRel.ReplaceAllString(st.profile, "~")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(st.profile)
 				})
 				if st.hub {
-					nui.Faint(c, nui.T("Its own profile on {0}. Logins stay there: only pictures of its tabs come to this device.", st.machine))
+					nui.Faint(c, nui.T("Its own profile on {0}. Logins stay there.", st.machine))
 				} else {
-					nui.Faint(c, nui.T("Its own profile, apart from your everyday browser. Logins stay after it closes."))
+					nui.Faint(c, nui.T("Its own profile, apart from your everyday browser"))
 				}
 			})
 			switch {
@@ -319,7 +319,7 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 }
 
 func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, full bool) {
-	sub := nui.T("New conversations on this computer get browser tools. Needs Node.js.")
+	sub := nui.T("New conversations on this machine get browser tools. Needs Node.js.")
 	if st.hub {
 		sub = nui.T("New conversations on {0} get browser tools. Needs Node.js there.", st.machine)
 	}

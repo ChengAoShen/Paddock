@@ -90,9 +90,9 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	}
 	if p.Phone {
 		nui.PhoneTitle(c, p, nui.T("Deliverables"))
-		nui.Muted(c, nui.T("Screenshots, documents, prototypes and patches the agents shared.")).Wrap()
+		nui.Muted(c, nui.T("Screenshots, documents and patches the agents shared")).Wrap()
 	} else {
-		nui.PageHead(c, nui.T("Deliverables"), nui.T("Screenshots, documents, prototypes and patches the agents shared."), nil)
+		nui.PageHead(c, nui.T("Deliverables"), nui.T("Screenshots, documents and patches the agents shared"), nil)
 	}
 	ui.Row(c).Gap(10).Margin(0, 0, 12, 0).Children(func() {
 		opts := []nui.Option{{Value: "all", Label: nui.T("All tasks")}}
@@ -113,7 +113,7 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	})
 	if len(items) == 0 {
 		nui.Empty(c, nui.T("Nothing delivered yet"), func() {
-			ui.Text(c, nui.T("Agents share files with the paddock_deliver tool; they appear here and in the conversation.")).
+			ui.Text(c, nui.T("Files agents share show up here and in the conversation")).
 				TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(420)
 		})
 		return

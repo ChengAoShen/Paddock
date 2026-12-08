@@ -658,7 +658,7 @@ func planList(c *ui.Context, p *nui.Page, s *importSheet) {
 		})
 		ui.Box(c).Grow(1)
 		if s.kind == "mcp" && (anySecret || s.envRefs) {
-			ui.Row(c).Gap(8).Tooltip(nui.T("Secrets written in the config become ${VAR} references; set the variables in each agent's environment")).Children(func() {
+			ui.Row(c).Gap(8).Tooltip(nui.T("Secrets become ${VAR} references. Set them in each agent's environment.")).Children(func() {
 				on := s.envRefs
 				if nui.CheckBox(c, &on, nui.T("Move secrets to variables")).Disabled(s.busy).Changed() {
 					s.envRefs = on
