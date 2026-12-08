@@ -63,6 +63,13 @@ func TestCompactNow(t *testing.T) {
 	if d := detail(t, m, "a-lead"); len(d.Items) != n || len(d.Queue) != 0 {
 		t.Errorf("a disabled Compact now sent something: %+v", d.Items[n:])
 	}
+	// A built-in driver takes it before it has listed its commands (a
+	// session just resumed).
+	d.Agent.Driver, d.Agent.Program = "native", "codex"
+	if ok, why := canCompact(d); !ok || why != "" {
+		t.Errorf("a native Codex session without commands: %v %q", ok, why)
+	}
+	d.Agent.Driver = ""
 	// A stopped session says so.
 	d.Agent.Status = client.StatusStopped
 	d.Commands = []client.Command{{Name: "compact"}}
@@ -75,5 +82,34 @@ func TestCompactNow(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("Compact now"); ok {
 		t.Error("Compact now beside the phone's meter")
+	}
+}
+
+// The header's ⋯ has Compact now too, and choosing it sends /compact.
+func TestCompactNowInMenu(t *testing.T) {
+	a, m := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	n := len(detail(t, m, "a-lead").Items)
+	if err := tt.Click("More"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Compact now"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Menu())
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	d := detail(t, m, "a-lead")
+	sent := false
+	for _, it := range d.Items[n:] {
+		sent = sent || (it.Kind == "user" && it.Text == "/compact")
+	}
+	for _, q := range d.Queue {
+		sent = sent || q.Text == "/compact"
+	}
+	if !sent {
+		t.Fatalf("/compact was not sent from the menu: %+v, queue %+v", d.Items[n:], d.Queue)
 	}
 }

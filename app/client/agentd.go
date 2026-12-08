@@ -56,6 +56,7 @@ type AgentdMeta struct {
 	Model       string `json:"model,omitempty"`
 	Mode        string `json:"mode,omitempty"`
 	Effort      string `json:"effort,omitempty"`
+	Driver      string `json:"driver,omitempty"` // "native": Paddock's built-in driver
 	Direct      bool   `json:"direct,omitempty"`
 	Gateway     bool   `json:"gateway,omitempty"`
 	AutoApprove bool   `json:"auto_approve,omitempty"`

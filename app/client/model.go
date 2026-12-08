@@ -147,6 +147,7 @@ type Agent struct {
 	Device      string `json:"device"`
 	Offline     bool   `json:"offline,omitempty"` // its node is disconnected
 	Effort      string `json:"effort,omitempty"`
+	Driver      string `json:"driver,omitempty"` // "native": Paddock's built-in driver for Program, else its ACP adapter
 	Direct      bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
 	// Mode is the permission mode: ask (every step), edits (edits allowed),
 	// plan (read only) or bypass; ModeUntil ends a time-boxed bypass.

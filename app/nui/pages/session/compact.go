@@ -15,11 +15,15 @@ import (
 // canCompact reports whether the session's agent can be told to compact
 // its conversation now, and why not: it is told with its own command
 // (/compact, which Paddock's Codex driver turns into thread/compact/start),
-// so an agent that lists none cannot.
+// so an agent that lists none cannot. Paddock's built-in drivers always
+// take it, though they list their commands only once a turn has run.
 func canCompact(d *client.SessionDetail) (bool, string) {
 	switch d.Agent.Status {
 	case client.StatusStopped, client.StatusError, client.StatusDone, client.StatusQueued:
 		return false, nui.T("The session is not running")
+	}
+	if d.Agent.Driver == "native" && (d.Agent.Program == "claude" || d.Agent.Program == "codex") {
+		return true, ""
 	}
 	for _, cmd := range d.Commands {
 		if strings.TrimPrefix(cmd.Name, "/") == "compact" {
