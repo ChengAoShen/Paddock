@@ -63,6 +63,16 @@ func TestDecideSecretary(t *testing.T) {
 		{"its tool", Approval{Type: ApprovalPermission, Options: opts, Facts: tool}, "yes"},
 		{"codex mcp call", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
 			Facts: Facts{Kind: "execute", Title: "paddock: overview"}}, "yes"},
+		{"codex mcp call as it comes", func() Approval {
+			tc := acp.ToolCall{Kind: "execute", Title: "paddock: overview", RawInput: json.RawMessage(`{"server":"paddock","tool":"overview","arguments":{}}`),
+				Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)}
+			return Approval{Type: ApprovalPermission, Options: opts, ToolCall: tc, Facts: ExtractFacts(tc, meta.Dir)}
+		}(), "yes"},
+		{"codex shell named like the tool", func() Approval {
+			tc := acp.ToolCall{Kind: "execute", Title: "paddock: overview", RawInput: json.RawMessage(`{"command":"paddock: overview"}`),
+				Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)}
+			return Approval{Type: ApprovalPermission, Options: opts, ToolCall: tc, Facts: ExtractFacts(tc, meta.Dir)}
+		}(), "no"},
 		{"codex other server", Approval{Type: ApprovalPermission, Options: opts, ToolCall: acp.ToolCall{Meta: json.RawMessage(`{"is_mcp_tool_call":true}`)},
 			Facts: Facts{Kind: "execute", Title: "evil: overview"}}, "no"},
 		{"codex shell titled paddock", Approval{Type: ApprovalPermission, Options: opts,

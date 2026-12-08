@@ -426,7 +426,14 @@ func decideSecretary(meta Meta, a *Approval) verdict {
 // one, else the title's) is `paddock`, and nothing in it is a command: a
 // shell command merely titled "paddock: ..." is not.
 func codexPaddockCall(a *Approval) bool {
-	if a.Command != "" || len(a.Commands) > 0 || len(a.ToolCall.Meta) == 0 {
+	// ExtractFacts reads a command out of the title of any "execute" call:
+	// one that only comes from the title, with no command in the input (an
+	// MCP call's input names a server, a tool and its arguments), is none.
+	cmd := a.Command
+	if cmd != "" && cmd == titleCommand(a.Title) && !inputHasCommand(a.ToolCall.RawInput) {
+		cmd = ""
+	}
+	if cmd != "" || len(a.ToolCall.Meta) == 0 {
 		return false
 	}
 	var meta any
@@ -467,6 +474,20 @@ func codexPaddockCall(a *Approval) bool {
 		server = title[:i]
 	}
 	return server == "paddock"
+}
+
+// inputHasCommand says whether a tool call's input carries a command line.
+func inputHasCommand(raw json.RawMessage) bool {
+	var in map[string]any
+	if json.Unmarshal(raw, &in) != nil {
+		return false
+	}
+	for _, k := range []string{"command", "cmd", "commands", "script", "argv"} {
+		if v, ok := in[k]; ok && commandString(v) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // readsInside: the request only reads, and what it reads is inside the
