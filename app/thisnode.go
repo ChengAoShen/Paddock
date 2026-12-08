@@ -117,7 +117,7 @@ func (nuiBackend) SetThisNode(on bool) error {
 		return errors.New("a phone does not run agents")
 	}
 	if data.source() == nil || data.source().Kind() != "hub" {
-		return errors.New("this computer runs agents for a Hub only while connected to it")
+		return errors.New("this machine runs agents for a Hub only while connected to it")
 	}
 	hub := settings.get().Hub
 	if !on {

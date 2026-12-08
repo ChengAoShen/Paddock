@@ -25,7 +25,7 @@ var _ nui.PortForwards = nuiBackend{}
 // a paired Hub's when it is not open yet.
 func forwardClient(ctx context.Context, connect bool) (*remote.Client, error) {
 	if isPhone() {
-		return nil, errors.New("ports are forwarded to a computer, not a phone")
+		return nil, errors.New("ports are forwarded to a machine, not a phone")
 	}
 	switch data.source().Kind() {
 	case "live":
