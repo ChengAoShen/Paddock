@@ -543,7 +543,8 @@ func (h *Hub) stateResult(session, tool string) (int, bool) {
 }
 
 func (h *Hub) diffDeliverable(row store.Session) {
-	if row.Dir == "" || !remote(row) && !worktree.IsRepo(row.Dir) {
+	if row.Dir == "" || row.Kind == store.KindAdvisor || !remote(row) && !worktree.IsRepo(row.Dir) {
+		// An advisor changes nothing: the files of its folder are its lead's.
 		return
 	}
 	// Through agentd: a session on another machine is diffed there.

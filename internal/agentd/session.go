@@ -346,7 +346,7 @@ func (s *Session) start(resume bool) {
 		Handler:  s,
 		Stderr:   logf,
 		Log:      s.m.log,
-		ReadOnly: meta.SideOf != "", // a side thread writes nothing, asked or not
+		ReadOnly: meta.SideOf != "" || meta.Role == RoleAdvisor, // a side thread or an advisor writes nothing, asked or not
 	})
 	if err != nil {
 		logf.Close()
@@ -783,8 +783,9 @@ func (s *Session) turn(p PromptRecord) {
 		s.meta.Title = PromptTitle(p.Text)
 	}
 	s.mu.Unlock()
-	// A side thread only reads: its turns change nothing to go back to.
-	if meta.SideOf == "" && worktree.IsRepo(meta.Dir) {
+	// A side thread or an advisor only reads: its turns change nothing to
+	// go back to (an advisor works in its lead's folder: those are the lead's).
+	if meta.SideOf == "" && meta.Role != RoleAdvisor && worktree.IsRepo(meta.Dir) {
 		cp, created, err := worktree.Snapshot(meta.Dir, meta.ID, fmt.Sprintf("before turn %d: %s", n, firstLine(p.Text, 60)))
 		if err != nil {
 			s.publish(EventNotice, map[string]string{"message": "checkpoint failed: " + err.Error()})

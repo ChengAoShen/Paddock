@@ -628,7 +628,15 @@ func (h *Hub) planOf(id string) string {
 
 // lastTalk is the session's last few messages, the turn in progress too.
 func (h *Hub) lastTalk(id string) string {
-	hist, _ := h.mainSoFar(id)
+	all, _ := h.mainSoFar(id)
+	// Its team brief is Paddock's own words and its task is given apart.
+	var hist []store.Message
+	for _, m := range all {
+		if m.Role == "user" && strings.HasPrefix(m.Text(), "You are \"") && strings.Contains(m.Text(), "\n\n## Task\n\n") {
+			continue
+		}
+		hist = append(hist, m)
+	}
 	if len(hist) > consultTalkMsgs {
 		hist = hist[len(hist)-consultTalkMsgs:]
 	}

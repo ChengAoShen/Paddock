@@ -161,6 +161,17 @@ func TestConsultRoundTrip(t *testing.T) {
 	if len(e.m.Approvals()) != 0 {
 		t.Fatal("the advisor asked the person")
 	}
+	// Its folder's files are its lead's: no checkpoints, no "changes" of
+	// its own.
+	if cps, _ := e.m.Checkpoints(ts.Advisor.Session); len(cps) != 0 {
+		t.Fatalf("advisor checkpoints %+v", cps)
+	}
+	if ds, _ := e.h.db.Deliverables(ts.ID, ts.Advisor.Session); len(ds) != 0 {
+		t.Fatalf("advisor deliverables %+v", ds)
+	}
+	if strings.Contains(q, "You are \"lead\"") {
+		t.Fatal("the team brief is in the consultation")
+	}
 	// "Do not proceed" shows as a notice in the executor's conversation.
 	if !hasNotice(e, ts.Lead, "objected") {
 		t.Fatal("no objection notice")
