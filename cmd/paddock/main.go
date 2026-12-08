@@ -41,6 +41,10 @@ func main() {
 		fmt.Println("paddock", version)
 		return
 	}
+	if topic, ok := wantsHelp(os.Args[1:]); ok {
+		printHelp(topic)
+		return
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg, err := config.Load(config.Path())
 	if err != nil {
