@@ -113,11 +113,10 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		nui.Logo(c, pr.Icon, pr.Name, 20)
 		ui.Column(c).MinWidth(0).Children(func() {
 			ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()
-			acp := nui.T("native ACP")
-			if pr.ACP == "adapter" {
-				acp = nui.T("ACP adapter")
+			// The machine, only when agents run on more than one.
+			if multiDevice(w) && pr.Device != "" {
+				nui.Faint(c, pr.Device).SingleLine()
 			}
-			nui.Faint(c, pr.Device+" · "+acp).SingleLine()
 		})
 		if !narrow {
 			// The version.
@@ -582,4 +581,14 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		st.setup = ""
 		st.sheet = setupSheet{gen: s.gen + 1}
 	}
+}
+
+// multiDevice: the workspace's programs are on more than one machine.
+func multiDevice(w *client.Workspace) bool {
+	for _, pr := range w.Programs {
+		if pr.Device != w.Programs[0].Device {
+			return true
+		}
+	}
+	return false
 }

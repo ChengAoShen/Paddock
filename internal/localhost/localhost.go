@@ -171,6 +171,12 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, addr string) err
 		if h != nil {
 			h.SetMachines(nh.Machines)
 		}
+		// Machines that dial in with an invite code (behind NAT) connect
+		// here (:3537 is the phones' Hub, hubserve); best effort, another
+		// Hub may hold the port.
+		if _, err := nh.ListenNodes(":3538"); err != nil {
+			log.Warn("cannot accept dial-in nodes", "err", err)
+		}
 		closeAll = append(closeAll, nh.Close)
 	}
 	if h != nil {

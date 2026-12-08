@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -69,7 +70,7 @@ func (h *Hub) routes(mux *http.ServeMux) {
 		listen := ""
 		h.mu.Lock()
 		if h.ln != nil {
-			listen = h.ln.Addr().String()
+			listen = reachableAddr(h.ln.Addr())
 		}
 		h.mu.Unlock()
 		writeJSON(w, map[string]any{"code": code, "expires": exp.UTC().Format(time.RFC3339), "fingerprint": h.HubFingerprint(), "listen": listen}, err)
@@ -99,4 +100,33 @@ func (h *Hub) routes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, s)
 	})
+}
+
+// reachableAddr is a listener's address as another machine would dial
+// it: a wildcard host becomes this machine's LAN address.
+func reachableAddr(a net.Addr) string {
+	host, port, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return a.String()
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsUnspecified() {
+		return a.String()
+	}
+	if lan := lanIPv4(); lan != "" {
+		return net.JoinHostPort(lan, port)
+	}
+	return a.String()
+}
+
+// lanIPv4 is this machine's first private IPv4 address.
+func lanIPv4() string {
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip := n.IP.To4(); ip != nil && ip.IsPrivate() {
+				return ip.String()
+			}
+		}
+	}
+	return ""
 }
