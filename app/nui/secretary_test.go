@@ -209,7 +209,7 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	tt = ui.NewTester(a2.PhoneView("/board"), 402, 874)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Two agents are blocked:") || tt.HasText("Not set up") {
+	if !tt.HasText("Two agents are blocked") || tt.HasText("Not set up") {
 		t.Fatalf("on: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Unread"); !ok {
