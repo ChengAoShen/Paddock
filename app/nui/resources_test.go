@@ -51,12 +51,15 @@ func TestQuotasPage(t *testing.T) {
 	if !tt.HasText("Add a subscription or API key") {
 		t.Errorf("no add dialog: %q", tt.Texts())
 	}
-	if err := tt.Click("Done"); err != nil {
+	if !tt.HasText("Choose a provider") || tt.HasText("Done") {
+		t.Errorf("the primary button before a choice: %q", tt.Texts())
+	}
+	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.Router.Path() != "/quotas" {
-		t.Errorf("path %q after Done", a.Router.Path())
+		t.Errorf("path %q after Close", a.Router.Path())
 	}
 }
 
