@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/agentcfg"
 )
 
 // Handler receives what the agent sends about its sessions.
@@ -448,33 +450,15 @@ func (c *Client) OfferedModel(sessionID, model string) (string, bool) {
 	return "", false
 }
 
-// ModelRowFor is the agent's own model row that runs ref, one of
-// Paddock's pool models (provider/model): the row whose value is that
-// model's id (Codex lists gpt-6.2-sol, which the gateway serves from the
-// pool), or the one Paddock's wiring named after the ref (its provider
-// is "paddock": paddock/claude/claude-opus-5-5, Droid's
-// custom:paddock/...). One row only: an alias (Claude Code's opus) is not
-// taken for an id, since nothing the agent reports says which model it
-// resolves to, and a ref that two rows answer picks neither.
+// ModelRowFor is the session's own model row that runs ref, one of
+// Paddock's pool models (agentcfg.ModelRowFor).
 func (c *Client) ModelRowFor(sessionID, ref string) (string, bool) {
-	provider, id, ok := strings.Cut(ref, "/")
-	if !ok || provider == "" || id == "" {
-		return "", false
-	}
 	avail, _ := c.Models(sessionID)
-	found := ""
-	for _, m := range avail {
-		v := m.Value
-		match := v == "paddock/"+ref || v == "custom:paddock/"+ref || (provider != "group" && v == id)
-		if !match || v == found {
-			continue
-		}
-		if found != "" {
-			return "", false
-		}
-		found = v
+	values := make([]string, len(avail))
+	for i, m := range avail {
+		values[i] = m.Value
 	}
-	return found, found != ""
+	return agentcfg.ModelRowFor(values, ref)
 }
 
 // SetModelID picks the session's model by its exact id, offered or not:

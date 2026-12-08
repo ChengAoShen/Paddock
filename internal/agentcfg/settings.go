@@ -572,6 +572,33 @@ func cleanList(list []string) []string {
 // have no slash in their names.
 func PoolModel(model string) bool { return strings.Contains(model, "/") }
 
+// ModelRowFor is the agent's own model row, among values, that runs ref,
+// one of Paddock's pool models (provider/model): the row whose value is
+// that model's id (Codex lists gpt-6-luna, which the gateway serves from
+// the pool), or the one Paddock's wiring named after the ref (its
+// provider is "paddock": paddock/claude/claude-opus-5-5, Droid's
+// custom:paddock/...). One row only: an alias (Claude Code's opus) is not
+// taken for an id, since nothing the agent reports says which model it
+// resolves to, and a ref that two rows answer picks neither.
+func ModelRowFor(values []string, ref string) (string, bool) {
+	provider, id, ok := strings.Cut(ref, "/")
+	if !ok || provider == "" || id == "" {
+		return "", false
+	}
+	found := ""
+	for _, v := range values {
+		match := v == ours+"/"+ref || v == "custom:"+ours+"/"+ref || (provider != "group" && v == id)
+		if !match || v == found {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found = v
+	}
+	return found, found != ""
+}
+
 // TakesPoolModels reports whether program can be started on any of the
 // quota pool's models, through either driver: Claude Code and Codex take
 // one at launch (the built-in drivers with session/new, the adapters as
