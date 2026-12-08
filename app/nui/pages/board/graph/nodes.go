@@ -1054,7 +1054,11 @@ func (g *gview) regionHead(gr *Group) {
 	}
 	top, left := (stickTop-v.ty)/v.k, (8-v.tx)/v.k
 	hw := s.headW[gr.Key]
-	dy := max(0, min(top-r[1], r[3]-48/v.k))
+	// Stuck by its own top, not the region's: zoomed out, a head is
+	// taller than the 40 it sits over, and measured from the region it
+	// ended above the line below, where the test below dropped it.
+	natural := r[1] + 40 - h
+	dy := max(0, min(top-natural, r[3]-48/v.k))
 	dx := max(0, min(left-r[0], r[2]-hw-32))
 	stuck := dy > .5 || dx > .5
 	pinned := contains(CurrentPrefs().PinTop, baseKey(gr.Key))
