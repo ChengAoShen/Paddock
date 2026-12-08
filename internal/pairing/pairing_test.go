@@ -58,7 +58,15 @@ func TestTokens(t *testing.T) {
 	if _, err := VerifyToken(op+"."+s, time.Now()); err == nil {
 		t.Fatal("signature from another hub accepted")
 	}
-	if _, err := VerifyToken(p+"."+s[:len(s)-2]+"AA", time.Now()); err == nil {
+	// A signature changed in its middle (its last characters may already
+	// be what a fixed replacement would write).
+	bad := []byte(s)
+	if bad[len(bad)/2] == 'A' {
+		bad[len(bad)/2] = 'B'
+	} else {
+		bad[len(bad)/2] = 'A'
+	}
+	if _, err := VerifyToken(p+"."+string(bad), time.Now()); err == nil {
 		t.Fatal("bad signature accepted")
 	}
 	if !TokenExpiry(tok).After(time.Now()) {

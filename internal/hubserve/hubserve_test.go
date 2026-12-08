@@ -167,6 +167,7 @@ func TestHubLAN(t *testing.T) {
 // through it with no LAN route, and approvals reach a device that is not
 // connected as a push — unless the notification setting is off.
 func TestHubRelayAndPush(t *testing.T) {
+	skipOnCI(t) // the relay is on loopback too
 	home := t.TempDir()
 	rl := relaytest.New()
 	t.Cleanup(rl.Close)
