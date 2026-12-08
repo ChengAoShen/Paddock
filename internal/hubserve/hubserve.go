@@ -23,6 +23,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -123,6 +124,12 @@ type Options struct {
 	Notify func(kind string) bool
 	// ApprovalsEvery is how often agentd's approvals are polled; 3s.
 	ApprovalsEvery time.Duration
+	// Self is what the Hub tells devices of itself: its Paddock release,
+	// "app" or "cli", its system (OS and Arch default to this machine's).
+	Self remote.HubSelf
+	// Updater updates this Hub's Paddock at a full device's request; nil:
+	// it cannot from there.
+	Updater remote.HubUpdater
 }
 
 // LockInfo is what hub.lock says about the process holding it.
@@ -261,9 +268,15 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 			log.Warn("mDNS advertising unavailable", "err", err)
 		}
 	}
+	if o.Self.OS == "" {
+		o.Self.OS, o.Self.Arch = runtime.GOOS, runtime.GOARCH
+	}
 	srv := remote.NewServer(remote.ServerOptions{
 		Hub: hub, Registry: reg, Log: log, Relay: o.Relay,
-		Addrs: func() []string { return Addrs(o.Listen, port) },
+		Addrs:   func() []string { return Addrs(o.Listen, port) },
+		Self:    o.Self,
+		Updater: o.Updater,
+		Running: func(ctx context.Context) (int, error) { return RunningAgents(ctx, o.Agentd) },
 	})
 	srv.Proxy(remote.ServiceAgentd, o.Agentd, remote.AgentdPolicy)
 	srv.Proxy(remote.ServiceGateway, o.Gateway, remote.GatewayPolicy)
@@ -398,6 +411,29 @@ func (h *Hub) Notify(ctx context.Context, kind string, n int) (int, error) {
 		return 0, nil
 	}
 	return h.Server.Notify(ctx, remote.Notification{Title: "Paddock", Body: body, Collapse: collapse, Kind: kind, KeepBadge: true})
+}
+
+// RunningAgents counts the agents running on this machine (agentd at
+// addr): those an update or a restart of its agentd stops. Agents on
+// other machines keep running.
+func RunningAgents(ctx context.Context, addr string) (int, error) {
+	var list []struct {
+		Status string `json:"status"`
+		Node   string `json:"node"`
+	}
+	if err := remote.Local(remote.LocalOptions{Agentd: addr}).Get(ctx, "http://agentd/v1/sessions", &list); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, s := range list {
+		switch s.Status {
+		case agentd.StatusStarting, agentd.StatusIdle, agentd.StatusRunning, agentd.StatusWaiting:
+			if s.Node == "" {
+				n++
+			}
+		}
+	}
+	return n, nil
 }
 
 // watchApprovals notifies devices when approvals start waiting in agentd:

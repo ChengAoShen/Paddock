@@ -33,6 +33,14 @@ type ServerOptions struct {
 	// WatchEvery is how often the registry is re-read to drop revoked
 	// devices; default 2s.
 	WatchEvery time.Duration
+	// Self is what the Hub says of itself to devices (whoami).
+	Self HubSelf
+	// Updater updates the Hub's own Paddock at a full device's request
+	// (hub /v1/update); nil: it cannot from here.
+	Updater HubUpdater
+	// Running counts the agents running on the Hub's machine, which an
+	// update stops.
+	Running func(ctx context.Context) (int, error)
 }
 
 // Server is the Hub side of remote access.
@@ -52,6 +60,7 @@ type Server struct {
 	once    sync.Once
 	done    chan struct{}
 	touches sync.WaitGroup // sessions' last_seen writers, waited for by Close
+	upd     updates
 }
 
 type httpService struct {
@@ -511,20 +520,21 @@ func permName(p pairing.Perm) string {
 
 // hubAPI is the Hub's own API (service "hub"):
 //
-//	GET  /v1/whoami        this device's record
+//	GET  /v1/whoami        this device's record, and the Hub's (HubSelf)
 //	PUT  /v1/push          register this device's push target (PushTarget JSON); DELETE clears it
 //	GET  /v1/devices       all paired devices (full permission)
 //	GET  /v1/sessions      connected devices (full permission)
 //	POST /v1/offers        a pairing offer for another device (OfferRequest; full)
 //	PUT  /v1/devices/{id}/perm    another device's permission (PermRequest; full)
 //	POST /v1/devices/{id}/revoke  revoke another device (full)
+//	GET|POST /v1/update, GET /v1/update/status  the Hub updating itself (full; update.go)
 //
 // A Hub from before the last three answers them 404 (ErrHubTooOld).
 func (s *Server) hubAPI() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /v1/whoami", func(w http.ResponseWriter, r *http.Request) {
 		d, _ := DeviceFrom(r)
-		writeJSON(w, map[string]any{"device": d, "hub": map[string]string{"id": s.opts.Hub.ID(), "name": s.opts.Hub.Name}})
+		writeJSON(w, Whoami{Device: d, Hub: WhoamiHub{ID: s.opts.Hub.ID(), Name: s.opts.Hub.Name, HubSelf: s.opts.Self}})
 	})
 	m.HandleFunc("PUT /v1/push", func(w http.ResponseWriter, r *http.Request) {
 		d, _ := DeviceFrom(r)
@@ -653,6 +663,7 @@ func (s *Server) hubAPI() http.Handler {
 		s.Refresh()
 		writeJSON(w, map[string]bool{"ok": true})
 	}))
+	s.updateAPI(m, full)
 	m.HandleFunc("GET /v1/sessions", full(func(w http.ResponseWriter, r *http.Request) {
 		type row struct {
 			Device string    `json:"device"`
