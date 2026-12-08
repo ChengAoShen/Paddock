@@ -84,7 +84,7 @@ func (x *job) gate(ctx context.Context) error {
 		return &LimitError{Limit: "cost", Used: cost, Max: l.MaxCost}
 	}
 	if l.MaxDuration > 0 && r.Elapsed.D() >= l.MaxDuration.D() {
-		return &LimitError{Limit: "duration", Used: r.Elapsed.D().Minutes(), Max: l.MaxDuration.D().Minutes()}
+		return &LimitError{Limit: "duration", Used: r.Elapsed.D().Seconds(), Max: l.MaxDuration.D().Seconds()}
 	}
 	return nil
 }

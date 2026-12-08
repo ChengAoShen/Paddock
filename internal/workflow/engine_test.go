@@ -223,8 +223,12 @@ func TestCostAndDurationLimits(t *testing.T) {
 	waitUntil(t, "first iteration", time.Second, func() bool { return len(runStatus(t, e2, r.ID).Steps) == 1 })
 	clk.Advance(time.Hour)
 	r = waitStatus(t, e2, r.ID, RunWaiting, 5*time.Second)
-	if ap := e2.Approvals(); len(ap) != 1 || ap[0].Limit != "duration" {
+	// Used and Max are seconds (what the app's limit card reads).
+	if ap := e2.Approvals(); len(ap) != 1 || ap[0].Limit != "duration" || ap[0].Max != 3600 || ap[0].Used < 3600 {
 		t.Fatalf("approvals %+v", ap)
+	}
+	if !strings.Contains(r.Reason, "1h0m0s of 1h0m0s") {
+		t.Fatalf("reason %q", r.Reason)
 	}
 	close(rt2.hold)
 	r, _ = e2.Answer(e2.Approvals()[0].ID, AnswerRequest{Decision: "continue"})

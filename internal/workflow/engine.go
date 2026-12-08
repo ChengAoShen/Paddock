@@ -692,11 +692,18 @@ func (e *Engine) tag(r *Run) Tag {
 // LimitError says which limit a run hit.
 type LimitError struct {
 	Limit string  `json:"limit"` // iterations, duration, cost
-	Used  float64 `json:"used"`
+	Used  float64 `json:"used"`  // iterations, seconds or USD
 	Max   float64 `json:"max"`
 }
 
 func (l *LimitError) Error() string {
+	switch l.Limit {
+	case "duration":
+		d := func(s float64) time.Duration { return (time.Duration(s) * time.Second).Round(time.Second) }
+		return fmt.Sprintf("limit reached: duration (%s of %s)", d(l.Used), d(l.Max))
+	case "cost":
+		return fmt.Sprintf("limit reached: cost ($%.2f of $%.2f)", l.Used, l.Max)
+	}
 	return fmt.Sprintf("limit reached: %s (%g of %g)", l.Limit, l.Used, l.Max)
 }
 
@@ -748,7 +755,7 @@ func (e *Engine) drive(ctx context.Context, c *runCtl) {
 	case errors.As(err, &le):
 		e.raiseLimit(r, le)
 	case durLimit != "":
-		e.raiseLimit(r, &LimitError{Limit: "duration", Used: r.Elapsed.D().Minutes(), Max: lim.MaxDuration.D().Minutes()})
+		e.raiseLimit(r, &LimitError{Limit: "duration", Used: r.Elapsed.D().Seconds(), Max: lim.MaxDuration.D().Seconds()})
 	case closing && ctx.Err() != nil:
 		e.hold(r, RunPaused, reasonShutdown)
 	case pause || errors.Is(err, errPaused):
