@@ -25,7 +25,7 @@ func TestRouteLabel(t *testing.T) {
 			t.Errorf("%+v: %q, want %q", c.a, got, c.want)
 		}
 	}
-	if tip := nui.RouteTip(client.Agent{Program: "claude", Direct: true}); !strings.Contains(tip, "outside the pool") {
+	if tip := nui.RouteTip(client.Agent{Program: "claude", Direct: true}); !strings.Contains(tip, "not the pool") {
 		t.Errorf("direct tip %q", tip)
 	}
 	nui.SetLang("zh")

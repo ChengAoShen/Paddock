@@ -34,7 +34,7 @@ func TestQuotasPage(t *testing.T) {
 	tt.Frame()
 	for _, s := range []string{"Subscriptions", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type",
 		// the default sign-in, which direct sessions use too
-		"Your own sign-in, also used outside the pool"} {
+		"The same sign-in you use outside Paddock"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

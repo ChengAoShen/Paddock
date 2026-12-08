@@ -78,7 +78,7 @@ func wayLine(way, vendor string) string {
 	case wayOnly:
 		return nui.T("Only your own {0} accounts, the next when one runs out", vendor)
 	case wayDirect:
-		return nui.T("Its own sign-in, outside the pool")
+		return nui.T("Uses its own sign-in, not the pool")
 	}
 	return nui.T("Uses the pool, switching when an account runs out")
 }

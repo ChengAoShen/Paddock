@@ -16,6 +16,21 @@ func TestSessionsTip(t *testing.T) {
 	}
 }
 
+// The own sign-in's tooltip names the program and the machine the pool
+// runs on.
+func TestOwnTip(t *testing.T) {
+	defer nui.SetLang("en")
+	w := &client.Workspace{Hub: client.HubInfo{Name: "Mini"}}
+	nui.SetLang("en")
+	if got, want := ownTip(w, client.Account{Kind: "claude"}), "This is Claude Code's own sign-in on Mini. Using Claude Code outside Paddock uses up the same quota."; got != want {
+		t.Fatalf("%q", got)
+	}
+	nui.SetLang("zh")
+	if got, want := ownTip(w, client.Account{Kind: "codex"}), "这是 Mini 上 Codex 自己的登录。在 Paddock 之外使用 Codex，消耗的是同一份额度。"; got != want {
+		t.Fatalf("%q", got)
+	}
+}
+
 // The 1M chip's tooltip says which models the plan includes it for, and
 // which only on usage credits, which the pool does not spend.
 func TestLongTip(t *testing.T) {

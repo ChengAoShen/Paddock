@@ -40,7 +40,7 @@ func RouteTip(a client.Agent) string {
 	case a.Only != "":
 		return T("Only your own {0} accounts, the next when one runs out", VendorName(a.Only, ""))
 	case a.Direct:
-		return T("Your own {0} sign-in, outside the pool", VendorName(a.Program, a.ProgramName))
+		return T("Uses your own {0} sign-in, not the pool", VendorName(a.Program, a.ProgramName))
 	}
 	return T("Uses the pool's accounts, usage counted per conversation")
 }
