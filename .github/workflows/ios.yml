@@ -51,6 +51,13 @@ jobs:
             mkdir -p "$d"
             echo "$IOS_PROFILE" | base64 --decode > "$d/paddock-appstore.mobileprovision"
           done
+      - name: Build number
+        # Every upload needs a new CFBundleVersion: the run number, set in
+        # the checkout's mygo.json only (not committed).
+        run: |
+          jq --arg n "${{ github.run_number }}" '.ios.buildNumber = $n' mygo.json > "$RUNNER_TEMP/mygo.json"
+          mv "$RUNNER_TEMP/mygo.json" mygo.json
+          jq -r '.version + " (" + .ios.buildNumber + ")"' mygo.json
       - name: Build
         run: go tool mygo build -platform ios
       - name: Upload to App Store Connect

@@ -36,7 +36,8 @@
       "NSLocalNetworkUsageDescription": "Paddock connects to your Hub on the local network.",
       "NSBonjourServices": [
         "_paddock._tcp"
-      ]
+      ],
+      "ITSAppUsesNonExemptEncryption": false
     },
     "team": "74WR45TF7C",
     "launchScreen": {
