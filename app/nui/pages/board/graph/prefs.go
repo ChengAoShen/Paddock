@@ -203,7 +203,7 @@ func ApprovalsOf(w *client.Workspace) map[string]int {
 }
 
 // statusNames are the status regions' titles.
-var statusNames = [][2]string{{"waiting", "Waiting for approval"}, {"error", "Error"}, {"running", "Running"}, {"idle", "Idle"}, {"done", "Done"}}
+var statusNames = [][2]string{{"waiting", "Waiting for approval"}, {"error", "Error"}, {"running", "Running"}, {"idle", "Idle"}, {"stopped", "Stopped"}, {"done", "Done"}}
 
 // InputFrom makes the layout's input from a workspace and the preferences.
 // keep is what the filters keep (nil: no filter).

@@ -226,7 +226,7 @@ func finished(s client.Status) bool {
 	return s == client.StatusDone || s == client.StatusStopped || s == client.StatusIdle
 }
 
-// Rank is the attention rank: waiting for approval > error > running > idle > done.
+// Rank is the attention rank: waiting for approval > error > running > idle > stopped > done.
 func Rank(a *client.Agent, approvals map[string]int) int {
 	switch {
 	case a.Status == client.StatusWaiting || approvals[a.ID] > 0:
@@ -237,12 +237,16 @@ func Rank(a *client.Agent, approvals map[string]int) int {
 		return 2
 	case a.Status == client.StatusIdle || a.Status == client.StatusQueued:
 		return 3
+	case a.Status == client.StatusStopped:
+		// Waiting to be resumed, not finished work: a region of its own
+		// (it read "Done" after agentd restarted, when every session is).
+		return 4
 	}
-	return 4
+	return 5
 }
 
 // rankNames are the status regions, in rank order.
-var rankNames = []string{"waiting", "error", "running", "idle", "done"}
+var rankNames = []string{"waiting", "error", "running", "idle", "stopped", "done"}
 
 type keyed struct {
 	key     string
@@ -444,7 +448,7 @@ type block struct {
 
 // statusOf: idle and queued share a rank; a group reads queued only when one is.
 func statusOf(list []*client.Agent, approvals map[string]int) string {
-	r := 4
+	r := 5
 	for _, a := range list {
 		r = min(r, Rank(a, approvals))
 	}
@@ -456,7 +460,7 @@ func statusOf(list []*client.Agent, approvals map[string]int) string {
 		}
 		return "idle"
 	}
-	return []string{"waiting", "error", "running", "", "done"}[r]
+	return []string{"waiting", "error", "running", "", "stopped", "done"}[r]
 }
 
 func bbox(b *block) {
