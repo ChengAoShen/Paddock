@@ -696,13 +696,17 @@ func (l *Live) Restore(ctx context.Context, id string, n int) error {
 
 // CreateTask starts the team's agents. agentd has no teams yet, so each
 // member is a session of its own in the same project; the lead gets the
-// prompt and the others an introduction naming their role.
+// prompt and the others an introduction naming their role. A single agent
+// needs none: it starts idle, for the person to talk to.
 func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 	if len(t.Members) == 0 {
 		return nil, errors.New("a task needs at least one agent")
 	}
 	if t.ProjectPath == "" {
 		return nil, errors.New("choose a project")
+	}
+	if strings.TrimSpace(t.Prompt) == "" && len(t.Members) != 1 {
+		return nil, errors.New("describe the task")
 	}
 	if task, err := l.createTeam(ctx, t); err == nil || !strings.Contains(err.Error(), "404") {
 		return task, err
@@ -715,6 +719,9 @@ func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 			Direct: m.Direct && !strings.Contains(m.Model, "/"), Node: l.nodeName(m.Device),
 			Gateway:     m.Model != "" && !strings.HasPrefix(m.Model, "default"),
 			AutoApprove: t.Permission == "full-auto", Title: t.Title}
+		if strings.TrimSpace(t.Prompt) == "" {
+			req.Title = "" // the first message names it
+		}
 		if req.Mode == "" && t.Permission == "auto-edit" {
 			req.Mode = "acceptEdits"
 		}
@@ -728,7 +735,9 @@ func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 				p.Images = append(p.Images, AgentdImage{Data: im.Data, MimeType: im.Mime})
 			}
 		}
-		req.Prompt = p
+		if strings.TrimSpace(text) != "" {
+			req.Prompt = p
+		}
 		meta, err := l.agentd.Create(ctx, req)
 		if err != nil {
 			return nil, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -551,11 +552,14 @@ func (m *Mock) recomputeTasksLocked() {
 }
 
 func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
-	if strings.TrimSpace(nt.Title) == "" && strings.TrimSpace(nt.Prompt) == "" {
-		return nil, fmt.Errorf("describe the task")
-	}
 	if len(nt.Members) == 0 {
 		return nil, fmt.Errorf("a task needs at least one agent")
+	}
+	// A single agent may start with no prompt: idle, for the person to talk
+	// to, called after the project until its first message names it.
+	quiet := strings.TrimSpace(nt.Prompt) == "" && len(nt.Members) == 1
+	if strings.TrimSpace(nt.Prompt) == "" && !quiet {
+		return nil, fmt.Errorf("describe the task")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -566,10 +570,14 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 		title = firstLine(nt.Prompt, 60)
 	}
 	proj := "web"
+	projName := ""
 	for _, p := range m.st.ws.Projects {
 		if p.Path == nt.ProjectPath || p.ID == nt.ProjectPath {
-			proj = p.ID
+			proj, projName = p.ID, p.Name
 		}
+	}
+	if title == "" {
+		title = nonEmpty(projName, filepath.Base(nt.ProjectPath))
 	}
 	t := Task{ID: id, ProjectID: proj, Title: title, Status: StatusStarting, Branch: "paddock/" + slug(title), Template: nt.Template, Created: now, Updated: now}
 	names := map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI", "opencode": "OpenCode", "kimi": "Kimi CLI", "qwen": "Qwen Code", "gemini": "Gemini CLI"}
@@ -595,6 +603,9 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 			Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model, ModelIcon: IconFor(mem.Model), Device: nonEmpty(mem.Device, "Studio Mac"),
 			Status: StatusStarting, Activity: zh("Starting in a new worktree"), Branch: t.Branch, Started: now, Updated: now,
 			Timeline: []Span{{Start: now, Kind: "think", Label: "Start"}}}
+		if quiet {
+			a.Status, a.Activity = StatusIdle, ""
+		}
 		m.st.ws.Agents = append(m.st.ws.Agents, a)
 		d := &SessionDetail{Agent: a, Task: t, Models: []ModelOption{{Value: a.Model, Name: a.Model}}}
 		text := nt.Prompt
@@ -608,12 +619,21 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 			}
 		}
 		d.Items = []Item{it}
-		d.Busy = true
+		d.Busy = !quiet
+		if quiet {
+			d.Items = nil
+		}
 		m.st.sessions[aid] = d
 	}
 	t.Lead = leadID
+	if quiet {
+		t.Status = StatusIdle
+	}
 	m.st.ws.Tasks = append([]Task{t}, m.st.ws.Tasks...)
 	m.notify(Change{Kind: "workspace"})
+	if quiet {
+		return &t, nil
+	}
 	go func() {
 		select {
 		case <-time.After(m.delay):

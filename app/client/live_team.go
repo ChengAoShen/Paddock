@@ -290,7 +290,7 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 		}
 	}
 	if req.Title == "" {
-		req.Title = firstLine(t.Prompt, 60)
+		req.Title = firstLine(t.Prompt, 60) // none: the Hub calls it after the project
 	}
 	ts, err := l.agentd.CreateTeam(ctx, req)
 	if err != nil {
