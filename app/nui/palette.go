@@ -55,6 +55,7 @@ func (a *App) paletteItems() []paletteItem {
 	// Actions.
 	acts := T("Actions")
 	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
+	add(paletteItem{group: acts, icon: "bell", label: T("Next session needing attention"), hint: "⌘J", run: a.NextAttention})
 	add(paletteItem{group: acts, icon: "import", label: T("Import conversations from other agents"), to: "/sessions?import=1"})
 	sidebar := T("Hide sidebar")
 	if a.nav.collapsed {

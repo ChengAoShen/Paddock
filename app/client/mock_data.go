@@ -180,6 +180,7 @@ func seed(now time.Time) *mockState {
 		msg("m6", "t-passkey", "a-lead", "a-review", "Security review: please check replay protection and challenge expiry once Backend lands.", 25*m),
 		msg("m7", "t-passkey", "a-frontend", "team", "Sign-in screenshot attached to Deliverables, light and dark.", 11*m),
 		msg("m8", "t-pricing", "a-pv-claude", "team", "Variant B is the cleanest; C failed on quota. I'll merge B's table with A's FAQ.", 3*m),
+		msg("m9", "t-passkey", "a-lead", "you", "Backend and Frontend are both waiting on your approval. Should passkeys be required for admins, or optional?", 4*m),
 	}
 
 	w.Accounts = []Account{

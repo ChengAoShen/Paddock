@@ -125,6 +125,9 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	if p.Phone {
 		nui.PhoneTitle(c, p, nui.T("Conversations"))
+		if !f.any() {
+			inbox(c, p)
+		}
 		nui.SearchField(c, &f.q, placeholder)
 		// One row: which conversations, and the button that unfolds the
 		// dropdowns, which says how many of them narrow the list.
@@ -169,6 +172,9 @@ func view(c *ui.Context, p *nui.Page) {
 					openImport(p)
 				}
 			}).Margin(4, 0, 6, 0).Tooltip(nui.T("Every conversation of every project and agent. Each is a record of its own: open one to see it alone, or split, move and export it."))
+			if !f.any() {
+				inbox(c, p)
+			}
 			ui.Row(c).Gap(10).Children(func() {
 				nui.SearchField(c, &f.q, placeholder).Grow(1).MaxWidth(560)
 				archSeg(c, f)

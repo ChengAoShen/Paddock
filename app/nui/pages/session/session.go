@@ -136,6 +136,7 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	det := d.Value
 	st := stateOf(id)
+	p.App.SessionShown(id)
 	p.SetTitle(nui.RoleName(det.Agent))
 	if p.SystemBar {
 		// The page's header names the agent, under the system's bar.

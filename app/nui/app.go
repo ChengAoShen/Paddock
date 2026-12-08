@@ -51,6 +51,7 @@ type App struct {
 	toast   toastState
 	lists   listsState
 	prefs   prefStore
+	inbox   inboxState
 
 	themeKey string // the appearance and accent the tokens were made for
 }
@@ -167,6 +168,7 @@ func (a *App) reloadWorkspace() {
 			}
 			if err == nil {
 				a.ws, a.wsErr = w, nil
+				a.reportInbox()
 			} else if a.ws == nil {
 				a.wsErr = err
 			}

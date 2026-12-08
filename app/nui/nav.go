@@ -47,7 +47,14 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 						Badge(c, approvals, 18).Tooltip(T("Awaiting approval · {0}", approvals))
 					}
 				}, approvals)
-				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() { Count(c, sessions) }, 0)
+				inbox := a.InboxCount()
+				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() {
+					if inbox > 0 {
+						Badge(c, inbox, 18).Tooltip(T("Needs your attention · {0}", inbox))
+						return
+					}
+					Count(c, sessions)
+				}, inbox)
 				a.navItem(c, k, rail, head, "/quotas", "chart", T("Subscriptions"), nil, 0)
 				a.navItem(c, k, rail, head, "/routing", "routes", T("Routing & groups"), nil, 0)
 				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
