@@ -120,3 +120,92 @@ func (s *Session) startOptions(ctx context.Context, c *acp.Client, sid string, l
 		s.publish(EventNotice, map[string]string{"message": s.agent.Name + " has no way to take these settings, left out: " + strings.Join(missed, ", ")})
 	}
 }
+
+// ModelRefusal is a notice's "model": the agent could not be put on the
+// model the session asked for, and runs another.
+type ModelRefusal struct {
+	Agent string `json:"agent"` // the agent's name
+	Asked string `json:"asked"` // the model asked for
+	// Actual is the model it runs, by its name; "" when the agent names
+	// none (its own default).
+	Actual string `json:"actual,omitempty"`
+}
+
+// startModel puts the session's agent on model once its session is open:
+// the row the agent offers by that name, or for one of the pool's models
+// (provider/model) the row that runs it (acp.Client.ModelRowFor: Codex's
+// gpt-6-luna for codex/gpt-6-luna). A model no row runs that went with the
+// launch (a built-in driver's session/new, the adapters' pool models) is
+// left as it is. Anything else the agent cannot run: one notice says what
+// it runs instead, and the session shows that model, not the one asked
+// for.
+func (s *Session) startModel(ctx context.Context, c *acp.Client, sid, model string, l agentcfg.Launch) {
+	if model == "" || l.OwnModel {
+		return
+	}
+	_, cur := c.Models(sid)
+	// The agent's own row first, even where it lists the pool model too
+	// (the Codex adapter lists the one it was launched on): it keeps the
+	// agent's own settings for the model, its efforts.
+	if row, ok := c.ModelRowFor(sid, model); ok {
+		if row == cur {
+			return
+		}
+		model = row
+	} else if _, offered := c.OfferedModel(sid, model); !offered && (l.LaunchModel || cur == model) {
+		return
+	}
+	err := c.SetModel(ctx, sid, model)
+	if err == nil {
+		return
+	}
+	s.m.log.Info("model not set", "session", s.Meta().ID, "model", model, "err", err)
+	avail, cur := c.Models(sid)
+	actual := cur
+	for _, m := range avail {
+		if m.Value == cur && m.Name != "" {
+			actual = m.Name
+		}
+	}
+	running := actual
+	if running == "" {
+		running = "its own default model"
+	}
+	asked := modelName(model)
+	s.publish(EventNotice, map[string]any{
+		"message": fmt.Sprintf("%s could not be set to %s; it is running on %s", s.agent.Name, asked, running),
+		"model":   ModelRefusal{Agent: s.agent.Name, Asked: asked, Actual: actual},
+	})
+	s.mu.Lock()
+	s.meta.Model = cur
+	s.mu.Unlock()
+}
+
+// modelName is a model as an agent would name it: a pool model
+// (provider/model) without its provider; a group keeps its group/.
+func modelName(model string) string {
+	if p, m, ok := strings.Cut(model, "/"); ok && p != "group" && m != "" {
+		return m
+	}
+	return model
+}
+
+// modelRow is the value of the session's model option to set for model
+// in place: the row offered by that name, or the row that runs a pool
+// model. A pool model no row runs is refused rather than handed to the
+// agent, which would take a row of its own for it (the Claude adapter
+// runs its opus row for claude/claude-opus-5-5) or refuse it: only a
+// built-in driver switches to any model. A new session started on it
+// runs it (the composer hands the conversation over).
+func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
+	if v, ok := c.OfferedModel(sid, model); ok {
+		return v, nil
+	}
+	if v, ok := c.ModelRowFor(sid, model); ok {
+		return v, nil
+	}
+	if strings.Contains(model, "/") && s.Meta().Driver != "native" {
+		return "", badRequest(fmt.Errorf("%s cannot switch to %s in place: start a new session on it", s.agent.Name, model))
+	}
+	return model, nil
+}

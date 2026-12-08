@@ -117,7 +117,14 @@ func (s *Session) setConfig(ctx context.Context, id string, value any) (Meta, er
 		if !ok || v == "" {
 			return Meta{}, fmt.Errorf("%s: the value must be one of its choices", opt.Name)
 		}
-		if err := c.SetConfigOption(ctx, sid, id, v); err != nil {
+		set := v
+		if opt.Category == "model" {
+			var err error
+			if set, err = s.modelRow(c, sid, v); err != nil {
+				return Meta{}, err
+			}
+		}
+		if err := c.SetConfigOption(ctx, sid, id, set); err != nil {
 			return Meta{}, err
 		}
 		if opt.Category == "model" {

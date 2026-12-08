@@ -671,6 +671,37 @@ func TestLaunchMeta(t *testing.T) {
 	}
 }
 
+// A pool model whose model Codex lists goes as that model (codex/fake-mini
+// is fake-mini, with its efforts), at launch and in place; one it lists
+// not as itself.
+func TestPoolModelListed(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	var res acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{}, Meta: json.RawMessage(`{"paddock":{"model":"codex/fake-mini"}}`)}, &res)
+	o := optionsByID(res.ConfigOptions)
+	if o["model"].Current() != "fake-mini" || len(o["model"].Options) != 2 || len(o["reasoning_effort"].Options) != 1 {
+		t.Fatalf("config options = %+v", res.ConfigOptions)
+	}
+	if _, err := c.prompt(res.SessionID, "sent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.Contains(got, "thread model=fake-mini ") || !strings.Contains(got, "turn model=fake-mini") {
+		t.Errorf("sent %q", got)
+	}
+	var cfg struct {
+		ConfigOptions []acp.ConfigOption `json:"configOptions"`
+	}
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: res.SessionID, ConfigID: "model", Value: "codex/fake"}, &cfg)
+	if got := optionsByID(cfg.ConfigOptions)["model"].Current(); got != "fake" {
+		t.Errorf("in place: %q", got)
+	}
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: res.SessionID, ConfigID: "model", Value: "claude/claude-opus-5-5"}, &cfg)
+	if got := optionsByID(cfg.ConfigOptions)["model"].Current(); got != "claude/claude-opus-5-5" {
+		t.Errorf("unlisted: %q", got)
+	}
+}
+
 // An app-server without model/list gives a session without options.
 func TestNoModelList(t *testing.T) {
 	setup(t)

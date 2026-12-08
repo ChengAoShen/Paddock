@@ -222,6 +222,28 @@ func TestApply(t *testing.T) {
 	}
 }
 
+// The adapters take a pool model at launch (the SDK's model option,
+// Codex's config with its effort); their own models are chosen once the
+// session is open, as before.
+func TestApplyPoolModel(t *testing.T) {
+	l := Apply("claude", "", "claude/claude-opus-5-5", "", "high", Settings{MaxTurns: 3})
+	if got := marshal(l.Meta); got != `{"claudeCode":{"options":{"maxTurns":3,"model":"claude/claude-opus-5-5"}}}` || !l.LaunchModel || l.OwnModel {
+		t.Errorf("claude: _meta %s launch %v own %v", got, l.LaunchModel, l.OwnModel)
+	}
+	l = Apply("codex", "", "group/coding", "", "xhigh", Settings{})
+	if got := marshal(l.JSONEnv); got != `{"CODEX_CONFIG":{"model":"group/coding","model_reasoning_effort":"xhigh"}}` || !l.LaunchModel || !l.OwnEffort {
+		t.Errorf("codex: env %s launch %v effort %v", got, l.LaunchModel, l.OwnEffort)
+	}
+	for _, own := range []struct{ program, model string }{{"claude", "opus"}, {"codex", "gpt-6-luna"}, {"claude", ""}} {
+		if l := Apply(own.program, "", own.model, "", "", Settings{}); l.LaunchModel || l.Meta != nil || l.JSONEnv != nil {
+			t.Errorf("%s %q went at launch: %+v", own.program, own.model, l)
+		}
+	}
+	if !TakesPoolModels("claude") || !TakesPoolModels("codex") || TakesPoolModels("opencode") {
+		t.Error("TakesPoolModels")
+	}
+}
+
 // marshal is v as JSON, "" for an empty map.
 func marshal[M ~map[string]V, V any](v M) string {
 	if len(v) == 0 {

@@ -105,6 +105,21 @@ func (s *session) info(id string) (modelInfo, bool) {
 	return modelInfo{}, false
 }
 
+// listed is model as Codex lists it: one of Paddock's pool models
+// (codex/gpt-6-luna) whose model Codex lists is that model's slug, which
+// the gateway serves from the pool all the same and which keeps Codex's
+// own settings for the model (its efforts). Any other model is itself.
+func (s *session) listed(model string) string {
+	provider, slug, ok := strings.Cut(model, "/")
+	if !ok || provider == "group" {
+		return model
+	}
+	if _, ok := s.info(slug); ok {
+		return slug
+	}
+	return model
+}
+
 // configOptions are the model and, for a model with efforts, the
 // reasoning effort; none when the app-server listed no models.
 func (s *session) configOptions() []acp.ConfigOption {
@@ -162,6 +177,7 @@ func (s *session) setConfig(id, value string) error {
 	defer s.mu.Unlock()
 	switch id {
 	case modelOption:
+		value = s.listed(value)
 		s.model, s.modelSet = value, true
 		// An effort the new model does not have gives way to its default.
 		if m, ok := s.info(value); ok && s.effort != "" {

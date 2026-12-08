@@ -93,6 +93,10 @@ type agent struct {
 // plan).
 const OptionsEnv = "PADDOCK_FAKE_ACP_OPTIONS"
 
+// ModelsEnv lists more model values the fake agent offers, after its own
+// fake-small and fake-large (comma-separated: gpt-6-luna, paddock/x/y).
+const ModelsEnv = "PADDOCK_FAKE_ACP_MODELS"
+
 // CommandsEnv lists the slash commands the fake agent advertises after a
 // session opens (comma-separated: compact, review).
 const CommandsEnv = "PADDOCK_FAKE_ACP_COMMANDS"
@@ -116,9 +120,15 @@ func (a *agent) options(sid string) []any {
 		}
 		return def
 	}
+	models := []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}}
+	for _, v := range strings.Split(os.Getenv(ModelsEnv), ",") {
+		if v != "" {
+			models = append(models, map[string]any{"value": v, "name": v})
+		}
+	}
 	out := []any{map[string]any{
 		"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": val("model", "fake-small"),
-		"options": []any{map[string]any{"value": "fake-small", "name": "Fake Small"}, map[string]any{"value": "fake-large", "name": "Fake Large"}},
+		"options": models,
 	}}
 	for _, id := range strings.Split(os.Getenv(OptionsEnv), ",") {
 		switch id {

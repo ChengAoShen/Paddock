@@ -414,21 +414,19 @@ func (c *Client) Models(sessionID string) (avail []ConfigValue, current string) 
 }
 
 // SetModel picks the session's model by value or display name (case
-// insensitive), through the model config option, or the older
+// insensitive), or for one of Paddock's pool models the row that runs it
+// (ModelRowFor), through the model config option, or the older
 // session/set_model where that is all the agent has.
 func (c *Client) SetModel(ctx context.Context, sessionID, model string) error {
 	avail, _ := c.Models(sessionID)
 	if len(avail) == 0 {
 		return fmt.Errorf("agent offers no model choice")
 	}
-	id := ""
-	for _, m := range avail {
-		if m.Value == model || strings.EqualFold(m.Name, model) || strings.EqualFold(m.Value, model) {
-			id = m.Value
-			break
-		}
+	id, ok := c.OfferedModel(sessionID, model)
+	if !ok {
+		id, ok = c.ModelRowFor(sessionID, model)
 	}
-	if id == "" {
+	if !ok {
 		var names []string
 		for _, m := range avail {
 			names = append(names, m.Value)
@@ -436,6 +434,47 @@ func (c *Client) SetModel(ctx context.Context, sessionID, model string) error {
 		return fmt.Errorf("model %q not offered; choose one of: %s", model, strings.Join(names, ", "))
 	}
 	return c.SetModelID(ctx, sessionID, id)
+}
+
+// OfferedModel is the value of the session's model row that model names,
+// by its value or display name (case insensitive).
+func (c *Client) OfferedModel(sessionID, model string) (string, bool) {
+	avail, _ := c.Models(sessionID)
+	for _, m := range avail {
+		if m.Value == model || strings.EqualFold(m.Name, model) || strings.EqualFold(m.Value, model) {
+			return m.Value, true
+		}
+	}
+	return "", false
+}
+
+// ModelRowFor is the agent's own model row that runs ref, one of
+// Paddock's pool models (provider/model): the row whose value is that
+// model's id (Codex lists gpt-6.2-sol, which the gateway serves from the
+// pool), or the one Paddock's wiring named after the ref (its provider
+// is "paddock": paddock/claude/claude-opus-5-5, Droid's
+// custom:paddock/...). One row only: an alias (Claude Code's opus) is not
+// taken for an id, since nothing the agent reports says which model it
+// resolves to, and a ref that two rows answer picks neither.
+func (c *Client) ModelRowFor(sessionID, ref string) (string, bool) {
+	provider, id, ok := strings.Cut(ref, "/")
+	if !ok || provider == "" || id == "" {
+		return "", false
+	}
+	avail, _ := c.Models(sessionID)
+	found := ""
+	for _, m := range avail {
+		v := m.Value
+		match := v == "paddock/"+ref || v == "custom:paddock/"+ref || (provider != "group" && v == id)
+		if !match || v == found {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found = v
+	}
+	return found, found != ""
 }
 
 // SetModelID picks the session's model by its exact id, offered or not:

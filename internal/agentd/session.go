@@ -390,12 +390,7 @@ func (s *Session) start(resume bool) {
 	}
 	sid := s.Meta().ACPSession
 	s.startMode(ctx, client, sid)
-	// A built-in driver took the model and the effort with session/new.
-	if meta.Model != "" && !launch.OwnModel {
-		if err := client.SetModel(ctx, sid, meta.Model); err != nil {
-			s.publish(EventNotice, map[string]string{"message": "model not set: " + err.Error()})
-		}
-	}
+	s.startModel(ctx, client, sid, meta.Model, launch)
 	if meta.Effort != "" && !launch.OwnModel {
 		if err := setEffort(ctx, client, sid, meta.Effort); err != nil && !launch.OwnEffort {
 			s.publish(EventNotice, map[string]string{"message": "effort not set: " + err.Error()})

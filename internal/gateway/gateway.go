@@ -220,6 +220,7 @@ func (g *Gateway) Handler() http.Handler {
 	}
 	for _, p := range []string{"/v1/responses", "/responses"} {
 		mux.HandleFunc("POST "+p, g.serve(providers.Responses))
+		mux.HandleFunc("GET "+p, noWebSocket)
 	}
 	for _, p := range []string{"/v1/chat/completions", "/chat/completions"} {
 		mux.HandleFunc("POST "+p, g.serve(providers.Chat))
@@ -1032,6 +1033,14 @@ func errType(status int) string {
 		return "invalid_request_error"
 	}
 	return "api_error"
+}
+
+// noWebSocket answers Codex's WebSocket for the Responses API: the
+// gateway serves it over HTTPS alone. 426 Upgrade Required is the status
+// Codex takes for "use HTTPS" (a 405 it reported in the conversation as a
+// fallback warning).
+func noWebSocket(w http.ResponseWriter, r *http.Request) {
+	writeError(w, providers.Responses, http.StatusUpgradeRequired, "invalid_request_error", "this gateway serves the Responses API over HTTPS only")
 }
 
 // writeError replies with an error in the agent's format.

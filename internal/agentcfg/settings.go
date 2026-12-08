@@ -109,6 +109,11 @@ type Launch struct {
 	// agent without an effort option is no failure.
 	OwnModel  bool
 	OwnEffort bool
+	// LaunchModel: the model went with the launch (the Claude adapter's
+	// SDK option, Codex's config): one of the quota pool's, which the
+	// agent's own model rows do not list. It is not chosen again among
+	// them once the session is open.
+	LaunchModel bool
 	// Skipped names the settings this program has no way to take.
 	Skipped []string
 }
@@ -308,6 +313,14 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		if s.BudgetUSD > 0 {
 			opts["maxBudgetUsd"] = s.BudgetUSD
 		}
+		// A pool model goes as the SDK's model option (claude --model):
+		// the adapter's own rows list Claude's models alone and would
+		// match claude/claude-opus-5-5 to its opus row, which is not the
+		// pool's. Its environment's ANTHROPIC_MODEL it would match too.
+		if PoolModel(model) {
+			opts["model"] = model
+			l.LaunchModel = true
+		}
 		if len(opts) > 0 {
 			l.Meta = map[string]any{"claudeCode": map[string]any{"options": opts}}
 		}
@@ -366,6 +379,17 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		}
 		if len(sw) > 0 {
 			cfg["sandbox_workspace_write"] = sw
+		}
+		// A pool model goes as the config's model (and its effort with
+		// it): the adapter's model option takes only the models Codex
+		// lists. What Codex runs is what thread/start is given.
+		if PoolModel(model) {
+			cfg["model"] = model
+			if effort != "" {
+				cfg["model_reasoning_effort"] = effort
+				l.OwnEffort = true
+			}
+			l.LaunchModel = true
 		}
 		if len(cfg) > 0 {
 			l.JSONEnv = map[string]map[string]any{"CODEX_CONFIG": cfg}
@@ -542,6 +566,18 @@ func cleanList(list []string) []string {
 	}
 	return out
 }
+
+// PoolModel reports whether model is one of the quota pool's
+// (provider/model, group/NAME) for Claude Code or Codex, whose own models
+// have no slash in their names.
+func PoolModel(model string) bool { return strings.Contains(model, "/") }
+
+// TakesPoolModels reports whether program can be started on any of the
+// quota pool's models, through either driver: Claude Code and Codex take
+// one at launch (the built-in drivers with session/new, the adapters as
+// above). Any other agent reaches the pool through its own config, wired
+// to one model of it (Use), and names its models itself.
+func TakesPoolModels(program string) bool { return program == "claude" || program == "codex" }
 
 // own reports whether model is one the program can be asked for by name
 // (not one of Paddock's model groups).

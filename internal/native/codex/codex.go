@@ -282,6 +282,8 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 	s.mu.Unlock()
 	m := modes[defaultMode]
 	params := map[string]any{"cwd": cwd, "approvalPolicy": m.approval, "sandbox": m.sandbox}
+	s.models = listModels(ctx, proc)
+	l.Model = s.listed(l.Model)
 	if l.Model != "" {
 		params["model"] = l.Model
 	}
@@ -310,7 +312,6 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: method + ": no thread id"}
 	}
 	s.id = res.Thread.ID
-	s.models = listModels(ctx, proc)
 	s.skills = listSkills(ctx, proc, cwd)
 	var goal struct {
 		Goal *acp.Goal `json:"goal"`

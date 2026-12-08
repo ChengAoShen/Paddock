@@ -350,6 +350,27 @@ func TestUnknownModel(t *testing.T) {
 	}
 }
 
+// Codex's WebSocket for the Responses API gets 426 Upgrade Required, which
+// it takes quietly for HTTPS (a 405 it told in the conversation).
+func TestResponsesWebSocketRefused(t *testing.T) {
+	gw := newGW(t, &config.Config{})
+	for _, path := range []string{"/v1/responses", "/s/abc/v1/responses", "/responses"} {
+		req, _ := http.NewRequest("GET", gw.URL+path, nil)
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		req.Header.Set("Sec-WebSocket-Version", "13")
+		req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUpgradeRequired {
+			t.Errorf("%s: status %d", path, resp.StatusCode)
+		}
+	}
+}
+
 func TestClaudePassthrough(t *testing.T) {
 	var auth atomic.Value
 	var seen atomic.Value
