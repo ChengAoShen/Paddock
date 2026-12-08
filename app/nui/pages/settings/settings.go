@@ -82,16 +82,16 @@ func appearance(c *ui.Context, p *nui.Page) {
 	s := p.App.Settings()
 	nui.GroupHead(c, nui.T("Appearance"))
 	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Theme"), nui.T("The app follows the system unless you choose."), func() {
+		nui.SettingRow(c, nui.T("Theme"), "", func() {
 			theme := s.Theme
 			if nui.Seg(c, &theme, nui.Opts("system", nui.T("System"), "light", nui.T("Light"), "dark", nui.T("Dark"))).Changed() {
 				p.App.SaveSettings(func(s *nui.Settings) { s.Theme = theme })
 			}
 		})
-		nui.SettingRow(c, nui.T("Accent color"), nui.T("Buttons, selection and the lead's ring."), func() {
+		nui.SettingRow(c, nui.T("Accent color"), "", func() {
 			accentSwatches(c, p, s.Accent)
 		})
-		nui.SettingRow(c, nui.T("Language"), nui.T("Follows the system unless you choose."), func() {
+		nui.SettingRow(c, nui.T("Language"), "", func() {
 			lang := s.Language
 			if lang == "" {
 				lang = "system"
@@ -210,7 +210,7 @@ func remoteSection(c *ui.Context, p *nui.Page, st *state) {
 	nui.GroupHead(c, nui.T("Phones & remote"))
 	nui.CardList(c, func() {
 		nui.SettingRow(c, nui.T("Relay for phones away from home"),
-			nui.T("End-to-end encrypted: the relay only forwards what it cannot read. Off: phones connect over the local network or Tailscale only, and get no push notifications."), func() {
+			nui.T("End-to-end encrypted, nothing leaks."), func() {
 				on := d.Value
 				if nui.Toggle(c, &on).Disabled(!d.Ready || st.busy == "relay").Changed() {
 					run(p, st, "relay", func() error {
