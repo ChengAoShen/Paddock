@@ -676,7 +676,11 @@ func (e *Engine) finish(r *Run, status, reason string) {
 			}
 		}
 	}
-	if status == RunStopped {
+	// A run that ends stops its agents when it was stopped, or when nobody
+	// started it (a schedule, a trigger: each run would leave its agents
+	// running) or it is a watch (its helpers are done with it). A run the
+	// person started keeps its last agent for them to talk to.
+	if status == RunStopped || r.Schedule != "" || r.Trigger != "" || r.Kind == KindWatch {
 		for _, s := range r.sessions() {
 			e.rt.Stop(context.Background(), s)
 		}

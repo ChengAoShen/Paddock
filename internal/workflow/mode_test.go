@@ -264,6 +264,34 @@ func TestWatchDeployChecksInTheProject(t *testing.T) {
 	}
 }
 
+// A run that nobody started (a trigger's, a schedule's) stops its agents
+// when it ends; one the person started keeps its agent to talk to.
+func TestUnattendedRunStopsItsAgents(t *testing.T) {
+	rt := newFakeRT()
+	e := openTest(t, rt, nil)
+	defer e.Close()
+	tr, err := e.SaveTrigger(Trigger{Kind: TriggerWebhook, Dir: t.TempDir(), Goal: "g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.FireTrigger(tr.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
+	if !rt.isStopped(r.Steps[0].Session) {
+		t.Fatal("the trigger's agent was left running")
+	}
+	r, err = e.Start(StartRequest{Workflow: KindSingle, Dir: t.TempDir(), Goal: "g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
+	if rt.isStopped(r.Steps[0].Session) {
+		t.Fatal("the person's agent was stopped")
+	}
+}
+
 func routes(e *Engine) http.Handler {
 	mux := http.NewServeMux()
 	e.Routes(mux)
