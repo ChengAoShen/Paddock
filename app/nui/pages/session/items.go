@@ -344,7 +344,7 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				m.Separator()
 				m.EditItems()
 			}
-			col.PopoverMenu(menu)
+			col.PopoverMenu(menu, nui.ContextLook(c))
 			if p.Phone && col.LongPressed() {
 				if msg {
 					st.menuOpen, st.menuItem = true, it.ID

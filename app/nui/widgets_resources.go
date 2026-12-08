@@ -191,12 +191,8 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 	}
 	chosen, changed := *value, false
 	ui.PopoverBase(c, trig, &st.open, func(panel ui.Element) {
-		bg := ui.RGBA(255, 255, 255, .98)
-		if k.Dark {
-			bg = ui.RGBA(40, 40, 44, .98)
-		}
-		panel.Margin(4, 0, 0, 0).Padding(4).Gap(4).Radius(RTile).Background(bg).Border(1, k.GlassBorder).
-			Shadow(0, 8, 30, 0, ui.RGBA(0, 0, 0, .14)).Width(max(width, 260))
+		panel.Margin(4, 0, 0, 0).Padding(4).Gap(4).Width(max(width, 260))
+		MenuGlass(c, panel)
 		TextBox(c, &st.q, T("Search models")).AutoFocus()
 		q := strings.ToLower(strings.TrimSpace(st.q))
 		row := func(key string, build func()) bool {

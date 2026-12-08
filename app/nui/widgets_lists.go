@@ -209,7 +209,7 @@ func (a *App) NodeMenuButton(c *ui.Context, n TreeNode, size float32) ui.Element
 		b.Background(k.Hover).TextColor(k.Text)
 	}
 	b.Children(func() { Icon(c, "more", size*0.7) })
-	b.PopoverMenuButton(a.NodeMenu(n))
+	b.PopoverMenuButton(a.NodeMenu(n), MenuLook(c))
 	return b
 }
 
@@ -898,7 +898,7 @@ func (a *App) TreeBadges(c *ui.Context, w *client.Workspace, task client.Task) {
 		if it.Chosen() {
 			do(func(ctx context.Context, wf client.Workflows) error { return wf.Disable(ctx, id, !disabled) })
 		}
-	})
+	}, MenuLook(c))
 }
 
 // ── Fields and text ─────────────────────────────────────────

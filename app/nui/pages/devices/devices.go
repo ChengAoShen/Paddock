@@ -294,7 +294,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			if d.Kind == "ssh" && d.Address != "" && canMakeHub(p) && m.Item(nui.T("Make this the Hub…")).Chosen() {
 				openMakeHub(st, d.Address)
 			}
-		})
+		}, nui.ContextLook(c))
 	}
 	card.Children(func() {
 		ui.Row(c).Gap(10).Children(func() {

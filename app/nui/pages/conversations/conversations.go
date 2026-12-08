@@ -503,7 +503,7 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 	if r.Archived {
 		row.Opacity(.72)
 	}
-	row.PopoverMenu(p.App.NodeMenu(node))
+	row.PopoverMenu(p.App.NodeMenu(node), nui.ContextLook(c))
 	row.Children(func() {
 		m := ui.Box(c).Shrink(0).Children(func() { nui.Mark(c, r.Icon, r.ProgramName, 28) })
 		p.App.HoverCard(c, m, node)
@@ -558,7 +558,7 @@ func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversa
 	if r.Archived {
 		row.Opacity(.72)
 	}
-	row.PopoverMenu(p.App.NodeMenu(node))
+	row.PopoverMenu(p.App.NodeMenu(node), nui.ContextLook(c))
 	row.Children(func() {
 		nui.Mark(c, r.Icon, r.ProgramName, 30)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {

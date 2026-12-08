@@ -378,12 +378,52 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	svc := c.Services()
 	b := nui.IconBtn(c, "more", nui.T("More"), 18)
 	b.PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item(nui.T("Find in conversation")).Chosen() {
+		full := nui.Can(w, "full")
+		item := func(label, icon, sub string) *ui.MenuItem {
+			return nui.MenuLine(m.Item(label), icon, label, sub)
+		}
+		sub := func(label, icon string, build func(m *ui.Menu)) {
+			nui.MenuLine(m.Submenu(label, build), icon, label, "")
+		}
+
+		nui.MenuGroup(m, "conversation", nui.T("Conversation"), true)
+		if item(nui.T("Find in conversation"), "search", "").Chosen() {
 			st.phoneTab = "chat"
 			openFind(st)
 		}
-		m.Separator()
-		if m.Item(nui.T("Fork")).Subtitle(nui.T("A new session from here, in its own worktree")).Chosen() {
+		if item(nui.T("Rename…"), "rename", "").Chosen() {
+			st.head.renaming, st.head.name = true, a.Name
+		}
+		sub(nui.T("Export…"), "export", func(m *ui.Menu) {
+			if m.Item(nui.T("Copy as Markdown")).Chosen() {
+				exportMarkdown(p, a.ID, a.Name, svc, nil)
+			}
+			if fs, ok := p.App.Backend().(nui.FileSaver); ok {
+				if m.Item(nui.T("Save as a Markdown file…")).Chosen() {
+					exportMarkdown(p, a.ID, a.Name, svc, fs)
+				}
+			}
+		})
+		if full {
+			ok, why := canCompact(d)
+			if item(nui.T("Compact now"), "collapse", nui.T("Summarize to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
+				compactNow(p, d)
+			}
+		}
+		if item(nui.T("Undo last turn"), "arrow.uturn.backward", "").Chosen() {
+			ask(st, nui.T("Undo the last turn? Files go back to before it; the undone branch is kept."), nui.T("Undo last turn"), func() {
+				p.App.Do(func(ctx context.Context, s client.Source) error {
+					t, err := teamOps(s)
+					if err != nil {
+						return err
+					}
+					return t.Rewind(ctx, a.ID)
+				}, func() { p.App.Reload("session:" + a.ID) })
+			})
+		}
+
+		nui.MenuGroup(m, "branch", nui.T("Branch out"), false)
+		if item(nui.T("Fork"), "fork", nui.T("New session in its own worktree")).Chosen() {
 			goTo(p, func(ctx context.Context, s client.Source) (string, error) {
 				t, err := teamOps(s)
 				if err != nil {
@@ -392,7 +432,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				return t.Fork(ctx, a.ID, client.ForkInput{})
 			})
 		}
-		m.Submenu(nui.T("Fork with another agent…"), func(m *ui.Menu) {
+		sub(nui.T("Fork with another agent…"), "arrow.triangle.branch", func(m *ui.Menu) {
 			for _, pr := range progs {
 				pr := pr
 				if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
@@ -406,7 +446,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 			}
 		})
-		m.Submenu(nui.T("Hand off to…"), func(m *ui.Menu) {
+		sub(nui.T("Hand off to…"), "arrow.right", func(m *ui.Menu) {
 			for _, pr := range progs {
 				pr := pr
 				if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
@@ -421,23 +461,25 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		})
 		if !p.Phone {
-			if m.Item(nui.T("Split into lines…")).Subtitle(nui.T("Give each line of work to the agent that suits it (⌘⇧S)")).Chosen() {
+			it := item(nui.T("Split into lines…"), "split", "").Tooltip(nui.T("Give each line of work to the agent that suits it"))
+			if full {
+				it.Shortcut(ui.Cmd|ui.Shift, ui.KeyS)
+			}
+			if it.Chosen() {
 				openSplit(st, selectionOf(st, d), "")
 			}
 		}
-		if m.Item(nui.T("Undo last turn")).Chosen() {
-			ask(st, nui.T("Undo the last turn? Files go back to before it; the undone branch is kept."), nui.T("Undo last turn"), func() {
-				p.App.Do(func(ctx context.Context, s client.Source) error {
-					t, err := teamOps(s)
-					if err != nil {
-						return err
-					}
-					return t.Rewind(ctx, a.ID)
-				}, func() { p.App.Reload("session:" + a.ID) })
-			})
+		if item(nui.T("Add an agent…"), "new", nui.T("It works in its own worktree")).Chosen() {
+			addagent.Open(w, a.ID)
 		}
-		if lead := d.Task.Lead; lead != "" && lead != a.ID {
-			if m.Item(nui.T("Merge into lead")).Subtitle(nui.T("The lead compares branches and merges")).Chosen() {
+
+		lead := d.Task.Lead
+		merge := lead != "" && lead != a.ID
+		if merge || full && (canReview(d) || canGoal(d)) {
+			nui.MenuGroup(m, "team", nui.T("Team"), false)
+		}
+		if merge {
+			if item(nui.T("Merge into lead"), "rejoin", nui.T("The lead compares and merges")).Chosen() {
 				goTo(p, func(ctx context.Context, s client.Source) (string, error) {
 					t, err := teamOps(s)
 					if err != nil {
@@ -448,37 +490,17 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				})
 			}
 		}
-		if nui.Can(w, "full") {
-			ok, why := canCompact(d)
-			if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize the conversation so far to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
-				compactNow(p, d)
-			}
+		if full {
 			codexMenu(m, p, st, d) // background.go: review, goal
 		}
-		m.Separator()
-		if m.Item(nui.T("Rename…")).Chosen() {
-			st.head.renaming, st.head.name = true, a.Name
-		}
-		if m.Item(nui.T("Add an agent…")).Subtitle(nui.T("Another agent works on it in its own worktree")).Chosen() {
-			addagent.Open(w, a.ID)
-		}
-		m.Submenu(nui.T("Export…"), func(m *ui.Menu) {
-			if m.Item(nui.T("Copy as Markdown")).Chosen() {
-				exportMarkdown(p, a.ID, a.Name, svc, nil)
-			}
-			if fs, ok := p.App.Backend().(nui.FileSaver); ok {
-				if m.Item(nui.T("Save as a Markdown file…")).Chosen() {
-					exportMarkdown(p, a.ID, a.Name, svc, fs)
-				}
-			}
-		})
+
 		term, hasTerm := p.App.Backend().(nui.Terminals)
 		sh, hasShell := p.App.Backend().(nui.SessionShells)
 		if (hasTerm || hasShell) && !p.Phone {
-			m.Separator()
+			nui.MenuGroup(m, "terminal", nui.T("Terminal"), false)
 		}
 		if hasTerm && !p.Phone {
-			if m.Item(nui.T("Terminal")).Subtitle(nui.T("Open the agent's own TUI in the terminal")).Chosen() {
+			if item(nui.T("The agent's own TUI"), "cpu", "").Tooltip(nui.T("Open the agent's own TUI in the terminal")).Chosen() {
 				was := "conversation"
 				if a.View == client.ViewTerminal {
 					was = "terminal"
@@ -487,15 +509,16 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		if hasShell && !p.Phone {
-			if m.Item(nui.T("Open a shell here")).Subtitle(nui.T("In the session's worktree")).Chosen() {
+			if item(nui.T("Open a shell here"), "terminal", "").Tooltip(nui.T("In the session's worktree")).Chosen() {
 				if err := sh.OpenShell(a.ID); err != nil {
 					p.App.Toast(nui.ErrText(err))
 				}
 			}
 		}
+
 		if len(d.Team) > 1 {
 			m.Separator()
-			if m.Item(nui.T("Stop the whole team")).Danger().Chosen() {
+			if nui.MenuLine(m.Item(nui.T("Stop the whole team")).Danger(), "stop", nui.T("Stop the whole team"), "").Chosen() {
 				ask(st, nui.T("Stop every agent of this task?"), nui.T("Stop"), func() {
 					p.App.Do(func(ctx context.Context, s client.Source) error {
 						t, err := teamOps(s)
@@ -507,7 +530,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				})
 			}
 		}
-	})
+	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 }
 
 // exportMarkdown copies the conversation as Markdown, or saves it to a

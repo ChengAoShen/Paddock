@@ -146,7 +146,7 @@ func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *
 			}
 		}
 		open := st.menuOpen && st.menuItem == it.ID
-		btn("more", nui.T("More"), false).PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open})
+		btn("more", nui.T("More"), false).PopoverMenuButton(menu, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open}))
 		if open {
 			st.menuOpen, st.menuItem = true, it.ID
 		} else if st.menuItem == it.ID {

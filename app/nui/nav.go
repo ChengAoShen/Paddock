@@ -397,7 +397,7 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 	ui.Column(c.Key("agent:" + ag.ID)).Children(func() {
 		row := ui.ButtonBase(c).Height(28).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0)
 		node := NodeOfAgent(w, ag)
-		row.PopoverMenu(a.NodeMenu(node))
+		row.PopoverMenu(a.NodeMenu(node), ContextLook(c))
 		a.HoverCard(c, row, node)
 		on := cur == ag.ID
 		if on {
@@ -524,7 +524,7 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 						go func() { _ = term.OpenMachineShell(node, label) }()
 					}
 				}
-			})
+			}, ContextLook(c))
 		}
 		if row.Hovered() {
 			row.Background(k.Hover)

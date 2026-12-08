@@ -95,7 +95,7 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 		if m.Item(nui.T("Use this computer as the Hub again")).Chosen() {
 			useThisAsHub(p, st, w, tn, ns)
 		}
-	})
+	}, nui.ContextLook(c))
 	card.Children(func() {
 		ui.Row(c).Gap(10).Children(func() {
 			nui.Icon(c, "device", 18).TextColor(k.Text2)

@@ -365,14 +365,14 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 			if d.Steer && mn.Item(nui.T("Steer now")).Subtitle(nui.T("Into this turn, at its next step")).Chosen() {
 				sendAs(p, st, d, client.DeliverSteer)
 			}
-			if mn.Item(nui.T("Stop and send")).Subtitle(nui.T("Stop this turn, then run this message")).Chosen() {
+			if mn.Item(nui.T("Stop and send")).Subtitle(nui.T("Stop this turn, then send")).Chosen() {
 				sendAs(p, st, d, client.DeliverInterrupt)
 			}
 			if !d.Steer {
 				mn.Separator()
 				mn.Item(nui.T("{0} reads new messages only between turns", d.Agent.ProgramName)).Disabled(true)
 			}
-		})
+		}, nui.MenuLook(c))
 	})
 }
 
@@ -640,9 +640,9 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 
 // modes are the permission modes (approvals.tsx modes).
 var modes = [][3]string{
-	{"ask", "Ask every step", "The agent asks before each command and edit."},
-	{"edits", "Auto-allow edits", "Edits in its worktree go ahead; commands still ask."},
-	{"plan", "Read-only plan", "It reads and plans; nothing is changed."},
+	{"ask", "Ask every step", "Asks before each command and edit"},
+	{"edits", "Auto-allow edits", "Edits go ahead; commands still ask"},
+	{"plan", "Read-only plan", "Reads and plans; changes nothing"},
 }
 
 // modePill is the permission mode; bypass asks for how long.
@@ -690,11 +690,11 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			min   int
 		}{{"bypass · 30 minutes", 30}, {"bypass · 2 hours", 120}, {"bypass · until I revoke it", 0}} {
 			on := cur == "bypass" && ((o.min == 0) == a.ModeUntil.IsZero())
-			if m.Item(nui.T(o.label)).Radio(on && (o.min != 120)).Subtitle(hint).Chosen() {
+			if m.Item(nui.T(o.label)).Radio(on && (o.min != 120)).Tooltip(hint).Chosen() {
 				setMode(p, a.ID, "bypass", o.min)
 			}
 		}
-	})
+	}, nui.MenuLook(c))
 }
 
 // bypassPill is the gold sign of a session in bypass, with its revoke
@@ -800,12 +800,8 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		cp.modelOpen = !cp.modelOpen
 	}
 	ui.PopoverBase(c, b, &cp.modelOpen, func(panel ui.Element) {
-		bg := ui.RGBA(255, 255, 255, .97)
-		if k.Dark {
-			bg = ui.RGBA(40, 40, 44, .97)
-		}
-		panel.Margin(6, 0, 6, 0).Width(320).MaxHeight(480).Padding(6).Gap(2).Radius(nui.RTile).Background(bg).
-			Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow)
+		panel.Margin(6, 0, 6, 0).Width(320).MaxHeight(480).Padding(6).Gap(2)
+		nui.MenuGlass(c, panel)
 		modelMenu(c, p, st, d, w, models, iconOf)
 	})
 }

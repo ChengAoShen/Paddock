@@ -118,7 +118,7 @@ func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, widt
 	}
 	ui.PopoverBase(c, b, &st.bg.open, func(panel ui.Element) {
 		panel.AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight)
-		nui.Glass(c, panel.Margin(8, 0, 0, 0).Width(400).MaxHeight(520).Radius(nui.RTile)).Background(k.SheetBG.Alpha(.98)).Label(nui.T("Background tasks"))
+		nui.MenuGlass(c, panel.Margin(8, 0, 0, 0).Width(400).MaxHeight(520)).Label(nui.T("Background tasks"))
 		panel.Children(func() { tasksPanel(c, p, st, d) })
 	})
 }
@@ -287,10 +287,10 @@ func sendCommand(p *nui.Page, id, text string) {
 // once; a branch or a commit asks which.
 func reviewMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail) {
 	id := d.Agent.ID
-	if m.Item(nui.T("Uncommitted changes")).Subtitle(nui.T("Staged, unstaged and new files")).Chosen() {
+	if m.Item(nui.T("Uncommitted changes")).Chosen() {
 		sendCommand(p, id, "/"+client.CmdReview)
 	}
-	if m.Item(nui.T("Against a branch…")).Subtitle(nui.T("What this branch changes from a base branch")).Chosen() {
+	if m.Item(nui.T("Against a branch…")).Chosen() {
 		st.bg.review = &reviewAsk{cmd: client.CmdReviewBranch, value: "main", open: true}
 	}
 	if m.Item(nui.T("A commit…")).Chosen() {
@@ -580,14 +580,14 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 // codexMenu is the header ⋯'s lines for Codex's commands.
 func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail) {
 	if canReview(d) {
-		m.Submenu(nui.T("Review changes…"), func(m *ui.Menu) { reviewMenu(m, p, st, d) })
+		nui.MenuLine(m.Submenu(nui.T("Review changes…"), func(m *ui.Menu) { reviewMenu(m, p, st, d) }), "eye", nui.T("Review changes…"), "")
 	}
 	if canGoal(d) {
 		label := nui.T("Set a goal…")
 		if d.Goal != nil {
 			label = nui.T("Edit the goal…")
 		}
-		if m.Item(label).Subtitle(nui.T("An objective Codex keeps pursuing over turns")).Chosen() {
+		if nui.MenuLine(m.Item(label), "result", label, nui.T("Codex keeps working toward it")).Chosen() {
 			ga := &goalAsk{open: true}
 			if d.Goal != nil {
 				ga.text, ga.edit = d.Goal.Objective, true

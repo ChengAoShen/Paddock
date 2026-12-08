@@ -391,7 +391,7 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	g.cardInput(card, n)
 	menu := func(mn *ui.Menu) { g.menuItems(mn, n, a) }
 	if !plan {
-		card.PopoverMenu(menu)
+		card.PopoverMenu(menu, nui.ContextLook(c))
 	}
 
 	card.Children(func() {
@@ -519,7 +519,7 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			}
 		}
 	}
-	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Subtitle(nui.T("To this task's team, under its lead")).Chosen() {
+	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Chosen() {
 		g.act("addagent", id)
 	}
 	if g.canLink(n, a) {
@@ -563,7 +563,7 @@ func (g *gview) actions(n *Node, a *client.Agent, menu func(*ui.Menu)) {
 		}
 		open := s.menuOpen == a.ID
 		more := btn("more", nui.T("More"))
-		more.PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open})
+		more.PopoverMenuButton(menu, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open}))
 		if open {
 			s.menuOpen = a.ID
 		} else if s.menuOpen == a.ID {

@@ -228,7 +228,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 							p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveAccount(ctx, prov, acct) }, nil)
 						}
 					}
-				})
+				}, nui.MenuLook(c))
 			}
 		})
 		line := a.Provider

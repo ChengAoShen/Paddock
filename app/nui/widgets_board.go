@@ -424,12 +424,8 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 	}
 	changed := false
 	ui.PopoverBase(c, b, open, func(panel ui.Element) {
-		bg := ui.RGBA(255, 255, 255, .97)
-		if k.Dark {
-			bg = ui.RGBA(40, 40, 44, .97)
-		}
-		panel.Margin(4, 0, 0, 0).Padding(6).Gap(1).Radius(RTile).Background(bg).Border(1, k.GlassBorder).
-			Shadow(0, 8, 32, 0, k.GlassShadow).MinWidth(200).MaxWidth(360).MaxHeight(420)
+		panel.Margin(4, 0, 0, 0).Padding(6).Gap(1).MinWidth(200).MaxWidth(360).MaxHeight(420)
+		MenuGlass(c, panel)
 		Scroll(c).Shrink(1).Gap(1).Children(func() {
 			for _, opt := range options {
 				on := contains(*values, opt.Value)

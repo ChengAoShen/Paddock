@@ -58,7 +58,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 			m.Separator()
 			m.Item(note).Disabled(true)
 		}
-	})
+	}, nui.MenuLook(c))
 }
 
 // optionsPill is the "⋯" of the agent's remaining settings, listed as the
@@ -97,7 +97,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 				}
 			}).Trailing(o.Label())
 		}
-	})
+	}, nui.MenuLook(c))
 }
 
 // setConfig sets one of the agent's config options on the session.
