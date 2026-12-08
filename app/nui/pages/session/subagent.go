@@ -130,12 +130,16 @@ func subLive(sub *client.SubAgentRef, status client.Status) (line, kind string) 
 	return sub.Live, sub.LiveKind
 }
 
+// mdMarks takes the Markdown marks out of a line shown as plain text.
+var mdMarks = strings.NewReplacer("`", "", "**", "", "__", "")
+
 // firstText is the first line of the first of texts that has one.
 func firstText(texts ...string) string {
 	for _, t := range texts {
 		if t = strings.TrimSpace(t); t != "" {
 			l, _, _ := strings.Cut(t, "\n")
-			return l
+			// One plain line: Markdown's marks would show as they are.
+			return mdMarks.Replace(l)
 		}
 	}
 	return ""
