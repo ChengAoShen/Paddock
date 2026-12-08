@@ -69,6 +69,8 @@ type toolUse struct {
 	input     json.RawMessage
 	parent    string // the Task/Agent call of a sub-agent's tool
 	announced bool   // a tool_call was sent
+	running   bool   // it was reported in progress
+	asking    bool   // a permission request for it is open
 }
 
 // turn is a running prompt.

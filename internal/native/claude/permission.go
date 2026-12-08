@@ -39,6 +39,9 @@ func (s *session) canUseTool(p *proc, reqID string, raw json.RawMessage) {
 	res := s.decide(ctx, r)
 	cancel()
 	s.mu.Lock()
+	if t := s.tools[r.ToolUseID]; t != nil {
+		t.asking = false
+	}
 	delete(s.perms, reqID)
 	dropped := s.dropped[reqID]
 	delete(s.dropped, reqID)
@@ -132,13 +135,19 @@ func (s *session) decide(ctx context.Context, r permRequest) map[string]any {
 		return deny(r, msg, false)
 	}
 	if r.ToolName != "ExitPlanMode" && r.ToolName != "EnterPlanMode" {
+		s.mu.Lock()
+		if t := s.tools[r.ToolUseID]; t != nil {
+			t.running = true
+		}
+		s.mu.Unlock()
 		s.toolUpdate(acp.UpdateToolCallUpdate, acp.ToolCall{ToolCallID: r.ToolUseID, Status: acp.ToolInProgress})
 	}
 	return res
 }
 
 // permissionCall is the tool call a permission request is about, sent
-// first as a tool_call if the client has not seen it.
+// first as a tool_call if the client has not seen it. A call reported in
+// progress waits again while the question is open.
 func (s *session) permissionCall(r permRequest) acp.ToolCall {
 	s.mu.Lock()
 	t := s.tools[r.ToolUseID]
@@ -147,14 +156,16 @@ func (s *session) permissionCall(r permRequest) acp.ToolCall {
 		s.tools[r.ToolUseID] = t
 	}
 	t.input = r.Input
-	announced := t.announced
-	t.announced = true
+	announced, running := t.announced, t.running
+	t.announced, t.running, t.asking = true, false, true
 	s.mu.Unlock()
 	tc := s.describe(r.ToolUseID, t)
 	if !announced {
 		full := tc
 		full.Status = acp.ToolPending
 		s.toolUpdate(acp.UpdateToolCall, full)
+	} else if running {
+		s.toolUpdate(acp.UpdateToolCallUpdate, acp.ToolCall{ToolCallID: r.ToolUseID, Status: acp.ToolPending})
 	}
 	return tc
 }

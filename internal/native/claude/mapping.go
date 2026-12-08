@@ -150,7 +150,9 @@ func (s *session) user(parent string, raw json.RawMessage) {
 
 // toolUse records a tool use and reports it: a tool_call when it is new,
 // else a tool_call_update with what the complete input adds. input is nil
-// while it still streams. TodoWrite is reported as the plan.
+// while it still streams; once it is complete Claude runs the tool (or
+// asks first, see permissionCall), so the call is in progress. TodoWrite
+// is reported as the plan.
 func (s *session) toolUse(parent, id, name string, input json.RawMessage) {
 	s.mu.Lock()
 	t := s.tools[id]
@@ -162,6 +164,10 @@ func (s *session) toolUse(parent, id, name string, input json.RawMessage) {
 		t.input = input
 	}
 	announced := t.announced
+	start := len(input) > 0 && !t.running && !t.asking
+	if start {
+		t.running = true
+	}
 	s.mu.Unlock()
 	if name == "TodoWrite" {
 		if len(input) > 0 && parent == "" {
@@ -170,11 +176,16 @@ func (s *session) toolUse(parent, id, name string, input json.RawMessage) {
 		return
 	}
 	tc := s.describe(id, t)
+	if start {
+		tc.Status = acp.ToolInProgress
+	}
 	if !announced {
 		s.mu.Lock()
 		t.announced = true
 		s.mu.Unlock()
-		tc.Status = acp.ToolPending
+		if !start {
+			tc.Status = acp.ToolPending
+		}
 		s.toolUpdate(acp.UpdateToolCall, tc)
 		return
 	}

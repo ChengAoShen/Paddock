@@ -20,6 +20,7 @@ const fakeEnv = "PADDOCK_FAKE_CLAUDE"
 //	hello  thinking and text as deltas, then the consolidated messages
 //	work   Bash (streamed, asks permission), TodoWrite, Edit (asks
 //	       permission), reporting each permission reply as text
+//	run    Bash (streamed) that needs no permission
 //	wait   ask permission for a tool and block until interrupted
 //	mode   report the permission mode
 //	image  report the images received
@@ -248,6 +249,15 @@ func (f *fake) turn(u map[string]any) {
 		f.stream(map[string]any{"type": "message_start", "message": map[string]any{"id": "m6"}})
 		f.stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "Done."}})
 		f.assistant("m6", map[string]any{"type": "text", "text": "Done."})
+		f.result("success", "end_turn")
+	case "run":
+		in := map[string]any{"command": "pwd"}
+		f.stream(map[string]any{"type": "message_start", "message": map[string]any{"id": "m1"}})
+		f.stream(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{}}})
+		f.stream(map[string]any{"type": "content_block_stop", "index": 0})
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": in})
+		f.toolResult("tu1", f.cwd, false)
+		f.say("m2", "Done.")
 		f.result("success", "end_turn")
 	case "wait":
 		f.say("m1", "Working")

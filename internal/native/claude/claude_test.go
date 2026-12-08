@@ -280,12 +280,14 @@ func TestToolsPermissionsAndPlan(t *testing.T) {
 	}
 	expect(t, c.take(), []string{
 		"call:tu1:execute:pending:Terminal",
-		"upd:tu1:execute::echo hi",
+		"upd:tu1:execute:in_progress:echo hi",
+		"upd:tu1::pending:",
 		"upd:tu1::in_progress:",
 		"msg:bash: allow input",
 		"upd:tu1::completed:",
 		"plan:Writing tests=in_progress,Ship=pending",
-		"call:tu3:edit:pending:Edit a.txt",
+		"call:tu3:edit:in_progress:Edit a.txt",
+		"upd:tu3::pending:",
 		"upd:tu3::in_progress:",
 		"msg:edit: allow perms=1 input",
 		"upd:tu3::completed:",
@@ -313,6 +315,22 @@ func TestToolsPermissionsAndPlan(t *testing.T) {
 	if p.SessionID != s.SessionID || p.ToolCall.ToolCallID != "tu1" || p.ToolCall.Title != "echo hi" || in.Command != "echo hi" {
 		t.Fatalf("permission request = %+v", p)
 	}
+}
+
+// A tool that needs no permission runs as soon as its input is complete.
+func TestToolRunsWithoutPermission(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	if stop, err := c.prompt(s.SessionID, acp.TextBlock("run")); err != nil || stop != acp.StopEndTurn {
+		t.Fatalf("prompt = %q, %v", stop, err)
+	}
+	expect(t, c.take(), []string{
+		"call:tu1:execute:pending:Terminal",
+		"upd:tu1:execute:in_progress:pwd",
+		"upd:tu1::completed:",
+		"msg:Done.",
+		"usage:115/100000",
+	})
 }
 
 func TestReject(t *testing.T) {
