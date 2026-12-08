@@ -125,6 +125,8 @@ type gwRoute struct {
 	Status   int       `json:"status"`
 	Latency  int       `json:"latency_ms"`
 	Session  string    `json:"session"`
+	// Own: the agent's own sign-in answered (passed through), not the pool.
+	Own bool `json:"own"`
 	// Tier is a difficulty-routed group's choice: light, standard, heavy.
 	Tier       string `json:"tier"`
 	TierReason string `json:"tier_reason"`
@@ -162,7 +164,9 @@ func routeEntries(l []gwRoute) []RouteEntry {
 	out := make([]RouteEntry, 0, len(l))
 	for _, r := range l {
 		acct := r.Account
-		if acct == "" {
+		if r.Own {
+			acct = zh(ownSignIn)
+		} else if acct == "" {
 			acct = r.Provider
 		} else if r.Provider != "" {
 			acct = r.Provider + " · " + acct

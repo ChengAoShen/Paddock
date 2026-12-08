@@ -191,7 +191,7 @@ var mockZh = map[string]string{
 	"allow once":                                                               "允许一次", "allow always": "始终允许", "reject once": "拒绝", "reject always": "始终拒绝",
 	"cancelled": "已取消", " (auto)": "（自动）", "Checkpoint %d · %s": "检查点 %d · %s", "Checkpoint %d": "检查点 %d", "Restored checkpoint %d": "已恢复到检查点 %d",
 	"before turn %d": "第 %d 轮之前", ": ": "：", "split": "拆分", "rejoin": "汇合", "Changes by %s": "%s 的改动", "Switched account: %s → %s": "已切换账号：%s → %s",
-	"Light tier": "轻量档", "Standard tier": "标准档", "Heavy tier": "重度档",
+	"Light tier": "轻量档", "Standard tier": "标准档", "Heavy tier": "重度档", "Your own sign-in": "你自己的登录",
 	"before turn 1": "第 1 轮之前",
 
 	// Deliverables

@@ -32,4 +32,13 @@ func TestAccountSwitches(t *testing.T) {
 	if acct, out := accountSwitches(routes, "s9", items); acct != "" || len(out) != 3 {
 		t.Fatalf("unknown session: %q %d", acct, len(out))
 	}
+	// A request passed through on the agent's own sign-in names that,
+	// not "anthropic".
+	own := []gwRoute{{Time: at(4), Session: "s3", Provider: "anthropic", Account: "your own sign-in", Own: true, Status: 200}}
+	if acct, _ := accountSwitches(own, "s3", items); acct != ownSignIn {
+		t.Fatalf("own sign-in: %q", acct)
+	}
+	if e := routeEntries(own); e[0].Account != ownSignIn {
+		t.Fatalf("routing log: %+v", e[0])
+	}
 }

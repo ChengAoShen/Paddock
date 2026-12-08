@@ -21,6 +21,9 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 		return "", items
 	}
 	label := func(r gwRoute) string {
+		if r.Own {
+			return zh(ownSignIn)
+		}
 		if r.Account == "" {
 			return r.Provider
 		}
@@ -45,6 +48,10 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 	}
 	return label(last), items
 }
+
+// ownSignIn names the account of a request the gateway passed through on
+// the agent's own sign-in (the user's login), not a pool account.
+const ownSignIn = "Your own sign-in"
 
 // tierLabel names a difficulty tier for the session's account line.
 var tierLabel = map[string]string{"light": "Light tier", "standard": "Standard tier", "heavy": "Heavy tier"}
