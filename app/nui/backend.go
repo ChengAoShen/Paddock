@@ -97,8 +97,9 @@ type Platform struct {
 	Phone        bool
 	Browser      bool // the WebAssembly build in a web page
 	ShellVersion string
-	// Sample: this build offers the sample workspace (development builds,
-	// the website).
+	// Sample: the sample workspace is offered (development builds, the
+	// website, and a phone not paired with a Hub yet, release builds
+	// included: "Look around first"). It can change while the app runs.
 	Sample bool
 	// SystemLanguage is the system's language, "zh" or "en", which
 	// Settings.Language "" follows.

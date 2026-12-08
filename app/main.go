@@ -32,7 +32,10 @@ var (
 	shell = &Shell{}
 )
 
-func isPhone() bool { return runtime.GOOS == "ios" || runtime.GOOS == "android" }
+func isPhone() bool { return phoneOS }
+
+// phoneOS: this build runs on a phone (a variable for tests).
+var phoneOS = runtime.GOOS == "ios" || runtime.GOOS == "android"
 
 // fileURL is the URL of a deliverable ("dlv:<id>") or an attachment
 // ("att:<hash>") on the app's origin, for the web views that show them.
@@ -109,8 +112,8 @@ func main() {
 		if err != nil || dir == "" {
 			dir = filepath.Join(os.TempDir(), "paddock")
 		}
+		link.dir = dir // before settings: whether a Hub is paired decides the sample
 		settings.load(dir)
-		link.dir = dir
 		applyTheme(settings.get().Theme)
 		data.use(settings.get().Source)
 		if isPhone() {

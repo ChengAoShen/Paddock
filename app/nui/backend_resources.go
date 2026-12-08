@@ -37,6 +37,13 @@ type HubLinks interface {
 	ForgetHub(id string) error
 }
 
+// RelaySetting is whether this computer's Hub uses the Paddock relay for
+// phones away from home (desktop Settings › Phones & remote).
+type RelaySetting interface {
+	RelayEnabled() bool
+	SetRelayEnabled(on bool) error
+}
+
 // HubSummary is a paired Hub (package main's HubSummary).
 type HubSummary struct {
 	ID       string

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
+
 	"paddock/app/client"
 	"paddock/app/nui"
 )
@@ -49,7 +51,8 @@ func (p *Paddock) use(kind string) {
 		id := settings.get().Hub
 		if id == "" {
 			// not paired yet: the sample in development, else nothing
-			if sampleAllowed() {
+			// (a release phone offers the sample; it is not a default)
+			if mygo.IsDev() {
 				kind, src = "mock", client.NewMock(true)
 			} else {
 				src = client.NewEmpty()
@@ -125,8 +128,9 @@ func (p *Paddock) cached() *client.Workspace {
 	return p.cache
 }
 
-// SetSource switches between the sample workspace ("mock") and this
-// machine's gateway and agentd ("live").
+// SetSource switches between the sample workspace ("mock"), this
+// machine's gateway and agentd ("live") and a paired Hub ("hub"; on a
+// phone not paired yet, the empty workspace that asks to pair).
 func (p *Paddock) SetSource(kind string) error {
 	if kind != "mock" && kind != "live" && kind != "hub" {
 		return errors.New("unknown data source " + kind)
@@ -134,7 +138,7 @@ func (p *Paddock) SetSource(kind string) error {
 	if kind == "mock" && !sampleAllowed() {
 		return errors.New("this build has no sample workspace")
 	}
-	if kind == "hub" && settings.get().Hub == "" {
+	if kind == "hub" && settings.get().Hub == "" && !isPhone() {
 		return errors.New("pair with a Hub first: scan its code (paddock pair)")
 	}
 	settings.update(func(s *Settings) { s.Source = kind })

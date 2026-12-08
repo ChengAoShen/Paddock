@@ -111,10 +111,36 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.ErrorText(c, msg).Margin(8, 0, 0, 0)
 		}
 	}
+	sample(c, p, w.Source)
 	nui.GroupHead(c, nui.T("Settings"))
 	nui.CardList(c, func() {
 		row("gearshape", nui.T("Settings"), nil, "/settings")
 	})
+}
+
+// sample offers the sample workspace while the phone has no Hub (the
+// platform says when: release builds only until one is paired), and a
+// way back out of it.
+func sample(c *ui.Context, p *nui.Page, source string) {
+	pf := p.App.Platform()
+	switch {
+	case source == "mock" && pf.Phone:
+		nui.CardList(c, func() {
+			nui.SettingRow(c, nui.T("Sample workspace"), nui.T("A sample workspace with a team at work. Nothing runs."), func() {
+				if nui.Btn(c, nui.T("Leave the sample"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					p.App.SetSource("hub")
+				}
+			})
+		}).Margin(8, 0, 0, 0)
+	case source != "mock" && pf.Sample:
+		nui.CardList(c, func() {
+			nui.SettingRow(c, nui.T("Look around first"), nui.T("A sample workspace with a team at work. Nothing runs."), func() {
+				if nui.Btn(c, nui.T("Try the sample"), "sparkle", nui.BtnDefault, nui.BtnSm).Clicked() {
+					p.App.SetSource("mock")
+				}
+			})
+		}).Margin(8, 0, 0, 0)
+	}
 }
 
 func itoa(n int) string {

@@ -193,12 +193,14 @@ func (a *App) onEvent(e Event) {
 		a.markStale(func(key string) bool { return key == p || strings.HasPrefix(key, p+":") })
 	case EventSettings:
 		a.settings = a.b.Settings()
+		a.platform = a.b.Platform() // Sample: a phone's pairing changes it
 		a.applyLang()
 	case EventSource:
 		a.srcGen++
 		a.cache = map[string]*entry{}
 		a.ws, a.wsErr = nil, nil
 		a.settings = a.b.Settings()
+		a.platform = a.b.Platform()
 		a.reloadWorkspace()
 	}
 }

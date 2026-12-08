@@ -348,16 +348,19 @@ func (s *Shell) UseHub(id string) error {
 
 // ForgetHub removes a paired Hub from this device.
 func (s *Shell) ForgetHub(id string) error {
-	if settings.get().Hub == id {
+	cur := settings.get().Hub == id
+	if cur {
 		link.close()
-		src := defaultSource()
-		if src == "hub" { // a phone without a Hub: the empty workspace
-			src = "mock"
-		}
-		settings.update(func(st *Settings) { st.Hub = ""; st.Source = defaultSource() })
+	}
+	// Removed first: once no Hub is left, a phone offers the sample again
+	// (Platform().Sample, re-read on the settings change below).
+	err := link.hubs().Remove(id)
+	if cur {
+		src := defaultSource() // a phone without a Hub: the empty workspace
+		settings.update(func(st *Settings) { st.Hub = ""; st.Source = src })
 		data.use(src)
 	}
-	return link.hubs().Remove(id)
+	return err
 }
 
 // appIdentifier is the bundle id (mygo.json), the APNs topic.

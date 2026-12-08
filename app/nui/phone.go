@@ -43,6 +43,21 @@ func (a *App) PhoneView(path string) func(c *ui.Context) {
 								router.Back()
 							}
 						}
+						// The sample on a phone says so on every page, as the
+						// desktop's top bar does.
+						if w := a.Workspace(); w != nil && w.Source == "mock" && head != "onboarding" {
+							ui.Row(c).Padding(4, 0, 0, 0).Children(func() {
+								b := ui.ButtonBase(c).Height(26).Padding(0, 12).Gap(6).Radius(13).Background(k.AccentSoft).
+									Label(T("Sample workspace"))
+								b.Children(func() {
+									Icon(c, "sparkle", 13).TextColor(k.AccentInk)
+									ui.Text(c, T("Sample workspace")).FontSize(FSSm).FontWeight(600).TextColor(k.AccentInk).SingleLine()
+								})
+								if b.Clicked() && head != "me" {
+									router.Push("/me")
+								}
+							})
+						}
 						a.buildPage(c, r, router, true)
 					})
 				})
