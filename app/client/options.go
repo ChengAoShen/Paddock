@@ -239,13 +239,7 @@ func mockCaps(program, driver string) AgentCaps {
 	case "claude":
 		return AgentCaps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true}
 	case "codex":
-		return AgentCaps{Compact: "tokens", Dirs: true, Instructions: driver == "native", WebSearch: true}
-	case "goose":
-		return AgentCaps{Compact: "fraction", CompactToggle: true, MaxTurns: true}
-	case "antigravity":
-		return AgentCaps{Compact: "tokens_or_percent"}
-	case "copilot":
-		return AgentCaps{Efforts: []string{"low", "medium", "high", "xhigh", "max"}}
+		return AgentCaps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true}
 	}
 	return AgentCaps{}
 }

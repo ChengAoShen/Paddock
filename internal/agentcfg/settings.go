@@ -117,8 +117,11 @@ type Caps struct {
 
 // Supports says which settings program takes through driver ("" its ACP
 // command, "native" Paddock's built-in driver). program is agentd's id.
+// Only what was seen to work against the program itself is offered:
+// Claude Code and Codex, both ways. Goose, Antigravity and Copilot keep
+// their Apply mapping (a default set through the API still reaches
+// them), but the editor does not offer it until it has been seen to work.
 func Supports(program, driver string) Caps {
-	native := driver == "native"
 	switch program {
 	case "claude":
 		// Env vars, the autoCompactEnabled setting, --max-turns,
@@ -129,14 +132,8 @@ func Supports(program, driver string) Caps {
 		// model_auto_compact_token_limit, web_search and
 		// sandbox_workspace_write.writable_roots are config keys; the
 		// developer instructions go with thread/start (the built-in
-		// driver only).
-		return Caps{Compact: "tokens", Dirs: true, Instructions: native, WebSearch: true}
-	case "goose":
-		return Caps{Compact: "fraction", CompactToggle: true, MaxTurns: true}
-	case "antigravity", "agy":
-		return Caps{Compact: "tokens_or_percent"}
-	case "copilot":
-		return Caps{Efforts: []string{"low", "medium", "high", "xhigh", "max"}}
+		// driver) or as session/new's systemPrompt (the adapter).
+		return Caps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true}
 	}
 	return Caps{}
 }

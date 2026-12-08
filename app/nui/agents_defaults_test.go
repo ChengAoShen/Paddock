@@ -102,7 +102,7 @@ func TestDefaultsEditorClaude(t *testing.T) {
 	}
 }
 
-// Codex takes a token count and has web search; a program Paddock cannot
+// Codex takes a token count, web search and instructions; a program Paddock cannot
 // reach says where its threshold is set.
 func TestDefaultsEditorByProgram(t *testing.T) {
 	nui.SetLang("en")
@@ -111,12 +111,12 @@ func TestDefaultsEditorByProgram(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	openDefaults(t, tt, "Codex")
-	for _, s := range []string{"Compact at (tokens)", "Web search", "Collaboration mode", "Fast mode", "Extra directories", "Codex takes a token count, not a share of the window."} {
+	for _, s := range []string{"Compact at (tokens)", "Web search", "Collaboration mode", "Fast mode", "Extra directories", "Custom instructions", "Codex takes a token count, not a share of the window."} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q for Codex in %q", s, tt.Texts())
 		}
 	}
-	for _, s := range []string{"Max turns", "Budget (USD)", "Custom instructions", "Compact threshold"} {
+	for _, s := range []string{"Max turns", "Budget (USD)", "Compact threshold"} {
 		if tt.HasText(s) {
 			t.Errorf("%q shown for Codex", s)
 		}
@@ -156,5 +156,36 @@ func TestDefaultsEditorByProgram(t *testing.T) {
 	openDefaults(t, tt, "Kimi CLI")
 	if !tt.HasText("Set in Kimi CLI's own settings.") || tt.HasText("Compact at (tokens)") || tt.HasText("Extra directories") || !tt.HasText("Advanced") {
 		t.Errorf("a program with no settings of Paddock's: %q", tt.Texts())
+	}
+}
+
+// On a phone the editor is one column of 44pt controls, each as wide as
+// the page.
+func TestDefaultsEditorPhone(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newResApp(t, "/agents", nui.Platform{})
+	tt := ui.NewTester(a.PhoneView("/agents"), 390, 2200)
+	tt.Frame()
+	tt.Frame()
+	openDefaults(t, tt, "Claude Code")
+	find := func(s string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q in %q", s, tt.Texts())
+		}
+		return r
+	}
+	model, mode, turns, budget := find("Default model"), find("Mode"), find("Max turns"), find("Budget (USD)")
+	if mode.X != model.X || turns.X != model.X || budget.X != model.X || mode.Y <= model.Y {
+		t.Errorf("not one column: model %+v, mode %+v, max turns %+v", model, mode, turns)
+	}
+	// A label, its 44pt field, the gap: the next label is that far below.
+	if gap := budget.Y - turns.Y; gap < turns.H+44 {
+		t.Errorf("max turns' field is %v high", gap-turns.H)
+	}
+	// The directory's Add button sits at the page's end.
+	if add := find("Add"); add.X+add.W < 300 {
+		t.Errorf("the directory field ends at %v on a 390pt phone", add.X+add.W)
 	}
 }

@@ -29,7 +29,7 @@ var knownModes = map[string][][2]string{
 
 var knownEfforts = map[string][]string{
 	"claude": {"low", "medium", "high", "xhigh", "max"},
-	"codex":  {"low", "medium", "high", "xhigh"},
+	"codex":  {"low", "medium", "high", "xhigh", "max", "ultra"},
 }
 
 // modesOf are the agent's own modes (id, label): as it last reported
@@ -94,6 +94,8 @@ func effortLabel(id string) string {
 		return nui.T("extra high")
 	case "max":
 		return nui.T("max")
+	case "ultra":
+		return nui.T("ultra")
 	}
 	return id
 }
@@ -288,6 +290,46 @@ func sameDefault(a, b client.AgentDefault) bool {
 	return string(x) == string(y)
 }
 
+// fit makes a control of the editor a phone's: the column's width and
+// 44pt high (a dropdown there is a field's, DropdownOpts.Field).
+// Elsewhere it is as built.
+func fit(p *nui.Page, e ui.Element) ui.Element {
+	if p.Phone {
+		e.Height(44).WidthPercent(100).MaxWidth(1e5)
+	}
+	return e
+}
+
+// fitArea is fit for a text area, which grows from 44pt.
+func fitArea(p *nui.Page, e ui.Element) ui.Element {
+	if p.Phone {
+		e.MinHeight(44).WidthPercent(100)
+	}
+	return e
+}
+
+// editorRow is a row of the editor's fields: wrapping on a desktop, one
+// field under another on a phone.
+func editorRow(c *ui.Context, p *nui.Page, key string, top float32, build func()) {
+	if p.Phone {
+		ui.Column(c.Key(key)).Gap(12).Padding(top, 16, 14, 16).Children(build)
+		return
+	}
+	ui.Row(c.Key(key)).Wrap().Gap(16).AlignItems(ui.End).Padding(top, 12, 12, 44).Children(build)
+}
+
+// editorField is a labelled field of the editor.
+func editorField(c *ui.Context, p *nui.Page, label string, build func()) {
+	col := ui.Column(c.Key(label)).Gap(4).MinWidth(0)
+	if p.Phone {
+		col.WidthPercent(100)
+	}
+	col.Children(func() {
+		nui.SectLabel(c, label)
+		build()
+	})
+}
+
 // tri is a setting left to the agent, on, or off.
 func tri() []nui.Option {
 	return []nui.Option{{Value: "", Label: nui.T("Agent's default")}, {Value: "on", Label: nui.T("On")}, {Value: "off", Label: nui.T("Off")}}
@@ -307,15 +349,8 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 	}
 	anyDirs := caps.Dirs || pr.Reported.Has("additionalDirectories")
 	anyPrompt := caps.Instructions || pr.Reported.Has("systemPrompt")
-	field := func(label string, build func()) {
-		ui.Column(c.Key(label)).Gap(4).MinWidth(0).Children(func() {
-			nui.SectLabel(c, label)
-			build()
-		})
-	}
-	row := func(key string, build func()) {
-		ui.Row(c.Key(key)).Wrap().Gap(16).AlignItems(ui.End).Padding(0, 12, 12, 44).Children(build)
-	}
+	field := func(label string, build func()) { editorField(c, p, label, build) }
+	row := func(key string, build func()) { editorRow(c, p, key, 0, build) }
 
 	// The agent's own options, and Codex's web search: chosen, saved.
 	var own []client.ConfigOption
@@ -352,7 +387,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 								v = "on"
 							}
 						}
-						if nui.Dropdown(c, &v, tri(), nui.DropdownOpts{}).Tooltip(o.Description).Changed() {
+						if fit(p, nui.Dropdown(c, &v, tri(), nui.DropdownOpts{Field: p.Phone})).Tooltip(o.Description).Changed() {
 							switch v {
 							case "":
 								setOption(o.ID, nil)
@@ -367,7 +402,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 						opts = append(opts, nui.Option{Value: ch.Value, Label: ch.Name})
 					}
 					v, _ := cur.Options[o.ID].(string)
-					if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Tooltip(o.Description).Changed() {
+					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Tooltip(o.Description).Changed() {
 						if v == "" {
 							setOption(o.ID, nil)
 						} else {
@@ -381,7 +416,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 					v, _ := cur.Options["web_search"].(string)
 					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}, {Value: "disabled", Label: nui.T("Off")},
 						{Value: "cached", Label: nui.T("Cached")}, {Value: "live", Label: nui.T("Live")}}
-					if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Changed() {
+					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
 						if v == "" {
 							setOption("web_search", nil)
 						} else {
@@ -397,19 +432,28 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 	row("context", func() {
 		if caps.CompactToggle {
 			field(nui.T("Auto-compact"), func() {
-				nui.Dropdown(c, &d.compact, tri(), nui.DropdownOpts{})
+				fit(p, nui.Dropdown(c, &d.compact, tri(), nui.DropdownOpts{Field: p.Phone}))
 			})
 		}
 		switch caps.Compact {
 		case "percent", "fraction":
 			field(nui.T("Compact threshold"), func() {
-				ui.Row(c).Height(32).Gap(10).AlignItems(ui.Center).Children(func() {
+				r := ui.Row(c).Gap(10).AlignItems(ui.Center)
+				if p.Phone {
+					r.MinHeight(44).Wrap()
+				} else {
+					r.Height(32)
+				}
+				r.Children(func() {
 					nui.Toggle(c, &d.custom).Label(nui.T("Set where it compacts"))
 					if !d.custom {
 						nui.Faint(c, nui.T("The agent's own threshold"))
 						return
 					}
-					ui.Slider(c, &d.share, 50, 95).Width(160).Label(nui.T("Compact threshold"))
+					sl := ui.Slider(c, &d.share, 50, 95).Width(160).Label(nui.T("Compact threshold"))
+					if p.Phone {
+						sl.Height(44).Grow(1)
+					}
 					d.share = math.Round(d.share)
 					text := nui.T("Compact at {0}% of the window", int(d.share))
 					if caps.Compact == "fraction" {
@@ -420,15 +464,15 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 			})
 		case "tokens":
 			field(nui.T("Compact at (tokens)"), func() {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono)
+				ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+					fit(p, nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono))
 					nui.Faint(c, nui.T("{0} takes a token count, not a share of the window.", pr.Name))
 				})
 			})
 		case "tokens_or_percent":
 			field(nui.T("Compact at (tokens or %)"), func() {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono)
+				ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+					fit(p, nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono))
 					nui.Faint(c, nui.T("A token count such as 700000, or a share of the window such as 80%."))
 				})
 			})
@@ -441,12 +485,12 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 		}
 		if caps.MaxTurns {
 			field(nui.T("Max turns"), func() {
-				nui.TextBox(c, &d.turns, nui.T("No limit")).Width(110).Font(nui.Mono)
+				fit(p, nui.TextBox(c, &d.turns, nui.T("No limit")).Width(110).Font(nui.Mono))
 			})
 		}
 		if caps.Budget {
 			field(nui.T("Budget (USD)"), func() {
-				nui.TextBox(c, &d.budget, nui.T("No limit")).Width(110).Font(nui.Mono)
+				fit(p, nui.TextBox(c, &d.budget, nui.T("No limit")).Width(110).Font(nui.Mono))
 			})
 		}
 	})
@@ -457,7 +501,11 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 				ui.Column(c).Gap(4).Width(520).MaxWidthPercent(100).Children(func() {
 					for i, dir := range d.dirs {
 						i, dir := i, dir
-						ui.Row(c.Key("d" + dir)).Gap(6).AlignItems(ui.Center).Children(func() {
+						dr := ui.Row(c.Key("d" + dir)).Gap(6).AlignItems(ui.Center)
+						if p.Phone {
+							dr.MinHeight(44)
+						}
+						dr.Children(func() {
 							nui.Icon(c, "folder", 13).TextColor(k.Text3)
 							ui.Text(c, dir).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1)
 							if nui.IconBtn(c, "xmark", nui.T("Remove {0}", dir), 12).Clicked() {
@@ -468,6 +516,10 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 					ui.Row(c).Gap(6).Children(func() {
 						in := nui.TextBox(c, &d.dir, nui.T("An absolute path on the machine the agent runs on")).Grow(1).MinWidth(0).Font(nui.Mono)
 						add := nui.Btn(c, nui.T("Add"), "", nui.BtnDefault, nui.BtnSm).Disabled(strings.TrimSpace(d.dir) == "")
+						if p.Phone {
+							in.Height(44)
+							add.Height(44)
+						}
 						if (in.Submitted() || add.Clicked()) && strings.TrimSpace(d.dir) != "" {
 							if v := strings.TrimSpace(d.dir); !slices.Contains(d.dirs, v) {
 								d.dirs = append(d.dirs, v)
@@ -482,7 +534,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 	if anyPrompt {
 		row("prompt", func() {
 			field(nui.T("Custom instructions"), func() {
-				nui.TextAreaBox(c, &d.instructions, nui.T("Added to the agent's own system prompt")).Lines(3, 10).Width(520).MaxWidthPercent(100)
+				fitArea(p, nui.TextAreaBox(c, &d.instructions, nui.T("Added to the agent's own system prompt")).Lines(3, 10).Width(520).MaxWidthPercent(100))
 			})
 		})
 	}
@@ -493,15 +545,15 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 		if d.advanced {
 			icon = "chevron.down"
 		}
-		if nui.Btn(c, label, icon, nui.BtnDefault, nui.BtnSm).Clicked() {
+		if fit(p, nui.Btn(c, label, icon, nui.BtnDefault, nui.BtnSm)).Clicked() {
 			d.advanced = !d.advanced
 		}
 		if d.advanced {
 			field(nui.T("Extra environment"), func() {
-				nui.TextAreaBox(c, &d.env, "KEY=value").Lines(2, 8).Width(300).Font(nui.Mono)
+				fitArea(p, nui.TextAreaBox(c, &d.env, "KEY=value").Lines(2, 8).Width(300).Font(nui.Mono))
 			})
 			field(nui.T("Extra arguments"), func() {
-				nui.TextAreaBox(c, &d.args, nui.T("One argument per line")).Lines(2, 8).Width(300).Font(nui.Mono)
+				fitArea(p, nui.TextAreaBox(c, &d.args, nui.T("One argument per line")).Lines(2, 8).Width(300).Font(nui.Mono))
 			})
 		}
 	})
@@ -509,7 +561,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 	next, err := d.apply(cur, caps, anyDirs, anyPrompt)
 	dirty := err != nil || !sameDefault(next, cur)
 	row("save", func() {
-		if nui.Btn(c, nui.T("Save settings"), "", nui.BtnPrimary, nui.BtnSm).Disabled(!dirty).Clicked() && dirty {
+		if fit(p, nui.Btn(c, nui.T("Save settings"), "", nui.BtnPrimary, nui.BtnSm)).Disabled(!dirty).Clicked() && dirty {
 			if err != nil {
 				d.err = err.Error()
 			} else {
@@ -522,7 +574,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 			}
 		}
 		if dirty {
-			if nui.Btn(c, nui.T("Revert"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			if fit(p, nui.Btn(c, nui.T("Revert"), "", nui.BtnDefault, nui.BtnSm)).Clicked() {
 				delete(st.drafts, pr.ID)
 			}
 		}

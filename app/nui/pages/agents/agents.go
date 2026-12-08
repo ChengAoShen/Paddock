@@ -346,16 +346,11 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 		}, done)
 	}
 	save := func(change func(d *client.AgentDefault)) { saveThen(change, nil) }
-	field := func(label string, build func()) {
-		ui.Column(c.Key(label)).Gap(4).Children(func() {
-			nui.SectLabel(c, label)
-			build()
-		})
-	}
-	ui.Row(c).Wrap().Gap(16).AlignItems(ui.End).Padding(4, 12, 14, 44).Children(func() {
+	field := func(label string, build func()) { editorField(c, p, label, build) }
+	editorRow(c, p, "defaults", 4, func() {
 		field(nui.T("Default model"), func() {
 			v := cur.Model
-			if nui.ModelPicker(c, &v, w.Models, "", 240).Changed() {
+			if fit(p, nui.ModelPicker(c, &v, w.Models, "", 240)).Changed() {
 				save(func(d *client.AgentDefault) { d.Model = v })
 			}
 		})
@@ -366,7 +361,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 					opts = append(opts, nui.Option{Value: m[0], Label: nui.T(m[1])})
 				}
 				v := cur.Mode
-				if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Changed() {
+				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
 					save(func(d *client.AgentDefault) { d.Mode = v })
 				}
 			})
@@ -378,7 +373,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 					opts = append(opts, nui.Option{Value: e[0], Label: nui.T(e[1])})
 				}
 				v := cur.Effort
-				if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Changed() {
+				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
 					save(func(d *client.AgentDefault) { d.Effort = v })
 				}
 			})
@@ -391,7 +386,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				}
 			}
 			v := cur.Device
-			if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v}).Changed() {
+			if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
 				save(func(d *client.AgentDefault) { d.Device = v })
 			}
 		})
@@ -399,7 +394,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 			field(nui.T("Connection"), func() {
 				v := cur.Driver
 				opts := []nui.Option{{Value: "", Label: nui.T("ACP adapter")}, {Value: "native", Label: nui.T("Native protocol")}}
-				if nui.Dropdown(c, &v, opts, nui.DropdownOpts{}).Changed() {
+				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Field: p.Phone})).Changed() {
 					save(func(d *client.AgentDefault) { d.Driver = v })
 				}
 			})
@@ -409,7 +404,13 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 			label = nui.T("Direct to Anthropic")
 		}
 		field(label, func() {
-			ui.Row(c).Height(30).Gap(8).Children(func() {
+			r := ui.Row(c).Gap(8)
+			if p.Phone {
+				r.MinHeight(44).AlignItems(ui.Center).Wrap()
+			} else {
+				r.Height(30)
+			}
+			r.Children(func() {
 				on := cur.Direct
 				if nui.Toggle(c, &on).Label(label).Changed() {
 					save(func(d *client.AgentDefault) { d.Direct = on })

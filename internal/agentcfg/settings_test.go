@@ -193,17 +193,17 @@ func TestSupports(t *testing.T) {
 	if c := Supports("claude", ""); c.Compact != "percent" || !c.CompactToggle || !c.MaxTurns || !c.Budget || !c.Dirs || !c.Instructions {
 		t.Errorf("claude = %+v", c)
 	}
-	if c := Supports("codex", ""); c.Compact != "tokens" || c.CompactToggle || c.MaxTurns || c.Instructions || !c.WebSearch || !c.Dirs {
+	if c := Supports("codex", ""); c.Compact != "tokens" || c.CompactToggle || c.MaxTurns || !c.Instructions || !c.WebSearch || !c.Dirs {
 		t.Errorf("codex = %+v", c)
 	}
 	if !Supports("codex", "native").Instructions {
 		t.Error("the built-in Codex driver takes instructions")
 	}
-	if c := Supports("goose", ""); c.Compact != "fraction" || !c.MaxTurns {
-		t.Errorf("goose = %+v", c)
-	}
-	if c := Supports("gemini", ""); c.Compact != "" || c.MaxTurns || c.Dirs {
-		t.Errorf("gemini = %+v", c)
+	// Not seen to work against the program itself: not offered.
+	for _, id := range []string{"goose", "antigravity", "copilot", "gemini"} {
+		if c := Supports(id, ""); !reflect.DeepEqual(c, Caps{}) {
+			t.Errorf("%s = %+v", id, c)
+		}
 	}
 }
 
