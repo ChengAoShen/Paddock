@@ -113,3 +113,22 @@ func TestRequestModeTool(t *testing.T) {
 		t.Errorf("rule hits %d", got.Hits)
 	}
 }
+
+// A fork to another program starts in the source's permission mode, not
+// in the source program's own mode id (Codex's ask mode is "read-only",
+// which Claude would take for plan); to the same program, in its mode id.
+func TestForkMode(t *testing.T) {
+	codex := agentd.Meta{Agent: "codex", Mode: "read-only", PermissionMode: agentd.ModeEdit}
+	for _, c := range []struct {
+		asked, agent string
+		want         string
+	}{
+		{"", "claude", agentd.ModeEdit},
+		{"", "codex", "read-only"},
+		{"bypass", "claude", "bypass"},
+	} {
+		if got := forkMode(c.asked, c.agent, codex); got != c.want {
+			t.Errorf("fork of codex to %s asking %q: %q, want %q", c.agent, c.asked, got, c.want)
+		}
+	}
+}

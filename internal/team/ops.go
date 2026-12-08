@@ -84,6 +84,20 @@ func (h *Hub) nextUser(session string, msg store.Message) (store.Message, bool) 
 // Fork starts a new session from a point of another: the history up to
 // the message (handed over as context), the files as they were there (a
 // new worktree from that checkpoint), possibly another agent or model.
+// forkMode is the mode a fork starts in: the one asked for, else the
+// source's. Forked to another program, the source's permission mode
+// (ask, edit…), not its program's own mode id: Codex's "read-only" (its
+// ask mode) read as plan for Claude, which then refused every edit.
+func forkMode(asked, agent string, src agentd.Meta) string {
+	if asked != "" {
+		return asked
+	}
+	if agent != src.Agent {
+		return src.PermissionMode
+	}
+	return src.Mode
+}
+
 func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, error) {
 	src, meta, err := h.source(id)
 	if err != nil {
@@ -164,7 +178,7 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 		}
 	}
 	create := agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: inRepo, Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
-		Mode: firstNonEmpty(r.Mode, meta.Mode), AutoApprove: meta.AutoApprove,
+		Mode: forkMode(r.Mode, agent, meta), AutoApprove: meta.AutoApprove,
 		Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"}
 	create.FollowMeta(meta) // the fork reaches its models as the session does
 	row, nm, err := h.spawn(ctx, spawnReq{
