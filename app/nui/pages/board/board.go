@@ -639,11 +639,12 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		})
 		return
 	}
-	// Starting a team is a button of the title's row: the system's bar, or
-	// beside the page's own title.
+	// Starting a team is a button of the page's first row, beside its own
+	// title where it shows one: not of the system's bar, where iOS puts a
+	// button a row above the large title.
 	start := func() { p.Go("/new") }
 	can := w != nil && nui.Can(w, "full")
-	if !can || !p.BarAction(nui.T("New team"), "plus", start) {
+	if can || !p.SystemBar {
 		ui.Row(c).Gap(8).Children(func() {
 			nui.PhoneTitle(c, p, nui.T("Team board"))
 			ui.Spacer(c)

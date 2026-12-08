@@ -94,12 +94,12 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		}
 		if p.Phone {
-			// Adding is a button of the title's row: the system's bar, or
-			// beside the page's own title.
+			// Adding is a button of the page's first row, beside its own title
+			// where it shows one (not of the system's bar: see the Board).
 			// The sheet shows over the page: it is no page of the stack to go
 			// back from.
 			add := func() { p.Replace("/quotas?add=1") }
-			if !p.BarAction(nui.T("Add subscription"), "plus", add) {
+			{
 				ui.Row(c).Gap(8).Children(func() {
 					nui.PhoneTitle(c, p, nui.T("Quotas"))
 					ui.Spacer(c)
