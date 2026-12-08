@@ -138,6 +138,24 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 		} else {
 			nui.Pill(c, nui.T("Deny"), nui.ToneError)
 		}
+		// How often it applied, and its buttons: at the row's end, or on a
+		// phone under what it matches, where the row has no room for both.
+		tail := func() {
+			ui.Text(c, nui.T("used {0}×", r.Uses)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+			if nui.Btn(c, nui.T("Edit"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+				st.rule = &ruleForm{r: r}
+			}
+			if nui.Btn(c, nui.T("Delete"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+				id := r.ID
+				p.App.Do(func(ctx context.Context, s client.Source) error {
+					ap, ok := s.(client.Approver)
+					if !ok {
+						return client.ErrUnsupported
+					}
+					return ap.DeleteRule(ctx, id)
+				}, func() { p.App.Reload(rulesKey) })
+			}
+		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Row(c).Wrap().Gap(4).Children(func() {
 				n := 0
@@ -165,20 +183,14 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 			if r.Note != "" {
 				nui.Faint(c, r.Note)
 			}
+			if p.Phone {
+				ui.Row(c).Gap(6).PaddingTop(2).Children(func() {
+					tail()
+				})
+			}
 		})
-		ui.Text(c, nui.T("used {0}×", r.Uses)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-		if nui.Btn(c, nui.T("Edit"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-			st.rule = &ruleForm{r: r}
-		}
-		if nui.Btn(c, nui.T("Delete"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-			id := r.ID
-			p.App.Do(func(ctx context.Context, s client.Source) error {
-				ap, ok := s.(client.Approver)
-				if !ok {
-					return client.ErrUnsupported
-				}
-				return ap.DeleteRule(ctx, id)
-			}, func() { p.App.Reload(rulesKey) })
+		if !p.Phone {
+			tail()
 		}
 	})
 }

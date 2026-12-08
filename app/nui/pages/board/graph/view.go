@@ -44,7 +44,10 @@ import (
 var errUnsupported = errors.New(nui.T("Not supported by this data source"))
 
 const (
-	minK, maxK   = 0.1, 2.5
+	minK, maxK = 0.1, 2.5
+	// phoneMinFit is the smallest size a phone's first view shows the
+	// graph at: below it the cards' names no longer read.
+	phoneMinFit  = 0.7
 	minimapAt    = 12
 	reorderAfter = 3500 * time.Millisecond
 	freshFor     = 1200 * time.Millisecond
@@ -680,6 +683,12 @@ func (g *gview) visible() Rect {
 func (g *gview) fitView(r Rect, maxZ, minZ float32) viewT {
 	s := g.s
 	W, H, m, bottom, top := s.W, s.H, float32(40), float32(64), s.top(g.p.Phone)
+	if g.p.Phone {
+		// A phone fits the width, at a size that reads, from the top: the
+		// rest is a swipe down away, as in a list.
+		k := min(maxZ, max(phoneMinFit, (W-2*12)/max(r.W, 1)))
+		return viewT{k: k, tx: max(12, (W-r.W*k)/2) - r.X*k, ty: top - r.Y*k}
+	}
 	k := max(minZ, clampK(min(min((W-2*m)/max(r.W, 1), (H-top-bottom)/max(r.H, 1)), maxZ)))
 	return viewT{k: k, tx: (W-r.W*k)/2 - r.X*k, ty: top + max(0, (H-top-bottom-r.H*k)/2) - r.Y*k}
 }

@@ -593,6 +593,10 @@ func skyPlace(sizes []sz, gap, maxW float32) skyResult {
 	return skyResult{pos, maxX, maxY}
 }
 
+// narrowView is the width under which the view is a phone's: blocks stack
+// in one column.
+const narrowView = 600
+
 // skyline packs blocks at the width whose result fits the view largest
 // (the "fit" zoom), trying widths from the widest block to one row.
 func skyline(blocks []*block, gap, maxW, viewW, viewH float32) *block {
@@ -601,7 +605,15 @@ func skyline(blocks []*block, gap, maxW, viewW, viewH float32) *block {
 		sizes[i] = sz{b.maxX - b.minX + gap, b.maxY - b.minY + gap}
 	}
 	best := skyPlace(sizes, gap, maxW)
-	if viewW > 0 && viewH > 0 && len(blocks) > 1 {
+	if viewW > 0 && viewW < narrowView && len(blocks) > 1 {
+		// A phone's width: one column, read from the top down, at the
+		// size the widest block allows.
+		var widest float32
+		for _, z := range sizes {
+			widest = max(widest, z.w)
+		}
+		best = skyPlace(sizes, gap, widest+1)
+	} else if viewW > 0 && viewH > 0 && len(blocks) > 1 {
 		var widest, row float32
 		for _, z := range sizes {
 			widest = max(widest, z.w)

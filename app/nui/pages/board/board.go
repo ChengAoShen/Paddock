@@ -47,16 +47,14 @@ func graphView(c *ui.Context, p *nui.Page, agents []client.Agent, onClose func()
 
 // state is the board's own, kept while the app runs.
 type state struct {
-	asideW  float32         // the right panel's width at W, dragged 300…380
-	tab     string          // "" (approvals when any wait) | "approvals" | "messages"
-	drawer  bool            // the right panel shown as a drawer
-	msg     string          // the composer's text
-	msgAts  nui.Attachments // and what it attaches
-	more    bool            // the toolbar's ⋯ menu
-	graph   []string
-	inGraph bool // the phone shows the graph (of graph projects)
-	open    map[string]bool
-	tl      timelineState
+	asideW float32         // the right panel's width at W, dragged 300…380
+	tab    string          // "" (approvals when any wait) | "approvals" | "messages"
+	drawer bool            // the right panel shown as a drawer
+	msg    string          // the composer's text
+	msgAts nui.Attachments // and what it attaches
+	more   bool            // the toolbar's ⋯ menu
+	open   map[string]bool
+	tl     timelineState
 }
 
 var st = &state{asideW: nui.AsideW, open: map[string]bool{}}
@@ -602,16 +600,34 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 // ── Phone: trees by project, folded, the graph one tap away ──
 
 func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	if st.inGraph && w != nil {
+	// The graph is a page of its own on a phone (/board?view=graph, of one
+	// project with &project=): the system's back button leaves it, and it
+	// has the screen, without the bar of tabs.
+	if p.Query("view") == "graph" {
+		p.SetTitle(nui.T("Graph"))
+		p.Route.HideTabs()
+		if w == nil {
+			nui.Loading(c)
+			return
+		}
+		var only []string
+		if id := p.Query("project"); id != "" {
+			only = []string{id}
+		}
 		ui.Column(c).Height(func() float32 { _, h := c.Size(); return h - 32 }()).Children(func() {
 			var in []client.Agent
-			keep := nui.BoardFilters{Project: st.graph}.Keep(w)
+			keep := nui.BoardFilters{Project: only}.Keep(w)
 			for _, a := range w.Agents {
 				if keep == nil || keep(a) {
 					in = append(in, a)
 				}
 			}
-			graphView(c, p, in, func() { st.inGraph = false })
+			// The bar's back button closes it; without that bar, a button does.
+			var onClose func()
+			if !p.SystemBar {
+				onClose = p.Back
+			}
+			graphView(c, p, in, onClose)
 		})
 		return
 	}
@@ -638,7 +654,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 	k := nui.Tok(c)
 	pending := nui.ApprovalsOf(w)
 	if nui.Btn(c, nui.T("Show the graph"), "board", nui.BtnDefault, nui.BtnMd).Height(44).Clicked() {
-		st.graph, st.inGraph = nil, true
+		p.Go("/board?view=graph")
 	}
 	var projects []string
 	for _, t := range tasks {
@@ -659,8 +675,8 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 		ui.Column(c.Key(pid)).Gap(8).Children(func() {
 			ui.Row(c).PaddingTop(4).Children(func() {
 				ui.Text(c, pname(pid)).FontSize(15).FontWeight(600).LetterSpacing(.3).TextColor(k.Text3).Grow(1).SingleLine()
-				if nui.Btn(c, nui.T("Graph"), "", nui.BtnGhost, nui.BtnSm).Height(40).Clicked() {
-					st.graph, st.inGraph = []string{pid}, true
+				if nui.Btn(c, nui.T("Graph"), "board", nui.BtnDefault, nui.BtnSm).Clicked() {
+					p.Go("/board?view=graph&project=" + pid)
 				}
 			})
 			for _, t := range tasks {
@@ -684,7 +700,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 						nui.StatusDot(c, t.Status, 8)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							ui.Text(c, t.Title).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine()
-							ui.Text(c, nui.T("{0} agents", len(team))+" · "+nui.Money(cost)+" · "+nui.Ago(t.Updated)).FontSize(13).TextColor(k.Text3).SingleLine()
+							ui.Text(c, agentsText(len(team))+" · "+nui.Money(cost)+" · "+nui.Ago(t.Updated)).FontSize(13).TextColor(k.Text3).SingleLine()
 						})
 						if pend > 0 {
 							nui.Pill(c, nui.T("Awaiting approval · {0}", pend), nui.ToneWarn)
@@ -730,4 +746,12 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 			}
 		})
 	}
+}
+
+// agentsText counts agents: "1 agent", "3 agents".
+func agentsText(n int) string {
+	if n == 1 {
+		return nui.T("{0} agent", n)
+	}
+	return nui.T("{0} agents", n)
 }
