@@ -424,7 +424,7 @@ func (h *Hub) deploy(ctx context.Context, client *ssh.Client, n *node) error {
 		return fmt.Errorf("upload agentd: %w", err)
 	}
 	if err := start(client, p, ver, h.opts.NodePort, h.opts.GatewayPort); err != nil {
-		return fmt.Errorf("start agentd: %w", err)
+		return err // names the step itself
 	}
 	n.mu.Lock()
 	n.outdated = false

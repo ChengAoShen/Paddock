@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,26 +113,88 @@ func upload(c *ssh.Client, p platform, version string, data []byte) error {
 		_, err := run(c, cmd, data)
 		return err
 	}
-	if out, err := run(c, `test -x "`+bin+`" && echo have || echo missing`, nil); err == nil && strings.Contains(out, "have") {
-		return nil
+	if out, err := run(c, `test -x "`+bin+`" && echo have || echo missing`, nil); err != nil || !strings.Contains(out, "have") {
+		if _, err := run(c, `mkdir -p "`+dir+`/bin" && cat > "`+bin+`.tmp" && chmod 755 "`+bin+`.tmp" && mv "`+bin+`.tmp" "`+bin+`"`, data); err != nil {
+			return err
+		}
 	}
-	_, err := run(c, `mkdir -p "`+dir+`/bin" && cat > "`+bin+`.tmp" && chmod 755 "`+bin+`.tmp" && mv "`+bin+`.tmp" "`+bin+`"`, data)
-	return err
+	if p.OS == "darwin" {
+		// a copy that came by a browser or AirDrop may carry the
+		// quarantine, which keeps it from running unattended
+		_, _ = run(c, `xattr -d com.apple.quarantine "`+bin+`" 2>/dev/null; true`, nil)
+	}
+	return nil
 }
 
 // start launches `paddock agentd --node` on the node as a detached user
 // process (it outlives the SSH connection) and waits until it serves.
 func start(c *ssh.Client, p platform, version string, apiPort, gwPort int) error {
-	dir, bin := nodePaths(p, version)
-	args := fmt.Sprintf("agentd --node --detach --listen 127.0.0.1:%d --gateway-listen 127.0.0.1:%d", apiPort, gwPort)
+	_, bin := nodePaths(p, version)
+	return startCLI(c, p, bin, fmt.Sprintf("agentd --node --detach --listen 127.0.0.1:%d --gateway-listen 127.0.0.1:%d", apiPort, gwPort))
+}
+
+// startCLI runs the CLI at bin on the node with args, in its home with
+// PADDOCK_HOME set to the node's directory; a CLI the system stops as it
+// starts (a signature macOS refuses) says so.
+func startCLI(c *ssh.Client, p platform, bin, args string) error {
+	dir, _ := nodePaths(p, "")
 	var cmd string
 	if p.OS == "windows" {
 		cmd = `cd /d "%USERPROFILE%" && set "PADDOCK_HOME=` + dir + `" && "` + bin + `" ` + args
 	} else {
 		cmd = `cd "$HOME" && mkdir -p "` + dir + `" && PADDOCK_HOME="` + dir + `" "` + bin + `" ` + args + ` </dev/null`
 	}
-	_, err := run(c, cmd, nil)
-	return err
+	out, err := runQuiet(c, cmd)
+	if err == nil {
+		return nil
+	}
+	if sig := killedBy(err); sig != "" {
+		msg := fmt.Sprintf("The agent service was stopped by the system as it started (signal %s).", sig)
+		if p.OS == "darwin" {
+			msg += " On a Mac this usually means its signature was refused."
+		}
+		return errors.New(msg)
+	}
+	if out = strings.TrimSpace(out); out != "" {
+		return fmt.Errorf("start the agent service: %v: %s", err, out)
+	}
+	return fmt.Errorf("start the agent service: %w", err)
+}
+
+// runQuiet runs cmd on the host; its error is the command's own (the
+// caller names the step), with stdout and stderr returned together.
+func runQuiet(c *ssh.Client, cmd string) (string, error) {
+	s, err := c.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer s.Close()
+	var out, errb bytes.Buffer
+	s.Stdout, s.Stderr = &out, &errb
+	err = s.Run(cmd)
+	return strings.TrimSpace(errb.String() + " " + out.String()), err
+}
+
+// signals are the names of the signals a shell reports as 128+n.
+var signals = map[int]string{1: "HUP", 2: "INT", 3: "QUIT", 4: "ILL", 6: "ABRT", 9: "KILL", 10: "BUS", 11: "SEGV", 13: "PIPE", 15: "TERM"}
+
+// killedBy is the name of the signal that ended the command of err, from
+// the SSH exit signal or the shell's 128+n status; "" otherwise.
+func killedBy(err error) string {
+	var ee *ssh.ExitError
+	if !errors.As(err, &ee) {
+		return ""
+	}
+	if s := ee.Signal(); s != "" {
+		return strings.TrimPrefix(s, "SIG")
+	}
+	if n := ee.ExitStatus(); n > 128 && n < 160 {
+		if s, ok := signals[n-128]; ok {
+			return s
+		}
+		return fmt.Sprint(n - 128)
+	}
+	return ""
 }
 
 // findModule finds Paddock's source: the directory with `module paddock`
