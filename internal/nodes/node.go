@@ -229,13 +229,9 @@ func (n *Node) serveGateway(ln net.Listener) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), n.opts.Pause)
 			defer cancel()
-			up, err := n.dialUplink(ctx)
-			if err != nil {
+			if err := forward(ctx, c, n.dialUplink); err != nil && ctx.Err() != nil {
 				n.log.Warn("gateway request dropped: hub unreachable", "err", err)
-				c.Close()
-				return
 			}
-			pipe(c, up)
 		}()
 	}
 }
