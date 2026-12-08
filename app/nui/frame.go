@@ -353,6 +353,10 @@ func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 	switch head {
 	case "session":
 		ag, task, proj := findAgent(w, rest)
+		if ag == nil {
+			// one the workspace does not have (its page says so)
+			return []crumb{{label: T("Conversations"), to: "/sessions"}}
+		}
 		cs = cs[:0]
 		if proj != nil {
 			cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID})

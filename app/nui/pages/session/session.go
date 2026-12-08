@@ -145,10 +145,15 @@ func view(c *ui.Context, p *nui.Page) {
 		return
 	}
 	if d.Value == nil {
+		// Not the page before's title in the bar, and a way on.
+		p.SetTitle(nui.T("Conversation"))
 		frame(c, p, func() {
 			nui.Empty(c, nui.T("Session not found"), func() {
 				if d.Err != nil {
 					nui.Muted(c, nui.ErrText(d.Err))
+				}
+				if nui.Btn(c, nui.T("Conversations"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					p.Go("/sessions")
 				}
 			})
 		})
