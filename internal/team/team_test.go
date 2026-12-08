@@ -582,6 +582,36 @@ func TestDerivedKeepsRoute(t *testing.T) {
 	}
 }
 
+// A team made with a way to the models (Only, Pool) starts its lead that
+// way and keeps it in the settings its teammates follow; Only wins over
+// Direct and Pool given with it.
+func TestCreateTeamKeepsRoute(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		req       CreateTeamRequest
+		gateway   bool
+		only      string
+		pool, dir bool
+	}{
+		{CreateTeamRequest{Only: "claude", Direct: true, Pool: true}, true, "claude", false, false},
+		{CreateTeamRequest{Pool: true}, true, "", true, false},
+		{CreateTeamRequest{Direct: true, Pool: true}, false, "", false, true},
+	} {
+		req := c.req
+		req.Title, req.Description, req.Dir, req.Template = "Route", acptest.Script(acptest.Step{Say: "ok"}), t.TempDir(), TemplateSingle
+		req.Lead = MemberSpec{Agent: "fake"}
+		var ts TeamStatus
+		e.post(t, "/v1/teams", req, &ts)
+		meta, err := e.m.Session(ts.Lead)
+		if err != nil || meta.Gateway != c.gateway || meta.Only != c.only {
+			t.Fatalf("%+v: lead %+v %v", c.req, meta, err)
+		}
+		if set := e.h.settings(ts.ID); set.Only != c.only || set.Pool != c.pool || set.Direct != c.dir {
+			t.Fatalf("%+v: settings %+v", c.req, set)
+		}
+	}
+}
+
 func TestCapabilityTools(t *testing.T) {
 	dir := t.TempDir()
 	e := newEnv(t)

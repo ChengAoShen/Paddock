@@ -75,6 +75,24 @@ type CreateTeamRequest struct {
 	Gateway     bool  `json:"gateway,omitempty"` // ignored: the gateway is the default
 	Direct      bool  `json:"direct,omitempty"`  // agents bypass Paddock's gateway
 	AutoApprove bool  `json:"auto_approve,omitempty"`
+	// Pool sends the team's agents through the quota pool even where an
+	// agent's default is Direct; Only holds them to one vendor's own
+	// accounts ("claude", "codex"), as agentd's CreateRequest has them.
+	// With none of Direct, Pool and Only each agent's default decides.
+	Pool bool   `json:"pool,omitempty"`
+	Only string `json:"only,omitempty"`
+}
+
+// way is the request's one way to the models: Only before Direct before
+// Pool, as Settings.route reads them.
+func (req CreateTeamRequest) way() (direct, pool bool, only string) {
+	switch {
+	case req.Only != "":
+		return false, false, req.Only
+	case req.Direct:
+		return true, false, ""
+	}
+	return false, req.Pool, ""
 }
 
 // TeamStatus is a team as the board shows it.
@@ -270,7 +288,8 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	if err != nil {
 		return TeamStatus{}, err
 	}
-	set := Settings{Direct: req.Direct, AutoApprove: req.AutoApprove, Mode: req.Lead.Mode, Roster: req.Workers}
+	direct, pool, only := req.way()
+	set := Settings{Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Mode: req.Lead.Mode, Roster: req.Workers}
 	sb, _ := json.Marshal(set)
 	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Name: title, Template: req.Template, Settings: sb})
 	if err != nil {
@@ -282,7 +301,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	}
 	lead, leadMeta, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Model: req.Lead.Model, Mode: req.Lead.Mode,
-			Direct: req.Direct, AutoApprove: req.AutoApprove, Title: title, Node: req.Lead.Device},
+			Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Title: title, Node: req.Lead.Device},
 		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
 			TaskText: req.Description},
 	})
