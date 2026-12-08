@@ -71,7 +71,7 @@ func rules(c *ui.Context, p *nui.Page, st *state) {
 		case d.Err != nil:
 			msg := nui.ErrText(d.Err)
 			if errors.Is(d.Err, client.ErrUnsupported) || strings.Contains(d.Err.Error(), "not supported") {
-				msg = nui.T("This Hub's agentd doesn't keep approval rules yet; \"always allow\" goes to the agent itself.")
+				msg = nui.T("This Hub cannot keep rules yet. “Always allow” is remembered by the agent itself.")
 			}
 			ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text3)
 			return
@@ -79,12 +79,12 @@ func rules(c *ui.Context, p *nui.Page, st *state) {
 		ui.Row(c).Gap(8).Children(func() {
 			show := []nui.Option{
 				{Value: "", Label: nui.T("All")}, {Value: "agent", Label: nui.T("By agent")}, {Value: "project", Label: nui.T("By project")},
-				{Value: "device", Label: nui.T("By computer")}, {Value: "pattern", Label: nui.T("By pattern")},
+				{Value: "device", Label: nui.T("By machine")}, {Value: "pattern", Label: nui.T("By pattern")},
 			}
 			nui.Dropdown(c, &st.by, show, nui.DropdownOpts{Label: nui.T("Show"), Small: true})
 			ui.Spacer(c)
 			nui.Faint(c, nui.T("Dangerous operations always ask")).
-				Tooltip(nui.T("Dangerous operations (deleting outside the worktree, force push, secrets) always ask, whatever the rules."))
+				Tooltip(nui.T("Like deleting files, force pushing or touching secrets, whatever the rules"))
 			if nui.Btn(c, "＋ "+nui.T("Add a rule"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 				st.rule = &ruleForm{r: client.Rule{Decision: "allow"}}
 			}
@@ -184,7 +184,7 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 					nui.Chip(c, "", nui.T("Everything"))
 				}
 				if r.Session != "" {
-					nui.Chip(c, "", nui.T("One session"))
+					nui.Chip(c, "", nui.T("One conversation"))
 				}
 			})
 			if r.Note != "" {

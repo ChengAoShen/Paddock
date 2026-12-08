@@ -38,7 +38,7 @@ func secretary(c *ui.Context, p *nui.Page) {
 		nui.GroupHead(c, nui.T("Secretary Bot"))
 	})
 	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Secretary Bot is one standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used."), func() {
+		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
 			on := cur.Enabled
 			if nui.Toggle(c, &on).Label(nui.T("Turn Secretary Bot on")).Changed() {
 				save(func(x *client.SecretarySettings) { x.Enabled = on })
@@ -47,7 +47,7 @@ func secretary(c *ui.Context, p *nui.Page) {
 		if !cur.Enabled {
 			return
 		}
-		nui.SettingRow(c, nui.T("Agent program"), nui.T("Another program starts a new conversation; its notes stay."), func() {
+		nui.SettingRow(c, nui.T("Agent program"), nui.T("Changing it starts a new conversation. Notes stay."), func() {
 			agent := cur.Agent
 			var opts []nui.Option
 			for _, pr := range w.Programs {
@@ -59,13 +59,13 @@ func secretary(c *ui.Context, p *nui.Page) {
 				save(func(x *client.SecretarySettings) { x.Agent, x.Model = agent, "" })
 			}
 		})
-		nui.SettingRow(c, nui.T("Model"), nui.T("A mid-tier model is plenty; the model pill in its conversation changes it too."), func() {
+		nui.SettingRow(c, nui.T("Model"), nui.T("A mid-tier model is plenty"), func() {
 			model := cur.Model
 			if nui.ModelPicker(c, &model, w.Models, "", 220).Changed() {
 				save(func(x *client.SecretarySettings) { x.Model = model })
 			}
 		})
-		nui.SettingRow(c, nui.T("What it may do"), nui.T("Never a dangerous operation, a permission mode or a rule: those stay yours."), func() {
+		nui.SettingRow(c, nui.T("What it may do"), nui.T("Dangerous operations, modes and rules always stay yours"), func() {
 			act := cur.Act
 			if act != client.SecretaryAnswer {
 				act = client.SecretaryAdvise
@@ -82,7 +82,7 @@ func secretary(c *ui.Context, p *nui.Page) {
 				save(func(x *client.SecretarySettings) { x.Control = on })
 			}
 		})
-		nui.SettingRow(c, nui.T("Brief me"), nui.T("New approvals, messages to you and agents that fail reach it, at most once a minute, so it can tell you what matters."), func() {
+		nui.SettingRow(c, nui.T("Brief me"), nui.T("Approvals, messages and failures reach it, and it tells you what matters"), func() {
 			on := cur.Brief
 			if nui.Toggle(c, &on).Label(nui.T("Turn briefings on")).Changed() {
 				save(func(x *client.SecretarySettings) { x.Brief = on })
@@ -101,7 +101,7 @@ func secretary(c *ui.Context, p *nui.Page) {
 				}
 			})
 		}
-		nui.SettingRow(c, nui.T("Its conversation"), nui.T("It answers in the app's language and keeps what you prefer in NOTES.md, which a fresh conversation keeps."), func() {
+		nui.SettingRow(c, nui.T("Its conversation"), nui.T("It answers in the app's language and remembers your preferences"), func() {
 			ui.Row(c).Gap(8).Children(func() {
 				if s.Notes != "" && !p.App.Platform().Phone && w.Hub.Link == "local" {
 					if nui.Btn(c, nui.T("Open notes"), "", nui.BtnDefault, nui.BtnSm).Tooltip(s.Notes).Clicked() {
@@ -109,7 +109,7 @@ func secretary(c *ui.Context, p *nui.Page) {
 					}
 				}
 				if s.Session != "" {
-					if nui.Btn(c, nui.T("Reset conversation"), "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("A fresh conversation; its notes stay")).Clicked() {
+					if nui.Btn(c, nui.T("Reset conversation"), "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("A fresh conversation, notes kept")).Clicked() {
 						p.App.Do(func(ctx context.Context, src client.Source) error {
 							ops, ok := src.(client.SecretaryOps)
 							if !ok {

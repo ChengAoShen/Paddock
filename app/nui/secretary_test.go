@@ -53,7 +53,7 @@ func TestSecretaryOffEntry(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if a.Router.Path() != "/settings" || !tt.HasText("Secretary Bot is one standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used.") {
+	if a.Router.Path() != "/settings" || !tt.HasText("Watches every team and tells you what needs you. Off, it uses no quota.") {
 		t.Fatalf("not in Settings › Secretary: %s %q", a.Router.Path(), tt.Texts())
 	}
 	if tt.HasText("What it may do") {
@@ -200,7 +200,7 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Turn Secretary Bot on") && !tt.HasText("Secretary Bot is one standing conversation that keeps an eye on every team on this Hub for you: what needs you, suggestions on approvals. Off, nothing runs and no quota is used.") {
+	if !tt.HasText("Turn Secretary Bot on") && !tt.HasText("Watches every team and tells you what needs you. Off, it uses no quota.") {
 		t.Fatalf("not in Settings: %q", tt.Texts())
 	}
 

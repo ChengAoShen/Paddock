@@ -52,10 +52,10 @@ func init() {
 		"Look around a sample workspace first":                  "先看看示例工作区",
 		"Paste the pairing link from the other computer first.": "请先粘贴另一台电脑的配对链接。",
 		// Settings › Data › Source.
-		"This computer is part of another computer's network: its Hub keeps the agents, conversations and subscriptions.": "这台电脑属于另一台电脑的网络：那里的 Hub 保存 Agent、对话和订阅。",
-		"This computer is the Hub: agents run here, the computers you add run agents for it, phones pair with it.":        "这台电脑是 Hub：Agent 在这里运行，你添加的电脑为它运行 Agent，手机与它配对。",
-		"Another computer's network":       "另一台电脑的网络",
-		"{0} (another computer's network)": "{0}（另一台电脑的网络）",
+		"This machine is in another machine's network": "这台机器属于另一台机器的网络",
+		"This machine is the Hub":                      "这台机器就是 Hub",
+		"Another machine's network":                    "另一台机器的网络",
+		"{0} · another machine's network":              "{0} · 另一台机器的网络",
 	} {
 		zhNative[en] = zh
 	}

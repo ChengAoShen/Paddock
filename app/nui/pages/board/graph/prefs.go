@@ -101,7 +101,7 @@ func setFold(key string, open bool) { SetPrefs(func(p *Prefs) { p.Fold[key] = op
 // The English words of the choices (canvas.tsx), for menus: translate
 // them with nui.T.
 var (
-	GroupWords = map[GroupBy]string{ByProject: "By project", ByDevice: "By computer", ByVendor: "By vendor", ByStatus: "By status"}
+	GroupWords = map[GroupBy]string{ByProject: "By project", ByDevice: "By machine", ByVendor: "By vendor", ByStatus: "By status"}
 	SortWords  = map[SortMode]string{SortAttention: "Needs attention first", SortRecent: "Recent activity", SortName: "Name", SortCost: "Cost", SortCreated: "Created"}
 	FoldWords  = map[FoldBase]string{"open": "Expand all", "closed": "Collapse all", "auto": "Only active"}
 	SortModes  = []SortMode{SortAttention, SortRecent, SortName, SortCost, SortCreated}

@@ -32,7 +32,7 @@ var zhNative = map[string]string{
 	"From your SSH config":                 "来自你的 SSH 配置",
 	"Password, if no SSH key":              "密码，没有 SSH 密钥时填",
 	"Used once to set up a key, not saved": "只用一次来装密钥，不保存",
-	"End-to-end encrypted, nothing leaks.": "端到端加密，无泄漏",
+	"End-to-end encrypted":                 "端到端加密",
 	// Quota windows that limit one part of a plan.
 	"Extra usage":                            "额外用量",
 	"Apps":                                   "应用",

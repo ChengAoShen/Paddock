@@ -125,11 +125,11 @@ func messages(c *ui.Context, p *nui.Page) {
 			other = "⌘⏎"
 		}
 		title := nui.T("When the agent is working, Enter…")
-		hint := nui.T("{0} does the other. An agent that cannot be steered always queues.", other)
+		hint := nui.T("{0} does the other. Some agents can only queue.", other)
 		if p.Phone {
 			// A phone has the Send button and its menu, no keys to name.
 			title = nui.T("When the agent is working, Send…")
-			hint = nui.T("The button's menu has the other. An agent that cannot be steered always queues.")
+			hint = nui.T("The button's menu has the other. Some agents can only queue.")
 		}
 		nui.SettingRow(c, title, hint, func() {
 			how := s.WorkingEnter
@@ -190,16 +190,16 @@ func data(c *ui.Context, p *nui.Page) {
 	}
 	nui.GroupHead(c, nui.T("Data"))
 	nui.CardList(c, func() {
-		sub := nui.T("This computer is part of another computer's network: its Hub keeps the agents, conversations and subscriptions.")
+		sub := nui.T("This machine is in another machine's network")
 		switch s.Source {
 		case "mock":
-			sub = nui.T("A sample workspace that moves on its own: nothing runs.")
+			sub = nui.T("A sample that moves on its own. Nothing runs.")
 		case "live":
-			sub = nui.T("This computer is the Hub: agents run here, the computers you add run agents for it, phones pair with it.")
+			sub = nui.T("This machine is the Hub")
 		}
-		hubLabel := nui.T("Another computer's network")
+		hubLabel := nui.T("Another machine's network")
 		if name := currentHubName(p); name != "" {
-			hubLabel = nui.T("{0} (another computer's network)", name)
+			hubLabel = nui.T("{0} · another machine's network", name)
 		}
 		nui.SettingRow(c, nui.T("Source"), sub, func() {
 			var opts []nui.Option
@@ -252,7 +252,7 @@ func appSection(c *ui.Context, p *nui.Page, st *state) {
 	nui.GroupHead(c, nui.T("App"))
 	nui.CardList(c, func() {
 		nui.SettingRow(c, "Paddock "+p.App.Platform().ShellVersion,
-			nui.T("The app itself (window, sidebar, terminal) updates from paddock.ing, signed."), func() {
+			nui.T("Signed updates from paddock.ing"), func() {
 				if nui.Btn(c, nui.T("Check for updates"), "", nui.BtnDefault, nui.BtnSm).Disabled(!has).Clicked() && has {
 					run(p, st, "shell", up.CheckShellUpdate)
 				}
@@ -272,7 +272,7 @@ func remoteSection(c *ui.Context, p *nui.Page, st *state) {
 	nui.GroupHead(c, nui.T("Phones & remote"))
 	nui.CardList(c, func() {
 		nui.SettingRow(c, nui.T("Relay for phones away from home"),
-			nui.T("End-to-end encrypted, nothing leaks."), func() {
+			nui.T("End-to-end encrypted"), func() {
 				on := d.Value
 				if nui.Toggle(c, &on).Disabled(!d.Ready || st.busy == "relay").Changed() {
 					run(p, st, "relay", func() error {
@@ -309,15 +309,15 @@ func privacy(c *ui.Context, p *nui.Page) {
 	nui.GroupHead(c, nui.T("Privacy"))
 	nui.CardList(c, func() {
 		nui.SettingRow(c, nui.T("Mask secrets before they reach a vendor"),
-			nui.T("Keys, tokens and personal data in prompts are replaced with placeholders by the gateway."), func() {
+			nui.T("Keys and personal data in prompts become placeholders"), func() {
 				on := s.Mask
 				if nui.Toggle(c, &on).Changed() {
 					p.App.SaveSettings(func(s *nui.Settings) { s.Mask = on })
 				}
 			})
 		if !p.App.Platform().Phone {
-			nui.SettingRow(c, nui.T("Share the gateway on the local network"),
-				nui.T("Other computers can use your subscriptions through this one."), func() {
+			nui.SettingRow(c, nui.T("Share subscriptions on the local network"),
+				nui.T("Other machines use them through this one"), func() {
 					on := s.GatewayLAN
 					if nui.Toggle(c, &on).Changed() {
 						p.App.SaveSettings(func(s *nui.Settings) { s.GatewayLAN = on })
