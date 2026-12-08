@@ -16,24 +16,41 @@ var phoneRoots = map[string]bool{"board": true, "sessions": true, "quotas": true
 
 // PhoneView is the content of a phone tab's window, starting at path
 // ("/board", "/sessions", "/quotas", "/me").
-func (a *App) PhoneView(path string) func(c *ui.Context) {
+func (a *App) PhoneView(path string) func(c *ui.Context) { return a.PhoneViewBar(path, nil) }
+
+// PhoneViewBar is PhoneView in a window whose navigation bar is the
+// system's: the bar shows the page's title and the back button (the
+// router's pages are the system's stack of screens), so the pages show
+// neither, and setBar is told the buttons the page shown puts at the
+// bar's end, each time they change.
+func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Context) {
 	router := ui.NewRouter(path)
 	router.Transition = ui.TransitionNone
+	router.SystemStack = true
 	root, _ := splitPath(path)
+	sent := ""
 	return func(c *ui.Context) {
 		a.applyTheme(c)
 		k := Tok(c)
 		c.Root().Background(k.SheetBG)
+		// The system's bar has the title and the back button where it
+		// shows the router's pages as its stack.
+		sys := router.InSystemStack(c)
+		var actions []BarAction
+		var bar *[]BarAction
+		if sys {
+			bar = &actions
+		}
 		ui.Column(c).Fill().Children(func() {
 			router.View(c, func(r *ui.Route) {
 				head, _ := splitPath(r.Path())
 				if d, ok := Lookup(head); ok && d.PhoneScreen {
-					a.buildPage(c, r, router, true)
+					a.buildPageBar(c, r, router, true, bar)
 					return
 				}
 				Scroll(c).Grow(1).Children(func() {
 					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).Children(func() {
-						if head != root && !phoneRoots[head] || router.CanGoBack() {
+						if !sys && (head != root && !phoneRoots[head] || router.CanGoBack()) {
 							b := ui.ButtonBase(c).Height(36).Gap(2).Justify(ui.Start).TextColor(k.AccentInk).Label(T("Back"))
 							b.Children(func() {
 								Icon(c, "chevron.left", 18)
@@ -58,11 +75,21 @@ func (a *App) PhoneView(path string) func(c *ui.Context) {
 								}
 							})
 						}
-						a.buildPage(c, r, router, true)
+						a.buildPageBar(c, r, router, true, bar)
 					})
 				})
 			})
 		})
+		if sys && setBar != nil {
+			sig := "|"
+			for _, b := range actions {
+				sig += b.Title + "\x00" + b.Symbol + "|"
+			}
+			if sig != sent {
+				sent = sig
+				setBar(actions)
+			}
+		}
 		a.overlays(c)
 	}
 }

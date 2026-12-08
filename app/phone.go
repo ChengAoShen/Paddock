@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/plugins/push"
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/nui"
 	"paddock/app/shellicons"
 )
 
@@ -60,8 +61,30 @@ func startPhone() {
 			route = first
 		}
 		title := tr(tab.title, tabTitles[tab.title])
-		w := mygo.NewWindow(mygo.WindowOptions{Title: title, Hidden: true,
-			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)", Content: ui.View(a.PhoneView(route))})
+		// The system's bar at the top has the page's title and the back
+		// button, and the buttons the page puts at its end.
+		var w *mygo.Window
+		var barMu sync.Mutex
+		var barItems []mygo.BarItem
+		setBar := func(actions []nui.BarAction) {
+			items := make([]mygo.BarItem, len(actions))
+			for i, b := range actions {
+				click := b.Click
+				items[i] = mygo.BarItem{Title: b.Title, Symbol: b.Symbol, Icon: tabIconPNG(b.Symbol),
+					OnClick: func() { w.Update(click) }}
+			}
+			barMu.Lock()
+			barItems = items
+			barMu.Unlock()
+			// Told while a frame builds: the bar takes the last ones after it.
+			go func() {
+				barMu.Lock()
+				defer barMu.Unlock()
+				mygo.SetBarItems(w, barItems...)
+			}()
+		}
+		w = mygo.NewWindow(mygo.WindowOptions{Title: title, Hidden: true,
+			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)", Content: ui.View(a.PhoneViewBar(route, setBar))})
 		if i == 0 {
 			first := w
 			a.Attach(func(fn func()) {

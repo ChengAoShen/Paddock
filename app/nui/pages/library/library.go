@@ -39,7 +39,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 		if p.Phone {
-			ui.Text(c, nui.T("Library")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+			nui.PhoneTitle(c, p, nui.T("Library"))
 		} else {
 			nui.PageHead(c, nui.T("Library"), nui.T("Instructions, MCP servers, skills and sub-agents, written once and installed into every agent's own format."), importBtn)
 		}

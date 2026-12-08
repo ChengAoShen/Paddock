@@ -90,7 +90,7 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 		items = f
 	}
 	if p.Phone {
-		ui.Text(c, nui.T("Deliverables")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 2, 0)
+		nui.PhoneTitle(c, p, nui.T("Deliverables"))
 		nui.Muted(c, nui.T("Screenshots, documents, prototypes and patches the agents shared.")).Wrap()
 	} else {
 		nui.PageHead(c, nui.T("Deliverables"), nui.T("Screenshots, documents, prototypes and patches the agents shared."), nil)

@@ -94,12 +94,18 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		}
 		if p.Phone {
-			ui.Text(c, nui.T("Quotas")).FontSize(30).Bold().LetterSpacing(-0.6).TextColor(k.Text).Padding(10, 0, 8, 0)
-			ui.Row(c).Justify(ui.Center).Children(func() {
-				if nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Clicked() {
-					p.Go("/quotas?add=1")
-				}
-			})
+			// Adding is a button of the title's row: the system's bar, or
+			// beside the page's own title.
+			add := func() { p.Go("/quotas?add=1") }
+			if !p.BarAction(nui.T("Add subscription"), "plus", add) {
+				ui.Row(c).Gap(8).Children(func() {
+					nui.PhoneTitle(c, p, nui.T("Quotas"))
+					ui.Spacer(c)
+					if nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
+						add()
+					}
+				})
+			}
 			stats(false)
 			cards()
 			addDialog(c, p, w.Source == "live")

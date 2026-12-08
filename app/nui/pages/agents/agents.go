@@ -64,7 +64,7 @@ func view(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	root.Children(func() {
 		if p.Phone {
-			ui.Text(c, nui.T("Agent programs")).FontSize(30).Bold().Padding(10, 0, 8, 0)
+			nui.PhoneTitle(c, p, nui.T("Agent programs"))
 		} else {
 			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each device, how Paddock talks to them (ACP), and what each starts with. Every agent goes through the gateway unless set to direct."), nil)
 		}

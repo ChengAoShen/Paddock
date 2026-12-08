@@ -84,6 +84,38 @@ type Page struct {
 	Head, Rest string
 	// Phone is true in a phone's tab, false on the desktop.
 	Phone bool
+	// SystemBar is true where the system's navigation bar shows the page's
+	// title and the back button over the page (a phone's tab): the page
+	// then shows neither itself.
+	SystemBar bool
+	bar       *[]BarAction
+}
+
+// BarAction is a button of a phone's navigation bar, at its end.
+type BarAction struct {
+	Title  string // names it, e.g. "Add subscription"
+	Symbol string // its icon's name, e.g. "plus"
+	Click  func()
+}
+
+// BarAction puts a button at the end of the system's navigation bar while
+// the page shows, and reports whether it did: where it reports false (no
+// such bar), the page shows a button of its own.
+func (p *Page) BarAction(title, symbol string, click func()) bool {
+	if !p.SystemBar || p.bar == nil {
+		return false
+	}
+	*p.bar = append(*p.bar, BarAction{Title: title, Symbol: symbol, Click: click})
+	return true
+}
+
+// PhoneTitle is the large title at the top of a phone's page, which shows
+// only where the system's bar does not show the title already.
+func PhoneTitle(c *ui.Context, p *Page, title string) {
+	if p.SystemBar {
+		return
+	}
+	ui.Text(c, title).FontSize(30).Bold().LetterSpacing(-0.6).TextColor(Tok(c).Text).Padding(10, 0, 8, 0)
 }
 
 // Query reads the page's query, e.g. Query("view") of /board?view=graph.
@@ -144,8 +176,18 @@ var ownStage = map[string]bool{"board": true, "session": true, "onboarding": tru
 
 // buildPage builds the page a route shows, with the router of its window.
 func (a *App) buildPage(c *ui.Context, r *ui.Route, router *ui.Router, phone bool) {
+	a.buildPageBar(c, r, router, phone, nil)
+}
+
+// phoneTitles are the names a phone's bar gives the pages its tabs open
+// on, the tabs' own.
+var phoneTitles = map[string]string{"board": "Board", "quotas": "Quotas"}
+
+// buildPageBar is buildPage that collects the page's buttons for the
+// system's navigation bar in bar, where the bar shows (bar is not nil).
+func (a *App) buildPageBar(c *ui.Context, r *ui.Route, router *ui.Router, phone bool, bar *[]BarAction) {
 	head, rest := splitPath(r.Path())
-	p := &Page{App: a, Route: r, Router: router, Head: head, Rest: rest, Phone: phone}
+	p := &Page{App: a, Route: r, Router: router, Head: head, Rest: rest, Phone: phone, SystemBar: bar != nil, bar: bar}
 	switch head {
 	case "task":
 		// A task opens its lead's session.
@@ -164,6 +206,9 @@ func (a *App) buildPage(c *ui.Context, r *ui.Route, router *ui.Router, phone boo
 		return
 	}
 	r.Title(TitleOf(head))
+	if t, ok := phoneTitles[head]; ok && phone {
+		r.Title(T(t))
+	}
 	d, ok := Lookup(head)
 	if !ok {
 		d = PageDef{Head: head, View: placeholder}

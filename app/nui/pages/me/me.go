@@ -27,7 +27,7 @@ var msg string
 func view(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	w := p.Workspace()
-	ui.Text(c, nui.T("Me")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+	nui.PhoneTitle(c, p, nui.T("Me"))
 	if w == nil {
 		nui.Loading(c)
 		return

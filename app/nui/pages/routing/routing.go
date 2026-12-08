@@ -60,7 +60,7 @@ func view(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	root.Children(func() {
 		if p.Phone {
-			ui.Text(c, nui.T("Routing & groups")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+			nui.PhoneTitle(c, p, nui.T("Routing & groups"))
 		} else {
 			nui.PageHead(c, nui.T("Routing & groups"), nui.T("A group is a model name agents can use (group/coding); the gateway picks an account for every request."), nil)
 		}

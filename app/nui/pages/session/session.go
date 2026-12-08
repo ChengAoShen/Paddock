@@ -110,6 +110,11 @@ func loadDetail(p *nui.Page, id string) nui.Data[*client.SessionDetail] {
 func view(c *ui.Context, p *nui.Page) {
 	id := sessionID(p)
 	w := p.Workspace()
+	if p.SystemBar {
+		// A conversation has the screen, without the bar of tabs.
+		p.SetTitle(nui.T("Conversation"))
+		p.Route.HideTabs()
+	}
 	if id == "" {
 		frame(c, p, func() { nui.Empty(c, nui.T("No session"), nil) })
 		return
@@ -132,6 +137,10 @@ func view(c *ui.Context, p *nui.Page) {
 	det := d.Value
 	st := stateOf(id)
 	p.SetTitle(nui.RoleName(det.Agent))
+	if p.SystemBar {
+		// The page's header names the agent, under the system's bar.
+		p.SetTitle(nui.T("Conversation"))
+	}
 	if nui.Can(w, "full") && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
 		openSplit(st, selectionOf(st, det), "")
 	}
@@ -227,17 +236,25 @@ func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 // phoneBack is the phone's back bar (.backbar), with what goes at its end.
 func phoneBack(c *ui.Context, p *nui.Page, end func()) {
 	k := nui.Tok(c)
+	// The system's bar has the back button, but for a conversation opened
+	// with nothing behind it.
+	own := !p.SystemBar || !p.Router.CanGoBack()
+	if !own && end == nil {
+		return
+	}
 	ui.Row(c).Height(52).Padding(0, 12, 0, 8).Gap(8).Shrink(0).Children(func() {
-		b := ui.ButtonBase(c).Height(40).Padding(0, 4).Gap(2).TextColor(k.AccentInk).Label(nui.T("Back"))
-		b.Children(func() {
-			nui.Icon(c, "chevron.left", 18)
-			ui.Text(c, nui.T("Back")).FontSize(16)
-		})
-		if b.Clicked() {
-			if p.Router.CanGoBack() {
-				p.Back()
-			} else {
-				p.Replace("/sessions")
+		if own {
+			b := ui.ButtonBase(c).Height(40).Padding(0, 4).Gap(2).TextColor(k.AccentInk).Label(nui.T("Back"))
+			b.Children(func() {
+				nui.Icon(c, "chevron.left", 18)
+				ui.Text(c, nui.T("Back")).FontSize(16)
+			})
+			if b.Clicked() {
+				if p.Router.CanGoBack() {
+					p.Back()
+				} else {
+					p.Replace("/sessions")
+				}
 			}
 		}
 		ui.Spacer(c)

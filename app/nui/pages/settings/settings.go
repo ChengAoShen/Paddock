@@ -45,7 +45,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if !p.Phone {
 			nui.PageHead(c, nui.T("Settings"), "", nil)
 		} else {
-			ui.Text(c, nui.T("Settings")).FontSize(30).Bold().Padding(10, 0, 8, 0)
+			nui.PhoneTitle(c, p, nui.T("Settings"))
 		}
 		appearance(c, p)
 		data(c, p)

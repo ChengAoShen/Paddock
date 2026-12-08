@@ -30,13 +30,27 @@ type filters struct {
 }
 
 var (
-	saved    filters
-	imported []string
-	list     ui.ListState
+	// phoneFilters is whether a phone shows the dropdowns, which are
+	// folded behind the Filters button there.
+	phoneFilters bool
+	saved        filters
+	imported     []string
+	list         ui.ListState
 )
 
 var statuses = []client.Status{client.StatusRunning, client.StatusWaiting, client.StatusError, client.StatusIdle,
 	client.StatusDone, client.StatusStopped, client.StatusQueued}
+
+// count is how many dropdowns narrow the list.
+func (f filters) count() int {
+	n := 0
+	for _, v := range []string{f.project, f.program, f.device, f.status, f.since} {
+		if v != "" {
+			n++
+		}
+	}
+	return n
+}
 
 func (f filters) any() bool {
 	return f.project != "" || f.program != "" || f.device != "" || f.status != "" || f.since != "" || strings.TrimSpace(f.q) != ""
@@ -110,14 +124,37 @@ func view(c *ui.Context, p *nui.Page) {
 		placeholder = nui.T("Search the text of every conversation")
 	}
 	if p.Phone {
-		ui.Text(c, nui.T("Conversations")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+		nui.PhoneTitle(c, p, nui.T("Conversations"))
 		nui.SearchField(c, &f.q, placeholder)
-		ui.Row(c).Gap(6).Wrap().Padding(4, 0).Children(func() {
+		// One row: which conversations, and the button that unfolds the
+		// dropdowns, which says how many of them narrow the list.
+		ui.Row(c).Gap(8).Padding(4, 0).Children(func() {
 			archSeg(c, f)
-			if w != nil {
-				filterBar(c, w, f, d.Value.rows)
+			ui.Spacer(c)
+			label := nui.T("Filters")
+			if n := f.count(); n > 0 {
+				label += fmt.Sprintf(" · %d", n)
+			}
+			b := nui.Btn(c, label, "filter", nui.BtnDefault, nui.BtnSm)
+			if phoneFilters || f.count() > 0 {
+				b.Background(k.AccentSoft)
+			}
+			if b.Clicked() {
+				phoneFilters = !phoneFilters
 			}
 		})
+		if phoneFilters && w != nil {
+			nui.Card(c).Padding(12).Gap(8).Children(func() {
+				filterBar(c, w, f, d.Value.rows, true)
+				if f.count() > 0 {
+					ui.Row(c).Justify(ui.End).Children(func() {
+						if nui.Btn(c, nui.T("Clear filters"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+							*f = filters{arch: f.arch, q: f.q}
+						}
+					})
+				}
+			})
+		}
 		notice(c, p)
 		body()
 		if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnMd).Margin(12, 0).Clicked() {
@@ -138,7 +175,7 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 			ui.Row(c).Gap(8).Wrap().Children(func() {
 				if w != nil {
-					filterBar(c, w, f, d.Value.rows)
+					filterBar(c, w, f, d.Value.rows, false)
 				}
 				if f.any() {
 					if nui.Btn(c, nui.T("Clear filters"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
@@ -166,8 +203,9 @@ func archSeg(c *ui.Context, f *filters) {
 	nui.Seg(c, &f.arch, nui.Opts("", nui.T("Active"), "only", nui.T("Archived"), "all", nui.T("All")))
 }
 
-// filterBar is the dropdowns: project, agent, device, time, status.
-func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.ConversationRow) {
+// filterBar is the dropdowns: project, agent, device, time, status. On a
+// phone they are fields of equal width, two to a row.
+func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.ConversationRow, phone bool) {
 	all := nui.T("All")
 	withAll := func(opts []nui.Option) []nui.Option { return append([]nui.Option{{Value: "", Label: all}}, opts...) }
 	var projects []nui.Option
@@ -211,8 +249,13 @@ func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.Con
 	for _, s := range statuses {
 		sts = append(sts, nui.Option{Value: string(s), Label: nui.StatusText(s)})
 	}
+	cell := func(e ui.Element) {
+		if phone {
+			e.Grow(1).Basis(0).MinWidth(0)
+		}
+	}
 	dd := func(v *string, label string, opts []nui.Option) {
-		nui.Dropdown(c, v, opts, nui.DropdownOpts{Label: label, Placeholder: all, Small: true})
+		cell(nui.Dropdown(c, v, opts, nui.DropdownOpts{Label: label, Placeholder: all, Small: !phone, Field: phone}))
 	}
 	// Project, agent and device choose several (the web's multi
 	// dropdowns); the filter keeps them comma-separated.
@@ -221,15 +264,34 @@ func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.Con
 		if *v != "" {
 			vals = strings.Split(*v, ",")
 		}
-		if nui.MultiDropdown(c.Key("f-"+label), &vals, opts, all, nui.DropdownOpts{Label: label, Small: true}).Changed() {
+		e := nui.MultiDropdown(c.Key("f-"+label), &vals, opts, all, nui.DropdownOpts{Label: label, Small: !phone, Field: phone})
+		cell(e)
+		if e.Changed() {
 			*v = strings.Join(vals, ",")
 		}
 	}
+	since := []nui.Option{{Value: "", Label: nui.T("Any time")}, {Value: "1d", Label: nui.T("Last 24 hours")},
+		{Value: "7d", Label: nui.T("Last 7 days")}, {Value: "30d", Label: nui.T("Last 30 days")}}
+	// A phone offers the devices only where there is more than one.
+	devs := sorted(devices)
+	if phone {
+		ui.Row(c).Gap(8).Children(func() {
+			multi(&f.project, nui.T("Project"), projects)
+			multi(&f.program, nui.T("Agent"), sorted(programs))
+		})
+		ui.Row(c).Gap(8).Children(func() {
+			dd(&f.status, nui.T("Status"), withAll(sts))
+			dd(&f.since, nui.T("Time"), since)
+		})
+		if len(devs) > 1 || f.device != "" {
+			ui.Row(c).Gap(8).Children(func() { multi(&f.device, nui.T("Device"), devs) })
+		}
+		return
+	}
 	multi(&f.project, nui.T("Project"), projects)
 	multi(&f.program, nui.T("Agent"), sorted(programs))
-	multi(&f.device, nui.T("Device"), sorted(devices))
-	dd(&f.since, nui.T("Time"), []nui.Option{{Value: "", Label: nui.T("Any time")}, {Value: "1d", Label: nui.T("Last 24 hours")},
-		{Value: "7d", Label: nui.T("Last 7 days")}, {Value: "30d", Label: nui.T("Last 30 days")}})
+	multi(&f.device, nui.T("Device"), devs)
+	dd(&f.since, nui.T("Time"), since)
 	dd(&f.status, nui.T("Status"), withAll(sts))
 }
 

@@ -108,7 +108,7 @@ func view(c *ui.Context, p *nui.Page) {
 		manageNodes := inShell && (w.Source == "mock" || can(w, "full"))
 
 		if p.Phone {
-			ui.Text(c, nui.T("Devices")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+			nui.PhoneTitle(c, p, nui.T("Devices"))
 		} else {
 			ui.Column(c).Gap(4).Margin(4, 0, 16, 0).Children(func() {
 				ui.Text(c, nui.T("Devices")).FontSize(nui.FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text)

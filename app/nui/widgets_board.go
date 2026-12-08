@@ -386,6 +386,9 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 	if o.Width > 0 {
 		b.Width(o.Width)
 	}
+	if o.Field {
+		b.Background(k.FieldBG).BorderColor(k.FieldBorder).MaxWidth(1e5).Shrink(1).MinWidth(0).Justify(ui.Start)
+	}
 	open := ui.Local(b, "open", func() bool { return false })
 	set := len(names) > 0
 	if *open || set {
@@ -406,6 +409,9 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 			ui.Text(c, o.Label).FontSize(fs).TextColor(k.Text3).SingleLine()
 		}
 		t := ui.Text(c, text).FontSize(fs).SingleLine().Shrink(1)
+		if o.Field {
+			t.Grow(1).MinWidth(0)
+		}
 		if set {
 			t.TextColor(k.AccentInk).FontWeight(600)
 		} else {

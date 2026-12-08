@@ -602,7 +602,6 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 // ── Phone: trees by project, folded, the graph one tap away ──
 
 func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	k := nui.Tok(c)
 	if st.inGraph && w != nil {
 		ui.Column(c).Height(func() float32 { _, h := c.Size(); return h - 32 }()).Children(func() {
 			var in []client.Agent
@@ -616,7 +615,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		})
 		return
 	}
-	ui.Text(c, nui.T("Team board")).FontSize(30).Bold().TextColor(k.Text).Padding(10, 0, 8, 0)
+	nui.PhoneTitle(c, p, nui.T("Team board"))
 	if w == nil {
 		nui.Loading(c)
 		return
