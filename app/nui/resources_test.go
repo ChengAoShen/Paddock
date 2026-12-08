@@ -349,7 +349,7 @@ func TestAgentsPage(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Agent programs", "Claude Code", "Codex", "Through gateway", "Set up", "Defaults"} {
+	for _, s := range []string{"Agent programs", "Claude Code", "Codex", "Quota pool", "Set up", "Defaults"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -523,7 +523,7 @@ func TestAgentsDevicesMatrix(t *testing.T) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("Set up") || tt.HasText("Through gateway") {
+	if tt.HasText("Set up") || tt.HasText("Quota pool") {
 		t.Errorf("the programs list shows under the matrix: %q", tt.Texts())
 	}
 	// The first Install is Antigravity on the build server (the Hub has it).

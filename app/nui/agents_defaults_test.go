@@ -64,7 +64,7 @@ func TestDefaultsEditorClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("Be brief.")
-	if err := tt.Click("An absolute path on the computer the agent runs on"); err != nil {
+	if err := tt.Click("An absolute path on the agent's machine"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("/data/shared")
@@ -111,7 +111,7 @@ func TestDefaultsEditorByProgram(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	openDefaults(t, tt, "Codex")
-	for _, s := range []string{"Compact at (tokens)", "Web search", "Collaboration mode", "Fast mode", "Extra directories", "Custom instructions", "Codex takes a token count, not a share of the window."} {
+	for _, s := range []string{"Compact at (tokens)", "Web search", "Collaboration mode", "Fast mode", "Extra directories", "Custom instructions", "Codex takes a token count, not a percentage"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q for Codex in %q", s, tt.Texts())
 		}
@@ -156,7 +156,7 @@ func TestDefaultsEditorByProgram(t *testing.T) {
 	// OpenCode has no threshold of its own but its sessions list /compact:
 	// the slider is Paddock's, said so.
 	openDefaults(t, tt, "OpenCode")
-	for _, s := range []string{"Auto-compact", "Compact threshold", "Compact at 80% of the window (Paddock runs /compact between turns)"} {
+	for _, s := range []string{"Auto-compact", "Compact threshold", "Compact at 80% of the window by running /compact"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q for OpenCode in %q", s, tt.Texts())
 		}

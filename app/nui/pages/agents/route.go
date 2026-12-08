@@ -76,9 +76,9 @@ func routeChoice(c *ui.Context, p *nui.Page, w *client.Workspace, id string, cur
 func wayLine(way, vendor string) string {
 	switch way {
 	case wayOnly:
-		return nui.T("Through the gateway, but only on your own {0} accounts: when one runs out the next takes over. No other vendor is used.", vendor)
+		return nui.T("Only your own {0} accounts, the next when one runs out", vendor)
 	case wayDirect:
-		return nui.T("Skips the gateway: the agent's own sign-in, as if Paddock weren't there. No routing, no switching accounts, usage not counted per session.")
+		return nui.T("Its own sign-in, outside the pool")
 	}
-	return nui.T("Through the gateway: routed to the pool's accounts and models, switching when one runs out.")
+	return nui.T("Uses the pool, switching when an account runs out")
 }

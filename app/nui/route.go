@@ -38,9 +38,9 @@ func RouteLabel(a client.Agent) string {
 func RouteTip(a client.Agent) string {
 	switch {
 	case a.Only != "":
-		return T("Through Paddock's gateway, on your own {0} accounts alone: when one runs out the next takes over. Its usage counts on those accounts in Subscriptions.", VendorName(a.Only, ""))
+		return T("Only your own {0} accounts, the next when one runs out", VendorName(a.Only, ""))
 	case a.Direct:
-		return T("Talks to {0} itself on your own sign-in, not through Paddock's gateway: the pool does not route it and does not count its usage per session. It draws on that sign-in's own quota.", VendorName(a.Program, a.ProgramName))
+		return T("Your own {0} sign-in, outside the pool", VendorName(a.Program, a.ProgramName))
 	}
-	return T("Through Paddock's gateway: routed to the pool's accounts, its usage counted per session.")
+	return T("Uses the pool's accounts, usage counted per conversation")
 }

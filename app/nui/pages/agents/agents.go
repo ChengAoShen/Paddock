@@ -83,7 +83,7 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Row(c).Margin(0, 0, 10, 0).Children(tabs)
 			}
 		} else {
-			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each device, how Paddock talks to them (ACP), and what each starts with. Every agent goes through the gateway unless set to direct."), tabs)
+			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each machine and how each starts"), tabs)
 		}
 		if w == nil {
 			nui.Loading(c)
@@ -96,7 +96,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		if len(w.Programs) == 0 {
 			nui.Empty(c, nui.T("No agent programs found"), func() {
-				ui.Text(c, nui.T("agentd lists the agents it can start; install one with its command.")).TextAlign(ui.Center)
+				ui.Text(c, nui.T("Install a coding agent and it shows up here")).TextAlign(ui.Center)
 			})
 			return
 		}
@@ -195,7 +195,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 			case pr.Wiring == "direct" || d.Direct:
 				ui.Text(c, nui.T("Direct to vendor")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 			default:
-				nui.Chip(c, "", nui.T("Through gateway"))
+				nui.Chip(c, "", nui.T("Quota pool"))
 			}
 		})
 		// The actions.
@@ -562,14 +562,14 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 				}
 				ui.Text(c, title).FontWeight(600).TextColor(k.Text)
 				if len(d.Changes) > 0 {
-					ui.Text(c, nui.T("Changed, with a backup Paddock can restore:")).FontSize(nui.FSSm).TextColor(k.Text3)
+					ui.Text(c, nui.T("Changed, with a backup:")).FontSize(nui.FSSm).TextColor(k.Text3)
 					for _, ch := range d.Changes {
 						ui.Text(c.Key(ch), ch).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Selectable()
 					}
 				} else if launch {
-					ui.Text(c, nui.T("Paddock gives it the gateway when it starts it: its own config is untouched.")).FontSize(nui.FSSm).TextColor(k.Text3)
+					ui.Text(c, nui.T("Set when Paddock starts it. Its own settings are untouched.")).FontSize(nui.FSSm).TextColor(k.Text3)
 				} else {
-					ui.Text(c, nui.T("Its own config needed no change.")).FontSize(nui.FSSm).TextColor(k.Text3)
+					ui.Text(c, nui.T("Its own settings needed no change.")).FontSize(nui.FSSm).TextColor(k.Text3)
 				}
 			default:
 				choice(wayPool, nui.T("Quota pool"), wayLine(wayPool, vendor)+" "+nui.T("Pick the model it starts with."))
@@ -587,9 +587,9 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					if cur.Wireable {
 						note = ""
 						if s.mode == wayPool {
-							note = nui.T("Paddock points its own config at the gateway and keeps a backup.")
+							note = nui.T("Paddock changes its settings to use the pool and keeps a backup")
 						} else if cur.Wired {
-							note = nui.T("Paddock puts its own config back as it was.")
+							note = nui.T("Paddock puts its settings back as they were")
 						}
 					}
 					if note != "" {

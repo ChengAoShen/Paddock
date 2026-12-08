@@ -67,7 +67,7 @@ func TestDefaultsEditorClaudeExtras(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	wantTexts(t, tt, "Claude Code", []string{"Hooks", "Without it, your own hooks (and status line) run as in your terminal."}, nil)
+	wantTexts(t, tt, "Claude Code", []string{"Hooks", "When off, your hooks and status line run as in your terminal"}, nil)
 	if err := tt.Click("Hooks: off"); err != nil {
 		t.Fatalf("%v in %q", err, tt.Texts())
 	}

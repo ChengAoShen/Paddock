@@ -421,7 +421,7 @@ func editorField(c *ui.Context, p *nui.Page, label, unverified string, build fun
 func unverifiedTag(c *ui.Context, program string) {
 	k := nui.Tok(c)
 	ui.Row(c).Height(16).Padding(0, 6).Radius(nui.RTag).Background(k.Well).Shrink(0).
-		Tooltip(nui.T("Set from {0}'s documentation; Paddock has not run it to confirm.", program)).Children(func() {
+		Tooltip(nui.T("Taken from {0}'s documentation, not tested by Paddock", program)).Children(func() {
 		ui.Text(c, nui.T("not verified by Paddock")).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.Text3).SingleLine()
 	})
 }
@@ -637,7 +637,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 						}
 						if caps.CompactVia != "" {
 							// The program has no threshold: Paddock runs its command.
-							text = nui.T("Compact at {0}% of the window (Paddock runs {1} between turns)", int(d.share), "/"+caps.CompactVia)
+							text = nui.T("Compact at {0}% of the window by running {1}", int(d.share), "/"+caps.CompactVia)
 						}
 						ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 					})
@@ -646,14 +646,14 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 				field(nui.T("Compact at (tokens)"), func() {
 					ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
 						fit(p, nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono))
-						nui.Faint(c, nui.T("{0} takes a token count, not a share of the window.", pr.Name))
+						nui.Faint(c, nui.T("{0} takes a token count, not a percentage", pr.Name))
 					})
 				})
 			case "tokens_or_percent":
 				field(nui.T("Compact at (tokens or %)"), func() {
 					ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
 						fit(p, nui.TextBox(c, &d.tokens, nui.T("The agent's own threshold")).Width(200).Font(nui.Mono))
-						nui.Faint(c, nui.T("A token count such as 700000, or a share of the window such as 80%."))
+						nui.Faint(c, nui.T("Tokens like 700000, or a share like 80%"))
 					})
 				})
 			default:
@@ -768,7 +768,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 								})
 							}
 							ui.Row(c).Gap(6).Children(func() {
-								in := nui.TextBox(c, &d.dir, nui.T("An absolute path on the computer the agent runs on")).Grow(1).MinWidth(0).Font(nui.Mono)
+								in := nui.TextBox(c, &d.dir, nui.T("An absolute path on the agent's machine")).Grow(1).MinWidth(0).Font(nui.Mono)
 								add := nui.Btn(c, nui.T("Add"), "", nui.BtnDefault, nui.BtnSm).Disabled(strings.TrimSpace(d.dir) == "")
 								if p.Phone {
 									in.Height(44)
@@ -829,7 +829,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 					}
 					r.Children(func() {
 						nui.Toggle(c, &d.hooksOff).Label(nui.T("Hooks: off"))
-						nui.Faint(c, nui.T("Without it, your own hooks (and status line) run as in your terminal."))
+						nui.Faint(c, nui.T("When off, your hooks and status line run as in your terminal"))
 					})
 				})
 			}
@@ -867,7 +867,7 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 		if d.err != "" {
 			nui.ErrorText(c, d.err)
 		} else {
-			nui.Faint(c, nui.T("New sessions start with these; running ones keep theirs."))
+			nui.Faint(c, nui.T("New conversations start with these"))
 		}
 	})
 }
