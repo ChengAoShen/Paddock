@@ -49,12 +49,31 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 
 **First run**:
 
-1. Open Paddock and choose **This computer**: it finds the agents you have installed (Claude Code, Codex, OpenCode…) under **Agent programs**, and installs or sets up the others in one click.
+1. Open Paddock and choose **Use this computer**: it finds the agents you have installed (Claude Code, Codex, OpenCode…) under **Agent programs**, and installs or sets up the others in one click.
 2. Add your subscriptions and API keys under **Subscriptions & quotas**; every agent can then use the pool.
 3. **New team**: pick a project, a workflow and the agents, write the task, and start. Approvals come to the board's right panel.
 4. On the computer open **Devices › Pair a device** and scan the code with the Paddock app on your phone. The desktop app itself serves paired phones (same network, or through the end-to-end encrypted relay when away) while it is open on **This computer**; no `paddock hub` needed.
 
 **From source** (Go 1.27+): `cd app && go tool mygo dev`
+
+### Your computers, one Hub
+
+- **Hub**: the one computer that keeps the agents, conversations and subscriptions. With a single computer, that computer is the Hub.
+- **Computers** you add (Devices › Add a computer, over SSH or with an invite code) run agents for the Hub; Paddock installs itself on them.
+- **Devices** (phones, or a laptop that joined the network) pair with the Hub to follow along and approve; a joined computer can also run agents for it (Devices › Also run agents on this computer).
+
+**A headless server as the Hub**, with the CLI from [Releases](https://github.com/ChengAoShen/Paddock/releases/latest) (`paddock-cli-<version>-<os>-<arch>`, listed in `SHA256SUMS`):
+
+```sh
+curl -fLo paddock https://github.com/ChengAoShen/Paddock/releases/download/v0.0.5/paddock-cli-0.0.5-linux-amd64
+chmod +x paddock
+./paddock gateway &          # the model gateway (keep it running: nohup, tmux, a service)
+./paddock agentd --detach    # the agent service, in the background
+./paddock hub &              # serves paired devices (local network + encrypted relay)
+./paddock pair --perm full   # prints a pairing link: paste it in the app's onboarding (Join a network) or Devices › Join
+```
+
+Or let the app do it: **Devices**, a computer's menu › **Make this the Hub…** (or the button in **Add a computer**) puts Paddock on that machine over SSH, starts these services there, pairs this computer with it and offers **Switch to it now**. The services run until that machine restarts (start them again as above). Nothing moves: conversations and subscriptions on the old Hub stay there. To switch back, **Settings › Data › Source › This computer**, or this computer's card on the Devices page › **Use this computer as the Hub again**.
 
 ## In detail
 
