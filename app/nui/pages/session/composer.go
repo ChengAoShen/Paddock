@@ -266,7 +266,9 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				if p.Phone {
 					// Queue and its chevron take a finger's width each: the
 					// pills give way under them rather than over each other.
-					ui.Row(c).Gap(4).MinWidth(0).Shrink(1).Clip().Children(pills)
+					// The row clips, so it reaches 8 above and below the
+					// pills, as their 44 high touch areas do (touchPill).
+					ui.Row(c).Gap(4).MinWidth(0).Shrink(1).Clip().Padding(8, 0).Margin(-8, 0).Children(pills)
 				} else {
 					pills()
 				}
@@ -658,6 +660,9 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 		b.Background(k.Hover).TextColor(k.Text)
 	}
 	if pillPhone {
+		// Tighter inside, so that the model's short name fits beside
+		// the mode and effort pills in a phone's width.
+		b.Padding(0, 8).Gap(4)
 		touchPill(b, col, 28)
 	}
 	return b
@@ -734,7 +739,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 		}
 	}
 	if cur == "bypass" {
-		label = nui.BypassWord
+		label = nui.Bypass()
 	}
 	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(nui.T("Permission mode"))
 	if p.Phone {
@@ -784,7 +789,7 @@ func bypassPill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
 			left = " · " + nui.T("{0} min left", min)
 		}
-		ui.Text(c, nui.BypassWord+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
+		ui.Text(c, nui.Bypass()+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
 		if !may {
 			return
 		}
@@ -863,8 +868,8 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	label := a.ProgramName + " · " + model
 	b := pill(c, label, false).Disabled(!nui.Can(w, "full")).Tooltip(nui.T("Agent and model"))
 	shown := label
-	if p.Phone { // the mark says the program
-		shown = model
+	if p.Phone { // the mark says the program and the vendor
+		shown = phoneModelName(model)
 		b.MinWidth(58) // never under its mark and chevron
 	}
 	if cp.modelOpen {
@@ -883,6 +888,16 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		nui.MenuGlass(c, panel)
 		modelMenu(c, p, st, d, w, models, iconOf)
 	})
+}
+
+// phoneModelName is a model's name in a phone's pill, where the program's
+// mark already says the vendor: without a "vendor/" route and without
+// "claude-" ("claude/claude-opus-5-5" is "opus-5-5").
+func phoneModelName(model string) string {
+	if i := strings.LastIndex(model, "/"); i >= 0 && i < len(model)-1 {
+		model = model[i+1:]
+	}
+	return strings.TrimPrefix(model, "claude-")
 }
 
 func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, models []client.ModelInfo, iconOf func(string) string) {

@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions", MaxWidth: wide, View: view})
+	nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions", MaxWidth: wide, PhoneLeadRow: true, View: view})
 }
 
 // wide is .page.wide: no bound but the panel's.
@@ -136,6 +136,7 @@ func view(c *ui.Context, p *nui.Page) {
 			add := func() { p.Replace("/quotas?add=1") }
 			{
 				ui.Row(c).Gap(8).Children(func() {
+					nui.LeadChip(c, p)
 					nui.PhoneTitle(c, p, nui.T("Subscriptions"))
 					ui.Spacer(c)
 					if full && nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {

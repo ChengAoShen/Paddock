@@ -171,8 +171,13 @@ func webBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	wv, ok := p.App.Backend().(nui.WebViews)
 	urls, ok2 := p.App.Backend().(nui.FileURLs)
 	if !ok || !ok2 || p.Phone {
-		nui.Empty(c, nui.T("Open in the app"), func() {
-			ui.Text(c, nui.T("Open prototypes and PDFs in the desktop app")).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
+		title, line := nui.T("Open in the app"), nui.T("Open prototypes and PDFs in the desktop app")
+		if p.Phone {
+			title = nui.T("Not shown on the phone")
+			line = nui.T("Open prototypes and PDFs in Paddock on the Hub's machine, or save the file.")
+		}
+		nui.Empty(c, title, func() {
+			ui.Text(c, line).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
 		}).Grow(1).Justify(ui.Center)
 		return
 	}

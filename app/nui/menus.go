@@ -15,10 +15,19 @@ import (
 // the hairline rim, the light along the top edge and the soft large shadow
 // of Glass.
 
+// phoneMenus is set by a phone's windows: their menus' glass is toned
+// with the sheet's colour, as a phone's content is denser and more
+// coloured under them (a blue Send button read as a blot through it).
+var phoneMenus bool
+
 // menuPanel styles a menu's panel, and each submenu's, as glass.
 func menuPanel(k *Tokens) func(ui.Element) {
 	return func(panel ui.Element) {
-		panel.Material(glass.Glass{}).Radius(RTile).
+		g := glass.Glass{}
+		if phoneMenus {
+			g.Tint = k.SheetBG.Alpha(.7)
+		}
+		panel.Material(g).Radius(RTile).
 			Border(1, k.GlassBorder).NoShadow().
 			Shadow(0, 10, 36, 0, k.GlassShadow).Shadow(0, 2, 8, 0, k.GlassShadow.Alpha(.5)).
 			InsetShadow(0, 1, 0, 0, k.GlassHighlight)

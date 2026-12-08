@@ -108,6 +108,31 @@ func TestEffortPillNeverSaysDefault(t *testing.T) {
 	}
 }
 
+// On a phone a pill answers a finger over 44 points of height, not only
+// on its 28 high outline: a finger 20 above or below its middle opens its
+// menu.
+func TestPhonePillTouchArea(t *testing.T) {
+	a, _ := newApp(t, "/session/a-backend", true)
+	tt := ui.NewTester(a.View, 402, 874)
+	tt.Frame()
+	info, ok := tt.AccessByRole(ui.RoleMenuButton, "Ask before changes")
+	if !ok {
+		t.Fatalf("no mode pill in %q", tt.Texts())
+	}
+	r := info.Bounds
+	mid := r.Y + r.H/2
+	for _, y := range []float32{mid, mid - 20, mid + 20} {
+		tt.FingerDown(r.X+r.W/2, y)
+		tt.FingerUp(r.X+r.W/2, y)
+		tt.Frame()
+		if len(tt.Menu()) == 0 {
+			t.Errorf("a tap at y %v of the pill %v opened no menu", y, r)
+		}
+		tt.CloseMenu()
+		tt.Frame()
+	}
+}
+
 // An agent that reports no settings gets no pill and no menu.
 func TestNoOptionsNoPill(t *testing.T) {
 	a, m := newApp(t, "/session/a-explore", false)
@@ -148,6 +173,22 @@ func TestSwitchesInPlace(t *testing.T) {
 	} {
 		if got := switchesInPlace(c.d, c.model); got != c.want {
 			t.Errorf("%s %q %s: %v, want %v", c.d.Agent.Program, c.d.Agent.Driver, c.model, got, c.want)
+		}
+	}
+}
+
+// A phone's model pill names the model without the vendor's route and
+// without "claude-": the program's mark says the vendor.
+func TestPhoneModelName(t *testing.T) {
+	for in, want := range map[string]string{
+		"claude-opus-5-5":        "opus-5-5",
+		"claude/claude-opus-5-5": "opus-5-5",
+		"codex/gpt-6-luna":       "gpt-6-luna",
+		"gpt-6.2-sol":            "gpt-6.2-sol",
+		"group/coding":           "coding",
+	} {
+		if got := phoneModelName(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 }

@@ -216,7 +216,15 @@ func data(c *ui.Context, p *nui.Page) {
 			})
 			return
 		}
-		nui.SettingRow(c, nui.T("Source"), sub, func() {
+		if pf.Phone {
+			// A phone's choice is the sample or its Hub, named as the
+			// phone's other pages name it.
+			hubLabel = nui.T("Hub")
+			if name := currentHubName(p); name != "" {
+				hubLabel = name
+			}
+		}
+		control := func() {
 			var opts []nui.Option
 			if pf.Sample || s.Source == "mock" {
 				opts = append(opts, nui.Option{Value: "mock", Label: nui.T("Sample")})
@@ -231,7 +239,17 @@ func data(c *ui.Context, p *nui.Page) {
 			if nui.Seg(c, &src, opts).Changed() {
 				p.App.SetSource(src)
 			}
-		})
+		}
+		if pf.Phone {
+			// The text over the control, at the card's full width.
+			// One row of the card list: no hairline between them.
+			ui.Column(c).Children(func() {
+				nui.SettingRow(c, nui.T("Source"), sub, nil)
+				ui.Row(c).Padding(0, 14, 10, 14).Children(control)
+			})
+			return
+		}
+		nui.SettingRow(c, nui.T("Source"), sub, control)
 	})
 }
 
@@ -289,7 +307,7 @@ func remoteSection(c *ui.Context, p *nui.Page, st *state) {
 		nui.SettingRow(c, nui.T("Relay for phones away from home"),
 			nui.T("End-to-end encrypted"), func() {
 				on := d.Value
-				if nui.Toggle(c, &on).Disabled(!d.Ready || st.busy == "relay").Changed() {
+				if nui.Toggle(c, &on).Label(nui.T("Relay for phones away from home")).Disabled(!d.Ready || st.busy == "relay").Changed() {
 					run(p, st, "relay", func() error {
 						defer p.App.Update(func() { p.App.Reload("settings:relay") })
 						return rs.SetRelayEnabled(on)
@@ -306,7 +324,7 @@ func notifications(c *ui.Context, p *nui.Page) {
 		row := func(label string, v bool, set func(*nui.NotifySettings, bool)) {
 			nui.SettingRow(c.Key(label), nui.T(label), "", func() {
 				on := v
-				if nui.Toggle(c, &on).Changed() {
+				if nui.Toggle(c, &on).Label(nui.T(label)).Changed() {
 					p.App.SaveSettings(func(s *nui.Settings) { set(&s.Notify, on) })
 				}
 			})
@@ -326,7 +344,7 @@ func privacy(c *ui.Context, p *nui.Page) {
 		nui.SettingRow(c, nui.T("Mask secrets before they reach a vendor"),
 			nui.T("Keys and personal data in prompts become placeholders"), func() {
 				on := s.Mask
-				if nui.Toggle(c, &on).Changed() {
+				if nui.Toggle(c, &on).Label(nui.T("Mask secrets before they reach a vendor")).Changed() {
 					p.App.SaveSettings(func(s *nui.Settings) { s.Mask = on })
 				}
 			})
@@ -334,7 +352,7 @@ func privacy(c *ui.Context, p *nui.Page) {
 			nui.SettingRow(c, nui.T("Share subscriptions on the local network"),
 				nui.T("Other machines use them through this one"), func() {
 					on := s.GatewayLAN
-					if nui.Toggle(c, &on).Changed() {
+					if nui.Toggle(c, &on).Label(nui.T("Share subscriptions on the local network")).Changed() {
 						p.App.SaveSettings(func(s *nui.Settings) { s.GatewayLAN = on })
 					}
 				})
@@ -348,5 +366,5 @@ func footer(c *ui.Context, p *nui.Page) {
 	if os == "" {
 		os = runtime.GOOS
 	}
-	nui.Faint(c, "Paddock "+pf.ShellVersion+" · "+os).Margin(18, 4)
+	nui.Faint(c, "Paddock "+pf.ShellVersion+" · "+nui.PlatformName(os)).Margin(18, 4)
 }

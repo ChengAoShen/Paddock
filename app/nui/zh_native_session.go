@@ -40,6 +40,7 @@ var zhNativeSession = map[string]string{
 	"It works on its own and reports to {0} when done.":       "独立工作，完成后向 {0} 汇报。",
 	"Added {0}":                                               "已添加 {0}",
 	"Effort":                                                  "推理强度",
+	"Effort: {0}":                                             "推理强度：{0}",
 	"Reasoning effort":                                        "推理强度",
 	"Set by the agent":                                        "由 Agent 自行决定",
 	"Agent options":                                           "Agent 选项",
