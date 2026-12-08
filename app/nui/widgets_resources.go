@@ -60,8 +60,11 @@ func SheetDialog(c *ui.Context, open *bool, title string, width float32, body fu
 		if ww <= phoneSheetW {
 			// A phone's width: a sheet from the bottom, as the phone's other
 			// panels are, not a dialog in the middle.
+			// Its foot stays above what the system draws over the window's
+			// bottom: the tab bar, the home indicator, the keyboard.
+			_, _, sb, _ := c.SafeArea()
 			backdrop.Justify(ui.End).AlignItems(ui.Stretch)
-			panel.Width(ww).MaxHeight(wh*.88).Radius(18, 18, 0, 0)
+			panel.Width(ww).MaxHeight(wh*.88).Radius(18, 18, 0, 0).PaddingBottom(sb)
 		}
 		ui.Row(c).Padding(14, 14, 6, 20).Gap(8).Children(func() {
 			ui.Text(c, title).FontSize(FSH2).Bold().TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
