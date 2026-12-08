@@ -487,7 +487,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 	case "mode":
 		shell(c, ap, sel, phone).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
-				nui.Pill(c, ap.Mode, nui.ToneGold).Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
+				nui.Pill(c, modeLabel(ap.Mode), nui.ToneGold).Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
 				ui.Text(c, nui.T("Asks for {0} for {1} min", ap.Mode, ap.Minutes)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 				ui.Spacer(c)
 				nui.Faint(c, nui.Ago(ap.Created))
@@ -1057,4 +1057,15 @@ func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			}
 		}
 	})
+}
+
+// modeLabel is a mode as its chip shows it: capitalised, as the app's
+// text names modes (the id stays lower case); in Chinese, the mode's name.
+func modeLabel(mode string) string {
+	s := nui.AgentChoice(mode, "")
+	if nui.Lang() == "zh" || s == "" {
+		return s
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[:1])) + string(r[1:])
 }
