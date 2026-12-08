@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
+	"github.com/egoist/mygo/plugins/imagepicker"
 	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/plugins/push"
 	"github.com/egoist/mygo/ui"
@@ -111,6 +112,7 @@ func startPhone() {
 	p.tabs = tabs
 	data.onChange = func() { p.updateBadge() }
 	shell.onTerminal = nil
+	nui.PickFiles = phonePick
 	// Notifications are asked for once there is a Hub to notify about,
 	// not on first launch (pair asks right after pairing).
 	if hs, err := link.hubs().List(); err == nil && len(hs) > 0 {
@@ -120,6 +122,16 @@ func startPhone() {
 		pendingPair = ""
 		go p.pairScanned(u)
 	}
+}
+
+// phonePick is the composer's pickers on a phone: Add photos opens the
+// photo library (the system's picker, which asks for no permission), not
+// the Files app; Attach files opens Files.
+func phonePick(images bool) ([]string, error) {
+	if images {
+		return imagepicker.Pick(context.Background(), imagepicker.Options{Kind: imagepicker.Images, Limit: -1})
+	}
+	return mygo.Dialog.Open(mygo.OpenDialogOptions{Multiple: true})
 }
 
 // updateBadge shows the number of approvals (and questions) on the Board
