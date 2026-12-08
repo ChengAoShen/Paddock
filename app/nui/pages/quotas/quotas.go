@@ -263,10 +263,6 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full bool) {
 			line += " · " + nui.T("{0} requests today", a.Requests)
 		}
 		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-		if a.Own {
-			ui.Text(c, nui.T("The same sign-in you use outside Paddock")).
-				FontSize(nui.FSXs).TextColor(k.Text2).Tooltip(ownTip(p.Workspace(), a))
-		}
 		if n := len(a.Sessions); n > 0 {
 			on := nui.T("{0} conversations on it now", n)
 			if n == 1 {
@@ -347,25 +343,6 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full bool) {
 			}
 		})
 	})
-}
-
-// ownPrograms are the agent programs whose own sign-in an account of a
-// kind can be.
-var ownPrograms = map[string]string{"claude": "Claude Code", "codex": "Codex", "copilot": "GitHub Copilot",
-	"gemini-cli": "Gemini CLI", "antigravity": "Antigravity", "grok": "Grok"}
-
-// ownTip says whose sign-in an account is: the agent program's own on the
-// machine the pool runs on (the Hub, seen from a joined machine).
-func ownTip(w *client.Workspace, a client.Account) string {
-	prog := ownPrograms[a.Kind]
-	if prog == "" {
-		prog = a.Provider
-	}
-	machine := ""
-	if w != nil {
-		machine = w.Hub.Name
-	}
-	return nui.T("This is {0}'s own sign-in on {1}. Using {0} outside Paddock uses up the same quota.", prog, machine)
 }
 
 // sessionsTip names the sessions on an account now, by their agent and

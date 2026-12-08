@@ -32,11 +32,16 @@ func TestQuotasPage(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Subscriptions", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type",
-		// the default sign-in, which direct sessions use too
-		"The same sign-in you use outside Paddock"} {
+	for _, s := range []string{"Subscriptions", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	// The machine's own agent sign-in is in the pool like any other: no
+	// note on its card.
+	for _, s := range []string{"The same sign-in you use outside Paddock", "Your own sign-in, also used outside the pool"} {
+		if tt.HasText(s) {
+			t.Errorf("%q on a card", s)
 		}
 	}
 	// the sessions on an account now, and what its plan offers beyond its
