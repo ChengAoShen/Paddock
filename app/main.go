@@ -23,6 +23,8 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"paddock/internal/browser"
+	"paddock/internal/config"
 	"paddock/internal/mcpbus"
 	"paddock/internal/native"
 	"paddock/internal/shellenv"
@@ -82,6 +84,18 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "mcp-bus" {
 		if err := mcpbus.Main(); err != nil {
 			fmt.Fprintln(os.Stderr, "paddock mcp-bus:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	// …and the `browser` MCP server (Playwright MCP on Paddock's browser)
+	if len(os.Args) > 1 && os.Args[1] == "mcp-browser" {
+		home := os.Getenv(browser.EnvHome)
+		if home == "" {
+			home = config.Home()
+		}
+		if err := browser.MCPMain(home); err != nil {
+			fmt.Fprintln(os.Stderr, "paddock mcp-browser:", err)
 			os.Exit(1)
 		}
 		return

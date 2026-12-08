@@ -158,7 +158,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, addr string) err
 	}
 	m.AddRoutes(library.Routes(agentcfg.System))
 	closeAll := []func(){m.Close}
-	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: "http://" + addr, Gateway: gw, Log: log})
+	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: "http://" + addr, Browser: true, Gateway: gw, Log: log})
 	if err != nil {
 		log.Warn("team layer unavailable", "err", err)
 		h = nil

@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
+	"paddock/internal/browser"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
@@ -50,6 +52,14 @@ type Options struct {
 	MCPCommand string
 	MCPArgs    []string
 	MCPEnv     []string
+	// Browser gives sessions run on this machine the `browser` MCP server
+	// too: Paddock's own browser (internal/browser) driven through
+	// Playwright MCP, unless its settings in Home turn it off.
+	// BrowserCommand and BrowserArgs start it; default this executable
+	// with "mcp-browser".
+	Browser        bool
+	BrowserCommand string
+	BrowserArgs    []string
 	// Gateway is Paddock's gateway (http://127.0.0.1:3535) used for
 	// summaries, ask, vision and image generation.
 	Gateway string
@@ -119,6 +129,13 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 			return nil, err
 		}
 		opts.MCPCommand, opts.MCPArgs = exe, []string{"mcp-bus"}
+	}
+	if opts.Browser && opts.BrowserCommand == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		opts.BrowserCommand, opts.BrowserArgs = exe, []string{"mcp-browser"}
 	}
 	if opts.Search == nil {
 		opts.Search = DefaultSearcher(opts.HTTP)
@@ -258,7 +275,25 @@ func (h *Hub) MCPServers(meta agentd.Meta) []acp.McpServer {
 		k, v, _ := strings.Cut(kv, "=")
 		env = append(env, acp.EnvVariable{Name: k, Value: v})
 	}
-	return []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
+	out := []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
+	if s, ok := h.browserServer(meta); ok {
+		out = append(out, s)
+	}
+	return out
+}
+
+// browserServer is the `browser` MCP server of a session on this machine
+// (sessions on nodes do not get it: the browser is this machine's).
+func (h *Hub) browserServer(meta agentd.Meta) (acp.McpServer, bool) {
+	if !h.opts.Browser || meta.Node != "" || !browser.New(h.opts.Home).Settings.AgentsOn() {
+		return acp.McpServer{}, false
+	}
+	if _, err := exec.LookPath("npx"); err != nil {
+		h.log.Debug("no browser MCP server", "err", browser.ErrNoNode)
+		return acp.McpServer{}, false
+	}
+	return acp.McpServer{Name: "browser", Command: h.opts.BrowserCommand, Args: h.opts.BrowserArgs,
+		Env: []acp.EnvVariable{{Name: browser.EnvHome, Value: h.opts.Home}}}, true
 }
 
 // PromptPrefix hands the agent what it should know before its next

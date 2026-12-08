@@ -63,7 +63,7 @@ func teamManager(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.M
 // could not start).
 func teamHub(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.Manager, *team.Hub, func()) {
 	m := manager(cfg, log)
-	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: apiURL, Gateway: "http://" + cfg.Listen, Log: log})
+	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: apiURL, Browser: true, Gateway: "http://" + cfg.Listen, Log: log})
 	if err != nil {
 		log.Warn("team layer unavailable", "err", err)
 		return m, nil, m.Close

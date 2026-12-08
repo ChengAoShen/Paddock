@@ -1,0 +1,368 @@
+// Package browser is Paddock's own long-running browser that agents
+// drive: an installed Chrome, Edge, Chromium or Brave started headed with
+// a profile of its own (<Paddock home>/browser/profile, apart from the
+// person's everyday browser) and Chrome's DevTools protocol on a loopback
+// port. People sign in to sites in its window once; the profile keeps the
+// logins, and every agent session on this machine reaches the browser
+// through the `browser` MCP server (Microsoft's Playwright MCP attached
+// over CDP, see mcp.go).
+//
+// It starts on demand (an agent's first browser tool call, or Open in the
+// app's Browser page), keeps running after Paddock exits, is reused while
+// it answers on its port, and is started again after the person closes it.
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultPort is the loopback port of the browser's DevTools protocol.
+const DefaultPort = 9333
+
+// EnvPath names a browser executable to use instead of looking for one.
+const EnvPath = "PADDOCK_BROWSER"
+
+// ErrNotInstalled is returned when no Chromium-family browser is found.
+var ErrNotInstalled = errors.New("no Chrome, Edge, Chromium or Brave is installed on this computer: install one (for example Google Chrome) to let agents use a browser")
+
+// Settings are the browser's settings, <Paddock home>/browser/settings.json.
+type Settings struct {
+	// Agents gives agent sessions the `browser` MCP server; nil is on.
+	Agents *bool `json:"agents,omitempty"`
+	// Port is the DevTools port; 0 is DefaultPort.
+	Port int `json:"port,omitempty"`
+}
+
+// AgentsOn reports whether agents get the browser.
+func (s Settings) AgentsOn() bool { return s.Agents == nil || *s.Agents }
+
+// Browser is the browser of one Paddock home.
+type Browser struct {
+	Home     string // Paddock's home (config.Home())
+	Settings Settings
+	// Args are added to the browser's command line (tests: --headless=new).
+	Args []string
+	// Find locates the browser; nil is Find.
+	Find func() (Install, error)
+
+	mu sync.Mutex // one launch at a time
+}
+
+// New reads the browser's settings under home.
+func New(home string) *Browser {
+	b := &Browser{Home: home}
+	if data, err := os.ReadFile(b.settingsPath()); err == nil {
+		_ = json.Unmarshal(data, &b.Settings)
+	}
+	return b
+}
+
+// Dir is the browser's directory, <home>/browser.
+func (b *Browser) Dir() string { return filepath.Join(b.Home, "browser") }
+
+// Profile is the browser's user data directory.
+func (b *Browser) Profile() string { return filepath.Join(b.Dir(), "profile") }
+
+func (b *Browser) settingsPath() string { return filepath.Join(b.Dir(), "settings.json") }
+
+// SaveSettings writes the settings.
+func (b *Browser) SaveSettings(s Settings) error {
+	if err := os.MkdirAll(b.Dir(), 0o700); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(s, "", "  ")
+	if err := os.WriteFile(b.settingsPath(), append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	b.Settings = s
+	return nil
+}
+
+// Port is the DevTools port.
+func (b *Browser) Port() int {
+	if b.Settings.Port > 0 {
+		return b.Settings.Port
+	}
+	return DefaultPort
+}
+
+// Endpoint is the DevTools HTTP endpoint, http://127.0.0.1:<port>.
+func (b *Browser) Endpoint() string { return fmt.Sprintf("http://127.0.0.1:%d", b.Port()) }
+
+// Install is an installed browser.
+type Install struct {
+	Name string // "Google Chrome", "Microsoft Edge", …
+	Path string // its executable
+}
+
+// Installed finds the browser to use.
+func (b *Browser) Installed() (Install, error) {
+	if b.Find != nil {
+		return b.Find()
+	}
+	return Find()
+}
+
+// Find looks for an installed Chromium-family browser: $PADDOCK_BROWSER,
+// then Chrome, Edge, Chromium and Brave in their usual places.
+func Find() (Install, error) {
+	if p := os.Getenv(EnvPath); p != "" {
+		if isFile(p) {
+			return Install{Name: strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)), Path: p}, nil
+		}
+		return Install{}, fmt.Errorf("%s=%s: no such file", EnvPath, p)
+	}
+	for _, c := range Candidates(runtime.GOOS, os.Getenv) {
+		if filepath.IsAbs(c.Path) {
+			if isFile(c.Path) {
+				return c, nil
+			}
+		} else if p, err := exec.LookPath(c.Path); err == nil {
+			return Install{Name: c.Name, Path: p}, nil
+		}
+	}
+	return Install{}, ErrNotInstalled
+}
+
+// Candidates are the places a browser is looked for on goos, in order;
+// a Path not absolute is a command looked up on PATH. getenv reads the
+// environment (HOME, ProgramFiles, LOCALAPPDATA).
+func Candidates(goos string, getenv func(string) string) []Install {
+	var out []Install
+	switch goos {
+	case "darwin":
+		apps := []string{"/Applications"}
+		if h := getenv("HOME"); h != "" {
+			apps = append(apps, filepath.Join(h, "Applications"))
+		}
+		for _, a := range []struct{ name, bundle, exe string }{
+			{"Google Chrome", "Google Chrome.app", "Google Chrome"},
+			{"Microsoft Edge", "Microsoft Edge.app", "Microsoft Edge"},
+			{"Chromium", "Chromium.app", "Chromium"},
+			{"Brave", "Brave Browser.app", "Brave Browser"},
+		} {
+			for _, dir := range apps {
+				out = append(out, Install{a.name, filepath.Join(dir, a.bundle, "Contents", "MacOS", a.exe)})
+			}
+		}
+	case "windows":
+		var roots []string
+		for _, k := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
+			if v := getenv(k); v != "" {
+				roots = append(roots, v)
+			}
+		}
+		for _, a := range []struct{ name, rel string }{
+			{"Google Chrome", `Google\Chrome\Application\chrome.exe`},
+			{"Microsoft Edge", `Microsoft\Edge\Application\msedge.exe`},
+			{"Chromium", `Chromium\Application\chrome.exe`},
+			{"Brave", `BraveSoftware\Brave-Browser\Application\brave.exe`},
+		} {
+			for _, r := range roots {
+				out = append(out, Install{a.name, r + `\` + a.rel})
+			}
+		}
+	default:
+		for _, a := range []struct{ name, cmd string }{
+			{"Google Chrome", "google-chrome"}, {"Google Chrome", "google-chrome-stable"},
+			{"Microsoft Edge", "microsoft-edge"}, {"Microsoft Edge", "microsoft-edge-stable"},
+			{"Chromium", "chromium"}, {"Chromium", "chromium-browser"},
+			{"Brave", "brave-browser"}, {"Brave", "brave"},
+		} {
+			out = append(out, Install{a.name, a.cmd})
+		}
+	}
+	return out
+}
+
+func isFile(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
+
+// Version is the browser's /json/version.
+type Version struct {
+	Browser   string `json:"Browser"`
+	UserAgent string `json:"User-Agent"`
+	WebSocket string `json:"webSocketDebuggerUrl"`
+}
+
+var hc = &http.Client{Timeout: 5 * time.Second}
+
+func (b *Browser) get(ctx context.Context, path string, v any) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", b.Endpoint()+path, nil)
+	if err != nil {
+		return err
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("browser: %s: %s", path, res.Status)
+	}
+	if v == nil {
+		return nil
+	}
+	return json.Unmarshal(data, v)
+}
+
+// Running reports the browser answering on its port (nil when not).
+func (b *Browser) Running(ctx context.Context) *Version {
+	var v Version
+	if err := b.get(ctx, "/json/version", &v); err != nil || v.WebSocket == "" {
+		return nil
+	}
+	return &v
+}
+
+// Ensure starts the browser unless it is running, and waits until it
+// answers.
+func (b *Browser) Ensure(ctx context.Context) error {
+	if b.Running(ctx) != nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.Running(ctx) != nil {
+		return nil
+	}
+	inst, err := b.Installed()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(b.Profile(), 0o700); err != nil {
+		return err
+	}
+	cmd := exec.Command(inst.Path, b.launchArgs()...)
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start %s: %w", inst.Name, err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	deadline := time.NewTimer(30 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return fmt.Errorf("%s did not start (no answer on %s)", inst.Name, b.Endpoint())
+		case err := <-exited:
+			// A browser already running on this profile takes the launch
+			// over and the new process exits at once: keep waiting for
+			// the port a little, then give up.
+			if b.waitUp(ctx, 3*time.Second) {
+				return nil
+			}
+			if err == nil {
+				err = errors.New("it exited")
+			}
+			return fmt.Errorf("%s did not start: %v", inst.Name, err)
+		case <-tick.C:
+			if b.Running(ctx) != nil {
+				return nil
+			}
+		}
+	}
+}
+
+func (b *Browser) waitUp(ctx context.Context, d time.Duration) bool {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		if b.Running(ctx) != nil {
+			return true
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
+}
+
+// launchArgs is the browser's command line.
+func (b *Browser) launchArgs() []string {
+	args := []string{
+		"--user-data-dir=" + b.Profile(),
+		fmt.Sprintf("--remote-debugging-port=%d", b.Port()),
+		"--remote-debugging-address=127.0.0.1",
+		"--no-first-run",
+		"--no-default-browser-check",
+	}
+	return append(args, b.Args...)
+}
+
+// Tab is an open page of the browser (/json/list).
+type Tab struct {
+	ID        string `json:"id"`
+	Type      string `json:"type"`
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	WebSocket string `json:"webSocketDebuggerUrl"`
+}
+
+// Tabs lists the browser's open pages.
+func (b *Browser) Tabs(ctx context.Context) ([]Tab, error) {
+	var all []Tab
+	if err := b.get(ctx, "/json/list", &all); err != nil {
+		return nil, err
+	}
+	var out []Tab
+	for _, t := range all {
+		if t.Type == "page" {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// Activate brings a tab, and its window, to the front.
+func (b *Browser) Activate(ctx context.Context, id string) error {
+	return b.get(ctx, "/json/activate/"+url.PathEscape(id), nil)
+}
+
+// Open starts the browser if needed and brings it to the front.
+func (b *Browser) Open(ctx context.Context) error {
+	if err := b.Ensure(ctx); err != nil {
+		return err
+	}
+	tabs, err := b.Tabs(ctx)
+	if err != nil {
+		return err
+	}
+	if len(tabs) == 0 {
+		var t Tab
+		req, err := http.NewRequestWithContext(ctx, "PUT", b.Endpoint()+"/json/new?about:blank", nil)
+		if err != nil {
+			return err
+		}
+		res, err := hc.Do(req)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if err := json.NewDecoder(res.Body).Decode(&t); err != nil {
+			return err
+		}
+		tabs = []Tab{t}
+	}
+	return b.Activate(ctx, tabs[0].ID)
+}
