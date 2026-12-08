@@ -126,7 +126,22 @@ type ModelInfo struct {
 	ID    string `json:"id"`
 	Icon  string `json:"icon,omitempty"`
 	Group bool   `json:"group,omitempty"`
+	// Automatic: one of the gateway's automatic groups; Hint says in a
+	// line what it picks (English; the pages translate it).
+	Automatic bool   `json:"automatic,omitempty"`
+	Hint      string `json:"hint,omitempty"`
 }
+
+// AutomaticHints say what each automatic group picks.
+var AutomaticHints = map[string]string{
+	"group/auto":     "Picks a model by how hard the request is",
+	"group/best":     "Always the strongest model you have",
+	"group/balanced": "A capable model that spares the strongest",
+	"group/fast":     "The quickest, cheapest model you have",
+}
+
+// IsAutomaticGroup says whether ref is one of the automatic groups.
+func IsAutomaticGroup(ref string) bool { _, ok := AutomaticHints[ref]; return ok }
 
 // DefaultsOps are sources that can change agents' defaults.
 type DefaultsOps interface {
@@ -163,11 +178,19 @@ func (g *Gateway) Models(ctx context.Context) ([]string, error) {
 func modelList(ids []string, groups []Group) []ModelInfo {
 	seen := map[string]bool{}
 	var out []ModelInfo
-	for _, g := range groups {
-		id := "group/" + g.ID
-		if !seen[id] {
+	// The automatic groups first, then the others.
+	for _, auto := range []bool{true, false} {
+		for _, g := range groups {
+			id := "group/" + g.ID
+			if g.Automatic != auto || seen[id] {
+				continue
+			}
 			seen[id] = true
-			out = append(out, ModelInfo{ID: id, Group: true})
+			mi := ModelInfo{ID: id, Group: true, Automatic: g.Automatic}
+			if g.Automatic {
+				mi.Hint = AutomaticHints[id]
+			}
+			out = append(out, mi)
 		}
 	}
 	sort.Strings(ids)

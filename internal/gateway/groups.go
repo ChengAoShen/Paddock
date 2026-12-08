@@ -1,0 +1,685 @@
+package gateway
+
+// Groups made, changed and removed at run time (the Routing page's group
+// editor), a dry run of where a request would go (the page's "Try it"),
+// and the routing setup's export and import.
+//
+//	PUT    /paddock/groups/{id}[?new=1]  a group, whole (config.Group)
+//	DELETE /paddock/groups/{id}[?force=1] a custom group, or an automatic
+//	                                      group's customisation (a reset)
+//	POST   /paddock/route/try            {"model", "shape"|"request"}
+//	GET    /paddock/routing/export       the routing setup (RoutingFile)
+//	POST   /paddock/routing/import       {"file", "map", "apply"}
+//	POST   /paddock/routing/undo         the setup before the last import
+//
+// There is no strategy language: a group is members with one of the
+// strategies (pool.Strategies), or difficulty tiers.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"paddock/internal/config"
+)
+
+var groupID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+// errStatus is an error with the HTTP status it answers with.
+type errStatus struct {
+	code int
+	msg  string
+}
+
+func (e errStatus) Error() string { return e.msg }
+
+func bad(format string, a ...any) error {
+	return errStatus{http.StatusBadRequest, fmt.Sprintf(format, a...)}
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	var es errStatus
+	if errors.As(err, &es) {
+		code = es.code
+	}
+	http.Error(w, err.Error(), code)
+}
+
+// knownRef says whether ref names something routing knows: a group
+// (configured, automatic, or among extra), or a model of a provider.
+func (g *Gateway) knownRef(ref string, extra map[string]bool) bool {
+	if id, ok := strings.CutPrefix(ref, "group/"); ok {
+		if extra[id] || IsAutomatic(id) {
+			return true
+		}
+		_, ok := g.configured(id)
+		return ok
+	}
+	pid, _, ok := strings.Cut(ref, "/")
+	return ok && g.provider(pid) != nil
+}
+
+// checkGroup validates gr before it is saved; others are the other
+// groups' ids, which refs may name.
+func (g *Gateway) checkGroup(gr *config.Group, extra map[string]bool) error {
+	if !groupID.MatchString(gr.ID) {
+		return bad("a group's name is lowercase letters, digits and dashes")
+	}
+	if !validStrategy(gr.Strategy) {
+		return bad("unknown strategy %s", gr.Strategy)
+	}
+	gr.Models = dedupe(gr.Models)
+	if gr.Models == nil {
+		gr.Models = []string{}
+	}
+	self := "group/" + gr.ID
+	refs := slices.Clone(gr.Models)
+	if t := gr.Tiers; t != nil {
+		t.Light, t.Standard, t.Heavy = strings.TrimSpace(t.Light), strings.TrimSpace(t.Standard), strings.TrimSpace(t.Heavy)
+		if tierDefault(t) == "" {
+			gr.Tiers = nil
+		} else {
+			refs = append(refs, t.Light, t.Standard, t.Heavy)
+		}
+	}
+	if gr.Fallback = strings.TrimSpace(gr.Fallback); gr.Fallback != "" {
+		refs = append(refs, gr.Fallback)
+	}
+	if len(gr.Models) == 0 && gr.Tiers == nil {
+		return bad("a group needs at least one model")
+	}
+	for _, r := range refs {
+		if r == "" {
+			continue
+		}
+		if r == self {
+			return bad("a group cannot name itself")
+		}
+		if !g.knownRef(r, extra) {
+			return bad("%s is not in the pool", r)
+		}
+	}
+	if gr.Auto && (!IsAutomatic(gr.ID) || gr.ID == AutoGroup) {
+		gr.Auto = false
+	}
+	return nil
+}
+
+// saveGroups applies change to the groups in gateway.json and to those
+// in force, both or neither.
+func (g *Gateway) saveGroups(change func([]config.Group) ([]config.Group, error)) error {
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+	cur := make([]config.Group, 0, len(g.groups))
+	for _, gr := range g.groups {
+		cur = append(cur, gr)
+	}
+	slices.SortFunc(cur, func(a, b config.Group) int { return strings.Compare(a.ID, b.ID) })
+	next, err := change(cur)
+	if err != nil {
+		return err
+	}
+	if p := SettingsPath(); p != "" {
+		var file struct {
+			Groups []config.Group `json:"groups"`
+		}
+		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+			if err := json.Unmarshal(b, &file); err != nil {
+				return err
+			}
+		}
+		fg, err := change(file.Groups)
+		if err != nil {
+			return err
+		}
+		if fg == nil {
+			fg = []config.Group{}
+		}
+		if err := setJSONKey(p, "groups", fg); err != nil {
+			return err
+		}
+	}
+	g.groups = map[string]config.Group{}
+	for _, gr := range next {
+		g.groups[gr.ID] = gr
+	}
+	return nil
+}
+
+// putGroup saves a group whole; ?new=1 refuses a name in use.
+func (g *Gateway) putGroup(w http.ResponseWriter, r *http.Request) {
+	var gr config.Group
+	if err := json.NewDecoder(r.Body).Decode(&gr); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	gr.ID = r.PathValue("id")
+	creating := r.URL.Query().Get("new") == "1"
+	if creating {
+		if IsAutomatic(gr.ID) {
+			writeErr(w, bad("%s is an automatic group's name", gr.ID))
+			return
+		}
+		if _, ok := g.configured(gr.ID); ok {
+			writeErr(w, errStatus{http.StatusConflict, gr.ID + " is taken"})
+			return
+		}
+	}
+	if err := g.checkGroup(&gr, nil); err != nil {
+		writeErr(w, err)
+		return
+	}
+	err := g.saveGroups(func(gs []config.Group) ([]config.Group, error) {
+		out := slices.DeleteFunc(slices.Clone(gs), func(x config.Group) bool { return x.ID == gr.ID })
+		return append(out, gr), nil
+	})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(gr)
+}
+
+// usedBy is where a group is named in the routing setup: other groups
+// and aliases.
+func (g *Gateway) usedBy(id string) []string {
+	ref := "group/" + id
+	var out []string
+	for _, gr := range g.groupList() {
+		if gr.ID == id {
+			continue
+		}
+		uses := slices.Contains(gr.Models, ref) || gr.Fallback == ref
+		if t := gr.Tiers; t != nil && (t.Light == ref || t.Standard == ref || t.Heavy == ref) {
+			uses = true
+		}
+		if uses {
+			out = append(out, "group/"+gr.ID)
+		}
+	}
+	for a, to := range g.cfg.Aliases {
+		if to == ref {
+			out = append(out, a)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// deleteGroup removes a configured group: a custom one goes, an automatic
+// one's customisation is undone. A custom group other groups name is
+// kept unless ?force=1 (409 with the list).
+func (g *Gateway) deleteGroup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := g.configured(id); !ok {
+		if IsAutomatic(id) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Error(w, "no group "+id, http.StatusNotFound)
+		return
+	}
+	if !IsAutomatic(id) && r.URL.Query().Get("force") != "1" {
+		if used := g.usedBy(id); len(used) > 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "in use", "used_by": used})
+			return
+		}
+	}
+	err := g.saveGroups(func(gs []config.Group) ([]config.Group, error) {
+		return slices.DeleteFunc(slices.Clone(gs), func(x config.Group) bool { return x.ID == id }), nil
+	})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- the dry run ----
+
+// Shapes are sample requests for the dry run.
+var Shapes = map[string]string{
+	"short": `{"messages":[{"role":"user","content":"rename foo to bar"}]}`,
+	"heavy": `{"messages":[{"role":"user","content":"Refactor the scheduler's architecture and explain why it deadlocks. ` +
+		strings.Repeat("Here is more of the context the agent sent along. ", 60) + `"}],"output_config":{"effort":"high"},"tools":[{"name":"edit"}]}`,
+	"tools": `{"messages":[{"role":"user","content":"add a --verbose flag to the command line tool that prints each step"},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"read","input":{"path":"main.go"}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"package main"}]}],"tools":[{"name":"read"},{"name":"edit"},{"name":"bash"}]}`,
+}
+
+// TrySeat is one account the dry run would try, in order.
+type TrySeat struct {
+	Provider  string  `json:"provider"`
+	Model     string  `json:"model"`
+	AccountID string  `json:"account_id"`
+	Account   string  `json:"account"`
+	Used      float64 `json:"used_percent"` // of the fullest window that limits the model; -1 unknown
+	Fallback  bool    `json:"fallback,omitempty"`
+}
+
+// TryResult is where a request would go now, and why.
+type TryResult struct {
+	Model      string    `json:"model"`
+	Tier       string    `json:"tier,omitempty"`
+	TierReason string    `json:"tier_reason,omitempty"`
+	RoutedAs   string    `json:"routed_as"`
+	Strategy   string    `json:"strategy"`
+	Seats      []TrySeat `json:"seats"`
+	// Skipped are the accounts left out now: resting or used up.
+	Skipped  []TrySeat `json:"skipped,omitempty"`
+	Decision string    `json:"decision,omitempty"`
+	// Nothing says why nothing would serve it.
+	Nothing string `json:"nothing,omitempty"`
+}
+
+// Try is where a request for model, shaped as raw (an Anthropic Messages
+// body; the model in it is replaced), would go now: the routing's own
+// code, with nothing sent, counted or remembered.
+func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult, error) {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return TryResult{}, bad("the sample is not a request: %v", err)
+	}
+	m["model"] = model
+	if _, ok := m["max_tokens"]; !ok {
+		m["max_tokens"] = 1024
+	}
+	raw, _ = json.Marshal(m)
+	in := &inbound{raw: raw, model: model}
+	if err := json.Unmarshal(raw, &in.hub); err != nil {
+		return TryResult{}, bad("the sample is not a request: %v", err)
+	}
+	g.pickTier(in)
+	res := TryResult{Model: model, Tier: in.tier, TierReason: in.tierWhy, RoutedAs: in.routeAs()}
+	targets := g.Resolve(ctx, in.routeAs())
+	if len(targets) == 0 {
+		res.Nothing = "nothing in the pool serves " + model
+		return res, nil
+	}
+	res.Strategy = g.orderFor(in.routeAs(), targets)
+	v, _ := g.turns.Load(in.routeAs())
+	var turn uint64
+	if c, ok := v.(interface{ Load() uint64 }); ok {
+		turn = c.Load()
+	}
+	p := g.plan(in, targets, turn)
+	ts := func(s seat) TrySeat {
+		used, _ := s.a.State.UsedFor(s.t.Model)
+		return TrySeat{Provider: s.t.Provider.ID(), Model: s.t.Model, AccountID: s.a.ID, Account: s.a.Label, Used: used, Fallback: s.t.fallback}
+	}
+	kept := map[string]bool{}
+	for _, s := range p.ordered {
+		res.Seats = append(res.Seats, ts(s))
+		kept[s.t.String()+"|"+s.a.ID] = true
+	}
+	for i, t := range targets {
+		for _, a := range t.Provider.Accounts() {
+			if !kept[t.String()+"|"+a.ID] {
+				res.Skipped = append(res.Skipped, ts(seat{t, a, i}))
+			}
+		}
+	}
+	if len(p.ordered) == 0 {
+		res.Nothing = "every account for it is resting or used up"
+		return res, nil
+	}
+	first := p.ordered[0]
+	res.Decision = g.decide(in, targets, first, 0, 1, p.stuck, p.ranked)
+	return res, nil
+}
+
+func (g *Gateway) tryRoute(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model   string          `json:"model"`
+		Shape   string          `json:"shape"`
+		Request json.RawMessage `json:"request"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model == "" {
+		http.Error(w, "send a model and a shape or request", http.StatusBadRequest)
+		return
+	}
+	raw := []byte(req.Request)
+	if len(raw) == 0 {
+		s, ok := Shapes[req.Shape]
+		if !ok {
+			http.Error(w, "unknown shape "+req.Shape, http.StatusBadRequest)
+			return
+		}
+		raw = []byte(s)
+	}
+	res, err := g.Try(r.Context(), req.Model, raw)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
+}
+
+// ---- export and import ----
+
+// RoutingVersion is the export format's version.
+const RoutingVersion = 1
+
+// RoutingFile is the routing setup as exported: the configured groups
+// (custom ones and automatic ones' customisations), the failover setting,
+// each provider's account order and the model aliases. No account, key,
+// token, usage or log is in it.
+type RoutingFile struct {
+	Version    int               `json:"paddock_routing"`
+	Exported   time.Time         `json:"exported,omitzero"`
+	Groups     []config.Group    `json:"groups"`
+	Failover   string            `json:"failover,omitempty"`
+	Strategies map[string]string `json:"strategies,omitempty"`
+	Aliases    map[string]string `json:"aliases,omitempty"`
+}
+
+// Export is the routing setup now.
+func (g *Gateway) Export() RoutingFile {
+	f := RoutingFile{Version: RoutingVersion, Exported: time.Now().UTC().Truncate(time.Second), Groups: []config.Group{}, Failover: g.globalFailover()}
+	g.gmu.RLock()
+	for _, gr := range g.groups {
+		f.Groups = append(f.Groups, gr)
+	}
+	g.gmu.RUnlock()
+	slices.SortFunc(f.Groups, func(a, b config.Group) int { return strings.Compare(a.ID, b.ID) })
+	g.smu.RLock()
+	if len(g.strategy) > 0 {
+		f.Strategies = map[string]string{}
+		for k, v := range g.strategy {
+			f.Strategies[k] = v
+		}
+	}
+	g.smu.RUnlock()
+	if len(g.cfg.Aliases) > 0 {
+		f.Aliases = map[string]string{}
+		for k, v := range g.cfg.Aliases {
+			f.Aliases[k] = v
+		}
+	}
+	return f
+}
+
+func (g *Gateway) exportRouting(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="paddock-routing.json"`)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(g.Export())
+}
+
+// MissingRef is a ref an imported file names that this pool lacks.
+type MissingRef struct {
+	Ref    string   `json:"ref"`
+	Groups []string `json:"groups"` // the imported groups that name it
+}
+
+// ImportPreview is what an import would do.
+type ImportPreview struct {
+	Added    []string     `json:"added"`
+	Replaced []string     `json:"replaced"`
+	Same     []string     `json:"same,omitempty"`
+	Missing  []MissingRef `json:"missing,omitempty"`
+	// Dropped are imported groups left with no model once the missing
+	// refs are skipped.
+	Dropped    []string          `json:"dropped,omitempty"`
+	Failover   string            `json:"failover,omitempty"` // the new setting, when it changes
+	Strategies map[string]string `json:"strategies,omitempty"`
+	Aliases    map[string]string `json:"aliases,omitempty"`
+	Applied    bool              `json:"applied,omitempty"`
+}
+
+// importReq is POST /paddock/routing/import.
+type importReq struct {
+	File RoutingFile `json:"file"`
+	// Map maps a missing ref to one the pool has; "" skips it. A missing
+	// ref left out of Map is skipped too.
+	Map   map[string]string `json:"map"`
+	Apply bool              `json:"apply"`
+}
+
+// prepare maps and validates an import: the groups as they would be
+// saved, and the preview.
+func (g *Gateway) prepare(req importReq) ([]config.Group, ImportPreview, error) {
+	var pv ImportPreview
+	f := req.File
+	if f.Version != RoutingVersion {
+		return nil, pv, bad("not a Paddock routing file (version %d)", f.Version)
+	}
+	if f.Failover != "" && f.Failover != "on" && f.Failover != "quota" && f.Failover != "off" {
+		return nil, pv, bad("failover is on, quota or off")
+	}
+	for p, s := range f.Strategies {
+		if !validStrategy(s) {
+			return nil, pv, bad("strategies: %s: unknown strategy %s", p, s)
+		}
+	}
+	ids := map[string]bool{}
+	for _, gr := range f.Groups {
+		if !groupID.MatchString(gr.ID) {
+			return nil, pv, bad("group %q: a group's name is lowercase letters, digits and dashes", gr.ID)
+		}
+		if ids[gr.ID] {
+			return nil, pv, bad("group %s is in the file twice", gr.ID)
+		}
+		ids[gr.ID] = true
+	}
+	missing := map[string][]string{}
+	mapRef := func(id, ref string) string {
+		if ref == "" || g.knownRef(ref, ids) {
+			return ref
+		}
+		if !slices.Contains(missing[ref], id) {
+			missing[ref] = append(missing[ref], id)
+		}
+		to := req.Map[ref]
+		if to != "" && !g.knownRef(to, ids) {
+			to = ""
+		}
+		return to
+	}
+	var out []config.Group
+	for _, gr := range f.Groups {
+		gr.Models = slices.Clone(gr.Models)
+		for i, m := range gr.Models {
+			gr.Models[i] = mapRef(gr.ID, m)
+		}
+		if gr.Tiers != nil {
+			t := *gr.Tiers
+			t.Light, t.Standard, t.Heavy = mapRef(gr.ID, t.Light), mapRef(gr.ID, t.Standard), mapRef(gr.ID, t.Heavy)
+			gr.Tiers = &t
+		}
+		gr.Fallback = mapRef(gr.ID, gr.Fallback)
+		if err := g.checkGroup(&gr, ids); err != nil {
+			if es, ok := err.(errStatus); ok && strings.Contains(es.msg, "at least one model") {
+				pv.Dropped = append(pv.Dropped, gr.ID)
+				continue
+			}
+			return nil, pv, bad("group %s: %v", gr.ID, err)
+		}
+		cur, ok := g.configured(gr.ID)
+		switch {
+		case !ok:
+			pv.Added = append(pv.Added, gr.ID)
+		case sameGroup(cur, gr):
+			pv.Same = append(pv.Same, gr.ID)
+		default:
+			pv.Replaced = append(pv.Replaced, gr.ID)
+		}
+		out = append(out, gr)
+	}
+	for ref, gs := range missing {
+		pv.Missing = append(pv.Missing, MissingRef{Ref: ref, Groups: gs})
+	}
+	slices.SortFunc(pv.Missing, func(a, b MissingRef) int { return strings.Compare(a.Ref, b.Ref) })
+	if f.Failover != "" && f.Failover != g.globalFailover() {
+		pv.Failover = f.Failover
+	}
+	for p, s := range f.Strategies {
+		if g.provider(p) != nil && g.providerStrategy(p) != s {
+			if pv.Strategies == nil {
+				pv.Strategies = map[string]string{}
+			}
+			pv.Strategies[p] = s
+		}
+	}
+	for a, to := range f.Aliases {
+		if g.cfg.Aliases[a] != to {
+			if pv.Aliases == nil {
+				pv.Aliases = map[string]string{}
+			}
+			pv.Aliases[a] = to
+		}
+	}
+	return out, pv, nil
+}
+
+func sameGroup(a, b config.Group) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+
+// undoState is the routing setup before the last import, for this run.
+type undoState struct {
+	mu  sync.Mutex
+	was *RoutingFile
+}
+
+// Import previews req, or applies it: every part or none.
+func (g *Gateway) Import(req importReq) (ImportPreview, error) {
+	groups, pv, err := g.prepare(req)
+	if err != nil || !req.Apply {
+		return pv, err
+	}
+	was := g.Export()
+	set := RoutingFile{Version: RoutingVersion, Groups: groups, Failover: req.File.Failover, Strategies: pv.Strategies, Aliases: pv.Aliases}
+	if err := g.applyRouting(set, false); err != nil {
+		_ = g.applyRouting(was, true) // put back what may have been written
+		return pv, err
+	}
+	g.undo.mu.Lock()
+	g.undo.was = &was
+	g.undo.mu.Unlock()
+	pv.Applied = true
+	return pv, nil
+}
+
+// applyRouting writes f: its groups added to (or, whole, in place of)
+// the configured ones, its failover, strategies and aliases.
+func (g *Gateway) applyRouting(f RoutingFile, whole bool) error {
+	err := g.saveGroups(func(gs []config.Group) ([]config.Group, error) {
+		var out []config.Group
+		if !whole {
+			for _, gr := range gs {
+				if !slices.ContainsFunc(f.Groups, func(x config.Group) bool { return x.ID == gr.ID }) {
+					out = append(out, gr)
+				}
+			}
+		}
+		return append(out, f.Groups...), nil
+	})
+	if err != nil {
+		return err
+	}
+	if f.Failover != "" {
+		if p := SettingsPath(); p != "" {
+			if err := setJSONKey(p, "failover", f.Failover); err != nil {
+				return err
+			}
+		}
+		g.failoverAll.Store(f.Failover)
+	}
+	if len(f.Strategies) > 0 || whole {
+		g.smu.Lock()
+		all := map[string]string{}
+		if !whole {
+			for k, v := range g.cfg.Strategies {
+				all[k] = v
+			}
+		}
+		for k, v := range f.Strategies {
+			all[k] = v
+		}
+		g.cfg.Strategies = all
+		for k := range g.strategy {
+			if whole {
+				delete(g.strategy, k)
+			}
+		}
+		for k, v := range all {
+			g.strategy[k] = v
+		}
+		g.smu.Unlock()
+		if p := SettingsPath(); p != "" {
+			if err := setJSONKey(p, "strategies", all); err != nil {
+				return err
+			}
+		}
+	}
+	if len(f.Aliases) > 0 || whole {
+		all := map[string]string{}
+		if !whole {
+			for k, v := range g.cfg.Aliases {
+				all[k] = v
+			}
+		}
+		for k, v := range f.Aliases {
+			all[k] = v
+		}
+		g.cfg.Aliases = all
+		if p := SettingsPath(); p != "" {
+			if err := setJSONKey(p, "aliases", all); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (g *Gateway) importRouting(w http.ResponseWriter, r *http.Request) {
+	var req importReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "not a Paddock routing file: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	pv, err := g.Import(req)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(pv)
+}
+
+// UndoImport puts back the setup before the last import of this run.
+func (g *Gateway) UndoImport() error {
+	g.undo.mu.Lock()
+	was := g.undo.was
+	g.undo.was = nil
+	g.undo.mu.Unlock()
+	if was == nil {
+		return errStatus{http.StatusNotFound, "no import to undo"}
+	}
+	return g.applyRouting(*was, true)
+}
+
+func (g *Gateway) undoImport(w http.ResponseWriter, _ *http.Request) {
+	if err := g.UndoImport(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

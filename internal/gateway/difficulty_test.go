@@ -155,8 +155,12 @@ func TestPutTiers(t *testing.T) {
 	if c := put(`{"group":"auto","tiers":null}`); c != 200 {
 		t.Fatalf("clear: %d", c)
 	}
-	if _, ok := g.group("auto"); ok {
+	// Cleared, group/auto is the automatic one again.
+	if _, ok := g.configured("auto"); ok {
 		t.Error("cleared tier-only group still there")
+	}
+	if gr, _ := g.group("auto"); gr.Tiers == nil || *gr.Tiers != AutoTiers() {
+		t.Errorf("cleared auto is not automatic: %+v", gr)
 	}
 	b, _ = os.ReadFile(path)
 	if strings.Contains(string(b), `"auto"`) {

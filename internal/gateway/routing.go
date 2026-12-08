@@ -57,14 +57,7 @@ func validStrategy(s string) bool { return s == "" || slices.Contains(pool.Strat
 // strategy for a group (through aliases), the provider's for one of its
 // models, else smart.
 func (g *Gateway) strategyFor(model string) string {
-	model = strings.TrimSuffix(model, "[1m]")
-	for range 5 {
-		a, ok := g.cfg.Aliases[model]
-		if !ok {
-			break
-		}
-		model = a
-	}
+	model = g.unalias(model)
 	if id, ok := strings.CutPrefix(model, "group/"); ok {
 		if gr, _ := g.group(id); gr.Strategy != "" {
 			return gr.Strategy
@@ -373,24 +366,37 @@ func whyOf(f pool.Failure) string {
 
 // ---- groups ----
 
-// group is the routing group id.
+// group is the routing group id: a configured one, else (or with a pin
+// in front) an automatic one (auto.go).
 func (g *Gateway) group(id string) (config.Group, bool) {
-	g.gmu.RLock()
-	defer g.gmu.RUnlock()
-	gr, ok := g.groups[id]
+	gr, ok := g.configured(id)
+	if IsAutomatic(id) && (!ok || !replaces(gr)) {
+		if a, aok := g.automaticGroup(id); aok {
+			return a, true
+		}
+	}
 	return gr, ok
 }
 
-// groupList is every group, by id.
+// groupList is every group: the automatic ones first (while the pool has
+// a model), then the configured ones by id.
 func (g *Gateway) groupList() []config.Group {
 	g.gmu.RLock()
-	out := make([]config.Group, 0, len(g.groups))
+	var rest []config.Group
 	for _, gr := range g.groups {
-		out = append(out, gr)
+		if !IsAutomatic(gr.ID) {
+			rest = append(rest, gr)
+		}
 	}
 	g.gmu.RUnlock()
-	slices.SortFunc(out, func(a, b config.Group) int { return strings.Compare(a.ID, b.ID) })
-	return out
+	slices.SortFunc(rest, func(a, b config.Group) int { return strings.Compare(a.ID, b.ID) })
+	var out []config.Group
+	for _, id := range AutomaticGroups {
+		if gr, ok := g.group(id); ok {
+			out = append(out, gr)
+		}
+	}
+	return append(out, rest...)
 }
 
 // routeAs is the model the request is routed as: the chosen tier's ref

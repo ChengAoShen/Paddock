@@ -269,7 +269,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
-	go func() { defer wg.Done(); w.RouteLog = l.gateway.Routes(ctx) }()
+	go func() { defer wg.Done(); w.RouteLog, w.Flow = l.gateway.Routes(ctx), l.gateway.Flow(ctx) }()
 	go func() { defer wg.Done(); models, _ = l.gateway.Models(ctx) }()
 	go func() {
 		defer wg.Done()
