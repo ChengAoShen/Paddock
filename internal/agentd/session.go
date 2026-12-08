@@ -1084,8 +1084,11 @@ func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissi
 	} else {
 		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
 	}
-	if meta.SideOf != "" {
+	if meta.SideOf != "" || meta.Role == RoleSecretary {
 		v := decideSide(a)
+		if meta.Role == RoleSecretary {
+			v = decideSecretary(meta, a)
+		}
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, v.res)
 		return v.outcome, nil
@@ -1186,9 +1189,13 @@ func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.E
 	}
 	a := s.newApproval(meta, ApprovalQuestion, tc, nil)
 	a.Question = questionFromElicitation(req)
-	if meta.SideOf != "" {
-		// A side thread asks no one (decideSide).
+	if meta.SideOf != "" || meta.Role == RoleSecretary {
+		// A side thread asks no one (decideSide), nor does the secretary:
+		// it asks the person in its own reply.
 		res := Resolution{ID: a.ID, Type: a.Type, Outcome: "decline", Auto: true, By: "side", Reason: "a side question asks no one; answer with what you can read"}
+		if meta.Role == RoleSecretary {
+			res.By, res.Reason = RoleSecretary, "the secretary asks the person in its own reply, not with a question card"
+		}
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, res)
 		return acp.ElicitationResponse{Action: "decline"}, nil

@@ -13,6 +13,46 @@ type Tool struct {
 // Instructions is what the server tells the agent about itself.
 const Instructions = `This is Paddock's team bus. You may be one of several AI coding agents (possibly from different vendors) working on the same task, each in its own git worktree. Use list_teammates to see the team, send_message / read_inbox / wait_for_message to talk (the person supervising is "you"), delegate to hand a sub-task to a teammate or a new agent, report to update your status on the board (always report "done" with a summary when you finish a task you were given), present to show finished files (screenshots, pages, reports) to the person, request_mode to ask for a different permission mode (e.g. bypass for a while).`
 
+// SecretaryInstructions is what the server tells the Hub's secretary.
+const SecretaryInstructions = `This is Paddock's secretary bus: you oversee every team and agent on this Hub for the person. overview shows what is going on; list_approvals what waits for the person; read_messages what agents wrote to them; session_summary one conversation's recent turns. send_message writes to an agent (it sees the message as from the secretary). suggest records your advice on an approval, shown to the person beside it. answer_approval, stop_session and resume_session work only when the person allowed them in Settings; propose_rule shows a standing rule for the person to confirm.`
+
+// instructionsFor is the instructions that go with a tool set.
+func instructionsFor(tools []Tool) string {
+	for _, t := range tools {
+		if t.Name == "overview" {
+			return SecretaryInstructions
+		}
+	}
+	return Instructions
+}
+
+// SecretaryTools lists the tools of the Hub's secretary (internal/team
+// secretary.go). What it may change is checked there, not here.
+func SecretaryTools() []Tool {
+	return []Tool{
+		{Name: "overview", Description: "What is going on on this Hub: the projects, teams and agents (status, what each is doing, its last report, errors), how many approvals wait and how many messages to the person are unread.",
+			InputSchema: schema(``)},
+		{Name: "list_approvals", Description: "The approvals and questions waiting for the person: id, agent, what it asks (tool, command, paths), whether the guard flags it as dangerous, and any suggestion already made.",
+			InputSchema: schema(``)},
+		{Name: "read_messages", Description: "Messages agents sent to the person (\"you\"), the ones the person has not read first.",
+			InputSchema: schema(`"limit":{"type":"integer","description":"default 20, at most 100"}`)},
+		{Name: "session_summary", Description: "The recent turns of one conversation (a session id or an agent's name from overview): what was asked, what the agent said, the tools it used.",
+			InputSchema: schema(`"session":{"type":"string"},"limit":{"type":"integer","description":"messages, default 12, at most 40"}`, "session")},
+		{Name: "send_message", Description: "Send a message to an agent (a session id or its name from overview). It reaches the agent as a message from the secretary, not from the person.",
+			InputSchema: schema(`"to":{"type":"string"},"text":{"type":"string"}`, "to", "text")},
+		{Name: "suggest", Description: "Record your advice on a waiting approval: it shows beside it as \"Secretary suggests: allow — reason\", for the person to take with one click.",
+			InputSchema: schema(`"approval_id":{"type":"string"},"decision":{"type":"string","enum":["allow","reject"]},"reason":{"type":"string"}`, "approval_id", "decision", "reason")},
+		{Name: "answer_approval", Description: "Answer a routine approval or question yourself (only when the person allows it in Settings; never a dangerous one or a mode request). Decision allow or reject; for a question give text (or answers by field).",
+			InputSchema: schema(`"approval_id":{"type":"string"},"decision":{"type":"string","enum":["allow","reject"]},"reason":{"type":"string"},"text":{"type":"string"},"answers":{"type":"object"}`, "approval_id", "decision", "reason")},
+		{Name: "stop_session", Description: "Stop an agent (only when the person allows it in Settings).",
+			InputSchema: schema(`"session":{"type":"string"},"reason":{"type":"string"}`, "session", "reason")},
+		{Name: "resume_session", Description: "Resume a stopped agent (only when the person allows it in Settings).",
+			InputSchema: schema(`"session":{"type":"string"},"reason":{"type":"string"}`, "session", "reason")},
+		{Name: "propose_rule", Description: "Propose a standing approval rule (e.g. allow `go test *` in a project). It shows as a card the person confirms; you cannot add rules yourself.",
+			InputSchema: schema(`"decision":{"type":"string","enum":["allow","reject"]},"tool":{"type":"string"},"pattern":{"type":"string","description":"command glob, e.g. \"go test *\""},"project":{"type":"string","description":"repository path; omit for every project"},"agent":{"type":"string"},"reason":{"type":"string"}`, "decision", "reason")},
+	}
+}
+
 func schema(props string, required ...string) json.RawMessage {
 	req, _ := json.Marshal(required)
 	if required == nil {

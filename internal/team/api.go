@@ -45,6 +45,7 @@ import (
 func (h *Hub) Routes(mux *http.ServeMux) {
 	h.checkoutRoutes(mux)
 	h.recordRoutes(mux) // records.go: /v1/conversations
+	h.secretaryRoutes(mux)
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Projects()
 		reply(w, v, err)

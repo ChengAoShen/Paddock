@@ -1,0 +1,406 @@
+package team
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"paddock/internal/agentd"
+	"paddock/internal/mcpbus"
+	"paddock/internal/store"
+)
+
+func init() { secretaryTick = time.Hour } // the tests brief by hand (briefOnce)
+
+func (e *env) putJSON(t *testing.T, path string, body, v any) int {
+	t.Helper()
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest("PUT", e.api.URL+path, strings.NewReader(string(b)))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	rb, _ := io.ReadAll(res.Body)
+	if v != nil && res.StatusCode == 200 {
+		if err := json.Unmarshal(rb, v); err != nil {
+			t.Fatalf("PUT %s: %v: %s", path, err, rb)
+		}
+	}
+	return res.StatusCode
+}
+
+// enableSecretary turns the secretary on with the fake agent and waits for
+// its session.
+func (e *env) enableSecretary(t *testing.T, s SecretarySettings) SecretaryState {
+	t.Helper()
+	s.Enabled = true
+	if s.Agent == "" {
+		s.Agent = "fake"
+	}
+	var st SecretaryState
+	if code := e.putJSON(t, "/v1/secretary/settings", s, &st); code != 200 || st.Session == "" {
+		t.Fatalf("enable: %d %+v", code, st)
+	}
+	waitFor(t, "the secretary ready", 30*time.Second, func() bool {
+		m, err := e.m.Session(st.Session)
+		return err == nil && m.Status == agentd.StatusIdle
+	})
+	return st
+}
+
+func (e *env) call(t *testing.T, session, tool string, args any) mcpbus.Result {
+	t.Helper()
+	b, _ := json.Marshal(args)
+	res, err := e.h.Call(context.Background(), session, tool, b)
+	if err != nil {
+		t.Fatalf("%s: %v", tool, err)
+	}
+	return res
+}
+
+func (e *env) worker(t *testing.T) agentd.Meta {
+	t.Helper()
+	meta, err := e.m.Create(context.Background(), agentd.CreateRequest{Agent: "fake", Dir: t.TempDir(), Title: "Dummy work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "worker ready", 30*time.Second, func() bool {
+		m, err := e.m.Session(meta.ID)
+		return err == nil && m.Status == agentd.StatusIdle
+	})
+	e.h.ensureRow(meta.ID)
+	return meta
+}
+
+// pending waits for an approval of session and returns it.
+func (e *env) pending(t *testing.T, session string) agentd.Approval {
+	t.Helper()
+	var out agentd.Approval
+	waitFor(t, "an approval of "+session, 30*time.Second, func() bool {
+		for _, a := range e.m.Approvals() {
+			if a.Session == session {
+				out = a
+				return true
+			}
+		}
+		return false
+	})
+	return out
+}
+
+func TestSecretaryLifecycle(t *testing.T) {
+	e := newEnv(t)
+	var st SecretaryState
+	e.get(t, "/v1/secretary", &st)
+	if st.Enabled || st.Session != "" || st.Act != SecretaryAdvise || !st.Brief || st.HourlyCap != 20 {
+		t.Fatalf("defaults: %+v", st)
+	}
+	// Off: opening it does nothing (no quota before the person chooses).
+	res, _ := http.Post(e.api.URL+"/v1/secretary/open", "application/json", nil)
+	res.Body.Close()
+	if res.StatusCode == 200 {
+		t.Fatal("opened while off")
+	}
+	if all, _ := e.m.Sessions(); len(all) != 0 {
+		t.Fatalf("sessions while off: %d", len(all))
+	}
+
+	st = e.enableSecretary(t, SecretarySettings{Lang: "zh"})
+	id := st.Session
+	meta, _ := e.m.Session(id)
+	if meta.Role != agentd.RoleSecretary || meta.Dir != e.h.SecretaryDir() || meta.Title != SecretaryName {
+		t.Fatalf("meta %+v", meta)
+	}
+	if meta.Settings == nil || !strings.Contains(meta.Settings.Instructions, "NOTES.md") || !strings.Contains(meta.Settings.Instructions, "简体中文") {
+		t.Fatalf("instructions: %+v", meta.Settings)
+	}
+	if _, err := os.Stat(st.Notes); err != nil {
+		t.Fatal("no NOTES.md:", err)
+	}
+	// In no list: agentd's, the store's.
+	var list []agentd.Meta
+	e.get(t, "/v1/sessions", &list)
+	for _, m := range list {
+		if m.ID == id {
+			t.Fatal("the secretary is listed")
+		}
+	}
+	e.get(t, "/v1/sessions?secretary=1", &list)
+	if len(list) != 1 || list[0].ID != id {
+		t.Fatalf("secretary=1: %+v", list)
+	}
+	e.h.Flush()
+	row, _ := e.h.db.Session(id)
+	if row.Kind != store.KindSecretary || row.Team != "" {
+		t.Fatalf("row %+v", row)
+	}
+	page, err := e.h.db.ListConversations(store.ConvFilter{Kind: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range page.Conversations {
+		if c.ID == id {
+			t.Fatal("the secretary is among the conversations")
+		}
+	}
+
+	// Its own paddock server offers the secretary's tools: overview through
+	// the real MCP server.
+	w := e.worker(t)
+	if err := e.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: `mcp [{"tool":"overview"}]`}); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(t, id, 1)
+	last, _, unread := e.h.secLast(id, time.Time{})
+	if !strings.Contains(last, "overview:") || !strings.Contains(last, w.ID) || unread == 0 {
+		t.Fatalf("overview through the bus: %q (unread %d)", last, unread)
+	}
+	if st, _ = e.h.SecretarySeen(); st.Unread != 0 || st.Last == "" {
+		t.Fatalf("seen: %+v", st)
+	}
+
+	// Its own requests ask no one: an edit in its folder goes ahead.
+	if err := e.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: `mcp [{"perm":{"title":"Write NOTES.md","kind":"edit","paths":["` + st.Notes + `"]}}]`}); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(t, id, 2)
+	for _, a := range e.m.Approvals() {
+		if a.Session == id {
+			t.Fatal("the secretary's request waits for the person")
+		}
+	}
+
+	// Reset: a new conversation, the notes kept.
+	os.WriteFile(st.Notes, []byte("# Notes\n- prefers short answers\n"), 0o644)
+	var r SecretaryState
+	e.post(t, "/v1/secretary/reset", nil, &r)
+	if r.Session == "" || r.Session == id {
+		t.Fatalf("reset: %+v", r)
+	}
+	if b, _ := os.ReadFile(filepath.Join(e.h.SecretaryDir(), "NOTES.md")); !strings.Contains(string(b), "short answers") {
+		t.Fatal("notes lost on reset")
+	}
+	if rec := e.h.secRecord(); len(rec.Earlier) != 1 || rec.Earlier[0] != id {
+		t.Fatalf("earlier: %+v", rec.Earlier)
+	}
+	// Off again: it stops, and stays.
+	s := r.SecretarySettings
+	s.Enabled = false
+	e.putJSON(t, "/v1/secretary/settings", s, &r)
+	waitFor(t, "the secretary stopped", 10*time.Second, func() bool {
+		m, err := e.m.Session(r.Session)
+		return err == nil && !live(m.Status)
+	})
+}
+
+func TestSecretaryTools(t *testing.T) {
+	e := newEnv(t)
+	w := e.worker(t)
+	sec := e.enableSecretary(t, SecretarySettings{}).Session
+
+	// overview
+	ov := e.call(t, sec, "overview", nil)
+	if !strings.Contains(ov.Content[0].Text, w.ID) || strings.Contains(ov.Content[0].Text, `"session": "`+sec) {
+		t.Fatalf("overview: %s", ov.Content[0].Text)
+	}
+	// send_message: to the agent, as the secretary; never to "you".
+	if r := e.call(t, sec, "send_message", map[string]string{"to": "you", "text": "hi"}); !r.IsError {
+		t.Fatal("sent to the person")
+	}
+	if r := e.call(t, sec, "send_message", map[string]string{"to": w.ID, "text": "status please"}); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+	waitFor(t, "the worker got it", 30*time.Second, func() bool {
+		for _, ev := range e.h.readLog(w.ID) {
+			if ev.Kind == agentd.EventPrompt && strings.Contains(string(ev.Data), "message from Secretary") && strings.Contains(string(ev.Data), "status please") {
+				return true
+			}
+		}
+		return false
+	})
+	e.idle(t, w.ID, 1)
+	// The agent's answer to "Secretary" reaches the person.
+	row := e.h.ensureRow(w.ID)
+	if r, _ := e.h.sendFromAgent(row, "Secretary", "all good", nil, "message"); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+	rm := e.call(t, sec, "read_messages", nil)
+	if !strings.Contains(rm.Content[0].Text, "all good") || !strings.Contains(rm.Content[0].Text, "unread_by_person") {
+		t.Fatalf("read_messages: %s", rm.Content[0].Text)
+	}
+	if inbox, _ := e.h.db.Inbox(store.ToHuman, true); len(inbox) != 1 {
+		t.Fatalf("reading marked the person's messages read: %d", len(inbox))
+	}
+	// session_summary
+	ss := e.call(t, sec, "session_summary", map[string]string{"session": w.ID})
+	if ss.IsError || !strings.Contains(ss.Content[0].Text, "status please") {
+		t.Fatalf("summary: %+v", ss)
+	}
+
+	// An approval: listed, suggested on, not answered while advising.
+	if err := e.m.Prompt(context.Background(), w.ID, agentd.PromptRequest{Text: "wait"}); err != nil {
+		t.Fatal(err)
+	}
+	ap := e.pending(t, w.ID)
+	la := e.call(t, sec, "list_approvals", nil)
+	if !strings.Contains(la.Content[0].Text, ap.ID) {
+		t.Fatalf("list_approvals: %s", la.Content[0].Text)
+	}
+	if r := e.call(t, sec, "suggest", map[string]string{"approval_id": ap.ID, "decision": "allow", "reason": "routine"}); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+	var st SecretaryState
+	e.get(t, "/v1/secretary", &st)
+	if len(st.Suggestions) != 1 || st.Suggestions[0].Approval != ap.ID || st.Suggestions[0].Decision != "allow" {
+		t.Fatalf("suggestions: %+v", st.Suggestions)
+	}
+	if r := e.call(t, sec, "answer_approval", map[string]string{"approval_id": ap.ID, "decision": "allow"}); !r.IsError || !strings.Contains(r.Content[0].Text, "advise only") {
+		t.Fatalf("answered while advising: %+v", r)
+	}
+	if r := e.call(t, sec, "stop_session", map[string]string{"session": w.ID, "reason": "x"}); !r.IsError {
+		t.Fatal("stopped without leave")
+	}
+	// Allowed to answer: answered once, by the secretary.
+	s := st.SecretarySettings
+	s.Act, s.Control = SecretaryAnswer, true
+	e.putJSON(t, "/v1/secretary/settings", s, &st)
+	if r := e.call(t, sec, "answer_approval", map[string]string{"approval_id": ap.ID, "decision": "allow", "reason": "routine"}); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+	waitFor(t, "resolved by the secretary", 10*time.Second, func() bool {
+		for _, ev := range e.h.readLog(w.ID) {
+			if ev.Kind == agentd.EventResolved && strings.Contains(string(ev.Data), `"by":"secretary"`) {
+				return true
+			}
+		}
+		return false
+	})
+	if rules, _ := e.h.db.Rules(); len(rules) != 0 {
+		t.Fatalf("an answer made a rule: %+v", rules)
+	}
+	// stop / resume, now allowed; never itself.
+	if r := e.call(t, sec, "stop_session", map[string]string{"session": sec}); !r.IsError {
+		t.Fatal("stopped itself")
+	}
+	if r := e.call(t, sec, "stop_session", map[string]string{"session": w.ID, "reason": "done"}); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+	waitFor(t, "worker stopped", 10*time.Second, func() bool { m, _ := e.m.Session(w.ID); return !live(m.Status) })
+	if r := e.call(t, sec, "resume_session", map[string]string{"session": w.ID, "reason": "go on"}); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+
+	// propose_rule: a card, a rule only once the person confirms.
+	if r := e.call(t, sec, "propose_rule", map[string]string{"decision": "allow", "pattern": "go test *", "reason": "tests are routine"}); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+	e.get(t, "/v1/secretary", &st)
+	if len(st.Proposals) != 1 {
+		t.Fatalf("proposals: %+v", st.Proposals)
+	}
+	if rules, _ := e.h.db.Rules(); len(rules) != 0 {
+		t.Fatal("a proposal is a rule before it is confirmed")
+	}
+	e.post(t, "/v1/secretary/proposals/"+st.Proposals[0].ID, map[string]bool{"accept": true}, &st)
+	rules, _ := e.h.db.Rules()
+	if len(st.Proposals) != 0 || len(rules) != 1 || rules[0].Command != "go test *" || rules[0].Source != "secretary" {
+		t.Fatalf("confirmed: %+v %+v", st.Proposals, rules)
+	}
+	// An ordinary agent has no secretary tools.
+	if r := e.call(t, w.ID, "overview", nil); !r.IsError {
+		t.Fatal("a worker has overview")
+	}
+}
+
+func TestSecretaryMayAnswer(t *testing.T) {
+	ok := agentd.Approval{Type: agentd.ApprovalPermission}
+	if err := secretaryMayAnswer(ok); err != nil {
+		t.Fatal(err)
+	}
+	q := agentd.Approval{Type: agentd.ApprovalQuestion}
+	if err := secretaryMayAnswer(q); err != nil {
+		t.Fatal(err)
+	}
+	for name, a := range map[string]agentd.Approval{
+		"dangerous": {Type: agentd.ApprovalPermission, Danger: []agentd.GuardHit{{Check: "rm-rf", Message: "rm -rf"}}},
+		"mode":      {Type: agentd.ApprovalMode, Mode: &agentd.ModeRequest{Mode: agentd.ModeBypass}},
+		"workflow":  {Type: "workflow_limit"},
+	} {
+		if err := secretaryMayAnswer(a); err == nil {
+			t.Errorf("%s: answered", name)
+		}
+	}
+}
+
+func TestSecretaryBrief(t *testing.T) {
+	e := newEnv(t)
+	w := e.worker(t)
+	sec := e.enableSecretary(t, SecretarySettings{HourlyCap: 2, Brief: true}).Session
+	briefs := func() int {
+		n := 0
+		for _, ev := range e.h.readLog(sec) {
+			if ev.Kind == agentd.EventPrompt && strings.Contains(string(ev.Data), "[Paddock brief]") {
+				n++
+			}
+		}
+		return n
+	}
+	now := time.Now()
+	if e.h.briefOnce(now) { // the first look only learns what is there
+		t.Fatal("briefed on the first look")
+	}
+	if e.h.briefOnce(now) {
+		t.Fatal("briefed with nothing new")
+	}
+	// Its own message to the person is no news to it.
+	e.h.Send(store.BusMessage{From: sec, FromName: SecretaryName, To: store.ToHuman, Kind: "message", Text: "mine"}, []string{store.ToHuman})
+	if e.h.briefOnce(now.Add(time.Minute)) {
+		t.Fatal("briefed on its own message")
+	}
+	// A new message to the person: one brief.
+	row := e.h.ensureRow(w.ID)
+	e.h.sendFromAgent(row, "you", "need a decision on the API", nil, "message")
+	if !e.h.briefOnce(now.Add(2 * time.Minute)) {
+		t.Fatal("no brief")
+	}
+	e.idle(t, sec, 1)
+	if briefs() != 1 {
+		t.Fatalf("briefs %d", briefs())
+	}
+	// Debounced: within a minute of the last, it waits.
+	e.h.sendFromAgent(row, "you", "second", nil, "message")
+	if e.h.briefOnce(now.Add(2*time.Minute + 10*time.Second)) {
+		t.Fatal("not debounced")
+	}
+	if !e.h.briefOnce(now.Add(3*time.Minute + 10*time.Second)) {
+		t.Fatal("the waiting news was not briefed")
+	}
+	e.idle(t, sec, 2)
+	// The hourly cap (2) holds.
+	e.h.sendFromAgent(row, "you", "third", nil, "message")
+	if e.h.briefOnce(now.Add(10 * time.Minute)) {
+		t.Fatal("over the hourly cap")
+	}
+	if st := e.h.Secretary(); st.Briefs != 2 {
+		t.Fatalf("briefs this hour %d", st.Briefs)
+	}
+	// "Brief me" off: nothing.
+	rec := e.h.secRecord()
+	rec.Brief, rec.HourlyCap = false, 20
+	e.h.putSecRecord(rec)
+	e.h.sendFromAgent(row, "you", "fourth", nil, "message")
+	if e.h.briefOnce(now.Add(2 * time.Hour)) {
+		t.Fatal("briefed with Brief me off")
+	}
+	if briefs() != 2 {
+		t.Fatalf("briefs %d", briefs())
+	}
+}

@@ -113,6 +113,8 @@ type Hub struct {
 	// (side.go); reaped closes when their reaper has stopped.
 	sideMu sync.Mutex
 	reaped chan struct{}
+	// sec is the secretary's live state (secretary.go).
+	sec *secretary
 }
 
 // Attach opens the store, installs the Hub on m and imports any agentd
@@ -155,7 +157,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	}
 	h := &Hub{m: m, db: db, opts: opts, log: opts.Log, secret: secret, done: make(chan struct{}),
 		state: map[string]*ingestState{}, prefix: map[string][]string{}, waiters: map[string][]chan struct{}{},
-		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL}
+		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL, sec: newSecretary()}
 	h.qcond = sync.NewCond(&h.qmu)
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	m.Extend(h)
@@ -165,6 +167,8 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	go h.sweep()
 	h.reaped = make(chan struct{})
 	go h.reapSides()
+	h.bg.Add(1)
+	go h.briefLoop()
 	return h, nil
 }
 
@@ -309,6 +313,11 @@ func (h *Hub) MCPServers(meta agentd.Meta) []acp.McpServer {
 	for _, kv := range h.opts.MCPEnv {
 		k, v, _ := strings.Cut(kv, "=")
 		env = append(env, acp.EnvVariable{Name: k, Value: v})
+	}
+	if meta.Role == agentd.RoleSecretary {
+		// The secretary's own tools (secretary.go), and no browser.
+		env = append(env, acp.EnvVariable{Name: mcpbus.EnvRole, Value: agentd.RoleSecretary})
+		return []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
 	}
 	out := []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
 	if s, ok := h.browserServer(meta); ok {

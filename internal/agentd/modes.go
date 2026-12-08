@@ -387,6 +387,35 @@ func decideSide(a *Approval) verdict {
 	return verdict{outcome: acp.Cancelled(), res: res}
 }
 
+// decideSecretary answers every request of the Hub's secretary (Meta.Role
+// RoleSecretary): no one is asked, since the secretary is there to spare
+// the person questions. Its own `paddock` tools go ahead (they check what
+// the secretary may do themselves), so do reads, read-only commands and
+// edits of the files in its own folder (NOTES.md, its memory), unless the
+// guard flags them; everything else is refused, and so is any mode
+// request or question: the secretary never changes its own permissions.
+func decideSecretary(meta Meta, a *Approval) verdict {
+	kind, reason := acp.RejectOnce, "the secretary may only read, keep its notes and use its paddock tools"
+	tool, title := strings.ToLower(a.Tool), strings.ToLower(a.Title)
+	switch {
+	case a.Type != ApprovalPermission || len(a.Danger) > 0:
+	case strings.HasPrefix(tool, "mcp__paddock__") || strings.HasPrefix(title, "mcp__paddock__") ||
+		(a.Kind == "" || a.Kind == "other") && a.Command == "" && strings.HasPrefix(title, "paddock"):
+		kind, reason = acp.AllowOnce, "secretary: its own tools"
+	case a.ReadOnly:
+		kind, reason = acp.AllowOnce, "secretary: read-only"
+	case editKinds[a.Kind] && a.Kind != "delete" && len(a.Paths) > 0 && allWithin(a.Paths, workspace(meta)):
+		kind, reason = acp.AllowOnce, "secretary: its notes"
+	}
+	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: RoleSecretary, Reason: reason}
+	if o, ok := acp.PickOption(a.Options, kind); ok {
+		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
+		return verdict{outcome: acp.Selected(o.OptionID), res: res}
+	}
+	res.Outcome = "cancelled"
+	return verdict{outcome: acp.Cancelled(), res: res}
+}
+
 func allWithin(paths, roots []string) bool {
 	for _, p := range paths {
 		if !within(p, roots...) {

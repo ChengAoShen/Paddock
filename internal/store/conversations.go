@@ -306,7 +306,7 @@ func (s *Store) ListConversations(f ConvFilter) (ConvPage, error) {
 	case KindSubagent:
 		where = append(where, `s.kind = 'subagent'`)
 	case "all":
-		where = append(where, `s.kind != 'side'`) // side threads are their parent's, never listed
+		where = append(where, `s.kind NOT IN ('side', 'secretary')`) // side threads are their parent's, the secretary the Hub's: never listed
 	default:
 		return ConvPage{}, fmt.Errorf("kind must be agent, subagent or all, not %q", f.Kind)
 	}

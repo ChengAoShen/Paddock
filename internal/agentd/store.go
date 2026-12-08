@@ -149,7 +149,16 @@ type Meta struct {
 	// rest refused, no one asked), is left out of the session list (GET
 	// /v1/sessions without side=1) and gets no team tools.
 	SideOf string `json:"side_of,omitempty"`
+	// Role is set on a session Paddock keeps for a purpose of its own:
+	// RoleSecretary is the Hub's secretary (internal/team secretary.go),
+	// one long-lived conversation that oversees the Hub for the person. It
+	// is left out of the session list (GET /v1/sessions without
+	// secretary=1), and its own requests ask no one (decideSecretary).
+	Role string `json:"role,omitempty"`
 }
+
+// RoleSecretary is Meta.Role of the Hub's secretary.
+const RoleSecretary = "secretary"
 
 // Store keeps sessions on disk under root (config.Home()/sessions):
 //

@@ -52,6 +52,9 @@ const (
 	// KindSide is a side thread: an agentd session answering side questions
 	// about another's work (agentd.Meta.SideOf). It is in no list.
 	KindSide = "side"
+	// KindSecretary is the Hub's secretary: an agentd session overseeing
+	// the Hub for the person (agentd.Meta.Role). It is in no list either.
+	KindSecretary = "secretary"
 )
 
 // Where a session's name came from, in order of precedence: a name the

@@ -20,6 +20,9 @@ import (
 // Call runs a `paddock` MCP tool for session.
 func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessage) (mcpbus.Result, error) {
 	me := h.ensureRow(session)
+	if me.Kind == store.KindSecretary {
+		return h.secretaryCall(ctx, me, tool, args)
+	}
 	if me.Kind != store.KindAgent {
 		return mcpbus.Result{}, fmt.Errorf("no agent session %s", session)
 	}
@@ -167,7 +170,9 @@ func (h *Hub) members(team string) ([]store.Session, error) {
 func (h *Hub) resolve(me store.Session, to string) ([]string, string, error) {
 	t := strings.TrimSpace(strings.TrimPrefix(to, "@"))
 	switch strings.ToLower(t) {
-	case "you", "human", "user", "me":
+	case "you", "human", "user", "me", "secretary", "秘书":
+		// The secretary is the person's: an answer to it reaches the person,
+		// whose messages it reads (secretary.go).
 		return []string{store.ToHuman}, store.ToHuman, nil
 	case "*", "all", "everyone", "team":
 		var out []string

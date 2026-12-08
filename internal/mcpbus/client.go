@@ -22,6 +22,9 @@ const (
 	EnvURL     = "PADDOCK_AGENTD"    // agentd's base URL, e.g. http://127.0.0.1:3536
 	EnvSession = "PADDOCK_SESSION"   // the agent session this server belongs to
 	EnvToken   = "PADDOCK_BUS_TOKEN" // proves it to agentd
+	// EnvRole is "secretary" for the Hub's secretary, which gets its own
+	// tools (SecretaryTools) instead of the team's.
+	EnvRole = "PADDOCK_BUS_ROLE"
 )
 
 // Main runs the server on stdin/stdout, forwarding calls to agentd.
@@ -67,7 +70,11 @@ func Main() error {
 		}
 		return waitRetrying(ctx, args, post)
 	}
-	return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", Tools(), call)
+	tools := Tools()
+	if os.Getenv(EnvRole) == "secretary" {
+		tools = SecretaryTools()
+	}
+	return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", tools, call)
 }
 
 // Client is a minimal MCP client over a child process's stdio.

@@ -110,7 +110,7 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, name, version string, 
 				"protocolVersion": pv,
 				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 				"serverInfo":      map[string]any{"name": name, "version": version},
-				"instructions":    Instructions,
+				"instructions":    instructionsFor(tools),
 			}, nil)
 		case "ping":
 			reply(m.ID, map[string]any{}, nil)
