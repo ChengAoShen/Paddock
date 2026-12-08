@@ -542,6 +542,11 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 		}
 		chip(c, "folder", name).MaxWidth(140)
 		ui.Box(c).Width(84).Shrink(0).Children(func() { nui.Status(c, r.Status, "") })
+		if r.Resumable && !r.Archived {
+			if nui.Btn(c.Key("resume:"+r.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+				p.App.ResumeNode(r.ID)
+			}
+		}
 		ui.Text(c, nui.AgoText(r.Updated)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Width(72).Shrink(0).TextAlign(ui.End)
 		p.App.NodeMenuButton(c, node, 24)
 	})
@@ -583,6 +588,11 @@ func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversa
 			}
 			ui.Row(c).Gap(6).Children(func() {
 				nui.Status(c, r.Status, "")
+				if r.Resumable && !r.Archived {
+					if nui.Btn(c.Key("resume:"+r.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+						p.App.ResumeNode(r.ID)
+					}
+				}
 				name := r.ProjectName
 				if name == "" {
 					name = nui.T("Other")

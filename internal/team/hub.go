@@ -160,11 +160,35 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	m.Extend(h)
 	m.SetRules(db) // approval rules live in the Hub's store
+	h.reconcileEnded()
 	go h.run()
 	go h.sweep()
 	h.reaped = make(chan struct{})
 	go h.reapSides()
 	return h, nil
+}
+
+// reconcileEnded corrects the conversations a killed agentd left as live:
+// a session still recorded idle or running that agentd, now starting
+// fresh, knows is not running is exited (the list shows it as needing
+// Resume, not as idle). A normal quit records stopped itself.
+func (h *Hub) reconcileEnded() {
+	metas, err := h.m.Sessions()
+	if err != nil {
+		return
+	}
+	for _, meta := range metas {
+		if meta.Status != agentd.StatusExited {
+			continue
+		}
+		if row, err := h.db.Session(meta.ID); err != nil || row.Status == agentd.StatusExited {
+			continue
+		}
+		switch row, _ := h.db.Session(meta.ID); row.Status {
+		case agentd.StatusStarting, agentd.StatusIdle, agentd.StatusRunning, agentd.StatusWaiting:
+			_, _ = h.db.UpdateSession(meta.ID, func(x *store.Session) { x.Status = agentd.StatusExited })
+		}
+	}
 }
 
 // sweep regularly hands unread messages to idle agents that are not

@@ -81,6 +81,7 @@ var mockZh = map[string]string{
 	"Passkey sign-in for the web app":               "Web 端通行密钥登录",
 	"Pricing page: three variants, pick the best":   "定价页：三个方案择优",
 	"Fix the flaky quota polling test":              "修复不稳定的额度轮询测试",
+	"Document the pool's quota windows":             "写清额度池的额度窗口",
 	"Move CI to arm64 runners":                      "CI 迁移到 arm64 机器",
 	"Ranking model experiment":                      "排序模型实验",
 	"Remove the old login fixtures":                 "清理旧的登录测试数据",

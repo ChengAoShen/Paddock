@@ -22,7 +22,7 @@ var views = []struct{ id, label, icon string }{
 	{"graph", "Graph", "board"}, {"timeline", "Timeline", "chart.bar.xaxis"}, {"columns", "Columns", "rectangle.split.3x1"},
 }
 
-var statuses = [][2]string{{"running", "Running"}, {"waiting", "Waiting for approval"}, {"error", "Error"}, {"done", "Done"}}
+var statuses = [][2]string{{"running", "Running"}, {"waiting", "Waiting for approval"}, {"error", "Error"}, {"done", "Done"}, {"stopped", "Stopped"}}
 
 // filterDef is one of the bar's filters.
 type filterDef struct {

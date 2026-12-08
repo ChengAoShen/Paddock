@@ -61,7 +61,13 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 	set("project", f.Project)
 	set("agent", f.Program)
 	set("device", f.Device)
-	set("state", f.Status)
+	if f.Status == string(StatusStopped) {
+		// "Stopped" is every way a conversation is not running: stopped by
+		// the person, its agent ended, handed off.
+		set("state", "stopped,exited,handed_off")
+	} else {
+		set("state", f.Status)
+	}
 	if !f.Since.IsZero() {
 		q.Set("since", f.Since.Format(time.DateOnly))
 	}
@@ -93,7 +99,7 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 		}
 		rows = append(rows, ConversationRow{ID: x.ID, Name: nonEmpty(x.Name, x.Agent), Title: nonEmpty(x.TaskTitle, x.Title), TaskID: x.TaskID,
 			Project: x.Project, ProjectName: x.ProjectName, Role: Role(x.Role), Program: x.Agent, ProgramName: x.Agent, Icon: IconFor(x.Agent, x.Model),
-			Model: x.Model, ModelIcon: IconFor(x.Model), Device: x.Device, Status: status, Snippet: x.Snippet, Started: x.Created, Updated: x.Updated,
+			Model: x.Model, ModelIcon: IconFor(x.Model), Device: x.Device, Status: status, Resumable: x.Status == "stopped" || x.Status == "exited", Snippet: x.Snippet, Started: x.Created, Updated: x.Updated,
 			Messages: x.Messages, Archived: x.Archived, ParentID: x.Parent, Origin: x.Origin, RootID: root, Children: x.Children,
 			SplitFrom: x.Detached, SplitTo: x.DetachedTo, Imported: x.Imported})
 	}

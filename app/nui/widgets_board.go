@@ -125,7 +125,7 @@ func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 				case "waiting":
 					ok = ok || a.Status == client.StatusWaiting || pending[a.ID] > 0
 				case "done":
-					ok = ok || a.Status == client.StatusDone || a.Status == client.StatusStopped
+					ok = ok || a.Status == client.StatusDone
 				default:
 					ok = ok || string(a.Status) == st
 				}

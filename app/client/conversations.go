@@ -84,6 +84,9 @@ type ConversationRow struct {
 	Messages int       `json:"messages"`
 	CostUSD  float64   `json:"cost_usd"`
 	Archived bool      `json:"archived,omitempty"`
+	// Resumable: its agent is not running (stopped, or ended on its own)
+	// and Resume brings it back; sending a message does it too.
+	Resumable bool `json:"resumable,omitempty"`
 	// The tree: its parent (or the session it was forked from) and root.
 	ParentID string `json:"parent_id,omitempty"`
 	Origin   string `json:"origin,omitempty"`
@@ -149,7 +152,7 @@ func RowsFromWorkspace(w *Workspace, f ConvFilter, query string) []ConversationR
 func rowOf(w *Workspace, a Agent) ConversationRow {
 	r := ConversationRow{ID: a.ID, Name: a.Name, TaskID: a.TaskID, Role: a.Role, Program: a.Program, ProgramName: a.ProgramName, Icon: a.Icon,
 		Model: a.Model, ModelIcon: a.ModelIcon, Device: a.Device, Status: a.Status, Activity: a.Activity, Started: a.Started, Updated: a.Updated,
-		Messages: a.Turns, CostUSD: a.CostUSD, ParentID: a.ParentID, Origin: a.Origin, SplitFrom: a.SplitFrom}
+		Messages: a.Turns, CostUSD: a.CostUSD, Resumable: a.Status == StatusStopped, ParentID: a.ParentID, Origin: a.Origin, SplitFrom: a.SplitFrom}
 	for _, t := range w.Tasks {
 		if t.ID == a.TaskID {
 			r.Title, r.Project = t.Title, t.ProjectID

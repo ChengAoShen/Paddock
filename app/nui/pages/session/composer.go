@@ -224,17 +224,17 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		outer.Padding(16).Children(func() { nui.Faint(c, msg).TextAlign(ui.Center) })
 		return
 	}
-	disabled := a.Status == client.StatusStopped || a.Status == "exited"
+	// A stopped conversation takes a message: sending one resumes it first
+	// (Live.Prompt); the Resume button is the other way.
+	stopped := a.Status == client.StatusStopped || a.Status == "exited"
 	working := a.Status == client.StatusRunning || d.Busy
 	outer.Children(func() {
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
-		if !disabled {
-			cp.ats.Drop(c, p.App, box)
-		}
+		cp.ats.Drop(c, p.App, box)
 		box.Children(func() {
 			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
-			input(c, p, st, d, disabled, working)
+			input(c, p, st, d, stopped, working)
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				if p.Phone {
 					if nui.IconBtn(c, "picture", nui.T("Add photos"), 16).Clicked() {
@@ -256,11 +256,12 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				optionsPill(c, p, d, nui.Can(w, "full"))
 				bypassPill(c, p, a, nui.Can(w, "full"))
 				ui.Spacer(c)
-				switch {
-				case disabled:
+				if stopped {
 					if nui.Btn(c, nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 						control(p, a.ID, "resume")
 					}
+				}
+				switch {
 				default:
 					// A turn that runs can be stopped whatever is typed: Stop
 					// beside Send, which is for what is typed.
@@ -381,19 +382,19 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 // sends the way the setting says and ⌘/Ctrl+Enter the other way; ↑↓ and
 // Tab move in the slash and mention menus; a pasted image or file
 // attaches.
-func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disabled, working bool) {
+func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, stopped, working bool) {
 	k := nui.Tok(c)
 	cp := &st.comp
 	ph := nui.T("Send a message, paste or drop images and files, @ to mention a file or another agent")
 	if p.Phone {
 		ph = nui.T("Send a message") // the buttons under it say the rest
 	}
-	if disabled {
-		ph = nui.T("This session has stopped. Resume it to continue.")
+	if stopped {
+		ph = nui.T("Send a message to resume this conversation")
 	}
 	in := ui.TextAreaBase(c.Key(st.id), &cp.text).Lines(2, 8).FontSize(nui.FS).LineHeight(1.5).TextColor(k.Text).
-		Placeholder(ph).PlaceholderColor(k.Placeholder).Disabled(disabled).Label(nui.T("Send a message")).FillWidth()
-	if len(d.Items) == 0 && !d.Busy && !disabled {
+		Placeholder(ph).PlaceholderColor(k.Placeholder).Label(nui.T("Send a message")).FillWidth()
+	if len(d.Items) == 0 && !d.Busy && !stopped {
 		in.AutoFocus() // a conversation started with nothing said: it waits for the first message
 	}
 	if in.Changed() {
@@ -409,7 +410,7 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 	st.comp.mentions = who
 	st.comp.mentionStart = ms
 	// Files of the worktree, for a mention that has a path's start.
-	if ms >= 0 && cp.dismissed != cp.text && !disabled {
+	if ms >= 0 && cp.dismissed != cp.text {
 		if !cp.fileAsked || cp.fileQ != q {
 			findFiles(p, cp, st.id, q)
 		}
@@ -460,7 +461,7 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 			}
 		}
 		if tk.Key == ui.KeyEnter && (tk.Mods == 0 || tk.Mods == ui.Cmd) && !p.Phone {
-			if !cp.sending && !(strings.TrimSpace(text) == "" && len(cp.ats.List) == 0) && !disabled {
+			if !cp.sending && !(strings.TrimSpace(text) == "" && len(cp.ats.List) == 0) {
 				cp.text = text
 				how := ""
 				if working {

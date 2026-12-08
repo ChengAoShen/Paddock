@@ -36,6 +36,8 @@ func seed(now time.Time) *mockState {
 			Template: "variants", Lead: "a-pv-claude", Progress: 0.4, Created: ago(31 * m), Updated: ago(2 * m)},
 		{ID: "t-flaky", ProjectID: "paddock", Title: "Fix the flaky quota polling test", Status: StatusDone, Branch: "paddock/flaky-quota",
 			Template: "solo", Lead: "a-flaky", Progress: 1, Created: ago(3 * time.Hour), Updated: ago(2 * time.Hour)},
+		{ID: "t-docs", ProjectID: "paddock", Title: "Document the pool's quota windows", Status: StatusStopped,
+			Template: "solo", Lead: "a-docs", Progress: 0, Created: ago(150 * m), Updated: ago(140 * m)},
 		{ID: "t-ci", ProjectID: "infra", Title: "Move CI to arm64 runners", Status: StatusQueued, Branch: "paddock/ci-arm64",
 			Template: "solo", Lead: "a-ci", Progress: 0, Created: ago(6 * m), Updated: ago(6 * m)},
 	}
@@ -93,6 +95,10 @@ func seed(now time.Time) *mockState {
 			Model: "gpt-6-luna", ModelIcon: "openai", Device: "Studio Mac", Status: StatusDone, Activity: "Fixed: guarded concurrent polls with a mutex",
 			Branch: "paddock/flaky-quota", Turns: 3, TokensIn: 54_000, TokensOut: 6_100, Started: ago(3 * time.Hour), Updated: ago(2 * time.Hour),
 			Timeline: []Span{span(180*m, 170*m, "think", "Reproduce"), span(170*m, 125*m, "edit", "Fix"), span(125*m, 120*m, "tool", "go test -race")}},
+		// Its agent ended (the app was quit): it waits to be resumed, by Resume or a message.
+		{ID: "a-docs", TaskID: "t-docs", Name: "Lead", Role: RoleLead, Program: "codex", ProgramName: "Codex", Icon: "codex",
+			Model: "gpt-6-luna", ModelIcon: "openai", Device: "Studio Mac", Status: StatusStopped, Activity: "Stopped",
+			Turns: 2, TokensIn: 12_000, TokensOut: 1_900, Started: ago(150 * m), Updated: ago(140 * m)},
 		{ID: "a-ci", TaskID: "t-ci", Name: "Lead", Role: RoleLead, Program: "opencode", ProgramName: "OpenCode", Icon: "opencode",
 			Model: "deepseek-v4-pro", ModelIcon: "deepseek", Device: "build-server", Status: StatusQueued, Activity: "Queued until build-server is free",
 			Started: ago(6 * m), Updated: ago(6 * m)},

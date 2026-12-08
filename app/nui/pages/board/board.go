@@ -217,8 +217,16 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 			return a.Status == client.StatusQueued || a.Status == client.StatusIdle
 		}},
 		{client.StatusDone, "Done", func(a client.Agent) bool {
-			return a.Status == client.StatusDone || a.Status == client.StatusStopped
+			return a.Status == client.StatusDone
 		}},
+	}
+	// Stopped conversations wait to be resumed: their own column (not Done,
+	// which is finished work), there when some are in view.
+	for _, a := range inView {
+		if a.Role != client.RoleSubagent && a.Status == client.StatusStopped {
+			cols = append(cols, col{client.StatusStopped, "Stopped", func(a client.Agent) bool { return a.Status == client.StatusStopped }})
+			break
+		}
 	}
 	pname := func(taskID string) (string, string) {
 		for _, t := range w.Tasks {
@@ -268,6 +276,11 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 								nui.Logo(c, a.Icon, a.ProgramName, 15)
 								ui.Text(c, a.Name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
 								nui.Faint(c, string(a.Role)).SingleLine()
+								if a.Status == client.StatusStopped {
+									if nui.Btn(c.Key("resume:"+a.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+										p.App.ResumeNode(a.ID)
+									}
+								}
 								// The "…" stays built (its menu anchors on it) and shows on hover.
 								if mb := p.App.NodeMenuButton(c, node, 20); !card.Hovered() && !mb.Hovered() && !mb.Focused() {
 									mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)

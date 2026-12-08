@@ -640,6 +640,14 @@ func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
 		}
 		err = l.agentd.Prompt(ctx, id, p)
 	}
+	if err != nil && strings.Contains(err.Error(), "is not running; resume it first") {
+		// A message to a stopped conversation brings it back first: the
+		// agent restarts with its history, then the message goes.
+		if err := l.Control(ctx, id, "resume"); err != nil {
+			return err
+		}
+		err = l.agentd.Prompt(ctx, id, p)
+	}
 	return err
 }
 
@@ -658,7 +666,12 @@ func (l *Live) Answer(ctx context.Context, id, decision string) error {
 }
 
 func (l *Live) Control(ctx context.Context, id, action string) error {
-	return l.agentd.Control(ctx, id, action)
+	err := l.agentd.Control(ctx, id, action)
+	if err == nil && (action == "resume" || action == "stop") {
+		l.notify(Change{Kind: "workspace"})
+		l.wake()
+	}
+	return err
 }
 
 func (l *Live) Unqueue(ctx context.Context, id, qid string) error {

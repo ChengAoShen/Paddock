@@ -30,6 +30,8 @@ type TreeNode struct {
 	Role                             client.Role
 	Archived                         bool
 	Children                         int
+	// Resumable: its agent is not running; Resume (or a message) brings it back.
+	Resumable bool
 }
 
 // NodeOfAgent is an agent as a node.
@@ -44,6 +46,7 @@ func NodeOfAgent(w *client.Workspace, ag client.Agent) TreeNode {
 		}
 		n.Children = len(subtree(w.Agents, ag.ID)) - 1
 	}
+	n.Resumable = ag.Status == client.StatusStopped
 	return n
 }
 
@@ -51,7 +54,7 @@ func NodeOfAgent(w *client.Workspace, ag client.Agent) TreeNode {
 func NodeOfRow(r client.ConversationRow) TreeNode {
 	return TreeNode{ID: r.ID, Name: r.Name, Title: r.Title, TaskID: r.TaskID, Project: r.Project, Program: r.Program,
 		ProgramName: r.ProgramName, Icon: r.Icon, Model: r.Model, Device: r.Device, ParentID: r.ParentID, Origin: r.Origin,
-		SplitFrom: r.SplitFrom, Role: r.Role, Archived: r.Archived, Children: r.Children}
+		SplitFrom: r.SplitFrom, Role: r.Role, Archived: r.Archived, Children: r.Children, Resumable: r.Resumable}
 }
 
 func (n TreeNode) up() string {
@@ -164,6 +167,12 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if n.Root() {
 			splitHint = T("Already an independent tree")
 		}
+		if n.Resumable && !n.Archived {
+			if item("resume", "play", T("Resume"), false, T("Start its agent again, with the conversation so far")).Chosen() {
+				a.ResumeNode(n.ID)
+			}
+			m.Separator()
+		}
 		if item("rename", "rename", T("Rename…"), false, "").Chosen() {
 			a.OpenNodeDialog(n, "rename")
 		}
@@ -198,6 +207,12 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 			a.OpenNodeDialog(n, "delete")
 		}
 	}
+}
+
+// ResumeNode starts a stopped conversation's agent again; a failure is
+// toasted.
+func (a *App) ResumeNode(id string) {
+	a.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "resume") }, nil)
 }
 
 // NodeMenuButton is a node's "…" button opening its menu; size is its
