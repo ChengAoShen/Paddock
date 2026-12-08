@@ -91,6 +91,9 @@ func (nuiBackend) PairWith(offer string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if phone != nil {
+		phone.paired(h.Name)
+	}
 	return h.Name, nil
 }
 

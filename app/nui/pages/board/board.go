@@ -699,6 +699,9 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	}
 	tasks := nui.SortTasks(w)
 	ui.Column(c).Gap(12).Children(func() {
+		if nui.Unpaired(p) {
+			nui.PairCard(c, p) // no Hub yet (or the sample): how to pair, first
+		}
 		PhoneSecretaryRow(c, p, w) // secretary.go
 		approvals.Phone(c, p, w)
 		if len(w.Notices) > 0 {
