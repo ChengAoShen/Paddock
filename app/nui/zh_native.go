@@ -26,8 +26,12 @@ var zhNative = map[string]string{
 	"Password (only without an SSH key)":   "密码（没有 SSH 密钥时才需要）",
 	"Used once to set up a key; not saved": "只用一次来配好密钥，不会保存",
 	"End-to-end encrypted, nothing leaks.": "端到端加密，无泄漏",
+	// Quota windows that limit one part of a plan.
+	"Extra usage": "额外用量",
+	"Apps":        "应用",
 	// The terminal panel under the page.
 	"New shell":              "新终端",
+	"In its own window":      "在独立窗口中",
 	"Open in its own window": "在独立窗口中打开",
 	"Minimize":               "最小化",
 	"Show terminals":         "显示终端",

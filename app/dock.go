@@ -54,6 +54,7 @@ func (d *desktopShell) closeTerm(tw *termWindow) {
 	if d.terms[tw.key] == tw {
 		delete(d.terms, tw.key)
 	}
+	d.popped = slices.DeleteFunc(d.popped, func(k string) bool { return k == tw.key })
 	if i := slices.Index(d.dock, tw.key); i >= 0 {
 		d.dock = slices.Delete(d.dock, i, i+1)
 		if d.dockActive == tw.key {
@@ -96,12 +97,31 @@ func (d *desktopShell) popOut(tw *termWindow) {
 		Content:         ui.View(tw.view),
 	})
 	tw.win = win
+	d.mu.Lock()
+	d.popped = append(d.popped, tw.key)
+	d.mu.Unlock()
 	win.OnClose(func(*mygo.CloseEvent) {
 		if tw.win == win {
 			tw.win = nil
 			d.closeTerm(tw)
 		}
 	})
+	d.redraw()
+}
+
+// dockBack moves a popped-out terminal back into the panel.
+func (d *desktopShell) dockBack(tw *termWindow) {
+	win := tw.win
+	if win == nil {
+		return
+	}
+	tw.win = nil // its window closes without closing the terminal
+	d.mu.Lock()
+	d.popped = slices.DeleteFunc(d.popped, func(k string) bool { return k == tw.key })
+	d.dock = append(d.dock, tw.key)
+	d.dockActive, d.dockOpen = tw.key, true
+	d.mu.Unlock()
+	win.Close()
 	d.redraw()
 }
 
@@ -135,6 +155,12 @@ func (nuiBackend) DockTabs() []nui.DockTab {
 			out = append(out, nui.DockTab{ID: k, Title: tw.title, Active: k == d.dockActive})
 		}
 	}
+	// The ones popped out into windows of their own, after.
+	for _, k := range d.popped {
+		if tw := d.terms[k]; tw != nil && tw.win != nil {
+			out = append(out, nui.DockTab{ID: k, Title: tw.title, Popped: true})
+		}
+	}
 	return out
 }
 
@@ -159,6 +185,13 @@ func (nuiBackend) SetDockOpen(open bool) {
 func (nuiBackend) SelectDockTab(id string) {
 	if d := desktop; d != nil {
 		d.mu.Lock()
+		tw := d.terms[id]
+		d.mu.Unlock()
+		if tw != nil && tw.win != nil {
+			mygo.RunOnMain(func() { d.show(tw) })
+			return
+		}
+		d.mu.Lock()
 		d.dockActive, d.dockOpen = id, true
 		d.mu.Unlock()
 		d.redraw()
@@ -178,7 +211,9 @@ func (nuiBackend) DockView(c *ui.Context, id string) {
 	}
 }
 
-func (nuiBackend) CloseDockTab(id string) { dockDo(id, func(d *desktopShell, tw *termWindow) { d.closeTerm(tw) }) }
+func (nuiBackend) CloseDockTab(id string) {
+	dockDo(id, func(d *desktopShell, tw *termWindow) { d.closeTerm(tw) })
+}
 func (nuiBackend) PopOutDockTab(id string) {
 	dockDo(id, func(d *desktopShell, tw *termWindow) { d.popOut(tw) })
 }

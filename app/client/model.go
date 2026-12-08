@@ -323,7 +323,8 @@ type Account struct {
 
 // QuotaWindow is one limit of an account.
 type QuotaWindow struct {
-	Kind        string    `json:"kind"` // 5h | day | week | month | balance
+	Kind        string    `json:"kind"`            // 5h | day | week | month | balance
+	Scope       string    `json:"scope,omitempty"` // what it limits, when not everything: Opus, Sonnet…
 	UsedPercent float64   `json:"used_percent"`
 	ResetAt     time.Time `json:"reset_at,omitzero"`
 	Used        float64   `json:"used,omitempty"`

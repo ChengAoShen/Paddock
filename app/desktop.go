@@ -34,6 +34,7 @@ type desktopShell struct {
 	dock       []string
 	dockActive string
 	dockOpen   bool
+	popped     []string // keys of terminals in windows of their own
 	shells     int
 }
 
@@ -235,7 +236,9 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 	}
 	// The agent's TUI ended (the session is back in conversation mode),
 	// or a shell exited cleanly: nothing more to see.
-	if ok && (spec.Agentd == "agent" || code == 0) {
+	// A shell on the Hub may end without a code (Ctrl-D over the
+	// connection): it ended all the same.
+	if (ok && (spec.Agentd == "agent" || code == 0)) || (!ok && spec.Agentd == "shell") {
 		mygo.RunOnMain(func() { desktop.closeTerm(tw) })
 		return
 	}
@@ -243,6 +246,32 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 }
 
 func (tw *termWindow) view(c *ui.Context) {
+	if tw.win != nil && desktop != nil {
+		// Popped out: a slim bar to put it back into the panel.
+		ui.Column(c).Fill().Children(func() {
+			ui.Row(c).Height(30).Padding(0, 8, 0, 12).AlignItems(ui.Center).Shrink(0).Background(ui.Hex("#18181b")).Children(func() {
+				ui.Text(c, tw.title).FontSize(12).TextColor(ui.DarkTheme().TextMuted).SingleLine().Grow(1).MinWidth(0)
+				b := ui.ButtonBase(c).Height(22).Padding(0, 8).Radius(5).Label(tr("Back to the panel", "放回面板"))
+				if b.Hovered() {
+					b.Background(ui.Hex("#2a2a2e"))
+				}
+				b.Children(func() {
+					ui.Text(c, tr("Back to the panel", "放回面板")).FontSize(12).TextColor(ui.DarkTheme().Text)
+				})
+				if b.Clicked() {
+					d := desktop
+					mygo.RunOnMain(func() { d.dockBack(tw) })
+				}
+			})
+			ui.Column(c).Grow(1).MinHeight(0).Children(func() { tw.body(c) })
+		})
+		return
+	}
+	tw.body(c)
+}
+
+// body is the terminal, with its status under it or instead of it.
+func (tw *termWindow) body(c *ui.Context) {
 	tw.mu.Lock()
 	term, status := tw.term, tw.status
 	tw.mu.Unlock()

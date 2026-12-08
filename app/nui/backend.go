@@ -124,6 +124,7 @@ type Terminals interface {
 type DockTab struct {
 	ID, Title string
 	Active    bool
+	Popped    bool // in a window of its own: selecting it brings that forward
 }
 
 // TerminalDock is the desktop's terminal panel: terminals open as its

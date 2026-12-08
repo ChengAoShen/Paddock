@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -273,8 +275,13 @@ func (s *GatewayStatus) Accounts() []Account {
 			if acc.Label == "" {
 				acc.Label = a.ID
 			}
+			// By kind, and within one (Claude's week for all models, then
+			// its weeks for one model) the general one first, in a set order.
+			names := slices.Sorted(maps.Keys(a.Windows))
+			slices.SortStableFunc(names, func(x, y string) int { return len(x) - len(y) })
 			for _, k := range []string{"5h", "day", "week", "month", "balance"} {
-				for name, w := range a.Windows {
+				for _, name := range names {
+					w := a.Windows[name]
 					kind := w.Kind
 					if kind == "" {
 						kind = name
@@ -282,7 +289,7 @@ func (s *GatewayStatus) Accounts() []Account {
 					if kind != k {
 						continue
 					}
-					acc.Windows = append(acc.Windows, QuotaWindow{Kind: kind, UsedPercent: w.UsedPercent, ResetAt: w.ResetAt,
+					acc.Windows = append(acc.Windows, QuotaWindow{Kind: kind, Scope: windowScope(name), UsedPercent: w.UsedPercent, ResetAt: w.ResetAt,
 						Used: w.Used, Limit: w.Limit, Balance: w.Balance, Currency: w.Currency})
 				}
 			}
@@ -290,4 +297,17 @@ func (s *GatewayStatus) Accounts() []Account {
 		}
 	}
 	return out
+}
+
+// windowScope is what a window limits when it is not everything: one
+// model family (Claude's seven_day_opus, seven_day_sonnet), or the use
+// beyond the plan.
+func windowScope(name string) string {
+	n := strings.ToLower(name)
+	for _, m := range [][2]string{{"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}, {"overage", "Extra usage"}, {"oauth_apps", "Apps"}} {
+		if strings.Contains(n, m[0]) {
+			return m[1]
+		}
+	}
+	return ""
 }

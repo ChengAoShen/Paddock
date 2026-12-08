@@ -79,7 +79,14 @@ func view(c *ui.Context, p *nui.Page) {
 			return
 		}
 		progs := slices.Clone(w.Programs)
+		// Installed first, then the rest; each in the usual order.
 		slices.SortStableFunc(progs, func(a, b client.Program) int {
+			if a.Installed != b.Installed {
+				if a.Installed {
+					return -1
+				}
+				return 1
+			}
 			if d := rank(a.ID) - rank(b.ID); d != 0 {
 				return d
 			}

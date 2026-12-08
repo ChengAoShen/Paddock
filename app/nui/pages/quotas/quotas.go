@@ -223,7 +223,11 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 						if name == "" {
 							name = q.Kind
 						}
-						ui.Text(c, nui.T(name)).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
+						name = nui.T(name)
+						if q.Scope != "" {
+							name += " · " + nui.T(q.Scope)
+						}
+						ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
 						ui.Text(c, fmt.Sprintf("%d%%", pct)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
 					})
 					bar := color.Mix(k.Text, .28)
