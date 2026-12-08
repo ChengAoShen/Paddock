@@ -33,6 +33,8 @@ type phoneShell struct {
 	scanned string
 	scanErr string
 	scanFix bool // the camera is turned off: Settings can turn it on
+	// scanAsked: the scanner asked for the camera; scanAsking: the prompt is up.
+	scanAsked, scanAsking bool
 }
 
 var phone *phoneShell
@@ -283,7 +285,21 @@ func (p *phoneShell) openScanner() {
 		t := c.Theme()
 		ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
 			if p.cam == nil && p.scanErr == "" {
-				if st, err := permissionflow.Check(permissionflow.Camera); err == nil && st == permissionflow.Denied {
+				st, err := permissionflow.Check(permissionflow.Camera)
+				if err == nil && st == permissionflow.NotDetermined && !p.scanAsked {
+					// Ask here, not in the camera's own prompt: this one
+					// reports the answer, so a refusal shows its message
+					// instead of a black preview.
+					p.scanAsked, p.scanAsking = true, true
+					go func() {
+						_, _ = permissionflow.Request(context.Background(), permissionflow.Camera)
+						win.Update(func() { p.scanAsking = false })
+					}()
+				}
+				if p.scanAsking {
+					return
+				}
+				if err == nil && st == permissionflow.Denied {
 					p.scanErr = tr("Camera is off for Paddock. Turn it on in Settings to scan.", "Paddock 没有相机权限。请在设置里打开后再扫码。")
 					p.scanFix = true
 				}
@@ -321,8 +337,8 @@ func (p *phoneShell) openScanner() {
 				})
 			})
 			ui.Column(c).Padding(20).Gap(8).Background(ui.RGB(0, 0, 0)).Children(func() {
-				ui.Text(c, "Scan the code your Hub shows").FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
-				msg := "On the Hub: Devices › Pair a phone. The code exchanges keys; nothing goes through an account."
+				ui.Text(c, tr("Scan the code your Hub shows", "扫描 Hub 上显示的二维码")).FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
+				msg := tr("On the Hub: Devices › Pair a phone. The code exchanges keys; nothing goes through an account.", "在 Hub 上：设备 › 配对手机。二维码只交换密钥，不经过任何账号。")
 				if p.scanErr != "" {
 					msg = p.scanErr
 				}
@@ -336,22 +352,29 @@ func (p *phoneShell) openScanner() {
 						p.pasteLink()
 					}
 				}
-				if ui.Button(c, "Cancel").Clicked() {
+				if ui.Button(c, tr("Cancel", "取消")).Clicked() {
 					win.Close()
 				}
 			})
 			_ = t
 		})
 	}
-	win = mygo.NewWindow(mygo.WindowOptions{Title: "Pair with a Hub", Hidden: true, HideTabsWhenPushed: true, Content: ui.View(view)})
+	win = mygo.NewWindow(mygo.WindowOptions{Title: tr("Pair with a Hub", "与 Hub 配对"), Hidden: true, HideTabsWhenPushed: true, Content: ui.View(view)})
 	win.OnClosed(func() {
 		if p.cam != nil {
 			p.cam.Destroy()
 			p.cam = nil
 		}
-		p.scanErr, p.scanFix = "", false
+		p.scanErr, p.scanFix, p.scanAsked, p.scanAsking = "", false, false, false
 	})
+	// Over the tab in front: the scan starts on Board in onboarding, not
+	// only on Me, and a window pushed on a tab out of sight never shows.
 	parent := p.wins[len(p.wins)-1]
+	if p.tabs != nil {
+		if i := p.tabs.Selected(); i >= 0 && i < len(p.wins) {
+			parent = p.wins[i]
+		}
+	}
 	parent.Push(win)
 }
 
