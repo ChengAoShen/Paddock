@@ -607,9 +607,11 @@ type addState struct {
 	// Hub's own key there, never stored.
 	needPassword, refused bool
 	password              string
-	// hosts: the Hub's ssh config, offered to pick from.
+	// hosts: the Hub's ssh config, offered to pick from; picked is the
+	// one chosen (its alias is what connects, keeping its config).
 	hosts       []client.SSHHost
 	hostsLoaded bool
+	picked      *client.SSHHost
 	inv         *client.NodeInvite
 	busy        bool
 	err         string
@@ -731,6 +733,9 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 	add := func(fp string) {
 		a.busy, a.err = true, ""
 		host, name := strings.TrimSpace(a.host), strings.TrimSpace(a.name)
+		if a.picked != nil && host == sshTarget(*a.picked) {
+			host = a.picked.Alias // connects through its config entry: keys, port, jumps
+		}
 		p.App.Do(func(ctx context.Context, s client.Source) error {
 			ops, ok := s.(client.NodeOps)
 			if !ok {
@@ -808,6 +813,9 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 							// A short list that scrolls, filtered by what the
 							// Host field holds; each shows where it goes.
 							q := strings.ToLower(strings.TrimSpace(a.host))
+							if a.picked != nil && a.host == sshTarget(*a.picked) {
+								q = ""
+							}
 							var shown []client.SSHHost
 							for _, h := range a.hosts {
 								if q == "" || strings.Contains(strings.ToLower(h.Alias+" "+h.HostName+" "+h.User), q) || h.Alias == a.host {
@@ -825,7 +833,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 										to = h.User + "@" + to
 									}
 									row := ui.ButtonBase(c.Key("h:"+h.Alias)).Height(30).Padding(0, 10).Gap(10).Justify(ui.Start).Label(h.Alias)
-									if a.host == h.Alias {
+									if a.picked != nil && a.picked.Alias == h.Alias {
 										row.Background(k.AccentSoft)
 									} else if row.Hovered() {
 										row.Background(k.Hover)
@@ -835,7 +843,12 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 										ui.Text(c, to).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1).MinWidth(0)
 									})
 									if row.Clicked() {
-										a.host = h.Alias
+										// Host shows where it goes (user@address), Name
+										// the config's own name for it.
+										h := h
+										a.picked = &h
+										a.host = sshTarget(h)
+										a.name = h.Alias
 									}
 								}
 							})
@@ -926,4 +939,16 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 			closed()
 		}
 	}
+}
+
+// sshTarget is where a config host goes, as typed after ssh.
+func sshTarget(h client.SSHHost) string {
+	t := h.HostName
+	if t == "" {
+		return h.Alias
+	}
+	if h.User != "" {
+		t = h.User + "@" + t
+	}
+	return t
 }

@@ -108,3 +108,35 @@ func TestMachinesFoldHidesAdd(t *testing.T) {
 	tt.Click("Machines") // unfold, for the next test's sidebar state
 	tt.Frame()
 }
+
+// Picking a host from the SSH config fills user@address and its name,
+// and adds it by its config name (so its keys and port apply).
+func TestPickSSHConfigHost(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/devices?add=ssh")
+	tt := ui.NewTester(a.View, 1440, 1000)
+	for range 4 {
+		tt.Frame()
+	}
+	if err := tt.Click("studio"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	for range 2 {
+		tt.Frame()
+	}
+	if !tt.HasText("kelvin@studio.local") {
+		t.Fatalf("host not filled: %q", tt.Texts())
+	}
+	if err := tt.Click("Add"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	for _, d := range a.Workspace().Devices {
+		if d.Name == "studio" && d.Address == "studio" {
+			return
+		}
+	}
+	t.Fatalf("not added by its alias: %+v", a.Workspace().Devices)
+}
