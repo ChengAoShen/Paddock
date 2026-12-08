@@ -266,7 +266,9 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				if p.Phone {
 					// Queue and its chevron take a finger's width each: the
 					// pills give way under them rather than over each other.
-					ui.Row(c).Gap(4).MinWidth(0).Shrink(1).Clip().Children(pills)
+					// The row clips, so it reaches 8 above and below the
+					// pills, as their 44 high touch areas do (touchPill).
+					ui.Row(c).Gap(4).MinWidth(0).Shrink(1).Clip().Padding(8, 0).Margin(-8, 0).Children(pills)
 				} else {
 					pills()
 				}
