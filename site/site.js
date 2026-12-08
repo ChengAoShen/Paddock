@@ -196,7 +196,7 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
   }
 
   for (const scr of big ? document.querySelectorAll(".phone .scr") : []) {
-    const tabs = zh ? ["看板", "对话", "额度", "我"] : ["Board", "Chats", "Quotas", "Me"];
+    const tabs = zh ? ["看板", "对话", "订阅", "我的"] : ["Board", "Conversations", "Subscriptions", "Me"];
     const routes = ["#/board", "#/sessions", "#/quotas", "#/me"];
     const start = +(scr.dataset.tab || 0);
     const icons = [
