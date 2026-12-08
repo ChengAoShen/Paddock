@@ -47,11 +47,12 @@ func graphView(c *ui.Context, p *nui.Page, agents []client.Agent, onClose func()
 
 // state is the board's own, kept while the app runs.
 type state struct {
-	asideW  float32 // the right panel's width at W, dragged 300…380
-	tab     string  // "" (approvals when any wait) | "approvals" | "messages"
-	drawer  bool    // the right panel shown as a drawer
-	msg     string  // the composer's text
-	more    bool    // the toolbar's ⋯ menu
+	asideW  float32         // the right panel's width at W, dragged 300…380
+	tab     string          // "" (approvals when any wait) | "approvals" | "messages"
+	drawer  bool            // the right panel shown as a drawer
+	msg     string          // the composer's text
+	msgAts  nui.Attachments // and what it attaches
+	more    bool            // the toolbar's ⋯ menu
 	graph   []string
 	inGraph bool // the phone shows the graph (of graph projects)
 	open    map[string]bool
@@ -507,15 +508,46 @@ func feed(c *ui.Context, w *client.Workspace) {
 					ui.RichText(c,
 						ui.Span{Text: nameOf(w, m.From), Weight: 700, Color: k.Text, Size: nui.FSXs},
 						ui.Span{Text: " → " + nameOf(w, m.To) + " · " + nui.Clock(m.Time), Color: k.Text3, Size: nui.FSXs})
-					nui.Frost(c, ui.Box(c).Padding(7, 10).Radius(4, 12, 12, 12).AlignSelf(ui.Start)).Children(func() {
-						ui.Text(c, m.Text).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text)
-					})
+					if m.Text != "" {
+						nui.Frost(c, ui.Box(c).Padding(7, 10).Radius(4, 12, 12, 12).AlignSelf(ui.Start)).Children(func() {
+							ui.Text(c, m.Text).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text)
+						})
+					}
+					if len(m.Attachments) > 0 {
+						ui.Row(c).Gap(6).Wrap().Children(func() {
+							for i, at := range m.Attachments {
+								attachmentChip(c.Key(i), at)
+							}
+						})
+					}
 				})
 			})
 		}
 	})
 }
 
+// attachmentChip is a file sent with a team message: its kind and type.
+func attachmentChip(c *ui.Context, at client.Attachment) {
+	k := nui.Tok(c)
+	icon, kind := "doc", nui.T("File")
+	if strings.HasPrefix(at.Mime, "image/") {
+		icon, kind = "picture", nui.T("Image")
+	}
+	_, sub, _ := strings.Cut(at.Mime, "/")
+	sub, _, _ = strings.Cut(sub, ";")
+	if len(sub) > 0 && len(sub) <= 5 {
+		kind += " · " + strings.ToUpper(sub)
+	}
+	ui.Row(c).Height(24).Padding(0, 8).Gap(5).Radius(nui.RTag).Background(k.Well).Shrink(0).Children(func() {
+		nui.Icon(c, icon, 12).TextColor(k.Text2)
+		ui.Text(c, kind).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
+	})
+}
+
+// composer is the team messages' composer: "@name …" goes to that agent,
+// anything else to the lead; the paperclip, a drop or a paste attaches
+// images and files (32 MB each), which go with the message (agentd copies
+// them into each recipient's directory).
 func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) {
 	k := nui.Tok(c)
 	if !nui.Can(w, "full") || task == nil || task.Lead == "" {
@@ -534,7 +566,8 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 				}
 			}
 		}
-		if body == "" {
+		files := st.msgAts.Files()
+		if body == "" && len(files) == 0 {
 			return
 		}
 		id := task.ID
@@ -543,16 +576,26 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 			if !ok {
 				return client.ErrUnsupported
 			}
-			return ops.SendTeam(ctx, id, to, body)
-		}, func() { st.msg = "" })
+			return ops.SendTeam(ctx, id, to, body, files...)
+		}, func() { st.msg, st.msgAts = "", nui.Attachments{} })
 	}
-	ui.Row(c).Height(38).Padding(0, 12).Gap(8).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0).Children(func() {
-		in := ui.TextInput(c, &st.msg).Placeholder(nui.T("@any agent to message it; paste images")).Label(nui.T("Message the team")).
-			Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
-		if in.Shortcut(0, ui.KeyEnter) {
-			send()
+	box := ui.Column(c).Padding(0, 6, 0, 12).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0)
+	st.msgAts.Drop(c, p.App, box)
+	box.Children(func() {
+		if len(st.msgAts.List) > 0 {
+			ui.Column(c).Gap(6).Padding(6, 0, 2, 0).Children(func() { nui.AttachmentsView(c, &st.msgAts) })
 		}
-		nui.Icon(c, "picture", 16).TextColor(k.Text3)
+		ui.Row(c).Height(36).Gap(4).Children(func() {
+			in := ui.TextInput(c, &st.msg).Placeholder(nui.T("Message the team, @ to mention an agent")).Label(nui.T("Message the team")).
+				FontSize(nui.FSSm).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
+			in.OnPaste(st.msgAts.Paste(c, p.App))
+			if in.Submitted() {
+				send()
+			}
+			if nui.IconBtn(c, "paperclip", nui.T("Attach images or files"), 16).Clicked() {
+				st.msgAts.Pick(p.App, false)
+			}
+		})
 	})
 }
 

@@ -2,14 +2,12 @@ package session
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -20,7 +18,7 @@ import (
 // menus open.
 type composer struct {
 	text    string
-	ats     []attachment
+	ats     nui.Attachments
 	sel     int // the slash or mention menu's highlighted row
 	sending bool
 
@@ -38,21 +36,7 @@ type composer struct {
 	err       string
 }
 
-// add attaches an image (six at most) or a file (ten at most).
-func (cp *composer) add(at attachment) {
-	n := 0
-	for _, x := range cp.ats {
-		if x.image() == at.image() {
-			n++
-		}
-	}
-	if (at.image() && n >= 6) || (!at.image() && n >= 10) {
-		return
-	}
-	cp.ats = append(cp.ats, at)
-}
-
-func (cp *composer) empty() bool { return strings.TrimSpace(cp.text) == "" && len(cp.ats) == 0 }
+func (cp *composer) empty() bool { return strings.TrimSpace(cp.text) == "" && len(cp.ats.List) == 0 }
 
 // slashCommands are the agent's commands matching a draft that is only
 // "/…", eight at most.
@@ -125,7 +109,6 @@ func mentionable(d *client.SessionDetail, w *client.Workspace, q string) []clien
 // send button on the right that is Stop while the agent works and its
 // draft is empty.
 func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	k := nui.Tok(c)
 	cp := &st.comp
 	a := d.Agent
 	outer := ui.Column(c).Shrink(0).Padding(8, 24, 20, 24).AlignItems(ui.Center)
@@ -145,21 +128,16 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	outer.Children(func() {
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
 		if !disabled {
-			if files := box.DroppedFiles(); files != nil {
-				readFiles(p, st, files)
-			}
-			if box.FileDragOver() {
-				box.Border(2, k.Accent)
-			}
+			cp.ats.Drop(c, p.App, box)
 		}
 		box.Children(func() {
 			menus(c, p, st, d, w)
-			attachments(c, cp)
+			nui.AttachmentsView(c, &cp.ats)
 			input(c, p, st, d, disabled)
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				if p.Phone {
 					if nui.IconBtn(c, "picture", nui.T("Add photos"), 16).Clicked() {
-						pick(p, st, true)
+						cp.ats.Pick(p.App, true)
 					}
 				}
 				attachLabel := nui.T("Attach images or files")
@@ -167,7 +145,7 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					attachLabel = nui.T("Attach files")
 				}
 				if nui.IconBtn(c, "paperclip", attachLabel, 16).MarginLeft(-6).Clicked() {
-					pick(p, st, false)
+					cp.ats.Pick(p.App, false)
 				}
 				modelPill(c, p, st, d, w)
 				modePill(c, p, a, nui.Can(w, "approve"))
@@ -222,7 +200,6 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 	if disabled {
 		ph = nui.T("This session has stopped. Resume it to continue.")
 	}
-	svc := c.Services()
 	in := ui.TextAreaBase(c.Key(st.id), &cp.text).Lines(2, 8).FontSize(nui.FS).LineHeight(1.5).TextColor(k.Text).
 		Placeholder(ph).PlaceholderColor(k.Placeholder).Disabled(disabled).Label(nui.T("Send a message")).FillWidth()
 	if in.Changed() {
@@ -244,21 +221,7 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 			in.ReplaceText(ms, caret, "@"+nui.RoleName(a)+" ")
 		}
 	}
-	in.OnPaste(func(text string) bool {
-		if text != "" {
-			return false
-		}
-		data := svc.ReadClipboardData(transfer.FileList, transfer.URIList, transfer.PNG)
-		if files, err := data.Files(); err == nil && len(files) > 0 {
-			readFiles(p, st, files)
-			return true
-		}
-		if b, err := data.Read(transfer.PNG); err == nil && len(b) > 0 {
-			cp.add(newAttachment(fmt.Sprintf("pasted-%d.png", time.Now().Unix()), b))
-			return true
-		}
-		return false
-	})
+	in.OnPaste(cp.ats.Paste(c, p.App))
 	in.OnTextKey(func(tk ui.TextKey) bool {
 		text := tk.Text()
 		cmds := slashCommands(text, d.Commands)
@@ -290,7 +253,7 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, disab
 			}
 		}
 		if tk.Key == ui.KeyEnter && tk.Mods == 0 && !p.Phone {
-			if !cp.sending && !(strings.TrimSpace(text) == "" && len(cp.ats) == 0) && !disabled {
+			if !cp.sending && !(strings.TrimSpace(text) == "" && len(cp.ats.List) == 0) && !disabled {
 				cp.text = text
 				send(p, st, d)
 				tk.SetText("")
@@ -351,116 +314,27 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 	})
 }
 
-// attachments are the composer's images (thumbnails) and files (chips
-// with their sizes), each with its remove button.
-func attachments(c *ui.Context, cp *composer) {
-	k := nui.Tok(c)
-	var imgs, files []int
-	for i, at := range cp.ats {
-		if at.image() {
-			imgs = append(imgs, i)
-		} else {
-			files = append(files, i)
-		}
-	}
-	remove := -1
-	if len(imgs) > 0 {
-		ui.Row(c).Gap(8).PaddingTop(6).Children(func() {
-			for _, i := range imgs {
-				at := cp.ats[i]
-				ui.Box(c.Key(i)).Size(64, 48).Children(func() {
-					if at.bmp != nil {
-						ui.Image(c, at.bmp).Size(64, 48).Fit(ui.Cover).Radius(8)
-					} else {
-						ui.Box(c).Size(64, 48).Radius(8).Background(k.Well)
-					}
-					x := ui.ButtonBase(c).Absolute().Top(-6).Right(-6).Size(18, 18).Radius(9).Background(k.FieldBG).
-						Shadow(0, 0, 0, 1, k.Hairline).Center().TextColor(k.Text2).Label(nui.T("Remove"))
-					x.Children(func() { nui.Icon(c, "xmark", 10) })
-					if x.Clicked() {
-						remove = i
-					}
-				})
-			}
-		})
-	}
-	if len(files) > 0 {
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			for _, i := range files {
-				at := cp.ats[i]
-				if fileChip(c.Key(i), at.name, nui.SizeText(at.size), true) {
-					remove = i
-				}
-			}
-		})
-	}
-	if remove >= 0 {
-		cp.ats = append(cp.ats[:remove:remove], cp.ats[remove+1:]...)
-	}
-}
-
-// fileChip is a file attached (.fchip): its name, its size, and a remove
-// button when removable; it reports a click on that button.
-func fileChip(c *ui.Context, name, size string, removable bool) bool {
-	k := nui.Tok(c)
-	removed := false
-	ui.Row(c).Height(28).MaxWidth(260).Padding(0, 6, 0, 9).Gap(6).Radius(8).Background(k.FieldBG).Border(1, k.Hairline).Shrink(0).Children(func() {
-		nui.Icon(c, "doc", 13).TextColor(k.Text2)
-		ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1)
-		if size != "" {
-			ui.Text(c, size).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-		}
-		if removable {
-			x := ui.ButtonBase(c).Size(18, 18).Radius(9).Center().TextColor(k.Text3).Label(nui.T("Remove"))
-			if x.Hovered() {
-				x.Background(k.Hover).TextColor(k.Text)
-			}
-			x.Children(func() { nui.Icon(c, "xmark", 10) })
-			removed = x.Clicked()
-		}
-	})
-	return removed
-}
-
-// pickFiles opens the system's file dialog; images: photos only (the
-// phone's photo library). Tests replace it.
-var pickFiles = systemPick
-
-// pick has the person choose files to attach.
-func pick(p *nui.Page, st *state, images bool) {
-	go func() {
-		paths, err := pickFiles(images)
-		p.App.Update(func() {
-			if err != nil {
-				p.App.Toast(nui.ErrText(err))
-				return
-			}
-			readFiles(p, st, paths)
-		})
-	}()
-}
-
 // send sends the draft and what is attached; the composer empties at once
 // and gets its draft back if the message did not go.
 func send(p *nui.Page, st *state, d *client.SessionDetail) {
 	cp := &st.comp
 	in := client.PromptInput{Text: cp.text}
-	for _, at := range cp.ats {
-		if at.image() {
-			in.Images = append(in.Images, client.ImageInput{Data: at.data, Mime: at.mime})
+	for _, at := range cp.ats.List {
+		if at.Image() {
+			in.Images = append(in.Images, client.ImageInput{Data: at.Data, Mime: at.Mime})
 		} else {
-			in.Files = append(in.Files, client.FileInput{Name: at.name, Data: at.data})
+			in.Files = append(in.Files, client.FileInput{Name: at.Name, Data: at.Data})
 		}
 	}
 	text, ats := cp.text, cp.ats
-	cp.text, cp.ats, cp.sending, cp.sel, cp.dismissed = "", nil, true, 0, ""
+	cp.text, cp.ats, cp.sending, cp.sel, cp.dismissed = "", nui.Attachments{}, true, 0, ""
 	id := d.Agent.ID
 	st.list.ScrollToEnd()
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		err := s.Prompt(ctx, id, in)
 		p.App.Update(func() {
 			cp.sending = false
-			if err != nil && cp.text == "" && len(cp.ats) == 0 {
+			if err != nil && cp.text == "" && len(cp.ats.List) == 0 {
 				cp.text, cp.ats = text, ats
 			}
 		})

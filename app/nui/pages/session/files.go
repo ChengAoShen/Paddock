@@ -3,10 +3,6 @@ package session
 import (
 	"context"
 	"encoding/base64"
-	"mime"
-	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -105,84 +101,3 @@ func picView(c *ui.Context, p *nui.Page, ref string, w, h float32) ui.Element {
 		}
 	})
 }
-
-// ── Attachments of the composer ─────────────────────────────
-
-// maxFile is the largest file a message takes (32 MB), as the web's.
-const maxFile = 32 << 20
-
-// attachment is an image or a file in the composer, read and encoded.
-type attachment struct {
-	name string
-	mime string
-	size int64
-	data string // base64
-	bmp  *ui.Bitmap
-}
-
-func (a attachment) image() bool { return strings.HasPrefix(a.mime, "image/") }
-
-// mimeOf is a file's type by its name, else by its bytes.
-func mimeOf(name string, b []byte) string {
-	if m := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); m != "" {
-		m, _, _ = strings.Cut(m, ";")
-		return m
-	}
-	return http.DetectContentType(b)
-}
-
-// newAttachment makes an attachment of bytes.
-func newAttachment(name string, b []byte) attachment {
-	at := attachment{name: name, mime: mimeOf(name, b), size: int64(len(b)), data: base64.StdEncoding.EncodeToString(b)}
-	if at.image() {
-		at.bmp, _ = ui.DecodeBitmap(b)
-	}
-	return at
-}
-
-// readFiles reads files dropped or picked off the main thread, then adds
-// them to the composer; a file over 32 MB is left out, and said.
-func readFiles(p *nui.Page, st *state, paths []string) {
-	if len(paths) == 0 {
-		return
-	}
-	add := func(ats []attachment, big string) {
-		for _, at := range ats {
-			st.comp.add(at)
-		}
-		if big != "" {
-			p.App.Toast(nui.T("{0} is larger than 32 MB.", big))
-		}
-	}
-	read := func() ([]attachment, string) {
-		var ats []attachment
-		big := ""
-		for _, path := range paths {
-			fi, err := os.Stat(path)
-			if err != nil || fi.IsDir() {
-				continue
-			}
-			if fi.Size() > maxFile {
-				big = filepath.Base(path)
-				continue
-			}
-			b, err := os.ReadFile(path)
-			if err != nil {
-				continue
-			}
-			ats = append(ats, newAttachment(filepath.Base(path), b))
-		}
-		return ats, big
-	}
-	if syncReads {
-		add(read())
-		return
-	}
-	go func() {
-		ats, big := read()
-		p.App.Update(func() { add(ats, big) })
-	}()
-}
-
-// syncReads reads files on the caller's goroutine (view tests).
-var syncReads bool

@@ -140,6 +140,8 @@ type BusMessage struct {
 	Kind     string    `json:"kind"`
 	Text     string    `json:"text"`
 	Created  time.Time `json:"created"`
+	// Attachments are its files (hash, type, size).
+	Attachments []AgentdAttachment `json:"attachments,omitempty"`
 	// The machines its ends run on ("local" is the Hub) and whether it
 	// crossed the network.
 	FromDevice   string `json:"from_device,omitempty"`
@@ -228,9 +230,13 @@ func (a *Agentd) TeamMessages(ctx context.Context, id string) ([]BusMessage, err
 }
 
 // SendTeam sends the human's message on a team's bus (to the lead when
-// to is empty).
-func (a *Agentd) SendTeam(ctx context.Context, id, to, text string) error {
-	return a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(id)+"/messages", map[string]any{"to": to, "text": text}, nil)
+// to is empty), with attachments uploaded first (Upload's hashes).
+func (a *Agentd) SendTeam(ctx context.Context, id, to, text string, attachments ...string) error {
+	body := map[string]any{"to": to, "text": text}
+	if len(attachments) > 0 {
+		body["attachments"] = attachments
+	}
+	return a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(id)+"/messages", body, nil)
 }
 
 func (a *Agentd) CreateTeam(ctx context.Context, req TeamCreate) (TeamStatus, error) {

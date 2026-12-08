@@ -26,7 +26,7 @@ func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
 	t.Helper()
 	nui.SetLang("en")
 	client.Language, client.EnglishRoles = "en", true
-	syncReads = true
+	nui.SyncReads = true
 	states = map[string]*state{}
 	side = false
 	m := client.NewMock(false)
@@ -147,13 +147,13 @@ func TestPasteAndDropFiles(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()
 	st := states["a-backend"]
-	if len(st.comp.ats) != 2 || !st.comp.ats[1].image() || st.comp.ats[1].bmp == nil {
-		t.Fatalf("image not attached: %+v", st.comp.ats)
+	if len(st.comp.ats.List) != 2 || !st.comp.ats.List[1].Image() || st.comp.ats.List[1].Bmp == nil {
+		t.Fatalf("image not attached: %+v", st.comp.ats.List)
 	}
 	// A file dropped on the composer attaches too; one over 32 MB does not.
 	big := filepath.Join(dir, "big.bin")
 	f, _ := os.Create(big)
-	_ = f.Truncate(maxFile + 1)
+	_ = f.Truncate(nui.MaxFile + 1)
 	f.Close()
 	r, ok := tt.Find("Send a message")
 	if !ok {
@@ -165,16 +165,16 @@ func TestPasteAndDropFiles(t *testing.T) {
 		t.Fatal("the composer took no files")
 	}
 	tt.Frame()
-	if len(st.comp.ats) != 3 || st.comp.ats[2].name != "spec.md" {
-		t.Fatalf("drop: %+v", st.comp.ats)
+	if len(st.comp.ats.List) != 3 || st.comp.ats.List[2].Name != "spec.md" {
+		t.Fatalf("drop: %+v", st.comp.ats.List)
 	}
 	// The thumbnail's remove button (the first) takes the image off.
 	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(st.comp.ats) != 2 || st.comp.ats[0].image() || st.comp.ats[1].image() {
-		t.Fatalf("remove: %+v", st.comp.ats)
+	if len(st.comp.ats.List) != 2 || st.comp.ats.List[0].Image() || st.comp.ats.List[1].Image() {
+		t.Fatalf("remove: %+v", st.comp.ats.List)
 	}
 	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes()))))
 	if err := tt.Click("Send a message"); err != nil {
@@ -323,8 +323,8 @@ func TestShots(t *testing.T) {
 			_ = tt.Click("Send a message")
 			tt.Type("/")
 			st := states["a-backend"]
-			st.comp.add(newAttachment("shot.png", pngBytes()))
-			st.comp.add(newAttachment("requirements.pdf", bytes.Repeat([]byte("x"), 300000)))
+			st.comp.ats.Add(nui.NewAttachment("shot.png", pngBytes()))
+			st.comp.ats.Add(nui.NewAttachment("requirements.pdf", bytes.Repeat([]byte("x"), 300000)))
 		}},
 		{"session-phone-dark", "/session/a-backend", true, true, 402, 874, nil},
 	} {
@@ -383,7 +383,7 @@ func (l long) Session(ctx context.Context, id string) (*client.SessionDetail, er
 func TestLongConversation(t *testing.T) {
 	nui.SetLang("en")
 	client.Language, client.EnglishRoles = "en", true
-	syncReads = true
+	nui.SyncReads = true
 	states = map[string]*state{}
 	b := nui.NewSourceBackend(long{client.NewMock(false), 3000}, nui.Platform{Sample: true})
 	t.Cleanup(func() { b.Close() })

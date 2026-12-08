@@ -325,7 +325,7 @@ func startSuggest(p *nui.Page, st *state) {
 			}
 		})
 	}
-	if syncReads {
+	if nui.SyncReads {
 		run()
 		return
 	}
@@ -554,7 +554,7 @@ func startLines(p *nui.Page, st *state, sp *splitPanel) {
 			p.App.Refresh()
 		})
 	}
-	if syncReads {
+	if nui.SyncReads {
 		run()
 		return
 	}
@@ -943,7 +943,7 @@ func rejoin(p *nui.Page, st *state, rj *rejoinDialog, in client.RejoinInput) {
 			p.App.Refresh()
 		})
 	}
-	if syncReads {
+	if nui.SyncReads {
 		run()
 		return
 	}

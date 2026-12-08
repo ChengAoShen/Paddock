@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -122,7 +123,7 @@ func (m *Mock) Merge(ctx context.Context, taskID string, sessions []string) (str
 	return t.Lead, nil
 }
 
-func (m *Mock) SendTeam(ctx context.Context, taskID, to, text string) error {
+func (m *Mock) SendTeam(ctx context.Context, taskID, to, text string, files ...FileInput) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := m.taskLocked(taskID)
@@ -132,7 +133,18 @@ func (m *Mock) SendTeam(ctx context.Context, taskID, to, text string) error {
 	if to == "" {
 		to = t.Lead
 	}
-	m.st.ws.Messages = append(m.st.ws.Messages, TeamMessage{ID: "m" + strconv.Itoa(len(m.st.ws.Messages)+1), TaskID: taskID, From: "you", To: to, Text: text, Time: time.Now().UTC()})
+	// The sample keeps the files as data: URLs, as the Hub keeps them as
+	// attachments.
+	var ats []Attachment
+	for _, f := range files {
+		b, err := base64.StdEncoding.DecodeString(f.Data)
+		if err != nil {
+			return fmt.Errorf("%s: %v", f.Name, err)
+		}
+		mt := fileMime(f.Name, b)
+		ats = append(ats, Attachment{Mime: mt, URL: "data:" + mt + ";base64," + f.Data})
+	}
+	m.st.ws.Messages = append(m.st.ws.Messages, TeamMessage{ID: "m" + strconv.Itoa(len(m.st.ws.Messages)+1), TaskID: taskID, From: "you", To: to, Text: text, Attachments: ats, Time: time.Now().UTC()})
 	m.notify(Change{Kind: "workspace"})
 	return nil
 }

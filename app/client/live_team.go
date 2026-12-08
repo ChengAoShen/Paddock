@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -198,8 +199,12 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		teamTasks = append(teamTasks, task)
 
 		for _, m := range tl.messages[t.ID] {
+			var ats []Attachment
+			for _, a := range m.Attachments {
+				ats = append(ats, Attachment{Hash: a.Hash, Mime: a.Mime})
+			}
 			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: m.Text, Time: m.Created,
-				FromDevice: machineName(m.FromDevice), ToDevice: machineName(m.ToDevice), CrossMachine: m.CrossMachine})
+				Attachments: ats, FromDevice: machineName(m.FromDevice), ToDevice: machineName(m.ToDevice), CrossMachine: m.CrossMachine})
 		}
 	}
 	w.Tasks = append(teamTasks, tasks...)
@@ -331,8 +336,20 @@ func (l *Live) Merge(ctx context.Context, taskID string, sessions []string) (str
 	return r.Session, err
 }
 
-func (l *Live) SendTeam(ctx context.Context, taskID, to, text string) error {
-	err := l.agentd.SendTeam(ctx, taskID, to, text)
+func (l *Live) SendTeam(ctx context.Context, taskID, to, text string, files ...FileInput) error {
+	var hashes []string
+	for _, f := range files {
+		b, err := base64.StdEncoding.DecodeString(f.Data)
+		if err != nil {
+			return fmt.Errorf("%s: %v", f.Name, err)
+		}
+		at, err := l.agentd.Upload(ctx, b, fileMime(f.Name, b))
+		if err != nil {
+			return fmt.Errorf("%s: %v", f.Name, err)
+		}
+		hashes = append(hashes, at.Hash)
+	}
+	err := l.agentd.SendTeam(ctx, taskID, to, text, hashes...)
 	if err == nil {
 		l.notify(Change{Kind: "workspace"})
 	}

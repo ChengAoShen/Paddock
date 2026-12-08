@@ -15,6 +15,10 @@ package client
 import (
 	"context"
 	"errors"
+	"mime"
+	"net/http"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -287,6 +291,8 @@ type TeamMessage struct {
 	To     string    `json:"to"`   // agent id, "team" or "you"
 	Text   string    `json:"text"`
 	Time   time.Time `json:"time"`
+	// Attachments are the files sent with it.
+	Attachments []Attachment `json:"attachments,omitempty"`
 	// FromDevice and ToDevice name the machines of its ends (the Hub by
 	// its host name); CrossMachine: it went over the network.
 	FromDevice   string `json:"from_device,omitempty"`
@@ -638,8 +644,20 @@ type TeamOps interface {
 	Rewind(ctx context.Context, sessionID string) error
 	// Merge asks the task's lead to merge sessions' branches.
 	Merge(ctx context.Context, taskID string, sessions []string) (string, error)
-	// SendTeam posts the human's message on a task's bus ("" is the lead).
-	SendTeam(ctx context.Context, taskID, to, text string) error
+	// SendTeam posts the human's message on a task's bus ("" is the lead),
+	// with files attached (images or any file, 32 MB each at most): agentd
+	// stores them as attachments and copies them into each recipient's
+	// directory.
+	SendTeam(ctx context.Context, taskID, to, text string, files ...FileInput) error
 	// StopTask stops every member of a task.
 	StopTask(ctx context.Context, taskID string) error
+}
+
+// fileMime is a file's type by its name, else by its bytes.
+func fileMime(name string, b []byte) string {
+	if m := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); m != "" {
+		m, _, _ = strings.Cut(m, ";")
+		return m
+	}
+	return http.DetectContentType(b)
 }

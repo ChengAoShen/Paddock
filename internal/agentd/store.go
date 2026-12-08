@@ -297,8 +297,9 @@ func validID(id string) bool {
 	return true
 }
 
-// MaxAttachment caps one attachment's size.
-const MaxAttachment = 20 << 20
+// MaxAttachment caps one attachment's size: 32 MB, as the app's composers
+// (a message's files, a team message's attachments).
+const MaxAttachment = 32 << 20
 
 // Attachment is a stored file, named by the SHA-256 of its content.
 type Attachment struct {

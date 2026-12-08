@@ -5,6 +5,9 @@ package nui
 var zhNative = map[string]string{
 	"Not native yet":                    "尚未原生化",
 	"Not supported by this data source": "当前数据源不支持",
+	// The board's team messages.
+	"Message the team, @ to mention an agent": "给团队发消息，@ 提及 Agent",
+	"Image": "图片",
 	// Settings › Data › Source: the two roles.
 	"This computer":          "这台电脑",
 	"Another computer's Hub": "另一台电脑的 Hub",

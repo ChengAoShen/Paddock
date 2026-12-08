@@ -1,0 +1,256 @@
+package nui
+
+import (
+	"encoding/base64"
+	"fmt"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// The attachments of a composer (the session's, the team messages'):
+// images shown as thumbnails, other files as chips, each removable; added
+// by the paperclip, a drop or a paste, 32 MB each at most.
+
+// MaxFile is the largest file a message takes (32 MB), as the web's.
+const MaxFile = 32 << 20
+
+// Attachment is an image or a file in a composer, read and encoded.
+type Attachment struct {
+	Name string
+	Mime string
+	Size int64
+	Data string // base64
+	Bmp  *ui.Bitmap
+}
+
+func (a Attachment) Image() bool { return strings.HasPrefix(a.Mime, "image/") }
+
+// NewAttachment makes an attachment of bytes.
+func NewAttachment(name string, b []byte) Attachment {
+	at := Attachment{Name: name, Mime: mimeOf(name, b), Size: int64(len(b)), Data: base64.StdEncoding.EncodeToString(b)}
+	if at.Image() {
+		at.Bmp, _ = ui.DecodeBitmap(b)
+	}
+	return at
+}
+
+// mimeOf is a file's type by its name, else by its bytes.
+func mimeOf(name string, b []byte) string {
+	if m := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); m != "" {
+		m, _, _ = strings.Cut(m, ";")
+		return m
+	}
+	return http.DetectContentType(b)
+}
+
+// Attachments are a composer's: six images and ten files at most.
+type Attachments struct {
+	List []Attachment
+}
+
+// Add attaches an image (six at most) or a file (ten at most).
+func (l *Attachments) Add(at Attachment) {
+	n := 0
+	for _, x := range l.List {
+		if x.Image() == at.Image() {
+			n++
+		}
+	}
+	if (at.Image() && n >= 6) || (!at.Image() && n >= 10) {
+		return
+	}
+	l.List = append(l.List, at)
+}
+
+// Files are the attachments as a message's files.
+func (l *Attachments) Files() []client.FileInput {
+	var out []client.FileInput
+	for _, at := range l.List {
+		out = append(out, client.FileInput{Name: at.Name, Data: at.Data})
+	}
+	return out
+}
+
+// SyncReads reads files on the caller's goroutine (view tests).
+var SyncReads bool
+
+// ReadFiles reads files dropped or picked off the main thread, then
+// attaches them; a file over 32 MB is left out, and said.
+func (l *Attachments) ReadFiles(a *App, paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	add := func(ats []Attachment, big string) {
+		for _, at := range ats {
+			l.Add(at)
+		}
+		if big != "" {
+			a.Toast(T("{0} is larger than 32 MB.", big))
+		}
+	}
+	read := func() ([]Attachment, string) {
+		var ats []Attachment
+		big := ""
+		for _, path := range paths {
+			fi, err := os.Stat(path)
+			if err != nil || fi.IsDir() {
+				continue
+			}
+			if fi.Size() > MaxFile {
+				big = filepath.Base(path)
+				continue
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			ats = append(ats, NewAttachment(filepath.Base(path), b))
+		}
+		return ats, big
+	}
+	if SyncReads {
+		add(read())
+		return
+	}
+	go func() {
+		ats, big := read()
+		a.Update(func() { add(ats, big) })
+	}()
+}
+
+// Paste is a text input's OnPaste: files or an image on the clipboard
+// attach; text pastes as text.
+func (l *Attachments) Paste(c *ui.Context, a *App) func(text string) bool {
+	svc := c.Services()
+	return func(text string) bool {
+		if text != "" {
+			return false
+		}
+		data := svc.ReadClipboardData(transfer.FileList, transfer.URIList, transfer.PNG)
+		if files, err := data.Files(); err == nil && len(files) > 0 {
+			l.ReadFiles(a, files)
+			return true
+		}
+		if b, err := data.Read(transfer.PNG); err == nil && len(b) > 0 {
+			l.Add(NewAttachment(fmt.Sprintf("pasted-%d.png", time.Now().Unix()), b))
+			return true
+		}
+		return false
+	}
+}
+
+// Drop takes files dropped on box, and rings it while they are dragged
+// over it.
+func (l *Attachments) Drop(c *ui.Context, a *App, box ui.Element) {
+	if files := box.DroppedFiles(); files != nil {
+		l.ReadFiles(a, files)
+	}
+	if box.FileDragOver() {
+		box.Border(2, Tok(c).Accent)
+	}
+}
+
+// PickFiles opens the system's file dialog; images: photos only (the
+// phone's photo library). Tests replace it.
+var PickFiles = func(images bool) ([]string, error) {
+	o := mygo.OpenDialogOptions{Multiple: true}
+	if images {
+		o.Filters = []mygo.FileFilter{{Name: "Images", MIMETypes: []string{"image/*"}}}
+	}
+	return mygo.Dialog.Open(o)
+}
+
+// Pick has the person choose files to attach.
+func (l *Attachments) Pick(a *App, images bool) {
+	go func() {
+		paths, err := PickFiles(images)
+		a.Update(func() {
+			if err != nil {
+				a.Toast(ErrText(err))
+				return
+			}
+			l.ReadFiles(a, paths)
+		})
+	}()
+}
+
+// AttachmentsView shows the attachments: the images as thumbnails, the
+// files as chips with their sizes, each with its remove button.
+func AttachmentsView(c *ui.Context, l *Attachments) {
+	k := Tok(c)
+	var imgs, files []int
+	for i, at := range l.List {
+		if at.Image() {
+			imgs = append(imgs, i)
+		} else {
+			files = append(files, i)
+		}
+	}
+	remove := -1
+	if len(imgs) > 0 {
+		ui.Row(c).Gap(8).PaddingTop(6).Children(func() {
+			for _, i := range imgs {
+				at := l.List[i]
+				ui.Box(c.Key(i)).Size(64, 48).Children(func() {
+					if at.Bmp != nil {
+						ui.Image(c, at.Bmp).Size(64, 48).Fit(ui.Cover).Radius(8).Border(1, k.Hairline)
+					} else {
+						ui.Box(c).Size(64, 48).Radius(8).Background(k.Well)
+					}
+					x := ui.ButtonBase(c).Absolute().Top(-6).Right(-6).Size(18, 18).Radius(9).Background(k.FieldBG).
+						Shadow(0, 0, 0, 1, k.Hairline).Center().TextColor(k.Text2).Label(T("Remove"))
+					x.Children(func() { Icon(c, "xmark", 10) })
+					if x.Clicked() {
+						remove = i
+					}
+				})
+			}
+		})
+	}
+	if len(files) > 0 {
+		ui.Row(c).Gap(6).Wrap().Children(func() {
+			for _, i := range files {
+				at := l.List[i]
+				if FileChip(c.Key(i), at.Name, SizeText(at.Size), true) {
+					remove = i
+				}
+			}
+		})
+	}
+	if remove >= 0 {
+		l.List = append(l.List[:remove:remove], l.List[remove+1:]...)
+	}
+}
+
+// FileChip is a file attached (.fchip): its name, its size, and a remove
+// button when removable; it reports a click on that button.
+func FileChip(c *ui.Context, name, size string, removable bool) bool {
+	k := Tok(c)
+	removed := false
+	ui.Row(c).Height(28).MaxWidth(260).Padding(0, 6, 0, 9).Gap(6).Radius(8).Background(k.FieldBG).Border(1, k.Hairline).Shrink(0).Children(func() {
+		Icon(c, "doc", 13).TextColor(k.Text2)
+		ui.Text(c, name).FontSize(FSSm).TextColor(k.Text).SingleLine().Shrink(1)
+		if size != "" {
+			ui.Text(c, size).FontSize(FSXs).TextColor(k.Text3).Shrink(0)
+		}
+		if removable {
+			x := ui.ButtonBase(c).Size(18, 18).Radius(9).Center().TextColor(k.Text3).Label(T("Remove"))
+			if x.Hovered() {
+				x.Background(k.Hover).TextColor(k.Text)
+			}
+			x.Children(func() { Icon(c, "xmark", 10) })
+			removed = x.Clicked()
+		}
+	})
+	return removed
+}

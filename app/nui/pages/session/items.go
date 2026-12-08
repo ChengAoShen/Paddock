@@ -241,7 +241,7 @@ func loadOlder(p *nui.Page, st *state, items []client.Item) {
 			st.earlier = append(got, st.earlier...)
 		})
 	}
-	if syncReads {
+	if nui.SyncReads {
 		run()
 		return
 	}
