@@ -107,7 +107,7 @@ var zhStrings = map[string]string{
 	"Any":                         "任意",
 	"Any status":                  "任意状态",
 	"Any time":                    "任意时间",
-	"App":                         "App",
+	"App":                         "应用",
 	"Appearance":                  "外观",
 	"Apply":                       "应用",
 	"Approval rules":              "审批规则",

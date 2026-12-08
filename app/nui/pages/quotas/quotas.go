@@ -101,7 +101,7 @@ func view(c *ui.Context, p *nui.Page) {
 			add := func() { p.Replace("/quotas?add=1") }
 			{
 				ui.Row(c).Gap(8).Children(func() {
-					nui.PhoneTitle(c, p, nui.T("Quotas"))
+					nui.PhoneTitle(c, p, nui.T("Subscriptions"))
 					ui.Spacer(c)
 					if nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
 						add()
