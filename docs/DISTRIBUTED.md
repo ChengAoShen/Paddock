@@ -101,6 +101,13 @@
 
 实现：`internal/pairing`（身份、配对、设备表、令牌）、`internal/secure`（Noise 会话）、`internal/mux`（多路复用）、`internal/relay`（局域网 / 私网 / 中继三种连接和选择器）、`internal/remote`（Hub 端服务 + 客户端 Go API）、`relay/`（Cloudflare Worker + Durable Object）。命令：`paddock hub`、`paddock pair`、`paddock devices`、`paddock join`、`paddock remote`。
 
+**谁来当 Hub**：Hub 端（局域网监听 + mDNS、中继连接、完成配对、已配对设备的会话、经中继推送）在 `internal/hubserve`，`paddock hub` 和桌面 App 用的是同一份实现、同一套文件（Paddock 主目录下的 `hub.json`、`devices.json`、`remote.json`）。
+
+- **桌面 App**：数据源是"这台电脑"（live）时，App 自己就是 Hub（`app/hubhost.go`），装好 App、在 设备 › 配对设备 扫码即可，不用再开终端跑 `paddock hub`。数据源切走（示例 / 另一台电脑的 Hub）或退出 App 时，Hub 停止：会话断开、离开中继、释放锁。手机 App 只配对 Hub，不当 Hub。
+- **一个主目录一个 Hub**：`hubserve.Start` 拿主目录下 `hub.lock` 的系统文件锁（Unix flock / Windows LockFileEx，进程怎么退出都会释放），旁边的 `hub.lock.json` 记 pid、谁（`paddock hub` / the Paddock app）、监听地址、中继。锁被占用，或局域网端口已被别的进程占着（不带锁的旧版 `paddock hub`），就返回 `BusyError`。
+- **共存规则**：先起来的那个当 Hub。App 发现已有 `paddock hub` 时不抢端口和身份，照常工作：配对码写进共用的 `devices.json`，地址和中继取自那个 Hub（`hub.lock.json`），由它完成配对；权限 / 吊销也写文件，它 2 秒内重读。App 每 3 秒重试，`paddock hub` 退出后自动接手。反过来，App 在当 Hub 时再跑 `paddock hub` 会报错退出（说明 App 已在服务）；`paddock pair` 只出码，由正在跑的 Hub 完成配对。
+- **设置即时生效**：App 每 3 秒（以及 设置 › 手机与远程 里切换中继后立刻）重读 `remote.json` / `PADDOCK_RELAY`，中继或监听地址变了就重启 Hub，不用重启 App。App 托管的 Hub 上，吊销 / 改权限立即生效（`Server.Refresh`），设备列表里在线状态和线路取自实际会话；待审批推送受 设置 › 通知 › 审批 开关控制。
+
 ### 10.1 分层
 
 ```
@@ -186,13 +193,13 @@ remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: scannedURL, Name: "iPhon
 
 ### 10.7 推送
 
-Hub 有待审批时（`paddock hub` 每 3 秒查 agentd `/v1/approvals`，数量增加时）：已连接的设备收到应用内 `notify` 消息；其余登记了推送目标、权限至少为 approve 的设备，经中继发推送。Hub 发 `{"t":"push","to":[{"platform":"apns|fcm","token":…}],"title","body","badge","collapse"}`，Worker 用 Worker secrets 里的凭证调 APNs（ES256 JWT，HTTP/2 API）/ FCM HTTP v1（服务账号 JWT 换 OAuth 令牌），回 `push_result`；失效的 token 由 Hub 自动清除。内容只允许摘要（标题 ≤ 64、正文 ≤ 180 字符，例如"2 approvals waiting"），每房间每 10 分钟最多 120 条。
+Hub 有待审批时（`paddock hub` 或托管 Hub 的桌面 App 每 3 秒查 agentd `/v1/approvals`，数量增加时；App 里关掉 设置 › 通知 › 审批 则不发）：已连接的设备收到应用内 `notify` 消息；其余登记了推送目标、权限至少为 approve 的设备，经中继发推送。Hub 发 `{"t":"push","to":[{"platform":"apns|fcm","token":…}],"title","body","badge","collapse"}`，Worker 用 Worker secrets 里的凭证调 APNs（ES256 JWT，HTTP/2 API）/ FCM HTTP v1（服务账号 JWT 换 OAuth 令牌），回 `push_result`；失效的 token 由 Hub 自动清除。内容只允许摘要（标题 ≤ 64、正文 ≤ 180 字符，例如"2 approvals waiting"），每房间每 10 分钟最多 120 条。
 
 ### 10.8 部署中继（以后放到 paddock.ing 域名下）
 
 1. `cd relay && npm install`；`npx wrangler login`（Cloudflare 账号，免费计划即可使用 SQLite 后端的 Durable Objects）。
 2. 改 `wrangler.toml`：`[[ratelimits]].namespace_id` 换成账号内唯一的整数；域名接入 Cloudflare 后打开 `routes = [{ pattern = "relay.<域名>", custom_domain = true }]`；`APNS_TOPIC`（App 的 bundle ID）、`APNS_TEAM_ID`、`APNS_KEY_ID`。
-3. APNs：Apple Developer → Certificates, Identifiers & Profiles → Keys → 新建勾选 "Apple Push Notifications service" 的 Key，下载 `AuthKey_<KEYID>.p8`；`npx wrangler secret put APNS_KEY_P8 < AuthKey_<KEYID>.p8`。开发版 App 的 token 需要 `sandbox: true`。
+3. APNs：Apple Developer → Certificates, Identifiers & Profiles → Keys → 新建勾选 "Apple Push Notifications service" 的 Key，下载 `AuthKey_<KEYID>.p8`；`npx wrangler secret put APNS_KEY_P8 < AuthKey_<KEYID>.p8`。开发版 App（`mygo dev`）登记的 token 带 `sandbox: true`，发布版（`mygo build`：TestFlight / App Store）走生产环境。
 4. FCM：Firebase 控制台建项目、加 Android App；项目设置 → 服务账号 → 生成新的私钥（JSON）；`npx wrangler secret put FCM_SERVICE_ACCOUNT < service-account.json`。（如果 Workers 的出站请求到 APNs 不能用 HTTP/2，iOS 也可以改走 FCM：把 APNs Key 上传到 Firebase，iOS App 用 FCM token 登记 `platform: "fcm"`。）
 5. `npx wrangler deploy`。Hub 默认用 `wss://relay.paddock.ing`（`internal/relay.DefaultURL`）；换自己的中继：`~/.config/paddock/remote.json` 写 `{"relay": "wss://relay.<域名>"}`，或 `PADDOCK_RELAY=…`、`paddock hub --relay …`；`"off"` 关掉中继。
-6. 本地开发：`npx wrangler dev`（ws://127.0.0.1:8787），secrets 放 `relay/.dev.vars`；测试：`npm test`（vitest，在 workerd 里跑）；端到端：`PADDOCK_E2E=1 go test ./cmd/paddock -run E2E -v`（自动起 wrangler dev，Hub、客户端两个进程经中继和局域网通信）。
+6. 本地开发：`npx wrangler dev`（ws://127.0.0.1:8787），secrets 放 `relay/.dev.vars`；测试：`npm test`（vitest，在 workerd 里跑）；端到端：`PADDOCK_E2E=1 go test ./cmd/paddock -run E2E -v`（自动起 wrangler dev，Hub、客户端两个进程经中继和局域网通信）。对线上中继：`PADDOCK_REAL_RELAY=1 go test ./internal/hubserve -run RealRelay -v` 和 `cd app && PADDOCK_REAL_RELAY=1 go test -run TestAppHubRealRelay -v .`（临时主目录，Hub 只监听回环，设备只走中继配对并建会话；不登记推送目标，不会给任何手机发推送）。

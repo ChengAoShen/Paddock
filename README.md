@@ -51,7 +51,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 1. Open Paddock and choose **This computer**: it finds the agents you have installed (Claude Code, Codex, OpenCode…) under **Agent programs**, and installs or sets up the others in one click.
 2. Add your subscriptions and API keys under **Subscriptions & quotas**; every agent can then use the pool.
 3. **New team**: pick a project, a workflow and the agents, write the task, and start. Approvals come to the board's right panel.
-4. On your phone, open **Devices › Pair a device** on the computer and scan the code.
+4. On the computer open **Devices › Pair a device** and scan the code with the Paddock app on your phone. The desktop app itself serves paired phones (same network, or through the end-to-end encrypted relay when away) while it is open on **This computer**; no `paddock hub` needed.
 
 **From source** (Go 1.27+): `cd app && go tool mygo dev`
 
