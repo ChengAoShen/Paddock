@@ -41,8 +41,8 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 
 **Install** (from [Releases](https://github.com/ChengAoShen/Paddock/releases/latest)):
 
-- **macOS**: download the `.dmg` (Apple silicon and Intel), or `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
-- **Windows**: run `paddock-setup-…-amd64.exe` (or `arm64`), or in PowerShell `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
+- **macOS**: download the `.dmg` for Apple silicon or Intel, or `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
+- **Windows**: run `paddock-setup-…-amd64.exe` (or `arm64`); or take the portable `…-windows-amd64-portable.zip` and run `Paddock.exe`, nothing to install; or in PowerShell `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
 - **Linux**: the `.deb` / `.rpm`, or `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
 - **Android**: the `.apk`; iOS is on its way to TestFlight.
 

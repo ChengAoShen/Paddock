@@ -50,7 +50,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest, platform: "darwin/universal" }
+          # Apple silicon and Intel apart (half the download each); the
+          # universal build stays for the apps installed from it, which
+          # update from update-darwin-universal.json.
+          - { name: macOS, os: macos-latest, platform: "darwin/arm64" }
+          - { name: macOS Intel, os: macos-latest, platform: "darwin/amd64" }
+          - { name: macOS universal, os: macos-latest, platform: "darwin/universal" }
           - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
           - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
           - { name: Android, os: ubuntu-latest, platform: "android" }
@@ -69,7 +74,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nsis
 
       - name: Signing keychain, with the Developer ID and the notary credentials
-        if: matrix.name == 'macOS'
+        if: startsWith(matrix.name, 'macOS')
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -111,6 +116,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build -platform "${{ matrix.platform }}" -upload
+
+      - name: Portable Windows builds (.zip, nothing to install)
+        if: matrix.name == 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            # the app's own files, as the installer lays them out: run Paddock.exe from anywhere
+            zip="$RUNNER_TEMP/paddock-$v-windows-$arch-portable.zip"
+            (cd "dist/windows-$arch" && zip -q "$zip" Paddock.exe *.dll icon.png)
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          done
 
       - name: Build and upload (Android)
         if: matrix.name == 'Android'

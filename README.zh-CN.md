@@ -41,8 +41,8 @@
 
 **安装**（在 [Releases](https://github.com/ChengAoShen/Paddock/releases/latest) 下载）：
 
-- **macOS**：下载 `.dmg`（Apple 芯片和 Intel 通用），或 `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
-- **Windows**：运行 `paddock-setup-…-amd64.exe`（或 `arm64`），或在 PowerShell 里 `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
+- **macOS**：按芯片下载 Apple 芯片或 Intel 的 `.dmg`，或 `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
+- **Windows**：运行 `paddock-setup-…-amd64.exe`（或 `arm64`）；或下载便携版 `…-windows-amd64-portable.zip`，解压直接运行 `Paddock.exe`，免安装；或在 PowerShell 里 `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
 - **Linux**：`.deb` / `.rpm`，或 `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
 - **Android**：`.apk`；iOS 即将上架 TestFlight。
 

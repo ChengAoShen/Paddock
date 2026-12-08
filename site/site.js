@@ -80,6 +80,20 @@ for (const pick of document.querySelectorAll(".lang-pick")) {
   document.addEventListener("click", (e) => { if (!pick.contains(e.target)) close(); });
 }
 
+// The download menus link each item straight to its file in the latest
+// release (the names carry the version); offline, they keep the release page.
+fetch("https://api.github.com/repos/ChengAoShen/Paddock/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+  .then((r) => (r.ok ? r.json() : null)).then((rel) => {
+    if (!rel?.assets) return;
+    for (const a of document.querySelectorAll("[data-asset]")) {
+      // patterns in order of preference, " || " between them
+      for (const p of a.dataset.asset.split(" || ")) {
+        const re = new RegExp(p), f = rel.assets.find((x) => re.test(x.name));
+        if (f) { a.href = f.browser_download_url; break; }
+      }
+    }
+  }).catch(() => {});
+
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
   { threshold: 0.15, rootMargin: "0px 0px -60px 0px" });
 document.querySelectorAll(".rv").forEach((el) => io.observe(el));
