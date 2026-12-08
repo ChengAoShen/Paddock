@@ -2,6 +2,7 @@
 //
 //	fakepaddock version               paddock <version>
 //	fakepaddock svc <name> <port>     a service: listens, records itself, runs until stopped
+//	fakepaddock update --finish       the update's helper, as paddock's
 //
 // Built with -X main.version=… and, for a release that does not start,
 // -X main.broken=1.
@@ -30,6 +31,11 @@ func main() {
 	switch os.Args[1] {
 	case "version":
 		fmt.Println("paddock", version)
+	case "update":
+		if err := selfupdate.Finish(os.Getenv(selfupdate.EnvFinish), nil); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "svc":
 		if broken != "" {
 			fmt.Fprintln(os.Stderr, "broken release")

@@ -264,6 +264,45 @@ func TestCLIUpdateRollsBack(t *testing.T) {
 	}
 }
 
+// The helper is the running release, not the new one: a new release that
+// does not run at all is rolled back too.
+func TestCLIInstallRollsBackThroughTheRunningRelease(t *testing.T) {
+	old, _, broken := fakes(t)
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	bin, _ := os.ReadFile(broken)
+	rel := newRelease(t, priv, "0.0.7", bin)
+	m := newHubMachine(t, old)
+	c := &CLI{Home: m.home, Version: "0.0.6", Exe: m.exe, Source: nodes.BinarySource{Releases: rel.URL}, Key: pub, StartWait: 3 * time.Second}
+	ctx := context.Background()
+	p, _ := c.Check(ctx)
+	staged, err := c.Download(ctx, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarting, err := c.Install(ctx, p, staged, "MacBook")
+	if err != nil || !restarting {
+		t.Fatalf("install: %v %v", restarting, err)
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	var r *Result
+	for r == nil && time.Now().Before(deadline) {
+		time.Sleep(200 * time.Millisecond)
+		r = LastResult(m.home)
+	}
+	if r == nil || r.OK || !strings.Contains(r.Error, "rolled back to 0.0.6") || r.By != "MacBook" {
+		b, _ := os.ReadFile(filepath.Join(m.home, "update.log"))
+		t.Fatalf("result %+v; log %s", r, b)
+	}
+	if !sameFile(t, m.exe, old) {
+		t.Fatal("the old binary is not back")
+	}
+	for _, n := range ServiceOrder {
+		if got := m.releases(t); got[n] != "0.0.6" {
+			t.Fatalf("services after the rollback: %v", got)
+		}
+	}
+}
+
 // Nothing is taken that the release key did not sign: no signature (a
 // release before 0.0.6), another key's, or a CLI that is not the one
 // SHA256SUMS lists. The binary stays as it was.

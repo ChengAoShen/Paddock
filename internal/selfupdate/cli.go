@@ -29,9 +29,10 @@ import (
 // CLI never updates itself to one of them.
 //
 // Installing it, when services run from it (the gateway, agentd and the
-// Hub, as their records say: service.go): the new binary is started as a
-// helper (`paddock update --finish <plan>`, out of the services' process
-// tree), which puts it in place of the old one (kept as <exe>.old), stops
+// Hub, as their records say: service.go): the running release starts a
+// helper of itself (`paddock update --finish`, out of the services'
+// process tree), which puts the new binary in place of the old one (kept
+// as <exe>.old), stops
 // the services and starts them again as they ran. If they have not all come
 // back on the new release within StartWait, it puts the old binary back and
 // starts them again: the Hub stays on its version, and the result says why.
@@ -293,15 +294,23 @@ func (c *CLI) Install(ctx context.Context, p Plan, staged, by string) (restartin
 		return false, err
 	}
 	os.Remove(ResultPath(c.Home))
-	cmd := exec.Command(staged, "update", "--finish")
+	// The helper is this release, which is known to run: a new one that
+	// does not would never get to roll itself back.
+	cmd := exec.Command(c.Exe, "update", "--finish")
 	cmd.Dir = c.Home
 	cmd.Env = append(os.Environ(), EnvFinish+"="+planPath(c.Home))
 	if lf, err := os.OpenFile(filepath.Join(c.Home, "update.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		defer lf.Close()
 		cmd.Stdout, cmd.Stderr = lf, lf
 	}
-	if _, err := startDetached(cmd); err != nil {
+	exited, err := startDetached(cmd)
+	if err != nil {
 		return false, fmt.Errorf("start the update: %w", err)
+	}
+	select {
+	case <-exited:
+		return false, fmt.Errorf("the update stopped as it started; see %s", filepath.Join(c.Home, "update.log"))
+	case <-time.After(300 * time.Millisecond):
 	}
 	c.Log.Info("update: the new release takes over", "from", p.Current, "to", p.Latest, "services", len(svcs))
 	return true, nil
