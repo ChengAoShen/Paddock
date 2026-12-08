@@ -242,8 +242,11 @@ func data(c *ui.Context, p *nui.Page) {
 		}
 		if pf.Phone {
 			// The text over the control, at the card's full width.
-			nui.SettingRow(c, nui.T("Source"), sub, nil)
-			ui.Row(c).Padding(0, 14, 10, 14).Children(control)
+			// One row of the card list: no hairline between them.
+			ui.Column(c).Children(func() {
+				nui.SettingRow(c, nui.T("Source"), sub, nil)
+				ui.Row(c).Padding(0, 14, 10, 14).Children(control)
+			})
 			return
 		}
 		nui.SettingRow(c, nui.T("Source"), sub, control)
