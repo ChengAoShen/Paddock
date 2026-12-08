@@ -216,7 +216,15 @@ func data(c *ui.Context, p *nui.Page) {
 			})
 			return
 		}
-		nui.SettingRow(c, nui.T("Source"), sub, func() {
+		if pf.Phone {
+			// A phone's choice is the sample or its Hub, named as the
+			// phone's other pages name it.
+			hubLabel = nui.T("Hub")
+			if name := currentHubName(p); name != "" {
+				hubLabel = name
+			}
+		}
+		control := func() {
 			var opts []nui.Option
 			if pf.Sample || s.Source == "mock" {
 				opts = append(opts, nui.Option{Value: "mock", Label: nui.T("Sample")})
@@ -231,7 +239,14 @@ func data(c *ui.Context, p *nui.Page) {
 			if nui.Seg(c, &src, opts).Changed() {
 				p.App.SetSource(src)
 			}
-		})
+		}
+		if pf.Phone {
+			// The text over the control, at the card's full width.
+			nui.SettingRow(c, nui.T("Source"), sub, nil)
+			ui.Row(c).Padding(0, 14, 10, 14).Children(control)
+			return
+		}
+		nui.SettingRow(c, nui.T("Source"), sub, control)
 	})
 }
 
