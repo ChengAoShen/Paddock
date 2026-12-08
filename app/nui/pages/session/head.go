@@ -302,6 +302,11 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	svc := c.Services()
 	b := nui.IconBtn(c, "more", nui.T("More"), 18)
 	b.PopoverMenuButton(func(m *ui.Menu) {
+		if m.Item(nui.T("Find in conversation")).Chosen() {
+			st.phoneTab = "chat"
+			openFind(st)
+		}
+		m.Separator()
 		if m.Item(nui.T("Fork")).Subtitle(nui.T("A new session from here, in its own worktree")).Chosen() {
 			goTo(p, func(ctx context.Context, s client.Source) (string, error) {
 				t, err := teamOps(s)

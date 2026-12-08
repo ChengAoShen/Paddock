@@ -7,7 +7,8 @@
 //
 // Files: session.go lays out the page (desktop and phone), head.go the
 // header and its menu, tree.go the agent tree, items.go the timeline,
-// composer.go the composer, changes.go the changes panel, split.go the
+// composer.go the composer, changes.go the changes panel, find.go the
+// search in the conversation, actions.go a message's actions, split.go the
 // split cards, panel and rejoin dialog, files.go images and attachments.
 package session
 
@@ -33,6 +34,8 @@ type state struct {
 	id   string
 	list ui.ListState
 	md   markdown.Options
+	// mdSoft is thoughts' and plans' Markdown.
+	mdSoft markdown.Options
 
 	// Items read from the Hub beyond the in-memory window, oldest first.
 	earlier      []client.Item
@@ -50,6 +53,7 @@ type state struct {
 	comp composer
 	head headState
 	chg  changesState
+	find findState
 
 	split      *splitPanel // the split panel, while open
 	splitStart bool        // its lines are still to ask for
@@ -64,9 +68,9 @@ type state struct {
 	// seen is the last reply's length when first shown (streaming).
 	seen map[string]int
 
-	// The message menu (right-click on an item).
+	// The message menu (right-click on an item, or its bar's button, or a
+	// phone's long press): the item it is open on.
 	menuItem string
-	menuAt   string
 	menuOpen bool
 }
 
@@ -78,6 +82,7 @@ func stateOf(id string) *state {
 	if st == nil {
 		st = &state{id: id, open: map[string]bool{}, phoneTab: "chat"}
 		st.md.ShareSelection = true
+		st.mdSoft.ShareSelection = true
 		states[id] = st
 	}
 	return st
@@ -145,12 +150,30 @@ func view(c *ui.Context, p *nui.Page) {
 	if nui.Can(w, "full") && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
 		openSplit(st, selectionOf(st, det), "")
 	}
+	if c.Shortcut(ui.Cmd, ui.KeyF) {
+		openFind(st)
+	}
 	if p.Phone {
 		phone(c, p, st, det, w)
 	} else {
 		desktop(c, p, st, det, w)
 	}
 	overlays(c, p, st, det, w)
+	stopOnEscape(c, p, st, det)
+}
+
+// stopOnEscape: Escape stops the running turn, when nothing else has a use
+// for it: not the find bar, a dialog or drawer (Shortcut is not seen
+// behind one), a menu of the composer, nor the popover of a menu.
+func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	a := d.Agent
+	if !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
+		st.menuOpen || st.comp.menuShown(d) {
+		return
+	}
+	if c.Shortcut(0, ui.KeyEscape) {
+		control(p, a.ID, "cancel")
+	}
 }
 
 // frame shows a state of the page (loading, not found) where the page

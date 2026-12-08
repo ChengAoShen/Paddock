@@ -44,8 +44,12 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		st.mdTok = k
 		st.md.Theme = &markdown.Theme{FontSize: nui.FS, CodeFont: nui.Mono, LineHeight: 1.6, Text: k.Text, Muted: k.Text3,
 			Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.6}
+		// Thoughts and plans read as the reply does, smaller and softer.
+		st.mdSoft.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.55, Text: k.Text2, Muted: k.Text3,
+			Link: k.AccentInk, Code: k.Text2, CodeBackground: k.Well, BlockSpacing: 0.5}
 		svc := c.Services()
 		st.md.OnLink = func(url string) { openLink(p, svc, url) }
+		st.mdSoft.OnLink = st.md.OnLink
 	}
 	full := nui.Can(w, "full")
 	ss := splitState(p, d.Agent.ID)
@@ -59,6 +63,17 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	items := shown
 	if len(st.earlier) > 0 {
 		items = append(append(make([]client.Item, 0, len(st.earlier)+len(shown)), st.earlier...), shown...)
+	}
+	// A search covers the items, not what is drawn: those before the
+	// window are read a page at a time until it has all it can.
+	searching := false
+	if st.find.open {
+		findHits(st, items)
+		searching = st.find.q != "" && hasOlder && history && !st.noMore && st.find.pages < maxFindPages
+		if searching && !st.loadingOlder {
+			st.find.pages++
+			loadOlder(p, st, items)
+		}
 	}
 	var rows []row
 	if hasOlder && history && !st.noMore {
@@ -94,6 +109,21 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 	}
 
+	// The match to show: its fold opens, and the list goes to it.
+	if id := st.find.show; id != "" {
+		st.find.show = ""
+		for i := range rows {
+			if rows[i].kind == rowItem && rows[i].it.ID == id {
+				if foldable(rows[i].it) {
+					st.open[id] = true
+				}
+				st.list.HoldPlace()
+				st.list.ScrollTo(i, ui.Center)
+				break
+			}
+		}
+	}
+
 	st.list.Key = func(i int) any {
 		if i < len(rows) {
 			return rows[i].key
@@ -111,6 +141,9 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	pad := float32(24)
 	if p.Phone {
 		pad = 12
+	}
+	if st.find.open {
+		findBar(c, p, st, searching)
 	}
 	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
 		list := ui.List(c, &st.list, len(rows), func(i int) {
@@ -264,28 +297,35 @@ func splittable(it *client.Item) bool {
 }
 
 // itemRow is an item, then what split off after it and the branches that
-// fork there. A right-click (a long press on a phone) splits from it.
+// fork there. A message shows its actions while the pointer is on it; a
+// right-click (a long press on a phone) opens them as a menu, with
+// splitting from it.
 func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full bool) {
+	k := nui.Tok(c)
 	ui.Column(c).AlignItems(ui.Center).Children(func() {
 		col := ui.Column(c).FillWidth().MaxWidth(760).Gap(16)
-		if full && splittable(it) {
-			id, at := it.ID, it.Time
-			col.PopoverMenu(func(m *ui.Menu) {
-				if m.Item(nui.T("Split out")).Chosen() {
-					openSplit(st, client.SplitSelection{Items: []string{id}}, "")
+		msg, split := isMessage(it), full && splittable(it)
+		var menu func(m *ui.Menu)
+		if msg || split {
+			cur := *it
+			menu = func(m *ui.Menu) {
+				if msg {
+					messageItems(m, c, p, st, d, &cur, full)
 				}
-				if m.Item(nui.T("Split from here…")).Chosen() {
-					openSplit(st, client.SplitSelection{From: id}, id)
-				}
-				if !at.IsZero() {
-					if m.Item(nui.T("Fork from here")).Tooltip(nui.T("A copy of the conversation as it was at this message, in its own worktree")).Chosen() {
-						goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-							t, err := teamOps(s)
-							if err != nil {
-								return "", err
-							}
-							return t.Fork(ctx, d.Agent.ID, client.ForkInput{At: at})
-						})
+				if split {
+					if msg {
+						m.Separator()
+					}
+					if m.Item(nui.T("Split out")).Chosen() {
+						openSplit(st, client.SplitSelection{Items: []string{cur.ID}}, "")
+					}
+					if m.Item(nui.T("Split from here…")).Chosen() {
+						openSplit(st, client.SplitSelection{From: cur.ID}, cur.ID)
+					}
+					if !msg && !cur.Time.IsZero() {
+						if m.Item(nui.T("Fork from here")).Tooltip(nui.T("A copy of the conversation as it was at this message, in its own worktree")).Chosen() {
+							forkFrom(p, d, &cur)
+						}
 					}
 				}
 				if it.Kind == "user" {
@@ -303,13 +343,35 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 				m.Separator()
 				m.EditItems()
-			})
+			}
+			col.PopoverMenu(menu)
 			if p.Phone && col.LongPressed() {
-				openSplit(st, client.SplitSelection{Items: []string{id}}, "")
+				if msg {
+					st.menuOpen, st.menuItem = true, it.ID
+				} else {
+					openSplit(st, client.SplitSelection{Items: []string{it.ID}}, "")
+				}
 			}
 		}
+		// What a search found: the current match in the accent, the others
+		// tinted.
+		if f := &st.find; f.open && f.hit[it.ID] {
+			col.Radius(nui.RTile).Padding(4, 8).Margin(-4, -8)
+			if f.at < len(f.ids) && f.ids[f.at] == it.ID {
+				col.Background(k.AccentSoft).Border(1, k.Accent)
+			} else {
+				col.Background(k.Hover)
+			}
+		}
+		menuOpen := st.menuOpen && st.menuItem == it.ID
+		bar := !p.Phone && msg && (col.Hovered() || menuOpen)
 		col.Children(func() {
 			itemView(c, p, st, w, it, streaming)
+			if bar {
+				msgBar(c, p, st, d, it, full, menu)
+			} else if p.Phone && menuOpen {
+				msgAnchor(c, st, menu)
+			}
 			if ss != nil {
 				splitInline(c, p, st, ss, it.ID, nil)
 			}
@@ -379,11 +441,11 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			nui.Icon(c, "brain", 13).TextColor(k.Text2)
 			ui.Text(c, head).FontSize(nui.FSSm).TextColor(k.Text2)
 		}, func() {
-			ui.Text(c, it.Text).FontSize(nui.FSSm).TextColor(k.Text2)
+			markdown.View(c, it.Text, &st.mdSoft)
 		})
 	case "tool":
 		if it.Tool != nil {
-			toolCard(c, st, it)
+			toolCard(c, p, st, it)
 		}
 	case "subagent":
 		if it.Sub != nil {
@@ -537,7 +599,7 @@ func card(c *ui.Context) ui.Element {
 
 // toolCard is a tool call (.toolcard): its title and target, its time and
 // state; it opens to its input, diff and output.
-func toolCard(c *ui.Context, st *state, it *client.Item) {
+func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 	k := nui.Tok(c)
 	tc := it.Tool
 	open := st.open[it.ID]
@@ -562,14 +624,41 @@ func toolCard(c *ui.Context, st *state, it *client.Item) {
 		})
 		if open {
 			ui.Column(c).Padding(0, 12, 12, 12).Gap(8).Children(func() {
+				if edits(tc) {
+					for i, l := range tc.Locations {
+						if i == 3 {
+							break
+						}
+						path := l
+						b := ui.ButtonBase(c.Key(i)).Padding(2, 6).Radius(nui.RBtn).AlignSelf(ui.Start).MinWidth(0).Label(nui.T("Show in Changes")).Tooltip(l)
+						if b.Hovered() {
+							b.Background(k.Hover)
+						}
+						if b.Clicked() {
+							openInChanges(p, st, path)
+						}
+						b.Children(func() {
+							ui.Text(c, l).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.AccentInk).SingleLine().TruncateMiddle()
+						})
+					}
+				}
 				if tc.Input != "" {
-					pre(c, tc.Input, k.Text)
+					pre(c, p, tc.Input, k.Text)
 				}
 				if tc.Diff != "" {
-					approvals.Diff(c, tc.Diff, 40)
+					path := ""
+					if len(tc.Locations) > 0 {
+						path = tc.Locations[0]
+					}
+					diffBlock(c, p, st, it.ID+"\x00diff", tc.Diff, path)
 				}
-				if tc.Output != "" {
-					pre(c, tc.Output, k.Text2)
+				switch {
+				case tc.Output == "":
+				case tc.Kind == "switch_mode":
+					// ExitPlanMode's plan is Markdown.
+					ui.Column(c).Padding(8, 10).Radius(nui.RBtn).Background(k.Well).Children(func() { markdown.View(c, tc.Output, &st.mdSoft) })
+				default:
+					pre(c, p, tc.Output, k.Text2)
 				}
 			})
 		}
@@ -578,10 +667,71 @@ func toolCard(c *ui.Context, st *state, it *client.Item) {
 
 // pre is a tool's input or output (.toolcard .body pre): monospaced in a
 // well, 320 high at most.
-func pre(c *ui.Context, s string, col ui.Color) {
+func pre(c *ui.Context, p *nui.Page, s string, col ui.Color) {
 	k := nui.Tok(c)
-	nui.Scroll(c).MaxHeight(320).Radius(nui.RBtn).Background(k.Well).Children(func() {
-		ui.Text(c, strings.TrimRight(s, "\n")).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).TextColor(col).Padding(8, 10).PreserveSpaces()
+	ui.Column(c).Children(func() {
+		nui.Scroll(c).MaxHeight(320).Radius(nui.RBtn).Background(k.Well).Children(func() {
+			ui.Text(c, strings.TrimRight(s, "\n")).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).TextColor(col).Padding(8, 10).PreserveSpaces()
+		})
+		copyBtn(c, p, s)
+	})
+}
+
+// copyBtn is a small Copy over a block's top right corner.
+func copyBtn(c *ui.Context, p *nui.Page, text string) {
+	k := nui.Tok(c)
+	b := nui.Frost(c, ui.ButtonBase(c)).Absolute().Top(4).Right(nui.ScrollGutter+4).Height(22).Padding(0, 8).Radius(6).ZIndex(2).Label(nui.T("Copy"))
+	if b.Hovered() {
+		b.Background(k.Hover)
+	}
+	if b.Clicked() {
+		copyText(c, p, text)
+	}
+	b.Children(func() { ui.Text(c, nui.T("Copy")).FontSize(nui.FSXs).TextColor(k.Text2) })
+}
+
+// edits is a tool call that changed files, whose paths open in Changes.
+func edits(tc *client.ToolCall) bool {
+	return tc.Diff != "" || tc.Kind == "edit" || tc.Kind == "delete" || tc.Kind == "move"
+}
+
+// Diffs show their first diffHead lines in a tool card, all of them (to
+// diffCap, the list's rows stay few) on request; past that, Changes has
+// the file.
+const (
+	diffHead = 40
+	diffCap  = 3000
+)
+
+// diffBlock is a diff with Copy, its first lines and "Show all N lines"
+// (opened in place, kept in st.open under key); of path, when known, whose
+// Changes can show the rest.
+func diffBlock(c *ui.Context, p *nui.Page, st *state, key, diff, path string) {
+	n := strings.Count(strings.TrimSuffix(diff, "\n"), "\n") + 1
+	all := st.open[key]
+	max := diffHead
+	if all {
+		max = diffCap
+	}
+	ui.Column(c).Gap(4).AlignItems(ui.Start).Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
+			approvals.Diff(c, diff, max)
+			copyBtn(c, p, diff)
+		})
+		switch {
+		case n > diffCap && all:
+			if nui.Btn(c, nui.T("Open in Changes"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+				openInChanges(p, st, path)
+			}
+		case n > diffHead && !all:
+			if nui.Btn(c, nui.T("Show all {0} lines", n), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+				toggle(st, key)
+			}
+		case all:
+			if nui.Btn(c, nui.T("Show less"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+				toggle(st, key)
+			}
+		}
 	})
 }
 

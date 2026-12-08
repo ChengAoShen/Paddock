@@ -45,6 +45,13 @@ type composer struct {
 
 func (cp *composer) empty() bool { return strings.TrimSpace(cp.text) == "" && len(cp.ats.List) == 0 }
 
+// menuShown: a menu of the composer is open (slash commands, mentions,
+// the model's), and Escape is its.
+func (cp *composer) menuShown(d *client.SessionDetail) bool {
+	cmds := slashCommands(cp.text, d.Commands)
+	return cp.modelOpen || ((len(cmds) > 0 || len(cp.mentions) > 0) && cp.dismissed != cp.text)
+}
+
 // slashCommands are the agent's commands matching a draft that is only
 // "/…", eight at most.
 func slashCommands(text string, cmds []client.Command) []client.Command {
@@ -246,11 +253,22 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					if nui.Btn(c, nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 						control(p, a.ID, "resume")
 					}
-				case working && cp.empty():
-					if roundBtn(c, "stop", nui.T("Stop"), false).Clicked() {
-						control(p, a.ID, "cancel")
-					}
 				default:
+					// A turn that runs can be stopped whatever is typed: Stop
+					// beside Send, which is for what is typed.
+					if working {
+						b := roundBtn(c, "stop", nui.T("Stop"), false)
+						if !cp.empty() {
+							b.Background(nui.Tok(c).BtnBG).Border(1, nui.Tok(c).BtnBorder).TextColor(nui.Tok(c).Text)
+						}
+						b.Tooltip(nui.T("Stop") + " (Esc)")
+						if b.Clicked() {
+							control(p, a.ID, "cancel")
+						}
+						if cp.empty() {
+							break
+						}
+					}
 					b := roundBtn(c, "arrow.up", nui.T("Send"), cp.sending || cp.empty())
 					b.Tooltip(nui.T("Send") + " (⏎)")
 					if b.Clicked() && !cp.sending && !cp.empty() {
