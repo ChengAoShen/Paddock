@@ -100,7 +100,7 @@ func (nuiBackend) PairWith(offer string) (string, error) {
 var _ nui.HubJoiner = nuiBackend{}
 
 // JoinHub pairs with an offer of a Hub this computer just set up, and
-// stays on the source it has (Devices › Make this the Hub…).
+// stays on the source it has (Devices › Set as Hub…).
 func (nuiBackend) JoinHub(offer string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

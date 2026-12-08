@@ -201,6 +201,21 @@ func data(c *ui.Context, p *nui.Page) {
 		if name := currentHubName(p); name != "" {
 			hubLabel = nui.T("{0} · another machine's network", name)
 		}
+		if s.Source == "hub" && !pf.Phone && !pf.Browser && !pf.Sample {
+			// Joined to another machine's Hub: say which, and offer this
+			// machine as the Hub, asked on Devices, where running agents
+			// for that Hub stops first.
+			name := currentHubName(p)
+			if name == "" {
+				name = nui.T("Another machine's network")
+			}
+			nui.SettingRow(c, nui.T("Source"), name, func() {
+				if nui.Btn(c, nui.T("Set as Hub"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					p.Go("/devices?sethub=1")
+				}
+			})
+			return
+		}
 		nui.SettingRow(c, nui.T("Source"), sub, func() {
 			var opts []nui.Option
 			if pf.Sample || s.Source == "mock" {

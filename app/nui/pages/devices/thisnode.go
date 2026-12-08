@@ -12,7 +12,7 @@ import (
 // among the computers; a switch runs agents here too, for that Hub.
 // Turning it off takes this computer out of the Hub's computers, whose
 // conversations here stop: they are named first. Its menu makes this
-// computer the Hub again (Settings › Data › Source › This computer).
+// computer the Hub: Set as Hub, here or in Settings › Data › Source.
 
 // nodeSwitch is the switch's work under way.
 type nodeSwitch struct {
@@ -40,13 +40,13 @@ func liveHere(w *client.Workspace, name string) int {
 }
 
 // useThisAsHub asks, then leaves the other network (its agents here stop
-// first) and makes this computer the Hub again.
+// first) and makes this computer the Hub.
 func useThisAsHub(p *nui.Page, st *state, w *client.Workspace, tn nui.ThisNode, ns nui.NodeState) {
 	msg := nui.T("This machine leaves {0}'s network. Conversations and subscriptions on {0} stay there.", w.Hub.Name)
 	if n := liveHere(w, ns.Name); ns.On && n > 0 {
 		msg = nui.T("{0} conversations running here will stop.", n) + " " + msg
 	}
-	st.confirm(nui.T("Make this machine the Hub again?"), msg, nui.T("Use this machine"), func() {
+	st.confirm(nui.T("Set this machine as the Hub?"), msg, nui.T("Use this machine"), func() {
 		work := func() {
 			var err error
 			if ns.On {
@@ -110,9 +110,14 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 		}
 		go run()
 	}
+	// Settings › Data › Source's Set as Hub comes here to ask.
+	if p.Query("sethub") != "" {
+		p.Replace("/devices")
+		useThisAsHub(p, st, w, tn, ns)
+	}
 	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
 	card.PopoverMenu(func(m *ui.Menu) {
-		if m.Item(nui.T("Make this machine the Hub again")).Chosen() {
+		if m.Item(nui.T("Set as Hub")).Chosen() {
 			useThisAsHub(p, st, w, tn, ns)
 		}
 	}, nui.ContextLook(c))
@@ -187,7 +192,7 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 				}
 			})
 		}
-		if nui.Btn(c, nui.T("Make this machine the Hub again"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+		if nui.Btn(c, nui.T("Set as Hub"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
 			useThisAsHub(p, st, w, tn, ns)
 		}
 	})

@@ -297,7 +297,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			}
 			// A computer reached over SSH can become the Hub; the Hub
 			// itself has nothing to become.
-			if d.Kind == "ssh" && d.Address != "" && canMakeHub(p) && m.Item(nui.T("Make this the Hub…")).Chosen() {
+			if d.Kind == "ssh" && d.Address != "" && canMakeHub(p) && m.Item(nui.T("Set as Hub…")).Chosen() {
 				openMakeHub(st, d.Address)
 			}
 		}, nui.ContextLook(c))
@@ -978,7 +978,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 				}
 			default:
 				ok := strings.TrimSpace(a.host) != "" && !a.busy
-				if canMakeHub(p) && nui.Btn(c, nui.T("Make this the Hub…"), "", nui.BtnGhost, nui.BtnMd).Disabled(!ok).Clicked() && ok {
+				if canMakeHub(p) && nui.Btn(c, nui.T("Set as Hub…"), "", nui.BtnGhost, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 					host := strings.TrimSpace(a.host)
 					if a.picked != nil && host == sshTarget(*a.picked) {
 						host = a.picked.Alias

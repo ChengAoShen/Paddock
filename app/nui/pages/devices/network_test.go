@@ -12,7 +12,7 @@ import (
 )
 
 // netBackend is nodeBackend that pairs with and switches to the Hubs the
-// Make this the Hub sheet sets up, and records the sources chosen.
+// Set as Hub sheet sets up, and records the sources chosen.
 type netBackend struct {
 	nodeBackend
 	joinErr  error
@@ -87,7 +87,7 @@ func TestComputersHubBadge(t *testing.T) {
 	}
 }
 
-// Make this the Hub… from a computer's menu: the steps, the pairing, and
+// Set as Hub… from a computer's menu: the steps, the pairing, and
 // the switch only once asked, this computer then running agents for it.
 func TestMakeThisTheHub(t *testing.T) {
 	a, b, tt := netApp(t, client.NewMock(false), false)
@@ -95,11 +95,11 @@ func TestMakeThisTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Make this the Hub…"); err != nil {
+	if err := tt.ChooseMenuItem("Set as Hub…"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	frames(tt)
-	for _, s := range []string{"Make build.tail1234.ts.net the Hub", "What is on the current Hub stays there.",
+	for _, s := range []string{"Set build.tail1234.ts.net as the Hub", "What is on the current Hub stays there.",
 		"To switch back: Settings › Data › Source › This machine."} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -139,7 +139,7 @@ func TestMakeThisTheHubFails(t *testing.T) {
 			frames(tt)
 			tt.Type(host)
 			frames(tt)
-			if err := tt.Click("Make this the Hub…"); err != nil {
+			if err := tt.Click("Set as Hub…"); err != nil {
 				t.Fatalf("%v: %q", err, tt.Texts())
 			}
 			frames(tt)
@@ -161,12 +161,12 @@ func TestMakeThisTheHubFails(t *testing.T) {
 }
 
 // Joined to another computer's Hub: this computer's own row says what it
-// does there, and its menu makes it the Hub again, leaving that network
+// does there, and Set as Hub makes it the Hub, leaving that network
 // first.
 func TestThisComputerRow(t *testing.T) {
 	src := &hubSample{Mock: client.NewMock(false)}
 	_, b, tt := netApp(t, src, true)
-	if !tt.HasText("my-desk") || !tt.HasText("Connected only") || tt.HasText("Make this the Hub…") {
+	if !tt.HasText("my-desk") || !tt.HasText("Connected only") || tt.HasText("Set as Hub…") {
 		t.Fatalf("row: %q", tt.Texts())
 	}
 	if err := tt.Click("Run agents here"); err != nil {
@@ -176,7 +176,7 @@ func TestThisComputerRow(t *testing.T) {
 	if !tt.HasText("Runs agents for Studio Mac") {
 		t.Fatalf("row when on: %q", tt.Texts())
 	}
-	if err := tt.Click("Make this machine the Hub again"); err != nil {
+	if err := tt.Click("Set as Hub"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt)
