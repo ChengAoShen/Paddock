@@ -320,12 +320,15 @@ type TeamMessage struct {
 
 // Account is one subscription or key in the pool.
 type Account struct {
-	ID        string        `json:"id"`
-	Provider  string        `json:"provider"`
-	Kind      string        `json:"kind,omitempty"`      // the provider's kind (claude, codex…)
-	Strategy  string        `json:"strategy,omitempty"`  // how its provider's accounts take turns
-	Editable  bool          `json:"editable,omitempty"`  // an API key Paddock added: its key changes, it can go
-	Removable bool          `json:"removable,omitempty"` // signed in through Paddock: signing out removes it
+	ID        string `json:"id"`
+	Provider  string `json:"provider"`
+	Kind      string `json:"kind,omitempty"`      // the provider's kind (claude, codex…)
+	Strategy  string `json:"strategy,omitempty"`  // how its provider's accounts take turns
+	Editable  bool   `json:"editable,omitempty"`  // an API key Paddock added: its key changes, it can go
+	Removable bool   `json:"removable,omitempty"` // signed in through Paddock: signing out removes it
+	// Own: the agent's own default sign-in (Claude Code's, Codex's), the
+	// one your own agents and Paddock's direct sessions use too.
+	Own       bool          `json:"own,omitempty"`
 	Label     string        `json:"label"`
 	Plan      string        `json:"plan,omitempty"`
 	Icon      string        `json:"icon"`

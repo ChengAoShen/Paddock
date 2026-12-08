@@ -236,6 +236,10 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account) {
 			line += " · " + nui.T("{0} requests today", a.Requests)
 		}
 		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+		if a.Own {
+			ui.Text(c, nui.T("Your own sign-in: direct sessions and your own agents draw on it too, beside the pool.")).
+				FontSize(nui.FSXs).TextColor(k.Text2)
+		}
 		ui.Column(c).Gap(10).Children(func() {
 			for i, q := range a.Windows {
 				ui.Column(c.Key(i)).Gap(5).Children(func() {

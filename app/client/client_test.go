@@ -187,7 +187,7 @@ func fakeHub(t *testing.T) (*httptest.Server, *[]string) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /paddock/status", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"providers":[{"id":"codex","kind":"codex","accounts":[{"id":"me","label":"ChatGPT","plan":"pro","requests":3,"tokens_in":10,"tokens_out":5,
+		fmt.Fprint(w, `{"providers":[{"id":"codex","kind":"codex","accounts":[{"id":"me","label":"ChatGPT","plan":"pro","own":true,"requests":3,"tokens_in":10,"tokens_out":5,
 			"windows":{"primary":{"kind":"5h","used_percent":42,"window_minutes":300},"secondary":{"kind":"week","used_percent":7}}}]},
 			{"id":"deepseek","kind":"openai","accounts":[{"id":"key1","label":"DeepSeek","requests":0,"tokens_in":0,"tokens_out":0,"windows":{"balance":{"kind":"balance","used_percent":0,"balance":12.5,"currency":"CNY"}}}]}],
 			"groups":[{"id":"coding","models":["codex/gpt-6.2-sol"],"strategy":"smart"}],"cost_usd":1.5,"cost_cny":10.8,"cny_per_usd":7.2}`)
@@ -249,6 +249,9 @@ func TestLive(t *testing.T) {
 	}
 	if len(w.Accounts) != 2 || w.Accounts[0].Icon != "openai" || len(w.Accounts[0].Windows) != 2 || w.Accounts[0].Windows[0].Kind != "5h" {
 		t.Fatalf("accounts %+v", w.Accounts)
+	}
+	if !w.Accounts[0].Own || w.Accounts[1].Own {
+		t.Fatalf("own sign-in: %+v", w.Accounts)
 	}
 	if w.Accounts[1].Icon != "deepseek" || w.Accounts[1].Category != "payg" || w.Accounts[1].Windows[0].Balance != 12.5 {
 		t.Fatalf("deepseek %+v", w.Accounts[1])

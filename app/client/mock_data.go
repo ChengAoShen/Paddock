@@ -187,7 +187,7 @@ func seed(now time.Time) *mockState {
 		{ID: "codex/pro", Provider: "codex", Label: "ChatGPT Pro", Plan: "Pro", Icon: "openai", Category: "subscription",
 			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 62, ResetAt: in(97 * m)}, {Kind: "week", UsedPercent: 38, ResetAt: in(3*24*time.Hour + 5*time.Hour)}},
 			Requests: 1840, TokensIn: 21_400_000, TokensOut: 1_320_000, CostUSD: 96.4, CostCNY: 694},
-		{ID: "claude/max", Provider: "claude", Label: "Claude Max", Plan: "Max 20×", Icon: "claude", Category: "subscription",
+		{ID: "claude/max", Provider: "claude", Label: "Claude Max", Plan: "Max 20×", Icon: "claude", Category: "subscription", Own: true,
 			Windows:  []QuotaWindow{{Kind: "5h", UsedPercent: 81, ResetAt: in(41 * m)}, {Kind: "week", UsedPercent: 54, ResetAt: in(4*24*time.Hour + 2*time.Hour)}},
 			Requests: 2210, TokensIn: 30_900_000, TokensOut: 1_980_000, CostUSD: 151.2, CostCNY: 1089},
 		{ID: "copilot/pro-plus", Provider: "copilot", Label: "GitHub Copilot", Plan: "Pro+", Icon: "githubcopilot", Category: "subscription",
