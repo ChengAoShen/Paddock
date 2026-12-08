@@ -408,7 +408,7 @@ func overlay(def *Definition, o *Definition) {
 		def.Kind = o.Kind
 	}
 	if o.Name != "" {
-		def.Name = o.Name
+		def.Name, def.Builtin = o.Name, false // named for this start
 	}
 	if o.Lead.Agent != "" {
 		def.Lead = o.Lead
@@ -464,7 +464,13 @@ func (e *Engine) Start(req StartRequest) (*Run, error) {
 		return nil, err
 	}
 	now := e.clock.Now().UTC()
-	name := firstNonEmpty(def.Title, def.Name, firstLine(def.Goal, 60), def.Kind)
+	// A saved workflow's name says what the run is; a built-in's ("Loop
+	// until done") says less than the goal.
+	saved := def.Name
+	if def.Builtin {
+		saved = ""
+	}
+	name := firstNonEmpty(def.Title, saved, firstLine(def.Goal, 60), def.Name, def.Kind)
 	r := &Run{ID: newID("run_"), Workflow: firstNonEmpty(req.Workflow, def.ID), Kind: def.Kind, Name: name, Project: def.Project,
 		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Schedule: req.Schedule, Trigger: req.Trigger, Event: req.Event,
 		Def: def, Limits: def.Limits, Steps: []Step{}, Started: now, Updated: now}

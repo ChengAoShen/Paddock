@@ -151,6 +151,37 @@ func TestStopEndsTheRunningStep(t *testing.T) {
 	}
 }
 
+// A run of a built-in workflow is named after its goal, not "Loop until
+// done"; a saved workflow's name, a name given at the start and a title
+// still win.
+func TestRunNames(t *testing.T) {
+	e := openTest(t, newFakeRT(), nil)
+	defer e.Close()
+	saved, err := e.SaveWorkflow(Definition{Name: "Nightly deps", Kind: KindSingle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		req  StartRequest
+		want string
+	}{
+		{StartRequest{Workflow: KindLoop, Goal: "make the tests pass"}, "make the tests pass"},
+		{StartRequest{Workflow: KindLoop, Goal: "g", Definition: &Definition{Name: "Fixer"}}, "Fixer"},
+		{StartRequest{Workflow: KindLoop, Goal: "g", Title: "My title"}, "My title"},
+		{StartRequest{Workflow: saved.ID, Goal: "update them"}, "Nightly deps"},
+	} {
+		c.req.Dir = t.TempDir()
+		r, err := e.Start(c.req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Name != c.want {
+			t.Fatalf("%+v: named %q, want %q", c.req, r.Name, c.want)
+		}
+		_, _ = e.Stop(r.ID)
+	}
+}
+
 func routes(e *Engine) http.Handler {
 	mux := http.NewServeMux()
 	e.Routes(mux)
