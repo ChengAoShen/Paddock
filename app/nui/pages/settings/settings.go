@@ -118,19 +118,25 @@ func messages(c *ui.Context, p *nui.Page) {
 		if ui.Cmd != ui.Ctrl {
 			other = "⌘⏎"
 		}
-		nui.SettingRow(c, nui.T("When the agent is working, Enter…"),
-			nui.T("{0} does the other. An agent that cannot be steered always queues.", other), func() {
-				how := s.WorkingEnter
-				if how != client.DeliverSteer {
-					how = client.DeliverQueue
+		title := nui.T("When the agent is working, Enter…")
+		hint := nui.T("{0} does the other. An agent that cannot be steered always queues.", other)
+		if p.Phone {
+			// A phone has the Send button and its menu, no keys to name.
+			title = nui.T("When the agent is working, Send…")
+			hint = nui.T("The button's menu has the other. An agent that cannot be steered always queues.")
+		}
+		nui.SettingRow(c, title, hint, func() {
+			how := s.WorkingEnter
+			if how != client.DeliverSteer {
+				how = client.DeliverQueue
+			}
+			if nui.Seg(c, &how, nui.Opts(client.DeliverQueue, nui.T("Queue"), client.DeliverSteer, nui.T("Steer"))).Changed() {
+				if how == client.DeliverQueue {
+					how = ""
 				}
-				if nui.Seg(c, &how, nui.Opts(client.DeliverQueue, nui.T("Queue"), client.DeliverSteer, nui.T("Steer"))).Changed() {
-					if how == client.DeliverQueue {
-						how = ""
-					}
-					p.App.SaveSettings(func(s *nui.Settings) { s.WorkingEnter = how })
-				}
-			})
+				p.App.SaveSettings(func(s *nui.Settings) { s.WorkingEnter = how })
+			}
+		})
 	})
 }
 

@@ -36,7 +36,9 @@ var zhNativeSession = map[string]string{
 	"Sent while working":                        "工作中送达",
 	"Messages":                                  "消息",
 	"When the agent is working, Enter…":         "Agent 工作时，按 Enter…",
-	"{0} does the other. An agent that cannot be steered always queues.": "{0} 则相反。不能引导的 Agent 一律排队。",
+	"{0} does the other. An agent that cannot be steered always queues.":              "{0} 则相反。不能引导的 Agent 一律排队。",
+	"When the agent is working, Send…":                                                "Agent 工作时，发送键…",
+	"The button's menu has the other. An agent that cannot be steered always queues.": "另一种在按钮的菜单里。不能引导的 Agent 一律排队。",
 
 	"Send a message, paste or drop images and files, @ to mention a file or another agent": "发消息，可粘贴或拖入图片和文件，@ 提及文件或其他 Agent",
 
