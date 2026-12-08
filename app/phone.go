@@ -321,8 +321,9 @@ func (p *phoneShell) openScanner() {
 				})
 			})
 			ui.Column(c).Padding(20).Gap(8).Background(ui.RGB(0, 0, 0)).Children(func() {
-				ui.Text(c, "Scan the code your Hub shows").FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
-				msg := "On the Hub: Devices › Pair a phone. The code exchanges keys; nothing goes through an account."
+				ui.Text(c, tr("Scan the code your Hub shows", "扫描 Hub 显示的二维码")).FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
+				msg := tr("In Paddock on your machine, open Devices › Phones. The code exchanges keys; nothing goes through an account.",
+					"在机器上的 Paddock 里打开 设备 › 手机。二维码只用来交换密钥，不经过任何账号。")
 				if p.scanErr != "" {
 					msg = p.scanErr
 				}
@@ -336,14 +337,14 @@ func (p *phoneShell) openScanner() {
 						p.pasteLink()
 					}
 				}
-				if ui.Button(c, "Cancel").Clicked() {
+				if ui.Button(c, tr("Cancel", "取消")).Clicked() {
 					win.Close()
 				}
 			})
 			_ = t
 		})
 	}
-	win = mygo.NewWindow(mygo.WindowOptions{Title: "Pair with a Hub", Hidden: true, HideTabsWhenPushed: true, Content: ui.View(view)})
+	win = mygo.NewWindow(mygo.WindowOptions{Title: tr("Pair with a Hub", "与 Hub 配对"), Hidden: true, HideTabsWhenPushed: true, Content: ui.View(view)})
 	win.OnClosed(func() {
 		if p.cam != nil {
 			p.cam.Destroy()
