@@ -175,7 +175,7 @@ func (h *Hub) AskSide(ctx context.Context, parent string, req SideRequest) (Side
 	title := firstNonEmpty(meta.Title, src.Title)
 	_, nm, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: model, Node: firstNonEmpty(meta.Node, "local"),
-			Mode: agentd.ModePlan, Direct: !meta.Gateway, Driver: meta.Driver, Title: strings.TrimSpace("Side question · " + title), SideOf: parent},
+			Mode: agentd.ModePlan, Direct: !meta.Gateway, Pool: meta.Gateway && meta.Only == "", Only: meta.Only, Driver: meta.Driver, Title: strings.TrimSpace("Side question · " + title), SideOf: parent},
 		row:    store.Session{Role: "side", Origin: "side"},
 		prefix: prefix,
 	})
