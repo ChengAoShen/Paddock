@@ -97,3 +97,44 @@ func TestDecideSecretary(t *testing.T) {
 		}
 	}
 }
+
+// Every request of an advisor is answered without the person: reads and
+// read-only commands inside its folder go ahead; every edit (even inside),
+// every command that writes, anything outside, a fetch, a paddock tool,
+// anything the guard flags, a mode request and a question are refused.
+func TestDecideAdvisor(t *testing.T) {
+	opts := []acp.PermissionOption{{OptionID: "yes", Kind: acp.AllowOnce}, {OptionID: "always", Kind: acp.AllowAlways}, {OptionID: "no", Kind: acp.RejectOnce}}
+	meta := Meta{Dir: "/w/team", Role: RoleAdvisor}
+	facts := func(kind string, input any) Facts {
+		raw, _ := json.Marshal(input)
+		return ExtractFacts(acp.ToolCall{Kind: kind, Title: kind, RawInput: raw}, meta.Dir)
+	}
+	for _, c := range []struct {
+		name string
+		a    Approval
+		want string
+	}{
+		{"read inside", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("read", map[string]any{"file_path": "/w/team/a.go"})}, "yes"},
+		{"search", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("search", map[string]any{"pattern": "x"})}, "yes"},
+		{"git diff", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("execute", map[string]any{"command": "git diff --stat"})}, "yes"},
+		{"read outside", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("read", map[string]any{"file_path": "/etc/passwd"})}, "no"},
+		{"edit inside", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("edit", map[string]any{"file_path": "/w/team/a.go", "new_string": "x"})}, "no"},
+		{"write command", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("execute", map[string]any{"command": "go test ./... > out.txt"})}, "no"},
+		{"rm", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("execute", map[string]any{"command": "rm -rf build"})}, "no"},
+		{"fetch", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("fetch", map[string]any{"url": "https://example.com"})}, "no"},
+		{"paddock tool", Approval{Type: ApprovalPermission, Options: opts, Facts: Facts{Tool: "mcp__paddock__report", Kind: "other", Title: "mcp__paddock__report"}}, "no"},
+		{"flagged read", Approval{Type: ApprovalPermission, Options: opts, Facts: facts("read", map[string]any{"file_path": "/w/team/.env"}),
+			Danger: []GuardHit{{Check: "secrets"}}}, "no"},
+		{"mode", Approval{Type: ApprovalMode, Options: opts, Mode: &ModeRequest{Mode: ModeBypass}}, "no"},
+		{"question", Approval{Type: ApprovalQuestion, Options: []acp.PermissionOption{{OptionID: "a", Kind: acp.AllowOnce}}}, "cancelled"},
+	} {
+		v := decideAdvisor(meta, &c.a)
+		got := v.outcome.OptionID
+		if v.outcome.Outcome != "selected" {
+			got = v.outcome.Outcome
+		}
+		if got != c.want || !v.res.Auto || v.res.By != RoleAdvisor {
+			t.Errorf("%s: %s %+v, want %s", c.name, got, v.res, c.want)
+		}
+	}
+}

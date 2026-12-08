@@ -140,23 +140,9 @@ func runWords(run []*client.Item) string {
 // secRun is the quiet line for a run of calls, and the calls under it once
 // it is clicked open.
 func secRun(c *ui.Context, p *nui.Page, st *state, key string, run []*client.Item) {
-	k := nui.Tok(c)
 	open := st.open[key]
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Row(c).Justify(ui.Center).Children(func() {
-			b := ui.ButtonBase(c).Gap(5).Padding(2, 10).Radius(nui.RBtn).Shrink(1).MinWidth(0).Label(runWords(run))
-			if b.Hovered() {
-				b.Background(k.Hover)
-			}
-			if b.Clicked() {
-				toggle(st, key)
-			}
-			b.Children(func() {
-				nui.Icon(c, "wrench", 11).TextColor(k.Text3)
-				ui.Text(c, runWords(run)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(1)
-				nui.Icon(c, map[bool]string{false: "chevron.down", true: "chevron.up"}[open], 10).TextColor(k.Text3)
-			})
-		})
+		quietToggle(c, st, key, "wrench", runWords(run), open) // advisor.go
 		if open {
 			for _, it := range run {
 				toolCard(c.Key(it.ID), p, st, it)

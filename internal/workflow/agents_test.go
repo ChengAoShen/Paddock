@@ -146,6 +146,10 @@ func TestLoopWithAgents(t *testing.T) {
 		if i > 0 && row.Parent != r.Steps[i-1].Session {
 			t.Fatalf("iteration %d's parent is %s, want iteration %d (%s)", i+1, row.Parent, i, r.Steps[i-1].Session)
 		}
+		// The conversation is called after its iteration, not "… (fork)".
+		if meta, _ := env.m.Session(s.Session); i > 0 && meta.Title != fmt.Sprintf("%s · iteration %d", r.Name, i+1) {
+			t.Fatalf("iteration %d is titled %q", i+1, meta.Title)
+		}
 	}
 	// The last iteration continued from the earlier ones' files.
 	last := env.m
@@ -350,6 +354,17 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 	if tm.Template != KindSingle || tm.Status != "done" {
 		t.Fatalf("team %+v", tm)
 	}
+	// single whose agent never reports (nothing asks it to): its turn
+	// ending ends the run, with what it said.
+	goal = "Do it quietly.\n" + script(acptest.Step{Write: "quiet.txt", Content: "x"}, acptest.Step{Say: "wrote quiet.txt"})
+	r, err = env.e.Start(StartRequest{Workflow: KindSingle, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = waitStatus(t, env.e, r.ID, RunDone, 30*time.Second)
+	if len(r.Steps) != 1 || !strings.Contains(r.Steps[0].Summary, "wrote quiet.txt") {
+		t.Fatalf("quiet single: %+v", r.Steps)
+	}
 	// versions: delegated to the team template (two workers, lead picks).
 	goal = "Pick.\n" + script(acptest.Step{Tool: "report", Args: json.RawMessage(`{"status":"done","summary":"picked"}`)})
 	r, err = env.e.Start(StartRequest{Workflow: KindVersions, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"},
@@ -361,5 +376,32 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 	members, _ := env.h.Store().TeamSessions(r.Team)
 	if len(members) < 3 {
 		t.Fatalf("versions team has %d members", len(members))
+	}
+}
+
+// A deploy watch's helper is named after the event, not after the first
+// line of its task (the step marker).
+func TestWatchHelperTitleWithAgents(t *testing.T) {
+	env := newAgentEnv(t)
+	repo := initRepo(t)
+	r, err := env.e.Start(StartRequest{Dir: repo, Goal: "keep it up", Title: "Deploy watch", Definition: &Definition{Kind: KindWatch, Lead: Member{Agent: "fake"},
+		Watch: &Watch{Source: WatchDeploy, Command: "exit 3"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "a helper", 20*time.Second, func() bool {
+		r = runStatus(t, env.e, r.ID)
+		return len(r.Steps) == 1 && r.Steps[0].Status == StepDone
+	})
+	want := "Deploy watch · the deploy check exited 3"
+	meta, _ := env.m.Session(r.Steps[0].Session)
+	row, _ := env.h.Store().Session(r.Steps[0].Session)
+	// The store's copy may still hold the creation title (the Hub copies
+	// agentd's meta from its creation event): never the marker.
+	if meta.Title != want || row.Title != want && (strings.Contains(row.Title, "[Paddock") || !strings.Contains(row.Title, "You were started by a watch")) {
+		t.Fatalf("helper titled %q / %q, want %q", meta.Title, row.Title, want)
+	}
+	if _, err := env.e.Stop(r.ID); err != nil {
+		t.Fatal(err)
 	}
 }

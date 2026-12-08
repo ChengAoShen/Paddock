@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -109,6 +110,8 @@ type fakeRT struct {
 	cost     map[string]float64
 	stopped  map[string]bool
 	tags     map[string]Tag
+	modes    map[string]string // session -> the permission mode it started in
+	asks     []Ask             // the approval queue (Asks)
 	trees    int
 	behave   func(session, prompt string) string
 	turnCost float64
@@ -117,13 +120,13 @@ type fakeRT struct {
 
 func newFakeRT() *fakeRT {
 	return &fakeRT{prompts: map[string][]string{}, parent: map[string]string{}, team: map[string]string{}, reports: map[string][2]string{},
-		cost: map[string]float64{}, stopped: map[string]bool{}, tags: map[string]Tag{}}
+		cost: map[string]float64{}, stopped: map[string]bool{}, tags: map[string]Tag{}, modes: map[string]string{}}
 }
 
-func (f *fakeRT) newSession(team, parent, prompt string) string {
+func (f *fakeRT) newSession(team, parent, prompt, mode string) string {
 	f.n++
 	id := fmt.Sprintf("s%d", f.n)
-	f.team[id], f.parent[id] = team, parent
+	f.team[id], f.parent[id], f.modes[id] = team, parent, mode
 	if prompt != "" {
 		f.prompts[id] = append(f.prompts[id], prompt)
 		f.cost[id] += f.turnCost
@@ -136,25 +139,25 @@ func (f *fakeRT) NewTree(ctx context.Context, s TreeSpec) (Node, error) {
 	defer f.mu.Unlock()
 	f.trees++
 	team := fmt.Sprintf("t%d", f.trees)
-	return Node{Session: f.newSession(team, "", s.Goal), Team: team}, nil
+	return Node{Session: f.newSession(team, "", s.Goal, s.Lead.Mode), Team: team}, nil
 }
 
 func (f *fakeRT) Continue(ctx context.Context, from string, s NodeSpec) (Node, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Node{Session: f.newSession(f.team[from], from, s.Prompt), Team: f.team[from]}, nil
+	return Node{Session: f.newSession(f.team[from], from, s.Prompt, s.Mode), Team: f.team[from]}, nil
 }
 
 func (f *fakeRT) Attach(ctx context.Context, team, parent, dir string, s NodeSpec) (Node, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Node{Session: f.newSession(team, parent, ""), Team: team}, nil
+	return Node{Session: f.newSession(team, parent, "", s.Mode), Team: team}, nil
 }
 
 func (f *fakeRT) Delegate(ctx context.Context, from string, s NodeSpec) (Node, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Node{Session: f.newSession(f.team[from], from, s.Prompt), Team: f.team[from]}, nil
+	return Node{Session: f.newSession(f.team[from], from, s.Prompt, s.Mode), Team: f.team[from]}, nil
 }
 
 func (f *fakeRT) Prompt(ctx context.Context, session, text string) error {
@@ -193,7 +196,19 @@ func (f *fakeRT) WaitTurn(ctx context.Context, session, marker string) (Turn, er
 	return Turn{Text: text, StopReason: "end_turn"}, nil
 }
 
-func (f *fakeRT) WaitTeam(ctx context.Context, team string) (string, error) { return "done", nil }
+func (f *fakeRT) WaitTeam(ctx context.Context, team string) (string, error) {
+	f.mu.Lock()
+	hold := f.hold
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return "done", nil
+}
 
 func (f *fakeRT) Report(session string) (string, string) {
 	f.mu.Lock()
@@ -226,6 +241,24 @@ func (f *fakeRT) Stop(ctx context.Context, session string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopped[session] = true
+}
+
+func (f *fakeRT) Asks(team string, sessions []string) []Ask {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []Ask
+	for _, a := range f.asks {
+		if team != "" && f.team[a.Session] == team || slices.Contains(sessions, a.Session) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (f *fakeRT) setAsks(a ...Ask) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asks = a
 }
 
 func (f *fakeRT) Tag(team string, tag Tag, lead string) {
@@ -328,6 +361,12 @@ func (f *fakeRT) isStopped(s string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.stopped[s]
+}
+
+func (f *fakeRT) modeOf(s string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.modes[s]
 }
 
 func (f *fakeRT) promptsOf(s string) []string {

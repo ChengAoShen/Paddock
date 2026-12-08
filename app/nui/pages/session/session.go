@@ -63,6 +63,8 @@ type state struct {
 	btw  btwState // the side question panel (side.go)
 	bg   bgState  // the background tasks, the review and goal dialogs (background.go)
 
+	advisor *advisorAsk // "Ask the advisor…", while open (advisor.go)
+
 	zoom string // the image opened larger, by its ref ("" for none)
 
 	split      *splitPanel // the split panel, while open
@@ -196,7 +198,7 @@ func view(c *ui.Context, p *nui.Page) {
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
 	if !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil {
+		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.advisor != nil {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -247,7 +249,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		}
 		return s >= minConv
 	}
-	treeOn := bp >= nui.BPS && fits(true, false) && !isSecretary(d.Agent) // the secretary has no tree, no changes
+	treeOn := bp >= nui.BPS && fits(true, false) && !bare(d.Agent) // the secretary and the advisor have no tree, no changes
 	// The side question docks before the changes do (it is what was just
 	// asked for), and goes over the conversation only when it cannot.
 	btwDocked := st.btw.open && fits(treeOn, false, sw)
@@ -256,8 +258,8 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	if btwDocked {
 		more = append(more, sw)
 	}
-	sideDocked := side && fits(treeOn, true, more...) && !isSecretary(d.Agent)
-	st.sideFly = side && !sideDocked && !isSecretary(d.Agent)
+	sideDocked := side && fits(treeOn, true, more...) && !bare(d.Agent)
+	st.sideFly = side && !sideDocked && !bare(d.Agent)
 	if treeOn {
 		st.treeFly = false
 	}
@@ -268,7 +270,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			})
 		}
 		nui.Panel(c).Grow(1).MinWidth(0).Children(func() {
-			header(c, p, st, d, w, !treeOn && !isSecretary(d.Agent))
+			header(c, p, st, d, w, !treeOn && !bare(d.Agent))
 			conversation(c, p, st, d, w)
 		})
 		if btwDocked {
@@ -287,7 +289,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
 	ui.Column(c).Grow(1).MinHeight(0).Background(k.SheetBG).Children(func() {
-		if isSecretary(d.Agent) {
+		if bare(d.Agent) {
 			st.phoneTab = "chat"
 			phoneBack(c, p, nil)
 		} else {
@@ -362,6 +364,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	}
 	reviewDialog(c, p, st, d)
 	goalDialog(c, p, st, d)
+	askAdvisorDialog(c, p, st, d) // advisor.go
 	if st.split != nil {
 		splitPanelView(c, p, st, d, w)
 	}

@@ -241,7 +241,7 @@ func workflowCards(c *ui.Context, w *client.Workspace, f *form) {
 				}
 				tip = strings.Join(names, ", ")
 				colors = colorsOf(c, w, x.Preset.Members)
-				if len(x.Preset.Members) <= 1 && isTeam(x.Kind) {
+				if len(x.Preset.Members) <= 1 && isTeam(x.Kind) && x.Kind != kAdvised {
 					mk = kSolo
 				}
 			}
@@ -276,6 +276,17 @@ func workflowCards(c *ui.Context, w *client.Workspace, f *form) {
 func choose(w *client.Workspace, f *form, x workflow) {
 	f.wfID, f.saving = x.ID, nil
 	f.members = membersFor(w, x, f.starts)
+	if x.Preset != nil {
+		// A template keeps its advisor; one saved without (or before
+		// advisors) has none.
+		f.adv.on = x.Preset.Advisor != nil
+		if a := x.Preset.Advisor; a != nil {
+			f.adv.spec = *a
+		} else if x.Kind == kAdvised {
+			f.adv.spec = client.DefaultAdvisorSpec()
+		}
+		fillAdvisor(w, f)
+	}
 	if x.Kind == kPipeline {
 		f.stages = stagesFor(w, x)
 	}
@@ -314,6 +325,7 @@ func savePreset(f *form) {
 	if f.kind() == kPipeline {
 		pr.Stages = copyStages(f.stages)
 	}
+	pr.Advisor = f.advisorSpec()
 	presets = append(presets, pr)
 	f.wfID, f.saving = "preset:"+pr.ID, nil
 }
@@ -534,7 +546,7 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 	var lead string
 	var info *client.WorkflowInfo
 	nt := client.NewTask{Title: f.title, Prompt: f.prompt, Images: f.imageInputs(), ProjectPath: f.path(w),
-		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm}
+		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec()}
 	spec := f.spec(w)
 	app.Do(func(ctx context.Context, s client.Source) error {
 		var err error

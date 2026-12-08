@@ -52,13 +52,13 @@ func projectGroups(d *client.SessionDetail, w *client.Workspace, pid string) []p
 			seen[a.ID] = true
 			g.rows = append(g.rows, treeRow{a, depth})
 			for _, k := range in {
-				if up(k) == a.ID && k.ID != a.ID {
+				if up(k) == a.ID && k.ID != a.ID && !isAdvisor(k) {
 					walk(k, depth+1)
 				}
 			}
 		}
 		for _, a := range in {
-			if !ids[up(a)] {
+			if !ids[up(a)] && !isAdvisor(a) {
 				walk(a, 0)
 			}
 		}
@@ -132,12 +132,19 @@ func treeRows(d *client.SessionDetail, w *client.Workspace) []treeRow {
 		seen[a.ID] = true
 		rows = append(rows, treeRow{a, depth})
 		for _, k := range all {
-			if up(k) == a.ID && k.ID != a.ID {
+			if up(k) == a.ID && k.ID != a.ID && !isAdvisor(k) {
 				walk(k, depth+1)
 			}
 		}
 	}
 	walk(root, 0)
+	// The team's advisor stands beside the lead, not under it.
+	for _, k := range all {
+		if isAdvisor(k) && seen[up(k)] && !seen[k.ID] {
+			seen[k.ID] = true
+			rows = append(rows, treeRow{k, 0})
+		}
+	}
 	return rows
 }
 
@@ -168,8 +175,15 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 				projectView(c, p, d, w, all)
 				return
 			}
+			askAdv := canAskAdvisor(p, d, w)
 			for _, r := range treeRows(d, w) {
 				treeAgentRow(c.Key(r.a.ID), p, d, all, r)
+				if isAdvisor(r.a) && askAdv {
+					if nui.Btn(c.Key(r.a.ID+"/ask"), nui.T("Ask the advisor…"), "bubble", nui.BtnGhost, nui.BtnSm).Justify(ui.Start).
+						Tooltip(nui.T("Its answer shows in this conversation")).Clicked() {
+						openAskAdvisor(stateOf(d.Agent.ID))
+					}
+				}
 			}
 			if len(d.Plan) > 0 {
 				nui.SectLabel(c, nui.T("Plan")).Padding(10, 6, 2, 6)
@@ -196,6 +210,12 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 		if nui.Btn(c, nui.T("Add an agent…"), "plus", nui.BtnDefault, nui.BtnSm).Justify(ui.Center).MarginTop(8).Shrink(0).
 			Tooltip(nui.T("Add another agent under the lead")).Clicked() {
 			addagent.Open(w, d.Agent.ID)
+		}
+	}
+	if canAddAdvisor(p, d, w) {
+		if nui.Btn(c, nui.T("Add an advisor…"), "plus", nui.BtnDefault, nui.BtnSm).Justify(ui.Center).MarginTop(6).Shrink(0).
+			Tooltip(nui.T("A strong model the team's agents can consult")).Clicked() {
+			addAdvisor(p, d, w)
 		}
 	}
 }
@@ -226,6 +246,13 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	label := nui.RoleName(a) + " · " + a.ProgramName
 	if sub {
 		label = a.Name
+	}
+	if isAdvisor(a) {
+		model := a.Model
+		if model == "" {
+			model = a.ProgramName
+		}
+		label = nui.T("Advisor · {0}", nui.MidTrunc(model, 28))
 	}
 	if a.Origin != "" {
 		label = "⑂ " + label

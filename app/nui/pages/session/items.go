@@ -420,11 +420,14 @@ var sysRe = regexp.MustCompile(`^\[Paddock(?: ([a-z][a-z ]*?))?\]\s*`)
 var sysLabel = map[string]string{
 	"merge": "Paddock asked the agent to merge the lines' branches", "rejoin": "Lines joined back: their digest",
 	"split": "Paddock: a split line's context", "fork": "Paddock: this branch's context", "handoff": "Paddock: the work handed over",
-	"rewind":        "Paddock: the conversation was rewound",
-	"brief":         "Paddock: what newly needs you", // to the secretary (internal/team secretary.go)
-	"settings":      "Settings changed",              // to the secretary: what it may do now
-	"team":          "Paddock: the team changed",     // attach.go: moved under a lead, or out
-	"side question": "Paddock: a side question",
+	"rewind":         "Paddock: the conversation was rewound",
+	"brief":          "Paddock: what newly needs you", // to the secretary (internal/team secretary.go)
+	"settings":       "Settings changed",              // to the secretary: what it may do now
+	"team":           "Paddock: the team changed",     // attach.go: moved under a lead, or out
+	"side question":  "Paddock: a side question",
+	"advisor":        "Advisor's review",     // a held review that came late (internal/team advisor.go)
+	"advisor answer": "The advisor's answer", // to the person's question
+	"consult":        "A consultation",       // in the advisor's own conversation
 }
 
 var sysIcon = map[string]string{"merge": "rejoin", "rejoin": "rejoin", "split": "split", "fork": "fork", "team bus": "bubble", "team": "people"}
@@ -617,7 +620,9 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			markdown.View(c, it.Text, &st.mdSoft)
 		})
 	case "tool":
-		if it.Tool != nil {
+		if consultTool(it) {
+			consultLine(c, st, it) // advisor.go
+		} else if it.Tool != nil {
 			toolCard(c, p, st, it)
 		}
 	case "subagent":
@@ -659,6 +664,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).
 			Border(1, k.Red.Alpha(.4)).Tooltip(raw)
 	default:
+		if it.Note != nil && advisorNoteKind(it.Note) {
+			advisorNote(c, st, it) // advisor.go
+			return
+		}
 		if it.Note != nil {
 			noteLine(c, it)
 			return

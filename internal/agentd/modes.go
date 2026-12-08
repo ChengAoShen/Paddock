@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -341,7 +342,14 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		return nil
 	}
 	pm := meta.PermissionMode
-	if tool, ok := paddockTool(a); ok && !asksPerson[tool] && (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModePlan && busReads[tool]) {
+	tool, isPaddock := paddockTool(a)
+	if isPaddock && !asksPerson[tool] && (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModePlan && busReads[tool]) {
+		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
+	}
+	// Asking for the mode the session is already in asks nobody: the call
+	// answers so at once (Codex, kept in its read-only sandbox while
+	// Paddock enforces edit mode, asks for edit mode it already has).
+	if isPaddock && tool == "request_mode" && meta.ModeGrant == nil && NormalizeMode(requestedMode(a)) == cmp.Or(pm, ModeAsk) {
 		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
 	}
 	switch {
@@ -373,6 +381,19 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 	return nil
 }
 
+// requestedMode is the mode a request_mode call asks for: its arguments
+// are the input (Claude Code) or the input's "arguments" (Codex).
+func requestedMode(a *Approval) string {
+	var in struct {
+		Mode      string `json:"mode"`
+		Arguments struct {
+			Mode string `json:"mode"`
+		} `json:"arguments"`
+	}
+	_ = json.Unmarshal(a.ToolCall.RawInput, &in)
+	return cmp.Or(in.Mode, in.Arguments.Mode)
+}
+
 // ByPaddock is a Resolution's By when Paddock let one of its own `paddock`
 // tools run: the tools check what an agent may do themselves.
 const ByPaddock = "paddock"
@@ -386,7 +407,7 @@ var asksPerson = map[string]bool{"request_mode": true, "propose_rule": true}
 // the inbox, the Hub), which go ahead in plan mode too. delegate,
 // send_message, report, present and the rest are refused there as any
 // other change is (or asked, for an agent with a plan mode of its own).
-var busReads = map[string]bool{"list_teammates": true, "read_inbox": true, "wait_for_message": true,
+var busReads = map[string]bool{"list_teammates": true, "read_inbox": true, "wait_for_message": true, "consult": true,
 	"overview": true, "list_approvals": true, "read_messages": true, "session_summary": true}
 
 // paddockTool says whether a permission request is a call of one of
@@ -461,6 +482,27 @@ func decideSecretary(meta Meta, a *Approval) verdict {
 		kind, reason = acp.AllowOnce, "secretary: its notes"
 	}
 	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: RoleSecretary, Reason: reason}
+	if o, ok := acp.PickOption(a.Options, kind); ok {
+		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
+		return verdict{outcome: acp.Selected(o.OptionID), res: res}
+	}
+	res.Outcome = "cancelled"
+	return verdict{outcome: acp.Cancelled(), res: res}
+}
+
+// decideAdvisor answers every request of a team's advisor (Meta.Role
+// RoleAdvisor): no one is asked, since an advisor must never wait on the
+// person, and it never changes anything. Reads and read-only commands
+// inside its workspace (the team's project folder) go ahead, unless the
+// guard flags them; every edit, every command that is not read-only,
+// anything outside, any fetch, any mode request or question is refused.
+// It has no `paddock` tools to call.
+func decideAdvisor(meta Meta, a *Approval) verdict {
+	kind, reason := acp.RejectOnce, "the advisor only reads: it must not change anything"
+	if a.Type == ApprovalPermission && len(a.Danger) == 0 && readsInside(a, workspace(meta)) {
+		kind, reason = acp.AllowOnce, "advisor: read-only inside the workspace"
+	}
+	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: RoleAdvisor, Reason: reason}
 	if o, ok := acp.PickOption(a.Options, kind); ok {
 		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
 		return verdict{outcome: acp.Selected(o.OptionID), res: res}

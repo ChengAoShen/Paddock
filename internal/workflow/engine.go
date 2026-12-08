@@ -32,6 +32,7 @@ const (
 	StepRunning = "running"
 	StepDone    = "done"
 	StepFailed  = "failed"
+	StepStopped = "stopped" // its run was stopped in the middle of it
 )
 
 // Run is one start of a workflow: one tree.
@@ -60,6 +61,11 @@ type Run struct {
 	Cost      float64  `json:"cost"`
 	Elapsed   Duration `json:"elapsed"` // running time, without pauses
 	Approval  string   `json:"approval,omitempty"`
+	// Asking are the approval items the run's agents wait on a person for
+	// (an edit or command their permission mode does not allow by
+	// itself): a run that is running but asking goes no further until
+	// someone answers them in the approval queue. Filled in when read.
+	Asking []Ask `json:"asking,omitempty"`
 	// Interrupted: a turn of the run was cancelled (a duration limit, a
 	// pause "now"); team runs tell their lead to continue on resume.
 	Interrupted bool `json:"interrupted,omitempty"`
@@ -225,6 +231,10 @@ func Open(opts Options) (*Engine, error) {
 			if st == RunPaused && r.Reason != reasonShutdown {
 				continue
 			}
+			// agentd's stop ended its sessions' turns: a team run's lead
+			// is told to carry on (loops and the rest prompt their step
+			// again when they find its session ended).
+			r.Interrupted = true
 			if e.rt == nil || opts.NoResume {
 				r.Status, r.Reason = RunPaused, reasonShutdown
 				_ = d.putRun(r)
@@ -402,7 +412,7 @@ func overlay(def *Definition, o *Definition) {
 		def.Kind = o.Kind
 	}
 	if o.Name != "" {
-		def.Name = o.Name
+		def.Name, def.Builtin = o.Name, false // named for this start
 	}
 	if o.Lead.Agent != "" {
 		def.Lead = o.Lead
@@ -424,6 +434,9 @@ func overlay(def *Definition, o *Definition) {
 	}
 	if o.Limits != (Limits{}) {
 		def.Limits = o.Limits
+	}
+	if o.Mode != "" {
+		def.Mode = o.Mode
 	}
 	if o.AutoApprove {
 		def.AutoApprove = true
@@ -455,7 +468,13 @@ func (e *Engine) Start(req StartRequest) (*Run, error) {
 		return nil, err
 	}
 	now := e.clock.Now().UTC()
-	name := firstNonEmpty(def.Title, def.Name, firstLine(def.Goal, 60), def.Kind)
+	// A saved workflow's name says what the run is; a built-in's ("Loop
+	// until done") says less than the goal.
+	saved := def.Name
+	if def.Builtin {
+		saved = ""
+	}
+	name := firstNonEmpty(def.Title, saved, firstLine(def.Goal, 60), def.Name, def.Kind)
 	r := &Run{ID: newID("run_"), Workflow: firstNonEmpty(req.Workflow, def.ID), Kind: def.Kind, Name: name, Project: def.Project,
 		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Schedule: req.Schedule, Trigger: req.Trigger, Event: req.Event,
 		Def: def, Limits: def.Limits, Steps: []Step{}, Started: now, Updated: now}
@@ -514,10 +533,24 @@ func (e *Engine) Run(id string) (*Run, error) {
 	if c := e.runs[id]; c != nil {
 		r := c.run.clone()
 		e.mu.Unlock()
+		e.asking(r)
 		return r, nil
 	}
 	e.mu.Unlock()
-	return e.db.run(id)
+	r, err := e.db.run(id)
+	if err == nil {
+		e.asking(r)
+	}
+	return r, err
+}
+
+// asking fills in what the agents of a run that is not over wait on.
+func (e *Engine) asking(r *Run) {
+	r.Asking = nil
+	if r.finished() || e.rt == nil {
+		return
+	}
+	r.Asking = e.rt.Asks(r.Team, r.sessions())
 }
 
 // Runs is the run history, newest first.
@@ -533,6 +566,9 @@ func (e *Engine) Runs(f RunFilter) ([]*Run, error) {
 		}
 	}
 	e.mu.Unlock()
+	for _, r := range list {
+		e.asking(r)
+	}
 	return list, nil
 }
 
@@ -631,7 +667,20 @@ func (e *Engine) Stop(id string) (*Run, error) {
 func (e *Engine) finish(r *Run, status, reason string) {
 	now := e.clock.Now().UTC()
 	r.Status, r.Reason, r.Updated, r.Ended = status, reason, now, &now
-	if status == RunStopped {
+	// A step the run ended in the middle of ends with it.
+	for i := range r.Steps {
+		if s := &r.Steps[i]; s.Status == StepRunning {
+			s.Status, s.Ended = StepFailed, &now
+			if status == RunStopped {
+				s.Status = StepStopped
+			}
+		}
+	}
+	// A run that ends stops its agents when it was stopped, or when nobody
+	// started it (a schedule, a trigger: each run would leave its agents
+	// running) or it is a watch (its helpers are done with it). A run the
+	// person started keeps its last agent for them to talk to.
+	if status == RunStopped || r.Schedule != "" || r.Trigger != "" || r.Kind == KindWatch {
 		for _, s := range r.sessions() {
 			e.rt.Stop(context.Background(), s)
 		}
@@ -651,11 +700,18 @@ func (e *Engine) tag(r *Run) Tag {
 // LimitError says which limit a run hit.
 type LimitError struct {
 	Limit string  `json:"limit"` // iterations, duration, cost
-	Used  float64 `json:"used"`
+	Used  float64 `json:"used"`  // iterations, seconds or USD
 	Max   float64 `json:"max"`
 }
 
 func (l *LimitError) Error() string {
+	switch l.Limit {
+	case "duration":
+		d := func(s float64) time.Duration { return (time.Duration(s) * time.Second).Round(time.Second) }
+		return fmt.Sprintf("limit reached: duration (%s of %s)", d(l.Used), d(l.Max))
+	case "cost":
+		return fmt.Sprintf("limit reached: cost ($%.2f of $%.2f)", l.Used, l.Max)
+	}
 	return fmt.Sprintf("limit reached: %s (%g of %g)", l.Limit, l.Used, l.Max)
 }
 
@@ -707,7 +763,7 @@ func (e *Engine) drive(ctx context.Context, c *runCtl) {
 	case errors.As(err, &le):
 		e.raiseLimit(r, le)
 	case durLimit != "":
-		e.raiseLimit(r, &LimitError{Limit: "duration", Used: r.Elapsed.D().Minutes(), Max: lim.MaxDuration.D().Minutes()})
+		e.raiseLimit(r, &LimitError{Limit: "duration", Used: r.Elapsed.D().Seconds(), Max: lim.MaxDuration.D().Seconds()})
 	case closing && ctx.Err() != nil:
 		e.hold(r, RunPaused, reasonShutdown)
 	case pause || errors.Is(err, errPaused):

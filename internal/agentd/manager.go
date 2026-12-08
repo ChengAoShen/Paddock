@@ -294,7 +294,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if req.Settings != nil && !req.Settings.IsZero() {
 		meta.Settings = req.Settings
 	}
-	if req.SideOf != "" || req.Role == RoleSecretary {
+	if req.SideOf != "" || req.Role == RoleSecretary || req.Role == RoleAdvisor {
 		meta.AutoApprove = false // a side thread's requests are Paddock's to answer (decideSide)
 	}
 	if req.Driver == "native" && a.Native != "" {

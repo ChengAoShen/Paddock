@@ -265,7 +265,11 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 							}
 						}
 						card := nui.Card(c.Key(a.ID)).Padding(10, 12)
-						card.Cursor(ui.CursorPointer).Label(a.Name)
+						name, role := a.Name, string(a.Role)
+						if a.Role == client.RoleAdvisor { // it advises the team, it works on nothing
+							name, role = graph.CardName(a), nui.T("Advisor")
+						}
+						card.Cursor(ui.CursorPointer).Label(name)
 						if card.Hovered() {
 							card.Shadow(0, 0, 0, 3, k.AccentGlow)
 						}
@@ -274,8 +278,8 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 						card.Children(func() {
 							ui.Row(c).Gap(6).Children(func() {
 								nui.Logo(c, a.Icon, a.ProgramName, 15)
-								ui.Text(c, a.Name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
-								nui.Faint(c, string(a.Role)).SingleLine()
+								ui.Text(c, name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
+								nui.Faint(c, role).SingleLine()
 								// The "…" stays built (its menu anchors on it) and shows on hover.
 								if mb := p.App.NodeMenuButton(c, node, 20); !card.Hovered() && !mb.Hovered() && !mb.Focused() {
 									mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
@@ -695,6 +699,9 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	}
 	tasks := nui.SortTasks(w)
 	ui.Column(c).Gap(12).Children(func() {
+		if nui.Unpaired(p) {
+			nui.PairCard(c, p) // no Hub yet (or the sample): how to pair, first
+		}
 		PhoneSecretaryRow(c, p, w) // secretary.go
 		approvals.Phone(c, p, w)
 		if len(w.Notices) > 0 {
@@ -743,10 +750,13 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 				}
 				t := t
 				var team []client.Agent
-				pend, cost := 0, 0.0
+				pend, cost, workers := 0, 0.0, 0
 				for _, a := range w.Agents {
 					if a.TaskID == t.ID {
 						team = append(team, a)
+						if a.Role != client.RoleAdvisor {
+							workers++
+						}
 						pend += pending[a.ID]
 						cost += a.CostUSD
 					}
@@ -758,7 +768,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 						nui.StatusDot(c, t.Status, 8)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							ui.Text(c, t.Title).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine()
-							ui.Text(c, agentsText(len(team))+" · "+nui.Money(cost)+" · "+nui.Ago(t.Updated)).FontSize(13).TextColor(k.Text3).SingleLine()
+							ui.Text(c, agentsText(workers)+" · "+nui.Money(cost)+" · "+nui.Ago(t.Updated)).FontSize(13).TextColor(k.Text3).SingleLine()
 						})
 						if pend > 0 {
 							nui.Pill(c, nui.T("Awaiting approval · {0}", pend), nui.ToneWarn)
@@ -780,11 +790,11 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 							continue
 						}
 						a := a
-						row := nui.Frost(c, ui.ButtonBase(c.Key(a.ID)).Radius(nui.RTile).Padding(8, 10).Gap(8).Justify(ui.Start).MinHeight(44)).Label(nui.RoleName(a))
+						row := nui.Frost(c, ui.ButtonBase(c.Key(a.ID)).Radius(nui.RTile).Padding(8, 10).Gap(8).Justify(ui.Start).MinHeight(44)).Label(graph.CardName(a))
 						row.Children(func() {
 							nui.Mark(c, a.Icon, a.ProgramName, 24)
 							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-								ui.Text(c, nui.RoleName(a)+" · "+a.ProgramName).FontWeight(600).TextColor(k.Text).SingleLine()
+								ui.Text(c, graph.CardName(a)+" · "+a.ProgramName).FontWeight(600).TextColor(k.Text).SingleLine()
 								nui.Faint(c, nui.ShortPaths(a.Activity)).SingleLine()
 							})
 							if n := pending[a.ID]; n > 0 {

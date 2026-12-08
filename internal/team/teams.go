@@ -19,6 +19,9 @@ const (
 	TemplateSingle   = "single"       // one agent
 	TemplateLead     = "lead_workers" // a lead that delegates to workers
 	TemplateVersions = "versions"     // N agents each do a version, the lead picks
+	// TemplateAdvised is one fast executor with an advisor (advisor.go): a
+	// strong model that reads and advises, never changes anything.
+	TemplateAdvised = "executor_advisor"
 )
 
 // MemberSpec picks an agent program and model for a team member.
@@ -50,6 +53,8 @@ type Settings struct {
 	// With none of Direct, Pool and Only, each agent's default decides.
 	Pool bool   `json:"pool,omitempty"`
 	Only string `json:"only,omitempty"`
+	// Advisor is the team's advisor, when it has one (advisor.go).
+	Advisor *AdvisorConfig `json:"advisor,omitempty"`
 }
 
 // route makes req reach its models the way the team's settings say.
@@ -84,6 +89,9 @@ type CreateTeamRequest struct {
 	// With none of Direct, Pool and Only each agent's default decides.
 	Pool bool   `json:"pool,omitempty"`
 	Only string `json:"only,omitempty"`
+	// Advisor adds an advisor to the team (advisor.go); the
+	// executor_advisor template has one whether asked or not.
+	Advisor *AdvisorSpec `json:"advisor,omitempty"`
 }
 
 // way is the request's one way to the models: Only before Direct before
@@ -110,6 +118,9 @@ type TeamStatus struct {
 	Approvals    int           `json:"approvals"`
 	// Machines are the Hub and the machines the members run on.
 	Machines []Machine `json:"machines"`
+	// Advisor is the team's advisor, when it has one: its conversation is
+	// among Members too (role "advisor"), never counted as a teammate.
+	Advisor *AdvisorStatus `json:"advisor,omitempty"`
 }
 
 // MemberState is one member on the board.
@@ -227,7 +238,7 @@ func (h *Hub) spawn(ctx context.Context, r spawnReq) (store.Session, agentd.Meta
 func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus, error) {
 	// A single agent may start with nothing to do: it opens idle, for the
 	// person to talk to. Any other team needs the task told to its lead.
-	alone := strings.TrimSpace(req.Description) == "" && len(req.Workers) == 0 && (req.Template == "" || req.Template == TemplateSingle)
+	alone := strings.TrimSpace(req.Description) == "" && len(req.Workers) == 0 && (req.Template == "" || req.Template == TemplateSingle || req.Template == TemplateAdvised)
 	if strings.TrimSpace(req.Description) == "" && !alone {
 		return TeamStatus{}, errors.New("describe the task")
 	}
@@ -246,8 +257,12 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 		if len(req.Workers) < 2 {
 			return TeamStatus{}, errors.New("the versions template needs at least two workers")
 		}
+	case TemplateAdvised:
+		if req.Advisor == nil {
+			req.Advisor = &AdvisorSpec{} // the defaults: the lead's program, its strongest model
+		}
 	default:
-		return TeamStatus{}, fmt.Errorf("unknown template %q (single, lead_workers, versions)", req.Template)
+		return TeamStatus{}, fmt.Errorf("unknown template %q (single, lead_workers, versions, executor_advisor)", req.Template)
 	}
 	dir := req.Dir
 	if dir == "" {
@@ -322,15 +337,30 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	}
 	_, _ = h.db.UpdateTeam(t.ID, func(x *store.Team) { x.Lead = lead.ID })
 	_ = h.db.UpdateTask(task.ID, "running", leadMeta.Branch)
+	if req.Advisor != nil {
+		c, err := h.startAdvisor(ctx, t.ID, lead, newAdvisorConfig(*req.Advisor))
+		if err != nil {
+			return TeamStatus{}, fmt.Errorf("the advisor: %w", err)
+		}
+		if err := h.putAdvisor(t.ID, &c); err != nil {
+			return TeamStatus{}, err
+		}
+	}
 	h.teamEvent(t.ID, "team", map[string]string{"status": "active", "template": req.Template})
 
 	var prompt string
 	switch req.Template {
-	case TemplateSingle:
+	case TemplateSingle, TemplateAdvised:
 		if alone {
+			if c, ok := h.advisorOf(t.ID); ok {
+				h.addPrefix(lead.ID, "[Paddock team] "+executorPrompt(lead, c)) // told with the person's first message
+			}
 			return h.TeamStatus(t.ID) // idle: nothing is sent to the agent
 		}
 		prompt = req.Description
+		if c, ok := h.advisorOf(t.ID); ok {
+			prompt = executorPrompt(lead, c) + "\n\n## Task\n\n" + req.Description
+		}
 	case TemplateLead:
 		prompt = h.leadPrompt(lead, req) + "\n\n## Task\n\n" + req.Description
 	case TemplateVersions:
@@ -352,6 +382,9 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 			vs = append(vs, x)
 		}
 		prompt = h.versionsLeadPrompt(lead, vs) + "\n\n## Task\n\n" + req.Description
+	}
+	if req.Template == TemplateLead || req.Template == TemplateVersions {
+		prompt = h.withAdvisorNote(t.ID, prompt)
 	}
 	if err := h.m.Prompt(ctx, lead.ID, agentd.PromptRequest{Text: prompt}); err != nil {
 		return TeamStatus{}, err
@@ -534,7 +567,7 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 	}
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Effort: spec.Effort, Node: "local",
 		Mode: firstNonEmpty(spec.Mode, set.Mode), AutoApprove: set.AutoApprove,
-		Title: name + ": " + firstLine(task, 60)}
+		Title: name + ": " + firstLine(taskLine(task), 60)}
 	set.route(&create)
 	row, meta, err := h.spawn(ctx, spawnReq{
 		create: create,
@@ -544,7 +577,7 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 	if err != nil {
 		return row, meta, err
 	}
-	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: workerPrompt(row, parent, task)}); err != nil {
+	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: h.withAdvisorNote(team, workerPrompt(row, parent, task))}); err != nil {
 		return row, meta, err
 	}
 	return row, meta, nil
@@ -588,7 +621,7 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	}
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Effort: spec.Effort, Node: node,
 		Mode: firstNonEmpty(spec.Mode, set.Mode), AutoApprove: set.AutoApprove,
-		Title: name + ": " + firstLine(task, 60)}
+		Title: name + ": " + firstLine(taskLine(task), 60)}
 	set.route(&create) // the node is told the way, not left to its own defaults
 	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
 		DelegatedBy: nm.By, TaskText: task}
@@ -600,7 +633,7 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	if err != nil {
 		return x, meta, err
 	}
-	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: workerPrompt(x, parent, task)}); err != nil {
+	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: h.withAdvisorNote(team, workerPrompt(x, parent, task))}); err != nil {
 		return x, meta, err
 	}
 	return x, meta, nil
@@ -645,7 +678,20 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		}
 	}
 	running, waiting, attention, done := 0, 0, 0, 0
+	adv, hasAdv := h.advisorOf(id)
+	if hasAdv {
+		ts.Advisor = h.advisorStatus(id, adv)
+	}
 	for _, x := range all {
+		if x.Kind == store.KindAdvisor && hasAdv && x.ID == adv.Session {
+			// Shown with the team, never counted as a teammate at work.
+			ms := MemberState{Session: x, Live: ts.Advisor.Status, Usage: h.db.GetUsage(x.ID), Machine: device(x)}
+			if meta, err := h.m.Session(x.ID); err == nil {
+				ms.Offline = meta.Offline
+			}
+			ts.Members = append(ts.Members, ms)
+			continue
+		}
 		if x.Kind != store.KindAgent {
 			continue
 		}

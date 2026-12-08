@@ -34,7 +34,36 @@ const (
 	KindSummary NodeKind = "summary" // a folded tree
 	KindStrip   NodeKind = "strip"   // a folded region
 	KindWf      NodeKind = "wf"      // a workflow with no run now
+	// KindAdvisor is a team's advisor: beside its lead, at the lead's
+	// level, joined by a quiet "advise" edge; never one of the workers.
+	KindAdvisor NodeKind = "advisor"
 )
+
+// IsAdvisor says whether an agent is a team's advisor (it reads and
+// advises; it takes no tasks and counts as no worker).
+func IsAdvisor(a *client.Agent) bool { return a != nil && a.Role == client.RoleAdvisor }
+
+// working leaves a team's advisor out of a list of its agents (for the
+// status, the attention rank and the counts): the list itself when only
+// advisors are in it.
+func working(list []*client.Agent) []*client.Agent {
+	n := 0
+	for _, a := range list {
+		if !IsAdvisor(a) {
+			n++
+		}
+	}
+	if n == len(list) || n == 0 {
+		return list
+	}
+	out := make([]*client.Agent, 0, n)
+	for _, a := range list {
+		if !IsAdvisor(a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
 
 // GroupBy names what makes the regions.
 type GroupBy string
@@ -187,7 +216,7 @@ type Input struct {
 // Size of each kind of card.
 var Size = map[NodeKind][2]float32{
 	KindLead: {272, 104}, KindWorker: {248, 104}, KindSub: {176, 56}, KindChip: {136, 28},
-	KindSummary: {280, 104}, KindStrip: {420, 48}, KindWf: {240, 72},
+	KindSummary: {280, 104}, KindStrip: {420, 48}, KindWf: {240, 72}, KindAdvisor: {272, 104},
 }
 
 type gaps struct{ main, cross, sub, tree, region float32 }
@@ -270,6 +299,7 @@ func keyedAgent(a *client.Agent, approvals map[string]int) keyed {
 }
 
 func keyedGroup(key, title string, list []*client.Agent, approvals map[string]int) keyed {
+	list = working(list)
 	r, recent, cost, created := 9, int64(0), 0.0, int64(math.MaxInt64)
 	done := true
 	for _, a := range list {
@@ -448,6 +478,7 @@ type block struct {
 
 // statusOf: idle and queued share a rank; a group reads queued only when one is.
 func statusOf(list []*client.Agent, approvals map[string]int) string {
+	list = working(list)
 	r := 5
 	for _, a := range list {
 		r = min(r, Rank(a, approvals))
@@ -717,6 +748,10 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 	}
 
 	regionOf := func(a *client.Agent) string {
+		// An advisor stays beside its lead, in the lead's region.
+		if IsAdvisor(a) && a.ParentID != "" && byAgent[a.ParentID] != nil && !IsAdvisor(byAgent[a.ParentID]) {
+			a = byAgent[a.ParentID]
+		}
 		switch inp.GroupBy {
 		case ByDevice:
 			if a.Device != "" {
@@ -1082,6 +1117,18 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		list = kept
 	}
 
+	// The team's advisor is no part of the tree: it goes beside the lead
+	// (below it left to right, to its right top down), after the tree is
+	// laid out. Without its lead here, it is a card of its own.
+	var advisors []*client.Agent
+	if w := working(list); len(w) < len(list) {
+		for _, a := range list {
+			if IsAdvisor(a) {
+				advisors = append(advisors, a)
+			}
+		}
+		list = w
+	}
 	inGroup := map[string]bool{}
 	for _, a := range list {
 		inGroup[a.ID] = true
@@ -1096,6 +1143,10 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 				break
 			}
 		}
+	}
+	if lead == "" {
+		list = append(list, advisors...)
+		advisors = nil
 	}
 	parentOf := func(a *client.Agent) string {
 		if a.ParentID != "" && inGroup[a.ParentID] && a.ParentID != a.ID {
@@ -1135,6 +1186,8 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		switch {
 		case a.Role == client.RoleSubagent:
 			return KindSub
+		case IsAdvisor(a):
+			return KindAdvisor
 		case root && (a.Role == client.RoleLead || a.ID == lead):
 			return KindLead
 		}
@@ -1278,6 +1331,14 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 	for _, t := range trees {
 		walk(t)
 	}
+	if len(advisors) > 0 && len(depthSize) > 0 {
+		s := Size[KindAdvisor]
+		if lr {
+			depthSize[0] = max(depthSize[0], s[0])
+		} else {
+			depthSize[0] = max(depthSize[0], s[1])
+		}
+	}
 	depthPos := make([]float32, max(1, len(depthSize)))
 	for d := 1; d < len(depthSize); d++ {
 		depthPos[d] = depthPos[d-1] + depthSize[d-1] + sp.main
@@ -1356,11 +1417,59 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 			}
 		}
 	}
+	// The advisor beside its lead: at the lead's level, after it along the
+	// other axis (the lead's level holds only the lead, so the room is
+	// free within its tree; past it, the next tree moves on).
+	beside := func(ld *Node, leadCross float32, a *client.Agent) float32 {
+		s := Size[KindAdvisor]
+		_, pinned := inp.Offsets[a.ID]
+		n := &Node{ID: a.ID, Kind: KindAdvisor, W: s[0], H: s[1], Group: rk, Agent: a, Parent: ld.ID, Ghost: show[a.ID], Pinned: pinned}
+		off := inp.Offsets[a.ID]
+		var cross float32
+		if lr {
+			cross = leadCross + ld.H + sp.cross
+			n.X, n.Y = ld.X+(ld.W-n.W)/2+off.X, ld.Y+ld.H+sp.cross+off.Y
+		} else {
+			cross = leadCross + ld.W + sp.cross
+			n.X, n.Y = ld.X+ld.W+sp.cross+off.X, ld.Y+(ld.H-n.H)/2+off.Y
+		}
+		B.nodes = append(B.nodes, n)
+		e := &Edge{ID: "e:" + a.ID, Kind: "advise", From: ld.ID, To: a.ID, Net: devOf(ld.Agent) != devOf(a)}
+		if lr {
+			e.X1, e.Y1, e.X2, e.Y2 = ld.X+ld.W/2, ld.Y+ld.H, n.X+n.W/2, n.Y
+		} else {
+			e.H, e.X1, e.Y1, e.X2, e.Y2 = true, ld.X+ld.W, ld.Y+ld.H/2, n.X, n.Y+n.H/2
+		}
+		B.edges = append(B.edges, e)
+		return cross + crossOf(n)
+	}
 	var at float32
 	for _, x := range trees {
 		measure(x)
+		start := at
 		place(x, at, 0, 0)
 		at += x.ext + sp.tree
+		if x.n.ID == lead && len(advisors) > 0 {
+			ld, cross := x.n, start+(x.ext-crossOf(x.n))/2
+			for _, a := range advisors {
+				end := beside(ld, cross, a)
+				ld, cross = B.nodes[len(B.nodes)-1], end-crossOf(B.nodes[len(B.nodes)-1])
+				at = max(at, end+sp.tree)
+			}
+			advisors = nil
+		}
+	}
+	// A lead folded into a loop's chip: its advisor is a card of its own.
+	for _, a := range advisors {
+		s := Size[KindAdvisor]
+		n := &Node{ID: a.ID, Kind: KindAdvisor, W: s[0], H: s[1], Group: rk, Agent: a, Ghost: show[a.ID]}
+		if lr {
+			n.X, n.Y = 0, at+treeHead
+		} else {
+			n.X, n.Y = at, treeHead
+		}
+		B.nodes = append(B.nodes, n)
+		at += crossOf(n) + sp.tree
 	}
 
 	// The latest team message between two agents both on the graph: along

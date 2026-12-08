@@ -346,7 +346,7 @@ func (s *Session) start(resume bool) {
 		Handler:  s,
 		Stderr:   logf,
 		Log:      s.m.log,
-		ReadOnly: meta.SideOf != "", // a side thread writes nothing, asked or not
+		ReadOnly: meta.SideOf != "" || meta.Role == RoleAdvisor, // a side thread or an advisor writes nothing, asked or not
 	})
 	if err != nil {
 		logf.Close()
@@ -783,8 +783,9 @@ func (s *Session) turn(p PromptRecord) {
 		s.meta.Title = PromptTitle(p.Text)
 	}
 	s.mu.Unlock()
-	// A side thread only reads: its turns change nothing to go back to.
-	if meta.SideOf == "" && worktree.IsRepo(meta.Dir) {
+	// A side thread or an advisor only reads: its turns change nothing to
+	// go back to (an advisor works in its lead's folder: those are the lead's).
+	if meta.SideOf == "" && meta.Role != RoleAdvisor && worktree.IsRepo(meta.Dir) {
 		cp, created, err := worktree.Snapshot(meta.Dir, meta.ID, fmt.Sprintf("before turn %d: %s", n, firstLine(p.Text, 60)))
 		if err != nil {
 			s.publish(EventNotice, map[string]string{"message": "checkpoint failed: " + err.Error()})
@@ -1093,10 +1094,13 @@ func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissi
 	} else {
 		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
 	}
-	if meta.SideOf != "" || meta.Role == RoleSecretary {
+	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
 		v := decideSide(a)
-		if meta.Role == RoleSecretary {
+		switch meta.Role {
+		case RoleSecretary:
 			v = decideSecretary(meta, a)
+		case RoleAdvisor:
+			v = decideAdvisor(meta, a)
 		}
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, v.res)
@@ -1198,12 +1202,16 @@ func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.E
 	}
 	a := s.newApproval(meta, ApprovalQuestion, tc, nil)
 	a.Question = questionFromElicitation(req)
-	if meta.SideOf != "" || meta.Role == RoleSecretary {
+	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
 		// A side thread asks no one (decideSide), nor does the secretary:
-		// it asks the person in its own reply.
+		// it asks the person in its own reply; nor does an advisor, which
+		// answers with what it can read.
 		res := Resolution{ID: a.ID, Type: a.Type, Outcome: "decline", Auto: true, By: "side", Reason: "a side question asks no one; answer with what you can read"}
-		if meta.Role == RoleSecretary {
+		switch meta.Role {
+		case RoleSecretary:
 			res.By, res.Reason = RoleSecretary, "the secretary asks the person in its own reply, not with a question card"
+		case RoleAdvisor:
+			res.By, res.Reason = RoleAdvisor, "the advisor asks no one: it answers with what it can read"
 		}
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, res)

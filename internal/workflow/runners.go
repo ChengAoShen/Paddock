@@ -84,7 +84,7 @@ func (x *job) gate(ctx context.Context) error {
 		return &LimitError{Limit: "cost", Used: cost, Max: l.MaxCost}
 	}
 	if l.MaxDuration > 0 && r.Elapsed.D() >= l.MaxDuration.D() {
-		return &LimitError{Limit: "duration", Used: r.Elapsed.D().Minutes(), Max: l.MaxDuration.D().Minutes()}
+		return &LimitError{Limit: "duration", Used: r.Elapsed.D().Seconds(), Max: l.MaxDuration.D().Seconds()}
 	}
 	return nil
 }
@@ -184,13 +184,18 @@ func (x *job) await(ctx context.Context, i int) (Turn, error) {
 
 func (x *job) node(m Member, name, role, prompt, title string) NodeSpec {
 	d := x.def()
-	m.Name, m.Role = firstNonEmpty(name, m.Name), firstNonEmpty(role, m.Role)
+	m = d.member(m)
+	m.Name, m.Role =firstNonEmpty(name, m.Name), firstNonEmpty(role, m.Role)
 	return NodeSpec{Member: m, Prompt: prompt, Title: title, Direct: d.Direct, AutoApprove: d.AutoApprove}
 }
 
 func (x *job) treeSpec(template string, lead Member, workers []Member, goal string) TreeSpec {
 	d := x.def()
-	return TreeSpec{Template: template, Title: x.run().Name, Goal: goal, Dir: d.Dir, Lead: lead, Workers: workers,
+	ws := make([]Member, len(workers))
+	for i, w := range workers {
+		ws[i] = d.member(w)
+	}
+	return TreeSpec{Template: template, Title: x.run().Name, Goal: goal, Dir: d.Dir, Lead: d.member(lead), Workers: ws,
 		Worktree: d.Worktree, Direct: d.Direct, AutoApprove: d.AutoApprove}
 }
 
@@ -212,14 +217,14 @@ func runTeam(ctx context.Context, x *job) error {
 		x.addStep(Step{N: 1, Kind: "lead", Name: "lead", Session: n.Session, Agent: r.Def.Lead.Agent, Model: r.Def.Lead.Model, Marker: m, Prompt: goal})
 		x.bump()
 	} else if i, s := x.last("lead"); i >= 0 && r.Interrupted {
-		// Its turn was cancelled (a limit, or paused now): tell the lead
-		// to carry on.
+		// Its turn was cancelled (a limit, paused now, Paddock stopped):
+		// tell the lead to carry on.
 		if s.Status == StepRunning {
 			x.finishStep(i, StepDone, "interrupted", "")
 		}
 		x.e.update(x.c, func(r *Run) { r.Interrupted = false })
 		m := x.marker(r.Iteration+1, "continue")
-		p := m + "\nYou were paused (" + firstNonEmpty(r.Reason, "limit") + ") and may continue now. Carry on with the task and report when done."
+		p := m + "\nYour work was interrupted (" + firstNonEmpty(r.Reason, "a pause, a limit or a restart of Paddock") + ") and may continue now. Carry on with the task and report when done."
 		if err := x.e.rt.Prompt(ctx, s.Session, p); err != nil {
 			return err
 		}
@@ -227,6 +232,24 @@ func runTeam(ctx context.Context, x *job) error {
 		x.bump()
 	}
 	i, _ := x.last("lead")
+	if r.Kind == KindSingle {
+		// A single agent gets the goal as it is, with no brief asking it
+		// to report: its turn ending is the end of the work (as a loop
+		// iteration's or a pipeline stage's), its report, if it made one,
+		// what it says.
+		t, err := x.await(ctx, i)
+		if err != nil {
+			return err
+		}
+		status, sum := x.e.rt.Report(x.step(i).Session)
+		sum = firstNonEmpty(sum, t.Text)
+		if status == "failed" || t.Error != "" || t.StopReason == "refusal" {
+			x.finishStep(i, StepFailed, "failed", sum)
+			return fmt.Errorf("the agent did not finish: %s", truncate(firstNonEmpty(sum, t.Error, t.StopReason), 300))
+		}
+		x.finishStep(i, StepDone, firstNonEmpty(status, "done"), sum)
+		return nil
+	}
 	status, err := x.e.rt.WaitTeam(ctx, x.run().Team)
 	if err != nil {
 		return err
@@ -498,6 +521,19 @@ func runPipeline(ctx context.Context, x *job) error {
 		header := fmt.Sprintf("%s\nPipeline stage %d of %d: %s.", m, next+1, len(stages), st.Name)
 		if next > 0 {
 			header += fmt.Sprintf(" The previous stage (%s, %s) handed over to you: its files are in your working directory and its conversation is above.", last.Name, last.Agent)
+		}
+		if len(stages) > 1 {
+			// Each stage sees the whole goal: say which part is its own,
+			// or the first stage does everything.
+			names := make([]string, len(stages))
+			for i, s := range stages {
+				names[i] = s.Name
+			}
+			header += fmt.Sprintf("\nThe stages, in order: %s. Do only the %s stage's part of the goal", strings.Join(names, " → "), st.Name)
+			if next+1 < len(stages) {
+				header += "; leave the later stages' parts to them"
+			}
+			header += "."
 		}
 		prompt = header + "\n\n" + prompt
 		r := x.run()
