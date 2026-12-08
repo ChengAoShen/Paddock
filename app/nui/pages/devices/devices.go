@@ -339,14 +339,16 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			nui.Status(c, s, label)
 		})
 		if d.Online {
-			ui.Grid(c).ColumnTracks(ui.Fixed(54), ui.Fr(1), ui.Fixed(74)).GapX(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, nui.T("Load")).FontSize(nui.FSSm).TextColor(k.Text2)
-				nui.LoadBar(c, float32(min(100, d.Load*100)))
+			// The count takes the room its words need (a fixed column
+			// clipped "0 conversati…"); the bar the rest.
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, nui.T("Load")).FontSize(nui.FSSm).TextColor(k.Text2).Width(54).Shrink(0)
+				ui.Box(c).Grow(1).MinWidth(40).Children(func() { nui.LoadBar(c, float32(min(100, d.Load*100))) })
 				n := nui.T("{0} conversations", d.Agents)
 				if d.Agents == 1 {
 					n = nui.T("{0} conversation", d.Agents)
 				}
-				ui.Text(c, n).FontSize(nui.FSXs).TextColor(k.Text2).TextAlign(ui.End).SingleLine()
+				ui.Text(c, n).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(0)
 			})
 		} else {
 			msg := nui.T("Not connected yet")
