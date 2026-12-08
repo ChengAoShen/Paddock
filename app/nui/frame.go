@@ -608,16 +608,20 @@ func (a *App) overlays(c *ui.Context) {
 	c.After(a.toast.until.Sub(now))
 	k := Tok(c)
 	ui.Overlay(c, func() {
-		Glass(c, ui.Row(c).Absolute().Bottom(24).Left(0).Right(0).Margin(0, ui.Auto).MaxWidth(520).Padding(10, 16).Gap(12).Radius(RTile)).
-			Background(k.SheetBG.Alpha(.96)).Children(func() {
-			ui.Text(c, a.toast.msg).TextColor(k.Text)
-			if a.toast.act != nil {
-				if Btn(c, a.toast.label, "", BtnGhost, BtnSm).Clicked() {
-					act := a.toast.act
-					a.toast = toastState{}
-					act()
+		// A row across the window that passes the pointer through, the
+		// toast in its middle at the width of its words.
+		ui.Row(c).Absolute().Bottom(24).Left(16).Right(16).Justify(ui.Center).PassThrough().Children(func() {
+			Glass(c, ui.Row(c).MaxWidth(520).Padding(10, 16).Gap(12).Radius(RTile).AlignItems(ui.Center)).
+				Background(k.SheetBG.Alpha(.96)).Children(func() {
+				ui.Text(c, a.toast.msg).TextColor(k.Text).Shrink(1).MinWidth(0)
+				if a.toast.act != nil {
+					if Btn(c, a.toast.label, "", BtnGhost, BtnSm).Clicked() {
+						act := a.toast.act
+						a.toast = toastState{}
+						act()
+					}
 				}
-			}
+			})
 		})
 	})
 }
