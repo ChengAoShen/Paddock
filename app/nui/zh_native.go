@@ -26,6 +26,11 @@ var zhNative = map[string]string{
 	"Password (only without an SSH key)":   "密码（没有 SSH 密钥时才需要）",
 	"Used once to set up a key; not saved": "只用一次来配好密钥，不会保存",
 	"End-to-end encrypted, nothing leaks.": "端到端加密，无泄漏",
+	// The terminal panel under the page.
+	"New shell":              "新终端",
+	"Open in its own window": "在独立窗口中打开",
+	"Minimize":               "最小化",
+	"Show terminals":         "显示终端",
 	// Devices › Pair a device: another computer.
 	"Another computer: copy the link, then paste it there under Devices › Hubs this device can reach.": "另一台电脑：复制链接，到那台电脑的「设备 › 本设备可连接的 Hub」里粘贴。",
 	"Copy link": "复制链接",

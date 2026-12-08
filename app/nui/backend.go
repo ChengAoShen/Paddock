@@ -1,6 +1,8 @@
 package nui
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 )
 
@@ -116,6 +118,26 @@ type Terminals interface {
 	// OpenMachineShell opens a shell on a machine: this one when node is
 	// "", else one of the Hub's machines by name.
 	OpenMachineShell(node, label string) error
+}
+
+// DockTab is a terminal in the panel docked under the page.
+type DockTab struct {
+	ID, Title string
+	Active    bool
+}
+
+// TerminalDock is the desktop's terminal panel: terminals open as its
+// tabs; one can pop out into a window of its own.
+type TerminalDock interface {
+	DockTabs() []DockTab
+	DockOpen() bool
+	SetDockOpen(open bool)
+	SelectDockTab(id string)
+	// DockView draws tab id's terminal, filling the room it is given.
+	DockView(c *ui.Context, id string)
+	CloseDockTab(id string)
+	PopOutDockTab(id string)
+	NewDockShell()
 }
 
 // AccountAdder signs in to one more account of a subscription ("claude",

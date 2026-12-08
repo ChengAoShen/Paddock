@@ -180,6 +180,9 @@ func (a *App) stage(c *ui.Context, left float32) {
 				})
 			})
 		})
+		if td, ok := a.b.(TerminalDock); ok && !a.platform.Phone {
+			a.terminalDock(c, td)
+		}
 	})
 }
 

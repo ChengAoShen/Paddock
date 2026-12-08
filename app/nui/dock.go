@@ -1,0 +1,97 @@
+package nui
+
+import "github.com/egoist/mygo/ui"
+
+// dockH is the terminal panel's height while the app runs.
+var dockH float32 = 300
+
+// terminalDock is the terminal panel under the page: a strip of tabs over
+// the terminal shown, its top edge dragged to resize. Minimized it is a
+// slim bar that opens it again; with no terminals it is not there.
+func (a *App) terminalDock(c *ui.Context, td TerminalDock) {
+	tabs := td.DockTabs()
+	if len(tabs) == 0 {
+		return
+	}
+	k := Tok(c)
+	open := td.DockOpen()
+	_, winH := c.Size()
+	h := min(max(dockH, 140), winH*0.7)
+	p := Panel(c).Shrink(0).Gap(0)
+	if open {
+		p.Height(h)
+	}
+	p.Children(func() {
+		if open {
+			// The top edge resizes.
+			grip := ui.Box(c).Height(6).Margin(-3, 0, -3, 0).ZIndex(2).Cursor(ui.CursorResizeRow).Label(T("Resize"))
+			if _, dy, ok := grip.Dragged(); ok {
+				dockH = min(max(h-dy, 140), winH*0.7)
+			}
+		}
+		ui.Row(c).Height(34).Padding(0, 6, 0, 10).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+			Icon(c, "terminal", 13).TextColor(k.Text3)
+			ui.Row(c).Gap(2).Grow(1).MinWidth(0).Clip().Children(func() {
+				for _, t := range tabs {
+					t := t
+					on := t.Active && open
+					tab := ui.ButtonBase(c.Key("t:"+t.ID)).Height(26).Padding(0, 4, 0, 10).Gap(4).Radius(RItem).MaxWidth(240).Label(t.Title)
+					if on {
+						tab.Background(k.Well)
+					} else if tab.Hovered() {
+						tab.Background(k.Hover)
+					}
+					tab.Children(func() {
+						col := k.Text2
+						if on {
+							col = k.Text
+						}
+						ui.Text(c, t.Title).FontSize(FSSm).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+						x := ui.ButtonBase(c).Size(18, 18).Radius(4).Center().TextColor(k.Text3).Label(T("Close")).Tooltip(T("Close"))
+						if x.Hovered() {
+							x.Background(k.Hover)
+						}
+						x.Children(func() { Icon(c, "xmark", 10) })
+						if x.Clicked() {
+							td.CloseDockTab(t.ID)
+						}
+					})
+					if tab.Clicked() {
+						td.SelectDockTab(t.ID)
+					}
+				}
+				nb := ui.ButtonBase(c).Size(24, 24).Radius(RItem).Center().TextColor(k.Text3).Label(T("New shell")).Tooltip(T("New shell"))
+				nb.Children(func() { Icon(c, "plus", 12) })
+				if nb.Clicked() {
+					td.NewDockShell()
+				}
+			})
+			if open {
+				for _, t := range tabs {
+					if t.Active {
+						id := t.ID
+						if IconBtn(c, "open", T("Open in its own window"), 14).Clicked() {
+							td.PopOutDockTab(id)
+						}
+					}
+				}
+			}
+			icon, label := "chevron.down", T("Minimize")
+			if !open {
+				icon, label = "chevron.up", T("Show terminals")
+			}
+			if IconBtn(c, icon, label, 14).Clicked() {
+				td.SetDockOpen(!open)
+			}
+		})
+		if open {
+			ui.Column(c).Grow(1).MinHeight(0).Radius(8).Clip().Margin(0, 6, 6, 6).Background(ui.Hex("#18181b")).Children(func() {
+				for _, t := range tabs {
+					if t.Active {
+						ui.Column(c.Key("v:" + t.ID)).Grow(1).MinHeight(0).Children(func() { td.DockView(c, t.ID) })
+					}
+				}
+			})
+		}
+	})
+}

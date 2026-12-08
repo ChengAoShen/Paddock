@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/internal/claudebridge"
@@ -88,25 +86,13 @@ func (nuiBackend) AddAccount(kind string, done func(msg string)) error {
 	return nil
 }
 
-// openLoginTerminal runs spec in a window of its own; finish runs once
-// when the window closes (the program exiting cleanly closes it).
+// openLoginTerminal runs spec in a tab of the terminal panel; finish
+// runs once when the tab (or the window it popped out to) closes; the
+// program exiting cleanly closes it.
 func (d *desktopShell) openLoginTerminal(title string, spec termSpec, finish func()) {
-	tw := &termWindow{status: tr("Starting…", "正在启动…")}
-	var once sync.Once
-	tw.win = mygo.NewWindow(mygo.WindowOptions{
-		Title: title, Width: 900, Height: 560, MinWidth: 480, MinHeight: 300,
-		BackgroundColor: "#18181b",
-		Content:         ui.View(tw.view),
-	})
-	tw.win.OnClose(func(*mygo.CloseEvent) {
-		tw.mu.Lock()
-		tw.closed = true
-		term := tw.term
-		tw.mu.Unlock()
-		if term != nil {
-			term.Close()
-		}
-		once.Do(func() { go finish() })
-	})
-	go tw.run(spec, nil)
+	d.mu.Lock()
+	d.shells++
+	key := fmt.Sprintf("login/%d", d.shells)
+	d.mu.Unlock()
+	d.present(key, title, &termWindow{onClose: finish}, spec, nil)
 }

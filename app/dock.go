@@ -1,0 +1,206 @@
+package main
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/nui"
+)
+
+// Terminals open as tabs of a panel docked at the bottom of the main
+// window (nui.TerminalDock); a tab can pop out into a window of its own.
+
+// present docks tw as key's tab, shows it and starts its terminal.
+func (d *desktopShell) present(key, title string, tw *termWindow, spec termSpec, local []string) {
+	tw.key, tw.title = key, title
+	if tw.status == "" {
+		tw.status = tr("Connecting…", "正在连接…")
+	}
+	d.mu.Lock()
+	d.terms[key] = tw
+	d.dock = append(d.dock, key)
+	d.dockActive, d.dockOpen = key, true
+	d.mu.Unlock()
+	d.redraw()
+	go tw.run(spec, local)
+}
+
+// show brings tw forward: its window, or its tab of the panel.
+func (d *desktopShell) show(tw *termWindow) {
+	if tw.win != nil {
+		tw.win.Show()
+		tw.win.Focus()
+		return
+	}
+	d.mu.Lock()
+	d.dockActive, d.dockOpen = tw.key, true
+	d.mu.Unlock()
+	d.redraw()
+}
+
+// closeTerm closes tw for good: its terminal (one of the Hub's keeps
+// running), its tab or window.
+func (d *desktopShell) closeTerm(tw *termWindow) {
+	tw.mu.Lock()
+	tw.closed = true
+	term := tw.term
+	tw.mu.Unlock()
+	if term != nil {
+		term.Close()
+	}
+	d.mu.Lock()
+	if d.terms[tw.key] == tw {
+		delete(d.terms, tw.key)
+	}
+	if i := slices.Index(d.dock, tw.key); i >= 0 {
+		d.dock = slices.Delete(d.dock, i, i+1)
+		if d.dockActive == tw.key {
+			d.dockActive = ""
+			if len(d.dock) > 0 {
+				d.dockActive = d.dock[min(i, len(d.dock)-1)]
+			}
+		}
+	}
+	win := tw.win
+	d.mu.Unlock()
+	if win != nil {
+		tw.win = nil
+		win.Close()
+	}
+	tw.closeOnce.Do(func() {
+		if tw.onClose != nil {
+			go tw.onClose()
+		}
+	})
+	d.redraw()
+}
+
+// popOut moves a tab into a window of its own.
+func (d *desktopShell) popOut(tw *termWindow) {
+	d.mu.Lock()
+	if i := slices.Index(d.dock, tw.key); i >= 0 {
+		d.dock = slices.Delete(d.dock, i, i+1)
+		if d.dockActive == tw.key {
+			d.dockActive = ""
+			if len(d.dock) > 0 {
+				d.dockActive = d.dock[min(i, len(d.dock)-1)]
+			}
+		}
+	}
+	d.mu.Unlock()
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title: tw.title, Width: 960, Height: 600, MinWidth: 480, MinHeight: 300,
+		BackgroundColor: "#18181b",
+		Content:         ui.View(tw.view),
+	})
+	tw.win = win
+	win.OnClose(func(*mygo.CloseEvent) {
+		if tw.win == win {
+			tw.win = nil
+			d.closeTerm(tw)
+		}
+	})
+	d.redraw()
+}
+
+func (d *desktopShell) redraw() {
+	if d.win != nil {
+		d.win.Invalidate()
+	}
+}
+
+// invalidate redraws where tw shows.
+func (tw *termWindow) invalidate() {
+	if w := tw.win; w != nil {
+		w.Invalidate()
+	} else if desktop != nil {
+		desktop.redraw()
+	}
+}
+
+// ── nui.TerminalDock ───────────────────────────────────────
+
+func (nuiBackend) DockTabs() []nui.DockTab {
+	d := desktop
+	if d == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]nui.DockTab, 0, len(d.dock))
+	for _, k := range d.dock {
+		if tw := d.terms[k]; tw != nil {
+			out = append(out, nui.DockTab{ID: k, Title: tw.title, Active: k == d.dockActive})
+		}
+	}
+	return out
+}
+
+func (nuiBackend) DockOpen() bool {
+	if desktop == nil {
+		return false
+	}
+	desktop.mu.Lock()
+	defer desktop.mu.Unlock()
+	return desktop.dockOpen && len(desktop.dock) > 0
+}
+
+func (nuiBackend) SetDockOpen(open bool) {
+	if d := desktop; d != nil {
+		d.mu.Lock()
+		d.dockOpen = open
+		d.mu.Unlock()
+		d.redraw()
+	}
+}
+
+func (nuiBackend) SelectDockTab(id string) {
+	if d := desktop; d != nil {
+		d.mu.Lock()
+		d.dockActive, d.dockOpen = id, true
+		d.mu.Unlock()
+		d.redraw()
+	}
+}
+
+func (nuiBackend) DockView(c *ui.Context, id string) {
+	d := desktop
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	tw := d.terms[id]
+	d.mu.Unlock()
+	if tw != nil && tw.win == nil {
+		tw.view(c)
+	}
+}
+
+func (nuiBackend) CloseDockTab(id string) { dockDo(id, func(d *desktopShell, tw *termWindow) { d.closeTerm(tw) }) }
+func (nuiBackend) PopOutDockTab(id string) {
+	dockDo(id, func(d *desktopShell, tw *termWindow) { d.popOut(tw) })
+}
+
+// NewDockShell opens one more plain shell in the panel.
+func (nuiBackend) NewDockShell() {
+	if desktop != nil {
+		mygo.RunOnMain(func() { desktop.openSessionTerminal("", "") })
+	}
+}
+
+func dockDo(id string, fn func(*desktopShell, *termWindow)) {
+	d := desktop
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	tw := d.terms[id]
+	d.mu.Unlock()
+	if tw != nil {
+		mygo.RunOnMain(func() { fn(d, tw) })
+	}
+}
+
+var _ nui.TerminalDock = nuiBackend{}

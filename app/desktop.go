@@ -28,7 +28,13 @@ type desktopShell struct {
 	win *mygo.Window
 
 	mu    sync.Mutex
-	terms map[string]*termWindow // by session/name ("/" = a plain shell)
+	terms map[string]*termWindow // by session/name ("/<n>" = a plain shell)
+	// The terminal panel docked at the bottom of the main window: its
+	// tabs (keys of terms, in order), the one shown, whether it is open.
+	dock       []string
+	dockActive string
+	dockOpen   bool
+	shells     int
 }
 
 var desktop *desktopShell
@@ -82,7 +88,11 @@ func (d *desktopShell) openPalette() {
 // termWindow is a native window around a terminal: an agent's own TUI,
 // or a shell in its worktree.
 type termWindow struct {
-	win *mygo.Window
+	win *mygo.Window // nil while docked in the main window's terminal panel
+
+	key, title string
+	onClose    func() // once, when it closes for good
+	closeOnce  sync.Once
 
 	mu     sync.Mutex
 	term   termSession
@@ -108,8 +118,7 @@ func (d *desktopShell) openMachineShell(node, label string) {
 	d.mu.Lock()
 	if tw := d.terms[key]; tw != nil {
 		d.mu.Unlock()
-		tw.win.Show()
-		tw.win.Focus()
+		d.show(tw)
 		return
 	}
 	d.mu.Unlock()
@@ -119,30 +128,7 @@ func (d *desktopShell) openMachineShell(node, label string) {
 	} else if node != "" {
 		return // another machine's shell needs the Hub's terminals
 	}
-	tw := &termWindow{status: tr("Connecting…", "正在连接…")}
-	tw.win = mygo.NewWindow(mygo.WindowOptions{
-		Title: tr("Shell", "终端") + " · " + label, Width: 960, Height: 600, MinWidth: 480, MinHeight: 300,
-		BackgroundColor: "#18181b",
-		Content:         ui.View(tw.view),
-	})
-	tw.win.OnClose(func(*mygo.CloseEvent) {
-		tw.mu.Lock()
-		tw.closed = true
-		term := tw.term
-		tw.mu.Unlock()
-		if term != nil {
-			term.Close()
-		}
-		d.mu.Lock()
-		if d.terms[key] == tw {
-			delete(d.terms, key)
-		}
-		d.mu.Unlock()
-	})
-	d.mu.Lock()
-	d.terms[key] = tw
-	d.mu.Unlock()
-	go tw.run(spec, nil)
+	d.present(key, tr("Shell", "终端")+" · "+label, &termWindow{}, spec, nil)
 }
 
 // openSessionTerminal shows a session's terminal name ("agent" or
@@ -158,8 +144,7 @@ func (d *desktopShell) openSessionTerminal(sessionID, name string) {
 	d.mu.Lock()
 	if tw := d.terms[key]; tw != nil && sessionID != "" {
 		d.mu.Unlock()
-		tw.win.Show()
-		tw.win.Focus()
+		d.show(tw)
 		return
 	}
 	d.mu.Unlock()
@@ -191,30 +176,14 @@ func (d *desktopShell) openSessionTerminal(sessionID, name string) {
 			spec.Command = local
 		}
 	}
-	tw := &termWindow{status: tr("Connecting…", "正在连接…")}
-	tw.win = mygo.NewWindow(mygo.WindowOptions{
-		Title: title, Width: 960, Height: 600, MinWidth: 480, MinHeight: 300,
-		BackgroundColor: "#18181b",
-		Content:         ui.View(tw.view),
-	})
-	tw.win.OnClose(func(*mygo.CloseEvent) {
-		tw.mu.Lock()
-		tw.closed = true
-		term := tw.term
-		tw.mu.Unlock()
-		if term != nil {
-			term.Close() // agentd's terminal keeps running
-		}
+	if sessionID == "" {
+		// Plain shells: as many as asked for, each a tab of its own.
 		d.mu.Lock()
-		if d.terms[key] == tw {
-			delete(d.terms, key)
-		}
+		d.shells++
+		key = fmt.Sprintf("/%d", d.shells)
 		d.mu.Unlock()
-	})
-	d.mu.Lock()
-	d.terms[key] = tw
-	d.mu.Unlock()
-	go tw.run(spec, local)
+	}
+	d.present(key, title, &termWindow{}, spec, local)
 }
 
 // run attaches or starts the terminal (off the main thread: reaching a
@@ -246,7 +215,7 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 		}
 	}
 	tw.mu.Unlock()
-	tw.win.Invalidate()
+	tw.invalidate()
 	if term == nil {
 		return
 	}
@@ -267,10 +236,10 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 	// The agent's TUI ended (the session is back in conversation mode),
 	// or a shell exited cleanly: nothing more to see.
 	if ok && (spec.Agentd == "agent" || code == 0) {
-		tw.win.Close()
+		mygo.RunOnMain(func() { desktop.closeTerm(tw) })
 		return
 	}
-	tw.win.Invalidate()
+	tw.invalidate()
 }
 
 func (tw *termWindow) view(c *ui.Context) {
