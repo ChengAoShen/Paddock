@@ -36,8 +36,9 @@ type LocalOptions struct {
 	// Agentd changes the agentd options (tests).
 	Agentd func(*agentd.Options)
 	Log    *slog.Logger
-	// SignIns: see NodeOptions.
+	// SignIns and Release: see NodeOptions.
 	SignIns func() []poolshare.Found
+	Release string
 }
 
 // Local is a node running in this process.
@@ -87,7 +88,7 @@ func StartLocal(ctx context.Context, o LocalOptions) (*Local, error) {
 		api.Close()
 		return nil, err
 	}
-	n := NewNode(m, gw, NodeOptions{Home: o.Home, API: api.Addr().String(), Dial: o.Dial, Log: o.Log, SignIns: o.SignIns})
+	n := NewNode(m, gw, NodeOptions{Home: o.Home, API: api.Addr().String(), Dial: o.Dial, Log: o.Log, SignIns: o.SignIns, Release: o.Release})
 	srv := &http.Server{Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(api) }()
 	rctx, stop := context.WithCancel(context.Background())

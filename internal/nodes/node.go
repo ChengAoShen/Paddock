@@ -42,6 +42,9 @@ type NodeOptions struct {
 	// SignIns finds the machine's agent sign-ins for its Info
 	// (poolshare.Recent); nil reports none.
 	SignIns func() []poolshare.Found
+	// Release is this Paddock's release version, for its Info ("" or
+	// "dev": a build from source).
+	Release string
 }
 
 // Node is the node side: an agentd.Extension adding /v1/node/* to the
@@ -174,7 +177,7 @@ func (n *Node) Info() Info {
 	up := n.sconn != nil || n.uplink != ""
 	n.mu.Unlock()
 	mem, memTotal := memory()
-	info := Info{Hostname: host, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: SelfVersion(), PID: os.Getpid(),
+	info := Info{Hostname: host, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: SelfVersion(), Release: ReleaseName(n.opts.Release), PID: os.Getpid(),
 		CPUs: runtime.NumCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: n.gateway, Agents: agents, Uplink: up}
 	if n.opts.SignIns != nil {
 		info.SignIns = n.opts.SignIns()

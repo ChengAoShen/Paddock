@@ -322,7 +322,7 @@ func (h *Hub) localInfo() Info {
 	h.mu.Lock()
 	detected := h.agents
 	h.mu.Unlock()
-	return Info{Hostname: host, OS: runtimeGOOS, Arch: runtimeGOARCH, Version: SelfVersion(), PID: os.Getpid(),
+	return Info{Hostname: host, OS: runtimeGOOS, Arch: runtimeGOARCH, Version: SelfVersion(), Release: ReleaseName(h.opts.Version), PID: os.Getpid(),
 		CPUs: numCPU(), Load: loadAvg(), MemUsed: mem, MemTotal: memTotal, Sessions: live, Gateway: h.opts.Gateway, Agents: mergeAgents(h.m.Agents(), detected), Uplink: true}
 }
 

@@ -63,13 +63,16 @@ type Record struct {
 
 // Info is what a node reports about itself (GET /v1/node/info).
 type Info struct {
-	Hostname string  `json:"hostname,omitempty"`
-	OS       string  `json:"os"`
-	Arch     string  `json:"arch"`
-	Version  string  `json:"version"` // agentd build: first 12 hex of its binary's SHA-256
-	PID      int     `json:"pid,omitempty"`
-	CPUs     int     `json:"cpus"`
-	Load     float64 `json:"load"` // 1-minute load average (0 where unknown)
+	Hostname string `json:"hostname,omitempty"`
+	OS       string `json:"os"`
+	Arch     string `json:"arch"`
+	Version  string `json:"version"` // agentd build: first 12 hex of its binary's SHA-256
+	// Release is the Paddock release it runs (0.0.6), "dev" for a build
+	// from source; empty from a machine older than 0.0.6.
+	Release string  `json:"release,omitempty"`
+	PID     int     `json:"pid,omitempty"`
+	CPUs    int     `json:"cpus"`
+	Load    float64 `json:"load"` // 1-minute load average (0 where unknown)
 	// MemUsed is the fraction of physical memory in use, MemTotal its
 	// size in bytes (0 where unknown).
 	MemUsed  float64 `json:"mem_used,omitempty"`

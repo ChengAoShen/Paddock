@@ -89,7 +89,7 @@ func runNodeAgentd(log *slog.Logger, listen, gwListen string) {
 	if err != nil {
 		fatal("agentd: %v", err)
 	}
-	n := nodes.NewNode(m, gw, nodes.NodeOptions{Home: home, API: listen, Log: log, SignIns: poolshare.Recent})
+	n := nodes.NewNode(m, gw, nodes.NodeOptions{Home: home, API: listen, Log: log, SignIns: poolshare.Recent, Release: version})
 	srv := &http.Server{Addr: listen, Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
