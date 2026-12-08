@@ -166,14 +166,14 @@ func TestMakeThisTheHubFails(t *testing.T) {
 func TestThisComputerRow(t *testing.T) {
 	src := &hubSample{Mock: client.NewMock(false)}
 	_, b, tt := netApp(t, src, true)
-	if !tt.HasText("This machine · connected only") || tt.HasText("Make this the Hub…") {
+	if !tt.HasText("my-desk") || !tt.HasText("Connected only") || tt.HasText("Make this the Hub…") {
 		t.Fatalf("row: %q", tt.Texts())
 	}
 	if err := tt.Click("Run agents here"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt)
-	if !tt.HasText("This machine · runs agents for Studio Mac") {
+	if !tt.HasText("Runs agents for Studio Mac") {
 		t.Fatalf("row when on: %q", tt.Texts())
 	}
 	if err := tt.Click("Make this machine the Hub again"); err != nil {

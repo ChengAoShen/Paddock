@@ -22,6 +22,7 @@ func seed(now time.Time) *mockState {
 	w := &s.ws
 	w.Source = "mock"
 	w.Hub = HubInfo{Name: "Studio Mac", Address: "studio.local", Link: "local", Online: true, Gateway: true, Agentd: true, Encrypted: true, Perm: "full"}
+	w.Here = "Studio Mac"
 
 	w.Projects = []Project{
 		{ID: "web", Name: "Paddock", Path: "~/Projects/Paddock", Branch: "main"},

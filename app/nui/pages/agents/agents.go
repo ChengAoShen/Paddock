@@ -409,7 +409,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 				opts := []nui.Option{{Value: "", Label: nui.T("The Hub")}}
 				for _, d := range w.Devices {
 					if d.Perm == "" && d.Kind != "phone" {
-						opts = append(opts, nui.Option{Value: d.Name, Label: d.Name})
+						opts = append(opts, nui.MachineOption(w, d.Name))
 					}
 				}
 				v := cur.Device

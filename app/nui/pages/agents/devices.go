@@ -119,7 +119,11 @@ func deviceMatrix(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, ms
 	if p.Phone {
 		for _, d := range ms {
 			ui.Column(c.Key("m:" + d.ID)).Children(func() {
-				nui.GroupHead(c, d.Name+" · "+machineNote(d))
+				head := nui.MachineName(d.Name)
+				if d.This {
+					head += " · " + nui.T("This machine")
+				}
+				nui.GroupHead(c, head+" · "+machineNote(d))
 				nui.CardList(c, func() {
 					if !d.Online {
 						ui.Text(c, nui.T("Offline: what it has installed is unknown.")).FontSize(nui.FSSm).TextColor(k.Text3).Padding(12)
@@ -148,7 +152,12 @@ func deviceMatrix(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, ms
 			nui.SectLabel(c, nui.T("Program"))
 			for _, d := range ms {
 				ui.Column(c.Key(d.ID)).MinWidth(0).Children(func() {
-					ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine()
+					ui.Row(c).Gap(6).MinWidth(0).Children(func() {
+						ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+						if d.This {
+							nui.ThisMachineTag(c)
+						}
+					})
 					nui.Faint(c, machineNote(d)).SingleLine()
 				})
 			}

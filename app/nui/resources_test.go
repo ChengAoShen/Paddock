@@ -585,7 +585,7 @@ func TestAgentsDevicesPhone(t *testing.T) {
 	tt := ui.NewTester(a.PhoneView("/agents?view=devices"), 402, 874)
 	tt.Frame()
 	settle(tt)
-	for _, s := range []string{"Studio Mac · The Hub", "build-server · Ubuntu 26.04", "gpu-workstation · offline", "Offline: what it has installed is unknown.", "0.61.2", "Not installed"} {
+	for _, s := range []string{"Studio Mac · This machine · The Hub", "build-server · Ubuntu 26.04", "gpu-workstation · offline", "Offline: what it has installed is unknown.", "0.61.2", "Not installed"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

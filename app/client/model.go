@@ -38,8 +38,12 @@ const (
 
 // Workspace is everything the board and the resource pages show.
 type Workspace struct {
-	Source    string        `json:"source"` // mock | live | hub
-	Hub       HubInfo       `json:"hub"`
+	Source string  `json:"source"` // mock | live | hub
+	Hub    HubInfo `json:"hub"`
+	// Here is the name of the machine the app runs on, without ".local":
+	// the Hub's own with this machine as the source, another one's when
+	// this machine joined another machine's Hub.
+	Here      string        `json:"here,omitempty"`
 	Projects  []Project     `json:"projects"`
 	Tasks     []Task        `json:"tasks"`
 	Agents    []Agent       `json:"agents"`

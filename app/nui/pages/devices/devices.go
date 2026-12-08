@@ -312,12 +312,14 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				// As high as a chip, so that cards with one or none align.
 				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
-					ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+					ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 					if d.Kind == "hub" {
 						nui.Chip(c, "", nui.T("Hub"))
 					}
-					if d.This && w.Source != "hub" { // another computer's Hub is not this one
-						nui.Chip(c, "", nui.T("This machine"))
+					// The client marks it: the Hub here, or this machine among
+					// another one's nodes; another machine's Hub is not this one.
+					if d.This && (w.Source != "hub" || d.Kind != "hub") {
+						nui.ThisMachineTag(c)
 					}
 					if d.Outdated {
 						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Older than the Hub. Reconnect to update it."))
@@ -504,9 +506,9 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 		nui.Icon(c, icon, 16).TextColor(k.Text2)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(8).Children(func() {
-				ui.Text(c, d.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
+				ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 				if d.This {
-					nui.Chip(c, "", nui.T("This machine"))
+					nui.ThisMachineTag(c)
 				}
 				switch {
 				case d.Revoked:

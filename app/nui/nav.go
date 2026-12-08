@@ -503,7 +503,7 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 		case d.Error != "":
 			dot = k.Red
 		}
-		name := d.Name
+		name := MachineName(d.Name)
 		sub := []string{}
 		if d.Kind == "hub" {
 			sub = append(sub, strings.Split(d.OS, "/")[0])
@@ -541,7 +541,11 @@ func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool)
 		}
 		row.Children(func() {
 			Dot(c, dot, 8)
-			ui.Text(c, name).FontWeight(500).SingleLine().Grow(1)
+			ui.Text(c, name).FontWeight(500).SingleLine().Shrink(1).MinWidth(0)
+			if d.This {
+				ThisMachineTag(c)
+			}
+			ui.Spacer(c)
 			if d.Agents > 0 {
 				Count(c, d.Agents)
 			}

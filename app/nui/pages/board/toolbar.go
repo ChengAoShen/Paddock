@@ -46,7 +46,7 @@ func filterDefs(w *client.Workspace) []filterDef {
 	addD := func(d string) {
 		if d != "" && !seenD[d] {
 			seenD[d] = true
-			devices = append(devices, nui.Option{Value: d, Label: d})
+			devices = append(devices, nui.MachineOption(w, d))
 		}
 	}
 	for _, a := range w.Agents {

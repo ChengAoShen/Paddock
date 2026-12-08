@@ -47,7 +47,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 		if d.Kind == "phone" {
 			continue
 		}
-		o := nui.Option{Value: d.Name, Label: d.Name}
+		o := nui.MachineOption(w, d.Name)
 		if !d.Online {
 			o.Hint = nui.T("offline")
 		}
