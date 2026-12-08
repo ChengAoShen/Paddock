@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"paddock/internal/subagent"
 )
 
 // conversation folds a session's agentd events into the items, plan,
@@ -308,6 +310,11 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 		Commands []Command   `json:"availableCommands"`
 		Title    string      `json:"title"`
 		Session  string      `json:"sessionId"`
+		// subagent_update: of the sub-agent a tool call runs.
+		ToolCall string `json:"toolCallId"`
+		Message  string `json:"message"`
+		Thought  string `json:"thought"`
+		Status   string `json:"status"`
 		Meta     struct {
 			Paddock struct {
 				Message string `json:"message"`
@@ -458,7 +465,7 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 	case "tool_call", "tool_call_update":
 		var tc AgentdToolCall
 		_ = json.Unmarshal(raw, &tc)
-		if c.subagentTool(t, tc) {
+		if c.subagentTool(t, tc, attachmentURL) {
 			c.noteFiles(tc)
 			break
 		}
@@ -487,12 +494,17 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 			c.tools[tc.ToolCallID] = len(c.items)
 			c.add(Item{Kind: "tool", Time: t, Tool: tool})
 		}
+		c.delegated(tc.ToolCallID)
 		c.noteFiles(tc)
 	case "plan":
 		c.plan = head.Entries
 	case "available_commands_update":
 		c.commands = head.Commands
 	case "subagent_update":
+		if head.ToolCall != "" {
+			c.subagentNews(t, head.ToolCall, head.Message, head.Thought, head.Status)
+			break
+		}
 		c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{SessionID: head.Session, Name: head.Title, Status: StatusRunning}})
 	}
 }
@@ -805,23 +817,25 @@ func checkpointText(m string) string {
 }
 
 // subagentTool folds the tool calls of a sub-agent that runs inside the
-// session (Claude Code's Task/Agent tool, marked in _meta.claudeCode): the
-// call itself becomes a sub-agent item, and the calls it makes become its
-// steps instead of items of the conversation. It reports whether tc was
-// taken.
-func (c *conversation) subagentTool(t time.Time, tc AgentdToolCall) bool {
+// session: the call itself becomes a sub-agent item, and the calls it makes
+// become its steps instead of items of the conversation. A call is a
+// sub-agent's by the rule the team's tree uses too (internal/subagent:
+// Claude Code's Task and Agent tools, and the spawn tools other agents
+// have); a call is a sub-agent's step when its _meta names the call it
+// belongs to (claudeCode.parentToolUseId, or paddock.parentToolCallId).
+// Paddock's delegate tool starts a session of its own: its call stays a
+// tool row until it tells which, then it becomes a card that opens it. It
+// reports whether tc was taken.
+func (c *conversation) subagentTool(t time.Time, tc AgentdToolCall, attachmentURL func(string) string) bool {
 	cc := tc.Meta.ClaudeCode
 	id := tc.ToolCallID
-	if parent := cc.Parent; parent != "" || c.steps[id] != "" {
-		if parent == "" {
-			parent = c.steps[id]
-		}
+	if parent := firstNonEmpty(cc.Parent, tc.Meta.Paddock.Parent, c.steps[id]); parent != "" {
 		i, ok := c.tools[parent]
 		if !ok || c.items[i].Sub == nil {
-			return parent != "" && c.subs[parent] != (time.Time{}) // its card left the window
+			return c.subs[parent] != (time.Time{}) // its card left the window
 		}
 		sub := c.items[i].Sub
-		step := toolOf(tc)
+		step := c.stepOf(tc, attachmentURL)
 		if c.steps[id] == "" {
 			c.steps[id] = parent
 			sub.Steps = append(sub.Steps, step)
@@ -836,37 +850,95 @@ func (c *conversation) subagentTool(t time.Time, tc AgentdToolCall) bool {
 				}
 			}
 		}
+		if step.Title != "" {
+			sub.Live, sub.LiveKind = step.Title, "tool"
+		}
 		return true
 	}
-	if _, ok := c.subs[id]; !ok && cc.ToolName != "Task" && cc.ToolName != "Agent" {
+	title := tc.Title
+	if i, ok := c.tools[id]; ok && title == "" && c.items[i].Tool != nil {
+		title = c.items[i].Tool.Title // an update leaves it out
+	}
+	call, isSub := subagent.Of(title, tc.RawInput, cc.ToolName)
+	if _, known := c.subs[id]; !known && !isSub {
 		return false
 	}
-	var in struct {
-		Type        string `json:"subagent_type"`
-		Description string `json:"description"`
-		Prompt      string `json:"prompt"`
+	sub := c.subItem(t, id)
+	if sub == nil {
+		return true // its card left the window
 	}
-	_ = json.Unmarshal(tc.RawInput, &in)
+	if sub.SessionID != "" {
+		// A delegate's card: its session has the steps.
+		c.subEnd(t, id, sub, tc)
+		return true
+	}
+	if isSub {
+		if call.Type != "" && !genericSubagent[strings.ToLower(call.Type)] {
+			sub.Name = call.Type
+		}
+		task := call.Description
+		if call.Placeholder {
+			task = ""
+			if tc.Title != "" && tc.Title != "Task" {
+				task = tc.Title
+			}
+		}
+		if task != "" {
+			sub.Task = task
+		}
+	}
+	c.subEnd(t, id, sub, tc)
+	return true
+}
+
+// genericSubagent are types that say nothing: the card is just a sub-agent.
+var genericSubagent = map[string]bool{"subagent": true, "sub-agent": true, "general-purpose": true, "agent": true, "task": true}
+
+// stepOf is a sub-agent's tool call as a step.
+func (c *conversation) stepOf(tc AgentdToolCall, attachmentURL func(string) string) *ToolCall {
+	step := toolOf(tc)
+	for i := range step.Images {
+		if attachmentURL != nil {
+			step.Images[i].URL = attachmentURL(step.Images[i].Hash)
+		}
+	}
+	return step
+}
+
+// subItem is the card of the sub-agent that tool call id runs, made when it
+// has none: a tool row the call began as (before its input said what it
+// is) becomes it. It is nil when the card has left the window.
+func (c *conversation) subItem(t time.Time, id string) *SubAgentRef {
 	i, ok := c.tools[id]
-	if !ok {
-		if _, seen := c.subs[id]; seen {
-			return true // its card left the window
+	if ok {
+		it := &c.items[i]
+		if it.Sub == nil {
+			it.Kind, it.Sub = "subagent", &SubAgentRef{Name: "Sub-agent", Status: StatusRunning}
+			if it.Tool != nil {
+				it.Sub.Task = it.Tool.Title
+				it.Tool = nil
+			}
+			c.subs[id] = it.Time
+			if it.Time.IsZero() {
+				c.subs[id] = t
+			}
 		}
-		c.subs[id] = t
-		c.tools[id] = len(c.items)
-		c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{Name: "Sub-agent", Status: StatusRunning}})
-		i, ok = c.tools[id]
-		if !ok {
-			return true
-		}
+		return it.Sub
 	}
-	sub := c.items[i].Sub
-	if in.Type != "" {
-		sub.Name = in.Type
+	if _, seen := c.subs[id]; seen {
+		return nil
 	}
-	if task := firstNonEmpty(in.Description, tc.Title); task != "" && task != "Task" {
-		sub.Task = task
+	c.subs[id] = t
+	c.tools[id] = len(c.items)
+	c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{Name: "Sub-agent", Status: StatusRunning}})
+	if i, ok = c.tools[id]; !ok {
+		return nil
 	}
+	return c.items[i].Sub
+}
+
+// subEnd takes a sub-agent call's status and result.
+func (c *conversation) subEnd(t time.Time, id string, sub *SubAgentRef, tc AgentdToolCall) {
 	switch tc.Status {
 	case "completed", "failed":
 		sub.Status = StatusDone
@@ -874,11 +946,57 @@ func (c *conversation) subagentTool(t time.Time, tc AgentdToolCall) bool {
 			sub.Status = StatusError
 		}
 		sub.Duration = t.Sub(c.subs[id]).Seconds()
-		if out := toolOf(tc).Output; out != "" {
-			sub.Summary = capRunes(strings.TrimSpace(out), 280)
+		if out := strings.TrimSpace(toolOf(tc).Output); out != "" {
+			sub.Summary = capRunes(out, 280)
+			if sub.SessionID == "" {
+				sub.Final = capText(out)
+			}
 		}
 	}
-	return true
+}
+
+// subagentNews folds a subagent_update of the sub-agent a tool call runs: its
+// latest message or thought, or its status.
+func (c *conversation) subagentNews(t time.Time, id, message, thought, status string) {
+	sub := c.subItem(t, id)
+	if sub == nil {
+		return
+	}
+	if message != "" {
+		sub.Message, sub.Live, sub.LiveKind = capText(message), capRunes(message, 400), "message"
+	}
+	if thought != "" {
+		sub.Live, sub.LiveKind = capRunes(thought, 400), "thought"
+	}
+	switch status {
+	case "completed", "done":
+		sub.Status = StatusDone
+	case "failed", "error", "errored":
+		sub.Status = StatusError
+	case "running", "in_progress":
+		sub.Status = StatusRunning
+	}
+}
+
+// delegated turns the call of Paddock's delegate tool into a card that opens
+// the session it started, once its answer says which.
+func (c *conversation) delegated(id string) {
+	i, ok := c.tools[id]
+	if !ok || c.items[i].Tool == nil || !subagent.Delegate(c.items[i].Tool.Title) {
+		return
+	}
+	it := &c.items[i]
+	session, name := subagent.Delegated(it.Tool.Output)
+	if session == "" {
+		return
+	}
+	var in struct {
+		Task string `json:"task"`
+	}
+	_ = json.Unmarshal([]byte(it.Tool.Input), &in)
+	it.Kind, it.Sub = "subagent", &SubAgentRef{SessionID: session, Name: firstNonEmpty(name, "Sub-agent"), Task: firstLine(in.Task, 200), Status: StatusRunning}
+	it.Tool = nil
+	c.subs[id] = it.Time
 }
 
 // maxSteps is how many steps a sub-agent item keeps.

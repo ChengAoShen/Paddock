@@ -594,6 +594,13 @@ type SubAgentRef struct {
 	// parent's session (Claude Code's Task/Agent tool), which has no
 	// session of its own to open: SessionID is empty then.
 	Steps []*ToolCall `json:"steps,omitempty"`
+	// Message is the sub-agent's latest message, Final its last (a Markdown
+	// text; Summary is its first words). Live is what it did or said last,
+	// of LiveKind tool, message or thought: the card's line while it is closed.
+	Message  string `json:"message,omitempty"`
+	Final    string `json:"final,omitempty"`
+	Live     string `json:"live,omitempty"`
+	LiveKind string `json:"live_kind,omitempty"`
 }
 
 // PlanEntry is an item of the agent's plan.
