@@ -23,12 +23,14 @@ type fakeUpdater struct {
 	release chan struct{} // Update waits for it
 	updates atomic.Int32
 	fail    error
+	by      atomic.Value
 }
 
 func (f *fakeUpdater) Check(ctx context.Context) (UpdateCheck, error) { return f.check, f.err }
 
 func (f *fakeUpdater) Update(ctx context.Context, progress func(UpdateStep)) error {
 	f.updates.Add(1)
+	f.by.Store(UpdateBy(ctx))
 	progress(UpdateStep{Step: StepDownloading, Percent: 40})
 	if f.release != nil {
 		<-f.release
@@ -142,8 +144,8 @@ func TestHubUpdateFull(t *testing.T) {
 	})
 	close(up.release)
 	waitFor(t, func() bool { st, _ := c.HubUpdateStatus(ctx); return st.State == "restarting" })
-	if up.updates.Load() != 1 {
-		t.Fatalf("%d updates", up.updates.Load())
+	if up.updates.Load() != 1 || up.by.Load() != "Test Phone" {
+		t.Fatalf("%d updates, by %v", up.updates.Load(), up.by.Load())
 	}
 	if l := lb.String(); !strings.Contains(l, "hub update requested by a device") || !strings.Contains(l, `name="Test Phone"`) || !strings.Contains(l, dev.ID()) {
 		t.Fatalf("not logged with the device: %s", l)

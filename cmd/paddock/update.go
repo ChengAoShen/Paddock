@@ -118,7 +118,7 @@ func (h hubUpdater) Update(ctx context.Context, progress func(remote.UpdateStep)
 		return err
 	}
 	progress(remote.UpdateStep{Step: remote.StepInstalling})
-	_, err = h.c.Install(ctx, p, staged, "a paired device")
+	_, err = h.c.Install(ctx, p, staged, remote.UpdateBy(ctx))
 	return err
 }
 

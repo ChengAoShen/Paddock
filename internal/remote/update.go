@@ -257,7 +257,8 @@ func (s *Server) updateAPI(m *http.ServeMux, full func(http.HandlerFunc) http.Ha
 		u.mu.Unlock()
 		s.log.Info("hub update requested by a device", "by", d.ID, "name", d.Name, "from", c.Current, "to", c.Latest)
 		go func() {
-			err := s.opts.Updater.Update(context.Background(), func(step UpdateStep) {
+			ctx := context.WithValue(context.Background(), updateByKey{}, d.Name)
+			err := s.opts.Updater.Update(ctx, func(step UpdateStep) {
 				u.mu.Lock()
 				u.status.Step = &step
 				u.mu.Unlock()
@@ -276,6 +277,15 @@ func (s *Server) updateAPI(m *http.ServeMux, full func(http.HandlerFunc) http.Ha
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(st)
 	}))
+}
+
+type updateByKey struct{}
+
+// UpdateBy is the name of the device that asked for the update Update
+// runs for.
+func UpdateBy(ctx context.Context) string {
+	s, _ := ctx.Value(updateByKey{}).(string)
+	return s
 }
 
 // readUpdateRequest refuses a body that names anything but "latest".
