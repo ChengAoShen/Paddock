@@ -6,6 +6,9 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"This Hub's Paddock is older than this app and cannot do this yet. Update Paddock on the Hub.": "这个 Hub 上的 Paddock 比本应用旧，暂时做不了这件事。请在 Hub 上更新 Paddock。",
+		// The Hub refusing a request of this machine.
+		"{0} does not allow this from another machine":                                             "{0} 不允许从其他机器执行此操作",
+		"Update Paddock on {0} to manage subscriptions from here; until then add them on that machine": "请先更新 {0} 上的 Paddock 才能在这里管理订阅，在那之前请在那台机器上添加",
 		// Agent programs › Devices.
 		"Programs":    "程序",
 		"connecting…": "连接中…",

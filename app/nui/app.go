@@ -3,6 +3,7 @@ package nui
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -347,6 +348,15 @@ func ErrText(err error) string {
 	}
 	if errors.Is(err, client.ErrOldHub) {
 		return T("This Hub's Paddock is older than this app and cannot do this yet. Update Paddock on the Hub.")
+	}
+	var re *client.RefusedError
+	if errors.As(err, &re) {
+		// The Hub's own words are for the log, not the page.
+		log.Printf("the Hub refused: %s", re.Raw)
+		if re.OldHub {
+			return T("Update Paddock on {0} to manage subscriptions from here; until then add them on that machine", re.Hub)
+		}
+		return T("{0} does not allow this from another machine", re.Hub)
 	}
 	return err.Error()
 }

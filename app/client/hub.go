@@ -26,10 +26,18 @@ type HubOptions struct {
 
 // NewHub makes a source for a remote Hub.
 func NewHub(o HubOptions) *Live {
+	hub := o.Name
+	if hub == "" {
+		hub = "The Hub"
+	}
+	tr := o.Transport
+	if tr == nil {
+		tr = http.DefaultTransport
+	}
 	return NewLive(LiveOptions{
 		Gateway: o.Gateway,
 		Agentd:  o.Agentd,
-		HTTP:    &http.Client{Transport: o.Transport, Timeout: 15 * time.Second},
+		HTTP:    &http.Client{Transport: &refusingTransport{next: tr, hub: hub}, Timeout: 15 * time.Second},
 		FileURL: o.FileURL,
 		Kind:    "hub",
 		Name:    o.Name,

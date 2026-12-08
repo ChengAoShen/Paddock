@@ -67,6 +67,10 @@ func (l *Live) RescanAccounts(ctx context.Context) (int, bool, error) {
 		return 0, false, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		return 0, false, &gatewayError{strings.TrimSpace("gateway: " + res.Status + " " + string(msg))}
+	}
 	var out struct {
 		Added   int  `json:"added"`
 		Restart bool `json:"restart"`
@@ -100,7 +104,7 @@ func (l *Live) putSettings(ctx context.Context, body string) error {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
-		return &importError{strings.TrimSpace("gateway: " + res.Status + " " + string(msg))}
+		return &gatewayError{strings.TrimSpace("gateway: " + res.Status + " " + string(msg))}
 	}
 	l.notify(Change{Kind: "workspace"})
 	return nil
@@ -144,7 +148,7 @@ func (l *Live) Presets(ctx context.Context) ([]Preset, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, &importError{"gateway: " + res.Status}
+		return nil, &gatewayError{"gateway: " + res.Status}
 	}
 	var out []Preset
 	return out, json.NewDecoder(res.Body).Decode(&out)
@@ -164,7 +168,7 @@ func (l *Live) AddProvider(ctx context.Context, preset, plan, key string) (strin
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	if res.StatusCode != http.StatusOK {
-		return "", &importError{strings.TrimSpace(string(body))}
+		return "", &gatewayError{strings.TrimSpace(string(body))}
 	}
 	var out struct {
 		ID string `json:"id"`
@@ -222,7 +226,7 @@ func (l *Live) gw(ctx context.Context, method, path string, body any) error {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
-		return &importError{strings.TrimSpace(string(msg))}
+		return &gatewayError{strings.TrimSpace(string(msg))}
 	}
 	l.notify(Change{Kind: "workspace"})
 	return nil

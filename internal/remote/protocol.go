@@ -76,7 +76,7 @@ func mustJSON(v any) []byte {
 const (
 	ServiceHub     = "hub"     // the Hub's own API (whoami, push registration, devices)
 	ServiceAgentd  = "agentd"  // the agent runtime API (internal/agentd)
-	ServiceGateway = "gateway" // gateway status (not model traffic)
+	ServiceGateway = "gateway" // the pool: its state, and managing it (not model traffic)
 	ServiceTerm    = "term"    // session terminals (raw stream; see TermService)
 	ServiceForward = "forward" // a TCP connection to a loopback port of the Hub or a node (raw stream; see ForwardService)
 )
