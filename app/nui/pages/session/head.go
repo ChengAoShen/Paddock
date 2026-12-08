@@ -100,7 +100,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if w != nil && width >= 600 {
 			headBranches(c, p, d, w)
 		}
-		sec := isSecretary(a) // secretary.go: none of a worktree's tools
+		sec := bare(a) // secretary.go, advisor.go: none of a worktree's tools
 		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && width >= 600 && !sec {
 			view := "conversation"
 			if a.View == client.ViewTerminal {
@@ -138,8 +138,10 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if !sec {
 			sideButton(c, p, st, width) // side.go
 		}
-		if full && sec {
+		if full && isSecretary(a) {
 			secretaryMenu(c, p, st, d, w)
+		} else if full && isAdvisor(a) {
+			advisorMenu(c, p, st, d)
 		} else if full {
 			opsMenu(c, p, st, d, w)
 		}
@@ -544,8 +546,14 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 
 		lead := d.Task.Lead
 		merge := lead != "" && lead != a.ID
-		if merge || full && (canReview(d) || canGoal(d)) {
+		askAdv := canAskAdvisor(p, d, w)
+		if merge || askAdv || full && (canReview(d) || canGoal(d)) {
 			nui.MenuGroup(m, "team", nui.T("Team"), false)
+		}
+		if askAdv {
+			if item(nui.T("Ask the advisor…"), "bubble", nui.T("Its answer shows in this conversation")).Chosen() {
+				openAskAdvisor(st)
+			}
 		}
 		if merge {
 			if item(nui.T("Merge into lead"), "rejoin", nui.T("The lead compares and merges")).Chosen() {
