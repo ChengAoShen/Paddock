@@ -45,8 +45,9 @@ type Mock struct {
 func NewMock(animate bool) *Mock {
 	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), turns: map[string]bool{}, queued: map[string]PromptInput{}, gen: map[string]int{}, delay: 1500 * time.Millisecond}
 	seedWorkflows(m.st, time.Now())
-	mockMany(m.st, time.Now())     // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
-	mockMachines(m.st, time.Now()) // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
+	mockMany(m.st, time.Now())        // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
+	mockMachines(m.st, time.Now())    // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
+	m.seedSecretaryLocked(time.Now()) // PADDOCK_MOCK_SECRETARY=1: the secretary on, with its exchange (secretary.go)
 	zhAll(&m.st.ws)
 	zhAll(&m.st.sessions)
 	zhAll(&m.st.rules)
@@ -421,7 +422,9 @@ func (m *Mock) startTurnLocked(id string, d *SessionDetail, in PromptInput) {
 		if m.gen[id] != gen {
 			return // stopped meanwhile
 		}
-		if !m.mockCommandLocked(id, d, in.Text) { // Codex's /review and /goal (mock_background.go)
+		if id == MockSecretaryID {
+			m.secretaryReplyLocked(id, in.Text) // secretary.go
+		} else if !m.mockCommandLocked(id, d, in.Text) { // Codex's /review and /goal (mock_background.go)
 			reply := zh("Got it. I'll fold that in and report back on the team channel.")
 			if len(in.Images) > 0 {
 				reply = fmt.Sprintf("Thanks for the screenshot%s. I can see the layout; adjusting the spacing to match it.", plural(len(in.Images)))

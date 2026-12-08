@@ -83,7 +83,9 @@ type AgentdMeta struct {
 	// AutoCompact: Paddock compacts its context between turns.
 	AutoCompact *AutoCompact `json:"auto_compact,omitempty"`
 	// View is "terminal" in terminal mode ("" or "conversation" otherwise).
-	View    string         `json:"view,omitempty"`
+	View string `json:"view,omitempty"`
+	// Role is "secretary" for the Hub's secretary (secretary.go).
+	Role    string         `json:"role,omitempty"`
 	Error   string         `json:"error,omitempty"`
 	Turns   int            `json:"turns"`
 	Queue   []QueuedPrompt `json:"queue,omitempty"`

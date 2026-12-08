@@ -67,6 +67,9 @@ type Workspace struct {
 	Models []ModelInfo `json:"models"`
 	// Workflows are the schedules, triggers, watches and loops (workflows.go).
 	Workflows []WorkflowInfo `json:"workflows,omitempty"`
+	// Secretary is the Hub's secretary (secretary.go); nil when the Hub
+	// has none to offer.
+	Secretary *Secretary `json:"secretary,omitempty"`
 }
 
 // HubInfo is the workspace's Hub and how the client reaches it.
@@ -124,6 +127,9 @@ const (
 	RoleWorker   Role = "worker"
 	RoleReviewer Role = "reviewer"
 	RoleSubagent Role = "subagent"
+	// RoleSecretary is the Hub's secretary: a conversation of its own, of
+	// no team, in no list (secretary.go).
+	RoleSecretary Role = "secretary"
 )
 
 // Agent is an agent session: a program with a model on a device, maybe a
@@ -239,6 +245,8 @@ type Approval struct {
 	// A workflow limit (Kind "workflow_limit"): a run reached Limit and
 	// waits for a person to continue or stop it.
 	Limit *LimitInfo `json:"limit,omitempty"`
+	// Suggestion is the secretary's advice on it, when it gave one.
+	Suggestion *SecretarySuggestion `json:"suggestion,omitempty"`
 }
 
 // Question is one question an agent asks: choose one or several options,

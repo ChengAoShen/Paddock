@@ -184,6 +184,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			Outcome string `json:"outcome"`
 			Kind    string `json:"kind"`
 			Auto    bool   `json:"auto"`
+			By      string `json:"by"`
 		}
 		_ = json.Unmarshal(e.Data, &r)
 		if i, ok := c.perms[r.ID]; ok {
@@ -193,7 +194,10 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			if r.Outcome == "cancelled" {
 				verdict = zh("cancelled")
 			}
-			if r.Auto {
+			if r.By == "secretary" { // the secretary answered it for the person (secretary.go)
+				verdict += zh(" (by the secretary)")
+				it.Quiet = r.Outcome != "cancelled"
+			} else if r.Auto {
 				verdict += zh(" (auto)")
 				it.Quiet = r.Outcome != "cancelled"
 			}

@@ -257,6 +257,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		models   []string
 		nodes    []NodeStatus
 		nerr     error
+		sec      *secretaryWire
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
@@ -289,6 +290,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			wfs, _ = l.Workflows(ctx) // nil when this agentd has no workflow engine
 			defs, _ = l.agentd.Defaults(ctx)
 			nodes, nerr = l.agentd.Nodes(ctx)
+			sec, _ = l.agentd.secretary(ctx) // nil when this agentd has no secretary (secretary.go)
 		}
 	}()
 	wg.Wait()
@@ -412,6 +414,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	for _, a := range approv {
 		w.Approvals = append(w.Approvals, approvalOf(a, agentOf[a.Session], limits))
 	}
+	applySecretary(w, sec)
 	if nerr == nil && len(nodes) > 0 {
 		w.Devices = nodeDevices(nodes)
 		for i := range w.Devices {
@@ -549,6 +552,13 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	for _, a := range w.Agents {
 		if a.ID == id {
 			d.Agent, found = a, true
+		}
+	}
+	if !found {
+		// The secretary's conversation is in no list (secretary.go).
+		d.Agent, found = l.secretaryAgent(ctx, w, id)
+		if found {
+			d.Task = Task{ID: id, Title: "Secretary", Status: d.Agent.Status, Created: d.Agent.Started, Updated: d.Agent.Updated}
 		}
 	}
 	if !found {
