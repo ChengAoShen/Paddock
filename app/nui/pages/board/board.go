@@ -631,7 +631,19 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		})
 		return
 	}
-	nui.PhoneTitle(c, p, nui.T("Team board"))
+	// Starting a team is a button of the title's row: the system's bar, or
+	// beside the page's own title.
+	start := func() { p.Go("/new") }
+	can := w != nil && nui.Can(w, "full")
+	if !can || !p.BarAction(nui.T("New team"), "plus", start) {
+		ui.Row(c).Gap(8).Children(func() {
+			nui.PhoneTitle(c, p, nui.T("Team board"))
+			ui.Spacer(c)
+			if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+				start()
+			}
+		})
+	}
 	if w == nil {
 		nui.Loading(c)
 		return
