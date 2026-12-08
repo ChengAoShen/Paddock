@@ -238,7 +238,17 @@ func Scan(l Locations, sources []string) ([]Candidate, error) {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
-	return out, nil
+	// One conversation once: the newest file of an id (a history copied
+	// or moved, as Claude Code does between project folders).
+	seen := map[string]bool{}
+	uniq := out[:0]
+	for _, c := range out {
+		if !seen[c.ID] {
+			seen[c.ID] = true
+			uniq = append(uniq, c)
+		}
+	}
+	return uniq, nil
 }
 
 // Detect guesses a history file's source from its path and content.

@@ -101,7 +101,10 @@ func importDialog(c *ui.Context, p *nui.Page) {
 							if cand.Model != "" {
 								meta += " · " + cand.Model
 							}
-							meta += " · " + nui.T("{0} msgs", cand.Messages) + " · " + nui.Bytes(cand.Size) + " · " + nui.AgoText(cand.Updated)
+							if cand.Messages > 0 { // the Hub lists files, not their messages: none said is not "0 msgs"
+								meta += " · " + nui.T("{0} msgs", cand.Messages)
+							}
+							meta += " · " + nui.Bytes(cand.Size) + " · " + nui.AgoText(cand.Updated)
 							nui.Faint(c, meta).SingleLine()
 							nui.Faint(c, cand.Path).Font(nui.Mono).SingleLine().Tooltip(cand.Path)
 						})

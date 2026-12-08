@@ -86,6 +86,7 @@ func ReadCodex(rd io.Reader, conv string) (Conversation, error) {
 	parent := ""
 	n := 0
 	model := ""
+	metaSeen := false
 	var msgs []store.Message
 	flush := func() {
 		if cur != nil && len(cur.Content) > 0 {
@@ -128,9 +129,11 @@ func ReadCodex(rd io.Reader, conv string) (Conversation, error) {
 		}
 		switch typ {
 		case "session_meta":
-			if it.ID != "" {
+			// The first is the file's own (a fork carries its parent's after).
+			if it.ID != "" && !metaSeen {
 				c.ExternalID = it.ID
 			}
+			metaSeen = true
 			c.Dir = firstNonEmpty(c.Dir, it.Cwd)
 			c.Branch = firstNonEmpty(c.Branch, it.Git.Branch)
 			if c.Created.IsZero() {
@@ -298,6 +301,7 @@ func scanCodex(path string) (Candidate, bool) {
 		return Candidate{}, false
 	}
 	c := Candidate{Source: Codex, ExternalID: codexIDFromName(path), Path: path, Size: fi.Size(), Updated: fi.ModTime().UTC()}
+	metaSeen := false
 	for _, raw := range lines {
 		var l codexLine
 		if json.Unmarshal(raw, &l) != nil {
@@ -315,9 +319,12 @@ func scanCodex(path string) (Candidate, bool) {
 		}
 		switch {
 		case l.Type == "session_meta":
-			if it.ID != "" {
+			// The first is the file's own; a forked session carries its
+			// parent's after it, which would list the parent twice.
+			if it.ID != "" && !metaSeen {
 				c.ExternalID = it.ID
 			}
+			metaSeen = true
 			c.Dir = firstNonEmpty(c.Dir, it.Cwd)
 		case l.Type == "response_item" && it.Type == "message" && it.Role == "user" && c.Title == "":
 			for _, p := range it.Content {

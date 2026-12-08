@@ -240,3 +240,41 @@ func TestGeminiAndOpenCode(t *testing.T) {
 		}
 	}
 }
+
+// A forked Codex session (its own session_meta, then its parent's) is
+// itself, not its parent a second time; a Claude Code session found in two
+// project folders is listed once, the newer file.
+func TestScanListsEachOnce(t *testing.T) {
+	home := t.TempDir()
+	l := DefaultLocations(home)
+	l.Claude, l.Codex = filepath.Join(home, ".claude"), filepath.Join(home, ".codex")
+	xdir := filepath.Join(l.Codex, "sessions", "2026", "12", "02")
+	os.MkdirAll(xdir, 0o700)
+	os.WriteFile(filepath.Join(xdir, "rollout-2026-12-02T08-00-00-0199-abc.jsonl"), []byte(codexFixture), 0o600)
+	fork := strings.Replace(codexFixture, `"id":"0199-abc"`, `"id":"0199-fork"`, 1)
+	fork = strings.SplitN(fork, "\n", 2)[0] + "\n" + codexFixture
+	os.WriteFile(filepath.Join(xdir, "rollout-2026-12-02T09-00-00-0199-fork.jsonl"), []byte(fork), 0o600)
+	for i, dir := range []string{"/work/a", "/work/b"} {
+		d := ClaudeProjectDir(l.Claude, dir)
+		os.MkdirAll(d, 0o700)
+		p := filepath.Join(d, "s-1.jsonl")
+		os.WriteFile(p, []byte(claudeFixture), 0o600)
+		at := time.Now().Add(time.Duration(i-5) * time.Hour)
+		os.Chtimes(p, at, at)
+	}
+	list, err := Scan(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, c := range list {
+		ids = append(ids, c.ID)
+	}
+	if len(list) != 3 || ids[0] != "codex:0199-fork" || ids[1] != "codex:0199-abc" || ids[2] != "claude:s-1" || !strings.Contains(list[2].Path, "-work-b") {
+		t.Fatalf("listed %q", ids)
+	}
+	convs, err := ReadFile(list[0].Path, "")
+	if err != nil || len(convs) != 1 || convs[0].ExternalID != "0199-fork" {
+		t.Fatalf("the fork read as %+v %v", convs, err)
+	}
+}
