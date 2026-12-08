@@ -366,5 +366,5 @@ func footer(c *ui.Context, p *nui.Page) {
 	if os == "" {
 		os = runtime.GOOS
 	}
-	nui.Faint(c, "Paddock "+pf.ShellVersion+" · "+os).Margin(18, 4)
+	nui.Faint(c, "Paddock "+pf.ShellVersion+" · "+nui.PlatformName(os)).Margin(18, 4)
 }
