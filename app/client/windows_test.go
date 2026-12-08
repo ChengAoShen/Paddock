@@ -18,3 +18,15 @@ func TestWindowScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowScopeNames(t *testing.T) {
+	for name, want := range map[string]string{
+		"seven_day": "", "seven_day_opus": "Opus", "primary": "", "5h": "",
+		"Gemini 5h": "Gemini", "Claude & GPT week": "Claude & GPT",
+		"gemini-3.1-pro": "gemini-3.1-pro", "premium_interactions": "Premium interactions",
+	} {
+		if got := windowScope(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}

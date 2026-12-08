@@ -299,15 +299,32 @@ func (s *GatewayStatus) Accounts() []Account {
 	return out
 }
 
-// windowScope is what a window limits when it is not everything: one
-// model family (Claude's seven_day_opus, seven_day_sonnet), or the use
-// beyond the plan.
+// windowScope is what a window limits when it is not the whole plan: one
+// model family (Claude's seven_day_opus; Antigravity's "Gemini 5h" and
+// "Claude & GPT week"; a model's own quota), or the use beyond the plan.
+// A window named for its length alone has none.
 func windowScope(name string) string {
-	n := strings.ToLower(name)
+	n := strings.ToLower(strings.TrimSpace(name))
+	switch n {
+	case "", "primary", "secondary", "5h", "five_hour", "day", "daily", "week", "weekly", "seven_day",
+		"month", "monthly", "balance", "tokens", "requests":
+		return ""
+	}
 	for _, m := range [][2]string{{"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}, {"overage", "Extra usage"}, {"oauth_apps", "Apps"}} {
-		if strings.Contains(n, m[0]) {
+		if strings.HasPrefix(n, "seven_day_") && strings.Contains(n, m[0]) {
 			return m[1]
 		}
 	}
-	return ""
+	// "<family> <kind>", as Antigravity's groups.
+	for _, k := range []string{" 5h", " day", " week", " month"} {
+		if strings.HasSuffix(n, k) {
+			return strings.TrimSpace(name[:len(name)-len(k)])
+		}
+	}
+	// A model's own quota keeps its id; a feature's (snake_case) reads.
+	if !strings.Contains(name, "_") {
+		return name
+	}
+	out := strings.ReplaceAll(name, "_", " ")
+	return strings.ToUpper(out[:1]) + out[1:]
 }
