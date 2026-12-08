@@ -289,6 +289,20 @@ const (
 
 type PromptResponse struct {
 	StopReason string `json:"stopReason"`
+	// Usage is what the turn used, from agents that tell it.
+	Usage *PromptUsage `json:"usage,omitempty"`
+}
+
+// PromptUsage is the tokens of one turn. InputTokens leaves out the
+// cached ones, which CachedReadTokens (read from the cache) and
+// CachedWriteTokens (written to it) count.
+type PromptUsage struct {
+	TotalTokens       int64 `json:"totalTokens"`
+	InputTokens       int64 `json:"inputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
+	ThoughtTokens     int64 `json:"thoughtTokens,omitempty"`
+	CachedReadTokens  int64 `json:"cachedReadTokens,omitempty"`
+	CachedWriteTokens int64 `json:"cachedWriteTokens,omitempty"`
 }
 
 type CancelNotification struct {

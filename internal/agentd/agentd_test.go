@@ -162,6 +162,10 @@ func TestSessionWorktreeApprovalsCheckpoints(t *testing.T) {
 		if e.Kind == EventReady && !strings.Contains(string(e.Data), `"model":"fake-large"`) {
 			t.Errorf("ready %s", e.Data)
 		}
+		// A turn's end carries the tokens the agent told.
+		if e.Kind == EventTurnEnd && !strings.Contains(string(e.Data), `"inputTokens":20`) {
+			t.Errorf("turn_end %s", e.Data)
+		}
 	}
 	for _, k := range []string{EventSession, EventReady, EventPrompt, EventUpdate, EventPermission, EventResolved, EventTurnEnd, EventCheckpoint} {
 		if kinds[k] == 0 {

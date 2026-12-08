@@ -86,8 +86,9 @@ type turn struct {
 }
 
 type turnEnd struct {
-	stop string
-	err  error
+	stop  string
+	err   error
+	usage *acp.PromptUsage
 }
 
 // proc is a running claude child.
@@ -355,6 +356,12 @@ type line struct {
 	Result     string   `json:"result"`
 	Errors     []string `json:"errors"`
 	Cost       *float64 `json:"total_cost_usd"`
+	Usage      *struct {
+		Input         int64 `json:"input_tokens"`
+		Output        int64 `json:"output_tokens"`
+		CacheRead     int64 `json:"cache_read_input_tokens"`
+		CacheCreation int64 `json:"cache_creation_input_tokens"`
+	} `json:"usage"`
 	ModelUsage map[string]struct {
 		ContextWindow int64 `json:"contextWindow"`
 	} `json:"modelUsage"`
@@ -590,7 +597,7 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 		if e.err != nil {
 			return nil, e.err
 		}
-		return acp.PromptResponse{StopReason: e.stop}, nil
+		return acp.PromptResponse{StopReason: e.stop, Usage: e.usage}, nil
 	}
 	select {
 	case e := <-t.done:
@@ -679,6 +686,10 @@ func (s *session) result(l *line) {
 	cancelled, said := t.cancelled, t.said
 	s.mu.Unlock()
 	e := turnEnd{stop: acp.StopEndTurn}
+	if u := l.Usage; u != nil {
+		e.usage = &acp.PromptUsage{InputTokens: u.Input, OutputTokens: u.Output, CachedReadTokens: u.CacheRead, CachedWriteTokens: u.CacheCreation,
+			TotalTokens: u.Input + u.Output + u.CacheRead + u.CacheCreation}
+	}
 	switch {
 	case cancelled:
 		e.stop = acp.StopCancelled

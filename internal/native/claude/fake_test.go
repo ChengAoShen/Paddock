@@ -160,7 +160,7 @@ func (f *fake) say(id, text string) {
 func (f *fake) result(subtype, stop string) {
 	f.out(map[string]any{"type": "result", "subtype": subtype, "is_error": subtype != "success", "stop_reason": stop,
 		"result": "", "total_cost_usd": 0.25, "session_id": f.sid, "num_turns": 1,
-		"usage":      map[string]any{"input_tokens": 10, "output_tokens": 5},
+		"usage":      map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 20},
 		"modelUsage": map[string]any{"claude-fake-1": map[string]any{"contextWindow": 100000}}})
 }
 

@@ -212,7 +212,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		return a.runScript(ctx, sid, cwd, script)
 	}
 	word, _, _ := strings.Cut(strings.TrimSpace(text), " ")
-	done := func() (any, error) { return acp.PromptResponse{StopReason: acp.StopEndTurn}, nil }
+	done := func() (any, error) {
+		return acp.PromptResponse{StopReason: acp.StopEndTurn, Usage: &acp.PromptUsage{TotalTokens: 30, InputTokens: 20, OutputTokens: 10}}, nil
+	}
 	switch word {
 	case "work":
 		a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": acp.TextBlock("thinking...")})

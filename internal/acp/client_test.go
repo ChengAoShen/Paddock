@@ -100,6 +100,9 @@ func TestWorkTurn(t *testing.T) {
 	if res.StopReason != acp.StopEndTurn {
 		t.Fatalf("stop reason %q", res.StopReason)
 	}
+	if res.Usage == nil || res.Usage.InputTokens != 20 || res.Usage.OutputTokens != 10 {
+		t.Fatalf("usage %+v", res.Usage)
+	}
 	msg := r.text(acp.UpdateAgentMessage)
 	for _, want := range []string{"Hello world.", "permission: yes", "read: there\n", `terminal: exit=3`, `out`, `err`} {
 		if !strings.Contains(msg, want) {

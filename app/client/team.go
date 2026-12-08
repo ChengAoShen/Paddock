@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -105,12 +106,32 @@ type TeamMember struct {
 	Offline bool   `json:"offline,omitempty"`
 }
 
-// TeamUsage is a session's context and token use.
+// TeamUsage is a session's context and token use: InputTokens is all its
+// input, CachedTokens the part read from the cache; Cost is as the agent
+// tells it (a number, or {amount, currency}).
 type TeamUsage struct {
-	Used         int64 `json:"used"`
-	Size         int64 `json:"size"`
-	InputTokens  int64 `json:"input_tokens,omitempty"`
-	OutputTokens int64 `json:"output_tokens,omitempty"`
+	Used         int64           `json:"used"`
+	Size         int64           `json:"size"`
+	InputTokens  int64           `json:"input_tokens,omitempty"`
+	OutputTokens int64           `json:"output_tokens,omitempty"`
+	CachedTokens int64           `json:"cached_tokens,omitempty"`
+	Cost         json.RawMessage `json:"cost,omitempty"`
+}
+
+// USD is the cost in dollars, 0 when not told or in another currency.
+func (u TeamUsage) USD() float64 {
+	var n float64
+	if len(u.Cost) == 0 || json.Unmarshal(u.Cost, &n) == nil {
+		return n
+	}
+	var c struct {
+		Amount   float64 `json:"amount"`
+		Currency string  `json:"currency"`
+	}
+	if json.Unmarshal(u.Cost, &c) == nil && (c.Currency == "" || strings.EqualFold(c.Currency, "USD")) {
+		return c.Amount
+	}
+	return 0
 }
 
 // TeamNode is a node of GET /v1/teams/{id}/tree.

@@ -31,6 +31,7 @@ type client struct {
 	mu      sync.Mutex
 	updates []acp.SessionUpdate
 	perms   []acp.RequestPermissionRequest
+	usage   *acp.PromptUsage // of the last prompt
 	answer  func(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
 }
 
@@ -116,6 +117,9 @@ func (c *client) newSession(dir string) acp.NewSessionResponse {
 func (c *client) prompt(sid string, blocks ...acp.ContentBlock) (string, error) {
 	var res acp.PromptResponse
 	err := c.try("session/prompt", acp.PromptRequest{SessionID: sid, Prompt: blocks}, &res)
+	c.mu.Lock()
+	c.usage = res.Usage
+	c.mu.Unlock()
 	return res.StopReason, err
 }
 
@@ -217,8 +221,19 @@ func TestStreamedText(t *testing.T) {
 	if err != nil || stop != acp.StopEndTurn {
 		t.Fatalf("prompt = %q, %v", stop, err)
 	}
+	// The cost comes with the usage.
+	c.mu.Lock()
+	cost := string(c.updates[len(c.updates)-1].Usage.Cost)
+	c.mu.Unlock()
+	if !strings.Contains(cost, `"amount":0.25`) || !strings.Contains(cost, `"currency":"USD"`) {
+		t.Fatalf("cost = %s", cost)
+	}
 	// Deltas only: the consolidated messages repeat what streamed.
 	expect(t, c.take(), []string{"thought:Hmm.", "msg:Hello ", "msg:world", "usage:115/100000"})
+	// The turn's tokens come with its end, the cost with the usage.
+	if u := c.usage; u == nil || *u != (acp.PromptUsage{TotalTokens: 135, InputTokens: 10, OutputTokens: 5, CachedReadTokens: 100, CachedWriteTokens: 20}) {
+		t.Fatalf("prompt usage = %+v", u)
+	}
 }
 
 // The init message's slash commands and skills fill the "/" menu: one

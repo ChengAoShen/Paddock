@@ -34,6 +34,7 @@ type fakeCodex struct {
 	cwd        string
 	start      map[string]any // thread/start or thread/resume params
 	n          int
+	turns      int // "work" turns, for the thread's token total
 	interrupts map[string]chan struct{}
 }
 
@@ -170,8 +171,12 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 
 		f.notify("turn/plan/updated", map[string]any{"turnId": turn, "plan": []any{
 			map[string]any{"step": "look", "status": "completed"}, map[string]any{"step": "edit", "status": "inProgress"}}})
-		usage := map[string]any{"totalTokens": 1200, "inputTokens": 1000, "cachedInputTokens": 0, "outputTokens": 200, "reasoningOutputTokens": 0}
-		f.notify("thread/tokenUsage/updated", map[string]any{"turnId": turn, "tokenUsage": map[string]any{"last": usage, "total": usage, "modelContextWindow": 200000}})
+		usage := map[string]any{"totalTokens": 1200, "inputTokens": 1000, "cachedInputTokens": 400, "outputTokens": 200, "reasoningOutputTokens": 50}
+		f.mu.Lock()
+		f.turns++
+		total := map[string]any{"totalTokens": 1200 * f.turns, "inputTokens": 1000 * f.turns, "cachedInputTokens": 400 * f.turns, "outputTokens": 200 * f.turns, "reasoningOutputTokens": 50 * f.turns}
+		f.mu.Unlock()
+		f.notify("thread/tokenUsage/updated", map[string]any{"turnId": turn, "tokenUsage": map[string]any{"last": usage, "total": total, "modelContextWindow": 200000}})
 		f.say(turn, "m2", "decision="+cmd+","+edit)
 		f.done(turn, "completed", "")
 	case "wait":

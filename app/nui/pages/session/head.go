@@ -150,11 +150,20 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	if d.Account != "" && width >= 880 {
 		parts = append(parts, d.Account)
 	}
-	tip := fmt.Sprintf("%s %s · %s %s · $%.2f · %d %s", nui.TokensText(a.TokensIn), nui.T("Input"), nui.TokensText(a.TokensOut), nui.T("Output"), a.CostUSD, a.Turns, nui.T("turns"))
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)
+		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a))
 		contextUse(c, p, a)
 	})
+}
+
+// usageTip is the agent's usage in full: input (and how much of it the
+// cache gave), output, cost, turns.
+func usageTip(a client.Agent) string {
+	in := nui.TokensText(a.TokensIn) + " " + nui.T("Input")
+	if a.TokensCached > 0 {
+		in += " (" + nui.T("{0} cached", nui.TokensText(a.TokensCached)) + ")"
+	}
+	return fmt.Sprintf("%s · %s %s · $%.2f · %d %s", in, nui.TokensText(a.TokensOut), nui.T("Output"), a.CostUSD, a.Turns, nui.T("turns"))
 }
 
 // contextUse is how full the model's window is: faint, orange from 80%,

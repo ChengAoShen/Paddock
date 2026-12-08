@@ -205,10 +205,15 @@ func (h *Hub) ingest(e agentd.Event) {
 		h.ingestUpdate(e, row, st, n.Update)
 	case agentd.EventTurnEnd:
 		var end struct {
-			StopReason string `json:"stop_reason"`
-			Error      string `json:"error"`
+			StopReason string           `json:"stop_reason"`
+			Error      string           `json:"error"`
+			Usage      *acp.PromptUsage `json:"usage"`
 		}
 		_ = json.Unmarshal(e.Data, &end)
+		if u := end.Usage; u != nil {
+			// All input counts as input; what the cache gave, apart too.
+			_ = h.db.AddTokens(e.Session, u.InputTokens+u.CachedReadTokens+u.CachedWriteTokens, u.OutputTokens, u.CachedReadTokens)
+		}
 		reason := end.StopReason
 		if end.Error != "" {
 			reason = "error: " + end.Error

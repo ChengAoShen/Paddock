@@ -257,8 +257,16 @@ func TestPromptStreamsUpdatesAndApprovals(t *testing.T) {
 			if got := summary(c.take()); !reflect.DeepEqual(got, want) {
 				t.Errorf("updates:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
 			}
+			// The turn's tokens come with its end: cached input apart.
+			if u := res.Usage; u == nil || *u != (acp.PromptUsage{TotalTokens: 1200, InputTokens: 600, OutputTokens: 200, ThoughtTokens: 50, CachedReadTokens: 400}) {
+				t.Errorf("prompt usage = %+v", u)
+			}
 			if len(c.perms) != 2 {
 				t.Fatalf("permission requests = %d", len(c.perms))
+			}
+			// A second turn counts its own, not the thread's total.
+			if res, err := c.prompt(sid, "work again"); err != nil || res.Usage == nil || res.Usage.TotalTokens != 1200 {
+				t.Errorf("second prompt = %+v, %v", res, err)
 			}
 			cmd, edit := c.perms[0], c.perms[1]
 			if cmd.SessionID != sid || cmd.ToolCall.ToolCallID != "cmd1" || cmd.ToolCall.Title != "ls" || cmd.ToolCall.Kind != "execute" ||

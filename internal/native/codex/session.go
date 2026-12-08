@@ -42,6 +42,7 @@ type session struct {
 	turn      *turn                    // the running prompt, if any
 	items     map[string]*acp.ToolCall // tool calls shown, by item id
 	limits    map[string]string        // rate limit windows' state last told, by name
+	total     *tokenBreakdown          // the thread's tokens as last told
 }
 
 // turn is a running session/prompt.
@@ -53,6 +54,7 @@ type turn struct {
 	cancelled bool
 	errMsg    string          // last error notification
 	streamed  map[string]bool // items whose text came as deltas
+	usage     tokenBreakdown  // tokens used so far
 }
 
 func (s *session) modeState() *acp.SessionModeState {
@@ -169,7 +171,7 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 		case info := <-t.done:
 			switch info.Status {
 			case "interrupted":
-				return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+				return acp.PromptResponse{StopReason: acp.StopCancelled, Usage: s.turnUsage(t)}, nil
 			case "failed":
 				msg := t.errMsg
 				if info.Error != nil && info.Error.Message != "" {
@@ -184,9 +186,9 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 			cancelled := t.cancelled
 			s.mu.Unlock()
 			if cancelled {
-				return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+				return acp.PromptResponse{StopReason: acp.StopCancelled, Usage: s.turnUsage(t)}, nil
 			}
-			return acp.PromptResponse{StopReason: acp.StopEndTurn}, nil
+			return acp.PromptResponse{StopReason: acp.StopEndTurn, Usage: s.turnUsage(t)}, nil
 		case <-reqDone: // the client gave up on the request: stop the turn
 			reqDone = nil
 			s.cancel()
@@ -314,8 +316,11 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 	case "turn/plan/updated":
 		s.update(map[string]any{"sessionUpdate": acp.UpdatePlan, "entries": planEntries(p.Plan)})
 	case "thread/tokenUsage/updated":
-		if u := p.Usage; u != nil && u.ModelContextWindow != nil {
-			s.update(map[string]any{"sessionUpdate": acp.UpdateUsage, "used": u.Last.TotalTokens, "size": *u.ModelContextWindow})
+		if u := p.Usage; u != nil {
+			s.countTokens(*u)
+			if u.ModelContextWindow != nil {
+				s.update(map[string]any{"sessionUpdate": acp.UpdateUsage, "used": u.Last.TotalTokens, "size": *u.ModelContextWindow})
+			}
 		}
 	case "account/rateLimits/updated":
 		if p.Limits != nil {
@@ -335,6 +340,41 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			s.mu.Unlock()
 		}
 	}
+}
+
+// countTokens adds what the thread used since it last told to the running
+// turn: the growth of its total, or the last request alone the first time
+// (a resumed thread's total counts the turns before).
+func (s *session) countTokens(u tokenUsage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := u.Last
+	if p := s.total; p != nil {
+		d = tokenBreakdown{TotalTokens: u.Total.TotalTokens - p.TotalTokens, InputTokens: u.Total.InputTokens - p.InputTokens,
+			CachedInputTokens: u.Total.CachedInputTokens - p.CachedInputTokens, OutputTokens: u.Total.OutputTokens - p.OutputTokens,
+			ReasoningOutputTokens: u.Total.ReasoningOutputTokens - p.ReasoningOutputTokens}
+	}
+	total := u.Total
+	s.total = &total
+	if t := s.turn; t != nil && d.TotalTokens > 0 {
+		t.usage.TotalTokens += d.TotalTokens
+		t.usage.InputTokens += d.InputTokens
+		t.usage.CachedInputTokens += d.CachedInputTokens
+		t.usage.OutputTokens += d.OutputTokens
+		t.usage.ReasoningOutputTokens += d.ReasoningOutputTokens
+	}
+}
+
+// turnUsage is what turn t used, nil when Codex told nothing.
+func (s *session) turnUsage(t *turn) *acp.PromptUsage {
+	s.mu.Lock()
+	u := t.usage
+	s.mu.Unlock()
+	if u.TotalTokens == 0 {
+		return nil
+	}
+	return &acp.PromptUsage{TotalTokens: u.TotalTokens, InputTokens: u.InputTokens - u.CachedInputTokens, OutputTokens: u.OutputTokens,
+		ThoughtTokens: u.ReasoningOutputTokens, CachedReadTokens: u.CachedInputTokens}
 }
 
 // notice sends an ACP notice: something to tell the user that is not

@@ -556,11 +556,14 @@ func (s *Session) turn(p PromptRecord) {
 	s.publish(EventPrompt, p)
 	s.setStatus(StatusRunning, "")
 	res, err := c.Prompt(context.Background(), meta.ACPSession, blocks)
-	end := map[string]string{}
+	end := map[string]any{}
 	if err != nil {
 		end["error"] = err.Error()
 	} else {
 		end["stop_reason"] = res.StopReason
+		if res.Usage != nil {
+			end["usage"] = res.Usage // the turn's tokens, from agents that tell them
+		}
 	}
 	// Idle before the turn's end is told: one who acts on turn_end (a
 	// restore, the next prompt) finds the session no longer running.

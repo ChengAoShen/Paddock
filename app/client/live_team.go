@@ -160,7 +160,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
 				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
 				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.Direct, Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
-				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, Started: m.Created, Updated: m.Updated})
+				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, CostUSD: m.Usage.USD(),
+				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, Started: m.Created, Updated: m.Updated})
 		}
 		// Sub-agents come from the tree.
 		var walk func(parent string, ns []*TeamNode)

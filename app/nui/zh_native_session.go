@@ -30,6 +30,7 @@ var zhNativeSession = map[string]string{
 	"No matches":                  "没有匹配",
 	"Previous match":              "上一个匹配",
 	"Next match":                  "下一个匹配",
+	"{0} cached":                  "其中缓存 {0}",
 	// Quiet lines of the conversation: what happened around it.
 	"Compacting context…":  "正在压缩上下文…",
 	"Context compacted":    "已压缩上下文",

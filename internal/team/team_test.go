@@ -662,8 +662,8 @@ func TestImportAndTranscript(t *testing.T) {
 		`{"seq":4,"session":"abc","kind":"update","data":{"sessionId":"x","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Fixed "}}}}`,
 		`{"seq":5,"session":"abc","kind":"update","data":{"sessionId":"x","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Edit main.go","kind":"edit","status":"completed","locations":[{"path":"/x/main.go"}],"content":[{"type":"content","content":{"type":"text","text":"ok"}}]}}}`,
 		`{"seq":6,"session":"abc","kind":"update","data":{"sessionId":"x","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"it."}}}}`,
-		`{"seq":7,"session":"abc","kind":"update","data":{"sessionId":"x","update":{"sessionUpdate":"usage_update","used":1200,"size":200000}}}`,
-		`{"seq":8,"session":"abc","kind":"turn_end","data":{"stop_reason":"end_turn"}}`,
+		`{"seq":7,"session":"abc","kind":"update","data":{"sessionId":"x","update":{"sessionUpdate":"usage_update","used":1200,"size":200000,"cost":{"amount":0.25,"currency":"USD"}}}}`,
+		`{"seq":8,"session":"abc","kind":"turn_end","data":{"stop_reason":"end_turn","usage":{"totalTokens":1350,"inputTokens":100,"outputTokens":50,"cachedReadTokens":1000,"cachedWriteTokens":200}}}`,
 	}
 	os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600)
 	m, err := agentd.New(agentd.Options{Home: home})
@@ -688,8 +688,10 @@ func TestImportAndTranscript(t *testing.T) {
 	if a.Content[0].Type != "thinking" || a.Content[2].Type != "tool_use" || a.Content[2].Paths[0] != "/x/main.go" || a.Content[3].Type != "tool_result" {
 		t.Errorf("blocks %+v", a.Content)
 	}
-	if u := h.db.GetUsage("abc"); u.Used != 1200 || u.Size != 200000 {
-		t.Errorf("usage %+v", u)
+	// The context and the cost as last told, the turn's tokens counted.
+	if u := h.db.GetUsage("abc"); u.Used != 1200 || u.Size != 200000 || u.InputTokens != 1300 || u.OutputTokens != 50 || u.CachedTokens != 1000 ||
+		!strings.Contains(string(u.Cost), "0.25") {
+		t.Errorf("usage %+v (cost %s)", u, u.Cost)
 	}
 	x, _ := h.db.Session("abc")
 	if x.ImportedSeq != 8 {

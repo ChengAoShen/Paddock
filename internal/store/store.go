@@ -170,6 +170,10 @@ CREATE INDEX sessions_source ON sessions(imported, source_id);
 CREATE INDEX sessions_deleted ON sessions(deleted) WHERE deleted != '';
 CREATE VIRTUAL TABLE message_fts USING fts5(text, content='', contentless_delete=1, tokenize='trigram');
 `,
+	// 6: a session's cached input tokens, counted apart.
+	`
+ALTER TABLE usage ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // afterMigration runs Go code in the transaction of a migration (by its

@@ -34,11 +34,18 @@ type planStep struct {
 }
 
 type tokenBreakdown struct {
-	TotalTokens int64 `json:"totalTokens"`
+	TotalTokens           int64 `json:"totalTokens"`
+	InputTokens           int64 `json:"inputTokens"` // cached ones included
+	CachedInputTokens     int64 `json:"cachedInputTokens"`
+	OutputTokens          int64 `json:"outputTokens"` // reasoning included
+	ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
 }
 
+// tokenUsage is thread/tokenUsage/updated's: the last request's tokens
+// and the thread's total so far.
 type tokenUsage struct {
 	Last               tokenBreakdown `json:"last"`
+	Total              tokenBreakdown `json:"total"`
 	ModelContextWindow *int64         `json:"modelContextWindow"`
 }
 

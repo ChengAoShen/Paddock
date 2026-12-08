@@ -28,7 +28,7 @@ const (
 	EventUpdate     = "update"     // an ACP session/update, as received
 	EventPermission = "permission" // the agent asks: Approval
 	EventResolved   = "resolved"   // a permission request was answered: Resolution
-	EventTurnEnd    = "turn_end"   // a turn ended: {stop_reason, error}
+	EventTurnEnd    = "turn_end"   // a turn ended: {stop_reason, error, usage}
 	EventStatus     = "status"     // the session's status changed: {status}
 	EventCheckpoint = "checkpoint" // a checkpoint was taken or restored
 	EventError      = "error"      // something failed: {message}
