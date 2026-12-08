@@ -8,7 +8,7 @@
 // ask: no "always allow" for them.
 //
 // The board's right panel shows Queue for all projects; the phone's board
-// shows Phone, whose cards swipe (right allows, left denies); a
+// shows Phone, whose cards have larger buttons; a
 // conversation may show one card inline with Item.
 package approvals
 
@@ -189,7 +189,7 @@ func groupsOf(w *client.Workspace, list []client.Approval) []group {
 type Opts struct {
 	// Keys: the keyboard answers the selected card (the board's panel).
 	Keys bool
-	// Phone: cards swipe, buttons are larger.
+	// Phone: buttons are larger.
 	Phone bool
 	// Filter keeps some approvals only (nil: all).
 	Filter func(client.Approval) bool
@@ -268,11 +268,8 @@ func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 				for _, ap := range g.items {
 					ap := ap
 					sel := o.Keys && flat[cur].ID == ap.ID
-					if o.Phone {
-						swipe(c.Key(ap.ID), p, ap, may, func() { card(c, p, w, ap, g.agent, may, false, true) })
-					} else {
-						card(c.Key(ap.ID), p, w, ap, g.agent, may, sel, false)
-					}
+					// Phone: the same card, larger buttons; tapped, not swiped.
+					card(c.Key(ap.ID), p, w, ap, g.agent, may, sel && !o.Phone, o.Phone)
 				}
 			})
 		}
@@ -1019,48 +1016,10 @@ func contains(list []string, s string) bool {
 
 // ── Phone ───────────────────────────────────────────────────
 
-// swipe lets a card swipe on the phone: right allows, left denies.
-func swipe(c *ui.Context, p *nui.Page, ap client.Approval, may bool, build func()) {
-	k := nui.Tok(c)
-	wrap := ui.Box(c).Radius(nui.RCard).Clip()
-	dx := ui.Local(wrap, "dx", func() float32 { return 0 })
-	inner := ui.Box(c)
-	wrap.Children(func() {
-		if *dx != 0 {
-			under := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, 20).Radius(nui.RCard)
-			if *dx > 0 {
-				under.Background(k.DiffAddFG.Mix(ui.Hex("#1f7a3d"), 1)).Children(func() {
-					ui.Text(c, nui.T("Allow")).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
-				})
-			} else {
-				under.Background(ui.Hex("#c0362c")).Justify(ui.End).Children(func() {
-					ui.Text(c, nui.T("Deny")).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
-				})
-			}
-		}
-		inner = ui.Box(c).Translate(*dx, 0).Children(build)
-	})
-	if !may {
-		return
-	}
-	if mx, _, held := inner.Dragged(); held {
-		*dx += mx
-	}
-	if _, _, ended := inner.DragEnded(); ended {
-		switch {
-		case *dx > 110:
-			AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
-		case *dx < -110:
-			AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
-		}
-		*dx = 0
-	}
-}
-
 // phoneAll: the phone shows every approval, not the first few.
 var phoneAll bool
 
-// Phone is the phone board's approvals: the same queue, cards that swipe,
+// Phone is the phone board's approvals: the same queue, larger buttons,
 // the first few until "Show all".
 func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
@@ -1074,8 +1033,6 @@ func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			ui.Row(c).Height(20).MinWidth(20).Padding(0, 6).Radius(10).Background(k.Badge).Justify(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprint(n)).FontSize(nui.FSXs).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
 			})
-			ui.Spacer(c)
-			nui.Faint(c, nui.T("Swipe right to allow, left to deny")).SingleLine().Shrink(1)
 		})
 		body := ui.Column(c)
 		if !phoneAll {
