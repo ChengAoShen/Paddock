@@ -320,16 +320,16 @@
   - 别的设备（比如手机）处理掉的审批，在这里实时消失。
 - **Agent 的提问也走审批**：Agent 让用户做选择或回答问题时（例如 Claude Code 的 AskUserQuestion、ACP 的 elicitation 请求，或者 Agent 在对话里给出几个方案让人选），都以"提问卡"进入同一个队列：显示问题和选项（单选、多选、自由填写），选完就把答案发回给 Agent。和审批一起排序、一起推送，也能在手机上回答。
 - **审批规则**：所有"总是允许"都存成规则，可以在设置里查看、修改、删除。规则可以按 Agent、项目、机器、命令模式设置。命中规则的请求自动通过，并在会话里记一笔。
-- **危险操作永远要问**：命中危险模式的操作不会被规则或 bypass 自动放行，例如 `rm -rf` 删除工作区以外的路径、`git push --force`、改动 `.env` 或密钥文件、访问 Paddock 自己的凭证目录。
+- **危险操作永远要问**：命中危险模式的操作不会被规则或免审批自动放行，例如 `rm -rf` 删除工作区以外的路径、`git push --force`、改动 `.env` 或密钥文件、访问 Paddock 自己的凭证目录。
 
-**权限模式与 bypass**
-- 每个会话有一个权限模式：每步询问 / 自动允许编辑 / 只读规划 / **bypass（全部自动允许）**。具体映射到各家 Agent 自己的模式：Claude Code 的 `default` / `acceptEdits` / `plan` / `bypassPermissions`，Codex 的 `read-only` / `auto` / `full-access`，其他 Agent 按它们在 ACP 里报告的可用模式对应。
+**权限模式与免审批**
+- 每个会话有一个权限模式：每步询问 / 自动允许编辑 / 只读规划 / **免审批（全部自动允许）**。具体映射到各家 Agent 自己的模式：Claude Code 的 `default` / `acceptEdits` / `plan` / `bypassPermissions`，Codex 的 `read-only` / `auto` / `full-access`，其他 Agent 按它们在 ACP 里报告的可用模式对应。
 - 模式可以在新建任务时选（默认值取该 Agent 的默认设置），也可以在会话进行中随时切换（会话顶部的模式胶囊）。
-- **Agent 可以申请 bypass**：
-  - Agent 调用 `paddock` 工具 `request_mode(mode, reason, duration?)`，比如"接下来要跑一长串构建和测试，申请 bypass 30 分钟"；Agent 自己的请求方式也算，比如 Claude Code 退出规划模式时请求切换模式。
+- **Agent 可以申请免审批**：
+  - Agent 调用 `paddock` 工具 `request_mode(mode, reason, duration?)`，比如"接下来要跑一长串构建和测试，申请免审批 30 分钟"；Agent 自己的请求方式也算，比如 Claude Code 退出规划模式时请求切换模式。
   - 申请会以一张特殊的审批卡出现，写明理由和时长。批准后，Paddock 通过 ACP 把会话切到对应模式。
   - 到期或任务结束后自动切回原来的模式，危险操作仍然要问。
-- bypass 状态在看板节点和会话顶部都有明显标记（金色"bypass"标签），随时可以一键收回。
+- 免审批状态在看板节点和会话顶部都有明显标记（金色"免审批"标签），随时可以一键收回。
 
 ## 6. 交付物与 Artifacts
 
