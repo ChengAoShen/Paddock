@@ -78,8 +78,12 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no Claude sign-in found in %v", c.ID, homes)
 	}
+	go claudebridge.Sweep() // what a gateway that was killed left in the temporary folder
 	return p, nil
 }
+
+// Close ends the provider's Claude Code runs and removes their folders.
+func (p *ClaudeProvider) Close() { p.bridge.Close() }
 
 // AddHomes adds the accounts signed in at homes (CLAUDE_CONFIG_DIR
 // directories) that are not in the pool yet; it returns how many.

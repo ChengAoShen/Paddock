@@ -23,10 +23,7 @@ import (
 //go:embed tap.js
 var tapJS []byte
 
-const (
-	tapPrefix = "paddock-claude-tap-"
-	tapEnv    = "PADDOCK_CLAUDE_TAP"
-)
+const tapEnv = "PADDOCK_CLAUDE_TAP"
 
 // how long a message of the transcript waits for its stream, and a turn's
 // end for its streams to end; and how often the tap is read meanwhile
@@ -68,7 +65,7 @@ type tapStream struct {
 // newTap writes tap.js and its file to a folder of its own, and returns
 // what Claude Code's environment needs to load it; nil when it can't.
 func newTap() (*tap, []string) {
-	dir, err := os.MkdirTemp("", tapPrefix+strconv.Itoa(os.Getpid())+"-")
+	dir, err := tempDir("tap-")
 	if err != nil {
 		return nil, nil
 	}

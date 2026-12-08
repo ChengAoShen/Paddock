@@ -667,7 +667,7 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 			release()
 		}
 	}()
-	tmp, err := os.MkdirTemp("", "paddock-claude-")
+	tmp, err := tempDir("")
 	if err != nil {
 		return nil, err
 	}

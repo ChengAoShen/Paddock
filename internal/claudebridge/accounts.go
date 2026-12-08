@@ -231,7 +231,7 @@ func (b *Bridge) Warm(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp("", "paddock-claude-warm-")
+	tmp, err := tempDir("warm-")
 	if err != nil {
 		return err
 	}

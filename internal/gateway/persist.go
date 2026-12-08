@@ -63,6 +63,16 @@ type Usage interface {
 	PollUsage(ctx context.Context) error
 }
 
+// Close ends what the providers keep running (the Claude provider's
+// Claude Code runs, with their folders).
+func (g *Gateway) Close() {
+	for _, p := range g.provs() {
+		if c, ok := p.(interface{ Close() }); ok {
+			c.Close()
+		}
+	}
+}
+
 // Run keeps state saved and plan usage fresh until ctx ends, then saves once more.
 func (g *Gateway) Run(ctx context.Context, statePath string) {
 	poll := func() { g.PollUsage(ctx) }
@@ -81,6 +91,7 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 			if err := g.SaveState(statePath); err != nil {
 				g.log.Warn("saving state failed", "err", err)
 			}
+			g.Close()
 			return
 		case <-save.C:
 			if err := g.SaveState(statePath); err != nil {
