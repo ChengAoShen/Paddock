@@ -400,7 +400,8 @@ func decideSecretary(meta Meta, a *Approval) verdict {
 	switch {
 	case a.Type != ApprovalPermission || len(a.Danger) > 0:
 	case strings.HasPrefix(tool, "mcp__paddock__") || strings.HasPrefix(title, "mcp__paddock__") ||
-		(a.Kind == "" || a.Kind == "other") && a.Command == "" && strings.HasPrefix(title, "paddock"):
+		(a.Kind == "" || a.Kind == "other") && a.Command == "" && strings.HasPrefix(title, "paddock"),
+		codexPaddockCall(a):
 		kind, reason = acp.AllowOnce, "secretary: its own tools"
 	case a.ReadOnly:
 		kind, reason = acp.AllowOnce, "secretary: read-only"
@@ -414,6 +415,56 @@ func decideSecretary(meta Meta, a *Approval) verdict {
 	}
 	res.Outcome = "cancelled"
 	return verdict{outcome: acp.Cancelled(), res: res}
+}
+
+// codexPaddockCall: Codex (through ACP) asks permission for an MCP tool
+// call as kind "execute", titled "<server>: <tool>", with _meta
+// is_mcp_tool_call true. It is the secretary's own paddock tool only when
+// the meta says it is an MCP call, the server (the meta's, when it names
+// one, else the title's) is `paddock`, and nothing in it is a command: a
+// shell command merely titled "paddock: ..." is not.
+func codexPaddockCall(a *Approval) bool {
+	if a.Command != "" || len(a.Commands) > 0 || len(a.ToolCall.Meta) == 0 {
+		return false
+	}
+	var meta any
+	if json.Unmarshal(a.ToolCall.Meta, &meta) != nil {
+		return false
+	}
+	isMCP, server := false, ""
+	var walk func(v any)
+	walk = func(v any) {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return
+		}
+		for k, x := range m {
+			switch k {
+			case "is_mcp_tool_call", "isMcpToolCall":
+				if b, _ := x.(bool); b {
+					isMCP = true
+				}
+			case "mcp_server", "mcpServer", "server", "server_name", "serverName":
+				if str, ok := x.(string); ok {
+					server = strings.ToLower(str)
+				}
+			default:
+				walk(x)
+			}
+		}
+	}
+	walk(meta)
+	if !isMCP {
+		return false
+	}
+	title := strings.ToLower(a.Title)
+	if i := strings.Index(title, ": "); i > 0 {
+		if server != "" && server != title[:i] {
+			return false
+		}
+		server = title[:i]
+	}
+	return server == "paddock"
 }
 
 func allWithin(paths, roots []string) bool {
