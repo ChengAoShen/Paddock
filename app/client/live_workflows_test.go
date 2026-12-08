@@ -97,6 +97,8 @@ func TestWorkflowsShowARunWaitingOnApproval(t *testing.T) {
 	 {"id":"run_b","kind":"single","name":"nightly","status":"running","team":"t2","schedule":"sch_1","started":"` + now + `",
 	  "steps":[{"session":"s2","status":"running","started":"` + now + `"}],
 	  "asking":[{"id":"ap2","session":"s2","type":"permission","kind":"execute","title":"go test ./..."},{"id":"ap3","session":"s9","type":"question","title":"Which file?"}]},
+	 {"id":"run_d","kind":"single","name":"nightly","status":"done","reason":"done","team":"t4","schedule":"sch_1","started":"2026-01-01T00:00:00Z",
+	  "steps":[{"session":"s4","status":"done","summary":"Updated 3 dependencies.","started":"2026-01-01T00:00:00Z"}]},
 	 {"id":"run_c","kind":"loop","name":"other","status":"running","team":"t3","started":"` + now + `",
 	  "steps":[{"session":"s3","status":"running","started":"` + now + `"}]}
 	]`
@@ -122,7 +124,10 @@ func TestWorkflowsShowARunWaitingOnApproval(t *testing.T) {
 		t.Fatalf("loop card %+v", a)
 	}
 	s := by["s:sch_1"]
-	if s.Status != StatusWaiting || s.TaskID != "t2" || len(s.Runs) != 1 || s.Runs[0].Status != StatusWaiting ||
+	if len(s.Runs) == 2 && (s.Runs[1].Status != StatusDone || s.Runs[1].Summary != "Updated 3 dependencies.") {
+		t.Fatalf("a finished run says %q", s.Runs[1].Summary)
+	}
+	if s.Status != StatusWaiting || s.TaskID != "t2" || len(s.Runs) != 2 || s.Runs[0].Status != StatusWaiting ||
 		!strings.Contains(s.Runs[0].Summary, "2 approvals: go test ./...; Which file?") {
 		t.Fatalf("schedule card %+v", s)
 	}

@@ -238,8 +238,8 @@ func runOf(r wfRun) WorkflowRun {
 	if r.Ended != nil {
 		out.Ended = *r.Ended
 	}
-	if n := len(r.Steps); n > 0 && out.Summary == "" {
-		out.Summary = r.Steps[n-1].Summary
+	if n := len(r.Steps); n > 0 && (out.Summary == "" || r.Status == "done") && r.Steps[n-1].Summary != "" {
+		out.Summary = r.Steps[n-1].Summary // what the agent said beats "done"
 	}
 	if w := asking(r, ""); w != "" {
 		out.Status, out.Summary = StatusWaiting, w
