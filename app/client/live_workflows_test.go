@@ -62,6 +62,30 @@ func TestStartWorkflowSendsTheMode(t *testing.T) {
 	}
 }
 
+// A team (single, lead + workers, versions) started under auto-edit puts
+// every member in edit mode, whatever its program; a mode picked for a
+// member stays.
+func TestCreateTaskAutoEditForEveryProgram(t *testing.T) {
+	var got TeamCreate
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/teams", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Write([]byte(`{"id":"t1","lead":"s1"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	_, err := l.CreateTask(context.Background(), NewTask{Title: "haiku", Prompt: "write a haiku", ProjectPath: "/tmp/p", Template: WorkflowVersions, Permission: "auto-edit",
+		Members: []Member{{Program: "codex", Role: "lead"}, {Program: "claude", Role: "worker"}, {Program: "codex", Role: "worker", Mode: "read-only"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Lead.Mode != "edit" || len(got.Workers) != 2 || got.Workers[0].Mode != "edit" || got.Workers[1].Mode != "read-only" {
+		t.Fatalf("modes: lead %q, workers %+v", got.Lead.Mode, got.Workers)
+	}
+}
+
 // A run whose agents wait on a person shows as waiting, with what they
 // ask, on its card, its newest step, and a schedule's or trigger's card.
 func TestWorkflowsShowARunWaitingOnApproval(t *testing.T) {

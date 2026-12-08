@@ -284,8 +284,10 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 	}
 	spec := func(m Member) TeamMemberSpec {
 		s := TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: m.Mode, Device: l.nodeName(m.Device)}
-		if s.Mode == "" && t.Permission == "auto-edit" && m.Program == "claude" {
-			s.Mode = "acceptEdits"
+		if s.Mode == "" && t.Permission == "auto-edit" {
+			// Paddock's edit mode, which it enforces for any agent (Codex
+			// and the rest asked for every edit under auto-edit).
+			s.Mode = "edit"
 		}
 		return s
 	}
