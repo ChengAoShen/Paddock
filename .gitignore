@@ -7,3 +7,4 @@ gateway.json
 state.json
 .env
 design/logo/round*/
+/app/resources/*-*/

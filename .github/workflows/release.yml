@@ -2,7 +2,8 @@
 # desktop platform and Android build at the same time, signed, into one
 # draft release, which is published once they all uploaded. Apps update
 # from the release (updates.github in app/mygo.json). iOS goes to
-# TestFlight by its own workflow (ios.yml).
+# TestFlight by its own workflow (ios.yml). The headless CLI goes with
+# them (job cli): paddock-cli-<version>-<os>-<arch>, in SHA256SUMS.
 #
 # Secrets (gh secret set NAME):
 #   MYGO_UPDATER_PRIVATE_KEY     signs the updates (app/keys/mygo-update.key)
@@ -110,6 +111,25 @@ jobs:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: mkdir -p .signing && echo "$ANDROID_KEYSTORE" | base64 --decode > .signing/paddock-upload.jks
 
+      - name: The CLI inside the app, which it puts on the machines it adds over SSH
+        if: matrix.name != 'Android'
+        working-directory: .
+        run: |
+          # resources/<os>-<arch>/bin/paddock ships in that platform's app
+          # (bin/paddock among its resources); mygo signs it with the app
+          v="${GITHUB_REF_NAME#v}"
+          case "${{ matrix.name }}" in
+            macOS*) targets="darwin/arm64 darwin/amd64" ;;
+            Windows) targets="windows/amd64 windows/arm64" ;;
+            Linux) targets="linux/amd64 linux/arm64" ;;
+          esac
+          for t in $targets; do
+            os="${t%/*}"; arch="${t#*/}"; exe=""
+            if [ "$os" = windows ]; then exe=".exe"; fi
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$v" \
+              -o "app/resources/$os-$arch/bin/paddock$exe" ./cmd/paddock
+          done
+
       - name: Build and upload
         if: matrix.name != 'Android'
         env:
@@ -126,7 +146,7 @@ jobs:
           for arch in amd64 arm64; do
             # the app's own files, as the installer lays them out: run Paddock.exe from anywhere
             zip="$RUNNER_TEMP/paddock-$v-windows-$arch-portable.zip"
-            (cd "dist/windows-$arch" && zip -q "$zip" Paddock.exe *.dll icon.png)
+            (cd "dist/windows-$arch" && zip -q -r "$zip" Paddock.exe *.dll icon.png $(test -d bin && echo bin))
             gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
           done
 
@@ -141,10 +161,98 @@ jobs:
           cp "$apk" "$RUNNER_TEMP/paddock-${GITHUB_REF_NAME#v}-android.apk"
           gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/paddock-${GITHUB_REF_NAME#v}-android.apk" --clobber
 
+  # The headless CLI (`paddock`), for servers that are Hubs or nodes
+  # without the app, and which Hubs fetch for the machines they add over
+  # SSH: paddock-cli-<version>-<os>-<arch>[.exe]. Built on macOS to sign
+  # and notarize the Mac ones (a bare Mach-O cannot be stapled: Gatekeeper
+  # looks its ticket up online, and a binary copied over SSH has no
+  # quarantine to check anyway).
+  cli:
+    needs: draft
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          mkdir -p "$RUNNER_TEMP/cli"
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os="${t%/*}"; arch="${t#*/}"; exe=""
+            if [ "$os" = windows ]; then exe=".exe"; fi
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$v" \
+              -o "$RUNNER_TEMP/cli/paddock-cli-$v-$os-$arch$exe" ./cmd/paddock
+          done
+
+      - name: Sign and notarize the Mac ones
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          # the keychain of the app builds, the identity of app/mygo.json
+          keychain="$RUNNER_TEMP/paddock-signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          xcrun notarytool store-credentials paddock-notary --keychain "$keychain" \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"
+          rm "$RUNNER_TEMP/AuthKey.p8"
+          identity="$(jq -r .macos.signingIdentity app/mygo.json)"
+          v="${GITHUB_REF_NAME#v}"
+          for arch in arm64 amd64; do
+            f="$RUNNER_TEMP/cli/paddock-cli-$v-darwin-$arch"
+            codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" "$f"
+            codesign --verify --strict "$f"
+          done
+          # notarized in a zip, the way notarytool takes bare executables
+          (cd "$RUNNER_TEMP/cli" && zip -q "$RUNNER_TEMP/notarize.zip" "paddock-cli-$v-darwin-arm64" "paddock-cli-$v-darwin-amd64")
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --keychain-profile paddock-notary --keychain "$keychain" --wait
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/cli"
+          shasum -a 256 paddock-cli-* > "$RUNNER_TEMP/cli-SHA256SUMS"
+          gh release upload "$GITHUB_REF_NAME" paddock-cli-* --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-sums
+          path: ${{ runner.temp }}/cli-SHA256SUMS
+
   publish:
-    needs: build
+    needs: [build, cli]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-sums
+          path: ${{ runner.temp }}/cli-sums
+      - name: The CLI's lines in SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # after every build: their uploads merge SHA256SUMS one at a time,
+          # and the app's Hubs check the CLI they fetch against it
+          cd "$RUNNER_TEMP"
+          mkdir -p sums && touch sums/SHA256SUMS
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir sums --clobber || true
+          cat sums/SHA256SUMS cli-sums/cli-SHA256SUMS | sort -k2 -u > SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

@@ -6,6 +6,7 @@
 //	paddock env claude MODEL   print the env that points Claude Code at the gateway
 //	paddock presets            list the built-in vendors and their plans
 //	paddock env codex          print the Codex config that points it at the gateway
+//	paddock version            print Paddock's version
 package main
 
 import (
@@ -26,9 +27,18 @@ import (
 	"paddock/internal/signin"
 )
 
+// version is Paddock's release version, stamped by the release build
+// (-ldflags "-X main.version=0.0.5"); "dev" for a build from source. A Hub
+// fetches the same version of this CLI for its nodes.
+var version = "dev"
+
 func main() {
 	// Claude Code, signing in for Paddock, handed over the page to open
 	if signin.TookOpenedURL(os.Args[1:]) {
+		return
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version" || os.Args[1] == "-v") {
+		fmt.Println("paddock", version)
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
