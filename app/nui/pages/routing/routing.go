@@ -62,7 +62,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Routing & groups"))
 		} else {
-			nui.PageHead(c, nui.T("Routing & groups"), nui.T("A group is a model name agents can use (group/coding); the gateway picks an account for every request."), nil)
+			nui.PageHead(c, nui.T("Routing & groups"), nui.T("A group is one name for several models. Choose it as an agent's model and every request goes to one of them: the one with quota left, or the one that suits how hard the request is."), nil)
 		}
 		if w == nil {
 			nui.Loading(c)
@@ -105,7 +105,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if st.adding {
 			nui.Card(c).Padding(14, 16).Margin(0, 0, 12, 0).Children(func() {
 				ui.Text(c, nui.T("Route by difficulty")).FontWeight(600).TextColor(k.Text)
-				ui.Text(c, nui.T("Each request to this group is scored light, standard or heavy (prompt size, context, effort, tools, keywords) and sent to that tier.")).
+				ui.Text(c, nui.T("Paddock rates each request light, standard or heavy from its size, its effort setting and what it asks for, and sends it to the model you set for that level.")).
 					FontSize(nui.FSSm).TextColor(k.Text3).Margin(4, 0, 0, 0)
 				tierEditor(c, p, st, "", nil, w.Models)
 			})
@@ -113,7 +113,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if len(w.Groups) == 0 {
 			if !st.adding {
 				nui.Empty(c, nui.T("No groups"), func() {
-					ui.Text(c, nui.T("Define groups in gateway.json; agents then ask for group/<name>.")).TextAlign(ui.Center)
+					ui.Text(c, nui.T("Add one with Difficulty group above: light requests go to a cheaper model, heavy ones to a stronger one. It then shows among the models to choose, as group/name.")).TextAlign(ui.Center)
 				})
 			}
 		} else {
