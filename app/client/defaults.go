@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"paddock/internal/agentcfg"
 )
 
 // AgentDefault is an agent program's defaults (internal/agentcfg
@@ -175,6 +177,81 @@ func modelList(ids []string, groups []Group) []ModelInfo {
 		}
 		seen[id] = true
 		out = append(out, ModelInfo{ID: id, Icon: IconFor(id), Group: strings.HasPrefix(id, "group/")})
+	}
+	return out
+}
+
+// PoolModelsFor is the quota pool's models a session of program can run,
+// reaching its models through the pool (pooled: not direct, not held to
+// its vendor's own accounts): every one for Claude Code and Codex, which
+// take any at launch (agentcfg.TakesPoolModels); for any other agent only
+// the one its own config is wired to (its default model), the others
+// being no model of its. None for a session that is not pooled.
+func PoolModelsFor(w *Workspace, program string, pooled bool) []ModelInfo {
+	if w == nil || !pooled {
+		return nil
+	}
+	if agentcfg.TakesPoolModels(program) {
+		return w.Models
+	}
+	wired := w.Defaults[program].Model
+	for _, m := range w.Models {
+		if m.ID == wired {
+			return []ModelInfo{m}
+		}
+	}
+	return nil
+}
+
+// PoolModelInPlace reports whether session a, running, switches to one of
+// the pool's models in place: through a built-in driver, which takes any
+// model mid-session. An adapter runs only its own rows (it would run
+// claude/claude-opus-5-5 as its opus row), so there a pool model hands the
+// conversation to a new session started on it.
+func PoolModelInPlace(a Agent) bool {
+	return a.Driver == "native" && agentcfg.TakesPoolModels(a.Program) && !a.Direct && a.Only == ""
+}
+
+// ModelRowFor is the row among a session's models that runs ref, one of
+// the pool's models (agentcfg.ModelRowFor: Codex's gpt-6-luna for
+// codex/gpt-6-luna), which agentd sets for it in place.
+func ModelRowFor(models []ModelOption, ref string) (string, bool) {
+	values := make([]string, len(models))
+	for i, m := range models {
+		values[i] = m.Value
+	}
+	return agentcfg.ModelRowFor(values, ref)
+}
+
+// RunnableModels is every model a new session of program can run, for the
+// pickers that start one (a new task, the agent's defaults, a split's
+// lines): the models the program reported when it last ran, then the
+// pool's that it takes (PoolModelsFor). A pool model asked of Claude Code
+// or Codex takes the session through the pool; any other program goes the
+// way its defaults say.
+func RunnableModels(w *Workspace, program string) []ModelInfo {
+	if w == nil {
+		return nil
+	}
+	var out []ModelInfo
+	seen := map[string]bool{}
+	add := func(m ModelInfo) {
+		if m.ID != "" && !seen[m.ID] {
+			seen[m.ID] = true
+			out = append(out, m)
+		}
+	}
+	for _, p := range w.Programs {
+		if p.ID == program && p.Reported != nil {
+			for _, m := range p.Reported.Models {
+				add(ModelInfo{ID: m.Value, Icon: p.Icon})
+			}
+			break
+		}
+	}
+	pooled := agentcfg.TakesPoolModels(program) || !w.Defaults[program].Direct
+	for _, m := range PoolModelsFor(w, program, pooled) {
+		add(m)
 	}
 	return out
 }

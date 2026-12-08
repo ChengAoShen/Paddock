@@ -824,9 +824,31 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		}
 		push(key, modelItem{id: m.Value, name: name, pool: pool, own: true})
 	}
+	progFor := func(icon string) string {
+		if w != nil {
+			for _, pr := range w.Programs {
+				if pr.Installed && pr.Icon == icon {
+					return pr.ID
+				}
+			}
+		}
+		return a.Program
+	}
+	// The pool's models the program a choice continues on can run: none
+	// for a direct session (its own sign-in cannot serve them), only its
+	// wiring's for an agent wired to one (client.PoolModelsFor).
+	pooled := !a.Direct && a.Only == ""
+	runs := map[string]map[string]bool{}
 	for _, m := range models {
-		if a.Direct || a.Only != "" {
-			break // the pool's models are not the agent's own sign-in's: a direct session is not offered them
+		prog := progFor(m.Icon)
+		if runs[prog] == nil {
+			runs[prog] = map[string]bool{}
+			for _, x := range client.PoolModelsFor(w, prog, pooled) {
+				runs[prog][x.ID] = true
+			}
+		}
+		if !runs[prog][m.ID] {
+			continue
 		}
 		key := m.Icon
 		if m.Group {
@@ -873,16 +895,6 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 			return ""
 		}
 		return nui.T("{0}% left", int(math.Max(0, math.Round(left))))
-	}
-	progFor := func(icon string) string {
-		if w != nil {
-			for _, pr := range w.Programs {
-				if pr.Installed && pr.Icon == icon {
-					return pr.ID
-				}
-			}
-		}
-		return a.Program
 	}
 	first := iconOf(a.Model)
 	if first == "" {
@@ -932,8 +944,10 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 				if o.Hovered() {
 					o.Background(k.Hover)
 				}
-				if o.Clicked() && it.own && ownsModel(d, it.id) {
-					// The agent's own model: it switches in place.
+				if o.Clicked() && (on || (it.own || progFor(v.icon) == a.Program) && switchesInPlace(d, it.id)) {
+					// The model it runs, or one it switches to in place: its
+					// own, the row that runs a pool model, any through a
+					// built-in driver.
 					cp.modelOpen = false
 					if !on {
 						setConfig(p, a.ID, "model", it.id)

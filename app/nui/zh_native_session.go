@@ -86,10 +86,12 @@ var zhNativeSession = map[string]string{
 	"from {0} tokens":                   "压缩前 {0} tokens",
 	"Mode: {0}":                         "模式：{0}",
 	"Model: {0}":                        "模型：{0}",
-	"Title: {0}":                        "标题：{0}",
-	"Retrying the request":              "正在重试请求",
-	"Rate limit reached":                "已达到速率限制",
-	"Rate limit warning":                "即将达到速率限制",
+	"{0} could not be set to {1}; it is running on {2}": "{0} 无法切换到 {1}，正在使用 {2}",
+	"its own default model":                             "它自己的默认模型",
+	"Title: {0}":                                        "标题：{0}",
+	"Retrying the request":                              "正在重试请求",
+	"Rate limit reached":                                "已达到速率限制",
+	"Rate limit warning":                                "即将达到速率限制",
 
 	// Side questions (side.go)
 	"Side question":     "旁支提问",

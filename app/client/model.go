@@ -648,13 +648,18 @@ func (a *AutoCompact) Percent(size int64) int {
 // quiet line of it: the context was compacted, the agent retries a
 // request or nears a limit (a notice), its mode, model or title changed.
 type Note struct {
-	Kind string `json:"kind"` // compaction | notice | mode | model | title | task
+	Kind string `json:"kind"` // compaction | notice | mode | model | model_refused | title | task
 	// Severity is a notice's: info, warning or error.
 	Severity string `json:"severity,omitempty"`
-	// Title is a notice's title; else the mode, model or title changed to.
+	// Title is a notice's title; else the mode, model or title changed
+	// to; the model asked for, when the agent could not be put on it
+	// (model_refused).
 	Title string `json:"title,omitempty"`
-	// Detail is a notice's description, a compaction's summary.
+	// Detail is a notice's description, a compaction's summary, the model
+	// a refused agent runs instead ("" its own default).
 	Detail string `json:"detail,omitempty"`
+	// Agent names the agent of a model_refused note.
+	Agent string `json:"agent,omitempty"`
 	// A compaction: Running until it is done, the context's tokens before
 	// and after when the agent tells them.
 	Running bool  `json:"running,omitempty"`

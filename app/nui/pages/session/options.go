@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -106,8 +107,7 @@ func setConfig(p *nui.Page, id, option string, value any) {
 // runs, so the model can be switched in place (the agent's own model
 // option) instead of by a handoff.
 func ownsModel(d *client.SessionDetail, model string) bool {
-	switch d.Agent.Status {
-	case client.StatusStopped, client.StatusError, client.StatusDone, client.StatusQueued:
+	if !agentRuns(d) {
 		return false
 	}
 	for _, m := range d.Models {
@@ -116,4 +116,31 @@ func ownsModel(d *client.SessionDetail, model string) bool {
 		}
 	}
 	return false
+}
+
+// agentRuns reports whether the session's agent is there to switch.
+func agentRuns(d *client.SessionDetail) bool {
+	switch d.Agent.Status {
+	case client.StatusStopped, client.StatusError, client.StatusDone, client.StatusQueued:
+		return false
+	}
+	return true
+}
+
+// switchesInPlace reports whether the running session switches to model
+// in place: a row of its own, the row that runs one of the pool's models
+// (client.ModelRowFor), or any pool model through a built-in driver
+// (client.PoolModelInPlace). Any other model is a handoff to a new
+// session started on it, which an adapter takes at launch.
+func switchesInPlace(d *client.SessionDetail, model string) bool {
+	if !agentRuns(d) {
+		return false
+	}
+	if ownsModel(d, model) {
+		return true
+	}
+	if _, ok := client.ModelRowFor(d.Models, model); ok {
+		return true
+	}
+	return strings.Contains(model, "/") && client.PoolModelInPlace(d.Agent)
 }

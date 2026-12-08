@@ -63,7 +63,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 		})
 	}
 	model := func(width float32) ui.Element {
-		return nui.ModelPicker(c, &m.Model, w.Models, "", width)
+		return nui.ModelPicker(c, &m.Model, client.RunnableModels(w, m.Program), "", width)
 	}
 	extras := func() {
 		ui.Row(c).Gap(4).MinWidth(0).Children(func() {

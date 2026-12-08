@@ -657,7 +657,7 @@ func lineOptions(w *client.Workspace, lc *lineCard) (progs, models, devices []nu
 	models = []nui.Option{{Value: "", Label: nui.T("Agent's own default")}}
 	found := lc.Model == ""
 	if w != nil {
-		for _, m := range w.Models {
+		for _, m := range client.RunnableModels(w, lc.Agent) {
 			o := nui.Option{Value: m.ID, Label: m.ID, Logo: m.Icon}
 			if m.Group {
 				o.Logo, o.Icon = "", "arrow.triangle.branch"

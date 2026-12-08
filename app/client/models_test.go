@@ -1,0 +1,81 @@
+package client
+
+import (
+	"reflect"
+	"testing"
+)
+
+func ids(ms []ModelInfo) []string {
+	var out []string
+	for _, m := range ms {
+		out = append(out, m.ID)
+	}
+	return out
+}
+
+// The pickers offer what a program can run: its own models as it reported
+// them, every pool model for Claude Code and Codex (they take any at
+// launch), and for another agent only the pool model its config is wired
+// to; a direct session none of the pool's.
+func TestRunnableModels(t *testing.T) {
+	pool := modelList([]string{"claude/claude-opus-5-5", "codex/gpt-6-luna"}, []Group{{ID: "coding"}})
+	w := &Workspace{Models: pool, Defaults: map[string]AgentDefault{
+		"opencode": {Model: "codex/gpt-6-luna"},
+		"kimi":     {Model: "codex/gpt-6-luna", Direct: true},
+	}, Programs: []Program{
+		{ID: "claude", Icon: "claudecode", Reported: &AgentReported{Models: []ModelOption{{Value: "default"}, {Value: "opus"}}}},
+		{ID: "opencode", Icon: "opencode", Reported: &AgentReported{Models: []ModelOption{{Value: "anthropic/claude-sonnet-4"}}}},
+	}}
+	for _, c := range []struct {
+		program string
+		want    []string
+	}{
+		{"claude", []string{"default", "opus", "group/coding", "claude/claude-opus-5-5", "codex/gpt-6-luna"}},
+		{"codex", []string{"group/coding", "claude/claude-opus-5-5", "codex/gpt-6-luna"}},
+		{"opencode", []string{"anthropic/claude-sonnet-4", "codex/gpt-6-luna"}},
+		{"kimi", nil},
+		{"goose", nil},
+	} {
+		if got := ids(RunnableModels(w, c.program)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.program, got, c.want)
+		}
+	}
+	if got := PoolModelsFor(w, "claude", false); got != nil {
+		t.Errorf("a direct session is offered %q", ids(got))
+	}
+}
+
+// A pool model is the session's own row of that model (the same rule as
+// agentd's), and switches in place through a built-in driver only.
+func TestModelRowForAndInPlace(t *testing.T) {
+	rows := []ModelOption{{Value: "gpt-6.2-sol"}, {Value: "gpt-6-luna"}}
+	if v, ok := ModelRowFor(rows, "codex/gpt-6-luna"); !ok || v != "gpt-6-luna" {
+		t.Errorf("codex ref: %q %v", v, ok)
+	}
+	if _, ok := ModelRowFor([]ModelOption{{Value: "opus"}}, "claude/claude-opus-5-5"); ok {
+		t.Error("an alias row taken for an id")
+	}
+	if !PoolModelInPlace(Agent{Program: "claude", Driver: "native"}) || PoolModelInPlace(Agent{Program: "claude"}) ||
+		PoolModelInPlace(Agent{Program: "codex", Driver: "native", Direct: true}) {
+		t.Error("PoolModelInPlace")
+	}
+}
+
+// agentd's notice that the agent could not be put on the session's model
+// is a warning line naming the model asked for and the one it runs.
+func TestFoldModelRefused(t *testing.T) {
+	f := newFolder()
+	f.event("notice", map[string]any{"message": "Codex could not be set to gpt-9; it is running on GPT-6.2 Sol",
+		"model": map[string]string{"agent": "Codex", "asked": "gpt-9", "actual": "GPT-6.2 Sol"}})
+	f.event("notice", map[string]any{"message": "something else"})
+	if len(f.c.items) != 2 {
+		t.Fatalf("%d items", len(f.c.items))
+	}
+	n := f.c.items[0].Note
+	if n == nil || n.Kind != "model_refused" || n.Severity != "warning" || n.Agent != "Codex" || n.Title != "gpt-9" || n.Detail != "GPT-6.2 Sol" {
+		t.Fatalf("note %+v", n)
+	}
+	if f.c.items[1].Note != nil || f.c.items[1].Text != "something else" {
+		t.Fatalf("plain notice %+v", f.c.items[1])
+	}
+}

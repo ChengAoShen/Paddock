@@ -353,10 +353,21 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			// end or failed.
 			Compact string `json:"compact"`
 			Percent int    `json:"percent"`
+			// Model: the agent could not be put on the session's model
+			// (agentd.ModelRefusal).
+			Model *struct {
+				Agent  string `json:"agent"`
+				Asked  string `json:"asked"`
+				Actual string `json:"actual"`
+			} `json:"model"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
 		if e.Kind == "notice" && m.Compact != "" {
 			c.autoCompact(e.Time, m.Compact, m.Percent, m.Message)
+			break
+		}
+		if r := m.Model; e.Kind == "notice" && r != nil && r.Asked != "" {
+			c.note(e.Time, m.Message, Note{Kind: "model_refused", Severity: "warning", Agent: r.Agent, Title: r.Asked, Detail: r.Actual})
 			break
 		}
 		c.add(Item{Kind: e.Kind, Time: e.Time, Text: m.Message})

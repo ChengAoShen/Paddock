@@ -258,18 +258,25 @@ func TestNoteLines(t *testing.T) {
 		}
 	}
 	for n, want := range map[*client.Note]string{
-		{Kind: "compaction", Running: true}:                     "Compacting context…",
-		{Kind: "compaction", Before: 1200}:                      "Context compacted · from 1.2k tokens",
-		{Kind: "mode", Title: "edit"}:                           "Mode: Auto-allow edits",
-		{Kind: "mode", Title: "full-access"}:                    "Mode: full-access",
-		{Kind: "model", Title: "Opus"}:                          "Model: Opus",
-		{Kind: "title", Title: "Passkeys"}:                      "Title: Passkeys",
-		{Kind: "notice", Title: "Rate limit reached"}:           "Rate limit reached",
-		{Kind: "notice", Title: "Heads up", Detail: "disk low"}: "Heads up · disk low",
+		{Kind: "compaction", Running: true}:                                            "Compacting context…",
+		{Kind: "compaction", Before: 1200}:                                             "Context compacted · from 1.2k tokens",
+		{Kind: "mode", Title: "edit"}:                                                  "Mode: Auto-allow edits",
+		{Kind: "mode", Title: "full-access"}:                                           "Mode: full-access",
+		{Kind: "model", Title: "Opus"}:                                                 "Model: Opus",
+		{Kind: "title", Title: "Passkeys"}:                                             "Title: Passkeys",
+		{Kind: "notice", Title: "Rate limit reached"}:                                  "Rate limit reached",
+		{Kind: "notice", Title: "Heads up", Detail: "disk low"}:                        "Heads up · disk low",
+		{Kind: "model_refused", Agent: "Codex", Title: "gpt-9", Detail: "GPT-6.2 Sol"}: "Codex could not be set to gpt-9; it is running on GPT-6.2 Sol",
+		{Kind: "model_refused", Agent: "Goose", Title: "claude-opus-5-5"}:              "Goose could not be set to claude-opus-5-5; it is running on its own default model",
 	} {
 		if got := noteText(n); got != want {
 			t.Errorf("noteText(%+v) = %q, want %q", *n, got, want)
 		}
+	}
+	nui.SetLang("zh")
+	defer nui.SetLang("en")
+	if got := noteText(&client.Note{Kind: "model_refused", Agent: "Codex", Title: "gpt-9"}); got != "Codex 无法切换到 gpt-9，正在使用 它自己的默认模型" {
+		t.Errorf("zh: %q", got)
 	}
 }
 

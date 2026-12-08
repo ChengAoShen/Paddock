@@ -90,3 +90,34 @@ func TestNoOptionsNoPill(t *testing.T) {
 		t.Error("an options menu with nothing in it")
 	}
 }
+
+// The composer switches a running session in place to its own rows, to
+// the row that runs a pool model, and through a built-in driver to any
+// pool model; any other model is a handoff to a new session on it.
+func TestSwitchesInPlace(t *testing.T) {
+	codex := &client.SessionDetail{Agent: client.Agent{Program: "codex", Status: client.StatusIdle},
+		Models: []client.ModelOption{{Value: "gpt-6.2-sol"}, {Value: "gpt-6-luna"}}}
+	claude := &client.SessionDetail{Agent: client.Agent{Program: "claude", Status: client.StatusIdle},
+		Models: []client.ModelOption{{Value: "default"}, {Value: "opus"}}}
+	native := &client.SessionDetail{Agent: client.Agent{Program: "claude", Driver: "native", Status: client.StatusIdle},
+		Models: claude.Models}
+	stopped := &client.SessionDetail{Agent: client.Agent{Program: "codex", Status: client.StatusStopped}, Models: codex.Models}
+	for _, c := range []struct {
+		d     *client.SessionDetail
+		model string
+		want  bool
+	}{
+		{codex, "gpt-6.2-sol", true},
+		{codex, "codex/gpt-6-luna", true},
+		{codex, "claude/claude-opus-5-5", false},
+		{claude, "opus", true},
+		{claude, "claude/claude-opus-5-5", false},
+		{native, "claude/claude-opus-5-5", true},
+		{native, "group/coding", true},
+		{stopped, "gpt-6.2-sol", false},
+	} {
+		if got := switchesInPlace(c.d, c.model); got != c.want {
+			t.Errorf("%s %q %s: %v, want %v", c.d.Agent.Program, c.d.Agent.Driver, c.model, got, c.want)
+		}
+	}
+}

@@ -363,7 +363,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 		editorRow(c, p, "defaults", 4, func() {
 			field(nui.T("Default model"), func() {
 				v := cur.Model
-				if fit(p, nui.ModelPicker(c, &v, w.Models, "", 240)).Changed() {
+				if fit(p, nui.ModelPicker(c, &v, client.RunnableModels(w, pr.ID), "", 240)).Changed() {
 					save(func(d *client.AgentDefault) { d.Model = v })
 				}
 			})

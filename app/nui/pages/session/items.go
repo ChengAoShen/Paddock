@@ -537,7 +537,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	}
 }
 
-var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "title": "rename",
+var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "model_refused": "cpu", "title": "rename",
 	"account": "person.crop.circle", "task": "terminal"}
 
 // noteText words a note (client.Note): what happened around the
@@ -569,6 +569,12 @@ func noteText(n *client.Note) string {
 		return nui.T("Mode: {0}", name)
 	case "model":
 		return nui.T("Model: {0}", n.Title)
+	case "model_refused":
+		running := n.Detail
+		if running == "" {
+			running = nui.T("its own default model")
+		}
+		return nui.T("{0} could not be set to {1}; it is running on {2}", n.Agent, n.Title, running)
 	case "title":
 		return nui.T("Title: {0}", n.Title)
 	case "account":
