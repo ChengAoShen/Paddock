@@ -99,7 +99,20 @@ func TestMakeThisTheHub(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	frames(tt)
-	for _, s := range []string{"Set build.tail1234.ts.net as the Hub", "What is on the current Hub stays there.",
+	for _, s := range []string{"Set build.tail1234.ts.net as the Hub", "What is on the current Hub stays there.", "How it works"} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q: %q", s, tt.Texts())
+		}
+	}
+	// The explanations fold away; the warning stays.
+	if tt.HasText("To switch back") || tt.HasText("becomes the Hub, where") {
+		t.Fatalf("explanations not folded: %q", tt.Texts())
+	}
+	if err := tt.Click("How it works"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt)
+	for _, s := range []string{"build.tail1234.ts.net becomes the Hub, where new agents, conversations and subscriptions live.",
 		"To switch back: Settings › Data › Source › This machine."} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())

@@ -183,7 +183,7 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 				ui.Text(c, nui.T("First time connecting to {0}. Check that the host shows this fingerprint:", h.trustHost)).
 					FontSize(nui.FSSm).TextColor(k.Text)
 				ui.Text(c, h.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
-				nui.Faint(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
+				nui.HowItWorks(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
 				return
 			case !h.started && h.needPassword:
 				ui.Text(c, nui.T("{0} did not accept your SSH keys. Enter its password once to install a key. It is not saved.", host)).
@@ -196,9 +196,8 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 				}
 				return
 			}
-			ui.Text(c, nui.T("{0} becomes the Hub, where new agents, conversations and subscriptions live. This machine runs agents for it too.", host)).
-				FontSize(nui.FSSm).TextColor(k.Text)
-			ui.Text(c, nui.T("What is on the current Hub stays there.")).FontSize(nui.FSSm).TextColor(k.Text2)
+			// the warning stays; what it does folds away
+			ui.Text(c, nui.T("What is on the current Hub stays there.")).FontSize(nui.FSSm).TextColor(k.Text)
 			if h.started {
 				nui.CardList(c, func() {
 					for _, s := range hubSteps {
@@ -215,7 +214,9 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 			if h.hubID != "" {
 				ui.Text(c, nui.T("This machine is paired with {0}. Nothing has switched yet.", h.hubTo)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 			}
-			nui.Faint(c, nui.T("To switch back: Settings › Data › Source › This machine."))
+			nui.HowItWorks(c,
+				nui.T("{0} becomes the Hub, where new agents, conversations and subscriptions live. This machine runs agents for it too.", host),
+				nui.T("To switch back: Settings › Data › Source › This machine."))
 		})
 	}, func() {
 		switch {

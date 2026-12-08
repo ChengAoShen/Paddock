@@ -32,6 +32,11 @@ func init() {
 		"No newer release is available to {0} yet":                          "{0} 还看不到更新的版本",
 		"{0} cannot check for updates now":                                  "{0} 现在无法检查更新",
 		"{0} is too old to update from here; update Paddock on it directly": "{0} 太旧，无法从这里更新，请直接在那台机器上更新 Paddock",
+		// The Set as Hub and add-a-machine dialogs' folded explanations.
+		"How it works":                   "工作原理",
+		"Run this on the machine to add": "在要添加的机器上运行这条命令",
+		"Paddock connects over SSH, puts itself there and starts its agent service.": "Paddock 通过 SSH 连接，把自己放到那台机器上并启动 Agent 服务。",
+		"That machine then reaches the Hub by itself and runs agents for it.":        "之后那台机器会自己连到 Hub，并为它运行 Agent。",
 	} {
 		zhNative[en] = zh
 	}

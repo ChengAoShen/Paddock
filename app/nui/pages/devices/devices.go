@@ -883,7 +883,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 					ui.Text(c, nui.T("First time connecting to {0}. Check that the host shows this fingerprint:", a.trustHost)).
 						FontSize(nui.FSSm).TextColor(k.Text)
 					ui.Text(c, a.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
-					nui.Faint(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
+					nui.HowItWorks(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
 				case a.needPassword:
 					ui.Text(c, nui.T("{0} did not accept your SSH keys. Enter its password once to install a key. It is not saved.", strings.TrimSpace(a.host))).
 						FontSize(nui.FSSm).TextColor(k.Text)
@@ -897,7 +897,6 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 						nui.ErrorText(c, nui.T("Wrong password, try again."))
 					}
 				default:
-					ui.Text(c, nui.T("It joins this network and runs agents for the Hub")).FontSize(nui.FSSm).TextColor(k.Text2)
 					ui.Row(c.Key("f:invite")).Gap(6).AlignItems(ui.Center).Children(func() {
 						nui.Faint(c, nui.T("Cannot reach it from here?"))
 						if nui.Btn(c, nui.T("Invite it with a code"), "link", nui.BtnGhost, nui.BtnSm).Clicked() {
@@ -977,6 +976,9 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 						nui.SectLabel(c, nui.T("Name (optional)"))
 						nui.TextBox(c, &a.name, "build-server")
 					})
+					nui.HowItWorks(c,
+						nui.T("It joins this network and runs agents for the Hub"),
+						nui.T("Paddock connects over SSH, puts itself there and starts its agent service."))
 				}
 				if a.busy {
 					nui.Faint(c, nui.T("Connecting and installing… up to a minute the first time"))
@@ -1023,7 +1025,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 		open := true
 		nui.SheetDialog(c, &open, nui.T("Invite a machine"), 460, func() {
 			ui.Column(c).Gap(12).Children(func() {
-				ui.Text(c, nui.T("For a machine this one cannot reach. Install Paddock there and run this command.")).FontSize(nui.FSSm).TextColor(k.Text2)
+				ui.Text(c, nui.T("Run this on the machine to add")).FontSize(nui.FSSm).TextColor(k.Text2)
 				if a.busy {
 					nui.Loading(c)
 				}
@@ -1048,6 +1050,8 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 				if a.err != "" {
 					nui.ErrorText(c, a.err)
 				}
+				nui.HowItWorks(c, nui.T("For a machine this one cannot reach. Install Paddock there and run this command."),
+					nui.T("That machine then reaches the Hub by itself and runs agents for it."))
 			})
 		}, func() {
 			if inv := a.inv; inv != nil && nui.Btn(c, nui.T("Copy"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
