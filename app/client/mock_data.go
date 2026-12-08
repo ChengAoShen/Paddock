@@ -50,7 +50,7 @@ func seed(now time.Time) *mockState {
 	w.Agents = []Agent{
 		{ID: "a-lead", TaskID: "t-passkey", Name: "Lead", Role: RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
 			Model: "claude-opus-5-5", ModelIcon: "claude", Device: "Studio Mac", Status: StatusRunning, Activity: "Reviewing Backend's WebAuthn handlers",
-			Branch: "paddock/passkey-signin", Turns: 9, TokensIn: 412_000, TokensOut: 38_400, CostUSD: 4.12, Started: ago(52 * m), Updated: ago(1 * m),
+			Branch: "paddock/passkey-signin", Turns: 9, TokensIn: 412_000, TokensOut: 38_400, ContextUsed: 124_000, ContextSize: 200_000, CostUSD: 4.12, Started: ago(52 * m), Updated: ago(1 * m),
 			Timeline: []Span{span(52*m, 47*m, "think", "Plan"), span(47*m, 41*m, "tool", "Explore codebase"), span(41*m, 38*m, "message", "Delegate"),
 				span(38*m, 20*m, "wait", "Workers"), span(20*m, 12*m, "tool", "Review"), span(12*m, 0, "think", "Review handlers")}},
 		{ID: "a-explore", TaskID: "t-passkey", ParentID: "a-lead", Name: "Explore", Role: RoleSubagent, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode",
@@ -63,7 +63,7 @@ func seed(now time.Time) *mockState {
 			Timeline: []Span{span(9*m, 0, "tool", "Run tests")}},
 		{ID: "a-backend", TaskID: "t-passkey", ParentID: "a-lead", Name: "Backend", Role: RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex",
 			Model: "gpt-6.2-sol", ModelIcon: "openai", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to edit internal/auth/passkey.go",
-			Branch: "paddock/passkey-signin/backend", Turns: 6, TokensIn: 288_000, TokensOut: 41_900, CostUSD: 0, Started: ago(40 * m), Updated: ago(2 * m),
+			Branch: "paddock/passkey-signin/backend", Turns: 6, TokensIn: 288_000, TokensOut: 41_900, ContextUsed: 372_000, ContextSize: 400_000, CostUSD: 0, Started: ago(40 * m), Updated: ago(2 * m),
 			Timeline: []Span{span(40*m, 33*m, "think", "Design"), span(33*m, 14*m, "edit", "Handlers"), span(14*m, 6*m, "tool", "Tests"), span(6*m, 2*m, "edit", "Credential store"), span(2*m, 0, "wait", "Approval")}},
 		{ID: "a-frontend", TaskID: "t-passkey", ParentID: "a-lead", Name: "Frontend", Role: RoleWorker, Program: "antigravity", ProgramName: "Antigravity CLI", Icon: "antigravity",
 			Model: "gemini-3.1-pro", ModelIcon: "gemini", Device: "Studio Mac", Status: StatusWaiting, Activity: "Wants to run npm install",

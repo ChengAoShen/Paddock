@@ -427,3 +427,87 @@ func TestMentionAt(t *testing.T) {
 		}
 	}
 }
+
+// TestRewindToAMessage: a user message's menu offers "Rewind to here"; after
+// the confirmation the conversation ends before that message. An agent's
+// message does not offer it.
+func TestRewindToAMessage(t *testing.T) {
+	a, m := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if err := m.Prompt(t.Context(), "a-lead", client.PromptInput{Text: "Please rewind me"}); err != nil {
+		t.Fatal(err)
+	}
+	// The sample agent answers a moment later; wait so the page is still.
+	for i := 0; i < 200 && detail(t, m, "a-lead").Busy; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	tt.Frame()
+	tt.Frame()
+	var user, reply client.Item
+	for _, it := range detail(t, m, "a-lead").Items {
+		if it.Kind == "user" && tt.HasText(it.Text) {
+			user = it
+		}
+		if it.Kind == "agent" && tt.HasText(strings.SplitN(it.Text, "\n", 2)[0]) {
+			reply = it
+		}
+	}
+	if user.ID == "" || reply.ID == "" {
+		t.Fatalf("no visible user or agent message: %q", tt.Texts())
+	}
+	if err := tt.RightClick(strings.SplitN(reply.Text, "\n", 2)[0]); err == nil && strings.Contains(strings.Join(tt.Menu(), "|"), "Rewind to here") {
+		t.Errorf("an agent message offers rewind: %q", tt.Menu())
+	}
+	tt.CloseMenu()
+	// Right-click beside the text (on the bubble), not on the selectable text.
+	r, ok := tt.Find(user.Text)
+	if !ok {
+		t.Fatalf("no %q", user.Text)
+	}
+	tt.RightClickAt(r.X-4, r.Y+r.H/2)
+	if !strings.Contains(strings.Join(tt.Menu(), "|"), "Rewind to here") {
+		t.Fatalf("no Rewind to here in %q", tt.Menu())
+	}
+	if err := tt.ChooseMenuItem("Rewind to here"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Rewind the conversation to this message?") {
+		t.Fatalf("no confirmation: %q", tt.Texts())
+	}
+	if err := tt.Click("Rewind to here"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, it := range detail(t, m, "a-lead").Items {
+		if it.Text == user.Text || it.Text == reply.Text {
+			t.Errorf("%q is still there after the rewind", it.Text)
+		}
+	}
+}
+
+// TestContextUse: the header shows how full the context is; hidden when the
+// size is unknown; only the percentage on a phone.
+func TestContextUse(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if !tt.HasText("Context 62%") {
+		t.Errorf("no context use: %q", tt.Texts())
+	}
+	a, _ = newApp(t, "/session/a-backend", true)
+	tt = ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt.Frame()
+	if !tt.HasText("93%") || tt.HasText("Context 93%") {
+		t.Errorf("phone context use: %q", tt.Texts())
+	}
+	a, _ = newApp(t, "/session/a-explore", false)
+	tt = ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "Context ") {
+			t.Errorf("context use of an unknown size: %q", s)
+		}
+	}
+}

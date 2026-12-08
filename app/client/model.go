@@ -156,15 +156,19 @@ type Agent struct {
 	Activity  string    `json:"activity,omitempty"` // what it is doing now
 	// View is "terminal" while the session shows its agent's own TUI
 	// (terminal mode); "" in conversation mode.
-	View      string    `json:"view,omitempty"`
-	Branch    string    `json:"branch,omitempty"`
-	Dir       string    `json:"dir,omitempty"`
-	Turns     int       `json:"turns"`
-	TokensIn  int64     `json:"tokens_in"`
-	TokensOut int64     `json:"tokens_out"`
-	CostUSD   float64   `json:"cost_usd"`
-	Started   time.Time `json:"started"`
-	Updated   time.Time `json:"updated"`
+	View      string `json:"view,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	Dir       string `json:"dir,omitempty"`
+	Turns     int    `json:"turns"`
+	TokensIn  int64  `json:"tokens_in"`
+	TokensOut int64  `json:"tokens_out"`
+	// ContextUsed of ContextSize tokens fill the model's window; Size 0
+	// when unknown.
+	ContextUsed int64     `json:"context_used,omitempty"`
+	ContextSize int64     `json:"context_size,omitempty"`
+	CostUSD     float64   `json:"cost_usd"`
+	Started     time.Time `json:"started"`
+	Updated     time.Time `json:"updated"`
 	// Timeline is the agent's activity over time, for the timeline view.
 	Timeline []Span `json:"timeline,omitempty"`
 	// Iteration is the round of a loop this agent runs (from 1); a loop's
@@ -647,6 +651,9 @@ type TeamOps interface {
 	Handoff(ctx context.Context, sessionID string, in HandoffInput) (string, error)
 	// Rewind undoes the session's last turn: files and conversation.
 	Rewind(ctx context.Context, sessionID string) error
+	// RewindTo undoes the conversation back to before one user message,
+	// given as the page's item (its id; its time for the stored message).
+	RewindTo(ctx context.Context, sessionID, itemID string, at time.Time) error
 	// Merge asks the task's lead to merge sessions' branches.
 	Merge(ctx context.Context, taskID string, sessions []string) (string, error)
 	// SendTeam posts the human's message on a task's bus ("" is the lead),

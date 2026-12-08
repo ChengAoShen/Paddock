@@ -151,7 +151,42 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 		parts = append(parts, d.Account)
 	}
 	tip := fmt.Sprintf("%s %s · %s %s · $%.2f · %d %s", nui.TokensText(a.TokensIn), nui.T("Input"), nui.TokensText(a.TokensOut), nui.T("Output"), a.CostUSD, a.Turns, nui.T("turns"))
-	ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)
+		contextUse(c, p, a)
+	})
+}
+
+// contextUse is how full the model's window is: faint, orange from 80%,
+// red from 95%; nothing while the size is unknown. A phone shows only the
+// percentage.
+func contextUse(c *ui.Context, p *nui.Page, a client.Agent) {
+	if a.ContextSize <= 0 {
+		return
+	}
+	k := nui.Tok(c)
+	pct := float32(a.ContextUsed) * 100 / float32(a.ContextSize)
+	col := k.Text3
+	bar := k.Accent
+	switch {
+	case pct >= 95:
+		col, bar = k.Red, k.Red
+	case pct >= 80:
+		col, bar = k.Orange, k.Orange
+	}
+	label := fmt.Sprintf("%.0f%%", pct)
+	if !p.Phone {
+		label = nui.T("Context") + " " + label
+	}
+	tip := nui.T("{0} of {1} tokens of context used", nui.TokensText(a.ContextUsed), nui.TokensText(a.ContextSize))
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, label).FontSize(nui.FSXs).TextColor(col).SingleLine()
+		if !p.Phone {
+			ui.Box(c).Width(40).Height(3).Radius(2).Background(k.Track).Clip().Children(func() {
+				ui.Box(c).WidthPercent(max(0, min(100, pct))).FillHeight().Background(bar)
+			})
+		}
+	}).Tooltip(tip)
 }
 
 // nameView is the agent's name; a double click renames it.

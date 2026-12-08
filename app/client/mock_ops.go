@@ -108,6 +108,25 @@ func (m *Mock) Rewind(ctx context.Context, id string) error {
 	return errors.New("nothing to undo")
 }
 
+// RewindTo drops the user message itemID and everything after it.
+func (m *Mock) RewindTo(ctx context.Context, id, itemID string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.st.sessions[id]
+	if d == nil {
+		return fmt.Errorf("no session %s", id)
+	}
+	for i, it := range d.Items {
+		if it.ID == itemID && it.Kind == "user" {
+			d.Items = d.Items[:i]
+			m.addItemLocked(id, Item{Kind: "checkpoint", Text: "Rewound to a message; files restored"})
+			m.notify(Change{Kind: "session", SessionID: id})
+			return nil
+		}
+	}
+	return errors.New("no such message")
+}
+
 func (m *Mock) Merge(ctx context.Context, taskID string, sessions []string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

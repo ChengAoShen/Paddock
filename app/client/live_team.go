@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -159,7 +160,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
 				Model: nonEmpty(m.Model, sm.Model), ModelIcon: IconFor(nonEmpty(m.Model, sm.Model)), Device: machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
 				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.Direct, Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
-				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, Started: m.Created, Updated: m.Updated})
+				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, Started: m.Created, Updated: m.Updated})
 		}
 		// Sub-agents come from the tree.
 		var walk func(parent string, ns []*TeamNode)
@@ -329,6 +330,30 @@ func (l *Live) Rewind(ctx context.Context, id string) error {
 		}
 	}
 	return errors.New("nothing to undo")
+}
+
+// RewindTo rewinds to before the user message shown at time at: the last
+// user message stored at or before it (the store lags the event a little).
+func (l *Live) RewindTo(ctx context.Context, id, itemID string, at time.Time) error {
+	msgs, err := l.agentd.SessionMessages(ctx, id)
+	if err != nil {
+		return err
+	}
+	pick := ""
+	for _, m := range msgs {
+		if m.Created.After(at.Add(500 * time.Millisecond)) {
+			break
+		}
+		if m.Role == "user" {
+			pick = m.ID
+		}
+	}
+	if pick == "" {
+		return errors.New("that message is not in the store")
+	}
+	_, err = l.agentd.Op(ctx, id, "rewind", map[string]any{"message": pick})
+	l.dropConv(id)
+	return err
 }
 
 func (l *Live) Merge(ctx context.Context, taskID string, sessions []string) (string, error) {
