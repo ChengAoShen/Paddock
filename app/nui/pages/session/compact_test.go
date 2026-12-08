@@ -1,0 +1,79 @@
+package session
+
+import (
+	"context"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+)
+
+// noCommands is the sample whose agents list no commands.
+type noCommands struct{ *client.Mock }
+
+func (n noCommands) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
+	d, err := n.Mock.Session(ctx, id)
+	if d != nil {
+		d.Commands = nil
+	}
+	return d, err
+}
+
+// "Compact now" beside the context meter sends the agent its compact
+// command; an agent with none has it disabled, saying why.
+func TestCompactNow(t *testing.T) {
+	a, m := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if ok, why := canCompact(detail(t, m, "a-lead")); !ok || why != "" {
+		t.Fatalf("the sample session cannot compact: %q", why)
+	}
+	n := len(detail(t, m, "a-lead").Items)
+	if err := tt.Click("Compact now"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+	d := detail(t, m, "a-lead")
+	sent := false
+	for _, it := range d.Items[n:] {
+		sent = sent || (it.Kind == "user" && it.Text == "/compact")
+	}
+	for _, q := range d.Queue {
+		sent = sent || q.Text == "/compact"
+	}
+	if !sent {
+		t.Fatalf("/compact was not sent: %+v, queue %+v", d.Items[n:], d.Queue)
+	}
+
+	// No command, no compaction: the button is there, and does nothing.
+	a, m = newAppOn(t, func(m *client.Mock) client.Source { return noCommands{m} }, "/session/a-lead", false)
+	tt = ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	d, _ = noCommands{m}.Session(t.Context(), "a-lead")
+	if ok, why := canCompact(d); ok || why != "This agent has no compact command" {
+		t.Fatalf("an agent without the command: %v %q", ok, why)
+	}
+	if _, ok := tt.Find("Compact now"); !ok {
+		t.Fatalf("no disabled button: %q", tt.Texts())
+	}
+	n = len(detail(t, m, "a-lead").Items)
+	_ = tt.Click("Compact now")
+	tt.Frame()
+	if d := detail(t, m, "a-lead"); len(d.Items) != n || len(d.Queue) != 0 {
+		t.Errorf("a disabled Compact now sent something: %+v", d.Items[n:])
+	}
+	// A stopped session says so.
+	d.Agent.Status = client.StatusStopped
+	d.Commands = []client.Command{{Name: "compact"}}
+	if ok, why := canCompact(d); ok || why != "The session is not running" {
+		t.Errorf("a stopped session: %v %q", ok, why)
+	}
+	// The phone has no room for it by the meter (it is in the menu).
+	a, _ = newApp(t, "/session/a-backend", true)
+	tt = ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt.Frame()
+	if _, ok := tt.Find("Compact now"); ok {
+		t.Error("Compact now beside the phone's meter")
+	}
+}

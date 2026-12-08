@@ -47,7 +47,7 @@ func init() {
 		"Compact now": "立即压缩",
 		"Summarize the conversation so far to free up context": "总结目前的对话以腾出上下文",
 		"This agent has no compact command":                    "这个 Agent 没有压缩命令",
-		"Wait for the turn to end to compact":                  "等这一轮结束后再压缩",
+		"The session is not running":                           "会话没有在运行",
 	} {
 		zhNative[en] = zh
 	}

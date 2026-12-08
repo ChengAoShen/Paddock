@@ -153,6 +153,7 @@ func meta(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a))
 		contextUse(c, p, a)
+		compactButton(c, p, d, w)
 	})
 }
 
@@ -295,7 +296,7 @@ func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 }
 
 // opsMenu is the header's ⋯: fork, hand off, undo the last turn, merge
-// into the lead, rename, export, the terminal, stop the team.
+// into the lead, compact now, rename, export, the terminal, stop the team.
 func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	a := d.Agent
 	var progs []client.Program
@@ -374,6 +375,12 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 					_, err = t.Merge(ctx, d.Task.ID, []string{a.ID, lead})
 					return "", err
 				})
+			}
+		}
+		if nui.Can(w, "full") {
+			ok, why := canCompact(d)
+			if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize the conversation so far to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
+				compactNow(p, a.ID)
 			}
 		}
 		m.Separator()
