@@ -42,17 +42,20 @@
 
 **安装**（在 [Releases](https://github.com/ChengAoShen/Paddock/releases/latest) 下载）：
 
-- **macOS**：按芯片下载 Apple 芯片或 Intel 的 `.dmg`，或 `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
-- **Windows**：运行 `paddock-setup-…-amd64.exe`（或 `arm64`）；或下载便携版 `…-windows-amd64-portable.zip`，解压直接运行 `Paddock.exe`，免安装；或在 PowerShell 里 `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
-- **Linux**：`.deb` / `.rpm`，或 `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
-- **Android**：`.apk`；iOS 即将上架 TestFlight。
+| 系统 | 下载 | 或在终端里 |
+|---|---|---|
+| **macOS** | Apple 芯片或 Intel 的 `.dmg` | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
+| **Windows** | `paddock-setup-…-amd64.exe`（或 `arm64`），或便携版 `.zip`：解压后运行 `Paddock.exe` | `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 \| iex`（PowerShell） |
+| **Linux** | `.deb` 或 `.rpm` | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
+| **Android** | `.apk` | |
+| **iOS** | TestFlight；即将上架 App Store | |
 
 **第一次使用**：
 
-1. 打开 Paddock，选择**这台电脑**：它会在 **Agent 程序** 里找到你已安装的 Agent（Claude Code、Codex、OpenCode……），其他的可以一键安装和设置。
+1. 打开 Paddock，选择**使用这台机器**：它会在 **Agent 程序** 里找到你已安装的 Agent（Claude Code、Codex、OpenCode……），其他的可以一键安装和设置。
 2. 在**订阅与额度**里加入你的订阅和 API Key，所有 Agent 都能用这个额度池。
 3. 点看板上的**新建**：选项目、工作流和 Agent，写下任务，开始。审批会集中到看板右侧。
-4. 手机上：在电脑的 **设备 › 配对设备** 打开二维码，用手机扫码。
+4. 手机上：在机器上的 **设备 › 配对设备** 打开二维码，用手机扫码。
 
 **从源码运行**（Go 1.27+）：`cd app && go tool mygo dev`
 

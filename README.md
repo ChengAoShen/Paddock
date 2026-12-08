@@ -42,25 +42,28 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 
 **Install** (from [Releases](https://github.com/ChengAoShen/Paddock/releases/latest)):
 
-- **macOS**: download the `.dmg` for Apple silicon or Intel, or `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
-- **Windows**: run `paddock-setup-…-amd64.exe` (or `arm64`); or take the portable `…-windows-amd64-portable.zip` and run `Paddock.exe`, nothing to install; or in PowerShell `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 | iex`
-- **Linux**: the `.deb` / `.rpm`, or `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh | sh`
-- **Android**: the `.apk`; iOS is on its way to TestFlight.
+| System | Download | Or from a terminal |
+|---|---|---|
+| **macOS** | `.dmg` for Apple silicon or Intel | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
+| **Windows** | `paddock-setup-…-amd64.exe` (or `arm64`), or the portable `.zip`: unzip and run `Paddock.exe` | `irm https://github.com/ChengAoShen/Paddock/releases/latest/download/install.ps1 \| iex` (PowerShell) |
+| **Linux** | `.deb` or `.rpm` | `curl -fsSL https://github.com/ChengAoShen/Paddock/releases/latest/download/install.sh \| sh` |
+| **Android** | `.apk` | |
+| **iOS** | TestFlight; App Store soon | |
 
 **First run**:
 
-1. Open Paddock and choose **Use this computer**: it finds the agents you have installed (Claude Code, Codex, OpenCode…) under **Agent programs**, and installs or sets up the others in one click.
+1. Open Paddock and choose **Use this machine**: it finds the agents you have installed (Claude Code, Codex, OpenCode…) under **Agent programs**, and installs or sets up the others in one click.
 2. Add your subscriptions and API keys under **Subscriptions & quotas**; every agent can then use the pool.
 3. **New team**: pick a project, a workflow and the agents, write the task, and start. Approvals come to the board's right panel.
-4. On the computer open **Devices › Pair a device** and scan the code with the Paddock app on your phone. The desktop app itself serves paired phones (same network, or through the end-to-end encrypted relay when away) while it is open on **This computer**; no `paddock hub` needed.
+4. On the machine open **Devices › Pair a device** and scan the code with the Paddock app on your phone. The desktop app itself serves paired phones (same network, or through the end-to-end encrypted relay when away) while it is open on **This machine**; no `paddock hub` needed.
 
 **From source** (Go 1.27+): `cd app && go tool mygo dev`
 
-### Your computers, one Hub
+### Your machines, one Hub
 
-- **Hub**: the one computer that keeps the agents, conversations and subscriptions. With a single computer, that computer is the Hub.
-- **Computers** you add (Devices › Add a computer, over SSH or with an invite code) run agents for the Hub; Paddock installs itself on them.
-- **Devices** (phones, or a laptop that joined the network) pair with the Hub to follow along and approve; a joined computer can also run agents for it (Devices › Also run agents on this computer).
+- **Hub**: the one machine that keeps the agents, conversations and subscriptions. With a single machine, that machine is the Hub.
+- **Machines** you add (Devices › Add a machine, over SSH or with an invite code) run agents for the Hub; Paddock installs itself on them.
+- **Devices** (phones, or a laptop that joined the network) pair with the Hub to follow along and approve; a joined machine can also run agents for it (Devices › Also run agents on this machine).
 
 **A headless server as the Hub**, with the CLI from [Releases](https://github.com/ChengAoShen/Paddock/releases/latest) (`paddock-cli-<version>-<os>-<arch>`, listed in `SHA256SUMS`):
 
@@ -73,15 +76,15 @@ chmod +x paddock
 ./paddock pair --perm full   # prints a pairing link: paste it in the app's onboarding (Join a network) or Devices › Join
 ```
 
-Or let the app do it: **Devices**, a computer's menu › **Make this the Hub…** (or the button in **Add a computer**) puts Paddock on that machine over SSH, starts these services there, pairs this computer with it and offers **Switch to it now**. On Linux and macOS the services run until that machine restarts (start them again as above). Nothing moves: conversations and subscriptions on the old Hub stay there. To switch back, **Settings › Data › Source › This computer**, or this computer's card on the Devices page › **Use this computer as the Hub again**.
+Or let the app do it: **Devices**, a machine's menu › **Make this the Hub…** (or the button in **Add a machine**) puts Paddock on that machine over SSH, starts these services there, pairs this machine with it and offers **Switch to it now**. On Linux and macOS the services run until that machine restarts (start them again as above). Nothing moves: conversations and subscriptions on the old Hub stay there. To switch back, **Settings › Data › Source › This machine**, or this machine's card on the Devices page › **Use this machine as the Hub again**.
 
-**A Windows computer as the Hub** (x64 or Arm64, with OpenSSH Server on; cmd.exe or PowerShell as its SSH shell) works the same way from the app. Paddock puts `paddock-<version>.exe` in `%USERPROFILE%\.paddock-node\bin`, writes a small launcher there (`hub-start.ps1`) and registers a per-user Scheduled Task named **Paddock Hub** (at logon, limited rights, no time limit; no administrator and no password needed) that starts the gateway, the agent service and the Hub hidden and starts one again if it exits. Windows OpenSSH ends everything a session started when it closes, which is why a task and not the session starts them. Limits and notes:
+**A Windows machine as the Hub** (x64 or Arm64, with OpenSSH Server on; cmd.exe or PowerShell as its SSH shell) works the same way from the app. Paddock puts `paddock-<version>.exe` in `%USERPROFILE%\.paddock-node\bin`, writes a small launcher there (`hub-start.ps1`) and registers a per-user Scheduled Task named **Paddock Hub** (at logon, limited rights, no time limit; no administrator and no password needed) that starts the gateway, the agent service and the Hub hidden and starts one again if it exits. Windows OpenSSH ends everything a session started when it closes, which is why a task and not the session starts them. Limits and notes:
 
 - The task runs while that user is logged on to Windows (at logon it starts again); it does not run while they are logged off or before they log on.
 - The Hub accepts devices on the local network, which Windows Firewall blocks until allowed. If the SSH user is an administrator, Paddock adds a rule ("Paddock Hub", private and domain networks); otherwise it says so and you allow Paddock in Windows Security > Firewall > Allow an app, or devices use the relay.
 - Logs are in `%USERPROFILE%\.paddock-node` (`hub-gateway.err.log`, `hub-agentd.err.log`, `hub.err.log`, and the `.log` files beside them).
-- Running it again on the same computer stops the services and the task, updates the exe, makes the task again and gives a fresh pairing link.
-- To remove it, in cmd.exe or PowerShell on that computer: `schtasks /End /TN "Paddock Hub"`, `schtasks /Delete /TN "Paddock Hub" /F`, and (as an administrator, if the firewall rule was added) `netsh advfirewall firewall delete rule name="Paddock Hub"`; then delete `%USERPROFILE%\.paddock-node` if you like.
+- Running it again on the same machine stops the services and the task, updates the exe, makes the task again and gives a fresh pairing link.
+- To remove it, in cmd.exe or PowerShell on that machine: `schtasks /End /TN "Paddock Hub"`, `schtasks /Delete /TN "Paddock Hub" /F`, and (as an administrator, if the firewall rule was added) `netsh advfirewall firewall delete rule name="Paddock Hub"`; then delete `%USERPROFILE%\.paddock-node` if you like.
 
 ## In detail
 
