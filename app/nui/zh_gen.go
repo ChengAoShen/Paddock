@@ -242,7 +242,7 @@ var zhStrings = map[string]string{
 	"Default name":              "默认名字",
 	"Defaults":                  "默认值",
 	"Add one with Difficulty group above: light requests go to a cheaper model, heavy ones to a stronger one. It then shows among the models to choose, as group/name.": "点上方的“难度分组”新建一个：轻的请求交给便宜的模型，重的交给更强的模型。之后它会以 group/名称 出现在可选的模型里。",
-	"Delegated by":            "派出者",
+	"Task from":               "任务来自",
 	"Delete":                  "删除",
 	"Delete template":         "删除模板",
 	"Delete {0}?":             "删除{0}？",

@@ -323,6 +323,28 @@ func RoleName(ag client.Agent) string {
 	return ag.Name
 }
 
+// WhoName names who gave an agent its work, for a card's "Task from"
+// row: the agent with its program ("Lead · Claude Code"), or the person.
+func WhoName(w *client.Workspace, id string) string {
+	switch strings.ToLower(id) {
+	case "":
+		return ""
+	case "you", "user", "human", "me":
+		return T("You")
+	}
+	if w != nil {
+		for _, x := range w.Agents {
+			if x.ID == id {
+				if x.ProgramName != "" {
+					return RoleName(x) + " · " + x.ProgramName
+				}
+				return RoleName(x)
+			}
+		}
+	}
+	return id
+}
+
 func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 	cs := []crumb{{label: TitleOf(head), to: "/" + head}}
 	if w == nil {

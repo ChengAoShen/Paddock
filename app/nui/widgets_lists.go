@@ -680,11 +680,8 @@ func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
 		if byID == "" && ag.Origin == "" {
 			byID = ag.ParentID
 		}
-		by = byID
+		by = WhoName(w, byID)
 		for _, x := range w.Agents {
-			if x.ID == byID && byID != "" {
-				by = RoleName(x)
-			}
 			if ag.Origin != "" && x.ID == ag.Origin {
 				fork = RoleName(x)
 			}
@@ -722,7 +719,7 @@ func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
 		}
 		row(T("Model"), model, true)
 		row(T("Machine"), device, false)
-		row(T("Delegated by"), by, false)
+		row(T("Task from"), by, false)
 		row(T("Forked from"), fork, false)
 		if desc != "" {
 			ui.Text(c, desc).FontSize(FSXs).TextColor(k.Text2).Wrap().MaxLines(4).Padding(6, 0, 0, 0).

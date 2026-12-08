@@ -219,17 +219,14 @@ func (g *gview) hoverCard() {
 			if by == "" && a.Origin == "" {
 				by = a.ParentID
 			}
-			byName := by
+			byName := nui.WhoName(g.w, by)
 			var fork string
 			for _, x := range g.w.Agents {
-				if by != "" && x.ID == by {
-					byName = x.Name
-				}
 				if a.Origin != "" && x.ID == a.Origin {
 					fork = x.Name
 				}
 			}
-			row(nui.T("Delegated by"), byName, false)
+			row(nui.T("Task from"), byName, false)
 			row(nui.T("Forked from"), fork, false)
 			if a.TaskDesc != "" {
 				ui.Box(c).Height(1).Background(k.Hairline).MarginTop(2)
