@@ -92,6 +92,12 @@ fetch("https://api.github.com/repos/ChengAoShen/Paddock/releases/latest", { head
         if (f) { a.href = f.browser_download_url; break; }
       }
     }
+    // The big button downloads this device's own file: the APK on Android,
+    // the installer on a desktop (a Mac's Apple silicon build: the browser
+    // does not say which chip). iOS has no file: it keeps the release page.
+    const mine = { android: /-android\.apk$/, windows: /^paddock-setup-.*-amd64\.exe$/, linux: /_amd64\.deb$/, mac: /-arm64\.dmg$|^paddock-[0-9.]+\.dmg$/ }[os];
+    const file = mine && rel.assets.find((x) => mine.test(x.name));
+    if (file) for (const a of document.querySelectorAll(".dl-main")) a.href = file.browser_download_url;
   }).catch(() => {});
 
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
