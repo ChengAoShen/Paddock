@@ -293,7 +293,7 @@ jobs:
           cd "$RUNNER_TEMP"
           mkdir assets
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
-          rm -f assets/SHA256SUMS
+          rm -f assets/SHA256SUMS assets/SHA256SUMS.sig
           (cd assets && sha256sum -- *) | sort -k2 > SHA256SUMS
           # the CLI's sums, made where it was built, must be those of the
           # files uploaded
@@ -303,6 +303,18 @@ jobs:
           echo "SHA256SUMS lists $(wc -l < SHA256SUMS) files"
           grep -q ' paddock-setup-.*-amd64\.exe$' SHA256SUMS || { echo "::error::no Windows installer in SHA256SUMS (install.ps1 needs it)"; exit 1; }
           gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Sign SHA256SUMS (the CLI's self-update takes only signed releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          go run ./scripts/sign-sums "$RUNNER_TEMP/SHA256SUMS"
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/SHA256SUMS.sig" --repo "$GITHUB_REPOSITORY" --clobber
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
