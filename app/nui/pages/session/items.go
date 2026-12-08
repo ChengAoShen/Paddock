@@ -639,14 +639,17 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	case "checkpoint":
 		quietLine(c, "restore", it.Text+" · "+nui.Clock(it.Time), it.Detail)
 	case "error":
-		ui.Text(c, it.Text).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).
-			Border(1, k.Red.Alpha(.4))
+		// An agent's protocol error in plain words; its own in the tooltip.
+		text, raw := nui.PlainError(it.Text)
+		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).
+			Border(1, k.Red.Alpha(.4)).Tooltip(raw)
 	default:
 		if it.Note != nil {
 			noteLine(c, it)
 			return
 		}
-		notice(c, k.OrangeFG, k.OrangeBG, "", it.Text)
+		text, raw := nui.PlainError(it.Text)
+		notice(c, k.OrangeFG, k.OrangeBG, "", text).Tooltip(raw)
 	}
 }
 
@@ -775,8 +778,8 @@ func quietLine(c *ui.Context, icon, text, tip string) {
 	})
 }
 
-func notice(c *ui.Context, fg, bg ui.Color, icon, text string) {
-	ui.Row(c).Justify(ui.Center).Children(func() {
+func notice(c *ui.Context, fg, bg ui.Color, icon, text string) ui.Element {
+	return ui.Row(c).Justify(ui.Center).Children(func() {
 		ui.Row(c).Gap(4).Padding(4, 10).Radius(999).Background(bg).Shrink(1).MinWidth(0).Children(func() {
 			if icon != "" {
 				nui.Icon(c, icon, 12).TextColor(fg)
