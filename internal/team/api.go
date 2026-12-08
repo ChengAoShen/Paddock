@@ -36,6 +36,7 @@ import (
 //	GET  /v1/sessions/{id}/tree            the session and everything below it
 //	GET  /v1/sessions/{id}/usage
 //	POST /v1/sessions/{id}/fork · /split · /handoff · /rewind
+//	POST /v1/sessions/{id}/attach {parent} · /detach   move an agent under another, or out of its team (attach.go)
 //	POST /v1/sessions/{id}/split/suggest · /split/preview · /rejoin · GET /v1/sessions/{id}/splits
 //	GET|POST|DELETE /v1/sessions/{id}/side · POST /v1/sessions/{id}/side/continue   side questions (side.go)
 //	POST /v1/merge                         MergeRequest
@@ -56,6 +57,9 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		teams, err := h.db.Teams()
 		out := []TeamStatus{}
 		for _, t := range teams {
+			if t.Status == statusMerged {
+				continue // its members moved into another team (attach.go)
+			}
 			if ts, err := h.TeamStatus(t.ID); err == nil {
 				out = append(out, ts)
 			}
@@ -250,6 +254,16 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 			return OpResult{}, badRequest(err)
 		}
 		return h.Handoff(ctx, id, req)
+	})
+	op("attach", func(ctx context.Context, id string, b []byte) (OpResult, error) {
+		var req AttachRequest
+		if err := json.Unmarshal(b, &req); err != nil {
+			return OpResult{}, badRequest(err)
+		}
+		return h.AttachSession(ctx, id, req)
+	})
+	op("detach", func(ctx context.Context, id string, b []byte) (OpResult, error) {
+		return h.DetachSession(ctx, id)
 	})
 	op("rewind", func(ctx context.Context, id string, b []byte) (OpResult, error) {
 		var req RewindRequest

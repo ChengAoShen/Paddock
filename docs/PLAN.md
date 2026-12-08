@@ -401,6 +401,8 @@ Plan = `{dry_run, mcp:[{name, action, reason, server, current, from, runs, binar
 | POST | `/v1/sessions/{id}/split` | 拆分（见下“拆分 API”）；旧写法 `{items:[...], agent?, model?, agents?:[{agent, model, name}]}` 仍可用，每项一条线 |
 | POST | `/v1/sessions/{id}/handoff` | `{agent, model?, how: full/summary, note?}` → `{session, mode: load/history/summary}`；原会话停止并标记 `handed_off` |
 | POST | `/v1/sessions/{id}/rewind` | `{message}` → `{head, restored, backup}`（用户消息：连同它一起撤销；助手消息：保留它） |
+| POST | `/v1/sessions/{id}/attach` | `{parent}` → `{session, sessions, note}`：把已有的 agent（连同它下面的）挂到 parent 下；parent 无团队则成为新团队的 lead；不能挂到自己或自己的后代下；它领的整个团队随它移动，旧团队标记 `merged` |
+| POST | `/v1/sessions/{id}/detach` | `{}` → `{session, sessions, note}`：离开团队，不再在任何 lead 之下；下面有 agent 时它领一个新团队 |
 | GET | `/v1/deliverables?team=&session=` · `/v1/deliverables/{id}` | 交付物 `{id, team, session, path, url, title, kind: image/pdf/html/markdown/diff/url/file, published, latest, versions:[{n, hash, mime, size, source: auto/present/image/publish}]}` |
 | GET | `/v1/deliverables/{id}/content?version=N` | 内容（HTML 带 `Content-Security-Policy: sandbox`） |
 | POST | `/v1/bus/call` | 仅供 `paddock` MCP 服务器：`X-Paddock-Session` + `Authorization: Bearer <token>`，`{tool, arguments}` → MCP 工具结果 |
