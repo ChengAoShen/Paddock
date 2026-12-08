@@ -1,6 +1,7 @@
 package nui
 
 import (
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,6 +14,11 @@ import (
 // (main.tsx phoneRoots).
 var phoneRoots = map[string]bool{"board": true, "sessions": true, "quotas": true, "me": true, "session": true,
 	"onboarding": true, "new": true, "deliverables": true}
+
+// PhoneMaxWidth is the widest a phone page's column grows: on an iPad's
+// screen the page stays a readable column in the middle; on a phone
+// (under this wide) it changes nothing.
+const PhoneMaxWidth = 760
 
 // PhoneView is the content of a phone tab's window, starting at path
 // ("/board", "/sessions", "/quotas", "/me").
@@ -31,6 +37,7 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 	sent := ""
 	return func(c *ui.Context) {
 		a.applyTheme(c)
+		phoneMenus = true
 		k := Tok(c)
 		c.Root().Background(k.SheetBG)
 		// The system's bar has the title and the back button where it
@@ -48,8 +55,17 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 					a.buildPageBar(c, r, router, true, bar)
 					return
 				}
+				// Under the floating tab bar the page fades into the
+				// background, as the system's scroll edge does, rather than
+				// showing rows cut off through the glass.
+				if _, _, sb, _ := c.SafeArea(); sb > 0 {
+					defer func() {
+						ui.Box(c).Absolute().Left(0).Right(0).Bottom(-sb).Height(sb + 18).PassThrough().
+							Material(glass.ScrollEdge{Bottom: true, Background: k.SheetBG})
+					}()
+				}
 				Scroll(c).Grow(1).Children(func() {
-					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).Children(func() {
+					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).FillWidth().MaxWidth(PhoneMaxWidth).AlignSelf(ui.Center).Children(func() {
 						if !sys && (head != root && !phoneRoots[head] || router.CanGoBack()) {
 							b := ui.ButtonBase(c).Height(36).Gap(2).Justify(ui.Start).TextColor(k.AccentInk).Label(T("Back"))
 							b.Children(func() {
@@ -62,8 +78,9 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 						}
 						// The sample on a phone says so on every page, as the
 						// desktop's top bar does.
+						a.leadChip = nil
 						if w := a.Workspace(); w != nil && w.Source == "mock" && head != "onboarding" {
-							ui.Row(c).Padding(4, 0, 0, 0).Children(func() {
+							chip := func(c *ui.Context) {
 								b := ui.ButtonBase(c).Height(26).Padding(0, 12).Gap(6).Radius(13).Background(k.AccentSoft).
 									Label(T("Sample workspace"))
 								b.Children(func() {
@@ -73,7 +90,12 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 								if b.Clicked() && head != "me" {
 									router.Push("/me")
 								}
-							})
+							}
+							if d, ok := Lookup(head); ok && d.PhoneLeadRow && r.Path() == "/"+head {
+								a.leadChip = chip
+							} else {
+								ui.Row(c).Padding(4, 0, 0, 0).Children(func() { chip(c) })
+							}
 						}
 						a.buildPageBar(c, r, router, true, bar)
 					})

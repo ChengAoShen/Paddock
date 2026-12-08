@@ -354,6 +354,14 @@ func (m *Mock) RunNow(ctx context.Context, id string) error {
 	return nil
 }
 
+// limitMsg is a limit's question in the sample's language.
+func limitMsg(en, zh string) string {
+	if Language == "zh" {
+		return zh
+	}
+	return en
+}
+
 // limitHit says which of a loop's limits it reached, or nil.
 func limitHit(wf *WorkflowInfo, now time.Time) *LimitInfo {
 	l := wf.Limits
@@ -363,13 +371,16 @@ func limitHit(wf *WorkflowInfo, now time.Time) *LimitInfo {
 		return nil
 	case l.MaxRounds > 0 && wf.Round >= l.MaxRounds:
 		li.Limit, li.Used, li.Max = "iterations", float64(wf.Round), float64(l.MaxRounds)
-		li.Message = fmt.Sprintf("循环已到 %d 轮上限，继续？", l.MaxRounds)
+		li.Message = limitMsg(fmt.Sprintf("The loop reached its limit of %d rounds. Go on?", l.MaxRounds),
+			fmt.Sprintf("循环已到 %d 轮上限，继续？", l.MaxRounds))
 	case l.MaxCostUSD > 0 && wf.CostUSD >= l.MaxCostUSD:
 		li.Limit, li.Used, li.Max = "cost", wf.CostUSD, l.MaxCostUSD
-		li.Message = fmt.Sprintf("已花费 $%.2f，到了 $%.2f 的上限，继续？", wf.CostUSD, l.MaxCostUSD)
+		li.Message = limitMsg(fmt.Sprintf("It has spent $%.2f, its limit of $%.2f. Go on?", wf.CostUSD, l.MaxCostUSD),
+			fmt.Sprintf("已花费 $%.2f，到了 $%.2f 的上限，继续？", wf.CostUSD, l.MaxCostUSD))
 	case l.MaxMinutes > 0 && now.Sub(wf.Created) >= time.Duration(l.MaxMinutes)*time.Minute:
 		li.Limit, li.Used, li.Max = "duration", now.Sub(wf.Created).Seconds(), float64(l.MaxMinutes*60)
-		li.Message = fmt.Sprintf("已运行 %d 分钟，到了时长上限，继续？", l.MaxMinutes)
+		li.Message = limitMsg(fmt.Sprintf("It has run %d minutes, its time limit. Go on?", l.MaxMinutes),
+			fmt.Sprintf("已运行 %d 分钟，到了时长上限，继续？", l.MaxMinutes))
 	default:
 		return nil
 	}

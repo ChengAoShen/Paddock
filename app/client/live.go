@@ -266,6 +266,15 @@ func mapStatus(s string) Status {
 
 // Workspace composes the workspace from the gateway and agentd. Either
 // may be down: the workspace then says so in Notices.
+// unreachableHub says a paired Hub does not answer, in the pages'
+// language; the workspace watcher keeps trying.
+func unreachableHub(name string) string {
+	if Language == "zh" {
+		return "连不上 " + name + "。它开着吗？本设备和它在同一网络吗，或者它的中继开了吗？Paddock 会一直重试。"
+	}
+	return "Cannot reach " + name + ". Is it on, and is this device on its network or its relay on? Paddock keeps trying."
+}
+
 func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	w := &Workspace{Source: l.kind, Updated: time.Now().UTC(),
 		Hub: HubInfo{Name: l.machine(), Address: l.agentd.Base, Link: "local", Perm: "full"}}
@@ -355,6 +364,12 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Notices = append(w.Notices, "agentd is not answering at "+l.agentd.Base+": start it with `paddock agentd`.")
 	}
 	w.Hub.Online = w.Hub.Gateway || w.Hub.Agentd
+	if l.kind == "hub" && !w.Hub.Online {
+		// Another machine's Hub (a phone's, a joined machine's): one line
+		// that names it, not the services' addresses and commands to run
+		// them here.
+		w.Notices = []string{unreachableHub(w.Hub.Name)}
+	}
 
 	w.Workflows = wfs
 	w.Defaults = defs

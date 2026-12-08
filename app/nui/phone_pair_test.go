@@ -56,7 +56,7 @@ func pairPhone(t *testing.T, src client.Source, start string) (*nui.App, *scanBa
 func TestPhoneBoardUnpairedShowsPairCard(t *testing.T) {
 	a, b := pairPhone(t, client.NewEmpty(), "/board")
 	tt := phoneTester(a, "/board")
-	for _, s := range []string{"Pair with your computer", "On the computer open Devices › Phones, then scan its code", "Scan code", "Paste a link instead"} {
+	for _, s := range []string{"Pair with your Hub", "On the Hub's machine open Devices › Phones, then scan the code", "Scan code", "Paste a link instead"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -97,12 +97,12 @@ func TestPhoneBoardUnpairedShowsPairCard(t *testing.T) {
 func TestPhoneBoardPairedHasNoCard(t *testing.T) {
 	a, _ := pairPhone(t, hubMock{client.NewMock(false)}, "/board")
 	tt := phoneTester(a, "/board")
-	if tt.HasText("Pair with your computer") || tt.HasText("Scan code") {
+	if tt.HasText("Pair with your Hub") || tt.HasText("Scan code") {
 		t.Fatalf("a paired board has the card: %q", tt.Texts())
 	}
 	a, _ = pairPhone(t, client.NewMock(false), "/board")
 	tt = phoneTester(a, "/board")
-	if !tt.HasText("Pair with your computer") {
+	if !tt.HasText("Pair with your Hub") {
 		t.Fatalf("the sample board has no card: %q", tt.Texts())
 	}
 }
@@ -113,7 +113,7 @@ func TestPhoneMeLeadsWithHub(t *testing.T) {
 	a, b := pairPhone(t, client.NewEmpty(), "/me")
 	tt := phoneTester(a, "/me")
 	texts := tt.Texts()
-	if len(texts) < 2 || !tt.HasText("Hub") || !tt.HasText("Pair with your computer") || !tt.HasText("Scan code") {
+	if len(texts) < 2 || !tt.HasText("Hub") || !tt.HasText("Pair with your Hub") || !tt.HasText("Scan code") {
 		t.Fatalf("unpaired Me: %q", texts)
 	}
 	if tt.HasText("Scan another Hub's code") {
@@ -127,7 +127,7 @@ func TestPhoneMeLeadsWithHub(t *testing.T) {
 		}
 		return -1
 	}
-	if idx("Hub") < 0 || idx("Hub") > idx("Devices") || idx("Pair with your computer") > idx("Devices") {
+	if idx("Hub") < 0 || idx("Hub") > idx("Devices") || idx("Pair with your Hub") > idx("Devices") {
 		t.Fatalf("Hub group is not first: %q", tt.Texts())
 	}
 
@@ -136,7 +136,7 @@ func TestPhoneMeLeadsWithHub(t *testing.T) {
 	if !tt.HasText("Hub") || !tt.HasText("Studio Mac") || !tt.HasText("Connected") || !tt.HasText("Scan another Hub's code") {
 		t.Fatalf("paired Me: %q", tt.Texts())
 	}
-	if tt.HasText("Pair with your computer") {
+	if tt.HasText("Pair with your Hub") {
 		t.Fatalf("card on a paired Me: %q", tt.Texts())
 	}
 	if idx("Hub") > idx("Devices") || idx("Scan another Hub's code") > idx("Devices") {
@@ -165,7 +165,7 @@ func TestPhoneSampleChipLeadsToPairing(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Me") || !tt.HasText("Pair with your computer") || !tt.HasText("Scan code") {
+	if !tt.HasText("Me") || !tt.HasText("Pair with your Hub") || !tt.HasText("Scan code") {
 		t.Fatalf("%q", tt.Texts())
 	}
 }

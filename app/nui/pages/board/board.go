@@ -25,7 +25,7 @@ import (
 )
 
 func init() {
-	nui.Register(nui.PageDef{Head: "board", Title: "Team board", OwnStage: true, View: view})
+	nui.Register(nui.PageDef{Head: "board", Title: "Team board", OwnStage: true, PhoneLeadRow: true, View: view})
 }
 
 // graphView draws the graph view in the board's section, filling it
@@ -691,8 +691,9 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	// button a row above the large title.
 	start := func() { p.Go("/new") }
 	can := w != nil && nui.Can(w, "full")
-	if can || !p.SystemBar {
+	if can || !p.SystemBar || nui.HasLeadChip(p) {
 		ui.Row(c).Gap(8).Children(func() {
+			nui.LeadChip(c, p)
 			nui.PhoneTitle(c, p, nui.T("Team board"))
 			ui.Spacer(c)
 			if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
@@ -715,7 +716,9 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			Notices(c, w.Notices)
 		}
 		if len(tasks) == 0 {
-			nui.Empty(c, nui.T("No tasks yet"), nil)
+			if w.Hub.Online || w.Source == "mock" { // an unreachable Hub's tasks are unknown, not none
+				nui.Empty(c, nui.T("No tasks yet"), nil)
+			}
 			return
 		}
 		phoneTasks(c, p, w, tasks)
@@ -810,7 +813,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 								nui.StatePill(c, a, w)
 							}
 							if a.Mode == "bypass" {
-								nui.Pill(c, nui.BypassWord, nui.ToneGold)
+								nui.Pill(c, nui.Bypass(), nui.ToneGold)
 							}
 						})
 						if row.Clicked() {

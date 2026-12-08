@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
+	"github.com/egoist/mygo/plugins/imagepicker"
 	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/plugins/push"
 	"github.com/egoist/mygo/ui"
@@ -111,13 +112,37 @@ func startPhone() {
 		p.wins[0].Show()
 	}
 	p.tabs = tabs
+	if tabs != nil {
+		// A tab shown again draws anew: what changed while it was hidden
+		// (an approval that came in) was built but not shown.
+		tabs.OnSelect(func(i int) {
+			if i >= 0 && i < len(p.wins) {
+				p.wins[i].Invalidate()
+			}
+		})
+	}
 	data.onChange = func() { p.updateBadge() }
 	shell.onTerminal = nil
+	nui.PickFiles = phonePick
 	// Notifications are asked for once there is a Hub to notify about,
 	// not on first launch (pair asks right after pairing).
 	if hs, err := link.hubs().List(); err == nil && len(hs) > 0 {
 		go p.registerPush()
 	}
+	if u := pendingPair; u != "" {
+		pendingPair = ""
+		go p.pairScanned(u)
+	}
+}
+
+// phonePick is the composer's pickers on a phone: Add photos opens the
+// photo library (the system's picker, which asks for no permission), not
+// the Files app; Attach files opens Files.
+func phonePick(images bool) ([]string, error) {
+	if images {
+		return imagepicker.Pick(context.Background(), imagepicker.Options{Kind: imagepicker.Images, Limit: -1})
+	}
+	return mygo.Dialog.Open(mygo.OpenDialogOptions{Multiple: true})
 }
 
 // updateBadge shows the number of approvals (and questions) on the Board
@@ -267,6 +292,24 @@ func (p *phoneShell) pairScanned(code string) {
 	a.Update(func() { a.PairFailed(err, hub, func() { go p.pairScanned(code) }) })
 }
 
+// pendingPair is a pairing link the app was opened with before the phone's
+// tabs were up; startPhone pairs with it.
+var pendingPair string
+
+// openPairLink pairs with a paddock://pair link the system opened the app
+// with: the Camera app's scan of a Hub's code, or a link tapped in a
+// message. Other URLs are not its.
+func openPairLink(u string) {
+	if !strings.HasPrefix(u, "paddock://pair") {
+		return
+	}
+	if phone == nil {
+		pendingPair = u
+		return
+	}
+	go phone.pairScanned(u)
+}
+
 // pasteLink leads to the field where a pairing link is pasted: Me.
 func (p *phoneShell) pasteLink() {
 	nui.RequestPairPaste()
@@ -337,8 +380,9 @@ func (p *phoneShell) openScanner() {
 				})
 			})
 			ui.Column(c).Padding(20).Gap(8).Background(ui.RGB(0, 0, 0)).Children(func() {
-				ui.Text(c, tr("Scan the code your Hub shows", "扫描 Hub 上显示的二维码")).FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
-				msg := tr("On the Hub: Devices › Pair a phone. The code exchanges keys; nothing goes through an account.", "在 Hub 上：设备 › 配对手机。二维码只交换密钥，不经过任何账号。")
+				ui.Text(c, tr("Scan the code your Hub shows", "扫描 Hub 显示的二维码")).FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
+				msg := tr("On the Hub's machine open Devices › Phones. The code exchanges keys; nothing goes through an account.",
+					"在 Hub 所在的机器上打开 设备 › 手机。二维码只用来交换密钥，不经过任何账号。")
 				if p.scanErr != "" {
 					msg = p.scanErr
 				}
@@ -367,8 +411,8 @@ func (p *phoneShell) openScanner() {
 		}
 		p.scanErr, p.scanFix, p.scanAsked, p.scanAsking = "", false, false, false
 	})
-	// Over the tab in front: the scan starts on Board in onboarding, not
-	// only on Me, and a window pushed on a tab out of sight never shows.
+	// Over the tab it was opened from (the Board's card, onboarding, Me):
+	// pushed on another tab's window it showed nowhere.
 	parent := p.wins[len(p.wins)-1]
 	if p.tabs != nil {
 		if i := p.tabs.Selected(); i >= 0 && i < len(p.wins) {

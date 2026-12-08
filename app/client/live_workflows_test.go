@@ -28,7 +28,9 @@ func TestStartWorkflowSendsTheMode(t *testing.T) {
 	mux.HandleFunc("POST /v1/workflows/start", func(w http.ResponseWriter, r *http.Request) {
 		keep(w, r, `{"id":"run_1","kind":"loop","name":"x","status":"running","team":"t1"}`)
 	})
-	mux.HandleFunc("POST /v1/schedules", func(w http.ResponseWriter, r *http.Request) { keep(w, r, `{"id":"sch_1","name":"x","cron":"0 9 * * *"}`) })
+	mux.HandleFunc("POST /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
+		keep(w, r, `{"id":"sch_1","name":"x","cron":"0 9 * * *"}`)
+	})
 	mux.HandleFunc("POST /v1/triggers", func(w http.ResponseWriter, r *http.Request) { keep(w, r, `{"id":"trg_1","name":"x","kind":"files"}`) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()

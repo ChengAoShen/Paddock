@@ -396,7 +396,11 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 					line = strings.TrimPrefix(line+" · "+nui.PlatformName(strings.Split(d.OS, "/")[0]), " · ")
 				}
 				if d.Address != "" {
-					line = strings.TrimPrefix(line+" · "+nui.MachineName(d.Address), " · ")
+					addr := nui.MachineName(d.Address)
+					if d.Address == "relay" { // reached through the relay: said in the page's language
+						addr = nui.T("relay")
+					}
+					line = strings.TrimPrefix(line+" · "+addr, " · ")
 				}
 				if v := nui.ReleaseText(release); v != "" {
 					line = strings.TrimPrefix(line+" · "+v, " · ")

@@ -31,6 +31,10 @@ type PageDef struct {
 	// own back bar and scrolling (a conversation and its composer);
 	// others are put in a scroll under the tab's back bar.
 	PhoneScreen bool
+	// PhoneLeadRow pages start with a row of their own that has room at its
+	// start (a button at its end): a phone's Sample chip goes there, not on a
+	// row of its own. Such a page calls LeadChip at the start of that row.
+	PhoneLeadRow bool
 	// MaxWidth bounds the page's column in its panel (.page's max-width:
 	// 1240 when 0).
 	MaxWidth float32
@@ -111,6 +115,23 @@ func (p *Page) BarAction(title, symbol string, click func()) bool {
 
 // PhoneTitle is the large title at the top of a phone's page, which shows
 // only where the system's bar does not show the title already.
+// LeadChip draws, at the start of a PhoneLeadRow page's first row, what
+// the phone's frame left for it there (the Sample chip); it tells whether
+// there was something.
+func LeadChip(c *ui.Context, p *Page) bool {
+	fn := p.App.leadChip
+	p.App.leadChip = nil
+	if fn == nil {
+		return false
+	}
+	fn(c)
+	return true
+}
+
+// HasLeadChip tells whether the phone's frame left something for the
+// page's first row (LeadChip).
+func HasLeadChip(p *Page) bool { return p.App.leadChip != nil }
+
 func PhoneTitle(c *ui.Context, p *Page, title string) {
 	if p.SystemBar {
 		return

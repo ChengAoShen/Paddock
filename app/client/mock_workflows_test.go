@@ -76,7 +76,7 @@ func TestMockWorkflows(t *testing.T) {
 			ask = &w.Approvals[i]
 		}
 	}
-	if ask == nil || ask.Title != "循环已到 5 轮上限，继续？" || ask.Limit == nil || ask.Limit.Limit != "iterations" || ask.Limit.Max != 5 || len(ask.Options) != 2 || ask.TaskID != "t-loop" {
+	if ask == nil || ask.Title != "The loop reached its limit of 5 rounds. Go on?" || ask.Limit == nil || ask.Limit.Limit != "iterations" || ask.Limit.Max != 5 || len(ask.Options) != 2 || ask.TaskID != "t-loop" {
 		t.Fatalf("continue approval: %+v", ask)
 	}
 	// The rounds chain through ParentID.

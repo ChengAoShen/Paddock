@@ -488,7 +488,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 		shell(c, ap, sel, phone).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
 				nui.Pill(c, modeLabel(ap.Mode), nui.ToneGold).Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
-				ui.Text(c, nui.T("Asks for {0} for {1} min", ap.Mode, ap.Minutes)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
+				ui.Text(c, nui.T("Asks for {0} for {1} min", modeLabel(ap.Mode), ap.Minutes)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 				ui.Spacer(c)
 				nui.Faint(c, nui.Ago(ap.Created))
 			})

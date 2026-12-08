@@ -262,8 +262,8 @@ func seed(now time.Time) *mockState {
 	w.Models = modelList(mockModelIDs, w.Groups)
 
 	w.Devices = []Device{
-		{ID: "studio", Name: "Studio Mac", Kind: "hub", OS: "macOS 27.2", Online: true, Agentd: "0.3.0", Load: 0.46, Agents: 8, Address: "studio.local", This: true, LastSeen: now},
-		{ID: "build", Name: "build-server", Kind: "ssh", OS: "Ubuntu 26.04", Online: true, Agentd: "0.3.0", Load: 0.21, Agents: 2, Address: "build.tail1234.ts.net", LastSeen: ago(5 * time.Second)},
+		{ID: "studio", Name: "Studio Mac", Kind: "hub", OS: "macOS 27.2", Online: true, Agentd: "0.3.0", Release: "0.0.5", Load: 0.46, Agents: 8, Address: "studio.local", This: true, LastSeen: now},
+		{ID: "build", Name: "build-server", Kind: "ssh", OS: "Ubuntu 26.04", Online: true, Agentd: "0.3.0", Release: "0.0.5", Load: 0.21, Agents: 2, Address: "build.tail1234.ts.net", LastSeen: ago(5 * time.Second)},
 		{ID: "gpu", Name: "gpu-workstation", Kind: "node", OS: "Windows 11", Online: false, Agentd: "0.2.9", Address: "relay", LastSeen: ago(3 * time.Hour)},
 		{ID: "iphone", Name: "iPhone", Kind: "phone", OS: "iOS 27.2", Online: true, LastSeen: ago(30 * time.Second), Perm: "approve", Route: "relay"},
 		{ID: "laptop", Name: "MacBook Air", Kind: "desktop", OS: "macOS 27.2", Online: false, LastSeen: ago(26 * time.Hour), Perm: "full", Route: "lan"},

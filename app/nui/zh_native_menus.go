@@ -16,8 +16,8 @@ func init() {
 		"Reads and plans; changes nothing":                                  "只读和规划，不改动",
 		"Stop this turn, then send":                                         "停下本轮，再发送",
 		"Reads go ahead; changes ask":                                       "读取直接进行，改动先询问",
-		"Your Claude Code defaults to bypass. Paddock asks before changes.": "你的 Claude Code 默认是 bypass，Paddock 默认改动前询问。",
-		"Use bypass here too":                                               "这里也用 bypass",
+		"Your Claude Code defaults to bypass. Paddock asks before changes.": "你的 Claude Code 默认是免审批，Paddock 默认改动前询问。",
+		"Use bypass here too":                                               "这里也用免审批",
 	} {
 		zhNative[en] = zh
 	}

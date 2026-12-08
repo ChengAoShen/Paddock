@@ -366,8 +366,21 @@ func uiLanguage() string {
 			return "en"
 		}
 	}
-	if l := mygo.App.Locale(); strings.HasPrefix(strings.ToLower(l), "zh") {
-		return "zh"
+	return osLanguage(mygo.App.PreferredLanguages())
+}
+
+// osLanguage is "zh" or "en" by the system's languages, most preferred
+// first: the first of them that is Chinese or English. (The toolkit's
+// Locale picks among the app's catalogs, and Paddock has none, so it is
+// always English: a phone set to Chinese showed English.)
+func osLanguage(preferred []string) string {
+	for _, l := range preferred {
+		switch l = strings.ToLower(l); {
+		case strings.HasPrefix(l, "zh"):
+			return "zh"
+		case strings.HasPrefix(l, "en"):
+			return "en"
+		}
 	}
 	return "en"
 }
