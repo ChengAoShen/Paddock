@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"paddock/internal/acp"
 )
@@ -40,6 +41,7 @@ type session struct {
 	modeDirty bool                     // send the mode with the next turn/start
 	turn      *turn                    // the running prompt, if any
 	items     map[string]*acp.ToolCall // tool calls shown, by item id
+	limits    map[string]string        // rate limit windows' state last told, by name
 }
 
 // turn is a running session/prompt.
@@ -242,6 +244,7 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		Error  *turnError  `json:"error"`
 		Retry  bool        `json:"willRetry"`
 		Index  int         `json:"summaryIndex"`
+		Limits *rateLimits `json:"rateLimits"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return
@@ -286,7 +289,9 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			}{acp.UpdateToolCallUpdate, acp.ToolCall{ToolCallID: p.ItemID, Content: []acp.ToolCallContent{textContent(p.Delta)}, Meta: appendMeta}})
 		}
 	case "item/started":
-		if tc, ok := toolCall(p.Item); ok {
+		if p.Item.Type == "contextCompaction" {
+			s.update(map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "started"})
+		} else if tc, ok := toolCall(p.Item); ok {
 			s.tool(tc)
 		}
 	case "item/completed":
@@ -299,6 +304,8 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			if !s.streamed(p.Item.ID) {
 				s.text(acp.UpdateAgentThought, joinParts(p.Item.Summary))
 			}
+		case "contextCompaction":
+			s.update(map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"})
 		default:
 			if tc, ok := toolCall(p.Item); ok {
 				s.tool(tc)
@@ -310,15 +317,103 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		if u := p.Usage; u != nil && u.ModelContextWindow != nil {
 			s.update(map[string]any{"sessionUpdate": acp.UpdateUsage, "used": u.Last.TotalTokens, "size": *u.ModelContextWindow})
 		}
+	case "account/rateLimits/updated":
+		if p.Limits != nil {
+			s.rateLimited("primary", p.Limits.Primary)
+			s.rateLimited("secondary", p.Limits.Secondary)
+		}
 	case "error":
-		if p.Error != nil && !p.Retry {
-			if t := s.current(p.TurnID); t != nil {
-				s.mu.Lock()
-				t.errMsg = p.Error.Message
-				s.mu.Unlock()
-			}
+		if p.Error == nil {
+			break
+		}
+		if p.Retry {
+			// Codex goes on by itself: told, not the turn's error.
+			s.notice("warning", "Retrying the request", p.Error.Message)
+		} else if t := s.current(p.TurnID); t != nil {
+			s.mu.Lock()
+			t.errMsg = p.Error.Message
+			s.mu.Unlock()
 		}
 	}
+}
+
+// notice sends an ACP notice: something to tell the user that is not
+// part of the conversation.
+func (s *session) notice(severity, title, description string) {
+	u := map[string]any{"sessionUpdate": acp.UpdateNotice, "severity": severity, "title": title}
+	if description != "" {
+		u["description"] = description
+	}
+	s.update(u)
+}
+
+// limitWarn is how full a rate limit window is when it is worth telling.
+const limitWarn = 90
+
+// rateLimited tells a rate limit window that is nearly or fully used as
+// a notice, once per state: Codex reports the windows with every reply.
+func (s *session) rateLimited(name string, w *rateLimitWindow) {
+	if w == nil {
+		return
+	}
+	state := ""
+	switch {
+	case w.UsedPercent >= 100:
+		state = "reached"
+	case w.UsedPercent >= limitWarn:
+		state = "warning"
+	}
+	s.mu.Lock()
+	if s.limits == nil {
+		s.limits = map[string]string{}
+	}
+	same := s.limits[name] == state
+	s.limits[name] = state
+	s.mu.Unlock()
+	if same || state == "" {
+		return
+	}
+	desc := fmt.Sprintf("%.0f%% used", w.UsedPercent)
+	if w.WindowMins != nil && *w.WindowMins > 0 {
+		desc = fmt.Sprintf("%.0f%% of the %s limit used", w.UsedPercent, windowText(*w.WindowMins))
+	}
+	if w.ResetsAt != nil && *w.ResetsAt > 0 {
+		desc += " · resets " + resetText(time.Unix(*w.ResetsAt, 0))
+	}
+	if state == "reached" {
+		s.notice("error", "Rate limit reached", desc)
+	} else {
+		s.notice("warning", "Rate limit warning", desc)
+	}
+}
+
+// windowText names a rate limit window by its length: "5h", "weekly".
+func windowText(mins int64) string {
+	switch {
+	case mins >= 7*24*60 && mins%(7*24*60) == 0:
+		if mins == 7*24*60 {
+			return "weekly"
+		}
+		return fmt.Sprintf("%d-week", mins/(7*24*60))
+	case mins >= 24*60 && mins%(24*60) == 0:
+		if mins == 24*60 {
+			return "daily"
+		}
+		return fmt.Sprintf("%d-day", mins/(24*60))
+	case mins%60 == 0:
+		return fmt.Sprintf("%dh", mins/60)
+	}
+	return fmt.Sprintf("%dm", mins)
+}
+
+// resetText is when a limit resets: the time, with the day when it is
+// not within a day.
+func resetText(t time.Time) string {
+	t = t.Local()
+	if d := time.Until(t); d < 0 || d > 24*time.Hour {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("15:04")
 }
 
 func (s *session) markStreamed(item string) {
@@ -354,6 +449,8 @@ func (s *session) replay(th thread) {
 				s.text(acp.UpdateAgentMessage, it.Text)
 			case "reasoning":
 				s.text(acp.UpdateAgentThought, joinParts(it.Summary))
+			case "contextCompaction":
+				s.update(map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"})
 			default:
 				if tc, ok := toolCall(it); ok {
 					s.tool(tc)

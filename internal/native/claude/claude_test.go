@@ -179,6 +179,16 @@ func summary(u acp.SessionUpdate) string {
 		return fmt.Sprintf("usage:%d/%d", u.Usage.Used, u.Usage.Size)
 	case acp.UpdateCurrentMode:
 		return "mode:" + u.ModeID
+	case acp.UpdateNotice, acp.UpdateCompaction:
+		var m struct {
+			Severity, Title, Description, Status, Trigger string
+			TokensBefore                                  int64
+		}
+		_ = json.Unmarshal(u.Raw, &m)
+		if u.Kind == acp.UpdateCompaction {
+			return fmt.Sprintf("compaction:%s:%s:%d", m.Status, m.Trigger, m.TokensBefore)
+		}
+		return fmt.Sprintf("notice:%s:%s:%s", m.Severity, m.Title, m.Description)
 	}
 	return u.Kind
 }
@@ -328,6 +338,24 @@ func TestToolRunsWithoutPermission(t *testing.T) {
 		"call:tu1:execute:pending:Terminal",
 		"upd:tu1:execute:in_progress:pwd",
 		"upd:tu1::completed:",
+		"msg:Done.",
+		"usage:115/100000",
+	})
+}
+
+// A retried request and a rate limit near its end are notices (the limit
+// told once), compacting the context a compaction that starts and ends.
+func TestRetryRateLimitCompaction(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	if stop, err := c.prompt(s.SessionID, acp.TextBlock("retry")); err != nil || stop != acp.StopEndTurn {
+		t.Fatalf("prompt = %q, %v", stop, err)
+	}
+	expect(t, c.take(), []string{
+		"notice:warning:Retrying the request:attempt 1 of 10 · in 1.5s · overloaded",
+		"notice:warning:Rate limit warning:91% used · resets " + resetText(time.Unix(1900000000, 0)),
+		"compaction:started::0",
+		"compaction:completed:auto:167000",
 		"msg:Done.",
 		"usage:115/100000",
 	})

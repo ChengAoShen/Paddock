@@ -185,6 +185,20 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		sp, _ := p["sandboxPolicy"].(map[string]any)
 		f.say(turn, "m1", fmt.Sprintf("args=%s\n%s\nturn=%v/%v", strings.Join(os.Args[1:], " "), start, p["approvalPolicy"], sp["type"]))
 		f.done(turn, "completed", "")
+	case "retry":
+		f.notify("error", map[string]any{"turnId": turn, "willRetry": true, "error": map[string]any{"message": "stream disconnected; retrying 1/5"}})
+		limits := func(pct int) map[string]any {
+			return map[string]any{"rateLimits": map[string]any{
+				"primary":   map[string]any{"usedPercent": pct, "windowDurationMins": 300, "resetsAt": 1900000000},
+				"secondary": map[string]any{"usedPercent": 12, "windowDurationMins": 10080, "resetsAt": 1900000000}}}
+		}
+		f.notify("account/rateLimits/updated", limits(40))
+		f.notify("account/rateLimits/updated", limits(93))
+		f.notify("account/rateLimits/updated", limits(94))
+		f.notify("item/started", map[string]any{"turnId": turn, "startedAtMs": now, "item": map[string]any{"type": "contextCompaction", "id": "cc1"}})
+		f.notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": now, "item": map[string]any{"type": "contextCompaction", "id": "cc1"}})
+		f.say(turn, "m1", "recovered")
+		f.done(turn, "completed", "")
 	case "fail":
 		f.notify("error", map[string]any{"turnId": turn, "willRetry": false, "error": map[string]any{"message": "boom"}})
 		f.done(turn, "failed", "boom")

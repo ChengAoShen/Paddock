@@ -61,6 +61,9 @@ type session struct {
 	used      int64               // context tokens of the last top-level reply
 	haveUsage bool
 	window    int64
+
+	compacting bool   // Claude said it is compacting, and not yet that it has
+	rateLimit  string // the rate limit state last told
 }
 
 // toolUse is a tool call Claude made.
@@ -328,6 +331,23 @@ type line struct {
 	PermissionMode string   `json:"permissionMode"`
 	SlashCommands  []string `json:"slash_commands"`
 	Skills         []string `json:"skills"`
+	// system/api_retry
+	Attempt      int             `json:"attempt"`
+	MaxRetries   int             `json:"max_retries"`
+	RetryDelayMS int64           `json:"retry_delay_ms"`
+	ErrorStatus  int             `json:"error_status"`
+	Error        json.RawMessage `json:"error"`
+	// system/status, system/compact_boundary
+	Status          *string `json:"status"`
+	CompactMetadata struct {
+		Trigger   string `json:"trigger"`
+		PreTokens int64  `json:"pre_tokens"`
+	} `json:"compact_metadata"`
+	// rate_limit_event
+	RateLimit *rateLimitInfo `json:"rate_limit_info"`
+	ResetsAt  float64        `json:"resetsAt"`
+	Used      float64        `json:"utilization"`
+	Limit     string         `json:"rateLimitType"`
 
 	// result
 	IsError    bool     `json:"is_error"`
@@ -417,6 +437,16 @@ func (s *session) handle(p *proc, l *line) {
 		if l.PermissionMode != "" {
 			s.modeChanged(l.PermissionMode)
 		}
+		s.system(l)
+	case "rate_limit_event":
+		info := l.RateLimit
+		if info == nil { // the fields at the top level
+			info = &rateLimitInfo{ResetsAt: l.ResetsAt, Utilization: l.Used, Type: l.Limit}
+			if l.Status != nil {
+				info.Status = *l.Status
+			}
+		}
+		s.rateLimited(*info)
 	case "stream_event":
 		s.streamEvent(parent, l.Event)
 	case "assistant":
@@ -426,6 +456,113 @@ func (s *session) handle(p *proc, l *line) {
 	case "result":
 		s.result(l)
 	}
+}
+
+// system maps what Claude tells about itself besides the conversation:
+// a request it retries is a notice, compacting the context a
+// compaction_update (started with the status, completed with the
+// boundary that carries the tokens before).
+func (s *session) system(l *line) {
+	switch l.Subtype {
+	case "api_retry":
+		parts := []string{fmt.Sprintf("attempt %d", l.Attempt)}
+		if l.MaxRetries > 0 {
+			parts[0] += fmt.Sprintf(" of %d", l.MaxRetries)
+		}
+		if l.RetryDelayMS > 0 {
+			parts = append(parts, "in "+(time.Duration(l.RetryDelayMS)*time.Millisecond).Round(100*time.Millisecond).String())
+		}
+		var msg string
+		if json.Unmarshal(l.Error, &msg) != nil && len(l.Error) > 0 && string(l.Error) != "null" {
+			msg = string(l.Error)
+		}
+		if msg == "" && l.ErrorStatus > 0 {
+			msg = fmt.Sprintf("HTTP %d", l.ErrorStatus)
+		}
+		if msg != "" {
+			parts = append(parts, msg)
+		}
+		s.notice("warning", "Retrying the request", strings.Join(parts, " · "))
+	case "status":
+		on := l.Status != nil && *l.Status == "compacting"
+		s.mu.Lock()
+		was := s.compacting
+		s.compacting = on
+		s.mu.Unlock()
+		switch {
+		case on && !was:
+			s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "started"})
+		case was && !on: // over without a boundary
+			s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"})
+		}
+	case "compact_boundary":
+		s.mu.Lock()
+		s.compacting = false
+		s.mu.Unlock()
+		u := map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"}
+		if m := l.CompactMetadata; m.PreTokens > 0 || m.Trigger != "" {
+			u["trigger"] = m.Trigger
+			u["tokensBefore"] = m.PreTokens
+		}
+		s.a.update(s.id, u)
+	}
+}
+
+// rateLimitInfo is a rate_limit_event's: Status is allowed,
+// allowed_warning or rejected.
+type rateLimitInfo struct {
+	Status      string  `json:"status"`
+	ResetsAt    float64 `json:"resetsAt"` // Unix seconds
+	Utilization float64 `json:"utilization"`
+	Type        string  `json:"rateLimitType"`
+}
+
+// rateLimited tells a rate limit that is near or reached as a notice,
+// once per state.
+func (s *session) rateLimited(r rateLimitInfo) {
+	key := fmt.Sprintf("%s %s %.0f", r.Status, r.Type, r.ResetsAt)
+	s.mu.Lock()
+	same := s.rateLimit == key
+	s.rateLimit = key
+	s.mu.Unlock()
+	if same || (r.Status != "allowed_warning" && r.Status != "rejected") {
+		return
+	}
+	var parts []string
+	if u := r.Utilization; u > 0 {
+		if u <= 1 {
+			u *= 100
+		}
+		parts = append(parts, fmt.Sprintf("%.0f%% used", u))
+	}
+	if r.ResetsAt > 0 {
+		parts = append(parts, "resets "+resetText(time.Unix(int64(r.ResetsAt), 0)))
+	}
+	if r.Status == "rejected" {
+		s.notice("error", "Rate limit reached", strings.Join(parts, " · "))
+	} else {
+		s.notice("warning", "Rate limit warning", strings.Join(parts, " · "))
+	}
+}
+
+// resetText is when a limit resets: the time, with the day when it is
+// not within a day.
+func resetText(t time.Time) string {
+	t = t.Local()
+	if d := time.Until(t); d < 0 || d > 24*time.Hour {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("15:04")
+}
+
+// notice sends an ACP notice: something to tell the user that is not
+// part of the conversation.
+func (s *session) notice(severity, title, description string) {
+	u := map[string]any{"sessionUpdate": acp.UpdateNotice, "severity": severity, "title": title}
+	if description != "" {
+		u["description"] = description
+	}
+	s.a.update(s.id, u)
 }
 
 // prompt runs a turn: the prompt goes to Claude as a user message, and the

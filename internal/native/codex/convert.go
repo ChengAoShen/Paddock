@@ -42,6 +42,19 @@ type tokenUsage struct {
 	ModelContextWindow *int64         `json:"modelContextWindow"`
 }
 
+// rateLimits is account/rateLimits/updated's snapshot: the short window
+// (primary) and the long one.
+type rateLimits struct {
+	Primary   *rateLimitWindow `json:"primary"`
+	Secondary *rateLimitWindow `json:"secondary"`
+}
+
+type rateLimitWindow struct {
+	UsedPercent float64 `json:"usedPercent"`
+	WindowMins  *int64  `json:"windowDurationMins"`
+	ResetsAt    *int64  `json:"resetsAt"` // Unix seconds
+}
+
 // threadItem is a ThreadItem; Type says which fields are set.
 type threadItem struct {
 	Type string `json:"type"`

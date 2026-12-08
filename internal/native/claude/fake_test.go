@@ -21,6 +21,7 @@ const fakeEnv = "PADDOCK_FAKE_CLAUDE"
 //	work   Bash (streamed, asks permission), TodoWrite, Edit (asks
 //	       permission), reporting each permission reply as text
 //	run    Bash (streamed) that needs no permission
+//	retry  a retried request, a rate limit warning and a compaction
 //	wait   ask permission for a tool and block until interrupted
 //	mode   report the permission mode
 //	image  report the images received
@@ -258,6 +259,20 @@ func (f *fake) turn(u map[string]any) {
 		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": in})
 		f.toolResult("tu1", f.cwd, false)
 		f.say("m2", "Done.")
+		f.result("success", "end_turn")
+	case "retry":
+		sys := func(subtype string, m map[string]any) {
+			m["type"], m["subtype"], m["session_id"] = "system", subtype, f.sid
+			f.out(m)
+		}
+		sys("api_retry", map[string]any{"attempt": 1, "max_retries": 10, "retry_delay_ms": 1500, "error_status": 529, "error": "overloaded"})
+		limit := map[string]any{"status": "allowed_warning", "resetsAt": 1900000000, "rateLimitType": "five_hour", "utilization": 0.91}
+		f.out(map[string]any{"type": "rate_limit_event", "rate_limit_info": limit, "session_id": f.sid})
+		f.out(map[string]any{"type": "rate_limit_event", "rate_limit_info": limit, "session_id": f.sid})
+		sys("status", map[string]any{"status": "compacting"})
+		sys("compact_boundary", map[string]any{"compact_metadata": map[string]any{"trigger": "auto", "pre_tokens": 167000}})
+		sys("status", map[string]any{"status": nil})
+		f.say("m1", "Done.")
 		f.result("success", "end_turn")
 	case "wait":
 		f.say("m1", "Working")

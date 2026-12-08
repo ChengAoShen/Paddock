@@ -205,6 +205,10 @@ func summary(us []acp.SessionNotification) []string {
 			out = append(out, s)
 		case acp.UpdateUsage:
 			out = append(out, fmt.Sprintf("%s %d/%d", u.Kind, u.Usage.Used, u.Usage.Size))
+		case acp.UpdateNotice, acp.UpdateCompaction:
+			var m struct{ Severity, Title, Description, Status string }
+			_ = json.Unmarshal(u.Raw, &m)
+			out = append(out, strings.TrimSpace(strings.Join([]string{u.Kind, m.Severity, m.Status, m.Title, m.Description}, " ")))
 		default:
 			out = append(out, u.Kind)
 		}
@@ -272,6 +276,28 @@ func TestPromptStreamsUpdatesAndApprovals(t *testing.T) {
 				t.Errorf("options = %s", got)
 			}
 		})
+	}
+}
+
+// An error Codex retries by itself and a rate limit window nearly used
+// are notices (the window told once), a compaction item a compaction.
+func TestRetryRateLimitCompaction(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	res, err := c.prompt(sid, "retry it")
+	if err != nil || res.StopReason != acp.StopEndTurn {
+		t.Fatalf("prompt = %+v, %v", res, err)
+	}
+	want := []string{
+		`notice warning  Retrying the request stream disconnected; retrying 1/5`,
+		`notice warning  Rate limit warning 93% of the 5h limit used · resets ` + resetText(time.Unix(1900000000, 0)),
+		`compaction_update  started`,
+		`compaction_update  completed`,
+		`agent_message_chunk recovered`,
+	}
+	if got := summary(c.take()); !reflect.DeepEqual(got, want) {
+		t.Errorf("updates:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
 	}
 }
 
