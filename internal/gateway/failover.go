@@ -87,7 +87,7 @@ func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
 		http.Error(w, "unknown strategy "+s, http.StatusBadRequest)
 		return
 	}
-	if g.byID[id] == nil {
+	if g.provider(id) == nil {
 		http.Error(w, "no provider "+id, http.StatusNotFound)
 		return
 	}
@@ -126,7 +126,7 @@ func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		found := false
-		for _, p := range g.providers {
+		for _, p := range g.provs() {
 			if ha, ok := p.(providers.HomeAdder); ok && p.Kind() == kind {
 				found = true
 				added += ha.AddHomes(homes)

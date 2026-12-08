@@ -48,7 +48,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 					}
 				}, approvals)
 				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() { Count(c, sessions) }, 0)
-				a.navItem(c, k, rail, head, "/quotas", "chart", T("Subscriptions & quotas"), nil, 0)
+				a.navItem(c, k, rail, head, "/quotas", "chart", T("Subscriptions"), nil, 0)
 				a.navItem(c, k, rail, head, "/routing", "routes", T("Routing & groups"), nil, 0)
 				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
 				a.navItem(c, k, rail, head, "/agents", "cpu", T("Agent programs"), nil, 0)

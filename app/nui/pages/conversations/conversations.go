@@ -61,6 +61,12 @@ type rowsResult struct {
 func view(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	w := p.Workspace()
+	// /sessions?import=1 (after setting up this machine, or the palette)
+	// opens the import sheet once.
+	if p.Query("import") != "" {
+		p.Replace("/sessions")
+		openImport(p)
+	}
 	f := &saved
 	q := strings.TrimSpace(f.q)
 	cf := f.convFilter()

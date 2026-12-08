@@ -26,7 +26,7 @@ func (g *Gateway) LoadState(path string) error {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		return err
 	}
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		for _, a := range p.Accounts() {
 			if s, ok := saved[p.ID()+"/"+a.ID]; ok {
 				a.State.Restore(s)
@@ -39,7 +39,7 @@ func (g *Gateway) LoadState(path string) error {
 // SaveState writes account state to path atomically.
 func (g *Gateway) SaveState(path string) error {
 	out := map[string]pool.Snapshot{}
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		for _, a := range p.Accounts() {
 			out[p.ID()+"/"+a.ID] = a.State.Snapshot()
 		}

@@ -103,3 +103,87 @@ func (l *Live) putSettings(ctx context.Context, body string) error {
 	l.notify(Change{Kind: "workspace"})
 	return nil
 }
+
+// Preset is a vendor Paddock knows (`paddock presets`), to add with a key.
+type Preset struct {
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	NameZH  string       `json:"name_zh,omitempty"`
+	Group   string       `json:"group"`
+	Icon    string       `json:"icon"`
+	KeysURL string       `json:"keys_url,omitempty"`
+	NoKey   bool         `json:"no_key,omitempty"`
+	Plans   []PresetPlan `json:"plans"`
+}
+
+// PresetPlan is one of a preset's plans or regions.
+type PresetPlan struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"` // plan | payg | free | local
+}
+
+// ProviderAdder adds a coding plan or an API key to the gateway.
+type ProviderAdder interface {
+	Presets(ctx context.Context) ([]Preset, error)
+	AddProvider(ctx context.Context, preset, plan, key string) (string, error)
+}
+
+var _ ProviderAdder = (*Live)(nil)
+
+func (l *Live) Presets(ctx context.Context) ([]Preset, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(l.gateway.Base, "/")+"/paddock/presets", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := httpClient(l.gateway.HTTP).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, &importError{"gateway: " + res.Status}
+	}
+	var out []Preset
+	return out, json.NewDecoder(res.Body).Decode(&out)
+}
+
+func (l *Live) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
+	b, _ := json.Marshal(map[string]string{"preset": preset, "plan": plan, "key": key})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.gateway.Base, "/")+"/paddock/providers", strings.NewReader(string(b)))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := httpClient(l.gateway.HTTP).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	if res.StatusCode != http.StatusOK {
+		return "", &importError{strings.TrimSpace(string(body))}
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(body, &out)
+	l.notify(Change{Kind: "workspace"})
+	return out.ID, nil
+}
+
+var _ ProviderAdder = (*Mock)(nil)
+
+// Presets in the sample workspace: a few, as the gateway lists them.
+func (m *Mock) Presets(ctx context.Context) ([]Preset, error) {
+	return []Preset{
+		{ID: "zhipu", Name: "Zhipu GLM", NameZH: "智谱 GLM", Icon: "zhipu", KeysURL: "https://open.bigmodel.cn/usercenter/apikeys",
+			Plans: []PresetPlan{{ID: "coding", Name: "Coding Plan", Kind: "plan"}, {ID: "api", Name: "API", Kind: "payg"}}},
+		{ID: "kimi", Name: "Kimi", Icon: "kimi", Plans: []PresetPlan{{ID: "coding", Name: "Kimi Code", Kind: "plan"}}},
+		{ID: "deepseek", Name: "DeepSeek", Icon: "deepseek", Plans: []PresetPlan{{ID: "api", Name: "API", Kind: "payg"}}},
+	}, nil
+}
+
+func (m *Mock) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
+	return preset, nil
+}

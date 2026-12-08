@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions & quotas", MaxWidth: wide, View: view})
+	nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions", MaxWidth: wide, View: view})
 }
 
 // wide is .page.wide: no bound but the panel's.
@@ -96,7 +96,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			ui.Text(c, nui.T("Quotas")).FontSize(30).Bold().LetterSpacing(-0.6).TextColor(k.Text).Padding(10, 0, 8, 0)
 			ui.Row(c).Justify(ui.Center).Children(func() {
-				if nui.Btn(c, nui.T("Add a subscription or API key"), "plus", nui.BtnPrimary, nui.BtnMd).Clicked() {
+				if nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Clicked() {
 					p.Go("/quotas?add=1")
 				}
 			})
@@ -107,10 +107,15 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		ui.Row(c).AlignItems(ui.End).Gap(24).Shrink(0).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, nui.T("Subscriptions & quotas")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
+				ui.Text(c, nui.T("Subscriptions")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
 					Tooltip(nui.T("Every subscription, coding plan and API key goes into one pool any agent can use; when one runs out, the next takes over."))
 			})
 			stats(true)
+		})
+		ui.Row(c).Shrink(0).Gap(8).Children(func() {
+			if nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Clicked() {
+				p.Go("/quotas?add=1")
+			}
 		})
 		ui.Row(c).Shrink(0).Children(func() {
 			var opts []nui.Option
@@ -301,6 +306,10 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 				})
 				nui.SectLabel(c, nui.T("Coding plans and API keys")).Margin(6, 0, 0, 0)
 			}
+			if pa, ok := p.App.Backend().Source().(client.ProviderAdder); ok && live {
+				keyForm(c, p, pa)
+				return
+			}
 			ui.Text(c, nui.T("Subscriptions you are signed in to on this machine (Claude Code, Codex, GitHub Copilot, Gemini) join the pool on their own. Coding plans and API keys go in the gateway's config:")).
 				FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.5)
 			nui.CodeBox(c, "paddock presets          # "+nui.T("list the providers Paddock knows")+"\npaddock accounts         # "+nui.T("show the pool and its windows"))
@@ -444,4 +453,90 @@ func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			}
 		})
 	}
+}
+
+// addForm is the add dialog's coding plan / API key form.
+var addForm struct {
+	presets           []client.Preset
+	loaded, busy      bool
+	preset, plan, key string
+	err               string
+}
+
+// keyForm adds a coding plan or an API key: a vendor Paddock knows, its
+// plan or region, the key.
+func keyForm(c *ui.Context, p *nui.Page, pa client.ProviderAdder) {
+	k := nui.Tok(c)
+	f := &addForm
+	if !f.loaded {
+		f.loaded = true
+		go func() {
+			ps, err := pa.Presets(context.Background())
+			p.App.Update(func() {
+				f.presets = ps
+				if err != nil {
+					f.err = nui.ErrText(err)
+				}
+			})
+		}()
+	}
+	var cur *client.Preset
+	var opts []nui.Option
+	for i, pr := range f.presets {
+		name := pr.Name
+		if nui.Lang() == "zh" && pr.NameZH != "" {
+			name = pr.NameZH
+		}
+		opts = append(opts, nui.Option{Value: pr.ID, Label: name})
+		if pr.ID == f.preset {
+			cur = &f.presets[i]
+		}
+	}
+	ui.Column(c.Key("keyform")).Gap(8).Children(func() {
+		ui.Row(c).Gap(8).Children(func() {
+			if nui.Dropdown(c, &f.preset, opts, nui.DropdownOpts{Placeholder: nui.T("Choose a vendor"), Field: true}).Grow(1).Changed() {
+				f.plan, f.err = "", ""
+			}
+			if cur != nil && len(cur.Plans) > 1 {
+				if f.plan == "" {
+					f.plan = cur.Plans[0].ID
+				}
+				var po []nui.Option
+				for _, pl := range cur.Plans {
+					po = append(po, nui.Option{Value: pl.ID, Label: pl.Name})
+				}
+				nui.Dropdown(c, &f.plan, po, nui.DropdownOpts{Field: true})
+			}
+		})
+		if cur != nil && !cur.NoKey {
+			nui.TextBox(c, &f.key, nui.T("API key")).Password()
+			if cur.KeysURL != "" {
+				nui.Faint(c, nui.T("Get a key: {0}", cur.KeysURL)).Selectable()
+			}
+		}
+		if f.err != "" {
+			nui.ErrorText(c, f.err)
+		}
+		ok := cur != nil && !f.busy && (cur.NoKey || strings.TrimSpace(f.key) != "")
+		ui.Row(c).Children(func() {
+			if nui.Btn(c, nui.T("Add to the pool"), "plus", nui.BtnDefault, nui.BtnMd).Disabled(!ok).Clicked() && ok {
+				f.busy, f.err = true, ""
+				preset, plan, key := f.preset, f.plan, f.key
+				go func() {
+					_, err := pa.AddProvider(context.Background(), preset, plan, key)
+					p.App.Update(func() {
+						f.busy = false
+						if err != nil {
+							f.err = nui.ErrText(err)
+							return
+						}
+						f.key, f.preset, f.plan = "", "", ""
+						p.App.Toast(nui.T("Added to the pool"))
+						p.App.Refresh()
+					})
+				}()
+			}
+		})
+		_ = k
+	})
 }

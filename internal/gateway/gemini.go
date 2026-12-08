@@ -69,7 +69,7 @@ func (g *Gateway) listGeminiModels(w http.ResponseWriter, r *http.Request) {
 	}
 	methods := []string{"generateContent", "streamGenerateContent", "countTokens"}
 	var out []entry
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		for _, m := range p.Models(r.Context()) {
 			out = append(out, entry{"models/" + p.ID() + "/" + m, m, methods})
 		}

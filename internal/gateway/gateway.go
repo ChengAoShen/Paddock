@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +39,7 @@ type Gateway struct {
 	prices      *pricing.Table
 	mask        *masking.Masker // nil when masking is off
 	smu         sync.RWMutex    // strategy: PUT /paddock/settings changes it
+	pmu         sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
 	sticky      *stickies
 	routes      routeLog
 	failover    map[string]string // provider id -> its Failover, when set
@@ -75,7 +77,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 		if l, ok := p.(interface{ SetLog(*slog.Logger) }); ok {
 			l.SetLog(log)
 		}
-		g.providers = append(g.providers, p)
+		g.providers = append(slices.Clip(g.providers), p)
 		g.byID[p.ID()] = p
 	}
 	configured := map[string]bool{}
@@ -183,7 +185,21 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 }
 
 // Providers lists the gateway's providers.
-func (g *Gateway) Providers() []providers.Provider { return g.providers }
+func (g *Gateway) Providers() []providers.Provider { return g.provs() }
+
+// provs is the providers now; one added later makes a new slice.
+func (g *Gateway) provs() []providers.Provider {
+	g.pmu.RLock()
+	defer g.pmu.RUnlock()
+	return g.providers
+}
+
+// provider is the provider with id, or nil.
+func (g *Gateway) provider(id string) providers.Provider {
+	g.pmu.RLock()
+	defer g.pmu.RUnlock()
+	return g.byID[id]
+}
 
 // Handler serves the gateway's routes.
 func (g *Gateway) Handler() http.Handler {
@@ -206,6 +222,8 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
 	mux.HandleFunc("PUT /paddock/settings", g.putSettings)
 	mux.HandleFunc("POST /paddock/accounts/rescan", g.rescanAccounts)
+	mux.HandleFunc("GET /paddock/presets", g.listPresets)
+	mux.HandleFunc("POST /paddock/providers", g.addProvider)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	return withOnly(mux)
 }
@@ -280,13 +298,13 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 		return out
 	}
 	if pid, m, ok := strings.Cut(model, "/"); ok {
-		if p := g.byID[pid]; p != nil {
+		if p := g.provider(pid); p != nil {
 			return []Target{{p, m}}
 		}
 	}
 	// A bare model: every provider that lists it, in config order.
 	var out []Target
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		for _, m := range p.Models(ctx) {
 			if m == model {
 				out = append(out, Target{p, m})
@@ -982,7 +1000,7 @@ func (g *Gateway) listModels(w http.ResponseWriter, r *http.Request) {
 		OwnedBy string `json:"owned_by"`
 	}
 	var data []entry
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		for _, m := range p.Models(r.Context()) {
 			data = append(data, entry{p.ID() + "/" + m, "model", p.ID()})
 		}
@@ -1036,7 +1054,7 @@ type AccountStatus struct {
 // Snapshot returns the gateway's state.
 func (g *Gateway) Snapshot() Status {
 	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate(), Failover: g.globalFailover()}
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID())}
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
@@ -1063,7 +1081,7 @@ func (g *Gateway) Snapshot() Status {
 // PollUsage asks every provider that can say how much of each plan or
 // balance is left, now.
 func (g *Gateway) PollUsage(ctx context.Context) {
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		if u, ok := p.(Usage); ok {
 			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			if err := u.PollUsage(pctx); err != nil {

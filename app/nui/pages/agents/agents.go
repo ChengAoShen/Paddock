@@ -558,7 +558,7 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 				if s.mode == "direct" && s.cur != nil && s.cur.Switchable {
 					ui.Column(c).Gap(2).PaddingLeft(4).Children(func() {
 						nui.CheckBox(c, &s.sw, nui.T("When an account runs out, switch to my next {0} account", name))
-						nui.Faint(c, nui.T("Stays on {0}'s own models. Add more accounts under Subscriptions & quotas.", name))
+						nui.Faint(c, nui.T("Stays on {0}'s own models. Add more accounts under Subscriptions.", name))
 					})
 				}
 				if cur := s.cur; cur != nil && !launch {

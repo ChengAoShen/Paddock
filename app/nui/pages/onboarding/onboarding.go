@@ -40,6 +40,11 @@ func view(c *ui.Context, p *nui.Page) {
 	finish := func() {
 		p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
 		p.App.Refresh()
+		if st.choice == "live" {
+			// This machine: offer the conversations its agents already had.
+			p.Replace("/sessions?import=1")
+			return
+		}
 		p.Replace("/board")
 	}
 	// A code scanned on the phone pairs and switches the source to the Hub.

@@ -17,9 +17,9 @@ var zhNative = map[string]string{
 	"{0}: {1} accounts take turns":              "{0}：{1} 个账号轮换",
 	"Account order":                             "账号顺序",
 	// Agent programs › set up: switching between a vendor's own accounts.
-	"Its own subscription, switching accounts when one runs out":                 "用自己的订阅，额度用完自动换账号",
-	"When an account runs out, switch to my next {0} account":                    "一个账号额度用完时，自动换到下一个 {0} 账号",
-	"Stays on {0}'s own models. Add more accounts under Subscriptions & quotas.": "仍只用 {0} 自己的模型。在「订阅与额度」里添加更多账号。",
+	"Its own subscription, switching accounts when one runs out":        "用自己的订阅，额度用完自动换账号",
+	"When an account runs out, switch to my next {0} account":           "一个账号额度用完时，自动换到下一个 {0} 账号",
+	"Stays on {0}'s own models. Add more accounts under Subscriptions.": "仍只用 {0} 自己的模型。在「订阅」里添加更多账号。",
 	// Devices › Add an SSH host, simpler.
 	"Add another machine to the network.":  "添加另一台设备，加入网络。",
 	"From your SSH config":                 "来自你的 SSH 配置",
@@ -27,8 +27,16 @@ var zhNative = map[string]string{
 	"Used once to set up a key; not saved": "只用一次来配好密钥，不会保存",
 	"End-to-end encrypted, nothing leaks.": "端到端加密，无泄漏",
 	// Quota windows that limit one part of a plan.
-	"Extra usage": "额外用量",
-	"Apps":        "应用",
+	"Extra usage":                            "额外用量",
+	"Apps":                                   "应用",
+	"Subscriptions":                          "订阅",
+	"Add subscription":                       "添加订阅",
+	"Import conversations from other agents": "导入其他 Agent 的对话",
+	"Choose a vendor":                        "选择服务商",
+	"API key":                                "API Key",
+	"Get a key: {0}":                         "获取 Key：{0}",
+	"Add to the pool":                        "加入额度池",
+	"Added to the pool":                      "已加入额度池",
 	// The terminal panel under the page.
 	"New shell":              "新终端",
 	"In its own window":      "在独立窗口中",

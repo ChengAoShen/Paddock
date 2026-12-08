@@ -128,7 +128,7 @@ func (g *Gateway) WarmUp(ctx context.Context, now time.Time) int {
 	}
 	st := g.warmState()
 	sent := 0
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		wm, ok := p.(Warmer)
 		if !ok || (len(w.Providers) > 0 && !slices.Contains(w.Providers, p.ID())) {
 			continue
@@ -176,7 +176,7 @@ func (g *Gateway) WarmUp(ctx context.Context, now time.Time) int {
 // the schedule, and reports per account.
 func (g *Gateway) WarmNow(ctx context.Context) map[string]error {
 	out := map[string]error{}
-	for _, p := range g.providers {
+	for _, p := range g.provs() {
 		wm, ok := p.(Warmer)
 		if !ok {
 			continue

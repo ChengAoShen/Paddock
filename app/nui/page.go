@@ -122,7 +122,7 @@ func splitPath(path string) (head, rest string) {
 // pageTitles are the top bar's names of the pages (frame.tsx pageTitles),
 // for heads with no page registered yet too.
 var pageTitles = map[string]string{
-	"board": "Team board", "sessions": "Conversations", "quotas": "Subscriptions & quotas", "routing": "Routing & groups",
+	"board": "Team board", "sessions": "Conversations", "quotas": "Subscriptions", "routing": "Routing & groups",
 	"deliverables": "Deliverables", "agents": "Agent programs", "library": "Library", "devices": "Devices", "settings": "Settings",
 	"new": "Start agents in a project", "terminal": "Terminal", "onboarding": "Welcome", "session": "Session", "me": "Me",
 }

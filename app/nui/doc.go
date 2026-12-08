@@ -41,13 +41,13 @@
 //	package quotas
 //
 //	func init() {
-//		nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions & quotas", View: view})
+//		nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions", View: view})
 //	}
 //
 //	func view(c *ui.Context, p *nui.Page) {
 //		k := nui.Tok(c)
 //		w := p.Workspace()
-//		nui.PageHead(c, nui.T("Subscriptions & quotas"), "", nil)
+//		nui.PageHead(c, nui.T("Subscriptions"), "", nil)
 //		if w == nil {
 //			nui.Loading(c)
 //			return
