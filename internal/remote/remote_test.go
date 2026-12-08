@@ -215,6 +215,51 @@ func TestPairAndUseOverLAN(t *testing.T) {
 	}
 }
 
+// Through the link, the gateway refuses with a code and a reason, and a
+// request it serves carries which device made it.
+func TestGatewayRefusalOverLink(t *testing.T) {
+	e := newEnv(t)
+	var by []string
+	var mu sync.Mutex
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		by = append(by, r.Header.Get("X-Paddock-Device-Name"))
+		mu.Unlock()
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(gw.Close)
+	e.srv.Proxy(ServiceGateway, strings.TrimPrefix(gw.URL, "http://"), GatewayPolicy)
+	dev, store, rec := e.pair(t, pairing.PermApprove, relay.RouteLAN)
+	c := connect(t, dev, store, rec, relay.RouteLAN, nil)
+	ctx := context.Background()
+	refused := func(method, path, code string) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(ctx, method, "http://gateway"+path, strings.NewReader(`{}`))
+		res, err := c.HTTPClient().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 403 || res.Header.Get(RefusalHeader) != code || !strings.HasPrefix(string(b), "refused: ") {
+			t.Fatalf("%s %s: %d %q %q", method, path, res.StatusCode, res.Header.Get(RefusalHeader), b)
+		}
+	}
+	refused("POST", "/paddock/providers", "needs_full")
+	refused("POST", "/v1/messages", RefusedHubOnly)
+	e.reg.SetPerm(dev.ID(), pairing.PermFull)
+	time.Sleep(200 * time.Millisecond)
+	refused("POST", "/v1/messages", RefusedHubOnly)
+	if err := c.Send(ctx, "POST", "http://gateway/paddock/providers", map[string]string{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(by) != 1 || by[0] != "Test+Phone" {
+		t.Fatalf("served %q", by)
+	}
+}
+
 func TestPairAndUseOverRelay(t *testing.T) {
 	e := newEnv(t)
 	// The relay must only ever see ciphertext: watch every frame for

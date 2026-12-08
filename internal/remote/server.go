@@ -421,12 +421,48 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown service", http.StatusNotFound)
 		return
 	}
-	if !perm.Allows(svc.need) || (svc.policy != nil && !svc.policy(perm, r)) {
-		http.Error(w, fmt.Sprintf("forbidden: device permission is %q", perm), http.StatusForbidden)
+	if code, msg := refusal(svc, perm, r); code != "" {
+		w.Header().Set(RefusalHeader, code)
+		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
 	r.Header.Set("X-Paddock-Device", c.dev.ID)
+	r.Header.Set("X-Paddock-Device-Name", url.QueryEscape(c.dev.Name))
 	svc.h.ServeHTTP(w, r)
+}
+
+// RefusalHeader carries why the Hub refused a device's request, as a
+// code: RefusedHubOnly, or "needs_" and the permission it needs
+// ("needs_full"). The body says the same in words. A Hub from before it
+// answers 403 with "forbidden: device permission is …" and no header.
+const RefusalHeader = "X-Paddock-Refusal"
+
+// RefusedHubOnly: no device may do this, only the Hub itself (model
+// requests, the Hub's own tunnels).
+const RefusedHubOnly = "hub_only"
+
+// refusal is why a device with perm may not make r: a code (RefusalHeader)
+// and a sentence for people and API users; "" when it may.
+func refusal(svc httpService, perm pairing.Perm, r *http.Request) (code, msg string) {
+	allows := func(p pairing.Perm) bool { return p.Allows(svc.need) && (svc.policy == nil || svc.policy(p, r)) }
+	if allows(perm) {
+		return "", ""
+	}
+	for _, p := range []pairing.Perm{pairing.PermView, pairing.PermApprove, pairing.PermFull} {
+		if allows(p) {
+			return "needs_" + string(p), fmt.Sprintf("refused: %s %s needs %s permission on this Hub, and this device has %s",
+				r.Method, r.URL.Path, p, permName(perm))
+		}
+	}
+	return RefusedHubOnly, fmt.Sprintf("refused: only the Hub itself may %s %s; model requests and stored keys never leave it, whatever a device's permission",
+		r.Method, r.URL.Path)
+}
+
+func permName(p pairing.Perm) string {
+	if p == "" {
+		return "none"
+	}
+	return string(p)
 }
 
 // hubAPI is the Hub's own API (service "hub"):

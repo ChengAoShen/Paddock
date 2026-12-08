@@ -3,6 +3,7 @@ package remote
 import (
 	"net/http"
 	"regexp"
+	"strings"
 
 	"paddock/internal/pairing"
 )
@@ -70,15 +71,74 @@ func HubPolicy(perm pairing.Perm, r *http.Request) bool {
 	return perm.Allows(pairing.PermFull)
 }
 
-// GatewayPolicy exposes status only: model traffic stays on the Hub, where
-// the credentials are, whatever the device's permission.
+// GatewayPolicy: what devices may ask of the Hub's gateway. Model
+// traffic (/v1/messages, /v1/chat/completions, /v1/responses, search,
+// anything under /s/<session>/ or /only/<kind>/) stays on the Hub, where
+// the credentials are, whatever the device's permission: no route below
+// answers a model request, and none returns a stored key or token (a key
+// shows as its last 4 at most). Every device reads the pool's state, its
+// routing log and its presets; a device with full permission also manages
+// the pool: settings, keyed providers, accounts and sign-ins, which run on
+// the Hub. Anything not listed is refused.
 func GatewayPolicy(perm pairing.Perm, r *http.Request) bool {
-	if r.Method != http.MethodGet {
+	need, ok := gatewayRoute(r.Method, r.URL.Path)
+	return ok && perm.Allows(need)
+}
+
+// gatewayRoutes are the gateway's routes open to devices, by method; a
+// "{}" segment is one path segment (an id), never "." or "..".
+var gatewayRoutes = []struct {
+	method, path string
+	need         pairing.Perm
+}{
+	{http.MethodGet, "/healthz", pairing.PermView},
+	{http.MethodGet, "/v1/models", pairing.PermView},
+	{http.MethodGet, "/models", pairing.PermView},
+	{http.MethodGet, "/paddock/status", pairing.PermView},
+	{http.MethodGet, "/paddock/routes", pairing.PermView},
+	{http.MethodGet, "/paddock/usage/sessions", pairing.PermView},
+	{http.MethodGet, "/paddock/presets", pairing.PermView},
+
+	{http.MethodPut, "/paddock/settings", pairing.PermFull},
+	{http.MethodPost, "/paddock/accounts/rescan", pairing.PermFull},
+	{http.MethodDelete, "/paddock/accounts/{}/{}", pairing.PermFull},
+	{http.MethodPost, "/paddock/providers", pairing.PermFull},
+	{http.MethodPut, "/paddock/providers/{}", pairing.PermFull},
+	{http.MethodDelete, "/paddock/providers/{}", pairing.PermFull},
+	{http.MethodPost, "/paddock/signin", pairing.PermFull},
+	{http.MethodGet, "/paddock/signin/{}", pairing.PermFull},
+	{http.MethodPost, "/paddock/signin/{}/paste", pairing.PermFull},
+	{http.MethodDelete, "/paddock/signin/{}", pairing.PermFull},
+}
+
+// gatewayRoute is the permission method and path need, ok false for a
+// route no device may use.
+func gatewayRoute(method, path string) (pairing.Perm, bool) {
+	for _, rt := range gatewayRoutes {
+		if rt.method == method && pathMatches(rt.path, path) {
+			return rt.need, true
+		}
+	}
+	return "", false
+}
+
+// pathMatches matches path against pattern segment by segment.
+func pathMatches(pattern, path string) bool {
+	ps, xs := strings.Split(pattern, "/"), strings.Split(path, "/")
+	if len(ps) != len(xs) {
 		return false
 	}
-	switch r.URL.Path {
-	case "/paddock/status", "/v1/models", "/models", "/healthz":
-		return perm.Allows(pairing.PermView)
+	for i, p := range ps {
+		x := xs[i]
+		if p == "{}" {
+			if x == "" || x == "." || x == ".." {
+				return false
+			}
+			continue
+		}
+		if p != x {
+			return false
+		}
 	}
-	return false
+	return true
 }
