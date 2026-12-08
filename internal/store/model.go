@@ -55,6 +55,10 @@ const (
 	// KindSecretary is the Hub's secretary: an agentd session overseeing
 	// the Hub for the person (agentd.Meta.Role). It is in no list either.
 	KindSecretary = "secretary"
+	// KindAdvisor is a team's advisor: an agentd session of the team
+	// (agentd.Meta.Role "advisor") that reads and advises, never a
+	// teammate that takes tasks. It is in no list of conversations.
+	KindAdvisor = "advisor"
 )
 
 // Where a session's name came from, in order of precedence: a name the

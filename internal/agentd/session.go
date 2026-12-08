@@ -1093,10 +1093,13 @@ func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissi
 	} else {
 		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
 	}
-	if meta.SideOf != "" || meta.Role == RoleSecretary {
+	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
 		v := decideSide(a)
-		if meta.Role == RoleSecretary {
+		switch meta.Role {
+		case RoleSecretary:
 			v = decideSecretary(meta, a)
+		case RoleAdvisor:
+			v = decideAdvisor(meta, a)
 		}
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, v.res)
@@ -1198,12 +1201,16 @@ func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.E
 	}
 	a := s.newApproval(meta, ApprovalQuestion, tc, nil)
 	a.Question = questionFromElicitation(req)
-	if meta.SideOf != "" || meta.Role == RoleSecretary {
+	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
 		// A side thread asks no one (decideSide), nor does the secretary:
-		// it asks the person in its own reply.
+		// it asks the person in its own reply; nor does an advisor, which
+		// answers with what it can read.
 		res := Resolution{ID: a.ID, Type: a.Type, Outcome: "decline", Auto: true, By: "side", Reason: "a side question asks no one; answer with what you can read"}
-		if meta.Role == RoleSecretary {
+		switch meta.Role {
+		case RoleSecretary:
 			res.By, res.Reason = RoleSecretary, "the secretary asks the person in its own reply, not with a question card"
+		case RoleAdvisor:
+			res.By, res.Reason = RoleAdvisor, "the advisor asks no one: it answers with what it can read"
 		}
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, res)

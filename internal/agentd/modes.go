@@ -386,7 +386,7 @@ var asksPerson = map[string]bool{"request_mode": true, "propose_rule": true}
 // the inbox, the Hub), which go ahead in plan mode too. delegate,
 // send_message, report, present and the rest are refused there as any
 // other change is (or asked, for an agent with a plan mode of its own).
-var busReads = map[string]bool{"list_teammates": true, "read_inbox": true, "wait_for_message": true,
+var busReads = map[string]bool{"list_teammates": true, "read_inbox": true, "wait_for_message": true, "consult": true,
 	"overview": true, "list_approvals": true, "read_messages": true, "session_summary": true}
 
 // paddockTool says whether a permission request is a call of one of
@@ -461,6 +461,27 @@ func decideSecretary(meta Meta, a *Approval) verdict {
 		kind, reason = acp.AllowOnce, "secretary: its notes"
 	}
 	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: RoleSecretary, Reason: reason}
+	if o, ok := acp.PickOption(a.Options, kind); ok {
+		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
+		return verdict{outcome: acp.Selected(o.OptionID), res: res}
+	}
+	res.Outcome = "cancelled"
+	return verdict{outcome: acp.Cancelled(), res: res}
+}
+
+// decideAdvisor answers every request of a team's advisor (Meta.Role
+// RoleAdvisor): no one is asked, since an advisor must never wait on the
+// person, and it never changes anything. Reads and read-only commands
+// inside its workspace (the team's project folder) go ahead, unless the
+// guard flags them; every edit, every command that is not read-only,
+// anything outside, any fetch, any mode request or question is refused.
+// It has no `paddock` tools to call.
+func decideAdvisor(meta Meta, a *Approval) verdict {
+	kind, reason := acp.RejectOnce, "the advisor only reads: it must not change anything"
+	if a.Type == ApprovalPermission && len(a.Danger) == 0 && readsInside(a, workspace(meta)) {
+		kind, reason = acp.AllowOnce, "advisor: read-only inside the workspace"
+	}
+	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: RoleAdvisor, Reason: reason}
 	if o, ok := acp.PickOption(a.Options, kind); ok {
 		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
 		return verdict{outcome: acp.Selected(o.OptionID), res: res}

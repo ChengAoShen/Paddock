@@ -42,6 +42,7 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		Role        string          `json:"role"`
 		Capability  string          `json:"capability"`
 		Question    string          `json:"question"`
+		Context     string          `json:"context"`
 		Image       string          `json:"image"`
 		Status      string          `json:"status"`
 		Summary     string          `json:"summary"`
@@ -77,6 +78,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return h.ask(ctx, me, a.Capability, a.Question, a.Image)
 	case "report":
 		return h.report(me, a.Status, a.Summary)
+	case "consult":
+		return h.consult(me, a.Question, a.Context)
 	case "share":
 		return h.share(me, a.To, a.Path, a.Snippet, a.Note)
 	case "present":
@@ -528,8 +531,30 @@ func (h *Hub) report(me store.Session, status, summary string) (mcpbus.Result, e
 	default:
 		return mcpbus.Errorf("status must be working, blocked, done or failed"), nil
 	}
+	if status == "done" {
+		// A team with an advisor may review a done report first (advisor.go).
+		note, held, mark := h.reviewGate(me, summary)
+		if held {
+			return note, nil
+		}
+		res, err := h.doReport(me, status, summary, mark)
+		if n := note.Joined(); n != "" && err == nil && !res.IsError {
+			res = mcpbus.Text(res.Joined() + " " + n)
+		}
+		return res, err
+	}
+	return h.doReport(me, status, summary, "")
+}
+
+// doReport records and sends a report; mark says how it went through
+// (over the advisor's objection).
+func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.Result, error) {
 	me, _ = h.db.UpdateSession(me.ID, func(x *store.Session) { x.ReportStatus, x.ReportSummary = status, summary })
-	h.teamEvent(me.Team, "report", map[string]string{"session": me.ID, "name": me.Name, "status": status, "summary": summary})
+	ev := map[string]string{"session": me.ID, "name": me.Name, "status": status, "summary": summary}
+	if mark != "" {
+		ev["advisor"] = mark
+	}
+	h.teamEvent(me.Team, "report", ev)
 	h.lineReported(me, status, summary) // a split line: card status, result back in the original conversation
 	// Tell whoever gave the task: the delegating session, else the lead,
 	// else the human.
@@ -562,6 +587,9 @@ func (h *Hub) report(me store.Session, status, summary string) (mcpbus.Result, e
 		recips = append(recips, store.ToHuman) // the board's inbox sees reports too
 	}
 	text := fmt.Sprintf("Report (%s): %s", status, summary)
+	if mark != "" {
+		text += "\n(" + mark + ")"
+	}
 	if me.Branch != "" {
 		text += fmt.Sprintf("\n(branch %s, worktree %s)", me.Branch, me.Worktree)
 	}

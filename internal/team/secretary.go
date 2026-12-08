@@ -674,7 +674,7 @@ func (h *Hub) secAgents(self string) []agentd.Meta {
 	all, _ := h.m.Sessions()
 	var out []agentd.Meta
 	for _, m := range all {
-		if m.ID == self || m.Role == agentd.RoleSecretary || m.SideOf != "" {
+		if m.ID == self || m.Role == agentd.RoleSecretary || m.Role == agentd.RoleAdvisor || m.SideOf != "" {
 			continue
 		}
 		out = append(out, m)

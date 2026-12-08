@@ -129,6 +129,9 @@ func fromMeta(x *store.Session, meta agentd.Meta) {
 	if meta.Role == agentd.RoleSecretary {
 		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindSecretary, "secretary", "secretary", SecretaryName, store.NameSystem // in no list, of no team (secretary.go)
 	}
+	if meta.Role == agentd.RoleAdvisor {
+		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindAdvisor, "advisor", "advisor", AdvisorName, store.NameSystem // of its team, never a teammate (advisor.go)
+	}
 	x.Agent, x.Dir, x.Repo, x.Worktree, x.Branch = meta.Agent, meta.Dir, meta.Repo, meta.Worktree, meta.Branch
 	if meta.Node != "" {
 		x.Device = meta.Node

@@ -46,6 +46,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.checkoutRoutes(mux)
 	h.recordRoutes(mux) // records.go: /v1/conversations
 	h.secretaryRoutes(mux)
+	h.advisorRoutes(mux)
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Projects()
 		reply(w, v, err)
@@ -169,6 +170,9 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		ms, err := h.members(r.PathValue("id"))
 		for _, x := range ms {
 			_ = h.m.Stop(r.Context(), x.ID)
+		}
+		if c, ok := h.advisorOf(r.PathValue("id")); ok {
+			_ = h.m.Stop(r.Context(), c.Session) // a later consultation starts it again
 		}
 		reply(w, map[string]bool{"ok": true}, err)
 	})
