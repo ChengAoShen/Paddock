@@ -26,12 +26,14 @@ const (
 	rowQueued                 // a message waiting for its turn
 	rowMore                   // "+N more queued"
 	rowPaused                 // "Queue paused", with Resume
+	rowSecRun                 // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
 	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
 )
 
 type row struct {
 	kind rowKind
 	it   *client.Item
+	run  []*client.Item
 	q    *client.QueuedPrompt
 	i, n int // a queued message's place and how many wait; or how many more
 	key  string
@@ -91,7 +93,18 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			last = i
 		}
 	}
-	for i := range items {
+	sec := isSecretary(d.Agent)
+	for i := 0; i < len(items); i++ {
+		if sec && quietTool(&items[i]) {
+			var run []*client.Item
+			j := i
+			for ; j < len(items) && quietTool(&items[j]); j++ {
+				run = append(run, &items[j])
+			}
+			rows = append(rows, row{kind: rowSecRun, run: run, key: items[i].ID + "\x00run"})
+			i = j - 1
+			continue
+		}
 		rows = append(rows, row{kind: rowItem, it: &items[i], key: items[i].ID})
 	}
 	if ss != nil && len(items) > 0 && hasRest(ss, ids) {
@@ -162,6 +175,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				})
 			case rowItem:
 				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full)
+			case rowSecRun:
+				column(c, func() { secRun(c, p, st, r.key, r.run) })
 			case rowRest:
 				column(c, func() { splitInline(c, p, st, ss, "", ids) })
 			case rowQueued:

@@ -229,3 +229,43 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	}
 	_ = b
 }
+
+// In the Secretary Bot's conversation its own calls are quiet lines, not
+// cards; a click opens the calls.
+func TestSecretaryQuietCalls(t *testing.T) {
+	nui.SetLang("en")
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	a, b := newApp(t, "/board?view=columns")
+	m := mockOf(t, b)
+	m.SetSecretary(true)
+	tt := ui.NewTester(a.View, 1440, 2600)
+	tt.Frame()
+	a.Go("/session/" + client.MockSecretaryID)
+	tt.Frame()
+	tt.Frame()
+	for _, want := range []string{"Checked the overview and approvals · Left a suggestion", "Checked the overview and messages · Sent a message to Security review"} {
+		if !tt.HasText(want) {
+			t.Fatalf("no %q: %q", want, tt.Texts())
+		}
+	}
+	for _, gone := range []string{"paddock · overview", "paddock · suggest", "paddock · send_message"} {
+		if tt.HasText(gone) {
+			t.Errorf("a card %q is shown", gone)
+		}
+	}
+	if err := tt.Click("Checked the overview and messages · Sent a message to Security review"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("paddock · read_messages") || !tt.HasText("paddock · send_message") {
+		t.Errorf("the steps are not shown: %q", tt.Texts())
+	}
+	nui.SetLang("zh")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("查看了总览和审批 · 留下了建议") {
+		t.Errorf("zh: %q", tt.Texts())
+	}
+	nui.SetLang("en")
+}

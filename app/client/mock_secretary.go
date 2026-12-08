@@ -74,6 +74,7 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 	tool := func(id, title string, t time.Duration) Item {
 		return Item{ID: id, Kind: "tool", Time: ago(t), Tool: &ToolCall{ID: id, Title: title, Kind: "other", Status: "completed"}, Duration: 1}
 	}
+	withInput := func(it Item, in string) Item { it.Tool.Input = in; return it }
 	items := []Item{
 		{ID: "sec-1", Kind: "user", Time: ago(9 * time.Minute), Text: zh(mockBrief)},
 		tool("sec-2", "paddock · overview", 9*time.Minute),
@@ -83,7 +84,7 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 		{ID: "sec-6", Kind: "user", Time: ago(3 * time.Minute), Text: zh(mockSecAsk)},
 		tool("sec-7", "paddock · overview", 3*time.Minute),
 		tool("sec-8", "paddock · read_messages", 3*time.Minute),
-		tool("sec-9", "paddock · send_message", 2*time.Minute),
+		withInput(tool("sec-9", "paddock · send_message", 2*time.Minute), `{"to":"`+zh("Security review")+`"}`),
 		{ID: "sec-10", Kind: "agent", Time: ago(2 * time.Minute), Text: zh(mockSecBlocked) + "\n\n> " + zh(mockSecSent)},
 		tool("sec-11", "paddock · propose_rule", 1*time.Minute),
 	}
