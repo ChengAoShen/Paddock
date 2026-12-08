@@ -171,6 +171,7 @@ type state struct {
 	menuOpen         string
 	link             linkState // a line drawn from a card's handle (link.go)
 	dlg              attachDlg // "Put X under Y?" or the "Move under…" picker
+	ask              askDlg    // "Ask the advisor…" (advisor.go)
 	headW            map[string]float32
 	built            map[string]bool    // the cards built in the last frame (tests)
 	heads            map[string]ui.Rect // the region heads' window rects, last frame (tests)
@@ -976,6 +977,7 @@ func (g *gview) build() {
 			g.sheetView()
 		}
 		g.attachDialog()
+		g.askDialog()
 	})
 }
 
@@ -1080,6 +1082,10 @@ func (g *gview) act(what, id string) {
 		}
 	case "addagent":
 		addagent.Open(w, id)
+	case "addadvisor":
+		if a != nil {
+			g.addAdvisor(a)
+		}
 	case "only":
 		if a != nil {
 			for _, t := range w.Tasks {

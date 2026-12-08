@@ -38,7 +38,7 @@ type attachDlg struct {
 
 // canLink says whether an agent's card offers the handle.
 func (g *gview) canLink(n *Node, a *client.Agent) bool {
-	if !g.canFull || n.Ghost || a.Role == client.RoleSubagent || n.Kind == KindSub {
+	if !g.canFull || n.Ghost || a.Role == client.RoleSubagent || n.Kind == KindSub || IsAdvisor(a) {
 		return false
 	}
 	_, ok := g.p.App.Backend().Source().(client.Attacher)
@@ -54,7 +54,7 @@ func (g *gview) linkTargets() map[string]bool {
 	}
 	ok := map[string]bool{}
 	for _, n := range s.L.Nodes {
-		if n.Agent != nil && client.CanAttach(g.w, s.link.from, n.Agent.ID) == nil {
+		if n.Agent != nil && !IsAdvisor(n.Agent) && client.CanAttach(g.w, s.link.from, n.Agent.ID) == nil {
 			ok[n.Agent.ID] = true
 		}
 	}
@@ -266,7 +266,7 @@ func (g *gview) attachDialog() {
 func (g *gview) attachWhat(a, p *client.Agent) string {
 	team, lead := 0, false
 	for _, x := range g.w.Agents {
-		if x.TaskID == p.TaskID && x.Role != client.RoleSubagent {
+		if x.TaskID == p.TaskID && x.Role != client.RoleSubagent && x.Role != client.RoleAdvisor {
 			team++
 		}
 	}
@@ -277,7 +277,7 @@ func (g *gview) attachWhat(a, p *client.Agent) string {
 	}
 	others := 0
 	for _, x := range g.w.Agents {
-		if x.TaskID == a.TaskID && x.ID != a.ID && x.Role != client.RoleSubagent {
+		if x.TaskID == a.TaskID && x.ID != a.ID && x.Role != client.RoleSubagent && x.Role != client.RoleAdvisor {
 			others++
 		}
 	}
@@ -298,7 +298,7 @@ func (g *gview) targetOptions(id string) []nui.Option {
 	}
 	var out []nui.Option
 	for _, x := range g.w.Agents {
-		if client.CanAttach(g.w, id, x.ID) != nil {
+		if x.Role == client.RoleAdvisor || client.CanAttach(g.w, id, x.ID) != nil {
 			continue
 		}
 		out = append(out, nui.Option{Value: x.ID, Label: nui.RoleName(x) + " · " + x.ProgramName, Logo: x.Icon, Hint: titles[x.TaskID]})
