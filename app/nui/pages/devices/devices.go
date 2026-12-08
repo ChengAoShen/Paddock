@@ -170,7 +170,7 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.ErrorText(c, st.err).Margin(0, 0, 10, 0)
 		}
 		if st.offer != nil {
-			offerCard(c, st)
+			offerCard(c, p, st)
 		}
 		if len(paired) == 0 {
 			nui.Card(c).Children(func() {
@@ -393,7 +393,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 }
 
 // offerCard shows a pairing code to scan.
-func offerCard(c *ui.Context, st *state) {
+func offerCard(c *ui.Context, p *nui.Page, st *state) {
 	k := nui.Tok(c)
 	off := st.offer
 	nui.Card(c).Padding(14, 16).Margin(0, 0, 12, 0).Children(func() {
@@ -412,13 +412,13 @@ func offerCard(c *ui.Context, st *state) {
 					relay = nui.T("Away from this network the phone goes through the relay; it sees only encrypted bytes.")
 				}
 				ui.Text(c, relay).FontSize(nui.FSSm).TextColor(k.Text2)
-				u := off.URL
-				if len(u) > 48 {
-					u = u[:48]
-				}
-				ui.Text(c, nui.T("On another computer: {0}", "paddock join '"+u+"…'")).FontSize(nui.FSSm).TextColor(k.Text).Selectable()
+				ui.Text(c, nui.T("Another computer: copy the link, then paste it there under Devices › Hubs this device can reach.")).FontSize(nui.FSSm).TextColor(k.Text)
 				nui.Faint(c, nui.T("Keep Paddock open until the device has paired."))
-				ui.Row(c).Children(func() {
+				ui.Row(c).Gap(6).Children(func() {
+					if nui.Btn(c, nui.T("Copy link"), "link", nui.BtnDefault, nui.BtnSm).Clicked() {
+						c.WriteClipboard(off.URL)
+						p.App.Toast(nui.T("Copied"))
+					}
 					if nui.Btn(c, nui.T("Done"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 						st.offer, st.qr = nil, nil
 					}
