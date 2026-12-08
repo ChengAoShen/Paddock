@@ -176,7 +176,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					}
 					ui.Text(c, d.Model).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(0)
 				} else {
-					ui.Text(c, nui.T("agent's own model")).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
+					ui.Text(c, nui.T("agent's own model")).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
 				}
 				if d.Mode != "" {
 					nui.Chip(c, "", nui.T(modeLabel(pr, d.Driver, d.Mode)))
