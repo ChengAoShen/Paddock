@@ -79,6 +79,7 @@ func (a *App) Go(path string) { a.Router.Push(path) }
 
 // View is the desktop window's content.
 func (a *App) View(c *ui.Context) {
+	a.syncEvents()
 	a.applyTheme(c)
 	// Right-click menus draw in the window, as the app's menu buttons' do
 	// (menus.go); the phone's view keeps the system's.

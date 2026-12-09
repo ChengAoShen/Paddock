@@ -28,10 +28,13 @@ func newAwayHub() *awayHub {
 
 func (h *awayHub) Changes(ctx context.Context) <-chan client.Change { return h.ch }
 
-// goDown stops the Hub answering, as the watcher then finds.
-func (h *awayHub) goDown() {
+// goDown stops the Hub answering, and the app reads the workspace again
+// as the watcher's change makes it do: here, on the test's goroutine (the
+// change itself reaches the app from the backend's goroutine, which the
+// frames do not wait for: the notice was there after 3 frames, or not).
+func (h *awayHub) goDown(a *nui.App) {
 	h.down.Store(true)
-	h.ch <- client.Change{Kind: "workspace"}
+	a.Refresh()
 }
 
 func (h *awayHub) Workspace(ctx context.Context) (*client.Workspace, error) {
@@ -77,7 +80,7 @@ func TestHubUnreachableNotice(t *testing.T) {
 	if tt.HasText("Cannot reach Studio Mac") {
 		t.Fatal("the notice while the Hub answers")
 	}
-	src.goDown()
+	src.goDown(a)
 	frames(tt, 3)
 	if !tt.HasText("Cannot reach Studio Mac") || !a.HubUnreachable() {
 		t.Fatalf("no notice: %q", tt.Texts())
@@ -122,7 +125,7 @@ func TestHubUnreachableShots(t *testing.T) {
 		tt := ui.NewTester(a.View, v.w, v.h)
 		tt.SetScale(2)
 		frames(tt, 3)
-		src.goDown()
+		src.goDown(a)
 		frames(tt, 4)
 		shot(t, tt, filepath.Join(dir, "hub-unreachable-zh-"+v.name+".png"))
 	}
@@ -131,7 +134,7 @@ func TestHubUnreachableShots(t *testing.T) {
 	tt := ui.NewTester(a.PhoneView("/sessions"), 402, 874)
 	tt.SetScale(2)
 	frames(tt, 3)
-	src.goDown()
+	src.goDown(a)
 	frames(tt, 4)
 	shot(t, tt, filepath.Join(dir, "hub-unreachable-zh-phone.png"))
 }
