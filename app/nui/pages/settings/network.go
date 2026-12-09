@@ -9,7 +9,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/internal/netproxy"
 )
 
 // netForm is the Network section's own state: the proxy being edited.
@@ -21,7 +20,7 @@ type netForm struct {
 	noProxy string
 	msg     string
 	testing bool
-	results []netproxy.Result
+	results []client.ProxyResult
 }
 
 const proxyKey = "settings:proxy"
@@ -37,21 +36,21 @@ func network(c *ui.Context, p *nui.Page, st *state) {
 	}
 	f := &st.net
 	if !f.loaded {
-		s, err := netproxy.Load(netproxy.Home())
-		f.loaded, f.mode, f.saved, f.url, f.noProxy = true, s.Mode, s.URL, netproxy.Redact(s.URL), strings.Join(s.NoProxy, ", ")
+		s, err := client.LoadProxy()
+		f.loaded, f.mode, f.saved, f.url, f.noProxy = true, s.Mode, s.URL, client.RedactProxy(s.URL), strings.Join(s.NoProxy, ", ")
 		if err != nil {
 			f.msg = err.Error()
 		}
 	}
-	d := nui.Load(p.App, proxyKey, func(context.Context, client.Source) (netproxy.Status, error) { return netproxy.Now(), nil })
+	d := nui.Load(p.App, proxyKey, func(context.Context, client.Source) (client.ProxyStatus, error) { return client.ProxyNow(), nil })
 	nui.GroupHead(c, nui.T("Network"))
 	nui.CardList(c, func() {
 		control := func() {
 			mode := f.mode
-			if nui.Seg(c, &mode, nui.Opts(netproxy.ModeSystem, nui.T("Follow the system"), netproxy.ModeOff, nui.T("None"),
-				netproxy.ModeCustom, nui.T("Custom"))).Changed() {
+			if nui.Seg(c, &mode, nui.Opts(client.ProxySystem, nui.T("Follow the system"), client.ProxyOff, nui.T("None"),
+				client.ProxyCustom, nui.T("Custom"))).Changed() {
 				f.mode, f.msg = mode, ""
-				if mode != netproxy.ModeCustom || f.saved != "" {
+				if mode != client.ProxyCustom || f.saved != "" {
 					saveProxy(p, f)
 				}
 			}
@@ -66,7 +65,7 @@ func network(c *ui.Context, p *nui.Page, st *state) {
 		} else {
 			nui.SettingRow(c, nui.T("Network proxy"), sub, control)
 		}
-		if f.mode == netproxy.ModeCustom {
+		if f.mode == client.ProxyCustom {
 			customProxy(c, p, f)
 		}
 		nui.SettingRow(c, nui.T("Test the connection"), "", func() {
@@ -119,30 +118,30 @@ func customProxy(c *ui.Context, p *nui.Page, f *netForm) {
 
 // saveProxy keeps the form; this machine's connections follow it from now.
 func saveProxy(p *nui.Page, f *netForm) {
-	s := netproxy.Setting{Mode: f.mode, URL: netproxy.Unredact(f.url, f.saved), NoProxy: []string{f.noProxy}}
-	if f.mode != netproxy.ModeCustom {
+	s := client.ProxySetting{Mode: f.mode, URL: client.UnredactProxy(f.url, f.saved), NoProxy: []string{f.noProxy}}
+	if f.mode != client.ProxyCustom {
 		s.URL = f.saved // kept for the next time Custom is chosen
 	}
-	if err := netproxy.Save(netproxy.Home(), s); err != nil {
+	if err := client.SaveProxy(s); err != nil {
 		f.msg = nui.T("Not saved: {0}", err.Error())
 		return
 	}
-	s = netproxy.Current()
-	f.msg, f.saved, f.url, f.results = "", s.URL, netproxy.Redact(s.URL), nil
+	s = client.CurrentProxy()
+	f.msg, f.saved, f.url, f.results = "", s.URL, client.RedactProxy(s.URL), nil
 	p.App.Reload(proxyKey)
 }
 
 // proxyStatus is what is in effect now, in a few words.
-func proxyStatus(d nui.Data[netproxy.Status]) string {
+func proxyStatus(d nui.Data[client.ProxyStatus]) string {
 	if !d.Ready {
 		return ""
 	}
 	s := d.Value
 	var out string
 	switch {
-	case s.Mode == netproxy.ModeSystem && s.Proxy != "":
+	case s.Mode == client.ProxySystem && s.Proxy != "":
 		out = nui.T("Following the system: using {0}", s.Proxy)
-	case s.Mode == netproxy.ModeSystem:
+	case s.Mode == client.ProxySystem:
 		out = nui.T("Following the system: no proxy")
 	case s.Proxy != "":
 		out = nui.T("Using {0}", s.Proxy)
@@ -160,15 +159,12 @@ func proxyStatus(d nui.Data[netproxy.Status]) string {
 func testProxy(p *nui.Page, f *netForm) {
 	f.testing, f.results = true, nil
 	go func() {
-		var rs []netproxy.Result
-		for _, t := range netproxy.Targets {
-			rs = append(rs, netproxy.Probe(context.Background(), t))
-		}
+		rs := client.ProbeProxy(context.Background())
 		p.App.Update(func() { f.testing, f.results = false, rs })
 	}()
 }
 
-func proxyResult(c *ui.Context, r netproxy.Result) {
+func proxyResult(c *ui.Context, r client.ProxyResult) {
 	host := r.URL
 	if u, err := url.Parse(r.URL); err == nil {
 		host = u.Host

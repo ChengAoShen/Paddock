@@ -8,7 +8,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/internal/agentcfg"
 )
 
 // newRecorded is the App over the sample, recording the tasks asked of it.
@@ -55,7 +54,7 @@ func TestExecutorAdvisor(t *testing.T) {
 	for _, m := range client.RunnableModels(w, "claude") {
 		ids = append(ids, m.ID)
 	}
-	strongest := agentcfg.StrongestModel(ids)
+	strongest := client.StrongestModel(ids)
 	if strongest == "" {
 		t.Fatal("the sample offers Claude no model")
 	}

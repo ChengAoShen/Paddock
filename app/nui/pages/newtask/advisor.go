@@ -5,7 +5,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/internal/agentcfg"
 )
 
 // The advisor of a new team (client advisor.go): a strong model in a
@@ -50,7 +49,7 @@ func strongestFor(w *client.Workspace, program string) string {
 	for _, m := range client.RunnableModels(w, program) {
 		ids = append(ids, m.ID)
 	}
-	if s := agentcfg.StrongestModel(ids); s != "" {
+	if s := client.StrongestModel(ids); s != "" {
 		return s
 	}
 	return fromDefaults(w, "", program).Model

@@ -4,7 +4,6 @@ import (
 	"sync"
 
 	"paddock/app/client"
-	"paddock/internal/relver"
 )
 
 // Paddock's versions as the pages say them: each machine's release, and
@@ -17,10 +16,10 @@ func ReleaseText(v string) string {
 	switch {
 	case v == "":
 		return ""
-	case relver.IsDev(v):
+	case client.IsDevVersion(v):
 		return T("Development build")
 	}
-	return "Paddock " + relver.Shown(v)
+	return "Paddock " + client.ShownVersion(v)
 }
 
 // HubRelease is the release the Hub of w runs: as its machine reports it
@@ -42,14 +41,14 @@ func HubRelease(w *client.Workspace) string {
 // development build on either side). A Hub that does not say its release
 // is older than 0.0.6, so older than any release here.
 func HubOlder(w *client.Workspace, this string) int {
-	if w == nil || w.Source != "hub" || relver.IsDev(this) {
+	if w == nil || w.Source != "hub" || client.IsDevVersion(this) {
 		return 0
 	}
 	hub := HubRelease(w)
 	if hub == "" {
 		return -1
 	}
-	c, ok := relver.Compare(hub, this)
+	c, ok := client.CompareVersions(hub, this)
 	if !ok {
 		return 0
 	}
@@ -79,8 +78,8 @@ func OlderHubText(hub, hubRel, this string) string {
 		hub = T("The Hub")
 	}
 	switch {
-	case hubRel == "" && this != "" && !relver.IsDev(this):
-		return T("{0} runs an older Paddock; this machine runs {1}", hub, relver.Shown(this))
+	case hubRel == "" && this != "" && !client.IsDevVersion(this):
+		return T("{0} runs an older Paddock; this machine runs {1}", hub, client.ShownVersion(this))
 	case hubRel == "" || this == "":
 		return T("{0} runs an older Paddock", hub)
 	}
@@ -90,10 +89,10 @@ func OlderHubText(hub, hubRel, this string) string {
 // ShownRelease is a release in a sentence: 0.0.6, or "a development
 // build".
 func ShownRelease(v string) string {
-	if relver.IsDev(v) {
+	if client.IsDevVersion(v) {
 		return T("a development build")
 	}
-	return relver.Shown(v)
+	return client.ShownVersion(v)
 }
 
 // olderHubNow is OlderHubText for the workspace last read.
