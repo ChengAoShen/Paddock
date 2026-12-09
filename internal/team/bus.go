@@ -372,9 +372,9 @@ func (h *Hub) takeUnreadIDs(id string) (string, []int64) {
 func (h *Hub) render(recipient string, msgs []store.BusMessage) string {
 	var b strings.Builder
 	if len(msgs) == 1 {
-		b.WriteString("[Paddock team bus] You have a new message.\n")
+		b.WriteString("[Paddock team] You have a new message.\n")
 	} else {
-		fmt.Fprintf(&b, "[Paddock team bus] You have %d new messages.\n", len(msgs))
+		fmt.Fprintf(&b, "[Paddock team] You have %d new messages.\n", len(msgs))
 	}
 	var lastFrom string
 	for _, m := range msgs {

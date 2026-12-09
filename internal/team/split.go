@@ -545,7 +545,7 @@ func maskPack(p ContextPack) ContextPack {
 // render is the pack as the new agent's initial context.
 func (p ContextPack) render(src store.Session, crossMachine bool) string {
 	var b strings.Builder
-	b.WriteString("[Paddock split] This conversation is one line of work split off from a larger conversation (" + describe(src) +
+	b.WriteString("[Paddock handoff] This conversation is one line of work split off from a larger conversation (" + describe(src) +
 		"). You get only the context for your line, not the whole history.\n\n")
 	fmt.Fprintf(&b, "## Your line: %s\n\n### Goal\n%s\n", p.Name, p.Goal)
 	list := func(title string, xs []string) {
@@ -657,9 +657,9 @@ func (h *Hub) Split(ctx context.Context, id string, r SplitRequest) (SplitResult
 		h.putLine(l)
 	}
 	if mode == "lead" {
-		h.addPrefix(id, "[Paddock] Parts of this work were split off to teammates who report back to you:\n- "+strings.Join(names, "\n- "))
+		h.addPrefix(id, "[Paddock team] Parts of this work were split off to teammates who report back to you:\n- "+strings.Join(names, "\n- "))
 	} else {
-		h.addPrefix(id, "[Paddock] Parts of this conversation were split off into separate lines that run on their own (their results will be posted here):\n- "+strings.Join(names, "\n- "))
+		h.addPrefix(id, "[Paddock team] Parts of this conversation were split off into separate lines that run on their own (their results will be posted here):\n- "+strings.Join(names, "\n- "))
 	}
 	edges := make([]map[string]string, 0, len(out.Lines))
 	for _, l := range out.Lines {
@@ -892,7 +892,7 @@ func (h *Hub) postResult(id string) {
 	}
 	if l.ParentMode == "plain" {
 		// A lead hears it on the bus; a plain conversation with its next turn.
-		note := fmt.Sprintf("[Paddock split] The line %q (%s) finished (%s): %s", l.Name, l.Agent, l.Status, l.Summary)
+		note := fmt.Sprintf("[Paddock team] The line %q (%s) finished (%s): %s", l.Name, l.Agent, l.Status, l.Summary)
 		if len(paths) > 0 {
 			note += "\nChanged: " + strings.Join(paths, ", ")
 		}
@@ -1008,7 +1008,7 @@ func (h *Hub) Rejoin(ctx context.Context, id string, r RejoinRequest) (RejoinRes
 			return out, err
 		}
 		out.Message = msg.ID
-		h.addPrefix(id, "[Paddock rejoin] These lines were brought back into this conversation. Merged digest:\n\n"+out.Digest)
+		h.addPrefix(id, "[Paddock handoff] These lines were brought back into this conversation. Merged digest:\n\n"+out.Digest)
 	}
 	for _, s := range ids {
 		h.updateLine(s, func(l *SplitLine) bool { l.Rejoined = true; return true })

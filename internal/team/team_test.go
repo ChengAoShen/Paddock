@@ -410,7 +410,7 @@ func TestTeamFlow(t *testing.T) {
 		e.h.Flush()
 		hist, _ := e.h.db.History(ts.Lead)
 		for _, m := range hist {
-			if m.Role == "user" && strings.Contains(m.Text(), "[Paddock merge]") && strings.Contains(m.Text(), "commit ") {
+			if m.Role == "user" && strings.Contains(m.Text(), "[Paddock team] Merge the work") && strings.Contains(m.Text(), "commit ") {
 				return true
 			}
 		}
@@ -463,7 +463,7 @@ func TestForkRewindHandoff(t *testing.T) {
 		t.Error("fork has b.txt from after the fork point")
 	}
 	fh, _ := e.h.db.History(fr.Session)
-	if len(fh) != 4 || fh[1].Origin != a1.ID || fh[2].Content[0].Type != "context" || !strings.Contains(fh[2].Content[0].Text, "[Paddock fork]") ||
+	if len(fh) != 4 || fh[1].Origin != a1.ID || fh[2].Content[0].Type != "context" || !strings.Contains(fh[2].Content[0].Text, "[Paddock handoff] This conversation is a branch") ||
 		!strings.Contains(fh[3].Text(), "forked ok") {
 		t.Fatalf("fork history %+v", fh)
 	}
@@ -492,7 +492,7 @@ func TestForkRewindHandoff(t *testing.T) {
 	if len(hist) != 4 || hist[2].Parent != a1.ID || len(all) != 6 {
 		t.Fatalf("after rewind: history %d all %d", len(hist), len(all))
 	}
-	if hist[2].Content[0].Type != "context" || !strings.Contains(hist[2].Content[0].Text, "[Paddock rewind]") {
+	if hist[2].Content[0].Type != "context" || !strings.Contains(hist[2].Content[0].Text, "[Paddock handoff] The person rewound") {
 		t.Errorf("rewind note %+v", hist[2].Content)
 	}
 

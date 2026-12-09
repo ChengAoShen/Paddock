@@ -227,7 +227,7 @@ func lastStored(hist []store.Message) string {
 // question, and whether the main conversation had to be cut for it.
 func sidePreface(src store.Session, meta agentd.Meta, hist []store.Message, working bool) (string, bool) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Paddock side question] The person is asking you a side question about work in progress in another conversation (%s, working in %s). "+
+	fmt.Fprintf(&b, "[Paddock handoff] The person is asking you a side question about work in progress in another conversation (%s, working in %s). "+
 		"You are not that conversation's agent and it keeps working without you: only answer the question. "+
 		"Do not change anything: no edits, and no commands that write, install, commit, push or otherwise change files, the repository or the system. "+
 		"You may read files and run read-only commands in the working directory, which is that conversation's; anything else is refused. "+
@@ -276,7 +276,7 @@ func sinceNote(hist []store.Message, mark string, working bool) (string, string)
 	if len(fresh) == 0 {
 		return "", mark
 	}
-	note := "[Paddock side question] " + lead + ":\n\n" + Transcript(fresh, sideSince) + "\n\n[End of what is new."
+	note := "[Paddock handoff] " + lead + ":\n\n" + Transcript(fresh, sideSince) + "\n\n[End of what is new."
 	if working {
 		note += " Its agent is still in the middle of the last turn shown."
 	}
@@ -333,7 +333,7 @@ func (h *Hub) ContinueSide(ctx context.Context, parent string) (OpResult, error)
 	side, _ := h.db.History(r.Session)
 	note := ""
 	if len(side) > 0 {
-		note = "[Paddock] The person also asked about this work in a side conversation, which this conversation goes on from:\n\n" +
+		note = "[Paddock handoff] The person also asked about this work in a side conversation, which this conversation goes on from:\n\n" +
 			Transcript(side, sideContext/2) + "\n\n[End of the side conversation.]"
 	}
 	res, err := h.Fork(ctx, parent, ForkRequest{Name: "side", note: note,
