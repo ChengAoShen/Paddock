@@ -10,6 +10,7 @@ package newtask
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"mime"
 	"os"
@@ -99,7 +100,7 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 		step(nui.T("Workflow"))
 		workflowCards(c, w, f)
 	})
-	if !isTeam(kind) && kind != kPipeline {
+	if !isTeam(kind) && kind != kPipeline && kind != kGoal {
 		card(c, "rules").Children(func() {
 			step(nui.T("Rules"))
 			rules(c, w, f, kind)
@@ -123,7 +124,7 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 			label = nui.T("What each run does")
 		case kWatch:
 			label = nui.T("What to do on a change")
-		case kLoop:
+		case kGoal:
 			label = nui.T("Goal")
 		}
 		step(label)
@@ -366,8 +367,8 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 		ph = nui.T("What should the agent do? You can leave it empty")
 	case kind == kWatch:
 		ph = nui.T("e.g. Fix CI and answer reviews until it is merged")
-	case kind == kLoop && f.until == "judge":
-		ph = nui.T("What counts as done? Checked every round")
+	case kind == kGoal:
+		ph = nui.T("What should be true when it is done?")
 	}
 	svc := c.Services()
 	area := nui.TextAreaBox(c, &f.prompt, ph).Lines(6, 16).FontSize(nui.FS)
@@ -547,13 +548,30 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 	var info *client.WorkflowInfo
 	nt := client.NewTask{Title: f.title, Prompt: f.prompt, Images: f.imageInputs(), ProjectPath: f.path(w),
 		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec()}
+	goal := ""
+	if kind == kGoal {
+		// One agent, its goal set at start: the same goal as "Set a
+		// goal…" in a conversation (its first turn is the goal's).
+		nt.Template, nt.Prompt, nt.Images, goal = kSolo, "", nil, trim(f.prompt)
+	}
 	spec := f.spec(w)
 	app.Do(func(ctx context.Context, s client.Source) error {
 		var err error
-		if isTeam(kind) {
+		if isTeam(kind) || goal != "" {
 			var t *client.Task
 			if t, err = s.CreateTask(ctx, nt); err == nil && t != nil {
 				lead = t.Lead
+			}
+			if err == nil && goal != "" {
+				b, ok := s.(client.BackgroundOps)
+				switch {
+				case !ok:
+					err = client.ErrUnsupported
+				case lead == "":
+					err = errors.New(nui.T("The agent did not start."))
+				default:
+					err = b.ControlGoal(ctx, lead, client.GoalSet, goal)
+				}
 			}
 		} else if wf, ok := s.(client.Workflows); !ok {
 			err = client.ErrUnsupported

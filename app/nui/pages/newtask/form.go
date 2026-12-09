@@ -21,19 +21,22 @@ const (
 	kLeadWorkers = "lead-workers"
 	kVariants    = "variants"
 	kAdvised     = client.TemplateAdvised // an executor and its advisor (advisor.go)
-	kLoop        = "loop"
-	kReview      = "review"
-	kPipeline    = "pipeline"
-	kSchedule    = "schedule"
-	kTrigger     = "trigger"
-	kWatch       = "watch"
+	// kGoal starts one agent on a goal (the session's goal: the
+	// program's own where it has one, else Paddock's rounds). Its id is the
+	// "Loop until done" card's, which it replaces.
+	kGoal     = "loop"
+	kReview   = "review"
+	kPipeline = "pipeline"
+	kSchedule = "schedule"
+	kTrigger  = "trigger"
+	kWatch    = "watch"
 )
 
 func isTeam(k string) bool { return k == kSolo || k == kLeadWorkers || k == kVariants || k == kAdvised }
 
 var backendKind = map[string]string{
 	kSolo: client.WorkflowSingle, kLeadWorkers: client.WorkflowLeadWorkers, kVariants: client.WorkflowVersions,
-	kLoop: client.WorkflowLoop, kReview: client.WorkflowReview, kPipeline: client.WorkflowPipeline,
+	kReview: client.WorkflowReview, kPipeline: client.WorkflowPipeline,
 	kSchedule: client.WorkflowSchedule, kTrigger: client.WorkflowTrigger, kWatch: client.WorkflowWatch,
 }
 
@@ -66,7 +69,7 @@ var builtins = []workflow{
 	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "A lead hands out work to workers of any vendor"},
 	{ID: kVariants, Kind: kVariants, Name: "Best of versions", Desc: "Several make a version, the lead picks the best"},
 	{ID: kAdvised, Kind: kAdvised, Name: "Executor + advisor", Desc: "A fast agent works. A strong one advises."},
-	{ID: kLoop, Kind: kLoop, Name: "Loop until done", Desc: "Repeats the goal until the stop condition holds"},
+	{ID: kGoal, Kind: kGoal, Name: "Work toward a goal", Desc: "One agent keeps at it until the goal is met"},
 	{ID: kReview, Kind: kReview, Name: "Implement + review loop", Desc: "One writes, another reviews, until it passes"},
 	{ID: kPipeline, Kind: kPipeline, Name: "Pipeline", Desc: "Stages in order, handing over by themselves"},
 	{ID: kSchedule, Kind: kSchedule, Name: "Scheduled", Desc: "Starts on a schedule"},
@@ -116,24 +119,23 @@ type form struct {
 	adv           advisor // the advisor: always with kAdvised, else when on (advisor.go)
 
 	// Workflow rules.
-	until, command                 string
-	maxRounds, maxMinutes, maxCost string // as typed; "" is no limit
-	starts                         string // the team a schedule or trigger starts
-	mode                           string // the schedule builder: daily | weekdays | hours | raw
-	at                             time.Time
-	hours, raw                     string
-	missed, tz                     string
-	source, filter, target, ref    string
-	saving                         *string // the template's name while saving one
-	busy                           bool
-	err, note                      string
-	created                        *client.WorkflowInfo
+	maxRounds                   string // as typed; "" is no limit
+	starts                      string // the team a schedule or trigger starts
+	mode                        string // the schedule builder: daily | weekdays | hours | raw
+	at                          time.Time
+	hours, raw                  string
+	missed, tz                  string
+	source, filter, target, ref string
+	saving                      *string // the template's name while saving one
+	busy                        bool
+	err, note                   string
+	created                     *client.WorkflowInfo
 }
 
 func newForm() form {
 	now := time.Now()
 	return form{
-		wfID: kSolo, perm: "auto-edit", until: "tests", maxRounds: "5", maxMinutes: "60", maxCost: "5",
+		wfID: kSolo, perm: "auto-edit", maxRounds: "5",
 		starts: kSolo, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, time.Local),
 		hours: "6", raw: "0 3 * * *", missed: "skip", tz: localZone(), source: "ci_failed", target: "pr",
 		adv: advisor{spec: client.DefaultAdvisorSpec()},
@@ -148,14 +150,6 @@ func atoi(s string) int {
 		return 0
 	}
 	return n
-}
-
-func atof(s string) float64 {
-	v, err := strconv.ParseFloat(trim(s), 64)
-	if err != nil || v < 0 {
-		return 0
-	}
-	return v
 }
 
 func (f *form) workflow() workflow {
@@ -292,7 +286,7 @@ func membersFor(w *client.Workspace, wf workflow, starts string) []client.Member
 	}
 	pick := picker(w)
 	switch wf.Kind {
-	case kLoop, kWatch:
+	case kGoal, kWatch:
 		return []client.Member{fromDefaults(w, "lead", pick(0))}
 	case kReview:
 		return []client.Member{fromDefaults(w, "lead", pick(1)), fromDefaults(w, "reviewer", pick(0))}
@@ -443,8 +437,6 @@ func (f *form) missing(w *client.Workspace) string {
 		return f.cronErr()
 	case k == kWatch && trim(f.ref) == "":
 		return nui.T("Say what to watch.")
-	case k == kLoop && f.until == "command" && trim(f.command) == "":
-		return nui.T("Give the command to check.")
 	case trim(f.prompt) == "" && k != kSolo:
 		return nui.T("Write a prompt to start.")
 	}
@@ -457,14 +449,6 @@ func (f *form) spec(w *client.Workspace) client.WorkflowSpec {
 	s := client.WorkflowSpec{Kind: backendKind[k], Title: f.title, Prompt: f.prompt, Images: f.imageInputs(),
 		ProjectPath: f.path(w), Branch: trim(f.branch), Permission: f.perm, Members: f.flat()}
 	switch k {
-	case kLoop:
-		s.Loop = &client.LoopSpec{Until: f.until}
-		if f.until == "judge" {
-			s.Loop.Goal = f.prompt
-		} else {
-			s.Loop.Command = trim(f.command)
-		}
-		s.Limits = &client.WorkflowLimits{MaxRounds: atoi(f.maxRounds), MaxMinutes: atoi(f.maxMinutes), MaxCostUSD: round2(atof(f.maxCost))}
 	case kReview:
 		s.Limits = &client.WorkflowLimits{MaxRounds: atoi(f.maxRounds)}
 	case kPipeline:

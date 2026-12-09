@@ -52,20 +52,31 @@ func TestFoldBackgroundTasks(t *testing.T) {
 	}
 }
 
-// The goal is what the last goal_update says; null clears it.
+// The goal is what agentd's last "goal" event says, whoever runs it; null
+// takes it away. The program's own goal_update is agentd's to fold, and
+// a prompt the goal sent is marked.
 func TestFoldGoal(t *testing.T) {
 	f := newFolder()
-	f.update(map[string]any{"sessionUpdate": "goal_update", "goal": map[string]any{"objective": "Ship it", "status": "active", "tokensUsed": 1621, "timeUsedSeconds": 4}})
-	if g := f.c.goal; g == nil || *g != (Goal{Objective: "Ship it", Status: "active", TokensUsed: 1621, Seconds: 4}) {
+	started := time.Date(2026, 12, 9, 4, 5, 58, 0, time.UTC)
+	f.event("goal", map[string]any{"objective": "Ship it", "by": "paddock", "state": "running", "round": 2, "max_rounds": 10, "started": started})
+	if g := f.c.goal; g == nil || *g != (Goal{Objective: "Ship it", By: GoalByPaddock, Status: GoalRunning, Round: 2, MaxRounds: 10, Started: started}) || !g.Active() {
 		t.Fatalf("goal = %+v", g)
 	}
-	f.update(map[string]any{"sessionUpdate": "goal_update", "goal": map[string]any{"objective": "Ship it", "status": "paused"}})
-	if f.c.goal.Status != "paused" {
-		t.Errorf("paused = %+v", f.c.goal)
+	f.update(map[string]any{"sessionUpdate": "goal_update", "goal": map[string]any{"objective": "Other", "status": "complete"}})
+	if f.c.goal.Objective != "Ship it" {
+		t.Errorf("a goal_update folded: %+v", f.c.goal)
 	}
-	f.update(map[string]any{"sessionUpdate": "goal_update", "goal": nil})
+	f.event("goal", map[string]any{"objective": "Ship it", "by": "program", "state": "failed", "reason": "blocked", "note": "no key"})
+	if g := f.c.goal; g.Status != GoalFailed || g.Reason != GoalReasonBlocked || g.Note != "no key" || g.Active() {
+		t.Errorf("failed = %+v", g)
+	}
+	f.event("goal", nil)
 	if f.c.goal != nil {
-		t.Errorf("cleared = %+v", f.c.goal)
+		t.Errorf("taken away = %+v", f.c.goal)
+	}
+	f.event("prompt", map[string]any{"text": "/goal Ship it", "origin": "goal"})
+	if it := f.c.items[len(f.c.items)-1]; it.Kind != "user" || !it.Goal {
+		t.Errorf("the goal's prompt = %+v", it)
 	}
 }
 
@@ -110,10 +121,10 @@ func TestMockBackground(t *testing.T) {
 		t.Errorf("stopped: %+v, %+v", d.Tasks[0], d.Items[len(d.Items)-1])
 	}
 	b, _ := m.Session(ctx, "a-flaky")
-	if b.Goal == nil || b.Goal.Status != "paused" || !HasCommand(b.Commands, CmdGoal) || !HasCommand(b.Commands, CmdReviewBranch) {
+	if b.Goal == nil || b.Goal.Status != GoalPaused || b.Goal.By != GoalByProgram || !HasCommand(b.Commands, CmdGoal) || !HasCommand(b.Commands, CmdReviewBranch) {
 		t.Fatalf("a-flaky: goal %+v, commands %+v", b.Goal, b.Commands)
 	}
-	for _, step := range []struct{ action, want string }{{"resume", "active"}, {"pause", "paused"}, {"clear", ""}} {
+	for _, step := range []struct{ action, want string }{{GoalResume, GoalRunning}, {GoalPause, GoalPaused}, {GoalStop, GoalStopped}, {"clear", ""}} {
 		if err := m.ControlGoal(ctx, "a-flaky", step.action, ""); err != nil {
 			t.Fatal(err)
 		}

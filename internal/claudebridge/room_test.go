@@ -111,8 +111,9 @@ func TestRoomLetsGoOfLongParkedRun(t *testing.T) {
 }
 
 // A run that has waited less than RoomPark keeps its place: a tool that
-// answers within it (a read, a command) keeps its run and cache. The new
-// request is told the machine is busy, as routing reads it (IsBusy).
+// answers within it (a read, a command) keeps its run and cache. With no
+// place freed and none to let go for RoomWait the bridge is stuck, and the
+// new request is told the machine is busy, as routing reads it (IsBusy).
 func TestRoomKeepsRecentlyParkedRun(t *testing.T) {
 	b := newRoomFake(t, 1, ModePrint, time.Hour)
 	a := toolTurn("alpha")

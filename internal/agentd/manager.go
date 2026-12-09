@@ -491,6 +491,9 @@ func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) erro
 	if err != nil {
 		return err
 	}
+	if g, ok := goalCommand(req.Text); ok && len(req.Images)+len(req.Files)+len(req.Uploads) == 0 {
+		return m.Goal(ctx, id, g) // "/goal …" typed is the goal, whoever runs it
+	}
 	if hp := m.promptHook.Load(); hp != nil {
 		req.Text = (*hp)(id, req.Text)
 	}

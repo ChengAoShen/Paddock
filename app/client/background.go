@@ -11,10 +11,10 @@ import (
 
 // Background tasks, goals and reviews: what an agent keeps running past
 // the tool call that started it (a command put in the background, a
-// sub-agent sent there), the goal Codex keeps pursuing over turns, and a
-// review Codex ran as a turn. agentd's log tells all three as session
-// updates (async_task_*, goal_update, review_update), which the
-// conversation folds (fold.go).
+// sub-agent sent there), the session's goal, and a review Codex ran as a
+// turn. agentd's log tells the tasks and reviews as session updates
+// (async_task_*, review_update) and the goal as its own "goal" event,
+// which the conversation folds (fold.go).
 
 // Background task statuses.
 const (
@@ -47,15 +47,67 @@ type BackgroundTask struct {
 // Running reports whether the task goes on.
 func (t BackgroundTask) Running() bool { return t.Status == TaskRunning || t.Status == TaskPaused }
 
-// Goal is the objective Codex keeps pursuing over turns (its goal mode).
+// Goal is the session's goal (agentd's SessionGoal, its "goal" event): one
+// sentence the agent works on until it is met. Every session can have
+// one; By says who runs it: the program's own goal (Claude Code's and
+// Codex's /goal) or Paddock's rounds (any other program). It is set,
+// paused, resumed and stopped through BackgroundOps.ControlGoal (or "/goal …"
+// sent as a message, which agentd takes as the same request).
 type Goal struct {
 	Objective string `json:"objective"`
-	// Status is active, paused, blocked, usageLimited, budgetLimited or
-	// complete.
-	Status      string `json:"status"`
-	TokensUsed  int64  `json:"tokens_used,omitempty"`
-	TokenBudget int64  `json:"token_budget,omitempty"`
-	Seconds     int64  `json:"seconds,omitempty"` // time spent on it
+	By        string `json:"by,omitempty"` // GoalByProgram | GoalByPaddock; "" until the agent is up
+	// Status is a Goal* state: running, paused, done, stopped, failed.
+	Status string `json:"state"`
+	// Round and MaxRounds: Paddock's round and how many it runs before
+	// it pauses (0 for a program's goal).
+	Round     int       `json:"round,omitempty"`
+	MaxRounds int       `json:"max_rounds,omitempty"`
+	Started   time.Time `json:"started,omitzero"`
+	Ended     time.Time `json:"ended,omitzero"`
+	// Reason says why it paused or failed (a GoalReason*); Note is the
+	// agent's own words (blocked) or the error.
+	Reason string `json:"reason,omitempty"`
+	Note   string `json:"note,omitempty"`
+	// What the program reports it used on it (Codex through Paddock's
+	// driver); TokenBudget is unused now (kept for the goal bar).
+	TokensUsed  int64 `json:"tokens_used,omitempty"`
+	TokenBudget int64 `json:"token_budget,omitempty"`
+	Seconds     int64 `json:"seconds,omitempty"`
+}
+
+// Goal states (Goal.Status) and who runs it (Goal.By).
+const (
+	GoalRunning = "running"
+	GoalPaused  = "paused"
+	GoalDone    = "done"
+	GoalStopped = "stopped"
+	GoalFailed  = "failed"
+
+	GoalByProgram = "program"
+	GoalByPaddock = "paddock"
+)
+
+// Why a goal paused or failed (Goal.Reason).
+const (
+	GoalReasonRounds    = "rounds"    // Paddock's rounds ran out: Resume gives as many again
+	GoalReasonCancelled = "cancelled" // its turn was stopped
+	GoalReasonBlocked   = "blocked"   // the agent says it cannot go on (Note: why)
+	GoalReasonError     = "error"     // its turn failed (Note: the error)
+	GoalReasonRestart   = "restart"   // Paddock or the agent restarted
+	GoalReasonLimited   = "limited"   // the program's own usage or budget limit
+)
+
+// Goal actions (BackgroundOps.ControlGoal).
+const (
+	GoalSet    = "set"
+	GoalPause  = "pause"
+	GoalResume = "resume"
+	GoalStop   = "stop" // a goal that has ended: takes it away
+)
+
+// Active reports whether the goal is running or paused (not ended).
+func (g *Goal) Active() bool {
+	return g != nil && (g.Status == GoalRunning || g.Status == GoalPaused)
 }
 
 // Review is a code review the agent ran (Codex's /review): an item of
@@ -86,10 +138,9 @@ type BackgroundOps interface {
 	// StopBackground asks the agent to stop one of the session's
 	// background tasks.
 	StopBackground(ctx context.Context, sessionID, taskID string) error
-	// ControlGoal sets, pauses, resumes or clears the session's goal at
-	// once (action set, pause, resume, clear), whatever the agent is doing:
-	// agents that take a goal request (Paddock's Codex driver, the Codex ACP
-	// adapter). Others are sent /goal as a message instead.
+	// ControlGoal sets, pauses, resumes or stops the session's goal (a
+	// Goal* action) at once, whatever the agent is doing, for any program:
+	// agentd runs it as the program's own goal or as Paddock's rounds.
 	ControlGoal(ctx context.Context, sessionID, action, objective string) error
 }
 
@@ -263,25 +314,15 @@ func (c *conversation) tasksGone(t time.Time) {
 	}
 }
 
-// goalUpdate folds a goal_update in: the goal as it now is, or none.
-func (c *conversation) goalUpdate(raw json.RawMessage) {
-	var u struct {
-		Goal *struct {
-			Objective   string `json:"objective"`
-			Status      string `json:"status"`
-			TokenBudget int64  `json:"tokenBudget"`
-			TokensUsed  int64  `json:"tokensUsed"`
-			Seconds     int64  `json:"timeUsedSeconds"`
-		} `json:"goal"`
-	}
-	if json.Unmarshal(raw, &u) != nil {
+// goalEvent folds agentd's "goal" event in: the goal as it now is, or
+// none. (The program's own goal_update agentd folds into it itself.)
+func (c *conversation) goalEvent(raw json.RawMessage) {
+	var g *Goal
+	if json.Unmarshal(raw, &g) != nil || g == nil || g.Objective == "" {
+		c.goal = nil
 		return
 	}
-	if g := u.Goal; g != nil && g.Objective != "" {
-		c.goal = &Goal{Objective: g.Objective, Status: g.Status, TokensUsed: g.TokensUsed, TokenBudget: g.TokenBudget, Seconds: g.Seconds}
-	} else {
-		c.goal = nil
-	}
+	c.goal = g
 }
 
 // reviewUpdate folds a review_update in: a review card, running until its
