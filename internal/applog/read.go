@@ -58,6 +58,7 @@ func ParseLevel(s string) (slog.Level, bool) {
 // first. Lines that are no record (a crash's trace) come with the record
 // before them, whatever its level.
 func Read(home string, since time.Time, min slog.Level) []Line {
+	Flush() // what this process has not written yet
 	var out []Line
 	for _, f := range files(Dir(home)) {
 		if f.mod.Before(since) {

@@ -42,6 +42,7 @@ func TestDiagnoseKeepsNoContent(t *testing.T) {
 		t.Fatalf("the fake agent did not echo: %q", text)
 	}
 	var log strings.Builder
+	applog.Flush() // records wait in memory a few seconds
 	ents, _ := os.ReadDir(applog.Dir(logHome))
 	for _, e := range ents {
 		b, _ := os.ReadFile(filepath.Join(applog.Dir(logHome), e.Name()))

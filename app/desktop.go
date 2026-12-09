@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/internal/applog"
 )
 
 // The desktop window shows the native UI (package nui), drawn as the
@@ -118,6 +119,7 @@ func startDesktop() {
 		}
 		stopHubHosting()
 		closeLocal(localCloseWait)
+		applog.Flush() // the log's last records
 	})
 }
 

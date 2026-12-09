@@ -12,8 +12,17 @@
 // The setting is this machine's (logging.json in the home, Setting): on
 // at "normal" by default (Info and above); "verbose" adds the Debug
 // records (each request's route, each agent process's start and end, ACP
-// method names and timings, rule firings); off writes nothing. A change
-// applies at once in this process and within seconds in the others.
+// method names and timings, rule firings) and goes back to normal by
+// itself after VerboseFor; off writes nothing. A change applies at once in
+// this process and within seconds in the others.
+//
+// The log writes little: records wait in memory and go to the file every
+// FlushEvery (an error at once, and on Flush), with no fsync;
+// a record repeated within RepeatWindow is written once and then counted
+// ("repeated 41 times in 10m0s"); and a rate cap (a token bucket, higher
+// when verbose) drops what passes it and says how much it dropped, so a
+// bug cannot fill the disk. A crash loses at most the last FlushEvery of
+// Info and Debug records.
 //
 // Never logged: prompts, replies, file contents and diffs. No service
 // logs them, the handler drops any attribute named like them (prompt,
@@ -44,6 +53,18 @@ const (
 	PartSize = 5 << 20
 	// LineMost bounds one record; the rest is cut.
 	LineMost = 4 << 10
+	// VerboseFor is how long "verbose" lasts before it is normal again.
+	VerboseFor = 24 * time.Hour
+	// FlushEvery is how long a record waits in memory at most.
+	FlushEvery = 3 * time.Second
+	// RepeatWindow is how long a repeated record is counted, not written.
+	RepeatWindow = 10 * time.Minute
+)
+
+// The rate cap: records per second sustained, and the burst above it.
+var (
+	rateNormal, burstNormal   = 2.0, 500.0
+	rateVerbose, burstVerbose = 20.0, 2000.0
 )
 
 // The levels of the setting.
@@ -56,12 +77,23 @@ const (
 type Setting struct {
 	Off   bool   `json:"off,omitempty"`
 	Level string `json:"level,omitempty"` // LevelNormal ("") or LevelVerbose
+	// Until is when "verbose" turns back to normal (SaveSetting sets it).
+	Until time.Time `json:"until,omitzero"`
 }
 
 // Normal is s with its level spelled out.
 func (s Setting) Normal() Setting {
 	if s.Level != LevelVerbose {
 		s.Level = LevelNormal
+		s.Until = time.Time{}
+	}
+	return s
+}
+
+// expired is s as it is at now: verbose past its time is normal.
+func (s Setting) expired(now time.Time) Setting {
+	if s.Level == LevelVerbose && !s.Until.IsZero() && !now.Before(s.Until) {
+		s.Level, s.Until = LevelNormal, time.Time{}
 	}
 	return s
 }
@@ -86,17 +118,28 @@ func Dir(home string) string { return filepath.Join(home, "logs") }
 func SettingFile(home string) string { return filepath.Join(home, "logging.json") }
 
 // LoadSetting is the setting kept in home; no file is the default.
+// Verbose past its Until is normal (one saved before Until was kept ends
+// VerboseFor after it was saved).
 func LoadSetting(home string) Setting {
 	var s Setting
 	if b, err := os.ReadFile(SettingFile(home)); err == nil {
 		_ = json.Unmarshal(b, &s)
+		if s.Level == LevelVerbose && s.Until.IsZero() {
+			if fi, err := os.Stat(SettingFile(home)); err == nil {
+				s.Until = fi.ModTime().Add(VerboseFor)
+			}
+		}
 	}
-	return s.Normal()
+	return s.Normal().expired(time.Now())
 }
 
-// SaveSetting keeps s in home; this process follows it at once.
+// SaveSetting keeps s in home; this process follows it at once. Verbose
+// lasts VerboseFor from now.
 func SaveSetting(home string, s Setting) error {
 	s = s.Normal()
+	if s.Level == LevelVerbose {
+		s.Until = time.Now().Add(VerboseFor).Truncate(time.Second)
+	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
 	}
@@ -148,6 +191,7 @@ func Start(home string) {
 		std.w.close()
 	}
 	std.home, std.w, std.checked, std.mod = home, &file{dir: Dir(home)}, time.Time{}, time.Time{}
+	lim.reset()
 	std.refreshLocked()
 }
 
@@ -193,6 +237,9 @@ func (st *state) refreshLocked() {
 		return
 	}
 	st.checked = time.Now()
+	if e := st.set.expired(st.checked); e != st.set {
+		st.apply(e) // verbose ran its time
+	}
 	var mod time.Time
 	if fi, err := os.Stat(SettingFile(st.home)); err == nil {
 		mod = fi.ModTime()
@@ -205,6 +252,17 @@ func (st *state) refreshLocked() {
 		st.mod = time.Unix(1, 0) // no file: the default, read once
 	}
 	st.apply(LoadSetting(st.home))
+}
+
+// Flush writes the records waiting in memory now (before a process ends,
+// and before this process reads its own log).
+func Flush() {
+	std.mu.Lock()
+	w := std.w
+	std.mu.Unlock()
+	if w != nil {
+		w.flush()
+	}
 }
 
 var errClosed = errors.New("applog: not started")
@@ -222,17 +280,23 @@ func write(p []byte) error {
 
 // ---- the files ----
 
-// file is the log's folder and the day's file open in it.
+// file is the log's folder and the day's file open in it. Records wait in
+// buf until the timer (FlushEvery after the first of them), a full
+// buffer, a new file, Flush or close writes them, in one write.
 type file struct {
-	mu     sync.Mutex
-	dir    string
-	day    string
-	f      *os.File
-	size   int64
-	pruned time.Time
+	mu    sync.Mutex
+	dir   string
+	day   string
+	f     *os.File
+	size  int64 // the file's, with what waits in buf
+	buf   []byte
+	timer *time.Timer
 }
 
-const prefix = "paddock-"
+const (
+	prefix  = "paddock-"
+	bufMost = 64 << 10 // a buffer this full is written at once
+)
 
 func (w *file) write(p []byte, now time.Time) error {
 	if len(p) > LineMost {
@@ -247,8 +311,39 @@ func (w *file) write(p []byte, now time.Time) error {
 			return err
 		}
 	}
-	n, err := w.f.Write(p)
-	w.size += int64(n)
+	w.buf = append(w.buf, p...)
+	w.size += int64(len(p))
+	if len(w.buf) >= bufMost {
+		return w.flushLocked()
+	}
+	if w.timer == nil {
+		w.timer = time.AfterFunc(FlushEvery, w.flush)
+	}
+	return nil
+}
+
+// flush writes what waits (the timer's).
+func (w *file) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.flushLocked()
+}
+
+func (w *file) flushLocked() error {
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	if len(w.buf) == 0 || w.f == nil {
+		w.buf = w.buf[:0]
+		return nil
+	}
+	_, err := w.f.Write(w.buf)
+	if cap(w.buf) > bufMost {
+		w.buf = nil // a burst's buffer is not kept
+	} else {
+		w.buf = w.buf[:0]
+	}
 	return err
 }
 
@@ -256,6 +351,7 @@ func (w *file) write(p []byte, now time.Time) error {
 // bytes, it is kept under the time and a new one begins.
 func (w *file) open(day string, now time.Time, need int64) error {
 	if w.f != nil {
+		_ = w.flushLocked()
 		w.f.Close()
 		w.f = nil
 	}
@@ -275,10 +371,7 @@ func (w *file) open(day string, now time.Time, need int64) error {
 		w.size = fi.Size()
 	}
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{}) // a crash's trace goes here too
-	if now.Sub(w.pruned) > time.Hour || w.pruned.IsZero() {
-		w.pruned = now
-		prune(w.dir, now, path)
-	}
+	prune(w.dir, now, path)                           // a new file: the start, a new day or a new part
 	return nil
 }
 
@@ -286,6 +379,7 @@ func (w *file) close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.f != nil {
+		_ = w.flushLocked()
 		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
 		w.f.Close()
 		w.f = nil
@@ -337,6 +431,7 @@ func prune(dir string, now time.Time, keep string) {
 
 // Size is how much the log in home takes on disk, and in how many files.
 func Size(home string) (bytes int64, n int) {
+	Flush()
 	for _, f := range files(Dir(home)) {
 		bytes += f.size
 		n++
@@ -365,7 +460,19 @@ func (h *handler) Enabled(ctx context.Context, l slog.Level) bool {
 	return h.h.Enabled(ctx, l)
 }
 
-func (h *handler) Handle(ctx context.Context, r slog.Record) error { return h.h.Handle(ctx, r) }
+func (h *handler) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelInfo && lim.repeated(r) {
+		return nil // counted; said when its window ends
+	}
+	if !lim.take(r.Time) {
+		return nil
+	}
+	err := h.h.Handle(ctx, r)
+	if r.Level >= slog.LevelError {
+		Flush() // an error is on disk at once
+	}
+	return err
+}
 func (h *handler) WithAttrs(as []slog.Attr) slog.Handler {
 	return &handler{h.h.WithAttrs(as)}
 }
