@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"image/png"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -31,7 +34,12 @@ import (
 func TestNoFreezeHubGone(t *testing.T) {
 	for _, way := range []string{"refused", "blackhole", "silent"} {
 		for _, start := range []string{"was connected", "starts while gone"} {
-			t.Run(way+"/"+start, func(t *testing.T) { hubGone(t, way, start == "was connected") })
+			t.Run(way+"/"+start, func(t *testing.T) {
+				if testing.Short() && way != "refused" && !(way == "silent" && start == "was connected") {
+					t.Skip("about 20s each; the short run keeps one way of each lock")
+				}
+				hubGone(t, way, start == "was connected")
+			})
 		}
 	}
 }
@@ -40,6 +48,9 @@ func hubGone(t *testing.T, way string, connected bool) {
 	appTestHome(t)
 	nui.SetLang("en")
 	client.Language, client.EnglishRoles = "en", true
+	oldHS := hubHandshake
+	hubHandshake = 2 * time.Second // the silent Hub is given up on sooner
+	t.Cleanup(func() { hubHandshake = oldHS })
 
 	// The Hub on another machine, paired with this one with full
 	// permission, as the app's Devices page pairs.
@@ -58,12 +69,15 @@ func hubGone(t *testing.T, way string, connected bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldDir := link.dir
-	link.dir = t.TempDir()
-	t.Cleanup(func() {
-		link.close()
-		link.dir = oldDir
-	})
+	// The device's own directory; not put back after (the source's last
+	// reads may still ask it for the device: never the working folder),
+	// nor removed under them.
+	dir, err := os.MkdirTemp("", "paddock-nofreeze-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.dir = dir
+	t.Cleanup(link.close)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	rec, err := link.pair(ctx, off.URL(), false)
@@ -75,7 +89,7 @@ func hubGone(t *testing.T, way string, connected bool) {
 	}
 	oldSettings := settings.get()
 	t.Cleanup(func() { settings.update(func(s *Settings) { *s = oldSettings }) })
-	settings.update(func(s *Settings) { s.Source, s.Hub = "hub", rec.ID })
+	settings.update(func(s *Settings) { s.Source, s.Hub, s.Language = "hub", rec.ID, "en" })
 
 	// Where the Hub was is now: its port closed, an address that drops
 	// every packet, or a listener that takes connections and says nothing.
@@ -151,11 +165,16 @@ func hubGone(t *testing.T, way string, connected bool) {
 			return
 		case <-time.After(budget):
 		}
-		// Where the frame waits, while it waits.
+		// Where the frame waits, while it waits. A frame still drawing
+		// (running, runnable: the headless painter is slow on a QR code)
+		// is not waiting on anything; it is given a second.
 		stuck := frameStack()
+		drawing := strings.Contains(stuck, " [running]") || strings.Contains(stuck, " [runnable]")
 		select {
 		case d := <-done:
-			t.Fatalf("%s: a frame took %v; it waited in:\n%s", what, d.Round(time.Millisecond), stuck)
+			if !drawing || d > time.Second {
+				t.Fatalf("%s: a frame took %v; it waited in:\n%s", what, d.Round(time.Millisecond), stuck)
+			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s: a frame did not return in 5s; it waits in:\n%s", what, frameStack())
 		}
@@ -199,22 +218,67 @@ func hubGone(t *testing.T, way string, connected bool) {
 	run("/devices", time.Second)
 	run("/devices?area=machines", 3*time.Second)
 
-	// What it shows: the line that names the Hub it cannot reach.
-	framesUntil("the Hub to be called unreachable", 45*time.Second, a.HubUnreachable)
+	// What it shows: the line that names the Hub it cannot reach, over
+	// what the Hub last said; adding machines waits for it.
+	framesUntil("the Hub to be called unreachable", 30*time.Second, a.HubUnreachable)
 	frame("devices")
 	if !tt.HasText("Cannot reach " + hub.Name) {
 		t.Errorf("no line names the Hub; the page says %q", tt.Texts())
 	}
+	if connected {
+		if w := a.Workspace(); len(w.Agents) != 1 {
+			t.Errorf("the conversation the Hub last listed is gone: %+v", w.Agents)
+		}
+		if !tt.HasText("Machines can be added or changed once " + hub.Name + " answers.") {
+			t.Errorf("no word on why machines cannot be added: %q", tt.Texts())
+		}
+	}
+
+	// Every other page, with the Hub gone: none waits on it as it draws.
+	if connected {
+		for _, head := range nui.Registered() {
+			path := "/" + head
+			if head == "session" {
+				path = "/session/s1"
+			}
+			run(path, 400*time.Millisecond)
+		}
+	}
+
+	// Pictures: NOFREEZE_SHOTS=<dir> go test -run 'TestNoFreezeHubGone/silent/was' .
+	if dir := os.Getenv("NOFREEZE_SHOTS"); dir != "" && connected && way == "silent" {
+		settings.update(func(s *Settings) { s.Language = "zh" })
+		client.Language, client.EnglishRoles = "zh", false
+		nativeNotify(nui.Event{Kind: nui.EventSettings})
+		for _, v := range []struct {
+			name string
+			w    int
+		}{{"wide", 1440}, {"narrow", 520}} {
+			tt.SetSize(v.w, 1000)
+			for _, page := range []string{"devices?area=machines", "devices?area=phones", "settings"} {
+				run("/"+page, 300*time.Millisecond)
+				name := strings.NewReplacer("?area=", "-").Replace(page)
+				f, err := os.Create(filepath.Join(dir, "hubgone-zh-"+name+"-"+v.name+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				png.Encode(f, tt.Image())
+				f.Close()
+			}
+		}
+	}
 }
 
-// answeringAgentd is an agentd with no sessions, enough for the workspace
-// to call the Hub online.
+// answeringAgentd is an agentd with one conversation, enough for the
+// workspace to call the Hub online.
 func answeringAgentd(t *testing.T) string {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/agents":
 			w.Write([]byte(`[{"id":"claude","name":"Claude Code","installed":true}]`))
-		case "/v1/sessions", "/v1/approvals", "/v1/nodes":
+		case "/v1/sessions":
+			w.Write([]byte(`[{"id":"s1","agent":"claude","status":"idle","dir":"/tmp/app","title":"Fix the build","turns":1}]`))
+		case "/v1/approvals", "/v1/nodes":
 			w.Write([]byte(`[]`))
 		default:
 			http.NotFound(w, r)

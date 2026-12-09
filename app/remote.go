@@ -134,13 +134,17 @@ func (h *hubLink) dial(ctx context.Context, id string) (*remote.Client, *pairing
 	}
 	ctx, cancel := context.WithTimeout(ctx, remote.ConnectTimeout)
 	defer cancel()
-	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: h.hubs(),
+	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: h.hubs(), HandshakeTimeout: hubHandshake,
 		OnMessage: func(m remote.Message) { data.refreshSoon() }})
 	if err != nil {
 		return nil, nil, err
 	}
 	return c, rec, nil
 }
+
+// hubHandshake bounds each handshake with the Hub; 0 is remote's default
+// (tests shorten it).
+var hubHandshake time.Duration
 
 func (h *hubLink) close() {
 	h.mu.Lock()
