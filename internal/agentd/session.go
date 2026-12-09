@@ -382,6 +382,7 @@ func (s *Session) start(resume bool) {
 		}
 	}
 	codexUnsigned(meta, gateway, env)
+	s.m.claudeUnsigned(ag, gateway, env)
 	env["PADDOCK_SESSION"] = meta.ID
 	// A Claude Code adapter refuses to start inside another Claude Code
 	// session, and a Claude Code that sees a session's marks runs as its
