@@ -152,6 +152,9 @@ const (
 	// RoleAdvisor is a team's advisor (advisor.go): it reads and advises,
 	// never takes tasks or changes anything.
 	RoleAdvisor Role = "advisor"
+	// RoleHistory is a conversation handed off to another (HandedTo): hand-off
+	// history below the one that took its work over, no lead or teammate.
+	RoleHistory Role = "history"
 )
 
 // Agent is an agent session: a program with a model on a device, maybe a

@@ -829,6 +829,11 @@ type modelItem struct {
 	id, name  string
 	pool, own bool
 	hint      string // an automatic group's: what it picks
+	// prog is the program a choice runs on: the session's own, unless it
+	// cannot run the model; fresh, that the choice needs a new
+	// conversation (a hand-off), said on the row before the click.
+	prog  string
+	fresh bool
 }
 
 type vendor struct {
@@ -861,12 +866,14 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	if cur == "" {
 		cur = a.Icon
 	}
-	model := a.Model
+	// The program and the model apart: "Claude Code · gpt-5.6-luna", never
+	// the pool's "codex/…", which reads as another program (F2).
+	model := client.ModelLabel(d.Models, a.Model)
 	if model == "" {
 		model = nui.T("agent's own model")
 	}
 	label := a.ProgramName + " · " + model
-	b := pill(c, label, false).Disabled(!nui.Can(w, "full")).Tooltip(nui.T("Agent and model"))
+	b := pill(c, label, false).Disabled(!nui.Can(w, "full") || handedOff(d)).Tooltip(nui.T("Agent and model"))
 	shown := label
 	if p.Phone { // the mark says the program and the vendor
 		shown = phoneModelName(model)
@@ -937,7 +944,11 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		if name == "" {
 			name = m.Value
 		}
-		push(key, modelItem{id: m.Value, name: name, pool: pool, own: true, hint: client.AutomaticHints[m.Value]})
+		if sameAsRow(d, m.Value) {
+			continue // the row it was launched on, by the pool's name: its own row of that model is the one choice
+		}
+		push(key, modelItem{id: m.Value, name: name, pool: pool, own: true, hint: client.AutomaticHints[m.Value], prog: a.Program,
+			fresh: !isCurrent(d, m.Value) && !switchesInPlace(d, m.Value)})
 	}
 	progFor := func(icon string) string {
 		if w != nil {
@@ -954,8 +965,23 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	// wiring's for an agent wired to one (client.PoolModelsFor).
 	pooled := !a.Direct && a.Only == ""
 	runs := map[string]map[string]bool{}
+	for _, x := range client.PoolModelsFor(w, a.Program, pooled) {
+		if runs[a.Program] == nil {
+			runs[a.Program] = map[string]bool{}
+		}
+		runs[a.Program][x.ID] = true
+	}
 	for _, m := range models {
-		prog := progFor(m.Icon)
+		// A model stays on the session's program when it runs it (Claude
+		// Code runs GPT through the pool): a model switch is no change of
+		// program, which "Hand off to…" is.
+		prog := a.Program
+		if !runs[prog][m.ID] {
+			prog = progFor(m.Icon)
+		}
+		if _, same := client.SameModelRow(d.Models, m.ID); same && prog == a.Program {
+			continue // its own row of that model is the one choice (F1)
+		}
 		if runs[prog] == nil {
 			runs[prog] = map[string]bool{}
 			for _, x := range client.PoolModelsFor(w, prog, pooled) {
@@ -974,7 +1000,8 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		case key == "":
 			key = "other"
 		}
-		push(key, modelItem{id: m.ID, name: m.ID, pool: m.Group, hint: m.Hint})
+		push(key, modelItem{id: m.ID, name: m.ID, pool: m.Group, hint: m.Hint, prog: prog,
+			fresh: !isCurrent(d, m.ID) && (prog != a.Program || !switchesInPlace(d, m.ID))})
 	}
 	vendorName := func(icon string) string {
 		if icon == "group" {
@@ -1062,28 +1089,27 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 			})
 			for _, it := range items {
 				it := it
-				on := it.id == a.Model
+				on := isCurrent(d, it.id)
 				o := ui.ButtonBase(c.Key(v.key+"/"+it.id)).MinHeight(32).Padding(0, 10, 0, 6).Gap(8).Radius(nui.RBtn).Justify(ui.Start).Label(it.name)
 				if o.Hovered() {
 					o.Background(k.Hover)
 				}
-				if o.Clicked() && (on || (it.own || progFor(v.icon) == a.Program) && switchesInPlace(d, it.id)) {
+				if o.Clicked() && !it.fresh {
 					// The model it runs, or one it switches to in place: its
-					// own, the row that runs a pool model, any through a
-					// built-in driver.
+					// own, the row that runs a pool model, any pool model
+					// for Claude Code or a built-in driver.
 					cp.modelOpen = false
 					if !on {
 						setConfig(p, a.ID, "model", it.id)
 					}
 				} else if o.Clicked() {
+					// A new conversation takes over, as the row said. Another
+					// program gets the conversation as context, no summary
+					// written by a model: a hand-off spends no request (F6).
 					cp.modelOpen = false
-					prog := a.Program
-					if !it.own {
-						prog = progFor(v.icon)
-					}
-					how := "summary"
-					if prog == a.Program {
-						how = "full"
+					prog, how := it.prog, "full"
+					if prog != a.Program {
+						how = "history"
 					}
 					goTo(p, func(ctx context.Context, s client.Source) (string, error) {
 						t, err := teamOps(s)
@@ -1105,10 +1131,17 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 						nui.Icon(c, "people", 14)
 					}
 					var t ui.Element
+					hint := ""
 					if it.hint != "" {
+						hint = nui.T(it.hint)
+					}
+					if it.fresh {
+						hint = freshHint(it.prog, a.Program, w)
+					}
+					if hint != "" {
 						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 							t = ui.Text(c, it.name).FontSize(nui.FS).TextColor(k.Text).SingleLine()
-							ui.Text(c, nui.T(it.hint)).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+							ui.Text(c, hint).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
 						})
 					} else {
 						t = ui.Text(c, it.name).FontSize(nui.FS).TextColor(k.Text).SingleLine().Grow(1).Shrink(1)
@@ -1128,4 +1161,35 @@ func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 			ui.Text(c, nui.T("No matches")).FontSize(nui.FSSm).TextColor(k.Text3).Padding(10)
 		}
 	})
+}
+
+// isCurrent reports whether model is the session's: its model, or its own
+// row of the pool model it runs (claude/claude-opus-5-5 is the opus row).
+func isCurrent(d *client.SessionDetail, model string) bool {
+	if model == d.Agent.Model {
+		return true
+	}
+	row, ok := client.SameModelRow(d.Models, d.Agent.Model)
+	return ok && row == model
+}
+
+// sameAsRow reports whether an own row is a pool model's name for another
+// of the session's own rows (the row Claude Code lists for the model it was
+// launched on): the menu shows that model once.
+func sameAsRow(d *client.SessionDetail, value string) bool {
+	row, ok := client.SameModelRow(d.Models, value)
+	return ok && row != value
+}
+
+// freshHint is the small print of a model row that needs a new
+// conversation: on the same program, or on the one that runs the model.
+func freshHint(prog, own string, w *client.Workspace) string {
+	if prog != own && w != nil {
+		for _, pr := range w.Programs {
+			if pr.ID == prog {
+				return nui.T("New {0} conversation takes over", pr.Name)
+			}
+		}
+	}
+	return nui.T("New conversation takes over")
 }

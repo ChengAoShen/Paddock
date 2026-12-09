@@ -111,8 +111,14 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 			Messages: x.Messages, Archived: x.Archived, ParentID: x.Parent, Origin: x.Origin, RootID: root, Children: x.Children,
 			SplitFrom: x.Detached, SplitTo: x.DetachedTo, Imported: x.Imported})
 		if x.Status == "handed_off" {
+			r := &rows[len(rows)-1]
+			r.Resumable = false
 			if t, ok := took[x.ID]; ok {
-				rows[len(rows)-1].HandedTo, rows[len(rows)-1].HandedToName = t.ID, t.Agent
+				r.HandedTo, r.HandedToName = t.ID, t.Agent
+			} else if x.Role == string(RoleHistory) && x.Parent != "" {
+				// Hand-off history (the Hub since 0.0.7) sits below the one
+				// that took its work over, which may be at work, off this page.
+				r.HandedTo = x.Parent
 			}
 		}
 	}

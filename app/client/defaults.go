@@ -226,13 +226,52 @@ func PoolModelsFor(w *Workspace, program string, pooled bool) []ModelInfo {
 	return nil
 }
 
-// PoolModelInPlace reports whether session a, running, switches to one of
+// PoolModelInPlace reports whether session a, running, switches to any of
 // the pool's models in place: through a built-in driver, which takes any
-// model mid-session. An adapter runs only its own rows (it would run
-// claude/claude-opus-5-5 as its opus row), so there a pool model hands the
-// conversation to a new session started on it.
+// model mid-session, or Claude Code through the pool, which its own /model
+// puts on its row of the same model or on the model by name (agentd's
+// modelRow). Codex's adapter runs only its own rows, so there a pool model
+// no row runs hands the conversation to a new session started on it.
 func PoolModelInPlace(a Agent) bool {
-	return a.Driver == "native" && agentcfg.TakesPoolModels(a.Program) && !a.Direct && a.Only == ""
+	if a.Direct || a.Only != "" || !agentcfg.TakesPoolModels(a.Program) {
+		return false
+	}
+	return a.Driver == "native" || a.Program == "claude"
+}
+
+// SameModelRow is the session's own row that is the very model ref, one
+// of the pool's Claude models, names (Claude Code's opus row, "Opus 5.5",
+// for claude/claude-opus-5-5): one choice in the model menu, not two
+// (agentcfg.SameModelRow).
+func SameModelRow(models []ModelOption, ref string) (string, bool) {
+	rows := make([]agentcfg.Row, len(models))
+	for i, m := range models {
+		rows[i] = agentcfg.Row{Value: m.Value, Name: m.Name}
+	}
+	return agentcfg.SameModelRow(rows, ref)
+}
+
+// ModelLabel is a session's model as people read it, apart from the
+// program that runs it: its own row's name ("Opus 5.5"), the row of the
+// same model for a pool ref, else the model without the pool's vendor
+// ("gpt-5.6-luna" for codex/gpt-5.6-luna, which Claude Code may run: the
+// vendor's name read as the program). "" for none.
+func ModelLabel(models []ModelOption, model string) string {
+	if model == "" {
+		return ""
+	}
+	if row, ok := SameModelRow(models, model); ok {
+		model = row
+	}
+	for _, m := range models {
+		if m.Value == model && m.Name != "" && m.Name != m.Value {
+			return m.Name
+		}
+	}
+	if p, id, ok := strings.Cut(model, "/"); ok && p != "group" && id != "" {
+		return id
+	}
+	return model
 }
 
 // ModelRowFor is the row among a session's models that runs ref, one of

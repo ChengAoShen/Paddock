@@ -55,9 +55,23 @@ func TestModelRowForAndInPlace(t *testing.T) {
 	if _, ok := ModelRowFor([]ModelOption{{Value: "opus"}}, "claude/claude-opus-5-5"); ok {
 		t.Error("an alias row taken for an id")
 	}
-	if !PoolModelInPlace(Agent{Program: "claude", Driver: "native"}) || PoolModelInPlace(Agent{Program: "claude"}) ||
-		PoolModelInPlace(Agent{Program: "codex", Driver: "native", Direct: true}) {
+	// Claude Code through the pool switches to any pool model itself, by
+	// either driver; Codex's adapter only to its rows; never a direct or
+	// held session.
+	if !PoolModelInPlace(Agent{Program: "claude", Driver: "native"}) || !PoolModelInPlace(Agent{Program: "claude"}) ||
+		PoolModelInPlace(Agent{Program: "codex"}) || PoolModelInPlace(Agent{Program: "claude", Direct: true}) ||
+		PoolModelInPlace(Agent{Program: "claude", Only: "claude"}) || PoolModelInPlace(Agent{Program: "codex", Driver: "native", Direct: true}) {
 		t.Error("PoolModelInPlace")
+	}
+	cc := []ModelOption{{Value: "default", Name: "Default (recommended)"}, {Value: "opus", Name: "Opus 5.5"}, {Value: "sonnet", Name: "Sonnet 5.5"}, {Value: "codex/gpt-5.6-luna", Name: "codex/gpt-5.6-luna"}}
+	if v, ok := SameModelRow(cc, "claude/claude-opus-5-5"); !ok || v != "opus" {
+		t.Errorf("same model row %q %v", v, ok)
+	}
+	for model, want := range map[string]string{"claude/claude-opus-5-5": "Opus 5.5", "sonnet": "Sonnet 5.5", "codex/gpt-5.6-luna": "gpt-5.6-luna",
+		"codex/gpt-6-sol": "gpt-6-sol", "group/fast": "group/fast", "": ""} {
+		if got := ModelLabel(cc, model); got != want {
+			t.Errorf("ModelLabel(%q) = %q, want %q", model, got, want)
+		}
 	}
 }
 

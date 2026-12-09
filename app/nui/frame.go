@@ -314,6 +314,9 @@ func (a *App) navButtons(c *ui.Context, k *Tokens) {
 // "Lead" for an unnamed lead.
 func RoleName(ag client.Agent) string {
 	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") {
+		if ag.Role == client.RoleHistory {
+			return T("Earlier lead") // hand-off history, not a second lead
+		}
 		if ag.Role == client.RoleLead || ag.Name != "" {
 			return T("Lead")
 		}

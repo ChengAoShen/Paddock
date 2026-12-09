@@ -166,7 +166,13 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	a := d.Agent
 	// The machine by its name; "This machine" beside it, in the tooltip.
 	machine, here := nui.AgentMachine(w, a.Device)
-	parts := []string{a.ProgramName, machine}
+	// Program · model · machine …: the model apart from the program that
+	// runs it (Claude Code may run gpt-5.6-luna through the pool).
+	parts := []string{a.ProgramName}
+	if m := client.ModelLabel(d.Models, a.Model); m != "" {
+		parts = append(parts, m)
+	}
+	parts = append(parts, machine)
 	if width < 520 { // a phone: the program's name whole, the rest in the tooltip
 		parts = parts[:1]
 	}
@@ -519,20 +525,22 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 			}
 		})
-		sub(nui.T("Hand off to…"), "arrow.right", func(m *ui.Menu) {
-			for _, pr := range progs {
-				pr := pr
-				if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
-					goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-						t, err := teamOps(s)
-						if err != nil {
-							return "", err
-						}
-						return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: pr.ID, Model: pr.Model, How: "full"})
-					})
+		if !handedOff(d) { // handed off once: its work goes on in the one that took it over
+			sub(nui.T("Hand off to…"), "arrow.right", func(m *ui.Menu) {
+				for _, pr := range progs {
+					pr := pr
+					if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
+						goTo(p, func(ctx context.Context, s client.Source) (string, error) {
+							t, err := teamOps(s)
+							if err != nil {
+								return "", err
+							}
+							return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: pr.ID, Model: pr.Model, How: "full"})
+						})
+					}
 				}
-			}
-		})
+			})
+		}
 		if !p.Phone {
 			it := item(nui.T("Split into lines…"), "split", "").Tooltip(nui.T("Give each line of work to a suitable agent"))
 			if full {
