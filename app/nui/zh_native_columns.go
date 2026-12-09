@@ -2,7 +2,7 @@ package nui
 
 // The Chinese of the conversation columns (Open beside, Close this column)
 // and of what moved there from the session page's agent tree (the plan's
-// line over the composer, the approval's line of record): added to
+// line over the composer, the line pointing to an approval): added to
 // zhNative.
 func init() {
 	for en, zh := range map[string]string{
@@ -12,11 +12,10 @@ func init() {
 		"Conversation columns":             "对话列",
 		"The conversation goes on · ⌘W":    "对话照常进行 · ⌘W",
 		"Plan {0}/{1}":                     "计划 {0}/{1}",
-		"Waiting for approval: {0}":        "等待批准：{0}",
-		"Show the diff":                    "查看改动",
-		"Hide the diff":                    "收起改动",
-		"More choices":                     "更多选项",
-		"Fewer choices":                    "收起选项",
+		"Waiting for your approval: {0}":   "等你批准：{0}",
+		"{0} more":                         "另有 {0} 个",
+		"Show it":                          "查看",
+		"Go to its card":                   "转到它的卡片",
 		"Split the selection into lines of work · ⌘⇧S": "把选中的内容拆成几条工作线 · ⌘⇧S",
 	} {
 		zhNative[en] = zh

@@ -13,9 +13,17 @@ import (
 	"paddock/app/nui"
 )
 
+// allowOnce answers the first approval card in sight with Allow once.
+func allowOnce(t *testing.T, tt *ui.Tester) {
+	if err := tt.Click(nui.T("Allow once")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Pictures in Chinese for a look (COL_SHOTS=dir): one conversation, two
 // columns in a 1440 window, four scrolled, the plan's list open, the
-// header's ⋯, an approval waiting (its line, then its whole card).
+// header's ⋯, an approval waiting (its card, the line pointing to it) and
+// answered, in one column and in two.
 func TestColumnShots(t *testing.T) {
 	dir := os.Getenv("COL_SHOTS")
 	if dir == "" {
@@ -70,12 +78,9 @@ func TestColumnShots(t *testing.T) {
 			}
 		}},
 		{"approval", "a-backend", 1440, nil, nil},
-		{"approval-open", "a-backend", 1440, nil, func(t *testing.T, tt *ui.Tester) {
-			if err := tt.Click(nui.T("More choices")); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"approval-narrow", "a-frontend", 1440, []string{"a-backend", "a-lead"}, nil},
+		{"approval-answered", "a-backend", 1440, nil, allowOnce},
+		{"approval-two", "a-lead", 1440, []string{"a-backend"}, nil},
+		{"approval-two-answered", "a-lead", 1440, []string{"a-backend"}, allowOnce},
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			nui.SetLang("zh")
