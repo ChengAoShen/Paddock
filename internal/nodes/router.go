@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -56,6 +57,18 @@ func (h *Hub) online(id string) (*node, string, *agentd.Remote, error) {
 	return n, local, r, nil
 }
 
+// isSelf says whether name is one of this Hub's own names: its label, the
+// computer's name, the host name with or without ".local".
+func (h *Hub) isSelf(name string) bool {
+	host, _ := os.Hostname()
+	for _, own := range []string{h.localLabel(), ComputerName(), host, strings.TrimSuffix(host, ".local")} {
+		if own != "" && strings.EqualFold(own, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // Pick resolves a placement: a node by name, or "auto": the machine
 // (this one included) with the lowest load per CPU among those that have
 // the agent installed.
@@ -66,6 +79,20 @@ func (h *Hub) Pick(name, agent string) (string, error) {
 	if name != "auto" {
 		n := h.node(name)
 		if n == nil {
+			// An app names a machine as it shows it: this Hub by its label
+			// or the computer's name, a node by its label. (0.0.8's app sent
+			// the Hub's own label and was refused.)
+			if h.isSelf(name) {
+				return "", nil
+			}
+			for _, x := range h.list() {
+				x.mu.Lock()
+				label, real := x.rec.Label, x.rec.Name
+				x.mu.Unlock()
+				if label != "" && label == name {
+					return h.Pick(real, agent)
+				}
+			}
 			var names []string
 			for _, x := range h.list() {
 				names = append(names, x.rec.Name)
