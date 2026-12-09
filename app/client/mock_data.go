@@ -248,6 +248,10 @@ func seed(now time.Time) *mockState {
 		{ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Device: "Studio Mac", Version: "1.0.3", Latest: "1.0.3", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "npm i -g @github/copilot"},
 		{ID: "goose", Name: "Goose", Icon: "goose", Device: "Studio Mac", Version: "1.8.0", Latest: "1.8.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "brew install block-goose-cli"},
 		{ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli", Device: "Studio Mac", Version: "0.17.1", Latest: "0.18.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @google/gemini-cli"},
+		// What the programs' matrix found: own sign-in, gateway only, no MCP.
+		{ID: "droid", Name: "Factory Droid", Icon: "factory", Device: "Studio Mac", Version: "1.30.0", Latest: "1.30.0", Installed: true, ACP: "native", Wiring: "gateway", Install: "npm install -g droid", SignIn: "a Factory account (run droid once and sign in)"},
+		{ID: "openclaw", Name: "OpenClaw", Icon: "openclaw", Device: "Studio Mac", Version: "2026.12.5", Latest: "2026.12.5", Installed: true, ACP: "native", Wiring: "gateway", Install: "npm install -g openclaw", GatewayOnly: true},
+		{ID: "codewhale", Name: "Codewhale", Icon: "deepseek", Device: "Studio Mac", Version: "0.10.4", Latest: "0.10.4", Installed: true, ACP: "native", Wiring: "gateway", Install: "npm install -g codewhale", NoMCP: true},
 	}
 
 	w.Defaults = map[string]AgentDefault{

@@ -285,6 +285,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if !ok {
 		return Meta{}, fmt.Errorf("unknown agent %q", req.Agent)
 	}
+	if a.GatewayOnly {
+		return Meta{}, badRequest(fmt.Errorf("%s runs through its own gateway: Paddock wires it to the pool, but it cannot be run as a session here; use it from its own app", a.Name))
+	}
 	dir, err := acp.AbsDir(req.Dir)
 	if err != nil {
 		return Meta{}, err
@@ -878,6 +881,9 @@ func (m *Manager) Attachment(hash string) (Attachment, []byte, error) {
 // mcpServers are the MCP servers given to a session: the extension's
 // (the team bus, the `paddock` MCP server).
 func (m *Manager) mcpServers(meta Meta) []acp.McpServer {
+	if a, ok := m.reg.Get(meta.Agent); ok && a.NoMCP {
+		return nil // it refuses session/new with any (Codewhale)
+	}
 	var out []acp.McpServer
 	if x := m.extension(); x != nil {
 		out = x.MCPServers(meta)

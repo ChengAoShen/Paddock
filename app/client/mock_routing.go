@@ -1,6 +1,9 @@
 package client
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // The sample workspace's routing: the automatic groups as the gateway
 // computes them from the sample's accounts, a few custom groups, and a
@@ -37,18 +40,26 @@ type mockPath struct {
 	tokens                                                                int64
 	usd                                                                   float64 // per request
 	why                                                                   string
+	// sig and dec: the tier's signals and the decision's why, as codes
+	sig []ReasonCode
+	dec ReasonCode
 }
 
 var mockPaths = []mockPath{
 	{session: "a-lead", model: "claude-opus-5-5", provider: "claude", upstream: "claude-opus-5-5", account: "max", label: "Claude Max", icon: "claude", perHour: 46, tokens: 42_000, usd: 0.21, why: "session sticky (prompt cache)"},
 	{session: "a-tests", model: "group/auto", group: "auto", tier: "light", provider: "claude", upstream: "claude-haiku-5-5", account: "max", label: "Claude Max", icon: "claude", perHour: 30, tokens: 9_000, usd: 0.01,
-		why: `light: short prompt, "rename" → claude-haiku-5-5 on Claude Max, its quota renews soonest`},
+		why: `light: short prompt, "rename" → claude-haiku-5-5 on Claude Max, its quota renews soonest`,
+		sig: []ReasonCode{{Code: "short_prompt"}, {Code: "light_word", Args: []string{"rename"}}}, dec: ReasonCode{Code: "strategy", Args: []string{"smart"}}},
 	{session: "a-tests", model: "group/auto", group: "auto", tier: "heavy", provider: "claude", upstream: "claude-opus-5-5", account: "max", label: "Claude Max", icon: "claude", perHour: 14, tokens: 61_000, usd: 0.38,
-		why: `heavy: effort high, 64k-token context, "refactor" → claude-opus-5-5 on Claude Max, its quota renews soonest`},
+		why: `heavy: effort high, 64k-token context, "refactor" → claude-opus-5-5 on Claude Max, its quota renews soonest`,
+		sig: []ReasonCode{{Code: "effort", Args: []string{"high"}}, {Code: "context", Args: []string{"64"}}, {Code: "heavy_words", Args: []string{"refactor"}}},
+		dec: ReasonCode{Code: "strategy", Args: []string{"smart"}}},
 	{session: "a-docs", model: "group/auto", group: "auto", tier: "standard", provider: "codex", upstream: "gpt-6.2-sol", account: "pro", label: "ChatGPT Pro", icon: "openai", perHour: 22, tokens: 24_000, usd: 0.09,
-		why: "standard: long prompt → gpt-6.2-sol on ChatGPT Pro, its quota renews soonest"},
+		why: "standard: long prompt → gpt-6.2-sol on ChatGPT Pro, its quota renews soonest",
+		sig: []ReasonCode{{Code: "long_prompt"}}, dec: ReasonCode{Code: "strategy", Args: []string{"smart"}}},
 	{session: "a-ci", model: "group/auto", group: "auto", tier: "light", provider: "deepseek", upstream: "deepseek-v4-pro", account: "api", label: "DeepSeek API", icon: "deepseek", perHour: 18, tokens: 7_000, usd: 0.004,
-		why: "light: background request → deepseek-v4-pro on DeepSeek API, claude-haiku-5-5 was used up or failing"},
+		why: "light: background request (generate a concise) → deepseek-v4-pro on DeepSeek API, claude-haiku-5-5 was used up or failing",
+		sig: []ReasonCode{{Code: "background", Args: []string{"generate a concise"}}}, dec: ReasonCode{Code: "passed", Args: []string{"claude-haiku-5-5"}}},
 	{session: "a-backend", model: "group/coding", group: "coding", provider: "codex", upstream: "gpt-6.2-sol", account: "pro", label: "ChatGPT Pro", icon: "openai", perHour: 40, tokens: 31_000, usd: 0.12, why: "first by smart"},
 	{session: "a-backend", model: "group/coding", group: "coding", provider: "codex", upstream: "gpt-6.2-sol", account: "pro", label: "ChatGPT Pro", icon: "openai", refused: "rate limited", perHour: 3},
 	{session: "a-backend", model: "group/coding", group: "coding", provider: "zhipu-coding", upstream: "glm-5.3", account: "coding", label: "GLM Coding Plan", icon: "zhipu", perHour: 12, tokens: 28_000, usd: 0.02, why: "failover: 1 earlier tries failed"},
@@ -56,7 +67,8 @@ var mockPaths = []mockPath{
 	{session: "a-review", model: "group/cheap", group: "cheap", provider: "deepseek", upstream: "deepseek-v4-pro", account: "api", label: "DeepSeek API", icon: "deepseek", perHour: 20, tokens: 16_000, usd: 0.008, why: "first by pace"},
 	{session: "a-review", model: "group/cheap", group: "cheap", provider: "minimax", upstream: "MiniMax-M3", account: "token-plan", label: "MiniMax Token Plan", icon: "minimax", perHour: 8, tokens: 14_000, usd: 0.006, why: "first by pace"},
 	{session: "a-pv-claude", model: "group/best", group: "best", provider: "claude", upstream: "claude-opus-5-5", account: "max", label: "Claude Max", icon: "claude", perHour: 10, tokens: 38_000, usd: 0.19,
-		why: "strongest available → claude-opus-5-5 on Claude Max, same account as last time, its prompt cache is there"},
+		why: "strongest available → claude-opus-5-5 on Claude Max, same account as last time, its prompt cache is there",
+		dec: ReasonCode{Code: "sticky"}},
 	{session: "a-pv-kimi", model: "group/long-context", group: "long-context", provider: "kimi-code", upstream: "kimi-k3", account: "code", label: "Kimi Code", icon: "kimi", refused: "used up", perHour: 6},
 	{session: "a-pv-kimi", model: "group/long-context", group: "long-context", provider: "claude", upstream: "claude-sonnet-5-5", account: "max", label: "Claude Max", icon: "claude", perHour: 6, tokens: 88_000, usd: 0.27, why: "failover: 1 earlier tries failed"},
 }
@@ -107,17 +119,38 @@ func mockRouteLog(now time.Time) []RouteEntry {
 			e := RouteEntry{Time: at.UTC().Truncate(time.Second), Model: model, Group: p.group, Account: mockProviderName(p.provider) + " · " + p.label, Icon: p.icon,
 				Reason: p.why, Status: 200, Latency: 700 + (i*370+round*130)%2600, Tier: p.tier, Session: p.session, Provider: p.provider,
 				Upstream: p.upstream, AccountID: p.account, Tokens: p.tokens, CostUSD: p.usd}
+			e.ReasonCodes = mockReasonCodes(p.why)
 			if len(p.why) > 0 && (p.group == "auto" || p.group == "best") {
 				e.Decision, e.Reason = p.why, "first by smart"
+				e.ReasonCodes = []ReasonCode{{Code: "first_by", Args: []string{"smart"}}}
+				dg := p.group
 				if p.tier != "" {
-					e.TierReason = map[string]string{"light": `short prompt, "rename"`, "standard": "long prompt", "heavy": `effort high, 64k-token context, "refactor"`}[p.tier]
+					e.TierReason, _, _ = strings.Cut(strings.TrimPrefix(p.why, p.tier+": "), " → ")
+					e.TierCodes = p.sig
+					dg = map[string]string{"light": "fast", "standard": "balanced", "heavy": "best"}[p.tier]
 				}
+				e.DecisionCode = &DecisionCode{Group: dg, Model: p.upstream, Account: p.label, Why: p.dec}
 			}
 			out = append(out, e)
 			at = at.Add(-time.Duration(5+i%4*6) * time.Second)
 		}
 	}
 	return out
+}
+
+// mockReasonCodes are the codes the gateway sends beside a reason of
+// its own.
+func mockReasonCodes(why string) []ReasonCode {
+	if by, ok := strings.CutPrefix(why, "first by "); ok {
+		return []ReasonCode{{Code: "first_by", Args: []string{by}}}
+	}
+	switch why {
+	case "session sticky (prompt cache)":
+		return []ReasonCode{{Code: "sticky"}}
+	case "failover: 1 earlier tries failed":
+		return []ReasonCode{{Code: "failover", Args: []string{"1"}}}
+	}
+	return nil
 }
 
 func mockProviderName(id string) string {
