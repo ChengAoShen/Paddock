@@ -567,3 +567,18 @@ func TestShots(t *testing.T) {
 		})
 	}
 }
+
+// A new rule's agent is Claude Code, then Codex, whichever order the Hub
+// lists the programs in (it was Antigravity CLI, listed first).
+func TestInstalledOrder(t *testing.T) {
+	w := &client.Workspace{Programs: []client.Program{
+		{ID: "antigravity", Installed: true}, {ID: "kimi"}, {ID: "codex", Installed: true}, {ID: "claude", Installed: true}, {ID: "opencode", Installed: true},
+	}}
+	var got []string
+	for _, p := range installed(w) {
+		got = append(got, p.ID)
+	}
+	if want := []string{"claude", "codex", "antigravity", "opencode"}; !slices.Equal(got, want) {
+		t.Fatalf("installed %v, want %v", got, want)
+	}
+}

@@ -158,7 +158,7 @@ func list(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		case d.Err != nil:
 			msg := nui.ErrText(d.Err)
 			if errors.Is(d.Err, client.ErrUnsupported) || errors.Is(d.Err, client.ErrOldHub) {
-				msg = nui.T("This Hub cannot keep rules yet: update Paddock on the Hub.")
+				msg = nui.T("This Hub's version has no rules yet; they work once it is updated.")
 			}
 			ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text3).Padding(10, 0)
 			return

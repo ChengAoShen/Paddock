@@ -92,3 +92,57 @@ func TestLiveAutoRules(t *testing.T) {
 		t.Fatalf("runs %+v", runs)
 	}
 }
+
+// A Hub from before rules (0.0.6, the owner's) takes "rules" for a
+// workflow's id and answers 404 {"error":"not found"}: that is an older
+// Hub, not "agentd: not found" on the page; so is one without the route.
+func TestLiveAutoRulesOldHub(t *testing.T) {
+	for name, h := range map[string]http.HandlerFunc{
+		"0.0.6": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"error":"not found"}`)
+		},
+		"no route": http.NotFound,
+	} {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/v1/workflows/", h)
+		srv := httptest.NewServer(mux)
+		l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+		ctx := context.Background()
+		if _, err := l.AutoRules(ctx); err != ErrOldHub {
+			t.Errorf("%s: AutoRules %v, want ErrOldHub", name, err)
+		}
+		if _, err := l.AutoRuleRuns(ctx, ""); err != ErrOldHub {
+			t.Errorf("%s: AutoRuleRuns %v, want ErrOldHub", name, err)
+		}
+		if _, err := l.SaveAutoRule(ctx, AutoRule{Name: "x"}); err != ErrOldHub && err != nil && strings.Contains(err.Error(), "not found") {
+			t.Errorf("%s: SaveAutoRule %v", name, err)
+		}
+		l.Close()
+		srv.Close()
+	}
+}
+
+// The other routes added since 0.0.6 say ErrOldHub on a Hub without them
+// (the owner's Hub answers "404 page not found" for /v1/reclaim).
+func TestLiveNewRoutesOldHub(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	ctx := context.Background()
+	if _, err := l.IdleMinutes(ctx); err != ErrOldHub {
+		t.Errorf("IdleMinutes %v", err)
+	}
+	if err := l.SetIdleMinutes(ctx, 15); err != ErrOldHub {
+		t.Errorf("SetIdleMinutes %v", err)
+	}
+	if _, err := l.CleanWorktrees(ctx, "t_1", true, nil); err != ErrOldHub {
+		t.Errorf("CleanWorktrees %v", err)
+	}
+	title := "x"
+	if err := l.EditDeliverable(ctx, "d_1", DeliverableEdit{Title: &title}); err != ErrOldHub {
+		t.Errorf("EditDeliverable %v", err)
+	}
+}

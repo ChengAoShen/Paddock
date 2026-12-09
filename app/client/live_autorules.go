@@ -128,10 +128,21 @@ func (l *Live) wireOf(r AutoRule) (wfRule, error) {
 	return x, nil
 }
 
+// rulesOldHub is oldHub for the rules' list and a new rule: a Hub from
+// before rules (0.0.6) takes "rules" for a workflow's id and answers 404
+// {"error":"not found"}, which the page showed as "agentd: not found". A
+// Hub with rules never answers the list so.
+func rulesOldHub(err error) error {
+	if err != nil && err.Error() == "agentd: not found" {
+		return ErrOldHub
+	}
+	return oldHub(err)
+}
+
 func (l *Live) AutoRules(ctx context.Context) ([]AutoRule, error) {
 	var list []wfRule
 	if err := l.agentd.do(ctx, http.MethodGet, rulesPath, nil, &list); err != nil {
-		return nil, oldHub(err)
+		return nil, rulesOldHub(err)
 	}
 	var runs []wfRun
 	_ = l.agentd.do(ctx, http.MethodGet, "/v1/workflows/runs?limit=100", nil, &runs)
@@ -162,6 +173,9 @@ func (l *Live) SaveAutoRule(ctx context.Context, r AutoRule) (*AutoRule, error) 
 	}
 	var out wfRule
 	if err := l.agentd.do(ctx, method, path, x, &out); err != nil {
+		if r.ID == "" {
+			return nil, rulesOldHub(err)
+		}
 		return nil, oldHub(err)
 	}
 	l.notify(Change{Kind: "workspace"})
@@ -212,7 +226,7 @@ func (l *Live) AutoRuleRuns(ctx context.Context, id string) ([]AutoRuleRun, erro
 	names := map[string]string{}
 	var rules []wfRule
 	if err := l.agentd.do(ctx, http.MethodGet, rulesPath, nil, &rules); err != nil {
-		return nil, oldHub(err)
+		return nil, rulesOldHub(err)
 	}
 	for _, x := range rules {
 		names[x.ID] = x.Name

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -163,6 +164,9 @@ func prRef(x client.AutoWhen) string {
 	return strconv.Itoa(x.PR)
 }
 
+// installed is the installed programs, Claude Code and Codex first (as
+// New task offers them): the first is a new rule's agent, not whichever
+// the Hub happens to list first (it was Antigravity CLI).
 func installed(w *client.Workspace) []client.Program {
 	var out []client.Program
 	for _, p := range w.Programs {
@@ -170,6 +174,16 @@ func installed(w *client.Workspace) []client.Program {
 			out = append(out, p)
 		}
 	}
+	rank := func(id string) int {
+		switch id {
+		case "claude":
+			return 0
+		case "codex":
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(out, func(a, b client.Program) int { return rank(a.ID) - rank(b.ID) })
 	return out
 }
 

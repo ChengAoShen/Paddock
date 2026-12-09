@@ -65,7 +65,7 @@ func DeliverableType(d Deliverable) string {
 }
 
 func (l *Live) EditDeliverable(ctx context.Context, id string, e DeliverableEdit) error {
-	err := l.agentd.EditDeliverable(ctx, id, e)
+	err := oldHub(l.agentd.EditDeliverable(ctx, id, e))
 	l.notify(Change{Kind: "workspace"})
 	return err
 }
