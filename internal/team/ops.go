@@ -262,7 +262,9 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	h.mu.Lock()
 	canLoad := h.caps[id]
 	h.mu.Unlock()
-	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: r.Model, Mode: firstNonEmpty(r.Mode, meta.Mode), Node: firstNonEmpty(meta.Node, "local"),
+	// It carries on in the old one's worktree, of the same repository: an
+	// agent added from it gets a worktree beside it, not inside it.
+	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Continues: id, Model: r.Model, Mode: firstNonEmpty(r.Mode, handoffMode(meta, agent)), Node: firstNonEmpty(meta.Node, "local"),
 		AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
 	create.FollowMeta(meta)
 	var prefix string
@@ -371,6 +373,17 @@ func (h *Hub) succeed(old store.Session, to string) {
 }
 
 func conflict(err error) error { return &httpError{http.StatusConflict, err} }
+
+// handoffMode is the mode a hand-off of meta's session to agent starts
+// in: the same program keeps its own mode id, another gets Paddock's
+// (ask, edit, plan, bypass). Codex's ask is its read-only sandbox, which
+// Claude Code took as plan.
+func handoffMode(meta agentd.Meta, agent string) string {
+	if agent != meta.Agent && meta.PermissionMode != "" {
+		return meta.PermissionMode
+	}
+	return meta.Mode
+}
 
 // handoffContext is what a new agent is told before it takes over src's
 // conversation hist: a handoff note a cheap model writes (how "summary"),

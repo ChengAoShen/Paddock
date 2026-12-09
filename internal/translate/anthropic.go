@@ -29,6 +29,9 @@ type MsgRequest struct {
 	ToolChoice    *ToolChoice     `json:"tool_choice,omitempty"`
 	Thinking      *Thinking       `json:"thinking,omitempty"`
 	Metadata      json.RawMessage `json:"metadata,omitempty"`
+	// Namespaced are the namespaced functions a Responses request offered
+	// flat, by flat name (namespace.go); never sent upstream.
+	Namespaced map[string]NSName `json:"-"`
 }
 
 // SystemPrompt is either a plain string or a list of text blocks.

@@ -62,6 +62,7 @@ func view(c *ui.Context, p *nui.Page) {
 		data(c, p)
 		remoteSection(c, p, st)
 		network(c, p, st)
+		diagnostics(c, p) // diagnose.go
 		rules(c, p, st)
 		notifications(c, p)
 		privacy(c, p)

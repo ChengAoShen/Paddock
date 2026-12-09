@@ -219,3 +219,19 @@ func TestAttachUnderHandedOff(t *testing.T) {
 		t.Fatalf("moving the history: %v", err)
 	}
 }
+
+// A hand-off to another program starts in Paddock's mode, not the old
+// program's own mode id (Codex's ask, its read-only sandbox, made Claude
+// Code plan); the same program keeps its own.
+func TestHandoffMode(t *testing.T) {
+	codex := agentd.Meta{Agent: "codex", Mode: "read-only", PermissionMode: "ask"}
+	if got := handoffMode(codex, "claude"); got != "ask" {
+		t.Errorf("codex ask to claude: %q, want ask", got)
+	}
+	if got := handoffMode(codex, "codex"); got != "read-only" {
+		t.Errorf("codex to codex: %q, want read-only", got)
+	}
+	if got := handoffMode(agentd.Meta{Agent: "x", Mode: "custom"}, "y"); got != "custom" {
+		t.Errorf("no Paddock mode: %q, want custom", got)
+	}
+}

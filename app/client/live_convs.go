@@ -20,6 +20,7 @@ type adConvRow struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Title       string    `json:"title"`
+	Team        string    `json:"team"`
 	TaskID      string    `json:"task_id"`
 	TaskTitle   string    `json:"task_title"`
 	Project     string    `json:"project"`
@@ -106,7 +107,10 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 		if x.Status == "exited" || x.Status == "handed_off" {
 			status = StatusStopped
 		}
-		rows = append(rows, ConversationRow{ID: x.ID, Name: nonEmpty(x.Name, x.Agent), Title: nonEmpty(x.TaskTitle, x.Title), TaskID: x.TaskID,
+		// A row's TaskID is its team's id, as the workspace's tasks and
+		// agents have it: the Hub's task id (k_…) named no team, and
+		// "Clean up finished members' copies" answered "no team k_…".
+		rows = append(rows, ConversationRow{ID: x.ID, Name: nonEmpty(x.Name, x.Agent), Title: nonEmpty(x.TaskTitle, x.Title), TaskID: nonEmpty(x.Team, x.TaskID),
 			Project: x.Project, ProjectName: x.ProjectName, Role: Role(x.Role), Program: x.Agent, ProgramName: x.Agent, Icon: IconFor(x.Agent, x.Model),
 			Model: x.Model, ModelIcon: IconFor(x.Model), Device: x.Device, Status: status, Resumable: x.Status == "stopped" || x.Status == "exited", Snippet: x.Snippet, Started: x.Created, Updated: x.Updated,
 			Messages: x.Messages, Archived: x.Archived, ParentID: x.Parent, Origin: x.Origin, RootID: root, Children: x.Children,

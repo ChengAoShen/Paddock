@@ -47,14 +47,14 @@ func main() {
 		printHelp(topic)
 		return
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	cfg, err := config.Load(config.Path())
-	if err != nil {
-		fatal("config: %v", err)
-	}
 	cmd := "gateway"
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
+	}
+	log := cliLog(cmd) // stderr, and the log on disk (logs.go)
+	cfg, err := config.Load(config.Path())
+	if err != nil {
+		fatal("config: %v", err)
 	}
 	switch cmd {
 	case "gateway", "serve":

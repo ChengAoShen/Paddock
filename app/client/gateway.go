@@ -413,6 +413,11 @@ func (s *GatewayStatus) Accounts() []Account {
 					if kind != k {
 						continue
 					}
+					if !w.ResetAt.IsZero() && !w.ResetAt.After(time.Now()) && kind != "balance" {
+						// renewed since the gateway read it: none of it used
+						// until it is read again, no reset time in the past
+						w.UsedPercent, w.ResetAt, w.Used = 0, time.Time{}, 0
+					}
 					acc.Windows = append(acc.Windows, QuotaWindow{Kind: kind, Scope: windowScope(name), UsedPercent: w.UsedPercent, ResetAt: w.ResetAt,
 						Used: w.Used, Limit: w.Limit, Balance: w.Balance, Currency: w.Currency})
 				}

@@ -110,6 +110,7 @@ type State struct {
 	mu        sync.Mutex
 	restUntil time.Time
 	restWhy   Failure
+	restTold  bool // the vendor said when the rest ends
 	streak    int
 	lastFail  time.Time
 	windows   map[string]Window
@@ -204,7 +205,7 @@ func (s *State) Restore(snap Snapshot) {
 		}
 	}
 	if Now().Before(snap.RestUntil) {
-		s.restUntil = snap.RestUntil
+		s.restUntil, s.restTold = snap.RestUntil, true // whether it was told is not kept: as if
 		for f := FailNone; f <= FailClient; f++ {
 			if f.String() == snap.RestWhy {
 				s.restWhy = f
@@ -252,10 +253,14 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 			d = min(resetAt.Sub(now), time.Hour)
 		}
 	case FailQuota:
+		// Untold, a window read as used up says when; else a short guess
+		// the next usage read corrects (renewedLocked, the windows' Spent).
+		// The fullest window is no answer: read before the limit hit, it
+		// may be the week's, days later than the five hours that ran out.
 		d = 15 * time.Minute
 		if !resetAt.IsZero() {
 			d = min(resetAt.Sub(now), 8*24*time.Hour)
-		} else if w, ok := s.fullestWindowLocked(nil); ok && !w.ResetAt.IsZero() {
+		} else if w, ok := s.fullestWindowLocked(nil); ok && w.UsedPercent >= 100 && !w.ResetAt.IsZero() {
 			d = min(w.ResetAt.Sub(now), 8*24*time.Hour)
 		}
 	case FailCredit:
@@ -270,14 +275,18 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 	if d <= 0 {
 		d = 30 * time.Second
 	}
-	s.restUntil, s.restWhy = now.Add(d), f
+	s.restUntil, s.restWhy, s.restTold = now.Add(d), f, !resetAt.IsZero()
 	return d
 }
 
-// Succeed clears the failure streak.
+// Succeed clears the failure streak, and a rest whose end was a guess
+// (the vendor told none): the account just served a request.
 func (s *State) Succeed() {
 	s.mu.Lock()
 	s.streak = 0
+	if !s.restTold {
+		s.restUntil, s.restWhy = time.Time{}, FailNone
+	}
 	s.mu.Unlock()
 }
 
@@ -322,7 +331,53 @@ func (s *State) SetWindow(name string, w Window) {
 	s.windows[name] = w
 	s.updated = Now()
 	s.quotaErr = ""
+	s.renewedLocked()
 	s.mu.Unlock()
+}
+
+// renewedLocked ends a used-up plan's rest once the windows read since
+// say the plan has room again: a window renewed before the rest's guess
+// (Anthropic's five hours start again when unused) or its reset moved.
+// A rest the vendor's windows never showed is left to its time.
+func (s *State) renewedLocked() {
+	now := Now()
+	if s.restWhy != FailQuota || !now.Before(s.restUntil) {
+		return
+	}
+	timed := false
+	for _, w := range s.windows {
+		if w.Model != "" || w.Kind == "" {
+			continue // a family's own window, a balance: not the plan's time window
+		}
+		timed = true
+		if w.UsedPercent >= 100 && (w.ResetAt.IsZero() || w.ResetAt.After(now)) {
+			return // still used up
+		}
+	}
+	if timed {
+		s.restUntil, s.restWhy, s.restTold = time.Time{}, FailNone, false
+	}
+}
+
+// Renews is the next moment after now at which the account's state
+// changes by itself: its rest ends or a used-up window renews (zero if
+// none). Its usage is worth reading again then.
+func (s *State) Renews(now time.Time) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var next time.Time
+	soonest := func(t time.Time) {
+		if t.After(now) && (next.IsZero() || t.Before(next)) {
+			next = t
+		}
+	}
+	soonest(s.restUntil)
+	for _, w := range s.windows {
+		if w.UsedPercent >= 100 {
+			soonest(w.ResetAt)
+		}
+	}
+	return next
 }
 
 // QuotaFailed notes why a quota query failed; "" clears it.
@@ -707,7 +762,9 @@ func resetFrom(h http.Header, body []byte) time.Time {
 			return t
 		}
 	}
-	// anthropic-ratelimit-unified-<window>-reset counts only when rejected.
+	// anthropic-ratelimit-unified-<window>-reset counts only when rejected;
+	// with several rejected, the latest is when the account serves again.
+	var latest time.Time
 	for k, vs := range h {
 		lk := strings.ToLower(k)
 		if strings.HasPrefix(lk, "anthropic-ratelimit-unified-") && strings.HasSuffix(lk, "-reset") && len(vs) > 0 {
@@ -715,10 +772,10 @@ func resetFrom(h http.Header, body []byte) time.Time {
 			if status != "rejected" {
 				continue
 			}
-			if n, err := strconv.ParseInt(vs[0], 10, 64); err == nil {
-				return time.Unix(n, 0)
+			if n, err := strconv.ParseInt(vs[0], 10, 64); err == nil && time.Unix(n, 0).After(latest) {
+				latest = time.Unix(n, 0)
 			}
 		}
 	}
-	return time.Time{}
+	return latest
 }

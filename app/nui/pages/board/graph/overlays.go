@@ -162,6 +162,9 @@ func (g *gview) hoverCard() {
 	if s.hoverID == "" || s.drag.id != "" || g.p.Phone || s.hoverID == s.selected {
 		return // the selected card's panel says it all
 	}
+	if !g.docked && s.selected != "" {
+		return // the floating card (popCard) has the room beside the cards
+	}
 	if wait := hoverDelay - g.now.Sub(s.hoverSince); wait > 0 {
 		c.After(wait)
 		return
@@ -186,7 +189,29 @@ func (g *gview) hoverCard() {
 		x = r.X - cw - 12
 	}
 	y := min(max(8, r.Y), s.H-220)
-	ui.Column(c).Absolute().Left(x).Top(y).Width(cw).Gap(8).IgnoreInput(true).ZIndex(20).Children(func() {
+	if !g.docked {
+		// a narrow area: beside the card where it covers least of the others
+		// (as the floating card, panel.go)
+		h := s.hoverH
+		if h <= 0 {
+			h = 200
+		}
+		var others []Rect
+		for _, o := range s.L.Nodes {
+			if o.ID != n.ID {
+				if or, ok := g.screenRect(o.ID); ok {
+					others = append(others, or)
+				}
+			}
+		}
+		x, y = popPlace(r, others, cw, h, s.W, s.H, s.top(false))
+	}
+	hov := ui.Column(c.Key("hover")).Absolute().Left(x).Top(y).Width(cw).Gap(8).IgnoreInput(true).ZIndex(20)
+	if b := hov.LayoutBounds(); b.H > 0 && b.H != s.hoverH {
+		s.hoverH = b.H
+		c.Invalidate()
+	}
+	hov.Children(func() {
 		hc := ui.Column(c).Padding(12, 14).Gap(6).Radius(nui.RTile).Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).
 			Shadow(0, 8, 32, 0, k.GlassShadow)
 		hc.Children(func() {
@@ -235,7 +260,11 @@ func (g *gview) hoverCard() {
 		})
 		if g.machines.multi {
 			m := g.machines.of(a)
-			nui.Glass(c, ui.Column(c).Padding(8, 12).Gap(4).Radius(nui.RTile)).Children(func() {
+			box := nui.Glass(c, ui.Column(c).Padding(8, 12).Gap(4).Radius(nui.RTile))
+			if !g.docked {
+				box = denseGlass(c, box) // over a dense tree: nothing reads through
+			}
+			box.Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(8, 8).Radius(2).Background(machineColor(k, m.slot))
 					ui.Text(c, m.name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)

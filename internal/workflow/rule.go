@@ -472,6 +472,7 @@ func (e *Engine) fire(id string, event map[string]any, manual bool, chain []stri
 		return nil, errors.New("the rule is off")
 	}
 	run, ferr := e.fireLocked(&r, event, manual, chain)
+	e.log.Debug("rule fired", "rule", r.ID, "when", r.When.Kind, "manual", manual, "started", run != nil, "err", ferr)
 	r.Updated = e.clock.Now().UTC()
 	if err := e.db.putJSON("rules", r.ID, r, r.Created); err != nil {
 		return run, err

@@ -482,9 +482,15 @@ func LinkDecisions(w *Workspace, l FlowLink, n int) []RouteEntry {
 // when that window renews; ok is false when unknown.
 func QuotaLeft(a *Account) (left float64, reset time.Time, ok bool) {
 	used := -1.0
+	now := time.Now()
 	for _, w := range a.Windows {
 		if w.Kind == "balance" {
 			continue
+		}
+		if !w.ResetAt.IsZero() && !w.ResetAt.After(now) {
+			// renewed since it was read: nothing of it is used, as far
+			// as anyone can tell until it is read again
+			w.UsedPercent, w.ResetAt = 0, time.Time{}
 		}
 		if w.UsedPercent > used {
 			used, reset = w.UsedPercent, w.ResetAt

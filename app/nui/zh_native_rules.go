@@ -5,11 +5,51 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		// The page
-		"Work that starts by itself, on the Hub: at a time, on an event, or when an agent finishes.": "在 Hub 上自动开始的工作：到了时间、发生某件事，或某个 Agent 做完时。",
-		"New rule":  "新规则",
-		"Edit rule": "编辑规则",
+		"A rule gives an agent work by itself: when something happens (a time, an event, an agent finishing), the agent you chose starts the work you wrote down. Rules run on the Hub.": "规则会自动给 Agent 派活：某件事发生时（到了时间、发生某个事件、某个 Agent 做完），你选的 Agent 就开始做你写下的事。规则在 Hub 上运行。",
+		"Start from an example; you pick the folder or the agents:":            "从一个例子开始，再选文件夹或 Agent：",
+		"Update dependencies every night at 3 and open a PR":                   "每晚 3 点更新依赖并开 PR",
+		"When CI fails on main, have an agent fix it":                          "main 的 CI 失败时让一个 Agent 去修",
+		"When an agent finishes, hand its work to a security review":           "某个 Agent 做完后交给安全审查",
+		"Update the dependencies, run the tests, and open a PR if they pass.":  "更新依赖，跑测试，通过了就开 PR。",
+		"CI failed on main. Find the cause in the log, fix it, and open a PR.": "main 的 CI 失败了。从日志里找到原因，修好后开 PR。",
+		"Review the change for security problems before it is merged.":         "合并前检查这次改动有没有安全问题。",
+		// The list's state, and Run now
+		"Off: it does not start by itself":                                           "已关闭：不会自动开始",
+		"Cannot run: the agent it gives work to is gone. Edit it to choose another.": "无法运行：它要派活的 Agent 已不在了。编辑它，换一个。",
+		"Cannot start: the agent it waits for is gone. Edit it to choose another.":   "不会再开始：它在等的 Agent 已不在了。编辑它，换一个。",
+		"This rule would go round in a loop, so it stopped":                          "这条规则会来回触发，已停下",
+		"Skipped: its last run was still going":                                      "已跳过：上一次运行还没结束",
+		"Its agent is gone":                                                          "它的 Agent 已不在了",
+		"Its folder is missing":                                                      "它的文件夹不见了",
+		"Run “{0}” now?":                                                             "现在运行“{0}”？",
+		"This starts the work now, as if its time or event had come:":                "这会马上开始工作，就像时间到了或事件发生了一样：",
+		"Run": "运行",
+		// The editor's steps, schedule and foot
+		"What starts the rule: a time, an event, or an agent finishing.":                 "什么情况下开始：到了时间、发生某个事件，或某个 Agent 做完。",
+		"Who does the work: an agent that is there, or a new one in a folder each time.": "谁来做：一个已有的 Agent，或每次在某个文件夹里新开一个。",
+		"What that agent is asked to do each time.":                                      "每次让它做什么。",
+		"This rule":                             "这条规则",
+		"an agent not chosen yet":               "（还没选 Agent）",
+		"Weekly":                                "每周",
+		"Every {0} at {1}":                      "每{0} {1}",
+		"Monday":                                "周一",
+		"Tuesday":                               "周二",
+		"Wednesday":                             "周三",
+		"Thursday":                              "周四",
+		"Friday":                                "周五",
+		"Saturday":                              "周六",
+		"Sunday":                                "周日",
+		"Simple":                                "简单",
+		"Back to every day, weekdays or weekly": "回到每天、工作日或每周",
+		"Write a cron expression":               "手写 cron 表达式",
+		"Cron expression":                       "Cron 表达式",
+		// The conversation's ⋯
+		"New rule for when it finishes…":        "它做完后的规则…",
+		"Hand its work on, or start other work": "把结果交出去，或开始别的工作",
+		"New rule":                              "新规则",
+		"Edit rule":                             "编辑规则",
 		"No rules yet. A rule starts work at a time, on an event, or when an agent finishes.": "还没有规则。规则会在到了时间、发生某件事或某个 Agent 做完时自动开始工作。",
-		"This Hub cannot keep rules yet: update Paddock on the Hub.":                          "这台 Hub 还不能保存规则：请更新 Hub 上的 Paddock。",
+		"This Hub's version has no rules yet; they work once it is updated.":                  "这台 Hub 的版本还没有规则，更新后可用。",
 		"Not run yet":                      "还没运行过",
 		"Ended: {0}":                       "已结束：{0}",
 		"As if its time or event had come": "就像时间到了或事件发生了一样",
@@ -49,7 +89,7 @@ func init() {
 		"Set the goal":            "设定目标",
 		"Hand over the result":    "把结果交给它",
 		// The editor
-		"When it starts":                  "何时",
+		"When it starts":                  "什么时候",
 		"Where it works":                  "在哪里",
 		"What it does":                    "做什么",
 		"Event":                           "事件",
@@ -98,6 +138,8 @@ func init() {
 		"Automatic":      "自动",
 		"Automatic rule": "自动规则",
 		"Starts work by itself: at a time, on an event, or when an agent finishes": "自动开始工作：到了时间、发生某件事或某个 Agent 做完时",
+		// a rule's message in a conversation
+		"Rule · {0}": "规则 · {0}",
 	} {
 		zhNative[en] = zh
 	}

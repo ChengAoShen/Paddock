@@ -167,12 +167,17 @@ type Rect struct{ X, Y, W, H float32 }
 
 // Layout is the laid-out graph.
 type Layout struct {
-	Nodes      []*Node
-	Edges      []*Edge
-	Lines      []*Line
-	Labels     []*Label
-	Groups     []*Group
-	Bounds     Rect
+	Nodes  []*Node
+	Edges  []*Edge
+	Lines  []*Line
+	Labels []*Label
+	Groups []*Group
+	Bounds Rect
+	// Home is what the first view frames when all of it would show too
+	// small (camera.go, autoFit): the bounds, or, when a project bigger
+	// than the view folded its teams, the team kept open (Kept).
+	Home       Rect
+	Kept       string // that team's tree key ("t:<task id>"), or ""
 	ByID       map[string]*Node
 	GroupByKey map[string]*Group
 	// Desired is the order the sort mode wants (region and tree keys,
@@ -238,6 +243,9 @@ const (
 	pad      = 32
 	head     = 48
 	treeHead = 40
+	// homeHead is the room the first view leaves above a kept-open team
+	// (Layout.Home): its title, clear of the region's head over it.
+	homeHead = 56
 )
 
 // ── Layout ────────────────────────────────────────────────
@@ -612,6 +620,7 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 	}
 
 	var regions []*block
+	kept, anyOpen := "", false
 	for _, rkey := range regionKeys {
 		list := members.m[rkey]
 		gk := prefix + rkey
@@ -652,10 +661,10 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 				wfs = append(wfs, f)
 			}
 		}
-		build := func(closeAll bool) *block {
+		build := func(closeAll bool, keep string) *block {
 			var blocks []*block
 			for _, tid := range tids {
-				blocks = append(blocks, treeBlock(inp, tid, byTask.m[tid], gk, show, taskByID[tid], closeAll, &desired))
+				blocks = append(blocks, treeBlock(inp, tid, byTask.m[tid], gk, show, taskByID[tid], closeAll && tid != keep, &desired))
 			}
 			for _, f := range wfs {
 				s := Size[KindWf]
@@ -677,13 +686,36 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 			}
 			return rows(blocks, sp.tree, max(widest, vw*1.1))
 		}
-		packed := build(false)
+		packed := build(false, "")
 		// A project bigger than a screen shows its trees as summary cards
 		// first (unless the person opened some, or chose "expand all").
+		// A board of summaries only tells nobody anything: while no team is
+		// open, the first (one with something running or waiting for the
+		// person, if any) stays open, and the first view frames it.
 		if inp.ViewW > 0 && inp.ViewH > 0 && len(byTask.keys) > 1 && (inp.Base == "auto" || inp.Base == "") &&
 			(packed.maxX > inp.ViewW*1.15 || packed.maxY > inp.ViewH*1.4) {
 			region.Big = true
-			packed = build(true)
+			keep := ""
+			if !anyOpen && kept == "" {
+				keep = tids[0]
+				for _, tid := range tids {
+					if lively(byTask.m[tid], approvals) {
+						keep = tid
+						break
+					}
+				}
+			}
+			packed = build(true, keep)
+			if keep != "" {
+				for _, gr := range packed.groups {
+					if gr.Level == "tree" && gr.TaskID == keep && !gr.Collapsed {
+						kept = gr.Key
+					}
+				}
+			}
+		}
+		for _, gr := range packed.groups {
+			anyOpen = anyOpen || gr.Level == "tree" && !gr.Collapsed
 		}
 		region.X, region.Y = -pad, -pad-head
 		region.W, region.H = packed.maxX+2*pad, packed.maxY+2*pad+head
@@ -792,7 +824,22 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 	for _, g := range all.groups {
 		L.GroupByKey[g.Key] = g
 	}
+	L.Home = L.Bounds
+	if g := L.GroupByKey[kept]; g != nil {
+		// with room above for its title, under the region's head
+		L.Home, L.Kept = Rect{g.X, g.Y - homeHead, g.W, g.H + homeHead}, kept
+	}
 	return L
+}
+
+// lively: one of the agents is running or waiting for the person.
+func lively(list []*client.Agent, approvals map[string]int) bool {
+	for _, a := range list {
+		if Lively(a, approvals) {
+			return true
+		}
+	}
+	return false
 }
 
 func abs32(v float32) float32 {

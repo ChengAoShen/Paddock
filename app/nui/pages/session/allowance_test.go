@@ -103,6 +103,16 @@ func TestGoalEchoAndVerdictAreQuiet(t *testing.T) {
 	if !tt.HasText("Goal · create done.txt") || !tt.HasText("Created done.txt with ok.") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
+	// one goal line for the round: the echo is none of its own
+	n := 0
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "Goal · ") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d goal lines: %q", n, tt.Texts())
+	}
 }
 
 // Codex through its adapter may say a write is denied instead of asking
