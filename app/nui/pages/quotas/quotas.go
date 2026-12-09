@@ -191,7 +191,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			whose()
 			if full {
-				keptSignIn(c, p)
+				showAdded(p, w)
 			}
 			stats(false)
 			cards()
@@ -212,7 +212,7 @@ func view(c *ui.Context, p *nui.Page) {
 			stats(true)
 		})
 		if full {
-			keptSignIn(c, p)
+			showAdded(p, w)
 		}
 		// The control row: the filter at the left, Add at the right end.
 		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(12).Children(func() {

@@ -6,9 +6,10 @@ package nui
 var zhNativePool = map[string]string{
 	"Switching to the next account when one fails is off.":                           "一个账户出错时不会切换到下一个。",
 	"The next account is used only when one is out of quota, not on other failures.": "只有额度用完时才切换到下一个账户，其他错误不切换。",
-	"Switch on any failure":                                  "出错就切换",
-	"A sign-in is still waiting":                             "还有一个登录在等待",
-	"Go back to it":                                          "回到登录",
+	"Switch on any failure":                          "出错就切换",
+	"Sign-in canceled":                               "登录已取消",
+	"Sign in opens the sign-in page in your browser": "点“登录”会在浏览器中打开登录页面",
+	"Finish signing in in the browser; this closes by itself when you are done": "在浏览器中完成登录，完成后这里会自动关闭",
 	"Stop the sign-in?":                                      "停止登录？",
 	"The account is not added until it is done.":             "登录完成之前，账号不会加入。",
 	"Keep waiting":                                           "继续等待",

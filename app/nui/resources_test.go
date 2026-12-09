@@ -54,8 +54,8 @@ func TestQuotasPage(t *testing.T) {
 	if !tt.HasText("Add a subscription or API key") {
 		t.Errorf("no add dialog: %q", tt.Texts())
 	}
-	if !tt.HasText("Choose a provider") || tt.HasText("Done") {
-		t.Errorf("the primary button before a choice: %q", tt.Texts())
+	if !tt.HasText("Cancel") || tt.HasText("Done") || tt.HasText("Choose a provider") {
+		t.Errorf("the foot before a choice is Cancel alone: %q", tt.Texts())
 	}
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
@@ -87,6 +87,11 @@ func TestQuotasAddSignIn(t *testing.T) {
 	if tt.HasText("Code or address") {
 		t.Error("copilot offers a paste box")
 	}
+	// the sign-in waiting is stopped before another vendor
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	// Claude: both ways; the sign-in finishes with the code pasted
 	for _, l := range []string{"GitHub Copilot", "Claude / Anthropic"} {
 		if err := tt.Click(l); err != nil {
@@ -114,8 +119,8 @@ func TestQuotasAddSignIn(t *testing.T) {
 	if !tt.HasText("Signed in: you@example.com") {
 		t.Errorf("no toast: %q", tt.Texts())
 	}
-	if tt.HasText("Waiting for the sign-in…") || !tt.HasText("Choose a vendor") {
-		t.Errorf("form not reset: %q", tt.Texts())
+	if tt.HasText("Waiting for the sign-in…") || tt.HasText("Add a subscription or API key") {
+		t.Errorf("the sheet did not close: %q", tt.Texts())
 	}
 	for _, s := range tt.Texts() {
 		if strings.Contains(strings.ToLower(s), "terminal") {
