@@ -7,7 +7,7 @@ import (
 	"paddock/app/nui"
 )
 
-// "Review the work when done" (完成后审查): the rule on the team's agents
+// "Add a review" (添加审查): the rule on the team's agents
 // that a reviewer looks when one reports done, its findings going back by
 // themselves, at most two rounds (internal/team review.go). The reviewer
 // is the advisor (when the team has one) or a new agent of a program and
@@ -76,7 +76,7 @@ func reviewWhenDone(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	k := nui.Tok(c)
 	on := f.reviewOn()
 	ui.Column(c.Key("review-when-done")).MarginTop(6).PaddingTop(8).Gap(6).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline).Children(func() {
-		labeledToggle(c, &on, nui.T("Review the work when done"))
+		labeledToggle(c, &on, nui.T("Add a review"))
 		if on != f.reviewOn() {
 			f.rev.on, f.rev.set = on, true
 		}
