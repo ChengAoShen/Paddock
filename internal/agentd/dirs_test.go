@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The picker's listing: folders only, by name, hidden ones left out; home
@@ -82,5 +83,95 @@ func TestListDirsRefused(t *testing.T) {
 	}
 	if l, err := ListDirsSoon(home, ""); err != nil || len(l.Dirs) != 1 {
 		t.Fatalf("home: %+v %v", l, err)
+	}
+}
+
+// The picker's roots: home, the mounted disks and recent projects; the
+// sign-ins and keys under home are never listed or entered.
+func TestListDirsInRoots(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "home")
+	disk := filepath.Join(base, "Volumes", "Extend1")
+	proj := filepath.Join(base, "opt", "work")
+	other := filepath.Join(base, "Users", "someone")
+	for _, d := range []string{
+		filepath.Join(home, "code"), filepath.Join(home, ".claude", "x"), filepath.Join(home, ".codex"),
+		filepath.Join(home, ".config", "paddock"), filepath.Join(home, "Library", "Keychains"), filepath.Join(home, ".ssh"),
+		filepath.Join(disk, "Projects", "app"), filepath.Join(proj, "src"), other,
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.Symlink(filepath.Join(home, ".claude"), filepath.Join(home, "code", "claude-link"))
+	r := Roots{Home: home, Volumes: []string{disk}, Recent: []string{proj}}
+
+	l, err := ListDirsIn(r, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(l.Dirs, " "); got != "code" {
+		t.Errorf("home lists %q, want only code (Library is protected)", got)
+	}
+	if l.Up != "" {
+		t.Errorf("home has up %q", l.Up)
+	}
+	if len(l.Places) != 3 || l.Places[0].Kind != "home" || l.Places[1].Path != disk || l.Places[2].Kind != "recent" {
+		t.Errorf("places %+v", l.Places)
+	}
+	if l, err := ListDirsIn(r, "~/code"); err != nil || len(l.Dirs) != 0 || l.Up != home {
+		t.Errorf("~/code: %+v %v (the link to .claude is left out)", l, err)
+	}
+	if l, err := ListDirsIn(r, filepath.Join(disk, "Projects")); err != nil || strings.Join(l.Dirs, " ") != "app" || l.Up != disk {
+		t.Errorf("disk: %+v %v", l, err)
+	}
+	if l, err := ListDirsIn(r, disk); err != nil || l.Up != "" {
+		t.Errorf("a disk is a top: %+v %v", l, err)
+	}
+	if l, err := ListDirsIn(r, proj); err != nil || strings.Join(l.Dirs, " ") != "src" || l.Up != "" {
+		t.Errorf("recent project: %+v %v", l, err)
+	}
+	for _, p := range []string{"~/.claude", "~/.claude/x", "~/.codex", "~/.config/paddock", "~/Library/Keychains", "~/.ssh", "~/code/claude-link", other, filepath.Dir(disk), "/"} {
+		_, err := ListDirsIn(r, p)
+		var he *httpError
+		if !errors.As(err, &he) || he.code != http.StatusForbidden {
+			t.Errorf("ListDirsIn(%q): %v, want refused", p, err)
+		}
+	}
+}
+
+// A project's folder is checked within dirWait: one the system holds
+// answers with why instead of leaving the create (and the device that
+// asked) waiting.
+func TestCheckDirSoon(t *testing.T) {
+	dir := t.TempDir()
+	if err := CheckDirSoon(dir); err != nil {
+		t.Fatalf("plain folder: %v", err)
+	}
+	if err := CheckDirSoon(filepath.Join(dir, "nope")); err == nil || !strings.Contains(err.Error(), "is not a folder") {
+		t.Fatalf("missing: %v", err)
+	}
+	shut := filepath.Join(dir, "Downloads")
+	if err := os.Mkdir(shut, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(shut, 0)
+	defer os.Chmod(shut, 0o700)
+	if err := CheckDirSoon(shut); err == nil || !strings.Contains(err.Error(), "has not allowed Paddock") {
+		t.Fatalf("refused: %v", err)
+	}
+	// A read that does not come back (the system asking at the machine).
+	old := dirWait
+	dirWait = 50 * time.Millisecond
+	defer func() { dirWait = old }()
+	block := make(chan struct{})
+	defer close(block)
+	start := time.Now()
+	_, err := soon("held", "/Users/x/Downloads", func() (struct{}, error) { <-block; return struct{}{}, nil })
+	if err == nil || !strings.Contains(err.Error(), "has not allowed Paddock to read /Users/x/Downloads") || time.Since(start) > 2*time.Second {
+		t.Fatalf("held: %v after %v", err, time.Since(start))
+	}
+	if _, err := soon("held", "/Users/x/Downloads", func() (struct{}, error) { return struct{}{}, nil }); err == nil {
+		t.Fatalf("asked again while held: answered as if read")
 	}
 }

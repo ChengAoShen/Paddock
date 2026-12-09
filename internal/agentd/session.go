@@ -43,6 +43,10 @@ type PromptRequest struct {
 	// Delivery is how the prompt reaches an agent that is working: one of
 	// the Deliver constants; empty is DeliverQueue.
 	Delivery string `json:"delivery,omitempty"`
+	// ID is the client's id for the prompt (optional): the prompt's queue
+	// entry and event carry it, the answer names it (PromptAck), and a
+	// prompt sent again with it is not taken twice.
+	ID string `json:"id,omitempty"`
 }
 
 // Deliveries: how a prompt sent while a turn runs reaches the agent. An
@@ -117,9 +121,10 @@ type Session struct {
 	seq     int64
 	subs    map[chan Event]struct{}
 	queue   []PromptRecord
-	paused  bool // the queue waits for the user: a Stop left prompts in it
-	running bool // a turn is running
-	steer   bool // the agent takes a message for its running turn
+	took    []string // the clients' ids of the last prompts taken (promptack.go)
+	paused  bool     // the queue waits for the user: a Stop left prompts in it
+	running bool     // a turn is running
+	steer   bool     // the agent takes a message for its running turn
 	ready   bool
 	stopped bool
 	pending int // permission requests waiting
@@ -342,6 +347,7 @@ func (s *Session) start(resume bool) {
 	launch := s.launch(meta)
 	env := ag.envMap(meta.ID, gateway, nil)
 	s.m.holdRoute(&launch, meta.Agent, meta.Driver, gateway, env)
+	poolList := s.m.codexCatalog(&launch, meta, gateway, env)
 	for k, obj := range launch.JSONEnv {
 		if v, err := agentcfg.MergeJSON(env[k], obj); err == nil {
 			env[k] = v
@@ -441,7 +447,9 @@ func (s *Session) start(resume bool) {
 		rep.Capabilities = append(rep.Capabilities, c)
 	}
 	sort.Strings(rep.Capabilities)
-	s.m.noteReported(meta, rep)
+	if !poolList {
+		s.m.noteReported(meta, rep)
+	}
 	s.publish(EventReady, map[string]any{
 		"agent":           info.AgentInfo,
 		"capabilities":    info.AgentCapabilities,

@@ -51,7 +51,7 @@ func (mygoUpdates) Check(ctx context.Context) (string, func(context.Context, fun
 	return up.Version, func(ctx context.Context, progress func(int64, int64)) error { return up.Install(ctx, progress) }, nil
 }
 
-func (mygoUpdates) Relaunch() { mygo.App.Relaunch() }
+func (mygoUpdates) Relaunch() { quitAsked.Store(true); mygo.App.Relaunch() } // asked before the update
 
 // relaunchAfter is how long the Hub waits before it relaunches, so that
 // the device hears it is restarting.

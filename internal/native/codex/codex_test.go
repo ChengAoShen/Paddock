@@ -296,8 +296,9 @@ func TestPromptStreamsUpdatesAndApprovals(t *testing.T) {
 	}
 }
 
-// An error Codex retries by itself and a rate limit window nearly used
-// are notices (the window told once), a compaction item a compaction.
+// Codex's warnings, an error it retries by itself and a rate limit window
+// nearly used are notices (the window told once), not the agent's reply;
+// a compaction item is a compaction.
 func TestRetryRateLimitCompaction(t *testing.T) {
 	setup(t)
 	c := newClient(t)
@@ -307,6 +308,8 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 		t.Fatalf("prompt = %+v, %v", res, err)
 	}
 	want := []string{
+		"notice warning  Model metadata for `group/auto` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
+		`notice warning  Unknown key foo in config.toml`,
 		`notice warning  Retrying the request stream disconnected; retrying 1/5`,
 		`notice warning  Rate limit warning 93% of the 5h limit used · resets ` + resetText(time.Unix(1900000000, 0)),
 		`compaction_update  started`,

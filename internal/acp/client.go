@@ -187,7 +187,7 @@ func (c *Client) Info() *InitializeResponse {
 }
 
 // Initialize negotiates the protocol, advertising file and terminal
-// support and boolean config options.
+// support, boolean config options and notices.
 func (c *Client) Initialize(ctx context.Context) (*InitializeResponse, error) {
 	info := c.opts.ClientInfo
 	if info.Name == "" {
@@ -196,7 +196,7 @@ func (c *Client) Initialize(ctx context.Context) (*InitializeResponse, error) {
 	req := InitializeRequest{
 		ProtocolVersion: ProtocolVersion,
 		ClientCapabilities: ClientCapabilities{FS: FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true}, Terminal: true,
-			Session: &ClientSessionCapabilities{ConfigOptions: &ConfigOptionsCapabilities{Boolean: &struct{}{}}}},
+			Session: &ClientSessionCapabilities{ConfigOptions: &ConfigOptionsCapabilities{Boolean: &struct{}{}}, Notices: &struct{}{}}},
 		ClientInfo: &info,
 	}
 	if _, ok := c.opts.Handler.(Elicitor); ok {

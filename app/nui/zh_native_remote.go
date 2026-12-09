@@ -45,6 +45,13 @@ func init() {
 		"Up":               "上一级",
 		"No folders here.": "这里没有文件夹。",
 		"Use this folder":  "使用这个文件夹",
+		"Disks":            "磁盘",
+		"Recent projects":  "最近的项目",
+		"Home":             "主目录",
+		"{0} has not let Paddock open this folder: allow it on that machine (System Settings › Privacy & Security › Files and Folders), or pick another.": "{0} 还没有允许 Paddock 打开这个文件夹：请在那台机器上允许（系统设置 › 隐私与安全性 › 文件和文件夹），或换一个文件夹。",
+		"This folder is not offered here. Pick another, or type its path.":                                                                                "这里不提供这个文件夹。请换一个，或直接输入路径。",
+		"{0} has no such folder.": "{0} 上没有这个文件夹。",
+		"{0} did not answer in time. Pick another folder, or type the path.": "{0} 没有及时回应。请换一个文件夹，或直接输入路径。",
 		// Import: whose conversations are listed.
 		"Conversations found on {0}": "在 {0} 上找到的对话",
 		// Devices › this computer as one of the Hub's machines.

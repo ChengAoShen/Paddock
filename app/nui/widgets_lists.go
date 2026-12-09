@@ -179,6 +179,12 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if n.Root() {
 			splitHint = T("Already an independent tree")
 		}
+		if OpenBeside != nil && !a.platform.Phone {
+			if item("beside", "sidebar.right", T("Open beside"), false, T("In a column of its own · ⌘-click")).Chosen() {
+				OpenBeside(a, n.ID)
+			}
+			m.Separator()
+		}
 		if n.Resumable && !n.Archived {
 			if item("resume", "play", T("Resume"), false, T("Start its agent again where it left off")).Chosen() {
 				a.ResumeNode(n.ID)

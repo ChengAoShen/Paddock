@@ -21,6 +21,11 @@ type headState struct {
 	// the spacer's after it); ctxW what the context use took of it when
 	// last shown. The meta line fits in it (meta).
 	metaRoom, ctxW float32
+	// narrow: the header is a narrow column's (under 600): the name, its
+	// state and the ⋯, which holds Changes, Side question and Background.
+	narrow bool
+	// col: "focused" or "other" in a row of columns (columns.go), "" alone.
+	col string
 }
 
 // confirmAsk is an action that asks first (the web's confirm()).
@@ -67,6 +72,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	if b := hd.LayoutBounds(); b.W > 0 {
 		width = b.W
 	}
+	if st.head.col == "focused" {
+		hd.Background(k.AccentSoft.Alpha(.6)) // the focused column, quietly
+	}
 	full := nui.Can(w, "full")
 	hd.Children(func() {
 		if treeBtn {
@@ -101,6 +109,8 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 			headBranches(c, p, d, w)
 		}
 		sec := bare(a) // secretary.go, advisor.go: none of a worktree's tools
+		narrow := !p.Phone && width < 600 && full && !sec && !isSecretary(a) && !isAdvisor(a)
+		st.head.narrow = narrow
 		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && width >= 600 && !sec {
 			view := "conversation"
 			if a.View == client.ViewTerminal {
@@ -120,8 +130,10 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				openSplit(st, selectionOf(st, d), "")
 			}
 		}
-		bgChip(c, p, st, d, width) // background.go
-		if !p.Phone && !sec {
+		if !narrow {
+			bgChip(c, p, st, d, width) // background.go
+		}
+		if !p.Phone && !sec && !narrow {
 			label := nui.T("Changes")
 			if n := len(d.Files); n > 0 {
 				label += fmt.Sprintf(" · %d", n)
@@ -135,7 +147,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				side = !side
 			}
 		}
-		if !sec {
+		if !sec && !narrow {
 			sideButton(c, p, st, width) // side.go
 		}
 		if full && isSecretary(a) {
@@ -465,10 +477,38 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			nui.MenuLine(m.Submenu(label, build), icon, label, "")
 		}
 
-		nui.MenuGroup(m, "conversation", nui.T("Conversation"), true)
+		if st.head.narrow {
+			// The header's buttons, in a column too narrow for them.
+			nui.MenuGroup(m, "view", nui.T("View"), true)
+			changes := nui.T("Changes")
+			if n := len(d.Files); n > 0 {
+				changes += fmt.Sprintf(" · %d", n)
+			}
+			if nui.MenuLine(m.Item(changes).Checked(side), "sidebar.right", changes, "").Chosen() {
+				side = !side
+			}
+			if nui.MenuLine(m.Item(nui.T("Side question")).Checked(st.btw.open), "bubble", nui.T("Side question"), "").Chosen() {
+				if st.btw.open {
+					st.btw.open = false
+				} else {
+					openSide(st)
+				}
+			}
+			if len(d.Tasks) > 0 {
+				bg := nui.T("Background") + fmt.Sprintf(" · %d", len(d.Tasks))
+				if nui.MenuLine(m.Item(bg).Checked(st.bg.open), "terminal", bg, "").Chosen() {
+					st.bg.open = !st.bg.open
+				}
+			}
+		}
+		nui.MenuGroup(m, "conversation", nui.T("Conversation"), !st.head.narrow)
 		if item(nui.T("Find in conversation"), "search", "").Chosen() {
 			st.phoneTab = "chat"
 			openFind(st)
+		}
+		keep := p.App.Settings().KeepTurnsOpen
+		if m.Item(nui.T("Fold finished turns")).Checked(!keep).Tooltip(nui.T("A finished turn shows its answer; its work opens with a click")).Chosen() {
+			p.App.SaveSettings(func(s *nui.Settings) { s.KeepTurnsOpen = !keep })
 		}
 		if item(nui.T("Rename…"), "rename", "").Chosen() {
 			st.head.renaming, st.head.name = true, a.Name

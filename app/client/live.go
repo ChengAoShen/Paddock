@@ -175,6 +175,8 @@ func (l *Live) Changes(ctx context.Context) <-chan Change {
 const (
 	watchMin = 3 * time.Second
 	watchMax = 60 * time.Second
+	// watchOffline is the longest wait while the Hub does not answer.
+	watchOffline = 10 * time.Second
 )
 
 // wake re-reads the workspace soon and resets the backoff.
@@ -232,6 +234,9 @@ func (l *Live) poll() {
 			l.notify(Change{Kind: "workspace"})
 		} else {
 			wait = min(wait*2, watchMax)
+		}
+		if !w.Hub.Online {
+			wait = min(wait, watchOffline) // it is noticed soon when it is back
 		}
 		t.Reset(wait)
 	}
@@ -709,7 +714,7 @@ func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
 	for _, f := range in.Files {
 		p.Uploads = append(p.Uploads, AgentdUpload{Name: f.Name, Data: f.Data})
 	}
-	p.Files, p.Delivery = in.Paths, in.Delivery
+	p.Files, p.Delivery, p.ID = in.Paths, in.Delivery, in.ID
 	err := l.agentd.Prompt(ctx, id, p)
 	if err != nil && strings.Contains(err.Error(), "is in terminal mode") {
 		// A message written in the conversation is for the conversation:

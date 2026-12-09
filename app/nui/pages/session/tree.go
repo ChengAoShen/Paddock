@@ -83,6 +83,13 @@ func up(a client.Agent) string {
 	return a.Origin
 }
 
+// isHistory is a conversation that handed its work to another: the
+// history of the one that took it over (its hand-off line), not a row of
+// the tree.
+func isHistory(a client.Agent) bool {
+	return a.Role == client.RoleHistory || a.HandedTo != ""
+}
+
 func findAgent(all []client.Agent, id string) (client.Agent, bool) {
 	for _, a := range all {
 		if a.ID == id {
@@ -117,8 +124,8 @@ func treeRows(d *client.SessionDetail, w *client.Workspace) []treeRow {
 	}
 	for i := 0; i < 20 && up(root) != ""; i++ {
 		p, ok := findAgent(all, up(root))
-		if !ok {
-			break
+		if !ok || isHistory(p) {
+			break // a conversation handed off is history, not a lead above
 		}
 		root = p
 	}
@@ -132,7 +139,7 @@ func treeRows(d *client.SessionDetail, w *client.Workspace) []treeRow {
 		seen[a.ID] = true
 		rows = append(rows, treeRow{a, depth})
 		for _, k := range all {
-			if up(k) == a.ID && k.ID != a.ID && !isAdvisor(k) {
+			if up(k) == a.ID && k.ID != a.ID && !isAdvisor(k) && !isHistory(k) {
 				walk(k, depth+1)
 			}
 		}
@@ -168,7 +175,10 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	if project {
 		label = nui.T("Agents in this project")
 	}
-	nui.SectLabel(c, label).Padding(0, 6, 4, 6)
+	ui.Row(c).Padding(0, 0, 4, 6).Shrink(0).Children(func() {
+		nui.SectLabel(c, label).Grow(1).MinWidth(0)
+		foldButton(c, p) // rail.go
+	})
 	nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			if project {
@@ -243,20 +253,7 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	k := nui.Tok(c)
 	a := r.a
 	sub := a.Role == client.RoleSubagent
-	label := nui.RoleName(a) + " · " + a.ProgramName
-	if sub {
-		label = a.Name
-	}
-	if isAdvisor(a) {
-		model := a.Model
-		if model == "" {
-			model = a.ProgramName
-		}
-		label = nui.T("Advisor · {0}", nui.MidTrunc(model, 28))
-	}
-	if a.Origin != "" {
-		label = "⑂ " + label
-	}
+	label := treeLabel(a)
 	note := ""
 	switch {
 	case a.ID == d.Agent.ID:
@@ -301,14 +298,10 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	} else if b.Hovered() {
 		b.Background(k.Hover)
 	}
+	// A right-click opens the menu the sidebar's row opens.
+	b.PopoverMenu(p.App.NodeMenu(nui.NodeOfAgent(p.App.Workspace(), a)), nui.ContextLook(c))
 	if b.Clicked() {
-		to := a.ID
-		if sub && a.ParentID != "" {
-			to = a.ParentID
-		}
-		if to != d.Agent.ID {
-			p.Replace("/session/" + to)
-		}
+		treeOpen(p, b, d, a)
 	}
 	b.Tooltip(a.Activity).Children(func() {
 		nui.Mark(c, a.Icon, a.ProgramName, 22)

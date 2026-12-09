@@ -46,7 +46,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	}
 	b.Children(func() {
 		nui.Icon(c, "psychology", 13)
-		if !p.Phone { // a phone shows the icon: the row has the model to fit
+		if !pillNarrow { // narrow, the icon: the row has the model to fit
 			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
 		}
 		nui.Icon(c, "chevron.down", 12)
@@ -110,7 +110,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 	b.Children(func() {
 		nui.Icon(c, "more", 14)
 		if may {
-			pillMenu(c, b, "options", menu)
+			pillMenu(c, b, "options:"+d.Agent.ID, menu) // one menu a column
 		}
 	})
 }

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"os"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -417,27 +417,34 @@ func (h *Hub) InstallStatus(ctx context.Context, name, agent string) (agentd.Ins
 	return j, r.Do(ctx, "GET", "/v1/agents/"+url.PathEscape(agent)+"/install", nil, &j)
 }
 
-// Dirs lists the folders in a folder of a machine's home: this one
-// (agentd.ListDirs), or a connected node's (its agentd's GET /v1/dirs).
+// Dirs lists the folders in a folder of a machine: this one
+// (Manager.ListFolders), or a connected node's (its agentd's GET
+// /v1/dirs), which has dirsWait to answer.
 func (h *Hub) Dirs(ctx context.Context, name, path string) (agentd.DirList, error) {
 	if agentd.IsLocalNode(name) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return agentd.DirList{}, err
-		}
-		return agentd.ListDirsSoon(home, path)
+		return h.m.ListFolders(path)
 	}
 	r, err := h.API(name)
 	if err != nil {
 		return agentd.DirList{}, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, dirsWait)
+	defer cancel()
 	var l agentd.DirList
 	err = r.Do(ctx, "GET", "/v1/dirs?path="+url.QueryEscape(path), nil, &l)
-	if err != nil && strings.Contains(err.Error(), "404 Not Found") {
+	switch {
+	case err != nil && strings.Contains(err.Error(), "404 Not Found"):
 		err = fmt.Errorf("node %s runs an older Paddock that cannot list its folders; update it, or type the path", name)
+	case err != nil && ctx.Err() != nil:
+		err = fmt.Errorf("node %s did not answer in time (an older Paddock waits while that machine asks to allow the folder): type the path, or pick another folder", name)
 	}
 	return l, err
 }
+
+// dirsWait bounds a node's folder listing: one older than the bounded
+// listing waits while its system asks to allow a folder, and the device
+// gave up first with a bare timeout.
+var dirsWait = 8 * time.Second
 
 // forwardChannel is the channel a Hub opens on a dial-in node for a
 // connection to a port of the node's own loopback (an SSH node's sshd

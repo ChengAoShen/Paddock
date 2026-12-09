@@ -152,6 +152,12 @@ func (d *desktopShell) closeKey(w *mygo.Window) {
 			return
 		}
 	}
+	// The focused conversation column, while there are several (the menu
+	// runs on the main thread, as the frames do).
+	if a := nuiApp; a != nil && nui.CloseColumn != nil && nui.CloseColumn(a) {
+		a.Update(func() {})
+		return
+	}
 	hideWindow(w)
 }
 

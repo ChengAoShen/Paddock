@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -347,6 +348,10 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		Limits *rateLimits     `json:"rateLimits"`
 		Thread string          `json:"threadId"`
 		Goal   json.RawMessage `json:"goal"`
+		// warning; configWarning and deprecationNotice
+		Message string `json:"message"`
+		Summary string `json:"summary"`
+		Details string `json:"details"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return
@@ -449,6 +454,16 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		if p.Limits != nil {
 			s.rateLimited("primary", p.Limits.Primary)
 			s.rateLimited("secondary", p.Limits.Secondary)
+		}
+	case "warning":
+		// Codex's word about the session (a model it has no metadata for,
+		// a fallback of transport): a notice, not the agent's reply.
+		if m := strings.TrimSpace(p.Message); m != "" {
+			s.notice("warning", m, "")
+		}
+	case "configWarning", "deprecationNotice":
+		if m := strings.TrimSpace(p.Summary); m != "" {
+			s.notice("warning", m, strings.TrimSpace(p.Details))
 		}
 	case "error":
 		if p.Error == nil {

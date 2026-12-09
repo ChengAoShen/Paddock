@@ -76,6 +76,9 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 								router.Back()
 							}
 						}
+						if head != "board" { // the board says it among its notices
+							a.hubNotice(c)
+						}
 						// The sample on a phone says so on every page, as the
 						// desktop's top bar does.
 						a.leadChip = nil

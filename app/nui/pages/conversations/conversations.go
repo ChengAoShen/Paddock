@@ -554,7 +554,7 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 		ui.Text(c, nui.AgoText(r.Updated)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Width(72).Shrink(0).TextAlign(ui.End)
 		p.App.NodeMenuButton(c, node, 24)
 	})
-	if row.Clicked() {
+	if row.Clicked() && !nui.Beside(p.App, row, r.ID) {
 		p.Go("/session/" + r.ID)
 	}
 }
@@ -616,7 +616,7 @@ func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversa
 		})
 		p.App.NodeMenuButton(c, node, 28)
 	})
-	if row.Clicked() {
+	if row.Clicked() && !nui.Beside(p.App, row, r.ID) {
 		p.Go("/session/" + r.ID)
 	}
 }

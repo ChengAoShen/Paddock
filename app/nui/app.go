@@ -46,6 +46,7 @@ type App struct {
 
 	ws                *client.Workspace
 	wsErr             error
+	hubSeen           time.Time // the last read with the Hub answering (hubnotice.go)
 	fetching, refetch bool
 	srcGen            int // bumps when the source switches: older results are dropped
 

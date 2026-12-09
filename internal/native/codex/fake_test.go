@@ -381,6 +381,9 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		f.say(turn, "m1", fmt.Sprintf("args=%s\n%s\nturn=%v/%v", strings.Join(os.Args[1:], " "), start, p["approvalPolicy"], sp["type"]))
 		f.done(turn, "completed", "")
 	case "retry":
+		// as codex-cli 0.172.0 sends them
+		f.notify("warning", map[string]any{"message": "Model metadata for `group/auto` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."})
+		f.notify("configWarning", map[string]any{"summary": "Unknown key", "details": "foo in config.toml"})
 		f.notify("error", map[string]any{"turnId": turn, "willRetry": true, "error": map[string]any{"message": "stream disconnected; retrying 1/5"}})
 		limits := func(pct int) map[string]any {
 			return map[string]any{"rateLimits": map[string]any{

@@ -101,7 +101,8 @@ func (m *Manager) Handler() http.Handler {
 		if !decode(w, r, &req) {
 			return
 		}
-		reply(w, ok, m.Prompt(r.Context(), r.PathValue("id"), req))
+		ack, err := m.PromptAck(r.Context(), r.PathValue("id"), req)
+		reply(w, ack, err)
 	})
 	mux.HandleFunc("DELETE /v1/sessions/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, m.Unqueue(r.Context(), r.PathValue("id"), r.PathValue("qid")))
