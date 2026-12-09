@@ -31,6 +31,13 @@ func TestPhoneSampleChipSharesRow(t *testing.T) {
 			continue
 		}
 		btn, ok := tt.AccessByRole(ui.RoleButton, c.button)
+		// The page's data can arrive a frame or two later than the page (it
+		// did on Linux): the button is there, not yet laid out.
+		for i := 0; i < 20 && ok && btn.Bounds.W == 0; i++ {
+			tt.Frame()
+			btn, ok = tt.AccessByRole(ui.RoleButton, c.button)
+			chip, _ = tt.AccessByRole(ui.RoleButton, "Sample workspace")
+		}
 		if !ok {
 			t.Fatalf("%s: no %q in %q", c.path, c.button, tt.Texts())
 		}
