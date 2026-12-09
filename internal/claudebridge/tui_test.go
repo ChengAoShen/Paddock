@@ -314,6 +314,29 @@ func TestInteractiveImageNotTakenGoesToPrint(t *testing.T) {
 	}
 }
 
+// A message the prompt doesn't send runs that turn again as -p (magpie's
+// Unpastable), and only that turn: the account's next turn is interactive.
+func TestInteractiveUntakenMessageGoesToPrint(t *testing.T) {
+	needTUI(t)
+	old := sentWait
+	sentWait = 200 * time.Millisecond
+	t.Cleanup(func() { sentWait = old })
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_IGNORE=stuck")
+	log := logTo(b)
+	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("stuck here")}}}
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	if strings.Contains(body, "mode=tui") || !strings.Contains(body, "turn=1") || !strings.Contains(log.String(), "didn't take the message") {
+		t.Fatalf("%s\n%s", body, log.String())
+	}
+	plain := translate.MsgRequest{Model: "m2", Messages: []translate.Message{{Role: "user", Content: text("words")}}}
+	if body = readAll(t, b.Serve(context.Background(), Turn{Model: "m2", Req: plain})); !strings.Contains(body, "mode=tui") {
+		t.Fatalf("the next turn went to -p: %s", body)
+	}
+	if m, _ := b.RunModeOf(""); m.Mode != ModeInteractive {
+		t.Fatalf("run mode %+v", m)
+	}
+}
+
 // An image by URL can't be pasted: that turn is -p.
 func TestInteractiveURLImageGoesToPrint(t *testing.T) {
 	needTUI(t)

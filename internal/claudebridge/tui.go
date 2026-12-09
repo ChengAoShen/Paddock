@@ -589,8 +589,9 @@ func (p *tuiProc) send(pieces []piece) error {
 	p.rowsMu.Lock()
 	before := p.rows
 	p.rowsMu.Unlock()
-	marker := 0
+	marker, size := 0, 0
 	for _, pc := range pieces {
+		size += len(pc.text)
 		var err error
 		if pc.image != "" {
 			if marker, err = p.pasteImage(pc.image, marker); err != nil {
@@ -607,7 +608,7 @@ func (p *tuiProc) send(pieces []piece) error {
 		}
 	}
 	time.Sleep(150 * time.Millisecond)
-	for try := 0; try < 4; try++ {
+	for try := 0; try < sentTries(size); try++ {
 		if err := p.t.keys("\r"); err != nil {
 			return err
 		}
@@ -629,8 +630,15 @@ func (p *tuiProc) send(pieces []piece) error {
 			}
 		}
 	}
-	return fmt.Errorf("Claude Code did not take the message: %s", p.t.LastScreen())
+	return fmt.Errorf("%s: %s", messageNotTaken, p.t.LastScreen())
 }
+
+// sentTries is how many Enters send presses, sentWait apart, before a
+// message of n bytes is taken as not sent (magpie's sentTries): 15 (45s)
+// and one more for every 24KB. A long paste is taken in slowly, and an
+// Enter that lands meanwhile is part of it: four Enters, 12s whatever the
+// size, ran out on a 256KB whole-conversation paste (magpie #6126).
+func sentTries(n int) int { return 15 + n/(24<<10) }
 
 // pasteable is text a paste can carry (magpie's pasteable and pasteClean):
 // no control characters or bidi marks, lines ended by \n, and not opening
@@ -808,6 +816,11 @@ func (p *tuiProc) typeText(text string, after int) (int, error) {
 // the prompt as its path wasn't taken as an image: the bridge runs the
 // turn again as -p (Bridge.Serve), sent the image itself.
 const imageNotTaken = "Claude Code did not take an image pasted as its path"
+
+// messageNotTaken begins the error a turn ends in when Claude Code's
+// prompt didn't send the message pasted into it: the bridge runs that turn
+// again as -p, sent it whole (magpie's messageUntaken, Unpastable).
+const messageNotTaken = "Claude Code did not take the message"
 
 var imageShown = regexp.MustCompile(`\[Image #(\d+)\]`)
 

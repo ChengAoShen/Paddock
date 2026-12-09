@@ -106,6 +106,9 @@ func interactive(args []string, mcpURL string) {
 		case pasting:
 			paste.WriteByte(c)
 		case c == '\r':
+			if w := os.Getenv("FAKE_IGNORE"); w != "" && strings.Contains(typed.String(), w) {
+				continue // a message the prompt doesn't send
+			}
 			line := typed.String()
 			typed.Reset()
 			f.answer(line)

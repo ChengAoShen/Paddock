@@ -46,6 +46,7 @@ const (
 	whyImages      = "the conversation has images"
 	whyNoTap       = "this Claude Code loads no tap, so replies arrive a whole message at a time"
 	whyStalled     = "the interactive mode stalled waiting on a tool call"
+	whyUntaken     = "the interactive mode didn't take the message pasted into it"
 )
 
 // tuiFailure is an account's interactive mode failing to start, or a run

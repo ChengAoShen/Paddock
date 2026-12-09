@@ -207,6 +207,8 @@ type Turn struct {
 	// OnNotice receives what Claude Code tells of the turn beside it (a
 	// system notification: "Fast mode disabled · Out of usage credits").
 	OnNotice func(string)
+
+	print string // why the turn runs as -p whatever else holds (Serve's second try)
 }
 
 // runModel is the --model a turn runs: its 1M variant when asked.
@@ -237,7 +239,8 @@ type Reply struct {
 // of the agent's tool (run.stalled) is run again, once, as -p, told the
 // conversation so far; the account runs -p for a while (tuiFailed). So is
 // a turn whose image the interactive mode didn't take; the account's
-// turns with images are then -p for a while (imagesFailed).
+// turns with images are then -p for a while (imagesFailed); and a turn
+// whose message the interactive mode didn't take, alone.
 func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	rep, r := b.serve(ctx, t)
 	if rep != nil {
@@ -246,12 +249,18 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	r.kill()
 	bin, _ := b.binary()
 	version := b.version(bin)
-	if r.retry == whyImages {
+	switch r.retry {
+	case whyImages:
 		// its other turns go on: only those with images are -p for a while
 		b.imagesFailed(t.ConfigDir, version)
 		b.opt.Log.Warn("claude bridge: the interactive mode didn't take an image; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
 			"version", version, "images for", imagesOffFor)
-	} else {
+	case whyUntaken:
+		// this turn only: its conversation goes on in the -p run
+		t.print = whyUntaken
+		b.opt.Log.Warn("claude bridge: the interactive mode didn't take the message; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
+			"version", version)
+	default:
 		d := b.tuiFailed(t.ConfigDir, version, whyStalled)
 		b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
 			"version", version, "for", d)

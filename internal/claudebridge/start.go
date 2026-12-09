@@ -284,8 +284,9 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	} else if b.interactive() {
 		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
 	}
-	if p == nil && why != whyImages {
-		// a turn with images says nothing of how the account's runs go
+	if p == nil && why != whyImages && why != whyUntaken {
+		// a turn with images, or whose message wasn't taken, says nothing
+		// of how the account's runs go
 		b.setMode(t.ConfigDir, RunMode{Mode: ModePrint, Why: why, Version: version})
 	}
 	if p == nil {
@@ -345,6 +346,9 @@ func (b *Bridge) interactive() bool { return b.opt.Mode != ModePrint }
 func (b *Bridge) printWhy(t Turn, version string) string {
 	if !b.interactive() {
 		return whyPrintChosen
+	}
+	if t.print != "" {
+		return t.print
 	}
 	if why := b.tuiResting(t.ConfigDir, version); why != "" {
 		return why

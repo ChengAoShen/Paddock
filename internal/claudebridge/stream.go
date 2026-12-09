@@ -68,6 +68,11 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 					r.retry = whyImages
 					return nil
 				}
+				if ev.err && r.tui && strings.HasPrefix(ev.text, messageNotTaken) {
+					r.kill()
+					r.retry = whyUntaken
+					return nil
+				}
 				if ev.err || !rejected.IsZero() {
 					r.kill()
 					st := statusOf(ev.text, 502)
