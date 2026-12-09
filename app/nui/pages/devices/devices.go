@@ -121,8 +121,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Devices"))
 		} else {
-			ui.Column(c).Gap(4).Margin(4, 0, 16, 0).Children(func() {
-				ui.Text(c, nui.T("Devices")).FontSize(nui.FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text)
+			nui.PageHeadBy(c, nui.T("Devices"), func() {
 				ui.Row(c).Wrap().Children(func() {
 					ui.Text(c, "Hub\u00a0").TextColor(k.Text2)
 					ui.Text(c, w.Hub.Name).FontWeight(600).TextColor(k.Text)
@@ -132,7 +131,7 @@ func view(c *ui.Context, p *nui.Page) {
 					}
 					ui.Text(c, line).TextColor(k.Text2)
 				})
-			})
+			}, nil)
 		}
 
 		// Computers: this one first, the Hub with its badge. This

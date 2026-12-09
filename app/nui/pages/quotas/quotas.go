@@ -202,15 +202,11 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			return
 		}
-		// Title and the figures share one row and one centre line.
-		ui.Row(c).AlignItems(ui.Center).Gap(24).Shrink(0).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, nui.T("Subscriptions")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
-					Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
-				whose()
-			})
-			stats(true)
-		})
+		// The page's head, as every page's, with the figures at its end
+		// (taller than the title and its line: the page's gap is room
+		// enough under them).
+		nui.PageHeadBy(c, nui.T("Subscriptions"), func() { ui.Column(c).Children(whose) }, func() { stats(true) }).
+			Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
 		if full {
 			keptSignIn(c, p)
 		}

@@ -35,8 +35,9 @@ type PageDef struct {
 	// start (a button at its end): a phone's Sample chip goes there, not on a
 	// row of its own. Such a page calls LeadChip at the start of that row.
 	PhoneLeadRow bool
-	// MaxWidth bounds the page's column in its panel (.page's max-width:
-	// 1240 when 0).
+	// MaxWidth bounds the page's column in its panel at the right (the
+	// panel's whole width when 0); the column starts at the panel's left
+	// on every page (PageColumn).
 	MaxWidth float32
 	// View builds the page, every frame it shows.
 	View func(c *ui.Context, p *Page)
@@ -246,7 +247,7 @@ func placeholder(c *ui.Context, p *Page) {
 		})
 	}
 	if ownStage[p.Head] && !p.Phone {
-		Panel(c).Grow(1).Padding(18, 20).Children(body)
+		Panel(c).Grow(1).Padding(PageTop, PageSide).Children(body)
 		return
 	}
 	body()
