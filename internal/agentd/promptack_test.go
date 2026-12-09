@@ -98,3 +98,27 @@ func TestPromptAck(t *testing.T) {
 		return saw
 	})
 }
+
+// A permission request the agent sends after the turn was stopped (it was
+// already on its way) is answered cancelled at once: the turn ends. It
+// used to wait for a person, and the stopped session stayed "waiting".
+func TestPermissionAfterStopIsCancelled(t *testing.T) {
+	m := newManager(t)
+	ctx := context.Background()
+	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m, meta.ID, StatusIdle)
+	if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "latewait"}); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m, meta.ID, StatusRunning)
+	if err := m.StopTurn(ctx, meta.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m, meta.ID, StatusIdle)
+	if n := len(m.Approvals()); n != 0 {
+		t.Fatalf("%d approvals left waiting after the stop", n)
+	}
+}
