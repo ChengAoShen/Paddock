@@ -1,0 +1,324 @@
+package session
+
+import (
+	"context"
+
+	"math"
+
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// ── The pills ───────────────────────────────────────────────
+
+// pill is the composer's pill button (.pillpick): 28 high, round, a
+// hairline rim.
+func pill(c *ui.Context, label string, gold bool) ui.Element {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6).Radius(14).Border(1, k.Hairline).TextColor(k.Text2).
+		MinWidth(0).MaxWidth(280).Shrink(1).Label(label)
+	col := k.Hairline
+	if gold {
+		col = k.Gold.Alpha(.6)
+		b.BorderColor(col).TextColor(k.GoldFG)
+	}
+	if b.Hovered() {
+		b.Background(k.Hover).TextColor(k.Text)
+	}
+	if pillPhone {
+		// Tighter inside, so that the model's short name fits beside
+		// the mode and effort pills in a phone's width.
+		b.Padding(0, 8).Gap(4)
+		touchPill(b, col, 28)
+	}
+	return b
+}
+
+// pillPhone is whether the composer is a phone's: its pills take a finger's
+// height.
+var pillPhone bool
+
+// pillLevel is how many of the composer's pills show their icon alone, by
+// the composer's width, in the order their text goes: the program's, the
+// mode's, the effort's, then the model's. pillNarrow is level 3 and up
+// (the effort's icon alone; options.go).
+var (
+	pillLevel  int
+	pillNarrow bool
+)
+
+// pillsCut is whether a composer's row of pills had text cut last frame,
+// by agent (for tests: pillsFor leaves none).
+var pillsCut = map[string]bool{}
+
+// pillsFor is the pill level that fits the composer's row in width (its
+// inside; 0 or less is not laid out yet): the least whose texts all show.
+// A phone's is 3: the program's logo, the mode's and effort's icons.
+func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32, stopped bool) int {
+	if p.Phone {
+		return 3
+	}
+	if width <= 0 {
+		return 0
+	}
+	tw := func(s string) float32 {
+		x, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSSm})
+		return x
+	}
+	a := d.Agent
+	prog, model := nui.SeatNames(p.App.Workspace(), nui.Seat{Agent: a, Own: d.Models})
+	_, mode, _ := modeLook(a)
+	effort, hasEffort := effortText(p, d)
+	// Each pill: 10 in (8 compact), 6 between (4), its rim (2), an icon
+	// 13 or the logo 14, the chevron 12 (11). The rest of the row: the
+	// clip (30, 6 under), Send (32), the spacer, the gaps between (8); the
+	// options (28), Resume.
+	rest := float32(24 + 32 + 8*4)
+	if len(client.OtherOptions(d.Options)) > 0 {
+		rest += 28 + 8
+	}
+	if stopped && a.HandedTo != "" {
+		rest += tw(nui.HandedOffText(a.HandedToName)) + 24 + 8
+	} else if stopped {
+		rest += tw(nui.T("Resume")) + 24 + 8
+	}
+	for level := 0; level < 4; level++ {
+		need := rest + 6 // the program and the model, 6 apart
+		if level == 0 {
+			need += 59 + tw(prog) + 39 + tw(model)
+		} else {
+			need += 47 + 33 + tw(model) // compact: 8 in, 4 apart
+		}
+		if level < 2 {
+			need += 59 + tw(mode)
+		} else {
+			need += 53
+		}
+		if hasEffort {
+			need += 8
+			if level < 3 {
+				need += 59 + tw(effort)
+			} else {
+				need += 53
+			}
+		}
+		if need+2 <= width { // and a little to spare
+			return level
+		}
+	}
+	return 4
+}
+
+// effortText is the effort pill's label (effortPill), and whether it
+// shows.
+func effortText(p *nui.Page, d *client.SessionDetail) (string, bool) {
+	o, ok := client.EffortOption(d.Options)
+	if !ok || len(client.EffortLevels(o)) == 0 {
+		return "", false
+	}
+	def := ""
+	if w := p.App.Workspace(); w != nil {
+		def = w.Defaults[d.Agent.Program].Effort
+	}
+	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
+	if !known {
+		return nui.T("Auto"), true
+	}
+	return nui.AgentChoice(cur.Value, cur.Name), true
+}
+
+// touchPill gives a 28 high pill a 44 high touch area without making it look
+// bigger: the button is 44 high and paints its outline 8 in from the top
+// and the bottom; the row takes the extra back with a negative margin.
+func touchPill(b ui.Element, outline ui.Color, h float32) {
+	b.Height(44).Border(0, outline).Background(ui.Color{}).Margin(-8, 0).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			box := ui.Rect{X: r.X + .5, Y: r.Y + (r.H-h)/2 + .5, W: r.W - 1, H: h - 1}
+			p.Stroke(box, outline, h/2, 1)
+		})
+}
+
+// composerTop is where the composer's card starts, in the window.
+var composerTop float32
+
+// pillOpen is whether a pill's menu shows, by the pill's name; one shows at
+// a time.
+var pillOpen = map[string]*bool{}
+
+// pillMenu gives the pill b (inside its Children) a menu that opens above
+// the whole composer rather than over its input: the menu hangs from a
+// point at the card's top edge, over the pill, and the pill's click opens
+// it.
+func pillMenu(c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) {
+	open := pillOpen[name]
+	if open == nil {
+		open = new(bool)
+		pillOpen[name] = open
+	}
+	if b.Clicked() {
+		*open = !*open
+	}
+	y := float32(0)
+	if h := b.Bounds().Y - composerTop; composerTop > 0 && h > 0 && h < 400 {
+		y = -h
+	}
+	look := nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, Open: open})
+	ui.Box(c.Key(name+"-menu")).Absolute().Left(0).Top(y).Size(28, 1).PopoverMenuButton(build, look)
+}
+
+// modes are the permission modes (approvals.tsx modes).
+var modes = [][3]string{
+	{"ask", "Ask before changes", "Reads go ahead; changes ask"},
+	{"edits", "Auto-allow edits", "Edits go ahead; commands still ask"},
+	{"plan", "Read-only plan", "Reads and plans; changes nothing"},
+}
+
+// modePill is the permission mode; bypass asks for how long.
+func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
+	cur := a.Mode
+	if cur == "" {
+		cur = "ask"
+	}
+	icon, label, tip := modeLook(a)
+	iconOnly := pillLevel >= 2 // the row has the model to fit
+	if iconOnly && cur != "bypass" {
+		tip += " · " + label
+	}
+	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
+	if p.Phone {
+		b.Shrink(0)
+	}
+	b.Children(func() {
+		nui.Icon(c, icon, 13)
+		if !iconOnly {
+			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
+		}
+		nui.Icon(c, "chevron.down", 12)
+	})
+	if !may {
+		return
+	}
+	noAsk := false
+	if w := p.Workspace(); w != nil {
+		for _, pr := range w.Programs {
+			if pr.ID == a.Program && pr.NoAsk {
+				noAsk = true
+			}
+		}
+	}
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		// A program with no ask-first mode says so here: the mode would
+		// otherwise read as a safeguard it is not.
+		if noAsk {
+			m.Item(nui.T("{0} does not ask before changes. Use it only where that is fine.", a.ProgramName)).Disabled(true)
+			m.Separator()
+		} else if codexMayNotAsk(a) {
+			m.Item(nui.T("Codex sometimes says it cannot write instead of asking.")).Disabled(true)
+			m.Separator()
+		}
+		for _, md := range modes {
+			if m.Item(nui.T(md[1])).Radio(cur == md[0]).Subtitle(nui.T(md[2])).Chosen() {
+				setMode(p, a.ID, md[0], 0)
+			}
+		}
+		m.Separator()
+		hint := nui.T("Everything goes ahead without asking, except dangerous operations.")
+		for _, o := range []struct {
+			label string
+			min   int
+		}{{"Bypass · 30 minutes", 30}, {"Bypass · 2 hours", 120}, {"Bypass · until I revoke it", 0}} {
+			on := cur == "bypass" && ((o.min == 0) == a.ModeUntil.IsZero())
+			if m.Item(nui.T(o.label)).Radio(on && (o.min != 120)).Tooltip(hint).Chosen() {
+				setMode(p, a.ID, "bypass", o.min)
+			}
+		}
+		if cur == "bypass" {
+			m.Separator()
+			if m.Item(nui.T("Revoke bypass")).Chosen() {
+				revokeMode(p, a.ID)
+			}
+		}
+	}, nui.MenuLook(c))
+}
+
+// modeLook is the mode pill's icon, label and tooltip.
+func modeLook(a client.Agent) (icon, label, tip string) {
+	cur := a.Mode
+	if cur == "" {
+		cur = "ask"
+	}
+	icon, label = "checkmark.shield", nui.T("Ask before changes")
+	switch cur {
+	case "plan":
+		icon = "eye"
+	case "edits":
+		icon = "code"
+	case "bypass":
+		icon = "bolt"
+	}
+	for _, m := range modes {
+		if m[0] == cur {
+			label = nui.T(m[1])
+		}
+	}
+	tip = nui.T("Permission mode")
+	if cur == "bypass" {
+		// One sign of bypass: the mode's own pill, gold, with the minutes
+		// left; its menu revokes it.
+		label = nui.Bypass()
+		if !a.ModeUntil.IsZero() {
+			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
+			label += " · " + nui.T("{0} min left", min)
+		}
+		tip = nui.T("Everything goes ahead without asking, except dangerous operations.")
+	}
+	return icon, label, tip
+}
+
+// revokeMode ends a time-boxed mode (back to the mode before it), or a
+// bypass until revoked (back to ask).
+func revokeMode(p *nui.Page, id string) {
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		ap, ok := s.(client.Approver)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return ap.RevokeMode(ctx, id)
+	}, func() { p.App.Reload("session:" + id) })
+}
+
+func setMode(p *nui.Page, id, mode string, minutes int) {
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		ap, ok := s.(client.Approver)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return ap.SetMode(ctx, id, mode, minutes)
+	}, func() { p.App.Reload("session:" + id) })
+}
+
+// ── The model pill ──────────────────────────────────────────
+
+// modelPill is the agent and its model; it opens the models grouped by
+// vendor, with search, each vendor's quota left, and whether a model comes
+// from a subscription or a pool. Choosing one of the agent's own models
+// switches it in place; any other continues the conversation there (the
+// same agent with the full history, or another agent with a summary).
+func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	// The place's program and model, the control the Graph's panel and a
+	// workflow step share (nui.SeatPicker).
+	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillLevel >= 1, Bare: pillLevel >= 4,
+		Disabled: !nui.Can(w, "full") || handedOff(d), ModelOpen: &st.comp.modelOpen})
+	nui.ApplySeat(p.App, d.Agent.ID, ch)
+}
+
+// codexMayNotAsk: Codex through its ACP adapter, whose ask-first mode is
+// its read-only preset. There a model may run a write in the sandbox and
+// say it was denied rather than ask (seen with small models); the
+// adapter takes no setting that asks before every command. Paddock's own
+// driver asks first (internal/native/codex).
+func codexMayNotAsk(a client.Agent) bool { return a.Program == "codex" && a.Driver != "native" }
