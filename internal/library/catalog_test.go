@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -351,6 +352,25 @@ func TestUntarLimits(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// on Windows, a name it cannot hold is refused (not written to a
+	// device, nor merged with another)
+	defer func(w bool) { windowsNames = w }(windowsNames)
+	windowsNames = true
+	for _, n := range []string{"a/NUL", "a/con.txt", "a/Aux.md", "a/com1", "a/LPT9.log", "a/x./f", "a/y ", "a/q?.md", "a/b<c"} {
+		if _, err := untar(map[string]bool{"a": true}, tent{name: n, body: "x"}); code(err) != "unsafe" {
+			t.Errorf("%s on Windows: %v", n, err)
+		}
+	}
+	if _, err := untar(map[string]bool{"a": true}, tent{name: "a/console.md", body: "x"}, tent{name: "a/com10.md", body: "x"}, tent{name: "a/.nul", body: "x"}); err != nil {
+		t.Errorf("names Windows holds: %v", err)
+	}
+	windowsNames = false
+	if runtime.GOOS != "windows" {
+		if _, err := untar(map[string]bool{"a": true}, tent{name: "a/aux.md", body: "x"}); err != nil {
+			t.Errorf("aux.md elsewhere: %v", err)
+		}
+	}
+
 	defer func(f int64, n int, s int64) { maxFileBytes, maxSkillFiles, maxSkillBytes = f, n, s }(maxFileBytes, maxSkillFiles, maxSkillBytes)
 	maxFileBytes, maxSkillFiles, maxSkillBytes = 10, 3, 15
 	if _, err := untar(map[string]bool{"": true}, tent{name: "big", body: strings.Repeat("x", 11)}); code(err) != "too-large" {

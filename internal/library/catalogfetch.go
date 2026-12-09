@@ -22,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -239,6 +240,9 @@ func untarWanted(r io.Reader, dst string, want map[string]bool) error {
 		if !inWanted(rel) {
 			continue
 		}
+		if windowsNames && !windowsName(rel) {
+			return catErr("unsafe", "the skill has a file whose name Windows cannot hold (%s): refused", rel)
+		}
 		target := filepath.Join(dst, filepath.FromSlash(rel))
 		switch h.Typeflag {
 		case tar.TypeDir:
@@ -280,6 +284,39 @@ func untarWanted(r io.Reader, dst string, want map[string]bool) error {
 			return catErr("too-large", "the skill is larger than %d MiB", maxSkillBytes>>20)
 		}
 	}
+}
+
+// windowsNames: entries are held to the names Windows can hold (on
+// Windows; a var for tests). Elsewhere a name such as aux.md is a file
+// like any other.
+var windowsNames = runtime.GOOS == "windows"
+
+// windowsName reports whether every part of rel (slashes) is a name
+// Windows keeps as it is: not a device (CON, NUL, COM1, LPT1… with any
+// extension, which open the device instead), no <>:"|?* or control
+// characters, no trailing dot or space (dropped, so two names become
+// one).
+func windowsName(rel string) bool {
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") ||
+			strings.ContainsAny(part, `<>:"|?*\`) {
+			return false
+		}
+		for _, r := range part {
+			if r < 0x20 {
+				return false
+			}
+		}
+		base, _, _ := strings.Cut(part, ".")
+		switch b := strings.ToUpper(strings.TrimRight(base, " ")); {
+		case b == "CON" || b == "PRN" || b == "AUX" || b == "NUL" || b == "CONIN$" || b == "CONOUT$":
+			return false
+		case len(b) == 4 && (strings.HasPrefix(b, "COM") || strings.HasPrefix(b, "LPT")) &&
+			(b[3] >= '0' && b[3] <= '9'):
+			return false
+		}
+	}
+	return true
 }
 
 // ---- SKILL.md for the preview ----
