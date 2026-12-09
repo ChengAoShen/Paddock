@@ -52,12 +52,22 @@ func TestGraphLiveSample(t *testing.T) {
 	}
 }
 
-// Every tree opened (as a person may have): every card still shows at fit.
+// Every tree opened (as a person may have): every card still shows after
+// "Fit" (the page's own fit stops at a floor, and may leave some a pan away).
 func TestGraphOpenTreesAtFit(t *testing.T) {
 	graph.QuickFold("open")
 	defer graph.QuickFold("auto")
+	fit := func(tt *ui.Tester) {
+		if err := tt.Click("Fit"); err != nil {
+			t.Fatal(err)
+		}
+		for range 12 {
+			tt.Advance(50 * time.Millisecond)
+			tt.Frame()
+		}
+	}
 	for _, sz := range [][2]int{{1440, 900}, {1180, 800}} {
-		_, d := run(t, sz[0], sz[1], "en", true, false, nil)
+		_, d := run(t, sz[0], sz[1], "en", true, false, fit)
 		for _, n := range d.Nodes {
 			if !d.Built[n.ID] {
 				t.Errorf("%v: %s (%s) not built at fit", sz, n.ID, n.Kind)

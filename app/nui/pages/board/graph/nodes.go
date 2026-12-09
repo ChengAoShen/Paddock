@@ -135,20 +135,39 @@ func pill(c *ui.Context, text string, tone nui.Tone, fs float32) ui.Element {
 	})
 }
 
+// pillH is the height of a card's pill: 1.8em, down to 1.45em while the
+// cards are tight (zoomed out towards the smallest size that shows their
+// three lines: layer), so that the lines still fit the card.
+func (g *gview) pillH(fs float32) float32 {
+	if g.tight {
+		return fs * (1.45 + .35*g.tightOf())
+	}
+	return fs * 1.8
+}
+
+// tightOf is how far the zoom is from midBelow (0) to tightBelow (1).
+func (g *gview) tightOf() float32 {
+	return min(1, max(0, (g.kq-midBelow)/(tightBelow-midBelow)))
+}
+
+// pill is a card's pill at the card's pill height.
+func (g *gview) pill(text string, tone nui.Tone, fs float32) ui.Element {
+	return pill(g.c, text, tone, fs).Height(g.pillH(fs))
+}
+
 // statePill is an agent's state (board.tsx StatePill).
 func (g *gview) statePill(a *client.Agent, fs float32) {
-	c := g.c
 	switch {
 	case a.Offline:
-		pill(c, nui.T("Offline"), nui.ToneWarn, fs)
+		g.pill(nui.T("Offline"), nui.ToneWarn, fs)
 		return
 	case g.approvals[a.ID] > 0 || a.Status == client.StatusWaiting:
-		pill(c, nui.T("Waiting for approval"), nui.ToneWarn, fs)
+		g.pill(nui.T("Waiting for approval"), nui.ToneWarn, fs)
 		return
 	case a.Role == client.RoleLead && a.Status == client.StatusRunning:
 		for _, x := range g.w.Agents {
 			if x.TaskID == a.TaskID && x.Role != client.RoleLead && x.Role != client.RoleSubagent && x.Status == client.StatusRunning {
-				pill(c, nui.T("Coordinating"), nui.ToneAccent, fs)
+				g.pill(nui.T("Coordinating"), nui.ToneAccent, fs)
 				return
 			}
 		}
@@ -160,20 +179,27 @@ func (g *gview) statePill(a *client.Agent, fs float32) {
 	case client.StatusError:
 		tone = nui.ToneError
 	}
-	pill(c, stateWord(string(a.Status)), tone, fs)
+	g.pill(stateWord(string(a.Status)), tone, fs)
 }
 
 func (g *gview) statusTag(a *client.Agent, fs float32) {
 	if a.Planned {
-		pill(g.c, nui.T("Planned"), nui.ToneGray, fs)
+		g.pill(nui.T("Planned"), nui.ToneGray, fs)
 		return
 	}
 	if !g.machines.of(a).online {
-		pill(g.c, nui.T("Offline"), nui.ToneGray, fs)
+		g.pill(nui.T("Offline"), nui.ToneGray, fs)
 		return
 	}
 	if n := g.approvals[a.ID]; n > 0 {
-		pill(g.c, nui.T("Awaiting approval · {0}", n), nui.ToneWarn, fs)
+		words := nui.T("Awaiting approval · {0}", n)
+		if g.tight {
+			// The count alone (the card's orange ring says what it
+			// counts): the name keeps its room on a small card.
+			g.pill(itoa(n), nui.ToneWarn, fs).Tooltip(words).Label(words)
+			return
+		}
+		g.pill(words, nui.ToneWarn, fs)
 		return
 	}
 	g.statePill(a, fs)
@@ -188,7 +214,7 @@ func (g *gview) bypass(a *client.Agent, fs float32) {
 			tip = nui.T("Bypass for {0} more min: all allowed except dangerous operations", left)
 		}
 	}
-	ui.Row(c).Height(fs*1.8).Padding(0, fs*.65).Gap(3).Radius(999).Background(k.Gold.Alpha(.2)).
+	ui.Row(c).Height(g.pillH(fs)).Padding(0, fs*.65).Gap(3).Radius(999).Background(k.Gold.Alpha(.2)).
 		InsetShadow(0, 0, 0, 1, k.Gold.Alpha(.45)).Shrink(0).AlignItems(ui.Center).Tooltip(tip).Children(func() {
 		ui.Text(c, nui.Bypass()).FontSize(fs).FontWeight(600).TextColor(k.GoldFG).SingleLine()
 		if g.canFull {
@@ -400,8 +426,12 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 
 	card.Children(func() {
 		layer := ui.Column(c).Fill().Clip().Radius(radius)
+		op := g.lodIn
 		if off || plan {
-			layer.Opacity(.55)
+			op *= .55
+		}
+		if op < 1 {
+			layer.Opacity(op)
 		}
 		layer.Children(func() { g.layer(n, a, pend, off) })
 		showActs := !plan && (hovered || s.menuOpen == a.ID) && g.lod != LodFar && !(s.drag.moved) && !(g.lod == LodMid && sub) && !g.p.Phone
@@ -636,6 +666,19 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	px, py, gap := min(14, 14/g.kq), min(12, 12/g.kq), min(6, 6/g.kq)
 	if sub {
 		px, py, gap = min(10, 10/g.kq), min(8, 8/g.kq), min(2, 2/g.kq)
+	}
+	// Zoomed out near the mid level, the text holds its smallest readable
+	// size and so takes more of the card: closer lines and slimmer pills
+	// keep the three lines inside the same box. They close in step with
+	// the zoom (tightOf), so nothing jumps at tightBelow.
+	g.tight = g.lod == LodNormal && g.kq < tightBelow
+	defer func() { g.tight = false }()
+	if g.tight {
+		t := g.tightOf()
+		py, gap = 7+5*t, 2+4*t
+		if sub {
+			py, gap = 3+5*t, 2*t
+		}
 	}
 	switch g.lod {
 	case LodFar:
@@ -885,13 +928,20 @@ func (g *gview) summary(n *Node, isHit bool) {
 	}
 	tName, tSm, tXs := g.fz(11, 14, 17), g.fz(11, 12, 14), g.fz(11, 11, 13)
 	px, py := min(14, 14/g.kq), min(12, 12/g.kq)
+	gap := float32(6)
 	b.Children(func() {
+		g.tight = g.lod == LodNormal && g.kq < tightBelow // as a card's (layer)
+		defer func() { g.tight = false }()
+		if g.tight {
+			t := g.tightOf()
+			py, gap = 7+5*t, 2+4*t
+		}
 		if g.lod <= LodMid {
 			pad := float32(6)
 			if g.lod == LodMid {
 				pad = px
 			}
-			ui.Row(c).Fill().Padding(py, pad).Gap(tName * .55).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Fill().Padding(py, pad).Gap(tName * .55).AlignItems(ui.Center).Opacity(g.lodIn).Children(func() {
 				dot(c, statusColor(k, gr.Status), tName*.55)
 				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1).Grow(1)
 				if g.lod == LodMid {
@@ -900,7 +950,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 			})
 			return
 		}
-		ui.Column(c).Fill().Padding(py, px).Gap(6).Children(func() {
+		ui.Column(c).Fill().Padding(py, px).Gap(gap).Opacity(g.lodIn).Children(func() {
 			ui.Row(c).Gap(tName * .55).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				dot(c, statusColor(k, gr.Status), tName*.55)
 				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Grow(1).Shrink(1)
@@ -908,7 +958,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 			})
 			ui.Row(c).Children(func() {
 				if gr.Approvals > 0 {
-					pill(c, nui.T("Awaiting approval · {0}", gr.Approvals), nui.ToneWarn, tSm)
+					g.pill(nui.T("Awaiting approval · {0}", gr.Approvals), nui.ToneWarn, tSm)
 				} else {
 					tone := nui.ToneGray
 					switch gr.Status {
@@ -919,7 +969,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 					case "error":
 						tone = nui.ToneError
 					}
-					pill(c, stateWord(gr.Status), tone, tSm)
+					g.pill(stateWord(gr.Status), tone, tSm)
 				}
 			})
 			parts := []string{nui.AgentsText(started(gr.Agents)), money(gr.Cost)}
@@ -942,7 +992,7 @@ func (g *gview) wfBadge(taskID string, fs float32) {
 	for _, t := range g.w.Tasks {
 		if t.ID == taskID && len(t.Badges) > 0 {
 			k := g.k
-			ui.Row(g.c).Gap(3).Height(fs*1.8).Padding(0, fs*.5).Radius(999).Background(k.Well).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Row(g.c).Gap(3).Height(g.pillH(fs)).Padding(0, fs*.5).Radius(999).Background(k.Well).AlignItems(ui.Center).Shrink(0).Children(func() {
 				for _, b := range t.Badges {
 					nui.Icon(g.c, badgeIcon(b), fs).TextColor(k.Text2)
 				}
