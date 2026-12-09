@@ -71,6 +71,7 @@ func setAppMenu(d *desktopShell) {
 		nav(tr("Agent Programs", "Agent 程序"), 6, ui.Key6, "/agents"),
 		nav(tr("Devices", "设备"), 7, ui.Key7, "/devices"),
 		nav(tr("Library", "资料库"), 8, ui.Key8, "/library"),
+		nav(tr("Rules", "规则"), 9, ui.Key9, "/rules"),
 		mygo.Separator(),
 		{Label: "Save Window Image", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.saveShot(os.Getenv("PADDOCK_SHOT")) }},
 		{Label: "Run Debug Script", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.runDebugScript(os.Getenv("PADDOCK_SHOT")) }},

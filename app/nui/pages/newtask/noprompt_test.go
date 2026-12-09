@@ -34,7 +34,7 @@ func TestPromptOptionalForSingleAgent(t *testing.T) {
 	if m := f.missing(w); m == "" {
 		t.Fatal("lead + workers with only a title")
 	}
-	for _, id := range []string{kVariants, kReview, kGoal, kPipeline, kWatch} {
+	for _, id := range []string{kVariants, kReview, kGoal, kPipeline} {
 		g := newForm()
 		g.project, g.wfID = f.project, id
 		g.members = membersFor(w, g.workflow(), g.starts)

@@ -10,26 +10,31 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-func TestScheduleTimerAndNextRun(t *testing.T) {
+// schedRule is a schedule rule that starts a single agent in dir.
+func schedRule(cron, tz, dir, text string) Rule {
+	return Rule{When: When{Kind: WhenSchedule, Cron: cron, TZ: tz}, Where: Where{Workflow: KindSingle, Dir: dir}, What: What{Do: DoTask, Text: text}}
+}
+
+func TestScheduleRuleTimerAndNextRun(t *testing.T) {
 	check := goroutineBaseline(t)
 	defer check()
 	clk := newFakeClock(at(t, "America/New_York", "2026-12-07 08:58"))
 	rt := newFakeRT()
 	e := openTest(t, rt, clk)
 	defer e.Close()
-	dir := t.TempDir()
-	s, err := e.SaveSchedule(Schedule{Name: "morning", Cron: "0 9 * * *", TZ: "America/New_York", Workflow: KindSingle, Dir: dir, Goal: "update deps"})
+	r := schedRule("0 9 * * *", "America/New_York", t.TempDir(), "update deps")
+	r.Name = "morning"
+	r, err := e.SaveRule(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.NextRun.UTC().Format(time.RFC3339); got != "2026-12-07T14:00:00Z" {
+	if got := r.NextRun.UTC().Format(time.RFC3339); got != "2026-12-07T14:00:00Z" {
 		t.Fatalf("next run %s", got)
 	}
 	// One timer, for the next due run.
@@ -42,38 +47,45 @@ func TestScheduleTimerAndNextRun(t *testing.T) {
 	}
 	clk.Advance(2 * time.Minute)
 	waitUntil(t, "scheduled run", 2*time.Second, func() bool {
-		runs, _ := e.Runs(RunFilter{Schedule: s.ID})
+		runs, _ := e.RuleRuns(r.ID, 0)
 		return len(runs) == 1 && runs[0].Status == RunDone
 	})
-	runs, _ := e.Runs(RunFilter{Schedule: s.ID})
-	if !runs[0].Badges.Has(BadgeSchedule) || runs[0].Team == "" {
+	runs, _ := e.RuleRuns(r.ID, 0)
+	if !runs[0].Badges.Has(BadgeSchedule) || runs[0].Team == "" || runs[0].Rule != r.ID {
 		t.Fatalf("run %+v", runs[0])
 	}
-	if tag := rt.tagOf(runs[0].Team); tag.Schedule != s.ID {
+	if tag := rt.tagOf(runs[0].Team); tag.Rule != r.ID {
 		t.Fatalf("team tag %+v", tag)
 	}
+	if !rt.isStopped(runs[0].Steps[0].Session) {
+		t.Fatal("a rule's run left its agent running")
+	}
 	waitUntil(t, "next run moved", time.Second, func() bool {
-		s, _ = e.ScheduleByID(s.ID)
-		return s.NextRun.UTC().Format(time.RFC3339) == "2026-12-08T14:00:00Z" && s.Runs == 1
+		r, _ = e.RuleByID(r.ID)
+		return r.NextRun.UTC().Format(time.RFC3339) == "2026-12-08T14:00:00Z" && r.Runs == 1
 	})
-	// Run now keeps the timetable; pausing disarms the timer.
-	if _, err := e.RunSchedule(s.ID); err != nil {
+	// Run now keeps the timetable; turning it off disarms the timer.
+	if _, err := e.RunRule(r.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if s, _ = e.SetSchedulePaused(s.ID, true); !s.Paused {
-		t.Fatal("not paused")
+	if r, _ = e.SetRuleEnabled(r.ID, false); !r.Disabled {
+		t.Fatal("not off")
 	}
 	waitUntil(t, "timer disarmed", time.Second, func() bool { return e.Armed().IsZero() })
-	if err := e.DeleteSchedule(s.ID); err != nil {
+	// Run now works on a rule that is off.
+	if _, err := e.RunRule(r.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	runs, _ = e.Runs(RunFilter{Schedule: s.ID})
-	if len(runs) != 2 {
+	if err := e.DeleteRule(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ = e.RuleRuns(r.ID, 0)
+	if len(runs) != 3 {
 		t.Fatalf("%d runs in the history", len(runs))
 	}
 }
 
-func TestScheduleMissedRuns(t *testing.T) {
+func TestScheduleRuleMissedRuns(t *testing.T) {
 	for _, tc := range []struct {
 		missed string
 		runs   int
@@ -83,7 +95,9 @@ func TestScheduleMissedRuns(t *testing.T) {
 			rt := newFakeRT()
 			e := openTest(t, rt, clk)
 			defer e.Close()
-			s, err := e.SaveSchedule(Schedule{Cron: "0 9 * * *", TZ: "UTC", Dir: t.TempDir(), Goal: "nightly", Missed: tc.missed, Overlap: "allow"})
+			r := schedRule("0 9 * * *", "UTC", t.TempDir(), "nightly")
+			r.When.Missed, r.When.Overlap = tc.missed, "allow"
+			r, err := e.SaveRule(r)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,23 +106,23 @@ func TestScheduleMissedRuns(t *testing.T) {
 			// late, after 9:00 passed four times (7th to 10th).
 			clk.Advance(3*24*time.Hour + 2*time.Hour)
 			waitUntil(t, "tick", 2*time.Second, func() bool {
-				s, _ = e.ScheduleByID(s.ID)
-				return s.NextRun.Format("2006-01-02 15:04") == "2026-12-11 09:00"
+				r, _ = e.RuleByID(r.ID)
+				return r.NextRun.Format("2006-01-02 15:04") == "2026-12-11 09:00"
 			})
 			waitUntil(t, "runs", 2*time.Second, func() bool {
-				runs, _ := e.Runs(RunFilter{Schedule: s.ID})
+				runs, _ := e.RuleRuns(r.ID, 0)
 				return len(runs) == tc.runs
 			})
 			time.Sleep(50 * time.Millisecond)
-			runs, _ := e.Runs(RunFilter{Schedule: s.ID})
-			if len(runs) != tc.runs || s.Skipped != 4-tc.runs {
-				t.Fatalf("%s: %d runs, %d skipped", tc.missed, len(runs), s.Skipped)
+			runs, _ := e.RuleRuns(r.ID, 0)
+			if len(runs) != tc.runs || r.Skipped != 4-tc.runs {
+				t.Fatalf("%s: %d runs, %d skipped", tc.missed, len(runs), r.Skipped)
 			}
 		})
 	}
 }
 
-func TestScheduleSurvivesRestart(t *testing.T) {
+func TestScheduleRuleSurvivesRestart(t *testing.T) {
 	home := t.TempDir()
 	clk := newFakeClock(at(t, "UTC", "2026-12-07 08:00"))
 	rt := newFakeRT()
@@ -116,7 +130,9 @@ func TestScheduleSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, _ := e.SaveSchedule(Schedule{Cron: "0 9 * * *", TZ: "UTC", Dir: t.TempDir(), Goal: "x", Missed: MissedOnce})
+	r := schedRule("0 9 * * *", "UTC", t.TempDir(), "x")
+	r.When.Missed = MissedOnce
+	r, _ = e.SaveRule(r)
 	e.Close()
 	// agentd was down over 9:00; at the next start the catch-up run goes.
 	clk.Advance(5 * time.Hour)
@@ -126,40 +142,38 @@ func TestScheduleSurvivesRestart(t *testing.T) {
 	}
 	defer e.Close()
 	waitUntil(t, "catch-up run", 2*time.Second, func() bool {
-		runs, _ := e.Runs(RunFilter{Schedule: s.ID})
+		runs, _ := e.RuleRuns(r.ID, 0)
 		return len(runs) == 1
 	})
 }
 
-// A loop whose condition never holds hits max iterations, pauses with an
-// approval item; continue raises the limit; stop ends it.
+// changesForever is a reviewer that never approves.
+func changesForever(s, prompt string) string {
+	if strings.Contains(prompt, "· review ") {
+		return "Not yet.\nVERDICT: CHANGES"
+	}
+	return "implemented"
+}
+
+// A review loop whose reviewer never approves hits its rounds, pauses
+// with an approval item; continue raises the limit; stop ends it.
 func TestLimitApprovalContinue(t *testing.T) {
 	check := goroutineBaseline(t)
 	defer check()
 	rt := newFakeRT()
+	rt.behave = changesForever
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	dir := t.TempDir()
-	r, err := e.Start(StartRequest{Workflow: KindLoop, Dir: dir, Goal: "never done",
-		Definition: &Definition{Loop: &Loop{Stop: StopCondition{Kind: StopCommand, Command: "exit 1"}}, Limits: Limits{MaxIterations: 2}}})
+	r, err := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "never done", Definition: &Definition{Limits: Limits{MaxIterations: 2}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r = waitStatus(t, e, r.ID, RunWaiting, 5*time.Second)
-	if r.Iteration != 2 || len(r.Steps) != 2 || r.Approval == "" {
+	if r.Iteration != 2 || len(r.Steps) != 4 || r.Approval == "" {
 		t.Fatalf("run %+v", r)
 	}
-	for _, s := range r.Steps {
-		if s.Verdict != "not_met" || !strings.Contains(s.Summary, "exited 1") {
-			t.Fatalf("step %+v", s)
-		}
-	}
-	// Iteration 2 continued from iteration 1 (a child node).
-	if rt.parentOf(r.Steps[1].Session) != r.Steps[0].Session {
-		t.Fatalf("iteration 2 is not a child of iteration 1")
-	}
 	ap := e.Approvals()
-	if len(ap) != 1 || ap[0].Limit != "iterations" || ap[0].Run != r.ID {
+	if len(ap) != 1 || ap[0].Limit != "iterations" || ap[0].Run != r.ID || !strings.Contains(ap[0].Message, "review rounds") {
 		t.Fatalf("approvals %+v", ap)
 	}
 	r, err = e.Answer(ap[0].ID, AnswerRequest{Decision: "continue", AddIterations: 1})
@@ -181,30 +195,31 @@ func TestLimitApprovalContinue(t *testing.T) {
 	if r.Status != RunStopped || len(e.Approvals()) != 0 {
 		t.Fatalf("after stop: %s, %d approvals", r.Status, len(e.Approvals()))
 	}
-	if !rt.isStopped(r.Steps[2].Session) {
-		t.Fatal("the last iteration's session was not stopped")
+	if !rt.isStopped(r.Steps[0].Session) {
+		t.Fatal("the author's session was not stopped")
 	}
 }
 
 func TestCostAndDurationLimits(t *testing.T) {
 	rt := newFakeRT()
 	rt.turnCost = 0.4
+	rt.behave = changesForever
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	r, err := e.Start(StartRequest{Workflow: KindLoop, Dir: t.TempDir(), Goal: "g",
-		Definition: &Definition{Loop: &Loop{Stop: StopCondition{Kind: StopCommand, Command: "false"}}, Limits: Limits{MaxIterations: 50, MaxCost: 1}}})
+	r, err := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Limits: Limits{MaxIterations: 50, MaxCost: 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each round costs 0.8 (the author's turn and the reviewer's).
 	r = waitStatus(t, e, r.ID, RunWaiting, 5*time.Second)
-	if r.Iteration != 3 || !strings.Contains(r.Reason, "cost") {
+	if r.Iteration != 2 || !strings.Contains(r.Reason, "cost") {
 		t.Fatalf("cost limit: iteration %d, reason %q", r.Iteration, r.Reason)
 	}
 	ap := e.Approvals()[0]
 	r, _ = e.Answer(ap.ID, AnswerRequest{Decision: "continue", AddCost: 0.5})
 	r = waitStatus(t, e, r.ID, RunWaiting, 5*time.Second)
-	// 1.2 spent + 0.5 more: iterations 4 and 5 (2.0 ≥ 1.7).
-	if r.Iteration != 5 || r.Limits.MaxCost < 1.69 || r.Limits.MaxCost > 1.71 {
+	// 1.6 spent + 0.5 more: round 3 (2.4 ≥ 2.1).
+	if r.Iteration != 3 || r.Limits.MaxCost < 2.09 || r.Limits.MaxCost > 2.11 {
 		t.Fatalf("after raising the budget: iteration %d, max %.2f", r.Iteration, r.Limits.MaxCost)
 	}
 	e.Stop(r.ID)
@@ -215,12 +230,11 @@ func TestCostAndDurationLimits(t *testing.T) {
 	rt2.hold = make(chan struct{})
 	e2 := openTest(t, rt2, clk)
 	defer e2.Close()
-	r, err = e2.Start(StartRequest{Workflow: KindLoop, Dir: t.TempDir(), Goal: "g",
-		Definition: &Definition{Loop: &Loop{Stop: StopCondition{Kind: StopCommand, Command: "false"}}, Limits: Limits{MaxDuration: Duration(time.Hour)}}})
+	r, err = e2.Start(StartRequest{Workflow: KindSingle, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Limits: Limits{MaxDuration: Duration(time.Hour)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "first iteration", time.Second, func() bool { return len(runStatus(t, e2, r.ID).Steps) == 1 })
+	waitUntil(t, "first step", time.Second, func() bool { return len(runStatus(t, e2, r.ID).Steps) == 1 })
 	clk.Advance(time.Hour)
 	r = waitStatus(t, e2, r.ID, RunWaiting, 5*time.Second)
 	// Used and Max are seconds (what the app's limit card reads).
@@ -322,14 +336,25 @@ func TestPauseResumeAndRestart(t *testing.T) {
 	home := t.TempDir()
 	rt := newFakeRT()
 	rt.hold = make(chan struct{})
+	var approve sync.Mutex
+	ok := false
+	rt.behave = func(s, prompt string) string {
+		approve.Lock()
+		defer approve.Unlock()
+		if strings.Contains(prompt, "· review ") {
+			if ok {
+				return "VERDICT: APPROVE"
+			}
+			return "VERDICT: CHANGES"
+		}
+		return "implemented"
+	}
 	e, err := Open(Options{Home: home, Runtime: rt, GitHub: noGitHub{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	work := t.TempDir()
-	r, _ := e.Start(StartRequest{Workflow: KindLoop, Dir: work, Goal: "g",
-		Definition: &Definition{Loop: &Loop{Stop: StopCondition{Kind: StopCommand, Command: "test -f " + filepath.Join(work, "done")}}, Limits: Limits{MaxIterations: 3}}})
-	waitUntil(t, "iteration 1", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
+	r, _ := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Limits: Limits{MaxIterations: 3}}})
+	waitUntil(t, "round 1", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
 	// agentd stops mid-turn: the run comes back paused and resumes.
 	e.Close()
 	r2, _ := func() (*Run, error) {
@@ -356,19 +381,18 @@ func TestPauseResumeAndRestart(t *testing.T) {
 	rt.hold = make(chan struct{})
 	rt.mu.Unlock()
 	r, _ = e.Answer(e.Approvals()[0].ID, AnswerRequest{Decision: "continue", AddIterations: 5})
-	waitUntil(t, "iteration 4", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 4 })
+	waitUntil(t, "round 4", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 7 })
 	if _, err := e.Pause(r.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	close(rt.hold)
 	r = waitStatus(t, e, r.ID, RunPaused, 5*time.Second)
-	if len(r.Steps) != 4 {
-		t.Fatalf("paused after %d steps", len(r.Steps))
-	}
-	os.WriteFile(filepath.Join(r.Dir, "done"), nil, 0o644)
+	approve.Lock()
+	ok = true
+	approve.Unlock()
 	r, _ = e.Resume(r.ID)
 	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
-	if r.Reason != "stop condition met" {
+	if r.Reason != "approved" {
 		t.Fatalf("reason %q", r.Reason)
 	}
 }
@@ -391,7 +415,7 @@ func gitT(t *testing.T, dir string, args ...string) {
 	}
 }
 
-func TestFilesTriggerDebounce(t *testing.T) {
+func TestFilesRuleDebounce(t *testing.T) {
 	check := goroutineBaseline(t)
 	defer check()
 	rt := newFakeRT()
@@ -399,8 +423,8 @@ func TestFilesTriggerDebounce(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "src"), 0o755)
 	os.MkdirAll(filepath.Join(dir, "node_modules"), 0o755)
-	tr, err := e.SaveTrigger(Trigger{Kind: TriggerFiles, Dir: dir, Patterns: []string{"src/**/*.go"}, Debounce: Duration(300 * time.Millisecond),
-		Goal: "files changed: {{event.summary}}", Overlap: "allow"})
+	r, err := e.SaveRule(Rule{When: When{Kind: WhenFiles, Patterns: []string{"src/**/*.go"}, Debounce: Duration(300 * time.Millisecond), Overlap: "allow"},
+		Where: Where{Dir: dir}, What: What{Text: "files changed: {{event.summary}}"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,11 +437,11 @@ func TestFilesTriggerDebounce(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 	}
 	waitUntil(t, "files run", 3*time.Second, func() bool {
-		runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+		runs, _ := e.RuleRuns(r.ID, 0)
 		return len(runs) == 1
 	})
 	time.Sleep(500 * time.Millisecond)
-	runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+	runs, _ := e.RuleRuns(r.ID, 0)
 	if len(runs) != 1 {
 		t.Fatalf("%d runs for one burst", len(runs))
 	}
@@ -428,69 +452,78 @@ func TestFilesTriggerDebounce(t *testing.T) {
 	if len(ev.Files) != 5 || !strings.HasPrefix(ev.Files[0], "src/f") {
 		t.Fatalf("event files %v", ev.Files)
 	}
-	if !runs[0].Badges.Has(BadgeTrigger) {
-		t.Fatalf("badges %q", runs[0].Badges)
+	if !runs[0].Badges.Has(BadgeTrigger) || !strings.HasPrefix(runs[0].Steps[0].Prompt, "files changed: src/f0.go") {
+		t.Fatalf("badges %q, goal %q", runs[0].Badges, runs[0].Goal)
 	}
 	// A new directory is watched too.
 	os.MkdirAll(filepath.Join(dir, "src", "deep"), 0o755)
 	time.Sleep(100 * time.Millisecond)
 	os.WriteFile(filepath.Join(dir, "src", "deep", "g.go"), []byte("package y"), 0o644)
 	waitUntil(t, "second run", 3*time.Second, func() bool {
-		runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+		runs, _ := e.RuleRuns(r.ID, 0)
 		return len(runs) == 2
 	})
 	e.Close()
 }
 
-func TestGitTriggerAndWebhook(t *testing.T) {
+func TestGitRuleAndWebhook(t *testing.T) {
 	check := goroutineBaseline(t)
 	defer check()
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	repo := initRepo(t)
-	tr, err := e.SaveTrigger(Trigger{Kind: TriggerGit, Dir: repo, Branch: "main", Goal: "review new commits:\n{{event.commits}}"})
+	r, err := e.SaveRule(Rule{When: When{Kind: WhenGit, Branch: "main"}, Where: Where{Dir: repo}, What: What{Text: "review new commits:\n{{event.commits}}"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "baseline", 2*time.Second, func() bool {
-		x, _ := e.TriggerByID(tr.ID)
+		x, _ := e.RuleByID(r.ID)
 		return len(x.State) > 0
 	})
 	gitT(t, repo, "commit", "-q", "--allow-empty", "-m", "second commit")
 	waitUntil(t, "git run", 3*time.Second, func() bool {
-		runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+		runs, _ := e.RuleRuns(r.ID, 0)
 		return len(runs) == 1
 	})
-	runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+	runs, _ := e.RuleRuns(r.ID, 0)
 	if !strings.Contains(runs[0].Vars["event.commits"], "second commit") {
 		t.Fatalf("vars %v", runs[0].Vars)
 	}
 	// Commits made in another worktree of the repository count too.
+	waitStatus(t, e, runs[0].ID, RunDone, 2*time.Second)
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitT(t, repo, "worktree", "add", "-q", "-b", "side", wt)
 	gitT(t, wt, "commit", "-q", "--allow-empty", "-m", "on side")
 	gitT(t, repo, "merge", "-q", "--ff-only", "side")
 	waitUntil(t, "second git run", 3*time.Second, func() bool {
-		runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+		runs, _ := e.RuleRuns(r.ID, 0)
 		return len(runs) == 2
 	})
 
 	// Webhook.
-	wh, err := e.SaveTrigger(Trigger{Kind: TriggerWebhook, Dir: repo, Goal: "deploy hook: {{event}}", Overlap: "allow"})
+	wh, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook, Overlap: "allow"}, Where: Where{Dir: repo}, What: What{Text: "deploy hook: {{event}}"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux := http.NewServeMux()
-	e.Routes(mux)
-	srv := httptest.NewServer(mux)
+	if wh.When.Token == "" {
+		t.Fatal("a webhook rule has no token")
+	}
+	srv := httptest.NewServer(routes(e))
 	defer srv.Close()
 	res, _ := http.Post(srv.URL+"/v1/hooks/"+wh.ID, "application/json", strings.NewReader(`{"x":1}`))
 	res.Body.Close()
 	if res.StatusCode != 401 {
 		t.Fatalf("no token: %d", res.StatusCode)
 	}
-	req, _ := http.NewRequest("POST", srv.URL+"/v1/hooks/"+wh.ID, bytes.NewReader([]byte(`{"ref":"refs/heads/main"}`)))
-	req.Header.Set("Authorization", "Bearer "+wh.Token)
+	// Another rule's id with its own token is not a webhook.
+	req, _ := http.NewRequest("POST", srv.URL+"/v1/hooks/"+r.ID, bytes.NewReader([]byte(`{}`)))
+	req.Header.Set("Authorization", "Bearer "+wh.When.Token)
+	if res, _ = http.DefaultClient.Do(req); res.StatusCode != 401 {
+		t.Fatalf("git rule as webhook: %d", res.StatusCode)
+	}
+	res.Body.Close()
+	req, _ = http.NewRequest("POST", srv.URL+"/v1/hooks/"+wh.ID, bytes.NewReader([]byte(`{"ref":"refs/heads/main"}`)))
+	req.Header.Set("Authorization", "Bearer "+wh.When.Token)
 	req.Header.Set("X-GitHub-Event", "push")
 	res, err = http.DefaultClient.Do(req)
 	if err != nil || res.StatusCode != 200 {
@@ -499,7 +532,7 @@ func TestGitTriggerAndWebhook(t *testing.T) {
 	var run Run
 	json.NewDecoder(res.Body).Decode(&run)
 	res.Body.Close()
-	if !strings.Contains(string(run.Event), `"x-github-event":"push"`) || run.Trigger != wh.ID {
+	if !strings.Contains(string(run.Event), `"x-github-event":"push"`) || run.Rule != wh.ID {
 		t.Fatalf("webhook run %+v", run)
 	}
 	http.DefaultClient.CloseIdleConnections()
@@ -524,20 +557,25 @@ func (g *fakeGH) Get(ctx context.Context, path, etag string) (GHResponse, error)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.gets[path]++
-	for p, body := range g.data {
-		if strings.HasPrefix(path, p) {
-			tag := fmt.Sprintf(`"%x"`, len(body)*31+int(body[len(body)/2]))
-			if etag == tag {
-				g.n304++
-				return GHResponse{Status: 304, ETag: tag}, nil
-			}
-			return GHResponse{Status: 200, Body: []byte(body), ETag: tag}, nil
+	best := ""
+	for p := range g.data {
+		if strings.HasPrefix(path, p) && len(p) > len(best) {
+			best = p
 		}
 	}
-	return GHResponse{}, fmt.Errorf("404 %s", path)
+	if best == "" {
+		return GHResponse{}, fmt.Errorf("404 %s", path)
+	}
+	body := g.data[best]
+	tag := fmt.Sprintf(`"%x"`, len(body)*31+int(body[len(body)/2]))
+	if etag == tag {
+		g.n304++
+		return GHResponse{Status: 304, ETag: tag}, nil
+	}
+	return GHResponse{Status: 200, Body: []byte(body), ETag: tag}, nil
 }
 
-func TestGitHubTrigger(t *testing.T) {
+func TestGitHubRule(t *testing.T) {
 	check := goroutineBaseline(t)
 	defer check()
 	clk := newFakeClock(time.Now())
@@ -549,12 +587,12 @@ func TestGitHubTrigger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := e.SaveTrigger(Trigger{Kind: TriggerGitHub, Repo: "o/r", Dir: t.TempDir(), Goal: "review {{event.url}}", Overlap: "allow"})
+	r, err := e.SaveRule(Rule{When: When{Kind: WhenGitHub, Repo: "o/r", Overlap: "allow"}, Where: Where{Dir: t.TempDir()}, What: What{Text: "review {{event.url}}"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tr.Interval.D() != 5*time.Minute {
-		t.Fatalf("interval %s", tr.Interval.D())
+	if r.When.Interval.D() != 5*time.Minute || len(r.When.Events) != 2 {
+		t.Fatalf("defaults %+v", r.When)
 	}
 	waitUntil(t, "first poll", 2*time.Second, func() bool { return clk.Armed() >= 1 })
 	clk.Advance(5 * time.Minute) // unchanged: conditional requests answer 304
@@ -564,10 +602,10 @@ func TestGitHubTrigger(t *testing.T) {
 	waitUntil(t, "armed again", 2*time.Second, func() bool { return clk.Armed() >= 1 })
 	clk.Advance(5 * time.Minute)
 	waitUntil(t, "two runs", 2*time.Second, func() bool {
-		runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+		runs, _ := e.RuleRuns(r.ID, 0)
 		return len(runs) == 2
 	})
-	runs, _ := e.Runs(RunFilter{Trigger: tr.ID})
+	runs, _ := e.RuleRuns(r.ID, 0)
 	kinds := runs[0].Vars["event.kind"] + "," + runs[1].Vars["event.kind"]
 	if !strings.Contains(kinds, GHPROpened) || !strings.Contains(kinds, GHCIFailed) {
 		t.Fatalf("events %s", kinds)
@@ -575,7 +613,9 @@ func TestGitHubTrigger(t *testing.T) {
 	e.Close()
 }
 
-func TestWatchPR(t *testing.T) {
+// A watch rule on a PR fires once per new event (a failed check), not
+// again for the same one, and turns itself off when the PR merges.
+func TestWatchRulePR(t *testing.T) {
 	check := goroutineBaseline(t)
 	defer check()
 	clk := newFakeClock(time.Now())
@@ -589,46 +629,43 @@ func TestWatchPR(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	r, err := e.Start(StartRequest{Workflow: KindWatch, Dir: t.TempDir(), Goal: "get PR 7 merged",
-		Definition: &Definition{Watch: &Watch{Source: WatchPR, Repo: "o/r", PR: 7, Helper: Member{Agent: "codex"}}}})
+	r, err := e.SaveRule(Rule{When: When{Kind: WhenWatch, Source: WatchPR, Repo: "o/r", PR: 7},
+		Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: Member{Agent: "codex"}}}, What: What{Text: "fix it"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "helper for the failed check", 2*time.Second, func() bool {
-		r = runStatus(t, e, r.ID)
-		return len(r.Steps) == 1 && r.Steps[0].Status == StepDone
+	waitUntil(t, "a run for the failed check", 2*time.Second, func() bool {
+		runs, _ := e.RuleRuns(r.ID, 0)
+		return len(runs) == 1 && runs[0].Status == RunDone
 	})
-	if rt.parentOf(r.Steps[0].Session) != r.Root || !strings.Contains(r.Steps[0].Name, `"test" failed`) {
-		t.Fatalf("helper step %+v (root %s)", r.Steps[0], r.Root)
+	runs, _ := e.RuleRuns(r.ID, 0)
+	if !strings.Contains(runs[0].Steps[0].Prompt, `"test" failed`) || !runs[0].Badges.Has(BadgeWatch) || runs[0].Def.Lead.Agent != "codex" {
+		t.Fatalf("run %+v", runs[0])
 	}
-	if !slices.Equal(r.Badges, Badges{BadgeWatch}) {
-		t.Fatalf("badges %q", r.Badges)
-	}
-	// Same failure again: no second helper. Then it merges.
+	// Same failure again: no second run. Then it merges.
 	waitUntil(t, "sleeping", 2*time.Second, func() bool { return clk.Armed() >= 1 })
 	clk.Advance(time.Minute)
-	waitUntil(t, "sleeping again", 2*time.Second, func() bool { return clk.Armed() >= 1 && len(runStatus(t, e, r.ID).Steps) == 1 })
+	waitUntil(t, "sleeping again", 2*time.Second, func() bool { return clk.Armed() >= 1 })
+	if runs, _ := e.RuleRuns(r.ID, 0); len(runs) != 1 {
+		t.Fatalf("%d runs for one failure", len(runs))
+	}
 	gh.set("repos/o/r/pulls/7", `{"state":"closed","merged":true,"html_url":"pr7","head":{"sha":"abc1234","ref":"feat"}}`)
 	clk.Advance(time.Minute)
-	r = waitStatus(t, e, r.ID, RunDone, 2*time.Second)
-	if r.Reason != "merged" || len(r.Steps) != 1 || !rt.isStopped(r.Root) {
-		t.Fatalf("run %+v", r)
-	}
+	waitUntil(t, "the rule ends", 2*time.Second, func() bool {
+		r, _ = e.RuleByID(r.ID)
+		return r.Disabled && r.Ended == "merged"
+	})
 }
 
 func TestSavedWorkflowsAndAPI(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	mux := http.NewServeMux()
-	e.Routes(mux)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(routes(e))
 	defer srv.Close()
 	call := func(method, path string, body any, out any) int {
-		var rd *bytes.Reader
 		b, _ := json.Marshal(body)
-		rd = bytes.NewReader(b)
-		req, _ := http.NewRequest(method, srv.URL+path, rd)
+		req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(b))
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -651,7 +688,7 @@ func TestSavedWorkflowsAndAPI(t *testing.T) {
 	}
 	d.Description = "fixed team"
 	call("PUT", "/v1/workflows/"+d.ID, d, &d)
-	if code := call("PUT", "/v1/workflows/loop", d, nil); code != 400 {
+	if code := call("PUT", "/v1/workflows/goal", d, nil); code != 400 {
 		t.Fatalf("overwriting a built-in: %d", code)
 	}
 	var run Run
@@ -664,17 +701,10 @@ func TestSavedWorkflowsAndAPI(t *testing.T) {
 	if len(runs) != 1 || runs[0].Kind != KindLead || len(runs[0].Def.Workers) != 3 {
 		t.Fatalf("runs %+v", runs)
 	}
-	var sc Schedule
-	if code := call("POST", "/v1/schedules", Schedule{Cron: "0 3 * * *", Workflow: d.ID, Dir: t.TempDir(), Goal: "nightly"}, &sc); code != 200 || sc.NextRun == nil {
-		t.Fatalf("schedule: %d %+v", code, sc)
-	}
 	var b Board
 	call("GET", "/v1/workflows/board", nil, &b)
-	if len(b.Runs) != 1 || len(b.Schedules) != 1 || b.NextRun == nil {
+	if len(b.Runs) != 1 || b.Rules == nil {
 		t.Fatalf("board %+v", b)
-	}
-	if code := call("POST", "/v1/schedules", Schedule{Cron: "bad"}, nil); code != 400 {
-		t.Fatalf("bad cron: %d", code)
 	}
 	if code := call("DELETE", "/v1/workflows/"+d.ID, nil, nil); code != 200 {
 		t.Fatalf("delete: %d", code)

@@ -7,14 +7,15 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Workflows on agentd's workflow engine (docs/PLAN.md §11): runs through
-// /v1/workflows, schedules through /v1/schedules, triggers through
-// /v1/triggers. WorkflowInfo ids carry what they are: "r:" a run, "s:" a
-// schedule, "t:" a trigger.
+// /v1/workflows, rules (what schedules, triggers and watches became)
+// through /v1/workflows/rules (live_autorules.go). WorkflowInfo ids carry
+// what they are: "r:" a run, "u:" a rule.
 
 var _ Workflows = (*Live)(nil)
 
@@ -108,8 +109,7 @@ type (
 		Status    string     `json:"status"`
 		Reason    string     `json:"reason,omitempty"`
 		Team      string     `json:"team,omitempty"`
-		Schedule  string     `json:"schedule,omitempty"`
-		Trigger   string     `json:"trigger,omitempty"`
+		Rule      string     `json:"rule,omitempty"`
 		Limits    wfLimits   `json:"limits"`
 		Iteration int        `json:"iteration"`
 		Steps     []wfStep   `json:"steps"`
@@ -117,36 +117,6 @@ type (
 		Cost      float64    `json:"cost"`
 		Started   time.Time  `json:"started"`
 		Ended     *time.Time `json:"ended,omitempty"`
-	}
-	wfSchedule struct {
-		ID         string        `json:"id"`
-		Name       string        `json:"name"`
-		Definition *wfDefinition `json:"definition,omitempty"`
-		Project    string        `json:"project,omitempty"`
-		Dir        string        `json:"dir,omitempty"`
-		Goal       string        `json:"goal,omitempty"`
-		Cron       string        `json:"cron"`
-		TZ         string        `json:"tz,omitempty"`
-		Missed     string        `json:"missed,omitempty"`
-		Paused     bool          `json:"paused,omitempty"`
-		NextRun    *time.Time    `json:"next_run,omitempty"`
-		Created    time.Time     `json:"created"`
-	}
-	wfTrigger struct {
-		ID         string        `json:"id"`
-		Name       string        `json:"name"`
-		Kind       string        `json:"kind"` // git | github | files | webhook
-		Definition *wfDefinition `json:"definition,omitempty"`
-		Project    string        `json:"project,omitempty"`
-		Dir        string        `json:"dir,omitempty"`
-		Goal       string        `json:"goal,omitempty"`
-		Branch     string        `json:"branch,omitempty"`
-		Events     []string      `json:"events,omitempty"`
-		Patterns   []string      `json:"patterns,omitempty"`
-		Token      string        `json:"token,omitempty"`
-		Paused     bool          `json:"paused,omitempty"`
-		LastError  string        `json:"last_error,omitempty"`
-		Created    time.Time     `json:"created"`
 	}
 	wfPending struct {
 		ID      string  `json:"id"`
@@ -159,9 +129,8 @@ type (
 		Message string  `json:"message"`
 	}
 	wfBoard struct {
-		Schedules []wfSchedule `json:"schedules"`
-		Triggers  []wfTrigger  `json:"triggers"`
-		Approvals []wfPending  `json:"approvals"`
+		Rules     []wfRule    `json:"rules"`
+		Approvals []wfPending `json:"approvals"`
 	}
 )
 
@@ -244,11 +213,8 @@ func runOf(r wfRun) WorkflowRun {
 	if w := asking(r, ""); w != "" {
 		out.Status, out.Summary = StatusWaiting, w
 	}
-	switch {
-	case r.Schedule != "":
-		out.Trigger = "cron"
-	case r.Trigger != "":
-		out.Trigger = "trigger"
+	if r.Rule != "" {
+		out.Trigger = "rule"
 	}
 	return out
 }
@@ -267,48 +233,19 @@ func (l *Live) Workflows(ctx context.Context) ([]WorkflowInfo, error) {
 		return nil, err
 	}
 	var out []WorkflowInfo
-	bySchedule, byTrigger := map[string][]WorkflowRun{}, map[string][]WorkflowRun{}
+	byRule := map[string][]WorkflowRun{}
 	for _, r := range runs { // newest first
-		if r.Schedule != "" {
-			bySchedule[r.Schedule] = append(bySchedule[r.Schedule], runOf(r))
-		}
-		if r.Trigger != "" {
-			byTrigger[r.Trigger] = append(byTrigger[r.Trigger], runOf(r))
+		if r.Rule != "" {
+			byRule[r.Rule] = append(byRule[r.Rule], runOf(r))
 		}
 	}
-	for _, s := range b.Schedules {
-		info := WorkflowInfo{ID: "s:" + s.ID, Kind: WorkflowSchedule, ProjectID: projectOf(nonEmpty(s.Dir, s.Project)), Title: nonEmpty(s.Name, firstLine(s.Goal, 60)),
-			Badges: []string{"schedule"}, Status: StatusIdle, Cron: s.Cron, Paused: s.Paused, Created: s.Created, Runs: firstN(bySchedule[s.ID], 10)}
-		if s.Definition != nil {
-			info.Starts = s.Definition.Kind
-		}
-		if s.NextRun != nil && !s.Paused {
-			info.NextRun = *s.NextRun
-		}
-		if len(info.Runs) > 0 && (info.Runs[0].Status == StatusRunning || info.Runs[0].Status == StatusWaiting) {
-			info.Status, info.TaskID = info.Runs[0].Status, info.Runs[0].TaskID
-		}
-		out = append(out, info)
-	}
-	for _, t := range b.Triggers {
-		info := WorkflowInfo{ID: "t:" + t.ID, Kind: WorkflowTrigger, ProjectID: projectOf(nonEmpty(t.Dir, t.Project)), Title: nonEmpty(t.Name, firstLine(t.Goal, 60)),
-			Badges: []string{"trigger"}, Status: StatusIdle, Paused: t.Paused, Created: t.Created, Runs: firstN(byTrigger[t.ID], 10),
-			Trigger: &TriggerSpec{Source: triggerSource(t), Filter: nonEmpty(t.Branch, strings.Join(t.Patterns, " "))}}
-		if t.Definition != nil {
-			info.Starts = t.Definition.Kind
-		}
-		if t.Kind == "webhook" {
-			info.WebhookURL = l.agentd.url("/v1/hooks/" + t.ID + "?token=" + url.QueryEscape(t.Token))
-		}
-		if len(info.Runs) > 0 && (info.Runs[0].Status == StatusRunning || info.Runs[0].Status == StatusWaiting) {
-			info.Status, info.TaskID = info.Runs[0].Status, info.Runs[0].TaskID
-		}
-		out = append(out, info)
+	for _, x := range b.Rules {
+		out = append(out, l.ruleInfo(x, byRule[x.ID]))
 	}
 	// Runs that keep going on their own: loops, review loops, pipelines,
 	// watches, while they are not over.
 	for _, r := range runs {
-		if r.Schedule != "" || r.Trigger != "" {
+		if r.Rule != "" {
 			continue
 		}
 		switch r.Kind {
@@ -353,20 +290,52 @@ func firstN[T any](s []T, n int) []T {
 	return s
 }
 
-// triggerSource maps an engine trigger to the page's sources.
-func triggerSource(t wfTrigger) string {
-	switch t.Kind {
-	case "git":
+// ruleInfo is a rule as the board's badges and controls show it: a
+// schedule, a trigger (an event) or a watch.
+func (l *Live) ruleInfo(x wfRule, runs []WorkflowRun) WorkflowInfo {
+	r := l.autoRuleOf(x)
+	info := WorkflowInfo{ID: "u:" + x.ID, Kind: WorkflowTrigger, ProjectID: projectOf(r.Where.Dir), Title: nonEmpty(x.Name, firstLine(x.What.Text, 60)),
+		Status: StatusIdle, Paused: x.Disabled, Created: x.Created, Runs: firstN(runs, 10), Starts: r.Where.Shape}
+	switch x.When.Kind {
+	case WhenSchedule:
+		info.Kind, info.Cron = WorkflowSchedule, x.When.Cron
+		if x.NextRun != nil && !x.Disabled {
+			info.NextRun = *x.NextRun
+		}
+	case WhenWatch:
+		info.Kind = WorkflowWatch
+		info.Watch = &WatchSpec{Target: x.When.Source, Ref: nonEmpty(x.When.Ref, x.When.Command), OnChange: x.What.Text}
+		if x.When.Source == "pr" {
+			info.Watch.Ref = "#" + strconv.Itoa(x.When.PR)
+		}
+	default:
+		info.Trigger = &TriggerSpec{Source: whenSource(x.When), Filter: nonEmpty(x.When.Branch, strings.Join(x.When.Patterns, " "))}
+		if x.When.Kind == WhenWebhook {
+			info.WebhookURL = l.agentd.url("/v1/hooks/" + x.ID + "?token=" + url.QueryEscape(x.When.Token))
+		}
+	}
+	info.Badges = BadgesFor(info.Kind, false, false)
+	if len(info.Runs) > 0 && (info.Runs[0].Status == StatusRunning || info.Runs[0].Status == StatusWaiting) {
+		info.Status, info.TaskID = info.Runs[0].Status, info.Runs[0].TaskID
+	}
+	return info
+}
+
+// whenSource is the event of a rule's WHEN as the trigger badges name
+// them.
+func whenSource(w AutoWhen) string {
+	switch w.Kind {
+	case WhenGit:
 		return "push"
-	case "files":
+	case WhenFiles:
 		return "file_change"
-	case "github":
-		if len(t.Events) == 1 && t.Events[0] == "pr_opened" {
+	case WhenGitHub:
+		if len(w.Events) == 1 && w.Events[0] == "pr_opened" {
 			return "pr"
 		}
 		return "ci_failed"
 	}
-	return t.Kind
+	return w.Kind
 }
 
 func (l *Live) memberOf(m Member) wfMember {
@@ -398,11 +367,8 @@ func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 	}
 	switch kind {
 	case WorkflowLoop:
-		d.Loop = &wfLoop{}
-		if spec.Loop != nil {
-			d.Loop.Stop.Kind, d.Loop.Stop.Command, d.Loop.Stop.Criteria = spec.Loop.Until, spec.Loop.Command, spec.Loop.Goal
-		}
-		d.Workers = nil
+		// A loop is a goal now (the Hub's session goal).
+		d.Kind, d.Workers = "goal", nil
 	case WorkflowReview:
 		if len(spec.Members) < 2 {
 			return nil, fmt.Errorf("an implement + review loop needs an implementer and a reviewer")
@@ -484,65 +450,87 @@ func (l *Live) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowI
 	if err != nil {
 		return nil, err
 	}
-	goal := spec.Prompt
-	if spec.Kind == WorkflowWatch {
-		goal = nonEmpty(spec.Title, "Watch "+spec.Watch.Ref)
-	}
 	name := nonEmpty(spec.Title, firstLine(spec.Prompt, 60))
-	defer l.notify(Change{Kind: "workspace"})
 	switch spec.Kind {
-	case WorkflowSchedule:
-		req := wfSchedule{Name: name, Definition: def, Dir: spec.ProjectPath, Goal: goal, Cron: spec.Cron, TZ: spec.TZ, Missed: spec.Missed}
-		if req.Missed == "" && spec.CatchUp {
-			req.Missed = "once"
-		}
-		var s wfSchedule
-		if err := l.agentd.do(ctx, http.MethodPost, "/v1/schedules", req, &s); err != nil {
+	case WorkflowSchedule, WorkflowTrigger, WorkflowWatch:
+		// What starts by itself is a rule.
+		r, err := ruleFromSpec(spec)
+		if err != nil {
 			return nil, err
 		}
-		info := &WorkflowInfo{ID: "s:" + s.ID, Kind: WorkflowSchedule, Title: s.Name, Cron: s.Cron, Badges: []string{"schedule"}, Status: StatusIdle, Created: s.Created}
-		if s.NextRun != nil {
-			info.NextRun = *s.NextRun
-		}
-		return info, nil
-	case WorkflowTrigger:
-		if spec.Trigger == nil {
-			return nil, fmt.Errorf("choose the event that starts it")
-		}
-		req := wfTrigger{Name: name, Definition: def, Dir: spec.ProjectPath, Goal: goal}
-		f := strings.TrimSpace(spec.Trigger.Filter)
-		switch spec.Trigger.Source {
-		case "push":
-			req.Kind, req.Branch = "git", f
-		case "pr":
-			req.Kind, req.Events = "github", []string{"pr_opened"}
-		case "ci_failed":
-			req.Kind, req.Events, req.Branch = "github", []string{"ci_failed"}, f
-		case "file_change":
-			req.Kind = "files"
-			if f != "" {
-				req.Patterns = strings.Fields(f)
-			}
-		case "webhook":
-			req.Kind = "webhook"
-		default:
-			return nil, fmt.Errorf("unknown event %q", spec.Trigger.Source)
-		}
-		var t wfTrigger
-		if err := l.agentd.do(ctx, http.MethodPost, "/v1/triggers", req, &t); err != nil {
+		r.Name = name
+		x, err := l.wireOf(r)
+		if err != nil {
 			return nil, err
 		}
-		info := &WorkflowInfo{ID: "t:" + t.ID, Kind: WorkflowTrigger, Title: t.Name, Badges: []string{"trigger"}, Status: StatusIdle, Created: t.Created, Trigger: spec.Trigger}
-		if t.Kind == "webhook" {
-			info.WebhookURL = l.agentd.url("/v1/hooks/" + t.ID + "?token=" + url.QueryEscape(t.Token))
+		x.Where.Definition, _ = json.Marshal(def)
+		var out wfRule
+		if err := l.agentd.do(ctx, http.MethodPost, rulesPath, x, &out); err != nil {
+			return nil, oldHub(err)
 		}
-		return info, nil
+		l.notify(Change{Kind: "workspace"})
+		info := l.ruleInfo(out, nil)
+		return &info, nil
 	}
+	defer l.notify(Change{Kind: "workspace"})
+	goal := spec.Prompt
 	var r wfRun
 	if err := l.agentd.do(ctx, http.MethodPost, "/v1/workflows/start", wfStart{Definition: def, Dir: spec.ProjectPath, Goal: goal, Title: spec.Title}, &r); err != nil {
 		return nil, err
 	}
 	return &WorkflowInfo{ID: "r:" + r.ID, Kind: r.Kind, Title: r.Name, Badges: r.Badges, Status: runStatus(r.Status), TaskID: r.Team, Created: r.Started}, nil
+}
+
+// ruleFromSpec is the rule a schedule, trigger or watch of the start page
+// makes: a new team in the project each time, the prompt its task.
+func ruleFromSpec(spec WorkflowSpec) (AutoRule, error) {
+	r := AutoRule{Where: AutoWhere{Shape: nonEmpty(spec.Starts, WorkflowSingle), Dir: spec.ProjectPath, Members: spec.Members, Permission: spec.Permission},
+		What: AutoWhat{Do: DoTask, Text: spec.Prompt}}
+	switch spec.Kind {
+	case WorkflowSchedule:
+		r.When = AutoWhen{Kind: WhenSchedule, Cron: spec.Cron, TZ: spec.TZ, Missed: spec.Missed}
+		if r.When.Missed == "" && spec.CatchUp {
+			r.When.Missed = "once"
+		}
+	case WorkflowTrigger:
+		if spec.Trigger == nil {
+			return r, fmt.Errorf("choose the event that starts it")
+		}
+		f := strings.TrimSpace(spec.Trigger.Filter)
+		switch spec.Trigger.Source {
+		case "push":
+			r.When = AutoWhen{Kind: WhenGit, Branch: f}
+		case "pr":
+			r.When = AutoWhen{Kind: WhenGitHub, Events: []string{"pr_opened"}}
+		case "ci_failed":
+			r.When = AutoWhen{Kind: WhenGitHub, Events: []string{"ci_failed"}, Branch: f}
+		case "file_change":
+			r.When = AutoWhen{Kind: WhenFiles, Patterns: strings.Fields(f)}
+		case "webhook":
+			r.When = AutoWhen{Kind: WhenWebhook}
+		default:
+			return r, fmt.Errorf("unknown event %q", spec.Trigger.Source)
+		}
+	case WorkflowWatch:
+		if spec.Watch == nil {
+			return r, fmt.Errorf("say what to watch: a PR, CI run or deploy")
+		}
+		ref := strings.TrimSpace(spec.Watch.Ref)
+		r.When = AutoWhen{Kind: WhenWatch, Source: spec.Watch.Target}
+		switch r.When.Source {
+		case "pr":
+			r.When.Repo, r.When.PR = parsePR(ref)
+			if r.When.PR == 0 {
+				return r, fmt.Errorf("give the pull request: its URL or number")
+			}
+		case "ci":
+			r.When.Ref = ref
+		case "deploy":
+			r.When.Command = ref
+		}
+		r.What.Text = nonEmpty(spec.Watch.OnChange, spec.Prompt)
+	}
+	return r, nil
 }
 
 // split reads a WorkflowInfo id.
@@ -554,10 +542,8 @@ func splitWorkflowID(id string) (kind, raw string, err error) {
 	switch k {
 	case "r":
 		return "runs", raw, nil
-	case "s":
-		return "schedules", raw, nil
-	case "t":
-		return "triggers", raw, nil
+	case "u":
+		return "rules", raw, nil
 	}
 	return "", "", fmt.Errorf("no workflow %s", id)
 }
@@ -579,35 +565,35 @@ func base(kind, raw string) string {
 	if kind == "runs" {
 		return "/v1/workflows/runs/" + url.PathEscape(raw)
 	}
-	return "/v1/" + kind + "/" + url.PathEscape(raw)
+	return rulesPath + "/" + url.PathEscape(raw)
 }
 
+// Pause pauses or resumes a run; a rule is turned off or on.
 func (l *Live) Pause(ctx context.Context, id string, paused bool) error {
 	return l.workflowAction(ctx, id, func(kind, raw string) (string, any) {
+		if kind == "rules" {
+			return base(kind, raw) + map[bool]string{true: "/disable", false: "/enable"}[paused], struct{}{}
+		}
 		return base(kind, raw) + map[bool]string{true: "/pause", false: "/resume"}[paused], struct{}{}
 	})
 }
 
-// RunNow runs a schedule now, fires a trigger by hand, or resumes a run.
+// RunNow runs a rule now, or resumes a run.
 func (l *Live) RunNow(ctx context.Context, id string) error {
 	return l.workflowAction(ctx, id, func(kind, raw string) (string, any) {
-		switch kind {
-		case "schedules":
+		if kind == "rules" {
 			return base(kind, raw) + "/run", struct{}{}
-		case "triggers":
-			return base(kind, raw) + "/fire", json.RawMessage(`{"source":"manual"}`)
 		}
 		return base(kind, raw) + "/resume", struct{}{}
 	})
 }
 
-// Disable stops a run for good; schedules and triggers have no off state
-// beside paused, so for them it pauses (or resumes).
+// Disable stops a run for good; a rule is turned off (or on).
 func (l *Live) Disable(ctx context.Context, id string, disabled bool) error {
 	return l.workflowAction(ctx, id, func(kind, raw string) (string, any) {
 		if kind == "runs" {
 			return base(kind, raw) + map[bool]string{true: "/stop", false: "/resume"}[disabled], struct{}{}
 		}
-		return base(kind, raw) + map[bool]string{true: "/pause", false: "/resume"}[disabled], struct{}{}
+		return base(kind, raw) + map[bool]string{true: "/disable", false: "/enable"}[disabled], struct{}{}
 	})
 }

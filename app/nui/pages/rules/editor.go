@@ -1,0 +1,501 @@
+package rules
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// The editor: one plain form in three parts. WHEN is one choice of event
+// (a flat list of what the Hub can wait for) with its few fields; WHERE a
+// new team (its shape, folder, agent) or an agent that is there; WHAT a
+// task, a goal, a hand-off or a review, and its text.
+
+// events are WHEN's choices: each a rule's When kind with its settings.
+var events = []nui.Option{
+	{Value: "schedule", Label: "On a schedule"},
+	{Value: "done", Label: "When an agent finishes its work"},
+	{Value: "git", Label: "New commits on a branch"},
+	{Value: "pr_opened", Label: "A pull request is opened"},
+	{Value: "ci_failed", Label: "CI fails"},
+	{Value: "files", Label: "Files change"},
+	{Value: "webhook", Label: "A webhook is called"},
+	{Value: "watch_pr", Label: "Follow a pull request until it is merged"},
+	{Value: "watch_ci", Label: "Follow a branch's CI until it passes"},
+	{Value: "watch_deploy", Label: "Follow a deploy until its check passes"},
+}
+
+type editor struct {
+	r     client.AutoRule
+	event string
+	// The schedule: every day / weekdays at a time, every N hours, or a
+	// cron expression.
+	mode       string
+	at         time.Time
+	hours, raw string
+	// The event's fields, as typed.
+	branch, patterns, pr, ref, command string
+	where                              string // new | place
+	lead                               string // the new team's agent program
+	busy                               bool
+	err                                string
+}
+
+func newEditor(w *client.Workspace, r client.AutoRule) *editor {
+	now := time.Now()
+	e := &editor{r: r, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local), hours: "6", raw: "0 9 * * *", where: "new"}
+	x := r.When
+	switch x.Kind {
+	case "", client.WhenSchedule:
+		e.event = "schedule"
+		e.readCron(x.Cron)
+	case client.WhenGitHub:
+		e.event, e.branch = "ci_failed", x.Branch
+		if len(x.Events) == 1 && x.Events[0] == "pr_opened" {
+			e.event = "pr_opened"
+		}
+	case client.WhenWatch:
+		e.event = "watch_" + x.Source
+		e.pr, e.ref, e.command = prRef(x), x.Ref, x.Command
+	default:
+		e.event, e.branch, e.patterns = x.Kind, x.Branch, strings.Join(x.Patterns, " ")
+	}
+	if e.r.What.Do == "" {
+		e.r.What.Do = client.DoTask
+	}
+	if r.Where.Place != "" {
+		e.where = "place"
+	}
+	if e.r.Where.Dir == "" && len(w.Projects) > 0 {
+		e.r.Where.Dir = w.Projects[0].Path
+	}
+	if e.r.Where.Shape == "" {
+		e.r.Where.Shape = client.WorkflowSingle
+	}
+	if e.r.Where.Permission == "" {
+		e.r.Where.Permission = "auto-edit"
+	}
+	if len(e.r.Where.Members) > 0 {
+		e.lead = e.r.Where.Members[0].Program
+	} else if progs := installed(w); len(progs) > 0 {
+		e.lead = progs[0].ID
+	}
+	return e
+}
+
+func prRef(x client.AutoWhen) string {
+	if x.PR == 0 {
+		return ""
+	}
+	if x.Repo != "" {
+		return x.Repo + "#" + strconv.Itoa(x.PR)
+	}
+	return strconv.Itoa(x.PR)
+}
+
+func installed(w *client.Workspace) []client.Program {
+	var out []client.Program
+	for _, p := range w.Programs {
+		if p.Installed {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// ── The schedule ────────────────────────────────────────────
+
+// readCron sets the builder from an expression it can show.
+func (e *editor) readCron(expr string) {
+	if expr == "" {
+		return
+	}
+	e.mode, e.raw = "raw", expr
+	f := strings.Fields(expr)
+	if len(f) != 5 || f[2] != "*" || f[3] != "*" {
+		return
+	}
+	m, err1 := strconv.Atoi(f[0])
+	h, err2 := strconv.Atoi(f[1])
+	switch {
+	case err1 == nil && err2 == nil && f[4] == "*":
+		e.mode = "daily"
+	case err1 == nil && err2 == nil && f[4] == "1-5":
+		e.mode = "weekdays"
+	case f[0] == "0" && strings.HasPrefix(f[1], "*/") && f[4] == "*":
+		e.mode, e.hours = "hours", strings.TrimPrefix(f[1], "*/")
+		return
+	default:
+		return
+	}
+	now := time.Now()
+	e.at = time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, time.Local)
+}
+
+// cron is the builder's expression.
+func (e *editor) cron() string {
+	h, m := e.at.Hour(), e.at.Minute()
+	switch e.mode {
+	case "daily":
+		return fmt.Sprintf("%d %d * * *", m, h)
+	case "weekdays":
+		return fmt.Sprintf("%d %d * * 1-5", m, h)
+	case "hours":
+		n, _ := strconv.Atoi(strings.TrimSpace(e.hours))
+		return fmt.Sprintf("0 */%d * * *", min(23, max(1, n)))
+	}
+	return strings.TrimSpace(e.raw)
+}
+
+func cronErr(expr string) string {
+	if strings.HasPrefix(expr, "@") {
+		return ""
+	}
+	if len(strings.Fields(expr)) != 5 {
+		return nui.T("A cron expression has 5 fields: minute hour day month weekday.")
+	}
+	if _, err := client.ParseCron(expr); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// cronText says a schedule in words where it can: "every day at 03:00".
+func cronText(expr string) string {
+	var e editor
+	e.readCron(expr)
+	switch e.mode {
+	case "daily":
+		return nui.T("Every day at {0}", e.at.Format("15:04"))
+	case "weekdays":
+		return nui.T("Weekdays at {0}", e.at.Format("15:04"))
+	case "hours":
+		return nui.T("Every {0} hours", e.hours)
+	}
+	return nui.T("On the schedule {0}", expr)
+}
+
+// localZone is the machine's time zone by its IANA name.
+func localZone() string {
+	if tz := os.Getenv("TZ"); tz != "" && !strings.HasPrefix(tz, ":") {
+		return tz
+	}
+	if l, err := os.Readlink("/etc/localtime"); err == nil {
+		if i := strings.Index(l, "zoneinfo/"); i >= 0 {
+			return l[i+len("zoneinfo/"):]
+		}
+	}
+	return ""
+}
+
+// ── From the form to the rule ───────────────────────────────
+
+// rule is the form's rule, or what is missing.
+func (e *editor) rule() (client.AutoRule, string) {
+	r := e.r
+	w := client.AutoWhen{}
+	switch e.event {
+	case "schedule":
+		w = client.AutoWhen{Kind: client.WhenSchedule, Cron: e.cron(), TZ: nonEmpty(r.When.TZ, localZone()), Missed: r.When.Missed}
+		if msg := cronErr(w.Cron); msg != "" {
+			return r, msg
+		}
+	case "git":
+		w = client.AutoWhen{Kind: client.WhenGit, Branch: strings.TrimSpace(e.branch)}
+	case "pr_opened":
+		w = client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"pr_opened"}}
+	case "ci_failed":
+		w = client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"ci_failed"}, Branch: strings.TrimSpace(e.branch)}
+	case "files":
+		w = client.AutoWhen{Kind: client.WhenFiles, Patterns: strings.Fields(e.patterns)}
+	case "webhook":
+		w = client.AutoWhen{Kind: client.WhenWebhook, Token: r.When.Token}
+	case "watch_pr":
+		w = client.AutoWhen{Kind: client.WhenWatch, Source: "pr"}
+		w.Repo, w.PR = readPR(e.pr)
+		if w.PR == 0 {
+			return r, nui.T("Give the pull request: its URL or number.")
+		}
+	case "watch_ci":
+		w = client.AutoWhen{Kind: client.WhenWatch, Source: "ci", Ref: strings.TrimSpace(e.ref)}
+		if w.Ref == "" {
+			return r, nui.T("Give the branch whose CI to follow.")
+		}
+	case "watch_deploy":
+		w = client.AutoWhen{Kind: client.WhenWatch, Source: "deploy", Command: strings.TrimSpace(e.command)}
+		if w.Command == "" {
+			return r, nui.T("Give the command that checks the deploy.")
+		}
+	case "done":
+		w = client.AutoWhen{Kind: client.WhenDone, Place: r.When.Place}
+		if w.Place == "" {
+			return r, nui.T("Choose the agent whose finished work starts the rule.")
+		}
+	}
+	r.When = w
+	if e.where == "place" {
+		r.Where = client.AutoWhere{Place: r.Where.Place}
+		if r.Where.Place == "" {
+			return r, nui.T("Choose the agent the work goes to.")
+		}
+		if w.Kind == client.WhenDone && w.Place == r.Where.Place {
+			return r, nui.T("An agent's finished work cannot go back to itself.")
+		}
+	} else {
+		r.Where.Place = ""
+		if strings.TrimSpace(r.Where.Dir) == "" {
+			return r, nui.T("Choose a folder.")
+		}
+		if len(r.Where.Members) == 0 || r.Where.Members[0].Program != e.lead {
+			r.Where.Members = []client.Member{{Role: client.RoleLead, Program: e.lead}}
+		}
+		if r.What.Do == client.DoHandoff || r.What.Do == client.DoReview {
+			return r, nui.T("Handing over and reviewing go to an agent that is there.")
+		}
+	}
+	if strings.TrimSpace(r.What.Text) == "" && (r.What.Do == client.DoTask || r.What.Do == client.DoGoal) {
+		return r, nui.T("Say what to do: the task or the goal.")
+	}
+	return r, ""
+}
+
+// readPR reads "https://github.com/o/r/pull/12", "o/r#12" or "12".
+func readPR(s string) (repo string, n int) {
+	s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(s), "https://"), "github.com/"), "/")
+	if i := strings.Index(s, "/pull/"); i >= 0 {
+		repo, s = s[:i], s[i+6:]
+	} else if i := strings.LastIndex(s, "#"); i >= 0 {
+		repo, s = s[:i], s[i+1:]
+	}
+	n, _ = strconv.Atoi(s)
+	return repo, n
+}
+
+// ── The form ────────────────────────────────────────────────
+
+// lastEditor is the editor last drawn (for the tests).
+var lastEditor *editor
+
+func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
+	k := nui.Tok(c)
+	e := st.edit
+	lastEditor = e
+	part := func(label string) {
+		nui.SectLabel(c, label).Bold().TextColor(nui.Tok(c).Text).PaddingTop(8)
+	}
+	translated := func(opts []nui.Option) []nui.Option {
+		out := make([]nui.Option, len(opts))
+		for i, o := range opts {
+			o.Label = nui.T(o.Label)
+			out[i] = o
+		}
+		return out
+	}
+	nui.Card(c.Key("editor")).Padding(14, 16).Gap(8).Children(func() {
+		title := nui.T("New rule")
+		if e.r.ID != "" {
+			title = nui.T("Edit rule")
+		}
+		ui.Text(c, title).FontSize(nui.FS).Bold().TextColor(k.Text)
+		nui.FieldRow(c, nui.T("Name"), func() {
+			nui.TextBox(c, &e.r.Name, nui.T("Optional")).Grow(1).MinWidth(0)
+		})
+
+		part(nui.T("When it starts"))
+		nui.FieldRow(c, nui.T("Event"), func() {
+			nui.Dropdown(c, &e.event, translated(events), nui.DropdownOpts{})
+		})
+		whenFields(c, w, e)
+
+		part(nui.T("Where it works"))
+		nui.FieldRow(c, nui.T("Work in"), func() {
+			nui.Seg(c, &e.where, nui.Opts("new", nui.T("A new team each time"), "place", nui.T("An agent that is there")))
+		})
+		if e.where == "place" {
+			nui.FieldRow(c, nui.T("Agent"), func() { agentPicker(c, w, &e.r.Where.Place) })
+		} else {
+			nui.FieldRow(c, nui.T("Shape"), func() {
+				opts := nui.Opts(client.WorkflowSingle, nui.T("Single agent"), client.WorkflowLeadWorkers, nui.T("Lead + workers"), client.WorkflowVersions, nui.T("Best of versions"))
+				switch e.r.Where.Shape {
+				case client.WorkflowSingle, client.WorkflowLeadWorkers, client.WorkflowVersions:
+				default:
+					opts = append(opts, nui.Option{Value: e.r.Where.Shape, Label: shapeName(e.r.Where.Shape)})
+				}
+				nui.Dropdown(c, &e.r.Where.Shape, opts, nui.DropdownOpts{})
+			})
+			nui.FieldRow(c, nui.T("Folder"), func() {
+				var opts []nui.Option
+				known := false
+				for _, pr := range w.Projects {
+					opts = append(opts, nui.Option{Value: pr.Path, Label: pr.Name, Hint: pr.Path})
+					known = known || pr.Path == e.r.Where.Dir
+				}
+				if !known && e.r.Where.Dir != "" {
+					opts = append(opts, nui.Option{Value: e.r.Where.Dir, Label: e.r.Where.Dir})
+				}
+				nui.Dropdown(c, &e.r.Where.Dir, opts, nui.DropdownOpts{Placeholder: nui.T("Choose a folder")})
+			})
+			nui.FieldRow(c, nui.T("Agent"), func() {
+				var opts []nui.Option
+				for _, pr := range installed(w) {
+					opts = append(opts, nui.Option{Value: pr.ID, Label: pr.Name, Logo: pr.Icon})
+				}
+				nui.Dropdown(c, &e.lead, opts, nui.DropdownOpts{})
+				if n := len(e.r.Where.Members); n > 1 && e.r.Where.Members[0].Program == e.lead {
+					nui.Faint(c, nui.T("and {0} more", n-1))
+				}
+			})
+		}
+
+		part(nui.T("What it does"))
+		nui.FieldRow(c, nui.T("Do"), func() {
+			opts := nui.Opts(client.DoTask, nui.T("Start a task"), client.DoGoal, nui.T("Set the goal"))
+			if e.where == "place" {
+				opts = append(opts, nui.Opts(client.DoHandoff, nui.T("Hand over the result"), client.DoReview, nui.T("Review"))...)
+			}
+			nui.Seg(c, &e.r.What.Do, opts)
+		})
+		ph := nui.T("What should the agent do each time?")
+		switch e.r.What.Do {
+		case client.DoGoal:
+			ph = nui.T("What should be true when it is done?")
+		case client.DoHandoff:
+			ph = nui.T("A note to go with the result (optional)")
+		case client.DoReview:
+			ph = nui.T("What the reviewer should look at (optional)")
+		}
+		nui.TextAreaBox(c, &e.r.What.Text, ph).Lines(3, 10).FontSize(nui.FSSm)
+		if e.r.What.Do == client.DoReview {
+			nui.Faint(c, nui.T("Reviews are not available yet: the rule is kept, and says so when it runs."))
+		}
+
+		ui.Row(c).Gap(6).PaddingTop(4).Children(func() {
+			if e.err != "" {
+				ui.Text(c, e.err).FontSize(nui.FSSm).TextColor(k.RedFG).Grow(1).MinWidth(0)
+			} else {
+				ui.Spacer(c)
+			}
+			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+				st.edit = nil
+			}
+			if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Clicked() && !e.busy {
+				save(p, st, e)
+			}
+		})
+	})
+}
+
+func save(p *nui.Page, st *state, e *editor) {
+	r, missing := e.rule()
+	if missing != "" {
+		e.err = missing
+		return
+	}
+	e.busy, e.err = true, ""
+	var err error
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		x, er := source(s)
+		if er == nil {
+			_, er = x.SaveAutoRule(ctx, r)
+		}
+		err = er
+		return nil
+	}, func() {
+		e.busy = false
+		if err != nil {
+			e.err = nui.ErrText(err)
+			return
+		}
+		st.edit = nil
+		p.App.Reload(rulesKey)
+		p.App.Reload(runsKey)
+	})
+}
+
+// whenFields are the chosen event's fields.
+func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
+	k := nui.Tok(c)
+	switch e.event {
+	case "schedule":
+		nui.FieldRow(c, nui.T("Repeat"), func() {
+			before, cron := e.mode, e.cron()
+			if nui.Seg(c, &e.mode, nui.Opts("daily", nui.T("Every day"), "weekdays", nui.T("Weekdays"), "hours", nui.T("Every N hours"), "raw", nui.T("Cron"))).Changed() &&
+				e.mode == "raw" && before != "raw" {
+				e.raw = cron
+			}
+		})
+		nui.FieldRow(c, nui.T("At"), func() {
+			switch e.mode {
+			case "daily", "weekdays":
+				nui.TimeBox(c, &e.at, nui.T("At"))
+			case "hours":
+				nui.TextBox(c, &e.hours, "6").Width(64)
+				ui.Text(c, nui.T("hours")).FontSize(nui.FSSm).TextColor(k.Text)
+			case "raw":
+				nui.TextBox(c, &e.raw, "0 9 * * 1-5").Font(nui.Mono).Width(200)
+			}
+			if msg := cronErr(e.cron()); msg != "" {
+				ui.Text(c, msg).FontSize(nui.FSXs).TextColor(k.RedFG)
+			} else if cr, err := client.ParseCron(e.cron()); err == nil {
+				if t := cr.Next(time.Now()); !t.IsZero() {
+					nui.Faint(c, nui.T("Next {0}", nui.RunTime(t, true)))
+				}
+			}
+		})
+	case "git":
+		nui.FieldRow(c, nui.T("Branch"), func() {
+			nui.TextBox(c, &e.branch, nui.T("The current branch")).Font(nui.Mono).Width(240)
+		})
+	case "ci_failed":
+		nui.FieldRow(c, nui.T("Branch"), func() {
+			nui.TextBox(c, &e.branch, nui.T("Any branch")).Font(nui.Mono).Width(240)
+		})
+	case "files":
+		nui.FieldRow(c, nui.T("Paths"), func() {
+			nui.TextBox(c, &e.patterns, "src/**/*.go docs/*.md").Font(nui.Mono).Grow(1).MinWidth(0).Tooltip(nui.T("Globs, separated by spaces; ** spans folders. Empty: any file."))
+		})
+	case "webhook":
+		nui.FieldRow(c, "", func() {
+			if e.r.ID != "" && e.r.When.Token != "" {
+				ui.Text(c, "POST /v1/hooks/"+e.r.ID+"?token="+e.r.When.Token).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2)
+			} else {
+				nui.Faint(c, nui.T("Its address and token show here once it is saved."))
+			}
+		})
+	case "watch_pr":
+		nui.FieldRow(c, nui.T("Pull request"), func() {
+			nui.TextBox(c, &e.pr, "https://github.com/org/repo/pull/123").Font(nui.Mono).Grow(1).MinWidth(0)
+		})
+	case "watch_ci":
+		nui.FieldRow(c, nui.T("Branch"), func() {
+			nui.TextBox(c, &e.ref, "main").Font(nui.Mono).Width(240)
+		})
+	case "watch_deploy":
+		nui.FieldRow(c, nui.T("Check"), func() {
+			nui.TextBox(c, &e.command, "curl -fsS https://example.com/health").Font(nui.Mono).Grow(1).MinWidth(0).
+				Tooltip(nui.T("A command run in the folder; the deploy is done when it exits 0."))
+		})
+	case "done":
+		nui.FieldRow(c, nui.T("Agent"), func() { agentPicker(c, w, &e.r.When.Place) })
+	}
+}
+
+// agentPicker chooses an agent that is there (not a sub-agent).
+func agentPicker(c *ui.Context, w *client.Workspace, v *string) {
+	var opts []nui.Option
+	for _, a := range w.Agents {
+		if a.Role == client.RoleSubagent {
+			continue
+		}
+		opts = append(opts, nui.Option{Value: a.ID, Label: agentLabel(w, a), Hint: a.ProgramName})
+	}
+	nui.Dropdown(c, v, opts, nui.DropdownOpts{Placeholder: nui.T("Choose an agent")})
+}

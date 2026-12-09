@@ -50,10 +50,13 @@ type Run struct {
 	Reason   string            `json:"reason,omitempty"`
 	Team     string            `json:"team,omitempty"`
 	Root     string            `json:"root,omitempty"` // first session of the tree
-	Schedule string            `json:"schedule,omitempty"`
-	Trigger  string            `json:"trigger,omitempty"`
-	Event    json.RawMessage   `json:"event,omitempty"` // what fired a triggered run
-	Def      Definition        `json:"def"`
+	// Rule is the rule that started it. Schedule and Trigger are what
+	// started a run before there were rules (the rule has their id now).
+	Rule     string          `json:"rule,omitempty"`
+	Schedule string          `json:"schedule,omitempty"`
+	Trigger  string          `json:"trigger,omitempty"`
+	Event    json.RawMessage `json:"event,omitempty"` // what fired it
+	Def      Definition      `json:"def"`
 	// Limits are the effective limits (raised when the person continues).
 	Limits    Limits   `json:"limits"`
 	Iteration int      `json:"iteration"`
@@ -140,10 +143,10 @@ type Options struct {
 	Home    string
 	Runtime Runtime
 	Clock   Clock
-	// Gateway (http://127.0.0.1:3535) serves the judge model.
-	Gateway    string
-	JudgeModel string
-	HTTP       *http.Client
+	// Gateway is no longer used (it served the loop's judge model, which
+	// the session goal replaced).
+	Gateway string
+	HTTP    *http.Client
 	// GitHub answers the GitHub API (nil: the user's gh login).
 	GitHub   GitHub
 	Projects ProjectResolver
@@ -175,8 +178,11 @@ type Engine struct {
 	pending map[string]Pending
 	closed  bool
 
-	sched *scheduler
-	trig  *triggerSet
+	// rulesMu serializes changes to the rules (the scheduler's tick, the
+	// watchers' firings, the API).
+	rulesMu sync.Mutex
+	sched   *scheduler
+	trig    *triggerSet
 }
 
 type runCtl struct {
@@ -216,6 +222,11 @@ func Open(opts Options) (*Engine, error) {
 	e := &Engine{opts: opts, db: d, rt: opts.Runtime, clock: opts.Clock, log: opts.Log,
 		runs: map[string]*runCtl{}, pending: map[string]Pending{}}
 	e.ctx, e.cancel = context.WithCancel(context.Background())
+	// Schedules, triggers and watches saved by an older Paddock become
+	// rules; loops still going end (the session goal replaced them).
+	if err := e.migrate(); err != nil {
+		e.log.Warn("workflow: moving schedules, triggers and watches to rules", "err", err)
+	}
 	if ps, err := listJSON[Pending](d, "approvals"); err == nil {
 		for _, p := range ps {
 			e.pending[p.ID] = p
@@ -347,14 +358,18 @@ type StartRequest struct {
 	Vars       map[string]string `json:"vars,omitempty"`
 	Limits     *Limits           `json:"limits,omitempty"`
 
-	// Set by schedules and triggers.
-	Schedule string          `json:"schedule,omitempty"`
-	Trigger  string          `json:"trigger,omitempty"`
-	Event    json.RawMessage `json:"event,omitempty"`
+	// Set by rules: the rule, its badge (schedule, trigger, watch) and
+	// the event that fired it.
+	Rule      string          `json:"rule,omitempty"`
+	RuleBadge string          `json:"-"`
+	Event     json.RawMessage `json:"event,omitempty"`
 }
 
 func (e *Engine) resolve(req StartRequest) (Definition, error) {
 	var def Definition
+	if req.Workflow == KindLoop {
+		req.Workflow = KindGoal // the loop is gone: a goal does its work
+	}
 	if req.Workflow != "" {
 		d, err := e.Workflow(req.Workflow)
 		if err != nil {
@@ -397,10 +412,14 @@ func (e *Engine) resolve(req StartRequest) (Definition, error) {
 		}
 		def.Dir = dir
 	}
-	if def.Dir == "" {
+	if def.Dir == "" && def.Place != "" && e.rt != nil {
+		cur, _ := e.rt.Place(def.Place)
+		def.Dir = e.rt.Dir(cur)
+	}
+	if def.Dir == "" && def.Place == "" {
 		return def, errors.New("give a project or a directory")
 	}
-	if strings.TrimSpace(def.Goal) == "" && def.Kind != KindWatch {
+	if strings.TrimSpace(def.Goal) == "" {
 		return def, errors.New("give the goal")
 	}
 	return def, nil
@@ -420,17 +439,14 @@ func overlay(def *Definition, o *Definition) {
 	if len(o.Workers) > 0 {
 		def.Workers = o.Workers
 	}
-	if o.Loop != nil {
-		def.Loop = o.Loop
+	if o.Place != "" {
+		def.Place = o.Place
 	}
 	if o.Review != nil {
 		def.Review = o.Review
 	}
 	if o.Pipeline != nil {
 		def.Pipeline = o.Pipeline
-	}
-	if o.Watch != nil {
-		def.Watch = o.Watch
 	}
 	if o.Limits != (Limits{}) {
 		def.Limits = o.Limits
@@ -468,24 +484,21 @@ func (e *Engine) Start(req StartRequest) (*Run, error) {
 		return nil, err
 	}
 	now := e.clock.Now().UTC()
-	// A saved workflow's name says what the run is; a built-in's ("Loop
-	// until done") says less than the goal.
+	// A saved workflow's name says what the run is; a built-in's ("Work
+	// toward a goal") says less than the goal.
 	saved := def.Name
 	if def.Builtin {
 		saved = ""
 	}
 	name := firstNonEmpty(def.Title, saved, firstLine(def.Goal, 60), def.Name, def.Kind)
 	r := &Run{ID: newID("run_"), Workflow: firstNonEmpty(req.Workflow, def.ID), Kind: def.Kind, Name: name, Project: def.Project,
-		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Schedule: req.Schedule, Trigger: req.Trigger, Event: req.Event,
+		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Rule: req.Rule, Event: req.Event,
 		Def: def, Limits: def.Limits, Steps: []Step{}, Started: now, Updated: now}
 	if b := def.Badge(); b != "" {
 		r.Badges = append(r.Badges, b)
 	}
-	if r.Schedule != "" {
-		r.Badges = append(r.Badges, BadgeSchedule)
-	}
-	if r.Trigger != "" {
-		r.Badges = append(r.Badges, BadgeTrigger)
+	if r.Rule != "" {
+		r.Badges = append(r.Badges, firstNonEmpty(req.RuleBadge, BadgeTrigger))
 	}
 	e.mu.Lock()
 	closed := e.closed
@@ -667,6 +680,7 @@ func (e *Engine) Stop(id string) (*Run, error) {
 func (e *Engine) finish(r *Run, status, reason string) {
 	now := e.clock.Now().UTC()
 	r.Status, r.Reason, r.Updated, r.Ended = status, reason, now, &now
+	turn := current(r)
 	// A step the run ended in the middle of ends with it.
 	for i := range r.Steps {
 		if s := &r.Steps[i]; s.Status == StepRunning {
@@ -677,10 +691,17 @@ func (e *Engine) finish(r *Run, status, reason string) {
 		}
 	}
 	// A run that ends stops its agents when it was stopped, or when nobody
-	// started it (a schedule, a trigger: each run would leave its agents
-	// running) or it is a watch (its helpers are done with it). A run the
-	// person started keeps its last agent for them to talk to.
-	if status == RunStopped || r.Schedule != "" || r.Trigger != "" || r.Kind == KindWatch {
+	// started it (a rule: each run would leave its agents running). A run
+	// the person started keeps its last agent for them to talk to. A run
+	// that worked in a place does not stop the place (a stop ends its
+	// turn), nor does a goal's (it stays with its agent, to go on).
+	switch {
+	case r.Def.Place != "":
+		if status == RunStopped && turn != "" {
+			e.rt.Cancel(context.Background(), turn)
+		}
+	case r.Kind == KindGoal && status != RunStopped:
+	case status == RunStopped || r.Rule != "" || r.Schedule != "" || r.Trigger != "":
 		for _, s := range r.sessions() {
 			e.rt.Stop(context.Background(), s)
 		}
@@ -691,7 +712,7 @@ func (e *Engine) finish(r *Run, status, reason string) {
 }
 
 func (e *Engine) tag(r *Run) Tag {
-	return Tag{Run: r.ID, Kind: r.Kind, Badges: r.Badges, Workflow: r.Workflow, Schedule: r.Schedule, Trigger: r.Trigger,
+	return Tag{Run: r.ID, Kind: r.Kind, Badges: r.Badges, Workflow: r.Workflow, Rule: r.Rule, Schedule: r.Schedule, Trigger: r.Trigger,
 		Iteration: r.Iteration, Status: r.Status}
 }
 
