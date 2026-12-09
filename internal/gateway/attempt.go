@@ -253,7 +253,7 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 		case providers.Chat:
 			client = &translate.ChatSink{W: sse, Model: in.model}
 		case providers.Responses:
-			client = &translate.ResponsesSink{W: sse, Model: in.model}
+			client = &translate.ResponsesSink{W: sse, Model: in.model, Names: in.hub.Namespaced}
 		case providers.Gemini:
 			client = &translate.GeminiSink{W: sse, Model: in.model}
 		}
@@ -296,7 +296,7 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 		case providers.Chat:
 			out = translate.MessagesRespToChat(resp)
 		case providers.Responses:
-			out = translate.MessagesRespToResponses(resp)
+			out = translate.MessagesRespToResponses(resp, in.hub.Namespaced)
 		case providers.Gemini:
 			out = translate.MessagesRespToGemini(resp)
 			if in.geminiArray {
