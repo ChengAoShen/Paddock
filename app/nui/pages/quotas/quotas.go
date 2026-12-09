@@ -42,6 +42,31 @@ type state struct {
 	// focus is the account the page was opened on (?account=<id>), marked
 	// for a moment; focused is the last one asked for, scrolled to once.
 	focus, focused, scrolled string
+	// asked: the Hub was asked for a usage read when the page opened.
+	asked bool
+}
+
+// askForRead asks the Hub, once per opening of the page, to read every
+// account's usage now if what it has is older than its interval; when a
+// read begins the page is read again a few seconds later, and once more.
+func askForRead(p *nui.Page, st *state) {
+	r, ok := p.App.Backend().Source().(client.UsageRefresher)
+	if st.asked || !ok {
+		return
+	}
+	st.asked = true
+	app := p.App
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		reading, err := r.RefreshUsage(ctx)
+		cancel()
+		if err != nil || !reading {
+			return
+		}
+		for _, d := range []time.Duration{4 * time.Second, 20 * time.Second} {
+			time.AfterFunc(d, func() { app.Update(app.Refresh) })
+		}
+	}()
 }
 
 // highlightFor is how long the account opened by ?account= is marked.
@@ -62,6 +87,7 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
+		askForRead(p, st)
 		if q := p.Query("account"); q != "" && q != st.focused {
 			st.focus, st.focused, st.scrolled = q, q, ""
 			time.AfterFunc(highlightFor, func() {
@@ -394,10 +420,15 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 		if rest && a.RestWhy != "" {
 			ui.Text(c, restReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
 		}
-		if line := usageNote(p.Workspace(), a); a.Error != "" {
-			ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.RedFG)
-		} else if line != "" {
-			ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3)
+		if line, raw := usageNote(p.Workspace(), a); line != "" {
+			col := k.Text3
+			if a.Error != "" {
+				col = k.RedFG
+			}
+			note := ui.Text(c, line).FontSize(nui.FSXs).TextColor(col)
+			if raw != "" {
+				note.Tooltip(raw)
+			}
 		}
 		if a.RunNote != "" {
 			ui.Text(c, nui.T(a.RunNote)).FontSize(nui.FSXs).TextColor(k.OrangeFG).Tooltip(runTip(a))
@@ -797,22 +828,29 @@ func keyEditDialog(c *ui.Context, p *nui.Page) {
 	}, nui.Busy(strings.TrimSpace(keyEdit.key) != ""))
 }
 
-// usageNote is a card's line on why it shows no usage: the Hub could not
-// read it (its error), or has not read it yet (a Hub reads every 5
-// minutes, and just after it starts has none until then); "" when windows
-// show or the account has none to read (an API key).
-func usageNote(w *client.Workspace, a client.Account) string {
+// usageNote is a card's line on its usage when the windows alone do not
+// say it: why the Hub could not read it (in plain words; raw, the vendor's
+// own, for the tooltip), that it is being read (none yet), or how old the
+// windows shown are (kept from before the Hub started, or long unread).
+// "" when the windows are fresh or the account has none (an API key).
+func usageNote(w *client.Workspace, a client.Account) (line, raw string) {
 	hub := nui.T("The Hub")
 	if w != nil && w.Hub.Name != "" {
 		hub = w.Hub.Name
 	}
 	switch {
 	case a.Error != "":
-		return nui.T("{0} cannot read this account's usage: {1}", hub, a.Error)
+		plain, raw := nui.PlainError(a.Error)
+		if raw == "" {
+			raw = a.Error
+		}
+		return nui.T("{0} cannot read this account's usage: {1}", hub, plain), raw
 	case a.Kind == client.KindLAN:
-		return nui.T("Its subscriptions' usage shows on {0}.", a.Label)
+		return nui.T("Its subscriptions' usage shows on {0}.", a.Label), ""
 	case len(a.Windows) == 0 && a.Category == "subscription":
-		return nui.T("{0} has not read this account's usage yet; it reads it every 5 minutes.", hub)
+		return nui.T("{0} is reading this account's usage.", hub), ""
+	case a.Stale && !a.Read.IsZero():
+		return nui.T("Last read {0}", nui.AgoText(a.Read)), a.Read.Local().Format("2006-01-02 15:04")
 	}
-	return ""
+	return "", ""
 }

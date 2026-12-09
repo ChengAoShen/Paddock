@@ -119,10 +119,16 @@ func Muted(c *ui.Context, s string) ui.Element {
 	return ui.Text(c, s).TextColor(Tok(c).Text2)
 }
 
-// ErrorText is an error said in red (.err-item).
+// ErrorText is an error said in red (.err-item): a raw one in plain words
+// (PlainError), the raw text in its tooltip.
 func ErrorText(c *ui.Context, s string) ui.Element {
 	k := Tok(c)
-	return ui.Text(c, s).FontSize(FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(RBtn).Background(k.RedBG)
+	plain, raw := PlainError(s)
+	t := ui.Text(c, plain).FontSize(FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(RBtn).Background(k.RedBG)
+	if raw != "" {
+		t.Tooltip(raw)
+	}
+	return t
 }
 
 // ── Rows ────────────────────────────────────────────────────

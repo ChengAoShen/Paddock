@@ -32,6 +32,7 @@ const longBundle = 30_000
 func diagnostics(c *ui.Context, p *nui.Page) {
 	box := ui.Column(c)
 	st := ui.Local(box, "settings:diag", func() diagState { return diagState{} })
+	rep := ui.Local(box, "settings:report", func() reportState { return reportState{} })
 	pf := p.App.Platform()
 	if id := p.Query("diagnose"); id != "" && st.asked != id {
 		st.asked = id
@@ -71,14 +72,16 @@ func diagnostics(c *ui.Context, p *nui.Page) {
 					openDiag(p, st, "")
 				}
 			})
+			feedbackRow(c, p, rep) // report.go
 		})
 		diagDialog(c, p, st)
+		reportSheet(c, p, rep)
 	})
 }
 
 func saveLog(p *nui.Page, s client.LogSetting) {
 	if err := client.SaveLogSetting(s); err != nil {
-		p.App.Toast(nui.T("Not saved: {0}", err.Error()))
+		p.App.Toast(nui.T("Not saved: {0}", nui.ErrText(err)))
 	}
 }
 

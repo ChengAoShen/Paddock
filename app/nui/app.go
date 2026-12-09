@@ -398,7 +398,12 @@ func ErrText(err error) string {
 			return s
 		}
 	}
-	return err.Error()
+	// a raw error in plain words; the raw text goes to the log
+	plain, raw := PlainError(err.Error())
+	if raw != "" {
+		log.Printf("error shown as %q: %s", plain, raw)
+	}
+	return plain
 }
 
 // ── Settings ────────────────────────────────────────────────

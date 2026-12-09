@@ -65,6 +65,7 @@ type GatewayAccount struct {
 	Caps       *GatewayCaps             `json:"caps,omitempty"`
 	Run        *GatewayRun              `json:"run,omitempty"`
 	Sessions   []string                 `json:"sessions,omitempty"`
+	Stale      bool                     `json:"stale,omitempty"`
 }
 
 // GatewayRun is gateway.RunStatus: how a Claude account's latest run
@@ -399,7 +400,7 @@ func (s *GatewayStatus) Accounts() []Account {
 				Icon: IconFor(p.ID, p.Kind), Category: categoryOf(p.ID, p.Kind, a),
 				RestUntil: a.RestUntil, RestWhy: a.RestWhy, Requests: a.Requests,
 				TokensIn: a.TokensIn, TokensOut: a.TokensOut, CostUSD: a.CostUSD, CostCNY: a.CostCNY,
-				Error: a.QuotaError, Sessions: a.Sessions,
+				Error: a.QuotaError, Sessions: a.Sessions, Read: a.Updated, Stale: a.Stale,
 			}
 			if c := a.Caps; c != nil {
 				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote

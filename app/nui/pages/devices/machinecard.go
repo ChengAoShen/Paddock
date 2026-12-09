@@ -244,7 +244,7 @@ func nowLine(c *ui.Context, d client.Device, canReconnect, busy bool, reconnect 
 		msg := nui.T("Not connected yet")
 		switch {
 		case d.Error != "":
-			msg = d.Error
+			msg, _ = nui.PlainError(d.Error)
 		case !d.LastSeen.IsZero():
 			msg = nui.T("Last seen {0}", nui.AgoText(d.LastSeen))
 		}

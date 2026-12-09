@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"paddock/internal/config"
@@ -155,6 +156,18 @@ type AccountStatus struct {
 	// Sessions are the Paddock sessions on this account now: it answered
 	// their last request, within the last half hour.
 	Sessions []string `json:"sessions,omitempty"`
+	// Stale: the windows shown are not fresh: saved by an earlier run and
+	// not read since this one started, or read longer ago than two reads'
+	// time. The page marks them with their age (Updated).
+	Stale bool `json:"stale,omitempty"`
+}
+
+// stale is AccountStatus.Stale for an account of provider p.
+func (g *Gateway) stale(p providers.Provider, s pool.Snapshot, now time.Time) bool {
+	if _, ok := p.(Usage); !ok || len(s.Windows) == 0 || s.Updated.IsZero() {
+		return false
+	}
+	return s.Updated.Before(g.started) || now.Sub(s.Updated) > 2*UsageEvery
 }
 
 // activeFor is how recently a session's last request must have been
@@ -180,7 +193,7 @@ func (g *Gateway) Snapshot() Status {
 				}
 			}
 			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
-				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a)}
+				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a), Stale: g.stale(p, snap, pool.Now())}
 			if cp != nil {
 				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
 					as.Caps = &c
@@ -226,21 +239,87 @@ func (g *Gateway) Snapshot() Status {
 // PollUsage asks every provider that can say how much of each plan or
 // balance is left, now.
 func (g *Gateway) PollUsage(ctx context.Context) {
+	g.pollMu.Lock()
+	defer g.pollMu.Unlock()
+	g.pollAt.Store(pool.Now().UnixNano())
 	g.pollUsageOf(ctx, g.provs())
 }
 
-// pollUsageOf asks the providers of ps that can say how much is left.
+// pollStagger is the gap between the providers' starts in one read.
+var pollStagger = 250 * time.Millisecond
+
+// pollUsageOf asks the providers of ps that can say how much is left: all
+// of them at once, each pollStagger after the one before. One after the
+// other, a slow vendor (each may take 20 seconds) held back every later
+// account's first read after a start.
 func (g *Gateway) pollUsageOf(ctx context.Context, ps []providers.Provider) {
+	var wg sync.WaitGroup
+	n := 0
 	for _, p := range ps {
-		if u, ok := p.(Usage); ok {
+		u, ok := p.(Usage)
+		if !ok {
+			continue
+		}
+		wait := time.Duration(n) * pollStagger
+		n++
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if wait > 0 {
+				select {
+				case <-time.After(wait):
+				case <-ctx.Done():
+					return
+				}
+			}
 			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
 			if err := u.PollUsage(pctx); err != nil {
 				g.log.Debug("usage poll failed", "provider", p.ID(), "err", err)
 			}
-			cancel()
+		}()
+	}
+	wg.Wait()
+	g.adopt() // a poll reads again who each home is signed in as
+}
+
+// refreshGap is the least time between two reads the page asks for.
+const refreshGap = 30 * time.Second
+
+// usageOld: an account that can tell its usage has none read, or one
+// older than UsageEvery, or its last read failed.
+func (g *Gateway) usageOld(now time.Time) bool {
+	for _, p := range g.provs() {
+		if _, ok := p.(Usage); !ok {
+			continue
+		}
+		for _, a := range p.Accounts() {
+			s := a.State.Snapshot()
+			if s.Updated.IsZero() || s.QuotaError != "" || now.Sub(s.Updated) > UsageEvery {
+				return true
+			}
 		}
 	}
-	g.adopt() // a poll reads again who each home is signed in as
+	return false
+}
+
+// refreshUsage reads every account's usage now when what the page would
+// show is old (POST /paddock/usage/refresh, sent when the Subscriptions
+// page opens): not while a read runs, nor twice within refreshGap. It
+// answers at once; "reading" says whether a read began.
+func (g *Gateway) refreshUsage(w http.ResponseWriter, _ *http.Request) {
+	now := pool.Now()
+	reading := false
+	if now.Sub(time.Unix(0, g.pollAt.Load())) >= refreshGap && g.usageOld(now) && g.pollMu.TryLock() {
+		reading = true
+		g.pollAt.Store(now.UnixNano())
+		go func() {
+			defer g.pollMu.Unlock()
+			g.pollUsageOf(context.Background(), g.provs())
+		}()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"reading": reading})
 }
 
 func (g *Gateway) status(w http.ResponseWriter, _ *http.Request) {
