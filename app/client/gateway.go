@@ -232,6 +232,10 @@ type gwRoute struct {
 	InputTokens  int64    `json:"input_tokens"`
 	OutputTokens int64    `json:"output_tokens"`
 	CostUSD      float64  `json:"cost_usd"`
+	// The reasons as codes (gateway reasons.go), when the gateway sends them.
+	ReasonCodes  []ReasonCode  `json:"reason_codes"`
+	TierCodes    []ReasonCode  `json:"tier_codes"`
+	DecisionCode *DecisionCode `json:"decision_code"`
 }
 
 // Routes fetches the gateway's recent requests, newest first; nil from a
@@ -280,7 +284,8 @@ func routeEntries(l []gwRoute) []RouteEntry {
 		out = append(out, RouteEntry{Time: r.Time, Model: model, Group: r.Group, Account: acct, Icon: IconFor(r.Provider, r.Upstream),
 			Reason: r.Reason, Status: r.Status, Latency: r.Latency, Tier: r.Tier, TierReason: r.TierReason,
 			Decision: r.Decision, Session: r.Session, Provider: r.Provider, Upstream: r.Upstream, AccountID: r.AccountID,
-			Tokens: r.InputTokens + r.OutputTokens, CostUSD: r.CostUSD})
+			Tokens: r.InputTokens + r.OutputTokens, CostUSD: r.CostUSD,
+			ReasonCodes: r.ReasonCodes, TierCodes: r.TierCodes, DecisionCode: r.DecisionCode})
 	}
 	return out
 }

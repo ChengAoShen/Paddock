@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"paddock/internal/config"
+	"paddock/internal/pool"
 	"paddock/internal/translate"
 )
 
@@ -25,10 +26,12 @@ const (
 // defaultHeavyTokens is the context size that alone makes a request heavy.
 const defaultHeavyTokens = 60000
 
-// difficulty is a request's tier and why.
+// difficulty is a request's tier and why: Reason in words, Codes the
+// same signals as codes (reasons.go).
 type difficulty struct {
 	Tier   string
 	Reason string
+	Codes  []Code
 	Score  int
 }
 
@@ -57,82 +60,96 @@ func classify(m translate.MsgRequest, raw []byte, model string, heavyTokens int)
 	}
 	lowModel := strings.ToLower(model)
 	if strings.Contains(lowModel, "haiku") || strings.Contains(lowModel, "-nano") || strings.Contains(lowModel, "flash-lite") {
-		return difficulty{Tier: TierLight, Reason: "background model " + model}
+		return tierOf(TierLight, 0, []Code{code(SigBackgroundModel, model)})
 	}
 	turn := latestUserText(m)
 	sys := strings.ToLower(m.System.Text())
 	lowTurn := strings.ToLower(turn)
 	for _, mark := range backgroundMarks {
 		if strings.Contains(sys, mark) || strings.Contains(lowTurn, mark) {
-			return difficulty{Tier: TierLight, Reason: "background request (" + mark + ")"}
+			return tierOf(TierLight, 0, []Code{code(SigBackground, mark)})
 		}
 	}
 
 	score := 0
-	var why []string
-	add := func(n int, reason string) {
+	var why []Code
+	add := func(n int, c Code) {
 		score += n
-		why = append(why, reason)
+		why = append(why, c)
 	}
 
-	switch e := effortOf(m, raw); e {
-	case "high", "xhigh", "max": // the agent's own say outweighs guesses
-		add(4, "effort "+e)
-	case "minimal", "low", "none":
-		add(-2, "effort "+e)
+	effort := effortOf(m, raw)
+	if effort == "minimal" || effort == "low" || effort == "none" {
+		add(-2, code(SigEffort, effort))
 	}
 
 	ctx := contextTokens(m)
 	switch {
 	case ctx >= heavyTokens:
-		add(3, fmt.Sprintf("%dk-token context", ctx/1000))
+		add(3, code(SigContext, fmt.Sprint(ctx/1000)))
 	case ctx >= heavyTokens/3:
-		add(1, fmt.Sprintf("%dk-token context", ctx/1000))
+		add(1, code(SigContext, fmt.Sprint(ctx/1000)))
 	}
 
 	turnTokens := len(turn) / 4
 	switch {
 	case turnTokens >= 2000:
-		add(2, fmt.Sprintf("long prompt (~%dk tokens)", turnTokens/1000))
+		add(2, code(SigLongPrompt, fmt.Sprint(turnTokens/1000)))
 	case turnTokens >= 400:
-		add(1, "long prompt")
+		add(1, code(SigLongPrompt))
+	case turn != "" && turnTokens < 8 && len(m.Messages) <= 2:
+		add(-2, code(SigVeryShortPrompt))
 	case turn != "" && turnTokens < 15 && len(m.Messages) <= 2:
-		add(-1, "short prompt")
+		add(-1, code(SigShortPrompt))
 	}
 
 	if longCode(turn) {
-		add(1, "long code block")
+		add(1, code(SigLongCode))
 	}
 	if hasImages(m) {
-		add(1, "images")
+		add(1, code(SigImages))
 	}
 	if len(m.Tools) == 0 {
-		add(-1, "no tools")
+		add(-1, code(SigNoTools))
 	}
 	if len(m.Messages) >= 60 {
-		add(1, fmt.Sprintf("%d turns deep", len(m.Messages)))
+		add(1, code(SigTurns, fmt.Sprint(len(m.Messages))))
 	}
 	if ws := distinct(heavyWords.FindAllString(turn, -1)); len(ws) > 0 {
-		add(min(len(ws)+1, 3), `"`+strings.Join(ws, `", "`)+`"`)
+		add(min(len(ws)+1, 3), code(SigHeavyWords, ws...))
 	} else if w := lightWords.FindString(turn); w != "" {
-		add(-2, `"`+strings.ToLower(w)+`"`)
+		add(-2, code(SigLightWord, strings.ToLower(w)))
 	}
 
-	d := difficulty{Tier: TierStandard, Score: score}
+	// A high effort is one signal among the others (+2): it adds to a
+	// request something else already marks as more than routine, and
+	// alone it neither makes a request heavy nor lifts a trivial one out
+	// of light. Claude Code asks effort high on every request, "what is
+	// 2+2?" too.
+	if (effort == "high" || effort == "xhigh" || effort == "max") && score > 0 {
+		score += 2
+		why = append([]Code{code(SigEffort, effort)}, why...)
+	}
+
+	tier := TierStandard
 	switch {
 	case score >= 3:
-		d.Tier = TierHeavy
+		tier = TierHeavy
 	case score <= -2:
-		d.Tier = TierLight
+		tier = TierLight
 	}
 	if len(why) == 0 {
-		why = []string{"no strong signal"}
+		why = []Code{code(SigNone)}
 	}
 	if len(why) > 3 {
 		why = why[:3]
 	}
-	d.Reason = strings.Join(why, ", ")
-	return d
+	return tierOf(tier, score, why)
+}
+
+// tierOf is a difficulty of tier, said by its signals.
+func tierOf(tier string, score int, why []Code) difficulty {
+	return difficulty{Tier: tier, Score: score, Codes: why, Reason: signalsText(why)}
 }
 
 // latestUserText is the text of the last user message that has any: in
@@ -256,42 +273,139 @@ func (g *Gateway) tieredGroup(model string) (config.Group, bool) {
 
 // pickTier scores a request for a difficulty-routed group and points it
 // at the tier's ref; other requests are left alone. A tier that serves
-// nothing now (a customised tier naming a group that has become empty)
-// gives way to the first of tierChoices that does, and the request's
-// route row says so (tierFallback); when none does, the request goes on
-// as the tier's own ref and fails there, with that said too.
+// nothing now (a customised tier naming a group that has become empty),
+// or whose every account is resting or used up, gives way to the first
+// of tierChoices that has room, and the request's route row says so
+// (tierFallback); when none does, the request goes on as the tier's own
+// ref and fails or waits there, with that said too.
 func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
 	gr, ok := g.tieredGroup(in.model)
 	if !ok {
 		return
 	}
 	d := classify(in.hub, in.raw, in.model, gr.Tiers.HeavyTokens)
-	in.tier, in.tierWhy, in.tierGroup = d.Tier, d.Reason, gr.ID
-	in.via, _, in.tierFallback = g.tierRoute(ctx, gr, d.Tier)
+	in.tier, in.tierWhy, in.tierCodes, in.tierGroup = d.Tier, d.Reason, d.Codes, gr.ID
+	var fb *Code
+	in.via, _, fb = g.tierRoute(ctx, gr, d.Tier)
+	if fb != nil {
+		in.tierFallback, in.tierFallbackCode = fallbackText(*fb), fb
+	}
 }
 
 // tierRoute is the ref a request of tier to the tiered group gr goes to
-// now, the first of tierChoices that serves a model (the tier's own ref
-// when none does), its targets, and what is to be said when it is not the
-// tier's own.
-func (g *Gateway) tierRoute(ctx context.Context, gr config.Group, tier string) (string, []Target, string) {
+// now, the first of tierChoices that serves a model and has room, its
+// targets, and, when it is not the tier's own, what is to be said
+// (FallEmpty, FallResting, FallNone).
+//
+// A tier whose every account is resting or used up is passed over as one
+// that serves no model: the request goes to a tier with room rather than
+// wait hours for the allowance. Only when no choice has room does it go
+// as the first that serves a model (the tier's own, when it does) and
+// wait there.
+func (g *Gateway) tierRoute(ctx context.Context, gr config.Group, tier string) (string, []Target, *Code) {
 	choices := tierChoices(gr.ID, gr.Tiers, tier)
+	own := choices[0]
+	first := -1 // the first choice that serves a model, room or not
+	var firstTs []Target
 	for i, c := range choices {
 		ts := g.Resolve(ctx, c.ref)
 		if len(ts) == 0 {
 			continue
 		}
-		if i == 0 {
-			return c.ref, ts, ""
+		if first < 0 {
+			first, firstTs = i, ts
 		}
-		return c.ref, ts, fmt.Sprintf("the %s tier (%s) serves no model now: sent to %s (%s)", tier, choices[0].ref, c.what, c.ref)
+		if !hasRoom(ts) {
+			continue
+		}
+		if i == 0 {
+			return c.ref, ts, nil
+		}
+		why := FallEmpty
+		if first == 0 {
+			why = FallResting
+		}
+		fb := code(why, tier, own.ref, c.kind, c.tier, c.ref)
+		return c.ref, ts, &fb
 	}
-	return choices[0].ref, nil, fmt.Sprintf("the %s tier (%s) serves no model now, nor does any other tier or automatic group", tier, choices[0].ref)
+	switch {
+	case first < 0:
+		fb := code(FallNone, tier, own.ref)
+		return own.ref, nil, &fb
+	case first == 0:
+		return own.ref, firstTs, nil
+	}
+	c := choices[first]
+	fb := code(FallEmpty, tier, own.ref, c.kind, c.tier, c.ref)
+	return c.ref, firstTs, &fb
+}
+
+// retier is, for a tiered request nothing served, the targets of the
+// tier it is to go to now, when that is not the one it went to (whose
+// accounts all refused it and rest); none otherwise, or when it was
+// re-tiered already.
+func (g *Gateway) retier(ctx context.Context, in *inbound) []Target {
+	if in.tier == "" || in.retiered {
+		return nil
+	}
+	gr, ok := g.tieredGroup(in.model)
+	if !ok {
+		return nil
+	}
+	ref, ts, fb := g.tierRoute(ctx, gr, in.tier)
+	if ref == in.routeAs() || len(ts) == 0 || !hasRoom(ts) {
+		return nil
+	}
+	in.retiered, in.via = true, ref
+	in.tierFallback, in.tierFallbackCode = "", nil
+	if fb != nil {
+		in.tierFallback, in.tierFallbackCode = fallbackText(*fb), fb
+	}
+	return ts
+}
+
+// fallbackText is a tier fallback in English.
+func fallbackText(c Code) string {
+	tier, ref := c.arg(0), c.arg(1)
+	switch c.Code {
+	case FallNone:
+		return fmt.Sprintf("the %s tier (%s) serves no model now, nor does any other tier or automatic group", tier, ref)
+	case FallResting, FallEmpty:
+		lack := "serves no model"
+		if c.Code == FallResting {
+			lack = "has every account resting or used up"
+		}
+		what := "the " + c.arg(3) + " tier"
+		if c.arg(2) == "auto" {
+			what = "the automatic " + c.arg(3) + " group"
+		}
+		return fmt.Sprintf("the %s tier (%s) %s now: sent to %s (%s)", tier, ref, lack, what, c.arg(4))
+	}
+	return c.Code
+}
+
+// hasRoom reports whether any account of targets may be sent a request
+// now: one not resting, with no window that limits its model used up.
+func hasRoom(ts []Target) bool {
+	now := pool.Now()
+	for _, t := range ts {
+		for _, a := range t.Provider.Accounts() {
+			if a.State.Resting(now) {
+				continue
+			}
+			if spent, _ := a.State.Spent(t.Model); spent {
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // tierChoice is a ref a tiered group's request may be routed as, and what
-// it is, in words.
-type tierChoice struct{ ref, what string }
+// it is: one of the group's tiers (kind "tier") or an automatic group
+// (kind "auto"), of tier.
+type tierChoice struct{ ref, kind, tier string }
 
 // tierChoices are the refs a request of tier may go to, in order: the
 // tier's own (an unset tier: the group itself, its Models else
@@ -303,20 +417,20 @@ func tierChoices(id string, t *config.Tiers, tier string) []tierChoice {
 	if own == "" {
 		own = "group/" + id
 	}
-	out := []tierChoice{{own, "the " + tier + " tier"}}
-	add := func(ref, what string) {
+	out := []tierChoice{{own, "tier", tier}}
+	add := func(ref, kind, of string) {
 		if ref == "" || slices.ContainsFunc(out, func(c tierChoice) bool { return c.ref == ref }) {
 			return
 		}
-		out = append(out, tierChoice{ref, what})
+		out = append(out, tierChoice{ref, kind, of})
 	}
 	order := []string{TierStandard, TierHeavy, TierLight}
 	for _, o := range order {
-		add(t.Ref(o), "the "+o+" tier")
+		add(t.Ref(o), "tier", o)
 	}
-	add(autoTiers.Ref(tier), "the automatic "+tier+" group")
+	add(autoTiers.Ref(tier), "auto", tier)
 	for _, o := range order {
-		add(autoTiers.Ref(o), "the automatic "+o+" group")
+		add(autoTiers.Ref(o), "auto", o)
 	}
 	return out
 }

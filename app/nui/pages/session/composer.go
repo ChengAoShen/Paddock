@@ -901,7 +901,21 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	if !may {
 		return
 	}
+	noAsk := false
+	if w := p.Workspace(); w != nil {
+		for _, pr := range w.Programs {
+			if pr.ID == a.Program && pr.NoAsk {
+				noAsk = true
+			}
+		}
+	}
 	b.PopoverMenuButton(func(m *ui.Menu) {
+		// A program with no ask-first mode says so here: the mode would
+		// otherwise read as a safeguard it is not.
+		if noAsk {
+			m.Item(nui.T("{0} does not ask before changes. Use it only where that is fine.", a.ProgramName)).Disabled(true)
+			m.Separator()
+		}
 		for _, md := range modes {
 			if m.Item(nui.T(md[1])).Radio(cur == md[0]).Subtitle(nui.T(md[2])).Chosen() {
 				setMode(p, a.ID, md[0], 0)

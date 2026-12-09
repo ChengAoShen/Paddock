@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,9 @@ import (
 // stay where they are.
 
 const ours = "paddock"
+
+// kimiModelTable finds the [models."paddock/…"] tables in Kimi's config.
+var kimiModelTable = regexp.MustCompile(`(?m)^[ \t]*\[[ \t]*models[ \t]*\.[ \t]*"(paddock/[^"]+)"`)
 
 func init() {
 	for id, f := range map[string]struct {
@@ -427,6 +431,15 @@ func wireKimi(w *Wiring) error {
 	// declares them (capabilities; support_efforts, default_effort):
 	// verified with kimi-code 2.9.1, dist/main.mjs's model schema
 	key := ours + "/" + w.Model
+	// Models of earlier wirings: their tables would stay in Kimi's model
+	// list, pointing at the pool with facts nobody updates.
+	for _, m := range kimiModelTable.FindAllSubmatch(d.Bytes(), -1) {
+		if old := string(m[1]); old != key {
+			if err := d.Delete("models", old); err != nil {
+				return err
+			}
+		}
+	}
 	caps := []string{"tool_use"}
 	if w.Info.Images {
 		caps = append(caps, "image_in")

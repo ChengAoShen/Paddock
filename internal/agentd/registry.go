@@ -62,6 +62,16 @@ type Agent struct {
 	// the agent's own ACP modes; agents without one are guessed from the
 	// modes they report.
 	Modes *ModeMap `json:"modes,omitempty"`
+	// NoMCP: the agent refuses MCP servers in session/new, so its sessions
+	// get none (no team tools, no browser).
+	NoMCP bool `json:"no_mcp,omitempty"`
+	// NoAsk: the agent changes files without asking in any mode.
+	NoAsk bool `json:"no_ask,omitempty"`
+	// GatewayOnly: the agent is wired to the pool but cannot be driven as
+	// a session (its ACP server bridges to its own gateway).
+	GatewayOnly bool `json:"gateway_only,omitempty"`
+	// SignIn is the agent's own sign-in its sessions need, when any.
+	SignIn string `json:"sign_in,omitempty"`
 }
 
 // TUI says how to run an agent's own interface in a terminal, continuing
@@ -174,6 +184,13 @@ func RegistryID(cfgID string) string {
 	return cfgID
 }
 
+// catalogModes are the modes of catalog agents whose names the guess gets
+// wrong: Goose's are auto (runs everything), approve and smart_approve, so
+// "ask before changes" found none and left it on auto (seen with Goose 1.62).
+var catalogModes = map[string]*ModeMap{
+	"goose": {Ask: []string{"approve"}, Edit: []string{"smart_approve"}, Bypass: []string{"auto"}},
+}
+
 // withCatalog adds the catalog's other ACP agents (Kimi Code, Copilot CLI,
 // Droid, DeepSeek Harness, Codewhale, MiniMax Code, Goose…), started with
 // their own ACP command; they reach the gateway through their wiring
@@ -187,7 +204,14 @@ func withCatalog(list []Agent) []Agent {
 		if have[RegistryID(c.ID)] || len(c.ACP) == 0 {
 			continue
 		}
-		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon, Command: c.ACP[0], Args: append([]string(nil), c.ACP[1:]...)}
+		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon, Command: c.ACP[0], Args: append([]string(nil), c.ACP[1:]...),
+			NoMCP: c.NoMCP, NoAsk: c.NoAsk, GatewayOnly: c.GatewayOnly, SignIn: c.SignIn}
+		if c.ACPBin != "" {
+			if p, err := exec.LookPath(c.ACPBin); err == nil {
+				a.Command, a.Args = p, nil
+			}
+		}
+		a.Modes = catalogModes[c.ID]
 		if len(c.Install) > 0 {
 			a.Install = c.Install[0].Cmd
 		}

@@ -184,6 +184,15 @@ type Informer interface {
 	ModelInfo(model string) (modelinfo.Info, bool)
 }
 
+// Rechecker is a provider whose model list is the vendor's, kept a while:
+// when the vendor answers a request for a model 404, Recheck reads the
+// list again now and reports whether the model is gone from it; Gone
+// says so until a listing has it again.
+type Rechecker interface {
+	Recheck(ctx context.Context, model string) bool
+	Gone(model string) bool
+}
+
 // Provider is a source of models.
 type Provider interface {
 	ID() string

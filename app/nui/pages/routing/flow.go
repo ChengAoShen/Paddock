@@ -463,9 +463,9 @@ func lastDecisions(c *ui.Context, rs []client.RouteEntry) {
 	}
 	ui.Text(c, nui.T("Last decisions")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.Text3).Margin(4, 0, 0, 0)
 	for i, r := range rs {
-		why := r.Decision
-		if why == "" {
-			why = r.Model + " · " + r.Account + " · " + r.Reason
+		why := whyOf(r)
+		if r.DecisionCode == nil && r.Decision == "" {
+			why = r.Model + " · " + r.Account + " · " + why
 		}
 		ui.Row(c.Key(fmt.Sprint("d", i))).Gap(6).AlignItems(ui.Start).Children(func() {
 			ui.Text(c, nui.Clock(r.Time)).FontSize(nui.FS2xs).TextColor(k.Text3).Shrink(0)

@@ -49,7 +49,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		if len(w.Library) == 0 {
 			nui.Empty(c, nui.T("The library is empty"), func() {
-				ui.Text(c, nui.T("Add items with {0}.", "paddock library add")).TextAlign(ui.Center)
+				ui.Text(c, nui.T("Add items with {0}.", "paddock library import")).TextAlign(ui.Center)
 			})
 		}
 		for _, kd := range kinds {

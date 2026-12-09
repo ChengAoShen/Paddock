@@ -1092,7 +1092,7 @@ func (c *conversation) subItem(t time.Time, id string) *SubAgentRef {
 	if ok {
 		it := &c.items[i]
 		if it.Sub == nil {
-			it.Kind, it.Sub = "subagent", &SubAgentRef{Name: "Sub-agent", Status: StatusRunning}
+			it.Kind, it.Sub = "subagent", &SubAgentRef{Name: "Sub-agent", Status: StatusRunning, ToolCall: id}
 			if it.Tool != nil {
 				it.Sub.Task = it.Tool.Title
 				it.Tool = nil
@@ -1109,7 +1109,7 @@ func (c *conversation) subItem(t time.Time, id string) *SubAgentRef {
 	}
 	c.subs[id] = t
 	c.tools[id] = len(c.items)
-	c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{Name: "Sub-agent", Status: StatusRunning}})
+	c.add(Item{Kind: "subagent", Time: t, Sub: &SubAgentRef{Name: "Sub-agent", Status: StatusRunning, ToolCall: id}})
 	if i, ok = c.tools[id]; !ok {
 		return nil
 	}

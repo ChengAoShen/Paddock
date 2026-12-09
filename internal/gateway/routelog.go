@@ -1,10 +1,15 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
+
 	"net/http"
+	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/providers"
 )
 
 // RouteEntry is one request the gateway routed: where it went and why
@@ -59,6 +64,19 @@ type RouteEntry struct {
 	// Resting, on a request nothing served, is every account that could
 	// not serve it: who, why and until when.
 	Resting []Resting `json:"resting,omitempty"`
+	// The words above as codes (reasons.go), for clients to say in their
+	// own language: Reason's (when it is one of the gateway's own, not an
+	// upstream's message), TierReason's signals, Decision, TierFallback.
+	ReasonCodes      []Code        `json:"reason_codes,omitempty"`
+	TierCodes        []Code        `json:"tier_codes,omitempty"`
+	DecisionCode     *DecisionCode `json:"decision_code,omitempty"`
+	TierFallbackCode *Code         `json:"tier_fallback_code,omitempty"`
+}
+
+// because sets the entry's Reason from codes, and the codes beside it.
+func (e *RouteEntry) because(cs ...Code) {
+	e.ReasonCodes = cs
+	e.Reason = reasonsText(cs)
 }
 
 // routeLog keeps the last requests, newest first.
@@ -115,4 +133,28 @@ func (g *Gateway) routesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// dropModel: s's provider answered 404 for its model. When the vendor's
+// model list, read again now, no longer has it, the model is left out of
+// the lists and groups at once (providers.Rechecker), not when the list
+// kept is next read, and the routing log has a row saying so; the
+// request goes on to the next model meanwhile.
+func (g *Gateway) dropModel(ctx context.Context, in *inbound, s seat) {
+	rc, ok := s.t.Provider.(providers.Rechecker)
+	if !ok || !rc.Recheck(ctx, s.t.Model) {
+		return
+	}
+	g.log.Warn("model gone upstream", "target", s.t)
+	group := in.tierGroup
+	if group == "" {
+		group, _ = strings.CutPrefix(in.model, "group/")
+		if group == in.model {
+			group = ""
+		}
+	}
+	e := RouteEntry{Time: time.Now(), Model: in.model, Group: group, Provider: s.t.Provider.ID(), Upstream: s.t.Model,
+		Account: s.a.Label, AccountID: s.a.ID, Status: http.StatusNotFound, Session: in.logSession(), AgentSession: in.agentSession()}
+	e.because(code(ReasonModelGone, s.t.Provider.ID(), s.t.Model))
+	g.routes.add(e)
 }
