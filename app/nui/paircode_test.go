@@ -63,8 +63,8 @@ func newRealPairApp(t *testing.T, url string, lang string) *nui.App {
 func newRealPairAppB(t *testing.T, url string, lang string) (*nui.App, *realPairBackend) {
 	t.Helper()
 	nui.SetLang(lang)
-	client.Language, client.EnglishRoles = lang, lang == "en"
-	t.Cleanup(func() { nui.SetLang("en"); client.Language, client.EnglishRoles = "en", true })
+	client.SetLanguage(lang, lang == "en")
+	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 	src := newResSource()
 	rb := &resBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
 	b := &realPairBackend{resBackend: rb, url: url}

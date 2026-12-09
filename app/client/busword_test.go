@@ -5,9 +5,9 @@ import "testing"
 // Paddock's own words in a team message are in Chinese in a Chinese app;
 // what the agent wrote stays.
 func TestBusTextZh(t *testing.T) {
-	old := Language
-	t.Cleanup(func() { Language = old })
-	Language = "zh"
+	old := Lang()
+	t.Cleanup(func() { setLang(old) })
+	setLang("zh")
 	in := "Report (done): Added the expiry check.\n(reported over the reviewer's objection)\n(branch paddock/x, worktree /w/x)"
 	want := "汇报（完成）：Added the expiry check.\n（审查者反对，仍按完成汇报）\n（分支 paddock/x，工作区 /w/x）"
 	if got := busText("report", in); got != want {
@@ -19,7 +19,7 @@ func TestBusTextZh(t *testing.T) {
 	if got := busText("message", "Report (done): mine"); got != "Report (done): mine" {
 		t.Errorf("an agent's message changed: %q", got)
 	}
-	Language = "en"
+	setLang("en")
 	if got := busText("report", in); got != in {
 		t.Errorf("English changed: %q", got)
 	}

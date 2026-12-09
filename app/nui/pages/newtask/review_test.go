@@ -56,7 +56,7 @@ func TestReviewSwitchShots(t *testing.T) {
 	}
 	for _, w := range []int{1440, 520} {
 		nui.SetLang("zh")
-		client.Language, client.EnglishRoles = "zh", false
+		client.SetLanguage("zh", false)
 		a, _ := newApp(t, "/new")
 		a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 		tt := ui.NewTester(a.View, w, map[int]int{1440: 1600, 520: 2300}[w])
@@ -75,5 +75,5 @@ func TestReviewSwitchShots(t *testing.T) {
 		nuitest.SavePNG(t, filepath.Join(dir, "newtask-switch-"+map[int]string{1440: "wide", 520: "narrow"}[w]+".png"), tt.Image())
 	}
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 }

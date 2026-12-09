@@ -16,7 +16,7 @@ import (
 func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	pending = nil
@@ -262,7 +262,7 @@ func TestShots(t *testing.T) {
 		{"phone", 393, 1700, true, false, nil},
 	} {
 		t.Run(s.name, func(t *testing.T) {
-			client.Language, client.EnglishRoles = "zh", false
+			client.SetLanguage("zh", false)
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
 			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})

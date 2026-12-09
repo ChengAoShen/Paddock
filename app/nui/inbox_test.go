@@ -74,7 +74,7 @@ func TestInboxShowsOnTheConversationsPage(t *testing.T) {
 
 func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := &finishing{Source: client.NewMock(false)}
 	b := &memState{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
 	t.Cleanup(func() { b.Close() })
@@ -225,7 +225,7 @@ func (b *badged) SetInboxBadge(n int) { b.n = n }
 // buttons, and tells the shell the count for the tab's badge.
 func TestInboxOnThePhone(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	pb := &phoneBackend{SourceBackend: nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "ios", Phone: true, ShellVersion: "test"})}
 	b := &badged{phoneBackend: pb}
 	t.Cleanup(func() { pb.Close() })

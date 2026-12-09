@@ -23,7 +23,7 @@ func TestSeatComposerShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	for _, w := range []int{1440, 520} {
-		client.Language, client.EnglishRoles = "zh", false
+		client.SetLanguage("zh", false)
 		nui.SetLang("zh")
 		b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
@@ -52,5 +52,5 @@ func TestSeatComposerShots(t *testing.T) {
 		b.Close()
 	}
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 }

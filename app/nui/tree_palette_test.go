@@ -58,7 +58,7 @@ func TestPaletteRecentProjectsSubAgents(t *testing.T) {
 // among them: the approvals waiting under it.
 func TestFoldedRowShowsBelow(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 1200)
 	tt.Frame()

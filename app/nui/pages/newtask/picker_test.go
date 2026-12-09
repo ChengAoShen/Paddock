@@ -19,7 +19,7 @@ func openPicker(t *testing.T, lang string, w, h int) (*ui.Tester, *recordTasks) 
 	nui.SetLang(lang)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := &recordTasks{Mock: client.NewMock(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })

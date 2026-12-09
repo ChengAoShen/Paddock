@@ -84,8 +84,8 @@ func TestColumnShots(t *testing.T) {
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			nui.SetLang("zh")
-			client.Language, client.EnglishRoles = "zh", false
-			t.Cleanup(func() { nui.SetLang("en"); client.Language, client.EnglishRoles = "en", true })
+			client.SetLanguage("zh", false)
+			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 			a, _ := newApp(t, "/session/"+s.start, false)
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 			tt := ui.NewTester(a.View, s.w, 900)

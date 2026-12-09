@@ -27,7 +27,7 @@ func shotTo(t *testing.T, tt *ui.Tester, name string) {
 // builder (App.NodeMenu) serves both, in the list and in the sidebar.
 func TestRowRightClickMenu(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
-		client.Language, client.EnglishRoles = lang, true
+		client.SetLanguage(lang, true)
 		b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })

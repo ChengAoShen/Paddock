@@ -23,11 +23,11 @@ func TestAgentsLibraryShots(t *testing.T) {
 	}
 	defer func() {
 		nui.SetLang("en")
-		client.Language, client.EnglishRoles = "en", true
+		client.SetLanguage("en", true)
 	}()
 	for _, page := range []string{"agents", "library"} {
 		for _, w := range []int{1440, 1000} {
-			client.Language, client.EnglishRoles = "zh", false
+			client.SetLanguage("zh", false)
 			nui.SetLang("zh")
 			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 			a := nui.New(b, nui.Options{Start: "/" + page, Sync: true})

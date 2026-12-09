@@ -26,7 +26,7 @@ func TestGraphSelectedShots(t *testing.T) {
 	}
 	for _, lang := range []string{"zh", "en"} {
 		for _, sz := range [][2]int{{1440, 900}, {1000, 760}} {
-			client.Language, client.EnglishRoles = lang, lang == "en"
+			client.SetLanguage(lang, lang == "en")
 			nui.SetLang(lang)
 			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 			a := nui.New(b, nui.Options{Start: "/board", Sync: true})
@@ -78,5 +78,5 @@ func TestGraphSelectedShots(t *testing.T) {
 		}
 	}
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 }

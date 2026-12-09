@@ -21,7 +21,7 @@ import (
 // synchronously so that a Tester sees the data at once.
 func newApp(t *testing.T, start string) (*nui.App, client.Source) {
 	t.Helper()
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := client.NewMock(false)
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
@@ -252,7 +252,7 @@ func TestFolderPicker(t *testing.T) {
 	nui.SetLang("en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := &recordTasks{Mock: client.NewMock(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
@@ -349,7 +349,7 @@ func TestFolderPickerDegrades(t *testing.T) {
 	nui.SetLang("en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	for _, perm := range []string{"", "view"} {
 		b := nui.NewSourceBackend(&oldHub{Mock: client.NewMock(false), perm: perm}, nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/new", Sync: true})
@@ -383,7 +383,7 @@ func TestFolderPickerDegrades(t *testing.T) {
 // Start with no prompt on a single agent makes the session and opens it.
 func TestStartSingleWithoutPrompt(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := &recordTasks{Mock: client.NewMock(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
@@ -419,7 +419,7 @@ func TestStartSingleWithoutPrompt(t *testing.T) {
 // goal set on the lead, whose page opens.
 func TestStartGoal(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := &recordTasks{Mock: client.NewMock(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })

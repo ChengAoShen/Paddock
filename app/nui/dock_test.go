@@ -44,7 +44,7 @@ func (d *dockBackend) NewDockShell() {
 
 func newDockApp(t *testing.T, start string) (*nui.App, *dockBackend) {
 	t.Helper()
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	sb := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { sb.Close() })
 	b := &dockBackend{SourceBackend: sb, open: true, tabs: []nui.DockTab{

@@ -64,7 +64,7 @@ func (h hubSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 func nodeApp(t *testing.T, src client.Source, offered bool) (*nui.App, *nodeBackend, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	thisSwitch = nodeSwitch{}

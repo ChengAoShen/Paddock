@@ -60,7 +60,7 @@ func awayApp(t *testing.T, src *awayHub, start, lang string) *nui.App {
 	t.Helper()
 	nui.SetLang(lang)
 	t.Cleanup(func() { nui.SetLang("en") })
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	b := nui.NewSourceBackend(src, nui.Platform{ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})

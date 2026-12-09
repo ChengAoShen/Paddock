@@ -43,8 +43,8 @@ func (p *Paddock) use(kind string) {
 	// computer's own agentd among them): never both.
 	thisNodeLeave(kind)
 	var src client.Source
-	client.Language = uiLanguage()
-	client.EnglishRoles = client.Language != "zh"
+	l := uiLanguage()
+	client.SetLanguage(l, l != "zh")
 	switch kind {
 	case "live":
 		o := client.LiveOptions{FileURL: fileURL}

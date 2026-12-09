@@ -272,7 +272,7 @@ func TestReviewDidNotFinishShots(t *testing.T) {
 	for _, w := range []int{1440, 520} {
 		a, _ := newAppOn(t, func(m *client.Mock) client.Source { return &failedReview{Mock: m} }, "/session/a-lead", false)
 		nui.SetLang("zh")
-		client.Language, client.EnglishRoles = "zh", false
+		client.SetLanguage("zh", false)
 		a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 		tt := ui.NewTester(a.View, w, 900)
 		tt.SetScale(2)
@@ -280,7 +280,7 @@ func TestReviewDidNotFinishShots(t *testing.T) {
 		nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("review-not-finished-%d.png", w)), tt.Image())
 	}
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 }
 
 // Pictures in Chinese for a look (REVIEW_SHOTS=dir): the review sheet, a
@@ -327,8 +327,8 @@ func TestReviewShots(t *testing.T) {
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			nui.SetLang("zh")
-			client.Language, client.EnglishRoles = "zh", false
-			t.Cleanup(func() { nui.SetLang("en"); client.Language, client.EnglishRoles = "en", true })
+			client.SetLanguage("zh", false)
+			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 			a, m := newApp(t, "/session/"+s.start, false)
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 			tt := ui.NewTester(a.View, 1440, 900)

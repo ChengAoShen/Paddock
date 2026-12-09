@@ -24,7 +24,7 @@ import (
 func settingsApp(t *testing.T, lang string, w, h int) (*nui.App, *ui.Tester) {
 	t.Helper()
 	nui.SetLang(lang)
-	client.Language, client.EnglishRoles = lang, lang == "en"
+	client.SetLanguage(lang, lang == "en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})

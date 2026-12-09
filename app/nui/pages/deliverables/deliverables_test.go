@@ -42,14 +42,14 @@ func reset() {
 func zhApp(t *testing.T, start string, w int) (*nui.App, *ui.Tester) {
 	t.Helper()
 	reset()
-	client.Language, client.EnglishRoles = "zh", false
+	client.SetLanguage("zh", false)
 	nui.SetLang("zh")
 	nui.SyncReads = true
 	t.Cleanup(func() {
 		reset()
 		nui.SyncReads = false
 		nui.SetLang("en")
-		client.Language, client.EnglishRoles = "en", true
+		client.SetLanguage("en", true)
 	})
 	b := nui.NewSourceBackend(linkSample{client.NewMock(false)}, nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })

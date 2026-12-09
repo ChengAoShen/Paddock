@@ -465,10 +465,10 @@ func (a *App) applyLang() {
 	l := a.Language()
 	SetLang(l)
 	// The sample workspace is made in the views' language, its role names
-	// too (client.EnglishRoles, as app/service.go sets them for the web
+	// too (client.SetLanguage, as app/service.go sets them for the web
 	// pages): when the language changes, make it again.
-	if client.Language != l || client.EnglishRoles != (l != "zh") {
-		client.Language, client.EnglishRoles = l, l != "zh"
+	if client.Lang() != l || client.EnglishRolesOn() != (l != "zh") {
+		client.SetLanguage(l, l != "zh")
 		if a.ws != nil && a.ws.Source == "mock" {
 			a.SetSource(a.settings.Source)
 		}

@@ -26,7 +26,7 @@ import (
 func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	states = map[string]*state{}
 	side = false
@@ -567,7 +567,7 @@ func (l long) Session(ctx context.Context, id string) (*client.SessionDetail, er
 // A conversation of thousands of items builds only the rows in view.
 func TestLongConversation(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	states = map[string]*state{}
 	b := nui.NewSourceBackend(long{client.NewMock(false), 3000}, nui.Platform{Sample: true})
