@@ -4,8 +4,8 @@
 //
 //   - Definitions: the team templates (single, lead_workers, versions,
 //     delegated to internal/team), a goal (agentd's session goal on a new
-//     agent or a place), implement + review loop, pipeline, and saved
-//     custom templates of any of them.
+//     agent or a place), pipeline, and saved custom templates of any of
+//     them.
 //   - Runs: each start grows one new tree (a team in the store) and is
 //     recorded with its steps (rounds, stages, events), cost and status;
 //     runs pause, resume and stop, and survive agentd restarts (they come
@@ -129,10 +129,10 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 // D is the time.Duration.
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
-// Limits cap a run. Zero means no limit (review loops get a default cap,
-// see Validate). Hitting a limit pauses the run and asks.
+// Limits cap a run. Zero means no limit. Hitting a limit pauses the run
+// and asks.
 type Limits struct {
-	MaxIterations int      `json:"max_iterations,omitempty"` // review rounds, pipeline stages run
+	MaxIterations int      `json:"max_iterations,omitempty"` // pipeline stages run
 	MaxDuration   Duration `json:"max_duration,omitempty"`   // wall time while running (pauses do not count)
 	MaxCost       float64  `json:"max_cost,omitempty"`       // USD, from the sessions' usage
 }
@@ -312,8 +312,8 @@ func (d *Definition) member(m Member) Member {
 	return m
 }
 
-// Expand fills a prompt template: {{goal}}, {{round}}, {{previous}},
-// {{feedback}}, {{event}}, {{stage}} and any start variable {{name}}.
+// Expand fills a prompt template: {{goal}}, {{title}}, {{previous}},
+// {{event}}, {{stage}} and any start variable {{name}}.
 func Expand(tpl string, vars map[string]string) string {
 	if !strings.Contains(tpl, "{{") {
 		return tpl

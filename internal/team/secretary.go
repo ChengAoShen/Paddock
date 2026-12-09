@@ -188,17 +188,6 @@ func (h *Hub) SecretaryDir() string { return filepath.Join(h.opts.Home, "secreta
 // SecretaryID is the secretary's session ("" when it has none).
 func (h *Hub) SecretaryID() string { return h.secRecord().Session }
 
-// isSecretary says whether id is the secretary's session.
-func (h *Hub) isSecretary(id string) bool {
-	if id == "" {
-		return false
-	}
-	if meta, err := h.m.Session(id); err == nil {
-		return meta.Role == agentd.RoleSecretary
-	}
-	return false
-}
-
 // Secretary describes it.
 func (h *Hub) Secretary() SecretaryState {
 	r := h.secRecord()

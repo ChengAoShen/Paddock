@@ -60,7 +60,7 @@ func (x *job) vars(extra map[string]string) map[string]string {
 	for k, s := range extra {
 		v[k] = s
 	}
-	// The goal may use the variables too ({{iteration}}, {{event}}, …).
+	// The goal may use the variables too ({{event}}, …).
 	v["goal"] = Expand(v["goal"], v)
 	return v
 }

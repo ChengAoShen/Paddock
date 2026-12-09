@@ -1,17 +1,14 @@
 package secure
 
 import (
-	"context"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
 	"sync"
-
-	"github.com/coder/websocket"
 )
 
-// MsgConn carries whole messages: a framed byte stream, a WebSocket, a
+// MsgConn carries whole messages: a framed byte stream, an in-memory pipe, a
 // relay channel. Implementations allow one reader and one writer at a time
 // concurrently; Close unblocks both.
 type MsgConn interface {
@@ -71,42 +68,6 @@ func (s *stream) RemoteAddr() net.Addr {
 		return c.RemoteAddr()
 	}
 	return nil
-}
-
-// WebSocket carries one message per binary WebSocket message.
-func WebSocket(c *websocket.Conn) MsgConn {
-	ctx, cancel := context.WithCancel(context.Background())
-	return &wsConn{c: c, ctx: ctx, cancel: cancel}
-}
-
-type wsConn struct {
-	c      *websocket.Conn
-	ctx    context.Context
-	cancel context.CancelFunc
-}
-
-func (w *wsConn) ReadMsg() ([]byte, error) {
-	for {
-		typ, p, err := w.c.Read(w.ctx)
-		if err != nil {
-			return nil, err
-		}
-		if typ == websocket.MessageBinary {
-			return p, nil
-		}
-	}
-}
-
-func (w *wsConn) WriteMsg(p []byte) error {
-	if len(p) > MaxMsg {
-		return ErrTooLarge
-	}
-	return w.c.Write(w.ctx, websocket.MessageBinary, p)
-}
-
-func (w *wsConn) Close() error {
-	w.cancel()
-	return w.c.Close(websocket.StatusNormalClosure, "")
 }
 
 // Pipe returns two connected in-memory MsgConns (tests, in-process links).
