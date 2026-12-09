@@ -17,7 +17,7 @@ deliverables
 subscriptions
 routing
 agents
-library
+extensions
 
 == Machines and phone | 机器和手机
 hub

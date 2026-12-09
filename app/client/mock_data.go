@@ -300,10 +300,12 @@ func seed(now time.Time) *mockState {
 	w.Library = []LibraryItem{
 		{ID: "l-style", Kind: "instructions", Name: "House style", Description: "Go and TypeScript conventions, commit messages, review checklist.", Targets: []string{"claude", "codex", "antigravity", "opencode"}, Updated: ago(26 * time.Hour)},
 		{ID: "l-paddock", Kind: "instructions", Name: "Team etiquette", Description: "How to use the paddock tools: report, share, ask before large refactors.", Targets: []string{"claude", "codex", "antigravity", "opencode", "kimi"}, Updated: ago(3 * time.Hour)},
-		{ID: "l-github", Kind: "mcp", Name: "github", Description: "GitHub MCP server: issues, PRs, checks.", Targets: []string{"claude", "codex", "opencode"}, Missed: []LibraryMiss{{Agent: "goose", Why: "own"}}, Updated: ago(4 * 24 * time.Hour)},
+		{ID: "l-github", Kind: "mcp", Name: "github", Description: "GitHub MCP server: issues, PRs, checks.", Targets: []string{"claude", "codex", "opencode"}, Missed: []LibraryMiss{{Agent: "goose", Why: "own"}}, Updated: ago(4 * 24 * time.Hour),
+			From: &LibrarySource{Catalog: "mcp:github/github-mcp-server", Repo: "github/github-mcp-server", License: "Open licence: MIT"}},
 		{ID: "l-pg", Kind: "mcp", Name: "postgres (read-only)", Description: "Staging database, read-only role.", Targets: []string{"claude", "codex"}, Updated: ago(9 * 24 * time.Hour)},
 		{ID: "l-notes", Kind: "skill", Name: "release-notes", Description: "Writes release notes from merged branches.", Targets: []string{"claude", "kimi", "opencode"}, Missed: []LibraryMiss{{Agent: "codewhale", Why: "unsupported"}}, Updated: ago(2 * 24 * time.Hour)},
-		{ID: "l-skill-humanizer", Kind: "skill", Name: "humanizer", Description: "Rewrites text so it no longer sounds machine-written.", Targets: []string{"claude", "codex", "opencode", "kimi"}, Updated: ago(12 * 24 * time.Hour)},
+		{ID: "l-skill-humanizer", Kind: "skill", Name: "humanizer", Description: "Rewrites text so it no longer sounds machine-written.", Targets: []string{"claude", "codex", "opencode", "kimi"}, Updated: ago(12 * 24 * time.Hour),
+			From: &LibrarySource{Catalog: "skill:blader/humanizer", Repo: "blader/humanizer", Commit: "5d1e0c94b7a3f2e8c6d4a1b9e7f3c2d1a0b8e6f4", License: "Open licence: MIT"}},
 		{ID: "l-sec", Kind: "subagent", Name: "security-reviewer", Description: "Reviews auth and crypto changes; never edits.", Targets: []string{"claude", "opencode"}, Updated: ago(30 * time.Hour)},
 	}
 

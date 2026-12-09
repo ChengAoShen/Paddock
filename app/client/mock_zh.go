@@ -264,6 +264,7 @@ var mockZh = map[string]string{
 	"Writes release notes from merged branches.":                               "根据已合并分支撰写发布说明。",
 	"Staging database, read-only role.":                                        "预发数据库，只读角色。",
 	"GitHub MCP server: issues, PRs, checks.":                                  "GitHub MCP 服务：issue、PR、检查。",
+	"Rewrites text so it no longer sounds machine-written.":                    "改写文本，去掉“AI 腔”。",
 	"Never force-push":                "禁止强制推送",
 	"Reading files is always fine":    "读文件总是允许",
 	"Switch to bypass for 30 minutes": "切换到免审批 30 分钟",

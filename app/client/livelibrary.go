@@ -16,21 +16,41 @@ type wireListing struct {
 		Server struct {
 			URL string `json:"url"`
 		} `json:"server"`
-		Source *struct {
-			When time.Time `json:"imported"`
-		} `json:"source"`
+		Source *wireProv     `json:"source"`
 		Agents []string      `json:"agents"`
 		Missed []LibraryMiss `json:"missed"`
 	} `json:"mcp"`
 	Skills []struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Source      *struct {
-			When time.Time `json:"imported"`
-		} `json:"source"`
-		Agents []string      `json:"agents"`
-		Missed []LibraryMiss `json:"missed"`
+		Name        string        `json:"name"`
+		Description string        `json:"description"`
+		Source      *wireProv     `json:"source"`
+		Agents      []string      `json:"agents"`
+		Missed      []LibraryMiss `json:"missed"`
 	} `json:"skills"`
+}
+
+// wireProv is where a library item came from (internal/library
+// Provenance).
+type wireProv struct {
+	Kind    string    `json:"kind"`
+	Source  string    `json:"source"`
+	Commit  string    `json:"commit"`
+	Catalog string    `json:"catalog"`
+	License string    `json:"license"`
+	Risk    string    `json:"risk"`
+	When    time.Time `json:"imported"`
+}
+
+// from is the catalog entry it was installed from, nil for none.
+func (p *wireProv) from() *LibrarySource {
+	if p == nil || p.Catalog == "" {
+		return nil
+	}
+	s := &LibrarySource{Catalog: p.Catalog, Commit: p.Commit, License: p.License, Risk: p.Risk}
+	if !strings.Contains(p.Source, "://") {
+		s.Repo = p.Source
+	}
+	return s
 }
 
 // Library is the Hub's library as the Library page lists it: each item
@@ -52,14 +72,14 @@ func (a *Agentd) Library(ctx context.Context) []LibraryItem {
 		}
 		it := LibraryItem{ID: "mcp-" + m.Name, Kind: "mcp", Name: m.Name, Description: strings.TrimSpace(desc), Targets: nonNil(m.Agents), Missed: m.Missed}
 		if m.Source != nil {
-			it.Updated = m.Source.When
+			it.Updated, it.From = m.Source.When, m.Source.from()
 		}
 		out = append(out, it)
 	}
 	for _, s := range w.Skills {
 		it := LibraryItem{ID: "skill-" + s.Name, Kind: "skill", Name: s.Name, Description: s.Description, Targets: nonNil(s.Agents), Missed: s.Missed}
 		if s.Source != nil {
-			it.Updated = s.Source.When
+			it.Updated, it.From = s.Source.When, s.Source.from()
 		}
 		out = append(out, it)
 	}

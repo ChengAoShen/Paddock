@@ -14,3 +14,9 @@
 
 /demo/wasm_exec.js
   Cache-Control: no-cache
+
+# The Extensions catalog (site/catalog, made by site/tools/catalog): the
+# Hubs ask for it at most daily with its ETag.
+/catalog/*
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600

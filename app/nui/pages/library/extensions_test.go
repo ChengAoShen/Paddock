@@ -135,7 +135,8 @@ func TestExtensionsReach(t *testing.T) {
 func TestExtensionsInstallSkill(t *testing.T) {
 	m, tt := extApp(t, "/library", nil)
 	openItem(t, tt, "scientific-figure-making")
-	has(t, tt, "ChenLiu-1996/figures4papers", "CC BY-NC 4.0: non-commercial use only", "SKILL.md", "references/api.md",
+	has(t, tt, "ChenLiu-1996/figures4papers", "Non-commercial use only (the author's terms): CC-BY-NC-4.0", "SKILL.md", "references/api.md",
+		"As it is at daa2833, the commit the catalog pins.", "Needs", "python: matplotlib",
 		"Linked into", "~/.claude/skills/scientific-figure-making", "Goes to", "Claude Code", "When used",
 		"A skill is instructions the agent reads; an MCP server is a program that runs on your machine. Install only from sources you trust.",
 		"daa2833")
@@ -162,7 +163,7 @@ func TestExtensionsInstallSkill(t *testing.T) {
 func TestExtensionsSecretAndUpdate(t *testing.T) {
 	_, tt := extApp(t, "/library", nil)
 	openItem(t, tt, "Framelink Figma")
-	has(t, tt, "Runs on this machine", "npx -y figma-developer-mcp@0.13.2 --stdio", "Secrets it asks for", "FIGMA_API_KEY", "Fill in the secrets it needs to install it.")
+	has(t, tt, "Runs on this machine", "npx -y figma-developer-mcp@0.13.2 --stdio", "Secrets it asks for", "FIGMA_API_KEY", "Fill in the values it needs to install it.")
 	if b, ok := tt.AccessByRole(ui.RoleButton, "Install"); !ok || !b.Disabled {
 		t.Fatalf("Install with no secret: %+v %v", b, ok)
 	}
@@ -302,4 +303,50 @@ func TestExtensionsCollection(t *testing.T) {
 	if !slices.Contains(got, "brainstorming") || slices.Contains(got, "writing-plans") {
 		t.Fatalf("installed %v", got)
 	}
+}
+
+// A Hub without the catalog says so on the tabs; Installed still works.
+func TestExtensionsOldHub(t *testing.T) {
+	_, tt := extApp(t, "/library", func(m *client.Mock) { m.SetCatalogTrouble(true, "") })
+	has(t, tt, "This Hub needs updating to show the catalog")
+	if err := tt.Click("Installed"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	has(t, tt, "MCP servers", "Import")
+}
+
+// A failed install says why in plain words, in the detail (from a card
+// too: the detail opens with it).
+func TestExtensionsInstallError(t *testing.T) {
+	_, tt := extApp(t, "/library", func(m *client.Mock) { m.SetCatalogTrouble(false, "commit-gone") })
+	searchFor(t, tt, "diagram-design")
+	if err := tt.Click("Install"); err != nil {
+		t.Fatal(err)
+	}
+	until(t, tt, "Its repository no longer has the version the catalog pins.")
+	has(t, tt, "Linked into")
+}
+
+// Installed lists where an item came from in the catalog, and offers an
+// update when the catalog has moved on; the update says what changes.
+func TestExtensionsInstalledSources(t *testing.T) {
+	_, tt := extApp(t, "/library?tab=installed", nil)
+	has(t, tt, "From the catalog: blader/humanizer · 5d1e0c9 · Open licence: MIT", "Update available", "Details")
+	if err := tt.Click("Update available"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	has(t, tt, "What the update changes", "references/patterns.md", "Update to a32f244")
+}
+
+// A collection's skill shows its SKILL.md on demand.
+func TestExtensionsCollectionPeek(t *testing.T) {
+	_, tt := extApp(t, "/library", nil)
+	openItem(t, tt, "superpowers")
+	if err := tt.Click("Show brainstorming's SKILL.md"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	has(t, tt, "brainstorming · SKILL.md", "Hide")
 }

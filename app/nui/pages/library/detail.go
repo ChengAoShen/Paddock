@@ -3,9 +3,11 @@ package library
 // An item's detail, before and after it is installed: where it comes
 // from, its stars, last update and licence in plain words, what it needs,
 // which programs here it reaches, and exactly what installing does (a
-// skill's SKILL.md and the files linked where; a server's command or URL
-// and the secrets it asks for; a collection's skills to pick; a risk
-// note above the buttons). A sheet from the right side, from the bottom
+// skill's SKILL.md at the pinned commit, fetched through the Hub and shown
+// as plain text, and the folders each program links; a server's command
+// or URL, the values it asks for and the config each program gets; a
+// collection's skills to pick; an update's changes; a risk note or a
+// caveat above the buttons). A sheet from the right side, from the bottom
 // on a phone.
 
 import (
@@ -52,11 +54,20 @@ func detail(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it clien
 				detailBody(c, p, st, w, it)
 			})
 		})
-		if it.Risk.En != "" {
-			// Above the buttons, where it is read before installing.
-			ui.Row(c).Gap(8).Margin(0, 20, 12, 20).Padding(10, 12).Radius(nui.RTile).Background(k.OrangeBG).AlignItems(ui.Start).Children(func() {
+		// Above the buttons, where it is read before installing.
+		for _, note := range []client.Words{it.Risk, it.Caveat} {
+			if note.En == "" {
+				continue
+			}
+			ui.Row(c.Key(note.En)).Gap(8).Margin(0, 20, 12, 20).Padding(10, 12).Radius(nui.RTile).Background(k.OrangeBG).AlignItems(ui.Start).Children(func() {
 				nui.Icon(c, "bolt", 14).TextColor(k.OrangeFG)
-				ui.Text(c, it.Risk.In(nui.Lang())).FontSize(nui.FSSm).FontWeight(550).TextColor(k.OrangeFG).Grow(1).MinWidth(0)
+				ui.Text(c, note.In(nui.Lang())).FontSize(nui.FSSm).FontWeight(550).TextColor(k.OrangeFG).Grow(1).MinWidth(0)
+			})
+		}
+		if e := st.errs[it.ID]; e != "" {
+			ui.Row(c).Gap(8).Margin(0, 20, 12, 20).Padding(10, 12).Radius(nui.RTile).Background(k.RedBG).AlignItems(ui.Start).Children(func() {
+				nui.Icon(c, "xmark", 12).TextColor(k.RedFG).Margin(2, 0, 0, 0)
+				ui.Text(c, e).FontSize(nui.FSSm).FontWeight(550).TextColor(k.RedFG).Grow(1).MinWidth(0)
 			})
 		}
 		ui.Row(c).Padding(12, 20, 14, 20).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline).AlignItems(ui.Center).Children(func() {
@@ -79,7 +90,7 @@ func repoLink(c *ui.Context, it client.CatalogItem) {
 		}
 		nui.Icon(c, "open", 11)
 	})
-	if b.Clicked() {
+	if b.Clicked() && it.URL != "" {
 		c.OpenURL(it.URL)
 	}
 }
@@ -107,8 +118,7 @@ func detailBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 		if len(it.When.En) > 0 {
 			fact(c, nui.T("When used"), func() { ui.Text(c, it.When.In(nui.Lang())).FontSize(nui.FSSm).TextColor(k.Text) })
 		}
-		// The catalog says what it needs in English only, so far.
-		if len(it.Needs) > 0 && nui.Lang() != "zh" {
+		if len(it.Needs) > 0 {
 			fact(c, nui.T("Needs"), func() {
 				ui.Column(c).Gap(3).MinWidth(0).Children(func() {
 					for _, n := range it.Needs {
@@ -127,14 +137,21 @@ func detailBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 			})
 		}
 	})
+	if it.Manual() {
+		manualBlock(c, it)
+		return
+	}
 	reachBlock(c, w, it)
+	if it.Update() {
+		changesBlock(c, p, st, it)
+	}
 	if len(it.Skills) > 1 {
-		pickBlock(c, st, it)
+		pickBlock(c, p, st, it)
 	}
 	if it.Kind == "skill" && len(it.Skills) > 1 {
-		placesBlock(c, p, w, it, nui.T("Linked into"))
+		placesBlock(c, p, st, w, it, nui.T("Linked into"))
 	} else if it.Kind == "skill" {
-		skillPlan(c, p, w, it)
+		skillPlan(c, p, st, w, it)
 	} else {
 		serverPlan(c, p, st, w, it)
 	}
@@ -143,14 +160,22 @@ func detailBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 		ui.Text(c, nui.T("A skill is instructions the agent reads; an MCP server is a program that runs on your machine. Install only from sources you trust.")).
 			FontSize(nui.FSSm).TextColor(k.Text2).Grow(1).MinWidth(0)
 	})
-	if e := st.errs[it.ID]; e != "" {
-		nui.ErrorText(c, e)
-	}
+	ui.Text(c, nui.T("Paddock links to the author's repository and does not redistribute it; the licence and the notes are the author's.")).
+		FontSize(nui.FSXs).TextColor(k.Text3)
+}
+
+// manualBlock is a server the catalog has no command for: set up by hand.
+func manualBlock(c *ui.Context, it client.CatalogItem) {
+	ui.Column(c).Children(func() {
+		heading(c, nui.T("Set up by hand"))
+		nui.Faint(c, nui.T("The catalog has no pinned command for it. Its repository says how to run it; add it under Installed with Import."))
+		notesBlock(c, it)
+	})
 }
 
 // pickBlock lists a collection's skills with a box each, all picked at
-// first, with All and None.
-func pickBlock(c *ui.Context, st *state, it client.CatalogItem) {
+// first, with All and None; each one's SKILL.md opens under the list.
+func pickBlock(c *ui.Context, p *nui.Page, st *state, it client.CatalogItem) {
 	k := nui.Tok(c)
 	off := st.unpicked[it.ID]
 	if off == nil {
@@ -189,12 +214,32 @@ func pickBlock(c *ui.Context, st *state, it client.CatalogItem) {
 							if s.Risk.En != "" {
 								nui.Pill(c, nui.T("Risk"), nui.ToneWarn).Tooltip(s.Risk.In(nui.Lang()))
 							}
+							if slices.Contains(it.InstalledSkills, s.Name) {
+								nui.Pill(c, nui.T("Installed"), nui.ToneOK)
+							}
 						})
 						ui.Text(c, s.Summary.In(nui.Lang())).FontSize(nui.FSXs).TextColor(k.Text2).MaxLines(2)
 					})
+					label := "SKILL.md"
+					if st.peek[it.ID] == s.Name {
+						label = nui.T("Hide")
+					}
+					if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnXs).Label(nui.T("Show {0}'s SKILL.md", s.Name)).Clicked() {
+						if st.peek[it.ID] == s.Name {
+							delete(st.peek, it.ID)
+						} else {
+							st.peek[it.ID] = s.Name
+						}
+					}
 				})
 			}
 		})
+		if n := st.peek[it.ID]; n != "" {
+			ui.Column(c).Margin(10, 0, 0, 0).Children(func() {
+				heading(c, n+" · SKILL.md")
+				skillMDBox(c, p, it, n)
+			})
+		}
 	})
 }
 
@@ -285,33 +330,61 @@ func supportNames(w *client.Workspace, ids []string) string {
 	return strings.Join(out, nui.T(", "))
 }
 
-func loadPlan(p *nui.Page, id string) nui.Data[*client.CatalogPlan] {
-	return nui.Load(p.App, "catalog-plan:"+id, func(ctx context.Context, s client.Source) (*client.CatalogPlan, error) {
+// planKey names the plan of it with the skills picked.
+func planKey(st *state, it client.CatalogItem) string {
+	return "catalog-plan:" + it.ID + "|" + strings.Join(pickedSkills(st, it), ",")
+}
+
+// loadPlan is the Hub's plan for installing it: a dry run of the sync,
+// and an update's changes.
+func loadPlan(p *nui.Page, st *state, it client.CatalogItem) nui.Data[*client.CatalogPlan] {
+	skills := pickedSkills(st, it)
+	return nui.Load(p.App, planKey(st, it), func(ctx context.Context, s client.Source) (*client.CatalogPlan, error) {
 		ci, ok := s.(client.CatalogInstaller)
 		if !ok {
 			return nil, nil
 		}
-		return ci.PlanCatalog(ctx, id)
+		return ci.PlanCatalog(ctx, it.ID, skills)
 	})
+}
+
+// skillMDBox is a skill's SKILL.md at the pinned commit, fetched through
+// the Hub on demand, as plain text.
+func skillMDBox(c *ui.Context, p *nui.Page, it client.CatalogItem, skill string) {
+	k := nui.Tok(c)
+	d := nui.Load(p.App, "skillmd:"+it.ID+"|"+skill, func(ctx context.Context, s client.Source) (string, error) {
+		ci, ok := s.(client.CatalogInstaller)
+		if !ok {
+			return "", nil
+		}
+		return ci.SkillMD(ctx, it.ID, skill)
+	})
+	switch {
+	case !d.Ready:
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 12).Radius(nui.RTile).Background(k.Well).Children(func() {
+			ui.Spinner(c).Size(12, 12)
+			ui.Text(c, nui.T("Reading SKILL.md from its repository…")).FontSize(nui.FSSm).TextColor(k.Text3)
+		})
+	case d.Err != nil:
+		nui.ErrorText(c, errWords(d.Err, it))
+	default:
+		box := ui.Scroll(c).MaxHeight(260).Radius(nui.RTile).Background(k.Well)
+		box.Children(func() {
+			ui.Text(c, strings.TrimRight(d.Value, "\n")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Padding(10, 12).Selectable()
+		})
+		if it.Install.Commit != "" {
+			nui.Faint(c, nui.T("As it is at {0}, the commit the catalog pins.", it.Install.Commit[:7])).Margin(4, 0, 0, 0)
+		}
+	}
 }
 
 // skillPlan is what installing a skill does: its SKILL.md, its files, and
 // the folder each program gets linked.
-func skillPlan(c *ui.Context, p *nui.Page, w *client.Workspace, it client.CatalogItem) {
+func skillPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem) {
 	k := nui.Tok(c)
 	ui.Column(c).Children(func() {
 		heading(c, "SKILL.md")
-		text := it.SkillMD
-		if text == "" {
-			text = fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n# %s\n", it.Name, it.Summary.En, it.Name)
-		}
-		box := ui.Scroll(c).MaxHeight(220).Radius(nui.RTile).Background(k.Well)
-		box.Children(func() {
-			ui.Text(c, strings.TrimRight(text, "\n")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Padding(10, 12).Selectable()
-		})
-		if it.SkillMD == "" {
-			nui.Faint(c, nui.T("Sample: the catalog will show the whole file at the pinned commit.")).Margin(4, 0, 0, 0)
-		}
+		skillMDBox(c, p, it, "")
 	})
 	ui.Column(c).Children(func() {
 		heading(c, nui.T("Files"))
@@ -322,7 +395,7 @@ func skillPlan(c *ui.Context, p *nui.Page, w *client.Workspace, it client.Catalo
 		ui.Column(c).Gap(3).Children(func() {
 			for _, f := range files {
 				ui.Row(c.Key(f.Path)).Gap(8).Children(func() {
-					ui.Text(c, f.Path).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
+					ui.Text(c, f.Path).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Tooltip(f.Path)
 					if f.Bytes > 0 {
 						nui.Faint(c, nui.SizeText(f.Bytes)).Shrink(0)
 					}
@@ -330,14 +403,44 @@ func skillPlan(c *ui.Context, p *nui.Page, w *client.Workspace, it client.Catalo
 			}
 		})
 	})
-	placesBlock(c, p, w, it, nui.T("Linked into"))
+	placesBlock(c, p, st, w, it, nui.T("Linked into"))
+}
+
+// valueFields are text boxes for the values an item asks for, by name,
+// into vals; secret ones hide what is typed.
+func valueFields(c *ui.Context, title string, fields []client.CatalogSecret, vals map[string]string, secret bool) {
+	k := nui.Tok(c)
+	ui.Column(c).Children(func() {
+		heading(c, title)
+		ui.Column(c).Gap(10).Children(func() {
+			for _, s := range fields {
+				ui.Column(c.Key(s.Name)).Gap(4).Children(func() {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, s.Name).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text)
+						if s.Optional {
+							nui.Faint(c, nui.T("optional"))
+						}
+					})
+					hint := s.Hint.In(nui.Lang())
+					if hint == "" {
+						hint = nui.T("Value of {0}", s.Name)
+					}
+					v := vals[s.Name]
+					tb := nui.TextBox(c, &v, hint).Tooltip(hint)
+					if secret {
+						tb.Password()
+					}
+					vals[s.Name] = v
+				})
+			}
+		})
+	})
 }
 
 // serverPlan is what installing an MCP server does: the command it runs
-// or the URL it reaches, the sign-in or secrets it asks for, and the
+// or the URL it reaches, the sign-in or values it asks for, and the
 // config each program gets it in.
 func serverPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem) {
-	k := nui.Tok(c)
 	ui.Column(c).Children(func() {
 		if it.Install.URL != "" {
 			heading(c, nui.T("Connects to"))
@@ -347,61 +450,129 @@ func serverPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 		nui.CodeBox(c, it.Command())
 		switch it.Auth {
 		case "oauth":
-			nui.Faint(c, nui.T("Signs in through the browser (OAuth) the first time an agent uses it.")).Margin(6, 0, 0, 0)
+			nui.Faint(c, nui.T("The first time a program uses it, the program asks you to sign in to the vendor in the browser. Paddock does not sign in for you.")).Margin(6, 0, 0, 0)
+		case "header":
+			nui.Faint(c, nui.T("It wants a key from the vendor: add it in each program's own MCP settings after installing.")).Margin(6, 0, 0, 0)
 		case "none":
 			if it.Install.URL != "" {
 				nui.Faint(c, nui.T("No sign-in needed.")).Margin(6, 0, 0, 0)
 			}
 		}
+		if it.AuthNote.En != "" {
+			nui.Faint(c, it.AuthNote.In(nui.Lang())).Margin(4, 0, 0, 0)
+		}
+		if it.Install.Command != "" {
+			nui.Faint(c, nui.T("Nothing runs now: each program starts it when an agent first uses it.")).Margin(6, 0, 0, 0)
+		}
 	})
-	if len(it.Secrets) > 0 {
-		ui.Column(c).Children(func() {
-			heading(c, nui.T("Secrets it asks for"))
-			vals := st.secrets[it.ID]
-			if vals == nil {
-				vals = map[string]string{}
-				st.secrets[it.ID] = vals
-			}
-			ui.Column(c).Gap(10).Children(func() {
-				for _, s := range it.Secrets {
-					ui.Column(c.Key(s.Name)).Gap(4).Children(func() {
-						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, s.Name).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text)
-							if s.Optional {
-								nui.Faint(c, nui.T("optional"))
-							}
-						})
-						v := vals[s.Name]
-						hint := s.Hint.En
-						if nui.Lang() == "zh" {
-							hint = s.Hint.Zh // "" until the catalog has the words
-						}
-						if hint == "" {
-							hint = nui.T("Value of {0}", s.Name)
-						}
-						nui.TextBox(c, &v, hint).Password()
-						vals[s.Name] = v
-					})
-				}
-			})
-			nui.Faint(c, nui.T("Kept in the Hub's secret store; the programs' configs name them as variables, never the values.")).Margin(8, 0, 0, 0)
-		})
+	if len(it.Params) > 0 {
+		vals := st.params[it.ID]
+		if vals == nil {
+			vals = map[string]string{}
+			st.params[it.ID] = vals
+		}
+		valueFields(c, nui.T("Values it needs"), it.Params, vals, false)
 	}
-	placesBlock(c, p, w, it, nui.T("Written into"))
+	if len(it.Secrets) > 0 {
+		vals := st.secrets[it.ID]
+		if vals == nil {
+			vals = map[string]string{}
+			st.secrets[it.ID] = vals
+		}
+		valueFields(c, nui.T("Secrets it asks for"), it.Secrets, vals, true)
+		nui.Faint(c, nui.T("Kept in the library's MCP config on the Hub and written into each program's own config, which starts the server with them.")).Margin(-8, 0, 0, 0)
+	}
+	notesBlock(c, it)
+	placesBlock(c, p, st, w, it, nui.T("Written into"))
 }
 
-// placesBlock lists where each program gets the item, from the source's
-// plan.
-func placesBlock(c *ui.Context, p *nui.Page, w *client.Workspace, it client.CatalogItem, title string) {
-	k := nui.Tok(c)
-	d := loadPlan(p, it.ID)
-	if !d.Ready || d.Value == nil || len(d.Value.Links) == 0 {
+// notesBlock is a server's notes from the catalog.
+func notesBlock(c *ui.Context, it client.CatalogItem) {
+	if len(it.Notes) == 0 {
 		return
 	}
+	k := nui.Tok(c)
+	ui.Column(c).Children(func() {
+		heading(c, nui.T("Notes"))
+		ui.Column(c).Gap(3).Children(func() {
+			for _, n := range it.Notes {
+				ui.Row(c.Key(n.En)).Gap(6).AlignItems(ui.Start).Children(func() {
+					ui.Text(c, "•").FontSize(nui.FSSm).TextColor(k.Text3)
+					ui.Text(c, n.In(nui.Lang())).FontSize(nui.FSSm).TextColor(k.Text2).Grow(1).MinWidth(0)
+				})
+			}
+		})
+	})
+}
+
+// changesBlock is what an update changes: a skill's files, a server's
+// command, from the Hub (which fetches the new commit to compare).
+func changesBlock(c *ui.Context, p *nui.Page, st *state, it client.CatalogItem) {
+	k := nui.Tok(c)
+	d := loadPlan(p, st, it)
+	ui.Column(c).Children(func() {
+		heading(c, nui.T("What the update changes"))
+		switch {
+		case !d.Ready:
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c).Size(12, 12)
+				nui.Faint(c, nui.T("Comparing with the new version…"))
+			})
+			return
+		case d.Err != nil:
+			nui.ErrorText(c, errWords(d.Err, it))
+			return
+		case d.Value == nil:
+			return
+		}
+		pl := d.Value
+		if pl.Was != "" {
+			nui.Faint(c, nui.T("Before"))
+			nui.CodeBox(c, pl.Was)
+			nui.Faint(c, nui.T("After")).Margin(6, 0, 0, 0)
+			nui.CodeBox(c, pl.Now)
+		}
+		if len(pl.Changes) == 0 && pl.Was == "" {
+			nui.Faint(c, nui.T("Its files are the same; only the pinned commit moves on."))
+		}
+		for _, ch := range pl.Changes {
+			ui.Column(c.Key(ch.Skill)).Gap(3).Margin(0, 0, 6, 0).Children(func() {
+				if len(pl.Changes) > 1 || len(it.Skills) > 1 {
+					ui.Text(c, ch.Skill).Font(nui.Mono).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text)
+				}
+				for _, g := range []struct {
+					sign  string
+					files []string
+					fg    ui.Color
+				}{{"+", ch.Added, k.GreenFG}, {"−", ch.Removed, k.RedFG}, {"~", ch.Changed, k.Text2}} {
+					for _, f := range g.files {
+						ui.Row(c.Key(g.sign + f)).Gap(6).Children(func() {
+							ui.Text(c, g.sign).Font(nui.Mono).FontSize(nui.FSXs).TextColor(g.fg).Width(10)
+							ui.Text(c, f).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Tooltip(f)
+						})
+					}
+				}
+			})
+		}
+	})
+}
+
+// placesBlock lists where each program gets the item, from the Hub's
+// dry run of the sync.
+func placesBlock(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem, title string) {
+	k := nui.Tok(c)
+	d := loadPlan(p, st, it)
+	if !d.Ready || d.Value == nil {
+		return
+	}
+	pl := d.Value
 	ui.Column(c).Children(func() {
 		heading(c, title)
+		if len(pl.Links) == 0 {
+			nui.Faint(c, nui.T("No program here gets it."))
+		}
 		ui.Column(c).Gap(5).Children(func() {
-			for _, l := range d.Value.Links {
+			for _, l := range pl.Links {
 				ui.Row(c.Key(l.Program)).Gap(8).AlignItems(ui.Center).Children(func() {
 					icon, name := l.Program, programName(w, l.Program)
 					for _, pr := range w.Programs {
@@ -415,16 +586,24 @@ func placesBlock(c *ui.Context, p *nui.Page, w *client.Workspace, it client.Cata
 				})
 			}
 		})
-		if it.Kind == "skill" {
-			nui.Faint(c, nui.T("The library keeps it in {0}; each program gets a link to it.", d.Value.Keep)).Margin(6, 0, 0, 0)
+		for _, pr := range pl.Problems {
+			nui.Faint(c.Key(pr), pr).Margin(4, 0, 0, 0)
+		}
+		if it.Kind == "skill" && pl.Keep != "" {
+			nui.Faint(c, nui.T("The library keeps it in {0}; each program gets a link to it.", pl.Keep)).Margin(6, 0, 0, 0)
 		}
 	})
 }
 
-// missingSecret says a secret it needs is not filled in.
-func missingSecret(st *state, it client.CatalogItem) bool {
+// missingValue says a value it needs is not filled in.
+func missingValue(st *state, it client.CatalogItem) bool {
 	for _, s := range it.Secrets {
 		if !s.Optional && strings.TrimSpace(st.secrets[it.ID][s.Name]) == "" {
+			return true
+		}
+	}
+	for _, s := range it.Params {
+		if strings.TrimSpace(st.params[it.ID][s.Name]) == "" {
 			return true
 		}
 	}
@@ -434,15 +613,29 @@ func missingSecret(st *state, it client.CatalogItem) bool {
 func detailFoot(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem, closed *bool) {
 	k := nui.Tok(c)
 	busy := st.busy[it.ID]
+	if it.Manual() {
+		ui.Box(c).Grow(1)
+		if it.URL != "" && nui.Btn(c, nui.T("Open its repository"), "open", nui.BtnDefault, nui.BtnMd).Clicked() {
+			c.OpenURL(it.URL)
+		}
+		if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
+			*closed = true
+		}
+		return
+	}
 	if busy {
 		ui.Spinner(c).Size(12, 12)
-		ui.Text(c, nui.T("Installing…")).FontSize(nui.FSSm).TextColor(k.Text2)
+		msg := nui.T("Installing…")
+		if it.Kind == "skill" {
+			msg = nui.T("Downloading from {0}…", repoText(it))
+		}
+		ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
 	} else if it.Installed != "" {
 		if nui.Btn(c, nui.T("Remove"), "", nui.BtnDanger, nui.BtnMd).Clicked() {
 			remove(p, st, it)
 		}
-	} else if missingSecret(st, it) && len(it.Reach(w)) > 0 {
-		nui.Faint(c, nui.T("Fill in the secrets it needs to install it."))
+	} else if missingValue(st, it) && len(it.Reach(w)) > 0 {
+		nui.Faint(c, nui.T("Fill in the values it needs to install it."))
 	}
 	ui.Box(c).Grow(1)
 	if it.Installed != "" && !it.Update() {
@@ -462,7 +655,7 @@ func detailFoot(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 	if it.Update() {
 		label = nui.T("Update to {0}", it.Install.Commit[:7])
 	}
-	ok := !busy && n > 0 && len(it.Reach(w)) > 0 && !missingSecret(st, it)
+	ok := !busy && n > 0 && len(it.Reach(w)) > 0 && (it.Update() || !missingValue(st, it))
 	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 		install(p, st, it, false)
 	}
@@ -476,21 +669,13 @@ func licenseWords(it client.CatalogItem) string {
 	l := it.License
 	switch {
 	case it.NonCommercial():
-		if l == "" {
-			l = "CC BY-NC"
-		}
-		if strings.HasPrefix(l, "CC-BY-NC") {
-			l = "CC BY-NC" + strings.TrimPrefix(strings.ReplaceAll(strings.TrimPrefix(l, "CC-BY-NC"), "-", " "), "")
-		}
 		return nui.T("{0}: non-commercial use only", l)
 	case it.LicenseClass == "none" || l == "":
 		return nui.T("No licence: the author keeps all rights")
-	case it.LicenseClass == "custom" || l == "other" || l == "mixed" || l == "custom":
+	case it.LicenseClass == "custom":
 		return nui.T("Terms of its own: read the licence in the repository")
 	case it.LicenseClass == "copyleft":
 		return nui.T("{0}: free to use; changes you pass on stay open source", l)
-	case strings.HasPrefix(l, "CC-BY"):
-		return nui.T("{0}: free to use with credit to the author", l)
 	}
 	return nui.T("{0}: free to use, commercial use too", l)
 }
