@@ -442,6 +442,10 @@ func (a *App) seekSub(parent, sub string) string {
 	return parent
 }
 
+// AddAgentUnder opens the sheet that adds an agent under agent id (the
+// addagent page sets it): the sidebar's row menu and its "＋".
+var AddAgentUnder func(a *App, id string)
+
 // TakeSubSeek is the in-program sub-agent whose card the conversation of
 // parent is to show, once: OpenAgent asked for it.
 func (a *App) TakeSubSeek(parent string) string {
@@ -542,7 +546,19 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			if ag.Mode == "bypass" {
 				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip(Bypass())
 			}
-			// The "…" stays built (its menu anchors on it) and shows on hover.
+			// "＋" (add an agent under it) and the "…" show on hover; the
+			// "…" stays built (its menu anchors on it).
+			if row.Hovered() && n == 0 && a.canAddUnder(node) {
+				add := ui.ButtonBase(c).Size(18, 18).Radius(RBtn - 2).Center().Shrink(0).TextColor(k.Text3).
+					Label(T("Add an agent under it…")).Tooltip(T("Add an agent under it…"))
+				if add.Hovered() {
+					add.Background(k.Hover).TextColor(k.Text)
+				}
+				add.Children(func() { ui.Text(c, "＋").FontSize(13) })
+				if add.Clicked() {
+					AddAgentUnder(a, ag.ID)
+				}
+			}
 			if mb := a.NodeMenuButton(c, node, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
 				mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
 			}

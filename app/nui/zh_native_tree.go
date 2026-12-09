@@ -4,7 +4,9 @@ package nui
 // the conversation's member cards: added to zhNative.
 func init() {
 	for en, zh := range map[string]string{
-		"Member": "成员",
+		"Member":                               "成员",
+		"Add an agent under it…":               "在它下面添加 Agent…",
+		"It works under {0} and reports to it": "它在 {0} 下面工作，并向它汇报",
 	} {
 		zhNative[en] = zh
 	}

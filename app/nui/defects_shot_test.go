@@ -35,6 +35,31 @@ func TestTreeShots(t *testing.T) {
 			t.Logf("no row %q (the sidebar is a rail at this width)", name)
 		}
 	}
+	hoverRow := func(name string) step {
+		return func(t *testing.T, a *nui.App, tt *ui.Tester) {
+			for _, x := range tt.AccessAll() {
+				if x.Name == name && x.Bounds.X < nui.NavW {
+					tt.Move(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+					return
+				}
+			}
+			t.Logf("no row %q", name)
+		}
+	}
+	rightRow := func(name string) step {
+		return func(t *testing.T, a *nui.App, tt *ui.Tester) {
+			for _, x := range tt.AccessAll() {
+				if x.Name == name && x.Bounds.X < nui.NavW {
+					tt.RightClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+					return
+				}
+			}
+			t.Logf("no row %q", name)
+		}
+	}
+	addUnder := func(id string) step {
+		return func(t *testing.T, a *nui.App, tt *ui.Tester) { nui.AddAgentUnder(a, id) }
+	}
 	for _, s := range []struct {
 		name, start string
 		h           int
@@ -43,6 +68,9 @@ func TestTreeShots(t *testing.T) {
 		{"subagent-click", "/session/a-backend", 900, []step{clickRow("探索代码", 0)}},
 		{"subagent-cmdclick", "/session/a-backend", 900, []step{clickRow("探索代码", ui.Cmd)}},
 		{"member-card", "/session/a-lead", 2400, nil},
+		{"add-hover-plus", "/session/a-lead", 900, []step{hoverRow("安全审查")}},
+		{"add-row-menu", "/session/a-lead", 900, []step{rightRow("登录页")}},
+		{"add-sheet-under", "/session/a-lead", 900, []step{addUnder("a-backend")}},
 	} {
 		for _, w := range []int{1440, 1000} {
 			client.Language, client.EnglishRoles = "zh", false

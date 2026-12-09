@@ -179,6 +179,11 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if n.Root() {
 			splitHint = T("Already an independent tree")
 		}
+		if a.canAddUnder(n) {
+			if item("addagent", "plus", T("Add an agent under it…"), false, T("It works under {0} and reports to it", NodeLabel(n))).Chosen() {
+				AddAgentUnder(a, n.ID)
+			}
+		}
 		if OpenBeside != nil && !a.platform.Phone {
 			if item("beside", "sidebar.right", T("Open beside"), false, T("In a column of its own · ⌘-click")).Chosen() {
 				to := n.ID
@@ -234,6 +239,14 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 			a.OpenNodeDialog(n, "delete")
 		}
 	}
+}
+
+// canAddUnder is whether an agent can be added under node n here: one of
+// a team's agents (not a sub-agent its program runs, not archived) on a
+// device with full permission.
+func (a *App) canAddUnder(n TreeNode) bool {
+	return AddAgentUnder != nil && n.Role != client.RoleSubagent && n.Role != client.RoleHistory && n.HandedTo == "" &&
+		!n.Archived && Can(a.Workspace(), "full")
 }
 
 // ResumeNode starts a stopped conversation's agent again; a failure is

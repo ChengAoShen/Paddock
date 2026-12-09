@@ -505,6 +505,9 @@ type DelegateRequest struct {
 	// from the task.
 	Name string `json:"name,omitempty"`
 	Role string `json:"role,omitempty"`
+	// Parent is the agent of the team the new one works under and reports
+	// to (POST /v1/sessions/{id}/delegate; default the team's lead).
+	Parent string `json:"parent,omitempty"`
 
 	byUser bool // the person delegated (the team API): Name is theirs
 }
