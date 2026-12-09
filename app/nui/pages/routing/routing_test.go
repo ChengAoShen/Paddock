@@ -92,14 +92,14 @@ func TestHubHasAll(t *testing.T) {
 	if tt.HasText("Changing routing needs full permission on") {
 		t.Fatal("the Hub itself told it lacks permission")
 	}
-	for _, s := range append(hidden, "Only when out of quota", "Try it") {
+	for _, s := range append(hidden, "Only when out of quota") {
 		if !tt.HasText(s) {
 			t.Errorf("%q missing on the Hub", s)
 		}
 	}
 }
 
-// Less than full: the flow, the groups, Try it and the log work; what
+// Less than full: the flow, the groups and the log work; what
 // changes anything is hidden, the failover is text; one line says why.
 func TestJoinedApprove(t *testing.T) {
 	src := &joined{Mock: client.NewMock(false), perm: "approve"}
@@ -107,7 +107,7 @@ func TestJoinedApprove(t *testing.T) {
 	if !tt.HasText("Changing routing needs full permission on Mini") {
 		t.Fatalf("%q", tt.Texts())
 	}
-	for _, s := range []string{"Where requests go", "group/auto", "group/coding", "Try it", "Recent requests"} {
+	for _, s := range []string{"Where requests go", "group/auto", "group/coding", "Recent requests"} {
 		if !tt.HasText(s) {
 			t.Errorf("%q missing: it stays visible", s)
 		}

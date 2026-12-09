@@ -15,7 +15,7 @@ import (
 )
 
 // The Routing & groups page over the sample workspace: the flow, the
-// automatic groups, the group editor, Try it, export and import.
+// automatic groups, the group editor, export and import.
 
 func routingApp(t *testing.T, phone bool) (*nui.App, *resSource, *ui.Tester) {
 	t.Helper()

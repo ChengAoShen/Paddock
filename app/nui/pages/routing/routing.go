@@ -34,7 +34,6 @@ type state struct {
 	ed     *editor // the group being made, edited or pinned
 	del    string  // the group whose delete is being confirmed
 	delErr error
-	try    tryState
 	im     importState
 }
 
@@ -94,9 +93,6 @@ func view(c *ui.Context, p *nui.Page) {
 			flowView(c, p, w, &st.flow)
 		}
 		groupsSection(c, p, w, st, edit)
-		if !w.Hub.OldRouting {
-			trySection(c, p, w, &st.try)
-		}
 		failoverCard(c, p, w, edit)
 		// The log.
 		nui.SectLabel(c, nui.T("Recent requests")).Margin(4, 0, 8, 0)
