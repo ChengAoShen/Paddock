@@ -509,28 +509,42 @@ func (a *Agentd) Attachment(ctx context.Context, hash string) (string, []byte, e
 	return res.Header.Get("Content-Type"), b, err
 }
 
+// streamAnswerWait is how long a stream's answer may take to begin.
+var streamAnswerWait = 20 * time.Second
+
 // Events streams a session's events after since (SSE): past events first,
 // then live ones, until ctx ends or the session stops. The channel closes
 // when the stream ends.
 func (a *Agentd) Events(ctx context.Context, id string, since int64) (<-chan AgentdEvent, error) {
+	// No client timeout: the stream is long-lived. Its answer has one: a
+	// Hub that takes the request and says nothing is given up on.
+	ctx, cancel := context.WithCancel(ctx)
+	answered := time.AfterFunc(streamAnswerWait, cancel)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url("/v1/sessions/"+id+"/events?since="+strconv.FormatInt(since, 10)), nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
-	// No client timeout: the stream is long-lived.
 	c := *httpClient(a.HTTP)
 	c.Timeout = 0
 	res, err := c.Do(req)
+	if !answered.Stop() && err == nil {
+		res.Body.Close()
+		err = context.DeadlineExceeded
+	}
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
 		res.Body.Close()
+		cancel()
 		return nil, fmt.Errorf("agentd: events: %s", res.Status)
 	}
 	ch := make(chan AgentdEvent, 64)
 	go func() {
+		defer cancel()
 		defer close(ch)
 		defer res.Body.Close()
 		_ = ReadSSE(res.Body, func(data []byte) bool {

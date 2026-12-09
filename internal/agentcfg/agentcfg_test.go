@@ -213,7 +213,11 @@ func TestPathsPerOS(t *testing.T) {
 	if p := Find("goose").Files(e).Config; !strings.Contains(p, filepath.Join("Block", "goose", "config")) {
 		t.Fatal(p)
 	}
-	if p := Find("crush").Files(e).Config; !strings.Contains(p, "Local") {
+	// Crush's config is under .config on Windows too; Local holds its data file
+	if p := Find("crush").Files(e).Config; p != filepath.Join(e.Home, ".config", "crush", "crush.json") {
+		t.Fatal(p)
+	}
+	if p := crushData(e); p != filepath.Join(`C:\Users\u\AppData\Local`, "crush", "crush.json") {
 		t.Fatal(p)
 	}
 	e.Getenv = func(k string) string { return map[string]string{"CODEX_HOME": "/x/codex"}[k] }

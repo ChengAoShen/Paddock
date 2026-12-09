@@ -279,9 +279,11 @@ var Agents = []*Agent{
 		},
 		Note: "no ACP server yet",
 		Files: func(e Env) Files {
+			// ~/.config on every OS (%LOCALAPPDATA%\crush is its data
+			// file, crushData): Crush 0.105.0, internal/config/load.go GlobalConfig
 			cfg := e.xdg("crush", "crush.json")
-			if e.GOOS == "windows" {
-				cfg = e.localAppData("crush", "crush.json")
+			if v := e.env("CRUSH_GLOBAL_CONFIG"); v != "" {
+				cfg = filepath.Join(v, "crush.json")
 			}
 			return Files{Config: cfg, Instructions: e.xdg("crush", "CRUSH.md"),
 				MCP: cfg, MCPFormat: "crush", MCPKey: []string{"mcp"},
