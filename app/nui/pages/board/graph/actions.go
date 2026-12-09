@@ -2,7 +2,7 @@ package graph
 
 import (
 	"context"
-
+	"slices"
 	"strings"
 	"time"
 
@@ -80,7 +80,7 @@ func (g *gview) act(what, id string) {
 		}
 	case "pin":
 		SetPrefs(func(pr *Prefs) {
-			if contains(pr.PinTop, id) {
+			if slices.Contains(pr.PinTop, id) {
 				var out []string
 				for _, x := range pr.PinTop {
 					if x != id {

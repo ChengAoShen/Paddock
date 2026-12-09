@@ -7,7 +7,6 @@ package devices
 
 import (
 	"context"
-
 	"net"
 	"sort"
 	"strconv"

@@ -248,7 +248,7 @@ func (g *gview) hoverCard() {
 					if m.online {
 						col, word, d = k.GreenFG, nui.T("Online"), k.Green
 					}
-					dot(c, d, 7)
+					nui.Dot(c, d, 7)
 					ui.Text(c, word).FontSize(nui.FSSm).TextColor(col)
 					if m.dev != nil && m.dev.OS != "" {
 						nui.Faint(c, m.dev.OS).SingleLine()

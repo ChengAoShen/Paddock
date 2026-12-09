@@ -32,7 +32,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
-
 	"time"
 
 	"github.com/egoist/mygo/ui"

@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -112,7 +113,7 @@ func (e *editor) readReview(w *client.Workspace, in *client.ReviewInput) {
 	if in == nil {
 		return
 	}
-	e.rvWhat, e.rvBase, e.rvCommit = nonEmpty(in.What, client.ReviewUncommitted), nonEmpty(in.Base, "main"), in.Commit
+	e.rvWhat, e.rvBase, e.rvCommit = cmp.Or(in.What, client.ReviewUncommitted), cmp.Or(in.Base, "main"), in.Commit
 	switch b := in.By; {
 	case b.Session != "":
 		e.rvWho = b.Session
@@ -255,7 +256,7 @@ func (e *editor) rule() (client.AutoRule, string) {
 	w := client.AutoWhen{}
 	switch e.event {
 	case "schedule":
-		w = client.AutoWhen{Kind: client.WhenSchedule, Cron: e.cron(), TZ: nonEmpty(r.When.TZ, localZone()), Missed: r.When.Missed}
+		w = client.AutoWhen{Kind: client.WhenSchedule, Cron: e.cron(), TZ: cmp.Or(r.When.TZ, localZone()), Missed: r.When.Missed}
 		if msg := cronErr(w.Cron); msg != "" {
 			return r, msg
 		}

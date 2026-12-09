@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"slices"
 	"sort"
 
 	"paddock/app/client"
@@ -53,7 +54,7 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		title = task.Title
 	}
 	tree := &Group{Key: tk, Level: "tree", Title: title, Status: statusOf(list, approvals), Collapsed: !open,
-		Agents: list, TaskID: tid, Pinned: contains(inp.PinTop, base)}
+		Agents: list, TaskID: tid, Pinned: slices.Contains(inp.PinTop, base)}
 	for _, a := range list {
 		tree.Approvals += approvals[a.ID]
 		tree.Cost += a.CostUSD

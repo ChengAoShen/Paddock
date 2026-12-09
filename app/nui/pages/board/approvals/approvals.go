@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -825,7 +826,7 @@ func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState,
 				ui.Column(c).Gap(4).Children(func() {
 					for _, o := range q.Options {
 						o := o
-						on := contains(st.ans[q.ID], o.Label)
+						on := slices.Contains(st.ans[q.ID], o.Label)
 						b := ui.ButtonBase(c.Key(o.Label)).MinHeight(30).Padding(4, 10).Gap(8).Radius(nui.RBtn).Justify(ui.Start).
 							Background(k.FieldBG).Border(1, k.FieldBorder).Disabled(!may).Label(o.Label).Tooltip(o.Description)
 						if on {
@@ -1008,15 +1009,6 @@ func Diff(c *ui.Context, text string, max int) ui.Element {
 			})
 		})
 	})
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // ── Phone ───────────────────────────────────────────────────

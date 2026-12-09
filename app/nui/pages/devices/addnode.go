@@ -3,7 +3,6 @@ package devices
 import (
 	"context"
 	"errors"
-
 	"strings"
 
 	"github.com/egoist/mygo/ui"

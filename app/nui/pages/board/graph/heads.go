@@ -3,7 +3,7 @@ package graph
 import (
 	"fmt"
 	"math"
-
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -53,7 +53,7 @@ func (g *gview) regionHead(gr *Group) {
 	dy := max(0, min(top-natural, r[3]-48/v.k))
 	dx := max(0, min(left-r[0], r[2]-hw-32))
 	stuck := dy > .5 || dx > .5
-	pinned := contains(CurrentPrefs().PinTop, baseKey(gr.Key))
+	pinned := slices.Contains(CurrentPrefs().PinTop, baseKey(gr.Key))
 	// Never under the toolbar: a head whose region scrolled away goes
 	// with it.
 	if v.ty+(r[1]+40-h+dy)*v.k < stickTop-0.5 {
@@ -125,7 +125,7 @@ func (g *gview) machineInfo(m machine, fs float32) {
 		if m.online {
 			d = k.Green
 		}
-		dot(c, d, fs*.6)
+		nui.Dot(c, d, fs*.6)
 		ui.Text(c, word).FontSize(fs).TextColor(col).SingleLine()
 	})
 	if d := m.dev; m.online && d != nil && (d.Load > 0 || d.Mem > 0) {
@@ -148,7 +148,7 @@ func (g *gview) treeHead(gr *Group) {
 	r := g.pos("G"+gr.Key, [4]float32{gr.X, gr.Y, gr.W, gr.H})
 	fs := g.fz(12, 13, 18)
 	h := fs * 2.15
-	pinned := contains(CurrentPrefs().PinTop, baseKey(gr.Key))
+	pinned := slices.Contains(CurrentPrefs().PinTop, baseKey(gr.Key))
 	head := g.place(ui.Row(c.Key("th:"+gr.Key)), r[0]-4, r[1]+34-4-h, r[2]+8, h)
 	head.Children(func() {
 		inner := ui.Row(c).Height(h).Padding(0, fs*.2, 0, fs*.45).Gap(fs * .55).Radius(nui.RBtn).AlignItems(ui.Center).MaxWidth(r[2] + 8).Shrink(1).MinWidth(0).Clip()
@@ -160,7 +160,7 @@ func (g *gview) treeHead(gr *Group) {
 			inner.DrawOver(func(p *ui.Painter, rr ui.Rect) { ring(p, rr, 0, nui.RBtn, 2, k.Accent) })
 		}
 		inner.Children(func() {
-			dot(c, statusColor(k, gr.Status), fs*.5)
+			nui.Dot(c, statusColor(k, gr.Status), fs*.5)
 			ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1).Tooltip(gr.Title)
 			if g.lod >= LodNormal {
 				g.wfBadge(gr.TaskID, fs*.8)

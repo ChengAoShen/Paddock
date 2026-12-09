@@ -16,8 +16,8 @@ package graph
 
 import (
 	"math"
+	"slices"
 	"sort"
-
 	"time"
 
 	"paddock/app/client"
@@ -620,7 +620,7 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 			open = true
 		}
 		region := &Group{Key: gk, Level: "region", Title: titleOf(rkey), Status: statusOf(list, approvals), Collapsed: !open,
-			Agents: list, Pinned: contains(pin, gk)}
+			Agents: list, Pinned: slices.Contains(pin, gk)}
 		for _, a := range list {
 			region.Approvals += approvals[a.ID]
 			region.Cost += a.CostUSD
@@ -793,15 +793,6 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 		L.GroupByKey[g.Key] = g
 	}
 	return L
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func abs32(v float32) float32 {

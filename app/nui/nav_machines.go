@@ -2,7 +2,6 @@ package nui
 
 import (
 	"net/url"
-
 	"strings"
 
 	"github.com/egoist/mygo/ui"

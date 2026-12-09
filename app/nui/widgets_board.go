@@ -3,6 +3,7 @@ package nui
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -67,7 +68,7 @@ func BoardQuery(p *Page, patch map[string]string) string {
 	}
 	for k, v := range patch {
 		vals[k] = v
-		if !contains(keys, k) {
+		if !slices.Contains(keys, k) {
 			keys = append(keys, k)
 		}
 	}
@@ -83,15 +84,6 @@ func BoardQuery(p *Page, patch map[string]string) string {
 	return "/board?" + strings.Join(q, "&")
 }
 
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
 // Keep is what the filters keep, nil when there are none (filterKeep).
 func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 	if !f.Any() {
@@ -103,17 +95,17 @@ func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 	}
 	pending := ApprovalsOf(w)
 	return func(a client.Agent) bool {
-		if len(f.Project) > 0 && !contains(f.Project, proj[a.TaskID]) {
+		if len(f.Project) > 0 && !slices.Contains(f.Project, proj[a.TaskID]) {
 			return false
 		}
-		if len(f.Agent) > 0 && !contains(f.Agent, a.Program) {
+		if len(f.Agent) > 0 && !slices.Contains(f.Agent, a.Program) {
 			return false
 		}
 		dev := a.Device
 		if dev == "" {
 			dev = w.Hub.Name
 		}
-		if len(f.Device) > 0 && !contains(f.Device, dev) {
+		if len(f.Device) > 0 && !slices.Contains(f.Device, dev) {
 			return false
 		}
 		if len(f.Status) > 0 {
@@ -434,7 +426,7 @@ func MultiDropdown(c *ui.Context, values *[]string, options []Option, placeholde
 		MenuGlass(c, panel)
 		Scroll(c).Shrink(1).Gap(1).Children(func() {
 			for _, opt := range options {
-				on := contains(*values, opt.Value)
+				on := slices.Contains(*values, opt.Value)
 				it := ui.ButtonBase(c.Key(opt.Value)).MinHeight(32).Padding(0, 10, 0, 6).Gap(8).Radius(RBtn).Justify(ui.Start).Label(opt.Label)
 				if it.Hovered() {
 					it.Background(k.Hover)

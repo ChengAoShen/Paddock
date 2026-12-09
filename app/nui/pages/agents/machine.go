@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -95,17 +96,10 @@ func programsOn(w *client.Workspace, d client.Device) []client.Program {
 	for _, x := range d.Installs {
 		if !seen[x.ID] && x.Installed {
 			seen[x.ID] = true
-			out = append(out, client.Program{ID: x.ID, Name: nonEmpty(x.Name, x.ID), Device: d.Name, Installed: true, Version: x.Version})
+			out = append(out, client.Program{ID: x.ID, Name: cmp.Or(x.Name, x.ID), Device: d.Name, Installed: true, Version: x.Version})
 		}
 	}
 	return out
-}
-
-func nonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // alsoOn is the other machines (online, said so) that have program id.

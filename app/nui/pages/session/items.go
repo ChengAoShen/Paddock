@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"fmt"
-
 	"strings"
 
 	"github.com/egoist/mygo/ui"

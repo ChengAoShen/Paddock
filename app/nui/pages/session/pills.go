@@ -2,9 +2,7 @@ package session
 
 import (
 	"context"
-
 	"math"
-
 	"time"
 
 	"github.com/egoist/mygo/ui"

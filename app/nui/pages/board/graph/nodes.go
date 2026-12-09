@@ -38,10 +38,6 @@ func statusColor(k *nui.Tokens, st string) ui.Color {
 	return k.Gray
 }
 
-func dot(c *ui.Context, col ui.Color, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Radius(size / 2).Background(col).Shrink(0)
-}
-
 // pill is a card's pill: one size from the small text, 1.8em high.
 func pill(c *ui.Context, text string, tone nui.Tone, fs float32) ui.Element {
 	k := nui.Tok(c)
@@ -168,7 +164,7 @@ func (g *gview) markDot(a *client.Agent, size float32, st string, off bool) {
 			col = k.Gray
 		}
 		d := size * .38
-		dot(c, col, d).Absolute().Right(-size*.12).Bottom(-size*.12).Border(2/g.kq, k.SegOn)
+		nui.Dot(c, col, d).Absolute().Right(-size*.12).Bottom(-size*.12).Border(2/g.kq, k.SegOn)
 	})
 }
 
@@ -198,7 +194,7 @@ func (g *gview) counts(gr *Group, fs float32) {
 				continue
 			}
 			ui.Row(c).Gap(fs * .3).AlignItems(ui.Center).Tooltip(nui.T(x.tip)).Children(func() {
-				dot(c, x.col, fs*.6)
+				nui.Dot(c, x.col, fs*.6)
 				ui.Text(c, itoa(x.n)).FontSize(fs).TextColor(k.Text2).FontFeatures("tnum")
 			})
 		}
@@ -613,7 +609,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 		ui.Box(c).Fill().Center().Padding(6).Children(func() {
 			if sub {
 				d := g.fz(6, 12, 10)
-				dot(c, stCol, d)
+				nui.Dot(c, stCol, d)
 			} else {
 				g.markDot(a, tLogo, st, off)
 			}
@@ -626,7 +622,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	case LodMid:
 		ui.Row(c).Fill().Padding(py, px).Gap(tName * .55).AlignItems(ui.Center).Children(func() {
 			if sub {
-				dot(c, stCol, tSm*.55)
+				nui.Dot(c, stCol, tSm*.55)
 				g.name(a, true, tSm, true)
 				return
 			}
@@ -666,7 +662,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	col.Children(func() {
 		if sub {
 			ui.Row(c).Gap(tSm * .5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				dot(c, stCol, tSm*.55)
+				nui.Dot(c, stCol, tSm*.55)
 				g.name(a, true, tSm, true)
 				if near {
 					g.statusTag(a, tSm)
@@ -870,7 +866,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 				pad = px
 			}
 			ui.Row(c).Fill().Padding(py, pad).Gap(tName * .55).AlignItems(ui.Center).Opacity(g.lodIn).Children(func() {
-				dot(c, statusColor(k, gr.Status), tName*.55)
+				nui.Dot(c, statusColor(k, gr.Status), tName*.55)
 				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1).Grow(1)
 				if g.lod == LodMid {
 					g.counts(gr, tSm)
@@ -880,7 +876,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 		}
 		ui.Column(c).Fill().Padding(py, px).Gap(gap).Opacity(g.lodIn).Children(func() {
 			ui.Row(c).Gap(tName * .55).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				dot(c, statusColor(k, gr.Status), tName*.55)
+				nui.Dot(c, statusColor(k, gr.Status), tName*.55)
 				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Grow(1).Shrink(1)
 				g.wfBadge(gr.TaskID, tSm)
 			})
