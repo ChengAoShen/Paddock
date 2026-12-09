@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>规则 · Paddock 文档</title>
+<meta name="description" content="规则会自动给 Agent 派活：某件事发生时（到了时间、发生某个事件、某个 Agent 做完），你选的 Agent 就开始做你写下的事。规则在 Hub 上运行，所以 Hub 所在的机器要开着。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/rules/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/rules/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/rules/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/" aria-current="page">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>规则</h1>
+<p>规则会自动给 Agent 派活：某件事发生时（到了时间、发生某个事件、某个 Agent 做完），你选的 Agent 就开始做你写下的事。规则在 Hub 上运行，所以 Hub 所在的机器要开着。</p>
+<figure><img src="../../../img/docs/rules-zh.jpg" alt="规则页：每条规则写成 何时 → 在哪 → 做什么，带上次运行和下次运行" width="1800" height="1125" loading="lazy"><figcaption>规则页：每条规则写成 何时 → 在哪 → 做什么，带上次运行和下次运行</figcaption></figure>
+<h2 id="examples">从例子开始<a class="hash" href="#examples" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>打开侧栏的 <strong>规则</strong>，点 <strong>新规则</strong>。三个例子会替你把规则填好，你只需选文件夹或 Agent：</p>
+<ol>
+<li><strong>每晚 3 点更新依赖并开 PR</strong>：“更新依赖，跑测试，通过了就开 PR。”</li>
+<li><strong>main 的 CI 失败时让一个 Agent 去修</strong>：“main 的 CI 失败了。从日志里找到原因，修好后开 PR。”</li>
+<li><strong>某个 Agent 做完后交给安全审查</strong>：“合并前检查这次改动有没有安全问题。”</li>
+</ol>
+<h2 id="steps">三步<a class="hash" href="#steps" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>一条规则就是分成三段的一句话，编辑器底部会随着你填写把这句话显示出来。</p>
+<ol>
+<li><strong>什么时候</strong>：到了时间、发生某个事件，或某个 Agent 做完。</li>
+<li><strong>在哪里</strong>：一个已有的 Agent，或者每次在某个文件夹里新开一个团队（单个 Agent、主控 + 成员、多个版本或流水线）。</li>
+<li><strong>做什么</strong>：开始任务、设定目标、把结果交给它，或者一次审查。</li>
+</ol>
+<h2 id="when">什么时候<a class="hash" href="#when" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>触发</th><th>什么时候开始</th></tr></thead>
+<tbody>
+<tr><td>定时</td><td>每天、工作日、每周或每隔几小时；也可以 <strong>手写 cron 表达式</strong></td></tr>
+<tr><td>分支有新提交</td><td>有人推送到这个分支</td></tr>
+<tr><td>有新的 PR、CI 失败</td><td>GitHub 上出现了（每 5 分钟查一次）</td></tr>
+<tr><td>文件改动</td><td>匹配路径的文件变了</td></tr>
+<tr><td>Webhook 被调用</td><td>有人带着规则的令牌向它的地址发请求</td></tr>
+<tr><td>盯一个 PR、一个分支的 CI 或部署</td><td>直到 PR 合并、CI 通过或部署检查通过</td></tr>
+<tr><td>某个 Agent 做完手上的事</td><td>人或规则发起的一轮结束，或 Agent 汇报</td></tr>
+</tbody></table></div>
+<p>定时用这台机器的时区。在命令行里还可以设定机器睡眠时错过的运行怎么办：跳过、补一次，或者每次都补（最多 5 次）。</p>
+<h2 id="safety">安全<a class="hash" href="#safety" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li>上一次运行还没结束，这次触发就跳过。</li>
+<li>同一件事在这些规则之间转满 3 次就停下（“A → B → A → 停”），列表里会写明。</li>
+<li>Agent 做完的事不能再交回给它自己，交给别的 Agent 审查除外。</li>
+<li>交给某个 Agent 的规则会跟着交接走：工作交给现在坐在这个座位上的对话。</li>
+</ul>
+<p><strong>立即运行</strong> 马上运行一条规则，就像时间到了或事件发生了一样。每条规则都有开关，可以关掉；<strong>最近运行</strong> 列出发生了什么，每条都能打开对应的对话。</p>
+<p>命令行：<code>paddock rule</code>（见<a href="../cli/#work">命令行</a>）。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../board/"><small>上一页</small><b>看板和关系图</b></a><a class="next" href="../deliverables/"><small>下一页</small><b>交付物</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/rules.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#examples">从例子开始</a><a href="#steps">三步</a><a href="#when">什么时候</a><a href="#safety">安全</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/rules/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

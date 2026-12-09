@@ -41,6 +41,8 @@ func main() {
 	mock.SetSecretary(true)
 	b := nui.NewSourceBackend(mock, nui.Platform{
 		Browser: runtime.GOOS == "js", Phone: phone, Sample: true, ShellVersion: "web", SystemLanguage: lang,
+		// the phone frame on the website: the page says it is a demo
+		NoSampleChip: phone,
 	})
 	// ?theme=light|dark picks the appearance (the README's screenshots);
 	// without it the demo follows the system's.

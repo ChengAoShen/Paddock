@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting · Paddock Docs</title>
+<meta name="description" content="Detailed under Level also records each request&#39;s route and each Agent&#39;s start and stop; turn it on, reproduce the problem, then copy. From a terminal: paddoc…">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/troubleshooting/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/troubleshooting/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/troubleshooting/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../library/">Library</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/" aria-current="page">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Reference</p>
+<h1>Troubleshooting</h1>
+<h2 id="diagnostics">Report a problem<a class="hash" href="#diagnostics" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol>
+<li>Open <strong>Settings › Diagnostics</strong> and click <strong>Copy diagnostics…</strong>. You see everything before it is copied; it holds no conversation, file contents or keys.</li>
+<li>If the problem is in one conversation, use its <strong>⋯ › Copy this conversation&#39;s diagnostics…</strong> too.</li>
+<li>If the Hub is another machine, copy the Hub&#39;s diagnostics as well (the dialog offers <strong>Get the Hub&#39;s diagnostics</strong>).</li>
+<li>Paste it into a <a href="https://github.com/ChengAoShen/Paddock/issues" target="_blank" rel="noopener">GitHub issue</a> with what you did and what you saw.</li>
+</ol>
+<p><strong>Detailed</strong> under <strong>Level</strong> also records each request&#39;s route and each Agent&#39;s start and stop; turn it on, reproduce the problem, then copy. From a terminal: <code>paddock diagnose</code> and <code>paddock logs --since 15m</code>.</p>
+<h2 id="messages">Common messages<a class="hash" href="#messages" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>You see</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Out of allowance, back at 23:05</td><td>Every account that serves this model is used up or resting. Wait (the Agent goes on by itself), add an account, or pick another model.</td></tr>
+<tr><td>Hub offline</td><td>This device cannot reach the Hub. Is the Hub&#39;s computer on, on the same network, or is the relay on? Paddock keeps trying.</td></tr>
+<tr><td>Hub online, pool not answering</td><td>The Hub&#39;s gateway is not running. Restart Paddock on the Hub.</td></tr>
+<tr><td>Sign-in refused (on a subscription)</td><td>The vendor no longer accepts that sign-in. Sign in again.</td></tr>
+<tr><td>-p mode (on a Claude card)</td><td>Claude Code fell back to its print mode, which uses more allowance. The card&#39;s tip says why.</td></tr>
+<tr><td>This Hub&#39;s version has no rules yet</td><td>The Hub runs an older Paddock. Update it.</td></tr>
+<tr><td>… did not accept your SSH keys</td><td>Enter the machine&#39;s password once: Paddock installs a key and does not save the password.</td></tr>
+<tr><td>… has not let Paddock open this folder</td><td>On macOS, allow Paddock in System Settings › Privacy &amp; Security › Files and Folders on that machine, or pick another folder.</td></tr>
+<tr><td>Camera is off for Paddock</td><td>Allow the camera for Paddock in the phone&#39;s settings, or paste the pairing link instead.</td></tr>
+<tr><td>No team tools: it refuses MCP servers</td><td>That program fails when a conversation brings MCP servers (see <a href="../agents/#limits">Agent programs</a>).</td></tr>
+</tbody></table></div>
+<h2 id="surprises">Things that surprise people<a class="hash" href="#surprises" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>The window closed but Paddock still runs.</strong> The red button hides the window, like <kbd>⌘W</kbd>; Paddock keeps running in the menu bar so your Agents and phone keep working. <kbd>⌘Q</kbd> quits, and asks first when Agents run or devices are connected.</li>
+<li>**A <code>/login</code> in Claude Code did not change the pool.<strong> A program&#39;s own sign-in is in the pool only when its </strong>Add to the pool** switch is on (see <a href="../subscriptions/#kinds">Subscriptions</a>).</li>
+<li><strong>Replies through the pool arrive all at once.</strong> Claude Code through the pool sends a whole message at a time.</li>
+<li><strong>A Codex, Qwen Code or OpenCode Agent that started alone and then joined a team may not have the team tools yet.</strong> These programs may not reload their tool list; start the conversation again.</li>
+<li><strong>Claude Code ignores the SOCKS proxy.</strong> Give it an <code>http://</code> proxy (see <a href="../proxy/">Network proxy</a>).</li>
+<li><strong>An Agent on another machine stopped when the Hub did.</strong> Agents elsewhere use the Hub&#39;s pool; they go on when it is back.</li>
+</ul>
+</article>
+<nav class="dpn"><a class="prev" href="../privacy/"><small>Previous</small><b>Privacy and security</b></a><a class="next" href="../faq/"><small>Next</small><b>FAQ</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/troubleshooting.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#diagnostics">Report a problem</a><a href="#messages">Common messages</a><a href="#surprises">Things that surprise people</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/troubleshooting/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

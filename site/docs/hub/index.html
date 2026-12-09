@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hub and machines · Paddock Docs</title>
+<meta name="description" content="Your network has one Hub: the machine that keeps the Agents, conversations, rules and the pool. The desktop app is a Hub by itself. Other machines run Agents…">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/hub/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/hub/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/hub/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../library/">Library</a>
+    <p>Machines and phone</p>
+    <a href="../hub/" aria-current="page">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Machines and phone</p>
+<h1>Hub and machines</h1>
+<p>Your network has one <strong>Hub</strong>: the machine that keeps the Agents, conversations, rules and the pool. The desktop app is a Hub by itself. Other <strong>machines</strong> run Agents for it; <strong>devices</strong> (phones, another laptop) pair with it to follow along and approve.</p>
+<figure><img src="../../img/docs/devices-en.jpg" alt="Devices › Machines: the Hub and the machines that run Agents for it" width="1800" height="1125" loading="lazy"><figcaption>Devices › Machines: the Hub and the machines that run Agents for it</figcaption></figure>
+<h2 id="ssh">Add a machine over SSH<a class="hash" href="#ssh" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol>
+<li>Open <strong>Devices › Machines</strong> and click <strong>Add a machine</strong> (or <strong>＋ Add a machine over SSH</strong> at the foot of the sidebar).</li>
+<li>Pick a host from your SSH config, or type one.</li>
+<li>The first time, check the host&#39;s fingerprint and click <strong>Trust and add</strong>. If the machine does not take your SSH key, enter its password once to install a key; the password is not saved.</li>
+<li>Paddock connects, puts itself there and starts its agent service. It takes up to a minute the first time. Nothing has to be installed on that machine beforehand.</li>
+</ol>
+<p>The machine then shows on the page and in the sidebar, and you can pick it when you start a team or send a worker. Its Agents use the Hub&#39;s pool: sign-ins and keys stay on the Hub, and the machine&#39;s model requests go back to the Hub through the link. If the link drops, those requests wait for it (up to 15 minutes) and Agents keep running.</p>
+<h2 id="invite">Invite a machine with a code<a class="hash" href="#invite" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>For a machine the Hub cannot reach (behind a firewall, a cloud VM): <strong>Add a machine › Invite it with a code</strong>. Install Paddock there and run the command the page shows (<code>paddock node join …</code>). The machine then reaches the Hub by itself and runs Agents for it.</p>
+<h2 id="second">A second computer<a class="hash" href="#second" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>To work from another laptop with the same Agents: on that laptop choose <strong>Join a network</strong> when Paddock first opens, and paste the pairing link from the Hub&#39;s <strong>Devices › Phones</strong> (<strong>Copy the link</strong>). The laptop then shows the Hub&#39;s work. Its <strong>Also run agents on this machine</strong> switch lets the Hub run Agents on it too.</p>
+<p>When an Agent on another machine starts a web server, a link to <code>localhost</code> in its conversation opens through the Hub on your computer.</p>
+<h2 id="set-hub">Make another machine the Hub<a class="hash" href="#set-hub" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>On <strong>Devices › Machines</strong>, a machine&#39;s menu › <strong>Set as Hub…</strong>: Paddock puts itself on that machine over SSH (macOS, Linux or Windows), starts the services there, pairs this computer with it and offers <strong>Switch to it now</strong>. Nothing moves: conversations and subscriptions on the old Hub stay there. To switch back, use <strong>Set as Hub</strong> on this machine&#39;s card.</p>
+<p>On Linux and macOS the services run until that machine restarts. On Windows, Paddock registers a per-user scheduled task named &#34;Paddock Hub&#34; that starts them at logon; no administrator rights or password needed.</p>
+<h2 id="headless">A Hub without a screen<a class="hash" href="#headless" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>With the <a href="../install/#cli">command-line program</a>:</p>
+<pre><code>./paddock gateway &amp;          # the model gateway (keep it running: nohup, tmux, a service)
+./paddock agentd --detach    # the agent service, in the background
+./paddock hub &amp;              # serves paired devices (local network + encrypted relay)
+./paddock pair --perm full   # prints a pairing link for the app</code></pre>
+<p>Paste the link into the app (<strong>Join a network</strong> when it first opens, or on the Devices page).</p>
+<p>If the Hub stops, Agents on other machines that use its pool stop until it is back.</p>
+</article>
+<nav class="dpn"><a class="prev" href="../library/"><small>Previous</small><b>Library</b></a><a class="next" href="../phone/"><small>Next</small><b>Phone</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/hub.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#ssh">Add a machine over SSH</a><a href="#invite">Invite a machine with a code</a><a href="#second">A second computer</a><a href="#set-hub">Make another machine the Hub</a><a href="#headless">A Hub without a screen</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/hub/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

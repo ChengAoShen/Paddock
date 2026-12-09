@@ -455,3 +455,16 @@ func listTree(dir string) (map[string]string, error) {
 	})
 	return out, err
 }
+
+// Integrity checks a copied database; the package that opens Paddock's
+// databases sets it (internal/store). This package stays free of the
+// database driver: the app's browser build imports it and cannot build
+// the driver. Unset (a build with no databases) nothing is checked.
+var Integrity func(path string) error
+
+func integrity(path string) error {
+	if Integrity == nil {
+		return nil
+	}
+	return Integrity(path)
+}
