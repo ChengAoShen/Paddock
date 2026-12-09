@@ -32,13 +32,26 @@ type Client struct {
 	fw         forwards // forwarded ports (forward.go)
 
 	// remote only
-	opts  ClientOptions
-	mu    sync.Mutex
-	sess  *mux.Session
-	route relay.Route
-	perm  pairing.Perm
-	saves sync.WaitGroup
+	opts ClientOptions
+	// mu guards the fields below; it is never held while the Hub is
+	// reached, so that Route and Perm answer at once while the Hub does
+	// not (an app's pages ask them as they draw).
+	mu     sync.Mutex
+	sess   *mux.Session
+	route  relay.Route
+	perm   pairing.Perm
+	closed bool
+	// dialing lets one (re)connection try at a time; failed is when the
+	// last one failed, and why, for the calls that waited for it.
+	dialing  sync.Mutex
+	failedAt time.Time
+	failErr  error
+	saves    sync.WaitGroup
 }
+
+// ConnectTimeout bounds one try to reach the Hub (every route, each
+// handshake), whatever the caller's context allows.
+const ConnectTimeout = 30 * time.Second
 
 // ClientOptions configure a remote client.
 type ClientOptions struct {
@@ -133,7 +146,8 @@ func newHTTPClient(dial func(ctx context.Context, svc string) (net.Conn, error))
 	}}
 }
 
-func (c *Client) session(ctx context.Context) (*mux.Session, error) {
+// live is the session while it is up.
+func (c *Client) live() *mux.Session {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sess != nil {
@@ -141,9 +155,26 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 		case <-c.sess.Done():
 			c.sess = nil
 		default:
-			return c.sess, nil
 		}
 	}
+	return c.sess
+}
+
+func (c *Client) session(ctx context.Context) (*mux.Session, error) {
+	if ms := c.live(); ms != nil {
+		return ms, nil
+	}
+	asked := time.Now()
+	c.dialing.Lock()
+	defer c.dialing.Unlock()
+	if ms := c.live(); ms != nil {
+		return ms, nil // another call connected while this one waited
+	}
+	if c.failedAt.After(asked) {
+		return nil, c.failErr // another call tried while this one waited
+	}
+	c.mu.Lock()
+	closed := c.closed
 	hub := c.opts.Hub
 	if c.opts.Store != nil {
 		if h, err := c.opts.Store.Get(hub.ID); err == nil {
@@ -151,11 +182,17 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 			c.opts.Hub = hub
 		}
 	}
+	c.mu.Unlock()
+	if closed {
+		return nil, errClosed
+	}
+	ctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
+	defer cancel()
 	var ms *mux.Session
 	var w welcome
 	route, err := relay.Connect(ctx, relay.Target{
 		HubID: hub.ID, Addrs: hub.Addrs, Relay: hub.Relay, Only: c.opts.Only,
-		Token: func() string { return c.opts.Hub.RelayToken },
+		Token: func() string { c.mu.Lock(); defer c.mu.Unlock(); return c.opts.Hub.RelayToken },
 	}, func(ctx context.Context, conn secure.MsgConn, route relay.Route) error {
 		hctx, cancel := context.WithTimeout(ctx, c.opts.HandshakeTimeout)
 		defer cancel()
@@ -174,11 +211,21 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 		return nil
 	})
 	if err != nil {
+		c.failedAt, c.failErr = time.Now(), err
 		return nil, err
 	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		ms.Close()
+		return nil, errClosed
+	}
 	c.sess, c.route, c.perm = ms, route, w.Perm
+	c.mu.Unlock()
 	return ms, nil
 }
+
+var errClosed = errors.New("remote: the connection to the Hub was closed")
 
 func (c *Client) onMessage(p []byte) {
 	var m Message
@@ -390,6 +437,7 @@ func (c *Client) RevokeDevice(ctx context.Context, id string) error {
 func (c *Client) Close() error {
 	c.closeForwards()
 	c.mu.Lock()
+	c.closed = true
 	if c.sess != nil && !c.local {
 		c.sess.Close()
 		c.sess = nil
