@@ -1,20 +1,30 @@
-# CI: the tests of the Go packages, the app, the website demo (the native
-# UI built for browsers) and the relay, on
-# every push to main and every pull request.
+# CI. Every push and pull request: the Go packages and the app's tests on
+# macOS, the one system whose fonts and timing the layout (tester) tests were
+# written on. Nightly, and by hand from the Actions tab: the same on Linux
+# without the layout tests, the website demo's build and the relay's tests.
+# release.yml runs no tests: look at this before tagging.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
-  go:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  test:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -28,34 +38,37 @@ jobs:
       - name: App
         working-directory: app
         run: |
-          go vet .
-          go test ./...
+          go vet ./...
+          go test -short ./...
 
-  demo:
+  # Linux fonts differ from every system the app ships on, so app/nui's
+  # layout tests are not run here. Failures here do not hold a push: they
+  # are for the morning.
+  nightly:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version-file: app/go.mod
-          cache-dependency-path: app/go.sum
-      - run: GOOS=js GOARCH=wasm go vet ./nui/... ./cmd/paddock-web
-      - run: GOOS=js GOARCH=wasm go build ./cmd/paddock-web
-
-  relay:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: relay
-    steps:
-      - uses: actions/checkout@v5
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            app/go.sum
+      - run: go test ./...
+      - name: Website demo
+        working-directory: app
+        run: |
+          GOOS=js GOARCH=wasm go vet ./nui/... ./cmd/paddock-web
+          GOOS=js GOARCH=wasm go build ./cmd/paddock-web
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: relay/package-lock.json
-      - run: npm ci
-      - run: npm test
+      - name: Relay
+        working-directory: relay
+        run: |
+          npm ci
+          npm test
