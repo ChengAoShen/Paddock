@@ -18,6 +18,11 @@ var zhNativeRoute = map[string]string{
 	"Fast mode for {0}": "{0} 可用快速模式",
 	"usage credits":     "使用额外用量额度",
 	"usage credits, once an owner turns it on": "使用额外用量额度，需所有者先开启",
+	// how a Claude account's runs actually went (pages/quotas)
+	"Interactive mode": "交互模式",
+	"-p mode":          "-p 模式",
+	"Running in -p mode, which uses more of the plan": "当前用的是 -p 模式，用量更高",
+	"How Paddock ran Claude Code last":                "Paddock 上次运行 Claude Code 的方式",
 
 	"another account":                                      "另一个账号",
 	"Not sent: this conversation began as {0}":             "未发送：这段对话由 {0} 开始",

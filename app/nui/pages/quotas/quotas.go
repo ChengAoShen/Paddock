@@ -369,6 +369,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 		if a.Error != "" {
 			ui.Text(c, a.Error).FontSize(nui.FSXs).TextColor(k.RedFG)
 		}
+		if a.RunNote != "" {
+			ui.Text(c, nui.T(a.RunNote)).FontSize(nui.FSXs).TextColor(k.OrangeFG).Tooltip(runTip(a))
+		}
 		ui.Box(c).Grow(1)
 		ui.Row(c).Wrap().Gap(6).Children(func() {
 			cat := catName[a.Category]
@@ -394,6 +397,12 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 					tip += " (" + nui.T(a.FastNote) + ")"
 				}
 				chip(c, nui.T("Fast mode")).Tooltip(tip)
+			}
+			switch a.RunMode {
+			case "interactive":
+				chip(c, nui.T("Interactive mode")).Tooltip(runTip(a))
+			case "print":
+				chip(c, nui.T("-p mode")).Tooltip(runTip(a))
 			}
 		})
 	})
@@ -431,6 +440,19 @@ func longTip(a client.Account) string {
 		parts = append(parts, nui.T("Usage credits only for {0}, so the pool uses the standard window", strings.Join(a.LongCredits, ", ")))
 	}
 	return strings.Join(parts, "\n")
+}
+
+// runTip says how a Claude account's latest run ran: the Claude Code
+// version, and why it is -p or doesn't stream.
+func runTip(a client.Account) string {
+	tip := nui.T("How Paddock ran Claude Code last")
+	if a.RunVersion != "" {
+		tip += "\nClaude Code " + a.RunVersion
+	}
+	if a.RunWhy != "" {
+		tip += "\n" + a.RunWhy
+	}
+	return tip
 }
 
 // chip is a .chip with one text, as the cards' foot shows.

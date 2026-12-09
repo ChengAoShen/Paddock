@@ -102,30 +102,68 @@ func TestInteractiveRunIsTheTUI(t *testing.T) {
 	}
 }
 
+// An interactive mode that fails to start falls back to -p, says so in
+// the account's RunMode, and isn't tried again on that Claude Code version
+// for a while; a new version is tried at once.
 func TestInteractiveFallsBackToPrint(t *testing.T) {
 	needTUI(t)
-	for _, env := range []string{"FAKE_TUI_FAIL=1", "FAKE_NO_TAP=1"} {
-		t.Run(env, func(t *testing.T) {
-			b := newFakeMode(t, 2, ModeInteractive, env)
-			log := logTo(b)
-			req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi")}}}
-			body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
-			if !strings.Contains(body, "turn=1") || strings.Contains(body, "mode=tui") {
-				t.Fatalf("%s", body)
-			}
-			if r := onlyRun(t, b); r.tui {
-				t.Fatal("the run is the interactive mode's")
-			}
-			if !strings.Contains(log.String(), "interactive mode didn't start") {
-				t.Fatalf("fallback not logged: %s", log.String())
-			}
-			// the account runs -p for a while, without trying again
-			req2 := translate.MsgRequest{Model: "m2", Messages: []translate.Message{{Role: "user", Content: text("another")}}}
-			readAll(t, b.Serve(context.Background(), Turn{Model: "m2", Req: req2}))
-			if n := strings.Count(log.String(), "interactive mode didn't start"); n != 1 {
-				t.Fatalf("tried the interactive mode %d times", n)
-			}
-		})
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_TUI_FAIL=1", "FAKE_VERSION=2.1.340")
+	log := logTo(b)
+	const fellBack = "didn't start; running claude -p"
+	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi")}}}
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	if !strings.Contains(body, "turn=1") || strings.Contains(body, "mode=tui") {
+		t.Fatalf("%s", body)
+	}
+	if r := onlyRun(t, b); r.tui {
+		t.Fatal("the run is the interactive mode's")
+	}
+	if !strings.Contains(log.String(), fellBack) {
+		t.Fatalf("fallback not logged: %s", log.String())
+	}
+	m, ok := b.RunModeOf("")
+	if !ok || m.Mode != ModePrint || m.Version != "2.1.340" || !strings.Contains(m.Why, "didn't start") || m.Note() == "" {
+		t.Fatalf("run mode %+v %q", m, m.Note())
+	}
+	// the account runs -p for a while, without trying again
+	req2 := translate.MsgRequest{Model: "m2", Messages: []translate.Message{{Role: "user", Content: text("another")}}}
+	readAll(t, b.Serve(context.Background(), Turn{Model: "m2", Req: req2}))
+	if n := strings.Count(log.String(), fellBack); n != 1 {
+		t.Fatalf("tried the interactive mode %d times", n)
+	}
+	if m2, _ := b.RunModeOf(""); m2.Mode != ModePrint || m2.Why != m.Why {
+		t.Fatalf("second run's mode %+v", m2)
+	}
+	// another Claude Code version is tried again
+	b.opt.Env = append(b.opt.Env, "FAKE_VERSION=2.1.341")
+	req3 := translate.MsgRequest{Model: "m3", Messages: []translate.Message{{Role: "user", Content: text("third")}}}
+	readAll(t, b.Serve(context.Background(), Turn{Model: "m3", Req: req3}))
+	if n := strings.Count(log.String(), fellBack); n != 2 {
+		t.Fatalf("a new version: tried the interactive mode %d times in all", n)
+	}
+}
+
+// A Claude Code that loads no tap (2.1.339 and later ignore BUN_OPTIONS)
+// still runs interactive, its replies told whole from the transcript.
+func TestInteractiveWithoutTap(t *testing.T) {
+	needTUI(t)
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_VERSION=2.1.340")
+	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi")}}}
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	for _, want := range []string{"mode=tui", "event: message_start", `"stop_reason":"end_turn"`, `"output_tokens":5`, "event: message_stop"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("no %s in %s", want, body)
+		}
+	}
+	if strings.Contains(body, "fallback_credit") {
+		t.Fatalf("Claude Code's own usage field told: %s", body)
+	}
+	if r := onlyRun(t, b); !r.tui {
+		t.Fatal("the run is -p")
+	}
+	m, ok := b.RunModeOf("")
+	if !ok || m.Mode != ModeInteractive || m.Streaming || m.Why != whyNoTap || m.Note() != "" {
+		t.Fatalf("run mode %+v", m)
 	}
 }
 
