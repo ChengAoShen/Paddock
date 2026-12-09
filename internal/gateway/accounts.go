@@ -96,6 +96,7 @@ func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 	for _, o := range found {
 		o.SetOwnPooled(*req.Pooled)
 	}
+	g.adopt()
 	g.log.Info("own sign-in in the pool", "kind", req.Kind, "pooled", *req.Pooled, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"kind": req.Kind, "pooled": *req.Pooled})

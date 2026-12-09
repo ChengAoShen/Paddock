@@ -1397,6 +1397,7 @@ func (g *Gateway) PollUsage(ctx context.Context) {
 			cancel()
 		}
 	}
+	g.adopt() // a poll reads again who each home is signed in as
 }
 
 func (g *Gateway) status(w http.ResponseWriter, _ *http.Request) {

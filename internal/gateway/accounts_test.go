@@ -218,4 +218,26 @@ func TestOwnLoginStatusAndSetting(t *testing.T) {
 	if st.OwnLogins[0].Pooled || len(g2.provider("claude").Accounts()) != 1 {
 		t.Fatalf("own kept out: %+v %d", st.OwnLogins, len(g2.provider("claude").Accounts()))
 	}
+	g2.SaveState(state)
+
+	// Started again with it kept out, then put back: its history is back
+	// at once.
+	cfg := &config.Config{Discover: new(bool), OwnLogins: map[string]bool{"claude": false},
+		Providers: []config.Provider{{ID: "claude", Kind: "claude", Binary: os.Args[0], Homes: []string{"", made}}}}
+	g3, _ := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := g3.LoadState(state); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(g3.provider("claude").Accounts()); n != 1 {
+		t.Fatalf("kept out at start: %d accounts", n)
+	}
+	srv3 := httptest.NewServer(g3.Handler())
+	defer srv3.Close()
+	req, _ = http.NewRequest(http.MethodPut, srv3.URL+"/paddock/accounts/own", bytes.NewBufferString(`{"kind":"claude","pooled":true}`))
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("put own back: %v", err)
+	}
+	if r := accountBy(t, g3, "a@example.com").State.Snapshot().Requests; r != 1 {
+		t.Fatalf("put back with %d requests", r)
+	}
 }

@@ -110,6 +110,14 @@ func (g *Gateway) claimLocked() {
 	}
 }
 
+// adopt gives an account that joined the pool since the last load (a
+// person signed in again, an own login put back) what was saved of it.
+func (g *Gateway) adopt() {
+	g.saved.mu.Lock()
+	defer g.saved.mu.Unlock()
+	g.claimLocked()
+}
+
 // usageOnly is what of a snapshot saved under a home's id goes to the
 // person signed in there now: the counts, not the windows or the rest.
 func usageOnly(s pool.Snapshot) pool.Snapshot {
