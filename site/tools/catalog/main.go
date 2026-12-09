@@ -1,18 +1,22 @@
 // Command catalog makes the published Extensions catalog from the curated
-// research data: site/catalog/v1.json (what the Hubs fetch from
+// lists: site/catalog/v1.json (what the Hubs fetch from
 // https://paddock.ing/catalog/v1.json), site/catalog/v1.meta.json (its
 // time, counts and sha256) and the app's sample copy
-// (app/client/sample_catalog.json). Run by hand from the repository root:
+// (app/client/sample_catalog.json). From the repository root:
 //
-//	go run ./site/tools/catalog [-in release/research/catalog] [-previous site/catalog/v1.json]
+//	go run ./site/tools/catalog                  make the catalog from data/
+//	go run ./site/tools/catalog -refresh         refresh the facts first (GITHUB_TOKEN; without it a dry run)
+//	go run ./site/tools/catalog -accept REPO...  move reviewed pins, then make the catalog
 //
-// The research files (curated_skills.json, curated_mcp.json) are read as
-// data. The Chinese for their English-only strings (what an item needs, a
-// server's variables, sign-in and notes) is zh.json here; corrections to
-// servers' start commands, their parameters and caveats, and the words for
-// licences with terms of their own are overrides.json. An English string
-// without its Chinese stops the run: the Chinese page hides nothing.
-// See README.md.
+// The lists (data/curated_skills.json, data/curated_mcp.json) came from the
+// research and are edited by hand to add or correct an entry. The Chinese
+// for their English-only strings (what an item needs, a server's
+// variables, sign-in and notes) is zh.json here; corrections to servers'
+// start commands, their parameters and caveats, and the words for licences
+// with terms of their own are overrides.json. An English string without
+// its Chinese stops the run: the Chinese page hides nothing. A refresh
+// (refresh.go) never moves a pin by itself: it reports what changed in
+// REPORT.md for a person to read and accept. See README.md.
 package main
 
 import (
@@ -20,11 +24,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -32,84 +39,175 @@ import (
 	"paddock/internal/library"
 )
 
-type license struct {
-	SPDX   *string `json:"spdx"`
-	Class  string  `json:"class"`
-	NoteEn string  `json:"note_en"`
-	NoteZh string  `json:"note_zh"`
+type config struct {
+	in, here, out, sample, prev, report string
+	today                               string // YYYY-MM-DD, UTC
 }
 
-type skillRepo struct {
-	Repo          string   `json:"repo"`
-	URL           string   `json:"url"`
-	Category      string   `json:"category"`
-	Official      bool     `json:"official"`
-	Stars         int      `json:"stars"`
-	LastPush      string   `json:"last_push"`
-	License       license  `json:"license"`
-	DescriptionEn string   `json:"description_en"`
-	DescriptionZh string   `json:"description_zh"`
-	SkillsTotal   int      `json:"skills_total"`
-	Needs         []string `json:"needs"`
-	Flags         []string `json:"flags"`
-	Pin           struct {
-		Commit string `json:"commit"`
-	} `json:"pin"`
-	Verified bool    `json:"verified"`
-	Added    string  `json:"added"`
-	Skills   []skill `json:"skills"`
+func main() {
+	var cfg config
+	flag.StringVar(&cfg.in, "in", "site/tools/catalog/data", "the curated lists")
+	flag.StringVar(&cfg.here, "here", "site/tools/catalog", "this tool's folder (zh.json, overrides.json)")
+	flag.StringVar(&cfg.out, "out", "site/catalog", "where v1.json and v1.meta.json go")
+	flag.StringVar(&cfg.sample, "sample", "app/client/sample_catalog.json", "the app's sample copy (\"\" for none)")
+	flag.StringVar(&cfg.prev, "previous", "", "the catalog this one replaces (default: the one at -out), for the dates items were added")
+	flag.StringVar(&cfg.report, "report", "site/tools/catalog/REPORT.md", "where a refresh writes its report")
+	refresh := flag.Bool("refresh", false, "refresh stars, dates, archived and heads from GitHub first (GITHUB_TOKEN; without it a dry run)")
+	dry := flag.Bool("dry", false, "with -refresh: say what it would ask, ask nothing, change nothing")
+	accept := flag.Bool("accept", false, "move the pins of the entries named after the flags (owner/repo[@sha], a server's name) to what the last refresh reported")
+	imp := flag.String("import", "", "bring the research's curated files from this folder into -in (replaces the lists)")
+	flag.Parse()
+	if cfg.prev == "" {
+		cfg.prev = filepath.Join(cfg.out, "v1.json")
+	}
+	cfg.today = time.Now().UTC().Format("2006-01-02")
+	if *imp != "" {
+		if err := importResearch(*imp, cfg.in); err != nil {
+			fail(err)
+		}
+	}
+	if *accept && flag.NArg() == 0 {
+		fail(errors.New("-accept names the entries to accept: owner/repo[@sha] or a server's name"))
+	}
+	var err error
+	switch {
+	case *refresh:
+		token := os.Getenv("GITHUB_TOKEN")
+		if token == "" && !*dry {
+			fmt.Println("catalog: GITHUB_TOKEN is not set: a dry run, nothing is asked or changed")
+		}
+		var acc []string
+		if *accept {
+			acc = flag.Args()
+		}
+		var f *fetcher
+		if token != "" && !*dry {
+			f = newFetcher(liveEndpoints, token)
+		}
+		err = runRefresh(cfg, f, acc, os.Stdout)
+	case *accept:
+		err = runAccept(cfg, flag.Args(), os.Stdout)
+	default:
+		var d *data
+		if d, err = loadData(cfg.in); err == nil {
+			_, err = generate(cfg, d, os.Stdout)
+		}
+	}
+	if err != nil {
+		fail(err)
+	}
 }
 
-type skill struct {
-	Name      string   `json:"name"`
-	Path      string   `json:"path"`
-	SummaryEn string   `json:"summary_en"`
-	SummaryZh string   `json:"summary_zh"`
-	WhenEn    string   `json:"when_en"`
-	WhenZh    string   `json:"when_zh"`
-	Needs     []string `json:"needs"`
-	Files     []string `json:"files"`
-	Checked   string   `json:"checked"`
-	RiskEn    string   `json:"risk_note_en"`
-	RiskZh    string   `json:"risk_note_zh"`
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "catalog:", err)
+	os.Exit(1)
 }
 
-type server struct {
-	Name          string  `json:"name"`
-	Repo          *string `json:"repo"`
-	URL           string  `json:"url"`
-	Category      string  `json:"category"`
-	Official      bool    `json:"official"`
-	Vendor        string  `json:"vendor"`
-	DescriptionEn string  `json:"description_en"`
-	DescriptionZh string  `json:"description_zh"`
-	Start         struct {
-		Remote *struct {
-			URL       string `json:"url"`
-			Auth      string `json:"auth"`
-			Transport string `json:"transport"`
-		} `json:"remote"`
-		Stdio *struct {
-			Command string `json:"command"`
-			Pinned  string `json:"pinned_command"`
-		} `json:"stdio"`
-	} `json:"start"`
-	Env []struct {
-		Name     string `json:"name"`
-		What     string `json:"what"`
-		Required bool   `json:"required"`
-	} `json:"env"`
-	Auth     string   `json:"auth"`
-	Needs    []string `json:"needs"`
-	License  license  `json:"license"`
-	Flags    []string `json:"flags"`
-	Stars    int      `json:"stars"`
-	LastPush string   `json:"last_push"`
-	Pin      *struct {
-		Commit string `json:"commit"`
-	} `json:"pin"`
-	Verified bool   `json:"verified"`
-	Added    string `json:"added"`
+// generate makes the catalog from d and writes it; old is the one it
+// replaces (empty when there was none).
+func generate(cfg config, d *data, log io.Writer) (old library.Catalog, err error) {
+	if miss := missingText(d); len(miss) > 0 {
+		return old, fmt.Errorf("%d entries need text or a pin before they can be published:\n  %s", len(miss), strings.Join(miss, "\n  "))
+	}
+	zh := map[string]string{}
+	over := map[string]override{}
+	if err := readJSON(filepath.Join(cfg.here, "zh.json"), &zh); err != nil {
+		return old, err
+	}
+	if err := readJSON(filepath.Join(cfg.here, "overrides.json"), &over); err != nil {
+		return old, err
+	}
+	g := &gen{zh: zh, over: over, used: map[string]bool{}}
+	c := &library.Catalog{Schema: library.CatalogSchema}
+	day, err := time.Parse("2006-01-02", d.Skills.Generated)
+	if err != nil {
+		return old, fmt.Errorf("%s's generated %q: %w", skillsFile, d.Skills.Generated, err)
+	}
+	c.Generated = day.UTC()
+	for _, k := range categories {
+		c.Categories = append(c.Categories, library.CatalogCategory{ID: k.kind + ":" + k.id, Kind: k.kind, Title: library.Words{En: k.en, Zh: k.zh}})
+	}
+	for _, r := range d.Skills.Items {
+		c.Items = append(c.Items, g.skillItem(r))
+	}
+	names := map[string]bool{}
+	for _, s := range d.MCP.Items {
+		it, err := g.serverItem(s, names)
+		if err != nil {
+			return old, err
+		}
+		c.Items = append(c.Items, it)
+	}
+	// an entry keeps the date it first came in (a new one: today); the
+	// previous catalog's date becomes this one's Previous, so the app
+	// shows "new this week"
+	added := map[string]string{}
+	if readJSON(cfg.prev, &old) == nil {
+		for _, it := range old.Items {
+			added[it.ID] = it.Added
+		}
+		if old.Generated.Before(c.Generated) {
+			c.Previous = old.Generated
+		} else {
+			c.Previous = old.Previous
+		}
+	}
+	for i := range c.Items {
+		if a := added[c.Items[i].ID]; a != "" {
+			c.Items[i].Added = a
+		} else if c.Items[i].Added == "" {
+			c.Items[i].Added = cfg.today
+		}
+	}
+	if len(g.missing) > 0 {
+		sort.Strings(g.missing)
+		return old, fmt.Errorf("%d strings have no Chinese in zh.json:\n  %q", len(g.missing), strings.Join(g.missing, "\n  "))
+	}
+	if err := c.Check(); err != nil {
+		return old, err
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(c); err != nil {
+		return old, err
+	}
+	body := buf.Bytes()
+	if err := os.MkdirAll(cfg.out, 0o755); err != nil {
+		return old, err
+	}
+	if err := os.WriteFile(filepath.Join(cfg.out, "v1.json"), body, 0o644); err != nil {
+		return old, err
+	}
+	sum := sha256.Sum256(body)
+	counts := map[string]int{}
+	for _, it := range c.Items {
+		counts[it.Kind]++
+		if it.Kind == "skill" {
+			counts["skills"] += max(1, len(it.Skills))
+		}
+	}
+	meta, _ := json.MarshalIndent(map[string]any{
+		"schema": c.Schema, "generated": c.Generated, "made": time.Now().UTC().Truncate(time.Second),
+		"bytes": len(body), "sha256": hex.EncodeToString(sum[:]),
+		"counts": map[string]int{"skill_items": counts["skill"], "skills": counts["skills"], "mcp": counts["mcp"]},
+	}, "", "  ")
+	if err := os.WriteFile(filepath.Join(cfg.out, "v1.meta.json"), append(meta, '\n'), 0o644); err != nil {
+		return old, err
+	}
+	if cfg.sample != "" {
+		if err := os.WriteFile(cfg.sample, body, 0o644); err != nil {
+			return old, err
+		}
+	}
+	for n := range over {
+		if !g.used[n] {
+			fmt.Fprintf(log, "catalog: overrides.json names %q, which the data does not have\n", n)
+		}
+	}
+	fmt.Fprintf(log, "%s: %d skill items (%d skills), %d MCP servers, %d bytes, sha256 %x\n",
+		filepath.Join(cfg.out, "v1.json"), counts["skill"], counts["skills"], counts["mcp"], len(body), sum[:8])
+	return old, nil
 }
 
 // override corrects or completes one server (by its name in the data),
@@ -149,139 +247,6 @@ var categories = []struct{ kind, id, en, zh string }{
 	{"mcp", "cloud & infra", "Cloud & infrastructure", "云与基础设施"},
 	{"mcp", "files & system", "Files & this computer", "文件与本机"},
 	{"mcp", "other", "Other", "其他"},
-}
-
-func main() {
-	in := flag.String("in", "release/research/catalog", "the curated research data")
-	here := flag.String("here", "site/tools/catalog", "this tool's folder (zh.json, overrides.json)")
-	out := flag.String("out", "site/catalog", "where v1.json and v1.meta.json go")
-	sample := flag.String("sample", "app/client/sample_catalog.json", "the app's sample copy (\"\" for none)")
-	prev := flag.String("previous", "", "the catalog this one replaces (default: the one at -out), for the dates items were added")
-	flag.Parse()
-	if *prev == "" {
-		*prev = filepath.Join(*out, "v1.json")
-	}
-	if err := run(*in, *here, *out, *sample, *prev); err != nil {
-		fmt.Fprintln(os.Stderr, "catalog:", err)
-		os.Exit(1)
-	}
-}
-
-func readJSON(p string, v any) error {
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(b, v); err != nil {
-		return fmt.Errorf("%s: %w", p, err)
-	}
-	return nil
-}
-
-func run(in, here, out, sample, prevPath string) error {
-	var S struct {
-		Generated string      `json:"generated"`
-		Items     []skillRepo `json:"items"`
-	}
-	var M struct {
-		Items []server `json:"items"`
-	}
-	zh := map[string]string{}
-	over := map[string]override{}
-	for _, f := range []struct {
-		p string
-		v any
-	}{{filepath.Join(in, "curated_skills.json"), &S}, {filepath.Join(in, "curated_mcp.json"), &M},
-		{filepath.Join(here, "zh.json"), &zh}, {filepath.Join(here, "overrides.json"), &over}} {
-		if err := readJSON(f.p, f.v); err != nil {
-			return err
-		}
-	}
-	g := &gen{zh: zh, over: over, used: map[string]bool{}}
-	c := &library.Catalog{Schema: library.CatalogSchema}
-	day, err := time.Parse("2006-01-02", S.Generated)
-	if err != nil {
-		return fmt.Errorf("curated_skills.json's generated %q: %w", S.Generated, err)
-	}
-	c.Generated = day.UTC()
-	for _, k := range categories {
-		c.Categories = append(c.Categories, library.CatalogCategory{ID: k.kind + ":" + k.id, Kind: k.kind, Title: library.Words{En: k.en, Zh: k.zh}})
-	}
-	for _, r := range S.Items {
-		c.Items = append(c.Items, g.skillItem(r))
-	}
-	names := map[string]bool{}
-	for _, s := range M.Items {
-		c.Items = append(c.Items, g.serverItem(s, names))
-	}
-	// an entry keeps the date it first came in; the previous catalog's
-	// date becomes this one's Previous, so the app shows "new this week"
-	var old library.Catalog
-	if readJSON(prevPath, &old) == nil {
-		added := map[string]string{}
-		for _, it := range old.Items {
-			added[it.ID] = it.Added
-		}
-		for i := range c.Items {
-			if a := added[c.Items[i].ID]; a != "" {
-				c.Items[i].Added = a
-			}
-		}
-		if old.Generated.Before(c.Generated) {
-			c.Previous = old.Generated
-		} else {
-			c.Previous = old.Previous
-		}
-	}
-	if len(g.missing) > 0 {
-		sort.Strings(g.missing)
-		return fmt.Errorf("%d strings have no Chinese in zh.json, e.g. %q", len(g.missing), g.missing[0])
-	}
-	if err := c.Check(); err != nil {
-		return err
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(c); err != nil {
-		return err
-	}
-	body := buf.Bytes()
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "v1.json"), body, 0o644); err != nil {
-		return err
-	}
-	sum := sha256.Sum256(body)
-	counts := map[string]int{}
-	for _, it := range c.Items {
-		counts[it.Kind]++
-		if it.Kind == "skill" {
-			counts["skills"] += max(1, len(it.Skills))
-		}
-	}
-	meta, _ := json.MarshalIndent(map[string]any{
-		"schema": c.Schema, "generated": c.Generated, "made": time.Now().UTC().Truncate(time.Second),
-		"bytes": len(body), "sha256": hex.EncodeToString(sum[:]),
-		"counts": map[string]int{"skill_items": counts["skill"], "skills": counts["skills"], "mcp": counts["mcp"]},
-	}, "", "  ")
-	if err := os.WriteFile(filepath.Join(out, "v1.meta.json"), append(meta, '\n'), 0o644); err != nil {
-		return err
-	}
-	if sample != "" {
-		if err := os.WriteFile(sample, body, 0o644); err != nil {
-			return err
-		}
-	}
-	for n := range over {
-		if !g.used[n] {
-			fmt.Fprintf(os.Stderr, "catalog: overrides.json names %q, which the data does not have\n", n)
-		}
-	}
-	fmt.Printf("%s: %d skill items (%d skills), %d MCP servers, %d bytes, sha256 %x\n",
-		filepath.Join(out, "v1.json"), counts["skill"], counts["skills"], counts["mcp"], len(body), sum[:8])
-	return nil
 }
 
 type gen struct {
@@ -364,6 +329,7 @@ func (g *gen) skillItem(r skillRepo) library.CatalogItem {
 		Install: library.CatalogInstall{Commit: r.Pin.Commit},
 	}
 	it.License, it.LicenseClass, it.LicenseNote = licenseOf(r.License, o)
+	markArchived(&it, r.Archived)
 	if len(r.Skills) == 1 {
 		s := r.Skills[0]
 		it.Name = s.Name
@@ -426,7 +392,19 @@ func splitCommand(s string) ([]string, error) {
 	return strings.Fields(s), nil
 }
 
-func (g *gen) serverItem(s server, names map[string]bool) library.CatalogItem {
+// markArchived marks an entry whose repository its author archived: the
+// flag keeps it out of Popular, the note says it in the detail. It still
+// installs at its pin.
+func markArchived(it *library.CatalogItem, archived bool) {
+	if !archived {
+		return
+	}
+	it.Flags = append(slices.Clone(it.Flags), "archived")
+	it.Notes = append(it.Notes, library.Words{En: "Archived by its author: no more updates. It still installs at the pinned version.",
+		Zh: "已归档：作者不再更新，仍可按固定的版本安装。"})
+}
+
+func (g *gen) serverItem(s server, names map[string]bool) (library.CatalogItem, error) {
 	o, has := g.over[s.Name]
 	if has {
 		g.used[s.Name] = true
@@ -522,8 +500,7 @@ func (g *gen) serverItem(s server, names map[string]bool) library.CatalogItem {
 			words, err = append([]string{o.Command}, o.Args...), nil
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "catalog:", s.Name+":", err)
-			os.Exit(1)
+			return it, fmt.Errorf("%s: %w", s.Name, err)
 		}
 		it.Install.Transport = "stdio"
 		it.Install.Command, it.Install.Args = words[0], words[1:]
@@ -541,5 +518,6 @@ func (g *gen) serverItem(s server, names map[string]bool) library.CatalogItem {
 				Zh: "目录里没有它固定版本的启动命令或地址：请按它的仓库手动设置。"}
 		}
 	}
-	return it
+	markArchived(&it, s.Archived)
+	return it, nil
 }
