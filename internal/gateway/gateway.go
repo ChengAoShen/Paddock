@@ -384,6 +384,9 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 	}
 	if pid, m, ok := strings.Cut(model, "/"); ok {
 		if p := g.provider(pid); p != nil {
+			if rc, ok := p.(providers.Rechecker); ok && rc.Gone(m) {
+				return nil // the vendor no longer has it (dropModel)
+			}
 			return []Target{{Provider: p, Model: m}}
 		}
 	}
@@ -765,6 +768,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 			if aerr.status == http.StatusNotFound {
 				lacking[s.ti] = true // this provider lacks the model; next target
+				g.dropModel(r.Context(), in, s)
 			} else if !g.mayFailover(s.t.Provider.ID(), aerr) {
 				// switching is off (or only for quota): the error is the agent's
 				entry.Provider, entry.Account, entry.Status = s.t.Provider.ID(), s.a.Label, aerr.status

@@ -1,10 +1,15 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/providers"
 )
 
 // RouteEntry is one request the gateway routed: where it went and why
@@ -115,4 +120,27 @@ func (g *Gateway) routesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// dropModel: s's provider answered 404 for its model. When the vendor's
+// model list, read again now, no longer has it, the model is left out of
+// the lists and groups at once (providers.Rechecker), not when the list
+// kept is next read, and the routing log has a row saying so; the
+// request goes on to the next model meanwhile.
+func (g *Gateway) dropModel(ctx context.Context, in *inbound, s seat) {
+	rc, ok := s.t.Provider.(providers.Rechecker)
+	if !ok || !rc.Recheck(ctx, s.t.Model) {
+		return
+	}
+	g.log.Warn("model gone upstream", "target", s.t)
+	group := in.tierGroup
+	if group == "" {
+		group, _ = strings.CutPrefix(in.model, "group/")
+		if group == in.model {
+			group = ""
+		}
+	}
+	g.routes.add(RouteEntry{Time: time.Now(), Model: in.model, Group: group, Provider: s.t.Provider.ID(), Upstream: s.t.Model,
+		Account: s.a.Label, AccountID: s.a.ID, Status: http.StatusNotFound, Session: in.logSession(), AgentSession: in.agentSession(),
+		Reason: fmt.Sprintf("%s no longer has %s: left out of its models, the request goes on to the next", s.t.Provider.ID(), s.t.Model)})
 }
