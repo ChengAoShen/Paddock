@@ -20,8 +20,9 @@
 //
 // Pan with a drag on the background, the wheel or the touchpad; zoom with
 // a pinch, Ctrl/Cmd + wheel, Cmd +/−/0/1 or the corner control. Cards show
-// more as the view zooms in (far, mid, normal, near). A click opens an
-// agent's session, a double click zooms to it, a drag moves it (and its
+// more as the view zooms in (far, mid, normal, near). A click selects an
+// agent and shows its side panel (panel.go), a double click opens its
+// session, ⌘-click opens it beside, a drag moves it (and its
 // subtree), a right click opens its menu, and a line dragged from its
 // handle to another card puts the agent under that one (link.go). Layout
 // changes animate, but not the first placement.
@@ -162,6 +163,7 @@ type state struct {
 	hoverID          string
 	hoverSince       time.Time
 	selected         string
+	panelFor         string // the card the side panel last made room for (panel.go)
 	sheet            string
 	renaming         string
 	renameText       string
@@ -320,7 +322,8 @@ type gview struct {
 	canFull   bool
 	subCount  map[string]int
 	lastMsg   map[string]client.TeamMessage
-	linkOK    map[string]bool // while a line is drawn: the agents it may end at
+	linkOK    map[string]bool           // while a line is drawn: the agents it may end at
+	hist      map[string][]client.Agent // each place's hand-off history (history.go)
 }
 
 func hashIDs(w *client.Workspace, agents []client.Agent) (map[string]bool, uint64) {
@@ -892,6 +895,7 @@ func (g *gview) build() {
 		g.kq = 0.02
 	}
 	g.machines = machinesOf(g.w)
+	_, g.hist = Folded(g.w.Agents)
 	g.canFull = g.w.Hub.Perm == "" || g.w.Hub.Perm == "full"
 	g.subCount = map[string]int{}
 	for _, a := range g.w.Agents {
@@ -975,6 +979,8 @@ func (g *gview) build() {
 		g.hoverCard()
 		if g.p.Phone {
 			g.sheetView()
+		} else {
+			g.sidePanel()
 		}
 		g.attachDialog()
 		g.askDialog()
@@ -1143,30 +1149,32 @@ func (g *gview) rename(id, name string) {
 	}, nil)
 }
 
-// tap is a click on a card: select it, and open its session once no
-// second click follows (a phone shows its sheet instead).
+// tap is a click on a card: select it, which shows its side panel (a
+// phone's sheet).
 func (g *gview) tap(n *Node) {
 	s := g.s
 	s.lastInput = g.now
+	s.pendingOpen = ""
 	if n == nil || n.Agent == nil {
 		s.selected, s.sheet = "", ""
 		return
 	}
 	s.selected = n.Agent.ID
-	if n.Agent.Planned {
-		return // no session to open
-	}
-	if g.p.Phone {
+	if g.p.Phone && !n.Agent.Planned {
 		s.sheet = n.Agent.ID
-		return
 	}
-	s.pendingOpen, s.openAt = n.Agent.ID, g.now.Add(openDelay)
-	g.c.After(openDelay)
 }
 
+// doubleTap is a double click on a card: it opens its conversation (a
+// teammate not started has none: the view goes to it).
 func (g *gview) doubleTap(n *Node) {
 	s := g.s
 	s.pendingOpen = ""
+	if n.Agent != nil && !n.Agent.Planned {
+		s.sheet = ""
+		g.act("open", n.Agent.ID)
+		return
+	}
 	k := s.v.k
 	z := min(maxK, k*1.4)
 	if k < 1.15 {
