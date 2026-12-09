@@ -55,7 +55,7 @@ func membersOf(d *wfDefinition) []Member {
 		return nil
 	}
 	m := func(x wfMember, role Role) Member {
-		return Member{Role: role, Program: x.Agent, Model: x.Model, Mode: x.Mode, Device: x.Device}
+		return Member{Role: role, Program: x.Agent, Model: x.Model, Mode: clientMode(x.Mode), Device: x.Device}
 	}
 	out := []Member{m(d.Lead, RoleLead)}
 	for _, w := range d.Workers {

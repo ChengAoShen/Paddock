@@ -50,6 +50,7 @@ type editor struct {
 	branch, patterns, pr, ref, command string
 	where                              string // new | place
 	lead                               string // the new team's agent program
+	perm                               string // its permission mode (client.Modes)
 	// A review's WHAT (uncommitted, branch, commit) and WHO (self, new or
 	// an agent's id), as in the review sheet.
 	rvWhat, rvBase, rvCommit, rvWho string
@@ -97,13 +98,23 @@ func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 	if e.r.Where.Shape == "" {
 		e.r.Where.Shape = client.WorkflowSingle
 	}
-	if e.r.Where.Permission == "" {
-		e.r.Where.Permission = "auto-edit"
-	}
 	if len(e.r.Where.Members) > 0 {
 		e.lead = e.r.Where.Members[0].Program
 	} else if progs := installed(w); len(progs) > 0 {
 		e.lead = progs[0].ID
+	}
+	// Each agent's own mode; a rule saved with one for the whole team
+	// (Permission) gives it to the agents with none. A new rule's agent
+	// edits by itself, as before.
+	old := client.PermMode(cmp.Or(e.r.Where.Permission, "auto-edit"))
+	ms := append([]client.Member(nil), e.r.Where.Members...)
+	for i := range ms {
+		ms[i].Mode = cmp.Or(client.PermMode(ms[i].Mode), old)
+	}
+	e.r.Where.Members, e.r.Where.Permission = ms, ""
+	e.perm = old
+	if len(ms) > 0 {
+		e.perm = ms[0].Mode
 	}
 	return e
 }
@@ -366,6 +377,8 @@ func (e *editor) rule() (client.AutoRule, problem) {
 		if len(r.Where.Members) == 0 || r.Where.Members[0].Program != e.lead {
 			r.Where.Members = []client.Member{{Role: client.RoleLead, Program: e.lead}}
 		}
+		r.Where.Members = append([]client.Member(nil), r.Where.Members...)
+		r.Where.Members[0].Mode = e.perm
 		if r.What.Do == client.DoHandoff || r.What.Do == client.DoReview {
 			fail("what", nui.T("Handing over and reviewing go to an agent that is there."))
 		}
@@ -471,6 +484,12 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 				if n := len(e.r.Where.Members); n > 1 && e.r.Where.Members[0].Program == e.lead {
 					nui.Faint(c, nui.T("and {0} more", n-1))
 				}
+			})
+			// The agent's permission: the picker every new agent has.
+			nui.FieldRow(c, nui.T("Permissions"), func() {
+				ui.Row(c).Width(220).Children(func() {
+					nui.ModePicker(c.Key("rule-mode"), w, e.lead, &e.perm, nui.ModePickOpts{})
+				})
 			})
 		}
 		missingAt("where")

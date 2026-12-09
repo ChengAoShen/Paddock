@@ -100,17 +100,30 @@ func advisorRows(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 			nui.ModelPicker(c.Key("adv-model"), &s.Model, client.RunnableModels(w, s.Program), "", 200).Grow(1).MaxWidth(1e5)
 		})
 	}
+	// Read-only by what it is: its mode shows, fixed.
+	mode := func() {
+		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				ro := "plan"
+				nui.ModePicker(c.Key("adv-mode"), w, s.Program, &ro, nui.ModePickOpts{Fixed: nui.T("An advisor only reads: it answers and changes nothing.")})
+			})
+			ui.Box(c).Grow(1).Basis(0)
+		})
+	}
 	ui.Column(c.Key("advisor")).Gap(6).Padding(8, 0).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline).Children(func() {
 		if narrow(c, p) {
 			ui.Row(c).Children(func() { roleChip(c, nui.T("Advisor")) })
 			ui.Row(c).Gap(8).MinWidth(0).Children(program)
 			model()
+			mode()
 		} else {
-			ui.Grid(c).ColumnTracks(ui.Fixed(116), ui.Fr(1), ui.Fr(1), ui.Fixed(28)).GapX(8).AlignItems(ui.Center).Children(func() {
+			ui.Grid(c).ColumnTracks(ui.Fixed(116), ui.Fr(1), ui.Fr(1), ui.Fixed(28)).GapX(8).GapY(6).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Justify(ui.Start).Children(func() { roleChip(c, nui.T("Advisor")) })
 				ui.Row(c).Gap(8).MinWidth(0).Children(program)
 				model()
 				ui.Box(c)
+				ui.Box(c)
+				ui.Column(c).ColumnSpan(2).MinWidth(0).Children(mode)
 			})
 		}
 		labeledToggle(c.Key("adv-plan"), &s.ReviewPlan, nui.T("Review the plan before starting"))

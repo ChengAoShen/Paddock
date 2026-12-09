@@ -289,7 +289,7 @@ func (l *Live) ruleInfo(x wfRule, runs []WorkflowRun) WorkflowInfo {
 }
 
 func (l *Live) memberOf(m Member) wfMember {
-	return wfMember{Agent: m.Program, Model: m.Model, Mode: m.Mode, Role: string(m.Role), Device: l.nodeName(m.Device)}
+	return wfMember{Agent: m.Program, Model: m.Model, Mode: hubMode(m.Mode), Role: string(m.Role), Device: l.nodeName(m.Device)}
 }
 
 // definitionOf turns the page's spec into the engine's definition of what
