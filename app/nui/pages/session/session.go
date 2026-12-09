@@ -89,6 +89,10 @@ type state struct {
 	// phone's long press): the item it is open on.
 	menuItem string
 	menuOpen bool
+
+	// apRows are the rows of the approvals' cards, as of the last frame
+	// (the approval strip's Answer goes there).
+	apRows map[string]int
 }
 
 var states = map[string]*state{}

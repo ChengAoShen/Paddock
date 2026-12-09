@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,9 @@ func (s convSample) Session(ctx context.Context, id string) (*client.SessionDeta
 	tool := func(t float64, kind, title, status string, dur float64) {
 		add(client.Item{Kind: "tool", Time: at(t), Duration: dur, Tool: &client.ToolCall{Title: title, Kind: kind, Status: status}})
 	}
+	// A greeting: one word, and a long reply right under it.
+	add(client.Item{ID: "u0", Kind: "user", Time: at(3600), Text: "你好"})
+	add(client.Item{ID: "a0", Kind: "agent", Time: at(3590), Text: "你好！模型 `group/auto` 的元数据没有找到，先用备用元数据；这可能会降低性能，也可能让上下文窗口的估计不准。需要的话可以在设置里换一个模型。"})
 	// Turn 1, finished: four minutes of work, two files changed.
 	add(client.Item{ID: "u1", Kind: "user", Time: at(3000), Text: "给 FinishLogin 加上挑战过期检查，然后跑一遍 internal/auth 的测试。"})
 	add(client.Item{Kind: "thought", Time: at(2995), Duration: 6, Text: "先看 passkey.go 里挑战是怎么存的。"})
@@ -125,8 +129,12 @@ func TestConvShots(t *testing.T) {
 		{"wide-top", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100) }},
 		{"wide-hover", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "按钮应该在文字上方") }},
 		{"narrow-hover", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "按钮应该在文字上方") }},
+		// The owner's case: a one-word message right over a long reply.
+		{"wide-hover-short", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "你好") }},
+		{"narrow-hover-short", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "你好") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			client.Language, client.EnglishRoles = "zh", false // the sample's own words in Chinese too
 			a := convApp(t, convSample{Mock: client.NewMock(false), retry: tc.retry}, "zh")
 			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{})
 			tt.SetScale(2)
@@ -160,7 +168,11 @@ func scrollUp(tt *ui.Tester, x float32) {
 
 // hoverText puts the pointer on the text that contains s.
 func hoverText(tt *ui.Tester, s string) {
-	for _, x := range tt.Texts() {
+	texts := tt.Texts()
+	if slices.Contains(texts, s) {
+		texts = []string{s}
+	}
+	for _, x := range texts {
 		if strings.Contains(x, s) {
 			if r, ok := tt.Find(x); ok {
 				tt.Move(r.X+r.W/2, r.Y+r.H/2)

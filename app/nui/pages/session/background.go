@@ -458,26 +458,24 @@ func goalStatusText(s string) string {
 	return s
 }
 
-// goalBar is the goal above the composer while the session has one: its
-// objective and status, and Pause or Resume, Edit and Clear.
-func goalBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+// goalRow is the goal, a line of the work strip over the composer
+// (dock.go) while the session has one: its objective, round and status,
+// and Pause or Resume, Edit and Clear.
+func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, full bool) {
 	g := d.Goal
 	if g == nil {
 		return
 	}
 	k := nui.Tok(c)
-	full := nui.Can(w, "full")
-	pad := float32(24)
-	if p.Phone {
-		pad = 12
-	}
-	ui.Column(c).Shrink(0).Padding(6, pad, 0, pad).AlignItems(ui.Center).Children(func() {
-		bar := ui.Row(c).FillWidth().MaxWidth(760).Gap(8).Padding(6, 8, 6, 12).Radius(12).AlignItems(ui.Center).
-			Background(k.AccentSoft).Label(nui.T("Goal"))
+	{
+		bar := stripRow(c).Label(nui.T("Goal"))
 		bar.Children(func() {
 			nui.Icon(c, "pin", 13).TextColor(k.AccentInk)
 			ui.Text(c, nui.T("Goal")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.AccentInk).Shrink(0)
-			ui.Text(c, g.Objective).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).Tooltip(goalTip(g))
+			ui.Text(c, g.Objective).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(goalTip(g))
+			if n := d.Agent.Iteration; n > 0 {
+				ui.Text(c, nui.T("Round {0}", n)).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(0)
+			}
 			col := k.Text2
 			if g.Status == "active" {
 				col = k.GreenFG
@@ -504,7 +502,7 @@ func goalBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				goalNow(p, d, "clear")
 			}
 		})
-	})
+	}
 }
 
 // goalTip is the goal in full, with what it used.

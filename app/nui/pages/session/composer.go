@@ -291,20 +291,9 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 				switch {
 				default:
-					// A turn that runs can be stopped whatever is typed: Stop
-					// beside Send, which is for what is typed.
-					if working {
-						b := roundBtn(c, "stop", nui.T("Stop"), false)
-						if !cp.empty() {
-							b.Background(nui.Tok(c).BtnBG).Border(1, nui.Tok(c).BtnBorder).TextColor(nui.Tok(c).Text)
-						}
-						b.Tooltip(nui.T("Stop") + " (Esc)")
-						if b.Clicked() {
-							control(p, a.ID, "cancel")
-						}
-						if cp.empty() {
-							break
-						}
+					// A turn that runs is stopped from the work strip above
+					// (dock.go); Send here says how what is typed goes.
+					if working && !cp.empty() {
 						sendWorking(c, p, st, d)
 						break
 					}

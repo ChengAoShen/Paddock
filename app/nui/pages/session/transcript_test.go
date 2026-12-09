@@ -242,7 +242,7 @@ func withTool(tc *client.ToolCall) func(m *client.Mock) client.Source {
 func TestShowAllDiffLines(t *testing.T) {
 	tc := &client.ToolCall{ID: "big", Title: "Edit big.txt", Kind: "edit", Status: "completed", Locations: []string{"big.txt"}, Diff: longDiff(120)}
 	a, _ := newAppOn(t, withTool(tc), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1200) // the strips over the composer take room too
 	tt.Frame()
 	// The duration of the call is on its card.
 	if !tt.HasText("5s") {

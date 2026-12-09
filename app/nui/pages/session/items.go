@@ -22,11 +22,7 @@ const (
 	rowOlder   rowKind = iota // "Load earlier messages"
 	rowItem                   // an item, what split off after it, the branches there
 	rowRest                   // splits anchored to none of the items shown
-	rowWorking                // "Working…"
-	rowQueued                 // a message waiting for its turn
-	rowMore                   // "+N more queued"
-	rowPaused                 // "Queue paused", with Resume
-	rowSecRun                 // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
+	rowSecRun                // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
 	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
 	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
 	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
@@ -36,8 +32,6 @@ type row struct {
 	kind rowKind
 	it   *client.Item
 	run  []*client.Item
-	q    *client.QueuedPrompt
-	i, n int // a queued message's place and how many wait; or how many more
 	key  string
 }
 
@@ -136,10 +130,14 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if ss != nil && len(items) > 0 && hasRest(ss, ids) {
 		rows = append(rows, row{kind: rowRest, key: "\x00rest"})
 	}
-	if d.Busy {
-		rows = append(rows, row{kind: rowWorking, key: "\x00working"})
-	}
 	rows = append(rows, queueRows(d)...)
+	// Where the approvals' cards are, for the strip's Answer (dock.go).
+	st.apRows = map[string]int{}
+	for i, r := range rows {
+		if r.kind == rowItem && r.it.Approval != "" {
+			st.apRows[r.it.Approval] = i
+		}
+	}
 	// The last reply streams in (pace and fade) only once it grows while
 	// shown: opening a busy session shows what came so far at once.
 	streaming := ""
@@ -207,18 +205,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { stepRun(c, st, r.key, r.run) })
 			case rowRest:
 				column(c, func() { splitInline(c, p, st, ss, "", ids) })
-			case rowQueued:
-				column(c, func() { queuedBubble(c, p, st, d, r.q, r.i, r.n, full) })
-			case rowPaused:
-				column(c, func() { pausedQueue(c, p, d, full) })
 			case rowSignIn:
 				column(c, func() { signInPanel(c, p, d, w, full) })
 			case rowAllow:
 				column(c, func() { allowancePanel(c, p, d, full) })
-			case rowMore:
-				column(c, func() { moreQueued(c, r.n) })
-			case rowWorking:
-				column(c, func() { workLine(c, st, items) })
 			}
 		}).Fill().Padding(pad, pad, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
 		list.Children(func() {
@@ -262,7 +252,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 	})
-	goalBar(c, p, st, d, w) // background.go
+	dock(c, p, st, d, w, items) // dock.go: approvals, queue, work
 	composerView(c, p, st, d, w)
 }
 
