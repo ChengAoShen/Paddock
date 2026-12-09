@@ -204,6 +204,11 @@ func RegistryID(cfgID string) string {
 // "ask before changes" found none and left it on auto (seen with Goose 1.62).
 var catalogModes = map[string]*ModeMap{
 	"goose": {Ask: []string{"approve"}, Edit: []string{"smart_approve"}, Bypass: []string{"auto"}},
+	// Kimi Code 2.9.1: default (manual) asks, with the ask rules its
+	// wiring writes (agentcfg kimiAsk), before writes and edits too, and
+	// Paddock lets edits inside the workspace through in edit mode; auto
+	// asks nothing (its yolo still asks before risky commands).
+	"kimi": {Ask: []string{"default"}, Edit: []string{"default"}, Plan: []string{"plan"}, Bypass: []string{"auto"}},
 }
 
 // withCatalog adds the catalog's other ACP agents (Kimi Code, Copilot CLI,

@@ -25,7 +25,7 @@ func TestLimitLine(t *testing.T) {
 		{client.Program{ID: "claude", Can: &client.ProgramCan{Verified: "2.1.340", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true,
 			TeamTools: true, LibraryMCP: true, Skills: true}}, "对话 · 审批 · 差异 · 原地换模型 · 团队工具 · MCP · 技能",
 			"对话 · 审批 · 差异 · 原地换模型 · 团队工具 · MCP · 技能（在 2.1.340 上验证）"},
-		{client.Program{ID: "kimi", NoAsk: true, Can: &client.ProgramCan{Verified: "2.9.1", Sessions: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true}},
+		{client.Program{ID: "kimi", Can: &client.ProgramCan{Verified: "2.9.1", Sessions: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true}},
 			"对话 · 差异 · 团队工具 · MCP · 技能；没有审批、原地换模型", ""},
 		{client.Program{ID: "crush", Can: &client.ProgramCan{Verified: "0.105.0", LibraryMCP: true}}, "MCP；没有对话、技能", ""},
 	} {

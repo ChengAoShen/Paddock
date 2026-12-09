@@ -255,9 +255,10 @@ var Agents = []*Agent{
 		},
 	},
 	{
-		ID: "opencode", Name: "OpenCode", Icon: "opencode", Bin: "opencode", NoAsk: true,
-		// OpenCode 2.4.6 (2026-12-09)
-		Can:  &Can{Verified: "2.4.6", Sessions: true, TeamTools: true, LibraryMCP: true, Skills: true},
+		ID: "opencode", Name: "OpenCode", Icon: "opencode", Bin: "opencode",
+		// OpenCode 2.4.6 (2026-12-09): it asks, with diffs, when its session
+		// is told permission "ask" (agentcfg.Apply, OPENCODE_CONFIG_CONTENT)
+		Can:  &Can{Verified: "2.4.6", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://opencode.ai/docs", ACP: []string{"opencode", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @opencode/cli"},
@@ -294,9 +295,10 @@ var Agents = []*Agent{
 		},
 	},
 	{
-		ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi", NoAsk: true,
-		// Kimi Code 2.9.1 (2026-12-09)
-		Can:  &Can{Verified: "2.9.1", Sessions: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
+		ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi",
+		// Kimi Code 2.9.1 (2026-12-09): it asks before writes and edits once
+		// wired (the ask rules of kimiAsk)
+		Can:  &Can{Verified: "2.9.1", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @moonshot-ai/kimi-code"},
@@ -440,9 +442,11 @@ var Agents = []*Agent{
 	{
 		// Pi (earendil-works/pi): ACP through the pi-acp adapter, which runs
 		// `pi --mode rpc`; providers in models.json, the default in settings.json
-		ID: "pi", Name: "Pi", Icon: "pi", Bin: "pi", NoAsk: true,
-		// Pi 1.8.0 with pi-acp 0.0.35 (2026-12-09): no approvals, no MCP
-		Can: &Can{Verified: "1.8.0", Sessions: true, Skills: true},
+		ID: "pi", Name: "Pi", Icon: "pi", Bin: "pi",
+		// Pi 1.8.0 with pi-acp 0.0.35 (2026-12-09): no MCP; it asks before
+		// writes, edits and commands once wired (the extension of piAsk),
+		// but in edit mode too: pi-acp's question names no file
+		Can: &Can{Verified: "1.8.0", Sessions: true, Approvals: true, Diffs: true, Skills: true},
 		// The installed pi-acp when there is one; else npx, pinned to the
 		// version checked with Pi 1.8 (unpinned, npx fetches the newest at
 		// every start).

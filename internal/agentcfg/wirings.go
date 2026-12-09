@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -464,7 +465,36 @@ func wireKimi(w *Wiring) error {
 			return err
 		}
 	}
-	return nil
+	return kimiAsk(d)
+}
+
+// kimiAsk makes Kimi ask before it writes or edits a file. In its default
+// (manual) mode Kimi approves Write and Edit by itself when every path is
+// inside a git workspace (2.9.1, dist/main.mjs "git-cwd-write-approve"),
+// so Paddock's "ask before changes" did not ask; a user rule "ask" comes
+// before that step (and before yolo; not before auto, Paddock's bypass).
+// Paddock answers by the session's mode: edits inside the workspace go
+// through by themselves in edit mode. The person's own rules stay.
+func kimiAsk(d edit.Doc) error {
+	rules, _ := value(d, "permission", "ask").([]any)
+	have := map[string]bool{}
+	for _, r := range rules {
+		if m, ok := r.(map[string]any); ok && len(m) == 1 {
+			if t, ok := m["tool"].(string); ok {
+				have[t] = true
+			}
+		}
+	}
+	n := len(rules)
+	for _, t := range []string{"Write", "Edit"} {
+		if !have[t] {
+			rules = append(rules, map[string]any{"tool": t})
+		}
+	}
+	if len(rules) == n {
+		return nil
+	}
+	return d.Set(rules, "permission", "ask")
 }
 
 // middle is the effort a program starts on: "medium" when offered, else
@@ -821,7 +851,50 @@ func wirePi(w *Wiring) error {
 	if err := d.Set(ours, "defaultProvider"); err != nil {
 		return err
 	}
-	return d.Set(w.Model, "defaultModel")
+	if err := d.Set(w.Model, "defaultModel"); err != nil {
+		return err
+	}
+	return piAsk(w, d)
+}
+
+// piAskJS is a Pi extension that asks before Pi writes, edits or runs a
+// command, in a Paddock session only (PADDOCK_SESSION, which agentd sets
+// and pi-acp passes on): Pi has no approvals of its own, and pi-acp turns
+// an extension's confirm into session/request_permission (pi-acp 0.0.35,
+// handleExtensionConfirm). Pi on its own, in a terminal, is unchanged.
+const piAskJS = `// Written by Paddock: asks before Pi writes, edits or runs a command,
+// in a Paddock session only.
+export default function (pi) {
+	if (!process.env.PADDOCK_SESSION) return;
+	pi.on("tool_call", async (event, ctx) => {
+		const t = event.toolName;
+		if ((t !== "write" && t !== "edit" && t !== "bash") || !ctx.hasUI) return undefined;
+		const i = event.input || {};
+		const title = t === "bash" ? "Run " + String(i.command || "") : (t === "write" ? "Write " : "Edit ") + String(i.path || "");
+		const ok = await ctx.ui.confirm(title.slice(0, 300), JSON.stringify(i).slice(0, 4000));
+		return ok ? undefined : { block: true, reason: "Not allowed" };
+	});
+}
+`
+
+// piAsk puts the asking extension in Paddock's folder and names it in
+// Pi's settings (extensions), where a restore takes it out again.
+func piAsk(w *Wiring, d edit.Doc) error {
+	if w.Env.Paddock == "" {
+		return nil
+	}
+	p := filepath.Join(w.Env.Paddock, "agents", "pi", "paddock-ask.js")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p, []byte(piAskJS), 0o644); err != nil {
+		return err
+	}
+	l, _ := value(d, "extensions").([]any)
+	if slices.Contains(l, any(p)) {
+		return nil
+	}
+	return d.Set(append(l, p), "extensions")
 }
 
 func statePi(e Env, base string) State {
