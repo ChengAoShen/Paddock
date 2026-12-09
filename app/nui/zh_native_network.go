@@ -6,6 +6,12 @@ package nui
 // Data): added to zhNative.
 func init() {
 	for en, zh := range map[string]string{
+		// Every page, while the Hub cannot be reached (hubnotice.go).
+		"Cannot reach {0}":   "连不上 {0}",
+		"this machine's Hub": "本机的 Hub",
+		"Is it on, and on the same network or relay as this device? Paddock keeps trying.": "它开着吗？和本设备在同一网络，或开了中继吗？Paddock 会一直重试。",
+		"Paddock's services on this machine are not answering. Paddock keeps trying.":      "本机的 Paddock 服务没有回应。Paddock 会一直重试。",
+		"What you see is from {0}. Paddock keeps trying.":                                  "页面停在 {0} 的内容。Paddock 会一直重试。",
 		// Devices › Computers.
 		"Machines":                   "机器",
 		"Rename machine":             "重命名机器",

@@ -172,6 +172,9 @@ func (a *App) stage(c *ui.Context, left float32) {
 			Panel(c).Grow(1).Children(func() { a.failed(c) })
 			return
 		}
+		if head, _ := splitPath(a.Router.Path()); head != "board" { // the board says it among its notices
+			a.hubNotice(c)
+		}
 		a.Router.View(c, func(r *ui.Route) {
 			head, _ := splitPath(r.Path())
 			d, ok := Lookup(head)
