@@ -271,7 +271,11 @@ func (h *HubLink) handleText(p []byte) {
 		return // "pong"
 	}
 	switch m.T {
-	case "push_result", "ack":
+	case "push_result", "ack", "error":
+		if m.T == "error" && m.ID == "" {
+			h.log.Warn("relay error", "msg", string(p))
+			return
+		}
 		h.mu.Lock()
 		ch := h.waiters[m.ID]
 		delete(h.waiters, m.ID)
@@ -279,8 +283,6 @@ func (h *HubLink) handleText(p []byte) {
 		if ch != nil {
 			ch <- append(json.RawMessage(nil), p...)
 		}
-	case "error":
-		h.log.Warn("relay error", "msg", string(p))
 	}
 }
 
@@ -381,3 +383,29 @@ func (h *HubLink) Revoke(ctx context.Context, peer string, until time.Time) erro
 	}
 	return nil
 }
+
+// Offer opens the rendezvous of a short pairing code at the relay: until
+// the given time a phone may reach this Hub as "pair:<id>" through
+// GET /v1/pair/{pin}?offer=<id> without a token. ErrNoRendezvous: the
+// relay is older and has none (the long code still works through it).
+func (h *HubLink) Offer(ctx context.Context, id string, until time.Time) error {
+	raw, err := h.request(ctx, map[string]any{"t": "offer", "offer": id, "until": until.Unix()})
+	if err != nil {
+		return err
+	}
+	var r struct {
+		T     string `json:"t"`
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &r)
+	switch {
+	case r.Error == "unknown message":
+		return ErrNoRendezvous
+	case r.T == "error" || r.Error != "":
+		return errors.New("relay: offer: " + r.Error)
+	}
+	return nil
+}
+
+// ErrNoRendezvous: the relay does not know short pairing codes.
+var ErrNoRendezvous = errors.New("relay: no rendezvous for short pairing codes (an older relay)")

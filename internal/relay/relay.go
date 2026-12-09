@@ -10,6 +10,10 @@
 //	GET {base}/v1/rooms/{hubID}/hub      the Hub (token sub "hub")
 //	GET {base}/v1/rooms/{hubID}/device   a device (sub "dev:<id>" or "pair:<offer>")
 //	Authorization: Bearer <token>        (or ?token=…)
+//	GET {base}/v1/pair/{pin}?offer={id}  a phone with a short pairing code:
+//	                                     no token; the relay admits it as
+//	                                     "pair:<id>" to the room of the Hub
+//	                                     that opened that offer ({"t":"offer"})
 //
 // Binary messages between the Hub and the room carry a peer address (the
 // device's token subject); devices send and receive bare payloads:
@@ -21,7 +25,8 @@
 //
 // Text messages: "ping" is answered "pong" by the runtime without waking
 // the room; the Hub also sends JSON control messages ({"t":"push"},
-// {"t":"revoke"}) and receives replies ({"t":"push_result"}).
+// {"t":"revoke"}, {"t":"offer"}) and receives replies ({"t":"push_result"},
+// {"t":"ack"}, {"t":"error"}).
 //
 // Payloads are channel frames (channel.go) wrapping Noise messages; the
 // relay cannot read them.
@@ -29,6 +34,7 @@ package relay
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -78,6 +84,17 @@ func URL(setting string) string {
 
 // RoomURL is the WebSocket URL of a Hub's room for role "hub" or "device".
 func RoomURL(base, hubID, role string) (string, error) {
+	return wsURL(base, "/v1/rooms/"+url.PathEscape(hubID)+"/"+role, "")
+}
+
+// PairURL is the WebSocket URL of a short pairing code's rendezvous: the
+// pin (pairing.HubPin, base64url) and the offer ID.
+func PairURL(base string, pin []byte, offer string) (string, error) {
+	return wsURL(base, "/v1/pair/"+base64.RawURLEncoding.EncodeToString(pin), "offer="+url.QueryEscape(offer))
+}
+
+// wsURL is path (and query) under the relay base URL, as ws:// or wss://.
+func wsURL(base, path, query string) (string, error) {
 	u, err := url.Parse(strings.TrimRight(base, "/"))
 	if err != nil {
 		return "", err
@@ -91,7 +108,8 @@ func RoomURL(base, hubID, role string) (string, error) {
 	default:
 		return "", fmt.Errorf("relay: unsupported URL scheme %q", u.Scheme)
 	}
-	u.Path += "/v1/rooms/" + url.PathEscape(hubID) + "/" + role
+	u.Path += path
+	u.RawQuery = query
 	return u.String(), nil
 }
 

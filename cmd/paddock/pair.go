@@ -127,7 +127,7 @@ func runPair(cfg *config.Config, log *slog.Logger, args []string) {
 		fatal("%v", err)
 	}
 	if *asJSON {
-		out, _ := json.Marshal(map[string]any{"url": off.URL(), "offer": off.ID, "expires": off.Expires})
+		out, _ := json.Marshal(map[string]any{"url": off.URL(), "short": off.ShortURL(relay.DefaultURL), "offer": off.ID, "expires": off.Expires})
 		fmt.Println(string(out))
 		return
 	}
@@ -221,7 +221,7 @@ func pairThroughHub(hubID string, perm pairing.Perm, name string, asJSON, noWait
 		fatal("%v", err)
 	}
 	if asJSON {
-		out, _ := json.Marshal(map[string]any{"url": rep.URL, "offer": rep.ID, "expires": rep.Expires, "hub": rec.Name})
+		out, _ := json.Marshal(map[string]any{"url": rep.URL, "short": rep.Short, "offer": rep.ID, "expires": rep.Expires, "hub": rec.Name})
 		fmt.Println(string(out))
 		return
 	}

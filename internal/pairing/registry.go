@@ -154,15 +154,17 @@ func (r *Registry) CreateOffer(h *Hub, o OfferOptions) (*Offer, error) {
 	if !o.Perm.Valid() {
 		return nil, fmt.Errorf("pairing: bad permission %q", o.Perm)
 	}
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
+	// One secret for both codes: the short one carries the seed, the long
+	// one what the seed stands for (the PSK and the offer ID).
+	seed := make([]byte, SeedSize)
+	if _, err := rand.Read(seed); err != nil {
 		return nil, err
 	}
 	exp := time.Now().Add(o.TTL)
 	off := &Offer{
 		Version: 1, HubID: h.ID(), HubName: h.Name, HubKey: EncodeKey(h.Noise.Public),
-		ID: randomID(9), Secret: EncodeKey(secret), Addrs: o.Addrs, Relay: o.Relay,
-		Expires: exp.Unix(),
+		ID: OfferID(seed), Secret: EncodeKey(PSK(seed)), Addrs: o.Addrs, Relay: o.Relay,
+		Expires: exp.Unix(), seed: seed,
 	}
 	if o.Relay != "" {
 		off.RelayToken = h.IssueToken(PairingSubject(off.ID), o.TTL)
@@ -315,6 +317,27 @@ func (r *Registry) Devices() ([]PairedDevice, error) {
 		out = append(out, *d)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PairedAt.After(out[j].PairedAt) })
+	return out, nil
+}
+
+// OpenOffer is an offer not used yet, as the Hub's relay link needs it.
+type OpenOffer struct {
+	ID      string
+	Expires time.Time
+}
+
+// OpenOffers lists the offers that are neither used nor expired.
+func (r *Registry) OpenOffers() ([]OpenOffer, error) {
+	f, err := r.read()
+	if err != nil {
+		return nil, err
+	}
+	var out []OpenOffer
+	for _, o := range f.Offers {
+		if o.Device == "" && time.Now().Before(o.Expires) {
+			out = append(out, OpenOffer{ID: o.ID, Expires: o.Expires})
+		}
+	}
 	return out, nil
 }
 

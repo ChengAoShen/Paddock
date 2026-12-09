@@ -452,29 +452,59 @@ func (c *Client) Close() error {
 // PairOptions describe a device pairing with a Hub from a scanned offer.
 type PairOptions struct {
 	Device   *pairing.Device
-	Offer    string // the QR code's URL
+	Offer    string // the QR code's URL: the long offer or a short code
 	Name     string // this device's display name
 	Platform string // ios | android | macos | windows | linux
 	Store    *pairing.Hubs
 	Only     []relay.Route
 }
 
-// Pair completes a pairing offer and records the Hub.
+// Pair completes a pairing offer and records the Hub. A short code
+// (pairing.ShortVersion) names the Hub by a pin of its key: the Hub's keys
+// are asked for on the connection and kept only if they match the pin.
 func Pair(ctx context.Context, o PairOptions) (*pairing.HubRecord, error) {
-	off, err := pairing.ParseOffer(o.Offer)
-	if err != nil {
-		return nil, err
+	var off *pairing.Offer
+	var target relay.Target
+	var psk []byte
+	if pairing.IsShortOffer(o.Offer) {
+		so, err := pairing.ParseShortOffer(o.Offer)
+		if err != nil {
+			return nil, err
+		}
+		off = &pairing.Offer{ID: so.OfferID(), Relay: relay.URL(so.Relay)}
+		if so.Addr != "" {
+			off.Addrs = []string{so.Addr}
+		}
+		target = relay.Target{Pin: so.Pin, PairOffer: off.ID, Addrs: off.Addrs, Relay: off.Relay}
+		psk = so.PSK()
+	} else {
+		var err error
+		if off, err = pairing.ParseOffer(o.Offer); err != nil {
+			return nil, err
+		}
+		target = relay.Target{HubID: off.HubID, Addrs: off.Addrs, Relay: off.Relay,
+			Token: func() string { return off.RelayToken }}
+		psk = off.SecretBytes()
 	}
+	target.Only = o.Only
 	var res pairResult
-	route, err := relay.Connect(ctx, relay.Target{
-		HubID: off.HubID, Addrs: off.Addrs, Relay: off.Relay, Only: o.Only,
-		Token: func() string { return off.RelayToken },
-	}, func(ctx context.Context, conn secure.MsgConn, route relay.Route) error {
+	var hubID, hubKey string // the Hub that paired (set by the winning route)
+	route, err := relay.Connect(ctx, target, func(ctx context.Context, conn secure.MsgConn, route relay.Route) error {
 		hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
+		id, key := off.HubID, off.HubKeyBytes()
+		if target.Pin != nil {
+			b, err := secure.FetchKeys(hctx, conn)
+			if err != nil {
+				return err
+			}
+			if id, key, err = pairing.VerifyHubKeys(b, target.Pin); err != nil {
+				return err
+			}
+		}
 		s, err := secure.Client(hctx, conn, secure.ClientConfig{
-			Static: secure.Key(o.Device.Noise), PeerStatic: off.HubKeyBytes(), PSK: off.SecretBytes(),
-			Prologue: Prologue(off.HubID), Payload: mustJSON(hello{V: 1, Offer: off.ID}),
+			Static: secure.Key(o.Device.Noise), PeerStatic: key, PSK: psk,
+			Prologue: Prologue(id), Payload: mustJSON(hello{V: 1, Offer: off.ID}),
 		})
 		if err != nil {
 			return err
@@ -497,6 +527,9 @@ func Pair(ctx context.Context, o PairOptions) (*pairing.HubRecord, error) {
 		}()
 		select {
 		case err := <-done:
+			if err == nil {
+				hubID, hubKey = id, pairing.EncodeKey(key)
+			}
 			return err
 		case <-hctx.Done():
 			return hctx.Err()
@@ -509,7 +542,7 @@ func Pair(ctx context.Context, o PairOptions) (*pairing.HubRecord, error) {
 		return nil, fmt.Errorf("remote: pairing refused: %s", res.Error)
 	}
 	rec := pairing.HubRecord{
-		ID: off.HubID, Name: res.HubName, Key: off.HubKey, Addrs: res.Addrs, Relay: res.Relay,
+		ID: hubID, Name: res.HubName, Key: hubKey, Addrs: res.Addrs, Relay: res.Relay,
 		RelayToken: res.RelayToken, DeviceID: res.Device, Perm: res.Perm, PairedAt: time.Now().UTC(),
 	}
 	if len(rec.Addrs) == 0 {

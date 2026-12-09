@@ -6,6 +6,7 @@ package relaytest
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -26,14 +27,18 @@ type Server struct {
 	devices map[string]*websocket.Conn
 	buf     map[string][][]byte // peer ("hub" or device) -> queued binary frames
 	revoked map[string]bool
+	hubID   string               // the last Hub that connected
+	offers  map[string]time.Time // short-code rendezvous: offer ID -> until
 	Pushes  []json.RawMessage
+	// old: a relay from before short pairing codes (SetOld).
+	old bool
 	// DropFrames, if set, decides to silently lose a frame (tests).
 	DropFrames func(toHub bool, p []byte) bool
 }
 
 // New starts a fake relay.
 func New() *Server {
-	s := &Server{devices: map[string]*websocket.Conn{}, buf: map[string][][]byte{}, revoked: map[string]bool{}}
+	s := &Server{devices: map[string]*websocket.Conn{}, buf: map[string][][]byte{}, revoked: map[string]bool{}, offers: map[string]time.Time{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -62,6 +67,10 @@ func (s *Server) DropAll() {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) == 3 && parts[0] == "v1" && parts[1] == "pair" && !s.isOld() {
+		s.servePair(w, r, parts[2])
+		return
+	}
 	if len(parts) != 4 || parts[0] != "v1" || parts[1] != "rooms" {
 		http.NotFound(w, r)
 		return
@@ -94,10 +103,33 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(1 << 17)
 	ctx := context.Background()
 	if role == "hub" {
+		s.mu.Lock()
+		s.hubID = hubID
+		s.mu.Unlock()
 		s.runHub(ctx, ws)
 	} else {
 		s.runDevice(ctx, ws, c.Sub)
 	}
+}
+
+// servePair admits a phone with a short code to the room of the Hub whose
+// pin it names, if that Hub opened the offer and it has not run out.
+func (s *Server) servePair(w http.ResponseWriter, r *http.Request, pin string) {
+	offer := r.URL.Query().Get("offer")
+	s.mu.Lock()
+	until, ok := s.offers[offer]
+	match := s.hubID != "" && base64.RawURLEncoding.EncodeToString(pairing.HubPin(s.hubID)) == pin
+	s.mu.Unlock()
+	if !ok || !match || time.Now().After(until) {
+		http.Error(w, "no such pairing offer", http.StatusNotFound)
+		return
+	}
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	ws.SetReadLimit(1 << 17)
+	s.runDevice(context.Background(), ws, pairing.PairingSubject(offer))
 }
 
 func frame(op byte, peer string, p []byte) []byte {
@@ -159,9 +191,11 @@ func (s *Server) hubText(ctx context.Context, ws *websocket.Conn, p []byte) {
 		return
 	}
 	var m struct {
-		T    string `json:"t"`
-		ID   string `json:"id"`
-		Peer string `json:"peer"`
+		T     string `json:"t"`
+		ID    string `json:"id"`
+		Peer  string `json:"peer"`
+		Offer string `json:"offer"`
+		Until int64  `json:"until"`
 	}
 	if json.Unmarshal(p, &m) != nil {
 		return
@@ -172,6 +206,17 @@ func (s *Server) hubText(ctx context.Context, ws *websocket.Conn, p []byte) {
 		s.Pushes = append(s.Pushes, append(json.RawMessage(nil), p...))
 		s.mu.Unlock()
 		b, _ := json.Marshal(map[string]any{"t": "push_result", "id": m.ID, "results": []map[string]any{{"ok": true, "status": 200}}})
+		ws.Write(ctx, websocket.MessageText, b)
+	case "offer":
+		reply := map[string]any{"t": "ack", "id": m.ID}
+		if s.isOld() {
+			reply = map[string]any{"t": "error", "id": m.ID, "error": "unknown message"}
+		} else {
+			s.mu.Lock()
+			s.offers[m.Offer] = time.Unix(m.Until, 0)
+			s.mu.Unlock()
+		}
+		b, _ := json.Marshal(reply)
 		ws.Write(ctx, websocket.MessageText, b)
 	case "revoke":
 		s.mu.Lock()
@@ -232,4 +277,25 @@ func (s *Server) runDevice(ctx context.Context, ws *websocket.Conn, peer string)
 		}
 		s.mu.Unlock()
 	}
+}
+
+// Offers is how many short-code rendezvous Hubs opened (race-free).
+func (s *Server) Offers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.offers)
+}
+
+// SetOld makes it a relay from before short pairing codes: no rendezvous,
+// and "offer" is an unknown message.
+func (s *Server) SetOld(old bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.old = old
+}
+
+func (s *Server) isOld() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.old
 }
