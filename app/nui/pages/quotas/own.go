@@ -128,7 +128,7 @@ func ownOutCard(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLog
 		ui.Row(c).Gap(10).Opacity(.55).Children(func() {
 			nui.Mark(c, client.IconFor(o.Provider, o.Kind), o.Provider, 34)
 			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
-				ui.Text(c, cmp.Or(o.Label, nui.T("Signed out"))).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine()
+				ui.Text(c, cmp.Or(o.Label, nui.T("Signed out"))).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).Wrap()
 				ui.Text(c, agent).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 			})
 			nui.Pill(c, nui.T("Not in the pool"), nui.ToneGray)
