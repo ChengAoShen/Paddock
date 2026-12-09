@@ -2,7 +2,10 @@ package team
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +97,47 @@ func TestDelegateFromConversation(t *testing.T) {
 	w2, _ := e.h.db.Session(out.Session)
 	if w2.Team != lead.Team || w2.Parent != meta.ID {
 		t.Fatalf("second worker %+v", w2)
+	}
+}
+
+// Added with a parent, the new agent works under that member of the team
+// (not the lead); a sub-agent, history or another team's agent is refused.
+func TestDelegateUnderParent(t *testing.T) {
+	e := newEnv(t)
+	meta, err := e.m.Create(context.Background(), agentd.CreateRequest{Agent: "fake", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.idle(t, meta.ID, 0)
+	var out struct {
+		Session string `json:"session"`
+	}
+	e.post(t, "/v1/sessions/"+meta.ID+"/delegate", DelegateRequest{Task: acptest.Script(acptest.Step{Say: "on it"}), Agent: "fake2", Name: "Backend"}, &out)
+	backend := out.Session
+	e.post(t, "/v1/sessions/"+backend+"/delegate", DelegateRequest{Task: acptest.Script(acptest.Step{Say: "tests"}), Agent: "fake", Parent: backend}, &out)
+	w, _ := e.h.db.Session(out.Session)
+	lead, _ := e.h.db.Session(meta.ID)
+	if w.Team != lead.Team || w.Parent != backend {
+		t.Fatalf("under backend: %+v", w)
+	}
+	// Invoked on the lead, a parent names where it goes.
+	e.post(t, "/v1/sessions/"+meta.ID+"/delegate", DelegateRequest{Task: acptest.Script(acptest.Step{Say: "more"}), Agent: "fake", Parent: backend}, &out)
+	if w, _ := e.h.db.Session(out.Session); w.Parent != backend {
+		t.Fatalf("from the lead, under backend: %+v", w)
+	}
+	// Refused: a sub-agent, history, an agent of no such team.
+	e.h.db.PutSession(store.Session{ID: backend + ":tc1", Team: lead.Team, Parent: backend, Kind: store.KindSubagent, Agent: "fake"})
+	e.h.db.PutSession(store.Session{ID: "old", Team: lead.Team, Parent: meta.ID, Role: RoleHistory, Status: "handed_off", Agent: "fake"})
+	e.h.db.PutSession(store.Session{ID: "stranger", Team: "other", Agent: "fake"})
+	for _, p := range []string{backend + ":tc1", "old", "stranger", "nobody"} {
+		b, _ := json.Marshal(DelegateRequest{Task: "x", Agent: "fake", Parent: p})
+		res, err := http.Post(e.api.URL+"/v1/sessions/"+meta.ID+"/delegate", "application/json", strings.NewReader(string(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode == 200 {
+			t.Errorf("under %s: accepted", p)
+		}
 	}
 }

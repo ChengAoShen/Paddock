@@ -640,7 +640,7 @@ func (h *Hub) present(me store.Session, path, url, title, source string) (mcpbus
 		if title == "" {
 			title = url
 		}
-		d = h.deliver(store.Deliverable{Team: me.Team, Session: me.ID, URL: url, Title: title, Kind: "url"}, store.Version{Source: source})
+		d = h.deliver(store.Deliverable{Team: me.Team, Session: me.ID, URL: url, Title: title, Kind: "url"}, store.Version{Source: source, PresentedBy: me.ID})
 	default:
 		return mcpbus.Errorf("give a path or a url"), nil
 	}

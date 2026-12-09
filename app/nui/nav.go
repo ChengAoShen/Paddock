@@ -415,6 +415,45 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	}
 }
 
+// InProgram is a sub-agent the agent's program runs itself (Claude Code's
+// Task, Codex's spawned agents): its steps are in its parent's
+// conversation, it has none of its own to open.
+func InProgram(ag client.Agent) bool { return ag.Role == client.RoleSubagent && ag.ParentID != "" }
+
+// OpenAgent opens ag's conversation for a click on el (⌘-click: beside the
+// one shown). An in-program sub-agent's is its parent's, shown at its
+// card (TakeSubSeek).
+func (a *App) OpenAgent(el ui.Element, ag client.Agent) {
+	to := ag.ID
+	if InProgram(ag) {
+		to = a.seekSub(ag.ParentID, ag.ID)
+	}
+	if !Beside(a, el, to) {
+		a.Go("/session/" + to)
+	}
+}
+
+// seekSub asks parent's conversation to show sub's card; it returns parent.
+func (a *App) seekSub(parent, sub string) string {
+	if a.subSeek == nil {
+		a.subSeek = map[string]string{}
+	}
+	a.subSeek[parent] = sub
+	return parent
+}
+
+// AddAgentUnder opens the sheet that adds an agent under agent id (the
+// addagent page sets it): the sidebar's row menu and its "＋".
+var AddAgentUnder func(a *App, id string)
+
+// TakeSubSeek is the in-program sub-agent whose card the conversation of
+// parent is to show, once: OpenAgent asked for it.
+func (a *App) TakeSubSeek(parent string) string {
+	id := a.subSeek[parent]
+	delete(a.subSeek, parent)
+	return id
+}
+
 // IsHistory is a conversation that handed its work to another: the
 // history of the one that took it over, not a row of a tree.
 func IsHistory(a client.Agent) bool { return a.Role == client.RoleHistory || a.HandedTo != "" }
@@ -507,21 +546,56 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			if ag.Mode == "bypass" {
 				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip(Bypass())
 			}
-			// The "…" stays built (its menu anchors on it) and shows on hover.
+			// Folded, a row speaks for those under it too: how many, and
+			// the most urgent state among them.
+			folded := !open && len(ch) > 0
+			all, worst := n, ag.Status
+			var below []client.Agent
+			if folded {
+				below = descendants(ag.ID, kids)
+				for _, x := range below {
+					all += pendingFor(w, x.ID)
+					if urgency(x.Status) > urgency(worst) {
+						worst = x.Status
+					}
+				}
+			}
+			// "＋" (add an agent under it) and the "…" show on hover (the
+			// "＋" not beside approvals); the "…" stays built (its menu
+			// anchors on it).
+			if row.Hovered() && all == 0 && a.canAddUnder(node) {
+				add := ui.ButtonBase(c).Size(18, 18).Radius(RBtn - 2).Center().Shrink(0).TextColor(k.Text3).
+					Label(T("Add an agent under it…")).Tooltip(T("Add an agent under it…"))
+				if add.Hovered() {
+					add.Background(k.Hover).TextColor(k.Text)
+				}
+				add.Children(func() { ui.Text(c, "＋").FontSize(13) })
+				if add.Clicked() {
+					AddAgentUnder(a, ag.ID)
+				}
+			}
 			if mb := a.NodeMenuButton(c, node, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
 				mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
 			}
+			if folded && !row.Hovered() {
+				Count(c, len(below)).Tooltip(T("{0} under it", len(below)))
+			}
 			switch {
-			case n > 0:
-				Badge(c, n, 16).Tooltip(T("Awaiting approval · {0}", n))
-			case ag.Offline:
+			case all > 0:
+				Badge(c, all, 16).Tooltip(T("Awaiting approval · {0}", all))
+			case ag.Offline && !folded:
 				Dot(c, k.Orange, 7) // its machine is away
 			default:
-				StatusDot(c, ag.Status, 7)
+				StatusDot(c, worst, 7)
 			}
 		})
-		if row.Clicked() && !Beside(a, row, ag.ID) {
-			a.Go("/session/" + ag.ID)
+		// The conversation shown is in view whenever the route changes.
+		if on && a.nav.revealed != a.Router.Path() {
+			a.nav.revealed = a.Router.Path()
+			row.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
+		}
+		if row.Clicked() {
+			a.OpenAgent(row, ag)
 		}
 		a.SplitLinks(c, w, ag.ID, float32(6+(depth+1)*14))
 		if open {
@@ -530,6 +604,33 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			}
 		}
 	})
+}
+
+// descendants are the agents under id in the tree (planned ones aside).
+func descendants(id string, kids map[string][]client.Agent) []client.Agent {
+	var out []client.Agent
+	for _, x := range kids[id] {
+		if x.Planned {
+			continue
+		}
+		out = append(out, x)
+		out = append(out, descendants(x.ID, kids)...)
+	}
+	return out
+}
+
+// urgency orders states by how much they want the person: waiting for
+// them, then an error, then running; the rest alike.
+func urgency(s client.Status) int {
+	switch s {
+	case client.StatusWaiting:
+		return 3
+	case client.StatusError:
+		return 2
+	case client.StatusRunning:
+		return 1
+	}
+	return 0
 }
 
 // machines are the Hub's machines (not phones, not paired devices).

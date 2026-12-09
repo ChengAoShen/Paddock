@@ -125,8 +125,9 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		}
 		replyText(w, res.Joined(), err)
 	})
-	// The same for a conversation: under the lead of its team, which a
-	// session in none becomes the lead of as it delegates.
+	// The same for a conversation: under the agent of its team the request
+	// names (default its lead); a session in no team becomes the lead of
+	// one as it delegates.
 	mux.HandleFunc("POST /v1/sessions/{id}/delegate", func(w http.ResponseWriter, r *http.Request) {
 		var req DelegateRequest
 		if !decode(w, r, &req) {
@@ -147,6 +148,21 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 				reply(w, nil, notFound(err))
 				return
 			}
+		}
+		if req.Parent != "" && req.Parent != lead.ID {
+			p, err := h.db.Session(req.Parent)
+			switch {
+			case err != nil:
+				reply(w, nil, notFound(fmt.Errorf("no session %s", req.Parent)))
+				return
+			case p.Team != lead.Team:
+				reply(w, nil, badRequest(fmt.Errorf("%s is not in this team", req.Parent)))
+				return
+			case p.Kind == store.KindSubagent || p.Role == RoleHistory || p.Status == "handed_off":
+				reply(w, nil, badRequest(fmt.Errorf("an agent cannot be added under %s", firstNonEmpty(p.Name, p.ID))))
+				return
+			}
+			lead = p
 		}
 		req.byUser = true
 		res, err := h.delegate(context.WithoutCancel(r.Context()), lead, req)

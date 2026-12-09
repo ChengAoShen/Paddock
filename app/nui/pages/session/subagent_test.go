@@ -70,16 +70,64 @@ func TestSubAgentCardOpensDelegatedSession(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 5000)
 	tt.Frame()
-	if !tt.HasText("Sub-agent · Backend") || !tt.HasText("Open") {
+	// A member of the team, not one of the program's sub-agents.
+	if !tt.HasText("Member · Backend") || !tt.HasText("Open") || tt.HasText("Sub-agent · Backend") {
 		t.Fatalf("no delegated card: %q", tt.Texts())
 	}
-	if err := tt.Click("Sub-agent · Backend"); err != nil {
+	if err := tt.Click("Member · Backend"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if got := a.Router.Path(); got != "/session/a-backend" {
 		t.Errorf("went to %q", got)
 	}
+}
+
+// ⌘-click on a member's card opens its conversation beside this one.
+func TestMemberCardCmdClickOpensBeside(t *testing.T) {
+	a, _ := newAppOn(t, idle, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 5000)
+	tt.Frame()
+	tt.Frame()
+	r, ok := tt.Find("Member · Backend")
+	if !ok {
+		t.Fatalf("no card: %q", tt.Texts())
+	}
+	tt.ClickAtWith(ui.Cmd, r.X+r.W/2, r.Y+r.H/2)
+	frames(tt, 3)
+	wantCols(t, a, "a-backend", "a-lead", "a-backend")
+}
+
+// A sub-agent the program runs itself has no conversation of its own: its
+// row in the sidebar opens its parent's, with its card open and in view;
+// ⌘-click opens the parent's beside.
+func TestSidebarSubAgentOpensParentAtCard(t *testing.T) {
+	a, tt := colApp(t, "/session/a-backend")
+	r := navRowAt(t, tt, "Explore")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	frames(tt, 10)
+	if got := a.Router.Path(); got != "/session/a-lead" {
+		t.Fatalf("went to %q", got)
+	}
+	// The card opened: its steps show, and it is in the window.
+	c, ok := tt.Find("Read internal/auth/handlers.go")
+	if !ok {
+		t.Fatalf("the card did not open: %q", tt.Texts())
+	}
+	if c.Y < 0 || c.Y > 900 {
+		t.Errorf("the card is out of view at y=%v", c.Y)
+	}
+	stateOf("a-lead").open = map[string]bool{}
+
+	a, tt = colApp(t, "/session/a-backend")
+	r = navRowAt(t, tt, "Explore")
+	tt.ClickAtWith(ui.Cmd, r.X+r.W/2, r.Y+r.H/2)
+	frames(tt, 10)
+	wantCols(t, a, "a-lead", "a-backend", "a-lead")
+	if _, ok := tt.Find("Read internal/auth/handlers.go"); !ok {
+		t.Errorf("the card did not open beside: %q", tt.Texts())
+	}
+	stateOf("a-lead").open = map[string]bool{}
 }
 
 // On a phone a card's rows are a finger tall.
