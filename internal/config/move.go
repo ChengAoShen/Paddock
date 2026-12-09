@@ -2,7 +2,6 @@ package config
 
 import (
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,8 +13,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	_ "modernc.org/sqlite" // the integrity check of a copied database
 )
 
 // The move of 0.0.8: ~/.config/paddock becomes ~/.paddock, once, at the
@@ -457,20 +454,4 @@ func listTree(dir string) (map[string]string, error) {
 		return nil
 	})
 	return out, err
-}
-
-func integrity(path string) error {
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	var res string
-	if err := db.QueryRow("PRAGMA integrity_check").Scan(&res); err != nil {
-		return err
-	}
-	if res != "ok" {
-		return fmt.Errorf("integrity check: %s", res)
-	}
-	return nil
 }
