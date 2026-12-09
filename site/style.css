@@ -321,3 +321,8 @@ iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 
   .ho-link { width: 2px; height: 28px; max-width: none; flex: none; margin: 8px 0; }
   .ho-seat { min-width: 0; width: 100%; box-sizing: border-box; }
 }
+
+/* X beside GitHub: the same outline, the mark alone */
+.top .nav-x { width: 34px; padding: 0; justify-content: center; }
+.top .nav-x svg { width: 14px; height: 14px; }
+.top .nav-x + .nav-gh, .top .lang-pick + .nav-x { margin-left: -18px; }
