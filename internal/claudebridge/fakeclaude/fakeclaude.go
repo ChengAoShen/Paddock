@@ -124,7 +124,7 @@ func Main() {
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		case strings.Contains(current(t), "use tool"):
 			message(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{useID(t), "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
-			res := callTool(mcpURL, "echo", `{"text":"ping"}`)
+			res := callTool(mcpURL, "echo", `{"text":"ping"}`, useID(t))
 			message(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
 			limits()
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
@@ -182,7 +182,20 @@ func flagsOf(args []string) string {
 			fast = s["fastMode"] == true
 		}
 	}
-	return fmt.Sprintf("model=%s effort=%s fast=%v bash=%v", model, effort, fast, BuiltinOn(args, "Bash"))
+	cwd, _ := os.Getwd()
+	return fmt.Sprintf("model=%s effort=%s fast=%v bash=%v cwd=%s scratch=%v", model, effort, fast, BuiltinOn(args, "Bash"), cwd, scratchNote(args))
+}
+
+// scratchNote says whether the run's instructions say its folder isn't the
+// user's.
+func scratchNote(args []string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--system-prompt-file" {
+			b, _ := os.ReadFile(args[i+1])
+			return strings.Contains(string(b), "scratch folder")
+		}
+	}
+	return false
 }
 
 func contains(xs []string, s string) bool {
@@ -247,14 +260,14 @@ const loaded, loadedMCP = "mcp__paddock__list_teammates", "list_teammates"
 func search(url string, n int, t string, say func(id string, texts []string, tc *toolCall, stop string), result func(id, res string)) {
 	if !strings.Contains(current(t), "Tool loaded: "+loaded) {
 		say(fmt.Sprintf("msg_%d_s", n), nil, &toolCall{"toolu_fake_s", "mcp__paddock__ToolSearch", `{"query":"select:` + loaded + `"}`}, "tool_use")
-		result("toolu_fake_s", callTool(url, "ToolSearch", `{"query":"select:`+loaded+`"}`))
+		result("toolu_fake_s", callTool(url, "ToolSearch", `{"query":"select:`+loaded+`"}`, "toolu_fake_s"))
 	}
 	if !listed(url, loadedMCP) {
 		say(fmt.Sprintf("msg_%d_e", n), []string{"Error: No such tool available: " + loaded}, nil, "end_turn")
 		return
 	}
 	say(fmt.Sprintf("msg_%d_c", n), nil, &toolCall{"toolu_fake2", loaded, `{}`}, "tool_use")
-	res := callTool(url, loadedMCP, `{}`)
+	res := callTool(url, loadedMCP, `{}`, "toolu_fake2")
 	result("toolu_fake2", res)
 	say(fmt.Sprintf("msg_%d_d", n), []string{"teammates said: ", res}, nil, "end_turn")
 }
@@ -335,13 +348,19 @@ func listed(url, name string) bool {
 	return false
 }
 
-func callTool(url, name, args string) string {
+// callTool calls the run's MCP tool for the tool_use id, as Claude Code
+// does: the id in the call's _meta, unless FAKE_NO_TOOL_ID=1.
+func callTool(url, name, args, id string) string {
 	rpc(url, 1, "initialize", map[string]any{"protocolVersion": "2025-06-18"})
 	list := rpc(url, 2, "tools/list", map[string]any{})
 	if !strings.Contains(fmt.Sprint(list), name) {
 		return "tool not listed"
 	}
-	res := rpc(url, 3, "tools/call", map[string]any{"name": name, "arguments": json.RawMessage(args)})
+	params := map[string]any{"name": name, "arguments": json.RawMessage(args)}
+	if os.Getenv("FAKE_NO_TOOL_ID") != "1" {
+		params["_meta"] = map[string]any{"claudecode/toolUseId": id}
+	}
+	res := rpc(url, 3, "tools/call", params)
 	r, _ := res["result"].(map[string]any)
 	content, _ := r["content"].([]any)
 	var sb strings.Builder
