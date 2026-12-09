@@ -2,6 +2,7 @@ package nui
 
 import (
 	"fmt"
+	"math"
 	"runtime"
 	"strings"
 	"time"
@@ -105,11 +106,13 @@ func (a *App) View(c *ui.Context) {
 		a.nav.bp, a.nav.overlay = bp, false
 	}
 	a.shortcuts(c)
-	// No handler for sideways scrolls on the window: a handler runs before
-	// every scroll container under the pointer, so one here took the
-	// sideways scroll of code blocks and wide tables too. A sideways swipe
-	// goes to what scrolls under the pointer first, and goes back or
-	// forward only where nothing there scrolls.
+	// A sideways swipe nothing took would go back or forward in the
+	// history, as a browser's does: here it left a page by accident. The
+	// window takes what is left of it; the mouse's side buttons, the
+	// toolbar's arrows and ⌘[ ⌘] still go back and forward.
+	c.Root().HandleInput(func(ev ui.InputEvent) bool {
+		return ev.Kind == ui.InputScroll && math.Abs(float64(ev.DX)) > math.Abs(float64(ev.DY))
+	})
 	if c.Vibrancy() {
 		c.Root().Background(ui.Transparent)
 	}
