@@ -101,7 +101,7 @@ func dialWS(ctx context.Context, u, token string) (*websocket.Conn, error) {
 	c, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h, HTTPClient: netproxy.Client(0)})
 	if err != nil {
 		if resp != nil {
-			return nil, fmt.Errorf("%s: %w", resp.Status, err)
+			return nil, &refusedError{code: resp.StatusCode, status: resp.Status, err: err}
 		}
 		return nil, err
 	}
@@ -139,12 +139,28 @@ func backoff(n int) time.Duration {
 	return d/2 + time.Duration(rand.Int64N(int64(d/2)+1))
 }
 
-// permanent reports a refusal that retrying will not fix.
+// refusedError is the relay answering a WebSocket dial with an HTTP status.
+type refusedError struct {
+	code   int
+	status string
+	err    error
+}
+
+func (e *refusedError) Error() string { return e.status + ": " + e.err.Error() }
+func (e *refusedError) Unwrap() error { return e.err }
+
+// permanent reports a refusal that retrying will not fix: the relay said
+// unauthorized or revoked, by HTTP status or close code. Network errors
+// are never permanent, whatever digits their addresses hold (a reset from
+// port 61403 once ended a session as if it were a 403).
 func permanent(err error) bool {
 	var ce websocket.CloseError
 	if errors.As(err, &ce) {
 		return ce.Code == 4001 || ce.Code == 4003 // unauthorized / revoked
 	}
-	s := err.Error()
-	return strings.Contains(s, "401") || strings.Contains(s, "403")
+	var re *refusedError
+	if errors.As(err, &re) {
+		return re.code == http.StatusUnauthorized || re.code == http.StatusForbidden
+	}
+	return false
 }
