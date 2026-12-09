@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交付物 · Paddock 文档</title>
+<meta name="description" content="交付物 收着 Agent 交给你的东西：截图、文档、网页、补丁。Agent 用 Paddock 的 present 工具交付一个文件，它就出现在这里，也出现在对话里。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/deliverables/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/deliverables/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/deliverables/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/" aria-current="page">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>交付物</h1>
+<p><strong>交付物</strong> 收着 Agent 交给你的东西：截图、文档、网页、补丁。Agent 用 Paddock 的 <code>present</code> 工具交付一个文件，它就出现在这里，也出现在对话里。</p>
+<h2 id="what">显示什么<a class="hash" href="#what" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li>默认只显示 Agent 交付的。</li>
+<li>打开 <strong>其他文件</strong>，再加上工具写出的文件、工具生成的图片和每轮的改动。</li>
+<li>依赖、构建和隐藏目录里的文件根本不记录。</li>
+</ul>
+<p>一行控件：按类型、项目、对话筛选，按名称搜索，按时间、类型或名称排序。</p>
+<h2 id="actions">能做什么<a class="hash" href="#actions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>交付物的 <strong>⋯</strong> 和右键打开同一个菜单：<strong>打开</strong>、<strong>在 Finder 中显示</strong>（Windows 和 Linux 上是“在文件夹中显示”）、<strong>复制路径</strong> 或 <strong>复制链接</strong>、<strong>打开产生它的对话</strong>、<strong>下载</strong>、<strong>重命名…</strong> 和 <strong>从列表移除</strong>。</p>
+<ul>
+<li><strong>重命名</strong> 只改在 Paddock 里显示的名字，文件名不变。</li>
+<li><strong>从列表移除</strong> 只是隐藏，可以 <strong>撤销</strong>。文件从不动。</li>
+<li>原文件已经不在时，Paddock 显示它保存的副本，并写明。Paddock 不保存网页的副本：网页和链接用浏览器打开。</li>
+</ul>
+<p>对话的 <strong>⋯</strong> 可以打开这段对话自己的交付物。</p>
+<p>在手机上，原型和 PDF 要在桌面 App 里打开；可以保存文件，或者到电脑上打开。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../rules/"><small>上一页</small><b>规则</b></a><a class="next" href="../subscriptions/"><small>下一页</small><b>订阅和额度池</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/deliverables.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#what">显示什么</a><a href="#actions">能做什么</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/deliverables/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

@@ -292,7 +292,11 @@ func (c *Client) track(id, root string, modes *SessionModeState, models *Session
 
 // Prompt runs one turn and returns when the agent ends it. Updates arrive
 // through the Handler before Prompt returns. To stop a turn early call
-// Cancel; the turn then ends with StopCancelled.
+// Cancel, or end ctx; the turn then ends with StopCancelled. Ending ctx
+// stops it wherever it is: before the prompt is sent it is not sent at
+// all, and after, the agent is told once the prompt is out (an agent
+// ignores a cancel that comes ahead of its prompt, and the turn then ran
+// on: a Stop pressed while the turn was starting was lost).
 func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentBlock) (*PromptResponse, error) {
 	c.mu.Lock()
 	if s := c.sessions[sessionID]; s != nil {
@@ -311,8 +315,14 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentB
 		}
 		c.mu.Unlock()
 	}()
+	if ctx.Err() != nil {
+		return &PromptResponse{StopReason: StopCancelled}, nil
+	}
+	stop := func() bool { return false }
+	defer func() { stop() }()
+	sent := func() { stop = context.AfterFunc(ctx, func() { c.Cancel(sessionID) }) }
 	var res PromptResponse
-	if err := c.call(ctx, "session/prompt", PromptRequest{SessionID: sessionID, Prompt: blocks}, &res); err != nil {
+	if err := c.callThen(context.WithoutCancel(ctx), "session/prompt", PromptRequest{SessionID: sessionID, Prompt: blocks}, &res, sent); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -515,8 +525,13 @@ func (c *Client) SetModelID(ctx context.Context, sessionID, id string) error {
 
 // call fails fast if the agent process is gone.
 func (c *Client) call(ctx context.Context, method string, params, out any) error {
+	return c.callThen(ctx, method, params, out, nil)
+}
+
+// callThen is call; sent, when not nil, runs once the request is written.
+func (c *Client) callThen(ctx context.Context, method string, params, out any, sent func()) error {
 	start := time.Now()
-	err := c.conn.Call(ctx, method, params, out)
+	err := c.conn.call(ctx, method, params, out, sent)
 	c.log.Debug("acp call", "method", method, "took", time.Since(start).Round(time.Millisecond), "err", err)
 	if errors.Is(err, ErrClosed) {
 		if e := c.ExitErr(); e != nil {

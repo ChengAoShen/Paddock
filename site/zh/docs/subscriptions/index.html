@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>订阅和额度池 · Paddock 文档</title>
+<meta name="description" content="额度池 是 Paddock 用来转发模型请求的账号。它在 Hub 上，你网络里的所有机器共用。侧栏的 订阅 页列出每个账号、它的用量和状态。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/subscriptions/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/subscriptions/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/subscriptions/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/" aria-current="page">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>订阅和额度池</h1>
+<p><strong>额度池</strong> 是 Paddock 用来转发模型请求的账号。它在 Hub 上，你网络里的所有机器共用。侧栏的 <strong>订阅</strong> 页列出每个账号、它的用量和状态。</p>
+<figure><img src="../../../img/docs/subscriptions-zh.jpg" alt="订阅页：本机识别到的登录在前，后面是通过 Paddock 加入的账号" width="1800" height="1125" loading="lazy"><figcaption>订阅页：本机识别到的登录在前，后面是通过 Paddock 加入的账号</figcaption></figure>
+<h2 id="kinds">两种登录<a class="hash" href="#kinds" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>本机识别到的</strong>：这台机器上 Agent 程序自己的登录（Claude Code、Codex、Antigravity、Gemini CLI、Grok、Copilot）。在卡片上打开 <strong>加入额度池</strong> 之前，它们 <strong>不在</strong> 额度池里。没打开的卡片是暗的，写着那里登录的是谁。所以在程序里重新 <code>/login</code>，只要开关没开，就不会改变额度池。</li>
+<li><strong>通过 Paddock 加入的</strong>：用 <strong>添加订阅</strong> 登录的账号、API Key、Coding Plan 和本地模型（Ollama 等）。</li>
+</ul>
+<p>添加方法：点类型筛选旁边的 <strong>添加订阅</strong>，选择服务商，然后登录账号或粘贴 Key。</p>
+<p>你其他机器上识别到的登录显示在 <strong>其他机器上的登录，尚未加入</strong> 下面。加入时，确认之后经加密连接把它复制到 Hub。Claude Code 的登录复制不了：它的按钮改为在 Hub 上登录。</p>
+<h2 id="card">一张卡片<a class="hash" href="#card" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>账号名，今日请求数，每个用量窗口一行（5 小时、每周、每月……），写着用了多少、何时重置；预付费的 Key 显示余额；还有 tokens 和按 API 价折算的金额。页面顶部是合计。</p>
+<h2 id="states">状态<a class="hash" href="#states" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>状态</th><th>意思</th></tr></thead>
+<tbody>
+<tr><td>可用</td><td>请求可以发给它</td></tr>
+<tr><td>冷却中</td><td>刚被拒绝过，暂时歇一会儿</td></tr>
+<tr><td>额度已用尽</td><td>某个用量窗口满了，歇到厂商的重置时间</td></tr>
+<tr><td>请求太频繁</td><td>厂商要求放慢，短暂等待</td></tr>
+<tr><td>余额不足</td><td>预付费余额用完了</td></tr>
+<tr><td>登录被拒绝</td><td>厂商不再接受这个登录：重新登录</td></tr>
+<tr><td>服务商出错</td><td>厂商一直返回错误</td></tr>
+</tbody></table></div>
+<p><strong>冷却中</strong> 的意思是：厂商拒绝了一个请求，Paddock 就先不用这个账号，换下一个。窗口满了的，歇到重置时间；限流和出错的，短暂等待，反复出现就逐次加长。Agent 自己取消的请求从不算到账号头上。冷却中的账号在页面上不挪位置。</p>
+<h2 id="order">账号顺序<a class="hash" href="#order" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>同一个厂商有多个账号时，这一页上的 <strong>账号顺序</strong> 决定先用哪个：</p>
+<div class="table"><table>
+<thead><tr><th>顺序</th><th>谁先用</th></tr></thead>
+<tbody>
+<tr><td>智能（默认）</td><td>最满的那个窗口最快重置的账号先用，免得额度过期浪费</td></tr>
+<tr><td>按顺序</td><td>列表里的第一个；它用不了才用下一个</td></tr>
+<tr><td>轮询</td><td>轮流</td></tr>
+<tr><td>最少使用优先</td><td>用得最少的先</td></tr>
+<tr><td>均匀消耗额度</td><td>到重置前每小时剩得最多的先</td></tr>
+</tbody></table></div>
+<p>不管哪种顺序：冷却中的账号、这个模型的窗口已满的账号都不用，用量超过 98% 的排最后。一段对话会回到上次回答它的账号（空闲一小时以内），这样厂商缓存的提示可以继续用。</p>
+<h2 id="out">全都用完时<a class="hash" href="#out" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>5 分钟内没有账号能服务这个模型时，这一轮结束，显示“额度已用完，HH:MM 恢复”，对话等着，到点后 Paddock 让 Agent 接着做。见<a href="../conversations/#allowance">对话</a>。</p>
+<h2 id="claude">经额度池用 Claude Code<a class="hash" href="#claude" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>额度池里的 Claude 订阅由 Hub 上的 Claude Code 服务，用它的交互模式，比 <code>claude -p</code> 省额度。这时回复一次到达一整条。Paddock 不得不退回 <code>-p</code> 时（对话里有图片，或交互模式在这个 Claude Code 版本上启动失败），卡片上会写“-p 模式”，提示里写原因。</p>
+<p>请求怎么挑模型：见<a href="../routing/">路由与分组</a>。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../deliverables/"><small>上一页</small><b>交付物</b></a><a class="next" href="../routing/"><small>下一页</small><b>路由与分组</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/subscriptions.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#kinds">两种登录</a><a href="#card">一张卡片</a><a href="#states">状态</a><a href="#order">账号顺序</a><a href="#out">全都用完时</a><a href="#claude">经额度池用 Claude Code</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/subscriptions/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

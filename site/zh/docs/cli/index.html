@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>命令行 · Paddock 文档</title>
+<meta name="description" content="paddock 程序在终端里能做 App 能做的事：没有屏幕的服务器上跑的就是它，Hub 添加机器时放到那台机器上的也是它。下载见安装。paddock help 列出所有命令，paddock help &lt;命令&gt; 看其中一个。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/cli/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/cli/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/cli/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/" aria-current="page">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">参考</p>
+<h1>命令行</h1>
+<p><code>paddock</code> 程序在终端里能做 App 能做的事：没有屏幕的服务器上跑的就是它，Hub 添加机器时放到那台机器上的也是它。下载见<a href="../install/#cli">安装</a>。<code>paddock help</code> 列出所有命令，<code>paddock help &lt;命令&gt;</code> 看其中一个。</p>
+<div class="note"><p>不带命令直接运行 <code>paddock</code> 会启动一个模型网关。在已经开着 App 的机器上，请用下面这些命令。</p></div>
+<h2 id="work">工作<a class="hash" href="#work" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>命令</th><th>作用</th></tr></thead>
+<tbody>
+<tr><td><code>paddock team start|list|show|messages|watch</code></td><td>启动和查看团队：<code>start --template single|lead_workers|versions --lead claude --worker codex:模型 &#34;任务&#34;</code></td></tr>
+<tr><td><code>paddock run --agent ID &#34;提示词&#34;</code></td><td>运行一个 Agent 会话（<code>--dir</code>、<code>--worktree</code>、<code>--model</code>、<code>--image</code>）</td></tr>
+<tr><td><code>paddock sessions</code></td><td>列出对话</td></tr>
+<tr><td><code>paddock goal set 会话 [--check 命令] [--rounds N] &#34;目标&#34;</code></td><td>给对话设定目标；还有 <code>pause</code>、<code>resume</code>、<code>stop</code>、<code>show</code></td></tr>
+<tr><td><code>paddock review 会话 [--what uncommitted|branch|commit] [--by 谁]</code></td><td>审查它的改动：它自己、顾问、另一段对话，或者 <code>程序:模型</code></td></tr>
+<tr><td><code>paddock rule list|add|rm|run|enable|disable|runs</code></td><td>规则：<code>add --when schedule|git|github|files|webhook|watch|done …</code></td></tr>
+<tr><td><code>paddock term 会话</code></td><td>把当前终端接到一段对话的终端上（<code>--shell</code> 开一个 shell）</td></tr>
+</tbody></table></div>
+<p>一条规则的例子：</p>
+<pre><code>paddock rule add --when schedule --cron &#34;0 9 * * 1-5&#34; &#34;跑一遍测试，修好失败的。&#34;</code></pre>
+<h2 id="setup">Agent 程序和资料库<a class="hash" href="#setup" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>命令</th><th>作用</th></tr></thead>
+<tbody>
+<tr><td><code>paddock agents</code></td><td>找到的 Agent 程序；<code>agents install 程序 [--via npm|brew|script|winget]</code></td></tr>
+<tr><td><code>paddock use 程序 模型|group/名字</code></td><td>把程序接入额度池（<code>--direct</code> 用它自己的登录）</td></tr>
+<tr><td><code>paddock restore 程序</code></td><td>把程序自己的配置还原</td></tr>
+<tr><td><code>paddock default 程序 [模型] [--mode M] [--effort E]</code></td><td>程序开新对话时的默认值</td></tr>
+<tr><td><code>paddock library</code></td><td><code>list</code>、<code>sync</code>、<code>import mcp …</code>、<code>import skill …</code>、<code>update</code>、<code>remove</code></td></tr>
+<tr><td><code>paddock profile list|save|use|show|delete</code></td><td>给一组程序和模型的选择起个名字</td></tr>
+</tbody></table></div>
+<h2 id="pool">额度池<a class="hash" href="#pool" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>命令</th><th>作用</th></tr></thead>
+<tbody>
+<tr><td><code>paddock accounts</code></td><td>找到的账号和它们的状态</td></tr>
+<tr><td><code>paddock usage [--refresh]</code></td><td>套餐窗口、余额、tokens 和按标价折算的金额</td></tr>
+<tr><td><code>paddock models</code></td><td>每个服务商提供的模型</td></tr>
+<tr><td><code>paddock presets</code></td><td>内置的服务商和它们的套餐</td></tr>
+<tr><td><code>paddock routing export|import|undo</code></td><td>分组、故障切换、账号顺序和别名（不含账号和 Key）</td></tr>
+<tr><td><code>paddock env claude [模型]</code> 或 <code>env codex</code></td><td>打印让这个程序走网关的设置</td></tr>
+<tr><td><code>paddock warmup</code></td><td>现在就开始每个订阅的窗口（Claude、Codex）</td></tr>
+</tbody></table></div>
+<h2 id="network">机器和设备<a class="hash" href="#network" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>命令</th><th>作用</th></tr></thead>
+<tbody>
+<tr><td><code>paddock gateway</code></td><td>运行模型网关</td></tr>
+<tr><td><code>paddock agentd [--detach]</code></td><td>运行 Agent 服务</td></tr>
+<tr><td><code>paddock hub</code></td><td>为配对的手机和笔记本服务（局域网和中继）</td></tr>
+<tr><td><code>paddock pair [--perm view|approve|full]</code></td><td>显示一个配对码，给手机或笔记本扫</td></tr>
+<tr><td><code>paddock devices [revoke|rm|perm|rename]</code></td><td>列出或修改已配对的设备</td></tr>
+<tr><td><code>paddock join &#39;paddock://…&#39;</code></td><td>让这台机器和一个 Hub 配对</td></tr>
+<tr><td><code>paddock node add ssh 主机|invite|join HUB 邀请码|list|status|remove|logs|reconnect</code></td><td>替这个 Hub 跑 Agent 的机器</td></tr>
+<tr><td><code>paddock remote 网址</code></td><td>调用已配对 Hub 的接口</td></tr>
+</tbody></table></div>
+<h2 id="upkeep">维护<a class="hash" href="#upkeep" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>命令</th><th>作用</th></tr></thead>
+<tbody>
+<tr><td><code>paddock version</code></td><td>打印版本</td></tr>
+<tr><td><code>paddock update [--check]</code></td><td>更新这个程序（用 Paddock 的发布密钥校验），并重启它的服务</td></tr>
+<tr><td><code>paddock logs [--since 15m] [--level …] [--follow]</code></td><td>打印这台机器上的 Paddock 日志；<code>logs setting on|off|normal|verbose</code></td></tr>
+<tr><td><code>paddock diagnose [--session ID]</code></td><td>打印这台机器的诊断信息，报告问题时附上：见<a href="../troubleshooting/#diagnostics">排查问题</a></td></tr>
+</tbody></table></div>
+<p>大多数工作命令要和 Agent 服务通信，所以它得在运行（App 会替你运行它）。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../shortcuts/"><small>上一页</small><b>快捷键</b></a><a class="next" href="../data/"><small>下一页</small><b>数据存在哪</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/cli.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#work">工作</a><a href="#setup">Agent 程序和资料库</a><a href="#pool">额度池</a><a href="#network">机器和设备</a><a href="#upkeep">维护</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/cli/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

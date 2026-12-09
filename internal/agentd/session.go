@@ -125,10 +125,14 @@ type Session struct {
 	took    []string // the clients' ids of the last prompts taken (promptack.go)
 	paused  bool     // the queue waits for the user: a Stop left prompts in it
 	running bool     // a turn is running
-	steer   bool     // the agent takes a message for its running turn
-	ready   bool
-	stopped bool
-	pending int // permission requests waiting
+	// turnCtx is the running turn's (its prompt's) context, turnStop ends
+	// it: a stop then reaches the turn even before its prompt is sent.
+	turnCtx  context.Context
+	turnStop context.CancelFunc
+	steer    bool // the agent takes a message for its running turn
+	ready    bool
+	stopped  bool
+	pending  int // permission requests waiting
 
 	// signInHold: the queue waits for the user whatever is sent, as the
 	// Claude Code session is under another sign-in than it began on

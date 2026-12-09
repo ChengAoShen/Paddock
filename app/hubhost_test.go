@@ -125,9 +125,6 @@ func pairedState(t *testing.T, id string) (online bool, route string) {
 // online, revoking disconnects it, and switching the source away stops
 // the Hub (releasing hub.lock).
 func TestAppHubLAN(t *testing.T) {
-	if os.Getenv("GITHUB_ACTIONS") != "" {
-		t.Skip("loopback LAN connections get reset on GitHub runners")
-	}
 	home := appTestHome(t)
 	hostHub(t, home, `{"listen":"127.0.0.1:0","relay":"off"}`, fakeAgentd(t), true)
 	sh := &Shell{}
@@ -163,9 +160,6 @@ func TestAppHubLAN(t *testing.T) {
 // When a `paddock hub` already hosts this machine's Hub, the app leaves it
 // be: its offers point at that Hub, which completes the pairing.
 func TestAppHubCoexists(t *testing.T) {
-	if os.Getenv("GITHUB_ACTIONS") != "" {
-		t.Skip("loopback LAN connections get reset on GitHub runners")
-	}
 	home := appTestHome(t)
 	cli, err := hubserve.Start(context.Background(), hubserve.Options{Home: home, Listen: "127.0.0.1:0", Agentd: fakeAgentd(t),
 		Gateway: "127.0.0.1:1", Owner: "paddock hub"})

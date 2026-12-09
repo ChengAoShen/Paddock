@@ -83,7 +83,7 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 						// The sample on a phone says so on every page, as the
 						// desktop's top bar does.
 						a.leadChip = nil
-						if w := a.Workspace(); w != nil && w.Source == "mock" && head != "onboarding" {
+						if w := a.Workspace(); w != nil && w.Source == "mock" && head != "onboarding" && !a.Platform().NoSampleChip {
 							chip := func(c *ui.Context) {
 								b := ui.ButtonBase(c).Height(26).Padding(0, 12).Gap(6).Radius(13).Background(k.AccentSoft).
 									Label(T("Sample workspace"))

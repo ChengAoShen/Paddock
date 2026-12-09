@@ -1,7 +1,10 @@
 package nodes
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"debug/elf"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -181,6 +184,51 @@ func TestDefaultBinaryLocalChoices(t *testing.T) {
 	got, err = DefaultBinary(BinarySource{Home: home, Version: "1.2.3", Bundled: bundled})(runtime.GOOS, runtime.GOARCH, nil)
 	if err != nil || got != own {
 		t.Fatalf("by hand: %s, %v", got, err)
+	}
+}
+
+// tinyELF is the smallest Linux executable header debug/elf reads: one
+// program header, PT_INTERP (linked dynamically, as `go build` with cgo
+// makes on Linux) or PT_LOAD (static, as CGO_ENABLED=0 makes).
+func tinyELF(dynamic bool) []byte {
+	var b bytes.Buffer
+	binary.Write(&b, binary.LittleEndian, elf.Header64{
+		Ident:   [elf.EI_NIDENT]byte{0x7f, 'E', 'L', 'F', byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)},
+		Type:    uint16(elf.ET_EXEC),
+		Machine: uint16(elf.EM_AARCH64),
+		Version: uint32(elf.EV_CURRENT),
+		Phoff:   64, Ehsize: 64, Phentsize: 56, Phnum: 1,
+	})
+	typ := elf.PT_LOAD
+	if dynamic {
+		typ = elf.PT_INTERP
+	}
+	binary.Write(&b, binary.LittleEndian, elf.Prog64{Type: uint32(typ)})
+	return b.Bytes()
+}
+
+// A CLI that needs this machine's C library is not sent to a node, which
+// may not have it (a glibc build on Alpine fails with "not found", status
+// 127: seen on CI's Linux runner, whose Hub was built with cgo).
+func TestDefaultBinarySkipsDynamicCLI(t *testing.T) {
+	t.Setenv("PADDOCK_SRC", "")
+	t.Chdir(t.TempDir())
+	dir := t.TempDir()
+	static, dynamic := filepath.Join(dir, "static"), filepath.Join(dir, "dynamic")
+	os.WriteFile(static, tinyELF(false), 0o755)
+	os.WriteFile(dynamic, tinyELF(true), 0o755)
+	if needsLoader(static) || !needsLoader(dynamic) || needsLoader(filepath.Join(dir, "missing")) {
+		t.Fatalf("needsLoader: static %v, dynamic %v", needsLoader(static), needsLoader(dynamic))
+	}
+	down := downURL(t)
+	src := BinarySource{Home: t.TempDir(), Version: "1.2.3", Mirror: down, Releases: down}
+	src.Bundled = static
+	if got, err := DefaultBinary(src)(runtime.GOOS, runtime.GOARCH, nil); err != nil || got != static {
+		t.Fatalf("static bundled: %s, %v", got, err)
+	}
+	src.Bundled = dynamic
+	if got, err := DefaultBinary(src)(runtime.GOOS, runtime.GOARCH, nil); err == nil {
+		t.Fatalf("dynamic bundled was taken: %s", got)
 	}
 }
 

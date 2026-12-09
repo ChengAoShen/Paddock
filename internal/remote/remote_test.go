@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -34,12 +33,6 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	// On GitHub's runners connections to the test Hub over the loopback
-	// "LAN" get reset (macOS and Linux alike), in tests that pass everywhere
-	// else, with -race too. Skipped there until the cause is found.
-	if os.Getenv("GITHUB_ACTIONS") != "" {
-		t.Skip("loopback LAN connections get reset on GitHub runners: under investigation")
-	}
 	dir := t.TempDir()
 	e := &env{reg: pairing.OpenRegistry(dir)}
 	e.hub, _ = pairing.LoadOrCreateHub(dir)

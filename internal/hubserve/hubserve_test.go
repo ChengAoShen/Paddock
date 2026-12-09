@@ -100,17 +100,9 @@ func waitFor(t *testing.T, what string, d time.Duration, ok func() bool) {
 	}
 }
 
-func skipOnCI(t *testing.T) {
-	// as internal/remote: loopback LAN connections get reset on GitHub runners
-	if os.Getenv("GITHUB_ACTIONS") != "" {
-		t.Skip("loopback LAN connections get reset on GitHub runners")
-	}
-}
-
 // A Hub pairs a device over the LAN, serves it agentd, tells it about
 // approvals, applies a revoke at once, and holds hub.lock while it runs.
 func TestHubLAN(t *testing.T) {
-	skipOnCI(t)
 	home := t.TempDir()
 	var approvals atomic.Int32
 	h := start(t, Options{Home: home, Listen: "127.0.0.1:0", Agentd: fakeAgentd(t, &approvals), Gateway: "127.0.0.1:1",
@@ -170,7 +162,6 @@ func TestHubLAN(t *testing.T) {
 // through it with no LAN route, and approvals reach a device that is not
 // connected as a push — unless the notification setting is off.
 func TestHubRelayAndPush(t *testing.T) {
-	skipOnCI(t) // the relay is on loopback too
 	home := t.TempDir()
 	rl := relaytest.New()
 	t.Cleanup(rl.Close)
@@ -276,7 +267,6 @@ func TestHubRealRelay(t *testing.T) {
 // A full device forwards a port of the Hub's own loopback, and of a node
 // through the Hub's agentd; lesser devices cannot.
 func TestHubForwardsPorts(t *testing.T) {
-	skipOnCI(t)
 	// What listens on the "Hub": it answers with what it reads.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -374,7 +364,6 @@ func TestHubForwardsPorts(t *testing.T) {
 // small pictures; only a full device gets the viewer's pictures, sends
 // input or changes anything.
 func TestHubBrowserOverTheLink(t *testing.T) {
-	skipOnCI(t)
 	var inputs atomic.Int32
 	agentd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

@@ -181,10 +181,12 @@ footer a:hover { color: var(--text); }
 .dl-item.dl-all { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; padding-top: 11px; color: var(--text3); font-size: 13px; }
 .btn-star { gap: 10px; }
 .btn-star .star-count { padding-left: 10px; border-left: 1px solid rgba(255,255,255,.2); font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) {
+/* Download and GitHub go full width together, stacked 12px apart, at the
+   same width as .ctas .btn above (560) */
+@media (max-width: 560px) {
   .ctas .dl-split { width: 100%; } .ctas .dl-split .dl-main { flex: 1; } .ctas .dl-split .dl-more { width: auto; flex: none; }
-  .dl-menu { right: 0; min-width: 0; }
 }
+@media (max-width: 640px) { .dl-menu { right: 0; min-width: 0; } }
 
 /* the agent network: machines in different places around the Hub,
    packets flowing along the wires (tasks out, results back, approvals) */
@@ -321,3 +323,14 @@ iframe.live { position: absolute; top: 0; left: 0; border: 0; transform-origin: 
   .ho-link { width: 2px; height: 28px; max-width: none; flex: none; margin: 8px 0; }
   .ho-seat { min-width: 0; width: 100%; box-sizing: border-box; }
 }
+
+/* X beside GitHub: the same outline, the mark alone */
+.top .nav-x { width: 34px; padding: 0; justify-content: center; }
+.top .nav-x svg { width: 14px; height: 14px; }
+.top .nav-x + .nav-gh, .top .lang-pick + .nav-x { margin-left: -18px; }
+
+/* A phone-wide page shows no phone frame: the Secretary Bot's points stay
+   (the network's phone already goes at 640) */
+@media (max-width: 560px) { .net.sec > div:has(> .phone) { display: none; } }
+/* the header keeps to one line on a phone: X is in the footer */
+@media (max-width: 440px) { .top .nav-x { display: none; } }

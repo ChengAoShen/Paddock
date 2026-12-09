@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对话 · Paddock 文档</title>
+<meta name="description" content="一段对话就是一个 Agent 的工作：它的消息、它走过的步骤、改过的文件，以及它请求过的审批。从 对话 页、侧栏的树或团队看板都能打开。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/conversations/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/conversations/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/conversations/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/" aria-current="page">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>对话</h1>
+<p>一段对话就是一个 Agent 的工作：它的消息、它走过的步骤、改过的文件，以及它请求过的审批。从 <strong>对话</strong> 页、侧栏的树或团队看板都能打开。</p>
+<figure><img src="../../../img/docs/conversation-zh.jpg" alt="一段等待审批的对话" width="1800" height="1125" loading="lazy"><figcaption>一段等待审批的对话</figcaption></figure>
+<h2 id="columns">并排<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>对话区是一排列，一列一个对话。</p>
+<ul>
+<li>普通点击替换当前这一列。<kbd>⌘</kbd> 点击，或者 <strong>在旁边打开</strong>，在它右边再开一列。</li>
+<li>列数不限，也没有标签页。放不下时整排横向滚动，下方有一条显示所有列的滚动条，沿着它拖，或者点其中一段。</li>
+<li><kbd>⌘W</kbd> 关闭当前列，<kbd>⌥⌘←</kbd> 和 <kbd>⌥⌘→</kbd> 换列，<kbd>⌃Tab</kbd> 轮流切换。</li>
+<li>打开的列在重启后还在。</li>
+</ul>
+<h2 id="composer">给 Agent 写消息<a class="hash" href="#composer" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>输入框下方是这段对话的 <strong>程序</strong>、<strong>模型</strong>、<strong>模式</strong> 和 <strong>推理强度</strong>。三种模式：</p>
+<div class="table"><table>
+<thead><tr><th>模式</th><th>Agent 怎么做</th></tr></thead>
+<tbody>
+<tr><td>改动前询问</td><td>每次编辑和命令前都询问</td></tr>
+<tr><td>自动允许编辑</td><td>编辑直接进行，命令会询问</td></tr>
+<tr><td>免审批</td><td>Agent 自行运行，联网和破坏性命令仍会询问</td></tr>
+</tbody></table></div>
+<p><kbd>⏎</kbd> 发送。图片和文件可以拖进来或粘贴；输入 <code>@</code> 提到某个文件或 Agent，输入 <code>/</code> 用程序自己的命令。</p>
+<h2 id="working">它在干活时<a class="hash" href="#working" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li>输入框上方有一行写着它已经干了多久、正在做什么，旁边是 <strong>停止</strong>。按 <kbd>Esc</kbd> 也能停。</li>
+<li>它干活时你发的消息会 <strong>排队</strong>，等它下一轮再处理。能在一轮中途接收消息的程序也可以 <strong>引导</strong>：发送按钮上写着 <kbd>⏎</kbd> 是哪一种，<kbd>⌘</kbd><kbd>⏎</kbd> 是另一种。<kbd>⏎</kbd> 默认做哪一种，在 <strong>设置 › 消息</strong> 里改。</li>
+<li>排队的消息放在输入框上方：<strong>立即发送</strong>、<strong>编辑</strong>、上移、下移、移除。</li>
+<li>停下的对话有 <strong>恢复</strong>。</li>
+</ul>
+<h2 id="approvals">审批<a class="hash" href="#approvals" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>每个请求在对话里它自己的卡片上回答：<strong>允许一次</strong>，旁边箭头里的 <strong>总是允许</strong>，或者 <strong>拒绝</strong>。卡片不在视野里时，输入框上方有一行指过去。同样的请求也在团队看板和手机上等着你。</p>
+<h2 id="branch">分出去<a class="hash" href="#branch" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>分叉…</strong>（在对话的 <strong>⋯</strong> 里）：开一个新对话，带一份自己的文件副本，用同样的程序和模型，或者换别的。</li>
+<li><strong>回退到这里</strong>（在你某条消息下方）：对话和文件一起回到那条消息之前，之后的部分保留为分支。</li>
+<li><strong>拆分成多条线…</strong>（<kbd>⌘⇧S</kbd>）：把对话拆成几条工作线，每条只带它需要的上下文，交给合适的 Agent。做完的线会回来汇报。</li>
+<li><strong>旁支提问</strong>（<kbd>⌘⇧B</kbd>，或在输入框里输入 <code>/btw</code>）：在旁边的面板里问问正在做的事，不打断它。</li>
+</ul>
+<h2 id="goal">目标<a class="hash" href="#goal" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>⋯</strong> 里的 <strong>设定目标…</strong>：一句话，Agent 一直做到它说目标达成为止。Claude Code 和 Codex 用它们自己的目标功能，其他程序由 Paddock 按轮次推进。加上一条 <strong>检查命令</strong>，只有它在对话的文件夹里返回 0 才算达成；否则命令输出的最后几行会交回给 Agent。目标和当前轮次显示在输入框上方，可以暂停、继续或停止。</p>
+<h2 id="turn">每轮之后<a class="hash" href="#turn" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>每次回答结尾有一行，列出这一轮改过的文件和增删行数，行尾是 <strong>审查</strong>：见<a href="../teams/#review">团队</a>。页面 <strong>⋯</strong> 里的 <strong>折叠已完成的轮次</strong> 可以把之前的轮次折成只剩回答。</p>
+<h2 id="allowance">额度用完<a class="hash" href="#allowance" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>额度池里没有账号能服务这个模型时，这一轮结束，显示“额度已用完，23:05 恢复”，卡片上写着谁在休息、休息到几点。到点后 Paddock 会自动让 Agent 接着做。<strong>停止等待</strong> 可以取消。有别的账号可用时会立刻换过去。</p>
+<p><kbd>⌘F</kbd> 在对话里查找。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../concepts/"><small>上一页</small><b>一页看懂概念</b></a><a class="next" href="../teams/"><small>下一页</small><b>团队</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/conversations.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#columns">并排</a><a href="#composer">给 Agent 写消息</a><a href="#working">它在干活时</a><a href="#approvals">审批</a><a href="#branch">分出去</a><a href="#goal">目标</a><a href="#turn">每轮之后</a><a href="#allowance">额度用完</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/conversations/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

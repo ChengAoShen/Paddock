@@ -209,6 +209,11 @@ func (c *Conn) write(v any) error {
 // Call sends a request and decodes the result into out (which may be nil).
 // If ctx ends first the peer is told with $/cancel_request.
 func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
+	return c.call(ctx, method, params, out, nil)
+}
+
+// call is Call; sent, when not nil, runs once the request is written.
+func (c *Conn) call(ctx context.Context, method string, params, out any, sent func()) error {
 	id := strconv.FormatInt(c.next.Add(1), 10)
 	ch := make(chan *message, 1)
 	c.mu.Lock()
@@ -229,6 +234,9 @@ func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 		delete(c.pending, id)
 		c.mu.Unlock()
 		return err
+	}
+	if sent != nil {
+		sent()
 	}
 	select {
 	case m, ok := <-ch:

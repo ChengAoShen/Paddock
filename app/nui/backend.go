@@ -120,6 +120,10 @@ type Platform struct {
 	// SystemLanguage is the system's language, "zh" or "en", which
 	// Settings.Language "" follows.
 	SystemLanguage string
+	// NoSampleChip: the phone layout leaves out its Sample workspace
+	// chip. The website's phone demo, inside a page that already says it
+	// is a demo, where the chip took the title's room.
+	NoSampleChip bool
 }
 
 // ── Optional abilities of the shell ─────────────────────────

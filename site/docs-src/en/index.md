@@ -1,0 +1,21 @@
+# What is Paddock?
+
+Paddock runs coding agents as a team. Claude Code, Codex, Kimi Code, OpenCode and other agent programs work side by side on your projects, and you watch, approve and steer them from one window or from your phone. All your subscriptions and API keys sit in one quota pool: when one account runs out, the next one takes over.
+
+Paddock does not replace the agent programs. What a program can do by itself (its own goals, its own review command, its sub-agents, its web search), Paddock passes through and shows. Paddock adds what crosses programs: teams, the pool and its routing, handing work from one program to another, and your machines and phone.
+
+![The Team board: the graph of a team's agents, approvals on the right](/img/board-hd-en.jpg)
+
+## Start here {#start}
+
+1. [Install](install) Paddock on your computer, and on your phone if you like.
+2. [First five minutes](first-steps): add a subscription, start one Agent, approve its first change, see it on the board.
+3. [Concepts in one page](concepts): team, Agent, conversation, goal, review, rule and pool, in plain words.
+
+## Find your way {#map}
+
+- **Using Paddock**: [conversations](conversations), [teams](teams), the [board and graph](board), [rules](rules) that start work by themselves, [deliverables](deliverables), [subscriptions](subscriptions), [routing](routing), the [agent programs](agents) and the [library](library).
+- **Machines and phone**: the [Hub and other machines](hub), your [phone](phone), the [network proxy](proxy).
+- **Reference**: [keyboard shortcuts](shortcuts), the [command line](cli), [where data lives](data), [privacy and security](privacy), [troubleshooting](troubleshooting) and the [FAQ](faq).
+
+> These pages describe Paddock 0.0.8. Paddock is free and open source (MIT). Questions and problems: [GitHub Issues](https://github.com/ChengAoShen/Paddock/issues).
