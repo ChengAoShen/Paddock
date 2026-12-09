@@ -26,7 +26,6 @@ For more detail:
 | Hub offline | This device cannot reach the Hub. Is the Hub's computer on, on the same network, or is the relay on? Paddock keeps trying. |
 | Hub online, pool not answering | The Hub's gateway is not running. Restart Paddock on the Hub. |
 | Sign-in refused (on a subscription) | The vendor no longer accepts that sign-in. Sign in again. |
-| -p mode (on a Claude card) | Claude Code fell back to its print mode, which uses more allowance. The card's tip says why. |
 | This Hub's version has no rules yet | The Hub runs an older Paddock. Update it. |
 | … did not accept your SSH keys | Enter the machine's password once: Paddock installs a key and does not save the password. |
 | … has not let Paddock open this folder | On macOS, allow Paddock in System Settings › Privacy & Security › Files and Folders on that machine, or pick another folder. |

@@ -102,7 +102,7 @@
 <h2 id="out">When everything is used up<a class="hash" href="#out" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>When no account can serve the model within 5 minutes, the turn ends with &#34;Out of allowance, back at HH:MM&#34;, the conversation waits, and Paddock tells the Agent to go on at that time. See <a href="../conversations/#allowance">Conversations</a>.</p>
 <h2 id="claude">Claude Code through the pool<a class="hash" href="#claude" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>A Claude subscription in the pool is served by Claude Code on the Hub, run in its interactive mode, which uses less allowance than <code>claude -p</code>. Replies then arrive a whole message at a time. When Paddock has to fall back to <code>-p</code> (images in the conversation, or the interactive mode failing on that Claude Code version), the card says &#34;-p mode&#34; with the reason.</p>
+<p>A Claude subscription in the pool is served by Claude Code on the Hub, run in its interactive mode, which uses less allowance than <code>claude -p</code>. Replies then arrive a whole message at a time. When a conversation has images, or the interactive mode fails to start or stalls, Paddock switches to <code>-p</code> for a while by itself and goes back later; there is nothing for you to do. Each switch and its reason is in the log.</p>
 <p>How requests pick a model: <a href="../routing/">Routing and groups</a>.</p>
 </article>
 <nav class="dpn"><a class="prev" href="../deliverables/"><small>Previous</small><b>Deliverables</b></a><a class="next" href="../routing/"><small>Next</small><b>Routing and groups</b></a></nav>

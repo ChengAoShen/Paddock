@@ -55,6 +55,6 @@ When no account can serve the model within 5 minutes, the turn ends with "Out of
 
 ## Claude Code through the pool {#claude}
 
-A Claude subscription in the pool is served by Claude Code on the Hub, run in its interactive mode, which uses less allowance than `claude -p`. Replies then arrive a whole message at a time. When Paddock has to fall back to `-p` (images in the conversation, or the interactive mode failing on that Claude Code version), the card says "-p mode" with the reason.
+A Claude subscription in the pool is served by Claude Code on the Hub, run in its interactive mode, which uses less allowance than `claude -p`. Replies then arrive a whole message at a time. When a conversation has images, or the interactive mode fails to start or stalls, Paddock switches to `-p` for a while by itself and goes back later; there is nothing for you to do. Each switch and its reason is in the log.
 
 How requests pick a model: [Routing and groups](routing).
