@@ -72,8 +72,9 @@ var zhNative = map[string]string{
 	"Message the team, @ to mention an agent": "给团队发消息，@ 提及 Agent",
 	"Image": "图片",
 	// Settings › Phones & remote: the relay.
-	"Phones & remote":                 "手机与远程",
-	"Relay for phones away from home": "手机不在家时经中继连接",
+	"Phones & remote": "手机与远程",
+	"Use the relay when the phone is not on the same network":                "手机不在同一局域网时使用中继",
+	"End-to-end encrypted. On the same network the phone connects directly.": "端到端加密；同一局域网内直连。",
 	// The phone's Me tab: the sample before pairing.
 	"Try the sample":   "看看示例",
 	"Leave the sample": "退出示例",

@@ -129,7 +129,7 @@ func TestSettingsRelay(t *testing.T) {
 		for range 4 {
 			tt.Frame()
 		}
-		want := nui.T("Relay for phones away from home")
+		want := nui.T("Use the relay when the phone is not on the same network")
 		if !tt.HasText(want) {
 			t.Fatalf("no %q: %q", want, tt.Texts())
 		}

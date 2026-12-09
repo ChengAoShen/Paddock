@@ -42,7 +42,7 @@ func TestPhonePairPasteRetry(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Could not reach the Hub. Is the phone on its network, or is its relay on?") {
+	if !tt.HasText("Could not reach the Hub. Is the phone on the same network, or is its relay on?") {
 		t.Fatalf("no reason: %q", tt.Texts())
 	}
 	if err := tt.Click("Retry"); err != nil {

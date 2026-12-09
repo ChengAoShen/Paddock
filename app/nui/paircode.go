@@ -2,272 +2,346 @@ package nui
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"rsc.io/qr"
+	"rsc.io/qr/coding"
+
+	"paddock/app/client"
+	"paddock/app/shellicons"
 )
 
-// The pairing code, drawn round: a standard QR code (level L, which a
-// real link with a relay already fills to 93 modules a side) of round
-// dots and rounded finder rings, on a white disc whose rim is a halftone
-// of lighter dots with a tint flowing round it. The rim's dots are not
-// part of the code and stay outside its quiet zone; the code's dots never
-// move, a slow sheen only passes over them. Any phone camera reads it as
-// it reads a square one.
+// The pairing code: a QR code on a plain white rounded plate, in either
+// theme (cameras read dark on light). The short code (pairing.ShortVersion,
+// about 74 characters) is a version 5 code at level Q, 37 modules a side:
+// round dots, the three finders as slightly rounded rings, and Paddock's
+// mark on a small cleared plate in its middle (under 4% of the code, where
+// level Q restores up to 25% of it). The long code, for phones before 0.0.8 (the
+// compatibility code), is drawn plain: square modules at level L, no mark,
+// since at 77 to 93 modules it has no room to spare. Nothing moves on the
+// code; the looks change quietly (waiting, expired, a check once paired).
 
 // PairLook is what the code shows.
 type PairLook int
 
 const (
 	PairLive    PairLook = iota // the code, to scan
-	PairWaiting                 // a code is being made: the rim alone
-	PairExpired                 // the code's time ran out: dimmed
-	PairDone                    // a device paired: the code fades, a check
+	PairWaiting                 // a code is being made: the plate and the mark
+	PairExpired                 // the code's time ran out: faded
+	PairDone                    // a device paired: a check
 )
 
-// pairQuiet is the quiet zone in modules: the rim's dots stay outside it.
-const pairQuiet = 4
+// The quiet zone in modules: the standard's four for the long code, which
+// needs every pixel; six for the short one, so that a dark page round the
+// plate stays well away from its finders (a camera's local threshold
+// reaches that far).
+const (
+	pairQuiet      = 4
+	pairQuietShort = 6
+)
+
+// pairInk is the code's dots: near black with a little blue.
+var pairInk = ui.RGB(22, 26, 38)
+
+// pairQR is an encoded code: n modules a side, on[y*n+x] dark; mark, the
+// modules a side cleared in the middle for the mark (0: none); quiet, its
+// quiet zone in modules.
+type pairQR struct {
+	url   string
+	n     int
+	on    []bool
+	mark  int
+	quiet int
+}
 
 // pairCodeOf is the last link encoded, kept: the view builds often.
-var pairCodeOf struct {
-	url string
-	n   int
-	on  []bool
-}
+var pairCodeOf pairQR
 
-// pairModules is the module grid of url's QR code, n a side.
-func pairModules(url string) (n int, on []bool) {
+// pairModules encodes url: a short code at level Q with room for the mark,
+// anything else (the long code) at level L, plain.
+func pairModules(url string) pairQR {
 	if url == "" {
-		return 0, nil
+		return pairQR{}
 	}
 	if pairCodeOf.url == url {
-		return pairCodeOf.n, pairCodeOf.on
+		return pairCodeOf
 	}
-	code, err := qr.Encode(url, qr.L)
-	if err != nil {
-		return 0, nil
-	}
-	n = code.Size
-	on = make([]bool, n*n)
-	for y := range n {
-		for x := range n {
-			on[y*n+x] = code.Black(x, y)
+	var q pairQR
+	if client.IsShortPairCode(url) {
+		// Three segments: the lower-case prefix as bytes, the upper-case
+		// body as alphanumerics, a relay query as bytes.
+		pre := url[:len(client.ShortPairPrefix)]
+		body, query, hasQuery := strings.Cut(url[len(pre):], "?")
+		segs := []coding.Encoding{coding.String(pre), coding.Alpha(strings.ToUpper(body))}
+		if hasQuery {
+			segs = append(segs, coding.String("?"+query))
 		}
+		q = encodeQR(segs, coding.Q)
+		// The mark's plate: 7 modules a side, centred (3.6% of version 5,
+		// 2.9% of 6: room to spare for misread dots). From version 7 an
+		// alignment pattern sits in the middle, which must not be covered:
+		// no mark there (only a code naming a relay of one's own gets so
+		// long).
+		if q.n > 0 && q.n <= 41 {
+			q.mark = 7
+		}
+		q.quiet = pairQuietShort
 	}
-	pairCodeOf.url, pairCodeOf.n, pairCodeOf.on = url, n, on
-	return n, on
+	if q.n == 0 {
+		q = encodeQR([]coding.Encoding{coding.String(url)}, coding.L)
+		q.quiet = pairQuiet
+	}
+	q.url = url
+	pairCodeOf = q
+	return q
 }
 
-// PairCode draws url's code as a disc size points across; since is when
-// the look began (the paired check draws itself from then).
-//
-// Two layers, so that a frame of motion costs a few fills: under, what
-// moves (a white disc, a slowly turning tint, the code's ink with its
-// sheen); over it, kept as a bitmap (Cache), the disc's white face with a
-// hole for each dot. Through the code's holes shows the ink, through the
-// rim's the tint. It moves only while the window shows and the system
-// does not ask for less motion.
+// encodeQR encodes segs in the smallest version that holds them at level
+// l, with the mask the standard's penalty rules pick (rsc.io/qr's Encode
+// always uses mask 0, which on some codes leaves finder-like patterns).
+func encodeQR(segs []coding.Encoding, l coding.Level) pairQR {
+	for v := coding.Version(coding.MinVersion); v <= coding.MaxVersion; v++ {
+		bits := 0
+		for _, s := range segs {
+			bits += s.Bits(v)
+		}
+		if bits > v.DataBytes(l)*8 {
+			continue
+		}
+		var best pairQR
+		bestScore := -1
+		for m := coding.Mask(0); m < 8; m++ {
+			plan, err := coding.NewPlan(v, l, m)
+			if err != nil {
+				return pairQR{}
+			}
+			code, err := plan.Encode(segs...)
+			if err != nil {
+				return pairQR{}
+			}
+			q := pairQR{n: code.Size, on: make([]bool, code.Size*code.Size)}
+			for y := range q.n {
+				for x := range q.n {
+					q.on[y*q.n+x] = code.Black(x, y)
+				}
+			}
+			if s := qrPenalty(q.n, q.on); bestScore < 0 || s < bestScore {
+				best, bestScore = q, s
+			}
+		}
+		return best
+	}
+	return pairQR{}
+}
+
+// qrPenalty is ISO 18004's mask penalty (N1 to N4): runs, blocks,
+// finder-like patterns, and the balance of dark and light.
+func qrPenalty(n int, on []bool) int {
+	at := func(x, y int, row bool) bool {
+		if row {
+			return on[y*n+x]
+		}
+		return on[x*n+y]
+	}
+	score := 0
+	for _, row := range []bool{true, false} {
+		for y := range n {
+			run := 1
+			for x := 1; x <= n; x++ {
+				if x < n && at(x, y, row) == at(x-1, y, row) {
+					run++
+					continue
+				}
+				if run >= 5 {
+					score += 3 + run - 5
+				}
+				run = 1
+			}
+			for x := 0; x+7 <= n; x++ {
+				// 1:1:3:1:1 with four light modules on one side.
+				pat := []bool{true, false, true, true, true, false, true}
+				match := true
+				for i := 0; match && i < 7; i++ {
+					match = at(x+i, y, row) == pat[i]
+				}
+				if !match {
+					continue
+				}
+				light := func(from, to int) bool {
+					for i := from; i < to; i++ {
+						if i >= 0 && i < n && at(i, y, row) {
+							return false
+						}
+					}
+					return true
+				}
+				if light(x-4, x) || light(x+7, x+11) {
+					score += 40
+				}
+			}
+		}
+	}
+	dark := 0
+	for y := range n {
+		for x := range n {
+			if on[y*n+x] {
+				dark++
+			}
+			if x+1 < n && y+1 < n {
+				c := on[y*n+x]
+				if on[y*n+x+1] == c && on[(y+1)*n+x] == c && on[(y+1)*n+x+1] == c {
+					score += 3
+				}
+			}
+		}
+	}
+	pct := dark * 100 / (n * n)
+	dev := pct - 50
+	if dev < 0 {
+		dev = -dev
+	}
+	return score + dev/5*10
+}
+
+// PairCode draws url's code on its plate, size points across; since is
+// when the look began (the paired check draws itself from then).
 func PairCode(c *ui.Context, url string, look PairLook, since time.Time, size float32) ui.Element {
 	k := Tok(c)
-	motion := !c.Preferences().ReduceMotion && !c.WindowHidden()
-	n, on := pairModules(url)
+	q := pairModules(url)
 	box := ui.Box(c).Size(size, size).Shrink(0)
-	if look == PairLive && n > 0 {
+	if look == PairLive && q.n > 0 {
 		box.Label(T("Pairing code"))
 	}
 	box.Children(func() {
-		ui.Box(c).Absolute().Fill().PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-			drawPairUnder(p, pairGeometry(p, r, n), look, since, motion)
-		})
 		ui.Box(c).Absolute().Fill().PassThrough().Cache().Draw(func(p *ui.Painter, r ui.Rect) {
-			drawPairFace(p, k, pairGeometry(p, r, n), on, look)
+			drawPairCode(p, pairGeometry(p, r, q), q, look)
 		})
+		g := float32(0) // the mark's size; none on the long code
+		if q.n > 0 && q.mark > 0 {
+			g = size / float32(q.n+2*q.quiet) * float32(q.mark-1)
+		} else if q.n == 0 && look == PairWaiting {
+			g = size * .2
+		}
+		if g > 0 && look != PairDone {
+			if s := shellicons.Logo("paddock"); s != nil {
+				ink := pairInk
+				if look != PairLive {
+					ink = ui.RGB(160, 164, 172)
+				}
+				ui.Box(c).Absolute().Fill().Center().PassThrough().Children(func() {
+					ui.Icon(c, s).Size(g, g).TextColor(ink)
+				})
+			}
+		}
 		if look == PairDone {
 			ui.Box(c).Absolute().Fill().PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-				drawPairCheck(p, k, pairGeometry(p, r, n), since, motion)
+				drawPairCheck(p, k, r, since, !c.Preferences().ReduceMotion && !c.WindowHidden())
 			})
 		}
 	})
 	return box
 }
 
-// pairInk is the code's dots: near black with a little blue, dark on the
-// white disc in either theme.
-var pairInk = ui.RGB(22, 26, 38)
-
-// pairTints are the rim's colors round the disc: blue, violet, pink,
-// amber and back.
-var pairTints = []ui.Color{ui.RGB(10, 132, 255), ui.RGB(120, 90, 235), ui.RGB(255, 70, 120), ui.RGB(255, 160, 40), ui.RGB(10, 132, 255)}
-
-// pairGeom places the code in its disc.
+// pairGeom places the code on its plate.
 type pairGeom struct {
-	cx, cy, R float32 // the disc
-	n, grid   int     // the code's modules a side; the rim's grid (n, or a real code's while waiting)
-	m         float32 // a module
-	x0, y0    float32 // the code's top left
-	half      float32 // the quiet zone's outer edge, from the centre
+	plate  ui.Rect
+	n      int
+	m      float32 // a module
+	x0, y0 float32 // the code's top left
 }
 
-// pairGeometry fits the code and its quiet zone in the square the disc
-// holds, a module in from its edge, on whole pixels: a module of 4.2
-// pixels drifts against the screen's, and dots blurred across two are
-// what decoders misread.
-func pairGeometry(p *ui.Painter, r ui.Rect, n int) pairGeom {
-	g := pairGeom{cx: r.X + r.W/2, cy: r.Y + r.H/2, R: min(r.W, r.H) / 2, n: n, grid: n}
+// pairGeometry fits the code and its quiet zone in the plate, on whole
+// pixels: a module of 4.2 pixels drifts against the screen's, and dots
+// blurred across two are what decoders misread.
+func pairGeometry(p *ui.Painter, r ui.Rect, q pairQR) pairGeom {
+	n := q.n
+	side := min(r.W, r.H)
+	g := pairGeom{plate: ui.Rect{X: r.X + (r.W-side)/2, Y: r.Y + (r.H-side)/2, W: side, H: side}, n: n}
 	if n == 0 {
-		g.grid = 93
+		return g
 	}
-	cells := float32(g.grid + 2*pairQuiet)
 	px := p.Scale()
-	g.m = float32(math.Floor(float64(2*g.R/(float32(math.Sqrt2)*cells+2)*px))) / px
+	g.m = float32(math.Floor(float64(side/float32(n+2*q.quiet)*px))) / px
 	snap := func(v float32) float32 { return float32(math.Round(float64(v*px))) / px }
-	g.x0, g.y0 = snap(g.cx-float32(g.grid)*g.m/2), snap(g.cy-float32(g.grid)*g.m/2)
-	g.half = cells * g.m / 2
+	g.x0 = snap(g.plate.X + (side-float32(n)*g.m)/2)
+	g.y0 = snap(g.plate.Y + (side-float32(n)*g.m)/2)
 	return g
 }
 
-// pairFade is how much of the code's ink shows: all, but going once
-// paired.
-func pairFade(look PairLook, since, now time.Time, motion bool) float32 {
-	switch {
-	case look != PairDone:
-		return 1
-	case !motion:
-		return 0
+// drawPairCode is the plate and the code's modules: round dots and ringed
+// finders with the mark's plate cleared (the short code), or square
+// modules (the long one). Expired, the code fades; paired, it goes.
+func drawPairCode(p *ui.Painter, g pairGeom, q pairQR, look PairLook) {
+	pl := g.plate
+	p.Fill(pl, ui.RGB(255, 255, 255), pl.W*.07)
+	edge := &ui.Path{}
+	roundRect(edge, pl.X+.25, pl.Y+.25, pl.W-.5, pl.W*.07)
+	p.StrokePath(edge, .5, ui.RGBA(0, 0, 0, .1))
+	n, m := q.n, g.m
+	if n == 0 || look == PairDone || look == PairWaiting {
+		return
 	}
-	return clamp01(1 - float32(now.Sub(since).Seconds())/.6)
-}
-
-// drawPairUnder is what shows through the face's holes, moving: the
-// tint, three bright arcs turning round the disc, and the code's ink with
-// a lighter, bluer sheen crossing it every 6s (still dark enough to read
-// as black).
-func drawPairUnder(p *ui.Painter, g pairGeom, look PairLook, since time.Time, motion bool) {
-	now := p.Now()
-	sec := float64(now.UnixMilli()%600000) / 1000
-	if !motion {
-		sec = 0
+	ink := pairInk
+	if look == PairExpired {
+		ink = pairInk.Alpha(.12)
 	}
-	disc := ui.Rect{X: g.cx - g.R, Y: g.cy - g.R, W: 2 * g.R, H: 2 * g.R}
-	fade := pairFade(look, since, now, motion)
-	p.ClipPath((&ui.Path{}).Circle(g.cx, g.cy, g.R), func() {
-		p.Fill(disc, ui.RGB(255, 255, 255), 0)
-		strength := float32(.7)
-		if look == PairExpired {
-			strength = .35
-		}
-		tint := ui.ConicGradient{Angle: float32(math.Mod(sec*9, 360))}
-		for i := 0; i <= 24; i++ {
-			at := float32(i) / 24
-			j := min(int(at*4), 3)
-			c := pairTints[j].MixOklab(pairTints[j+1], at*4-float32(j))
-			wave := float32(.5 + .5*math.Cos(float64(at)*2*math.Pi*3-sec*2*math.Pi/13))
-			if !motion || look == PairExpired {
-				wave = .6
-			}
-			tint.Stops = append(tint.Stops, ui.GradientStop{Color: c.Alpha(strength * (.35 + .65*wave)), At: at})
-		}
-		p.FillConicGradient(disc, tint, 0)
-		if g.n == 0 || fade == 0 {
-			return
-		}
-		code := ui.Rect{X: g.x0, Y: g.y0, W: float32(g.n) * g.m, H: float32(g.n) * g.m}
-		al := fade
-		if look == PairExpired {
-			al = .2
-		}
-		ink := pairInk.Alpha(al)
-		if look != PairLive || !motion {
-			p.Fill(code, ink, 0)
-			return
-		}
-		t := float32(math.Mod(sec, 6)/6)*1.6 - .3
-		sheen := pairInk.Mix(ui.RGB(10, 132, 255), .35)
-		p.FillGradient(code, ui.LinearGradient{Angle: 135, Stops: []ui.GradientStop{
-			{Color: ink, At: 0},
-			{Color: ink, At: clamp01(t - .12)},
-			{Color: sheen, At: clamp01(t)},
-			{Color: ink, At: clamp01(t + .12)},
-			{Color: ink, At: 1},
-		}}, 0)
-	})
-	if motion && (look == PairLive || look == PairWaiting || look == PairDone && fade > 0) {
-		p.AnimationFrameRate(30)
+	path := &ui.Path{}
+	finder := func(x, y int) bool {
+		return (x < 7 && y < 7) || (x >= n-7 && y < 7) || (x < 7 && y >= n-7)
 	}
-}
-
-// drawPairFace is the disc's white face with a hole for each dot: the
-// code's (round dots, the finders as rounded rings) and, outside its
-// quiet zone, the rim's, a halftone of the code's grid shrinking
-// outwards. With no code (waiting, paired) the halftone fills the disc.
-func drawPairFace(p *ui.Painter, k *Tokens, g pairGeom, on []bool, look PairLook) {
-	if k.Dark {
-		p.FillPath((&ui.Path{}).Circle(g.cx, g.cy, g.R+6), ui.RGBA(255, 255, 255, .05))
+	lo, hi := (n-q.mark)/2, (n+q.mark)/2 // the mark's plate, cleared
+	cleared := func(x, y int) bool { return q.mark > 0 && x >= lo && x < hi && y >= lo && y < hi }
+	round := q.mark > 0
+	// Under 8 pixels a module (a 1x display), fuller dots, which a camera
+	// still tells apart from the gaps.
+	dot := m * .45
+	if m*p.Scale() < 8 {
+		dot = m * .5
 	}
-	face := (&ui.Path{}).Circle(g.cx, g.cy, g.R)
-	m, n := g.m, g.n
-	code := n > 0 && look != PairDone
-	reach := int((g.R-g.half)/m) + 1
-	for gy := -pairQuiet - reach; gy < g.grid+pairQuiet+reach; gy++ {
-		for gx := -pairQuiet - reach; gx < g.grid+pairQuiet+reach; gx++ {
-			inside := gx >= -pairQuiet && gx < g.grid+pairQuiet && gy >= -pairQuiet && gy < g.grid+pairQuiet
-			if code && inside {
+	for y := range n {
+		for x := range n {
+			if !q.on[y*n+x] || finder(x, y) || cleared(x, y) {
 				continue
 			}
-			x, y := g.x0+(float32(gx)+.5)*m, g.y0+(float32(gy)+.5)*m
-			rho := float32(math.Hypot(float64(x-g.cx), float64(y-g.cy)))
-			edge := clamp01((g.R - m*.9 - rho) / (m * 2.5)) // soft at the disc's edge
-			var rd float32
-			if code {
-				rd = m * .4 * (1 - .45*clamp01((rho-g.half)/(g.R-g.half))) * edge
+			mx, my := g.x0+float32(x)*m, g.y0+float32(y)*m
+			if round {
+				path.Circle(mx+m/2, my+m/2, dot)
 			} else {
-				rd = m * .4 * (1 - .5*rho/g.R) * edge
-			}
-			if rd >= m*.1 {
-				face.Circle(x, y, rd)
+				roundRect(path, mx, my, m, 0)
 			}
 		}
 	}
-	if code {
-		// Where a module is under 3 pixels (a 1x display), fuller dots,
-		// which a camera still tells apart from the gaps.
-		dot := m * .43
-		if m*p.Scale() < 3 {
-			dot = m * .5
-		}
-		finder := func(x, y int) bool {
-			return (x < 7 && y < 7) || (x >= n-7 && y < 7) || (x < 7 && y >= n-7)
-		}
-		for y := range n {
-			for x := range n {
-				if on[y*n+x] && !finder(x, y) {
-					face.Circle(g.x0+(float32(x)+.5)*m, g.y0+(float32(y)+.5)*m, dot)
-				}
-			}
-		}
-		for _, f := range [][2]int{{0, 0}, {n - 7, 0}, {0, n - 7}} {
-			fx, fy := g.x0+float32(f[0])*m, g.y0+float32(f[1])*m
-			roundSquare(face, fx, fy, 7*m, 2.3*m)
-			roundSquare(face, fx+m, fy+m, 5*m, 1.5*m)
-			roundSquare(face, fx+2*m, fy+2*m, 3*m, 1*m)
+	for _, f := range [][2]int{{0, 0}, {n - 7, 0}, {0, n - 7}} {
+		fx, fy := g.x0+float32(f[0])*m, g.y0+float32(f[1])*m
+		if round {
+			// Rounded only a little: quirc-style decoders take a finder's
+			// corners for the grid's, and with rounder ones (and the mark's
+			// erasure) misread the middle of the code.
+			roundRect(path, fx, fy, 7*m, .6*m)
+			roundRect(path, fx+m, fy+m, 5*m, .35*m)
+			roundRect(path, fx+2*m, fy+2*m, 3*m, .25*m)
+		} else {
+			roundRect(path, fx, fy, 7*m, 0)
+			roundRect(path, fx+m, fy+m, 5*m, 0)
+			roundRect(path, fx+2*m, fy+2*m, 3*m, 0)
 		}
 	}
-	p.FillPath(face.FillRule(ui.EvenOdd), ui.RGB(255, 255, 255))
-	p.StrokePath((&ui.Path{}).Circle(g.cx, g.cy, g.R-.25), .5, ui.RGBA(0, 0, 0, .08))
+	p.FillPath(path.FillRule(ui.EvenOdd), ink)
 }
 
 // drawPairCheck is the paired look: a green disc and a check drawing
 // themselves in.
-func drawPairCheck(p *ui.Painter, k *Tokens, g pairGeom, since time.Time, motion bool) {
+func drawPairCheck(p *ui.Painter, k *Tokens, r ui.Rect, since time.Time, motion bool) {
 	t := float32(1)
 	if motion {
 		t = min(1, float32(p.Now().Sub(since).Seconds())/.5)
 	}
-	s := g.R * .3
-	p.FillPath((&ui.Path{}).Circle(g.cx, g.cy, s*easeOut(t)), k.Green)
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	s := min(r.W, r.H) * .15
+	p.FillPath((&ui.Path{}).Circle(cx, cy, s*easeOut(t)), k.Green)
 	if t > .3 {
-		check := (&ui.Path{}).MoveTo(g.cx-s*.42, g.cy+s*.02).LineTo(g.cx-s*.1, g.cy+s*.34).LineTo(g.cx+s*.46, g.cy-s*.3)
+		check := (&ui.Path{}).MoveTo(cx-s*.42, cy+s*.02).LineTo(cx-s*.1, cy+s*.34).LineTo(cx+s*.46, cy-s*.3)
 		check.Cap(ui.RoundCap).Join(ui.RoundJoin).Trim(0, min(1, (t-.3)/.7))
 		p.StrokePath(check, s*.16, ui.RGB(255, 255, 255))
 	}
@@ -276,8 +350,13 @@ func drawPairCheck(p *ui.Painter, k *Tokens, g pairGeom, since time.Time, motion
 	}
 }
 
-// roundSquare adds a square of side s at (x, y) with corners of radius rd.
-func roundSquare(p *ui.Path, x, y, s, rd float32) {
+// roundRect adds a square of side s at (x, y) with corners of radius rd
+// (0: square corners).
+func roundRect(p *ui.Path, x, y, s, rd float32) {
+	if rd <= 0 {
+		p.MoveTo(x, y).LineTo(x+s, y).LineTo(x+s, y+s).LineTo(x, y+s).Close()
+		return
+	}
 	const kk = 0.5522847498
 	c := rd * (1 - kk)
 	p.MoveTo(x+rd, y).LineTo(x+s-rd, y).CubeTo(x+s-c, y, x+s, y+c, x+s, y+rd).

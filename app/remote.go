@@ -389,7 +389,10 @@ func localPaired(ctx context.Context) ([]client.Device, error) {
 
 // PairingOffer is a one-time code for a device to pair with this Hub.
 type PairingOffer struct {
-	URL     string `json:"url"` // the code the device scans (the app draws it)
+	URL string `json:"url"` // the code the device scans (the app draws it)
+	// Short is the same offer as a short code, which phones from 0.0.8
+	// read; URL is then the compatibility code ("" from an older Hub).
+	Short   string `json:"short,omitempty"`
 	Expires int64  `json:"expires"`
 	Perm    string `json:"perm"`
 	Relay   string `json:"relay,omitempty"`
@@ -417,7 +420,7 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 		if err != nil {
 			return nil, hubErr(err)
 		}
-		return &PairingOffer{URL: rep.URL, Expires: rep.Expires, Perm: string(rep.Perm), Relay: rep.Relay}, nil
+		return &PairingOffer{URL: rep.URL, Short: rep.Short, Expires: rep.Expires, Perm: string(rep.Perm), Relay: rep.Relay}, nil
 	}
 	home := config.Home()
 	hub, err := pairing.LoadOrCreateHub(home)
@@ -434,7 +437,7 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &PairingOffer{URL: off.URL(), Expires: off.Expires, Perm: string(p), Relay: relayURL}, nil
+	return &PairingOffer{URL: off.URL(), Short: off.ShortURL(relay.DefaultURL), Expires: off.Expires, Perm: string(p), Relay: relayURL}, nil
 }
 
 // remoteJSON is the Hub's remote settings file (remote.json under the
