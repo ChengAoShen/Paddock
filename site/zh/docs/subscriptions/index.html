@@ -102,7 +102,7 @@
 <h2 id="out">全都用完时<a class="hash" href="#out" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>5 分钟内没有账号能服务这个模型时，这一轮结束，显示“额度已用完，HH:MM 恢复”，对话等着，到点后 Paddock 让 Agent 接着做。见<a href="../conversations/#allowance">对话</a>。</p>
 <h2 id="claude">经额度池用 Claude Code<a class="hash" href="#claude" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>额度池里的 Claude 订阅由 Hub 上的 Claude Code 服务，用它的交互模式，比 <code>claude -p</code> 省额度。这时回复一次到达一整条。Paddock 不得不退回 <code>-p</code> 时（对话里有图片，或交互模式在这个 Claude Code 版本上启动失败），卡片上会写“-p 模式”，提示里写原因。</p>
+<p>额度池里的 Claude 订阅由 Hub 上的 Claude Code 服务，用它的交互模式，比 <code>claude -p</code> 省额度。这时回复一次到达一整条。对话里有图片，或交互模式启动失败、卡住时，Paddock 会自己暂时改用 <code>-p</code>，过一会儿再换回来，不需要你做什么。每次切换和原因都记在日志里。</p>
 <p>请求怎么挑模型：见<a href="../routing/">路由与分组</a>。</p>
 </article>
 <nav class="dpn"><a class="prev" href="../deliverables/"><small>上一页</small><b>交付物</b></a><a class="next" href="../routing/"><small>下一页</small><b>路由与分组</b></a></nav>
