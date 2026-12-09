@@ -111,7 +111,7 @@ var side bool
 
 // Panel widths (layout.tsx usePanelWidth's defaults).
 const (
-	treeW   = 272
+	treeW   = 224 // its rows are one line each, cut short: wider was empty room
 	sideW   = 340
 	minConv = 520 // contentMin: the conversation's least width
 )
@@ -236,7 +236,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	bp := nui.BPOf(ww)
 	tw, sw := float32(treeW), float32(sideW)
 	if bp != nui.BPW {
-		tw, sw = 240, 300
+		tw, sw = 208, 300
 	}
 	fits := func(tree, sd bool, more ...float32) bool {
 		s := space
