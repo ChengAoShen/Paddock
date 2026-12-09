@@ -64,7 +64,7 @@ func NodeOfAgent(w *client.Workspace, ag client.Agent) TreeNode {
 
 // NodeOfRow is a conversation row as a node.
 func NodeOfRow(r client.ConversationRow) TreeNode {
-	return TreeNode{ID: r.ID, Name: RowName(r),Title: r.Title, TaskID: r.TaskID, Project: r.Project, Program: r.Program,
+	return TreeNode{ID: r.ID, Name: RowName(r), Title: r.Title, TaskID: r.TaskID, Project: r.Project, Program: r.Program,
 		ProgramName: r.ProgramName, Icon: r.Icon, Model: r.Model, Device: r.Device, ParentID: r.ParentID, Origin: r.Origin,
 		SplitFrom: r.SplitFrom, Role: r.Role, Archived: r.Archived, Children: r.Children, Resumable: r.Resumable, HandedTo: r.HandedTo, HandedToName: r.HandedToName}
 }
