@@ -5,6 +5,7 @@
 package quotas
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -149,6 +150,7 @@ func view(c *ui.Context, p *nui.Page) {
 				keptSignIn(c, p)
 			}
 			stats(false)
+			ownNotes(c, p, w, full)
 			cards()
 			otherMachines(c, p, w, full)
 			if full {
@@ -193,6 +195,7 @@ func view(c *ui.Context, p *nui.Page) {
 				}
 			})
 		}
+		ownNotes(c, p, w, full)
 		if len(w.Accounts) == 0 {
 			nui.Empty(c, nui.T("No accounts"), func() {
 				ui.Text(c, nui.T("Signed-in subscriptions show up here on their own")).TextAlign(ui.Center)
@@ -256,6 +259,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 	k := nui.Tok(c)
 	ed, canEdit := p.App.Backend().Source().(client.AccountEditor)
 	canEdit = canEdit && full && (a.Editable || a.Removable)
+	// The user's own login: kept out of the pool from its menu.
+	own, canOwn := p.App.Backend().Source().(client.OwnLoginSetter)
+	canOwn = canOwn && full && a.Own
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
 	// The web's line heights: 1.45 (the body's), 1.25 in the head.
@@ -289,8 +295,15 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 			default:
 				nui.Pill(c, nui.T("Available"), nui.ToneOK)
 			}
-			if canEdit {
+			if canEdit || canOwn {
 				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
+					if canOwn && m.Item(nui.T("Keep my own {0} login out of the pool", ownAgent(cmp.Or(a.Kind, a.Provider)))).Chosen() {
+						kind := a.Kind
+						p.App.Do(func(ctx context.Context, _ client.Source) error { return own.SetOwnLoginPooled(ctx, kind, false) }, nil)
+					}
+					if !canEdit {
+						return
+					}
 					if a.Editable {
 						if m.Item(nui.T("Change key…")).Chosen() {
 							keyEdit.provider, keyEdit.label, keyEdit.key, keyEdit.open = a.Provider, a.Label, "", true
@@ -384,6 +397,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 			}
 			if tip := longTip(a); tip != "" {
 				chip(c, nui.T("1M context")).Tooltip(tip)
+			}
+			if a.Own {
+				ownChip(c, a)
 			}
 			if m := signedOn(p.Workspace(), a); m != "" {
 				chip(c, m).Tooltip(nui.T("Signed in on {0}", m))

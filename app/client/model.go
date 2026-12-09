@@ -50,8 +50,12 @@ type Workspace struct {
 	Approvals []Approval    `json:"approvals"`
 	Messages  []TeamMessage `json:"messages"`
 	Accounts  []Account     `json:"accounts"`
-	Groups    []Group       `json:"groups"`
-	RouteLog  []RouteEntry  `json:"route_log"`
+	// OwnLogins are the agents' own default sign-ins the pool reads (the
+	// user's own Claude Code and Codex logins): who each is, whether it
+	// is in the pool, a change of person there lately.
+	OwnLogins []OwnLogin   `json:"own_logins,omitempty"`
+	Groups    []Group      `json:"groups"`
+	RouteLog  []RouteEntry `json:"route_log"`
 	// Flow is the requests routed lately, counted by path, for the
 	// Routing page's flow (nil from a gateway that does not count them).
 	Flow *Flow `json:"flow,omitempty"`

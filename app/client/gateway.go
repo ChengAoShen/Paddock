@@ -28,6 +28,7 @@ type GatewayStatus struct {
 	CNYPerUSD float64                 `json:"cny_per_usd"`
 	Masking   *GatewayMasking         `json:"masking,omitempty"`
 	Failover  string                  `json:"failover,omitempty"`
+	OwnLogins []gwOwnLogin            `json:"own_logins,omitempty"`
 }
 
 // GatewayProvider is one provider of the gateway.
