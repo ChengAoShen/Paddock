@@ -194,10 +194,12 @@ func view(c *ui.Context, p *nui.Page) {
 
 // stopOnEscape: Escape stops the running turn, when nothing else has a use
 // for it: not the find bar, a dialog or drawer (Shortcut is not seen
-// behind one), a menu of the composer, nor the popover of a menu.
+// behind one), a menu of the composer, nor the popover of a menu. Never on
+// a phone: Android's Back arrives as Escape, and going back must not stop
+// the agent.
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
-	if !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
+	if p.Phone || !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
 		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.advisor != nil {
 		return
 	}

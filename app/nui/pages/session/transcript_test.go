@@ -612,6 +612,22 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 	}
 }
 
+// Android's Back arrives as Escape: on a phone it goes back and leaves the
+// agent working.
+func TestEscapeDoesNotStopTheTurnOnAPhone(t *testing.T) {
+	a, m := newAppOn(t, func(m *client.Mock) client.Source { return m }, "/session/a-backend", false)
+	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt.Frame()
+	if !d0(t, m).Busy {
+		t.Fatal("the sample session is not busy")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if d := d0(t, m); !d.Busy {
+		t.Errorf("Escape on a phone stopped the turn: %s", d.Agent.Status)
+	}
+}
+
 func d0(t *testing.T, m *client.Mock) *client.SessionDetail { return detail(t, m, "a-backend") }
 
 func TestStopBesideSendWhileTyping(t *testing.T) {

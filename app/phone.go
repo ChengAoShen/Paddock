@@ -34,6 +34,8 @@ type phoneShell struct {
 	scanned string
 	scanErr string
 	scanFix bool // the camera is turned off: Settings can turn it on
+	// scanAsked: the scanner asked for the camera; scanAsking: the prompt is up.
+	scanAsked, scanAsking bool
 }
 
 var phone *phoneShell
@@ -326,7 +328,21 @@ func (p *phoneShell) openScanner() {
 		t := c.Theme()
 		ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
 			if p.cam == nil && p.scanErr == "" {
-				if st, err := permissionflow.Check(permissionflow.Camera); err == nil && st == permissionflow.Denied {
+				st, err := permissionflow.Check(permissionflow.Camera)
+				if err == nil && st == permissionflow.NotDetermined && !p.scanAsked {
+					// Ask here, not in the camera's own prompt: this one
+					// reports the answer, so a refusal shows its message
+					// instead of a black preview.
+					p.scanAsked, p.scanAsking = true, true
+					go func() {
+						_, _ = permissionflow.Request(context.Background(), permissionflow.Camera)
+						win.Update(func() { p.scanAsking = false })
+					}()
+				}
+				if p.scanAsking {
+					return
+				}
+				if err == nil && st == permissionflow.Denied {
 					p.scanErr = tr("Camera is off for Paddock. Turn it on in Settings to scan.", "Paddock 没有相机权限。请在设置里打开后再扫码。")
 					p.scanFix = true
 				}
@@ -393,7 +409,7 @@ func (p *phoneShell) openScanner() {
 			p.cam.Destroy()
 			p.cam = nil
 		}
-		p.scanErr, p.scanFix = "", false
+		p.scanErr, p.scanFix, p.scanAsked, p.scanAsking = "", false, false, false
 	})
 	// Over the tab it was opened from (the Board's card, onboarding, Me):
 	// pushed on another tab's window it showed nowhere.
