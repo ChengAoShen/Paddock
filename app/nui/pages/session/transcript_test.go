@@ -75,10 +75,10 @@ func TestMessageActionsOnHover(t *testing.T) {
 	hover(t, tt, userMsg)
 	d := detail(t, m, "a-backend")
 	user := d.Items[0]
-	if !tt.HasText(nui.Clock(user.Time)) {
+	if !tt.HasText(nui.AgoText(user.Time)) {
 		t.Errorf("no time on hover: %q", tt.Texts())
 	}
-	if err := tt.Click("Copy"); err != nil {
+	if err := tt.Click("Copy message"); err != nil {
 		t.Fatal(err)
 	}
 	if got := tt.Clipboard(); got != user.Text {
@@ -141,10 +141,21 @@ func TestMessageMenuByKind(t *testing.T) {
 	tt.CloseMenu()
 	tt.Frame()
 	// A reply copies and forks; it has nothing to rewind or edit.
-	// A reply is in the full width: its menu is the bar's ⋯.
+	// A reply is in the full width: its menu is the ⋯ of the line of
+	// actions under it.
 	hover(t, tt, replyMsg)
 	r, _ := tt.Find(replyMsg)
-	tt.ClickAt(r.X+760-14, r.Y)
+	more := false
+	for _, x := range tt.AccessAll() {
+		if b := x.Bounds; x.Name == "More" && b.Y > r.Y+r.H && b.Y < r.Y+r.H+40 {
+			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			more = true
+			break
+		}
+	}
+	if !more {
+		t.Fatal("no ⋯ under the reply")
+	}
 	tt.Frame()
 	menu = strings.Join(tt.Menu(), "|")
 	if !strings.Contains(menu, "Copy") || !strings.Contains(menu, "Fork from here") || strings.Contains(menu, "Edit & resend") || strings.Contains(menu, "Rewind to here") {
@@ -211,11 +222,11 @@ func TestMessageTimeNeedsHover(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	reply := detail(t, m, "a-backend").Items[4]
-	if tt.HasText(nui.Clock(reply.Time)) {
+	if tt.HasText(nui.AgoText(reply.Time)) {
 		t.Skip("the time of the reply is shown elsewhere")
 	}
 	hover(t, tt, replyMsg)
-	if !tt.HasText(nui.Clock(reply.Time)) {
+	if !tt.HasText(nui.AgoText(reply.Time)) {
 		t.Errorf("no time on hover: %q", tt.Texts())
 	}
 }
@@ -242,7 +253,7 @@ func withTool(tc *client.ToolCall) func(m *client.Mock) client.Source {
 func TestShowAllDiffLines(t *testing.T) {
 	tc := &client.ToolCall{ID: "big", Title: "Edit big.txt", Kind: "edit", Status: "completed", Locations: []string{"big.txt"}, Diff: longDiff(120)}
 	a, _ := newAppOn(t, withTool(tc), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1800) // Copy is under the diff, and the strips over the composer take room
 	tt.Frame()
 	// The duration of the call is on its card.
 	if !tt.HasText("5s") {

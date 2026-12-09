@@ -22,23 +22,23 @@ const (
 	rowOlder   rowKind = iota // "Load earlier messages"
 	rowItem                   // an item, what split off after it, the branches there
 	rowRest                   // splits anchored to none of the items shown
-	rowWorking                // "Working…"
-	rowQueued                 // a message waiting for its turn
-	rowMore                   // "+N more queued"
-	rowPaused                 // "Queue paused", with Resume
 	rowSecRun                 // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
 	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
 	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
 	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
+	rowSent                   // the person's message on its way, or not sent (composer.go)
+	rowHanded                 // "Handed over from X ›", the conversation before this one (handoff.go)
+	rowTurn                   // a finished turn's line, "Worked for 4 min ›" (turns.go)
+	rowFiles                  // the files a finished turn changed, under its answer (turnfiles.go)
 )
 
 type row struct {
-	kind rowKind
-	it   *client.Item
-	run  []*client.Item
-	q    *client.QueuedPrompt
-	i, n int // a queued message's place and how many wait; or how many more
-	key  string
+	kind  rowKind
+	it    *client.Item
+	run   []*client.Item
+	turn  *turn
+	files []fileSum
+	key   string
 }
 
 // conversation is the timeline and the composer (session.tsx
@@ -84,6 +84,9 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 	}
 	var rows []row
+	for _, h := range handedFrom(d, w) {
+		rows = append(rows, row{kind: rowHanded, it: &client.Item{ID: h.ID, Text: h.Name}, key: "\x00from" + h.ID})
+	}
 	if hasOlder && history && !st.noMore {
 		rows = append(rows, row{kind: rowOlder, key: "\x00older"})
 	}
@@ -97,13 +100,25 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	}
 	sec := isSecretary(d.Agent)
 	anchored := anchoredItems(ss, w)
+	var heads map[int]*turn
+	var hidden map[int]bool
+	if !sec && !p.App.Settings().KeepTurnsOpen {
+		heads, hidden = turnsOf(items, st, w) // turns.go
+	}
+	var files map[int][]fileSum
+	if !sec {
+		files = turnFiles(items, d.Busy) // turnfiles.go
+	}
 	for i := 0; i < len(items); i++ {
-		if !sec && foldableStep(&items[i], anchored) {
-			j := i
-			for j < len(items) && foldableStep(&items[j], anchored) {
-				j++
-			}
-			if j-i >= minRun {
+		if hidden[i] {
+			continue
+		}
+		if t := heads[i]; t != nil {
+			rows = append(rows, row{kind: rowItem, it: &items[i], key: items[i].ID}, row{kind: rowTurn, turn: t, key: t.key})
+			continue
+		}
+		if !sec && runMember(items, i, anchored, d.Busy) {
+			if j, ok := stepRunAt(items, i, anchored, d.Busy); ok {
 				var run []*client.Item
 				for x := i; x < j; x++ {
 					run = append(run, &items[x])
@@ -136,14 +151,24 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			continue
 		}
 		rows = append(rows, row{kind: rowItem, it: &items[i], key: items[i].ID})
+		if sums := files[i]; len(sums) > 0 {
+			rows = append(rows, row{kind: rowFiles, files: sums, key: items[i].ID + "\x00files"})
+		}
 	}
 	if ss != nil && len(items) > 0 && hasRest(ss, ids) {
 		rows = append(rows, row{kind: rowRest, key: "\x00rest"})
 	}
-	if d.Busy {
-		rows = append(rows, row{kind: rowWorking, key: "\x00working"})
+	if st.comp.sent != nil {
+		rows = append(rows, row{kind: rowSent, key: "\x00sent"})
 	}
 	rows = append(rows, queueRows(d)...)
+	// Where the approvals' cards are, for the strip's Answer (dock.go).
+	st.apRows = map[string]int{}
+	for i, r := range rows {
+		if r.kind == rowItem && r.it.Approval != "" {
+			st.apRows[r.it.Approval] = i
+		}
+	}
 	// The last reply streams in (pace and fade) only once it grows while
 	// shown: opening a busy session shows what came so far at once.
 	streaming := ""
@@ -153,6 +178,19 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			st.seen = map[string]int{it.ID: len(it.Text)}
 		} else if len(it.Text) > n {
 			streaming = it.ID
+		}
+	}
+	// The latest finished reply shows its actions always; the others on
+	// hover. A turn running has not finished its reply.
+	st.latest = ""
+	running := d.Busy
+	for i := len(items) - 1; i >= 0; i-- {
+		it := &items[i]
+		if running && it.Kind == "user" && !it.Steered {
+			running = false // before the turn running
+		} else if !running && it.Kind == "agent" {
+			st.latest = it.ID
+			break
 		}
 	}
 
@@ -192,10 +230,20 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if st.find.open {
 		findBar(c, p, st, searching)
 	}
-	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
+	box := ui.Box(c).Grow(1).MinHeight(0)
+	// Jump to latest floats at the bottom right: where the column has no
+	// room beside it, the list keeps a margin for it, so that it never
+	// lies over text.
+	right, jumpX := pad, float32(24)
+	if bw := box.LayoutBounds().W; bw > 0 && bw < 760+2*(pad+40) {
+		right, jumpX = pad+28, 6
+	}
+	box.Children(func() {
 		list := ui.List(c, &st.list, len(rows), func(i int) {
 			r := rows[i]
 			switch r.kind {
+			case rowHanded:
+				column(c, func() { handedLine(c, p, r.it.ID, r.it.Text) })
 			case rowOlder:
 				ui.Row(c).Justify(ui.Center).Children(func() {
 					b := nui.Btn(c, nui.T("Load earlier messages"), "restore", nui.BtnGhost, nui.BtnSm).Disabled(st.loadingOlder)
@@ -211,25 +259,18 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { stepRun(c, st, r.key, r.run) })
 			case rowRest:
 				column(c, func() { splitInline(c, p, st, ss, "", ids) })
-			case rowQueued:
-				column(c, func() { queuedBubble(c, p, st, d, r.q, r.i, r.n, full) })
-			case rowPaused:
-				column(c, func() { pausedQueue(c, p, d, full) })
 			case rowSignIn:
 				column(c, func() { signInPanel(c, p, d, w, full) })
 			case rowAllow:
 				column(c, func() { allowancePanel(c, p, d, full) })
-			case rowMore:
-				column(c, func() { moreQueued(c, r.n) })
-			case rowWorking:
-				column(c, func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Spinner(c).Size(13, 13)
-						ui.Text(c, nui.T("Working…")).FontSize(nui.FSSm).TextColor(k.Text2)
-					})
-				})
+			case rowFiles:
+				column(c, func() { turnFilesLine(c, p, st, r.files) })
+			case rowTurn:
+				column(c, func() { turnLine(c, st, r.turn) })
+			case rowSent:
+				column(c, func() { sentBubble(c, p, st, d) })
 			}
-		}).Fill().Padding(pad, pad, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
+		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
 		list.Children(func() {
 			if len(rows) == 0 {
 				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
@@ -263,7 +304,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 		if !st.list.AtEnd() && len(rows) > 4 {
-			b := nui.Glass(c, ui.ButtonBase(c)).Absolute().Bottom(12).Right(24).Size(32, 32).Radius(16).Center().
+			b := nui.Glass(c, ui.ButtonBase(c)).Absolute().Bottom(12).Right(jumpX).Size(32, 32).Radius(16).Center().
 				TextColor(k.Text2).Label(nui.T("Jump to latest")).Tooltip(nui.T("Jump to latest"))
 			b.Children(func() { nui.Icon(c, "chevron.down", 16) })
 			if b.Clicked() {
@@ -271,7 +312,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 	})
-	goalBar(c, p, st, d, w) // background.go
+	dock(c, p, st, d, w, items) // dock.go: approvals, queue, work
 	composerView(c, p, st, d, w)
 }
 
@@ -414,12 +455,29 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		menuOpen := st.menuOpen && st.menuItem == it.ID
-		bar := !p.Phone && msg && (col.Hovered() || menuOpen)
+		shown := menuOpen || col.Hovered() || it.ID == st.latest
 		col.Children(func() {
-			itemView(c, p, st, w, it, streaming)
-			if bar {
-				msgBar(c, p, st, d, it, full, menu)
-			} else if p.Phone && menuOpen {
+			if msg && !p.Phone {
+				// The actions are a row of the message's own, under it, kept
+				// whether shown or not: they never lie over its text or the
+				// next message's, and showing them moves nothing.
+				ui.Column(c).Gap(4).Children(func() {
+					itemView(c, p, st, w, it, streaming)
+					line := ui.Row(c).Height(barH).Margin(0, -5)
+					if it.Kind == "user" {
+						line.Justify(ui.End)
+					}
+					line.Opacity(line.Animate("bar", b2f(shown), 120e6))
+					line.Children(func() {
+						if shown {
+							msgBar(c, p, st, d, it, full, menu)
+						}
+					})
+				})
+			} else {
+				itemView(c, p, st, w, it, streaming)
+			}
+			if p.Phone && menuOpen {
 				msgAnchor(c, st, menu)
 			}
 			if ss != nil {
@@ -572,6 +630,12 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	k := nui.Tok(c)
 	switch it.Kind {
 	case "user":
+		if it.Goal {
+			// Sent by the goal, not typed: a quiet line, the prompt in its
+			// tooltip.
+			quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(it.Text), " "), 80), it.Text)
+			return
+		}
 		if m := sysRe.FindStringSubmatch(it.Text); m != nil && len(it.Images) == 0 {
 			label := nui.T("Paddock told the agent")
 			if l, ok := sysLabel[m[1]]; ok {
@@ -1114,18 +1178,19 @@ func tail(s string, n int) string {
 // well, 320 high at most.
 func pre(c *ui.Context, p *nui.Page, s string, col ui.Color) {
 	k := nui.Tok(c)
-	ui.Column(c).Children(func() {
+	ui.Column(c).Gap(2).Children(func() {
 		nui.Scroll(c).MaxHeight(320).Radius(nui.RBtn).Background(k.Well).Children(func() {
 			ui.Text(c, strings.TrimRight(s, "\n")).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).TextColor(col).Padding(8, 10).PreserveSpaces()
 		})
-		copyBtn(c, p, s)
+		ui.Row(c).Justify(ui.End).Children(func() { copyBtn(c, p, s) })
 	})
 }
 
-// copyBtn is a small Copy over a block's top right corner.
+// copyBtn is a block's small Copy, in the line under it (over the block
+// it lay on the end of the block's first line).
 func copyBtn(c *ui.Context, p *nui.Page, text string) {
 	k := nui.Tok(c)
-	b := nui.Frost(c, ui.ButtonBase(c)).Absolute().Top(4).Right(nui.ScrollGutter+4).Height(22).Padding(0, 8).Radius(6).ZIndex(2).Label(nui.T("Copy"))
+	b := nui.Frost(c, ui.ButtonBase(c)).Height(22).Padding(0, 8).Radius(6).Shrink(0).Label(nui.T("Copy"))
 	if b.Hovered() {
 		b.Background(k.Hover)
 	}
@@ -1158,25 +1223,26 @@ func diffBlock(c *ui.Context, p *nui.Page, st *state, key, diff, path string) {
 	if all {
 		max = diffCap
 	}
-	ui.Column(c).Gap(4).AlignItems(ui.Start).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
-			approvals.Diff(c, diff, max)
+	ui.Column(c).Gap(4).Children(func() {
+		approvals.Diff(c, diff, max)
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			switch {
+			case n > diffCap && all:
+				if nui.Btn(c, nui.T("Open in Changes"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+					openInChanges(p, st, path)
+				}
+			case n > diffHead && !all:
+				if nui.Btn(c, nui.T("Show all {0} lines", n), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+					toggle(st, key)
+				}
+			case all:
+				if nui.Btn(c, nui.T("Show less"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+					toggle(st, key)
+				}
+			}
+			ui.Spacer(c)
 			copyBtn(c, p, diff)
 		})
-		switch {
-		case n > diffCap && all:
-			if nui.Btn(c, nui.T("Open in Changes"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				openInChanges(p, st, path)
-			}
-		case n > diffHead && !all:
-			if nui.Btn(c, nui.T("Show all {0} lines", n), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				toggle(st, key)
-			}
-		case all:
-			if nui.Btn(c, nui.T("Show less"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				toggle(st, key)
-			}
-		}
 	})
 }
 

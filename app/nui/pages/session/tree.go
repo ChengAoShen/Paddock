@@ -83,6 +83,13 @@ func up(a client.Agent) string {
 	return a.Origin
 }
 
+// isHistory is a conversation that handed its work to another: the
+// history of the one that took it over (its hand-off line), not a row of
+// the tree.
+func isHistory(a client.Agent) bool {
+	return a.Role == client.RoleHistory || a.HandedTo != ""
+}
+
 func findAgent(all []client.Agent, id string) (client.Agent, bool) {
 	for _, a := range all {
 		if a.ID == id {
@@ -117,8 +124,8 @@ func treeRows(d *client.SessionDetail, w *client.Workspace) []treeRow {
 	}
 	for i := 0; i < 20 && up(root) != ""; i++ {
 		p, ok := findAgent(all, up(root))
-		if !ok {
-			break
+		if !ok || isHistory(p) {
+			break // a conversation handed off is history, not a lead above
 		}
 		root = p
 	}
@@ -132,7 +139,7 @@ func treeRows(d *client.SessionDetail, w *client.Workspace) []treeRow {
 		seen[a.ID] = true
 		rows = append(rows, treeRow{a, depth})
 		for _, k := range all {
-			if up(k) == a.ID && k.ID != a.ID && !isAdvisor(k) {
+			if up(k) == a.ID && k.ID != a.ID && !isAdvisor(k) && !isHistory(k) {
 				walk(k, depth+1)
 			}
 		}
@@ -301,6 +308,8 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	} else if b.Hovered() {
 		b.Background(k.Hover)
 	}
+	// A right-click opens the menu the sidebar's row opens.
+	b.PopoverMenu(p.App.NodeMenu(nui.NodeOfAgent(p.App.Workspace(), a)), nui.ContextLook(c))
 	if b.Clicked() {
 		to := a.ID
 		if sub && a.ParentID != "" {

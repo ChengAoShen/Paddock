@@ -89,6 +89,12 @@ type state struct {
 	// phone's long press): the item it is open on.
 	menuItem string
 	menuOpen bool
+
+	// apRows are the rows of the approvals' cards, as of the last frame
+	// (the approval strip's Answer goes there).
+	apRows map[string]int
+	// latest is the latest finished reply, whose actions always show.
+	latest string
 }
 
 var states = map[string]*state{}
@@ -361,7 +367,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.btw.open && (p.Phone || st.btwFly) {
 		sideSheet(c, p, st, d, w)
 	}
-	if st.bg.open && p.Phone && len(d.Tasks) > 0 {
+	if st.bg.open && (p.Phone || st.head.narrow) && len(d.Tasks) > 0 {
 		tasksSheet(c, p, st, d)
 	}
 	reviewDialog(c, p, st, d)
