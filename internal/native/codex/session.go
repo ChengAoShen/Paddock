@@ -556,7 +556,7 @@ func (s *session) rateLimited(name string, w *rateLimitWindow) {
 		desc = fmt.Sprintf("%.0f%% of the %s limit used", w.UsedPercent, windowText(*w.WindowMins))
 	}
 	if w.ResetsAt != nil && *w.ResetsAt > 0 {
-		desc += " · resets " + resetText(time.Unix(*w.ResetsAt, 0))
+		desc += " · resets " + acp.ResetText(time.Unix(*w.ResetsAt, 0))
 	}
 	if state == "reached" {
 		s.notice("error", "Rate limit reached", desc)
@@ -582,16 +582,6 @@ func windowText(mins int64) string {
 		return fmt.Sprintf("%dh", mins/60)
 	}
 	return fmt.Sprintf("%dm", mins)
-}
-
-// resetText is when a limit resets: the time, with the day when it is
-// not within a day.
-func resetText(t time.Time) string {
-	t = t.Local()
-	if d := time.Until(t); d < 0 || d > 24*time.Hour {
-		return t.Format("Jan 2 15:04")
-	}
-	return t.Format("15:04")
 }
 
 func (s *session) markStreamed(item string) {

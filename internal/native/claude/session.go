@@ -624,7 +624,7 @@ func (s *session) rateLimited(r rateLimitInfo) {
 		}
 	}
 	if r.ResetsAt > 0 {
-		parts = append(parts, "resets "+resetText(time.Unix(int64(r.ResetsAt), 0)))
+		parts = append(parts, "resets "+acp.ResetText(time.Unix(int64(r.ResetsAt), 0)))
 	}
 	if r.Status == "rejected" {
 		s.notice("error", "Rate limit reached", strings.Join(parts, " · "))
@@ -642,16 +642,6 @@ func limitWindow(typ string) string {
 		return "weekly"
 	}
 	return strings.ReplaceAll(typ, "_", " ")
-}
-
-// resetText is when a limit resets: the time, with the day when it is
-// not within a day.
-func resetText(t time.Time) string {
-	t = t.Local()
-	if d := time.Until(t); d < 0 || d > 24*time.Hour {
-		return t.Format("Jan 2 15:04")
-	}
-	return t.Format("15:04")
 }
 
 // notice sends an ACP notice: something to tell the user that is not

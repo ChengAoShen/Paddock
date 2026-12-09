@@ -446,6 +446,7 @@ type ProgramCan struct {
 	TeamTools   bool   `json:"team_tools,omitempty"`
 	LibraryMCP  bool   `json:"library_mcp,omitempty"`
 	Skills      bool   `json:"skills,omitempty"`
+	EditsAsk    bool   `json:"edits_ask,omitempty"` // asks before edits in auto-allow-edits mode too
 }
 
 // Device is a machine of the workspace.

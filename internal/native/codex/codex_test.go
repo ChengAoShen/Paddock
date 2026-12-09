@@ -311,7 +311,7 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 		"notice warning  Model metadata for `group/auto` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
 		`notice warning  Unknown key foo in config.toml`,
 		`notice warning  Retrying the request stream disconnected; retrying 1/5`,
-		`notice warning  Rate limit warning 93% of the 5h limit used · resets ` + resetText(time.Unix(1900000000, 0)),
+		`notice warning  Rate limit warning 93% of the 5h limit used · resets ` + acp.ResetText(time.Unix(1900000000, 0)),
 		`compaction_update  started`,
 		`compaction_update  completed`,
 		`agent_message_chunk recovered`,

@@ -89,6 +89,9 @@ type Can struct {
 	// LibraryMCP, Skills: the library's MCP servers and skills reach it.
 	LibraryMCP bool `json:"library_mcp,omitempty"`
 	Skills     bool `json:"skills,omitempty"`
+	// EditsAsk: it asks before edits in the auto-allow-edits mode too
+	// (its request does not say the change is a file's).
+	EditsAsk bool `json:"edits_ask,omitempty"`
 }
 
 // Files are an agent's user-level config locations ("" = none).

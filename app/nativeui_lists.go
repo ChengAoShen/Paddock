@@ -49,6 +49,10 @@ func (nuiBackend) SaveFile(name string, data []byte) (string, error) {
 	return mygo.Dialog.SaveCopy(tmp, name)
 }
 
+// Reveal shows path selected in Finder, Explorer or the desktop's file
+// manager (one that cannot select it opens its folder).
+func (nuiBackend) Reveal(path string) { mygo.Shell.ShowItemInFolder(path) }
+
 // uiStatePath is the native UI's own small file beside settings.json.
 func uiStatePath() string {
 	p := settings.path

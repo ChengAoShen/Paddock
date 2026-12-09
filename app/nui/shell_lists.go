@@ -33,6 +33,12 @@ type FileSaver interface {
 	SaveFile(name string, data []byte) (string, error)
 }
 
+// Revealer shows a file selected in the system's file manager (Finder,
+// Explorer, the desktop's file manager): Show in Finder.
+type Revealer interface {
+	Reveal(path string)
+}
+
 // UIState keeps the frame's own state between launches: the collapsed
 // rail, the tree rows opened and closed. The bytes are the App's (JSON);
 // the shell keeps them in a small file beside its settings.

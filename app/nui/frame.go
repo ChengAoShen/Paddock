@@ -141,7 +141,7 @@ func (a *App) View(c *ui.Context) {
 			a.navPanel(c, rail)
 		}
 		a.topBar(c, bp, rail || hidden)
-		a.overlays(c)
+		a.overlays(c, true)
 	})
 }
 
@@ -688,7 +688,10 @@ func (a *App) searchBox(c *ui.Context, k *Tokens, bp BP) {
 
 // ── Overlays: toasts and the palette ───────────────────────
 
-func (a *App) overlays(c *ui.Context) {
+// overlays draws the palette, the lists' sheets and a toast. On the
+// desktop (top) the toast shows under the top bar, where the page's head
+// is, not over the last rows of a long page; on a phone over the bottom.
+func (a *App) overlays(c *ui.Context, top bool) {
 	a.paletteView(c)
 	a.listOverlays(c)
 	a.cleanOverlay(c)
@@ -705,7 +708,13 @@ func (a *App) overlays(c *ui.Context) {
 	ui.Overlay(c, func() {
 		// A row across the window that passes the pointer through, the
 		// toast in its middle at the width of its words.
-		ui.Row(c).Absolute().Bottom(24).Left(16).Right(16).Justify(ui.Center).PassThrough().Children(func() {
+		row := ui.Row(c).Absolute().Left(16).Right(16).Justify(ui.Center).PassThrough()
+		if top {
+			row.Top(BarH + InsetPx + 8)
+		} else {
+			row.Bottom(24)
+		}
+		row.Children(func() {
 			Glass(c, ui.Row(c).MaxWidth(520).Padding(10, 16).Gap(12).Radius(RTile).AlignItems(ui.Center)).
 				Background(k.SheetBG.Alpha(.96)).Children(func() {
 				ui.Text(c, a.toast.msg).TextColor(k.Text).Shrink(1).MinWidth(0)

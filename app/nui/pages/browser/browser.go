@@ -24,8 +24,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/internal/browser"
-	"paddock/internal/config"
 )
 
 // homeRel is a home folder at a path's start, shown as ~ (as the
@@ -38,7 +36,7 @@ func init() {
 
 // Local is this computer's browser, under Paddock's home: the one the
 // page shows unless the source is a remote Hub. Tests replace it.
-var Local = func() *browser.Browser { return browser.New(config.Home()) }
+var Local = client.NewLocalBrowser
 
 // refresh is how often the status, the tabs and their pictures are read
 // again while the page shows.
@@ -49,7 +47,7 @@ const statusKey = "browser:status"
 // tab is an open page of the browser shown.
 type tab struct {
 	id, title, url string
-	local          browser.Tab // this computer's browser: how to reach the tab
+	local          client.LocalTab // this computer's browser: how to reach the tab
 }
 
 type status struct {

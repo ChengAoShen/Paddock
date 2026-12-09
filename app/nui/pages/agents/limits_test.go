@@ -27,6 +27,9 @@ func TestLimitLine(t *testing.T) {
 			"全部可用：对话 · 审批 · 差异 · 原地换模型 · 团队工具 · MCP · 技能（在 2.1.340 上验证）"},
 		{client.Program{ID: "kimi", Can: &client.ProgramCan{Verified: "2.9.1", Sessions: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true}},
 			"没有审批、原地换模型；对话 · 差异 · 团队工具 · MCP · 技能", ""},
+		// Pi asks before edits where edits are allowed too: said, not a surprise
+		{client.Program{ID: "pi", Can: &client.ProgramCan{Verified: "1.8.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, Skills: true, EditsAsk: true}},
+			"没有团队工具、MCP、自动允许编辑；对话 · 审批 · 差异 · 原地换模型 · 技能", ""},
 		{client.Program{ID: "crush", Can: &client.ProgramCan{Verified: "0.105.0", LibraryMCP: true}}, "没有对话、技能；MCP", ""},
 	} {
 		got, tip := limitLine(c.pr)

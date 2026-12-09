@@ -116,6 +116,6 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 				setBar(actions)
 			}
 		}
-		a.overlays(c)
+		a.overlays(c, false)
 	}
 }
