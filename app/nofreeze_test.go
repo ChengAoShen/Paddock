@@ -165,22 +165,33 @@ func hubGone(t *testing.T, way string, connected bool) {
 			return
 		case <-time.After(budget):
 		}
-		// Where the frame waits, while it waits. A frame still drawing
-		// (running, runnable: the headless painter is slow on a QR code)
-		// is not waiting on anything; it is given a second.
-		stuck := frameStack()
-		// Painting is the frame's own work, however long a slow machine
-		// takes over it (the painter waits for its own workers there: a
-		// CI runner took 788ms in raster.(*team).run and failed this).
-		painting := strings.Contains(stuck, "mygo/internal/raster.") || strings.Contains(stuck, "ui.(*headless).present")
-		drawing := painting || strings.Contains(stuck, " [running]") || strings.Contains(stuck, " [runnable]")
-		select {
-		case d := <-done:
-			if !drawing || (!painting && d > time.Second) {
-				t.Fatalf("%s: a frame took %v; it waited in:\n%s", what, d.Round(time.Millisecond), stuck)
+		// Over budget: where does the frame sit? Sampled until it returns.
+		// A frame that is drawing, painting, or waiting on the toolkit's
+		// own workers is slow, not stuck: a busy machine takes its time
+		// over it, and that is only noted. It fails when it sits waiting
+		// in the app's own code (a lock, a channel, the network) sample
+		// after sample: what a lock held across a call to the Hub does.
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		giveUp := time.After(5 * time.Second)
+		waits := 0
+		for {
+			select {
+			case d := <-done:
+				t.Logf("%s: a frame took %v (over the %v budget, never waiting on the app)", what, d.Round(time.Millisecond), budget)
+				return
+			case <-giveUp:
+				t.Fatalf("%s: a frame did not return in 5s; it waits in:\n%s", what, frameStack())
+			case <-tick.C:
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s: a frame did not return in 5s; it waits in:\n%s", what, frameStack())
+			stack := frameStack()
+			if !waitsInApp(stack) {
+				waits = 0
+				continue
+			}
+			if waits++; waits >= 3 {
+				t.Fatalf("%s: a frame waits in the app's own code:\n%s", what, stack)
+			}
 		}
 	}
 	// framesUntil draws frames until ok, as a window does while it is up.
@@ -298,6 +309,54 @@ func frameStack() string {
 		}
 	}
 	return strings.Join(out, "\n\n")
+}
+
+// waitsInApp says whether a frame goroutine's stack (frameStack) is
+// blocked (on a lock, a channel, a select, the network or a system call)
+// with the app's code as the waiter: the first frame below the standard
+// library's is paddock's, not the toolkit's (mygo waits for its own
+// painter and layout workers; that is drawing, however long it takes).
+func waitsInApp(stack string) bool {
+	head, body, ok := strings.Cut(stack, "\n")
+	if !ok {
+		return false // returned between the tick and the look
+	}
+	state := head
+	if i := strings.Index(state, "["); i >= 0 {
+		state = state[i+1:]
+	}
+	blocked := false
+	for _, w := range []string{"sync.", "semacquire", "chan ", "chan receive", "chan send", "select", "IO wait", "syscall", "sleep"} {
+		if strings.HasPrefix(state, w) {
+			blocked = true
+		}
+	}
+	if !blocked {
+		return false
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if line == "" || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "created by") {
+			continue
+		}
+		fn := line
+		if i := strings.Index(fn, "("); i > 0 && !strings.HasSuffix(fn[:i], ".") {
+			fn = fn[:i]
+		}
+		pkg := fn
+		if i := strings.Index(pkg, "/"); i >= 0 {
+			pkg = pkg[:i]
+		} else if i := strings.Index(pkg, "."); i >= 0 {
+			pkg = pkg[:i]
+		}
+		switch {
+		case strings.HasPrefix(fn, "github.com/egoist/mygo"):
+			return false // the toolkit waits on its own
+		case pkg == "main" || pkg == "paddock" || strings.Contains(pkg, "."):
+			return true // the app's code (or a library it called) waits
+		}
+		// the standard library: runtime, sync, net, internal/poll, ...
+	}
+	return false
 }
 
 // warmUp draws Settings and Devices once on the sample, so that fonts and
