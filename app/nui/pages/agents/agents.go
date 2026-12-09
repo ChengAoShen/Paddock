@@ -150,7 +150,13 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 	if narrow {
 		tracks = []ui.Track{ui.Fixed(20), ui.Fr(1).Min(0), ui.FitContent(), ui.FitContent()}
 	}
-	ui.Grid(c).ColumnTracks(tracks...).GapX(10).AlignItems(ui.Center).MinHeight(46).Padding(0, 12).Children(func() {
+	// Room above and below a row of three lines (a program also on
+	// other machines): its name and last line touched the hairlines.
+	padY := float32(6)
+	if p.Phone {
+		padY = 0
+	}
+	ui.Grid(c).ColumnTracks(tracks...).GapX(10).AlignItems(ui.Center).MinHeight(46).Padding(padY, 12).Children(func() {
 		nui.Logo(c, pr.Icon, pr.Name, 20)
 		ui.Column(c).MinWidth(0).Children(func() {
 			ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()

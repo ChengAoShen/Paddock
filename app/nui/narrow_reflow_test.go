@@ -89,3 +89,39 @@ func overlap(a, b ui.Rect) bool {
 	const in = 1 // touching edges are not over each other
 	return a.X+in < b.X+b.W && b.X+in < a.X+a.W && a.Y+in < b.Y+b.H && b.Y+in < a.Y+a.H
 }
+
+// A program's row of three lines (also on other machines) keeps room
+// above and below it: its name and its last line touched the hairlines.
+func TestAgentRowsHaveRoom(t *testing.T) {
+	a, _ := newApp(t, "/agents")
+	tt := ui.NewTester(a.View, 1440, 900)
+	settleHead(tt)
+	var claude, codex ui.Rect
+	for _, e := range tt.AccessAll() {
+		b := e.Bounds
+		if e.Role != ui.RoleText || b.Y < 120 {
+			continue
+		}
+		if e.Name == "Claude Code" && claude.H == 0 {
+			claude = b
+		}
+		if e.Name == "Codex" && codex.H == 0 {
+			codex = b
+		}
+	}
+	// the lowest text of Claude Code's row: under its name, at its left,
+	// above Codex
+	last := claude
+	for _, e := range tt.AccessAll() {
+		b := e.Bounds
+		if e.Role == ui.RoleText && b.Y > claude.Y && b.Y+b.H < codex.Y && b.X < claude.X+200 && b.Y+b.H > last.Y+last.H {
+			last = b
+		}
+	}
+	if claude.H == 0 || codex.H == 0 || last == claude {
+		t.Fatalf("no rows: %v %v %v", claude, codex, last)
+	}
+	if gap := codex.Y - (last.Y + last.H); gap < 10 {
+		t.Errorf("%.1f between Claude Code's last line and Codex's name", gap)
+	}
+}
