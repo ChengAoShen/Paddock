@@ -83,21 +83,23 @@ func View(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	lead, self := leadOf(w, s.from)
 	leadName := nui.RoleName(lead)
 	title := nui.T("Add an agent")
+	// typed text, or a start under way, is not lost to a stray click
+	busy := nui.Busy(s.busy || strings.TrimSpace(s.name) != "" || strings.TrimSpace(s.task) != "")
 	body := func() { form(c, p, w, s, leadName, self) }
 	foot := func() { footer(c, p, w, s) }
 	if !p.Phone {
-		nui.SheetDialog(c, &s.open, title, 560, body, foot)
+		nui.SheetDialog(c, &s.open, title, 560, body, foot, busy)
 		return
 	}
 	k := nui.Tok(c)
-	ui.DialogBase(c, &s.open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, &s.open, []nui.DialogOpt{busy}, func(backdrop, panel ui.Element, closed *bool) {
 		backdrop.Background(k.Scrim).Justify(ui.End).AlignItems(ui.Stretch)
 		_, h := c.Size()
 		panel.MaxHeight(h*.92).Radius(18, 18, 0, 0).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(title)
 		ui.Row(c).Padding(14, 14, 6, 20).Gap(8).Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).Bold().TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
 			if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Size(44, 44).Clicked() {
-				s.open = false
+				*closed = true
 			}
 		})
 		nui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {

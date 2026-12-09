@@ -648,7 +648,7 @@ func exportMarkdown(p *nui.Page, id, name string, svc ui.Services, fs nui.FileSa
 // confirmView asks before an action (the web's confirm()).
 func confirmView(c *ui.Context, st *state, cf *confirmAsk) {
 	k := nui.Tok(c)
-	ui.DialogBase(c, &cf.open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, &cf.open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
 		panel.Width(400).Padding(20).Gap(16).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow)
 		panel.Children(func() {

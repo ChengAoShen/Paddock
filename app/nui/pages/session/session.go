@@ -111,7 +111,7 @@ var side bool
 
 // Panel widths (layout.tsx usePanelWidth's defaults).
 const (
-	treeW   = 272
+	treeW   = 224 // its rows are one line each, cut short: wider was empty room
 	sideW   = 340
 	minConv = 520 // contentMin: the conversation's least width
 )
@@ -236,7 +236,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	bp := nui.BPOf(ww)
 	tw, sw := float32(treeW), float32(sideW)
 	if bp != nui.BPW {
-		tw, sw = 240, 300
+		tw, sw = 208, 300
 	}
 	fits := func(tree, sd bool, more ...float32) bool {
 		s := space
@@ -384,7 +384,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 // drawer is a panel over the page from one side (layout.tsx Drawer).
 func drawer(c *ui.Context, open *bool, left bool, width float32, label string, body func()) {
 	k := nui.Tok(c)
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.ScrimSoft).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx)
 		if left {
 			backdrop.AlignItems(ui.Start)

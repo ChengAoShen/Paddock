@@ -5,6 +5,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -151,7 +152,27 @@ func (d *desktopShell) closeKey(w *mygo.Window) {
 			return
 		}
 	}
-	w.Hide()
+	hideWindow(w)
+}
+
+// hideWindow hides w. A window in full screen first leaves it: hiding it
+// there leaves its own empty Space, a black screen with nothing to click.
+// Leaving is animated, so the hide waits for the window's own report that
+// it left (and for three seconds at most, should the report not come).
+func hideWindow(w *mygo.Window) {
+	if !w.IsFullScreen() {
+		w.Hide()
+		return
+	}
+	var once sync.Once
+	hide := func() { once.Do(w.Hide) }
+	var off func()
+	off = w.OnLeaveFullScreen(func() {
+		off()
+		hide()
+	})
+	time.AfterFunc(3*time.Second, hide)
+	w.SetFullScreen(false)
 }
 
 func (d *desktopShell) redraw() {

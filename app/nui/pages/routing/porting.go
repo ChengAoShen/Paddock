@@ -189,7 +189,7 @@ func importDialog(c *ui.Context, p *nui.Page, w *client.Workspace, im *importSta
 				})
 			})
 		}
-	})
+	}, nui.Busy(im.text != "" || im.pv != nil))
 }
 
 // failoverName are the failover settings' names, English.

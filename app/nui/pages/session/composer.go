@@ -269,7 +269,6 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					modePill(c, p, a, nui.Can(w, "full"))
 					effortPill(c, p, d, nui.Can(w, "full"))
 					optionsPill(c, p, d, nui.Can(w, "full"))
-					bypassPill(c, p, a, nui.Can(w, "full"))
 				}
 				if p.Phone {
 					// Queue and its chevron take a finger's width each: the
@@ -368,8 +367,10 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 	if p.Phone {
 		h, w = 44, 44
 	}
-	ui.Row(c).Gap(1).Shrink(0).Children(func() {
-		b := ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 14).Radius(h/2, 4, 4, h/2).Background(k.Accent).TextColor(k.AccentFG).
+	// One button in two parts: no gap between them, a hairline of the
+	// button's own text colour marks where the chevron starts.
+	ui.Row(c).Gap(0).Shrink(0).Children(func() {
+		b := ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 14).Radius(h/2, 0, 0, h/2).Background(k.Accent).TextColor(k.AccentFG).
 			Center().Shrink(0).Label(label).Disabled(cp.sending).Tooltip(label + " (⏎)")
 		if cp.sending {
 			b.Opacity(.35)
@@ -380,7 +381,10 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 		if b.Clicked() && !cp.sending {
 			sendAs(p, st, d, how)
 		}
-		m := ui.ButtonBase(c).Size(w, h).Radius(4, h/2, h/2, 4).Background(k.Accent).TextColor(k.AccentFG).Center().Shrink(0).
+		ui.Box(c).Size(1, h).Background(k.Accent).Shrink(0).Children(func() {
+			ui.Box(c).Size(1, h*.5).MarginTop(h * .25).Background(k.AccentFG.Alpha(.35))
+		})
+		m := ui.ButtonBase(c).Size(w, h).Radius(0, h/2, h/2, 0).Background(k.Accent).TextColor(k.AccentFG).Center().Shrink(0).
 			Label(nui.T("More ways to send")).Tooltip(nui.T("More ways to send")).Disabled(cp.sending)
 		if cp.sending {
 			m.Opacity(.35)
@@ -746,10 +750,18 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			label = nui.T(m[1])
 		}
 	}
+	tip := nui.T("Permission mode")
 	if cur == "bypass" {
+		// One sign of bypass: the mode's own pill, gold, with the minutes
+		// left; its menu revokes it.
 		label = nui.Bypass()
+		if !a.ModeUntil.IsZero() {
+			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
+			label += " · " + nui.T("{0} min left", min)
+		}
+		tip = nui.T("Everything goes ahead without asking, except dangerous operations.")
 	}
-	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(nui.T("Permission mode"))
+	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
 	if p.Phone {
 		b.Shrink(0)
 	}
@@ -780,33 +792,13 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 				setMode(p, a.ID, "bypass", o.min)
 			}
 		}
+		if cur == "bypass" {
+			m.Separator()
+			if m.Item(nui.T("Revoke bypass")).Chosen() {
+				revokeMode(p, a.ID)
+			}
+		}
 	}, nui.MenuLook(c))
-}
-
-// bypassPill is the gold sign of a session in bypass, with its revoke
-// (for who may change the mode).
-func bypassPill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
-	if a.Mode != "bypass" {
-		return
-	}
-	k := nui.Tok(c)
-	ui.Row(c).Height(22).Padding(0, 4, 0, 8).Gap(4).Radius(999).Background(k.Gold.Alpha(.12)).Shrink(0).
-		Tooltip(nui.T("Everything goes ahead without asking, except dangerous operations.")).Children(func() {
-		left := ""
-		if !a.ModeUntil.IsZero() {
-			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
-			left = " · " + nui.T("{0} min left", min)
-		}
-		ui.Text(c, nui.Bypass()+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
-		if !may {
-			return
-		}
-		x := ui.ButtonBase(c).Size(16, 16).Radius(8).Center().TextColor(k.GoldFG).Label(nui.T("Revoke bypass")).Tooltip(nui.T("Revoke bypass"))
-		x.Children(func() { nui.Icon(c, "xmark", 10) })
-		if x.Clicked() {
-			revokeMode(p, a.ID)
-		}
-	})
 }
 
 // revokeMode ends a time-boxed mode (back to the mode before it), or a

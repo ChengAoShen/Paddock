@@ -249,10 +249,11 @@ func (a *App) NodeMenuButton(c *ui.Context, n TreeNode, size float32) ui.Element
 
 // Modal is a centered glass dialog (treeops.tsx Modal): a title with a
 // close button, the body, and a row of buttons at its foot (nil for
-// none). Escape and a click outside close it.
-func Modal(c *ui.Context, open *bool, title string, width float32, body, foot func()) {
+// none). Escape and a click outside close it, except the click that brings
+// the window to the front, and any with the Busy option.
+func Modal(c *ui.Context, open *bool, title string, width float32, body, foot func(), opts ...DialogOpt) {
 	k := Tok(c)
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+	GuardDialog(c, open, opts, func(backdrop, panel ui.Element, closed *bool) {
 		backdrop.Background(k.Scrim)
 		bg := k.SheetBG.Alpha(.97)
 		panel.Width(width).MaxWidthPercent(94).MaxHeightPercent(90).Radius(16).Background(bg).Border(1, k.GlassBorder).
@@ -260,7 +261,7 @@ func Modal(c *ui.Context, open *bool, title string, width float32, body, foot fu
 		ui.Row(c).Padding(12, 12, 6, 18).Gap(8).Children(func() {
 			ui.Text(c, title).FontWeight(600).FontSize(FSH2).TextColor(k.Text).Grow(1).SingleLine()
 			if IconBtn(c, "xmark", T("Close"), 12).Clicked() {
-				*open = false
+				*closed = true
 			}
 		})
 		Scroll(c).Shrink(1).MinHeight(0).Children(func() {

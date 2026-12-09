@@ -185,7 +185,7 @@ func (a *App) stage(c *ui.Context, left float32) {
 			}
 			Panel(c).Grow(1).Children(func() {
 				Scroll(c).Grow(1).Children(func() {
-					ui.Column(c).Padding(18, 20-ScrollGutter, 24, 20).MaxWidth(maxW + 40).Children(func() {
+					ui.Column(c).Padding(18, 20-ScrollGutter, 24, 20).FillWidth().MaxWidth(maxW + 40).AlignSelf(ui.Center).Children(func() {
 						a.buildPage(c, r, a.Router, false)
 					})
 				})

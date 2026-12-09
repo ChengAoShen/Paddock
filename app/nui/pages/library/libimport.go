@@ -202,7 +202,9 @@ func sourceLabel(src *client.ImportSource) string {
 func importDialog(c *ui.Context, p *nui.Page, s *importSheet) bool {
 	k := nui.Tok(c)
 	open := true
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+	// a plan to apply, a run under way or typed text is not lost to a stray click
+	busy := s.busy || s.plan != nil && s.done == nil || s.text != "" || s.path != "" || s.url != "" || s.git != ""
+	nui.GuardDialog(c, &open, []nui.DialogOpt{nui.Busy(busy)}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
 		ww, wh := c.Size()
 		panel.Width(min(720, ww-32)).MaxHeight(min(wh*0.82, 780)).Radius(nui.RCard).Clip().
