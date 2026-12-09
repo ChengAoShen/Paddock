@@ -10,14 +10,28 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"time"
 )
 
 // EnvHome is the Paddock home whose browser `paddock mcp-browser` drives
 // (agentd sets it for each session's `browser` MCP server).
 const EnvHome = "PADDOCK_BROWSER_HOME"
 
-// MCPPackage is the MCP server run for agents: Microsoft's Playwright MCP.
-const MCPPackage = "@playwright/mcp@latest"
+// MCPPackage is the MCP server run for agents: Microsoft's Playwright MCP,
+// pinned to the version Paddock was tested with (0.0.86, 2026-12-09).
+// Unpinned, npx asked npm for the newest at every session's start, and
+// with the network down or a dead proxy the program waited about 70 s
+// for that (Claude Code, Codex, Goose).
+const MCPPackage = "@playwright/mcp@0.0.86"
+
+// MCPBin is Playwright MCP's own executable: used when installed.
+const MCPBin = "playwright-mcp"
+
+// startBound is how long the agent is kept waiting for Playwright MCP's
+// answer to initialize: past it the agent is told the server is there
+// with no tools (as when Node.js is missing), so a download that cannot
+// finish delays nothing else. A cached copy answers in a second or two.
+var startBound = 20 * time.Second
 
 // ErrNoNode is returned when npx, needed to run Playwright MCP, is missing.
 var ErrNoNode = errors.New("the browser tools need Node.js (npx), which is not installed: install Node.js from nodejs.org")
@@ -25,6 +39,9 @@ var ErrNoNode = errors.New("the browser tools need Node.js (npx), which is not i
 // MCPCommand is the command line of Playwright MCP attached to the
 // browser over CDP.
 func (b *Browser) MCPCommand() []string {
+	if p, err := exec.LookPath(MCPBin); err == nil {
+		return []string{p, "--cdp-endpoint", b.Endpoint()}
+	}
 	return []string{"npx", "-y", MCPPackage, "--cdp-endpoint", b.Endpoint()}
 }
 
@@ -46,6 +63,9 @@ func MCPMain(home string) error {
 func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, command []string) error {
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	cmd.Stderr = os.Stderr
+	// The pinned version, once npm has it cached, starts without asking
+	// the registry.
+	cmd.Env = append(os.Environ(), "npm_config_prefer_offline=true")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -64,13 +84,14 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 		_, err := out.Write(line)
 		return err
 	}
+	st := &startup{}
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
 		r := bufio.NewReaderSize(stdout, 1<<16)
 		for {
 			line, err := r.ReadBytes('\n')
-			if len(line) > 0 {
+			if len(line) > 0 && !st.fromServer(line) {
 				if write(line) != nil {
 					return
 				}
@@ -84,7 +105,11 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 	for {
 		line, rerr := r.ReadBytes('\n')
 		if len(line) > 0 {
-			if reply := b.intercept(ctx, line); reply != nil {
+			if reply := st.toServer(line, write); reply != nil {
+				if err := write(reply); err != nil {
+					break
+				}
+			} else if reply := b.intercept(ctx, line); reply != nil {
 				if err := write(reply); err != nil {
 					break
 				}
@@ -121,4 +146,90 @@ func (b *Browser) intercept(ctx context.Context, line []byte) []byte {
 		"result": map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": true},
 	})
 	return append(reply, '\n')
+}
+
+// startup bounds the wait for the server's answer to initialize. Lines
+// pass through as before; when no answer has come within startBound, the
+// agent gets an answer of ours (no tools), each request it sends while
+// the server is still not there is answered here, and the server's late
+// answers to them are dropped. A server that answers in time is never
+// touched.
+type startup struct {
+	mu      sync.Mutex
+	initID  string
+	ready   bool // the server answered initialize
+	gaveUp  bool
+	answers map[string]bool // ids answered here: the server's replies are dropped
+}
+
+type rpcLine struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	} `json:"params"`
+}
+
+// toServer looks at a line from the agent; it returns the reply to send
+// instead of passing the line on, or nil.
+func (s *startup) toServer(line []byte, write func([]byte) error) []byte {
+	var m rpcLine
+	if json.Unmarshal(line, &m) != nil || m.Method == "" || len(m.ID) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m.Method == "initialize" && s.initID == "" {
+		s.initID = string(m.ID)
+		id, pv := m.ID, m.Params.ProtocolVersion
+		if pv == "" {
+			pv = "2025-06-18"
+		}
+		time.AfterFunc(startBound, func() {
+			s.mu.Lock()
+			if s.ready {
+				s.mu.Unlock()
+				return
+			}
+			s.gaveUp = true
+			s.mu.Unlock()
+			_ = write(rpcReply(id, map[string]any{"protocolVersion": pv, "capabilities": map[string]any{"tools": map[string]any{}},
+				"serverInfo":   map[string]any{"name": "browser", "version": "unavailable"},
+				"instructions": "Paddock's browser tools could not be started: Playwright MCP did not answer in time (no network?)."}))
+		})
+		return nil
+	}
+	if !s.gaveUp || s.ready {
+		return nil
+	}
+	if s.answers == nil {
+		s.answers = map[string]bool{}
+	}
+	s.answers[string(m.ID)] = true
+	if m.Method == "tools/list" {
+		return rpcReply(m.ID, map[string]any{"tools": []any{}})
+	}
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID,
+		"error": map[string]any{"code": -32603, "message": "Paddock's browser tools are not available"}})
+	return append(b, '\n')
+}
+
+// fromServer looks at a line from the server; true drops it.
+func (s *startup) fromServer(line []byte) bool {
+	var m rpcLine
+	if json.Unmarshal(line, &m) != nil || len(m.ID) == 0 || m.Method != "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if string(m.ID) == s.initID && !s.ready {
+		s.ready = true
+		return s.gaveUp // answered here already
+	}
+	return s.answers[string(m.ID)]
+}
+
+func rpcReply(id json.RawMessage, result any) []byte {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+	return append(b, '\n')
 }
