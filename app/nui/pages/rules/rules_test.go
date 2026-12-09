@@ -148,6 +148,67 @@ func TestRulesEditor(t *testing.T) {
 	}
 }
 
+// WHAT review offers the review sheet's WHAT and WHO; "a PR is opened →
+// the branch reviewed by another agent" is saved with them, and running
+// it puts a review card in the agent's conversation.
+func TestRulesEditorReview(t *testing.T) {
+	a, m := newApp(t, "/rules", false)
+	tt := ui.NewTester(a.View, 1440, 1800)
+	frames(tt, 3)
+	if err := tt.Click("＋ New rule"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	e := editing(t)
+	e.event, e.where = "pr_opened", "place"
+	e.r.Where.Place, e.r.What.Do = "a-backend", client.DoReview
+	frames(tt, 2)
+	for _, s := range []string{"Uncommitted changes", "Against a branch", "A commit", "Who"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in the review rule's form", s)
+		}
+	}
+	e.rvWhat, e.rvWho = client.ReviewBranch, "a-review"
+	frames(tt, 2)
+	if !tt.HasText("Base branch") {
+		t.Error("no base branch for a review against a branch")
+	}
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 3)
+	list, _ := m.AutoRules(context.Background())
+	got := list[len(list)-1]
+	if rv := got.What.Review; got.What.Do != client.DoReview || rv == nil || rv.What != client.ReviewBranch || rv.Base != "main" || rv.By.Session != "a-review" {
+		t.Fatalf("saved %+v %+v", got.What, got.What.Review)
+	}
+	before := len(sessionItems(t, m, "a-backend"))
+	if err := m.RunAutoRule(context.Background(), got.ID); err != nil {
+		t.Fatal(err)
+	}
+	items := sessionItems(t, m, "a-backend")
+	if len(items) != before+1 || items[len(items)-1].Kind != "review" {
+		t.Fatalf("no review card after running the rule: %d → %d", before, len(items))
+	}
+	// Read back into the editor as it was saved.
+	if err := tt.Click("Edit: " + got.Name); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if e := editing(t); e.rvWhat != client.ReviewBranch || e.rvWho != "a-review" {
+		t.Fatalf("read back %q %q", e.rvWhat, e.rvWho)
+	}
+}
+
+func sessionItems(t *testing.T, m *client.Mock, id string) []client.Item {
+	t.Helper()
+	d, err := m.Session(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.Items
+}
+
 // editing is the editor the page has open.
 func editing(t *testing.T) *editor {
 	t.Helper()
@@ -174,6 +235,11 @@ func TestRulesPhone(t *testing.T) {
 	}
 }
 
+// reviewRule is "a PR is opened → Backend's branch reviewed by a new Codex".
+var reviewRule = client.AutoRule{When: client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"pr_opened"}}, Where: client.AutoWhere{Place: "a-backend"},
+	What: client.AutoWhat{Do: client.DoReview, Text: "Look at the API changes first.",
+		Review: &client.ReviewInput{What: client.ReviewBranch, Base: "main", By: client.ReviewBy{Program: "codex", Model: "gpt-5.5"}}}}
+
 // TestShots renders the page to PNGs: RULES_SHOTS=<dir>.
 func TestShots(t *testing.T) {
 	dir := os.Getenv("RULES_SHOTS")
@@ -185,12 +251,15 @@ func TestShots(t *testing.T) {
 		w, h  int
 		phone bool
 		edit  bool
+		r     *client.AutoRule
 	}{
-		{"list-1440", 1440, 1300, false, false},
-		{"list-520", 520, 1700, false, false},
-		{"editor-1440", 1440, 1500, false, true},
-		{"editor-520", 520, 1900, false, true},
-		{"phone", 393, 1700, true, false},
+		{"review-1440", 1440, 1500, false, true, &reviewRule},
+		{"review-520", 520, 1900, false, true, &reviewRule},
+		{"list-1440", 1440, 1300, false, false, nil},
+		{"list-520", 520, 1700, false, false, nil},
+		{"editor-1440", 1440, 1500, false, true, nil},
+		{"editor-520", 520, 1900, false, true, nil},
+		{"phone", 393, 1700, true, false, nil},
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			client.Language, client.EnglishRoles = "zh", false
@@ -199,7 +268,9 @@ func TestShots(t *testing.T) {
 			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
 			pending = nil
-			if s.edit {
+			if s.r != nil {
+				Edit(*s.r)
+			} else if s.edit {
 				Edit(client.AutoRule{What: client.AutoWhat{Do: client.DoTask, Text: "Update dependencies, run the tests, open a PR if they pass."}})
 			}
 			a := nui.New(b, nui.Options{Start: "/rules", Sync: true})

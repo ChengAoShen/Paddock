@@ -42,24 +42,25 @@ const (
 	KindLead     = "lead_workers" // a lead delegating to workers (team template)
 	KindVersions = "versions"     // N versions, the lead picks (team template)
 	KindGoal     = "goal"         // a session goal on a new agent (or on Definition.Place)
-	KindReview   = "review"       // implement + review loop
 	KindPipeline = "pipeline"     // ordered stages with handoffs
 	KindPlace    = "place"        // a task for an existing place (Definition.Place): rules only
 
 	// Kinds that are gone; their old runs stay readable in the history. A
 	// definition of kind loop becomes a goal (the session goal replaced
-	// it); a watch is a rule's WHEN now (rule.go).
-	KindLoop  = "loop"
-	KindWatch = "watch"
+	// it); a watch is a rule's WHEN now (rule.go); implement + review is
+	// a review rule on the agent (internal/team review.go).
+	KindLoop   = "loop"
+	KindWatch  = "watch"
+	KindReview = "review"
 )
 
 // Kinds lists the kinds a start takes, in the order the UI offers them.
-var Kinds = []string{KindSingle, KindLead, KindVersions, KindGoal, KindReview, KindPipeline}
+var Kinds = []string{KindSingle, KindLead, KindVersions, KindGoal, KindPipeline}
 
 // Badges mark workflows on the board. They are semantic icon keys (no
 // glyphs): the client maps each to an icon of its own icon set.
 const (
-	BadgeLoop     = "loop"     // a goal, implement + review
+	BadgeLoop     = "loop"     // a goal
 	BadgeSchedule = "schedule" // started by a rule on a schedule
 	BadgeTrigger  = "trigger"  // started by a rule on an event
 	BadgeWatch    = "watch"    // started by a rule watching a PR / CI / deploy
@@ -136,21 +137,6 @@ type Limits struct {
 	MaxCost       float64  `json:"max_cost,omitempty"`       // USD, from the sessions' usage
 }
 
-// Review configures implement + review.
-type Review struct {
-	Author   Member `json:"author"`
-	Reviewer Member `json:"reviewer"`
-	// MaxRounds caps the rounds (default 5; Limits.MaxIterations wins
-	// when set).
-	MaxRounds int `json:"max_rounds,omitempty"`
-	// Prompt templates; defaults ask the reviewer for a final line
-	// "VERDICT: APPROVE" or "VERDICT: CHANGES".
-	AuthorPrompt   string `json:"author_prompt,omitempty"`
-	ReviewerPrompt string `json:"reviewer_prompt,omitempty"`
-	// SameVendor allows the reviewer to be the same agent program.
-	SameVendor bool `json:"same_vendor,omitempty"`
-}
-
 // Stage is one stage of a pipeline.
 type Stage struct {
 	Name   string `json:"name"`
@@ -214,7 +200,6 @@ type Definition struct {
 
 	// Loop is an old loop definition's settings: read, then dropped.
 	Loop     json.RawMessage `json:"loop,omitempty"`
-	Review   *Review         `json:"review,omitempty"`
 	Pipeline *Pipeline       `json:"pipeline,omitempty"`
 	// Watch is an old watch definition's: read when it becomes a rule.
 	Watch *Watch `json:"watch,omitempty"`
@@ -237,7 +222,7 @@ type Definition struct {
 // Badge is the kind's own board badge key ("" for none).
 func (d *Definition) Badge() string {
 	switch d.Kind {
-	case KindGoal, KindReview:
+	case KindGoal:
 		return BadgeLoop
 	}
 	return ""
@@ -251,8 +236,6 @@ func Builtins() []Definition {
 		{ID: KindLead, Kind: KindLead, Builtin: true, Name: "Lead + workers", Description: "A lead that delegates parts to agents of any vendor."},
 		{ID: KindVersions, Kind: KindVersions, Builtin: true, Name: "Versions", Description: "N agents each do a version; the lead compares and picks or merges."},
 		{ID: KindGoal, Kind: KindGoal, Builtin: true, Name: "Work toward a goal", Description: "One agent keeps at the goal until it is met (the program's own /goal where it has one)."},
-		{ID: KindReview, Kind: KindReview, Builtin: true, Name: "Implement + review", Description: "An author and a reviewer of another vendor alternate until the reviewer approves.",
-			Review: &Review{Author: Member{Agent: "claude"}, Reviewer: Member{Agent: "codex"}}},
 		{ID: KindPipeline, Kind: KindPipeline, Builtin: true, Name: "Pipeline", Description: "Plan → implement → test → review, each stage its own agent, handed off automatically.",
 			Pipeline: &Pipeline{Stages: []Stage{
 				{Name: "plan", Member: Member{Agent: "claude"}, Prompt: "Write a short implementation plan for the goal in PLAN.md. Do not implement yet.\n\nGoal: {{goal}}"},
@@ -295,25 +278,6 @@ func (d *Definition) Validate() error {
 		if strings.TrimSpace(d.Place) == "" {
 			return fmt.Errorf("place: give the place (a session) the task goes to")
 		}
-	case KindReview:
-		if d.Review == nil {
-			return fmt.Errorf("review: give author and reviewer")
-		}
-		if d.Review.Author.Agent == "" {
-			d.Review.Author.Agent = d.Lead.Agent
-		}
-		if d.Review.Reviewer.Agent == "" {
-			return fmt.Errorf("review: give the reviewer's agent")
-		}
-		if d.Review.Reviewer.Agent == d.Review.Author.Agent && !d.Review.SameVendor {
-			return fmt.Errorf("review: the reviewer should be another vendor's agent than the author (%s); set same_vendor to allow it", d.Review.Author.Agent)
-		}
-		if d.Limits.MaxIterations == 0 {
-			d.Limits.MaxIterations = d.Review.MaxRounds
-		}
-		if d.Limits.MaxIterations == 0 {
-			d.Limits.MaxIterations = 5
-		}
 	case KindPipeline:
 		if d.Pipeline == nil || len(d.Pipeline.Stages) == 0 {
 			return fmt.Errorf("pipeline: give at least one stage")
@@ -330,6 +294,8 @@ func (d *Definition) Validate() error {
 				s.Prompt = "{{goal}}\n\nPrevious stage: {{previous}}"
 			}
 		}
+	case KindReview:
+		return fmt.Errorf("implement + review is a review rule now: Review when done… on the agent (it reviews each done report, at most N rounds)")
 	case KindWatch:
 		return fmt.Errorf("a watch is a rule now (WHEN a PR, CI or deploy changes): paddock rule add --when watch …")
 	default:

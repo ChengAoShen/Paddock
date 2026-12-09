@@ -35,7 +35,8 @@ type state struct {
 	busy string // the action running: "check", "now", "rollback", "shell"
 	msg  string // its error
 	rule *ruleForm
-	by   string // the rules shown: "" (all), "agent", "project", "device", "pattern"
+	by   string  // the rules shown: "" (all), "agent", "project", "device", "pattern"
+	net  netForm // the Network section (network.go)
 }
 
 func view(c *ui.Context, p *nui.Page) {
@@ -57,6 +58,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		data(c, p)
 		remoteSection(c, p, st)
+		network(c, p, st)
 		rules(c, p, st)
 		notifications(c, p)
 		privacy(c, p)

@@ -47,11 +47,6 @@ type (
 			Criteria string `json:"criteria,omitempty"`
 		} `json:"stop"`
 	}
-	wfReview struct {
-		Author    wfMember `json:"author"`
-		Reviewer  wfMember `json:"reviewer"`
-		MaxRounds int      `json:"max_rounds,omitempty"`
-	}
 	wfPipeline struct {
 		Stages []wfStage `json:"stages"`
 	}
@@ -70,7 +65,6 @@ type (
 		Lead        wfMember    `json:"lead,omitempty"`
 		Workers     []wfMember  `json:"workers,omitempty"`
 		Loop        *wfLoop     `json:"loop,omitempty"`
-		Review      *wfReview   `json:"review,omitempty"`
 		Pipeline    *wfPipeline `json:"pipeline,omitempty"`
 		Watch       *wfWatch    `json:"watch,omitempty"`
 		Limits      wfLimits    `json:"limits,omitempty"`
@@ -369,15 +363,6 @@ func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 	case WorkflowLoop:
 		// A loop is a goal now (the Hub's session goal).
 		d.Kind, d.Workers = "goal", nil
-	case WorkflowReview:
-		if len(spec.Members) < 2 {
-			return nil, fmt.Errorf("an implement + review loop needs an implementer and a reviewer")
-		}
-		d.Review = &wfReview{Author: l.memberOf(spec.Members[0]), Reviewer: l.memberOf(spec.Members[1])}
-		if spec.Limits != nil {
-			d.Review.MaxRounds = spec.Limits.MaxRounds
-		}
-		d.Workers = nil
 	case WorkflowPipeline:
 		d.Pipeline = &wfPipeline{}
 		for _, s := range spec.Stages {

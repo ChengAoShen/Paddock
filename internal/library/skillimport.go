@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/netproxy"
 )
 
 // SkillSource says where skills are imported from: one of Path, URL, Zip
@@ -330,7 +331,7 @@ func unzip(zr *zip.Reader, dst string) ([]string, error) {
 	return notes, nil
 }
 
-var downloadClient = &http.Client{Timeout: 2 * time.Minute}
+var downloadClient = netproxy.Client(2 * time.Minute)
 
 func download(ctx context.Context, raw string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
@@ -455,7 +456,7 @@ func gitFetch(ctx context.Context, repo, ref string) (dir, commit string, err er
 		base := []string{"-c", "protocol.ext.allow=never", "-c", "core.hooksPath=" + os.DevNull, "-c", "advice.detachedHead=false"}
 		cmd := exec.CommandContext(c, gitBin, append(base, args...)...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1", "GCM_INTERACTIVE=never")
+		cmd.Env = append(netproxy.Apply(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1", "GCM_INTERACTIVE=never")
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		if err := cmd.Run(); err != nil {

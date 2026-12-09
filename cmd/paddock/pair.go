@@ -37,7 +37,6 @@ import (
 
 	"rsc.io/qr"
 
-	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/hubserve"
 	"paddock/internal/nodes"
@@ -67,7 +66,7 @@ func runHub(cfg *config.Config, log *slog.Logger, args []string) {
 	fs := flag.NewFlagSet("hub", flag.ExitOnError)
 	listen := fs.String("listen", st.Listen, "LAN/private-network address for devices")
 	relayURL := fs.String("relay", st.Relay, "relay base URL (wss://…); empty or off disables the relay")
-	agentdAddr := fs.String("agentd", agentd.DefaultListen, "agentd address to serve to devices")
+	agentdAt := fs.String("agentd", agentdAddr(), "agentd address to serve to devices (default PADDOCK_AGENTD or 127.0.0.1:3536)")
 	noMDNS := fs.Bool("no-mdns", false, "do not advertise on the local network")
 	_ = fs.Parse(args)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -78,7 +77,7 @@ func runHub(cfg *config.Config, log *slog.Logger, args []string) {
 		recordService(log, "hub", net.JoinHostPort("127.0.0.1", strconv.Itoa(hubserve.ListenPort(*listen))))
 	}()
 	err := hubserve.Serve(ctx, hubserve.Options{Home: config.Home(), Listen: *listen, Relay: hubserve.RelayFlag(*relayURL),
-		Agentd: *agentdAddr, Gateway: cfg.Listen, MDNS: !*noMDNS, Owner: "paddock hub", Log: log,
+		Agentd: *agentdAt, Gateway: cfg.Listen, MDNS: !*noMDNS, Owner: "paddock hub", Log: log,
 		Self:    remote.HubSelf{Release: nodes.ReleaseName(version), Build: "cli"},
 		Updater: hubUpdater{cliUpdater(log)}}, ready)
 	var busy *hubserve.BusyError

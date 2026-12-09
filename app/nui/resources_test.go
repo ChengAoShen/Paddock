@@ -1,10 +1,8 @@
 package nui_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -202,15 +200,7 @@ func (b *resBackend) ClosePortForward(local int) error {
 }
 
 func (b *resBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, error) {
-	img := image.NewGray(image.Rect(0, 0, 29, 29))
-	for i := range img.Pix {
-		if (i*7+i/29*3)%5 < 2 {
-			img.Pix[i] = 255
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return &nui.PairingOffer{URL: "paddock://pair?o=EXAMPLEOFFER0123456789abcdefghijklmnopqrstuvwxyz", QR: buf.Bytes(),
+	return &nui.PairingOffer{URL: "paddock://pair?o=EXAMPLEOFFER0123456789abcdefghijklmnopqrstuvwxyz",
 		Expires: time.Now().Add(10 * time.Minute), Perm: perm}, nil
 }
 

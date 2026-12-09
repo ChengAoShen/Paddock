@@ -36,6 +36,19 @@ func TestColumnShots(t *testing.T) {
 			tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
 			frames(tt, 30)
 		}},
+		{"bar-start", "a-lead", 1440, []string{"a-backend", "a-frontend", "a-review", "a-docs", "a-ci"}, func(t *testing.T, tt *ui.Tester) {
+			for range 5 {
+				tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
+			}
+			frames(tt, 40)
+		}},
+		{"bar-middle", "a-lead", 1440, []string{"a-backend", "a-frontend", "a-review", "a-docs", "a-ci"}, func(t *testing.T, tt *ui.Tester) {
+			for range 3 {
+				tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
+			}
+			frames(tt, 40)
+		}},
+		{"bar-end", "a-lead", 1440, []string{"a-backend", "a-frontend", "a-review", "a-docs", "a-ci"}, func(t *testing.T, tt *ui.Tester) { frames(tt, 40) }},
 		{"plan-open", "a-lead", 1440, nil, func(t *testing.T, tt *ui.Tester) {
 			for _, x := range tt.AccessAll() {
 				if strings.HasPrefix(x.Name, nui.T("Plan")+" ") {

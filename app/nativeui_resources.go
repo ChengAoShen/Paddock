@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
-	"strings"
 	"time"
 
 	"paddock/app/nui"
@@ -23,8 +21,7 @@ func (nuiBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, error) {
 	if err != nil || o == nil {
 		return nil, err
 	}
-	png, _ := base64.StdEncoding.DecodeString(o.QR[strings.IndexByte(o.QR, ',')+1:])
-	return &nui.PairingOffer{URL: o.URL, QR: png, Expires: time.Unix(o.Expires, 0), Perm: o.Perm, Relay: o.Relay}, nil
+	return &nui.PairingOffer{URL: o.URL, Expires: time.Unix(o.Expires, 0), Perm: o.Perm, Relay: o.Relay}, nil
 }
 
 func (nuiBackend) SetDevicePerm(id, perm string) error { return shell.SetDevicePerm(id, perm) }

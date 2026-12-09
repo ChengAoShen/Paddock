@@ -497,6 +497,9 @@ type Group struct {
 	// Picks are what the group serves first now, by tier for a
 	// difficulty-routed group (light, standard, heavy), else under "".
 	Picks map[string]string `json:"picks,omitempty"`
+	// TierFallback: per tier, what serves it when it is not the tier's own
+	// ref (one that serves nothing now); English.
+	TierFallback map[string]string `json:"tier_fallback,omitempty"`
 }
 
 // Tiers are a difficulty-routed group's refs per tier ("group/<id>" or

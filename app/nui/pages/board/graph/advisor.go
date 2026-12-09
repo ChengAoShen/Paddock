@@ -77,7 +77,7 @@ func (g *gview) advisorMenu(m *ui.Menu, a *client.Agent) {
 	if m.Item(nui.T("Review the plan before starting")).Checked(adv.ReviewPlan).Chosen() {
 		g.setAdvisor(t.ID, adv, !adv.ReviewPlan, adv.ReviewDone)
 	}
-	if m.Item(nui.T("Review the work before it is reported done")).Checked(adv.ReviewDone).Chosen() {
+	if m.Item(nui.T("Reviewed by {0} when done", nui.T("Advisor"))).Checked(adv.ReviewDone).Chosen() {
 		g.setAdvisor(t.ID, adv, adv.ReviewPlan, !adv.ReviewDone)
 	}
 	m.Separator()

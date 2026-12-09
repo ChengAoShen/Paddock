@@ -32,6 +32,9 @@ type colState struct {
 	// reveal scrolls the focused column fully into view in the next frame.
 	reveal bool
 	scroll ui.ScrollState
+	// barDrag is how far the pointer has moved on the scroll bar since it
+	// was pressed: a press that stayed put is a click on a segment.
+	barDrag float32
 }
 
 // colPref is the columns as kept between launches.
@@ -195,13 +198,14 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	if len(cs.ids) < 2 {
 		return // closed this frame: the next shows the one left
 	}
-	row := ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
+	row := ui.Column(c).Grow(1).MinHeight(0).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch)
 	area := row.LayoutBounds().W
 	if area == 0 {
 		ww, _ := c.Size()
 		area = ww - nui.NavW - 3*nui.InsetPx
 	}
 	cw := colWidth(area, len(cs.ids))
+	over := float32(len(cs.ids))*cw+float32(len(cs.ids)-1)*nui.Gap > area+1
 	row.Children(func() {
 		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch).TrackScroll(&cs.scroll).Children(func() {
 			// A column's ⋯ may close one while they are built.
@@ -209,6 +213,9 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 				convColumn(c.Key(id), p, cs, i, id, cw, w)
 			}
 		})
+		if over {
+			colBar(c, p, cs, w, area)
+		}
 	})
 	if sessionID(p) == cs.ids[cs.focus] {
 		// Shown on the route's page: a focus moved this frame shows on

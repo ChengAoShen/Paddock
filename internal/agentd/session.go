@@ -380,6 +380,7 @@ func (s *Session) start(resume bool) {
 		unset = append(unset, "ANTHROPIC_MODEL")
 	}
 	unset = append(unset, inheritedUnset(s.m.opts.Gateway, gateway, meta.Agent, env)...)
+	unset = append(unset, proxyEnv(env, gateway)...)
 	client, err := acp.Start(acp.Options{
 		Command: ag.Command, Args: append(append([]string(nil), ag.Args...), launch.Args...),
 		Env:      envList(env),

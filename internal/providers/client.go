@@ -18,7 +18,7 @@ var (
 )
 
 // ClientFor returns the HTTP client for a provider's proxy setting: "" is
-// the environment's proxy (HTTPClient), "direct" or "none" no proxy, else
+// this machine's network proxy setting (HTTPClient, netproxy), "direct" or "none" no proxy, else
 // an http://, https:// or socks5:// URL.
 func ClientFor(proxy string) (*http.Client, error) {
 	proxy = strings.TrimSpace(proxy)

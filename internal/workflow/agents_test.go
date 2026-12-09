@@ -96,7 +96,7 @@ func newAgentEnv(t *testing.T) *agentEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := Install(m, h, Options{Home: home, Gateway: gw.URL, GitHub: noGitHub{}})
+	e, err := Install(m, h, Options{Home: home, GitHub: noGitHub{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,59 +197,6 @@ func TestPlaceRulesWithAgents(t *testing.T) {
 	}
 	if meta, _ := env.m.Session(a.Lead); ended(meta.Status) {
 		t.Fatal("the rule stopped place A")
-	}
-}
-
-func TestReviewLoopWithAgents(t *testing.T) {
-	env := newAgentEnv(t)
-	repo := initRepo(t)
-	rv := &Review{Author: Member{Agent: "fake"}, Reviewer: Member{Agent: "fake2"},
-		AuthorPrompt: "{{feedback}}" + script(acptest.Step{Write: "r{{round}}.txt", Content: "x"}),
-		// The reviewer sees the author's files (it shares the worktree):
-		// changes until round 2's file is there.
-		ReviewerPrompt: script(acptest.Step{Say: "Needs work.\nVERDICT: CHANGES", Unless: "r2.txt"}, acptest.Step{Say: "VERDICT: APPROVE", If: "r2.txt"})}
-	r, err := env.e.Start(StartRequest{Workflow: KindReview, Dir: repo, Goal: "add r files", Definition: &Definition{Review: rv}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r = waitStatus(t, env.e, r.ID, RunDone, 60*time.Second)
-	if r.Iteration != 2 || len(r.Steps) != 4 || r.Steps[1].Verdict != "changes" || r.Steps[3].Verdict != "approve" {
-		t.Fatalf("review: iteration %d, steps %+v", r.Iteration, r.Steps)
-	}
-	db := env.h.Store()
-	author, _ := db.Session(r.Steps[0].Session)
-	reviewer, _ := db.Session(r.Steps[1].Session)
-	if author.Agent != "fake" || reviewer.Agent != "fake2" || reviewer.Parent != author.ID || reviewer.Team != r.Team || r.Steps[2].Session != author.ID {
-		t.Fatalf("author %+v reviewer %+v", author, reviewer)
-	}
-	// Round 2's prompt carried the review.
-	msgs, _ := db.History(author.ID)
-	found := false
-	for _, m := range msgs {
-		if m.Role == "user" && strings.Contains(m.Text(), "Needs work.") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("the author never got the review")
-	}
-
-	// Caps: a reviewer that never approves stops at max rounds and asks.
-	rv2 := *rv
-	rv2.ReviewerPrompt = script(acptest.Step{Say: "VERDICT: CHANGES"})
-	rv2.MaxRounds = 2
-	r, err = env.e.Start(StartRequest{Workflow: KindReview, Dir: initRepo(t), Goal: "never good", Definition: &Definition{Review: &rv2}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r = waitStatus(t, env.e, r.ID, RunWaiting, 60*time.Second)
-	if r.Iteration != 2 || len(r.Steps) != 4 || r.Approval == "" {
-		t.Fatalf("capped review: iteration %d, %d steps", r.Iteration, len(r.Steps))
-	}
-	waitUntil(t, "limit item in agentd's queue", 10*time.Second, func() bool { return len(env.m.Approvals()) == 1 })
-	r, _ = env.e.Answer(r.Approval, AnswerRequest{Decision: "stop"})
-	if r.Status != RunStopped || len(env.m.Approvals()) != 0 {
-		t.Fatalf("status %s, agentd queue %+v", r.Status, env.m.Approvals())
 	}
 }
 

@@ -669,7 +669,7 @@ func denyNote(a *Approval, reason string) string {
 	if len(what) > 300 {
 		what = what[:300] + "…"
 	}
-	return fmt.Sprintf("[Paddock] The person denied your request (%s). Their reason: %s\nDo not retry it as it was; take a different approach that respects this.", what, reason)
+	return fmt.Sprintf("[Paddock brief] The person denied your request (%s). Their reason: %s\nDo not retry it as it was; take a different approach that respects this.", what, reason)
 }
 
 // ---- questions ----

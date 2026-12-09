@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"paddock/internal/team"
 )
 
 // ---- fake clock ----
@@ -119,6 +121,29 @@ type fakeRT struct {
 	goals    map[string]string
 	goalEnd  string
 	done     map[string]chan Finish
+	reviews  []fakeReview
+}
+
+// fakeReview is a review asked of the fake.
+type fakeReview struct {
+	Session string
+	Req     team.ReviewRequest
+}
+
+func (f *fakeRT) Review(ctx context.Context, session string, req team.ReviewRequest) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.team[session]; !ok {
+		return fmt.Errorf("no session %s", session)
+	}
+	f.reviews = append(f.reviews, fakeReview{session, req})
+	return nil
+}
+
+func (f *fakeRT) reviewsAsked() []fakeReview {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.reviews)
 }
 
 func newFakeRT() *fakeRT {

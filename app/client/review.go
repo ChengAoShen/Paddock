@@ -47,6 +47,25 @@ func (b ReviewBy) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]string{"agent": b.Program, "model": b.Model})
 }
 
+func (b *ReviewBy) UnmarshalJSON(raw []byte) error {
+	*b = ReviewBy{}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		b.Self, b.Session = s == "self", s
+		if b.Self {
+			b.Session = ""
+		}
+		return nil
+	}
+	var o struct {
+		Agent string `json:"agent"`
+		Model string `json:"model"`
+	}
+	err := json.Unmarshal(raw, &o)
+	b.Program, b.Model = o.Agent, o.Model
+	return err
+}
+
 // ReviewInput asks for one review (POST /v1/sessions/{id}/review).
 type ReviewInput struct {
 	What   string   `json:"what,omitempty"`
@@ -83,6 +102,9 @@ type ReviewOps interface {
 	// SendBackReview gives a review's findings to the session (its author)
 	// as its next message.
 	SendBackReview(ctx context.Context, sessionID, reviewID string) error
+	// RetryReview asks a review that did not finish again, of the same
+	// reviewer, on the same card.
+	RetryReview(ctx context.Context, sessionID, reviewID string) error
 	// SetReviewRule puts the rule on a team's agent; DropReviewRule takes
 	// it off.
 	SetReviewRule(ctx context.Context, sessionID string, in ReviewRuleInput) error
@@ -118,6 +140,10 @@ func (l *Live) Review(ctx context.Context, id string, in ReviewInput) error {
 
 func (l *Live) SendBackReview(ctx context.Context, id, rid string) error {
 	return oldHub(l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/review/"+url.PathEscape(rid)+"/send", struct{}{}, nil))
+}
+
+func (l *Live) RetryReview(ctx context.Context, id, rid string) error {
+	return oldHub(l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/review/"+url.PathEscape(rid)+"/retry", struct{}{}, nil))
 }
 
 func (l *Live) SetReviewRule(ctx context.Context, id string, in ReviewRuleInput) error {
@@ -232,6 +258,26 @@ func (m *Mock) SendBackReview(ctx context.Context, id, rid string) error {
 		}
 	}
 	return fmt.Errorf("no review %s", rid)
+}
+
+// RetryReview finishes the review at once, with the sample's findings.
+func (m *Mock) RetryReview(ctx context.Context, id, rid string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.st.sessions[id]
+	if d == nil {
+		return fmt.Errorf("no session %s", id)
+	}
+	for i := range d.Items {
+		if r := d.Items[i].Review; r != nil && r.ID == rid && r.Error != "" {
+			r.Error, r.Verdict = "", "revise"
+			r.Text = "1. `add.go:3` — Add subtracts: `return a - b` should be `a + b`."
+			d.Items[i].Text = reviewText(r)
+			m.notify(Change{Kind: "session", SessionID: id})
+			return nil
+		}
+	}
+	return fmt.Errorf("no review %s that did not finish", rid)
 }
 
 func (m *Mock) SetReviewRule(ctx context.Context, id string, in ReviewRuleInput) error {

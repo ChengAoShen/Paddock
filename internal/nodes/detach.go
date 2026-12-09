@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // EnvDetached marks the child of Detach.
@@ -61,7 +63,7 @@ func Detach(home string, args []string, addr string) (int, error) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+addr+"/v1/agents", nil)
-		res, err := http.DefaultClient.Do(req)
+		res, err := netproxy.Local.Do(req)
 		cancel()
 		if err == nil {
 			res.Body.Close()

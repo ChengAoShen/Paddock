@@ -21,8 +21,7 @@ type DevicePairing interface {
 // PairingOffer is a one-time code for a device to pair with this Hub
 // (package main's PairingOffer).
 type PairingOffer struct {
-	URL     string
-	QR      []byte // a PNG of the QR code
+	URL     string // the code to scan (pairphone draws it)
 	Expires time.Time
 	Perm    string
 	Relay   string

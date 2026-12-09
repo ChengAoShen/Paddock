@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // EventAllowance is the session's wait for allowance: AllowanceEvent.
@@ -73,7 +75,7 @@ func gatewayHold(ctx context.Context, base, session string) (*gatewayHoldReply, 
 	if err != nil {
 		return nil, false
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netproxy.Local.Do(req) // the gateway: never through a proxy
 	if err != nil {
 		return nil, false
 	}

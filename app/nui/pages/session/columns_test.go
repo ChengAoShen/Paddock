@@ -297,3 +297,91 @@ func TestClickTypesInUnfocusedColumn(t *testing.T) {
 		t.Fatalf("not sent to the column clicked: %d items (had %d)", len(d.Items), n)
 	}
 }
+
+// barRect is the scroll bar's track, found by its label.
+func barRect(tt *ui.Tester) (ui.Rect, bool) {
+	for _, x := range tt.AccessAll() {
+		if x.Name == "Conversation columns" {
+			return x.Bounds, true
+		}
+	}
+	return ui.Rect{}, false
+}
+
+// Columns that fit show no scroll bar; past that the bar shows.
+func TestColumnBarShowsOnOverflow(t *testing.T) {
+	a, tt := colApp(t, "/session/a-lead")
+	nui.OpenBeside(a, "a-backend")
+	frames(tt, 5)
+	if _, ok := barRect(tt); ok {
+		t.Fatal("a bar with two columns that fit")
+	}
+	nui.OpenBeside(a, "a-frontend")
+	frames(tt, 20)
+	if _, ok := barRect(tt); !ok {
+		t.Fatal("no bar with three columns")
+	}
+}
+
+// A drag along the bar scrolls the row; a click on a segment focuses its
+// column.
+func TestColumnBarDragAndClick(t *testing.T) {
+	a, tt := colApp(t, "/session/a-lead")
+	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
+		nui.OpenBeside(a, id)
+		frames(tt, 5)
+	}
+	cs := columnsOf(a)
+	frames(tt, 40)
+	b, ok := barRect(tt)
+	if !ok {
+		t.Fatal("no bar")
+	}
+	y := b.Y + b.H/2
+	// Focus is the last column: the row is at its end. Drag the thumb left.
+	before := cs.scroll.X
+	tt.Press(b.X+b.W-30, y)
+	tt.Move(b.X+b.W-80, y)
+	tt.Frame()
+	tt.Move(b.X+b.W-150, y)
+	tt.Frame()
+	tt.Release(b.X+b.W-150, y)
+	frames(tt, 3)
+	if cs.scroll.X >= before-1 {
+		t.Fatalf("dragging left left the offset at %v (was %v)", cs.scroll.X, before)
+	}
+	if cs.focus != 3 {
+		t.Fatalf("a drag moved the focus to %d", cs.focus)
+	}
+	// A click on the first segment focuses it and glides it into view.
+	tt.ClickAt(b.X+20, y)
+	frames(tt, 40)
+	wantCols(t, a, "a-lead", "a-lead", "a-backend", "a-frontend", "a-review")
+	if cs.scroll.X > 1 {
+		t.Fatalf("first column not in view: offset %v", cs.scroll.X)
+	}
+}
+
+// ⌥⌘→ moves the thumb along with the row.
+func TestColumnBarFollowsKeys(t *testing.T) {
+	a, tt := colApp(t, "/session/a-lead")
+	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
+		nui.OpenBeside(a, id)
+		frames(tt, 5)
+	}
+	cs := columnsOf(a)
+	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
+	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
+	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
+	frames(tt, 40)
+	if cs.scroll.X > 1 {
+		t.Fatalf("offset %v at the first column", cs.scroll.X)
+	}
+	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
+	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
+	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
+	frames(tt, 40)
+	if cs.scroll.MaxX <= 0 || cs.scroll.X < cs.scroll.MaxX-1 {
+		t.Fatalf("offset %v of %v at the last column", cs.scroll.X, cs.scroll.MaxX)
+	}
+}

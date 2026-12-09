@@ -184,7 +184,9 @@ func (g *Gateway) stickKey(in *inbound) string {
 	h.Write([]byte{0})
 	first, _ := json.Marshal(stripCache(in.hub.Messages[0]))
 	h.Write(first)
-	return in.model + "|h:" + hex.EncodeToString(h.Sum(nil)[:12])
+	// Paddock's session here too: two sessions that began alike (one
+	// prompt given to several) are not one conversation.
+	return in.model + "|" + in.paddock + "|h:" + hex.EncodeToString(h.Sum(nil)[:12])
 }
 
 // stripCache drops cache marks, which agents move from turn to turn.

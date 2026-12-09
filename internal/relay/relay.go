@@ -38,6 +38,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"paddock/internal/netproxy"
 )
 
 // Room frame ops.
@@ -96,7 +98,7 @@ func RoomURL(base, hubID, role string) (string, error) {
 func dialWS(ctx context.Context, u, token string) (*websocket.Conn, error) {
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+token)
-	c, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h})
+	c, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h, HTTPClient: netproxy.Client(0)})
 	if err != nil {
 		if resp != nil {
 			return nil, fmt.Errorf("%s: %w", resp.Status, err)
