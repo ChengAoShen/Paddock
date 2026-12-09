@@ -281,7 +281,7 @@ func TestRefreshKeepsPinsAndReports(t *testing.T) {
 		"a/two 现在是 b/two", `a/one：GitHub 报的许可证从 "MIT" 变成 "Apache-2.0"`,
 		"GitHub GraphQL 2/20 次", "GitHub REST 0 次", "raw.githubusercontent.com 2/300", "npm/PyPI 1/80",
 		"### a/one `1111111` → `aaaaaaa`", "SKILL.md 改了（+1 −0 行）", "新增 scripts/", "**新增的风险行** 下载后直接交给 shell",
-		"-accept a/one`", "## HEAD 变了，列出的技能文件夹都没变", "a/two `2222222` → `bbbbbbb`",
+		"接受：`a/one@" + sha('a') + "`", "全部接受：`a/two@" + sha('b') + "`", "`Fetch@1.1.0`", "## HEAD 变了，列出的技能文件夹都没变", "a/two `2222222` → `bbbbbbb`",
 		"| Fetch | 1.0.0 | 1.1.0 |", "skill:a/gone（仓库已不存在或不再公开）", "a/old：作者已归档", "skill:a/new",
 		"目录条目：5 → 5（新增 1，移除 1",
 	} {
@@ -304,7 +304,7 @@ func TestAcceptMovesPins(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := w.fk.total()
-	if err := runAccept(w.cfg, []string{"a/one", "Fetch"}, io.Discard); err != nil {
+	if err := runAccept(w.cfg, []string{"a/one, Fetch"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if w.fk.total() != asked {
@@ -338,6 +338,30 @@ func TestAcceptMovesPins(t *testing.T) {
 	}
 	if two := findRepo(w.data(t), "a/two"); two.Pin.Commit != sha('9') || two.Review == nil {
 		t.Fatalf("a/two@sha: %+v", two)
+	}
+}
+
+// The workflow's accept runs on main's lists, which do not hold the
+// refresh waiting in its pull request: the report's forms name the
+// commit and the version themselves.
+func TestAcceptOnListsWithoutTheRefresh(t *testing.T) {
+	w := newWorld(t)
+	if err := runRefresh(w.cfg, newFetcher(w.ep, "t"), []string{"a/one@" + sha('a') + ", Fetch@1.1.0"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	d := w.data(t)
+	if one := findRepo(d, "a/one"); one.Pin.Commit != sha('a') || one.Review != nil {
+		t.Fatalf("a/one: %+v %+v", one.Pin, one.Review)
+	}
+	if f := d.MCP.Items[0]; f.Start.Stdio.Pinned != "uvx mcp-server-fetch==1.1.0" || f.Review != nil {
+		t.Fatalf("Fetch: %q %+v", f.Start.Stdio.Pinned, f.Review)
+	}
+	rep, _ := os.ReadFile(w.cfg.report)
+	if !strings.Contains(string(rep), "## 已接受") || strings.Contains(string(rep), "### a/one") || strings.Contains(string(rep), "| Fetch |") {
+		t.Fatalf("report:\n%s", rep)
+	}
+	if err := runAccept(w.cfg, []string{"Fetch@1.1.0"}, io.Discard); err == nil {
+		t.Fatal("the same version was accepted twice")
 	}
 }
 

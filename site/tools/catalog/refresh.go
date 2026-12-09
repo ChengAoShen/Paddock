@@ -386,7 +386,7 @@ func (it itemFacts) update(x *facts, today string, rep *report) {
 	}
 	if x.IsArchived != *it.archived {
 		if x.IsArchived {
-			rep.archived = append(rep.archived, it.who+"：作者已归档；仍可安装，目录里带 archived 标记，详情写「已归档」")
+			rep.archived = append(rep.archived, it.who+"：作者已归档；仍可安装，目录里带 archived 标记和「已归档」说明")
 		} else {
 			rep.archived = append(rep.archived, it.who+"：作者取消了归档")
 		}
@@ -549,12 +549,25 @@ func riskyLines(lines []string) []string {
 // ---- accepting ----
 
 // accept moves the pins of the entries named: a skill repository
-// (owner/repo, or owner/repo@sha for a commit of one's own choosing) to
-// the HEAD the last refresh reported, a server (its name, id or
-// repository) to the version the last refresh reported.
+// (owner/repo) to the HEAD the last refresh recorded, a server (its name
+// or repository) to the version it recorded. owner/repo@sha and
+// name@version name the commit or version itself, as the report prints
+// them: they work on lists that do not hold the last refresh (main's,
+// while the refresh waits in its pull request). A name may hold several,
+// separated by commas.
 func accept(d *data, names []string, over map[string]override) ([]string, error) {
-	var done, errs []string
+	var done, errs, all []string
 	for _, n := range names {
+		for _, s := range strings.Split(n, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				all = append(all, s)
+			}
+		}
+	}
+	if len(all) == 0 {
+		return nil, errors.New("nothing named to accept")
+	}
+	for _, n := range all {
 		want, sha, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(n, "skill:"), "mcp:"), "@")
 		hit := false
 		for i := range d.Skills.Items {
@@ -585,6 +598,12 @@ func accept(d *data, names []string, over map[string]override) ([]string, error)
 				continue
 			}
 			hit = true
+			if v := sha; v != "" && (v == s.Pin.PackageVersion || v == s.Pin.DockerTag) {
+				errs = append(errs, n+"：已经固定在这个版本")
+				continue
+			} else if v != "" && (s.Review == nil || s.Review.Version != v) {
+				s.Review = &review{Version: v} // the version the report showed, on lists that do not hold it
+			}
 			if s.Review == nil || s.Review.Version == "" {
 				if strings.EqualFold(s.Name, want) {
 					errs = append(errs, n+"：没有等待接受的新版本")

@@ -27,6 +27,16 @@ func (r repoReview) quiet() bool {
 	return true
 }
 
+// lost says a listed skill is not at HEAD.
+func (r repoReview) lost() bool {
+	for _, s := range r.skills {
+		if s.missing {
+			return true
+		}
+	}
+	return false
+}
+
 type versionLine struct{ name, was, now, since string }
 
 type report struct {
@@ -88,6 +98,7 @@ func (r *report) String() string {
 		}
 	}
 	p("# 扩展目录每周刷新 %s\n", r.day)
+	p("固定的提交和版本都没有自动移动。要接受的，把下面「接受」后的写法（多个用逗号隔开）填进 Actions › Catalog › Run workflow 的 accept，或在本机运行 `go run ./site/tools/catalog -accept '<写法>'`。\n")
 	left := "未知"
 	if r.remaining >= 0 {
 		left = fmt.Sprint(r.remaining)
@@ -153,7 +164,11 @@ func (r *report) String() string {
 					p("  - **新增的风险行** %s", l)
 				}
 			}
-			p("\n接受：`go run ./site/tools/catalog -accept %s`\n", rr.repo)
+			if rr.lost() {
+				p("\n先在清单里删掉 HEAD 里没有了的技能（或改成新路径），再接受：`%s@%s`\n", rr.repo, rr.head)
+			} else {
+				p("\n接受：`%s@%s`\n", rr.repo, rr.head)
+			}
 		}
 	}
 	if len(quiet) > 0 {
@@ -162,16 +177,16 @@ func (r *report) String() string {
 		var names []string
 		for _, rr := range quiet {
 			p("- %s `%s` → `%s`（推送于 %s）", rr.repo, short(rr.pin), short(rr.head), rr.pushed)
-			names = append(names, rr.repo)
+			names = append(names, rr.repo+"@"+rr.head)
 		}
-		p("\n全部接受：`go run ./site/tools/catalog -accept %s`", strings.Join(names, " "))
+		p("\n全部接受：`%s`", strings.Join(names, ", "))
 	}
 	if len(r.versions) > 0 {
 		p("\n## MCP 有新版本（固定版本没有动）\n")
 		p("| 服务 | 固定 | 最新 | 起始 | 接受 |")
 		p("|---|---|---|---|---|")
 		for _, v := range r.versions {
-			p("| %s | %s | %s | %s | `-accept %q` |", v.name, v.was, v.now, v.since, v.name)
+			p("| %s | %s | %s | %s | `%s@%s` |", v.name, v.was, v.now, v.since, v.name, v.now)
 		}
 	}
 	list("新条目（added 记为今天）", r.added)
