@@ -1,0 +1,34 @@
+# Troubleshooting
+
+## Report a problem {#diagnostics}
+
+1. Open **Settings › Diagnostics** and click **Copy diagnostics…**. You see everything before it is copied; it holds no conversation, file contents or keys.
+2. If the problem is in one conversation, use its **⋯ › Copy this conversation's diagnostics…** too.
+3. If the Hub is another machine, copy the Hub's diagnostics as well (the dialog offers **Get the Hub's diagnostics**).
+4. Paste it into a [GitHub issue](https://github.com/ChengAoShen/Paddock/issues) with what you did and what you saw.
+
+**Detailed** under **Level** also records each request's route and each Agent's start and stop; turn it on, reproduce the problem, then copy. From a terminal: `paddock diagnose` and `paddock logs --since 15m`.
+
+## Common messages {#messages}
+
+| You see | What to do |
+|---|---|
+| Out of allowance, back at 23:05 | Every account that serves this model is used up or resting. Wait (the Agent goes on by itself), add an account, or pick another model. |
+| Hub offline | This device cannot reach the Hub. Is the Hub's computer on, on the same network, or is the relay on? Paddock keeps trying. |
+| Hub online, pool not answering | The Hub's gateway is not running. Restart Paddock on the Hub. |
+| Sign-in refused (on a subscription) | The vendor no longer accepts that sign-in. Sign in again. |
+| -p mode (on a Claude card) | Claude Code fell back to its print mode, which uses more allowance. The card's tip says why. |
+| This Hub's version has no rules yet | The Hub runs an older Paddock. Update it. |
+| … did not accept your SSH keys | Enter the machine's password once: Paddock installs a key and does not save the password. |
+| … has not let Paddock open this folder | On macOS, allow Paddock in System Settings › Privacy & Security › Files and Folders on that machine, or pick another folder. |
+| Camera is off for Paddock | Allow the camera for Paddock in the phone's settings, or paste the pairing link instead. |
+| No team tools: it refuses MCP servers | That program fails when a conversation brings MCP servers (see [Agent programs](agents#limits)). |
+
+## Things that surprise people {#surprises}
+
+- **The window closed but Paddock still runs.** The red button hides the window, like <kbd>⌘W</kbd>; Paddock keeps running in the menu bar so your Agents and phone keep working. <kbd>⌘Q</kbd> quits, and asks first when Agents run or devices are connected.
+- **A `/login` in Claude Code did not change the pool.** A program's own sign-in is in the pool only when its **Add to the pool** switch is on (see [Subscriptions](subscriptions#kinds)).
+- **Replies through the pool arrive all at once.** Claude Code through the pool sends a whole message at a time.
+- **A Codex, Qwen Code or OpenCode Agent that started alone and then joined a team may not have the team tools yet.** These programs may not reload their tool list; start the conversation again.
+- **Claude Code ignores the SOCKS proxy.** Give it an `http://` proxy (see [Network proxy](proxy)).
+- **An Agent on another machine stopped when the Hub did.** Agents elsewhere use the Hub's pool; they go on when it is back.
