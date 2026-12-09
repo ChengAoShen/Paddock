@@ -241,7 +241,7 @@ func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, m
 		}
 	}
 	ui.Row(c).Wrap().Gap(20).AlignItems(ui.Start).Margin(0, 0, 22, 0).Children(func() {
-		ui.Column(c).Grow(1).Basis(480).MinWidth(0).Children(func() { p.App.PairBlock(c) })
+		ui.Column(c).Grow(.01).Basis(440).MinWidth(0).Children(func() { p.App.PairBlock(c) })
 		if len(paired) == 0 {
 			return
 		}
