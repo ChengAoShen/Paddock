@@ -420,6 +420,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 		p.Tunable, p.UserDefaultMode = a.Tunable, a.UserDefaultMode
 		p.NoMCP, p.GatewayOnly, p.SignIn = a.NoMCP, a.GatewayOnly, a.SignIn
+		p.NoAsk = a.NoAsk
 		if r := a.Reported; r != nil {
 			p.Reported = &AgentReported{Modes: r.Modes, Models: r.Models, Options: configOptions(r.Options), Capabilities: r.Capabilities}
 		}

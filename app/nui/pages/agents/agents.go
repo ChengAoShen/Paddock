@@ -258,6 +258,8 @@ func limitLine(pr client.Program) string {
 		return nui.T("Needs {0}", nui.T(pr.SignIn))
 	case pr.NoMCP:
 		return nui.T("No team tools: it refuses MCP servers")
+	case pr.NoAsk:
+		return nui.T("Changes files without asking: it has no ask-first mode")
 	}
 	return ""
 }

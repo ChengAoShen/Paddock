@@ -65,6 +65,8 @@ type Agent struct {
 	// NoMCP: the agent refuses MCP servers in session/new, so its sessions
 	// get none (no team tools, no browser).
 	NoMCP bool `json:"no_mcp,omitempty"`
+	// NoAsk: the agent changes files without asking in any mode.
+	NoAsk bool `json:"no_ask,omitempty"`
 	// GatewayOnly: the agent is wired to the pool but cannot be driven as
 	// a session (its ACP server bridges to its own gateway).
 	GatewayOnly bool `json:"gateway_only,omitempty"`
@@ -203,7 +205,7 @@ func withCatalog(list []Agent) []Agent {
 			continue
 		}
 		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon, Command: c.ACP[0], Args: append([]string(nil), c.ACP[1:]...),
-			NoMCP: c.NoMCP, GatewayOnly: c.GatewayOnly, SignIn: c.SignIn}
+			NoMCP: c.NoMCP, NoAsk: c.NoAsk, GatewayOnly: c.GatewayOnly, SignIn: c.SignIn}
 		if c.ACPBin != "" {
 			if p, err := exec.LookPath(c.ACPBin); err == nil {
 				a.Command, a.Args = p, nil
