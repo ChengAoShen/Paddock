@@ -283,6 +283,7 @@ func choose(w *client.Workspace, f *form, x workflow) {
 		f.adv.on = x.Preset.Advisor != nil
 		if a := x.Preset.Advisor; a != nil {
 			f.adv.spec = *a
+			f.rev = reviewWhen{on: a.ReviewDone, set: true, by: client.ReviewByAdvisor} // review.go
 		} else if x.Kind == kAdvised {
 			f.adv.spec = client.DefaultAdvisorSpec()
 		}
@@ -547,7 +548,7 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 	var lead string
 	var info *client.WorkflowInfo
 	nt := client.NewTask{Title: f.title, Prompt: f.prompt, Images: f.imageInputs(), ProjectPath: f.path(w),
-		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec()}
+		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec(), Review: f.reviewRule()}
 	goal := ""
 	if kind == kGoal {
 		// One agent, its goal set at start: the same goal as "Set a

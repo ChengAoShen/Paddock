@@ -257,7 +257,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			case rowAllow:
 				column(c, func() { allowancePanel(c, p, d, full) })
 			case rowFiles:
-				column(c, func() { turnFilesLine(c, p, st, r.files) })
+				column(c, func() { turnFilesLine(c, p, st, d, w, r.files) })
 			case rowTurn:
 				column(c, func() { turnLine(c, st, r.turn) })
 			case rowSent:
@@ -715,7 +715,9 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			subAgent(c, p, st, w, it)
 		}
 	case "review":
-		if it.Review != nil {
+		if it.Review != nil && it.Review.ID != "" {
+			agentReviewCard(c, p, st, it) // review.go: another agent's
+		} else if it.Review != nil {
 			reviewCard(c, p, st, it)
 		}
 	case "deliverable":

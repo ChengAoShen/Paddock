@@ -37,6 +37,9 @@ func (f *form) advisorSpec() *client.AdvisorSpec {
 	if s.Rounds <= 0 {
 		s.Rounds = def.Rounds
 	}
+	// Its done review is the rule "Review the work when done" (review.go).
+	r := f.reviewRule()
+	s.ReviewDone = r != nil && r.By.Session == client.ReviewByAdvisor
 	return &s
 }
 
@@ -112,7 +115,6 @@ func advisorRows(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 			})
 		}
 		labeledToggle(c.Key("adv-plan"), &s.ReviewPlan, nui.T("Review the plan before starting"))
-		labeledToggle(c.Key("adv-done"), &s.ReviewDone, nui.T("Review the work before it is reported done"))
 	})
 }
 

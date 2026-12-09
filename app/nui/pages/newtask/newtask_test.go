@@ -52,7 +52,7 @@ func TestStartTeam(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 2400)
 	frames(tt, 3)
 	for _, s := range []string{"Start agents in a project", "Project", "Workflow", "Agents", "Prompt", "Permissions",
-		"Single agent", "Lead + workers", "Best of versions", "Work toward a goal", "Implement + review loop", "Pipeline",
+		"Single agent", "Lead + workers", "Best of versions", "Work toward a goal", "Pipeline",
 		"Scheduled", "Event trigger", "Watch", "Branch (optional)", "New project…"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())

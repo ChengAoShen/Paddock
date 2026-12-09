@@ -188,8 +188,15 @@ func (m *Mock) Review(ctx context.Context, id string, in ReviewInput) error {
 		target = "commit " + in.Commit
 	}
 	if in.By.Self {
-		if a.Program == "codex" {
-			m.addItemLocked(id, Item{Kind: "review", Review: &Review{Target: target, Running: true}, Text: "Review of " + target})
+		if a.Program == "codex" { // its own command, as the Hub sends it
+			cmd := "/review"
+			switch in.What {
+			case ReviewBranch:
+				cmd = "/review-branch " + in.Base
+			case ReviewCommit:
+				cmd = "/review-commit " + in.Commit
+			}
+			m.addItemLocked(id, Item{Kind: "user", Text: cmd})
 		} else {
 			m.addItemLocked(id, Item{Kind: "user", Text: "[Paddock review] review your own changes: " + target})
 		}

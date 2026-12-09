@@ -42,7 +42,7 @@ func TestExecutorAdvisor(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	for _, s := range []string{"Executor", "Advisor", "Review the plan before starting", "Review the work before it is reported done"} {
+	for _, s := range []string{"Executor", "Advisor", "Review the plan before starting", "Review the work when done"} {
 		if _, ok := tt.Find(s); !ok {
 			t.Errorf("no %q: %q", s, tt.Texts())
 		}
@@ -102,7 +102,7 @@ func TestAddAnAdvisor(t *testing.T) {
 				t.Fatal(err)
 			}
 			frames(tt, 2)
-			if !tt.HasText("Review the plan before starting") || !tt.HasText("Review the work before it is reported done") {
+			if !tt.HasText("Review the plan before starting") || !tt.HasText("Review the work when done") {
 				t.Fatalf("no switches with the advisor on: %q", tt.Texts())
 			}
 			if _, ok := tt.Find("Advisor"); !ok {
