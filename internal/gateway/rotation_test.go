@@ -192,6 +192,24 @@ func TestSwitchReasons(t *testing.T) {
 	}
 }
 
+// Two Paddock sessions whose agent sends no session id and which began
+// with the same words are two conversations: under rotate they take
+// turns, and each stays where it began. Before, they hashed alike and the
+// second was stuck to the first one's account.
+func TestStickinessKeepsPaddockSessionsApart(t *testing.T) {
+	gw, _, k := keyedGW(t, pool.Rotate, "key-one", "key-two")
+	askAs(t, gw.URL, "s1", "same prompt")
+	first := k.last()
+	askAs(t, gw.URL, "s2", "same prompt")
+	if second := k.last(); second == first {
+		t.Fatalf("both sessions on %s", first)
+	}
+	askAs(t, gw.URL, "s1", "same prompt")
+	if k.last() != first {
+		t.Fatalf("s1 moved from %s to %s", first, k.last())
+	}
+}
+
 // A conversation stuck to an account does not stay on it once the account
 // is used up: stickiness never wins over exhaustion.
 func TestStickinessYieldsToExhaustion(t *testing.T) {
