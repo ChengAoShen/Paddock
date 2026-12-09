@@ -87,11 +87,10 @@ func TestOutOfAllowanceEndsTheTurn(t *testing.T) {
 			t.Fatalf("entry names nowhere: %+v", e)
 		}
 	}
-	if e := g.Routes()[0]; e.Account != "" {
-		t.Fatalf("no account was tried, yet %q is named", e.Account)
-	}
-	if e := g.Routes()[len(g.Routes())-1]; e.Account == "" || e.AccountID == "" {
-		t.Fatalf("the first request tried accounts; the entry names none: %+v", e)
+	for _, e := range g.Routes() { // tried or not, every entry names an account
+		if e.Account == "" || e.AccountID == "" {
+			t.Fatalf("the entry names no account: %+v", e)
+		}
 	}
 	// the hold is listed in the status, and over once a request is served
 	k.set("key-two", "ok")

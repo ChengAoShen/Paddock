@@ -734,7 +734,12 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	if last != nil {
 		entry.Provider, entry.Upstream, entry.Account, entry.AccountID = lastSeat.t.Provider.ID(), lastSeat.t.Model, lastSeat.a.Label, lastSeat.a.ID
 	} else {
+		// none was tried: the first account the model has, resting
 		entry.Provider, entry.Upstream = targets[0].Provider.ID(), targets[0].Model
+		if len(resting) > 0 {
+			r := resting[0]
+			entry.Provider, entry.Upstream, entry.Account, entry.AccountID = r.Provider, r.Model, r.Account, r.AccountID
+		}
 	}
 	if freeAt.IsZero() {
 		freeAt = soonest
