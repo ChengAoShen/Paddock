@@ -241,7 +241,7 @@ func cardRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items [
 
 func cardRowIn(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items []client.CatalogItem, narrow bool, room float32) {
 	if narrow {
-		heroCard(c.Key(items[0].ID), p, st, w, items[0]).Width(room - 4).Margin(2, 2, 0, 2)
+		heroCard(c.Key(items[0].ID), p, st, w, items[0]).Width(room-4).Margin(2, 2, 0, 2)
 	}
 	sc := nui.ScrollX(c, nil).Gap(12).Padding(2, 2, 10, 2).AlignItems(ui.Start)
 	sc.Children(func() {

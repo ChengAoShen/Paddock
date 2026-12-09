@@ -3,6 +3,8 @@ package nui
 // zhNativeModePick are the Chinese of the permission picker an agent is
 // made with (modepick.go) and of its fixed rows; merged into zhNative.
 var zhNativeModePick = map[string]string{
+	"What the agents do":                  "Agent 做什么",
+	"What the agent does":                 "Agent 做什么",
 	"Set all":                             "全部设为",
 	"Set every agent's permission":        "把每个 Agent 的权限设成同一个",
 	"{0} asks before each edit here too.": "{0} 在这里也会每次编辑前询问。",

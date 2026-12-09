@@ -94,6 +94,12 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	}
 	card(c, "project").Children(func() {
 		step(nui.T("Project"))
+		// The task's title leads the page, with where it runs (it sat over
+		// the prompt, at the page's end).
+		ui.Row(c).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
+			nui.SectLabel(c, nui.T("Title (optional)")).Shrink(0).SingleLine()
+			nui.TextBox(c.Key("title"), &f.title, "").Grow(1).MinWidth(0).Label(nui.T("Title (optional)"))
+		})
 		projects(c, p, w, f)
 	})
 	card(c, "workflow").Children(func() {
@@ -125,7 +131,12 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 		})
 	}
 	card(c, "prompt").Children(func() {
-		label := nui.T("Prompt")
+		// The step says what it is for; the box under it is named the
+		// prompt (promptView).
+		label := nui.T("What the agents do")
+		if kind == kSolo {
+			label = nui.T("What the agent does")
+		}
 		if kind == kGoal {
 			label = nui.T("Goal")
 		}
@@ -382,7 +393,9 @@ func saveAs(c *ui.Context, f *form, disabled bool) {
 
 func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind string) {
 	k := nui.Tok(c)
-	nui.TextBox(c, &f.title, nui.T("Title (optional)"))
+	if kind != kGoal {
+		nui.SectLabel(c, nui.T("Prompt"))
+	}
 	ph := nui.T("What should the agents do? Screenshots welcome")
 	switch {
 	case kind == kSolo:
