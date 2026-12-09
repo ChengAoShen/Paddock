@@ -6,7 +6,7 @@
 
 ## 两种登录 {#kinds}
 
-- **本机识别到的**：这台电脑上 Agent 程序自己的登录（Claude Code、Codex、Antigravity、Gemini CLI、Grok、Copilot）。在卡片上打开 **加入额度池** 之前，它们 **不在** 额度池里。没打开的卡片是暗的，写着那里登录的是谁。所以在程序里重新 `/login`，只要开关没开，就不会改变额度池。
+- **本机识别到的**：这台机器上 Agent 程序自己的登录（Claude Code、Codex、Antigravity、Gemini CLI、Grok、Copilot）。在卡片上打开 **加入额度池** 之前，它们 **不在** 额度池里。没打开的卡片是暗的，写着那里登录的是谁。所以在程序里重新 `/login`，只要开关没开，就不会改变额度池。
 - **通过 Paddock 加入的**：用 **添加订阅** 登录的账号、API Key、Coding Plan 和本地模型（Ollama 等）。
 
 添加方法：点类型筛选旁边的 **添加订阅**，选择服务商，然后登录账号或粘贴 Key。

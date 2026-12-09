@@ -72,11 +72,11 @@
 <p>之后这台机器会出现在页面上和侧栏里，开团队或派工作 Agent 时可以选它。它上面的 Agent 用 Hub 的额度池：登录和 Key 都留在 Hub 上，那台机器的模型请求经连接回到 Hub。连接断了，这些请求就等着（最多 15 分钟），Agent 照常运行。</p>
 <h2 id="invite">用邀请码邀请机器<a class="hash" href="#invite" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Hub 连不过去的机器（在防火墙后面、云服务器）：<strong>添加机器 › 用邀请码邀请它</strong>。在那台机器上装好 Paddock，运行页面上给出的命令（<code>paddock node join …</code>）。之后它会自己连上 Hub，替 Hub 跑 Agent。</p>
-<h2 id="second">第二台电脑<a class="hash" href="#second" aria-hidden="true" tabindex="-1">#</a></h2>
+<h2 id="second">第二台机器<a class="hash" href="#second" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>想在另一台笔记本上操作同一批 Agent：在那台笔记本上第一次打开 Paddock 时选 <strong>加入网络</strong>，粘贴 Hub 上 <strong>设备 › 手机</strong> 里的配对链接（<strong>复制链接</strong>）。这台笔记本就能看到 Hub 上的工作了。打开它的 <strong>也在这台机器上运行 Agent</strong>，Hub 也能在它上面跑 Agent。</p>
-<p>另一台机器上的 Agent 启动了网页服务时，对话里指向 <code>localhost</code> 的链接会经 Hub 在你的电脑上打开。</p>
+<p>另一台机器上的 Agent 启动了网页服务时，对话里指向 <code>localhost</code> 的链接会经 Hub 在你的机器上打开。</p>
 <h2 id="set-hub">让另一台机器当 Hub<a class="hash" href="#set-hub" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>在 <strong>设备 › 机器</strong> 里，某台机器的菜单 › <strong>设置为 Hub…</strong>：Paddock 经 SSH 把自己放到那台机器上（macOS、Linux 或 Windows），在那里启动服务，把这台电脑和它配对，然后提供 <strong>现在切换过去</strong>。什么都不会搬走：原来 Hub 上的对话和订阅还留在原来的 Hub 上。想切回来，在本机的卡片上点 <strong>设置为 Hub</strong>。</p>
+<p>在 <strong>设备 › 机器</strong> 里，某台机器的菜单 › <strong>设置为 Hub…</strong>：Paddock 经 SSH 把自己放到那台机器上（macOS、Linux 或 Windows），在那里启动服务，把这台机器和它配对，然后提供 <strong>现在切换过去</strong>。什么都不会搬走：原来 Hub 上的对话和订阅还留在原来的 Hub 上。想切回来，在本机的卡片上点 <strong>设置为 Hub</strong>。</p>
 <p>在 Linux 和 macOS 上，这些服务一直运行到那台机器重启。在 Windows 上，Paddock 为当前用户注册一个名为“Paddock Hub”的计划任务，登录时启动它们；不需要管理员权限，也不需要密码。</p>
 <h2 id="headless">没有屏幕的 Hub<a class="hash" href="#headless" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>用<a href="../install/#cli">命令行程序</a>：</p>
@@ -91,7 +91,7 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/hub.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#ssh">通过 SSH 添加机器</a><a href="#invite">用邀请码邀请机器</a><a href="#second">第二台电脑</a><a href="#set-hub">让另一台机器当 Hub</a><a href="#headless">没有屏幕的 Hub</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#ssh">通过 SSH 添加机器</a><a href="#invite">用邀请码邀请机器</a><a href="#second">第二台机器</a><a href="#set-hub">让另一台机器当 Hub</a><a href="#headless">没有屏幕的 Hub</a></aside>
 </div>
 
 <footer><div class="wrap">
