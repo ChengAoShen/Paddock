@@ -50,6 +50,7 @@ func manager(cfg *config.Config, log *slog.Logger) *agentd.Manager {
 		fatal("agentd: %v", err)
 	}
 	m.AddRoutes(library.Routes(agentcfg.System))      // /v1/library: import, update, sync
+	m.OnInstall(library.Installed(agentcfg.System))   // a program installed gets the library
 	m.AddRoutes(browser.NewAPI(config.Home()).Routes) // /v1/browser: the agents' browser, for apps on other machines
 	return m
 }

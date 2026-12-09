@@ -50,6 +50,7 @@ func Routes(env func() agentcfg.Env) func(mux *http.ServeMux) {
 				}
 				req.Options.DryRun = req.Options.DryRun || dry
 				p, err := ImportMCP(r.Context(), env(), req.Source, req.Options)
+				p.synced(env(), err)
 				reply(w, p, err)
 			}
 		}
@@ -66,6 +67,7 @@ func Routes(env func() agentcfg.Env) func(mux *http.ServeMux) {
 				}
 				req.Options.DryRun = req.Options.DryRun || dry
 				p, err := ImportSkills(r.Context(), env(), req.Source, req.Options)
+				p.synced(env(), err)
 				reply(w, p, err)
 			}
 		}
@@ -80,14 +82,23 @@ func Routes(env func() agentcfg.Env) func(mux *http.ServeMux) {
 				return
 			}
 			p, err := Update(r.Context(), env(), req.Names, req.Options)
+			p.synced(env(), err)
 			reply(w, p, err)
 		})
-		mux.HandleFunc("DELETE /v1/library/mcp/{name}", func(w http.ResponseWriter, r *http.Request) {
-			reply(w, map[string]bool{"ok": true}, Remove(env(), "mcp", r.PathValue("name")))
-		})
-		mux.HandleFunc("DELETE /v1/library/skills/{name}", func(w http.ResponseWriter, r *http.Request) {
-			reply(w, map[string]bool{"ok": true}, Remove(env(), "skill", r.PathValue("name")))
-		})
+		remove := func(kind string) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				e := env()
+				if err := Remove(e, kind, r.PathValue("name")); err != nil {
+					reply(w, nil, err)
+					return
+				}
+				// taken out of the programs it was written into at once
+				rep, err := SyncPresent(e)
+				reply(w, map[string]any{"ok": true, "sync": rep}, err)
+			}
+		}
+		mux.HandleFunc("DELETE /v1/library/mcp/{name}", remove("mcp"))
+		mux.HandleFunc("DELETE /v1/library/skills/{name}", remove("skill"))
 		mux.HandleFunc("POST /v1/library/sync", func(w http.ResponseWriter, r *http.Request) {
 			var req struct {
 				DryRun bool     `json:"dry_run"`
@@ -106,24 +117,52 @@ func Routes(env func() agentcfg.Env) func(mux *http.ServeMux) {
 			if len(req.Agents) == 0 {
 				agents = Present(e)
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			l, err := Load(Dir(e))
-			if err != nil {
-				reply(w, nil, err)
-				return
-			}
-			rep, err := Sync(e, l, agents, req.DryRun)
+			rep, err := syncLocked(e, agents, req.DryRun)
 			reply(w, rep, err)
 		})
 	}
+}
+
+// SyncPresent gives the library to every program here: what agentd does
+// when the library changes and when a program is installed, so nothing
+// waits for a sync by hand.
+func SyncPresent(e agentcfg.Env) (*Report, error) { return syncLocked(e, Present(e), false) }
+
+// Installed is what agentd runs when it has installed a program: the
+// library is given to it (and to every other program here).
+func Installed(env func() agentcfg.Env) func(id string) {
+	return func(string) { _, _ = SyncPresent(env()) }
+}
+
+func syncLocked(e agentcfg.Env, agents []*agentcfg.Agent, dry bool) (*Report, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	l, err := Load(Dir(e))
+	if err != nil {
+		return nil, err
+	}
+	return Sync(e, l, agents, dry)
+}
+
+// synced syncs after a plan that changed the library was written, and
+// keeps the sync's report on the plan.
+func (p *Plan) synced(e agentcfg.Env, err error) {
+	if p == nil || err != nil || p.DryRun || !p.Changed() {
+		return
+	}
+	rep, err := SyncPresent(e)
+	if err != nil {
+		p.problem("sync to the agents: %v", err)
+	}
+	p.Sync = rep
 }
 
 // Present is the agents installed here or with a config folder.
 func Present(e agentcfg.Env) []*agentcfg.Agent {
 	var out []*agentcfg.Agent
 	for _, a := range agentcfg.Agents {
-		if _, err := os.Stat(filepath.Dir(a.Files(e).Config)); err == nil || agentcfg.Detect(e, a).Installed {
+		cfg := a.Files(e).Config
+		if _, err := os.Stat(filepath.Dir(cfg)); cfg != "" && err == nil || agentcfg.Detect(e, a).Installed {
 			out = append(out, a)
 		}
 	}

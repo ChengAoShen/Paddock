@@ -115,6 +115,8 @@ type Plan struct {
 	MCP      []MCPItem   `json:"mcp,omitempty"`
 	Skills   []SkillItem `json:"skills,omitempty"`
 	Problems []string    `json:"problems,omitempty"`
+	// Sync is what giving the changed library to the programs did.
+	Sync *Report `json:"sync,omitempty"`
 }
 
 func (p *Plan) problem(f string, a ...any) { p.Problems = append(p.Problems, fmt.Sprintf(f, a...)) }
@@ -151,10 +153,14 @@ type MCPItem struct {
 	Secrets []string `json:"secrets,omitempty"`
 	// EnvNeeded are variables its config references (${VAR}): each agent
 	// needs them in its environment.
-	EnvNeeded []string   `json:"env_needed,omitempty"`
-	OAuth     string     `json:"oauth,omitempty"` // the server asks for a sign-in
-	Notes     []string   `json:"notes,omitempty"`
-	Source    Provenance `json:"source"`
+	EnvNeeded []string `json:"env_needed,omitempty"`
+	OAuth     string   `json:"oauth,omitempty"` // the server asks for a sign-in
+	// Tools are what a stdio server listed when it was started to check
+	// it; CheckError why it could not be (checkStdio).
+	Tools      []string   `json:"tools,omitempty"`
+	CheckError string     `json:"check_error,omitempty"`
+	Notes      []string   `json:"notes,omitempty"`
+	Source     Provenance `json:"source"`
 }
 
 // SkillItem is one skill in a plan.
@@ -192,8 +198,19 @@ type MCPEntry struct {
 	Server Server      `json:"server"`
 	Runs   string      `json:"runs,omitempty"`
 	Source *Provenance `json:"source,omitempty"` // nil: written by hand
-	// Agents are the agents the last sync gave it to.
+	// Agents are the agents the last sync gave it to; Missed the programs
+	// here it did not reach, and why.
 	Agents []string `json:"agents,omitempty"`
+	Missed []Miss   `json:"missed,omitempty"`
+}
+
+// Miss is a program a server or skill did not reach.
+type Miss struct {
+	Agent string `json:"agent"`
+	// Why: "own" (it has one of its own by that name, left as it is),
+	// "unsupported" (no place for MCP servers, or skills, in it), or
+	// "pending" (not synced since it was installed or the item changed).
+	Why string `json:"why"`
 }
 
 // SkillEntry is a library skill.
@@ -203,8 +220,10 @@ type SkillEntry struct {
 	Source      *Provenance `json:"source,omitempty"`
 	// Edited: its files differ from what was imported.
 	Edited bool `json:"edited,omitempty"`
-	// Agents are the agents the last sync gave it to.
+	// Agents are the agents the last sync gave it to; Missed as for a
+	// server.
 	Agents []string `json:"agents,omitempty"`
+	Missed []Miss   `json:"missed,omitempty"`
 }
 
 // List is the library at Dir(e), with what the last sync gave to which
@@ -234,10 +253,42 @@ func List(e agentcfg.Env) (*Listing, error) {
 		return ids
 	}
 	out := &Listing{Dir: dir, Instructions: len(l.Instructions), MCP: []MCPEntry{}, Skills: []SkillEntry{}}
+	present := Present(e)
+	reach := func(kind, name string, got []string) ([]string, []Miss) {
+		var miss []Miss
+		has := map[string]bool{}
+		for _, id := range got {
+			has[id] = true
+		}
+		for _, a := range present {
+			f := a.Files(e)
+			// a program that reads another's skills folder has its skills
+			if kind == "skill" && !has[a.ID] && f.SkillsAlso != "" && has[f.SkillsAlso] {
+				got, has[a.ID] = append(got, a.ID), true
+			}
+		}
+		for _, a := range present {
+			if has[a.ID] {
+				continue
+			}
+			f := a.Files(e)
+			g := st[a.ID]
+			switch {
+			case kind == "mcp" && f.MCP == "" || kind == "skill" && f.Skills == "":
+				miss = append(miss, Miss{Agent: a.ID, Why: "unsupported"})
+			case g != nil && slices.Contains(g.Own, kind+":"+name):
+				miss = append(miss, Miss{Agent: a.ID, Why: "own"})
+			default:
+				miss = append(miss, Miss{Agent: a.ID, Why: "pending"})
+			}
+		}
+		sort.Strings(got)
+		return got, miss
+	}
 	out.InstructionsIn = gaveTo(func(g *given) bool { return g.Instructions != "" })
 	for _, n := range sortedKeys(l.Servers) {
-		m := MCPEntry{Name: n, Server: masked(l.Servers[n]), Runs: commandLine(masked(l.Servers[n])),
-			Agents: gaveTo(func(g *given) bool { return slices.Contains(g.MCP, n) })}
+		m := MCPEntry{Name: n, Server: masked(l.Servers[n]), Runs: commandLine(masked(l.Servers[n]))}
+		m.Agents, m.Missed = reach("mcp", n, gaveTo(func(g *given) bool { return slices.Contains(g.MCP, n) }))
 		if p, ok := src.MCP[n]; ok {
 			m.Source = &p
 		}
@@ -245,7 +296,8 @@ func List(e agentcfg.Env) (*Listing, error) {
 	}
 	for _, n := range l.Skills {
 		sd := filepath.Join(dir, "skills", n)
-		s := SkillEntry{Name: n, Agents: gaveTo(func(g *given) bool { return slices.Contains(g.Skills, n) })}
+		s := SkillEntry{Name: n}
+		s.Agents, s.Missed = reach("skill", n, gaveTo(func(g *given) bool { return slices.Contains(g.Skills, n) }))
 		if fm, _, err := readSkillMD(sd); err == nil {
 			s.Description = fm["description"]
 		}

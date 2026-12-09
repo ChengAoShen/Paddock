@@ -163,6 +163,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 		return err
 	}
 	m.AddRoutes(library.Routes(agentcfg.System))
+	m.OnInstall(library.Installed(agentcfg.System))   // a program installed gets the library
 	m.AddRoutes(browser.NewAPI(config.Home()).Routes) // /v1/browser: the agents' browser, for apps on other machines
 	closeAll := []func(){m.Close}
 	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: "http://" + addr, Browser: true, Gateway: gw, Log: log})

@@ -114,6 +114,9 @@ type given struct {
 	// library means left as it is in the agent.
 	MCPSum map[string]string `json:"mcp_sum,omitempty"`
 	Skills []string          `json:"skills,omitempty"`
+	// Own are the library's servers and skills this agent already has one
+	// of its own by that name ("mcp:name", "skill:name"), left alone.
+	Own []string `json:"own,omitempty"`
 }
 
 func statePath(e agentcfg.Env) string { return filepath.Join(e.Paddock, "library-state.json") }
@@ -138,6 +141,10 @@ type Change struct {
 type Report struct {
 	Changes  []Change
 	Problems []string
+	// Backup is the folder holding a copy of each file the sync changed,
+	// with manifest.json saying where each came from; "" when none.
+	Backup string `json:",omitempty"`
+	bk     *backup
 }
 
 func (r *Report) problem(f string, a ...any) { r.Problems = append(r.Problems, fmt.Sprintf(f, a...)) }
@@ -149,6 +156,9 @@ func Sync(e agentcfg.Env, l *Library, agents []*agentcfg.Agent, dry bool) (*Repo
 		return nil, err
 	}
 	r := &Report{}
+	if !dry {
+		r.bk = newBackup(e)
+	}
 	ids := map[string]bool{}
 	for _, a := range agents {
 		ids[a.ID] = true
@@ -158,6 +168,9 @@ func Sync(e agentcfg.Env, l *Library, agents []*agentcfg.Agent, dry bool) (*Repo
 		if g == nil {
 			g = &given{}
 			st[a.ID] = g
+		}
+		if !dry {
+			g.Own = nil
 		}
 		f := a.Files(e)
 		if f.Instructions != "" {
@@ -178,6 +191,10 @@ func Sync(e agentcfg.Env, l *Library, agents []*agentcfg.Agent, dry bool) (*Repo
 	if dry {
 		return r, nil
 	}
+	if err := r.bk.finish(); err != nil {
+		r.problem("backup: %v", err)
+	}
+	r.Backup = r.bk.used()
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return r, err
@@ -239,6 +256,9 @@ func syncInstructions(a *agentcfg.Agent, path string, l *Library, g *given, r *R
 	if cur == nil {
 		g.Created = true
 	}
+	if err := r.bk.keep(a.ID, path, cur); err != nil {
+		return err
+	}
 	if strings.TrimSpace(next) == "" && g.Created {
 		g.Instructions, g.Created = "", false
 		return os.Remove(path)
@@ -275,6 +295,9 @@ func syncMCP(e agentcfg.Env, a *agentcfg.Agent, f agentcfg.Files, l *Library, g 
 		want := entry(f.MCPFormat, n, l.Servers[n])
 		if d.Has(at(n)...) && !mine[n] {
 			r.problem("%s: kept its own MCP server %q (the library has one by that name)", a.Name, n)
+			if !dry {
+				g.Own = append(g.Own, "mcp:"+n)
+			}
 			continue
 		}
 		kept = append(kept, n)
@@ -305,6 +328,9 @@ func syncMCP(e agentcfg.Env, a *agentcfg.Agent, f agentcfg.Files, l *Library, g 
 		g.MCPSum[n] = digest(entry(f.MCPFormat, n, l.Servers[n]))
 	}
 	if out := d.Bytes(); string(out) != string(orig) {
+		if err := r.bk.keep(a.ID, f.MCP, orig); err != nil {
+			return err
+		}
 		return edit.WriteAtomic(f.MCP, out)
 	}
 	return nil
@@ -495,6 +521,9 @@ func syncSkills(e agentcfg.Env, a *agentcfg.Agent, dir string, l *Library, g *gi
 		}
 		if _, err := os.Lstat(dst); err == nil {
 			r.problem("%s: kept its own skill %q (the library has one by that name)", a.Name, n)
+			if !dry {
+				g.Own = append(g.Own, "skill:"+n)
+			}
 			continue
 		}
 		kept = append(kept, n)
