@@ -45,7 +45,6 @@ func detail(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it clien
 			panel.Width(min(sheetW, ww-2*nui.InsetPx)).Height(wh - 2*nui.InsetPx).Radius(nui.RPanel)
 		}
 		ui.Row(c).Padding(16, 14, 10, 20).Gap(12).AlignItems(ui.Center).Children(func() {
-			itemIcon(c, it, 44)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				nameLine(c, it, nui.FSH2+3)
 				repoLink(c, it)

@@ -221,6 +221,54 @@ func TestExtensionsShots(t *testing.T) {
 	}
 }
 
+// The card pill's states side by side, light and dark: Install, Install
+// under the pointer, Update, Installing…, Installed, Unavailable, and the
+// featured card's larger Install.
+func TestInstallStatesShot(t *testing.T) {
+	dir := os.Getenv("EXT_SHOTS")
+	if dir == "" {
+		t.Skip("EXT_SHOTS not set")
+	}
+	nui.SetLang("zh")
+	defer nui.SetLang("en")
+	for _, dark := range []bool{false, true} {
+		view := func(c *ui.Context) {
+			k := nui.Tok(c)
+			bg := k.Ambient[0]
+			ui.Column(c).Fill().Background(bg).Padding(20).Children(func() {
+				nui.Card(c).Padding(16, 20).Children(func() {
+					ui.Row(c).Gap(22).AlignItems(ui.End).Children(func() {
+						for i, s := range []struct {
+							cap   string
+							state pillState
+							big   bool
+						}{{"安装", pillInstall, false}, {"悬停", pillInstall, false}, {"更新", pillUpdate, false}, {"安装中", pillBusy, false},
+							{"已安装", pillDone, false}, {"不可用", pillOff, false}, {"大卡片", pillInstall, true}} {
+							ui.Column(c.Key(i)).Gap(8).AlignItems(ui.Center).Children(func() {
+								nui.Faint(c, s.cap)
+								e := installPill(c, s.state, s.big)
+								if s.cap == "悬停" {
+									e.Background(k.Accent).TextColor(k.AccentFG)
+								}
+							})
+						}
+					})
+				})
+			})
+		}
+		tt := ui.NewTester(view, 820, 120)
+		tt.SetDark(dark)
+		tt.SetScale(2)
+		tt.Frame()
+		tt.Frame()
+		name := "install-states-zh-light.png"
+		if dark {
+			name = "install-states-zh-dark.png"
+		}
+		nuitest.SavePNG(t, filepath.Join(dir, name), tt.Image())
+	}
+}
+
 func waitFor(tt *ui.Tester, s string) {
 	for range 200 {
 		tt.Frame()
