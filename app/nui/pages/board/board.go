@@ -204,6 +204,20 @@ func Notices(c *ui.Context, list []string) {
 
 // ── Columns ────────────────────────────────────────────────
 
+// cardWords are a column card's name and role in the page's words: a real
+// board showed "Lead  lead", "Rev…  reviewer". The role is left out when it
+// says what the name says.
+func cardWords(a client.Agent) (name, role string) {
+	if a.Role == client.RoleAdvisor { // it advises the team, it works on nothing
+		return graph.CardName(a), nui.T("Advisor")
+	}
+	name, role = nui.RoleName(a), nui.T(string(a.Role))
+	if strings.EqualFold(role, name) {
+		role = ""
+	}
+	return name, role
+}
+
 // columns: each card a tree (its lead) or a lone agent, in columns by
 // status.
 func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Agent) {
@@ -272,10 +286,7 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 							}
 						}
 						card := nui.Card(c.Key(a.ID)).Padding(10, 12)
-						name, role := a.Name, string(a.Role)
-						if a.Role == client.RoleAdvisor { // it advises the team, it works on nothing
-							name, role = graph.CardName(a), nui.T("Advisor")
-						}
+						name, role := cardWords(a)
 						card.Cursor(ui.CursorPointer).Label(name)
 						if card.Hovered() {
 							card.Shadow(0, 0, 0, 3, k.AccentGlow)
