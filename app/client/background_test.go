@@ -70,6 +70,16 @@ func TestFoldGoal(t *testing.T) {
 	if g := f.c.goal; g.Status != GoalFailed || g.Reason != GoalReasonBlocked || g.Note != "no key" || g.Active() {
 		t.Errorf("failed = %+v", g)
 	}
+	// The program's goal ended without the agent saying it was met: paused,
+	// for the person to resume or stop.
+	f.event("goal", map[string]any{"objective": "Ship it", "by": "program", "state": "paused", "reason": "unconfirmed"})
+	if g := f.c.goal; g.Status != GoalPaused || g.Reason != GoalReasonUnconfirmed || !g.Active() {
+		t.Errorf("unconfirmed = %+v", g)
+	}
+	f.event("goal", map[string]any{"objective": "Ship it", "by": "program", "state": "done", "ended": started})
+	if g := f.c.goal; g.Status != GoalDone || g.Reason != "" || g.Active() {
+		t.Errorf("done = %+v", g)
+	}
 	f.event("goal", nil)
 	if f.c.goal != nil {
 		t.Errorf("taken away = %+v", f.c.goal)

@@ -24,6 +24,8 @@ type headState struct {
 	// narrow: the header is a narrow column's (under 600): the name, its
 	// state and the ⋯, which holds Changes, Side question and Background.
 	narrow bool
+	// col: "focused" or "other" in a row of columns (columns.go), "" alone.
+	col string
 }
 
 // confirmAsk is an action that asks first (the web's confirm()).
@@ -69,6 +71,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	hd := ui.Row(c).Gap(12).Padding(12, 16).MinHeight(64).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline)
 	if b := hd.LayoutBounds(); b.W > 0 {
 		width = b.W
+	}
+	if st.head.col == "focused" {
+		hd.Background(k.AccentSoft.Alpha(.6)) // the focused column, quietly
 	}
 	full := nui.Can(w, "full")
 	hd.Children(func() {

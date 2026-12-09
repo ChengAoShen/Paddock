@@ -20,14 +20,17 @@ import (
 //     "/goal <objective>" as a turn; pausing and stopping go through the
 //     goal request (acp.GoalMethod) where the program takes it, else
 //     "/goal clear" (Claude Code has no pause). The state is what the
-//     program reports (goal_update: Paddock's Codex driver); a program that
-//     reports none (the ACP adapters tell their goal only to JetBrains AIR)
-//     is done once its goal's turn has ended and it has been quiet for
-//     goalQuiet.
+//     program reports (goal_update: Paddock's Codex driver). A program that
+//     reports none (the ACP adapters tell their goal only to JetBrains AIR;
+//     Claude Code keeps its checker's verdict in its transcript, not in its
+//     stream-json) is asked with the objective (goalNote) to end its last
+//     reply with the line "GOAL DONE" or "GOAL BLOCKED: why"; once its
+//     goal's turn has ended and it has been quiet for goalQuiet, that line
+//     decides: done, failed, or with neither paused as unconfirmed. Silence
+//     alone never makes a goal done.
 //   - otherwise Paddock's rounds: the goal goes as a prompt that asks the
-//     agent to end with the line "GOAL DONE" when it is met (or "GOAL
-//     BLOCKED: why"); after each round's turn Paddock reads the reply and
-//     sends the next round, up to MaxRounds, then pauses.
+//     agent for the same line; after each round's turn Paddock reads the
+//     reply and sends the next round, up to MaxRounds, then pauses.
 //
 // The goal is in the session's meta and comes as a "goal" event whenever
 // it changes (null: none).
@@ -56,6 +59,9 @@ const (
 	GoalReasonError     = "error"     // its turn failed
 	GoalReasonRestart   = "restart"   // Paddock or the agent restarted
 	GoalReasonLimited   = "limited"   // the program's own usage or budget limit
+	// The program's goal stopped working without the agent saying it was
+	// met (or blocked).
+	GoalReasonUnconfirmed = "unconfirmed"
 )
 
 // EventGoal is the goal as it now is: a SessionGoal, or null.
@@ -64,18 +70,26 @@ const EventGoal = "goal"
 // OriginGoal marks the prompts the goal sends (PromptRecord.Origin).
 const OriginGoal = "goal"
 
-// The lines a round of Paddock's own ends with.
+// The lines the agent ends its goal's reply with: its verdict.
 const (
 	goalDoneLine    = "GOAL DONE"
 	goalBlockedLine = "GOAL BLOCKED"
 )
+
+// goalNote goes after a program's objective. The program's goal machinery
+// takes it as part of the goal: Claude Code's checker model judges the
+// objective as its condition, so the note says the blocked line ends the
+// goal too. It is one line that begins with neither verdict, so the
+// program's echo of the objective ("Goal set: …") is never read as one.
+const goalNote = "(Paddock: when the goal is fully met and checked, end your final reply with a line that says only " + goalDoneLine +
+	". If it cannot be met without the person, end it instead with a line \"" + goalBlockedLine + ": <why>\"; that line also ends the goal.)"
 
 var (
 	// defaultGoalRounds is how many rounds Paddock runs before it pauses
 	// (and how many more a resume gives).
 	defaultGoalRounds = 10
 	// goalQuiet is how long a program that reports no goal state stays
-	// quiet after its goal's turn before the goal counts as done.
+	// quiet after its goal's turn before its verdict is read.
 	goalQuiet = 10 * time.Second
 	// goalDecideWait is how long after the agent is up Paddock waits for
 	// its commands before it decides the program has no goal of its own.
@@ -212,7 +226,8 @@ func (s *Session) setGoal(objective string, maxRounds int) error {
 }
 
 // beginGoal starts the goal set at started once the agent is up: the
-// program's own when it lists the goal command, else Paddock's rounds.
+// program's own when it lists the goal command (or runs through a built-in
+// driver), else Paddock's rounds.
 func (s *Session) beginGoal(started time.Time) {
 	var up time.Time
 	for {
@@ -235,7 +250,9 @@ func (s *Session) beginGoal(started time.Time) {
 		}
 	}
 	s.mu.Lock()
-	program := s.goalCmd
+	// Paddock's built-in drivers (Claude Code, Codex: both have /goal) list
+	// their commands only with the first prompt.
+	program := s.goalCmd || s.meta.Driver == "native"
 	g, ok := s.changeGoalLocked(func(g *SessionGoal) bool {
 		if !g.Started.Equal(started) || g.State != GoalRunning {
 			return false // replaced or ended meanwhile
@@ -267,7 +284,7 @@ func (s *Session) beginGoal(started time.Time) {
 // program's own.
 func (s *Session) goalPrompt(g SessionGoal) string {
 	if g.By == GoalByProgram {
-		return "/goal " + g.Objective
+		return "/goal " + g.Objective + "\n\n" + goalNote
 	}
 	head := "Work toward this goal until it is fully met."
 	if g.Round > 1 {
@@ -339,7 +356,7 @@ func (s *Session) endGoal(state string) error {
 
 // resumeGoal sets a goal that is not running going again: Paddock's rounds
 // get as many again as they had; the program's goal is resumed where it
-// takes that, else set again.
+// takes that (and was paused), else set again.
 func (s *Session) resumeGoal() error {
 	s.mu.Lock()
 	if s.meta.Goal == nil {
@@ -373,8 +390,15 @@ func (s *Session) resumeGoal() error {
 	case GoalByPaddock:
 		return s.enqueue(PromptRecord{Text: s.goalPrompt(g), Origin: OriginGoal}, false)
 	}
-	if was.State == GoalPaused && c != nil {
+	// A goal paused as unconfirmed is not paused in the program (its work
+	// ended): it is set again.
+	if was.State == GoalPaused && was.Reason != GoalReasonUnconfirmed && c != nil {
 		if err := s.callAccepted("goals", func(ctx context.Context) error { return c.ControlGoal(ctx, sid, "resume", "") }); err == nil {
+			s.mu.Lock()
+			if !s.goalReports {
+				s.armGoalTimerLocked(g.Started) // no turn of Paddock's ends it: its quiet does
+			}
+			s.mu.Unlock()
 			return nil
 		}
 	}
@@ -398,17 +422,21 @@ func (s *Session) dropGoalPromptsLocked() bool {
 	return s.running && s.turnOrigin == OriginGoal
 }
 
-// goalTurnStarted notes the turn p starts: its origin, and an empty reply.
+// goalTurnStarted notes the turn p starts: its origin, and for a goal's
+// prompt an empty reply (a program's goal goes on in turns of its own:
+// its reply is all the agent says from here while the goal runs).
 func (s *Session) goalTurnStarted(p PromptRecord) {
 	s.mu.Lock()
 	s.turnOrigin = p.Origin
-	s.turnText.Reset()
+	if p.Origin == OriginGoal {
+		s.turnText.Reset()
+	}
 	s.mu.Unlock()
 }
 
 // goalTurnEnded looks at the end of a goal's turn: Paddock's round decides
-// what comes next from the reply; the program's goal is done when the
-// program, reporting nothing itself, has gone quiet.
+// what comes next from the reply; the program's goal, where the program
+// reports nothing itself, is judged by its reply once it has gone quiet.
 func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 	if p.Origin != OriginGoal {
 		return
@@ -430,11 +458,7 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 				s.armGoalTimerLocked(g.Started)
 			}
 			return false
-		case hasLine(text, goalDoneLine) != "":
-			g.State = GoalDone
-		case hasLine(text, goalBlockedLine) != "":
-			why := strings.TrimSpace(strings.TrimLeft(strings.TrimPrefix(hasLine(text, goalBlockedLine), goalBlockedLine), ": "))
-			g.State, g.Reason, g.Note = GoalFailed, GoalReasonBlocked, why
+		case goalVerdict(g, text):
 		case g.Round >= g.MaxRounds:
 			g.State, g.Reason = GoalPaused, GoalReasonRounds
 		default:
@@ -457,16 +481,24 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 	}
 }
 
-// hasLine is the first line of text that begins with word (trimmed, case
-// as given), or "".
-func hasLine(text, word string) string {
-	for _, l := range strings.Split(text, "\n") {
-		l = strings.Trim(strings.TrimSpace(l), "*`_")
-		if l == word || strings.HasPrefix(l, word+":") {
-			return l
+// goalVerdict ends g as the agent's reply says, by its last line that is
+// "GOAL DONE" (done) or "GOAL BLOCKED: why" (failed); false, g left as
+// it was, when it says neither.
+func goalVerdict(g *SessionGoal, text string) bool {
+	lines := strings.Split(text, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.Trim(strings.TrimSpace(lines[i]), "*`_")
+		switch {
+		case l == goalDoneLine || strings.HasPrefix(l, goalDoneLine+":"):
+			g.State = GoalDone
+			return true
+		case l == goalBlockedLine || strings.HasPrefix(l, goalBlockedLine+":"):
+			why := strings.TrimSpace(strings.TrimLeft(strings.TrimPrefix(l, goalBlockedLine), ": "))
+			g.State, g.Reason, g.Note = GoalFailed, GoalReasonBlocked, why
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 // armGoalTimerLocked counts goalQuiet from now; each update of the agent
@@ -484,7 +516,8 @@ func (s *Session) stopGoalTimerLocked() {
 }
 
 // goalQuietDone: the program has been quiet since its goal's turn ended
-// (and no turn of Paddock's runs): the goal is done.
+// (and no turn of Paddock's runs): its reply's verdict line ends the goal;
+// without one the goal waits for the person (unconfirmed), never done.
 func (s *Session) goalQuietDone(started time.Time) {
 	s.mu.Lock()
 	if s.running {
@@ -497,7 +530,11 @@ func (s *Session) goalQuietDone(started time.Time) {
 		if !g.Started.Equal(started) || g.State != GoalRunning || g.By != GoalByProgram {
 			return false
 		}
-		g.State, g.Ended = GoalDone, time.Now().UTC()
+		if !goalVerdict(g, s.turnText.String()) {
+			g.State, g.Reason = GoalPaused, GoalReasonUnconfirmed
+			return true
+		}
+		g.Ended = time.Now().UTC()
 		return true
 	})
 	s.mu.Unlock()
@@ -506,9 +543,9 @@ func (s *Session) goalQuietDone(started time.Time) {
 	}
 }
 
-// goalUpdate folds what the agent tells of its goal into the session's: a
-// turn's reply (for Paddock's rounds), any activity (counts the quiet
-// again), the program's own goal_update.
+// goalUpdate folds what the agent tells of its goal into the session's: its
+// reply while the goal runs, any activity (counts the quiet again), the
+// program's own goal_update.
 func (s *Session) goalUpdate(u acp.SessionUpdate) {
 	switch u.Kind {
 	case acp.UpdateCommands:
@@ -525,11 +562,26 @@ func (s *Session) goalUpdate(u acp.SessionUpdate) {
 	case acp.UpdateAgentMessage:
 		if u.Content != nil {
 			s.mu.Lock()
-			if s.running && s.turnOrigin == OriginGoal {
+			if g := s.meta.Goal; g != nil && g.State == GoalRunning && (g.By == GoalByProgram || s.running && s.turnOrigin == OriginGoal) {
+				// Each message on a line of its own: a program's goal
+				// says several (Codex's turns of its own), and the verdict
+				// is a line's start.
+				var m struct {
+					ID string `json:"messageId"`
+				}
+				_ = json.Unmarshal(u.Raw, &m)
+				if s.turnText.Len() > 0 && (s.turnBreak || m.ID != s.turnMsg) {
+					s.turnText.WriteString("\n")
+				}
+				s.turnMsg, s.turnBreak = m.ID, false
 				s.turnText.WriteString(u.Content.Text)
 			}
 			s.mu.Unlock()
 		}
+	case acp.UpdateToolCall:
+		s.mu.Lock()
+		s.turnBreak = true // the text after it is another message
+		s.mu.Unlock()
 	case acp.UpdateGoal:
 		s.programGoal(u.Raw)
 		return

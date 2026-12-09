@@ -460,7 +460,7 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 				StatusDot(c, ag.Status, 7)
 			}
 		})
-		if row.Clicked() {
+		if row.Clicked() && !Beside(a, row, ag.ID) {
 			a.Go("/session/" + ag.ID)
 		}
 		a.SplitLinks(c, w, ag.ID, float32(6+(depth+1)*14))
