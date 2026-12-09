@@ -1,0 +1,432 @@
+package claudebridge
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"paddock/internal/netproxy"
+	"paddock/internal/translate"
+)
+
+// How a run is started: its tools, environment, flags and process.
+
+func randomToken() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func hashOf(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+// toolsKey is the hash of the agent's tools a run offers, in any order.
+func toolsKey(tools []translate.Tool) string {
+	var keys []string
+	for _, tl := range agentTools(tools) {
+		keys = append(keys, bridgeName(tl.Name)+"="+toolHash(tl))
+	}
+	slices.Sort(keys)
+	return hashOf(strings.Join(keys, "\n"))
+}
+
+func toolHash(tl translate.Tool) string {
+	b, _ := json.Marshal(translate.Tool{Name: tl.Name, Description: tl.Description, InputSchema: tl.InputSchema})
+	return hashOf(string(b))
+}
+
+// deferredPlaceholder is the tool Claude Code sends, deferred, to keep its
+// tool search on before any tool is loaded: "never call this tool".
+const deferredPlaceholder = "DeferredToolPlaceholder"
+
+// agentTools are the tools a run offers: the agent's own (server tools,
+// web search, are Anthropic's), deferred ones included, since a run has no
+// tool search and takes every tool it is given.
+func agentTools(tools []translate.Tool) []translate.Tool {
+	var out []translate.Tool
+	for _, tl := range tools {
+		if tl.Type != "" && tl.Type != "custom" {
+			continue
+		}
+		if tl.DeferLoading && tl.Name == deferredPlaceholder {
+			continue
+		}
+		out = append(out, tl)
+	}
+	return out
+}
+
+// offers reports whether the run offers each of these tools as they are.
+func (r *run) offers(tools []translate.Tool) bool {
+	for _, tl := range agentTools(tools) {
+		if r.defs[tl.Name] != toolHash(tl) {
+			return false
+		}
+	}
+	return true
+}
+
+// cleanEnv is the environment a run gets: the gateway's, without what
+// would point Claude Code elsewhere (back at the gateway, at an API key,
+// another account), plus the account's config directory.
+func cleanEnv(base, extra []string, dir string) []string {
+	out := make([]string, 0, len(base)+8)
+	for _, e := range base {
+		k, _, _ := strings.Cut(e, "=")
+		switch k {
+		case "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+			"ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
+			"CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+			"CLAUDE_CODE_SSE_PORT", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT",
+			// what a Claude Code above marks its children with: a child
+			// session keeps no transcript (magpie's childEnv)
+			"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
+			"CLAUDE_CODE_EXECPATH", "CLAUDE_PID", "CLAUDE_EFFORT":
+			continue
+		}
+		if strings.HasPrefix(k, "CLAUDE_CODE_MESSAGING_") {
+			continue
+		}
+		out = append(out, e)
+	}
+	if dir != "" {
+		out = append(out, "CLAUDE_CONFIG_DIR="+dir)
+	}
+	out = append(out, "DISABLE_AUTOUPDATER=1", "MCP_TOOL_TIMEOUT=86400000", "MCP_TIMEOUT=60000",
+		"MAX_MCP_OUTPUT_TOKENS=1000000", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1",
+		// wait on the agent's tool for as long as it takes: the interactive
+		// mode otherwise moves a call past 120s to the background and its
+		// model goes on without the result (magpie's claudeToolWaitVars)
+		"CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0")
+	if os.Geteuid() == 0 {
+		// Claude Code refuses --dangerously-skip-permissions as root unless
+		// told it is sandboxed (magpie's claudeCLI.asRoot)
+		out = append(out, "IS_SANDBOX=1")
+	}
+	// This machine's proxy setting, read at each run; extra (a provider's
+	// own proxy) comes after it and wins.
+	out = netproxy.Apply(out)
+	return append(out, extra...)
+}
+
+func effortOf(t *translate.Thinking) string {
+	if t == nil || t.Type == "disabled" {
+		return ""
+	}
+	switch {
+	case t.BudgetTokens == 0:
+		return ""
+	case t.BudgetTokens <= 4096:
+		return "low"
+	case t.BudgetTokens <= 16384:
+		return "medium"
+	case t.BudgetTokens <= 32768:
+		return "high"
+	case t.BudgetTokens <= 65536:
+		return "xhigh"
+	}
+	return "max"
+}
+
+// runSettings is the --settings a run gets: deep links left alone, and
+// fast mode when the turn asks it.
+func runSettings(fast bool) string {
+	s := map[string]any{"disableDeepLinkRegistration": "disable"}
+	if fast {
+		s["fastMode"] = true
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// builtins are Claude Code's own tools that touch the computer or act for
+// the agent: a run never runs one. The agent's tools are its own (offered
+// over MCP, run by the agent, through its approvals and in its folder); a
+// run is given none of Claude Code's (--tools), may use none it is not
+// allowed (--permission-mode dontAsk: denied, never asked or skipped), and
+// is denied these by name besides, should a Claude Code ever give one
+// regardless of --tools.
+var builtins = []string{"Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor", "Edit", "MultiEdit", "Write",
+	"Read", "Glob", "Grep", "LS", "NotebookEdit", "NotebookRead", "LSP", "WebFetch", ownSearch, "Agent", "Task", "TaskOutput",
+	"TaskStop", "TodoWrite", "Skill", "SlashCommand", "EnterPlanMode", "ExitPlanMode", "EnterWorktree", "ExitWorktree",
+	"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "ListMcpResourcesTool", "ReadMcpResourceTool"}
+
+// toolArgs are a run's tool flags: the agent's tools (Paddock's MCP server)
+// and, with web, Claude Code's WebSearch (search.go), and nothing else.
+func toolArgs(web bool) []string {
+	own, allowed := "", "mcp__paddock"
+	var denied []string
+	for _, n := range builtins {
+		if web && n == ownSearch {
+			continue
+		}
+		denied = append(denied, n)
+	}
+	if web {
+		own, allowed = ownSearch, allowed+","+ownSearch
+	}
+	return []string{"--tools", own, "--permission-mode", "dontAsk", "--allowedTools", allowed,
+		"--disallowedTools", strings.Join(denied, ",")}
+}
+
+func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
+	bin, err := b.binary()
+	if err != nil {
+		return nil, err
+	}
+	addr, err := b.server()
+	if err != nil {
+		return nil, err
+	}
+	release, err := b.room(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			release()
+		}
+	}()
+	tmp, err := tempDir("")
+	if err != nil {
+		return nil, err
+	}
+	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), fast: t.Fast, token: randomToken(), tmp: tmp,
+		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools), web: webSearchTool(t.Req.Tools),
+		names: map[string]string{}, defs: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
+		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, ownIDs: map[string]bool{}, started: time.Now(),
+		onLimits: t.OnLimits, onNotice: t.OnNotice}
+	for _, tl := range agentTools(t.Req.Tools) {
+		bn := offeredName(tl.Name)
+		if _, taken := r.names[bn]; taken {
+			bn = bridgeName(tl.Name) // the agent has both X and mcp__paddock__X
+		}
+		r.names[bn] = tl.Name
+		r.defs[tl.Name] = toolHash(tl)
+		r.tools = append(r.tools, map[string]any{"name": bn, "description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)})
+	}
+	// the run's instructions, with a word on the folder it runs in when
+	// that isn't the agent's (cwdNote): written as the run is started
+	sysPath := filepath.Join(tmp, "system.md")
+	user := clientWorkDir(t.Req)
+	writeSystem := func(cwd string) error {
+		return os.WriteFile(sysPath, []byte(systemText(t.Req)+cwdNote(cwd, user)), 0o600)
+	}
+	own, err := workDir()
+	if err == nil {
+		err = writeSystem(own)
+	}
+	if err != nil {
+		os.RemoveAll(tmp)
+		return nil, err
+	}
+	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"paddock": map[string]any{"type": "http", "url": "http://" + addr + "/mcp/" + r.token},
+	}})
+	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
+		"--include-partial-messages", "--verbose", "--model", r.model,
+		"--strict-mcp-config", "--mcp-config", string(mcp),
+		"--setting-sources", "", "--settings", runSettings(t.Fast),
+		"--no-session-persistence", "--system-prompt-file", sysPath}
+	args = append(args, toolArgs(r.web != "")...)
+	if r.effort != "" {
+		args = append(args, "--effort", r.effort)
+	}
+	env := cleanEnv(os.Environ(), b.opt.Env, t.ConfigDir)
+	// the run takes MCP calls (tools/list) as soon as it starts
+	b.mu.Lock()
+	b.runs[r] = true
+	b.byToken[r.token] = r
+	b.mu.Unlock()
+	unregister := func() {
+		b.mu.Lock()
+		delete(b.runs, r)
+		delete(b.byToken, r.token)
+		b.mu.Unlock()
+	}
+	var p process
+	version := b.version(bin)
+	why := b.printWhy(t, version)
+	if why == "" {
+		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, r.listed, r.stderr)
+		switch {
+		case err == nil:
+			p, r.tui = tp, true
+			m := RunMode{Mode: ModeInteractive, Streaming: tp.streaming, Version: version}
+			if !tp.streaming {
+				m.Why = whyNoTap
+			}
+			b.setMode(t.ConfigDir, m)
+		case ctx.Err() != nil:
+			unregister()
+			os.RemoveAll(tmp)
+			return nil, ctx.Err()
+		default:
+			why = "the interactive mode didn't start: " + firstLine(err.Error())
+			b.mu.Lock()
+			b.tuiDown[t.ConfigDir] = tuiFailure{version: version, until: time.Now().Add(tuiDownFor), why: why}
+			b.mu.Unlock()
+			b.opt.Log.Warn("claude bridge: the interactive mode didn't start; running claude -p", "account", accountName(t.ConfigDir),
+				"version", version, "for", tuiDownFor, "err", err)
+		}
+	} else if b.interactive() {
+		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
+	}
+	if p == nil && why != whyImages {
+		// a turn with images says nothing of how the account's runs go
+		b.setMode(t.ConfigDir, RunMode{Mode: ModePrint, Why: why, Version: version})
+	}
+	if p == nil {
+		// in the agent's own folder when it names one here, so the run's
+		// model is told the folder the agent's tools run in (clientWorkDir);
+		// the run reads nothing there (no settings, CLAUDE.md or git
+		// status: --setting-sources "", CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS)
+		// and has no tool of Claude Code's to touch it with (toolArgs).
+		// Else in Paddock's work folder, empty, never this run's own
+		// (its instructions are there)
+		work := user
+		if work == "" {
+			work = own
+		}
+		err := writeSystem(work)
+		var pp *printProc
+		if err == nil {
+			pp, err = startPrint(bin, args, env, work, r.stderr)
+		}
+		if err != nil {
+			unregister()
+			os.RemoveAll(tmp)
+			return nil, err
+		}
+		p = pp
+	}
+	ok = true
+	r.mu.Lock()
+	r.proc = p
+	r.mu.Unlock()
+	go func() {
+		r.read(p.Stdout())
+		_ = p.Wait()
+		r.mu.Lock()
+		r.state = stDead
+		r.stopTimer()
+		r.mu.Unlock()
+		close(r.dead)
+		unregister()
+		os.RemoveAll(tmp)
+		release()
+	}()
+	mode := ModePrint
+	if r.tui {
+		mode = ModeInteractive
+	}
+	b.opt.Log.Info("claude bridge: run started", "model", t.Model, "account", accountName(t.ConfigDir), "tools", len(r.tools), "mode", mode)
+	return r, nil
+}
+
+func (b *Bridge) interactive() bool { return b.opt.Mode != ModePrint }
+
+// printWhy is why a new run for t is -p, "" when it is the interactive
+// mode's: print mode chosen, the account's interactive mode failing to
+// start on this Claude Code version a moment ago, or an image to send (the
+// interactive mode would paste it as a file, which isn't ported; magpie
+// sends such a turn to -p too when its paste isn't taken).
+func (b *Bridge) printWhy(t Turn, version string) string {
+	if !b.interactive() {
+		return whyPrintChosen
+	}
+	b.mu.Lock()
+	down := b.tuiDown[t.ConfigDir]
+	b.mu.Unlock()
+	if down.version == version && time.Now().Before(down.until) {
+		return down.why
+	}
+	if hasImage(firstPrompt(t.Req)) {
+		return whyImages
+	}
+	return ""
+}
+
+// cwdNote is what a run's instructions add when the folder it runs in
+// (cwd) isn't the agent's (user, "" when unknown): Claude Code tells the
+// model its own folder as the working directory, and the agent's tools,
+// which the model calls, run in the agent's.
+func cwdNote(cwd, user string) string {
+	if cwd == user {
+		return ""
+	}
+	n := "\n\nThe working directory your environment names (" + cwd + ") is a scratch folder of the program that runs you, not the user's project: never use its path or read files from it."
+	if user != "" {
+		n += " The user's project folder, where your tools run, is " + user + "."
+	}
+	return n
+}
+
+// firstLine is s up to its first line break, cut to 200 bytes.
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
+func hasImage(blocks []map[string]any) bool {
+	for _, b := range blocks {
+		if b["type"] != "text" {
+			return true
+		}
+	}
+	return false
+}
+
+// printProc is a claude -p process.
+type printProc struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout io.Reader
+}
+
+func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*printProc, error) {
+	cmd := exec.Command(bin, args...)
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start claude: %w", err)
+	}
+	return &printProc{cmd: cmd, stdin: stdin, stdout: stdout}, nil
+}
+
+func (p *printProc) Write(b []byte) (int, error) { return p.stdin.Write(b) }
+func (p *printProc) Close() error                { return p.stdin.Close() }
+func (p *printProc) Stdout() io.Reader           { return p.stdout }
+func (p *printProc) Wait() error                 { return p.cmd.Wait() }
+func (p *printProc) Kill()                       { _ = p.cmd.Process.Kill() }
+
+func accountName(dir string) string {
+	if dir == "" {
+		return "default"
+	}
+	return dir
+}

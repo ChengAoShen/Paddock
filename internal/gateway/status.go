@@ -1,0 +1,246 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sort"
+	"time"
+
+	"paddock/internal/config"
+	"paddock/internal/masking"
+	"paddock/internal/modelinfo"
+	"paddock/internal/pool"
+	"paddock/internal/poolshare"
+	"paddock/internal/providers"
+)
+
+// Listings: the models served and the gateway's state.
+
+func (g *Gateway) listModels(w http.ResponseWriter, r *http.Request) {
+	// Every model and group with what Paddock knows of it (modelinfo):
+	// what agents' adapters tell their programs, each in its own way.
+	ctx := r.Context()
+	model := func(p providers.Provider, m string) modelinfo.Listed {
+		return modelinfo.Listed{ID: p.ID() + "/" + m, Object: "model", OwnedBy: p.ID()}.With(g.modelInfo(p, m))
+	}
+	var data []modelinfo.Listed
+	for _, p := range g.provs() {
+		for _, m := range p.Models(ctx) {
+			data = append(data, model(p, m))
+		}
+		// the 1M variants an account's plan offers, as Claude Code names
+		// them, so agents' model pickers show them
+		if ll, ok := p.(providers.LongLister); ok {
+			for _, m := range ll.LongModels(ctx) {
+				data = append(data, model(p, m))
+			}
+		}
+	}
+	for _, gr := range g.groupList() {
+		var ids []string
+		var infos []modelinfo.Info
+		for _, t := range g.members(ctx, gr) {
+			ids = append(ids, t.String())
+			infos = append(infos, g.modelInfo(t.Provider, t.Model))
+		}
+		data = append(data, modelinfo.Listed{ID: "group/" + gr.ID, Object: "model", OwnedBy: "paddock", Members: ids}.With(modelinfo.Group(infos)))
+	}
+	sort.Slice(data, func(i, j int) bool { return data[i].ID < data[j].ID })
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
+}
+
+// modelInfo is what Paddock knows of model m as provider p serves it: what
+// p's own listing reports, else modelinfo's tables.
+func (g *Gateway) modelInfo(p providers.Provider, m string) modelinfo.Info {
+	in := modelinfo.Of(p.Kind(), m)
+	if f, ok := p.(providers.Informer); ok {
+		if own, ok := f.ModelInfo(m); ok {
+			in = own.Over(in)
+		}
+	}
+	return in
+}
+
+// members are the targets group gr can route a request to now: for a
+// difficulty-routed group, those every tier goes to (pickTier's
+// tierRoute, an empty tier's fallback included).
+func (g *Gateway) members(ctx context.Context, gr config.Group) []Target {
+	all := [][]Target{g.Resolve(ctx, "group/"+gr.ID)}
+	if gr.Tiers != nil {
+		all = nil
+		for _, tier := range []string{TierLight, TierStandard, TierHeavy} {
+			_, ts, _ := g.tierRoute(ctx, gr, tier)
+			all = append(all, ts)
+		}
+	}
+	var out []Target
+	seen := map[string]bool{}
+	for _, ts := range all {
+		for _, t := range ts {
+			if s := t.String(); !seen[s] {
+				seen[s] = true
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// Status is the gateway's state, for the GUI.
+type Status struct {
+	Providers []ProviderStatus `json:"providers"`
+	Groups    []GroupStatus    `json:"groups"`
+	// Models totals every account's use per upstream model.
+	Models    map[string]ModelStatus `json:"models,omitempty"`
+	CostUSD   float64                `json:"cost_usd"`
+	CostCNY   float64                `json:"cost_cny"`
+	CNYPerUSD float64                `json:"cny_per_usd"`
+	// Masking is what privacy masking did, when it is on.
+	Masking *masking.Record `json:"masking,omitempty"`
+	// Failover is the gateway's switching setting: on, quota or off.
+	Failover string `json:"failover"`
+	// Queued are the requests waiting for a Claude Code process; Holds
+	// the sessions waiting for allowance.
+	Queued []Queued `json:"queued,omitempty"`
+	Holds  []Hold   `json:"holds,omitempty"`
+	// OwnLogins are the agents' own default sign-ins the pool reads
+	// (accounts.go): who each is, whether it is in the pool, a change of
+	// person there lately.
+	OwnLogins []OwnLogin `json:"own_logins,omitempty"`
+}
+
+// ModelStatus is one model's use across accounts.
+type ModelStatus struct {
+	pool.ModelUsage
+	CostCNY float64 `json:"cost_cny,omitempty"`
+}
+
+// ProviderStatus is one provider's state.
+type ProviderStatus struct {
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	Editable bool            `json:"editable,omitempty"` // from gateway.json's keys: its key changes, it can go
+	Strategy string          `json:"strategy,omitempty"`
+	Accounts []AccountStatus `json:"accounts"`
+}
+
+// AccountStatus is one account's state.
+type AccountStatus struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Plan  string `json:"plan,omitempty"`
+	// Removable: signed in to a home Paddock made; signing out removes it.
+	Removable bool `json:"removable,omitempty"`
+	// Own: the agent's own default sign-in (Claude Code's ~/.claude,
+	// Codex's home), which the user's own agents and Paddock's direct
+	// sessions use too, beside the pool.
+	Own bool `json:"own,omitempty"`
+	// Key is who the account is, hashed (poolshare.Key): a sign-in found
+	// on another machine with the same key is in the pool already.
+	Key string `json:"key,omitempty"`
+	// Machine is the machine the sign-in was copied from (POST
+	// /paddock/accounts/import); empty for one signed in on the Hub.
+	Machine string `json:"machine,omitempty"`
+	pool.Snapshot
+	CostCNY float64 `json:"cost_cny,omitempty"`
+	// Caps is what the plan offers beyond its models (the 1M context,
+	// fast mode), where the provider can say.
+	Caps *providers.Caps `json:"caps,omitempty"`
+	// Run is how a Claude account's runs actually go (claude_mode.go).
+	Run *RunStatus `json:"run,omitempty"`
+	// Sessions are the Paddock sessions on this account now: it answered
+	// their last request, within the last half hour.
+	Sessions []string `json:"sessions,omitempty"`
+}
+
+// activeFor is how recently a session's last request must have been
+// answered for the session to count as on its account now.
+const activeFor = 30 * time.Minute
+
+// Snapshot returns the gateway's state.
+func (g *Gateway) Snapshot() Status {
+	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate(), Failover: g.globalFailover()}
+	on := g.last.active(pool.Now().Add(-activeFor))
+	for _, p := range g.provs() {
+		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID()), Editable: g.isKeyed(p.ID())}
+		ar, _ := p.(providers.AccountRemover)
+		cp, _ := p.(providers.Capable)
+		for _, a := range p.Accounts() {
+			snap := a.State.Snapshot()
+			if snap.RestUntil.IsZero() {
+				// A plan window used up (the week at 100 %) keeps the
+				// account off every model until it renews: it rests, as
+				// far as anyone looking can tell.
+				if spent, until := a.State.Spent(""); spent && until.After(pool.Now()) {
+					snap.RestUntil, snap.RestWhy = until, pool.FailQuota.String()
+				}
+			}
+			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
+				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a)}
+			if cp != nil {
+				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
+					as.Caps = &c
+				}
+			}
+			if ar != nil {
+				home := ar.AccountHome(a.ID)
+				as.Removable = providers.IsManagedHome(config.Home(), home)
+				if as.Removable {
+					as.Machine = sourceOf(home)
+				}
+			}
+			if id, ok := p.(providers.Identifier); ok {
+				as.Key = poolshare.Key(p.Kind(), id.Identity(a.ID))
+			}
+			if ol, ok := p.(providers.OwnLoginer); ok {
+				as.Own = ol.OwnLogin(a.ID)
+			}
+			ps.Accounts = append(ps.Accounts, as)
+			s.CostUSD += snap.CostUSD
+			for m, u := range snap.Models {
+				ms := s.Models[m]
+				ms.Add(u)
+				ms.CostCNY = g.prices.CNY(ms.CostUSD)
+				s.Models[m] = ms
+			}
+		}
+		s.Providers = append(s.Providers, ps)
+	}
+	s.CostCNY = g.prices.CNY(s.CostUSD)
+	s.OwnLogins = g.ownLogins()
+	s.Groups = g.groupStatus()
+	s.Queued = g.queued.list()
+	s.Holds = g.holds.all()
+	if g.mask != nil {
+		rec := g.mask.Record()
+		s.Masking = &rec
+	}
+	return s
+}
+
+// PollUsage asks every provider that can say how much of each plan or
+// balance is left, now.
+func (g *Gateway) PollUsage(ctx context.Context) {
+	g.pollUsageOf(ctx, g.provs())
+}
+
+// pollUsageOf asks the providers of ps that can say how much is left.
+func (g *Gateway) pollUsageOf(ctx context.Context, ps []providers.Provider) {
+	for _, p := range ps {
+		if u, ok := p.(Usage); ok {
+			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			if err := u.PollUsage(pctx); err != nil {
+				g.log.Debug("usage poll failed", "provider", p.ID(), "err", err)
+			}
+			cancel()
+		}
+	}
+	g.adopt() // a poll reads again who each home is signed in as
+}
+
+func (g *Gateway) status(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(g.Snapshot())
+}

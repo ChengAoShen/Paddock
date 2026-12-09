@@ -1,0 +1,351 @@
+package gateway
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"paddock/internal/claudebridge"
+	"paddock/internal/pool"
+	"paddock/internal/providers"
+	"paddock/internal/translate"
+)
+
+// One attempt: the upstream body built, sent to one account, and its
+// stream relayed or translated for the agent.
+
+func pickFormat(fs []providers.Format, want providers.Format) providers.Format {
+	for _, f := range fs {
+		if f == want {
+			return f
+		}
+	}
+	return fs[0]
+}
+
+// upstreamBody builds the body for the upstream format: the agent's own body
+// when formats match (with the model swapped), else a translation of the hub.
+func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byte, error) {
+	if f == providers.Gemini {
+		// a Gemini agent's own request goes as it came (its thought
+		// signatures and all); others are translated
+		if in.format == providers.Gemini {
+			return in.raw, nil
+		}
+		hub := in.hub
+		hub.Model = t.Model
+		return json.Marshal(translate.MessagesToGemini(hub))
+	}
+	if f == in.format {
+		var m map[string]any
+		if err := json.Unmarshal(in.raw, &m); err != nil {
+			return nil, err
+		}
+		m["model"] = t.Model
+		m["stream"] = true
+		if f == providers.Chat {
+			m["stream_options"] = map[string]any{"include_usage": true}
+		}
+		return json.Marshal(m)
+	}
+	hub := in.hub
+	hub.Model = t.Model
+	switch f {
+	case providers.Anthropic:
+		hub.Stream = true
+		return json.Marshal(hub)
+	case providers.Chat:
+		return json.Marshal(translate.MessagesToChat(hub))
+	default:
+		rr := translate.MessagesToResponses(hub)
+		if in.session != "" {
+			rr.PromptCacheKey = in.session
+		}
+		return json.Marshal(rr)
+	}
+}
+
+// attempt sends one request to one account. done means a response reached
+// the agent (success or an error after content began); otherwise aerr says
+// why the next account should be tried.
+func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t Target, a *providers.Account,
+	f providers.Format, body []byte) (done bool, aerr *attemptErr) {
+	notes := &providers.Notes{}
+	ctx := claudebridge.WithCaller(providers.WithNotes(r.Context(), notes), g.caller(in, t))
+	preq := providers.Request{Model: t.Model, Format: f, Body: body, Inbound: r, Session: in.session,
+		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
+
+	var resp *http.Response
+	for try := 0; try < 2; try++ {
+		req, err := t.Provider.Build(ctx, a, preq)
+		if err != nil && ctx.Err() != nil {
+			return false, canceled()
+		}
+		if err != nil {
+			a.State.Fail(pool.FailAuth, time.Time{})
+			g.log.Warn("build failed", "target", t, "account", a.Label, "err", err)
+			return false, &attemptErr{status: 502, msg: err.Error(), kind: pool.FailAuth}
+		}
+		resp, err = providers.ClientOf(t.Provider).Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return false, canceled()
+			}
+			a.State.Fail(pool.FailServer, time.Time{})
+			g.log.Warn("upstream unreachable", "target", t, "account", a.Label, "err", err)
+			return false, &attemptErr{status: 502, msg: err.Error(), kind: pool.FailServer}
+		}
+		if resp.StatusCode == http.StatusUnauthorized && try == 0 {
+			resp.Body.Close()
+			if a.Auth.Refresh(ctx) == nil {
+				continue
+			}
+			a.State.Fail(pool.FailAuth, time.Time{})
+			return false, &attemptErr{status: 401, msg: "sign-in for " + a.Label + " was refused", kind: pool.FailAuth}
+		}
+		break
+	}
+	defer resp.Body.Close()
+	t.Provider.Observe(a, resp)
+
+	if resp.StatusCode != http.StatusOK {
+		eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		msg := fmt.Sprintf("%s (%s): %s", t, a.Label, strings.TrimSpace(string(eb)))
+		if ctx.Err() != nil {
+			return false, canceled() // what failed is the agent's going away
+		}
+		if resp.StatusCode == http.StatusServiceUnavailable && claudebridge.IsBusy(eb) {
+			return false, &attemptErr{status: resp.StatusCode, msg: msg, busy: true}
+		}
+		kind, reset := pool.Classify(resp.StatusCode, resp.Header, eb)
+		if kind == pool.FailClient {
+			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))
+			return false, &attemptErr{status: resp.StatusCode, msg: msg, kind: kind}
+		}
+		if kind == pool.FailQuota && a.State.SpentOnly(t.Model) {
+			// only this model's family's window is spent ("Week · Opus"):
+			// the window itself keeps this model off the account, which
+			// still serves the others
+			g.log.Warn("model window spent", "target", t, "account", a.Label)
+			return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset, kind: kind}
+		}
+		d := a.State.Fail(kind, reset)
+		g.log.Warn("account resting", "target", t, "account", a.Label, "why", kind, "for", d.Round(time.Second))
+		return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset, kind: kind}
+	}
+
+	var usage translate.Usage
+	var err error
+	committed := false
+	if in.stream && f == in.format && g.mask == nil && f != providers.Gemini {
+		committed, usage, err = relay(w, resp.Body, string(f))
+	} else {
+		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
+	}
+	if err != nil && !committed && ctx.Err() != nil {
+		return false, canceled()
+	}
+	if err != nil && !committed {
+		kind, reset := pool.Classify(429, nil, []byte(err.Error()))
+		if kind == pool.FailClient {
+			kind = pool.FailServer
+		}
+		a.State.Fail(kind, reset)
+		g.log.Warn("stream failed before content", "target", t, "account", a.Label, "err", err)
+		return false, &attemptErr{status: 502, msg: err.Error(), kind: kind}
+	}
+	a.State.Succeed()
+	in.used = usage
+	in.notes = notes.List()
+	in.cost = g.charge(t, a, usage)
+	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
+		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens), cost: in.cost})
+	if in.stick != "" {
+		g.sticky.set(in.stick, t, a)
+	}
+	g.log.Info("served", "target", t, "account", a.Label, "in", usage.InputTokens, "cached", usage.CacheReadInputTokens, "out", usage.OutputTokens)
+	return true, nil
+}
+
+// relay copies an upstream stream in the agent's own format, holding the
+// first events until content begins so an early failure can still move on.
+func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool, usage translate.Usage, err error) {
+	rd := translate.NewSSEReader(body)
+	var sse *translate.SSEWriter
+	var held []translate.SSEEvent
+	write := func(ev translate.SSEEvent) error {
+		if sse == nil {
+			sse = translate.NewSSEWriter(w)
+			w.WriteHeader(http.StatusOK)
+		}
+		return sse.Write(ev.Event, ev.Data)
+	}
+	for {
+		ev, rerr := rd.Next()
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return committed, usage, rerr
+		}
+		if u, ok := translate.PeekUsage(format, ev.Data); ok {
+			mergeUsage(&usage, u)
+		}
+		if !committed {
+			if msg, isErr := translate.IsStreamError(format, ev.Event, ev.Data); isErr {
+				return false, usage, fmt.Errorf("%s", msg)
+			}
+			if translate.IsPreamble(format, ev.Event, ev.Data) {
+				held = append(held, ev)
+				continue
+			}
+			committed = true
+			for _, h := range held {
+				if err := write(h); err != nil {
+					return true, usage, nil
+				}
+			}
+			held = nil
+		}
+		if err := write(ev); err != nil {
+			return true, usage, nil // the agent went away
+		}
+	}
+	if !committed {
+		if len(held) == 0 {
+			return false, usage, fmt.Errorf("upstream closed the stream without a reply")
+		}
+		for _, h := range held {
+			_ = write(h)
+		}
+	}
+	return true, usage, nil
+}
+
+func mergeUsage(dst *translate.Usage, src translate.Usage) {
+	if src.InputTokens > 0 {
+		dst.InputTokens = src.InputTokens
+	}
+	if src.OutputTokens > 0 {
+		dst.OutputTokens = src.OutputTokens
+	}
+	if src.CacheReadInputTokens > 0 {
+		dst.CacheReadInputTokens = src.CacheReadInputTokens
+	}
+	if src.CacheCreationInputTokens > 0 {
+		dst.CacheCreationInputTokens = src.CacheCreationInputTokens
+	}
+}
+
+// translateStream decodes the upstream into hub events and re-encodes them
+// for the agent, or collects them when the agent asked for one response.
+func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inbound, t Target, f providers.Format) (bool, translate.Usage, error) {
+	acc := &translate.Accumulator{}
+	var client translate.Sink = acc
+	if in.stream {
+		sse := translate.NewSSEWriter(w)
+		switch in.format {
+		case providers.Anthropic:
+			client = translate.AnthropicSink{W: sse}
+		case providers.Chat:
+			client = &translate.ChatSink{W: sse, Model: in.model}
+		case providers.Responses:
+			client = &translate.ResponsesSink{W: sse, Model: in.model}
+		case providers.Gemini:
+			client = &translate.GeminiSink{W: sse, Model: in.model}
+		}
+	}
+	hold := &holdSink{next: client, acc: acc, w: w, stream: in.stream}
+	var sink translate.Sink = hold
+	if g.mask != nil {
+		sink = &restoreSink{next: hold, st: g.mask.NewStream(), kinds: map[int]string{}}
+	}
+
+	var err error
+	switch f {
+	case providers.Anthropic:
+		err = translate.DecodeAnthropicStream(body, sink)
+	case providers.Chat:
+		err = translate.DecodeChatStream(body, in.model, translate.NewEmitter(sink))
+	case providers.Responses:
+		err = translate.DecodeResponsesStream(body, in.model, translate.NewEmitter(sink))
+	case providers.Gemini:
+		err = translate.DecodeGeminiStream(body, in.model, translate.NewEmitter(sink))
+	}
+	if err != nil {
+		if !hold.committed {
+			return false, acc.Resp.Usage, err
+		}
+		if in.stream {
+			_ = client.Event(translate.StreamEvent{Type: "error", Error: &translate.ErrorBody{Type: "api_error", Message: err.Error()}})
+		}
+		return true, acc.Resp.Usage, nil
+	}
+	if err := hold.flush(); err != nil {
+		return true, acc.Resp.Usage, nil
+	}
+	if !in.stream {
+		resp := acc.Resp
+		resp.Model = in.model
+		w.Header().Set("Content-Type", "application/json")
+		var out any = resp
+		switch in.format {
+		case providers.Chat:
+			out = translate.MessagesRespToChat(resp)
+		case providers.Responses:
+			out = translate.MessagesRespToResponses(resp)
+		case providers.Gemini:
+			out = translate.MessagesRespToGemini(resp)
+			if in.geminiArray {
+				out = []any{out}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}
+	return true, acc.Resp.Usage, nil
+}
+
+// holdSink buffers events until the first content delta, so a stream that
+// fails before saying anything can be retried on another account. It also
+// feeds every event to the accumulator for usage counting.
+type holdSink struct {
+	next      translate.Sink
+	acc       *translate.Accumulator
+	w         http.ResponseWriter
+	stream    bool
+	held      []translate.StreamEvent
+	committed bool
+}
+
+func (h *holdSink) Event(e translate.StreamEvent) error {
+	if h.next != translate.Sink(h.acc) {
+		_ = h.acc.Event(e)
+	}
+	if !h.committed && e.Type != "content_block_delta" && e.Type != "message_stop" {
+		h.held = append(h.held, e)
+		return nil
+	}
+	if err := h.flush(); err != nil {
+		return err
+	}
+	return h.next.Event(e)
+}
+
+func (h *holdSink) flush() error {
+	if !h.committed {
+		h.committed = true
+		if h.stream {
+			h.w.WriteHeader(http.StatusOK)
+		}
+	}
+	for _, e := range h.held {
+		if err := h.next.Event(e); err != nil {
+			return err
+		}
+	}
+	h.held = nil
+	return nil
+}
