@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"rsc.io/qr"
 
 	"paddock/app/client"
 	"paddock/internal/config"
@@ -333,8 +331,7 @@ func localPaired(ctx context.Context) ([]client.Device, error) {
 
 // PairingOffer is a one-time code for a device to pair with this Hub.
 type PairingOffer struct {
-	URL     string `json:"url"`
-	QR      string `json:"qr"` // data: URL of a PNG
+	URL     string `json:"url"` // the code the device scans (the app draws it)
 	Expires int64  `json:"expires"`
 	Perm    string `json:"perm"`
 	Relay   string `json:"relay,omitempty"`
@@ -362,7 +359,7 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 		if err != nil {
 			return nil, hubErr(err)
 		}
-		return newPairingOffer(rep.URL, rep.Expires, string(rep.Perm), rep.Relay)
+		return &PairingOffer{URL: rep.URL, Expires: rep.Expires, Perm: string(rep.Perm), Relay: rep.Relay}, nil
 	}
 	home := config.Home()
 	hub, err := pairing.LoadOrCreateHub(home)
@@ -379,17 +376,7 @@ func (s *Shell) CreatePairingOffer(perm string) (*PairingOffer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newPairingOffer(off.URL(), off.Expires, string(p), relayURL)
-}
-
-func newPairingOffer(url string, expires int64, perm, relayURL string) (*PairingOffer, error) {
-	code, err := qr.Encode(url, qr.L)
-	if err != nil {
-		return nil, err
-	}
-	code.Scale = 8
-	return &PairingOffer{URL: url, QR: "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
-		Expires: expires, Perm: perm, Relay: relayURL}, nil
+	return &PairingOffer{URL: off.URL(), Expires: off.Expires, Perm: string(p), Relay: relayURL}, nil
 }
 
 // remoteJSON is the Hub's remote settings file (remote.json under the
