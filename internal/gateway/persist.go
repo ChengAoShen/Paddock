@@ -36,8 +36,6 @@ type savedState struct {
 	// left is what the last load gave no account: an account that comes
 	// back while the gateway runs is given it (adopt).
 	left map[string]pool.Snapshot
-	// own is the agents' own sign-ins as last saved, by provider id.
-	own map[string]providers.OwnHome
 }
 
 // accountsFile is beside the state file: who each agent's own sign-in

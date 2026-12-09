@@ -1,14 +1,14 @@
 // Package providers holds the upstreams the gateway can send a request to:
 // API-key providers (Anthropic, OpenAI Chat and Responses compatible) and
 // subscriptions read from the agents' own sign-ins (ChatGPT via Codex,
-// GitHub Copilot).
+// GitHub Copilot, Claude via Claude Code, Google via Antigravity and
+// Gemini CLI, Grok Build).
 package providers
 
 import (
 	"context"
 	"net/http"
 	"sync"
-	"time"
 
 	"paddock/internal/modelinfo"
 	"paddock/internal/netproxy"
@@ -75,7 +75,7 @@ func (a *Account) SetPlan(plan string) {
 	a.mu.Unlock()
 }
 
-// PoolState lets pool.Order sort accounts.
+// PoolState lets pool.OrderFor sort accounts.
 func (a *Account) PoolState() *pool.State { return &a.State }
 
 // Auth signs requests for one account.
@@ -227,10 +227,4 @@ func newReq(ctx context.Context, url string, body []byte) (*http.Request, error)
 // HTTPClient is shared by every provider. No overall timeout: streams are long.
 // It follows this machine's proxy setting (netproxy); a provider's own
 // "proxy" gets its own client (ClientFor).
-var HTTPClient = &http.Client{Transport: &http.Transport{
-	Proxy:                 netproxy.Proxy,
-	MaxIdleConnsPerHost:   16,
-	IdleConnTimeout:       90 * time.Second,
-	ResponseHeaderTimeout: 5 * time.Minute,
-	ForceAttemptHTTP2:     true,
-}}
+var HTTPClient = streamClient(netproxy.Proxy)

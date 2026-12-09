@@ -45,15 +45,21 @@ func ClientFor(proxy string) (*http.Client, error) {
 		}
 		pf = http.ProxyURL(u)
 	}
-	c := &http.Client{Transport: &http.Transport{
-		Proxy:                 pf,
+	c := streamClient(pf)
+	clients[proxy] = c
+	return c, nil
+}
+
+// streamClient is a provider client through proxy (nil: none). No overall
+// timeout: streams are long.
+func streamClient(proxy func(*http.Request) (*url.URL, error)) *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		Proxy:                 proxy,
 		MaxIdleConnsPerHost:   16,
 		IdleConnTimeout:       90 * time.Second,
 		ResponseHeaderTimeout: 5 * time.Minute,
 		ForceAttemptHTTP2:     true,
 	}}
-	clients[proxy] = c
-	return c, nil
 }
 
 // ClientOf is the client a provider's requests go through.
