@@ -99,8 +99,16 @@ func (x *job) gate(ctx context.Context) error {
 // note marks).
 const briefMark = "[Paddock brief]"
 
+// marker marks what a run tells an agent, and finds the turn again: a
+// brief from the rule (or the workflow) with the run's id and the step.
+// Before 0.0.7 it was "[Paddock workflow <run> · <kind> <n>]"; the steps
+// of old runs keep theirs.
 func (x *job) marker(n int, kind string) string {
-	return fmt.Sprintf("[Paddock workflow %s · %s %d]", x.c.run.ID, kind, n)
+	from := "the workflow"
+	if x.c.run.Rule != "" {
+		from = "the rule"
+	}
+	return fmt.Sprintf("%s From %s %q (%s · %s %d)", briefMark, from, x.c.run.Name, x.c.run.ID, kind, n)
 }
 
 // addStep records a started step and returns its index.
@@ -289,7 +297,7 @@ func runPlace(ctx context.Context, x *job) error {
 			return fmt.Errorf("the place %s is gone", r.Def.Place)
 		}
 		m := x.marker(1, "task")
-		prompt := x.vars(nil)["goal"] + "\n\n" + m
+		prompt := m + ":\n\n" + x.vars(nil)["goal"]
 		if err := x.e.rt.Prompt(ctx, session, prompt); err != nil {
 			return err
 		}

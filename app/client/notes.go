@@ -30,14 +30,16 @@ type PaddockNote struct {
 	Messages bool
 }
 
-var paddockNoteRe = regexp.MustCompile(`^\[Paddock(?: ([a-z][a-z ]*?))?\]\s*`)
+// The mark is a kind's words, or (before 0.0.7) a workflow run's
+// "[Paddock workflow <run> · <step> <n>]".
+var paddockNoteRe = regexp.MustCompile(`^\[Paddock(?: ([a-z][a-z ]*?)| (workflow) [^\]\n]*)?\]\s*`)
 
 // oldMarks are the marks before 0.0.7, by the kind each became.
 var oldMarks = map[string]string{
 	"team bus": MarkTeam, "merge": MarkTeam,
 	"fork": MarkHandoff, "rewind": MarkHandoff, "split": MarkHandoff, "rejoin": MarkHandoff, "side question": MarkHandoff,
 	"advisor": MarkReview, "advisor answer": MarkReview, "consult": MarkReview,
-	"settings": MarkBrief,
+	"settings": MarkBrief, "workflow": MarkBrief,
 }
 
 // ReadPaddockNote reads a message as a note of Paddock's; ok is false for
@@ -47,13 +49,13 @@ func ReadPaddockNote(text string) (n PaddockNote, ok bool) {
 	if m == nil {
 		return PaddockNote{}, false
 	}
-	n = PaddockNote{Mark: m[1], Body: text[len(m[0]):]}
-	switch m[1] {
+	n = PaddockNote{Mark: m[1] + m[2], Body: text[len(m[0]):]}
+	switch n.Mark {
 	case MarkTeam, MarkHandoff, MarkReview, MarkGoal, MarkBrief:
-		n.Kind = m[1]
+		n.Kind = n.Mark
 	default:
-		n.Kind = oldMarks[m[1]]
+		n.Kind = oldMarks[n.Mark]
 	}
-	n.Messages = m[1] == "team bus" || n.Kind == MarkTeam && strings.HasPrefix(n.Body, "You have ") && strings.Contains(n.Body, "\n--- ")
+	n.Messages = n.Mark == "team bus" || n.Kind == MarkTeam && strings.HasPrefix(n.Body, "You have ") && strings.Contains(n.Body, "\n--- ")
 	return n, true
 }

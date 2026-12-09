@@ -202,7 +202,7 @@ func TestTeamRunContinuesAfterRestart(t *testing.T) {
 	}
 	defer e.Close()
 	waitUntil(t, "the lead told to carry on", 2*time.Second, func() bool { return len(rt.promptsOf(lead)) == 2 })
-	if p := rt.promptsOf(lead)[1]; !strings.Contains(p, "· continue 2]") || !strings.Contains(p, "Carry on with the task") {
+	if p := rt.promptsOf(lead)[1]; !strings.HasPrefix(p, "[Paddock brief] ") || !strings.Contains(p, "· continue 2)") || !strings.Contains(p, "Carry on with the task") {
 		t.Fatalf("continue prompt %q", p)
 	}
 	close(rt.hold)

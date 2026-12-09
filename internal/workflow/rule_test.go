@@ -161,7 +161,7 @@ func TestDoneRuleHandsOff(t *testing.T) {
 		return len(runs) == 1 && runs[0].Status == RunDone
 	})
 	p := rt.promptsOf(b.Session)
-	if len(p) != 1 || !strings.HasPrefix(p[0], "Writer finished its work. Its result:\nwrote the parser\n\nReview it.") {
+	if len(p) != 1 || !strings.HasPrefix(p[0], "[Paddock brief] From the rule ") || !strings.HasSuffix(p[0], ":\n\nWriter finished its work. Its result:\nwrote the parser\n\nReview it.") {
 		t.Fatalf("B was told %q", p)
 	}
 	if runs[0].Steps[0].Session != b.Session || runs[0].Team != b.Team || rt.isStopped(b.Session) {
