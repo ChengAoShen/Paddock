@@ -12,12 +12,21 @@ import (
 // a read began. The Subscriptions page asks when it opens.
 type UsageRefresher interface {
 	RefreshUsage(ctx context.Context) (reading bool, err error)
+	// RefreshUsageNow is the Refresh button: a read even when nothing is
+	// old (an account that could not be read is tried again).
+	RefreshUsageNow(ctx context.Context) (reading bool, err error)
 }
 
 var _ UsageRefresher = (*Live)(nil)
 
-func (l *Live) RefreshUsage(ctx context.Context) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.gateway.Base, "/")+"/paddock/usage/refresh", nil)
+func (l *Live) RefreshUsage(ctx context.Context) (bool, error) { return l.refreshUsage(ctx, "") }
+
+func (l *Live) RefreshUsageNow(ctx context.Context) (bool, error) {
+	return l.refreshUsage(ctx, "?force=1")
+}
+
+func (l *Live) refreshUsage(ctx context.Context, q string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.gateway.Base, "/")+"/paddock/usage/refresh"+q, nil)
 	if err != nil {
 		return false, err
 	}

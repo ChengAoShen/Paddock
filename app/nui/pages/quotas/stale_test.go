@@ -50,6 +50,11 @@ func (s staleSample) RefreshUsage(context.Context) (bool, error) {
 	return false, nil
 }
 
+func (s staleSample) RefreshUsageNow(context.Context) (bool, error) {
+	s.asked.Add(100)
+	return true, nil
+}
+
 func TestUsageNote(t *testing.T) {
 	client.SetLanguage("zh", false)
 	nui.SetLang("zh")

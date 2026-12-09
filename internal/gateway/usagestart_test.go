@@ -236,3 +236,55 @@ func TestPageAsksForARead(t *testing.T) {
 		t.Fatal("read twice within refreshGap")
 	}
 }
+
+// The Refresh button forces a read: fresh data is read again, an account
+// that could not be read is tried again, but not twice within forceGap.
+func TestRefreshButtonForcesARead(t *testing.T) {
+	plan := &fakePlan{}
+	plan.left.Store(70)
+	clock := time.Now()
+	setClock(t, &clock)
+	g := planGateway(t, planProvider("mm", plan.serve(t).URL))
+	h := g.Handler()
+	ask := func(q string) bool {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/paddock/usage/refresh"+q, nil))
+		var out struct{ Reading bool }
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || err != nil {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return out.Reading
+	}
+	wait := func(n int64) {
+		t.Helper()
+		for deadline := time.Now().Add(3 * time.Second); plan.hits.Load() < n; {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d reads, want %d", plan.hits.Load(), n)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		g.pollMu.Lock()
+		g.pollMu.Unlock()
+	}
+	if !ask("") {
+		t.Fatal("no first read")
+	}
+	wait(1)
+	clock = clock.Add(time.Minute) // fresh: the page's own ask reads nothing
+	if ask("") {
+		t.Fatal("fresh data was read again without the button")
+	}
+	if !ask("?force=1") {
+		t.Fatal("the button did not read fresh data again")
+	}
+	wait(2)
+	if ask("?force=1") {
+		t.Fatal("two forced reads within forceGap")
+	}
+	clock = clock.Add(forceGap + time.Second)
+	if !ask("?force=1") {
+		t.Fatal("no forced read after forceGap")
+	}
+	wait(3)
+}

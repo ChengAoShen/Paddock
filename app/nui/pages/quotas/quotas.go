@@ -44,6 +44,52 @@ type state struct {
 	focus, focused, scrolled string
 	// asked: the Hub was asked for a usage read when the page opened.
 	asked bool
+	// reading: the Refresh button's read runs (it spins, and is off).
+	reading bool
+}
+
+// refreshNow is the Refresh button: the Hub reads every account's usage
+// now, and the page is read again as the answers come.
+func refreshNow(p *nui.Page, st *state) {
+	r, ok := p.App.Backend().Source().(client.UsageRefresher)
+	if st.reading {
+		return
+	}
+	app := p.App
+	if !ok {
+		app.Refresh() // the sample, an older Hub: what it has, again
+		return
+	}
+	st.reading = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, err := r.RefreshUsageNow(ctx)
+		cancel()
+		app.Update(func() {
+			if err != nil {
+				st.reading = false
+				app.Toast(nui.ErrText(err))
+				return
+			}
+			app.Refresh()
+		})
+		for _, d := range []time.Duration{3 * time.Second, 8 * time.Second, 20 * time.Second} {
+			time.AfterFunc(d, func() { app.Update(app.Refresh) })
+		}
+		time.AfterFunc(8*time.Second, func() { app.Update(func() { st.reading = false }) })
+	}()
+}
+
+// refreshBtn draws the Refresh button; it spins while a read runs.
+func refreshBtn(c *ui.Context, p *nui.Page, st *state) {
+	b := nui.Btn(c, nui.T("Refresh"), "sync", nui.BtnDefault, nui.BtnMd).Shrink(0).Disabled(st.reading).
+		Tooltip(nui.T("Read every account's usage again now"))
+	if st.reading {
+		b.Label(nui.T("Reading usage…"))
+	}
+	if b.Clicked() && !st.reading {
+		refreshNow(p, st)
+	}
 }
 
 // askForRead asks the Hub, once per opening of the page, to read every
@@ -210,6 +256,9 @@ func view(c *ui.Context, p *nui.Page) {
 					nui.LeadChip(c, p)
 					nui.PhoneTitle(c, p, nui.T("Subscriptions"))
 					ui.Spacer(c)
+					if nui.IconBtn(c, "sync", nui.T("Refresh"), 30).Disabled(st.reading).Clicked() && !st.reading {
+						refreshNow(p, st)
+					}
 					if full && nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
 						add()
 					}
@@ -246,6 +295,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			nui.Dropdown(c, &st.filter, opts, nui.DropdownOpts{Label: nui.T("Type")})
 			ui.Spacer(c)
+			refreshBtn(c, p, st)
 			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
 				p.Go("/quotas?add=1")
 			}

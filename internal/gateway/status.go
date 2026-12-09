@@ -283,6 +283,9 @@ func (g *Gateway) pollUsageOf(ctx context.Context, ps []providers.Provider) {
 // refreshGap is the least time between two reads the page asks for.
 const refreshGap = 30 * time.Second
 
+// forceGap is the least time between two reads asked for by hand.
+const forceGap = 5 * time.Second
+
 // usageOld: an account that can tell its usage has none read, or one
 // older than UsageEvery, or its last read failed.
 func (g *Gateway) usageOld(now time.Time) bool {
@@ -304,10 +307,19 @@ func (g *Gateway) usageOld(now time.Time) bool {
 // show is old (POST /paddock/usage/refresh, sent when the Subscriptions
 // page opens): not while a read runs, nor twice within refreshGap. It
 // answers at once; "reading" says whether a read began.
-func (g *Gateway) refreshUsage(w http.ResponseWriter, _ *http.Request) {
+//
+// ?force=1 is the page's own Refresh button: it reads even when nothing
+// is old (an account that could not be read is tried again), but not
+// more often than forceGap.
+func (g *Gateway) refreshUsage(w http.ResponseWriter, r *http.Request) {
 	now := pool.Now()
 	reading := false
-	if now.Sub(time.Unix(0, g.pollAt.Load())) >= refreshGap && g.usageOld(now) && g.pollMu.TryLock() {
+	since := now.Sub(time.Unix(0, g.pollAt.Load()))
+	ok := since >= refreshGap && g.usageOld(now)
+	if r != nil && r.URL.Query().Get("force") != "" {
+		ok = since >= forceGap
+	}
+	if ok && g.pollMu.TryLock() {
 		reading = true
 		g.pollAt.Store(now.UnixNano())
 		go func() {
