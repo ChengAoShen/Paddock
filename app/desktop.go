@@ -99,7 +99,10 @@ func startDesktop() {
 	mygo.App.OnNotificationClick(d.noticeClicked)
 	// The Hub hosted here ends its sessions and leaves the relay; the
 	// forwarded ports close; this computer's node (when it runs agents for
-	// the Hub) stops, to start again at the next launch.
+	// the Hub) stops, to start again at the next launch; last, this
+	// machine's gateway and agentd close: the agents get their stop and the
+	// databases close. A real quit only (⌘Q, the menu bar's Quit, the
+	// session ending, an update's relaunch): a closed window keeps the Hub.
 	mygo.App.OnQuit(func() {
 		done := make(chan struct{})
 		go func() { closeForwards(); close(done) }()
@@ -114,6 +117,7 @@ func startDesktop() {
 		case <-time.After(5 * time.Second):
 		}
 		stopHubHosting()
+		closeLocal(localCloseWait)
 	})
 }
 
