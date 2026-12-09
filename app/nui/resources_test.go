@@ -459,9 +459,15 @@ func click(label string) func(t *testing.T, a *nui.App, tt *ui.Tester) {
 	}
 }
 
+func toast(t *testing.T, a *nui.App, tt *ui.Tester) { a.Toast(nui.T("Copied")) }
+
 // extraShots are states beyond a page's first look: dialogs, editors.
 var extraShots = []shotCase{
 	{name: "quotas-add-light", path: "/quotas?add=1", lang: "en", w: 1440, h: 900},
+	// a toast, where it sits over a long page
+	{name: "settings-toast-zh-1440", path: "/settings", lang: "zh", w: 1440, h: 900, do: toast},
+	{name: "settings-toast-zh-1000", path: "/settings", lang: "zh", w: 1000, h: 800, do: toast},
+	{name: "settings-toast-zh-phone", path: "/settings", lang: "zh", phone: true, w: 402, h: 874, do: toast},
 	// group/auto's tiers, as its Customise opens them
 	{name: "routing-tiers-light", path: "/routing", lang: "en", w: 1440, h: 1600, do: click("Customise")},
 	{name: "agents-defaults-light", path: "/agents", lang: "en", w: 1440, h: 900, do: click("Defaults")},
