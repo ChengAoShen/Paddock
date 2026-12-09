@@ -256,7 +256,7 @@ func view(c *ui.Context, p *nui.Page) {
 					nui.LeadChip(c, p)
 					nui.PhoneTitle(c, p, nui.T("Subscriptions"))
 					ui.Spacer(c)
-					if nui.IconBtn(c, "sync", nui.T("Refresh"), 30).Disabled(st.reading).Clicked() && !st.reading {
+					if nui.IconBtn(c, "sync", nui.T("Refresh"), 16).Size(30, 30).Disabled(st.reading).Clicked() && !st.reading {
 						refreshNow(p, st)
 					}
 					if full && nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
