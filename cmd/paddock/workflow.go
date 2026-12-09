@@ -55,11 +55,17 @@ func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *
 	return func() { _ = e.Close() }
 }
 
+// agentdBase is the running agentd's API: PADDOCK_AGENTD (as paddock goal
+// has it), else the default address.
 func agentdBase() string {
-	if !agentd.NewRemote(agentd.DefaultListen).Ping(context.Background()) {
-		fatal("agentd is not running (start it with `paddock agentd`)")
+	addr := agentd.DefaultListen
+	if u := os.Getenv("PADDOCK_AGENTD"); u != "" {
+		addr = strings.TrimPrefix(strings.TrimRight(u, "/"), "http://")
 	}
-	return "http://" + agentd.DefaultListen
+	if !agentd.NewRemote(addr).Ping(context.Background()) {
+		fatal("agentd is not running at %s (start it with `paddock agentd`, or set PADDOCK_AGENTD)", addr)
+	}
+	return "http://" + addr
 }
 
 // startFlags are the flags shared by workflow start and rule add.
