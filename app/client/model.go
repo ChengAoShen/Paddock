@@ -61,7 +61,10 @@ type Workspace struct {
 	Flow *Flow `json:"flow,omitempty"`
 	// Failover is when the gateway moves a request to another account:
 	// "on" on any failure, "quota" only when one runs out, "off" never.
-	Failover     string        `json:"failover,omitempty"`
+	Failover string `json:"failover,omitempty"`
+	// Mask: the gateway masks secrets before they reach a vendor
+	// (Settings › Privacy); nil when it does not say (not answering).
+	Mask         *bool         `json:"mask,omitempty"`
 	Programs     []Program     `json:"programs"`
 	Devices      []Device      `json:"devices"`
 	Library      []LibraryItem `json:"library"`

@@ -28,6 +28,7 @@ type Mock struct {
 	mu     sync.Mutex
 	st     *mockState
 	undo   *mockUndo // the routing setup before the last import (mock_routing.go)
+	lan    *LANShare // the sample's pool shared on the local network (mock_lanshare.go)
 	subs   map[chan Change]struct{}
 	closed chan struct{}
 	once   sync.Once
@@ -129,6 +130,10 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 	m.nameAgentsLocked() // new agents get their role names (mock_names.go)
 	m.st.ws.Updated = time.Now().UTC()
 	w := clone(&m.st.ws)
+	if w.Mask == nil {
+		on := true // the sample shows it on (a Hub's is off by default)
+		w.Mask = &on
+	}
 	w.Projects = listedProjects(w) // projects.go: as the Hub's
 	return w, nil
 }
@@ -197,6 +202,9 @@ func (m *Mock) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	out := clone(d)
 	if u, ok := mockPoolUse[id]; ok && out.Account == "" {
 		out.Account, out.PoolUse = u.Account, []PoolUse{u}
+	}
+	if id == "a-backend" && (m.st.ws.Mask == nil || *m.st.ws.Mask) {
+		out.Masked = 2 // the sample's backend read a .env with two keys
 	}
 	return out, nil
 }

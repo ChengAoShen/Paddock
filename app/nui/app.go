@@ -414,7 +414,7 @@ func (a *App) Settings() Settings { return a.settings }
 // SaveSettings changes the settings: they apply at once, and are stored
 // by the backend in the background.
 //
-//	a.SaveSettings(func(s *nui.Settings) { s.Mask = on })
+//	a.SaveSettings(func(s *nui.Settings) { s.Notify.Done = on })
 func (a *App) SaveSettings(change func(*Settings)) {
 	s := a.settings
 	change(&s)

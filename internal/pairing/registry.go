@@ -21,6 +21,11 @@ const (
 	PermView    Perm = "view"    // read sessions, events, approvals, quotas
 	PermApprove Perm = "approve" // view, and answer approvals
 	PermFull    Perm = "full"    // everything: start tasks, send messages, terminals
+	// PermPool is another machine's Paddock that may send model requests
+	// to this Hub's pool while it shares it on the local network
+	// (internal/lanshare), and nothing else: no level includes it, and it
+	// includes none.
+	PermPool Perm = "pool"
 )
 
 func (p Perm) rank() int {
@@ -36,10 +41,15 @@ func (p Perm) rank() int {
 }
 
 // Valid reports whether p is a known level.
-func (p Perm) Valid() bool { return p.rank() > 0 }
+func (p Perm) Valid() bool { return p.rank() > 0 || p == PermPool }
 
 // Allows reports whether p includes need.
-func (p Perm) Allows(need Perm) bool { return p.rank() > 0 && p.rank() >= need.rank() }
+func (p Perm) Allows(need Perm) bool {
+	if p == PermPool || need == PermPool {
+		return p == need
+	}
+	return p.rank() > 0 && p.rank() >= need.rank()
+}
 
 // ParsePerm reads a permission name.
 func ParsePerm(s string) (Perm, error) {
@@ -212,6 +222,19 @@ func (r *Registry) CreateOffer(h *Hub, o OfferOptions) (*Offer, error) {
 		return nil, err
 	}
 	return off, nil
+}
+
+// OfferPerm is the permission open offer id gives.
+func (r *Registry) OfferPerm(id string) (Perm, error) {
+	f, err := r.read()
+	if err != nil {
+		return "", err
+	}
+	o, err := f.offer(id)
+	if err != nil {
+		return "", err
+	}
+	return o.Perm, nil
 }
 
 // ErrOfferUsed and ErrOfferExpired are why an offer cannot be used.

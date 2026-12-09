@@ -174,8 +174,9 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	l.mu.Unlock()
 	d.Account, d.Items = accountSwitches(l.gateway.rawRoutes(ctx), id, d.Items)
+	// what it used of the pool, and what masking kept from the vendors
 	if d.Account != "" {
-		d.PoolUse = l.gateway.SessionUsage(ctx, id)
+		d.PoolUse, d.Masked = l.gateway.SessionUsage(ctx, id)
 	}
 	if cps, err := l.agentd.Checkpoints(ctx, id); err == nil {
 		for _, cp := range cps {

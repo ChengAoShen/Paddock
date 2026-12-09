@@ -100,6 +100,10 @@ type Warmup struct {
 	Providers []string `json:"providers,omitempty"`
 }
 
+// MaskOn: privacy masking is on (Settings › Privacy). Off unless the
+// settings say "mask": {"enabled": true}, as in Magpie.
+func (c *Config) MaskOn() bool { return c.Mask != nil && c.Mask.Enabled }
+
 // Mask is the privacy masking setting. Off unless Enabled.
 type Mask struct {
 	Enabled bool `json:"enabled"`

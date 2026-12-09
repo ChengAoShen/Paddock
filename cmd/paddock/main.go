@@ -26,6 +26,7 @@ import (
 	"paddock/internal/applog"
 	"paddock/internal/config"
 	"paddock/internal/gateway"
+	"paddock/internal/lanshare/link"
 	"paddock/internal/providers"
 	"paddock/internal/signin"
 )
@@ -131,6 +132,7 @@ func serve(cfg *config.Config, log *slog.Logger) {
 	if err := g.LoadState(statePath); err != nil {
 		log.Warn("saved state unreadable", "err", err)
 	}
+	g.SetPeerLink(link.Link{Home: config.Home()}) // other Hubs' pools, shared on the local network
 	srv := &http.Server{Addr: cfg.Listen, Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

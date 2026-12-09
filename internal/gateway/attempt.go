@@ -140,7 +140,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var usage translate.Usage
 	var err error
 	committed := false
-	if in.stream && f == in.format && g.mask == nil && f != providers.Gemini {
+	if in.stream && f == in.format && in.masker == nil && f != providers.Gemini {
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
@@ -165,6 +165,9 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens), cost: in.cost})
 	if in.stick != "" {
 		g.sticky.set(in.stick, t, a)
+	}
+	if peer := peerOf(r.Context()); peer != "" {
+		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
 	}
 	g.log.Debug("served", "target", t, "account", a.Label, "in", usage.InputTokens, "cached", usage.CacheReadInputTokens, "out", usage.OutputTokens)
 	return true, nil
@@ -260,8 +263,8 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 	}
 	hold := &holdSink{next: client, acc: acc, w: w, stream: in.stream}
 	var sink translate.Sink = hold
-	if g.mask != nil {
-		sink = &restoreSink{next: hold, st: g.mask.NewStream(), kinds: map[int]string{}}
+	if in.masker != nil {
+		sink = &restoreSink{next: hold, st: in.masker.NewStream(), kinds: map[int]string{}}
 	}
 
 	var err error

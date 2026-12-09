@@ -61,6 +61,9 @@ func (l *ledger) snapshot() []ledgerRow {
 type SessionUsage struct {
 	Session  string                `json:"session"`
 	Accounts []SessionAccountUsage `json:"accounts"`
+	// Masked is how many secrets privacy masking kept from the vendors
+	// in the session's requests (each once, however often it was sent).
+	Masked int `json:"masked,omitempty"`
 }
 
 // SessionAccountUsage is what a session used of one account.
@@ -144,6 +147,14 @@ func (g *Gateway) SessionsUsage(only string) []SessionUsage {
 			out = append(out, SessionUsage{Session: k.session})
 		}
 		out[i].Accounts = append(out[i].Accounts, *u)
+	}
+	for i := range out {
+		out[i].Masked = g.masked.count(out[i].Session)
+	}
+	if only != "" && len(out) == 0 {
+		if n := g.masked.count(only); n > 0 {
+			out = append(out, SessionUsage{Session: only, Masked: n}) // the agent's own sign-in, passed through
+		}
 	}
 	return out
 }

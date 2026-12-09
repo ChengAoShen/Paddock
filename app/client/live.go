@@ -370,6 +370,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Groups = gs.Groups
 		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY
 		w.Failover = gs.Failover
+		w.Mask = gs.Mask
 	} else {
 		w.Notices = append(w.Notices, "The gateway is not answering at "+l.gateway.Base+": start it with `paddock`.")
 	}

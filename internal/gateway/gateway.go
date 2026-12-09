@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -34,12 +33,19 @@ type Gateway struct {
 	strategy  map[string]string // provider id -> its accounts' strategy
 	log       *slog.Logger
 	prices    *pricing.Table
-	mask      *masking.Masker // nil when masking is off
-	smu       sync.RWMutex    // strategy: PUT /paddock/settings changes it
-	pmu       sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
-	keyed     map[string]bool // providers from gateway.json's keys and presets: the app may edit them
-	sticky    *stickies
-	last      sessionLast // each Paddock session's last account
+	// Privacy masking (mask.go): on unless the settings say off; the
+	// masker is made (its key read) when first needed.
+	maskOn   atomic.Bool
+	maskM    atomic.Pointer[masking.Masker]
+	maskMu   sync.Mutex
+	maskOpts masking.Options
+	masked   maskedSessions
+	share    shareState      // the pool shared on the local network (share.go)
+	smu      sync.RWMutex    // strategy: PUT /paddock/settings changes it
+	pmu      sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
+	keyed    map[string]bool // providers from gateway.json's keys and presets: the app may edit them
+	sticky   *stickies
+	last     sessionLast // each Paddock session's last account
 	// load is each session's account as chosen (claimed before it
 	// answers): how many conversations are on an account now, for
 	// spreading new ones (plan). pickMu makes the choice and the claim one.
@@ -59,6 +65,10 @@ type Gateway struct {
 	// AnthropicBase is where Claude sign-in requests are passed through
 	// when no provider serves the model.
 	AnthropicBase string
+	// ShareHome is where the files of the pool shared on the local network
+	// are (share.go); "" is the Paddock home. Tests run two Hubs in one
+	// process with it.
+	ShareHome string
 	warmOnce      sync.Once
 	warm          *warmState
 	signins       *signin.Manager
@@ -79,12 +89,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	g.routes.disk, g.routes.log = &g.disk, log
 	g.signins = &signin.Manager{Home: config.Home, Added: g.addHome}
 	var errs []error
-	if mc := cfg.Mask; mc != nil && mc.Enabled {
-		key, err := masking.LoadKey(filepath.Join(config.Home(), "mask.key"))
-		if err != nil {
-			errs = append(errs, fmt.Errorf("masking key: %w (placeholders will change on restart)", err))
-		}
-		g.mask = masking.New(key, masking.Options{Emails: mc.Emails, Words: mc.Words})
+	g.maskOn.Store(cfg.MaskOn())
+	if mc := cfg.Mask; mc != nil {
+		g.maskOpts = masking.Options{Emails: mc.Emails, Words: mc.Words}
 	}
 	add := func(p providers.Provider, err error) {
 		if err != nil {
@@ -275,7 +282,8 @@ func (g *Gateway) Handler() http.Handler {
 	// Codex's web search (search.go)
 	mux.HandleFunc("POST /v1/alpha/search", g.alphaSearch)
 	mux.HandleFunc("POST /alpha/search", g.alphaSearch)
-	return withOnly(withSession(mux))
+	g.shareRoutes(mux)
+	return g.withPeers(withOnly(withSession(mux)))
 }
 
 // Target is one provider and model to try.
@@ -290,7 +298,7 @@ func (t Target) String() string { return t.Provider.ID() + "/" + t.Model }
 
 // Resolve turns the model an agent asked for into targets, best first.
 func (g *Gateway) Resolve(ctx context.Context, model string) []Target {
-	out := g.resolve(ctx, model, 0)
+	out := notBorrowed(ctx, g.resolve(ctx, model, 0))
 	if kind := onlyKind(ctx); kind != "" {
 		kept := out[:0:0]
 		for _, t := range out {
@@ -390,7 +398,8 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 			return []Target{{Provider: p, Model: m}}
 		}
 	}
-	// A bare model: every provider that lists it, in config order.
+	// A bare model: every provider that lists it, in config order; a
+	// borrowed pool after this machine's own accounts, or before them.
 	var out []Target
 	for _, p := range g.provs() {
 		for _, m := range p.Models(ctx) {
@@ -400,5 +409,5 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 			}
 		}
 	}
-	return out
+	return orderSources(out)
 }

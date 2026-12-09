@@ -311,6 +311,11 @@ func (g *Gateway) Close() {
 
 // Run keeps state saved and plan usage fresh until ctx ends, then saves once more.
 func (g *Gateway) Run(ctx context.Context, statePath string) {
+	defer func() {
+		if g.share.store != nil {
+			_ = g.share.store.Flush() // what borrowing machines used, not yet written
+		}
+	}()
 	if statePath != "" {
 		g.OpenRouteLog(filepath.Join(filepath.Dir(statePath), "routes"))
 		defer g.disk.close()

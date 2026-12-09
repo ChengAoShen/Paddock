@@ -17,10 +17,17 @@ import (
 const OwnSignIn = "your own sign-in"
 
 // passthrough relays an Anthropic request carrying the agent's own Claude
-// credential to Anthropic unchanged, counting nothing against the pool. It
-// returns the status Anthropic answered and the usage the answer reported.
-func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte) (int, translate.Usage) {
+// credential to Anthropic, counting nothing against the pool: unchanged,
+// but for privacy masking (its secrets go as placeholders and come back
+// as they were). It returns the status Anthropic answered and the usage
+// the answer reported.
+func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte, session string) (int, translate.Usage) {
 	var usage translate.Usage
+	raw, m, err := g.mask(raw, session)
+	if err != nil {
+		writeError(w, providers.Anthropic, http.StatusServiceUnavailable, "api_error", err.Error())
+		return http.StatusServiceUnavailable, usage
+	}
 	path := r.URL.Path
 	if !strings.HasPrefix(path, "/v1/") {
 		path = "/v1" + path
@@ -50,9 +57,16 @@ func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte
 		}
 		w.Header()[k] = vs
 	}
+	sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	if m != nil && resp.StatusCode == http.StatusOK {
+		w.Header().Del("Content-Length")
+		if !sse {
+			w.WriteHeader(resp.StatusCode)
+		}
+		return resp.StatusCode, restoreBody(w, resp, m, sse)
+	}
 	w.WriteHeader(resp.StatusCode)
 	fl, _ := w.(http.Flusher)
-	sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
 	var held []byte // the part of the answer not yet read for usage
 	buf := make([]byte, 32<<10)
 	for {
@@ -119,7 +133,7 @@ func (g *Gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 	var m translate.MsgRequest
 	_ = json.Unmarshal(raw, &m)
 	if len(g.Resolve(r.Context(), m.Model)) == 0 && hasAnthropicCredential(r) {
-		_, _ = g.passthrough(w, r, raw)
+		_, _ = g.passthrough(w, r, raw, "")
 		return
 	}
 	// About four characters a token is close enough for context meters.

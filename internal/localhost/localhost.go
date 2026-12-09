@@ -21,6 +21,7 @@ import (
 	"paddock/internal/browser"
 	"paddock/internal/config"
 	"paddock/internal/gateway"
+	"paddock/internal/lanshare/link"
 	"paddock/internal/library"
 	"paddock/internal/nodes"
 	"paddock/internal/team"
@@ -132,6 +133,7 @@ func (s *Services) gateway(cfg *config.Config, log *slog.Logger) error {
 	if err := g.LoadState(state); err != nil {
 		log.Warn("saved state unreadable", "err", err)
 	}
+	g.SetPeerLink(link.Link{Home: config.Home()}) // other Hubs' pools, shared on the local network
 	ctx, cancel := context.WithCancel(context.Background())
 	ran := make(chan struct{})
 	go func() { g.Run(ctx, state); close(ran) }()

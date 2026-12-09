@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -133,6 +134,11 @@ func (s *Server) Close() error {
 // Host and no browser Origin, as the local service expects. Streaming
 // responses (SSE event streams) and WebSocket upgrades pass through.
 func (s *Server) Proxy(name, addr string, policy Policy) {
+	s.ProxyAs(name, addr, pairing.PermView, policy)
+}
+
+// ProxyAs is Proxy for devices with at least need.
+func (s *Server) ProxyAs(name, addr string, need pairing.Perm, policy Policy) {
 	target := &url.URL{Scheme: "http", Host: addr}
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -146,7 +152,7 @@ func (s *Server) Proxy(name, addr string, policy Policy) {
 			http.Error(w, name+" unavailable: "+err.Error(), http.StatusBadGateway)
 		},
 	}
-	s.Handle(name, pairing.PermView, policy, rp)
+	s.Handle(name, need, policy, rp)
 }
 
 // Handle serves an in-process HTTP service to devices with at least need
@@ -227,6 +233,34 @@ func (s *Server) ServeLAN(ctx context.Context, ln *relay.LANListener) error {
 	}
 }
 
+// ServePool accepts, from the listener the Hub opens while it shares its
+// pool on the local network (internal/lanshare), the machines paired to
+// borrow it (pairing.PermPool) and their pairing, and nobody else; the
+// Hub's other routes refuse them. It returns when ctx ends or ln closes.
+func (s *Server) ServePool(ctx context.Context, ln *relay.LANListener) error {
+	go func() { <-ctx.Done(); ln.Close() }()
+	for {
+		conn, addr, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
+		}
+		go s.serveConn(ctx, conn, relay.RouteFor(addr.String()), "", true)
+	}
+}
+
+// DropPool ends the sessions of the machines borrowing the pool (sharing
+// turned off).
+func (s *Server) DropPool() {
+	for _, ls := range s.Sessions() {
+		if ls.Device.Perm == pairing.PermPool {
+			ls.session.Close()
+		}
+	}
+}
+
 // ServeRelay accepts device sessions arriving through the relay link (the
 // caller runs link.Run).
 func (s *Server) ServeRelay(ctx context.Context, link *relay.HubLink) error {
@@ -246,6 +280,13 @@ func (s *Server) ServeRelay(ctx context.Context, link *relay.HubLink) error {
 // a multiplexed session, until it ends. relayPeer is the relay's
 // authenticated subject for relay connections ("" otherwise).
 func (s *Server) ServeConn(ctx context.Context, conn secure.MsgConn, route relay.Route, relayPeer string) {
+	s.serveConn(ctx, conn, route, relayPeer, false)
+}
+
+// serveConn is ServeConn; pool says the connection came to the pool's
+// listener (ServePool), where only pool machines are let in, and only
+// there.
+func (s *Server) serveConn(ctx context.Context, conn secure.MsgConn, route relay.Route, relayPeer string, pool bool) {
 	var dev *pairing.PairedDevice
 	var offer string
 	hctx, cancel := context.WithTimeout(ctx, s.opts.HandshakeTimeout)
@@ -261,6 +302,9 @@ func (s *Server) ServeConn(ctx context.Context, conn secure.MsgConn, route relay
 				if relayPeer != "" && relayPeer != pairing.PairingSubject(hi.Offer) {
 					return nil, nil, errors.New("relay subject does not match the offer")
 				}
+				if perm, err := s.opts.Registry.OfferPerm(hi.Offer); err == nil && (perm == pairing.PermPool) != pool {
+					return nil, nil, errors.New("this offer is for another listener")
+				}
 				psk, err := s.opts.Registry.OfferSecret(hi.Offer)
 				if err != nil {
 					return nil, nil, err
@@ -271,6 +315,9 @@ func (s *Server) ServeConn(ctx context.Context, conn secure.MsgConn, route relay
 				d, err := s.opts.Registry.Lookup(h.PeerStatic)
 				if err != nil {
 					return nil, nil, err
+				}
+				if (d.Perm == pairing.PermPool) != pool {
+					return nil, nil, errors.New("not served on this listener")
 				}
 				if relayPeer != "" && relayPeer != pairing.DeviceSubject(d.ID) {
 					return nil, nil, errors.New("relay subject does not match the device")
@@ -287,7 +334,7 @@ func (s *Server) ServeConn(ctx context.Context, conn secure.MsgConn, route relay
 		return
 	}
 	if offer != "" {
-		s.completePairing(ctx, sess, offer, route)
+		s.completePairing(ctx, sess, offer, route, pool)
 		return
 	}
 	s.serveSession(ctx, sess, dev, route)
@@ -300,7 +347,10 @@ func (s *Server) addrs() []string {
 	return s.opts.Addrs()
 }
 
-func (s *Server) completePairing(ctx context.Context, sess *secure.Session, offer string, route relay.Route) {
+// A machine paired to borrow the pool (pool) is told no addresses and no
+// relay: it keeps the sharing listener's address from its code, and the
+// relay is never its way.
+func (s *Server) completePairing(ctx context.Context, sess *secure.Session, offer string, route relay.Route, pool bool) {
 	defer sess.Close()
 	type res struct {
 		p   []byte
@@ -333,7 +383,10 @@ func (s *Server) completePairing(ctx context.Context, sess *secure.Session, offe
 	}
 	s.log.Info("device paired", "id", d.ID, "name", d.Name, "perm", d.Perm, "route", route)
 	out := pairResult{T: "paired", Device: d.ID, Perm: d.Perm, HubName: s.opts.Hub.Name, Addrs: s.addrs(), Relay: s.opts.Relay}
-	if s.opts.Relay != "" {
+	if pool {
+		out.Addrs, out.Relay = nil, ""
+	}
+	if s.opts.Relay != "" && !pool {
 		out.RelayToken = s.opts.Hub.IssueToken(pairing.DeviceSubject(d.ID), pairing.DeviceTokenTTL)
 	}
 	_ = sess.Send(mustJSON(out))
@@ -362,10 +415,12 @@ func (s *Server) serveSession(ctx context.Context, sess *secure.Session, dev *pa
 	}()
 	_ = s.opts.Registry.Touch(dev.ID, string(route))
 	s.log.Info("device connected", "id", dev.ID, "name", dev.Name, "route", route)
-	if s.opts.Relay != "" {
-		_ = ms.SendMessage(mustJSON(Message{T: "token", Token: s.opts.Hub.IssueToken(pairing.DeviceSubject(dev.ID), pairing.DeviceTokenTTL)}))
+	if dev.Perm != pairing.PermPool { // a pool machine keeps the sharing listener's address
+		if s.opts.Relay != "" {
+			_ = ms.SendMessage(mustJSON(Message{T: "token", Token: s.opts.Hub.IssueToken(pairing.DeviceSubject(dev.ID), pairing.DeviceTokenTTL)}))
+		}
+		_ = ms.SendMessage(mustJSON(Message{T: "addrs", Addrs: s.addrs(), Relay: s.opts.Relay}))
 	}
-	_ = ms.SendMessage(mustJSON(Message{T: "addrs", Addrs: s.addrs(), Relay: s.opts.Relay}))
 	s.touches.Add(1)
 	go func() {
 		defer s.touches.Done()
@@ -577,6 +632,8 @@ func (s *Server) hubAPI() http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		// machines borrowing the pool are listed in Settings › Privacy
+		list = slices.DeleteFunc(list, func(d pairing.PairedDevice) bool { return d.Perm == pairing.PermPool })
 		for i := range list {
 			if list[i].Push != nil {
 				list[i].Push = &pairing.PushTarget{Platform: list[i].Push.Platform}

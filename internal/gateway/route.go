@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"paddock/internal/claudebridge"
+	"paddock/internal/masking"
 	"paddock/internal/pool"
 	"paddock/internal/providers"
 )
@@ -154,9 +155,14 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		if !ok {
 			b.f = pickFormat(s.t.Provider.Formats(s.t.Model), in.format)
 			b.body, b.err = g.upstreamBody(in, s.t, b.f)
-			if b.err == nil && g.mask != nil {
-				if mb, _, err := g.mask.MaskJSON(b.body); err == nil {
-					b.body = mb
+			if b.err == nil {
+				var m *masking.Masker
+				var merr error
+				if b.body, m, merr = g.mask(b.body, in.logSession()); merr != nil {
+					writeError(w, in.format, http.StatusServiceUnavailable, "api_error", merr.Error())
+					return
+				} else if m != nil {
+					in.masker = m
 				}
 			}
 			bodies[s.ti] = b

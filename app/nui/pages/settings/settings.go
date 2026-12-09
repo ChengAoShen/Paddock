@@ -37,6 +37,7 @@ type state struct {
 	rule *ruleForm
 	by   string  // the rules shown: "" (all), "agent", "project", "device", "pattern"
 	net  netForm // the Network section (network.go)
+	lan  lanForm // sharing the pool on the local network (lanshare.go)
 	// scrolled: the Secretary section was scrolled to for ?section=secretary.
 	scrolled bool
 }
@@ -65,7 +66,7 @@ func view(c *ui.Context, p *nui.Page) {
 		diagnostics(c, p) // diagnose.go
 		rules(c, p, st)
 		notifications(c, p)
-		privacy(c, p)
+		privacy(c, p, st) // privacy.go
 		if !p.App.Platform().Phone {
 			appSection(c, p, st)
 		}
@@ -338,29 +339,6 @@ func notifications(c *ui.Context, p *nui.Page) {
 		row("An agent stopped with an error", s.Notify.Errors, func(n *nui.NotifySettings, v bool) { n.Errors = v })
 		row("A subscription is nearly used up", s.Notify.Quota, func(n *nui.NotifySettings, v bool) { n.Quota = v })
 		row("An agent messages you", s.Notify.Mentions, func(n *nui.NotifySettings, v bool) { n.Mentions = v })
-	})
-}
-
-func privacy(c *ui.Context, p *nui.Page) {
-	s := p.App.Settings()
-	nui.GroupHead(c, nui.T("Privacy"))
-	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Mask secrets before they reach a vendor"),
-			nui.T("Keys and personal data in prompts become placeholders"), func() {
-				on := s.Mask
-				if nui.Toggle(c, &on).Label(nui.T("Mask secrets before they reach a vendor")).Changed() {
-					p.App.SaveSettings(func(s *nui.Settings) { s.Mask = on })
-				}
-			})
-		if !p.App.Platform().Phone {
-			nui.SettingRow(c, nui.T("Share subscriptions on the local network"),
-				nui.T("Other machines use them through this one"), func() {
-					on := s.GatewayLAN
-					if nui.Toggle(c, &on).Label(nui.T("Share subscriptions on the local network")).Changed() {
-						p.App.SaveSettings(func(s *nui.Settings) { s.GatewayLAN = on })
-					}
-				})
-		}
 	})
 }
 

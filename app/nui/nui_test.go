@@ -85,14 +85,14 @@ func TestToggleSavesSetting(t *testing.T) {
 	a, b := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 2200) // tall enough for Privacy below Network and Diagnostics
 	tt.Frame()
-	before := b.Settings().Mask
-	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Mask secrets before they reach a vendor")
+	before := b.Settings().Notify.Done
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "A task finished")
 	if !ok {
-		t.Fatalf("no privacy switch: %q", tt.Texts())
+		t.Fatalf("no notification switch: %q", tt.Texts())
 	}
 	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
-	if b.Settings().Mask == before {
-		t.Errorf("mask still %v after clicking its switch", before)
+	if b.Settings().Notify.Done == before {
+		t.Errorf("notify.done still %v after clicking its switch", before)
 	}
 }
 

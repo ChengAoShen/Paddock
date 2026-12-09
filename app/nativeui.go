@@ -120,13 +120,13 @@ var (
 
 func toNui(s Settings) nui.Settings {
 	return nui.Settings{Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
-		Notify: nui.NotifySettings(s.Notify), Mask: s.Mask, GatewayLAN: s.GatewayLAN,
+		Notify: nui.NotifySettings(s.Notify),
 		Accent: s.Accent, Language: s.Language, WorkingEnter: s.WorkingEnter}
 }
 
 func fromNui(s nui.Settings) Settings {
 	return Settings{Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
-		Notify: NotifySettings(s.Notify), Mask: s.Mask, GatewayLAN: s.GatewayLAN,
+		Notify: NotifySettings(s.Notify),
 		Accent: s.Accent, Language: s.Language, WorkingEnter: s.WorkingEnter}
 }
 

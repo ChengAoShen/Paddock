@@ -1,0 +1,235 @@
+package settings
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// lanForm is the sharing rows' own state: the code shown, the code being
+// pasted, what is running.
+type lanForm struct {
+	offer *client.LANOffer
+	code  string
+	busy  string
+	msg   string
+}
+
+const lanKey = "settings:lanshare"
+
+// lanDo runs one sharing action off the main thread, then reads the
+// sharing state again.
+func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls client.LANSharer) error) {
+	ls, ok := p.App.Backend().Source().(client.LANSharer)
+	if !ok {
+		return
+	}
+	f.busy, f.msg = what, ""
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		err := fn(ctx, ls)
+		cancel()
+		p.App.Update(func() {
+			f.busy = ""
+			if err != nil {
+				f.msg = nui.ErrText(err)
+			}
+			p.App.Reload(lanKey)
+		})
+	}()
+}
+
+// shareRows are the pool shared on the local network (internal/lanshare):
+// the switch and, while on, where the Hub listens, a code to add a
+// machine and the machines that may use the pool, each with its use, its
+// daily limits and Remove; then the pools of other machines this one
+// uses, and a code to join one.
+func shareRows(c *ui.Context, p *nui.Page, st *state) {
+	if _, ok := p.App.Backend().Source().(client.LANSharer); !ok {
+		return
+	}
+	d := nui.Load(p.App, lanKey, func(ctx context.Context, s client.Source) (*client.LANShare, error) {
+		ls, ok := s.(client.LANSharer)
+		if !ok {
+			return nil, client.ErrUnsupported
+		}
+		return ls.LANShare(ctx)
+	})
+	if !d.Ready || d.Value == nil {
+		return // a Hub from before sharing, or not answering: no rows that do nothing
+	}
+	f := &st.lan
+	sh := d.Value
+	nui.SettingRow(c, nui.T("Share subscriptions on the local network"),
+		nui.T("Paddock on machines you add here uses this pool through this machine; the keys never leave it."), func() {
+			on := sh.On
+			if nui.Toggle(c, &on).Label(nui.T("Share subscriptions on the local network")).Disabled(f.busy != "").Changed() {
+				lanDo(p, f, "switch", func(ctx context.Context, ls client.LANSharer) error {
+					if !on {
+						f.offer = nil
+					}
+					return ls.SetLANShare(ctx, on)
+				})
+			}
+		})
+	if sh.On {
+		sharing(c, p, f, sh)
+	}
+	borrowing(c, p, f, sh)
+	if f.msg != "" {
+		ui.Row(c).Padding(0, 14, 10, 14).Children(func() { nui.ErrorText(c, f.msg) })
+	}
+}
+
+// sharing is what shows while the switch is on.
+func sharing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
+	k := nui.Tok(c)
+	ui.Column(c).Padding(8, 14, 10, 14).Gap(4).Children(func() {
+		where := nui.T("Waiting for this machine's Hub to listen")
+		if sh.Listening && len(sh.Addrs) > 0 {
+			where = nui.T("Listening on {0}", sh.Addrs[0])
+		}
+		nui.Faint(c, where)
+		nui.Faint(c, nui.T("Sharing a subscription beyond its owner may be against the provider's terms."))
+	})
+	nui.SettingRow(c, nui.T("Add a machine"), nui.T("On the other machine, paste the code in Settings › Privacy."), func() {
+		if nui.Btn(c, nui.T("Show a code"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "" || !sh.Listening).Clicked() {
+			lanDo(p, f, "offer", func(ctx context.Context, ls client.LANSharer) error {
+				o, err := ls.LANOffer(ctx)
+				if err == nil {
+					p.App.Update(func() { f.offer = o })
+				}
+				return err
+			})
+		}
+	})
+	if o := f.offer; o != nil && time.Now().Before(o.Expires) {
+		ui.Column(c).Padding(8, 14, 12, 14).Gap(6).Children(func() {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, o.Code).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Selectable().Grow(1).Shrink(1).MinWidth(0)
+				if nui.Btn(c, nui.T("Copy"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					c.Services().WriteClipboard(o.Code)
+					p.App.Toast(nui.T("Copied"))
+				}
+			})
+			nui.Faint(c, nui.T("Works once, expires {0}", o.Expires.Local().Format("15:04")))
+		})
+	}
+	if len(sh.Peers) == 0 {
+		ui.Row(c).Padding(0, 14, 12, 14).Children(func() { nui.Faint(c, nui.T("No machine uses this pool yet.")) })
+	}
+	for _, peer := range sh.Peers {
+		peerRows(c.Key(peer.ID), p, f, peer)
+	}
+}
+
+// requestLimits and tokenLimits are the daily limits offered (0: none).
+var (
+	requestLimits = []int{0, 100, 500, 2000}
+	tokenLimits   = []int64{0, 1_000_000, 5_000_000, 20_000_000}
+)
+
+// peerRows are one machine that may borrow the pool: what it used today
+// and in all, Remove, and its daily limits.
+func peerRows(c *ui.Context, p *nui.Page, f *lanForm, peer client.LANPeer) {
+	used := nui.T("Today {0} requests, {1} tokens · {2} requests in all", peer.Today.Requests,
+		nui.TokensText(peer.Today.TokensIn+peer.Today.TokensOut), peer.Total.Requests)
+	nui.SettingRow(c, peer.Name, used, func() {
+		if nui.Btn(c, nui.T("Remove"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "").Clicked() {
+			lanDo(p, f, "remove", func(ctx context.Context, ls client.LANSharer) error { return ls.RemovePeer(ctx, peer.ID) })
+		}
+	})
+	ui.Row(c).Padding(0, 14, 10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+		nui.Faint(c, nui.T("A day at most"))
+		ui.Spacer(c)
+		req := strconv.Itoa(peer.Limits.RequestsDay)
+		var ropts []nui.Option
+		for _, n := range requestLimits {
+			label := nui.T("No request limit")
+			if n > 0 {
+				label = nui.T("{0} requests", n)
+			}
+			ropts = append(ropts, nui.Option{Value: strconv.Itoa(n), Label: label})
+		}
+		if !hasOpt(ropts, req) {
+			ropts = append(ropts, nui.Option{Value: req, Label: nui.T("{0} requests", req)})
+		}
+		if nui.Dropdown(c.Key("req"), &req, ropts, nui.DropdownOpts{}).Changed() {
+			n, _ := strconv.Atoi(req)
+			l := peer.Limits
+			l.RequestsDay = n
+			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) })
+		}
+		tok := strconv.FormatInt(peer.Limits.TokensDay, 10)
+		var topts []nui.Option
+		for _, n := range tokenLimits {
+			label := nui.T("No token limit")
+			if n > 0 {
+				label = nui.T("{0} tokens", nui.TokensText(n))
+			}
+			topts = append(topts, nui.Option{Value: strconv.FormatInt(n, 10), Label: label})
+		}
+		if !hasOpt(topts, tok) {
+			n, _ := strconv.ParseInt(tok, 10, 64)
+			topts = append(topts, nui.Option{Value: tok, Label: nui.T("{0} tokens", nui.TokensText(n))})
+		}
+		if nui.Dropdown(c.Key("tok"), &tok, topts, nui.DropdownOpts{}).Changed() {
+			n, _ := strconv.ParseInt(tok, 10, 64)
+			l := peer.Limits
+			l.TokensDay = n
+			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) })
+		}
+	})
+}
+
+func hasOpt(opts []nui.Option, v string) bool {
+	for _, o := range opts {
+		if o.Value == v {
+			return true
+		}
+	}
+	return false
+}
+
+// borrowing is the pools of other machines this one uses, and joining one.
+func borrowing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
+	k := nui.Tok(c)
+	nui.SettingRow(c, nui.T("Use another machine's pool"), nui.T("Its subscriptions are used after this machine's own."), nil)
+	ui.Row(c).Padding(0, 14, 12, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).MinHeight(32).Padding(0, 10).Grow(1).MinWidth(0).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c, &f.code).Placeholder(nui.T("Paste the code the other machine shows")).Grow(1).MinWidth(0).FontSize(nui.FSSm).
+				Background(ui.Color{}).Border(0, ui.Color{}).Padding(0)
+		})
+		code := strings.TrimSpace(f.code)
+		if nui.Btn(c, nui.T("Join"), "", nui.BtnDefault, nui.BtnSm).Disabled(code == "" || f.busy != "").Clicked() {
+			lanDo(p, f, "join", func(ctx context.Context, ls client.LANSharer) error {
+				err := ls.JoinPool(ctx, code)
+				if err == nil {
+					p.App.Update(func() { f.code = "" })
+				}
+				return err
+			})
+		}
+	})
+	for _, s := range sh.Sources {
+		sub := nui.T("{0} models", s.Models)
+		nui.SettingRow(c.Key(s.ID), nui.T("From {0}", s.Name), sub, func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				first := s.First
+				nui.Faint(c, nui.T("Before this machine's own"))
+				if nui.Toggle(c, &first).Label(nui.T("Before this machine's own")).Disabled(f.busy != "").Changed() {
+					lanDo(p, f, "order", func(ctx context.Context, ls client.LANSharer) error { return ls.SetSourceFirst(ctx, s.ID, first) })
+				}
+				if nui.Btn(c, nui.T("Remove"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "").Clicked() {
+					lanDo(p, f, "leave", func(ctx context.Context, ls client.LANSharer) error { return ls.LeavePool(ctx, s.ID) })
+				}
+			})
+		})
+	}
+}

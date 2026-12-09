@@ -186,8 +186,9 @@ func labelIf(show bool, s string) string {
 	return ""
 }
 
-// meta is the muted line under the name: program · machine · branch ·
-// tokens · account; the usage in its tooltip. Where the room is short the
+// meta is the muted line under the name: program · machine · "N masked"
+// (privacy masking) · branch · tokens · account; the usage in its
+// tooltip. Where the room is short the
 // last of them go first, whole, rather than the line becoming "…".
 func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, width float32) {
 	k := nui.Tok(c)
@@ -203,6 +204,9 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	parts = append(parts, machine)
 	if width < 520 { // a phone: the program's name whole, the rest in the tooltip
 		parts = parts[:1]
+	}
+	if d.Masked > 0 && width >= 520 { // privacy masking kept secrets from the vendor
+		parts = append(parts, nui.T("{0} masked", d.Masked))
 	}
 	if a.Branch != "" && width >= 880 {
 		parts = append(parts, a.Branch)
@@ -239,6 +243,9 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 		where += " · " + nui.T("This machine")
 	}
 	tip := where + " · " + usageTip(a) + poolTip(d.PoolUse)
+	if d.Masked > 0 {
+		tip += "\n" + nui.T("{0} secrets went to the vendor as placeholders (Settings › Privacy)", d.Masked)
+	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		if !fit || whole {
 			info := ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)

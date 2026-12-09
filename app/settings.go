@@ -26,10 +26,6 @@ type Settings struct {
 	Onboarded bool `json:"onboarded"`
 	// Notifications for approvals, finished tasks, errors and quotas.
 	Notify NotifySettings `json:"notify"`
-	// Mask is privacy masking of what is sent to vendors.
-	Mask bool `json:"mask"`
-	// GatewayLAN shares the gateway on the local network.
-	GatewayLAN bool `json:"gateway_lan"`
 	// Accent is the accent color (#rrggbb): the design's blue by default.
 	Accent string `json:"accent,omitempty"`
 	// Language is "zh" or "en"; empty follows the system.

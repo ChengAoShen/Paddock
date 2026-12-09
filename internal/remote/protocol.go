@@ -79,4 +79,5 @@ const (
 	ServiceGateway = "gateway" // the pool: its state, and managing it (not model traffic)
 	ServiceTerm    = "term"    // session terminals (raw stream; see TermService)
 	ServiceForward = "forward" // a TCP connection to a loopback port of the Hub or a node (raw stream; see ForwardService)
+	ServicePool    = "pool"    // model requests of another machine's Paddock borrowing the pool (internal/lanshare; ServePool only)
 )
