@@ -665,6 +665,7 @@ func planMCP(e agentcfg.Env, fs []found, o Options, p *Plan) error {
 	}
 	taken := map[string]int{} // name → index of the item taking it in this import
 	for _, f := range fs {
+		f.s = portable(f.s) // `cmd /c npx …` is the library's `npx …`
 		if !o.wants(f.name) {
 			continue
 		}

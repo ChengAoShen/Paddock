@@ -301,7 +301,7 @@ func syncMCP(e agentcfg.Env, a *agentcfg.Agent, f agentcfg.Files, l *Library, g 
 	}
 	var kept []string
 	for _, n := range sortedKeys(l.Servers) {
-		want := entry(f.MCPFormat, n, l.Servers[n])
+		want := entry(f.MCPFormat, n, forOS(e.GOOS, l.Servers[n]))
 		if d.Has(at(n)...) && !mine[n] {
 			r.problem("%s: kept its own MCP server %q (the library has one by that name)", a.Name, n)
 			if !dry {
@@ -334,7 +334,7 @@ func syncMCP(e agentcfg.Env, a *agentcfg.Agent, f agentcfg.Files, l *Library, g 
 	}
 	g.MCP, g.MCPSum = kept, map[string]string{}
 	for _, n := range kept {
-		g.MCPSum[n] = digest(entry(f.MCPFormat, n, l.Servers[n]))
+		g.MCPSum[n] = digest(entry(f.MCPFormat, n, forOS(e.GOOS, l.Servers[n])))
 	}
 	if out := d.Bytes(); string(out) != string(orig) {
 		if err := r.bk.keep(a.ID, f.MCP, orig); err != nil {
