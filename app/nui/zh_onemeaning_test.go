@@ -11,12 +11,10 @@ import (
 // init order, so two translations of one string showed whichever file
 // came last ("Update available" was 有更新 on Extensions and 可更新 on
 // the machine cards). zh_gen.go is the generated base the native files
-// correct, so only the native files are held to it. known are the
-// strings found with two translations when this test came (0.0.9), left
-// for their pages' owners: one of each pair is what the page shows.
+// correct, so only the native files are held to it. Two meanings of one
+// English string get two English keys ("in {0}" a time, "used by {0}"
+// the groups that name a model).
 func TestZhOneTranslationEach(t *testing.T) {
-	known := map[string]bool{`"What should the advisor look at?"`: true, `"Its turn was stopped"`: true, `"Its turn failed"`: true,
-		`"Waiting for your approval"`: true, `"Round {0} of {1}"`: true, `"in {0}"`: true, `"rate limited"`: true}
 	files, _ := filepath.Glob("zh_native*.go")
 	pair := regexp.MustCompile(`(?m)^\s*("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*"),\s*$`)
 	seen := map[string]string{}
@@ -28,7 +26,7 @@ func TestZhOneTranslationEach(t *testing.T) {
 		}
 		for _, m := range pair.FindAllStringSubmatch(string(b), -1) {
 			en, zh := m[1], m[2]
-			if old, ok := seen[en]; ok && old != zh && !known[en] {
+			if old, ok := seen[en]; ok && old != zh {
 				t.Errorf("%s: %s is %s here and %s in %s", f, en, zh, old, where[en])
 				continue
 			}

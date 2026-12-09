@@ -13,7 +13,6 @@ func init() {
 		"Review the plan before starting":              "开工前评审计划",
 		"Review the work before it is reported done":   "报告完成前评审成果",
 		"The answer shows in the lead's conversation.": "回答会出现在主控的对话里。",
-		"What should the advisor look at?":             "想让顾问看什么？",
 		"Question":                                     "问题",
 		"Ask":                                          "提问",
 		"Consulted once":                               "咨询过 1 次",
