@@ -4,8 +4,8 @@
 //   - the unified session store (internal/store) fed from agentd's events:
 //     conversation trees, sub-agent nodes, usage, deliverables;
 //   - the team bus: the `paddock` MCP server every session gets (served by
-//     internal/mcpbus, executed here) — messages, inboxes, delegate, ask,
-//     report, share, present, publish, web, image and vision tools;
+//     internal/mcpbus, executed here) — messages, inboxes, delegate,
+//     consult, report, share, present, web, image and vision tools;
 //   - team orchestration: teams for tasks from templates, lead prompts,
 //     workers spawned by delegate, status for the board;
 //   - conversation operations: fork, split, handoff, rewind, merge;
@@ -61,10 +61,10 @@ type Options struct {
 	BrowserCommand string
 	BrowserArgs    []string
 	// Gateway is Paddock's gateway (http://127.0.0.1:3535) used for
-	// summaries, ask, vision and image generation.
+	// summaries, vision and image generation.
 	Gateway string
-	// Models used through the gateway; empty picks defaults (see models.go).
-	CheapModel, AskModel, VisionModel, ImageModel string
+	// Models used through the gateway; empty picks defaults (see llm.go).
+	CheapModel, VisionModel, ImageModel string
 	// Search backs web_search; nil picks one from the environment.
 	Search Searcher
 	HTTP   *http.Client
@@ -322,6 +322,9 @@ func (h *Hub) MCPServers(meta agentd.Meta) []acp.McpServer {
 	for _, kv := range h.opts.MCPEnv {
 		k, v, _ := strings.Cut(kv, "=")
 		env = append(env, acp.EnvVariable{Name: k, Value: v})
+	}
+	if mcpbus.OwnWeb(meta.Agent) {
+		env = append(env, acp.EnvVariable{Name: mcpbus.EnvWeb, Value: "own"})
 	}
 	if meta.Role == agentd.RoleSecretary {
 		// The secretary's own tools (secretary.go), and no browser.

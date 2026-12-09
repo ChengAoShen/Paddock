@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"paddock/internal/config"
+	"paddock/internal/modelinfo"
 )
 
 // GitHub Copilot, reached the way the VS Code extension reaches it.
@@ -51,8 +52,19 @@ type CopilotProvider struct {
 
 	mu       sync.Mutex
 	models   map[string][]Format
+	infos    map[string]modelinfo.Info
 	order    []string
 	listedAt time.Time
+}
+
+// ModelInfo is what Copilot's model listing says of model: the prompt it
+// takes (max_prompt_tokens, else the window), its reply limit, efforts and
+// whether it sees images.
+func (p *CopilotProvider) ModelInfo(model string) (modelinfo.Info, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	in, ok := p.infos[model]
+	return in, ok
 }
 
 // NewCopilotProvider reads the editor sign-ins (apps.json, hosts.json), or
@@ -302,7 +314,16 @@ func (p *CopilotProvider) list(ctx context.Context) {
 			ModelPickerEnabled bool     `json:"model_picker_enabled"`
 			SupportedEndpoints []string `json:"supported_endpoints"`
 			Capabilities       struct {
-				Type string `json:"type"`
+				Type   string `json:"type"`
+				Limits struct {
+					Window int `json:"max_context_window_tokens"`
+					Prompt int `json:"max_prompt_tokens"`
+					Output int `json:"max_output_tokens"`
+				} `json:"limits"`
+				Supports struct {
+					Vision  bool     `json:"vision"`
+					Efforts []string `json:"reasoning_effort"`
+				} `json:"supports"`
 			} `json:"capabilities"`
 		} `json:"data"`
 	}
@@ -310,11 +331,18 @@ func (p *CopilotProvider) list(ctx context.Context) {
 		return
 	}
 	models := map[string][]Format{}
+	infos := map[string]modelinfo.Info{}
 	var order []string
 	for _, m := range list.Data {
 		if m.Capabilities.Type != "" && m.Capabilities.Type != "chat" {
 			continue
 		}
+		lim, sup := m.Capabilities.Limits, m.Capabilities.Supports
+		window := lim.Prompt // what Copilot refuses a longer prompt by
+		if window <= 0 {
+			window = lim.Window
+		}
+		infos[m.ID] = modelinfo.Info{Window: window, MaxOutput: lim.Output, Efforts: sup.Efforts, Images: sup.Vision}
 		var fs []Format
 		eps := strings.Join(m.SupportedEndpoints, " ")
 		if strings.Contains(eps, "/v1/messages") {
@@ -332,7 +360,7 @@ func (p *CopilotProvider) list(ctx context.Context) {
 		models[m.ID] = fs
 	}
 	p.mu.Lock()
-	p.models, p.order = models, order
+	p.models, p.infos, p.order = models, infos, order
 	p.mu.Unlock()
 }
 

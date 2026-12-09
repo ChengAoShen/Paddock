@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"paddock/internal/config"
+	"paddock/internal/modelinfo"
 )
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
@@ -42,8 +43,19 @@ type KeyProvider struct {
 
 	mu       sync.Mutex
 	models   []string
+	windows  map[string]int // as the vendor's /models reports them
 	fixed    bool
 	listedAt time.Time
+}
+
+// ModelInfo is the window the vendor's own /models reports for model, for
+// a vendor that reports one (context_length: OpenRouter, Moonshot;
+// context_window: others).
+func (p *KeyProvider) ModelInfo(model string) (modelinfo.Info, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	w, ok := p.windows[model]
+	return modelinfo.Info{Window: w}, ok && w > 0
 }
 
 // NewKeyProvider builds a provider from config: from a preset (and plan), or
@@ -235,15 +247,21 @@ func (p *KeyProvider) Models(ctx context.Context) []string {
 	defer resp.Body.Close()
 	var list struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID     string `json:"id"`
+			Length int    `json:"context_length"`
+			Window int    `json:"context_window"`
 		} `json:"data"`
 	}
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&list) != nil {
 		return p.models
 	}
 	p.models = p.models[:0]
+	p.windows = map[string]int{}
 	for _, m := range list.Data {
 		p.models = append(p.models, m.ID)
+		if w := max(m.Length, m.Window); w > 0 {
+			p.windows[m.ID] = w
+		}
 	}
 	return p.models
 }

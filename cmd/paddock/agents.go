@@ -203,6 +203,9 @@ func runUse(cfg *config.Config, _ *slog.Logger, args []string) {
 	if a.ID != "claude" {
 		t.Gateway = true
 	}
+	if t.Gateway {
+		t.Info = agentcfg.FactsAt(t.Base, t.Model) // its window, told in the agent's config
+	}
 	ch, err := agentcfg.Use(agentcfg.System(), a, t, dry)
 	if err != nil {
 		fatal("%v", err)

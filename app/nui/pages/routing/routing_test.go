@@ -62,8 +62,7 @@ func absent(t *testing.T, tt *ui.Tester, texts ...string) {
 	}
 }
 
-// A full device switches the Hub's failover from a joined machine, and
-// has every button.
+// A full device has every button from a joined machine.
 func TestJoinedFailoverFull(t *testing.T) {
 	src := &joined{Mock: client.NewMock(false), perm: "full"}
 	tt := routingApp(t, src)
@@ -75,15 +74,6 @@ func TestJoinedFailoverFull(t *testing.T) {
 			t.Errorf("%q missing with full permission", s)
 		}
 	}
-	if err := tt.Click("Only when out of quota"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 10 && len(src.set) == 0; i++ {
-		tt.Frame()
-	}
-	if len(src.set) != 1 || src.set[0] != "quota" {
-		t.Fatalf("set %v", src.set)
-	}
 }
 
 // This machine as the Hub: everything.
@@ -92,14 +82,14 @@ func TestHubHasAll(t *testing.T) {
 	if tt.HasText("Changing routing needs full permission on") {
 		t.Fatal("the Hub itself told it lacks permission")
 	}
-	for _, s := range append(hidden, "Only when out of quota", "Try it") {
+	for _, s := range hidden {
 		if !tt.HasText(s) {
 			t.Errorf("%q missing on the Hub", s)
 		}
 	}
 }
 
-// Less than full: the flow, the groups, Try it and the log work; what
+// Less than full: the flow, the groups and the log work; what
 // changes anything is hidden, the failover is text; one line says why.
 func TestJoinedApprove(t *testing.T) {
 	src := &joined{Mock: client.NewMock(false), perm: "approve"}
@@ -107,12 +97,12 @@ func TestJoinedApprove(t *testing.T) {
 	if !tt.HasText("Changing routing needs full permission on Mini") {
 		t.Fatalf("%q", tt.Texts())
 	}
-	for _, s := range []string{"Where requests go", "group/auto", "group/coding", "Try it", "Recent requests"} {
+	for _, s := range []string{"Where requests go", "group/auto", "group/coding", "Recent requests"} {
 		if !tt.HasText(s) {
 			t.Errorf("%q missing: it stays visible", s)
 		}
 	}
-	absent(t, tt, append(hidden, "Only when out of quota", "Import routing…", "Export routing…", "Undo import")...)
+	absent(t, tt, append(hidden, "Import routing…", "Export routing…", "Undo import")...)
 	if !tt.HasText("On") {
 		t.Error("the failover setting is not shown")
 	}
@@ -130,5 +120,5 @@ func TestJoinedOldRouting(t *testing.T) {
 	if !tt.HasText("Update Paddock on Mini to manage routing from here") {
 		t.Fatalf("%q", tt.Texts())
 	}
-	absent(t, tt, append(hidden, "Only when out of quota")...)
+	absent(t, tt, hidden...)
 }

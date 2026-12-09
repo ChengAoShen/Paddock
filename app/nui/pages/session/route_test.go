@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -15,7 +16,7 @@ func TestHeaderRouteAndDirectModels(t *testing.T) {
 	if !tt.HasText("Quota pool") {
 		t.Errorf("pooled session: no route in %q", tt.Texts())
 	}
-	if err := tt.Click("Claude Code · Claude Opus 5.5"); err != nil { // the model by its row's name
+	if err := clickButton(tt, "Claude Code · Claude Opus 5.5"); err != nil { // the model by its button's name
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -29,11 +30,23 @@ func TestHeaderRouteAndDirectModels(t *testing.T) {
 	if !tt.HasText("Direct (OpenCode sign-in)") {
 		t.Errorf("direct session: no route in %q", tt.Texts())
 	}
-	if err := tt.Click("OpenCode · glm-5.3"); err != nil {
+	if err := clickButton(tt, "OpenCode · glm-5.3"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if tt.HasText("Pools") || tt.HasText("group/coding") {
 		t.Errorf("direct session is offered the pool: %q", tt.Texts())
 	}
+}
+
+// clickButton clicks the button named name (a text of the same words may
+// come before it, as the header's line under the name).
+func clickButton(tt *ui.Tester, name string) error {
+	for _, x := range tt.AccessAll() {
+		if x.Name == name && x.Focusable {
+			tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+			return nil
+		}
+	}
+	return fmt.Errorf("no button %q", name)
 }

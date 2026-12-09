@@ -29,8 +29,8 @@ package team
 //
 // An agent's tool call waits for the answer at most consultSync (an agent
 // may give up on a tool call that takes long): a later answer comes to it
-// as a "[Paddock advisor answer]" message, a later review as a
-// "[Paddock advisor]" one, or as the report going through by itself.
+// as a "[Paddock review]" message, a later review as one too, or as the
+// report going through by itself.
 
 import (
 	"context"
@@ -290,7 +290,7 @@ func (h *Hub) startAdvisor(ctx context.Context, team string, lead store.Session,
 func advisorBrief() string {
 	return `You are the advisor of a Paddock agent team: a strong model that the team's working agents (a fast executor, or a lead and its workers) consult at the moments that matter. You do not do the work and you never change anything: no edits, no commands that write, install, commit or push. You may read files and run read-only commands in the project folder (the lead's working copy); anything else is refused. A teammate's own changes come to you with each consultation, as a diff.
 
-Each consultation starts with "[Paddock consult]": the task, who asks, what Paddock sees of their work (their changes, their plan, their last messages) and the question. Answer it:
+Each consultation starts with "[Paddock review]": the task, who asks, what Paddock sees of their work (their changes, their plan, their last messages) and the question. Answer it:
 - concretely and briefly: the few things that matter most, with files and lines where you can; no preamble, no praise, no repeating what you were told;
 - when you see a real problem (a wrong approach, a bug, a missed requirement, a risk to data), say plainly "Do not proceed", why, and what to do instead;
 - in the language the task is written in.
@@ -507,9 +507,9 @@ func (h *Hub) consultMessage(job consultJob, token string) string {
 	}
 	switch job.kind {
 	case "review":
-		fmt.Fprintf(&b, "[Paddock consult] %s — %s reports its task done; Paddock asks you to review the result first.\n", token, who)
+		fmt.Fprintf(&b, "[Paddock review] %s — %s reports its task done; Paddock asks you to review the result first.\n", token, who)
 	default:
-		fmt.Fprintf(&b, "[Paddock consult] %s — %s asks for your advice.\n", token, who)
+		fmt.Fprintf(&b, "[Paddock review] %s — %s asks for your advice.\n", token, who)
 	}
 	about := job.about
 	if about.ID == "" {
@@ -687,7 +687,7 @@ func (h *Hub) consult(me store.Session, question, extra string) (mcpbus.Result, 
 		a := <-ch
 		h.consulted(me, job, a, true)
 	}()
-	return mcpbus.Text("The advisor is still thinking. Its answer will come to you as a [Paddock advisor answer] message: carry on with what does not depend on it."), nil
+	return mcpbus.Text("The advisor is still thinking. Its answer will come to you as a [Paddock review] message: carry on with what does not depend on it."), nil
 }
 
 // consulted hands the answer over: as the tool result, or (late) as a
@@ -696,7 +696,7 @@ func (h *Hub) consulted(me store.Session, job consultJob, a consultAnswer, late 
 	if a.Err != nil {
 		text := "The advisor could not answer (" + a.Err.Error() + "): carry on with your own judgment."
 		if late {
-			h.promptLate(me.ID, "[Paddock advisor answer] "+text)
+			h.promptLate(me.ID, "[Paddock review] "+text)
 		}
 		return mcpbus.Text(text)
 	}
@@ -704,7 +704,7 @@ func (h *Hub) consulted(me store.Session, job consultJob, a consultAnswer, late 
 		h.advNotice(me.ID, "objected", "The advisor objected", a, job.question)
 	}
 	if late {
-		h.promptLate(me.ID, fmt.Sprintf("[Paddock advisor answer] The advisor's answer to your question %q:\n\n%s", firstLine(job.question, 200), consultFormat(a)))
+		h.promptLate(me.ID, fmt.Sprintf("[Paddock review] The advisor's answer to your question %q:\n\n%s", firstLine(job.question, 200), consultFormat(a)))
 	}
 	return mcpbus.Text(consultFormat(a))
 }
@@ -747,7 +747,7 @@ func (h *Hub) reviewGate(me store.Session, summary string) (res mcpbus.Result, h
 		a := <-ch
 		h.reviewed(me, summary, c, a, true)
 	}()
-	return mcpbus.Text("Held while the advisor reviews your result. If it approves, your report goes through by itself; if not, its review comes to you as a [Paddock advisor] message."), true, ""
+	return mcpbus.Text("Held while the advisor reviews your result. If it approves, your report goes through by itself; if not, its review comes to you as a [Paddock review] message."), true, ""
 }
 
 // reviewed acts on a review: approve (or no verdict, or no answer) lets
@@ -763,7 +763,7 @@ func (h *Hub) reviewed(me store.Session, summary string, c AdvisorConfig, a cons
 		if _, err := h.doReport(me, "done", summary, mark); err != nil {
 			h.log.Warn("report after review", "session", me.ID, "err", err)
 		}
-		h.promptLate(me.ID, "[Paddock advisor] "+note+" Your done report went through.")
+		h.promptLate(me.ID, "[Paddock review] "+note+" Your done report went through.")
 		return mcpbus.Result{}, true, mark
 	}
 	if a.Err != nil {
@@ -779,7 +779,7 @@ func (h *Hub) reviewed(me store.Session, summary string, c AdvisorConfig, a cons
 	}
 	h.advUpdate(me.Team, func(r *advisorRecord) { r.Rounds[me.ID] = held })
 	h.advNotice(me.ID, "held", "The advisor asked for changes", a, "")
-	text := fmt.Sprintf("[Paddock advisor] Held: the advisor asked for changes before this is reported done (review %d of %d).\n\n%s\n\nRevise, then call report(status=\"done\") again.", held, c.Rounds, consultFormat(a))
+	text := fmt.Sprintf("[Paddock review] Held: the advisor asked for changes before this is reported done (review %d of %d).\n\n%s\n\nRevise, then call report(status=\"done\") again.", held, c.Rounds, consultFormat(a))
 	if late {
 		h.promptLate(me.ID, text)
 		return mcpbus.Result{}, true, ""

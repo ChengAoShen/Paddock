@@ -432,13 +432,12 @@ Agent 的产出不只是代码。用户需要看图片、看页面、开 PDF、�
 | 团队 | `list_teammates` | 队友：角色、Agent、模型、状态、设备 |
 | | `send_message(to, text, attachments)` / `read_inbox` / `wait_for_message` | 队友之间、和人之间发消息 |
 | | `delegate(task, to?, agent?, model?, device?)` | 派活给队友或新开一个 Agent（任意厂商、任意设备） |
-| | `ask(capability, question)` | **按能力求助**：例如"让最擅长前端的看一下"、"找个能看图的模型描述这张图"，Paddock 选合适的 Agent / 模型回答 |
+| | `consult(question, context?)` | 问团队的顾问（有顾问的团队）。按能力求助的 `ask` 已去掉：找队友用 `delegate` / `send_message`，看图用 `vision` |
 | | `report(status, summary)` | 汇报进度 / 完成，更新看板 |
 | 交付 | `share(path or snippet, to)` | 把文件、diff、截图发给队友 |
 | | `present(path or url, title)` | 交付给人看（进交付物页、推送到手机） |
-| | `publish(path)` | 发布为分享链接 |
 | 能力借用 | `generate_image(prompt, size, refs)` | 生成图片：用池子里能画图的订阅（如 ChatGPT / Codex 的图片生成、Gemini、国内图像模型） |
-| | `web_search(query)` / `web_fetch(url)` | 给不会联网的模型加搜索 |
+| | `web_search(query)` / `web_fetch(url)` | 给不会联网的模型加搜索；Claude Code、Codex 有自己的，不再给 |
 | | `screenshot(url or app)` | 截图页面，供 Agent 自己验证前端 |
 | | `vision(image, question)` | 让不支持图片的模型借用视觉模型看图 |
 

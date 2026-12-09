@@ -5,9 +5,11 @@ import (
 	"fmt"
 
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"paddock/internal/agentcfg/edit"
+	"paddock/internal/modelinfo"
 )
 
 // Each agent's wiring, per its docs: the gateway as a provider of its own
@@ -44,6 +46,22 @@ func init() {
 }
 
 func (w *Wiring) v1() string { return strings.TrimRight(w.Base, "/") + "/v1" }
+
+// window is the model's context window as a program is told it: the one
+// Paddock knows, else modelinfo.Unknown.
+func (w *Wiring) window() int { return w.Info.WindowOr() }
+
+// reasons says the model takes reasoning efforts, as far as Paddock knows.
+func (w *Wiring) reasons() bool { return len(w.Info.Efforts) > 0 }
+
+// inputs are the kinds of input the model takes, in the words of the
+// programs that take a list (Pi, OpenClaw, OpenCode).
+func (w *Wiring) inputs() []string {
+	if w.Info.Images {
+		return []string{"text", "image"}
+	}
+	return []string{"text"}
+}
 
 // value decodes a JSON value at path (nil when missing).
 func value(d edit.Doc, path ...string) any {
@@ -147,6 +165,11 @@ func wireClaude(w *Wiring) error {
 			return err
 		}
 	}
+	// the window Claude Code takes a model it does not know for (facts.go);
+	// a Claude model it knows by its name
+	if !modelinfo.ClaudeNamed(w.Model) {
+		return d.Set(strconv.Itoa(w.window()), "env", claudeContextEnv)
+	}
 	return nil
 }
 
@@ -173,6 +196,11 @@ func wireCodex(w *Wiring) error {
 		if err := d.Set(kv[1], kv[0]); err != nil {
 			return err
 		}
+	}
+	// the window Codex compacts against, for a model its own catalog does
+	// not have (a pool session gets a whole catalog instead: codexcat)
+	if err := d.Set(w.window(), "model_context_window"); err != nil {
+		return err
 	}
 	for _, kv := range [][2]string{{"name", "Paddock"}, {"base_url", w.v1()}, {"wire_api", "responses"},
 		{"experimental_bearer_token", w.Key}} {
@@ -229,7 +257,16 @@ func wireOpenCode(w *Wiring) error {
 	if err != nil {
 		return err
 	}
-	models := map[string]any{w.Model: map[string]any{"name": w.Model}}
+	// limit: the window and the reply limit (0, OpenCode's own default,
+	// when not known), which OpenCode compacts by; modalities its input
+	m := map[string]any{"name": w.Model, "limit": map[string]any{"context": w.window(), "output": w.Info.MaxOutput}}
+	if w.Info.Images {
+		m["modalities"] = map[string]any{"input": w.inputs(), "output": []string{"text"}}
+	}
+	if w.reasons() {
+		m["reasoning"] = true
+	}
+	models := map[string]any{w.Model: m}
 	if OpenCodeV2(w.Version, d) {
 		err = d.Set(map[string]any{"name": "Paddock", "package": "@opencode/ai/providers/openai-compatible",
 			"settings": map[string]any{"baseURL": w.v1(), "apiKey": w.Key}, "models": models}, "providers", ours)
@@ -275,13 +312,15 @@ func wireQwen(w *Wiring) error {
 	}
 	if m := major(w.Version); m >= 1 || m < 0 && d.Has("providers") {
 		if err := d.Set(map[string]any{"baseUrl": w.v1(), "apiKey": w.Key, "model": w.Model,
-			"models": []any{map[string]any{"model": w.Model, "displayName": w.Model}}}, "providers", ours); err != nil {
+			"models": []any{map[string]any{"model": w.Model, "displayName": w.Model, "contextWindow": w.window(),
+				"capabilities": map[string]any{"vision": w.Info.Images}}}}, "providers", ours); err != nil {
 			return err
 		}
 		return d.Set(ours+"/"+w.Model, "model", "name")
 	}
 	l := without(value(d, "modelProviders", "openai"), "envKey", is(qwenKeyEnv))
-	l = append(l, map[string]any{"id": w.Model, "name": w.Model, "baseUrl": w.v1(), "envKey": qwenKeyEnv})
+	l = append(l, map[string]any{"id": w.Model, "name": w.Model, "baseUrl": w.v1(), "envKey": qwenKeyEnv,
+		"generationConfig": map[string]any{"contextWindowSize": w.window()}})
 	if err := d.Set(l, "modelProviders", "openai"); err != nil {
 		return err
 	}
@@ -328,14 +367,17 @@ func wireKimi(w *Wiring) error {
 		{[]string{"providers", ours, "api_key"}, w.Key},
 		{[]string{"models", ours + "/" + w.Model, "provider"}, ours},
 		{[]string{"models", ours + "/" + w.Model, "model"}, w.Model},
-		{[]string{"models", ours + "/" + w.Model, "max_context_size"}, 128000},
+		{[]string{"models", ours + "/" + w.Model, "max_context_size"}, w.window()},
 		{[]string{"default_model"}, ours + "/" + w.Model},
 	} {
 		if err := d.Set(kv.v, kv.path...); err != nil {
 			return err
 		}
 	}
-	return nil
+	if w.Info.MaxOutput > 0 {
+		return d.Set(w.Info.MaxOutput, "models", ours+"/"+w.Model, "max_output_size")
+	}
+	return d.Delete("models", ours+"/"+w.Model, "max_output_size")
 }
 
 func stateKimi(e Env, base string) State {
@@ -363,8 +405,17 @@ func wireCopilot(w *Wiring) error {
 	}
 	provs := append(without(value(p, "providers"), "name", is(ours)),
 		map[string]any{"name": ours, "type": "openai", "baseUrl": w.v1(), "apiKey": w.Key})
-	models := append(without(value(p, "models"), "provider", is(ours)),
-		map[string]any{"id": w.Model, "provider": ours, "name": w.Model})
+	// BYOK's limits: the window, the prompt (the window less the reply) and
+	// the reply; capabilities.supports.vision its image input
+	m := map[string]any{"id": w.Model, "provider": ours, "name": w.Model, "maxContextWindowTokens": w.window(),
+		"maxPromptTokens": w.window(), "capabilities": map[string]any{"supports": map[string]any{"vision": w.Info.Images}}}
+	if out := w.Info.MaxOutput; out > 0 {
+		m["maxOutputTokens"] = out
+		if out < w.window() {
+			m["maxPromptTokens"] = w.window() - out
+		}
+	}
+	models := append(without(value(p, "models"), "provider", is(ours)), m)
 	if err := p.Set(provs, "providers"); err != nil {
 		return err
 	}
@@ -397,13 +448,18 @@ func crushData(e Env) string {
 	return filepath.Join(base, "crush", "crush.json")
 }
 
+// crushTokens is the reply limit Crush is told for a model whose own is not
+// known: what it caps a reply at when told none (Magpie's reading).
+const crushTokens = 16384
+
 func wireCrush(w *Wiring) error {
 	d, err := w.Doc(w.files.Config)
 	if err != nil {
 		return err
 	}
 	if err := d.Set(map[string]any{"name": "Paddock", "type": "openai-compat", "base_url": w.v1(), "api_key": w.Key,
-		"models": []any{map[string]any{"id": w.Model, "name": w.Model, "context_window": 128000, "default_max_tokens": 8192}}},
+		"models": []any{map[string]any{"id": w.Model, "name": w.Model, "context_window": w.window(), "default_max_tokens": or(w.Info.MaxOutput, crushTokens),
+			"can_reason": w.reasons(), "supports_attachments": w.Info.Images}}},
 		"providers", ours); err != nil {
 		return err
 	}
@@ -439,6 +495,10 @@ func stateCrush(e Env, base string) State {
 
 // ---- Factory Droid: settings.json customModels ----
 
+// droidTokens is the reply limit Droid is told for a model whose own is
+// not known (what Paddock told it before it knew any).
+const droidTokens = 16384
+
 func wireDroid(w *Wiring) error {
 	d, err := w.Doc(w.files.Config)
 	if err != nil {
@@ -447,7 +507,8 @@ func wireDroid(w *Wiring) error {
 	id := "custom:" + ours + "/" + w.Model
 	l := without(value(d, "customModels"), "id", func(s string) bool { return strings.HasPrefix(s, "custom:"+ours+"/") })
 	l = append(l, map[string]any{"id": id, "model": w.Model, "displayName": "Paddock: " + w.Model, "baseUrl": w.v1(),
-		"apiKey": w.Key, "provider": "generic-chat-completion-api", "maxOutputTokens": 16384})
+		"apiKey": w.Key, "provider": "generic-chat-completion-api", "maxContextLimit": w.window(),
+		"maxOutputTokens": or(w.Info.MaxOutput, droidTokens), "noImageSupport": !w.Info.Images})
 	if err := d.Set(l, "customModels"); err != nil {
 		return err
 	}
@@ -479,7 +540,7 @@ func wireGoose(w *Wiring) error {
 		"name": ours, "engine": "openai", "display_name": "Paddock",
 		"description": "Every model of Paddock's local gateway", "api_key_env": "", "base_url": w.v1(),
 		"headers": map[string]any{"Authorization": "Bearer " + w.Key}, "requires_auth": false,
-		"models": []any{map[string]any{"name": w.Model, "context_limit": 128000}}, "dynamic_models": false,
+		"models": []any{map[string]any{"name": w.Model, "context_limit": w.window(), "reasoning": w.reasons()}}, "dynamic_models": false,
 	} {
 		if err := p.Set(v, k); err != nil {
 			return err
@@ -590,8 +651,14 @@ func wirePi(w *Wiring) error {
 	if err != nil {
 		return err
 	}
+	// Pi takes a model it is told no window for for 128K, and caps its
+	// reply at 16384 without maxTokens
+	pm := map[string]any{"id": w.Model, "contextWindow": w.window(), "reasoning": w.reasons(), "input": w.inputs()}
+	if w.Info.MaxOutput > 0 {
+		pm["maxTokens"] = w.Info.MaxOutput
+	}
 	if err := m.Set(map[string]any{"baseUrl": w.v1(), "api": "openai-completions", "apiKey": w.Key,
-		"models": []any{map[string]any{"id": w.Model}}}, "providers", ours); err != nil {
+		"models": []any{pm}}, "providers", ours); err != nil {
 		return err
 	}
 	d, err := w.Doc(w.files.Config)
@@ -641,6 +708,7 @@ func wireHermes(w *Wiring) error {
 	}{
 		{[]string{"providers", ours, "base_url"}, w.v1()},
 		{[]string{"providers", ours, "api_key"}, w.Key},
+		{[]string{"providers", ours, "context_length"}, w.window()},
 		{[]string{"model", "provider"}, ours},
 		{[]string{"model", "default"}, w.Model},
 	} {
@@ -668,8 +736,12 @@ func wireOpenClaw(w *Wiring) error {
 	if err != nil {
 		return err
 	}
+	om := map[string]any{"id": w.Model, "name": w.Model, "contextWindow": w.window(), "reasoning": w.reasons(), "input": w.inputs()}
+	if w.Info.MaxOutput > 0 {
+		om["maxTokens"] = w.Info.MaxOutput
+	}
 	if err := d.Set(map[string]any{"baseUrl": w.v1(), "apiKey": w.Key, "api": "openai-completions",
-		"models": []any{map[string]any{"id": w.Model, "name": w.Model}}}, "models", "providers", ours); err != nil {
+		"models": []any{om}}, "models", "providers", ours); err != nil {
 		return err
 	}
 	ref := ours + "/" + w.Model
@@ -715,4 +787,12 @@ func stateQoder(e Env, base string) State {
 		return State{Model: m}
 	}
 	return State{Model: rest, Gateway: atBase(str(d, "providers", ours, "baseUrl"), base)}
+}
+
+// or is a, else b when a is not positive.
+func or(a, b int) int {
+	if a > 0 {
+		return a
+	}
+	return b
 }

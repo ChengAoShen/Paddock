@@ -17,6 +17,9 @@ import (
 // Board go there. The phone's own words name the place as this says it:
 // Devices › Phones.
 
+// pairDisc is the pairing code's size across.
+const pairDisc = 300
+
 // PhonesPath is where a phone is paired.
 const PhonesPath = "/devices?area=phones"
 
@@ -24,12 +27,12 @@ const PhonesPath = "/devices?area=phones"
 type pairState struct {
 	perm      string // what the next code gives: full, approve or view
 	offer     *PairingOffer
-	qr        ui.ImageSource
 	err       string
 	busy      bool
 	known     map[string]bool // the devices paired when the code was made
 	how       bool            // How to pair is open
 	resetting bool            // a new code comes after Paired with
+	pairedAt  time.Time       // when Paired with showed: its check draws from then
 }
 
 // PairedPhones counts the phones paired with the Hub.
@@ -97,17 +100,13 @@ func (a *App) newPairingCode() {
 	perm := a.pair.perm
 	run := func() {
 		off, err := dp.CreatePairingOffer(perm)
-		var img ui.ImageSource
-		if err == nil && off != nil && len(off.QR) > 0 {
-			img, _ = ui.DecodeImage(off.QR)
-		}
 		a.Update(func() {
 			a.pair.busy = false
 			if err != nil {
 				a.pair.err = ErrText(err)
 				return
 			}
-			a.pair.offer, a.pair.qr, a.pair.known = off, img, known
+			a.pair.offer, a.pair.known = off, known
 			a.tick(off)
 		})
 	}
@@ -223,18 +222,37 @@ func (a *App) PairBlock(c *ui.Context) {
 		if paired == nil && !st.busy && st.err == "" && (st.offer == nil || time.Now().After(st.offer.Expires)) {
 			a.newPairingCode()
 		}
-		ui.Box(c).Size(240, 240).Padding(8).Radius(8).Background(ui.RGB(255, 255, 255)).Border(1, k.Hairline).Shrink(0).Center().Children(func() {
-			switch {
-			case paired != nil:
-				Icon(c, "check", 48).TextColor(k.Green)
-			case st.qr != nil:
-				ui.Image(c, st.qr).Fill().Label(T("Pairing code"))
-			case st.busy:
-				ui.Spinner(c).Size(16, 16)
+		look := PairWaiting
+		switch {
+		case paired != nil:
+			look = PairDone
+			if st.pairedAt.IsZero() {
+				st.pairedAt = c.Now()
+			}
+		case st.offer != nil && time.Now().Before(st.offer.Expires):
+			look = PairLive
+		case st.offer != nil && !st.busy:
+			look = PairExpired
+		}
+		if paired == nil {
+			st.pairedAt = time.Time{}
+		}
+		url := ""
+		if st.offer != nil {
+			url = st.offer.URL
+		}
+		ui.Box(c).Size(pairDisc, pairDisc).Shrink(0).AlignSelf(ui.Center).Margin(4, 0, 4, 0).Children(func() {
+			PairCode(c, url, look, st.pairedAt, pairDisc)
+			if look == PairExpired {
+				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Children(func() {
+					if Btn(c, T("Refresh"), "arrow.uturn.backward", BtnPrimary, BtnMd).Clicked() {
+						a.newPairingCode()
+					}
+				})
 			}
 		})
 		if paired != nil {
-			ui.Text(c, T("Paired with {0}", paired.Name)).FontWeight(600).TextColor(k.GreenFG)
+			ui.Text(c, T("Paired with {0}", paired.Name)).FontWeight(600).TextColor(k.GreenFG).AlignSelf(ui.Center)
 			if !st.resetting {
 				st.resetting = true
 				reset := func() { st.resetting = false; a.newPairingCode() }
@@ -249,7 +267,7 @@ func (a *App) PairBlock(c *ui.Context) {
 		if joined {
 			line = T("Scan to pair with {0}", hubName)
 		}
-		ui.Text(c, line).FontSize(FSSm).TextColor(k.Text)
+		ui.Text(c, line).FontSize(FSSm).TextColor(k.Text).AlignSelf(ui.Center)
 		if st.err != "" {
 			ErrorText(c, st.err)
 		}
