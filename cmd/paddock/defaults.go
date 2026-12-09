@@ -83,6 +83,7 @@ func runDefault(cfg *config.Config, _ *slog.Logger, args []string) {
 		t := agentcfg.Target{Model: v.Model, Gateway: !v.Direct, Base: gatewayBase(cfg), Key: gatewayKey}
 		if t.Gateway {
 			t.Info = agentcfg.FactsAt(t.Base, t.Model) // its window, told in the agent's config
+			t.Pool = agentcfg.PoolAt(t.Base)
 		}
 		ch, err := agentcfg.Use(e, a, t, false)
 		if err != nil {

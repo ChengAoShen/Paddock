@@ -89,6 +89,9 @@ type ImportPlan struct {
 	MCP      []ImportMCP   `json:"mcp,omitempty"`
 	Skills   []ImportSkill `json:"skills,omitempty"`
 	Problems []string      `json:"problems,omitempty"`
+	// Sync is what giving the changed library to the programs did (the
+	// Hub does it by itself after an import).
+	Sync *SyncReport `json:"sync,omitempty"`
 }
 
 // ImportMCP is one server in a plan, without values.
@@ -116,6 +119,10 @@ type ImportMCP struct {
 	// OAuth says the server asks for a sign-in.
 	OAuth string   `json:"oauth,omitempty"`
 	Notes []string `json:"notes,omitempty"`
+	// Tools are what a stdio server listed when it was started to check
+	// it; CheckError why it could not be.
+	Tools      []string `json:"tools,omitempty"`
+	CheckError string   `json:"check_error,omitempty"`
 	// Current: the library has a server by that name.
 	Current bool         `json:"current,omitempty"`
 	From    string       `json:"from"`
@@ -215,6 +222,8 @@ type wireMCP struct {
 	OAuth     string       `json:"oauth"`
 	Notes     []string     `json:"notes"`
 	Source    ImportOrigin `json:"source"`
+	Tools     []string     `json:"tools"`
+	CheckErr  string       `json:"check_error"`
 }
 
 type wirePlan struct {
@@ -222,6 +231,7 @@ type wirePlan struct {
 	MCP      []wireMCP     `json:"mcp"`
 	Skills   []ImportSkill `json:"skills"`
 	Problems []string      `json:"problems"`
+	Sync     *wireReport   `json:"sync"`
 }
 
 type wireMCPSource struct {
@@ -296,6 +306,9 @@ func wireSource(src ImportSource) (any, error) {
 // cleanPlan is the plan without values.
 func cleanPlan(w wirePlan) *ImportPlan {
 	p := &ImportPlan{DryRun: w.DryRun, Problems: w.Problems, Skills: w.Skills}
+	if w.Sync != nil {
+		p.Sync = w.Sync.report()
+	}
 	for _, m := range w.MCP {
 		p.MCP = append(p.MCP, cleanMCP(m))
 	}
@@ -311,7 +324,7 @@ func cleanPlan(w wirePlan) *ImportPlan {
 func cleanMCP(m wireMCP) ImportMCP {
 	s := m.Server
 	it := ImportMCP{Name: m.Name, Action: m.Action, Reason: m.Reason, From: m.From, Binary: m.Binary,
-		Network: maskURLs(m.Network), Secrets: m.Secrets, EnvNeeded: m.EnvNeeded, OAuth: m.OAuth, Notes: m.Notes,
+		Network: maskURLs(m.Network), Secrets: m.Secrets, EnvNeeded: m.EnvNeeded, OAuth: m.OAuth, Notes: m.Notes, Tools: m.Tools, CheckError: m.CheckErr,
 		Source: m.Source, Current: m.Current != nil, Env: sortedKeys(s.Env), Headers: sortedKeys(s.Headers)}
 	switch {
 	case s.URL == "":
@@ -550,9 +563,13 @@ func (l *Live) SyncLibrary(ctx context.Context, dryRun bool, agents []string) (*
 	if err := l.agentd.do(ctx, "POST", "/v1/library/sync", map[string]any{"dry_run": dryRun, "agents": agents}, &w); err != nil {
 		return nil, err
 	}
+	return w.report(), nil
+}
+
+func (w wireReport) report() *SyncReport {
 	r := &SyncReport{Problems: w.Problems, Changes: []SyncChange{}}
 	for _, c := range w.Changes {
 		r.Changes = append(r.Changes, SyncChange{Agent: c.Agent, Path: c.Path, What: c.What})
 	}
-	return r, nil
+	return r
 }

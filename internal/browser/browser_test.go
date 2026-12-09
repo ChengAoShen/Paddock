@@ -80,7 +80,8 @@ func TestSettings(t *testing.T) {
 	if b.Settings.AgentsOn() || b.Endpoint() != "http://127.0.0.1:9444" {
 		t.Errorf("saved: %+v %s", b.Settings, b.Endpoint())
 	}
-	if got := b.MCPCommand(); strings.Join(got, " ") != "npx -y @playwright/mcp@latest --cdp-endpoint http://127.0.0.1:9444" {
+	t.Setenv("PATH", t.TempDir()) // no playwright-mcp installed
+	if got := b.MCPCommand(); strings.Join(got, " ") != "npx -y @playwright/mcp@0.0.86 --cdp-endpoint http://127.0.0.1:9444" {
 		t.Errorf("mcp command %q", got)
 	}
 }
@@ -102,7 +103,10 @@ func TestEnsureNotInstalled(t *testing.T) {
 // The fake MCP server (the test binary): it answers every request with
 // its method.
 func TestMain(m *testing.M) {
-	if os.Getenv("BROWSER_FAKE_MCP") == "1" {
+	if v := os.Getenv("BROWSER_FAKE_MCP"); v != "" {
+		if v == "slow" {
+			time.Sleep(time.Second) // npx still asking a registry that does not answer
+		}
 		r := bufio.NewReader(os.Stdin)
 		for {
 			line, err := r.ReadBytes('\n')
@@ -210,4 +214,51 @@ func TestRealBrowser(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(b.Profile(), "Default")); err != nil {
 		t.Errorf("profile not in the temporary home: %v", err)
 	}
+}
+
+// TestServeMCPSlowStart: a server that does not answer initialize within
+// startBound leaves the agent with an answer and no tools at once; its
+// late answers are dropped.
+func TestServeMCPSlowStart(t *testing.T) {
+	t.Setenv("BROWSER_FAKE_MCP", "slow")
+	old := startBound
+	startBound = 100 * time.Millisecond
+	defer func() { startBound = old }()
+	b := New(t.TempDir())
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go func() {
+		_ = b.ServeMCP(context.Background(), inR, outW, []string{os.Args[0], "-test.run=^$"})
+		outW.Close()
+	}()
+	out := bufio.NewReader(outR)
+	read := func() map[string]any {
+		line, err := out.ReadBytes('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		_ = json.Unmarshal(line, &m)
+		return m
+	}
+	start := time.Now()
+	fmt.Fprintln(inW, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+	m := read()
+	res, _ := m["result"].(map[string]any)
+	if res == nil || res["echo"] != nil || res["protocolVersion"] != "2025-03-26" || time.Since(start) > 900*time.Millisecond {
+		t.Fatalf("initialize after %v: %v", time.Since(start), m)
+	}
+	fmt.Fprintln(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	m = read()
+	if m["id"] != float64(2) || fmt.Sprint(m["result"]) != "map[tools:[]]" {
+		t.Fatalf("tools/list: %v", m)
+	}
+	// The server wakes up: its answers to 1 and 2 are not passed on, a
+	// new request's is.
+	time.Sleep(1500 * time.Millisecond)
+	fmt.Fprintln(inW, `{"jsonrpc":"2.0","id":3,"method":"ping"}`)
+	if m = read(); m["id"] != float64(3) {
+		t.Fatalf("after the late start: %v", m)
+	}
+	inW.Close()
 }

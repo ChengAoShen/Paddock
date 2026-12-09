@@ -72,6 +72,9 @@ type Agent struct {
 	GatewayOnly bool `json:"gateway_only,omitempty"`
 	// SignIn is the agent's own sign-in its sessions need, when any.
 	SignIn string `json:"sign_in,omitempty"`
+	// Can is what the program was seen doing under Paddock (the catalog's
+	// record, with the version it was run at).
+	Can *agentcfg.Can `json:"can,omitempty"`
 }
 
 // TUI says how to run an agent's own interface in a terminal, continuing
@@ -122,7 +125,7 @@ func Builtins() []Agent {
 	if p, err := exec.LookPath("claude"); err == nil {
 		claude.Env = map[string]string{"CLAUDE_CODE_EXECUTABLE": p}
 	}
-	return withCatalog([]Agent{
+	return withCan(withCatalog([]Agent{
 		claude,
 		{
 			ID: "codex", Name: "Codex", Icon: "codex", Native: "codex",
@@ -170,7 +173,19 @@ func Builtins() []Agent {
 			Install: "npm i -g @qwen-code/qwen-code",
 			TUI:     &TUI{Command: "qwen", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
 		},
-	})
+	}))
+}
+
+// withCan gives each agent the catalog's record of what it can do.
+func withCan(list []Agent) []Agent {
+	for i, a := range list {
+		for _, c := range agentcfg.Agents {
+			if RegistryID(c.ID) == a.ID {
+				list[i].Can = c.Can
+			}
+		}
+	}
+	return list
 }
 
 // RegistryID is the id this registry gives a program that agentcfg's
@@ -189,6 +204,11 @@ func RegistryID(cfgID string) string {
 // "ask before changes" found none and left it on auto (seen with Goose 1.62).
 var catalogModes = map[string]*ModeMap{
 	"goose": {Ask: []string{"approve"}, Edit: []string{"smart_approve"}, Bypass: []string{"auto"}},
+	// Kimi Code 2.9.1: default (manual) asks, with the ask rules its
+	// wiring writes (agentcfg kimiAsk), before writes and edits too, and
+	// Paddock lets edits inside the workspace through in edit mode; auto
+	// asks nothing (its yolo still asks before risky commands).
+	"kimi": {Ask: []string{"default"}, Edit: []string{"default"}, Plan: []string{"plan"}, Bypass: []string{"auto"}},
 }
 
 // withCatalog adds the catalog's other ACP agents (Kimi Code, Copilot CLI,

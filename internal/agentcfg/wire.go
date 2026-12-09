@@ -39,6 +39,33 @@ type Target struct {
 	// told in its own words; a field left zero is not known, and a window
 	// not known is told as modelinfo.Unknown.
 	Info modelinfo.Info
+	// Pool is what the gateway lists (PoolAt): a program whose config
+	// holds a list of models gets them all beside Model, so its own model
+	// picker offers them and a conversation switches among them in place.
+	Pool []modelinfo.Listed
+}
+
+// PoolAt is the gateway's model list at base (nil when it cannot be asked).
+func PoolAt(base string) []modelinfo.Listed {
+	list, _ := modelinfo.Fetch(context.Background(), base)
+	return list
+}
+
+// others are the pool's models besides the wired one, each as a wiring of
+// that model (Model and Info), in the gateway's order.
+func (w *Wiring) others() []*Wiring {
+	var out []*Wiring
+	seen := map[string]bool{w.Model: true}
+	for _, l := range w.Pool {
+		if l.ID == "" || seen[l.ID] || !strings.Contains(l.ID, "/") {
+			continue
+		}
+		seen[l.ID] = true
+		o := *w
+		o.Model, o.Info = l.ID, l.Info()
+		out = append(out, &o)
+	}
+	return out
 }
 
 // FactsAt is what the gateway at base lists of model ("" when it cannot be

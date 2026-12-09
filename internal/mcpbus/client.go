@@ -73,11 +73,52 @@ func Main() error {
 		}
 		return waitRetrying(ctx, args, post)
 	}
-	tools := ToolsFor(os.Getenv(EnvWeb) == "own")
 	if os.Getenv(EnvRole) == "secretary" {
-		tools = SecretaryTools()
+		return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", SecretaryTools(), call)
 	}
-	return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", tools, call)
+	ownWeb := os.Getenv(EnvWeb) == "own"
+	set := func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		r, err := post(ctx, ToolsetCall, json.RawMessage(`{}`))
+		if err != nil || r.IsError {
+			return SetTeam // an agentd that cannot say: every tool, as before
+		}
+		return r.Joined()
+	}
+	var mu sync.Mutex
+	cur := set()
+	changed := make(chan struct{}, 1)
+	if cur == SetSolo {
+		go watchSet(set, toolsetPoll, func(s string) {
+			mu.Lock()
+			cur = s
+			mu.Unlock()
+			changed <- struct{}{}
+		})
+	}
+	tools := func() []Tool {
+		mu.Lock()
+		defer mu.Unlock()
+		return ToolsOf(cur, ownWeb)
+	}
+	return ServeDynamic(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", tools, call, changed)
+}
+
+// toolsetPoll is how often an agent on its own asks whether it has a
+// teammate yet.
+var toolsetPoll = 10 * time.Second
+
+// watchSet asks set every period until the session is in a team, then
+// tells to once and stops: a team's tools are not taken away again.
+func watchSet(set func() string, period time.Duration, to func(string)) {
+	for {
+		time.Sleep(period)
+		if s := set(); s == SetTeam {
+			to(s)
+			return
+		}
+	}
 }
 
 // Client is a minimal MCP client over a child process's stdio.
@@ -89,6 +130,8 @@ type Client struct {
 	wait  map[int64]chan rpcMsg
 	done  chan struct{}
 	Tools []Tool
+	// Changed receives a value at each notifications/tools/list_changed.
+	Changed chan struct{}
 }
 
 // Dial starts command with args and env (added to this process's) and
@@ -108,7 +151,7 @@ func Dial(ctx context.Context, command string, args []string, env []string) (*Cl
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &Client{cmd: cmd, in: in, wait: map[int64]chan rpcMsg{}, done: make(chan struct{})}
+	c := &Client{cmd: cmd, in: in, wait: map[int64]chan rpcMsg{}, done: make(chan struct{}), Changed: make(chan struct{}, 4)}
 	go c.read(out)
 	var init json.RawMessage
 	if err := c.call(ctx, "initialize", map[string]any{"protocolVersion": ProtocolVersion, "capabilities": map[string]any{},
@@ -117,15 +160,23 @@ func Dial(ctx context.Context, command string, args []string, env []string) (*Cl
 		return nil, err
 	}
 	_ = c.notify("notifications/initialized", map[string]any{})
+	if err := c.ListTools(ctx); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// ListTools asks the server for its tools again (into Tools).
+func (c *Client) ListTools(ctx context.Context) error {
 	var tl struct {
 		Tools []Tool `json:"tools"`
 	}
 	if err := c.call(ctx, "tools/list", map[string]any{}, &tl); err != nil {
-		c.Close()
-		return nil, err
+		return err
 	}
 	c.Tools = tl.Tools
-	return c, nil
+	return nil
 }
 
 func (c *Client) read(r io.Reader) {
@@ -134,7 +185,17 @@ func (c *Client) read(r io.Reader) {
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
 		var m rpcMsg
-		if json.Unmarshal(sc.Bytes(), &m) != nil || len(m.ID) == 0 {
+		if json.Unmarshal(sc.Bytes(), &m) != nil {
+			continue
+		}
+		if m.Method == "notifications/tools/list_changed" {
+			select {
+			case c.Changed <- struct{}{}:
+			default:
+			}
+			continue
+		}
+		if len(m.ID) == 0 {
 			continue
 		}
 		var id int64

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -262,9 +263,28 @@ func wireOpenCode(w *Wiring) error {
 	if err != nil {
 		return err
 	}
+	v2 := OpenCodeV2(w.Version, d)
+	models := map[string]any{w.Model: openCodeModel(w, v2)}
+	for _, o := range w.others() {
+		models[o.Model] = openCodeModel(o, v2)
+	}
+	if v2 {
+		err = d.Set(map[string]any{"name": "Paddock", "package": "@opencode/ai/providers/openai-compatible",
+			"settings": map[string]any{"baseURL": w.v1(), "apiKey": w.Key}, "models": models}, "providers", ours)
+	} else {
+		err = d.Set(map[string]any{"name": "Paddock", "npm": "@ai-sdk/openai-compatible",
+			"options": map[string]any{"baseURL": w.v1(), "apiKey": w.Key}, "models": models}, "provider", ours)
+	}
+	if err != nil {
+		return err
+	}
+	return d.Set(ours+"/"+w.Model, "model")
+}
+
+// openCodeModel is one model of OpenCode's paddock provider.
+func openCodeModel(w *Wiring, v2 bool) map[string]any {
 	// limit: the window and the reply limit, which OpenCode compacts by
 	m := map[string]any{"name": w.Model, "limit": map[string]any{"context": w.window(), "output": w.Info.MaxOutput}}
-	v2 := OpenCodeV2(w.Version, d)
 	if v2 {
 		// 2.x (verified with 2.4.6, packages/schema/src/config/provider.ts):
 		// no output limit falls back to its own 32K; the input kinds and
@@ -289,18 +309,7 @@ func wireOpenCode(w *Wiring) error {
 			m["reasoning"] = true
 		}
 	}
-	models := map[string]any{w.Model: m}
-	if v2 {
-		err = d.Set(map[string]any{"name": "Paddock", "package": "@opencode/ai/providers/openai-compatible",
-			"settings": map[string]any{"baseURL": w.v1(), "apiKey": w.Key}, "models": models}, "providers", ours)
-	} else {
-		err = d.Set(map[string]any{"name": "Paddock", "npm": "@ai-sdk/openai-compatible",
-			"options": map[string]any{"baseURL": w.v1(), "apiKey": w.Key}, "models": models}, "provider", ours)
-	}
-	if err != nil {
-		return err
-	}
-	return d.Set(ours+"/"+w.Model, "model")
+	return m
 }
 
 // OpenCodeV2 says whether the installed OpenCode is 2.x; with no binary to
@@ -334,28 +343,53 @@ func wireQwen(w *Wiring) error {
 		return err
 	}
 	if m := major(w.Version); m >= 1 || m < 0 && d.Has("providers") {
-		// 1.x (verified with 1.0.0-preview.2): a model's reply limit is
-		// maxOutputTokens (32000 without it); reasoning is off unless
-		// capabilities.thinking says it takes efforts
-		caps := map[string]any{"vision": w.Info.Images}
-		if w.reasons() {
-			caps["thinking"] = map[string]any{"modes": []string{"enabled"}, "supportsEffort": true,
-				"supportedEffortLevels": w.Info.Efforts, "requiresBudgetForEnabled": false}
-		}
-		pm := map[string]any{"model": w.Model, "displayName": w.Model, "contextWindow": w.window(), "capabilities": caps}
-		if w.Info.MaxOutput > 0 {
-			pm["maxOutputTokens"] = w.Info.MaxOutput
+		models := []any{qwen1Model(w)}
+		for _, o := range w.others() {
+			models = append(models, qwen1Model(o))
 		}
 		if err := d.Set(map[string]any{"baseUrl": w.v1(), "apiKey": w.Key, "model": w.Model,
-			"models": []any{pm}}, "providers", ours); err != nil {
+			"models": models}, "providers", ours); err != nil {
 			return err
 		}
 		return d.Set(ours+"/"+w.Model, "model", "name")
 	}
-	// 0.x (verified with 0.29.7): the reply limit is samplingParams
-	// (8192-32000 by its own guess without it), image input
-	// modalities.image (an image is sent as text for a model it does not
-	// know; one it knows by name it keeps), efforts capabilities.reasoning
+	l := without(value(d, "modelProviders", "openai"), "envKey", is(qwenKeyEnv))
+	l = append(l, qwen0Model(w))
+	for _, o := range w.others() {
+		l = append(l, qwen0Model(o))
+	}
+	if err := d.Set(l, "modelProviders", "openai"); err != nil {
+		return err
+	}
+	if err := d.Set(w.Key, "env", qwenKeyEnv); err != nil {
+		return err
+	}
+	return d.Set(w.Model, "model", "name")
+}
+
+// qwen1Model is one model of Qwen Code 1.x's paddock provider (verified
+// with 1.0.0-preview.2): a model's reply limit is maxOutputTokens (32000
+// without it); reasoning is off unless capabilities.thinking says it takes
+// efforts.
+func qwen1Model(w *Wiring) map[string]any {
+	caps := map[string]any{"vision": w.Info.Images}
+	if w.reasons() {
+		caps["thinking"] = map[string]any{"modes": []string{"enabled"}, "supportsEffort": true,
+			"supportedEffortLevels": w.Info.Efforts, "requiresBudgetForEnabled": false}
+	}
+	pm := map[string]any{"model": w.Model, "displayName": w.Model, "contextWindow": w.window(), "capabilities": caps}
+	if w.Info.MaxOutput > 0 {
+		pm["maxOutputTokens"] = w.Info.MaxOutput
+	}
+	return pm
+}
+
+// qwen0Model is one of Qwen Code 0.x's openai models (verified with
+// 0.29.7): the reply limit is samplingParams (8192-32000 by its own guess
+// without it), image input modalities.image (an image is sent as text for
+// a model it does not know; one it knows by name it keeps), efforts
+// capabilities.reasoning.
+func qwen0Model(w *Wiring) map[string]any {
 	gen := map[string]any{"contextWindowSize": w.window()}
 	if w.Info.Images {
 		gen["modalities"] = map[string]any{"image": true}
@@ -368,15 +402,7 @@ func wireQwen(w *Wiring) error {
 		pm["capabilities"] = map[string]any{"reasoning": map[string]any{"profile": "openai-effort",
 			"efforts": w.Info.Efforts, "defaultEffort": middle(w.Info.Efforts)}}
 	}
-	l := without(value(d, "modelProviders", "openai"), "envKey", is(qwenKeyEnv))
-	l = append(l, pm)
-	if err := d.Set(l, "modelProviders", "openai"); err != nil {
-		return err
-	}
-	if err := d.Set(w.Key, "env", qwenKeyEnv); err != nil {
-		return err
-	}
-	return d.Set(w.Model, "model", "name")
+	return pm
 }
 
 func stateQwen(e Env, base string) State {
@@ -406,38 +432,48 @@ func wireKimi(w *Wiring) error {
 		return err
 	}
 	// Kimi refuses a default_model or model naming something missing:
-	// provider first, then the model, then the default
-	for _, kv := range []struct {
-		path []string
-		v    any
-	}{
-		// "openai", not "kimi": the kimi type sends Moonshot's own
-		// "thinking" field, which the gateway passes on as it is, while
-		// the openai type sends reasoning_effort, which the gateway
-		// translates for every vendor (verified with kimi-code 2.9.1)
-		{[]string{"providers", ours, "type"}, "openai"},
-		{[]string{"providers", ours, "base_url"}, w.v1()},
-		{[]string{"providers", ours, "api_key"}, w.Key},
-		{[]string{"models", ours + "/" + w.Model, "provider"}, ours},
-		{[]string{"models", ours + "/" + w.Model, "model"}, w.Model},
-		{[]string{"models", ours + "/" + w.Model, "max_context_size"}, w.window()},
-		{[]string{"default_model"}, ours + "/" + w.Model},
-	} {
-		if err := d.Set(kv.v, kv.path...); err != nil {
+	// provider first, then the models, then the default.
+	// "openai", not "kimi": the kimi type sends Moonshot's own "thinking"
+	// field, which the gateway passes on as it is, while the openai type
+	// sends reasoning_effort, which the gateway translates for every
+	// vendor (verified with kimi-code 2.9.1)
+	for _, kv := range [][2]any{{"type", "openai"}, {"base_url", w.v1()}, {"api_key", w.Key}} {
+		if err := d.Set(kv[1], "providers", ours, kv[0].(string)); err != nil {
 			return err
 		}
 	}
-	// Kimi turns image input and thinking on only for a model that
-	// declares them (capabilities; support_efforts, default_effort):
-	// verified with kimi-code 2.9.1, dist/main.mjs's model schema
-	key := ours + "/" + w.Model
-	// Models of earlier wirings: their tables would stay in Kimi's model
-	// list, pointing at the pool with facts nobody updates.
+	keep := map[string]bool{}
+	for _, x := range append([]*Wiring{w}, w.others()...) {
+		keep[ours+"/"+x.Model] = true
+		if err := kimiModel(d, x); err != nil {
+			return err
+		}
+	}
+	if err := d.Set(ours+"/"+w.Model, "default_model"); err != nil {
+		return err
+	}
+	// Models of earlier wirings no longer in the pool: their tables would
+	// stay in Kimi's model list, pointing at the pool with facts nobody
+	// updates.
 	for _, m := range kimiModelTable.FindAllSubmatch(d.Bytes(), -1) {
-		if old := string(m[1]); old != key {
+		if old := string(m[1]); !keep[old] {
 			if err := d.Delete("models", old); err != nil {
 				return err
 			}
+		}
+	}
+	return kimiAsk(d)
+}
+
+// kimiModel writes the [models."paddock/…"] table of one model. Kimi turns
+// image input and thinking on only for a model that declares them
+// (capabilities; support_efforts, default_effort): verified with
+// kimi-code 2.9.1, dist/main.mjs's model schema.
+func kimiModel(d edit.Doc, w *Wiring) error {
+	key := ours + "/" + w.Model
+	for _, kv := range [][2]any{{"provider", ours}, {"model", w.Model}, {"max_context_size", w.window()}} {
+		if err := d.Set(kv[1], "models", key, kv[0].(string)); err != nil {
+			return err
 		}
 	}
 	caps := []string{"tool_use"}
@@ -450,11 +486,17 @@ func wireKimi(w *Wiring) error {
 		opt["capabilities"] = caps
 		opt["support_efforts"] = w.Info.Efforts
 		opt["default_effort"] = middle(w.Info.Efforts)
+		// Switched to from a model without efforts, the session's thinking
+		// is off, which Kimi refuses for a model that declares efforts but
+		// no off effort ("off-needs-offeffort", 2.9.1): the gateway takes
+		// "none" as reasoning off.
+		opt["off_effort"] = "none"
 	}
 	if w.Info.MaxOutput > 0 {
 		opt["max_output_size"] = w.Info.MaxOutput
 	}
-	for _, k := range []string{"capabilities", "support_efforts", "default_effort", "max_output_size"} {
+	for _, k := range []string{"capabilities", "support_efforts", "default_effort", "off_effort", "max_output_size"} {
+		var err error
 		if v, ok := opt[k]; ok {
 			err = d.Set(v, "models", key, k)
 		} else {
@@ -465,6 +507,35 @@ func wireKimi(w *Wiring) error {
 		}
 	}
 	return nil
+}
+
+// kimiAsk makes Kimi ask before it writes or edits a file. In its default
+// (manual) mode Kimi approves Write and Edit by itself when every path is
+// inside a git workspace (2.9.1, dist/main.mjs "git-cwd-write-approve"),
+// so Paddock's "ask before changes" did not ask; a user rule "ask" comes
+// before that step (and before yolo; not before auto, Paddock's bypass).
+// Paddock answers by the session's mode: edits inside the workspace go
+// through by themselves in edit mode. The person's own rules stay.
+func kimiAsk(d edit.Doc) error {
+	rules, _ := value(d, "permission", "ask").([]any)
+	have := map[string]bool{}
+	for _, r := range rules {
+		if m, ok := r.(map[string]any); ok && len(m) == 1 {
+			if t, ok := m["tool"].(string); ok {
+				have[t] = true
+			}
+		}
+	}
+	n := len(rules)
+	for _, t := range []string{"Write", "Edit"} {
+		if !have[t] {
+			rules = append(rules, map[string]any{"tool": t})
+		}
+	}
+	if len(rules) == n {
+		return nil
+	}
+	return d.Set(rules, "permission", "ask")
 }
 
 // middle is the effort a program starts on: "medium" when offered, else
@@ -501,11 +572,29 @@ func wireCopilot(w *Wiring) error {
 	}
 	provs := append(without(value(p, "providers"), "name", is(ours)),
 		map[string]any{"name": ours, "type": "openai", "baseUrl": w.v1(), "apiKey": w.Key})
-	// BYOK's limits: the window, the prompt (the window less the reply) and
-	// the reply; capabilities.supports.vision its image input, and
-	// .reasoning_effort (a list) the efforts it offers. Verified with
-	// Copilot CLI 1.0.123 without a GitHub sign-in: the window it holds a
-	// conversation to is maxPromptTokens.
+	models := append(without(value(p, "models"), "provider", is(ours)), copilotModel(w))
+	for _, o := range w.others() {
+		models = append(models, copilotModel(o))
+	}
+	if err := p.Set(provs, "providers"); err != nil {
+		return err
+	}
+	if err := p.Set(models, "models"); err != nil {
+		return err
+	}
+	d, err := w.Doc(w.files.Config)
+	if err != nil {
+		return err
+	}
+	return d.Set(ours+"/"+w.Model, "model")
+}
+
+// copilotModel is one BYOK model of the paddock provider. BYOK's limits:
+// the window, the prompt (the window less the reply) and the reply;
+// capabilities.supports.vision its image input, and .reasoning_effort (a
+// list) the efforts it offers. Verified with Copilot CLI 1.0.123 without a
+// GitHub sign-in: the window it holds a conversation to is maxPromptTokens.
+func copilotModel(w *Wiring) map[string]any {
 	sup := map[string]any{"vision": w.Info.Images}
 	if w.reasons() {
 		sup["reasoning_effort"] = w.Info.Efforts
@@ -518,18 +607,7 @@ func wireCopilot(w *Wiring) error {
 			m["maxPromptTokens"] = w.window() - out
 		}
 	}
-	models := append(without(value(p, "models"), "provider", is(ours)), m)
-	if err := p.Set(provs, "providers"); err != nil {
-		return err
-	}
-	if err := p.Set(models, "models"); err != nil {
-		return err
-	}
-	d, err := w.Doc(w.files.Config)
-	if err != nil {
-		return err
-	}
-	return d.Set(ours+"/"+w.Model, "model")
+	return m
 }
 
 func stateCopilot(e Env, base string) State {
@@ -664,15 +742,15 @@ func wireGoose(w *Wiring) error {
 	// catalog, so it is written only when Paddock knows; "reasoning" is
 	// read only by `goose configure` (verified with goose 1.62.0,
 	// crates/oi-kit-provider-types/src/base.rs)
-	gm := map[string]any{"name": w.Model, "context_limit": w.window(), "reasoning": w.reasons()}
-	if w.Info.Images {
-		gm["supports_vision"] = true
+	gms := []any{gooseModel(w)}
+	for _, o := range w.others() {
+		gms = append(gms, gooseModel(o))
 	}
 	for k, v := range map[string]any{
 		"name": ours, "engine": "openai", "display_name": "Paddock",
 		"description": "Every model of Paddock's local gateway", "api_key_env": "", "base_url": w.v1(),
 		"headers": map[string]any{"Authorization": "Bearer " + w.Key}, "requires_auth": false,
-		"models": []any{gm}, "dynamic_models": false,
+		"models": gms, "dynamic_models": false,
 	} {
 		if err := p.Set(v, k); err != nil {
 			return err
@@ -697,6 +775,14 @@ func wireGoose(w *Wiring) error {
 		return err
 	}
 	return d.Set(w.Model, "GOOSE_MODEL")
+}
+
+func gooseModel(w *Wiring) map[string]any {
+	gm := map[string]any{"name": w.Model, "context_limit": w.window(), "reasoning": w.reasons()}
+	if w.Info.Images {
+		gm["supports_vision"] = true
+	}
+	return gm
 }
 
 func stateGoose(e Env, base string) State {
@@ -788,16 +874,16 @@ func wirePi(w *Wiring) error {
 	}
 	// Pi takes a model it is told no window for for 128K, and caps its
 	// reply at 16384 without maxTokens
-	pm := map[string]any{"id": w.Model, "contextWindow": w.window(), "reasoning": w.reasons(), "input": w.inputs()}
-	if w.Info.MaxOutput > 0 {
-		pm["maxTokens"] = w.Info.MaxOutput
+	pms := []any{piModel(w)}
+	for _, o := range w.others() {
+		pms = append(pms, piModel(o))
 	}
 	// compat.sendSessionAffinityHeaders: Pi names its session in
 	// x-session-affinity, which the gateway's routing log keeps (verified
 	// with Pi 1.8.0, pi-ai/dist/api/openai-completions.js; every key here
 	// is in its models.json schema)
 	if err := m.Set(map[string]any{"baseUrl": w.v1(), "api": "openai-completions", "apiKey": w.Key,
-		"compat": map[string]any{"sendSessionAffinityHeaders": true}, "models": []any{pm}}, "providers", ours); err != nil {
+		"compat": map[string]any{"sendSessionAffinityHeaders": true}, "models": pms}, "providers", ours); err != nil {
 		return err
 	}
 	d, err := w.Doc(w.files.Config)
@@ -821,7 +907,58 @@ func wirePi(w *Wiring) error {
 	if err := d.Set(ours, "defaultProvider"); err != nil {
 		return err
 	}
-	return d.Set(w.Model, "defaultModel")
+	if err := d.Set(w.Model, "defaultModel"); err != nil {
+		return err
+	}
+	return piAsk(w, d)
+}
+
+// piAskJS is a Pi extension that asks before Pi writes, edits or runs a
+// command, in a Paddock session only (PADDOCK_SESSION, which agentd sets
+// and pi-acp passes on): Pi has no approvals of its own, and pi-acp turns
+// an extension's confirm into session/request_permission (pi-acp 0.0.35,
+// handleExtensionConfirm). Pi on its own, in a terminal, is unchanged.
+const piAskJS = `// Written by Paddock: asks before Pi writes, edits or runs a command,
+// in a Paddock session only.
+export default function (pi) {
+	if (!process.env.PADDOCK_SESSION) return;
+	pi.on("tool_call", async (event, ctx) => {
+		const t = event.toolName;
+		if ((t !== "write" && t !== "edit" && t !== "bash") || !ctx.hasUI) return undefined;
+		const i = event.input || {};
+		const title = t === "bash" ? "Run " + String(i.command || "") : (t === "write" ? "Write " : "Edit ") + String(i.path || "");
+		const ok = await ctx.ui.confirm(title.slice(0, 300), JSON.stringify(i).slice(0, 4000));
+		return ok ? undefined : { block: true, reason: "Not allowed" };
+	});
+}
+`
+
+// piAsk puts the asking extension in Paddock's folder and names it in
+// Pi's settings (extensions), where a restore takes it out again.
+func piAsk(w *Wiring, d edit.Doc) error {
+	if w.Env.Paddock == "" {
+		return nil
+	}
+	p := filepath.Join(w.Env.Paddock, "agents", "pi", "paddock-ask.js")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p, []byte(piAskJS), 0o644); err != nil {
+		return err
+	}
+	l, _ := value(d, "extensions").([]any)
+	if slices.Contains(l, any(p)) {
+		return nil
+	}
+	return d.Set(append(l, p), "extensions")
+}
+
+func piModel(w *Wiring) map[string]any {
+	pm := map[string]any{"id": w.Model, "contextWindow": w.window(), "reasoning": w.reasons(), "input": w.inputs()}
+	if w.Info.MaxOutput > 0 {
+		pm["maxTokens"] = w.Info.MaxOutput
+	}
+	return pm
 }
 
 func statePi(e Env, base string) State {
@@ -859,7 +996,7 @@ func wireHermes(w *Wiring) error {
 	}{
 		{[]string{"providers", ours, "base_url"}, w.v1()},
 		{[]string{"providers", ours, "api_key"}, w.Key},
-		{[]string{"providers", ours, "models"}, map[string]any{w.Model: pm}},
+		{[]string{"providers", ours, "models"}, hermesModels(w, pm)},
 		{[]string{"model", "provider"}, ours},
 		{[]string{"model", "default"}, w.Model},
 	} {
@@ -868,6 +1005,20 @@ func wireHermes(w *Wiring) error {
 		}
 	}
 	return nil
+}
+
+// hermesModels are the paddock provider's models: the wired one's facts
+// (pm), and the window of each of the pool's others.
+func hermesModels(w *Wiring, pm map[string]any) map[string]any {
+	out := map[string]any{w.Model: pm}
+	for _, o := range w.others() {
+		m := map[string]any{"context_length": o.window()}
+		if o.Info.Images {
+			m["supports_vision"] = true
+		}
+		out[o.Model] = m
+	}
+	return out
 }
 
 func stateHermes(e Env, base string) State {

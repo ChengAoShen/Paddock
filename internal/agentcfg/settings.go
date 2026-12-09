@@ -486,6 +486,16 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 			l.Args = append(l.Args, "--deny-tool="+strings.Join(deny, ","))
 		}
 		general(&l, s, dirs, skip) // auto-compact: Paddock's, between turns
+	case "opencode":
+		// OpenCode allows every edit and command unless its config says
+		// "ask" (2.4.6: a default allow-all rule; config rules come after
+		// it). Asked, its ACP server sends session/request_permission,
+		// and Paddock answers by the session's mode (edits inside the
+		// workspace in edit mode, everything in bypass). Given for this
+		// process only, in OPENCODE_CONFIG_CONTENT, which OpenCode merges
+		// over its config files: the person's own OpenCode is unchanged.
+		l.JSONEnv = map[string]map[string]any{"OPENCODE_CONFIG_CONTENT": {"permission": map[string]any{"edit": "ask", "bash": "ask"}}}
+		general(&l, s, dirs, skip)
 	default:
 		general(&l, s, dirs, skip) // so is this program's
 	}

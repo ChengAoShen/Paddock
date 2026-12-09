@@ -116,6 +116,7 @@ type Session struct {
 	m        *Manager
 	agent    Agent
 	envExtra map[string]string // from the create request; not persisted (may hold secrets)
+	started  time.Time         // when the agent's program was started
 
 	mu      sync.Mutex
 	saveMu  sync.Mutex
@@ -376,6 +377,7 @@ func (s *Session) start(resume bool) {
 			setEnv(env, k, v)
 		}
 	}
+	codexUnsigned(meta, gateway, env)
 	env["PADDOCK_SESSION"] = meta.ID
 	// A Claude Code adapter refuses to start inside another Claude Code
 	// session, and a Claude Code that sees a session's marks runs as its
@@ -404,7 +406,7 @@ func (s *Session) start(resume bool) {
 	}
 	go func() { <-client.Done(); logf.Close() }()
 	s.mu.Lock()
-	s.client = client
+	s.client, s.started = client, time.Now()
 	stopped := s.stopped
 	s.mu.Unlock()
 	if stopped {
@@ -579,15 +581,23 @@ func (s *Session) shutdown() {
 		s.log.Close()
 		s.log = nil
 	}
-	c := s.client
+	c, started := s.client, s.started
 	s.mu.Unlock()
 	if dropped {
 		s.save()
 	}
-	if c != nil {
-		go c.Close()
-	}
 	s.m.forget(s)
+	hermes := s.agent.ID == "hermes" && !started.IsZero()
+	if c != nil || hermes {
+		go func() {
+			if c != nil {
+				_ = c.Close()
+			}
+			if hermes {
+				s.m.stopHermesGateway(hermesHome(s.envExtra), started)
+			}
+		}()
+	}
 }
 
 // stop kills the agent.

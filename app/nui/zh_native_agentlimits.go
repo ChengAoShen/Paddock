@@ -11,6 +11,14 @@ func init() {
 		"{0} does not ask before changes. Use it only where that is fine.": "{0} 不会在改动前询问。只在可以接受的地方用它。",
 		"a Factory account (run droid once and sign in)":                   "Factory 账号（先运行一次 droid 并登录）",
 		"a Qoder account (run qodercli and use /login)":                    "Qoder 账号（运行 qodercli 并用 /login 登录）",
+		// what a program does under Paddock (Program.Can)
+		"Diffs":                  "差异",
+		"Model switch":           "原地换模型",
+		"Team tools":             "团队工具",
+		"no {0}":                 "没有{0}",
+		"All of it: {0}":         "全部可用：{0}",
+		"{0}; {1}":               "{0}；{1}",
+		"{0} (checked with {1})": "{0}（在 {1} 上验证）",
 	} {
 		zhNative[en] = zh
 	}

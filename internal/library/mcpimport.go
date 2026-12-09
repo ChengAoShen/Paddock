@@ -36,7 +36,7 @@ type MCPSource struct {
 	URL       string            `json:"url,omitempty"`
 	Transport string            `json:"transport,omitempty"` // http | sse; "" asks the server
 	Headers   map[string]string `json:"headers,omitempty"`
-	NoProbe   bool              `json:"no_probe,omitempty"` // don't contact the URL
+	NoProbe   bool              `json:"no_probe,omitempty"` // don't contact the URL or start the server
 	// Name names a URL's server, or a pasted single entry.
 	Name string `json:"name,omitempty"`
 	// Agents are agents (ids from the catalog, or claude-desktop, cursor,
@@ -69,6 +69,9 @@ func ImportMCP(ctx context.Context, e agentcfg.Env, src MCPSource, o Options) (*
 	p := &Plan{DryRun: o.DryRun, Problems: notes}
 	if err := planMCP(e, fs, o, p); err != nil {
 		return nil, err
+	}
+	if !src.NoProbe {
+		checkPlan(ctx, p)
 	}
 	if o.DryRun {
 		return p, nil
