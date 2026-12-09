@@ -535,6 +535,9 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 			}
 		})
+		if item(nui.T("Copy this conversation's diagnostics…"), "wrench", nui.T("For a problem report: kinds and times, no contents")).Chosen() {
+			p.Go("/settings?diagnose=" + a.ID) // settings/diagnose.go
+		}
 		if item(nui.T("Deliverables"), "photo.on.rectangle", "").Chosen() {
 			p.Go("/deliverables?session=" + a.ID)
 		}
