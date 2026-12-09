@@ -128,7 +128,23 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 	defer m.mu.Unlock()
 	m.nameAgentsLocked() // new agents get their role names (mock_names.go)
 	m.st.ws.Updated = time.Now().UTC()
-	return clone(&m.st.ws), nil
+	w := clone(&m.st.ws)
+	w.Projects = listedProjects(w) // projects.go: as the Hub's
+	return w, nil
+}
+
+// SetProjectFolder marks a sample project's folder as a Hub's session
+// list tells it: "gone" (deleted), "away" (its disk not connected) or ""
+// (there).
+func (m *Mock) SetProjectFolder(id, state string) {
+	m.mu.Lock()
+	for i := range m.st.ws.Projects {
+		if m.st.ws.Projects[i].ID == id {
+			m.st.ws.Projects[i].Gone, m.st.ws.Projects[i].Away = state == "gone", state == "away"
+		}
+	}
+	m.changedLocked()
+	m.mu.Unlock()
 }
 
 func (m *Mock) agentLocked(id string) *Agent {

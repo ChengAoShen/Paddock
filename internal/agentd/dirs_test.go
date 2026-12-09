@@ -1,10 +1,13 @@
 package agentd
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +176,57 @@ func TestCheckDirSoon(t *testing.T) {
 	}
 	if _, err := soon("held", "/Users/x/Downloads", func() (struct{}, error) { return struct{}{}, nil }); err == nil {
 		t.Fatalf("asked again while held: answered as if read")
+	}
+}
+
+// A session whose project folder is gone says so in the session list (and
+// stores nothing of it); the picker's recent projects leave out a folder
+// that is gone and the sessions the Hub has archived or deleted.
+func TestGoneAndHiddenProjects(t *testing.T) {
+	m := newManager(t)
+	base := t.TempDir()
+	keep, gone, archived := filepath.Join(base, "keep"), filepath.Join(base, "gone"), filepath.Join(base, "archived")
+	for _, d := range []string{keep, archived} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	for i, x := range []Meta{{ID: "aaaa01", Dir: keep}, {ID: "aaaa02", Dir: gone}, {ID: "aaaa03", Dir: archived}} {
+		x.Agent, x.Status, x.Updated = "fake", StatusStopped, now.Add(time.Duration(i)*time.Second)
+		if err := m.store.Save(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(m.Handler())
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/v1/sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []Meta
+	json.NewDecoder(res.Body).Decode(&list)
+	res.Body.Close()
+	for _, x := range list {
+		if x.DirGone != (x.ID == "aaaa02") {
+			t.Errorf("%s (%s) dir_gone %v", x.ID, x.Dir, x.DirGone)
+		}
+	}
+	if idx, _ := m.store.Index(); slices.ContainsFunc(idx, func(x Meta) bool { return x.DirGone }) {
+		t.Error("dir_gone was stored")
+	}
+	recent := func() []string {
+		r, err := m.Roots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Recent
+	}
+	if got := recent(); !slices.Equal(got, []string{archived, keep}) {
+		t.Errorf("recent %v (the gone folder is left out)", got)
+	}
+	m.SetHidden(func() map[string]bool { return map[string]bool{"aaaa03": true} })
+	if got := recent(); !slices.Equal(got, []string{keep}) {
+		t.Errorf("recent %v (the archived one is left out)", got)
 	}
 }

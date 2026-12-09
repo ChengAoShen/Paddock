@@ -61,12 +61,23 @@ func TestConversationSearchAndFilters(t *testing.T) {
 	}
 
 	// Archive, soft delete, purge.
+	hidden := func(want ...string) {
+		t.Helper()
+		ids, err := s.Hidden()
+		if err != nil {
+			t.Fatal(err)
+		}
+		eq(ids, want...)
+	}
+	hidden()
 	s.SetArchived([]string{"a"}, true)
+	hidden("a")
 	eq(list(ConvFilter{}), "b")
 	eq(list(ConvFilter{Status: "archived", Query: "软件"}), "a")
 	eq(list(ConvFilter{Status: "all"}), "b", "a")
 	s.SetArchived([]string{"a"}, false)
 	s.SoftDelete([]string{"b"})
+	hidden("b")
 	eq(list(ConvFilter{}), "a")
 	eq(list(ConvFilter{Status: "deleted"}), "b")
 	if r, _ := s.Conversation("b"); r.PurgeAt.Sub(r.DeletedAt) != PurgeAfter {
@@ -84,6 +95,7 @@ func TestConversationSearchAndFilters(t *testing.T) {
 	if _, err := s.Session("b"); err == nil {
 		t.Fatal("purged session still there")
 	}
+	hidden()
 	eq(list(ConvFilter{Query: "login", Status: "deleted"}))
 	var n int
 	s.db.QueryRow(`SELECT count(*) FROM message_fts WHERE message_fts MATCH '"login"'`).Scan(&n)

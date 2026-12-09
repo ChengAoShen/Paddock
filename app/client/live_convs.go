@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -231,13 +232,14 @@ type importError struct{ s string }
 
 func (e *importError) Error() string { return "import: " + e.s }
 
-// archivedSet keeps which sessions are archived, so the board leaves them
-// out (agentd's session index does not know): read at most every 30 s,
-// and again after an operation.
+// archivedSet keeps which sessions are archived, for a Hub without the
+// list of them (GET /v1/conversations/hidden, 0.0.9): read at most every
+// 30 s, and again after an operation.
 type archivedSet struct {
 	mu   sync.Mutex
 	ids  map[string]bool
 	read time.Time
+	old  time.Time // when the Hub last had no list of them
 }
 
 func (a *archivedSet) drop() {
@@ -247,27 +249,48 @@ func (a *archivedSet) drop() {
 }
 
 // withoutHidden takes the archived and deleted sessions out of the teams'
-// members, and the teams all of whose members went.
+// members, and the teams left with none: a team whose launch failed or
+// whose conversations were purged has nothing to show.
 func withoutHidden(teams []TeamStatus, hidden map[string]bool) []TeamStatus {
-	if len(hidden) == 0 {
-		return teams
-	}
 	out := make([]TeamStatus, 0, len(teams))
 	for _, t := range teams {
-		n := len(t.Members)
-		t.Members = slices.DeleteFunc(slices.Clone(t.Members), func(m TeamMember) bool { return hidden[m.ID] })
-		if n == 0 || len(t.Members) > 0 {
+		if len(hidden) > 0 {
+			t.Members = slices.DeleteFunc(slices.Clone(t.Members), func(m TeamMember) bool { return hidden[m.ID] })
+		}
+		if len(t.Members) > 0 {
 			out = append(out, t)
 		}
 	}
 	return out
 }
 
-// archivedIDs is the sessions off the board: archived or deleted.
+// archivedIDs is the sessions off the board: archived or deleted. The
+// Hub says which on every read, so every device leaves them out at
+// once; an older Hub's are listed page by page and kept a while.
 func (l *Live) archivedIDs(ctx context.Context) map[string]bool {
 	a := &l.archived
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if time.Since(a.old) > 10*time.Minute {
+		// An older Hub takes "hidden" for a conversation's id: 404.
+		code, b, err := l.agentd.raw(ctx, http.MethodGet, "/v1/conversations/hidden", nil)
+		var r struct {
+			IDs []string `json:"ids"`
+		}
+		switch {
+		case err == nil && code == http.StatusOK && json.Unmarshal(b, &r) == nil:
+			ids := make(map[string]bool, len(r.IDs))
+			for _, id := range r.IDs {
+				ids[id] = true
+			}
+			a.ids, a.read = ids, time.Now()
+			return ids
+		case err == nil && (code == http.StatusNotFound || code == http.StatusMethodNotAllowed):
+			a.old = time.Now()
+		default:
+			return a.ids // the last known, until it answers
+		}
+	}
 	if a.ids != nil && time.Since(a.read) < 30*time.Second {
 		return a.ids
 	}
