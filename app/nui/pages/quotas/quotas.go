@@ -5,6 +5,7 @@
 package quotas
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -149,6 +150,7 @@ func view(c *ui.Context, p *nui.Page) {
 				keptSignIn(c, p)
 			}
 			stats(false)
+			ownNotes(c, p, w, full)
 			cards()
 			otherMachines(c, p, w, full)
 			if full {
@@ -193,6 +195,7 @@ func view(c *ui.Context, p *nui.Page) {
 				}
 			})
 		}
+		ownNotes(c, p, w, full)
 		if len(w.Accounts) == 0 {
 			nui.Empty(c, nui.T("No accounts"), func() {
 				ui.Text(c, nui.T("Signed-in subscriptions show up here on their own")).TextAlign(ui.Center)
@@ -256,6 +259,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 	k := nui.Tok(c)
 	ed, canEdit := p.App.Backend().Source().(client.AccountEditor)
 	canEdit = canEdit && full && (a.Editable || a.Removable)
+	// The user's own login: kept out of the pool from its menu.
+	own, canOwn := p.App.Backend().Source().(client.OwnLoginSetter)
+	canOwn = canOwn && full && a.Own
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
 	// The web's line heights: 1.45 (the body's), 1.25 in the head.
@@ -289,8 +295,15 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 			default:
 				nui.Pill(c, nui.T("Available"), nui.ToneOK)
 			}
-			if canEdit {
+			if canEdit || canOwn {
 				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
+					if canOwn && m.Item(nui.T("Keep my own {0} login out of the pool", ownAgent(cmp.Or(a.Kind, a.Provider)))).Chosen() {
+						kind := a.Kind
+						p.App.Do(func(ctx context.Context, _ client.Source) error { return own.SetOwnLoginPooled(ctx, kind, false) }, nil)
+					}
+					if !canEdit {
+						return
+					}
 					if a.Editable {
 						if m.Item(nui.T("Change key…")).Chosen() {
 							keyEdit.provider, keyEdit.label, keyEdit.key, keyEdit.open = a.Provider, a.Label, "", true
@@ -369,6 +382,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 		if a.Error != "" {
 			ui.Text(c, a.Error).FontSize(nui.FSXs).TextColor(k.RedFG)
 		}
+		if a.RunNote != "" {
+			ui.Text(c, nui.T(a.RunNote)).FontSize(nui.FSXs).TextColor(k.OrangeFG).Tooltip(runTip(a))
+		}
 		ui.Box(c).Grow(1)
 		ui.Row(c).Wrap().Gap(6).Children(func() {
 			cat := catName[a.Category]
@@ -385,6 +401,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 			if tip := longTip(a); tip != "" {
 				chip(c, nui.T("1M context")).Tooltip(tip)
 			}
+			if a.Own {
+				ownChip(c, a)
+			}
 			if m := signedOn(p.Workspace(), a); m != "" {
 				chip(c, m).Tooltip(nui.T("Signed in on {0}", m))
 			}
@@ -394,6 +413,12 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 					tip += " (" + nui.T(a.FastNote) + ")"
 				}
 				chip(c, nui.T("Fast mode")).Tooltip(tip)
+			}
+			switch a.RunMode {
+			case "interactive":
+				chip(c, nui.T("Interactive mode")).Tooltip(runTip(a))
+			case "print":
+				chip(c, nui.T("-p mode")).Tooltip(runTip(a))
 			}
 		})
 	})
@@ -431,6 +456,19 @@ func longTip(a client.Account) string {
 		parts = append(parts, nui.T("Usage credits only for {0}, so the pool uses the standard window", strings.Join(a.LongCredits, ", ")))
 	}
 	return strings.Join(parts, "\n")
+}
+
+// runTip says how a Claude account's latest run ran: the Claude Code
+// version, and why it is -p or doesn't stream.
+func runTip(a client.Account) string {
+	tip := nui.T("How Paddock ran Claude Code last")
+	if a.RunVersion != "" {
+		tip += "\nClaude Code " + a.RunVersion
+	}
+	if a.RunWhy != "" {
+		tip += "\n" + a.RunWhy
+	}
+	return tip
 }
 
 // chip is a .chip with one text, as the cards' foot shows.

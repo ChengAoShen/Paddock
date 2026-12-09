@@ -48,6 +48,7 @@ type Gateway struct {
 	last        sessionLast // each Paddock session's last account
 	ledger      ledger      // what each session used of each account
 	routes      routeLog
+	saved       savedState        // what was saved of accounts (persist.go)
 	flow        flowLog           // the Routing page's flow: requests counted by path, by minute
 	undo        undoState         // the routing setup before the last import
 	failover    map[string]string // provider id -> its Failover, when set
@@ -86,6 +87,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 		}
 		if l, ok := p.(interface{ SetLog(*slog.Logger) }); ok {
 			l.SetLog(log)
+		}
+		if o, ok := p.(providers.OwnHomer); ok && !cfg.OwnLoginPooled(p.Kind()) {
+			o.SetOwnPooled(false)
 		}
 		g.providers = append(slices.Clip(g.providers), p)
 		g.byID[p.ID()] = p
@@ -251,6 +255,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("PUT /paddock/providers/{id}", g.setProviderKey)
 	mux.HandleFunc("DELETE /paddock/providers/{id}", g.removeProvider)
 	mux.HandleFunc("DELETE /paddock/accounts/{provider}/{account}", g.removeAccount)
+	mux.HandleFunc("PUT /paddock/accounts/own", g.putOwnLogin)
 	g.signins.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	// Codex's web search (search.go)
@@ -1277,6 +1282,10 @@ type Status struct {
 	Masking *masking.Record `json:"masking,omitempty"`
 	// Failover is the gateway's switching setting: on, quota or off.
 	Failover string `json:"failover"`
+	// OwnLogins are the agents' own default sign-ins the pool reads
+	// (accounts.go): who each is, whether it is in the pool, a change of
+	// person there lately.
+	OwnLogins []OwnLogin `json:"own_logins,omitempty"`
 }
 
 // ModelStatus is one model's use across accounts.
@@ -1316,6 +1325,8 @@ type AccountStatus struct {
 	// Caps is what the plan offers beyond its models (the 1M context,
 	// fast mode), where the provider can say.
 	Caps *providers.Caps `json:"caps,omitempty"`
+	// Run is how a Claude account's runs actually go (claude_mode.go).
+	Run *RunStatus `json:"run,omitempty"`
 	// Sessions are the Paddock sessions on this account now: it answered
 	// their last request, within the last half hour.
 	Sessions []string `json:"sessions,omitempty"`
@@ -1336,7 +1347,7 @@ func (g *Gateway) Snapshot() Status {
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
 			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
-				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()]}
+				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a)}
 			if cp != nil {
 				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
 					as.Caps = &c
@@ -1367,6 +1378,7 @@ func (g *Gateway) Snapshot() Status {
 		s.Providers = append(s.Providers, ps)
 	}
 	s.CostCNY = g.prices.CNY(s.CostUSD)
+	s.OwnLogins = g.ownLogins()
 	s.Groups = g.groupStatus()
 	if g.mask != nil {
 		rec := g.mask.Record()
@@ -1387,6 +1399,7 @@ func (g *Gateway) PollUsage(ctx context.Context) {
 			cancel()
 		}
 	}
+	g.adopt() // a poll reads again who each home is signed in as
 }
 
 func (g *Gateway) status(w http.ResponseWriter, _ *http.Request) {

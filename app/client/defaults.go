@@ -20,8 +20,8 @@ type AgentDefault struct {
 	Model  string `json:"model,omitempty"`  // model id, provider/model or group/NAME
 	Mode   string `json:"mode,omitempty"`   // permission or session mode
 	Effort string `json:"effort,omitempty"` // reasoning effort
-	// Direct sends Claude Code straight to Anthropic instead of through
-	// the gateway (every agent goes through the gateway by default).
+	// Direct runs the agent on its own sign-in, not through the gateway
+	// (with Switch: its vendor's own accounts through the gateway).
 	Direct bool `json:"direct,omitempty"`
 	// Switch, with Direct: the agent stays on its vendor's own accounts,
 	// through the gateway, which moves to the next one when one runs out
@@ -317,6 +317,31 @@ func RunnableModels(w *Workspace, program string) []ModelInfo {
 	}
 	return out
 }
+
+// OwnModels are the models program reported when it last ran: what its
+// own sign-in runs, for a direct default.
+func OwnModels(w *Workspace, program string) []ModelInfo {
+	if w == nil {
+		return nil
+	}
+	var out []ModelInfo
+	for _, p := range w.Programs {
+		if p.ID == program && p.Reported != nil {
+			for _, m := range p.Reported.Models {
+				if m.Value != "" {
+					out = append(out, ModelInfo{ID: m.Value, Icon: p.Icon})
+				}
+			}
+			break
+		}
+	}
+	return out
+}
+
+// OwnModel is model as program's own sign-in names it (agentcfg.OwnModel):
+// claude/claude-opus-5-5 is Claude Code's claude-opus-5-5; a group or
+// another vendor's model "" (the program's own default).
+func OwnModel(program, model string) string { return agentcfg.OwnModel(program, model) }
 
 func (l *Live) SetDefault(ctx context.Context, agent string, d AgentDefault) error {
 	err := l.agentd.SetDefault(ctx, agent, d)

@@ -150,6 +150,9 @@ func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, err
 	}
 	if !v.Direct {
 		v.Switch = false
+	} else if poolRef(id, v.Model) {
+		// Left from the pool: the agent's own sign-in cannot run it.
+		v.Model = agentcfg.OwnModel(id, v.Model)
 	}
 	if _, err := m.SetDefault(id, v); err != nil {
 		return AgentSetup{}, err

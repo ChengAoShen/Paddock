@@ -32,8 +32,31 @@ type Account struct {
 	State pool.State
 	Auth  Auth
 
-	mu   sync.Mutex
-	plan string // subscription tier; quota polls update it while status reads it
+	mu     sync.Mutex
+	plan   string   // subscription tier; quota polls update it while status reads it
+	legacy []string // ids it had when accounts were told apart by where they were signed in
+}
+
+// Legacy are the ids saved state may still know the account by: those
+// of the homes (or tokens) it is signed in at, as ids were made before
+// accounts were told apart by who they are (0.0.7). The gateway moves
+// what it saved under them to the account (LoadState).
+func (a *Account) Legacy() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.legacy
+}
+
+func (a *Account) setLegacy(ids []string) {
+	a.mu.Lock()
+	a.legacy = ids
+	a.mu.Unlock()
+}
+
+// newAccount is an account whose id is made of who it is (key), known
+// before by the legacy ids.
+func newAccount(id, label string, auth Auth, legacy ...string) *Account {
+	return &Account{ID: id, Label: label, Auth: auth, legacy: legacy}
 }
 
 // Plan reports the account's subscription tier, if known.

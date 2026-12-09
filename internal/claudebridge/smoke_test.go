@@ -63,6 +63,9 @@ func TestSmokeRealClaude(t *testing.T) {
 		}
 	}
 	b.mu.Unlock()
+	if m, ok := b.RunModeOf(""); ok {
+		t.Logf("run mode %+v", m)
+	}
 	res := translate.Content{{Type: "text", Text: "pong-42"}}
 	req.Messages = append(req.Messages,
 		translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: id, Name: "echo", Input: json.RawMessage(`{"text":"ping"}`)}}},

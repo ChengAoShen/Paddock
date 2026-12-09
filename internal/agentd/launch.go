@@ -225,6 +225,11 @@ func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 		return model, nil
 	}
 	meta := s.Meta()
+	if !meta.Gateway && poolRef(meta.Agent, model) {
+		// A built-in driver would take it, and the program's own sign-in
+		// would then be asked for a model it does not have.
+		return "", errDirectPool(s.agent.Name, model)
+	}
 	if claudeCode(s.agent) && meta.Gateway && meta.Only == "" {
 		// Claude Code switches itself (its /model) to its own row of the
 		// same model (claude/claude-opus-5-5 is its opus row, "Opus 5.5"),

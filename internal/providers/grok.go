@@ -60,17 +60,29 @@ func NewGrokProvider(c config.Provider) (*GrokProvider, error) {
 		homes = []string{GrokHome()}
 	}
 	p := &GrokProvider{id: c.ID, client: client, fixed: c.Models}
+	seen := map[string]bool{}
 	for _, h := range homes {
 		h = expandHome(h)
 		a := &grokAuth{home: h}
 		if err := a.load(); err != nil {
 			continue
 		}
+		// Who it is, the account's email, makes the id; one of no known
+		// email, its home (as every id was made before 0.0.7).
+		old := shortHash("grok:" + h)
+		id := old
+		if a.email != "" {
+			id = AccountID("grok", strings.ToLower(a.email))
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		label := a.email
 		if label == "" {
 			label = filepath.Base(h)
 		}
-		p.accts = append(p.accts, &Account{ID: shortHash("grok:" + h), Label: label, Auth: a})
+		p.accts = append(p.accts, newAccount(id, label, a, old))
 	}
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no Grok Build sign-in found in %v", c.ID, homes)

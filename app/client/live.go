@@ -351,6 +351,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if gerr == nil {
 		w.Hub.Gateway = true
 		w.Accounts = gs.Accounts()
+		w.OwnLogins = gs.ownLogins()
 		NameAccounts(w)
 		w.Groups = gs.Groups
 		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY

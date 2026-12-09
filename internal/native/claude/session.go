@@ -96,6 +96,10 @@ type turn struct {
 	said      bool // agent text was sent
 	finished  bool
 	steered   int // messages written into the turn while it ran
+	// apiError is Claude Code's own message for a request the API
+	// refused (its assistant line's error: rate_limit, authentication_failed,
+	// billing_error…): the turn's error whatever the result says.
+	apiError string
 }
 
 type turnEnd struct {
@@ -489,6 +493,9 @@ func (s *session) handle(p *proc, l *line) {
 	case "stream_event":
 		s.streamEvent(parent, l.Event)
 	case "assistant":
+		if parent == "" && s.apiError(l) {
+			break
+		}
 		s.assistant(parent, l.Message)
 	case "user":
 		s.user(parent, l.Message)
@@ -550,6 +557,40 @@ func (s *session) system(l *line) {
 		}
 		s.a.update(s.id, u)
 	}
+}
+
+// apiError takes an assistant line that is Claude Code's own message for
+// a request the API refused (its "error" says the kind: rate_limit when
+// the sign-in's allowance is used up, authentication_failed when it is
+// gone…) as the running turn's error, so the turn ends as an error
+// whether or not the result is marked one; it is then not told as the
+// agent's words. False when the line is no such message, or no turn runs.
+func (s *session) apiError(l *line) bool {
+	var kind string
+	if json.Unmarshal(l.Error, &kind) != nil || kind == "" {
+		return false
+	}
+	var m struct {
+		Content []block `json:"content"`
+	}
+	_ = json.Unmarshal(l.Message, &m)
+	var text []string
+	for _, b := range m.Content {
+		if b.Type == "text" && strings.TrimSpace(b.Text) != "" {
+			text = append(text, strings.TrimSpace(b.Text))
+		}
+	}
+	msg := strings.Join(text, "\n")
+	if msg == "" {
+		msg = "claude: " + kind
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turn == nil {
+		return false
+	}
+	s.turn.apiError = msg
+	return true
 }
 
 // rateLimitInfo is a rate_limit_event's: Status is allowed,
@@ -776,7 +817,7 @@ func (s *session) result(l *line) {
 		s.mu.Unlock()
 		return
 	}
-	cancelled, said := t.cancelled, t.said
+	cancelled, said, apiErr := t.cancelled, t.said, t.apiError
 	s.mu.Unlock()
 	e := turnEnd{stop: acp.StopEndTurn}
 	// The result's usage is this turn's alone (all its requests);
@@ -786,7 +827,7 @@ func (s *session) result(l *line) {
 			TotalTokens: u.Input + u.Output + u.CacheRead + u.CacheCreation}
 	}
 	refusal := ""
-	for _, t := range append([]string{l.Result}, l.Errors...) {
+	for _, t := range append([]string{l.Result, apiErr}, l.Errors...) {
 		if acp.AccountRefusal(t) {
 			refusal = t
 		}
@@ -801,6 +842,12 @@ func (s *session) result(l *line) {
 		e.err = acp.AccountError(refusal)
 	case l.Subtype == "error_max_turns":
 		e.stop = acp.StopMaxTurnRequests
+	case apiErr != "":
+		msg := apiErr
+		if l.IsError && l.Result != "" {
+			msg = l.Result
+		}
+		e.err = &acp.RPCError{Code: acp.CodeInternal, Message: msg}
 	case l.IsError || (l.Subtype != "" && l.Subtype != "success"):
 		msg := strings.Join(l.Errors, "; ")
 		if msg == "" {

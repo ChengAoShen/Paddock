@@ -3,18 +3,67 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"paddock/internal/pool"
+	"paddock/internal/providers"
 )
 
 // Account state (cooldowns, usage windows, token counts) is saved to a file
 // so a restart neither forgets a spent account nor zeroes the meters.
+//
+// It is saved by "<provider>/<account id>", and an account's id is who it
+// is (providers.AccountID), so what was saved follows the person: an
+// account that leaves the pool (signed out, its home signed in as someone
+// else) keeps what was saved of it, and has it back when it returns.
+// Before 0.0.7 ids were made of where a sign-in was; what was saved under
+// such an id goes, on the first load, to the account signed in there now
+// (providers.Account.Legacy), merged with what the same person had under
+// another id: requests, tokens and costs only, since the person there may
+// have changed since (the vendor's windows are read again at once and a
+// rest is learned again). Loading what was saved again changes nothing.
+
+// savedState is what the gateway keeps of saved state beyond the
+// accounts it has now.
+type savedState struct {
+	mu sync.Mutex
+	// all is everything saved last, current accounts or not.
+	all map[string]pool.Snapshot
+	// left is what the last load gave no account: an account that comes
+	// back while the gateway runs is given it (adopt).
+	left map[string]pool.Snapshot
+	// own is the agents' own sign-ins as last saved, by provider id.
+	own map[string]providers.OwnHome
+}
+
+// accountsFile is beside the state file: who each agent's own sign-in
+// was signed in as when last saved, to tell a change of person while
+// Paddock was not running.
+func accountsFile(statePath string) string {
+	return filepath.Join(filepath.Dir(statePath), "accounts.json")
+}
+
+type accountsDoc struct {
+	Own map[string]providers.OwnHome `json:"own,omitempty"`
+}
 
 // LoadState restores account state saved at path; a missing file is fine.
 func (g *Gateway) LoadState(path string) error {
+	var doc accountsDoc
+	if b, err := os.ReadFile(accountsFile(path)); err == nil {
+		_ = json.Unmarshal(b, &doc)
+	}
+	for _, p := range g.provs() {
+		if o, ok := p.(providers.OwnHomer); ok {
+			if saved, ok := doc.Own[p.ID()]; ok {
+				o.RestoreOwn(saved)
+			}
+		}
+	}
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -26,25 +75,120 @@ func (g *Gateway) LoadState(path string) error {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		return err
 	}
-	for _, p := range g.provs() {
-		for _, a := range p.Accounts() {
-			if s, ok := saved[p.ID()+"/"+a.ID]; ok {
-				a.State.Restore(s)
-			}
-		}
-	}
+	g.saved.mu.Lock()
+	defer g.saved.mu.Unlock()
+	g.saved.left = maps.Clone(saved)
+	g.saved.all = saved
+	g.claimLocked()
 	return nil
 }
 
-// SaveState writes account state to path atomically.
+// claimLocked gives the accounts the gateway has now what was saved of
+// them and is left: under their id, and under the ids they had before
+// 0.0.7. g.saved.mu is held.
+func (g *Gateway) claimLocked() {
+	if len(g.saved.left) == 0 {
+		return
+	}
+	for _, p := range g.provs() {
+		for _, a := range p.Accounts() {
+			key := p.ID() + "/" + a.ID
+			s, found := g.saved.left[key]
+			delete(g.saved.left, key)
+			for _, old := range a.Legacy() {
+				k := p.ID() + "/" + old
+				if l, ok := g.saved.left[k]; ok && k != key {
+					s, found = mergeSnap(s, usageOnly(l)), true
+					delete(g.saved.left, k)
+					delete(g.saved.all, k)
+				}
+			}
+			if found {
+				a.State.Restore(mergeSnap(a.State.Snapshot(), s))
+			}
+		}
+	}
+}
+
+// adopt gives an account that joined the pool since the last load (a
+// person signed in again, an own login put back) what was saved of it.
+func (g *Gateway) adopt() {
+	g.saved.mu.Lock()
+	defer g.saved.mu.Unlock()
+	g.claimLocked()
+}
+
+// usageOnly is what of a snapshot saved under a home's id goes to the
+// person signed in there now: the counts, not the windows or the rest.
+func usageOnly(s pool.Snapshot) pool.Snapshot {
+	s.RestUntil, s.RestWhy, s.Windows, s.QuotaError = time.Time{}, "", nil, ""
+	return s
+}
+
+// mergeSnap is one account's two snapshots as one: counts added; the
+// windows, rest and error of a, else of b.
+func mergeSnap(a, b pool.Snapshot) pool.Snapshot {
+	out := a
+	out.Requests += b.Requests
+	out.TokensIn += b.TokensIn
+	out.TokensOut += b.TokensOut
+	out.CostUSD += b.CostUSD
+	if b.Updated.After(out.Updated) {
+		out.Updated = b.Updated
+	}
+	if len(b.Models) > 0 {
+		out.Models = maps.Clone(a.Models)
+		if out.Models == nil {
+			out.Models = map[string]pool.ModelUsage{}
+		}
+		for m, u := range b.Models {
+			mu := out.Models[m]
+			mu.Add(u)
+			out.Models[m] = mu
+		}
+	}
+	if len(out.Windows) == 0 {
+		out.Windows = b.Windows
+	}
+	if b.RestUntil.After(out.RestUntil) {
+		out.RestUntil, out.RestWhy = b.RestUntil, b.RestWhy
+	}
+	if out.QuotaError == "" {
+		out.QuotaError = b.QuotaError
+	}
+	return out
+}
+
+// SaveState writes account state to path atomically, with what was saved
+// of accounts not in the pool now.
 func (g *Gateway) SaveState(path string) error {
-	out := map[string]pool.Snapshot{}
+	g.saved.mu.Lock()
+	g.claimLocked() // an account back since the last load
+	out := maps.Clone(g.saved.all)
+	if out == nil {
+		out = map[string]pool.Snapshot{}
+	}
+	doc := accountsDoc{Own: map[string]providers.OwnHome{}}
 	for _, p := range g.provs() {
 		for _, a := range p.Accounts() {
 			out[p.ID()+"/"+a.ID] = a.State.Snapshot()
 		}
+		if o, ok := p.(providers.OwnHomer); ok {
+			if h, ok := o.OwnHome(); ok {
+				doc.Own[p.ID()] = h
+			}
+		}
 	}
-	b, err := json.MarshalIndent(out, "", "  ")
+	g.saved.all = out
+	g.saved.mu.Unlock()
+	if err := writeJSON(path, out); err != nil {
+		return err
+	}
+	return writeJSON(accountsFile(path), doc)
+}
+
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -16,11 +16,12 @@ type Row struct{ Value, Name string }
 // in place, and the gateway serves it from the pool as it does the ref: the
 // two are one choice. Not the "default" row, which follows the account.
 func SameModelRow(rows []Row, ref string) (string, bool) {
-	provider, id, ok := strings.Cut(ref, "/")
-	if !ok || provider != "claude" || id == "" {
+	// Claude Code's own name for the pool's model (OwnModel); then its row
+	// by that id, or an alias row whose name says it.
+	id := strings.ToLower(OwnModel("claude", ref))
+	if id == "" || id == ref || !strings.Contains(ref, "/") {
 		return "", false
 	}
-	id = strings.ToLower(id)
 	byName := ""
 	for _, r := range rows {
 		if r.Value == "" || r.Value == "default" || strings.Contains(r.Value, "/") {

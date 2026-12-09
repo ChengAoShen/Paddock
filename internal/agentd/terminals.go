@@ -417,7 +417,13 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 		s.stop() // the agent lets go of its conversation before the interface takes it
 	}
 	extra := a.env(id, gateway, a.TUI.Env)
-	t, err := m.startTerm(info, termEnv(extra, id), func(t *Term, killed bool) {
+	given := map[string]string{}
+	for _, kv := range extra {
+		k, v, _ := strings.Cut(kv, "=")
+		given[k] = v
+	}
+	tenv := withoutVars(termEnv(extra, id), inheritedUnset(m.opts.Gateway, gateway, meta.Agent, given))
+	t, err := m.startTerm(info, tenv, func(t *Term, killed bool) {
 		// Back where it was: an agent that was running over ACP restarts
 		// there when its interface exits on its own.
 		m.leftTerminal(id, wasLive && !killed)
