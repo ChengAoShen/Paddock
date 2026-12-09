@@ -414,8 +414,17 @@ func where(r client.ConversationRow, w *client.Workspace) string {
 		}
 		return id
 	}
+	// Origin is a conversation's id when it was forked, else how it began
+	// ("handoff", "delegate", "review", "team"): that is no place to name
+	// (a real list read "分叉自 handoff").
+	forked := false
+	for _, a := range w.Agents {
+		if r.Origin != "" && a.ID == r.Origin {
+			forked = true
+		}
+	}
 	switch {
-	case r.Origin != "":
+	case forked:
 		return nui.T("Forked from {0}", name(r.Origin))
 	case r.ParentID != "" && r.Role == client.RoleSubagent:
 		return nui.T("Sub-agent of {0}", name(r.ParentID))

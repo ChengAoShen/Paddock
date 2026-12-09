@@ -254,6 +254,15 @@ func TestFoldMessagesByID(t *testing.T) {
 	if len(f2.c.items) != 1 || f2.c.items[0].Text != "ab" {
 		t.Fatalf("unnamed chunks: %+v", f2.c.items)
 	}
+	// ACP's own messageId (codex-acp) parts two messages the same way:
+	// they read "…with exactly hi.I couldn't…" run together.
+	f3 := newFolder()
+	for _, c := range [][2]string{{"msg_a", "I'll create it."}, {"msg_b", "I couldn't."}} {
+		f3.update(map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": c[0], "content": map[string]any{"type": "text", "text": c[1]}})
+	}
+	if len(f3.c.items) != 2 || f3.c.items[1].Text != "I couldn't." {
+		t.Fatalf("messageId chunks: %+v", f3.c.items)
+	}
 }
 
 // A call of Paddock's own tool that Paddock let run shows as the call

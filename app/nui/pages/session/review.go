@@ -385,19 +385,31 @@ func ruleLabel(d *client.SessionDetail, w *client.Workspace) (string, bool) {
 
 // ── the card ─────────────────────────────────────────────────
 
+// reviewerName is the name a review card gives its reviewer: a team's own
+// role names ("lead", "Reviewer") in the page's language.
+func reviewerName(by string) string {
+	switch strings.ToLower(by) {
+	case "lead":
+		return nui.T("Lead")
+	case "reviewer":
+		return nui.T("Reviewer")
+	}
+	return by
+}
+
 // agentReviewCard is another agent's review: who reviewed, what, its
 // findings as it wrote them, and Send back.
 func agentReviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 	k := nui.Tok(c)
 	r := it.Review
-	nui.Card(c).Padding(12, 14).Gap(10).Label(nui.T("Review by {0}", r.By)).Children(func() {
+	head := nui.T("Review by {0}", reviewerName(r.By))
+	nui.Card(c).Padding(12, 14).Gap(10).Label(head).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if r.Program != "" {
 				nui.Logo(c, programLogo(p.Workspace(), r.Program), r.By, 16)
 			} else {
 				nui.Icon(c, "magnifyingglass", 13).TextColor(k.AccentInk)
 			}
-			head := nui.T("Review by {0}", r.By)
 			ui.Text(c, head).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 			if r.Model != "" {
 				ui.Text(c, client.ModelLabel(nil, r.Model)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(2)
