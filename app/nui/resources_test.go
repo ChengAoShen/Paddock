@@ -462,11 +462,8 @@ func click(label string) func(t *testing.T, a *nui.App, tt *ui.Tester) {
 // extraShots are states beyond a page's first look: dialogs, editors.
 var extraShots = []shotCase{
 	{name: "quotas-add-light", path: "/quotas?add=1", lang: "en", w: 1440, h: 900},
-	{name: "routing-tiers-light", path: "/routing", lang: "en", w: 1440, h: 900, do: func(t *testing.T, a *nui.App, tt *ui.Tester) {
-		if err := tt.Click("Difficulty group"); err != nil {
-			t.Fatal(err)
-		}
-	}},
+	// group/auto's tiers, as its Customise opens them
+	{name: "routing-tiers-light", path: "/routing", lang: "en", w: 1440, h: 1600, do: click("Customise")},
 	{name: "agents-defaults-light", path: "/agents", lang: "en", w: 1440, h: 900, do: click("Defaults")},
 	{name: "agents-setup-dark", path: "/agents", lang: "en", dark: true, w: 1440, h: 900, do: click("Set up")},
 	{name: "agents-setup-done-zh", path: "/agents", lang: "zh", w: 1080, h: 800, do: click("设置|应用")},

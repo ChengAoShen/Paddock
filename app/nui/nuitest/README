@@ -1,0 +1,27 @@
+The picture tests: each renders pages on sample data and writes PNGs to the
+folder its variable names; without the variable it draws nothing (or skips).
+Run from app/. All at once, for the release check (each folder must exist):
+
+  D=/tmp/shots; mkdir -p $D/{nui,subs,routing,rules,review,conv,goal,pill,col,proxy,nofreeze}
+  NUI_SHOTS=$D/nui SUBS_SHOTS=$D/subs ROUTING_SHOTS=$D/routing RULES_SHOTS=$D/rules \
+  REVIEW_SHOTS=$D/review CONV_SHOTS=$D/conv GOAL_SHOTS=$D/goal PILL_SHOTS=$D/pill \
+  COL_SHOTS=$D/col PROXY_SHOTS=$D/proxy go test -count=1 ./nui/...
+  NOFREEZE_SHOTS=$D/nofreeze go test -count=1 -run 'TestNoFreezeHubGone/silent/was' .
+
+One at a time:
+
+  NUI_SHOTS       go test ./nui/...      every page and state (pages_shot_test.go,
+                                         resources_test.go, board, graph, session, ...);
+                                         NUI_SHOTS_ONLY=<path part> narrows TestPageShots
+  SUBS_SHOTS      go test -run TestSubsShots ./nui/pages/quotas
+  ROUTING_SHOTS   go test -run TestRoutingShots ./nui ./nui/pages/routing
+  RULES_SHOTS     go test -run TestShots ./nui/pages/rules
+  REVIEW_SHOTS    go test -run 'TestReviewSwitchShots|TestReviewShots' ./nui/pages/newtask ./nui/pages/session
+  CONV_SHOTS      go test -run TestConvShots ./nui/pages/session
+  GOAL_SHOTS      go test -run TestGoalCheckShots ./nui/pages/session
+  PILL_SHOTS      go test -run TestComposerPillShots ./nui/pages/session
+  COL_SHOTS       go test -run TestColumnShots ./nui/pages/session
+  PROXY_SHOTS     go test -run 'TestNetworkProxy' ./nui/pages/settings
+  NOFREEZE_SHOTS  go test -run 'TestNoFreezeHubGone/silent/was' .   (Settings, Devices with the Hub gone)
+
+A new picture test saves with nuitest.SavePNG and is added to this list.
