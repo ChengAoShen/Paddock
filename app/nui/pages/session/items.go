@@ -538,6 +538,9 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			if l, ok := sysLabel[n.Mark]; ok {
 				label = nui.T(l)
 			}
+			if l := noteFrom(n); l != "" {
+				label = l // a review sent back, a rule's message: whose
+			}
 			icon := n.Mark
 			if n.Messages {
 				icon = "team bus"

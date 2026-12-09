@@ -98,6 +98,8 @@ func init() {
 		"Automatic":      "自动",
 		"Automatic rule": "自动规则",
 		"Starts work by itself: at a time, on an event, or when an agent finishes": "自动开始工作：到了时间、发生某件事或某个 Agent 做完时",
+		// a rule's message in a conversation
+		"Rule · {0}": "规则 · {0}",
 	} {
 		zhNative[en] = zh
 	}
