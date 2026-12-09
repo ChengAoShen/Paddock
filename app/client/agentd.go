@@ -17,7 +17,7 @@ import (
 // DefaultAgentd is where agentd serves its API (agentd.DefaultListen).
 const DefaultAgentd = "http://127.0.0.1:3536"
 
-// The types below mirror agentd's API (internal/agentd/api.go, docs/PLAN.md
+// The types below mirror agentd's API (internal/agentd/api.go, docs/archive/PLAN-旧版.md
 // §8). They are copied rather than imported so the app builds against the
 // wire format, which is what a remote Hub speaks too.
 

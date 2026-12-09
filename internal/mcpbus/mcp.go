@@ -1,5 +1,5 @@
 // Package mcpbus is the `paddock` MCP server agentd gives every agent
-// session: the team bus (docs/PLAN.md §4, docs/CONCEPTS.md §10). It is a
+// session: the team bus (docs/AGENTS.md). It is a
 // thin stdio proxy — tools/list answers from Tools, tools/call forwards to
 // agentd's POST /v1/bus/call with the session's token — so every tool runs
 // in agentd, next to the sessions, the store and the gateway.

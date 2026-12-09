@@ -9,7 +9,7 @@ import (
 	"paddock/internal/agentd"
 )
 
-// TestSplitFlow: a conversation is split (CONCEPTS.md §5.1): suggest falls
+// TestSplitFlow: a conversation is split (docs/archive/CONCEPTS-愿景-2026-11.md §5.1): suggest falls
 // back to the heuristic when the model's answer is not JSON, preview
 // returns context packs with secrets masked, split starts the lines with
 // only their packs and records them, the parent keeps a split_out card,

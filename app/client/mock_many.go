@@ -145,7 +145,7 @@ func mockFew(s *mockState, n int) {
 	}
 }
 
-// bulkRoles are the generated workers' role names (CONCEPTS.md §3).
+// bulkRoles are the generated workers' role names (docs/archive/CONCEPTS-愿景-2026-11.md §3).
 var bulkRoles = []string{"后端", "前端", "测试", "数据库", "接口", "文档", "性能", "迁移", "登录页", "设置页", "代码审查", "部署"}
 
 // manyActivity says what a crowd agent is doing, in the sample's language.

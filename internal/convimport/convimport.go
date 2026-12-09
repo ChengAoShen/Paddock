@@ -1,7 +1,7 @@
 // Package convimport reads conversations that happened outside Paddock —
 // in the agents' own terminal interfaces, kept in their local history
 // files — and Paddock's own JSON export, into the conversation tree of
-// internal/store (docs/CONCEPTS.md §5.4 "导入外部对话").
+// internal/store (docs/archive/CONCEPTS-愿景-2026-11.md §5.4 "导入外部对话").
 //
 // Sources:
 //

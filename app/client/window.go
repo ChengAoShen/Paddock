@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// The in-memory window (CONCEPTS.md §13.5): a session keeps only its most
+// The in-memory window (docs/archive/CONCEPTS-愿景-2026-11.md §13.5): a session keeps only its most
 // recent items in memory; older ones stay on the Hub and are read again on
 // demand (HistoryOps). Without it a client following 20 streaming agents
 // for hours grows without bound.

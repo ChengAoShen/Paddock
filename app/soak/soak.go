@@ -1,4 +1,4 @@
-// Package soak is the client's resource-budget soak test (CONCEPTS.md
+// Package soak is the client's resource-budget soak test (docs/archive/CONCEPTS-愿景-2026-11.md
 // §13.5): it runs a built Paddock app of its own (own data directory, own
 // automation socket, so it never touches the copy you use) on the sample
 // workspace with N agents streaming without pause (PADDOCK_SOAK), drives

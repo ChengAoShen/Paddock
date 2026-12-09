@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Importing into the library (CONCEPTS.md §4, Library): MCP servers from
+// Importing into the library (docs/archive/CONCEPTS-愿景-2026-11.md §4, Library): MCP servers from
 // pasted config, a config file, a URL or the installed agents; skills from
 // a folder, a zip, a git repository or the agents' skills folders. Every
 // import is a plan first: a dry run (preview) says, per item, what the
@@ -19,7 +19,7 @@ import (
 // and the variables it needs. The import is the same call with the names
 // the user picked (Options.Only); syncing to the agents is a separate call.
 //
-// Live talks to agentd's Library API (docs/PLAN.md, "Library API";
+// Live talks to agentd's Library API (docs/archive/PLAN-旧版.md, "Library API";
 // internal/library/api.go). The plan agentd returns carries each server's
 // full config; the pages get it without values: environment and header
 // names only, credential-like arguments and URL parts masked.

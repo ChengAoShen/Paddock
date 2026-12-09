@@ -1,5 +1,5 @@
-// Package workflow is Paddock's workflow engine (docs/CONCEPTS.md §2.2,
-// docs/PLAN.md §11): every workflow is a shape of agent tree planted in a
+// Package workflow is Paddock's workflow engine (docs/CONCEPTS.md "自动规则",
+// docs/archive/PLAN-旧版.md §11): every workflow is a shape of agent tree planted in a
 // project's forest.
 //
 //   - Definitions: the team templates (single, lead_workers, versions,

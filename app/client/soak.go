@@ -12,7 +12,7 @@ type SoakOptions struct {
 	// Agents is how many agents stream at once.
 	Agents int
 	// Rate is events per second per agent. One is the pace the soak test
-	// calls normal (CONCEPTS.md §13.5: 20 agents streaming for 2 hours);
+	// calls normal (docs/archive/CONCEPTS-愿景-2026-11.md §13.5: 20 agents streaming for 2 hours);
 	// 4 makes 30 minutes carry 2 hours of stream.
 	Rate float64
 	// For stops the stream after this long (0: never), so the harness can

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The mock's conversation records (client.Conversations, CONCEPTS.md
+// The mock's conversation records (client.Conversations, docs/archive/CONCEPTS-愿景-2026-11.md
 // §5.4). An archived conversation is one whose session is kept but whose
 // agent is off the workspace (so off the board and the sidebar); the
 // session's copies of its agent and task bring it back.
@@ -373,7 +373,7 @@ func (m *Mock) Export(ctx context.Context, id, format string, tree bool) (*Expor
 		return &ExportResult{Name: base + ".json", Mime: "application/json", Text: string(b) + "\n"}, nil
 	case "link":
 		// A share link goes through the relay and is private until shared
-		// (CONCEPTS.md §5.4); the mock makes one up.
+		// (docs/archive/CONCEPTS-愿景-2026-11.md §5.4); the mock makes one up.
 		return &ExportResult{Name: title, Mime: "text/uri-list", Link: fmt.Sprintf("paddock://share/%s-%x", base, time.Now().UnixNano()&0xffffff)}, nil
 	}
 	return nil, fmt.Errorf("unknown export format %q", format)

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// The mock's Split (client.Splitter, CONCEPTS.md §5.1): suggestions from
+// The mock's Split (client.Splitter, docs/archive/CONCEPTS-愿景-2026-11.md §5.1): suggestions from
 // keywords instead of a cheap model, context packs from the conversation's
 // own messages, lines that start, move along and report back.
 
