@@ -89,7 +89,7 @@ func TestOwnLogin(t *testing.T) {
 	// Kept out: dimmed, who is there, and the switch puts it in.
 	src = &ownSample{Mock: client.NewMock(false), out: true}
 	_, tt = joinedApp(t, src, "/quotas")
-	for _, s := range []string{"b@example.com", "Not in the pool", "Paddock does not use it until it is in the pool."} {
+	for _, s := range []string{"b@example.com", "Not in the pool", "This machine's Claude Code login changed from a@example.com to b@example.com."} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -150,5 +150,16 @@ func TestOwnLoginsOnPhone(t *testing.T) {
 	}
 	if _, ok := tt.Find("Put this machine's Antigravity login in the pool"); !ok {
 		t.Fatal("no switch on the phone")
+	}
+}
+
+// Own logins kept out of the pool are no accounts of the pool: the
+// summary counts the pool's only (the sample's 9, less the one taken out).
+func TestOwnOutNotCounted(t *testing.T) {
+	_, tt := joinedApp(t, &ownSample{Mock: client.NewMock(false), out: true}, "/quotas")
+	texts := tt.Texts()
+	i := slices.Index(texts, "Accounts")
+	if i < 0 || texts[i-1] != "8" || texts[i+1] != "7" || texts[i+2] != "Available" {
+		t.Fatalf("8 accounts, 7 of them available: %q", texts[:12])
 	}
 }
