@@ -250,3 +250,54 @@ func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 	}
 	return model, nil
 }
+
+// startMode puts a starting agent in the session's mode.
+func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
+	meta := s.Meta()
+	var avail []acp.SessionMode
+	cur := ""
+	if st := c.Modes(sid); st != nil {
+		avail, cur = st.AvailableModes, st.CurrentModeID
+	}
+	want := meta.Mode
+	pm := meta.PermissionMode
+	if pm == "" && want == "" {
+		// Paddock decides: the agent's own default (Claude Code's
+		// permissions.defaultMode) never becomes the session's mode.
+		pm = ModeAsk
+	}
+	if pm != "" {
+		want = agentModeFor(s.agent, pm, avail)
+	} else if want != "" {
+		pm = unifiedFor(s.agent, want, avail)
+	}
+	if want != "" && want != cur {
+		s.mu.Lock()
+		s.wantMode = want
+		s.mu.Unlock()
+		err := c.SetMode(ctx, sid, want)
+		if err != nil {
+			err = c.SetMode(ctx, sid, want) // once more
+		}
+		if err != nil {
+			s.publish(EventNotice, map[string]string{"message": "The agent is in " + cur + ", not the " + want + " Paddock chose: " + err.Error()})
+			want = cur
+			pm = unifiedFor(s.agent, cur, avail) // what is in force
+		}
+	} else if want == "" {
+		want = cur
+		if pm == "" {
+			pm = unifiedFor(s.agent, cur, avail)
+		}
+	}
+	if pm == "" {
+		pm = ModeAsk
+	}
+	s.syncPlan(ctx, c, sid, pm)
+	s.mu.Lock()
+	s.wantMode = want
+	s.meta.Mode, s.meta.PermissionMode = want, pm
+	ev := ModeEvent{PermissionMode: pm, AgentMode: want, Cause: "start"}
+	s.mu.Unlock()
+	s.publish(EventMode, ev)
+}

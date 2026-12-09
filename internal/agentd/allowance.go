@@ -15,11 +15,8 @@ package agentd
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"time"
-
-	"paddock/internal/netproxy"
 )
 
 // EventAllowance is the session's wait for allowance: AllowanceEvent.
@@ -69,22 +66,8 @@ func gatewayHold(ctx context.Context, base, session string) (*gatewayHoldReply, 
 	if base == "" || session == "" {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", base+"/paddock/holds/"+url.PathEscape(session), nil)
-	if err != nil {
-		return nil, false
-	}
-	resp, err := netproxy.Local.Do(req) // the gateway: never through a proxy
-	if err != nil {
-		return nil, false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, false
-	}
 	var h gatewayHoldReply
-	if json.NewDecoder(resp.Body).Decode(&h) != nil {
+	if !gatewayCall(ctx, "GET", base, "/paddock/holds/"+url.PathEscape(session), &h) {
 		return nil, false
 	}
 	return &h, true

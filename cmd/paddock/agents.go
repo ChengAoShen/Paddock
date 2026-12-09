@@ -204,8 +204,7 @@ func runUse(cfg *config.Config, _ *slog.Logger, args []string) {
 		t.Gateway = true
 	}
 	if t.Gateway {
-		t.Info = agentcfg.FactsAt(t.Base, t.Model) // its window, told in the agent's config
-		t.Pool = agentcfg.PoolAt(t.Base)
+		t.SetPool(agentcfg.PoolAt(t.Base))
 	}
 	ch, err := agentcfg.Use(agentcfg.System(), a, t, dry)
 	if err != nil {

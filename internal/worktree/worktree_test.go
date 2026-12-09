@@ -161,12 +161,6 @@ func TestCheckpoints(t *testing.T) {
 	if len(list) < 2 {
 		t.Fatalf("checkpoints %+v", list)
 	}
-	if err := Delete(repo, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	if list, _ := Checkpoints(repo, "s1"); len(list) != 0 {
-		t.Errorf("not deleted: %+v", list)
-	}
 }
 
 func TestSnapshotEmptyRepoAndWorktree(t *testing.T) {

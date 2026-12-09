@@ -93,8 +93,8 @@ func TestSoloThenTeam(t *testing.T) {
 	fmt.Fprintln(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 	var tl struct{ Tools []Tool }
 	_ = json.Unmarshal(read().Result, &tl)
-	if len(tl.Tools) != len(Tools()) {
-		t.Errorf("team tools %d, want %d", len(tl.Tools), len(Tools()))
+	if len(tl.Tools) != len(ToolsOf(SetTeam, false)) {
+		t.Errorf("team tools %d, want %d", len(tl.Tools), len(ToolsOf(SetTeam, false)))
 	}
 	inW.Close()
 }

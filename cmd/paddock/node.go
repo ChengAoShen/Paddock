@@ -137,7 +137,7 @@ func runNode(cfg *config.Config, log *slog.Logger, args []string) {
 	if len(pos) == 0 {
 		fatal("usage: paddock node add ssh HOST | invite [NAME] | join HUB CODE | list | status NAME | remove NAME [--stop] | logs NAME [-n N] | reconnect NAME")
 	}
-	api := "http://" + agentdAddr()
+	api := agentdURL()
 	if a := flags["api"]; a != "" {
 		api = "http://" + strings.TrimPrefix(a, "http://")
 	}
