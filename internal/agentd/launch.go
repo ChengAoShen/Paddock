@@ -220,6 +220,11 @@ func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 	if v, ok := c.ModelRowFor(sid, model); ok {
 		return v, nil
 	}
+	if meta := s.Meta(); !meta.Gateway && poolRef(meta.Agent, model) {
+		// A built-in driver would take it, and the program's own sign-in
+		// would then be asked for a model it does not have.
+		return "", errDirectPool(s.agent.Name, model)
+	}
 	if strings.Contains(model, "/") && s.Meta().Driver != "native" {
 		return "", badRequest(fmt.Errorf("%s cannot switch to %s in place: start a new session on it", s.agent.Name, model))
 	}

@@ -319,6 +319,7 @@ func (s *Session) start(resume bool) {
 	}
 	launch := s.launch(meta)
 	env := ag.envMap(meta.ID, gateway, nil)
+	s.m.holdRoute(&launch, meta.Agent, meta.Driver, gateway, env)
 	for k, obj := range launch.JSONEnv {
 		if v, err := agentcfg.MergeJSON(env[k], obj); err == nil {
 			env[k] = v
@@ -338,6 +339,7 @@ func (s *Session) start(resume bool) {
 	if meta.Model != "" {
 		unset = append(unset, "ANTHROPIC_MODEL")
 	}
+	unset = append(unset, inheritedUnset(s.m.opts.Gateway, gateway, meta.Agent, env)...)
 	client, err := acp.Start(acp.Options{
 		Command: ag.Command, Args: append(append([]string(nil), ag.Args...), launch.Args...),
 		Env:      envList(env),
