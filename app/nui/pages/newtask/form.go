@@ -118,6 +118,7 @@ type form struct {
 	inited bool
 
 	title, prompt string
+	check         string // the goal's optional check command
 	images        []image
 	project       string // a project id, or "new"
 	newPath       string

@@ -425,6 +425,10 @@ func TestStartGoal(t *testing.T) {
 		t.Errorf("a goal with no text can start: %q", tt.Texts())
 	}
 	typeInto(t, tt, "What should be true when it is done?", "The tests pass")
+	if !tt.HasText("Run in this folder; the goal is met only when it exits 0.") {
+		t.Errorf("no check command on the goal card: %q", tt.Texts())
+	}
+	typeInto(t, tt, "Check command (optional)", "go test ./...")
 	if err := tt.Click("Start"); err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +441,7 @@ func TestStartGoal(t *testing.T) {
 		t.Fatalf("went to %q after Start, want the agent's session", p)
 	}
 	d, err := src.Session(context.Background(), strings.TrimPrefix(p, "/session/"))
-	if err != nil || d.Goal == nil || d.Goal.Objective != "The tests pass" || d.Goal.Status != client.GoalRunning {
+	if err != nil || d.Goal == nil || d.Goal.Objective != "The tests pass" || d.Goal.Status != client.GoalRunning || d.Goal.Check != "go test ./..." {
 		t.Fatalf("the session's goal = %+v (%v)", d.Goal, err)
 	}
 }

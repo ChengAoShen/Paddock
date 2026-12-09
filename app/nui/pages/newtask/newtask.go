@@ -423,6 +423,10 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	if f.note != "" {
 		nui.Faint(c, f.note)
 	}
+	if kind == kGoal {
+		nui.TextBox(c.Key("check"), &f.check, nui.T("Check command (optional)")).Font(nui.Mono)
+		nui.Faint(c, nui.T("Run in this folder; the goal is met only when it exits 0."))
+	}
 	if len(f.images) > 0 {
 		ui.Row(c).Wrap().Gap(8).Children(func() {
 			for i, im := range f.images {
@@ -590,7 +594,7 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 				case lead == "":
 					err = errors.New(nui.T("The agent did not start."))
 				default:
-					err = b.ControlGoal(ctx, lead, client.GoalSet, goal)
+					err = b.ControlGoal(ctx, lead, client.GoalSet, goal, trim(f.check))
 				}
 			}
 		} else if wf, ok := s.(client.Workflows); !ok {

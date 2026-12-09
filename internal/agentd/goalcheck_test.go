@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"paddock/internal/acp/acptest"
+	"paddock/internal/checkcmd"
 )
 
 // A goal with a check is done only when the check exits 0 after the agent
@@ -112,11 +113,11 @@ func TestGoalCheckBounds(t *testing.T) {
 	t.Cleanup(func() { goalCheckTimeout = old })
 	goalCheckTimeout = 300 * time.Millisecond
 	start := time.Now()
-	_, _, err := goalShell(context.Background(), t.TempDir(), "sleep 20")
-	if err == nil || !strings.Contains(err.Error(), "ran out of time") || time.Since(start) > 8*time.Second {
+	_, _, err := checkcmd.Run(context.Background(), t.TempDir(), "sleep 20", goalCheckTimeout)
+	if err == nil || !strings.Contains(err.Error(), "timed out") || time.Since(start) > 8*time.Second {
 		t.Errorf("slow check: %v after %s", err, time.Since(start))
 	}
-	out, code, err := goalShell(context.Background(), t.TempDir(), "seq 1 100; exit 2")
+	out, code, err := checkcmd.Run(context.Background(), t.TempDir(), "seq 1 100; exit 2", goalCheckTimeout)
 	if err != nil || code != 2 {
 		t.Fatalf("exit: %d %v", code, err)
 	}
