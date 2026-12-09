@@ -267,7 +267,9 @@ type toolUse struct {
 type mcpCall struct {
 	name  string
 	args  json.RawMessage
-	id    string
+	use   string // the tool_use id Claude Code says the call is for, "" when it says none
+	id    string // the tool call it was matched to
+	at    time.Time
 	reply chan toolResult
 }
 
@@ -325,20 +327,22 @@ type run struct {
 	session  string    // the Paddock session it serves (Caller), for Drop
 }
 
-// Serve answers one turn.
+// Serve answers one turn. A turn whose interactive run stalls on a call
+// of the agent's tool (run.stalled) is run again, once, as -p, told the
+// conversation so far; the account runs -p for a while (tuiDown).
 func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
-	if r, results, extra := b.findWaiting(t); r != nil {
-		b.opt.Log.Debug("claude bridge: tool results go on in their run", "results", len(results))
-		r.resume(results, extra)
-		return b.stream(ctx, r, t)
+	rep, r := b.serve(ctx, t)
+	if rep != nil {
+		return rep
 	}
-	if r, msgs := b.findIdle(t); r != nil {
-		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
-		if err := r.send(userBlocks(msgs)); err == nil {
-			return b.stream(ctx, r, t)
-		}
-		r.kill()
-	}
+	r.kill()
+	bin, _ := b.binary()
+	version := b.version(bin)
+	b.mu.Lock()
+	b.tuiDown[t.ConfigDir] = tuiFailure{version: version, until: time.Now().Add(tuiDownFor), why: whyStalled}
+	b.mu.Unlock()
+	b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
+		"version", version, "for", tuiDownFor)
 	r, err := b.start(ctx, t)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
@@ -347,7 +351,36 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 		r.kill()
 		return errorReply(502, "claude: "+err.Error(), time.Time{})
 	}
-	return b.stream(ctx, r, t)
+	if rep := b.stream(ctx, r, t); rep != nil {
+		return rep
+	}
+	r.kill()
+	return errorReply(502, "claude: the run stalled on a tool call", time.Time{})
+}
+
+// serve answers a turn in a run; a nil reply when that run stalled.
+func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
+	if r, results, extra := b.findWaiting(t); r != nil {
+		b.opt.Log.Debug("claude bridge: tool results go on in their run", "results", len(results))
+		r.resume(results, extra)
+		return b.stream(ctx, r, t), r
+	}
+	if r, msgs := b.findIdle(t); r != nil {
+		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
+		if err := r.send(userBlocks(msgs)); err == nil {
+			return b.stream(ctx, r, t), r
+		}
+		r.kill()
+	}
+	r, err := b.start(ctx, t)
+	if err != nil {
+		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
+	}
+	if err := r.send(firstPrompt(t.Req)); err != nil {
+		r.kill()
+		return errorReply(502, "claude: "+err.Error(), time.Time{}), nil
+	}
+	return b.stream(ctx, r, t), r
 }
 
 func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.Block) {
@@ -778,8 +811,18 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		r.defs[tl.Name] = toolHash(tl)
 		r.tools = append(r.tools, map[string]any{"name": bn, "description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)})
 	}
+	// the run's instructions, with a word on the folder it runs in when
+	// that isn't the agent's (cwdNote): written as the run is started
 	sysPath := filepath.Join(tmp, "system.md")
-	if err := os.WriteFile(sysPath, []byte(systemText(t.Req)), 0o600); err != nil {
+	user := clientWorkDir(t.Req)
+	writeSystem := func(cwd string) error {
+		return os.WriteFile(sysPath, []byte(systemText(t.Req)+cwdNote(cwd, user)), 0o600)
+	}
+	own, err := workDir()
+	if err == nil {
+		err = writeSystem(own)
+	}
+	if err != nil {
 		os.RemoveAll(tmp)
 		return nil, err
 	}
@@ -844,12 +887,18 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		// model is told the folder the agent's tools run in (clientWorkDir);
 		// the run reads nothing there (no settings, CLAUDE.md or git
 		// status: --setting-sources "", CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS)
-		// and has no tool of Claude Code's to touch it with (toolArgs)
-		work := clientWorkDir(t.Req)
+		// and has no tool of Claude Code's to touch it with (toolArgs).
+		// Else in Paddock's work folder, empty, never this run's own
+		// (its instructions are there)
+		work := user
 		if work == "" {
-			work = tmp
+			work = own
 		}
-		pp, err := startPrint(bin, args, env, work, r.stderr)
+		err := writeSystem(work)
+		var pp *printProc
+		if err == nil {
+			pp, err = startPrint(bin, args, env, work, r.stderr)
+		}
 		if err != nil {
 			unregister()
 			os.RemoveAll(tmp)
@@ -858,7 +907,9 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		p = pp
 	}
 	ok = true
+	r.mu.Lock()
 	r.proc = p
+	r.mu.Unlock()
 	go func() {
 		r.read(p.Stdout())
 		_ = p.Wait()
@@ -900,6 +951,21 @@ func (b *Bridge) printWhy(t Turn, version string) string {
 		return whyImages
 	}
 	return ""
+}
+
+// cwdNote is what a run's instructions add when the folder it runs in
+// (cwd) isn't the agent's (user, "" when unknown): Claude Code tells the
+// model its own folder as the working directory, and the agent's tools,
+// which the model calls, run in the agent's.
+func cwdNote(cwd, user string) string {
+	if cwd == user {
+		return ""
+	}
+	n := "\n\nThe working directory your environment names (" + cwd + ") is a scratch folder of the program that runs you, not the user's project: never use its path or read files from it."
+	if user != "" {
+		n += " The user's project folder, where your tools run, is " + user + "."
+	}
+	return n
 }
 
 // firstLine is s up to its first line break, cut to 200 bytes.
@@ -1162,6 +1228,14 @@ func (r *run) matchLocked() {
 		}
 		var pick *toolUse
 		for _, u := range r.uses {
+			if c.use != "" {
+				// Claude Code said which call it is
+				if u.done && !u.taken && u.id == c.use {
+					pick = u
+					break
+				}
+				continue
+			}
 			if u.done && !u.taken && u.name == c.name {
 				if jsonEqual(u.input, c.args) {
 					pick = u
@@ -1199,19 +1273,27 @@ func jsonEqual(a, b json.RawMessage) bool {
 	return bytes.Equal(xb, yb)
 }
 
-// call is an MCP tools/call: it waits for the agent's result.
-func (r *run) call(ctx context.Context, name string, args json.RawMessage) (toolResult, error) {
+// call is an MCP tools/call (for tool_use id use, "" when Claude Code
+// says none): it waits for the agent's result.
+func (r *run) call(ctx context.Context, name string, args json.RawMessage, use string) (toolResult, error) {
+	offered := name
 	if orig, ok := r.names[name]; ok {
 		name = orig
 	}
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
-	c := &mcpCall{name: name, args: args, reply: make(chan toolResult, 1)}
+	c := &mcpCall{name: name, args: args, use: use, at: time.Now(), reply: make(chan toolResult, 1)}
 	r.mu.Lock()
 	r.calls = append(r.calls, c)
 	r.matchLocked()
+	matched := c.id != ""
+	p, tui := r.proc.(*tuiProc)
 	r.mu.Unlock()
+	if tui && !matched {
+		// its message may not come until the call is answered (whole.go)
+		p.called(use, offered, args)
+	}
 	select {
 	case res := <-c.reply:
 		return res, nil
@@ -1255,7 +1337,26 @@ func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
 	r.matchLocked()
 }
 
-// stream relays the run's next message as the reply.
+// callStall is how long an interactive run may hold a call of the agent's
+// tool that no reply has told the agent of: Claude Code waits on it, and
+// only the agent can answer it, so the turn would wait for ever.
+var callStall = 10 * time.Second
+
+// stalled says whether the run waits on such a call.
+func (r *run) stalled() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.calls {
+		if c.id == "" && time.Since(c.at) >= callStall {
+			return true
+		}
+	}
+	return false
+}
+
+// stream relays the run's next message as the reply; nil when the run, an
+// interactive one, stalled before it began (stalled): the caller runs the
+// turn again as -p.
 func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 	r.mu.Lock()
 	if t.OnLimits != nil {
@@ -1269,8 +1370,19 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 	var rejected time.Time
 	var first event
 	var early []event // what Claude Code's own calls found, told before this reply began
+	var check <-chan time.Time
+	if r.tui {
+		tk := time.NewTicker(time.Second)
+		defer tk.Stop()
+		check = tk.C
+	}
 	for {
 		select {
+		case <-check:
+			if r.stalled() {
+				return nil
+			}
+			continue
 		case ev, ok := <-r.events:
 			if !ok {
 				msg := "Claude Code ended without a reply"
@@ -1797,9 +1909,12 @@ func (b *Bridge) mcp(w http.ResponseWriter, req *http.Request) {
 		var p struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
+			Meta      struct {
+				Use string `json:"claudecode/toolUseId"`
+			} `json:"_meta"`
 		}
 		_ = json.Unmarshal(msg.Params, &p)
-		res, err := r.call(req.Context(), p.Name, p.Arguments)
+		res, err := r.call(req.Context(), p.Name, p.Arguments, p.Meta.Use)
 		if err != nil {
 			rpcErr = map[string]any{"code": -32000, "message": err.Error()}
 			break

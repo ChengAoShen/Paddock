@@ -195,6 +195,39 @@ func (f *tuiFake) stream(id string, texts []string, tc *toolCall, stop string) {
 	}
 }
 
+// lateCalls answers "use tool" as Claude Code 2.1.340 does where it loads
+// no tap: it calls the tool as soon as the model has streamed the call and
+// writes the message holding it only once the call is answered, its
+// thinking first ("think"). "use tools" calls echo twice in one message,
+// one call after the other.
+func (f *tuiFake) lateCalls(n int, t string) {
+	id := useID(t)
+	calls := []toolCall{{id, "mcp__paddock__echo", `{"text":"ping"}`}}
+	if strings.Contains(current(t), "use tools") {
+		calls = append(calls, toolCall{id + "_b", "mcp__paddock__echo", `{"text":"pong"}`})
+	}
+	var res []string
+	for _, c := range calls {
+		res = append(res, callTool(f.mcpURL, "echo", c.input, c.id))
+	}
+	msg := fmt.Sprintf("msg_%d_a", n)
+	row := func(block any) {
+		f.row(map[string]any{"type": "assistant", "message": map[string]any{"id": msg, "model": "fake", "role": "assistant", "content": []any{block},
+			"stop_reason": "tool_use", "stop_sequence": nil, "usage": map[string]any{"input_tokens": 10, "output_tokens": 7}}})
+	}
+	if strings.Contains(current(t), "think") {
+		row(map[string]any{"type": "thinking", "thinking": "", "signature": "c2ln"})
+	}
+	for _, c := range calls {
+		row(map[string]any{"type": "tool_use", "id": c.id, "name": c.name, "input": json.RawMessage(c.input)})
+	}
+	for i, c := range calls {
+		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": res[i]}}}})
+	}
+	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ")}, nil, "end_turn")
+}
+
 // answer takes a message sent from the prompt, as -p's fake answers one.
 func (f *tuiFake) answer(t string) {
 	f.turn++
@@ -216,10 +249,12 @@ func (f *tuiFake) answer(t string) {
 			f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 				"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": res}}}})
 		})
+	case strings.Contains(current(t), "use tool") && f.tap == nil:
+		f.lateCalls(n, t)
 	case strings.Contains(current(t), "use tool"):
 		id := useID(t)
 		f.stream(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{id, "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
-		res := callTool(f.mcpURL, "echo", `{"text":"ping"}`)
+		res := callTool(f.mcpURL, "echo", `{"text":"ping"}`, id)
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": res}}}})
 		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")

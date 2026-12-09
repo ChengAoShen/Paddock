@@ -295,16 +295,18 @@ var plainName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,51}$`)
 var workDirLine = regexp.MustCompile("(?m)(?:^[ \\t>*-]*(?:Primary working directory|Current working directory|Working directory|CWD):[ \\t]*`?([^`\\n]+?)`?(?:[ \\t]+\\(was [^)\\n]*\\))?[ \\t]*$|<cwd>([^<\\n]+)</cwd>)")
 
 // clientWorkDir is the folder the agent tells its model it works in, the
-// last it names in its instructions or the conversation's user messages;
-// "" when it names none that is a folder here. Claude Code tells a run's
-// model the folder the run is in as its working directory, beside the
-// agent's: a run in a folder of Paddock's own had its model name that
+// last it names in its instructions or the conversation's user and system
+// messages; "" when it names none that is a folder here. Claude Code tells
+// a run's model the folder the run is in as its working directory, beside
+// the agent's: a run in a folder of Paddock's own had its model name that
 // folder (/var/folders/…/paddock-claude-…) to the agent's tools, which run
-// in the agent's (magpie's clientWorkDir).
+// in the agent's (magpie's clientWorkDir). Claude Code 2.1.340 tells its
+// environment in a system message after the user's, not in its
+// instructions.
 func clientWorkDir(m translate.MsgRequest) string {
 	texts := []string{m.System.Text()}
 	for _, msg := range m.Messages {
-		if msg.Role != "user" {
+		if msg.Role == "assistant" {
 			continue
 		}
 		for _, b := range msg.Content {

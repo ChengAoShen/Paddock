@@ -43,6 +43,9 @@ import (
 //     BUN_OPTIONS). The transcript (<config>/projects/*/<session>.jsonl)
 //     also says when a message was taken, when a turn ended
 //     (turn_duration) and when it failed (a <synthetic> API error).
+//   - Without the tap, a call of the agent's tool the transcript doesn't
+//     show in time tells itself (whole.go): Claude Code writes the message
+//     calling it only once the call is answered.
 
 // how long Claude Code may take to show its prompt, a pasted message to
 // show in it, and a sent one to reach its transcript
@@ -69,8 +72,17 @@ type tuiProc struct {
 	// them; without it each is told whole from the transcript (whole.go)
 	streaming bool
 	whole     *wholeMsg
-	listed    <-chan struct{}
-	errs      io.Writer
+	model     string
+	// the agent's calls Claude Code made (called), those tail holds until
+	// their message shows, the ids of those that told themselves and those
+	// the transcript showed, and the usage of left-out messages (whole.go)
+	calls   chan heldCall
+	held    []heldCall
+	told    map[string]bool
+	seenUse map[string]bool
+	owed    map[string]float64
+	listed  <-chan struct{}
+	errs    io.Writer
 
 	inR  *io.PipeReader
 	inW  *io.PipeWriter
@@ -176,7 +188,13 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir st
 		return nil, errors.New("the tap that streams Claude Code's replies could not be written")
 	}
 	p := &tuiProc{sid: newSessionID(), projects: filepath.Join(configHome(configDir), "projects"), tap: tp, listed: listed,
-		errs: errs, rowsCh: make(chan struct{}, 1), done: make(chan struct{})}
+		errs: errs, rowsCh: make(chan struct{}, 1), done: make(chan struct{}), calls: make(chan heldCall, 64),
+		told: map[string]bool{}, seenUse: map[string]bool{}, owed: map[string]float64{}}
+	for i := 0; i+1 < len(pargs); i++ {
+		if pargs[i] == "--model" {
+			p.model = pargs[i+1]
+		}
+	}
 	tp.out = p
 	t, err := startTerm(bin, interactiveArgs(pargs, p.sid), tuiEnv(env, tenv), dir)
 	if err != nil {
@@ -772,6 +790,15 @@ func (p *tuiProc) tail() {
 			part = nil
 		}
 		p.wholeQuiet()
+		for more := true; more; {
+			select {
+			case c := <-p.calls:
+				p.held = append(p.held, c)
+			default:
+				more = false
+			}
+		}
+		p.tellCalls()
 		p.tap.read()
 		wait := 50 * time.Millisecond
 		if p.tap.going(false) || p.whole != nil {

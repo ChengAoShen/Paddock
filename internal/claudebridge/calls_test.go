@@ -1,0 +1,198 @@
+package claudebridge
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"paddock/internal/translate"
+)
+
+// serveIn answers req within wait, failing the test on a reply that
+// doesn't end: a run waiting on a call no reply told (Claude Code 2.1.340
+// without its tap) waited for ever.
+func serveIn(t *testing.T, b *Bridge, req translate.MsgRequest, wait time.Duration) (string, translate.Content, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	rep := b.Serve(ctx, Turn{Model: req.Model, Req: req})
+	body := readAll(t, rep)
+	blocks, stop := replyBlocks(body)
+	if rep.Status != 200 || stop == "" {
+		t.Fatalf("no whole reply in %s (%d): %s", wait, rep.Status, body)
+	}
+	return body, blocks, stop
+}
+
+// withResults is req with the reply's calls made and answered as the agent
+// answers them.
+func withResults(req translate.MsgRequest, blocks translate.Content) translate.MsgRequest {
+	var results translate.Content
+	for _, blk := range blocks {
+		if blk.Type == "tool_use" {
+			res := translate.Content{{Type: "text", Text: "pong-" + blk.ID}}
+			results = append(results, translate.Block{Type: "tool_result", ToolUseID: blk.ID, Content: &res})
+		}
+	}
+	req.Messages = append(append([]translate.Message{}, req.Messages...), translate.Message{Role: "assistant", Content: blocks},
+		translate.Message{Role: "user", Content: results})
+	return req
+}
+
+func calls(blocks translate.Content) []string {
+	var ids []string
+	for _, b := range blocks {
+		if b.Type == "tool_use" {
+			ids = append(ids, b.Name+"="+b.ID)
+		}
+	}
+	return ids
+}
+
+// A Claude Code without its tap writes a message calling the agent's tool
+// only once the call is answered: the call tells itself as the reply, the
+// result goes back in, the message written late is left out (its usage
+// told with the next), and the turn goes on to its answer and a next
+// turn's call in the same run.
+func TestNoTapCallTellsItself(t *testing.T) {
+	needTUI(t)
+	for _, think := range []string{"", " think"} {
+		t.Run("think="+think, func(t *testing.T) {
+			b := newFakeMode(t, 2, modeNoTap)
+			req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool},
+				Messages: []translate.Message{{Role: "user", Content: text("use tool" + think)}}}
+			body, blocks, stop := serveIn(t, b, req, 10*time.Second)
+			if got := calls(blocks); stop != translate.StopToolUse || len(got) != 1 || got[0] != "echo=toolu_fake1" {
+				t.Fatalf("stop %s calls %v: %s", stop, got, body)
+			}
+			if !strings.Contains(body, `"partial_json":"{\"text\":\"ping\"}"`) {
+				t.Fatalf("the call's input: %s", body)
+			}
+			req = withResults(req, blocks)
+			body, blocks, stop = serveIn(t, b, req, 10*time.Second)
+			if stop != translate.StopEndTurn || len(calls(blocks)) != 0 || !strings.Contains(body, "tool said: pong-toolu_fake1") {
+				t.Fatalf("after the result: stop %s: %s", stop, body)
+			}
+			// the late message's 7 output tokens with this one's 5
+			if !strings.Contains(body, `"output_tokens":12`) {
+				t.Fatalf("the left-out message's usage isn't told: %s", body)
+			}
+			// a second round: the next turn calls again, in the same run
+			req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: blocks},
+				translate.Message{Role: "user", Content: text("use tool as again" + think)})
+			body, blocks, _ = serveIn(t, b, req, 10*time.Second)
+			if got := calls(blocks); len(got) != 1 || got[0] != "echo=toolu_again" {
+				t.Fatalf("second round: %v %s", got, body)
+			}
+			req = withResults(req, blocks)
+			body, _, _ = serveIn(t, b, req, 10*time.Second)
+			if !strings.Contains(body, "tool said: pong-toolu_again") {
+				t.Fatalf("second round's answer: %s", body)
+			}
+			if r := onlyRun(t, b); !r.tui {
+				t.Fatal("the run is -p")
+			}
+		})
+	}
+}
+
+// Two calls in one message, which Claude Code makes one after the other:
+// each tells itself once the one before is answered.
+func TestNoTapParallelCalls(t *testing.T) {
+	needTUI(t)
+	b := newFakeMode(t, 2, modeNoTap)
+	req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool},
+		Messages: []translate.Message{{Role: "user", Content: text("use tools")}}}
+	var got []string
+	for round := 0; round < 3; round++ {
+		body, blocks, stop := serveIn(t, b, req, 10*time.Second)
+		if stop != translate.StopToolUse {
+			if !strings.Contains(body, "tool said: pong-toolu_fake1 pong-toolu_fake1_b") {
+				t.Fatalf("the answer: %s", body)
+			}
+			if strings.Join(got, " ") != "echo=toolu_fake1 echo=toolu_fake1_b" {
+				t.Fatalf("calls %v", got)
+			}
+			return
+		}
+		got = append(got, calls(blocks)...)
+		req = withResults(req, blocks)
+	}
+	t.Fatalf("no answer after %v", got)
+}
+
+// A call that can't tell itself (no tool_use id given) stalls the
+// interactive run: the turn runs again as -p, at once, and the account's
+// runs are -p for a while, as its run mode says.
+func TestNoTapStalledCallRunsAsPrint(t *testing.T) {
+	needTUI(t)
+	old := callStall
+	callStall = time.Second
+	t.Cleanup(func() { callStall = old })
+	b := newFakeMode(t, 2, modeNoTap, "FAKE_NO_TOOL_ID=1", "FAKE_VERSION=2.1.340")
+	log := logTo(b)
+	req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool},
+		Messages: []translate.Message{{Role: "user", Content: text("use tool")}}}
+	start := time.Now()
+	body, blocks, stop := serveIn(t, b, req, 20*time.Second)
+	if stop != translate.StopToolUse || len(calls(blocks)) != 1 || time.Since(start) > 15*time.Second {
+		t.Fatalf("stop %s after %s: %s", stop, time.Since(start), body)
+	}
+	if r := onlyRun(t, b); r.tui {
+		t.Fatal("the turn wasn't run again as -p")
+	}
+	if !strings.Contains(log.String(), "stalled on a tool call") {
+		t.Fatalf("not logged: %s", log.String())
+	}
+	m, ok := b.RunModeOf("")
+	if !ok || m.Mode != ModePrint || m.Why != whyStalled || m.Note() != NotePrint {
+		t.Fatalf("run mode %+v", m)
+	}
+	req = withResults(req, blocks)
+	body, _, _ = serveIn(t, b, req, 10*time.Second)
+	if !strings.Contains(body, "pong-toolu_fake1") {
+		t.Fatalf("after the result: %s", body)
+	}
+}
+
+// Claude Code 2.1.340 tells its environment in a system message: the
+// folder named there is the agent's, and a -p run works in it. A run
+// whose folder isn't the agent's is told it is a scratch folder, and
+// never works in the folder holding its own instructions.
+func TestRunFolder(t *testing.T) {
+	dir := t.TempDir()
+	env := "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: " + dir + "\n - Platform: darwin"
+	m := translate.MsgRequest{Messages: []translate.Message{{Role: "user", Content: text("hi")}, {Role: "system", Content: text(env)}}}
+	if got := clientWorkDir(m); got != filepath.Clean(dir) {
+		t.Fatalf("clientWorkDir %q", got)
+	}
+	if cwdNote(dir, dir) != "" || !strings.Contains(cwdNote("/w", dir), dir) || !strings.Contains(cwdNote("/w", ""), "scratch folder") {
+		t.Fatal("cwdNote")
+	}
+	forModes(t, func(t *testing.T, mode string) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+		b := newFakeMode(t, 2, mode)
+		real, _ := filepath.EvalSymlinks(dir)
+		m.Model = "m"
+		body, _, _ := serveIn(t, b, m, 10*time.Second)
+		if mode == ModePrint && !strings.Contains(body, "cwd="+real+" scratch=false") {
+			t.Fatalf("a -p run not in the agent's folder: %s", body)
+		}
+		if mode != ModePrint && !strings.Contains(body, "scratch=true") {
+			t.Fatalf("an interactive run not told its folder is a scratch one: %s", body)
+		}
+		// an agent that names no folder: Paddock's own, never the run's
+		b2 := newFakeMode(t, 2, ModePrint)
+		plain := translate.MsgRequest{Model: "m2", Messages: []translate.Message{{Role: "user", Content: text("hello")}}}
+		body, _, _ = serveIn(t, b2, plain, 10*time.Second)
+		own, _ := workDir()
+		ownReal, _ := filepath.EvalSymlinks(own)
+		if !strings.Contains(body, "cwd="+ownReal+" scratch=true") {
+			t.Fatalf("a -p run with no folder of the agent's: %s (own %s)", body, ownReal)
+		}
+	})
+}
