@@ -36,8 +36,10 @@ var addForm struct {
 	err          string
 	sign         *client.SignIn // the sign-in running, or the one that failed
 	paste        string
-	openPage     bool // open sign.URL in the next frame
-	asking       bool // Escape asked whether to stop the waiting sign-in
+	openPage     bool       // open sign.URL in the next frame
+	asking       bool       // Escape asked whether to stop the waiting sign-in
+	router       *ui.Router // the window the sheet shows in
+	try          int        // counts sign-ins started: an answer to an older one is let go
 	// relay listens, on a joined machine, where the sign-in's page sends
 	// the browser back, and hands that to the Hub; noRelay: it could not
 	// (the port is taken here), so the paste box is the way.
@@ -104,28 +106,18 @@ func startRelay(p *nui.Page, si client.SignIns, s *client.SignIn) {
 // signWaiting: a sign-in was started and is waited for.
 func signWaiting() bool { return addForm.sign != nil && addForm.sign.State == "waiting" }
 
-// addBusy: the dialog has work in it a stray click must not lose: a
-// sign-in waiting (its code or page shown), a request running, a key or
-// a pasted code typed.
+// addBusy: the sheet has work in it a stray click must not lose: a
+// request running, a key or a pasted code typed. A sign-in waiting locks
+// it (addDialog).
 func addBusy() bool {
 	f := &addForm
 	return signWaiting() || f.busy || strings.TrimSpace(f.key) != "" || strings.TrimSpace(f.paste) != ""
 }
 
-// keptSignIn is the line the page shows while a sign-in waits and its
-// dialog is closed: the way back to it.
-func keptSignIn(c *ui.Context, p *nui.Page) {
-	if !signWaiting() || addForm.app != p.App || p.Query("add") != "" {
-		return
-	}
-	k := nui.Tok(c)
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Spinner(c).Size(14, 14)
-		ui.Text(c, nui.T("A sign-in is still waiting")).FontSize(nui.FSSm).TextColor(k.Text2).Grow(1).MinWidth(0)
-		if nui.Btn(c, nui.T("Go back to it"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-			p.Replace("/quotas?add=1")
-		}
-	})
+// sheetShown: router shows the add sheet. A sign-in waits only while it
+// does: left by other navigation (⌘K, the sidebar, Back), it is canceled.
+func sheetShown(r *ui.Router) bool {
+	return r != nil && r.Path() == "/quotas" && r.Query("add") != ""
 }
 
 func resetAdd() {
@@ -134,15 +126,32 @@ func resetAdd() {
 	f.vendor, f.way, f.plan, f.key, f.err, f.sign, f.paste, f.busy, f.openPage, f.asking = "", "", "", "", "", nil, "", false, false, false
 }
 
+// primary is the sheet's one main action, at the end of its foot; the
+// body sets it. None (no label) leaves Cancel alone.
+type primary struct {
+	label    string
+	ok, spin bool // ok: it can be clicked; spin: it is working
+	act      func()
+}
+
 // addDialog is "Add a subscription or API key", open while the query
-// says add.
+// says add. Its foot is Cancel and the step's primary action: Sign in
+// (Try again after a failure) or Add, none until a vendor is chosen.
+// While a sign-in waits for the browser the sheet cannot be closed:
+// Cancel (or Escape, after asking) stops the sign-in and the sheet is back
+// where it was before Sign in. It closes by itself once the account or
+// key is added.
 func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	k := nui.Tok(c)
 	open := p.Query("add") != ""
 	was := open
+	if open {
+		addForm.router = p.Router
+	}
 	src := p.App.Backend().Source()
 	si, _ := src.(client.SignIns)
 	pa, _ := src.(client.ProviderAdder)
+	var main primary
 	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), 520, func() {
 		ui.Column(c).Gap(12).Children(func() {
 			if si == nil && pa == nil {
@@ -151,61 +160,88 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 				nui.CodeBox(c, "paddock presets          # "+nui.T("list the providers Paddock knows")+"\npaddock accounts         # "+nui.T("show the pool and its windows"))
 				return
 			}
-			addBody(c, p, si, pa, live)
+			main = addBody(c, p, si, pa, live)
 		})
 	}, func() {
-		// Nothing to finish until a provider is chosen.
-		none := addForm.vendor == "" && (si != nil || pa != nil)
-		label := nui.T("Done")
-		if none {
-			label = nui.T("Choose a provider")
+		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
+			if signWaiting() {
+				stopSignIn(si)
+			} else {
+				open = false
+			}
 		}
-		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(none).Clicked() {
-			open = false
+		if main.label != "" {
+			primaryBtn(c, main)
 		}
-	}, nui.Busy(addBusy()), nui.EscapeAsks(func() {
+	}, nui.Busy(addBusy()), nui.Locked(signWaiting()), nui.EscapeAsks(func() {
 		if signWaiting() {
 			addForm.asking = true // Escape asks before it drops a sign-in
 		} else {
 			open = false
 		}
 	}))
-	stop := false
 	if open && addForm.asking {
-		switch ui.AlertDialog(c, &addForm.asking, nui.T("Stop the sign-in?"),
-			nui.T("The account is not added until it is done."), nui.T("Keep waiting"), nui.T("Stop the sign-in")) {
-		case 1:
-			stop = true
+		if ui.AlertDialog(c, &addForm.asking, nui.T("Stop the sign-in?"),
+			nui.T("The account is not added until it is done."), nui.T("Keep waiting"), nui.T("Stop the sign-in")) == 1 {
+			stopSignIn(si)
 		}
 	}
-	if stop || was && !open && !signWaiting() {
-		cancelSignIn(si)
+	if was && !open {
+		cancelSignIn(si) // one being started is let go when it answers
 		resetAdd()
 		p.Replace("/quotas")
-	} else if was && !open {
-		// Closed with a sign-in waiting: it is kept, and the page offers
-		// the way back to it.
-		addForm.asking = false
-		p.Replace("/quotas")
 	}
 }
 
-// cancelSignIn stops the sign-in running, if any.
+// primaryBtn draws m: working, its label after a spinner, not to click.
+func primaryBtn(c *ui.Context, m primary) {
+	if !m.spin {
+		if nui.Btn(c, m.label, "", nui.BtnPrimary, nui.BtnMd).Disabled(!m.ok).Clicked() && m.ok && m.act != nil {
+			m.act()
+		}
+		return
+	}
+	k := nui.Tok(c)
+	// the accent's soft tint: readable, and plainly not a button to press
+	ui.Row(c).Height(32).Padding(0, 12).Gap(8).AlignItems(ui.Center).Radius(nui.RBtn).Shrink(0).Background(k.AccentSoft).
+		TextColor(k.Accent).Label(m.label).Children(func() {
+		ui.Spinner(c).Size(12, 12)
+		ui.Text(c, m.label).FontSize(nui.FSSm).FontWeight(600).SingleLine()
+	})
+}
+
+// stopSignIn is Cancel while a sign-in waits: it stops, and the sheet is
+// back where it was before Sign in.
+func stopSignIn(si client.SignIns) {
+	cancelSignIn(si)
+	addForm.err, addForm.asking = "", false
+}
+
+// cancelSignIn stops the sign-in running, if any, and lets go of one
+// being started.
 func cancelSignIn(si client.SignIns) {
 	f := &addForm
-	if s := f.sign; s != nil && s.State == "waiting" && si != nil {
-		id := s.ID
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = si.CancelSignIn(ctx, id)
-		}()
+	if s := f.sign; s != nil && s.State == "waiting" {
+		cancelOnHub(si, s.ID)
 	}
 	closeRelay()
-	f.sign, f.paste = nil, ""
+	f.try++
+	f.sign, f.paste, f.busy = nil, "", false
 }
 
-func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAdder, live bool) {
+// cancelOnHub tells the gateway to stop sign-in id.
+func cancelOnHub(si client.SignIns, id string) {
+	if si == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = si.CancelSignIn(ctx, id)
+	}()
+}
+
+func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAdder, live bool) primary {
 	f := &addForm
 	if f.app != p.App {
 		resetAdd()
@@ -248,12 +284,17 @@ func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAd
 		}
 		opts = append(opts, nui.Option{Value: pr.ID, Label: name, Logo: pr.Icon})
 	}
-	if nui.Dropdown(c, &f.vendor, opts, nui.DropdownOpts{Placeholder: nui.T("Choose a vendor"), Field: true}).Changed() {
-		cancelSignIn(si)
-		f.way, f.plan, f.key, f.err = "", "", "", ""
+	waiting, was := signWaiting(), f.vendor
+	if nui.Dropdown(c, &f.vendor, opts, nui.DropdownOpts{Placeholder: nui.T("Choose a vendor"), Field: true}).Disabled(waiting).Changed() {
+		if waiting {
+			f.vendor = was // Cancel first
+		} else {
+			cancelSignIn(si)
+			f.way, f.plan, f.key, f.err = "", "", "", ""
+		}
 	}
 	if f.vendor == "" {
-		return
+		return primary{}
 	}
 	var sv *signVendor
 	for i, v := range signVendors {
@@ -279,7 +320,7 @@ func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAd
 		if f.way == "" {
 			f.way = "signin"
 		}
-		if f.sign == nil || f.sign.State != "waiting" {
+		if !waiting {
 			ui.Row(c).Children(func() {
 				if nui.Seg(c, &f.way, nui.Opts("signin", nui.T("Sign in with an account"), "key", nui.T("API key"))).Changed() {
 					f.err = ""
@@ -288,19 +329,21 @@ func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAd
 		}
 	}
 	if f.way == "signin" && sv != nil {
-		signInPanel(c, p, si, sv.id, live)
-		return
+		return signInPanel(c, p, si, sv.id, live)
 	}
 	if preset != nil && pa != nil {
-		keyPanel(c, p, pa, preset)
-	} else if f.err != "" {
+		return keyPanel(c, p, pa, preset)
+	}
+	if f.err != "" {
 		nui.ErrorText(c, f.err)
 	}
+	return primary{}
 }
 
 // signInPanel starts a sign-in to kind and follows it: the page to open,
-// Copilot's code, the paste box, and cancel.
-func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, live bool) {
+// Copilot's code, the paste box. Its primary is Sign in, or the sign-in
+// waiting.
+func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, live bool) primary {
 	k := nui.Tok(c)
 	f := &addForm
 	s := f.sign
@@ -311,27 +354,24 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 	if w := p.Workspace(); !nui.Can(w, "full") {
 		// the Hub refuses sign-ins from a device without full permission
 		ui.Text(c, nui.T("Signing in needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
-		return
+		return primary{}
 	}
 	if s == nil || s.State != "waiting" {
+		ui.Text(c, nui.T("Sign in opens the sign-in page in your browser")).FontSize(nui.FSSm).TextColor(k.Text2)
 		if w := p.Workspace(); w != nil && w.Source == "hub" {
 			ui.Text(c, nui.T("You sign in here and the account is kept on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
 		}
-		if s != nil && s.State == "failed" {
+		failed := s != nil && s.State == "failed"
+		if failed {
 			nui.ErrorText(c, s.Message)
 		} else if f.err != "" {
 			nui.ErrorText(c, f.err)
 		}
 		label := nui.T("Sign in")
-		if s != nil && s.State == "failed" {
+		if failed || f.err != "" {
 			label = nui.T("Try again")
 		}
-		ui.Row(c).Children(func() {
-			if nui.Btn(c, label, "person.crop.circle", nui.BtnPrimary, nui.BtnMd).Disabled(f.busy).Clicked() && !f.busy {
-				startSignIn(p, si, kind, live)
-			}
-		})
-		return
+		return primary{label: label, ok: !f.busy, spin: f.busy, act: func() { startSignIn(p, si, kind, live) }}
 	}
 	if f.openPage {
 		f.openPage = false
@@ -350,7 +390,7 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 		})
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		if nui.Btn(c, nui.T("Open the sign-in page"), "open", nui.BtnPrimary, nui.BtnMd).Clicked() {
+		if nui.Btn(c, nui.T("Open the sign-in page"), "open", nui.BtnDefault, nui.BtnMd).Clicked() {
 			c.OpenURL(s.URL)
 		}
 		if nui.Btn(c, nui.T("Copy link"), "link", nui.BtnDefault, nui.BtnMd).Clicked() {
@@ -359,10 +399,7 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 		}
 	})
 	ui.Text(c, s.URL).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text3).MaxLines(2).Selectable()
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Spinner(c).Size(14, 14)
-		ui.Text(c, nui.T("Waiting for the sign-in…")).FontSize(nui.FSSm).TextColor(k.Text2)
-	})
+	ui.Text(c, nui.T("Finish signing in in the browser; this closes by itself when you are done")).FontSize(nui.FSSm).TextColor(k.Text2)
 	if s.Paste && f.noRelay {
 		// the port the page comes back to is taken here: say so first
 		nui.Notice(c, nui.T("The last page will not load: copy its address here"))
@@ -388,47 +425,63 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 	if f.err != "" {
 		nui.ErrorText(c, f.err)
 	}
-	ui.Row(c).Children(func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
-			cancelSignIn(si)
-			f.err = ""
-		}
-	})
+	return primary{label: nui.T("Waiting for the sign-in…"), spin: true}
 }
 
 func startSignIn(p *nui.Page, si client.SignIns, kind string, live bool) {
 	f := &addForm
+	f.try++
+	try := f.try
 	f.busy, f.err, f.sign = true, "", nil
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		s, err := si.StartSignIn(ctx, kind)
 		p.App.Update(func() {
+			if f.try != try {
+				// canceled, or the sheet closed, while it started
+				if err == nil {
+					cancelOnHub(si, s.ID)
+				}
+				return
+			}
 			f.busy = false
 			if err != nil {
 				f.err = nui.ErrText(err)
 				return
 			}
-			if f.vendor != kind {
-				return // the form moved on meanwhile
+			if !sheetShown(f.router) {
+				cancelOnHub(si, s.ID)
+				resetAdd()
+				p.App.Toast(nui.T("Sign-in canceled"))
+				return
 			}
 			f.sign, f.paste = s, ""
 			// the sample's pages go nowhere: open only the gateway's
 			f.openPage = live
 			startRelay(p, si, s)
-		})
-		if err == nil {
 			go followSignIn(p, si, s.ID)
-		}
+		})
 	}()
 }
 
 // followSignIn polls sign-in id until it is over, or the form let it go.
+// One whose sheet no longer shows (the page was left) is canceled.
 func followSignIn(p *nui.Page, si client.SignIns, id string) {
 	for {
-		time.Sleep(time.Second)
+		time.Sleep(signInPoll)
 		cur := make(chan bool, 1)
-		p.App.Update(func() { cur <- addForm.sign != nil && addForm.sign.ID == id && addForm.sign.State == "waiting" })
+		p.App.Update(func() {
+			f := &addForm
+			ok := f.sign != nil && f.sign.ID == id && f.sign.State == "waiting"
+			if ok && !sheetShown(f.router) {
+				cancelSignIn(si)
+				resetAdd()
+				p.App.Toast(nui.T("Sign-in canceled"))
+				ok = false
+			}
+			cur <- ok
+		})
 		select {
 		case ok := <-cur:
 			if !ok {
@@ -448,7 +501,12 @@ func followSignIn(p *nui.Page, si client.SignIns, id string) {
 	}
 }
 
-// signInOver shows how a sign-in ended: done resets the form.
+// signInPoll is how often a waiting sign-in is asked after; a var for
+// tests.
+var signInPoll = time.Second
+
+// signInOver shows how a sign-in ended: done closes the sheet and marks
+// the account's card; failed stays, to try again.
 func signInOver(p *nui.Page, s *client.SignIn) {
 	f := &addForm
 	if f.sign == nil || f.sign.ID != s.ID {
@@ -465,12 +523,22 @@ func signInOver(p *nui.Page, s *client.SignIn) {
 		default:
 			p.App.Toast(nui.T("Signed in: {0}", s.User))
 		}
-		resetAdd()
+		noteAdded(p, s.Kind, "", s.User)
+		closeAdd()
 		p.App.Refresh()
 	case "failed":
 		f.sign = s
 	default:
 		f.sign = nil
+	}
+}
+
+// closeAdd clears the form and closes its sheet, when it shows.
+func closeAdd() {
+	r := addForm.router
+	resetAdd()
+	if sheetShown(r) {
+		r.Replace("/quotas")
 	}
 }
 
@@ -482,6 +550,9 @@ func pasteSignIn(p *nui.Page, si client.SignIns, id, text string) {
 		defer cancel()
 		s, err := si.PasteSignIn(ctx, id, text)
 		p.App.Update(func() {
+			if f.sign == nil || f.sign.ID != id {
+				return // canceled meanwhile
+			}
 			f.busy = false
 			if err != nil {
 				f.err = nui.ErrText(err)
@@ -496,9 +567,28 @@ func pasteSignIn(p *nui.Page, si client.SignIns, id, text string) {
 }
 
 // keyPanel adds a coding plan or an API key: the preset's plan or region,
-// and the key.
-func keyPanel(c *ui.Context, p *nui.Page, pa client.ProviderAdder, cur *client.Preset) {
+// and the key. Its primary is Add, once there is a key.
+func keyPanel(c *ui.Context, p *nui.Page, pa client.ProviderAdder, cur *client.Preset) primary {
 	f := &addForm
+	ok := cur.NoKey || strings.TrimSpace(f.key) != ""
+	add := func() {
+		f.busy, f.err = true, ""
+		preset, plan, key := cur.ID, f.plan, strings.TrimSpace(f.key)
+		go func() {
+			id, err := pa.AddProvider(context.Background(), preset, plan, key)
+			p.App.Update(func() {
+				f.busy = false
+				if err != nil {
+					f.err = nui.ErrText(err)
+					return
+				}
+				noteAdded(p, "", id, "")
+				closeAdd()
+				p.App.Toast(nui.T("Added to the pool"))
+				p.App.Refresh()
+			})
+		}()
+	}
 	ui.Column(c.Key("keyform")).Gap(8).Children(func() {
 		if len(cur.Plans) > 1 {
 			if f.plan == "" {
@@ -511,7 +601,9 @@ func keyPanel(c *ui.Context, p *nui.Page, pa client.ProviderAdder, cur *client.P
 			nui.Dropdown(c, &f.plan, po, nui.DropdownOpts{Field: true})
 		}
 		if !cur.NoKey {
-			nui.TextBox(c, &f.key, nui.T("API key")).Password()
+			if nui.TextBox(c, &f.key, nui.T("API key")).Password().Submitted() && ok && !f.busy {
+				add()
+			}
 			if cur.KeysURL != "" {
 				nui.Faint(c, nui.T("Get a key: {0}", cur.KeysURL)).Selectable()
 			}
@@ -519,25 +611,46 @@ func keyPanel(c *ui.Context, p *nui.Page, pa client.ProviderAdder, cur *client.P
 		if f.err != "" {
 			nui.ErrorText(c, f.err)
 		}
-		ok := !f.busy && (cur.NoKey || strings.TrimSpace(f.key) != "")
-		ui.Row(c).Children(func() {
-			if nui.Btn(c, nui.T("Add to the pool"), "plus", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
-				f.busy, f.err = true, ""
-				preset, plan, key := cur.ID, f.plan, strings.TrimSpace(f.key)
-				go func() {
-					_, err := pa.AddProvider(context.Background(), preset, plan, key)
-					p.App.Update(func() {
-						f.busy = false
-						if err != nil {
-							f.err = nui.ErrText(err)
-							return
-						}
-						resetAdd()
-						p.App.Toast(nui.T("Added to the pool"))
-						p.App.Refresh()
-					})
-				}()
-			}
-		})
 	})
+	return primary{label: nui.T("Add"), ok: ok && !f.busy, spin: f.busy, act: add}
+}
+
+// added is the account a sign-in or a key just added: the page marks its
+// card (?account=) once the workspace lists it, for a while.
+var added struct {
+	app                  *nui.App
+	kind, provider, user string
+	before               map[string]bool // the accounts there before
+	until                time.Time
+}
+
+func noteAdded(p *nui.Page, kind, provider, user string) {
+	added.app, added.kind, added.provider, added.user = p.App, kind, provider, user
+	added.until = time.Now().Add(20 * time.Second)
+	added.before = map[string]bool{}
+	if w := p.Workspace(); w != nil {
+		for _, a := range w.Accounts {
+			added.before[a.ID] = true
+		}
+	}
+}
+
+// showAdded marks the card of the account just added, once w lists it:
+// a new account of its kind or provider, or the one it signed in as.
+func showAdded(p *nui.Page, w *client.Workspace) {
+	if added.until.IsZero() || added.app != p.App || p.Query("add") != "" {
+		return
+	}
+	if time.Now().After(added.until) {
+		added.until = time.Time{}
+		return
+	}
+	for _, a := range w.Accounts {
+		mine := added.provider != "" && a.Provider == added.provider || added.kind != "" && a.Kind == added.kind
+		if mine && (!added.before[a.ID] || added.user != "" && a.Label == added.user) {
+			added.until = time.Time{}
+			p.Replace("/quotas?account=" + a.ID)
+			return
+		}
+	}
 }

@@ -191,7 +191,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			whose()
 			if full {
-				keptSignIn(c, p)
+				showAdded(p, w)
 			}
 			stats(false)
 			cards()
@@ -208,7 +208,7 @@ func view(c *ui.Context, p *nui.Page) {
 		nui.PageHeadBy(c, nui.T("Subscriptions"), func() { ui.Column(c).Children(whose) }, func() { stats(true) }).
 			Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
 		if full {
-			keptSignIn(c, p)
+			showAdded(p, w)
 		}
 		// The control row: the filter at the left, Add at the right end.
 		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(12).Children(func() {
