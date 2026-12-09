@@ -7,6 +7,7 @@ package quotas
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -390,8 +391,10 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 		if rest && a.RestWhy != "" {
 			ui.Text(c, restReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
 		}
-		if a.Error != "" {
-			ui.Text(c, a.Error).FontSize(nui.FSXs).TextColor(k.RedFG)
+		if line := usageNote(p.Workspace(), a); a.Error != "" {
+			ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.RedFG)
+		} else if line != "" {
+			ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3)
 		}
 		if a.RunNote != "" {
 			ui.Text(c, nui.T(a.RunNote)).FontSize(nui.FSXs).TextColor(k.OrangeFG).Tooltip(runTip(a))
@@ -653,8 +656,14 @@ var strategies = [][2]string{
 	{"pace", "Even pace: each lasts until it renews"},
 }
 
+// orderW is the width of each account-order control: the longest name
+// and choice in Chinese, so the controls line up in columns.
+const orderW = 260
+
 // orderRow picks, for each subscription with several accounts, how they
-// take turns.
+// take turns: one quiet line, "Account order" and a control per
+// subscription with its name in it. The controls are one width, so when
+// they wrap the second line lines up under the first.
 func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	type prov struct {
 		id, label, strategy string
@@ -666,43 +675,52 @@ func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		pr := byID[a.Provider]
 		if pr == nil {
 			pr = &prov{id: a.Provider, label: a.Provider, strategy: a.Strategy}
-			if a.Kind == "claude" {
-				pr.label = "Claude"
-			} else if a.Kind == "codex" {
+			switch a.Kind {
+			case "codex":
 				pr.label = "ChatGPT"
+			case "claude":
+				pr.label = "Claude"
+			case "copilot":
+				pr.label = "Copilot"
+			case "antigravity":
+				pr.label = "Antigravity"
 			}
 			byID[a.Provider] = pr
 			list = append(list, pr)
 		}
 		pr.n++
 	}
+	list = slices.DeleteFunc(list, func(pr *prov) bool { return pr.n < 2 })
 	set, ok := p.App.Backend().Source().(client.StrategySetter)
-	if !ok {
+	if !ok || len(list) == 0 {
 		return
 	}
+	var opts []nui.Option
+	for _, s := range strategies {
+		opts = append(opts, nui.Option{Value: s[0], Label: nui.T(s[1])})
+	}
 	k := nui.Tok(c)
-	for _, pr := range list {
-		if pr.n < 2 {
-			continue
-		}
-		ui.Row(c.Key("order:" + pr.id)).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Text(c, nui.T("{0}: {1} accounts take turns", pr.label, pr.n)).FontSize(nui.FSSm).TextColor(k.Text2)
-			var opts []nui.Option
-			for _, s := range strategies {
-				opts = append(opts, nui.Option{Value: s[0], Label: nui.T(s[1])})
-			}
-			v := pr.strategy
-			if v == "smart" {
-				v = ""
-			}
-			if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Label: nui.T("Account order")}).Changed() {
-				id := pr.id
-				p.App.Do(func(ctx context.Context, s client.Source) error {
-					return set.SetStrategy(ctx, id, v)
-				}, nil)
+	ui.Row(c).Gap(12).AlignItems(ui.Start).Shrink(0).Children(func() {
+		ui.Row(c).Height(28).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Text(c, nui.T("Account order")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).SingleLine()
+		})
+		ui.Row(c).Wrap().Gap(8).Grow(1).MinWidth(0).Children(func() {
+			for _, pr := range list {
+				v := pr.strategy
+				if v == "smart" {
+					v = ""
+				}
+				dd := nui.Dropdown(c.Key("order:"+pr.id), &v, opts, nui.DropdownOpts{Label: pr.label, Small: true, Width: orderW})
+				dd.MaxWidth(orderW).Justify(ui.Start).Tooltip(nui.T("{0}: {1} accounts take turns", pr.label, pr.n))
+				if dd.Changed() {
+					id := pr.id
+					p.App.Do(func(ctx context.Context, s client.Source) error {
+						return set.SetStrategy(ctx, id, v)
+					}, nil)
+				}
 			}
 		})
-	}
+	})
 }
 
 // failoverNote shows only when switching to the next account on a failure
@@ -774,4 +792,22 @@ func keyEditDialog(c *ui.Context, p *nui.Page) {
 			p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.SetProviderKey(ctx, prov, key) }, nil)
 		}
 	}, nui.Busy(strings.TrimSpace(keyEdit.key) != ""))
+}
+
+// usageNote is a card's line on why it shows no usage: the Hub could not
+// read it (its error), or has not read it yet (a Hub reads every 5
+// minutes, and just after it starts has none until then); "" when windows
+// show or the account has none to read (an API key).
+func usageNote(w *client.Workspace, a client.Account) string {
+	hub := nui.T("The Hub")
+	if w != nil && w.Hub.Name != "" {
+		hub = w.Hub.Name
+	}
+	switch {
+	case a.Error != "":
+		return nui.T("{0} cannot read this account's usage: {1}", hub, a.Error)
+	case len(a.Windows) == 0 && a.Category == "subscription":
+		return nui.T("{0} has not read this account's usage yet; it reads it every 5 minutes.", hub)
+	}
+	return ""
 }
