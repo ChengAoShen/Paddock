@@ -34,21 +34,26 @@ import (
 
 // Gateway routes model requests.
 type Gateway struct {
-	cfg         *config.Config
-	providers   []providers.Provider
-	byID        map[string]providers.Provider
-	gmu         sync.RWMutex // guards groups, which settings change at run time
-	groups      map[string]config.Group
-	strategy    map[string]string // provider id -> its accounts' strategy
-	log         *slog.Logger
-	prices      *pricing.Table
-	mask        *masking.Masker // nil when masking is off
-	smu         sync.RWMutex    // strategy: PUT /paddock/settings changes it
-	pmu         sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
-	keyed       map[string]bool // providers from gateway.json's keys and presets: the app may edit them
-	sticky      *stickies
-	last        sessionLast // each Paddock session's last account
-	ledger      ledger      // what each session used of each account
+	cfg       *config.Config
+	providers []providers.Provider
+	byID      map[string]providers.Provider
+	gmu       sync.RWMutex // guards groups, which settings change at run time
+	groups    map[string]config.Group
+	strategy  map[string]string // provider id -> its accounts' strategy
+	log       *slog.Logger
+	prices    *pricing.Table
+	mask      *masking.Masker // nil when masking is off
+	smu       sync.RWMutex    // strategy: PUT /paddock/settings changes it
+	pmu       sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
+	keyed     map[string]bool // providers from gateway.json's keys and presets: the app may edit them
+	sticky    *stickies
+	last      sessionLast // each Paddock session's last account
+	// load is each session's account as chosen (claimed before it
+	// answers): how many conversations are on an account now, for
+	// spreading new ones (plan). pickMu makes the choice and the claim one.
+	load        sessionLast
+	pickMu      sync.Mutex
+	ledger      ledger // what each session used of each account
 	routes      routeLog
 	disk        routeDisk         // the routing log on disk (routedisk.go)
 	holds       holds             // sessions waiting for allowance (allowance.go)
@@ -559,12 +564,18 @@ type attemptErr struct {
 
 // seat is one account of one target: the unit routing orders.
 type seat struct {
-	t  Target
-	a  *providers.Account
-	ti int // index of t among the targets
+	t    Target
+	a    *providers.Account
+	ti   int // index of t among the targets
+	load int // the other conversations on the account now (plan)
 }
 
 func (s seat) PoolState() *pool.State { return &s.a.State }
+
+// Load and Group are pool.Loaded: new conversations spread over a model's
+// accounts by how many are on each now.
+func (s seat) Load() int  { return s.load }
+func (s seat) Group() int { return s.ti }
 
 // built is a target's upstream body, built once however many of its
 // accounts are tried.
@@ -593,6 +604,7 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 			p.soonest = t
 		}
 	}
+	on := g.load.active(pool.Now().Add(-activeFor))
 	for i, t := range targets {
 		for _, a := range t.Provider.Accounts() {
 			later(a.State.RestUntil())
@@ -600,7 +612,12 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 				later(until) // a window that limits this model is used up
 				continue
 			}
-			seats = append(seats, seat{t, a, i})
+			ss := on[sessionAcct{Provider: t.Provider.ID(), Account: a.ID}.key()]
+			n := len(ss)
+			if slices.Contains(ss, in.logSession()) {
+				n--
+			}
+			seats = append(seats, seat{t: t, a: a, ti: i, load: n})
 		}
 	}
 	p.ordered = pool.OrderFor(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, targets[0].Model)
@@ -623,7 +640,16 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 }
 
 func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, targets []Target) {
+	// The plan and the claim of its first account are one step, so that
+	// conversations starting together count each other (D4: twenty at
+	// once all went to one account).
+	g.pickMu.Lock()
 	p := g.plan(in, targets, g.turn(in.routeAs()))
+	if len(p.ordered) > 0 {
+		s := p.ordered[0]
+		g.load.set(in.logSession(), sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID})
+	}
+	g.pickMu.Unlock()
 	ordered, ranked, stuck, soonest := p.ordered, p.ranked, p.stuck, p.soonest
 	prev, hadPrev := g.last.get(in.logSession())
 	failed := map[string]pool.Failure{} // accounts that refused this request, by sessionAcct.key
@@ -722,6 +748,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 				entry.Reason += fmt.Sprintf("; waited %s for a Claude Code process", in.waited.Round(time.Second))
 			}
 			g.last.set(in.logSession(), cur)
+			g.load.set(in.logSession(), cur)
 			g.holds.clear(in.logSession())
 			return
 		}

@@ -576,11 +576,69 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 		}
 		return x.i < y.i
 	})
+	if strategy != Ordered && strategy != Rotate {
+		spread(rs, func(r ranked) (T, int) { return r.c, r.tier })
+	}
 	out := make([]T, len(rs))
 	for i, r := range rs {
 		out[i] = r.c
 	}
 	return out
+}
+
+// Loaded is a Candidate that knows how many conversations are on it now
+// (Load) and which candidates it is weighed against (Group: the accounts
+// of one model).
+type Loaded interface {
+	Load() int
+	Group() int
+}
+
+// LoadStep is how many conversations an account takes before one with
+// fewer goes ahead of it.
+const LoadStep = 4
+
+// spread puts, among the candidates of each Group with room (tier 1),
+// those with fewer conversations on them (in steps of LoadStep) first,
+// keeping the strategy's order otherwise and each group's places in the
+// list. Windows are read only every few minutes: without it, every new
+// conversation between two reads went to the same account.
+func spread[R any, T Candidate](rs []R, of func(R) (T, int)) {
+	type pos struct {
+		at, group, step int
+	}
+	var ps []pos
+	for i, r := range rs {
+		c, tier := of(r)
+		l, ok := any(c).(Loaded)
+		if !ok {
+			return
+		}
+		if tier == 1 {
+			ps = append(ps, pos{i, l.Group(), l.Load() / LoadStep})
+		}
+	}
+	groups := map[int][]pos{}
+	for _, p := range ps {
+		groups[p.group] = append(groups[p.group], p)
+	}
+	for _, g := range groups {
+		if len(g) < 2 {
+			continue
+		}
+		items := make([]R, len(g))
+		for k, p := range g {
+			items[k] = rs[p.at]
+		}
+		order := make([]int, len(g))
+		for k := range order {
+			order[k] = k
+		}
+		sort.SliceStable(order, func(a, b int) bool { return g[order[a]].step < g[order[b]].step })
+		for k, p := range g {
+			rs[p.at] = items[order[k]]
+		}
+	}
 }
 
 // ---- classifying upstream errors ----
