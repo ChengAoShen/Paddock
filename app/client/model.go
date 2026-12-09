@@ -605,9 +605,9 @@ type Program struct {
 	// NoMCP: its sessions get no MCP servers (it refuses them), so no team
 	// tools; GatewayOnly: wired to the pool but not run as a session here;
 	// SignIn: its own sign-in that sessions need even through the pool.
-	NoMCP       bool   `json:"no_mcp,omitempty"`
+	NoMCP bool `json:"no_mcp,omitempty"`
 	// NoAsk: it changes files without asking, whatever the mode.
-	NoAsk bool `json:"no_ask,omitempty"`
+	NoAsk       bool   `json:"no_ask,omitempty"`
 	GatewayOnly bool   `json:"gateway_only,omitempty"`
 	SignIn      string `json:"sign_in,omitempty"`
 }
