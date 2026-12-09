@@ -29,3 +29,15 @@ func TestLongTip(t *testing.T) {
 		t.Fatal("a plan with no 1M variant")
 	}
 }
+
+// A resting card says why in the language of the page: the pool's failure
+// kinds are mapped, an unknown reason is left as it came.
+func TestRestReason(t *testing.T) {
+	nui.SetLang("zh")
+	defer nui.SetLang("en")
+	for in, want := range map[string]string{"weekly limit reached": "额度已用尽", "quota": "额度已用尽", "something new": "something new"} {
+		if got := restReason(in); got != want {
+			t.Fatalf("%q: %q want %q", in, got, want)
+		}
+	}
+}
