@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extensions · Paddock Docs</title>
+<meta name="description" content="The Extensions page adds skills and MCP servers to every agent program. Its three tabs: Skills and MCP are the catalog, Installed is what the library already…">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/extensions/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/extensions/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/extensions/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../extensions/" aria-current="page">Extensions</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Using Paddock</p>
+<h1>Extensions</h1>
+<p>The <strong>Extensions</strong> page adds skills and MCP servers to every agent program. Its three tabs: <strong>Skills</strong> and <strong>MCP</strong> are the catalog, <strong>Installed</strong> is what the library already has. Install something once and every program on the Hub that can use it gets it.</p>
+<h2 id="catalog">Where the catalog comes from<a class="hash" href="#catalog" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The catalog is one file on Paddock&#39;s website (<code>https://paddock.ing/catalog/v1.json</code>). Entries are chosen by GitHub stars, and a person has read every skill&#39;s SKILL.md and every MCP server&#39;s README: the one-line summary, when it is used, what it needs, the licence and the risk notes come from what was read. The catalog is refreshed weekly.</p>
+<p>The Hub fetches it at most once a day, or when you refresh, and keeps the copy in Paddock&#39;s data folder. Offline, the page shows that copy and says from which day. The phone&#39;s Extensions page asks its Hub, so you can browse and install from the phone too.</p>
+<p><strong>Paddock lists and links; it does not redistribute.</strong> A skill is downloaded from its author&#39;s own repository, and an MCP server is started by the program from its own source. Licences and risk notes are the authors&#39;: cards mark &#34;Non-commercial only&#34; and &#34;Risk&#34;, the detail says what the licence means, and the choice is yours.</p>
+<h2 id="install">Installing<a class="hash" href="#install" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>Skills</strong>: a card&#39;s <strong>Install</strong> installs at once, with <strong>Undo</strong> in the toast. A skill with a risk note, a collection of more than five skills and every MCP server open the detail first.</li>
+<li>Installing downloads only the picked skill folders at the commit the catalog pins (a tarball from codeload.github.com: no git, no GitHub API), checks that the SKILL.md names the skill the catalog does, puts it in the library and links it into each program&#39;s skills folder. Nothing runs at install. A tarball with a link, a path outside its folder, or more than the size or file limits is refused.</li>
+<li><strong>Collections</strong>: the detail lists each skill with a box, so you can install just some; each skill&#39;s SKILL.md can be read first.</li>
+<li><strong>SKILL.md preview</strong>: read from raw.githubusercontent.com at the pinned commit and shown as plain text.</li>
+<li><strong>MCP servers</strong>: the library gets the catalog&#39;s pinned start command (or a hosted server&#39;s address). The secrets and values it needs are typed in the detail and kept in the library&#39;s MCP config like any imported server&#39;s, then written into each program&#39;s own config; the program starts the server when an agent first uses it. Hosted services that sign in through the vendor with OAuth (Slack, Google, Notion, Linear…) are installed as their address; the program asks you to sign in in the browser the first time, and Paddock does not sign in for you. An entry whose start command could not be checked against the project&#39;s README says so in its detail, to read before installing; an entry with no pinned command only links to its repository, to set up by hand.</li>
+<li>&#34;Goes to&#34;, &#34;Linked into&#34; and &#34;Written into&#34; in the detail come from a dry run of the Hub&#39;s sync: they are the real paths on that machine.</li>
+</ul>
+<p>When an install fails the page says why in plain words: offline, the repository is gone, the pinned version is gone, too large, no program on the Hub takes it, or the library already has one by that name from elsewhere.</p>
+<h2 id="update">Updating and removing<a class="hash" href="#update" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Under <strong>Installed</strong>, everything installed from the catalog says where it came from: the repository, the commit installed and the licence. When the catalog pins a newer commit, the item shows <strong>Update available</strong>; before updating, the detail lists which files change (added, removed, changed), or for an MCP server the start command before and after, and the update downloads the new commit. Secrets and values typed before are kept.</p>
+<p><strong>Remove</strong> (or <strong>Undo</strong> in the install toast) takes it out of the library and every program.</p>
+<h2 id="library">The library<a class="hash" href="#library" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>What the Extensions page installs goes into the library, which keeps instructions, skills and MCP servers in one place and writes them into every agent program&#39;s own files.</p>
+<ul>
+<li><strong>Instructions</strong> go in a marked part of each program&#39;s instruction file (<code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>QWEN.md</code>…).</li>
+<li><strong>MCP servers</strong> go in each program&#39;s MCP settings, in that program&#39;s format. <code>${VAR}</code> references are written the way that program reads them.</li>
+<li><strong>Skills</strong> are linked into each program&#39;s skills folder (on Windows, a marked copy).</li>
+</ul>
+<p><strong>Import</strong> under <strong>Installed</strong> reads MCP servers and skills from where you already have them: the programs&#39; own settings on the Hub, a file, a pasted config, a URL, a folder, a zip or a git repository. Before an imported server that runs as a local command is saved, Paddock starts it once and lists its tools.</p>
+<ul>
+<li>The library syncs by itself when you add, change or remove an item, and when a new program is installed. <strong>Sync now</strong> does it at once.</li>
+<li>Paddock changes and removes only what it wrote itself. A server or skill of the same name that a program already had stays as it is, and the page says so.</li>
+<li>Before every sync, each program file it will change is copied to <code>backups/library/&lt;time&gt;/</code> in Paddock&#39;s data folder; the last 20 are kept.</li>
+<li>Keys in a server&#39;s environment and headers are shown masked; <code>${VAR}</code> references are shown as they are.</li>
+</ul>
+<h2 id="self-host">Hosting the catalog yourself<a class="hash" href="#self-host" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The Hub reads the catalog from, in order: the <code>PADDOCK_CATALOG_URL</code> environment variable; the address set with <code>paddock extensions source &lt;URL&gt;</code> (kept in <code>extensions.json</code> in the data folder; <code>paddock extensions source default</code> goes back); else the website&#39;s. The file is made by <code>go run ./site/tools/catalog</code> in the repository; put it at an HTTPS address of your own.</p>
+<p>From the command line: <code>paddock extensions</code> and <code>paddock library</code> (see <a href="../cli/#setup">Command line</a>).</p>
+</article>
+<nav class="dpn"><a class="prev" href="../agents/"><small>Previous</small><b>Agent programs</b></a><a class="next" href="../hub/"><small>Next</small><b>Hub and machines</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/extensions.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#catalog">Where the catalog comes from</a><a href="#install">Installing</a><a href="#update">Updating and removing</a><a href="#library">The library</a><a href="#self-host">Hosting the catalog yourself</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/extensions/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

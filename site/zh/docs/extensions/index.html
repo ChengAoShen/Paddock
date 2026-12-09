@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>扩展 · Paddock 文档</title>
+<meta name="description" content="扩展 页给所有 Agent 程序添加技能和 MCP 服务器。上面三个标签：技能、MCP 是推荐目录，已安装 是资料库里已有的东西。装一次，Hub 上每个能用它的程序都有。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/extensions/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/extensions/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/extensions/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../extensions/" aria-current="page">扩展</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>扩展</h1>
+<p><strong>扩展</strong> 页给所有 Agent 程序添加技能和 MCP 服务器。上面三个标签：<strong>技能</strong>、<strong>MCP</strong> 是推荐目录，<strong>已安装</strong> 是资料库里已有的东西。装一次，Hub 上每个能用它的程序都有。</p>
+<h2 id="catalog">推荐目录从哪来<a class="hash" href="#catalog" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>目录是 Paddock 官网上的一个文件（<code>https://paddock.ing/catalog/v1.json</code>）。条目按 GitHub 星标挑选，每个技能的 SKILL.md 和每个 MCP 服务器的 README 都有人读过：一句话说明、什么时候用、需要什么、许可证和风险说明都来自读过的原文。目录每周更新一次。</p>
+<p>Hub 每天最多取一次目录，也可以随时刷新，取到的副本存在 Paddock 数据文件夹里。连不上网时显示存下的那份，并写明是哪天的。手机上的扩展页问的是它的 Hub，在手机上也能浏览和安装。</p>
+<p><strong>Paddock 只列出和链接，不转发分发。</strong> 技能从作者自己的仓库下载，MCP 服务器由程序从它自己的来源启动。许可证和风险说明都是作者那边的：卡片上标出“仅限非商业”和“有风险”，详情里写出许可证的原意，用不用由你判断。</p>
+<h2 id="install">安装<a class="hash" href="#install" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>技能</strong>：点卡片上的 <strong>安装</strong> 直接装，提示条里可以 <strong>撤销</strong>。带风险说明的技能、超过 5 个技能的合集和所有 MCP 服务器先打开详情，看过再装。</li>
+<li>安装时 Hub 只下载目录固定的那个提交里、你选的技能文件夹（从 codeload.github.com 下载压缩包，不用 git，也不用 GitHub API），检查 SKILL.md 里的技能名和目录一致，然后放进资料库，再链接到每个程序的技能目录。安装时不运行任何东西。压缩包里有链接、有指向文件夹外的路径，或超过大小、文件数上限的，一律拒绝。</li>
+<li><strong>合集</strong>：详情里列出每个技能，可以只勾选其中几个；每个技能的 SKILL.md 都能先看。</li>
+<li><strong>SKILL.md 预览</strong>：从 raw.githubusercontent.com 按固定的提交读取，原样作为纯文本显示。</li>
+<li><strong>MCP 服务器</strong>：写进资料库的是目录里固定版本的启动命令（或托管服务的地址）。需要的密钥和参数在详情里填，和导入的服务器一样存在资料库的 MCP 配置里，再写进每个程序自己的配置；服务器由程序在 Agent 第一次用到时启动。需要通过厂商用 OAuth 登录的托管服务（Slack、Google、Notion、Linear……）只装地址，程序第一次用时会让你在浏览器里登录，Paddock 不替你登录。启动命令没能从项目 README 核对的条目，详情里会写明，看过再装；没有固定命令的条目只给出仓库链接，需要手动设置。</li>
+<li>详情里的“会装到”“链接到”“写入”来自 Hub 对同步的一次试运行，就是这台机器上真实的路径。</li>
+</ul>
+<p>装不上时页面会直接说原因：连不上网、仓库已不存在、仓库里没有固定的那个版本、太大、Hub 上没有能用它的程序、资料库里已有别处来的同名项。</p>
+<h2 id="update">更新和移除<a class="hash" href="#update" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>已安装</strong> 里，从目录装的每一项都写明来源：仓库、装的提交、许可证。目录固定的提交变了，那一项显示 <strong>有更新</strong>；更新前先列出会改哪些文件（新增、删除、改动），MCP 服务器则列出前后的启动命令，确认后按新提交重新下载。之前填的密钥和参数保留。</p>
+<p><strong>移除</strong>（或安装提示条里的 <strong>撤销</strong>）把它从资料库和每个程序里一起拿掉。</p>
+<h2 id="library">资料库<a class="hash" href="#library" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>扩展页装的东西都进资料库：资料库把指令、技能和 MCP 服务器放在一处，再写进每个 Agent 程序自己的文件。</p>
+<ul>
+<li><strong>指令</strong>：写在每个程序指令文件（<code>CLAUDE.md</code>、<code>AGENTS.md</code>、<code>QWEN.md</code>……）里一段有标记的内容中。</li>
+<li><strong>MCP 服务器</strong>：按程序自己的格式写进它的 MCP 配置。<code>${VAR}</code> 引用按那个程序认的写法写。</li>
+<li><strong>技能</strong>：在每个程序的技能目录里建一个链接（Windows 上是一份有标记的副本）。</li>
+</ul>
+<p><strong>已安装</strong> 里的 <strong>导入</strong> 从你已有的地方读 MCP 服务器和技能：Hub 上各程序自己的配置、一个文件、粘贴的配置、一个网址、一个文件夹、一个 zip 或一个 git 仓库。以本地命令运行的导入服务器，保存前 Paddock 会先启动一次、列出它的工具。</p>
+<ul>
+<li>添加、修改、删除一项时，以及装了新程序时，资料库会自动同步。<strong>立即同步</strong> 马上同步一次。</li>
+<li>Paddock 只改、只删它自己写进去的。程序里原本就有的同名服务器或技能保留不动，页面上会写明。</li>
+<li>每次同步前，要改动的每个程序文件都先复制到 Paddock 数据文件夹的 <code>backups/library/&lt;时间&gt;/</code>，保留最近 20 份。</li>
+<li>服务器环境变量和请求头里的密钥打码显示；<code>${VAR}</code> 引用照原样显示。</li>
+</ul>
+<h2 id="self-host">自托管目录<a class="hash" href="#self-host" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Hub 读目录的地址依次取：环境变量 <code>PADDOCK_CATALOG_URL</code>；<code>paddock extensions source &lt;地址&gt;</code> 设置的地址（存在数据文件夹的 <code>extensions.json</code>，<code>paddock extensions source default</code> 恢复默认）；最后是官网的地址。目录文件由仓库里的 <code>go run ./site/tools/catalog</code> 生成，放到你自己的 HTTPS 地址上即可。</p>
+<p>命令行：<code>paddock extensions</code>、<code>paddock library</code>（见<a href="../cli/#setup">命令行</a>）。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../agents/"><small>上一页</small><b>Agent 程序</b></a><a class="next" href="../hub/"><small>下一页</small><b>Hub 和机器</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/extensions.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#catalog">推荐目录从哪来</a><a href="#install">安装</a><a href="#update">更新和移除</a><a href="#library">资料库</a><a href="#self-host">自托管目录</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/extensions/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

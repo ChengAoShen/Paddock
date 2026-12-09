@@ -14,7 +14,7 @@ Paddock 不取代这些程序。程序自己能做的（它自己的目标、审
 
 ## 按需查找 {#map}
 
-- **日常使用**：[对话](conversations)、[团队](teams)、[看板和关系图](board)、自动开始工作的[规则](rules)、[交付物](deliverables)、[订阅](subscriptions)、[路由](routing)、[Agent 程序](agents)和[资料库](library)。
+- **日常使用**：[对话](conversations)、[团队](teams)、[看板和关系图](board)、自动开始工作的[规则](rules)、[交付物](deliverables)、[订阅](subscriptions)、[路由](routing)、[Agent 程序](agents)和[扩展](extensions)。
 - **机器和手机**：[Hub 和机器](hub)、[手机](phone)、[网络代理](proxy)。
 - **参考**：[快捷键](shortcuts)、[命令行](cli)、[数据存在哪](data)、[隐私与安全](privacy)、[排查问题](troubleshooting)和[常见问题](faq)。
 
