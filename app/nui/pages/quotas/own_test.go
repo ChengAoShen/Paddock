@@ -140,7 +140,7 @@ func TestOwnLoginsOnPhone(t *testing.T) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
 	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 390, 2400)
+	tt := ui.NewTester(a.PhoneView("/quotas"), 402, 2400)
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"Found on this machine", "me@gmail.com", "Not in the pool"} {
