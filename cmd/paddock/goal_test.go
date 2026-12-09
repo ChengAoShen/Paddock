@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -89,7 +90,7 @@ func TestGoalCommand(t *testing.T) {
 	runGoal(&out, []string{"pause", "s1"})
 	runGoal(&out, []string{"show", "s1"})
 	want := []agentd.GoalRequest{{Action: "set", Objective: "tests pass", MaxRounds: 3, Check: "go test ./..."}, {Action: "pause"}}
-	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("requests %+v", got)
 	}
 	for _, s := range []string{"goal set on s1", "goal pause: s1", "goal:   tests pass", "state:  paused (check)", "round:  3 of 3",

@@ -12,9 +12,10 @@ import (
 // The agents' rows (MemberRow), the Agents step and a pipeline's stages.
 
 // agentModes and agentEfforts are the modes and reasoning efforts the
-// programs take (ui.tsx), English labels.
+// programs take (ui.tsx), English labels. Claude Code's are named with the
+// words the composer's mode pill uses for the same modes.
 var agentModes = map[string][]nui.Option{
-	"claude": nui.Opts("default", "Ask", "acceptEdits", "Accept edits", "plan", "Plan only", "bypassPermissions", "Bypass"),
+	"claude": nui.Opts("default", "Ask before changes", "acceptEdits", "Auto-allow edits", "plan", "Read-only plan", "bypassPermissions", nui.BypassWord),
 	"codex":  nui.Opts("read-only", "Read only", "auto", "Auto", "full-access", "Full access"),
 }
 
