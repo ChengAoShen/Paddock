@@ -2,9 +2,52 @@ package team
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
+
+	"paddock/internal/store"
 )
+
+// A start whose lead fails leaves no team behind; the teams such starts
+// left before are swept away when the Hub starts, and a team with a
+// conversation is never.
+func TestEmptyTeamsGo(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	before, _ := e.h.db.Teams()
+	if _, err := e.h.CreateTeam(ctx, CreateTeamRequest{Title: "Textus", Description: "hi", Dir: t.TempDir(), Lead: MemberSpec{Agent: "nope"}}); err == nil {
+		t.Fatal("an unknown agent started")
+	}
+	if after, _ := e.h.db.Teams(); len(after) != len(before) {
+		t.Fatalf("the failed start left a team: %+v", after)
+	}
+	ok, err := e.h.CreateTeam(ctx, CreateTeamRequest{Dir: t.TempDir(), Lead: MemberSpec{Agent: "fake"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old []string
+	for range 3 { // as 0.0.8 left them
+		task, _ := e.h.db.CreateTask(store.Task{Title: "Textus"})
+		tm, err := e.h.db.CreateTeam(store.Team{Task: task.ID, Name: "Textus"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		old = append(old, tm.ID)
+	}
+	e.h.sweepEmptyTeams()
+	for _, id := range old {
+		if _, err := e.h.db.Team(id); err == nil {
+			t.Errorf("empty team %s is still there", id)
+		}
+	}
+	if _, err := e.h.db.Team(ok.ID); err != nil {
+		t.Fatalf("the team that started went: %v", err)
+	}
+	if err := e.h.db.DeleteTeam(ok.ID); !errors.Is(err, store.ErrTeamInUse) {
+		t.Fatalf("a team with a conversation: %v", err)
+	}
+}
 
 // The conversations off the lists (archived, deleted) are one list the
 // workspace reads on every refresh; the folder picker's recent projects

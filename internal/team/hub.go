@@ -179,6 +179,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 		return out
 	})
 	h.reconcileEnded()
+	h.sweepEmptyTeams() // emptyteams.go: failed starts before 0.0.9
 	h.tidyHandoffs() // handoff.go: hand-offs recorded before 0.0.7
 	go h.run()
 	go h.sweep()
