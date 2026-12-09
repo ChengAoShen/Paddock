@@ -2,14 +2,18 @@ package quotas
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
+	"paddock/app/nui"
 )
 
-// ownSample is the sample whose Claude account is the user's own Claude
-// Code login, lately signed in as another person.
+// ownSample is the sample whose Claude account is this machine's own
+// Claude Code login, lately signed in as another person.
 type ownSample struct {
 	*client.Mock
 	pooled []bool
@@ -43,37 +47,108 @@ func (s *ownSample) SetOwnLoginPooled(ctx context.Context, kind string, pooled b
 	return nil
 }
 
-// The own login is named on its card; who left the pool when it changed
-// person is said; it is kept out from its menu and put back from the
-// line that says it is out.
+// In the pool, the own login is a card like any other, first in the list,
+// marked as this machine's, with its switch on and the change of person
+// on it; the switch takes it out. Out, its card is dimmed, says who is
+// signed in there, and the switch puts it in.
 func TestOwnLogin(t *testing.T) {
 	src := &ownSample{Mock: client.NewMock(false)}
 	_, tt := joinedApp(t, src, "/quotas")
-	if !tt.HasText("Your own Claude Code login") {
-		t.Fatalf("no own chip: %q", tt.Texts())
+	for _, s := range []string{"Found on this machine", "This machine's Claude Code login", "In the pool", "Added through Paddock",
+		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "81%"} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q: %q", s, tt.Texts())
+		}
 	}
-	if !tt.HasText("a@example.com left the pool. Your own Claude Code login is now b@example.com.") {
-		t.Fatalf("no notice: %q", tt.Texts())
+	texts := tt.Texts()
+	if slices.Index(texts, "b@example.com") > slices.Index(texts, "ChatGPT Pro") {
+		t.Fatal("the own login is not first")
 	}
-	if ownChange(&client.Workspace{}, client.OwnLogin{Kind: "claude", Was: "a@x", Changed: time.Now()}) != "a@x left the pool: your own Claude Code login is signed out." {
+	if tt.HasText("Not in the pool") {
+		t.Fatal("an own login in the pool said it is out")
+	}
+	if err := tt.Click("Put this machine's Claude Code login in the pool"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if n := len(src.pooled); n != 1 || src.pooled[0] {
+		t.Fatalf("set %v", src.pooled)
+	}
+
+	if ownChange(&client.Workspace{}, client.OwnLogin{Kind: "claude", Was: "a@x", Pooled: true, Changed: time.Now()}) != "a@x left the pool: this machine's Claude Code login is signed out." {
 		t.Fatal("signed-out wording")
 	}
 	w := &client.Workspace{Accounts: []client.Account{{Provider: "claude", Label: "a@x"}}}
-	if ownChange(w, client.OwnLogin{Provider: "claude", Kind: "claude", Was: "a@x", Label: "b@x", Changed: time.Now()}) != "Your own Claude Code login changed from a@x to b@x." {
+	if ownChange(w, client.OwnLogin{Provider: "claude", Kind: "claude", Was: "a@x", Label: "b@x", Pooled: true, Changed: time.Now()}) != "This machine's Claude Code login changed from a@x to b@x." {
 		t.Fatal("still-in-pool wording")
 	}
+	if ownChange(w, client.OwnLogin{Kind: "grok", Was: "a@x", Label: "b@x", Changed: time.Now()}) != "This machine's Grok Build login changed from a@x to b@x." {
+		t.Fatal("kept-out wording")
+	}
 
-	// Kept out (the card's menu sets it): a line says so, and puts it back.
+	// Kept out: dimmed, who is there, and the switch puts it in.
 	src = &ownSample{Mock: client.NewMock(false), out: true}
 	_, tt = joinedApp(t, src, "/quotas")
-	if !tt.HasText("Your own Claude Code login is kept out of the pool.") {
-		t.Fatalf("no kept-out line: %q", tt.Texts())
+	for _, s := range []string{"b@example.com", "Not in the pool", "Paddock does not use it until it is in the pool."} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q: %q", s, tt.Texts())
+		}
 	}
-	if err := tt.Click("Put it in the pool"); err != nil {
+	if tt.HasText("81%") {
+		t.Fatal("a login out of the pool shows usage")
+	}
+	if err := tt.Click("Put this machine's Claude Code login in the pool"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if n := len(src.pooled); n != 1 || !src.pooled[0] {
 		t.Fatalf("set %v", src.pooled)
+	}
+}
+
+// The sample shows the own logins of every kind found, in the pool and
+// out; one put in joins the pool's accounts.
+func TestOwnLoginsInSample(t *testing.T) {
+	src := client.NewMock(false)
+	_, tt := joinedApp(t, src, "/quotas")
+	for _, s := range []string{"Found on this machine", "Added through Paddock", "me@gmail.com", "me@example.com",
+		"Paddock cannot sign in to Antigravity itself: this login is the way to use it.",
+		"This machine's Codex login changed from work@example.com to me@example.com."} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q: %q", s, tt.Texts())
+		}
+	}
+	if err := tt.Click("Put this machine's Antigravity login in the pool"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	w, _ := src.Workspace(context.Background())
+	if !slices.ContainsFunc(w.Accounts, func(a client.Account) bool { return a.ID == "antigravity/own" && a.Own }) {
+		t.Fatal("put in, not in the pool")
+	}
+}
+
+// On a phone the list is one column and the switch is there.
+func TestOwnLoginsOnPhone(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	resetAdd()
+	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 390, 2400)
+	tt.Frame()
+	tt.Frame()
+	for _, s := range []string{"Found on this machine", "me@gmail.com", "Not in the pool"} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q: %q", s, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("Put this machine's Antigravity login in the pool"); !ok {
+		t.Fatal("no switch on the phone")
 	}
 }

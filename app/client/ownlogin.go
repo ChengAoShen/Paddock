@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// OwnLogin is an agent's own default sign-in (Claude Code's, Codex's: the
-// user's own login) as the Hub's pool sees it (GET /paddock/status's
+// OwnLogin is a program's own sign-in on the Hub's machine (Claude Code's,
+// Codex's, Antigravity's...: the user's own login) as its pool sees it (GET /paddock/status's
 // own_logins, internal/gateway.OwnLogin).
 type OwnLogin struct {
 	Provider string `json:"provider"`
@@ -49,7 +49,7 @@ func (s *GatewayStatus) ownLogins() []OwnLogin {
 	return out
 }
 
-// OwnLoginSetter puts an agent's own sign-in in the pool or keeps it out.
+// OwnLoginSetter puts a program's own sign-in in the pool or keeps it out.
 type OwnLoginSetter interface {
 	SetOwnLoginPooled(ctx context.Context, kind string, pooled bool) error
 }
@@ -62,11 +62,32 @@ func (l *Live) SetOwnLoginPooled(ctx context.Context, kind string, pooled bool) 
 
 var _ OwnLoginSetter = (*Mock)(nil)
 
+// SetOwnLoginPooled puts the own login in or out as the Hub does: in, its
+// account is in the pool (an empty one the first time); out, it is not.
 func (m *Mock) SetOwnLoginPooled(ctx context.Context, kind string, pooled bool) error {
 	m.mu.Lock()
-	i := slices.IndexFunc(m.st.ws.OwnLogins, func(o OwnLogin) bool { return o.Kind == kind })
-	if i >= 0 {
-		m.st.ws.OwnLogins[i].Pooled = pooled
+	w := &m.st.ws
+	i := slices.IndexFunc(w.OwnLogins, func(o OwnLogin) bool { return o.Kind == kind })
+	if i >= 0 && w.OwnLogins[i].Pooled != pooled {
+		w.OwnLogins = slices.Clone(w.OwnLogins) // a workspace handed out keeps what it was
+		o := &w.OwnLogins[i]
+		o.Pooled = pooled
+		at := slices.IndexFunc(w.Accounts, func(a Account) bool { return a.ID == o.Account })
+		switch {
+		case !pooled && at >= 0:
+			if m.st.ownOut == nil {
+				m.st.ownOut = map[string]Account{}
+			}
+			m.st.ownOut[o.Account] = w.Accounts[at]
+			w.Accounts = slices.Delete(slices.Clone(w.Accounts), at, at+1)
+		case pooled && at < 0:
+			a := Account{ID: o.Account, Provider: o.Provider, Kind: o.Kind, Label: o.Label, Icon: IconFor(o.Provider, o.Kind),
+				Category: "subscription", Own: true}
+			if kept, ok := m.st.ownOut[o.Account]; ok {
+				a = kept
+			}
+			w.Accounts = append(slices.Clip(w.Accounts), a)
+		}
 	}
 	m.mu.Unlock()
 	m.notify(Change{Kind: "workspace"})
