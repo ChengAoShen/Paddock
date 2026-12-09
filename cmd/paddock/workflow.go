@@ -32,8 +32,8 @@ import (
 func init() {
 	register("workflow", "start and follow workflows: goals, review loops, pipelines (needs agentd)", runWorkflowCmd)
 	// The old names of `paddock rule`.
-	register("schedule", "schedule: an old name; use paddock rule", movedToRule)
-	register("trigger", "trigger: an old name; use paddock rule", movedToRule)
+	registerHidden("schedule", "schedule: an old name; use paddock rule", movedToRule)
+	registerHidden("trigger", "trigger: an old name; use paddock rule", movedToRule)
 }
 
 func movedToRule(cfg *config.Config, log *slog.Logger, args []string) {
@@ -58,10 +58,7 @@ func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *
 // agentdBase is the running agentd's API: PADDOCK_AGENTD (as paddock goal
 // has it), else the default address.
 func agentdBase() string {
-	addr := agentd.DefaultListen
-	if u := os.Getenv("PADDOCK_AGENTD"); u != "" {
-		addr = strings.TrimPrefix(strings.TrimRight(u, "/"), "http://")
-	}
+	addr := agentdAddr()
 	if !agentd.NewRemote(addr).Ping(context.Background()) {
 		fatal("agentd is not running at %s (start it with `paddock agentd`, or set PADDOCK_AGENTD)", addr)
 	}

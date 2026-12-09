@@ -11,7 +11,7 @@ package main
 //	paddock node logs NAME [-n LINES]                           the node's agentd log
 //	paddock node reconnect NAME
 //
-// All but join talk to the Hub's agentd (--api ADDR, default 127.0.0.1:3536).
+// All but join talk to the Hub's agentd (--api ADDR, default PADDOCK_AGENTD or 127.0.0.1:3536).
 
 import (
 	"bufio"
@@ -137,7 +137,7 @@ func runNode(cfg *config.Config, log *slog.Logger, args []string) {
 	if len(pos) == 0 {
 		fatal("usage: paddock node add ssh HOST | invite [NAME] | join HUB CODE | list | status NAME | remove NAME [--stop] | logs NAME [-n N] | reconnect NAME")
 	}
-	api := "http://" + agentd.DefaultListen
+	api := "http://" + agentdAddr()
 	if a := flags["api"]; a != "" {
 		api = "http://" + strings.TrimPrefix(a, "http://")
 	}
