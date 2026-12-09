@@ -139,7 +139,8 @@ type Provider struct {
 	// (claude: the Claude Code binary; default found on PATH).
 	Binary string `json:"binary,omitempty"`
 	// MaxRuns bounds how many agent processes the subscription runs at once
-	// (claude; default 8).
+	// (claude; default from the machine's memory, claudebridge.DefaultMaxRuns:
+	// 25 on a 16 GB machine). A request past it waits in line.
 	MaxRuns int `json:"max_runs,omitempty"`
 	// Mode is how a claude provider runs Claude Code: "interactive" or
 	// "print"; empty takes the top-level "claude": {"mode"}.
