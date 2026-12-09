@@ -21,12 +21,16 @@ type importState struct {
 	busy bool
 	err  string
 	gen  int // a new opening reads the histories again
+	// quiet: opened by itself after setting up this machine; with
+	// nothing to import it closes rather than greet a new person with an
+	// empty sheet.
+	quiet bool
 }
 
 var imp importState
 
-func openImport(p *nui.Page) {
-	imp = importState{open: true, pick: map[string]bool{}, gen: imp.gen + 1}
+func openImport(p *nui.Page, quiet bool) {
+	imp = importState{open: true, pick: map[string]bool{}, gen: imp.gen + 1, quiet: quiet}
 	p.App.Reload("convs:importable")
 }
 
@@ -50,6 +54,10 @@ func importDialog(c *ui.Context, p *nui.Page) {
 		if strings.Contains(strings.ToLower(d.Err.Error()), "not supported") {
 			errText = nui.T("This Hub cannot import conversations yet.")
 		}
+	}
+	if imp.quiet && d.Ready && len(list) == 0 && errText == "" {
+		imp.open = false
+		return
 	}
 	n := 0
 	for _, on := range imp.pick {
