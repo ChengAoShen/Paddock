@@ -111,7 +111,8 @@ func view(c *ui.Context, p *nui.Page) {
 			return strings.Compare(a.ID, b.ID)
 		})
 		list := nui.CardList(c, func() {})
-		narrow := p.Phone || (list.LayoutBounds().W > 0 && list.LayoutBounds().W <= 720)
+		lw := nui.Room(list, "programs", 0)
+		narrow := p.Phone || (lw > 0 && lw <= 720)
 		list.Children(func() {
 			for _, pr := range progs {
 				ui.Column(c.Key(pr.ID + "@" + pr.Device)).Children(func() {

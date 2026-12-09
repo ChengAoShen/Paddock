@@ -128,7 +128,8 @@ func routeLog(c *ui.Context, log []client.RouteEntry) {
 	cell := func(e ui.Element) ui.Element { return e.Padding(0, 12).MinHeight(36).AlignItems(ui.Center).MinWidth(0) }
 	card := nui.Card(c)
 	// Narrower than its columns (a phone): it scrolls sideways.
-	narrow := card.LayoutBounds().W > 0 && card.LayoutBounds().W < 660
+	cw := nui.Room(card, "log", 0)
+	narrow := cw > 0 && cw < 660
 	card.Children(func() {
 		box := ui.Column(c).MinWidth(0)
 		grid := func() ui.Element { return ui.Grid(c).ColumnTracks(cols...).MinWidth(0) }

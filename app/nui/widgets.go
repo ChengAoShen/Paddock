@@ -71,6 +71,46 @@ func PageColumn(c *ui.Context, bottom float32) ui.Element {
 	return ui.Column(c).Padding(PageTop, PageSide, bottom, PageSide)
 }
 
+// A layout that follows its own width (a grid's columns, a diagram's
+// room) knows that width only from the frame before: the first frame of a
+// page drew a guess and the next one jumped to the real layout. Room
+// gives the width at once: what the element measured last frame; else
+// what it measured the last time this page was open at this window and
+// sidebar width; else the page's own content width, less inset (how much
+// narrower than the page's content the element is: a card's padding).
+var room struct {
+	page  float32 // the content width of the page being built
+	state string  // the page, the window's width and the sidebar's
+	seen  map[string]float32
+}
+
+// setRoom is the frame's: the page about to be built, and its content
+// width.
+func setRoom(head string, window, content float32) {
+	room.page = content
+	room.state = fmt.Sprintf("%s|%.0f|%.0f", head, window, content)
+	if room.seen == nil {
+		room.seen = map[string]float32{}
+	}
+}
+
+// Room is e's width for laying out its children: see room. key names e
+// among the page's elements.
+func Room(e ui.Element, key string, inset float32) float32 {
+	k := room.state + "|" + key
+	if w := e.LayoutBounds().W; w > 0 {
+		room.seen[k] = w
+		return w
+	}
+	if w, ok := room.seen[k]; ok {
+		return w
+	}
+	return max(0, room.page-inset)
+}
+
+// PageRoom is the content width of the page being built.
+func PageRoom() float32 { return room.page }
+
 // PageHead is a page's title (.pagehead h1), with a line under it and
 // controls at its end (trailing may be nil).
 func PageHead(c *ui.Context, title, sub string, trailing func()) ui.Element {

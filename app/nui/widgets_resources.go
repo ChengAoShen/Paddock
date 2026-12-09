@@ -1,6 +1,7 @@
 package nui
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -19,15 +20,20 @@ import (
 // repeat(auto-fill, minmax(minW, 1fr)) (.qgrid: 290; .quotagrid: 260, at
 // most 4). maxCols 0 sets no most. Give it Children.
 func CardGrid(c *ui.Context, minW float32, maxCols int, gap float32) ui.Element {
+	return CardGridIn(c, minW, maxCols, gap, 0)
+}
+
+// CardGridIn is CardGrid for a grid narrower than its page's content by
+// inset (it stands in a card, or beside a side column): its first frame
+// then has the right columns too (Room).
+func CardGridIn(c *ui.Context, minW float32, maxCols int, gap, inset float32) ui.Element {
 	g := ui.Grid(c).Gap(gap)
-	w := g.LayoutBounds().W
+	// Its width at once (Room): a guess from the window's width drew three
+	// columns for a frame where four fit (the sidebar on its rail).
+	w := Room(g, fmt.Sprintf("grid/%.0f/%d", minW, maxCols), inset)
 	n := 1
 	if w > 0 {
 		n = int(math.Floor(float64((w + gap) / (minW + gap))))
-	} else {
-		// Before the first layout: a guess from the window's width.
-		ww, _ := c.Size()
-		n = int(math.Floor(float64((ww - NavW - 80 + gap) / (minW + gap))))
 	}
 	if maxCols > 0 && n > maxCols {
 		n = maxCols

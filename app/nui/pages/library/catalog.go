@@ -241,7 +241,7 @@ func cardRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items [
 	// to itself, as wide as the page: beside it the compact cards were cut
 	// off with their Install buttons out of sight.
 	wrap := ui.Column(c).Gap(12).MinWidth(0)
-	room := wrap.Bounds().W
+	room := nui.Room(wrap, "row", 0)
 	narrow := room > 0 && room < heroRowMin
 	sx := ui.Local(wrap, "library.row", func() ui.ScrollState { return ui.ScrollState{} })
 	wrap.Children(func() { cardRowIn(c, p, st, w, items, narrow, room, sx) })
@@ -302,7 +302,17 @@ func cardRowIn(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items
 	sc := nui.ScrollX(c, sx).Gap(12).Padding(2, 2, 10, 2).AlignItems(ui.Start)
 	// The edge where more cards lie fades out: the cut card is the row
 	// going on, not a card that does not fit.
-	if fadeL, fadeR := sx.X > 1, sx.X < sx.MaxX-1; (fadeL || fadeR) && room > 0 {
+	fadeL, fadeR := sx.X > 1, sx.X < sx.MaxX-1
+	if sx.MaxX == 0 && room > 0 {
+		// Not laid out yet: by the cards' own widths, so the fade is there
+		// from the first frame and does not come in a moment later.
+		all := float32((len(rest)+1)/2) * (tw + 12)
+		if !narrow {
+			all += hero + 12
+		}
+		fadeR = all > room
+	}
+	if (fadeL || fadeR) && room > 0 {
 		f := min(.08, 48/room)
 		on, off := ui.RGB(0, 0, 0), ui.RGBA(0, 0, 0, 0)
 		stops := []ui.GradientStop{{Color: on, At: 0}}

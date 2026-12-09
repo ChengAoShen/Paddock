@@ -209,7 +209,7 @@ func flowSummary(g *client.FlowGraph) string {
 
 func desktopFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGraph, fs *flowState) {
 	outer := ui.Column(c).Margin(12, 0, 0, 0).MinWidth(0)
-	W := outer.LayoutBounds().W
+	W := nui.Room(outer, "flow", 34) // in the panel's padding and rim
 	if W <= 0 {
 		W = 1100
 	}

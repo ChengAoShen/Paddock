@@ -149,14 +149,14 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 
 func projects(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	k := nui.Tok(c)
-	grid := nui.CardGrid(c, 230, 0, 8)
-	cols := 1
-	if bw := grid.LayoutBounds().W; bw > 0 {
-		cols = max(1, int((bw+8)/(230+8)))
-	} else {
-		ww, _ := c.Size()
-		cols = max(1, int((ww-nui.NavW-nui.AsideW-120+8)/(230+8)))
+	// The grid stands in the step's card, beside the side column where
+	// the window has room for it (view): its width at once (nui.Room).
+	inset := float32(34)
+	if ww, _ := c.Size(); !p.Phone && ww >= 1100 {
+		inset += nui.AsideW + 20
 	}
+	grid := nui.CardGridIn(c, 230, 0, 8, inset)
+	cols := max(1, int((nui.Room(grid, "projects", inset)+8)/(230+8)))
 	grid.Children(func() {
 		for _, pr := range w.Projects {
 			if pr.NoNewWork() {
@@ -254,7 +254,13 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 	if ww, _ := c.Size(); ww < 600 {
 		minW = 150
 	}
-	nui.CardGrid(c.Key("cards:"+group), minW, 0, 10).Children(func() {
+	// In the step's card, beside the side column where there is one: its
+	// columns right from the first frame (nui.Room).
+	inset := float32(34)
+	if ww, _ := c.Size(); !p.Phone && ww >= 1100 {
+		inset += nui.AsideW + 20
+	}
+	nui.CardGridIn(c.Key("cards:"+group), minW, 0, 10, inset).Children(func() {
 		for _, x := range allWorkflows() {
 			if x.Group != group {
 				continue

@@ -209,6 +209,17 @@ func (a *App) stage(c *ui.Context, left float32) {
 				ui.Column(c).Grow(1).Gap(Gap).MinHeight(0).Children(func() { a.buildPage(c, r, a.Router, false) })
 				return
 			}
+			{
+				// The page's content width, for layouts that follow their
+				// own (Room): the stage less the panel's rim and the
+				// page's sides, within the page's most.
+				ww, _ := c.Size()
+				content := ww - left - InsetPx - 2 - 2*PageSide
+				if d.MaxWidth > 0 {
+					content = min(content, d.MaxWidth)
+				}
+				setRoom(head, ww, content)
+			}
 			Panel(c).Grow(1).Children(func() {
 				Scroll(c).Grow(1).Children(func() {
 					// At the panel's left on every page (not centred):
