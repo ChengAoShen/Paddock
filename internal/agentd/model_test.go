@@ -259,3 +259,34 @@ func TestSetModelInPlace(t *testing.T) {
 		t.Errorf("set %q", s)
 	}
 }
+
+// Claude Code through the pool switches in place to any pool model (F1,
+// F2): its own row of the same model (claude/claude-opus-5-5 is its
+// claude-opus-5-5[1m] row), any other by its name, and back to a row of
+// its own; never "start a new session on it".
+func TestClaudeCodeSwitchesPoolModelsInPlace(t *testing.T) {
+	m := fakeAs(t, "claude", "claude-opus-5-5[1m]")
+	id, _, _ := started(t, m, "claude", "fake-small")
+	ctx := context.Background()
+	for _, model := range []string{"claude/claude-opus-5-5", "codex/gpt-5.6-luna", "fake-large"} {
+		if meta, err := m.SetConfig(ctx, id, ConfigSetRequest{ID: "model", Value: model}); err != nil || meta.Model != model {
+			t.Fatalf("%s: %q %v", model, meta.Model, err)
+		}
+	}
+	if err := m.Prompt(ctx, id, PromptRequest{Text: "launch"}); err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := m.Events(ctx, id, lastSeq(t, m, id))
+	if s := setLine(until(t, m, ch, "", isKind(EventTurnEnd))); s != "model=claude-opus-5-5[1m],model=codex/gpt-5.6-luna,model=fake-large" {
+		t.Errorf("set %q", s)
+	}
+	// A direct Claude Code session's own sign-in serves no pool model.
+	d, err := m.Create(ctx, CreateRequest{Agent: "claude", Dir: t.TempDir(), Model: "fake-small", Direct: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m, d.ID, StatusIdle)
+	if _, err := m.SetConfig(ctx, d.ID, ConfigSetRequest{ID: "model", Value: "codex/gpt-5.6-luna"}); err == nil {
+		t.Error("a direct session took a pool model in place")
+	}
+}

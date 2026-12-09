@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/acp/acptest"
 )
 
 // The agent's background tasks are listed by GET .../tasks as its async
@@ -132,5 +134,40 @@ func TestBackgroundTasksAndGoalRoutes(t *testing.T) {
 	}
 	if err := r.do(ctx, "POST", "/v1/sessions/"+meta.ID+"/tasks/t1/stop", struct{}{}, nil); err == nil {
 		t.Error("stopped a task of a stopped session")
+	}
+}
+
+// A goal answers at once (F7): an agent that answers its goal request only
+// when the goal's turn ends (the Claude adapter) is answered as having
+// taken it after acceptWait, not minutes later; one without the request is
+// told 501 "does not support goals" at once.
+func TestGoalAnswersAtOnce(t *testing.T) {
+	defer func(d time.Duration) { acceptWait = d }(acceptWait)
+	acceptWait = 300 * time.Millisecond
+	for _, c := range []struct {
+		env  map[string]string
+		code int
+	}{{nil, http.StatusOK}, {map[string]string{acptest.NoGoalEnv: "1"}, http.StatusNotImplemented}} {
+		m := fakeWith(t, c.env)
+		srv := httptest.NewServer(m.Handler())
+		meta, err := m.Create(context.Background(), CreateRequest{Agent: "fake", Dir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitStatus(t, m, meta.ID, StatusIdle)
+		start := time.Now()
+		res, err := srv.Client().Post(srv.URL+"/v1/sessions/"+meta.ID+"/goal", "application/json", strings.NewReader(`{"action":"set","objective":"hold on"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("goal answered after %v", took)
+		}
+		if res.StatusCode != c.code || (c.code == http.StatusNotImplemented && !strings.Contains(string(b), "Fake does not support goals")) {
+			t.Errorf("goal: %d %s, want %d", res.StatusCode, b, c.code)
+		}
+		srv.Close()
 	}
 }

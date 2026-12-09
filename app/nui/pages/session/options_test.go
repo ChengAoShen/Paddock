@@ -153,9 +153,10 @@ func TestSwitchesInPlace(t *testing.T) {
 	codex := &client.SessionDetail{Agent: client.Agent{Program: "codex", Status: client.StatusIdle},
 		Models: []client.ModelOption{{Value: "gpt-6.2-sol"}, {Value: "gpt-6-luna"}}}
 	claude := &client.SessionDetail{Agent: client.Agent{Program: "claude", Status: client.StatusIdle},
-		Models: []client.ModelOption{{Value: "default"}, {Value: "opus"}}}
+		Models: []client.ModelOption{{Value: "default"}, {Value: "opus", Name: "Opus 5.5"}}}
 	native := &client.SessionDetail{Agent: client.Agent{Program: "claude", Driver: "native", Status: client.StatusIdle},
 		Models: claude.Models}
+	direct := &client.SessionDetail{Agent: client.Agent{Program: "claude", Direct: true, Status: client.StatusIdle}, Models: claude.Models}
 	stopped := &client.SessionDetail{Agent: client.Agent{Program: "codex", Status: client.StatusStopped}, Models: codex.Models}
 	for _, c := range []struct {
 		d     *client.SessionDetail
@@ -166,7 +167,11 @@ func TestSwitchesInPlace(t *testing.T) {
 		{codex, "codex/gpt-6-luna", true},
 		{codex, "claude/claude-opus-5-5", false},
 		{claude, "opus", true},
-		{claude, "claude/claude-opus-5-5", false},
+		// Claude Code through the pool takes any pool model itself: its
+		// opus row for claude/claude-opus-5-5 (F1), GPT by name (F2).
+		{claude, "claude/claude-opus-5-5", true},
+		{claude, "codex/gpt-5.6-luna", true},
+		{direct, "codex/gpt-5.6-luna", false},
 		{native, "claude/claude-opus-5-5", true},
 		{native, "group/coding", true},
 		{stopped, "gpt-6.2-sol", false},
@@ -174,6 +179,28 @@ func TestSwitchesInPlace(t *testing.T) {
 		if got := switchesInPlace(c.d, c.model); got != c.want {
 			t.Errorf("%s %q %s: %v, want %v", c.d.Agent.Program, c.d.Agent.Driver, c.model, got, c.want)
 		}
+	}
+}
+
+// The model menu shows a pool model that is Claude Code's own row once (the
+// row), checked whichever name the session runs it by; the row Claude Code
+// lists for the pool model it was launched on is not a second one.
+func TestModelMenuOneRowPerModel(t *testing.T) {
+	rows := []client.ModelOption{{Value: "default", Name: "Default (recommended)"}, {Value: "opus", Name: "Opus 5.5"}, {Value: "sonnet", Name: "Sonnet 5.5"},
+		{Value: "claude/claude-opus-5-5", Name: "claude/claude-opus-5-5"}}
+	d := &client.SessionDetail{Agent: client.Agent{Program: "claude", Model: "claude/claude-opus-5-5", Status: client.StatusIdle}, Models: rows}
+	if !isCurrent(d, "opus") || isCurrent(d, "sonnet") || !isCurrent(d, "claude/claude-opus-5-5") {
+		t.Error("isCurrent")
+	}
+	if !sameAsRow(d, "claude/claude-opus-5-5") || sameAsRow(d, "opus") || sameAsRow(d, "codex/gpt-5.6-luna") {
+		t.Error("sameAsRow")
+	}
+	if got := freshHint("claude", "claude", nil); got != "New conversation takes over" {
+		t.Errorf("hint %q", got)
+	}
+	w := &client.Workspace{Programs: []client.Program{{ID: "codex", Name: "Codex"}}}
+	if got := freshHint("codex", "claude", w); got != "New Codex conversation takes over" {
+		t.Errorf("hint %q", got)
 	}
 }
 

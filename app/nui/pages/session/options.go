@@ -166,5 +166,12 @@ func switchesInPlace(d *client.SessionDetail, model string) bool {
 	if _, ok := client.ModelRowFor(d.Models, model); ok {
 		return true
 	}
+	if _, ok := client.SameModelRow(d.Models, model); ok && client.PoolModelInPlace(d.Agent) {
+		return true
+	}
 	return strings.Contains(model, "/") && client.PoolModelInPlace(d.Agent)
 }
+
+// handedOff reports whether the session was handed off: its work goes on
+// in another, and it is not switched, resumed or handed off again.
+func handedOff(d *client.SessionDetail) bool { return d.Agent.HandedTo != "" }

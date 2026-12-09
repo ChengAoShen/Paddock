@@ -15,7 +15,7 @@ func TestHeaderRouteAndDirectModels(t *testing.T) {
 	if !tt.HasText("Quota pool") {
 		t.Errorf("pooled session: no route in %q", tt.Texts())
 	}
-	if err := tt.Click("Claude Code · claude-opus-5-5"); err != nil {
+	if err := tt.Click("Claude Code · Claude Opus 5.5"); err != nil { // the model by its row's name
 		t.Fatal(err)
 	}
 	tt.Frame()

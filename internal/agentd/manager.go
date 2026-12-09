@@ -358,6 +358,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 // Resume restarts the agent of a session that is not running, reloading
 // its conversation when the agent supports session/load.
 func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
+	if err := m.refusedClosed(id); err != nil {
+		return Meta{}, err
+	}
 	if r := m.remote(id); r != nil {
 		return r.Resume(ctx, id)
 	}
@@ -478,6 +481,9 @@ func (m *Manager) Session(id string) (Meta, error) {
 // delivered as req.Delivery says (queued by default). Pasted images are
 // stored as attachments first.
 func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) error {
+	if err := m.refusedClosed(id); err != nil {
+		return err
+	}
 	if r := m.remote(id); r != nil {
 		return r.Prompt(ctx, id, req)
 	}

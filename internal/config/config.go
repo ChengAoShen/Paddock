@@ -55,14 +55,15 @@ type Config struct {
 	Claude *Claude `json:"claude,omitempty"`
 	// OwnLogins says, by kind ("claude", "codex"), whether the agent's
 	// own default sign-in (the user's own Claude Code or Codex login) is
-	// in the pool; a kind not named is.
+	// in the pool; a kind not named is not: the pool holds the sign-ins
+	// made for it, so a /login in the agent's own program changes nothing
+	// here (direct sessions still use the own sign-in).
 	OwnLogins map[string]bool `json:"own_logins,omitempty"`
 }
 
 // OwnLoginPooled: the agent kind's own default sign-in is in the pool.
 func (c *Config) OwnLoginPooled(kind string) bool {
-	on, ok := c.OwnLogins[kind]
-	return !ok || on
+	return c.OwnLogins[kind]
 }
 
 // Claude configures how the Claude subscription bridge runs Claude Code.

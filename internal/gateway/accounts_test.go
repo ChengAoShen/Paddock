@@ -37,8 +37,15 @@ func signInAt(t *testing.T, dir, email string) {
 // (HOME's) and homes Paddock made, as the owner's Hub has it.
 func accountsGW(t *testing.T, homes []string) *Gateway {
 	t.Helper()
+	return accountsGWOwn(t, homes, map[string]bool{"claude": true})
+}
+
+// accountsGWOwn is accountsGW with the own-login setting as given (nil:
+// the default, the own login out of the pool).
+func accountsGWOwn(t *testing.T, homes []string, own map[string]bool) *Gateway {
+	t.Helper()
 	f := false
-	cfg := &config.Config{Discover: &f, Providers: []config.Provider{{ID: "claude", Kind: "claude", Binary: os.Args[0], Homes: homes}}}
+	cfg := &config.Config{Discover: &f, OwnLogins: own, Providers: []config.Provider{{ID: "claude", Kind: "claude", Binary: os.Args[0], Homes: homes}}}
 	g, errs := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -239,5 +246,35 @@ func TestOwnLoginStatusAndSetting(t *testing.T) {
 	}
 	if r := accountBy(t, g3, "a@example.com").State.Snapshot().Requests; r != 1 {
 		t.Fatalf("put back with %d requests", r)
+	}
+}
+
+// By default the pool holds only the sign-ins made for it: the own login
+// is named in the status but serves nothing, so a /login in the agent's
+// own program changes nothing in the pool; the same person signed in
+// through Paddock is in the pool all the same.
+func TestOwnLoginOutByDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PADDOCK_HOME", filepath.Join(home, "paddock"))
+	signInAt(t, home, "a@example.com")
+	made := filepath.Join(home, "paddock", "accounts", "claude", "1")
+	signInAt(t, made, "c@example.com")
+
+	g := accountsGWOwn(t, []string{"", made}, nil)
+	accs := g.provider("claude").Accounts()
+	if len(accs) != 1 || accs[0].Label != "c@example.com" {
+		t.Fatalf("pool %+v, want only the sign-in made for it", accs)
+	}
+	st := g.Snapshot()
+	if len(st.OwnLogins) != 1 || st.OwnLogins[0].Label != "a@example.com" || st.OwnLogins[0].Pooled {
+		t.Fatalf("own %+v", st.OwnLogins)
+	}
+
+	made2 := filepath.Join(home, "paddock", "accounts", "claude", "2")
+	signInAt(t, made2, "a@example.com")
+	g = accountsGWOwn(t, []string{"", made, made2}, nil)
+	if n := len(g.provider("claude").Accounts()); n != 2 {
+		t.Fatalf("%d accounts, want a and c through Paddock's own sign-ins", n)
 	}
 }
