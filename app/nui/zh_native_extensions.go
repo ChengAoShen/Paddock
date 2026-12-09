@@ -23,6 +23,7 @@ func init() {
 		"Installed {0}":             "已安装 {0}",
 		"Skills in this collection": "合集里的技能",
 		"{0} of {1} picked":         "已选 {0} / {1}",
+		"Show {0} more":             "展开其余 {0} 项",
 		"Install {0}":               "安装 {0} 个",
 		"Chosen by GitHub stars and read by a person. Catalog of {0}.": "按 GitHub 星标挑选，并经人工审阅。目录日期：{0}。",
 		"See all":     "查看全部",

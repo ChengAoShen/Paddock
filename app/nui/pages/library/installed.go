@@ -74,7 +74,8 @@ func installedView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					ui.Row(c.Key(l.ID)).MinHeight(50).Padding(7, 12).Gap(10).Children(func() {
 						ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 							ui.Text(c, l.Name).FontWeight(600).TextColor(k.Text).SingleLine()
-							ui.Text(c, l.Description).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine()
+							sum := itemSummary(l, entries)
+							ui.Text(c, sum).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Tooltip(sum)
 							if l.From != nil {
 								f := fromLine(l.From, entries[l.From.Catalog])
 								nui.Faint(c, f).SingleLine().Tooltip(f)
@@ -111,6 +112,33 @@ func installedView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			})
 		})
 	}
+}
+
+// itemSummary is what an installed item does, in the interface's
+// language: the catalog's words for one installed from it (a collection's
+// skill by its own line there), else the item's own description (a
+// SKILL.md's, in the language its author wrote).
+func itemSummary(l client.LibraryItem, entries map[string]client.CatalogItem) string {
+	if l.From == nil {
+		return l.Description
+	}
+	it, ok := entries[l.From.Catalog]
+	if !ok {
+		return l.Description
+	}
+	words := it.Summary
+	if len(it.Skills) > 0 {
+		words = client.Words{}
+		for _, s := range it.Skills {
+			if s.Name == l.Name {
+				words = s.Summary
+			}
+		}
+	}
+	if s := words.In(nui.Lang()); s != "" {
+		return s
+	}
+	return l.Description
 }
 
 // reachLine says in one line which programs an item reached and why the

@@ -121,9 +121,11 @@ func detailBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 		if len(it.Needs) > 0 {
 			fact(c, nui.T("Needs"), func() {
 				ui.Column(c).Gap(3).MinWidth(0).Children(func() {
-					for _, n := range it.Needs {
+					key := it.ID + " needs"
+					for _, n := range it.Needs[:folded(p, st, key, len(it.Needs))] {
 						ui.Text(c.Key(n.En), n.In(nui.Lang())).FontSize(nui.FSSm).TextColor(k.Text)
 					}
+					foldButton(c, p, st, key, len(it.Needs))
 				})
 			})
 		}
@@ -196,8 +198,9 @@ func pickBlock(c *ui.Context, p *nui.Page, st *state, it client.CatalogItem) {
 				}
 			}
 		})
+		key := it.ID + " skills"
 		nui.CardList(c, func() {
-			for _, s := range it.Skills {
+			for _, s := range it.Skills[:folded(p, st, key, len(it.Skills))] {
 				on := !off[s.Name]
 				row := ui.Row(c.Key(s.Name)).Gap(10).Padding(8, 10).AlignItems(ui.Start)
 				row.Children(func() {
@@ -234,6 +237,9 @@ func pickBlock(c *ui.Context, p *nui.Page, st *state, it client.CatalogItem) {
 				})
 			}
 		})
+		if len(it.Skills) > phoneFold+1 && p.Phone {
+			ui.Box(c).Margin(4, 0, 0, 0).Children(func() { foldButton(c, p, st, key, len(it.Skills)) })
+		}
 		if n := st.peek[it.ID]; n != "" {
 			ui.Column(c).Margin(10, 0, 0, 0).Children(func() {
 				heading(c, n+" · SKILL.md")
@@ -241,6 +247,38 @@ func pickBlock(c *ui.Context, p *nui.Page, st *state, it client.CatalogItem) {
 			})
 		}
 	})
+}
+
+// phoneFold is how many lines of a long list a phone's detail shows until
+// it is opened.
+const phoneFold = 3
+
+// folded is how many of n lines a list shows: on a phone the first
+// phoneFold until opened (key names the list), all on a desktop.
+func folded(p *nui.Page, st *state, key string, n int) int {
+	if !p.Phone || n <= phoneFold+1 || st.unfolded[key] {
+		return n
+	}
+	return phoneFold
+}
+
+// foldButton opens or closes a list folded by folded: "Show 5 more",
+// "Show fewer".
+func foldButton(c *ui.Context, p *nui.Page, st *state, key string, n int) {
+	if !p.Phone || n <= phoneFold+1 {
+		return
+	}
+	label := nui.T("Show {0} more", n-phoneFold)
+	if st.unfolded[key] {
+		label = nui.T("Show fewer")
+	}
+	// its text at the list's left edge (a ghost button's padding outside it)
+	if nui.Btn(c.Key("fold "+key), label, "", nui.BtnGhost, nui.BtnXs).AlignSelf(ui.Start).MarginLeft(-8).TextColor(nui.Tok(c).AccentInk).Clicked() {
+		if st.unfolded == nil {
+			st.unfolded = map[string]bool{}
+		}
+		st.unfolded[key] = !st.unfolded[key]
+	}
 }
 
 // fact is a row of the facts: a faint label, then its value.

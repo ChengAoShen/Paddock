@@ -178,7 +178,8 @@ var mockZh = map[string]string{
 	"Needs the mailer": "依赖邮件服务",
 
 	// Conversation
-	"Add passkey sign-in next to the password form. Keep the password path working.": "在密码表单旁加上通行密钥登录，密码登录要继续可用。",
+	"Add passkey sign-in next to the password form. Keep the password path working.":                                                                                                                                    "在密码表单旁加上通行密钥登录，密码登录要继续可用。",
+	"Backend and Frontend are both waiting on your approval. Should passkeys be required for admins, or optional?":                                                                                                      "后端和前端都在等你批准。管理员必须用通行密钥，还是可选？",
 	"Backend's handlers look right. One issue: `FinishLogin` doesn't check that the challenge hasn't expired before verifying. I've asked Codex to add the check; it's waiting for your approval to edit `passkey.go`.": "后端的接口没问题。只有一处：`FinishLogin` 在校验前没有检查挑战是否过期。我已让 Codex 补上这个检查，它正在等你批准修改 `passkey.go`。",
 	"Do it without splitting: one agent, handlers and form together, then compare with the team's branch.":                                                                                                              "不拆分来做一次：一个 Agent 同时写接口和表单，再和团队的分支对比。",
 	"Got it. I'll fold that in and report back on the team channel.":                                                                                                                                                    "收到，我会把这点加进去，然后在团队频道里汇报。",

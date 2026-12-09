@@ -94,7 +94,10 @@ func run(p *nui.Page, st *state, what string, fn func() error) {
 
 func appearance(c *ui.Context, p *nui.Page) {
 	s := p.App.Settings()
-	nui.GroupHead(c, nui.T("Appearance"))
+	h := nui.GroupHead(c, nui.T("Appearance"))
+	if !p.Phone {
+		h.PaddingTop(0) // the page head's gap is the room above the first group
+	}
 	nui.CardList(c, func() {
 		nui.SettingRow(c, nui.T("Theme"), "", func() {
 			theme := s.Theme

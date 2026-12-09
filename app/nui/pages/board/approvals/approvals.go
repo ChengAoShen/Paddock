@@ -195,6 +195,9 @@ type Opts struct {
 	Phone bool
 	// Filter keeps some approvals only (nil: all).
 	Filter func(client.Approval) bool
+	// Most shows the first Most cards only, whole (0: all); a group's
+	// head still answers its whole group.
+	Most int
 }
 
 // queueSel is the card the keys act on, kept while the app runs.
@@ -257,8 +260,12 @@ func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 		if !may {
 			notice(c, nui.T("This device can only view. Ask the Hub's owner for approval rights."))
 		}
+		shown := 0
 		for gi, g := range groups {
 			g := g
+			if o.Most > 0 && shown >= o.Most {
+				break
+			}
 			ui.Column(c.Key(g.key)).Gap(8).Label(g.task).Children(func() {
 				if (gi == 0 || groups[gi-1].taskID != g.taskID) && g.task != "" {
 					t := ui.Text(c, g.task).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).LetterSpacing(.22).SingleLine().Padding(4, 2, 0, 2)
@@ -269,6 +276,10 @@ func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 				groupHead(c, p, g, may)
 				for _, ap := range g.items {
 					ap := ap
+					if o.Most > 0 && shown >= o.Most {
+						break
+					}
+					shown++
 					sel := o.Keys && flat[cur].ID == ap.ID
 					// Phone: the same card, larger buttons; tapped, not swiped.
 					card(c.Key(ap.ID), p, w, ap, g.agent, may, sel && !o.Phone, o.Phone)
@@ -1014,6 +1025,9 @@ func Diff(c *ui.Context, text string, max int) ui.Element {
 // phoneAll: the phone shows every approval, not the first few.
 var phoneAll bool
 
+// phoneFolded is how many approvals the phone shows until "Show all".
+const phoneFolded = 3
+
 // Phone is the phone board's approvals: the same queue, larger buttons,
 // the first few until "Show all".
 func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
@@ -1029,15 +1043,14 @@ func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				ui.Text(c, fmt.Sprint(n)).FontSize(nui.FSXs).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
 			})
 		})
-		body := ui.Column(c)
-		if !phoneAll {
-			body.MaxHeight(520).ClipY()
-			if n > 3 {
-				body.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.RGB(0, 0, 0), At: .85}, {Color: ui.RGBA(0, 0, 0, 0), At: 1}}})
-			}
+		// Folded, the first few cards, whole: a cut and faded one read as
+		// a card half there.
+		most := phoneFolded
+		if phoneAll {
+			most = 0
 		}
-		body.Children(func() { Queue(c, p, w, Opts{Phone: true}) })
-		if n > 3 {
+		Queue(c, p, w, Opts{Phone: true, Most: most})
+		if n > phoneFolded {
 			label := nui.T("Show all {0}", n)
 			if phoneAll {
 				label = nui.T("Show less")
