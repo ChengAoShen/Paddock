@@ -96,9 +96,9 @@ type state struct {
 	menuItem string
 	menuOpen bool
 
-	// apOpen is the approval whose whole card shows in the strip over the
-	// composer (dock.go), by its id.
-	apOpen string
+	// apGo is the approval whose card the list goes to in the next frame
+	// (the approval strip's Show, dock.go), by its id.
+	apGo string
 	// latest is the latest finished reply, whose actions always show.
 	latest string
 }
