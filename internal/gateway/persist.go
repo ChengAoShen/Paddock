@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"maps"
@@ -205,10 +206,15 @@ func (g *Gateway) SaveState(path string) error {
 	return writeJSON(accountsFile(path), doc)
 }
 
+// writeJSON writes v to path when that changes it: the state is saved
+// every 30 seconds, and at rest it is the same each time.
 func writeJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
+	}
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -223,6 +229,9 @@ func writeJSON(path string, v any) error {
 // unreadRetries are when an account not read yet is tried again after the
 // start-up read, one after the other.
 var unreadRetries = []time.Duration{15 * time.Second, 60 * time.Second}
+
+// SaveEvery is how often Run saves the accounts' state (when it changed).
+var SaveEvery = 30 * time.Second
 
 // unread: an account of a provider that can tell its usage has none read
 // since the gateway started, nor saved from before.
@@ -297,7 +306,7 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 		}
 	}
 	next()
-	save := time.NewTicker(30 * time.Second)
+	save := time.NewTicker(SaveEvery)
 	usage := time.NewTicker(5 * time.Minute)
 	warm := time.NewTicker(time.Minute)
 	defer save.Stop()
