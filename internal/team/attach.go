@@ -65,6 +65,12 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 	if err != nil {
 		return OpResult{}, err
 	}
+	// An agent dropped on one that was handed off goes under the agent
+	// that took its place: the place is what the person pointed at.
+	r.Parent = h.holder(r.Parent)
+	if r.Parent == id {
+		return OpResult{}, badRequest(errors.New("an agent cannot work under itself"))
+	}
 	parent, err := h.attachable(r.Parent)
 	if err != nil {
 		return OpResult{}, err
@@ -265,6 +271,20 @@ func (h *Hub) DetachSession(ctx context.Context, id string) (OpResult, error) {
 	return OpResult{Session: id, Sessions: append([]string{id}, below...), Note: what}, nil
 }
 
+// holder is the session that holds id's place now: id itself, or, for a
+// session that was handed off (kept as history under the one that took
+// over), the end of that chain.
+func (h *Hub) holder(id string) string {
+	for range 32 {
+		x, err := h.db.Session(id)
+		if err != nil || x.Status != "handed_off" || x.Role != RoleHistory || x.Parent == "" {
+			break
+		}
+		id = x.Parent
+	}
+	return id
+}
+
 // attachable is an agent session that can be moved or be moved under.
 func (h *Hub) attachable(id string) (store.Session, error) {
 	h.Flush()
@@ -283,7 +303,7 @@ func (h *Hub) attachable(id string) (store.Session, error) {
 	case x.Kind != store.KindAgent:
 		return x, badRequest(fmt.Errorf("%s is not an agent", label(x)))
 	case x.Status == "handed_off":
-		return x, badRequest(fmt.Errorf("%s was handed off to another agent: use that one", label(x)))
+		return x, badRequest(fmt.Errorf("%s was handed off and is kept as history: move the agent that took over", label(x)))
 	}
 	if c, err := h.db.Conversation(id); err == nil && !c.DeletedAt.IsZero() {
 		return x, badRequest(fmt.Errorf("%s is deleted", label(x)))

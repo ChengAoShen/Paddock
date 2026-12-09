@@ -189,3 +189,33 @@ func TestTidyHandoffs(t *testing.T) {
 		t.Errorf("Closed(current) = %v", err)
 	}
 }
+
+// An agent put under one that was handed off goes under the agent that
+// took its place (the owner's Graph refused the drop: "was handed off to
+// another agent: use that one").
+func TestAttachUnderHandedOff(t *testing.T) {
+	e := newEnv(t)
+	var ts, other TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Dir: t.TempDir(), Template: TemplateSingle, Lead: MemberSpec{Agent: "fake"}}, &ts)
+	old := ts.Lead
+	e.idle(t, old, 0)
+	var hr OpResult
+	e.post(t, "/v1/sessions/"+old+"/handoff", HandoffRequest{Agent: "fake2", How: "history"}, &hr)
+	e.idle(t, hr.Session, 0)
+	e.post(t, "/v1/teams", CreateTeamRequest{Dir: t.TempDir(), Template: TemplateSingle, Lead: MemberSpec{Agent: "fake"}}, &other)
+	e.idle(t, other.Lead, 0)
+
+	if got := e.h.holder(old); got != hr.Session {
+		t.Fatalf("holder %s, want %s", got, hr.Session)
+	}
+	if _, err := e.h.AttachSession(context.Background(), other.Lead, AttachRequest{Parent: old}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := e.h.db.Session(other.Lead); m.Parent != hr.Session || m.Team != ts.ID {
+		t.Fatalf("attached under %q in team %q, want %s in %s", m.Parent, m.Team, hr.Session, ts.ID)
+	}
+	// The history itself is not moved.
+	if _, err := e.h.AttachSession(context.Background(), old, AttachRequest{Parent: other.Lead}); err == nil || !strings.Contains(err.Error(), "kept as history") {
+		t.Fatalf("moving the history: %v", err)
+	}
+}
