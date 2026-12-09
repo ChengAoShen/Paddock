@@ -34,7 +34,7 @@ import (
 //	POST /v1/sessions/{id}/resume                 restart a stopped session
 //	GET  /v1/sessions/{id}/tasks                  the agent's background tasks (BackgroundTask)
 //	POST /v1/sessions/{id}/tasks/{tid}/stop       stop one
-//	POST /v1/sessions/{id}/goal                   set, pause, resume or clear its goal (GoalRequest)
+//	POST /v1/sessions/{id}/goal                   set, pause, resume or stop its goal (GoalRequest, goal.go)
 //	GET  /v1/sessions/{id}/checkpoints            list checkpoints
 //	GET  /v1/sessions/{id}/checkpoints/{n}/diff   patch from checkpoint n to now
 //	POST /v1/sessions/{id}/checkpoints/{n}/restore

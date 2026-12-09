@@ -523,16 +523,19 @@ func (m *Manager) PromptAck(ctx context.Context, id string, req PromptRequest) (
 	} else if s.tookPrompt(req.ID) {
 		return PromptAck{OK: true, ID: req.ID, State: PromptDuplicate}, nil
 	}
-	if err := m.prompt(s, req); err != nil {
+	if err := m.prompt(ctx, s, req); err != nil {
 		s.forgetPrompt(req.ID)
 		return PromptAck{}, err
 	}
 	return PromptAck{OK: true, ID: req.ID, State: s.promptState(req.ID)}, nil
 }
 
-func (m *Manager) prompt(s *Session, req PromptRequest) error {
+func (m *Manager) prompt(ctx context.Context, s *Session, req PromptRequest) error {
 	id := s.Meta().ID
 	var err error
+	if g, ok := goalCommand(req.Text); ok && len(req.Images)+len(req.Files)+len(req.Uploads) == 0 {
+		return m.Goal(ctx, id, g) // "/goal …" typed is the goal, whoever runs it
+	}
 	if hp := m.promptHook.Load(); hp != nil {
 		req.Text = (*hp)(id, req.Text)
 	}

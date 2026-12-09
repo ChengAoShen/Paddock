@@ -48,7 +48,8 @@ func (g *gview) corner() {
 			agents++
 		}
 	}
-	showMini := agents >= minimapAt && !g.allInView()
+	// The side panel takes the right side: no minimap under it.
+	showMini := agents >= minimapAt && !g.allInView() && (s.selected == "" || g.p.Phone)
 	ui.Column(c).Absolute().Right(16).Bottom(16).Gap(8).AlignItems(ui.End).Children(func() {
 		if showMini {
 			g.minimap()
@@ -159,8 +160,8 @@ func (g *gview) minimap() {
 // several.
 func (g *gview) hoverCard() {
 	c, k, s := g.c, g.k, g.s
-	if s.hoverID == "" || s.drag.id != "" || g.p.Phone {
-		return
+	if s.hoverID == "" || s.drag.id != "" || g.p.Phone || s.hoverID == s.selected {
+		return // the selected card's panel says it all
 	}
 	if wait := hoverDelay - g.now.Sub(s.hoverSince); wait > 0 {
 		c.After(wait)

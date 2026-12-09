@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"paddock/internal/acp"
@@ -208,44 +207,4 @@ func (m *Manager) StopTask(ctx context.Context, id, tid string) error {
 		return err
 	}
 	return s.stopTask(ctx, tid)
-}
-
-// GoalRequest is POST /v1/sessions/{id}/goal's body: Action is set,
-// pause, resume or clear; Objective the goal, to set.
-type GoalRequest struct {
-	Action    string `json:"action"`
-	Objective string `json:"objective,omitempty"`
-}
-
-// Goal sets, pauses, resumes or clears the session's goal (Codex's goal
-// mode) at once, whatever the agent is doing: through the agent's goal
-// request (acp.GoalMethod), which Paddock's Codex driver and the Codex ACP
-// adapter take. Setting or resuming a goal this way starts a turn of the
-// agent's own; sent as "/goal …" in a prompt, it is a turn of the queue.
-func (m *Manager) Goal(ctx context.Context, id string, req GoalRequest) error {
-	if r := m.remote(id); r != nil {
-		return r.SessionDo(ctx, id, http.MethodPost, "goal", req)
-	}
-	switch req.Action {
-	case "set", "pause", "resume", "clear":
-	default:
-		return badRequest(fmt.Errorf("unknown goal action %q (set, pause, resume, clear)", req.Action))
-	}
-	if req.Action == "set" && strings.TrimSpace(req.Objective) == "" {
-		return badRequest(errors.New("a goal needs an objective"))
-	}
-	s, err := m.mustLive(id)
-	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	c, sid, ready := s.client, s.meta.ACPSession, s.ready
-	s.mu.Unlock()
-	if c == nil || !ready {
-		return errors.New("session not started")
-	}
-	// Answered once the agent took it, not when the goal's turn ends (F7).
-	return s.callAccepted("goals", func(ctx context.Context) error {
-		return c.ControlGoal(ctx, sid, req.Action, req.Objective)
-	})
 }

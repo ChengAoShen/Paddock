@@ -123,10 +123,7 @@ func ownSwitch(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLogi
 func ownOutCard(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLogin, full bool) {
 	k := nui.Tok(c)
 	agent := ownAgent(o.Kind)
-	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(16).Gap(12).MinWidth(0).LineHeight(1.45))
-	if !p.Phone {
-		card.MinHeight(286)
-	}
+	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(12, 14).Gap(8).MinWidth(0).LineHeight(1.4))
 	card.Children(func() {
 		ui.Row(c).Gap(10).Opacity(.55).Children(func() {
 			nui.Mark(c, client.IconFor(o.Provider, o.Kind), o.Provider, 34)
@@ -137,14 +134,14 @@ func ownOutCard(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLog
 			nui.Pill(c, nui.T("Not in the pool"), nui.ToneGray)
 		})
 		ownSwitch(c, p, w, o, full)
-		ui.Text(c, nui.T("Paddock does not use it until it is in the pool.")).FontSize(nui.FSXs).TextColor(k.Text3)
-		if ownOnly(o.Kind) {
-			ui.Text(c, nui.T("Paddock cannot sign in to {0} itself: this login is the way to use it.", agent)).FontSize(nui.FSXs).TextColor(k.Text3)
+		// One line: the change of person is told by the switch's own line.
+		if ownChange(w, o) == "" {
+			note := nui.T("Paddock does not use it until it is in the pool.")
+			if ownOnly(o.Kind) {
+				note = nui.T("Paddock cannot sign in to {0} itself: this login is the way to use it.", agent)
+			}
+			ui.Text(c, note).FontSize(nui.FSXs).TextColor(k.Text3)
 		}
-		ui.Box(c).Grow(1)
-		ui.Row(c).Wrap().Gap(6).Opacity(.55).Children(func() {
-			ownChipFor(c, o.Kind)
-		})
 	})
 }
 

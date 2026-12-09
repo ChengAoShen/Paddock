@@ -133,7 +133,8 @@ func view(c *ui.Context, p *nui.Page) {
 			accountCard(c.Key(a.ID), p, a, o, full, hl, scroll)
 		}
 		grid := func(fill func()) {
-			g := nui.CardGrid(c, 260, 4, 14)
+			// Each card is as tall as its own content, not as its row's tallest.
+			g := nui.CardGrid(c, 240, 5, 12).AlignItems(ui.Start)
 			if p.Phone {
 				g.Columns(1)
 			}
@@ -298,10 +299,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
 	// The web's line heights: 1.45 (the body's), 1.25 in the head.
-	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(16).Gap(12).MinWidth(0).LineHeight(1.45))
-	if !p.Phone {
-		card.MinHeight(286)
-	}
+	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(12, 14).Gap(8).MinWidth(0).LineHeight(1.4))
 	// Opened from the flow (?account=): scrolled to, marked for a moment.
 	if mark {
 		card.Border(2, k.Accent)
@@ -345,7 +343,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 							p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveAccount(ctx, prov, acct) }, nil)
 						}
 					}
-				}, nui.MenuLook(c))
+				}, cardMenuLook(c))
 			}
 		})
 		line := a.Provider
@@ -364,9 +362,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().
 				Tooltip(sessionsTip(p.Workspace(), a.Sessions))
 		}
-		ui.Column(c).Gap(10).Children(func() {
+		ui.Column(c).Gap(8).Children(func() {
 			for i, q := range a.Windows {
-				ui.Column(c.Key(i)).Gap(5).Children(func() {
+				ui.Column(c.Key(i)).Gap(3).Children(func() {
 					if q.Kind == "balance" {
 						cur := "$"
 						if q.Currency == "CNY" {
@@ -406,7 +404,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			}
 		})
 		if rest && a.RestWhy != "" {
-			ui.Text(c, a.RestWhy).FontSize(nui.FSXs).TextColor(k.OrangeFG)
+			ui.Text(c, restReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
 		}
 		if a.Error != "" {
 			ui.Text(c, a.Error).FontSize(nui.FSXs).TextColor(k.RedFG)
@@ -414,7 +412,6 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 		if a.RunNote != "" {
 			ui.Text(c, nui.T(a.RunNote)).FontSize(nui.FSXs).TextColor(k.OrangeFG).Tooltip(runTip(a))
 		}
-		ui.Box(c).Grow(1)
 		ui.Row(c).Wrap().Gap(6).Children(func() {
 			cat := catName[a.Category]
 			if cat == "" {
@@ -451,6 +448,30 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			}
 		})
 	})
+}
+
+// cardMenuLook is the card's "⋯" menu: the app's menu glass, lined up
+// with the button's end so it opens over its own card.
+func cardMenuLook(c *ui.Context) ui.PopoverMenuButtonOptions {
+	return nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+}
+
+// restReason is why an account rests, as the pool says it (its failure
+// kinds); a reason it does not know is shown as it came.
+func restReason(why string) string {
+	switch why {
+	case "rate":
+		return nui.T("Rate limited")
+	case "quota", "weekly limit reached":
+		return nui.T("Quota used up")
+	case "credit":
+		return nui.T("Out of credit")
+	case "auth":
+		return nui.T("Sign-in refused")
+	case "server":
+		return nui.T("The provider is failing")
+	}
+	return nui.T(why)
 }
 
 // sessionsTip names the sessions on an account now, by their agent and

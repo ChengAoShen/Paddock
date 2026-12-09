@@ -52,7 +52,7 @@ func TestStartTeam(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 2400)
 	frames(tt, 3)
 	for _, s := range []string{"Start agents in a project", "Project", "Workflow", "Agents", "Prompt", "Permissions",
-		"Single agent", "Lead + workers", "Best of versions", "Loop until done", "Implement + review loop", "Pipeline",
+		"Single agent", "Lead + workers", "Best of versions", "Work toward a goal", "Implement + review loop", "Pipeline",
 		"Scheduled", "Event trigger", "Watch", "Branch (optional)", "New project…"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -170,7 +170,9 @@ func TestShots(t *testing.T) {
 		{"new-zh-light-1080", "zh", "定时", false, false, 1080, 2600},
 		{"new-schedule-light-1440", "en", "Scheduled", false, false, 1440, 1700},
 		{"new-pipeline-dark-1440", "en", "Pipeline", true, false, 1440, 2000},
-		{"new-loop-light-1440", "en", "Loop until done", false, false, 1440, 1600},
+		{"new-goal-light-1440", "en", "Work toward a goal", false, false, 1440, 1600},
+		{"new-goal-zh-light-1440", "zh", "目标", false, false, 1440, 1600},
+		{"new-goal-zh-dark-520", "zh", "目标", true, false, 520, 2000},
 		{"new-review-dark-1440", "en", "Implement + review loop", true, false, 1440, 1600},
 		{"new-trigger-light-1440", "en", "Event trigger", false, false, 1440, 1600},
 		{"new-watch-dark-1440", "en", "Watch", true, false, 1440, 1600},
@@ -391,5 +393,48 @@ func TestStartSingleWithoutPrompt(t *testing.T) {
 	}
 	if d.Task.Title == "" {
 		t.Error("the task has no title")
+	}
+}
+
+// "Work toward a goal" starts one agent and sets its goal through the
+// same request as "Set a goal…" in a conversation: no first prompt, the
+// goal set on the lead, whose page opens.
+func TestStartGoal(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	src := &recordTasks{Mock: client.NewMock(false)}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/new", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 2400)
+	frames(tt, 3)
+	if err := tt.Click("Work toward a goal"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	for _, gone := range []string{"Rules", "Stop when", "Tests pass", "minutes"} {
+		if tt.HasText(gone) {
+			t.Errorf("the goal still shows %q", gone)
+		}
+	}
+	if !tt.HasText("Write a prompt to start.") {
+		t.Errorf("a goal with no text can start: %q", tt.Texts())
+	}
+	typeInto(t, tt, "What should be true when it is done?", "The tests pass")
+	if err := tt.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 3)
+	if len(src.made) != 1 || src.made[0].Prompt != "" || len(src.made[0].Members) != 1 || src.made[0].Template != "solo" {
+		t.Fatalf("started with %+v", src.made)
+	}
+	p := a.Router.Path()
+	if !strings.HasPrefix(p, "/session/") {
+		t.Fatalf("went to %q after Start, want the agent's session", p)
+	}
+	d, err := src.Session(context.Background(), strings.TrimPrefix(p, "/session/"))
+	if err != nil || d.Goal == nil || d.Goal.Objective != "The tests pass" || d.Goal.Status != client.GoalRunning {
+		t.Fatalf("the session's goal = %+v (%v)", d.Goal, err)
 	}
 }

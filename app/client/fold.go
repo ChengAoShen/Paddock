@@ -163,13 +163,14 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			Files   []string `json:"files"`
 			Steered bool     `json:"steered"`
 			Retry   bool     `json:"retry"`
+			Origin  string   `json:"origin"`
 		}
 		_ = json.Unmarshal(e.Data, &p)
 		if p.Retry { // sent again after Claude Code refused it unsent: shown already
 			c.busy = true
 			break
 		}
-		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered}
+		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal"}
 		for _, f := range p.Files {
 			it.Files = append(it.Files, filepath.Base(f))
 		}
@@ -287,6 +288,8 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 	case "allowance":
 		c.allowance(e.Time, e.Data)
+	case "goal":
+		c.goalEvent(e.Data)
 	case "account":
 		var a struct {
 			State     string        `json:"state"`
@@ -631,8 +634,6 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 		c.noteFiles(tc)
 	case "async_task_spawned", "async_task_progress", "async_task_state_update":
 		c.task(t, head.Kind, raw)
-	case "goal_update":
-		c.goalUpdate(raw)
 	case "review_update":
 		c.reviewUpdate(t, raw)
 	case "plan":

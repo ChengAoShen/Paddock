@@ -10,8 +10,8 @@ import (
 	"paddock/app/nui/pages/workflows"
 )
 
-// The Rules step: a loop's stop condition and limits, a schedule's
-// repeat, a trigger's event, a watch's target.
+// The Rules step: a review loop's rounds, a schedule's repeat, a
+// trigger's event, a watch's target.
 
 // numBox is a short number field ("—" when empty: no limit).
 func numBox(c *ui.Context, v *string, width float32, label string) ui.Element {
@@ -36,37 +36,11 @@ func translated(opts []nui.Option) []nui.Option {
 func rules(c *ui.Context, w *client.Workspace, f *form, kind string) {
 	k := nui.Tok(c)
 	small := func(s string) { ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.Text) }
-	if kind == kLoop {
-		nui.FieldRow(c, nui.T("Stop when"), func() {
-			fieldDD(c, &f.until, nui.Opts("tests", nui.T("Tests pass"), "command", nui.T("A command exits 0"), "judge", nui.T("A judge agent says done")))
-		})
-		if f.until != "judge" {
-			nui.FieldRow(c, nui.T("Command"), func() {
-				ph := "make check"
-				if f.until == "tests" {
-					ph = nui.T("the project's test command")
-				}
-				nui.TextBox(c, &f.command, ph).Font(nui.Mono).Grow(1).MinWidth(0)
-			})
-		}
-	}
-	if kind == kLoop || kind == kReview {
+	if kind == kReview {
 		nui.FieldRow(c, nui.T("Limits"), func() {
-			ui.Row(c).Wrap().Gap(12).Children(func() {
-				ui.Row(c).Gap(6).Children(func() {
-					numBox(c, &f.maxRounds, 64, nui.T("rounds"))
-					small(nui.T("rounds"))
-				})
-				if kind == kLoop {
-					ui.Row(c).Gap(6).Children(func() {
-						numBox(c, &f.maxMinutes, 72, nui.T("minutes"))
-						small(nui.T("minutes"))
-					})
-					ui.Row(c).Gap(6).Children(func() {
-						small("$")
-						numBox(c, &f.maxCost, 72, "$")
-					})
-				}
+			ui.Row(c).Gap(6).Children(func() {
+				numBox(c, &f.maxRounds, 64, nui.T("rounds"))
+				small(nui.T("rounds"))
 			})
 		})
 	}

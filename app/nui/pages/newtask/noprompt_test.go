@@ -34,13 +34,12 @@ func TestPromptOptionalForSingleAgent(t *testing.T) {
 	if m := f.missing(w); m == "" {
 		t.Fatal("lead + workers with only a title")
 	}
-	for _, id := range []string{kVariants, kReview, kLoop, kPipeline, kWatch} {
+	for _, id := range []string{kVariants, kReview, kGoal, kPipeline, kWatch} {
 		g := newForm()
 		g.project, g.wfID = f.project, id
 		g.members = membersFor(w, g.workflow(), g.starts)
 		g.stages = []stage{{Name: "a", Members: g.members}}
 		g.ref = "pr"
-		g.until = "judge"
 		if m := g.missing(w); m == "" {
 			t.Errorf("%s with no prompt can start", id)
 		}

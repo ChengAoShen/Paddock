@@ -2,7 +2,6 @@ package newtask
 
 import (
 	"fmt"
-	"math"
 	"regexp"
 	"strings"
 
@@ -213,7 +212,7 @@ func MiniTree(c *ui.Context, kind string, colors []ui.Color) ui.Element {
 	return ui.Box(c).Size(132, h).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		m := mini{p, k, r.X, r.Y}
 		switch kind {
-		case kLoop:
+		case kGoal:
 			m.chain(4, 30, false, false, true)
 			a, b := m.at(112, 22)
 			_, d := m.at(16, 22)
@@ -479,12 +478,8 @@ func preview(c *ui.Context, w *client.Workspace, f *form, kind, team string) {
 		fillAdvisor(w, f)
 		adv := client.Member{Program: f.adv.spec.Program}
 		chainPreview(c, w, []chainNode{{at(0), nui.T("Executor"), false}, {&adv, nui.T("Advisor"), false}}, "", "")
-	case kLoop:
-		var nodes []chainNode
-		for r := 1; r <= 3; r++ {
-			nodes = append(nodes, chainNode{at(0), nui.T("Round {0}", r), r == 3})
-		}
-		chainPreview(c, w, nodes, upTo("until done"), "")
+	case kGoal:
+		chainPreview(c, w, []chainNode{{at(0), nui.T("Agent"), false}}, nui.T("until the goal is met"), "")
 	case kReview:
 		chainPreview(c, w, []chainNode{{at(0), nui.T("Implementer"), false}, {at(1), nui.T("Reviewer"), false},
 			{at(0), nui.T("Fix"), true}}, upTo("until it passes"), "")
@@ -540,8 +535,6 @@ func preview(c *ui.Context, w *client.Workspace, f *form, kind, team string) {
 		teamPreview(c, w, team, f.members)
 	}
 }
-
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
 // vendorColors are the vendors' colors (ui.tsx vendorColor), for a saved
 // template's diagram.
