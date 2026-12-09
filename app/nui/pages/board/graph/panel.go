@@ -10,25 +10,23 @@ import (
 	"paddock/app/nui"
 )
 
-// The selected agent's side panel (a desktop's; a phone shows its sheet):
-// a plain glass panel at the right, never over the selected card, with
-// the agent's program, model, state and goal, the seat picker (another
-// program or model in the same place), its hand-off history and the
-// usual actions. A click selects a card, a double click opens its
+// The selected agent's side panel: a column docked at the right edge of
+// the Graph's area, which takes its own width while a card is selected
+// (the canvas is that much narrower, so it covers no card), the glass
+// panel of the app's other side columns. It shows the agent's program,
+// model, state and goal, the seat picker (another program or model in the
+// same place), its hand-off history and the usual actions. Where the area
+// is too narrow for the column (and on a phone) the selected card's sheet
+// shows instead. A click selects a card, a double click opens its
 // conversation, ⌘-click opens it beside (nui.OpenBeside), a click on the
 // background lets go.
 
 const (
-	panelW   = 300
-	panelGap = 24 // between the panel and the selected card
+	panelW = 300
+	// dockMin is the narrowest Graph area the panel docks in: the column,
+	// and a canvas that still shows a tree beside it.
+	dockMin = 780
 )
-
-// panelRect is where the panel shows, in the view.
-func (g *gview) panelRect() Rect {
-	s := g.s
-	top := s.top(false) + 8
-	return Rect{s.W - 12 - panelW, top, panelW, max(0, s.H-top-60)}
-}
 
 // selectedAgent is the selected agent, following a hand-off to the
 // session in its place now.
@@ -49,34 +47,33 @@ func (g *gview) selectedAgent() *client.Agent {
 	return nil
 }
 
-// keepClear moves the view, once a card is selected, so that the panel
-// covers none of it.
-func (g *gview) keepClear() {
+// keepVisible moves the view when a card is selected, or the canvas
+// narrows for the panel, so that the selected card stays in it.
+func (g *gview) keepVisible() {
 	s := g.s
-	if s.selected == s.panelFor {
+	if s.selected == s.panelFor && s.W == s.panelAtW {
 		return
 	}
-	s.panelFor = s.selected
+	s.panelFor, s.panelAtW = s.selected, s.W
 	r, ok := g.screenRect(s.selected)
 	if !ok {
 		return
 	}
-	pr := g.panelRect()
-	if over := r.X + r.W + panelGap - pr.X; over > 0 {
-		v := s.v
+	if over := r.X + r.W + 16 - s.W; over > 0 {
 		if r.X-over < 12 {
 			over = r.X - 12 // a card too wide for the room left: its start stays in view
 		}
 		if over > 0 {
+			v := s.v
 			g.animateTo(viewT{k: v.k, tx: v.tx - over, ty: v.ty}, 250*time.Millisecond)
 		}
 	}
 }
 
-// sidePanel is the selected agent's panel.
+// sidePanel is the selected agent's docked column, beside the canvas.
 func (g *gview) sidePanel() {
 	c, k, s := g.c, g.k, g.s
-	if s.selected == "" || g.p.Phone {
+	if s.selected == "" {
 		s.panelFor = ""
 		return
 	}
@@ -85,11 +82,8 @@ func (g *gview) sidePanel() {
 		s.selected, s.panelFor = "", ""
 		return
 	}
-	g.keepClear()
-	pr := g.panelRect()
-	panel := nui.Glass(c, ui.Column(c.Key("panel:"+a.ID)).Absolute().Right(12).Top(pr.Y).Width(panelW).MaxHeight(pr.H).
-		Radius(nui.RPanel).Clip().ZIndex(15)).Background(k.FrostBG.Over(k.SheetBG)).Label(nui.T("Agent details"))
-	panel.Pressed() // a press in the panel stays in it
+	g.keepVisible()
+	panel := nui.Panel(c.Key("panel")).Width(panelW).Shrink(0).Margin(s.top(false), 12, 12, 0).Label(nui.T("Agent details"))
 	panel.Children(func() {
 		ui.Row(c).Gap(10).Padding(14, 10, 8, 16).AlignItems(ui.Center).Children(func() {
 			nui.Mark(c, a.Icon, a.ProgramName, 30)
