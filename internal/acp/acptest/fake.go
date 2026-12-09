@@ -245,6 +245,11 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if !req.ClientCapabilities.FS.WriteTextFile || !req.ClientCapabilities.Terminal {
 			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "fake agent needs fs and terminal"}
 		}
+		// codex-acp tells its warnings as notices only to a client that
+		// says it takes them; else as text of the agent's reply
+		if s := req.ClientCapabilities.Session; s == nil || s.Notices == nil {
+			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: "fake agent needs session notices"}
+		}
 		caps := map[string]any{}
 		for _, c := range strings.Split(os.Getenv(CapsEnv), ",") {
 			if c != "" {

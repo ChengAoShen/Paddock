@@ -48,9 +48,12 @@ type ClientCapabilities struct {
 
 // ClientSessionCapabilities are the client's session capabilities: here,
 // that it shows boolean config options (an agent then sends an on/off
-// setting as a boolean instead of a two-value select).
+// setting as a boolean instead of a two-value select), and notices (an
+// agent then tells a warning of its own as a notice update, not as text
+// of its reply: codex-acp's "Warning: …" chunks).
 type ClientSessionCapabilities struct {
 	ConfigOptions *ConfigOptionsCapabilities `json:"configOptions,omitempty"`
+	Notices       *struct{}                  `json:"notices,omitempty"`
 }
 
 type ConfigOptionsCapabilities struct {
