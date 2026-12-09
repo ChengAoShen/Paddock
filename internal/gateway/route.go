@@ -1,0 +1,354 @@
+package gateway
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"paddock/internal/claudebridge"
+	"paddock/internal/pool"
+	"paddock/internal/providers"
+)
+
+// A request routed over its targets' seats (routing.go tells how).
+
+// attemptErr is a failed attempt the next account or target may fix.
+type attemptErr struct {
+	status int
+	msg    string
+	retry  time.Time
+	kind   pool.Failure // why the account refused (FailClient: the request)
+	// busy: the Claude bridge's line for a process never moved (no
+	// account's fault); canceled: the agent went away (nobody's fault).
+	busy, canceled bool
+}
+
+// seat is one account of one target: the unit routing orders.
+type seat struct {
+	t    Target
+	a    *providers.Account
+	ti   int // index of t among the targets
+	load int // the other conversations on the account now (plan)
+}
+
+func (s seat) PoolState() *pool.State { return &s.a.State }
+
+// at names seat s as where the entry's request went.
+func (e *RouteEntry) at(s seat) {
+	e.Provider, e.Upstream, e.Account, e.AccountID = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID
+}
+
+// Load and Group are pool.Loaded: new conversations spread over a model's
+// accounts by how many are on each now.
+func (s seat) Load() int  { return s.load }
+func (s seat) Group() int { return s.ti }
+
+// built is a target's upstream body, built once however many of its
+// accounts are tried.
+type built struct {
+	f    providers.Format
+	body []byte
+	err  error
+}
+
+// routePlan is the order a request's seats are tried in (route; the
+// dry run, tryRoute, makes the same).
+type routePlan struct {
+	ordered []seat
+	ranked  bool  // an automatic group's ranking: strongest model first
+	rank    []int // each target's rank (rankOf)
+	stuck   bool  // the first seat is the session's sticky one
+	soonest time.Time
+}
+
+// plan orders targets' seats for in (routing.go's steps 1–4); turn is
+// rotate's.
+func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
+	var p routePlan
+	var seats []seat
+	later := func(t time.Time) {
+		if !t.IsZero() && (p.soonest.IsZero() || t.Before(p.soonest)) {
+			p.soonest = t
+		}
+	}
+	on := g.load.active(pool.Now().Add(-activeFor))
+	for i, t := range targets {
+		for _, a := range t.Provider.Accounts() {
+			later(a.State.RestUntil())
+			if spent, until := a.State.Spent(t.Model); spent {
+				later(until) // a window that limits this model is used up
+				continue
+			}
+			ss := on[sessionAcct{Provider: t.Provider.ID(), Account: a.ID}.key()]
+			n := len(ss)
+			if slices.Contains(ss, in.logSession()) {
+				n--
+			}
+			seats = append(seats, seat{t: t, a: a, ti: i, load: n})
+		}
+	}
+	p.ordered = pool.OrderFor(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, targets[0].Model)
+	p.ranked = g.ranked(in.routeAs())
+	p.rank = rankOf(targets)
+	if p.ranked {
+		p.ordered = rankSeats(p.ordered, p.rank)
+	}
+	p.ordered = fallbackLast(p.ordered, targets)
+	if in.stick != "" {
+		was := p.ordered
+		p.ordered, p.stuck = g.sticky.first(in.stick, p.ordered)
+		// An automatic group's ranking wins over stickiness: a session
+		// is not kept on a weaker model than the strongest available.
+		if p.stuck && p.ranked && len(was) > 0 && p.rank[p.ordered[0].ti] != p.rank[was[0].ti] {
+			p.ordered, p.stuck = was, false
+		}
+	}
+	return p
+}
+
+func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, targets []Target) {
+	// The plan and the claim of its first account are one step, so that
+	// conversations starting together count each other (D4: twenty at
+	// once all went to one account).
+	g.pickMu.Lock()
+	p := g.plan(in, targets, g.turn(in.routeAs()))
+	if len(p.ordered) > 0 {
+		s := p.ordered[0]
+		g.load.set(in.logSession(), sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID})
+	}
+	g.pickMu.Unlock()
+	ordered, ranked, stuck, soonest := p.ordered, p.ranked, p.stuck, p.soonest
+	prev, hadPrev := g.last.get(in.logSession())
+	failed := map[string]pool.Failure{} // accounts that refused this request, by sessionAcct.key
+	bodies := map[int]built{}
+	lacking := map[int]bool{} // targets whose provider lacks the model
+	var last *attemptErr
+	var lastSeat seat // the account that gave last
+	start := time.Now()
+	entry := RouteEntry{Time: start, Model: canonicalModel(in.model, targets), Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback,
+		TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode}
+	if strings.HasPrefix(in.model, "group/") {
+		entry.Group = strings.TrimPrefix(in.model, "group/")
+	}
+	if in.tierGroup != "" {
+		entry.Group = in.tierGroup
+	}
+	tried := 0
+	var refused []flowRefusal
+	retiered := false // the request went on to another tier: that route logs it
+	defer func() {
+		if retiered {
+			return
+		}
+		entry.Latency = int(time.Since(start).Milliseconds())
+		g.routes.add(entry)
+		g.flow.add(entry, refused)
+	}()
+	for i, s := range ordered {
+		if lacking[s.ti] {
+			continue
+		}
+		b, ok := bodies[s.ti]
+		if !ok {
+			b.f = pickFormat(s.t.Provider.Formats(s.t.Model), in.format)
+			b.body, b.err = g.upstreamBody(in, s.t, b.f)
+			if b.err == nil && g.mask != nil {
+				if mb, _, err := g.mask.MaskJSON(b.body); err == nil {
+					b.body = mb
+				}
+			}
+			bodies[s.ti] = b
+		}
+		if b.err != nil {
+			last = &attemptErr{status: 400, msg: b.err.Error()}
+			lacking[s.ti] = true
+			continue
+		}
+		tried++
+		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
+		if aerr != nil && aerr.busy {
+			// The bridge waited in line as long as the agent did and the line
+			// never moved (claudebridge room: stuck). No account's fault, and
+			// every account of the provider shares the same processes: the
+			// agent is told to try again by itself, as for an overloaded API.
+			entry.at(s)
+			entry.Status, entry.Reason = http.StatusServiceUnavailable, aerr.msg
+			w.Header().Set("Retry-After", "30")
+			w.Header().Set("X-Should-Retry", "true")
+			writeError(w, in.format, http.StatusServiceUnavailable, "overloaded_error", "every Claude Code process on the Hub is busy; try again shortly")
+			return
+		}
+		if aerr != nil && aerr.canceled {
+			// The agent went away: nobody failed (no rest, no refusal).
+			entry.at(s)
+			entry.Status, entry.Reason, entry.Canceled = StatusCanceled, "cancelled by the agent", true
+			return
+		}
+		if done {
+			entry.at(s)
+			entry.Status = http.StatusOK
+			entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
+			entry.OutputTokens = in.used.OutputTokens
+			entry.CostUSD = in.cost
+			entry.Notices = in.notes
+			if aerr != nil {
+				entry.Status = aerr.status
+			}
+			var why []Code
+			switch {
+			case tried > 1:
+				why = append(why, code(ReasonFailover, fmt.Sprint(tried-1)))
+			case i == 0 && stuck:
+				why = append(why, code(ReasonSticky))
+			case i == 0:
+				why = append(why, code(ReasonFirstBy, g.orderFor(in.routeAs(), targets)))
+			default:
+				why = append(why, code(ReasonOthersResting))
+			}
+			if in.waited > 0 {
+				why = append(why, code(ReasonWaited, in.waited.Round(time.Second).String()))
+			}
+			entry.because(why...)
+			cur := sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID, Label: s.a.Label}
+			switch {
+			case hadPrev && prev.key() != cur.key():
+				entry.SwitchedFrom = prev.Label
+				entry.Why = g.switchWhy(prev, failed, s.t.Model)
+			case i == 0 && stuck:
+				entry.Why = WhySticky
+			default:
+				entry.Why = WhyOrder
+			}
+			if id := entry.Group; IsAutomatic(id) {
+				entry.Decision, entry.DecisionCode = g.decide(in, targets, s, i, tried, stuck, ranked)
+			}
+			g.last.set(in.logSession(), cur)
+			g.load.set(in.logSession(), cur)
+			g.holds.clear(in.logSession())
+			return
+		}
+		if aerr != nil {
+			last, lastSeat = aerr, s
+			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
+			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
+				Status: aerr.status, Reason: refusalWhy(aerr)})
+			if aerr.status == http.StatusBadRequest || aerr.status == http.StatusUnprocessableEntity {
+				// The request itself is wrong; no account will take it.
+				entry.Provider, entry.Account, entry.Status, entry.Reason = s.t.Provider.ID(), s.a.Label, aerr.status, aerr.msg
+				writeError(w, in.format, aerr.status, "invalid_request_error", aerr.msg)
+				return
+			}
+			if aerr.status == http.StatusNotFound {
+				lacking[s.ti] = true // this provider lacks the model; next target
+				g.dropModel(r.Context(), in, s)
+			} else if !g.mayFailover(s.t.Provider.ID(), aerr) {
+				// switching is off (or only for quota): the error is the agent's
+				entry.Provider, entry.Account, entry.Status = s.t.Provider.ID(), s.a.Label, aerr.status
+				entry.Reason = "no failover (" + g.failoverFor(s.t.Provider.ID()) + "): " + aerr.msg
+				writeError(w, in.format, aerr.status, errType(aerr.status), aerr.msg)
+				return
+			}
+		}
+	}
+	// Nothing served it. A tiered request whose tier's every account
+	// refused it (each now resting) goes on to a tier with room, once,
+	// rather than wait for its own tier's allowance.
+	if ts := g.retier(r.Context(), in); len(ts) > 0 {
+		retiered = true
+		g.route(w, r, in, ts)
+		return
+	}
+	// The entry names where it was meant to go: the
+	// last account that refused it, else the first the model resolves to.
+	resting, freeAt := g.restingFor(targets)
+	entry.Resting = resting
+	if last != nil {
+		entry.at(lastSeat)
+	} else {
+		// none was tried: the first account the model has, resting
+		entry.Provider, entry.Upstream = targets[0].Provider.ID(), targets[0].Model
+		if len(resting) > 0 {
+			r := resting[0]
+			entry.Provider, entry.Upstream, entry.Account, entry.AccountID = r.Provider, r.Model, r.Account, r.AccountID
+		}
+	}
+	if freeAt.IsZero() {
+		freeAt = soonest
+	}
+	outOf := last == nil || last.status == http.StatusTooManyRequests || last.status == http.StatusPaymentRequired ||
+		last.kind == pool.FailQuota || last.kind == pool.FailCredit || last.kind == pool.FailRate
+	if outOf && !freeAt.IsZero() && time.Until(freeAt) > farWait {
+		// Out of allowance for longer than an agent should wait: the turn
+		// ends now, and the session waits for allowance (allowance.go).
+		msg := allowanceMessage(entry.Model, freeAt, resting)
+		entry.Status, entry.Reason = http.StatusTooManyRequests, msg
+		g.holds.set(Hold{Session: in.logSession(), Model: entry.Model, At: pool.Now(), Until: freeAt, Message: msg, Resting: resting})
+		writeAllowance(w, in.format, msg, freeAt)
+		return
+	}
+	if last == nil && ownLoginOut(targets) {
+		// No account at all, but this machine's own login for it is kept
+		// out of the pool: retrying will not help, adding it will.
+		msg := "no account in the pool serves this model. " + OwnLoginOut
+		entry.Status, entry.Reason = http.StatusServiceUnavailable, OwnLoginOut
+		w.Header().Set("X-Should-Retry", "false")
+		writeError(w, in.format, http.StatusServiceUnavailable, "api_error", msg)
+		return
+	}
+	if last == nil {
+		msg := "every account for this model is resting"
+		if t := restingText(resting); t != "" {
+			msg += " (" + t + ")"
+		}
+		if !freeAt.IsZero() {
+			msg += fmt.Sprintf("; the first is free again at %s", clock(freeAt))
+			w.Header().Set("Retry-After", fmt.Sprint(int(time.Until(freeAt).Seconds())+1))
+		}
+		entry.Status, entry.Reason = http.StatusTooManyRequests, msg
+		writeError(w, in.format, http.StatusTooManyRequests, "rate_limit_error", msg)
+		return
+	}
+	status := last.status
+	if status < 400 {
+		status = http.StatusBadGateway
+	}
+	entry.Status, entry.Reason = status, last.msg
+	writeError(w, in.format, status, errType(status), last.msg)
+}
+
+// caller is what the Claude bridge is told of a request: its session, for
+// claudebridge.Bridge.Drop, and how to list it as queued (Status.Queued)
+// while it waits in line for a Claude Code process, as long as the agent
+// waits.
+func (g *Gateway) caller(in *inbound, t Target) claudebridge.Caller {
+	return claudebridge.Caller{Session: in.logSession(), Queued: func() func() {
+		since := time.Now()
+		key := g.queued.add(in.logSession(), t.Provider.ID(), t.Model, since)
+		g.log.Info("queued for a Claude Code process", "session", in.logSession(), "target", t)
+		return func() {
+			g.queued.remove(key)
+			in.waited += time.Since(since)
+		}
+	}}
+}
+
+// canonicalModel is the one spelling the logs use for a model asked for:
+// provider/model. A bare model that one provider alone serves (Claude
+// Code asking its own claude-opus-5-5 of the claude provider) is that
+// provider's; a group, an alias or a model several providers serve stays
+// as asked. A 1M suffix is kept.
+func canonicalModel(model string, targets []Target) string {
+	if strings.Contains(model, "/") || len(targets) == 0 {
+		return model
+	}
+	bare := strings.TrimSuffix(model, "[1m]")
+	pid := targets[0].Provider.ID()
+	for _, t := range targets {
+		if t.Provider.ID() != pid || t.Model != bare || t.fallback {
+			return model
+		}
+	}
+	return pid + "/" + model
+}

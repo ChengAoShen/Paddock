@@ -30,8 +30,9 @@ import (
 //
 //   - Claude Code runs in a pseudo-terminal (term.go) with the -p run's
 //     model, tools, MCP server, settings, effort and system prompt, its
-//     permission prompts kept and only Paddock's MCP tools allowed
-//     (interactiveArgs), under a session id of the run's own.
+//     permission prompts kept and only Paddock's MCP tools (and the
+//     run's WebSearch) allowed (interactiveArgs), under a session id of
+//     the run's own.
 //   - It is ready once its prompt shows and it has listed the tools of the
 //     run's MCP server; the trust question (asked of Paddock's own work
 //     folder) and the first-run screens are answered as a person would.
@@ -104,7 +105,8 @@ func (p *tuiProc) Kill()                       { go p.t.stop() }
 
 // interactiveArgs are -p arguments made the interactive mode's (magpie's
 // interactiveArgs): without what only -p takes, permission prompts kept
-// and Paddock's MCP tools allowed, where -p skipped them all.
+// and Paddock's MCP tools allowed (with WebSearch when the run has it),
+// where -p denies what it doesn't allow (--permission-mode dontAsk).
 func interactiveArgs(pargs []string, sid string) []string {
 	var out []string
 	for i := 0; i < len(pargs); i++ {

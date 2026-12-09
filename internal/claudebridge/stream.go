@@ -1,0 +1,455 @@
+package claudebridge
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"paddock/internal/translate"
+)
+
+// A run's message relayed as the reply, and the bridge's error replies.
+
+// stream relays the run's next message as the reply; nil when the run, an
+// interactive one, stalled before it began (stalled): the caller runs the
+// turn again as -p.
+func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
+	r.mu.Lock()
+	if t.OnLimits != nil {
+		r.onLimits = t.OnLimits
+	}
+	r.onNotice = t.OnNotice // this turn's: an earlier turn's request is over
+	if c := callerOf(ctx); c.Session != "" {
+		r.session = c.Session
+	}
+	r.mu.Unlock()
+	var rejected time.Time
+	var first event
+	var early []event // what Claude Code's own calls found, told before this reply began
+	var check <-chan time.Time
+	if r.tui {
+		tk := time.NewTicker(time.Second)
+		defer tk.Stop()
+		check = tk.C
+	}
+	for {
+		select {
+		case <-check:
+			if r.stalled() {
+				return nil
+			}
+			continue
+		case ev, ok := <-r.events:
+			if !ok {
+				msg := "Claude Code ended without a reply"
+				if s := strings.TrimSpace(r.stderr.String()); s != "" {
+					msg += ": " + s
+				}
+				return errorReply(statusOf(msg, 502), msg, rejected)
+			}
+			switch ev.kind {
+			case "rejected":
+				rejected = ev.reset
+				continue
+			case "own":
+				early = append(early, ev)
+				continue
+			case "result":
+				if ev.err || !rejected.IsZero() {
+					r.kill()
+					st := statusOf(ev.text, 502)
+					if !rejected.IsZero() {
+						st = 429
+					}
+					return errorReply(st, "claude: "+ev.text, rejected)
+				}
+				r.kill()
+				return errorReply(502, "Claude Code finished the turn without a message", time.Time{})
+			}
+			if ev.typ != "message_start" {
+				continue
+			}
+			first = ev
+		case <-ctx.Done():
+			r.kill()
+			return errorReply(499, "client went away", time.Time{})
+		}
+		break
+	}
+	pr, pw := io.Pipe()
+	go b.pump(ctx, r, first, early, forcedSearch(t.Req), pw)
+	h := http.Header{}
+	h.Set("Content-Type", "text/event-stream")
+	return &Reply{Status: 200, Header: h, Body: pr}
+}
+
+// pump relays the run's message as the reply. A message that ends calling
+// only Claude Code's own tools (its WebSearch, search.go) doesn't end the
+// reply: its calls are left out, what they found is told as the server
+// tool's blocks, and the message after goes on in the same reply, its
+// blocks numbered on and its usage added.
+func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, forced bool, pw *io.PipeWriter) {
+	stop := ""
+	var said strings.Builder
+	out := 0                          // the reply's next block index
+	idx := map[int]int{}              // this message's block index -> the reply's
+	own := map[int]*strings.Builder{} // this message's own calls, by index: their input
+	ownIDs := map[int]string{}        // and their ids
+	queries := map[string]string{}    // own call id -> its input
+	told := map[string]bool{}         // own calls whose results were told
+	client := false                   // this message calls one of the agent's tools
+	inside := false                   // a message ended on own calls: the reply goes on
+	searched, searches := false, 0    // own calls made, results told
+	var start map[string]any          // this message's usage, as its message_start told it
+	prior := map[string]float64{}     // the usage of the messages before it in this reply
+	merged := false
+	send := func(typ string, v any) error {
+		_, err := fmt.Fprintf(pw, "event: %s\ndata: %s\n\n", typ, mustJSON(v))
+		return err
+	}
+	write := func(ev event) error {
+		raw := ev.raw
+		if ev.typ == "content_block_start" {
+			raw = r.rename(raw)
+		}
+		_, err := fmt.Fprintf(pw, "event: %s\ndata: %s\n\n", ev.typ, raw)
+		return err
+	}
+	// whole tells a block of the reply's own: a server tool's call (its
+	// input in one delta, as Anthropic streams it) or result
+	whole := func(cb map[string]any) error {
+		input, isUse := cb["input"]
+		if isUse {
+			c := map[string]any{}
+			for k, v := range cb {
+				c[k] = v
+			}
+			c["input"] = map[string]any{}
+			cb = c
+		}
+		err := send("content_block_start", map[string]any{"type": "content_block_start", "index": out, "content_block": cb})
+		if isUse && err == nil {
+			err = send("content_block_delta", map[string]any{"type": "content_block_delta", "index": out,
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": string(mustJSON(input))}})
+		}
+		if err == nil {
+			err = send("content_block_stop", map[string]any{"type": "content_block_stop", "index": out})
+		}
+		out++
+		return err
+	}
+	tell := func(res ownResult) error {
+		var in struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal([]byte(queries[res.id]), &in)
+		use, result := searchBlocks(r.web, in.Query, res)
+		searches++
+		told[res.id] = true
+		if err := whole(use); err != nil {
+			return err
+		}
+		return whole(result)
+	}
+	// end ends a reply whose last message Claude Code never finished
+	end := func() error {
+		if err := send("message_delta", map[string]any{"type": "message_delta",
+			"delta": map[string]any{"stop_reason": translate.StopEndTurn, "stop_sequence": nil}, "usage": summed(prior, nil, searches)}); err != nil {
+			return err
+		}
+		return send("message_stop", map[string]any{"type": "message_stop"})
+	}
+	if err := write(first); err != nil {
+		r.kill()
+		return
+	}
+	start = messageUsage(first.raw)
+	for _, ev := range early {
+		if err := tell(ev.own); err != nil {
+			r.kill()
+			return
+		}
+	}
+	var backlog []event // events read ahead while waiting for an own call's result
+	for {
+		var ev event
+		ok := true
+		if len(backlog) > 0 {
+			ev, backlog = backlog[0], backlog[1:]
+		} else {
+			select {
+			case ev, ok = <-r.events:
+			case <-ctx.Done():
+				r.kill()
+				pw.CloseWithError(ctx.Err())
+				return
+			}
+		}
+		if ok && ev.kind == "stream" && ev.typ == "message_start" && inside {
+			// the interactive mode may tell the message after an own call
+			// before that call's result (the tap is read ahead of the
+			// transcript): the result goes first, as it came
+			backlog = append([]event{ev}, backlog...)
+			wait := time.NewTimer(3 * time.Second)
+		ahead:
+			for len(untold(queries, told)) > 0 {
+				select {
+				case e, more := <-r.events:
+					if !more {
+						break ahead
+					}
+					if e.kind == "own" {
+						if err := tell(e.own); err != nil {
+							wait.Stop()
+							r.kill()
+							return
+						}
+						continue
+					}
+					backlog = append(backlog, e)
+				case <-wait.C:
+					break ahead
+				case <-ctx.Done():
+					break ahead
+				}
+			}
+			wait.Stop()
+			ev, backlog = backlog[0], backlog[1:]
+		}
+		if !ok {
+			msg := "Claude Code ended mid-reply"
+			if s := strings.TrimSpace(r.stderr.String()); s != "" {
+				msg += ": " + s
+			}
+			fmt.Fprintf(pw, "event: error\ndata: %s\n\n", mustJSON(map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": msg}}))
+			pw.Close()
+			return
+		}
+		switch ev.kind {
+		case "own":
+			if err := tell(ev.own); err != nil {
+				r.kill()
+				return
+			}
+			continue
+		case "result":
+			if !inside {
+				continue
+			}
+			// Claude Code ended the turn after its own call, before another
+			// message: the reply ends here
+			if ev.err {
+				_ = send("error", map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": "claude: " + ev.text}})
+				pw.Close()
+				r.kill()
+				return
+			}
+			_ = end()
+			r.mu.Lock()
+			r.reply = strings.TrimSpace(said.String())
+			r.mu.Unlock()
+			pw.Close()
+			r.park(stIdle, b.opt.IdleKeep)
+			return
+		case "stream":
+		default:
+			continue
+		}
+		var at struct {
+			Index int `json:"index"`
+		}
+		_ = json.Unmarshal(ev.raw, &at)
+		switch ev.typ {
+		case "message_start":
+			if inside {
+				// the message after Claude Code's own call: the same reply
+				inside, idx, own, ownIDs, client = false, map[int]int{}, map[int]*strings.Builder{}, map[int]string{}, false
+				start = messageUsage(ev.raw)
+			}
+			continue
+		case "content_block_start":
+			var s struct {
+				Block struct {
+					Type string `json:"type"`
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"content_block"`
+			}
+			_ = json.Unmarshal(ev.raw, &s)
+			if s.Block.Type == "tool_use" && s.Block.Name == ownSearch {
+				own[at.Index], ownIDs[at.Index] = &strings.Builder{}, s.Block.ID
+				searched = true
+				continue
+			}
+			if s.Block.Type == "tool_use" {
+				client = true
+			}
+			idx[at.Index] = out
+			out++
+		case "content_block_delta":
+			if in := own[at.Index]; in != nil {
+				var d struct {
+					Delta translate.Delta `json:"delta"`
+				}
+				_ = json.Unmarshal(ev.raw, &d)
+				in.WriteString(d.Delta.PartialJSON)
+				continue
+			}
+			var d struct {
+				Delta translate.Delta `json:"delta"`
+			}
+			if json.Unmarshal(ev.raw, &d) == nil && d.Delta.Type == "text_delta" {
+				said.WriteString(d.Delta.Text)
+			}
+		case "content_block_stop":
+			if in := own[at.Index]; in != nil {
+				queries[ownIDs[at.Index]] = in.String()
+				continue
+			}
+		case "message_delta":
+			var d struct {
+				Delta struct {
+					StopReason string `json:"stop_reason"`
+				} `json:"delta"`
+				Usage map[string]any `json:"usage"`
+			}
+			_ = json.Unmarshal(ev.raw, &d)
+			final := overlay(start, d.Usage)
+			if d.Delta.StopReason == translate.StopToolUse && len(own) > 0 && !client {
+				// Claude Code runs its own call and goes on: not the end
+				addUsage(prior, final)
+				inside, merged = true, true
+				continue
+			}
+			if d.Delta.StopReason != "" {
+				stop = d.Delta.StopReason
+			}
+			if forced && !searched {
+				// the agent asked a search and none could be made (the
+				// account's Claude Code offered no WebSearch): say so, as
+				// Anthropic does, rather than answer as if it had searched
+				id := "srvtoolu_" + randomToken()[:24]
+				if err := whole(map[string]any{"type": "server_tool_use", "id": id, "name": r.web, "input": map[string]any{"query": ""}}); err != nil {
+					r.kill()
+					return
+				}
+				if err := whole(searchError(id)); err != nil {
+					r.kill()
+					return
+				}
+				b.opt.Log.Warn("claude bridge: a web search was asked and the run made none", "account", accountName(r.dir))
+			}
+			if merged || searches > 0 {
+				var m map[string]any
+				_ = json.Unmarshal(ev.raw, &m)
+				m["usage"] = summed(prior, final, searches)
+				ev.raw = mustJSON(m)
+			}
+		case "message_stop":
+			if inside {
+				continue
+			}
+		}
+		if n, ok := idx[at.Index]; ok && n != at.Index && strings.HasPrefix(ev.typ, "content_block_") {
+			var m map[string]any
+			if json.Unmarshal(ev.raw, &m) == nil {
+				m["index"] = n
+				ev.raw = mustJSON(m)
+			}
+		}
+		if err := write(ev); err != nil {
+			r.kill()
+			return
+		}
+		if ev.typ != "message_stop" {
+			continue
+		}
+		if stop == translate.StopToolUse {
+			r.mu.Lock()
+			r.lastIDs = map[string]bool{}
+			for _, u := range r.uses {
+				r.lastIDs[u.id] = true
+			}
+			r.mu.Unlock()
+			pw.Close()
+			r.park(stWaiting, b.opt.WaitKeep)
+			return
+		}
+		// the turn is over: Claude Code's result line follows
+		wait := time.NewTimer(10 * time.Second)
+	drain:
+		for {
+			select {
+			case ev, ok := <-r.events:
+				if !ok || ev.kind == "result" {
+					break drain
+				}
+			case <-wait.C:
+				break drain
+			}
+		}
+		wait.Stop()
+		r.mu.Lock()
+		r.reply = strings.TrimSpace(said.String())
+		r.mu.Unlock()
+		pw.Close()
+		r.park(stIdle, b.opt.IdleKeep)
+		return
+	}
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// statusOf reads an HTTP status from what Claude Code said of a failure.
+func statusOf(text string, def int) int {
+	t := strings.ToLower(text)
+	switch {
+	case strings.Contains(t, "prompt is too long"):
+		return 400
+	case strings.Contains(t, "rate limit") || strings.Contains(t, "usage limit") || strings.Contains(t, "limit reached") ||
+		strings.Contains(t, "hit your") || strings.Contains(t, " 429"):
+		return 429
+	case strings.Contains(t, "/login") || strings.Contains(t, "not logged in") || strings.Contains(t, "invalid api key") ||
+		strings.Contains(t, "oauth") || strings.Contains(t, " 401") || strings.Contains(t, "authentication"):
+		return 401
+	case strings.Contains(t, "overloaded") || strings.Contains(t, " 529"):
+		return 529
+	case strings.Contains(t, "as many as may run"):
+		return 503
+	case strings.Contains(t, "not installed") || strings.Contains(t, "executable file not found"):
+		return 503
+	}
+	return def
+}
+
+func errorReply(status int, msg string, reset time.Time) *Reply {
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	if !reset.IsZero() && reset.After(time.Now()) {
+		h.Set("anthropic-ratelimit-unified-status", "rejected")
+		h.Set("anthropic-ratelimit-unified-reset", strconv.FormatInt(reset.Unix(), 10))
+		h.Set("Retry-After", strconv.Itoa(int(time.Until(reset).Seconds())+1))
+	}
+	typ := "api_error"
+	switch status {
+	case 400:
+		typ = "invalid_request_error"
+	case 401:
+		typ = "authentication_error"
+	case 429:
+		typ = "rate_limit_error"
+	case 529:
+		typ = "overloaded_error"
+	}
+	body := mustJSON(map[string]any{"type": "error", "error": map[string]string{"type": typ, "message": msg}})
+	return &Reply{Status: status, Header: h, Body: io.NopCloser(bytes.NewReader(body))}
+}

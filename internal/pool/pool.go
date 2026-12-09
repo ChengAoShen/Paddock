@@ -451,9 +451,6 @@ const (
 // Strategies lists the valid strategy names.
 var Strategies = []string{Smart, Ordered, Rotate, LeastUsed, Pace}
 
-// Order sorts candidates the smart way (see OrderBy).
-func Order[T Candidate](cands []T, now time.Time) []T { return OrderBy(Smart, cands, now, 0) }
-
 // OrderBy is OrderFor a request whose model no window of a model family
 // limits.
 func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64) []T {

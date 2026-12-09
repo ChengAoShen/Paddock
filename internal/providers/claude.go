@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -185,11 +184,7 @@ func (p *ClaudeProvider) RestoreOwn(saved OwnHome) {
 
 // claudeDir is a configured home as a config dir; "" is the default home.
 func claudeDir(h string) string {
-	h = strings.TrimSpace(h)
-	if strings.HasPrefix(h, "~/") {
-		home, _ := os.UserHomeDir()
-		h = filepath.Join(home, h[2:])
-	}
+	h = expandHome(strings.TrimSpace(h))
 	if h == claudebridge.HomeDir("") {
 		return ""
 	}

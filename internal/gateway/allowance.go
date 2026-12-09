@@ -46,7 +46,7 @@ type Resting struct {
 	AccountID string    `json:"account_id"`
 	Account   string    `json:"account"`
 	Model     string    `json:"model,omitempty"`
-	Why       string    `json:"why"` // used_up, rate_limited, sign_in, error, busy
+	Why       string    `json:"why"` // used_up, rate_limited, sign_in, error, refused
 	Until     time.Time `json:"until,omitzero"`
 }
 
@@ -56,7 +56,6 @@ const (
 	RestRate    = "rate_limited" // too many requests for now
 	RestSignIn  = "sign_in"      // the sign-in was refused
 	RestError   = "error"        // the vendor failed
-	RestBusy    = "busy"         // the machine runs as many agent processes as it may
 	RestRefused = "refused"      // refused this request otherwise
 )
 
