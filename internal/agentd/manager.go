@@ -192,8 +192,12 @@ type CreateRequest struct {
 	Dir string `json:"dir,omitempty"`
 	// Worktree gives the session its own git worktree and branch
 	// (paddock/<session id>) made from Dir's repository.
-	Worktree bool   `json:"worktree,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Worktree bool `json:"worktree,omitempty"`
+	// Continues is the session whose work this one carries on (a
+	// hand-off): working in that session's worktree (Dir), it is of the
+	// same repository, worktree and branch.
+	Continues string `json:"continues,omitempty"`
+	Model     string `json:"model,omitempty"`
 	// Mode is a permission mode (ask, edit, plan, bypass) or the agent's
 	// own mode id.
 	Mode string `json:"mode,omitempty"`
@@ -336,6 +340,11 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 					meta.Dir = filepath.Join(w.Path, rel)
 				}
 			}
+		}
+	}
+	if !req.Worktree && req.Continues != "" {
+		if prev, err := m.store.Load(req.Continues); err == nil && prev.Worktree != "" && within(dir, prev.Worktree) {
+			meta.Repo, meta.Worktree, meta.Branch, meta.RepoBranch = prev.Repo, prev.Worktree, prev.Branch, prev.RepoBranch
 		}
 	}
 	if main, err := worktree.MainRoot(meta.Dir); err == nil {
