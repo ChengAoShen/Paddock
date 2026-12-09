@@ -34,6 +34,16 @@ func (e *env) advisedTeam(t *testing.T, spec AdvisorSpec) TeamStatus {
 			return err == nil && m.Status == agentd.StatusIdle
 		})
 	}
+	// The status as it is now both are ready, not as the create call saw it
+	// (a slow machine answered while a member was still starting).
+	waitFor(t, "team idle", 30*time.Second, func() bool {
+		now, err := e.h.TeamStatus(ts.ID)
+		if err == nil && now.State == "idle" && now.Advisor != nil {
+			ts = now
+			return true
+		}
+		return false
+	})
 	return ts
 }
 
