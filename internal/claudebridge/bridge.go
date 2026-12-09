@@ -75,7 +75,7 @@ type Options struct {
 	// Binary is the claude executable; "" finds it (Find).
 	Binary string
 	// MaxRuns bounds the Claude Code processes running at once (magpie's
-	// claudeRoom); 0 means 8.
+	// claudeRoom); 0 means DefaultMaxRuns, from the machine's memory.
 	MaxRuns int
 	// IdleKeep is how long a run is kept after a reply that calls no tool,
 	// for the conversation's next turn; 0 means 10 minutes.
@@ -83,7 +83,11 @@ type Options struct {
 	// WaitKeep is how long a run waits for the agent's tool results; 0
 	// means 30 minutes.
 	WaitKeep time.Duration
-	// RoomWait is how long a new run waits for a free place; 0 means 2 minutes.
+	// RoomWait is how long a new run waits in line with the line not moving
+	// (no run ended, went idle or was let go, nobody ahead took a place)
+	// before the bridge is taken as stuck and the request answered busy;
+	// 0 means 10 minutes. A line that moves is waited in for as long as the
+	// request's client waits.
 	RoomWait time.Duration
 	// RoomPark is how long a run waiting on the agent's tool results keeps
 	// its place while a new run waits for one; 0 means 1 minute (magpie's
@@ -117,6 +121,7 @@ type Bridge struct {
 	mu      sync.Mutex
 	runs    map[*run]bool
 	byToken map[string]*run
+	line    []*int                // requests waiting for a place, first come first
 	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start
 	modes   map[string]RunMode    // account -> how its latest run ran
 
@@ -128,7 +133,7 @@ type Bridge struct {
 // New returns a bridge.
 func New(opt Options) *Bridge {
 	if opt.MaxRuns <= 0 {
-		opt.MaxRuns = 8
+		opt.MaxRuns = DefaultMaxRuns()
 	}
 	if opt.IdleKeep <= 0 {
 		opt.IdleKeep = 10 * time.Minute
@@ -137,7 +142,7 @@ func New(opt Options) *Bridge {
 		opt.WaitKeep = 30 * time.Minute
 	}
 	if opt.RoomWait <= 0 {
-		opt.RoomWait = 2 * time.Minute
+		opt.RoomWait = 10 * time.Minute
 	}
 	if opt.RoomPark <= 0 {
 		opt.RoomPark = time.Minute
@@ -316,6 +321,7 @@ type run struct {
 	onNotice func(string)
 	started  time.Time
 	parked   time.Time // when it last came to wait (stWaiting, stIdle)
+	session  string    // the Paddock session it serves (Caller), for Drop
 }
 
 // Serve answers one turn.
@@ -453,32 +459,70 @@ func replyText(c []translate.Block) string {
 
 // room takes a place for a new process: a free one, else an idle run's,
 // else that of a run waiting on tool results for RoomPark or longer, else
-// it waits for one (magpie's claudeRoom). A conversation whose run was let
-// go goes on in a new run told it all, its tool results too should they
-// come after all: a client stopped mid-call (a conversation stopped, a sub
-// agent let go) never sends them, and its run would hold its place for
-// WaitKeep.
+// it waits in line for one (magpie's claudeRoom), first come first served,
+// for as long as ctx (the request's client) waits. Only a line that hasn't
+// moved for RoomWait (no run ended, went idle or could be let go, nobody
+// took a place) is answered busy: the bridge is stuck. A conversation whose
+// run was let go goes on in a new run told it all, its tool results too
+// should they come after all: a client stopped mid-call (a conversation
+// stopped, a sub agent let go) never sends them, and its run would hold
+// its place for WaitKeep.
 func (b *Bridge) room(ctx context.Context) (func(), error) {
-	deadline := time.NewTimer(b.opt.RoomWait)
-	defer deadline.Stop()
-	for {
+	take := func() func() {
 		select {
 		case b.slots <- struct{}{}:
 			var once sync.Once
-			return func() { once.Do(func() { <-b.slots; b.nudge() }) }, nil
+			return func() { once.Do(func() { <-b.slots; b.nudge() }) }
 		default:
+			return nil
 		}
-		b.letGo()
+	}
+	b.mu.Lock()
+	empty := len(b.line) == 0
+	b.mu.Unlock()
+	if empty {
+		if rel := take(); rel != nil {
+			return rel, nil
+		}
+	}
+	me := new(int)
+	b.mu.Lock()
+	b.line = append(b.line, me)
+	ahead := len(b.line) - 1
+	b.mu.Unlock()
+	defer func() {
 		b.mu.Lock()
+		b.line = slices.DeleteFunc(b.line, func(p *int) bool { return p == me })
+		b.mu.Unlock()
+		b.nudge() // the next in line may go
+	}()
+	b.opt.Log.Info("claude bridge: every place is taken; the request waits in line", "most", b.opt.MaxRuns, "ahead", ahead)
+	if q := callerOf(ctx).Queued; q != nil {
+		done := q()
+		defer done()
+	}
+	stuck := time.NewTimer(b.opt.RoomWait)
+	defer stuck.Stop()
+	for {
+		b.mu.Lock()
+		head := b.line[0] == me
 		freed := b.freed
 		b.mu.Unlock()
+		if head {
+			if rel := take(); rel != nil {
+				return rel, nil
+			}
+			b.letGo()
+		}
 		select {
 		case <-freed:
+			stuck.Reset(b.opt.RoomWait)
 		case <-time.After(200 * time.Millisecond):
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-deadline.C:
-			return nil, fmt.Errorf("%d Claude Code processes are running, as many as may run at once; none ended within %s", b.opt.MaxRuns, b.opt.RoomWait)
+		case <-stuck.C:
+			b.opt.Log.Warn("claude bridge: the line for a place hasn't moved; answering busy", "most", b.opt.MaxRuns, "for", b.opt.RoomWait)
+			return nil, fmt.Errorf("%d Claude Code processes are running, as many as may run at once; none ended or could be let go within %s", b.opt.MaxRuns, b.opt.RoomWait)
 		}
 	}
 }
@@ -1214,6 +1258,9 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 		r.onLimits = t.OnLimits
 	}
 	r.onNotice = t.OnNotice // this turn's: an earlier turn's request is over
+	if c := callerOf(ctx); c.Session != "" {
+		r.session = c.Session
+	}
 	r.mu.Unlock()
 	var rejected time.Time
 	var first event

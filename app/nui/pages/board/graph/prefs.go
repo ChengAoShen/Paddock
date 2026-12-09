@@ -171,6 +171,9 @@ func hits(w *client.Workspace, q string) []hitRef {
 	agents := map[string]bool{}
 	for _, a := range w.Agents {
 		agents[a.ID] = true
+		if IsHistory(a) {
+			continue // no card of its own (history.go)
+		}
 		if has(a.Name, a.ProgramName, a.Model, a.Activity, a.Device, a.Branch) {
 			add(a.ID, "")
 		}
@@ -219,8 +222,10 @@ func InputFrom(w *client.Workspace, pr Prefs, keep map[string]bool, order map[st
 	for _, f := range w.Workflows {
 		wfs = append(wfs, WorkflowRef{ID: f.ID, ProjectID: f.ProjectID, TaskID: f.TaskID, Title: f.Title})
 	}
+	// Hand-off history folds into the place it held (history.go).
+	agents, _ := Folded(append(slices.Clone(w.Agents), client.PlannedAgents(w)...))
 	return &Input{
-		Agents: append(slices.Clone(w.Agents), client.PlannedAgents(w)...), Tasks: w.Tasks, Projects: w.Projects, Messages: w.Messages, Approvals: ApprovalsOf(w),
+		Agents: agents, Tasks: w.Tasks, Projects: w.Projects, Messages: w.Messages, Approvals: ApprovalsOf(w),
 		GroupBy: pr.GroupBy, Sort: pr.Sort, Order: order, PinTop: pr.PinTop, Dir: pr.Dir, Spacing: pr.Spacing, Base: pr.Base,
 		Fold: pr.Fold, Offsets: offsets, Keep: keep, Hub: w.Hub.Name, ViewW: vw, ViewH: vh, Names: names, Workflows: wfs,
 	}

@@ -247,6 +247,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /paddock/flow", g.flowHandler)
 	mux.HandleFunc("GET /paddock/holds", g.holdsHandler)
 	mux.HandleFunc("GET /paddock/holds/{session}", g.holdsHandler)
+	mux.HandleFunc("POST /paddock/sessions/{session}/drop", g.dropSession)
 	mux.HandleFunc("POST /paddock/route/try", g.tryRoute)
 	mux.HandleFunc("PUT /paddock/groups/{id}", g.putGroup)
 	mux.HandleFunc("DELETE /paddock/groups/{id}", g.deleteGroup)
@@ -655,10 +656,16 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		tried++
 		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
 		if aerr != nil && aerr.busy {
-			// The machine runs as many Claude Code processes as it may: no
-			// account's fault, and another account of the provider shares
-			// the same processes. The request waits its turn here.
-			done, aerr = g.queue(w, r, in, s, b, &entry)
+			// The bridge waited in line as long as the agent did and the line
+			// never moved (claudebridge room: stuck). No account's fault, and
+			// every account of the provider shares the same processes: the
+			// agent is told to try again by itself, as for an overloaded API.
+			entry.Provider, entry.Upstream, entry.Account, entry.AccountID = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID
+			entry.Status, entry.Reason = http.StatusServiceUnavailable, aerr.msg
+			w.Header().Set("Retry-After", "30")
+			w.Header().Set("X-Should-Retry", "true")
+			writeError(w, in.format, http.StatusServiceUnavailable, "overloaded_error", "every Claude Code process on the Hub is busy; try again shortly")
+			return
 		}
 		if aerr != nil && aerr.canceled {
 			// The agent went away: nobody failed (no rest, no refusal).
@@ -785,30 +792,21 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	writeError(w, in.format, status, errType(status), last.msg)
 }
 
-// queue waits for a Claude Code process for seat s, as long as the agent
-// waits: the bridge waits RoomWait each time; between tries nobody rests.
-// The session is listed as queued meanwhile (Status.Queued).
-func (g *Gateway) queue(w http.ResponseWriter, r *http.Request, in *inbound, s seat, b built, entry *RouteEntry) (bool, *attemptErr) {
-	since := time.Now()
-	key := g.queued.add(in.logSession(), s.t.Provider.ID(), s.t.Model, since)
-	defer g.queued.remove(key)
-	g.log.Info("queued for a Claude Code process", "session", in.logSession(), "target", s.t)
-	for {
-		select {
-		case <-r.Context().Done():
-			return false, &attemptErr{status: StatusCanceled, msg: "cancelled by the agent", canceled: true}
-		case <-time.After(queuePause):
+// caller is what the Claude bridge is told of a request: its session, for
+// claudebridge.Bridge.Drop, and how to list it as queued (Status.Queued)
+// while it waits in line for a Claude Code process, as long as the agent
+// waits.
+func (g *Gateway) caller(in *inbound, t Target) claudebridge.Caller {
+	return claudebridge.Caller{Session: in.logSession(), Queued: func() func() {
+		since := time.Now()
+		key := g.queued.add(in.logSession(), t.Provider.ID(), t.Model, since)
+		g.log.Info("queued for a Claude Code process", "session", in.logSession(), "target", t)
+		return func() {
+			g.queued.remove(key)
+			in.waited += time.Since(since)
 		}
-		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
-		if aerr == nil || !aerr.busy {
-			in.waited = time.Since(since)
-			return done, aerr
-		}
-	}
+	}}
 }
-
-// queuePause is the pause between tries for a Claude Code process.
-var queuePause = time.Second
 
 // canonicalModel is the one spelling the logs use for a model asked for:
 // provider/model. A bare model that one provider alone serves (Claude
@@ -886,7 +884,7 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t Target, a *providers.Account,
 	f providers.Format, body []byte) (done bool, aerr *attemptErr) {
 	notes := &providers.Notes{}
-	ctx := providers.WithNotes(r.Context(), notes)
+	ctx := claudebridge.WithCaller(providers.WithNotes(r.Context(), notes), g.caller(in, t))
 	preq := providers.Request{Model: t.Model, Format: f, Body: body, Inbound: r, Session: in.session,
 		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 

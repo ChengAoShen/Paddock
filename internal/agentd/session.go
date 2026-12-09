@@ -561,6 +561,9 @@ func (s *Session) stop() {
 	}
 	c := s.client
 	s.mu.Unlock()
+	if meta := s.Meta(); meta.Gateway {
+		gatewayDrop(s.m.opts.Gateway, meta.ID)
+	}
 	s.setStatus(StatusStopped, "")
 	s.shutdown()
 	if c != nil {

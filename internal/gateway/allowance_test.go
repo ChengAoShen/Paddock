@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,36 +201,63 @@ func TestCancelIsNobodysFailure(t *testing.T) {
 	}
 }
 
-// Claude Code's process cap answers "busy": the request waits for a
-// process and is served; no account rests for it.
-func TestBusyQueuesWithoutResting(t *testing.T) {
-	queuePause = 10 * time.Millisecond
-	t.Cleanup(func() { queuePause = time.Second })
-	var n atomic.Int32
-	ok := anthropicUp(t, new(atomic.Value))
+// The Claude bridge answers "busy" only when stuck (its line didn't move
+// for a long time): the agent is told to try again by itself (503,
+// overloaded, X-Should-Retry), and no account rests for it.
+func TestBusyIsRetriedByTheAgentWithoutResting(t *testing.T) {
 	gw, g := slowGW(t, func(w http.ResponseWriter, r *http.Request) {
-		if n.Add(1) <= 3 {
-			w.WriteHeader(503)
-			fmt.Fprint(w, `{"type":"error","error":{"type":"api_error","message":"8 Claude Code processes are running, as many as may run at once; none ended within 2m0s"}}`)
-			return
-		}
-		ok(w, r)
+		w.WriteHeader(503)
+		fmt.Fprint(w, `{"type":"error","error":{"type":"api_error","message":"25 Claude Code processes are running, as many as may run at once; none ended or could be let go within 10m0s"}}`)
 	})
 	resp := askPath(t, gw.URL, "/v1/messages", "s5")
 	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 {
-		t.Fatalf("%d %s", resp.StatusCode, b)
+	if resp.StatusCode != 503 || resp.Header.Get("X-Should-Retry") != "true" || resp.Header.Get("Retry-After") == "" ||
+		!strings.Contains(string(b), "overloaded_error") {
+		t.Fatalf("%d %v %s", resp.StatusCode, resp.Header, b)
 	}
 	for _, a := range g.Providers()[0].Accounts() {
 		if _, f := a.State.Rest(); f != pool.FailNone {
 			t.Fatalf("%s rests for a busy machine (%v)", a.Label, f)
 		}
 	}
-	if e := g.Routes()[0]; !strings.Contains(e.Reason, "waited") || e.Status != 200 {
-		t.Fatalf("entry %+v", e)
+}
+
+// agentd tells the gateway a session's conversation is over; with no
+// Claude provider nothing is kept for it.
+func TestDropSession(t *testing.T) {
+	gw, _ := slowGW(t, func(w http.ResponseWriter, r *http.Request) {})
+	resp, err := http.Post(gw.URL+"/paddock/sessions/s-over/drop", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || strings.TrimSpace(string(b)) != `{"ended":0}` {
+		t.Fatalf("%d %s", resp.StatusCode, b)
+	}
+}
+
+// While the Claude bridge holds a request in line (Caller.Queued), the
+// request is listed as queued, and the wait is noted on its route entry.
+func TestQueuedWhileTheBridgeWaits(t *testing.T) {
+	_, g := slowGW(t, func(w http.ResponseWriter, r *http.Request) {})
+	in := &inbound{session: "agent-1", paddock: "s-queued"}
+	c := g.caller(in, Target{Provider: g.Providers()[0], Model: "m"})
+	if c.Session != "s-queued" {
+		t.Fatalf("session %q", c.Session)
+	}
+	done := c.Queued()
+	q := g.Snapshot().Queued
+	if len(q) != 1 || q[0].Session != "s-queued" || q[0].Model != "m" {
+		t.Fatalf("queued %+v", q)
+	}
+	time.Sleep(20 * time.Millisecond)
+	done()
 	if q := g.Snapshot().Queued; len(q) != 0 {
 		t.Fatalf("still queued: %+v", q)
+	}
+	if in.waited < 20*time.Millisecond {
+		t.Fatalf("waited %s", in.waited)
 	}
 }
 

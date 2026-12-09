@@ -37,11 +37,6 @@ func narrow(c *ui.Context, p *nui.Page) bool {
 // that adds an agent) fills its width.
 func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member, first bool, role func(), remove func(), inset bool) {
 	k := nui.Tok(c)
-	progs := installed(w)
-	var progOpts []nui.Option
-	for _, x := range progs {
-		progOpts = append(progOpts, nui.Option{Value: x.ID, Label: x.Name, Logo: x.Icon})
-	}
 	var devOpts []nui.Option
 	for _, d := range w.Devices {
 		if d.Kind == "phone" {
@@ -53,19 +48,25 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 		}
 		devOpts = append(devOpts, o)
 	}
-	program := func() {
-		ui.Row(c).Gap(8).MinWidth(0).Grow(1).Children(func() {
-			prog := m.Program
-			if nui.Dropdown(c, &prog, progOpts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Agent program")}).Grow(1).
-				Tooltip(nui.T("Agent program")).Changed() {
+	// The program and the model: the seat picker every place shares
+	// (nui.SeatPicker), writing the step's fields. Another program starts
+	// from its defaults, keeping the model when it runs it.
+	seat := func() {
+		ui.Row(c).MinWidth(0).Grow(1).ColumnSpan(2).Children(func() {
+			ch := nui.SeatPicker(c, p, nui.Seat{Step: true, Agent: client.Agent{Program: m.Program, ProgramName: programName(w, m.Program),
+				Icon: programIcon(w, m.Program), Model: m.Model, Device: m.Device, Direct: m.Direct}}, nui.SeatOpts{Fill: true})
+			if ch.Action != nui.SeatWrite {
+				return
+			}
+			if ch.Program != m.Program {
 				role := m.Role
-				*m = fromDefaults(w, string(role), prog)
+				*m = fromDefaults(w, string(role), ch.Program)
 				m.Role = role
 			}
+			if ch.Model != "" {
+				m.Model = ch.Model
+			}
 		})
-	}
-	model := func(width float32) ui.Element {
-		return nui.ModelPicker(c, &m.Model, client.RunnableModels(w, m.Program), "", width)
 	}
 	extras := func() {
 		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
@@ -116,8 +117,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 				ui.Spacer(c)
 				removeBtn()
 			})
-			program()
-			ui.Row(c).Children(func() { model(200).Grow(1).MaxWidth(1e5) })
+			seat()
 			extras()
 		})
 		return
@@ -134,8 +134,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 			if role != nil {
 				ui.Row(c).Justify(ui.Start).Children(role)
 			}
-			program()
-			ui.Row(c).Children(func() { model(200).Grow(1).MaxWidth(1e5) })
+			seat()
 			if !alone {
 				removeBtn()
 			}
@@ -289,4 +288,18 @@ func stagesView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 		ui.Spacer(c)
 		saveAs(c, f, len(f.stages) == 0)
 	})
+}
+
+func programName(w *client.Workspace, id string) string {
+	if p := programOf(w, id); p != nil {
+		return p.Name
+	}
+	return ""
+}
+
+func programIcon(w *client.Workspace, id string) string {
+	if p := programOf(w, id); p != nil {
+		return p.Icon
+	}
+	return ""
 }

@@ -479,6 +479,10 @@ func (g *gview) cardInput(card ui.Element, n *Node) {
 			s.suppressClick = false
 			return
 		}
+		if card.ClickModifiers()&ui.Cmd != 0 {
+			g.openBeside(n) // ⌘-click (panel.go)
+			return
+		}
 		g.tap(n)
 	}
 	// The hover card, after a moment on a card.
@@ -709,6 +713,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 		ui.Row(c).Gap(tName * .55).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			nui.Mark(c, a.Icon, a.ProgramName, tLogo)
 			g.name(a, false, tName, true)
+			g.histCount(a, tXs)
 			g.statusTag(a, tSm)
 		})
 		ui.Row(c).Gap(tSm * .5).AlignItems(ui.Center).MinWidth(0).Children(func() {
@@ -1229,4 +1234,18 @@ func started(as []*client.Agent) int {
 		}
 	}
 	return n
+}
+
+// histCount is how many sessions held the place before (hand-off history,
+// history.go), a small mark beside the name; nothing when none.
+func (g *gview) histCount(a *client.Agent, fs float32) {
+	c, k := g.c, g.k
+	n := len(g.hist[a.ID])
+	if n == 0 {
+		return
+	}
+	ui.Row(c).Gap(fs * .3).AlignItems(ui.Center).Shrink(0).TextColor(k.Text3).Tooltip(nui.T("{0} earlier sessions in this place", n)).Children(func() {
+		nui.Icon(c, "arrow.uturn.backward", fs)
+		ui.Text(c, fmt.Sprint(n)).FontSize(fs).TextColor(k.Text3).FontFeatures("tnum")
+	})
 }
