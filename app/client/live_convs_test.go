@@ -200,3 +200,41 @@ func TestWithoutHidden(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// After two hand-offs (another program, then another model) the list has
+// one conversation, as a real Hub's rows read: the earlier two are its
+// history, not rows beside it, and not counted as under it. A search that
+// finds only the history still lists it; the Stopped filter asks for no
+// handed-off sessions.
+func TestLiveConversationsFoldHandoffs(t *testing.T) {
+	var queries []string
+	only := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/conversations", func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		rows := `[
+			{"id":"b0","name":"lead","task_title":"handoff demo","role":"lead","agent":"fakeb","status":"idle","origin":"handoff","children":1,"messages":6},
+			{"id":"36","name":"lead","task_title":"handoff demo","role":"history","agent":"fakeb","status":"handed_off","parent":"b0","origin":"handoff","children":1,"messages":4},
+			{"id":"e0","name":"lead","task_title":"handoff demo","role":"history","agent":"fakea","status":"handed_off","parent":"36","origin":"team","messages":2}]`
+		if only {
+			rows = `[{"id":"e0","name":"lead","role":"history","agent":"fakea","status":"handed_off","parent":"36","origin":"team","messages":2}]`
+		}
+		fmt.Fprintf(w, `{"conversations":%s}`, rows)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	ctx := context.Background()
+	rows, err := l.List(ctx, ConvFilter{}, "")
+	if err != nil || len(rows) != 1 || rows[0].ID != "b0" || rows[0].Children != 0 {
+		t.Fatalf("list after two hand-offs: %v %+v", err, rows)
+	}
+	only = true
+	if rows, _ := l.List(ctx, ConvFilter{}, "hello"); len(rows) != 1 || rows[0].ID != "e0" || rows[0].HandedTo == "" {
+		t.Fatalf("a search finding only the history: %+v", rows)
+	}
+	if _, _ = l.List(ctx, ConvFilter{Status: string(StatusStopped)}, ""); strings.Contains(queries[len(queries)-1], "handed_off") {
+		t.Fatalf("Stopped asks for handed-off sessions: %q", queries[len(queries)-1])
+	}
+}

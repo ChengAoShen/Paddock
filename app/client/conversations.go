@@ -146,8 +146,63 @@ func RowsFromWorkspace(w *Workspace, f ConvFilter, query string) []ConversationR
 		}
 		rows = append(rows, r)
 	}
+	rows = FoldHistory(rows)
 	sortRows(rows)
 	return rows
+}
+
+// FoldHistory takes hand-off history out of rows: a conversation handed
+// off is the earlier part of the one that took its work over, which the
+// list shows (and which opens it), not a conversation of its own beside
+// it. History whose successor is not among rows (a search that found
+// only it) stays. A successor's count of conversations under it leaves
+// its history out.
+func FoldHistory(rows []ConversationRow) []ConversationRow {
+	hist := func(r ConversationRow) bool { return r.Role == RoleHistory || r.HandedTo != "" }
+	byID := make(map[string]int, len(rows))
+	for i, r := range rows {
+		byID[r.ID] = i
+	}
+	next := func(r ConversationRow) string {
+		if r.HandedTo != "" {
+			return r.HandedTo
+		}
+		return r.ParentID // the Hub's history sits under its successor
+	}
+	drop := map[string]bool{}
+	under := map[string]int{}
+	for _, r := range rows {
+		if !hist(r) {
+			continue
+		}
+		if i, ok := byID[r.ParentID]; ok && r.Role == RoleHistory {
+			under[rows[i].ID]++
+		}
+		cur := r
+		for range 32 {
+			i, ok := byID[next(cur)]
+			if !ok || rows[i].ID == r.ID {
+				break
+			}
+			cur = rows[i]
+			if !hist(cur) {
+				drop[r.ID] = true
+				break
+			}
+		}
+	}
+	if len(drop) == 0 && len(under) == 0 {
+		return rows
+	}
+	out := make([]ConversationRow, 0, len(rows)-len(drop))
+	for _, r := range rows {
+		if drop[r.ID] {
+			continue
+		}
+		r.Children = max(r.Children-under[r.ID], 0)
+		out = append(out, r)
+	}
+	return out
 }
 
 // rowOf makes an agent's row from the workspace (Messages is the agent's

@@ -38,7 +38,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				if w != nil {
 					approvals = len(w.Approvals)
 					for _, ag := range w.Agents {
-						if ag.Role != client.RoleSubagent {
+						if ag.Role != client.RoleSubagent && !IsHistory(ag) {
 							sessions++
 						}
 					}

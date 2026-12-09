@@ -495,5 +495,17 @@ func handedTo(members []TeamMember) map[string]TeamMember {
 			}
 		}
 	}
+	// A conversation handed off twice went on in the last one: each
+	// points there, not at history in between.
+	for id, to := range out {
+		for range 32 {
+			next, ok := out[to.ID]
+			if !ok || next.ID == id {
+				break
+			}
+			to = next
+		}
+		out[id] = to
+	}
 	return out
 }

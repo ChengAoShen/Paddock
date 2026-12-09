@@ -78,7 +78,7 @@ func TestLivePromptResumesAStoppedConversation(t *testing.T) {
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("list: %v %+v", err, rows)
 	}
-	if state != "stopped,exited,handed_off" {
+	if state != "stopped,exited" { // not handed off: that work goes on elsewhere
 		t.Errorf("the Stopped filter asks for state %q", state)
 	}
 	if !rows[0].Resumable || !rows[1].Resumable || rows[2].Resumable || rows[0].Status != StatusStopped {

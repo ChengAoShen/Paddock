@@ -124,7 +124,7 @@ func (m *InboxMarks) Prune(w *Workspace, now time.Time) {
 // answers for it.
 func Matters(w *Workspace, a Agent) bool {
 	switch a.Role {
-	case RoleSubagent:
+	case RoleSubagent, RoleHistory:
 		return false
 	case RoleWorker, RoleReviewer:
 		for _, t := range w.Tasks {
@@ -157,8 +157,8 @@ func Inbox(w *Workspace, m InboxMarks, now time.Time) []InboxItem {
 	}
 	var out []InboxItem
 	for _, a := range w.Agents {
-		if a.Role == RoleSubagent {
-			continue
+		if a.Role == RoleSubagent || a.Role == RoleHistory || a.HandedTo != "" {
+			continue // hand-off history: its work goes on in another
 		}
 		base := InboxItem{SessionID: a.ID, TaskID: a.TaskID, Title: tasks[a.TaskID].Title, Name: a.Name, Program: a.ProgramName, Icon: a.Icon, Status: a.Status}
 		if base.Title == "" {

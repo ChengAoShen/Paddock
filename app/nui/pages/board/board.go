@@ -104,7 +104,10 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 	}
-	agents := graph.SortAgents(all, graph.CurrentPrefs().Sort, nui.ApprovalsOf(w))
+	// Hand-off history is no agent of its own: the columns and the
+	// timeline leave it out (the graph folds it into its successor).
+	current, _ := graph.Folded(all)
+	agents := graph.SortAgents(current, graph.CurrentPrefs().Sort, nui.ApprovalsOf(w))
 	tasks := nui.SortTasks(w)
 	if len(f.Project) > 0 {
 		var in []client.Task
@@ -624,7 +627,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 			name, rest, ok := strings.Cut(text[1:], " ")
 			if ok {
 				for _, a := range w.Agents {
-					if a.TaskID == task.ID && (strings.EqualFold(a.Name, name) || strings.EqualFold(nui.RoleName(a), name)) {
+					if a.TaskID == task.ID && !nui.IsHistory(a) && (strings.EqualFold(a.Name, name) || strings.EqualFold(nui.RoleName(a), name)) {
 						to, body = a.ID, strings.TrimSpace(rest)
 					}
 				}
@@ -773,7 +776,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 				var team []client.Agent
 				pend, cost, workers := 0, 0.0, 0
 				for _, a := range w.Agents {
-					if a.TaskID == t.ID {
+					if a.TaskID == t.ID && !nui.IsHistory(a) {
 						team = append(team, a)
 						if a.Role != client.RoleAdvisor {
 							workers++

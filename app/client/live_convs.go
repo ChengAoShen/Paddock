@@ -63,8 +63,9 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 	set("device", f.Device)
 	if f.Status == string(StatusStopped) {
 		// "Stopped" is every way a conversation is not running: stopped by
-		// the person, its agent ended, handed off.
-		set("state", "stopped,exited,handed_off")
+		// the person, its agent ended. Not handed off: that work goes on
+		// in another conversation (FoldHistory).
+		set("state", "stopped,exited")
 	} else {
 		set("state", f.Status)
 	}
@@ -122,7 +123,7 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 			}
 		}
 	}
-	return rows, nil
+	return FoldHistory(rows), nil
 }
 
 // convOp posts one of the record operations and refreshes the board.
