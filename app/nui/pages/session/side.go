@@ -370,7 +370,7 @@ func continueSide(p *nui.Page, st *state) {
 // narrow window, a sheet from the bottom on a phone.
 func sideSheet(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
-	ui.DialogBase(c, &st.btw.open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, &st.btw.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(st.btw.draft) != "" || st.btw.sending)}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.ScrimSoft)
 		if p.Phone {
 			backdrop.Justify(ui.End).AlignItems(ui.Stretch)

@@ -169,7 +169,7 @@ func (g *gview) askDialog() {
 		if nui.Btn(c, nui.T("Ask"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(d.text) == "").Clicked() {
 			send()
 		}
-	})
+	}, nui.Busy(strings.TrimSpace(d.text) != ""))
 	if !d.open {
 		*d = askDlg{}
 	}

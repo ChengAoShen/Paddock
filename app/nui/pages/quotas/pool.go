@@ -178,5 +178,5 @@ func poolDialog(c *ui.Context, p *nui.Page, imp client.PoolImporter, hub string)
 				})
 			}()
 		}
-	})
+	}, nui.Busy(poolAsk.busy))
 }

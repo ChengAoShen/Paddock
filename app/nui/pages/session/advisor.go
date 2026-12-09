@@ -237,7 +237,7 @@ func askAdvisorDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDe
 			return ops.AskAdvisor(ctx, task, id, q)
 		}, func() { p.App.Toast(nui.T("The answer shows in this conversation.")) })
 	}
-	ui.DialogBase(c, &aa.open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, &aa.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(aa.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
 		panel.Width(460).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
 		panel.Children(func() {

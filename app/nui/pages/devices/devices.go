@@ -1020,7 +1020,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 					add("")
 				}
 			}
-		})
+		}, nui.Busy(a.busy || a.fingerprint != "" || a.password != "" || strings.TrimSpace(a.host) != ""))
 		if !open {
 			closed()
 		}
@@ -1065,7 +1065,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 			if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
 				open = false
 			}
-		})
+		}, nui.Busy(a.busy))
 		if !open {
 			closed()
 		}

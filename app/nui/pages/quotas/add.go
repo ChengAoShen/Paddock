@@ -36,11 +36,39 @@ var addForm struct {
 	sign         *client.SignIn // the sign-in running, or the one that failed
 	paste        string
 	openPage     bool // open sign.URL in the next frame
+	asking       bool // Escape asked whether to stop the waiting sign-in
+}
+
+// signWaiting: a sign-in was started and is waited for.
+func signWaiting() bool { return addForm.sign != nil && addForm.sign.State == "waiting" }
+
+// addBusy: the dialog has work in it a stray click must not lose: a
+// sign-in waiting (its code or page shown), a request running, a key or
+// a pasted code typed.
+func addBusy() bool {
+	f := &addForm
+	return signWaiting() || f.busy || strings.TrimSpace(f.key) != "" || strings.TrimSpace(f.paste) != ""
+}
+
+// keptSignIn is the line the page shows while a sign-in waits and its
+// dialog is closed: the way back to it.
+func keptSignIn(c *ui.Context, p *nui.Page) {
+	if !signWaiting() || addForm.app != p.App || p.Query("add") != "" {
+		return
+	}
+	k := nui.Tok(c)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Spinner(c).Size(14, 14)
+		ui.Text(c, nui.T("A sign-in is still waiting")).FontSize(nui.FSSm).TextColor(k.Text2).Grow(1).MinWidth(0)
+		if nui.Btn(c, nui.T("Go back to it"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
+			p.Replace("/quotas?add=1")
+		}
+	})
 }
 
 func resetAdd() {
 	f := &addForm
-	f.vendor, f.way, f.plan, f.key, f.err, f.sign, f.paste, f.busy, f.openPage = "", "", "", "", "", nil, "", false, false
+	f.vendor, f.way, f.plan, f.key, f.err, f.sign, f.paste, f.busy, f.openPage, f.asking = "", "", "", "", "", nil, "", false, false, false
 }
 
 // addDialog is "Add a subscription or API key", open while the query
@@ -72,10 +100,29 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(none).Clicked() {
 			open = false
 		}
-	})
-	if was && !open {
+	}, nui.Busy(addBusy()), nui.EscapeAsks(func() {
+		if signWaiting() {
+			addForm.asking = true // Escape asks before it drops a sign-in
+		} else {
+			open = false
+		}
+	}))
+	stop := false
+	if open && addForm.asking {
+		switch ui.AlertDialog(c, &addForm.asking, nui.T("Stop the sign-in?"),
+			nui.T("The account is not added until it is done."), nui.T("Keep waiting"), nui.T("Stop the sign-in")) {
+		case 1:
+			stop = true
+		}
+	}
+	if stop || was && !open && !signWaiting() {
 		cancelSignIn(si)
 		resetAdd()
+		p.Replace("/quotas")
+	} else if was && !open {
+		// Closed with a sign-in waiting: it is kept, and the page offers
+		// the way back to it.
+		addForm.asking = false
 		p.Replace("/quotas")
 	}
 }
