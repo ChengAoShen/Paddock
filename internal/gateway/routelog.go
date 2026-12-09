@@ -50,6 +50,12 @@ type RouteEntry struct {
 	// Decision says in plain words why a request through an automatic
 	// group went where it went (auto.go decision).
 	Decision string `json:"decision,omitempty"`
+	// Canceled: the agent gave up on the request (Status 499); nobody
+	// failed and no account is the worse for it.
+	Canceled bool `json:"canceled,omitempty"`
+	// Resting, on a request nothing served, is every account that could
+	// not serve it: who, why and until when.
+	Resting []Resting `json:"resting,omitempty"`
 }
 
 // routeLog keeps the last requests, newest first.

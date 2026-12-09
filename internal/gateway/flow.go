@@ -38,6 +38,7 @@ type FlowEdge struct {
 	Reason       string    `json:"reason,omitempty"`
 	Requests     int       `json:"requests"`
 	Errors       int       `json:"errors,omitempty"`
+	Canceled     int       `json:"canceled,omitempty"` // the agent gave up on them: not errors
 	InputTokens  int64     `json:"input_tokens,omitempty"`
 	OutputTokens int64     `json:"output_tokens,omitempty"`
 	CostUSD      float64   `json:"cost_usd,omitempty"`
@@ -52,6 +53,7 @@ func (e FlowEdge) key() string {
 func (e *FlowEdge) add(o FlowEdge) {
 	e.Requests += o.Requests
 	e.Errors += o.Errors
+	e.Canceled += o.Canceled
 	e.InputTokens += o.InputTokens
 	e.OutputTokens += o.OutputTokens
 	e.CostUSD += o.CostUSD
@@ -117,7 +119,10 @@ func (f *flowLog) add(e RouteEntry, refused []flowRefusal) {
 	x := base
 	x.Provider, x.Upstream, x.AccountID, x.Account, x.Own, x.Requests = e.Provider, e.Upstream, e.AccountID, e.Account, e.Own, 1
 	x.InputTokens, x.OutputTokens, x.CostUSD = int64(e.InputTokens), int64(e.OutputTokens), e.CostUSD
-	if e.Status >= 400 {
+	switch {
+	case e.Canceled:
+		x.Canceled, x.Status, x.Reason = 1, e.Status, "cancelled"
+	case e.Status >= 400:
 		x.Errors, x.Status = 1, e.Status
 	}
 	edges = append(edges, x)

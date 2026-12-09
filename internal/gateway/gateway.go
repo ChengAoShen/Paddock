@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"paddock/internal/claudebridge"
 	"paddock/internal/config"
 	"paddock/internal/masking"
 	"paddock/internal/pool"
@@ -48,6 +49,8 @@ type Gateway struct {
 	last        sessionLast // each Paddock session's last account
 	ledger      ledger      // what each session used of each account
 	routes      routeLog
+	holds       holds       // sessions waiting for allowance (allowance.go)
+	queued      queuedLog   // requests waiting for a Claude Code process
 	flow        flowLog           // the Routing page's flow: requests counted by path, by minute
 	undo        undoState         // the routing setup before the last import
 	failover    map[string]string // provider id -> its Failover, when set
@@ -236,6 +239,8 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /paddock/status", g.status)
 	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
 	mux.HandleFunc("GET /paddock/flow", g.flowHandler)
+	mux.HandleFunc("GET /paddock/holds", g.holdsHandler)
+	mux.HandleFunc("GET /paddock/holds/{session}", g.holdsHandler)
 	mux.HandleFunc("POST /paddock/route/try", g.tryRoute)
 	mux.HandleFunc("PUT /paddock/groups/{id}", g.putGroup)
 	mux.HandleFunc("DELETE /paddock/groups/{id}", g.deleteGroup)
@@ -410,6 +415,8 @@ type inbound struct {
 	// notes are what the account that answered did otherwise than asked.
 	notes []string
 	cost  float64 // the answer's list-price cost, in USD, when priced
+	// waited is how long the request queued for a Claude Code process.
+	waited time.Duration
 }
 
 // intentFrom reads what the agent asked beyond the model, whichever
@@ -524,6 +531,9 @@ type attemptErr struct {
 	msg    string
 	retry  time.Time
 	kind   pool.Failure // why the account refused (FailClient: the request)
+	// busy: the machine runs as many Claude Code processes as it may (no
+	// account's fault); canceled: the agent went away (nobody's fault).
+	busy, canceled bool
 }
 
 // seat is one account of one target: the unit routing orders.
@@ -599,6 +609,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	bodies := map[int]built{}
 	lacking := map[int]bool{} // targets whose provider lacks the model
 	var last *attemptErr
+	var lastSeat seat // the account that gave last
 	start := time.Now()
 	entry := RouteEntry{Time: start, Model: in.model, Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy}
 	if strings.HasPrefix(in.model, "group/") {
@@ -636,6 +647,18 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		}
 		tried++
 		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
+		if aerr != nil && aerr.busy {
+			// The machine runs as many Claude Code processes as it may: no
+			// account's fault, and another account of the provider shares
+			// the same processes. The request waits its turn here.
+			done, aerr = g.queue(w, r, in, s, b, &entry)
+		}
+		if aerr != nil && aerr.canceled {
+			// The agent went away: nobody failed (no rest, no refusal).
+			entry.Provider, entry.Upstream, entry.Account, entry.AccountID = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID
+			entry.Status, entry.Reason, entry.Canceled = StatusCanceled, "cancelled by the agent", true
+			return
+		}
 		if done {
 			entry.Provider, entry.Upstream, entry.Account, entry.AccountID, entry.Status = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID, http.StatusOK
 			entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
@@ -668,11 +691,15 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			if id := entry.Group; IsAutomatic(id) {
 				entry.Decision = g.decide(in, targets, s, i, tried, stuck, ranked)
 			}
+			if in.waited > 0 {
+				entry.Reason += fmt.Sprintf("; waited %s for a Claude Code process", in.waited.Round(time.Second))
+			}
 			g.last.set(in.logSession(), cur)
+			g.holds.clear(in.logSession())
 			return
 		}
 		if aerr != nil {
-			last = aerr
+			last, lastSeat = aerr, s
 			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
 			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
 				Status: aerr.status, Reason: refusalWhy(aerr)})
@@ -693,13 +720,39 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 		}
 	}
+	// Nothing served it. The entry names where it was meant to go: the
+	// last account that refused it, else the first the model resolves to.
+	resting, freeAt := g.restingFor(targets)
+	entry.Resting = resting
+	if last != nil {
+		entry.Provider, entry.Upstream, entry.Account, entry.AccountID = lastSeat.t.Provider.ID(), lastSeat.t.Model, lastSeat.a.Label, lastSeat.a.ID
+	} else {
+		entry.Provider, entry.Upstream = targets[0].Provider.ID(), targets[0].Model
+	}
+	if freeAt.IsZero() {
+		freeAt = soonest
+	}
+	outOf := last == nil || last.status == http.StatusTooManyRequests || last.status == http.StatusPaymentRequired ||
+		last.kind == pool.FailQuota || last.kind == pool.FailCredit || last.kind == pool.FailRate
+	if outOf && !freeAt.IsZero() && time.Until(freeAt) > farWait {
+		// Out of allowance for longer than an agent should wait: the turn
+		// ends now, and the session waits for allowance (allowance.go).
+		msg := allowanceMessage(in.model, freeAt, resting)
+		entry.Status, entry.Reason = http.StatusTooManyRequests, msg
+		g.holds.set(Hold{Session: in.logSession(), Model: in.model, At: pool.Now(), Until: freeAt, Message: msg, Resting: resting})
+		writeAllowance(w, in.format, msg, freeAt)
+		return
+	}
 	if last == nil {
-		entry.Status, entry.Reason = http.StatusTooManyRequests, "every account resting"
 		msg := "every account for this model is resting"
-		if !soonest.IsZero() {
-			msg += fmt.Sprintf("; the first is free again at %s", soonest.Format(time.RFC3339))
-			w.Header().Set("Retry-After", fmt.Sprint(int(time.Until(soonest).Seconds())+1))
+		if t := restingText(resting); t != "" {
+			msg += " (" + t + ")"
 		}
+		if !freeAt.IsZero() {
+			msg += fmt.Sprintf("; the first is free again at %s", clock(freeAt))
+			w.Header().Set("Retry-After", fmt.Sprint(int(time.Until(freeAt).Seconds())+1))
+		}
+		entry.Status, entry.Reason = http.StatusTooManyRequests, msg
 		writeError(w, in.format, http.StatusTooManyRequests, "rate_limit_error", msg)
 		return
 	}
@@ -710,6 +763,31 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	entry.Status, entry.Reason = status, last.msg
 	writeError(w, in.format, status, errType(status), last.msg)
 }
+
+// queue waits for a Claude Code process for seat s, as long as the agent
+// waits: the bridge waits RoomWait each time; between tries nobody rests.
+// The session is listed as queued meanwhile (Status.Queued).
+func (g *Gateway) queue(w http.ResponseWriter, r *http.Request, in *inbound, s seat, b built, entry *RouteEntry) (bool, *attemptErr) {
+	since := time.Now()
+	key := g.queued.add(in.logSession(), s.t.Provider.ID(), s.t.Model, since)
+	defer g.queued.remove(key)
+	g.log.Info("queued for a Claude Code process", "session", in.logSession(), "target", s.t)
+	for {
+		select {
+		case <-r.Context().Done():
+			return false, &attemptErr{status: StatusCanceled, msg: "cancelled by the agent", canceled: true}
+		case <-time.After(queuePause):
+		}
+		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
+		if aerr == nil || !aerr.busy {
+			in.waited = time.Since(since)
+			return done, aerr
+		}
+	}
+}
+
+// queuePause is the pause between tries for a Claude Code process.
+var queuePause = time.Second
 
 func pickFormat(fs []providers.Format, want providers.Format) providers.Format {
 	for _, f := range fs {
@@ -775,6 +853,9 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var resp *http.Response
 	for try := 0; try < 2; try++ {
 		req, err := t.Provider.Build(ctx, a, preq)
+		if err != nil && ctx.Err() != nil {
+			return false, canceled()
+		}
 		if err != nil {
 			a.State.Fail(pool.FailAuth, time.Time{})
 			g.log.Warn("build failed", "target", t, "account", a.Label, "err", err)
@@ -783,7 +864,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		resp, err = providers.ClientOf(t.Provider).Do(req)
 		if err != nil {
 			if ctx.Err() != nil {
-				return true, nil
+				return false, canceled()
 			}
 			a.State.Fail(pool.FailServer, time.Time{})
 			g.log.Warn("upstream unreachable", "target", t, "account", a.Label, "err", err)
@@ -804,8 +885,14 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 
 	if resp.StatusCode != http.StatusOK {
 		eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		kind, reset := pool.Classify(resp.StatusCode, resp.Header, eb)
 		msg := fmt.Sprintf("%s (%s): %s", t, a.Label, strings.TrimSpace(string(eb)))
+		if ctx.Err() != nil {
+			return false, canceled() // what failed is the agent's going away
+		}
+		if resp.StatusCode == http.StatusServiceUnavailable && claudebridge.IsBusy(eb) {
+			return false, &attemptErr{status: resp.StatusCode, msg: msg, busy: true}
+		}
+		kind, reset := pool.Classify(resp.StatusCode, resp.Header, eb)
 		if kind == pool.FailClient {
 			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))
 			return false, &attemptErr{status: resp.StatusCode, msg: msg, kind: kind}
@@ -829,6 +916,9 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
+	}
+	if err != nil && !committed && ctx.Err() != nil {
+		return false, canceled()
 	}
 	if err != nil && !committed {
 		kind, reset := pool.Classify(429, nil, []byte(err.Error()))
@@ -1277,6 +1367,10 @@ type Status struct {
 	Masking *masking.Record `json:"masking,omitempty"`
 	// Failover is the gateway's switching setting: on, quota or off.
 	Failover string `json:"failover"`
+	// Queued are the requests waiting for a Claude Code process; Holds
+	// the sessions waiting for allowance.
+	Queued []Queued `json:"queued,omitempty"`
+	Holds  []Hold   `json:"holds,omitempty"`
 }
 
 // ModelStatus is one model's use across accounts.
@@ -1368,6 +1462,8 @@ func (g *Gateway) Snapshot() Status {
 	}
 	s.CostCNY = g.prices.CNY(s.CostUSD)
 	s.Groups = g.groupStatus()
+	s.Queued = g.queued.list()
+	s.Holds = g.holds.all()
 	if g.mask != nil {
 		rec := g.mask.Record()
 		s.Masking = &rec
