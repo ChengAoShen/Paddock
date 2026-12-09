@@ -133,7 +133,7 @@ func routeLog(c *ui.Context, log []client.RouteEntry) {
 		box := ui.Column(c).MinWidth(0)
 		grid := func() ui.Element { return ui.Grid(c).ColumnTracks(cols...).MinWidth(0) }
 		if narrow {
-			box = ui.ScrollHorizontal(c).PaddingBottom(nui.ScrollGutter)
+			box = nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter)
 			grid = func() ui.Element { return ui.Grid(c).ColumnTracks(cols...).Width(660) }
 		}
 		box.Children(func() {

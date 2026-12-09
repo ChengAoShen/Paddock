@@ -98,6 +98,8 @@ var secState struct {
 	seen string // the last reply marked read
 }
 
+func init() { nui.SidewaysCode(&secState.md) }
+
 // OpenSecretary opens the secretary's conversation (resumed when it was
 // stopped); then (with its session id) runs then, if any.
 func OpenSecretary(p *nui.Page, then func(id string)) {

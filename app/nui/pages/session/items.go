@@ -57,6 +57,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		svc := c.Services()
 		st.md.OnLink = func(url string) { followLink(p, st, svc, url) }
 		st.mdSoft.OnLink = st.md.OnLink
+		nui.SidewaysCode(&st.md)
+		nui.SidewaysCode(&st.mdSoft)
 	}
 	st.runs = whereRuns(p, w, d.Agent)
 	full := nui.Can(w, "full")

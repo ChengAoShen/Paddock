@@ -257,7 +257,7 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 				zoomAt(math.Exp(-float64(ev.DY)*rate), ev.X-tlHead)
 				return true
 			}
-			return false
+			return nui.ScrollSideways(&ts.scroll, ev)
 		})
 		ts.width = sc.Bounds().W - nui.ScrollGutter
 		sc.Children(func() {

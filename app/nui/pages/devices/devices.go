@@ -1059,7 +1059,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 					// One line in a box that scrolls sideways: the command is
 					// one piece of code, not text to break.
 					ui.Column(c).Radius(6).Background(k.Well).Clip().Children(func() {
-						ui.ScrollHorizontal(c).PaddingBottom(nui.ScrollGutter).Children(func() {
+						nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter).Children(func() {
 							ui.Text(c, joinCommand(inv)).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Padding(10, 10, 0, 10).Selectable()
 						})
 					})
