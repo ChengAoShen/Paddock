@@ -408,11 +408,23 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			}
 		}
 	}
+	// The programs are on the Hub's machine, named as the device list
+	// names it (its label or computer name): the host name the app knows
+	// matched no machine of the pages' lists, which then showed none.
+	hubMachine := l.machine()
+	if nerr == nil {
+		for _, n := range nodes {
+			if n.Kind == "hub" {
+				hubMachine = nonEmpty(n.Label, n.Name)
+				break
+			}
+		}
+	}
 	byID := map[string]AgentdAgent{}
 	for _, a := range agents {
 		byID[a.ID] = a
 		d := w.Defaults[a.ID]
-		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, l.machine()), Version: versions[a.ID], Installed: a.Installed, Native: a.Native != "",
+		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, hubMachine), Version: versions[a.ID], Installed: a.Installed, Native: a.Native != "",
 			ACP: "native", Wiring: ifThen(d.Direct, "direct", "gateway"), Install: a.Install, Model: d.Model}
 		switch a.ID {
 		case "claude", "codex":
