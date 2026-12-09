@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -37,12 +38,18 @@ func GrokHome() string {
 	return filepath.Join(h, ".grok")
 }
 
-// GrokProvider pools Grok Build sign-ins, one per GROK_HOME.
+// GrokProvider pools Grok Build sign-ins, one account per xAI account
+// (roster.go), each signed in at one or more GROK_HOMEs. The CLI's own
+// home (GrokHome) is this machine's own login: it stays out of the pool
+// unless put in (SetOwnPooled).
 type GrokProvider struct {
 	id     string
-	accts  []*Account
 	client *http.Client
 	fixed  []string
+
+	rmu   sync.RWMutex // r, auths: Reread changes them
+	r     roster
+	auths map[string]*grokAuth // home -> its sign-in
 
 	mu       sync.Mutex
 	models   []string
@@ -59,40 +66,116 @@ func NewGrokProvider(c config.Provider) (*GrokProvider, error) {
 	if len(homes) == 0 {
 		homes = []string{GrokHome()}
 	}
-	p := &GrokProvider{id: c.ID, client: client, fixed: c.Models}
-	seen := map[string]bool{}
+	p := &GrokProvider{id: c.ID, client: client, fixed: c.Models, auths: map[string]*grokAuth{}}
+	p.r = newRoster("grok", GrokHome(), func(h string) string { return shortHash("grok:" + h) },
+		func(id string) Auth { return grokSeat{p, id} })
+	var hs []string
 	for _, h := range homes {
-		h = expandHome(h)
-		a := &grokAuth{home: h}
-		if err := a.load(); err != nil {
-			continue
-		}
-		// Who it is, the account's email, makes the id; one of no known
-		// email, its home (as every id was made before 0.0.7).
-		old := shortHash("grok:" + h)
-		id := old
-		if a.email != "" {
-			id = AccountID("grok", strings.ToLower(a.email))
-		}
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		label := a.email
-		if label == "" {
-			label = filepath.Base(h)
-		}
-		p.accts = append(p.accts, newAccount(id, label, a, old))
+		hs = append(hs, expandHome(h))
 	}
-	if len(p.accts) == 0 {
+	p.rmu.Lock()
+	p.r.read(p.r.add(hs), p.readHome)
+	p.r.rebuild()
+	n := len(p.r.accts)
+	p.rmu.Unlock()
+	if n == 0 {
 		return nil, fmt.Errorf("provider %s: no Grok Build sign-in found in %v", c.ID, homes)
 	}
 	return p, nil
 }
 
-func (p *GrokProvider) ID() string                       { return p.id }
-func (p *GrokProvider) Kind() string                     { return "grok" }
-func (p *GrokProvider) Accounts() []*Account             { return p.accts }
+// readHome is roster's homeRead for a GROK_HOME. p.rmu is held.
+func (p *GrokProvider) readHome(h string) (person, bool, error) {
+	a := p.auths[h]
+	if a == nil {
+		a = &grokAuth{home: h}
+	}
+	if err := a.load(); err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errSignedOut) {
+			delete(p.auths, h)
+			return person{}, false, nil
+		}
+		return person{}, false, err
+	}
+	p.auths[h] = a
+	a.mu.Lock()
+	email := a.email
+	a.mu.Unlock()
+	// Who it is, the account's email, makes the id; one of no known
+	// email, its home.
+	if email == "" {
+		return person{key: "\x00" + h, label: filepath.Base(h)}, true, nil
+	}
+	return person{key: strings.ToLower(email), label: email}, true, nil
+}
+
+// grokSeat is an account's Auth: the sign-in of its preferred home.
+type grokSeat struct {
+	p  *GrokProvider
+	id string
+}
+
+func (s grokSeat) auth() (*grokAuth, error) {
+	s.p.rmu.RLock()
+	defer s.p.rmu.RUnlock()
+	if _, h, ok := s.p.r.person(s.id); ok && s.p.auths[h] != nil {
+		return s.p.auths[h], nil
+	}
+	return nil, errors.New("this Grok sign-in is gone")
+}
+
+func (s grokSeat) Apply(ctx context.Context, h http.Header) error {
+	a, err := s.auth()
+	if err != nil {
+		return err
+	}
+	return a.Apply(ctx, h)
+}
+
+func (s grokSeat) Refresh(ctx context.Context) error {
+	a, err := s.auth()
+	if err != nil {
+		return err
+	}
+	return a.Refresh(ctx)
+}
+
+// Reread reads again who each home is signed in as: a sign-in in the CLI
+// itself (its own login) moves its home to that account.
+func (p *GrokProvider) Reread() bool {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	p.r.read(p.r.homes, p.readHome)
+	changed, _ := p.r.rebuild()
+	return changed
+}
+
+func (p *GrokProvider) OwnHome() (OwnHome, bool) {
+	p.rmu.RLock()
+	defer p.rmu.RUnlock()
+	return p.r.ownHome()
+}
+
+func (p *GrokProvider) SetOwnPooled(on bool) {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	p.r.ownOut = !on
+	p.r.rebuild()
+}
+
+func (p *GrokProvider) RestoreOwn(saved OwnHome) {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	p.r.restoreOwn(saved)
+}
+
+func (p *GrokProvider) ID() string   { return p.id }
+func (p *GrokProvider) Kind() string { return "grok" }
+func (p *GrokProvider) Accounts() []*Account {
+	p.rmu.RLock()
+	defer p.rmu.RUnlock()
+	return p.r.accts
+}
 func (p *GrokProvider) Formats(string) []Format          { return []Format{Responses} }
 func (p *GrokProvider) Client() *http.Client             { return p.client }
 func (p *GrokProvider) Observe(*Account, *http.Response) {}
@@ -102,16 +185,20 @@ func (p *GrokProvider) Models(ctx context.Context) []string {
 	if len(p.fixed) > 0 {
 		return p.fixed
 	}
+	accts := p.Accounts()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.models != nil && time.Since(p.modelsAt) < time.Hour {
 		return p.models
 	}
+	if len(accts) == 0 { // none in the pool: asked once one is
+		return []string{"grok-4.7"}
+	}
 	p.modelsAt = time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, GrokBase+"/models", nil)
-	if err == nil && p.accts[0].Auth.Apply(ctx, req.Header) == nil {
+	if err == nil && accts[0].Auth.Apply(ctx, req.Header) == nil {
 		if resp, err := p.client.Do(req); err == nil {
 			var out struct {
 				Data []struct {
@@ -234,7 +321,7 @@ func (a *grokAuth) load() error {
 			return nil
 		}
 	}
-	return errors.New("no Grok sign-in")
+	return fmt.Errorf("no Grok sign-in: %w", errSignedOut)
 }
 
 func (a *grokAuth) Apply(ctx context.Context, h http.Header) error {

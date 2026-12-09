@@ -698,6 +698,11 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 		}
 	}
+	if last == nil && ownLoginOut(targets) {
+		entry.Status, entry.Reason = http.StatusServiceUnavailable, OwnLoginOut
+		writeError(w, in.format, http.StatusServiceUnavailable, "api_error", "no account in the pool serves this model. "+OwnLoginOut)
+		return
+	}
 	if last == nil {
 		entry.Status, entry.Reason = http.StatusTooManyRequests, "every account resting"
 		msg := "every account for this model is resting"

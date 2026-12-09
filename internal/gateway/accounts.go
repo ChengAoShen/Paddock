@@ -9,12 +9,14 @@ import (
 	"paddock/internal/providers"
 )
 
-// The agents' own default sign-ins (Claude Code's ~/.claude, Codex's
-// home) are the user's own logins: the pool reads them beside the homes
-// Paddock signs in to. Status names them, says when the person signed in
-// there changed, and a setting keeps them out of the pool.
+// The programs' own sign-ins on this machine (Claude Code's ~/.claude,
+// Codex's home, Antigravity's and Gemini CLI's, Grok Build's, an
+// editor's Copilot) are the user's own logins: the pool reads them beside
+// the homes Paddock signs in to but uses them only when put in. Status
+// names them, says when the person signed in there changed, and a setting
+// puts them in the pool.
 
-// OwnLogin is an agent's own default sign-in as the pool sees it.
+// OwnLogin is a program's own sign-in as the pool sees it.
 type OwnLogin struct {
 	Provider string `json:"provider"`
 	Kind     string `json:"kind"`
@@ -22,7 +24,7 @@ type OwnLogin struct {
 	// Label who it is.
 	Account string `json:"account,omitempty"`
 	Label   string `json:"label,omitempty"`
-	// Pooled: in the pool (the default); off, the pool does not use it.
+	// Pooled: in the pool; off (the default), the pool does not use it.
 	Pooled bool `json:"pooled"`
 	// Was is who was signed in there before Changed ("" signed out), told
 	// for a day after the change: a /login elsewhere changes the pool.
@@ -53,8 +55,8 @@ func (g *Gateway) ownLogins() []OwnLogin {
 	return out
 }
 
-// putOwnLogin puts an agent's own sign-in in the pool or keeps it out
-// (PUT /paddock/accounts/own {"kind": "claude", "pooled": false}), kept
+// putOwnLogin puts a program's own sign-in in the pool or keeps it out
+// (PUT /paddock/accounts/own {"kind": "claude", "pooled": true}), kept
 // in gateway.json's "own_logins".
 func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -80,10 +82,11 @@ func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 	if all == nil {
 		all = map[string]bool{}
 	}
+	// Out is the default, so out is no entry; in must be written down.
 	if *req.Pooled {
-		delete(all, req.Kind)
+		all[req.Kind] = true
 	} else {
-		all[req.Kind] = false
+		delete(all, req.Kind)
 	}
 	g.cfg.OwnLogins = all
 	g.smu.Unlock()
@@ -100,4 +103,26 @@ func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 	g.log.Info("own sign-in in the pool", "kind", req.Kind, "pooled", *req.Pooled, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"kind": req.Kind, "pooled": *req.Pooled})
+}
+
+// OwnLoginOut is said when no account in the pool serves a request but a
+// program's own login on this machine that could is kept out of it.
+const OwnLoginOut = "This machine's own login for it is kept out of the pool: add it on the Subscriptions page."
+
+// ownLoginOut: no account of targets is in the pool, and one of their
+// providers has an own login, signed in, kept out.
+func ownLoginOut(targets []Target) bool {
+	for _, t := range targets {
+		if len(t.Provider.Accounts()) > 0 {
+			return false
+		}
+	}
+	for _, t := range targets {
+		if o, ok := t.Provider.(providers.OwnHomer); ok {
+			if h, ok := o.OwnHome(); ok && !h.Pooled && h.Account != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
