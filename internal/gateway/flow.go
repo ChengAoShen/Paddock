@@ -47,7 +47,7 @@ type FlowEdge struct {
 
 func (e FlowEdge) key() string {
 	return strings.Join([]string{e.Session, e.Model, e.Group, e.Tier, e.Provider, e.Upstream, e.AccountID,
-		fmt.Sprint(e.Refused), e.Reason, fmt.Sprint(e.Own)}, "\x00")
+		fmt.Sprint(e.Refused), e.Reason, fmt.Sprint(e.Own), fmt.Sprint(e.Status)}, "\x00")
 }
 
 func (e *FlowEdge) add(o FlowEdge) {
@@ -157,7 +157,8 @@ func (f *flowLog) addEdges(at time.Time, edges []FlowEdge) {
 	}
 }
 
-// since is the edges counted from t on, busiest first.
+// since is the edges counted from t on, busiest first (all of them; the
+// caller bounds what it shows, after counting the totals).
 func (f *flowLog) since(t time.Time) []FlowEdge {
 	from := t.Unix() / 60
 	f.mu.Lock()
@@ -186,16 +187,57 @@ func (f *flowLog) since(t time.Time) []FlowEdge {
 		}
 		return strings.Compare(a.key(), b.key())
 	})
-	if len(out) > flowMaxEdges {
-		out = out[:flowMaxEdges]
-	}
 	return out
 }
 
-// Flow is GET /paddock/flow: the edges of each window ("5m", "1h", "today").
+// Flow is GET /paddock/flow: the edges of each window ("5m", "1h",
+// "today"), and each window's totals.
+//
+// How it counts beside GET /paddock/routes: the routes are the last
+// requests, one entry each with its final outcome; the flow counts every
+// request of the window once by its final outcome (an edge that is not
+// Refused) and, apart, each refusal on the way (a Refused edge: an
+// account that refused and the next was tried). A request that failed
+// over twice and was served is 1 request, 1 served, 2 refusals. An edge
+// has one status: requests that ended otherwise are other edges.
 type Flow struct {
 	Now     time.Time             `json:"now"`
 	Windows map[string][]FlowEdge `json:"windows"`
+	Totals  map[string]FlowTotals `json:"totals"`
+}
+
+// FlowTotals is a window's requests by final outcome, and the refusals
+// on the way.
+type FlowTotals struct {
+	Requests int `json:"requests"`
+	Served   int `json:"served"`
+	Failed   int `json:"failed"`
+	Canceled int `json:"canceled"`
+	// ByStatus counts the failed requests by their final status.
+	ByStatus map[int]int `json:"by_status,omitempty"`
+	// Refusals are the attempts accounts refused before the outcome.
+	Refusals int `json:"refusals"`
+}
+
+func flowTotals(edges []FlowEdge) FlowTotals {
+	var t FlowTotals
+	for _, e := range edges {
+		if e.Refused {
+			t.Refusals += e.Requests
+			continue
+		}
+		t.Requests += e.Requests
+		t.Failed += e.Errors
+		t.Canceled += e.Canceled
+		t.Served += e.Requests - e.Errors - e.Canceled
+		if e.Errors > 0 {
+			if t.ByStatus == nil {
+				t.ByStatus = map[int]int{}
+			}
+			t.ByStatus[e.Status] += e.Errors
+		}
+	}
+	return t
 }
 
 // FlowNow is the flow of each window, now.
@@ -203,11 +245,16 @@ func (g *Gateway) FlowNow() Flow {
 	now := pool.Now()
 	y, m, d := now.Local().Date()
 	midnight := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
-	return Flow{Now: now, Windows: map[string][]FlowEdge{
-		"5m":    g.flow.since(now.Add(-5 * time.Minute)),
-		"1h":    g.flow.since(now.Add(-time.Hour)),
-		"today": g.flow.since(midnight),
-	}}
+	f := Flow{Now: now, Windows: map[string][]FlowEdge{}, Totals: map[string]FlowTotals{}}
+	for name, from := range map[string]time.Time{"5m": now.Add(-5 * time.Minute), "1h": now.Add(-time.Hour), "today": midnight} {
+		all := g.flow.since(from)
+		f.Totals[name] = flowTotals(all)
+		if len(all) > flowMaxEdges {
+			all = all[:flowMaxEdges]
+		}
+		f.Windows[name] = all
+	}
+	return f
 }
 
 func (g *Gateway) flowHandler(w http.ResponseWriter, _ *http.Request) {

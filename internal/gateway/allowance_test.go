@@ -235,3 +235,18 @@ func TestBusyQueuesWithoutResting(t *testing.T) {
 		t.Fatalf("still queued: %+v", q)
 	}
 }
+
+// An account whose week is used up shows as resting until it renews,
+// though no request has been refused yet.
+func TestSpentWeekLooksResting(t *testing.T) {
+	_, g, _ := keyedGW(t, "", "key-one")
+	reset := pool.Now().Add(72 * time.Hour)
+	g.Providers()[0].Accounts()[0].State.SetWindow("seven_day", pool.Window{Kind: pool.KindWeek, UsedPercent: 100, ResetAt: reset})
+	a := g.Snapshot().Providers[0].Accounts[0]
+	if !a.RestUntil.Equal(reset) || a.RestWhy != "quota" {
+		t.Fatalf("status %v %q", a.RestUntil, a.RestWhy)
+	}
+	if rs, until := g.restingFor([]Target{{Provider: g.Providers()[0], Model: "m"}}); len(rs) != 1 || rs[0].Why != RestUsedUp || !until.Equal(reset) {
+		t.Fatalf("resting %+v %v", rs, until)
+	}
+}

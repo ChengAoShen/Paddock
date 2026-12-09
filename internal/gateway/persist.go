@@ -219,6 +219,10 @@ func (g *Gateway) Close() {
 
 // Run keeps state saved and plan usage fresh until ctx ends, then saves once more.
 func (g *Gateway) Run(ctx context.Context, statePath string) {
+	if statePath != "" {
+		g.OpenRouteLog(filepath.Join(filepath.Dir(statePath), "routes"))
+		defer g.disk.close()
+	}
 	poll := func() { g.PollUsage(ctx) }
 	poll()
 	save := time.NewTicker(30 * time.Second)

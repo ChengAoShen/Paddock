@@ -49,6 +49,7 @@ type Gateway struct {
 	last        sessionLast // each Paddock session's last account
 	ledger      ledger      // what each session used of each account
 	routes      routeLog
+	disk        routeDisk         // the routing log on disk (routedisk.go)
 	holds       holds             // sessions waiting for allowance (allowance.go)
 	queued      queuedLog         // requests waiting for a Claude Code process
 	saved       savedState        // what was saved of accounts (persist.go)
@@ -70,6 +71,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, keyed: map[string]bool{}, groups: map[string]config.Group{}, log: log,
 		strategy: map[string]string{}, prices: pricing.New(cfg.Prices, cfg.CNYPerUSD), sticky: newStickies(),
 		AnthropicBase: "https://api.anthropic.com"}
+	g.routes.disk = &g.disk
 	g.signins = &signin.Manager{Home: config.Home, Added: g.addHome}
 	var errs []error
 	if mc := cfg.Mask; mc != nil && mc.Enabled {
@@ -616,7 +618,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	var last *attemptErr
 	var lastSeat seat // the account that gave last
 	start := time.Now()
-	entry := RouteEntry{Time: start, Model: in.model, Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy}
+	entry := RouteEntry{Time: start, Model: canonicalModel(in.model, targets), Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy}
 	if strings.HasPrefix(in.model, "group/") {
 		entry.Group = strings.TrimPrefix(in.model, "group/")
 	}
@@ -742,9 +744,9 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	if outOf && !freeAt.IsZero() && time.Until(freeAt) > farWait {
 		// Out of allowance for longer than an agent should wait: the turn
 		// ends now, and the session waits for allowance (allowance.go).
-		msg := allowanceMessage(in.model, freeAt, resting)
+		msg := allowanceMessage(entry.Model, freeAt, resting)
 		entry.Status, entry.Reason = http.StatusTooManyRequests, msg
-		g.holds.set(Hold{Session: in.logSession(), Model: in.model, At: pool.Now(), Until: freeAt, Message: msg, Resting: resting})
+		g.holds.set(Hold{Session: in.logSession(), Model: entry.Model, At: pool.Now(), Until: freeAt, Message: msg, Resting: resting})
 		writeAllowance(w, in.format, msg, freeAt)
 		return
 	}
@@ -793,6 +795,25 @@ func (g *Gateway) queue(w http.ResponseWriter, r *http.Request, in *inbound, s s
 
 // queuePause is the pause between tries for a Claude Code process.
 var queuePause = time.Second
+
+// canonicalModel is the one spelling the logs use for a model asked for:
+// provider/model. A bare model that one provider alone serves (Claude
+// Code asking its own claude-opus-5-5 of the claude provider) is that
+// provider's; a group, an alias or a model several providers serve stays
+// as asked. A 1M suffix is kept.
+func canonicalModel(model string, targets []Target) string {
+	if strings.Contains(model, "/") || len(targets) == 0 {
+		return model
+	}
+	bare := strings.TrimSuffix(model, "[1m]")
+	pid := targets[0].Provider.ID()
+	for _, t := range targets {
+		if t.Provider.ID() != pid || t.Model != bare || t.fallback {
+			return model
+		}
+	}
+	return pid + "/" + model
+}
 
 func pickFormat(fs []providers.Format, want providers.Format) providers.Format {
 	for _, f := range fs {
@@ -1440,6 +1461,14 @@ func (g *Gateway) Snapshot() Status {
 		cp, _ := p.(providers.Capable)
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
+			if snap.RestUntil.IsZero() {
+				// A plan window used up (the week at 100 %) keeps the
+				// account off every model until it renews: it rests, as
+				// far as anyone looking can tell.
+				if spent, until := a.State.Spent(""); spent && until.After(pool.Now()) {
+					snap.RestUntil, snap.RestWhy = until, pool.FailQuota.String()
+				}
+			}
 			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
 				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a)}
 			if cp != nil {

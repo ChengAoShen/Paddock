@@ -172,7 +172,9 @@ func (g *Gateway) stickKey(in *inbound) string {
 		return ""
 	}
 	if in.session != "" {
-		return in.model + "|" + in.session
+		// Paddock's session too: two conversations that loaded one agent
+		// session (a handoff) are each their own.
+		return in.model + "|" + in.paddock + "|" + in.session
 	}
 	if len(in.hub.Messages) == 0 {
 		return ""
