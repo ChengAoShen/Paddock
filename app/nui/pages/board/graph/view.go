@@ -179,6 +179,9 @@ type state struct {
 	panelAtW         float32 // at this canvas width
 	outerW           float32 // the Graph's area, canvas and panel, last frame
 	sheet            string
+	popH             float32 // the floating card's height, last frame (panel.go)
+	popB             ui.Rect // its window rect, last frame (tests)
+	hoverH           float32 // the hover card's height, last frame (overlays.go)
 	renaming         string
 	renameText       string
 	pendingOpen      string
@@ -225,6 +228,10 @@ type DebugInfo struct {
 	Heads map[string]ui.Rect // the region heads' window rects
 	Root  ui.Rect            // the graph's window rect
 	K     float32            // the zoom
+	Home  Rect               // what the first view frames when all would be too small (Layout.Home)
+	TX    float32            // the view's offset: a card at X shows at Root.X+TX+X*K
+	TY    float32
+	Pop   ui.Rect // the floating card's window rect (popCard), or none
 }
 
 // Debug reports what the graph showed in its last frame (main thread).
@@ -232,7 +239,8 @@ func Debug() DebugInfo {
 	if last == nil || last.L == nil {
 		return DebugInfo{}
 	}
-	return DebugInfo{Nodes: last.L.Nodes, Built: last.built, Heads: last.heads, Root: last.rootB, K: last.v.k}
+	return DebugInfo{Nodes: last.L.Nodes, Built: last.built, Heads: last.heads, Root: last.rootB, K: last.v.k, Home: last.L.Home,
+		TX: last.v.tx, TY: last.v.ty, Pop: last.popB}
 }
 
 func (s *state) markUser(string) { s.userView = true }
@@ -287,7 +295,7 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 	}
 	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, root: root,
 		docked: !p.Phone && s.outerW >= dockMin}
-	if !g.docked && s.selected != "" && s.sheet == "" && s.panelFor != "" {
+	if p.Phone && s.selected != "" && s.sheet == "" && s.panelFor != "" {
 		s.sheet = s.selected // the area narrowed under the panel: the sheet instead
 	}
 
@@ -777,6 +785,7 @@ func (g *gview) build() {
 	s.built = map[string]bool{}
 	s.heads = map[string]ui.Rect{}
 	s.rootB = g.root.Bounds()
+	s.popB = ui.Rect{}
 	var dragIDs map[string]bool
 	if s.drag.moved && !s.drag.panning {
 		dragIDs = map[string]bool{}
@@ -834,8 +843,11 @@ func (g *gview) build() {
 		}
 		g.corner()
 		g.hoverCard()
-		if !g.docked {
+		switch {
+		case g.p.Phone:
 			g.sheetView()
+		case !g.docked:
+			g.popCard()
 		}
 		g.attachDialog()
 		g.askDialog()

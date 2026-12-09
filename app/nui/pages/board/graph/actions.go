@@ -127,8 +127,8 @@ func (g *gview) rename(id, name string) {
 	}, nil)
 }
 
-// tap is a click on a card: select it, which shows its side panel (a
-// phone's sheet).
+// tap is a click on a card: select it, which shows its side panel (in a
+// narrow area its floating card; a phone's sheet).
 func (g *gview) tap(n *Node) {
 	s := g.s
 	s.lastInput = g.now
@@ -138,7 +138,7 @@ func (g *gview) tap(n *Node) {
 		return
 	}
 	s.selected = n.Agent.ID
-	if !g.docked && !n.Agent.Planned {
+	if g.p.Phone && !n.Agent.Planned {
 		s.sheet = n.Agent.ID
 	}
 }
