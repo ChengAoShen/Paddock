@@ -13,6 +13,7 @@ package library
 //	DELETE /v1/library/mcp/{name}           take a server out
 //	DELETE /v1/library/skills/{name}        take a skill out
 //	POST   /v1/library/sync                 {dry_run, agents} → Report: give the library to the agents
+//	…/v1/catalog                            the Extensions catalog and installing from it (catalogapi.go)
 
 import (
 	"encoding/json"
@@ -120,6 +121,7 @@ func Routes(env func() agentcfg.Env) func(mux *http.ServeMux) {
 			rep, err := syncLocked(e, agents, req.DryRun)
 			reply(w, rep, err)
 		})
+		catalogRoutes(mux, env) // /v1/catalog: the Extensions catalog (catalogapi.go)
 	}
 }
 
