@@ -156,30 +156,116 @@ func TestAddAgentSheet(t *testing.T) {
 	}
 }
 
-// From a teammate the sheet says it joins the lead's team.
+// From a teammate the new agent works under that teammate, reporting to
+// it; the "Works under" choice can put it under the lead instead.
 func TestAddAgentFromTeammate(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	addAgentFromMenu(t, tt)
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "It joins") {
-		t.Fatalf("no \"It joins\": %q", tt.Texts())
+	if !tt.HasText("It works on its own and reports to Backend when done.") {
+		t.Fatalf("not under the teammate: %q", tt.Texts())
 	}
-	if err := tt.Click("What to change, where, and how to know it is done"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("Check the redirect")
-	tt.Frame()
-	n := len(taskAgents(t, m, "t-passkey"))
-	if err := tt.Click("Start"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
+	add := func(task string) client.Agent {
+		t.Helper()
+		if err := tt.Click("What to change, where, and how to know it is done"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type(task)
 		tt.Frame()
+		n := len(taskAgents(t, m, "t-passkey"))
+		if err := tt.Click("Start"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			tt.Frame()
+		}
+		got := taskAgents(t, m, "t-passkey")
+		if len(got) != n+1 {
+			t.Fatalf("not added: %d agents", len(got))
+		}
+		return got[len(got)-1]
 	}
-	got := taskAgents(t, m, "t-passkey")
-	if len(got) != n+1 || got[len(got)-1].ParentID != "a-lead" {
-		t.Fatalf("not added under the lead: %+v", got[len(got)-1])
+	if x := add("Check the redirect"); x.ParentID != "a-backend" {
+		t.Fatalf("not added under the teammate: %+v", x)
+	}
+	// Again, choosing the lead.
+	addAgentFromMenu(t, tt)
+	wu, ok := tt.Find("Works under")
+	if !ok {
+		t.Fatal("no Works under")
+	}
+	tt.ClickAt(wu.X+30, wu.Y+wu.H+20) // its choice, under the label
+	tt.Frame()
+	picked := false
+	for _, x := range tt.AccessAll() { // the option, in the list under the field
+		if x.Name == "Coordinator" && x.Bounds.Y > wu.Y+wu.H+30 && x.Bounds.X > nui.NavW {
+			tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+			picked = true
+			break
+		}
+	}
+	if !picked {
+		t.Fatalf("no Coordinator option: %q", tt.Texts())
+	}
+	tt.Frame()
+	if !tt.HasText("It works on its own and reports to Coordinator when done.") {
+		t.Fatalf("the choice did not take: %q", tt.Texts())
+	}
+	if x := add("Check the docs"); x.ParentID != "a-lead" {
+		t.Fatalf("not added under the lead: %+v", x)
+	}
+}
+
+// The sidebar adds an agent under a row's agent: its menu's "Add an agent
+// under it…" and the "＋" shown on hover. A sub-agent its program runs
+// offers neither.
+func TestAddAgentFromSidebar(t *testing.T) {
+	a, tt := colApp(t, "/session/a-lead")
+	r := navRowAt(t, tt, "Sign-in page")
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Add an agent under it…"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Menu())
+	}
+	tt.Frame()
+	tt.Frame()
+	if !addagent.Shown() || !tt.HasText("It works on its own and reports to Sign-in page when done.") {
+		t.Fatalf("the sheet is not under the row's agent: %q", tt.Texts())
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if addagent.Shown() {
+		t.Fatal("Cancel left the sheet open")
+	}
+	r = navRowAt(t, tt, "Security review")
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Add an agent under it…"); err != nil {
+		t.Fatalf("no ＋ on the hovered row: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !addagent.Shown() || !tt.HasText("It works on its own and reports to Security review when done.") {
+		t.Fatalf("the ＋ did not open the sheet under it: %q", tt.Texts())
+	}
+	if p := a.Router.Path(); p != "/session/a-lead" {
+		t.Errorf("the ＋ left the conversation for %q", p)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	r = navRowAt(t, tt, "Explore")
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if slices.Contains(tt.Menu(), "Add an agent under it…") {
+		t.Errorf("a sub-agent offers it: %q", tt.Menu())
 	}
 }
 

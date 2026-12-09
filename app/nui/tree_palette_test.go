@@ -1,0 +1,96 @@
+package nui_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// ⌘K with nothing typed lists the conversations of late first; typed, it
+// finds projects and the sub-agents the programs run, and a sub-agent
+// opens its parent's conversation.
+func TestPaletteRecentProjectsSubAgents(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/board")
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	texts := tt.Texts()
+	recent := slices.Index(texts, "Recent")
+	if recent < 0 || recent > slices.Index(texts, "Actions") {
+		t.Fatalf("no recent conversations first: %q", texts)
+	}
+	if slices.Contains(texts, "Tasks") {
+		t.Errorf("an empty query lists every task: %q", texts)
+	}
+
+	tt.Type("Research")
+	tt.Frame()
+	if !tt.HasText("Projects") {
+		t.Fatalf("no project found: %q", tt.Texts())
+	}
+
+	for range len("Research") {
+		tt.Key(0, ui.KeyBackspace)
+	}
+	tt.Type("Explore")
+	tt.Frame()
+	if !tt.HasText("Sub-agents") || !tt.HasText("Sub-agent of Coordinator") {
+		t.Fatalf("no sub-agent found: %q", tt.Texts())
+	}
+	if err := tt.Click("Sub-agent of Coordinator"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	if got := a.Router.Path(); got != "/session/a-lead" {
+		t.Fatalf("went to %q", got)
+	}
+}
+
+// A folded agent row says how many are under it and the most urgent state
+// among them: the approvals waiting under it.
+func TestFoldedRowShowsBelow(t *testing.T) {
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	a, _ := newApp(t, "/settings")
+	tt := ui.NewTester(a.View, 1440, 1200)
+	tt.Frame()
+	tt.Frame()
+	after := func() []string {
+		texts := tt.Texts()
+		i := slices.Index(texts, "Passkey sign-in for the web app")
+		if i < 0 {
+			t.Fatalf("no task row: %q", texts)
+		}
+		return texts[i:min(len(texts), i+10)]
+	}
+	if row := after(); slices.Contains(row, "6") {
+		t.Fatalf("open, the row counts those under it: %q", row)
+	}
+	r, ok := tt.Find("Passkey sign-in for the web app")
+	if !ok {
+		t.Fatal("no row")
+	}
+	// The twisty, at the row's indent (r is the row: its label).
+	tt.ClickAt(r.X+27, r.Y+r.H/2)
+	tt.Move(800, 600) // off the row: hovered, its ＋ and ⋯ take the count's place
+	tt.Frame()
+	tt.Frame()
+	row := after()
+	n := 0
+	for _, s := range row {
+		if s == "6" {
+			n++
+		}
+	}
+	if n != 2 { // six under it; six approvals waiting under it
+		t.Fatalf("folded row %q", row)
+	}
+}

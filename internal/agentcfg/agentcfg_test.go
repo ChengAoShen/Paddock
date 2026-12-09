@@ -225,3 +225,27 @@ func TestPathsPerOS(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+// Re-wiring Kimi to another model takes the earlier model's table out:
+// only the model in use stays in Kimi's list; the user's own stay.
+func TestKimiRewireDropsOldModel(t *testing.T) {
+	e := sandbox(t)
+	path := filepath.Join(e.Home, ".kimi-code", "config.toml")
+	write(t, path, "default_model = \"k2\"\n\n[models.k2]\nprovider = \"kimi\"\nmodel = \"k2\"\n")
+	a := Find("kimi")
+	for _, m := range []string{"fake/gemini-2.5-pro", "fake/gpt-oss-120b"} {
+		if _, err := Use(e, a, Target{Model: m, Base: base, Key: "paddock", Gateway: true}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := readFile(t, path)
+	if strings.Contains(got, "gemini-2.5-pro") || !strings.Contains(got, `[models."paddock/fake/gpt-oss-120b"]`) || !strings.Contains(got, "[models.k2]") {
+		t.Fatalf("%s", got)
+	}
+	if _, err := Restore(e, a, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, path); got != "default_model = \"k2\"\n\n[models.k2]\nprovider = \"kimi\"\nmodel = \"k2\"\n" {
+		t.Fatalf("restored:\n%s", got)
+	}
+}

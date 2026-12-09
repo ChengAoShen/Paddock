@@ -540,6 +540,36 @@ type RouteEntry struct {
 	AccountID string  `json:"account_id,omitempty"`
 	Tokens    int64   `json:"tokens,omitempty"`
 	CostUSD   float64 `json:"cost_usd,omitempty"`
+	// Reason, TierReason and Decision as the gateway's codes, for the
+	// page to say in the UI language (nil from a gateway that sends none).
+	ReasonCodes  []ReasonCode  `json:"reason_codes,omitempty"`
+	TierCodes    []ReasonCode  `json:"tier_codes,omitempty"`
+	DecisionCode *DecisionCode `json:"decision_code,omitempty"`
+}
+
+// ReasonCode is one of the gateway's reasons as a code with its
+// parameters (internal/gateway/reasons.go).
+type ReasonCode struct {
+	Code string   `json:"code"`
+	Args []string `json:"args,omitempty"`
+}
+
+// Arg is the i-th parameter, "" when there is none.
+func (c ReasonCode) Arg(i int) string {
+	if i < len(c.Args) {
+		return c.Args[i]
+	}
+	return ""
+}
+
+// DecisionCode is an automatic group's decision as codes: the automatic
+// group it was routed as, the model and account it went to, and why that
+// account.
+type DecisionCode struct {
+	Group   string     `json:"group"`
+	Model   string     `json:"model"`
+	Account string     `json:"account,omitempty"`
+	Why     ReasonCode `json:"why"`
 }
 
 // Program is an agent program on a device.
@@ -566,6 +596,14 @@ type Program struct {
 	// UserDefaultMode is the mode the person's own Claude Code defaults to
 	// when it is not the plain one (offered, never inherited).
 	UserDefaultMode string `json:"user_default_mode,omitempty"`
+	// NoMCP: its sessions get no MCP servers (it refuses them), so no team
+	// tools; GatewayOnly: wired to the pool but not run as a session here;
+	// SignIn: its own sign-in that sessions need even through the pool.
+	NoMCP       bool   `json:"no_mcp,omitempty"`
+	// NoAsk: it changes files without asking, whatever the mode.
+	NoAsk bool `json:"no_ask,omitempty"`
+	GatewayOnly bool   `json:"gateway_only,omitempty"`
+	SignIn      string `json:"sign_in,omitempty"`
 }
 
 // Device is a machine of the workspace.
@@ -822,13 +860,16 @@ type ToolCall struct {
 
 // SubAgentRef is a sub-agent the agent started, folded in its conversation.
 type SubAgentRef struct {
-	SessionID string  `json:"session_id"`
-	Name      string  `json:"name"`
-	Task      string  `json:"task"`
-	Status    Status  `json:"status"`
-	Duration  float64 `json:"duration"` // seconds
-	Summary   string  `json:"summary,omitempty"`
-	Tools     int     `json:"tools"`
+	SessionID string `json:"session_id"`
+	// ToolCall is the tool call that runs a sub-agent inside its parent's
+	// session: the Hub names that sub-agent "<parent>:<tool call>".
+	ToolCall string  `json:"tool_call,omitempty"`
+	Name     string  `json:"name"`
+	Task     string  `json:"task"`
+	Status   Status  `json:"status"`
+	Duration float64 `json:"duration"` // seconds
+	Summary  string  `json:"summary,omitempty"`
+	Tools    int     `json:"tools"`
 	// Steps are the tool calls of a sub-agent that runs inside its
 	// parent's session (Claude Code's Task/Agent tool), which has no
 	// session of its own to open: SessionID is empty then.

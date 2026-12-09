@@ -1,7 +1,9 @@
 package session
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -12,10 +14,10 @@ import (
 )
 
 // Between the conversation and the composer, each taking no room when it
-// has nothing to show: the approvals waiting for the person (answered
-// there, wherever the conversation is scrolled; the conversation keeps a
-// line of record), the agent's plan, the messages queued for the next
-// turn, and the work strip (the working line with Stop, the goal).
+// has nothing to show: a line pointing to the approvals waiting for the
+// person (answered on their cards in the conversation), the agent's plan,
+// the messages queued for the next turn, and the work strip (the working
+// line with Stop, the goal).
 
 // dock is the strips.
 func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, items []client.Item) {
@@ -31,10 +33,9 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	full := nui.Can(w, "full")
 	ui.Column(c).Shrink(0).Padding(6, pad, 0, pad).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(760).Gap(6).Children(func() {
-			// The first waiting gets its line; the others are counted, and
-			// come after it.
+			// The first waiting gets its line; the others are counted.
 			if len(aps) > 0 {
-				approvalStrip(c.Key("ap"+aps[0].ID), p, st, w, aps[0], len(aps)-1)
+				approvalStrip(c.Key("ap"+aps[0].ID), p, st, d, aps[0], len(aps)-1)
 			}
 			if len(d.Plan) > 0 {
 				planStrip(c, st, d.Plan)
@@ -49,13 +50,29 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	})
 }
 
-// waitingHere are the approvals of this session still to answer.
+// waitingHere are the approvals still to answer of this session, then of
+// the other agents of its team.
 func waitingHere(d *client.SessionDetail, w *client.Workspace) []client.Approval {
 	if w == nil {
 		return nil
 	}
 	id := d.Agent.ID
-	return approvals.Waiting(w, func(ap client.Approval) bool { return ap.SessionID == id })
+	team := map[string]bool{id: true}
+	for _, a := range d.Team {
+		team[a.ID] = true
+	}
+	aps := approvals.Waiting(w, func(ap client.Approval) bool { return team[ap.SessionID] })
+	slices.SortStableFunc(aps, func(a, b client.Approval) int {
+		return cmp.Compare(boolInt(a.SessionID != id), boolInt(b.SessionID != id))
+	})
+	return aps
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // stripBox is a strip's material: frosted, rounded, as wide as the
@@ -70,61 +87,42 @@ func stripRow(c *ui.Context) ui.Element {
 	return ui.Row(c).MinHeight(34).Gap(8).Padding(2, 6, 2, 12).AlignItems(ui.Center).MinWidth(0)
 }
 
-// approvalStrip is an approval waiting, in one line: what it asks, Deny
-// and Allow once, and a chevron that opens its whole card here (the diff,
-// Always allow, a reason to deny). A question, or a change of mode, has
-// more to choose from than a line holds: Answer opens its card.
-func approvalStrip(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, ap client.Approval, more int) {
+// approvalStrip points to the approval waiting first, in one line: what
+// it asks, how many more wait, and Show, which goes to its card in the
+// conversation (another agent's: its conversation opens, or takes the
+// focus, and goes there). It is answered on the card, not here.
+func approvalStrip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ap client.Approval, more int) {
 	k := nui.Tok(c)
-	box := stripBox(c).BorderColor(k.Orange.Alpha(.6)).Label(nui.T("Waiting for your approval"))
-	if ap.Danger {
-		box.BorderColor(k.Red.Alpha(.5))
+	title := ap.Title
+	if ap.Command != "" && ap.Kind == "execute" {
+		title = ap.Command
 	}
-	open := st.apOpen == ap.ID
-	may := nui.Can(w, "approve")
-	box.Children(func() {
+	text := nui.T("Waiting for your approval: {0}", title)
+	if more > 0 {
+		text += " · " + nui.T("{0} more", more)
+	}
+	other := ap.SessionID != d.Agent.ID
+	tip := text
+	if other && ap.Agent != "" {
+		tip = ap.Agent + " · " + text
+	}
+	stripBox(c).BorderColor(k.Orange.Alpha(.6)).Label(nui.T("Waiting for your approval")).Children(func() {
 		stripRow(c).Children(func() {
-			nui.Icon(c, "checkmark.shield", 14).TextColor(k.OrangeFG)
-			title := ap.Title
-			if ap.Command != "" && ap.Kind == "execute" {
-				title = ap.Command
-			}
-			ui.Text(c, title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(title)
-			if more > 0 {
-				nui.Faint(c, nui.T("+{0} more waiting", more)).Shrink(0)
-			}
-			if !may && !open {
-				return
-			}
-			choices := ap.Kind == "question" || ap.Kind == "mode" || ap.Kind == "continue" || ap.Kind == "workflow_limit"
-			if may && choices && !open {
-				if nui.Btn(c, nui.T("Answer"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					st.apOpen = ap.ID
+			nui.Icon(c, "checkmark.shield", 13).TextColor(k.OrangeFG)
+			ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(tip)
+			if nui.Btn(c, nui.T("Show it"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Tooltip(nui.T("Go to its card")).Clicked() {
+				if !other {
+					st.apGo = ap.ID
+					return
 				}
-				return
-			}
-			if may && !open {
-				if nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Clicked() {
-					approvals.AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
-				}
-				if nui.Btn(c, nui.T("Allow once"), "", nui.BtnPrimary, nui.BtnSm).Shrink(0).Clicked() {
-					approvals.AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
-				}
-			}
-			icon, label := "chevron.up", nui.T("More choices")
-			if open {
-				icon, label = "chevron.down", nui.T("Fewer choices")
-			}
-			if nui.IconBtn(c, icon, label, 12).Clicked() {
-				st.apOpen = ""
-				if !open {
-					st.apOpen = ap.ID
+				stateOf(ap.SessionID).apGo = ap.ID
+				if p.Phone {
+					p.App.Go("/session/" + ap.SessionID)
+				} else {
+					openBeside(p.App, ap.SessionID) // columns.go: or focuses its column
 				}
 			}
 		})
-		if open {
-			ui.Column(c).Padding(0, 6, 6, 6).Children(func() { approvals.Item(c, p, w, ap) })
-		}
 	})
 }
 

@@ -275,3 +275,17 @@ func TestSpentWeekLooksResting(t *testing.T) {
 		t.Fatalf("resting %+v %v", rs, until)
 	}
 }
+
+// An account resting for one cause is listed once, however many of the
+// request's models it serves (group/best lists every model of each
+// provider): before, the 429's words named it once per model.
+func TestRestingListsAnAccountOnce(t *testing.T) {
+	_, g, _ := keyedGW(t, "", "key-one", "key-two")
+	p := g.Providers()[0]
+	p.Accounts()[0].State.Fail(pool.FailQuota, pool.Now().Add(2*time.Hour))
+	p.Accounts()[1].State.Fail(pool.FailRate, time.Time{})
+	rs, _ := g.restingFor([]Target{{Provider: p, Model: "m"}, {Provider: p, Model: "n"}, {Provider: p, Model: "o"}})
+	if len(rs) != 2 {
+		t.Fatalf("%d entries: %s", len(rs), restingText(rs))
+	}
+}

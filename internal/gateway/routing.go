@@ -16,6 +16,11 @@ package gateway
 //     order (as listed), rotate (take turns), usage (least used first),
 //     pace (most left per hour to the reset first). Nearly spent accounts
 //     (≥98 % of a window that limits the model) go last under each.
+//     Accounts whose use no window tells (API keys) go, under smart,
+//     usage and pace, by what the gateway sent them lately. Under those
+//     three, a model's account with pool.LoadStep more conversations on
+//     it (last half hour) than another goes after it, so conversations
+//     started between two readings of the windows spread.
 //  4. Stickiness: a conversation goes back to the account that answered
 //     it last (its prompt cache is there), if that account is still among
 //     the seats (not resting, not spent) and below 98 %. So stickiness
@@ -184,7 +189,9 @@ func (g *Gateway) stickKey(in *inbound) string {
 	h.Write([]byte{0})
 	first, _ := json.Marshal(stripCache(in.hub.Messages[0]))
 	h.Write(first)
-	return in.model + "|h:" + hex.EncodeToString(h.Sum(nil)[:12])
+	// Paddock's session here too: two sessions that began alike (one
+	// prompt given to several) are not one conversation.
+	return in.model + "|" + in.paddock + "|h:" + hex.EncodeToString(h.Sum(nil)[:12])
 }
 
 // stripCache drops cache marks, which agents move from turn to turn.

@@ -174,6 +174,12 @@ CREATE VIRTUAL TABLE message_fts USING fts5(text, content='', contentless_delete
 	`
 ALTER TABLE usage ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0;
 `,
+	// 7: who presented a deliverable version and when (a file written by
+	// a tool is recorded first; presenting it later marks it presented).
+	`
+ALTER TABLE deliverable_versions ADD COLUMN presented_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE deliverable_versions ADD COLUMN presented TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // afterMigration runs Go code in the transaction of a migration (by its

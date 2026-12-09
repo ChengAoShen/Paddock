@@ -147,3 +147,34 @@ func TestSpentComesBackAtReset(t *testing.T) {
 		t.Fatalf("after a's window renewed: %q", got)
 	}
 }
+
+// Keys whose use no window tells go by what was sent to them lately,
+// which counts half after an hour; under least used one whose share is
+// told, with room, goes before them.
+func TestUnknownUseGoesByLately(t *testing.T) {
+	start := time.Now()
+	clock := start
+	Now = func() time.Time { return clock }
+	defer func() { Now = time.Now }()
+	cands := mk(start, "a", -1.0, 0.0, "b", -1.0, 0.0, "c", -1.0, 0.0)
+	cands[0].st.Record("m", ModelUsage{TokensIn: 3000})
+	cands[1].st.Record("m", ModelUsage{TokensIn: 1000})
+	for _, s := range []string{Smart, LeastUsed, Pace} {
+		if got := names(OrderBy(s, cands, clock, 0)); got != "cba" {
+			t.Errorf("%s: %s, want cba", s, got)
+		}
+	}
+	if got := names(OrderBy(Ordered, cands, clock, 0)); got != "abc" {
+		t.Errorf("order: %s", got)
+	}
+	// two hours on, a's 3000 count 750
+	clock = start.Add(2 * time.Hour)
+	if tok, _ := cands[0].st.Lately(clock); tok < 749 || tok > 751 {
+		t.Errorf("a lately after two hours: %v", tok)
+	}
+	// least used: a subscription with room goes before the keys
+	sub := mk(start, "s", 40.0, 2.0)[0]
+	if got := names(OrderBy(LeastUsed, []*acct{cands[2], sub}, clock, 0)); got != "sc" {
+		t.Errorf("least used, told before untold: %s", got)
+	}
+}

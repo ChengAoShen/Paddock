@@ -27,7 +27,7 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 	ui.Row(c).Padding(10, 10, 10, 14).Gap(10).Shrink(0).Children(func() {
 		nui.Logo(c, d.Icon, d.Agent, 18)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, d.Title).FontWeight(600).TextColor(k.Text).SingleLine()
+			ui.Text(c, title(d)).FontWeight(600).TextColor(k.Text).SingleLine()
 			nui.Faint(c, d.Path+" · v"+itoa(d.Version)+" · "+nui.Bytes(d.Size)).Font(nui.Mono).SingleLine()
 		})
 		if msg := saving[d.ID]; msg != "" {
@@ -66,6 +66,8 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 	}
 	body.Children(func() {
 		switch d.Kind {
+		case "url":
+			linkBody(c, d)
 		case "html", "pdf":
 			webBody(c, p, d)
 		case "image":
@@ -74,6 +76,21 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 			textBody(c, p, d)
 		}
 	})
+}
+
+// linkBody is a presented link: the Hub keeps no copy of the page, so it
+// is opened in the browser.
+func linkBody(c *ui.Context, d client.Deliverable) {
+	k := nui.Tok(c)
+	nui.Empty(c, nui.T("This is a link"), func() {
+		ui.Text(c, nui.T("Paddock keeps no copy of a web page. Open it in the browser.")).
+			TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
+		if strings.HasPrefix(d.Path, "http://") || strings.HasPrefix(d.Path, "https://") {
+			if nui.Btn(c, nui.T("Open in browser"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+				c.OpenURL(d.Path)
+			}
+		}
+	}).Grow(1).Justify(ui.Center)
 }
 
 func imageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {

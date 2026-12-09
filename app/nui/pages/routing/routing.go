@@ -168,7 +168,7 @@ func routeLog(c *ui.Context, log []client.RouteEntry) {
 								if n == "" {
 									n = r.Tier
 								}
-								nui.Chip(c, "", nui.T(n)).Tooltip(r.TierReason)
+								nui.Chip(c, "", nui.T(n)).Tooltip(tierWhy(r))
 							}
 						})
 					})
@@ -179,14 +179,8 @@ func routeLog(c *ui.Context, log []client.RouteEntry) {
 						})
 					})
 					row(3, func() {
-						why := whyText(r.Reason)
-						switch {
-						case r.Decision != "":
-							why = r.Decision
-						case r.TierReason != "":
-							why = r.TierReason + " · " + why
-						}
-						ui.Text(c, why).TextColor(k.Text2).SingleLine().Tooltip(why).MinWidth(0)
+						why := whyInLog(r)
+						ui.Text(c, why).TextColor(k.Text2).SingleLine().Tooltip(whyOf(r)).MinWidth(0)
 					})
 					row(4, func() {
 						s := client.StatusDone

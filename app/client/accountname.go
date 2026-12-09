@@ -51,6 +51,11 @@ func NameAccounts(w *Workspace) {
 			e.Account = strings.ReplaceAll(e.Account, p.mask, p.name)
 			e.Decision = strings.ReplaceAll(e.Decision, p.mask, p.name)
 			e.Reason = strings.ReplaceAll(e.Reason, p.mask, p.name)
+			if e.DecisionCode != nil {
+				dc := *e.DecisionCode
+				dc.Account = strings.ReplaceAll(dc.Account, p.mask, p.name)
+				e.DecisionCode = &dc
+			}
 			e.Mask = p.mask
 		}
 	}

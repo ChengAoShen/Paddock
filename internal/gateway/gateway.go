@@ -34,21 +34,26 @@ import (
 
 // Gateway routes model requests.
 type Gateway struct {
-	cfg         *config.Config
-	providers   []providers.Provider
-	byID        map[string]providers.Provider
-	gmu         sync.RWMutex // guards groups, which settings change at run time
-	groups      map[string]config.Group
-	strategy    map[string]string // provider id -> its accounts' strategy
-	log         *slog.Logger
-	prices      *pricing.Table
-	mask        *masking.Masker // nil when masking is off
-	smu         sync.RWMutex    // strategy: PUT /paddock/settings changes it
-	pmu         sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
-	keyed       map[string]bool // providers from gateway.json's keys and presets: the app may edit them
-	sticky      *stickies
-	last        sessionLast // each Paddock session's last account
-	ledger      ledger      // what each session used of each account
+	cfg       *config.Config
+	providers []providers.Provider
+	byID      map[string]providers.Provider
+	gmu       sync.RWMutex // guards groups, which settings change at run time
+	groups    map[string]config.Group
+	strategy  map[string]string // provider id -> its accounts' strategy
+	log       *slog.Logger
+	prices    *pricing.Table
+	mask      *masking.Masker // nil when masking is off
+	smu       sync.RWMutex    // strategy: PUT /paddock/settings changes it
+	pmu       sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
+	keyed     map[string]bool // providers from gateway.json's keys and presets: the app may edit them
+	sticky    *stickies
+	last      sessionLast // each Paddock session's last account
+	// load is each session's account as chosen (claimed before it
+	// answers): how many conversations are on an account now, for
+	// spreading new ones (plan). pickMu makes the choice and the claim one.
+	load        sessionLast
+	pickMu      sync.Mutex
+	ledger      ledger // what each session used of each account
 	routes      routeLog
 	disk        routeDisk         // the routing log on disk (routedisk.go)
 	holds       holds             // sessions waiting for allowance (allowance.go)
@@ -379,6 +384,9 @@ func (g *Gateway) resolve(ctx context.Context, model string, depth int) []Target
 	}
 	if pid, m, ok := strings.Cut(model, "/"); ok {
 		if p := g.provider(pid); p != nil {
+			if rc, ok := p.(providers.Rechecker); ok && rc.Gone(m) {
+				return nil // the vendor no longer has it (dropModel)
+			}
 			return []Target{{Provider: p, Model: m}}
 		}
 	}
@@ -414,9 +422,12 @@ type inbound struct {
 	// difficulty-routed group's chosen tier ref.
 	via                      string
 	tier, tierWhy, tierGroup string
+	tierCodes                []Code // tierWhy as codes
 	// tierFallback says the scored tier served nothing and what the
-	// request went to instead (pickTier).
-	tierFallback string
+	// request went to instead (pickTier), tierFallbackCode as a code.
+	tierFallback     string
+	tierFallbackCode *Code
+	retiered         bool // sent on to another tier after its own refused it (retier)
 	// geminiArray: a Gemini stream asked without alt=sse, answered as a
 	// JSON array of one response.
 	geminiArray bool
@@ -533,7 +544,8 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 		// nothing serves it: a row like any other request's
 		e := RouteEntry{Time: time.Now(), Model: in.model, Session: in.logSession(), AgentSession: in.agentSession(),
 			Group: in.tierGroup, Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback,
-			Status: http.StatusNotFound, Reason: fmt.Sprintf("no provider serves model %q", in.routeAs())}
+			TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode, Status: http.StatusNotFound}
+		e.because(code(ReasonNoProvider, in.routeAs()))
 		if e.Group == "" && strings.HasPrefix(in.model, "group/") {
 			e.Group = strings.TrimPrefix(in.model, "group/")
 		}
@@ -559,12 +571,18 @@ type attemptErr struct {
 
 // seat is one account of one target: the unit routing orders.
 type seat struct {
-	t  Target
-	a  *providers.Account
-	ti int // index of t among the targets
+	t    Target
+	a    *providers.Account
+	ti   int // index of t among the targets
+	load int // the other conversations on the account now (plan)
 }
 
 func (s seat) PoolState() *pool.State { return &s.a.State }
+
+// Load and Group are pool.Loaded: new conversations spread over a model's
+// accounts by how many are on each now.
+func (s seat) Load() int  { return s.load }
+func (s seat) Group() int { return s.ti }
 
 // built is a target's upstream body, built once however many of its
 // accounts are tried.
@@ -593,6 +611,7 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 			p.soonest = t
 		}
 	}
+	on := g.load.active(pool.Now().Add(-activeFor))
 	for i, t := range targets {
 		for _, a := range t.Provider.Accounts() {
 			later(a.State.RestUntil())
@@ -600,7 +619,12 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 				later(until) // a window that limits this model is used up
 				continue
 			}
-			seats = append(seats, seat{t, a, i})
+			ss := on[sessionAcct{Provider: t.Provider.ID(), Account: a.ID}.key()]
+			n := len(ss)
+			if slices.Contains(ss, in.logSession()) {
+				n--
+			}
+			seats = append(seats, seat{t: t, a: a, ti: i, load: n})
 		}
 	}
 	p.ordered = pool.OrderFor(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, targets[0].Model)
@@ -623,7 +647,16 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 }
 
 func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, targets []Target) {
+	// The plan and the claim of its first account are one step, so that
+	// conversations starting together count each other (D4: twenty at
+	// once all went to one account).
+	g.pickMu.Lock()
 	p := g.plan(in, targets, g.turn(in.routeAs()))
+	if len(p.ordered) > 0 {
+		s := p.ordered[0]
+		g.load.set(in.logSession(), sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID})
+	}
+	g.pickMu.Unlock()
 	ordered, ranked, stuck, soonest := p.ordered, p.ranked, p.stuck, p.soonest
 	prev, hadPrev := g.last.get(in.logSession())
 	failed := map[string]pool.Failure{} // accounts that refused this request, by sessionAcct.key
@@ -632,7 +665,8 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	var last *attemptErr
 	var lastSeat seat // the account that gave last
 	start := time.Now()
-	entry := RouteEntry{Time: start, Model: canonicalModel(in.model, targets), Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback}
+	entry := RouteEntry{Time: start, Model: canonicalModel(in.model, targets), Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback,
+		TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode}
 	if strings.HasPrefix(in.model, "group/") {
 		entry.Group = strings.TrimPrefix(in.model, "group/")
 	}
@@ -641,7 +675,11 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	}
 	tried := 0
 	var refused []flowRefusal
+	retiered := false // the request went on to another tier: that route logs it
 	defer func() {
+		if retiered {
+			return
+		}
 		entry.Latency = int(time.Since(start).Milliseconds())
 		g.routes.add(entry)
 		g.flow.add(entry, refused)
@@ -695,16 +733,21 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			if aerr != nil {
 				entry.Status = aerr.status
 			}
+			var why []Code
 			switch {
 			case tried > 1:
-				entry.Reason = fmt.Sprintf("failover: %d earlier tries failed", tried-1)
+				why = append(why, code(ReasonFailover, fmt.Sprint(tried-1)))
 			case i == 0 && stuck:
-				entry.Reason = "session sticky (prompt cache)"
+				why = append(why, code(ReasonSticky))
 			case i == 0:
-				entry.Reason = "first by " + g.orderFor(in.routeAs(), targets)
+				why = append(why, code(ReasonFirstBy, g.orderFor(in.routeAs(), targets)))
 			default:
-				entry.Reason = "earlier accounts resting or lacking the model"
+				why = append(why, code(ReasonOthersResting))
 			}
+			if in.waited > 0 {
+				why = append(why, code(ReasonWaited, in.waited.Round(time.Second).String()))
+			}
+			entry.because(why...)
 			cur := sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID, Label: s.a.Label}
 			switch {
 			case hadPrev && prev.key() != cur.key():
@@ -716,12 +759,10 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 				entry.Why = WhyOrder
 			}
 			if id := entry.Group; IsAutomatic(id) {
-				entry.Decision = g.decide(in, targets, s, i, tried, stuck, ranked)
-			}
-			if in.waited > 0 {
-				entry.Reason += fmt.Sprintf("; waited %s for a Claude Code process", in.waited.Round(time.Second))
+				entry.Decision, entry.DecisionCode = g.decide(in, targets, s, i, tried, stuck, ranked)
 			}
 			g.last.set(in.logSession(), cur)
+			g.load.set(in.logSession(), cur)
 			g.holds.clear(in.logSession())
 			return
 		}
@@ -738,6 +779,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 			if aerr.status == http.StatusNotFound {
 				lacking[s.ti] = true // this provider lacks the model; next target
+				g.dropModel(r.Context(), in, s)
 			} else if !g.mayFailover(s.t.Provider.ID(), aerr) {
 				// switching is off (or only for quota): the error is the agent's
 				entry.Provider, entry.Account, entry.Status = s.t.Provider.ID(), s.a.Label, aerr.status
@@ -747,7 +789,15 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 		}
 	}
-	// Nothing served it. The entry names where it was meant to go: the
+	// Nothing served it. A tiered request whose tier's every account
+	// refused it (each now resting) goes on to a tier with room, once,
+	// rather than wait for its own tier's allowance.
+	if ts := g.retier(r.Context(), in); len(ts) > 0 {
+		retiered = true
+		g.route(w, r, in, ts)
+		return
+	}
+	// The entry names where it was meant to go: the
 	// last account that refused it, else the first the model resolves to.
 	resting, freeAt := g.restingFor(targets)
 	entry.Resting = resting

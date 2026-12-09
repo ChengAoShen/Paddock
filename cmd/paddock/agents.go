@@ -295,15 +295,47 @@ func lineDiff(a, b string) []string {
 	return out
 }
 
-// redact hides what looks like a secret in a printed line.
+// redact hides what looks like a secret in a printed line: the value of a
+// key whose name has a word like key, token or secret in it ("apiKey",
+// "access_token"), not a count named after tokens ("maxTokens").
 func redact(l string) string {
-	low := strings.ToLower(l)
-	for _, k := range []string{"key", "token", "secret", "password", "authorization"} {
-		if strings.Contains(low, k) && !strings.Contains(l, gatewayKey) {
-			if i := strings.IndexAny(l, ":="); i >= 0 {
-				return l[:i+1] + " ***"
-			}
+	i := strings.IndexAny(l, ":=")
+	if i < 0 || strings.Contains(l, gatewayKey) {
+		return l
+	}
+	for _, w := range keyWords(l[:i]) {
+		switch w {
+		case "key", "keys", "apikey", "token", "secret", "password", "passwd", "authorization", "bearer", "credential", "credentials":
+			return l[:i+1] + " ***"
 		}
 	}
 	return l
+}
+
+// keyWords splits a config key into lower-case words at case changes and
+// at anything not a letter or digit: "x-api_maxTokens" is x api max tokens.
+func keyWords(k string) []string {
+	var out []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			out = append(out, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	for _, r := range k {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			if len(cur) > 0 && cur[len(cur)-1] >= 'a' && cur[len(cur)-1] <= 'z' {
+				flush()
+			}
+			cur = append(cur, r)
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			cur = append(cur, r)
+		default:
+			flush()
+		}
+	}
+	flush()
+	return out
 }
