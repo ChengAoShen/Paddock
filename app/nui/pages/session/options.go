@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -157,19 +156,7 @@ func agentRuns(d *client.SessionDetail) bool {
 // (client.PoolModelInPlace). Any other model is a handoff to a new
 // session started on it, which an adapter takes at launch.
 func switchesInPlace(d *client.SessionDetail, model string) bool {
-	if !agentRuns(d) {
-		return false
-	}
-	if ownsModel(d, model) {
-		return true
-	}
-	if _, ok := client.ModelRowFor(d.Models, model); ok {
-		return true
-	}
-	if _, ok := client.SameModelRow(d.Models, model); ok && client.PoolModelInPlace(d.Agent) {
-		return true
-	}
-	return strings.Contains(model, "/") && client.PoolModelInPlace(d.Agent)
+	return nui.SeatInPlace(d.Agent, d.Models, model)
 }
 
 // handedOff reports whether the session was handed off: its work goes on
