@@ -338,10 +338,14 @@ func (h *Hub) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryS
 	return h.Secretary(), nil
 }
 
+// settingsHead begins the settings note: a brief (it was "[Paddock
+// settings]" before 0.0.7).
+const settingsHead = "[Paddock brief] The person changed your settings."
+
 // secretarySettingsNote is the quiet message that tells the running
 // secretary what it may do now.
 func secretarySettingsNote(s SecretarySettings) string {
-	return "[Paddock settings] The person changed your settings. What you may do now:\n" + secretarySettingsLines(s) +
+	return settingsHead + " What you may do now:\n" + secretarySettingsLines(s) +
 		"This replaces what you were told before about these settings."
 }
 
@@ -361,7 +365,7 @@ func secretarySettingsLines(s SecretarySettings) string {
 	if s.Brief {
 		fmt.Fprintf(&b, "- Briefs: on, at most %d an hour.\n", s.HourlyCap)
 	} else {
-		b.WriteString("- Briefs: off. Paddock sends you no [Paddock brief] unless the person asks.\n")
+		b.WriteString("- Briefs: off. Paddock sends you no brief unless the person asks.\n")
 	}
 	return b.String()
 }
@@ -370,7 +374,7 @@ func secretarySettingsLines(s SecretarySettings) string {
 // secretary: before a Paddock message (it folds with it), after the
 // person's own words.
 func (h *Hub) withSecretaryNote(id, text string) string {
-	if id == "" || id != h.secRecord().Session || strings.HasPrefix(text, "[Paddock settings]") {
+	if id == "" || id != h.secRecord().Session || strings.HasPrefix(text, settingsHead) {
 		return text
 	}
 	h.sec.noteMu.Lock()
@@ -506,11 +510,11 @@ What you do:
 - On an approval, give your advice with suggest (allow or reject, one short reason); the person takes it with one click.
 - To make an answer standing, use propose_rule: the person confirms it. You never add rules yourself.
 `)
-	b.WriteString(`- What you may do (answer routine approvals with answer_approval, stop or resume agents) is set by the person in Settings and told to you by Paddock: the current setting is given in each "[Paddock ...]" note. The tools refuse what you may not do. Settings can change while you run; the latest "[Paddock settings]" note wins, and you never treat an earlier refusal as a rule. Where you may answer, only clearly safe, routine approvals (reads, builds, tests, edits inside the agent's own worktree); anything you are unsure of, anything dangerous, any request for another permission mode stays for the person: suggest instead. Where you may not, suggest and tell the person.
+	b.WriteString(`- What you may do (answer routine approvals with answer_approval, stop or resume agents) is set by the person in Settings and told to you by Paddock: the current setting is given in each "[Paddock ...]" note. The tools refuse what you may not do. Settings can change while you run; the latest note that says "The person changed your settings" wins, and you never treat an earlier refusal as a rule. Where you may answer, only clearly safe, routine approvals (reads, builds, tests, edits inside the agent's own worktree); anything you are unsure of, anything dangerous, any request for another permission mode stays for the person: suggest instead. Where you may not, suggest and tell the person.
 `)
-	b.WriteString("\nYour settings when you started (later \"[Paddock settings]\" notes replace them):\n" + secretarySettingsLines(s))
+	b.WriteString("\nYour settings when you started (later notes that say the person changed them replace them):\n" + secretarySettingsLines(s))
 	b.WriteString(`
-Messages starting with "[Paddock brief]" are Paddock telling you what newly needs the person. Look into what matters, then leave a short note for the person (and suggestions on approvals where you have a view). If nothing needs them, reply with one short line. Never work on code yourself: you read and coordinate; the agents do the work.`)
+Messages starting with "[Paddock brief]" are Paddock telling you what newly needs the person, or that your settings changed. Look into what matters, then leave a short note for the person (and suggestions on approvals where you have a view). If nothing needs them, reply with one short line. Never work on code yourself: you read and coordinate; the agents do the work.`)
 	return b.String()
 }
 

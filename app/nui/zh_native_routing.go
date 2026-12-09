@@ -1,7 +1,7 @@
 package nui
 
 // zhNativeRouting are the Chinese of the Routing & groups page: the flow,
-// the automatic groups, the group editor, Try it, export and import.
+// the automatic groups, the group editor, export and import.
 var zhNativeRouting = map[string]string{
 	// the flow
 	"Where requests go": "请求去向",
@@ -76,20 +76,11 @@ var zhNativeRouting = map[string]string{
 	"Move up":         "上移",
 	"Move down":       "下移",
 	"Saved group/{0}": "已保存 group/{0}",
-	"Picks a model by how hard the request is":  "按请求的难度挑模型",
-	"Always the strongest model you have":       "总是用你最强的模型",
-	"A capable model that spares the strongest": "够用的模型，把最强的留着",
-	"The quickest, cheapest model you have":     "最快、最便宜的模型",
-	// Try it
-	"Try it": "试一试",
-	"See where a request would go now, and why. Nothing is sent.": "看看一个请求现在会去哪里、为什么。不会真的发送。",
-	"Short question":           "简短提问",
-	"Long, high effort":        "长提示、高推理强度",
-	"Tool-heavy turn":          "大量工具调用",
-	"{0} on {1}, first by {2}": "{1} 上的 {0}，按{2}排第一",
-	"{0}% used":                "已用 {0}%",
-	"then {0} more":            "之后还有 {0} 个",
-	"Skipped, resting or used up: {0} · {1}":     "跳过（休息中或已用完）：{0} · {1}",
+	"Picks a model by how hard the request is":   "按请求的难度挑模型",
+	"Always the strongest model you have":        "总是用你最强的模型",
+	"A capable model that spares the strongest":  "够用的模型，把最强的留着",
+	"The quickest, cheapest model you have":      "最快、最便宜的模型",
+	"then {0} more":                              "之后还有 {0} 个",
 	"every account for it is resting or used up": "它的账号都在休息或已用完",
 	// export and import
 	"Export routing…":                            "导出路由设置…",

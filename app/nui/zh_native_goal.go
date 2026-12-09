@@ -11,6 +11,7 @@ func init() {
 		"Paddock or the agent restarted":                    "Paddock 或 Agent 重启了",
 		"The program's usage limit was reached":             "程序的用量已到上限",
 		"The agent stopped without saying the goal was met": "Agent 停下了，但没有说目标已达成",
+		"The check failed after the agent said it was done": "Agent 说已完成，但检查没有通过",
 		"{0}: {1}": "{0}：{1}",
 	} {
 		zhNative[en] = zh

@@ -2,6 +2,7 @@ package agentcfg
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"paddock/internal/agentcfg/edit"
+	"paddock/internal/modelinfo"
 )
 
 // Wiring an agent edits its own config files. Before the first change to
@@ -33,6 +35,21 @@ type Target struct {
 	// Base is the gateway's root URL; Key the token agents send it.
 	Base string
 	Key  string
+	// Info is what Paddock knows of Model (FactsAt), which each program is
+	// told in its own words; a field left zero is not known, and a window
+	// not known is told as modelinfo.Unknown.
+	Info modelinfo.Info
+}
+
+// FactsAt is what the gateway at base lists of model ("" when it cannot be
+// asked or does not list it).
+func FactsAt(base, model string) modelinfo.Info {
+	list, err := modelinfo.Fetch(context.Background(), base)
+	if err != nil {
+		return modelinfo.Info{}
+	}
+	in, _ := modelinfo.Find(list, model)
+	return in
 }
 
 // State is where an agent points now, read from its config.

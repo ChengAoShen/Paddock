@@ -61,8 +61,30 @@ func schema(props string, required ...string) json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` + props + `},"required":` + string(req) + `}`)
 }
 
-// Tools lists the bus tools.
-func Tools() []Tool {
+// Tools lists every bus tool: what a program without web search and fetch
+// of its own gets.
+func Tools() []Tool { return ToolsFor(false) }
+
+// ToolsFor lists the bus tools; ownWeb leaves out web_search and
+// web_fetch, for a program that has its own (OwnWeb).
+func ToolsFor(ownWeb bool) []Tool {
+	var out []Tool
+	for _, t := range allTools() {
+		if ownWeb && (t.Name == "web_search" || t.Name == "web_fetch") {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// OwnWeb reports whether an agent program searches and fetches the web
+// itself: Claude Code (WebSearch, WebFetch) and Codex (its web_search
+// tool, which also opens pages). Any other program, known or not, gets
+// Paddock's.
+func OwnWeb(program string) bool { return program == "claude" || program == "codex" }
+
+func allTools() []Tool {
 	return []Tool{
 		{Name: "list_teammates", Description: "List the agents on your team: name, role, agent program, model, status, device, branch and their last report. Includes yourself (marked) and the human (\"you\").",
 			InputSchema: schema(``)},
@@ -74,8 +96,6 @@ func Tools() []Tool {
 			InputSchema: schema(`"timeout_seconds":{"type":"integer","description":"default 50, at most 600"},"from":{"type":"string","description":"only wait for messages from this teammate"}`)},
 		{Name: "delegate", Description: "Hand a sub-task to someone. With `to`, the task goes to that existing teammate. Otherwise Paddock starts a new agent (any vendor: agent = claude, codex, antigravity, opencode, ...; optionally a model) in its own git worktree branched from your current files, adds it to your team and gives it the task. It reports back to you when done.",
 			InputSchema: schema(`"task":{"type":"string","description":"what to do, with everything the agent needs to know"},"to":{"type":"string","description":"existing teammate name or session id"},"agent":{"type":"string"},"model":{"type":"string"},"device":{"type":"string","description":"machine to run on: a device name from list_teammates/the board, \"auto\" (least loaded machine with the agent), or omit for your own machine"},"dir":{"type":"string","description":"the project's checkout on that device (default: same path as your repository)"},"name":{"type":"string","description":"the new teammate's role name, 2-6 characters, in the person's language: e.g. 后端, 前端, 测试, 代码审查 (or Backend, Tests, Review). Name the role, never the vendor, model or an id (not Claude, Codex, GPT, ...). Omit to have one made from the task."},"role":{"type":"string","description":"e.g. frontend, backend, tests, review"}`, "task")},
-		{Name: "ask", Description: "Ask for help by capability, e.g. capability \"vision\" with an image path, \"frontend\", \"review\", \"search\". Paddock routes the question to a teammate with that skill or a suitable model and returns the answer (or says where it will arrive).",
-			InputSchema: schema(`"capability":{"type":"string"},"question":{"type":"string"},"image":{"type":"string","description":"optional image path or URL"}`, "capability", "question")},
 		{Name: "consult", Description: "Ask your team's advisor, a strong model that reads your work and never changes anything, for advice: before substantive work on a non-trivial task, before an irreversible step, or when you are stuck twice on the same thing. Paddock gives it your task, your changes so far and your last messages; it returns the advisor's answer. If it says do not proceed, stop and rethink. Only for teams with an advisor.",
 			InputSchema: schema(`"question":{"type":"string","description":"what you want advice on, concretely"},"context":{"type":"string","description":"optional: your plan, an error, the options you weigh"}`, "question")},
 		{Name: "report", Description: "Report your progress or completion; it shows on the board and is sent to whoever gave you the task. status: working, blocked, done or failed. With an advisor, a done report may first be reviewed: if the advisor asks for changes, the report is held and you get its review.",
@@ -84,8 +104,6 @@ func Tools() []Tool {
 			InputSchema: schema(`"path":{"type":"string"},"snippet":{"type":"string"},"to":{"type":"string"},"note":{"type":"string"}`, "to")},
 		{Name: "present", Description: "Present a finished deliverable to the human: a file (screenshot, page, PDF, report, image) or a URL. It appears on the Deliverables page; presenting the same path again adds a version.",
 			InputSchema: schema(`"path":{"type":"string"},"url":{"type":"string"},"title":{"type":"string"}`)},
-		{Name: "publish", Description: "Publish a file as a share link (currently a local link on this machine).",
-			InputSchema: schema(`"path":{"type":"string"},"title":{"type":"string"}`, "path")},
 		{Name: "web_search", Description: "Search the web; returns titles, URLs and snippets.",
 			InputSchema: schema(`"query":{"type":"string"},"count":{"type":"integer","description":"results, default 8"}`, "query")},
 		{Name: "web_fetch", Description: "Fetch a web page and return its readable text (markdown-ish), or the raw text for non-HTML content.",

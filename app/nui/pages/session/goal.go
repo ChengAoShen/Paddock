@@ -58,32 +58,6 @@ func goalStatusText(s string) string {
 	return s
 }
 
-// goalReason says why a goal paused or failed.
-func goalReason(g *client.Goal) string {
-	var s string
-	switch g.Reason {
-	case client.GoalReasonRounds:
-		s = nui.T("Its rounds ran out; Resume gives as many again")
-	case client.GoalReasonCancelled:
-		s = nui.T("Its turn was stopped")
-	case client.GoalReasonBlocked:
-		s = nui.T("The agent cannot go on")
-	case client.GoalReasonError:
-		s = nui.T("Its turn failed")
-	case client.GoalReasonRestart:
-		s = nui.T("Paddock or the agent restarted")
-	case client.GoalReasonLimited:
-		s = nui.T("The program's usage limit was reached")
-	}
-	if g.Note != "" {
-		if s == "" {
-			return g.Note
-		}
-		return s + ": " + g.Note
-	}
-	return s
-}
-
 // goalRow is the goal in the work strip: "Goal: <objective>", Paddock's
 // round, its state, and Pause or Resume, Edit and Stop (an ended goal's
 // Stop takes it away); under it, quietly, who runs it and why it paused
@@ -138,18 +112,10 @@ func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ful
 			}
 		})
 		// Who runs the goal is in the tooltip: a line for it took room.
-		var why []string
 		if g.Status == client.GoalPaused || g.Status == client.GoalFailed {
-			if r := goalReason(g); r != "" {
-				why = append(why, r)
+			if text := nui.GoalReasonText(g); text != "" {
+				ui.Text(c, text).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Padding(0, 12, 6, 33).Tooltip(text)
 			}
-		}
-		if len(why) > 0 {
-			text := why[0]
-			for _, s := range why[1:] {
-				text += " · " + s
-			}
-			ui.Text(c, text).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Padding(0, 12, 6, 33).Tooltip(text)
 		}
 	})
 }

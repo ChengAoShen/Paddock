@@ -157,7 +157,7 @@ func TestConsultRoundTrip(t *testing.T) {
 		t.Fatal("no consultation")
 	}
 	q := hist[0].Text()
-	for _, want := range []string{"[Paddock consult] c-", `"lead"`, "## The task", "add.go", "## Context it gives\n\nmy plan: one test", "## Question\n\n" + inner} {
+	for _, want := range []string{"[Paddock review] c-", `"lead"`, "## The task", "add.go", "## Context it gives\n\nmy plan: one test", "## Question\n\n" + inner} {
 		if !strings.Contains(q, want) {
 			t.Errorf("consultation lacks %q:\n%s", want, q)
 		}
@@ -251,7 +251,7 @@ func TestReviewGate(t *testing.T) {
 	_, _ = e.h.db.UpdateSession(me.ID, func(x *store.Session) { x.ReportStatus = "working" })
 	revise := "added Add\nVERDICT: revise"
 	res = e.call(t, me.ID, "report", map[string]string{"status": "done", "summary": revise})
-	if !strings.HasPrefix(res.Joined(), "[Paddock advisor] Held") || !strings.Contains(res.Joined(), "review 1 of 2") {
+	if !strings.HasPrefix(res.Joined(), "[Paddock review] Held") || !strings.Contains(res.Joined(), "review 1 of 2") {
 		t.Fatalf("held: %s", res.Joined())
 	}
 	if x, _ := e.h.db.Session(me.ID); x.ReportStatus != "working" {
@@ -313,7 +313,7 @@ func TestConsultLate(t *testing.T) {
 		e.h.Flush()
 		hist, _ := e.h.db.History(me.ID)
 		for _, m := range hist {
-			if m.Role == "user" && strings.HasPrefix(m.Text(), "[Paddock advisor answer]") && strings.Contains(m.Text(), "Fine.") {
+			if m.Role == "user" && strings.HasPrefix(m.Text(), "[Paddock review] The advisor's answer") && strings.Contains(m.Text(), "Fine.") {
 				return true
 			}
 		}

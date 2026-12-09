@@ -21,12 +21,10 @@ import (
 )
 
 // Models used through the gateway. Options and the environment
-// (PADDOCK_CHEAP_MODEL, PADDOCK_ASK_MODEL, PADDOCK_VISION_MODEL,
-// PADDOCK_IMAGE_MODEL) pick them; otherwise one is chosen from the
-// gateway's model list by name.
+// (PADDOCK_CHEAP_MODEL, PADDOCK_VISION_MODEL, PADDOCK_IMAGE_MODEL) pick
+// them; otherwise one is chosen from the gateway's model list by name.
 var modelHints = map[string][]string{
 	"cheap":  {"haiku", "mini", "luna", "flash", "lite", "nano", "small"},
-	"ask":    {"sonnet", "sol", "gpt-5", "gpt-6", "pro", "large"},
 	"vision": {"sonnet", "sol", "gpt-5", "gpt-6", "gemini", "vl", "vision"},
 	"image":  {"sol", "gpt-5", "gpt-6", "terra", "astra"},
 }
@@ -36,8 +34,6 @@ func (h *Hub) model(purpose string) string {
 	switch purpose {
 	case "cheap":
 		set = firstNonEmpty(h.opts.CheapModel, os.Getenv("PADDOCK_CHEAP_MODEL"))
-	case "ask":
-		set = firstNonEmpty(h.opts.AskModel, os.Getenv("PADDOCK_ASK_MODEL"))
 	case "vision":
 		set = firstNonEmpty(h.opts.VisionModel, os.Getenv("PADDOCK_VISION_MODEL"))
 	case "image":
@@ -346,51 +342,6 @@ func (h *Hub) vision(ctx context.Context, me store.Session, image, question stri
 	ans, err := h.complete(ctx, h.model("vision"), "Answer questions about the image precisely and concisely.", question, &llmImage{data: data, mime: mt, url: url})
 	if err != nil {
 		return mcpbus.Errorf("vision: %v", err), nil
-	}
-	return mcpbus.Text(ans), nil
-}
-
-// ask routes a question by capability: vision questions to a vision
-// model, search to web_search, a teammate whose name or role matches,
-// else a capable model through the gateway.
-func (h *Hub) ask(ctx context.Context, me store.Session, capability, question, image string) (mcpbus.Result, error) {
-	if strings.TrimSpace(question) == "" {
-		return mcpbus.Errorf("give a question"), nil
-	}
-	c := strings.ToLower(strings.TrimSpace(capability))
-	switch {
-	case image != "" || c == "vision" || c == "image" || c == "see" || strings.Contains(c, "vision"):
-		if image == "" {
-			return mcpbus.Errorf("vision questions need an image (path, URL or attachment hash)"), nil
-		}
-		return h.vision(ctx, me, image, question)
-	case c == "search" || c == "web" || strings.Contains(c, "search"):
-		return h.webSearch(ctx, question, 8)
-	}
-	if me.Team != "" && c != "" {
-		ms, _ := h.members(me.Team)
-		for _, x := range ms {
-			if x.ID == me.ID {
-				continue
-			}
-			if strings.Contains(strings.ToLower(x.Role), c) || strings.Contains(strings.ToLower(x.Name), c) {
-				if _, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: x.ID, Kind: "question",
-					Text: fmt.Sprintf("Question (%s): %s", capability, question)}, []string{x.ID}); err != nil {
-					return mcpbus.Result{}, err
-				}
-				return mcpbus.Text(fmt.Sprintf("Asked %s (%s); the answer will arrive in your inbox — use wait_for_message(from=%q).", x.Name, x.Role, x.Name)), nil
-			}
-		}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	sys := "You are an expert consulted by an AI coding agent"
-	if capability != "" {
-		sys += " for your " + capability + " expertise"
-	}
-	ans, err := h.complete(ctx, h.model("ask"), sys+". Answer directly and concisely.", question, nil)
-	if err != nil {
-		return mcpbus.Errorf("ask: %v", err), nil
 	}
 	return mcpbus.Text(ans), nil
 }

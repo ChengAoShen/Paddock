@@ -4,7 +4,6 @@
 package routing
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -34,7 +33,6 @@ type state struct {
 	ed     *editor // the group being made, edited or pinned
 	del    string  // the group whose delete is being confirmed
 	delErr error
-	try    tryState
 	im     importState
 }
 
@@ -94,10 +92,6 @@ func view(c *ui.Context, p *nui.Page) {
 			flowView(c, p, w, &st.flow)
 		}
 		groupsSection(c, p, w, st, edit)
-		if !w.Hub.OldRouting {
-			trySection(c, p, w, &st.try)
-		}
-		failoverCard(c, p, w, edit)
 		// The log.
 		nui.SectLabel(c, nui.T("Recent requests")).Margin(4, 0, 8, 0)
 		if len(w.RouteLog) == 0 {
@@ -114,40 +108,6 @@ func view(c *ui.Context, p *nui.Page) {
 // one that has the routing routes. Otherwise the page only shows.
 func canEdit(w *client.Workspace) bool {
 	return (w.Hub.Perm == "" || w.Hub.Perm == "full") && !w.Hub.OldRouting
-}
-
-// failoverCard is when the gateway switches accounts.
-func failoverCard(c *ui.Context, p *nui.Page, w *client.Workspace, edit bool) {
-	k := nui.Tok(c)
-	nui.Card(c).Padding(14, 16).Margin(0, 0, 22, 0).Children(func() {
-		ui.Row(c).Wrap().Gap(16).Children(func() {
-			ui.Column(c).Grow(1).Basis(240).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, nui.T("Switch accounts automatically")).FontWeight(600).TextColor(k.Text)
-				ui.Text(c, nui.T("Switches to the next account when one fails")).
-					FontSize(nui.FSSm).TextColor(k.Text3)
-			})
-			mode := w.Failover
-			if mode == "" {
-				mode = "on"
-			}
-			ui.Row(c).AlignSelf(ui.Center).Children(func() {
-				if !edit {
-					ui.Text(c, nui.T(failoverName[mode])).FontSize(nui.FSSm).TextColor(k.Text2)
-					return
-				}
-				if nui.Seg(c, &mode, nui.Opts("on", nui.T("On"), "quota", nui.T("Only when out of quota"), "off", nui.T("Off"))).Changed() {
-					m := mode
-					p.App.Do(func(ctx context.Context, s client.Source) error {
-						fs, ok := s.(client.FailoverSetter)
-						if !ok {
-							return client.ErrUnsupported
-						}
-						return fs.SetFailover(ctx, m)
-					}, nil)
-				}
-			})
-		})
-	})
 }
 
 // routeLog is the table of recent requests (table.t): time, model with

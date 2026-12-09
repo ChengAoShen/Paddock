@@ -93,7 +93,7 @@ func TestSplitFlow(t *testing.T) {
 				first += b.Text + "\n"
 			}
 		}
-		if !strings.Contains(first, "[Paddock split]") || strings.Contains(first, secret) {
+		if !strings.Contains(first, "[Paddock handoff] This conversation is one line") || strings.Contains(first, secret) {
 			t.Fatalf("line %s history: %q", ln.Session, first)
 		}
 	}

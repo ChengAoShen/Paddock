@@ -54,7 +54,7 @@ func (m *Mock) StopBackground(ctx context.Context, id, tid string) error {
 	return fmt.Errorf("no background task %s", tid)
 }
 
-func (m *Mock) ControlGoal(ctx context.Context, id, action, objective string) error {
+func (m *Mock) ControlGoal(ctx context.Context, id, action, objective string, check ...string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.st.sessions[id]
@@ -63,6 +63,9 @@ func (m *Mock) ControlGoal(ctx context.Context, id, action, objective string) er
 	}
 	if err := m.goalLocked(d, action, objective); err != nil {
 		return err
+	}
+	if c := strings.TrimSpace(strings.Join(check, "")); c != "" && action == GoalSet && d.Goal != nil {
+		d.Goal.Check = c
 	}
 	m.notify(Change{Kind: "session", SessionID: id})
 	return nil
