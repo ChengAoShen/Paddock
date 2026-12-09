@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"net"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -316,5 +317,51 @@ func TestHandshakeTimeout(t *testing.T) {
 	defer cancel()
 	if _, err := Client(ctx, a, ClientConfig{Static: dev, PeerStatic: hub.Public}); err == nil {
 		t.Fatal("handshake did not time out")
+	}
+}
+
+// A handshake that succeeded keeps its connection when the context it ran
+// under ends just after: callers bound only the handshake with it (the Hub
+// cancels at once, devices on return). The watcher that closed the
+// connection on a timeout could still pick the ended context once fn had
+// returned, and the new session's first read failed (relay: EOF and
+// connection reset in the remote tests under load). One P makes the
+// watcher run late, as a loaded machine does.
+func TestHandshakeContextEndingAfterSuccess(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	hub, dev := key(t), key(t)
+	for i := 0; i < 200; i++ {
+		a, b := Pipe()
+		ch := make(chan result, 1)
+		go func() {
+			ctx, cancel := context.WithCancel(context.Background())
+			s, err := Server(ctx, b, ServerConfig{Static: hub})
+			cancel()
+			ch <- result{s, err}
+		}()
+		ctx, cancel := context.WithCancel(context.Background())
+		cs, err := Client(ctx, a, ClientConfig{Static: dev, PeerStatic: hub.Public})
+		cancel()
+		r := <-ch
+		if err != nil || r.err != nil {
+			t.Fatalf("handshake %d: client %v, server %v", i, err, r.err)
+		}
+		// Let a late watcher run before the sessions are used.
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+		if err := cs.Send([]byte("ping")); err != nil {
+			t.Fatalf("round %d: client send: %v", i, err)
+		}
+		if p, err := r.s.Recv(); err != nil || string(p) != "ping" {
+			t.Fatalf("round %d: server got %q, %v", i, p, err)
+		}
+		if err := r.s.Send([]byte("pong")); err != nil {
+			t.Fatalf("round %d: server send: %v", i, err)
+		}
+		if p, err := cs.Recv(); err != nil || string(p) != "pong" {
+			t.Fatalf("round %d: client got %q, %v", i, p, err)
+		}
+		cs.Close()
+		r.s.Close()
 	}
 }
