@@ -126,7 +126,7 @@ func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, widt
 // tasksSheet is the panel as a phone's sheet.
 func tasksSheet(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	k := nui.Tok(c)
-	ui.DialogBase(c, &st.bg.open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, &st.bg.open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.ScrimSoft).Justify(ui.End).AlignItems(ui.Stretch)
 		_, h := c.Size()
 		panel.MaxHeight(h*.8).Radius(18, 18, 0, 0).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(nui.T("Background tasks"))
@@ -326,7 +326,7 @@ func reviewDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		ra.open = false
 		sendCommand(p, d.Agent.ID, "/"+ra.cmd+" "+v)
 	}
-	ui.DialogBase(c, &ra.open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, &ra.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(ra.value) != "")}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
 		panel.Width(400).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
 		panel.Children(func() {
@@ -555,7 +555,7 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 		ga.open = false
 		sendCommand(p, d.Agent.ID, "/"+client.CmdGoal+" "+v)
 	}
-	ui.DialogBase(c, &ga.open, func(backdrop, panel ui.Element) {
+	nui.GuardDialog(c, &ga.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(ga.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
 		panel.Width(460).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
 		panel.Children(func() {

@@ -4,6 +4,12 @@ package nui
 // Hub, and the sign-ins on other machines it offers to add
 // (pages/quotas/pool.go).
 var zhNativePool = map[string]string{
+	"A sign-in is still waiting":                             "还有一个登录在等待",
+	"Go back to it":                                          "回到登录",
+	"Stop the sign-in?":                                      "停止登录？",
+	"The account is not added until it is done.":             "登录完成之前，账号不会加入。",
+	"Keep waiting":                                           "继续等待",
+	"Stop the sign-in":                                       "停止登录",
 	"{0}'s pool, shared by every machine":                    "{0} 上的额度池，所有机器共用",
 	"On other machines, not in the pool":                     "其他机器上的登录，尚未加入",
 	"Sign in on {0}":                                         "在 {0} 上登录",

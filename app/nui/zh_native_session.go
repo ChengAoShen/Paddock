@@ -3,6 +3,16 @@ package nui
 // zhNativeSession are the Chinese of strings only the native session page
 // has.
 var zhNativeSession = map[string]string{
+	"Ran a command":      "运行了 1 条命令",
+	"Ran {0} commands":   "运行了 {0} 条命令",
+	"Read a file":        "读了 1 个文件",
+	"Read {0} files":     "读了 {0} 个文件",
+	"Searched once":      "搜索了 1 次",
+	"Searched {0} times": "搜索了 {0} 次",
+	"Opened a page":      "打开了 1 个网页",
+	"Opened {0} pages":   "打开了 {0} 个网页",
+	"One more step":      "另有 1 步",
+	"{0} more steps":     "另有 {0} 步",
 	"The agent could not read Paddock's request.": "Agent 无法读取 Paddock 的请求。",
 	"The agent does not support this.":            "Agent 不支持此操作。",
 	"The agent did not accept what it was asked.": "Agent 不接受这个请求。",

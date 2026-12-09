@@ -252,7 +252,7 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 				startMakeHub(p, st, h.fingerprint)
 			}
 		}
-	})
+	}, nui.Busy(h.busy || h.started || h.password != ""))
 	if !open {
 		st.hub = hubState{}
 	}

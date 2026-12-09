@@ -10,6 +10,10 @@ func init() {
 		"Managing subscriptions needs full permission on {0}":                                            "管理订阅需要 {0} 上的完全权限",
 		"You sign in here and the account is kept on {0}":                                                "在这里登录，账号保存在 {0} 上",
 		"When the page shows a code, or ends on a page that does not load, paste it or its address here": "页面显示代码，或最后停在打不开的页面时，把代码或那个地址粘贴到这里",
+		"Signing in needs full permission on {0}":                                                        "登录需要 {0} 上的完全权限",
+		"The last page will not load: copy its address here":                                             "最后一页会打不开：把它的地址复制到这里",
+		"Signed in. Go back to Paddock.":                                                                 "已登录，请回到 Paddock。",
+		"The sign-in did not finish. Go back to Paddock.":                                                "登录没有完成，请回到 Paddock。",
 		"Changing routing needs full permission on {0}":                                                  "修改路由需要 {0} 上的完全权限",
 		"Update Paddock on {0} to manage routing from here":                                              "请先更新 {0} 上的 Paddock 才能在这里管理路由",
 		// The Hub refusing a request of this machine.

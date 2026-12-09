@@ -145,6 +145,9 @@ func view(c *ui.Context, p *nui.Page) {
 				})
 			}
 			whose()
+			if full {
+				keptSignIn(c, p)
+			}
 			stats(false)
 			cards()
 			otherMachines(c, p, w, full)
@@ -165,6 +168,9 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			stats(true)
 		})
+		if full {
+			keptSignIn(c, p)
+		}
 		ui.Row(c).Shrink(0).Children(func() {
 			var opts []nui.Option
 			for _, f := range filters {
@@ -593,5 +599,5 @@ func keyEditDialog(c *ui.Context, p *nui.Page) {
 			keyEdit.open, keyEdit.key = false, "" // the key is the Hub's to keep, not this app's
 			p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.SetProviderKey(ctx, prov, key) }, nil)
 		}
-	})
+	}, nui.Busy(strings.TrimSpace(keyEdit.key) != ""))
 }

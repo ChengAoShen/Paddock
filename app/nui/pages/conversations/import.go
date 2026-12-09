@@ -189,7 +189,7 @@ func importDialog(c *ui.Context, p *nui.Page) {
 				}
 			})
 		}
-	})
+	}, nui.Busy(len(imp.pick) > 0))
 	if !imp.open {
 		imp.busy = false
 	}

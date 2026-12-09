@@ -68,6 +68,9 @@ func startDesktop() {
 	// The main window, hidden by ⌘W, shows again from the Dock icon.
 	mygo.App.OnActivate(func(visible bool) {
 		if !visible {
+			if d.win.IsMinimized() {
+				d.win.Restore()
+			}
 			d.win.Show()
 		}
 	})

@@ -2,6 +2,7 @@ package quotas
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -36,11 +37,101 @@ var addForm struct {
 	sign         *client.SignIn // the sign-in running, or the one that failed
 	paste        string
 	openPage     bool // open sign.URL in the next frame
+	asking       bool // Escape asked whether to stop the waiting sign-in
+	// relay listens, on a joined machine, where the sign-in's page sends
+	// the browser back, and hands that to the Hub; noRelay: it could not
+	// (the port is taken here), so the paste box is the way.
+	relay   *client.CallbackRelay
+	noRelay bool
+}
+
+// relayCallback is client.RelayCallback; a var for tests.
+var relayCallback = client.RelayCallback
+
+// closeRelay stops listening for the browser: the sign-in ended, was
+// canceled or let go.
+func closeRelay() {
+	addForm.relay.Close()
+	addForm.relay, addForm.noRelay = nil, false
+}
+
+// joined: this app works against another machine's Hub, whose sign-in
+// sends the browser back to a port on the Hub, not here.
+func joined(p *nui.Page) bool {
+	w := p.Workspace()
+	return w != nil && w.Source == "hub"
+}
+
+// startRelay listens on this machine for the browser coming back from
+// sign-in s, which the Hub runs, and hands the address it brings to the
+// Hub, as the paste box does.
+func startRelay(p *nui.Page, si client.SignIns, s *client.SignIn) {
+	closeRelay()
+	if !joined(p) || !s.Paste {
+		return
+	}
+	id := s.ID
+	paste := func(ctx context.Context, text string) (*client.SignIn, error) {
+		return si.PasteSignIn(ctx, id, text)
+	}
+	result := func(s *client.SignIn, err error) {
+		p.App.Update(func() {
+			f := &addForm
+			if f.sign == nil || f.sign.ID != id {
+				return
+			}
+			if err != nil {
+				f.err = nui.ErrText(err)
+				return
+			}
+			if s != nil && s.State != "waiting" {
+				signInOver(p, s)
+			}
+		})
+	}
+	r, err := relayCallback(s, paste, result, client.RelayPages{
+		Done:   nui.T("Signed in. Go back to Paddock."),
+		Failed: nui.T("The sign-in did not finish. Go back to Paddock."),
+	})
+	switch {
+	case err == nil:
+		addForm.relay = r
+	case !errors.Is(err, client.ErrNoCallback):
+		addForm.noRelay = true // the port is taken here
+	}
+}
+
+// signWaiting: a sign-in was started and is waited for.
+func signWaiting() bool { return addForm.sign != nil && addForm.sign.State == "waiting" }
+
+// addBusy: the dialog has work in it a stray click must not lose: a
+// sign-in waiting (its code or page shown), a request running, a key or
+// a pasted code typed.
+func addBusy() bool {
+	f := &addForm
+	return signWaiting() || f.busy || strings.TrimSpace(f.key) != "" || strings.TrimSpace(f.paste) != ""
+}
+
+// keptSignIn is the line the page shows while a sign-in waits and its
+// dialog is closed: the way back to it.
+func keptSignIn(c *ui.Context, p *nui.Page) {
+	if !signWaiting() || addForm.app != p.App || p.Query("add") != "" {
+		return
+	}
+	k := nui.Tok(c)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Spinner(c).Size(14, 14)
+		ui.Text(c, nui.T("A sign-in is still waiting")).FontSize(nui.FSSm).TextColor(k.Text2).Grow(1).MinWidth(0)
+		if nui.Btn(c, nui.T("Go back to it"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
+			p.Replace("/quotas?add=1")
+		}
+	})
 }
 
 func resetAdd() {
 	f := &addForm
-	f.vendor, f.way, f.plan, f.key, f.err, f.sign, f.paste, f.busy, f.openPage = "", "", "", "", "", nil, "", false, false
+	closeRelay()
+	f.vendor, f.way, f.plan, f.key, f.err, f.sign, f.paste, f.busy, f.openPage, f.asking = "", "", "", "", "", nil, "", false, false, false
 }
 
 // addDialog is "Add a subscription or API key", open while the query
@@ -72,10 +163,29 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(none).Clicked() {
 			open = false
 		}
-	})
-	if was && !open {
+	}, nui.Busy(addBusy()), nui.EscapeAsks(func() {
+		if signWaiting() {
+			addForm.asking = true // Escape asks before it drops a sign-in
+		} else {
+			open = false
+		}
+	}))
+	stop := false
+	if open && addForm.asking {
+		switch ui.AlertDialog(c, &addForm.asking, nui.T("Stop the sign-in?"),
+			nui.T("The account is not added until it is done."), nui.T("Keep waiting"), nui.T("Stop the sign-in")) {
+		case 1:
+			stop = true
+		}
+	}
+	if stop || was && !open && !signWaiting() {
 		cancelSignIn(si)
 		resetAdd()
+		p.Replace("/quotas")
+	} else if was && !open {
+		// Closed with a sign-in waiting: it is kept, and the page offers
+		// the way back to it.
+		addForm.asking = false
 		p.Replace("/quotas")
 	}
 }
@@ -91,6 +201,7 @@ func cancelSignIn(si client.SignIns) {
 			_ = si.CancelSignIn(ctx, id)
 		}()
 	}
+	closeRelay()
 	f.sign, f.paste = nil, ""
 }
 
@@ -197,6 +308,11 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 		cancelSignIn(si)
 		s = nil
 	}
+	if w := p.Workspace(); !nui.Can(w, "full") {
+		// the Hub refuses sign-ins from a device without full permission
+		ui.Text(c, nui.T("Signing in needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
+		return
+	}
 	if s == nil || s.State != "waiting" {
 		if w := p.Workspace(); w != nil && w.Source == "hub" {
 			ui.Text(c, nui.T("You sign in here and the account is kept on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
@@ -247,10 +363,14 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 		ui.Spinner(c).Size(14, 14)
 		ui.Text(c, nui.T("Waiting for the sign-in…")).FontSize(nui.FSSm).TextColor(k.Text2)
 	})
+	if s.Paste && f.noRelay {
+		// the port the page comes back to is taken here: say so first
+		nui.Notice(c, nui.T("The last page will not load: copy its address here"))
+	}
 	if s.Paste {
 		ui.Column(c).Gap(6).Children(func() {
 			hint := nui.T("If the page shows a code, paste it here")
-			if w := p.Workspace(); w != nil && w.Source == "hub" {
+			if joined(p) {
 				// The page sends the browser back to the Hub's own address,
 				// which this machine's browser cannot reach.
 				hint = nui.T("When the page shows a code, or ends on a page that does not load, paste it or its address here")
@@ -295,6 +415,7 @@ func startSignIn(p *nui.Page, si client.SignIns, kind string, live bool) {
 			f.sign, f.paste = s, ""
 			// the sample's pages go nowhere: open only the gateway's
 			f.openPage = live
+			startRelay(p, si, s)
 		})
 		if err == nil {
 			go followSignIn(p, si, s.ID)
@@ -333,6 +454,7 @@ func signInOver(p *nui.Page, s *client.SignIn) {
 	if f.sign == nil || f.sign.ID != s.ID {
 		return
 	}
+	closeRelay()
 	switch s.State {
 	case "done":
 		switch {
