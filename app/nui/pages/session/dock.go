@@ -13,15 +13,15 @@ import (
 
 // Between the conversation and the composer, each taking no room when it
 // has nothing to show: the approvals waiting for the person (answered
-// there, wherever the conversation is scrolled), the messages queued for
-// the next turn, and the work strip (the working line with Stop, the
-// goal).
+// there, wherever the conversation is scrolled; the conversation keeps a
+// line of record), the agent's plan, the messages queued for the next
+// turn, and the work strip (the working line with Stop, the goal).
 
-// dock is the three strips.
+// dock is the strips.
 func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, items []client.Item) {
 	aps := waitingHere(d, w)
 	working := d.Busy || d.Agent.Status == client.StatusRunning
-	if len(aps) == 0 && len(d.Queue) == 0 && !working && d.Goal == nil {
+	if len(aps) == 0 && len(d.Plan) == 0 && len(d.Queue) == 0 && !working && d.Goal == nil {
 		return
 	}
 	pad := float32(24)
@@ -32,9 +32,12 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	ui.Column(c).Shrink(0).Padding(6, pad, 0, pad).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(760).Gap(6).Children(func() {
 			// The first waiting gets its line; the others are counted, and
-			// their cards are in the conversation.
+			// come after it.
 			if len(aps) > 0 {
 				approvalStrip(c.Key("ap"+aps[0].ID), p, st, w, aps[0], len(aps)-1)
+			}
+			if len(d.Plan) > 0 {
+				planStrip(c, st, d.Plan)
 			}
 			if len(d.Queue) > 0 {
 				queueTray(c, p, st, d, full)
@@ -68,14 +71,17 @@ func stripRow(c *ui.Context) ui.Element {
 }
 
 // approvalStrip is an approval waiting, in one line: what it asks, Deny
-// and Allow once. A question, or a change of mode, has more to choose
-// from than a line holds: Answer goes to its card in the conversation.
+// and Allow once, and a chevron that opens its whole card here (the diff,
+// Always allow, a reason to deny). A question, or a change of mode, has
+// more to choose from than a line holds: Answer opens its card.
 func approvalStrip(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, ap client.Approval, more int) {
 	k := nui.Tok(c)
 	box := stripBox(c).BorderColor(k.Orange.Alpha(.6)).Label(nui.T("Waiting for your approval"))
 	if ap.Danger {
 		box.BorderColor(k.Red.Alpha(.5))
 	}
+	open := st.apOpen == ap.ID
+	may := nui.Can(w, "approve")
 	box.Children(func() {
 		stripRow(c).Children(func() {
 			nui.Icon(c, "checkmark.shield", 14).TextColor(k.OrangeFG)
@@ -85,24 +91,95 @@ func approvalStrip(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, a
 			}
 			ui.Text(c, title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(title)
 			if more > 0 {
-				nui.Faint(c, nui.T("+{0} more waiting", more)).Shrink(0).Tooltip(nui.T("Their cards are in the conversation"))
+				nui.Faint(c, nui.T("+{0} more waiting", more)).Shrink(0)
 			}
-			if !nui.Can(w, "approve") {
+			if !may && !open {
 				return
 			}
-			if ap.Kind == "question" || ap.Kind == "mode" || ap.Kind == "continue" {
+			choices := ap.Kind == "question" || ap.Kind == "mode" || ap.Kind == "continue" || ap.Kind == "workflow_limit"
+			if may && choices && !open {
 				if nui.Btn(c, nui.T("Answer"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					if i, ok := st.apRows[ap.ID]; ok {
-						st.list.ScrollTo(i, ui.Center)
-					}
+					st.apOpen = ap.ID
 				}
 				return
 			}
-			if nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Clicked() {
-				approvals.AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
+			if may && !open {
+				if nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Clicked() {
+					approvals.AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
+				}
+				if nui.Btn(c, nui.T("Allow once"), "", nui.BtnPrimary, nui.BtnSm).Shrink(0).Clicked() {
+					approvals.AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
+				}
 			}
-			if nui.Btn(c, nui.T("Allow once"), "", nui.BtnPrimary, nui.BtnSm).Shrink(0).Clicked() {
-				approvals.AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
+			icon, label := "chevron.up", nui.T("More choices")
+			if open {
+				icon, label = "chevron.down", nui.T("Fewer choices")
+			}
+			if nui.IconBtn(c, icon, label, 12).Clicked() {
+				st.apOpen = ""
+				if !open {
+					st.apOpen = ap.ID
+				}
+			}
+		})
+		if open {
+			ui.Column(c).Padding(0, 6, 6, 6).Children(func() { approvals.Item(c, p, w, ap) })
+		}
+	})
+}
+
+// planStrip is the agent's plan in a line, "Plan 3/4 · the item in
+// progress"; a click opens its list, the items done struck through.
+func planStrip(c *ui.Context, st *state, plan []client.PlanEntry) {
+	k := nui.Tok(c)
+	done, now := 0, ""
+	for _, e := range plan {
+		switch e.Status {
+		case "completed":
+			done++
+		case "in_progress":
+			if now == "" {
+				now = e.Content
+			}
+		}
+	}
+	head := nui.T("Plan {0}/{1}", done, len(plan))
+	if now != "" {
+		head += " · " + now
+	}
+	stripBox(c).Label(nui.T("Plan")).Children(func() {
+		b := ui.ButtonBase(c).MinHeight(30).Gap(8).Padding(2, 12).Justify(ui.Start).MinWidth(0).Expanded(st.planOpen).Label(head)
+		if b.Clicked() {
+			st.planOpen = !st.planOpen
+		}
+		b.Children(func() {
+			nui.Icon(c, "list.bullet", 13).TextColor(k.Text3)
+			ui.Text(c, head).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(head)
+			icon := "chevron.up"
+			if st.planOpen {
+				icon = "chevron.down"
+			}
+			nui.Icon(c, icon, 11).TextColor(k.Text3)
+		})
+		if !st.planOpen {
+			return
+		}
+		ui.Column(c).Gap(4).Padding(0, 12, 8, 12).Children(func() {
+			for i, e := range plan {
+				ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Start).Children(func() {
+					icon, col := "circle", k.Text3
+					switch e.Status {
+					case "completed":
+						icon, col = "check", k.GreenFG
+					case "in_progress":
+						icon, col = "chevron.right", k.AccentInk
+					}
+					ui.Box(c).Width(14).Shrink(0).PaddingTop(3).TextColor(col).Children(func() { nui.Icon(c, icon, 12) })
+					t := ui.Text(c, e.Content).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
+					if e.Status == "completed" {
+						t.TextColor(k.Text3).Strikethrough()
+					}
+				})
 			}
 		})
 	})

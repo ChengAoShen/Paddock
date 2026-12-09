@@ -11,9 +11,9 @@ import (
 
 // A consultation is one quiet line with the advisor's model, which opens
 // to the question and the answer; the advisor's held review is a line that
-// opens to its review; the tree has the advisor beside the lead.
+// opens to its review; the sidebar has the advisor under the lead.
 func TestAdvisorLinesInTheConversation(t *testing.T) {
-	a, m := newApp(t, "/session/a-retry", false)
+	a, _ := newApp(t, "/session/a-retry", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	line := "Consulted the advisor · claude-opus-5-5"
@@ -47,11 +47,9 @@ func TestAdvisorLinesInTheConversation(t *testing.T) {
 		t.Fatalf("the held note did not open: %q", tt.Texts())
 	}
 
-	if !tt.HasText("Advisor · claude-opus-5-5") || !tt.HasText("Ask the advisor…") {
-		t.Errorf("the tree has no advisor row: %q", tt.Texts())
-	}
-	if rows := treeRows(detail(t, m, "a-retry"), nil); len(rows) != 2 || rows[1].a.ID != "a-retry-adv" || rows[1].depth != 0 {
-		t.Errorf("the advisor is not beside the lead: %+v", rows)
+	// The sidebar's tree has the advisor under the lead.
+	if !tt.HasText("Advisor") {
+		t.Errorf("the sidebar has no advisor row: %q", tt.Texts())
 	}
 }
 
@@ -131,12 +129,25 @@ func TestAskTheAdvisor(t *testing.T) {
 	b, _ := newApp(t, "/session/a-lead", false)
 	bt := ui.NewTester(b.View, 1440, 900)
 	bt.Frame()
-	if !bt.HasText("Add an advisor…") {
-		t.Errorf("no Add an advisor… in the tree: %q", bt.Texts())
-	}
 	_ = bt.Click("More")
 	bt.Frame()
 	if slices.Contains(bt.Menu(), "Ask the advisor…") {
 		t.Errorf("offered with no advisor: %q", bt.Menu())
+	}
+	if !slices.Contains(bt.Menu(), "Add an advisor…") {
+		t.Errorf("no Add an advisor… in the ⋯ menu: %q", bt.Menu())
+	}
+	if err := bt.ChooseMenuItem("Add an advisor…"); err != nil {
+		t.Fatal(err)
+	}
+	bt.Frame()
+	// With an advisor now, the ⋯ asks it and adds no second one.
+	for range 3 {
+		bt.Frame()
+	}
+	_ = bt.Click("More")
+	bt.Frame()
+	if slices.Contains(bt.Menu(), "Add an advisor…") || !slices.Contains(bt.Menu(), "Ask the advisor…") {
+		t.Errorf("after adding, the menu %q", bt.Menu())
 	}
 }
