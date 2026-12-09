@@ -37,7 +37,36 @@ concurrency:
   group: release-${{ github.ref_name }}
 
 jobs:
+  # Nothing is built or published unless CI passed on the tagged commit:
+  # the latest run of CI (ci.yml) for it, from a push to main. One still
+  # running is waited for (up to half an hour), so the commit and its tag
+  # can be pushed together.
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+    steps:
+      - name: Check CI passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=missing
+          for _ in $(seq 60); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=1" \
+              --jq '.workflow_runs[0] // empty | if .status == "completed" then .conclusion else .status end')
+            state=${run:-missing}
+            case "$state" in
+              success) echo "CI for $GITHUB_SHA passed"; exit 0 ;;
+              queued | in_progress | waiting | pending | requested) echo "CI for $GITHUB_SHA is $state: waiting"; sleep 30 ;;
+              *) break ;;
+            esac
+          done
+          echo "::error::CI for $GITHUB_SHA is $state: push the commit to main and wait for CI, or rerun CI"
+          exit 1
+
   draft:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

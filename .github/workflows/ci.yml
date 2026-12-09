@@ -1,8 +1,9 @@
 # CI. Every push and pull request: the Go packages and the app's tests on
 # macOS, the one system whose fonts and timing the layout (tester) tests were
 # written on. Nightly, and by hand from the Actions tab: the same on Linux
-# without the layout tests, the website demo's build and the relay's tests.
-# release.yml runs no tests: look at this before tagging.
+# without the layout tests and without -short, the race detector on the
+# service packages, the website demo's build and the relay's tests.
+# release.yml builds a tag only once this passed on its commit (job ci).
 name: CI
 
 on:
@@ -57,6 +58,10 @@ jobs:
             go.sum
             app/go.sum
       - run: go test ./...
+      # app/nui is left out: its test harness has a race in Sync mode that
+      # is not the product's.
+      - name: Race
+        run: go test -race ./internal/... ./cmd/...
       - name: Website demo
         working-directory: app
         run: |

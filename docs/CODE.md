@@ -40,7 +40,20 @@
     go vet ./... && go test -short ./...                  # 服务
     cd app && go vet ./... && go test -short ./...         # App
 
-CI（`.github/workflows/ci.yml`）每次推送和 PR 在 macOS 上跑的就是这些。每晚（也可以手动）在 Linux 上跑完整测试（不含 App 的布局测试）、官网演示的构建和中继的测试。`release.yml` 不跑测试：打标签前先看 CI。
+### CI 什么时候跑什么
+
+- **每次推送到 main 和每个 PR**（`.github/workflows/ci.yml` 的 `test`，macOS）：上面这两行。
+- **每晚和在 Actions 页手动**（`nightly`，Linux）：根目录的完整测试（不带 `-short`，有 Docker 时多机测试在 Alpine 容器里跑一个节点）；服务包的竞态检测 `go test -race ./internal/... ./cmd/...`（不含 `app/nui`：它的测试器在同步模式下有一个不是产品问题的竞态）；官网演示的 wasm 构建；中继的测试。App 的布局测试不在 Linux 上跑（字体不同）。失败不挡推送，第二天看。
+- **打标签发布**（`release.yml`）：第一个任务 `ci` 查这次提交在 main 上推送触发的最近一次 CI；还在跑就等（最多半小时），通过了才往下构建，否则报 "CI for <提交> is <状态>" 并停下。所以先把提交推到 main、等 CI 绿了（或者和标签一起推），再打标签。
+
+在本机跑一样的：
+
+    go test ./...                                   # 夜间的完整测试，要几分钟
+    go test -race ./internal/... ./cmd/...          # 竞态检测
+    cd app && GOOS=js GOARCH=wasm go build ./cmd/paddock-web
+    cd relay && npm ci && npm test
+
+Linux 上的结果用 Docker 看：把源码挂进 `golang` 镜像（版本和 `go.mod` 一致）里跑同样的命令；要跑多机测试，再挂上 `/var/run/docker.sock`、用 `--network host`，并让 `TMPDIR` 在容器内外是同一个路径（测试会把临时目录挂进节点容器）。
 
 App 的测试在 MyGo 的测试器里用示例数据驱动真实页面。**截图测试**输出 PNG 供人看：
 
