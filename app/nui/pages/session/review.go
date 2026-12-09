@@ -408,7 +408,7 @@ func agentReviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 				ui.Spinner(c).Size(12, 12)
 				ui.Text(c, nui.T("Reviewing…")).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
 			case r.Error != "":
-				ui.Text(c, nui.T("Failed")).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(0)
+				ui.Text(c, nui.T("Did not finish")).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(0)
 			case r.Verdict == "approve":
 				ui.Text(c, nui.T("Approved")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GreenFG).Padding(1, 6).Radius(4).Background(k.GreenBG).Shrink(0)
 			case r.Verdict == "revise":
@@ -424,8 +424,16 @@ func agentReviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 		}
 		switch {
 		case r.Error != "":
+			// The reviewer's turn failed (an upstream error, out of
+			// allowance): no findings, and Retry asks it again.
 			plain, _ := nui.PlainError(r.Error)
-			ui.Text(c, plain).FontSize(nui.FSSm).TextColor(k.RedFG)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, nui.T("The review did not finish: {0}", plain)).FontSize(nui.FSSm).TextColor(k.RedFG).Grow(1).Shrink(1).MinWidth(0)
+				if r.ID != "" && nui.Btn(c, nui.T("Retry"), "arrow.triangle.2.circlepath", nui.BtnDefault, nui.BtnSm).Shrink(0).
+					Tooltip(nui.T("Ask the same reviewer again")).Clicked() {
+					retryReview(p, st.id, r.ID)
+				}
+			})
 		case r.Text != "":
 			markdown.View(c, r.Text, &st.md)
 		}
@@ -449,6 +457,16 @@ func agentReviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 			}
 		})
 	})
+}
+
+func retryReview(p *nui.Page, id, rid string) {
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		r, err := reviewOps(s)
+		if err != nil {
+			return err
+		}
+		return r.RetryReview(ctx, id, rid)
+	}, func() { p.App.Reload("session:" + id) })
 }
 
 func sendBack(p *nui.Page, id, rid string) {
