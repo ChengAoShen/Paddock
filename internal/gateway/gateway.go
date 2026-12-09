@@ -49,8 +49,8 @@ type Gateway struct {
 	last        sessionLast // each Paddock session's last account
 	ledger      ledger      // what each session used of each account
 	routes      routeLog
-	holds       holds       // sessions waiting for allowance (allowance.go)
-	queued      queuedLog   // requests waiting for a Claude Code process
+	holds       holds             // sessions waiting for allowance (allowance.go)
+	queued      queuedLog         // requests waiting for a Claude Code process
 	flow        flowLog           // the Routing page's flow: requests counted by path, by minute
 	undo        undoState         // the routing setup before the last import
 	failover    map[string]string // provider id -> its Failover, when set
