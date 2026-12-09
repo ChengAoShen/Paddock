@@ -164,16 +164,16 @@ func row(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Au
 		if p.Phone {
 			return // editing is the desktop's
 		}
-		if nui.Btn(c, nui.T("Edit"), "", nui.BtnDefault, nui.BtnXs).Label(nui.T("Edit")+": "+r.Name).Clicked() {
+		if nui.Btn(c, nui.T("Edit"), "", nui.BtnDefault, nui.BtnXs).Label(nui.T("Edit") + ": " + r.Name).Clicked() {
 			st.edit = newEditor(w, r)
 		}
-		if nui.Btn(c, nui.T("Delete"), "", nui.BtnDefault, nui.BtnXs).Label(nui.T("Delete")+": "+r.Name).Clicked() {
+		if nui.Btn(c, nui.T("Delete"), "", nui.BtnDefault, nui.BtnXs).Label(nui.T("Delete") + ": " + r.Name).Clicked() {
 			id := r.ID
 			do(p, st, func(ctx context.Context, x client.AutoRules) error { return x.DeleteAutoRule(ctx, id) }, nil)
 		}
 	}
 	ui.Row(c.Key(r.ID)).Gap(12).Padding(10, 0).AlignItems(ui.Start).Children(func() {
-		if nui.Toggle(c, &on).Tooltip(nui.T("On")).Label(nui.T("On")+": "+r.Name).Changed() {
+		if nui.Toggle(c, &on).Tooltip(nui.T("On")).Label(nui.T("On") + ": " + r.Name).Changed() {
 			id, now := r.ID, on
 			do(p, st, func(ctx context.Context, x client.AutoRules) error { return x.EnableAutoRule(ctx, id, now) }, nil)
 		}
@@ -224,7 +224,7 @@ func lastRun(c *ui.Context, r client.AutoRule) {
 }
 
 func runNow(c *ui.Context, p *nui.Page, st *state, r client.AutoRule) {
-	if nui.Btn(c, nui.T("Run now"), "", nui.BtnDefault, nui.BtnXs).Tooltip(nui.T("As if its time or event had come")).Label(nui.T("Run now")+": "+r.Name).Clicked() {
+	if nui.Btn(c, nui.T("Run now"), "", nui.BtnDefault, nui.BtnXs).Tooltip(nui.T("As if its time or event had come")).Label(nui.T("Run now") + ": " + r.Name).Clicked() {
 		id := r.ID
 		p.App.Do(func(ctx context.Context, s client.Source) error {
 			x, err := source(s)

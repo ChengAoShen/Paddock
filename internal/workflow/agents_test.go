@@ -337,4 +337,3 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 		t.Fatalf("versions team has %d members", len(members))
 	}
 }
-
