@@ -506,6 +506,9 @@ var sysLabel = map[string]string{
 	"advisor":        "Advisor's review",     // a held review that came late (internal/team advisor.go)
 	"advisor answer": "The advisor's answer", // to the person's question
 	"consult":        "A consultation",       // in the advisor's own conversation
+	// Since 0.0.7 Paddock's notes are of five kinds (client.ReadPaddockNote).
+	"review": "Paddock: the advisor", // a consultation, its answer, a review
+	"goal":   "Goal",
 }
 
 var sysIcon = map[string]string{"merge": "rejoin", "rejoin": "rejoin", "split": "split", "fork": "fork", "team bus": "bubble", "team": "people"}
@@ -622,13 +625,17 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(it.Text), " "), 80), it.Text)
 			return
 		}
-		if m := sysRe.FindStringSubmatch(it.Text); m != nil && len(it.Images) == 0 {
+		if n, ok := client.ReadPaddockNote(it.Text); ok && len(it.Images) == 0 {
+			// The marks before 0.0.7 keep their own labels; the five of
+			// now are labelled by kind.
 			label := nui.T("Paddock told the agent")
-			if l, ok := sysLabel[m[1]]; ok {
+			if l, ok := sysLabel[n.Mark]; ok {
 				label = nui.T(l)
 			}
-			if m[1] == "team bus" {
-				msgs := busMessages(it.Text[len(m[0]):])
+			icon := n.Mark
+			if n.Messages {
+				icon = "team bus"
+				msgs := busMessages(n.Body)
 				if fromPerson(msgs) {
 					// The person's own message to this agent: theirs, as
 					// they wrote it, marked as come through the team.
@@ -647,10 +654,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				label = busLabel(msgs)
 			}
 			fold(c, st, it.ID, true, func() {
-				nui.Icon(c, iconOr(sysIcon, m[1], "suggest"), 13).TextColor(k.Text2)
+				nui.Icon(c, iconOr(sysIcon, icon, "suggest"), 13).TextColor(k.Text2)
 				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
 			}, func() {
-				ui.Text(c, it.Text[len(m[0]):]).FontSize(nui.FSSm).TextColor(k.Text2)
+				ui.Text(c, n.Body).FontSize(nui.FSSm).TextColor(k.Text2)
 			})
 			return
 		}
