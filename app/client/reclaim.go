@@ -51,6 +51,7 @@ func (a *Agentd) CleanWorktrees(ctx context.Context, team string, dryRun bool, r
 
 func (l *Live) CleanWorktrees(ctx context.Context, taskID string, dryRun bool, remove []string) ([]MemberWorktree, error) {
 	out, err := l.agentd.CleanWorktrees(ctx, taskID, dryRun, remove)
+	err = oldHub(err)
 	if err == nil && !dryRun {
 		l.notify(Change{Kind: "workspace"})
 	}
@@ -83,9 +84,14 @@ type IdleStopper interface {
 	SetIdleMinutes(ctx context.Context, n int) error
 }
 
-func (l *Live) IdleMinutes(ctx context.Context) (int, error) { return l.agentd.IdleMinutes(ctx) }
+// A Hub from before these routes (0.0.6) says ErrOldHub, not
+// "agentd: GET /v1/reclaim: 404 Not Found".
+func (l *Live) IdleMinutes(ctx context.Context) (int, error) {
+	n, err := l.agentd.IdleMinutes(ctx)
+	return n, oldHub(err)
+}
 func (l *Live) SetIdleMinutes(ctx context.Context, n int) error {
-	return l.agentd.SetIdleMinutes(ctx, n)
+	return oldHub(l.agentd.SetIdleMinutes(ctx, n))
 }
 
 // The sample's idle stop: the Hub's default until changed.

@@ -45,8 +45,11 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 		// The request before in the same tier: a difficulty-routed group
 		// sends a light request (a title) to one account and the work to
 		// another, which is the tiers, not a switch of account.
+		// Nor is a request for another model than before: the person
+		// switched the model (fakeq/fake-1 after claude-opus-5-5 was said
+		// as "Switched account … (your account order)").
 		j := i - 1
-		for j >= 0 && cur.Tier != "" && mine[j].Tier != "" && mine[j].Tier != cur.Tier {
+		for j >= 0 && (mine[j].Model != cur.Model || cur.Tier != "" && mine[j].Tier != "" && mine[j].Tier != cur.Tier) {
 			j--
 		}
 		if j < 0 {

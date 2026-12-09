@@ -85,3 +85,21 @@ func TestPoolUses(t *testing.T) {
 		t.Fatal("another session's use")
 	}
 }
+
+// A request for another model than before is the person's change of
+// model, not a change of account (the walk's in-place change from Claude
+// to fakeq/fake-1 read "Switched account … (your account order)"); a
+// change of account for the same model is still said.
+func TestModelChangeIsNoAccountSwitch(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	routes := []gwRoute{
+		{Time: at(3), Session: "s", Model: "fakeq/fake-1", Provider: "fakeq", Account: "k2", Status: 200},
+		{Time: at(2), Session: "s", Model: "fakeq/fake-1", Provider: "fakeq", Account: "k1", Status: 200, Why: "used_up"},
+		{Time: at(1), Session: "s", Model: "claude-opus-5-5", Provider: "claude", Account: "a@x", Status: 200, Why: "order"},
+	}
+	_, out := accountSwitches(routes, "s", nil)
+	if len(out) != 1 || !strings.Contains(out[0].Text, "k1 → fakeq · k2") {
+		t.Fatalf("notices %+v, want only the change within fakeq/fake-1", out)
+	}
+}
