@@ -163,3 +163,24 @@ func TestFoldFlowUnservedHasAName(t *testing.T) {
 		t.Errorf("no box for the unserved requests: %+v", g.Cols[ColAccount])
 	}
 }
+
+// The Secretary Bot's requests are named for it in the flow: its
+// conversation is in no list of agents, and they read "Another
+// conversation".
+func TestFlowNamesTheSecretary(t *testing.T) {
+	w := &Workspace{
+		Secretary: &Secretary{SecretarySettings: SecretarySettings{Agent: "claude"}, Session: "sec-1"},
+		Programs:  []Program{{ID: "claude", Name: "Claude Code", Icon: "claude"}},
+		Flow: &Flow{Windows: map[string][]FlowEdge{"1h": {
+			{Session: "sec-1", Model: "claude-opus-5-5", Provider: "claude", Upstream: "claude-opus-5-5", AccountID: "a1", Requests: 3},
+		}}},
+	}
+	g := FoldFlow(w, "1h")
+	var asker *FlowNode
+	if len(g.Cols[ColAsk]) == 1 {
+		asker = &g.Cols[ColAsk][0]
+	}
+	if asker == nil || asker.Label != "Secretary Bot" || asker.Sub != "Claude Code" || asker.Session != "sec-1" {
+		t.Fatalf("the asker is %+v", asker)
+	}
+}

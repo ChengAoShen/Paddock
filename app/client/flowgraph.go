@@ -164,6 +164,18 @@ func FoldFlow(w *Workspace, window string) FlowGraph {
 	for i := range w.Agents {
 		agents[w.Agents[i].ID] = &w.Agents[i]
 	}
+	// The Secretary Bot's conversation is in no list of agents: its
+	// requests read "Another conversation".
+	if sec := w.Secretary; sec != nil && sec.Session != "" && agents[sec.Session] == nil {
+		prog := sec.Agent
+		a := &Agent{ID: sec.Session, Name: zh("Secretary Bot"), Role: RoleSecretary, Program: prog, ProgramName: prog, Icon: IconFor(prog)}
+		for _, pr := range w.Programs {
+			if pr.ID == prog {
+				a.ProgramName, a.Icon = nonEmpty(pr.Name, prog), nonEmpty(pr.Icon, a.Icon)
+			}
+		}
+		agents[sec.Session] = a
+	}
 	// The busiest askers each get a node; the rest fold into one.
 	perAsker := map[string]int{}
 	for _, e := range edges {
