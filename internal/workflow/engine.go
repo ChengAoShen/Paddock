@@ -146,9 +146,6 @@ type Options struct {
 	Home    string
 	Runtime Runtime
 	Clock   Clock
-	// Gateway is no longer used (it served the loop's judge model, which
-	// the session goal replaced).
-	Gateway string
 	HTTP    *http.Client
 	// GitHub answers the GitHub API (nil: the user's gh login).
 	GitHub   GitHub

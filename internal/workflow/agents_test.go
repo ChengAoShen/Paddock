@@ -96,7 +96,7 @@ func newAgentEnv(t *testing.T) *agentEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := Install(m, h, Options{Home: home, Gateway: gw.URL, GitHub: noGitHub{}})
+	e, err := Install(m, h, Options{Home: home, GitHub: noGitHub{}})
 	if err != nil {
 		t.Fatal(err)
 	}
