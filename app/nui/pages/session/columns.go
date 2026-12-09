@@ -195,6 +195,13 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight) {
 		cs.move(p.App, 1)
 	}
+	// ⌃Tab and ⌃⇧Tab go round the columns.
+	if n := len(cs.ids); n > 1 && c.Shortcut(ui.Ctrl, ui.KeyTab) {
+		cs.move(p.App, (cs.focus+1)%n-cs.focus)
+	}
+	if n := len(cs.ids); n > 1 && c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
+		cs.move(p.App, (cs.focus+n-1)%n-cs.focus)
+	}
 	if len(cs.ids) < 2 {
 		return // closed this frame: the next shows the one left
 	}

@@ -546,9 +546,24 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			if ag.Mode == "bypass" {
 				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip(Bypass())
 			}
-			// "＋" (add an agent under it) and the "…" show on hover; the
-			// "…" stays built (its menu anchors on it).
-			if row.Hovered() && n == 0 && a.canAddUnder(node) {
+			// Folded, a row speaks for those under it too: how many, and
+			// the most urgent state among them.
+			folded := !open && len(ch) > 0
+			all, worst := n, ag.Status
+			var below []client.Agent
+			if folded {
+				below = descendants(ag.ID, kids)
+				for _, x := range below {
+					all += pendingFor(w, x.ID)
+					if urgency(x.Status) > urgency(worst) {
+						worst = x.Status
+					}
+				}
+			}
+			// "＋" (add an agent under it) and the "…" show on hover (the
+			// "＋" not beside approvals); the "…" stays built (its menu
+			// anchors on it).
+			if row.Hovered() && all == 0 && a.canAddUnder(node) {
 				add := ui.ButtonBase(c).Size(18, 18).Radius(RBtn - 2).Center().Shrink(0).TextColor(k.Text3).
 					Label(T("Add an agent under it…")).Tooltip(T("Add an agent under it…"))
 				if add.Hovered() {
@@ -562,15 +577,23 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			if mb := a.NodeMenuButton(c, node, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
 				mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
 			}
+			if folded && !row.Hovered() {
+				Count(c, len(below)).Tooltip(T("{0} under it", len(below)))
+			}
 			switch {
-			case n > 0:
-				Badge(c, n, 16).Tooltip(T("Awaiting approval · {0}", n))
-			case ag.Offline:
+			case all > 0:
+				Badge(c, all, 16).Tooltip(T("Awaiting approval · {0}", all))
+			case ag.Offline && !folded:
 				Dot(c, k.Orange, 7) // its machine is away
 			default:
-				StatusDot(c, ag.Status, 7)
+				StatusDot(c, worst, 7)
 			}
 		})
+		// The conversation shown is in view whenever the route changes.
+		if on && a.nav.revealed != a.Router.Path() {
+			a.nav.revealed = a.Router.Path()
+			row.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
+		}
 		if row.Clicked() {
 			a.OpenAgent(row, ag)
 		}
@@ -581,6 +604,33 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			}
 		}
 	})
+}
+
+// descendants are the agents under id in the tree (planned ones aside).
+func descendants(id string, kids map[string][]client.Agent) []client.Agent {
+	var out []client.Agent
+	for _, x := range kids[id] {
+		if x.Planned {
+			continue
+		}
+		out = append(out, x)
+		out = append(out, descendants(x.ID, kids)...)
+	}
+	return out
+}
+
+// urgency orders states by how much they want the person: waiting for
+// them, then an error, then running; the rest alike.
+func urgency(s client.Status) int {
+	switch s {
+	case client.StatusWaiting:
+		return 3
+	case client.StatusError:
+		return 2
+	case client.StatusRunning:
+		return 1
+	}
+	return 0
 }
 
 // machines are the Hub's machines (not phones, not paired devices).
