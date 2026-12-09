@@ -27,15 +27,25 @@ func taskAgents(t *testing.T, m *client.Mock, task string) []client.Agent {
 	return out
 }
 
-// With full permission the tree's foot and the header's ⋯ offer "Add an
-// agent…"; a device that may only view is offered neither.
+// addAgentFromMenu chooses "Add an agent…" in the header's ⋯.
+func addAgentFromMenu(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Add an agent…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Menu())
+	}
+	tt.Frame()
+}
+
+// With full permission the header's ⋯ offers "Add an agent…"; a device
+// that may only view is not offered it.
 func TestAddAgentEntryPoints(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if !tt.HasText("Add an agent…") {
-		t.Errorf("no button at the foot of the tree: %q", tt.Texts())
-	}
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
@@ -61,13 +71,10 @@ func TestAddAgentEntryPoints(t *testing.T) {
 		}
 	}
 
-	// On a phone the ⋯ menu only: the tree is not there.
+	// On a phone too.
 	pa, _ := newApp(t, "/session/a-lead", true)
 	pt := ui.NewTester(pa.PhoneView("/session/a-lead"), 402, 874)
 	pt.Frame()
-	if pt.HasText("Add an agent…") {
-		t.Errorf("a phone has the button: %q", pt.Texts())
-	}
 	if err := pt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
@@ -88,10 +95,7 @@ func TestAddAgentSheet(t *testing.T) {
 	if before != 1 {
 		t.Fatalf("the sample's solo task has %d agents", before)
 	}
-	if err := tt.Click("Add an agent…"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	addAgentFromMenu(t, tt)
 	for _, s := range []string{"Add an agent", "Agent program", "What should it do?", "Works under", "Start", "Cancel"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in the sheet: %q", s, tt.Texts())
@@ -135,12 +139,10 @@ func TestAddAgentSheet(t *testing.T) {
 	if added.ParentID != "a-flaky" || added.Role != client.RoleWorker {
 		t.Fatalf("added %+v", added)
 	}
-	// The tree lists both, the lead and its teammate.
-	w, _ := m.Workspace(t.Context())
-	d := detail(t, m, "a-flaky")
-	rows := treeRows(d, w)
-	if len(rows) != 2 || rows[0].a.ID != "a-flaky" || rows[1].a.ID != added.ID || rows[1].depth != 1 {
-		t.Fatalf("tree rows %+v", rows)
+	// The sidebar's tree lists the teammate under the lead, opened.
+	tt.Frame()
+	if !tt.HasText(nui.RoleName(added)) {
+		t.Fatalf("no %q row in the sidebar: %q", nui.RoleName(added), tt.Texts())
 	}
 	if !tt.HasText("Added "+nui.RoleName(added)) || !tt.HasText("Open") {
 		t.Errorf("no toast: %q", tt.Texts())
@@ -159,10 +161,7 @@ func TestAddAgentFromTeammate(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("Add an agent…"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	addAgentFromMenu(t, tt)
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "It joins") {
 		t.Fatalf("no \"It joins\": %q", tt.Texts())
 	}
@@ -217,51 +216,4 @@ func TestAddAgentPhoneSheet(t *testing.T) {
 	if addagent.Shown() {
 		t.Error("Cancel leaves it open")
 	}
-}
-
-// The column's Project view lists the agents of the other teams of the
-// session's project, and a click on one opens it.
-func TestTreeProjectView(t *testing.T) {
-	a, m := newApp(t, "/session/a-lead", false)
-	treeView = "team"
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	w, _ := m.Workspace(t.Context())
-	d := detail(t, m, "a-lead")
-	var other client.Agent
-	for _, g := range projectGroups(d, w, d.Task.ProjectID) {
-		if g.task.ID != d.Agent.TaskID {
-			other = g.rows[0].a
-			break
-		}
-	}
-	if other.ID == "" || d.Task.ProjectID == "" {
-		t.Fatalf("the sample has no other team in the project %q", d.Task.ProjectID)
-	}
-	label := nui.RoleName(other) + " · " + other.ProgramName
-	if !tt.HasText("Team") || !tt.HasText("Project") {
-		t.Fatalf("no switch: %q", tt.Texts())
-	}
-	if tt.HasText("Agents in this project") {
-		t.Fatal("the Project view is on first")
-	}
-	if err := tt.Click("Project"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Agents in this project") || !tt.HasText(label) || !tt.HasText("Current conversation") {
-		t.Fatalf("the project's agents: want %q in %q", label, tt.Texts())
-	}
-	// The choice is the app's, not the session's.
-	if treeView != "project" {
-		t.Fatal("the choice is not kept")
-	}
-	if err := tt.Click(label); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if p := a.Router.Path(); p != "/session/"+other.ID {
-		t.Fatalf("a click went to %q, want /session/%s", p, other.ID)
-	}
-	treeView = "team"
 }

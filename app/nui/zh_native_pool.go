@@ -4,6 +4,9 @@ package nui
 // Hub, and the sign-ins on other machines it offers to add
 // (pages/quotas/pool.go).
 var zhNativePool = map[string]string{
+	"Switching to the next account when one fails is off.":                           "一个账户出错时不会切换到下一个。",
+	"The next account is used only when one is out of quota, not on other failures.": "只有额度用完时才切换到下一个账户，其他错误不切换。",
+	"Switch on any failure":                                  "出错就切换",
 	"A sign-in is still waiting":                             "还有一个登录在等待",
 	"Go back to it":                                          "回到登录",
 	"Stop the sign-in?":                                      "停止登录？",

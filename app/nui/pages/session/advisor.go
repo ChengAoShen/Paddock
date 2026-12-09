@@ -302,5 +302,6 @@ func advisorMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 		if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
 			compactNow(p, d)
 		}
+		closeColumnItem(m, p, st)
 	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 }
