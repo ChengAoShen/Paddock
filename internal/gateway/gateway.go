@@ -427,6 +427,7 @@ type inbound struct {
 	// request went to instead (pickTier), tierFallbackCode as a code.
 	tierFallback     string
 	tierFallbackCode *Code
+	retiered         bool // sent on to another tier after its own refused it (retier)
 	// geminiArray: a Gemini stream asked without alt=sse, answered as a
 	// JSON array of one response.
 	geminiArray bool
@@ -674,7 +675,11 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	}
 	tried := 0
 	var refused []flowRefusal
+	retiered := false // the request went on to another tier: that route logs it
 	defer func() {
+		if retiered {
+			return
+		}
 		entry.Latency = int(time.Since(start).Milliseconds())
 		g.routes.add(entry)
 		g.flow.add(entry, refused)
@@ -784,7 +789,15 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			}
 		}
 	}
-	// Nothing served it. The entry names where it was meant to go: the
+	// Nothing served it. A tiered request whose tier's every account
+	// refused it (each now resting) goes on to a tier with room, once,
+	// rather than wait for its own tier's allowance.
+	if ts := g.retier(r.Context(), in); len(ts) > 0 {
+		retiered = true
+		g.route(w, r, in, ts)
+		return
+	}
+	// The entry names where it was meant to go: the
 	// last account that refused it, else the first the model resolves to.
 	resting, freeAt := g.restingFor(targets)
 	entry.Resting = resting

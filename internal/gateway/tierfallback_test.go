@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,40 @@ func TestRestingTierFallsBack(t *testing.T) {
 	}
 	if _, held := g.holds.get("s2"); !held {
 		t.Error("the session is not waiting for allowance")
+	}
+}
+
+// The tier's accounts are found used up by the request itself (the
+// gateway did not know yet): it goes on to a tier with room, not into a
+// two-hour wait (GROUPS-TEST 4c: the first such request was held).
+func TestTierRefusedGoesOnToATierWithRoom(t *testing.T) {
+	cfg := tierCfg(t)
+	echo := keyEcho(nil)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.Header.Get("Authorization"), "key-big") {
+			w.WriteHeader(429)
+			w.Write([]byte(`{"error":{"type":"usage_limit_reached","message":"used up","resets_in_seconds":7200}}`))
+			return
+		}
+		echo(w, r)
+	}))
+	t.Cleanup(up.Close)
+	for i := range cfg.Providers {
+		cfg.Providers[i].BaseURL = up.URL
+	}
+	g, gw := newGateway(t, cfg)
+	if got := ask(t, gw.URL, "group/auto", map[string]string{"x-paddock-session": "s1"}, heavyAsk); got != "key-mid" {
+		t.Fatalf("served by %s, want the standard tier's key-mid", got)
+	}
+	rs := g.Routes()
+	if len(rs) != 1 {
+		t.Fatalf("%d route rows, want 1: %+v", len(rs), rs)
+	}
+	if e := rs[0]; e.Status != 200 || e.Tier != TierHeavy || !strings.Contains(e.TierFallback, "has every account resting") {
+		t.Errorf("route row %+v", e)
+	}
+	if _, held := g.holds.get("s1"); held {
+		t.Error("the session was held")
 	}
 }
 

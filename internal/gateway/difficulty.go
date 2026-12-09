@@ -340,6 +340,30 @@ func (g *Gateway) tierRoute(ctx context.Context, gr config.Group, tier string) (
 	return c.ref, firstTs, &fb
 }
 
+// retier is, for a tiered request nothing served, the targets of the
+// tier it is to go to now, when that is not the one it went to (whose
+// accounts all refused it and rest); none otherwise, or when it was
+// re-tiered already.
+func (g *Gateway) retier(ctx context.Context, in *inbound) []Target {
+	if in.tier == "" || in.retiered {
+		return nil
+	}
+	gr, ok := g.tieredGroup(in.model)
+	if !ok {
+		return nil
+	}
+	ref, ts, fb := g.tierRoute(ctx, gr, in.tier)
+	if ref == in.routeAs() || len(ts) == 0 || !hasRoom(ts) {
+		return nil
+	}
+	in.retiered, in.via = true, ref
+	in.tierFallback, in.tierFallbackCode = "", nil
+	if fb != nil {
+		in.tierFallback, in.tierFallbackCode = fallbackText(*fb), fb
+	}
+	return ts
+}
+
 // fallbackText is a tier fallback in English.
 func fallbackText(c Code) string {
 	tier, ref := c.arg(0), c.arg(1)
