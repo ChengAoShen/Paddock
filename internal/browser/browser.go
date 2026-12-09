@@ -337,6 +337,9 @@ func (b *Browser) waitUp(ctx context.Context, d time.Duration) bool {
 	return false
 }
 
+// DiskCacheSize caps Chrome's disk cache in the profile, in bytes.
+const DiskCacheSize = 100 << 20
+
 // launchArgs is the browser's command line.
 func (b *Browser) launchArgs() []string {
 	args := []string{
@@ -345,6 +348,9 @@ func (b *Browser) launchArgs() []string {
 		"--remote-debugging-address=127.0.0.1",
 		"--no-first-run",
 		"--no-default-browser-check",
+		// Chrome's own cache in the profile stops at 100 MB (unbounded,
+		// it grows to a share of the free disk).
+		fmt.Sprintf("--disk-cache-size=%d", DiskCacheSize),
 	}
 	// A machine with no screen (a server): no window to open. The tabs
 	// are seen and used through the remote viewer (view.go).
