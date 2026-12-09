@@ -37,10 +37,12 @@ import (
 //     folder) and the first-run screens are answered as a person would.
 //   - Each user message is typed into the prompt in parts Claude Code takes
 //     as typed (bracketed pastes) and sent with Enter.
-//   - Replies stream from the tap (tap.go); the session's transcript
-//     (<config>/projects/*/<session>.jsonl) says when a message was taken,
-//     when a turn ended (turn_duration) and when it failed (a <synthetic>
-//     API error).
+//   - Replies stream from the tap (tap.go) where Claude Code loads it, and
+//     are told a whole message at a time from the session's transcript
+//     where it doesn't (whole.go: Claude Code 2.1.339 and later ignore
+//     BUN_OPTIONS). The transcript (<config>/projects/*/<session>.jsonl)
+//     also says when a message was taken, when a turn ended
+//     (turn_duration) and when it failed (a <synthetic> API error).
 
 // how long Claude Code may take to show its prompt, a pasted message to
 // show in it, and a sent one to reach its transcript
@@ -63,8 +65,12 @@ type tuiProc struct {
 	sid      string
 	projects string
 	tap      *tap
-	listed   <-chan struct{}
-	errs     io.Writer
+	// streaming: the tap is on, and replies stream as Anthropic sends
+	// them; without it each is told whole from the transcript (whole.go)
+	streaming bool
+	whole     *wholeMsg
+	listed    <-chan struct{}
+	errs      io.Writer
 
 	inR  *io.PipeReader
 	inW  *io.PipeWriter
@@ -185,12 +191,7 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir st
 		return nil, err
 	}
 	tp.read()
-	if !tp.on {
-		t.stop()
-		tp.drop()
-		p.dropSession()
-		return nil, errors.New("Claude Code didn't load the tap that streams its replies (not a Bun build with FetchSession)")
-	}
+	p.streaming = tp.on
 	p.inR, p.inW = io.Pipe()
 	p.outR, p.outW = io.Pipe()
 	go p.take()
@@ -770,9 +771,10 @@ func (p *tuiProc) tail() {
 			failed = p.row(part, failed)
 			part = nil
 		}
+		p.wholeQuiet()
 		p.tap.read()
 		wait := 50 * time.Millisecond
-		if p.tap.going(false) {
+		if p.tap.going(false) || p.whole != nil {
 			wait = tapPoll
 		}
 		select {
@@ -787,6 +789,7 @@ func (p *tuiProc) tail() {
 				failed = p.row(part, failed)
 				part = nil
 			}
+			p.endWhole()
 			p.tap.settle()
 			return
 		case <-time.After(wait):
@@ -813,6 +816,11 @@ func (p *tuiProc) row(b []byte, failed bool) bool {
 	}
 	if json.Unmarshal(b, &r) != nil || r.IsSidechain {
 		return failed
+	}
+	switch r.Type {
+	case "user", "system":
+		// a message told whole has all its rows by now
+		p.endWhole()
 	}
 	switch r.Type {
 	case "user":
@@ -843,10 +851,12 @@ func (p *tuiProc) row(b []byte, failed bool) bool {
 		_ = json.Unmarshal(r.Message, &m)
 		if m.Model != "<synthetic>" {
 			if m.ID != "" && !p.tap.before(m.ID) {
-				fmt.Fprintf(p.errs, "a reply (%s) wasn't streamed by the tap\n", m.ID)
+				// no stream came for it: told whole
+				p.wholeRow(r.Message)
 			}
 			return failed
 		}
+		p.endWhole()
 		if !r.IsAPIError {
 			return failed
 		}

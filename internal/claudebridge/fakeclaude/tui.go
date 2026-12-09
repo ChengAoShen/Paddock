@@ -19,7 +19,7 @@ import (
 // tap file the preloaded tap.js names, as the real tap writes it. It lists
 // the bridge's MCP tools as it starts and calls them for "use tool".
 //
-// FAKE_TUI_FAIL=1 ends it at once; FAKE_NO_TAP=1 loads no tap; FAKE_TRUST=1
+// FAKE_TUI_FAIL=1 ends it at once; FAKE_NO_TAP=1 loads no tap (replies only in the transcript); FAKE_TRUST=1
 // asks to trust the folder first (No chosen; Down then Enter says yes).
 
 type tuiFake struct {
@@ -149,11 +149,16 @@ func (f *tuiFake) row(v any) {
 }
 
 // stream writes one reply to the tap as tap.js does, with the account's
-// windows as its headers, and its rows to the transcript after.
+// windows as its headers, and its rows to the transcript after: a row a
+// block, each with the message's stop_reason and usage, as Claude Code
+// writes them. With no tap (Claude Code 2.1.339 and later) only the rows.
 func (f *tuiFake) stream(id string, texts []string, tc *toolCall, stop string) {
 	f.streams++
 	s := f.streams
 	put := func(v any) {
+		if f.tap == nil {
+			return
+		}
 		b, _ := json.Marshal(v)
 		f.tap.Write(append(b, '\n'))
 	}
@@ -185,7 +190,8 @@ func (f *tuiFake) stream(id string, texts []string, tc *toolCall, stop string) {
 	ev(map[string]any{"type": "message_stop"})
 	put(map[string]any{"s": s, "end": "done"})
 	for _, c := range content {
-		f.row(map[string]any{"type": "assistant", "message": map[string]any{"id": id, "model": "fake", "role": "assistant", "content": []any{c}}})
+		f.row(map[string]any{"type": "assistant", "message": map[string]any{"id": id, "model": "fake", "role": "assistant", "content": []any{c},
+			"stop_reason": stop, "stop_sequence": nil, "usage": map[string]any{"input_tokens": 10, "output_tokens": 5, "fallback_credit": 0}}})
 	}
 }
 
@@ -194,9 +200,6 @@ func (f *tuiFake) answer(t string) {
 	f.turn++
 	n := f.turn
 	f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": t}})
-	if f.tap == nil {
-		return
-	}
 	switch {
 	case strings.Contains(t, "FAIL_LIMIT"):
 		f.row(map[string]any{"type": "assistant", "isApiErrorMessage": true,

@@ -120,16 +120,23 @@ func newGoogle(c config.Provider, app googleApp) (*GoogleProvider, error) {
 	}
 	seen := map[string]bool{}
 	for _, a := range auths {
-		if seen[a.refresh] {
+		// Who it is, the Google account's email, makes the id; one of no
+		// known email, its sign-in (as every id was made before 0.0.7).
+		old := shortHash(app.kind + ":" + a.refresh)
+		id := old
+		if a.email != "" {
+			id = AccountID(app.kind, strings.ToLower(a.email))
+		}
+		if seen[a.refresh] || seen[id] {
 			continue
 		}
-		seen[a.refresh] = true
+		seen[a.refresh], seen[id] = true, true
 		a.app, a.client, a.configProject = app, client, c.Project
 		label := a.email
 		if label == "" {
 			label = "Google"
 		}
-		p.accts = append(p.accts, &Account{ID: shortHash(app.kind + ":" + a.refresh), Label: label, Auth: a})
+		p.accts = append(p.accts, newAccount(id, label, a, old))
 	}
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no %s sign-in found", c.ID, app.kind)

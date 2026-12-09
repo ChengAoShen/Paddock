@@ -28,6 +28,7 @@ type GatewayStatus struct {
 	CNYPerUSD float64                 `json:"cny_per_usd"`
 	Masking   *GatewayMasking         `json:"masking,omitempty"`
 	Failover  string                  `json:"failover,omitempty"`
+	OwnLogins []gwOwnLogin            `json:"own_logins,omitempty"`
 }
 
 // GatewayProvider is one provider of the gateway.
@@ -59,7 +60,18 @@ type GatewayAccount struct {
 	CostCNY    float64                  `json:"cost_cny,omitempty"`
 	QuotaError string                   `json:"quota_error,omitempty"`
 	Caps       *GatewayCaps             `json:"caps,omitempty"`
+	Run        *GatewayRun              `json:"run,omitempty"`
 	Sessions   []string                 `json:"sessions,omitempty"`
+}
+
+// GatewayRun is gateway.RunStatus: how a Claude account's latest run
+// actually ran (interactive or -p), why, and a line for the page.
+type GatewayRun struct {
+	Mode      string `json:"mode"`
+	Streaming bool   `json:"streaming,omitempty"`
+	Why       string `json:"why,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 
 // GatewayCaps is providers.Caps: what an account's plan offers beyond its
@@ -370,6 +382,9 @@ func (s *GatewayStatus) Accounts() []Account {
 			}
 			if c := a.Caps; c != nil {
 				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote
+			}
+			if r := a.Run; r != nil {
+				acc.RunMode, acc.RunWhy, acc.RunVersion, acc.RunNote = r.Mode, r.Why, r.Version, r.Note
 			}
 			if acc.Label == "" {
 				acc.Label = a.ID

@@ -25,14 +25,23 @@ func TestMain(m *testing.M) {
 
 func newFake(t *testing.T, max int) *Bridge { return newFakeMode(t, max, ModePrint) }
 
+// modeNoTap is the interactive mode of a Claude Code that loads no tap
+// (2.1.339 and later), its replies told whole from the transcript: a mode
+// of the tests only.
+const modeNoTap = "interactive-notap"
+
 // testModes are the modes the bridge's tests run in: the interactive
 // mode's fake needs a Unix terminal.
 func testModes() []string {
 	if runtime.GOOS == "windows" {
 		return []string{ModePrint}
 	}
-	return []string{ModeInteractive, ModePrint}
+	return []string{ModeInteractive, modeNoTap, ModePrint}
 }
+
+// tapped says whether a run in mode tells the windows of each reply's
+// headers: a -p run and an interactive one with its tap.
+func tapped(mode string) bool { return mode != modeNoTap }
 
 func forModes(t *testing.T, f func(t *testing.T, mode string)) {
 	for _, m := range testModes() {
@@ -45,6 +54,9 @@ func forModes(t *testing.T, f func(t *testing.T, mode string)) {
 // work folder are under it.
 func newFakeMode(t *testing.T, max int, mode string, env ...string) *Bridge {
 	t.Helper()
+	if mode == modeNoTap {
+		mode, env = ModeInteractive, append(env, "FAKE_NO_TAP=1")
+	}
 	if mode != ModePrint {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
@@ -113,7 +125,7 @@ func TestPlainTurnAndNextTurnInSameRun(t *testing.T) {
 				found = true
 			}
 		}
-		if !found {
+		if !found && tapped(mode) {
 			t.Fatalf("limits %+v", got)
 		}
 	})
@@ -141,7 +153,7 @@ func TestToolRoundTrip(t *testing.T) {
 		b.mu.Lock()
 		n := len(b.runs)
 		for r := range b.runs {
-			if r.tui != (mode == ModeInteractive) {
+			if r.tui != (mode != ModePrint) {
 				t.Errorf("run tui=%v in %s mode", r.tui, mode)
 			}
 		}

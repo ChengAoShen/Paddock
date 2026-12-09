@@ -39,7 +39,9 @@
 // entrypoint at about half the plan allowance of -p's `sdk-cli`. The run
 // is driven in a terminal and speaks the same stream-json to the bridge,
 // so everything above holds for both. Options.Mode "print" keeps -p, and
-// a run whose interactive mode fails to start falls back to -p, logged.
+// a run whose interactive mode fails to start falls back to -p, logged;
+// the account stays on -p for that Claude Code version for a while, and
+// RunModeOf says what each account's runs actually are, and why.
 package claudebridge
 
 import (
@@ -98,7 +100,8 @@ const (
 )
 
 // tuiDownFor is how long an account whose interactive mode failed to start
-// runs -p before the interactive mode is tried again.
+// runs -p before the interactive mode is tried again; a new Claude Code
+// version is tried at once.
 var tuiDownFor = 10 * time.Minute
 
 // Bridge runs Claude Code processes for subscription requests.
@@ -110,7 +113,8 @@ type Bridge struct {
 	mu      sync.Mutex
 	runs    map[*run]bool
 	byToken map[string]*run
-	tuiDown map[string]time.Time // account -> until when it runs -p
+	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start
+	modes   map[string]RunMode    // account -> how its latest run ran
 
 	srvOnce sync.Once
 	srvErr  error
@@ -135,7 +139,7 @@ func New(opt Options) *Bridge {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
-		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]time.Time{}}
+		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, modes: map[string]RunMode{}}
 }
 
 // SetLog sets the bridge's log; call it before the bridge serves.
@@ -715,24 +719,36 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		b.mu.Unlock()
 	}
 	var p process
-	if why := b.printWhy(t); why == "" {
+	version := b.version(bin)
+	why := b.printWhy(t, version)
+	if why == "" {
 		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, r.listed, r.stderr)
 		switch {
 		case err == nil:
 			p, r.tui = tp, true
+			m := RunMode{Mode: ModeInteractive, Streaming: tp.streaming, Version: version}
+			if !tp.streaming {
+				m.Why = whyNoTap
+			}
+			b.setMode(t.ConfigDir, m)
 		case ctx.Err() != nil:
 			unregister()
 			os.RemoveAll(tmp)
 			return nil, ctx.Err()
 		default:
+			why = "the interactive mode didn't start: " + firstLine(err.Error())
 			b.mu.Lock()
-			b.tuiDown[t.ConfigDir] = time.Now().Add(tuiDownFor)
+			b.tuiDown[t.ConfigDir] = tuiFailure{version: version, until: time.Now().Add(tuiDownFor), why: why}
 			b.mu.Unlock()
 			b.opt.Log.Warn("claude bridge: the interactive mode didn't start; running claude -p", "account", accountName(t.ConfigDir),
-				"for", tuiDownFor, "err", err)
+				"version", version, "for", tuiDownFor, "err", err)
 		}
 	} else if b.interactive() {
 		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
+	}
+	if p == nil && why != whyImages {
+		// a turn with images says nothing of how the account's runs go
+		b.setMode(t.ConfigDir, RunMode{Mode: ModePrint, Why: why, Version: version})
 	}
 	if p == nil {
 		// in the agent's own folder when it names one here, so the run's
@@ -778,23 +794,32 @@ func (b *Bridge) interactive() bool { return b.opt.Mode != ModePrint }
 
 // printWhy is why a new run for t is -p, "" when it is the interactive
 // mode's: print mode chosen, the account's interactive mode failing to
-// start a moment ago, or an image to send (the interactive mode would
-// paste it as a file, which isn't ported; magpie sends such a turn to -p
-// too when its paste isn't taken).
-func (b *Bridge) printWhy(t Turn) string {
+// start on this Claude Code version a moment ago, or an image to send (the
+// interactive mode would paste it as a file, which isn't ported; magpie
+// sends such a turn to -p too when its paste isn't taken).
+func (b *Bridge) printWhy(t Turn, version string) string {
 	if !b.interactive() {
-		return "print mode"
+		return whyPrintChosen
 	}
 	b.mu.Lock()
-	until := b.tuiDown[t.ConfigDir]
+	down := b.tuiDown[t.ConfigDir]
 	b.mu.Unlock()
-	if time.Now().Before(until) {
-		return "the interactive mode failed to start a moment ago"
+	if down.version == version && time.Now().Before(down.until) {
+		return down.why
 	}
 	if hasImage(firstPrompt(t.Req)) {
-		return "the conversation has images"
+		return whyImages
 	}
 	return ""
+}
+
+// firstLine is s up to its first line break, cut to 200 bytes.
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
 }
 
 func hasImage(blocks []map[string]any) bool {

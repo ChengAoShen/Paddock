@@ -90,8 +90,13 @@ func (p *CopilotProvider) addLocked(tok, user, home string) bool {
 	if label == "" {
 		label = keyTail(tok)
 	}
+	// Who it is, the GitHub login, makes the id; a token of no known
+	// login, the token (as every id was made before 0.0.7).
 	id := shortHash(tok)
-	p.accts = append(slices.Clip(p.accts), &Account{ID: id, Label: label, Auth: &copilotAuth{gh: tok, client: p.client}})
+	if user != "" {
+		id = AccountID("copilot", strings.ToLower(user))
+	}
+	p.accts = append(slices.Clip(p.accts), newAccount(id, label, &copilotAuth{gh: tok, client: p.client}, shortHash(tok)))
 	if home != "" {
 		p.homes[id] = home
 	}
