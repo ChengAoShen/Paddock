@@ -1,0 +1,362 @@
+package library
+
+// The Skills and MCP tabs: the catalog by category, one sideways row of
+// cards each (Popular and Recently updated first), a category opened
+// whole as a grid, and the search over the whole catalog.
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// rowLen is how many cards a row shows before "See all".
+const rowLen = 10
+
+func loadCatalog(p *nui.Page) nui.Data[*client.Catalog] {
+	return nui.Load(p.App, "catalog", func(ctx context.Context, s client.Source) (*client.Catalog, error) {
+		cs, ok := s.(client.CatalogSource)
+		if !ok {
+			return nil, nil
+		}
+		return cs.Catalog(ctx)
+	})
+}
+
+func catalogView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
+	k := nui.Tok(c)
+	d := loadCatalog(p)
+	if !d.Ready {
+		// Two rows of empty cards in the place of the first two.
+		ui.Row(c).Gap(8).Margin(0, 2, 12, 2).AlignItems(ui.Center).Children(func() {
+			ui.Spinner(c).Size(12, 12)
+			ui.Text(c, nui.T("Reading the catalog…")).FontSize(nui.FSSm).TextColor(k.Text3)
+		})
+		for r := range 2 {
+			ui.Column(c.Key(r)).Margin(0, 0, 18, 0).Children(func() {
+				ui.Box(c).Size(96, 14).Radius(4).Background(k.Well).Margin(0, 2, 12, 2)
+				ui.Row(c).Gap(12).ClipX().Children(func() {
+					for i := range 5 {
+						nui.Card(c.Key(i)).Width(tileW).Height(tileH).Shrink(0).Padding(12).Gap(8).Children(func() {
+							ui.Row(c).Gap(12).Children(func() {
+								ui.Box(c).Size(40, 40).Radius(11).Background(k.Well)
+								ui.Column(c).Gap(6).Grow(1).Children(func() {
+									ui.Box(c).Size(120, 12).Radius(4).Background(k.Well)
+									ui.Box(c).Height(10).Radius(4).Background(k.Well)
+								})
+							})
+						})
+					}
+				})
+			})
+		}
+		return
+	}
+	cat := d.Value
+	if cat == nil {
+		nui.Empty(c, nui.T("The catalog cannot be reached"), func() {
+			ui.Text(c, nui.T("No copy is kept on this Hub yet. What is installed shows under Installed.")).TextAlign(ui.Center)
+			if nui.Btn(c, nui.T("Try again"), "loop", nui.BtnDefault, nui.BtnSm).Clicked() {
+				p.App.Reload("catalog")
+				p.App.Refresh()
+			}
+		})
+		return
+	}
+	if cat.Offline {
+		nui.Notice(c, nui.T("Offline: showing the catalog kept on {0}.", nui.FullTime(cat.Fetched))).Margin(0, 0, 14, 0)
+	}
+	if st.q != "" {
+		searchView(c, p, st, w, cat)
+	} else if st.cat != "" {
+		categoryView(c, p, st, w, cat)
+	} else {
+		rowsView(c, p, st, w, cat)
+	}
+	if st.open != "" {
+		if i := slices.IndexFunc(cat.Items, func(it client.CatalogItem) bool { return it.ID == st.open }); i >= 0 {
+			detail(c, p, st, w, cat.Items[i])
+		} else {
+			st.open = ""
+		}
+	}
+}
+
+// ofKind are the catalog's items of a kind.
+func ofKind(cat *client.Catalog, kind string) []client.CatalogItem {
+	var out []client.CatalogItem
+	for _, it := range cat.Items {
+		if it.Kind == kind {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// popular are items by stars, most first.
+func popular(items []client.CatalogItem) []client.CatalogItem {
+	out := slices.Clone(items)
+	slices.SortStableFunc(out, func(a, b client.CatalogItem) int { return b.Stars - a.Stars })
+	return out
+}
+
+// recent are items by their last push, latest first; those with none are
+// left out.
+func recent(items []client.CatalogItem) []client.CatalogItem {
+	var out []client.CatalogItem
+	for _, it := range items {
+		if it.Pushed != "" {
+			out = append(out, it)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b client.CatalogItem) int {
+		if c := strings.Compare(b.Pushed, a.Pushed); c != 0 {
+			return c
+		}
+		return b.Stars - a.Stars
+	})
+	return out
+}
+
+// section is a row of the page: its id, title and items.
+type section struct {
+	id, title string
+	items     []client.CatalogItem
+}
+
+func sections(cat *client.Catalog, kind string) []section {
+	items := ofKind(cat, kind)
+	out := []section{{"top", nui.T("Popular"), popular(items)}, {"new", nui.T("Recently updated"), recent(items)}}
+	for _, cg := range cat.Categories {
+		if cg.Kind != kind {
+			continue
+		}
+		var in []client.CatalogItem
+		for _, it := range items {
+			if it.Category == cg.ID {
+				in = append(in, it)
+			}
+		}
+		if len(in) > 0 {
+			out = append(out, section{cg.ID, cg.Title.In(nui.Lang()), popular(in)})
+		}
+	}
+	return out
+}
+
+func rowsView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat *client.Catalog) {
+	// What leads a row goes to the end of the rows after it, so that the
+	// rows do not all start with the same few.
+	led := map[string]bool{}
+	for _, s := range sections(cat, st.tab) {
+		ui.Column(c.Key(s.id)).Margin(0, 0, 18, 0).Children(func() {
+			more := len(s.items) > 3
+			rowHead(c, s.title, len(s.items), more, func() { st.cat = s.id })
+			items := freshFirst(s.items, led)
+			for _, it := range items[:min(3, len(items))] {
+				led[it.ID] = true
+			}
+			if len(items) > rowLen {
+				items = items[:rowLen]
+			}
+			cardRow(c, p, st, w, s.id, items)
+		})
+	}
+	ui.Text(c, nui.T("Chosen by GitHub stars and read by a person. Catalog of {0}.", dayText(cat.Generated.UTC()))).
+		FontSize(nui.FSXs).TextColor(nui.Tok(c).Text3).Margin(4, 2, 8, 2)
+}
+
+// freshFirst are items with those that led an earlier row moved to the
+// end, in their order.
+func freshFirst(items []client.CatalogItem, led map[string]bool) []client.CatalogItem {
+	var a, b []client.CatalogItem
+	for _, it := range items {
+		if led[it.ID] {
+			b = append(b, it)
+		} else {
+			a = append(a, it)
+		}
+	}
+	return append(a, b...)
+}
+
+// rowHead is a row's title, its count, and "See all" at its end.
+func rowHead(c *ui.Context, title string, n int, more bool, all func()) {
+	k := nui.Tok(c)
+	ui.Row(c).Gap(8).Padding(0, 2).Margin(0, 0, 8, 0).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).FontSize(nui.FSH2).FontWeight(650).TextColor(k.Text).SingleLine()
+		nui.Count(c, n)
+		ui.Box(c).Grow(1)
+		if more {
+			b := ui.ButtonBase(c).Height(24).Padding(0, 4, 0, 8).Gap(2).Radius(nui.RBtn).TextColor(k.AccentInk).Label(nui.T("See all"))
+			if b.Hovered() {
+				b.Background(k.Hover)
+			}
+			b.Children(func() {
+				ui.Text(c, nui.T("See all")).FontSize(nui.FSSm).FontWeight(550).SingleLine()
+				nui.Icon(c, "chevron.right", 12)
+			})
+			if b.Clicked() {
+				all()
+			}
+		}
+	})
+}
+
+// cardRow is a sideways row of cards in the chosen look.
+func cardRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, id string, items []client.CatalogItem) {
+	sc := nui.ScrollX(c, nil).Gap(12).Padding(2, 2, 10, 2).AlignItems(ui.Start)
+	sc.Children(func() {
+		switch Look {
+		case "b":
+			for _, it := range items {
+				bandCard(c.Key(it.ID), p, st, w, it, id)
+			}
+		case "c":
+			if len(items) == 0 {
+				return
+			}
+			heroCard(c.Key(items[0].ID), p, st, w, items[0])
+			rest := items[1:]
+			for i := 0; i < len(rest); i += 2 {
+				ui.Column(c.Key(rest[i].ID + "/pair")).Gap(12).Shrink(0).Children(func() {
+					tileCard(c.Key(rest[i].ID), p, st, w, rest[i], false)
+					if i+1 < len(rest) {
+						tileCard(c.Key(rest[i+1].ID), p, st, w, rest[i+1], false)
+					}
+				})
+			}
+		default:
+			for _, it := range items {
+				tileCard(c.Key(it.ID), p, st, w, it, false)
+			}
+		}
+	})
+}
+
+// categoryView is one category (or Popular, Recently updated) whole, as
+// a grid, under a way back to the rows.
+func categoryView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat *client.Catalog) {
+	k := nui.Tok(c)
+	var s section
+	for _, x := range sections(cat, st.tab) {
+		if x.id == st.cat {
+			s = x
+		}
+	}
+	ui.Row(c).Gap(6).Margin(0, 0, 12, 0).AlignItems(ui.Center).Children(func() {
+		back := nui.T("Skills")
+		if st.tab == tabMCP {
+			back = "MCP"
+		}
+		b := ui.ButtonBase(c).Height(28).Padding(0, 10, 0, 6).Gap(2).Radius(nui.RBtn).TextColor(k.AccentInk).Label(nui.T("Back to {0}", back))
+		if b.Hovered() {
+			b.Background(k.Hover)
+		}
+		b.Children(func() {
+			nui.Icon(c, "chevron.left", 13)
+			ui.Text(c, back).FontSize(nui.FSSm).FontWeight(550)
+		})
+		if b.Clicked() {
+			st.cat = ""
+		}
+		ui.Text(c, "/").TextColor(k.Text3)
+		ui.Text(c, s.title).FontSize(nui.FSH2).FontWeight(650).TextColor(k.Text).Padding(0, 4)
+		nui.Count(c, len(s.items))
+	})
+	cardGrid(c, p, st, w, s.items, false)
+}
+
+// cardGrid lays cards out in as many columns as fit.
+func cardGrid(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items []client.CatalogItem, kind bool) {
+	minW := float32(tileW)
+	if Look == "b" && !kind {
+		minW = bandW
+	}
+	nui.CardGrid(c, minW, 0, 12).Children(func() {
+		for _, it := range items {
+			if Look == "b" && !kind {
+				bandCard(c.Key(it.ID), p, st, w, it, it.Category).WidthPercent(100)
+			} else {
+				tileCard(c.Key(it.ID), p, st, w, it, kind).WidthPercent(100)
+			}
+		}
+	})
+}
+
+// searchView is the catalog's items that match the search, skills and
+// MCP servers together, by stars.
+func searchView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat *client.Catalog) {
+	k := nui.Tok(c)
+	q := strings.ToLower(strings.TrimSpace(st.q))
+	titles := map[string]string{}
+	for _, cg := range cat.Categories {
+		titles[cg.ID] = strings.ToLower(cg.Title.En + " " + cg.Title.Zh)
+	}
+	var found []client.CatalogItem
+	for _, it := range cat.Items {
+		hay := strings.ToLower(strings.Join([]string{it.Name, it.Repo, it.Vendor, it.Summary.En, it.Summary.Zh, titles[it.Category]}, " "))
+		if strings.Contains(hay, q) {
+			found = append(found, it)
+		}
+	}
+	if len(found) == 0 {
+		nui.Empty(c, nui.T("Nothing in the catalog matches “{0}”", strings.TrimSpace(st.q)), func() {
+			ui.Text(c, nui.T("To add a skill or server from elsewhere, use Import under Installed.")).TextAlign(ui.Center)
+		})
+		return
+	}
+	ui.Text(c, nui.T("{0} found", len(found))).FontSize(nui.FSSm).TextColor(k.Text3).Margin(0, 2, 10, 2)
+	cardGrid(c, p, st, w, popular(found), true)
+}
+
+// install installs (or updates) an item in the background; the card and
+// the detail show it busy meanwhile.
+func install(p *nui.Page, st *state, it client.CatalogItem) {
+	ci, ok := p.App.Backend().Source().(client.CatalogInstaller)
+	if !ok || st.busy[it.ID] {
+		return
+	}
+	st.busy[it.ID] = true
+	delete(st.errs, it.ID)
+	secrets := st.secrets[it.ID]
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		err := ci.InstallCatalog(ctx, it.ID, secrets)
+		cancel()
+		p.App.Update(func() {
+			delete(st.busy, it.ID)
+			if err != nil {
+				st.errs[it.ID] = nui.ErrText(err)
+			}
+			p.App.Reload("catalog")
+			p.App.Refresh()
+		})
+	}()
+}
+
+// remove takes an installed item out of the library and the programs.
+func remove(p *nui.Page, st *state, it client.CatalogItem) {
+	ci, ok := p.App.Backend().Source().(client.CatalogInstaller)
+	if !ok || st.busy[it.ID] {
+		return
+	}
+	st.busy[it.ID] = true
+	go func() {
+		err := ci.RemoveCatalog(context.Background(), it.ID)
+		p.App.Update(func() {
+			delete(st.busy, it.ID)
+			if err != nil {
+				st.errs[it.ID] = nui.ErrText(err)
+			}
+			p.App.Reload("catalog")
+			p.App.Refresh()
+		})
+	}()
+}

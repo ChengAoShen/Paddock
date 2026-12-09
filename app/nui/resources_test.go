@@ -290,11 +290,11 @@ func TestDevicesPage(t *testing.T) {
 
 func TestLibraryImport(t *testing.T) {
 	nui.SetLang("en")
-	a, _ := newResApp(t, "/library", nui.Platform{})
+	a, _ := newResApp(t, "/library?tab=installed", nui.Platform{})
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	settle(tt)
-	for _, s := range []string{"Library", "Instructions", "MCP servers", "Import"} {
+	for _, s := range []string{"Extensions", "Instructions", "MCP servers", "Import"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

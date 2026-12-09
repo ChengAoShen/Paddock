@@ -1,0 +1,2552 @@
+{
+ "schema": 1,
+ "generated": "2026-12-09T00:00:00Z",
+ "categories": [
+  {
+   "id": "coding",
+   "kind": "skill",
+   "title": {
+    "en": "Coding & review",
+    "zh": "编程与评审"
+   }
+  },
+  {
+   "id": "documents",
+   "kind": "skill",
+   "title": {
+    "en": "Documents & slides",
+    "zh": "文档与演示"
+   }
+  },
+  {
+   "id": "design",
+   "kind": "skill",
+   "title": {
+    "en": "Design & front end",
+    "zh": "设计与前端"
+   }
+  },
+  {
+   "id": "diagrams",
+   "kind": "skill",
+   "title": {
+    "en": "Diagrams & figures",
+    "zh": "图表与插图"
+   }
+  },
+  {
+   "id": "research",
+   "kind": "skill",
+   "title": {
+    "en": "Research & papers",
+    "zh": "研究与论文"
+   }
+  },
+  {
+   "id": "writing",
+   "kind": "skill",
+   "title": {
+    "en": "Writing & marketing",
+    "zh": "写作与营销"
+   }
+  },
+  {
+   "id": "media",
+   "kind": "skill",
+   "title": {
+    "en": "Video & audio",
+    "zh": "视频与音频"
+   }
+  },
+  {
+   "id": "devops",
+   "kind": "skill",
+   "title": {
+    "en": "Cloud & ops",
+    "zh": "云与运维"
+   }
+  },
+  {
+   "id": "browser",
+   "kind": "mcp",
+   "title": {
+    "en": "Browsers & the web",
+    "zh": "浏览器与网页"
+   }
+  },
+  {
+   "id": "devplat",
+   "kind": "mcp",
+   "title": {
+    "en": "Code & dev platforms",
+    "zh": "代码与开发平台"
+   }
+  },
+  {
+   "id": "data",
+   "kind": "mcp",
+   "title": {
+    "en": "Databases",
+    "zh": "数据库"
+   }
+  },
+  {
+   "id": "mcpdesign",
+   "kind": "mcp",
+   "title": {
+    "en": "Design",
+    "zh": "设计"
+   }
+  },
+  {
+   "id": "search",
+   "kind": "mcp",
+   "title": {
+    "en": "Search",
+    "zh": "搜索"
+   }
+  },
+  {
+   "id": "knowledge",
+   "kind": "mcp",
+   "title": {
+    "en": "Docs & knowledge",
+    "zh": "文档与知识"
+   }
+  },
+  {
+   "id": "work",
+   "kind": "mcp",
+   "title": {
+    "en": "Work & productivity",
+    "zh": "办公与协作"
+   }
+  },
+  {
+   "id": "cloud",
+   "kind": "mcp",
+   "title": {
+    "en": "Cloud & infrastructure",
+    "zh": "云与基础设施"
+   }
+  },
+  {
+   "id": "system",
+   "kind": "mcp",
+   "title": {
+    "en": "Files & this computer",
+    "zh": "文件与本机"
+   }
+  },
+  {
+   "id": "chat",
+   "kind": "mcp",
+   "title": {
+    "en": "Messaging",
+    "zh": "消息"
+   }
+  }
+ ],
+ "items": [
+  {
+   "id": "skill:obra/superpowers#superpowers",
+   "kind": "skill",
+   "name": "superpowers",
+   "summary": {
+    "en": "Brainstorm, plan, test first and debug step by step",
+    "zh": "头脑风暴、写计划、先写测试、按步骤排错的一整套开发方法"
+   },
+   "category": "coding",
+   "repo": "obra/superpowers",
+   "url": "https://github.com/obra/superpowers",
+   "stars": 335385,
+   "pushed": "2026-12-08",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/obra/superpowers.git",
+    "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+    "subpath": "skills"
+   },
+   "contains": 15
+  },
+  {
+   "id": "skill:mattpocock/skills#mattpocock-skills",
+   "kind": "skill",
+   "name": "mattpocock-skills",
+   "summary": {
+    "en": "A senior engineer's own skills: review, design, debugging",
+    "zh": "一位资深工程师自用的技能：代码评审、设计、排错"
+   },
+   "category": "coding",
+   "repo": "mattpocock/skills",
+   "url": "https://github.com/mattpocock/skills",
+   "stars": 343528,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/mattpocock/skills.git",
+    "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
+    "subpath": "skills/engineering"
+   }
+  },
+  {
+   "id": "skill:garrytan/gstack",
+   "kind": "skill",
+   "name": "gstack",
+   "summary": {
+    "en": "A shipping workflow: review, QA, a guard on dangerous commands",
+    "zh": "一套交付流程：评审、QA、拦截危险命令"
+   },
+   "category": "coding",
+   "repo": "garrytan/gstack",
+   "url": "https://github.com/garrytan/gstack",
+   "stars": 143038,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/garrytan/gstack.git",
+    "commit": "8a99643b8f6a8daab5589216865671c8d699d6bc",
+    "subpath": ""
+   },
+   "contains": 73,
+   "supports": [
+    "claude",
+    "codex"
+   ]
+  },
+  {
+   "id": "skill:addyosmani/agent-skills#addy-agent-skills",
+   "kind": "skill",
+   "name": "addy-agent-skills",
+   "summary": {
+    "en": "Accessibility, API design, browser testing and review",
+    "zh": "无障碍、API 设计、浏览器测试与代码评审"
+   },
+   "category": "coding",
+   "repo": "addyosmani/agent-skills",
+   "url": "https://github.com/addyosmani/agent-skills",
+   "stars": 123754,
+   "pushed": "2026-12-03",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/addyosmani/agent-skills.git",
+    "commit": "57d90c8b288b6d87787e6451f24af6e095ef4488",
+    "subpath": "skills"
+   },
+   "contains": 26
+  },
+  {
+   "id": "skill:DietrichGebert/ponytail#ponytail",
+   "kind": "skill",
+   "name": "ponytail",
+   "summary": {
+    "en": "Has the agent write less code, like the laziest senior engineer",
+    "zh": "让 Agent 像最懒的资深工程师那样少写代码"
+   },
+   "category": "coding",
+   "repo": "DietrichGebert/ponytail",
+   "url": "https://github.com/DietrichGebert/ponytail",
+   "stars": 207770,
+   "pushed": "2026-11-22",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/DietrichGebert/ponytail.git",
+    "commit": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+    "subpath": "skills"
+   },
+   "contains": 6
+  },
+  {
+   "id": "skill:multica-ai/andrej-karpathy-skills#karpathy-guidelines",
+   "kind": "skill",
+   "name": "karpathy-guidelines",
+   "summary": {
+    "en": "Karpathy's notes on coding with LLMs, as one guideline",
+    "zh": "把 Karpathy 对 LLM 编程的观察整理成一份准则"
+   },
+   "category": "coding",
+   "repo": "multica-ai/andrej-karpathy-skills",
+   "url": "https://github.com/multica-ai/andrej-karpathy-skills",
+   "stars": 239659,
+   "pushed": "2026-04-20",
+   "license": "",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/multica-ai/andrej-karpathy-skills.git",
+    "commit": "2c606141936f1eeef17fa3043a72095b4765b9c2",
+    "subpath": "skills/karpathy-guidelines"
+   }
+  },
+  {
+   "id": "skill:cloudflare/security-audit-skill#security-audit",
+   "kind": "skill",
+   "name": "security-audit",
+   "summary": {
+    "en": "A multi-phase security audit of a codebase",
+    "zh": "分阶段对代码库做安全审计"
+   },
+   "category": "coding",
+   "repo": "cloudflare/security-audit-skill",
+   "url": "https://github.com/cloudflare/security-audit-skill",
+   "stars": 83553,
+   "pushed": "2026-09-14",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Cloudflare",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/cloudflare/security-audit-skill.git",
+    "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+    "subpath": "skills/security-audit"
+   }
+  },
+  {
+   "id": "skill:anthropics/skills#pdf",
+   "kind": "skill",
+   "name": "pdf",
+   "summary": {
+    "en": "Read, fill, merge and split PDF files",
+    "zh": "读取、填写、合并与拆分 PDF"
+   },
+   "category": "documents",
+   "repo": "anthropics/skills",
+   "url": "https://github.com/anthropics/skills",
+   "stars": 206282,
+   "pushed": "2026-12-04",
+   "license": "Proprietary (source-available)",
+   "official": true,
+   "vendor": "Anthropic",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/anthropics/skills.git",
+    "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "subpath": "skills/pdf"
+   },
+   "needs": [
+    "python: pypdf, pdfplumber",
+    {
+     "en": "python: pytesseract, pdf2image (OCR)",
+     "zh": "python: pytesseract, pdf2image（OCR 用）"
+    }
+   ]
+  },
+  {
+   "id": "skill:anthropics/skills#pptx",
+   "kind": "skill",
+   "name": "pptx",
+   "summary": {
+    "en": "Make and edit PowerPoint decks",
+    "zh": "制作与修改 PowerPoint 演示文稿"
+   },
+   "category": "documents",
+   "repo": "anthropics/skills",
+   "url": "https://github.com/anthropics/skills",
+   "stars": 206282,
+   "pushed": "2026-12-04",
+   "license": "Proprietary (source-available)",
+   "official": true,
+   "vendor": "Anthropic",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/anthropics/skills.git",
+    "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "subpath": "skills/pptx"
+   },
+   "needs": [
+    "python: python-pptx",
+    "node: pptxgenjs"
+   ]
+  },
+  {
+   "id": "skill:anthropics/skills#xlsx",
+   "kind": "skill",
+   "name": "xlsx",
+   "summary": {
+    "en": "Spreadsheets with formulas, charts and formatting",
+    "zh": "带公式、图表和格式的电子表格"
+   },
+   "category": "documents",
+   "repo": "anthropics/skills",
+   "url": "https://github.com/anthropics/skills",
+   "stars": 206282,
+   "pushed": "2026-12-04",
+   "license": "Proprietary (source-available)",
+   "official": true,
+   "vendor": "Anthropic",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/anthropics/skills.git",
+    "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "subpath": "skills/xlsx"
+   },
+   "needs": [
+    "python: openpyxl, pandas",
+    {
+     "en": "LibreOffice (recalculating formulas)",
+     "zh": "LibreOffice（重算公式用）"
+    }
+   ]
+  },
+  {
+   "id": "skill:obsidianmd/obsidian-skills#obsidian-skills",
+   "kind": "skill",
+   "name": "obsidian-skills",
+   "summary": {
+    "en": "Obsidian Markdown, Bases, JSON Canvas and web clipping",
+    "zh": "Obsidian 的 Markdown、Bases、JSON Canvas 与网页剪藏"
+   },
+   "category": "documents",
+   "repo": "obsidianmd/obsidian-skills",
+   "url": "https://github.com/obsidianmd/obsidian-skills",
+   "stars": 57599,
+   "pushed": "2026-11-26",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Obsidian",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/obsidianmd/obsidian-skills.git",
+    "commit": "9c9560a870fd490b0e1a847f2c8401a50e2d931d",
+    "subpath": "plugins/obsidian/skills"
+   },
+   "contains": 7,
+   "needs": [
+    "node: npm install -g defuddle"
+   ]
+  },
+  {
+   "id": "skill:zarazhangrui/frontend-slides#frontend-slides",
+   "kind": "skill",
+   "name": "frontend-slides",
+   "summary": {
+    "en": "Good-looking slide decks built as web pages",
+    "zh": "用网页做出好看的幻灯片"
+   },
+   "category": "documents",
+   "repo": "zarazhangrui/frontend-slides",
+   "url": "https://github.com/zarazhangrui/frontend-slides",
+   "stars": 34195,
+   "pushed": "2026-06-23",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/zarazhangrui/frontend-slides.git",
+    "commit": "9906a34d640d2111f724544cbc50f7f130569ae1",
+    "subpath": "plugins/frontend-slides/skills/frontend-slides"
+   }
+  },
+  {
+   "id": "skill:opendatalab/MinerU#mineru",
+   "kind": "skill",
+   "name": "mineru",
+   "summary": {
+    "en": "Turn PDFs, Office files and scans into clean text",
+    "zh": "把 PDF、Office 文件和扫描件转成干净的文本"
+   },
+   "category": "documents",
+   "repo": "opendatalab/MinerU",
+   "url": "https://github.com/opendatalab/MinerU",
+   "stars": 84955,
+   "pushed": "2026-12-09",
+   "license": "other",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/opendatalab/MinerU.git",
+    "commit": "962c3eb0779ae010842467d14ab317dffea1f7e1",
+    "subpath": "skills/mineru"
+   },
+   "needs": [
+    "python: pip install \"mineru>=4.0,<5\""
+   ],
+   "secrets": [
+    {
+     "name": "MINERU_API_KEY",
+     "hint": {
+      "en": "Only for cloud parsing",
+      "zh": "只有云端解析需要"
+     },
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "skill:nextlevelbuilder/ui-ux-pro-max-skill#ui-ux-pro-max",
+   "kind": "skill",
+   "name": "ui-ux-pro-max",
+   "summary": {
+    "en": "UI and UX know-how: styles, palettes, type",
+    "zh": "UI/UX 设计知识：风格、配色、字体"
+   },
+   "category": "design",
+   "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+   "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+   "stars": 161639,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
+    "commit": "9ea32acb021f2a8cc1389cc941f9219c75d16e8e",
+    "subpath": "cli/assets/skills"
+   },
+   "contains": 6
+  },
+  {
+   "id": "skill:Leonxlnx/taste-skill#taste-skill",
+   "kind": "skill",
+   "name": "taste-skill",
+   "summary": {
+    "en": "Gives coding agents taste: art direction and references",
+    "zh": "给编程 Agent 审美：美术方向与参考图"
+   },
+   "category": "design",
+   "repo": "Leonxlnx/taste-skill",
+   "url": "https://github.com/Leonxlnx/taste-skill",
+   "stars": 127541,
+   "pushed": "2026-12-04",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/Leonxlnx/taste-skill.git",
+    "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
+    "subpath": "skills/taste-skill"
+   }
+  },
+  {
+   "id": "skill:pbakaus/impeccable",
+   "kind": "skill",
+   "name": "impeccable",
+   "summary": {
+    "en": "Words like polish and bolder to steer a front end",
+    "zh": "用“打磨”“更大胆”等指令微调前端界面"
+   },
+   "category": "design",
+   "repo": "pbakaus/impeccable",
+   "url": "https://github.com/pbakaus/impeccable",
+   "stars": 124486,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/pbakaus/impeccable.git",
+    "commit": "06588f921cfe1dd0d4744976a8ca71edb2955237",
+    "subpath": ""
+   },
+   "contains": 3
+  },
+  {
+   "id": "skill:Nutlope/hallmark#hallmark",
+   "kind": "skill",
+   "name": "hallmark",
+   "summary": {
+    "en": "A design skill against the generic AI look",
+    "zh": "去掉“AI 味”的设计技能"
+   },
+   "category": "design",
+   "repo": "Nutlope/hallmark",
+   "url": "https://github.com/Nutlope/hallmark",
+   "stars": 68886,
+   "pushed": "2026-11-11",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/Nutlope/hallmark.git",
+    "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+    "subpath": "skills/hallmark"
+   }
+  },
+  {
+   "id": "skill:emilkowalski/skills#emil-skills",
+   "kind": "skill",
+   "name": "emil-skills",
+   "summary": {
+    "en": "Animation and interface craft from Emil Kowalski",
+    "zh": "设计工程师 Emil Kowalski 的动画与界面技能"
+   },
+   "category": "design",
+   "repo": "emilkowalski/skills",
+   "url": "https://github.com/emilkowalski/skills",
+   "stars": 64068,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/emilkowalski/skills.git",
+    "commit": "1251a9da920a3bb161f5210fa812c0d5e3405712",
+    "subpath": "skills"
+   },
+   "contains": 22
+  },
+  {
+   "id": "skill:anthropics/skills#frontend-design",
+   "kind": "skill",
+   "name": "frontend-design",
+   "summary": {
+    "en": "Distinctive, production-grade web interfaces",
+    "zh": "有辨识度、可上线的网页界面"
+   },
+   "category": "design",
+   "repo": "anthropics/skills",
+   "url": "https://github.com/anthropics/skills",
+   "stars": 206282,
+   "pushed": "2026-12-04",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Anthropic",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/anthropics/skills.git",
+    "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "subpath": "skills/frontend-design"
+   }
+  },
+  {
+   "id": "skill:vercel-labs/agent-skills#vercel-agent-skills",
+   "kind": "skill",
+   "name": "vercel-agent-skills",
+   "summary": {
+    "en": "React practices, deploying, web design guidelines",
+    "zh": "React 最佳实践、部署与网页设计规范"
+   },
+   "category": "design",
+   "repo": "vercel-labs/agent-skills",
+   "url": "https://github.com/vercel-labs/agent-skills",
+   "stars": 35726,
+   "pushed": "2026-11-20",
+   "license": "",
+   "official": true,
+   "vendor": "Vercel",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/vercel-labs/agent-skills.git",
+    "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+    "subpath": "skills"
+   },
+   "contains": 9
+  },
+  {
+   "id": "skill:heydamir/unslop#unslop",
+   "kind": "skill",
+   "name": "unslop",
+   "summary": {
+    "en": "Turns a vibe-coded interface into a designed one",
+    "zh": "把随手生成的界面改成经过设计的样子"
+   },
+   "category": "design",
+   "repo": "heydamir/unslop",
+   "url": "https://github.com/heydamir/unslop",
+   "stars": 28141,
+   "pushed": "2026-12-04",
+   "license": "CC-BY-4.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/heydamir/unslop.git",
+    "commit": "8091f22aaf303843caf45528541f746b4767e3de",
+    "subpath": "skills/unslop"
+   }
+  },
+  {
+   "id": "skill:greensock/gsap-skills#gsap-skills",
+   "kind": "skill",
+   "name": "gsap-skills",
+   "summary": {
+    "en": "Teaches agents to use GSAP animation correctly",
+    "zh": "教 Agent 正确使用 GSAP 动画"
+   },
+   "category": "design",
+   "repo": "greensock/gsap-skills",
+   "url": "https://github.com/greensock/gsap-skills",
+   "stars": 19735,
+   "pushed": "2026-07-29",
+   "license": "MIT",
+   "official": true,
+   "vendor": "GreenSock",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/greensock/gsap-skills.git",
+    "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "subpath": "skills"
+   },
+   "contains": 8
+  },
+  {
+   "id": "skill:tt-a1i/archify#archify",
+   "kind": "skill",
+   "name": "archify",
+   "summary": {
+    "en": "Turns ideas, plans or code into interactive diagrams",
+    "zh": "把想法、计划或代码库变成交互式架构图"
+   },
+   "category": "diagrams",
+   "repo": "tt-a1i/archify",
+   "url": "https://github.com/tt-a1i/archify",
+   "stars": 106760,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/tt-a1i/archify.git",
+    "commit": "ab5b2bc1db94ae3a49763f81b049f79a75f7298a",
+    "subpath": "archify"
+   }
+  },
+  {
+   "id": "skill:cathrynlavery/diagram-design#diagram-design",
+   "kind": "skill",
+   "name": "diagram-design",
+   "summary": {
+    "en": "Architecture, flow and sequence diagrams of editorial quality",
+    "zh": "编辑级的架构图、流程图与时序图"
+   },
+   "category": "diagrams",
+   "repo": "cathrynlavery/diagram-design",
+   "url": "https://github.com/cathrynlavery/diagram-design",
+   "stars": 81058,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/cathrynlavery/diagram-design.git",
+    "commit": "c3865e1ff9fad11172e1fc3316ce6b30112c878e",
+    "subpath": "skills/diagram-design"
+   }
+  },
+  {
+   "id": "skill:ChenLiu-1996/figures4papers#scientific-figure-making",
+   "kind": "skill",
+   "name": "scientific-figure-making",
+   "summary": {
+    "en": "Publication-grade matplotlib figures for papers",
+    "zh": "发表级 matplotlib 论文插图的风格、配色与导出规范"
+   },
+   "category": "diagrams",
+   "repo": "ChenLiu-1996/figures4papers",
+   "url": "https://github.com/ChenLiu-1996/figures4papers",
+   "stars": 12984,
+   "pushed": "2026-11-22",
+   "license": "CC-BY-NC-4.0",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/ChenLiu-1996/figures4papers.git",
+    "commit": "daa2833f03878454cb9b6ad3f9ecb68acad36ade",
+    "subpath": "scientific-figure-making"
+   },
+   "commercial_ok": false,
+   "flags": [
+    "nc-license"
+   ],
+   "needs": [
+    "python: matplotlib, numpy"
+   ],
+   "supports": [
+    "claude",
+    "codex",
+    "cursor"
+   ],
+   "files": [
+    [
+     "SKILL.md",
+     2242
+    ],
+    [
+     "references/api.md",
+     5476
+    ],
+    [
+     "references/common-patterns.md",
+     3075
+    ],
+    [
+     "references/demos.md",
+     2528
+    ],
+    [
+     "references/design-theory.md",
+     6738
+    ],
+    [
+     "references/tutorials.md",
+     6411
+    ]
+   ],
+   "skill_md": "---\nname: scientific-figure-making\ndescription: >-\n  Make publication-ready matplotlib figures in this repository's house\n  style: grouped bars, trend lines, scatter, heatmaps, multi-panel layouts.\n  Not for interactive charts (Plotly, Altair), 3D or maps.\n---\n\n# Scientific figure making\n\nOpen only the reference you need:\n\n| Task | Read |\n|---|---|\n| Function signatures and checks | references/api.md |\n| Layouts, legend panels, print-safe bars | references/common-patterns.md |\n| Fonts, export, palette reasons | references/design-theory.md |\n| End-to-end examples | references/tutorials.md |\n\nImplement the helpers in your own code (apply_publication_style,\ncreate_subplots, finalize_figure); export PDF and SVG, 300 dpi PNG.\n"
+  },
+  {
+   "id": "skill:Egonex-AI/Understand-Anything#understand-anything",
+   "kind": "skill",
+   "name": "understand-anything",
+   "summary": {
+    "en": "Turns a codebase into a knowledge graph to explore",
+    "zh": "把代码库变成可交互的知识图谱来理解"
+   },
+   "category": "diagrams",
+   "repo": "Egonex-AI/Understand-Anything",
+   "url": "https://github.com/Egonex-AI/Understand-Anything",
+   "stars": 95985,
+   "pushed": "2026-12-08",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/Egonex-AI/Understand-Anything.git",
+    "commit": "772c02e7e29f686adeb863a6424ad34d119bc8bc",
+    "subpath": "understand-anything-plugin/skills"
+   },
+   "contains": 9
+  },
+  {
+   "id": "skill:mvanhorn/last30days-skill#last30days",
+   "kind": "skill",
+   "name": "last30days",
+   "summary": {
+    "en": "What was said about a topic across the web in the last 30 days",
+    "zh": "检索某个话题近 30 天在网上的动态"
+   },
+   "category": "research",
+   "repo": "mvanhorn/last30days-skill",
+   "url": "https://github.com/mvanhorn/last30days-skill",
+   "stars": 82751,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/mvanhorn/last30days-skill.git",
+    "commit": "7b4eb89f74979945734c6c8601ef25f78e5ce476",
+    "subpath": "skills/last30days"
+   }
+  },
+  {
+   "id": "skill:K-Dense-AI/scientific-agent-skills#scientific-agent-skills",
+   "kind": "skill",
+   "name": "scientific-agent-skills",
+   "summary": {
+    "en": "Over a hundred science skills: biology, chemistry, plots",
+    "zh": "上百个科研技能：生信、化学、可视化"
+   },
+   "category": "research",
+   "repo": "K-Dense-AI/scientific-agent-skills",
+   "url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+   "stars": 60086,
+   "pushed": "2026-12-07",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/K-Dense-AI/scientific-agent-skills.git",
+    "commit": "06ce43d059369d7e1d7c3dad9f9df57c120f9368",
+    "subpath": "skills"
+   },
+   "contains": 177,
+   "needs": [
+    "python: matplotlib, seaborn, plotly"
+   ]
+  },
+  {
+   "id": "skill:Yuan1z0825/nature-skills#nature-skills",
+   "kind": "skill",
+   "name": "nature-skills",
+   "summary": {
+    "en": "Nature-style paper writing, citations and figures",
+    "zh": "Nature 风格的论文写作、引用与科研绘图"
+   },
+   "category": "research",
+   "repo": "Yuan1z0825/nature-skills",
+   "url": "https://github.com/Yuan1z0825/nature-skills",
+   "stars": 56734,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/Yuan1z0825/nature-skills.git",
+    "commit": "2b72399b117c475ea1d1854695a00369e18288d2",
+    "subpath": "skills"
+   },
+   "contains": 25,
+   "needs": [
+    {
+     "en": "Python or R plotting",
+     "zh": "Python 或 R 的绘图环境"
+    }
+   ],
+   "supports": [
+    "codex"
+   ]
+  },
+  {
+   "id": "skill:Imbad0202/academic-research-skills",
+   "kind": "skill",
+   "name": "academic-research-skills",
+   "summary": {
+    "en": "From research to writing, review and revision",
+    "zh": "从研究到写作、评审、修订的学术流程"
+   },
+   "category": "research",
+   "repo": "Imbad0202/academic-research-skills",
+   "url": "https://github.com/Imbad0202/academic-research-skills",
+   "stars": 60229,
+   "pushed": "2026-12-09",
+   "license": "other",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/Imbad0202/academic-research-skills.git",
+    "commit": "d03c5ed3b0d2f23e94bd695190963145feb7d95a",
+    "subpath": ""
+   },
+   "contains": 5
+  },
+  {
+   "id": "skill:Orchestra-Research/AI-Research-SKILLs",
+   "kind": "skill",
+   "name": "ai-research-skills",
+   "summary": {
+    "en": "AI research and engineering skills: training, evaluation, papers",
+    "zh": "AI 研究与工程技能：训练、评测、论文"
+   },
+   "category": "research",
+   "repo": "Orchestra-Research/AI-Research-SKILLs",
+   "url": "https://github.com/Orchestra-Research/AI-Research-SKILLs",
+   "stars": 15135,
+   "pushed": "2026-10-11",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/Orchestra-Research/AI-Research-SKILLs.git",
+    "commit": "773a52944ba4747a18bd4ae9ade53fff041adcbc",
+    "subpath": ""
+   },
+   "contains": 98
+  },
+  {
+   "id": "skill:blader/humanizer",
+   "kind": "skill",
+   "name": "humanizer",
+   "summary": {
+    "en": "Rewrites text so it no longer sounds machine-written",
+    "zh": "改写文本，去掉“AI 腔”"
+   },
+   "category": "writing",
+   "repo": "blader/humanizer",
+   "url": "https://github.com/blader/humanizer",
+   "stars": 78743,
+   "pushed": "2026-11-19",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/blader/humanizer.git",
+    "commit": "a32f24407364c74c812b43c15926d638bee1e072",
+    "subpath": ""
+   },
+   "skill_md": "---\nname: humanizer\ndescription: Rewrite AI-sounding prose so it reads as if a person wrote it. Use when the user asks to humanize, de-slop or make text sound natural.\n---\n\n# Humanizer\n\nRead the whole text first. Then remove the tells:\n\n- stock openers and closers (\"In today's fast-paced world\", \"In conclusion\")\n- lists of three where one example is enough\n- hedges stacked on hedges\n- em dashes used as decoration\n\nKeep the author's facts, names and numbers exactly. Do not add claims.\nReturn the rewritten text only.\n"
+  },
+  {
+   "id": "skill:op7418/Humanizer-zh",
+   "kind": "skill",
+   "name": "humanizer-zh",
+   "summary": {
+    "en": "The Chinese version of Humanizer",
+    "zh": "Humanizer 的中文版：去掉中文文本里的 AI 痕迹"
+   },
+   "category": "writing",
+   "repo": "op7418/Humanizer-zh",
+   "url": "https://github.com/op7418/Humanizer-zh",
+   "stars": 24675,
+   "pushed": "2026-09-23",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/op7418/Humanizer-zh.git",
+    "commit": "f4518a8eab97b8bfebc66a89d34320a89bef6930",
+    "subpath": ""
+   }
+  },
+  {
+   "id": "skill:coreyhaines31/marketingskills#marketingskills",
+   "kind": "skill",
+   "name": "marketingskills",
+   "summary": {
+    "en": "Marketing: conversion, copy, SEO, A/B tests, ads",
+    "zh": "营销技能：转化、文案、SEO、A/B 测试、广告"
+   },
+   "category": "writing",
+   "repo": "coreyhaines31/marketingskills",
+   "url": "https://github.com/coreyhaines31/marketingskills",
+   "stars": 65380,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/coreyhaines31/marketingskills.git",
+    "commit": "911ac974ec2f6891e99622f6fa4b5233fde86878",
+    "subpath": "skills"
+   },
+   "contains": 53
+  },
+  {
+   "id": "skill:JuliusBrussee/caveman#caveman",
+   "kind": "skill",
+   "name": "caveman",
+   "summary": {
+    "en": "Very short answers to save tokens",
+    "zh": "让回答极度简短以省 token"
+   },
+   "category": "writing",
+   "repo": "JuliusBrussee/caveman",
+   "url": "https://github.com/JuliusBrussee/caveman",
+   "stars": 125787,
+   "pushed": "2026-12-08",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/JuliusBrussee/caveman.git",
+    "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+    "subpath": "plugins/caveman/skills"
+   },
+   "contains": 28,
+   "supports": [
+    "claude"
+   ]
+  },
+  {
+   "id": "skill:ayghri/i-have-adhd#i-have-adhd",
+   "kind": "skill",
+   "name": "i-have-adhd",
+   "summary": {
+    "en": "Answer first, nothing buried",
+    "zh": "先给结论，不把答案埋在后面"
+   },
+   "category": "writing",
+   "repo": "ayghri/i-have-adhd",
+   "url": "https://github.com/ayghri/i-have-adhd",
+   "stars": 65739,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/ayghri/i-have-adhd.git",
+    "commit": "e32d02007cdb317887b52327ea66da0cc9c7a319",
+    "subpath": "skills/i-have-adhd"
+   }
+  },
+  {
+   "id": "skill:browser-use/video-use",
+   "kind": "skill",
+   "name": "video-use",
+   "summary": {
+    "en": "Edit video by talking: transcribe, cut, grade, subtitle",
+    "zh": "用对话剪视频：转写、剪辑、调色、字幕"
+   },
+   "category": "media",
+   "repo": "browser-use/video-use",
+   "url": "https://github.com/browser-use/video-use",
+   "stars": 32096,
+   "pushed": "2026-10-08",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "git": "https://github.com/browser-use/video-use.git",
+    "commit": "43cfc566833548093455c9d4a46bd69913b7e552",
+    "subpath": ""
+   },
+   "contains": 2,
+   "needs": [
+    "ffmpeg",
+    "python: pip install -e .",
+    "node: npx hyperframes"
+   ],
+   "secrets": [
+    {
+     "name": "ELEVENLABS_API_KEY",
+     "hint": {
+      "en": "For transcription",
+      "zh": "语音转写用"
+     }
+    }
+   ]
+  },
+  {
+   "id": "skill:kajisho5/ffmpeg-skill#ffmpeg-skill",
+   "kind": "skill",
+   "name": "ffmpeg-skill",
+   "summary": {
+    "en": "A local video editor for agents: 41 FFmpeg tools",
+    "zh": "给 Agent 的本地视频剪辑：41 个 FFmpeg 工具"
+   },
+   "category": "media",
+   "repo": "kajisho5/ffmpeg-skill",
+   "url": "https://github.com/kajisho5/ffmpeg-skill",
+   "stars": 15403,
+   "pushed": "2026-12-07",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/kajisho5/ffmpeg-skill.git",
+    "commit": "f282621d55f25e8ded02afb369e7b996918b6854",
+    "subpath": "skills/ffmpeg-skill"
+   },
+   "needs": [
+    "ffmpeg"
+   ]
+  },
+  {
+   "id": "skill:latent-spaces/brag#brag",
+   "kind": "skill",
+   "name": "brag",
+   "summary": {
+    "en": "Turns what you built into a short launch video",
+    "zh": "把刚做好的项目变成一段简短的发布视频"
+   },
+   "category": "media",
+   "repo": "latent-spaces/brag",
+   "url": "https://github.com/latent-spaces/brag",
+   "stars": 23852,
+   "pushed": "2026-11-15",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/latent-spaces/brag.git",
+    "commit": "06379432a9243c951dfcc051153be18d2d261044",
+    "subpath": "skills/brag"
+   }
+  },
+  {
+   "id": "skill:itsmostafa/aws-agent-skills#aws-agent-skills",
+   "kind": "skill",
+   "name": "aws-agent-skills",
+   "summary": {
+    "en": "AWS services for agents: Lambda, DynamoDB, CloudFormation",
+    "zh": "给 Agent 的 AWS 技能：Lambda、DynamoDB、CloudFormation 等"
+   },
+   "category": "devops",
+   "repo": "itsmostafa/aws-agent-skills",
+   "url": "https://github.com/itsmostafa/aws-agent-skills",
+   "stars": 1175,
+   "pushed": "2026-12-07",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "git": "https://github.com/itsmostafa/aws-agent-skills.git",
+    "commit": "3ee171adbe5ce02086fec9fde0b437a30958f34f",
+    "subpath": "skills"
+   },
+   "contains": 18
+  },
+  {
+   "id": "mcp:ChromeDevTools/chrome-devtools-mcp",
+   "kind": "mcp",
+   "name": "chrome-devtools",
+   "summary": {
+    "en": "Drive, debug and profile a live Chrome",
+    "zh": "操控、调试并分析真实的 Chrome 页面"
+   },
+   "category": "browser",
+   "repo": "ChromeDevTools/chrome-devtools-mcp",
+   "url": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+   "stars": 62856,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Google (Chrome DevTools)",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "chrome-devtools-mcp@latest"
+    ]
+   },
+   "needs": [
+    "Google Chrome",
+    "Node.js 20+"
+   ]
+  },
+  {
+   "id": "mcp:microsoft/playwright-mcp",
+   "kind": "mcp",
+   "name": "playwright",
+   "summary": {
+    "en": "Browse with Playwright through accessibility snapshots",
+    "zh": "通过无障碍快照用 Playwright 操作浏览器"
+   },
+   "category": "browser",
+   "repo": "microsoft/playwright-mcp",
+   "url": "https://github.com/microsoft/playwright-mcp",
+   "stars": 40824,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Microsoft",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "@playwright/mcp@latest"
+    ]
+   },
+   "needs": [
+    "Node.js 20+"
+   ]
+  },
+  {
+   "id": "mcp:firecrawl/firecrawl-mcp-server",
+   "kind": "mcp",
+   "name": "firecrawl",
+   "summary": {
+    "en": "Scrape pages, crawl sites, extract structured data",
+    "zh": "抓取网页、爬取站点、提取结构化数据"
+   },
+   "category": "browser",
+   "repo": "firecrawl/firecrawl-mcp-server",
+   "url": "https://github.com/firecrawl/firecrawl-mcp-server",
+   "stars": 8029,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Firecrawl",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "firecrawl-mcp@latest"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "FIRECRAWL_API_KEY",
+     "hint": {
+      "en": "From firecrawl.dev",
+      "zh": "在 firecrawl.dev 获取"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:apify/apify-mcp-server",
+   "kind": "mcp",
+   "name": "apify",
+   "summary": {
+    "en": "Thousands of ready-made scrapers and data extractors",
+    "zh": "调用数千个现成的爬虫与数据提取工具"
+   },
+   "category": "browser",
+   "repo": "apify/apify-mcp-server",
+   "url": "https://github.com/apify/apify-mcp-server",
+   "stars": 20050,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Apify",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.apify.com/"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:hangwin/mcp-chrome",
+   "kind": "mcp",
+   "name": "mcp-chrome",
+   "summary": {
+    "en": "Use the Chrome you are signed in to, through an extension",
+    "zh": "通过扩展让 Agent 使用你已登录的 Chrome"
+   },
+   "category": "browser",
+   "repo": "hangwin/mcp-chrome",
+   "url": "https://github.com/hangwin/mcp-chrome",
+   "stars": 12578,
+   "pushed": "2026-01-06",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "mcp-chrome-bridge"
+    ]
+   },
+   "needs": [
+    {
+     "en": "The Chrome extension from the repository",
+     "zh": "仓库里的 Chrome 扩展"
+    }
+   ]
+  },
+  {
+   "id": "mcp:github/github-mcp-server",
+   "kind": "mcp",
+   "name": "github",
+   "summary": {
+    "en": "Repositories, issues, pull requests and Actions",
+    "zh": "仓库、Issue、PR 与 Actions"
+   },
+   "category": "devplat",
+   "repo": "github/github-mcp-server",
+   "url": "https://github.com/github/github-mcp-server",
+   "stars": 35100,
+   "pushed": "2026-12-07",
+   "license": "MIT",
+   "official": true,
+   "vendor": "GitHub",
+   "verified": true,
+   "install": {
+    "transport": "http",
+    "url": "https://api.githubcopilot.com/mcp/"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:upstash/context7",
+   "kind": "mcp",
+   "name": "context7",
+   "summary": {
+    "en": "Current docs for libraries, so code is not written from memory",
+    "zh": "给 Agent 最新的库与框架文档，不凭旧记忆写代码"
+   },
+   "category": "devplat",
+   "repo": "upstash/context7",
+   "url": "https://github.com/upstash/context7",
+   "stars": 66167,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Upstash",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@upstash/context7-mcp"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "CONTEXT7_API_KEY",
+     "hint": {
+      "en": "Higher rate limits",
+      "zh": "可提高调用上限"
+     },
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "mcp:DeusData/codebase-memory-mcp",
+   "kind": "mcp",
+   "name": "codebase-memory",
+   "summary": {
+    "en": "A local knowledge graph of your codebase",
+    "zh": "把代码库建成本地知识图谱，按结构查询"
+   },
+   "category": "devplat",
+   "repo": "DeusData/codebase-memory-mcp",
+   "url": "https://github.com/DeusData/codebase-memory-mcp",
+   "stars": 49858,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "codebase-memory-mcp"
+    ]
+   }
+  },
+  {
+   "id": "mcp:oraios/serena",
+   "kind": "mcp",
+   "name": "serena",
+   "summary": {
+    "en": "Semantic code search and edits through language servers",
+    "zh": "基于语言服务器的语义代码检索与编辑"
+   },
+   "category": "devplat",
+   "repo": "oraios/serena",
+   "url": "https://github.com/oraios/serena",
+   "stars": 32087,
+   "pushed": "2026-12-04",
+   "license": "other",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "serena-agent"
+    ]
+   }
+  },
+  {
+   "id": "mcp:getsentry/sentry-mcp",
+   "kind": "mcp",
+   "name": "sentry",
+   "summary": {
+    "en": "Errors, issues and performance from Sentry",
+    "zh": "查询 Sentry 的错误、Issue 与性能"
+   },
+   "category": "devplat",
+   "repo": "getsentry/sentry-mcp",
+   "url": "https://github.com/getsentry/sentry-mcp",
+   "stars": null,
+   "pushed": null,
+   "license": "",
+   "official": true,
+   "vendor": "Sentry",
+   "verified": true,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.sentry.dev/mcp"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:vercel/next-devtools-mcp",
+   "kind": "mcp",
+   "name": "next-devtools",
+   "summary": {
+    "en": "Next.js dev server errors, routes and docs",
+    "zh": "Next.js 开发服务器的报错、路由与文档"
+   },
+   "category": "devplat",
+   "repo": "vercel/next-devtools-mcp",
+   "url": "https://github.com/vercel/next-devtools-mcp",
+   "stars": 836,
+   "pushed": "2026-11-28",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Vercel",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "next-devtools-mcp"
+    ]
+   }
+  },
+  {
+   "id": "mcp:googleapis/mcp-toolbox",
+   "kind": "mcp",
+   "name": "mcp-toolbox",
+   "summary": {
+    "en": "Postgres, BigQuery, Spanner and more, from Google",
+    "zh": "Google 出品：连接 Postgres、BigQuery、Spanner 等数据库"
+   },
+   "category": "data",
+   "repo": "googleapis/mcp-toolbox",
+   "url": "https://github.com/googleapis/mcp-toolbox",
+   "stars": 17182,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Google",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@toolbox-sdk/server",
+     "--prebuilt=postgres",
+     "--stdio"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "POSTGRES_HOST",
+     "hint": {
+      "en": "Database host",
+      "zh": "数据库主机"
+     }
+    },
+    {
+     "name": "POSTGRES_USER",
+     "hint": {
+      "en": "A read-only user is safer",
+      "zh": "用只读账号更安全"
+     }
+    },
+    {
+     "name": "POSTGRES_PASSWORD",
+     "hint": ""
+    }
+   ]
+  },
+  {
+   "id": "mcp:bytebase/dbhub",
+   "kind": "mcp",
+   "name": "dbhub",
+   "summary": {
+    "en": "One server for Postgres, MySQL, SQL Server and SQLite",
+    "zh": "一个服务连接 Postgres、MySQL、SQL Server 与 SQLite"
+   },
+   "category": "data",
+   "repo": "bytebase/dbhub",
+   "url": "https://github.com/bytebase/dbhub",
+   "stars": 4107,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@bytebase/dbhub@latest",
+     "--dsn",
+     "${DSN}"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "DSN",
+     "hint": "postgres://user:password@host/db"
+    }
+   ]
+  },
+  {
+   "id": "mcp:supabase/mcp",
+   "kind": "mcp",
+   "name": "supabase",
+   "summary": {
+    "en": "Manage Supabase projects, tables and SQL",
+    "zh": "管理 Supabase 的项目、表与 SQL"
+   },
+   "category": "data",
+   "repo": "supabase/mcp",
+   "url": "https://github.com/supabase/mcp",
+   "stars": 3044,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Supabase",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.supabase.com/mcp"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:crystaldba/postgres-mcp",
+   "kind": "mcp",
+   "name": "postgres-mcp",
+   "summary": {
+    "en": "Postgres health checks, index tuning and safe SQL",
+    "zh": "Postgres 健康检查、索引调优与受限 SQL"
+   },
+   "category": "data",
+   "repo": "crystaldba/postgres-mcp",
+   "url": "https://github.com/crystaldba/postgres-mcp",
+   "stars": 3527,
+   "pushed": "2026-11-30",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "postgres-mcp",
+     "--access-mode=restricted"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "DATABASE_URI",
+     "hint": "postgresql://user:password@host/db"
+    }
+   ]
+  },
+  {
+   "id": "mcp:mongodb-js/mongodb-mcp-server",
+   "kind": "mcp",
+   "name": "mongodb",
+   "summary": {
+    "en": "Query MongoDB and manage Atlas",
+    "zh": "查询 MongoDB、管理 Atlas"
+   },
+   "category": "data",
+   "repo": "mongodb-js/mongodb-mcp-server",
+   "url": "https://github.com/mongodb-js/mongodb-mcp-server",
+   "stars": 1170,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "MongoDB",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "mongodb-mcp-server",
+     "--readOnly"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "MDB_MCP_CONNECTION_STRING",
+     "hint": "mongodb+srv://…"
+    }
+   ]
+  },
+  {
+   "id": "mcp:GLips/Figma-Context-MCP",
+   "kind": "mcp",
+   "name": "figma-context",
+   "summary": {
+    "en": "Figma layouts for agents, to build from a design",
+    "zh": "把 Figma 布局交给 Agent，照设计稿写代码"
+   },
+   "category": "mcpdesign",
+   "repo": "GLips/Figma-Context-MCP",
+   "url": "https://github.com/GLips/Figma-Context-MCP",
+   "stars": 16418,
+   "pushed": "2026-12-08",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "figma-developer-mcp",
+     "--stdio"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "FIGMA_API_KEY",
+     "hint": {
+      "en": "A Figma personal access token",
+      "zh": "Figma 个人访问令牌"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:figma/mcp-server-guide",
+   "kind": "mcp",
+   "name": "figma",
+   "summary": {
+    "en": "Figma's own hosted server: designs, variables, Code Connect",
+    "zh": "Figma 官方托管服务：设计稿、变量与 Code Connect"
+   },
+   "category": "mcpdesign",
+   "repo": "figma/mcp-server-guide",
+   "url": "https://github.com/figma/mcp-server-guide",
+   "stars": 2518,
+   "pushed": "2026-12-09",
+   "license": "",
+   "official": true,
+   "vendor": "Figma",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.figma.com/mcp"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:ahujasid/mcp-for-blender",
+   "kind": "mcp",
+   "name": "blender",
+   "summary": {
+    "en": "Model and light scenes in Blender",
+    "zh": "让 Agent 在 Blender 里建模、布置场景"
+   },
+   "category": "mcpdesign",
+   "repo": "ahujasid/mcp-for-blender",
+   "url": "https://github.com/ahujasid/mcp-for-blender",
+   "stars": 38059,
+   "pushed": "2026-12-08",
+   "license": "GPL-3.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "blender-mcp"
+    ]
+   },
+   "needs": [
+    {
+     "en": "Blender with the add-on from the repository",
+     "zh": "Blender，并装上仓库里的插件"
+    }
+   ]
+  },
+  {
+   "id": "mcp:jgraph/drawio-mcp",
+   "kind": "mcp",
+   "name": "drawio",
+   "summary": {
+    "en": "Draw and edit draw.io diagrams",
+    "zh": "绘制与修改 draw.io 图表"
+   },
+   "category": "mcpdesign",
+   "repo": "jgraph/drawio-mcp",
+   "url": "https://github.com/jgraph/drawio-mcp",
+   "stars": 5965,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@drawio/mcp"
+    ]
+   }
+  },
+  {
+   "id": "mcp:grab/cursor-talk-to-figma-mcp",
+   "kind": "mcp",
+   "name": "talk-to-figma",
+   "summary": {
+    "en": "Read and change Figma from Cursor through a plugin",
+    "zh": "通过插件让 Cursor 读写 Figma"
+   },
+   "category": "mcpdesign",
+   "repo": "grab/cursor-talk-to-figma-mcp",
+   "url": "https://github.com/grab/cursor-talk-to-figma-mcp",
+   "stars": 7156,
+   "pushed": "2026-07-26",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "bunx",
+    "args": [
+     "cursor-talk-to-figma-mcp"
+    ]
+   },
+   "needs": [
+    "Bun",
+    {
+     "en": "The Figma plugin from the repository",
+     "zh": "仓库里的 Figma 插件"
+    }
+   ],
+   "supports": [
+    "cursor"
+   ]
+  },
+  {
+   "id": "mcp:exa-labs/exa-mcp-server",
+   "kind": "mcp",
+   "name": "exa",
+   "summary": {
+    "en": "Web search and page fetching from Exa",
+    "zh": "Exa 的网页搜索与抓取"
+   },
+   "category": "search",
+   "repo": "exa-labs/exa-mcp-server",
+   "url": "https://github.com/exa-labs/exa-mcp-server",
+   "stars": 5315,
+   "pushed": "2026-12-02",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Exa",
+   "verified": true,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.exa.ai/mcp"
+   },
+   "auth": "none"
+  },
+  {
+   "id": "mcp:tavily-ai/tavily-mcp",
+   "kind": "mcp",
+   "name": "tavily",
+   "summary": {
+    "en": "Search, extract and crawl, from Tavily",
+    "zh": "Tavily 的搜索、提取与站点爬取"
+   },
+   "category": "search",
+   "repo": "tavily-ai/tavily-mcp",
+   "url": "https://github.com/tavily-ai/tavily-mcp",
+   "stars": 2512,
+   "pushed": "2026-11-18",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Tavily",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "tavily-mcp@latest"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "TAVILY_API_KEY",
+     "hint": {
+      "en": "From tavily.com",
+      "zh": "在 tavily.com 获取"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:brave/brave-search-mcp-server",
+   "kind": "mcp",
+   "name": "brave-search",
+   "summary": {
+    "en": "Web, news and image search from Brave",
+    "zh": "Brave 的网页、新闻与图片搜索"
+   },
+   "category": "search",
+   "repo": "brave/brave-search-mcp-server",
+   "url": "https://github.com/brave/brave-search-mcp-server",
+   "stars": 1624,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Brave",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@brave/brave-search-mcp-server"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "BRAVE_API_KEY",
+     "hint": {
+      "en": "From the Brave Search API dashboard",
+      "zh": "在 Brave Search API 控制台获取"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:blazickjp/arxiv-mcp-server",
+   "kind": "mcp",
+   "name": "arxiv",
+   "summary": {
+    "en": "Search, download and read arXiv papers",
+    "zh": "搜索、下载并阅读 arXiv 论文"
+   },
+   "category": "search",
+   "repo": "blazickjp/arxiv-mcp-server",
+   "url": "https://github.com/blazickjp/arxiv-mcp-server",
+   "stars": 3335,
+   "pushed": "2026-11-14",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "arxiv-mcp-server"
+    ]
+   }
+  },
+  {
+   "id": "mcp:perplexityai/modelcontextprotocol",
+   "kind": "mcp",
+   "name": "perplexity",
+   "summary": {
+    "en": "Web search and answers from Perplexity",
+    "zh": "Perplexity 的联网搜索与问答"
+   },
+   "category": "search",
+   "repo": "perplexityai/modelcontextprotocol",
+   "url": "https://github.com/perplexityai/modelcontextprotocol",
+   "stars": 2691,
+   "pushed": "2026-12-05",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Perplexity",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@perplexity-ai/mcp-server"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "PERPLEXITY_API_KEY",
+     "hint": {
+      "en": "From perplexity.ai settings",
+      "zh": "在 perplexity.ai 设置里获取"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:makenotion/notion-mcp-server",
+   "kind": "mcp",
+   "name": "notion",
+   "summary": {
+    "en": "Read and write your Notion pages and databases",
+    "zh": "读写你的 Notion 页面与数据库"
+   },
+   "category": "knowledge",
+   "repo": "makenotion/notion-mcp-server",
+   "url": "https://github.com/makenotion/notion-mcp-server",
+   "stars": 4744,
+   "pushed": "2026-10-29",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Notion",
+   "verified": true,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.notion.com/mcp"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:ref-tools/ref-tools-mcp",
+   "kind": "mcp",
+   "name": "ref",
+   "summary": {
+    "en": "Search API docs with few tokens",
+    "zh": "以很少的 token 检索 API 文档"
+   },
+   "category": "knowledge",
+   "repo": "ref-tools/ref-tools-mcp",
+   "url": "https://github.com/ref-tools/ref-tools-mcp",
+   "stars": 1189,
+   "pushed": "2026-12-03",
+   "license": "MIT",
+   "official": true,
+   "vendor": "Ref",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://api.ref.tools/mcp"
+   },
+   "auth": "header",
+   "secrets": [
+    {
+     "name": "REF_API_KEY",
+     "hint": {
+      "en": "From ref.tools",
+      "zh": "在 ref.tools 获取"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:Gentleman-Programming/engram",
+   "kind": "mcp",
+   "name": "engram",
+   "summary": {
+    "en": "A memory that coding agents share across sessions",
+    "zh": "编码 Agent 跨会话共用的持久记忆"
+   },
+   "category": "knowledge",
+   "repo": "Gentleman-Programming/engram",
+   "url": "https://github.com/Gentleman-Programming/engram",
+   "stars": 8491,
+   "pushed": "2026-11-24",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "engram",
+    "args": [
+     "mcp"
+    ]
+   },
+   "needs": [
+    {
+     "en": "The engram binary (brew install)",
+     "zh": "engram 程序（brew install）"
+    }
+   ]
+  },
+  {
+   "id": "mcp:zcaceres/markdownify-mcp",
+   "kind": "mcp",
+   "name": "markdownify",
+   "summary": {
+    "en": "Turns PDFs, pages, audio and more into Markdown",
+    "zh": "把 PDF、网页、音频等转成 Markdown"
+   },
+   "category": "knowledge",
+   "repo": "zcaceres/markdownify-mcp",
+   "url": "https://github.com/zcaceres/markdownify-mcp",
+   "stars": 3010,
+   "pushed": "2026-12-07",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "node",
+    "args": [
+     "dist/index.js"
+    ]
+   },
+   "needs": [
+    {
+     "en": "A local build of the repository",
+     "zh": "在本机构建好的仓库"
+    }
+   ]
+  },
+  {
+   "id": "mcp:linear",
+   "kind": "mcp",
+   "name": "linear",
+   "summary": {
+    "en": "Linear issues and projects",
+    "zh": "Linear 的 Issue 与项目"
+   },
+   "category": "work",
+   "repo": "",
+   "url": "https://linear.app/docs/mcp",
+   "stars": null,
+   "pushed": null,
+   "license": "",
+   "official": true,
+   "vendor": "Linear",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.linear.app/mcp"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:atlassian/atlassian-mcp-server",
+   "kind": "mcp",
+   "name": "atlassian",
+   "summary": {
+    "en": "Jira and Confluence, hosted by Atlassian",
+    "zh": "Atlassian 托管：Jira 与 Confluence"
+   },
+   "category": "work",
+   "repo": "atlassian/atlassian-mcp-server",
+   "url": "https://github.com/atlassian/atlassian-mcp-server",
+   "stars": 1211,
+   "pushed": "2026-12-01",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Atlassian",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.atlassian.com/v2/mcp"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:sooperset/mcp-atlassian",
+   "kind": "mcp",
+   "name": "mcp-atlassian",
+   "summary": {
+    "en": "Jira and Confluence, also for Server and Data Center",
+    "zh": "Jira 与 Confluence，也支持自建的 Server 版"
+   },
+   "category": "work",
+   "repo": "sooperset/mcp-atlassian",
+   "url": "https://github.com/sooperset/mcp-atlassian",
+   "stars": 6198,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "mcp-atlassian"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "JIRA_URL",
+     "hint": "https://your-team.atlassian.net"
+    },
+    {
+     "name": "JIRA_API_TOKEN",
+     "hint": {
+      "en": "An API token",
+      "zh": "API 令牌"
+     }
+    },
+    {
+     "name": "CONFLUENCE_URL",
+     "hint": "",
+     "optional": true
+    },
+    {
+     "name": "CONFLUENCE_API_TOKEN",
+     "hint": "",
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "mcp:haris-musa/excel-mcp-server",
+   "kind": "mcp",
+   "name": "excel",
+   "summary": {
+    "en": "Read and write Excel workbooks without Excel",
+    "zh": "不装 Excel 也能读写 Excel 工作簿"
+   },
+   "category": "work",
+   "repo": "haris-musa/excel-mcp-server",
+   "url": "https://github.com/haris-musa/excel-mcp-server",
+   "stars": 4415,
+   "pushed": "2026-12-09",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "excel-mcp-server",
+     "stdio"
+    ]
+   }
+  },
+  {
+   "id": "mcp:stripe/agent-toolkit",
+   "kind": "mcp",
+   "name": "stripe",
+   "summary": {
+    "en": "Payments, customers and products in Stripe",
+    "zh": "Stripe 的支付、客户与产品"
+   },
+   "category": "work",
+   "repo": "stripe/agent-toolkit",
+   "url": "https://github.com/stripe/agent-toolkit",
+   "stars": null,
+   "pushed": null,
+   "license": "",
+   "official": true,
+   "vendor": "Stripe",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://mcp.stripe.com"
+   },
+   "auth": "oauth"
+  },
+  {
+   "id": "mcp:cloudflare/mcp-server-cloudflare",
+   "kind": "mcp",
+   "name": "cloudflare",
+   "summary": {
+    "en": "Cloudflare docs, Workers, logs and more",
+    "zh": "Cloudflare 的文档、Workers、日志等"
+   },
+   "category": "cloud",
+   "repo": "cloudflare/mcp-server-cloudflare",
+   "url": "https://github.com/cloudflare/mcp-server-cloudflare",
+   "stars": 4524,
+   "pushed": "2026-10-22",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Cloudflare",
+   "verified": false,
+   "install": {
+    "transport": "http",
+    "url": "https://docs.mcp.cloudflare.com/mcp"
+   },
+   "auth": "none"
+  },
+  {
+   "id": "mcp:awslabs/mcp",
+   "kind": "mcp",
+   "name": "aws",
+   "summary": {
+    "en": "AWS servers: docs, CDK, costs, databases",
+    "zh": "AWS 的一组服务：文档、CDK、成本、数据库"
+   },
+   "category": "cloud",
+   "repo": "awslabs/mcp",
+   "url": "https://github.com/awslabs/mcp",
+   "stars": 10012,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "AWS",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "awslabs.aws-documentation-mcp-server@latest"
+    ]
+   }
+  },
+  {
+   "id": "mcp:grafana/mcp-grafana",
+   "kind": "mcp",
+   "name": "grafana",
+   "summary": {
+    "en": "Dashboards, data sources and alerts in Grafana",
+    "zh": "Grafana 的仪表盘、数据源与告警"
+   },
+   "category": "cloud",
+   "repo": "grafana/mcp-grafana",
+   "url": "https://github.com/grafana/mcp-grafana",
+   "stars": 3747,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": true,
+   "vendor": "Grafana",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "docker",
+    "args": [
+     "run",
+     "-i",
+     "--rm",
+     "docker.io/grafana/mcp-grafana:2.7.0"
+    ]
+   },
+   "needs": [
+    "Docker"
+   ],
+   "secrets": [
+    {
+     "name": "GRAFANA_URL",
+     "hint": "https://grafana.example.com"
+    },
+    {
+     "name": "GRAFANA_SERVICE_ACCOUNT_TOKEN",
+     "hint": {
+      "en": "A service account token",
+      "zh": "服务账号令牌"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:containers/kubernetes-mcp-server",
+   "kind": "mcp",
+   "name": "kubernetes",
+   "summary": {
+    "en": "Pods, deployments and logs in Kubernetes",
+    "zh": "Kubernetes 的 Pod、部署与日志"
+   },
+   "category": "cloud",
+   "repo": "containers/kubernetes-mcp-server",
+   "url": "https://github.com/containers/kubernetes-mcp-server",
+   "stars": 2312,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "kubernetes-mcp-server",
+     "--read-only"
+    ]
+   },
+   "needs": [
+    {
+     "en": "A kubeconfig on this machine",
+     "zh": "本机上的 kubeconfig"
+    }
+   ]
+  },
+  {
+   "id": "mcp:hashicorp/terraform-mcp-server",
+   "kind": "mcp",
+   "name": "terraform",
+   "summary": {
+    "en": "Terraform providers, modules and registry docs",
+    "zh": "Terraform 的 provider、模块与文档"
+   },
+   "category": "cloud",
+   "repo": "hashicorp/terraform-mcp-server",
+   "url": "https://github.com/hashicorp/terraform-mcp-server",
+   "stars": 1564,
+   "pushed": "2026-12-09",
+   "license": "MPL-2.0",
+   "official": true,
+   "vendor": "HashiCorp",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "docker",
+    "args": [
+     "run",
+     "-i",
+     "--rm",
+     "docker.io/hashicorp/terraform-mcp-server:1.4.1"
+    ]
+   },
+   "needs": [
+    "Docker"
+   ]
+  },
+  {
+   "id": "mcp:modelcontextprotocol/servers#filesystem",
+   "kind": "mcp",
+   "name": "filesystem",
+   "summary": {
+    "en": "Read and write files in the folders you allow",
+    "zh": "在你允许的文件夹里读写文件"
+   },
+   "category": "system",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "stars": null,
+   "pushed": null,
+   "license": "MIT",
+   "official": true,
+   "vendor": "MCP project",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@modelcontextprotocol/server-filesystem",
+     "~/Documents"
+    ]
+   }
+  },
+  {
+   "id": "mcp:modelcontextprotocol/servers#memory",
+   "kind": "mcp",
+   "name": "memory",
+   "summary": {
+    "en": "A small knowledge graph the agent remembers",
+    "zh": "Agent 可记住内容的小型知识图谱"
+   },
+   "category": "system",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "stars": null,
+   "pushed": null,
+   "license": "MIT",
+   "official": true,
+   "vendor": "MCP project",
+   "verified": true,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@modelcontextprotocol/server-memory"
+    ]
+   }
+  },
+  {
+   "id": "mcp:wonderwhy-er/DesktopCommanderMCP",
+   "kind": "mcp",
+   "name": "desktop-commander",
+   "summary": {
+    "en": "Terminal, files and search on this computer",
+    "zh": "在本机使用终端、读写与搜索文件"
+   },
+   "category": "system",
+   "repo": "wonderwhy-er/DesktopCommanderMCP",
+   "url": "https://github.com/wonderwhy-er/DesktopCommanderMCP",
+   "stars": 10586,
+   "pushed": "2026-12-04",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "@wonderwhy-er/desktop-commander"
+    ]
+   }
+  },
+  {
+   "id": "mcp:korotovsky/slack-mcp-server",
+   "kind": "mcp",
+   "name": "slack",
+   "summary": {
+    "en": "Read and send Slack messages, no bot needed",
+    "zh": "读取和发送 Slack 消息，无需机器人"
+   },
+   "category": "chat",
+   "repo": "korotovsky/slack-mcp-server",
+   "url": "https://github.com/korotovsky/slack-mcp-server",
+   "stars": 1924,
+   "pushed": "2026-07-16",
+   "license": "MIT",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "slack-mcp-server@latest",
+     "--transport",
+     "stdio"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "SLACK_MCP_XOXP_TOKEN",
+     "hint": {
+      "en": "A user OAuth token",
+      "zh": "用户 OAuth 令牌"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mcp:chigwell/telegram-mcp",
+   "kind": "mcp",
+   "name": "telegram",
+   "summary": {
+    "en": "Your Telegram chats, read and send",
+    "zh": "读取与发送你的 Telegram 消息"
+   },
+   "category": "chat",
+   "repo": "chigwell/telegram-mcp",
+   "url": "https://github.com/chigwell/telegram-mcp",
+   "stars": 2208,
+   "pushed": "2026-12-09",
+   "license": "Apache-2.0",
+   "official": false,
+   "vendor": "",
+   "verified": false,
+   "install": {
+    "transport": "stdio",
+    "command": "uvx",
+    "args": [
+     "telegram-mcp"
+    ]
+   },
+   "secrets": [
+    {
+     "name": "TELEGRAM_API_ID",
+     "hint": {
+      "en": "From my.telegram.org",
+      "zh": "在 my.telegram.org 获取"
+     }
+    },
+    {
+     "name": "TELEGRAM_API_HASH",
+     "hint": ""
+    }
+   ]
+  }
+ ]
+}
