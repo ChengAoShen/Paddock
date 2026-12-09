@@ -34,6 +34,9 @@ type RouteEntry struct {
 	// (light, standard, heavy); TierReason says why.
 	Tier       string `json:"tier,omitempty"`
 	TierReason string `json:"tier_reason,omitempty"`
+	// TierFallback: the tier scored serves no model now, and what the
+	// request went to instead (or that nothing could take it).
+	TierFallback string `json:"tier_fallback,omitempty"`
 	// AccountID is the account's id within the provider (Account is its
 	// label); CostUSD the answer's list-price cost, when priced.
 	AccountID string  `json:"account_id,omitempty"`

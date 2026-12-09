@@ -29,6 +29,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"paddock/internal/modelinfo"
 )
 
 // Prompt is the instructions codex-cli 0.172.0 sends a model its catalog
@@ -44,21 +46,13 @@ import (
 //go:embed codex_prompt.md
 var Prompt string
 
-// Unknown is the context window given a model Paddock knows no window for:
-// small enough for any model a pool serves, so Codex compacts before the
-// vendor refuses a conversation as too long.
-const Unknown = 128000
+// Unknown is the context window given a model Paddock knows no window for
+// (modelinfo's).
+const Unknown = modelinfo.Unknown
 
-// Model is one model or group as the gateway lists it (/v1/models).
-type Model struct {
-	ID string `json:"id"`
-	// Window is the model's context window when Paddock knows it.
-	Window int `json:"context_window,omitempty"`
-	// Efforts are the reasoning efforts it takes, when Paddock knows them.
-	Efforts []string `json:"reasoning_efforts,omitempty"`
-	// Members are, for a group, the models it can route to now.
-	Members []string `json:"members,omitempty"`
-}
+// Model is one model or group as the gateway lists it (/v1/models), with
+// what Paddock knows of it.
+type Model = modelinfo.Listed
 
 // Own is Codex's own catalog: its entries by slug.
 type Own map[string]map[string]any
@@ -182,29 +176,21 @@ func Catalog(models []Model, own Own) []byte {
 	return b
 }
 
-// group is a group's window, the smallest of its members' (Unknown for a
-// member whose window is not known, or a group of none), and its efforts:
-// those every member takes, none when one takes none.
+// group is a group's window and efforts by modelinfo's rule for a group
+// (modelinfo.Group), its members' facts as this catalog gives them (Codex's
+// own entry for a model it has one for); Unknown for a group of none.
 func group(g Model, byID map[string]Model, own Own) (int, []string) {
-	window := 0
-	var efforts []string
-	for i, ref := range g.Members {
+	var ms []modelinfo.Info
+	for _, ref := range g.Members {
 		m, ok := byID[ref]
 		if !ok {
 			m = Model{ID: ref}
 		}
 		w, es := facts(m, own)
-		w = or(w, Unknown)
-		if window == 0 || w < window {
-			window = w
-		}
-		if i == 0 {
-			efforts = slices.Clone(es) // DeleteFunc below writes in place
-		} else {
-			efforts = slices.DeleteFunc(efforts, func(e string) bool { return !slices.Contains(es, e) })
-		}
+		ms = append(ms, modelinfo.Info{Window: w, Efforts: es})
 	}
-	return or(window, Unknown), efforts
+	in := modelinfo.Group(ms)
+	return in.WindowOr(), in.Efforts
 }
 
 // official is Codex's own entry s for the model slug runs, under slug, with

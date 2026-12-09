@@ -34,14 +34,33 @@ var ClaudeCloudSwitches = []string{
 const AnthropicBase = "https://api.anthropic.com"
 
 // Overrides are what a launch puts over the program's own config: Claude
-// Code's settings env, Codex's config keys.
+// Code's settings env and other settings keys, Codex's config keys.
 type Overrides struct {
-	ClaudeEnv map[string]string
-	Codex     map[string]any
+	ClaudeEnv      map[string]string
+	ClaudeSettings map[string]any
+	Codex          map[string]any
 }
 
 // IsZero reports whether o overrides nothing.
-func (o Overrides) IsZero() bool { return len(o.ClaudeEnv) == 0 && len(o.Codex) == 0 }
+func (o Overrides) IsZero() bool {
+	return len(o.ClaudeEnv) == 0 && len(o.ClaudeSettings) == 0 && len(o.Codex) == 0
+}
+
+// Claude is o's Claude Code settings (a --settings object), its env in them.
+func (o Overrides) Claude() map[string]any {
+	st := map[string]any{}
+	for k, v := range o.ClaudeSettings {
+		st[k] = v
+	}
+	if len(o.ClaudeEnv) > 0 {
+		env := map[string]any{}
+		for k, v := range o.ClaudeEnv {
+			env[k] = v
+		}
+		st["env"] = env
+	}
+	return st
+}
 
 // PoolOverrides hold a pool session of program on gateway (the URL the
 // session is given; env the gateway variables it is given): Claude Code's
@@ -113,15 +132,11 @@ func (l *Launch) Over(program, driver string, o Overrides) {
 	}
 	native := driver == "native"
 	switch {
-	case program == "claude" && len(o.ClaudeEnv) > 0:
-		env := map[string]any{}
-		for k, v := range o.ClaudeEnv {
-			env[k] = v
-		}
+	case program == "claude" && (len(o.ClaudeEnv) > 0 || len(o.ClaudeSettings) > 0):
 		if native {
 			p := l.paddock()
 			args, _ := p["args"].([]string)
-			p["args"] = withSettingsEnv(args, env)
+			p["args"] = WithSettings(args, o.Claude())
 			return
 		}
 		if l.Meta == nil {
@@ -142,7 +157,7 @@ func (l *Launch) Over(program, driver string, o Overrides) {
 			st = map[string]any{}
 			opts["settings"] = st
 		}
-		mergeMaps(st, map[string]any{"env": env})
+		mergeMaps(st, o.Claude())
 	case program == "codex" && len(o.Codex) > 0:
 		if native {
 			p := l.paddock()
@@ -182,21 +197,21 @@ func (l *Launch) paddock() map[string]any {
 	return p
 }
 
-// withSettingsEnv puts env into the --settings JSON of args (Claude Code
-// takes one --settings: a second would replace the first), adding one
-// when there is none.
-func withSettingsEnv(args []string, env map[string]any) []string {
+// WithSettings puts settings into the --settings JSON of Claude Code's
+// args (it takes one --settings: a second would replace the first),
+// adding one when there is none.
+func WithSettings(args []string, settings map[string]any) []string {
 	out := append([]string(nil), args...)
 	for i := 0; i+1 < len(out); i++ {
 		if out[i] != "--settings" || !strings.HasPrefix(strings.TrimSpace(out[i+1]), "{") {
 			continue
 		}
-		if merged, err := MergeJSON(out[i+1], map[string]any{"env": env}); err == nil {
+		if merged, err := MergeJSON(out[i+1], settings); err == nil {
 			out[i+1] = merged
 			return out
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"env": env})
+	b, _ := json.Marshal(settings)
 	return append(out, "--settings", string(b))
 }
 

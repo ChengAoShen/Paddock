@@ -1,12 +1,14 @@
 package agentd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/modelinfo"
 )
 
 // Setting an agent up (the Agent programs page, after one-click install):
@@ -164,7 +166,11 @@ func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, err
 			if v.Model == "" {
 				return AgentSetup{}, badRequest(errors.New("pick a model of the pool for " + a.Name))
 			}
-			changes, err = agentcfg.Use(e, a, agentcfg.Target{Model: v.Model, Gateway: true, Base: m.opts.Gateway, Key: gatewayKey}, false)
+			t := agentcfg.Target{Model: v.Model, Gateway: true, Base: m.opts.Gateway, Key: gatewayKey}
+			if list, err := fetchModels(context.Background(), m.opts.Gateway); err == nil {
+				t.Info, _ = modelinfo.Find(list, v.Model) // its window, told in the program's config
+			}
+			changes, err = agentcfg.Use(e, a, t, false)
 		} else if man, _ := agentcfg.LoadManifest(e, a.ID); man != nil {
 			changes, err = agentcfg.Restore(e, a, false, false)
 		}

@@ -240,6 +240,7 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		} else {
 			if full {
+				failoverNote(c, p, w)
 				orderRow(c, p, w)
 			}
 			cards()
@@ -685,6 +686,35 @@ func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			}
 		})
 	}
+}
+
+// failoverNote shows only when switching to the next account on a failure
+// was narrowed or turned off (a setting the Routing page had; the order
+// above is the one place for how accounts take turns now): what it is,
+// and a button back to the default.
+func failoverNote(c *ui.Context, p *nui.Page, w *client.Workspace) {
+	text := ""
+	switch w.Failover {
+	case "off":
+		text = nui.T("Switching to the next account when one fails is off.")
+	case "quota":
+		text = nui.T("The next account is used only when one is out of quota, not on other failures.")
+	default:
+		return
+	}
+	k := nui.Tok(c)
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.OrangeFG).MinWidth(0)
+		if nui.Btn(c, nui.T("Switch on any failure"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Clicked() {
+			p.App.Do(func(ctx context.Context, s client.Source) error {
+				fs, ok := s.(client.FailoverSetter)
+				if !ok {
+					return client.ErrUnsupported
+				}
+				return fs.SetFailover(ctx, "on")
+			}, nil)
+		}
+	})
 }
 
 // keyEdit is the Change key sheet.

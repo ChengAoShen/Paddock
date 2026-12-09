@@ -271,12 +271,14 @@ type TrySeat struct {
 
 // TryResult is where a request would go now, and why.
 type TryResult struct {
-	Model      string    `json:"model"`
-	Tier       string    `json:"tier,omitempty"`
-	TierReason string    `json:"tier_reason,omitempty"`
-	RoutedAs   string    `json:"routed_as"`
-	Strategy   string    `json:"strategy"`
-	Seats      []TrySeat `json:"seats"`
+	Model      string `json:"model"`
+	Tier       string `json:"tier,omitempty"`
+	TierReason string `json:"tier_reason,omitempty"`
+	// TierFallback: the tier scored serves nothing; what it goes to instead.
+	TierFallback string    `json:"tier_fallback,omitempty"`
+	RoutedAs     string    `json:"routed_as"`
+	Strategy     string    `json:"strategy"`
+	Seats        []TrySeat `json:"seats"`
 	// Skipped are the accounts left out now: resting or used up.
 	Skipped  []TrySeat `json:"skipped,omitempty"`
 	Decision string    `json:"decision,omitempty"`
@@ -301,8 +303,8 @@ func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult,
 	if err := json.Unmarshal(raw, &in.hub); err != nil {
 		return TryResult{}, bad("the sample is not a request: %v", err)
 	}
-	g.pickTier(in)
-	res := TryResult{Model: model, Tier: in.tier, TierReason: in.tierWhy, RoutedAs: in.routeAs()}
+	g.pickTier(ctx, in)
+	res := TryResult{Model: model, Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback, RoutedAs: in.routeAs()}
 	targets := g.Resolve(ctx, in.routeAs())
 	if len(targets) == 0 {
 		res.Nothing = "nothing in the pool serves " + model
