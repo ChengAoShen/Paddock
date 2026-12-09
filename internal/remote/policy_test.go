@@ -118,6 +118,8 @@ func TestGatewayPolicy(t *testing.T) {
 		{"GET", "/paddock/presets", pairing.PermView},
 		{"GET", "/paddock/flow", pairing.PermView},
 		{"POST", "/paddock/route/try", pairing.PermView},
+		{"POST", "/paddock/usage/refresh", pairing.PermView},
+		{"GET", "/paddock/usage/refresh", never},
 		{"GET", "/paddock/route/try", never},
 		{"PUT", "/paddock/route/try", never},
 		{"POST", "/paddock/flow", never},

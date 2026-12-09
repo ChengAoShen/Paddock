@@ -14,9 +14,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"paddock/internal/config"
 	"paddock/internal/masking"
+	"paddock/internal/pool"
 	"paddock/internal/pricing"
 	"paddock/internal/providers"
 	"paddock/internal/signin"
@@ -60,13 +62,20 @@ type Gateway struct {
 	warmOnce      sync.Once
 	warm          *warmState
 	signins       *signin.Manager
+	// started is when this gateway began: windows read before it were
+	// saved by an earlier run (shown, marked with their age, until read).
+	started time.Time
+	// pollMu is held while every account's usage is read (PollUsage);
+	// pollAt is when such a read last began (pool.Now, unix nanoseconds).
+	pollMu sync.Mutex
+	pollAt atomic.Int64
 }
 
 // New builds the gateway from config, discovering sign-ins when allowed.
 func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, keyed: map[string]bool{}, groups: map[string]config.Group{}, log: log,
 		strategy: map[string]string{}, prices: pricing.New(cfg.Prices, cfg.CNYPerUSD), sticky: newStickies(),
-		AnthropicBase: "https://api.anthropic.com"}
+		AnthropicBase: "https://api.anthropic.com", started: pool.Now()}
 	g.routes.disk, g.routes.log = &g.disk, log
 	g.signins = &signin.Manager{Home: config.Home, Added: g.addHome}
 	var errs []error
@@ -251,6 +260,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("POST /paddock/routing/import", g.importRouting)
 	mux.HandleFunc("POST /paddock/routing/undo", g.undoImport)
 	mux.HandleFunc("GET /paddock/usage/sessions", g.usageHandler)
+	mux.HandleFunc("POST /paddock/usage/refresh", g.refreshUsage)
 	mux.HandleFunc("PUT /paddock/settings", g.putSettings)
 	mux.HandleFunc("POST /paddock/accounts/rescan", g.rescanAccounts)
 	mux.HandleFunc("POST /paddock/accounts/import", g.importAccount)
