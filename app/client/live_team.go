@@ -1,6 +1,7 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -304,13 +305,12 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 		tmpl = "single"
 	}
 	spec := func(m Member) TeamMemberSpec {
-		s := TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: m.Mode, Device: l.nodeName(m.Device)}
-		if s.Mode == "" && t.Permission == "auto-edit" {
-			// Paddock's edit mode, which it enforces for any agent (Codex
-			// and the rest asked for every edit under auto-edit).
-			s.Mode = "edit"
-		}
-		return s
+		// Each agent's own mode, Paddock's id (ask, edit, plan, bypass):
+		// the Hub puts each program in its own mode for it, as a switch
+		// in a running conversation does. An old page's Permission
+		// still gives edit to an agent with none.
+		mode := cmp.Or(hubMode(m.Mode), legacyMode(t.Permission))
+		return TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: mode, Device: l.nodeName(m.Device)}
 	}
 	yes := true
 	req := TeamCreate{Title: t.Title, Description: t.Prompt, Dir: t.ProjectPath, Template: tmpl, Lead: spec(t.Members[0]),

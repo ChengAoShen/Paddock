@@ -122,7 +122,6 @@ type form struct {
 	wfID          string
 	members       []client.Member
 	stages        []stage
-	perm          string
 	adv           advisor    // the advisor: always with kAdvised, else when on (advisor.go)
 	rev           reviewWhen // "Add a review" (review.go)
 
@@ -133,7 +132,7 @@ type form struct {
 }
 
 func newForm() form {
-	return form{wfID: kSolo, perm: "auto-edit", adv: advisor{spec: client.DefaultAdvisorSpec()}}
+	return form{wfID: kSolo, adv: advisor{spec: client.DefaultAdvisorSpec()}}
 }
 
 func trim(s string) string { return strings.TrimSpace(s) }
@@ -176,10 +175,12 @@ func (f *form) team() string {
 var preferred = []string{"claude", "codex", "antigravity", "opencode", "kimi"}
 
 // fromDefaults is a member as the program's defaults have it (the Agent
-// programs page).
+// programs page); its mode is one of Paddock's (ask when the program has
+// none set).
 func fromDefaults(w *client.Workspace, role, program string) client.Member {
 	d := w.Defaults[program]
-	m := client.Member{Role: client.Role(role), Program: program, Model: d.Model, Device: d.Device, Mode: d.Mode, Effort: d.Effort, Direct: d.Direct}
+	m := client.Member{Role: client.Role(role), Program: program, Model: d.Model, Device: d.Device, Mode: nui.EffectiveMode(w, program, d.Mode),
+		Effort: d.Effort, Direct: d.Direct}
 	if p := programOf(w, program); p != nil {
 		if m.Model == "" {
 			m.Model = p.Model
@@ -227,7 +228,26 @@ func nth(w *client.Workspace, i int) string {
 	return progs[i%len(progs)].ID
 }
 
+// worker is a new agent of program under lead: it takes the lead's mode,
+// as far as the program takes it.
+func worker(w *client.Workspace, lead []client.Member, program string) client.Member {
+	m := fromDefaults(w, "worker", program)
+	if len(lead) > 0 {
+		m.Mode = nui.EffectiveMode(w, program, lead[0].Mode)
+	}
+	return m
+}
+
+// teamFor is a new team of kind; its workers take the lead's mode.
 func teamFor(w *client.Workspace, kind string) []client.Member {
+	ms := teamOf(w, kind)
+	for i := 1; i < len(ms); i++ {
+		ms[i].Mode = nui.EffectiveMode(w, ms[i].Program, ms[0].Mode)
+	}
+	return ms
+}
+
+func teamOf(w *client.Workspace, kind string) []client.Member {
 	pick := picker(w)
 	lead := fromDefaults(w, "lead", pick(0))
 	switch kind {
@@ -307,6 +327,68 @@ func (f *form) path(w *client.Workspace) string {
 	return ""
 }
 
+// setAll gives every agent mode, as far as its program takes it.
+func (f *form) setAll(w *client.Workspace, mode string) {
+	for i := range f.members {
+		f.members[i].Mode = nui.EffectiveMode(w, f.members[i].Program, mode)
+	}
+	for _, s := range f.stages {
+		for i := range s.Members {
+			s.Members[i].Mode = nui.EffectiveMode(w, s.Members[i].Program, mode)
+		}
+	}
+}
+
+// fixModes makes every agent's mode the one its row shows.
+func (f *form) fixModes(w *client.Workspace) {
+	for i := range f.members {
+		f.members[i].Mode = nui.EffectiveMode(w, f.members[i].Program, f.members[i].Mode)
+	}
+	for _, s := range f.stages {
+		for i := range s.Members {
+			s.Members[i].Mode = nui.EffectiveMode(w, s.Members[i].Program, s.Members[i].Mode)
+		}
+	}
+}
+
+// permParts say the agents' permissions in one line: one word when
+// they are all the same, else the lead's, then how many of the others
+// have each ("lead Ask before changes · 2 agents Auto-allow edits").
+func (f *form) permParts() []string {
+	ms := f.flat()
+	if len(ms) == 0 {
+		return nil
+	}
+	id := func(m client.Member) string { return nui.PermModeOf(m.Mode).ID }
+	same := true
+	for _, m := range ms[1:] {
+		same = same && id(m) == id(ms[0])
+	}
+	if same {
+		return []string{nui.T(nui.PermModeOf(ms[0].Mode).Label)}
+	}
+	var parts []string
+	rest := ms
+	if f.kind() != kPipeline {
+		parts, rest = append(parts, nui.T("lead")+" "+nui.T(nui.PermModeOf(ms[0].Mode).Label)), ms[1:]
+	}
+	for _, md := range nui.PermModes {
+		n := 0
+		for _, m := range rest {
+			if id(m) == md.ID {
+				n++
+			}
+		}
+		switch {
+		case n == 1:
+			parts = append(parts, nui.T("{0} agent", n)+" "+nui.T(md.Label))
+		case n > 1:
+			parts = append(parts, nui.T("{0} agents", n)+" "+nui.T(md.Label))
+		}
+	}
+	return parts
+}
+
 func (f *form) flat() []client.Member {
 	if f.kind() != kPipeline {
 		return f.members
@@ -336,7 +418,7 @@ func (f *form) missing(w *client.Workspace) string {
 func (f *form) spec(w *client.Workspace) client.WorkflowSpec {
 	k := f.kind()
 	s := client.WorkflowSpec{Kind: backendKind[k], Title: f.title, Prompt: f.prompt, Images: f.imageInputs(),
-		ProjectPath: f.path(w), Branch: trim(f.branch), Permission: f.perm, Members: f.flat()}
+		ProjectPath: f.path(w), Branch: trim(f.branch), Members: f.flat()}
 	if k == kPipeline {
 		for _, st := range f.stages {
 			s.Stages = append(s.Stages, client.StageSpec{Name: st.Name, Members: st.Members})
