@@ -162,6 +162,12 @@ const CompactStuckEnv = "PADDOCK_FAKE_ACP_COMPACT_STUCK"
 // (comma-separated: additionalDirectories, systemPrompt).
 const CapsEnv = "PADDOCK_FAKE_ACP_CAPS"
 
+// NoGoalEnv, when "1", makes the fake agent answer _session/goal as a
+// method it does not have. Unset, an objective that begins "hold" is
+// answered only when the request is given up (as the Claude adapter
+// answers when the goal's turn ends).
+const NoGoalEnv = "PADDOCK_FAKE_ACP_NO_GOAL"
+
 // options are the session's config options as they now are.
 func (a *agent) options(sid string) []any {
 	a.mu.Lock()
@@ -292,9 +298,18 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		a.update(req.SessionID, map[string]any{"sessionUpdate": acp.UpdateAsyncTaskState, "asyncTaskId": "t1", "state": acp.TaskStopped, "summary": string(params)})
 		return acp.AsyncTaskStopResponse{Stopped: true}, nil
 	case acp.GoalMethod:
+		if os.Getenv(NoGoalEnv) == "1" {
+			return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: "method not found: " + method}
+		}
 		var req acp.GoalRequest
 		_ = json.Unmarshal(params, &req)
 		a.say(req.SessionID, strings.TrimSpace("goal: "+req.Action+" "+req.Objective))
+		if strings.HasPrefix(req.Objective, "hold") {
+			// As the Claude adapter does: the answer comes when the turn
+			// the goal runs ends, here never.
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
 		return map[string]any{}, nil
 	case "authenticate":
 		return map[string]any{}, nil

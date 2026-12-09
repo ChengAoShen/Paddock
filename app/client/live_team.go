@@ -116,6 +116,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		for _, m := range t.Members {
 			inTeam[m.ID] = true
 		}
+		took := handedTo(t.Members)
 		for _, m := range t.Members {
 			sm := meta[m.ID]
 			repo := nonEmpty(m.Repo, sm.Repo, m.Dir, sm.Dir)
@@ -136,6 +137,10 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			role := Role(nonEmpty(m.Role, "worker"))
 			if m.ID == t.Lead {
 				role = RoleLead
+			}
+			to := took[m.ID]
+			if to.ID != "" && m.ID != t.Lead {
+				role = RoleHistory // handed off: history, never a lead beside the current one
 			}
 			if strings.HasPrefix(string(role), "version") {
 				role = RoleWorker
@@ -169,7 +174,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only,
 				StartedAs: sm.SignIn.Name(), SignedInAs: sm.SignInNow.Name(), Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, CostUSD: m.Usage.USD(),
-				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated})
+				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated,
+				HandedTo: to.ID, HandedToName: progName(to.Agent)})
 		}
 		// Sub-agents come from the tree.
 		var walk func(parent string, ns []*TeamNode)
@@ -454,4 +460,31 @@ func roleWord(n string) string {
 		return zh("Advisor")
 	}
 	return n
+}
+
+// handedTo is, for each handed-off member, the member that took its work
+// over: its parent once it is hand-off history (the Hub since 0.0.7), else
+// a member below it that began as its hand-off (an older Hub's record).
+func handedTo(members []TeamMember) map[string]TeamMember {
+	byID := map[string]TeamMember{}
+	for _, m := range members {
+		byID[m.ID] = m
+	}
+	out := map[string]TeamMember{}
+	for _, m := range members {
+		if m.Status != "handed_off" && m.Role != string(RoleHistory) {
+			continue
+		}
+		if p, ok := byID[m.Parent]; ok && m.Role == string(RoleHistory) {
+			out[m.ID] = p
+			continue
+		}
+		for _, x := range members {
+			if x.Origin == "handoff" && x.Parent == m.ID {
+				out[m.ID] = x
+				break
+			}
+		}
+	}
+	return out
 }

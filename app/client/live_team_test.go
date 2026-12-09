@@ -27,3 +27,33 @@ func TestTeamMemberUsage(t *testing.T) {
 		t.Errorf("worker usage: in %d out %d cost %v", a.TokensIn, a.TokensOut, a.CostUSD)
 	}
 }
+
+// A team shows one lead after hand-offs: hand-off history (the Hub since
+// 0.0.7) and an older Hub's handed-off lead are history, marked with the
+// session that took their work over.
+func TestTeamHandoffHistory(t *testing.T) {
+	var ts TeamStatus
+	err := json.Unmarshal([]byte(`{"id":"t1","lead":"c","members":[
+		{"id":"a","agent":"claude","role":"history","parent":"c","status":"handed_off"},
+		{"id":"c","agent":"codex","role":"lead","status":"idle","origin":"handoff"},
+		{"id":"o","agent":"claude","role":"lead","status":"handed_off"},
+		{"id":"n","agent":"codex","role":"lead","parent":"o","status":"idle","origin":"handoff"}]}`), &ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{}
+	(&Live{}).applyTeams(w, teamLayer{teams: []TeamStatus{ts}}, nil, map[string]AgentdAgent{"codex": {Name: "Codex"}})
+	got := map[string]Agent{}
+	for _, a := range w.Agents {
+		got[a.ID] = a
+	}
+	if a := got["a"]; a.Role != RoleHistory || a.HandedTo != "c" || a.HandedToName != "Codex" {
+		t.Errorf("history %+v", a)
+	}
+	if a := got["o"]; a.Role != RoleHistory || a.HandedTo != "n" {
+		t.Errorf("an older Hub's handed-off lead %+v", a)
+	}
+	if a := got["c"]; a.Role != RoleLead || a.HandedTo != "" {
+		t.Errorf("current lead %+v", a)
+	}
+}

@@ -208,10 +208,11 @@ func modelName(model string) string {
 
 // modelRow is the value of the session's model option to set for model
 // in place: the row offered by that name, or the row that runs a pool
-// model. A pool model no row runs is refused rather than handed to the
-// agent, which would take a row of its own for it (the Claude adapter
-// runs its opus row for claude/claude-opus-5-5) or refuse it: only a
-// built-in driver switches to any model. A new session started on it
+// model. Claude Code through the pool takes any pool model in place: its
+// own row of the same model (agentcfg.SameModelRow), else the model by its
+// name. Any other agent's adapter is refused a pool model no row runs
+// rather than handed it to take a row of its own for it or refuse it: only
+// a built-in driver switches to any model. A new session started on it
 // runs it (the composer hands the conversation over).
 func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 	if v, ok := c.OfferedModel(sid, model); ok {
@@ -220,12 +221,31 @@ func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 	if v, ok := c.ModelRowFor(sid, model); ok {
 		return v, nil
 	}
-	if meta := s.Meta(); !meta.Gateway && poolRef(meta.Agent, model) {
+	if !strings.Contains(model, "/") {
+		return model, nil
+	}
+	meta := s.Meta()
+	if !meta.Gateway && poolRef(meta.Agent, model) {
 		// A built-in driver would take it, and the program's own sign-in
 		// would then be asked for a model it does not have.
 		return "", errDirectPool(s.agent.Name, model)
 	}
-	if strings.Contains(model, "/") && s.Meta().Driver != "native" {
+	if claudeCode(s.agent) && meta.Gateway && meta.Only == "" {
+		// Claude Code switches itself (its /model) to its own row of the
+		// same model (claude/claude-opus-5-5 is its opus row, "Opus 5.5"),
+		// and to any other of the pool's by its name, which the gateway
+		// serves from the pool as at launch: in place, both ways.
+		avail, _ := c.Models(sid)
+		rows := make([]agentcfg.Row, len(avail))
+		for i, m := range avail {
+			rows[i] = agentcfg.Row{Value: m.Value, Name: m.Name}
+		}
+		if v, ok := agentcfg.SameModelRow(rows, model); ok {
+			return v, nil
+		}
+		return model, nil
+	}
+	if meta.Driver != "native" {
 		return "", badRequest(fmt.Errorf("%s cannot switch to %s in place: start a new session on it", s.agent.Name, model))
 	}
 	return model, nil

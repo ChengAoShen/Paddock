@@ -168,6 +168,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	m.SetPromptHook(h.withSecretaryNote)
 	m.SetRules(db) // approval rules live in the Hub's store
 	h.reconcileEnded()
+	h.tidyHandoffs() // handoff.go: hand-offs recorded before 0.0.7
 	go h.run()
 	go h.sweep()
 	h.reaped = make(chan struct{})
