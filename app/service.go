@@ -53,7 +53,8 @@ func (p *Paddock) use(kind string) {
 			// throwaway one, with its own home), and no services started:
 			// the gateway is the one of that home (PADDOCK_HOME), not
 			// this machine's own.
-			o.Agentd = dev
+			// release/scripts/dev.sh gives host:port; the client wants a URL.
+			o.Agentd = "http://" + devAgentd()
 			if cfg, err := config.Load(config.Path()); err == nil {
 				o.Gateway = "http://" + cfg.Listen
 			}
