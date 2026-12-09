@@ -70,6 +70,20 @@ func startDesktop() {
 		Hidden:         startsInBackground(), // opened at login: the menu bar icon shows it
 	})
 	askBeforeQuit(d)
+	// The red close button hides the window, as ⌘W does: this app is the
+	// Hub, and closing its window quit it (the owner's Hub went down that
+	// way, and every device lost it). Quit is ⌘Q or the menu bar icon. A
+	// quit under way closes the window for real.
+	var quitting atomic.Bool
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { quitting.Store(e.SessionEnding || !e.DefaultPrevented()) })
+	mygo.App.OnQuitCanceled(func() { quitting.Store(false) })
+	d.win.OnClose(func(e *mygo.CloseEvent) {
+		if quitting.Load() {
+			return
+		}
+		e.PreventDefault()
+		hideWindow(d.win)
+	})
 	a.Attach(d.win.Update)
 	shell.onTerminal = func(id string) { d.openTerminal(id) }
 	// The main window, hidden by ⌘W, shows again from the Dock icon.
