@@ -3,6 +3,7 @@ package claudebridge
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,31 @@ func (b *Bridge) count() (busy, waiting, idle, dying int) {
 		r.mu.Unlock()
 	}
 	return
+}
+
+// Whoever reads a reply's end finds its run parked: waiting after a tool
+// call, idle after a turn. The gap after the end is widened, so a run
+// parked only after its reply ended is caught every time.
+func TestReplyEndsAfterRunParked(t *testing.T) {
+	old := endReply
+	endReply = func(pw *io.PipeWriter) { pw.Close(); time.Sleep(200 * time.Millisecond) }
+	t.Cleanup(func() { endReply = old })
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 2, mode)
+		a := toolTurn("alpha")
+		if body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: a})); !strings.Contains(body, `"stop_reason":"tool_use"`) {
+			t.Fatalf("reply %s", body)
+		}
+		if busy, w, _, _ := b.count(); w != 1 || busy != 0 {
+			t.Fatalf("at the reply's end: %d busy, %d waiting; want the run waiting", busy, w)
+		}
+		if body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: answered(a, "pong")})); !strings.Contains(body, "tool said: ") {
+			t.Fatalf("reply %s", body)
+		}
+		if busy, w, idle, _ := b.count(); idle != 1 || busy+w != 0 {
+			t.Fatalf("at the reply's end: %d busy, %d waiting, %d idle; want the run idle", busy, w, idle)
+		}
+	})
 }
 
 // Every place taken by a run waiting on tool results its client will never

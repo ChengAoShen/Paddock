@@ -254,8 +254,8 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 			r.mu.Lock()
 			r.reply = strings.TrimSpace(said.String())
 			r.mu.Unlock()
-			pw.Close()
 			r.park(stIdle, b.opt.IdleKeep)
+			endReply(pw)
 			return
 		case "stream":
 		default:
@@ -377,8 +377,8 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 				r.lastIDs[u.id] = true
 			}
 			r.mu.Unlock()
-			pw.Close()
 			r.park(stWaiting, b.opt.WaitKeep)
+			endReply(pw)
 			return
 		}
 		// the turn is over: Claude Code's result line follows
@@ -398,11 +398,17 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 		r.mu.Lock()
 		r.reply = strings.TrimSpace(said.String())
 		r.mu.Unlock()
-		pw.Close()
 		r.park(stIdle, b.opt.IdleKeep)
+		endReply(pw)
 		return
 	}
 }
+
+// endReply ends a reply the run is parked for. It comes after park, so
+// whoever reads the reply's end finds the run waiting or idle (a client
+// that looks at once saw it still busy). A variable for the test that
+// widens the gap.
+var endReply = func(pw *io.PipeWriter) { pw.Close() }
 
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
