@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"paddock/internal/modelinfo"
 	"paddock/internal/pool"
 )
 
@@ -173,6 +174,13 @@ type Capable interface {
 // them, so agents' pickers offer them.
 type LongLister interface {
 	LongModels(ctx context.Context) []string
+}
+
+// Informer is a provider whose own model listing reports some of a
+// model's facts (its window, reply limit, efforts, images): they come
+// before modelinfo's tables.
+type Informer interface {
+	ModelInfo(model string) (modelinfo.Info, bool)
 }
 
 // Provider is a source of models.

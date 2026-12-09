@@ -5,7 +5,7 @@ package gateway
 // the models the pool's accounts serve now, so they follow accounts as
 // they come and go.
 //
-//   - best: every model, strongest first (agentcfg's strength ranking);
+//   - best: every model, strongest first (modelinfo's strength ranking);
 //     a request fails over down the ranking.
 //   - fast: the light models (haiku, mini, flash…), the most capable of
 //     them first, then the rest weakest first.
@@ -30,8 +30,8 @@ import (
 	"slices"
 	"strings"
 
-	"paddock/internal/agentcfg"
 	"paddock/internal/config"
+	"paddock/internal/modelinfo"
 )
 
 // The automatic groups' ids.
@@ -115,15 +115,15 @@ func automatic(refs []string) map[string]config.Group {
 		switch {
 		case a == b:
 			return 0
-		case agentcfg.StrongerModel(a, b):
+		case modelinfo.Stronger(a, b):
 			return -1
 		}
 		return 1
 	})
-	top := agentcfg.ModelTier(strongest[0])
+	top := modelinfo.Tier(strongest[0])
 	var light, mid, high []string
 	for _, m := range strongest {
-		switch t := agentcfg.ModelTier(m); {
+		switch t := modelinfo.Tier(m); {
 		case t <= lightTier:
 			light = append(light, m)
 		case t >= top:

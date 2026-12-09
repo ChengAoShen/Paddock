@@ -1,9 +1,9 @@
 package providers
 
 import (
-	"regexp"
-	"strconv"
 	"strings"
+
+	"paddock/internal/modelinfo"
 )
 
 // What a Claude subscription offers beyond its models, as Claude Code's
@@ -37,48 +37,18 @@ const (
 	longNone     = "none"     // no 1M window
 )
 
-var claudeVersion = regexp.MustCompile(`(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d+))?`)
-
-// claudeFamily reads a Claude model id or alias as its family and version
-// (major, minor); an alias is the family's newest model.
-func claudeFamily(model string) (family string, major, minor int) {
-	m := strings.ToLower(strings.TrimSuffix(model, "[1m]"))
-	if i := strings.LastIndex(m, "/"); i >= 0 {
-		m = m[i+1:]
-	}
-	switch m {
-	case "opus", "best", "opusplan":
-		return "opus", 99, 0
-	case "sonnet":
-		return "sonnet", 99, 0
-	case "haiku":
-		return "haiku", 99, 0
-	case "fable":
-		return "fable", 99, 0
-	}
-	sm := claudeVersion.FindStringSubmatch(m)
-	if sm == nil {
-		return "", 0, 0
-	}
-	major, _ = strconv.Atoi(sm[2])
-	if sm[3] != "" && len(sm[3]) <= 2 { // not a date
-		minor, _ = strconv.Atoi(sm[3])
-	}
-	return sm[1], major, minor
-}
-
-func atLeast(major, minor, wantMajor, wantMinor int) bool {
-	return major > wantMajor || (major == wantMajor && minor >= wantMinor)
-}
+// claudeFamily and atLeast are modelinfo's: the facts of a model live there.
+var (
+	claudeFamily = modelinfo.ClaudeFamily
+	atLeast      = modelinfo.AtLeast
+)
 
 // claudeLong is model's 1M context on plan (pro, max, ultra, team,
 // enterprise...).
 func claudeLong(model, plan string) string {
 	fam, major, minor := claudeFamily(model)
 	switch {
-	case fam == "fable" || fam == "mythos":
-		return longNative
-	case fam == "sonnet" && major >= 5, fam == "haiku" && atLeast(major, minor, 5, 5), fam == "opus" && atLeast(major, minor, 4, 7):
+	case modelinfo.ClaudeNative1M(model):
 		return longNative
 	case fam == "opus" && major == 4 && minor == 6:
 		switch strings.ToLower(plan) {
