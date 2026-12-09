@@ -13,7 +13,8 @@ import (
 
 // The viewer: a head with the file's name, path, version and size, Save
 // and close, over the file's body: an image, markdown, code or a diff
-// drawn natively, a PDF or HTML in a web view of the window (desktop).
+// drawn natively, a PDF in a web view of the window (desktop). A web page
+// opens in the browser on the desktop.
 
 var (
 	mdOpts markdown.Options
@@ -28,7 +29,11 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 		nui.Logo(c, d.Icon, d.Agent, 18)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, title(d)).FontWeight(600).TextColor(k.Text).SingleLine()
-			nui.Faint(c, d.Path+" · v"+itoa(d.Version)+" · "+nui.Bytes(d.Size)).Font(nui.Mono).SingleLine()
+			line := "v" + itoa(d.Version) + " · " + nui.Bytes(d.Size)
+			if d.Path != "" {
+				line = d.Path + " · " + line
+			}
+			nui.Faint(c, line).Font(nui.Mono).SingleLine().Tooltip(d.Path)
 		})
 		if msg := saving[d.ID]; msg != "" {
 			nui.Faint(c, msg).SingleLine().MaxWidth(220)
@@ -57,6 +62,11 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 			}
 		}
 	})
+	if d.Missing {
+		// The file is gone from disk; the Hub kept a copy of each version.
+		ui.Text(c, nui.T("The original file is gone; this is the saved copy.")).FontSize(nui.FSSm).TextColor(k.OrangeFG).
+			Padding(6, 14).Background(k.OrangeBG).Shrink(0).Wrap()
+	}
 	body := ui.Column(c).Grow(1).MinHeight(0).Background(k.Well).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline)
 	if d.Kind == "markdown" || d.Kind == "code" {
 		body.Background(k.FrostBG)
@@ -68,7 +78,13 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 		switch d.Kind {
 		case "url":
 			linkBody(c, d)
-		case "html", "pdf":
+		case "html":
+			if desktop(p) {
+				pageBody(c, p, d)
+			} else {
+				webBody(c, p, d)
+			}
+		case "pdf":
 			webBody(c, p, d)
 		case "image":
 			imageBody(c, p, d)
@@ -88,6 +104,20 @@ func linkBody(c *ui.Context, d client.Deliverable) {
 		if strings.HasPrefix(d.Path, "http://") || strings.HasPrefix(d.Path, "https://") {
 			if nui.Btn(c, nui.T("Open in browser"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 				c.OpenURL(d.Path)
+			}
+		}
+	}).Grow(1).Justify(ui.Center)
+}
+
+// pageBody is an agent's web page on the desktop: opened in the browser,
+// not drawn in the app.
+func pageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
+	k := nui.Tok(c)
+	nui.Empty(c, nui.T("Web page"), func() {
+		ui.Text(c, nui.T("Web pages open in the browser.")).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
+		if nui.Btn(c, nui.T("Open in browser"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			if w := p.Workspace(); w != nil {
+				openInBrowser(c, p, w, d)
 			}
 		}
 	}).Grow(1).Justify(ui.Center)

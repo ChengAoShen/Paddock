@@ -305,14 +305,20 @@ func seed(now time.Time) *mockState {
 		{ID: "l-sec", Kind: "subagent", Name: "security-reviewer", Description: "Reviews auth and crypto changes; never edits.", Targets: []string{"claude", "opencode"}, Updated: ago(30 * time.Hour)},
 	}
 
+	// What agents presented, then a file gone from disk (the Hub's copy
+	// shows), then what tools wrote by themselves (the page's 其他文件).
 	w.Deliverables = []Deliverable{
-		{ID: "d-shot", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in with passkey (screenshot)", Kind: "image", Path: "screenshots/signin.png", Mime: "image/png", Version: 2, Created: ago(11 * m)},
-		{ID: "d-proto", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in prototype", Kind: "html", Path: "prototype/signin.html", Mime: "text/html", Version: 1, Created: ago(10 * m)},
-		{ID: "d-threat", TaskID: "t-passkey", SessionID: "a-review", Agent: "Security review", Icon: "opencode", Title: "Passkey threat model", Kind: "pdf", Path: "docs/threat-model.pdf", Mime: "application/pdf", Version: 1, Created: ago(25 * m)},
-		{ID: "d-notes", TaskID: "t-passkey", SessionID: "a-lead", Agent: "Lead", Icon: "claudecode", Title: "Design notes", Kind: "markdown", Path: "docs/passkey-design.md", Mime: "text/markdown", Version: 3, Created: ago(18 * m)},
+		{ID: "d-shot", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in with passkey (screenshot)", Kind: "image", Path: "screenshots/signin.png", Mime: "image/png", Version: 2, Created: ago(11 * m), Presented: true},
+		{ID: "d-proto", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in prototype", Kind: "html", Path: "prototype/signin.html", Mime: "text/html", Version: 1, Created: ago(10 * m), Presented: true},
+		{ID: "d-threat", TaskID: "t-passkey", SessionID: "a-review", Agent: "Security review", Icon: "opencode", Title: "Passkey threat model", Kind: "pdf", Path: "docs/threat-model.pdf", Mime: "application/pdf", Version: 1, Created: ago(25 * m), Presented: true, Device: "build-server"},
+		{ID: "d-notes", TaskID: "t-passkey", SessionID: "a-lead", Agent: "Lead", Icon: "claudecode", Title: "Design notes", Kind: "markdown", Path: "docs/passkey-design.md", Mime: "text/markdown", Version: 3, Created: ago(18 * m), Presented: true},
+		{ID: "d-timings", TaskID: "t-passkey", SessionID: "a-backend", Agent: "Backend", Icon: "codex", Title: "Sign-in timings", Kind: "code", Path: "bench/signin-timings.csv", Mime: "text/csv", Version: 1, Created: ago(6 * m), Presented: true},
+		{ID: "d-code", TaskID: "t-flaky", SessionID: "a-flaky", Agent: "Lead", Icon: "codex", Title: "poll.go (fixed)", Kind: "code", Path: "internal/pool/poll.go", Mime: "text/x-go", Version: 1, Created: ago(2 * time.Hour), Presented: true},
+		{ID: "d-pricing", TaskID: "t-pricing", SessionID: "a-pv-agy", Agent: "Variant B", Icon: "antigravity", Title: "Pricing variant B", Kind: "image", Path: "screenshots/pricing-b.png", Mime: "image/png", Version: 1, Created: ago(9 * m), Presented: true},
+		{ID: "d-rollout", TaskID: "t-passkey", SessionID: "a-lead", Agent: "Lead", Icon: "claudecode", Title: "Rollout checklist", Kind: "markdown", Path: "docs/rollout.md", Mime: "text/markdown", Version: 2, Created: ago(32 * m), Presented: true, Missing: true},
 		{ID: "d-diff", TaskID: "t-passkey", SessionID: "a-backend", Agent: "Backend", Icon: "codex", Title: "passkey.go changes", Kind: "diff", Path: "internal/auth/passkey.go", Mime: "text/x-diff", Version: 1, Created: ago(2 * m)},
-		{ID: "d-code", TaskID: "t-flaky", SessionID: "a-flaky", Agent: "Lead", Icon: "codex", Title: "poll.go (fixed)", Kind: "code", Path: "internal/pool/poll.go", Mime: "text/x-go", Version: 1, Created: ago(2 * time.Hour)},
-		{ID: "d-pricing", TaskID: "t-pricing", SessionID: "a-pv-agy", Agent: "Variant B", Icon: "antigravity", Title: "Pricing variant B", Kind: "image", Path: "screenshots/pricing-b.png", Mime: "image/png", Version: 1, Created: ago(9 * m)},
+		{ID: "d-toolshot", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Screenshot", Kind: "image", Mime: "image/png", Version: 1, Created: ago(12 * m)},
+		{ID: "d-scratch", TaskID: "t-passkey", SessionID: "a-backend", Agent: "Backend", Icon: "codex", Title: "webauthn-notes.txt", Kind: "code", Path: "tmp/webauthn-notes.txt", Mime: "text/plain", Version: 1, Created: ago(15 * m)},
 	}
 	for i := range w.Deliverables {
 		w.Deliverables[i].Size = int64(len(mockFile(w.Deliverables[i].ID)))

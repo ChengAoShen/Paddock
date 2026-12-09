@@ -180,19 +180,26 @@ type BusMessage struct {
 
 // TeamDeliverable is GET /v1/deliverables's item.
 type TeamDeliverable struct {
-	ID       string `json:"id"`
-	Team     string `json:"team,omitempty"`
-	Session  string `json:"session,omitempty"`
-	Path     string `json:"path,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Kind     string `json:"kind"`
-	Latest   int    `json:"latest"`
-	Versions []struct {
-		N    int    `json:"n"`
-		Hash string `json:"hash,omitempty"`
-		Mime string `json:"mime,omitempty"`
-		Size int64  `json:"size,omitempty"`
+	ID        string `json:"id"`
+	Team      string `json:"team,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Path      string `json:"path,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Label     string `json:"label,omitempty"` // the name given in Paddock
+	Kind      string `json:"kind"`
+	Type      string `json:"type,omitempty"`
+	Hidden    bool   `json:"hidden,omitempty"`
+	Presented bool   `json:"presented,omitempty"`
+	Device    string `json:"device,omitempty"`
+	Missing   bool   `json:"missing,omitempty"`
+	Latest    int    `json:"latest"`
+	Versions  []struct {
+		N      int    `json:"n"`
+		Hash   string `json:"hash,omitempty"`
+		Mime   string `json:"mime,omitempty"`
+		Size   int64  `json:"size,omitempty"`
+		Source string `json:"source,omitempty"`
 	} `json:"versions,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
@@ -281,6 +288,20 @@ func (a *Agentd) StopTeam(ctx context.Context, id string) error {
 func (a *Agentd) Deliverables(ctx context.Context) ([]TeamDeliverable, error) {
 	var out []TeamDeliverable
 	return out, a.do(ctx, http.MethodGet, "/v1/deliverables", nil, &out)
+}
+
+// EditDeliverable sets the name a deliverable shows in Paddock and
+// whether it is removed from the list (PATCH /v1/deliverables/{id}); the
+// file is never touched.
+func (a *Agentd) EditDeliverable(ctx context.Context, id string, e DeliverableEdit) error {
+	body := map[string]any{}
+	if e.Title != nil {
+		body["label"] = *e.Title
+	}
+	if e.Hidden != nil {
+		body["hidden"] = *e.Hidden
+	}
+	return a.do(ctx, http.MethodPatch, "/v1/deliverables/"+url.PathEscape(id), body, nil)
 }
 
 // DeliverableContent returns a deliverable's latest (version 0) or given

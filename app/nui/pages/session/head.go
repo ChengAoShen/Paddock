@@ -535,6 +535,9 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 			}
 		})
+		if item(nui.T("Deliverables"), "photo.on.rectangle", "").Chosen() {
+			p.Go("/deliverables?session=" + a.ID)
+		}
 		if full {
 			ok, why := canCompact(d)
 			if item(nui.T("Compact now"), "collapse", nui.T("Summarize to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {

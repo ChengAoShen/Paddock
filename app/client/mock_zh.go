@@ -229,6 +229,8 @@ var mockZh = map[string]string{
 	"Sign-in prototype":    "登录原型",
 	"passkey.go changes":   "passkey.go 改动",
 	"poll.go (fixed)":      "poll.go（已修复）",
+	"Sign-in timings":      "登录耗时",
+	"Rollout checklist":    "上线检查单",
 
 	// Library, rules
 	"Team etiquette": "团队约定",

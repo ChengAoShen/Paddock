@@ -678,9 +678,24 @@ type Deliverable struct {
 	Kind      string    `json:"kind"` // image | pdf | markdown | code | diff | html
 	Path      string    `json:"path"`
 	Mime      string    `json:"mime"`
-	Version   int       `json:"version"`
+	Version   int       `json:"version"` // its latest version's number: how many it has
 	Size      int64     `json:"size"`
 	Created   time.Time `json:"created"`
+	// AgentTitle is the agent's own title, when Title is a name the
+	// person gave it in Paddock (the file keeps its name).
+	AgentTitle string `json:"agent_title,omitempty"`
+	// Presented: an agent presented it (the formal deliverables); the
+	// rest are files a tool wrote, a tool's images, a turn's changes.
+	Presented bool `json:"presented,omitempty"`
+	// Type groups it for the page's filter: doc | code | image | data |
+	// web | other ("" : from Kind and Path, DeliverableType).
+	Type string `json:"type,omitempty"`
+	// Device is the machine its file is on ("" or the Hub's name: the
+	// Hub's machine). Missing: the file is gone (the Hub's copy shows).
+	Device  string `json:"device,omitempty"`
+	Missing bool   `json:"missing,omitempty"`
+	// Hidden: removed from the list (the file stays).
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // ChangedFile is a file an agent changed.

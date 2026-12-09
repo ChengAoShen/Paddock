@@ -1,14 +1,21 @@
 // Package deliverables is the native Deliverables page (frontend/src/
 // pages/deliverables.tsx): what the agents produced, a grid of cards with
-// thumbnails, filtered by task, and the file viewed in place beside it in
-// an inset pane: images, markdown, code, diffs, and, on the desktop, PDFs
-// and HTML prototypes in a web view that reaches nothing of the app.
+// thumbnails, and the file viewed in place beside it in an inset pane:
+// images, markdown, code, diffs, and, on the desktop, PDFs in a web view
+// that reaches nothing of the app. Web pages and links open in the
+// browser.
+//
+// By default it shows what agents presented (the formal deliverables);
+// "Other files" adds what tools wrote by themselves. One row filters by
+// type, project and conversation, finds by name and sorts. A card's "⋯"
+// and a right-click give one menu (menu.go).
 package deliverables
 
 import (
 	"context"
 	"path"
 	"sort"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -20,16 +27,41 @@ func init() {
 	nui.Register(nui.PageDef{Head: "deliverables", Title: "Deliverables", OwnStage: true, View: view})
 }
 
+// The control row's choices, kept while the app runs.
 var (
-	taskFilter = "all"
+	typeF    = "all"
+	projectF = "all"
+	convF    = "all"
+	query    string
+	sortBy   = "time"
+	others   bool
+	// fromConv is the ?session= last applied: opened from a conversation's
+	// menu the page is filtered to it once; a choice of the person's wins.
+	fromConv string
 )
+
+// types are the type filter's groups (client.DeliverableType), in the
+// order the type sort uses.
+var types = []struct{ id, label string }{
+	{"doc", "Documents"}, {"code", "Code and patches"}, {"image", "Images"},
+	{"data", "Spreadsheets and data"}, {"web", "Web pages"}, {"other", "Other"},
+}
+
+func typeRank(t string) int {
+	for i, x := range types {
+		if x.id == t {
+			return i
+		}
+	}
+	return len(types)
+}
 
 // kindIcon is a kind's icon on its card (session.tsx kindIcon).
 var kindIcon = map[string]string{"image": "image", "pdf": "doc", "markdown": "doc", "code": "code", "diff": "code", "html": "globe", "url": "globe"}
 
-// kindLabel is a kind's word on its card.
-func kindLabel(kind string) string {
-	switch kind {
+// kindLabel is a deliverable's word on its card.
+func kindLabel(d client.Deliverable) string {
+	switch d.Kind {
 	case "image":
 		return nui.T("Image")
 	case "pdf":
@@ -43,7 +75,15 @@ func kindLabel(kind string) string {
 	case "url":
 		return nui.T("Link")
 	}
-	return nui.T("Code")
+	switch client.DeliverableType(d) {
+	case "doc":
+		return nui.T("Document")
+	case "data":
+		return nui.T("Data")
+	case "code":
+		return nui.T("Code")
+	}
+	return nui.T("File")
 }
 
 // title is a deliverable's title; the Hub's own English names for a tool's
@@ -66,12 +106,16 @@ func view(c *ui.Context, p *nui.Page) {
 		nui.Panel(c).Grow(1).Children(func() { nui.Loading(c) })
 		return
 	}
+	if s := p.Query("session"); s != "" && s != fromConv {
+		convF, fromConv = s, s
+	}
 	var sel *client.Deliverable
 	for i := range w.Deliverables {
 		if w.Deliverables[i].ID == p.Rest && p.Rest != "" {
 			sel = &w.Deliverables[i]
 		}
 	}
+	renameDialog(c, p)
 	if p.Phone {
 		if sel != nil {
 			viewer(c, p, *sel, false)
@@ -104,47 +148,166 @@ func view(c *ui.Context, p *nui.Page) {
 	})
 }
 
-func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverable) {
-	k := nui.Tok(c)
-	items := append([]client.Deliverable(nil), w.Deliverables...)
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Created.After(items[j].Created) })
-	if taskFilter != "all" {
-		var f []client.Deliverable
-		for _, d := range items {
-			if d.TaskID == taskFilter {
-				f = append(f, d)
+// projectOf is the project of a deliverable's task.
+func projectOf(w *client.Workspace, d client.Deliverable) string {
+	for _, t := range w.Tasks {
+		if t.ID == d.TaskID {
+			return t.ProjectID
+		}
+	}
+	return ""
+}
+
+// shown is what the page lists: not removed, presented unless other
+// files are on, matching the row's filters, sorted.
+func shown(w *client.Workspace) []client.Deliverable {
+	q := strings.ToLower(strings.TrimSpace(query))
+	var items []client.Deliverable
+	for _, d := range w.Deliverables {
+		switch {
+		case d.Hidden, !others && !d.Presented,
+			typeF != "all" && client.DeliverableType(d) != typeF,
+			projectF != "all" && projectOf(w, d) != projectF,
+			convF != "all" && d.SessionID != convF,
+			q != "" && !strings.Contains(strings.ToLower(title(d)+"\n"+d.AgentTitle+"\n"+path.Base(d.Path)), q):
+			continue
+		}
+		items = append(items, d)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		switch sortBy {
+		case "type":
+			if ra, rb := typeRank(client.DeliverableType(a)), typeRank(client.DeliverableType(b)); ra != rb {
+				return ra < rb
+			}
+		case "name":
+			if na, nb := strings.ToLower(title(a)), strings.ToLower(title(b)); na != nb {
+				return na < nb
 			}
 		}
-		items = f
+		return a.Created.After(b.Created)
+	})
+	return items
+}
+
+// controls is the page's one row: type, project and conversation, the
+// name search, other files, the sort and the count.
+func controls(c *ui.Context, p *nui.Page, w *client.Workspace, n int) {
+	ui.Row(c).Gap(8).Wrap().Margin(0, 0, 12, 0).Children(func() {
+		opts := []nui.Option{{Value: "all", Label: nui.T("All types")}}
+		for _, t := range types {
+			opts = append(opts, nui.Option{Value: t.id, Label: nui.T(t.label)})
+		}
+		nui.Dropdown(c.Key("type"), &typeF, opts, nui.DropdownOpts{Label: nui.T("Type")})
+		if !p.Phone {
+			projects := []nui.Option{{Value: "all", Label: nui.T("All projects")}}
+			has := map[string]bool{}
+			for _, d := range w.Deliverables {
+				has[projectOf(w, d)] = true
+			}
+			for _, pr := range w.Projects {
+				if has[pr.ID] {
+					projects = append(projects, nui.Option{Value: pr.ID, Label: pr.Name})
+				}
+			}
+			if len(projects) > 1 {
+				nui.Dropdown(c.Key("project"), &projectF, projects, nui.DropdownOpts{Label: nui.T("Project")})
+			}
+			if nui.Dropdown(c.Key("conv"), &convF, convOptions(w), nui.DropdownOpts{Label: nui.T("Conversation"), Width: 0}).Changed() {
+				fromConv = ""
+				if p.Query("session") != "" {
+					p.Replace("/deliverables")
+				}
+			}
+			nui.SearchField(c, &query, nui.T("Search by name")).Width(190)
+		}
+		othersToggle(c)
+		if !p.Phone {
+			nui.Dropdown(c.Key("sort"), &sortBy, []nui.Option{
+				{Value: "time", Label: nui.T("Time")}, {Value: "type", Label: nui.T("Type")}, {Value: "name", Label: nui.T("Name")},
+			}, nui.DropdownOpts{Label: nui.T("Sort"), Icon: "unfold_more"})
+		}
+		label := nui.T("{0} items", n)
+		if n == 1 {
+			label = nui.T("{0} item", n)
+		}
+		nui.Faint(c, label).AlignSelf(ui.Center)
+	})
+}
+
+// convOptions are the conversations that made deliverables: the agent's
+// name and its task.
+func convOptions(w *client.Workspace) []nui.Option {
+	opts := []nui.Option{{Value: "all", Label: nui.T("All conversations")}}
+	tasks := map[string]string{}
+	for _, t := range w.Tasks {
+		tasks[t.ID] = t.Title
 	}
+	seen := map[string]bool{}
+	for _, d := range w.Deliverables {
+		if d.SessionID == "" || seen[d.SessionID] {
+			continue
+		}
+		seen[d.SessionID] = true
+		opts = append(opts, nui.Option{Value: d.SessionID, Label: d.Agent, Logo: d.Icon, Hint: tasks[d.TaskID]})
+	}
+	if convF != "all" && !seen[convF] {
+		// Opened from a conversation that has none yet.
+		opts = append(opts, nui.Option{Value: convF, Label: nui.T("This conversation")})
+	}
+	return opts
+}
+
+// othersToggle is the quiet switch that adds what tools wrote by
+// themselves: a box and a word.
+func othersToggle(c *ui.Context) {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c).Height(32).Padding(0, 10, 0, 8).Gap(6).Radius(nui.RBtn).Shrink(0).
+		Label(nui.T("Other files")).Tooltip(nui.T("Files tools wrote, images from tools, a turn's changes"))
+	if b.Hovered() {
+		b.Background(k.Hover)
+	}
+	b.Children(func() {
+		box := ui.Box(c).Size(14, 14).Radius(4).Center()
+		if others {
+			box.Background(k.Accent).Children(func() { nui.Icon(c, "check", 11).TextColor(k.AccentFG) })
+		} else {
+			box.Border(1, k.BtnBorder).Background(k.FieldBG)
+		}
+		ui.Text(c, nui.T("Other files")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+	})
+	if b.Clicked() {
+		others = !others
+	}
+}
+
+func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverable) {
+	k := nui.Tok(c)
+	items := shown(w)
 	if p.Phone {
 		nui.PhoneTitle(c, p, nui.T("Deliverables"))
 		nui.Muted(c, nui.T("Screenshots, documents and patches the agents shared")).Wrap()
 	} else {
 		nui.PageHead(c, nui.T("Deliverables"), nui.T("Screenshots, documents and patches the agents shared"), nil)
 	}
-	ui.Row(c).Gap(10).Margin(0, 0, 12, 0).Children(func() {
-		opts := []nui.Option{{Value: "all", Label: nui.T("All tasks")}}
-		for _, t := range w.Tasks {
-			for _, d := range w.Deliverables {
-				if d.TaskID == t.ID {
-					opts = append(opts, nui.Option{Value: t.ID, Label: t.Title})
-					break
-				}
-			}
-		}
-		nui.Dropdown(c, &taskFilter, opts, nui.DropdownOpts{Label: nui.T("Task")})
-		n := nui.T("{0} items", len(items))
-		if len(items) == 1 {
-			n = nui.T("{0} item", len(items))
-		}
-		nui.Faint(c, n)
-	})
+	controls(c, p, w, len(items))
 	if len(items) == 0 {
-		nui.Empty(c, nui.T("Nothing delivered yet"), func() {
-			ui.Text(c, nui.T("Files agents share show up here and in the conversation")).
-				TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(420)
-		})
+		filtered := typeF != "all" || projectF != "all" || convF != "all" || strings.TrimSpace(query) != ""
+		switch {
+		case filtered:
+			nui.Empty(c, nui.T("Nothing matches these filters"), nil)
+		case !others && len(w.Deliverables) > 0:
+			nui.Empty(c, nui.T("No agent has presented a file yet"), func() {
+				ui.Text(c, nui.T("Files tools wrote are under Other files")).
+					TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(420)
+			})
+		default:
+			nui.Empty(c, nui.T("Nothing delivered yet"), func() {
+				ui.Text(c, nui.T("Files agents share show up here and in the conversation")).
+					TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(420)
+			})
+		}
 		return
 	}
 	titles := map[string]string{}
@@ -154,37 +317,50 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	card := func(i int) {
 		d := items[i]
 		on := sel != nil && sel.ID == d.ID
-		b := nui.Frost(c, ui.ButtonBase(c).Grow(1).Height(206).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(title(d))
+		b := nui.Frost(c, ui.ButtonBase(c.Key(d.ID)).Grow(1).Height(206).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(title(d))
 		b.Column()
 		if on {
 			b.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
 		} else if b.Hovered() {
 			b.Shadow(0, 4, 16, 0, k.GlassShadow)
 		}
+		b.PopoverMenu(menu(c, p, w, d), nui.ContextLook(c)) // right-click: the "⋯" menu
 		b.Children(func() {
 			ui.Box(c).Height(128).Shrink(0).Background(k.Well).Center().Clip().BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 				thumb(c, p, d)
 			})
-			ui.Column(c).Padding(9, 11).Gap(4).Children(func() {
-				ui.Text(c, title(d)).FontWeight(600).TextColor(k.Text).SingleLine()
-				ui.Row(c).Gap(6).Children(func() {
+			ui.Column(c).Padding(7, 6, 9, 11).Gap(3).Children(func() {
+				ui.Row(c).Gap(4).Children(func() {
+					ui.Text(c, title(d)).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(title(d))
+					more := ui.ButtonBase(c).Size(22, 22).Radius(nui.RBtn - 2).Center().Shrink(0).TextColor(k.Text3).
+						Label(nui.T("More")).Tooltip(nui.T("More"))
+					if more.Hovered() {
+						more.Background(k.Hover).TextColor(k.Text)
+					}
+					more.Children(func() { nui.Icon(c, "more", 15) })
+					more.PopoverMenuButton(menu(c, p, w, d), nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+				})
+				ui.Row(c).Gap(6).PaddingRight(5).Children(func() {
 					nui.Logo(c, d.Icon, d.Agent, 12)
 					nui.Faint(c, d.Agent+" · "+titles[d.TaskID]).SingleLine().Shrink(1)
 				})
-				ui.Row(c).Gap(6).Children(func() {
-					nui.Faint(c, kindLabel(d.Kind))
-					nui.Faint(c, "v"+itoa(d.Version))
+				ui.Row(c).Gap(6).PaddingRight(5).Children(func() {
+					if d.Missing {
+						ui.Text(c, nui.T("File gone")).FontSize(nui.FSXs).TextColor(k.OrangeFG).SingleLine().
+							Tooltip(nui.T("The original file is gone; this is the saved copy."))
+					} else {
+						nui.Faint(c, kindLabel(d)).SingleLine()
+					}
+					if d.Version > 1 {
+						nui.Faint(c, nui.T("{0} versions", d.Version)).SingleLine()
+					}
 					ui.Spacer(c)
-					nui.Faint(c, nui.AgoText(d.Created))
+					nui.Faint(c, nui.AgoText(d.Created)).SingleLine().Shrink(0)
 				})
 			})
 		})
 		if b.Clicked() {
-			if sel != nil {
-				p.Replace("/deliverables/" + d.ID)
-			} else {
-				p.Go("/deliverables/" + d.ID)
-			}
+			open(c, p, w, d, sel != nil)
 		}
 	}
 	if p.Phone {
@@ -269,7 +445,13 @@ func thumb(c *ui.Context, p *nui.Page, d client.Deliverable) {
 		}
 	}
 	icon := kindIcon[d.Kind]
-	if icon == "" {
+	switch client.DeliverableType(d) {
+	case "data":
+		icon = "table"
+	case "doc":
+		icon = "doc"
+	}
+	if icon == "" || nui.Glyph(icon, "") == nil {
 		icon = "doc"
 	}
 	nui.Icon(c, icon, 34).TextColor(k.Text3)
@@ -277,7 +459,7 @@ func thumb(c *ui.Context, p *nui.Page, d client.Deliverable) {
 
 // saveName is the file name a deliverable saves as.
 func saveName(d client.Deliverable) string {
-	if d.Path != "" {
+	if d.Path != "" && !strings.Contains(d.Path, "://") {
 		return path.Base(d.Path)
 	}
 	return d.Title

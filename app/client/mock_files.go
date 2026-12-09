@@ -23,7 +23,7 @@ func mockFile(id string) []byte {
 	switch id {
 	case "d-shot":
 		b = signinPNG(false)
-	case "mock-design":
+	case "mock-design", "d-toolshot":
 		b = signinPNG(true)
 	case "d-pricing":
 		b = pricingPNG()
@@ -37,6 +37,12 @@ func mockFile(id string) []byte {
 		b = []byte(sampleCode)
 	case "d-proto":
 		b = []byte(prototypeHTML)
+	case "d-timings":
+		b = []byte("step,p50_ms,p95_ms\nbegin,38,71\nfinish,52,118\nverify,9,21\n")
+	case "d-rollout":
+		b = []byte("# Rollout checklist\n\n- [x] Flag `passkey_signin` off by default\n- [ ] Staging soak, one day\n- [ ] Turn on for 5% of sign-ins\n")
+	case "d-scratch":
+		b = []byte("navigator.credentials.get needs a user gesture on Safari.\nRP ID must match the cookie domain.\n")
 	default:
 		return nil
 	}
@@ -46,12 +52,16 @@ func mockFile(id string) []byte {
 
 func mockMime(id string) string {
 	switch id {
-	case "d-shot", "mock-design", "d-pricing":
+	case "d-shot", "mock-design", "d-pricing", "d-toolshot":
 		return "image/png"
 	case "d-threat":
 		return "application/pdf"
-	case "d-notes":
+	case "d-notes", "d-rollout":
 		return "text/markdown; charset=utf-8"
+	case "d-timings":
+		return "text/csv; charset=utf-8"
+	case "d-scratch":
+		return "text/plain; charset=utf-8"
 	case "d-diff":
 		return "text/x-diff; charset=utf-8"
 	case "d-code":

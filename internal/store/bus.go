@@ -222,14 +222,14 @@ func (s *Store) TeamEvents(team string, since int64) ([]TeamEvent, error) {
 
 // Deliverable is something an agent produced for a person to look at.
 type Deliverable struct {
-	ID        string    `json:"id"`
-	Team      string    `json:"team,omitempty"`
-	Session   string    `json:"session,omitempty"`
-	Path      string    `json:"path,omitempty"` // absolute path when it is a file
-	URL       string    `json:"url,omitempty"`  // when it is a page somewhere
-	Title     string    `json:"title,omitempty"`
-	Kind      string    `json:"kind"`                // image | pdf | html | markdown | diff | text | url | file
-	Published string    `json:"published,omitempty"` // the gone publish tool's link (old rows)
+	ID        string `json:"id"`
+	Team      string `json:"team,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Path      string `json:"path,omitempty"` // absolute path when it is a file
+	URL       string `json:"url,omitempty"`  // when it is a page somewhere
+	Title     string `json:"title,omitempty"`
+	Kind      string `json:"kind"`                // image | pdf | html | markdown | diff | text | url | file
+	Published string `json:"published,omitempty"` // the gone publish tool's link (old rows)
 	// Label is the name the person gave it in Paddock (the file keeps its
 	// name); Hidden that they removed it from the list (the file stays).
 	Label  string `json:"label,omitempty"`
@@ -242,13 +242,13 @@ type Deliverable struct {
 	// Device is the machine of the session that made it ("" or "local":
 	// the Hub's); Project the session's project. Missing is set by the
 	// list when a file on the Hub's machine is no longer there.
-	Device  string `json:"device,omitempty"`
-	Project string `json:"project,omitempty"`
-	Missing bool   `json:"missing,omitempty"`
-	Latest    int       `json:"latest"`
-	Versions  []Version `json:"versions,omitempty"`
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
+	Device   string    `json:"device,omitempty"`
+	Project  string    `json:"project,omitempty"`
+	Missing  bool      `json:"missing,omitempty"`
+	Latest   int       `json:"latest"`
+	Versions []Version `json:"versions,omitempty"`
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated"`
 }
 
 // Version is one version of a deliverable.
