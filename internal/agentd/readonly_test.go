@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"paddock/internal/acp"
-	"paddock/internal/store"
 )
 
 // In ask mode a request that only reads inside the workspace goes ahead;
@@ -102,7 +101,7 @@ func TestAskModeReadsInsideGoAhead(t *testing.T) {
 	}
 
 	// A reject rule still wins; plan mode keeps its rule; edit mode has it too.
-	if _, err := e.m.PutRule(store.Rule{Decision: "reject", Command: "ls*"}); err != nil {
+	if _, err := e.m.PutRule(Rule{Decision: "reject", Command: "ls*"}); err != nil {
 		t.Fatal(err)
 	}
 	a := bash("ls")

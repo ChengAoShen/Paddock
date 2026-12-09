@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"paddock/internal/acp"
-	"paddock/internal/store"
 )
 
 // Pending item types: what the person is asked.
@@ -125,9 +124,9 @@ type AnswerRequest struct {
 	Reason string `json:"reason,omitempty"`
 	// Scope and Dir say how wide an "always" rule is (command, prefix,
 	// tool, dir, url, session); Rule gives the rule outright instead.
-	Scope string      `json:"scope,omitempty"`
-	Dir   string      `json:"dir,omitempty"`
-	Rule  *store.Rule `json:"rule,omitempty"`
+	Scope string `json:"scope,omitempty"`
+	Dir   string `json:"dir,omitempty"`
+	Rule  *Rule  `json:"rule,omitempty"`
 	// Mode and Duration change what a mode request grants.
 	Mode     string `json:"mode,omitempty"`
 	Duration string `json:"duration,omitempty"`
@@ -297,7 +296,7 @@ func (m *Manager) verdictFor(a *Approval, req AnswerRequest) (verdict, error) {
 			v.res.Reason = "dangerous: answered once, no rule made"
 		case rs != nil:
 			meta, _ := m.Session(a.Session)
-			var rule store.Rule
+			var rule Rule
 			if req.Rule != nil {
 				rule = *req.Rule
 				rule.ID, rule.Source, rule.Approval = "", "always", a.ID
@@ -347,7 +346,7 @@ func (m *Manager) answerRemote(ctx context.Context, r NodeRouter, id string, req
 			if d == acp.RejectAlways {
 				decision = "reject"
 			}
-			var rule store.Rule
+			var rule Rule
 			if req.Rule != nil {
 				rule = *req.Rule
 				rule.ID, rule.Source, rule.Approval = "", "always", a.ID

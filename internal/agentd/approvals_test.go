@@ -3,23 +3,103 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"paddock/internal/acp"
 	"paddock/internal/acp/acptest"
-	"paddock/internal/store"
 )
 
 // policyEnv is a Manager with a rule store and two fake agents: "fake"
 // (modes default, plan) and "cc" (Claude Code's modes and mode map).
 type policyEnv struct {
 	m  *Manager
-	db *store.Store
+	db *memRules
+}
+
+// memRules is a RuleStore in memory, as internal/store keeps rules (a new
+// id when empty, "allow" by default, hits and last use kept on replace).
+// internal/store imports agentd, so its tests here cannot use it.
+type memRules struct {
+	mu    sync.Mutex
+	n     int
+	rules []Rule
+}
+
+func (s *memRules) Rules() ([]Rule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.rules), nil
+}
+
+func (s *memRules) Rule(id string) (Rule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.rules {
+		if x.ID == id {
+			return x, nil
+		}
+	}
+	return Rule{}, ErrNotFound
+}
+
+func (s *memRules) PutRule(x Rule) (Rule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if x.ID == "" {
+		s.n++
+		x.ID = fmt.Sprintf("r_%d", s.n)
+	}
+	if x.Decision == "" {
+		x.Decision = "allow"
+	}
+	now := time.Now().UTC()
+	if x.Created.IsZero() {
+		x.Created = now
+	}
+	x.Updated, x.Hits, x.LastUsed = now, 0, time.Time{}
+	for i, old := range s.rules {
+		if old.ID == x.ID {
+			x.Hits, x.LastUsed = old.Hits, old.LastUsed
+			if x.Source == "" {
+				x.Source = old.Source
+			}
+			s.rules[i] = x
+			return x, nil
+		}
+	}
+	s.rules = append(s.rules, x)
+	return x, nil
+}
+
+func (s *memRules) DeleteRule(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, x := range s.rules {
+		if x.ID == id {
+			s.rules = slices.Delete(s.rules, i, i+1)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (s *memRules) TouchRule(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rules {
+		if s.rules[i].ID == id {
+			s.rules[i].Hits++
+			s.rules[i].LastUsed = time.Now().UTC()
+		}
+	}
+	return nil
 }
 
 func newPolicyEnv(t *testing.T) *policyEnv {
@@ -42,12 +122,9 @@ func newPolicyEnv(t *testing.T) *policyEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(home, "paddock.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := &memRules{}
 	m.SetRules(db)
-	t.Cleanup(func() { m.Close(); db.Close() })
+	t.Cleanup(func() { m.Close() })
 	return &policyEnv{m: m, db: db}
 }
 
@@ -188,7 +265,7 @@ func TestRulesAutoApprove(t *testing.T) {
 		t.Errorf("compound: asked=%v %q", asked, text)
 	}
 	// Reject rules win; CRUD through the API helpers.
-	rr, err := e.m.PutRule(store.Rule{Decision: "deny", Tool: "Bash", Command: "npm install evil*"})
+	rr, err := e.m.PutRule(Rule{Decision: "deny", Tool: "Bash", Command: "npm install evil*"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +273,7 @@ func TestRulesAutoApprove(t *testing.T) {
 	if !strings.Contains(text, "perm: no") || res[0].Rule != rr.ID {
 		t.Errorf("reject rule: %q %+v", text, res)
 	}
-	if _, err := e.m.PutRule(store.Rule{Decision: "allow"}); err == nil {
+	if _, err := e.m.PutRule(Rule{Decision: "allow"}); err == nil {
 		t.Error("an empty rule was accepted")
 	}
 	if err := e.m.DeleteRule(rr.ID); err != nil {
@@ -237,7 +314,7 @@ func TestGuardOverridesRulesAndBypass(t *testing.T) {
 		t.Fatalf("mode %+v", meta)
 	}
 	// A rule allowing any rm, and bypass: a normal rm runs by itself...
-	if _, err := e.m.PutRule(store.Rule{Tool: "Bash", Command: "rm *"}); err != nil {
+	if _, err := e.m.PutRule(Rule{Tool: "Bash", Command: "rm *"}); err != nil {
 		t.Fatal(err)
 	}
 	text, res := turn(t, e.m, ch, meta.ID, permStep(bashPerm("rm -rf build")), nil)

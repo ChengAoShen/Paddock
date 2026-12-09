@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"paddock/internal/acp"
-	"paddock/internal/store"
 )
 
 // approvalRoutes serves the queue, rules, guard and modes:
@@ -19,7 +18,7 @@ import (
 //	POST   /v1/approvals/answer              answer many: BatchRequest -> BatchResult
 //	GET    /v1/approvals/events              SSE feed: snapshot, approval, resolved, mode, rule, rule_deleted
 //	GET    /v1/rules                         approval rules
-//	POST   /v1/rules                         add a rule (store.Rule)
+//	POST   /v1/rules                         add a rule (Rule)
 //	GET    /v1/rules/{id} · PUT · DELETE     one rule
 //	GET    /v1/guard                         {config, checks}
 //	PUT    /v1/guard                         replace the guard's configuration
@@ -90,7 +89,7 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 			return
 		}
 		x, err := rs.Rule(r.PathValue("id"))
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, ErrNotFound) {
 			err = notFound(fmt.Errorf("no rule %s", r.PathValue("id")))
 		}
 		reply(w, x, err)
@@ -188,7 +187,7 @@ func (m *Manager) needRules() (RuleStore, error) {
 }
 
 // PutRule adds or replaces a rule after checking it.
-func (m *Manager) PutRule(x store.Rule) (store.Rule, error) {
+func (m *Manager) PutRule(x Rule) (Rule, error) {
 	rs, err := m.needRules()
 	if err != nil {
 		return x, err
@@ -219,8 +218,8 @@ const ruleFields = "decision, agent, project, device, session, team, task, tool,
 // decodeRule reads a rule body and refuses a field a rule does not have: a
 // misspelled selector (pattern, scope) must not be dropped, which would
 // leave a wider rule than the body says.
-func decodeRule(w http.ResponseWriter, r *http.Request) (store.Rule, bool) {
-	var x store.Rule
+func decodeRule(w http.ResponseWriter, r *http.Request) (Rule, bool) {
+	var x Rule
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&x); err != nil {
@@ -240,7 +239,7 @@ func (m *Manager) DeleteRule(id string) error {
 		return err
 	}
 	if err := rs.DeleteRule(id); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, ErrNotFound) {
 			return notFound(fmt.Errorf("no rule %s", id))
 		}
 		return err
