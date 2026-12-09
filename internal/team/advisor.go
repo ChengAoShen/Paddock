@@ -916,13 +916,18 @@ func (h *Hub) AddAdvisor(ctx context.Context, team string, spec AdvisorSpec) (Te
 	if err := h.putAdvisor(team, &c); err != nil {
 		return TeamStatus{}, err
 	}
-	if ms, err := h.members(team); err == nil {
-		for _, x := range ms {
-			h.addPrefix(x.ID, "[Paddock team] The person gave your team an advisor. "+advisorNote(c))
-		}
-	}
+	h.tellMembers(team, "[Paddock team] The person gave your team an advisor. "+advisorNote(c))
 	h.teamEvent(team, "advisor", map[string]string{"kind": "added", "session": c.Session})
 	return h.TeamStatus(team)
+}
+
+// tellMembers puts note before each member's next message.
+func (h *Hub) tellMembers(team, note string) {
+	if ms, err := h.members(team); err == nil {
+		for _, x := range ms {
+			h.addPrefix(x.ID, note)
+		}
+	}
 }
 
 // SetAdvisor changes a team's advisor: its switches, caps or model (an
@@ -946,11 +951,7 @@ func (h *Hub) SetAdvisor(ctx context.Context, team string, spec AdvisorSpec) (Te
 		return TeamStatus{}, err
 	}
 	if c.ReviewPlan != prev.ReviewPlan || c.ReviewDone != prev.ReviewDone || c.Cap != prev.Cap {
-		if ms, err := h.members(team); err == nil {
-			for _, x := range ms {
-				h.addPrefix(x.ID, "[Paddock team] The person changed how your team's advisor works. "+advisorNote(c))
-			}
-		}
+		h.tellMembers(team, "[Paddock team] The person changed how your team's advisor works. "+advisorNote(c))
 	}
 	h.teamEvent(team, "advisor", map[string]string{"kind": "changed", "session": c.Session})
 	return h.TeamStatus(team)
@@ -964,11 +965,7 @@ func (h *Hub) RemoveAdvisor(ctx context.Context, team string) (TeamStatus, error
 		return TeamStatus{}, notFound(errors.New("the team has no advisor"))
 	}
 	h.dropAdvisor(ctx, team, c)
-	if ms, err := h.members(team); err == nil {
-		for _, x := range ms {
-			h.addPrefix(x.ID, "[Paddock team] The person removed your team's advisor: consult no longer works, and done reports are not reviewed.")
-		}
-	}
+	h.tellMembers(team, "[Paddock team] The person removed your team's advisor: consult no longer works, and done reports are not reviewed.")
 	h.teamEvent(team, "advisor", map[string]string{"kind": "removed", "session": c.Session})
 	return h.TeamStatus(team)
 }

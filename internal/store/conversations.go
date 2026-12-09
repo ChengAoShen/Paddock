@@ -727,15 +727,13 @@ func (s *Store) AttachTo(id, parent string) error {
 	})
 }
 
-// ProjectByID finds a project.
+// ProjectByID finds a project (Project, its id named in the not-found
+// error).
 func (s *Store) ProjectByID(id string) (Project, error) {
-	var p Project
-	var c string
-	err := s.db.QueryRow(`SELECT id, workspace_id, name, repo, created FROM projects WHERE id=?`, id).Scan(&p.ID, &p.Workspace, &p.Name, &p.Repo, &c)
-	if errors.Is(err, sql.ErrNoRows) {
+	p, err := s.Project(id)
+	if errors.Is(err, ErrNotFound) {
 		return p, fmt.Errorf("project %s: %w", id, ErrNotFound)
 	}
-	p.Created = parseTime(c)
 	return p, err
 }
 
