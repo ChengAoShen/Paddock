@@ -120,6 +120,10 @@ func view(c *ui.Context, p *nui.Page) {
 		canPair := inShell && !p.Phone && hasPairing
 		manage := canPair && can(w, "full")
 		manageNodes := inShell && (w.Source == "mock" || can(w, "full"))
+		// While the Hub does not answer, what it does waits (the page shows
+		// what it last said); this computer's own things do not.
+		away := p.App.HubUnreachable()
+		manage = manage && !away
 
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Devices"))
@@ -166,9 +170,12 @@ func view(c *ui.Context, p *nui.Page) {
 			ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
 				nui.SectLabel(c, nui.T("Machines")).Grow(1)
 				if manageNodes && !p.Phone {
-					addNodeButtons(c, p, st)
+					addNodeButtons(c, p, st, away)
 				}
 			})
+			if away && manageNodes {
+				nui.Faint(c, nui.T("Machines can be added or changed once {0} answers.", w.Hub.Name)).Margin(0, 0, 10, 0)
+			}
 			g := nui.CardGrid(c, 290, 0, 12).Margin(0, 0, 22, 0)
 			if p.Phone {
 				g.Columns(1)
@@ -181,7 +188,7 @@ func view(c *ui.Context, p *nui.Page) {
 					if joined && ns.Name != "" && strings.TrimPrefix(d.ID, "node:") == ns.Name {
 						continue // this computer, shown first
 					}
-					nodeCard(c.Key(d.ID), p, st, w, d, manageNodes)
+					nodeCard(c.Key(d.ID), p, st, w, d, manageNodes && !away)
 				}
 			})
 			if p.Phone && len(paired) > 0 {
@@ -241,7 +248,16 @@ func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, m
 		}
 	}
 	ui.Row(c).Wrap().Gap(20).AlignItems(ui.Start).Margin(0, 0, 22, 0).Children(func() {
-		ui.Column(c).Grow(.01).Basis(440).MinWidth(0).Children(func() { p.App.PairBlock(c) })
+		ui.Column(c).Grow(.01).Basis(440).MinWidth(0).Children(func() {
+			if w := p.Workspace(); p.App.HubUnreachable() && w.Source == "hub" {
+				// The joined Hub makes the code: not while it is away.
+				nui.Card(c).Padding(18, 20).Children(func() {
+					nui.Faint(c, nui.T("A phone can be paired once {0} answers.", w.Hub.Name))
+				})
+				return
+			}
+			p.App.PairBlock(c)
+		})
 		if len(paired) == 0 {
 			return
 		}
@@ -764,8 +780,8 @@ func renameDialog(c *ui.Context, p *nui.Page, st *state) {
 
 // addNodeButtons is Add a computer: over SSH, or (from its sheet) with an
 // invite code for one this computer cannot reach.
-func addNodeButtons(c *ui.Context, p *nui.Page, st *state) {
-	if nui.Btn(c, nui.T("Add a machine"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
+func addNodeButtons(c *ui.Context, p *nui.Page, st *state, away bool) {
+	if nui.Btn(c, nui.T("Add a machine"), "plus", nui.BtnDefault, nui.BtnSm).Disabled(away).Clicked() && !away {
 		st.add = addState{ssh: true}
 	}
 }

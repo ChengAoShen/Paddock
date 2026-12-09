@@ -72,8 +72,8 @@ func confirmText(hub string, info nui.HubUpdateInfo) string {
 // hubUpdateArea is the update part of the Hub's card.
 func hubUpdateArea(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, hub string) {
 	hu, ok := p.App.Backend().(nui.HubUpdates)
-	if !ok || w.Source != "hub" || !can(w, "full") {
-		return // a view or approve device sees the versions only
+	if !ok || w.Source != "hub" || !can(w, "full") || p.App.HubUnreachable() {
+		return // a view or approve device sees the versions only; nothing to ask a Hub away
 	}
 	k := nui.Tok(c)
 	u := &st.upd
