@@ -45,6 +45,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"paddock/internal/acp"
 )
@@ -58,6 +59,12 @@ const ModesEnv = "PADDOCK_FAKE_ACP_MODES"
 // SteerEnv, when "1", makes the fake agent take _session/steering: a
 // message for a running turn is said back as "steered: <text>".
 const SteerEnv = "PADDOCK_FAKE_ACP_STEER"
+
+// LateTurnEnv, when "1", makes the fake agent take a prompt's turn 300ms
+// after the prompt arrives (as a busy agent does: requests are handled
+// apart from notifications), so a cancel sent meanwhile finds no turn to
+// stop and is dropped.
+const LateTurnEnv = "PADDOCK_FAKE_ACP_LATE_TURN"
 
 // IsAgent reports whether this process was started as the fake agent.
 func IsAgent() bool { return os.Getenv(envKey) == "1" }
@@ -434,6 +441,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 	sid := req.SessionID
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if os.Getenv(LateTurnEnv) == "1" {
+		time.Sleep(300 * time.Millisecond)
+	}
 	a.mu.Lock()
 	a.cancels[sid] = cancel
 	a.running[sid] = true
