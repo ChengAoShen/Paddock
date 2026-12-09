@@ -142,7 +142,7 @@ func fromMeta(x *store.Session, meta agentd.Meta) {
 	if meta.Title != "" {
 		x.Title = meta.Title
 	}
-	if meta.Status != "" {
+	if meta.Status != "" && x.Status != "handed_off" { // a hand-off is for good
 		x.Status = meta.Status
 	}
 	if x.Created.IsZero() {
@@ -173,6 +173,16 @@ func (h *Hub) ingest(e agentd.Event) {
 			if r.Model != "" {
 				st.model = r.Model
 				_, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { x.Model = r.Model })
+			}
+		}
+	case agentd.EventConfig:
+		// The model switched in place: the team's member row follows (F5).
+		var cf agentd.ConfigEvent
+		if json.Unmarshal(e.Data, &cf) == nil && cf.Model != "" {
+			st.model = cf.Model
+			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { x.Model = cf.Model })
+			if row.Team != "" {
+				h.teamEvent(row.Team, "member", row)
 			}
 		}
 	case agentd.EventCheckpoint:
@@ -241,7 +251,11 @@ func (h *Hub) ingest(e agentd.Event) {
 			Status string `json:"status"`
 		}
 		if json.Unmarshal(e.Data, &s) == nil && s.Status != "" {
-			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { x.Status = s.Status })
+			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) {
+				if x.Status != "handed_off" { // its stop comes after the hand-off marked it
+					x.Status = s.Status
+				}
+			})
 			h.teamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
 			h.lineLive(e.Session, s.Status)
 		}

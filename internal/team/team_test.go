@@ -508,7 +508,8 @@ func TestForkRewindHandoff(t *testing.T) {
 	})
 	old, _ := e.h.db.Session(id)
 	nw, _ := e.h.db.Session(hr.Session)
-	if old.Status != "handed_off" || nw.Parent != id || nw.Dir != meta.Dir || nw.Origin != "handoff" {
+	// The new one takes the old one's place; the old one is history below it.
+	if old.Status != "handed_off" || old.Role != RoleHistory || old.Parent != hr.Session || nw.Parent != "" || nw.Dir != meta.Dir || nw.Origin != "handoff" {
 		t.Errorf("handoff rows old=%+v new=%+v", old, nw)
 	}
 	if m, _ := e.m.Session(hr.Session); m.ACPSession != meta.ACPSession && meta.ACPSession != "" {
@@ -549,7 +550,11 @@ func TestForkRewindHandoff(t *testing.T) {
 	}
 	var tree Node
 	e.get(t, "/v1/sessions/"+id+"/tree", &tree)
-	if len(tree.Children) < 2 {
+	if len(tree.Children) != 1 || tree.Children[0].Session != fr.Session { // its fork; its successor is above it, not below
+		t.Errorf("session tree %+v", tree)
+	}
+	e.get(t, "/v1/sessions/"+xr.Session+"/tree", &tree)
+	if len(tree.Children) != 1 || tree.Children[0].Session != sr.Session || tree.Children[0].Role != RoleHistory {
 		t.Errorf("session tree %+v", tree)
 	}
 }

@@ -244,5 +244,8 @@ func (m *Manager) Goal(ctx context.Context, id string, req GoalRequest) error {
 	if c == nil || !ready {
 		return errors.New("session not started")
 	}
-	return c.ControlGoal(ctx, sid, req.Action, req.Objective)
+	// Answered once the agent took it, not when the goal's turn ends (F7).
+	return s.callAccepted("goals", func(ctx context.Context) error {
+		return c.ControlGoal(ctx, sid, req.Action, req.Objective)
+	})
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"paddock/internal/agentd"
@@ -243,6 +245,15 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	if err != nil {
 		return OpResult{}, err
 	}
+	if err := h.handedOff(src); err != nil {
+		return OpResult{}, err
+	}
+	// One hand-off of a conversation at a time: a second one, started
+	// while the first runs, would make a second successor (F4).
+	if _, busy := handingOff.LoadOrStore(id, true); busy {
+		return OpResult{}, conflict(fmt.Errorf("%s is being handed off already", label(src)))
+	}
+	defer handingOff.Delete(id)
 	agent := firstNonEmpty(r.Agent, meta.Agent)
 	how := firstNonEmpty(r.How, "full")
 	if how != "full" && how != "summary" && how != "history" {
@@ -264,9 +275,8 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	} else if prefix, mode, err = h.handoffContext(ctx, src, hist, how); err != nil {
 		return OpResult{}, err
 	}
-	if prompt == "" && prefix != "" {
-		prompt = "Continue the work from where it was left off."
-	}
+	// No turn of its own: the handed-over context goes with the person's
+	// next message (or the note), so a hand-off spends no request (F6).
 	// The old agent must let go of the directory (and of its ACP session
 	// when the new one loads it).
 	if s, err := h.m.Session(id); err == nil && s.Status != agentd.StatusStopped && s.Status != agentd.StatusExited && s.Status != agentd.StatusError {
@@ -278,7 +288,9 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	}
 	row, nm, err := h.spawn(ctx, spawnReq{
 		create: create,
-		row: store.Session{Team: src.Team, Parent: src.ID, Role: src.Role, Name: src.Name, Origin: "handoff", NameSource: src.NameSource,
+		// The new session takes the old one's place (its parent, role and
+		// name), not a place under it: one current lead (F3).
+		row: store.Session{Team: src.Team, Parent: src.Parent, Role: src.Role, Name: src.Name, Origin: "handoff", NameSource: src.NameSource,
 			DelegatedBy: src.DelegatedBy, TaskText: src.TaskText},
 		prefix:   prefix,
 		prompt:   prompt,
@@ -288,17 +300,77 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	if err != nil {
 		return OpResult{}, err
 	}
-	_, _ = h.db.UpdateSession(id, func(x *store.Session) { x.Status = "handed_off" })
+	h.succeed(src, row.ID)
 	if src.Team != "" {
-		_, _ = h.db.UpdateTeam(src.Team, func(t *store.Team) {
-			if t.Lead == id {
-				t.Lead = row.ID
-			}
-		})
 		h.teamEvent(src.Team, "handoff", map[string]string{"from": id, "to": row.ID, "mode": mode})
 	}
 	return OpResult{Session: row.ID, Mode: mode, Worktree: nm.Worktree, Branch: nm.Branch}, nil
 }
+
+// RoleHistory is a session's role once it was handed off: it stays, below
+// the session that took its work over (its parent), as hand-off history;
+// it is no lead nor teammate, and is not resumed, prompted or handed off
+// again.
+const RoleHistory = "history"
+
+// handingOff holds the ids of the sessions being handed off.
+var handingOff sync.Map
+
+// handedOff refuses a session already handed off: its work goes on in the
+// session that took it over.
+func (h *Hub) handedOff(x store.Session) error {
+	if x.Status != "handed_off" && x.Role != RoleHistory {
+		return nil
+	}
+	to := h.successor(x)
+	if to == "" {
+		return conflict(fmt.Errorf("%s was handed off already", label(x)))
+	}
+	return conflict(fmt.Errorf("%s was handed off to %s already: continue there", label(x), to))
+}
+
+// successor is the session that took x's work over ("" when none is known):
+// its parent once x is history, else (as hand-offs were recorded before
+// 0.0.7) a child that began as its hand-off.
+func (h *Hub) successor(x store.Session) string {
+	if x.Role == RoleHistory && x.Parent != "" {
+		return x.Parent
+	}
+	kids, _ := h.db.Children(x.ID)
+	for _, k := range kids {
+		if k.Origin == "handoff" {
+			return k.ID
+		}
+	}
+	return ""
+}
+
+// succeed records that session to took old's work over: old becomes
+// hand-off history under to, its teammates (sessions of its team it
+// delegated to, forked, split) move under to, and to is the team's lead
+// if old was.
+func (h *Hub) succeed(old store.Session, to string) {
+	if kids, err := h.db.Children(old.ID); err == nil {
+		for _, k := range kids {
+			if k.ID == to || !movesWith(k, old) {
+				continue // sub-agents and side threads belong to old's own conversation; history stays a chain
+			}
+			_, _ = h.db.UpdateSession(k.ID, func(x *store.Session) { x.Parent = to })
+		}
+	}
+	_, _ = h.db.UpdateSession(old.ID, func(x *store.Session) {
+		x.Status, x.Role, x.Parent = "handed_off", RoleHistory, to
+	})
+	if old.Team != "" {
+		_, _ = h.db.UpdateTeam(old.Team, func(t *store.Team) {
+			if t.Lead == old.ID {
+				t.Lead = to
+			}
+		})
+	}
+}
+
+func conflict(err error) error { return &httpError{http.StatusConflict, err} }
 
 // handoffContext is what a new agent is told before it takes over src's
 // conversation hist: a handoff note a cheap model writes (how "summary"),
