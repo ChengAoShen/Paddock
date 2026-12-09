@@ -57,6 +57,7 @@ func columnsOf(a *nui.App) *colState {
 func init() {
 	nui.OpenBeside = openBeside
 	nui.CloseColumn = closeColumn
+	nui.SessionColumns = func(a *nui.App) bool { return len(columnsOf(a).ids) > 1 }
 }
 
 // sync makes the route's conversation the focused column's: the column

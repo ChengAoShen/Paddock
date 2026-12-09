@@ -193,6 +193,11 @@ func (c *Client) Initialize(ctx context.Context) (*InitializeResponse, error) {
 	if info.Name == "" {
 		info = Implementation{Name: "paddock", Title: "Paddock"}
 	}
+	// ACP requires a version: Qwen Code 0.29 and Hermes 1.0 refuse
+	// initialize without one.
+	if info.Version == "" {
+		info.Version = "0"
+	}
 	req := InitializeRequest{
 		ProtocolVersion: ProtocolVersion,
 		ClientCapabilities: ClientCapabilities{FS: FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true}, Terminal: true,

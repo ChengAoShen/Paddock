@@ -230,6 +230,9 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 	if isTeam(kind) && kind != kAdvised {
 		addAdvisor(c, p, w, f)
 	}
+	if isTeam(kind) {
+		reviewWhenDone(c, p, w, f) // review.go
+	}
 }
 
 func stagesView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {

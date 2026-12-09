@@ -19,109 +19,14 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// Trigger kinds.
-const (
-	TriggerGit     = "git"     // new commits on a branch (a commit here, a push received, a fetch of a remote branch)
-	TriggerGitHub  = "github"  // a pull request opened / CI failed on GitHub
-	TriggerFiles   = "files"   // files changed
-	TriggerWebhook = "webhook" // POST /v1/hooks/{id} with the trigger's token
-)
-
-// GitHub trigger events.
-const (
-	GHPROpened = "pr_opened"
-	GHCIFailed = "ci_failed"
-)
-
-// Trigger starts a workflow when something happens. The run's {{event}}
-// variable is the event (JSON) and event.<field> its fields.
-type Trigger struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Kind       string            `json:"kind"`
-	Workflow   string            `json:"workflow,omitempty"`
-	Definition *Definition       `json:"definition,omitempty"`
-	Project    string            `json:"project,omitempty"`
-	Dir        string            `json:"dir,omitempty"`
-	Goal       string            `json:"goal,omitempty"`
-	Vars       map[string]string `json:"vars,omitempty"`
-	Limits     *Limits           `json:"limits,omitempty"`
-
-	// git: the branch (or a full ref such as refs/remotes/origin/main);
-	// default the checkout's current branch.
-	Branch string `json:"branch,omitempty"`
-	// github: owner/name (default from the origin remote) and the events
-	// (pr_opened, ci_failed); polled every Interval (default 5m, at least
-	// 1m) with conditional requests.
-	Repo     string   `json:"repo,omitempty"`
-	Events   []string `json:"events,omitempty"`
-	Interval Duration `json:"interval,omitempty"`
-	// files: directories to watch under the project (default the whole
-	// checkout, without .git, .paddock, node_modules and hidden
-	// directories), glob patterns a changed path must match (default any;
-	// "**" spans directories) and the quiet time before firing (default
-	// 2s).
-	Watch    []string `json:"watch,omitempty"`
-	Patterns []string `json:"patterns,omitempty"`
-	Debounce Duration `json:"debounce,omitempty"`
-	// Token authenticates webhook calls (made when the trigger is made).
-	Token string `json:"token,omitempty"`
-	// Overlap: "skip" (default) fires no run while the previous one is
-	// going; "allow" does. Cooldown is the least time between runs.
-	Overlap  string   `json:"overlap,omitempty"`
-	Cooldown Duration `json:"cooldown,omitempty"`
-	Paused   bool     `json:"paused,omitempty"`
-
-	LastFired *time.Time      `json:"last_fired,omitempty"`
-	LastRunID string          `json:"last_run_id,omitempty"`
-	LastError string          `json:"last_error,omitempty"`
-	Fired     int             `json:"fired"`
-	State     json.RawMessage `json:"state,omitempty"`
-	Created   time.Time       `json:"created"`
-	Updated   time.Time       `json:"updated"`
-}
-
-func (t *Trigger) validate() error {
-	switch t.Kind {
-	case TriggerGit, TriggerFiles, TriggerWebhook:
-	case TriggerGitHub:
-		if len(t.Events) == 0 {
-			t.Events = []string{GHPROpened, GHCIFailed}
-		}
-		for _, ev := range t.Events {
-			if ev != GHPROpened && ev != GHCIFailed {
-				return fmt.Errorf("github events are %s and %s", GHPROpened, GHCIFailed)
-			}
-		}
-		if t.Interval.D() == 0 {
-			t.Interval = Duration(5 * time.Minute)
-		}
-		if t.Interval.D() < time.Minute {
-			t.Interval = Duration(time.Minute)
-		}
-	default:
-		return fmt.Errorf("unknown trigger kind %q (git, github, files, webhook)", t.Kind)
-	}
-	if t.Kind == TriggerFiles && t.Debounce.D() == 0 {
-		t.Debounce = Duration(2 * time.Second)
-	}
-	switch t.Overlap {
-	case "", "skip", "allow":
-	default:
-		return fmt.Errorf("overlap must be skip or allow")
-	}
-	if t.Workflow == "" && t.Definition == nil {
-		t.Workflow = KindSingle
-	}
-	return nil
-}
-
-// triggerSet runs one watcher per active trigger.
+// triggerSet runs one watcher per rule that is on and fires on an event:
+// git refs, files, GitHub polling, a watched PR / CI / deploy, a place's
+// finished work. Schedules are the scheduler's; webhooks are served by
+// the API.
 type triggerSet struct {
 	e    *Engine
 	mu   sync.Mutex
 	live map[string]*watcher
-	rows sync.Mutex // serializes trigger row updates
 }
 
 type watcher struct {
@@ -131,9 +36,9 @@ type watcher struct {
 
 func newTriggerSet(e *Engine) *triggerSet {
 	ts := &triggerSet{e: e, live: map[string]*watcher{}}
-	list, _ := listJSON[Trigger](e.db, "triggers")
-	for _, t := range list {
-		ts.restart(t)
+	list, _ := listJSON[Rule](e.db, "rules")
+	for _, r := range list {
+		ts.restart(r)
 	}
 	return ts
 }
@@ -149,32 +54,36 @@ func (ts *triggerSet) stop(id string) {
 	}
 }
 
-func (ts *triggerSet) restart(t Trigger) {
-	ts.stop(t.ID)
-	if t.Paused {
+func (ts *triggerSet) restart(r Rule) {
+	ts.stop(r.ID)
+	if r.Disabled {
 		return
 	}
-	var run func(ctx context.Context, t Trigger) error
-	switch t.Kind {
-	case TriggerGit:
+	var run func(ctx context.Context, r Rule) error
+	switch r.When.Kind {
+	case WhenGit:
 		run = ts.watchGit
-	case TriggerFiles:
+	case WhenFiles:
 		run = ts.watchFiles
-	case TriggerGitHub:
+	case WhenGitHub:
 		run = ts.pollGitHub
+	case WhenWatch:
+		run = ts.pollWatch
+	case WhenDone:
+		run = ts.watchDone
 	default:
-		return // webhooks are served by the API
+		return
 	}
 	ctx, cancel := context.WithCancel(ts.e.ctx)
 	w := &watcher{cancel: cancel, done: make(chan struct{})}
 	ts.mu.Lock()
-	ts.live[t.ID] = w
+	ts.live[r.ID] = w
 	ts.mu.Unlock()
 	go func() {
 		defer close(w.done)
-		if err := run(ctx, t); err != nil && ctx.Err() == nil {
-			ts.e.log.Warn("trigger stopped", "trigger", t.ID, "err", err)
-			ts.update(t.ID, func(t *Trigger) { t.LastError = err.Error() })
+		if err := run(ctx, r); err != nil && ctx.Err() == nil {
+			ts.e.log.Warn("rule stopped watching", "rule", r.ID, "err", err)
+			ts.e.updateRule(r.ID, func(r *Rule) { r.LastError = err.Error() })
 		}
 	}()
 }
@@ -191,80 +100,34 @@ func (ts *triggerSet) close() {
 	}
 }
 
-// update changes a stored trigger.
-func (ts *triggerSet) update(id string, fn func(t *Trigger)) (Trigger, error) {
-	ts.rows.Lock()
-	defer ts.rows.Unlock()
-	var t Trigger
-	if err := ts.e.db.getJSON("triggers", id, &t); err != nil {
-		return t, err
+// fire fires the rule for an event a watcher saw; a firing that started
+// nothing is logged.
+func (ts *triggerSet) fire(r Rule, event map[string]any) error {
+	_, err := ts.e.fire(r.ID, event, false)
+	if err != nil {
+		ts.e.log.Info("rule did not start a run", "rule", r.ID, "when", r.When.Kind, "err", err)
 	}
-	fn(&t)
-	t.Updated = ts.e.clock.Now().UTC()
-	if err := ts.e.db.putJSON("triggers", t.ID, t, t.Created); err != nil {
-		return t, err
-	}
-	ts.e.ev.publish(EvTrigger, t)
-	return t, nil
+	return err
 }
 
-// fire starts the trigger's workflow for an event.
-func (ts *triggerSet) fire(id string, event map[string]any) (*Run, error) {
-	e := ts.e
-	var t Trigger
-	if err := e.db.getJSON("triggers", id, &t); err != nil {
-		return nil, err
-	}
-	if t.Paused {
-		return nil, errors.New("the trigger is paused")
-	}
-	now := e.clock.Now()
-	if t.Cooldown > 0 && t.LastFired != nil && now.Sub(*t.LastFired) < t.Cooldown.D() {
-		return nil, errors.New("cooling down")
-	}
-	if t.Overlap != "allow" && t.LastRunID != "" {
-		if r, err := e.Run(t.LastRunID); err == nil && !r.finished() {
-			return nil, fmt.Errorf("run %s from this trigger is still going", r.ID)
-		}
-	}
-	event["trigger"] = t.ID
-	evb, _ := json.Marshal(event)
-	vars := map[string]string{}
-	for k, v := range t.Vars {
-		vars[k] = v
-	}
-	for k, v := range event {
-		if s, ok := v.(string); ok {
-			vars["event."+k] = s
-		}
-	}
-	goal := t.Goal
-	if strings.TrimSpace(goal) != "" && !strings.Contains(goal, "{{event") {
-		// The agent is told what fired it (the changed files, the new
-		// commit, the webhook's payload), unless the goal places it.
-		goal += "\n\nWhat started this run (a " + firstNonEmpty(t.Kind, "trigger") + " trigger): {{event}}"
-	}
-	r, err := e.Start(StartRequest{Workflow: t.Workflow, Definition: t.Definition, Project: t.Project, Dir: t.Dir, Goal: goal,
-		Title: t.Name, Vars: vars, Limits: t.Limits, Trigger: t.ID, Event: evb})
-	ts.update(id, func(t *Trigger) {
-		if err != nil {
-			t.LastError = err.Error()
-			return
-		}
-		n := now.UTC()
-		t.LastFired, t.LastRunID, t.LastError = &n, r.ID, ""
-		t.Fired++
-	})
-	return r, err
+// setState saves a watcher's state on its rule.
+func (ts *triggerSet) setState(id string, b []byte) {
+	ts.e.updateRule(id, func(r *Rule) { r.State = b })
 }
 
-// dirOf is the trigger's checkout.
-func (ts *triggerSet) dirOf(t Trigger) (string, error) {
-	if t.Dir != "" {
-		return t.Dir, nil
+// dirOf is the folder a rule watches: its new team's, or its place's.
+func (ts *triggerSet) dirOf(r Rule) (string, error) {
+	if r.Where.Dir != "" {
+		return r.Where.Dir, nil
 	}
-	if t.Project != "" && ts.e.opts.Projects != nil {
-		return ts.e.opts.Projects(t.Project)
+	if r.Where.Project != "" && ts.e.opts.Projects != nil {
+		return ts.e.opts.Projects(r.Where.Project)
+	}
+	if p := firstNonEmpty(r.Where.Place, r.When.Place); p != "" && ts.e.rt != nil {
+		cur, _ := ts.e.rt.Place(p)
+		if d := ts.e.rt.Dir(cur); d != "" {
+			return d, nil
+		}
 	}
 	return "", errors.New("give a project or a directory")
 }
@@ -282,6 +145,22 @@ func sleep(ctx context.Context, c Clock, d time.Duration) error {
 	}
 }
 
+// ---- done: a place finished its work ----
+
+func (ts *triggerSet) watchDone(ctx context.Context, r Rule) error {
+	for f := range ts.e.rt.Finishes(ctx, r.When.Place) {
+		ev := map[string]any{"kind": WhenDone, "place": f.Session, "summary": firstNonEmpty(f.Report, f.Text)}
+		if f.Name != "" {
+			ev["name"] = f.Name
+		}
+		if f.Status != "" {
+			ev["status"] = f.Status
+		}
+		ts.fire(r, ev)
+	}
+	return nil
+}
+
 // ---- git: refs, through fsnotify ----
 
 type gitState struct {
@@ -296,8 +175,8 @@ func git(dir string, args ...string) (string, error) {
 // watchGit fires when the branch's ref moves: it watches the loose ref's
 // directory and packed-refs in the repository's common git dir, so it
 // sees commits made in any worktree, pushes received and fetches.
-func (ts *triggerSet) watchGit(ctx context.Context, t Trigger) error {
-	dir, err := ts.dirOf(t)
+func (ts *triggerSet) watchGit(ctx context.Context, r Rule) error {
+	dir, err := ts.dirOf(r)
 	if err != nil {
 		return err
 	}
@@ -308,7 +187,7 @@ func (ts *triggerSet) watchGit(ctx context.Context, t Trigger) error {
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(dir, common)
 	}
-	ref := t.Branch
+	ref := r.When.Branch
 	if ref == "" {
 		if ref, err = git(dir, "symbolic-ref", "--short", "HEAD"); err != nil {
 			return errors.New("give the branch (the checkout has a detached HEAD)")
@@ -334,7 +213,7 @@ func (ts *triggerSet) watchGit(ctx context.Context, t Trigger) error {
 		_ = w.Add(d)
 	}
 	var st gitState
-	_ = json.Unmarshal(t.State, &st)
+	_ = json.Unmarshal(r.State, &st)
 	check := func() {
 		sha, _ := git(dir, "rev-parse", "--verify", "-q", ref+"^{commit}")
 		if sha == "" || sha == st.SHA {
@@ -343,17 +222,16 @@ func (ts *triggerSet) watchGit(ctx context.Context, t Trigger) error {
 		old := st.SHA
 		st.SHA = sha
 		b, _ := json.Marshal(st)
-		ts.update(t.ID, func(t *Trigger) { t.State = b })
+		ts.setState(r.ID, b)
 		if old == "" {
 			return // first look: remember where it is
 		}
-		ev := map[string]any{"kind": TriggerGit, "ref": ref, "old": old, "new": sha}
+		ev := map[string]any{"kind": WhenGit, "ref": ref, "old": old, "new": sha}
 		if log, err := git(dir, "log", "--oneline", "-n", "20", old+".."+sha); err == nil {
 			ev["commits"] = log
+			ev["summary"] = "new commits on " + strings.TrimPrefix(ref, "refs/heads/") + ":\n" + log
 		}
-		if _, err := ts.fire(t.ID, ev); err != nil {
-			ts.e.log.Info("git trigger did not start a run", "trigger", t.ID, "err", err)
-		}
+		ts.fire(r, ev)
 	}
 	check() // commits made while agentd was not running
 	return ts.debounced(ctx, w, 300*time.Millisecond, func(name string) bool {
@@ -420,16 +298,16 @@ func (ts *triggerSet) debouncedWith(ctx context.Context, w *fsnotify.Watcher, d 
 
 // ---- files, through fsnotify with debounce ----
 
-// maxWatchedDirs bounds the directories one files trigger watches
-// (kqueue on macOS holds a descriptor per watched entry).
+// maxWatchedDirs bounds the directories one files rule watches (kqueue on
+// macOS holds a descriptor per watched entry).
 const maxWatchedDirs = 4096
 
 func skipDir(name string) bool {
 	return name == "node_modules" || name == "vendor" || (strings.HasPrefix(name, ".") && name != ".")
 }
 
-func (ts *triggerSet) watchFiles(ctx context.Context, t Trigger) error {
-	dir, err := ts.dirOf(t)
+func (ts *triggerSet) watchFiles(ctx context.Context, r Rule) error {
+	dir, err := ts.dirOf(r)
 	if err != nil {
 		return err
 	}
@@ -456,35 +334,35 @@ func (ts *triggerSet) watchFiles(ctx context.Context, t Trigger) error {
 			return nil
 		})
 	}
-	roots := t.Watch
+	roots := r.When.Dirs
 	if len(roots) == 0 {
 		roots = []string{"."}
 	}
-	for _, r := range roots {
-		add(filepath.Join(dir, filepath.FromSlash(r)))
+	for _, x := range roots {
+		add(filepath.Join(dir, filepath.FromSlash(x)))
 	}
 	if n >= maxWatchedDirs {
-		ts.e.log.Warn("files trigger watches the first directories only; narrow it with watch", "trigger", t.ID, "max", maxWatchedDirs)
+		ts.e.log.Warn("files rule watches the first directories only; narrow it with dirs", "rule", r.ID, "max", maxWatchedDirs)
 	}
 	rel := func(name string) string {
-		r, err := filepath.Rel(dir, name)
+		x, err := filepath.Rel(dir, name)
 		if err != nil {
 			return name
 		}
-		return filepath.ToSlash(r)
+		return filepath.ToSlash(x)
 	}
 	keep := func(name string) bool {
-		r := rel(name)
-		for _, seg := range strings.Split(r, "/") {
+		x := rel(name)
+		for _, seg := range strings.Split(x, "/") {
 			if skipDir(seg) {
 				return false
 			}
 		}
-		if len(t.Patterns) == 0 {
+		if len(r.When.Patterns) == 0 {
 			return true
 		}
-		for _, p := range t.Patterns {
-			if MatchGlob(p, r) {
+		for _, p := range r.When.Patterns {
+			if MatchGlob(p, x) {
 				return true
 			}
 		}
@@ -498,7 +376,7 @@ func (ts *triggerSet) watchFiles(ctx context.Context, t Trigger) error {
 			}
 		}
 	}
-	return ts.debouncedWith(ctx, w, t.Debounce.D(), keep, onEvent, func(names []string) {
+	return ts.debouncedWith(ctx, w, r.When.Debounce.D(), keep, onEvent, func(names []string) {
 		files := make([]string, 0, len(names))
 		for _, nm := range names {
 			files = append(files, rel(nm))
@@ -506,9 +384,7 @@ func (ts *triggerSet) watchFiles(ctx context.Context, t Trigger) error {
 		if len(files) > 100 {
 			files = files[:100]
 		}
-		if _, err := ts.fire(t.ID, map[string]any{"kind": TriggerFiles, "files": files, "summary": strings.Join(files, ", ")}); err != nil {
-			ts.e.log.Info("files trigger did not start a run", "trigger", t.ID, "err", err)
-		}
+		ts.fire(r, map[string]any{"kind": WhenFiles, "files": files, "summary": strings.Join(files, ", ")})
 	})
 }
 
@@ -554,13 +430,12 @@ type ghState struct {
 
 // pollGitHub checks GitHub every Interval (GitHub's X-Poll-Interval if
 // longer; doubling up to 30m on errors) with ETags. There is no webhook
-// to the Hub without the relay; POST /v1/hooks/{id} lets one push events
-// instead (then pause the trigger's polling by setting it to a webhook
-// trigger).
-func (ts *triggerSet) pollGitHub(ctx context.Context, t Trigger) error {
-	repo := t.Repo
+// to the Hub without the relay; a webhook rule (POST /v1/hooks/{id}) lets
+// one push events instead.
+func (ts *triggerSet) pollGitHub(ctx context.Context, r Rule) error {
+	repo := r.When.Repo
 	if repo == "" {
-		dir, err := ts.dirOf(t)
+		dir, err := ts.dirOf(r)
 		if err != nil {
 			return err
 		}
@@ -569,16 +444,17 @@ func (ts *triggerSet) pollGitHub(ctx context.Context, t Trigger) error {
 		}
 	}
 	var st ghState
-	_ = json.Unmarshal(t.State, &st)
+	_ = json.Unmarshal(r.State, &st)
 	if st.ETags == nil {
 		st.ETags, st.Seen, st.Base = map[string]string{}, map[string][]int64{}, map[string]bool{}
 	}
 	backoff := time.Duration(0)
+	last := string(r.State)
 	for {
-		wait := t.Interval.D()
+		wait := r.When.Interval.D()
 		var errs []string
-		for _, ev := range t.Events {
-			pi, err := ts.ghCheck(ctx, t, repo, ev, &st)
+		for _, ev := range r.When.Events {
+			pi, err := ts.ghCheck(ctx, r, repo, ev, &st)
 			if err != nil {
 				errs = append(errs, err.Error())
 			}
@@ -587,16 +463,16 @@ func (ts *triggerSet) pollGitHub(ctx context.Context, t Trigger) error {
 			}
 		}
 		b, _ := json.Marshal(st)
-		changed := string(b) != string(t.State)
-		t.State = b
+		changed := string(b) != last
+		last = string(b)
 		if len(errs) > 0 {
 			backoff = min(max(backoff*2, wait), 30*time.Minute)
 			wait = backoff
-			ts.update(t.ID, func(x *Trigger) { x.State, x.LastError = b, strings.Join(errs, "; ") })
+			ts.e.updateRule(r.ID, func(x *Rule) { x.State, x.LastError = b, strings.Join(errs, "; ") })
 		} else {
 			backoff = 0
 			if changed {
-				ts.update(t.ID, func(x *Trigger) { x.State = b })
+				ts.setState(r.ID, b)
 			}
 		}
 		if err := sleep(ctx, ts.e.clock, wait); err != nil {
@@ -605,15 +481,15 @@ func (ts *triggerSet) pollGitHub(ctx context.Context, t Trigger) error {
 	}
 }
 
-func (ts *triggerSet) ghCheck(ctx context.Context, t Trigger, repo, ev string, st *ghState) (time.Duration, error) {
+func (ts *triggerSet) ghCheck(ctx context.Context, r Rule, repo, ev string, st *ghState) (time.Duration, error) {
 	var p string
 	switch ev {
 	case GHPROpened:
 		p = "repos/" + repo + "/pulls?state=open&sort=created&direction=desc&per_page=20"
 	case GHCIFailed:
 		p = "repos/" + repo + "/actions/runs?status=failure&per_page=10"
-		if t.Branch != "" {
-			p += "&branch=" + t.Branch
+		if r.When.Branch != "" {
+			p += "&branch=" + r.When.Branch
 		}
 	}
 	res, err := ts.e.opts.GitHub.Get(ctx, p, st.ETags[ev])
@@ -664,8 +540,8 @@ func (ts *triggerSet) ghCheck(ctx context.Context, t Trigger, repo, ev string, s
 		if err := json.Unmarshal(res.Body, &runs); err != nil {
 			return 0, err
 		}
-		for _, r := range runs.Runs {
-			items = append(items, item{ID: r.ID, Name: r.Name, HTMLURL: r.HTMLURL, Branch: r.HeadBranch, SHA: r.HeadSHA, Conclusion: r.Conclusion})
+		for _, x := range runs.Runs {
+			items = append(items, item{ID: x.ID, Name: x.Name, HTMLURL: x.HTMLURL, Branch: x.HeadBranch, SHA: x.HeadSHA, Conclusion: x.Conclusion})
 		}
 	}
 	seen := map[int64]bool{}
@@ -682,7 +558,7 @@ func (ts *triggerSet) ghCheck(ctx context.Context, t Trigger, repo, ev string, s
 		}
 		st.Seen[ev] = append(st.Seen[ev], it.ID)
 		if baseline {
-			continue // what is already there when the trigger starts does not fire
+			continue // what is already there when the rule starts does not fire
 		}
 		event := map[string]any{"kind": ev, "repo": repo, "url": it.HTMLURL, "branch": it.Branch, "sha": it.SHA}
 		if ev == GHPROpened {
@@ -692,9 +568,7 @@ func (ts *triggerSet) ghCheck(ctx context.Context, t Trigger, repo, ev string, s
 			event["run_id"], event["workflow"] = it.ID, it.Name
 			event["summary"] = fmt.Sprintf("CI failed: %s on %s (%s)", it.Name, it.Branch, it.HTMLURL)
 		}
-		if _, err := ts.fire(t.ID, event); err != nil {
-			ts.e.log.Info("github trigger did not start a run", "trigger", t.ID, "err", err)
-		}
+		ts.fire(r, event)
 	}
 	if s := st.Seen[ev]; len(s) > 200 {
 		st.Seen[ev] = append([]int64(nil), s[len(s)-200:]...)
@@ -702,99 +576,19 @@ func (ts *triggerSet) ghCheck(ctx context.Context, t Trigger, repo, ev string, s
 	return res.PollInterval, nil
 }
 
-// ---- triggers API ----
+// ---- webhooks ----
 
-// Triggers lists the triggers.
-func (e *Engine) Triggers() ([]Trigger, error) { return listJSON[Trigger](e.db, "triggers") }
-
-// TriggerByID finds a trigger.
-func (e *Engine) TriggerByID(id string) (Trigger, error) {
-	var t Trigger
-	return t, e.db.getJSON("triggers", id, &t)
-}
-
-// SaveTrigger creates (no id) or replaces a trigger and (re)starts its
-// watcher.
-func (e *Engine) SaveTrigger(t Trigger) (Trigger, error) {
-	if err := t.validate(); err != nil {
-		return t, err
-	}
-	if t.Kind != TriggerWebhook && t.Dir == "" && t.Project == "" && !(t.Kind == TriggerGitHub && t.Repo != "") {
-		return t, errors.New("give a project or a directory")
-	}
-	now := e.clock.Now().UTC()
-	e.trig.rows.Lock()
-	if t.ID == "" {
-		t.ID = newID("trg_")
-		t.Created = now
-	} else if old, err := e.TriggerByID(t.ID); err == nil {
-		t.Created, t.LastFired, t.LastRunID, t.Fired = old.Created, old.LastFired, old.LastRunID, old.Fired
-		if t.Token == "" {
-			t.Token = old.Token
-		}
-		if t.Kind == old.Kind && t.Branch == old.Branch && t.Repo == old.Repo && len(t.State) == 0 {
-			t.State = old.State
-		}
-	} else {
-		t.Created = now
-	}
-	if t.Token == "" {
-		t.Token = newID("") + newID("")
-	}
-	if t.Name == "" {
-		t.Name = t.Kind + " → " + firstNonEmpty(t.Workflow, "workflow")
-	}
-	t.Updated = now
-	err := e.db.putJSON("triggers", t.ID, t, t.Created)
-	e.trig.rows.Unlock()
-	if err != nil {
-		return t, err
-	}
-	e.ev.publish(EvTrigger, t)
-	e.trig.restart(t)
-	return t, nil
-}
-
-// SetTriggerPaused pauses or resumes a trigger.
-func (e *Engine) SetTriggerPaused(id string, paused bool) (Trigger, error) {
-	t, err := e.trig.update(id, func(t *Trigger) { t.Paused = paused })
-	if err != nil {
-		return t, err
-	}
-	e.trig.restart(t)
-	return t, nil
-}
-
-// DeleteTrigger removes a trigger and stops its watcher.
-func (e *Engine) DeleteTrigger(id string) error {
-	e.trig.stop(id)
-	if err := e.db.deleteRow("triggers", id); err != nil {
-		return err
-	}
-	e.ev.publish(EvDeleted, map[string]string{"kind": "trigger", "id": id})
-	return nil
-}
-
-// FireTrigger starts a trigger's workflow by hand (or from a webhook)
-// with an event.
-func (e *Engine) FireTrigger(id string, event map[string]any) (*Run, error) {
-	if event == nil {
-		event = map[string]any{"kind": "manual"}
-	}
-	return e.trig.fire(id, event)
-}
-
-// Webhook fires a trigger from POST /v1/hooks/{id} after checking its
-// token.
+// Webhook fires a webhook rule from POST /v1/hooks/{id} after checking
+// its token.
 func (e *Engine) Webhook(id, token string, event map[string]any) (*Run, error) {
-	t, err := e.TriggerByID(id)
+	r, err := e.RuleByID(id)
 	if err != nil {
 		return nil, err
 	}
-	if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(t.Token)) != 1 {
+	if r.When.Kind != WhenWebhook || token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(r.When.Token)) != 1 {
 		return nil, errBadToken
 	}
-	return e.trig.fire(id, event)
+	return e.fire(id, event, false)
 }
 
 var errBadToken = errors.New("bad token")

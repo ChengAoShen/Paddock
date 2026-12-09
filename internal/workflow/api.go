@@ -60,7 +60,7 @@ func Install(m *agentd.Manager, h *team.Hub, opts Options) (*Engine, error) {
 //	DELETE /v1/workflows/{id}                 delete a saved template
 //	POST   /v1/workflows/{id}/start           start it (StartRequest; workflow = id)
 //	POST   /v1/workflows/start                start (StartRequest)
-//	GET    /v1/workflows/runs                 run history (?workflow=&schedule=&trigger=&status=&team=&project=&limit=)
+//	GET    /v1/workflows/runs                 run history (?workflow=&rule=&status=&team=&project=&limit=)
 //	GET    /v1/workflows/runs/{id}            one run with its steps
 //	POST   /v1/workflows/runs/{id}/pause      {now?}
 //	POST   /v1/workflows/runs/{id}/resume
@@ -69,13 +69,15 @@ func Install(m *agentd.Manager, h *team.Hub, opts Options) (*Engine, error) {
 //	POST   /v1/workflows/approvals/{id}/answer AnswerRequest (or answer them on /v1/approvals)
 //	GET    /v1/workflows/board                badges per team for the board
 //	GET    /v1/workflows/events?since=N       SSE of Event
-//	GET    /v1/schedules · POST /v1/schedules
-//	GET | PUT | DELETE /v1/schedules/{id}
-//	POST   /v1/schedules/{id}/run · /pause · /resume
-//	GET    /v1/triggers · POST /v1/triggers
-//	GET | PUT | DELETE /v1/triggers/{id}
-//	POST   /v1/triggers/{id}/fire · /pause · /resume
-//	POST   /v1/hooks/{id}                     webhook (token: Authorization: Bearer, X-Paddock-Token or ?token=)
+//	GET    /v1/workflows/rules · POST /v1/workflows/rules (Rule)
+//	GET | PUT | DELETE /v1/workflows/rules/{id}
+//	POST   /v1/workflows/rules/{id}/run       run it now (body: an event, optional)
+//	POST   /v1/workflows/rules/{id}/enable · /disable
+//	GET    /v1/workflows/rules/{id}/runs      its runs, newest first (?limit=)
+//	POST   /v1/hooks/{id}                     a webhook rule (token: Authorization: Bearer, X-Paddock-Token or ?token=)
+//
+// The rules live under /v1/workflows: /v1/rules is agentd's approval
+// rules.
 func (e *Engine) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
 		list, err := e.Workflows()
@@ -114,7 +116,7 @@ func (e *Engine) Routes(mux *http.ServeMux) {
 		if id != "" {
 			req.Workflow = id
 		}
-		req.Schedule, req.Trigger = "", ""
+		req.Rule = ""
 		run, err := e.Start(req)
 		reply(w, run, err)
 	}
@@ -123,7 +125,7 @@ func (e *Engine) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/workflows/runs", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		n, _ := strconv.Atoi(q.Get("limit"))
-		list, err := e.Runs(RunFilter{Workflow: q.Get("workflow"), Schedule: q.Get("schedule"), Trigger: q.Get("trigger"),
+		list, err := e.Runs(RunFilter{Workflow: q.Get("workflow"), Rule: q.Get("rule"),
 			Status: q.Get("status"), Team: q.Get("team"), Project: q.Get("project"), Limit: n})
 		reply(w, list, err)
 	})
@@ -183,103 +185,65 @@ func (e *Engine) Routes(mux *http.ServeMux) {
 		}
 	})
 
-	// schedules
-	mux.HandleFunc("GET /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
-		list, err := e.Schedules()
+	// rules
+	mux.HandleFunc("GET /v1/workflows/rules", func(w http.ResponseWriter, r *http.Request) {
+		list, err := e.Rules()
 		reply(w, list, err)
 	})
-	mux.HandleFunc("POST /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
-		var s Schedule
-		if !decode(w, r, &s) {
+	mux.HandleFunc("POST /v1/workflows/rules", func(w http.ResponseWriter, r *http.Request) {
+		var x Rule
+		if !decode(w, r, &x) {
 			return
 		}
-		s.ID = ""
-		out, err := e.SaveSchedule(s)
+		x.ID = ""
+		out, err := e.SaveRule(x)
 		reply(w, out, err)
 	})
-	mux.HandleFunc("GET /v1/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		s, err := e.ScheduleByID(r.PathValue("id"))
-		reply(w, s, err)
+	mux.HandleFunc("GET /v1/workflows/rules/{id}", func(w http.ResponseWriter, r *http.Request) {
+		x, err := e.RuleByID(r.PathValue("id"))
+		reply(w, x, err)
 	})
-	mux.HandleFunc("PUT /v1/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var s Schedule
-		if !decode(w, r, &s) {
+	mux.HandleFunc("PUT /v1/workflows/rules/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var x Rule
+		if !decode(w, r, &x) {
 			return
 		}
-		s.ID = r.PathValue("id")
-		if _, err := e.ScheduleByID(s.ID); err != nil {
+		x.ID = r.PathValue("id")
+		if _, err := e.RuleByID(x.ID); err != nil {
 			reply(w, nil, err)
 			return
 		}
-		out, err := e.SaveSchedule(s)
+		out, err := e.SaveRule(x)
 		reply(w, out, err)
 	})
-	mux.HandleFunc("DELETE /v1/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, okMap, e.DeleteSchedule(r.PathValue("id")))
+	mux.HandleFunc("DELETE /v1/workflows/rules/{id}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, okMap, e.DeleteRule(r.PathValue("id")))
 	})
-	mux.HandleFunc("POST /v1/schedules/{id}/run", func(w http.ResponseWriter, r *http.Request) {
-		run, err := e.RunSchedule(r.PathValue("id"))
-		reply(w, run, err)
-	})
-	mux.HandleFunc("POST /v1/schedules/{id}/pause", func(w http.ResponseWriter, r *http.Request) {
-		s, err := e.SetSchedulePaused(r.PathValue("id"), true)
-		reply(w, s, err)
-	})
-	mux.HandleFunc("POST /v1/schedules/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
-		s, err := e.SetSchedulePaused(r.PathValue("id"), false)
-		reply(w, s, err)
-	})
-
-	// triggers
-	mux.HandleFunc("GET /v1/triggers", func(w http.ResponseWriter, r *http.Request) {
-		list, err := e.Triggers()
-		reply(w, list, err)
-	})
-	mux.HandleFunc("POST /v1/triggers", func(w http.ResponseWriter, r *http.Request) {
-		var t Trigger
-		if !decode(w, r, &t) {
-			return
-		}
-		t.ID = ""
-		out, err := e.SaveTrigger(t)
-		reply(w, out, err)
-	})
-	mux.HandleFunc("GET /v1/triggers/{id}", func(w http.ResponseWriter, r *http.Request) {
-		t, err := e.TriggerByID(r.PathValue("id"))
-		reply(w, t, err)
-	})
-	mux.HandleFunc("PUT /v1/triggers/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var t Trigger
-		if !decode(w, r, &t) {
-			return
-		}
-		t.ID = r.PathValue("id")
-		if _, err := e.TriggerByID(t.ID); err != nil {
-			reply(w, nil, err)
-			return
-		}
-		out, err := e.SaveTrigger(t)
-		reply(w, out, err)
-	})
-	mux.HandleFunc("DELETE /v1/triggers/{id}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, okMap, e.DeleteTrigger(r.PathValue("id")))
-	})
-	mux.HandleFunc("POST /v1/triggers/{id}/fire", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/workflows/rules/{id}/run", func(w http.ResponseWriter, r *http.Request) {
 		ev := map[string]any{}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&ev)
 		if len(ev) == 0 {
-			ev["kind"] = "manual"
+			ev = nil
 		}
-		run, err := e.FireTrigger(r.PathValue("id"), ev)
+		run, err := e.RunRule(r.PathValue("id"), ev)
+		if run == nil && err == nil {
+			reply(w, okMap, nil) // a review: nothing to follow
+			return
+		}
 		reply(w, run, err)
 	})
-	mux.HandleFunc("POST /v1/triggers/{id}/pause", func(w http.ResponseWriter, r *http.Request) {
-		t, err := e.SetTriggerPaused(r.PathValue("id"), true)
-		reply(w, t, err)
+	mux.HandleFunc("POST /v1/workflows/rules/{id}/enable", func(w http.ResponseWriter, r *http.Request) {
+		x, err := e.SetRuleEnabled(r.PathValue("id"), true)
+		reply(w, x, err)
 	})
-	mux.HandleFunc("POST /v1/triggers/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
-		t, err := e.SetTriggerPaused(r.PathValue("id"), false)
-		reply(w, t, err)
+	mux.HandleFunc("POST /v1/workflows/rules/{id}/disable", func(w http.ResponseWriter, r *http.Request) {
+		x, err := e.SetRuleEnabled(r.PathValue("id"), false)
+		reply(w, x, err)
+	})
+	mux.HandleFunc("GET /v1/workflows/rules/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		list, err := e.RuleRuns(r.PathValue("id"), n)
+		reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/hooks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		tok := r.Header.Get("X-Paddock-Token")
@@ -290,7 +254,7 @@ func (e *Engine) Routes(mux *http.ServeMux) {
 			tok = q
 		}
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		ev := map[string]any{"kind": TriggerWebhook}
+		ev := map[string]any{"kind": WhenWebhook}
 		var payload any
 		if json.Unmarshal(body, &payload) == nil {
 			ev["payload"] = payload
@@ -328,8 +292,7 @@ type BoardItem struct {
 	Limit     int        `json:"limit,omitempty"`
 	Cost      float64    `json:"cost"`
 	Steps     []StepInfo `json:"steps"`
-	Schedule  string     `json:"schedule,omitempty"`
-	Trigger   string     `json:"trigger,omitempty"`
+	Rule      string     `json:"rule,omitempty"`
 	Approval  string     `json:"approval,omitempty"`
 	Asking    []Ask      `json:"asking,omitempty"` // approval items its agents wait on (Run.Asking)
 }
@@ -344,12 +307,11 @@ type StepInfo struct {
 	Verdict string `json:"verdict,omitempty"`
 }
 
-// Board is the board's view: recent runs by team, and the schedule and
-// trigger cards (next run times, last results).
+// Board is the board's view: recent runs by team, and the rules (next
+// run times, last results).
 type Board struct {
 	Runs      []BoardItem `json:"runs"`
-	Schedules []Schedule  `json:"schedules"`
-	Triggers  []Trigger   `json:"triggers"`
+	Rules     []Rule      `json:"rules"`
 	Approvals []Pending   `json:"approvals"`
 	NextRun   *time.Time  `json:"next_run,omitempty"`
 }
@@ -363,27 +325,24 @@ func (e *Engine) Board() (Board, error) {
 	b := Board{Runs: []BoardItem{}, Approvals: e.Approvals()}
 	for _, r := range runs {
 		it := BoardItem{Run: r.ID, Team: r.Team, Kind: r.Kind, Badges: r.Badges, Name: r.Name, Status: r.Status, Reason: r.Reason,
-			Iteration: r.Iteration, Limit: r.Limits.MaxIterations, Cost: r.Cost, Schedule: r.Schedule, Trigger: r.Trigger, Approval: r.Approval, Asking: r.Asking, Steps: []StepInfo{}}
+			Iteration: r.Iteration, Limit: r.Limits.MaxIterations, Cost: r.Cost, Rule: r.Rule, Approval: r.Approval, Asking: r.Asking, Steps: []StepInfo{}}
 		for _, s := range r.Steps {
 			it.Steps = append(it.Steps, StepInfo{N: s.N, Kind: s.Kind, Name: s.Name, Session: s.Session, Status: s.Status, Verdict: s.Verdict})
 		}
 		b.Runs = append(b.Runs, it)
 	}
-	if b.Schedules, err = e.Schedules(); err != nil {
+	if b.Rules, err = e.Rules(); err != nil {
 		return b, err
 	}
-	for _, s := range b.Schedules {
-		if !s.Paused && s.NextRun != nil && (b.NextRun == nil || s.NextRun.Before(*b.NextRun)) {
-			t := *s.NextRun
+	for i := range b.Rules {
+		r := &b.Rules[i]
+		r.State = nil
+		if !r.Disabled && r.NextRun != nil && (b.NextRun == nil || r.NextRun.Before(*b.NextRun)) {
+			t := *r.NextRun
 			b.NextRun = &t
 		}
 	}
-	ts, err := e.Triggers()
-	for i := range ts {
-		ts[i].State = nil
-	}
-	b.Triggers = ts
-	return b, err
+	return b, nil
 }
 
 func reply(w http.ResponseWriter, v any, err error) {

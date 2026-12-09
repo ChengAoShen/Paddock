@@ -66,6 +66,14 @@ func zhValue(v reflect.Value) {
 }
 
 var mockZh = map[string]string{
+	// Rules (mock_autorules.go)
+	"Backend done → security review":                               "后端做完 → 安全审查",
+	"Review the change for security problems before it is merged.": "合并前检查这次改动有没有安全问题。",
+	"Security review was busy with another turn":                   "安全审查正在忙另一轮",
+	"Keep main green": "保持 main 通过",
+	"Run by hand":     "手动运行",
+	"Answer review comments and fix CI until it is merged.": "回复审查意见、修好 CI，直到合并。",
+	"CI check \"test\" failed on PR #218":                   "PR #218 的 CI 检查 \"test\" 失败",
 	// Background tasks, the goal and the review (mock_background.go)
 	"Start the web dev server": "启动 Web 开发服务器", "Run the auth tests": "运行认证测试",
 	"The quota polling test passes 200 runs in a row": "额度轮询测试连续 200 次通过",

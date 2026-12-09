@@ -13,9 +13,8 @@ const (
 	EvStep     = "step"     // a step started or finished: {run, step: Step}
 	EvApproval = "approval" // a limit was hit: Pending
 	EvResolved = "resolved" // a pending item was answered: {id, run, decision}
-	EvSchedule = "schedule" // a schedule changed (next run): Schedule
-	EvTrigger  = "trigger"  // a trigger changed or fired: Trigger (+ fired)
-	EvDeleted  = "deleted"  // {kind: workflow|schedule|trigger, id}
+	EvRule     = "rule"     // a rule changed, fired or moved its next run: Rule
+	EvDeleted  = "deleted"  // {kind: workflow|rule, id}
 	EvWorkflow = "workflow" // a saved workflow changed: Definition
 )
 

@@ -21,10 +21,9 @@ import (
 // last lines of output and Stop where the agent can stop one. A task that
 // ends is a quiet line of the conversation, not a notification.
 //
-// A Codex session reviews its changes ("Review changes…" in the header's
-// ⋯ and the Changes panel: the uncommitted changes, against a branch, one
-// commit) as a turn of the conversation, which ends in a review card; a
-// finding opens its file's diff in the Changes panel. "Set a goal…" gives
+// A Codex session's own review (review.go sends /review) is a turn of the
+// conversation, which ends in a review card; a finding opens its file's
+// diff in the Changes panel. "Set a goal…" gives
 // Codex an objective it keeps pursuing over turns: the goal bar above the
 // composer shows it, with Pause, Resume, Edit and Clear. Both are Codex's
 // own commands (/review, /review-branch, /review-commit, /goal), sent as
@@ -39,14 +38,9 @@ type bgState struct {
 	err  string
 	// review asks for the branch or commit to review; goal for the
 	// objective (edit: the goal there is changed).
-	review *reviewAsk
+	review *reviewSheet // review.go
 	goal   *goalAsk
-}
-
-type reviewAsk struct {
-	cmd   string // client.CmdReviewBranch or client.CmdReviewCommit
-	value string
-	open  bool
+	fork   *forkAsk // fork.go
 }
 
 type goalAsk struct {
@@ -264,90 +258,6 @@ func nativeCodex(d *client.SessionDetail) bool {
 	return d.Agent.Program == "codex" && d.Agent.Driver == "native"
 }
 
-// canReview: a Codex session that reviews (Paddock's driver, or an
-// adapter that lists /review).
-func canReview(d *client.SessionDetail) bool {
-	return d.Agent.Program == "codex" && (nativeCodex(d) || client.HasCommand(d.Commands, client.CmdReview))
-}
-
-// sendCommand sends one of Codex's commands as a message: it runs as a
-// turn, after the one running.
-func sendCommand(p *nui.Page, id, text string) {
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		return s.Prompt(ctx, id, client.PromptInput{Text: text})
-	}, func() { p.App.Reload("session:" + id) })
-}
-
-// reviewMenu is "Review changes…"'s choices: the uncommitted changes at
-// once; a branch or a commit asks which.
-func reviewMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail) {
-	id := d.Agent.ID
-	if m.Item(nui.T("Uncommitted changes")).Chosen() {
-		sendCommand(p, id, "/"+client.CmdReview)
-	}
-	if m.Item(nui.T("Against a branch…")).Chosen() {
-		st.bg.review = &reviewAsk{cmd: client.CmdReviewBranch, value: "main", open: true}
-	}
-	if m.Item(nui.T("A commit…")).Chosen() {
-		st.bg.review = &reviewAsk{cmd: client.CmdReviewCommit, open: true}
-	}
-}
-
-// reviewButton is the Changes panel's "Review changes…".
-func reviewButton(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	if !canReview(d) || !nui.Can(p.Workspace(), "full") {
-		return
-	}
-	nui.Btn(c, nui.T("Review changes…"), "magnifyingglass", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Codex reviews the changes")).
-		PopoverMenuButton(func(m *ui.Menu) { reviewMenu(m, p, st, d) })
-}
-
-// reviewDialog asks for the branch or the commit to review.
-func reviewDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	ra := st.bg.review
-	if ra == nil {
-		return
-	}
-	k := nui.Tok(c)
-	title, label := nui.T("Review against a branch"), nui.T("Base branch")
-	if ra.cmd == client.CmdReviewCommit {
-		title, label = nui.T("Review a commit"), nui.T("Commit")
-	}
-	send := func() {
-		v := strings.TrimSpace(ra.value)
-		if v == "" {
-			return
-		}
-		ra.open = false
-		sendCommand(p, d.Agent.ID, "/"+ra.cmd+" "+v)
-	}
-	nui.GuardDialog(c, &ra.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(ra.value) != "")}, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.Scrim)
-		panel.Width(400).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
-		panel.Children(func() {
-			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
-			in := ui.TextInput(c, &ra.value).FillWidth().AutoFocus().Label(label).Placeholder(label)
-			if ra.cmd == client.CmdReviewCommit {
-				in.Font(nui.Mono)
-			}
-			if in.Submitted() {
-				send()
-			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-					ra.open = false
-				}
-				if nui.Btn(c, nui.T("Review"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(ra.value) == "").Clicked() {
-					send()
-				}
-			})
-		})
-	})
-	if !ra.open {
-		st.bg.review = nil
-	}
-}
-
 // reviewCard is a review the agent ran: what it reviewed, its verdict and
 // its findings; a finding opens its file's diff in the Changes panel.
 func reviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
@@ -477,9 +387,17 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 }
 
 // codexMenu is the header ⋯'s lines for Codex's review and the goal.
-func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail) {
-	if canReview(d) {
-		nui.MenuLine(m.Submenu(nui.T("Review changes…"), func(m *ui.Menu) { reviewMenu(m, p, st, d) }), "eye", nui.T("Review changes…"), "")
+func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	if canReview(p, d) {
+		if nui.MenuLine(m.Item(nui.T("Review…")), "eye", nui.T("Review…"), nui.T("By itself or another agent")).Chosen() {
+			openReview(st, d, w, false)
+		}
+		if d.Agent.TaskID != "" {
+			label, on := ruleLabel(d, w)
+			if nui.MenuLine(m.Item(label).Checked(on), "repeat", label, "").Chosen() {
+				openReview(st, d, w, true)
+			}
+		}
 	}
 	if canGoal(d) {
 		label := nui.T("Set a goal…")

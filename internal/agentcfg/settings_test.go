@@ -173,6 +173,9 @@ func TestApply(t *testing.T) {
 			AllowedTools: []string{"shell(git:*)", "MyMCP"}, DisallowedTools: []string{"shell(git push)"}, Args: []string{"--x"}}, want: want{
 			env:  map[string]string{"COPILOT_MODEL": "gpt-5"},
 			args: []string{"--effort=max", "--sandbox", "--max-ai-credits=2.5", "--allow-tool=shell(git:*),MyMCP", "--deny-tool=shell(git push)", "--x"}}},
+		// a pool model by the name its BYOK wiring gives it
+		{name: "copilot pool model", program: "copilot", model: "fake/gpt-oss-120b",
+			want: want{env: map[string]string{"COPILOT_MODEL": "paddock/fake/gpt-oss-120b"}}},
 		{name: "another agent", program: "gemini", s: Settings{Compact: &Compact{At: .8}, MaxTurns: 2, Dirs: []string{"/data"}, Instructions: "Hi.", Env: map[string]string{"A": "b"}, Args: []string{"--y"}, Options: map[string]any{"o": "v"}},
 			want: want{env: map[string]string{"A": "b"}, args: []string{"--y"}, dirs: []string{"/data"}, prompt: "Hi.", options: map[string]any{"o": "v"},
 				skipped: []string{"max turns"}}},

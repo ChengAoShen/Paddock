@@ -98,12 +98,12 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	})
 	card(c, "workflow").Children(func() {
 		step(nui.T("Workflow"))
-		workflowCards(c, w, f)
+		workflowCards(c, p, w, f)
 	})
 	if !isTeam(kind) && kind != kPipeline && kind != kGoal {
 		card(c, "rules").Children(func() {
 			step(nui.T("Rules"))
-			rules(c, w, f, kind)
+			rulesStep(c, w, f, kind)
 		})
 	}
 	if kind == kPipeline {
@@ -223,14 +223,26 @@ func colorsOf(c *ui.Context, w *client.Workspace, ms []client.Member) []ui.Color
 	return out
 }
 
-func workflowCards(c *ui.Context, w *client.Workspace, f *form) {
+// workflowCards are the cards in their groups, each under a quiet label:
+// team shapes, a goal, an automatic rule (which opens the rule editor).
+func workflowCards(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
+	for _, g := range groups {
+		nui.SectLabel(c.Key("g:"+g), nui.T(g)).PaddingTop(4)
+		cardGroup(c, p, w, f, g)
+	}
+}
+
+func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group string) {
 	k := nui.Tok(c)
 	minW := float32(190)
 	if ww, _ := c.Size(); ww < 600 {
 		minW = 150
 	}
-	nui.CardGrid(c, minW, 0, 10).Children(func() {
+	nui.CardGrid(c.Key("cards:"+group), minW, 0, 10).Children(func() {
 		for _, x := range allWorkflows() {
+			if x.Group != group {
+				continue
+			}
 			on := x.ID == f.wfID
 			name, tip := nui.T(x.Name), nui.T(x.Desc)
 			mk, colors := x.Kind, []ui.Color(nil)
@@ -256,6 +268,9 @@ func workflowCards(c *ui.Context, w *client.Workspace, f *form) {
 			xx := x
 			b.Children(func() {
 				nui.Well(c).Height(72).Margin(-2, -2, 0, -2).Radius(nui.RTag).Center().Children(func() {
+					if mk == kAuto {
+						mk = kSchedule // a run on each time
+					}
 					MiniTree(c, mk, colors)
 				})
 				ui.Row(c).Gap(4).Children(func() {
@@ -268,6 +283,10 @@ func workflowCards(c *ui.Context, w *client.Workspace, f *form) {
 				})
 			})
 			if b.Clicked() {
+				if xx.Kind == kAuto {
+					autoRule(p, w, f)
+					continue
+				}
 				choose(w, f, xx)
 			}
 		}
@@ -283,6 +302,7 @@ func choose(w *client.Workspace, f *form, x workflow) {
 		f.adv.on = x.Preset.Advisor != nil
 		if a := x.Preset.Advisor; a != nil {
 			f.adv.spec = *a
+			f.rev = reviewWhen{on: a.ReviewDone, set: true, by: client.ReviewByAdvisor} // review.go
 		} else if x.Kind == kAdvised {
 			f.adv.spec = client.DefaultAdvisorSpec()
 		}
@@ -547,7 +567,7 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 	var lead string
 	var info *client.WorkflowInfo
 	nt := client.NewTask{Title: f.title, Prompt: f.prompt, Images: f.imageInputs(), ProjectPath: f.path(w),
-		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec()}
+		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec(), Review: f.reviewRule()}
 	goal := ""
 	if kind == kGoal {
 		// One agent, its goal set at start: the same goal as "Set a

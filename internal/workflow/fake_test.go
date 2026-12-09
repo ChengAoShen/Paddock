@@ -116,6 +116,9 @@ type fakeRT struct {
 	behave   func(session, prompt string) string
 	turnCost float64
 	hold     chan struct{} // when set, turns end only when it is closed
+	goals    map[string]string
+	goalEnd  string
+	done     map[string]chan Finish
 }
 
 func newFakeRT() *fakeRT {
@@ -265,6 +268,93 @@ func (f *fakeRT) Tag(team string, tag Tag, lead string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tags[team] = tag
+}
+
+func (f *fakeRT) Place(session string) (string, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.team[session]; !ok {
+		return "", ""
+	}
+	return session, f.team[session]
+}
+
+func (f *fakeRT) SetGoal(ctx context.Context, session, objective string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.goals == nil {
+		f.goals = map[string]string{}
+	}
+	f.goals[session] = objective
+	return nil
+}
+
+// WaitGoal ends the goal as goalEnd says (default done), once hold is
+// closed when set.
+func (f *fakeRT) WaitGoal(ctx context.Context, session string) (string, string, error) {
+	f.mu.Lock()
+	hold, end := f.hold, f.goalEnd
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return "", "", ctx.Err()
+		}
+	}
+	return firstNonEmpty(end, "done"), "met", nil
+}
+
+// Finishes hands out the place's channel: a test sends on it with
+// finish.
+func (f *fakeRT) Finishes(ctx context.Context, place string) <-chan Finish {
+	f.mu.Lock()
+	if f.done == nil {
+		f.done = map[string]chan Finish{}
+	}
+	in := make(chan Finish)
+	f.done[place] = in
+	f.mu.Unlock()
+	out := make(chan Finish)
+	go func() {
+		defer close(out)
+		for {
+			select {
+			case x := <-in:
+				select {
+				case out <- x:
+				case <-ctx.Done():
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+// finish says the place finished its work (once a rule watches it).
+func (f *fakeRT) finish(t *testing.T, place string, x Finish) {
+	t.Helper()
+	var ch chan Finish
+	waitUntil(t, "a rule watching "+place, 2*time.Second, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		ch = f.done[place]
+		return ch != nil
+	})
+	select {
+	case ch <- x:
+	case <-time.After(2 * time.Second):
+		t.Fatal("nobody took the finish")
+	}
+}
+
+func (f *fakeRT) goalOf(s string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.goals[s]
 }
 
 // ---- helpers ----

@@ -52,8 +52,8 @@ func TestStartTeam(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 2400)
 	frames(tt, 3)
 	for _, s := range []string{"Start agents in a project", "Project", "Workflow", "Agents", "Prompt", "Permissions",
-		"Single agent", "Lead + workers", "Best of versions", "Work toward a goal", "Implement + review loop", "Pipeline",
-		"Scheduled", "Event trigger", "Watch", "Branch (optional)", "New project…"} {
+		"Single agent", "Lead + workers", "Best of versions", "Work toward a goal", "Pipeline",
+		"Team shape", "Goal", "Automatic", "Automatic rule", "Branch (optional)", "New project…"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -90,40 +90,53 @@ func TestStartTeam(t *testing.T) {
 	}
 }
 
-func TestStartSchedule(t *testing.T) {
+// The cards come in three groups; the automatic rule's card opens the
+// Rules page's editor filled in from the form (its prompt, folder and
+// agent), and saving it makes the rule.
+func TestAutomaticRuleCard(t *testing.T) {
 	nui.SetLang("en")
 	a, src := newApp(t, "/new")
 	tt := ui.NewTester(a.View, 1440, 2600)
 	frames(tt, 3)
-	if err := tt.Click("Scheduled"); err != nil {
+	for _, gone := range []string{"Scheduled", "Event trigger"} {
+		if tt.HasText(gone) {
+			t.Errorf("the %q card is still there", gone)
+		}
+	}
+	typeInto(t, tt, "What should the agent do? You can leave it empty", "Update the dependencies")
+	if err := tt.Click("Automatic rule"); err != nil {
 		t.Fatal(err)
 	}
-	frames(tt, 2)
-	for _, s := range []string{"Rules", "Repeat", "Next runs", "Missed runs", "Time zone", "Each run starts", "What each run does", "Create"} {
+	frames(tt, 3)
+	if a.Router.Path() != "/rules" {
+		t.Fatalf("at %s, not the Rules page", a.Router.Path())
+	}
+	for _, s := range []string{"New rule", "When it starts", "Where it works", "What it does", "Paddock", "Claude Code"} {
 		if !tt.HasText(s) {
-			t.Errorf("no %q for a schedule: %q", s, tt.Texts())
+			t.Errorf("no %q in the editor: %q", s, tt.Texts())
 		}
 	}
-	typeInto(t, tt, "Title (optional)", "Nightly dependency check")
-	typeInto(t, tt, "What should the agents do? Screenshots welcome", "Update the dependencies")
-	if err := tt.Click("Create"); err != nil {
+	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	frames(tt, 2)
-	wf := src.(client.Workflows)
-	list, _ := wf.Workflows(context.Background())
-	found := false
-	for _, f := range list {
-		if f.Title == "Nightly dependency check" && f.Kind == client.WorkflowSchedule && f.Cron == "0 3 * * *" {
-			found = true
+	frames(tt, 3)
+	list, _ := src.(client.AutoRules).AutoRules(context.Background())
+	var got *client.AutoRule
+	for i := range list {
+		if list[i].What.Text == "Update the dependencies" {
+			got = &list[i]
 		}
 	}
-	if !found {
-		t.Errorf("no schedule made: %+v", list)
+	if got == nil || got.When.Kind != client.WhenSchedule || got.When.Cron != "0 9 * * *" || got.Where.Dir != "~/Projects/Paddock" ||
+		len(got.Where.Members) == 0 || got.Where.Members[0].Program != "claude" {
+		t.Fatalf("rule %+v", got)
+	}
+	if tt.HasText("When it starts") {
+		t.Error("the editor stayed open after saving")
 	}
 }
 
-func TestPipelineAndWatchForms(t *testing.T) {
+func TestPipelineForm(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/new")
 	tt := ui.NewTester(a.View, 1440, 3000)
@@ -141,14 +154,6 @@ func TestPipelineAndWatchForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if err := tt.Click("Watch"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt, 2)
-	typeInto(t, tt, "Title (optional)", "Babysit the PR")
-	if !tt.HasText("Say what to watch.") {
-		t.Errorf("a watch without a target does not say so: %q", tt.Texts())
-	}
 }
 
 // TestShots renders the page to PNGs, for comparing with the web:
@@ -167,15 +172,13 @@ func TestShots(t *testing.T) {
 		{"new-dark-1440", "en", "Lead + workers", true, false, 1440, 1500},
 		{"new-zh-dark-1440", "zh", "", true, false, 1440, 1500},
 		{"new-light-1080", "en", "Lead + workers", false, false, 1080, 2400},
-		{"new-zh-light-1080", "zh", "定时", false, false, 1080, 2600},
-		{"new-schedule-light-1440", "en", "Scheduled", false, false, 1440, 1700},
+		{"new-zh-light-1080", "zh", "", false, false, 1080, 2600},
+		{"new-zh-light-520", "zh", "", false, false, 520, 2600},
 		{"new-pipeline-dark-1440", "en", "Pipeline", true, false, 1440, 2000},
 		{"new-goal-light-1440", "en", "Work toward a goal", false, false, 1440, 1600},
 		{"new-goal-zh-light-1440", "zh", "目标", false, false, 1440, 1600},
 		{"new-goal-zh-dark-520", "zh", "目标", true, false, 520, 2000},
 		{"new-review-dark-1440", "en", "Implement + review loop", true, false, 1440, 1600},
-		{"new-trigger-light-1440", "en", "Event trigger", false, false, 1440, 1600},
-		{"new-watch-dark-1440", "en", "Watch", true, false, 1440, 1600},
 		{"new-versions-light-1440", "en", "Best of versions", false, false, 1440, 1700},
 		{"new-phone-dark", "en", "Lead + workers", true, true, 402, 2600},
 	} {
@@ -413,7 +416,7 @@ func TestStartGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	for _, gone := range []string{"Rules", "Stop when", "Tests pass", "minutes"} {
+	for _, gone := range []string{"Limits", "Stop when", "Tests pass", "minutes"} {
 		if tt.HasText(gone) {
 			t.Errorf("the goal still shows %q", gone)
 		}

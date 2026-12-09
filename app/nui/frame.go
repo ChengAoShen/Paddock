@@ -177,6 +177,7 @@ func (a *App) stage(c *ui.Context, left float32) {
 			a.hubNotice(c)
 		}
 		a.Router.View(c, func(r *ui.Route) {
+			a.sessionLayout(c, r)
 			head, _ := splitPath(r.Path())
 			d, ok := Lookup(head)
 			if (ok && d.OwnStage) || (!ok && ownStage[head]) {
@@ -198,6 +199,30 @@ func (a *App) stage(c *ui.Context, left float32) {
 		if td, ok := a.b.(TerminalDock); ok && !a.platform.Phone {
 			a.terminalDock(c, td)
 		}
+	})
+}
+
+// SessionColumns reports whether the conversation page shows two or more
+// columns (set by the session page).
+var SessionColumns func(a *App) bool
+
+// sessionLayout tells the router how much of a conversation's path its
+// page keeps: the router builds a page anew for another path, so a click
+// in an unfocused column, which makes its conversation the route's, would
+// lose its press with the page. While columns show, the page is kept as
+// the route goes from one conversation to another ("/session/" a layout);
+// alone, as before, each conversation has its own page ("/session/<id>").
+// The layout's own view is empty and takes no room.
+func (a *App) sessionLayout(c *ui.Context, r *ui.Route) {
+	pattern := "/session/{id}/{rest...}"
+	if SessionColumns != nil && SessionColumns(a) {
+		pattern = "/session/{rest...}"
+	}
+	if !r.Match(pattern) {
+		return
+	}
+	ui.Box(c).Absolute().Width(0).Height(0).Children(func() {
+		r.View(c, func(*ui.Route) {})
 	})
 }
 
