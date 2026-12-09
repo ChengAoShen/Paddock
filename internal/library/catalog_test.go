@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -351,6 +352,25 @@ func TestUntarLimits(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// on Windows, a name it cannot hold is refused (not written to a
+	// device, nor merged with another)
+	defer func(w bool) { windowsNames = w }(windowsNames)
+	windowsNames = true
+	for _, n := range []string{"a/NUL", "a/con.txt", "a/Aux.md", "a/com1", "a/LPT9.log", "a/x./f", "a/y ", "a/q?.md", "a/b<c"} {
+		if _, err := untar(map[string]bool{"a": true}, tent{name: n, body: "x"}); code(err) != "unsafe" {
+			t.Errorf("%s on Windows: %v", n, err)
+		}
+	}
+	if _, err := untar(map[string]bool{"a": true}, tent{name: "a/console.md", body: "x"}, tent{name: "a/com10.md", body: "x"}, tent{name: "a/.nul", body: "x"}); err != nil {
+		t.Errorf("names Windows holds: %v", err)
+	}
+	windowsNames = false
+	if runtime.GOOS != "windows" {
+		if _, err := untar(map[string]bool{"a": true}, tent{name: "a/aux.md", body: "x"}); err != nil {
+			t.Errorf("aux.md elsewhere: %v", err)
+		}
+	}
+
 	defer func(f int64, n int, s int64) { maxFileBytes, maxSkillFiles, maxSkillBytes = f, n, s }(maxFileBytes, maxSkillFiles, maxSkillBytes)
 	maxFileBytes, maxSkillFiles, maxSkillBytes = 10, 3, 15
 	if _, err := untar(map[string]bool{"": true}, tent{name: "big", body: strings.Repeat("x", 11)}); code(err) != "too-large" {
@@ -537,6 +557,31 @@ func TestCatalogInstallChecks(t *testing.T) {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// A catalog skill's path with ".." in it is the folder fetched (cleaned
+// to the repository's), never a folder beside the download's temp folder.
+func TestCatalogSkillPathStaysInDownload(t *testing.T) {
+	f := newFake(t)
+	seedFake(t, f)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	write(t, filepath.Join(tmp, "evil", "SKILL.md"), skillMD("skill-e")) // not the repository's
+	f.repos["o/esc"] = true
+	f.tarballs["o/esc@"+sha1] = tarball(t, "esc-"+sha1,
+		tent{name: "evil/SKILL.md", body: skillMD("skill-e")},
+		tent{name: "evil/ok.md", body: "from the repository"})
+	c := testCatalog(sha1)
+	c.Items = append(c.Items, CatalogItem{ID: "skill:o/esc", Kind: "skill", Name: "skill-e", Repo: "o/esc",
+		Install: CatalogInstall{Commit: sha1, Path: "../evil"}})
+	f.setCatalog(t, c, `"esc"`)
+	e := catalogEnv(t, f)
+	if _, err := InstallCatalog(context.Background(), e, "skill:o/esc", CatalogOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(Dir(e), "skills", "skill-e", "ok.md")); got != "from the repository" {
+		t.Fatalf("installed from outside the download: ok.md %q", got)
+	}
+}
 
 // An MCP server installs with the catalog's pinned command, its
 // parameters filled in and its secrets in the library's env as imports
