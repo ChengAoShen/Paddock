@@ -682,13 +682,11 @@ func TestCapabilityTools(t *testing.T) {
 	if !strings.Contains(r.Joined(), "saw-image") {
 		t.Errorf("vision %q", r.Joined())
 	}
-	r = call("ask", map[string]string{"capability": "databases", "question": "which index?"})
-	if !strings.Contains(r.Joined(), "SUMMARY-OK model=codex/gpt-6-sol") {
-		t.Errorf("ask %q", r.Joined())
-	}
-	r = call("publish", map[string]string{"path": rel})
-	if !strings.Contains(r.Joined(), "/v1/deliverables/") || !strings.Contains(r.Joined(), "/content") {
-		t.Errorf("publish %q", r.Joined())
+	// ask and publish are gone; a call from an agent of before says what to use.
+	for _, gone := range []string{"ask", "publish"} {
+		if r := call(gone, map[string]string{"question": "which index?", "path": rel}); !r.IsError || !strings.Contains(r.Joined(), "consult") {
+			t.Errorf("%s %q", gone, r.Joined())
+		}
 	}
 	r = call("present", map[string]string{"path": "../outside.png"})
 	if !r.IsError {

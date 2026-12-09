@@ -40,7 +40,6 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		Dir         string          `json:"dir"`
 		Name        string          `json:"name"`
 		Role        string          `json:"role"`
-		Capability  string          `json:"capability"`
 		Question    string          `json:"question"`
 		Context     string          `json:"context"`
 		Image       string          `json:"image"`
@@ -74,8 +73,9 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return h.waitForMessage(ctx, me, a.Timeout, a.From)
 	case "delegate":
 		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role})
-	case "ask":
-		return h.ask(ctx, me, a.Capability, a.Question, a.Image)
+	case "ask", "publish":
+		// Gone (an agent resumed from before may still call them).
+		return mcpbus.Errorf("%s is no longer a paddock tool: use delegate or send_message for a teammate, consult for the advisor, vision for an image, present for a file", tool), nil
 	case "report":
 		return h.report(me, a.Status, a.Summary)
 	case "consult":
@@ -84,8 +84,6 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return h.share(me, a.To, a.Path, a.Snippet, a.Note)
 	case "present":
 		return h.present(me, a.Path, a.URL, a.Title, "present")
-	case "publish":
-		return h.publish(me, a.Path, a.Title)
 	case "web_search":
 		return h.webSearch(ctx, a.Query, a.Count)
 	case "web_fetch":
@@ -646,20 +644,6 @@ func (h *Hub) present(me store.Session, path, url, title, source string) (mcpbus
 	}
 	return jsonResult(map[string]any{"deliverable": d.ID, "version": d.Latest, "title": d.Title, "kind": d.Kind,
 		"view": h.deliverableURL(d.ID)}), nil
-}
-
-func (h *Hub) publish(me store.Session, path, title string) (mcpbus.Result, error) {
-	res, err := h.present(me, path, "", title, "publish")
-	if err != nil || res.IsError {
-		return res, err
-	}
-	var out map[string]any
-	_ = json.Unmarshal([]byte(res.Joined()), &out)
-	id, _ := out["deliverable"].(string)
-	url := h.deliverableURL(id)
-	_ = h.db.SetPublished(id, url)
-	return jsonResult(map[string]any{"deliverable": id, "url": url,
-		"note": "Published on this machine only for now: the link works for local clients. Public share links (relay) are not available yet."}), nil
 }
 
 // imageArg loads an image given as a path in the session's directory, an
