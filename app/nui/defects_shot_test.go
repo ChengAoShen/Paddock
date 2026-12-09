@@ -95,6 +95,7 @@ func TestTreeShots(t *testing.T) {
 		{"palette-subagent", "/session/a-lead", 900, []step{palette("探索")}, false},
 		{"palette-project", "/session/a-lead", 900, []step{palette("Research")}, false},
 		{"folded-team", "/settings", 900, []step{fold("Web 端通行密钥登录")}, false},
+		{"deliverables", "/deliverables", 900, nil, false},
 		{"crowd-scrolled", "", 900, nil, true},
 	} {
 		for _, w := range []int{1440, 1000} {
