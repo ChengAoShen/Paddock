@@ -13,7 +13,7 @@ func mockWorkspace(t testing.TB, agents string) *client.Workspace {
 	if agents != "" {
 		t.Setenv("PADDOCK_MOCK_AGENTS", agents)
 	}
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	m := client.NewMock(false)
 	t.Cleanup(func() { m.Close() })
 	w, err := m.Workspace(context.Background())

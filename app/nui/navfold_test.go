@@ -62,7 +62,7 @@ func foldApp(t *testing.T, w int) (*nui.App, *ui.Tester) {
 // members in one "N finished" row that opens them; a team with nothing
 // waiting is folded, its row giving the count. The person's fold wins.
 func TestSidebarFoldsTeams(t *testing.T) {
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	_, tt := foldApp(t, 1440)
 	if !tt.HasText("Backend") || !tt.HasText("3 finished") {
@@ -89,11 +89,11 @@ func TestSidebarFoldShots(t *testing.T) {
 	if dir == "" {
 		t.Skip("NUI_SHOTS not set")
 	}
-	client.Language, client.EnglishRoles = "zh", false
+	client.SetLanguage("zh", false)
 	nui.SetLang("zh")
 	defer func() {
 		nui.SetLang("en")
-		client.Language, client.EnglishRoles = "en", true
+		client.SetLanguage("en", true)
 	}()
 	for _, w := range []int{1440, 1000} {
 		a, tt := foldApp(t, w)

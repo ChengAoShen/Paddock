@@ -16,7 +16,7 @@ import (
 // the goal was set with its words only).
 func TestStartGoalCarriesImages(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	mock := client.NewMock(false)
 	src := &recordTasks{Mock: mock}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})

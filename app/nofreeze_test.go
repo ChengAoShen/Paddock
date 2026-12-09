@@ -32,6 +32,24 @@ import (
 // for the forwarded ports under the device link's lock, which the link
 // held for as long as it tried to reach the Hub.
 func TestNoFreezeHubGone(t *testing.T) {
+	// The device's own directory and the handshake bound are set once,
+	// before any run's goroutines exist, and not put back (the last reads
+	// of a run's source may still ask for the device: never the working
+	// folder, nor a directory removed under them). Each run pairs its own
+	// Hub in it.
+	dir, err := os.MkdirTemp("", "paddock-nofreeze-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.dir = dir
+	hubHandshake = 2 * time.Second // the silent Hub is given up on sooner
+	// After the last run no dial of its source is still going when the
+	// next test sets its own state.
+	t.Cleanup(func() {
+		link.close()
+		link.dialing.Lock()
+		link.dialing.Unlock()
+	})
 	for _, way := range []string{"refused", "blackhole", "silent"} {
 		for _, start := range []string{"was connected", "starts while gone"} {
 			t.Run(way+"/"+start, func(t *testing.T) {
@@ -47,10 +65,7 @@ func TestNoFreezeHubGone(t *testing.T) {
 func hubGone(t *testing.T, way string, connected bool) {
 	appTestHome(t)
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
-	oldHS := hubHandshake
-	hubHandshake = 2 * time.Second // the silent Hub is given up on sooner
-	t.Cleanup(func() { hubHandshake = oldHS })
+	client.SetLanguage("en", true)
 
 	// The Hub on another machine, paired with this one with full
 	// permission, as the app's Devices page pairs.
@@ -69,14 +84,6 @@ func hubGone(t *testing.T, way string, connected bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The device's own directory; not put back after (the source's last
-	// reads may still ask it for the device: never the working folder),
-	// nor removed under them.
-	dir, err := os.MkdirTemp("", "paddock-nofreeze-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	link.dir = dir
 	t.Cleanup(link.close)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -263,7 +270,7 @@ func hubGone(t *testing.T, way string, connected bool) {
 	// Pictures: NOFREEZE_SHOTS=<dir> go test -run 'TestNoFreezeHubGone/silent/was' .
 	if dir := os.Getenv("NOFREEZE_SHOTS"); dir != "" && connected && way == "silent" {
 		settings.update(func(s *Settings) { s.Language = "zh" })
-		client.Language, client.EnglishRoles = "zh", false
+		client.SetLanguage("zh", false)
 		nativeNotify(nui.Event{Kind: nui.EventSettings})
 		for _, v := range []struct {
 			name string

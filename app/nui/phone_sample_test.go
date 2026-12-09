@@ -25,7 +25,7 @@ func (b *phoneBackend) PairWith(string) (string, error) { return "", nil }
 func newPhone(t *testing.T, src client.Source, sample bool, start string) (*nui.App, *phoneBackend) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	b := &phoneBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{OS: "ios", Phone: true, Sample: sample, ShellVersion: "test"})}
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -117,7 +117,7 @@ func (b *relayBackend) SetRelayEnabled(on bool) error { b.on = on; return nil }
 // Settings › Phones & remote shows the relay, on by default.
 func TestSettingsRelay(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	b := &relayBackend{SourceBackend: nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"}), on: true}
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})

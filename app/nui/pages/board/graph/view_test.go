@@ -51,7 +51,7 @@ func newApp(t *testing.T, agents string) *nui.App {
 	if agents != "" {
 		t.Setenv("PADDOCK_MOCK_AGENTS", agents)
 	}
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
@@ -447,7 +447,7 @@ func TestGraphDragCard(t *testing.T) {
 func TestGraphFitBuildsEverything(t *testing.T) {
 	for _, animate := range []bool{false, true} {
 		t.Run(fmt.Sprint("animate=", animate), func(t *testing.T) {
-			client.Language, client.EnglishRoles = "en", true
+			client.SetLanguage("en", true)
 			nui.SetLang("en")
 			b := nui.NewSourceBackend(client.NewMock(animate), nui.Platform{Sample: true, ShellVersion: "test"})
 			defer b.Close()

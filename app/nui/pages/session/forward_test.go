@@ -45,7 +45,7 @@ func (r remoteHub) Workspace(ctx context.Context) (*client.Workspace, error) {
 func newForwardApp(t *testing.T, start string, remote, phone bool) (*nui.App, *fwdBackend) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	states = map[string]*state{}
 	side = false
@@ -226,7 +226,7 @@ func (r viewHub) Workspace(ctx context.Context) (*client.Workspace, error) {
 // Hub would refuse: the link opens as it is.
 func TestLocalhostLinkWithoutFullPermission(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	states = map[string]*state{}
 	side = false

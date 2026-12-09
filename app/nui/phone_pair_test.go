@@ -41,7 +41,7 @@ func (b *scanBackend) PairWith(o string) (string, error) {
 func pairPhone(t *testing.T, src client.Source, start string) (*nui.App, *scanBackend) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	b := &scanBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{OS: "ios", Phone: true, ShellVersion: "test"})}

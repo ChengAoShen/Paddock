@@ -73,7 +73,7 @@ func TestConversationsListAndFilter(t *testing.T) {
 
 func TestNavRemembersRail(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer src.Close()
 	b := &memState{SourceBackend: src}
@@ -100,13 +100,13 @@ func TestNavRemembersRail(t *testing.T) {
 // language, also after it changes.
 func TestEnglishRoleNames(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "zh", false
+	client.SetLanguage("zh", false)
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	defer a.Close()
-	if client.Language != "en" || !client.EnglishRoles {
-		t.Errorf("client language %q, English roles %v in an English UI", client.Language, client.EnglishRoles)
+	if client.Lang() != "en" || !client.EnglishRolesOn() {
+		t.Errorf("client language %q, English roles %v in an English UI", client.Lang(), client.EnglishRolesOn())
 	}
 }
 

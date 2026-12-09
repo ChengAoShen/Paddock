@@ -53,7 +53,7 @@ func TestSubsShots(t *testing.T) {
 		{"add-phone", 393, 852, true, "/quotas?add=1"},
 	} {
 		t.Run(s.name, func(t *testing.T) {
-			client.Language, client.EnglishRoles = "zh", false
+			client.SetLanguage("zh", false)
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
 			resetAdd()

@@ -132,7 +132,7 @@ func TestOwnLoginsInSample(t *testing.T) {
 // On a phone the list is one column and the switch is there.
 func TestOwnLoginsOnPhone(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	resetAdd()

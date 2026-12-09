@@ -21,7 +21,7 @@ func TestTreeShots(t *testing.T) {
 	}
 	defer func() {
 		nui.SetLang("en")
-		client.Language, client.EnglishRoles = "en", true
+		client.SetLanguage("en", true)
 	}()
 	type step func(t *testing.T, a *nui.App, tt *ui.Tester)
 	clickRow := func(name string, mods ui.Modifiers) step {
@@ -102,7 +102,7 @@ func TestTreeShots(t *testing.T) {
 			if s.crowd {
 				t.Setenv("PADDOCK_MOCK_AGENTS", "150")
 			}
-			client.Language, client.EnglishRoles = "zh", false
+			client.SetLanguage("zh", false)
 			nui.SetLang("zh")
 			m := client.NewMock(false)
 			start := s.start

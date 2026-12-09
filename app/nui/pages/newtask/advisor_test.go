@@ -14,7 +14,7 @@ import (
 func newRecorded(t *testing.T) (*nui.App, *recordTasks, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := &recordTasks{Mock: client.NewMock(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })

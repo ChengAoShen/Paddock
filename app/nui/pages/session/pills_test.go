@@ -16,8 +16,8 @@ import (
 // pillLang shows the app in lang for the test.
 func pillLang(t *testing.T, lang string) {
 	nui.SetLang(lang)
-	client.Language, client.EnglishRoles = lang, lang == "en"
-	t.Cleanup(func() { nui.SetLang("en"); client.Language, client.EnglishRoles = "en", true })
+	client.SetLanguage(lang, lang == "en")
+	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 }
 
 // composerWidth is the composer's width in the window: its message field's.

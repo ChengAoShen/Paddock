@@ -122,7 +122,7 @@ func (s *hubSource) asked() int {
 
 func hubTester(t *testing.T, src client.Source, phone bool) (*nui.App, *ui.Tester) {
 	t.Helper()
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	sb := nui.NewSourceBackend(src, nui.Platform{ShellVersion: "test", Phone: phone})
 	t.Cleanup(func() { sb.Close() })

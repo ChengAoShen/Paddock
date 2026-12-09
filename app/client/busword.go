@@ -24,7 +24,7 @@ var busMarkZh = map[string]string{
 
 // busText is a team message's text as the app shows it.
 func busText(kind, text string) string {
-	if Language != "zh" {
+	if Lang() != "zh" {
 		return text
 	}
 	switch kind {
