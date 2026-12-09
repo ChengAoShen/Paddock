@@ -39,8 +39,8 @@ func justActivated(c *ui.Context) bool {
 type DialogOpt func(*dialogCfg)
 
 type dialogCfg struct {
-	busy bool
-	asks func()
+	busy, locked bool
+	asks         func()
 }
 
 // Busy marks a dialog with work in it: a sign-in waiting, a code shown,
@@ -52,6 +52,11 @@ func Busy(busy bool) DialogOpt { return func(g *dialogCfg) { g.busy = busy } }
 // closing it: the dialog shows its question, and closes if it is answered
 // so.
 func EscapeAsks(ask func()) DialogOpt { return func(g *dialogCfg) { g.asks = ask } }
+
+// Locked keeps a dialog open until one of its own buttons closes it: no
+// Close button, no click outside, and Escape only calls EscapeAsks's ask
+// (a sign-in waiting, whose one way out is its Cancel).
+func Locked(locked bool) DialogOpt { return func(g *dialogCfg) { g.locked = locked } }
 
 func dialogOpts(opts []DialogOpt) dialogCfg {
 	var g dialogCfg
@@ -78,12 +83,12 @@ func GuardDialog(c *ui.Context, open *bool, opts []DialogOpt, fn func(backdrop, 
 	case !o:
 		// Dismissed from outside: Escape, or a click on the scrim.
 		if c.KeyDown(ui.KeyEscape) {
-			if g.busy && g.asks != nil {
+			if (g.busy || g.locked) && g.asks != nil {
 				g.asks()
-			} else {
+			} else if !g.locked {
 				*open = false
 			}
-		} else if !g.busy && !protect {
+		} else if !g.busy && !g.locked && !protect {
 			*open = false
 		}
 	}
