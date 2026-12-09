@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"os"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -120,4 +122,16 @@ func printHelp(topic string) {
 			fmt.Println("  " + strings.SplitN(commands[n].usage, "\n", 2)[0])
 		}
 	}
+	fmt.Println("Data: " + dataFolder() + " (PADDOCK_HOME names another)")
+}
+
+// dataFolder is where Paddock keeps its data, as people write it.
+func dataFolder() string {
+	if h := os.Getenv("PADDOCK_HOME"); h != "" {
+		return h
+	}
+	if runtime.GOOS == "windows" {
+		return `%USERPROFILE%\.config\paddock`
+	}
+	return "~/.paddock"
 }

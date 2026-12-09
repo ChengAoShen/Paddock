@@ -95,6 +95,8 @@ const release = () =>
     .catch(() => fetch("https://api.github.com/repos/ChengAoShen/Paddock/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((rel) => rel.assets.map((a) => ({ name: a.name, url: a.browser_download_url }))));
+// An iPhone or iPad gets the App Store's page: there is no file for it.
+if (os === "ios") for (const a of document.querySelectorAll(".dl-main")) a.href = "https://apps.apple.com/app/id6844312808";
 release().then((files) => {
   for (const a of document.querySelectorAll("[data-asset]")) {
     // patterns in order of preference, " || " between them

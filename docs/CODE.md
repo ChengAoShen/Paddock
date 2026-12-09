@@ -51,9 +51,10 @@ App 的测试在 MyGo 的测试器里用示例数据驱动真实页面。**截�
 
 ## 开发环境
 
-开发用的机器可能同时是某人正在用的 Hub：装好的 Paddock，数据在 `~/.config/paddock`，端口 3535（网关）、3536（agentd）、3537（设备）。开发绝不碰它们：
+开发用的机器可能同时是某人正在用的 Hub：装好的 Paddock，数据在 `~/.paddock`（0.0.8 以前在 `~/.config/paddock`，第一次启动时搬过去，旧路径留一个链接），端口 3535（网关）、3536（agentd）、3537（设备）。开发绝不碰它们：
 
 - **每次开发运行都有自己的 `PADDOCK_HOME` 和自己的端口。** 不带 `PADDOCK_HOME` 运行编译出来的 `paddock`，会在装好的 App 的数据和端口上起一个网关：绝不要这样做。
-- 一个不在 git 里的开发脚本（`release/scripts/dev.sh`）编译一份代码，在它自己的数据目录和三个端口上起网关和 agentd（默认 `~/.config/paddock-dev`、4535–4537；第二份或某个 worktree 用 `PADDOCK_DEV_HOME`、`PADDOCK_DEV_PORT`、`PADDOCK_DEV_ROOT`），拒绝使用装好的 App 的数据目录；再在这些服务上起桌面 App（`PADDOCK_AGENTD` 让 App 不自己起服务），或者用示例数据起。
+- **测试也一样。** 不设 `PADDOCK_HOME`、`HOME` 又不在临时目录下的测试一解析数据目录就 panic（`internal/config`）；用到数据目录的测试包在 `TestMain` 里调 `hometest.Run(m)`（`internal/config/hometest`），给整个测试进程一个临时的 `PADDOCK_HOME`。
+- 一个不在 git 里的开发脚本（`release/scripts/dev.sh`）编译一份代码，在它自己的数据目录和三个端口上起网关和 agentd（默认 `~/.config/paddock-dev`、4535–4537；第二份或某个 worktree 用 `PADDOCK_DEV_HOME`、`PADDOCK_DEV_PORT`、`PADDOCK_DEV_ROOT`），拒绝使用装好的 App 的数据目录（`~/.paddock` 和 `~/.config/paddock`）；再在这些服务上起桌面 App（`PADDOCK_AGENTD` 让 App 不自己起服务），或者用示例数据起。
 - 开发网关能看到和装好的那个一样的 Agent 登录（它们在 `~/.codex`、钥匙串……里）：真跑一次就花真额度。优先用测试和假的上游。
 - 对正在用的 Hub，只能为排查做只读的 `GET`。

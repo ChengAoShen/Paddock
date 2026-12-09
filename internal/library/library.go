@@ -1,5 +1,5 @@
 // Package library keeps instructions, MCP servers and skills in one place,
-// ~/.config/paddock/library, and syncs them into every agent's own files:
+// ~/.paddock/library, and syncs them into every agent's own files:
 //
 //	library/AGENTS.md         instructions, written into CLAUDE.md, AGENTS.md,
 //	                          GEMINI.md… inside a marked block
@@ -209,13 +209,18 @@ func Sync(e agentcfg.Env, l *Library, agents []*agentcfg.Agent, dry bool) (*Repo
 // ---- instructions: a marked block in the agent's own file ----
 
 const (
-	blockBegin = "<!-- paddock:library begin — written by `paddock library sync`; edit ~/.config/paddock/library/AGENTS.md instead -->"
+	blockBegin = "<!-- paddock:library begin — written by `paddock library sync`; edit ~/.paddock/library/AGENTS.md instead -->"
 	blockEnd   = "<!-- paddock:library end -->"
+	// oldBegin is the line before Paddock's home moved (0.0.8).
+	oldBegin = "<!-- paddock:library begin — written by `paddock library sync`; edit ~/.config/paddock/library/AGENTS.md instead -->"
 )
 
 // withBlock returns text with Paddock's block set to body ("" removes it).
 func withBlock(text, body string) string {
 	i := strings.Index(text, blockBegin)
+	if i < 0 {
+		i = strings.Index(text, oldBegin)
+	}
 	j := strings.Index(text, blockEnd)
 	if i >= 0 && j > i {
 		end := j + len(blockEnd)
