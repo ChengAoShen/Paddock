@@ -176,7 +176,7 @@ func splitPath(path string) (head, rest string) {
 // for heads with no page registered yet too.
 var pageTitles = map[string]string{
 	"board": "Team board", "sessions": "Conversations", "quotas": "Subscriptions", "routing": "Routing & groups",
-	"deliverables": "Deliverables", "agents": "Agent programs", "library": "Library", "devices": "Devices", "settings": "Settings",
+	"deliverables": "Deliverables", "agents": "Agent programs", "library": "Extensions", "devices": "Devices", "settings": "Settings",
 	"new": "Start agents in a project", "terminal": "Terminal", "onboarding": "Welcome", "session": "Conversation", "me": "Me",
 }
 
