@@ -274,9 +274,9 @@ func (a *App) PairBlock(c *ui.Context) {
 		if off := st.offer; off != nil && off.Relay == "" {
 			// The one warning: from away it will not work.
 			if joined {
-				ui.Text(c, T("The phone must be on {0}'s network · Turn on the relay on {0} to pair from anywhere", hubName)).FontSize(FSSm).TextColor(k.OrangeFG)
+				ui.Text(c, T("The phone must be on {0}'s network · Turn on the relay on {0} to pair from anywhere", hubName)).FontSize(FSSm).TextColor(k.OrangeFG).TextAlign(ui.Center).AlignSelf(ui.Center)
 			} else {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).AlignSelf(ui.Center).Children(func() {
 					ui.Text(c, T("The phone must be on {0}'s network", hubName)).FontSize(FSSm).TextColor(k.OrangeFG)
 					if Btn(c, T("Turn on the relay"), "", BtnGhost, BtnSm).Clicked() {
 						a.Go("/settings")
@@ -284,7 +284,7 @@ func (a *App) PairBlock(c *ui.Context) {
 				})
 			}
 		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).AlignSelf(ui.Center).Children(func() {
 			if st.perm == "" {
 				st.perm = "full"
 			}
@@ -299,7 +299,6 @@ func (a *App) PairBlock(c *ui.Context) {
 				c.WriteClipboard(off.URL)
 				a.Toast(T("Copied"))
 			}
-			ui.Spacer(c)
 			if off := st.offer; off != nil {
 				ui.Text(c, countdown(time.Until(off.Expires))).FontSize(FSXs).TextColor(k.Text3).Font(Mono)
 			}
@@ -307,7 +306,7 @@ func (a *App) PairBlock(c *ui.Context) {
 				a.newPairingCode()
 			}
 		})
-		how := ui.ButtonBase(c).Gap(4).Justify(ui.Start).Label(T("How to pair"))
+		how := ui.ButtonBase(c).Gap(4).Justify(ui.Start).AlignSelf(ui.Center).Label(T("How to pair"))
 		how.Children(func() {
 			chev := "chevron.right"
 			if st.how {
@@ -320,7 +319,7 @@ func (a *App) PairBlock(c *ui.Context) {
 			st.how = !st.how
 		}
 		if st.how {
-			ui.Column(c).Gap(4).Children(func() {
+			ui.Column(c).Gap(4).AlignSelf(ui.Center).Children(func() {
 				for i, s := range []string{"Install Paddock on your phone", "Open it and tap Scan code", "Point it at this code"} {
 					ui.Text(c.Key(s), fmt.Sprint(i+1)+". "+T(s)).FontSize(FSXs).TextColor(k.Text2)
 				}
