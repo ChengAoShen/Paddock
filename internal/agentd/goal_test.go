@@ -102,7 +102,7 @@ func TestGoalPaddockRounds(t *testing.T) {
 	if g.By != GoalByPaddock || g.Round != 2 || g.Reason != GoalReasonRounds || g.Objective != "keep going" || g.Started.IsZero() {
 		t.Errorf("after the rounds: %+v", g)
 	}
-	if len(w.prompts) != 2 || !strings.Contains(w.prompts[0], "Goal:\nkeep going") || !strings.HasPrefix(w.prompts[1], "Round 2:") {
+	if len(w.prompts) != 2 || !strings.Contains(w.prompts[0], "Goal:\nkeep going") || !strings.HasPrefix(w.prompts[1], goalMark+"Round 2:") {
 		t.Errorf("round prompts = %q", w.prompts)
 	}
 	if got := m.get(meta.ID).Meta().Goal; got == nil || got.State != GoalPaused {

@@ -88,6 +88,11 @@ func TestFoldGoal(t *testing.T) {
 	if it := f.c.items[len(f.c.items)-1]; it.Kind != "user" || !it.Goal {
 		t.Errorf("the goal's prompt = %+v", it)
 	}
+	// A round of Paddock's: the goal's line says its mark.
+	f.event("prompt", map[string]any{"text": "[Paddock goal] Round 2: carry on", "origin": "goal"})
+	if it := f.c.items[len(f.c.items)-1]; !it.Goal || it.Text != "Round 2: carry on" {
+		t.Errorf("a round's prompt = %+v", it)
+	}
 }
 
 // A review is one card: running when it starts, with its findings when it

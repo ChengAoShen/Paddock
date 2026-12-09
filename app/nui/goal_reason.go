@@ -25,6 +25,8 @@ func GoalReasonText(g *client.Goal) string {
 		s = T("The program's usage limit was reached")
 	case client.GoalReasonUnconfirmed:
 		s = T("The agent stopped without saying the goal was met")
+	case client.GoalReasonCheck:
+		s = T("The check failed after the agent said it was done")
 	default:
 		return g.Note
 	}
