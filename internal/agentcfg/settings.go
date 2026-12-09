@@ -465,7 +465,12 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		}
 		// COPILOT_MODEL, --sandbox, --max-ai-credits, and --allow-tool /
 		// --deny-tool (a comma-separated list each).
-		if own(model) {
+		// A pool model (provider/model) is Copilot's BYOK model
+		// paddock/provider/model (wireCopilot): by the pool's name alone
+		// it is "not available" (verified with Copilot CLI 1.0.123).
+		if strings.Contains(model, "/") {
+			l.Env["COPILOT_MODEL"] = ours + "/" + model
+		} else if own(model) {
 			l.Env["COPILOT_MODEL"] = model
 		}
 		if s.Sandbox {

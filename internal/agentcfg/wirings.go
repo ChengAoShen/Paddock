@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -257,17 +258,35 @@ func wireOpenCode(w *Wiring) error {
 	if err != nil {
 		return err
 	}
-	// limit: the window and the reply limit (0, OpenCode's own default,
-	// when not known), which OpenCode compacts by; modalities its input
+	// limit: the window and the reply limit, which OpenCode compacts by
 	m := map[string]any{"name": w.Model, "limit": map[string]any{"context": w.window(), "output": w.Info.MaxOutput}}
-	if w.Info.Images {
-		m["modalities"] = map[string]any{"input": w.inputs(), "output": []string{"text"}}
-	}
-	if w.reasons() {
-		m["reasoning"] = true
+	v2 := OpenCodeV2(w.Version, d)
+	if v2 {
+		// 2.x (verified with 2.4.6, packages/schema/src/config/provider.ts):
+		// no output limit falls back to its own 32K; the input kinds and
+		// reasoning are capabilities, and "modalities" / "reasoning" are
+		// dropped without a word. Without reasoning it takes every model
+		// to reason and sends an effort, so one is declared only when the
+		// efforts are known.
+		if w.Info.MaxOutput <= 0 {
+			m["limit"] = map[string]any{"context": w.window()}
+		}
+		c := map[string]any{"input": w.inputs(), "output": []string{"text"}}
+		if w.reasons() {
+			c["reasoning"] = map[string]any{"supported": true, "effort": w.Info.Efforts}
+		}
+		m["capabilities"] = c
+	} else {
+		// 1.x (verified with opencode-ai 1.19.6): modalities, reasoning
+		if w.Info.Images {
+			m["modalities"] = map[string]any{"input": w.inputs(), "output": []string{"text"}}
+		}
+		if w.reasons() {
+			m["reasoning"] = true
+		}
 	}
 	models := map[string]any{w.Model: m}
-	if OpenCodeV2(w.Version, d) {
+	if v2 {
 		err = d.Set(map[string]any{"name": "Paddock", "package": "@opencode/ai/providers/openai-compatible",
 			"settings": map[string]any{"baseURL": w.v1(), "apiKey": w.Key}, "models": models}, "providers", ours)
 	} else {
@@ -311,16 +330,42 @@ func wireQwen(w *Wiring) error {
 		return err
 	}
 	if m := major(w.Version); m >= 1 || m < 0 && d.Has("providers") {
+		// 1.x (verified with 1.0.0-preview.2): a model's reply limit is
+		// maxOutputTokens (32000 without it); reasoning is off unless
+		// capabilities.thinking says it takes efforts
+		caps := map[string]any{"vision": w.Info.Images}
+		if w.reasons() {
+			caps["thinking"] = map[string]any{"modes": []string{"enabled"}, "supportsEffort": true,
+				"supportedEffortLevels": w.Info.Efforts, "requiresBudgetForEnabled": false}
+		}
+		pm := map[string]any{"model": w.Model, "displayName": w.Model, "contextWindow": w.window(), "capabilities": caps}
+		if w.Info.MaxOutput > 0 {
+			pm["maxOutputTokens"] = w.Info.MaxOutput
+		}
 		if err := d.Set(map[string]any{"baseUrl": w.v1(), "apiKey": w.Key, "model": w.Model,
-			"models": []any{map[string]any{"model": w.Model, "displayName": w.Model, "contextWindow": w.window(),
-				"capabilities": map[string]any{"vision": w.Info.Images}}}}, "providers", ours); err != nil {
+			"models": []any{pm}}, "providers", ours); err != nil {
 			return err
 		}
 		return d.Set(ours+"/"+w.Model, "model", "name")
 	}
+	// 0.x (verified with 0.29.7): the reply limit is samplingParams
+	// (8192-32000 by its own guess without it), image input
+	// modalities.image (an image is sent as text for a model it does not
+	// know; one it knows by name it keeps), efforts capabilities.reasoning
+	gen := map[string]any{"contextWindowSize": w.window()}
+	if w.Info.Images {
+		gen["modalities"] = map[string]any{"image": true}
+	}
+	if w.Info.MaxOutput > 0 {
+		gen["samplingParams"] = map[string]any{"max_tokens": w.Info.MaxOutput}
+	}
+	pm := map[string]any{"id": w.Model, "name": w.Model, "baseUrl": w.v1(), "envKey": qwenKeyEnv, "generationConfig": gen}
+	if w.reasons() {
+		pm["capabilities"] = map[string]any{"reasoning": map[string]any{"profile": "openai-effort",
+			"efforts": w.Info.Efforts, "defaultEffort": middle(w.Info.Efforts)}}
+	}
 	l := without(value(d, "modelProviders", "openai"), "envKey", is(qwenKeyEnv))
-	l = append(l, map[string]any{"id": w.Model, "name": w.Model, "baseUrl": w.v1(), "envKey": qwenKeyEnv,
-		"generationConfig": map[string]any{"contextWindowSize": w.window()}})
+	l = append(l, pm)
 	if err := d.Set(l, "modelProviders", "openai"); err != nil {
 		return err
 	}
@@ -362,7 +407,11 @@ func wireKimi(w *Wiring) error {
 		path []string
 		v    any
 	}{
-		{[]string{"providers", ours, "type"}, "kimi"},
+		// "openai", not "kimi": the kimi type sends Moonshot's own
+		// "thinking" field, which the gateway passes on as it is, while
+		// the openai type sends reasoning_effort, which the gateway
+		// translates for every vendor (verified with kimi-code 2.9.1)
+		{[]string{"providers", ours, "type"}, "openai"},
 		{[]string{"providers", ours, "base_url"}, w.v1()},
 		{[]string{"providers", ours, "api_key"}, w.Key},
 		{[]string{"models", ours + "/" + w.Model, "provider"}, ours},
@@ -374,10 +423,44 @@ func wireKimi(w *Wiring) error {
 			return err
 		}
 	}
-	if w.Info.MaxOutput > 0 {
-		return d.Set(w.Info.MaxOutput, "models", ours+"/"+w.Model, "max_output_size")
+	// Kimi turns image input and thinking on only for a model that
+	// declares them (capabilities; support_efforts, default_effort):
+	// verified with kimi-code 2.9.1, dist/main.mjs's model schema
+	key := ours + "/" + w.Model
+	caps := []string{"tool_use"}
+	if w.Info.Images {
+		caps = append(caps, "image_in")
 	}
-	return d.Delete("models", ours+"/"+w.Model, "max_output_size")
+	opt := map[string]any{"capabilities": caps}
+	if w.reasons() {
+		caps = append(caps, "thinking")
+		opt["capabilities"] = caps
+		opt["support_efforts"] = w.Info.Efforts
+		opt["default_effort"] = middle(w.Info.Efforts)
+	}
+	if w.Info.MaxOutput > 0 {
+		opt["max_output_size"] = w.Info.MaxOutput
+	}
+	for _, k := range []string{"capabilities", "support_efforts", "default_effort", "max_output_size"} {
+		if v, ok := opt[k]; ok {
+			err = d.Set(v, "models", key, k)
+		} else {
+			err = d.Delete("models", key, k)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// middle is the effort a program starts on: "medium" when offered, else
+// the middle one.
+func middle(efforts []string) string {
+	if slices.Contains(efforts, "medium") {
+		return "medium"
+	}
+	return efforts[(len(efforts)-1)/2]
 }
 
 func stateKimi(e Env, base string) State {
@@ -406,9 +489,16 @@ func wireCopilot(w *Wiring) error {
 	provs := append(without(value(p, "providers"), "name", is(ours)),
 		map[string]any{"name": ours, "type": "openai", "baseUrl": w.v1(), "apiKey": w.Key})
 	// BYOK's limits: the window, the prompt (the window less the reply) and
-	// the reply; capabilities.supports.vision its image input
+	// the reply; capabilities.supports.vision its image input, and
+	// .reasoning_effort (a list) the efforts it offers. Verified with
+	// Copilot CLI 1.0.123 without a GitHub sign-in: the window it holds a
+	// conversation to is maxPromptTokens.
+	sup := map[string]any{"vision": w.Info.Images}
+	if w.reasons() {
+		sup["reasoning_effort"] = w.Info.Efforts
+	}
 	m := map[string]any{"id": w.Model, "provider": ours, "name": w.Model, "maxContextWindowTokens": w.window(),
-		"maxPromptTokens": w.window(), "capabilities": map[string]any{"supports": map[string]any{"vision": w.Info.Images}}}
+		"maxPromptTokens": w.window(), "capabilities": map[string]any{"supports": sup}}
 	if out := w.Info.MaxOutput; out > 0 {
 		m["maxOutputTokens"] = out
 		if out < w.window() {
@@ -440,9 +530,16 @@ func stateCopilot(e Env, base string) State {
 
 // ---- Crush: crush.json provider + large/small models ----
 
+// crushData is the file Crush keeps the user's picks in (Crush 0.105.0,
+// internal/config/load.go GlobalConfigData).
 func crushData(e Env) string {
+	if v := e.env("CRUSH_GLOBAL_DATA"); v != "" {
+		return filepath.Join(v, "crush.json")
+	}
 	base := e.env("XDG_DATA_HOME")
-	if base == "" {
+	if base == "" && e.GOOS == "windows" {
+		base = e.localAppData()
+	} else if base == "" {
 		base = e.home(".local", "share")
 	}
 	return filepath.Join(base, "crush", "crush.json")
@@ -457,16 +554,23 @@ func wireCrush(w *Wiring) error {
 	if err != nil {
 		return err
 	}
+	// Crush sends a reasoning effort only for a model that lists its
+	// levels (verified with Crush 0.105.0, which rewrites these older key
+	// names into its newer "reasoning" object itself and reads either)
+	m := map[string]any{"id": w.Model, "name": w.Model, "context_window": w.window(), "default_max_tokens": or(w.Info.MaxOutput, crushTokens),
+		"can_reason": w.reasons(), "supports_attachments": w.Info.Images}
+	if w.reasons() {
+		m["reasoning_levels"] = w.Info.Efforts
+		m["default_reasoning_effort"] = middle(w.Info.Efforts)
+	}
 	if err := d.Set(map[string]any{"name": "Paddock", "type": "openai-compat", "base_url": w.v1(), "api_key": w.Key,
-		"models": []any{map[string]any{"id": w.Model, "name": w.Model, "context_window": w.window(), "default_max_tokens": or(w.Info.MaxOutput, crushTokens),
-			"can_reason": w.reasons(), "supports_attachments": w.Info.Images}}},
-		"providers", ours); err != nil {
+		"models": []any{m}}, "providers", ours); err != nil {
 		return err
 	}
 	pick := map[string]any{"provider": ours, "model": w.Model}
 	docs := []edit.Doc{d}
 	// Crush keeps the user's picks in its data file, which wins over crush.json
-	if data := crushData(w.Env); w.Env.GOOS != "windows" && exists(data) {
+	if data := crushData(w.Env); exists(data) {
 		dd, err := w.Doc(data)
 		if err != nil {
 			return err
@@ -506,9 +610,16 @@ func wireDroid(w *Wiring) error {
 	}
 	id := "custom:" + ours + "/" + w.Model
 	l := without(value(d, "customModels"), "id", func(s string) bool { return strings.HasPrefix(s, "custom:"+ours+"/") })
-	l = append(l, map[string]any{"id": id, "model": w.Model, "displayName": "Paddock: " + w.Model, "baseUrl": w.v1(),
+	m := map[string]any{"id": id, "model": w.Model, "displayName": "Paddock: " + w.Model, "baseUrl": w.v1(),
 		"apiKey": w.Key, "provider": "generic-chat-completion-api", "maxContextLimit": w.window(),
-		"maxOutputTokens": or(w.Info.MaxOutput, droidTokens), "noImageSupport": !w.Info.Images})
+		"maxOutputTokens": or(w.Info.MaxOutput, droidTokens), "noImageSupport": !w.Info.Images}
+	// Droid gives a custom model without reasoningEffort no efforts at all
+	// (verified with droid 1.30.0: with one it offers off…high and sends
+	// reasoning_effort)
+	if w.reasons() {
+		m["reasoningEffort"] = middle(w.Info.Efforts)
+	}
+	l = append(l, m)
 	if err := d.Set(l, "customModels"); err != nil {
 		return err
 	}
@@ -536,11 +647,19 @@ func wireGoose(w *Wiring) error {
 	if err != nil {
 		return err
 	}
+	// supports_vision (an optional bool) is read before Goose's own
+	// catalog, so it is written only when Paddock knows; "reasoning" is
+	// read only by `goose configure` (verified with goose 1.62.0,
+	// crates/oi-kit-provider-types/src/base.rs)
+	gm := map[string]any{"name": w.Model, "context_limit": w.window(), "reasoning": w.reasons()}
+	if w.Info.Images {
+		gm["supports_vision"] = true
+	}
 	for k, v := range map[string]any{
 		"name": ours, "engine": "openai", "display_name": "Paddock",
 		"description": "Every model of Paddock's local gateway", "api_key_env": "", "base_url": w.v1(),
 		"headers": map[string]any{"Authorization": "Bearer " + w.Key}, "requires_auth": false,
-		"models": []any{map[string]any{"name": w.Model, "context_limit": w.window(), "reasoning": w.reasons()}}, "dynamic_models": false,
+		"models": []any{gm}, "dynamic_models": false,
 	} {
 		if err := p.Set(v, k); err != nil {
 			return err
@@ -633,7 +752,10 @@ func wireCodewhale(w *Wiring) error {
 			return err
 		}
 	}
-	return nil
+	// the window per model (128K without it, unless a catalog knows the
+	// model); verified with Codewhale 0.10.4, docs/CONFIGURATION.md "Custom
+	// OpenAI-Compatible Gateways": `/context json` shows it as configured
+	return d.Set(map[string]any{w.Model: w.window()}, "providers", ours, "model_context_windows")
 }
 
 func stateCodewhale(e Env, base string) State {
@@ -657,8 +779,12 @@ func wirePi(w *Wiring) error {
 	if w.Info.MaxOutput > 0 {
 		pm["maxTokens"] = w.Info.MaxOutput
 	}
+	// compat.sendSessionAffinityHeaders: Pi names its session in
+	// x-session-affinity, which the gateway's routing log keeps (verified
+	// with Pi 1.8.0, pi-ai/dist/api/openai-completions.js; every key here
+	// is in its models.json schema)
 	if err := m.Set(map[string]any{"baseUrl": w.v1(), "api": "openai-completions", "apiKey": w.Key,
-		"models": []any{pm}}, "providers", ours); err != nil {
+		"compat": map[string]any{"sendSessionAffinityHeaders": true}, "models": []any{pm}}, "providers", ours); err != nil {
 		return err
 	}
 	d, err := w.Doc(w.files.Config)
@@ -702,13 +828,25 @@ func wireHermes(w *Wiring) error {
 	if err != nil {
 		return err
 	}
+	// The window per model: a provider's context_length is every model's
+	// of the provider, and Hermes offers all of the gateway's (taking the
+	// others' windows from its /v1/models). Verified with Hermes 1.0.0,
+	// hermes_cli/config_providers.py; supports_vision per model,
+	// agent/image_routing.py.
+	pm := map[string]any{"context_length": w.window()}
+	if w.Info.Images {
+		pm["supports_vision"] = true
+	}
+	if err := d.Delete("providers", ours, "context_length"); err != nil {
+		return err
+	}
 	for _, kv := range []struct {
 		path []string
 		v    any
 	}{
 		{[]string{"providers", ours, "base_url"}, w.v1()},
 		{[]string{"providers", ours, "api_key"}, w.Key},
-		{[]string{"providers", ours, "context_length"}, w.window()},
+		{[]string{"providers", ours, "models"}, map[string]any{w.Model: pm}},
 		{[]string{"model", "provider"}, ours},
 		{[]string{"model", "default"}, w.Model},
 	} {
@@ -772,8 +910,19 @@ func wireQoder(w *Wiring) error {
 	if err != nil {
 		return err
 	}
+	// The window, reply limit and capabilities per model (128K, no images
+	// and no thinking without them; refused on the provider). Read from
+	// qodercli 1.1.108's provider validator only: it runs no prompt
+	// without a signed-in Qoder account that allows BYOK.
+	// (Thinking is left out: its effort names are a closed list a model's
+	// may not fit, and a refused model drops the whole provider.)
+	qm := map[string]any{"model": w.Model, "displayName": w.Model, "contextWindow": w.window(),
+		"capabilities": map[string]any{"tools": true, "vision": w.Info.Images}}
+	if w.Info.MaxOutput > 0 {
+		qm["maxOutputTokens"] = w.Info.MaxOutput
+	}
 	if err := d.Set(map[string]any{"displayName": "Paddock", "protocol": "openai", "baseUrl": w.v1(), "apiKey": w.Key, "model": w.Model,
-		"models": []any{map[string]any{"model": w.Model, "displayName": w.Model}}}, "providers", ours); err != nil {
+		"models": []any{qm}}, "providers", ours); err != nil {
 		return err
 	}
 	return d.Set(ours+"/"+w.Model, "model", "name")
