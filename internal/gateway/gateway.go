@@ -67,7 +67,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, keyed: map[string]bool{}, groups: map[string]config.Group{}, log: log,
 		strategy: map[string]string{}, prices: pricing.New(cfg.Prices, cfg.CNYPerUSD), sticky: newStickies(),
 		AnthropicBase: "https://api.anthropic.com"}
-	g.routes.disk = &g.disk
+	g.routes.disk, g.routes.log = &g.disk, log
 	g.signins = &signin.Manager{Home: config.Home, Added: g.addHome}
 	var errs []error
 	if mc := cfg.Mask; mc != nil && mc.Enabled {

@@ -226,6 +226,7 @@ func (m *Manager) Handler() http.Handler {
 		_, _ = w.Write(data)
 	})
 	m.termRoutes(mux)
+	m.diagnoseRoutes(mux) // GET /v1/diagnose (diagnose.go)
 	m.dirRoutes(mux)
 	m.signInRoutes(mux)
 	if x := m.extension(); x != nil {

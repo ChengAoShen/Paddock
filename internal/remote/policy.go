@@ -43,7 +43,8 @@ func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 	switch {
 	case tunnelPath.MatchString(r.URL.Path), exportPath.MatchString(r.URL.Path):
 		return false
-	case dirsPath.MatchString(r.URL.Path), invitePath.MatchString(r.URL.Path):
+	case dirsPath.MatchString(r.URL.Path), invitePath.MatchString(r.URL.Path), r.URL.Path == "/v1/diagnose":
+		// …and the Hub's diagnostics (its log, redacted), like the folders
 		return perm.Allows(pairing.PermFull)
 	case framePath.MatchString(r.URL.Path):
 		// The remote viewer of the Hub's browser: a GET that shows a

@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 
 	"net/http"
 	"strings"
@@ -84,11 +85,17 @@ type routeLog struct {
 	mu   sync.Mutex
 	l    []RouteEntry
 	disk *routeDisk // also written there, when open
+	log  *slog.Logger
 }
 
 const routeLogMax = 100
 
 func (r *routeLog) add(e RouteEntry) {
+	if r.log != nil {
+		// the decision, in the verbose log (applog)
+		r.log.Debug("route", "model", e.Model, "group", e.Group, "provider", e.Provider, "upstream", e.Upstream, "account", e.Account,
+			"status", e.Status, "ms", e.Latency, "session", e.Session, "why", e.Why, "from", e.SwitchedFrom, "tier", e.Tier, "reason", e.Reason)
+	}
 	if r.disk != nil {
 		r.disk.write(e)
 	}

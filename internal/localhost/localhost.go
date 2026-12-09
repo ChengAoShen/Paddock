@@ -124,7 +124,7 @@ func (s *Services) gateway(cfg *config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	g, errs := gateway.New(cfg, log)
+	g, errs := gateway.New(cfg, log.With("svc", "gateway"))
 	for _, e := range errs {
 		log.Warn("provider skipped", "err", e)
 	}
@@ -157,7 +157,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 		return err
 	}
 	gw := "http://" + cfg.Listen
-	m, err := agentd.New(agentd.Options{Home: config.Home(), Gateway: gw, Log: log})
+	m, err := agentd.New(agentd.Options{Home: config.Home(), Gateway: gw, Log: log.With("svc", "agentd")})
 	if err != nil {
 		ln.Close()
 		return err
@@ -166,14 +166,14 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 	m.OnInstall(library.Installed(agentcfg.System))   // a program installed gets the library
 	m.AddRoutes(browser.NewAPI(config.Home()).Routes) // /v1/browser: the agents' browser, for apps on other machines
 	closeAll := []func(){m.Close}
-	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: "http://" + addr, Browser: true, Gateway: gw, Log: log})
+	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: "http://" + addr, Browser: true, Gateway: gw, Log: log.With("svc", "team")})
 	if err != nil {
 		log.Warn("team layer unavailable", "err", err)
 		h = nil
 	} else {
 		closeAll = append(closeAll, func() { _ = h.Close() })
 	}
-	if nh, err := nodes.NewHub(m, nodes.HubOptions{Home: config.Home(), Gateway: gw, Log: log,
+	if nh, err := nodes.NewHub(m, nodes.HubOptions{Home: config.Home(), Gateway: gw, Log: log.With("svc", "nodes"),
 		Version: o.Version, BundledCLI: o.BundledCLI}); err != nil {
 		log.Warn("nodes unavailable", "err", err)
 	} else {
@@ -189,7 +189,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 		closeAll = append(closeAll, nh.Close)
 	}
 	if h != nil {
-		if e, err := workflow.Install(m, h, workflow.Options{Home: config.Home(), Log: log}); err != nil {
+		if e, err := workflow.Install(m, h, workflow.Options{Home: config.Home(), Log: log.With("svc", "rules")}); err != nil {
 			log.Warn("workflow engine unavailable", "err", err)
 		} else {
 			closeAll = append(closeAll, func() { _ = e.Close() })
