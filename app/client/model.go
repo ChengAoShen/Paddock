@@ -681,8 +681,8 @@ type SessionDetail struct {
 	// account can serve its model until Until, when it goes on by itself.
 	Allowance *AllowanceWait `json:"allowance,omitempty"`
 	// Tasks are what the agent runs in the background (the last ended ones
-	// too); Goal the objective Codex pursues, while it has one
-	// (background.go).
+	// too); Goal the session's goal, running, paused or how it ended,
+	// whichever program runs it (background.go).
 	Tasks []BackgroundTask `json:"tasks,omitempty"`
 	Goal  *Goal            `json:"goal,omitempty"`
 }
@@ -721,6 +721,9 @@ type Item struct {
 	// Steered: a user message sent while the agent worked and read by the
 	// turn that was running.
 	Steered bool `json:"steered,omitempty"`
+	// Goal: a user message the session's goal sent, not the person
+	// ("/goal …" to the program, or a round of Paddock's).
+	Goal bool `json:"goal,omitempty"`
 	// Detail is more about a line, for its tooltip (what a checkpoint
 	// was taken before).
 	Detail string `json:"detail,omitempty"`

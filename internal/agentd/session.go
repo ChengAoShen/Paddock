@@ -149,6 +149,15 @@ type Session struct {
 	calls      map[string]acp.ToolCall // recent tool calls by id (permission requests refer to them)
 	tasks      []BackgroundTask        // the agent's background tasks (tasks.go)
 
+	// The goal (goal.go): whether the agent lists a goal command (and
+	// has listed its commands at all), whether it reports its goal's
+	// state, the quiet count of a program's goal, and the running turn's
+	// origin and reply so far.
+	goalCmd, cmdsSeen, goalReports bool
+	goalTimer                      *time.Timer
+	turnOrigin                     string
+	turnText                       strings.Builder
+
 	wake    chan struct{}
 	quit    chan struct{}
 	loading atomic.Bool // session/load is replaying history
@@ -160,6 +169,7 @@ func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {
 		return nil, err
 	}
 	m.dropGrant(&meta) // grants do not survive a restart
+	goalRestarted(&meta)
 	return &Session{m: m, agent: a, meta: meta, log: f, seq: last, subs: map[chan Event]struct{}{},
 		wake: make(chan struct{}, 1), quit: make(chan struct{}), calls: map[string]acp.ToolCall{}}, nil
 }
@@ -832,6 +842,7 @@ func (s *Session) turn(p PromptRecord) {
 	if p.Context != "" {
 		blocks = append([]acp.ContentBlock{acp.TextBlock(p.Context)}, blocks...)
 	}
+	s.goalTurnStarted(p)
 	s.publish(EventPrompt, p)
 	s.setStatus(StatusRunning, "")
 	started := time.Now()
@@ -885,6 +896,12 @@ func (s *Session) turn(p PromptRecord) {
 	s.publish(EventTurnEnd, end)
 	s.save()
 	if !stopped {
+		var reason string
+		if res != nil {
+			reason = res.StopReason
+		}
+		errText, _ := end["error"].(string)
+		s.goalTurnEnded(p, reason, errText)
 		s.flushNotes()
 		if err == nil && res.StopReason == acp.StopEndTurn {
 			s.mu.Lock()
@@ -1020,6 +1037,7 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	case acp.UpdateAsyncTaskSpawned, acp.UpdateAsyncTaskProgress, acp.UpdateAsyncTaskState:
 		s.noteTask(n.Update.Kind, n.Update.Task)
 	}
+	s.goalUpdate(n.Update)
 	s.publish(EventUpdate, n)
 	if n.Update.Kind == acp.UpdateCurrentMode && n.Update.ModeID != "" {
 		s.agentModeUpdate(n.Update.ModeID)

@@ -68,24 +68,41 @@ func (m *Mock) ControlGoal(ctx context.Context, id, action, objective string) er
 	return nil
 }
 
-// goalLocked sets, pauses, resumes or clears a sample session's goal.
+// goalLocked sets, pauses, resumes or stops a sample session's goal, as
+// agentd does: the program's own for Claude Code and Codex, Paddock's
+// rounds for the others; stopping one that has ended takes it away.
 func (m *Mock) goalLocked(d *SessionDetail, action, objective string) error {
 	switch action {
-	case "set":
+	case GoalSet:
 		if strings.TrimSpace(objective) == "" {
 			return fmt.Errorf("a goal needs an objective")
 		}
-		d.Goal = &Goal{Objective: strings.TrimSpace(objective), Status: "active"}
-	case "pause", "resume":
-		if d.Goal == nil {
-			return fmt.Errorf("no goal is set")
+		g := &Goal{Objective: strings.TrimSpace(objective), By: GoalByProgram, Status: GoalRunning, Started: time.Now().UTC()}
+		if p := d.Agent.Program; p != "claude" && p != "codex" {
+			g.By, g.Round, g.MaxRounds = GoalByPaddock, 1, 10
 		}
-		d.Goal.Status = map[string]string{"pause": "paused", "resume": "active"}[action]
-	case "clear":
-		d.Goal = nil
+		d.Goal = g
+		return nil
+	case GoalPause, GoalResume, GoalStop, "clear":
 	default:
 		return fmt.Errorf("unknown goal action %q", action)
 	}
+	if d.Goal == nil {
+		return fmt.Errorf("no goal is set")
+	}
+	g := *d.Goal
+	switch {
+	case action == GoalPause && g.Status == GoalRunning:
+		g.Status = GoalPaused
+	case action == GoalResume && g.Status != GoalRunning:
+		g.Status, g.Reason, g.Ended = GoalRunning, "", time.Time{}
+	case action != GoalPause && action != GoalResume && g.Active():
+		g.Status, g.Ended = GoalStopped, time.Now().UTC()
+	case action != GoalPause && action != GoalResume:
+		d.Goal = nil
+		return nil
+	}
+	d.Goal = &g
 	return nil
 }
 
@@ -112,13 +129,16 @@ func (m *Mock) mockCommandLocked(id string, d *SessionDetail, text string) bool 
 		m.addItemLocked(id, Item{Kind: "review", Review: r, Text: reviewText(r)})
 		return true
 	case "/" + CmdGoal:
+		if rest == "" {
+			return false
+		}
 		action, objective := strings.ToLower(rest), ""
 		switch action {
-		case "pause", "resume", "clear":
+		case GoalPause, GoalResume, GoalStop, "clear":
 		default:
-			action, objective = "set", rest
+			action, objective = GoalSet, rest
 		}
-		if m.goalLocked(d, action, objective) == nil && action != "pause" && action != "clear" {
+		if m.goalLocked(d, action, objective) == nil && (action == GoalSet || action == GoalResume) {
 			m.addItemLocked(id, Item{Kind: "agent", Text: zh("Working toward the goal.")})
 		}
 		return true

@@ -488,7 +488,7 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 			r := mockReview()
 			add(Item{Kind: "review", Time: a.Updated.Add(2 * time.Minute), Review: r, Text: reviewText(r)})
 			d.Files = []ChangedFile{{Path: "internal/pool/poll.go", Added: 14, Removed: 6, Status: "modified"}}
-			d.Goal = &Goal{Objective: zh("The quota polling test passes 200 runs in a row"), Status: "paused", TokensUsed: 182_000, Seconds: 1460}
+			d.Goal = &Goal{Objective: zh("The quota polling test passes 200 runs in a row"), By: GoalByProgram, Status: GoalPaused, Started: time.Now().Add(-40 * time.Minute), TokensUsed: 182_000, Seconds: 1460}
 		}
 		d.Busy = a.Status == StatusRunning
 	}
