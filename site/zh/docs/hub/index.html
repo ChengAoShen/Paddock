@@ -52,6 +52,7 @@
     <a href="../privacy/">隐私与安全</a>
     <a href="../troubleshooting/">排查问题</a>
     <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
   </nav>
 </aside>
 
@@ -70,6 +71,9 @@
 <li>Paddock 连上去，把自己放到那台机器上，启动它的 Agent 服务。第一次最多要一分钟。那台机器上不需要事先装任何东西。</li>
 </ol>
 <p>之后这台机器会出现在页面上和侧栏里，开团队或派工作 Agent 时可以选它。它上面的 Agent 用 Hub 的额度池：登录和 Key 都留在 Hub 上，那台机器的模型请求经连接回到 Hub。连接断了，这些请求就等着（最多 15 分钟），Agent 照常运行。</p>
+<h2 id="card">机器卡片<a class="hash" href="#card" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>设备 › 机器</strong> 里每台机器一张卡片，分三行：名字、标签和状态；系统和 Hub 怎么连到它；它现在在做什么（空闲，或者有几段对话在运行，以及 CPU 负载）。下面是它的 Agent 程序，排成一行图标；<strong>展开详情</strong> 展开它们的名字和版本，还有这台机器的地址和后台服务。比 Hub 旧的机器显示 <strong>可更新</strong>。</p>
+<p>它的操作（<strong>重命名…</strong>、<strong>设置为 Hub…</strong>、<strong>终端</strong>、<strong>重新连接</strong>、<strong>日志</strong>、<strong>移除…</strong>）都在一个菜单里：右上角的 <strong>⋯</strong>，或者在卡片上点右键。离线的机器在卡片上直接显示 <strong>重新连接</strong>。出错时用平常话说清发生了什么、该怎么办；原始错误在提示和日志里。</p>
 <h2 id="invite">用邀请码邀请机器<a class="hash" href="#invite" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Hub 连不过去的机器（在防火墙后面、云服务器）：<strong>添加机器 › 用邀请码邀请它</strong>。在那台机器上装好 Paddock，运行页面上给出的命令（<code>paddock node join …</code>）。之后它会自己连上 Hub，替 Hub 跑 Agent。</p>
 <h2 id="second">第二台机器<a class="hash" href="#second" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -91,11 +95,11 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/hub.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#ssh">通过 SSH 添加机器</a><a href="#invite">用邀请码邀请机器</a><a href="#second">第二台机器</a><a href="#set-hub">让另一台机器当 Hub</a><a href="#headless">没有屏幕的 Hub</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#ssh">通过 SSH 添加机器</a><a href="#card">机器卡片</a><a href="#invite">用邀请码邀请机器</a><a href="#second">第二台机器</a><a href="#set-hub">让另一台机器当 Hub</a><a href="#headless">没有屏幕的 Hub</a></aside>
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../../docs/hub/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/hub/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
 </div></footer>
 

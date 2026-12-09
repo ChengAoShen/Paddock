@@ -52,6 +52,7 @@
     <a href="../privacy/">隐私与安全</a>
     <a href="../troubleshooting/">排查问题</a>
     <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
   </nav>
 </aside>
 
@@ -74,6 +75,14 @@
 <tr><td>流水线</td><td>按阶段依次进行，自动交接</td></tr>
 </tbody></table></div>
 <p>同一页还能开 <strong>目标</strong>（一个 Agent 一直做到目标达成）和 <strong>自动规则</strong>（见<a href="../rules/">规则</a>）。</p>
+<p>主控没能启动时，它的团队会被删掉，启动失败不会留下空团队。</p>
+<h2 id="permissions">权限<a class="hash" href="#permissions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>每个 Agent 的权限在它自己那一行里选，用 Paddock 的四种模式，每个程序都一样：<strong>改动前询问</strong>、<strong>自动允许编辑</strong>、<strong>只读规划</strong> 和 <strong>免审批</strong>。程序做不到的模式是灰的，并写明原因。每一行一开始是 <strong>Agent 程序</strong> 页里这个程序的默认模式，没有设就是 <strong>改动前询问</strong>。</p>
+<ul>
+<li>不止一个 Agent 时，<strong>全部设为</strong> 把所有 Agent 设成同一种模式。</li>
+<li>新加的工作 Agent 沿用主控的模式。</li>
+<li>顾问和审查者只读：它们那一行写明这一点，不能改。</li>
+</ul>
 <h2 id="lead">主控和工作 Agent<a class="hash" href="#lead" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>一个团队只有一个主控。主控用 Paddock 的团队工具把活分给工作 Agent；工作 Agent 可以是任何程序、任何厂商的模型，在你网络里的任何一台机器上。工作 Agent 做完会回来汇报，团队里的消息显示在团队看板上。</p>
 <p>可以在 <strong>任何</strong> 一个 Agent 下面添加 Agent：侧栏那一行的 <strong>＋</strong>（<strong>在它下面添加 Agent…</strong>）、它的菜单、顶栏路径的列表，或者关系图。</p>
@@ -84,14 +93,14 @@
 <li>其他情况是一次 <strong>交接</strong>：一个新对话坐到同一个座位上，名字、角色、团队、队列和目标都不变。原来的对话保留为它的历史；新对话开头有一行“由 … 交接而来”，点开就是原来那段。</li>
 </ul>
 <p>所以 Claude Code 做到一半，可以把座位交给 Codex，工作接着往下走。</p>
-<h2 id="review">完成后审查<a class="hash" href="#review" aria-hidden="true" tabindex="-1">#</a></h2>
+<h2 id="review">审查<a class="hash" href="#review" aria-hidden="true" tabindex="-1">#</a></h2>
 <p><strong>审查</strong>（在每轮改动文件那一行上、改动面板里，或者 <strong>⋯</strong> 里）发起一次审查：</p>
 <ul>
 <li><strong>审什么</strong>：未提交的改动、与某个分支相比的改动，或者某一个提交。</li>
 <li><strong>谁来审</strong>：它自己（程序有自己的审查命令就用它的）、团队里另一个 Agent，或者新开一个审查者，程序和模型由你挑。默认是团队里用别家厂商模型的 Agent，没有就是它自己。</li>
 </ul>
 <p>别的 Agent 的意见以审查卡片回来，带 <strong>发回给作者</strong>，点了就作为作者的下一条消息交给它。</p>
-<p><strong>完成后审查…</strong> 给团队成员加一条规则：它报告完成时，审查者来看，意见自动交回，最多 N 轮（默认 2 轮）。最后一轮之后照常提交报告，并注明。</p>
+<p><strong>添加审查…</strong>（在对话的 <strong>⋯</strong> 里；开团队时是 <strong>添加审查</strong> 开关）给团队成员加一条规则：它报告完成时，审查者来看，意见自动交回，最多 N 轮（默认 2 轮）。最后一轮之后照常提交报告，并注明。</p>
 <h2 id="advisor">顾问<a class="hash" href="#advisor" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>在 <strong>执行者 + 顾问</strong> 里，顾问是只读的更强模型。执行者需要时去咨询它，你也可以自己 <strong>问问顾问…</strong>。任何团队的主控都可以 <strong>添加顾问…</strong>。</p>
 <h2 id="sleep">做完的成员会休眠<a class="hash" href="#sleep" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -102,11 +111,11 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/teams.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#start">开一个团队</a><a href="#lead">主控和工作 Agent</a><a href="#handoff">换程序或换模型</a><a href="#review">完成后审查</a><a href="#advisor">顾问</a><a href="#sleep">做完的成员会休眠</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#start">开一个团队</a><a href="#permissions">权限</a><a href="#lead">主控和工作 Agent</a><a href="#handoff">换程序或换模型</a><a href="#review">审查</a><a href="#advisor">顾问</a><a href="#sleep">做完的成员会休眠</a></aside>
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../../docs/teams/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/teams/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
 </div></footer>
 

@@ -1,12 +1,14 @@
 # Extensions
 
+![Extensions: the Popular row of skills, and the tabs Skills, MCP and Installed](/img/docs/extensions-en.jpg)
+
 The **Extensions** page adds skills and MCP servers to every agent program. Its three tabs: **Skills** and **MCP** are the catalog, **Installed** is what the library already has. Install something once and every program on the Hub that can use it gets it.
 
 ## Where the catalog comes from {#catalog}
 
-The catalog is one file on Paddock's website (`https://paddock.ing/catalog/v1.json`). Entries are chosen by GitHub stars, and a person has read every skill's SKILL.md and every MCP server's README: the one-line summary, when it is used, what it needs, the licence and the risk notes come from what was read. The catalog is refreshed weekly.
+The catalog is one file on Paddock's website (`https://paddock.ing/catalog/v1.json`). Entries are chosen by GitHub stars, and a person has read every skill's SKILL.md and every MCP server's README: the one-line summary, when it is used, what it needs, the licence and the risk notes come from what was read. The page gives the catalog's date.
 
-The Hub fetches it at most once a day, or when you refresh, and keeps the copy in Paddock's data folder. Offline, the page shows that copy and says from which day. The phone's Extensions page asks its Hub, so you can browse and install from the phone too.
+The Hub fetches it at most once a day, and keeps the copy in Paddock's data folder. Offline, the page shows that copy and says from which day. The phone's Extensions page asks its Hub, so you can browse and install from the phone too.
 
 **Paddock lists and links; it does not redistribute.** A skill is downloaded from its author's own repository, and an MCP server is started by the program from its own source. Licences and risk notes are the authors': cards mark "Non-commercial only" and "Risk", the detail says what the licence means, and the choice is yours.
 

@@ -10,7 +10,7 @@
 <sub>All Plan · All Agent · All Device</sub>
 
 <a href="https://github.com/ChengAoShen/Paddock/releases/latest"><img src="https://img.shields.io/github/v/release/ChengAoShen/Paddock?style=flat-square&color=1f6feb&label=release" alt="Release"></a>
-<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-111111?style=flat-square" alt="Platforms">
+<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-111111?style=flat-square" alt="Platforms">
 <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Built with Go and MyGo"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/ChengAoShen/Paddock?style=flat-square" alt="MIT License"></a>
 
@@ -36,7 +36,8 @@
 - **换个 Agent，接着做**：上下文直接移交，对话连同图片、工具结果和文件改动，一键交给另一家的 Agent（Claude Code → Codex → Qwen Code）。
 - **Agent 网与手机**：自己的机器、公司的机器、GPU 服务器联成一张网，SSH 一键部署；手机随时看进度、滑动审批、继续对话，随身带着一个 Agent 团队。
 - **秘书 Bot**：一个有长久记忆的常驻 Bot，记住你的喜好，替你盯着所有团队，只汇报需要你处理的事，并在每条审批旁给出建议，一键采纳。
-- **统一额度池**：Claude、ChatGPT、Gemini、Kimi、智谱、OpenCode Go 等订阅和本地模型合在一起，用完自动换账号，把每一份额度用满。
+- **一个额度池，请求去向看得见**：Claude、ChatGPT、Gemini、Kimi、智谱、OpenCode Go 等订阅和本地模型合在一起，用完自动换账号；分组让一个名字代表几个模型，请求去向图看清哪个 Agent 在请求、哪个模型回答、记在哪个账号上。
+- **热门技能和 MCP，一键安装**：从 GitHub 上星标高的技能和 MCP 服务器里按分类挑选，装到你用的每个 Agent 程序；装之前看清它是什么、谁写的、什么许可证；目录定期更新。
 - **Go 原生**：界面原生绘制，不用网页引擎，最低的内存占用做最多的事。
 
 ## 快速开始
@@ -93,6 +94,18 @@
 
 支持 Claude Code、Codex、Antigravity、DeepSeek Harness、OpenCode、Qwen Code、Kimi Code、Copilot CLI、Pi、Hermes、OpenClaw、Cursor CLI、Cline、Grok Build、Qoder、Goose 等，每个 Agent 都能一键指向额度池，也可以直连自己的订阅。
 
+### 请求去向
+
+**路由与分组**把最近 5 分钟、1 小时或今天的请求画成流向：谁在请求、请求的是哪个模型或分组、实际由哪个模型回答、记在哪个账号上。分组是一个名字代表几个模型（`group/coding`、`group/cheap`……），额度池挑合适的用，账号用完就换下一个。
+
+<img src="docs/images/routing-light.png" width="900" alt="路由与分组：请求从 Agent 经分组流向模型和实际使用的账号">
+
+### 扩展：技能和 MCP 服务器
+
+**扩展**按分类列出 GitHub 上热门的技能和 MCP 服务器（热门、本周新增、编程、网页、文档、设计……）。每一项都写明来源仓库、作者、星标和许可证，以及安装会做什么，看过再装。技能一键安装；MCP 服务器先打开详情。Paddock 链接到作者的仓库，从固定的提交安装到你用的每个 Agent 程序，也能一处更新、处处移除。
+
+<img src="docs/images/extensions-light.png" width="900" alt="扩展：一行行热门技能，带仓库、星标和安装按钮">
+
 ### 一张 Agent 网，装进口袋
 
 自己的机器、公司的机器、学校服务器上的 Agent 联动协作：SSH 一键部署（服务器上无需安装）或配对码加入，主控可以把任务派到另一台机器上。iOS、Android 加入同一张网：右滑允许、左滑拒绝审批，查看进度，继续对话。
@@ -100,6 +113,8 @@
 ### Go 原生
 
 后端、网关、桌面与手机客户端全部用 Go 编写，界面由 GPU 原生绘制，不用网页引擎，用最低的内存占用实现最多的功能。
+
+隐私：Paddock 不收集任何统计。**设置 › 隐私**里有两个开关，默认都关：把密钥遮盖后再发给厂商，以及在局域网里把额度池共享给你的其他机器（[详情](https://paddock.ing/zh/docs/privacy/)）。
 
 ## 和同类产品的对比
 
@@ -119,6 +134,10 @@
 感谢 [magpie](https://github.com/yetone/magpie)（MIT）：Paddock 接入各家订阅的部分代码参考并改编自它。
 
 感谢 [LINUX DO](https://linux.do) 社区。
+
+## 参与贡献
+
+欢迎报告问题、提想法和发 Pull Request：见 [CONTRIBUTING.md](CONTRIBUTING.md)。在 App 里，**设置 › 诊断 › 报告问题**会替你填好一份 issue。
 
 ## 许可
 

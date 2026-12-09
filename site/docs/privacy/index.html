@@ -52,6 +52,7 @@
     <a href="../privacy/" aria-current="page">Privacy and security</a>
     <a href="../troubleshooting/">Troubleshooting</a>
     <a href="../faq/">FAQ</a>
+    <a href="../changelog/">Changelog</a>
   </nav>
 </aside>
 
@@ -72,9 +73,36 @@
 <h2 id="stays">What stays<a class="hash" href="#stays" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li>Sign-ins and API keys stay on the Hub. Machines that run Agents for it never receive them: their model requests go back to the Hub. Phones never receive them.</li>
-<li>The gateway listens only on this machine (<code>127.0.0.1</code>).</li>
+<li>The gateway listens only on this machine (<code>127.0.0.1</code>). The one exception is the pool-sharing port, while <a href="#share">Share subscriptions on the local network</a> is on.</li>
 <li>Phones and laptops connect to the Hub over an encrypted channel that only a device you paired can open. A paired device can be revoked at once from <strong>Devices</strong>.</li>
 </ul>
+<h2 id="switches">The two privacy switches<a class="hash" href="#switches" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>Settings › Privacy</strong> has two switches. Both are off by default.</p>
+<h3 id="mask">Mask secrets<a class="hash" href="#mask" aria-hidden="true" tabindex="-1">#</a></h3>
+<p>With it on, the Hub&#39;s gateway replaces the secrets in what it sends a model vendor with placeholders such as <code>{{GITHUB_TOKEN_k3v9x2mq}}</code>, and puts the real values back in the vendor&#39;s answer. The Agent and the tools it runs get the real values; the vendor only ever sees placeholders.</p>
+<ul>
+<li>What it recognises: vendors&#39; API keys and tokens (<code>sk-…</code>, <code>ghp_…</code>, AWS, Google, Slack, GitLab, Stripe, Hugging Face), JWTs, private key blocks, <code>Bearer</code> headers, passwords in connection strings, and <code>KEY=VALUE</code> lines (<code>.env</code>, shell, YAML) whose name says secret and whose value looks random. A value recognised once is masked wherever it appears afterwards.</li>
+<li>Where: prompts, tool results and file contents, in all four protocols (Anthropic, OpenAI Chat, Responses, Gemini), streamed or not; also when an Agent&#39;s own Claude sign-in is passed through to Anthropic.</li>
+<li>The same value is always the same placeholder on one Hub (across restarts too), so vendors&#39; prompt caches keep working. Images, base64 and fields a vendor needs back unchanged (ids, signatures, encrypted reasoning) are left alone.</li>
+<li>A request with nothing to mask is relayed untouched. A request masking cannot read is held back, never sent as written.</li>
+<li>The conversation&#39;s header line says how many were masked (&#34;3 masked&#34;).</li>
+<li>Logs, diagnostics and conversation exports are always masked, whatever the switch says.</li>
+</ul>
+<p><strong>What it protects against</strong>: the vendor (and its logs or training data) seeing recognisable secrets in your prompts, tool output and files.</p>
+<p><strong>What it does not</strong>: secrets it does not recognise (passwords of no known shape, secrets written in words) still go out; the agent program and its tools see the real values; sessions that bypass Paddock&#39;s gateway are not masked; a placeholder the model rewrites (changes its case, say) cannot be put back.</p>
+<h3 id="share">Share subscriptions on the local network<a class="hash" href="#share" aria-hidden="true" tabindex="-1">#</a></h3>
+<p>With it on, Paddock on other machines on the same local network can use this machine&#39;s pool.</p>
+<ul>
+<li>Only machines you add can: under <strong>Add a machine</strong>, <strong>Show a code</strong> gives a one-time code (good for 10 minutes, once); paste it on the other machine under <strong>Settings › Privacy › Use another machine&#39;s pool</strong> and click <strong>Join</strong>. Pairing uses the same encrypted handshake as pairing a phone; afterwards every request is encrypted and authenticated as that machine. An unpaired machine gets nothing.</li>
+<li>While on, the Hub listens on its own port of the local network (the gateway&#39;s port + 4, 3539 by default) and Settings shows the address; off, it stops listening and connected machines are dropped at once.</li>
+<li>Credentials never leave this machine: the other machine sends model requests; this machine&#39;s gateway picks an account, calls the vendor and streams the answer back.</li>
+<li>Each machine is listed with what it used today and in all; it can be given daily request and token limits, and removed at any time (its next request is refused).</li>
+<li>On the borrowing machine, <strong>Subscriptions</strong> shows one more card, <strong>From &lt;machine&gt;</strong>. Routing uses its own subscriptions first and then that pool, or that pool first with <strong>Before this machine&#39;s own</strong>.</li>
+<li>There is no automatic discovery: joining is by code, which carries the address.</li>
+<li>Sharing a subscription beyond its owner may be against the provider&#39;s terms; the choice is yours.</li>
+</ul>
+<p><strong>What it protects against</strong>: unpaired devices on the network, removed machines and ordinary paired devices (phones) cannot use the pool; a borrowing machine never receives a key or token and cannot reach the Hub&#39;s other services (conversations, terminals, settings).</p>
+<p><strong>What it does not</strong>: a borrowing machine&#39;s prompts go to the vendor through this machine and count against your account; a paired machine can use the pool up to its limits until removed; the open port 3539 is visible on the network while sharing is on (though nothing is served without pairing).</p>
 <h2 id="log">The log<a class="hash" href="#log" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Paddock keeps a log of what it did and what went wrong, on each machine, for 7 days and at most 20 MB (<strong>Settings › Diagnostics</strong>: on, off, normal or detailed). It never holds prompts, replies, file contents or diffs. Keys, tokens, headers, proxy passwords and pairing secrets are removed from every line before it is written, emails are shortened, and your home folder is written as <code>~</code>. The routing log records which model and account served each request, never what was said.</p>
 <h2 id="diagnostics">The diagnostics bundle<a class="hash" href="#diagnostics" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -88,16 +116,17 @@
 <li>for one conversation (its <strong>⋯ › Copy this conversation&#39;s diagnostics…</strong>): the kinds and times of its events and its errors, never their contents.</li>
 </ul>
 <p>It is at most 120,000 characters, redacted as the log is, and you see all of it before it is copied. Nothing is sent: you paste it where you choose.</p>
+<p><strong>Report a problem…</strong> (in <strong>Settings › Diagnostics › Feedback</strong>, <kbd>⌘K</kbd> or the <strong>Help</strong> menu) shows what a report holds, a summary of this bundle without the log unless you tick it, and hands it to GitHub&#39;s issue form in your browser, a mail or the clipboard. Paddock sends nothing itself. See <a href="../troubleshooting/#diagnostics">Troubleshooting</a>.</p>
 </article>
 <nav class="dpn"><a class="prev" href="../data/"><small>Previous</small><b>Where data lives</b></a><a class="next" href="../troubleshooting/"><small>Next</small><b>Troubleshooting</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/privacy.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#leaves">What leaves your machines</a><a href="#stays">What stays</a><a href="#log">The log</a><a href="#diagnostics">The diagnostics bundle</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#leaves">What leaves your machines</a><a href="#stays">What stays</a><a href="#switches">The two privacy switches</a><a href="#mask" class="h3">Mask secrets</a><a href="#share" class="h3">Share subscriptions on the local network</a><a href="#log">The log</a><a href="#diagnostics">The diagnostics bundle</a></aside>
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/privacy/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">Changelog</a><a href="../../zh/docs/privacy/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
 </div></footer>
 

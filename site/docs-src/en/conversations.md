@@ -21,6 +21,7 @@ Under the composer are the conversation's **program**, **model**, **mode** and *
 |---|---|
 | Ask before changes | Asks before each edit and command |
 | Auto-allow edits | Edits go ahead, commands ask |
+| Read-only plan | Reads and plans; changes nothing |
 | Bypass | Runs on its own (network and destructive commands still ask) |
 
 <kbd>⏎</kbd> sends. Attach images and files by dropping or pasting them; type `@` to mention a file or an Agent, `/` for the program's commands.
@@ -56,3 +57,11 @@ Each answer ends with a line of the files the turn changed, with lines added and
 When no account in the pool can serve the model, the turn ends with "Out of allowance, back at 23:05" and a card says who rests and until when. At that time Paddock tells the Agent to go on, by itself. **Stop waiting** cancels it. Another account is used at once when there is one.
 
 <kbd>⌘F</kbd> finds text in the conversation.
+
+## Projects {#projects}
+
+The sidebar groups conversations by project, the folder they work in. A project is listed only while it has a conversation or a team on the lists.
+
+- **Remove from list…** in a project's menu archives its conversations. The files on disk stay; the conversations can be restored from **Conversations**.
+- A project whose folder was deleted stays only while something in it is at work. It is marked **Folder no longer exists**, and nothing new can be started in it.
+- A folder on a disk that is not connected is not a deleted one: the project stays, marked **Disk not connected**, with nothing new started in it until the disk is back.

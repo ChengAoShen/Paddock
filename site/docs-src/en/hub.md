@@ -13,6 +13,12 @@ Your network has one **Hub**: the machine that keeps the Agents, conversations, 
 
 The machine then shows on the page and in the sidebar, and you can pick it when you start a team or send a worker. Its Agents use the Hub's pool: sign-ins and keys stay on the Hub, and the machine's model requests go back to the Hub through the link. If the link drops, those requests wait for it (up to 15 minutes) and Agents keep running.
 
+## A machine's card {#card}
+
+Each machine on **Devices › Machines** has a card in three lines: its name, tags and status; its system and how the Hub reaches it; what it does now (idle, or how many conversations run, and its CPU load). Under them, its agent programs are one row of marks; **Show details** unfolds their names and versions with the machine's address and its background service. A machine older than the Hub shows **Update available**.
+
+Its actions (**Rename…**, **Set as Hub…**, **Terminal**, **Reconnect**, **Logs**, **Remove…**) are in one menu: the **⋯** at the top right, or a right click on the card. An offline machine shows **Reconnect** on the card itself. Errors say in plain words what happened and what to do; the original text is in the tooltip and the log.
+
 ## Invite a machine with a code {#invite}
 
 For a machine the Hub cannot reach (behind a firewall, a cloud VM): **Add a machine › Invite it with a code**. Install Paddock there and run the command the page shows (`paddock node join …`). The machine then reaches the Hub by itself and runs Agents for it.

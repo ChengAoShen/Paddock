@@ -43,6 +43,7 @@ var (
 	reImage   = regexp.MustCompile(`!\[([^\]]*)\]\(([^)\s]+)\)`)
 	reLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 	reBold    = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	reEm      = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*]*[^\s*])?)\*([^\w*]|$)`)
 	reTag     = regexp.MustCompile(`<[^>]+>`)
 	reSpace   = regexp.MustCompile(`\s+`)
 )
@@ -378,7 +379,7 @@ func (r *renderer) figure(alt, src string) error {
 	return nil
 }
 
-// inline is one line's HTML: code, keys, links, bold.
+// inline is one line's HTML: code, keys, links, bold, *em*.
 func (r *renderer) inline(s string) (string, error) {
 	var b strings.Builder
 	parts := strings.Split(s, "`")
@@ -410,10 +411,13 @@ func (r *renderer) inline(s string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		t = reBold.ReplaceAllString(t, "<strong>$1</strong>")
+		for range 2 { // twice: one match takes the character between two
+			t = reEm.ReplaceAllString(t, "$1<em>$2</em>$3")
+		}
 		b.WriteString(t)
 	}
-	return b.String(), nil
+	// bold last, over the whole line: it may hold `code`
+	return reBold.ReplaceAllString(b.String(), "<strong>$1</strong>"), nil
 }
 
 // target is where a link goes from this page, and whether it leaves the

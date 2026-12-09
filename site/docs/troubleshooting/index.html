@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Troubleshooting · Paddock Docs</title>
-<meta name="description" content="Detailed under Level also records each request&#39;s route and each Agent&#39;s start and stop; turn it on, reproduce the problem, then copy. From a terminal: paddoc…">
+<meta name="description" content="Report a problem… is in Settings › Diagnostics › Feedback, in the command palette (⌘K) and in the Help menu (Report a Problem…). It shows exactly what the re…">
 <link rel="icon" href="../../img/icon-dark.png">
 <link rel="alternate" hreflang="zh-CN" href="../../zh/docs/troubleshooting/">
 <link rel="stylesheet" href="../../style.css">
@@ -52,6 +52,7 @@
     <a href="../privacy/">Privacy and security</a>
     <a href="../troubleshooting/" aria-current="page">Troubleshooting</a>
     <a href="../faq/">FAQ</a>
+    <a href="../changelog/">Changelog</a>
   </nav>
 </aside>
 
@@ -61,11 +62,18 @@
 <p class="dgroup">Reference</p>
 <h1>Troubleshooting</h1>
 <h2 id="diagnostics">Report a problem<a class="hash" href="#diagnostics" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>Report a problem…</strong> is in <strong>Settings › Diagnostics › Feedback</strong>, in the command palette (<kbd>⌘K</kbd>) and in the <strong>Help</strong> menu (<strong>Report a Problem…</strong>). It shows exactly what the report holds: Paddock&#39;s version, the system and a summary of the diagnostics, masked. The recent log goes in only when you tick <strong>Attach the recent log</strong>. Then:</p>
+<ul>
+<li><strong>Open on GitHub</strong> opens GitHub&#39;s issue form in your browser with this filled in, for you to read, add what you did and what you saw, and submit.</li>
+<li><strong>Copy diagnostics</strong> puts it on the clipboard.</li>
+<li><strong>Email</strong> opens a mail to <code>help@paddock.ing</code> in your mail app.</li>
+</ul>
+<p>Paddock sends nothing itself.</p>
+<p>For more detail:</p>
 <ol>
-<li>Open <strong>Settings › Diagnostics</strong> and click <strong>Copy diagnostics…</strong>. You see everything before it is copied; it holds no conversation, file contents or keys.</li>
+<li><strong>Copy diagnostics…</strong> in <strong>Settings › Diagnostics</strong> copies the whole bundle. You see everything before it is copied; it holds no conversation, file contents or keys.</li>
 <li>If the problem is in one conversation, use its <strong>⋯ › Copy this conversation&#39;s diagnostics…</strong> too.</li>
 <li>If the Hub is another machine, copy the Hub&#39;s diagnostics as well (the dialog offers <strong>Get the Hub&#39;s diagnostics</strong>).</li>
-<li>Paste it into a <a href="https://github.com/ChengAoShen/Paddock/issues" target="_blank" rel="noopener">GitHub issue</a> with what you did and what you saw.</li>
 </ol>
 <p><strong>Detailed</strong> under <strong>Level</strong> also records each request&#39;s route and each Agent&#39;s start and stop; turn it on, reproduce the problem, then copy. From a terminal: <code>paddock diagnose</code> and <code>paddock logs --since 15m</code>.</p>
 <h2 id="messages">Common messages<a class="hash" href="#messages" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -86,9 +94,9 @@
 <h2 id="surprises">Things that surprise people<a class="hash" href="#surprises" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>The window closed but Paddock still runs.</strong> The red button hides the window, like <kbd>⌘W</kbd>; Paddock keeps running in the menu bar so your Agents and phone keep working. <kbd>⌘Q</kbd> quits, and asks first when Agents run or devices are connected.</li>
-<li>**A <code>/login</code> in Claude Code did not change the pool.<strong> A program&#39;s own sign-in is in the pool only when its </strong>Add to the pool** switch is on (see <a href="../subscriptions/#kinds">Subscriptions</a>).</li>
+<li><strong>A <code>/login</code> in Claude Code did not change the pool.</strong> A program&#39;s own sign-in is in the pool only when its <strong>Add to the pool</strong> switch is on (see <a href="../subscriptions/#kinds">Subscriptions</a>).</li>
 <li><strong>Replies through the pool arrive all at once.</strong> Claude Code through the pool sends a whole message at a time.</li>
-<li><strong>A Codex, Qwen Code or OpenCode Agent that started alone and then joined a team may not have the team tools yet.</strong> These programs may not reload their tool list; start the conversation again.</li>
+<li><strong>A Kimi Code Agent that started alone and then joined a team has no team tools yet.</strong> Kimi keeps the tools its conversation started with; a new conversation has them. (A lone Codex that joins a team is started again on its own conversation, with the line &#34;Team tools connected&#34;; Qwen Code and OpenCode have the team tools from the start.)</li>
 <li><strong>Claude Code ignores the SOCKS proxy.</strong> Give it an <code>http://</code> proxy (see <a href="../proxy/">Network proxy</a>).</li>
 <li><strong>An Agent on another machine stopped when the Hub did.</strong> Agents elsewhere use the Hub&#39;s pool; they go on when it is back.</li>
 </ul>
@@ -101,7 +109,7 @@
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/troubleshooting/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">Changelog</a><a href="../../zh/docs/troubleshooting/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
 </div></footer>
 

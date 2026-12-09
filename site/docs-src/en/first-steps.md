@@ -25,7 +25,7 @@ You can also skip the pool: an Agent set to use its own sign-in talks to its ven
 1. Press <kbd>⌘N</kbd> (<kbd>Ctrl</kbd>+<kbd>N</kbd> on Windows and Linux), or the **＋** beside a project in the sidebar.
 2. Pick the **Project**: a folder on the machine the agents run on. A git repository is best: each Agent then works in its own copy (a worktree).
 3. Keep **Single agent**, write what it should do, and pick the program and model.
-4. **Permissions**: **Auto-allow edits** is the default (edits go ahead, commands ask). **Ask before changes** asks for every edit and command; **Bypass** runs on its own.
+4. **Permission**, in the Agent's row: **Ask before changes** is the default unless the program has its own default. **Auto-allow edits** lets edits go ahead and asks for commands; **Bypass** runs on its own. See [Teams](teams#permissions).
 5. Click **Start** (or <kbd>⌘</kbd><kbd>⏎</kbd>). The conversation opens.
 
 ![A conversation: the agent's steps, a change waiting for approval, the composer with program, model and mode](/img/docs/conversation-en.jpg)

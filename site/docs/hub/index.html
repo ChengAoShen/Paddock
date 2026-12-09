@@ -52,6 +52,7 @@
     <a href="../privacy/">Privacy and security</a>
     <a href="../troubleshooting/">Troubleshooting</a>
     <a href="../faq/">FAQ</a>
+    <a href="../changelog/">Changelog</a>
   </nav>
 </aside>
 
@@ -70,6 +71,9 @@
 <li>Paddock connects, puts itself there and starts its agent service. It takes up to a minute the first time. Nothing has to be installed on that machine beforehand.</li>
 </ol>
 <p>The machine then shows on the page and in the sidebar, and you can pick it when you start a team or send a worker. Its Agents use the Hub&#39;s pool: sign-ins and keys stay on the Hub, and the machine&#39;s model requests go back to the Hub through the link. If the link drops, those requests wait for it (up to 15 minutes) and Agents keep running.</p>
+<h2 id="card">A machine&#39;s card<a class="hash" href="#card" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Each machine on <strong>Devices › Machines</strong> has a card in three lines: its name, tags and status; its system and how the Hub reaches it; what it does now (idle, or how many conversations run, and its CPU load). Under them, its agent programs are one row of marks; <strong>Show details</strong> unfolds their names and versions with the machine&#39;s address and its background service. A machine older than the Hub shows <strong>Update available</strong>.</p>
+<p>Its actions (<strong>Rename…</strong>, <strong>Set as Hub…</strong>, <strong>Terminal</strong>, <strong>Reconnect</strong>, <strong>Logs</strong>, <strong>Remove…</strong>) are in one menu: the <strong>⋯</strong> at the top right, or a right click on the card. An offline machine shows <strong>Reconnect</strong> on the card itself. Errors say in plain words what happened and what to do; the original text is in the tooltip and the log.</p>
 <h2 id="invite">Invite a machine with a code<a class="hash" href="#invite" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>For a machine the Hub cannot reach (behind a firewall, a cloud VM): <strong>Add a machine › Invite it with a code</strong>. Install Paddock there and run the command the page shows (<code>paddock node join …</code>). The machine then reaches the Hub by itself and runs Agents for it.</p>
 <h2 id="second">A second computer<a class="hash" href="#second" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -91,11 +95,11 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/hub.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#ssh">Add a machine over SSH</a><a href="#invite">Invite a machine with a code</a><a href="#second">A second computer</a><a href="#set-hub">Make another machine the Hub</a><a href="#headless">A Hub without a screen</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#ssh">Add a machine over SSH</a><a href="#card">A machine&#39;s card</a><a href="#invite">Invite a machine with a code</a><a href="#second">A second computer</a><a href="#set-hub">Make another machine the Hub</a><a href="#headless">A Hub without a screen</a></aside>
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/hub/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">Changelog</a><a href="../../zh/docs/hub/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
 </div></footer>
 
