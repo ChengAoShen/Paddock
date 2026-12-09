@@ -373,19 +373,8 @@ func loadGoogleFile(app googleApp, path string) (*googleAuth, error) {
 }
 
 func jwtEmail(tok string) string {
-	parts := strings.Split(tok, ".")
-	if len(parts) < 2 {
-		return ""
-	}
-	b, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return ""
-	}
-	var c struct {
-		Email string `json:"email"`
-	}
-	_ = json.Unmarshal(b, &c)
-	return c.Email
+	email, _ := jwtClaims(tok)["email"].(string)
+	return email
 }
 
 // googleAuth is one Google sign-in. Refreshed tokens are kept in memory:

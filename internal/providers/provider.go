@@ -8,7 +8,6 @@ import (
 	"context"
 	"net/http"
 	"sync"
-	"time"
 
 	"paddock/internal/modelinfo"
 	"paddock/internal/netproxy"
@@ -227,10 +226,4 @@ func newReq(ctx context.Context, url string, body []byte) (*http.Request, error)
 // HTTPClient is shared by every provider. No overall timeout: streams are long.
 // It follows this machine's proxy setting (netproxy); a provider's own
 // "proxy" gets its own client (ClientFor).
-var HTTPClient = &http.Client{Transport: &http.Transport{
-	Proxy:                 netproxy.Proxy,
-	MaxIdleConnsPerHost:   16,
-	IdleConnTimeout:       90 * time.Second,
-	ResponseHeaderTimeout: 5 * time.Minute,
-	ForceAttemptHTTP2:     true,
-}}
+var HTTPClient = streamClient(netproxy.Proxy)

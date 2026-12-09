@@ -579,6 +579,11 @@ type seat struct {
 
 func (s seat) PoolState() *pool.State { return &s.a.State }
 
+// at names seat s as where the entry's request went.
+func (e *RouteEntry) at(s seat) {
+	e.Provider, e.Upstream, e.Account, e.AccountID = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID
+}
+
 // Load and Group are pool.Loaded: new conversations spread over a model's
 // accounts by how many are on each now.
 func (s seat) Load() int  { return s.load }
@@ -711,7 +716,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			// never moved (claudebridge room: stuck). No account's fault, and
 			// every account of the provider shares the same processes: the
 			// agent is told to try again by itself, as for an overloaded API.
-			entry.Provider, entry.Upstream, entry.Account, entry.AccountID = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID
+			entry.at(s)
 			entry.Status, entry.Reason = http.StatusServiceUnavailable, aerr.msg
 			w.Header().Set("Retry-After", "30")
 			w.Header().Set("X-Should-Retry", "true")
@@ -720,12 +725,13 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		}
 		if aerr != nil && aerr.canceled {
 			// The agent went away: nobody failed (no rest, no refusal).
-			entry.Provider, entry.Upstream, entry.Account, entry.AccountID = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID
+			entry.at(s)
 			entry.Status, entry.Reason, entry.Canceled = StatusCanceled, "cancelled by the agent", true
 			return
 		}
 		if done {
-			entry.Provider, entry.Upstream, entry.Account, entry.AccountID, entry.Status = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID, http.StatusOK
+			entry.at(s)
+			entry.Status = http.StatusOK
 			entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
 			entry.OutputTokens = in.used.OutputTokens
 			entry.CostUSD = in.cost
@@ -802,7 +808,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	resting, freeAt := g.restingFor(targets)
 	entry.Resting = resting
 	if last != nil {
-		entry.Provider, entry.Upstream, entry.Account, entry.AccountID = lastSeat.t.Provider.ID(), lastSeat.t.Model, lastSeat.a.Label, lastSeat.a.ID
+		entry.at(lastSeat)
 	} else {
 		// none was tried: the first account the model has, resting
 		entry.Provider, entry.Upstream = targets[0].Provider.ID(), targets[0].Model
