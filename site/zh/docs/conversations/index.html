@@ -52,6 +52,7 @@
     <a href="../privacy/">隐私与安全</a>
     <a href="../troubleshooting/">排查问题</a>
     <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
   </nav>
 </aside>
 
@@ -71,12 +72,13 @@
 <li>打开的列在重启后还在。</li>
 </ul>
 <h2 id="composer">给 Agent 写消息<a class="hash" href="#composer" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>输入框下方是这段对话的 <strong>程序</strong>、<strong>模型</strong>、<strong>模式</strong> 和 <strong>推理强度</strong>。三种模式：</p>
+<p>输入框下方是这段对话的 <strong>程序</strong>、<strong>模型</strong>、<strong>模式</strong> 和 <strong>推理强度</strong>。四种模式：</p>
 <div class="table"><table>
 <thead><tr><th>模式</th><th>Agent 怎么做</th></tr></thead>
 <tbody>
 <tr><td>改动前询问</td><td>每次编辑和命令前都询问</td></tr>
 <tr><td>自动允许编辑</td><td>编辑直接进行，命令会询问</td></tr>
+<tr><td>只读规划</td><td>只读和做计划，不改动任何东西</td></tr>
 <tr><td>免审批</td><td>Agent 自行运行，联网和破坏性命令仍会询问</td></tr>
 </tbody></table></div>
 <p><kbd>⏎</kbd> 发送。图片和文件可以拖进来或粘贴；输入 <code>@</code> 提到某个文件或 Agent，输入 <code>/</code> 用程序自己的命令。</p>
@@ -103,16 +105,23 @@
 <h2 id="allowance">额度用完<a class="hash" href="#allowance" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>额度池里没有账号能服务这个模型时，这一轮结束，显示“额度已用完，23:05 恢复”，卡片上写着谁在休息、休息到几点。到点后 Paddock 会自动让 Agent 接着做。<strong>停止等待</strong> 可以取消。有别的账号可用时会立刻换过去。</p>
 <p><kbd>⌘F</kbd> 在对话里查找。</p>
+<h2 id="projects">项目<a class="hash" href="#projects" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>侧栏按项目，也就是对话所在的文件夹，把对话分组。项目只在它还有列表上的对话或团队时才列出。</p>
+<ul>
+<li>项目菜单里的 <strong>从列表移除…</strong> 把它的对话归档。磁盘上的文件不动；对话可以在 <strong>对话</strong> 页恢复。</li>
+<li>文件夹被删掉的项目，只在里面还有东西在干活时留着，标着 <strong>文件夹不存在</strong>，不能在里面开新的工作。</li>
+<li>文件夹在未连接的磁盘上，不算删掉：项目留着，标着 <strong>磁盘未连接</strong>，磁盘接回来之前不能在里面开新的工作。</li>
+</ul>
 </article>
 <nav class="dpn"><a class="prev" href="../concepts/"><small>上一页</small><b>一页看懂概念</b></a><a class="next" href="../teams/"><small>下一页</small><b>团队</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/conversations.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#columns">并排</a><a href="#composer">给 Agent 写消息</a><a href="#working">它在干活时</a><a href="#approvals">审批</a><a href="#branch">分出去</a><a href="#goal">目标</a><a href="#turn">每轮之后</a><a href="#allowance">额度用完</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#columns">并排</a><a href="#composer">给 Agent 写消息</a><a href="#working">它在干活时</a><a href="#approvals">审批</a><a href="#branch">分出去</a><a href="#goal">目标</a><a href="#turn">每轮之后</a><a href="#allowance">额度用完</a><a href="#projects">项目</a></aside>
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../../docs/conversations/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/conversations/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
 </div></footer>
 

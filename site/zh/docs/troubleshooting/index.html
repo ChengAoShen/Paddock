@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>排查问题 · Paddock 文档</title>
-<meta name="description" content="级别 选 详细，还会记下每次请求的路由、每个 Agent 的启动和退出；打开它，重现一次问题，再复制。终端里：paddock diagnose 和 paddock logs --since 15m。">
+<meta name="description" content="报告问题… 在 设置 › 诊断 › 反馈 里，也在命令面板（⌘K）和 帮助 菜单里。它把报告里的内容原样列出来：Paddock 的版本、系统、诊断信息的摘要，都打过码。只有勾选 附上最近的日志，最近的日志才会放进去。然后：">
 <link rel="icon" href="../../../img/icon-dark.png">
 <link rel="alternate" hreflang="en" href="../../../docs/troubleshooting/">
 <link rel="stylesheet" href="../../../style.css">
@@ -52,6 +52,7 @@
     <a href="../privacy/">隐私与安全</a>
     <a href="../troubleshooting/" aria-current="page">排查问题</a>
     <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
   </nav>
 </aside>
 
@@ -61,11 +62,18 @@
 <p class="dgroup">参考</p>
 <h1>排查问题</h1>
 <h2 id="diagnostics">报告问题<a class="hash" href="#diagnostics" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>报告问题…</strong> 在 <strong>设置 › 诊断 › 反馈</strong> 里，也在命令面板（<kbd>⌘K</kbd>）和 <strong>帮助</strong> 菜单里。它把报告里的内容原样列出来：Paddock 的版本、系统、诊断信息的摘要，都打过码。只有勾选 <strong>附上最近的日志</strong>，最近的日志才会放进去。然后：</p>
+<ul>
+<li><strong>在 GitHub 上提交</strong> 在浏览器里打开 GitHub 的 issue 表单，内容已填好；你看过、补上你做了什么、看到了什么，再提交。</li>
+<li><strong>复制诊断信息</strong> 复制到剪贴板。</li>
+<li><strong>发邮件</strong> 在你的邮件程序里写一封发给 <code>help@paddock.ing</code> 的邮件。</li>
+</ul>
+<p>Paddock 自己什么都不发送。</p>
+<p>需要更详细的：</p>
 <ol>
-<li>打开 <strong>设置 › 诊断</strong>，点 <strong>复制诊断信息…</strong>。复制前你会看到全部内容；里面不含对话内容、文件内容和密钥。</li>
+<li><strong>设置 › 诊断</strong> 里的 <strong>复制诊断信息…</strong> 复制完整的诊断信息。复制前你会看到全部内容；里面不含对话内容、文件内容和密钥。</li>
 <li>问题出在某一段对话里的话，再用它的 <strong>⋯ › 复制这段对话的诊断信息…</strong>。</li>
 <li>Hub 在另一台机器上的话，把 Hub 的诊断信息也复制下来（对话框里有 <strong>获取 Hub 的诊断信息</strong>）。</li>
-<li>贴到一个 <a href="https://github.com/ChengAoShen/Paddock/issues" target="_blank" rel="noopener">GitHub issue</a> 里，写上你做了什么、看到了什么。</li>
 </ol>
 <p><strong>级别</strong> 选 <strong>详细</strong>，还会记下每次请求的路由、每个 Agent 的启动和退出；打开它，重现一次问题，再复制。终端里：<code>paddock diagnose</code> 和 <code>paddock logs --since 15m</code>。</p>
 <h2 id="messages">常见提示<a class="hash" href="#messages" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -86,9 +94,9 @@
 <h2 id="surprises">容易让人意外的<a class="hash" href="#surprises" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>窗口关了，Paddock 还在运行。</strong> 红色关闭按钮只是隐藏窗口，和 <kbd>⌘W</kbd> 一样；Paddock 留在菜单栏里继续运行，你的 Agent 和手机才能接着工作。<kbd>⌘Q</kbd> 才退出，有 Agent 在运行或有设备连着时会先问你。</li>
-<li>**在 Claude Code 里 <code>/login</code> 了，额度池没变。<strong> 程序自己的登录，只有打开它的 </strong>加入额度池** 开关才在池里（见<a href="../subscriptions/#kinds">订阅</a>）。</li>
+<li><strong>在 Claude Code 里 <code>/login</code> 了，额度池没变。</strong> 程序自己的登录，只有打开它的 <strong>加入额度池</strong> 开关才在池里（见<a href="../subscriptions/#kinds">订阅</a>）。</li>
 <li><strong>经额度池的回复一下子整段出现。</strong> 经额度池运行时，Claude Code 的回复一次到达一整条。</li>
-<li><strong>单独启动的 Codex、Qwen Code 或 OpenCode 加入团队后，可能还没有团队工具。</strong> 这几个程序可能不会重新读取工具列表；重新开始这段对话即可。</li>
+<li><strong>单独启动的 Kimi Code 加入团队后，还没有团队工具。</strong> Kimi 一直用对话开始时的那套工具；到下一个新对话才有。（单独的 Codex 加入团队后，Paddock 会在它原来的对话上重新启动它，对话里出现一行“已为它接上团队工具”；Qwen Code 和 OpenCode 一开始就有团队工具。）</li>
 <li><strong>Claude Code 不走 SOCKS 代理。</strong> 给它填 <code>http://</code> 代理（见<a href="../proxy/">网络代理</a>）。</li>
 <li><strong>Hub 一停，另一台机器上的 Agent 也停了。</strong> 其他机器上的 Agent 用的是 Hub 的额度池；Hub 恢复后它们会接着做。</li>
 </ul>
@@ -101,7 +109,7 @@
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../../docs/troubleshooting/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/troubleshooting/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
 </div></footer>
 

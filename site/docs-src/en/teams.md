@@ -18,6 +18,16 @@ Press <kbd>⌘N</kbd> and pick a **team shape**:
 
 The same page also starts **Work toward a goal** (one Agent until the goal is met) and an **Automatic rule** (see [Rules](rules)).
 
+If the lead fails to start, its team is removed, so a failed start leaves no empty team behind.
+
+## Permissions {#permissions}
+
+Each Agent's permission is chosen in its own row, from Paddock's four modes, the same for every program: **Ask before changes**, **Auto-allow edits**, **Read-only plan** and **Bypass**. A mode a program cannot take is greyed out with the reason. A row starts in the program's default mode from **Agent programs**, else **Ask before changes**.
+
+- With more than one Agent, **Set all** gives every Agent one mode.
+- A new worker takes the lead's mode.
+- An advisor and a reviewer only read: their rows show it and cannot be changed.
+
 ## Lead and workers {#lead}
 
 A team has one lead. The lead hands work to workers with Paddock's team tools; workers can be any program on any vendor's model, on any machine of your network. Workers report back when they are done, and the team's messages show on the Team board.
@@ -33,7 +43,7 @@ Each Agent has two choices, **Program** and **Model**, in the same control every
 
 So Claude Code can hand its seat to Codex halfway through a task, and the work goes on.
 
-## Review when done {#review}
+## Review {#review}
 
 **Review** (on a turn's changed-files line, the Changes panel, or the **⋯**) asks for one review:
 
@@ -42,7 +52,7 @@ So Claude Code can hand its seat to Codex halfway through a task, and the work g
 
 Another Agent's findings come back as a review card with **Send back**, which gives them to the author as its next message.
 
-**Review when done…** puts a rule on a team member: when it reports done, the reviewer looks and its findings go back by themselves, at most N rounds (2 by default). After the last round the report goes through, marked.
+**Add a review…** (in the conversation's **⋯**, or the **Add a review** switch when you start a team) puts a rule on a team member: when it reports done, the reviewer looks and its findings go back by themselves, at most N rounds (2 by default). After the last round the report goes through, marked.
 
 ## Advisor {#advisor}
 

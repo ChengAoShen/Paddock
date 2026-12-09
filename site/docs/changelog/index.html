@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog · Paddock Docs</title>
+<meta name="description" content="What changed in each release of Paddock, newest first. Downloads are on GitHub Releases.">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/changelog/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/changelog/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/changelog/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../extensions/">Extensions</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+    <a href="../changelog/" aria-current="page">Changelog</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Reference</p>
+<h1>Changelog</h1>
+<p>What changed in each release of Paddock, newest first. Downloads are on <a href="https://github.com/ChengAoShen/Paddock/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
+<h2 id="v0-0-9">0.0.9<a class="hash" href="#v0-0-9" aria-hidden="true" tabindex="-1">#</a></h2>
+<h3 id="v0-0-9-when-you-update">When you update<a class="hash" href="#v0-0-9-when-you-update" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Empty teams from failed starts disappear.</strong> A start whose lead fails now removes its team, and the Hub&#39;s start sweeps away teams that have no lead and no conversation.</li>
+<li><strong>Kimi&#39;s ask rules are removed.</strong> 0.0.7 and 0.0.8 wrote ask rules for Write and Edit into Kimi&#39;s own config. On the first start agentd takes out the one list Paddock wrote, keeps everything else, and first saves a copy as <code>agents/kimi/config.toml.before-0.0.9</code> in your Paddock folder (written once). Paddock now asks before Kimi&#39;s writes itself, so Kimi no longer asks in your own terminal.</li>
+<li><strong>The two privacy switches now do something, and both are off.</strong> <em>Mask secrets</em> and <em>Share subscriptions on the local network</em> in Settings › Privacy used to change nothing. Turn them on if you want them.</li>
+<li><strong>The Extensions catalog comes from paddock.ing.</strong> The Hub fetches it at most once a day, through the network proxy setting, and keeps an offline copy.</li>
+</ul>
+<h3 id="v0-0-9-extensions">Extensions<a class="hash" href="#v0-0-9-extensions" aria-hidden="true" tabindex="-1">#</a></h3>
+<p>The Library page is now <strong>Extensions</strong>.</p>
+<ul>
+<li><strong>Popular skills and MCP servers, one click.</strong> A catalog of well-starred skills and MCP servers on GitHub, checked by hand and sorted by category, in rows: <em>Popular</em>, <em>New this week</em> and one row per category, with search and <em>See all</em>.</li>
+<li><strong>A detail before you install.</strong> It shows what installing does (the SKILL.md and its links, or the command or URL and any secrets), who wrote it and under which licence.</li>
+<li><strong>One click for a skill.</strong> It installs from its card, with an undo toast. An MCP server, a skill with a risk note, or a collection of more than five opens the detail first; in a collection you pick the skills.</li>
+<li><strong>Paddock links to the authors&#39; repositories and installs from them.</strong> A skill is fetched from a pinned commit; an MCP server runs the pinned command the catalog lists. Nothing is redistributed.</li>
+<li><strong>To every Agent program you use.</strong> An install reaches each program on the machine, and each item says which ones it reached.</li>
+<li><strong>Updates say what changes</strong> before they apply. <em>Installed</em> shows where each item came from and whether an update is waiting.</li>
+<li><strong>Remove everywhere</strong> in one step.</li>
+<li><strong>From the phone too</strong>, and from the terminal: <code>paddock extensions</code>.</li>
+<li><strong>The catalog is published at paddock.ing</strong> and refreshed regularly. A Hub older than the app says it needs updating.</li>
+</ul>
+<h3 id="v0-0-9-privacy">Privacy<a class="hash" href="#v0-0-9-privacy" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Mask secrets</strong> (off by default). The Hub&#39;s gateway swaps recognised secrets in what goes to a model vendor for placeholders such as <code>{{GITHUB_TOKEN_k3v9x2mq}}</code> and puts the real values back in the answer. The Agent and its tools see real values; the vendor sees placeholders. It covers vendors&#39; keys and tokens, JWTs, private keys, <code>Bearer</code> headers, passwords in connection strings and <code>KEY=VALUE</code> secrets, in prompts, tool results and files; the same value keeps the same placeholder, so prompt caches still work. The conversation shows <em>N masked</em>. A request that cannot be read for masking is held back (503), never sent as written. Logs, diagnostics and exports are always masked. Secrets it does not recognise still go out.</li>
+<li><strong>Share subscriptions on the local network</strong> (off by default). Other machines you pair can use this machine&#39;s pool. <em>Add a machine</em> shows a one-time code (10 minutes, used once); paste it on the other machine. The Hub listens on its own port (the gateway&#39;s port + 4, 3539 by default) only while the switch is on. Credentials never leave the lending machine, which picks the account and calls the vendor. Each machine shows what it used, can have daily limits, and is removed at once. The borrowing machine sees the pool on <em>Subscriptions</em>, after its own. Sharing a subscription beyond its owner may be against the provider&#39;s terms.</li>
+<li><strong>Report a problem</strong> (Settings › Diagnostics › Feedback, ⌘K, the Help menu) shows what a report holds and opens GitHub&#39;s issue form, a mail or the clipboard with it. Paddock sends nothing itself.</li>
+</ul>
+<h3 id="v0-0-9-new-task-sign-in">New task &amp; sign-in<a class="hash" href="#v0-0-9-new-task-sign-in" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Permission per row.</strong> Each Agent&#39;s permission is chosen in its own row, with Paddock&#39;s four modes (Bypass among them) for every program. <em>Set all</em> applies one to every row; a new worker takes the lead&#39;s mode; an advisor or reviewer shows read-only; a delegated teammate takes its row&#39;s mode.</li>
+<li><strong>&#34;Add a review…&#34;</strong> The rule is added beside <em>Add an advisor…</em>; it used to read <em>Review when done…</em>.</li>
+<li><strong>The sign-in sheet.</strong> Its foot is <em>Cancel</em> and one main action. While a sign-in waits the sheet is locked and <em>Cancel</em> stops it; when done it closes and marks the new card. Leaving the page cancels a waiting sign-in, so none is left out of sight.</li>
+</ul>
+<h3 id="v0-0-9-subscriptions">Subscriptions<a class="hash" href="#v0-0-9-subscriptions" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Refresh</strong> reads every account&#39;s usage again now. An account that could not be read is tried again; one forced read at most every 5 seconds.</li>
+<li><strong>After a restart</strong> the last usage shows at once, with its age. At start every vendor is read side by side, so a slow one no longer holds back the accounts after it, and opening the page on old data reads again. A read that changes nothing no longer rewrites <code>state.json</code>.</li>
+</ul>
+<h3 id="v0-0-9-projects-devices">Projects &amp; devices<a class="hash" href="#v0-0-9-projects-devices" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>The project list follows what is there.</strong> A project is listed while it has a conversation or a team. <em>Remove from list</em> in its menu archives its conversations. A project whose folder is gone stays only while something in it still works, marked, with nothing new started in it.</li>
+<li><strong>Disk not connected.</strong> A folder on a disk that is not connected is not treated as deleted: its project stays, marked <em>Disk not connected</em>, and nothing new starts in it.</li>
+<li><strong>Machine cards</strong> are three lines, with the programs as one row of marks that unfolds, and one menu for ⋯ and right click. Cards have equal height, and raw agentd lines are gone.</li>
+</ul>
+<h3 id="v0-0-9-agents">Agents<a class="hash" href="#v0-0-9-agents" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Browser tools on first use.</strong> A conversation starts without the browser&#39;s 25 tools (about 4.4-4.9k tokens on every request for Codex, Kimi, Copilot and Goose) and gets them when it first uses the browser. They are kept across restarts, can be turned on from the ⋯ menu, and the header shows it.</li>
+<li><strong>Team tools without a restart.</strong> A lone Codex that joins a team is started again on its conversation, with its context, to get them. Qwen Code and OpenCode have them from the start.</li>
+<li><strong>Kimi asks inside Paddock only.</strong> Paddock asks before Kimi&#39;s writes itself; Kimi in your own terminal is no longer affected.</li>
+</ul>
+<h3 id="v0-0-9-fixed">Fixed<a class="hash" href="#v0-0-9-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Starting from the Hub&#39;s own machine failed with &#34;no node …&#34; on every start in 0.0.8.</li>
+<li>The Secretary&#39;s conversation is named in the app&#39;s language with a real Hub too; on the phone it read English in Chinese.</li>
+<li>Errors say what happened and what to do, in plain words, for ssh, network, Hub, sign-in and vendor failures. The raw text stays in the tooltip or the log.</li>
+<li>Settings, Rules, Browser and New task no longer sit to the right of the other pages: every page&#39;s title and content start at one place.</li>
+</ul>
+<h3 id="v0-0-9-under-the-hood">Under the hood<a class="hash" href="#v0-0-9-under-the-hood" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>A test holds every page&#39;s title and content in line.</li>
+<li>Several tests were made steadier: the sign-in cancel, the start-up read, the client soak test and the alignment test.</li>
+<li>Issue templates and <code>CONTRIBUTING.md</code> were added.</li>
+</ul>
+<h3 id="v0-0-9-known-limits">Known limits<a class="hash" href="#v0-0-9-known-limits" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Kimi Code keeps its first tools when it joins a team alone; the team tools come with its next new conversation.</li>
+<li>Tables in a reply cannot be scrolled sideways with the trackpad yet.</li>
+<li>Pi asks before edits in <em>Auto-allow edits</em> too.</li>
+<li>Not yet verified on real hardware: the red close button and ⌘W in full screen, scanning the pairing code with a phone camera, the network proxy on Windows.</li>
+</ul>
+<h2 id="v0-0-8">0.0.8<a class="hash" href="#v0-0-8" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-09</em></p>
+<h3 id="v0-0-8-three-things-change-when-you-update">Three things change when you update<a class="hash" href="#v0-0-8-three-things-change-when-you-update" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Your data moves to <code>~/.paddock</code>.</strong> On macOS and Linux the first start moves <code>~/.config/paddock</code> there once and leaves a link at the old place. Nothing is moved while another Paddock still uses the old folder. <code>PADDOCK_HOME</code> works as before; Windows is unchanged.</li>
+<li><strong>A new pairing code.</strong> The code a phone scans is short now and has Paddock&#39;s mark in the middle. A phone still on 0.0.7 or older cannot read it: press <em>Paddock on the phone is older? Show the compatible code</em>.</li>
+<li><strong>A program that is not connected to the pool is not started through it.</strong> OpenCode, Kimi Code and the others are refused with a plain line until you connect them on <em>Agent programs</em> or choose their own sign-in. Before, such a program could quietly use its own service.</li>
+</ul>
+<h3 id="v0-0-8-new">New<a class="hash" href="#v0-0-8-new" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Logs you can send.</strong> Settings › <em>Diagnostics</em>: Paddock keeps a log of what it did and what failed (7 days, 20 MB at most), and <em>Copy diagnostics…</em> shows you the text before it copies it. Prompts, replies and file contents are never logged; keys, tokens and passwords are masked. It writes little: nothing while idle, repeats are counted, not repeated.</li>
+<li><strong>Find your way in the sidebar.</strong> Teams are folded until you look at one or it needs you; a folded team shows its most urgent state and a count; finished members fold into one line. A filter box sits above the tree, and the order no longer jumps while agents work.</li>
+<li><strong>The path at the top is a menu.</strong> Click the project, the team or the agent to see what is beside and under it, and go there. ⌘K takes <code>@</code> for agents, <code>#</code> for projects and <code>&gt;</code> for actions.</li>
+<li><strong>Deliverables you can sort through.</strong> The page shows what agents handed in; <em>Other files</em> adds the rest. Filter by type, project or conversation, search by name, sort by time, type or name. Right-click for the menu: rename (the name shown, never the file), remove from the list, show in Finder.</li>
+<li><strong>Rules that explain themselves.</strong> The Rules page says what a rule is and offers three to start from. The editor asks <em>when</em>, <em>where</em> and <em>what</em> in that order and sums the rule up in one sentence before you save.</li>
+<li><strong>More programs do more.</strong> OpenCode, Kimi Code and Pi ask before changes. OpenCode, Qwen Code, Kimi Code, Copilot CLI, Goose, Pi and Hermes switch model inside a conversation. Codex on a model that is not OpenAI&#39;s gets its tools (it had none). <em>Agent programs</em> says for each program what it can do, as measured.</li>
+<li><strong>The Library keeps itself in step.</strong> Skills and MCP servers reach the programs when you add, change or remove one; each item says which programs it reached; an MCP server is started and its tools are shown before it is saved; the files it changes are backed up first.</li>
+<li><strong>Members that are done go to sleep.</strong> Settings › <em>Team</em> sets after how long (30 minutes at first).</li>
+</ul>
+<h3 id="v0-0-8-changed">Changed<a class="hash" href="#v0-0-8-changed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Graph</strong>: at the size it opens, a card shows what its agent is doing (it showed only a name). Selecting a card no longer zooms out. The right column folds to an edge with the number of approvals waiting. In a narrow window a click shows a small card beside the agent.</li>
+<li><strong>Subscriptions</strong>: an account that is back no longer shows as resting; usage is read as soon as the Hub starts; a card with no usage yet says why. Account order is one tidy line.</li>
+<li><strong>Quitting</strong> stops the agents and closes the databases cleanly. Closing the window still leaves Paddock running.</li>
+<li><strong>Settings</strong>: Secretary Bot sits after Messages; <em>Set as Hub</em> is on Devices only; the relay is described as <em>Use the relay when the phone is not on the same network</em>.</li>
+<li>Code blocks and diffs scroll sideways with the trackpad. Notices appear under the top bar, not over the last rows of a page.</li>
+<li>A lone agent carries fewer tools (about 1,200 tokens less on every request).</li>
+<li><code>paddock logs</code>, <code>paddock diagnose</code>.</li>
+</ul>
+<h3 id="v0-0-8-fixed">Fixed<a class="hash" href="#v0-0-8-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>After the model or program of a conversation was changed, an agent added from it got its copy of the code inside another copy.</li>
+<li>A <em>Stop</em> pressed while an agent&#39;s request for approval was on its way left the conversation waiting for ever.</li>
+<li>Changing the model in place was reported as &#34;switched account&#34;.</li>
+<li>A new rule chose Antigravity as its program. A rule could follow a hand-off the wrong way on older teams.</li>
+<li>The Rules page showed &#34;agentd … not found&#34; against an older Hub; it says the Hub needs updating.</li>
+<li>On the website: the demo opened with every team folded, a click covered the Graph with a large panel, and full screen had a band over the right side.</li>
+</ul>
+<h3 id="v0-0-8-known-limits">Known limits<a class="hash" href="#v0-0-8-known-limits" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Not yet verified on real hardware: the red close button and ⌘W in full screen, scanning the new pairing code with a phone camera, the network proxy on Windows, the move to <code>~/.paddock</code> on a machine with Claude sign-ins made through Paddock (if one shows as signed out, sign in again).</li>
+<li>A conversation of Codex, Qwen Code or OpenCode that started alone gets the team tools only after it is restarted, when a teammate is added later.</li>
+<li>Tables in a reply cannot be scrolled sideways with the trackpad yet.</li>
+<li>Pi asks before edits in <em>Auto-allow edits</em> too. Kimi Code asks before changes in its own terminal as well, once connected to the pool.</li>
+<li>Through the pool, Claude Code&#39;s replies arrive a whole message at a time.</li>
+</ul>
+<h2 id="v0-0-7">0.0.7<a class="hash" href="#v0-0-7" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-09</em></p>
+<h3 id="v0-0-7-two-things-change-when-you-update">Two things change when you update<a class="hash" href="#v0-0-7-two-things-change-when-you-update" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>An agent&#39;s own sign-in is no longer in the pool by itself.</strong> The pool uses the sign-ins you add through Paddock. The sign-in of Claude Code, Codex and the other programs on this machine shows on <em>Subscriptions</em> under <em>Found on this machine</em>, with a switch <em>Add to the pool</em>. If your pool used only such a sign-in, turn its switch on after updating. This keeps a <code>/login</code> in the program itself from changing who the pool is.</li>
+<li><strong>A team has one lead.</strong> Teams that gained extra leads when you changed model are tidied at the first start: the conversation in use is the lead, the earlier ones are kept as its history.</li>
+</ul>
+<h3 id="v0-0-7-new">New<a class="hash" href="#v0-0-7-new" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Change the model or the program without disturbing the work.</strong> Every agent of a team has two choices, <em>Program</em> and <em>Model</em>. A model the program can switch to changes in place; otherwise a new conversation takes the same place, and its name, role, team, queue and goal stay. The same control is in the conversation, on the Graph and in a new task.</li>
+<li><strong>Conversations side by side.</strong> ⌘-click an agent, or <em>Open beside</em>, opens it as another column. There is no limit and no tabs; the row scrolls sideways, with a bar under it to drag. ⌘W closes a column, ⌥⌘← and ⌥⌘→ move between them.</li>
+<li><strong>Goal.</strong> One goal per conversation: the agent keeps working until it says the goal is met. Claude Code and Codex use their own goal; other programs get Paddock&#39;s rounds. A goal can have a check command that must pass before it counts as done.</li>
+<li><strong>Review.</strong> A <em>Review</em> button on the files a turn changed: choose what to review and who reviews, the agent itself or another agent (one on another vendor&#39;s model by default). The findings come back as a card with <em>Send back</em>. A team can have the rule <em>when done, X reviews, at most N rounds</em>.</li>
+<li><strong>Rules.</strong> One page for work that starts by itself: at a time, on a push, a pull request or a failed CI run, when files change, or when an agent finishes. Schedules, event triggers and watches became rules; yours are carried over.</li>
+<li><strong>Out of allowance says so.</strong> When no account can serve a model, the turn ends with <em>Out of allowance, back at HH:MM</em>, the conversation waits and goes on by itself at that time. Another account is used at once when there is one.</li>
+<li><strong>Network proxy</strong> in Settings: follow the system, none, or your own address (http, https or socks5), with a <em>Test</em> button. Programs Paddock starts use it too.</li>
+<li><strong>Programs are told what the pool&#39;s models are.</strong> Codex no longer warns that it has no metadata for <code>group/auto</code>; Claude Code, Goose, OpenCode, Kimi Code, Qwen Code, Pi, Copilot CLI, Hermes, Crush, Droid and Codewhale get each model&#39;s context window and abilities in their own format. Eleven programs were run for real to check this.</li>
+<li><strong>Finished team members go to sleep.</strong> A member that has reported and been idle for 30 minutes stops its process and wakes when it is needed. <em>Clean up finished members&#39; copies…</em> lists each member&#39;s checkout and removes only what you confirm.</li>
+<li><strong>The pairing code</strong> is drawn as a round code of dots. It is a standard QR code.</li>
+</ul>
+<h3 id="v0-0-7-changed">Changed<a class="hash" href="#v0-0-7-changed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Subscriptions</strong>: one list, the machine&#39;s own sign-ins first; denser cards, one line per usage window; <em>Add subscription</em> sits beside the type filter.</li>
+<li><strong>Routing</strong>: <em>Try it</em> and <em>Switch accounts</em> are gone; how accounts take turns is set on Subscriptions. An empty tier of a group shows what serves in its place.</li>
+<li><strong>Conversation</strong>: the row of actions is under each reply (it floated over the next message); the working line shows the time and the current step; queued messages, the plan and the goal sit above the composer; the agent tree column is gone, the sidebar&#39;s tree has the team, folded until you look at it or it needs you. Finished turns can fold to their answer (the page&#39;s ⋯).</li>
+<li><strong>Graph</strong>: a click selects an agent and shows its panel at the side, a double click opens it. A conversation that was handed off is no longer drawn as a separate agent.</li>
+<li><strong>New task</strong>: the cards are in three groups: team shape, goal, automatic.</li>
+<li><strong>Agents are given fewer tools</strong>: <code>ask</code> and <code>publish</code> are gone; Claude Code and Codex use their own web search.</li>
+<li><strong>The red close button hides the window</strong>, like ⌘W. Paddock keeps running in the menu bar; ⌘Q quits, and asks first when agents run or devices are connected. <em>Open at Login</em> is in the menu bar menu.</li>
+<li>Up to 25 Claude Code processes run at once on a 16 GB machine (it was 8), by memory; a request past that waits its turn.</li>
+<li><code>paddock goal</code>, <code>paddock review</code> and <code>paddock rule</code> on the command line.</li>
+</ul>
+<h3 id="v0-0-7-fixed">Fixed<a class="hash" href="#v0-0-7-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>A conversation stayed &#34;working&#34; for ever after the allowance ran out.</strong></li>
+<li><strong>Changing the model added a second lead.</strong></li>
+<li><strong>The same person showed twice in the pool</strong>, and a sign-in whose person changed kept the earlier person&#39;s history.</li>
+<li>&#34;8 Claude Code processes are running&#34; errors, and accounts put to rest because of them.</li>
+<li>Through the pool, Claude Code ran in its costlier print mode on current builds. It runs in interactive mode again; replies arrive whole instead of word by word.</li>
+<li>With <code>group/auto</code>, nearly every Claude Code request went to the strongest model.</li>
+<li>A request the agent cancelled counted as a failure of the account; failed requests showed as blank nodes in the flow.</li>
+<li>Closing the Hub&#39;s window with the red button quit the Hub. On a joined machine, Settings › Devices froze while the Hub could not be reached.</li>
+<li>From another machine, opening a folder such as Downloads turned for ever, and a project could not be created.</li>
+<li>⌘W in full screen left a black screen. Settings stuck to the left edge.</li>
+<li>Right-click did nothing on some rows.</li>
+<li>A goal set on Claude Code hung for two minutes.</li>
+<li>A file an agent wrote and then presented never counted as a deliverable.</li>
+</ul>
+<h3 id="v0-0-7-known-limits">Known limits<a class="hash" href="#v0-0-7-known-limits" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Through the pool, Claude Code&#39;s replies arrive a whole message at a time.</li>
+<li>Claude Code does not use a SOCKS proxy: give it an http:// address.</li>
+<li>OpenClaw, Droid and Qoder work wired to the pool in their own window; they cannot be run as a Paddock conversation (OpenClaw needs its own gateway, Droid and Qoder their own sign-in).</li>
+<li>Not yet verified on real hardware: the red close button and ⌘W in full screen on a display that is awake, the network proxy on Windows, scanning the new pairing code with a phone camera.</li>
+<li>Codex with its own adapter may say it cannot write instead of asking in <em>Ask before changes</em>; with Paddock&#39;s driver it asks. OpenCode, Kimi Code and Pi change files without asking in any mode; the mode menu says so.</li>
+<li>If the Hub is down, agents on other machines that use its pool stop until it is back.</li>
+</ul>
+<h2 id="v0-0-6">0.0.6<a class="hash" href="#v0-0-6" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-08</em></p>
+<h3 id="v0-0-6-new">New<a class="hash" href="#v0-0-6-new" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Machines that joined a Hub can run it.</strong> From a joined machine with full permission you can add and remove subscriptions, switch the pool&#39;s settings and edit routing on the Hub. A device with view permission sees them and is told plainly what it may not do.</li>
+<li><strong>Sign-ins on other machines.</strong> Paddock finds agent sign-ins on your other machines and offers <em>Add to the pool</em>. Codex and GitHub Copilot sign-ins are copied to the Hub; Claude&#39;s stays in its machine&#39;s keychain and is not copied.</li>
+<li><strong>Devices in two areas: Machines and Phones.</strong> <em>Phones</em> holds the pairing code; the top bar has a pair-a-phone button. Each machine shows its Paddock version, and the Hub&#39;s card has an <em>Update</em> button that updates it from any machine with full permission.</li>
+<li><strong>Automatic routing groups.</strong> <code>group/auto</code>, <code>group/best</code>, <code>group/balanced</code> and <code>group/fast</code> choose among the models your subscriptions offer and move on when an account runs out. You can create your own groups.</li>
+<li><strong>See where requests go.</strong> Routing has a flow view (agents → groups → accounts), <em>Try it</em> to see which account a model name would reach without sending anything, and export / import of your routing (<code>paddock routing export | import | undo</code> on the command line).</li>
+<li><strong>Advisor.</strong> A team can have an advisor: a read-only agent the others consult, and that reviews the work before the team reports it done.</li>
+<li><strong>Workflows.</strong> Seven kinds of workflow were run end to end with real agents, and eighteen defects in them are fixed (loops that never ended or ended early, steps that lost their inputs, a schedule that fired twice).</li>
+<li><strong>Pictures in the conversation.</strong> When an agent&#39;s message names an image file in its workspace, the picture shows under the message. Files an agent produces now appear in the conversation as cards (they showed only on the Deliverables page).</li>
+<li><strong>Our own download address.</strong> Downloads, the install scripts and automatic updates use <code>dl.paddock.ing</code>, and fall back to GitHub. The list of checksums is signed.</li>
+<li><strong>Phone.</strong> A phone can pair from a machine that is not the Hub; a <code>paddock://pair</code> link opens the app and pairs; <em>Add photos</em> opens the photo library; iPad pages are a centred column.</li>
+</ul>
+<h3 id="v0-0-6-changed">Changed<a class="hash" href="#v0-0-6-changed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Agent programs</strong> is one page with a machine picker at the top right, instead of two modes.</li>
+<li><strong>Set as Hub</strong> replaces &#34;Make this the Hub…&#34;. A machine&#39;s row shows its name with grey tags (<em>This machine</em>, <em>Hub</em>).</li>
+<li>The pairing code&#39;s block has one line of instructions. Pairing reads the same everywhere: <em>Pair with your Hub</em>.</li>
+<li>In Chinese, the bypass mode is 免审批.</li>
+<li>Update files: one delta per release (from the release before); older versions download the full file.</li>
+<li>Much small print was shortened or removed.</li>
+</ul>
+<h3 id="v0-0-6-fixed">Fixed<a class="hash" href="#v0-0-6-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>A phone set to Chinese showed English</strong> (and so did the desktop app opened from Finder on a Chinese system).</li>
+<li>&#34;forbidden: device permission is full&#34; when adding a subscription from a joined machine; &#34;import: gateway: 403&#34; when switching pool settings from one.</li>
+<li>Your own machine showed as offline in the paired devices list.</li>
+<li>&#34;Antigravity CLI&#34; was listed twice.</li>
+<li>An approval that arrived while the phone&#39;s Board was hidden did not show until you switched tabs twice.</li>
+<li>On Android, the Back button stopped the agent that was working.</li>
+<li>On the phone: <em>Scan code</em> opened the scanner on the wrong tab, so nothing appeared; the tab bar covered the fields of a bottom sheet; taps near the edge of the model, mode and effort pills did nothing; the model pill was cut to &#34;claud…&#34;; an unreachable Hub showed internal addresses.</li>
+<li>Through the pool, a Claude Code agent could believe it was in the wrong folder.</li>
+<li>The Secretary Bot&#39;s own tool calls filled its conversation.</li>
+</ul>
+<h3 id="v0-0-6-known-limits">Known limits<a class="hash" href="#v0-0-6-known-limits" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Not yet verified on real hardware: the desktop app updating itself as a Hub from another machine, the command-line update on Linux and Windows, <em>Set as Hub</em> on Windows, and scanning with a real phone camera.</li>
+<li>A Hub that runs the command-line build of 0.0.5 cannot be updated from another machine until it is on 0.0.6.</li>
+<li>A copied Codex sign-in may be signed out on its original machine when the token is renewed. Sign in again there if that happens.</li>
+<li>Through the quota pool, Claude Code runs in its print mode on current Claude Code builds, which uses more of a plan&#39;s allowance.</li>
+<li>Codex in <em>Ask before changes</em> often says the workspace is read-only instead of asking, especially on small models. Tell it to request permission (it then asks before each change), or use <em>Edit</em>.</li>
+<li>On a phone, PDF and HTML deliverables open on the desktop only. iPad uses the phone layout. On Android, the app does not follow the system font size, and the tab bar keeps its old colours after a light/dark switch until the app restarts.</li>
+<li>If the Hub is down, agents on other machines that use its pool stop until it is back.</li>
+</ul>
+<h2 id="v0-0-5">0.0.5<a class="hash" href="#v0-0-5" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-08</em></p>
+<h3 id="v0-0-5-new">New<a class="hash" href="#v0-0-5-new" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Secretary Bot.</strong> One standing bot per Hub that watches every team for you. Ask it what is going on; it briefs you when approvals, messages or errors come in, and puts its advice on an approval (&#34;Secretary Bot suggests: allow&#34;) for you to take in one tap. It is off by default: turn it on in <em>Settings › Secretary Bot</em>, choose its agent and model, and decide whether it only advises or may answer routine approvals. It never answers a dangerous request or a mode request.</li>
+<li><strong>Build a team as you go.</strong> <em>Add an agent…</em> in any conversation makes it a team. On the graph, drag a line from one agent to another to put it under that one, or use <em>Move under…</em> and <em>Detach from team</em>.</li>
+<li><strong>A single agent needs no starting prompt.</strong> Start it and talk.</li>
+<li><strong>Background tasks.</strong> What an agent leaves running after its turn shows in a <em>Background</em> panel, with its output and Stop.</li>
+<li><strong>Codex&#39;s review and goal.</strong> <em>Review changes…</em> lists what Codex finds as a card; <em>Set a goal…</em> keeps Codex working toward an objective, with pause and clear.</li>
+<li><strong>The project&#39;s agents</strong> beside a conversation: the tree column switches between this team and the whole project.</li>
+<li><strong>Planned teammates.</strong> A lead + workers team shows the workers it was set up with as <em>Not started yet</em> until the lead hands out work.</li>
+<li><strong>Web search through the quota pool</strong>, for Claude Code and Codex.</li>
+<li><strong>Machines.</strong> One network of machines, one of them the Hub. <em>Make this the Hub…</em> sets another machine up over SSH (macOS, Linux and Windows); a machine that joined another Hub can pair a phone for it; the <code>paddock</code> command-line build is published with each release.</li>
+<li><strong>Website.</strong> The download button fetches the file for your device; Android gets the APK directly.</li>
+</ul>
+<h3 id="v0-0-5-changed">Changed<a class="hash" href="#v0-0-5-changed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Ask before changes</strong> is the default permission mode: a request that only reads inside the workspace goes ahead; edits and commands ask.</li>
+<li><strong>Paddock decides a conversation&#39;s mode.</strong> Claude Code&#39;s own default mode (for example bypass) is no longer inherited; <em>Agent programs › Claude Code</em> offers to use it here too.</li>
+<li><strong>Stopped conversations</strong> are visible as stopped, with Resume; sending a message resumes one.</li>
+<li><strong>Menus</strong> are grouped and share the app&#39;s glass look; small print across the app is shorter.</li>
+<li>On a phone, <em>New team</em> and <em>Add</em> sit in the page, not above the title.</li>
+</ul>
+<h3 id="v0-0-5-fixed">Fixed<a class="hash" href="#v0-0-5-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><code>model &#34;claude/…&#34; not offered</code> and <code>model &#34;codex/…&#34; not offered</code> when starting on a pool model.</li>
+<li>Through the pool, a lead could not call the team tools or delegate.</li>
+<li><em>bypass · 30 minutes</em> said &#34;Not supported by this data source&#34;; with it, approval rules, <em>Always allow</em> with a scope, a rejection with a reason, question cards and batch answers now work against a real Hub.</li>
+<li>Deleting a conversation left it in the lists. The Board, the timeline and the graph can delete too.</li>
+<li>A message sent to a conversation in terminal mode failed; closing the agent&#39;s terminal did not return to the conversation.</li>
+<li><code>@</code> showed no menu for a single agent or outside a git repository; the <code>/</code> menu cut descriptions short.</li>
+<li>Codex&#39;s &#34;Falling back from WebSockets&#34; warning.</li>
+<li>Adding a machine over SSH was killed as it started (status 137).</li>
+<li>After the Hub crashed, conversations looked alive.</li>
+<li>A sideways swipe went back or forward by accident.</li>
+<li>The thinking pill said <em>default</em>; a hover card named the lead <em>lead</em>; Paddock&#39;s team instructions filled the first message.</li>
+<li>About forty layout and wording defects found in a screen-by-screen review, most of them on the phone and in Chinese.</li>
+</ul>
+<h3 id="v0-0-5-known-limits">Known limits<a class="hash" href="#v0-0-5-known-limits" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Not verified on real hardware in this release: adding a machine over SSH and <em>Make this the Hub…</em> (the Windows path especially), features between two machines, system notifications and phone pushes.</li>
+<li>Through the quota pool, Claude Code runs in its print mode on current Claude Code builds, which uses more of a plan&#39;s allowance than its interactive mode.</li>
+<li>On a phone, PDF and HTML deliverables open on the desktop only.</li>
+<li>A Windows machine made the Hub over SSH runs only while that user is signed in.</li>
+<li>iOS is on TestFlight; the App Store version is in review.</li>
+</ul>
+<h2 id="v0-0-4">0.0.4<a class="hash" href="#v0-0-4" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-08</em></p>
+<h3 id="v0-0-4-new">New<a class="hash" href="#v0-0-4-new" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Send while the agent works.</strong> A message sent during a turn can queue (after this turn), steer (into this turn, at its next step) or stop and send. Enter does the one you choose in <em>Settings › Messages</em>; ⌘Enter does the other. Claude Code and Codex can be steered; other agents read new messages between turns, and the menu says so.</li>
+<li><strong>A queue you can see.</strong> Queued messages show under the conversation: send one now, edit it, reorder or remove it. Stop keeps the queue, paused, instead of dropping it.</li>
+<li><strong>Rewind, edit and fork from any message.</strong> Hover a message (long-press on a phone) to copy it, edit and resend it, rewind code and conversation to it, or fork from it.</li>
+<li><strong>Find in a conversation</strong> with ⌘F. Esc stops the running turn.</li>
+<li><strong>@ a file</strong> of the worktree to attach it; <strong>@ a teammate</strong> at the start of a message sends it to them.</li>
+<li><strong>Slash commands</strong> of Claude Code show in the <code>/</code> menu with the native driver too.</li>
+<li><strong>Side questions.</strong> <code>/btw</code>, the header&#39;s button or ⌘⇧B asks about the work in a side panel: the agent keeps working and the answer stays out of the conversation. Insert an answer into the composer as a quote, or continue the side thread as its own conversation.</li>
+<li><strong>Sub-agents of every agent</strong> show as cards with their latest step, opening to their steps and final message.</li>
+<li><strong>Context use</strong> shows in the session header, with <em>Compact now</em>.</li>
+<li><strong>Each agent&#39;s own settings.</strong> Effort and the agent&#39;s other options (fast mode, Codex&#39;s plan mode…) are in the composer. <em>Agent programs › Defaults</em> sets, per agent, the model, mode, effort, where auto-compact starts, turn and budget limits, extra directories and instructions, where the agent supports them.</li>
+<li><strong>Auto-compact for agents without their own.</strong> Where an agent has no threshold setting but a compact command, Paddock runs it between turns at the threshold you set.</li>
+<li><strong>The quota pool, in detail.</strong><ul><li>A session says how it reaches its models: <em>Quota pool</em>, <em>Direct</em> (the agent&#39;s own sign-in) or one vendor&#39;s accounts only. Forks, hand-offs and splits keep it. <em>Agent programs › Defaults</em> chooses among the three.</li><li>1M-context models and Claude&#39;s fast mode work through the pool where the plan includes them, and say so when they fall back.</li><li>A window of one model family (<em>Week · Opus</em>) no longer rests the whole account.</li><li><em>Switched account: A → B (used up)</em> gives the reason; the session header shows the share of an account&#39;s window this session used; each Subscriptions card shows the sessions on it now.</li></ul></li>
+<li><strong>Claude Code&#39;s account check.</strong> When Claude Code refuses to continue a conversation under another sign-in, Paddock says so and offers to open it in the terminal, continue in a copy, or retry after signing back in. The message is not lost.</li>
+<li><strong>An Inbox</strong> at the top of Conversations lists what needs you: approvals, questions, errors, finished work, messages to you. Mark as read or snooze until something new happens; ⌘J jumps to the next one.</li>
+<li><strong>Notifications</strong> for finished turns, errors, a subscription nearly used up and messages to you, each with its switch in Settings.</li>
+<li><strong>Working with a Hub on another machine.</strong><ul><li><em>Agent programs › Devices</em> shows which machine has which program, and installs on a chosen one.</li><li><em>Browser</em> shows the Hub&#39;s browser, with a viewer to sign in to sites there.</li><li>A <code>localhost</code> link of a session on another machine opens through a forwarded port; <em>Devices</em> lists the forwards.</li><li>New projects choose their folder on the machine the agents run on.</li><li><em>Also run agents on this computer</em> makes this computer a node of the Hub it is connected to.</li></ul></li>
+<li><strong>Phone.</strong> One title per page, with the system&#39;s back button. The Board starts a new team from its title bar; the graph is a page of its own, sized to read. Conversation filters fold behind one button. Approvals are tapped, not swiped.</li>
+</ul>
+<h3 id="v0-0-4-fixed">Fixed<a class="hash" href="#v0-0-4-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>A running Claude Code tool says <em>Running</em>, not <em>Waiting</em>; a Codex command&#39;s output shows as it comes.</li>
+<li>Compactions, retries, rate limits and mode or model changes show as quiet lines in the conversation.</li>
+<li>Tokens and cost in the session header are real.</li>
+<li>Images an agent produces show in the conversation.</li>
+<li>Several messages of an agent in a row are separate paragraphs; a list&#39;s two-digit numbers keep their point.</li>
+<li>Checkpoints and permissions answered by a rule are faint lines; a tool&#39;s path shows from the session&#39;s directory.</li>
+<li>The timeline zooms with a pinch in a browser.</li>
+</ul>
+<h2 id="v0-0-3">0.0.3<a class="hash" href="#v0-0-3" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-07</em></p>
+<h3 id="v0-0-3-new">New<a class="hash" href="#v0-0-3-new" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Sign in right in the app.</strong> <em>Subscriptions › Add subscription</em> is one form: pick a vendor, then sign in with an account or paste an API key.<ul><li>ChatGPT and Claude sign in through the browser; the window comes back by itself, and Codex doesn&#39;t need to be installed.</li><li>GitHub Copilot shows a code to enter on GitHub.</li><li>Coding plans and API keys (GLM, Kimi, DeepSeek, MiniMax and more) take a key.</li></ul></li>
+<li><strong>Edit subscriptions.</strong> A card&#39;s <em>…</em> menu changes a key, removes a key you added, or signs out of an account you signed in to in Paddock.</li>
+<li><strong>Account order.</strong> When a plan has several accounts, choose how they take turns: smart, in order, take turns, least used first, or even pace.</li>
+<li><strong>A menu bar and tray icon</strong> shows what the team is doing and the approvals waiting. ⌘W closes the focused terminal tab, or hides the window.</li>
+<li><strong>Terminal panel.</strong> Terminals (an agent&#39;s own TUI, shells) open as tabs in a panel docked at the bottom of the main window. Drag its top edge to resize, minimize it to its tab strip, or pop a tab out into its own window. Terminals are dark by default.</li>
+<li><strong>Easier SSH hosts.</strong> The add-a-machine sheet lists the hosts from your <code>~/.ssh/config</code> in a short list you can filter. Picking one fills in user@address and its name. An optional password field is used once to install Paddock&#39;s key and is never saved.</li>
+<li><strong>Machines in the sidebar.</strong> Right-click a machine to rename it or open a terminal on it. The &#34;This machine&#34; prefix is gone, and folding <em>Machines</em> also folds <em>Add a machine</em>.</li>
+<li><strong>Another computer as your Hub.</strong> <em>Pair a device</em> now has a <em>Copy link</em> button with the full pairing link; paste it on the other computer under <em>Devices</em>.</li>
+</ul>
+<h3 id="v0-0-3-fixed">Fixed<a class="hash" href="#v0-0-3-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Pinching on the trackpad zooms the timeline without holding Cmd, and the graph zooms at the same rate.</li>
+<li>Quota windows that cover part of a plan are named: <em>Week · Opus</em>, <em>5h · Gemini</em>, <em>5h · Claude &amp; GPT</em>.</li>
+<li>Agent programs lists the installed ones first.</li>
+<li>After setting up this computer, Paddock offers to import the conversations you had in Claude Code, Codex and other agents.</li>
+<li>A session is idle before its turn reports as ended, so a restore or the next prompt right after it no longer reports &#34;a turn is running&#34;.</li>
+<li>Quieter Settings: the Appearance hints are gone, and the relay reads &#34;End-to-end encrypted, nothing leaks&#34;.</li>
+</ul>
+<h2 id="v0-0-2">0.0.2<a class="hash" href="#v0-0-2" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-07</em></p>
+<h3 id="v0-0-2-new">New<a class="hash" href="#v0-0-2-new" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>More accounts, switched automatically.</strong> Sign in to more Claude or ChatGPT accounts from <em>Subscriptions &amp; quotas › Add</em>, and choose how they take turns: smart, in order, take turns, least used first, or even pace. An agent on its own subscription can now move to your next account of the same vendor when one runs out, without using the quota pool.</li>
+<li><strong>A browser for agents.</strong> Paddock runs its own Chrome, Edge, Chromium or Brave with a profile that keeps your sign-ins. Agents on this computer drive it through a <code>browser</code> tool. The new <em>Browser</em> page shows its tabs as they work.</li>
+<li><strong>The desktop app is the Hub.</strong> Phones pair with the app directly, on the same network or through the end-to-end encrypted relay when you&#39;re away. You no longer need to run <code>paddock hub</code>.</li>
+<li><strong>SSH hosts that take a password.</strong> If a host refuses every key, Paddock asks for its password once, installs its own key, and never stores the password.</li>
+<li><strong>Rename machines.</strong> Right-click a machine on the <em>Devices</em> page to rename it. This computer now shows its own name instead of &#34;local&#34;.</li>
+<li><strong>Invite codes from the app.</strong> The app now accepts machines that join with an invite code, and the join command includes this computer&#39;s address.</li>
+<li><strong>New downloads.</strong> Separate macOS installers for Apple silicon and Intel, plus a portable Windows zip.</li>
+</ul>
+<h3 id="v0-0-2-fixed">Fixed<a class="hash" href="#v0-0-2-fixed" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Opened from Finder or a launcher, the app now finds agents installed in <code>~/.local/bin</code>, Homebrew and npm. Claude Code and Codex no longer show as &#34;not installed&#34;.</li>
+<li>Clearer wording when adding an SSH host or using an invite code; agent rows no longer show the protocol label.</li>
+</ul>
+</article>
+<nav class="dpn"><a class="prev" href="../faq/"><small>Previous</small><b>FAQ</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/changelog.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#v0-0-9">0.0.9</a><a href="#v0-0-9-when-you-update" class="h3">When you update</a><a href="#v0-0-9-extensions" class="h3">Extensions</a><a href="#v0-0-9-privacy" class="h3">Privacy</a><a href="#v0-0-9-new-task-sign-in" class="h3">New task &amp; sign-in</a><a href="#v0-0-9-subscriptions" class="h3">Subscriptions</a><a href="#v0-0-9-projects-devices" class="h3">Projects &amp; devices</a><a href="#v0-0-9-agents" class="h3">Agents</a><a href="#v0-0-9-fixed" class="h3">Fixed</a><a href="#v0-0-9-under-the-hood" class="h3">Under the hood</a><a href="#v0-0-9-known-limits" class="h3">Known limits</a><a href="#v0-0-8">0.0.8</a><a href="#v0-0-8-three-things-change-when-you-update" class="h3">Three things change when you update</a><a href="#v0-0-8-new" class="h3">New</a><a href="#v0-0-8-changed" class="h3">Changed</a><a href="#v0-0-8-fixed" class="h3">Fixed</a><a href="#v0-0-8-known-limits" class="h3">Known limits</a><a href="#v0-0-7">0.0.7</a><a href="#v0-0-7-two-things-change-when-you-update" class="h3">Two things change when you update</a><a href="#v0-0-7-new" class="h3">New</a><a href="#v0-0-7-changed" class="h3">Changed</a><a href="#v0-0-7-fixed" class="h3">Fixed</a><a href="#v0-0-7-known-limits" class="h3">Known limits</a><a href="#v0-0-6">0.0.6</a><a href="#v0-0-6-new" class="h3">New</a><a href="#v0-0-6-changed" class="h3">Changed</a><a href="#v0-0-6-fixed" class="h3">Fixed</a><a href="#v0-0-6-known-limits" class="h3">Known limits</a><a href="#v0-0-5">0.0.5</a><a href="#v0-0-5-new" class="h3">New</a><a href="#v0-0-5-changed" class="h3">Changed</a><a href="#v0-0-5-fixed" class="h3">Fixed</a><a href="#v0-0-5-known-limits" class="h3">Known limits</a><a href="#v0-0-4">0.0.4</a><a href="#v0-0-4-new" class="h3">New</a><a href="#v0-0-4-fixed" class="h3">Fixed</a><a href="#v0-0-3">0.0.3</a><a href="#v0-0-3-new" class="h3">New</a><a href="#v0-0-3-fixed" class="h3">Fixed</a><a href="#v0-0-2">0.0.2</a><a href="#v0-0-2-new" class="h3">New</a><a href="#v0-0-2-fixed" class="h3">Fixed</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">Changelog</a><a href="../../zh/docs/changelog/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>
