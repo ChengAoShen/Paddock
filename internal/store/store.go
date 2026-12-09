@@ -60,11 +60,13 @@ func Open(path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return CloseDB(s.db) }
 
-// Pragmas open a database in WAL mode with a small log: SQLite folds the
-// log into the database every 256 pages (1 MB) and cuts its file back to
-// 1 MB after (by default it folds at 4 MB and never cuts, so the log
-// stayed as large as its largest burst). NORMAL syncs at those folds only.
-const Pragmas = "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=wal_autocheckpoint(256)&_pragma=journal_size_limit(1048576)"
+// Pragmas open a database in WAL mode with a log that does not stay large:
+// SQLite folds the log into the database every 1000 pages (4 MB, its
+// default: folding more often copies the same busy pages more often) and
+// now cuts the file back to 1 MB after a fold (by default it never cuts, so
+// the log stayed as large as its largest burst). NORMAL syncs at the folds
+// only.
+const Pragmas = "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=wal_autocheckpoint(1000)&_pragma=journal_size_limit(1048576)"
 
 // CloseDB folds the log into the database, empties it and closes db.
 func CloseDB(db *sql.DB) error {
