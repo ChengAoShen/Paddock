@@ -205,6 +205,11 @@ func view(c *ui.Context, p *nui.Page) {
 func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *client.Workspace, focused bool) {
 	st.dir = det.Agent.Dir
 	p.App.SessionShown(det.Agent.ID)
+	if sub := p.App.TakeSubSeek(det.Agent.ID); sub != "" {
+		if id := subCardOf(det, w, sub); id != "" {
+			st.find.show = id // items.go opens it and scrolls to it
+		}
+	}
 	if isSecretary(det.Agent) { // secretary.go
 		secretarySeen(p, w, det)
 	}

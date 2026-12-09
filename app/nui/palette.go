@@ -2,6 +2,7 @@ package nui
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -52,6 +53,11 @@ func (a *App) paletteItems() []paletteItem {
 			items = append(items, it)
 		}
 	}
+	w := a.Workspace()
+	if q == "" && w != nil {
+		// Nothing typed: the conversations of late first.
+		items = append(items, a.paletteRecent(w)...)
+	}
 	// Actions.
 	acts := T("Actions")
 	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
@@ -80,9 +86,14 @@ func (a *App) paletteItems() []paletteItem {
 	for _, p := range palettePages {
 		add(paletteItem{group: T("Go to"), icon: p.icon, label: TitleOf(p.head), to: "/" + p.head})
 	}
-	w := a.Workspace()
 	if w == nil {
 		return items
+	}
+	if q == "" {
+		return items // the tasks, conversations and projects when searched for
+	}
+	for _, p := range w.Projects {
+		add(paletteItem{group: T("Projects"), icon: "folder", label: p.Name, sub: p.Path, to: "/board?project=" + p.ID})
 	}
 	for _, t := range w.Tasks {
 		if t.Lead == "" {
@@ -97,16 +108,16 @@ func (a *App) paletteItems() []paletteItem {
 		add(paletteItem{group: T("Tasks"), icon: "list.bullet", label: t.Title, sub: sub, to: "/session/" + t.Lead})
 	}
 	for _, ag := range w.Agents {
-		if ag.Role == client.RoleSubagent {
-			continue
+		if InProgram(ag) {
+			continue // after the conversations
 		}
-		sub := ag.ProgramName
-		for _, t := range w.Tasks {
-			if t.ID == ag.TaskID {
-				sub = t.Title + " · " + ag.ProgramName
-			}
+		add(a.paletteAgent(w, ag))
+	}
+	// Sub-agents the programs run: their parent's conversation, at their card.
+	for _, ag := range w.Agents {
+		if InProgram(ag) {
+			add(a.paletteAgent(w, ag))
 		}
-		add(paletteItem{group: T("Conversations"), logo: ag.Icon, name: ag.ProgramName, label: RoleName(ag), sub: sub, hint: ag.Model, to: "/session/" + ag.ID})
 	}
 	// Messages: the full-text search of the conversations, for a query
 	// of two characters or more.
@@ -133,6 +144,47 @@ func (a *App) paletteItems() []paletteItem {
 		}
 	}
 	return items
+}
+
+// paletteAgent is an agent's row: its conversation, or for a sub-agent its
+// program runs, its parent's at its card.
+func (a *App) paletteAgent(w *client.Workspace, ag client.Agent) paletteItem {
+	sub := ag.ProgramName
+	for _, t := range w.Tasks {
+		if t.ID == ag.TaskID {
+			sub = t.Title + " · " + ag.ProgramName
+		}
+	}
+	it := paletteItem{group: T("Conversations"), logo: ag.Icon, name: ag.ProgramName, label: RoleName(ag), sub: sub, hint: ag.Model, to: "/session/" + ag.ID}
+	if InProgram(ag) {
+		parent, id := ag.ParentID, ag.ID
+		it.group, it.to = T("Sub-agents"), "/session/"+parent
+		for _, p := range w.Agents {
+			if p.ID == parent {
+				it.sub = T("Sub-agent of {0}", RoleName(p))
+			}
+		}
+		it.run = func() { a.seekSub(parent, id) }
+	}
+	return it
+}
+
+// paletteRecent are the eight conversations updated last.
+func (a *App) paletteRecent(w *client.Workspace) []paletteItem {
+	var ags []client.Agent
+	for _, ag := range w.Agents {
+		if !IsHistory(ag) && !InProgram(ag) && !ag.Planned {
+			ags = append(ags, ag)
+		}
+	}
+	sort.SliceStable(ags, func(i, j int) bool { return ags[i].Updated.After(ags[j].Updated) })
+	var out []paletteItem
+	for _, ag := range ags[:min(len(ags), 8)] {
+		it := a.paletteAgent(w, ag)
+		it.group, it.hint = T("Recent"), AgoText(ag.Updated)
+		out = append(out, it)
+	}
+	return out
 }
 
 func (a *App) paletteView(c *ui.Context) {

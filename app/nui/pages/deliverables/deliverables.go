@@ -25,7 +25,36 @@ var (
 )
 
 // kindIcon is a kind's icon on its card (session.tsx kindIcon).
-var kindIcon = map[string]string{"image": "image", "pdf": "doc", "markdown": "doc", "code": "code", "diff": "code", "html": "globe"}
+var kindIcon = map[string]string{"image": "image", "pdf": "doc", "markdown": "doc", "code": "code", "diff": "code", "html": "globe", "url": "globe"}
+
+// kindLabel is a kind's word on its card.
+func kindLabel(kind string) string {
+	switch kind {
+	case "image":
+		return nui.T("Image")
+	case "pdf":
+		return "PDF"
+	case "html":
+		return nui.T("Web page")
+	case "markdown":
+		return nui.T("Document")
+	case "diff":
+		return nui.T("Changes")
+	case "url":
+		return nui.T("Link")
+	}
+	return nui.T("Code")
+}
+
+// title is a deliverable's title; the Hub's own English names for a tool's
+// screenshot and a turn's changes are translated.
+func title(d client.Deliverable) string {
+	switch d.Title {
+	case "Screenshot", "Changes":
+		return nui.T(d.Title)
+	}
+	return d.Title
+}
 
 func view(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
@@ -125,7 +154,7 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	card := func(i int) {
 		d := items[i]
 		on := sel != nil && sel.ID == d.ID
-		b := nui.Frost(c, ui.ButtonBase(c).Grow(1).Height(206).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(d.Title)
+		b := nui.Frost(c, ui.ButtonBase(c).Grow(1).Height(206).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(title(d))
 		b.Column()
 		if on {
 			b.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
@@ -137,16 +166,16 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 				thumb(c, p, d)
 			})
 			ui.Column(c).Padding(9, 11).Gap(4).Children(func() {
-				ui.Text(c, d.Title).FontWeight(600).TextColor(k.Text).SingleLine()
+				ui.Text(c, title(d)).FontWeight(600).TextColor(k.Text).SingleLine()
 				ui.Row(c).Gap(6).Children(func() {
 					nui.Logo(c, d.Icon, d.Agent, 12)
 					nui.Faint(c, d.Agent+" · "+titles[d.TaskID]).SingleLine().Shrink(1)
 				})
 				ui.Row(c).Gap(6).Children(func() {
-					nui.Faint(c, d.Kind)
+					nui.Faint(c, kindLabel(d.Kind))
 					nui.Faint(c, "v"+itoa(d.Version))
 					ui.Spacer(c)
-					nui.Faint(c, nui.Ago(d.Created))
+					nui.Faint(c, nui.AgoText(d.Created))
 				})
 			})
 		})

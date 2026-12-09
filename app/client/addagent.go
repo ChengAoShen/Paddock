@@ -15,8 +15,9 @@ import (
 // POST /v1/sessions/{id}/delegate). A conversation in no team becomes the
 // lead of a team of its own with it, so the page reads as a team after.
 type AgentAdder interface {
-	// AddAgent starts a teammate under the lead of the session's team, with
-	// the task told to it, and returns its session.
+	// AddAgent starts a teammate under in.Parent (an agent of the
+	// session's team; the lead when empty), with the task told to it, and
+	// returns its session.
 	AddAgent(ctx context.Context, sessionID string, in AddAgentInput) (string, error)
 }
 
@@ -31,6 +32,8 @@ type AddAgentInput struct {
 	Device  string `json:"device,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Task    string `json:"task"`
+	// Parent is the agent it works under and reports to (default the lead).
+	Parent string `json:"parent,omitempty"`
 }
 
 var _ AgentAdder = (*Live)(nil)
@@ -86,6 +89,10 @@ func (m *Mock) AddAgent(ctx context.Context, id string, in AddAgentInput) (strin
 	if p := m.agentLocked(lead); p != nil && p.Role != RoleLead {
 		p.Role = RoleLead // a solo agent is the lead once it has a teammate
 	}
+	under := lead
+	if p := m.agentLocked(in.Parent); p != nil && p.TaskID == t.ID && p.Role != RoleSubagent && p.Role != RoleHistory {
+		under = p.ID
+	}
 	aid := fmt.Sprintf("%s-add%d", t.ID, 1)
 	for k := 2; m.agentLocked(aid) != nil; k++ {
 		aid = fmt.Sprintf("%s-add%d", t.ID, k)
@@ -93,7 +100,7 @@ func (m *Mock) AddAgent(ctx context.Context, id string, in AddAgentInput) (strin
 	now := time.Now().UTC().Truncate(time.Second)
 	prog := nonEmpty(in.Program, from.Program)
 	// Named by the person, or left for the sample's role names to give.
-	a := Agent{ID: aid, TaskID: t.ID, ParentID: lead, Name: in.Name, DelegatedBy: "you", Role: RoleWorker, Program: prog, ProgramName: nonEmpty(mockProgramName(prog), prog),
+	a := Agent{ID: aid, TaskID: t.ID, ParentID: under, Name: in.Name, DelegatedBy: "you", Role: RoleWorker, Program: prog, ProgramName: nonEmpty(mockProgramName(prog), prog),
 		Icon: IconFor(prog), Model: in.Model, ModelIcon: IconFor(in.Model), Device: nonEmpty(in.Device, from.Device), Effort: in.Effort,
 		Status: StatusStarting, Activity: zh("Starting in a new worktree"), Branch: t.Branch, Started: now, Updated: now,
 		TaskDesc: in.Task, Timeline: []Span{{Start: now, Kind: "think", Label: "Start"}}}

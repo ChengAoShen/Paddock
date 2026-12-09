@@ -44,6 +44,31 @@ func mimeOf(path string, data []byte) string {
 	return ""
 }
 
+// noiseDirs are folders whose files are never picked up by themselves:
+// dependencies, caches and build output (presenting one still works).
+var noiseDirs = map[string]bool{
+	"node_modules": true, "vendor": true, "dist": true, "build": true, "target": true,
+	"__pycache__": true, "venv": true,
+}
+
+// noise reports whether a file a tool wrote sits in a dependency, cache,
+// build or hidden folder (or is hidden itself), judged by its path inside
+// the session's folder (by the whole path when outside it).
+func noise(dir, p string) bool {
+	rel := p
+	if dir != "" {
+		if r, err := filepath.Rel(dir, p); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			rel = r
+		}
+	}
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if noiseDirs[part] || (strings.HasPrefix(part, ".") && part != "." && part != "..") {
+			return true
+		}
+	}
+	return false
+}
+
 // detectDeliverables registers files a completed tool call produced
 // (screenshots, pages, PDFs, reports, images) and images in its output.
 func (h *Hub) detectDeliverables(row store.Session, b store.Block, images []acp.ContentBlock) {
@@ -53,6 +78,9 @@ func (h *Hub) detectDeliverables(row store.Session, b store.Block, images []acp.
 		}
 		if !filepath.IsAbs(p) && row.Dir != "" {
 			p = filepath.Join(row.Dir, p)
+		}
+		if noise(row.Dir, p) {
+			continue
 		}
 		if _, err := h.deliverFile(row, p, "", "auto"); err != nil {
 			h.log.Debug("deliverable", "path", p, "err", err)
@@ -86,6 +114,11 @@ func (h *Hub) deliverFile(row store.Session, path, title, source string) (store.
 	if err != nil {
 		return store.Deliverable{}, err
 	}
+	// One key per file however it was named (present resolves links, a
+	// tool call's path may not: /tmp and /private/tmp on macOS).
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
 	if fi.IsDir() {
 		return store.Deliverable{}, fmt.Errorf("%s is a directory", path)
 	}
@@ -105,8 +138,11 @@ func (h *Hub) deliverData(row store.Session, path, title, source string, data []
 		return store.Deliverable{}, err
 	}
 	_ = h.db.PutAttachment(store.Attachment{Hash: a.Hash, Mime: a.Mime, Size: a.Size})
-	return h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, Path: path, Title: title, Kind: kindOf(path)},
-		store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: source}), nil
+	v := store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: source}
+	if source != "auto" {
+		v.PresentedBy = row.ID
+	}
+	return h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, Path: path, Title: title, Kind: kindOf(path)}, v), nil
 }
 
 // remote reports whether a session runs on another machine (a node).
@@ -130,7 +166,8 @@ func (h *Hub) readSessionFile(x store.Session, p string) (string, []byte, error)
 	return full, data, err
 }
 
-// deliver records a deliverable version and announces new ones.
+// deliver records a deliverable version and announces new ones (and
+// ones newly presented).
 func (h *Hub) deliver(d store.Deliverable, v store.Version) store.Deliverable {
 	out, added, err := h.db.AddDeliverable(d, v)
 	if err != nil {

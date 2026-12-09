@@ -243,14 +243,34 @@ type Version struct {
 	Hash    string    `json:"hash,omitempty"`
 	Mime    string    `json:"mime,omitempty"`
 	Size    int64     `json:"size,omitempty"`
-	Source  string    `json:"source,omitempty"` // present | auto | image | publish
+	Source  string    `json:"source,omitempty"` // present | auto | image | message | publish
 	Created time.Time `json:"created"`
+	// PresentedBy is the session that presented this version (present,
+	// image, message), and Presented when.
+	PresentedBy string    `json:"presented_by,omitempty"`
+	Presented   time.Time `json:"presented,omitzero"`
+}
+
+// upgrades reports whether delivering unchanged content with source to
+// replaces from: a file a tool wrote ("auto") that the agent then
+// presents, generates or names in a reply becomes that, and presenting
+// anything not yet presented makes it presented.
+func upgrades(from, to string) bool {
+	switch {
+	case to == "" || to == "auto" || to == from:
+		return false
+	case to == "present":
+		return true
+	}
+	return from == "auto" || from == ""
 }
 
 // AddDeliverable records d with version v. Deliverables are keyed by
 // team, session and path (or URL); delivering the same key again adds a
 // version unless the content hash is unchanged. It returns the
-// deliverable and whether a version was added.
+// deliverable and whether it changed: a version was added, or the
+// unchanged latest version was presented (its source upgraded, presenter
+// and time recorded).
 func (s *Store) AddDeliverable(d Deliverable, v Version) (Deliverable, bool, error) {
 	key := d.Path
 	if key == "" {
@@ -281,12 +301,25 @@ func (s *Store) AddDeliverable(d Deliverable, v Version) (Deliverable, bool, err
 	if err != nil {
 		return d, false, err
 	}
+	presented := ""
+	if v.PresentedBy != "" {
+		presented = now()
+	}
 	if len(cur.Versions) > 0 && v.Hash != "" && cur.Versions[0].Hash == v.Hash {
-		return cur, false, nil
+		if !upgrades(cur.Versions[0].Source, v.Source) {
+			return cur, false, nil
+		}
+		if _, err := s.db.Exec(`UPDATE deliverable_versions SET source=?, presented_by=?, presented=? WHERE deliverable_id=? AND n=?`,
+			v.Source, v.PresentedBy, presented, id, cur.Versions[0].N); err != nil {
+			return cur, false, err
+		}
+		_, _ = s.db.Exec(`UPDATE deliverables SET updated=? WHERE id=?`, now(), id)
+		cur, err = s.deliverable(id)
+		return cur, true, err
 	}
 	v.N = cur.Latest + 1
-	if _, err := s.db.Exec(`INSERT INTO deliverable_versions(deliverable_id, n, hash, mime, size, source, created) VALUES(?,?,?,?,?,?,?)`,
-		id, v.N, v.Hash, v.Mime, v.Size, v.Source, now()); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO deliverable_versions(deliverable_id, n, hash, mime, size, source, created, presented_by, presented) VALUES(?,?,?,?,?,?,?,?,?)`,
+		id, v.N, v.Hash, v.Mime, v.Size, v.Source, now(), v.PresentedBy, presented); err != nil {
 		return cur, false, err
 	}
 	_, _ = s.db.Exec(`UPDATE deliverables SET updated=? WHERE id=?`, now(), id)
@@ -315,18 +348,21 @@ func (s *Store) deliverable(id string) (Deliverable, error) {
 	if err != nil {
 		return d, err
 	}
-	rows, err := s.db.Query(`SELECT n, hash, mime, size, source, created FROM deliverable_versions WHERE deliverable_id=? ORDER BY n DESC`, id)
+	rows, err := s.db.Query(`SELECT n, hash, mime, size, source, created, presented_by, presented FROM deliverable_versions WHERE deliverable_id=? ORDER BY n DESC`, id)
 	if err != nil {
 		return d, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var v Version
-		var c string
-		if err := rows.Scan(&v.N, &v.Hash, &v.Mime, &v.Size, &v.Source, &c); err != nil {
+		var c, p string
+		if err := rows.Scan(&v.N, &v.Hash, &v.Mime, &v.Size, &v.Source, &c, &v.PresentedBy, &p); err != nil {
 			return d, err
 		}
 		v.Created = parseTime(c)
+		if p != "" {
+			v.Presented = parseTime(p)
+		}
 		d.Versions = append(d.Versions, v)
 	}
 	if len(d.Versions) > 0 {
@@ -336,7 +372,8 @@ func (s *Store) deliverable(id string) (Deliverable, error) {
 }
 
 // Deliverables lists deliverables, newest first, filtered by team and/or
-// session when given.
+// session when given. Without a session, the deliverables of
+// conversations in the bin or archived are left out.
 func (s *Store) Deliverables(team, session string) ([]Deliverable, error) {
 	var where []string
 	var args []any
@@ -345,6 +382,8 @@ func (s *Store) Deliverables(team, session string) ([]Deliverable, error) {
 	}
 	if session != "" {
 		where, args = append(where, "session_id=?"), append(args, session)
+	} else {
+		where = append(where, `NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=deliverables.session_id AND (s.archived != '' OR s.deleted != ''))`)
 	}
 	q := `SELECT id FROM deliverables`
 	if len(where) > 0 {

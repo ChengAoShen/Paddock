@@ -17,11 +17,12 @@ import (
 
 // sheet is the sheet's state: one at a time, kept while the app runs.
 type sheet struct {
-	open bool
-	from string // the session it was opened on
-	m    client.Member
-	name string
-	task string
+	open  bool
+	from  string // the session it was opened on
+	under string // the agent it is to work under
+	m     client.Member
+	name  string
+	task  string
 	// tried: Start was pressed with nothing to do, so the field says so.
 	tried bool
 	busy  bool
@@ -38,6 +39,40 @@ func Open(w *client.Workspace, session string) {
 		prog = a.Program
 	}
 	cur = sheet{open: true, from: session, m: newtask.DefaultMember(w, prog)}
+	// Under the agent it was opened on, where one can be (else the lead).
+	lead, _ := leadOf(w, session)
+	cur.under = lead.ID
+	for _, a := range parents(w, session) {
+		if a.ID == session {
+			cur.under = session
+		}
+	}
+}
+
+func init() {
+	nui.AddAgentUnder = func(a *nui.App, id string) {
+		Open(a.Workspace(), id)
+		// The session page and the board draw the sheet.
+		if path := a.Router.Path(); !strings.HasPrefix(path, "/session/") && !strings.HasPrefix(path, "/board") {
+			a.Go("/session/" + id)
+		}
+	}
+}
+
+// parents are the agents of session's team a new one can work under: not
+// a history, a sub-agent its program runs, nor one not started yet.
+func parents(w *client.Workspace, session string) []client.Agent {
+	from, ok := agentOf(w, session)
+	if !ok {
+		return nil
+	}
+	var out []client.Agent
+	for _, a := range w.Agents {
+		if a.TaskID == from.TaskID && !nui.IsHistory(a) && a.Role != client.RoleSubagent && !a.Planned {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // Shown tells whether the sheet is open.
@@ -80,12 +115,10 @@ func View(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return
 	}
 	s := &cur
-	lead, self := leadOf(w, s.from)
-	leadName := nui.RoleName(lead)
 	title := nui.T("Add an agent")
 	// typed text, or a start under way, is not lost to a stray click
 	busy := nui.Busy(s.busy || strings.TrimSpace(s.name) != "" || strings.TrimSpace(s.task) != "")
-	body := func() { form(c, p, w, s, leadName, self) }
+	body := func() { form(c, p, w, s) }
 	foot := func() { footer(c, p, w, s) }
 	if !p.Phone {
 		nui.SheetDialog(c, &s.open, title, 560, body, foot, busy)
@@ -109,7 +142,7 @@ func View(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	})
 }
 
-func form(c *ui.Context, p *nui.Page, w *client.Workspace, s *sheet, leadName string, self bool) {
+func form(c *ui.Context, p *nui.Page, w *client.Workspace, s *sheet) {
 	k := nui.Tok(c)
 	ui.Column(c).Gap(14).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
@@ -142,18 +175,29 @@ func form(c *ui.Context, p *nui.Page, w *client.Workspace, s *sheet, leadName st
 		})
 		ui.Column(c).Gap(6).Children(func() {
 			nui.SectLabel(c, nui.T("Works under"))
-			row := ui.Row(c).Gap(8).Padding(0, 12).MinHeight(32).Radius(nui.RBtn).Background(k.Well).AlignItems(ui.Center)
-			if p.Phone {
-				row.MinHeight(44)
-			}
-			row.Children(func() {
-				label := leadName
-				if !self {
-					label = nui.T("It joins {0}'s team", leadName)
+			under := s.under
+			var opts []nui.Option
+			for _, a := range parents(w, s.from) {
+				opts = append(opts, nui.Option{Value: a.ID, Label: nui.RoleName(a), Logo: a.Icon})
+				if a.ID == s.under {
+					under = nui.RoleName(a)
 				}
-				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
-			})
-			ui.Text(c, nui.T("It works on its own and reports to {0} when done.", leadName)).
+			}
+			if len(opts) > 1 {
+				dd := nui.Dropdown(c, &s.under, opts, nui.DropdownOpts{Field: true})
+				if p.Phone {
+					dd.MinHeight(44)
+				}
+			} else {
+				row := ui.Row(c).Gap(8).Padding(0, 12).MinHeight(32).Radius(nui.RBtn).Background(k.Well).AlignItems(ui.Center)
+				if p.Phone {
+					row.MinHeight(44)
+				}
+				row.Children(func() {
+					ui.Text(c, under).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
+				})
+			}
+			ui.Text(c, nui.T("It works on its own and reports to {0} when done.", under)).
 				FontSize(nui.FSXs).LineHeight(1.5).TextColor(k.Text3)
 		})
 		if s.err != "" {
@@ -190,7 +234,7 @@ func begin(p *nui.Page, w *client.Workspace, s *sheet) {
 	}
 	s.busy, s.err = true, ""
 	in := client.AddAgentInput{Program: s.m.Program, Model: s.m.Model, Mode: s.m.Mode, Effort: s.m.Effort, Device: s.m.Device,
-		Name: strings.TrimSpace(s.name), Task: s.task}
+		Name: strings.TrimSpace(s.name), Task: s.task, Parent: s.under}
 	from := s.from
 	var id string
 	var fail error
