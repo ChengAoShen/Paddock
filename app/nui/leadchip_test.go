@@ -20,7 +20,10 @@ func TestPhoneSampleChipSharesRow(t *testing.T) {
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
 	for _, c := range []struct{ path, button string }{{"/board", "New team"}, {"/quotas", "Add subscription"}, {"/me", ""}} {
-		tt := ui.NewTester(a.PhoneView(c.path), 402, 2000)
+		// 560 wide, not a phone's 402: with no system bar the tester's page
+		// draws its own large title in this row (a phone's system draws it),
+		// and with Linux's wider font the three did not fit in 402.
+		tt := ui.NewTester(a.PhoneView(c.path), 560, 2000)
 		tt.Frame()
 		tt.Frame()
 		chip, ok := tt.AccessByRole(ui.RoleButton, "Sample workspace")
