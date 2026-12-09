@@ -202,6 +202,9 @@ func (r Roots) places() []Place {
 	return out
 }
 
+// systemVolumes are macOS's own volumes it may mount under /Volumes.
+var systemVolumes = map[string]bool{"Recovery": true, "Preboot": true, "VM": true, "Update": true, "xarts": true, "iSCPreboot": true, "Hardware": true}
+
 // volumeDirs lists the mounted disks (a test replaces it).
 var volumeDirs = mountedVolumes
 
@@ -230,7 +233,7 @@ func mountedVolumes() []string {
 		}
 		for _, e := range ents {
 			name := e.Name()
-			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "com.apple.") {
+			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "com.apple.") || systemVolumes[name] {
 				continue
 			}
 			p := filepath.Join(parent, name)
