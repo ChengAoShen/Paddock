@@ -21,6 +21,7 @@ var zhNativeSession = map[string]string{
 	"The agent needs you to sign in.": "Agent 需要你先登录。",
 	"The agent could not find it (it may have been removed).": "Agent 找不到它（可能已被删除）。",
 	"Paddock: the team changed":                               "Paddock：团队有变动",
+	"Paddock: the advisor":                                    "Paddock：顾问",
 	"Paddock: a side question":                                "Paddock：旁问",
 	"Paddock: team messages":                                  "Paddock：团队消息",
 	"you":                                                     "你",
