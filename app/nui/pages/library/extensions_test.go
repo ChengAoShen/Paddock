@@ -367,3 +367,46 @@ func TestBusyWords(t *testing.T) {
 		t.Errorf("zh: %q", got)
 	}
 }
+
+// An item installed from the catalog says what it does in the interface's
+// language, from the catalog (a collection's skill by its own line); one
+// from elsewhere, or that the catalog has no words for, says its own.
+func TestInstalledSummaryInTheLanguage(t *testing.T) {
+	defer nui.SetLang("en")
+	entries := map[string]client.CatalogItem{
+		"skill:a/one": {ID: "skill:a/one", Name: "one", Summary: client.Words{En: "Does one thing.", Zh: "做一件事。"}},
+		"skill:a/set": {ID: "skill:a/set", Name: "set", Skills: []client.CatalogSkill{{Name: "two", Summary: client.Words{En: "Does two.", Zh: "做两件。"}}}},
+	}
+	own := "SKILL.md's words"
+	for _, c := range []struct {
+		lang, name, from, want string
+	}{
+		{"zh", "one", "skill:a/one", "做一件事。"},
+		{"en", "one", "skill:a/one", "Does one thing."},
+		{"zh", "two", "skill:a/set", "做两件。"},
+		{"zh", "three", "skill:a/set", own},
+		{"zh", "mine", "", own},
+		{"zh", "gone", "skill:a/gone", own},
+	} {
+		nui.SetLang(c.lang)
+		l := client.LibraryItem{Name: c.name, Description: own}
+		if c.from != "" {
+			l.From = &client.LibrarySource{Catalog: c.from}
+		}
+		if got := itemSummary(l, entries); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.lang, c.name, got, c.want)
+		}
+	}
+
+	// And on the page: the sample's humanizer, in Chinese.
+	_, tt := extApp(t, "/library?tab=installed", nil)
+	nui.SetLang("zh")
+	client.SetLanguage("zh", true)
+	defer client.SetLanguage("en", true)
+	for range 3 {
+		tt.Frame()
+	}
+	if tt.HasText("Rewrites text so it no longer sounds machine-written.") || !tt.HasText("让 Agent 标出文本中 26 类 AI 味写法") {
+		t.Errorf("humanizer's English description in Chinese: %q", tt.Texts())
+	}
+}
