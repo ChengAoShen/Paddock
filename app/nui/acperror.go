@@ -22,17 +22,25 @@ var acpErrText = map[int]string{
 	-32002: "The agent could not find it (it may have been removed).",
 }
 
-// PlainError words an agent's protocol error for people: the text with
-// its "acp error <code>: …" in plain words (in the views' language), and
-// the raw text for a tooltip; raw is "" when there was none to word.
+// PlainError words an error for people: an agent's protocol error with
+// its "acp error <code>: …" in plain words, a raw Go, ssh, http or vendor
+// error as one plain sentence (errplain.go), in the views' language; and
+// the raw text for a tooltip or the log. raw is "" when there was none to
+// word.
 func PlainError(s string) (plain, raw string) {
 	loc := acpErrRe.FindStringSubmatchIndex(s)
 	if loc == nil {
+		if p, ok := plainRaw(s); ok {
+			return p, s
+		}
 		return s, ""
 	}
 	code, _ := strconv.Atoi(s[loc[2]:loc[3]])
 	words, ok := acpErrText[code]
 	if !ok {
+		if p, ok := plainRaw(s); ok {
+			return p, s
+		}
 		return s, ""
 	}
 	before := strings.TrimSpace(s[:loc[0]])

@@ -78,7 +78,7 @@ func diagnostics(c *ui.Context, p *nui.Page) {
 
 func saveLog(p *nui.Page, s client.LogSetting) {
 	if err := client.SaveLogSetting(s); err != nil {
-		p.App.Toast(nui.T("Not saved: {0}", err.Error()))
+		p.App.Toast(nui.T("Not saved: {0}", nui.ErrText(err)))
 	}
 }
 

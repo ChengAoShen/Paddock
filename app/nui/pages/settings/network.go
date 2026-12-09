@@ -39,7 +39,7 @@ func network(c *ui.Context, p *nui.Page, st *state) {
 		s, err := client.LoadProxy()
 		f.loaded, f.mode, f.saved, f.url, f.noProxy = true, s.Mode, s.URL, client.RedactProxy(s.URL), strings.Join(s.NoProxy, ", ")
 		if err != nil {
-			f.msg = err.Error()
+			f.msg = nui.ErrText(err)
 		}
 	}
 	d := nui.Load(p.App, proxyKey, func(context.Context, client.Source) (client.ProxyStatus, error) { return client.ProxyNow(), nil })
@@ -123,7 +123,7 @@ func saveProxy(p *nui.Page, f *netForm) {
 		s.URL = f.saved // kept for the next time Custom is chosen
 	}
 	if err := client.SaveProxy(s); err != nil {
-		f.msg = nui.T("Not saved: {0}", err.Error())
+		f.msg = nui.T("Not saved: {0}", nui.ErrText(err))
 		return
 	}
 	s = client.CurrentProxy()
