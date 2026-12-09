@@ -1,7 +1,6 @@
 package session
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // The goal dialog takes an optional check command, sent with the goal and
@@ -111,14 +111,7 @@ func TestGoalCheckShots(t *testing.T) {
 				stateOf("a-backend").bg.goal = &goalAsk{open: true, text: "登录页支持通行密钥，测试全部通过", check: "go test ./..."}
 			}
 			frames(tt, 6)
-			f, err := os.Create(filepath.Join(dir, s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, s.name+".png"), tt.Image())
 		})
 	}
 }

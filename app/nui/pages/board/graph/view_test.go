@@ -2,7 +2,6 @@ package graph
 
 import (
 	"fmt"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // A stand-in for the board page (another package's), for these tests: the
@@ -276,14 +276,7 @@ func TestShots(t *testing.T) {
 				}
 			}
 			frames(tt, 40, 20*time.Millisecond)
-			f, err := os.Create(filepath.Join(dir, "graph-"+tc.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "graph-"+tc.name+".png"), tt.Image())
 		})
 	}
 }

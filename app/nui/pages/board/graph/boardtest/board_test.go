@@ -4,7 +4,6 @@ package boardtest
 
 import (
 	"fmt"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +13,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
 	"paddock/app/nui/pages/board/graph"
 )
@@ -41,11 +41,7 @@ func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *
 	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
 		tt.SetScale(2)
 		tt.Frame()
-		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("board-graph-%dx%d-%s-%v-%s.png", w, h, lang, dark, t.Name()[len("TestGraphInBoard/"):])))
-		if err == nil {
-			png.Encode(f, tt.Image())
-			f.Close()
-		}
+		nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("board-graph-%dx%d-%s-%v-%s.png", w, h, lang, dark, t.Name()[len("TestGraphInBoard/"):])), tt.Image())
 	}
 	return tt, graph.Debug()
 }

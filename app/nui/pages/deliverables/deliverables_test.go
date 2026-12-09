@@ -2,7 +2,6 @@ package deliverables
 
 import (
 	"context"
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +14,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // linkSample adds a presented link and a tool's screenshot to the sample.
@@ -267,10 +267,7 @@ func TestDeliverablesShots(t *testing.T) {
 		shot := func(tt *ui.Tester, name string) {
 			tt.SetScale(2)
 			tt.Frame()
-			if f, err := os.Create(filepath.Join(dir, name+"-"+strconv.Itoa(width)+".png")); err == nil {
-				png.Encode(f, tt.Image())
-				f.Close()
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, name+"-"+strconv.Itoa(width)+".png"), tt.Image())
 			tt.SetScale(1)
 			tt.Frame()
 		}

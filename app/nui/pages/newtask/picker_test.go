@@ -1,7 +1,6 @@
 package newtask_test
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // openPicker is the new-project page with the folder picker open, in lang,
@@ -134,13 +134,6 @@ func TestFolderPickerShots(t *testing.T) {
 			t.Fatal(err)
 		}
 		frames(tt, 3)
-		f, err := os.Create(filepath.Join(dir, "picker-refused-zh-"+v.name+".png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(f, tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
+		nuitest.SavePNG(t, filepath.Join(dir, "picker-refused-zh-"+v.name+".png"), tt.Image())
 	}
 }

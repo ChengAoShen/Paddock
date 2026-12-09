@@ -1,7 +1,6 @@
 package newtask_test
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // The "Implement + review loop" card is gone; a team has "Review the work
@@ -72,14 +72,7 @@ func TestReviewSwitchShots(t *testing.T) {
 			t.Fatal(err)
 		}
 		frames(tt, 3)
-		f, err := os.Create(filepath.Join(dir, "newtask-switch-"+map[int]string{1440: "wide", 520: "narrow"}[w]+".png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(f, tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
+		nuitest.SavePNG(t, filepath.Join(dir, "newtask-switch-"+map[int]string{1440: "wide", 520: "narrow"}[w]+".png"), tt.Image())
 	}
 	nui.SetLang("en")
 	client.Language, client.EnglishRoles = "en", true

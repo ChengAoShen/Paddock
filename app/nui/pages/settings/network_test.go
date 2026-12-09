@@ -1,7 +1,6 @@
 package settings_test
 
 import (
-	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/settings"
 	"paddock/internal/netproxy"
 )
@@ -185,12 +185,5 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 	if dir == "" {
 		return
 	}
-	f, err := os.Create(filepath.Join(dir, name+".png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, tt.Image()); err != nil {
-		t.Fatal(err)
-	}
+	nuitest.SavePNG(t, filepath.Join(dir, name+".png"), tt.Image())
 }

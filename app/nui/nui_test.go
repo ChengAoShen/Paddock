@@ -1,7 +1,6 @@
 package nui_test
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
 )
 
@@ -148,14 +148,7 @@ func TestShots(t *testing.T) {
 			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{Dark: tc.dark})
 			tt.SetScale(2)
 			tt.Frame()
-			f, err := os.Create(filepath.Join(dir, "native-"+tc.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "native-"+tc.name+".png"), tt.Image())
 		})
 	}
 }

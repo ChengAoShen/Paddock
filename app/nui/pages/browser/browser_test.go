@@ -2,7 +2,6 @@ package browser_test
 
 import (
 	"context"
-	"image/png"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
 	page "paddock/app/nui/pages/browser"
 	"paddock/internal/browser"
@@ -74,12 +74,7 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 	if dir == "" {
 		return
 	}
-	f, err := os.Create(filepath.Join(dir, name+".png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	_ = png.Encode(f, tt.Image())
+	nuitest.SavePNG(t, filepath.Join(dir, name+".png"), tt.Image())
 }
 
 func TestNoBrowserInstalled(t *testing.T) {

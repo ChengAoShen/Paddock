@@ -1,7 +1,6 @@
 package nui_test
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // dockBackend is a backend with a terminal panel whose terminals are
@@ -69,9 +69,7 @@ func TestTerminalDock(t *testing.T) {
 		tt2.SetScale(2)
 		tt2.Frame()
 		tt2.Frame()
-		f, _ := os.Create(filepath.Join(dir, "native-dock-dark.png"))
-		png.Encode(f, tt2.Image())
-		f.Close()
+		nuitest.SavePNG(t, filepath.Join(dir, "native-dock-dark.png"), tt2.Image())
 	}
 	if err := tt.Click("Shell · Studio Mac"); err != nil {
 		t.Fatal(err)

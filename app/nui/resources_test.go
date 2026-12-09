@@ -3,7 +3,6 @@ package nui_test
 import (
 	"context"
 	"errors"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/agents"
 	_ "paddock/app/nui/pages/devices"
 	_ "paddock/app/nui/pages/library"
@@ -435,14 +435,7 @@ func TestResourceShots(t *testing.T) {
 				tc.do(t, a, tt)
 				settle(tt)
 			}
-			f, err := os.Create(filepath.Join(dir, "native-"+tc.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "native-"+tc.name+".png"), tt.Image())
 		})
 	}
 }
