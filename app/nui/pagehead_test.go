@@ -127,9 +127,7 @@ func TestPageHeadsLineUp(t *testing.T) {
 				a, _ := newApp(t, path)
 				a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 				tt := ui.NewTesterWith(a.View, w, 900, ui.TesterOptions{})
-				for range 4 {
-					tt.Frame()
-				}
+				settleHead(tt)
 				head, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "?")
 				hb := measureHead(t, tt, nui.TitleOf(head))
 				where := fmt.Sprintf("%s %d %s", path, w, lang)
@@ -176,6 +174,18 @@ func TestPageHeadsLineUp(t *testing.T) {
 	}
 }
 
+// settleHead draws a page until it stands still, and closes a dialog another
+// test left open (the import dialog of Conversations is the package's).
+func settleHead(tt *ui.Tester) {
+	for range 4 {
+		tt.Frame()
+	}
+	tt.Key(0, ui.KeyEscape)
+	for range 2 {
+		tt.Frame()
+	}
+}
+
 func near(a, b float32) bool { return math.Abs(float64(a-b)) <= 1 }
 
 // TestPageHeadShots draws every page in Chinese at 1440 and a sheet of
@@ -195,9 +205,7 @@ func TestPageHeadShots(t *testing.T) {
 		a, _ := newApp(t, path)
 		a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 		tt := ui.NewTesterWith(a.View, w, h, ui.TesterOptions{})
-		for range 4 {
-			tt.Frame()
-		}
+		settleHead(tt)
 		name := strings.NewReplacer("/", "", "?", "-", "=", "-").Replace(path)
 		img := tt.Image()
 		nuitest.SavePNG(t, filepath.Join(dir, name+"-zh-1440.png"), img)
