@@ -72,14 +72,24 @@ func updApp(t *testing.T, src client.Source, info nui.HubUpdateInfo, this string
 // it compares with this machine's.
 func TestMachinesShowVersions(t *testing.T) {
 	_, tt := updApp(t, versionedHub{Mock: client.NewMock(false), perm: "view", hubRel: "0.0.5"}, nui.HubUpdateInfo{}, "0.0.6")
-	for _, s := range []string{"Paddock 0.0.5", "Older than this machine", "Paddock 0.0.6"} {
+	if !tt.HasText("Older than this machine") {
+		t.Fatalf("no relation: %q", tt.Texts())
+	}
+	// The versions are in the unfolded cards.
+	for _, fold := range []string{"12 in all", "3 in all"} {
+		if err := tt.Click(fold); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	for _, s := range []string{"Paddock 0.0.5", "Paddock 0.0.6"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	// A machine that does not say its release shows its build.
-	if !tt.HasText("agentd 0.2.9") {
-		t.Fatalf("an older machine's build: %q", tt.Texts())
+	// A machine that does not say its release shows no build on its card.
+	if tt.HasText("agentd") {
+		t.Fatalf("an internal build on a card: %q", tt.Texts())
 	}
 	// A view device sees the versions, never the update.
 	if tt.HasText("Update Studio Mac") {
@@ -93,6 +103,10 @@ func TestMachinesShowVersions(t *testing.T) {
 
 	// A development build is shown as one and never compared.
 	_, tt = updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: "dev"}, nui.HubUpdateInfo{}, "0.0.6")
+	if err := tt.Click("12 in all"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("Development build") || tt.HasText("Older than this machine") || tt.HasText("Newer than this machine") {
 		t.Fatalf("dev Hub: %q", tt.Texts())
 	}
