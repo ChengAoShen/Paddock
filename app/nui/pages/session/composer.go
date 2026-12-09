@@ -251,7 +251,15 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				if p.Phone {
 					attachLabel = nui.T("Attach files")
 				}
-				if nui.IconBtn(c, "paperclip", attachLabel, 16).MarginLeft(-6).Clicked() {
+				// On a phone the two buttons' 44 pt touch areas must not overlap
+				// (a finger on the picture attached files): 44 pt between centres.
+				clip := nui.IconBtn(c, "paperclip", attachLabel, 16)
+				if p.Phone {
+					clip.MarginLeft(10)
+				} else {
+					clip.MarginLeft(-6)
+				}
+				if clip.Clicked() {
 					cp.ats.Pick(p.App, false)
 				}
 				pills := func() {
