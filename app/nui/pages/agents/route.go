@@ -29,10 +29,26 @@ func wayOf(d client.AgentDefault, id string) string {
 	return wayDirect
 }
 
-// setWay sets d to way: leaving direct clears Switch too, which alone
-// would hold sessions to the vendor's accounts.
-func setWay(d *client.AgentDefault, way string) {
+// setWay sets agent id's defaults d to way: leaving direct clears Switch
+// too, which alone would hold sessions to the vendor's accounts; leaving
+// the pool puts a model of the pool's back to the program's own name for
+// it, or its own default (the program's own sign-in cannot run the
+// others, and the Hub would send such a default through the pool).
+func setWay(d *client.AgentDefault, id, way string) {
 	d.Direct, d.Switch = way != wayPool, way == wayOnly
+	if way != wayPool {
+		d.Model = client.OwnModel(id, d.Model)
+	}
+}
+
+// defaultModels are the models the default-model picker of agent id
+// offers: through the pool every one it can run (client.RunnableModels),
+// otherwise only the program's own.
+func defaultModels(w *client.Workspace, id string, d client.AgentDefault) []client.ModelInfo {
+	if wayOf(d, id) == wayPool {
+		return client.RunnableModels(w, id)
+	}
+	return client.OwnModels(w, id)
 }
 
 // routeChoice is the three ways a new session of agent id can reach its
@@ -66,7 +82,7 @@ func routeChoice(c *ui.Context, p *nui.Page, w *client.Workspace, id string, cur
 			changed = nui.Seg(c, &way, opts).Label(nui.T("Models through")).Changed()
 		}
 		if changed {
-			save(func(d *client.AgentDefault) { setWay(d, way) })
+			save(func(d *client.AgentDefault) { setWay(d, id, way) })
 		}
 		nui.Faint(c, wayLine(way, vendor))
 	})
