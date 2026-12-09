@@ -16,6 +16,7 @@ import (
 
 	"paddock/internal/claudebridge/fakeclaude"
 	"paddock/internal/config"
+	"paddock/internal/config/hometest"
 	"paddock/internal/pool"
 	"paddock/internal/providers"
 	"paddock/internal/providers/providertest"
@@ -25,7 +26,7 @@ func TestMain(m *testing.M) {
 	if fakeclaude.Active() {
 		fakeclaude.Main()
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 // claudeHome makes a Claude Code config dir signed in as email.

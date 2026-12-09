@@ -17,6 +17,7 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/acp/acptest"
+	"paddock/internal/config/hometest"
 )
 
 func TestMain(m *testing.M) {
@@ -28,7 +29,7 @@ func TestMain(m *testing.M) {
 		fakeTUI()
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 func newManager(t *testing.T) *Manager {
