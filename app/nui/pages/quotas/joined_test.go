@@ -77,8 +77,8 @@ func TestJoinedFull(t *testing.T) {
 	}
 	addForm.vendor = "deepseek"
 	addForm.key = "sk-test-123"
-	tt.Frame()
-	if err := tt.Click("Add to the pool"); err != nil {
+	presetsLoaded(t, tt)
+	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	// The key is sent on a goroutine; the form is cleared in the frame
@@ -98,8 +98,8 @@ func TestJoinedOldHub(t *testing.T) {
 	_, tt := joinedApp(t, src, "/quotas?add=1")
 	addForm.vendor = "deepseek"
 	addForm.key = "sk-test-123"
-	tt.Frame()
-	if err := tt.Click("Add to the pool"); err != nil {
+	presetsLoaded(t, tt)
+	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	want := "Update Paddock on Mini to manage subscriptions from here; until then add them on that machine"
