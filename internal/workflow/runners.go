@@ -98,6 +98,10 @@ func (x *job) gate(ctx context.Context) error {
 	return nil
 }
 
+// briefMark starts what a run tells its agents (one of Paddock's five
+// note marks).
+const briefMark = "[Paddock brief]"
+
 func (x *job) marker(n int, kind string) string {
 	return fmt.Sprintf("[Paddock workflow %s · %s %d]", x.c.run.ID, kind, n)
 }

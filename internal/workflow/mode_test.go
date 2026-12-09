@@ -231,7 +231,7 @@ func TestRuleRunToldItsEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.fire(x.ID, map[string]any{"kind": "webhook", "payload": map[string]any{"service": "api"}}, false)
+	r, err := e.fire(x.ID, map[string]any{"kind": "webhook", "payload": map[string]any{"service": "api"}}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

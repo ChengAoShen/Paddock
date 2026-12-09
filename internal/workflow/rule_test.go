@@ -179,6 +179,65 @@ func TestDoneRuleHandsOff(t *testing.T) {
 	e.Close()
 }
 
+// Two rules handing work to each other (A done → B, B done → A) stop: the
+// work goes A → B → A → B and the next firing is refused, saying so.
+// A turn that only took in a Paddock note fires nothing; one in which
+// the agent reported does.
+func TestDoneRulesDoNotLoop(t *testing.T) {
+	rt := newFakeRT()
+	e := openTest(t, rt, nil)
+	defer e.Close()
+	a, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "claude"}})
+	b, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "codex"}})
+	ab, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: b.Session}, What: What{Do: DoHandoff}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ba, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: b.Session}, Where: Where{Place: a.Session}, What: What{Do: DoHandoff}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := func(id string) int {
+		rs, _ := e.RuleRuns(id, 0)
+		n := 0
+		for _, r := range rs {
+			if r.Status == RunDone {
+				n++
+			}
+		}
+		return n
+	}
+	// A team message taken in is not work.
+	rt.finish(t, a.Session, Finish{Session: a.Session, Prompt: "[Paddock team] You have a new message."})
+	time.Sleep(100 * time.Millisecond)
+	if p := rt.promptsOf(b.Session); len(p) != 0 {
+		t.Fatalf("a team message handed on: %q", p)
+	}
+	// The person's message is.
+	rt.finish(t, a.Session, Finish{Session: a.Session, Prompt: "Fix the login.", Text: "fixed"})
+	waitUntil(t, "A → B", 2*time.Second, func() bool { return runs(ab.ID) == 1 })
+	last := func(s string) string { p := rt.promptsOf(s); return p[len(p)-1] }
+	rt.finish(t, b.Session, Finish{Session: b.Session, Prompt: last(b.Session)})
+	waitUntil(t, "B → A", 2*time.Second, func() bool { return runs(ba.ID) == 1 })
+	rt.finish(t, a.Session, Finish{Session: a.Session, Prompt: last(a.Session)})
+	waitUntil(t, "A → B again", 2*time.Second, func() bool { return runs(ab.ID) == 2 })
+	if rs, _ := e.RuleRuns(ab.ID, 1); len(rs[0].Chain) != 3 || rs[0].Chain[0] != ab.ID || rs[0].Chain[1] != ba.ID {
+		t.Fatalf("chain %q", rs[0].Chain)
+	}
+	rt.finish(t, b.Session, Finish{Session: b.Session, Prompt: last(b.Session)})
+	waitUntil(t, "the loop stopped", 2*time.Second, func() bool {
+		x, _ := e.RuleByID(ba.ID)
+		return x.LastError == ErrLoop.Error()
+	})
+	if runs(ba.ID) != 1 {
+		t.Fatalf("B → A ran %d times", runs(ba.ID))
+	}
+	// A Paddock note in whose turn the agent reported is work again, and
+	// starts a new chain.
+	rt.finish(t, b.Session, Finish{Session: b.Session, Prompt: "[Paddock review] Findings of …", Reported: true})
+	waitUntil(t, "B → A after a report", 2*time.Second, func() bool { return runs(ba.ID) == 2 })
+}
+
 // WHAT goal: a new agent gets the goal set (no first prompt), or a place
 // does; the run follows the goal to its end.
 func TestGoalRule(t *testing.T) {

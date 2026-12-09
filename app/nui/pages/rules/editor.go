@@ -543,6 +543,7 @@ func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 		})
 	case "done":
 		nui.FieldRow(c, nui.T("Agent"), func() { agentPicker(c, w, &e.r.When.Place) })
+		nui.Faint(c, nui.T("Counts when a turn a person or a rule started ends, or the agent reports; work that goes round the same rules 3 times stops."))
 	}
 }
 

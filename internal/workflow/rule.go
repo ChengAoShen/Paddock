@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -386,15 +387,31 @@ func (r *Rule) start(event map[string]any, now time.Time) StartRequest {
 }
 
 // errOverlap: the rule's last run is still going.
+// maxChain is how many rules one piece of work may pass through when a
+// rule comes round again (A done → B, B done → A, A done → B: then no
+// more).
+const maxChain = 3
+
+// ErrLoop: the rule's own work came back to it through other rules.
+var ErrLoop = errors.New("stopped a loop: the work went round these rules 3 times")
+
 type errOverlap struct{ run string }
 
 func (e errOverlap) Error() string { return fmt.Sprintf("its last run %s is still going", e.run) }
 
 // fireLocked starts the rule's work for event (nil: a scheduled time).
 // The caller holds e.rulesMu and saves r. An overlapping or cooling-down
-// firing starts nothing and says so.
-func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, error) {
+// firing starts nothing and says so. chain is the rules that led to the
+// event (a done rule's: the rules whose runs gave the place its work); a
+// rule already in a chain of maxChain does not fire again (two rules
+// handing work to each other stop).
+func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool, chain []string) (*Run, error) {
 	now := e.clock.Now()
+	if slices.Contains(chain, r.ID) && len(chain) >= maxChain {
+		r.Skipped++
+		r.LastError = ErrLoop.Error()
+		return nil, ErrLoop
+	}
 	if !manual {
 		if r.When.Cooldown > 0 && r.LastRun != nil && now.Sub(*r.LastRun) < r.When.Cooldown.D() {
 			r.Skipped++
@@ -427,6 +444,7 @@ func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, e
 		event = map[string]any{"kind": "manual"}
 	}
 	req := r.start(event, now)
+	req.Chain = append(slices.Clone(chain), r.ID)
 	if manual {
 		req.Vars["manual"] = "true"
 	}
@@ -443,7 +461,7 @@ func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, e
 
 // fire fires a stored rule for an event (a watcher's, a webhook's, Run
 // now's) and saves what it did.
-func (e *Engine) fire(id string, event map[string]any, manual bool) (*Run, error) {
+func (e *Engine) fire(id string, event map[string]any, manual bool, chain []string) (*Run, error) {
 	e.rulesMu.Lock()
 	defer e.rulesMu.Unlock()
 	r, err := e.RuleByID(id)
@@ -453,7 +471,7 @@ func (e *Engine) fire(id string, event map[string]any, manual bool) (*Run, error
 	if r.Disabled && !manual {
 		return nil, errors.New("the rule is off")
 	}
-	run, ferr := e.fireLocked(&r, event, manual)
+	run, ferr := e.fireLocked(&r, event, manual, chain)
 	r.Updated = e.clock.Now().UTC()
 	if err := e.db.putJSON("rules", r.ID, r, r.Created); err != nil {
 		return run, err
@@ -598,7 +616,7 @@ func (e *Engine) DeleteRule(id string) error {
 // RunRule runs a rule now, as if its time or event had come (whether it
 // is on or not; a schedule keeps its timetable).
 func (e *Engine) RunRule(id string, event map[string]any) (*Run, error) {
-	return e.fire(id, event, true)
+	return e.fire(id, event, true, nil)
 }
 
 // RuleRuns are a rule's runs, newest first.

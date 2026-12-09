@@ -52,7 +52,10 @@ type Run struct {
 	Root     string            `json:"root,omitempty"` // first session of the tree
 	// Rule is the rule that started it. Schedule and Trigger are what
 	// started a run before there were rules (the rule has their id now).
-	Rule     string          `json:"rule,omitempty"`
+	Rule string `json:"rule,omitempty"`
+	// Chain is the rules that led to it, its own last (a done rule
+	// fired by the work an earlier rule's run gave a place).
+	Chain    []string        `json:"chain,omitempty"`
 	Schedule string          `json:"schedule,omitempty"`
 	Trigger  string          `json:"trigger,omitempty"`
 	Event    json.RawMessage `json:"event,omitempty"` // what fired it
@@ -362,6 +365,7 @@ type StartRequest struct {
 	// the event that fired it.
 	Rule      string          `json:"rule,omitempty"`
 	RuleBadge string          `json:"-"`
+	Chain     []string        `json:"-"`
 	Event     json.RawMessage `json:"event,omitempty"`
 }
 
@@ -492,7 +496,7 @@ func (e *Engine) Start(req StartRequest) (*Run, error) {
 	}
 	name := firstNonEmpty(def.Title, saved, firstLine(def.Goal, 60), def.Name, def.Kind)
 	r := &Run{ID: newID("run_"), Workflow: firstNonEmpty(req.Workflow, def.ID), Kind: def.Kind, Name: name, Project: def.Project,
-		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Rule: req.Rule, Event: req.Event,
+		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Rule: req.Rule, Chain: req.Chain, Event: req.Event,
 		Def: def, Limits: def.Limits, Steps: []Step{}, Started: now, Updated: now}
 	if b := def.Badge(); b != "" {
 		r.Badges = append(r.Badges, b)

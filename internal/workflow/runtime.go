@@ -79,6 +79,23 @@ type Finish struct {
 	Text    string // the turn's reply
 	Status  string // its report's status (done, blocked, failed), if it made one
 	Report  string // its report's summary
+	// Prompt is the message that started the turn; Reported says the
+	// agent reported (done, blocked, failed) through the team bus in it.
+	Prompt   string
+	Reported bool
+}
+
+// work says whether a finished turn was work, which fires done rules:
+// a turn a person's message started (anything not a Paddock note), a
+// rule's or workflow's brief, the last round of a goal (a goal still
+// going is no finish at all), or any turn in which the agent reported
+// through the team bus. A turn that only took in another Paddock note
+// (a team message, a review's findings, a hand-off's context) is not.
+func (f Finish) work() bool {
+	if f.Reported || !strings.HasPrefix(f.Prompt, "[Paddock") {
+		return true
+	}
+	return strings.HasPrefix(f.Prompt, "[Paddock goal]") || strings.HasPrefix(f.Prompt, briefMark) || strings.HasPrefix(f.Prompt, "[Paddock workflow ")
 }
 
 // TreeSpec starts a tree.
@@ -516,6 +533,8 @@ func (r *HubRuntime) Finishes(ctx context.Context, place string) <-chan Finish {
 			if cur != "" {
 				if ch, err := r.M.Events(ctx, cur, since); err == nil {
 					var text strings.Builder
+					var prompt string
+					reported := false
 					for e := range ch {
 						since = e.Seq
 						if e.Time.Before(from) {
@@ -523,11 +542,27 @@ func (r *HubRuntime) Finishes(ctx context.Context, place string) <-chan Finish {
 						}
 						switch e.Kind {
 						case agentd.EventPrompt:
+							var p agentd.PromptRecord
+							_ = json.Unmarshal(e.Data, &p)
 							text.Reset()
+							prompt, reported = p.Text, false
 						case agentd.EventUpdate:
 							text.WriteString(chunkText(e.Data))
+						case agentd.EventBus:
+							var b struct {
+								Direction string `json:"direction"`
+								Message   struct {
+									Kind string `json:"kind"`
+									Text string `json:"text"`
+								} `json:"message"`
+							}
+							_ = json.Unmarshal(e.Data, &b)
+							if b.Direction == "out" && b.Message.Kind == "report" && !strings.HasPrefix(b.Message.Text, "Report (working)") {
+								reported = true
+							}
 						case agentd.EventTurnEnd:
 							if f, ok := r.finished(cur, e.Data, text.String()); ok {
+								f.Prompt, f.Reported = prompt, reported
 								select {
 								case out <- f:
 								case <-ctx.Done():
