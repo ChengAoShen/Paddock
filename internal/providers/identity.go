@@ -27,18 +27,15 @@ type Identifier interface {
 func (p *CodexProvider) Identity(id string) string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	for _, a := range p.accts {
-		if ca, ok := a.Auth.(*codexAuth); ok && a.ID == id {
-			return ca.accountID + ca.email
-		}
-	}
-	return ""
+	who, _, _ := p.r.person(id)
+	return who.key
 }
 
 func (p *ClaudeProvider) Identity(id string) string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.infos[id].Account
+	info, _ := p.info(id)
+	return info.Account
 }
 
 func (p *CopilotProvider) Identity(id string) string {

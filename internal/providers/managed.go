@@ -36,9 +36,17 @@ type HomeAdder interface {
 // AccountRemover is a subscription provider that can let go of one of
 // its accounts while it runs, returning the account's home.
 type AccountRemover interface {
-	// AccountHome is account id's sign-in home ("" if unknown).
+	// AccountHome is account id's sign-in home ("" if unknown): of an
+	// account signed in at several, the one its requests use.
 	AccountHome(id string) string
 	RemoveAccount(id string) (home string, ok bool)
+}
+
+// HomesLister is a subscription provider whose accounts may be signed in
+// at more than one home (the same person signed in twice).
+type HomesLister interface {
+	// AccountHomes are account id's homes, the one its requests use first.
+	AccountHomes(id string) []string
 }
 
 // IsManagedHome says whether home is one Paddock made (under
@@ -59,57 +67,58 @@ type OwnLoginer interface {
 func (p *ClaudeProvider) OwnLogin(id string) bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	dir, ok := p.dirs[id]
-	return ok && dir == ""
+	return p.r.isOwn(id)
 }
 
 func (p *CodexProvider) OwnLogin(id string) bool {
-	home := p.AccountHome(id)
-	return home != "" && filepath.Clean(home) == filepath.Clean(CodexHome())
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.r.isOwn(id)
 }
 
 func (p *ClaudeProvider) AccountHome(id string) string { return p.dir(id) }
 
+func (p *ClaudeProvider) AccountHomes(id string) []string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return slices.Clone(p.r.homesOf[id])
+}
+
+// RemoveAccount lets go of account id's homes but the agent's own default
+// one: signed in there too, the account stays, as the user's own login.
+// It returns the home its requests used.
 func (p *ClaudeProvider) RemoveAccount(id string) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	dir, ok := p.dirs[id]
-	if !ok {
-		return "", false
+	gone, ok := p.r.remove(id)
+	if !ok || len(gone) == 0 {
+		return "", ok
 	}
-	delete(p.parked, id)
-	delete(p.seen, p.infos[id].Account)
-	delete(p.dirs, id)
-	delete(p.infos, id)
-	p.accts = slices.DeleteFunc(slices.Clone(p.accts), func(a *Account) bool { return a.ID == id })
-	return dir, true
+	return gone[0], true
 }
 
 func (p *CodexProvider) AccountHome(id string) string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	for _, a := range p.accts {
-		if ca, ok := a.Auth.(*codexAuth); ok && a.ID == id {
-			return ca.home
-		}
-	}
-	return ""
+	_, home, _ := p.r.person(id)
+	return home
+}
+
+func (p *CodexProvider) AccountHomes(id string) []string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return slices.Clone(p.r.homesOf[id])
 }
 
 func (p *CodexProvider) RemoveAccount(id string) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, a := range p.accts {
-		if a.ID != id {
-			continue
-		}
-		home := ""
-		if ca, ok := a.Auth.(*codexAuth); ok {
-			home = ca.home
-			delete(p.seen, ca.accountID+ca.email)
-		}
-		p.accts = slices.DeleteFunc(slices.Clone(p.accts), func(x *Account) bool { return x.ID == id })
-		return home, true
+	gone, ok := p.r.remove(id)
+	for _, h := range gone {
+		delete(p.auths, h)
 	}
-	return "", false
+	if !ok || len(gone) == 0 {
+		return "", ok
+	}
+	return gone[0], true
 }

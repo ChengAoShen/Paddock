@@ -233,14 +233,29 @@ func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only accounts signed in through Paddock can be removed here", http.StatusBadRequest)
 		return
 	}
+	// The same person signed in twice through Paddock: every such home
+	// goes (the agent's own default home stays, and so does the account
+	// when it is signed in there).
+	var homes []string
+	if hl, ok := p.(providers.HomesLister); ok {
+		homes = hl.AccountHomes(acct)
+	}
 	home, ok := ar.RemoveAccount(acct)
 	if !ok {
 		http.Error(w, "no such account", http.StatusNotFound)
 		return
 	}
-	if err := os.RemoveAll(home); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+	if len(homes) == 0 {
+		homes = []string{home}
+	}
+	for _, h := range homes {
+		if !providers.IsManagedHome(config.Home(), h) {
+			continue
+		}
+		if err := os.RemoveAll(h); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	g.log.Info("account removed", "provider", p.ID(), "account", acct, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
