@@ -27,6 +27,11 @@ func init() {
 		"Show the work":                    "查看过程",
 		"Fold finished turns":              "折叠已完成的轮次",
 		"A finished turn shows its answer; its work opens with a click": "已完成的轮次只显示回答，点一下展开过程",
+		"Changed 1 file":                   "改动了 1 个文件",
+		"Changed {0} files":                "改动了 {0} 个文件",
+		"+{0} more files":                  "另有 {0} 个",
+		"Copy message":                     "复制消息",
+		"Changes in {0}":                   "{0} 的改动",
 	} {
 		zhNative[en] = zh
 	}

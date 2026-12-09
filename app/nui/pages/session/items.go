@@ -28,14 +28,16 @@ const (
 	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
 	rowSent                   // the person's message on its way, or not sent (composer.go)
 	rowTurn                   // a finished turn's line, "Worked for 4 min ›" (turns.go)
+	rowFiles                  // the files a finished turn changed, under its answer (turnfiles.go)
 )
 
 type row struct {
 	kind rowKind
 	it   *client.Item
 	run  []*client.Item
-	turn *turn
-	key  string
+	turn  *turn
+	files []fileSum
+	key   string
 }
 
 // conversation is the timeline and the composer (session.tsx
@@ -99,6 +101,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if !sec && !p.App.Settings().KeepTurnsOpen {
 		heads, hidden = turnsOf(items, st, w) // turns.go
 	}
+	var files map[int][]fileSum
+	if !sec {
+		files = turnFiles(items, d.Busy) // turnfiles.go
+	}
 	for i := 0; i < len(items); i++ {
 		if hidden[i] {
 			continue
@@ -141,6 +147,9 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			continue
 		}
 		rows = append(rows, row{kind: rowItem, it: &items[i], key: items[i].ID})
+		if sums := files[i]; len(sums) > 0 {
+			rows = append(rows, row{kind: rowFiles, files: sums, key: items[i].ID + "\x00files"})
+		}
 	}
 	if ss != nil && len(items) > 0 && hasRest(ss, ids) {
 		rows = append(rows, row{kind: rowRest, key: "\x00rest"})
@@ -165,6 +174,19 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			st.seen = map[string]int{it.ID: len(it.Text)}
 		} else if len(it.Text) > n {
 			streaming = it.ID
+		}
+	}
+	// The latest finished reply shows its actions always; the others on
+	// hover. A turn running has not finished its reply.
+	st.latest = ""
+	running := d.Busy
+	for i := len(items) - 1; i >= 0; i-- {
+		it := &items[i]
+		if running && it.Kind == "user" && !it.Steered {
+			running = false // before the turn running
+		} else if !running && it.Kind == "agent" {
+			st.latest = it.ID
+			break
 		}
 	}
 
@@ -235,6 +257,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { signInPanel(c, p, d, w, full) })
 			case rowAllow:
 				column(c, func() { allowancePanel(c, p, d, full) })
+			case rowFiles:
+				column(c, func() { turnFilesLine(c, p, st, r.files) })
 			case rowTurn:
 				column(c, func() { turnLine(c, st, r.turn) })
 			case rowSent:
@@ -425,20 +449,21 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		menuOpen := st.menuOpen && st.menuItem == it.ID
-		bar := !p.Phone && msg && (col.Hovered() || menuOpen)
+		shown := menuOpen || col.Hovered() || it.ID == st.latest
 		col.Children(func() {
 			if msg && !p.Phone {
-				// The actions have a line of their own under the message,
-				// there whether shown or not: they never lie over its text
-				// or the next message's.
-				ui.Column(c).Gap(2).Children(func() {
+				// The actions are a row of the message's own, under it, kept
+				// whether shown or not: they never lie over its text or the
+				// next message's, and showing them moves nothing.
+				ui.Column(c).Gap(4).Children(func() {
 					itemView(c, p, st, w, it, streaming)
-					line := ui.Row(c).Height(barH).Gap(1).AlignItems(ui.Center)
+					line := ui.Row(c).Height(barH).Margin(0, -5)
 					if it.Kind == "user" {
 						line.Justify(ui.End)
 					}
+					line.Opacity(line.Animate("bar", b2f(shown), 120e6))
 					line.Children(func() {
-						if bar {
+						if shown {
 							msgBar(c, p, st, d, it, full, menu)
 						}
 					})
