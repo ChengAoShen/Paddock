@@ -99,6 +99,8 @@ type Manager struct {
 	starting sync.WaitGroup
 	saveMu   sync.RWMutex
 	closed   bool
+
+	waitTimers []*time.Timer // allowance waits kept from before a restart (allowance.go)
 }
 
 // Extension adds to agentd from outside the package (the team bus in
@@ -147,9 +149,11 @@ func New(opts Options) (*Manager, error) {
 			return nil, fmt.Errorf("agents.json: %w", err)
 		}
 	}
-	return &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
+	m := &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
 		live: map[string]*Session{}, approvals: map[string]*Approval{}, terms: map[string]*Term{}, guard: NewGuard(opts.Home),
-		autoSeen: map[string]bool{}}, nil
+		autoSeen: map[string]bool{}}
+	m.keepWaits()
+	return m, nil
 }
 
 // Agents lists the known agents.
@@ -396,6 +400,11 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	s.publish(EventSession, meta)
 	s.checkSignIn() // before anything is sent
 	m.goStart(s, true)
+	if w := meta.Allowance; w != nil {
+		// It waited for allowance when it stopped (the Hub restarted): the
+		// wait goes on, or ends now when its time has come.
+		s.waitForAllowance(w)
+	}
 	return meta, nil
 }
 
@@ -537,6 +546,9 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.Cancel(ctx, id)
 	}
+	if m.dropKeptWait(id) {
+		return nil
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -550,6 +562,9 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 func (m *Manager) StopTurn(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.SessionDo(ctx, id, "POST", "cancel", CancelRequest{KeepQueue: true})
+	}
+	if m.dropKeptWait(id) {
+		return nil
 	}
 	s, err := m.mustLive(id)
 	if err != nil {
@@ -631,10 +646,14 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.Stop(ctx, id)
 	}
+	if m.dropKeptWait(id) {
+		return nil
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
 	}
+	s.endAllowanceWait("cancelled") // stopped by the person: the wait ends too
 	s.stop()
 	return nil
 }
@@ -652,6 +671,12 @@ func (m *Manager) goStart(s *Session, resume bool) {
 // terminals.
 func (m *Manager) Close() {
 	m.closeTerms()
+	m.mu.Lock()
+	for _, t := range m.waitTimers {
+		t.Stop()
+	}
+	m.waitTimers = nil
+	m.mu.Unlock()
 	m.mu.Lock()
 	var all []*Session
 	for _, s := range m.live {
