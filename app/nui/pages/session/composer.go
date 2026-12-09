@@ -367,8 +367,10 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 	if p.Phone {
 		h, w = 44, 44
 	}
-	ui.Row(c).Gap(1).Shrink(0).Children(func() {
-		b := ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 14).Radius(h/2, 4, 4, h/2).Background(k.Accent).TextColor(k.AccentFG).
+	// One button in two parts: no gap between them, a hairline of the
+	// button's own text colour marks where the chevron starts.
+	ui.Row(c).Gap(0).Shrink(0).Children(func() {
+		b := ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 14).Radius(h/2, 0, 0, h/2).Background(k.Accent).TextColor(k.AccentFG).
 			Center().Shrink(0).Label(label).Disabled(cp.sending).Tooltip(label + " (⏎)")
 		if cp.sending {
 			b.Opacity(.35)
@@ -379,7 +381,10 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 		if b.Clicked() && !cp.sending {
 			sendAs(p, st, d, how)
 		}
-		m := ui.ButtonBase(c).Size(w, h).Radius(4, h/2, h/2, 4).Background(k.Accent).TextColor(k.AccentFG).Center().Shrink(0).
+		ui.Box(c).Size(1, h).Background(k.Accent).Shrink(0).Children(func() {
+			ui.Box(c).Size(1, h*.5).MarginTop(h * .25).Background(k.AccentFG.Alpha(.35))
+		})
+		m := ui.ButtonBase(c).Size(w, h).Radius(0, h/2, h/2, 0).Background(k.Accent).TextColor(k.AccentFG).Center().Shrink(0).
 			Label(nui.T("More ways to send")).Tooltip(nui.T("More ways to send")).Disabled(cp.sending)
 		if cp.sending {
 			m.Opacity(.35)
