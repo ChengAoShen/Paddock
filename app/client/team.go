@@ -39,6 +39,8 @@ type TeamStatus struct {
 	Machines []Machine `json:"machines,omitempty"`
 	// Advisor is the team's advisor (advisor.go).
 	Advisor *advisorWire `json:"advisor,omitempty"`
+	// Reviews are its review rules (review.go).
+	Reviews []ReviewRule `json:"reviews,omitempty"`
 }
 
 // Machine is a computer a team's agents run on, as the board shows it
@@ -216,6 +218,7 @@ type TeamCreate struct {
 	Gateway     bool             `json:"gateway,omitempty"`
 	AutoApprove bool             `json:"auto_approve,omitempty"`
 	Advisor     *advisorSpecWire `json:"advisor,omitempty"`
+	Review      *ReviewRuleInput `json:"review,omitempty"`
 }
 
 // OpResult is what a conversation operation returns.

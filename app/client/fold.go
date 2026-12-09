@@ -411,6 +411,9 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			} `json:"advisor"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
+		if e.Kind == "notice" && c.agentReview(e.Time, e.Data) { // review.go
+			break
+		}
 		if a := m.Advisor; e.Kind == "notice" && a != nil && a.Kind != "" {
 			sev := "warning"
 			if a.Kind == "answer" {

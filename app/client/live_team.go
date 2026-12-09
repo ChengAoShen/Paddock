@@ -215,6 +215,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			task.Planned = rosterOf(t.Settings, progName, icon)
 		}
 		task.Advisor = t.Advisor.task()
+		task.Reviews = t.Reviews
 		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)
 
@@ -309,6 +310,7 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 	case tmpl == "executor_advisor":
 		req.Advisor = DefaultAdvisorSpec().wire()
 	}
+	req.Review = t.Review
 	for _, m := range t.Members {
 		if m.Model != "" && !strings.HasPrefix(m.Model, "default") {
 			req.Gateway = true

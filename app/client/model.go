@@ -140,6 +140,8 @@ type Task struct {
 	Planned []PlannedMember `json:"planned,omitempty"`
 	// Advisor is the team's advisor, when it has one (advisor.go).
 	Advisor *TaskAdvisor `json:"advisor,omitempty"`
+	// Reviews are its review rules (review.go).
+	Reviews []ReviewRule `json:"reviews,omitempty"`
 }
 
 // Role is an agent's place in its team.
@@ -941,6 +943,8 @@ type NewTask struct {
 	// Advisor gives the team an advisor (advisor.go): the executor-advisor
 	// template always has one, the others when the person adds it.
 	Advisor *AdvisorSpec `json:"advisor,omitempty"`
+	// Review is the rule "when done, X reviews" on its agents (review.go).
+	Review *ReviewRuleInput `json:"review,omitempty"`
 }
 
 // Member is one agent of a new team.

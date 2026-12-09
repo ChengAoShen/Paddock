@@ -123,6 +123,22 @@ type Review struct {
 	Running  bool            `json:"running,omitempty"`
 	Text     string          `json:"text,omitempty"`
 	Findings []ReviewFinding `json:"findings,omitempty"`
+	// Another agent's review (review.go): ID for Send back; By its name,
+	// Program and Model what it runs, Reviewer its session; Verdict
+	// approve or revise; Error why it failed. Sent: its findings went to
+	// the author; Auto: a rule's review (they went by themselves), Round
+	// of Rounds.
+	ID       string `json:"id,omitempty"`
+	By       string `json:"by,omitempty"`
+	Program  string `json:"program,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Reviewer string `json:"reviewer,omitempty"`
+	Verdict  string `json:"verdict,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Sent     bool   `json:"sent,omitempty"`
+	Auto     bool   `json:"auto,omitempty"`
+	Round    int    `json:"round,omitempty"`
+	Rounds   int    `json:"rounds,omitempty"`
 }
 
 // ReviewFinding is one finding of a review: in File, lines Start to End.
