@@ -158,7 +158,7 @@ func (d *desktopShell) closeKey(w *mygo.Window) {
 // hideWindow hides w. A window in full screen first leaves it: hiding it
 // there leaves its own empty Space, a black screen with nothing to click.
 // Leaving is animated, so the hide waits for the window's own report that
-// it left (and for a second at most, should the report not come).
+// it left (and for three seconds at most, should the report not come).
 func hideWindow(w *mygo.Window) {
 	if !w.IsFullScreen() {
 		w.Hide()
@@ -171,7 +171,7 @@ func hideWindow(w *mygo.Window) {
 		off()
 		hide()
 	})
-	time.AfterFunc(time.Second, hide)
+	time.AfterFunc(3*time.Second, hide)
 	w.SetFullScreen(false)
 }
 
