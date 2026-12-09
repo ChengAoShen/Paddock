@@ -147,6 +147,17 @@ func view(c *ui.Context, p *nui.Page) {
 		frame(c, p, func() { nui.Empty(c, nui.T("No conversation"), nil) })
 		return
 	}
+	loadRail(p.App) // rail.go
+	if !p.Phone {
+		cs := columnsOf(p.App) // columns.go
+		cs.sync(p.App, id)
+		if len(cs.ids) > 1 {
+			columns(c, p, cs, w)
+			addagent.View(c, p, w)
+			return
+		}
+	}
+	defer addagent.View(c, p, w)
 	d := loadDetail(p, id)
 	if !d.Ready {
 		frame(c, p, func() { nui.Loading(c) })
@@ -169,26 +180,7 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	det := d.Value
 	st := stateOf(id)
-	st.dir = det.Agent.Dir
-	p.App.SessionShown(id)
-	p.SetTitle(nui.RoleName(det.Agent))
-	if isSecretary(det.Agent) { // secretary.go
-		p.SetTitle(nui.T("Secretary Bot"))
-		secretarySeen(p, w, det)
-	}
-	if p.SystemBar {
-		// The page's header names the agent, under the system's bar.
-		p.SetTitle(nui.T("Conversation"))
-	}
-	if nui.Can(w, "full") && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
-		openSplit(st, selectionOf(st, det), "")
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) {
-		openFind(st)
-	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
-		st.btw.open = !st.btw.open
-	}
+	shown(c, p, st, det, w, true)
 	if p.Phone {
 		phone(c, p, st, det, w)
 	} else {
@@ -203,6 +195,37 @@ func view(c *ui.Context, p *nui.Page) {
 // behind one), a menu of the composer, nor the popover of a menu. Never on
 // a phone: Android's Back arrives as Escape, and going back must not stop
 // the agent.
+// shown is what a conversation shown does every frame: it is marked seen;
+// the focused one (the only one, but in columns) names the window and
+// takes the page's keys.
+func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *client.Workspace, focused bool) {
+	st.dir = det.Agent.Dir
+	p.App.SessionShown(det.Agent.ID)
+	if isSecretary(det.Agent) { // secretary.go
+		secretarySeen(p, w, det)
+	}
+	if !focused {
+		return
+	}
+	p.SetTitle(nui.RoleName(det.Agent))
+	if isSecretary(det.Agent) {
+		p.SetTitle(nui.T("Secretary Bot"))
+	}
+	if p.SystemBar {
+		// The page's header names the agent, under the system's bar.
+		p.SetTitle(nui.T("Conversation"))
+	}
+	if nui.Can(w, "full") && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
+		openSplit(st, selectionOf(st, det), "")
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyF) {
+		openFind(st)
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
+		st.btw.open = !st.btw.open
+	}
+}
+
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
 	if p.Phone || !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
@@ -244,6 +267,9 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	if bp != nui.BPW {
 		tw, sw = 208, 300
 	}
+	if treeRail {
+		tw = railW // rail.go
+	}
 	fits := func(tree, sd bool, more ...float32) bool {
 		s := space
 		if tree {
@@ -271,11 +297,10 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	if treeOn {
 		st.treeFly = false
 	}
+	st.head.col = ""
 	row.Children(func() {
 		if treeOn {
-			nui.Panel(c).Width(tw).Shrink(0).Padding(16, 12).Label(nui.T("Agent tree")).Children(func() {
-				tree(c, p, d, w)
-			})
+			treePanel(c, p, d, w, tw) // rail.go
 		}
 		nui.Panel(c).Grow(1).MinWidth(0).Children(func() {
 			header(c, p, st, d, w, !treeOn && !bare(d.Agent))
@@ -383,7 +408,6 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 		imageDialog(c, p, st)
 	}
 	forwardDialog(c, p, st)
-	addagent.View(c, p, w)
 	_ = k
 }
 

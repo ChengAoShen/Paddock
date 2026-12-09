@@ -140,7 +140,7 @@ func desktopInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 			})
 			ui.Text(c, nui.AgoText(it.Time)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
 		})
-		if open.Clicked() {
+		if open.Clicked() && !nui.Beside(p.App, open, it.SessionID) {
 			p.Go("/session/" + it.SessionID)
 		}
 		if nui.IconBtn(c.Key("read"), "check", nui.T("Mark as read"), 13).Clicked() {
@@ -173,7 +173,7 @@ func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 				}
 			})
 		})
-		if open.Clicked() {
+		if open.Clicked() && !nui.Beside(p.App, open, it.SessionID) {
 			p.Go("/session/" + it.SessionID)
 		}
 		if nui.IconBtn(c.Key("read"), "check", nui.T("Mark as read"), 18).Size(44, 44).Clicked() {

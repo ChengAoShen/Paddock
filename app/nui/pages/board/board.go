@@ -320,7 +320,7 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 								})
 							}
 						})
-						if card.Clicked() {
+						if card.Clicked() && !nui.Beside(p.App, card, a.ID) {
 							p.Go("/session/" + a.ID)
 						}
 					}
@@ -816,7 +816,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 								nui.Pill(c, nui.Bypass(), nui.ToneGold)
 							}
 						})
-						if row.Clicked() {
+						if row.Clicked() && !nui.Beside(p.App, row, a.ID) {
 							p.Go("/session/" + a.ID)
 						}
 					}
