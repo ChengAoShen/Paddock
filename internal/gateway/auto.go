@@ -271,6 +271,9 @@ type GroupStatus struct {
 	// Picks are what the group serves first now: by tier (light,
 	// standard, heavy) for a difficulty-routed group, else under "".
 	Picks map[string]string `json:"picks,omitempty"`
+	// TierFallback says, per tier, what serves it when it is not the
+	// tier's own ref (one that serves nothing now).
+	TierFallback map[string]string `json:"tier_fallback,omitempty"`
 }
 
 // groupStatus is every group: the automatic ones first, then the rest by id.
@@ -284,12 +287,17 @@ func (g *Gateway) groupStatus() []GroupStatus {
 		gs.Picks = map[string]string{}
 		if gr.Tiers != nil {
 			for _, t := range []string{TierLight, TierStandard, TierHeavy} {
-				ref := gr.Tiers.Ref(t)
-				if ref == "" {
-					ref = tierDefault(gr.Tiers)
-				}
-				if ts := g.resolve(context.Background(), ref, 0); len(ts) > 0 {
+				// What a request of this tier goes to, as the gateway routes it
+				// (an empty tier is the group itself).
+				_, ts, fb := g.tierRoute(context.Background(), gr, t)
+				if len(ts) > 0 {
 					gs.Picks[t] = ts[0].String()
+				}
+				if fb != "" {
+					if gs.TierFallback == nil {
+						gs.TierFallback = map[string]string{}
+					}
+					gs.TierFallback[t] = fb
 				}
 			}
 		} else if ts := g.resolve(context.Background(), "group/"+gr.ID, 0); len(ts) > 0 {

@@ -198,21 +198,20 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			return
 		}
-		ui.Row(c).AlignItems(ui.Start).Gap(24).Shrink(0).Children(func() {
+		// Title and the figures share one row and one centre line.
+		ui.Row(c).AlignItems(ui.Center).Gap(24).Shrink(0).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, nui.T("Subscriptions")).FontSize(nui.FSH1Lg).Bold().LetterSpacing(-0.26).TextColor(k.Text).
 					Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
 				whose()
 			})
-			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
-				p.Go("/quotas?add=1")
-			}
 			stats(true)
 		})
 		if full {
 			keptSignIn(c, p)
 		}
-		ui.Row(c).Shrink(0).Children(func() {
+		// The control row: the filter at the left, Add at the right end.
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(12).Children(func() {
 			var opts []nui.Option
 			for _, f := range filters {
 				if f[0] == "all" || hasCategory(w, f[0]) {
@@ -220,6 +219,10 @@ func view(c *ui.Context, p *nui.Page) {
 				}
 			}
 			nui.Dropdown(c, &st.filter, opts, nui.DropdownOpts{Label: nui.T("Type")})
+			ui.Spacer(c)
+			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
+				p.Go("/quotas?add=1")
+			}
 		})
 		var notes []string
 		for _, n := range w.Notices {
@@ -240,8 +243,11 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		} else {
 			if full {
-				failoverNote(c, p, w)
-				orderRow(c, p, w)
+				// How the accounts take turns: one tidy block under the control row.
+				ui.Column(c).Gap(8).Shrink(0).Children(func() {
+					failoverNote(c, p, w)
+					orderRow(c, p, w)
+				})
 			}
 			cards()
 		}
@@ -301,6 +307,23 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 	canEdit = canEdit && full && (a.Editable || a.Removable)
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
+	menu := func(m *ui.Menu) {
+		if a.Editable {
+			if m.Item(nui.T("Change key…")).Chosen() {
+				keyEdit.provider, keyEdit.label, keyEdit.key, keyEdit.open = a.Provider, a.Label, "", true
+			}
+			if m.Item(nui.T("Remove from the pool")).Chosen() {
+				prov := a.Provider
+				p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveProvider(ctx, prov) }, nil)
+			}
+		}
+		if a.Removable {
+			if m.Item(nui.T("Sign out and remove")).Chosen() {
+				prov, acct := a.Provider, strings.TrimPrefix(a.ID, a.Provider+"/")
+				p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveAccount(ctx, prov, acct) }, nil)
+			}
+		}
+	}
 	// The web's line heights: 1.45 (the body's), 1.25 in the head.
 	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(12, 14).Gap(8).MinWidth(0).LineHeight(1.4))
 	// Opened from the flow (?account=): scrolled to, marked for a moment.
@@ -309,6 +332,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 	}
 	if scroll {
 		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+	}
+	if canEdit {
+		card.PopoverMenu(menu, nui.ContextLook(c)) // right-click: the "⋯" menu
 	}
 	card.Children(func() {
 		ui.Row(c).Gap(10).Children(func() {
@@ -330,23 +356,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 				nui.Pill(c, nui.T("Available"), nui.ToneOK)
 			}
 			if canEdit {
-				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
-					if a.Editable {
-						if m.Item(nui.T("Change key…")).Chosen() {
-							keyEdit.provider, keyEdit.label, keyEdit.key, keyEdit.open = a.Provider, a.Label, "", true
-						}
-						if m.Item(nui.T("Remove from the pool")).Chosen() {
-							prov := a.Provider
-							p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveProvider(ctx, prov) }, nil)
-						}
-					}
-					if a.Removable {
-						if m.Item(nui.T("Sign out and remove")).Chosen() {
-							prov, acct := a.Provider, strings.TrimPrefix(a.ID, a.Provider+"/")
-							p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveAccount(ctx, prov, acct) }, nil)
-						}
-					}
-				}, cardMenuLook(c))
+				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(menu, cardMenuLook(c))
 			}
 		})
 		line := a.Provider

@@ -33,11 +33,19 @@ type importState struct {
 
 // moreMenu is the page's ⋯: export and import.
 func moreMenu(c *ui.Context, p *nui.Page, w *client.Workspace, im *importState) {
+	if fill := portMenu(c, p, im); fill != nil {
+		nui.IconBtn(c, "more", nui.T("More"), 18).PopoverMenuButton(fill)
+	}
+}
+
+// portMenu fills that menu (nil when the source cannot export): the ⋯'s
+// and the page head's right-click.
+func portMenu(c *ui.Context, p *nui.Page, im *importState) func(m *ui.Menu) {
 	if _, ok := p.App.Backend().Source().(client.RoutingPorter); !ok {
-		return
+		return nil
 	}
 	svc := c.Services()
-	nui.IconBtn(c, "more", nui.T("More"), 18).PopoverMenuButton(func(m *ui.Menu) {
+	return func(m *ui.Menu) {
 		if nui.MenuLine(m.Item(nui.T("Export routing…")), "download", nui.T("Export routing…"), nui.T("Groups and settings, no accounts or keys")).Chosen() {
 			exportRouting(p, svc)
 		}
@@ -63,7 +71,7 @@ func moreMenu(c *ui.Context, p *nui.Page, w *client.Workspace, im *importState) 
 			}
 			im.open, im.paste = true, true
 		}
-	})
+	}
 }
 
 func exportRouting(p *nui.Page, svc ui.Services) {

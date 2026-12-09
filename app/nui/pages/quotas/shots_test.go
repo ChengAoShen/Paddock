@@ -44,7 +44,8 @@ func TestSubsShots(t *testing.T) {
 		phone bool
 		path  string
 	}{
-		{"wide", 1600, 1000, false, "/quotas"},
+		{"wide", 1440, 1000, false, "/quotas"},
+		{"w1000", 1000, 1000, false, "/quotas"},
 		{"mid", 1100, 1000, false, "/quotas"},
 		{"phone", 393, 2600, true, "/quotas"},
 		{"menu", 1100, 1400, false, "/quotas"},
