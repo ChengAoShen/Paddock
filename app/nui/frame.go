@@ -60,10 +60,21 @@ type navState struct {
 	closed, opened map[string]bool
 	flyout         string // the rail's open flyout: "projects" | "machines"
 	revealed       string // the route whose row the tree last scrolled to
+	// filter is the tree's filter box (⌘⇧F focuses it); focus asks the
+	// box for the focus in its next frame.
+	filter string
+	focus  bool
+	// order is where each project and team sorts (placed), and overTree
+	// whether the pointer was over the tree, which holds the order still.
+	order    map[string]rowOrder
+	overTree bool
+	// crumb is the top bar's path part whose list is open ("" none).
+	crumb string
 }
 
 func (n *navState) init() {
 	n.closed, n.opened = map[string]bool{}, map[string]bool{}
+	n.order = map[string]rowOrder{}
 }
 
 // ToggleNav collapses the sidebar to the rail or expands it (⌥⌘S).
@@ -143,6 +154,21 @@ func (a *App) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyN) {
 		a.Go("/new")
 	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
+		a.FilterTree()
+	}
+}
+
+// FilterTree shows the sidebar, its projects open, and puts the focus in
+// the tree's filter box (⌘⇧F).
+func (a *App) FilterTree() {
+	if a.nav.bp <= BPC {
+		a.nav.overlay = true
+	} else {
+		a.nav.collapsed = false
+	}
+	a.nav.closed["s:projects"] = false
+	a.nav.focus = true
 }
 
 // backdrop is what shows behind the panels: the window's tint over the
