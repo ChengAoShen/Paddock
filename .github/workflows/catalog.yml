@@ -1,0 +1,104 @@
+# Catalog: the Extensions catalog's weekly refresh. Monday, and by hand
+# from the Actions tab (with entries to accept, reviewed in the last
+# report). Job refresh runs site/tools/catalog -refresh with this
+# workflow's own token, read-only (GitHub GraphQL, at most 20 queries),
+# and the generator's tests; job pull-request puts the changed files on
+# the branch catalog/weekly-refresh and opens or updates ONE pull request,
+# "catalog: weekly refresh", whose text is REPORT.md. Nothing here pushes
+# to main or deploys the site: a person reads the pull request, accepts
+# pins, merges and deploys (site/tools/catalog/README.md).
+#
+# Needs: Settings › Actions › General › "Allow GitHub Actions to create
+# and approve pull requests".
+name: Catalog
+
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: "Entries to accept, comma separated (owner/repo, a server's name), as the last report lists them"
+        required: false
+        default: ""
+
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Refresh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ACCEPT: ${{ inputs.accept }}
+        run: |
+          if [ -n "$ACCEPT" ]; then
+            go run ./site/tools/catalog -refresh -accept "$ACCEPT"
+          else
+            go run ./site/tools/catalog -refresh
+          fi
+      - name: Tests
+        run: go test -short ./site/tools/catalog
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalog
+          retention-days: 7
+          path: |
+            site/catalog/v1.json
+            site/catalog/v1.meta.json
+            site/tools/catalog/data/
+            site/tools/catalog/REPORT.md
+            app/client/sample_catalog.json
+
+  pull-request:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: catalog/weekly-refresh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalog
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- site/catalog/v1.json site/tools/catalog/data app/client/sample_catalog.json; then
+            echo "The catalog did not change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add site/catalog/v1.json site/catalog/v1.meta.json site/tools/catalog/data site/tools/catalog/REPORT.md app/client/sample_catalog.json
+          git commit -q -m "catalog: weekly refresh"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          head -c 60000 site/tools/catalog/REPORT.md > "$RUNNER_TEMP/body.md"
+          if [ "$(wc -c < site/tools/catalog/REPORT.md)" -gt 60000 ]; then
+            printf '\n\n(The report is longer: site/tools/catalog/REPORT.md in this pull request has all of it.)\n' >> "$RUNNER_TEMP/body.md"
+          fi
+          pr=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "catalog: weekly refresh" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title "catalog: weekly refresh" --body-file "$RUNNER_TEMP/body.md"
+          fi

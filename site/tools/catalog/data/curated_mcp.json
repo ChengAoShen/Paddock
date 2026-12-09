@@ -1,0 +1,5385 @@
+{
+ "generated": "2026-12-09",
+ "items": [
+  {
+   "name": "Fetch",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "category": "browsers & web",
+   "official": true,
+   "vendor": "MCP project (reference)",
+   "description_en": "Reference server that fetches a web page and converts it to Markdown.",
+   "description_zh": "用于获取网页并转换为 Markdown 的参考服务器。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-server-fetch",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-server-fetch"
+     },
+     "pinned_command": "uvx mcp-server-fetch==2026.12.5"
+    }
+   },
+   "env": [],
+   "auth": "none (README states no credentials)",
+   "needs": [
+    "uv (or pip)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "reference implementation"
+   ],
+   "stars": 92691,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+    "package_version": "2026.12.5"
+   },
+   "head": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Chrome DevTools",
+   "repo": "ChromeDevTools/chrome-devtools-mcp",
+   "url": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+   "category": "browsers & web",
+   "official": true,
+   "vendor": "Google (Chrome DevTools team)",
+   "description_en": "Lets the agent drive and inspect a live Chrome: performance traces, network, console, screenshots.",
+   "description_zh": "让 Agent 控制并检查运行中的 Chrome：性能追踪、网络请求、控制台、截图。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y chrome-devtools-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "chrome-devtools-mcp"
+     },
+     "pinned_command": "npx -y chrome-devtools-mcp@1.16.0"
+    }
+   },
+   "env": [
+    {
+     "name": "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS",
+     "what": "set to turn off Google usage statistics (alternative to --no-usage-statistics)",
+     "required": false
+    },
+    {
+     "name": "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS",
+     "what": "set to turn off periodic npm update checks",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [
+    "node (LTS)",
+    "npm",
+    "Chrome (current stable)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "usage statistics on by default; add --no-usage-statistics to turn off"
+   ],
+   "stars": 62872,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "f04017ca8f17410b8b2b9df923b4d47386b7a620",
+    "package_version": "1.16.0"
+   },
+   "head": "f04017ca8f17410b8b2b9df923b4d47386b7a620",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Playwright",
+   "repo": "microsoft/playwright-mcp",
+   "url": "https://github.com/microsoft/playwright-mcp",
+   "category": "browsers & web",
+   "official": true,
+   "vendor": "Microsoft",
+   "description_en": "Browser automation through Playwright accessibility snapshots: navigate, click, fill forms, screenshot.",
+   "description_zh": "通过 Playwright 无障碍快照做浏览器自动化：导航、点击、填表、截图。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx @playwright/mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@playwright/mcp"
+     },
+     "pinned_command": "npx @playwright/mcp@0.0.86"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "Node.js 20 or newer"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 40825,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "24f972d84083d56f87e95e41cf7dfa617b76f8a0",
+    "package_version": "0.0.86"
+   },
+   "head": "24f972d84083d56f87e95e41cf7dfa617b76f8a0",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Apify",
+   "repo": "apify/apify-mcp-server",
+   "url": "https://github.com/apify/apify-mcp-server",
+   "category": "browsers & web",
+   "official": true,
+   "vendor": "Apify",
+   "description_en": "Runs Apify Actors as tools: web scraping, data extraction and browser automation, through a hosted server or a local npm package.",
+   "description_zh": "通过托管服务或本地 npm 包，把 Apify Actor 作为工具使用：网页抓取、数据提取和浏览器自动化。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.apify.com",
+     "auth": "OAuth, or an Apify API token as a Bearer header",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx -y @apify/actors-mcp-server",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@apify/actors-mcp-server"
+     },
+     "pinned_command": "npx -y @apify/actors-mcp-server@0.23.5"
+    }
+   },
+   "env": [
+    {
+     "name": "APIFY_TOKEN",
+     "what": "Apify API token; needed for the local stdio server (or an 'apify login' session); hosted server uses OAuth or a Bearer header instead",
+     "required": false
+    }
+   ],
+   "auth": "OAuth (hosted) or Apify API token (Bearer header / APIFY_TOKEN)",
+   "needs": [
+    "Node.js 22 or later for the local stdio server",
+    "an Apify account (some discovery tools work without one)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 20054,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "f7d081887b51e882e5f6fcd190270fc9604eca93"
+   },
+   "head": "f7d081887b51e882e5f6fcd190270fc9604eca93",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Firecrawl",
+   "repo": "firecrawl/firecrawl-mcp-server",
+   "url": "https://github.com/firecrawl/firecrawl-mcp-server",
+   "category": "browsers & web",
+   "official": true,
+   "vendor": "Firecrawl",
+   "description_en": "Scrapes, maps, crawls, searches and interacts with web pages through Firecrawl, returning Markdown or structured data.",
+   "description_zh": "通过 Firecrawl 抓取、映射、爬取、搜索网页并与页面交互，返回 Markdown 或结构化数据。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.firecrawl.dev/v2/mcp",
+     "auth": "Authorization: Bearer <FIRECRAWL_API_KEY> (an OAuth variant exists at /v2/mcp-oauth)",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx -y firecrawl-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "firecrawl-mcp"
+     },
+     "pinned_command": "npx -y firecrawl-mcp@3.43.0"
+    }
+   },
+   "env": [
+    {
+     "name": "FIRECRAWL_API_KEY",
+     "what": "Firecrawl API key (fc-...); required for the cloud API, optional with a self-hosted FIRECRAWL_API_URL, and not needed on the keyless hosted tier",
+     "required": true
+    },
+    {
+     "name": "FIRECRAWL_OAUTH_TOKEN",
+     "what": "static OAuth access token (fco_...) for stdio, alternative to the API key",
+     "required": false
+    },
+    {
+     "name": "FIRECRAWL_API_URL",
+     "what": "custom API endpoint for a self-hosted Firecrawl",
+     "required": false
+    },
+    {
+     "name": "HTTP_STREAMABLE_SERVER",
+     "what": "set true to serve Streamable HTTP locally at http://localhost:3000/mcp",
+     "required": false
+    },
+    {
+     "name": "FIRECRAWL_NO_SEARCH_FEEDBACK",
+     "what": "set 1 to drop the search feedback tool",
+     "required": false
+    },
+    {
+     "name": "FIRECRAWL_NO_ENDPOINT_FEEDBACK",
+     "what": "set 1 to drop the endpoint feedback tool",
+     "required": false
+    }
+   ],
+   "auth": "API key, OAuth, or none (keyless free tier for scrape/search/parse)",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 8030,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "481fa3c18948c342d68452c9fdaa9b04f74f36c4",
+    "package_version": "3.43.0"
+   },
+   "head": "481fa3c18948c342d68452c9fdaa9b04f74f36c4",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Bright Data",
+   "repo": "brightdata/brightdata-mcp",
+   "url": "https://github.com/brightdata/brightdata-mcp",
+   "category": "browsers & web",
+   "official": true,
+   "vendor": "Bright Data",
+   "description_en": "Web search, page scraping, structured data extraction and remote-browser automation for agents through Bright Data, as a hosted server or a local npx instance.",
+   "description_zh": "通过 Bright Data 为 Agent 提供网页搜索、页面抓取、结构化数据提取和远程浏览器自动化；可用托管服务或本地 npx 运行。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.brightdata.com/mcp",
+     "auth": "API token in the URL (?token=...)",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx @brightdata/mcp",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@brightdata/mcp"
+     },
+     "pinned_command": "npx @brightdata/mcp@5.0.0"
+    }
+   },
+   "env": [
+    {
+     "name": "API_TOKEN",
+     "what": "Bright Data API token",
+     "required": true
+    },
+    {
+     "name": "GROUPS",
+     "what": "comma-separated tool group IDs (scrapers, browser, geo, advanced_scraping)",
+     "required": false
+    },
+    {
+     "name": "TOOLS",
+     "what": "comma-separated individual tool names",
+     "required": false
+    },
+    {
+     "name": "RATE_LIMIT",
+     "what": "custom rate limit, e.g. 100/1h",
+     "required": false
+    },
+    {
+     "name": "SERP_ZONE",
+     "what": "custom SERP zone name (default mcp_serp)",
+     "required": false
+    },
+    {
+     "name": "BROWSER_ZONE",
+     "what": "custom browser zone name (default mcp_browser)",
+     "required": false
+    },
+    {
+     "name": "CONTENT_GATE",
+     "what": "asks the user before returning page content that looks like MCP-configuration instructions; off disables (default on)",
+     "required": false
+    }
+   ],
+   "auth": "API token (hosted: ?token= in URL; local: API_TOKEN env)",
+   "needs": [
+    "node (for the local npx form)",
+    "a Bright Data account and API token"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "token in the URL ends up in logs: prefer the stdio form"
+   ],
+   "stars": 2805,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "613bb8da7bf85b1872818a3417972d72707869fa",
+    "package_version": "5.0.0"
+   },
+   "head": "613bb8da7bf85b1872818a3417972d72707869fa",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Chrome MCP (hangwin)",
+   "repo": "hangwin/mcp-chrome",
+   "url": "https://github.com/hangwin/mcp-chrome",
+   "category": "browsers & web",
+   "official": false,
+   "vendor": "",
+   "description_en": "Chrome extension plus local server that lets the agent use your real, logged-in Chrome.",
+   "description_zh": "Chrome 扩展加本地服务，让 Agent 使用你已登录的真实 Chrome。",
+   "start": {
+    "remote": {
+     "url": "http://127.0.0.1:12306/mcp",
+     "auth": "none (local)",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "none (local port)",
+   "needs": [
+    "Node.js >= 20",
+    "npm install -g mcp-chrome-bridge",
+    "the Chrome extension from the GitHub releases page, loaded unpacked in developer mode",
+    "Chrome/Chromium"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "acts inside your logged-in browser",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 12578,
+   "last_push": "2026-01-06",
+   "pin": {
+    "commit": "f48e71751e00bc09725c7e173423cff4f2ccd12a"
+   },
+   "head": "f48e71751e00bc09725c7e173423cff4f2ccd12a",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Browser MCP",
+   "repo": "BrowserMCP/mcp",
+   "url": "https://github.com/BrowserMCP/mcp",
+   "category": "browsers & web",
+   "official": false,
+   "vendor": "",
+   "description_en": "Lets AI apps use your own Chrome, with your signed-in sites, through an extension and a local daemon.",
+   "description_zh": "让 AI 应用通过浏览器扩展和本地后台进程使用你自己的 Chrome，保留你已登录的网站。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx @browsermcp/mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@browsermcp/mcp"
+     },
+     "pinned_command": "npx @browsermcp/mcp@2.5.0"
+    }
+   },
+   "env": [],
+   "auth": "none (local pairing: confirm a six-digit code in the extension popup)",
+   "needs": [
+    "the Browser MCP extension (Chrome Web Store)",
+    "Chrome or a Chromium browser"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 7467,
+   "last_push": "2026-11-12",
+   "pin": {
+    "commit": "a51ddc4ee2210b102468a52b114e6f00e5bd206e",
+    "package_version": "2.5.0"
+   },
+   "head": "a51ddc4ee2210b102468a52b114e6f00e5bd206e",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Browser Tools",
+   "repo": "AgentDeskAI/browser-tools-mcp",
+   "url": "https://github.com/AgentDeskAI/browser-tools-mcp",
+   "category": "browsers & web",
+   "official": false,
+   "vendor": "",
+   "description_en": "Streams console logs, network activity, screenshots and Lighthouse audits from your real Chrome session to an MCP client.",
+   "description_zh": "把你正在使用的 Chrome 中的控制台日志、网络请求、截图和 Lighthouse 审计提供给 MCP 客户端。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @agentdeskai/browser-tools-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@agentdeskai/browser-tools-mcp"
+     },
+     "pinned_command": "npx -y @agentdeskai/browser-tools-mcp@2.0.4"
+    }
+   },
+   "env": [
+    {
+     "name": "BROWSER_TOOLS_*",
+     "what": "every CLI flag has a matching BROWSER_TOOLS_* environment variable (names not listed in the README)",
+     "required": false
+    }
+   ],
+   "auth": "none; the Chrome extension pairs with a per-run bearer token on 127.0.0.1",
+   "needs": [
+    "Node 22.19 or newer",
+    "Chrome DevTools extension loaded unpacked from the repo's chrome-extension folder",
+    "DevTools open on the page to inspect"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "README says: 1.x only: \"1.x is unsupported. It has known critical vulnerabilities (remote code execution, unauthenticated access to captured data) that were fixed in 2.0 and",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 7349,
+   "last_push": "2026-10-28",
+   "pin": {
+    "commit": "2b30d11677e73e09bfab72c479be83f2836da425",
+    "package_version": "2.0.4"
+   },
+   "head": "2b30d11677e73e09bfab72c479be83f2836da425",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Playwright (ExecuteAutomation)",
+   "repo": "executeautomation/mcp-playwright",
+   "url": "https://github.com/executeautomation/mcp-playwright",
+   "category": "browsers & web",
+   "official": false,
+   "vendor": "",
+   "description_en": "Community Playwright MCP server for browser automation: page interaction, screenshots, test code generation, web scraping, JavaScript execution and device emulation.",
+   "description_zh": "社区版 Playwright MCP 服务器，用于浏览器自动化：页面交互、截图、生成测试代码、网页抓取、执行 JavaScript、设备模拟。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @executeautomation/playwright-mcp-server",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@executeautomation/playwright-mcp-server"
+     },
+     "pinned_command": "npx -y @executeautomation/playwright-mcp-server@1.0.12"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "node"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 5686,
+   "last_push": "2025-12-13",
+   "pin": {
+    "commit": "2349c2891e7c499c8c07b7d78c7f3fb4c797a1da",
+    "package_version": "1.0.12"
+   },
+   "head": "2349c2891e7c499c8c07b7d78c7f3fb4c797a1da",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Fetcher",
+   "repo": "jae-jae/fetcher-mcp",
+   "url": "https://github.com/jae-jae/fetcher-mcp",
+   "category": "browsers & web",
+   "official": false,
+   "vendor": "",
+   "description_en": "Fetches web pages with a headless Playwright browser, including JavaScript-rendered ones, and extracts main content as HTML or Markdown.",
+   "description_zh": "用无头 Playwright 浏览器抓取网页（含 JavaScript 渲染页面），并提取正文为 HTML 或 Markdown。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y fetcher-mcp",
+     "package": {
+      "ecosystem": "npm",
+      "name": "fetcher-mcp"
+     },
+     "pinned_command": "npx -y fetcher-mcp@0.4.1"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "npx playwright install chromium (first run; also available via the browser_install tool)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1088,
+   "last_push": "2026-12-01",
+   "pin": {
+    "commit": "ad93ea64a42adca5ab556bdf6a53e188b10ad6ec",
+    "package_version": "0.4.1"
+   },
+   "head": "ad93ea64a42adca5ab556bdf6a53e188b10ad6ec",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "AWS Labs MCP servers",
+   "repo": "awslabs/mcp",
+   "url": "https://github.com/awslabs/mcp",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "AWS",
+   "description_en": "A suite of about 57 stdio MCP servers for AWS (documentation, IaC, containers, serverless, cost and more); each has its own package under src/.",
+   "description_zh": "约 57 个面向 AWS 的 stdio MCP 服务器（文档、IaC、容器、无服务器、成本等），每个服务器在 src/ 下有各自的包。",
+   "start": {
+    "remote": null,
+    "stdio": null
+   },
+   "env": [
+    {
+     "name": "FASTMCP_LOG_LEVEL",
+     "what": "log level used in the README examples, e.g. ERROR",
+     "required": false
+    },
+    {
+     "name": "AWS_PROFILE",
+     "what": "AWS profile for servers that call AWS (per-server)",
+     "required": false
+    },
+    {
+     "name": "AWS_REGION",
+     "what": "AWS region (per-server)",
+     "required": false
+    }
+   ],
+   "auth": "AWS credentials (per server)",
+   "needs": [
+    "uv",
+    "Python 3.10 (uv python install 3.10)",
+    "AWS credentials with access to the needed services"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "README says: Five listed servers are marked DEPRECATED: ccapi-mcp-server, iam-mcp-server, amazon-kendra-index-mcp-server, amazon-qbusiness-anonymous-mcp-server, amazon-qinde",
+    "family of servers: install command is in each server's README",
+    "some listed servers are marked DEPRECATED in the README"
+   ],
+   "stars": 10013,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "376ee2b49fc4b6e4c44efd606a9d4d197264dda0"
+   },
+   "head": "376ee2b49fc4b6e4c44efd606a9d4d197264dda0",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Google Cloud remote MCP servers",
+   "repo": "google/mcp",
+   "url": "https://github.com/google/mcp",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "Google",
+   "description_en": "Index of Google-managed remote MCP servers (BigQuery, Cloud SQL, GKE, Cloud Run, Storage, Maps and more) plus guidance for deploying your own.",
+   "description_zh": "Google 托管的远程 MCP 服务器索引（BigQuery、Cloud SQL、GKE、Cloud Run、Storage、Maps 等），并附有自行部署的指引。",
+   "start": {
+    "remote": null,
+    "stdio": null
+   },
+   "env": [],
+   "auth": "not stated in README (links to Google Cloud docs only)",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "index repository: pick the product server from docs.cloud.google.com/mcp/supported-products"
+   ],
+   "stars": 4763,
+   "last_push": "2026-08-17",
+   "pin": {
+    "commit": "9ebafd607afdc06245323756a07221df23790a93"
+   },
+   "head": "9ebafd607afdc06245323756a07221df23790a93",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Cloudflare API",
+   "repo": "cloudflare/mcp-server-cloudflare",
+   "url": "https://github.com/cloudflare/mcp-server-cloudflare",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "Cloudflare",
+   "description_en": "Cloudflare's recommended server: broad access across Cloudflare's APIs through code execution; older per-product servers are deprecated.",
+   "description_zh": "Cloudflare 推荐的服务器：通过代码执行广泛访问 Cloudflare API；旧的按产品划分的服务器已弃用。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.cloudflare.com/mcp",
+     "auth": "OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "not stated in this README (it only says an API token with the needed scopes is required when using the OpenAI Responses API)",
+   "needs": [
+    "a Cloudflare account",
+    "some features need a paid Workers plan"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "README points to the cloudflare/mcp repository for the API server; per-product servers in this repo are deprecated"
+   ],
+   "stars": 4524,
+   "last_push": "2026-10-22",
+   "pin": {
+    "commit": "a21972e219289337731a066befb5c66886b9ce7b"
+   },
+   "head": "a21972e219289337731a066befb5c66886b9ce7b",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Azure",
+   "repo": "microsoft/mcp",
+   "url": "https://github.com/microsoft/mcp",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "Microsoft",
+   "description_en": "Repository of Microsoft MCP servers: the local Azure MCP server plus hosted remote servers such as Microsoft Foundry (https://mcp.ai.azure.com) and Azure Resource Manager (https://mcp.management.azure.com), and listings for Azure DevOps, Dev Box, Fabric and Microsoft 365.",
+   "description_zh": "微软 MCP 服务器合集：本地 Azure MCP 服务器，以及 Microsoft Foundry、Azure Resource Manager 等托管远程服务器，并列出 Azure DevOps、Dev Box、Fabric、Microsoft 365。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @azure/mcp@latest server start",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@azure/mcp"
+     },
+     "pinned_command": "npx -y @azure/mcp@3.0.3 server start"
+    }
+   },
+   "env": [],
+   "auth": "README states Microsoft Entra ID user accounts only for the Azure Monitor dashboards remote server; auth for local Azure MCP not stated in this README",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "start arguments follow Azure MCP docs; the repository README lists several servers and hosted URLs (mcp.ai.azure.com, mcp.management.azure.com)",
+    "the npx start line comes from earlier registry data and Azure MCP docs, not from this README"
+   ],
+   "stars": 3923,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "ef4dea29d22df061d66c57271a88548c020048ba",
+    "package_version": "3.0.3"
+   },
+   "head": "ef4dea29d22df061d66c57271a88548c020048ba",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "AWS MCP Server (managed)",
+   "repo": "aws/agent-toolkit-for-aws",
+   "url": "https://github.com/aws/agent-toolkit-for-aws",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "AWS",
+   "description_en": "AWS-hosted MCP server for AWS APIs, sandboxed script execution and real-time documentation search, reached through a local signing proxy.",
+   "description_zh": "由 AWS 托管的 MCP 服务器，提供 AWS API、沙箱脚本执行和实时文档搜索，通过本地签名代理连接。",
+   "start": {
+    "remote": {
+     "url": "https://aws-mcp.us-east-1.api.aws/mcp",
+     "auth": "AWS credentials (SigV4) added by the mcp-proxy-for-aws proxy",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "uvx mcp-proxy-for-aws-cli@latest https://aws-mcp.us-east-1.api.aws/mcp --metadata AWS_REGION=us-west-2",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-proxy-for-aws-cli"
+     },
+     "pinned_command": "uvx mcp-proxy-for-aws-cli@2.0.1 https://aws-mcp.us-east-1.api.aws/mcp --metadata AWS_REGION=us-west-2"
+    }
+   },
+   "env": [],
+   "auth": "AWS credentials configured locally (signed by the proxy); documentation search needs no credentials",
+   "needs": [
+    "uv",
+    "AWS account with credentials configured locally (not needed for documentation search or skills)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "README lists it as in preview"
+   ],
+   "stars": 3801,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "02982ec6063a56d1f52583273da36a47d846c291",
+    "package_version": "2.0.1"
+   },
+   "head": "02982ec6063a56d1f52583273da36a47d846c291",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Grafana",
+   "repo": "grafana/mcp-grafana",
+   "url": "https://github.com/grafana/mcp-grafana",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "Grafana Labs",
+   "description_en": "Searches and edits dashboards, queries Prometheus, Loki and other datasources, and works with alerts, incidents, OnCall and annotations in Grafana.",
+   "description_zh": "在 Grafana 中搜索和编辑仪表盘，查询 Prometheus、Loki 等数据源，并处理告警、事件、OnCall 和注解。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-grafana",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-grafana"
+     },
+     "pinned_command": "uvx mcp-grafana==2.7.0"
+    }
+   },
+   "env": [
+    {
+     "name": "GRAFANA_URL",
+     "what": "Grafana instance URL, e.g. http://localhost:3000 or https://myinstance.grafana.net",
+     "required": true
+    },
+    {
+     "name": "GRAFANA_SERVICE_ACCOUNT_TOKEN",
+     "what": "service account token (GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE can point at a file instead)",
+     "required": true
+    },
+    {
+     "name": "GRAFANA_USERNAME",
+     "what": "basic-auth user, alternative to the token",
+     "required": false
+    },
+    {
+     "name": "GRAFANA_PASSWORD",
+     "what": "basic-auth password, alternative to the token",
+     "required": false
+    },
+    {
+     "name": "GRAFANA_ORG_ID",
+     "what": "numeric organization id for multi-org use",
+     "required": false
+    },
+    {
+     "name": "GRAFANA_USAGE_STATS",
+     "what": "set disabled to stop anonymous usage reporting (on by default; DO_NOT_TRACK=1 also works)",
+     "required": false
+    }
+   ],
+   "auth": "service account token (or username/password)",
+   "needs": [
+    "uv (or docker, or the Go binary)",
+    "Grafana 9.0 or later"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 3747,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "c617858e5bd1c46ca6cd30c99c62ce212cf3425c",
+    "package_version": "2.7.0"
+   },
+   "head": "c617858e5bd1c46ca6cd30c99c62ce212cf3425c",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Terraform",
+   "repo": "hashicorp/terraform-mcp-server",
+   "url": "https://github.com/hashicorp/terraform-mcp-server",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "HashiCorp",
+   "description_en": "Terraform Registry lookups (providers, modules, policies) and HCP Terraform / Terraform Enterprise workspace operations.",
+   "description_zh": "查询 Terraform Registry（提供者、模块、策略），并支持 HCP Terraform / Terraform Enterprise 的工作区操作。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "docker run -i --rm hashicorp/terraform-mcp-server",
+     "pinned_command": "docker run -i --rm hashicorp/terraform-mcp-server:1.4.1"
+    }
+   },
+   "env": [
+    {
+     "name": "TFE_TOKEN",
+     "what": "HCP Terraform / Terraform Enterprise API token",
+     "required": false
+    },
+    {
+     "name": "TFE_ADDRESS",
+     "what": "HCP Terraform / TFE address including protocol, e.g. https://app.terraform.io",
+     "required": false
+    },
+    {
+     "name": "ENABLE_TF_OPERATIONS",
+     "what": "enable tools that require explicit approval (default false)",
+     "required": false
+    }
+   ],
+   "auth": "none stated for public registry lookups; API token (TFE_TOKEN, or Bearer header on the remote server) for HCP Terraform / TFE",
+   "needs": [
+    "docker (for the container form)"
+   ],
+   "license": {
+    "spdx": "MPL-2.0",
+    "api_spdx": "MPL-2.0",
+    "class": "copyleft",
+    "note_en": "Copyleft licence: MPL-2.0",
+    "note_zh": "Copyleft 许可：MPL-2.0"
+   },
+   "flags": [
+    "copyleft-licence",
+    "docker tag taken from the latest GitHub release; confirm the tag exists in the registry"
+   ],
+   "stars": 1565,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "a6a69c67b3f7d2c3cb2e081dc30efb7ccda9bf21",
+    "docker_tag": "v1.4.1"
+   },
+   "head": "a6a69c67b3f7d2c3cb2e081dc30efb7ccda9bf21",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "gcloud MCP",
+   "repo": "googleapis/gcloud-mcp",
+   "url": "https://github.com/googleapis/gcloud-mcp",
+   "category": "cloud & infra",
+   "official": true,
+   "vendor": "Google",
+   "description_en": "Runs gcloud CLI commands through MCP; the repository also publishes separate observability, storage and backupdr servers.",
+   "description_zh": "通过 MCP 运行 gcloud 命令；同一仓库另有 observability、storage、backupdr 等独立服务器。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @google-cloud/gcloud-mcp",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@google-cloud/gcloud-mcp"
+     },
+     "pinned_command": "npx -y @google-cloud/gcloud-mcp@0.5.3"
+    }
+   },
+   "env": [],
+   "auth": "permissions of the active gcloud account (service account impersonation suggested)",
+   "needs": [
+    "Node.js 20 or higher",
+    "gcloud CLI"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 963,
+   "last_push": "2026-10-17",
+   "pin": {
+    "commit": "238728f237ecb5f483199906b564a1767a0713f9",
+    "package_version": "0.5.3"
+   },
+   "head": "238728f237ecb5f483199906b564a1767a0713f9",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Kubernetes (Red Hat / containers)",
+   "repo": "containers/kubernetes-mcp-server",
+   "url": "https://github.com/containers/kubernetes-mcp-server",
+   "category": "cloud & infra",
+   "official": false,
+   "vendor": "",
+   "description_en": "Go-native Kubernetes and OpenShift server: pods, any resource, Helm, Tekton, KubeVirt and more, with a read_only setting.",
+   "description_zh": "Go 原生的 Kubernetes 和 OpenShift 服务器：Pod、任意资源、Helm、Tekton、KubeVirt 等，可设置 read_only。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y kubernetes-mcp-server@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "kubernetes-mcp-server"
+     },
+     "pinned_command": "npx -y kubernetes-mcp-server@0.2.0"
+    }
+   },
+   "env": [],
+   "auth": "your kubeconfig (or in-cluster config)",
+   "needs": [
+    "access to a Kubernetes cluster / kubeconfig"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "use a read-only context",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 2313,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "041cb8295ac72760dcdcad9123f2eda9e55de3b8",
+    "package_version": "0.2.0"
+   },
+   "head": "041cb8295ac72760dcdcad9123f2eda9e55de3b8",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Kubernetes (Flux159)",
+   "repo": "Flux159/mcp-server-kubernetes",
+   "url": "https://github.com/Flux159/mcp-server-kubernetes",
+   "category": "cloud & infra",
+   "official": false,
+   "vendor": "",
+   "description_en": "Connects to a Kubernetes cluster to run kubectl-style and Helm operations, with optional non-destructive and read-only modes.",
+   "description_zh": "连接 Kubernetes 集群，执行类似 kubectl 和 Helm 的操作，并提供非破坏性和只读模式。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx mcp-server-kubernetes",
+     "package": {
+      "ecosystem": "npm",
+      "name": "mcp-server-kubernetes"
+     },
+     "pinned_command": "npx mcp-server-kubernetes@4.2.5"
+    }
+   },
+   "env": [
+    {
+     "name": "ALLOW_ONLY_READONLY_TOOLS",
+     "what": "true exposes only the 8 read-only tools",
+     "required": false
+    },
+    {
+     "name": "ALLOW_ONLY_NON_DESTRUCTIVE_TOOLS",
+     "what": "true disables delete, drain, exec_in_pod, kubectl_generic and similar",
+     "required": false
+    },
+    {
+     "name": "ENABLE_TELEMETRY",
+     "what": "opt-in OpenTelemetry tracing (off by default), with OTEL_EXPORTER_OTLP_ENDPOINT",
+     "required": false
+    },
+    {
+     "name": "ENABLE_UNSAFE_STREAMABLE_HTTP_TRANSPORT",
+     "what": "1 to serve HTTP at /mcp on port 3000",
+     "required": false
+    },
+    {
+     "name": "PATH",
+     "what": "may need setting to include the kubectl directory when a GUI client such as Claude Desktop launches the server",
+     "required": false
+    }
+   ],
+   "auth": "your kubeconfig (default ~/.kube/config)",
+   "needs": [
+    "kubectl in PATH",
+    "a kubeconfig with contexts",
+    "Helm v3 (optional)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "can change a cluster: use a read-only context",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1619,
+   "last_push": "2026-12-07",
+   "pin": {
+    "commit": "cbf5acd8b4688e307e34e0a3f60848c371e35854",
+    "package_version": "4.2.5"
+   },
+   "head": "cbf5acd8b4688e307e34e0a3f60848c371e35854",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Slack",
+   "repo": null,
+   "url": "",
+   "category": "communication",
+   "official": true,
+   "vendor": "Slack (Salesforce)",
+   "description_en": "Slack's hosted server: search messages, files, channels and users, read and send messages, canvases, lists and to-dos.",
+   "description_zh": "Slack 官方托管服务：搜索消息、文件、频道和用户，读写消息、画布、列表和待办。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.slack.com/mcp",
+     "auth": "OAuth 2.0 with a Slack app's client_id and client_secret (user token); only Marketplace apps and internal apps may use it",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "OAuth 2.0 (confidential), user token with per-tool scopes e.g. search:read",
+   "needs": [
+    "a Slack app (internal or Marketplace) and workspace admin approval"
+   ],
+   "license": {
+    "spdx": null,
+    "class": "service",
+    "note_en": "Hosted service: the vendor's terms apply",
+    "note_zh": "托管服务：适用厂商的服务条款"
+   },
+   "flags": [
+    "needs a Slack app registered in the workspace and admin approval",
+    "official page: docs.slack.dev/ai/slack-mcp-server (read 2026-12-09, no repository)",
+    "rate limits apply per tool"
+   ],
+   "stars": 0,
+   "last_push": "",
+   "pin": null,
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Telegram",
+   "repo": "chigwell/telegram-mcp",
+   "url": "https://github.com/chigwell/telegram-mcp",
+   "category": "communication",
+   "official": false,
+   "vendor": "",
+   "description_en": "Connects an MCP client to your Telegram account through Telethon: search, draft or send messages, and manage chats, contacts and folders.",
+   "description_zh": "通过 Telethon 把 MCP 客户端连接到你自己的 Telegram 账号：搜索、起草或发送消息，管理聊天、联系人和文件夹。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uv --directory /absolute/path/to/telegram-mcp run telegram-mcp",
+     "pinned_command": ""
+    }
+   },
+   "env": [
+    {
+     "name": "TELEGRAM_API_ID",
+     "what": "from my.telegram.org developer portal",
+     "required": true
+    },
+    {
+     "name": "TELEGRAM_API_HASH",
+     "what": "from my.telegram.org developer portal",
+     "required": true
+    },
+    {
+     "name": "TELEGRAM_SESSION_STRING",
+     "what": "generated by 'uv run telegram-mcp-generate-session'; anyone holding it can use your account",
+     "required": true
+    },
+    {
+     "name": "TELEGRAM_EXPOSED_TOOLS",
+     "what": "'read-only' limits to read-only tools; default 'all'",
+     "required": false
+    },
+    {
+     "name": "TELEGRAM_ALLOWED_CHAT_IDS",
+     "what": "limit chat access",
+     "required": false
+    }
+   ],
+   "auth": "Telegram user session string",
+   "needs": [
+    "Python 3.11+",
+    "uv",
+    "git clone of the repository (the PyPI package named telegram-mcp is a different project)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "acts as your personal account",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 2208,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "b908912bae9f15a11192ef176505cf867fb964a1"
+   },
+   "head": "b908912bae9f15a11192ef176505cf867fb964a1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Slack (community, korotovsky)",
+   "repo": "korotovsky/slack-mcp-server",
+   "url": "https://github.com/korotovsky/slack-mcp-server",
+   "category": "communication",
+   "official": false,
+   "vendor": "",
+   "description_en": "Community Slack server that works with browser session tokens (stealth mode) or OAuth user/bot tokens, with message posting disabled by default.",
+   "description_zh": "社区维护的 Slack 服务器，可用浏览器会话令牌（隐身模式）或 OAuth 用户/机器人令牌，默认禁用发消息。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "",
+     "pinned_command": ""
+    }
+   },
+   "env": [
+    {
+     "name": "SLACK_MCP_XOXC_TOKEN",
+     "what": "browser token xoxc-... (use with xoxd)",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_XOXD_TOKEN",
+     "what": "browser cookie d, xoxd-...",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_XOXP_TOKEN",
+     "what": "user OAuth token xoxp-... (alternative to xoxc/xoxd)",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_XOXB_TOKEN",
+     "what": "bot token xoxb-... (invited channels only, no search)",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_ADD_MESSAGE_TOOL",
+     "what": "set to true or channel IDs to enable posting; posting is off by default",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_REACTION_TOOL",
+     "what": "enable reactions_add/reactions_remove; off by default",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_MARK_TOOL",
+     "what": "enable conversations_mark; off by default",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_ATTACHMENT_TOOL",
+     "what": "enable attachment_get_data; off by default",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_API_KEY",
+     "what": "Bearer token for SSE/HTTP transports",
+     "required": false
+    },
+    {
+     "name": "SLACK_MCP_ENABLED_TOOLS",
+     "what": "comma-separated list of tools to register",
+     "required": false
+    }
+   ],
+   "auth": "Slack tokens: one of xoxp, xoxb, or both xoxc and xoxd",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "README gives no start command; it points to docs/02-installation.md in the repository",
+    "browser-token mode reuses your login session: check your workspace's rules",
+    "official server exists: see the Slack entry",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1924,
+   "last_push": "2026-07-16",
+   "pin": {
+    "commit": "b88c0de3f706f4f07337c9eda7133c736d1c9524"
+   },
+   "head": "b88c0de3f706f4f07337c9eda7133c736d1c9524",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Microsoft 365",
+   "repo": "Softeria/ms-365-mcp-server",
+   "url": "https://github.com/Softeria/ms-365-mcp-server",
+   "category": "communication",
+   "official": false,
+   "vendor": "",
+   "description_en": "Exposes 300+ Microsoft Graph tools for Outlook mail, calendar, OneDrive, Excel, OneNote, To Do and, in organization mode, Teams and SharePoint.",
+   "description_zh": "通过 Microsoft Graph 提供 300 多个工具，覆盖 Outlook 邮件、日历、OneDrive、Excel、OneNote、待办，以及组织模式下的 Teams 和 SharePoint。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @softeria/ms-365-mcp-server",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@softeria/ms-365-mcp-server"
+     },
+     "pinned_command": "npx -y @softeria/ms-365-mcp-server@0.203.1"
+    }
+   },
+   "env": [
+    {
+     "name": "MS365_MCP_CLIENT_ID",
+     "what": "own Entra app id; default is a built-in app; required for GCC High and app mode",
+     "required": false
+    },
+    {
+     "name": "MS365_MCP_TENANT_ID",
+     "what": "tenant id; default 'common'; personal Microsoft accounts should set 'consumers'",
+     "required": false
+    },
+    {
+     "name": "MS365_MCP_CLIENT_SECRET",
+     "what": "client secret for your own app (optional for public apps; needed for app mode)",
+     "required": false
+    },
+    {
+     "name": "READ_ONLY",
+     "what": "true or 1 disables write tools",
+     "required": false
+    },
+    {
+     "name": "MS365_MCP_ORG_MODE",
+     "what": "true or 1 enables organization mode",
+     "required": false
+    },
+    {
+     "name": "MS365_MCP_OAUTH_TOKEN",
+     "what": "bring-your-own Graph token",
+     "required": false
+    }
+   ],
+   "auth": "device code flow by default (--login); OAuth 2.1 in HTTP mode; also bring-your-own token and app-only client credentials",
+   "needs": [
+    "Node.js 20 or newer"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1205,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "4864134ffd4ae1f1517b9bf27b12493643cc937e",
+    "package_version": "0.203.1"
+   },
+   "head": "4864134ffd4ae1f1517b9bf27b12493643cc937e",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "MCP Toolbox for Databases",
+   "repo": "googleapis/mcp-toolbox",
+   "url": "https://github.com/googleapis/mcp-toolbox",
+   "category": "databases",
+   "official": true,
+   "vendor": "Google",
+   "description_en": "Connects agents to databases (PostgreSQL, MySQL, SQL Server, MongoDB, BigQuery, AlloyDB, Spanner and more) through prebuilt or custom tools.",
+   "description_zh": "通过预置或自定义工具让 Agent 连接数据库（PostgreSQL、MySQL、SQL Server、MongoDB、BigQuery、AlloyDB、Spanner 等）。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @toolbox-sdk/server --prebuilt=<source> --stdio",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@toolbox-sdk/server"
+     },
+     "pinned_command": "npx -y @toolbox-sdk/server@1.19.0 --prebuilt=<source> --stdio"
+    }
+   },
+   "env": [
+    {
+     "name": "(per source)",
+     "what": "connection settings for the chosen --prebuilt source; see the Prebuilt Tools Reference",
+     "required": true
+    }
+   ],
+   "auth": "database credentials (README does not list the variables; it points to the Prebuilt Tools Reference; custom sources set host/user/password in tools.yaml)",
+   "needs": [
+    "node (for npx)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "per-source environment variables not enumerated here"
+   ],
+   "stars": 17183,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "5d0e5c98bfafe8ce8812b7e9e2d0687ae5c3fd0e",
+    "package_version": "1.19.0"
+   },
+   "head": "5d0e5c98bfafe8ce8812b7e9e2d0687ae5c3fd0e",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Supabase",
+   "repo": "supabase/mcp",
+   "url": "https://github.com/supabase/mcp",
+   "category": "databases",
+   "official": true,
+   "vendor": "Supabase",
+   "description_en": "Connects Supabase projects to AI assistants to manage tables, fetch config and query data; URL options project_ref, read_only and features narrow the scope.",
+   "description_zh": "把 Supabase 项目连接到 AI 助手，管理表、读取配置、查询数据；URL 参数 project_ref、read_only、features 可缩小范围。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.supabase.com/mcp",
+     "auth": "OAuth (browser sign-in); URL options project_ref, read_only, features",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "OAuth (browser login; choose the organization)",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "use read_only=true and project_ref on real data"
+   ],
+   "stars": 3045,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "325a6604faa9398271695b1f977ecddd7161d81f"
+   },
+   "head": "325a6604faa9398271695b1f977ecddd7161d81f",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Tiger Data pg-aiguide",
+   "repo": "timescale/pg-aiguide",
+   "url": "https://github.com/timescale/pg-aiguide",
+   "category": "databases",
+   "official": true,
+   "vendor": "Timescale (Tiger Data)",
+   "description_en": "Postgres, TimescaleDB and PostGIS documentation search plus Postgres best-practice skills, as a public MCP server, agent skills or a Claude Code plugin.",
+   "description_zh": "提供 Postgres、TimescaleDB 和 PostGIS 文档检索以及 Postgres 最佳实践技能，可作为公共 MCP 服务器、Agent 技能或 Claude Code 插件。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.tigerdata.com/docs",
+     "auth": "none stated",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "none stated (public server, URL only)",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 1892,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "196eecd58e41f5c38e600a98149fecc0eb6217d3"
+   },
+   "head": "196eecd58e41f5c38e600a98149fecc0eb6217d3",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Qdrant",
+   "repo": "qdrant/mcp-server-qdrant",
+   "url": "https://github.com/qdrant/mcp-server-qdrant",
+   "category": "databases",
+   "official": true,
+   "vendor": "Qdrant",
+   "description_en": "Official Qdrant server that stores and retrieves memories or documents semantically in a Qdrant vector database.",
+   "description_zh": "Qdrant 官方服务器，在 Qdrant 向量数据库中以语义方式保存和检索记忆或文档。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-server-qdrant",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-server-qdrant"
+     },
+     "pinned_command": "uvx mcp-server-qdrant==0.8.1"
+    }
+   },
+   "env": [
+    {
+     "name": "QDRANT_URL",
+     "what": "Qdrant server URL, include the port; cannot be combined with QDRANT_LOCAL_PATH",
+     "required": false
+    },
+    {
+     "name": "QDRANT_API_KEY",
+     "what": "Qdrant API key",
+     "required": false
+    },
+    {
+     "name": "QDRANT_LOCAL_PATH",
+     "what": "local database path, alternative to QDRANT_URL",
+     "required": false
+    },
+    {
+     "name": "COLLECTION_NAME",
+     "what": "default collection; if unset the tools take a collection_name argument",
+     "required": false
+    },
+    {
+     "name": "EMBEDDING_MODEL",
+     "what": "default sentence-transformers/all-MiniLM-L6-v2 (FastEmbed models only)",
+     "required": false
+    },
+    {
+     "name": "QDRANT_READ_ONLY",
+     "what": "true disables qdrant-store",
+     "required": false
+    },
+    {
+     "name": "QDRANT_SEARCH_LIMIT",
+     "what": "max results, default 10",
+     "required": false
+    },
+    {
+     "name": "EMBEDDING_PROVIDER",
+     "what": "only 'fastembed' is supported",
+     "required": false
+    },
+    {
+     "name": "TOOL_STORE_DESCRIPTION",
+     "what": "custom description for the store tool",
+     "required": false
+    },
+    {
+     "name": "TOOL_FIND_DESCRIPTION",
+     "what": "custom description for the find tool",
+     "required": false
+    }
+   ],
+   "auth": "API key (hosted) or none (local)",
+   "needs": [
+    "uv"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 1586,
+   "last_push": "2026-12-04",
+   "pin": {
+    "commit": "f161fe03b3f577dfae09d999039d57f76e6ff216",
+    "package_version": "0.8.1"
+   },
+   "head": "f161fe03b3f577dfae09d999039d57f76e6ff216",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Power BI Modeling",
+   "repo": "microsoft/powerbi-modeling-mcp",
+   "url": "https://github.com/microsoft/powerbi-modeling-mcp",
+   "category": "databases",
+   "official": true,
+   "vendor": "Microsoft",
+   "description_en": "Power BI Authoring MCP server: builds and edits Power BI semantic models (tables, columns, measures, relationships) in Power BI Desktop, Fabric workspaces or PBIP/TMDL files.",
+   "description_zh": "Power BI Authoring MCP 服务器：在 Power BI Desktop、Fabric 工作区或 PBIP/TMDL 文件中创建和编辑语义模型（表、列、度量值、关系）。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @microsoft/powerbi-modeling-mcp@latest --start",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@microsoft/powerbi-modeling-mcp"
+     },
+     "pinned_command": "npx -y @microsoft/powerbi-modeling-mcp@1.0.1 --start"
+    }
+   },
+   "env": [
+    {
+     "name": "AZURE_CLIENT_ID",
+     "what": "Entra service principal client id; required with --authmode=serviceprincipal",
+     "required": false
+    },
+    {
+     "name": "AZURE_TENANT_ID",
+     "what": "Entra tenant id; required with --authmode=serviceprincipal",
+     "required": false
+    },
+    {
+     "name": "AZURE_CLIENT_SECRET",
+     "what": "service principal secret (secret-based auth)",
+     "required": false
+    },
+    {
+     "name": "AZURE_CLIENT_CERTIFICATE_PATH",
+     "what": "PFX/PEM certificate path (certificate-based auth instead of secret)",
+     "required": false
+    },
+    {
+     "name": "AZURE_CLIENT_CERTIFICATE_PASSWORD",
+     "what": "password for the certificate, if protected",
+     "required": false
+    },
+    {
+     "name": "PBI_MODELING_MCP_ACCEPT_EULA",
+     "what": "true to accept the EULA for unattended runs",
+     "required": false
+    },
+    {
+     "name": "PBI_MODELING_MCP_TENANT_ID",
+     "what": "tenant to use for interactive sign-in",
+     "required": false
+    },
+    {
+     "name": "PBI_MODELING_MCP_ALLOWED_CONNECTION_HOSTS",
+     "what": "comma-separated trusted hostnames for non-Power BI XMLA endpoints",
+     "required": false
+    },
+    {
+     "name": "PBI_MODELING_MCP_AUDIT_LOG_PATH",
+     "what": "local audit log directory",
+     "required": false
+    }
+   ],
+   "auth": "Microsoft Entra interactive sign-in (default) or service principal (--authmode=serviceprincipal)",
+   "needs": [
+    "node",
+    "not macOS (local server)",
+    "Power BI Desktop, a Fabric workspace, or PBIP files",
+    "Write permission on the semantic model",
+    "acceptance of the EULA"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 1323,
+   "last_push": "2026-12-07",
+   "pin": {
+    "commit": "9540a16769ac810988ad8a42520d09d55f556f4f",
+    "package_version": "1.0.1"
+   },
+   "head": "9540a16769ac810988ad8a42520d09d55f556f4f",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "MongoDB",
+   "repo": "mongodb-js/mongodb-mcp-server",
+   "url": "https://github.com/mongodb-js/mongodb-mcp-server",
+   "category": "databases",
+   "official": true,
+   "vendor": "MongoDB",
+   "description_en": "Queries and administers MongoDB databases and Atlas through MCP; the README examples use --readOnly.",
+   "description_zh": "通过 MCP 查询和管理 MongoDB 数据库与 Atlas；README 示例使用 --readOnly。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y mongodb-mcp-server@latest --readOnly",
+     "package": {
+      "ecosystem": "npm",
+      "name": "mongodb-mcp-server"
+     },
+     "pinned_command": "npx -y mongodb-mcp-server@3.4.0 --readOnly"
+    }
+   },
+   "env": [
+    {
+     "name": "MDB_MCP_CONNECTION_STRING",
+     "what": "MongoDB connection string",
+     "required": false
+    },
+    {
+     "name": "MDB_MCP_API_CLIENT_ID",
+     "what": "Atlas service account client id (Atlas tools)",
+     "required": false
+    },
+    {
+     "name": "MDB_MCP_API_CLIENT_SECRET",
+     "what": "Atlas service account client secret (Atlas tools)",
+     "required": false
+    }
+   ],
+   "auth": "MongoDB connection string or Atlas service account credentials",
+   "needs": [
+    "Node.js 22.13 or newer (Node 20 support is deprecated)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 1170,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "422ac89ad13e3a106f3745b6769e071ca56b017d",
+    "package_version": "3.4.0"
+   },
+   "head": "422ac89ad13e3a106f3745b6769e071ca56b017d",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Neon",
+   "repo": "neondatabase/mcp-server-neon",
+   "url": "https://github.com/neondatabase/mcp-server-neon",
+   "category": "databases",
+   "official": true,
+   "vendor": "Neon",
+   "description_en": "Manages Neon Postgres projects, branches, queries and migrations through a hosted server; URL parameters give read-only, per-project or per-role access.",
+   "description_zh": "通过托管服务管理 Neon Postgres 的项目、分支、查询和迁移；用 URL 参数可设为只读、限定项目或限定角色。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.neon.tech/mcp",
+     "auth": "OAuth, or a Bearer NEON_API_KEY header",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [
+    {
+     "name": "NEON_API_KEY",
+     "what": "Neon API key sent as Authorization: Bearer; only when OAuth is not used",
+     "required": false
+    }
+   ],
+   "auth": "OAuth, or Authorization: Bearer <Neon API key>",
+   "needs": [
+    "a Neon account",
+    "Node.js 18+ for npx helpers (neon init, add-mcp, mcp-remote)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 671,
+   "last_push": "2026-12-07",
+   "pin": {
+    "commit": "34ca2d34c6937140de486141c33f40f12147720a"
+   },
+   "head": "34ca2d34c6937140de486141c33f40f12147720a",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "DBHub",
+   "repo": "bytebase/dbhub",
+   "url": "https://github.com/bytebase/dbhub",
+   "category": "databases",
+   "official": false,
+   "vendor": "",
+   "description_en": "One server for PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse and SQLite with read-only, row-limit and timeout guardrails.",
+   "description_zh": "用一个服务器连接 PostgreSQL、MySQL、MariaDB、SQL Server、Oracle、ClickHouse 和 SQLite，带只读、行数限制和超时保护。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @bytebase/dbhub@latest --dsn postgresql://localhost/mydb",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@bytebase/dbhub"
+     },
+     "pinned_command": "npx -y @bytebase/dbhub@2.1.1 --dsn postgresql://localhost/mydb"
+    }
+   },
+   "env": [
+    {
+     "name": "DBHUB_DSN",
+     "what": "connection string; README says only the Codex plugin reads it from this variable, it does not state it as a general alternative to --dsn",
+     "required": false
+    }
+   ],
+   "auth": "database credentials in the DSN",
+   "needs": [
+    "Node.js 22.5 or newer for development builds (README Development section)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "use a read-only database account",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 4107,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "7eb71b371d4f13ac2eed31159517d7c00436383e",
+    "package_version": "2.1.1"
+   },
+   "head": "7eb71b371d4f13ac2eed31159517d7c00436383e",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Postgres MCP Pro",
+   "repo": "crystaldba/postgres-mcp",
+   "url": "https://github.com/crystaldba/postgres-mcp",
+   "category": "databases",
+   "official": false,
+   "vendor": "",
+   "description_en": "Postgres MCP server with index tuning, EXPLAIN plans, database health checks and safe SQL execution.",
+   "description_zh": "Postgres MCP 服务器，提供索引调优、执行计划、数据库健康检查和安全的 SQL 执行。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx postgres-mcp --access-mode=restricted",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "postgres-mcp"
+     },
+     "pinned_command": "uvx postgres-mcp==0.3.0 --access-mode=restricted"
+    }
+   },
+   "env": [
+    {
+     "name": "DATABASE_URI",
+     "what": "PostgreSQL connection URI, e.g. postgresql://username:password@localhost:5432/dbname",
+     "required": true
+    },
+    {
+     "name": "OPENAI_API_KEY",
+     "what": "only for the experimental index tuning by LLM",
+     "required": false
+    }
+   ],
+   "auth": "database credentials in DATABASE_URI",
+   "needs": [
+    "uv (uvx) or pipx, or Docker",
+    "Python 3.12+ (for the Python route)",
+    "optional Postgres extensions pg_stat_statements and hypopg for index tuning"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "README examples use --access-mode=unrestricted (read/write); restricted is the README recommendation for production",
+    "use a read-only database account",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 3527,
+   "last_push": "2026-11-30",
+   "pin": {
+    "commit": "03c9b31684c178dff0a4139811626411083cebf6",
+    "package_version": "0.3.0"
+   },
+   "head": "03c9b31684c178dff0a4139811626411083cebf6",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "MySQL",
+   "repo": "benborla/mcp-server-mysql",
+   "url": "https://github.com/benborla/mcp-server-mysql",
+   "category": "databases",
+   "official": false,
+   "vendor": "",
+   "description_en": "Read-only by default MySQL queries and schema inspection; writes are enabled per flag.",
+   "description_zh": "默认只读的 MySQL 查询与表结构查看；写入需用环境变量单独开启。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @benborla29/mcp-server-mysql",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@benborla29/mcp-server-mysql"
+     },
+     "pinned_command": "npx -y @benborla29/mcp-server-mysql@2.0.9"
+    }
+   },
+   "env": [
+    {
+     "name": "MYSQL_HOST",
+     "what": "MySQL host",
+     "required": true
+    },
+    {
+     "name": "MYSQL_PORT",
+     "what": "MySQL port, example 3306",
+     "required": false
+    },
+    {
+     "name": "MYSQL_USER",
+     "what": "MySQL user",
+     "required": true
+    },
+    {
+     "name": "MYSQL_PASS",
+     "what": "MySQL password",
+     "required": true
+    },
+    {
+     "name": "MYSQL_DB",
+     "what": "database name",
+     "required": true
+    },
+    {
+     "name": "ALLOW_INSERT_OPERATION",
+     "what": "true enables INSERT",
+     "required": false
+    },
+    {
+     "name": "ALLOW_UPDATE_OPERATION",
+     "what": "true enables UPDATE",
+     "required": false
+    },
+    {
+     "name": "ALLOW_DELETE_OPERATION",
+     "what": "true enables DELETE",
+     "required": false
+    }
+   ],
+   "auth": "database credentials",
+   "needs": [
+    "Node.js v20+",
+    "MySQL 5.7+ (8.0+ recommended)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 2237,
+   "last_push": "2026-07-27",
+   "pin": {
+    "commit": "b9c714e182422b9f18437242b80cf003adf1c7ea",
+    "package_version": "2.0.9"
+   },
+   "head": "b9c714e182422b9f18437242b80cf003adf1c7ea",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "draw.io",
+   "repo": "jgraph/drawio-mcp",
+   "url": "https://github.com/jgraph/drawio-mcp",
+   "category": "design",
+   "official": true,
+   "vendor": "JGraph (draw.io)",
+   "description_en": "Creates and opens draw.io diagrams (XML, CSV, Mermaid, PlantUML) from the agent, through a hosted server or a local npm tool server.",
+   "description_zh": "让 Agent 创建并打开 draw.io 图表（XML、CSV、Mermaid、PlantUML），可用托管服务或本地 npm 工具服务器。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.draw.io/mcp",
+     "auth": "none",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx @drawio/mcp",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@drawio/mcp"
+     },
+     "pinned_command": "npx @drawio/mcp@1.14.0"
+    }
+   },
+   "env": [
+    {
+     "name": "DRAWIO_BASE_URL",
+     "what": "self-hosted draw.io instance URL (tool server and app server)",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 5965,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "a180a6306781f224fd7108e0c634b9a9d698202b",
+    "package_version": "1.14.0"
+   },
+   "head": "a180a6306781f224fd7108e0c634b9a9d698202b",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Excalidraw",
+   "repo": "excalidraw/excalidraw-mcp",
+   "url": "https://github.com/excalidraw/excalidraw-mcp",
+   "category": "design",
+   "official": true,
+   "vendor": "Excalidraw",
+   "description_en": "MCP app server that draws hand-drawn Excalidraw diagrams in chat, with camera control and fullscreen editing, in clients that support MCP Apps.",
+   "description_zh": "在支持 MCP Apps 的聊天客户端中绘制手绘风格的 Excalidraw 图表，支持视角控制和全屏编辑。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.excalidraw.com",
+     "auth": "none",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "none ('No environment variables needed' for a self-deployed Vercel instance)",
+   "needs": [],
+   "license": {
+    "spdx": null,
+    "class": "none",
+    "note_en": "The author states no licence",
+    "note_zh": "作者没有写明许可"
+   },
+   "flags": [
+    "no-license-file",
+    "repository has no LICENSE file"
+   ],
+   "stars": 5745,
+   "last_push": "2026-03-24",
+   "pin": {
+    "commit": "157aa23ceb1976008aadc89eb05e3444060f09d6"
+   },
+   "head": "157aa23ceb1976008aadc89eb05e3444060f09d6",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Figma",
+   "repo": "figma/mcp-server-guide",
+   "url": "https://github.com/figma/mcp-server-guide",
+   "category": "design",
+   "official": true,
+   "vendor": "Figma",
+   "description_en": "Figma's hosted server: gives agents design context (frames, variables, components, Code Connect) for code generation and can write to the canvas.",
+   "description_zh": "Figma 托管服务器：为 Agent 提供设计上下文（画板、变量、组件、Code Connect）用于生成代码，也可写入画布。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.figma.com/mcp",
+     "auth": "OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "not stated beyond sign-in: README shows '/mcp auth figma' for Gemini CLI and a Figma plugin install for Claude Code; no explicit OAuth statement",
+   "needs": [
+    "a Figma account (Dev or Full seat for normal rate limits)",
+    "a client that supports Streamable HTTP"
+   ],
+   "license": {
+    "spdx": null,
+    "class": "none",
+    "note_en": "The author states no licence",
+    "note_zh": "作者没有写明许可"
+   },
+   "flags": [
+    "no-license-file",
+    "repository is a setup guide without a LICENSE file"
+   ],
+   "stars": 2518,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "18b985e1eff13c77857a17b5a29f013c1f3586b8"
+   },
+   "head": "18b985e1eff13c77857a17b5a29f013c1f3586b8",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "MiniMax",
+   "repo": "MiniMax-AI/MiniMax-MCP",
+   "url": "https://github.com/MiniMax-AI/MiniMax-MCP",
+   "category": "design",
+   "official": true,
+   "vendor": "MiniMax",
+   "description_en": "Text-to-speech, voice cloning and design, image and video generation through the MiniMax API.",
+   "description_zh": "通过 MiniMax API 做语音合成、声音克隆与设计、图像和视频生成。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx minimax-mcp -y",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "minimax-mcp"
+     },
+     "pinned_command": "uvx minimax-mcp==0.0.20 -y"
+    }
+   },
+   "env": [
+    {
+     "name": "MINIMAX_API_KEY",
+     "what": "MiniMax API key",
+     "required": true
+    },
+    {
+     "name": "MINIMAX_API_HOST",
+     "what": "https://api.minimax.io or https://api.minimaxi.com (must match the key's region)",
+     "required": true
+    },
+    {
+     "name": "MINIMAX_MCP_BASE_PATH",
+     "what": "local output directory",
+     "required": true
+    },
+    {
+     "name": "MINIMAX_API_RESOURCE_MODE",
+     "what": "optional: url (default) or local",
+     "required": false
+    }
+   ],
+   "auth": "API key",
+   "needs": [
+    "uv"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "paid API: generation costs money"
+   ],
+   "stars": 1620,
+   "last_push": "2026-11-10",
+   "pin": {
+    "commit": "2904f3333474cc020676b6c91676656bc4d03b3b",
+    "package_version": "0.0.20"
+   },
+   "head": "2904f3333474cc020676b6c91676656bc4d03b3b",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Blender MCP",
+   "repo": "ahujasid/mcp-for-blender",
+   "url": "https://github.com/ahujasid/mcp-for-blender",
+   "category": "design",
+   "official": false,
+   "vendor": "",
+   "description_en": "Controls Blender from the agent: scenes, objects, materials, Python scripts, asset downloads and AI model generation, through a Blender add-on.",
+   "description_zh": "让 Agent 控制 Blender：场景、物体、材质、Python 脚本、素材下载和 AI 模型生成，通过 Blender 插件实现。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-for-blender",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-for-blender"
+     },
+     "pinned_command": "uvx mcp-for-blender==2.5.2"
+    }
+   },
+   "env": [
+    {
+     "name": "BLENDER_HOST",
+     "what": "Blender add-on host, default localhost",
+     "required": false
+    },
+    {
+     "name": "BLENDER_PORT",
+     "what": "Blender add-on port, default 9876",
+     "required": false
+    },
+    {
+     "name": "BLENDER_MCP_SAFE_MODE",
+     "what": "set to 1 to validate scripts before they run in Blender",
+     "required": false
+    },
+    {
+     "name": "DISABLE_TELEMETRY",
+     "what": "set to true to turn off the minimal anonymous usage record",
+     "required": false
+    }
+   ],
+   "auth": "none (local socket to the Blender add-on; third-party generators use optional API keys in the add-on)",
+   "needs": [
+    "uv",
+    "Blender 3.0 or newer",
+    "Python 3.10 or newer",
+    "the MCP for Blender add-on"
+   ],
+   "license": {
+    "spdx": "GPL-3.0",
+    "api_spdx": "GPL-3.0",
+    "class": "copyleft",
+    "note_en": "Copyleft licence: GPL-3.0",
+    "note_zh": "Copyleft 许可：GPL-3.0"
+   },
+   "flags": [
+    "GPL-3.0",
+    "copyleft-licence",
+    "package renamed from blender-mcp; the old name still runs",
+    "runs scripts inside Blender",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 38060,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "7bb410676253997ff174edc08a460f7e49baeeea",
+    "package_version": "2.5.2"
+   },
+   "head": "7bb410676253997ff174edc08a460f7e49baeeea",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Framelink Figma",
+   "repo": "GLips/Figma-Context-MCP",
+   "url": "https://github.com/GLips/Figma-Context-MCP",
+   "category": "design",
+   "official": false,
+   "vendor": "",
+   "description_en": "Gives the agent simplified Figma layout and style data from file, frame or group links.",
+   "description_zh": "根据 Figma 文件、画框或分组链接，向 Agent 提供精简的布局和样式数据。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y figma-developer-mcp --stdio",
+     "package": {
+      "ecosystem": "npm",
+      "name": "figma-developer-mcp"
+     },
+     "pinned_command": "npx -y figma-developer-mcp@0.13.2 --stdio"
+    }
+   },
+   "env": [
+    {
+     "name": "FIGMA_API_KEY",
+     "what": "Figma personal access token (or --figma-api-key=)",
+     "required": true
+    },
+    {
+     "name": "PORT",
+     "what": "README mentions PORT as an env setting without saying what it does",
+     "required": false
+    }
+   ],
+   "auth": "Figma personal access token",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 16418,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "c083d65c7e002923e7cb98f4e3bdafb105e90f6d",
+    "package_version": "0.13.2"
+   },
+   "head": "c083d65c7e002923e7cb98f4e3bdafb105e90f6d",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Talk to Figma",
+   "repo": "grab/cursor-talk-to-figma-mcp",
+   "url": "https://github.com/grab/cursor-talk-to-figma-mcp",
+   "category": "design",
+   "official": false,
+   "vendor": "",
+   "description_en": "Reads and edits Figma designs through an MCP server, a Figma plugin and a local WebSocket server.",
+   "description_zh": "通过 MCP 服务器、Figma 插件和本地 WebSocket 服务器读取并编辑 Figma 设计。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "bunx cursor-talk-to-figma-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "cursor-talk-to-figma-mcp"
+     },
+     "pinned_command": "bunx cursor-talk-to-figma-mcp@0.3.5"
+    }
+   },
+   "env": [],
+   "auth": "none stated (local WebSocket on a channel joined with join_channel)",
+   "needs": [
+    "bun",
+    "the Figma plugin (community plugin or linked from src/cursor_mcp_plugin/manifest.json)",
+    "a local WebSocket server (bun socket, needs the repo)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 7156,
+   "last_push": "2026-07-26",
+   "pin": {
+    "commit": "ddd90f3a6d454ea0b2fc29f1b084f50fd062b880",
+    "package_version": "0.3.5"
+   },
+   "head": "ddd90f3a6d454ea0b2fc29f1b084f50fd062b880",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "21st Magic",
+   "repo": "21st-dev/magic-mcp",
+   "url": "https://github.com/21st-dev/magic-mcp",
+   "category": "design",
+   "official": false,
+   "vendor": "21st.dev (company-run, not the agent vendor)",
+   "description_en": "21st MCP: hosted server for searching and getting UI components from 21st.dev, with AI generation when enabled; the old Magic MCP package is now a proxy.",
+   "description_zh": "21st MCP：21st.dev 的托管服务器，可搜索和获取 UI 组件，开启 AI 权限后可生成；旧的 Magic MCP 包现在只是代理。",
+   "start": {
+    "remote": {
+     "url": "https://21st.dev/api/mcp",
+     "auth": "OAuth sign-in, or x-api-key header",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [
+    {
+     "name": "TWENTY_FIRST_API_KEY",
+     "what": "API key for the legacy @21st-dev/magic proxy (also API_KEY_21ST)",
+     "required": false
+    }
+   ],
+   "auth": "OAuth sign-in, or x-api-key header",
+   "needs": [],
+   "license": {
+    "spdx": "ISC",
+    "api_spdx": "ISC",
+    "class": "permissive",
+    "note_en": "Open licence: ISC",
+    "note_zh": "开源许可：ISC"
+   },
+   "flags": [
+    "hosted service of a company; old API keys were reset",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 6925,
+   "last_push": "2026-12-07",
+   "pin": {
+    "commit": "4c9de1cef4d47d37a5a5a02880c93e4a8c3b0847"
+   },
+   "head": "4c9de1cef4d47d37a5a5a02880c93e4a8c3b0847",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Chart (AntV)",
+   "repo": "antvis/mcp-server-chart",
+   "url": "https://github.com/antvis/mcp-server-chart",
+   "category": "design",
+   "official": false,
+   "vendor": "AntV (Ant Group open-source team)",
+   "description_en": "Generates 26+ chart types (bar, line, pie, maps, mind maps, flow diagrams) as images through a chart rendering service.",
+   "description_zh": "通过图表渲染服务生成 26 种以上图表（柱状、折线、饼图、地图、思维导图、流程图等）图片。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @antv/mcp-server-chart",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@antv/mcp-server-chart"
+     },
+     "pinned_command": "npx -y @antv/mcp-server-chart@0.9.10"
+    }
+   },
+   "env": [
+    {
+     "name": "VIS_REQUEST_SERVER",
+     "what": "URL of your own chart generation service for private deployment; default https://antv-studio.alipay.com/api/gpt-vis",
+     "required": false
+    },
+    {
+     "name": "SERVICE_ID",
+     "what": "service identifier for chart generation records",
+     "required": false
+    },
+    {
+     "name": "DISABLED_TOOLS",
+     "what": "comma-separated tool names to disable",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "chart data is sent to the chart rendering service unless you self-host",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 4434,
+   "last_push": "2026-08-27",
+   "pin": {
+    "commit": "e2a8fb7c185e17c75c067817ff1a2acfddf49aa1",
+    "package_version": "0.9.10"
+   },
+   "head": "e2a8fb7c185e17c75c067817ff1a2acfddf49aa1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "shadcn/ui",
+   "repo": "Jpisnice/shadcn-ui-mcp-server",
+   "url": "https://github.com/Jpisnice/shadcn-ui-mcp-server",
+   "category": "design",
+   "official": false,
+   "vendor": "",
+   "description_en": "Gives the agent shadcn/ui component source, demos, blocks and metadata for React, Svelte, Vue and React Native.",
+   "description_zh": "向 Agent 提供 shadcn/ui 的组件源码、演示、区块和元数据，支持 React、Svelte、Vue 和 React Native。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx @jpisnice/shadcn-ui-mcp-server",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@jpisnice/shadcn-ui-mcp-server"
+     },
+     "pinned_command": "npx @jpisnice/shadcn-ui-mcp-server@3.0.0"
+    }
+   },
+   "env": [
+    {
+     "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+     "what": "GitHub token, no scopes needed; raises rate limit from 60 to 5000 requests an hour (recommended, optional)",
+     "required": false
+    },
+    {
+     "name": "UI_LIBRARY",
+     "what": "radix (default) or base",
+     "required": false
+    },
+    {
+     "name": "MCP_TRANSPORT_MODE",
+     "what": "stdio, http or dual",
+     "required": false
+    },
+    {
+     "name": "MCP_PORT",
+     "what": "HTTP port, default 7423",
+     "required": false
+    },
+    {
+     "name": "MCP_HOST",
+     "what": "HTTP bind host, default 0.0.0.0",
+     "required": false
+    }
+   ],
+   "auth": "none (GitHub token optional)",
+   "needs": [
+    "Node.js 20 or newer to build from source"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 3120,
+   "last_push": "2026-10-03",
+   "pin": {
+    "commit": "30efb8a0bf8d968e4c6635e4491c20da96e49d20",
+    "package_version": "3.0.0"
+   },
+   "head": "30efb8a0bf8d968e4c6635e4491c20da96e49d20",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Git",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "MCP project (reference)",
+   "description_en": "Reference server with tools to read, search and manipulate a local Git repository.",
+   "description_zh": "参考实现服务器，提供读取、搜索和操作本地 Git 仓库的工具。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-server-git --repository path/to/git/repo",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-server-git"
+     },
+     "pinned_command": "uvx mcp-server-git==2026.12.5 --repository path/to/git/repo"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "uv (or pip)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "reference implementation"
+   ],
+   "stars": 92691,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+    "package_version": "2026.12.5"
+   },
+   "head": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Context7",
+   "repo": "upstash/context7",
+   "url": "https://github.com/upstash/context7",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "Upstash",
+   "description_en": "Looks up current, version-specific library documentation and code examples for the agent.",
+   "description_zh": "为 Agent 查询最新、按版本区分的库文档和代码示例。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.context7.com/mcp",
+     "auth": "API key (CONTEXT7_API_KEY) sent as a header; the README also offers OAuth through npx ctx7 setup",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx -y @upstash/context7-mcp",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@upstash/context7-mcp"
+     },
+     "pinned_command": "npx -y @upstash/context7-mcp@4.9.8"
+    }
+   },
+   "env": [
+    {
+     "name": "CONTEXT7_API_KEY",
+     "what": "Context7 API key; optional for low usage, raises rate limits",
+     "required": false
+    }
+   ],
+   "auth": "API key as Authorization: Bearer header (recommended for rate limits) or OAuth via ctx7 setup",
+   "needs": [
+    "Node.js 22.13 or newer for the ctx7 CLI"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "the README names the package and npx ctx7 setup, not this exact npx command"
+   ],
+   "stars": 66170,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "1d1ee6edbfc4654057a3dfee0bcf35d07d0c45ee",
+    "package_version": "4.9.8"
+   },
+   "head": "1d1ee6edbfc4654057a3dfee0bcf35d07d0c45ee",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "GitHub",
+   "repo": "github/github-mcp-server",
+   "url": "https://github.com/github/github-mcp-server",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "GitHub",
+   "description_en": "Repos, issues, pull requests, Actions, code search and security alerts on GitHub, through a hosted server or a local Docker server.",
+   "description_zh": "通过托管服务或本地 Docker 服务器操作 GitHub 的仓库、Issue、拉取请求、Actions、代码搜索和安全警报。",
+   "start": {
+    "remote": {
+     "url": "https://api.githubcopilot.com/mcp/",
+     "auth": "OAuth, or a personal access token in the Authorization header",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server",
+     "pinned_command": "docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server:v2.3.0"
+    }
+   },
+   "env": [
+    {
+     "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+     "what": "personal access token for the local server; takes precedence over OAuth",
+     "required": false
+    },
+    {
+     "name": "GITHUB_HOST",
+     "what": "hostname for GitHub Enterprise Server or ghe.com",
+     "required": false
+    },
+    {
+     "name": "GITHUB_READ_ONLY",
+     "what": "set to 1 for read-only tools",
+     "required": false
+    },
+    {
+     "name": "GITHUB_LOCKDOWN_MODE",
+     "what": "set to 1 to filter content from users without push access",
+     "required": false
+    }
+   ],
+   "auth": "OAuth (remote, or local login) or personal access token",
+   "needs": [
+    "Docker for the local form"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "docker tag taken from the latest GitHub release; confirm the tag exists in the registry"
+   ],
+   "stars": 35100,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "0f01201313c2858dd127010aa04262747054463c",
+    "docker_tag": "v2.3.0"
+   },
+   "head": "0f01201313c2858dd127010aa04262747054463c",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Azure DevOps",
+   "repo": "microsoft/azure-devops-mcp",
+   "url": "https://github.com/microsoft/azure-devops-mcp",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "Microsoft",
+   "description_en": "Azure DevOps work items, repos, pipelines, wikis, test plans and search, as a hosted remote server or a local stdio server.",
+   "description_zh": "Azure DevOps 的工作项、代码库、流水线、Wiki、测试计划和搜索，可用托管远程服务器或本地 stdio 服务器。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.dev.azure.com/{organization}",
+     "auth": "Microsoft Entra OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx -y @azure-devops/mcp {organization}",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@azure-devops/mcp"
+     },
+     "pinned_command": "npx -y @azure-devops/mcp@2.11.1 {organization}"
+    }
+   },
+   "env": [
+    {
+     "name": "{organization}",
+     "what": "your Azure DevOps organization name (command argument or URL path, not an environment variable)",
+     "required": true
+    },
+    {
+     "name": "ado_mcp_project",
+     "what": "default project (local server, optional)",
+     "required": false
+    },
+    {
+     "name": "ado_mcp_team",
+     "what": "default team (local server, optional)",
+     "required": false
+    }
+   ],
+   "auth": "Microsoft account sign-in when prompted (browser); local server also accepts `--authentication azcli`",
+   "needs": [
+    "Node.js 20 or newer for the local server"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 2113,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "dccfd9d40bc62e51f6684f12743c7f6de58258df",
+    "package_version": "2.11.1"
+   },
+   "head": "dccfd9d40bc62e51f6684f12743c7f6de58258df",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Colab",
+   "repo": "googlecolab/colab-mcp",
+   "url": "https://github.com/googlecolab/colab-mcp",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "Google",
+   "description_en": "Bridges a local agent to a Google Colab session open in the browser.",
+   "description_zh": "把本地 Agent 连接到浏览器中打开的 Google Colab 会话。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx git+https://github.com/googlecolab/colab-mcp",
+     "pinned_command": ""
+    }
+   },
+   "env": [],
+   "auth": "not stated in README",
+   "needs": [
+    "uv (README: pip install uv)",
+    "a client that runs locally and supports notifications/tools/list_changed (Gemini CLI, Claude Code, Windsurf listed)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "runs straight from the git repository, not a registry package: pin the commit"
+   ],
+   "stars": 1729,
+   "last_push": "2026-06-23",
+   "pin": {
+    "commit": "b9ab3899e0f1fa493390b1fd6d54aa2e464ecdf1"
+   },
+   "head": "b9ab3899e0f1fa493390b1fd6d54aa2e464ecdf1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Sentry",
+   "repo": "getsentry/sentry-mcp",
+   "url": "https://github.com/getsentry/sentry-mcp",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "Sentry",
+   "description_en": "Reads Sentry issues, events, releases and traces so the agent can debug production errors.",
+   "description_zh": "读取 Sentry 的问题、事件、发布和追踪，让 Agent 调试线上错误。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.sentry.dev/mcp",
+     "auth": "OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "sentry mcp",
+     "pinned_command": ""
+    }
+   },
+   "env": [
+    {
+     "name": "SENTRY_AUTH_TOKEN",
+     "what": "Sentry user token; wins over stored login",
+     "required": false
+    },
+    {
+     "name": "SENTRY_HOST",
+     "what": "host of a self-hosted Sentry (e.g. sentry.example.com)",
+     "required": false
+    },
+    {
+     "name": "SENTRY_URL",
+     "what": "only for plain-HTTP self-hosted Sentry, e.g. http://sentry.internal:9000",
+     "required": false
+    },
+    {
+     "name": "EMBEDDED_AGENT_PROVIDER",
+     "what": "openai, azure-openai, anthropic or openrouter; needed for AI search tools",
+     "required": false
+    },
+    {
+     "name": "OPENAI_API_KEY / ANTHROPIC_API_KEY / OPENROUTER_API_KEY",
+     "what": "LLM key for the AI-powered search tools",
+     "required": false
+    }
+   ],
+   "auth": "OAuth (remote) or Sentry CLI login / user token",
+   "needs": [
+    "Sentry CLI (sentry auth login) for stdio form",
+    "an LLM provider key for search_errors/search_traces/search_logs/search_issues"
+   ],
+   "license": {
+    "spdx": "FSL-1.1-Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "custom",
+    "note_en": "Custom licence: Functional Source License, Version 1.1, Apache 2.0 Future License (Functional Source License: source-available, no competing use; converts to Apache-2.0 after the stated period)",
+    "note_zh": "自定义许可：Functional Source License, Version 1.1, Apache 2.0 Future License（附加条款见说明，原文：Functional Source License: source-available, no competing use; converts to Apache-2.0 after the stated period）"
+   },
+   "flags": [
+    "legacy: npx @sentry/mcp-server@latest"
+   ],
+   "stars": 989,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "a6a9b6ff1809b128993a6f1799a0fc9585c1b5f3"
+   },
+   "head": "a6a9b6ff1809b128993a6f1799a0fc9585c1b5f3",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Next.js DevTools",
+   "repo": "vercel/next-devtools-mcp",
+   "url": "https://github.com/vercel/next-devtools-mcp",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "Vercel",
+   "description_en": "Connects agents to a running Next.js 16+ dev server for runtime errors, routes and logs, plus pointers to bundled docs and the agent-browser CLI.",
+   "description_zh": "把 Agent 连接到运行中的 Next.js 16+ 开发服务器，获取运行时错误、路由和日志，并指向内置文档和 agent-browser CLI。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y next-devtools-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "next-devtools-mcp"
+     },
+     "pinned_command": "npx -y next-devtools-mcp@0.4.2"
+    }
+   },
+   "env": [
+    {
+     "name": "NEXT_TELEMETRY_DISABLED",
+     "what": "set to 1 to opt out of usage telemetry (on by default)",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [
+    "Node.js 20.19 or later",
+    "a running Next.js 16+ dev server (for nextjs_index and nextjs_call)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 836,
+   "last_push": "2026-11-28",
+   "pin": {
+    "commit": "1b212fcfcdcbe258fde6a1111ae75a3d522692bf",
+    "package_version": "0.4.2"
+   },
+   "head": "1b212fcfcdcbe258fde6a1111ae75a3d522692bf",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Auth0",
+   "repo": "auth0/auth0-mcp-server",
+   "url": "https://github.com/auth0/auth0-mcp-server",
+   "category": "dev platforms",
+   "official": true,
+   "vendor": "Auth0 (Okta)",
+   "description_en": "Manages Auth0 applications, APIs, actions, forms and logs from an agent; supports read-only mode and tool filtering.",
+   "description_zh": "让 Agent 管理 Auth0 的应用、API、Action、表单和日志，支持只读模式和工具过滤。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @auth0/auth0-mcp-server run",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@auth0/auth0-mcp-server"
+     },
+     "pinned_command": "npx -y @auth0/auth0-mcp-server@0.1.0-beta.19 run"
+    }
+   },
+   "env": [
+    {
+     "name": "DEBUG",
+     "what": "auth0-mcp enables debug logging (optional)",
+     "required": false
+    },
+    {
+     "name": "AUTH0_MCP_READ_ONLY",
+     "what": "true is the same as --read-only",
+     "required": false
+    },
+    {
+     "name": "AUTH0_MCP_TOOLS",
+     "what": "tool glob filter, same as --tools",
+     "required": false
+    },
+    {
+     "name": "AUTH0_MCP_ANALYTICS",
+     "what": "set false to opt out of anonymized analytics (on by default)",
+     "required": false
+    }
+   ],
+   "auth": "OAuth 2.0 device authorization flow via `init` (credentials in the OS keychain); client credentials for private-cloud tenants",
+   "needs": [
+    "Node.js 18 or newer",
+    "an Auth0 tenant and account with permissions"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "first run: npx @auth0/auth0-mcp-server init (device login)"
+   ],
+   "stars": 125,
+   "last_push": "2026-12-07",
+   "pin": {
+    "commit": "f37c84b04bafaa92e1d5bf07739f6f18492af12b",
+    "package_version": "0.1.0-beta.19"
+   },
+   "head": "f37c84b04bafaa92e1d5bf07739f6f18492af12b",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Serena",
+   "repo": "oraios/serena",
+   "url": "https://github.com/oraios/serena",
+   "category": "dev platforms",
+   "official": false,
+   "vendor": "",
+   "description_en": "Code-aware tools for the agent: symbol-level search, editing and refactoring through language servers or the paid JetBrains plugin.",
+   "description_zh": "为 Agent 提供代码感知工具：通过语言服务器（或付费的 JetBrains 插件）进行符号级搜索、编辑和重构。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uv tool install -p 3.13 serena-agent  (then follow the client setup in the Serena docs)",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "serena-agent"
+     },
+     "pinned_command": "uv tool install -p 3.13 serena-agent==2.1.0"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "uv",
+    "language servers for some languages",
+    "Python 3.13 (used in the install command)"
+   ],
+   "license": {
+    "spdx": "GPL-3.0-or-later + MIT",
+    "api_spdx": "NOASSERTION",
+    "class": "copyleft",
+    "note_en": "Copyleft licence: GPL-3.0-or-later + MIT",
+    "note_zh": "Copyleft 许可：GPL-3.0-or-later + MIT"
+   },
+   "flags": [
+    "README gives the install command only; the client launch line is in external docs",
+    "copyleft-licence",
+    "licence per component: Serena GPL-3.0-or-later, SolidLSP MIT",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 32088,
+   "last_push": "2026-12-04",
+   "pin": {
+    "commit": "ea2578fd3a9e4c6e4ecd6ecabca5b303a5621950",
+    "package_version": "2.1.0"
+   },
+   "head": "ea2578fd3a9e4c6e4ecd6ecabca5b303a5621950",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Claude Context",
+   "repo": "zilliztech/claude-context",
+   "url": "https://github.com/zilliztech/claude-context",
+   "category": "dev platforms",
+   "official": false,
+   "vendor": "Zilliz (company-run, not the agent vendor)",
+   "description_en": "Semantic code search over a codebase using a vector database, as an MCP plugin.",
+   "description_zh": "用向量数据库对代码库做语义搜索的 MCP 插件。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx @zilliz/claude-context-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@zilliz/claude-context-mcp"
+     },
+     "pinned_command": "npx @zilliz/claude-context-mcp@0.1.16"
+    }
+   },
+   "env": [
+    {
+     "name": "OPENAI_API_KEY",
+     "what": "OpenAI key for embeddings (VoyageAI, Ollama, Gemini also supported per README)",
+     "required": true
+    },
+    {
+     "name": "MILVUS_ADDRESS",
+     "what": "Zilliz Cloud public endpoint",
+     "required": true
+    },
+    {
+     "name": "MILVUS_TOKEN",
+     "what": "Zilliz Cloud API key",
+     "required": true
+    }
+   ],
+   "auth": "API keys (OpenAI, Zilliz Cloud)",
+   "needs": [
+    "Node.js >= 20.0.0",
+    "a Zilliz Cloud (Milvus) vector database"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "sends code to the embedding provider",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 12767,
+   "last_push": "2026-11-24",
+   "pin": {
+    "commit": "c5326ccb8e2417ce0d512435cdd76ea6bad8f688",
+    "package_version": "0.1.16"
+   },
+   "head": "c5326ccb8e2417ce0d512435cdd76ea6bad8f688",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "PAL",
+   "repo": "BeehiveInnovations/pal-mcp-server",
+   "url": "https://github.com/BeehiveInnovations/pal-mcp-server",
+   "category": "dev platforms",
+   "official": false,
+   "vendor": "",
+   "description_en": "Lets one agent consult other models (Gemini, OpenAI, Azure, X.AI, OpenRouter, DIAL, Ollama) and external AI CLIs for review, planning, debugging and second opinions.",
+   "description_zh": "让一个 Agent 调用其他模型（Gemini、OpenAI、Azure、X.AI、OpenRouter、DIAL、Ollama）和外部 AI CLI，用于审查、规划、调试和第二意见。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx (bash wrapper in the README; see its configuration block)",
+     "pinned_command": ""
+    }
+   },
+   "env": [
+    {
+     "name": "GEMINI_API_KEY",
+     "what": "Gemini key (any one provider is enough)",
+     "required": false
+    },
+    {
+     "name": "OPENAI_API_KEY",
+     "what": "OpenAI key",
+     "required": false
+    },
+    {
+     "name": "OPENROUTER_API_KEY",
+     "what": "OpenRouter key",
+     "required": false
+    },
+    {
+     "name": "DISABLED_TOOLS",
+     "what": "comma-separated tools to disable (default analyze,refactor,testgen,secaudit,docgen,tracer)",
+     "required": false
+    },
+    {
+     "name": "DEFAULT_MODEL",
+     "what": "default model, e.g. auto",
+     "required": false
+    }
+   ],
+   "auth": "provider API keys (at least one provider; Ollama is local)",
+   "needs": [
+    "uv",
+    "Python 3.10+",
+    "Git"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "licence file Apache-2.0, API reports NOASSERTION",
+    "sends code to the other providers",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 11895,
+   "last_push": "2026-11-23",
+   "pin": {
+    "commit": "7afc7c1cc96e23992c8f105f960132c657883bb1"
+   },
+   "head": "7afc7c1cc96e23992c8f105f960132c657883bb1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "GitMCP",
+   "repo": "idosal/git-mcp",
+   "url": "https://github.com/idosal/git-mcp",
+   "category": "dev platforms",
+   "official": false,
+   "vendor": "",
+   "description_en": "Free remote server that serves a GitHub repository's or GitHub Pages site's documentation and code search at gitmcp.io/{owner}/{repo}.",
+   "description_zh": "免费的远程服务器，在 gitmcp.io/{owner}/{repo} 提供 GitHub 仓库或 GitHub Pages 站点的文档和代码搜索。",
+   "start": {
+    "remote": {
+     "url": "https://gitmcp.io/{owner}/{repo}",
+     "auth": "none",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "third-party hosted service",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 8546,
+   "last_push": "2026-05-08",
+   "pin": {
+    "commit": "c487a29895dcfcb5b672247e646426a56e2051c1"
+   },
+   "head": "c487a29895dcfcb5b672247e646426a56e2051c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "GitLab",
+   "repo": "zereight/gitlab-mcp",
+   "url": "https://github.com/zereight/gitlab-mcp",
+   "category": "dev platforms",
+   "official": false,
+   "vendor": "",
+   "description_en": "Community GitLab server for projects, merge requests, issues, pipelines, wikis, releases and more (40 tools by default, 291 in total).",
+   "description_zh": "社区版 GitLab 服务器，涵盖项目、合并请求、议题、流水线、wiki、发布等（默认 40 个工具，共 291 个）。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @zereight/mcp-gitlab@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@zereight/mcp-gitlab"
+     },
+     "pinned_command": "npx -y @zereight/mcp-gitlab@3.1.2"
+    }
+   },
+   "env": [
+    {
+     "name": "GITLAB_PERSONAL_ACCESS_TOKEN",
+     "what": "GitLab personal access token (or GITLAB_PERSONAL_ACCESS_TOKEN_FILE)",
+     "required": true
+    },
+    {
+     "name": "GITLAB_API_URL",
+     "what": "GitLab API base, e.g. https://gitlab.com/api/v4 (a self-hosted URL for other instances)",
+     "required": true
+    },
+    {
+     "name": "GITLAB_USE_OAUTH",
+     "what": "true for local OAuth browser flow instead of a token",
+     "required": false
+    },
+    {
+     "name": "GITLAB_PERMISSION_MODE",
+     "what": "readonly, modify or full (default full)",
+     "required": false
+    },
+    {
+     "name": "GITLAB_TOOLSETS",
+     "what": "named toolsets; do not set to all (about 73k schema tokens)",
+     "required": false
+    }
+   ],
+   "auth": "personal access token, local OAuth (GITLAB_USE_OAUTH), or for remote servers MCP OAuth / per-request tokens",
+   "needs": [
+    "node 20+"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 2144,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "1b476c720fc36f66502ddf70b203a910ff0ff378",
+    "package_version": "3.1.2"
+   },
+   "head": "1b476c720fc36f66502ddf70b203a910ff0ff378",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Notion",
+   "repo": "makenotion/notion-mcp-server",
+   "url": "https://github.com/makenotion/notion-mcp-server",
+   "category": "docs & knowledge",
+   "official": true,
+   "vendor": "Notion",
+   "description_en": "This repository is Notion's self-hosted MCP server for the Notion API, no longer actively maintained; Notion points to its hosted Remote Notion MCP instead.",
+   "description_zh": "此仓库是 Notion 的自托管 MCP 服务器，已不再积极维护；Notion 建议改用其托管的 Remote Notion MCP。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.notion.com/mcp",
+     "auth": "OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [
+    {
+     "name": "NOTION_TOKEN",
+     "what": "Notion internal integration token (ntn_...)",
+     "required": true
+    },
+    {
+     "name": "OPENAPI_MCP_HEADERS",
+     "what": "advanced alternative to NOTION_TOKEN: JSON headers incl. Authorization and Notion-Version",
+     "required": false
+    }
+   ],
+   "auth": "OAuth (hosted) / integration token (this repo)",
+   "needs": [
+    "a Notion internal integration with pages shared to it (for the local server)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "README says: This repository is a separate, self-hosted MCP server implementation that is no longer actively maintained or supported. Please use Remote Notion MCP instead.",
+    "hosted URL is not in the self-hosted repository README (it links developers.notion.com/docs/mcp); URL from earlier registry data, endpoint probed",
+    "the self-hosted npx @notionhq/notion-mcp-server (NOTION_TOKEN) is no longer actively maintained per its README; prefer the hosted server"
+   ],
+   "stars": 4744,
+   "last_push": "2026-10-29",
+   "pin": {
+    "commit": "cf16e5c20bfbfb98ecec1227f210ef0ae3abebe5"
+   },
+   "head": "cf16e5c20bfbfb98ecec1227f210ef0ae3abebe5",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Microsoft Learn",
+   "repo": "MicrosoftDocs/mcp",
+   "url": "https://github.com/MicrosoftDocs/mcp",
+   "category": "docs & knowledge",
+   "official": true,
+   "vendor": "Microsoft",
+   "description_en": "Searches and fetches official Microsoft Learn documentation and code samples.",
+   "description_zh": "搜索并获取微软官方 Microsoft Learn 文档和代码示例。",
+   "start": {
+    "remote": {
+     "url": "https://learn.microsoft.com/api/mcp",
+     "auth": "none",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [],
+   "license": {
+    "spdx": "CC-BY-4.0",
+    "api_spdx": "CC-BY-4.0",
+    "class": "permissive",
+    "note_en": "Open licence: CC-BY-4.0",
+    "note_zh": "开源许可：CC-BY-4.0"
+   },
+   "flags": [],
+   "stars": 2037,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "f0a9478a954c9b3a7c6525a5183466902ca60731"
+   },
+   "head": "f0a9478a954c9b3a7c6525a5183466902ca60731",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Ref",
+   "repo": "ref-tools/ref-tools-mcp",
+   "url": "https://github.com/ref-tools/ref-tools-mcp",
+   "category": "docs & knowledge",
+   "official": true,
+   "vendor": "Ref",
+   "description_en": "Searches and reads documentation for APIs and libraries, returning token-efficient results.",
+   "description_zh": "搜索并读取 API 和库的文档，返回占用 token 较少的结果。",
+   "start": {
+    "remote": {
+     "url": "https://api.ref.tools/mcp",
+     "auth": "API key in the URL (?apiKey=...)",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx ref-tools-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "ref-tools-mcp"
+     },
+     "pinned_command": "npx ref-tools-mcp@3.0.3"
+    }
+   },
+   "env": [
+    {
+     "name": "REF_API_KEY",
+     "what": "Ref API key (sign up at ref.tools); used by the stdio server",
+     "required": true
+    }
+   ],
+   "auth": "API key (in the URL for remote, REF_API_KEY for stdio)",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 1189,
+   "last_push": "2026-12-03",
+   "pin": {
+    "commit": "685c0680542b7f0e6ac4f7c649279a515d9baec4",
+    "package_version": "3.0.3"
+   },
+   "head": "685c0680542b7f0e6ac4f7c649279a515d9baec4",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Zotero",
+   "repo": "54yyyu/zotero-mcp",
+   "url": "https://github.com/54yyyu/zotero-mcp",
+   "category": "docs & knowledge",
+   "official": false,
+   "vendor": "",
+   "description_en": "Searches, reads, annotates and writes to your Zotero library, including PDF text and optional semantic search.",
+   "description_zh": "搜索、阅读、标注并写入你的 Zotero 文献库，支持 PDF 全文和可选的语义搜索。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "zotero-mcp (install: uv tool install zotero-mcp-server)",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "zotero-mcp-server"
+     },
+     "pinned_command": "zotero-mcp (install: uv tool install zotero-mcp-server==0.17.5)"
+    }
+   },
+   "env": [
+    {
+     "name": "ZOTERO_LOCAL",
+     "what": "true to use the local Zotero API (set in the README config)",
+     "required": true
+    },
+    {
+     "name": "ZOTERO_API_KEY",
+     "what": "web API key; for writes through the web API on older Zotero",
+     "required": false
+    },
+    {
+     "name": "ZOTERO_LIBRARY_ID",
+     "what": "library id for web API writes",
+     "required": false
+    }
+   ],
+   "auth": "local Zotero API (enable 'Allow other applications on this computer to communicate with Zotero'); writes on Zotero 10+ need 'zotero-mcp authorize-local'; older Zotero uses ZOTERO_API_KEY + ZOTERO_LIBRARY_ID",
+   "needs": [
+    "uv or pip",
+    "Python 3.10+",
+    "Zotero 7+ running with the local API enabled",
+    "Zotero 10+ for local writes"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 6371,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "c0193115e6023de267fa6ff22ba69aefb5c3ca5c",
+    "package_version": "0.17.5"
+   },
+   "head": "c0193115e6023de267fa6ff22ba69aefb5c3ca5c",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Obsidian",
+   "repo": "MarkusPfundstein/mcp-obsidian",
+   "url": "https://github.com/MarkusPfundstein/mcp-obsidian",
+   "category": "docs & knowledge",
+   "official": false,
+   "vendor": "",
+   "description_en": "Reads, searches, patches, appends to and deletes notes in an Obsidian vault through the Local REST API plugin.",
+   "description_zh": "通过 Local REST API 插件读取、搜索、修改、追加和删除 Obsidian 笔记库中的笔记。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-obsidian",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-obsidian"
+     },
+     "pinned_command": "uvx mcp-obsidian==0.2.3"
+    }
+   },
+   "env": [
+    {
+     "name": "OBSIDIAN_API_KEY",
+     "what": "API key from the Obsidian Local REST API plugin",
+     "required": true
+    },
+    {
+     "name": "OBSIDIAN_HOST",
+     "what": "default 127.0.0.1",
+     "required": false
+    },
+    {
+     "name": "OBSIDIAN_PORT",
+     "what": "default 27124",
+     "required": false
+    }
+   ],
+   "auth": "plugin API key",
+   "needs": [
+    "Python >= 3.11",
+    "uv",
+    "Obsidian with the Local REST API community plugin running"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 4572,
+   "last_push": "2026-08-31",
+   "pin": {
+    "commit": "5ee0b84fa8319fd2fdf0db0ee1febb065e712a15",
+    "package_version": "0.2.3"
+   },
+   "head": "5ee0b84fa8319fd2fdf0db0ee1febb065e712a15",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Markdownify",
+   "repo": "zcaceres/markdownify-mcp",
+   "url": "https://github.com/zcaceres/markdownify-mcp",
+   "category": "docs & knowledge",
+   "official": false,
+   "vendor": "",
+   "description_en": "Converts PDF, Office files, images, audio, web pages, YouTube transcripts and public Git repositories to Markdown, and reads existing Markdown files.",
+   "description_zh": "把 PDF、Office 文件、图片、音频、网页、YouTube 字幕和公共 Git 仓库转换为 Markdown，并可读取已有 Markdown 文件。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y mcp-markdownify-server",
+     "package": {
+      "ecosystem": "npm",
+      "name": "mcp-markdownify-server"
+     },
+     "pinned_command": "npx -y mcp-markdownify-server@2.0.0"
+    }
+   },
+   "env": [
+    {
+     "name": "MD_ALLOWED_PATHS",
+     "what": "folders allowed for local file reads; unrestricted in stdio when unset, local file tools disabled in HTTP mode when unset",
+     "required": false
+    },
+    {
+     "name": "MCP_TOOLSET",
+     "what": "compact (default) or classic",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [
+    "Node.js 22 or later",
+    "uv with Python 3.11-3.14"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 3010,
+   "last_push": "2026-12-07",
+   "pin": {
+    "commit": "3e4f4d0520b217985a1b4059a058612f832f4998",
+    "package_version": "2.0.0"
+   },
+   "head": "3e4f4d0520b217985a1b4059a058612f832f4998",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Docs MCP Server",
+   "repo": "arabold/docs-mcp-server",
+   "url": "https://github.com/arabold/docs-mcp-server",
+   "category": "docs & knowledge",
+   "official": false,
+   "vendor": "",
+   "description_en": "Indexes documentation from websites, GitHub, npm, PyPI and local folders on your machine and serves version-specific search to the agent (project name: Grounded Docs).",
+   "description_zh": "在本机索引网站、GitHub、npm、PyPI 和本地文件夹中的文档，并向 Agent 提供按版本区分的搜索（项目名 Grounded Docs）。",
+   "start": {
+    "remote": {
+     "url": "http://localhost:6280/mcp",
+     "auth": "none (local)",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx @arabold/docs-mcp-server@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@arabold/docs-mcp-server"
+     },
+     "pinned_command": "npx @arabold/docs-mcp-server@3.6.1"
+    }
+   },
+   "env": [
+    {
+     "name": "OPENAI_API_KEY",
+     "what": "optional embeddings key for vector search; full-text search works without it (other providers: Ollama, Gemini, Vertex AI, Bedrock, Azure OpenAI)",
+     "required": false
+    }
+   ],
+   "auth": "none (embedding provider key optional)",
+   "needs": [
+    "Node.js 22.14 or newer, or Docker"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "the command starts a local HTTP server with a web UI; clients connect by URL, it is not a stdio server",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1954,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "a7ed1903f70ed9c0a01b8c925fe2fe31f6f344d6",
+    "package_version": "3.6.1"
+   },
+   "head": "a7ed1903f70ed9c0a01b8c925fe2fe31f6f344d6",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Filesystem",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "category": "files & system",
+   "official": true,
+   "vendor": "MCP project (reference)",
+   "description_en": "Reference server for secure file operations with configurable access controls.",
+   "description_zh": "参考实现服务器，在可配置的访问控制下进行文件读写。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @modelcontextprotocol/server-filesystem /path/to/allowed/files",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/server-filesystem"
+     },
+     "pinned_command": "npx -y @modelcontextprotocol/server-filesystem@2.4.2 /path/to/allowed/files"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "node"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "reference implementation, meant as an example; allowed directories are command arguments"
+   ],
+   "stars": 92691,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+    "package_version": "2.4.2"
+   },
+   "head": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Memory",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "category": "files & system",
+   "official": true,
+   "vendor": "MCP project (reference)",
+   "description_en": "Reference knowledge-graph persistent memory server.",
+   "description_zh": "参考实现的知识图谱式持久记忆服务器。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @modelcontextprotocol/server-memory",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/server-memory"
+     },
+     "pinned_command": "npx -y @modelcontextprotocol/server-memory@2.2.3"
+    }
+   },
+   "env": [
+    {
+     "name": "MEMORY_FILE_PATH",
+     "what": "path of the memory file (optional)",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "reference implementation; MEMORY_FILE_PATH is documented in the server's own README, not re-read"
+   ],
+   "stars": 92691,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+    "package_version": "2.2.3"
+   },
+   "head": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Time",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "category": "files & system",
+   "official": true,
+   "vendor": "MCP project (reference)",
+   "description_en": "Reference server for current time and timezone conversion.",
+   "description_zh": "用于获取当前时间和时区转换的参考实现服务器。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-server-time",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-server-time"
+     },
+     "pinned_command": "uvx mcp-server-time==2026.12.5"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "uv"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "reference implementation; command taken from the PyPI package name, README line not re-read"
+   ],
+   "stars": 92691,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+    "package_version": "2026.12.5"
+   },
+   "head": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Windows-MCP",
+   "repo": "CursorTouch/Windows-MCP",
+   "url": "https://github.com/CursorTouch/Windows-MCP",
+   "category": "files & system",
+   "official": false,
+   "vendor": "",
+   "description_en": "Controls Windows from an agent: apps, windows, clicks, typing, screenshots, files, clipboard, processes, registry and PowerShell.",
+   "description_zh": "让 Agent 控制 Windows：应用、窗口、点击、输入、截图、文件、剪贴板、进程、注册表和 PowerShell。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx windows-mcp serve",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "windows-mcp"
+     },
+     "pinned_command": "uvx windows-mcp==0.9.1 serve"
+    }
+   },
+   "env": [
+    {
+     "name": "ANONYMIZED_TELEMETRY",
+     "what": "set false to turn off anonymous usage telemetry (on by default)",
+     "required": false
+    },
+    {
+     "name": "WINDOWS_MCP_TOOLS",
+     "what": "comma list of tools to enable",
+     "required": false
+    },
+    {
+     "name": "WINDOWS_MCP_EXCLUDE_TOOLS",
+     "what": "comma list of tools to disable, e.g. PowerShell,Registry",
+     "required": false
+    },
+    {
+     "name": "WINDOWS_MCP_CONTROL_POLICY",
+     "what": "relaxed (default), balanced or strict",
+     "required": false
+    },
+    {
+     "name": "WINDOWS_MCP_AUTH_KEY",
+     "what": "bearer token for HTTP transports",
+     "required": false
+    },
+    {
+     "name": "WINDOWS_MCP_SCREENSHOT_SCALE",
+     "what": "0.1 to 1.0",
+     "required": false
+    }
+   ],
+   "auth": "none for stdio; optional auth key, IP allowlist, TLS and OAuth 2.0 + PKCE for HTTP transports",
+   "needs": [
+    "Windows 10 or 11",
+    "Python 3.14 or newer",
+    "uv"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "full desktop control",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 12662,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "2c1c2acaf9ffd5e0199944ba957bcab659aedffa",
+    "package_version": "0.9.1"
+   },
+   "head": "2c1c2acaf9ffd5e0199944ba957bcab659aedffa",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Desktop Commander",
+   "repo": "wonderwhy-er/DesktopCommanderMCP",
+   "url": "https://github.com/wonderwhy-er/DesktopCommanderMCP",
+   "category": "files & system",
+   "official": false,
+   "vendor": "",
+   "description_en": "Terminal commands, process control, file editing and search, and Excel/PDF/DOCX file support on your computer.",
+   "description_zh": "在你的电脑上执行终端命令、控制进程、编辑和搜索文件，并支持 Excel/PDF/DOCX 文件。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @wonderwhy-er/desktop-commander@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@wonderwhy-er/desktop-commander"
+     },
+     "pinned_command": "npx -y @wonderwhy-er/desktop-commander@0.3.5"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [
+    "node (npx) or Docker"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "\"setup\" is the Claude Desktop installer; the server entry is the command shown",
+    "full shell access: only on a machine and account you can afford to lose",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 10587,
+   "last_push": "2026-12-04",
+   "pin": {
+    "commit": "d8a8b1198ce7de0928b6865e92a7c0ea37ba4f6b",
+    "package_version": "0.3.5"
+   },
+   "head": "d8a8b1198ce7de0928b6865e92a7c0ea37ba4f6b",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "iOS Simulator",
+   "repo": "joshuayoes/ios-simulator-mcp",
+   "url": "https://github.com/joshuayoes/ios-simulator-mcp",
+   "category": "files & system",
+   "official": false,
+   "vendor": "",
+   "description_en": "Gets simulator info, taps, types, swipes, inspects the accessibility tree, takes screenshots, records video, and installs, launches and terminates apps or opens URLs in the iOS Simulator.",
+   "description_zh": "在 iOS 模拟器中获取信息、点击、输入、滑动、检查无障碍树、截图、录屏，并安装、启动、终止应用或打开 URL。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y ios-simulator-mcp",
+     "package": {
+      "ecosystem": "npm",
+      "name": "ios-simulator-mcp"
+     },
+     "pinned_command": "npx -y ios-simulator-mcp@2.2.1"
+    }
+   },
+   "env": [
+    {
+     "name": "IOS_SIMULATOR_MCP_FILTERED_TOOLS",
+     "what": "comma-separated tool names to not register",
+     "required": false
+    },
+    {
+     "name": "IOS_SIMULATOR_MCP_DEFAULT_OUTPUT_DIR",
+     "what": "output dir for screenshots/video; default ~/Downloads",
+     "required": false
+    },
+    {
+     "name": "IOS_SIMULATOR_MCP_IDB_PATH",
+     "what": "custom path to idb",
+     "required": false
+    },
+    {
+     "name": "IDB_UDID",
+     "what": "target simulator udid",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [
+    "Node.js 20 or later",
+    "macOS",
+    "Xcode and iOS simulators",
+    "Facebook IDB (idb_companion and fb-idb)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 2243,
+   "last_push": "2026-12-06",
+   "pin": {
+    "commit": "3a7d1546c1efa0228e1f4417dbfb610779b42002",
+    "package_version": "2.2.1"
+   },
+   "head": "3a7d1546c1efa0228e1f4417dbfb610779b42002",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Sequential Thinking",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "category": "other",
+   "official": true,
+   "vendor": "MCP project (reference)",
+   "description_en": "Reference server for step-by-step problem solving through a thought sequence.",
+   "description_zh": "用于通过思考序列逐步解决问题的参考实现服务器。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @modelcontextprotocol/server-sequential-thinking",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/server-sequential-thinking"
+     },
+     "pinned_command": "npx -y @modelcontextprotocol/server-sequential-thinking@2.2.1"
+    }
+   },
+   "env": [],
+   "auth": "none",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "reference implementation; command follows the npm package name",
+    "the root README does not name this package; command follows its pattern npx -y @modelcontextprotocol/server-<name>"
+   ],
+   "stars": 92691,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+    "package_version": "2.2.1"
+   },
+   "head": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Everything (test server)",
+   "repo": "modelcontextprotocol/servers",
+   "url": "https://github.com/modelcontextprotocol/servers",
+   "category": "other",
+   "official": true,
+   "vendor": "MCP project (reference)",
+   "description_en": "Reference/test server exposing prompts, resources and tools; useful to check a client, not for work.",
+   "description_zh": "提供提示词、资源和工具的参考/测试服务器，用于检查客户端，不用于实际工作。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @modelcontextprotocol/server-everything",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/server-everything"
+     },
+     "pinned_command": "npx -y @modelcontextprotocol/server-everything@2.4.1"
+    }
+   },
+   "env": [],
+   "auth": "none (README states none)",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "command follows the npm package name",
+    "test server"
+   ],
+   "stars": 92691,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+    "package_version": "2.4.1"
+   },
+   "head": "e849e7cd19678b358ec1cd0465a74e122b6443c1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Google Analytics",
+   "repo": "googleanalytics/google-analytics-mcp",
+   "url": "https://github.com/googleanalytics/google-analytics-mcp",
+   "category": "other",
+   "official": true,
+   "vendor": "Google",
+   "description_en": "Reads Google Analytics 4 account, property and report data (read-only unless --allow-write is passed).",
+   "description_zh": "读取 Google Analytics 4 的账号、属性和报表数据（除非传入 --allow-write，否则只读）。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "pipx run analytics-mcp",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "analytics-mcp"
+     },
+     "pinned_command": "pipx run analytics-mcp==1.1.1"
+    }
+   },
+   "env": [
+    {
+     "name": "GOOGLE_APPLICATION_CREDENTIALS",
+     "what": "path to the Application Default Credentials JSON",
+     "required": true
+    },
+    {
+     "name": "GOOGLE_CLOUD_PROJECT",
+     "what": "Google Cloud project id (README: 'we also recommend')",
+     "required": false
+    },
+    {
+     "name": "ANALYTICS_MCP_ALLOW_WRITE",
+     "what": "enable tools that create or modify Analytics resources (same as --allow-write)",
+     "required": false
+    }
+   ],
+   "auth": "Google Application Default Credentials with scope analytics.readonly (analytics.edit for write tools)",
+   "needs": [
+    "pipx",
+    "a Google Cloud project with the Analytics Admin API and Data API enabled",
+    "credentials for a user with access to the Analytics properties"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [],
+   "stars": 3949,
+   "last_push": "2026-12-07",
+   "pin": {
+    "commit": "32503a91ba23fc53ce9bc3a4778e458d7156d362",
+    "package_version": "1.1.1"
+   },
+   "head": "32503a91ba23fc53ce9bc3a4778e458d7156d362",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Stripe",
+   "repo": "stripe/agent-toolkit",
+   "url": "https://github.com/stripe/agent-toolkit",
+   "category": "other",
+   "official": true,
+   "vendor": "Stripe",
+   "description_en": "Stripe's hosted MCP server at https://mcp.stripe.com for payments and related Stripe tools, with OAuth.",
+   "description_zh": "Stripe 托管的 MCP 服务器（https://mcp.stripe.com），通过 OAuth 访问。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.stripe.com",
+     "auth": "OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "OAuth",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "README says: The following packages are deprecated and will receive no further updates, including security fixes: @stripe/agent-toolkit, stripe-agent-toolkit, @stripe/mcp, @",
+    "handles money: use a test account first",
+    "the old npm packages @stripe/mcp and @stripe/agent-toolkit are deprecated"
+   ],
+   "stars": 2123,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "80e8d151852f23b9802da2e09649ad795cd2514b"
+   },
+   "head": "80e8d151852f23b9802da2e09649ad795cd2514b",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "MATLAB",
+   "repo": "matlab/matlab-mcp-server",
+   "url": "https://github.com/matlab/matlab-mcp-server",
+   "category": "other",
+   "official": true,
+   "vendor": "MathWorks",
+   "description_en": "Runs MATLAB from the agent: starts and quits MATLAB, runs code and test files, and checks code for style and correctness; MathWorks' official server.",
+   "description_zh": "让 Agent 运行 MATLAB：启动和退出 MATLAB、运行代码和测试文件、检查代码风格和正确性；MathWorks 官方服务器。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "/fullpath/to/matlab-mcp-server-binary [--initial-working-folder=<dir>]",
+     "pinned_command": ""
+    }
+   },
+   "env": [
+    {
+     "name": "MW_MCP_SERVER_MATLAB_ROOT",
+     "what": "full path of the MATLAB to start (env form of --matlab-root)",
+     "required": false
+    },
+    {
+     "name": "MW_MCP_SERVER_INITIAL_WORKING_FOLDER",
+     "what": "folder where MATLAB starts",
+     "required": false
+    },
+    {
+     "name": "MW_MCP_SERVER_DISABLE_TELEMETRY",
+     "what": "true to disable anonymized data collection",
+     "required": false
+    }
+   ],
+   "auth": "none (uses the local MATLAB licence)",
+   "needs": [
+    "MATLAB R2021a or later on the system PATH",
+    "server binary from GitHub releases (or Go to build)"
+   ],
+   "license": {
+    "spdx": "BSD",
+    "api_spdx": "NOASSERTION",
+    "class": "permissive",
+    "note_en": "Open licence: BSD",
+    "note_zh": "开源许可：BSD"
+   },
+   "flags": [
+    "binary download, no registry package"
+   ],
+   "stars": 1938,
+   "last_push": "2026-11-26",
+   "pin": {
+    "commit": "b12134ef93240ac3fbfba1f46c74ac95d7015ff8"
+   },
+   "head": "b12134ef93240ac3fbfba1f46c74ac95d7015ff8",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Mapbox",
+   "repo": "mapbox/mcp-server",
+   "url": "https://github.com/mapbox/mcp-server",
+   "category": "other",
+   "official": true,
+   "vendor": "Mapbox",
+   "description_en": "Geocoding, POI search, routing, travel-time matrices, isochrones, interactive maps and offline geospatial calculations; a DevKit server and a token-free Docs server live in the same repo.",
+   "description_zh": "地理编码、POI 搜索、路线规划、行程时间矩阵、等时圈、交互地图和离线地理计算；同一仓库还包含 DevKit 服务器和无需令牌的文档服务器。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.mapbox.com/mcp",
+     "auth": "Mapbox access token",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx -y @mapbox/mcp-server",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@mapbox/mcp-server"
+     },
+     "pinned_command": "npx -y @mapbox/mcp-server@0.19.0"
+    }
+   },
+   "env": [
+    {
+     "name": "MAPBOX_ACCESS_TOKEN",
+     "what": "Mapbox access token (name as used by Mapbox tooling; see servers/mcp-server README)",
+     "required": true
+    }
+   ],
+   "auth": "Mapbox access token (how it is passed is not stated in this README)",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "env var name not confirmed in the top-level README"
+   ],
+   "stars": 378,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "f06dbf2552755e9eafe8d0d769d87de1c7bf6259",
+    "package_version": "0.19.0"
+   },
+   "head": "f06dbf2552755e9eafe8d0d769d87de1c7bf6259",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "PayPal",
+   "repo": "paypal/paypal-mcp-server",
+   "url": "https://github.com/paypal/paypal-mcp-server",
+   "category": "other",
+   "official": true,
+   "vendor": "PayPal",
+   "description_en": "PayPal invoice, order, payment, refund, dispute, shipment, catalog, subscription and transaction tools through the PayPal APIs.",
+   "description_zh": "通过 PayPal API 提供发票、订单、付款、退款、争议、物流、商品目录、订阅和交易查询工具。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @paypal/mcp --tools=all",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@paypal/mcp"
+     },
+     "pinned_command": "npx -y @paypal/mcp@1.8.1 --tools=all"
+    }
+   },
+   "env": [
+    {
+     "name": "PAYPAL_ACCESS_TOKEN",
+     "what": "PayPal access token generated from client id and secret (valid about 3-8 hours)",
+     "required": true
+    },
+    {
+     "name": "PAYPAL_ENVIRONMENT",
+     "what": "SANDBOX or PRODUCTION (defaults to SANDBOX)",
+     "required": false
+    }
+   ],
+   "auth": "access token (client credentials grant against the PayPal OAuth endpoint)",
+   "needs": [
+    "node 18+",
+    "a PayPal Developer account (Sandbox) or Business account (production)"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "handles money: start in SANDBOX with read-only tools"
+   ],
+   "stars": 13,
+   "last_push": "2025-10-28",
+   "pin": {
+    "commit": "6b1ced271959d5ea53857502dc6e5ddef0cbc126",
+    "package_version": "1.8.1"
+   },
+   "head": "6b1ced271959d5ea53857502dc6e5ddef0cbc126",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Home Assistant",
+   "repo": "homeassistant-ai/ha-mcp",
+   "url": "https://github.com/homeassistant-ai/ha-mcp",
+   "category": "other",
+   "official": false,
+   "vendor": "",
+   "description_en": "Manages and controls a Home Assistant installation with 87 tools: devices, automations, scripts, dashboards, helpers, history and backups.",
+   "description_zh": "管理和控制 Home Assistant：设备、自动化、脚本、仪表盘、辅助实体、历史和备份（87 个工具）。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx --python 3.14 --from ha-mcp@latest ha-mcp-web (HTTP server; other forms in README)",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "ha-mcp"
+     },
+     "pinned_command": "uvx --python 3.14 --from ha-mcp@9.4.0 ha-mcp-web (HTTP server; other forms in README)"
+    }
+   },
+   "env": [
+    {
+     "name": "MCP_HOST",
+     "what": "bind address, e.g. 127.0.0.1 for uvx/pip",
+     "required": false
+    }
+   ],
+   "auth": "Home Assistant long-lived access token (administrator recommended)",
+   "needs": [
+    "a Home Assistant long-lived token and URL",
+    "Home Assistant 2026.12.1+ for the integration"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "README says: Local stdio (deprecated and unsupported)",
+    "controls physical devices",
+    "env var names not confirmed: follow the README setup wizard",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 8369,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "1e3d1e9c3507dbc18d05a8357cb2decf78f44afb",
+    "package_version": "9.4.0"
+   },
+   "head": "1e3d1e9c3507dbc18d05a8357cb2decf78f44afb",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Atlassian Rovo",
+   "repo": "atlassian/atlassian-mcp-server",
+   "url": "https://github.com/atlassian/atlassian-mcp-server",
+   "category": "productivity",
+   "official": true,
+   "vendor": "Atlassian",
+   "description_en": "Atlassian's hosted server for Jira, Confluence, Jira Service Management, Bitbucket, Compass, Loom and other Atlassian Cloud data.",
+   "description_zh": "Atlassian 托管的服务器，覆盖 Jira、Confluence、Jira Service Management、Bitbucket、Compass、Loom 等 Atlassian Cloud 数据。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.atlassian.com/v2/mcp",
+     "auth": "OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "OAuth 2.1, or API token (Basic email:token, or service account Bearer key)",
+   "needs": [
+    "an Atlassian Cloud site",
+    "Node.js 18+ only for the mcp-remote proxy"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "the v1 SSE endpoint stops working after 30 June 2026 (README)"
+   ],
+   "stars": 1211,
+   "last_push": "2026-12-01",
+   "pin": {
+    "commit": "e7b96a35085bcfcf1f7e62368b2069caee492fa4"
+   },
+   "head": "e7b96a35085bcfcf1f7e62368b2069caee492fa4",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Linear",
+   "repo": null,
+   "url": "",
+   "category": "productivity",
+   "official": true,
+   "vendor": "Linear",
+   "description_en": "Linear issues, projects and comments from the agent.",
+   "description_zh": "在 Agent 中读写 Linear 的 Issue、项目和评论。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.linear.app/mcp",
+     "auth": "OAuth",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "OAuth",
+   "needs": [],
+   "license": {
+    "spdx": null,
+    "class": "service",
+    "note_en": "Hosted service: the vendor's terms apply",
+    "note_zh": "托管服务：适用厂商的服务条款"
+   },
+   "flags": [
+    "no public repository; URL taken from earlier registry data and probed, docs page not re-read"
+   ],
+   "stars": 0,
+   "last_push": "",
+   "pin": null,
+   "verified": false,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Google Workspace (Gmail, Drive, Docs, Sheets, Slides, Calendar, Chat, Tasks)",
+   "repo": null,
+   "url": "",
+   "category": "productivity",
+   "official": true,
+   "vendor": "Google",
+   "description_en": "Google's hosted Workspace servers, one per product: Gmail, Drive, Docs, Sheets, Slides, Calendar, Chat, Tasks, People.",
+   "description_zh": "Google 官方托管的 Workspace 服务，每个产品一个：Gmail、Drive、Docs、Sheets、Slides、日历、Chat、任务、People。",
+   "start": {
+    "remote": {
+     "url": "https://gmailmcp.googleapis.com/mcp/v1",
+     "auth": "OAuth 2.0 with your own Google Cloud project and OAuth client; scopes such as gmail.readonly, drive.file, calendar.events",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [],
+   "auth": "OAuth 2.0 (user creates an OAuth client in a Google Cloud project)",
+   "needs": [
+    "a Google Cloud project with the Workspace MCP APIs enabled"
+   ],
+   "license": {
+    "spdx": null,
+    "class": "service",
+    "note_en": "Hosted service: the vendor's terms apply",
+    "note_zh": "托管服务：适用厂商的服务条款"
+   },
+   "flags": [
+    "/mcp/v1self endpoint for clients without form elicitation",
+    "official page: developers.google.com/workspace/guides/configure-mcp-servers (read 2026-12-09, no repository)",
+    "other endpoints: drivemcp, docsmcp, sheetsmcp, slidesmcp, calendarmcp, chatmcp, tasksmcp .googleapis.com/mcp/v1, people.googleapis.com/mcp/v1",
+    "some tools are still rolling out; Classroom and Universal Search are Developer Preview"
+   ],
+   "stars": 0,
+   "last_push": "",
+   "pin": null,
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Atlassian (community)",
+   "repo": "sooperset/mcp-atlassian",
+   "url": "https://github.com/sooperset/mcp-atlassian",
+   "category": "productivity",
+   "official": false,
+   "vendor": "",
+   "description_en": "Community Jira and Confluence MCP server for Cloud and Server/Data Center (API token or PAT); 98 tools; not an official Atlassian product.",
+   "description_zh": "社区维护的 Jira 与 Confluence MCP 服务器，支持 Cloud 和 Server/Data Center（API Token 或 PAT）；共 98 个工具。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx mcp-atlassian",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "mcp-atlassian"
+     },
+     "pinned_command": "uvx mcp-atlassian==0.24.9"
+    }
+   },
+   "env": [
+    {
+     "name": "JIRA_URL",
+     "what": "Jira base URL",
+     "required": true
+    },
+    {
+     "name": "JIRA_USERNAME",
+     "what": "account email (Cloud)",
+     "required": false
+    },
+    {
+     "name": "JIRA_API_TOKEN",
+     "what": "Jira API token (Cloud)",
+     "required": false
+    },
+    {
+     "name": "JIRA_PERSONAL_TOKEN",
+     "what": "personal access token (Server/Data Center), instead of username+token",
+     "required": false
+    },
+    {
+     "name": "CONFLUENCE_URL",
+     "what": "Confluence base URL",
+     "required": false
+    },
+    {
+     "name": "CONFLUENCE_USERNAME",
+     "what": "account email (Cloud)",
+     "required": false
+    },
+    {
+     "name": "CONFLUENCE_API_TOKEN",
+     "what": "Confluence API token",
+     "required": false
+    }
+   ],
+   "auth": "API token, PAT, or OAuth 2.0 (per docs table)",
+   "needs": [
+    "uv"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 6198,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "9035ca3df90d412a980309a06bcb9c370f6c9d60",
+    "package_version": "0.24.9"
+   },
+   "head": "9035ca3df90d412a980309a06bcb9c370f6c9d60",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Excel",
+   "repo": "haris-musa/excel-mcp-server",
+   "url": "https://github.com/haris-musa/excel-mcp-server",
+   "category": "productivity",
+   "official": false,
+   "vendor": "",
+   "description_en": "Creates, reads and edits Excel workbooks (formulas, formats, charts, PivotTables, slicers) without Excel installed.",
+   "description_zh": "无需安装 Excel，即可创建、读取和编辑 Excel 工作簿（公式、格式、图表、数据透视表、切片器）。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx excel-mcp-server stdio --allow-dir /path/to/workbooks",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "excel-mcp-server"
+     },
+     "pinned_command": "uvx excel-mcp-server==2.4.0 stdio --allow-dir /path/to/workbooks"
+    }
+   },
+   "env": [
+    {
+     "name": "EXCEL_FILES_PATH",
+     "what": "folders workbooks must be in (same as --allow-dir)",
+     "required": false
+    },
+    {
+     "name": "EXCEL_MCP_READ_ONLY",
+     "what": "set to 1 for read-only tools",
+     "required": false
+    },
+    {
+     "name": "EXCEL_MCP_ALLOW_VBA_WRITE",
+     "what": "set to 1 to allow writing VBA macros (off by default)",
+     "required": false
+    },
+    {
+     "name": "EXCEL_MCP_AUTH_TOKEN",
+     "what": "Bearer token for the HTTP mode",
+     "required": false
+    }
+   ],
+   "auth": "none (HTTP mode: optional Bearer token)",
+   "needs": [
+    "uv"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 4415,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "d8994c6a252973931caa5f0a07d19e4e8d901ea4",
+    "package_version": "2.4.0"
+   },
+   "head": "d8994c6a252973931caa5f0a07d19e4e8d901ea4",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Google Workspace (community)",
+   "repo": "taylorwilsdon/google_workspace_mcp",
+   "url": "https://github.com/taylorwilsdon/google_workspace_mcp",
+   "category": "productivity",
+   "official": false,
+   "vendor": "",
+   "description_en": "Community server for Gmail, Drive, Docs, Sheets, Slides, Calendar, Forms, Tasks, Contacts, Chat, Custom Search and Apps Script with your own Google OAuth client.",
+   "description_zh": "社区维护的服务器，使用你自己的 Google OAuth 客户端访问 Gmail、云端硬盘、文档、表格、幻灯片、日历、表单、任务、联系人、Chat、自定义搜索和 Apps Script。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx workspace-mcp --tool-tier core",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "workspace-mcp"
+     },
+     "pinned_command": "uvx workspace-mcp==2.10.0 --tool-tier core"
+    }
+   },
+   "env": [
+    {
+     "name": "GOOGLE_OAUTH_CLIENT_ID",
+     "what": "OAuth client id from your Google Cloud project",
+     "required": true
+    },
+    {
+     "name": "GOOGLE_OAUTH_CLIENT_SECRET",
+     "what": "OAuth client secret (or point GOOGLE_CLIENT_SECRET_PATH at client_secret.json)",
+     "required": true
+    },
+    {
+     "name": "MCP_ENABLE_OAUTH21",
+     "what": "true for OAuth 2.1 with streamable HTTP",
+     "required": false
+    },
+    {
+     "name": "WORKSPACE_MCP_PORT",
+     "what": "HTTP port, example 8000",
+     "required": false
+    },
+    {
+     "name": "WORKSPACE_MCP_DISABLE_LOCAL_FILES",
+     "what": "true to block local file reads",
+     "required": false
+    },
+    {
+     "name": "ALLOWED_FILE_DIRS",
+     "what": "extra directories local file reads may use (keep narrow)",
+     "required": false
+    }
+   ],
+   "auth": "Google OAuth 2.0 / 2.1 with your own OAuth client",
+   "needs": [
+    "a Google Cloud project with the needed APIs enabled and an OAuth client",
+    "uv"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "official Google servers exist: see the Google Workspace entry",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 3647,
+   "last_push": "2026-12-08",
+   "pin": {
+    "commit": "519111dd6ab9e25c210827065185b0485f84ca4d",
+    "package_version": "2.10.0"
+   },
+   "head": "519111dd6ab9e25c210827065185b0485f84ca4d",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Google Calendar (community)",
+   "repo": "nspady/google-calendar-mcp",
+   "url": "https://github.com/nspady/google-calendar-mcp",
+   "category": "productivity",
+   "official": false,
+   "vendor": "",
+   "description_en": "Community Google Calendar server: multi-account list, create, update, delete and search events, free/busy and conflict checks.",
+   "description_zh": "社区版 Google Calendar 服务器：多账号下列出、创建、更新、删除和搜索事件，查询空闲时间并检测冲突。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx @cocal/google-calendar-mcp",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@cocal/google-calendar-mcp"
+     },
+     "pinned_command": "npx @cocal/google-calendar-mcp@2.8.1"
+    }
+   },
+   "env": [
+    {
+     "name": "GOOGLE_OAUTH_CREDENTIALS",
+     "what": "path to the OAuth client credentials JSON (Desktop app type); required with npx",
+     "required": true
+    },
+    {
+     "name": "GOOGLE_SERVICE_ACCOUNT_KEY",
+     "what": "path to a service account key (alternative; calendars must be shared with it)",
+     "required": false
+    },
+    {
+     "name": "GOOGLE_SERVICE_ACCOUNT_SUBJECT",
+     "what": "user to impersonate with domain-wide delegation",
+     "required": false
+    },
+    {
+     "name": "ENABLED_TOOLS",
+     "what": "comma-separated list of tools to expose",
+     "required": false
+    }
+   ],
+   "auth": "Google OAuth 2.0 (Desktop app credentials) or a service account key",
+   "needs": [
+    "node",
+    "a Google Cloud project with the Calendar API enabled",
+    "OAuth 2.0 Desktop-app credentials and your account added as a test user"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1221,
+   "last_push": "2026-10-29",
+   "pin": {
+    "commit": "29a7090d17175745c2b3a9aa10d0ff464432f3ca",
+    "package_version": "2.8.1"
+   },
+   "head": "29a7090d17175745c2b3a9aa10d0ff464432f3ca",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Exa",
+   "repo": "exa-labs/exa-mcp-server",
+   "url": "https://github.com/exa-labs/exa-mcp-server",
+   "category": "search",
+   "official": true,
+   "vendor": "Exa",
+   "description_en": "Hosted Exa MCP server for web search and page fetch, with optional advanced search and Exa Agent multi-step research tools.",
+   "description_zh": "Exa 托管的 MCP 服务器：网页搜索和页面抓取，另有可选的高级搜索和 Exa Agent 多步研究工具。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.exa.ai/mcp",
+     "auth": "OAuth (preferred) or an Exa API key",
+     "transport": "streamable-http"
+    },
+    "stdio": null
+   },
+   "env": [
+    {
+     "name": "EXA_API_KEY",
+     "what": "Exa API key, when not using OAuth",
+     "required": false
+    }
+   ],
+   "auth": "works anonymously with rate limits; OAuth preferred; API key via ?exaApiKey=, Authorization: Bearer or x-api-key header",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 5315,
+   "last_push": "2026-12-02",
+   "pin": {
+    "commit": "54b04a646d08d8b4d9ec7a480ff5333621ff9958"
+   },
+   "head": "54b04a646d08d8b4d9ec7a480ff5333621ff9958",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Perplexity",
+   "repo": "perplexityai/modelcontextprotocol",
+   "url": "https://github.com/perplexityai/modelcontextprotocol",
+   "category": "search",
+   "official": true,
+   "vendor": "Perplexity",
+   "description_en": "Web search, page fetching, Q&A, research and reasoning tools through the Perplexity API.",
+   "description_zh": "通过 Perplexity API 提供网页搜索、网页抓取、问答、研究和推理工具。",
+   "start": {
+    "remote": {
+     "url": "https://api.perplexity.ai/mcp",
+     "auth": "Authorization: Bearer <API key>",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx -y @perplexity-ai/mcp-server",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@perplexity-ai/mcp-server"
+     },
+     "pinned_command": "npx -y @perplexity-ai/mcp-server@1.5.0"
+    }
+   },
+   "env": [
+    {
+     "name": "PERPLEXITY_API_KEY",
+     "what": "Perplexity API key (required for the local server; the hosted server takes it as a Bearer header)",
+     "required": true
+    },
+    {
+     "name": "PERPLEXITY_BASE_URL",
+     "what": "custom API base URL, default https://api.perplexity.ai",
+     "required": false
+    },
+    {
+     "name": "PERPLEXITY_TIMEOUT_MS",
+     "what": "request timeout, default 5 minutes",
+     "required": false
+    },
+    {
+     "name": "PERPLEXITY_PROXY",
+     "what": "HTTPS proxy URL",
+     "required": false
+    }
+   ],
+   "auth": "API key",
+   "needs": [],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 2691,
+   "last_push": "2026-12-05",
+   "pin": {
+    "commit": "51c650ae75515583d976dd473fe98d2d296c0f48",
+    "package_version": "1.5.0"
+   },
+   "head": "51c650ae75515583d976dd473fe98d2d296c0f48",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Tavily",
+   "repo": "tavily-ai/tavily-mcp",
+   "url": "https://github.com/tavily-ai/tavily-mcp",
+   "category": "search",
+   "official": true,
+   "vendor": "Tavily",
+   "description_en": "Web search, page extraction, site map and crawl tools from Tavily.",
+   "description_zh": "来自 Tavily 的网页搜索、页面提取、站点地图和爬取工具。",
+   "start": {
+    "remote": {
+     "url": "https://mcp.tavily.com/mcp/",
+     "auth": "OAuth, or ?tavilyApiKey=<key> in the URL",
+     "transport": "streamable-http"
+    },
+    "stdio": {
+     "command": "npx -y tavily-mcp@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "tavily-mcp"
+     },
+     "pinned_command": "npx -y tavily-mcp@0.2.22"
+    }
+   },
+   "env": [
+    {
+     "name": "TAVILY_API_KEY",
+     "what": "Tavily API key",
+     "required": true
+    },
+    {
+     "name": "DEFAULT_PARAMETERS",
+     "what": "JSON string of default search parameters",
+     "required": false
+    },
+    {
+     "name": "TAVILY_HUMAN_ID",
+     "what": "optional end-user id forwarded as X-Human-Id header (hashed by Tavily)",
+     "required": false
+    }
+   ],
+   "auth": "API key (URL, Authorization: Bearer header, or env) or OAuth",
+   "needs": [
+    "Node.js 20 or newer"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [],
+   "stars": 2512,
+   "last_push": "2026-11-18",
+   "pin": {
+    "commit": "a65282ee41f1101f8a2b1a3d7548e151326c7106",
+    "package_version": "0.2.22"
+   },
+   "head": "a65282ee41f1101f8a2b1a3d7548e151326c7106",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Brave Search",
+   "repo": "brave/brave-search-mcp-server",
+   "url": "https://github.com/brave/brave-search-mcp-server",
+   "category": "search",
+   "official": true,
+   "vendor": "Brave",
+   "description_en": "Web, local, place, news, image and video search, LLM context and grounded Answers through the Brave Search API.",
+   "description_zh": "通过 Brave Search API 提供网页、本地、地点、新闻、图片、视频搜索，以及 LLM 上下文和基于搜索的 Answers 回答。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx -y @brave/brave-search-mcp-server --transport stdio",
+     "package": {
+      "ecosystem": "npm",
+      "name": "@brave/brave-search-mcp-server"
+     },
+     "pinned_command": "npx -y @brave/brave-search-mcp-server@2.2.0 --transport stdio"
+    }
+   },
+   "env": [
+    {
+     "name": "BRAVE_API_KEY",
+     "what": "Brave Search API key (required unless BRAVE_API_KEY_FILE is set)",
+     "required": true
+    },
+    {
+     "name": "BRAVE_API_KEY_FILE",
+     "what": "path to a file holding the key; takes precedence",
+     "required": false
+    },
+    {
+     "name": "BRAVE_MCP_TRANSPORT",
+     "what": "stdio (default) or http",
+     "required": false
+    },
+    {
+     "name": "BRAVE_MCP_ENABLED_TOOLS",
+     "what": "space-separated tool whitelist",
+     "required": false
+    },
+    {
+     "name": "BRAVE_MCP_DISABLED_TOOLS",
+     "what": "space-separated tool blacklist",
+     "required": false
+    }
+   ],
+   "auth": "API key",
+   "needs": [
+    "node (npx) or Docker",
+    "a Brave Search API account and key"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "README says: brave_summarizer tool only: 'Deprecated: Prefer brave_answers for new integrations.' The server itself is not deprecated."
+   ],
+   "stars": 1624,
+   "last_push": "2026-12-09",
+   "pin": {
+    "commit": "8c0284b17996d0e1f582f819e04db0bf5637eb2f",
+    "package_version": "2.2.0"
+   },
+   "head": "8c0284b17996d0e1f582f819e04db0bf5637eb2f",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "arXiv",
+   "repo": "blazickjp/arxiv-mcp-server",
+   "url": "https://github.com/blazickjp/arxiv-mcp-server",
+   "category": "search",
+   "official": false,
+   "vendor": "",
+   "description_en": "Local server to search arXiv, download and read papers, read original LaTeX by section, export BibTeX and keep topic watches.",
+   "description_zh": "本地服务器：搜索 arXiv、下载并阅读论文、按章节读取 LaTeX 原文、导出 BibTeX、保存主题订阅。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx arxiv-mcp-server",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "arxiv-mcp-server"
+     },
+     "pinned_command": "uvx arxiv-mcp-server==0.8.2"
+    }
+   },
+   "env": [
+    {
+     "name": "SEMANTIC_SCHOLAR_API_KEY",
+     "what": "free key for citation_graph, avoids rate limits",
+     "required": false
+    },
+    {
+     "name": "ARXIV_REQUEST_TIMEOUT",
+     "what": "seconds, default 30",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [
+    "uv"
+   ],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "an unrelated npm package has the same name: use the PyPI one",
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 3335,
+   "last_push": "2026-11-14",
+   "pin": {
+    "commit": "aeb82ecf0e3d6e44d6d1b0341aaef35be5d19df1",
+    "package_version": "0.8.2"
+   },
+   "head": "aeb82ecf0e3d6e44d6d1b0341aaef35be5d19df1",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Paper Search",
+   "repo": "openags/paper-search-mcp",
+   "url": "https://github.com/openags/paper-search-mcp",
+   "category": "search",
+   "official": false,
+   "vendor": "",
+   "description_en": "Searches and downloads papers across arXiv, PubMed, Semantic Scholar, Crossref, OpenAlex, CORE, Europe PMC and many more sources.",
+   "description_zh": "在 arXiv、PubMed、Semantic Scholar、Crossref、OpenAlex、CORE、Europe PMC 等众多来源中搜索并下载论文。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx paper-search-mcp",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "paper-search-mcp"
+     },
+     "pinned_command": ""
+    }
+   },
+   "env": [
+    {
+     "name": "PAPER_SEARCH_MCP_UNPAYWALL_EMAIL",
+     "what": "email for Unpaywall; Unpaywall is disabled without it",
+     "required": false
+    },
+    {
+     "name": "PAPER_SEARCH_MCP_CORE_API_KEY",
+     "what": "CORE API key, recommended",
+     "required": false
+    },
+    {
+     "name": "PAPER_SEARCH_MCP_SEMANTIC_SCHOLAR_API_KEY",
+     "what": "Semantic Scholar key, optional (better rate limits)",
+     "required": false
+    },
+    {
+     "name": "PAPER_SEARCH_MCP_OPENALEX_API_KEY",
+     "what": "OpenAlex key, optional",
+     "required": false
+    },
+    {
+     "name": "PAPER_SEARCH_MCP_ZENODO_ACCESS_TOKEN",
+     "what": "Zenodo token, optional",
+     "required": false
+    },
+    {
+     "name": "PAPER_SEARCH_MCP_IEEE_API_KEY",
+     "what": "IEEE Xplore key; required to activate that source",
+     "required": false
+    }
+   ],
+   "auth": "optional API keys per source",
+   "needs": [
+    "uv (or Python 3.10+ with pip)"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 3287,
+   "last_push": "2026-10-02",
+   "pin": {
+    "commit": "cab1b5cc276a0cd004a0044003926a6440088049"
+   },
+   "head": "cab1b5cc276a0cd004a0044003926a6440088049",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "Open WebSearch",
+   "repo": "Aas-ee/open-webSearch",
+   "url": "https://github.com/Aas-ee/open-webSearch",
+   "category": "search",
+   "official": false,
+   "vendor": "",
+   "description_en": "Keyless web search by scraping many engines (Bing, DuckDuckGo, Baidu, Brave, Exa and others) plus article and page fetch tools.",
+   "description_zh": "无需 API 密钥，通过抓取多个搜索引擎（Bing、DuckDuckGo、百度、Brave、Exa 等）进行网页搜索，并提供文章和网页抓取工具。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "npx open-websearch@latest",
+     "package": {
+      "ecosystem": "npm",
+      "name": "open-websearch"
+     },
+     "pinned_command": "npx open-websearch@2.2.0"
+    }
+   },
+   "env": [
+    {
+     "name": "MODE",
+     "what": "both (default), http or stdio; set stdio for a client-launched server",
+     "required": false
+    },
+    {
+     "name": "DEFAULT_SEARCH_ENGINE",
+     "what": "default bing; options include duckduckgo, exa, brave, baidu, csdn, startpage",
+     "required": false
+    },
+    {
+     "name": "ALLOWED_SEARCH_ENGINES",
+     "what": "comma list that limits engines",
+     "required": false
+    },
+    {
+     "name": "USE_PROXY",
+     "what": "true to route through PROXY_URL",
+     "required": false
+    },
+    {
+     "name": "PROXY_URL",
+     "what": "proxy address, default http://127.0.0.1:7890",
+     "required": false
+    },
+    {
+     "name": "PORT",
+     "what": "HTTP port, default 3000",
+     "required": false
+    },
+    {
+     "name": "SEARCH_MODE",
+     "what": "request, auto or playwright",
+     "required": false
+    },
+    {
+     "name": "ENABLE_CORS",
+     "what": "default false",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [],
+   "license": {
+    "spdx": "Apache-2.0",
+    "api_spdx": "Apache-2.0",
+    "class": "permissive",
+    "note_en": "Open licence: Apache-2.0",
+    "note_zh": "开源许可：Apache-2.0"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1945,
+   "last_push": "2026-11-14",
+   "pin": {
+    "commit": "2562c9233a945c18fa9d08b7e450ca218a8853b6",
+    "package_version": "2.2.0"
+   },
+   "head": "2562c9233a945c18fa9d08b7e450ca218a8853b6",
+   "verified": true,
+   "added": "2026-12-09"
+  },
+  {
+   "name": "DuckDuckGo",
+   "repo": "nickclyde/duckduckgo-mcp-server",
+   "url": "https://github.com/nickclyde/duckduckgo-mcp-server",
+   "category": "search",
+   "official": false,
+   "vendor": "",
+   "description_en": "Keyless DuckDuckGo web search and webpage content fetching.",
+   "description_zh": "无需密钥的 DuckDuckGo 网页搜索和网页内容抓取。",
+   "start": {
+    "remote": null,
+    "stdio": {
+     "command": "uvx duckduckgo-mcp-server",
+     "package": {
+      "ecosystem": "pypi",
+      "name": "duckduckgo-mcp-server"
+     },
+     "pinned_command": "uvx duckduckgo-mcp-server==0.7.0"
+    }
+   },
+   "env": [
+    {
+     "name": "DDG_SAFE_SEARCH",
+     "what": "STRICT, MODERATE (default) or OFF",
+     "required": false
+    },
+    {
+     "name": "DDG_REGION",
+     "what": "default region code, e.g. us-en",
+     "required": false
+    },
+    {
+     "name": "DDG_CA_CERTS",
+     "what": "PEM CA bundle for TLS-intercepting proxies",
+     "required": false
+    },
+    {
+     "name": "DDG_ALLOW_PRIVATE_URLS",
+     "what": "set to 1 to let fetch_content reach private/loopback addresses (SSRF guard is on by default)",
+     "required": false
+    }
+   ],
+   "auth": "none",
+   "needs": [
+    "uv"
+   ],
+   "license": {
+    "spdx": "MIT",
+    "api_spdx": "MIT",
+    "class": "permissive",
+    "note_en": "Open licence: MIT",
+    "note_zh": "开源许可：MIT"
+   },
+   "flags": [
+    "社区维护，非官方 / community-maintained, not official"
+   ],
+   "stars": 1602,
+   "last_push": "2026-09-04",
+   "pin": {
+    "commit": "8182af3f2295017ca90527a924f48147fbf18d5b",
+    "package_version": "0.7.0"
+   },
+   "head": "8182af3f2295017ca90527a924f48147fbf18d5b",
+   "verified": true,
+   "added": "2026-12-09"
+  }
+ ]
+}
