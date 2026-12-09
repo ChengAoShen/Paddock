@@ -147,6 +147,9 @@ func TestWithBlock(t *testing.T) {
 		{"a", "x", "a\n\n" + blockBegin + "\nx\n" + blockEnd + "\n"},
 		{"a\n\n" + blockBegin + "\nold\n" + blockEnd + "\nb\n", "new", "a\n\n" + blockBegin + "\nnew\n" + blockEnd + "\nb\n"},
 		{"a\n\n" + blockBegin + "\nold\n" + blockEnd + "\n", "", "a\n"},
+		// a block written before the home moved (0.0.8) is replaced, not doubled
+		{"a\n\n" + oldBegin + "\nold\n" + blockEnd + "\nb\n", "new", "a\n\n" + blockBegin + "\nnew\n" + blockEnd + "\nb\n"},
+		{"a\n\n" + oldBegin + "\nold\n" + blockEnd + "\n", "", "a\n"},
 	} {
 		if got := withBlock(c.in, c.body); got != c.out {
 			t.Errorf("withBlock(%q, %q) = %q, want %q", c.in, c.body, got, c.out)

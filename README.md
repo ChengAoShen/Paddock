@@ -49,7 +49,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 | **Windows** | `paddock-setup-…-amd64.exe` (or `arm64`), or the portable `.zip`: unzip and run `Paddock.exe` | `irm https://dl.paddock.ing/latest/install.ps1 \| iex` (PowerShell) |
 | **Linux** | `.deb` or `.rpm` | `curl -fsSL https://dl.paddock.ing/latest/install.sh \| sh` |
 | **Android** | `.apk` | |
-| **iOS** | TestFlight; App Store soon | |
+| **iOS** | [App Store](https://apps.apple.com/app/id6844312808) | |
 
 **First run**:
 

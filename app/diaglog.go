@@ -24,4 +24,7 @@ func startLog(appDir string) {
 	stderr := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})
 	slog.SetDefault(slog.New(applog.Tee(stderr)))
 	slog.Info("Paddock started", "version", mygo.App.Version(), "os", runtime.GOOS+"/"+runtime.GOARCH, "pid", os.Getpid())
+	if n := config.HomeNote(); n != "" {
+		slog.Info(n) // the home moved (0.0.8), or why not yet
+	}
 }
