@@ -40,8 +40,10 @@
 // is driven in a terminal and speaks the same stream-json to the bridge,
 // so everything above holds for both. Options.Mode "print" keeps -p, and
 // a run whose interactive mode fails to start falls back to -p, logged;
-// the account stays on -p for that Claude Code version for a while, and
-// RunModeOf says what each account's runs actually are, and why.
+// the account stays on -p for that Claude Code version for a while, longer
+// each time it fails again (1, 2, 5, then 10 minutes: tuiBackoff), until a
+// reply of the interactive mode starts the count again; and RunModeOf says
+// what each account's runs actually are, and why.
 package claudebridge
 
 import (
@@ -96,11 +98,6 @@ const (
 	ModeInteractive = "interactive"
 	ModePrint       = "print"
 )
-
-// tuiDownFor is how long an account whose interactive mode failed to start
-// runs -p before the interactive mode is tried again; a new Claude Code
-// version is tried at once.
-var tuiDownFor = 10 * time.Minute
 
 // Bridge runs Claude Code processes for subscription requests.
 type Bridge struct {
@@ -236,7 +233,7 @@ type Reply struct {
 
 // Serve answers one turn. A turn whose interactive run stalls on a call
 // of the agent's tool (run.stalled) is run again, once, as -p, told the
-// conversation so far; the account runs -p for a while (tuiDown).
+// conversation so far; the account runs -p for a while (tuiFailed).
 func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	rep, r := b.serve(ctx, t)
 	if rep != nil {
@@ -245,11 +242,9 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	r.kill()
 	bin, _ := b.binary()
 	version := b.version(bin)
-	b.mu.Lock()
-	b.tuiDown[t.ConfigDir] = tuiFailure{version: version, until: time.Now().Add(tuiDownFor), why: whyStalled}
-	b.mu.Unlock()
+	d := b.tuiFailed(t.ConfigDir, version, whyStalled)
 	b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
-		"version", version, "for", tuiDownFor)
+		"version", version, "for", d)
 	r, err := b.start(ctx, t)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})

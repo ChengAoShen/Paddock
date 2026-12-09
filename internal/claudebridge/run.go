@@ -124,8 +124,13 @@ func (r *run) stopTimer() {
 	}
 }
 
-// park keeps the run for what comes next, for d at most.
+// park keeps the run for what comes next, for d at most. It is parked
+// with its reply given: an interactive run's account is taken off -p's
+// backoff (tuiWorked).
 func (r *run) park(state int, d time.Duration) {
+	if r.tui {
+		r.b.tuiWorked(r.dir) // b.mu, never under r.mu (findWaiting takes them the other way)
+	}
 	r.mu.Lock()
 	if r.state == stDead {
 		r.mu.Unlock()

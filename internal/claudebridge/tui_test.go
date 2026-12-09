@@ -143,6 +143,85 @@ func TestInteractiveFallsBackToPrint(t *testing.T) {
 	}
 }
 
+// fakeClock sets the bridge's clock for a test, to move by hand.
+func fakeClock(t *testing.T) *time.Time {
+	t.Helper()
+	at := time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC)
+	old := clock
+	clock = func() time.Time { return at }
+	t.Cleanup(func() { clock = old })
+	return &at
+}
+
+// Each failure of an account's interactive mode keeps it on -p longer: 1,
+// 2, 5, then 10 minutes; a new Claude Code version starts the count again,
+// as does a reply the interactive mode gives.
+func TestInteractiveBackoff(t *testing.T) {
+	now := fakeClock(t)
+	b := New(Options{})
+	var got []time.Duration
+	for range 6 {
+		got = append(got, b.tuiFailed("acct", "2.1.341", whyStalled))
+	}
+	want := []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 10 * time.Minute, 10 * time.Minute}
+	if !slices.Equal(got, want) {
+		t.Fatalf("backoff %v, want %v", got, want)
+	}
+	if b.tuiResting("acct", "2.1.341") != whyStalled || b.tuiResting("acct", "2.1.342") != "" || b.tuiResting("other", "2.1.341") != "" {
+		t.Fatal("resting: only the account, on its version")
+	}
+	*now = now.Add(10*time.Minute + time.Second)
+	if b.tuiResting("acct", "2.1.341") != "" {
+		t.Fatal("still resting after its time")
+	}
+	if d := b.tuiFailed("acct", "2.1.342", whyStalled); d != time.Minute {
+		t.Fatalf("a new version's first failure: %s", d)
+	}
+	b.tuiWorked("acct")
+	if d := b.tuiFailed("acct", "2.1.342", whyStalled); d != time.Minute {
+		t.Fatalf("after a reply: %s", d)
+	}
+}
+
+// An account whose interactive mode failed runs -p for a minute, is tried
+// again after it, and once it gives a reply a failure rests it a minute
+// again, not longer.
+func TestInteractiveTriedAgainAfterBackoff(t *testing.T) {
+	needTUI(t)
+	now := fakeClock(t)
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_TUI_FAIL=1", "FAKE_VERSION=2.1.341")
+	log := logTo(b)
+	const fellBack = "didn't start; running claude -p"
+	serve := func(say string) string {
+		req := translate.MsgRequest{Model: "m-" + say, Messages: []translate.Message{{Role: "user", Content: text(say)}}}
+		return readAll(t, b.Serve(context.Background(), Turn{Model: req.Model, Req: req}))
+	}
+	serve("one")
+	*now = now.Add(50 * time.Second)
+	serve("two")
+	if n := strings.Count(log.String(), fellBack); n != 1 {
+		t.Fatalf("tried %d times within the minute", n)
+	}
+	// it works again: tried after the minute, and its reply is interactive
+	b.opt.Env = append(b.opt.Env, "FAKE_TUI_FAIL=0")
+	*now = now.Add(15 * time.Second)
+	if body := serve("three"); !strings.Contains(body, "mode=tui") {
+		t.Fatalf("not tried again after a minute: %s", body)
+	}
+	if m, _ := b.RunModeOf(""); m.Mode != ModeInteractive {
+		t.Fatalf("run mode %+v", m)
+	}
+	b.mu.Lock()
+	_, kept := b.tuiDown[""]
+	b.mu.Unlock()
+	if kept {
+		t.Fatal("a reply of the interactive mode didn't clear its failures")
+	}
+	if d := b.tuiFailed("", "2.1.341", whyStalled); d != time.Minute {
+		t.Fatalf("a failure after a reply rests %s", d)
+	}
+}
+
 // A Claude Code that loads no tap (2.1.339 and later ignore BUN_OPTIONS)
 // still runs interactive, its replies told whole from the transcript.
 func TestInteractiveWithoutTap(t *testing.T) {

@@ -48,12 +48,57 @@ const (
 	whyStalled     = "the interactive mode stalled waiting on a tool call"
 )
 
-// tuiFailure is an account's interactive mode failing to start: the
-// account runs -p until then, or until Claude Code's version changes.
+// tuiFailure is an account's interactive mode failing to start, or a run
+// of it stalling: the account runs -p until then, or until Claude Code's
+// version changes. times is how many times it failed since it last worked.
 type tuiFailure struct {
 	version string
 	until   time.Time
 	why     string
+	times   int
+}
+
+// tuiBackoff is how long an account runs -p after its interactive mode
+// failed once, twice, three times and more since it last worked: each
+// failure keeps it on -p longer, and a reply the interactive mode gives
+// starts the count again (tuiWorked).
+var tuiBackoff = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute}
+
+// clock is the bridge's time for its backoff (a test's to set).
+var clock = time.Now
+
+// tuiFailed keeps that the account's interactive mode failed on version,
+// and says for how long the account runs -p.
+func (b *Bridge) tuiFailed(configDir, version, why string) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	f := b.tuiDown[configDir]
+	if f.version != version {
+		f = tuiFailure{}
+	}
+	d := tuiBackoff[min(f.times, len(tuiBackoff)-1)]
+	b.tuiDown[configDir] = tuiFailure{version: version, until: clock().Add(d), why: why, times: f.times + 1}
+	return d
+}
+
+// tuiWorked forgets the account's failures: its interactive mode gave a
+// reply.
+func (b *Bridge) tuiWorked(configDir string) {
+	b.mu.Lock()
+	delete(b.tuiDown, configDir)
+	b.mu.Unlock()
+}
+
+// tuiResting is why the account runs -p for now after its interactive
+// mode failed on version, "" when it is to be tried.
+func (b *Bridge) tuiResting(configDir, version string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	f, ok := b.tuiDown[configDir]
+	if ok && f.version == version && clock().Before(f.until) {
+		return f.why
+	}
+	return ""
 }
 
 // RunModeOf is how the latest run of the account at configDir ran; false

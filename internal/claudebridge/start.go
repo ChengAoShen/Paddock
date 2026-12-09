@@ -277,11 +277,9 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 			return nil, ctx.Err()
 		default:
 			why = "the interactive mode didn't start: " + firstLine(err.Error())
-			b.mu.Lock()
-			b.tuiDown[t.ConfigDir] = tuiFailure{version: version, until: time.Now().Add(tuiDownFor), why: why}
-			b.mu.Unlock()
+			d := b.tuiFailed(t.ConfigDir, version, why)
 			b.opt.Log.Warn("claude bridge: the interactive mode didn't start; running claude -p", "account", accountName(t.ConfigDir),
-				"version", version, "for", tuiDownFor, "err", err)
+				"version", version, "for", d, "err", err)
 		}
 	} else if b.interactive() {
 		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
@@ -349,11 +347,8 @@ func (b *Bridge) printWhy(t Turn, version string) string {
 	if !b.interactive() {
 		return whyPrintChosen
 	}
-	b.mu.Lock()
-	down := b.tuiDown[t.ConfigDir]
-	b.mu.Unlock()
-	if down.version == version && time.Now().Before(down.until) {
-		return down.why
+	if why := b.tuiResting(t.ConfigDir, version); why != "" {
+		return why
 	}
 	if hasImage(firstPrompt(t.Req)) {
 		return whyImages
