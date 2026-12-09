@@ -16,6 +16,7 @@ type mockState struct {
 	sessions map[string]*SessionDetail
 	rules    []Rule
 	wfSpecs  map[string]WorkflowSpec // what each workflow starts (mock_workflows.go)
+	ownOut   map[string]Account      // own logins' accounts while kept out, by id (ownlogin.go)
 }
 
 // Mock is a sample workspace that moves: agents' activity changes, quotas

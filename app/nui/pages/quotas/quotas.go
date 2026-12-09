@@ -5,7 +5,6 @@
 package quotas
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -113,21 +112,59 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Text(c, nui.T("Managing subscriptions needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3)
 			}
 		}
-		cards := func() {
+		// One list: this machine's own logins first (in the pool or not),
+		// then the accounts signed in through Paddock and the keys.
+		var owns []client.OwnLogin
+		if st.filter == "all" || st.filter == "subscription" {
+			owns = ownShown(w)
+		}
+		mine := map[string]bool{}
+		for _, o := range owns {
+			if a := ownAccount(list, o); a != nil {
+				mine[a.ID] = true
+			}
+		}
+		card := func(a client.Account, o *client.OwnLogin) {
+			hl := st.focus == a.ID
+			scroll := st.focused == a.ID && st.scrolled != a.ID
+			if scroll {
+				st.scrolled = a.ID
+			}
+			accountCard(c.Key(a.ID), p, a, o, full, hl, scroll)
+		}
+		grid := func(fill func()) {
 			g := nui.CardGrid(c, 260, 4, 14)
 			if p.Phone {
 				g.Columns(1)
 			}
-			g.Children(func() {
-				for _, a := range list {
-					hl := st.focus == a.ID
-					scroll := st.focused == a.ID && st.scrolled != a.ID
-					if scroll {
-						st.scrolled = a.ID
+			g.Children(fill)
+		}
+		cards := func() {
+			others := len(list) - len(mine)
+			if len(owns) > 0 {
+				groupLabel(c, nui.T("Found on this machine"))
+				grid(func() {
+					for _, o := range owns {
+						if a := ownAccount(list, o); a != nil {
+							card(*a, &o)
+						} else {
+							ownOutCard(c.Key("own-"+o.Provider), p, w, o, full)
+						}
 					}
-					accountCard(c.Key(a.ID), p, a, full, hl, scroll)
+				})
+				if others > 0 {
+					groupLabel(c, nui.T("Added through Paddock"))
 				}
-			})
+			}
+			if others > 0 {
+				grid(func() {
+					for _, a := range list {
+						if !mine[a.ID] {
+							card(a, nil)
+						}
+					}
+				})
+			}
 		}
 		if p.Phone {
 			// Adding is a button of the page's first row, beside its own title
@@ -150,7 +187,6 @@ func view(c *ui.Context, p *nui.Page) {
 				keptSignIn(c, p)
 			}
 			stats(false)
-			ownNotes(c, p, w, full)
 			cards()
 			otherMachines(c, p, w, full)
 			if full {
@@ -195,8 +231,7 @@ func view(c *ui.Context, p *nui.Page) {
 				}
 			})
 		}
-		ownNotes(c, p, w, full)
-		if len(w.Accounts) == 0 {
+		if len(w.Accounts) == 0 && len(owns) == 0 {
 			nui.Empty(c, nui.T("No accounts"), func() {
 				ui.Text(c, nui.T("Signed-in subscriptions show up here on their own")).TextAlign(ui.Center)
 			})
@@ -254,14 +289,12 @@ func stat(c *ui.Context, v, label string, color ui.Color) {
 	})
 }
 
-// accountCard is one account of the pool (.qcard).
-func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scroll bool) {
+// accountCard is one account of the pool (.qcard); own is this machine's
+// own login it is signed in at, which adds its switch.
+func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLogin, full, mark, scroll bool) {
 	k := nui.Tok(c)
 	ed, canEdit := p.App.Backend().Source().(client.AccountEditor)
 	canEdit = canEdit && full && (a.Editable || a.Removable)
-	// The user's own login: kept out of the pool from its menu.
-	own, canOwn := p.App.Backend().Source().(client.OwnLoginSetter)
-	canOwn = canOwn && full && a.Own
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
 	// The web's line heights: 1.45 (the body's), 1.25 in the head.
@@ -295,15 +328,8 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 			default:
 				nui.Pill(c, nui.T("Available"), nui.ToneOK)
 			}
-			if canEdit || canOwn {
+			if canEdit {
 				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
-					if canOwn && m.Item(nui.T("Keep my own {0} login out of the pool", ownAgent(cmp.Or(a.Kind, a.Provider)))).Chosen() {
-						kind := a.Kind
-						p.App.Do(func(ctx context.Context, _ client.Source) error { return own.SetOwnLoginPooled(ctx, kind, false) }, nil)
-					}
-					if !canEdit {
-						return
-					}
 					if a.Editable {
 						if m.Item(nui.T("Change key…")).Chosen() {
 							keyEdit.provider, keyEdit.label, keyEdit.key, keyEdit.open = a.Provider, a.Label, "", true
@@ -327,6 +353,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, full, mark, scrol
 			line += " · " + nui.T("{0} requests today", a.Requests)
 		}
 		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+		if own != nil {
+			ownSwitch(c, p, p.Workspace(), *own, full)
+		}
 		if n := len(a.Sessions); n > 0 {
 			on := nui.T("{0} conversations on it now", n)
 			if n == 1 {

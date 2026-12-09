@@ -331,6 +331,10 @@ func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult,
 			}
 		}
 	}
+	if len(p.ordered) == 0 && ownLoginOut(targets) {
+		res.Nothing = OwnLoginOut
+		return res, nil
+	}
 	if len(p.ordered) == 0 {
 		res.Nothing = "every account for it is resting or used up"
 		return res, nil

@@ -34,16 +34,20 @@ func copilotEditorHeaders(h http.Header) {
 	h.Set("User-Agent", copilotUA)
 }
 
-// CopilotProvider pools GitHub accounts signed in to Copilot in an editor,
-// and those Paddock signed in to (homes under <paddockHome>/accounts/copilot).
+// CopilotProvider pools the GitHub accounts Paddock signed in to Copilot
+// (homes under <paddockHome>/accounts/copilot) and the one signed in to
+// Copilot in an editor (apps.json, hosts.json): that is this machine's
+// own login, out of the pool unless put in (SetOwnPooled).
 type CopilotProvider struct {
 	id     string
 	client *http.Client
 
-	amu   sync.RWMutex // accts, seen, homes: AddHomes adds to them
-	accts []*Account
-	seen  map[string]bool   // tokens and users in the pool
-	homes map[string]string // account id -> its managed home
+	amu    sync.RWMutex // accts, seen, homes, editor, own: AddHomes adds to them
+	accts  []*Account
+	seen   map[string]bool   // tokens and users in the pool
+	homes  map[string]string // account id -> its managed home
+	editor map[string]bool   // accounts of the editor's sign-in only
+	own    roster            // the editor's sign-in as an own login (only its own-home part is used)
 
 	mu       sync.Mutex
 	models   map[string][]Format
@@ -58,18 +62,20 @@ func NewCopilotProvider(c config.Provider) (*CopilotProvider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
-	p := &CopilotProvider{id: c.ID, client: client, seen: map[string]bool{}, homes: map[string]string{}}
-	tokens := map[string]string{} // token -> user
-	for _, k := range c.Keys {
-		tokens[k] = ""
-	}
-	if len(tokens) == 0 {
-		tokens = CopilotTokens(CopilotDir())
-	}
-	for tok, user := range tokens {
-		p.addLocked(tok, user, "")
-	}
+	p := &CopilotProvider{id: c.ID, client: client, seen: map[string]bool{}, homes: map[string]string{}, editor: map[string]bool{},
+		own: newRoster("copilot", "", nil, nil)}
+	// Paddock's sign-ins first: one of the same person as the editor's is
+	// that person's account.
 	p.AddHomes(c.Homes)
+	p.amu.Lock()
+	if len(c.Keys) > 0 {
+		for _, k := range c.Keys {
+			p.addLocked(k, "", "")
+		}
+	} else {
+		p.addEditorLocked(CopilotTokens(CopilotDir()))
+	}
+	p.amu.Unlock()
 	if len(p.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no Copilot sign-in found", c.ID)
 	}
@@ -103,6 +109,47 @@ func (p *CopilotProvider) addLocked(tok, user, home string) bool {
 	return true
 }
 
+// addEditorLocked adds the editor's sign-in (token -> user) as the own
+// login, and notes who it is.
+func (p *CopilotProvider) addEditorLocked(tokens map[string]string) {
+	users := make([]string, 0, len(tokens))
+	for tok, user := range tokens {
+		users = append(users, user)
+		if p.addLocked(tok, user, "") {
+			p.editor[p.accts[len(p.accts)-1].ID] = true
+		}
+	}
+	if len(tokens) == 0 {
+		return
+	}
+	slices.Sort(users)
+	p.own.add([]string{""})
+	if u := users[0]; u != "" {
+		p.own.at[""] = person{key: strings.ToLower(u), label: u}
+	} else {
+		p.own.at[""] = person{key: "\x00editor", label: "GitHub"}
+	}
+	p.own.noteOwn()
+}
+
+func (p *CopilotProvider) OwnHome() (OwnHome, bool) {
+	p.amu.RLock()
+	defer p.amu.RUnlock()
+	return p.own.ownHome()
+}
+
+func (p *CopilotProvider) SetOwnPooled(on bool) {
+	p.amu.Lock()
+	defer p.amu.Unlock()
+	p.own.ownOut = !on
+}
+
+func (p *CopilotProvider) RestoreOwn(saved OwnHome) {
+	p.amu.Lock()
+	defer p.amu.Unlock()
+	p.own.restoreOwn(saved)
+}
+
 // AddHomes adds the GitHub sign-ins kept in homes (folders holding an
 // apps.json as Copilot's editors write it) not in the pool yet.
 func (p *CopilotProvider) AddHomes(homes []string) int {
@@ -112,6 +159,12 @@ func (p *CopilotProvider) AddHomes(homes []string) int {
 	for _, h := range homes {
 		for tok, user := range CopilotTokens(h) {
 			if p.addLocked(tok, user, h) {
+				n++
+			} else if id := AccountID("copilot", strings.ToLower(user)); user != "" && p.editor[id] {
+				// The editor's person signed in through Paddock too: in
+				// the pool whether or not the own login is.
+				delete(p.editor, id)
+				p.homes[id] = h
 				n++
 			}
 		}
@@ -180,7 +233,16 @@ func (p *CopilotProvider) Kind() string { return "copilot" }
 func (p *CopilotProvider) Accounts() []*Account {
 	p.amu.RLock()
 	defer p.amu.RUnlock()
-	return slices.Clone(p.accts)
+	if !p.own.ownOut {
+		return slices.Clone(p.accts)
+	}
+	out := make([]*Account, 0, len(p.accts))
+	for _, a := range p.accts {
+		if !p.editor[a.ID] {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 func (p *CopilotProvider) Client() *http.Client { return p.client }
 
@@ -208,10 +270,15 @@ func (p *CopilotProvider) list(ctx context.Context) {
 		p.mu.Unlock()
 		return
 	}
-	p.listedAt = time.Now()
+	accts := p.Accounts()
+	if len(accts) > 0 { // none in the pool: listed once one is
+		p.listedAt = time.Now()
+	}
 	p.mu.Unlock()
-
-	a := p.Accounts()[0].Auth.(*copilotAuth)
+	if len(accts) == 0 {
+		return
+	}
+	a := accts[0].Auth.(*copilotAuth)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	base, err := a.base(ctx)

@@ -2,6 +2,7 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -75,13 +77,20 @@ func (a googleApp) loadURL() string {
 	return a.loadBase
 }
 
-// GoogleProvider pools Antigravity or Gemini CLI sign-ins.
+// GoogleProvider pools Antigravity or Gemini CLI sign-ins, one account
+// per Google account (roster.go). The program's own sign-in (agy's
+// keychain or token file, Gemini CLI's ~/.gemini) is this machine's own
+// login: it stays out of the pool unless put in (SetOwnPooled).
 type GoogleProvider struct {
 	id     string
 	app    googleApp
-	accts  []*Account
 	client *http.Client
 	fixed  []string // models from config
+
+	rmu     sync.RWMutex // r, auths: Reread changes them
+	r       roster
+	auths   map[string]*googleAuth // home -> the sign-in read there; "" is the program's own
+	project string                 // the user's own, from gateway.json
 
 	mu       sync.Mutex
 	models   []string
@@ -90,13 +99,13 @@ type GoogleProvider struct {
 }
 
 // NewAntigravityProvider reads agy's sign-in (the keychain / keyring, else
-// its token file) and any token files in c.Homes.
+// its token file), or the token files in c.Homes.
 func NewAntigravityProvider(c config.Provider) (*GoogleProvider, error) {
 	return newGoogle(c, antigravityApp)
 }
 
-// NewGeminiCLIProvider reads Gemini CLI's sign-in (~/.gemini/oauth_creds.json)
-// and any credential files in c.Homes.
+// NewGeminiCLIProvider reads Gemini CLI's sign-in (~/.gemini/oauth_creds.json),
+// or the credential files in c.Homes.
 func NewGeminiCLIProvider(c config.Provider) (*GoogleProvider, error) {
 	return newGoogle(c, geminiCLIApp)
 }
@@ -106,43 +115,143 @@ func newGoogle(c config.Provider, app googleApp) (*GoogleProvider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
-	p := &GoogleProvider{id: c.ID, app: app, client: client, fixed: c.Models}
-	var auths []*googleAuth
-	if len(c.Homes) == 0 {
-		if a, err := loadGoogleDefault(app); err == nil {
-			auths = append(auths, a)
+	p := &GoogleProvider{id: c.ID, app: app, client: client, fixed: c.Models, project: c.Project, auths: map[string]*googleAuth{}}
+	p.r = newRoster(app.kind, "", p.legacyID, func(id string) Auth { return googleSeat{p, id} })
+	homes := []string{""}
+	if len(c.Homes) > 0 {
+		homes = homes[:0]
+		for _, h := range c.Homes {
+			homes = append(homes, expandHome(h))
 		}
 	}
-	for _, h := range c.Homes {
-		if a, err := loadGoogleFile(app, expandHome(h)); err == nil {
-			auths = append(auths, a)
-		}
-	}
-	seen := map[string]bool{}
-	for _, a := range auths {
-		// Who it is, the Google account's email, makes the id; one of no
-		// known email, its sign-in (as every id was made before 0.0.7).
-		old := shortHash(app.kind + ":" + a.refresh)
-		id := old
-		if a.email != "" {
-			id = AccountID(app.kind, strings.ToLower(a.email))
-		}
-		if seen[a.refresh] || seen[id] {
-			continue
-		}
-		seen[a.refresh], seen[id] = true, true
-		a.app, a.client, a.configProject = app, client, c.Project
-		label := a.email
-		if label == "" {
-			label = "Google"
-		}
-		p.accts = append(p.accts, newAccount(id, label, a, old))
-	}
-	if len(p.accts) == 0 {
+	p.rmu.Lock()
+	p.r.read(p.r.add(homes), p.readHome)
+	p.r.rebuild()
+	n := len(p.r.accts)
+	p.rmu.Unlock()
+	if n == 0 {
 		return nil, fmt.Errorf("provider %s: no %s sign-in found", c.ID, app.kind)
 	}
 	return p, nil
 }
+
+// readHome is roster's homeRead for a sign-in ("" the program's own, else
+// a token file). A sign-in read before with the same refresh token is
+// kept, with its access token and project. p.rmu is held.
+func (p *GoogleProvider) readHome(h string) (person, bool, error) {
+	var a *googleAuth
+	var err error
+	if h == "" {
+		a, err = loadGoogleDefault(p.app)
+	} else {
+		a, err = loadGoogleFile(p.app, h)
+	}
+	if err != nil {
+		if errors.Is(err, errSignedOut) || errors.Is(err, fs.ErrNotExist) {
+			delete(p.auths, h)
+			return person{}, false, nil
+		}
+		return person{}, false, err
+	}
+	email := a.email
+	if old := p.auths[h]; old != nil && old.refresh == a.refresh {
+		a = old
+	} else {
+		a.app, a.client, a.configProject = p.app, p.client, p.project
+		p.auths[h] = a
+	}
+	// Who it is, the Google account's email, makes the id; one of no
+	// known email, its sign-in.
+	key, label := "\x00"+a.refresh, email
+	if email != "" {
+		key = strings.ToLower(email)
+	} else {
+		label = "Google"
+	}
+	a.mu.Lock()
+	plan := cmp.Or(a.paidTier, a.tier)
+	a.mu.Unlock()
+	return person{key: key, label: label, plan: plan}, true, nil
+}
+
+// legacyID is the id the sign-in at h had before 0.0.7. p.rmu is held.
+func (p *GoogleProvider) legacyID(h string) string {
+	if a := p.auths[h]; a != nil {
+		return shortHash(p.app.kind + ":" + a.refresh)
+	}
+	return ""
+}
+
+// googleSeat is an account's Auth: the sign-in of its preferred home.
+type googleSeat struct {
+	p  *GoogleProvider
+	id string
+}
+
+func (s googleSeat) auth() (*googleAuth, error) {
+	s.p.rmu.RLock()
+	defer s.p.rmu.RUnlock()
+	if _, h, ok := s.p.r.person(s.id); ok && s.p.auths[h] != nil {
+		return s.p.auths[h], nil
+	}
+	return nil, errors.New("this Google sign-in is gone")
+}
+
+func (s googleSeat) Apply(ctx context.Context, h http.Header) error {
+	a, err := s.auth()
+	if err != nil {
+		return err
+	}
+	return a.Apply(ctx, h)
+}
+
+func (s googleSeat) Refresh(ctx context.Context) error {
+	a, err := s.auth()
+	if err != nil {
+		return err
+	}
+	return a.Refresh(ctx)
+}
+
+// gauth is account a's sign-in.
+func gauth(a *Account) (*googleAuth, error) {
+	if s, ok := a.Auth.(googleSeat); ok {
+		return s.auth()
+	}
+	return nil, errors.New("not a Google account")
+}
+
+// Reread reads again who each sign-in is: a sign-in in the program itself
+// (its own login) moves its home to that account.
+func (p *GoogleProvider) Reread() bool {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	p.r.read(p.r.homes, p.readHome)
+	changed, _ := p.r.rebuild()
+	return changed
+}
+
+func (p *GoogleProvider) OwnHome() (OwnHome, bool) {
+	p.rmu.RLock()
+	defer p.rmu.RUnlock()
+	return p.r.ownHome()
+}
+
+func (p *GoogleProvider) SetOwnPooled(on bool) {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	p.r.ownOut = !on
+	p.r.rebuild()
+}
+
+func (p *GoogleProvider) RestoreOwn(saved OwnHome) {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	p.r.restoreOwn(saved)
+}
+
+// errSignedOut: the program has no sign-in to read.
+var errSignedOut = errors.New("not signed in")
 
 func expandHome(p string) string {
 	if strings.HasPrefix(p, "~/") {
@@ -162,7 +271,7 @@ func loadGoogleDefault(app googleApp) (*googleAuth, error) {
 		return loadGoogleFile(app, filepath.Join(geminiDir(), "oauth_creds.json"))
 	}
 	if os.Getenv("GEMINI_API_KEY") != "" || os.Getenv("GOOGLE_API_KEY") != "" || os.Getenv("AGY_ADC_AUTH") != "" {
-		return nil, errors.New("agy is set to use a key")
+		return nil, fmt.Errorf("agy is set to use a key: %w", errSignedOut)
 	}
 	// the keyring holds agy's sign-in; a token file stands in where it has
 	// none (WSL, Linux without D-Bus). The fresher of the two wins.
@@ -178,7 +287,7 @@ func loadGoogleDefault(app googleApp) (*googleAuth, error) {
 		}
 	}
 	if best == nil {
-		return nil, errors.New("agy is not signed in")
+		return nil, fmt.Errorf("agy: %w", errSignedOut)
 	}
 	return best, nil
 }
@@ -223,7 +332,7 @@ func parseAgyToken(b []byte) (*googleAuth, error) {
 		return nil, err
 	}
 	if t.Token.Refresh == "" {
-		return nil, errors.New("no refresh token")
+		return nil, fmt.Errorf("no refresh token: %w", errSignedOut)
 	}
 	a := &googleAuth{access: t.Token.Access, refresh: t.Token.Refresh, email: t.Email}
 	a.expiry, _ = time.Parse(time.RFC3339Nano, t.Token.Expiry)
@@ -251,7 +360,7 @@ func loadGoogleFile(app googleApp, path string) (*googleAuth, error) {
 		return nil, err
 	}
 	if c.Refresh == "" {
-		return nil, errors.New("no refresh token")
+		return nil, fmt.Errorf("no refresh token: %w", errSignedOut)
 	}
 	a := &googleAuth{access: c.Access, refresh: c.Refresh, expiry: time.UnixMilli(c.Expiry), email: jwtEmail(c.IDToken)}
 	var accts struct {
@@ -344,9 +453,13 @@ func (a *googleAuth) Refresh(ctx context.Context) error {
 	return nil
 }
 
-func (p *GoogleProvider) ID() string                       { return p.id }
-func (p *GoogleProvider) Kind() string                     { return p.app.kind }
-func (p *GoogleProvider) Accounts() []*Account             { return p.accts }
+func (p *GoogleProvider) ID() string   { return p.id }
+func (p *GoogleProvider) Kind() string { return p.app.kind }
+func (p *GoogleProvider) Accounts() []*Account {
+	p.rmu.RLock()
+	defer p.rmu.RUnlock()
+	return p.r.accts
+}
 func (p *GoogleProvider) Formats(string) []Format          { return []Format{Gemini} }
 func (p *GoogleProvider) Client() *http.Client             { return p.client }
 func (p *GoogleProvider) Observe(*Account, *http.Response) {}
@@ -447,7 +560,10 @@ func truncateStr(s string, n int) string {
 // its default tier when it has none (loadCodeAssist, onboardUser); kept an
 // hour.
 func (p *GoogleProvider) ensureProject(ctx context.Context, a *Account) (string, error) {
-	ga := a.Auth.(*googleAuth)
+	ga, err := gauth(a)
+	if err != nil {
+		return "", err
+	}
 	ga.mu.Lock()
 	if ga.project != "" && !ga.projectAt.IsZero() && time.Since(ga.projectAt) < time.Hour {
 		proj := ga.project
@@ -587,12 +703,20 @@ func (p *GoogleProvider) Models(ctx context.Context) []string {
 		fetch := func() {
 			fctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			ms, _, err := p.fetchModels(fctx, p.accts[0])
+			var ms []string
+			err := errSignedOut
+			accts := p.Accounts()
+			if len(accts) > 0 {
+				ms, _, err = p.fetchModels(fctx, accts[0])
+			}
 			p.mu.Lock()
 			if err == nil && len(ms) > 0 {
 				p.models = ms
 			}
-			p.modelsAt, p.fetching = time.Now(), false
+			if len(accts) > 0 { // none in the pool: asked again once one is
+				p.modelsAt = time.Now()
+			}
+			p.fetching = false
 			p.mu.Unlock()
 		}
 		if at.IsZero() {
@@ -625,7 +749,10 @@ func (p *GoogleProvider) fetchModels(ctx context.Context, a *Account) ([]string,
 	if err != nil {
 		return nil, nil, err
 	}
-	ga := a.Auth.(*googleAuth)
+	ga, err := gauth(a)
+	if err != nil {
+		return nil, nil, err
+	}
 	ga.mu.Lock()
 	tiers := []string{ga.paidTier, ga.tier}
 	ga.mu.Unlock()
@@ -1012,7 +1139,7 @@ func plainSchema(v any, defs map[string]any, depth int) map[string]any {
 // per-model daily buckets (retrieveUserQuota).
 func (p *GoogleProvider) PollUsage(ctx context.Context) error {
 	var last error
-	for _, a := range p.accts {
+	for _, a := range p.Accounts() {
 		var err error
 		if p.app.kind == "antigravity" {
 			err = p.pollAntigravity(ctx, a)

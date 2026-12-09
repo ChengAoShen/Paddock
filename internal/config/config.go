@@ -53,11 +53,13 @@ type Config struct {
 	Warmup *Warmup `json:"warmup,omitempty"`
 	// Claude configures the Claude subscription bridge.
 	Claude *Claude `json:"claude,omitempty"`
-	// OwnLogins says, by kind ("claude", "codex"), whether the agent's
-	// own default sign-in (the user's own Claude Code or Codex login) is
-	// in the pool; a kind not named is not: the pool holds the sign-ins
-	// made for it, so a /login in the agent's own program changes nothing
-	// here (direct sessions still use the own sign-in).
+	// OwnLogins says, by kind ("claude", "codex", "antigravity",
+	// "gemini-cli", "grok", "copilot"), whether the program's own sign-in
+	// on this machine (the user's own Claude Code login, agy's, an
+	// editor's Copilot...) is in the pool; a kind not named is not: the
+	// pool holds the sign-ins made for it, so a /login in the program
+	// itself changes nothing here (direct sessions still use the own
+	// sign-in).
 	OwnLogins map[string]bool `json:"own_logins,omitempty"`
 }
 

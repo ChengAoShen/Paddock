@@ -221,6 +221,14 @@ func seed(now time.Time) *mockState {
 		{ID: "ollama/local", Provider: "ollama", Label: "Ollama", Plan: "qwen3-coder:30b", Icon: "ollama", Category: "local",
 			Requests: 57, TokensIn: 410_000, TokensOut: 52_000},
 	}
+	// This machine's own logins: Claude Code's in the pool (claude/max),
+	// Codex's and Antigravity's found but kept out, Codex's lately
+	// another person.
+	w.OwnLogins = []OwnLogin{
+		{Provider: "claude", Kind: "claude", Account: "claude/max", Label: "Claude Max", Pooled: true},
+		{Provider: "codex", Kind: "codex", Account: "codex/own", Label: "me@example.com", Was: "work@example.com", Changed: ago(2 * time.Hour)},
+		{Provider: "antigravity", Kind: "antigravity", Account: "antigravity/own", Label: "me@gmail.com"},
+	}
 	for _, a := range w.Accounts {
 		w.CostUSD += a.CostUSD
 		w.CostCNY += a.CostCNY

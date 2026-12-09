@@ -755,6 +755,15 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		writeAllowance(w, in.format, msg, freeAt)
 		return
 	}
+	if last == nil && ownLoginOut(targets) {
+		// No account at all, but this machine's own login for it is kept
+		// out of the pool: retrying will not help, adding it will.
+		msg := "no account in the pool serves this model. " + OwnLoginOut
+		entry.Status, entry.Reason = http.StatusServiceUnavailable, OwnLoginOut
+		w.Header().Set("X-Should-Retry", "false")
+		writeError(w, in.format, http.StatusServiceUnavailable, "api_error", msg)
+		return
+	}
 	if last == nil {
 		msg := "every account for this model is resting"
 		if t := restingText(resting); t != "" {
