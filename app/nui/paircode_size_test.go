@@ -1,3 +1,6 @@
+// The website demo (js/wasm) has no pairing.
+//go:build !js
+
 package nui
 
 import (

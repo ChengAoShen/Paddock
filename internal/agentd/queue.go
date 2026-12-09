@@ -211,7 +211,30 @@ func (s *Session) next() (PromptRecord, bool) {
 	}
 	p := s.queue[0]
 	s.queue = s.queue[1:]
-	s.running = true // from here, so that nothing sent meanwhile takes the turn for over
+	s.beginTurnLocked() // from here, so that nothing sent meanwhile takes the turn for over
 	s.publishQueueLocked()
 	return p, true
+}
+
+// beginTurnLocked marks a turn running, with a context a stop ends.
+func (s *Session) beginTurnLocked() {
+	s.running = true
+	s.turnCtx, s.turnStop = context.WithCancel(context.Background())
+}
+
+// endTurnLocked marks the turn ended.
+func (s *Session) endTurnLocked() {
+	s.running = false
+	if s.turnStop != nil {
+		s.turnStop()
+	}
+	s.turnCtx, s.turnStop = nil, nil
+}
+
+// promptCtxLocked is the context for the running turn's prompt.
+func (s *Session) promptCtxLocked() context.Context {
+	if s.turnCtx == nil {
+		return context.Background()
+	}
+	return s.turnCtx
 }

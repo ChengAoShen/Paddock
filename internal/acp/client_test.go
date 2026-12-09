@@ -189,6 +189,49 @@ func TestCancelAnswersPendingPermission(t *testing.T) {
 	}
 }
 
+// Ending a prompt's context stops its turn: before the prompt is sent it
+// is not sent at all (a cancel ahead of the prompt is ignored by the agent,
+// and a Stop pressed while the turn was starting was lost); after, the
+// agent is told and the turn ends cancelled.
+func TestPromptContextStopsTheTurn(t *testing.T) {
+	r := &recorder{} // never answers
+	c, sid, _ := start(t, r)
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := c.Prompt(gone, sid, []acp.ContentBlock{acp.TextBlock("wait")})
+	if err != nil || res.StopReason != acp.StopCancelled {
+		t.Fatalf("stopped before sending: %+v %v", res, err)
+	}
+	r.mu.Lock()
+	n := len(r.perms)
+	r.mu.Unlock()
+	if n != 0 {
+		t.Fatal("the prompt reached the agent")
+	}
+
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	go func() {
+		for {
+			r.mu.Lock()
+			n := len(r.perms)
+			r.mu.Unlock()
+			if n > 0 {
+				stop()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	res, err = c.Prompt(ctx, sid, []acp.ContentBlock{acp.TextBlock("wait")})
+	if err != nil || res.StopReason != acp.StopCancelled {
+		t.Fatalf("stopped while running: %+v %v", res, err)
+	}
+	if res, err = c.Prompt(context.Background(), sid, []acp.ContentBlock{acp.TextBlock("hi")}); err != nil || res.StopReason != acp.StopEndTurn {
+		t.Fatalf("the next turn: %+v %v", res, err)
+	}
+}
+
 func TestImagesModelsModes(t *testing.T) {
 	r := &recorder{}
 	c, sid, _ := start(t, r)
