@@ -17,6 +17,7 @@ import (
 // canceled, and, once a code is pasted, the account it signed in to in
 // the pool; fail makes the paste fail the sign-in instead.
 type signSample struct {
+	hold chan struct{} // AddProvider waits for it (nil: a short sleep)
 	*client.Mock
 	mu       sync.Mutex
 	canceled []string
@@ -48,7 +49,16 @@ func (s *signSample) PasteSignIn(ctx context.Context, id, text string) (*client.
 }
 
 func (s *signSample) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
-	time.Sleep(50 * time.Millisecond)
+	// It answers when the test lets it (a sleep was over before a slow
+	// frame looked: "not checking" under load).
+	if hold := s.hold; hold != nil {
+		select {
+		case <-hold:
+		case <-time.After(10 * time.Second):
+		}
+	} else {
+		time.Sleep(50 * time.Millisecond)
+	}
 	s.mu.Lock()
 	s.added = append(s.added, preset)
 	s.mu.Unlock()
@@ -293,12 +303,15 @@ func TestAddKeyFlow(t *testing.T) {
 	}
 	addForm.key = "sk-test-123"
 	tt.Frame()
+	hold := make(chan struct{})
+	src.hold = hold
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	if !addForm.busy {
 		t.Fatal("not checking")
 	}
+	close(hold)
 	frameUntil(t, tt, func() bool { return a.Router.Location() == "/quotas" })
 	frames(tt, 2)
 	src.mu.Lock()
