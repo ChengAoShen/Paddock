@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/netproxy"
@@ -52,6 +53,8 @@ type Live struct {
 	selfMu             sync.Mutex
 	selfRel, selfBuild string
 	selfAt             time.Time
+	// shown is the Hub's machine as the device list names it (machine).
+	shown atomic.Value
 }
 
 // hubRelease is the Paddock release the Hub runs and what hosts it, asked
@@ -419,6 +422,15 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 				break
 			}
 		}
+	}
+	// and every page names it so (the Hub's name, the conversations'
+	// machine), not by its host name: one machine, one name
+	if hubMachine != "" && hubMachine != w.Hub.Name {
+		l.shown.Store(hubMachine)
+		if w.Here == w.Hub.Name {
+			w.Here = hubMachine
+		}
+		w.Hub.Name = hubMachine
 	}
 	byID := map[string]AgentdAgent{}
 	for _, a := range agents {

@@ -13,6 +13,8 @@ func init() {
 		"Paddock on machines you add here uses this pool through this machine; the keys never leave it.": "在这里添加的机器上的 Paddock 经本机使用这个额度池，密钥不离开本机。",
 		"Waiting for this machine's Hub to listen":                                                       "等待本机的 Hub 开始监听",
 		"Listening on {0}": "正在 {0} 上监听",
+		"Port {0} is used by another program; sharing did not start": "端口 {0} 被别的程序占用，没有开始共享",
+		"Sharing stopped: {0}": "共享已停止：{0}",
 		"Sharing a subscription beyond its owner may be against the provider's terms.": "把订阅给本人以外的人使用，可能违反厂商的条款。",
 		"On the other machine, paste the code in Settings › Privacy.":                  "在另一台机器的 设置 › 隐私 里粘贴这个代码。",
 		"Show a code":                    "显示代码",

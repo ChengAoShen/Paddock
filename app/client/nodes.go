@@ -380,8 +380,13 @@ func (l *Live) nodeName(device string) string {
 }
 
 // machine names the machine the source's agentd runs on: this one, or the
-// remote Hub's (never this desktop, which runs no agents then).
-func (l *Live) machine() string { return nonEmpty(l.name, hostname()) }
+// remote Hub's (never this desktop, which runs no agents then); as the
+// device list names it (its label) once that has been read, so one
+// machine has one name on every page.
+func (l *Live) machine() string {
+	shown, _ := l.shown.Load().(string)
+	return nonEmpty(shown, l.name, hostname())
+}
 
 // doNew is do for an endpoint that newer Hubs have: a Hub without it
 // answers 404 with no JSON error, which is ErrOldHub.

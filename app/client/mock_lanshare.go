@@ -36,8 +36,17 @@ func (m *Mock) SetLANShare(ctx context.Context, on bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.lanLocked()
-	s.On, s.Listening = on, on
+	s.On, s.Listening, s.Problem = on, on, nil
 	return nil
+}
+
+// LANCannotListen makes the sample's Hub fail to share, as when another
+// program holds its port: sharing goes off with pr.
+func (m *Mock) LANCannotListen(pr *LANProblem) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.lanLocked()
+	s.On, s.Listening, s.Addrs, s.Problem = false, false, nil, pr
 }
 
 func (m *Mock) LANOffer(ctx context.Context) (*LANOffer, error) {

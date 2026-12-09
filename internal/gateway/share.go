@@ -212,8 +212,18 @@ type ShareStatus struct {
 	On        bool          `json:"on"`
 	Listening bool          `json:"listening"`
 	Addrs     []string      `json:"addrs,omitempty"`
+	Problem   *ShareProblem `json:"problem,omitempty"`
 	Peers     []SharePeer   `json:"peers"`
 	Sources   []ShareSource `json:"sources"`
+}
+
+// ShareProblem is why the Hub does not share: it could not listen (the
+// port is another program's: InUse) or its listener failed; sharing was
+// turned off.
+type ShareProblem struct {
+	Port  int    `json:"port,omitempty"`
+	InUse bool   `json:"in_use,omitempty"`
+	Error string `json:"error"`
 }
 
 // SharePeer is a machine that may borrow the pool.
@@ -252,10 +262,17 @@ func (g *Gateway) shareAddr() string {
 func (g *Gateway) getShare(w http.ResponseWriter, r *http.Request) {
 	g.shareInit()
 	addr := g.shareAddr()
-	port := lanshare.Port(addr)
 	st := ShareStatus{On: lanshare.Load(g.home()).On, Peers: []SharePeer{}, Sources: []ShareSource{}}
-	if st.On && port > 0 {
-		if c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 300*time.Millisecond); err == nil {
+	ls := lanshare.LoadListen(g.home())
+	switch {
+	case ls.Error != "":
+		// the Hub could not listen, or its listener failed: it turned
+		// sharing off
+		st.Problem = &ShareProblem{Port: ls.Port, InUse: ls.InUse, Error: ls.Error}
+	case st.On && ls.Addr != "" && ls.Port > 0:
+		// the Hub's own listener, still there (a Hub that crashed left
+		// its record)
+		if c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(ls.Port)), 300*time.Millisecond); err == nil {
 			c.Close()
 			st.Listening = true
 			st.Addrs = shareAddrs(addr)
@@ -279,6 +296,10 @@ func (g *Gateway) getShare(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(st)
 }
 
+// ShareWait is how long turning sharing on waits for the Hub to listen
+// (it reads the switch every two seconds).
+var ShareWait = 3 * time.Second
+
 func (g *Gateway) putShare(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		On bool `json:"on"`
@@ -287,11 +308,23 @@ func (g *Gateway) putShare(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if lanshare.LoadListen(g.home()).Error != "" {
+		_ = lanshare.ClearListen(g.home()) // the last try's reason: this is a new one
+	}
 	if err := lanshare.SetOn(g.home(), req.On); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	g.log.Info("pool sharing switched", "on", req.On, "by", requester(r))
+	if req.On {
+		// the Hub's answer (listening, or why not), so the page shows it
+		// as it reloads
+		for end := time.Now().Add(ShareWait); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ls := lanshare.LoadListen(g.home()); ls.Addr != "" || ls.Error != "" {
+				break
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"on": req.On})
 }

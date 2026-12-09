@@ -326,13 +326,39 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentB
 		return &PromptResponse{StopReason: StopCancelled}, nil
 	}
 	stop := func() bool { return false }
-	defer func() { stop() }()
-	sent := func() { stop = context.AfterFunc(ctx, func() { c.Cancel(sessionID) }) }
+	done := make(chan struct{})
+	defer func() { stop(); close(done) }()
+	sent := func() { stop = context.AfterFunc(ctx, func() { c.cancelTurn(sessionID, done) }) }
 	var res PromptResponse
 	if err := c.callThen(context.WithoutCancel(ctx), "session/prompt", PromptRequest{SessionID: sessionID, Prompt: blocks}, &res, sent); err != nil {
 		return nil, err
 	}
 	return &res, nil
+}
+
+// CancelAgain is when a turn that goes on after its cancel is told again
+// (after each wait, doubled): a prompt being out is not the agent having
+// taken it, and an agent that handles requests apart from notifications
+// (this package's Conn does) can see the cancel before it has a turn to
+// stop, and drop it.
+var CancelAgain = 500 * time.Millisecond
+
+// cancelTurn cancels the session's turn, and again while the turn goes
+// on (done is closed when it ends), a few times.
+func (c *Client) cancelTurn(sessionID string, done <-chan struct{}) {
+	_ = c.Cancel(sessionID)
+	wait := CancelAgain
+	for range 5 {
+		select {
+		case <-done:
+			return
+		case <-c.conn.Done():
+			return
+		case <-time.After(wait):
+		}
+		_ = c.Cancel(sessionID)
+		wait *= 2
+	}
 }
 
 // CanSteer reports whether the agent takes a message for the turn that is

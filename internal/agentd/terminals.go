@@ -424,6 +424,7 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 		k, v, _ := strings.Cut(kv, "=")
 		given[k] = v
 	}
+	m.claudeUnsigned(a, gateway, given)
 	noProxy := proxyEnv(given, gateway)
 	extra = envList(given)
 	tenv := withoutVars(termEnv(extra, id), append(inheritedUnset(m.opts.Gateway, gateway, meta.Agent, given), noProxy...))

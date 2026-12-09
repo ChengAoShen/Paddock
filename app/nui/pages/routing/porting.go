@@ -167,7 +167,7 @@ func importDialog(c *ui.Context, p *nui.Page, w *client.Workspace, im *importSta
 				ui.Row(c.Key(fmt.Sprint("miss", m.Ref))).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 						ui.Text(c, m.Ref).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
-						nui.Faint(c, nui.T("in {0}", "group/"+strings.Join(m.Groups, ", group/"))).SingleLine()
+						nui.Faint(c, nui.T("used by {0}", "group/"+strings.Join(m.Groups, ", group/"))).SingleLine()
 					})
 					v := im.mapping[m.Ref]
 					if nui.ModelPicker(c, &v, w.Models, nui.T("Skip"), 220).Changed() {
