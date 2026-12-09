@@ -225,7 +225,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			for _, a := range m.Attachments {
 				ats = append(ats, Attachment{Hash: a.Hash, Mime: a.Mime})
 			}
-			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: m.Text, Time: m.Created,
+			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: busText(m.Kind, m.Text), Time: m.Created,
 				Attachments: ats, FromDevice: l.machineName(m.FromDevice), ToDevice: l.machineName(m.ToDevice), CrossMachine: m.CrossMachine})
 		}
 	}

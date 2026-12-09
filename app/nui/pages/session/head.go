@@ -196,7 +196,7 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	// Program · model · machine …: the model apart from the program that
 	// runs it (Claude Code may run gpt-5.6-luna through the pool).
 	parts := []string{a.ProgramName}
-	if m := client.ModelLabel(d.Models, a.Model); m != "" {
+	if m := nui.ProgramModelName(client.ModelLabel(d.Models, a.Model)); m != "" {
 		parts = append(parts, m)
 	}
 	parts = append(parts, machine)

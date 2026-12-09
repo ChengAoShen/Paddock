@@ -50,16 +50,20 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	})
 }
 
-// waitingHere are the approvals still to answer of this session, then of
-// the other agents of its team.
+// waitingHere are the approvals still to answer of this session, then,
+// on a lead's, of the other agents of its team.
 func waitingHere(d *client.SessionDetail, w *client.Workspace) []client.Approval {
 	if w == nil {
 		return nil
 	}
 	id := d.Agent.ID
 	team := map[string]bool{id: true}
-	for _, a := range d.Team {
-		team[a.ID] = true
+	// The lead's line counts its teammates' approvals too; a member's
+	// only its own (in columns, the team's line showed on every column).
+	if d.Agent.Role == client.RoleLead {
+		for _, a := range d.Team {
+			team[a.ID] = true
+		}
 	}
 	aps := approvals.Waiting(w, func(ap client.Approval) bool { return team[ap.SessionID] })
 	slices.SortStableFunc(aps, func(a, b client.Approval) int {

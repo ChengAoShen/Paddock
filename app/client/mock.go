@@ -747,7 +747,11 @@ func (m *Mock) Control(ctx context.Context, id, action string) error {
 	}
 	if d := m.st.sessions[id]; d != nil {
 		d.Busy = a.Status == StatusRunning
-		m.addItemLocked(id, Item{Kind: "notice", Text: a.Activity})
+		if action == "cancel" { // as agentd's stopped turn folds (fold.go)
+			m.addItemLocked(id, Item{Kind: "notice", Text: zh("Stopped"), Note: &Note{Kind: "stopped", Severity: "info", Title: "Stopped"}})
+		} else {
+			m.addItemLocked(id, Item{Kind: "notice", Text: a.Activity})
+		}
 	}
 	m.recomputeTasksLocked()
 	m.notify(Change{Kind: "workspace"})

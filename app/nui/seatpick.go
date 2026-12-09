@@ -225,7 +225,7 @@ func (s Seat) mine(w *client.Workspace) []SeatModel {
 		if pool && !s.pooled() || SeatSameAsRow(s.Own, m.Value) {
 			continue
 		}
-		name := m.Name
+		name := ProgramModelName(m.Name)
 		if name == "" {
 			name = m.Value
 		}
@@ -674,7 +674,7 @@ func SeatNames(w *client.Workspace, s Seat) (prog, model string) {
 	if prog == "" {
 		prog = T("Agent program")
 	}
-	model = client.ModelLabel(s.Own, a.Model)
+	model = ProgramModelName(client.ModelLabel(s.Own, a.Model))
 	if model == "" {
 		model = T("agent's own model")
 	}
