@@ -137,7 +137,9 @@ func classify(m translate.MsgRequest, raw []byte, model string, heavyTokens int)
 
 // latestUserText is the text of the last user message that has any: in
 // an agent's tool loop the newest message is a tool result, and the task
-// is the one the user last typed.
+// is the one the user last typed. Blocks the agent adds itself are not
+// the user's (agentBlocks): Claude Code puts its reminders in the same
+// message as the typed text, Codex its environment.
 func latestUserText(m translate.MsgRequest) string {
 	for i := len(m.Messages) - 1; i >= 0; i-- {
 		msg := m.Messages[i]
@@ -146,15 +148,28 @@ func latestUserText(m translate.MsgRequest) string {
 		}
 		var sb strings.Builder
 		for _, b := range msg.Content {
-			if b.Type == "text" {
+			if b.Type == "text" && !agentBlock(b.Text) {
 				sb.WriteString(b.Text)
 			}
 		}
-		if s := strings.TrimSpace(sb.String()); s != "" && !strings.HasPrefix(s, "<system-reminder>") {
+		if s := strings.TrimSpace(sb.String()); s != "" {
 			return s
 		}
 	}
 	return ""
+}
+
+// agentBlocks begin the text blocks an agent adds to a user message.
+var agentBlocks = []string{"<system-reminder>", "<environment_context>", "<user_instructions>", "# AGENTS.md instructions"}
+
+func agentBlock(s string) bool {
+	s = strings.TrimSpace(s)
+	for _, p := range agentBlocks {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // contextTokens is about how many tokens the request carries (four
