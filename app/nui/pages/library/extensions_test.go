@@ -368,6 +368,54 @@ func TestBusyWords(t *testing.T) {
 	}
 }
 
+// A phone's detail folds its long lists to three lines, each opened by its
+// own button: superpowers' needs and its skills ran over two screens.
+func TestPhoneDetailFoldsLongLists(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	m := client.NewMock(false)
+	m.SetCatalogState(false, false, 0, 0)
+	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: true, NoSampleChip: true})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/library", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTesterWith(a.PhoneView("/library"), 390, 844, ui.TesterOptions{})
+	for range 3 {
+		tt.Frame()
+	}
+	if err := tt.Click("superpowers"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	boxes := func() int {
+		n := 0
+		for _, e := range tt.AccessAll() {
+			if e.Role == ui.RoleCheckBox {
+				n++
+			}
+		}
+		return n
+	}
+	if n := boxes(); n != 3 {
+		t.Errorf("%d skills folded, want 3", n)
+	}
+	has(t, tt, "Show 5 more", "Show 15 more")
+	tt.Scroll(195, 500, 0, 600) // the skills' button, under the fold of the sheet
+	for range 3 {
+		tt.Frame()
+	}
+	if err := tt.Click("Show 5 more"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if n := boxes(); n != 8 {
+		t.Errorf("%d skills opened, want 8", n)
+	}
+	has(t, tt, "Show fewer", "Show 15 more")
+}
+
 // An item installed from the catalog says what it does in the interface's
 // language, from the catalog (a collection's skill by its own line); one
 // from elsewhere, or that the catalog has no words for, says its own.
