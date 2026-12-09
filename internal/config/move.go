@@ -2,7 +2,6 @@ package config
 
 import (
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,8 +13,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	_ "modernc.org/sqlite" // the integrity check of a copied database
 )
 
 // The move of 0.0.8: ~/.config/paddock becomes ~/.paddock, once, at the
@@ -459,18 +456,15 @@ func listTree(dir string) (map[string]string, error) {
 	return out, err
 }
 
+// Integrity checks a copied database; the package that opens Paddock's
+// databases sets it (internal/store). This package stays free of the
+// database driver: the app's browser build imports it and cannot build
+// the driver. Unset (a build with no databases) nothing is checked.
+var Integrity func(path string) error
+
 func integrity(path string) error {
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		return err
+	if Integrity == nil {
+		return nil
 	}
-	defer db.Close()
-	var res string
-	if err := db.QueryRow("PRAGMA integrity_check").Scan(&res); err != nil {
-		return err
-	}
-	if res != "ok" {
-		return fmt.Errorf("integrity check: %s", res)
-	}
-	return nil
+	return Integrity(path)
 }
