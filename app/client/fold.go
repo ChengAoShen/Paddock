@@ -170,7 +170,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			c.busy = true
 			break
 		}
-		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal"}
+		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal", Resumed: p.Origin == "allowance"}
 		if it.Goal {
 			// A round of Paddock's goal: its mark is said by the goal's line.
 			it.Text = strings.TrimPrefix(it.Text, "[Paddock goal] ")

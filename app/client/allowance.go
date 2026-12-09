@@ -48,7 +48,10 @@ func (c *conversation) allowance(at time.Time, data json.RawMessage) {
 	} else {
 		c.allow = nil
 	}
-	if a.State == "cleared" {
+	if a.State == "cleared" || a.State == AllowanceResumed {
+		// Resumed: the "continue" Paddock sends next says it, as the
+		// first line of the work that goes on (Item.Resumed); a line here
+		// would close the turn before at the end of the wait.
 		return
 	}
 	n := Note{Kind: "allowance", Title: a.State, Severity: "info"}

@@ -639,6 +639,12 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	k := nui.Tok(c)
 	switch it.Kind {
 	case "user":
+		if it.Resumed {
+			// Paddock's "continue" once the allowance is back: a quiet line
+			// in the page's words, the prompt in its tooltip.
+			quietLine(c, "clock", nui.T("Allowance is back; carrying on with the work"), it.Text)
+			return
+		}
 		if it.Goal {
 			// Sent by the goal, not typed: a quiet line, the prompt in its
 			// tooltip.
