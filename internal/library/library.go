@@ -518,11 +518,7 @@ func syncSkills(e agentcfg.Env, a *agentcfg.Agent, dir string, l *Library, g *gi
 		if ours(dst, src) {
 			kept = append(kept, n)
 			if e.GOOS == "windows" && !dry { // a copy: refresh it
-				err := os.RemoveAll(dst)
-				if err == nil {
-					err = link(e, src, dst)
-				}
-				if err != nil {
+				if err := placeCopy(src, dst); err != nil {
 					r.problem("%s: skill %q: %v", a.Name, n, err)
 				}
 			}
@@ -551,8 +547,9 @@ func syncSkills(e agentcfg.Env, a *agentcfg.Agent, dir string, l *Library, g *gi
 		}
 		r.Changes = append(r.Changes, Change{Agent: a.ID, Path: dst, What: "skill -" + n})
 		if !dry {
-			if err := os.RemoveAll(dst); err != nil {
+			if err := unplace(e, dst); err != nil {
 				r.problem("%s: skill %q: %v", a.Name, n, err)
+				kept = append(kept, n) // still ours: taken away next time
 			}
 		}
 	}
@@ -566,7 +563,7 @@ func ours(dst, src string) bool {
 	if t, err := os.Readlink(dst); err == nil {
 		return t == src
 	}
-	_, err := os.Stat(filepath.Join(dst, ".paddock-library"))
+	_, err := os.Stat(filepath.Join(dst, copyMark))
 	return err == nil
 }
 
@@ -579,10 +576,7 @@ func link(e agentcfg.Env, src, dst string) error {
 	if e.GOOS != "windows" {
 		return os.Symlink(src, dst)
 	}
-	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dst, ".paddock-library"), nil, 0o644)
+	return placeCopy(src, dst)
 }
 
 func sortedKeys[V any](m map[string]V) []string {
