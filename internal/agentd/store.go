@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -193,6 +194,9 @@ const RoleAdvisor = "advisor"
 type Store struct {
 	root string
 	mu   sync.Mutex // index.json
+
+	logMu sync.Mutex
+	logs  map[string]*eventLog // the sessions' logs open for appending
 }
 
 // NewStore uses root, creating it.
@@ -274,6 +278,7 @@ func (s *Store) Load(id string) (Meta, error) {
 
 // ReadEvents returns a session's events with Seq > since.
 func (s *Store) ReadEvents(id string, since int64) ([]Event, error) {
+	s.Flush(id)
 	f, err := os.Open(filepath.Join(s.Dir(id), "events.jsonl"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -302,6 +307,7 @@ func (s *Store) ReadEvents(id string, since int64) ([]Event, error) {
 // Append adds events to a session's log as they are (the Hub keeps
 // copies of other machines' sessions this way, sequence numbers and all).
 func (s *Store) Append(id string, evs ...Event) error {
+	s.Flush(id)
 	if err := os.MkdirAll(s.Dir(id), 0o700); err != nil {
 		return err
 	}
@@ -326,8 +332,9 @@ func (s *Store) Append(id string, evs ...Event) error {
 }
 
 // openLog opens a session's event log for appending and returns the last
-// sequence number in it.
-func (s *Store) openLog(id string) (*os.File, int64, error) {
+// sequence number in it. While it is open, this Store's reads of the
+// session's events see what waits in it.
+func (s *Store) openLog(id string) (*eventLog, int64, error) {
 	evs, err := s.ReadEvents(id, 0)
 	if err != nil {
 		return nil, 0, err
@@ -337,7 +344,110 @@ func (s *Store) openLog(id string) (*os.File, int64, error) {
 		last = evs[len(evs)-1].Seq
 	}
 	f, err := os.OpenFile(filepath.Join(s.Dir(id), "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	return f, last, err
+	if err != nil {
+		return nil, 0, err
+	}
+	l := &eventLog{s: s, id: id, f: f}
+	s.logMu.Lock()
+	if s.logs == nil {
+		s.logs = map[string]*eventLog{}
+	}
+	if s.logs[id] == nil {
+		s.logs[id] = l
+	}
+	s.logMu.Unlock()
+	return l, last, nil
+}
+
+// Flush writes what waits in a session's open log (before its events
+// are read).
+func (s *Store) Flush(id string) {
+	s.logMu.Lock()
+	l := s.logs[id]
+	s.logMu.Unlock()
+	if l != nil {
+		l.flush()
+	}
+}
+
+// logFlush is how long an event of a streamed reply waits in memory at
+// most before it is written to the session's log.
+const logFlush = time.Second
+
+// eventLog is a session's events.jsonl open for appending. The pieces of
+// a streamed reply (EventUpdate, EventTermOutput: a message or thought
+// chunk, a tool call's progress) wait in memory and go to the file
+// together within logFlush; any other event (a prompt, a permission
+// request, a turn's end, a status) writes them and itself at once. No
+// fsync: a crash of agentd loses at most the last logFlush of a reply's
+// pieces, never a prompt or a turn's end.
+type eventLog struct {
+	s     *Store
+	id    string
+	mu    sync.Mutex
+	f     *os.File
+	buf   []byte
+	timer *time.Timer
+}
+
+// write appends one event's line.
+func (l *eventLog) write(kind string, line []byte) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return os.ErrClosed
+	}
+	l.buf = append(l.buf, line...)
+	if (kind != EventUpdate && kind != EventTermOutput) || len(l.buf) >= 256<<10 {
+		return l.flushLocked()
+	}
+	if l.timer == nil {
+		l.timer = time.AfterFunc(logFlush, l.flush)
+	}
+	return nil
+}
+
+func (l *eventLog) flush() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_ = l.flushLocked()
+}
+
+func (l *eventLog) flushLocked() error {
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
+	}
+	if len(l.buf) == 0 || l.f == nil {
+		return nil
+	}
+	_, err := l.f.Write(l.buf)
+	logWrites.Add(1)
+	l.buf = l.buf[:0]
+	return err
+}
+
+// logWrites counts the writes to the sessions' logs (the tests' budget).
+var logWrites atomic.Int64
+
+// Close writes what waits and closes the file.
+func (l *eventLog) Close() error {
+	l.mu.Lock()
+	var err error
+	if l.f != nil {
+		err = l.flushLocked()
+		if cerr := l.f.Close(); err == nil {
+			err = cerr
+		}
+		l.f = nil
+	}
+	l.mu.Unlock()
+	l.s.logMu.Lock()
+	if l.s.logs[l.id] == l {
+		delete(l.s.logs, l.id)
+	}
+	l.s.logMu.Unlock()
+	return err
 }
 
 func writeAtomic(path string, b []byte) error {

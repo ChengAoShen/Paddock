@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"paddock/internal/netproxy"
+	"paddock/internal/store"
 )
 
 // Run statuses.
@@ -275,7 +276,7 @@ func (e *Engine) Close() error {
 	e.cancel()
 	e.wg.Wait()
 	e.ev.closeAll()
-	return e.db.Close()
+	return store.CloseDB(e.db.DB)
 }
 
 // Events streams the engine's events after since.

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -428,6 +429,10 @@ func TestHeadlessWithoutDisplay(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("%d headless flags", n)
+	}
+	// Chrome's disk cache in the profile is capped
+	if !slices.Contains(b.launchArgs(), "--disk-cache-size=104857600") {
+		t.Errorf("no disk cache cap: %v", b.launchArgs())
 	}
 }
 

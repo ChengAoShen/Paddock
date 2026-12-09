@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // database/sql driver "sqlite"
+
+	"paddock/internal/store"
 )
 
 // The engine keeps its own small database, Home/workflows.db (WAL, one
@@ -54,7 +56,7 @@ func openDB(path string) (*db, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	d, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	d, err := sql.Open("sqlite", "file:"+path+"?"+store.Pragmas)
 	if err != nil {
 		return nil, err
 	}

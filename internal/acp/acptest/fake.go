@@ -19,6 +19,7 @@
 //	outside  try to write outside the session directory and report the error
 //	wait     ask permission and block until the turn is cancelled
 //	usage N SIZE  report the context use (usage_update) and end the turn
+//	stream N a thought, then a message in N small pieces (100 by default)
 //	/compact (or /compress, /summarize) compact: say "compacted" and
 //	         report the use as 10 (CompactStuckEnv: unchanged)
 //	launch   report the session/new params, the config options set, the
@@ -470,6 +471,15 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		return acp.PromptResponse{StopReason: acp.StopEndTurn, Usage: &acp.PromptUsage{TotalTokens: 30, InputTokens: 20, OutputTokens: 10}}, nil
 	}
 	switch word {
+	case "stream":
+		// a reply streamed as real agents stream it: N small pieces
+		n := 100
+		fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(text, "stream")), "%d", &n)
+		a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": acp.TextBlock("thinking...")})
+		for i := 0; i < n; i++ {
+			a.say(sid, "tok ")
+		}
+		return done()
 	case "other":
 		// Claude Code's adapter, refused for the sign-in: its error carries
 		// Claude Code's words (the conversation began on another account).

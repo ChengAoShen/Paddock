@@ -118,7 +118,7 @@ type Session struct {
 	saveMu  sync.Mutex
 	meta    Meta
 	client  *acp.Client
-	log     *os.File
+	log     *eventLog
 	seq     int64
 	subs    map[chan Event]struct{}
 	queue   []PromptRecord
@@ -246,7 +246,7 @@ func (s *Session) publishLocked(kind string, raw json.RawMessage) {
 	s.seq++
 	e := Event{Seq: s.seq, Time: time.Now().UTC(), Session: s.meta.ID, Kind: kind, Data: raw}
 	if b, err := json.Marshal(e); err == nil && s.log != nil {
-		if _, err := s.log.Write(append(b, '\n')); err != nil {
+		if err := s.log.write(kind, append(b, '\n')); err != nil {
 			s.m.log.Warn("session log write failed", "session", s.meta.ID, "err", err)
 		}
 	}

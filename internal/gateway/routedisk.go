@@ -17,7 +17,10 @@ import (
 // line each (RouteEntry: when, the session, the model, the account, the
 // result and why, how long), in <data folder>/routes/YYYY-MM-DD.jsonl by
 // the local day. No request or answer content and no credential is in an
-// entry. Days older than routeDays are deleted. The log in memory keeps
+// entry. Days older than routeDays are deleted, and a day stops at
+// routeDayMost bytes. Entries wait in memory and go to the file together
+// every routeFlush (and before the log is read or closed), so a crash
+// loses at most the last routeFlush of entries. The log in memory keeps
 // only the last requests; this is what is left to look at afterwards.
 //
 //	GET /paddock/routes?day=2026-12-08[&session=ID]   a day's entries, newest first
@@ -29,21 +32,26 @@ const routeDays = 7
 // refusal can be long).
 const routeReasonMost = 600
 
+const (
+	routeDayMost = 20 << 20        // a day's file stops at this size
+	routeFlush   = 2 * time.Second // how long an entry waits in memory at most
+)
+
 type routeDisk struct {
-	mu  sync.Mutex
-	dir string
-	day string // the day f is for
-	f   *os.File
+	mu    sync.Mutex
+	dir   string
+	day   string // the day f is for
+	f     *os.File
+	size  int64  // f's, with what waits in buf
+	buf   []byte // entries not written yet
+	timer *time.Timer
 }
 
 // OpenRouteLog makes the gateway write its routing log into dir.
 func (g *Gateway) OpenRouteLog(dir string) {
 	g.disk.mu.Lock()
 	defer g.disk.mu.Unlock()
-	if g.disk.f != nil {
-		g.disk.f.Close()
-		g.disk.f = nil
-	}
+	g.disk.closeLocked()
 	g.disk.dir, g.disk.day = dir, ""
 }
 
@@ -58,10 +66,7 @@ func (d *routeDisk) write(e RouteEntry) {
 	}
 	day := e.Time.Local().Format(time.DateOnly)
 	if d.f == nil || d.day != day {
-		if d.f != nil {
-			d.f.Close()
-			d.f = nil
-		}
+		d.closeLocked()
 		if err := os.MkdirAll(d.dir, 0o700); err != nil {
 			return
 		}
@@ -69,14 +74,47 @@ func (d *routeDisk) write(e RouteEntry) {
 		if err != nil {
 			return
 		}
-		d.f, d.day = f, day
+		d.f, d.day, d.size = f, day, 0
+		if fi, err := f.Stat(); err == nil {
+			d.size = fi.Size()
+		}
 		d.prune(e.Time)
 	}
 	b, err := json.Marshal(e)
-	if err != nil {
+	if err != nil || d.size+int64(len(b))+1 > routeDayMost {
 		return
 	}
-	_, _ = d.f.Write(append(b, '\n'))
+	d.buf = append(append(d.buf, b...), '\n')
+	d.size += int64(len(b)) + 1
+	if d.timer == nil {
+		d.timer = time.AfterFunc(routeFlush, d.flush)
+	}
+}
+
+// flush writes the entries waiting (the timer's, and before a read).
+func (d *routeDisk) flush() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.flushLocked()
+}
+
+func (d *routeDisk) flushLocked() {
+	if d.timer != nil {
+		d.timer.Stop()
+		d.timer = nil
+	}
+	if len(d.buf) > 0 && d.f != nil {
+		_, _ = d.f.Write(d.buf)
+	}
+	d.buf = d.buf[:0]
+}
+
+func (d *routeDisk) closeLocked() {
+	d.flushLocked()
+	if d.f != nil {
+		d.f.Close()
+		d.f = nil
+	}
 }
 
 // prune deletes the days older than routeDays before now.
@@ -94,16 +132,14 @@ func (d *routeDisk) prune(now time.Time) {
 func (d *routeDisk) close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.f != nil {
-		d.f.Close()
-		d.f = nil
-	}
+	d.closeLocked()
 }
 
 // RoutesOn is a day's entries from the log on disk (day as 2006-01-02),
 // newest first, held to session when it is set.
 func (g *Gateway) RoutesOn(day, session string) ([]RouteEntry, error) {
 	g.disk.mu.Lock()
+	g.disk.flushLocked()
 	dir := g.disk.dir
 	g.disk.mu.Unlock()
 	if dir == "" {

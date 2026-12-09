@@ -49,7 +49,7 @@ func diagnostics(c *ui.Context, p *nui.Page) {
 				}
 			})
 			if !s.Off && !pf.Phone {
-				nui.SettingRow(c, nui.T("Level"), nui.T("Detailed also records each request's route and each agent's start and stop."), func() {
+				nui.SettingRow(c, nui.T("Level"), nui.T("Detailed also records each request's route and each agent's start and stop, and returns to Normal after 24 hours."), func() {
 					lv := s.Level
 					if nui.Seg(c, &lv, nui.Opts(client.LogNormal, nui.T("Normal"), client.LogVerbose, nui.T("Detailed"))).Changed() {
 						s.Level = lv

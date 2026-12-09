@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"paddock/internal/applog"
 	"paddock/internal/config"
 	"paddock/internal/gateway"
 	"paddock/internal/providers"
@@ -52,6 +53,7 @@ func main() {
 		cmd = os.Args[1]
 	}
 	log := cliLog(cmd) // stderr, and the log on disk (logs.go)
+	defer applog.Flush()
 	cfg, err := config.Load(config.Path())
 	if err != nil {
 		fatal("config: %v", err)
@@ -185,5 +187,6 @@ func env(cfg *config.Config, args []string) {
 
 func fatal(f string, a ...any) {
 	fmt.Fprintf(os.Stderr, "paddock: "+f+"\n", a...)
+	applog.Flush()
 	os.Exit(1)
 }

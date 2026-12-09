@@ -11,7 +11,7 @@ func init() {
 		"Level":    "级别",
 		"Normal":   "普通",
 		"Detailed": "详细",
-		"Detailed also records each request's route and each agent's start and stop.": "详细还记每次请求的路由、每个 Agent 的启动和退出。",
+		"Detailed also records each request's route and each agent's start and stop, and returns to Normal after 24 hours.": "详细还记每次请求的路由、每个 Agent 的启动和退出，24 小时后自动回到普通。",
 		"On disk":                          "占用",
 		"{0} · kept 7 days, at most 20 MB": "{0} · 保留 7 天，最多 20 MB",
 		"Open the log folder":              "打开日志文件夹",

@@ -165,8 +165,11 @@ func (s *Server) HandleStream(name string, need pairing.Perm, h func(st *mux.Str
 	s.mu.Unlock()
 }
 
-// TouchEvery is how often a connected device's last_seen is written.
-var TouchEvery = time.Minute
+// TouchEvery is how often a connected device's last_seen is written. It
+// is written when the device connects and when it leaves; while it is
+// connected DevicesNow says "now" without the file, so this only bounds
+// what a crash of the Hub leaves in it.
+var TouchEvery = 30 * time.Minute
 
 // DevicesNow lists the paired devices as they are now: one with a live
 // session is Online, seen now, by its live route. This is what decides

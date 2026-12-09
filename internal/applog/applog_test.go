@@ -1,6 +1,7 @@
 package applog
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -98,6 +99,7 @@ func startIn(t *testing.T) string {
 
 func logText(t *testing.T, home string) string {
 	t.Helper()
+	Flush()
 	var b strings.Builder
 	for _, f := range files(Dir(home)) {
 		x, _ := os.ReadFile(f.path)
@@ -277,5 +279,111 @@ func TestReadLevels(t *testing.T) {
 	}
 	if ls := Read(home, time.Now().Add(-time.Minute), slog.LevelDebug); len(ls) < 3 {
 		t.Fatalf("all: %+v", ls)
+	}
+}
+
+// Records wait in memory: nothing is on disk until the timer, an error or
+// Flush; then all of them go in one write.
+func TestBuffered(t *testing.T) {
+	home := startIn(t)
+	log := slog.New(Handler())
+	read := func() string {
+		var b strings.Builder
+		for _, f := range files(Dir(home)) {
+			x, _ := os.ReadFile(f.path)
+			b.Write(x)
+		}
+		return b.String()
+	}
+	log.Info("one")
+	log.Warn("two")
+	if got := read(); strings.Contains(got, "msg=one") || strings.Contains(got, "msg=two") {
+		t.Fatalf("written at once:\n%s", got)
+	}
+	log.Error("three")
+	if got := read(); !strings.Contains(got, "msg=one") || !strings.Contains(got, "msg=three") {
+		t.Fatalf("an error did not write what waited:\n%s", got)
+	}
+	log.Info("four")
+	deadline := time.Now().Add(FlushEvery + 2*time.Second)
+	for !strings.Contains(read(), "msg=four") {
+		if time.Now().After(deadline) {
+			t.Fatal("the timer did not write")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// A record that repeats is written once, then counted; its count is said
+// when the next one comes after the window.
+func TestRepeatedCounted(t *testing.T) {
+	home := startIn(t)
+	h := Handler()
+	t0 := time.Now()
+	rec := func(at time.Time, msg string, args ...any) {
+		r := slog.NewRecord(at, slog.LevelWarn, msg, 0)
+		r.Add(args...)
+		_ = h.Handle(context.Background(), r)
+	}
+	for i := 0; i < 42; i++ {
+		rec(t0.Add(time.Duration(i)*time.Second), "relay unreachable", "err", fmt.Sprintf("dial: attempt %d", i), "addr", "relay.example")
+	}
+	rec(t0, "another", "addr", "x")
+	rec(t0.Add(RepeatWindow+time.Second), "relay unreachable", "err", "dial", "addr", "relay.example")
+	got := logText(t, home)
+	if n := strings.Count(got, `msg="relay unreachable"`); n != 3 {
+		t.Fatalf("%d lines (want the first, the count and the next window's first):\n%s", n, got)
+	}
+	if !strings.Contains(got, "repeated=41 in=10m0s") || !strings.Contains(got, "msg=another") {
+		t.Fatalf("no count:\n%s", got)
+	}
+}
+
+// The rate cap drops what comes faster than it and says how much.
+func TestRateCap(t *testing.T) {
+	home := startIn(t)
+	log := slog.New(Handler())
+	n := int(burstNormal) + 300
+	for i := 0; i < n; i++ {
+		log.Info("busy", "i", i)
+	}
+	time.Sleep(time.Second) // tokens for one more
+	log.Info("after")
+	got := logText(t, home)
+	if c := strings.Count(got, "msg=busy"); c > int(burstNormal)+5 || c < int(burstNormal)-5 {
+		t.Fatalf("%d of %d written", c, n)
+	}
+	if !strings.Contains(got, `msg="log records dropped"`) || !strings.Contains(got, "msg=after") {
+		t.Fatalf("no drop marker:\n%s", got[len(got)-500:])
+	}
+}
+
+// Verbose turns itself back to normal after VerboseFor.
+func TestVerboseExpires(t *testing.T) {
+	home := startIn(t)
+	if err := SaveSetting(home, Setting{Level: LevelVerbose}); err != nil {
+		t.Fatal(err)
+	}
+	if s := LoadSetting(home); s.Level != LevelVerbose || time.Until(s.Until) < VerboseFor-time.Minute {
+		t.Fatalf("saved %+v", s)
+	}
+	os.WriteFile(SettingFile(home), []byte(`{"level":"verbose","until":"2020-01-01T00:00:00Z"}`), 0o600)
+	if s := LoadSetting(home); s.Level != LevelNormal {
+		t.Fatalf("expired verbose loads as %+v", s)
+	}
+	// one saved before Until was kept: VerboseFor after the file was saved
+	os.WriteFile(SettingFile(home), []byte(`{"level":"verbose"}`), 0o600)
+	old := time.Now().Add(-VerboseFor - time.Hour)
+	os.Chtimes(SettingFile(home), old, old)
+	if s := LoadSetting(home); s.Level != LevelNormal {
+		t.Fatalf("old verbose loads as %+v", s)
+	}
+	// a running process follows the end at its next look
+	std.mu.Lock()
+	std.apply(Setting{Level: LevelVerbose, Until: time.Now().Add(-time.Second)})
+	std.checked = time.Time{}
+	std.mu.Unlock()
+	if s := Current(); s.Level != LevelNormal {
+		t.Fatalf("current %+v", s)
 	}
 }

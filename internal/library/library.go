@@ -199,7 +199,11 @@ func Sync(e agentcfg.Env, l *Library, agents []*agentcfg.Agent, dry bool) (*Repo
 	if err != nil {
 		return r, err
 	}
-	return r, edit.WriteAtomic(statePath(e), append(b, '\n'))
+	b = append(b, '\n')
+	if old, _ := edit.Read(statePath(e)); string(old) == string(b) {
+		return r, nil // a sync that changed nothing writes nothing
+	}
+	return r, edit.WriteAtomic(statePath(e), b)
 }
 
 // ---- instructions: a marked block in the agent's own file ----
