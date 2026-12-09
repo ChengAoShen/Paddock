@@ -157,22 +157,24 @@ func view(c *ui.Context, p *nui.Page) {
 		area := "machines"
 		if !p.Phone {
 			area = devicesArea(p, w)
-			ui.Row(c).Margin(0, 0, 14, 0).Children(func() {
+			// The areas' switch, and the area's main action at its right.
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(0, 0, 14, 0).Children(func() {
 				v := area
 				if nui.Seg(c, &v, nui.Opts("machines", nui.T("Machines"), "phones", nui.T("Phones"))).Changed() {
 					p.Replace("/devices?area=" + v)
+				}
+				ui.Row(c).Grow(1)
+				if area == "machines" && manageNodes {
+					addNodeButtons(c, p, st, away)
 				}
 			})
 		}
 		if area == "phones" {
 			phonesArea(c, p, st, paired, manage, dp)
 		} else {
-			ui.Row(c).Gap(8).Margin(4, 0, 8, 0).Children(func() {
-				nui.SectLabel(c, nui.T("Machines")).Grow(1)
-				if manageNodes && !p.Phone {
-					addNodeButtons(c, p, st, away)
-				}
-			})
+			if p.Phone {
+				nui.SectLabel(c, nui.T("Machines")).Margin(4, 0, 8, 0)
+			}
 			if away && manageNodes {
 				nui.Faint(c, nui.T("Machines can be added or changed once {0} answers.", w.Hub.Name)).Margin(0, 0, 10, 0)
 			}
@@ -542,6 +544,7 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 	w := p.Workspace()
 	this := nui.IsThisDevice(w, d)
 	row := ui.Row(c).MinHeight(48).Padding(0, 12).Gap(10)
+	revokeMenu := revokeMenuFor(p, st, d, dp)
 	if d.Revoked {
 		row.Opacity(.55)
 	}
@@ -604,23 +607,32 @@ func pairedRow(c *ui.Context, p *nui.Page, st *state, d client.Device, manage bo
 				set()
 			}
 		}
-		nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item(nui.T("Revoke…")).Chosen() {
-				id := d.ID
-				st.confirm(nui.T("Revoke"), nui.T("Revoke {0}? It is disconnected at once and cannot reconnect.", d.Name), nui.T("Revoke"), func() {
-					go func() {
-						err := dp.RevokeDevice(id)
-						p.App.Update(func() {
-							if err != nil {
-								p.App.Toast(nui.ErrText(err))
-							}
-							p.App.Refresh()
-						})
-					}()
-				})
-			}
-		}, nui.MenuLook(c))
+		nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(revokeMenu, nui.MenuLook(c))
 	})
+	if manage && !d.Revoked && !this {
+		// A right click on the row gives the same menu as its "⋯".
+		row.PopoverMenu(revokeMenu, nui.ContextLook(c))
+	}
+}
+
+// revokeMenuFor is a paired device's "⋯" menu.
+func revokeMenuFor(p *nui.Page, st *state, d client.Device, dp nui.DevicePairing) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
+		if m.Item(nui.T("Revoke…")).Chosen() {
+			id := d.ID
+			st.confirm(nui.T("Revoke"), nui.T("Revoke {0}? It is disconnected at once and cannot reconnect.", d.Name), nui.T("Revoke"), func() {
+				go func() {
+					err := dp.RevokeDevice(id)
+					p.App.Update(func() {
+						if err != nil {
+							p.App.Toast(nui.ErrText(err))
+						}
+						p.App.Refresh()
+					})
+				}()
+			})
+		}
+	}
 }
 
 // hubsSection lists the Hubs this device paired with, and joins another.
