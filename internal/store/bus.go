@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -231,6 +230,21 @@ type Deliverable struct {
 	Title     string    `json:"title,omitempty"`
 	Kind      string    `json:"kind"`                // image | pdf | html | markdown | diff | text | url | file
 	Published string    `json:"published,omitempty"` // the gone publish tool's link (old rows)
+	// Label is the name the person gave it in Paddock (the file keeps its
+	// name); Hidden that they removed it from the list (the file stays).
+	Label  string `json:"label,omitempty"`
+	Hidden bool   `json:"hidden,omitempty"`
+	// Presented: a version was presented by an agent (present, a
+	// generated image, an image named in a reply), not only written by a
+	// tool. Type is its group for the list's filter (TypeOf).
+	Presented bool   `json:"presented"`
+	Type      string `json:"type"`
+	// Device is the machine of the session that made it ("" or "local":
+	// the Hub's); Project the session's project. Missing is set by the
+	// list when a file on the Hub's machine is no longer there.
+	Device  string `json:"device,omitempty"`
+	Project string `json:"project,omitempty"`
+	Missing bool   `json:"missing,omitempty"`
 	Latest    int       `json:"latest"`
 	Versions  []Version `json:"versions,omitempty"`
 	Created   time.Time `json:"created"`
@@ -318,6 +332,10 @@ func (s *Store) AddDeliverable(d Deliverable, v Version) (Deliverable, bool, err
 		return cur, true, err
 	}
 	v.N = cur.Latest + 1
+	if v.Source != "" && v.Source != "auto" {
+		// Presented anew with new content: back in the list.
+		_, _ = s.db.Exec(`UPDATE deliverables SET hidden='' WHERE id=?`, id)
+	}
 	if _, err := s.db.Exec(`INSERT INTO deliverable_versions(deliverable_id, n, hash, mime, size, source, created, presented_by, presented) VALUES(?,?,?,?,?,?,?,?,?)`,
 		id, v.N, v.Hash, v.Mime, v.Size, v.Source, now(), v.PresentedBy, presented); err != nil {
 		return cur, false, err
@@ -327,13 +345,21 @@ func (s *Store) AddDeliverable(d Deliverable, v Version) (Deliverable, bool, err
 	return cur, true, err
 }
 
-const delivCols = `id, team_id, session_id, path, url, title, kind, published, created, updated`
+const delivCols = `d.id, d.team_id, d.session_id, d.path, d.url, d.title, d.kind, d.published, d.created, d.updated, d.label, d.hidden,
+	COALESCE(s.device, ''), ` + projectExpr
+
+const delivFrom = ` FROM deliverables d
+	LEFT JOIN sessions s ON s.id = d.session_id
+	LEFT JOIN teams tm ON tm.id = s.team_id
+	LEFT JOIN tasks tk ON tk.id = tm.task_id
+	LEFT JOIN projects pr ON pr.repo = s.repo AND s.repo != ''`
 
 func scanDeliverable(r scanner) (Deliverable, error) {
 	var d Deliverable
-	var c, u string
-	err := r.Scan(&d.ID, &d.Team, &d.Session, &d.Path, &d.URL, &d.Title, &d.Kind, &d.Published, &c, &u)
-	d.Created, d.Updated = parseTime(c), parseTime(u)
+	var c, u, hidden string
+	err := r.Scan(&d.ID, &d.Team, &d.Session, &d.Path, &d.URL, &d.Title, &d.Kind, &d.Published, &c, &u, &d.Label, &hidden,
+		&d.Device, &d.Project)
+	d.Created, d.Updated, d.Hidden = parseTime(c), parseTime(u), hidden != ""
 	return d, err
 }
 
@@ -341,7 +367,7 @@ func scanDeliverable(r scanner) (Deliverable, error) {
 func (s *Store) Deliverable(id string) (Deliverable, error) { return s.deliverable(id) }
 
 func (s *Store) deliverable(id string) (Deliverable, error) {
-	d, err := scanDeliverable(s.db.QueryRow(`SELECT `+delivCols+` FROM deliverables WHERE id=?`, id))
+	d, err := scanDeliverable(s.db.QueryRow(`SELECT `+delivCols+delivFrom+` WHERE d.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, fmt.Errorf("deliverable %s: %w", id, ErrNotFound)
 	}
@@ -363,51 +389,20 @@ func (s *Store) deliverable(id string) (Deliverable, error) {
 		if p != "" {
 			v.Presented = parseTime(p)
 		}
+		d.Presented = d.Presented || presentedSource(v.Source)
 		d.Versions = append(d.Versions, v)
 	}
 	if len(d.Versions) > 0 {
 		d.Latest = d.Versions[0].N
 	}
+	d.Type = TypeOf(d)
 	return d, rows.Err()
 }
 
 // Deliverables lists deliverables, newest first, filtered by team and/or
 // session when given. Without a session, the deliverables of
-// conversations in the bin or archived are left out.
+// conversations in the bin or archived are left out. Hidden ones are
+// listed (ListDeliverables leaves them out).
 func (s *Store) Deliverables(team, session string) ([]Deliverable, error) {
-	var where []string
-	var args []any
-	if team != "" {
-		where, args = append(where, "team_id=?"), append(args, team)
-	}
-	if session != "" {
-		where, args = append(where, "session_id=?"), append(args, session)
-	} else {
-		where = append(where, `NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=deliverables.session_id AND (s.archived != '' OR s.deleted != ''))`)
-	}
-	q := `SELECT id FROM deliverables`
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	rows, err := s.db.Query(q+` ORDER BY updated DESC`, args...)
-	if err != nil {
-		return nil, err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
-	out := []Deliverable{}
-	for _, id := range ids {
-		d, err := s.deliverable(id)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, nil
+	return s.ListDeliverables(DeliverableFilter{Team: team, Session: session, Hidden: true})
 }

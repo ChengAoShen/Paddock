@@ -225,3 +225,25 @@ func (h *Hub) deliverableURL(id string) string {
 	}
 	return base + "/v1/deliverables/" + id + "/content"
 }
+
+// ListDeliverables is the list's deliverables, each file on the Hub's
+// machine that is no longer there marked missing (its versions' copies
+// are still kept and shown).
+func (h *Hub) ListDeliverables(f store.DeliverableFilter) ([]store.Deliverable, error) {
+	list, err := h.db.ListDeliverables(f)
+	for i := range list {
+		h.markMissing(&list[i])
+	}
+	return list, err
+}
+
+// markMissing marks a deliverable whose file, on the Hub's machine, is
+// gone. Files on other machines are not looked at.
+func (h *Hub) markMissing(d *store.Deliverable) {
+	if d.Path == "" || !filepath.IsAbs(d.Path) || (d.Device != "" && d.Device != "local") {
+		return
+	}
+	if _, err := os.Stat(d.Path); errors.Is(err, os.ErrNotExist) {
+		d.Missing = true
+	}
+}

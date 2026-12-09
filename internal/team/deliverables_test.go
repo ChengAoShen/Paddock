@@ -1,6 +1,7 @@
 package team
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -72,5 +73,71 @@ func TestDetectSkipsNoise(t *testing.T) {
 	// A session folder that is itself under a dot folder is not noise.
 	if noise("/u/.paddock/worktrees/w", "/u/.paddock/worktrees/w/out/a.png") {
 		t.Error("worktree under a dot folder")
+	}
+}
+
+// Over the API: the list shows presented ones apart from the rest, marks
+// a file that is gone, and PATCH renames and removes without touching
+// the file.
+func TestDeliverablesAPI(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "report.md"), []byte("# Report"), 0o644)
+	os.WriteFile(filepath.Join(dir, "gone.md"), []byte("# Gone"), 0o644)
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("notes"), 0o644)
+	e.put(t, store.Session{ID: "s1", Dir: dir})
+	row := e.row(t, "s1")
+	for _, p := range []string{"report.md", "gone.md"} {
+		if _, err := e.h.present(row, p, "", "", "present"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.h.detectDeliverables(row, store.Block{Paths: []string{"notes.md"}}, nil)
+	os.Remove(filepath.Join(dir, "gone.md"))
+
+	var list []store.Deliverable
+	e.get(t, "/v1/deliverables?show=presented", &list)
+	if len(list) != 2 {
+		t.Fatalf("presented %+v", list)
+	}
+	byName := map[string]store.Deliverable{}
+	for _, d := range list {
+		byName[d.Name()] = d
+	}
+	if !byName["gone.md"].Missing || byName["report.md"].Missing || byName["report.md"].Type != "doc" {
+		t.Errorf("missing marks %+v", list)
+	}
+	e.get(t, "/v1/deliverables?show=other", &list)
+	if len(list) != 1 || list[0].Name() != "notes.md" || list[0].Presented {
+		t.Errorf("other %+v", list)
+	}
+	e.get(t, "/v1/deliverables?q=REP", &list)
+	if len(list) != 1 || list[0].Name() != "report.md" {
+		t.Errorf("q %+v", list)
+	}
+	if res, err := http.Get(e.api.URL + "/v1/deliverables?sort=size"); err != nil || res.StatusCode != 400 {
+		t.Errorf("unknown sort: %v %v", res.StatusCode, err)
+	}
+
+	id := byName["report.md"].ID
+	var got store.Deliverable
+	e.patch(t, "/v1/deliverables/"+id, map[string]any{"label": "Weekly report"}, &got)
+	if got.Name() != "Weekly report" {
+		t.Errorf("rename %+v", got)
+	}
+	e.patch(t, "/v1/deliverables/"+id, map[string]any{"hidden": true}, &got)
+	e.get(t, "/v1/deliverables?show=presented", &list)
+	if len(list) != 1 || list[0].ID == id {
+		t.Errorf("after remove %+v", list)
+	}
+	e.get(t, "/v1/deliverables?hidden=1&show=presented", &list)
+	if len(list) != 2 {
+		t.Errorf("hidden=1 %+v", list)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "report.md")); err != nil || string(b) != "# Report" {
+		t.Errorf("file touched: %q %v", b, err)
+	}
+	if code := e.patchStatus(t, "/v1/deliverables/d_nope", map[string]any{"hidden": true}); code != 404 {
+		t.Errorf("unknown id: %d", code)
 	}
 }

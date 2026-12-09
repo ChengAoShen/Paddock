@@ -40,7 +40,9 @@ import (
 //	POST /v1/sessions/{id}/split/suggest · /split/preview · /rejoin · GET /v1/sessions/{id}/splits
 //	GET|POST|DELETE /v1/sessions/{id}/side · POST /v1/sessions/{id}/side/continue   side questions (side.go)
 //	POST /v1/merge                         MergeRequest
-//	GET  /v1/deliverables?team=&session= · /v1/deliverables/{id} · /v1/deliverables/{id}/content?version=N
+//	GET  /v1/deliverables?team=&session=&project=&agent=&type=&show=presented|other&q=&sort=time|type|name&hidden=1
+//	GET  /v1/deliverables/{id} · /v1/deliverables/{id}/content?version=N
+//	PATCH /v1/deliverables/{id}            {label, hidden}: the name shown, removed from the list (the file is never touched)
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
 func (h *Hub) Routes(mux *http.ServeMux) {
 	h.checkoutRoutes(mux)
@@ -305,11 +307,30 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /v1/deliverables", func(w http.ResponseWriter, r *http.Request) {
 		h.Flush()
-		v, err := h.db.Deliverables(r.URL.Query().Get("team"), r.URL.Query().Get("session"))
+		q := r.URL.Query()
+		v, err := h.ListDeliverables(store.DeliverableFilter{Team: q.Get("team"), Session: q.Get("session"), Project: q.Get("project"),
+			Agent: q.Get("agent"), Type: q.Get("type"), Show: q.Get("show"), Query: q.Get("q"), Sort: q.Get("sort"), Hidden: q.Get("hidden") == "1"})
+		if err != nil {
+			err = badRequest(err)
+		}
 		reply(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/deliverables/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Deliverable(r.PathValue("id"))
+		if err == nil {
+			h.markMissing(&v)
+		}
+		reply(w, v, notFound(err))
+	})
+	mux.HandleFunc("PATCH /v1/deliverables/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var e store.DeliverableEdit
+		if !decode(w, r, &e) {
+			return
+		}
+		v, err := h.db.EditDeliverable(r.PathValue("id"), e)
+		if err == nil {
+			h.markMissing(&v)
+		}
 		reply(w, v, notFound(err))
 	})
 	mux.HandleFunc("GET /v1/deliverables/{id}/content", func(w http.ResponseWriter, r *http.Request) {
