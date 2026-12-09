@@ -180,6 +180,12 @@ ALTER TABLE usage ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE deliverable_versions ADD COLUMN presented_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE deliverable_versions ADD COLUMN presented TEXT NOT NULL DEFAULT '';
 `,
+	// 8: a deliverable's name given in Paddock (the file is not renamed)
+	// and when it was removed from the list (the file is not deleted).
+	`
+ALTER TABLE deliverables ADD COLUMN label TEXT NOT NULL DEFAULT '';
+ALTER TABLE deliverables ADD COLUMN hidden TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // afterMigration runs Go code in the transaction of a migration (by its

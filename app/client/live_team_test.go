@@ -104,3 +104,24 @@ func TestDiffDeliverableWords(t *testing.T) {
 		t.Errorf("title %q path %q", d.Title, d.Path)
 	}
 }
+
+// The name given in Paddock, the presented mark, type, machine and
+// missing mark reach the page; the agent's own title is kept beside.
+func TestDeliverableFields(t *testing.T) {
+	w := &Workspace{}
+	(&Live{}).applyTeams(w, teamLayer{dlv: []TeamDeliverable{
+		{ID: "d1", Session: "s1", Path: "/w/r.md", Title: "Report", Label: "Weekly", Kind: "markdown", Type: "doc", Presented: true, Missing: true, Device: "local", Latest: 3},
+		{ID: "d2", Session: "s2", Path: "/w/t.csv", Kind: "file", Type: "data", Device: "studio", Latest: 1},
+	}}, nil, nil)
+	if len(w.Deliverables) != 2 {
+		t.Fatalf("deliverables %+v", w.Deliverables)
+	}
+	d := w.Deliverables[0]
+	if d.Title != "Weekly" || d.AgentTitle != "Report" || !d.Presented || !d.Missing || d.Device != "" || d.Type != "doc" || d.Version != 3 {
+		t.Errorf("d1 %+v", d)
+	}
+	d = w.Deliverables[1]
+	if d.Title != "t.csv" || d.AgentTitle != "" || d.Presented || d.Device != "studio" || DeliverableType(d) != "data" {
+		t.Errorf("d2 %+v", d)
+	}
+}
