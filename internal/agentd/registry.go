@@ -123,7 +123,8 @@ func Builtins() []Agent {
 			Needs:      "codex",
 			// The adapter's session id is the Codex thread id: codex resume <id>.
 			TUI: &TUI{Command: "codex", Resume: []string{"resume", "{session}"}, Model: []string{"-m", "{model}"},
-				Gateway: []string{"-c", `openai_base_url="{gateway}/s/{paddock}/v1"`}},
+				// The built-in provider: openai_base_url moves no other.
+				Gateway: []string{"-c", `openai_base_url="{gateway}/s/{paddock}/v1"`, "-c", `model_provider="openai"`}},
 			// codex-acp 2.x: read-only / workspace-write / agent (auto review) /
 			// agent-full-access; older: read-only / auto / full-access.
 			// Planning is its collaboration mode (a config option), on top

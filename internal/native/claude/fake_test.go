@@ -412,6 +412,20 @@ func (f *fake) turn(u map[string]any) {
 		f.mu.Unlock()
 		f.say("m2", fmt.Sprintf("started stop=%v", stop))
 		f.result("success", "end_turn")
+	case "limit", "limit2", "auth":
+		// The sign-in's own allowance used up (rate_limit), or the sign-in
+		// gone (authentication_failed), as Claude Code 2.1 tells it: its
+		// own words as an assistant line carrying the error's kind, then a
+		// result marked an error ("limit2": a result not marked one).
+		kind, msg := "rate_limit", "You've hit your session limit · resets 3pm"
+		if word == "auth" {
+			kind, msg = "authentication_failed", "Not logged in · Please run /login"
+		}
+		f.out(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 1900000000, "rateLimitType": "five_hour"}, "session_id": f.sid})
+		f.out(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "session_id": f.sid, "error": kind,
+			"message": map[string]any{"id": "m1", "role": "assistant", "model": "<synthetic>", "content": []any{map[string]any{"type": "text", "text": msg}}}})
+		f.out(map[string]any{"type": "result", "subtype": "success", "is_error": word != "limit2", "result": msg,
+			"session_id": f.sid, "num_turns": 1, "usage": map[string]any{"input_tokens": 0, "output_tokens": 0}})
 	case "crash":
 		fmt.Fprintln(os.Stderr, "fatal: boom")
 		os.Exit(3)
