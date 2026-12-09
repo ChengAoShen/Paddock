@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"paddock/internal/netproxy"
 	"paddock/internal/shellenv"
 	"paddock/internal/worktree"
 )
@@ -159,7 +160,7 @@ func (m *Manager) StartTerminal(ctx context.Context, id string, req TermRequest)
 		if err != nil {
 			return TermInfo{}, err
 		}
-		t, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: home, Cols: req.Cols, Rows: req.Rows}, termEnv(nil, ""), nil)
+		t, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: home, Cols: req.Cols, Rows: req.Rows}, netproxy.Apply(termEnv(nil, ""), m.opts.Gateway), nil)
 		if err != nil {
 			return TermInfo{}, err
 		}
@@ -180,7 +181,7 @@ func (m *Manager) StartTerminal(ctx context.Context, id string, req TermRequest)
 	if shell == "" {
 		shell, args = defaultShell()
 	}
-	env := termEnv(nil, id)
+	env := netproxy.Apply(termEnv(nil, id), m.opts.Gateway) // this machine's proxy setting
 	t, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: meta.Dir, Cols: req.Cols, Rows: req.Rows}, env, nil)
 	if err != nil {
 		return TermInfo{}, err
@@ -423,7 +424,9 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 		k, v, _ := strings.Cut(kv, "=")
 		given[k] = v
 	}
-	tenv := withoutVars(termEnv(extra, id), inheritedUnset(m.opts.Gateway, gateway, meta.Agent, given))
+	noProxy := proxyEnv(given, gateway)
+	extra = envList(given)
+	tenv := withoutVars(termEnv(extra, id), append(inheritedUnset(m.opts.Gateway, gateway, meta.Agent, given), noProxy...))
 	t, err := m.startTerm(info, tenv, func(t *Term, killed bool) {
 		// Back where it was: an agent that was running over ACP restarts
 		// there when its interface exits on its own.

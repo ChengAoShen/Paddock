@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // BinaryFinder returns the path of the `paddock` CLI for a platform, which
@@ -236,7 +238,7 @@ func (s BinarySource) fetch(goos, goarch, dst string, progress func(string)) err
 	v := strings.TrimPrefix(s.Version, "v")
 	hc := s.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Minute}
+		hc = netproxy.Client(10 * time.Minute)
 	}
 	asset := cliAsset(v, goos, goarch)
 	var failed []string

@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // DefaultPort is the loopback port of the browser's DevTools protocol.
@@ -349,7 +351,7 @@ func (b *Browser) launchArgs() []string {
 	if NoDisplay() && !slices.ContainsFunc(b.Args, func(a string) bool { return strings.HasPrefix(a, "--headless") }) {
 		args = append(args, "--headless=new", "--window-size=1280,800")
 	}
-	return append(args, b.Args...)
+	return append(append(args, netproxy.ChromeArgs()...), b.Args...) // this machine's proxy setting
 }
 
 // Tab is an open page of the browser (/json/list).

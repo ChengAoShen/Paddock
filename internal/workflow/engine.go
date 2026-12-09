@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // Run statuses.
@@ -207,7 +209,7 @@ func Open(opts Options) (*Engine, error) {
 		opts.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	if opts.HTTP == nil {
-		opts.HTTP = &http.Client{Timeout: 2 * time.Minute}
+		opts.HTTP = netproxy.Client(2 * time.Minute)
 	}
 	if opts.MaxTimer <= 0 {
 		opts.MaxTimer = 15 * time.Minute

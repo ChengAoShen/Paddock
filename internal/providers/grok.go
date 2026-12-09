@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"paddock/internal/config"
+	"paddock/internal/netproxy"
 )
 
 // The X / Grok subscription (SuperGrok, X Premium+) through xAI's Grok
@@ -353,7 +354,7 @@ func (a *grokAuth) Refresh(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "models")
-	cmd.Env = append(os.Environ(), "GROK_HOME="+a.home)
+	cmd.Env = append(netproxy.Apply(os.Environ()), "GROK_HOME="+a.home)
 	_ = cmd.Run()
 	if err := a.load(); err != nil {
 		return err

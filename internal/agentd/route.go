@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/netproxy"
 )
 
 // A session goes the way its meta says and no other: a direct one never
@@ -106,4 +107,25 @@ func withoutVars(env, names []string) []string {
 // inheritedUnset is routeUnset of the Hub's own environment.
 func inheritedUnset(base, gateway, agent string, set map[string]string) []string {
 	return routeUnset(os.Environ(), base, gateway, agent, set)
+}
+
+// proxyEnv gives a session this machine's network proxy setting
+// (netproxy) where its own variables name none, NO_PROXY naming the
+// gateway's host so a pool session reaches it directly, and returns the
+// proxy variables it is not given: those inherited from the Hub's own
+// environment must go ("不使用" means none, and the setting replaces
+// them).
+func proxyEnv(env map[string]string, gateway string) (unset []string) {
+	for _, kv := range netproxy.ChildEnv(gateway) {
+		k, v, _ := strings.Cut(kv, "=")
+		if _, ok := env[k]; !ok {
+			env[k] = v
+		}
+	}
+	for _, n := range netproxy.Names {
+		if _, ok := env[n]; !ok {
+			unset = append(unset, n)
+		}
+	}
+	return unset
 }

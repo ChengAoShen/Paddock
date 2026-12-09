@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/netproxy"
+
+	"paddock/internal/netproxy"
 )
 
 // The app updates from Paddock's download mirror: updates.url in mygo.json
@@ -33,6 +34,7 @@ const (
 // useUpdateMirror makes the updater fall back to GitHub when the mirror
 // fails (desktop only: phones update from their stores).
 func useUpdateMirror() {
+	// This machine's proxy setting (Settings > Network), read at each request.
 	base := netproxy.Transport().Clone()
 	mirror := base.Clone()
 	// The mirror answers quickly or not at all: give up on it in time for

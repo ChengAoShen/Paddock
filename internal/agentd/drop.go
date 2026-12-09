@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // gatewayDrop tells the gateway that session is over, so the Claude Code
@@ -23,7 +25,7 @@ func gatewayDrop(base, session string) {
 		if err != nil {
 			return
 		}
-		if resp, err := http.DefaultClient.Do(req); err == nil {
+		if resp, err := netproxy.Local.Do(req); err == nil {
 			resp.Body.Close()
 		}
 	}()

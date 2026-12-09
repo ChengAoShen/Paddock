@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/netproxy"
 	"paddock/internal/poolshare"
 )
 
@@ -77,7 +78,7 @@ func (h *Hub) ImportSignIn(ctx context.Context, name, kind, key string, hdr http
 			req.Header.Set(k, v)
 		}
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := netproxy.Local.Do(req)
 	if err != nil {
 		return nil, &ImportError{http.StatusServiceUnavailable, "the Hub's gateway does not answer"}
 	}

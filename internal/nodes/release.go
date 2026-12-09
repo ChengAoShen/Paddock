@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // What a Paddock updating itself (internal/selfupdate) reads of the
@@ -40,7 +42,7 @@ func (s BinarySource) client() *http.Client {
 	if s.HTTP != nil {
 		return s.HTTP
 	}
-	return &http.Client{Timeout: 10 * time.Minute}
+	return netproxy.Client(10 * time.Minute)
 }
 
 // LatestRelease is the version of the latest release: from the first

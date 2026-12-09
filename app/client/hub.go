@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // HubOptions reach a remote Hub. The Hub serves the same APIs as this
@@ -35,7 +37,7 @@ func NewHub(o HubOptions) *Live {
 	}
 	tr := o.Transport
 	if tr == nil {
-		tr = http.DefaultTransport
+		tr = netproxy.Local.Transport
 	}
 	return NewLive(LiveOptions{
 		Gateway: o.Gateway,

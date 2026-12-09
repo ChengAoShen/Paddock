@@ -24,6 +24,7 @@ import (
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentcfg/edit"
+	"paddock/internal/netproxy"
 )
 
 // MCPSource says where servers are imported from: one of Text, File, URL
@@ -776,7 +777,7 @@ func applyMCP(e agentcfg.Env, p *Plan) error {
 
 // ---- a remote server's URL ----
 
-var probeClient = &http.Client{Timeout: 10 * time.Second}
+var probeClient = netproxy.Client(10 * time.Second)
 
 func fromURL(ctx context.Context, src MCPSource) (found, error) {
 	u, err := url.Parse(strings.TrimSpace(src.URL))
