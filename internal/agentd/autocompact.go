@@ -1,7 +1,6 @@
 package agentd
 
 import (
-	"context"
 	"fmt"
 
 	"paddock/internal/acp"
@@ -119,8 +118,9 @@ func (s *Session) autoCompact() {
 		s.mu.Unlock()
 		return
 	}
-	s.running, s.compacting = true, true // what is sent meanwhile queues
-	c, sid := s.client, s.meta.ACPSession
+	s.beginTurnLocked()
+	s.compacting = true // what is sent meanwhile queues
+	c, sid, ctx := s.client, s.meta.ACPSession, s.promptCtxLocked()
 	s.mu.Unlock()
 
 	msg := fmt.Sprintf("Compacting at %d%% of the context", pct)
@@ -129,9 +129,10 @@ func (s *Session) autoCompact() {
 	}
 	s.publish(EventNotice, map[string]any{"compact": "start", "percent": pct, "command": ac.Command, "message": msg})
 	s.setStatus(StatusRunning, "")
-	res, err := c.Prompt(context.Background(), sid, []acp.ContentBlock{acp.TextBlock("/" + ac.Command)})
+	res, err := c.Prompt(ctx, sid, []acp.ContentBlock{acp.TextBlock("/" + ac.Command)})
 	s.mu.Lock()
-	s.running, s.compacting = false, false
+	s.endTurnLocked()
+	s.compacting = false
 	stopped := s.stopped
 	s.mu.Unlock()
 	if !stopped {

@@ -1,7 +1,6 @@
 package agentd
 
 import (
-	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -39,7 +38,7 @@ func (s *Session) loop() {
 func (s *Session) turn(p PromptRecord) {
 	defer func() {
 		s.mu.Lock()
-		s.running = false
+		s.endTurnLocked()
 		s.mu.Unlock()
 	}()
 	s.mu.Lock()
@@ -47,6 +46,7 @@ func (s *Session) turn(p PromptRecord) {
 	n := s.meta.Turns
 	meta := s.meta
 	c := s.client
+	ctx := s.promptCtxLocked()
 	if s.meta.Title == "" {
 		s.meta.Title = PromptTitle(p.Text)
 	}
@@ -84,7 +84,7 @@ func (s *Session) turn(p PromptRecord) {
 	s.publish(EventPrompt, p)
 	s.setStatus(StatusRunning, "")
 	started := time.Now()
-	res, err := c.Prompt(context.Background(), meta.ACPSession, blocks)
+	res, err := c.Prompt(ctx, meta.ACPSession, blocks)
 	end := map[string]any{}
 	// Out of allowance: the gateway ended the turn (whatever the agent
 	// made of it) and the session waits until the allowance is back.
@@ -118,7 +118,7 @@ func (s *Session) turn(p PromptRecord) {
 		}
 	}
 	s.mu.Lock()
-	s.running = false // what is sent from now on is for the next turn
+	s.endTurnLocked() // what is sent from now on is for the next turn
 	s.mu.Unlock()
 	// Idle before the turn's end is told: one who acts on turn_end (a
 	// restore, the next prompt) finds the session no longer running.
@@ -230,13 +230,17 @@ func (s *Session) cancel(queue int) error {
 		}
 		s.publishQueueLocked()
 	}
-	c, sid, running := s.client, s.meta.ACPSession, s.running
+	c, sid, running, stop := s.client, s.meta.ACPSession, s.running, s.turnStop
 	s.mu.Unlock()
 	if waited && !running {
 		return nil // no turn ran: the wait was what there was to stop
 	}
 	if c == nil || sid == "" {
 		return errors.New("session not started")
+	}
+	if running && stop != nil {
+		stop() // the turn's prompt: not sent yet, or cancelled once it is out
+		return nil
 	}
 	return c.Cancel(sid)
 }
