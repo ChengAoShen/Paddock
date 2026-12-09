@@ -606,6 +606,16 @@ var toolIcon = map[string]string{"edit": "code", "execute": "terminal", "read": 
 // kindIcon is a deliverable's icon by its kind.
 var kindIcon = map[string]string{"image": "image", "pdf": "doc", "markdown": "doc", "code": "code", "diff": "code", "html": "globe"}
 
+// thoughtHead is a thought's folded line: "Thinking", with how long it
+// took once that is a second or more (Codex sends its summary at once:
+// "Thinking · 0s" said nothing).
+func thoughtHead(seconds float64) string {
+	if seconds < 1 {
+		return nui.T("Thinking")
+	}
+	return nui.T("Thinking") + " · " + nui.DurationText(seconds)
+}
+
 func iconOr(m map[string]string, key, def string) string {
 	if v, ok := m[key]; ok {
 		return v
@@ -701,10 +711,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			thumbs(c, p, st, it.Images)
 		})
 	case "thought":
-		head := nui.T("Thinking")
-		if it.Duration > 0 {
-			head += " · " + nui.DurationText(it.Duration)
-		}
+		head := thoughtHead(it.Duration)
 		fold(c, st, it.ID, true, func() {
 			nui.Icon(c, "brain", 13).TextColor(k.Text2)
 			ui.Text(c, head).FontSize(nui.FSSm).TextColor(k.Text2)
