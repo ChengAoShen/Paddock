@@ -12,16 +12,14 @@ import (
 	"time"
 )
 
-// The sample's catalog (CatalogSource, CatalogInstaller): the curated
-// skills and MCP servers, in the shape catalog.json is to have. Installing puts the
-// item in the sample's library after a short wait; nothing is fetched.
-//
-// Its entries are the curated catalog's (release/research/catalog,
-// curated_*.json): verified descriptions, licences, risk notes and pinned
-// commits.
+// The sample's catalog (CatalogSource, CatalogInstaller): the published
+// catalog itself (sample_catalog.json, written by site/tools/catalog with
+// site/catalog/v1.json). Installing puts the item in the sample's library
+// after a short wait; nothing is fetched, and the SKILL.md shown is put
+// together from the catalog's own words.
 
-//go:embed mock_catalog.json
-var mockCatalogJSON []byte
+//go:embed sample_catalog.json
+var sampleCatalogJSON []byte
 
 var (
 	_ CatalogSource    = (*Mock)(nil)
@@ -30,13 +28,15 @@ var (
 
 // mockCatalog is the sample catalog's state, per Mock.
 type mockCatalog struct {
-	installed map[string]string // item id → commit installed
+	installed map[string]string   // item id → commit installed
+	skills    map[string][]string // of a collection, the skills installed
 	// Offline serves the copy kept from two days ago, as when the Hub
 	// cannot reach the catalog; Wait holds the read back (the page's
-	// loading state); Fail fails it with no copy kept.
-	offline, fail bool
-	wait          time.Duration
-	install       time.Duration
+	// loading state); Fail fails it with no copy kept; Old answers as a
+	// Hub without a catalog; InstallErr fails installs with that code.
+	offline, fail, old bool
+	wait, install      time.Duration
+	installErr         string
 }
 
 // mockCatMu guards every Mock's cat.
@@ -68,10 +68,27 @@ func (m *Mock) SetCatalogState(offline, fail bool, wait, install time.Duration) 
 	mockCatMu.Unlock()
 }
 
+// SetCatalogTrouble makes the sample answer as a Hub without a catalog
+// (old), or fail every install with code (offline, repo-gone…).
+func (m *Mock) SetCatalogTrouble(old bool, code string) {
+	s := m.catalogState()
+	mockCatMu.Lock()
+	s.old, s.installErr = old, code
+	mockCatMu.Unlock()
+}
+
+func sampleCatalog() (*Catalog, error) {
+	var c Catalog
+	if err := json.Unmarshal(sampleCatalogJSON, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 func (m *Mock) Catalog(ctx context.Context) (*Catalog, error) {
 	s := m.catalogState()
 	mockCatMu.Lock()
-	wait, offline, fail := s.wait, s.offline, s.fail
+	wait, offline, fail, old := s.wait, s.offline, s.fail, s.old
 	installed := make(map[string]string, len(s.installed))
 	for k, v := range s.installed {
 		installed[k] = v
@@ -84,11 +101,14 @@ func (m *Mock) Catalog(ctx context.Context) (*Catalog, error) {
 			return nil, ctx.Err()
 		}
 	}
-	if fail {
-		return nil, errors.New("the catalog could not be fetched and no copy is kept")
+	switch {
+	case old:
+		return nil, ErrHubTooOld
+	case fail:
+		return nil, &CatalogError{Code: "no-catalog", Msg: "the catalog could not be fetched and no copy is kept"}
 	}
-	var c Catalog
-	if err := json.Unmarshal(mockCatalogJSON, &c); err != nil {
+	c, err := sampleCatalog()
+	if err != nil {
 		return nil, err
 	}
 	c.Fetched = time.Now().Add(-20 * time.Minute)
@@ -96,15 +116,19 @@ func (m *Mock) Catalog(ctx context.Context) (*Catalog, error) {
 		c.Offline = true
 		c.Fetched = time.Now().Add(-50 * time.Hour)
 	}
+	mockCatMu.Lock()
 	for i := range c.Items {
-		c.Items[i].Installed = installed[c.Items[i].ID]
+		it := &c.Items[i]
+		it.Installed = installed[it.ID]
+		it.InstalledSkills = slices.Clone(s.skills[it.ID])
 	}
-	return &c, nil
+	mockCatMu.Unlock()
+	return c, nil
 }
 
 func (m *Mock) catalogItem(id string) (CatalogItem, bool) {
-	var c Catalog
-	if json.Unmarshal(mockCatalogJSON, &c) != nil {
+	c, err := sampleCatalog()
+	if err != nil {
 		return CatalogItem{}, false
 	}
 	i := slices.IndexFunc(c.Items, func(it CatalogItem) bool { return it.ID == id })
@@ -122,7 +146,7 @@ var mockExtPlaces = map[string][2]string{
 	"pi": {"~/.pi/agent/skills", "~/.pi/agent/mcp.json"}, "codewhale": {"~/.codewhale/skills", ""},
 }
 
-func (m *Mock) PlanCatalog(ctx context.Context, id string) (*CatalogPlan, error) {
+func (m *Mock) PlanCatalog(ctx context.Context, id string, skills []string) (*CatalogPlan, error) {
 	it, ok := m.catalogItem(id)
 	if !ok {
 		return nil, fmt.Errorf("no %q in the catalog", id)
@@ -131,12 +155,18 @@ func (m *Mock) PlanCatalog(ctx context.Context, id string) (*CatalogPlan, error)
 	ws := m.st.ws
 	m.mu.Unlock()
 	p := &CatalogPlan{Keep: "~/.paddock/library/skills/" + it.Name}
-	if it.Kind == "mcp" {
+	switch {
+	case it.Kind == "mcp":
 		p.Keep = "~/.paddock/library/mcp.json"
+	case len(it.Skills) > 0:
+		p.Keep = "~/.paddock/library/skills/"
 	}
 	for _, pr := range it.Reach(&ws) {
 		pl := mockExtPlaces[pr.ID]
 		path := pl[0] + "/" + it.Name
+		if len(it.Skills) > 0 {
+			path = pl[0] + "/"
+		}
 		if it.Kind == "mcp" {
 			path = pl[1]
 		}
@@ -145,7 +175,35 @@ func (m *Mock) PlanCatalog(ctx context.Context, id string) (*CatalogPlan, error)
 		}
 		p.Links = append(p.Links, CatalogLink{Program: pr.ID, Path: path})
 	}
+	cs := m.catalogState()
+	mockCatMu.Lock()
+	inst := cs.installed[id]
+	mockCatMu.Unlock()
+	if it.Kind == "skill" && inst != "" && inst != it.Install.Commit {
+		p.Changes = []SkillChange{{Skill: it.Name, Changed: []string{"SKILL.md"}, Added: []string{"references/patterns.md"}}}
+	}
 	return p, nil
+}
+
+// SkillMD is the skill's SKILL.md as the sample has it: its front
+// matter and when it is used, from the catalog's words.
+func (m *Mock) SkillMD(ctx context.Context, id, skill string) (string, error) {
+	it, ok := m.catalogItem(id)
+	if !ok {
+		return "", fmt.Errorf("no %q in the catalog", id)
+	}
+	name, desc, when := it.Name, it.Summary.En, it.When.En
+	for _, s := range it.Skills {
+		if s.Name == skill || skill == "" && name == it.Name {
+			name, desc, when = s.Name, s.Summary.En, ""
+			break
+		}
+	}
+	text := fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n# %s\n", name, desc, name)
+	if when != "" {
+		text += "\n## When to use\n\n" + when + "\n"
+	}
+	return text, nil
 }
 
 func (m *Mock) InstallCatalog(ctx context.Context, id string, o CatalogInstallOptions) error {
@@ -153,19 +211,29 @@ func (m *Mock) InstallCatalog(ctx context.Context, id string, o CatalogInstallOp
 	if !ok {
 		return fmt.Errorf("no %q in the catalog", id)
 	}
-	for _, s := range it.Secrets {
-		if !s.Optional && strings.TrimSpace(o.Secrets[s.Name]) == "" {
-			return fmt.Errorf("%s is needed", s.Name)
+	if it.Manual() {
+		return &CatalogError{Code: "manual", Msg: it.Name + " is set up by hand"}
+	}
+	for _, s := range append(slices.Clone(it.Secrets), it.Params...) {
+		v := o.Secrets[s.Name]
+		if slices.ContainsFunc(it.Params, func(p CatalogSecret) bool { return p.Name == s.Name }) {
+			v = o.Params[s.Name]
+		}
+		if !s.Optional && strings.TrimSpace(v) == "" {
+			return &CatalogError{Code: "missing", Msg: s.Name + " is needed"}
 		}
 	}
 	s := m.catalogState()
 	mockCatMu.Lock()
-	d := s.install
+	d, code := s.install, s.installErr
 	mockCatMu.Unlock()
 	select {
 	case <-time.After(d):
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	if code != "" {
+		return &CatalogError{Code: code, Msg: "the sample fails installs with " + code}
 	}
 	m.mu.Lock()
 	ws := m.st.ws
@@ -188,7 +256,8 @@ func (m *Mock) InstallCatalog(ctx context.Context, id string, o CatalogInstallOp
 		if n != it.Name {
 			desc = it.Name
 		}
-		li := LibraryItem{ID: "l-" + it.Kind + "-" + n, Kind: it.Kind, Name: n, Description: desc, Targets: targets, Updated: time.Now().UTC()}
+		li := LibraryItem{ID: "l-" + it.Kind + "-" + n, Kind: it.Kind, Name: n, Description: desc, Targets: targets, Updated: time.Now().UTC(),
+			From: &LibrarySource{Catalog: it.ID, Repo: it.Repo, Commit: it.Install.Commit, License: it.LicenseNote.In(Lang()), Risk: it.Risk.In(Lang())}}
 		if i := slices.IndexFunc(m.st.ws.Library, func(x LibraryItem) bool { return x.Kind == it.Kind && x.Name == n }); i >= 0 {
 			m.st.ws.Library[i] = li
 		} else {
@@ -202,6 +271,12 @@ func (m *Mock) InstallCatalog(ctx context.Context, id string, o CatalogInstallOp
 	}
 	mockCatMu.Lock()
 	s.installed[id] = commit
+	if len(it.Skills) > 0 {
+		if s.skills == nil {
+			s.skills = map[string][]string{}
+		}
+		s.skills[id] = names
+	}
 	mockCatMu.Unlock()
 	m.mu.Lock()
 	m.notify(Change{Kind: "workspace"})
@@ -216,17 +291,18 @@ func (m *Mock) RemoveCatalog(ctx context.Context, id string) error {
 	}
 	s := m.catalogState()
 	mockCatMu.Lock()
+	_, had := s.installed[id]
 	delete(s.installed, id)
+	delete(s.skills, id)
 	mockCatMu.Unlock()
+	if !had {
+		return errors.New("nothing is installed from " + id)
+	}
 	m.mu.Lock()
 	m.st.ws.Library = slices.DeleteFunc(m.st.ws.Library, func(x LibraryItem) bool {
-		return x.Kind == it.Kind && (x.Name == it.Name || slices.ContainsFunc(it.Skills, func(s CatalogSkill) bool { return s.Name == x.Name }))
+		return x.Kind == it.Kind && (x.Name == it.Name || x.Name == it.Install.Name || slices.ContainsFunc(it.Skills, func(s CatalogSkill) bool { return s.Name == x.Name }))
 	})
 	m.notify(Change{Kind: "workspace"})
 	m.mu.Unlock()
 	return nil
-}
-
-func init() {
-	mockZh["Rewrites text so it no longer sounds machine-written."] = "改写文本，去掉“AI 腔”。"
 }

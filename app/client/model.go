@@ -506,6 +506,19 @@ type LibraryItem struct {
 	// pending: not synced yet).
 	Missed  []LibraryMiss `json:"missed,omitempty"`
 	Updated time.Time     `json:"updated"`
+	// From is where it was installed from the catalog; nil otherwise.
+	From *LibrarySource `json:"from,omitempty"`
+}
+
+// LibrarySource is a library item's catalog entry: the item's id, its
+// repository and the commit installed, and the licence and risk notes as
+// they were when it was installed.
+type LibrarySource struct {
+	Catalog string `json:"catalog"`
+	Repo    string `json:"repo,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	License string `json:"license,omitempty"`
+	Risk    string `json:"risk,omitempty"`
 }
 
 // LibraryMiss is a program a library item did not reach.

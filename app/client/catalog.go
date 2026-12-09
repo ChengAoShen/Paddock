@@ -3,52 +3,63 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
 )
 
 // The Extensions page's catalog: skills and MCP servers recommended by
-// category, chosen by GitHub stars with a person's pass, kept as one file
-// (catalog.json) on the project's own domain and refreshed there; the Hub
-// fetches and caches it. Nothing is built in: a source without a catalog
-// shows only what is installed.
-//
-// The shape is the one proposed in release/research/catalog/README.md §9.
-// Only the sample (Mock) serves one today; installing from it is the
-// mock's (CatalogInstaller).
+// category, chosen by GitHub stars with a person's pass, published as one
+// file on the project's own site (https://paddock.ing/catalog/v1.json, made
+// by site/tools/catalog); the Hub fetches and caches it and installs from
+// it (internal/library, catalog*.go). Live asks the Hub (live_catalog.go);
+// the sample serves the same file (sample_catalog.json, mock_catalog.go).
 
 // CatalogSource is a source that serves the catalog.
 type CatalogSource interface {
 	// Catalog is the catalog as the Hub has it, with what is installed
-	// from it here (CatalogItem.Installed).
+	// from it here (CatalogItem.Installed). ErrHubTooOld: the Hub has no
+	// catalog to serve.
 	Catalog(ctx context.Context) (*Catalog, error)
 }
 
 // CatalogInstaller installs from the catalog: an item at its pinned
-// commit, with the secrets it asks for (by name) and, of a collection, the
+// commit, with the values it asks for (by name) and, of a collection, the
 // skills picked, into the library, from which the Hub gives it to every
 // program that takes it.
 type CatalogInstaller interface {
-	// PlanCatalog says what installing id would do here, writing nothing.
-	PlanCatalog(ctx context.Context, id string) (*CatalogPlan, error)
+	// PlanCatalog says what installing id (of a collection, skills; all
+	// when none) does here, writing nothing; for an installed item at an
+	// older commit, what the update changes.
+	PlanCatalog(ctx context.Context, id string, skills []string) (*CatalogPlan, error)
 	InstallCatalog(ctx context.Context, id string, o CatalogInstallOptions) error
 	RemoveCatalog(ctx context.Context, id string) error
+	// SkillMD is a skill's SKILL.md at the pinned commit (skill names one
+	// of a collection), plain text.
+	SkillMD(ctx context.Context, id, skill string) (string, error)
 }
 
-// CatalogInstallOptions are an install's secrets, by name, and of a
-// collection the skills to install (all when empty).
+// CatalogInstallOptions are an install's values: a server's secrets and
+// parameters by name, of a collection the skills to install (all when
+// empty).
 type CatalogInstallOptions struct {
 	Secrets map[string]string `json:"secrets,omitempty"`
+	Params  map[string]string `json:"params,omitempty"`
 	Skills  []string          `json:"skills,omitempty"`
 }
 
 // CatalogPlan is what installing an item does: where the library keeps
 // it and where each program gets it (a skill's folder linked into the
-// program's skills folder, a server written into its MCP config).
+// program's skills folder, a server written into its MCP config); for an
+// update, what changes (a skill's files, a server's command).
 type CatalogPlan struct {
-	Keep  string        `json:"keep"`
-	Links []CatalogLink `json:"links"`
+	Keep     string        `json:"keep"`
+	Links    []CatalogLink `json:"links"`
+	Changes  []SkillChange `json:"changes,omitempty"`
+	Was      string        `json:"was,omitempty"`
+	Now      string        `json:"now,omitempty"`
+	Problems []string      `json:"problems,omitempty"`
 }
 
 // CatalogLink is one program's copy of an installed item.
@@ -57,7 +68,29 @@ type CatalogLink struct {
 	Path    string `json:"path"`
 }
 
-// Catalog is catalog.json.
+// SkillChange is how an update changes a skill's files.
+type SkillChange struct {
+	Skill   string   `json:"skill"`
+	Added   []string `json:"added,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+	Changed []string `json:"changed,omitempty"`
+}
+
+// CatalogError is a catalog request that failed for a reason the page
+// says in words. Code: offline, repo-gone, commit-gone, too-large, unsafe,
+// name-mismatch, no-program, conflict, edited, missing, manual, unknown,
+// no-catalog.
+type CatalogError struct {
+	Code string
+	Msg  string
+}
+
+func (e *CatalogError) Error() string { return e.Msg }
+
+// ErrHubTooOld: the Hub has no catalog (an older one).
+var ErrHubTooOld = errors.New("this Hub has no catalog: it needs updating")
+
+// Catalog is the published catalog (v1.json) as the Hub serves it.
 type Catalog struct {
 	Schema    int       `json:"schema"`
 	Generated time.Time `json:"generated"`
@@ -68,8 +101,8 @@ type Catalog struct {
 	Items      []CatalogItem     `json:"items"`
 	// Offline: the Hub could not fetch the catalog and this is the copy it
 	// kept, fetched at Fetched.
-	Offline bool      `json:"offline,omitempty"`
-	Fetched time.Time `json:"fetched,omitzero"`
+	Offline bool      `json:"-"`
+	Fetched time.Time `json:"-"`
 }
 
 // CatalogCategory is a row of the page, in the catalog's order.
@@ -119,13 +152,12 @@ type CatalogItem struct {
 	Stars int    `json:"stars,omitempty"`
 	// Pushed is the repository's last push, YYYY-MM-DD.
 	Pushed string `json:"pushed,omitempty"`
-	// License is an SPDX id ("mixed", "custom"…), "" for none; LicenseClass
-	// is permissive, copyleft, non-commercial, custom or none; LicenseNote
-	// says it in words when the catalog has them.
+	// License is the licence's name, "" for none; LicenseClass is
+	// permissive, copyleft, non-commercial, custom, none or service;
+	// LicenseNote says it in words.
 	License      string   `json:"license"`
 	LicenseClass string   `json:"license_class,omitempty"`
 	LicenseNote  Words    `json:"license_note,omitzero"`
-	CommercialOK *bool    `json:"commercial_ok,omitempty"`
 	Official     bool     `json:"official"`
 	Vendor       string   `json:"vendor,omitempty"`
 	Verified     bool     `json:"verified"`
@@ -137,34 +169,44 @@ type CatalogItem struct {
 	Install CatalogInstall `json:"install"`
 	// Added is when the entry came into the catalog, YYYY-MM-DD.
 	Added string `json:"added,omitempty"`
-	// Risk says, when it is so, what installing does beyond copying
-	// files ("downloads and runs an install script").
+	// Risk says, when it is so, what the skill makes the agent do beyond
+	// reading files ("downloads and runs a script").
 	Risk Words `json:"risk,omitzero"`
-	// Auth is a remote server's sign-in: oauth, header (a key) or none.
-	Auth    string          `json:"auth,omitempty"`
-	Needs   []Words         `json:"needs,omitempty"`
-	Secrets []CatalogSecret `json:"secrets,omitempty"`
+	// Auth is a remote server's sign-in: oauth, header (a key) or none;
+	// AuthNote what the user does for it, in words.
+	Auth     string          `json:"auth,omitempty"`
+	AuthNote Words           `json:"auth_note,omitzero"`
+	Needs    []Words         `json:"needs,omitempty"`
+	Secrets  []CatalogSecret `json:"secrets,omitempty"`
+	// Params are values a server's command or URL needs ({name} in it).
+	Params []CatalogSecret `json:"params,omitempty"`
+	Notes  []Words         `json:"notes,omitempty"`
+	// Caveat: its start command could not be confirmed (or it is set up
+	// by hand); shown before installing.
+	Caveat Words `json:"caveat,omitzero"`
 	// Supports narrows the programs it is for (Paddock's program ids);
 	// empty is every program that takes skills (or MCP servers).
 	Supports []string `json:"supports,omitempty"`
-	// Files are a skill's files and sizes; SkillMD its SKILL.md, shown
-	// before it is installed.
+	// Files are a single skill's files.
 	Files []CatalogFile `json:"files,omitempty"`
 	// When says when an agent uses the skill (a single skill's).
-	When    Words  `json:"when,omitzero"`
-	SkillMD string `json:"skill_md,omitempty"`
+	When Words `json:"when,omitzero"`
 
 	// Installed is the commit installed here ("installed" when it has
-	// none), "" when it is not; filled by the source.
-	Installed string `json:"installed,omitempty"`
+	// none), "" when it is not; InstalledSkills of a collection the ones
+	// installed. Filled by the source.
+	Installed       string   `json:"-"`
+	InstalledSkills []string `json:"-"`
 }
 
-// CatalogInstall is where an item comes from: a skill's git repository,
-// commit and folder; an MCP server's command or URL.
+// CatalogInstall is where an item comes from: a skill's commit and (a
+// single skill's) folder in its repository; an MCP server's name in the
+// programs' configs and its pinned command or URL (neither: set up by
+// hand).
 type CatalogInstall struct {
-	Git       string   `json:"git,omitempty"`
 	Commit    string   `json:"commit,omitempty"`
-	Subpath   string   `json:"subpath,omitempty"`
+	Path      string   `json:"path,omitempty"`
+	Name      string   `json:"name,omitempty"`
 	Transport string   `json:"transport,omitempty"` // stdio | http
 	Command   string   `json:"command,omitempty"`
 	Args      []string `json:"args,omitempty"`
@@ -174,25 +216,31 @@ type CatalogInstall struct {
 // CatalogSkill is one skill of a collection.
 type CatalogSkill struct {
 	Name    string `json:"name"`
+	Path    string `json:"path"`
 	Summary Words  `json:"summary"`
 	Risk    Words  `json:"risk,omitzero"`
 }
 
-// CatalogSecret is a value an item asks for before it runs.
+// CatalogSecret is a value an item asks for: an environment variable it
+// reads, or a parameter of its command.
 type CatalogSecret struct {
 	Name     string `json:"name"`
 	Hint     Words  `json:"hint,omitzero"`
 	Optional bool   `json:"optional,omitempty"`
 }
 
-// CatalogFile is a file a skill installs.
+// CatalogFile is a file a skill installs (its size when known).
 type CatalogFile struct {
 	Path  string
 	Bytes int64
 }
 
-// UnmarshalJSON reads a file as catalog.json writes it: [path, bytes].
+// UnmarshalJSON reads a file as the catalog writes it: its path, or
+// [path, bytes].
 func (f *CatalogFile) UnmarshalJSON(b []byte) error {
+	if json.Unmarshal(b, &f.Path) == nil {
+		return nil
+	}
 	var v []any
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
@@ -227,8 +275,12 @@ func (it CatalogItem) New(c *Catalog) bool {
 }
 
 // NonCommercial says its licence forbids commercial use.
-func (it CatalogItem) NonCommercial() bool {
-	return (it.CommercialOK != nil && !*it.CommercialOK) || slices.Contains(it.Flags, "nc-license")
+func (it CatalogItem) NonCommercial() bool { return it.LicenseClass == "non-commercial" }
+
+// Manual says a server has nothing to install with: it is set up by hand
+// from its repository.
+func (it CatalogItem) Manual() bool {
+	return it.Kind == "mcp" && it.Install.Command == "" && it.Install.URL == ""
 }
 
 // Reach is the programs here an item would reach: installed, taking

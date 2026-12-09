@@ -43,6 +43,15 @@ func installedButtons(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 
 func installedView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	k := nui.Tok(c)
+	// the catalog's entries, for where each came from and its updates
+	entries := map[string]client.CatalogItem{}
+	if _, ok := p.App.Backend().Source().(client.CatalogSource); ok {
+		if d := loadCatalog(p); d.Ready && d.Value != nil {
+			for _, it := range d.Value.Items {
+				entries[it.ID] = it
+			}
+		}
+	}
 	if len(w.Library) == 0 {
 		nui.Empty(c, nui.T("Nothing is installed yet"), func() {
 			ui.Text(c, nui.T("Install from Skills or MCP, or import with {0}.", "paddock library import")).TextAlign(ui.Center)
@@ -66,10 +75,25 @@ func installedView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 						ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 							ui.Text(c, l.Name).FontWeight(600).TextColor(k.Text).SingleLine()
 							ui.Text(c, l.Description).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine()
+							if l.From != nil {
+								f := fromLine(l.From, entries[l.From.Catalog])
+								nui.Faint(c, f).SingleLine().Tooltip(f)
+							}
 							if r := reachLine(w, l); r != "" {
 								nui.Faint(c, r).SingleLine().Tooltip(r)
 							}
 						})
+						if l.From != nil {
+							if it, ok := entries[l.From.Catalog]; ok {
+								label, kind := nui.T("Details"), nui.BtnGhost
+								if it.Update() {
+									label, kind = nui.T("Update available"), nui.BtnDefault
+								}
+								if nui.Btn(c, label, "", kind, nui.BtnSm).Clicked() {
+									st.open = it.ID
+								}
+							}
+						}
 						ui.Row(c).Gap(4).Shrink(0).Children(func() {
 							for _, id := range l.Targets {
 								icon, name := id, id
@@ -121,6 +145,26 @@ func reachLine(w *client.Workspace, l client.LibraryItem) string {
 		return nui.T("Not synced to any program yet")
 	}
 	return strings.Join(parts, nui.T("; "))
+}
+
+// fromLine says where a library item came from in the catalog: its
+// repository, the commit installed and its licence.
+func fromLine(f *client.LibrarySource, it client.CatalogItem) string {
+	lic := f.License
+	if it.LicenseNote.En != "" {
+		lic = it.LicenseNote.In(nui.Lang()) // in the page's language
+	}
+	parts := []string{}
+	if f.Repo != "" {
+		parts = append(parts, f.Repo)
+	}
+	if f.Commit != "" {
+		parts = append(parts, f.Commit[:min(7, len(f.Commit))])
+	}
+	if lic != "" {
+		parts = append(parts, lic)
+	}
+	return nui.T("From the catalog: {0}", strings.Join(parts, " · "))
 }
 
 // programName is a program's name by its id.
