@@ -25,6 +25,13 @@ func TestMockChinese(t *testing.T) {
 	if !found {
 		t.Fatal("the passkey task did not come out in Chinese")
 	}
+	// The lead's message to you shows in the inbox: an English sentence
+	// was left in the Chinese sample.
+	for _, msg := range ws.Messages {
+		if msg.ID == "m9" && msg.Text != "后端和前端都在等你批准。管理员必须用通行密钥，还是可选？" {
+			t.Errorf("m9 in Chinese: %q", msg.Text)
+		}
+	}
 	for _, a := range ws.Agents {
 		if a.ID == "a-lead" && a.Name != "主控" {
 			t.Fatalf("lead is named %q", a.Name)
