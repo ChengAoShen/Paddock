@@ -67,6 +67,13 @@ type rpcError struct {
 // Tool calls run concurrently (wait_for_message blocks), and a
 // notifications/cancelled cancels the call it names.
 func Serve(ctx context.Context, r io.Reader, w io.Writer, name, version string, tools []Tool, call Caller) error {
+	return ServeDynamic(ctx, r, w, name, version, func() []Tool { return tools }, call, nil)
+}
+
+// ServeDynamic is Serve with a tool list that may change: tools is asked
+// at every tools/list, and each value on changed tells the client to ask
+// again (notifications/tools/list_changed, MCP's listChanged).
+func ServeDynamic(ctx context.Context, r io.Reader, w io.Writer, name, version string, tools func() []Tool, call Caller, changed <-chan struct{}) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wmu sync.Mutex
@@ -83,6 +90,21 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, name, version string, 
 			m.Result, _ = json.Marshal(v)
 		}
 		send(m)
+	}
+	if changed != nil {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, ok := <-changed:
+					if !ok {
+						return
+					}
+					send(rpcMsg{Method: "notifications/tools/list_changed"})
+				}
+			}
+		}()
 	}
 	var cmu sync.Mutex
 	calls := map[string]context.CancelFunc{}
@@ -108,14 +130,14 @@ func Serve(ctx context.Context, r io.Reader, w io.Writer, name, version string, 
 			}
 			reply(m.ID, map[string]any{
 				"protocolVersion": pv,
-				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": changed != nil}},
 				"serverInfo":      map[string]any{"name": name, "version": version},
-				"instructions":    instructionsFor(tools),
+				"instructions":    instructionsFor(tools()),
 			}, nil)
 		case "ping":
 			reply(m.ID, map[string]any{}, nil)
 		case "tools/list":
-			reply(m.ID, map[string]any{"tools": tools}, nil)
+			reply(m.ID, map[string]any{"tools": tools()}, nil)
 		case "tools/call":
 			var p struct {
 				Name      string          `json:"name"`

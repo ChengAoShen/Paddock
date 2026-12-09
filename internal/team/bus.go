@@ -63,6 +63,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return mcpbus.Errorf("bad arguments: %v", err), nil
 	}
 	switch tool {
+	case mcpbus.ToolsetCall:
+		return h.toolset(session), nil
 	case "list_teammates":
 		return h.listTeammates(me)
 	case "send_message":

@@ -18,10 +18,15 @@ const SecretaryInstructions = `This is Paddock's secretary bus: you oversee ever
 
 // instructionsFor is the instructions that go with a tool set.
 func instructionsFor(tools []Tool) string {
+	team := false
 	for _, t := range tools {
 		if t.Name == "overview" {
 			return SecretaryInstructions
 		}
+		team = team || teamOnly[t.Name]
+	}
+	if !team {
+		return SoloInstructions
 	}
 	return Instructions
 }
@@ -61,16 +66,37 @@ func schema(props string, required ...string) json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` + props + `},"required":` + string(req) + `}`)
 }
 
+// SoloInstructions is what the server tells an agent working on its own.
+const SoloInstructions = `This is Paddock's bus. present shows finished files (screenshots, pages, reports) to the person; request_mode asks for a different permission mode (e.g. bypass for a while).`
+
+// The tool sets (ToolsetCall's answer): an agent on its own gets the
+// tools that need no teammate; a member of a team, or of one with an
+// advisor, gets them all.
+const (
+	SetSolo = "solo"
+	SetTeam = "team"
+	// ToolsetCall is the call the server makes to agentd to learn its
+	// session's set; it is not a tool the agent sees.
+	ToolsetCall = "_toolset"
+)
+
+// teamOnly are the tools only of use with a teammate or an advisor.
+var teamOnly = map[string]bool{"list_teammates": true, "send_message": true, "read_inbox": true, "wait_for_message": true,
+	"delegate": true, "report": true, "consult": true, "share": true}
+
 // Tools lists every bus tool: what a program without web search and fetch
 // of its own gets.
 func Tools() []Tool { return ToolsFor(false) }
 
 // ToolsFor lists the bus tools; ownWeb leaves out web_search and
 // web_fetch, for a program that has its own (OwnWeb).
-func ToolsFor(ownWeb bool) []Tool {
+func ToolsFor(ownWeb bool) []Tool { return ToolsOf(SetTeam, ownWeb) }
+
+// ToolsOf lists the bus tools of a set (SetSolo, SetTeam).
+func ToolsOf(set string, ownWeb bool) []Tool {
 	var out []Tool
 	for _, t := range allTools() {
-		if ownWeb && (t.Name == "web_search" || t.Name == "web_fetch") {
+		if ownWeb && (t.Name == "web_search" || t.Name == "web_fetch") || set == SetSolo && teamOnly[t.Name] {
 			continue
 		}
 		out = append(out, t)
