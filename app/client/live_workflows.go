@@ -2,12 +2,10 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -40,33 +38,15 @@ type (
 		wfMember
 		Prompt string `json:"prompt,omitempty"`
 	}
-	wfLoop struct {
-		Stop struct {
-			Kind     string `json:"kind"`
-			Command  string `json:"command,omitempty"`
-			Criteria string `json:"criteria,omitempty"`
-		} `json:"stop"`
-	}
 	wfPipeline struct {
 		Stages []wfStage `json:"stages"`
-	}
-	wfWatch struct {
-		Source  string   `json:"source"`
-		Repo    string   `json:"repo,omitempty"`
-		PR      int      `json:"pr,omitempty"`
-		Ref     string   `json:"ref,omitempty"`
-		Command string   `json:"command,omitempty"`
-		Helper  wfMember `json:"helper"`
-		Prompt  string   `json:"helper_prompt,omitempty"`
 	}
 	wfDefinition struct {
 		Kind        string      `json:"kind"`
 		Name        string      `json:"name,omitempty"`
 		Lead        wfMember    `json:"lead,omitempty"`
 		Workers     []wfMember  `json:"workers,omitempty"`
-		Loop        *wfLoop     `json:"loop,omitempty"`
 		Pipeline    *wfPipeline `json:"pipeline,omitempty"`
-		Watch       *wfWatch    `json:"watch,omitempty"`
 		Limits      wfLimits    `json:"limits,omitempty"`
 		Mode        string      `json:"mode,omitempty"` // every agent's permission mode, unless its member has one
 		AutoApprove bool        `json:"auto_approve,omitempty"`
@@ -298,15 +278,8 @@ func (l *Live) ruleInfo(x wfRule, runs []WorkflowRun) WorkflowInfo {
 		}
 	case WhenWatch:
 		info.Kind = WorkflowWatch
-		info.Watch = &WatchSpec{Target: x.When.Source, Ref: nonEmpty(x.When.Ref, x.When.Command), OnChange: x.What.Text}
-		if x.When.Source == "pr" {
-			info.Watch.Ref = "#" + strconv.Itoa(x.When.PR)
-		}
-	default:
-		info.Trigger = &TriggerSpec{Source: whenSource(x.When), Filter: nonEmpty(x.When.Branch, strings.Join(x.When.Patterns, " "))}
-		if x.When.Kind == WhenWebhook {
-			info.WebhookURL = l.agentd.url("/v1/hooks/" + x.ID + "?token=" + url.QueryEscape(x.When.Token))
-		}
+	case WhenWebhook:
+		info.WebhookURL = l.agentd.url("/v1/hooks/" + x.ID + "?token=" + url.QueryEscape(x.When.Token))
 	}
 	info.Badges = BadgesFor(info.Kind, false, false)
 	if len(info.Runs) > 0 && (info.Runs[0].Status == StatusRunning || info.Runs[0].Status == StatusWaiting) {
@@ -315,34 +288,14 @@ func (l *Live) ruleInfo(x wfRule, runs []WorkflowRun) WorkflowInfo {
 	return info
 }
 
-// whenSource is the event of a rule's WHEN as the trigger badges name
-// them.
-func whenSource(w AutoWhen) string {
-	switch w.Kind {
-	case WhenGit:
-		return "push"
-	case WhenFiles:
-		return "file_change"
-	case WhenGitHub:
-		if len(w.Events) == 1 && w.Events[0] == "pr_opened" {
-			return "pr"
-		}
-		return "ci_failed"
-	}
-	return w.Kind
-}
-
 func (l *Live) memberOf(m Member) wfMember {
 	return wfMember{Agent: m.Program, Model: m.Model, Mode: m.Mode, Role: string(m.Role), Device: l.nodeName(m.Device)}
 }
 
 // definitionOf turns the page's spec into the engine's definition of what
-// to run (for a schedule or trigger: what each run starts).
+// to run.
 func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 	kind := spec.Kind
-	if kind == WorkflowSchedule || kind == WorkflowTrigger {
-		kind = nonEmpty(spec.Starts, WorkflowSingle)
-	}
 	if len(spec.Members) == 0 && len(spec.Stages) == 0 {
 		return nil, fmt.Errorf("a workflow needs at least one agent")
 	}
@@ -359,11 +312,7 @@ func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 			d.Limits.MaxDuration = (time.Duration(l.MaxMinutes) * time.Minute).String()
 		}
 	}
-	switch kind {
-	case WorkflowLoop:
-		// A loop is a goal now (the Hub's session goal).
-		d.Kind, d.Workers = "goal", nil
-	case WorkflowPipeline:
+	if kind == WorkflowPipeline {
 		d.Pipeline = &wfPipeline{}
 		for _, s := range spec.Stages {
 			if len(s.Members) == 0 {
@@ -374,28 +323,6 @@ func (l *Live) definitionOf(spec WorkflowSpec) (*wfDefinition, error) {
 		if len(d.Pipeline.Stages) > 0 {
 			d.Lead = d.Pipeline.Stages[0].wfMember
 		}
-		d.Workers = nil
-	case WorkflowWatch:
-		if spec.Watch == nil {
-			return nil, fmt.Errorf("say what to watch: a PR, CI run or deploy")
-		}
-		w := &wfWatch{Source: spec.Watch.Target, Helper: d.Lead, Prompt: spec.Watch.OnChange}
-		ref := strings.TrimSpace(spec.Watch.Ref)
-		switch w.Source {
-		case "pr":
-			w.Repo, w.PR = parsePR(ref)
-			if w.PR == 0 {
-				return nil, fmt.Errorf("give the pull request: its URL or number")
-			}
-		case "ci":
-			w.Ref = ref
-		case "deploy":
-			w.Command = ref
-		}
-		if w.Prompt != "" {
-			w.Prompt += "\n\n{{event}}"
-		}
-		d.Watch = w
 		d.Workers = nil
 	}
 	return d, nil
@@ -415,18 +342,6 @@ func runMode(permission string) string {
 	return ""
 }
 
-// parsePR reads "https://github.com/o/r/pull/12", "o/r#12" or "12".
-func parsePR(s string) (repo string, n int) {
-	s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "github.com/"), "/")
-	if i := strings.Index(s, "/pull/"); i >= 0 {
-		repo, s = s[:i], s[i+6:]
-	} else if i := strings.LastIndex(s, "#"); i >= 0 {
-		repo, s = s[:i], s[i+1:]
-	}
-	fmt.Sscanf(s, "%d", &n)
-	return repo, n
-}
-
 func (l *Live) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowInfo, error) {
 	if strings.TrimSpace(spec.ProjectPath) == "" {
 		return nil, fmt.Errorf("choose a project")
@@ -435,28 +350,6 @@ func (l *Live) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowI
 	if err != nil {
 		return nil, err
 	}
-	name := nonEmpty(spec.Title, firstLine(spec.Prompt, 60))
-	switch spec.Kind {
-	case WorkflowSchedule, WorkflowTrigger, WorkflowWatch:
-		// What starts by itself is a rule.
-		r, err := ruleFromSpec(spec)
-		if err != nil {
-			return nil, err
-		}
-		r.Name = name
-		x, err := l.wireOf(r)
-		if err != nil {
-			return nil, err
-		}
-		x.Where.Definition, _ = json.Marshal(def)
-		var out wfRule
-		if err := l.agentd.do(ctx, http.MethodPost, rulesPath, x, &out); err != nil {
-			return nil, oldHub(err)
-		}
-		l.notify(Change{Kind: "workspace"})
-		info := l.ruleInfo(out, nil)
-		return &info, nil
-	}
 	defer l.notify(Change{Kind: "workspace"})
 	goal := spec.Prompt
 	var r wfRun
@@ -464,58 +357,6 @@ func (l *Live) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowI
 		return nil, err
 	}
 	return &WorkflowInfo{ID: "r:" + r.ID, Kind: r.Kind, Title: r.Name, Badges: r.Badges, Status: runStatus(r.Status), TaskID: r.Team, Created: r.Started}, nil
-}
-
-// ruleFromSpec is the rule a schedule, trigger or watch of the start page
-// makes: a new team in the project each time, the prompt its task.
-func ruleFromSpec(spec WorkflowSpec) (AutoRule, error) {
-	r := AutoRule{Where: AutoWhere{Shape: nonEmpty(spec.Starts, WorkflowSingle), Dir: spec.ProjectPath, Members: spec.Members, Permission: spec.Permission},
-		What: AutoWhat{Do: DoTask, Text: spec.Prompt}}
-	switch spec.Kind {
-	case WorkflowSchedule:
-		r.When = AutoWhen{Kind: WhenSchedule, Cron: spec.Cron, TZ: spec.TZ, Missed: spec.Missed}
-		if r.When.Missed == "" && spec.CatchUp {
-			r.When.Missed = "once"
-		}
-	case WorkflowTrigger:
-		if spec.Trigger == nil {
-			return r, fmt.Errorf("choose the event that starts it")
-		}
-		f := strings.TrimSpace(spec.Trigger.Filter)
-		switch spec.Trigger.Source {
-		case "push":
-			r.When = AutoWhen{Kind: WhenGit, Branch: f}
-		case "pr":
-			r.When = AutoWhen{Kind: WhenGitHub, Events: []string{"pr_opened"}}
-		case "ci_failed":
-			r.When = AutoWhen{Kind: WhenGitHub, Events: []string{"ci_failed"}, Branch: f}
-		case "file_change":
-			r.When = AutoWhen{Kind: WhenFiles, Patterns: strings.Fields(f)}
-		case "webhook":
-			r.When = AutoWhen{Kind: WhenWebhook}
-		default:
-			return r, fmt.Errorf("unknown event %q", spec.Trigger.Source)
-		}
-	case WorkflowWatch:
-		if spec.Watch == nil {
-			return r, fmt.Errorf("say what to watch: a PR, CI run or deploy")
-		}
-		ref := strings.TrimSpace(spec.Watch.Ref)
-		r.When = AutoWhen{Kind: WhenWatch, Source: spec.Watch.Target}
-		switch r.When.Source {
-		case "pr":
-			r.When.Repo, r.When.PR = parsePR(ref)
-			if r.When.PR == 0 {
-				return r, fmt.Errorf("give the pull request: its URL or number")
-			}
-		case "ci":
-			r.When.Ref = ref
-		case "deploy":
-			r.When.Command = ref
-		}
-		r.What.Text = nonEmpty(spec.Watch.OnChange, spec.Prompt)
-	}
-	return r, nil
 }
 
 // split reads a WorkflowInfo id.
