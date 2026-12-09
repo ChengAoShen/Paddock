@@ -1634,7 +1634,12 @@ func (g *Gateway) Snapshot() Status {
 // PollUsage asks every provider that can say how much of each plan or
 // balance is left, now.
 func (g *Gateway) PollUsage(ctx context.Context) {
-	for _, p := range g.provs() {
+	g.pollUsageOf(ctx, g.provs())
+}
+
+// pollUsageOf asks the providers of ps that can say how much is left.
+func (g *Gateway) pollUsageOf(ctx context.Context, ps []providers.Provider) {
+	for _, p := range ps {
 		if u, ok := p.(Usage); ok {
 			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			if err := u.PollUsage(pctx); err != nil {
