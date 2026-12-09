@@ -9,6 +9,7 @@ func init() {
 		"Open beside":                      "在旁边打开",
 		"In a column of its own · ⌘-click": "在单独一栏打开 · ⌘-点击",
 		"Close this column":                "关闭这一列",
+		"Conversation columns":             "对话列",
 		"The conversation goes on · ⌘W":    "对话照常进行 · ⌘W",
 		"Plan {0}/{1}":                     "计划 {0}/{1}",
 		"Waiting for approval: {0}":        "等待批准：{0}",
