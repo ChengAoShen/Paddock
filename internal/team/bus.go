@@ -58,6 +58,7 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		Mode        string          `json:"mode"`
 		Reason      string          `json:"reason"`
 		Duration    json.RawMessage `json:"duration"`
+		On          bool            `json:"on"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return mcpbus.Errorf("bad arguments: %v", err), nil
@@ -65,6 +66,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 	switch tool {
 	case mcpbus.ToolsetCall:
 		return h.toolset(session), nil
+	case mcpbus.BrowserCall:
+		return h.browserState(session, a.On), nil
 	case "list_teammates":
 		return h.listTeammates(me)
 	case "send_message":

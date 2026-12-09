@@ -122,6 +122,10 @@ type Meta struct {
 	// it: StopIdle (idle.go). Empty for a stop by the person; cleared when
 	// it resumes.
 	StopReason string `json:"stop_reason,omitempty"`
+	// Browser is the agents' browser of this machine for the session
+	// (browser.go): "" when it has none, BrowserReady until it is first
+	// used or turned on by hand, BrowserOn from then on.
+	Browser string `json:"browser,omitempty"`
 	// Node is the machine the session runs on (a node's name; empty for
 	// this one) and Offline is set while that node is disconnected.
 	Node    string `json:"node,omitempty"`

@@ -12,6 +12,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("MCPBUS_TEST_BROWSER") == "1" {
+		fakeBrowserMain() // browser_test.go
+		return
+	}
 	if os.Getenv("MCPBUS_TEST_SERVER") == "1" {
 		if err := Main(); err != nil {
 			os.Exit(1)

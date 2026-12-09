@@ -90,6 +90,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				if w != nil {
 					nui.StatePill(c, a, w)
 				}
+				if a.Browser == client.BrowserOn {
+					nui.Pill(c, nui.T("Browser"), nui.ToneGray).Tooltip(nui.T("The browser's tools are added to this conversation"))
+				}
 
 			})
 			if width >= 560 || p.Phone { // two columns of a 1440 window (592) keep it
@@ -541,6 +544,9 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		}
 		if item(nui.T("Deliverables"), "photo.on.rectangle", "").Chosen() {
 			p.Go("/deliverables?session=" + a.ID)
+		}
+		if a.Browser != "" {
+			browserItem(m, p, a)
 		}
 		if full {
 			ok, why := canCompact(d)

@@ -67,7 +67,12 @@ func Main() error {
 		}
 		return r, nil
 	}
+	changed := make(chan struct{}, 1)
+	br := newBrowserBus(os.Getenv(EnvBrowser), post, changed) // browser.go
 	call := func(ctx context.Context, tool string, args json.RawMessage) (Result, error) {
+		if br.handles(tool) {
+			return br.call(ctx, tool, args)
+		}
 		if tool != "wait_for_message" {
 			return post(ctx, tool, args)
 		}
@@ -76,6 +81,7 @@ func Main() error {
 	if os.Getenv(EnvRole) == "secretary" {
 		return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", SecretaryTools(), call)
 	}
+	go br.watch(toolsetPoll)
 	ownWeb := os.Getenv(EnvWeb) == "own"
 	set := func() string {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -88,7 +94,6 @@ func Main() error {
 	}
 	var mu sync.Mutex
 	cur := set()
-	changed := make(chan struct{}, 1)
 	if cur == SetSolo {
 		go watchSet(set, toolsetPoll, func(s string) {
 			mu.Lock()
@@ -99,8 +104,9 @@ func Main() error {
 	}
 	tools := func() []Tool {
 		mu.Lock()
-		defer mu.Unlock()
-		return ToolsOf(cur, ownWeb)
+		now := cur
+		mu.Unlock()
+		return append(ToolsOf(now, ownWeb), br.tools()...)
 	}
 	return ServeDynamic(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", tools, call, changed)
 }

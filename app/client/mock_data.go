@@ -104,8 +104,18 @@ func seed(now time.Time) *mockState {
 			Model: "deepseek-v4-pro", ModelIcon: "deepseek", Device: "build-server", Status: StatusQueued, Activity: "Queued until build-server is free",
 			Started: ago(6 * m), Updated: ago(6 * m)},
 	}
+	// The agents' browser is the Studio Mac's: its conversations may use
+	// it, and the frontend's has (for its screenshot).
+	for i := range w.Agents {
+		if x := &w.Agents[i]; x.Device == "Studio Mac" && x.Role != RoleSubagent {
+			x.Browser = BrowserReady
+			if x.ID == "a-frontend" {
+				x.Browser = BrowserOn
+			}
+		}
+	}
 
-	passkeyDiff := `--- a/internal/auth/passkey.go
+	passkeyDiff :=`--- a/internal/auth/passkey.go
 +++ b/internal/auth/passkey.go
 @@ -12,8 +12,24 @@ import (
  // Passkeys stores WebAuthn credentials per user.

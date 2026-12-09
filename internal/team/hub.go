@@ -19,6 +19,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
 	"paddock/internal/browser"
 	"paddock/internal/mcpbus"
@@ -53,11 +55,11 @@ type Options struct {
 	MCPCommand string
 	MCPArgs    []string
 	MCPEnv     []string
-	// Browser gives sessions run on this machine the `browser` MCP server
-	// too: Paddock's own browser (internal/browser) driven through
-	// Playwright MCP, unless its settings in Home turn it off.
-	// BrowserCommand and BrowserArgs start it; default this executable
-	// with "mcp-browser".
+	// Browser gives sessions run on this machine Paddock's own browser
+	// (internal/browser) driven through Playwright MCP, unless its settings
+	// in Home turn it off: added to a conversation when its agent first
+	// uses it (browserSpec). BrowserCommand and BrowserArgs start
+	// Playwright MCP's server; default this executable with "mcp-browser".
 	Browser        bool
 	BrowserCommand string
 	BrowserArgs    []string
@@ -339,25 +341,38 @@ func (h *Hub) MCPServers(meta agentd.Meta) []acp.McpServer {
 		env = append(env, acp.EnvVariable{Name: mcpbus.EnvRole, Value: agentd.RoleSecretary})
 		return []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
 	}
-	out := []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
-	if s, ok := h.browserServer(meta); ok {
-		out = append(out, s)
+	if spec, ok := h.browserSpec(meta); ok {
+		b, _ := json.Marshal(spec)
+		env = append(env, acp.EnvVariable{Name: mcpbus.EnvBrowser, Value: string(b)})
+		if meta.Browser == "" {
+			_ = h.m.SetBrowser(meta.ID, agentd.BrowserReady)
+		}
+	} else if meta.Browser != "" {
+		_ = h.m.SetBrowser(meta.ID, "")
 	}
-	return out
+	return []acp.McpServer{{Name: "paddock", Command: h.opts.MCPCommand, Args: h.opts.MCPArgs, Env: env}}
 }
 
-// browserServer is the `browser` MCP server of a session on this machine
-// (sessions on nodes do not get it: the browser is this machine's).
-func (h *Hub) browserServer(meta agentd.Meta) (acp.McpServer, bool) {
+// browserSpec is how the `paddock` server of a session on this machine
+// reaches the browser (sessions on nodes have none: the browser is this
+// machine's). Its agent is given the browser's tools once it uses the
+// browser (internal/mcpbus, browser.go): through the tools-changed
+// notice when its program asks for the list again then, else through one
+// tool that runs them by name.
+func (h *Hub) browserSpec(meta agentd.Meta) (mcpbus.BrowserSpec, bool) {
 	if !h.opts.Browser || meta.Node != "" || !browser.New(h.opts.Home).Settings.AgentsOn() {
-		return acp.McpServer{}, false
+		return mcpbus.BrowserSpec{}, false
 	}
 	if _, err := exec.LookPath("npx"); err != nil {
 		h.log.Debug("no browser MCP server", "err", browser.ErrNoNode)
-		return acp.McpServer{}, false
+		return mcpbus.BrowserSpec{}, false
 	}
-	return acp.McpServer{Name: "browser", Command: h.opts.BrowserCommand, Args: h.opts.BrowserArgs,
-		Env: []acp.EnvVariable{{Name: browser.EnvHome, Value: h.opts.Home}}}, true
+	mode := mcpbus.BrowserProxy
+	if a := agentcfg.Find(meta.Agent); a != nil && a.ToolsChanged {
+		mode = mcpbus.BrowserTools
+	}
+	return mcpbus.BrowserSpec{Mode: mode, Command: append([]string{h.opts.BrowserCommand}, h.opts.BrowserArgs...),
+		Env: []string{browser.EnvHome + "=" + h.opts.Home}}, true
 }
 
 // PromptPrefix hands the agent what it should know before its next

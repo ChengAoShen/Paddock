@@ -92,6 +92,9 @@ type AgentdMeta struct {
 	// StopReason is "idle" when the Hub stopped it after it was idle a
 	// while (a finished team member): asleep, not broken.
 	StopReason string `json:"stop_reason,omitempty"`
+	// Browser is the agents' browser for the session: "" none, "ready"
+	// (it adds its tools when first used), "on" (they are added).
+	Browser string `json:"browser,omitempty"`
 	// AutoCompact: Paddock compacts its context between turns.
 	AutoCompact *AutoCompact `json:"auto_compact,omitempty"`
 	// View is "terminal" in terminal mode ("" or "conversation" otherwise).

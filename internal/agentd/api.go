@@ -32,6 +32,7 @@ import (
 //	POST /v1/sessions/{id}/cancel                 cancel the current turn (CancelRequest: drop or keep the queue)
 //	POST /v1/sessions/{id}/stop                   stop the agent
 //	POST /v1/sessions/{id}/resume                 restart a stopped session
+//	POST /v1/sessions/{id}/browser                add the browser's tools to it (browser.go)
 //	GET  /v1/sessions/{id}/tasks                  the agent's background tasks (BackgroundTask)
 //	POST /v1/sessions/{id}/tasks/{tid}/stop       stop one
 //	POST /v1/sessions/{id}/goal                   set, pause, resume or stop its goal (GoalRequest, goal.go)
@@ -149,6 +150,9 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
 		meta, err := m.Resume(r.Context(), r.PathValue("id"))
 		reply(w, meta, err)
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/browser", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, ok, m.AttachBrowser(r.PathValue("id")))
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/tasks", func(w http.ResponseWriter, r *http.Request) {
 		list, err := m.Tasks(r.Context(), r.PathValue("id"))

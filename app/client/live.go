@@ -472,7 +472,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent, Mode: mode, ModeUntil: until,
 			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
 			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, StartedAs: s.SignIn.Name(), SignedInAs: s.SignInNow.Name(), Status: st, Activity: activity, Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
-			Started: s.Created, Updated: s.Updated, View: viewOf(s.View), AutoCompact: s.AutoCompact, Asleep: st == StatusStopped && s.StopReason == "idle"})
+			Started: s.Created, Updated: s.Updated, View: viewOf(s.View), AutoCompact: s.AutoCompact, Asleep: st == StatusStopped && s.StopReason == "idle", Browser: s.Browser})
 	}
 	if tl.err == nil && aerr == nil {
 		l.applyTeams(w, tl, sessions, byID)
