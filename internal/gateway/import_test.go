@@ -51,7 +51,7 @@ func TestImportAccount(t *testing.T) {
 	t.Setenv("CODEX_HOME", hubCodex)
 	f := false
 	var logs strings.Builder
-	g, errs := New(&config.Config{Discover: &f, Providers: []config.Provider{{ID: "codex", Kind: "codex", Homes: []string{hubCodex}}}},
+	g, errs := New(&config.Config{Discover: &f, OwnLogins: map[string]bool{"codex": true}, Providers: []config.Provider{{ID: "codex", Kind: "codex", Homes: []string{hubCodex}}}},
 		slog.New(slog.NewTextHandler(&logs, nil)))
 	if len(errs) > 0 {
 		t.Fatal(errs)
