@@ -460,7 +460,7 @@ func (a *App) treeFilterBox(c *ui.Context, k *Tokens) {
 	ui.Row(c).Height(22).Grow(8).MinWidth(0).Margin(0, 2, 0, 6).Padding(0, 2, 0, 6).Gap(4).Radius(RBtn).Background(k.Well).
 		Tooltip(T("Filter the projects") + " (⌘⇧F)").Children(func() {
 		Icon(c, "magnifyingglass", 11).TextColor(k.Text3)
-		in := ui.TextInputBase(c, &a.nav.filter).Grow(1).MinWidth(0).FontSize(FSXs).Placeholder(T("Filter")).Label(T("Filter the projects"))
+		in := ui.TextInputBase(c, &a.nav.filter).Grow(1).MinWidth(0).FontSize(FSXs).Label(T("Filter the projects"))
 		if a.nav.focus {
 			a.nav.focus = false
 			in.Focus()
