@@ -49,6 +49,9 @@ type state struct {
 	removing map[string]bool
 	errs     map[string]string
 	routed   bool // the route's ?tab= was read
+	// unfolded are a phone detail's long lists opened whole, by item and
+	// list ("<id> needs", "<id> skills").
+	unfolded map[string]bool
 }
 
 func view(c *ui.Context, p *nui.Page) {

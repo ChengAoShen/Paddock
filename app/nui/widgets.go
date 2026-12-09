@@ -84,15 +84,31 @@ func PageHead(c *ui.Context, title, sub string, trailing func()) ui.Element {
 // headTitleMin is the least room a page head keeps for its title.
 const headTitleMin = 220
 
+// PageGap is the room between a page's head (its title, the line under it
+// and its controls) and the first thing under it, the same on every page:
+// a page whose column has a gap of its own takes the head's margin away.
+const PageGap = 16
+
+// headTitleH is the height of a page title's line (FSH1); headAround is
+// the room above and below it the head's controls may take to be centred
+// on it.
+const (
+	headTitleH = 28
+	headAround = 4
+)
+
 // PageHeadBy is PageHead whose line under the title the page builds (sub,
 // nil for none), for a line of several pieces. The title stays at the top
-// of the head however tall trailing is; trailing sits at its bottom.
+// of the head however tall trailing is. Trailing sits on the title's row,
+// centred on the title (a part taller than the title and the room around
+// it hangs from the head's top), and under the title only where the two
+// would not fit side by side.
 func PageHeadBy(c *ui.Context, title string, sub, trailing func()) ui.Element {
 	k := Tok(c)
 	// The title keeps room for a line of its own: where the trailing part
 	// leaves it less, that part goes under it (Subscriptions' figures
 	// stood the title up one character a line in a narrow window).
-	return ui.Row(c).Wrap().AlignItems(ui.End).Gap(16).Margin(4, 0, 16, 0).Children(func() {
+	return ui.Row(c).Wrap().AlignItems(ui.Start).Gap(16).Margin(4, 0, PageGap, 0).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(headTitleMin).Gap(4).AlignSelf(ui.Start).Children(func() {
 			ui.Text(c, title).FontSize(FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text)
 			if sub != nil {
@@ -100,7 +116,7 @@ func PageHeadBy(c *ui.Context, title string, sub, trailing func()) ui.Element {
 			}
 		})
 		if trailing != nil {
-			trailing()
+			ui.Row(c).MinHeight(headTitleH + 2*headAround).MarginTop(-headAround).AlignItems(ui.Center).Gap(8).Children(trailing)
 		}
 	})
 }

@@ -273,7 +273,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			case rowSent:
 				column(c, func() { sentBubble(c, p, st, d) })
 			}
-		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
+		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.Phone)).Selectable().Label(nui.T("Conversation"))
 		list.Children(func() {
 			if len(rows) == 0 {
 				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
@@ -936,11 +936,14 @@ func relPath(dir string, locs []string) string {
 }
 
 // TopAlign sets a short conversation at the top of the page instead of its
-// bottom: for the store screenshots only.
+// bottom on a desktop too: for the store screenshots only.
 var TopAlign bool
 
-func listJustify() ui.Align {
-	if TopAlign {
+// listJustify is where a conversation shorter than its page sits: at its
+// bottom, by the composer, on a desktop; at its top on a phone, where its
+// first line came under a screenful of nothing (the Secretary's brief).
+func listJustify(phone bool) ui.Align {
+	if TopAlign || phone {
 		return ui.Start
 	}
 	return ui.End

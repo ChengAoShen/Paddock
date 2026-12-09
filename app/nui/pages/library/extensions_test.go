@@ -367,3 +367,128 @@ func TestBusyWords(t *testing.T) {
 		t.Errorf("zh: %q", got)
 	}
 }
+
+// A row of cards that scrolls sideways shows whole columns and a part of
+// the next at its edge, at any width: at 1440 its last card was cut
+// wherever the window put the edge, at 1280 none peeked at all.
+func TestRowShowsWholeColumnsAndAPeek(t *testing.T) {
+	for room := float32(340); room <= 1700; room += 5 {
+		hero := float32(heroW)
+		if room < heroRowMin {
+			hero = 0
+		}
+		tw := rowTileW(room, hero, 12)
+		avail := room - 4
+		if hero > 0 {
+			avail -= hero + 12
+		}
+		whole := float32(int((avail + 12) / (tw + 12)))
+		peek := (avail - whole*(tw+12)) / tw
+		if tw < tileMin || whole < 1 || peek < .2 || peek > .45 {
+			t.Errorf("room %.0f: cards %.0f wide, %.0f whole columns and %.2f of the next", room, tw, whole, peek)
+		}
+	}
+	// All of them fit: as they are, none cut.
+	if got := rowTileW(1400, heroW, 2); got != tileW {
+		t.Errorf("two columns in 1400: %.0f wide", got)
+	}
+}
+
+// A phone's detail folds its long lists to three lines, each opened by its
+// own button: superpowers' needs and its skills ran over two screens.
+func TestPhoneDetailFoldsLongLists(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	m := client.NewMock(false)
+	m.SetCatalogState(false, false, 0, 0)
+	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: true, NoSampleChip: true})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/library", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTesterWith(a.PhoneView("/library"), 390, 844, ui.TesterOptions{})
+	for range 3 {
+		tt.Frame()
+	}
+	if err := tt.Click("superpowers"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	boxes := func() int {
+		n := 0
+		for _, e := range tt.AccessAll() {
+			if e.Role == ui.RoleCheckBox {
+				n++
+			}
+		}
+		return n
+	}
+	if n := boxes(); n != 3 {
+		t.Errorf("%d skills folded, want 3", n)
+	}
+	has(t, tt, "Show 5 more", "Show 15 more")
+	tt.Scroll(195, 500, 0, 600) // the skills' button, under the fold of the sheet
+	for range 3 {
+		tt.Frame()
+	}
+	if err := tt.Click("Show 5 more"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if n := boxes(); n != 8 {
+		t.Errorf("%d skills opened, want 8", n)
+	}
+	has(t, tt, "Show fewer", "Show 15 more")
+}
+
+// An item installed from the catalog says what it does in the interface's
+// language, from the catalog (a collection's skill by its own line); one
+// from elsewhere, or that the catalog has no words for, says its own.
+func TestInstalledSummaryInTheLanguage(t *testing.T) {
+	defer nui.SetLang("en")
+	entries := map[string]client.CatalogItem{
+		"skill:a/one": {ID: "skill:a/one", Name: "one", Summary: client.Words{En: "Does one thing.", Zh: "做一件事。"}},
+		"skill:a/set": {ID: "skill:a/set", Name: "set", Skills: []client.CatalogSkill{{Name: "two", Summary: client.Words{En: "Does two.", Zh: "做两件。"}}}},
+	}
+	own := "SKILL.md's words"
+	for _, c := range []struct {
+		lang, name, from, want string
+	}{
+		{"zh", "one", "skill:a/one", "做一件事。"},
+		{"en", "one", "skill:a/one", "Does one thing."},
+		{"zh", "two", "skill:a/set", "做两件。"},
+		{"zh", "three", "skill:a/set", own},
+		{"zh", "mine", "", own},
+		{"zh", "gone", "skill:a/gone", own},
+	} {
+		nui.SetLang(c.lang)
+		l := client.LibraryItem{Name: c.name, Description: own}
+		if c.from != "" {
+			l.From = &client.LibrarySource{Catalog: c.from}
+		}
+		if got := itemSummary(l, entries); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.lang, c.name, got, c.want)
+		}
+	}
+
+	// And on the page: the sample's humanizer, in Chinese.
+	_, tt := extApp(t, "/library?tab=installed", nil)
+	nui.SetLang("zh")
+	client.SetLanguage("zh", true)
+	defer client.SetLanguage("en", true)
+	for range 3 {
+		tt.Frame()
+	}
+	if tt.HasText("Rewrites text so it no longer sounds machine-written.") || !tt.HasText("让 Agent 标出文本中 26 类 AI 味写法") {
+		t.Errorf("humanizer's English description in Chinese: %q", tt.Texts())
+	}
+}
+
+// An archived repository is not among the popular.
+func TestPopularLeavesOutArchived(t *testing.T) {
+	got := popular([]client.CatalogItem{{ID: "a", Stars: 9, Flags: []string{"archived"}}, {ID: "b", Stars: 5}, {ID: "c", Stars: 7}})
+	if len(got) != 2 || got[0].ID != "c" || got[1].ID != "b" {
+		t.Fatalf("%+v", got)
+	}
+}
