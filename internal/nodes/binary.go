@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -97,8 +98,9 @@ var buildMu sync.Mutex
 //  1. home/bin/paddock-GOOS-GOARCH[.exe] put there by hand (no sidecar),
 //     or fetched or built for this version (its sidecar says so);
 //  2. this executable, when it is the CLI (Self) and the node's platform
-//     is this machine's;
-//  3. the CLI shipped with the app (Bundled), for this machine's platform;
+//     is this machine's, and it needs no dynamic loader (see needsLoader);
+//  3. the CLI shipped with the app (Bundled), for this machine's platform,
+//     and needing no dynamic loader;
 //  4. built from Paddock's source (PADDOCK_SRC, or, in a development
 //     build, the module around the working directory) with GOOS/GOARCH
 //     and CGO_ENABLED=0;
@@ -125,12 +127,12 @@ func DefaultBinary(src BinarySource) BinaryFinder {
 		}
 		local := goos == runtime.GOOS && goarch == runtime.GOARCH
 		if src.Self && local {
-			if exe, err := os.Executable(); err == nil && !strings.HasSuffix(strings.TrimSuffix(exe, ".exe"), ".test") {
+			if exe, err := os.Executable(); err == nil && !strings.HasSuffix(strings.TrimSuffix(exe, ".exe"), ".test") && !needsLoader(exe) {
 				return exe, nil
 			}
 		}
 		if src.Bundled != "" && local {
-			if fi, err := os.Stat(src.Bundled); err == nil && fi.Mode().IsRegular() {
+			if fi, err := os.Stat(src.Bundled); err == nil && fi.Mode().IsRegular() && !needsLoader(src.Bundled) {
 				return src.Bundled, nil
 			}
 		}
@@ -164,6 +166,26 @@ func DefaultBinary(src BinarySource) BinaryFinder {
 		}
 		return pre, nil
 	}
+}
+
+// needsLoader reports whether path is an ELF executable linked
+// dynamically (it names a program interpreter, such as glibc's
+// ld-linux.so), as a Linux build made with cgo is: it runs only where the
+// same C library is, and a node may lack it or have another version (it
+// then fails to start with "not found", status 127). Mach-O and PE
+// executables, and what cannot be read, are taken as they are.
+func needsLoader(path string) bool {
+	f, err := elf.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_INTERP {
+			return true
+		}
+	}
+	return false
 }
 
 // cached reports whether path is a copy to use: one put there by hand
