@@ -24,7 +24,7 @@ import (
 )
 
 func init() {
-	nui.Register(nui.PageDef{Head: "rules", Title: "Rules", MaxWidth: 1080, View: view})
+	nui.Register(nui.PageDef{Head: "rules", Title: "Rules", View: view})
 }
 
 const (

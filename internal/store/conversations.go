@@ -552,6 +552,25 @@ func (s *Store) SetArchived(ids []string, archived bool) error {
 	})
 }
 
+// Hidden lists the sessions off the lists: archived or deleted (not yet
+// purged).
+func (s *Store) Hidden() ([]string, error) {
+	rows, err := s.db.Query(`SELECT id FROM sessions WHERE archived != '' OR deleted != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // SoftDelete marks sessions deleted; they are purged PurgeAfter later.
 func (s *Store) SoftDelete(ids []string) error {
 	return s.inTx(func(tx *sql.Tx) error {

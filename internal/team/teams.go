@@ -353,6 +353,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 			TaskText: req.Description},
 	})
 	if err != nil {
+		h.dropTeam(t.ID) // a start that failed leaves no empty team behind
 		return TeamStatus{}, err
 	}
 	_, _ = h.db.UpdateTeam(t.ID, func(x *store.Team) { x.Lead = lead.ID })

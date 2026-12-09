@@ -31,7 +31,7 @@ import (
 var homeRel = regexp.MustCompile(`^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\Users\\[^\\]+)`)
 
 func init() {
-	nui.Register(nui.PageDef{Head: "browser", Title: "Browser", MaxWidth: 1100, View: view})
+	nui.Register(nui.PageDef{Head: "browser", Title: "Browser", View: view})
 }
 
 // Local is this computer's browser, under Paddock's home: the one the

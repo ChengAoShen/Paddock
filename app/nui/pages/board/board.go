@@ -823,6 +823,11 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 					p.Go("/board?view=graph&project=" + pid)
 				}
 			})
+			for _, pr := range w.Projects {
+				if mark := nui.ProjectMark(pr); pr.ID == pid && mark != "" {
+					ui.Text(c, mark).FontSize(13).TextColor(k.Orange).SingleLine().MarginTop(-6)
+				}
+			}
 			for _, t := range tasks {
 				if t.ProjectID != pid {
 					continue

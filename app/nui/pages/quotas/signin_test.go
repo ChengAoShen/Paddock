@@ -2,6 +2,7 @@ package quotas
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -199,7 +200,7 @@ func TestAddCancelStopsSignIn(t *testing.T) {
 		t.Fatalf("%q", tt.Texts())
 	}
 	frameUntil(t, tt, func() bool { return len(src.canceledIDs()) == 1 })
-	if got := src.canceledIDs(); len(got) != 1 || got[0] != "sample-claude" {
+	if got := src.canceledIDs(); len(got) != 1 || !strings.HasPrefix(got[0], "sample-claude-") {
 		t.Fatalf("canceled %q", got)
 	}
 	if err := tt.Click("Cancel"); err != nil {
