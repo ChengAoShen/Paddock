@@ -35,11 +35,11 @@ type Target struct {
 	// Base is the gateway's root URL; Key the token agents send it.
 	Base string
 	Key  string
-	// Info is what Paddock knows of Model (FactsAt), which each program is
+	// Info is what Paddock knows of Model (SetPool), which each program is
 	// told in its own words; a field left zero is not known, and a window
 	// not known is told as modelinfo.Unknown.
 	Info modelinfo.Info
-	// Pool is what the gateway lists (PoolAt): a program whose config
+	// Pool is what the gateway lists (SetPool): a program whose config
 	// holds a list of models gets them all beside Model, so its own model
 	// picker offers them and a conversation switches among them in place.
 	Pool []modelinfo.Listed
@@ -68,15 +68,12 @@ func (w *Wiring) others() []*Wiring {
 	return out
 }
 
-// FactsAt is what the gateway at base lists of model ("" when it cannot be
-// asked or does not list it).
-func FactsAt(base, model string) modelinfo.Info {
-	list, err := modelinfo.Fetch(context.Background(), base)
-	if err != nil {
-		return modelinfo.Info{}
-	}
-	in, _ := modelinfo.Find(list, model)
-	return in
+// SetPool fills in Info and Pool from list, the gateway's model list: the
+// model's window told in the program's config, the others for its model
+// picker.
+func (t *Target) SetPool(list []modelinfo.Listed) {
+	t.Info, _ = modelinfo.Find(list, t.Model)
+	t.Pool = list
 }
 
 // State is where an agent points now, read from its config.
@@ -140,10 +137,8 @@ func (w *Wiring) Doc(path string) (edit.Doc, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	rec := w.man.file(path)
-	if rec == nil {
+	if w.man.file(path) == nil {
 		w.man.Files = append(w.man.Files, FileRecord{Path: path, Format: f, Existed: orig != nil})
-		rec = &w.man.Files[len(w.man.Files)-1]
 	}
 	r := &recDoc{Doc: d, man: w.man, path: path, orig: orig}
 	w.docs[path] = r

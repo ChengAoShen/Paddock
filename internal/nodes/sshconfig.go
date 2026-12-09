@@ -10,7 +10,6 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -406,9 +405,6 @@ func addKnownHost(file, hostname string, key ssh.PublicKey) error {
 	_, err = fmt.Fprintln(f, knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key))
 	return err
 }
-
-// portOf parses a port, 0 when not a number.
-func portOf(s string) int { n, _ := strconv.Atoi(s); return n }
 
 // SSHHost is a host the user's ssh config names, as the add-a-machine
 // sheet offers it.

@@ -31,7 +31,7 @@ func TestToolSets(t *testing.T) {
 		}
 		return m
 	}
-	all, own := names(Tools()), names(ToolsFor(true))
+	all, own := names(ToolsOf(SetTeam, false)), names(ToolsOf(SetTeam, true))
 	for _, keep := range []string{"list_teammates", "send_message", "read_inbox", "wait_for_message", "delegate", "consult", "report",
 		"share", "present", "request_mode", "generate_image", "vision"} {
 		if !all[keep] || !own[keep] {
@@ -91,7 +91,7 @@ func TestProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if len(c.Tools) != len(Tools()) {
+	if len(c.Tools) != len(ToolsOf(SetTeam, false)) {
 		t.Errorf("tools %d", len(c.Tools))
 	}
 	for _, tl := range c.Tools {

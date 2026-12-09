@@ -2,7 +2,6 @@ package agentd
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -734,5 +733,3 @@ func realPath(p string) string {
 		cur = parent
 	}
 }
-
-var errNoGuard = errors.New("no guard")

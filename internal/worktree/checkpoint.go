@@ -241,17 +241,3 @@ func Restore(dir, session string, n int) (backup Checkpoint, err error) {
 	}
 	return backup, nil
 }
-
-// Delete removes all of a session's checkpoint refs.
-func Delete(dir, session string) error {
-	list, err := Checkpoints(dir, session)
-	if err != nil {
-		return err
-	}
-	for _, c := range list {
-		if _, err := git(dir, nil, "update-ref", "-d", fmt.Sprintf("%s%s/%d", RefPrefix, session, c.N)); err != nil {
-			return err
-		}
-	}
-	return nil
-}

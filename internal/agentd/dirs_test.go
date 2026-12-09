@@ -40,7 +40,7 @@ func TestListDirs(t *testing.T) {
 		"~/Projects/docs":                "",
 		filepath.Join(home, "Projects/"): "app docs lib",
 	} {
-		l, err := ListDirs(home, path)
+		l, err := ListDirsIn(Roots{Home: home}, path)
 		if err != nil {
 			t.Fatalf("ListDirs(%q): %v", path, err)
 		}
@@ -52,16 +52,16 @@ func TestListDirs(t *testing.T) {
 		}
 	}
 	for _, path := range []string{base, "/", "..", "~/..", "~/escape", "~/Projects/away", outside} {
-		_, err := ListDirs(home, path)
+		_, err := ListDirsIn(Roots{Home: home}, path)
 		var he *httpError
 		if !errors.As(err, &he) || he.code != http.StatusForbidden {
 			t.Errorf("ListDirs(%q): %v, want refused", path, err)
 		}
 	}
-	if _, err := ListDirs(home, "~/nope"); err == nil || !strings.Contains(err.Error(), "no folder") {
+	if _, err := ListDirsIn(Roots{Home: home}, "~/nope"); err == nil || !strings.Contains(err.Error(), "no folder") {
 		t.Errorf("missing folder: %v", err)
 	}
-	if _, err := ListDirs(home, "~/Projects/notes.txt"); err == nil {
+	if _, err := ListDirsIn(Roots{Home: home}, "~/Projects/notes.txt"); err == nil {
 		t.Errorf("a file is no folder to list")
 	}
 }
@@ -76,12 +76,12 @@ func TestListDirsRefused(t *testing.T) {
 	}
 	os.Chmod(shut, 0)
 	defer os.Chmod(shut, 0o700)
-	_, err := ListDirsSoon(home, "Downloads")
+	_, err := ListDirsInSoon(Roots{Home: home}, "Downloads")
 	var he *httpError
 	if !errors.As(err, &he) || he.code != http.StatusForbidden || !strings.Contains(err.Error(), "has not allowed Paddock") {
 		t.Fatalf("got %v", err)
 	}
-	if l, err := ListDirsSoon(home, ""); err != nil || len(l.Dirs) != 1 {
+	if l, err := ListDirsInSoon(Roots{Home: home}, ""); err != nil || len(l.Dirs) != 1 {
 		t.Fatalf("home: %+v %v", l, err)
 	}
 }

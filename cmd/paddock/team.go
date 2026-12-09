@@ -8,7 +8,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/mcpbus"
 	"paddock/internal/team"
@@ -38,10 +36,7 @@ func runTeam(cfg *config.Config, log *slog.Logger, args []string) {
 	if len(args) == 0 {
 		fatal("usage: paddock team start|list|show|messages|watch")
 	}
-	base := "http://" + agentdAddr()
-	if !agentd.NewRemote(agentdAddr()).Ping(context.Background()) {
-		fatal("agentd is not running at %s (start it with `paddock agentd`, or set PADDOCK_AGENTD)", agentdAddr())
-	}
+	base := agentdBase()
 	switch args[0] {
 	case "start":
 		fs := flag.NewFlagSet("team start", flag.ExitOnError)

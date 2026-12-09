@@ -149,6 +149,11 @@ func TestFactsAt(t *testing.T) {
 		w.Write([]byte(`{"data":[{"id":"codex/gpt-6-luna","context_window":272000,"reasoning_efforts":["low"]}]}`))
 	}))
 	defer gw.Close()
+	FactsAt := func(base, model string) modelinfo.Info {
+		t := Target{Model: model}
+		t.SetPool(PoolAt(base))
+		return t.Info
+	}
 	if in := FactsAt(gw.URL, "codex/gpt-6-luna"); in.Window != 272000 || len(in.Efforts) != 1 {
 		t.Errorf("listed: %+v", in)
 	}
