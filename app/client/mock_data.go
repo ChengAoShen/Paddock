@@ -388,7 +388,7 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		add(Item{Kind: "thought", Time: at(51.8), Duration: 14, Text: "The user wants WebAuthn discoverable credentials. The backend lives in internal/auth (Go), the web client in web/src/routes/signin. " +
 			"I should map the current auth flow first, then split: backend handlers to Codex, the form to Antigravity (it did the design system), and ask OpenCode on the build server for a security pass."})
 		add(Item{Kind: "tool", Time: at(51), Tool: &ToolCall{ID: "tc1", Title: "Read docs/auth.md", Kind: "read", Status: "completed", Locations: []string{"docs/auth.md"}, Output: "312 lines"}})
-		add(Item{Kind: "subagent", Time: at(47), Sub: &SubAgentRef{Name: "Explore", Task: "Map the sign-in flow: routes, handlers, session cookies, tests", Status: StatusDone, Duration: 371, Tools: 23,
+		add(Item{Kind: "subagent", Time: at(47), Sub: &SubAgentRef{ToolCall: "a-explore", Name: "Explore", Task: "Map the sign-in flow: routes, handlers, session cookies, tests", Status: StatusDone, Duration: 371, Tools: 23,
 			Steps: []*ToolCall{
 				{ID: "e1", Title: "Search \"signin\" in web/src", Kind: "search", Status: "completed"},
 				{ID: "e2", Title: "Read web/src/routes/signin/+page.svelte", Kind: "read", Status: "completed", Locations: []string{"web/src/routes/signin/+page.svelte"}},

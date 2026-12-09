@@ -415,6 +415,41 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	}
 }
 
+// InProgram is a sub-agent the agent's program runs itself (Claude Code's
+// Task, Codex's spawned agents): its steps are in its parent's
+// conversation, it has none of its own to open.
+func InProgram(ag client.Agent) bool { return ag.Role == client.RoleSubagent && ag.ParentID != "" }
+
+// OpenAgent opens ag's conversation for a click on el (⌘-click: beside the
+// one shown). An in-program sub-agent's is its parent's, shown at its
+// card (TakeSubSeek).
+func (a *App) OpenAgent(el ui.Element, ag client.Agent) {
+	to := ag.ID
+	if InProgram(ag) {
+		to = a.seekSub(ag.ParentID, ag.ID)
+	}
+	if !Beside(a, el, to) {
+		a.Go("/session/" + to)
+	}
+}
+
+// seekSub asks parent's conversation to show sub's card; it returns parent.
+func (a *App) seekSub(parent, sub string) string {
+	if a.subSeek == nil {
+		a.subSeek = map[string]string{}
+	}
+	a.subSeek[parent] = sub
+	return parent
+}
+
+// TakeSubSeek is the in-program sub-agent whose card the conversation of
+// parent is to show, once: OpenAgent asked for it.
+func (a *App) TakeSubSeek(parent string) string {
+	id := a.subSeek[parent]
+	delete(a.subSeek, parent)
+	return id
+}
+
 // IsHistory is a conversation that handed its work to another: the
 // history of the one that took it over, not a row of a tree.
 func IsHistory(a client.Agent) bool { return a.Role == client.RoleHistory || a.HandedTo != "" }
@@ -520,8 +555,8 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 				StatusDot(c, ag.Status, 7)
 			}
 		})
-		if row.Clicked() && !Beside(a, row, ag.ID) {
-			a.Go("/session/" + ag.ID)
+		if row.Clicked() {
+			a.OpenAgent(row, ag)
 		}
 		a.SplitLinks(c, w, ag.ID, float32(6+(depth+1)*14))
 		if open {

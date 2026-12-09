@@ -60,6 +60,9 @@ type App struct {
 	lists   listsState
 	prefs   prefStore
 	inbox   inboxState
+	// subSeek: by a conversation's id, the sub-agent whose card it is to
+	// show (OpenAgent).
+	subSeek map[string]string
 
 	themeKey string // the appearance and accent the tokens were made for
 }

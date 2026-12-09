@@ -64,6 +64,9 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		state += " · " + nui.DurationText(dur)
 	}
 	title := nui.T("Sub-agent")
+	if member(w, sub.SessionID) {
+		title = nui.T("Member")
+	}
 	if sub.Name != "" && sub.Name != "Sub-agent" {
 		title += " · " + sub.Name
 	}
@@ -119,6 +122,49 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	})
 }
 
+// member is whether session id is a member of the team (delegated, with a
+// conversation of its own), not one of its program's sub-agents.
+func member(w *client.Workspace, id string) bool {
+	if w == nil || id == "" {
+		return false
+	}
+	for _, a := range w.Agents {
+		if a.ID == id {
+			return a.Role != client.RoleSubagent
+		}
+	}
+	return false
+}
+
+// subCardOf is the item of det's conversation that is the card of the
+// sub-agent id (the sidebar opened it): the card of its tool call (the Hub
+// names it "<parent>:<tool call>"), its session's, or else the one of its
+// name.
+func subCardOf(det *client.SessionDetail, w *client.Workspace, id string) string {
+	call := strings.TrimPrefix(id, det.Agent.ID+":")
+	name := ""
+	if w != nil {
+		for _, a := range w.Agents {
+			if a.ID == id {
+				name = a.Name
+			}
+		}
+	}
+	byName := ""
+	for _, it := range det.Items {
+		if it.Kind != "subagent" || it.Sub == nil {
+			continue
+		}
+		switch {
+		case it.Sub.SessionID == id, it.Sub.ToolCall != "" && it.Sub.ToolCall == call:
+			return it.ID
+		case byName == "" && name != "" && it.Sub.SessionID == "" && it.Sub.Name == name:
+			byName = it.ID
+		}
+	}
+	return byName
+}
+
 // subLive is the one line a closed card shows: what the sub-agent did or
 // said last while it works, how it ended once it has.
 func subLive(sub *client.SubAgentRef, status client.Status) (line, kind string) {
@@ -155,7 +201,7 @@ func subSessionCard(c *ui.Context, p *nui.Page, it *client.Item, title, state st
 	if b.Hovered() {
 		b.Background(k.Hover)
 	}
-	if b.Clicked() {
+	if b.Clicked() && !nui.Beside(p.App, b, sub.SessionID) {
 		p.Go("/session/" + sub.SessionID)
 	}
 	b.Children(func() {

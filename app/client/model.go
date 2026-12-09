@@ -822,13 +822,16 @@ type ToolCall struct {
 
 // SubAgentRef is a sub-agent the agent started, folded in its conversation.
 type SubAgentRef struct {
-	SessionID string  `json:"session_id"`
-	Name      string  `json:"name"`
-	Task      string  `json:"task"`
-	Status    Status  `json:"status"`
-	Duration  float64 `json:"duration"` // seconds
-	Summary   string  `json:"summary,omitempty"`
-	Tools     int     `json:"tools"`
+	SessionID string `json:"session_id"`
+	// ToolCall is the tool call that runs a sub-agent inside its parent's
+	// session: the Hub names that sub-agent "<parent>:<tool call>".
+	ToolCall string  `json:"tool_call,omitempty"`
+	Name     string  `json:"name"`
+	Task     string  `json:"task"`
+	Status   Status  `json:"status"`
+	Duration float64 `json:"duration"` // seconds
+	Summary  string  `json:"summary,omitempty"`
+	Tools    int     `json:"tools"`
 	// Steps are the tool calls of a sub-agent that runs inside its
 	// parent's session (Claude Code's Task/Agent tool), which has no
 	// session of its own to open: SessionID is empty then.
