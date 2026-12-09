@@ -1316,6 +1316,8 @@ type AccountStatus struct {
 	// Caps is what the plan offers beyond its models (the 1M context,
 	// fast mode), where the provider can say.
 	Caps *providers.Caps `json:"caps,omitempty"`
+	// Run is how a Claude account's runs actually go (claude_mode.go).
+	Run *RunStatus `json:"run,omitempty"`
 	// Sessions are the Paddock sessions on this account now: it answered
 	// their last request, within the last half hour.
 	Sessions []string `json:"sessions,omitempty"`
@@ -1336,7 +1338,7 @@ func (g *Gateway) Snapshot() Status {
 		for _, a := range p.Accounts() {
 			snap := a.State.Snapshot()
 			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
-				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()]}
+				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a)}
 			if cp != nil {
 				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
 					as.Caps = &c

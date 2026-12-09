@@ -423,6 +423,14 @@ type Account struct {
 	LongCredits []string `json:"long_credits,omitempty"`
 	Fast        []string `json:"fast,omitempty"`
 	FastNote    string   `json:"fast_note,omitempty"`
+	// How a Claude account's latest run actually ran: RunMode is
+	// "interactive" or "print" (claude -p, which uses more of the plan),
+	// RunWhy why, RunVersion the Claude Code that ran, and RunNote a line
+	// to show when it fell back to -p ("" for none).
+	RunMode    string `json:"run_mode,omitempty"`
+	RunWhy     string `json:"run_why,omitempty"`
+	RunVersion string `json:"run_version,omitempty"`
+	RunNote    string `json:"run_note,omitempty"`
 	// Sessions are the Paddock sessions on this account now (their last
 	// request was answered by it, lately).
 	Sessions []string `json:"sessions,omitempty"`

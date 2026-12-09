@@ -27,12 +27,15 @@ type RunMode struct {
 	At      time.Time `json:"at"`
 }
 
+// NotePrint is the page's line for an account whose runs fell back to -p.
+const NotePrint = "Running in -p mode, which uses more of the plan"
+
 // Note is one plain line for the page, "" when nothing is worth saying:
 // a -p run where the interactive mode was asked, which costs more of the
-// plan's allowance.
+// plan's allowance. Why says the reason.
 func (m RunMode) Note() string {
 	if m.Mode == ModePrint && m.Why != "" && m.Why != whyPrintChosen {
-		return "Running in -p mode, which uses more of the plan: " + m.Why
+		return NotePrint
 	}
 	return ""
 }
