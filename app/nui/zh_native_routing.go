@@ -20,6 +20,7 @@ var zhNativeRouting = map[string]string{
 	"Other conversations":              "其他对话",
 	"Outside Paddock":                  "Paddock 之外",
 	"Another conversation":             "另一个对话",
+	"No account took them":             "没有账号接下",
 	"Automatic":                        "自动",
 	"Used up":                          "已用完",
 	"No quota reading":                 "读不到额度",

@@ -139,3 +139,27 @@ func TestStepFlowCountsTheMocksRequests(t *testing.T) {
 		t.Errorf("%d → %d", before, after)
 	}
 }
+
+// Requests no account took (a model nothing in the pool serves, 404) end
+// in a box that says so: it was a nameless box that looked served.
+func TestFoldFlowUnservedHasAName(t *testing.T) {
+	w := &Workspace{Flow: &Flow{Windows: map[string][]FlowEdge{"1h": {
+		{Session: "s1", Model: "gpt-5.6-luna", Status: 404, Requests: 6, Errors: 6},
+		{Session: "s1", Model: "fakeq/fake-1", Provider: "fakeq", Upstream: "fake-1", AccountID: "key1", Account: "…ify9", Requests: 8},
+	}}}}
+	g := FoldFlow(w, "1h")
+	for _, n := range g.Cols[ColAccount] {
+		if n.Label == "" {
+			t.Errorf("an account box with no name: %+v", n)
+		}
+	}
+	found := false
+	for _, n := range g.Cols[ColAccount] {
+		if n.Label == NoAccountLabel && n.Errors == 6 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no box for the unserved requests: %+v", g.Cols[ColAccount])
+	}
+}
