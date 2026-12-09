@@ -123,9 +123,12 @@ func (s *Session) waitForAllowance(w *AllowanceWait) {
 	kept := *w
 	s.meta.Allowance = &kept // saved: the wait outlives a restart (keepWaits)
 	d := time.Until(w.Until) + allowanceMargin
-	var timer *time.Timer
-	timer = time.AfterFunc(d, func() { s.allowanceBack(timer) })
-	s.allowTimer = timer
+	// The timer's own turn is told apart by a number, not by the timer:
+	// its callback could run before the timer was assigned (a wait that
+	// is already over), which the race detector reported.
+	s.allowGen++
+	gen := s.allowGen
+	s.allowTimer = time.AfterFunc(d, func() { s.allowanceBack(gen) })
 	s.mu.Unlock()
 	s.save()
 	s.publish(EventAllowance, AllowanceEvent{State: "waiting", AllowanceWait: *w})
@@ -213,9 +216,9 @@ func (m *Manager) publishStored(id, kind string, data any) {
 }
 
 // allowanceBack ends the wait timer t started: the agent is told to go on.
-func (s *Session) allowanceBack(t *time.Timer) {
+func (s *Session) allowanceBack(gen int) {
 	s.mu.Lock()
-	if s.allowTimer != t || s.allow == nil || s.stopped {
+	if s.allowGen != gen || s.allowTimer == nil || s.allow == nil || s.stopped {
 		s.mu.Unlock()
 		return
 	}

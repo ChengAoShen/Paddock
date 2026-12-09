@@ -139,6 +139,7 @@ type Session struct {
 	// timer sends the agent on.
 	allow      *AllowanceWait
 	allowTimer *time.Timer
+	allowGen   int // which wait the timer belongs to
 	// Paddock's own auto-compaction (autocompact.go): the context use the
 	// agent last reported, the command it lists to compact, a turn that
 	// ended and was not yet looked at, a compaction running, and the use
