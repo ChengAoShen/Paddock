@@ -110,14 +110,16 @@ func messageItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.S
 }
 
 // barH is the height of a message's line of actions.
-const barH = 24
+const barH = 28
 
-// msgBar is a message's actions while the pointer is on it (a desktop's;
-// a phone has the long press), in the line kept for them under it: its
-// time, Copy, and by kind Edit & resend, Rewind and Fork, and the menu.
+// msgBar is the capsule of a message's actions while the pointer is on it
+// (a desktop's; a phone has the long press), in the line kept for it under
+// the message: its time, Copy, and by kind Edit & resend, Rewind and
+// Fork, and the menu.
 func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *client.Item, full bool, menu func(*ui.Menu)) {
 	k := nui.Tok(c)
-	ui.Row(c).Height(barH).Gap(1).AlignItems(ui.Center).Children(func() {
+	nui.Glass(c, ui.Row(c).Height(barH).Padding(0, 2).Gap(1).Radius(nui.RBtn).AlignItems(ui.Center)).
+		Background(k.GlassBG.Over(k.WindowTint)).Children(func() {
 		if !it.Time.IsZero() {
 			ui.Text(c, nui.Clock(it.Time)).FontSize(nui.FSXs).TextColor(k.Text3).Padding(0, 6).SingleLine().Tooltip(stamp(it.Time))
 		}
