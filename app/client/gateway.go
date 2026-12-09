@@ -357,7 +357,10 @@ func categoryOf(id, kind string, a GatewayAccount) string {
 	switch {
 	case strings.Contains(s, "ollama") || strings.Contains(s, "lmstudio") || strings.Contains(s, "local"):
 		return "local"
-	case kind == "codex" || kind == "copilot" || strings.Contains(s, "claude-sub") || strings.Contains(s, "subscription"):
+	// The kinds that run on a person's sign-in are subscriptions, with or
+	// without usage windows read yet (a Claude Team login has none at first).
+	case kind == "codex" || kind == "copilot" || kind == "claude" || kind == "antigravity" ||
+		kind == "gemini-cli" || kind == "grok" || strings.Contains(s, "claude-sub") || strings.Contains(s, "subscription"):
 		return "subscription"
 	case strings.Contains(s, "coding") || strings.Contains(s, "token-plan") || strings.Contains(s, "token_plan") || strings.Contains(s, "plan"):
 		return "coding-plan"
