@@ -262,7 +262,9 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	h.mu.Lock()
 	canLoad := h.caps[id]
 	h.mu.Unlock()
-	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: r.Model, Mode: firstNonEmpty(r.Mode, handoffMode(meta, agent)), Node: firstNonEmpty(meta.Node, "local"),
+	// It carries on in the old one's worktree, of the same repository: an
+	// agent added from it gets a worktree beside it, not inside it.
+	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Continues: id, Model: r.Model, Mode: firstNonEmpty(r.Mode, handoffMode(meta, agent)), Node: firstNonEmpty(meta.Node, "local"),
 		AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
 	create.FollowMeta(meta)
 	var prefix string

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,8 +24,10 @@ import (
 // Before 0.0.7 ids were made of where a sign-in was; what was saved under
 // such an id goes, on the first load, to the account signed in there now
 // (providers.Account.Legacy), merged with what the same person had under
-// another id: requests, tokens and costs only, since the person there may
-// have changed since (the vendor's windows are read again at once and a
+// another id: requests, tokens and costs, and the windows not renewed
+// since, shown (with when they were read) until the first read replaces
+// them; not a rest, since the person there may have changed (the vendor's
+// windows are read again at once and a
 // rest is learned again). Loading what was saved again changes nothing.
 
 // savedState is what the gateway keeps of saved state beyond the
@@ -117,9 +120,26 @@ func (g *Gateway) adopt() {
 }
 
 // usageOnly is what of a snapshot saved under a home's id goes to the
-// person signed in there now: the counts, not the windows or the rest.
+// person signed in there now: the counts, and the windows not renewed
+// since (shown as last read, Updated saying when, until the first read
+// replaces them), not the rest. Without them an upgraded Hub showed no
+// usage at all until its first five-minute read.
 func usageOnly(s pool.Snapshot) pool.Snapshot {
-	s.RestUntil, s.RestWhy, s.Windows, s.QuotaError = time.Time{}, "", nil, ""
+	now := pool.Now()
+	var ws map[string]pool.Window
+	for k, w := range s.Windows {
+		if !w.ResetAt.IsZero() && !w.ResetAt.After(now) {
+			continue // renewed since: what it said is wrong now
+		}
+		if ws == nil {
+			ws = map[string]pool.Window{}
+		}
+		ws[k] = w
+	}
+	if ws == nil {
+		s.Updated = time.Time{} // nothing read of the person kept
+	}
+	s.RestUntil, s.RestWhy, s.Windows, s.QuotaError = time.Time{}, "", ws, ""
 	return s
 }
 
@@ -200,6 +220,47 @@ func writeJSON(path string, v any) error {
 	return os.Rename(tmp, path)
 }
 
+// unreadRetries are when an account not read yet is tried again after the
+// start-up read, one after the other.
+var unreadRetries = []time.Duration{15 * time.Second, 60 * time.Second}
+
+// unread: an account of a provider that can tell its usage has none read
+// since the gateway started, nor saved from before.
+func (g *Gateway) unread() bool {
+	for _, p := range g.provs() {
+		if _, ok := p.(Usage); !ok {
+			continue
+		}
+		for _, a := range p.Accounts() {
+			if s := a.State.Snapshot(); s.Updated.IsZero() || s.QuotaError != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// renewLag is how long after a window's renewal its usage is read: the
+// vendor's count needs a moment to show it.
+const renewLag = 5 * time.Second
+
+// untilRenewal is how long until the next account's rest ends or used-up
+// window renews (pool.State.Renews), plus renewLag; an hour when none.
+func (g *Gateway) untilRenewal(now time.Time) time.Duration {
+	var next time.Time
+	for _, p := range g.provs() {
+		for _, a := range p.Accounts() {
+			if t := a.State.Renews(now); !t.IsZero() && (next.IsZero() || t.Before(next)) {
+				next = t
+			}
+		}
+	}
+	if next.IsZero() {
+		return time.Hour
+	}
+	return next.Sub(now) + renewLag
+}
+
 // Usage is implemented by providers that can ask how much of a plan is left.
 type Usage interface {
 	PollUsage(ctx context.Context) error
@@ -223,14 +284,37 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 	}
 	poll := func() { g.PollUsage(ctx) }
 	poll()
+	// An account the first read could not read (the network not up yet
+	// at login, a sign-in being refreshed) is read again soon, not five
+	// minutes later with the pages showing no usage meanwhile.
+	retries := slices.Clone(unreadRetries)
+	retry := time.NewTimer(time.Hour)
+	defer retry.Stop()
+	next := func() {
+		if len(retries) > 0 && g.unread() {
+			retry.Reset(retries[0])
+			retries = retries[1:]
+		}
+	}
+	next()
 	save := time.NewTicker(30 * time.Second)
 	usage := time.NewTicker(5 * time.Minute)
 	warm := time.NewTicker(time.Minute)
 	defer save.Stop()
 	defer usage.Stop()
 	defer warm.Stop()
+	// When an account's rest ends or a used-up window renews, its usage
+	// is read again at once (a little after, for the vendor to have it).
+	renew := time.NewTimer(time.Hour)
+	defer renew.Stop()
 	for {
+		renew.Reset(g.untilRenewal(pool.Now()))
 		select {
+		case <-retry.C:
+			poll()
+			next()
+		case <-renew.C:
+			poll()
 		case now := <-warm.C:
 			g.WarmUp(ctx, now)
 		case <-ctx.Done():

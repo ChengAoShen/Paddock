@@ -409,17 +409,18 @@ func agentName(w *client.Workspace, id string) string {
 				return t
 			}
 		}
-		return a.Name
+		return nui.RoleName(a)
 	}
 	return nui.T("An agent that is gone")
 }
 
 // agentLabel is an agent in the picker: its name and its team's.
 func agentLabel(w *client.Workspace, a client.Agent) string {
-	if t := taskTitle(w, a.TaskID); t != "" && t != a.Name {
-		return a.Name + " · " + t
+	n := nui.RoleName(a) // the Hub's "lead" in the views' language
+	if t := taskTitle(w, a.TaskID); t != "" && t != n {
+		return n + " · " + t
 	}
-	return a.Name
+	return n
 }
 
 func taskTitle(w *client.Workspace, id string) string {

@@ -47,7 +47,8 @@ type App struct {
 
 	ws                *client.Workspace
 	wsErr             error
-	hubSeen           time.Time // the last read with the Hub answering (hubnotice.go)
+	hubSeen           time.Time   // the last read with the Hub answering (hubnotice.go)
+	renewWake         *time.Timer // reads the workspace when a rest ends (renewwake.go)
 	fetching, refetch bool
 	srcGen            int // bumps when the source switches: older results are dropped
 
@@ -390,6 +391,12 @@ func ErrText(err error) string {
 			return T("Update Paddock on {0} to manage subscriptions from here; until then add them on that machine", re.Hub)
 		}
 		return T("{0} does not allow this from another machine", re.Hub)
+	}
+	// a sentence of agentd's the views know in their language
+	if rest, ok := strings.CutPrefix(err.Error(), "agentd: "); ok {
+		if s := AgentdText(rest); s != rest {
+			return s
+		}
 	}
 	return err.Error()
 }

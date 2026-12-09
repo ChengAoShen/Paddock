@@ -533,7 +533,7 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 				nested := r.ParentID != "" || r.Origin != ""
 				title := r.Title
 				if nested || title == "" {
-					title = r.Name
+					title = nui.RowName(r)
 				}
 				nui.Highlight(c, title, q, ui.Span{Weight: 600, Color: k.Text}).SingleLine().Shrink(1)
 				if nested {
@@ -600,9 +600,9 @@ func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversa
 			ui.Row(c).Gap(8).Children(func() {
 				title := r.Title
 				if r.ParentID != "" || r.Origin != "" {
-					title = r.Name + " · " + r.Title
+					title = nui.RowName(r) + " · " + r.Title
 				} else if title == "" {
-					title = r.Name
+					title = nui.RowName(r)
 				}
 				nui.Highlight(c, title, q, ui.Span{Weight: 600, Color: k.Text, Size: 15}).SingleLine().Grow(1).Shrink(1)
 				nui.Faint(c, nui.Ago(r.Updated)).Shrink(0)
