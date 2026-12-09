@@ -415,8 +415,15 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 				Question string `json:"question"`
 				Answer   string `json:"answer"`
 			} `json:"advisor"`
+			// Note names a quiet line of Paddock's own (internal/team:
+			// "team_tools", "browser"): the message is its words.
+			Note string `json:"note"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
+		if e.Kind == "notice" && m.Note != "" {
+			c.note(e.Time, m.Message, Note{Kind: m.Note, Severity: "info", Title: m.Message})
+			break
+		}
 		if e.Kind == "notice" && c.agentReview(e.Time, e.Data) { // review.go
 			break
 		}

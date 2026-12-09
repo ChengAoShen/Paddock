@@ -31,6 +31,11 @@ type Step struct {
 	Subagent string          `json:"subagent,omitempty"`
 	Result   string          `json:"result,omitempty"`
 	Say      string          `json:"say,omitempty"`
+	// Tools lists the tools of that MCP server (said as "tools: a,b,…"):
+	// the list the agent was first given, as a program that does not ask
+	// again does; with Relist it asks the server again first.
+	Tools  string `json:"tools,omitempty"`
+	Relist bool   `json:"relist,omitempty"`
 	// Perm asks permission for a tool call (said as "perm: <option id>"
 	// or "perm: cancelled"); Ask sends an elicitation/create form (said as
 	// "ask: <action> <content JSON>").
@@ -206,6 +211,20 @@ func (a *agent) runScript(ctx context.Context, sid, cwd string, steps []Step) (a
 			a.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
 				"content": []any{map[string]any{"type": "content", "content": acp.TextBlock(st.Result)}}})
 			a.say(sid, "subagent: "+st.Result+"\n")
+		case st.Tools != "":
+			c, err := a.client(ctx, sid, st.Tools)
+			if err == nil && st.Relist {
+				err = c.ListTools(ctx)
+			}
+			if err != nil {
+				a.say(sid, "tools: error "+err.Error()+"\n")
+				break
+			}
+			var names []string
+			for _, t := range c.Tools {
+				names = append(names, t.Name)
+			}
+			a.say(sid, "tools: "+strings.Join(names, ",")+"\n")
 		case st.Tool != "":
 			args := st.Args
 			if len(args) == 0 {

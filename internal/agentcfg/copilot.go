@@ -9,7 +9,7 @@ var copilotAgent = &Agent{
 	ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Bin: "copilot",
 	// Copilot CLI 1.0.123 (2026-12-09)
 	Can:  &Can{Verified: "1.0.123", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
-	Docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli", ACP: []string{"copilot", "--acp"}, ACPNative: true,
+	Docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli", ACP: []string{"copilot", "--acp"}, ACPNative: true, ToolsChanged: true,
 	Install: []Installer{
 		{Via: "npm", Cmd: "npm install -g @github/copilot"},
 		{Via: "brew", OS: unix, Cmd: "brew install --cask copilot-cli"},

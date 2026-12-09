@@ -14,6 +14,12 @@ var kimiAgent = &Agent{
 	// wired (the ask rules of kimiAsk)
 	Can:  &Can{Verified: "2.9.1", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 	Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
+	// Told the tools changed, it names the new ones to the model
+	// (<tools_added>) but sends their definitions only to a model it knows
+	// can load tools (capabilities dynamically_loaded_tools), and a
+	// conversation reloaded keeps the tools it settled on (2.9.1, seen
+	// with the fake model service)
+	SettledTools: true,
 	Install: []Installer{
 		{Via: "npm", Cmd: "npm install -g @moonshot-ai/kimi-code"},
 		{Via: "brew", OS: unix, Cmd: "brew install kimi-code"},

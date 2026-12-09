@@ -69,7 +69,7 @@ Claude Code 和 Codex 有两种跑法：经它们的 ACP 适配器，或者经 P
 每个对话都有 `paddock` 这个 MCP 服务器；旁支提问和顾问除外，它们只读（`internal/team/hub.go`、`internal/mcpbus`）。
 
 - **单独一个 Agent** 只拿到不需要队友的工具：`present`（把做好的文件或页面交给人看）、`request_mode`、`generate_image`、`vision`；自己不会搜网页的程序另有 `web_search`、`web_fetch`（Claude Code 和 Codex 用它们自己的）。
-- **在团队里**（团队超过一个人、多 Agent 团队或多版本团队的主控、由别的 Agent 派活的成员、有顾问的团队）另外拿到 `list_teammates`、`send_message`、`read_inbox`、`wait_for_message`、`delegate`、`report`、`consult`、`share`。工具列表变了，服务器会通知程序（`tools/list_changed`）。据报告 Codex、Qwen Code 和 OpenCode 不会重新取列表，所以它们单独的 Agent 加入团队后，要等对话重启才有团队工具。团队工具让 Codex、Kimi、Copilot、Goose 每个请求多出约 1.7–2k token，这就是单独的 Agent 不给它们的原因。
+- **在团队里**（团队超过一个人、多 Agent 团队或多版本团队的主控、由别的 Agent 派活的成员、有顾问的团队）另外拿到 `list_teammates`、`send_message`、`read_inbox`、`wait_for_message`、`delegate`、`report`、`consult`、`share`。工具列表变了，服务器会通知程序（`tools/list_changed`）。对着假的模型服务实测（2026-12-09）：Claude Code、Copilot CLI、Goose 会重新取列表；Codex（两种驱动）、Qwen Code、OpenCode 不会（`agentcfg` 的 `ToolsChanged`）。Kimi Code 2.9.1 会重新取，但只对它认为能"按需载入工具"的模型（模型能力 `dynamically_loaded_tools`）发新工具的定义，对额度池里的模型只在提醒里列出名字；它的对话重新载入后也还是开始时那套工具（`SettledTools`），所以单独的 Kimi 加入团队后，要到下一个新对话才有团队工具。不重新取的程序这样拿到团队工具：Qwen Code 和 OpenCode 只按名字列出 MCP 工具（`LazyTools`），团队工具每个请求只多约 60（Qwen）和 110（OpenCode）token，所以一开始就给全套；Codex 在加入团队后、空闲时由 Paddock 在它原来的对话上重新启动一次（session/load，上下文不丢），对话里出现一行"已为它接上团队工具"（`internal/team/toolset.go`）。团队工具让 Codex、Kimi、Copilot、Goose 每个请求多出约 1.7–2k token，这就是单独的 Agent 不给它们的原因。
 - **秘书 Bot** 有自己的一套工具（总览、审批、消息、建议；设置里允许时，还能回答常规审批、停止或恢复 Agent），没有浏览器。
 - **浏览器**服务器（`browser`，Playwright MCP 固定在 0.0.86，优先用 npm 缓存或已安装的那份）：设置里打开了 Agent 使用浏览器、并且找得到 `npx` 时，给本机的对话。Agent 最多等它启动 20 秒。
 

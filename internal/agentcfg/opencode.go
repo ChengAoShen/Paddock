@@ -12,7 +12,7 @@ var opencodeAgent = &Agent{
 	// OpenCode 2.4.6 (2026-12-09): it asks, with diffs, when its session
 	// is told permission "ask" (agentcfg.Apply, OPENCODE_CONFIG_CONTENT)
 	Can:  &Can{Verified: "2.4.6", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
-	Docs: "https://opencode.ai/docs", ACP: []string{"opencode", "acp"}, ACPNative: true,
+	Docs: "https://opencode.ai/docs", ACP: []string{"opencode", "acp"}, ACPNative: true, LazyTools: true,
 	Install: []Installer{
 		{Via: "npm", Cmd: "npm install -g @opencode/cli"},
 		{Via: "brew", OS: unix, Cmd: "brew install opencode"},
