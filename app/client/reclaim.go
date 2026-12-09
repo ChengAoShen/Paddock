@@ -1,0 +1,121 @@
+package client
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// Reclaiming what a team's finished members hold (internal/team
+// reclaim.go): their worktrees are removed only when the person confirms.
+
+// MemberWorktree is one member's worktree in the clean dialog.
+type MemberWorktree struct {
+	Session  string `json:"session"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Branch   string `json:"branch,omitempty"`
+	Changes  int    `json:"changes"`  // files with uncommitted changes
+	Unmerged int    `json:"unmerged"` // commits on none of the team's branches
+	// Safe: clean and merged (ticked by default). Blocked: "running" (its
+	// agent is at work) or "error" (it could not be checked: Error); it
+	// cannot be removed then.
+	Safe    bool   `json:"safe"`
+	Blocked string `json:"blocked,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Removed bool   `json:"removed,omitempty"`
+}
+
+// WorktreeCleaner is a source that can clean a team's member worktrees.
+type WorktreeCleaner interface {
+	// CleanWorktrees lists the task's member worktrees (dryRun) or removes
+	// those of the sessions in remove.
+	CleanWorktrees(ctx context.Context, taskID string, dryRun bool, remove []string) ([]MemberWorktree, error)
+}
+
+// CleanWorktrees is POST /v1/teams/{id}/worktrees/clean.
+func (a *Agentd) CleanWorktrees(ctx context.Context, team string, dryRun bool, remove []string) ([]MemberWorktree, error) {
+	var out struct {
+		Worktrees []MemberWorktree `json:"worktrees"`
+	}
+	body := map[string]any{"dry_run": dryRun}
+	if !dryRun {
+		body["remove"] = append([]string{}, remove...) // named: never "the safe ones" by omission
+	}
+	err := a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(team)+"/worktrees/clean", body, &out)
+	return out.Worktrees, err
+}
+
+func (l *Live) CleanWorktrees(ctx context.Context, taskID string, dryRun bool, remove []string) ([]MemberWorktree, error) {
+	out, err := l.agentd.CleanWorktrees(ctx, taskID, dryRun, remove)
+	if err == nil && !dryRun {
+		l.notify(Change{Kind: "workspace"})
+	}
+	return out, err
+}
+
+// IdleMinutes is the Hub's idle stop: a finished team member idle this
+// long is stopped (0: never).
+func (a *Agentd) IdleMinutes(ctx context.Context) (int, error) {
+	var out struct {
+		IdleMinutes *int `json:"idle_minutes"`
+	}
+	if err := a.do(ctx, http.MethodGet, "/v1/reclaim", nil, &out); err != nil {
+		return 0, err
+	}
+	if out.IdleMinutes == nil {
+		return 30, nil
+	}
+	return *out.IdleMinutes, nil
+}
+
+// SetIdleMinutes sets the Hub's idle stop.
+func (a *Agentd) SetIdleMinutes(ctx context.Context, n int) error {
+	return a.do(ctx, http.MethodPut, "/v1/reclaim", map[string]int{"idle_minutes": n}, nil)
+}
+
+// IdleStopper is a source whose Hub stops idle team members.
+type IdleStopper interface {
+	IdleMinutes(ctx context.Context) (int, error)
+	SetIdleMinutes(ctx context.Context, n int) error
+}
+
+func (l *Live) IdleMinutes(ctx context.Context) (int, error) { return l.agentd.IdleMinutes(ctx) }
+func (l *Live) SetIdleMinutes(ctx context.Context, n int) error {
+	return l.agentd.SetIdleMinutes(ctx, n)
+}
+
+// The sample's worktrees: one per finished worker of the task, the first
+// clean and merged, the next with uncommitted changes, the rest with
+// commits not merged.
+func (m *Mock) CleanWorktrees(ctx context.Context, taskID string, dryRun bool, remove []string) ([]MemberWorktree, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []MemberWorktree
+	i := 0
+	for _, a := range m.st.ws.Agents {
+		if a.TaskID != taskID || a.Role == RoleLead || a.Role == RoleSubagent || a.Role == RoleAdvisor || a.Branch == "" {
+			continue
+		}
+		w := MemberWorktree{Session: a.ID, Name: a.Name, Branch: a.Branch,
+			Path: "~/code/" + strings.ReplaceAll(strings.ToLower(taskID), " ", "-") + "/.paddock/worktrees/" + a.ID}
+		switch {
+		case a.Status == StatusRunning || a.Status == StatusWaiting:
+			w.Blocked = "running"
+		case i%3 == 0:
+			w.Safe = true
+		case i%3 == 1:
+			w.Changes = 2
+		default:
+			w.Unmerged = 3
+		}
+		i++
+		if !dryRun && w.Blocked == "" && slices.Contains(remove, a.ID) {
+			w.Removed = true
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}

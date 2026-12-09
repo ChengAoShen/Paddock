@@ -58,6 +58,7 @@ type App struct {
 	pair    pairState
 	toast   toastState
 	lists   listsState
+	clean   cleanState // cleanwt.go
 	prefs   prefStore
 	inbox   inboxState
 
