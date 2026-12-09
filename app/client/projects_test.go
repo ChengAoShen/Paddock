@@ -23,7 +23,7 @@ type fakeProjectsHub struct {
 }
 
 func (h *fakeProjectsHub) serve(t *testing.T) *httptest.Server {
-	h.status = map[string]string{"sa": "idle", "sd": "idle", "sg": "stopped", "sw": "waiting", "sk": "idle", "sk2": "running"}
+	h.status = map[string]string{"sa": "idle", "sd": "idle", "sg": "stopped", "sw": "waiting", "sk": "idle", "sk2": "running", "sx": "stopped"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"id":"codex","name":"Codex","icon":"codex","installed":true}]`)
@@ -33,7 +33,7 @@ func (h *fakeProjectsHub) serve(t *testing.T) *httptest.Server {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		s := func(id, repo string, gone bool) map[string]any {
-			return map[string]any{"id": id, "agent": "codex", "dir": repo, "status": h.status[id], "dir_gone": gone,
+			return map[string]any{"id": id, "agent": "codex", "dir": repo, "status": h.status[id], "dir_gone": gone, "disk_away": repo == "/p/away",
 				"created": "2026-12-06T10:00:00Z", "updated": "2026-12-06T10:05:00Z"}
 		}
 		json.NewEncoder(w).Encode([]map[string]any{
@@ -43,6 +43,7 @@ func (h *fakeProjectsHub) serve(t *testing.T) *httptest.Server {
 			s("sw", "/p/gonebusy", true),  // its folder deleted, an agent waits
 			s("sk", "/p/keep", false),
 			s("sk2", "/p/keep", false),
+			s("sx", "/p/away", false), // its disk not connected, stopped
 		})
 	})
 	mux.HandleFunc("GET /v1/conversations/hidden", func(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +86,9 @@ func projectNames(w *Workspace) []string {
 		if p.Gone {
 			n += " (gone)"
 		}
+		if p.Away {
+			n += " (away)"
+		}
 		out = append(out, n)
 	}
 	slices.Sort(out)
@@ -108,7 +112,7 @@ func TestProjectsGoneEveryWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := projectNames(w); !slices.Equal(got, []string{"gonebusy (gone)", "keep"}) {
+	if got := projectNames(w); !slices.Equal(got, []string{"away (away)", "gonebusy (gone)", "keep"}) {
 		t.Fatalf("projects %v", got)
 	}
 	for _, x := range w.Tasks {
@@ -144,7 +148,7 @@ func TestProjectsGoneEveryWay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := projectNames(w); !slices.Equal(got, []string{"gonebusy (gone)"}) {
+		if got := projectNames(w); !slices.Equal(got, []string{"away (away)", "gonebusy (gone)"}) {
 			t.Fatalf("after remove: %v", got)
 		}
 	}
@@ -153,6 +157,13 @@ func TestProjectsGoneEveryWay(t *testing.T) {
 	h.mu.Lock()
 	h.status["sw"] = "stopped"
 	h.mu.Unlock()
+	w, _ = open().Workspace(ctx)
+	// The project on the disk that is not connected stays, with its
+	// conversation, whatever its agents do.
+	if got := projectNames(w); !slices.Equal(got, []string{"away (away)"}) || len(w.Agents) != 1 || !w.Projects[0].NoNewWork() {
+		t.Fatalf("left: %v %+v", got, w.Agents)
+	}
+	h.hidden["sx"] = true // removed from the list
 	w, _ = open().Workspace(ctx)
 	if len(w.Projects) != 0 || len(w.Tasks) != 0 || len(w.Agents) != 0 {
 		t.Fatalf("left: %v %+v %+v", projectNames(w), w.Tasks, w.Agents)
@@ -181,7 +192,7 @@ func TestMockProjectsFollowArchive(t *testing.T) {
 	if err != nil || len(rows) == 0 {
 		t.Fatalf("archived rows %d, %v: the archive must keep them", len(rows), err)
 	}
-	m.SetProjectGone(w.Projects[0].ID, true)
+	m.SetProjectFolder(w.Projects[0].ID, "gone")
 	w, _ = m.Workspace(ctx)
 	if !w.Projects[0].Gone {
 		t.Fatal("gone mark lost")

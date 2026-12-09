@@ -824,8 +824,8 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 				}
 			})
 			for _, pr := range w.Projects {
-				if pr.ID == pid && pr.Gone {
-					ui.Text(c, nui.T("Folder no longer exists")).FontSize(13).TextColor(k.Orange).SingleLine().MarginTop(-6)
+				if mark := nui.ProjectMark(pr); pr.ID == pid && mark != "" {
+					ui.Text(c, mark).FontSize(13).TextColor(k.Orange).SingleLine().MarginTop(-6)
 				}
 			}
 			for _, t := range tasks {

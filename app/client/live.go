@@ -444,7 +444,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			if br == "" && s.Worktree == "" {
 				br = s.Branch
 			}
-			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: br, Gone: s.DirGone})
+			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: br, Gone: s.DirGone, Away: s.DiskAway})
 		}
 		title := s.Title
 		if title == "" {

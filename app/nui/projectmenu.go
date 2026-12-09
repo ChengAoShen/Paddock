@@ -41,11 +41,7 @@ func (a *App) ProjectMenu(p client.Project) func(m *ui.Menu) {
 			return it
 		}
 		full := Can(a.Workspace(), "full")
-		hint := ""
-		if p.Gone {
-			hint = T("Its folder no longer exists")
-		}
-		if item("new", "plus", T("Start agents in this project"), p.Gone || !full, hint).Chosen() {
+		if item("new", "plus", T("Start agents in this project"), p.NoNewWork() || !full, ProjectMark(p)).Chosen() {
 			a.Go("/new?project=" + p.ID)
 		}
 		m.Separator()
@@ -53,6 +49,18 @@ func (a *App) ProjectMenu(p client.Project) func(m *ui.Menu) {
 			a.lists.proj = projectDialog{d: nodeDialog{open: true}, p: p}
 		}
 	}
+}
+
+// ProjectMark is the one line under a project whose folder is not there:
+// deleted, or on a disk that is not connected now ("" when it is there).
+func ProjectMark(p client.Project) string {
+	switch {
+	case p.Gone:
+		return T("Folder no longer exists")
+	case p.Away:
+		return T("Disk not connected")
+	}
+	return ""
 }
 
 // ProjectMenuButton is a project row's "…".

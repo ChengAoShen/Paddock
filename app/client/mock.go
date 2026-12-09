@@ -133,13 +133,14 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 	return w, nil
 }
 
-// SetProjectGone marks a sample project's folder gone from the disk (or
-// back), as a Hub's session list tells it.
-func (m *Mock) SetProjectGone(id string, gone bool) {
+// SetProjectFolder marks a sample project's folder as a Hub's session
+// list tells it: "gone" (deleted), "away" (its disk not connected) or ""
+// (there).
+func (m *Mock) SetProjectFolder(id, state string) {
 	m.mu.Lock()
 	for i := range m.st.ws.Projects {
 		if m.st.ws.Projects[i].ID == id {
-			m.st.ws.Projects[i].Gone = gone
+			m.st.ws.Projects[i].Gone, m.st.ws.Projects[i].Away = state == "gone", state == "away"
 		}
 	}
 	m.changedLocked()

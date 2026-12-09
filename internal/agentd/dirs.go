@@ -380,28 +380,6 @@ func (m *Manager) Roots() (Roots, error) {
 // recent projects leave them out.
 func (m *Manager) SetHidden(f func() map[string]bool) { m.hidden.Store(&f) }
 
-// markGone sets DirGone on this machine's sessions whose project folder
-// is no longer there, looking at each folder once.
-func markGone(list []Meta) {
-	gone := map[string]bool{}
-	for i, x := range list {
-		if x.Node != "" && !IsLocalNode(x.Node) {
-			continue
-		}
-		d := firstOf(x.Repo, x.Dir)
-		if d == "" || !filepath.IsAbs(d) {
-			continue
-		}
-		g, ok := gone[d]
-		if !ok {
-			_, err := os.Stat(d)
-			g = errors.Is(err, fs.ErrNotExist)
-			gone[d] = g
-		}
-		list[i].DirGone = g
-	}
-}
-
 func firstOf(s ...string) string {
 	for _, x := range s {
 		if x != "" {

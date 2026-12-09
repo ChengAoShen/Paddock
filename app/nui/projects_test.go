@@ -141,32 +141,35 @@ func TestProjectRemoveFromList(t *testing.T) {
 	}
 }
 
-// A project whose folder is gone says so in one line under its row (and
-// on the phone), offers no new work in it and keeps "Remove from list".
+// A project whose folder is not there (deleted, or on a disk that is not
+// connected) says so in one line under its row (and on the phone),
+// offers no new work in it and keeps "Remove from list".
 func TestProjectFolderGone(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	m := client.NewMock(false)
-	m.SetProjectGone("infra", true)
-	_, tt := projectApps(t, m, "/settings", 1440)
-	if !tt.HasText("Folder no longer exists") {
-		t.Fatalf("no mark: %q", tt.Texts())
-	}
-	if err := tt.RightClick("Platform"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !slices.Contains(tt.Menu(), "Remove from list…") {
-		t.Fatalf("menu %q", tt.Menu())
-	}
-	if err := tt.ChooseMenuItem("Start agents in this project"); err == nil {
-		t.Fatal("new work can start where the folder is gone")
-	}
-	if cards := newTaskCards(t, m); slices.Contains(cards, "Platform") {
-		t.Fatalf("New task offers Platform: %v", cards)
-	}
-	if p := phoneBoard(t, m); !p.HasText("Folder no longer exists") {
-		t.Fatalf("the phone has no mark: %q", p.Texts())
+	for state, mark := range map[string]string{"gone": "Folder no longer exists", "away": "Disk not connected"} {
+		m := client.NewMock(false)
+		m.SetProjectFolder("infra", state)
+		_, tt := projectApps(t, m, "/settings", 1440)
+		if !tt.HasText(mark) {
+			t.Fatalf("%s: no mark: %q", state, tt.Texts())
+		}
+		if err := tt.RightClick("Platform"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !slices.Contains(tt.Menu(), "Remove from list…") {
+			t.Fatalf("%s: menu %q", state, tt.Menu())
+		}
+		if err := tt.ChooseMenuItem("Start agents in this project"); err == nil {
+			t.Fatalf("%s: new work can start where the folder is not there", state)
+		}
+		if cards := newTaskCards(t, m); slices.Contains(cards, "Platform") {
+			t.Fatalf("%s: New task offers Platform: %v", state, cards)
+		}
+		if p := phoneBoard(t, m); !p.HasText(mark) {
+			t.Fatalf("%s: the phone has no mark: %q", state, p.Texts())
+		}
 	}
 }
 
@@ -185,7 +188,8 @@ func TestProjectShots(t *testing.T) {
 		client.SetLanguage("en", true)
 	}()
 	m := client.NewMock(false)
-	m.SetProjectGone("paddock", true)
+	m.SetProjectFolder("paddock", "gone")
+	m.SetProjectFolder("web", "away")
 	a, tt := projectApps(t, m, "/settings", 1440)
 	a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 	tt.Frame()

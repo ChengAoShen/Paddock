@@ -44,7 +44,7 @@ func view(c *ui.Context, p *nui.Page) {
 			want := p.Query("project")
 			f.project = "new"
 			for _, pr := range w.Projects {
-				if pr.Gone {
+				if pr.NoNewWork() {
 					continue // nothing new starts where its folder is gone
 				}
 				if f.project == "new" || pr.ID == want {
@@ -148,7 +148,7 @@ func projects(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	}
 	grid.Children(func() {
 		for _, pr := range w.Projects {
-			if pr.Gone {
+			if pr.NoNewWork() {
 				continue // nothing new starts where its folder is gone
 			}
 			on := pr.ID == f.project

@@ -527,7 +527,7 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 				Badge(c, pending, 16).Tooltip(T("Awaiting approval · {0}", pending))
 			case !open && hotN > 0:
 				Badge(c, hotN, 16).Tooltip(T("{0} waiting or in error", hotN))
-			case row.Hovered() && p.ID != "" && !p.Gone:
+			case row.Hovered() && p.ID != "" && !p.NoNewWork():
 				add := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in this project")).Tooltip(T("Start agents in this project"))
 				add.Children(func() { ui.Text(c, "＋").FontSize(13) })
 				if add.Clicked() {
@@ -542,8 +542,8 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 				}
 			}
 		})
-		if p.Gone {
-			ui.Text(c, T("Folder no longer exists")).FontSize(FSXs).TextColor(k.Orange).SingleLine().Padding(0, 8, 2, 39).
+		if mark := ProjectMark(p); mark != "" {
+			ui.Text(c, mark).FontSize(FSXs).TextColor(k.Orange).SingleLine().Padding(0, 8, 2, 39).
 				Tooltip(p.Path)
 		}
 		if row.Clicked() {

@@ -13,7 +13,7 @@ func init() {
 		"Its {0} conversations are archived. You can restore them from Conversations.": "它的 {0} 个对话会被归档，可以在“对话”里恢复。",
 		"Files on disk stay as they are.":                                              "磁盘上的文件保持不动。",
 		"Folder no longer exists":                                                      "文件夹不存在",
-		"Its folder no longer exists":                                                  "它的文件夹不存在",
+		"Disk not connected":                                                           "磁盘未连接",
 	} {
 		zhNative[en] = zh
 	}
