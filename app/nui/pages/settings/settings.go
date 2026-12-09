@@ -37,6 +37,8 @@ type state struct {
 	rule *ruleForm
 	by   string  // the rules shown: "" (all), "agent", "project", "device", "pattern"
 	net  netForm // the Network section (network.go)
+	// scrolled: the Secretary section was scrolled to for ?section=secretary.
+	scrolled bool
 }
 
 func view(c *ui.Context, p *nui.Page) {
@@ -48,15 +50,15 @@ func view(c *ui.Context, p *nui.Page) {
 		} else {
 			nui.PhoneTitle(c, p, nui.T("Settings"))
 		}
-		if p.Query("section") == "secretary" {
-			secretary(c, p) // secretary.go: first when asked for
-		}
 		appearance(c, p)
 		messages(c, p)
-		teams(c, p) // idle.go
-		if p.Query("section") != "secretary" {
-			secretary(c, p)
+		// secretary.go: in its place, scrolled to once when asked for.
+		scroll := p.Query("section") == "secretary" && !st.scrolled
+		if scroll {
+			st.scrolled = true
 		}
+		secretary(c, p, scroll)
+		teams(c, p) // idle.go
 		data(c, p)
 		remoteSection(c, p, st)
 		network(c, p, st)
@@ -205,18 +207,14 @@ func data(c *ui.Context, p *nui.Page) {
 			hubLabel = nui.T("{0} · another machine's network", name)
 		}
 		if s.Source == "hub" && !pf.Phone && !pf.Browser && !pf.Sample {
-			// Joined to another machine's Hub: say which, and offer this
-			// machine as the Hub, asked on Devices, where running agents
-			// for that Hub stops first.
+			// Joined to another machine's Hub: say which. Making this
+			// machine the Hub is asked on Devices › Machines, this
+			// machine's row, where running agents for that Hub stop first.
 			name := currentHubName(p)
 			if name == "" {
 				name = nui.T("Another machine's network")
 			}
-			nui.SettingRow(c, nui.T("Source"), name, func() {
-				if nui.Btn(c, nui.T("Set as Hub"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					p.Go("/devices?sethub=1")
-				}
-			})
+			nui.SettingRow(c, nui.T("Source"), name, nil)
 			return
 		}
 		if pf.Phone {
@@ -298,7 +296,8 @@ func appSection(c *ui.Context, p *nui.Page, st *state) {
 }
 
 // remoteSection is the relay of this computer's Hub (desktop): on by
-// default, off for the local network and private networks only.
+// default, off for the local network and private networks only. On the
+// same local network a phone connects directly either way.
 func remoteSection(c *ui.Context, p *nui.Page, st *state) {
 	rs, ok := p.App.Backend().(nui.RelaySetting)
 	pf := p.App.Platform()
@@ -308,10 +307,10 @@ func remoteSection(c *ui.Context, p *nui.Page, st *state) {
 	d := nui.Load(p.App, "settings:relay", func(context.Context, client.Source) (bool, error) { return rs.RelayEnabled(), nil })
 	nui.GroupHead(c, nui.T("Phones & remote"))
 	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Relay for phones away from home"),
-			nui.T("End-to-end encrypted"), func() {
+		nui.SettingRow(c, nui.T("Use the relay when the phone is not on the same network"),
+			nui.T("End-to-end encrypted. On the same network the phone connects directly."), func() {
 				on := d.Value
-				if nui.Toggle(c, &on).Label(nui.T("Relay for phones away from home")).Disabled(!d.Ready || st.busy == "relay").Changed() {
+				if nui.Toggle(c, &on).Label(nui.T("Use the relay when the phone is not on the same network")).Disabled(!d.Ready || st.busy == "relay").Changed() {
 					run(p, st, "relay", func() error {
 						defer p.App.Update(func() { p.App.Reload("settings:relay") })
 						return rs.SetRelayEnabled(on)

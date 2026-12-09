@@ -12,7 +12,7 @@ import (
 // among the computers; a switch runs agents here too, for that Hub.
 // Turning it off takes this computer out of the Hub's computers, whose
 // conversations here stop: they are named first. Its menu makes this
-// computer the Hub: Set as Hub, here or in Settings › Data › Source.
+// computer the Hub: Set as Hub, on this machine's card.
 
 // nodeSwitch is the switch's work under way.
 type nodeSwitch struct {
@@ -109,11 +109,6 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 			return
 		}
 		go run()
-	}
-	// Settings › Data › Source's Set as Hub comes here to ask.
-	if p.Query("sethub") != "" {
-		p.Replace("/devices")
-		useThisAsHub(p, st, w, tn, ns)
 	}
 	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
 	card.PopoverMenu(func(m *ui.Menu) {
