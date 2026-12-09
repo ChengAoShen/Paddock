@@ -26,6 +26,7 @@ const (
 	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
 	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
 	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
+	rowSent                   // the person's message on its way, or not sent (composer.go)
 )
 
 type row struct {
@@ -130,6 +131,9 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if ss != nil && len(items) > 0 && hasRest(ss, ids) {
 		rows = append(rows, row{kind: rowRest, key: "\x00rest"})
 	}
+	if st.comp.sent != nil {
+		rows = append(rows, row{kind: rowSent, key: "\x00sent"})
+	}
 	rows = append(rows, queueRows(d)...)
 	// Where the approvals' cards are, for the strip's Answer (dock.go).
 	st.apRows = map[string]int{}
@@ -217,6 +221,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { signInPanel(c, p, d, w, full) })
 			case rowAllow:
 				column(c, func() { allowancePanel(c, p, d, full) })
+			case rowSent:
+				column(c, func() { sentBubble(c, p, st, d) })
 			}
 		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
 		list.Children(func() {

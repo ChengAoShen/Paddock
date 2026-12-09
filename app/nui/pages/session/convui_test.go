@@ -123,8 +123,8 @@ func TestConvShots(t *testing.T) {
 		w, h  int
 		do    func(tt *ui.Tester)
 	}{
-		{"wide", false, 1440, 1000, nil},
-		{"narrow", false, 540, 1000, nil},
+		{"wide", false, 1440, 1000, notSent},
+		{"narrow", false, 540, 1000, notSent},
 		{"wide-retry", true, 1440, 1000, nil},
 		{"wide-top", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100) }},
 		{"wide-hover", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "按钮应该在文字上方") }},
@@ -154,6 +154,17 @@ func TestConvShots(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// notSent puts a message that did not go at the end.
+func notSent(tt *ui.Tester) {
+	st := states["a-backend"]
+	st.comp.sent = &sentMsg{text: "顺便看看 store 包。", err: "无法连接 Hub"}
+	for i := 0; i < 3; i++ {
+		tt.Frame()
+		st.list.ScrollToEnd()
+		tt.Advance(time.Second)
 	}
 }
 

@@ -22,6 +22,7 @@ type composer struct {
 	ats     nui.Attachments
 	sel     int // the slash or mention menu's highlighted row
 	sending bool
+	sent    *sentMsg // the message last sent, until the Hub has it
 
 	// Asked by a key between frames, done by the next frame: insert the
 	// highlighted mention.
@@ -596,20 +597,81 @@ func sendAs(p *nui.Page, st *state, d *client.SessionDetail, how string) {
 			in.Files = append(in.Files, client.FileInput{Name: at.Name, Data: at.Data})
 		}
 	}
-	text, ats, picked := cp.text, cp.ats, cp.picked
-	cp.text, cp.ats, cp.picked, cp.sending, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, true, 0, ""
-	id := d.Agent.ID
+	m := &sentMsg{in: in, text: cp.text, ats: cp.ats, picked: cp.picked}
+	cp.text, cp.ats, cp.picked, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, 0, ""
 	st.list.ScrollToEnd()
+	deliver(p, st, d.Agent.ID, m)
+}
+
+// sentMsg is the person's message on its way: shown at the end of the
+// conversation as "Sending…" until the Hub has it, or "Not sent", with
+// Retry, when it refused it or could not be reached.
+type sentMsg struct {
+	in     client.PromptInput
+	text   string
+	ats    nui.Attachments
+	picked []string
+	err    string // why it was not sent; "" while sending
+}
+
+// deliver sends m to the session and keeps it shown until it is in.
+func deliver(p *nui.Page, st *state, id string, m *sentMsg) {
+	cp := &st.comp
+	cp.sent, cp.sending, m.err = m, true, ""
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		err := s.Prompt(ctx, id, in)
+		err := s.Prompt(ctx, id, m.in)
 		p.App.Update(func() {
 			cp.sending = false
-			if err != nil && cp.text == "" && len(cp.ats.List) == 0 {
-				cp.text, cp.ats, cp.picked = text, ats, picked
+			if cp.sent != m {
+				return
+			}
+			if err != nil {
+				m.err = nui.ErrText(err)
+			} else {
+				cp.sent = nil
 			}
 		})
 		return err
 	}, func() { p.App.Reload("session:" + id) })
+}
+
+// sentBubble is the message on its way, under the conversation: faint
+// while it goes; not sent, why, with Retry and Edit (back into the
+// composer).
+func sentBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	m := st.comp.sent
+	if m == nil {
+		return
+	}
+	k := nui.Tok(c)
+	ui.Column(c).Gap(4).Children(func() {
+		it := &client.Item{Kind: "user", Text: m.text}
+		ui.Column(c).Opacity(.6).Children(func() { userBubbleBody(c, p, it) })
+		if n := len(m.ats.List); n > 0 && m.text == "" {
+			ui.Row(c).Justify(ui.End).Children(func() { nui.Faint(c, nui.T("{0} attachments", n)) })
+		}
+		ui.Row(c).Justify(ui.End).Gap(6).AlignItems(ui.Center).Children(func() {
+			if m.err == "" {
+				nui.Faint(c, nui.T("Sending…"))
+				return
+			}
+			ui.Text(c, nui.T("Not sent: {0}", m.err)).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(1).MinWidth(0)
+			if nui.Btn(c, nui.T("Retry"), "", nui.BtnGhost, nui.BtnXs).Shrink(0).Clicked() {
+				deliver(p, st, d.Agent.ID, m)
+			}
+			if nui.Btn(c, nui.T("Edit"), "", nui.BtnGhost, nui.BtnXs).Shrink(0).Tooltip(nui.T("Put it back in the composer")).Clicked() {
+				cp := &st.comp
+				if cp.empty() {
+					cp.text, cp.ats, cp.picked = m.text, m.ats, m.picked
+				} else {
+					cp.text = m.text + "\n\n" + cp.text
+					cp.ats.List = append(cp.ats.List, m.ats.List...)
+					cp.picked = append(cp.picked, m.picked...)
+				}
+				cp.sent = nil
+			}
+		})
+	})
 }
 
 // sendTeam sends a draft that starts with "@Name " to that teammate, as

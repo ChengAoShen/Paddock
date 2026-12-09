@@ -20,6 +20,9 @@ func init() {
 		"Work":                             "工作",
 		"+{0} more waiting":                "另有 {0} 个待审批",
 		"Their cards are in the conversation": "其余的卡片在对话里",
+		"Sending…":                         "发送中…",
+		"Not sent: {0}":                    "未发送：{0}",
+		"Put it back in the composer":      "放回输入框",
 	} {
 		zhNative[en] = zh
 	}
