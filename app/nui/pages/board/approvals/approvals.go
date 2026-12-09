@@ -13,6 +13,7 @@
 package approvals
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -545,9 +546,11 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 		ui.Row(c).Gap(6).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(0).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, verb).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(0)
-				if ap.Command == "" && ap.Title != "" {
+				// what it is, in the words the conversation's card uses: its
+				// title; the tool's own name only when it gives none
+				if title := cmp.Or(ap.Title, ap.Tool); ap.Command == "" && title != "" {
 					ui.Text(c, "·").FontSize(nui.FSSm).TextColor(k.Text3).Padding(0, 5).Shrink(0)
-					ui.Text(c, ap.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).Tooltip(ap.Title)
+					ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).Tooltip(title)
 				}
 			})
 			if ap.Danger {
@@ -590,14 +593,9 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 			}
 			ui.Text(c, strings.Join(names, ", ")).FontSize(nui.FSSm).TextColor(k.Text3)
 		}
-		if ap.Dir != "" || ap.Tool != "" {
-			var parts []string
-			for _, s := range []string{ap.Tool, ap.Dir} {
-				if s != "" {
-					parts = append(parts, s)
-				}
-			}
-			nui.Faint(c, strings.Join(parts, " · ")).SingleLine()
+		if ap.Dir != "" {
+			// where; what (the tool's raw name: Edit, Bash) the line above says
+			nui.Faint(c, ap.Dir).SingleLine()
 		}
 		suggestion(c, p, ap, may) // the secretary's advice (suggestion.go)
 		if may {

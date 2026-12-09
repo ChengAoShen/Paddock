@@ -467,6 +467,8 @@ var extraShots = []shotCase{
 	// a toast, where it sits over a long page
 	{name: "settings-toast-zh-1440", path: "/settings", lang: "zh", w: 1440, h: 900, do: toast},
 	{name: "settings-toast-zh-1000", path: "/settings", lang: "zh", w: 1000, h: 800, do: toast},
+	// the board's approval queue, every card in it
+	{name: "board-approvals-zh-1440", path: "/board", lang: "zh", w: 1440, h: 2600},
 	{name: "settings-toast-zh-phone", path: "/settings", lang: "zh", phone: true, w: 402, h: 874, do: toast},
 	// group/auto's tiers, as its Customise opens them
 	{name: "routing-tiers-light", path: "/routing", lang: "en", w: 1440, h: 1600, do: click("Customise")},
