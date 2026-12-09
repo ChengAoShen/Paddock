@@ -16,7 +16,10 @@ type mockState struct {
 	sessions map[string]*SessionDetail
 	rules    []Rule
 	wfSpecs  map[string]WorkflowSpec // what each workflow starts (mock_workflows.go)
-	ownOut   map[string]Account      // own logins' accounts while kept out, by id (ownlogin.go)
+	// autoRules and autoRuns are the rules and their runs (mock_autorules.go).
+	autoRules []AutoRule
+	autoRuns  []AutoRuleRun
+	ownOut    map[string]Account // own logins' accounts while kept out, by id (ownlogin.go)
 }
 
 // Mock is a sample workspace that moves: agents' activity changes, quotas
@@ -47,6 +50,7 @@ type Mock struct {
 func NewMock(animate bool) *Mock {
 	m := &Mock{st: seed(time.Now()), subs: map[chan Change]struct{}{}, closed: make(chan struct{}), turns: map[string]bool{}, queued: map[string]PromptInput{}, gen: map[string]int{}, delay: 1500 * time.Millisecond}
 	seedWorkflows(m.st, time.Now())
+	seedAutoRules(m.st, time.Now())
 	seedAdvisor(m.st, time.Now())     // a team with an advisor (advisor.go)
 	mockMany(m.st, time.Now())        // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
 	mockMachines(m.st, time.Now())    // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
@@ -55,6 +59,8 @@ func NewMock(animate bool) *Mock {
 	zhAll(&m.st.sessions)
 	zhAll(&m.st.rules)
 	zhAll(&m.st.wfSpecs)
+	zhAll(&m.st.autoRules)
+	zhAll(&m.st.autoRuns)
 	if animate {
 		go m.run()
 	}
