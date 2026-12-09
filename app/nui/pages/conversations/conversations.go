@@ -504,6 +504,17 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 		row.Opacity(.72)
 	}
 	row.PopoverMenu(p.App.NodeMenu(node), nui.ContextLook(c))
+	// In a narrow window the project chip goes in the title's line: a
+	// column of its own left the texts too little room.
+	ww, _ := c.Size()
+	narrow := ww < 760
+	project := func() {
+		name := r.ProjectName
+		if name == "" {
+			name = nui.T("Other")
+		}
+		chip(c, "folder", name).MaxWidth(140).Shrink(0)
+	}
 	row.Children(func() {
 		m := ui.Box(c).Shrink(0).Children(func() { nui.Mark(c, r.Icon, r.ProgramName, 28) })
 		p.App.HoverCard(c, m, node)
@@ -519,16 +530,20 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 					nui.Highlight(c, r.Title, q, ui.Span{Color: k.Text3}).SingleLine().Shrink(2)
 				}
 				tags(c, p, w, r)
+				if narrow {
+					project()
+				}
 			})
 			ui.Row(c).Gap(4).MinWidth(0).Children(func() {
 				who := r.ProgramName
 				if r.Model != "" {
 					who += " · " + r.Model
 				}
-				// The program and model stay whole; where it sits gives way
-				// at its end (so it still reads) once the activity has.
-				ui.Text(c, who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(0)
-				ui.Text(c, "· "+where(r, w)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
+				// The activity gives way first, then where it sits, then the
+				// program and model (at their end): in a narrow column they
+				// would otherwise run under the project chip.
+				ui.Text(c, who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, "· "+where(r, w)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(2).MinWidth(0)
 				if r.Snippet != "" {
 					nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(4).MinWidth(0)
 				} else if r.Activity != "" {
@@ -536,12 +551,13 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 				}
 			})
 		})
-		name := r.ProjectName
-		if name == "" {
-			name = nui.T("Other")
+		if !narrow {
+			project()
 		}
-		chip(c, "folder", name).MaxWidth(140)
-		ui.Box(c).Width(84).Shrink(0).Children(func() { nui.Status(c, r.Status, "") })
+		st := ui.Box(c).Shrink(0).Children(func() { nui.Status(c, r.Status, "") })
+		if !narrow {
+			st.Width(84) // the statuses line up in a wide list
+		}
 		if r.Resumable && !r.Archived {
 			if nui.Btn(c.Key("resume:"+r.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 				p.App.ResumeNode(r.ID)

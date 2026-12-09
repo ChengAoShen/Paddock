@@ -175,14 +175,8 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 				switch {
 				case kind == kAdvised:
 					roleChip(c, nui.T("Executor"))
-				case kind == kReview && i == 0:
-					roleChip(c, nui.T("Implementer"))
-				case kind == kReview:
-					roleChip(c, nui.T("Reviewer"))
 				case kind == kGoal:
 					roleChip(c, nui.T("Agent"))
-				case kind == kWatch:
-					roleChip(c, nui.T("Watcher"))
 				case i == 0:
 					roleChip(c, nui.T("lead"))
 				case team == kVariants:
@@ -217,9 +211,6 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 				wf := f.workflow()
 				if wf.Preset == nil && wf.Kind == kSolo {
 					f.wfID = kLeadWorkers
-				}
-				if (kind == kSchedule || kind == kTrigger) && f.starts == kSolo {
-					f.starts = kLeadWorkers
 				}
 				f.members = append(f.members, fromDefaults(w, "worker", nth(w, len(f.members))))
 			}

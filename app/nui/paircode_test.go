@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
-	"rsc.io/qr"
 
 	"paddock/app/client"
 	"paddock/app/nui"
@@ -49,16 +48,11 @@ type realPairBackend struct {
 }
 
 func (b *realPairBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, error) {
-	code, err := qr.Encode(b.url, qr.L)
-	if err != nil {
-		return nil, err
-	}
-	code.Scale = 8
 	exp := time.Now().Add(10 * time.Minute)
 	if b.expired {
 		exp = time.Now().Add(-time.Second)
 	}
-	return &nui.PairingOffer{URL: b.url, QR: code.PNG(), Expires: exp, Perm: perm, Relay: "wss://relay.paddock.dev"}, nil
+	return &nui.PairingOffer{URL: b.url, Expires: exp, Perm: perm, Relay: "wss://relay.paddock.dev"}, nil
 }
 
 func newRealPairApp(t *testing.T, url string, lang string) *nui.App {

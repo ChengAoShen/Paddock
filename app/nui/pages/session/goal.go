@@ -21,12 +21,13 @@ func canGoal(d *client.SessionDetail) bool { return true }
 
 // goalNow sets, pauses, resumes or stops the goal at once. An older Hub
 // without the goal route gets Codex's /goal command, as a message.
-func goalNow(p *nui.Page, d *client.SessionDetail, action, objective string) {
+// check is the set goal's optional check command.
+func goalNow(p *nui.Page, d *client.SessionDetail, action, objective string, check ...string) {
 	id := d.Agent.ID
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		b, err := bgOps(s)
 		if err == nil {
-			err = b.ControlGoal(ctx, id, action, objective)
+			err = b.ControlGoal(ctx, id, action, objective, check...)
 		}
 		if err != nil && (errors.Is(err, client.ErrOldHub) || b == nil) && d.Agent.Program == "codex" {
 			cmd := action
@@ -86,7 +87,11 @@ func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ful
 			case client.GoalFailed:
 				col = k.RedFG
 			}
-			ui.Text(c, goalStatusText(g.Status)).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(0)
+			status := goalStatusText(g.Status)
+			if g.Checking && g.Status == client.GoalRunning {
+				status = nui.T("Checking…")
+			}
+			ui.Text(c, status).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(0).Tooltip(g.Check)
 			if !full {
 				return
 			}
@@ -101,7 +106,7 @@ func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ful
 				}
 			}
 			if nui.IconBtn(c, "rename", nui.T("Edit the goal"), 13).Clicked() {
-				st.bg.goal = &goalAsk{text: g.Objective, edit: true, open: true}
+				st.bg.goal = &goalAsk{text: g.Objective, check: g.Check, edit: true, open: true}
 			}
 			stop := nui.T("Stop the goal")
 			if !g.Active() {
@@ -112,6 +117,11 @@ func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ful
 			}
 		})
 		// Who runs the goal is in the tooltip: a line for it took room.
+		if g.Status == client.GoalRunning && !g.Checking && g.Checks > 0 {
+			// The agent said done, the check failed: it goes on.
+			text := nui.T("The check failed {0} times; the agent goes on", g.Checks)
+			ui.Text(c, text).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Padding(0, 12, 6, 33).Tooltip(g.Check)
+		}
 		if g.Status == client.GoalPaused || g.Status == client.GoalFailed {
 			if text := nui.GoalReasonText(g); text != "" {
 				ui.Text(c, text).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Padding(0, 12, 6, 33).Tooltip(text)

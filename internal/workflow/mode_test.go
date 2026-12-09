@@ -40,15 +40,6 @@ func TestRunModeReachesEveryNode(t *testing.T) {
 		}
 	}
 
-	r, err = e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Mode: "bypass"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
-	if a, v := rt.modeOf(r.Steps[0].Session), rt.modeOf(r.Steps[1].Session); a != "bypass" || v != "bypass" {
-		t.Fatalf("author in %q, reviewer in %q", a, v)
-	}
-
 	r, err = e.Start(StartRequest{Workflow: KindGoal, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Mode: "ask"}})
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +202,7 @@ func TestTeamRunContinuesAfterRestart(t *testing.T) {
 	}
 	defer e.Close()
 	waitUntil(t, "the lead told to carry on", 2*time.Second, func() bool { return len(rt.promptsOf(lead)) == 2 })
-	if p := rt.promptsOf(lead)[1]; !strings.Contains(p, "· continue 2]") || !strings.Contains(p, "Carry on with the task") {
+	if p := rt.promptsOf(lead)[1]; !strings.HasPrefix(p, "[Paddock brief] ") || !strings.Contains(p, "· continue 2)") || !strings.Contains(p, "Carry on with the task") {
 		t.Fatalf("continue prompt %q", p)
 	}
 	close(rt.hold)
@@ -231,7 +222,7 @@ func TestRuleRunToldItsEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.fire(x.ID, map[string]any{"kind": "webhook", "payload": map[string]any{"service": "api"}}, false)
+	r, err := e.fire(x.ID, map[string]any{"kind": "webhook", "payload": map[string]any{"service": "api"}}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

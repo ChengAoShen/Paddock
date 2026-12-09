@@ -43,7 +43,7 @@ func runTerm(cfg *config.Config, log *slog.Logger, args []string) {
 	back := fs.Bool("conversation", false, "switch the session back to conversation mode and exit")
 	hubID := fs.String("hub", "", "go through this paired hub (ID or name) instead of the local agentd")
 	via := fs.String("via", "", "with --hub: only try this route: lan | direct | relay")
-	addr := fs.String("agentd", agentd.DefaultListen, "the local agentd's address")
+	addr := fs.String("agentd", agentdAddr(), "the local agentd's address (default PADDOCK_AGENTD or 127.0.0.1:3536)")
 	_ = fs.Parse(args)
 	var session string
 	if fs.NArg() > 0 {

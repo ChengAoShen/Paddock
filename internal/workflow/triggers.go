@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -103,7 +104,7 @@ func (ts *triggerSet) close() {
 // fire fires the rule for an event a watcher saw; a firing that started
 // nothing is logged.
 func (ts *triggerSet) fire(r Rule, event map[string]any) error {
-	_, err := ts.e.fire(r.ID, event, false)
+	_, err := ts.e.fire(r.ID, event, false, nil)
 	if err != nil {
 		ts.e.log.Info("rule did not start a run", "rule", r.ID, "when", r.When.Kind, "err", err)
 	}
@@ -149,6 +150,9 @@ func sleep(ctx context.Context, c Clock, d time.Duration) error {
 
 func (ts *triggerSet) watchDone(ctx context.Context, r Rule) error {
 	for f := range ts.e.rt.Finishes(ctx, r.When.Place) {
+		if !f.work() {
+			continue // it only took in a Paddock note
+		}
 		ev := map[string]any{"kind": WhenDone, "place": f.Session, "summary": firstNonEmpty(f.Report, f.Text)}
 		if f.Name != "" {
 			ev["name"] = f.Name
@@ -156,9 +160,32 @@ func (ts *triggerSet) watchDone(ctx context.Context, r Rule) error {
 		if f.Status != "" {
 			ev["status"] = f.Status
 		}
-		ts.fire(r, ev)
+		if _, err := ts.e.fire(r.ID, ev, false, ts.e.chainOf(f.Prompt)); err != nil {
+			ts.e.log.Info("rule did not start a run", "rule", r.ID, "when", r.When.Kind, "err", err)
+		}
 	}
 	return nil
+}
+
+// runIDRe finds a run's id in a prompt (its marker).
+var runIDRe = regexp.MustCompile(`\brun_[0-9a-f]{12}\b`)
+
+// chainOf is the chain of rules whose run gave a place the work in
+// prompt: the run's chain (its rule alone for a run from before chains),
+// nil when no rule's run sent it.
+func (e *Engine) chainOf(prompt string) []string {
+	id := runIDRe.FindString(prompt)
+	if id == "" {
+		return nil
+	}
+	run, err := e.Run(id)
+	if err != nil || run.Rule == "" {
+		return nil
+	}
+	if len(run.Chain) > 0 {
+		return run.Chain
+	}
+	return []string{run.Rule}
 }
 
 // ---- git: refs, through fsnotify ----
@@ -588,7 +615,7 @@ func (e *Engine) Webhook(id, token string, event map[string]any) (*Run, error) {
 	if r.When.Kind != WhenWebhook || token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(r.When.Token)) != 1 {
 		return nil, errBadToken
 	}
-	return e.fire(id, event, false)
+	return e.fire(id, event, false, nil)
 }
 
 var errBadToken = errors.New("bad token")

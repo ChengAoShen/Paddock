@@ -52,8 +52,6 @@ func (e *Engine) raiseLimit(r *Run, le *LimitError) {
 	case "iterations":
 		what := "iterations"
 		switch r.Kind {
-		case KindReview:
-			what = "review rounds"
 		case KindPipeline:
 			what = "stages"
 		}

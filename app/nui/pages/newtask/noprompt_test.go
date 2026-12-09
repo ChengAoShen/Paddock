@@ -16,12 +16,12 @@ func TestPromptOptionalForSingleAgent(t *testing.T) {
 	}
 	f := newForm()
 	f.project = w.Projects[0].ID
-	f.members = membersFor(w, f.workflow(), f.starts)
+	f.members = membersFor(w, f.workflow())
 	if m := f.missing(w); m != "" {
 		t.Fatalf("a single agent with no prompt: %q", m)
 	}
 	f.wfID = kLeadWorkers
-	f.members = membersFor(w, f.workflow(), f.starts)
+	f.members = membersFor(w, f.workflow())
 	if m := f.missing(w); m != nui.T("Write a prompt to start.") {
 		t.Fatalf("lead + workers with no prompt: %q", m)
 	}
@@ -37,9 +37,8 @@ func TestPromptOptionalForSingleAgent(t *testing.T) {
 	for _, id := range []string{kVariants, kGoal, kPipeline} {
 		g := newForm()
 		g.project, g.wfID = f.project, id
-		g.members = membersFor(w, g.workflow(), g.starts)
+		g.members = membersFor(w, g.workflow())
 		g.stages = []stage{{Name: "a", Members: g.members}}
-		g.ref = "pr"
 		if m := g.missing(w); m == "" {
 			t.Errorf("%s with no prompt can start", id)
 		}
