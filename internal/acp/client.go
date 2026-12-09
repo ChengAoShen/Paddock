@@ -84,6 +84,12 @@ type sessionState struct {
 	// cancel ends in-flight permission requests when the turn is cancelled.
 	cancels map[int]context.CancelFunc
 	nextC   int
+	// prompting counts the prompts in flight; cancelled says the turn in
+	// flight was cancelled: a permission request or question the agent
+	// sends after that (it was already on its way) is answered cancelled
+	// at once, where it used to wait for a person and hold the turn open.
+	prompting int
+	cancelled bool
 }
 
 // Client is a running agent.
@@ -285,6 +291,23 @@ func (c *Client) track(id, root string, modes *SessionModeState, models *Session
 // through the Handler before Prompt returns. To stop a turn early call
 // Cancel; the turn then ends with StopCancelled.
 func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentBlock) (*PromptResponse, error) {
+	c.mu.Lock()
+	if s := c.sessions[sessionID]; s != nil {
+		if s.prompting == 0 {
+			s.cancelled = false
+		}
+		s.prompting++
+	}
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		if s := c.sessions[sessionID]; s != nil {
+			if s.prompting--; s.prompting == 0 {
+				s.cancelled = false
+			}
+		}
+		c.mu.Unlock()
+	}()
 	var res PromptResponse
 	if err := c.call(ctx, "session/prompt", PromptRequest{SessionID: sessionID, Prompt: blocks}, &res); err != nil {
 		return nil, err
@@ -321,6 +344,9 @@ func (c *Client) Cancel(sessionID string) error {
 	if s := c.sessions[sessionID]; s != nil {
 		for _, cancel := range s.cancels {
 			cancel()
+		}
+		if s.prompting > 0 {
+			s.cancelled = true
 		}
 	}
 	c.mu.Unlock()
@@ -637,7 +663,7 @@ func (c *Client) permission(ctx context.Context, req RequestPermissionRequest) (
 		key = s.nextC
 		s.cancels[key] = cancel
 	}
-	closed := c.closed
+	closed := c.closed || (s != nil && s.cancelled)
 	c.mu.Unlock()
 	if s != nil {
 		defer func() {
@@ -676,7 +702,7 @@ func (c *Client) elicit(ctx context.Context, req ElicitationRequest) (Elicitatio
 		key = s.nextC
 		s.cancels[key] = cancel
 	}
-	closed := c.closed
+	closed := c.closed || (s != nil && s.cancelled)
 	c.mu.Unlock()
 	if s != nil {
 		defer func() {

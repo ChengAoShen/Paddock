@@ -27,6 +27,19 @@ func (s *Store) SetCheckout(c Checkout) error {
 	if c.Device == "" {
 		c.Device = "local"
 	}
+	// The same folder by another spelling (macOS: /var/… and /private/var/…,
+	// one of them with its links followed) is the checkout already known:
+	// its path is kept, and with it where the checkout came from.
+	if c.Device == "local" {
+		var have string
+		if s.db.QueryRow(`SELECT path FROM checkouts WHERE project_id=? AND device=?`, c.Project, c.Device).Scan(&have) == nil && have != c.Path {
+			a, errA := filepath.EvalSymlinks(have)
+			b, errB := filepath.EvalSymlinks(c.Path)
+			if errA == nil && errB == nil && a == b {
+				c.Path = have
+			}
+		}
+	}
 	_, err := s.db.Exec(`INSERT INTO checkouts(project_id, device, path, remote, remote_key, source, updated) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(project_id, device) DO UPDATE SET path=excluded.path,
 			remote=CASE WHEN excluded.remote<>'' THEN excluded.remote ELSE checkouts.remote END,

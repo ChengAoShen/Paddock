@@ -169,10 +169,14 @@ func hubGone(t *testing.T, way string, connected bool) {
 		// (running, runnable: the headless painter is slow on a QR code)
 		// is not waiting on anything; it is given a second.
 		stuck := frameStack()
-		drawing := strings.Contains(stuck, " [running]") || strings.Contains(stuck, " [runnable]")
+		// Painting is the frame's own work, however long a slow machine
+		// takes over it (the painter waits for its own workers there: a
+		// CI runner took 788ms in raster.(*team).run and failed this).
+		painting := strings.Contains(stuck, "mygo/internal/raster.") || strings.Contains(stuck, "ui.(*headless).present")
+		drawing := painting || strings.Contains(stuck, " [running]") || strings.Contains(stuck, " [runnable]")
 		select {
 		case d := <-done:
-			if !drawing || d > time.Second {
+			if !drawing || (!painting && d > time.Second) {
 				t.Fatalf("%s: a frame took %v; it waited in:\n%s", what, d.Round(time.Millisecond), stuck)
 			}
 		case <-time.After(5 * time.Second):

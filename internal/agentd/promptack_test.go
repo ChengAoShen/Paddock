@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The answer to a message says which it was and what became of it: sent
@@ -75,6 +76,17 @@ func TestPromptAck(t *testing.T) {
 	if err := m.StopTurn(ctx, meta.ID); err != nil {
 		t.Fatal(err)
 	}
+	// The stopped turn pauses the queue when it ends: a resume before that
+	// finds nothing paused and the queue then waits for ever (a slow CI
+	// runner got there first).
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if mt, _ := m.Session(meta.ID); mt.QueuePaused {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the stop did not pause the queue")
+		}
+	}
 	if err := m.ResumeQueue(ctx, meta.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -85,4 +97,28 @@ func TestPromptAck(t *testing.T) {
 		}
 		return saw
 	})
+}
+
+// A permission request the agent sends after the turn was stopped (it was
+// already on its way) is answered cancelled at once: the turn ends. It
+// used to wait for a person, and the stopped session stayed "waiting".
+func TestPermissionAfterStopIsCancelled(t *testing.T) {
+	m := newManager(t)
+	ctx := context.Background()
+	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m, meta.ID, StatusIdle)
+	if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "latewait"}); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m, meta.ID, StatusRunning)
+	if err := m.StopTurn(ctx, meta.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m, meta.ID, StatusIdle)
+	if n := len(m.Approvals()); n != 0 {
+		t.Fatalf("%d approvals left waiting after the stop", n)
+	}
 }

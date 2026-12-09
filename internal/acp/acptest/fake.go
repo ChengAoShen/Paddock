@@ -624,6 +624,16 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		err := a.conn.Call(ctx, "fs/write_text_file", acp.WriteTextFileRequest{SessionID: sid, Path: filepath.Join(filepath.Dir(cwd), "escape.txt"), Content: "x"}, nil)
 		a.say(sid, fmt.Sprintf("outside: %v", err))
 		return done()
+	case "latewait":
+		// A permission request that reaches the client after the cancel
+		// (it was on its way): it must come back cancelled, not wait.
+		<-ctx.Done()
+		var late acp.RequestPermissionResponse
+		_ = a.conn.Call(context.Background(), "session/request_permission", map[string]any{
+			"sessionId": sid, "toolCall": map[string]any{"toolCallId": "t9", "title": "Late"},
+			"options": []any{map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"}},
+		}, &late)
+		return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
 	case "wait":
 		var perm acp.RequestPermissionResponse
 		err := a.conn.Call(context.Background(), "session/request_permission", map[string]any{
