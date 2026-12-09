@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "Paddock scans your Hub's QR code to pair.";
+"NSLocalNetworkUsageDescription" = "Paddock connects to your Hub on the local network.";
