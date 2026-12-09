@@ -393,7 +393,7 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 	}
 	expect(t, c.take(), []string{
 		"notice:warning:Retrying the request:attempt 1 of 10 · in 1.5s · overloaded",
-		"notice:warning:Rate limit warning:91% of the 5h limit used · resets " + resetText(time.Unix(1900000000, 0)),
+		"notice:warning:Rate limit warning:91% of the 5h limit used · resets " + acp.ResetText(time.Unix(1900000000, 0)),
 		"compaction:started::0",
 		"compaction:completed:auto:167000",
 		"msg:Done.",

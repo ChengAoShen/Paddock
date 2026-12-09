@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // ProtocolVersion is the ACP major version this client speaks.
@@ -436,6 +437,16 @@ const (
 	UpdateCompaction      = "compaction_update"
 	UpdateCompactionChunk = "compaction_summary_chunk"
 )
+
+// ResetText is when a limit resets, as an UpdateNotice of the native
+// adapters says it: the time, with the day when it is not within a day.
+func ResetText(t time.Time) string {
+	t = t.Local()
+	if d := time.Until(t); d < 0 || d > 24*time.Hour {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("15:04")
+}
 
 // Tool call statuses.
 const (
