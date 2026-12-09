@@ -40,7 +40,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		if !f.inited {
 			f.inited = true
-			f.members = membersFor(w, f.workflow(), f.starts)
+			f.members = membersFor(w, f.workflow())
 			want := p.Query("project")
 			f.project = "new"
 			if len(w.Projects) > 0 {
@@ -100,12 +100,6 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 		step(nui.T("Workflow"))
 		workflowCards(c, p, w, f)
 	})
-	if !isTeam(kind) && kind != kPipeline && kind != kGoal {
-		card(c, "rules").Children(func() {
-			step(nui.T("Rules"))
-			rulesStep(c, w, f, kind)
-		})
-	}
 	if kind == kPipeline {
 		card(c, "stages").Children(func() {
 			step(nui.T("Stages"))
@@ -119,12 +113,7 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	}
 	card(c, "prompt").Children(func() {
 		label := nui.T("Prompt")
-		switch kind {
-		case kSchedule, kTrigger:
-			label = nui.T("What each run does")
-		case kWatch:
-			label = nui.T("What to do on a change")
-		case kGoal:
+		if kind == kGoal {
 			label = nui.T("Goal")
 		}
 		step(label)
@@ -268,9 +257,6 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 			xx := x
 			b.Children(func() {
 				nui.Well(c).Height(72).Margin(-2, -2, 0, -2).Radius(nui.RTag).Center().Children(func() {
-					if mk == kAuto {
-						mk = kSchedule // a run on each time
-					}
 					MiniTree(c, mk, colors)
 				})
 				ui.Row(c).Gap(4).Children(func() {
@@ -295,7 +281,7 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 
 func choose(w *client.Workspace, f *form, x workflow) {
 	f.wfID, f.saving = x.ID, nil
-	f.members = membersFor(w, x, f.starts)
+	f.members = membersFor(w, x)
 	if x.Preset != nil {
 		// A template keeps its advisor; one saved without (or before
 		// advisors) has none.
@@ -385,8 +371,6 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	switch {
 	case kind == kSolo:
 		ph = nui.T("What should the agent do? You can leave it empty")
-	case kind == kWatch:
-		ph = nui.T("e.g. Fix CI and answer reviews until it is merged")
 	case kind == kGoal:
 		ph = nui.T("What should be true when it is done?")
 	}
@@ -534,14 +518,7 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 			nui.ErrorText(c, f.err)
 		}
 		missing := f.missing(w)
-		label := nui.T("Start")
-		if kind == kSchedule || kind == kTrigger || kind == kWatch {
-			label = nui.T("Create")
-		}
-		icon := "play"
-		if kind == kSchedule || kind == kTrigger || kind == kWatch {
-			icon = "check"
-		}
+		label, icon := nui.T("Start"), "play"
 		if f.busy {
 			icon = ""
 		}
