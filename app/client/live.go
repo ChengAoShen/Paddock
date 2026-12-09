@@ -585,10 +585,10 @@ func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 	for i, m := range t.Members {
 		// A pool model picked goes through the pool (agentd refuses it to a
 		// direct session): only the agent's own models go direct.
-		req := AgentdCreate{Agent: m.Program, Dir: t.ProjectPath, Worktree: true, Model: m.Model, Mode: m.Mode, Effort: m.Effort,
+		req := AgentdCreate{Agent: m.Program, Dir: t.ProjectPath, Worktree: true, Model: m.Model, Mode: hubMode(m.Mode), Effort: m.Effort,
 			Direct: m.Direct && !strings.Contains(m.Model, "/"), Node: l.nodeName(m.Device),
 			Gateway:     m.Model != "" && !strings.HasPrefix(m.Model, "default"),
-			AutoApprove: t.Permission == "full-auto", Title: t.Title}
+			AutoApprove: t.Permission == "full-auto" || PermMode(m.Mode) == "bypass", Title: t.Title}
 		if strings.TrimSpace(t.Prompt) == "" {
 			req.Title = "" // the first message names it
 		}

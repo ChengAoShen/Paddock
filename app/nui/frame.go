@@ -376,6 +376,10 @@ func (a *App) navButtons(c *ui.Context, k *Tokens) {
 // RoleName is an agent's name as the pages show it (board.tsx roleName):
 // "Lead" for an unnamed lead.
 func RoleName(ag client.Agent) string {
+	if ag.Role == client.RoleSecretary && (ag.Name == "" || ag.Name == "Secretary Bot" || ag.NameSource == "system") {
+		// the Hub names it in English: the pages say it in their language
+		return T("Secretary Bot")
+	}
 	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") {
 		if ag.Role == client.RoleHistory {
 			return T("Earlier lead") // hand-off history, not a second lead

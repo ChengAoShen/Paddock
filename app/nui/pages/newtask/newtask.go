@@ -100,14 +100,27 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 		step(nui.T("Workflow"))
 		workflowCards(c, p, w, f)
 	})
+	// The step's head; with more than one agent, "Set all ▾" gives every
+	// agent one permission.
+	head := func(label string) {
+		ui.Row(c).Gap(8).Children(func() {
+			step(label)
+			ui.Spacer(c)
+			if len(f.flat()) > 1 {
+				if mode := nui.SetAllMenu(c.Key("set-all")); mode != "" {
+					f.setAll(w, mode)
+				}
+			}
+		})
+	}
 	if kind == kPipeline {
 		card(c, "stages").Children(func() {
-			step(nui.T("Stages"))
+			head(nui.T("Stages"))
 			stagesView(c, p, w, f)
 		})
 	} else {
 		card(c, "agents").Children(func() {
-			step(nui.T("Agents"))
+			head(nui.T("Agents"))
 			agents(c, p, w, f, kind)
 		})
 	}
@@ -503,18 +516,19 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 		startCard.Sticky().Bottom(8)
 	}
 	startCard.Children(func() {
-		nui.SectLabel(c, nui.T("Permissions"))
-		tip := nui.T("Edits go ahead, commands ask")
-		switch f.perm {
-		case "ask":
-			tip = nui.T("Agents ask before each edit and command")
-		case "full-auto":
-			tip = nui.T("Agents run on their own. Network and destructive commands still ask.")
+		// The agents' permissions, as their rows set them.
+		// One line; a narrow card breaks it between the parts only.
+		if parts := f.permParts(); len(parts) > 0 {
+			nui.SectLabel(c, nui.T("Permissions"))
+			ui.Row(c).Wrap().Gap(4).Label(strings.Join(parts, " · ")).Children(func() {
+				for i, s := range parts {
+					if i < len(parts)-1 {
+						s += " ·"
+					}
+					ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
+				}
+			})
 		}
-		ui.Row(c).Tooltip(tip).Children(func() {
-			// The words of the composer's mode pill.
-			nui.Seg(c, &f.perm, nui.Opts("ask", nui.T("Ask before changes"), "auto-edit", nui.T("Auto-allow edits"), "full-auto", nui.Bypass()))
-		})
 		if f.err != "" {
 			nui.ErrorText(c, f.err)
 		}
@@ -544,12 +558,13 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 		return
 	}
 	f.busy, f.err = true, ""
+	f.fixModes(w)
 	kind := f.kind()
 	app := p.App
 	var lead string
 	var info *client.WorkflowInfo
 	nt := client.NewTask{Title: f.title, Prompt: f.prompt, Images: f.imageInputs(), ProjectPath: f.path(w),
-		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec(), Review: f.reviewRule()}
+		Branch: trim(f.branch), Template: kind, Members: f.members, Advisor: f.advisorSpec(), Review: f.reviewRule()}
 	goal := ""
 	var goalImages []client.ImageInput
 	if kind == kGoal {

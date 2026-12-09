@@ -546,6 +546,16 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 			spec.Agent = me.Agent
 		}
 	}
+	if spec.Mode == "" {
+		// The mode the person gave this program's row when the team was
+		// made (else the lead's, in spawnWorker).
+		for _, w := range h.settings(me.Team).Roster {
+			if w.Agent == spec.Agent && w.Mode != "" {
+				spec.Mode = w.Mode
+				break
+			}
+		}
+	}
 	if _, ok := findAgent(h.m.Agents(), spec.Agent); !ok && agentd.IsLocalNode(spec.Device) {
 		return mcpbus.Errorf("unknown agent %q (available: %s)", spec.Agent, h.agentList()), nil
 	}

@@ -14,7 +14,7 @@ import (
 // prompt as the task, its folder, its team.
 func autoRule(p *nui.Page, w *client.Workspace, f *form) {
 	r := client.AutoRule{What: client.AutoWhat{Do: client.DoTask, Text: trim(f.prompt)}, Name: trim(f.title),
-		Where: client.AutoWhere{Dir: f.path(w), Permission: f.perm}}
+		Where: client.AutoWhere{Dir: f.path(w)}}
 	if t := f.team(); isTeam(t) && t != kAdvised && len(f.members) > 0 {
 		r.Where.Shape, r.Where.Members = backendKind[t], append([]client.Member(nil), f.members...)
 	}

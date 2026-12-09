@@ -303,6 +303,7 @@ func seed(now time.Time) *mockState {
 		{ID: "l-github", Kind: "mcp", Name: "github", Description: "GitHub MCP server: issues, PRs, checks.", Targets: []string{"claude", "codex", "opencode"}, Missed: []LibraryMiss{{Agent: "goose", Why: "own"}}, Updated: ago(4 * 24 * time.Hour)},
 		{ID: "l-pg", Kind: "mcp", Name: "postgres (read-only)", Description: "Staging database, read-only role.", Targets: []string{"claude", "codex"}, Updated: ago(9 * 24 * time.Hour)},
 		{ID: "l-notes", Kind: "skill", Name: "release-notes", Description: "Writes release notes from merged branches.", Targets: []string{"claude", "kimi", "opencode"}, Missed: []LibraryMiss{{Agent: "codewhale", Why: "unsupported"}}, Updated: ago(2 * 24 * time.Hour)},
+		{ID: "l-skill-humanizer", Kind: "skill", Name: "humanizer", Description: "Rewrites text so it no longer sounds machine-written.", Targets: []string{"claude", "codex", "opencode", "kimi"}, Updated: ago(12 * 24 * time.Hour)},
 		{ID: "l-sec", Kind: "subagent", Name: "security-reviewer", Description: "Reviews auth and crypto changes; never edits.", Targets: []string{"claude", "opencode"}, Updated: ago(30 * time.Hour)},
 	}
 

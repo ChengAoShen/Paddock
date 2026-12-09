@@ -48,6 +48,8 @@ type Mock struct {
 	delay time.Duration
 	// sides are the sessions' side threads, by session (mock_side.go).
 	sides map[string]*SideThread
+	// cat is the sample catalog's state (mock_catalog.go).
+	cat *mockCatalog
 }
 
 // NewMock makes the sample workspace. animate starts its clock.
@@ -625,7 +627,7 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 		a := Agent{ID: aid, TaskID: id, ParentID: parent, Name: name, Role: role, Program: mem.Program, ProgramName: nonEmpty(names[mem.Program], mem.Program),
 			Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model, ModelIcon: IconFor(mem.Model), Device: nonEmpty(mem.Device, "Studio Mac"),
 			Status: StatusStarting, Activity: zh("Starting in a new worktree"), Branch: t.Branch, Started: now, Updated: now,
-			Timeline: []Span{{Start: now, Kind: "think", Label: "Start"}}}
+			Timeline: []Span{{Start: now, Kind: "think", Label: "Start"}}, Mode: nonEmpty(PermMode(mem.Mode), "ask")}
 		if quiet {
 			a.Status, a.Activity = StatusIdle, ""
 		}
