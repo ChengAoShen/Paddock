@@ -45,6 +45,11 @@ var builtinUsage = map[string]string{
 	"version":  "paddock version: print Paddock's version",
 }
 
+// workCommands are the commands of Paddock's nouns (team, place,
+// conversation, goal, review, rule), in that order; run starts a
+// conversation.
+var workCommands = []string{"team", "run", "goal", "review", "rule"}
+
 // wantsHelp reports a request for help: `help [command]`, -h or --help
 // alone, or either flag right after the command (or its subcommand).
 // Nothing is started for it.
@@ -80,6 +85,14 @@ func printHelp(topic string) {
 		}
 	}
 	fmt.Println("usage: paddock <command> [args]   (paddock help <command> for one command)")
+	fmt.Println("Work: a team has places, each place a conversation; a conversation can have a goal; a review looks at changes; a rule starts work by itself.")
+	var work []string
+	for _, n := range workCommands {
+		if _, ok := commands[n]; ok {
+			work = append(work, "paddock "+n)
+		}
+	}
+	fmt.Println("  " + strings.Join(work, " · "))
 	var names []string
 	for n := range builtinUsage {
 		names = append(names, n)

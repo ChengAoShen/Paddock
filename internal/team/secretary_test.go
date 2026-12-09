@@ -423,7 +423,7 @@ func TestSecretarySettingsChangeReachesConversation(t *testing.T) {
 		t.Fatalf("the change started a turn: %+v", after)
 	}
 	got := e.h.withSecretaryNote(st.Session, "[Paddock brief] New:\n- x")
-	if !strings.HasPrefix(got, "[Paddock settings]") || !strings.Contains(got, "Act: answer") || !strings.HasSuffix(got, "- x") {
+	if !strings.HasPrefix(got, "[Paddock brief] The person changed your settings.") || !strings.Contains(got, "Act: answer") || !strings.HasSuffix(got, "- x") {
 		t.Fatalf("brief: %q", got)
 	}
 	if again := e.h.withSecretaryNote(st.Session, "hello"); again != "hello" {
