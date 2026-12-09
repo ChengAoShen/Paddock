@@ -37,7 +37,7 @@ func init() {
 		"PR #{0} changes, until it is merged":     "PR #{0} 有变化，直到合并",
 		"CI of {0} fails, until it passes":        "{0} 的 CI 失败，直到通过",
 		"The deploy check fails, until it passes": "部署检查失败，直到通过",
-		"{0} finishes its work":                   "{0}做完手上的事",
+		"{0} finishes its work":                   "{0} 做完手上的事",
 		// WHERE and WHAT in words
 		"A new {0} in {1}":        "在 {1} 新开{0}",
 		"single agent":            "单个 Agent",

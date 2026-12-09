@@ -53,6 +53,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		appearance(c, p)
 		messages(c, p)
+		teams(c, p) // idle.go
 		if p.Query("section") != "secretary" {
 			secretary(c, p)
 		}

@@ -42,6 +42,8 @@ type Mock struct {
 	gen map[string]int
 	// goalImages counts the pictures each session's goal was set with.
 	goalImages map[string]int
+	// idle is the sample's idle stop once set (minutes).
+	idle *int
 	// Speed scales the mock's pace; tests set it high.
 	delay time.Duration
 	// sides are the sessions' side threads, by session (mock_side.go).

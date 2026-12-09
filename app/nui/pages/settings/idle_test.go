@@ -1,0 +1,76 @@
+package settings_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// failing is the sample whose Hub answers the rules and the idle stop
+// with err.
+type failing struct {
+	*client.Mock
+	err error
+}
+
+func (f failing) Rules(ctx context.Context) ([]client.Rule, error) { return nil, f.err }
+func (f failing) IdleMinutes(ctx context.Context) (int, error)    { return 0, f.err }
+
+func failingApp(t *testing.T, err error) *ui.Tester {
+	t.Helper()
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	b := nui.NewSourceBackend(failing{client.NewMock(false), err}, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(keepSource{b}, nui.Options{Start: "/settings", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 3000)
+	tt.Frame()
+	tt.Frame()
+	return tt
+}
+
+// Settings has the Hub's idle stop, as the Hub has it (30 minutes by
+// default), and changing it reaches the Hub.
+func TestIdleRow(t *testing.T) {
+	a, tt := settingsApp(t, "en", 1440, 3000)
+	if !tt.HasText("Sleep a member after it is idle for") || !tt.HasText("30 min") {
+		t.Fatalf("no idle row: %q", tt.Texts())
+	}
+	is := a.Backend().Source().(client.IdleStopper)
+	if err := is.SetIdleMinutes(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := is.IdleMinutes(context.Background()); n != 0 {
+		t.Fatalf("idle %d after setting never", n)
+	}
+}
+
+// An old Hub (404) and an unreachable one are said plainly; the request's
+// own words never show. An old Hub shows no idle row at all.
+func TestSettingsHubErrorsPlain(t *testing.T) {
+	tt := failingApp(t, errors.New("agentd: GET /v1/rules: 404 Not Found"))
+	if !tt.HasText("This Hub cannot keep rules yet. “Always allow” is remembered by the agent itself.") {
+		t.Errorf("old Hub's rules: %q", tt.Texts())
+	}
+	if tt.HasText("Sleep a member after it is idle for") {
+		t.Error("an idle row on a Hub that has none")
+	}
+	tt = failingApp(t, errors.New(`agentd: Get "http://127.0.0.1:3536/v1/rules": dial tcp: connection refused`))
+	if !tt.HasText("The rules show once the Hub answers.") || !tt.HasText("Shown once the Hub answers.") {
+		t.Errorf("unreachable Hub: %q", tt.Texts())
+	}
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "agentd:") {
+			t.Errorf("raw error shown: %q", s)
+		}
+	}
+}
