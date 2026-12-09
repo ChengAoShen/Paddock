@@ -4,7 +4,7 @@ import "testing"
 
 // A turn ended for want of allowance is one line saying until when (not a
 // red error too), the session waits until the allowance is back or the
-// user stops it, and each of those is a line of its own.
+// user stops it; the continue that follows is Paddock's, not the person's.
 func TestFoldAllowance(t *testing.T) {
 	f := newFolder()
 	until := "2026-12-08T23:05:00Z"
@@ -26,9 +26,16 @@ func TestFoldAllowance(t *testing.T) {
 	if a := f.c.allow; a == nil || a.Until.IsZero() || len(a.Resting) != 1 || a.Resting[0].Why != "used_up" {
 		t.Fatalf("wait %+v", a)
 	}
+	// Back: no line of its own; Paddock's "continue" is the first line of
+	// the work that goes on, marked as Paddock's (not the person's).
+	n0 := len(f.c.items)
 	f.event("allowance", map[string]any{"state": "resumed", "until": until})
-	if f.c.allow != nil || f.c.items[len(f.c.items)-1].Note.Title != AllowanceResumed {
-		t.Fatalf("after resume: %+v", f.c.allow)
+	if f.c.allow != nil || len(f.c.items) != n0 {
+		t.Fatalf("after resume: %+v, %d items", f.c.allow, len(f.c.items))
+	}
+	f.event("prompt", map[string]any{"text": "The model's allowance is back. Continue where you left off.", "origin": "allowance"})
+	if it := f.c.items[len(f.c.items)-1]; it.Kind != "user" || !it.Resumed || it.Goal {
+		t.Fatalf("the continue prompt: %+v", it)
 	}
 	// a message sent meanwhile ends the wait without a line
 	f.event("allowance", map[string]any{"state": "waiting", "until": until})

@@ -639,10 +639,20 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	k := nui.Tok(c)
 	switch it.Kind {
 	case "user":
+		if it.Resumed {
+			// Paddock's "continue" once the allowance is back: a quiet line
+			// in the page's words, the prompt in its tooltip.
+			quietLine(c, "clock", nui.T("Allowance is back; carrying on with the work"), it.Text)
+			return
+		}
 		if it.Goal {
 			// Sent by the goal, not typed: a quiet line, the prompt in its
 			// tooltip.
-			quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(it.Text), " "), 80), it.Text)
+			text := it.Text
+			if obj, _ := client.GoalReply(text); obj != "" {
+				text = strings.TrimPrefix(obj, "/goal ") // the objective, not Paddock's note
+			}
+			quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(text), " "), 80), it.Text)
 			return
 		}
 		if n, ok := client.ReadPaddockNote(it.Text); ok && len(it.Images) == 0 {
@@ -701,8 +711,27 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		}
 		userBubble(c, p, it)
 	case "agent":
+		// A goal's echo and verdict are Paddock's machinery: the echo is
+		// the goal's quiet line, the verdict the goal strip's state.
+		echo, reply := client.GoalReply(it.Text)
+		if echo != "" {
+			if strings.TrimSpace(reply) == "" && len(it.Images) == 0 {
+				quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(echo), " "), 80), it.Text)
+				break
+			}
+			ui.Column(c).Gap(8).Children(func() {
+				quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(echo), " "), 80), it.Text)
+				own := *it
+				own.Text = reply
+				itemView(c, p, st, w, &own, streaming)
+			})
+			break
+		}
+		if strings.TrimSpace(reply) == "" && len(it.Images) == 0 {
+			break // the verdict alone
+		}
 		show := func() {
-			text := linkLocalImages(it.Text)
+			text := linkLocalImages(reply)
 			if streaming {
 				markdown.Stream(c, text, &st.md)
 			} else {

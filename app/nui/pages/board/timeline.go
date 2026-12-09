@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -446,8 +447,9 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 			}
 		})
 		d := depth(a)
+		name := rowName(p.App.Workspace(), a)
 		h := ui.ButtonBase(c).Width(tlHead).Height(tlRow).Shrink(0).Gap(8).Padding(0, 12, 0, float32(16+16*d)).Justify(ui.Start).
-			Sticky().Left(0).ZIndex(3).Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(graph.CardName(a)).Tooltip(graph.CardName(a))
+			Sticky().Left(0).ZIndex(3).Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(name).Tooltip(name)
 		if h.Hovered() {
 			h.Background(over(k.Hover, headBG))
 		}
@@ -459,7 +461,7 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 			if a.Offline {
 				m.Opacity(.6)
 			}
-			t := ui.Text(c, nui.ClipName(graph.CardName(a))).SingleLine().Grow(1).MinWidth(0)
+			t := ui.Text(c, nui.ClipName(name)).SingleLine().Grow(1).MinWidth(0)
 			switch d {
 			case 0:
 				t.FontSize(nui.FS).FontWeight(600).TextColor(k.Text)
@@ -495,4 +497,19 @@ func over(top, base ui.Color) ui.Color {
 	o := top.Mix(base, 1-ta/a)
 	o.A = uint8(a*255 + .5)
 	return o
+}
+
+// rowName is a timeline row's name: a team's lead goes by its team's
+// title, not "Lead" (every row of a real board read "主控").
+func rowName(w *client.Workspace, a client.Agent) string {
+	name := graph.CardName(a)
+	if a.Role != client.RoleLead || !strings.EqualFold(name, nui.T("Lead")) || w == nil {
+		return name
+	}
+	for _, t := range w.Tasks {
+		if t.ID == a.TaskID && t.Title != "" {
+			return t.Title
+		}
+	}
+	return name
 }

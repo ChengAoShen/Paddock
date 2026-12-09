@@ -773,6 +773,10 @@ type Item struct {
 	// Goal: a user message the session's goal sent, not the person
 	// ("/goal …" to the program, or a round of Paddock's).
 	Goal bool `json:"goal,omitempty"`
+	// Resumed: the message Paddock sent when the model's allowance came
+	// back ("continue where you left off"), not the person's: it begins
+	// the work that goes on, so the wait before it is no work.
+	Resumed bool `json:"resumed,omitempty"`
 	// Detail is more about a line, for its tooltip (what a checkpoint
 	// was taken before).
 	Detail string `json:"detail,omitempty"`

@@ -332,6 +332,9 @@ func StatePill(c *ui.Context, a client.Agent, w *client.Workspace) ui.Element {
 	if a.Offline {
 		return Pill(c, T("Offline"), ToneWarn)
 	}
+	if IsHistory(a) {
+		return Pill(c, T("Handed off"), ToneGray) // history: not stopped work to resume
+	}
 	if waiting > 0 || a.Status == client.StatusWaiting {
 		return Pill(c, T("Waiting for approval"), ToneWarn)
 	}

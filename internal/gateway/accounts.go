@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -68,9 +69,10 @@ func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var found []providers.OwnHomer
+	var joined []providers.Provider
 	for _, p := range g.provs() {
 		if o, ok := p.(providers.OwnHomer); ok && p.Kind() == req.Kind {
-			found = append(found, o)
+			found, joined = append(found, o), append(joined, p)
 		}
 	}
 	if len(found) == 0 {
@@ -100,9 +102,19 @@ func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 		o.SetOwnPooled(*req.Pooled)
 	}
 	g.adopt()
+	if *req.Pooled {
+		// Its windows show now, not at the next poll (up to 5 minutes).
+		pollJoined(g, joined)
+	}
 	g.log.Info("own sign-in in the pool", "kind", req.Kind, "pooled", *req.Pooled, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"kind": req.Kind, "pooled": *req.Pooled})
+}
+
+// pollJoined reads the usage of the providers whose own sign-in just
+// joined the pool, in the background (a test's to replace).
+var pollJoined = func(g *Gateway, ps []providers.Provider) {
+	go g.pollUsageOf(context.Background(), ps)
 }
 
 // OwnLoginOut is said when no account in the pool serves a request but a

@@ -29,8 +29,12 @@ type colState struct {
 	ids    []string
 	focus  int
 	loaded bool
-	// reveal scrolls the focused column fully into view in the next frame.
+	// reveal scrolls the focused column fully into view in the next frame;
+	// shown is the conversation the route showed last: a new one (a click
+	// in the sidebar, ⌘K, the board) is revealed whichever column it took.
 	reveal bool
+	shown  string
+	waited int // frames the reveal waited for the row's layout
 	scroll ui.ScrollState
 	// barDrag is how far the pointer has moved on the scroll bar since it
 	// was pressed: a press that stayed put is a click on a segment.
@@ -60,6 +64,7 @@ func columnsOf(a *nui.App) *colState {
 func init() {
 	nui.OpenBeside = openBeside
 	nui.CloseColumn = closeColumn
+	nui.RevealColumn = func(a *nui.App) { columnsOf(a).reveal = true }
 	nui.SessionColumns = func(a *nui.App) bool { return len(columnsOf(a).ids) > 1 }
 }
 
@@ -80,6 +85,9 @@ func (cs *colState) sync(a *nui.App, id string) {
 			}
 			cs.focus = min(max(pr.Focus, 0), max(len(cs.ids)-1, 0))
 		}
+	}
+	if id != cs.shown {
+		cs.shown, cs.reveal = id, true
 	}
 	switch i := slices.Index(cs.ids, id); {
 	case i >= 0:
@@ -184,6 +192,21 @@ func colWidth(area float32, n int) float32 {
 	return cw
 }
 
+// revealX is the row's offset that shows column i (cw wide) whole in a
+// view area wide, moved as little as can be from x; false when it shows.
+func revealX(x, area, cw float32, i int) (float32, bool) {
+	left := float32(i) * (cw + nui.Gap)
+	switch {
+	case left < x:
+		return left, true
+	case left+cw > x+area:
+		return left + cw - area, true
+	}
+	return x, false
+}
+
+func abs(v float32) float32 { return max(v, -v) }
+
 // columns lays out the columns of conversations.
 func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	if c.Shortcut(ui.Cmd, ui.KeyW) { // the menu's ⌘W, where the menu bar does not take it
@@ -213,8 +236,37 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	}
 	cw := colWidth(area, len(cs.ids))
 	over := float32(len(cs.ids))*cw+float32(len(cs.ids)-1)*nui.Gap > area+1
+	if cs.reveal {
+		// The row's own offset, set at once: the bar reads and sets the
+		// same offset, so the two never disagree (the panel's smooth
+		// ScrollIntoView, and a glide begun as the route changed, could
+		// stop half way and leave the column out of view). A column just
+		// opened is not laid out yet: the offset waits for the row to
+		// reach it (a few frames at most).
+		x, move := revealX(cs.scroll.X, area, cw, cs.focus)
+		switch {
+		case !move:
+			cs.reveal, cs.waited = false, 0
+		case x <= cs.scroll.MaxX+1 || cs.waited >= 10:
+			cs.scroll.X = x
+			cs.reveal, cs.waited = false, 0
+		default:
+			cs.waited++
+		}
+	}
 	row.Children(func() {
-		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch).TrackScroll(&cs.scroll).Children(func() {
+		sc := ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch).TrackScroll(&cs.scroll)
+		// A sideways wheel or swipe scrolls the row. The window's handler
+		// (back and forward, frame.go) would take it first otherwise:
+		// handlers see a scroll before any scroll container does.
+		sc.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputScroll || abs(ev.DX) <= abs(ev.DY) {
+				return false
+			}
+			cs.scroll.X = min(max(cs.scroll.X+ev.DX, 0), cs.scroll.MaxX)
+			return true
+		})
+		sc.Children(func() {
 			// A column's ⋯ may close one while they are built.
 			for i, id := range slices.Clone(cs.ids) {
 				convColumn(c.Key(id), p, cs, i, id, cw, w)
@@ -224,11 +276,6 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 			colBar(c, p, cs, w, area)
 		}
 	})
-	if sessionID(p) == cs.ids[cs.focus] {
-		// Shown on the route's page: a focus moved this frame shows on
-		// the next route's, this one's going away.
-		cs.reveal = false
-	}
 }
 
 // convColumn is one conversation of the row, cw wide: the page's header and
@@ -240,9 +287,6 @@ func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, id string, cw f
 	q.Rest = id
 	d := loadDetail(&q, id)
 	panel := nui.Panel(c).Width(cw).Shrink(0)
-	if focused && cs.reveal {
-		panel.ScrollIntoView(ui.ScrollIntoViewOptions{Animation: &ui.Smooth})
-	}
 	var st *state
 	panel.Children(func() {
 		switch {
@@ -267,7 +311,7 @@ func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, id string, cw f
 		conversation(c, &q, st, d.Value, w)
 	})
 	if j := slices.Index(cs.ids, id); !focused && j >= 0 && panel.PressedInside() {
-		cs.focus = j
+		cs.focus, cs.reveal = j, true
 		cs.save(p.App)
 		cs.show(p.App)
 	}

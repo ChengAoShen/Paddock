@@ -164,6 +164,9 @@ func TestOwnLoginStatusAndSetting(t *testing.T) {
 	made := filepath.Join(home, "paddock", "accounts", "claude", "1")
 	signInAt(t, made, "c@example.com")
 	state := filepath.Join(home, "paddock", "state.json")
+	oldPoll := pollJoined
+	pollJoined = func(*Gateway, []providers.Provider) {} // no usage endpoint here
+	t.Cleanup(func() { pollJoined = oldPoll })
 
 	g := accountsGW(t, []string{"", made})
 	g.LoadState(state)
@@ -276,5 +279,48 @@ func TestOwnLoginOutByDefault(t *testing.T) {
 	g = accountsGWOwn(t, []string{"", made, made2}, nil)
 	if n := len(g.provider("claude").Accounts()); n != 2 {
 		t.Fatalf("%d accounts, want a and c through Paddock's own sign-ins", n)
+	}
+}
+
+// An own sign-in put in the pool has its usage read at once: its windows
+// show now, not at the next poll five minutes on. Kept out, nothing is read.
+func TestOwnLoginJoinPollsUsage(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PADDOCK_HOME", filepath.Join(home, "paddock"))
+	signInAt(t, home, "a@example.com")
+	settings := filepath.Join(home, "gateway.json")
+	old := SettingsPath
+	SettingsPath = func() string { return settings }
+	t.Cleanup(func() { SettingsPath = old })
+	var polled []string
+	oldPoll := pollJoined
+	pollJoined = func(g *Gateway, ps []providers.Provider) {
+		for _, p := range ps {
+			polled = append(polled, p.ID())
+		}
+	}
+	t.Cleanup(func() { pollJoined = oldPoll })
+	cfg := &config.Config{Discover: new(bool), OwnLogins: map[string]bool{"claude": false},
+		Providers: []config.Provider{{ID: "claude", Kind: "claude", Binary: os.Args[0], Homes: []string{""}}}}
+	g, _ := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv := httptest.NewServer(g.Handler())
+	defer srv.Close()
+	put := func(body string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPut, srv.URL+"/paddock/accounts/own", bytes.NewBufferString(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("put %s: %v %v", body, err, resp)
+		}
+		resp.Body.Close()
+	}
+	put(`{"kind":"claude","pooled":false}`)
+	if len(polled) != 0 {
+		t.Fatalf("kept out, polled %v", polled)
+	}
+	put(`{"kind":"claude","pooled":true}`)
+	if len(polled) != 1 || polled[0] != "claude" {
+		t.Fatalf("joined, polled %v", polled)
 	}
 }

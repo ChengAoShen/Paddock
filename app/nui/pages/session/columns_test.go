@@ -2,6 +2,7 @@ package session
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,7 +260,7 @@ func TestClickFocusesColumn(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
 	nui.OpenBeside(a, "a-backend")
 	frames(tt, 3)
-	r, ok := tt.Find("Coordinator")
+	r, ok := tt.Find("Coordinator · Passkey si…for the web app") // the lead names its team in a column
 	if !ok {
 		t.Fatalf("no Lead: %q", tt.Texts())
 	}
@@ -383,5 +384,109 @@ func TestColumnBarFollowsKeys(t *testing.T) {
 	frames(tt, 40)
 	if cs.scroll.MaxX <= 0 || cs.scroll.X < cs.scroll.MaxX-1 {
 		t.Fatalf("offset %v of %v at the last column", cs.scroll.X, cs.scroll.MaxX)
+	}
+}
+
+// colInView fails unless the focused column lies fully in the row's view.
+func colInView(t *testing.T, tt *ui.Tester, cs *colState) {
+	t.Helper()
+	frames(tt, 40)
+	view := float32(1440 - nui.NavW - 3*nui.InsetPx)
+	cw := colWidth(view, len(cs.ids))
+	left := float32(cs.focus) * (cw + nui.Gap)
+	if x := cs.scroll.X; left < x-1 || left+cw > x+view+1 {
+		t.Fatalf("focused column %d (%v..%v) not in view at %v (+%v)", cs.focus, left, left+cw, x, view)
+	}
+}
+
+// With six columns open, whichever way a column is focused (a plain click
+// on a sidebar row, open or not; the row scrolled away from the focused
+// one first; a press in a column half in view), it is brought
+// fully into view.
+func TestFocusedColumnAlwaysInView(t *testing.T) {
+	a, tt := colApp(t, "/session/a-lead")
+	for _, id := range []string{"a-backend", "a-frontend", "a-review", "a-docs", "a-ci"} {
+		nui.OpenBeside(a, id)
+		frames(tt, 5)
+	}
+	cs := columnsOf(a)
+	colInView(t, tt, cs)
+	// The row scrolled to its start (the bar, the wheel) leaves the
+	// focused last column out of view; a sidebar click on a conversation
+	// not open replaces it, and it comes into view.
+	cs.scroll.X = 0
+	frames(tt, 5)
+	r := navRowAt(t, tt, "Fix the flaky quota polling test")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	colInView(t, tt, cs)
+	if got := cs.ids[cs.focus]; got != "a-flaky" {
+		t.Fatalf("focused %s, want a-flaky", got)
+	}
+	// A sidebar click on an open column's conversation at the other end.
+	r = navRowAt(t, tt, "Backend")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	colInView(t, tt, cs)
+	// The focused column again, the row scrolled away from it.
+	cs.scroll.X = cs.scroll.MaxX
+	frames(tt, 5)
+	r = navRowAt(t, tt, "Backend")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	colInView(t, tt, cs)
+	// A press in a column only partly in view focuses it and shows it whole.
+	view := float32(1440 - nui.NavW - 3*nui.InsetPx)
+	cw := colWidth(view, len(cs.ids))
+	cs.scroll.X = 2*(cw+nui.Gap) + cw/2 // column 2 half out on the left
+	frames(tt, 5)
+	tt.ClickAt(nui.NavW+3*nui.InsetPx+20, 400)
+	frames(tt, 3)
+	if cs.focus != 2 {
+		t.Fatalf("the press focused column %d, want 2", cs.focus)
+	}
+	colInView(t, tt, cs)
+}
+
+// Columns of leads say whose team each is: a real row read "Lead" four
+// times.
+func TestColumnHeadersNameTheTeam(t *testing.T) {
+	a, tt := colApp(t, "/session/a-docs")
+	nui.OpenBeside(a, "a-lead")
+	frames(tt, 5)
+	for _, title := range []string{"Document the pool's quota windows", "Passkey sign-in for the web app"} {
+		found := false
+		for _, x := range tt.AccessAll() {
+			if strings.HasPrefix(x.Name, "Coordinator · "+title[:8]) && x.Bounds.X > nui.NavW && x.Bounds.Y < nui.BarH+64 {
+				found = true
+			}
+		}
+		if !found {
+			var head []string
+			for _, x := range tt.AccessAll() {
+				if x.Bounds.X > nui.NavW && x.Bounds.Y < nui.BarH+64 {
+					head = append(head, x.Name)
+				}
+			}
+			t.Errorf("no %q in a column's header: %q", title, head)
+		}
+	}
+}
+
+// A sideways wheel over a conversation scrolls the row of columns (the
+// window took every sideways scroll for back and forward before).
+func TestSidewaysWheelScrollsColumns(t *testing.T) {
+	a, tt := colApp(t, "/session/a-lead")
+	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
+		nui.OpenBeside(a, id)
+		frames(tt, 5)
+	}
+	cs := columnsOf(a)
+	frames(tt, 40)
+	before := cs.scroll.X
+	tt.Wheel(800, 400, -300, 0)
+	frames(tt, 5)
+	if before < 300 || cs.scroll.X > before-299 {
+		t.Fatalf("a sideways wheel left the row at %v (was %v)", cs.scroll.X, before)
+	}
+	if got := a.Router.Path(); got != "/session/a-review" {
+		t.Fatalf("the wheel went back in the history: %s", got)
 	}
 }

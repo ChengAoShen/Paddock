@@ -516,6 +516,24 @@ func TestSetModeOverridesTurn(t *testing.T) {
 	}
 }
 
+// Read only (Paddock's "ask before changes") asks before every command
+// that is not a known safe read: with on-request Codex ran `printf hi >
+// hello.txt` in its read-only sandbox, failed, and said the write was
+// denied instead of asking (seen with the real Codex 0.172).
+func TestReadOnlyAsksFirst(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	c.call("session/set_mode", acp.SetModeRequest{SessionID: sid, ModeID: "read-only"}, nil)
+	c.take()
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn=untrusted/readOnly") {
+		t.Errorf("turn = %q", got)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	setup(t)
 	c := newClient(t)

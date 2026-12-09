@@ -58,6 +58,37 @@ func TestTeamHandoffHistory(t *testing.T) {
 	}
 }
 
+// Two hand-offs in a row (another program, then another model), as a real
+// Hub records them: each earlier conversation is history pointing at the
+// one that goes on now, and the team has one lead.
+func TestTeamHandoffChain(t *testing.T) {
+	var ts TeamStatus
+	err := json.Unmarshal([]byte(`{"id":"t1","lead":"b0","members":[
+		{"id":"e0","agent":"fakea","role":"history","parent":"36","status":"handed_off","origin":"team"},
+		{"id":"36","agent":"fakeb","role":"history","parent":"b0","status":"handed_off","origin":"handoff"},
+		{"id":"b0","agent":"fakeb","role":"lead","status":"idle","origin":"handoff"}]}`), &ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{}
+	(&Live{}).applyTeams(w, teamLayer{teams: []TeamStatus{ts}}, nil, nil)
+	leads := 0
+	for _, a := range w.Agents {
+		switch a.ID {
+		case "e0", "36":
+			if a.Role != RoleHistory || a.HandedTo != "b0" {
+				t.Errorf("%s: role %s handed to %q, want history handed to b0", a.ID, a.Role, a.HandedTo)
+			}
+		}
+		if a.Role == RoleLead {
+			leads++
+		}
+	}
+	if leads != 1 {
+		t.Errorf("%d leads", leads)
+	}
+}
+
 // A session's diff (agentd's "Changes", at diff://<session>) is shown as
 // "改动" in Chinese, with no address under its title.
 func TestDiffDeliverableWords(t *testing.T) {

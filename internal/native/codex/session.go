@@ -25,7 +25,7 @@ const defaultMode = "auto"
 var modeOrder = []string{"read-only", "auto", "full-access"}
 
 var modes = map[string]mode{
-	"read-only":   {"Read only", "Codex can read files; edits and commands ask first", "on-request", "read-only", "readOnly"},
+	"read-only":   {"Read only", "Codex can read files; edits and commands ask first", "untrusted", "read-only", "readOnly"},
 	"auto":        {"Auto", "Codex edits and runs commands in the workspace; asks to go beyond it", "on-request", "workspace-write", "workspaceWrite"},
 	"full-access": {"Full access", "Codex runs anything without asking, outside any sandbox", "never", "danger-full-access", "dangerFullAccess"},
 }

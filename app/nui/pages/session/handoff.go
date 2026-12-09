@@ -41,13 +41,54 @@ func handedLine(c *ui.Context, p *nui.Page, id, name string) {
 		if b.Hovered() {
 			b.Background(k.Hover)
 		}
-		if b.Clicked() {
+		// Beside, as a column of its own: this one stays in view.
+		if b.Clicked() && !openBesideOrGo(p, id) {
 			p.Go("/session/" + id)
 		}
 		b.Children(func() {
 			nui.Icon(c, "history", 12).TextColor(k.Text3)
 			ui.Text(c, label).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
 			ui.Box(c).TextColor(k.Text3).Children(func() { nui.Icon(c, "chevron.right", 11) })
+		})
+	})
+}
+
+// openBesideOrGo opens id in a column beside the one shown, where the
+// conversations are columns (the desktop), and reports whether it did.
+func openBesideOrGo(p *nui.Page, id string) bool {
+	if p.Phone || nui.OpenBeside == nil {
+		return false
+	}
+	nui.OpenBeside(p.App, id)
+	return true
+}
+
+// handedOn takes the composer's place in a conversation handed off: one
+// line, "Handed off to X: continue there ›", which opens X.
+func handedOn(c *ui.Context, p *nui.Page, a client.Agent) {
+	k := nui.Tok(c)
+	label := nui.T("Handed off: continue in the conversation that took it over")
+	if a.HandedToName != "" {
+		label = nui.T("Handed off to {0}: continue there", a.HandedToName)
+	}
+	to := a.HandedTo
+	if to == "" && a.Role == client.RoleHistory {
+		to = a.ParentID // the Hub's history sits under its successor
+	}
+	ui.Row(c).Justify(ui.Center).FillWidth().Children(func() {
+		b := ui.ButtonBase(c).Gap(4).Padding(6, 12).Radius(nui.RBtn).Shrink(1).MinWidth(0).Label(label)
+		if b.Hovered() && to != "" {
+			b.Background(k.Hover)
+		}
+		if b.Clicked() && to != "" {
+			p.Go("/session/" + to)
+		}
+		b.Children(func() {
+			nui.Icon(c, "arrow.right", 12).TextColor(k.Text3)
+			ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text2).Shrink(1)
+			if to != "" {
+				ui.Box(c).TextColor(k.Text3).Children(func() { nui.Icon(c, "chevron.right", 11) })
+			}
 		})
 	})
 }
