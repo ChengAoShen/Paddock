@@ -25,6 +25,7 @@ func init() {
 		"Remove copies":                                    "删除副本",
 		"Remove {0} copies":                                "删除 {0} 个副本",
 		"Removed {0} copies":                               "已删除 {0} 个副本",
+		"{0} finished":                                     "{0} 个已完成",
 		"Remove the copy of {0}":                           "删除 {0} 的副本",
 	} {
 		zhNative[en] = zh
