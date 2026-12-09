@@ -563,6 +563,12 @@ type Program struct {
 	// UserDefaultMode is the mode the person's own Claude Code defaults to
 	// when it is not the plain one (offered, never inherited).
 	UserDefaultMode string `json:"user_default_mode,omitempty"`
+	// NoMCP: its sessions get no MCP servers (it refuses them), so no team
+	// tools; GatewayOnly: wired to the pool but not run as a session here;
+	// SignIn: its own sign-in that sessions need even through the pool.
+	NoMCP       bool   `json:"no_mcp,omitempty"`
+	GatewayOnly bool   `json:"gateway_only,omitempty"`
+	SignIn      string `json:"sign_in,omitempty"`
 }
 
 // Device is a machine of the workspace.

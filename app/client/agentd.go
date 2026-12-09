@@ -42,6 +42,11 @@ type AgentdAgent struct {
 	Tunable AgentCaps `json:"tunable,omitzero"`
 	// UserDefaultMode: the person's own Claude Code default mode, if any.
 	UserDefaultMode string `json:"user_default_mode,omitempty"`
+	// NoMCP, GatewayOnly, SignIn: what the program cannot do under
+	// Paddock (see Program).
+	NoMCP       bool   `json:"no_mcp,omitempty"`
+	GatewayOnly bool   `json:"gateway_only,omitempty"`
+	SignIn      string `json:"sign_in,omitempty"`
 }
 
 // AgentdMeta is a session's description.

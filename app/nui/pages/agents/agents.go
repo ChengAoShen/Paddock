@@ -154,6 +154,10 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		nui.Logo(c, pr.Icon, pr.Name, 20)
 		ui.Column(c).MinWidth(0).Children(func() {
 			ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()
+			// What it cannot do under Paddock, found by running it.
+			if l := limitLine(pr); l != "" && pr.Installed {
+				nui.Faint(c, l).SingleLine().Tooltip(l)
+			}
 			// The other machines that have it: one click shows them.
 			if others := alsoOn(m.ms, m.cur, pr.ID); len(others) > 0 {
 				ui.Row(c.Key("also")).Gap(2).AlignItems(ui.Center).MinWidth(0).Clip().Children(func() {
@@ -242,6 +246,20 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 			}
 		})
 	})
+}
+
+// limitLine is one plain sentence on what a program cannot do under
+// Paddock: run only from its own app, no team tools, its own sign-in.
+func limitLine(pr client.Program) string {
+	switch {
+	case pr.GatewayOnly:
+		return nui.T("Wired to the pool; use it from its own app, not as a session here")
+	case pr.SignIn != "":
+		return nui.T("Needs {0}", nui.T(pr.SignIn))
+	case pr.NoMCP:
+		return nui.T("No team tools: it refuses MCP servers")
+	}
+	return ""
 }
 
 func modelIcon(w *client.Workspace, id string) string {
