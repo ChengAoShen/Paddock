@@ -85,6 +85,10 @@ type Options struct {
 	WaitKeep time.Duration
 	// RoomWait is how long a new run waits for a free place; 0 means 2 minutes.
 	RoomWait time.Duration
+	// RoomPark is how long a run waiting on the agent's tool results keeps
+	// its place while a new run waits for one; 0 means 1 minute (magpie's
+	// roomParkLongest). Less than RoomWait, so the new run can have it.
+	RoomPark time.Duration
 	// Env is added to every run's environment (tests, proxies).
 	Env []string
 	// Mode is how Claude Code runs: "interactive" (the default; its TUI
@@ -134,6 +138,9 @@ func New(opt Options) *Bridge {
 	}
 	if opt.RoomWait <= 0 {
 		opt.RoomWait = 2 * time.Minute
+	}
+	if opt.RoomPark <= 0 {
+		opt.RoomPark = time.Minute
 	}
 	if opt.Log == nil {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -308,6 +315,7 @@ type run struct {
 	onLimits func([]Limit)
 	onNotice func(string)
 	started  time.Time
+	parked   time.Time // when it last came to wait (stWaiting, stIdle)
 }
 
 // Serve answers one turn.
@@ -444,7 +452,12 @@ func replyText(c []translate.Block) string {
 }
 
 // room takes a place for a new process: a free one, else an idle run's,
-// else it waits for one (magpie's claudeRoom).
+// else that of a run waiting on tool results for RoomPark or longer, else
+// it waits for one (magpie's claudeRoom). A conversation whose run was let
+// go goes on in a new run told it all, its tool results too should they
+// come after all: a client stopped mid-call (a conversation stopped, a sub
+// agent let go) never sends them, and its run would hold its place for
+// WaitKeep.
 func (b *Bridge) room(ctx context.Context) (func(), error) {
 	deadline := time.NewTimer(b.opt.RoomWait)
 	defer deadline.Stop()
@@ -455,9 +468,7 @@ func (b *Bridge) room(ctx context.Context) (func(), error) {
 			return func() { once.Do(func() { <-b.slots; b.nudge() }) }, nil
 		default:
 		}
-		if r := b.oldestIdle(); r != nil {
-			r.kill()
-		}
+		b.letGo()
 		b.mu.Lock()
 		freed := b.freed
 		b.mu.Unlock()
@@ -479,19 +490,49 @@ func (b *Bridge) nudge() {
 	b.mu.Unlock()
 }
 
-func (b *Bridge) oldestIdle() *run {
+// letGo ends one run for room: the one idle longest, else the one waiting
+// longest on tool results, if for RoomPark or longer. It lets none go while
+// one it let go is still ending, so asks waiting together end no more runs
+// than they need (magpie's leaving). The run is marked ended under the
+// locks findIdle and findWaiting take a run under, so one taken for a turn
+// meanwhile is never the one let go.
+func (b *Bridge) letGo() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	var best *run
+	var idle, parked *run
+	var idleAt, parkedAt time.Time
 	for r := range b.runs {
 		r.mu.Lock()
-		idle, at := r.state == stIdle, r.started
+		state, at := r.state, r.parked
 		r.mu.Unlock()
-		if idle && (best == nil || at.Before(best.started)) {
-			best = r
+		switch {
+		case state == stDead:
+			b.mu.Unlock()
+			return // ending already: its place comes free
+		case state == stIdle && (idle == nil || at.Before(idleAt)):
+			idle, idleAt = r, at
+		case state == stWaiting && time.Since(at) >= b.opt.RoomPark && (parked == nil || at.Before(parkedAt)):
+			parked, parkedAt = r, at
 		}
 	}
-	return best
+	r := idle
+	if r == nil {
+		r = parked
+	}
+	if r != nil {
+		r.mu.Lock()
+		r.state = stDead
+		r.stopTimer()
+		r.mu.Unlock()
+	}
+	b.mu.Unlock()
+	if r == nil {
+		return
+	}
+	if r == parked {
+		b.opt.Log.Info("claude bridge: a run waiting on tool results is let go to make room; its conversation goes on in a new run told it all",
+			"account", accountName(r.dir), "waited", time.Since(parkedAt).Round(time.Second), "most", b.opt.MaxRuns)
+	}
+	r.proc.Kill()
 }
 
 func randomToken() string {
@@ -903,11 +944,12 @@ func (r *run) park(state int, d time.Duration) {
 		return
 	}
 	r.state = state
+	r.parked = time.Now()
 	r.stopTimer()
 	r.timer = time.AfterFunc(d, r.kill)
 	r.mu.Unlock()
 	if state == stIdle {
-		r.b.nudge()
+		r.b.nudge() // an ask waiting for room may let it go
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Active reports whether this process should act as claude.
@@ -96,6 +97,16 @@ func Main() {
 			// this account's "Week · Opus" is used up; its other models go on
 			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "seven_day_opus"}})
 			emit(map[string]any{"type": "result", "is_error": true, "result": "You've hit your Opus limit"})
+		case strings.Contains(t, "HANG_BEFORE"):
+			// a turn that takes long to begin: its request may be cancelled
+			time.Sleep(time.Minute)
+		case strings.Contains(t, "HANG_MID"):
+			// a reply that begins and takes long to go on
+			ev(map[string]any{"type": "message_start", "message": map[string]any{"id": fmt.Sprintf("msg_%d", n), "type": "message", "role": "assistant", "model": "fake",
+				"content": []any{}, "usage": map[string]any{"input_tokens": 10, "output_tokens": 1}}})
+			ev(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+			ev(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "thinking it over"}})
+			time.Sleep(time.Minute)
 		case strings.Contains(t, "FAIL_LIMIT"):
 			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}})
 			emit(map[string]any{"type": "result", "is_error": true, "result": "You've hit your session limit"})
@@ -112,7 +123,7 @@ func Main() {
 			limits()
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		case strings.Contains(current(t), "use tool"):
-			message(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{"toolu_fake1", "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
+			message(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{useID(t), "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
 			res := callTool(mcpURL, "echo", `{"text":"ping"}`)
 			message(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
 			limits()
@@ -132,6 +143,18 @@ func Main() {
 		}
 	}
 	os.Exit(0)
+}
+
+// useID is the id of the echo call "use tool" makes: toolu_fake1, or
+// toolu_<word> for "use tool as <word>", so conversations running at once
+// make calls of their own.
+func useID(t string) string {
+	if _, rest, ok := strings.Cut(current(t), "use tool as "); ok {
+		if w := strings.Fields(rest); len(w) > 0 {
+			return "toolu_" + w[0]
+		}
+	}
+	return "toolu_fake1"
 }
 
 // current is the turn to answer in a message that tells the conversation

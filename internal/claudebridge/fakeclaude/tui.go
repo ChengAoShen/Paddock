@@ -217,10 +217,11 @@ func (f *tuiFake) answer(t string) {
 				"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": res}}}})
 		})
 	case strings.Contains(current(t), "use tool"):
-		f.stream(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{"toolu_fake1", "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
+		id := useID(t)
+		f.stream(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{id, "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
 		res := callTool(f.mcpURL, "echo", `{"text":"ping"}`)
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
-			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_fake1", "content": res}}}})
+			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": res}}}})
 		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
 	default:
 		short := t
