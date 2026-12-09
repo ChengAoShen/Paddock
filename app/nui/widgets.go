@@ -81,13 +81,19 @@ func PageHead(c *ui.Context, title, sub string, trailing func()) ui.Element {
 	return PageHeadBy(c, title, line, trailing)
 }
 
+// headTitleMin is the least room a page head keeps for its title.
+const headTitleMin = 220
+
 // PageHeadBy is PageHead whose line under the title the page builds (sub,
 // nil for none), for a line of several pieces. The title stays at the top
 // of the head however tall trailing is; trailing sits at its bottom.
 func PageHeadBy(c *ui.Context, title string, sub, trailing func()) ui.Element {
 	k := Tok(c)
-	return ui.Row(c).AlignItems(ui.End).Gap(16).Margin(4, 0, 16, 0).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).AlignSelf(ui.Start).Children(func() {
+	// The title keeps room for a line of its own: where the trailing part
+	// leaves it less, that part goes under it (Subscriptions' figures
+	// stood the title up one character a line in a narrow window).
+	return ui.Row(c).Wrap().AlignItems(ui.End).Gap(16).Margin(4, 0, 16, 0).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(headTitleMin).Gap(4).AlignSelf(ui.Start).Children(func() {
 			ui.Text(c, title).FontSize(FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text)
 			if sub != nil {
 				sub()
