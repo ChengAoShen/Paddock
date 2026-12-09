@@ -52,6 +52,7 @@
     <a href="../privacy/">隐私与安全</a>
     <a href="../troubleshooting/">排查问题</a>
     <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
   </nav>
 </aside>
 
@@ -67,10 +68,12 @@
 <li><strong>本机识别到的</strong>：这台机器上 Agent 程序自己的登录（Claude Code、Codex、Antigravity、Gemini CLI、Grok、Copilot）。在卡片上打开 <strong>加入额度池</strong> 之前，它们 <strong>不在</strong> 额度池里。没打开的卡片是暗的，写着那里登录的是谁。所以在程序里重新 <code>/login</code>，只要开关没开，就不会改变额度池。</li>
 <li><strong>通过 Paddock 加入的</strong>：用 <strong>添加订阅</strong> 登录的账号、API Key、Coding Plan 和本地模型（Ollama 等）。</li>
 </ul>
-<p>添加方法：点类型筛选旁边的 <strong>添加订阅</strong>，选择服务商，然后登录账号或粘贴 Key。</p>
+<p>添加方法：点类型筛选旁边的 <strong>添加订阅</strong>，选择服务商，然后登录账号或粘贴 Key。点 <strong>登录</strong> 会在浏览器中打开厂商的登录页面。等待登录时面板关不掉：<strong>取消</strong> 停止这次登录，离开这一页也会取消它。登录完成后面板自动关闭，新账号的卡片会标出来。</p>
 <p>你其他机器上识别到的登录显示在 <strong>其他机器上的登录，尚未加入</strong> 下面。加入时，确认之后经加密连接把它复制到 Hub。Claude Code 的登录复制不了：它的按钮改为在 Hub 上登录。</p>
+<p>从局域网里另一台机器借用的额度池，会多出一张卡片 <strong>来自 &lt;机器名&gt;</strong>。见<a href="../privacy/#share">隐私</a>。</p>
 <h2 id="card">一张卡片<a class="hash" href="#card" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>账号名，今日请求数，每个用量窗口一行（5 小时、每周、每月……），写着用了多少、何时重置；预付费的 Key 显示余额；还有 tokens 和按 API 价折算的金额。页面顶部是合计。</p>
+<p>Hub 每 5 分钟读一次每个账号的用量。重启之后，上次读到的用量会立刻显示，下次读取之前标着它有多旧（<strong>上次读取：…</strong>）。<strong>添加订阅</strong> 旁边的 <strong>刷新</strong> 现在就重新读取每个账号的用量，读不到的账号也会再试一次。</p>
 <h2 id="states">状态<a class="hash" href="#states" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
 <thead><tr><th>状态</th><th>意思</th></tr></thead>
@@ -110,7 +113,7 @@
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../../docs/subscriptions/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/subscriptions/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
 </div></footer>
 

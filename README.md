@@ -10,7 +10,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 <sub>All Plan · All Agent · All Device</sub>
 
 <a href="https://github.com/ChengAoShen/Paddock/releases/latest"><img src="https://img.shields.io/github/v/release/ChengAoShen/Paddock?style=flat-square&color=1f6feb&label=release" alt="Release"></a>
-<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-111111?style=flat-square" alt="Platforms">
+<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-111111?style=flat-square" alt="Platforms">
 <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Built with Go and MyGo"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/ChengAoShen/Paddock?style=flat-square" alt="MIT License"></a>
 
@@ -36,7 +36,8 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 - **Switch agents, keep going**: context moves over directly. Hand a conversation, with its images, tool results and file changes, to another vendor's agent (Claude Code to Codex to Qwen Code).
 - **An agent network, and your phone**: your own machine, the office machine and a GPU server join one network, set up over SSH in one click. From your phone, follow along, swipe to approve and keep a conversation going.
 - **A Secretary Bot**: one standing bot with a long memory. It remembers how you like things done, watches every team for you, briefs you on what needs you and puts its advice on each approval, one tap to take it.
-- **One quota pool**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over, so every bit of quota gets used.
+- **One quota pool, and you can see where requests go**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over. Groups let one name stand for several models, and the request-flow view shows which agent asked, which model answered and which account paid.
+- **Popular skills and MCP servers, one click**: pick from well-starred skills and MCP servers on GitHub, by category, and install them to every agent program you use. You see what it is, who wrote it and its licence before installing; the catalog is refreshed regularly.
 - **Native Go**: the interface is drawn natively, no web view: the most done with the least memory.
 
 ## Quick start
@@ -101,6 +102,18 @@ Halfway through, a conversation can **split** into parallel threads, each with o
 
 Claude Code, Codex, Antigravity, DeepSeek Harness, OpenCode, Qwen Code, Kimi Code, Copilot CLI, Pi, Hermes, OpenClaw, Cursor CLI, Cline, Grok Build, Qoder, Goose and more. Each can point at the quota pool in one click, or use its own subscription directly.
 
+### Where requests go
+
+**Routing & groups** shows the last five minutes, hour or day as a flow: which agent asked, for which model or group, which model answered and which account paid. A group is one name for several models (`group/coding`, `group/cheap`…); the pool picks the one that fits and moves on when an account runs out.
+
+<img src="docs/images/routing-light.png" width="900" alt="Routing & groups: requests flow from the agents through the groups to the models and the accounts that served them">
+
+### Extensions: skills and MCP servers
+
+**Extensions** lists popular skills and MCP servers from GitHub by category (Popular, New this week, coding, web, documents, design…). Each shows its source repository, author, stars and licence, and what installing does, before you install. A skill installs in one click; an MCP server opens its detail first. Paddock links to the authors' repositories and installs from a pinned commit, to every agent program you use, and can update or remove it everywhere.
+
+<img src="docs/images/extensions-light.png" width="900" alt="Extensions: rows of popular skills with their repositories, stars and an Install button">
+
 ### An agent network in your pocket
 
 Agents on your own machine, the office machine and a lab server work together: deploy over SSH in one click, with nothing to install on the server, or join with a pairing code, and the lead can send a task to another machine. iOS and Android join the same network: swipe right to allow and left to deny, follow progress and keep conversations going.
@@ -108,6 +121,8 @@ Agents on your own machine, the office machine and a lab server work together: d
 ### Native Go
 
 The backend, the gateway and the desktop and phone apps are all written in Go, and the interface is drawn natively on the GPU, with no web view: the most features with the least memory.
+
+Privacy: Paddock sends no telemetry. Two switches in **Settings › Privacy**, both off by default, mask secrets before a prompt reaches a vendor and share your pool with your other machines on the local network ([details](https://paddock.ing/docs/privacy/)).
 
 ## Compared with similar projects
 

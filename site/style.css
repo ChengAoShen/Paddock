@@ -100,6 +100,11 @@ section.s { padding: 160px 0 0; }
 
 /* pool */
 .pool { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: stretch; }
+/* the request flow under the pool, and the Extensions page: one still in the app's window */
+.reqflow { margin-top: 96px; }
+.head.sub { margin-bottom: 36px; }
+.head.sub h3 { font-size: clamp(24px, 2.8vw, 34px); line-height: 1.15; letter-spacing: -.03em; font-weight: 620; margin: 0 0 12px; }
+.head.sub p { font-size: 16px; }
 .logos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .logos div { background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 22px 6px; font-size: 13px; color: var(--text2); }
 .logos img { width: 28px; height: 28px; }

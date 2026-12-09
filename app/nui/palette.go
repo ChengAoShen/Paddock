@@ -254,7 +254,6 @@ func (a *App) paletteView(c *ui.Context) {
 			it.run()
 		}
 		if it.to != "" {
-			a.nav.overlay = false
 			a.Go(it.to)
 		}
 	}

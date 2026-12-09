@@ -9,13 +9,17 @@ The **pool** is the accounts Paddock sends model requests through. It lives on t
 - **Found on this machine**: the agent programs' own sign-ins on this computer (Claude Code, Codex, Antigravity, Gemini CLI, Grok, Copilot). They are **not** in the pool until you turn on **Add to the pool** on the card. A card that is off is dimmed and says who is signed in there. So a `/login` in the program itself does not change the pool unless its switch is on.
 - **Added through Paddock**: accounts you sign in to with **Add subscription**, API keys, coding plans and local models (Ollama and others).
 
-To add one: **Add subscription** (beside the type filter), choose the vendor, then sign in with the account or paste the key.
+To add one: **Add subscription** (beside the type filter), choose the vendor, then sign in with the account or paste the key. **Sign in** opens the vendor's sign-in page in your browser. While it waits, the sheet stays open: **Cancel** stops the sign-in, and leaving the page cancels it too. When the sign-in is done, the sheet closes by itself and the new account's card is marked.
 
 Sign-ins found on your other machines show under **On other machines, not in the pool**. Adding one copies it to the Hub over the encrypted link, after you confirm. Claude Code's sign-in cannot be copied: its button signs in on the Hub instead.
+
+A pool borrowed from another machine on the local network shows as one more card, **From <machine>**. See [Privacy](privacy#share).
 
 ## A card {#card}
 
 The account's name, its requests today, one line per usage window (5-hour, weekly, monthly…) with how much is used and when it resets, or the balance for prepaid keys, and the tokens and their cost at API prices. The top of the page adds them up.
+
+The Hub reads every account's usage every 5 minutes. After a restart the last usage read shows at once, with its age (**Last read …**) until the next read. **Refresh**, beside **Add subscription**, reads every account's usage again now, and tries again an account that could not be read.
 
 ## States {#states}
 

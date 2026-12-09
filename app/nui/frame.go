@@ -48,8 +48,9 @@ func BPOf(width float32) BP {
 }
 
 // navState is the sidebar's: collapsed to the rail (the person's choice
-// at S and W), shown over the content (N, or C expanded), and which tree
-// rows are open.
+// at S and W), expanded in a narrow window (overlay: N, or C, where it is
+// hidden or the rail until asked for; it stands beside the page like any
+// other), and which tree rows are open.
 type navState struct {
 	collapsed bool
 	overlay   bool
@@ -123,20 +124,16 @@ func (a *App) View(c *ui.Context) {
 		hidden := bp == BPN && !a.nav.overlay
 		left := float32(InsetPx)
 		switch {
-		case hidden || (a.nav.overlay && bp == BPN):
-		case rail || (a.nav.overlay && bp == BPC):
+		case hidden:
+		case rail:
 			left += RailW + InsetPx
 		default:
+			// Expanded is the same at every width: beside the page, which
+			// gives it the room (it was drawn over the page in a narrow
+			// window, with the page showing through its glass).
 			left += NavW + InsetPx
 		}
 		a.stage(c, left)
-		if a.nav.overlay {
-			// A scrim under the sidebar shown over the content.
-			s := ui.Box(c).Absolute().Top(BarH).Left(0).Right(0).Bottom(0).Background(k.ScrimSoft)
-			if s.Clicked() {
-				a.nav.overlay = false
-			}
-		}
 		if !hidden {
 			a.navPanel(c, rail)
 		}

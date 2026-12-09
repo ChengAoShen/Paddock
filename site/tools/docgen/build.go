@@ -30,14 +30,14 @@ var langs = []lang{
 		"prev": "Previous", "next": "Next", "edit": "Edit this page on GitHub", "menu": "Menu",
 		"download": "Download", "langname": "English", "langshort": "EN", "language": "Language",
 		"x": "Paddock on X", "foot": "Paddock is not affiliated with any agent or model vendor.",
-		"home": "Home",
+		"home": "Home", "changelog": "Changelog",
 	}},
 	{id: "zh", html: "zh-CN", other: "en", out: "site/zh/docs", site: "zh/", w: map[string]string{
 		"docs": "文档", "title": "Paddock 文档", "search": "搜索文档", "toc": "本页内容",
 		"prev": "上一页", "next": "下一页", "edit": "在 GitHub 上编辑本页", "menu": "目录",
 		"download": "下载", "langname": "简体中文", "langshort": "中", "language": "语言",
 		"x": "Paddock 的 X 账号", "foot": "Paddock 不隶属于任何 Agent 或模型厂商。",
-		"home": "首页",
+		"home": "首页", "changelog": "更新日志",
 	}},
 }
 
@@ -305,7 +305,7 @@ func layout(l lang, gs []group, pages map[string]*page, p, prev, next *page) str
 
 	// the site's footer
 	f("<footer><div class=\"wrap\">\n")
-	f("  <span>© 2026 Paddock · MIT</span><a href=\"%s\">%s</a><a href=\"%s\" target=\"_blank\" rel=\"noopener\">GitHub</a><a href=\"https://x.com/Paddock_ADE\" target=\"_blank\" rel=\"me noopener\">X</a>\n", otherPage, ol.w["langname"], repo)
+	f("  <span>© 2026 Paddock · MIT</span><a href=\"%schangelog/\">%s</a><a href=\"%s\">%s</a><a href=\"%s\" target=\"_blank\" rel=\"noopener\">GitHub</a><a href=\"https://x.com/Paddock_ADE\" target=\"_blank\" rel=\"me noopener\">X</a>\n", docs, w["changelog"], otherPage, ol.w["langname"], repo)
 	f("  <span class=\"spacer\"></span><span>%s</span>\n", w["foot"])
 	f("</div></footer>\n\n")
 	f("<script src=\"%ssite.js\"></script>\n<script src=\"%sdocs.js\"></script>\n</body>\n</html>\n", up, up)

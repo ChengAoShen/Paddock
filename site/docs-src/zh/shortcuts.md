@@ -29,7 +29,7 @@ Windows 和 Linux 上，<kbd>Ctrl</kbd> 代替 <kbd>⌘</kbd>，<kbd>Alt</kbd> �
 | 路由与分组 | <kbd>⌥⌘5</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
 | Agent 程序 | <kbd>⌥⌘6</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd> |
 | 设备 | <kbd>⌥⌘7</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> |
-| 资料库 | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
+| 扩展 | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
 | 规则 | <kbd>⌥⌘9</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd> |
 
 ## 对话里 {#conversation}

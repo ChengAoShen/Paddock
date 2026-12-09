@@ -29,7 +29,7 @@ In the command palette, start with `@` to search only Agents, `#` only projects,
 | Routing & groups | <kbd>⌥⌘5</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
 | Agent programs | <kbd>⌥⌘6</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd> |
 | Devices | <kbd>⌥⌘7</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> |
-| Library | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
+| Extensions | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
 | Rules | <kbd>⌥⌘9</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd> |
 
 ## In a conversation {#conversation}

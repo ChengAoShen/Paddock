@@ -52,6 +52,7 @@
     <a href="../privacy/">隐私与安全</a>
     <a href="../troubleshooting/">排查问题</a>
     <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
   </nav>
 </aside>
 
@@ -60,10 +61,11 @@
 <article class="prose">
 <p class="dgroup">日常使用</p>
 <h1>扩展</h1>
+<figure><img src="../../../img/docs/extensions-zh.jpg" alt="扩展页：热门技能那一行，以及 技能、MCP、已安装 三个标签" width="1800" height="1125" loading="lazy"><figcaption>扩展页：热门技能那一行，以及 技能、MCP、已安装 三个标签</figcaption></figure>
 <p><strong>扩展</strong> 页给所有 Agent 程序添加技能和 MCP 服务器。上面三个标签：<strong>技能</strong>、<strong>MCP</strong> 是推荐目录，<strong>已安装</strong> 是资料库里已有的东西。装一次，Hub 上每个能用它的程序都有。</p>
 <h2 id="catalog">推荐目录从哪来<a class="hash" href="#catalog" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>目录是 Paddock 官网上的一个文件（<code>https://paddock.ing/catalog/v1.json</code>）。条目按 GitHub 星标挑选，每个技能的 SKILL.md 和每个 MCP 服务器的 README 都有人读过：一句话说明、什么时候用、需要什么、许可证和风险说明都来自读过的原文。目录每周更新一次。</p>
-<p>Hub 每天最多取一次目录，也可以随时刷新，取到的副本存在 Paddock 数据文件夹里。连不上网时显示存下的那份，并写明是哪天的。手机上的扩展页问的是它的 Hub，在手机上也能浏览和安装。</p>
+<p>目录是 Paddock 官网上的一个文件（<code>https://paddock.ing/catalog/v1.json</code>）。条目按 GitHub 星标挑选，每个技能的 SKILL.md 和每个 MCP 服务器的 README 都有人读过：一句话说明、什么时候用、需要什么、许可证和风险说明都来自读过的原文。页面上写着目录的日期。</p>
+<p>Hub 每天最多取一次目录，取到的副本存在 Paddock 数据文件夹里。连不上网时显示存下的那份，并写明是哪天的。手机上的扩展页问的是它的 Hub，在手机上也能浏览和安装。</p>
 <p><strong>Paddock 只列出和链接，不转发分发。</strong> 技能从作者自己的仓库下载，MCP 服务器由程序从它自己的来源启动。许可证和风险说明都是作者那边的：卡片上标出“仅限非商业”和“有风险”，详情里写出许可证的原意，用不用由你判断。</p>
 <h2 id="install">安装<a class="hash" href="#install" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
@@ -76,7 +78,7 @@
 </ul>
 <p>装不上时页面会直接说原因：连不上网、仓库已不存在、仓库里没有固定的那个版本、太大、Hub 上没有能用它的程序、资料库里已有别处来的同名项。</p>
 <h2 id="update">更新和移除<a class="hash" href="#update" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>已安装</strong> 里，从目录装的每一项都写明来源：仓库、装的提交、许可证。目录固定的提交变了，那一项显示 <strong>有更新</strong>；更新前先列出会改哪些文件（新增、删除、改动），MCP 服务器则列出前后的启动命令，确认后按新提交重新下载。之前填的密钥和参数保留。</p>
+<p><strong>已安装</strong> 里，从目录装的每一项都写明来源：仓库、装的提交、许可证。目录固定的提交变了，那一项显示 <strong>可更新</strong>；更新前先列出会改哪些文件（新增、删除、改动），MCP 服务器则列出前后的启动命令，确认后按新提交重新下载。之前填的密钥和参数保留。</p>
 <p><strong>移除</strong>（或安装提示条里的 <strong>撤销</strong>）把它从资料库和每个程序里一起拿掉。</p>
 <h2 id="library">资料库<a class="hash" href="#library" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>扩展页装的东西都进资料库：资料库把指令、技能和 MCP 服务器放在一处，再写进每个 Agent 程序自己的文件。</p>
@@ -104,7 +106,7 @@
 </div>
 
 <footer><div class="wrap">
-  <span>© 2026 Paddock · MIT</span><a href="../../../docs/extensions/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/extensions/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
   <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
 </div></footer>
 

@@ -2,10 +2,19 @@
 
 ## Report a problem {#diagnostics}
 
-1. Open **Settings › Diagnostics** and click **Copy diagnostics…**. You see everything before it is copied; it holds no conversation, file contents or keys.
+**Report a problem…** is in **Settings › Diagnostics › Feedback**, in the command palette (<kbd>⌘K</kbd>) and in the **Help** menu (**Report a Problem…**). It shows exactly what the report holds: Paddock's version, the system and a summary of the diagnostics, masked. The recent log goes in only when you tick **Attach the recent log**. Then:
+
+- **Open on GitHub** opens GitHub's issue form in your browser with this filled in, for you to read, add what you did and what you saw, and submit.
+- **Copy diagnostics** puts it on the clipboard.
+- **Email** opens a mail to `help@paddock.ing` in your mail app.
+
+Paddock sends nothing itself.
+
+For more detail:
+
+1. **Copy diagnostics…** in **Settings › Diagnostics** copies the whole bundle. You see everything before it is copied; it holds no conversation, file contents or keys.
 2. If the problem is in one conversation, use its **⋯ › Copy this conversation's diagnostics…** too.
 3. If the Hub is another machine, copy the Hub's diagnostics as well (the dialog offers **Get the Hub's diagnostics**).
-4. Paste it into a [GitHub issue](https://github.com/ChengAoShen/Paddock/issues) with what you did and what you saw.
 
 **Detailed** under **Level** also records each request's route and each Agent's start and stop; turn it on, reproduce the problem, then copy. From a terminal: `paddock diagnose` and `paddock logs --since 15m`.
 
@@ -29,6 +38,6 @@
 - **The window closed but Paddock still runs.** The red button hides the window, like <kbd>⌘W</kbd>; Paddock keeps running in the menu bar so your Agents and phone keep working. <kbd>⌘Q</kbd> quits, and asks first when Agents run or devices are connected.
 - **A `/login` in Claude Code did not change the pool.** A program's own sign-in is in the pool only when its **Add to the pool** switch is on (see [Subscriptions](subscriptions#kinds)).
 - **Replies through the pool arrive all at once.** Claude Code through the pool sends a whole message at a time.
-- **A Codex, Qwen Code or OpenCode Agent that started alone and then joined a team may not have the team tools yet.** These programs may not reload their tool list; start the conversation again.
+- **A Kimi Code Agent that started alone and then joined a team has no team tools yet.** Kimi keeps the tools its conversation started with; a new conversation has them. (A lone Codex that joins a team is started again on its own conversation, with the line "Team tools connected"; Qwen Code and OpenCode have the team tools from the start.)
 - **Claude Code ignores the SOCKS proxy.** Give it an `http://` proxy (see [Network proxy](proxy)).
 - **An Agent on another machine stopped when the Hub did.** Agents elsewhere use the Hub's pool; they go on when it is back.
