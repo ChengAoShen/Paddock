@@ -61,6 +61,7 @@ func setAppMenu(d *desktopShell) {
 	palette := item(tr("Command Palette", "命令面板"), "CmdOrCtrl+K", 0, ui.KeyUnknown, d.openPalette)
 	nextItem := item(tr("Next Conversation Needing Attention", "下一个需要处理的对话"), "CmdOrCtrl+J", ui.Cmd, ui.KeyJ, d.nextAttention)
 	shellItem := item(tr("Open Shell", "打开终端"), "CmdOrCtrl+T", ui.Cmd, ui.KeyT, func() { d.openTerminal("") })
+	report := &mygo.MenuItem{Label: tr("Report a Problem…", "报告问题…"), Click: func(*mygo.MenuItem, *mygo.Window) { d.go_("/settings?report=1") }}
 	settingsItem := item(tr("Settings…", "设置…"), "CmdOrCtrl+,", ui.Cmd, ui.KeyComma, func() { d.go_("/settings") })
 	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: []*mygo.MenuItem{
 		nav(tr("Team Board", "团队看板"), 1, ui.Key1, "/board"),
@@ -93,6 +94,7 @@ func setAppMenu(d *desktopShell) {
 			{Role: mygo.RoleEditMenu},
 			view,
 			{Role: mygo.RoleWindowMenu},
+			{Label: tr("Help", "帮助"), Submenu: []*mygo.MenuItem{report}},
 		}
 	} else {
 		if runtime.GOOS == "linux" {
@@ -104,7 +106,7 @@ func setAppMenu(d *desktopShell) {
 		items = []*mygo.MenuItem{
 			{Label: tr("&File", "文件(&F)"), Submenu: []*mygo.MenuItem{start, palette, nextItem, shellItem, mygo.Separator(), settingsItem, mygo.Separator(), {Role: mygo.RoleQuit, Label: tr("Exit", "退出")}}},
 			view,
-			{Label: tr("&Help", "帮助(&H)"), Submenu: []*mygo.MenuItem{updater.MenuItem(), mygo.Separator(), {Role: mygo.RoleAbout, Label: tr("About Paddock", "关于 Paddock")}}},
+			{Label: tr("&Help", "帮助(&H)"), Submenu: []*mygo.MenuItem{report, mygo.Separator(), updater.MenuItem(), mygo.Separator(), {Role: mygo.RoleAbout, Label: tr("About Paddock", "关于 Paddock")}}},
 		}
 	}
 	appMenu = mygo.NewMenu(items)

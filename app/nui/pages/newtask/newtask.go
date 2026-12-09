@@ -467,7 +467,7 @@ func addFiles(f *form, paths []string) {
 		}
 		b, err := os.ReadFile(path)
 		if err != nil {
-			f.note = err.Error()
+			f.note = nui.ErrText(err)
 			continue
 		}
 		addImage(f, b, mt)

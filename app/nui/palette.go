@@ -188,6 +188,7 @@ func (a *App) paletteActions(match func(...string) bool) []paletteItem {
 		a.SaveSettings(func(s *Settings) { s.Theme = theme })
 	}})
 	add(paletteItem{group: acts, icon: "magnifyingglass", label: T("Filter the projects"), hint: "⌘⇧F", run: a.FilterTree})
+	add(paletteItem{group: acts, icon: "forum", label: T("Report a problem…"), to: "/settings?report=1"})
 	return items
 }
 

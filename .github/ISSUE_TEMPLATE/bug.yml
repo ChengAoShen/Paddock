@@ -1,0 +1,28 @@
+name: Bug report
+description: Something in Paddock does not work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, and what Paddock did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: Paddock 0.0.9 · macOS 15 (arm64)
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Settings › Diagnostics › Copy diagnostics, or Report a problem. It is masked; read it before you paste it.
+      render: text

@@ -180,7 +180,13 @@ func mergeSnap(a, b pool.Snapshot) pool.Snapshot {
 
 // SaveState writes account state to path atomically, with what was saved
 // of accounts not in the pool now.
-func (g *Gateway) SaveState(path string) error {
+func (g *Gateway) SaveState(path string) error { return g.saveState(path, false) }
+
+// saveState is SaveState; quiet (the periodic save) keeps an account's
+// saved read time when nothing else of it changed: a usage read that
+// finds the same windows writes nothing (Paddock at rest writes nothing),
+// and the last save, on the way out, writes the time of the last read.
+func (g *Gateway) saveState(path string, quiet bool) error {
 	g.saved.mu.Lock()
 	g.claimLocked() // an account back since the last load
 	out := maps.Clone(g.saved.all)
@@ -190,7 +196,12 @@ func (g *Gateway) SaveState(path string) error {
 	doc := accountsDoc{Own: map[string]providers.OwnHome{}}
 	for _, p := range g.provs() {
 		for _, a := range p.Accounts() {
-			out[p.ID()+"/"+a.ID] = a.State.Snapshot()
+			key := p.ID() + "/" + a.ID
+			snap := a.State.Snapshot()
+			if old, ok := g.saved.all[key]; quiet && ok && sameButRead(old, snap) {
+				snap.Updated = old.Updated
+			}
+			out[key] = snap
 		}
 		if o, ok := p.(providers.OwnHomer); ok {
 			if h, ok := o.OwnHome(); ok {
@@ -204,6 +215,14 @@ func (g *Gateway) SaveState(path string) error {
 		return err
 	}
 	return writeJSON(accountsFile(path), doc)
+}
+
+// sameButRead: a and b differ in their read time at most.
+func sameButRead(a, b pool.Snapshot) bool {
+	a.Updated, b.Updated = time.Time{}, time.Time{}
+	ja, err1 := json.Marshal(a)
+	jb, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && bytes.Equal(ja, jb)
 }
 
 // writeJSON writes v to path when that changes it: the state is saved
@@ -232,6 +251,11 @@ var unreadRetries = []time.Duration{15 * time.Second, 60 * time.Second}
 
 // SaveEvery is how often Run saves the accounts' state (when it changed).
 var SaveEvery = 30 * time.Second
+
+// UsageEvery is how often Run reads every account's usage. The first read
+// is at start, and the Subscriptions page asks for one when what it shows
+// is older than this (POST /paddock/usage/refresh).
+var UsageEvery = 5 * time.Minute
 
 // unread: an account of a provider that can tell its usage has none read
 // since the gateway started, nor saved from before.
@@ -307,7 +331,7 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 	}
 	next()
 	save := time.NewTicker(SaveEvery)
-	usage := time.NewTicker(5 * time.Minute)
+	usage := time.NewTicker(UsageEvery)
 	warm := time.NewTicker(time.Minute)
 	defer save.Stop()
 	defer usage.Stop()
@@ -333,7 +357,7 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 			g.Close()
 			return
 		case <-save.C:
-			if err := g.SaveState(statePath); err != nil {
+			if err := g.saveState(statePath, true); err != nil {
 				g.log.Warn("saving state failed", "err", err)
 			}
 		case <-usage.C:

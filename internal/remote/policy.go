@@ -110,6 +110,9 @@ var gatewayRoutes = []struct {
 	// A dry run: nothing is sent upstream, counted or remembered, and the
 	// answer names accounts by label (a key's last 4 at most).
 	{http.MethodPost, "/paddock/route/try", pairing.PermView},
+	// A usage read when the Hub's is old: what the status shows anyway,
+	// read sooner (no oftener than every 30 seconds).
+	{http.MethodPost, "/paddock/usage/refresh", pairing.PermView},
 
 	{http.MethodPut, "/paddock/settings", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/rescan", pairing.PermFull},
