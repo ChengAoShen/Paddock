@@ -12,6 +12,8 @@ func init() {
 		"Is it on, and on the same network or relay as this device? Paddock keeps trying.": "它开着吗？和本设备在同一网络，或开了中继吗？Paddock 会一直重试。",
 		"Paddock's services on this machine are not answering. Paddock keeps trying.":      "本机的 Paddock 服务没有回应。Paddock 会一直重试。",
 		"What you see is from {0}. Paddock keeps trying.":                                  "页面停在 {0} 的内容。Paddock 会一直重试。",
+		"Machines can be added or changed once {0} answers.":                               "连上 {0} 后才能添加或更改机器。",
+		"A phone can be paired once {0} answers.":                                          "连上 {0} 后才能配对手机。",
 		// Devices › Computers.
 		"Machines":                   "机器",
 		"Rename machine":             "重命名机器",

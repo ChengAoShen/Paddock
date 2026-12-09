@@ -181,8 +181,8 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 				}
 				on := ns.On
 				tg := nui.Toggle(c, &on).Label(nui.T("Run agents here"))
-				if thisSwitch.busy {
-					tg.Disabled(true)
+				if thisSwitch.busy || !ns.On && p.App.HubUnreachable() {
+					tg.Disabled(true) // turning it on needs the Hub; off is here
 				} else if tg.Changed() {
 					if on {
 						set(true)

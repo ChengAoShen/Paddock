@@ -34,11 +34,20 @@ import (
 // remote.Client's HTTP transport underneath.
 
 type hubLink struct {
+	// mu guards the fields; it is never held while the Hub is reached,
+	// since the pages take it as they draw (Devices: the forwarded ports).
 	mu     sync.Mutex
 	dir    string // where this device keeps device.json and hubs.json
 	client *remote.Client
 	rec    *pairing.HubRecord
 	token  string // push token, once the OS gave one
+	gen    int    // counts close: a connection made meanwhile is dropped
+	// dialing lets one connection try at a time; failed is the last one
+	// that failed, for the calls that waited for it.
+	dialing  sync.Mutex
+	failedID string
+	failedAt time.Time
+	failErr  error
 }
 
 var link = &hubLink{}
@@ -61,15 +70,60 @@ type HubSummary struct {
 
 // connect opens (or reuses) the connection to the chosen Hub.
 func (h *hubLink) connect(ctx context.Context, id string) (*remote.Client, *pairing.HubRecord, error) {
+	if c, rec := h.current(id); c != nil {
+		return c, rec, nil
+	}
+	asked := time.Now()
+	h.dialing.Lock()
+	defer h.dialing.Unlock()
+	if c, rec := h.current(id); c != nil {
+		return c, rec, nil // another call connected while this one waited
+	}
+	h.mu.Lock()
+	if h.failedID == id && h.failedAt.After(asked) {
+		err := h.failErr // another call tried while this one waited
+		h.mu.Unlock()
+		return nil, nil, err
+	}
+	old, gen := h.client, h.gen
+	h.client, h.rec = nil, nil
+	h.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+	c, rec, err := h.dial(ctx, id)
+	h.mu.Lock()
+	if err != nil {
+		h.failedID, h.failedAt, h.failErr = id, time.Now(), err
+		h.mu.Unlock()
+		return nil, nil, err
+	}
+	if h.gen != gen {
+		h.mu.Unlock()
+		_ = c.Close()
+		return nil, nil, errors.New("the Hub was left while connecting to it")
+	}
+	h.client, h.rec = c, rec
+	token := h.token
+	h.mu.Unlock()
+	if token != "" {
+		go h.registerPush(c)
+	}
+	return c, rec, nil
+}
+
+// current is the open connection to the Hub id, if any.
+func (h *hubLink) current(id string) (*remote.Client, *pairing.HubRecord) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.client != nil && h.rec != nil && h.rec.ID == id {
-		return h.client, h.rec, nil
+		return h.client, h.rec
 	}
-	if h.client != nil {
-		_ = h.client.Close()
-		h.client, h.rec = nil, nil
-	}
+	return nil, nil
+}
+
+// dial reaches the Hub id, within remote.ConnectTimeout.
+func (h *hubLink) dial(ctx context.Context, id string) (*remote.Client, *pairing.HubRecord, error) {
 	dev, err := h.device()
 	if err != nil {
 		return nil, nil, err
@@ -78,24 +132,28 @@ func (h *hubLink) connect(ctx context.Context, id string) (*remote.Client, *pair
 	if err != nil {
 		return nil, nil, fmt.Errorf("no paired Hub %s: %w", id, err)
 	}
-	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: h.hubs(),
+	ctx, cancel := context.WithTimeout(ctx, remote.ConnectTimeout)
+	defer cancel()
+	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: h.hubs(), HandshakeTimeout: hubHandshake,
 		OnMessage: func(m remote.Message) { data.refreshSoon() }})
 	if err != nil {
 		return nil, nil, err
 	}
-	h.client, h.rec = c, rec
-	if h.token != "" {
-		go h.registerPush(c)
-	}
 	return c, rec, nil
 }
 
+// hubHandshake bounds each handshake with the Hub; 0 is remote's default
+// (tests shorten it).
+var hubHandshake time.Duration
+
 func (h *hubLink) close() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.client != nil {
-		_ = h.client.Close()
-		h.client, h.rec = nil, nil
+	c := h.client
+	h.client, h.rec = nil, nil
+	h.gen++
+	h.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
 	}
 }
 
@@ -504,11 +562,9 @@ func (s *Shell) Hubs() ([]HubSummary, error) {
 	var out []HubSummary
 	for _, r := range recs {
 		hs := HubSummary{ID: r.ID, Name: r.Name, Perm: string(r.Perm), PairedAt: r.PairedAt, Current: r.ID == cur && settings.get().Source == "hub"}
-		link.mu.Lock()
-		if link.client != nil && link.rec != nil && link.rec.ID == r.ID {
-			hs.Route = string(link.client.Route())
+		if c, _ := link.current(r.ID); c != nil {
+			hs.Route = string(c.Route())
 		}
-		link.mu.Unlock()
 		out = append(out, hs)
 	}
 	return out, nil

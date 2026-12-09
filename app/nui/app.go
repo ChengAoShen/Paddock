@@ -35,6 +35,7 @@ type App struct {
 	upMu    sync.Mutex
 	update  func(func())
 	pending []func()
+	events  []Event // Options.Sync: changes told since the last frame
 	stop    func()
 
 	// Router is the desktop window's history of pages. Pages go through
@@ -89,9 +90,30 @@ func New(b Backend, o Options) *App {
 	a.loadNav()
 	if o.Sync {
 		a.update = func(fn func()) { fn() }
-		a.stop = b.Subscribe(func(e Event) { a.onEvent(e) })
+		// The backend tells of changes from its goroutines: they are
+		// applied at the next frame, on the frames' goroutine.
+		a.stop = b.Subscribe(func(e Event) {
+			a.upMu.Lock()
+			a.events = append(a.events, e)
+			a.upMu.Unlock()
+		})
 	}
 	return a
+}
+
+// syncEvents applies, with Options.Sync, the changes told since the last
+// frame.
+func (a *App) syncEvents() {
+	if !a.opts.Sync {
+		return
+	}
+	a.upMu.Lock()
+	es := a.events
+	a.events = nil
+	a.upMu.Unlock()
+	for _, e := range es {
+		a.onEvent(e)
+	}
 }
 
 // Attach gives the App the function that runs code on the main thread and

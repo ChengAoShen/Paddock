@@ -34,6 +34,9 @@ type Live struct {
 	convs    map[string]*liveConv
 	subs     map[chan Change]struct{}
 	lastHash [32]byte
+	// seen is the last workspace read while the Hub answered: shown,
+	// marked unreachable, while it does not.
+	seen *Workspace
 	// kick wakes the workspace watcher early (a session's status
 	// changed, an approval came or went).
 	kick   chan struct{}
@@ -502,7 +505,34 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if aerr == nil && tl.err != nil {
 		w.Notices = append(w.Notices, "This agentd has no team layer ("+tl.err.Error()+"): each session shows as a task of its own.")
 	}
-	return w, nil
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if w.Hub.Online {
+		l.seen = w
+		return w, nil
+	}
+	return lastSeen(l.seen, w), nil
+}
+
+// lastSeen is what the pages show while the Hub does not answer (now):
+// what it last said (seen), with the Hub's state and notices of now and
+// the Hub's machine offline; now itself before the Hub ever answered.
+func lastSeen(seen, now *Workspace) *Workspace {
+	if seen == nil {
+		return now
+	}
+	w := *seen
+	w.Updated, w.Notices = now.Updated, now.Notices
+	rel, build := w.Hub.Release, w.Hub.Build
+	w.Hub = now.Hub
+	w.Hub.Release, w.Hub.Build = rel, build
+	w.Devices = slices.Clone(seen.Devices)
+	for i, d := range w.Devices {
+		if d.Kind == "hub" {
+			w.Devices[i].Online, w.Devices[i].Agentd = false, ""
+		}
+	}
+	return &w
 }
 
 func progressOf(s Status) float64 {

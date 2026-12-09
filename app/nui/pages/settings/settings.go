@@ -240,8 +240,9 @@ func data(c *ui.Context, p *nui.Page) {
 				p.App.SetSource(src)
 			}
 		}
-		if pf.Phone {
-			// The text over the control, at the card's full width.
+		if width, _ := c.Size(); pf.Phone || width < 760 {
+			// The text over the control, at the card's full width (a
+			// narrow window too: beside it, the words went one per line).
 			// One row of the card list: no hairline between them.
 			ui.Column(c).Children(func() {
 				nui.SettingRow(c, nui.T("Source"), sub, nil)

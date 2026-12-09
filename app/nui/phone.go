@@ -36,6 +36,7 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 	root, _ := splitPath(path)
 	sent := ""
 	return func(c *ui.Context) {
+		a.syncEvents()
 		a.applyTheme(c)
 		phoneMenus = true
 		k := Tok(c)
