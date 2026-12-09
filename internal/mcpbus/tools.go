@@ -84,15 +84,8 @@ const (
 var teamOnly = map[string]bool{"list_teammates": true, "send_message": true, "read_inbox": true, "wait_for_message": true,
 	"delegate": true, "report": true, "consult": true, "share": true}
 
-// Tools lists every bus tool: what a program without web search and fetch
-// of its own gets.
-func Tools() []Tool { return ToolsFor(false) }
-
-// ToolsFor lists the bus tools; ownWeb leaves out web_search and
-// web_fetch, for a program that has its own (OwnWeb).
-func ToolsFor(ownWeb bool) []Tool { return ToolsOf(SetTeam, ownWeb) }
-
-// ToolsOf lists the bus tools of a set (SetSolo, SetTeam).
+// ToolsOf lists the bus tools of a set (SetSolo, SetTeam); ownWeb leaves
+// out web_search and web_fetch, for a program that has its own (OwnWeb).
 func ToolsOf(set string, ownWeb bool) []Tool {
 	var out []Tool
 	for _, t := range allTools() {

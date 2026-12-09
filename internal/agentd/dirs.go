@@ -52,12 +52,6 @@ const maxDirs = 2000
 // maxRecent is how many recent projects a picker offers.
 const maxRecent = 6
 
-// ListDirs lists the folders in path (absolute, or relative to home; ""
-// and "~" are home), with home as the only root.
-func ListDirs(home, path string) (DirList, error) {
-	return ListDirsIn(Roots{Home: home}, path)
-}
-
 // ListDirsIn lists the folders in path (absolute, or relative to home; ""
 // and "~" are home). Only the roots and the folders under them are
 // listed, after links are followed, and never a protected folder (the
@@ -299,11 +293,6 @@ func soon[T any](key, path string, read func() (T, error)) (T, error) {
 	case <-t.C:
 		return zero, errDirHeld(path)
 	}
-}
-
-// ListDirsSoon is ListDirs that answers within dirWait (soon).
-func ListDirsSoon(home, path string) (DirList, error) {
-	return ListDirsInSoon(Roots{Home: home}, path)
 }
 
 // ListDirsInSoon is ListDirsIn that answers within dirWait (soon).

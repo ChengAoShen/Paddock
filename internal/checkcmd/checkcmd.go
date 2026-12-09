@@ -5,13 +5,11 @@
 package checkcmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"time"
 )
@@ -54,46 +52,6 @@ func Run(ctx context.Context, dir, line string, timeout time.Duration) (string, 
 		return buf.String(), -1, err
 	}
 	return buf.String(), 0, nil
-}
-
-// Check runs line in dir (DetectTests's command when line is empty) and
-// says whether it passed, with a short summary: "`go test ./...` passed",
-// or the exit code and the end of the output.
-func Check(ctx context.Context, dir, line string, timeout time.Duration) (bool, string, error) {
-	if line == "" {
-		if line = DetectTests(dir); line == "" {
-			return false, "", errors.New("no test command found")
-		}
-	}
-	out, code, err := Run(ctx, dir, line, timeout)
-	if err != nil {
-		return false, "", err
-	}
-	if code == 0 {
-		return true, "`" + line + "` passed", nil
-	}
-	return false, fmt.Sprintf("`%s` exited %d:\n%s", line, code, Tail(out, 3000)), nil
-}
-
-// DetectTests guesses the project's test command from its files ("" when
-// it finds none).
-func DetectTests(dir string) string {
-	has := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
-	switch {
-	case has("go.mod"):
-		return "go test ./..."
-	case has("Cargo.toml"):
-		return "cargo test"
-	case has("package.json"):
-		return "npm test --silent"
-	case has("pyproject.toml"), has("pytest.ini"), has("setup.py"), has("tox.ini"):
-		return "python -m pytest -q"
-	case has("Makefile"):
-		if b, err := os.ReadFile(filepath.Join(dir, "Makefile")); err == nil && bytes.Contains(b, []byte("\ntest:")) {
-			return "make test"
-		}
-	}
-	return ""
 }
 
 // Tail is the last n bytes of s, marked with "…" when cut.

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -143,7 +144,8 @@ func startNodeWith(t *testing.T, set func(*agentd.Options)) *fakeNode {
 
 func (f *fakeNode) port() int {
 	_, p, _ := net.SplitHostPort(f.api)
-	return portOf(p)
+	n, _ := strconv.Atoi(p)
+	return n
 }
 
 type hubEnv struct {

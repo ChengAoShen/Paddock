@@ -140,10 +140,8 @@ func (w *Wiring) Doc(path string) (edit.Doc, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	rec := w.man.file(path)
-	if rec == nil {
+	if w.man.file(path) == nil {
 		w.man.Files = append(w.man.Files, FileRecord{Path: path, Format: f, Existed: orig != nil})
-		rec = &w.man.Files[len(w.man.Files)-1]
 	}
 	r := &recDoc{Doc: d, man: w.man, path: path, orig: orig}
 	w.docs[path] = r
