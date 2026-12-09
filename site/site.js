@@ -172,8 +172,8 @@ document.querySelectorAll(".rv").forEach((el) => io.observe(el));
     win.appendChild(tools);
     // A few things to try: each opens its page in the demo.
     const tries = zh
-      ? [["批准一个请求", "#/board?view=graph"], ["看子 Agent 干活", "#/session/a-lead"], ["给 Agent 发消息", "#/session/a-backend"], ["订阅与额度", "#/quotas"], ["交付物", "#/deliverables"], ["开一个新团队", "#/new"]]
-      : [["Approve a request", "#/board?view=graph"], ["Watch a sub-agent", "#/session/a-lead"], ["Message an agent", "#/session/a-backend"], ["Quotas", "#/quotas"], ["Deliverables", "#/deliverables"], ["Start a team", "#/new"]];
+      ? [["批准一个请求", "#/board?view=graph"], ["看子 Agent 干活", "#/session/a-lead"], ["给 Agent 发消息", "#/session/a-backend"], ["订阅", "#/quotas"], ["交付物", "#/deliverables"], ["开一个新团队", "#/new"]]
+      : [["Approve a request", "#/board?view=graph"], ["Watch a sub-agent", "#/session/a-lead"], ["Message an agent", "#/session/a-backend"], ["Subscriptions", "#/quotas"], ["Deliverables", "#/deliverables"], ["Start a team", "#/new"]];
     const row = document.createElement("div");
     row.className = "try";
     row.innerHTML = `<span>${zh ? "试试：" : "Try:"}</span>` + tries.map(([t]) => `<button type="button">${t}</button>`).join("");
