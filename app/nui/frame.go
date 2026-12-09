@@ -59,6 +59,7 @@ type navState struct {
 	// are closed unless busy).
 	closed, opened map[string]bool
 	flyout         string // the rail's open flyout: "projects" | "machines"
+	revealed       string // the route whose row the tree last scrolled to
 }
 
 func (n *navState) init() {

@@ -596,6 +596,14 @@ type Program struct {
 	// UserDefaultMode is the mode the person's own Claude Code defaults to
 	// when it is not the plain one (offered, never inherited).
 	UserDefaultMode string `json:"user_default_mode,omitempty"`
+	// NoMCP: its sessions get no MCP servers (it refuses them), so no team
+	// tools; GatewayOnly: wired to the pool but not run as a session here;
+	// SignIn: its own sign-in that sessions need even through the pool.
+	NoMCP       bool   `json:"no_mcp,omitempty"`
+	// NoAsk: it changes files without asking, whatever the mode.
+	NoAsk bool `json:"no_ask,omitempty"`
+	GatewayOnly bool   `json:"gateway_only,omitempty"`
+	SignIn      string `json:"sign_in,omitempty"`
 }
 
 // Device is a machine of the workspace.
@@ -852,13 +860,16 @@ type ToolCall struct {
 
 // SubAgentRef is a sub-agent the agent started, folded in its conversation.
 type SubAgentRef struct {
-	SessionID string  `json:"session_id"`
-	Name      string  `json:"name"`
-	Task      string  `json:"task"`
-	Status    Status  `json:"status"`
-	Duration  float64 `json:"duration"` // seconds
-	Summary   string  `json:"summary,omitempty"`
-	Tools     int     `json:"tools"`
+	SessionID string `json:"session_id"`
+	// ToolCall is the tool call that runs a sub-agent inside its parent's
+	// session: the Hub names that sub-agent "<parent>:<tool call>".
+	ToolCall string  `json:"tool_call,omitempty"`
+	Name     string  `json:"name"`
+	Task     string  `json:"task"`
+	Status   Status  `json:"status"`
+	Duration float64 `json:"duration"` // seconds
+	Summary  string  `json:"summary,omitempty"`
+	Tools    int     `json:"tools"`
 	// Steps are the tool calls of a sub-agent that runs inside its
 	// parent's session (Claude Code's Task/Agent tool), which has no
 	// session of its own to open: SessionID is empty then.

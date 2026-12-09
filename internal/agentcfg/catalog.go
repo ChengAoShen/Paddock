@@ -29,6 +29,25 @@ type Agent struct {
 	// the agent itself when ACPNative, else an adapter.
 	ACP       []string
 	ACPNative bool
+	// ACPBin is the adapter's own executable: used instead of ACP when it
+	// is on PATH, so an installed adapter is not fetched again (Pi's pi-acp).
+	ACPBin string
+	// NoMCP: the agent refuses a session/new that carries MCP servers
+	// (Codewhale 0.1), so its sessions get none: no team tools, no browser.
+	NoMCP bool
+	// NoAsk: the agent changes files without asking even in Paddock's
+	// "ask before changes" mode (it has no mode that asks; found by
+	// running OpenCode 2.4, Kimi Code 2.9 and Pi 1.8): said plainly where
+	// the mode is chosen, so nobody takes the mode for a safeguard.
+	NoAsk bool
+	// GatewayOnly: the agent's ACP server is a bridge to its own gateway
+	// (OpenClaw), so Paddock wires it to the pool but cannot drive it as a
+	// session.
+	GatewayOnly bool
+	// SignIn is the agent's own sign-in that its sessions need even when
+	// wired to the pool, as a short phrase ("a Factory account"); empty
+	// when it needs none.
+	SignIn string
 	// Install lists one-click installers, best first.
 	Install []Installer
 	// Note is shown with the agent: caveats of its wiring.
@@ -204,7 +223,7 @@ var Agents = []*Agent{
 		},
 	},
 	{
-		ID: "opencode", Name: "OpenCode", Icon: "opencode", Bin: "opencode",
+		ID: "opencode", Name: "OpenCode", Icon: "opencode", Bin: "opencode", NoAsk: true,
 		Docs: "https://opencode.ai/docs", ACP: []string{"opencode", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @opencode/cli"},
@@ -239,7 +258,7 @@ var Agents = []*Agent{
 		},
 	},
 	{
-		ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi",
+		ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi", NoAsk: true,
 		Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @moonshot-ai/kimi-code"},
@@ -293,6 +312,8 @@ var Agents = []*Agent{
 	{
 		ID: "droid", Name: "Factory Droid", Icon: "factory", Bin: "droid",
 		Docs: "https://docs.factory.ai/cli", ACP: []string{"droid", "exec", "--output-format", "acp"}, ACPNative: true,
+		// droid exec asks for a Factory sign-in before anything, wired or not
+		SignIn: "a Factory account (run droid once and sign in)",
 		Install: []Installer{
 			{Via: "script", OS: unix, Cmd: "curl -fsSL https://app.factory.ai/cli | sh"},
 			{Via: "script", OS: []string{"windows"}, Cmd: "irm https://app.factory.ai/cli/windows | iex"},
@@ -324,6 +345,9 @@ var Agents = []*Agent{
 	{
 		ID: "codewhale", Name: "Codewhale", Icon: "deepseek", Bin: "codewhale",
 		Docs: "https://github.com/codewhale-hq/Codewhale", ACP: []string{"codewhale", "serve", "--acp"}, ACPNative: true,
+		// codewhale serve --acp answers session/new with an error when
+		// mcpServers is not empty (0.1.x)
+		NoMCP: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g codewhale"},
 			{Via: "script", OS: unix, Cmd: "curl -fsSL https://codewhale.net/install.sh | sh"},
@@ -369,11 +393,14 @@ var Agents = []*Agent{
 	{
 		// Pi (earendil-works/pi): ACP through the pi-acp adapter, which runs
 		// `pi --mode rpc`; providers in models.json, the default in settings.json
-		ID: "pi", Name: "Pi", Icon: "pi", Bin: "pi",
-		Docs: "https://pi.dev", ACP: []string{"npx", "-y", "pi-acp"},
+		ID: "pi", Name: "Pi", Icon: "pi", Bin: "pi", NoAsk: true,
+		// The installed pi-acp when there is one; else npx, pinned to the
+		// version checked with Pi 1.8 (unpinned, npx fetches the newest at
+		// every start).
+		Docs: "https://pi.dev", ACP: []string{"npx", "-y", "pi-acp@0.0.35"}, ACPBin: "pi-acp",
 		Install: []Installer{
 			{Via: "script", OS: unix, Cmd: "curl -fsSL https://pi.dev/install.sh | sh"},
-			{Via: "npm", Cmd: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent"},
+			{Via: "npm", Cmd: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent pi-acp@0.0.35"},
 		},
 		Files: func(e Env) Files {
 			d := e.dirEnv("PI_CODING_AGENT_DIR", ".pi", "agent")
@@ -395,7 +422,9 @@ var Agents = []*Agent{
 		ID: "openclaw", Name: "OpenClaw", Icon: "openclaw", Bin: "openclaw",
 		Docs: "https://docs.openclaw.ai", ACP: []string{"openclaw", "acp"}, ACPNative: true,
 		Install: []Installer{{Via: "npm", Cmd: "npm install -g openclaw"}},
-		Note:    "a personal assistant on chat apps; ACP through its gateway bridge",
+		Note:    "a personal assistant on chat apps; its ACP server is a bridge to its own gateway, so Paddock wires it to the pool and you use it from its own app",
+		// openclaw acp needs the OpenClaw gateway running and paired
+		GatewayOnly: true,
 		Files: func(e Env) Files {
 			d := e.dirEnv("OPENCLAW_STATE_DIR", ".openclaw")
 			cfg := filepath.Join(d, "openclaw.json")
@@ -408,6 +437,8 @@ var Agents = []*Agent{
 	{
 		ID: "qoder", Name: "Qoder CLI", Icon: "qoder", Bin: "qodercli",
 		Docs: "https://docs.qoder.com/cli", ACP: []string{"qodercli", "--acp"}, ACPNative: true,
+		// qodercli runs only on Qoder's own models, after its own login
+		SignIn:  "a Qoder account (run qodercli and use /login)",
 		Install: []Installer{{Via: "npm", Cmd: "npm install -g @qoder-ai/qodercli"}},
 		Files: func(e Env) Files {
 			d := e.dirEnv("QODER_CONFIG_DIR", ".qoder")

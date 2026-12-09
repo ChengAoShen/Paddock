@@ -92,7 +92,8 @@ func TestMessageImagesDeliver(t *testing.T) {
 			t.Errorf("%+v", d)
 		}
 		src := d.Versions[0].Source
-		if strings.HasSuffix(d.Path, "b.png") && src != "message" || strings.HasSuffix(d.Path, "a.png") && src != "auto" {
+		// a.png, written by a tool, counts as delivered once named.
+		if src != "message" || d.Versions[0].PresentedBy != "s1" {
 			t.Errorf("%s source %q", d.Path, src)
 		}
 	}
