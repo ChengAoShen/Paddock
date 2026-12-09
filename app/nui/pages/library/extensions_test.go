@@ -368,6 +368,32 @@ func TestBusyWords(t *testing.T) {
 	}
 }
 
+// A row of cards that scrolls sideways shows whole columns and a part of
+// the next at its edge, at any width: at 1440 its last card was cut
+// wherever the window put the edge, at 1280 none peeked at all.
+func TestRowShowsWholeColumnsAndAPeek(t *testing.T) {
+	for room := float32(340); room <= 1700; room += 5 {
+		hero := float32(heroW)
+		if room < heroRowMin {
+			hero = 0
+		}
+		tw := rowTileW(room, hero, 12)
+		avail := room - 4
+		if hero > 0 {
+			avail -= hero + 12
+		}
+		whole := float32(int((avail + 12) / (tw + 12)))
+		peek := (avail - whole*(tw+12)) / tw
+		if tw < tileMin || whole < 1 || peek < .2 || peek > .45 {
+			t.Errorf("room %.0f: cards %.0f wide, %.0f whole columns and %.2f of the next", room, tw, whole, peek)
+		}
+	}
+	// All of them fit: as they are, none cut.
+	if got := rowTileW(1400, heroW, 2); got != tileW {
+		t.Errorf("two columns in 1400: %.0f wide", got)
+	}
+}
+
 // A phone's detail folds its long lists to three lines, each opened by its
 // own button: superpowers' needs and its skills ran over two screens.
 func TestPhoneDetailFoldsLongLists(t *testing.T) {

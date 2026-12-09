@@ -235,25 +235,89 @@ func cardRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items [
 	// off with their Install buttons out of sight.
 	wrap := ui.Column(c).Gap(12).MinWidth(0)
 	room := wrap.Bounds().W
-	narrow := room > 0 && room < heroW+tileW+12+8
-	wrap.Children(func() { cardRowIn(c, p, st, w, items, narrow, room) })
+	narrow := room > 0 && room < heroRowMin
+	sx := ui.Local(wrap, "library.row", func() ui.ScrollState { return ui.ScrollState{} })
+	wrap.Children(func() { cardRowIn(c, p, st, w, items, narrow, room, sx) })
 }
 
-func cardRowIn(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items []client.CatalogItem, narrow bool, room float32) {
+// The compact cards' least width in a row that scrolls sideways, and the
+// part of the next column shown at the row's right edge.
+const (
+	tileMin  = 240
+	tilePeek = .3
+)
+
+// heroRowMin is the least room for the featured card beside a column of
+// compact cards and the part of the next one; under it the featured card
+// has a row to itself.
+const heroRowMin = heroW + 12 + 4 + 12 + tileMin*(1+tilePeek)
+
+// rowTileW is the compact cards' width in a row room wide after a
+// featured card (hero, 0 for none) with cols columns of them: whole
+// columns, then a part of the next one (tilePeek of it) at the edge, so
+// that the row reads as one that scrolls on, at any window's width (of the
+// counts of whole columns, the one whose width is nearest tileW); tileW
+// where they all fit.
+func rowTileW(room, hero float32, cols int) float32 {
+	if room <= 0 {
+		return tileW
+	}
+	avail := room - 4 // the row's padding
+	if hero > 0 {
+		avail -= hero + 12
+	}
+	if float32(cols)*(tileW+12) <= avail {
+		return tileW // no more than fit: none cut
+	}
+	best, off := float32(tileW), float32(-1)
+	for n := 1; n < cols; n++ {
+		tw := (avail - 12*float32(n)) / (float32(n) + tilePeek)
+		if d := max(tw-tileW, tileW-tw); tw >= tileMin && (off < 0 || d < off) {
+			best, off = tw, d
+		}
+	}
+	return best
+}
+
+func cardRowIn(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items []client.CatalogItem, narrow bool, room float32, sx *ui.ScrollState) {
 	if narrow {
 		heroCard(c.Key(items[0].ID), p, st, w, items[0]).Width(room - 4).Margin(2, 2, 0, 2)
 	}
-	sc := nui.ScrollX(c, nil).Gap(12).Padding(2, 2, 10, 2).AlignItems(ui.Start)
+	rest := items[1:]
+	hero := float32(heroW)
+	if narrow {
+		hero = 0
+	}
+	tw := float32(tileW) // a phone's, as it was: one card and the next's edge
+	if !p.Phone {
+		tw = rowTileW(room, hero, (len(rest)+1)/2)
+	}
+	sc := nui.ScrollX(c, sx).Gap(12).Padding(2, 2, 10, 2).AlignItems(ui.Start)
+	// The edge where more cards lie fades out: the cut card is the row
+	// going on, not a card that does not fit.
+	if fadeL, fadeR := sx.X > 1, sx.X < sx.MaxX-1; (fadeL || fadeR) && room > 0 {
+		f := min(.08, 48/room)
+		on, off := ui.RGB(0, 0, 0), ui.RGBA(0, 0, 0, 0)
+		stops := []ui.GradientStop{{Color: on, At: 0}}
+		if fadeL {
+			stops = []ui.GradientStop{{Color: off, At: 0}, {Color: on, At: f}}
+		}
+		if fadeR {
+			stops = append(stops, ui.GradientStop{Color: on, At: 1 - f}, ui.GradientStop{Color: off, At: 1})
+		} else {
+			stops = append(stops, ui.GradientStop{Color: on, At: 1})
+		}
+		sc.MaskLinearGradient(ui.LinearGradient{Angle: 90, Stops: stops})
+	}
 	sc.Children(func() {
 		if !narrow {
 			heroCard(c.Key(items[0].ID), p, st, w, items[0])
 		}
-		rest := items[1:]
 		for i := 0; i < len(rest); i += 2 {
 			ui.Column(c.Key(rest[i].ID + "/pair")).Gap(12).Shrink(0).Children(func() {
-				tileCard(c.Key(rest[i].ID), p, st, w, rest[i], false)
+				tileCard(c.Key(rest[i].ID), p, st, w, rest[i], false).Width(tw)
 				if i+1 < len(rest) {
-					tileCard(c.Key(rest[i+1].ID), p, st, w, rest[i+1], false)
+					tileCard(c.Key(rest[i+1].ID), p, st, w, rest[i+1], false).Width(tw)
 				}
 			})
 		}
