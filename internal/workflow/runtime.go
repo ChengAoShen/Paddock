@@ -456,7 +456,10 @@ func (r *HubRuntime) Place(session string) (string, string) {
 			}
 			return "", ""
 		}
-		if x.Status != "handed_off" || x.Parent == "" {
+		// Only history hangs under the session that took its work over
+		// (a hand-off recorded before 0.0.7 kept the old lead as the
+		// parent: following that would go the wrong way).
+		if x.Status != "handed_off" || x.Role != team.RoleHistory || x.Parent == "" {
 			return cur, x.Team
 		}
 		cur = x.Parent // the session that took its work over
