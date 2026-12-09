@@ -186,7 +186,15 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if st.find.open {
 		findBar(c, p, st, searching)
 	}
-	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
+	box := ui.Box(c).Grow(1).MinHeight(0)
+	// Jump to latest floats at the bottom right: where the column has no
+	// room beside it, the list keeps a margin for it, so that it never
+	// lies over text.
+	right, jumpX := pad, float32(24)
+	if bw := box.LayoutBounds().W; bw > 0 && bw < 760+2*(pad+40) {
+		right, jumpX = pad+28, 6
+	}
+	box.Children(func() {
 		list := ui.List(c, &st.list, len(rows), func(i int) {
 			r := rows[i]
 			switch r.kind {
@@ -210,7 +218,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			case rowAllow:
 				column(c, func() { allowancePanel(c, p, d, full) })
 			}
-		}).Fill().Padding(pad, pad, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
+		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
 		list.Children(func() {
 			if len(rows) == 0 {
 				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
@@ -244,7 +252,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 		if !st.list.AtEnd() && len(rows) > 4 {
-			b := nui.Glass(c, ui.ButtonBase(c)).Absolute().Bottom(12).Right(24).Size(32, 32).Radius(16).Center().
+			b := nui.Glass(c, ui.ButtonBase(c)).Absolute().Bottom(12).Right(jumpX).Size(32, 32).Radius(16).Center().
 				TextColor(k.Text2).Label(nui.T("Jump to latest")).Tooltip(nui.T("Jump to latest"))
 			b.Children(func() { nui.Icon(c, "chevron.down", 16) })
 			if b.Clicked() {
@@ -397,10 +405,26 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		menuOpen := st.menuOpen && st.menuItem == it.ID
 		bar := !p.Phone && msg && (col.Hovered() || menuOpen)
 		col.Children(func() {
-			itemView(c, p, st, w, it, streaming)
-			if bar {
-				msgBar(c, p, st, d, it, full, menu)
-			} else if p.Phone && menuOpen {
+			if msg && !p.Phone {
+				// The actions have a line of their own under the message,
+				// there whether shown or not: they never lie over its text
+				// or the next message's.
+				ui.Column(c).Gap(2).Children(func() {
+					itemView(c, p, st, w, it, streaming)
+					line := ui.Row(c).Height(barH).Gap(1).AlignItems(ui.Center)
+					if it.Kind == "user" {
+						line.Justify(ui.End)
+					}
+					line.Children(func() {
+						if bar {
+							msgBar(c, p, st, d, it, full, menu)
+						}
+					})
+				})
+			} else {
+				itemView(c, p, st, w, it, streaming)
+			}
+			if p.Phone && menuOpen {
 				msgAnchor(c, st, menu)
 			}
 			if ss != nil {
@@ -1095,18 +1119,19 @@ func tail(s string, n int) string {
 // well, 320 high at most.
 func pre(c *ui.Context, p *nui.Page, s string, col ui.Color) {
 	k := nui.Tok(c)
-	ui.Column(c).Children(func() {
+	ui.Column(c).Gap(2).Children(func() {
 		nui.Scroll(c).MaxHeight(320).Radius(nui.RBtn).Background(k.Well).Children(func() {
 			ui.Text(c, strings.TrimRight(s, "\n")).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).TextColor(col).Padding(8, 10).PreserveSpaces()
 		})
-		copyBtn(c, p, s)
+		ui.Row(c).Justify(ui.End).Children(func() { copyBtn(c, p, s) })
 	})
 }
 
-// copyBtn is a small Copy over a block's top right corner.
+// copyBtn is a block's small Copy, in the line under it (over the block
+// it lay on the end of the block's first line).
 func copyBtn(c *ui.Context, p *nui.Page, text string) {
 	k := nui.Tok(c)
-	b := nui.Frost(c, ui.ButtonBase(c)).Absolute().Top(4).Right(nui.ScrollGutter+4).Height(22).Padding(0, 8).Radius(6).ZIndex(2).Label(nui.T("Copy"))
+	b := ui.ButtonBase(c).Height(22).Padding(0, 8).Radius(6).Shrink(0).Label(nui.T("Copy"))
 	if b.Hovered() {
 		b.Background(k.Hover)
 	}
@@ -1139,25 +1164,26 @@ func diffBlock(c *ui.Context, p *nui.Page, st *state, key, diff, path string) {
 	if all {
 		max = diffCap
 	}
-	ui.Column(c).Gap(4).AlignItems(ui.Start).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
-			approvals.Diff(c, diff, max)
+	ui.Column(c).Gap(4).Children(func() {
+		approvals.Diff(c, diff, max)
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			switch {
+			case n > diffCap && all:
+				if nui.Btn(c, nui.T("Open in Changes"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+					openInChanges(p, st, path)
+				}
+			case n > diffHead && !all:
+				if nui.Btn(c, nui.T("Show all {0} lines", n), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+					toggle(st, key)
+				}
+			case all:
+				if nui.Btn(c, nui.T("Show less"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+					toggle(st, key)
+				}
+			}
+			ui.Spacer(c)
 			copyBtn(c, p, diff)
 		})
-		switch {
-		case n > diffCap && all:
-			if nui.Btn(c, nui.T("Open in Changes"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				openInChanges(p, st, path)
-			}
-		case n > diffHead && !all:
-			if nui.Btn(c, nui.T("Show all {0} lines", n), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				toggle(st, key)
-			}
-		case all:
-			if nui.Btn(c, nui.T("Show less"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				toggle(st, key)
-			}
-		}
 	})
 }
 
