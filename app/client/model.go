@@ -228,6 +228,10 @@ type Agent struct {
 	// Asleep: stopped by the Hub after it was idle a while (a finished
 	// team member): its conversation stays and a message wakes it.
 	Asleep bool `json:"asleep,omitempty"`
+	// Browser is the agents' browser for the conversation: "" none,
+	// BrowserReady (its tools are added when its agent first uses it, or
+	// by hand: BrowserAttacher), BrowserOn (they are added).
+	Browser string `json:"browser,omitempty"`
 	// ReportStatus is a team member's last report: done, failed, blocked
 	// or working ("" before its first).
 	ReportStatus string `json:"report_status,omitempty"`

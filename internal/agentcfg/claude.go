@@ -13,8 +13,8 @@ var claudeAgent = &Agent{
 	ID: "claude", Name: "Claude Code", Icon: "claudecode", Bin: "claude",
 	// Claude Code 2.1.340, ACP adapter and built-in driver (2026-12-09)
 	Can:  &Can{Verified: "2.1.340", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
-	Docs: "https://code.claude.com/docs/en/setup",
-	ACP:  []string{"npx", "-y", "@agentclientprotocol/claude-agent-acp"},
+	Docs: "https://code.claude.com/docs/en/setup", ToolsChanged: true,
+	ACP: []string{"npx", "-y", "@agentclientprotocol/claude-agent-acp"},
 	Install: []Installer{
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://claude.ai/install.sh | bash"},
 		{Via: "script", OS: []string{"windows"}, Cmd: "irm https://claude.ai/install.ps1 | iex"},

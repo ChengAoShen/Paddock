@@ -93,3 +93,16 @@ func TestFoldModelRefused(t *testing.T) {
 		t.Fatalf("plain notice %+v", f.c.items[1])
 	}
 }
+
+// A notice that names a note of Paddock's own (the team's tools given to
+// a program started again for them) is a quiet info line.
+func TestFoldPaddockNote(t *testing.T) {
+	f := newFolder()
+	f.event("notice", map[string]any{"message": "Team tools connected", "note": "team_tools"})
+	if len(f.c.items) != 1 {
+		t.Fatalf("%d items", len(f.c.items))
+	}
+	if n := f.c.items[0].Note; n == nil || n.Kind != "team_tools" || n.Severity != "info" || n.Title != "Team tools connected" {
+		t.Fatalf("note %+v", n)
+	}
+}

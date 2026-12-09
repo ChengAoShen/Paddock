@@ -17,6 +17,7 @@ import (
 
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agentd"
+	"paddock/internal/browser"
 	"paddock/internal/config/hometest"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
@@ -25,6 +26,11 @@ import (
 const busEnv = "PADDOCK_TEST_BUS"
 
 func TestMain(m *testing.M) {
+	// The browser's server, started by the MCP server (browser_test.go).
+	if os.Getenv(browser.EnvHome) != "" {
+		fakeBrowserMain()
+		return
+	}
 	// The MCP server is started by the fake agent, whose environment marks
 	// it as the agent: check for the server first.
 	if os.Getenv(busEnv) == "1" {

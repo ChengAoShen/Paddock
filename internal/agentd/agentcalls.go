@@ -149,6 +149,12 @@ func (s *Session) newApproval(meta Meta, typ string, tc acp.ToolCall, opts []acp
 // flags it); otherwise it waits in the queue until a client answers it
 // or the turn is cancelled.
 func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.PermissionOutcome, error) {
+	out, err := s.requestPermission(ctx, req)
+	s.noteWriteAllowed(req, out) // askwrite.go
+	return out, err
+}
+
+func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.PermissionOutcome, error) {
 	meta := s.Meta()
 	tc := s.knownCall(req.ToolCall)
 	a := s.newApproval(meta, ApprovalPermission, tc, req.Options)

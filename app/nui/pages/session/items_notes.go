@@ -11,7 +11,7 @@ import (
 )
 
 var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "model_refused": "cpu", "title": "rename",
-	"account": "person.crop.circle", "task": "terminal", "stopped": "stop"}
+	"account": "person.crop.circle", "task": "terminal", "stopped": "stop", "team_tools": "link", "browser": "globe"}
 
 // noteText words a note (client.Note): what happened around the
 // conversation, in the page's language. A notice is in the agent's words.

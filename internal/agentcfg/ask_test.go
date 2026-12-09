@@ -7,9 +7,11 @@ import (
 	"testing"
 )
 
-// The programs that changed files without asking are made to ask: Kimi by
-// ask rules beside the person's own, Pi by an extension its settings name
-// (removed again by a restore), OpenCode by its session's environment.
+// The programs that changed files without asking are made to ask in
+// Paddock's conversations only: Kimi by Paddock asking before its writes
+// (nothing in its config: WritesUnasked), Pi by an extension its settings
+// name (removed again by a restore), OpenCode by its session's
+// environment.
 func TestAskBeforeChanges(t *testing.T) {
 	tg := Target{Model: "fake/gemini-2.5-pro", Base: base, Key: "paddock", Gateway: true}
 
@@ -18,13 +20,14 @@ func TestAskBeforeChanges(t *testing.T) {
 	mine := "[[permission.ask]]\ntool = \"Bash\"\n"
 	write(t, kc, mine)
 	k := Find("kimi")
-	for range 2 { // twice: the rules are not added again
-		if _, err := Use(e, k, tg, false); err != nil {
-			t.Fatal(err)
-		}
+	if !k.WritesUnasked {
+		t.Fatal("kimi: Paddock does not ask before its writes")
+	}
+	if _, err := Use(e, k, tg, false); err != nil {
+		t.Fatal(err)
 	}
 	got := readFile(t, kc)
-	if strings.Count(got, `"Write"`) != 1 || strings.Count(got, `"Edit"`) != 1 || !strings.Contains(got, `"Bash"`) {
+	if strings.Contains(got, `"Write"`) || strings.Contains(got, `"Edit"`) || !strings.Contains(got, "[[permission.ask]]\ntool = \"Bash\"") {
 		t.Fatalf("kimi:\n%s", got)
 	}
 	if _, err := Restore(e, k, false, false); err != nil {
