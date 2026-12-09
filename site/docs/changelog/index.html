@@ -68,12 +68,13 @@
 <li><strong>Empty teams from failed starts disappear.</strong> A start whose lead fails now removes its team, and the Hub&#39;s start sweeps away teams that have no lead and no conversation.</li>
 <li><strong>Kimi&#39;s ask rules are removed.</strong> 0.0.7 and 0.0.8 wrote ask rules for Write and Edit into Kimi&#39;s own config. On the first start agentd takes out the one list Paddock wrote, keeps everything else, and first saves a copy as <code>agents/kimi/config.toml.before-0.0.9</code> in your Paddock folder (written once). Paddock now asks before Kimi&#39;s writes itself, so Kimi no longer asks in your own terminal.</li>
 <li><strong>The two privacy switches now do something, and both are off.</strong> <em>Mask secrets</em> and <em>Share subscriptions on the local network</em> in Settings › Privacy used to change nothing. Turn them on if you want them.</li>
+<li><strong>If you turned on <em>Mask secrets</em> in 0.0.8, it is off now.</strong> The old switch did nothing and its setting is not carried over: turn it on again in Settings › Privacy.</li>
 <li><strong>The Extensions catalog comes from paddock.ing.</strong> The Hub fetches it at most once a day, through the network proxy setting, and keeps an offline copy.</li>
 </ul>
 <h3 id="v0-0-9-extensions">Extensions<a class="hash" href="#v0-0-9-extensions" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>The Library page is now <strong>Extensions</strong>.</p>
 <ul>
-<li><strong>Popular skills and MCP servers, one click.</strong> A catalog of well-starred skills and MCP servers on GitHub, checked by hand and sorted by category, in rows: <em>Popular</em>, <em>New this week</em> and one row per category, with search and <em>See all</em>.</li>
+<li><strong>Popular skills and MCP servers, one click.</strong> A catalog of well-starred skills and MCP servers on GitHub, checked by hand and sorted by category, in rows: <em>Popular</em> and one row per category, with search and <em>See all</em>. A <em>New this week</em> row joins them once the published catalog is first refreshed after this release.</li>
 <li><strong>A detail before you install.</strong> It shows what installing does (the SKILL.md and its links, or the command or URL and any secrets), who wrote it and under which licence.</li>
 <li><strong>One click for a skill.</strong> It installs from its card, with an undo toast. An MCP server, a skill with a risk note, or a collection of more than five opens the detail first; in a collection you pick the skills.</li>
 <li><strong>Paddock links to the authors&#39; repositories and installs from them.</strong> A skill is fetched from a pinned commit; an MCP server runs the pinned command the catalog lists. Nothing is redistributed.</li>

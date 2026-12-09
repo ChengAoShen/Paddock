@@ -9,13 +9,14 @@ What changed in each release of Paddock, newest first. Downloads are on [GitHub 
 - **Empty teams from failed starts disappear.** A start whose lead fails now removes its team, and the Hub's start sweeps away teams that have no lead and no conversation.
 - **Kimi's ask rules are removed.** 0.0.7 and 0.0.8 wrote ask rules for Write and Edit into Kimi's own config. On the first start agentd takes out the one list Paddock wrote, keeps everything else, and first saves a copy as `agents/kimi/config.toml.before-0.0.9` in your Paddock folder (written once). Paddock now asks before Kimi's writes itself, so Kimi no longer asks in your own terminal.
 - **The two privacy switches now do something, and both are off.** *Mask secrets* and *Share subscriptions on the local network* in Settings › Privacy used to change nothing. Turn them on if you want them.
+- **If you turned on *Mask secrets* in 0.0.8, it is off now.** The old switch did nothing and its setting is not carried over: turn it on again in Settings › Privacy.
 - **The Extensions catalog comes from paddock.ing.** The Hub fetches it at most once a day, through the network proxy setting, and keeps an offline copy.
 
 ### Extensions {#v0-0-9-extensions}
 
 The Library page is now **Extensions**.
 
-- **Popular skills and MCP servers, one click.** A catalog of well-starred skills and MCP servers on GitHub, checked by hand and sorted by category, in rows: *Popular*, *New this week* and one row per category, with search and *See all*.
+- **Popular skills and MCP servers, one click.** A catalog of well-starred skills and MCP servers on GitHub, checked by hand and sorted by category, in rows: *Popular* and one row per category, with search and *See all*. A *New this week* row joins them once the published catalog is first refreshed after this release.
 - **A detail before you install.** It shows what installing does (the SKILL.md and its links, or the command or URL and any secrets), who wrote it and under which licence.
 - **One click for a skill.** It installs from its card, with an undo toast. An MCP server, a skill with a risk note, or a collection of more than five opens the detail first; in a collection you pick the skills.
 - **Paddock links to the authors' repositories and installs from them.** A skill is fetched from a pinned commit; an MCP server runs the pinned command the catalog lists. Nothing is redistributed.
