@@ -171,7 +171,7 @@ func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 
 // reclaimLoop runs ReclaimIdle every minute until the Hub closes.
 func (h *Hub) reclaimLoop() {
-	defer h.bg.Done()
+	defer close(h.reclaimed)
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
