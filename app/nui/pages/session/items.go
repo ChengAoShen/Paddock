@@ -218,12 +218,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			case rowMore:
 				column(c, func() { moreQueued(c, r.n) })
 			case rowWorking:
-				column(c, func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Spinner(c).Size(13, 13)
-						ui.Text(c, nui.T("Working…")).FontSize(nui.FSSm).TextColor(k.Text2)
-					})
-				})
+				column(c, func() { workLine(c, st, items) })
 			}
 		}).Fill().Padding(pad, pad, 8, pad).Gap(16).Justify(listJustify()).Selectable().Label(nui.T("Conversation"))
 		list.Children(func() {
