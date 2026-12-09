@@ -1368,30 +1368,68 @@ func (g *Gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 // ---- listings ----
 
 func (g *Gateway) listModels(w http.ResponseWriter, r *http.Request) {
+	// What Paddock knows of a model beyond its id, for Codex's catalog
+	// (internal/codexcat): a Claude subscription's window and efforts,
+	// and the models a group can route to now.
 	type entry struct {
-		ID      string `json:"id"`
-		Object  string `json:"object"`
-		OwnedBy string `json:"owned_by"`
+		ID      string   `json:"id"`
+		Object  string   `json:"object"`
+		OwnedBy string   `json:"owned_by"`
+		Window  int      `json:"context_window,omitempty"`
+		Efforts []string `json:"reasoning_efforts,omitempty"`
+		Members []string `json:"members,omitempty"`
+	}
+	model := func(p providers.Provider, m string) entry {
+		e := entry{ID: p.ID() + "/" + m, Object: "model", OwnedBy: p.ID()}
+		if p.Kind() == "claude" {
+			e.Window, e.Efforts = providers.ClaudeWindow(m), providers.ClaudeEfforts
+		}
+		return e
 	}
 	var data []entry
 	for _, p := range g.provs() {
 		for _, m := range p.Models(r.Context()) {
-			data = append(data, entry{p.ID() + "/" + m, "model", p.ID()})
+			data = append(data, model(p, m))
 		}
 		// the 1M variants an account's plan offers, as Claude Code names
 		// them, so agents' model pickers show them
 		if ll, ok := p.(providers.LongLister); ok {
 			for _, m := range ll.LongModels(r.Context()) {
-				data = append(data, entry{p.ID() + "/" + m, "model", p.ID()})
+				data = append(data, model(p, m))
 			}
 		}
 	}
 	for _, gr := range g.groupList() {
-		data = append(data, entry{"group/" + gr.ID, "model", "paddock"})
+		data = append(data, entry{ID: "group/" + gr.ID, Object: "model", OwnedBy: "paddock", Members: g.members(r.Context(), gr)})
 	}
 	sort.Slice(data, func(i, j int) bool { return data[i].ID < data[j].ID })
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
+}
+
+// members are the models group gr can route a request to now: for a
+// difficulty-routed group, those of every tier.
+func (g *Gateway) members(ctx context.Context, gr config.Group) []string {
+	refs := []string{"group/" + gr.ID}
+	if t := gr.Tiers; t != nil {
+		refs = nil
+		for _, tier := range []string{TierLight, TierStandard, TierHeavy} {
+			ref := t.Ref(tier)
+			if ref == "" {
+				ref = "group/" + gr.ID // as pickTier routes an empty tier
+			}
+			refs = append(refs, ref)
+		}
+	}
+	var out []string
+	for _, ref := range refs {
+		for _, t := range g.Resolve(ctx, ref) {
+			if s := t.String(); !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 // Status is the gateway's state, for the GUI.
