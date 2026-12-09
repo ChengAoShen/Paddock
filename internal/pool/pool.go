@@ -597,7 +597,7 @@ func resetFrom(h http.Header, body []byte) time.Time {
 	for k, vs := range h {
 		lk := strings.ToLower(k)
 		if strings.HasPrefix(lk, "anthropic-ratelimit-unified-") && strings.HasSuffix(lk, "-reset") && len(vs) > 0 {
-			status := h.Get(strings.TrimSuffix(k, "-reset") + "-status")
+			status := h.Get(strings.TrimSuffix(lk, "-reset") + "-status") // lk: k is canonical ("-Reset")
 			if status != "rejected" {
 				continue
 			}
