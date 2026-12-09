@@ -19,7 +19,8 @@ type wireListing struct {
 		Source *struct {
 			When time.Time `json:"imported"`
 		} `json:"source"`
-		Agents []string `json:"agents"`
+		Agents []string      `json:"agents"`
+		Missed []LibraryMiss `json:"missed"`
 	} `json:"mcp"`
 	Skills []struct {
 		Name        string `json:"name"`
@@ -27,7 +28,8 @@ type wireListing struct {
 		Source      *struct {
 			When time.Time `json:"imported"`
 		} `json:"source"`
-		Agents []string `json:"agents"`
+		Agents []string      `json:"agents"`
+		Missed []LibraryMiss `json:"missed"`
 	} `json:"skills"`
 }
 
@@ -48,14 +50,14 @@ func (a *Agentd) Library(ctx context.Context) []LibraryItem {
 		if m.Server.URL != "" {
 			desc = m.Server.URL
 		}
-		it := LibraryItem{ID: "mcp-" + m.Name, Kind: "mcp", Name: m.Name, Description: strings.TrimSpace(desc), Targets: nonNil(m.Agents)}
+		it := LibraryItem{ID: "mcp-" + m.Name, Kind: "mcp", Name: m.Name, Description: strings.TrimSpace(desc), Targets: nonNil(m.Agents), Missed: m.Missed}
 		if m.Source != nil {
 			it.Updated = m.Source.When
 		}
 		out = append(out, it)
 	}
 	for _, s := range w.Skills {
-		it := LibraryItem{ID: "skill-" + s.Name, Kind: "skill", Name: s.Name, Description: s.Description, Targets: nonNil(s.Agents)}
+		it := LibraryItem{ID: "skill-" + s.Name, Kind: "skill", Name: s.Name, Description: s.Description, Targets: nonNil(s.Agents), Missed: s.Missed}
 		if s.Source != nil {
 			it.Updated = s.Source.When
 		}

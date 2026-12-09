@@ -239,19 +239,19 @@ func seed(now time.Time) *mockState {
 	w.Flow = mockFlow(now)
 
 	w.Programs = []Program{
-		{ID: "claude", Name: "Claude Code", Icon: "claudecode", Device: "Studio Mac", Version: "2.0.41", Latest: "2.0.43", Installed: true, ACP: "adapter", Wiring: "direct", Model: "claude-opus-5-5", Install: "npm i -g @anthropic-ai/claude-code", Native: true},
-		{ID: "codex", Name: "Codex", Icon: "codex", Device: "Studio Mac", Version: "0.63.0", Latest: "0.63.0", Installed: true, ACP: "adapter", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @openai/codex", Native: true},
+		{ID: "claude", Name: "Claude Code", Icon: "claudecode", Device: "Studio Mac", Version: "2.0.41", Latest: "2.0.43", Installed: true, ACP: "adapter", Wiring: "direct", Model: "claude-opus-5-5", Install: "npm i -g @anthropic-ai/claude-code", Native: true, Can: &ProgramCan{Verified: "2.1.340", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true}},
+		{ID: "codex", Name: "Codex", Icon: "codex", Device: "Studio Mac", Version: "0.63.0", Latest: "0.63.0", Installed: true, ACP: "adapter", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @openai/codex", Native: true, Can: &ProgramCan{Verified: "0.172.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true}},
 		{ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity", Device: "Studio Mac", Version: "1.4.2", Latest: "1.4.2", Installed: true, ACP: "native", Wiring: "direct", Model: "gemini-3.1-pro", Install: "brew install google/tap/agy"},
-		{ID: "opencode", Name: "OpenCode", Icon: "opencode", Device: "build-server", Version: "1.0.92", Latest: "1.0.98", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/cheap", Install: "npm i -g opencode-ai"},
-		{ID: "kimi", Name: "Kimi CLI", Icon: "kimi", Device: "Studio Mac", Version: "0.58", Latest: "0.58", Installed: true, ACP: "native", Wiring: "direct", Model: "kimi-k3", Install: "uv tool install kimi-cli"},
+		{ID: "opencode", Name: "OpenCode", Icon: "opencode", Device: "build-server", Version: "1.0.92", Latest: "1.0.98", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/cheap", Install: "npm i -g opencode-ai", Can: &ProgramCan{Verified: "2.4.6", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true}},
+		{ID: "kimi", Name: "Kimi CLI", Icon: "kimi", Device: "Studio Mac", Version: "0.58", Latest: "0.58", Installed: true, ACP: "native", Wiring: "direct", Model: "kimi-k3", Install: "uv tool install kimi-cli", Can: &ProgramCan{Verified: "2.9.1", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true}},
 		{ID: "qwen", Name: "Qwen Code", Icon: "qwen", Device: "Studio Mac", Installed: false, ACP: "native", Wiring: "unwired", Install: "npm i -g @qwen-code/qwen-code"},
-		{ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Device: "Studio Mac", Version: "1.0.3", Latest: "1.0.3", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "npm i -g @github/copilot"},
-		{ID: "goose", Name: "Goose", Icon: "goose", Device: "Studio Mac", Version: "1.8.0", Latest: "1.8.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "brew install block-goose-cli"},
+		{ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Device: "Studio Mac", Version: "1.0.3", Latest: "1.0.3", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "npm i -g @github/copilot", Can: &ProgramCan{Verified: "1.0.123", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true}},
+		{ID: "goose", Name: "Goose", Icon: "goose", Device: "Studio Mac", Version: "1.8.0", Latest: "1.8.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "gpt-6.2-sol", Install: "brew install block-goose-cli", Can: &ProgramCan{Verified: "1.62.0", Sessions: true, Approvals: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true}},
 		{ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli", Device: "Studio Mac", Version: "0.17.1", Latest: "0.18.0", Installed: true, ACP: "native", Wiring: "gateway", Model: "group/coding", Install: "npm i -g @google/gemini-cli"},
 		// What the programs' matrix found: own sign-in, gateway only, no MCP.
 		{ID: "droid", Name: "Factory Droid", Icon: "factory", Device: "Studio Mac", Version: "1.30.0", Latest: "1.30.0", Installed: true, ACP: "native", Wiring: "gateway", Install: "npm install -g droid", SignIn: "a Factory account (run droid once and sign in)"},
 		{ID: "openclaw", Name: "OpenClaw", Icon: "openclaw", Device: "Studio Mac", Version: "2026.12.5", Latest: "2026.12.5", Installed: true, ACP: "native", Wiring: "gateway", Install: "npm install -g openclaw", GatewayOnly: true},
-		{ID: "codewhale", Name: "Codewhale", Icon: "deepseek", Device: "Studio Mac", Version: "0.10.4", Latest: "0.10.4", Installed: true, ACP: "native", Wiring: "gateway", Install: "npm install -g codewhale", NoMCP: true},
+		{ID: "codewhale", Name: "Codewhale", Icon: "deepseek", Device: "Studio Mac", Version: "0.10.4", Latest: "0.10.4", Installed: true, ACP: "native", Wiring: "gateway", Install: "npm install -g codewhale", NoMCP: true, Can: &ProgramCan{Verified: "0.10.4", Sessions: true, Approvals: true, LibraryMCP: true}},
 	}
 
 	w.Defaults = map[string]AgentDefault{
@@ -299,9 +299,9 @@ func seed(now time.Time) *mockState {
 	w.Library = []LibraryItem{
 		{ID: "l-style", Kind: "instructions", Name: "House style", Description: "Go and TypeScript conventions, commit messages, review checklist.", Targets: []string{"claude", "codex", "antigravity", "opencode"}, Updated: ago(26 * time.Hour)},
 		{ID: "l-paddock", Kind: "instructions", Name: "Team etiquette", Description: "How to use the paddock tools: report, share, ask before large refactors.", Targets: []string{"claude", "codex", "antigravity", "opencode", "kimi"}, Updated: ago(3 * time.Hour)},
-		{ID: "l-github", Kind: "mcp", Name: "github", Description: "GitHub MCP server: issues, PRs, checks.", Targets: []string{"claude", "codex", "opencode"}, Updated: ago(4 * 24 * time.Hour)},
+		{ID: "l-github", Kind: "mcp", Name: "github", Description: "GitHub MCP server: issues, PRs, checks.", Targets: []string{"claude", "codex", "opencode"}, Missed: []LibraryMiss{{Agent: "goose", Why: "own"}}, Updated: ago(4 * 24 * time.Hour)},
 		{ID: "l-pg", Kind: "mcp", Name: "postgres (read-only)", Description: "Staging database, read-only role.", Targets: []string{"claude", "codex"}, Updated: ago(9 * 24 * time.Hour)},
-		{ID: "l-notes", Kind: "skill", Name: "release-notes", Description: "Writes release notes from merged branches.", Targets: []string{"claude", "kimi"}, Updated: ago(2 * 24 * time.Hour)},
+		{ID: "l-notes", Kind: "skill", Name: "release-notes", Description: "Writes release notes from merged branches.", Targets: []string{"claude", "kimi", "opencode"}, Missed: []LibraryMiss{{Agent: "codewhale", Why: "unsupported"}}, Updated: ago(2 * 24 * time.Hour)},
 		{ID: "l-sec", Kind: "subagent", Name: "security-reviewer", Description: "Reviews auth and crypto changes; never edits.", Targets: []string{"claude", "opencode"}, Updated: ago(30 * time.Hour)},
 	}
 

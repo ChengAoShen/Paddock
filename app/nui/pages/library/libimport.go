@@ -159,7 +159,7 @@ func (s *importSheet) doImport(p *nui.Page) {
 		if plan == nil {
 			plan = &client.ImportPlan{}
 		}
-		p.App.Update(func() { s.done = plan; p.App.Refresh() })
+		p.App.Update(func() { s.done, s.synced = plan, plan.Sync; p.App.Refresh() })
 		return nil
 	})
 }
@@ -748,6 +748,12 @@ func planRow(c *ui.Context, s *importSheet, it item) {
 		if m.OAuth != "" {
 			meta = append(meta, metaPart{text: nui.T("Needs sign-in"), tip: m.OAuth, warn: true})
 		}
+		// started to check it: what it offers, or why it did not start
+		if n := len(m.Tools); n > 0 {
+			meta = append(meta, metaPart{icon: "wrench", text: plural(n, "{0} tool", "{0} tools"), tip: strings.Join(m.Tools, "\n")})
+		} else if m.CheckError != "" {
+			meta = append(meta, metaPart{text: nui.T("Did not start"), tip: nui.AgentdText(m.CheckError), warn: true})
+		}
 		net = m.Network
 	} else if sk := it.s; sk != nil {
 		line2 = sk.Description
@@ -951,6 +957,11 @@ func details(c *ui.Context, it item) {
 		}
 		if m.OAuth != "" {
 			rows = append(rows, drow{nui.T("Sign-in"), func() { ui.Text(c, m.OAuth).FontSize(nui.FSSm).TextColor(k.OrangeFG) }})
+		}
+		if len(m.Tools) > 0 {
+			rows = append(rows, drow{nui.T("Tools"), chips(m.Tools, false)})
+		} else if m.CheckError != "" {
+			rows = append(rows, drow{nui.T("Started"), func() { ui.Text(c, nui.AgentdText(m.CheckError)).FontSize(nui.FSSm).TextColor(k.OrangeFG) }})
 		}
 		network, notes, origin, from = m.Network, m.Notes, m.Source, m.From
 	} else if sk := it.s; sk != nil {

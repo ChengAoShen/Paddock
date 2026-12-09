@@ -674,12 +674,22 @@ type DeviceProgram struct {
 // LibraryItem is an instruction file, MCP server, skill or sub-agent
 // definition synced to agents.
 type LibraryItem struct {
-	ID          string    `json:"id"`
-	Kind        string    `json:"kind"` // instructions | mcp | skill | subagent
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Targets     []string  `json:"targets"` // program ids it syncs to
-	Updated     time.Time `json:"updated"`
+	ID          string   `json:"id"`
+	Kind        string   `json:"kind"` // instructions | mcp | skill | subagent
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Targets     []string `json:"targets"` // program ids it syncs to
+	// Missed are the programs here it did not reach, and why (own: one of
+	// their own by that name is kept; unsupported: no place for it;
+	// pending: not synced yet).
+	Missed  []LibraryMiss `json:"missed,omitempty"`
+	Updated time.Time     `json:"updated"`
+}
+
+// LibraryMiss is a program a library item did not reach.
+type LibraryMiss struct {
+	Agent string `json:"agent"`
+	Why   string `json:"why"`
 }
 
 // Deliverable is something an agent presented: an image, a PDF, a report…

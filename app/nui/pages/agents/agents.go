@@ -289,13 +289,12 @@ func limitLine(pr client.Program) (line, tip string) {
 			not = append(not, nui.T(a.label))
 		}
 	}
-	line = strings.Join(has, " · ")
+	// What is missing comes first, so a narrow column still shows it.
+	line = nui.T("All of it: {0}", strings.Join(has, " · "))
 	if len(not) > 0 {
-		miss := nui.T("no {0}", strings.Join(not, nui.T(", ")))
-		if line == "" {
-			line = miss
-		} else {
-			line = nui.T("{0}; {1}", line, miss)
+		line = nui.T("no {0}", strings.Join(not, nui.T(", ")))
+		if len(has) > 0 {
+			line = nui.T("{0}; {1}", line, strings.Join(has, " · "))
 		}
 	}
 	return line, nui.T("{0} (checked with {1})", line, cn.Verified)
