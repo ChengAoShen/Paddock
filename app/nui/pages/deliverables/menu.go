@@ -128,7 +128,11 @@ func menu(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable)
 				reveal = nui.T("Show in Finder")
 			}
 			if item("reveal", "folder", reveal, "").Chosen() {
-				svc.OpenURL("file://" + filepath.Dir(expandHome(fp)))
+				if r, ok := p.App.Backend().(nui.Revealer); ok {
+					r.Reveal(expandHome(fp)) // the file, selected
+				} else {
+					svc.OpenURL("file://" + filepath.Dir(expandHome(fp)))
+				}
 			}
 		}
 		if fp != "" {
