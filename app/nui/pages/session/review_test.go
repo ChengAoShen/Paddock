@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"fmt"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // "Review…" opens the sheet: what (three choices) and who, by default an
@@ -277,14 +277,7 @@ func TestReviewDidNotFinishShots(t *testing.T) {
 		tt := ui.NewTester(a.View, w, 900)
 		tt.SetScale(2)
 		frames(tt, 40)
-		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("review-not-finished-%d.png", w)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(f, tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
+		nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("review-not-finished-%d.png", w)), tt.Image())
 	}
 	nui.SetLang("en")
 	client.Language, client.EnglishRoles = "en", true
@@ -347,14 +340,7 @@ func TestReviewShots(t *testing.T) {
 			}
 			s.do(t, a, m, tt)
 			frames(tt, 40)
-			f, err := os.Create(filepath.Join(dir, s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, s.name+".png"), tt.Image())
 		})
 	}
 }

@@ -2,7 +2,6 @@ package nui_test
 
 import (
 	"image"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/internal/pairing"
 )
 
@@ -85,14 +85,7 @@ func TestPairCodeShots(t *testing.T) {
 	}
 	url := realPairURL(t, true)
 	save := func(name string, img image.Image) {
-		f, err := os.Create(filepath.Join(dir, name+".png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if err := png.Encode(f, img); err != nil {
-			t.Fatal(err)
-		}
+		nuitest.SavePNG(t, filepath.Join(dir, name+".png"), img)
 	}
 	for _, dark := range []bool{false, true} {
 		for _, w := range []int{1440, 520} {
@@ -213,9 +206,7 @@ func TestPairCodeDecodes(t *testing.T) {
 					got, err := decodeQR(img)
 					if err != nil || got != url {
 						if d := os.Getenv("NUI_SHOTS"); d != "" {
-							f, _ := os.Create(filepath.Join(d, "undecoded.png"))
-							png.Encode(f, img)
-							f.Close()
+							nuitest.SavePNG(t, filepath.Join(d, "undecoded.png"), img)
 						}
 						t.Errorf("relay %v dark %v scale %v frame %d: %v, read %d of %d characters", relay, dark, scale, i, err, len(got), len(url))
 					}

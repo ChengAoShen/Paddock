@@ -2,8 +2,8 @@ package settings
 
 import (
 	"context"
-	"log"
 	"fmt"
+	"log"
 
 	"github.com/egoist/mygo/ui"
 

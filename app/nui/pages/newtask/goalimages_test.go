@@ -1,8 +1,6 @@
 package newtask_test
 
 import (
-	"image/png"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // A picture dropped on a goal's text goes with the goal (it was dropped:
@@ -36,12 +35,7 @@ func TestStartGoalCarriesImages(t *testing.T) {
 	}
 	typeInto(t, tt, "What should be true when it is done?", "The page looks like this")
 	pic := filepath.Join(t.TempDir(), "shot.png")
-	f, err := os.Create(pic)
-	if err != nil {
-		t.Fatal(err)
-	}
-	png.Encode(f, tt.Image())
-	f.Close()
+	nuitest.SavePNG(t, pic, tt.Image())
 	if !tt.DropFiles(r.X+4, r.Y+4, pic) {
 		t.Fatal("the drop was not taken")
 	}

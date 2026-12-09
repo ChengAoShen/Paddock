@@ -23,6 +23,8 @@ var (
 	saving = map[string]string{}              // a save's message, by deliverable
 )
 
+func init() { nui.SidewaysCode(&mdOpts) }
+
 func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 	k := nui.Tok(c)
 	ui.Row(c).Padding(10, 10, 10, 14).Gap(10).Shrink(0).Children(func() {

@@ -1,7 +1,6 @@
 package conversations_test
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/conversations"
 )
 
@@ -20,14 +20,7 @@ func shotTo(t *testing.T, tt *ui.Tester, name string) {
 	if dir == "" {
 		return
 	}
-	f, err := os.Create(filepath.Join(dir, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, tt.Image()); err != nil {
-		t.Fatal(err)
-	}
+	nuitest.SavePNG(t, filepath.Join(dir, name), tt.Image())
 }
 
 // A right-click on a conversation's row opens the menu its "⋯" opens: one

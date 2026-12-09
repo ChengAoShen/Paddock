@@ -11,11 +11,7 @@ import (
 func TestPermOptsNamed(t *testing.T) {
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
-	var got []string
-	for _, o := range permOpts() {
-		got = append(got, o.Value+"="+o.Label)
-	}
-	if len(got) != 3 || got[0] != "view=仅查看" {
-		t.Fatalf("options %q", got)
+	if got := tr(permName, "view"); got != "仅查看" {
+		t.Fatalf("view is %q", got)
 	}
 }

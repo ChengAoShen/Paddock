@@ -1,7 +1,6 @@
 package boardtest
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/app/nui/pages/board/graph"
 )
 
@@ -45,9 +45,7 @@ func TestGraphLiveSample(t *testing.T) {
 			}
 		}
 		if dir := os.Getenv("NUI_SHOTS"); dir != "" && i%40 == 0 {
-			f, _ := os.Create(filepath.Join(dir, "live-"+string(rune('a'+i/40))+".png"))
-			png.Encode(f, tt.Image())
-			f.Close()
+			nuitest.SavePNG(t, filepath.Join(dir, "live-"+string(rune('a'+i/40))+".png"), tt.Image())
 		}
 	}
 }

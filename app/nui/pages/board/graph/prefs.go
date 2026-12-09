@@ -137,16 +137,6 @@ func searchNow() (string, int, int) {
 
 type hitRef struct{ id, group string }
 
-// Matches are what a search finds: agents, tasks ("t:<id>"), projects
-// ("p:<id>") and the senders of messages.
-func Matches(w *client.Workspace, q string) []string {
-	var ids []string
-	for _, h := range hits(w, q) {
-		ids = append(ids, h.id)
-	}
-	return ids
-}
-
 func hits(w *client.Workspace, q string) []hitRef {
 	qs := strings.ToLower(strings.TrimSpace(q))
 	if qs == "" || w == nil {

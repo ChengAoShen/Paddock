@@ -266,7 +266,6 @@ type splitPanel struct {
 	parent string // lead | plain
 	busy   bool
 	open   bool
-	seq    int
 	// act changes the cards, after they are built.
 	act func()
 }

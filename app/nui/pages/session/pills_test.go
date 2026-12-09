@@ -2,7 +2,6 @@ package session
 
 import (
 	"fmt"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // pillLang shows the app in lang for the test.
@@ -143,14 +143,7 @@ func TestComposerPillShots(t *testing.T) {
 				frames(tt, 3)
 			}
 			frames(tt, 6)
-			f, err := os.Create(filepath.Join(dir, s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, s.name+".png"), tt.Image())
 		})
 	}
 }

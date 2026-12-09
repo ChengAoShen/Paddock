@@ -13,6 +13,7 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -174,7 +175,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		st := d.Value
 		if st.hub {
-			st.machine = nonEmpty(hubName, st.machine)
+			st.machine = cmp.Or(hubName, st.machine)
 		}
 		full := can(w, "full")
 		if st.old {
@@ -214,13 +215,6 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		}
 	})
-}
-
-func nonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // schedule reads the status and the pictures again in a few seconds, as

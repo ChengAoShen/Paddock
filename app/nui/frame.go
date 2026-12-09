@@ -109,7 +109,8 @@ func (a *App) View(c *ui.Context) {
 	// A sideways swipe nothing took would go back or forward in the
 	// history, as a browser's does: here it left a page by accident. The
 	// window takes what is left of it; the mouse's side buttons, the
-	// toolbar's arrows and ⌘[ ⌘] still go back and forward.
+	// toolbar's arrows and ⌘[ ⌘] still go back and forward. What scrolls
+	// sideways takes its own first (nui.Sideways, scrollx.go).
 	c.Root().HandleInput(func(ev ui.InputEvent) bool {
 		return ev.Kind == ui.InputScroll && math.Abs(float64(ev.DX)) > math.Abs(float64(ev.DY))
 	})

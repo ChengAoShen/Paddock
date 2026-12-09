@@ -478,19 +478,6 @@ const (
 	ToneGold
 )
 
-// ToneOf is a status's tone.
-func ToneOf(s client.Status) Tone {
-	switch s {
-	case client.StatusRunning, client.StatusStarting:
-		return ToneOK
-	case client.StatusWaiting:
-		return ToneWarn
-	case client.StatusError:
-		return ToneError
-	}
-	return ToneGray
-}
-
 // Pill says a state in its color and words (.pill).
 func Pill(c *ui.Context, text string, tone Tone) ui.Element {
 	k := Tok(c)

@@ -313,7 +313,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 	menu := func(m *ui.Menu) {
 		if a.Editable {
 			if m.Item(nui.T("Change key…")).Chosen() {
-				keyEdit.provider, keyEdit.label, keyEdit.key, keyEdit.open = a.Provider, a.Label, "", true
+				*keyEditOf(p.App) = keyEdit{open: true, provider: a.Provider, label: a.Label}
 			}
 			if m.Item(nui.T("Remove from the pool")).Chosen() {
 				prov := a.Provider
@@ -734,13 +734,25 @@ func failoverNote(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	})
 }
 
-// keyEdit is the Change key sheet.
-var keyEdit struct {
+// keyEdit is the Change key sheet, an App's own (keyEditOf).
+type keyEdit struct {
 	open                 bool
 	provider, label, key string
 }
 
+var keyEdits = map[*nui.App]*keyEdit{}
+
+func keyEditOf(a *nui.App) *keyEdit {
+	ke := keyEdits[a]
+	if ke == nil {
+		ke = &keyEdit{}
+		keyEdits[a] = ke
+	}
+	return ke
+}
+
 func keyEditDialog(c *ui.Context, p *nui.Page) {
+	keyEdit := keyEditOf(p.App)
 	if !keyEdit.open {
 		return
 	}
