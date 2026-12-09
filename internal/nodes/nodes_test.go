@@ -24,6 +24,7 @@ import (
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/config/hometest"
 	"paddock/internal/mcpbus"
 	"paddock/internal/nodes/sshtest"
 	"paddock/internal/store"
@@ -50,7 +51,7 @@ func TestMain(m *testing.M) {
 	if fakeCLI() {
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 func fakeRegistry(t *testing.T, home string) *agentd.Registry {

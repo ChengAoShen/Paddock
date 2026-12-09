@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"paddock/internal/claudebridge/fakeclaude"
+	"paddock/internal/config/hometest"
 	"paddock/internal/netproxy"
 	"paddock/internal/translate"
 )
@@ -21,7 +22,7 @@ func TestMain(m *testing.M) {
 	if fakeclaude.Active() {
 		fakeclaude.Main()
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 func newFake(t *testing.T, max int) *Bridge { return newFakeMode(t, max, ModePrint) }

@@ -1,7 +1,7 @@
 // Package config loads Paddock's gateway configuration.
 //
-// The file lives at $PADDOCK_HOME/gateway.json, else
-// ~/.config/paddock/gateway.json. A missing file means the defaults: the
+// The file is gateway.json in Paddock's home (Home: $PADDOCK_HOME, else
+// ~/.paddock). A missing file means the defaults: the
 // sign-ins of the agent programs on this machine (Codex, Copilot, Claude
 // Code, Antigravity, Gemini CLI, Grok) are discovered automatically.
 package config
@@ -211,18 +211,6 @@ func (t *Tiers) Ref(tier string) string {
 		return t.Heavy
 	}
 	return t.Standard
-}
-
-// Home is Paddock's config directory.
-func Home() string {
-	if h := os.Getenv("PADDOCK_HOME"); h != "" {
-		return h
-	}
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "paddock")
-	}
-	h, _ := os.UserHomeDir()
-	return filepath.Join(h, ".config", "paddock")
 }
 
 // Path is the config file's path.

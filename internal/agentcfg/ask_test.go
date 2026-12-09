@@ -57,3 +57,30 @@ func TestAskBeforeChanges(t *testing.T) {
 		t.Fatalf("opencode: %+v", l.JSONEnv)
 	}
 }
+
+// Pi wired before Paddock's home moved (0.0.8) names the extension under
+// the old folder; wired again it names the new one, once.
+func TestPiAskAfterHomeMoved(t *testing.T) {
+	tg := Target{Model: "fake/gemini-2.5-pro", Base: base, Key: "paddock", Gateway: true}
+	e := sandbox(t)
+	newHome := e.Paddock
+	e.Paddock = filepath.Join(e.Home, ".config", "paddock")
+	p := Find("pi")
+	if _, err := Use(e, p, tg, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(e.Paddock, newHome); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(newHome, e.Paddock); err != nil {
+		t.Fatal(err)
+	}
+	e.Paddock = newHome
+	if _, err := Use(e, p, tg, false); err != nil {
+		t.Fatal(err)
+	}
+	s := readFile(t, p.Files(e).Config)
+	if strings.Count(s, "paddock-ask.js") != 1 || !strings.Contains(s, filepath.Join(newHome, "agents", "pi", "paddock-ask.js")) {
+		t.Fatalf("pi settings:\n%s", s)
+	}
+}

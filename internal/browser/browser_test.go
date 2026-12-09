@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"paddock/internal/config/hometest"
 )
 
 // freePort is a loopback port nothing listens on.
@@ -121,7 +123,7 @@ func TestMain(m *testing.M) {
 			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{"echo":%q}}`+"\n", msg.ID, msg.Method)
 		}
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 func TestServeMCPWithoutBrowser(t *testing.T) {

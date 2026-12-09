@@ -16,7 +16,7 @@ const base = "http://127.0.0.1:3535"
 func sandbox(t *testing.T) Env {
 	t.Helper()
 	h := t.TempDir()
-	return Env{GOOS: "darwin", Home: h, Paddock: filepath.Join(h, ".config", "paddock"),
+	return Env{GOOS: "darwin", Home: h, Paddock: filepath.Join(h, ".paddock"),
 		Getenv:   func(string) string { return "" },
 		LookPath: func(string) (string, error) { return "", errors.New("not found") }}
 }

@@ -16,6 +16,7 @@ import (
 
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agentd"
+	"paddock/internal/config/hometest"
 	"paddock/internal/mcpbus"
 	"paddock/internal/team"
 )
@@ -37,7 +38,7 @@ func TestMain(m *testing.M) {
 		acptest.Main()
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 type agentEnv struct {

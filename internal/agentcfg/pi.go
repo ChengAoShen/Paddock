@@ -117,6 +117,12 @@ func piAsk(w *Wiring, d edit.Doc) error {
 	if slices.Contains(l, any(p)) {
 		return nil
 	}
+	// the extension written where Paddock's home was before it moved
+	// (~/.config/paddock, 0.0.8) gives way: Pi would load it twice
+	l = slices.DeleteFunc(slices.Clone(l), func(v any) bool {
+		s, _ := v.(string)
+		return filepath.Base(s) == "paddock-ask.js" && filepath.Base(filepath.Dir(s)) == "pi"
+	})
 	return d.Set(append(l, p), "extensions")
 }
 
