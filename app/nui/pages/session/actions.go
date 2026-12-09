@@ -19,7 +19,7 @@ func isMessage(it *client.Item) bool {
 	case "agent":
 		return it.Text != ""
 	case "user":
-		return !(sysRe.MatchString(it.Text) && len(it.Images) == 0)
+		return !it.Goal && !(sysRe.MatchString(it.Text) && len(it.Images) == 0)
 	}
 	return false
 }

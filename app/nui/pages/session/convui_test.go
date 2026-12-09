@@ -91,8 +91,7 @@ func (s convSample) Session(ctx context.Context, id string) (*client.SessionDeta
 	d.Items = items
 	d.Queue = []client.QueuedPrompt{{ID: "q1", Text: "测试过了以后，把改动总结成一条提交信息。", Time: at(20)},
 		{ID: "q2", Text: "再检查一下 docs/auth.md 是否需要更新。", Time: at(15)}}
-	d.Goal = &client.Goal{Objective: "认证相关测试连续 50 次全部通过", Status: "active", Seconds: 1460}
-	d.Agent.Iteration = 3
+	d.Goal = &client.Goal{Objective: "认证相关测试连续 50 次全部通过", By: client.GoalByPaddock, Status: client.GoalRunning, Round: 3, MaxRounds: 10, Seconds: 1460}
 	d.Busy = true
 	return d, nil
 }

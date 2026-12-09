@@ -270,11 +270,6 @@ func canReview(d *client.SessionDetail) bool {
 	return d.Agent.Program == "codex" && (nativeCodex(d) || client.HasCommand(d.Commands, client.CmdReview))
 }
 
-// canGoal: a Codex session that takes a goal.
-func canGoal(d *client.SessionDetail) bool {
-	return d.Agent.Program == "codex" && (nativeCodex(d) || client.HasCommand(d.Commands, client.CmdGoal))
-}
-
 // sendCommand sends one of Codex's commands as a message: it runs as a
 // turn, after the one running.
 func sendCommand(p *nui.Page, id, text string) {
@@ -439,102 +434,8 @@ func displayPath(st *state, path string) string {
 	return path
 }
 
-// goalStatusText words a goal's status.
-func goalStatusText(s string) string {
-	switch s {
-	case "active":
-		return nui.T("Active")
-	case "paused":
-		return nui.T("Paused")
-	case "blocked":
-		return nui.T("Blocked")
-	case "usageLimited":
-		return nui.T("Usage limit reached")
-	case "budgetLimited":
-		return nui.T("Token budget used up")
-	case "complete":
-		return nui.T("Complete")
-	}
-	return s
-}
-
-// goalRow is the goal, a line of the work strip over the composer
-// (dock.go) while the session has one: its objective, round and status,
-// and Pause or Resume, Edit and Clear.
-func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, full bool) {
-	g := d.Goal
-	if g == nil {
-		return
-	}
-	k := nui.Tok(c)
-	{
-		bar := stripRow(c).Label(nui.T("Goal"))
-		bar.Children(func() {
-			nui.Icon(c, "pin", 13).TextColor(k.AccentInk)
-			ui.Text(c, nui.T("Goal")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.AccentInk).Shrink(0)
-			ui.Text(c, g.Objective).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(goalTip(g))
-			if n := d.Agent.Iteration; n > 0 {
-				ui.Text(c, nui.T("Round {0}", n)).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(0)
-			}
-			col := k.Text2
-			if g.Status == "active" {
-				col = k.GreenFG
-			}
-			ui.Text(c, goalStatusText(g.Status)).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(0)
-			if !full {
-				return
-			}
-			id := d.Agent.ID
-			switch g.Status {
-			case "active":
-				if nui.IconBtn(c, "pause", nui.T("Pause the goal"), 13).Clicked() {
-					goalNow(p, d, "pause")
-				}
-			case "paused", "blocked", "usageLimited":
-				if nui.IconBtn(c, "play", nui.T("Resume the goal"), 13).Clicked() {
-					sendCommand(p, id, "/"+client.CmdGoal+" resume")
-				}
-			}
-			if nui.IconBtn(c, "rename", nui.T("Edit the goal"), 13).Clicked() {
-				st.bg.goal = &goalAsk{text: g.Objective, edit: true, open: true}
-			}
-			if nui.IconBtn(c, "xmark", nui.T("Clear the goal"), 12).Clicked() {
-				goalNow(p, d, "clear")
-			}
-		})
-	}
-}
-
-// goalTip is the goal in full, with what it used.
-func goalTip(g *client.Goal) string {
-	tip := g.Objective
-	if g.TokensUsed > 0 {
-		used := nui.TokensText(g.TokensUsed) + " tokens"
-		if g.TokenBudget > 0 {
-			used += " / " + nui.TokensText(g.TokenBudget)
-		}
-		tip += "\n" + used
-	}
-	if g.Seconds > 0 {
-		tip += " · " + nui.DurationText(float64(g.Seconds))
-	}
-	return tip
-}
-
-// goalNow pauses or clears the goal: at once where the source can (the
-// running turn may be the goal's), else as /goal, after the turn.
-func goalNow(p *nui.Page, d *client.SessionDetail, action string) {
-	id, native := d.Agent.ID, nativeCodex(d)
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		if b, err := bgOps(s); err == nil && native {
-			return b.ControlGoal(ctx, id, action, "")
-		}
-		return s.Prompt(ctx, id, client.PromptInput{Text: "/" + client.CmdGoal + " " + action})
-	}, func() { p.App.Reload("session:" + id) })
-}
-
 // goalDialog asks for the goal's objective, a new one or the one there
-// edited; it is sent as /goal, which starts Codex on it.
+// edited (goal.go).
 func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	ga := st.bg.goal
 	if ga == nil {
@@ -551,15 +452,15 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 			return
 		}
 		ga.open = false
-		sendCommand(p, d.Agent.ID, "/"+client.CmdGoal+" "+v)
+		goalNow(p, d, client.GoalSet, v)
 	}
 	nui.GuardDialog(c, &ga.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(ga.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
 		panel.Width(460).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
 		panel.Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
-			nui.Faint(c, nui.T("Codex keeps working toward it until done, paused or cleared."))
-			ui.TextArea(c, &ga.text).Lines(3, 8).FillWidth().AutoFocus().Label(nui.T("Objective")).Placeholder(nui.T("What should be true when Codex is done?"))
+			nui.Faint(c, nui.T("The agent keeps working toward it until it is done, paused or stopped."))
+			ui.TextArea(c, &ga.text).Lines(3, 8).FillWidth().AutoFocus().Label(nui.T("Objective")).Placeholder(nui.T("What should be true when the agent is done?"))
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
 					ga.open = false
@@ -575,7 +476,7 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 	}
 }
 
-// codexMenu is the header ⋯'s lines for Codex's commands.
+// codexMenu is the header ⋯'s lines for Codex's review and the goal.
 func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail) {
 	if canReview(d) {
 		nui.MenuLine(m.Submenu(nui.T("Review changes…"), func(m *ui.Menu) { reviewMenu(m, p, st, d) }), "eye", nui.T("Review changes…"), "")
@@ -585,7 +486,7 @@ func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail) {
 		if d.Goal != nil {
 			label = nui.T("Edit the goal…")
 		}
-		if nui.MenuLine(m.Item(label), "result", label, nui.T("Codex keeps working toward it")).Chosen() {
+		if nui.MenuLine(m.Item(label), "result", label, nui.T("The agent keeps working toward it")).Chosen() {
 			ga := &goalAsk{open: true}
 			if d.Goal != nil {
 				ga.text, ga.edit = d.Goal.Objective, true

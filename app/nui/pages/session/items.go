@@ -22,7 +22,7 @@ const (
 	rowOlder   rowKind = iota // "Load earlier messages"
 	rowItem                   // an item, what split off after it, the branches there
 	rowRest                   // splits anchored to none of the items shown
-	rowSecRun                // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
+	rowSecRun                 // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
 	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
 	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
 	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
@@ -32,9 +32,9 @@ const (
 )
 
 type row struct {
-	kind rowKind
-	it   *client.Item
-	run  []*client.Item
+	kind  rowKind
+	it    *client.Item
+	run   []*client.Item
 	turn  *turn
 	files []fileSum
 	key   string
@@ -624,6 +624,12 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	k := nui.Tok(c)
 	switch it.Kind {
 	case "user":
+		if it.Goal {
+			// Sent by the goal, not typed: a quiet line, the prompt in its
+			// tooltip.
+			quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(it.Text), " "), 80), it.Text)
+			return
+		}
 		if m := sysRe.FindStringSubmatch(it.Text); m != nil && len(it.Images) == 0 {
 			label := nui.T("Paddock told the agent")
 			if l, ok := sysLabel[m[1]]; ok {
