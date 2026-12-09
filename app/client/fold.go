@@ -454,9 +454,12 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 		// subagent_update: of the sub-agent a tool call runs.
 		ToolCall string `json:"toolCallId"`
 		Message  string `json:"message"`
-		Thought  string `json:"thought"`
-		Status   string `json:"status"`
-		Meta     struct {
+		// MessageID is ACP's own name for the message a chunk belongs to
+		// (codex-acp sends it).
+		MessageID string `json:"messageId"`
+		Thought   string `json:"thought"`
+		Status    string `json:"status"`
+		Meta      struct {
 			Paddock struct {
 				Message string `json:"message"`
 			} `json:"paddock"`
@@ -573,7 +576,11 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 			}
 			break
 		}
-		if mid := head.Meta.Paddock.Message; mid != "" {
+		mid := head.Meta.Paddock.Message
+		if mid == "" {
+			mid = head.MessageID
+		}
+		if mid != "" {
 			// The driver names the message a chunk belongs to: it goes on
 			// in its own item even when something came in between (a
 			// message the user sent while the agent wrote), and the next
