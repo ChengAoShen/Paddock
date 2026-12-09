@@ -1,20 +1,7 @@
 /* The docs (docs/, zh/docs/, made by site/tools/docgen): the site's header
    and footer, a sidebar of pages, the article, the page's headings.
-   Dark as the site is; light when the system is. */
+   Dark, as the site is. */
 body.docs { --code: #16161a; --kbd: #1c1c20; --accent: #6ea8ff; --note: rgba(110,168,255,.08); }
-@media (prefers-color-scheme: light) {
-  body.docs { --bg: #fff; --bg1: #f6f6f8; --bg2: #eeeef1; --line: rgba(0,0,0,.09); --line2: rgba(0,0,0,.16);
-    --text: #111113; --text2: #4a4a52; --text3: #7a7a84; --code: #f4f4f6; --kbd: #fff; --accent: #1f6feb; --note: rgba(31,111,235,.06);
-    color-scheme: light; }
-  body.docs nav.top { background: rgba(255,255,255,.8); }
-  body.docs .brand img { filter: invert(1); }
-  body.docs .btn.white { background: #111113; color: #fff; border-color: #111113; }
-  body.docs .btn.white:hover { background: #2a2a2e; }
-  body.docs .top .lang:hover, body.docs .nav-gh:hover { border-color: rgba(0,0,0,.3); }
-  body.docs .top .lang:hover { background: rgba(0,0,0,.04); }
-  body.docs .lang-menu { background: #fff; box-shadow: 0 18px 40px -18px rgba(0,0,0,.3); }
-  body.docs .lang-menu a:hover, body.docs .lang-menu a:focus-visible { background: rgba(0,0,0,.05); }
-}
 body.docs { background: var(--bg); color: var(--text); }
 body.docs .links a[aria-current] { color: var(--text); }
 body.docs footer { margin-top: 0; }
@@ -87,7 +74,6 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 5
 .prose table.progs td.none { text-align: left; }
 .prose table.progs .yes { color: var(--green); font-weight: 600; }
 .prose table.progs .no, .prose table.progs .none { color: var(--text3); }
-@media (prefers-color-scheme: light) { .prose table.progs .yes { color: #1a7f4b; } }
 
 /* previous and next, edit */
 .dpn { max-width: 740px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 48px; }
