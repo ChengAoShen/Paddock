@@ -104,3 +104,27 @@ func TestGoalEchoAndVerdictAreQuiet(t *testing.T) {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 }
+
+// Codex through its adapter may say a write is denied instead of asking
+// in "Ask before changes": the mode menu says so. Its built-in driver asks.
+func TestCodexModeMenuSaysItMayNotAsk(t *testing.T) {
+	for _, driver := range []string{"", "native"} {
+		a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+			return with{m, func(d *client.SessionDetail) { d.Busy, d.Agent.Driver = false, driver }}
+		}, "/session/a-docs", false)
+		tt := ui.NewTester(a.View, 1440, 900)
+		frames(tt, 3)
+		if err := tt.Click("Ask before changes"); err != nil {
+			t.Fatalf("%v: %q", err, tt.Texts())
+		}
+		tt.Frame()
+		has := false
+		for _, s := range tt.Menu() {
+			has = has || s == "Codex sometimes says it cannot write instead of asking."
+		}
+		if has != (driver == "") {
+			t.Errorf("driver %q: menu %q", driver, tt.Menu())
+		}
+		tt.CloseMenu()
+	}
+}

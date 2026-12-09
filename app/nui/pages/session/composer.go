@@ -921,6 +921,9 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 		if noAsk {
 			m.Item(nui.T("{0} does not ask before changes. Use it only where that is fine.", a.ProgramName)).Disabled(true)
 			m.Separator()
+		} else if codexMayNotAsk(a) {
+			m.Item(nui.T("Codex sometimes says it cannot write instead of asking.")).Disabled(true)
+			m.Separator()
 		}
 		for _, md := range modes {
 			if m.Item(nui.T(md[1])).Radio(cur == md[0]).Subtitle(nui.T(md[2])).Chosen() {
@@ -1082,3 +1085,10 @@ func freshHint(prog, own string, w *client.Workspace) string {
 	}
 	return nui.T("New conversation takes over")
 }
+
+// codexMayNotAsk: Codex through its ACP adapter, whose ask-first mode is
+// its read-only preset. There a model may run a write in the sandbox and
+// say it was denied rather than ask (seen with small models); the
+// adapter takes no setting that asks before every command. Paddock's own
+// driver asks first (internal/native/codex).
+func codexMayNotAsk(a client.Agent) bool { return a.Program == "codex" && a.Driver != "native" }

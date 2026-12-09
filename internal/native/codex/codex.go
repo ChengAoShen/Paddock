@@ -12,7 +12,9 @@
 //
 // Modes map to Codex's approval policy and sandbox:
 //
-//	read-only    on-request, read-only sandbox
+//	read-only    untrusted (asks before any command that is not a safe
+//	             read: on-request let a small model run a write in the
+//	             sandbox and say it was denied), read-only sandbox
 //	auto         on-request, workspace-write sandbox (default)
 //	full-access  never ask, no sandbox
 //
