@@ -370,7 +370,9 @@ func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 		} else {
 			cs = append(cs, crumb{label: T("Team board"), to: "/board"})
 		}
-		if task != nil {
+		// A task named after its project (one made from a folder alone) is
+		// not said twice: "Downloads › Downloads › Lead".
+		if task != nil && (proj == nil || task.Title != proj.Name) {
 			to := "/board?task=" + task.ID
 			if task.Lead != "" && (ag == nil || task.Lead != ag.ID) {
 				to = "/session/" + task.Lead
