@@ -28,6 +28,7 @@ const (
 	rowPaused                 // "Queue paused", with Resume
 	rowSecRun                 // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
 	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
+	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
 )
 
 type row struct {
@@ -94,7 +95,35 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 	}
 	sec := isSecretary(d.Agent)
+	anchored := anchoredItems(ss, w)
 	for i := 0; i < len(items); i++ {
+		if !sec && foldableStep(&items[i], anchored) {
+			j := i
+			for j < len(items) && foldableStep(&items[j], anchored) {
+				j++
+			}
+			if j-i >= minRun {
+				var run []*client.Item
+				for x := i; x < j; x++ {
+					run = append(run, &items[x])
+				}
+				key := items[i].ID + "\x00steps"
+				// A search's match inside opens the run.
+				for _, it := range run {
+					if st.find.show == it.ID || (st.find.open && st.find.at < len(st.find.ids) && st.find.ids[st.find.at] == it.ID) {
+						st.open[key] = true
+					}
+				}
+				rows = append(rows, row{kind: rowStepRun, run: run, key: key})
+				if st.open[key] {
+					for _, it := range run {
+						rows = append(rows, row{kind: rowItem, it: it, key: it.ID})
+					}
+				}
+				i = j - 1
+				continue
+			}
+		}
 		if sec && quietTool(&items[i]) {
 			var run []*client.Item
 			j := i
@@ -177,6 +206,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full)
 			case rowSecRun:
 				column(c, func() { secRun(c, p, st, r.key, r.run) })
+			case rowStepRun:
+				column(c, func() { stepRun(c, st, r.key, r.run) })
 			case rowRest:
 				column(c, func() { splitInline(c, p, st, ss, "", ids) })
 			case rowQueued:
@@ -949,13 +980,17 @@ func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolCall, dur float64, height float32) {
 	k := nui.Tok(c)
 	open := st.open[key]
+	title := toolTitle(st.dir, tc)
 	h := ui.ButtonBase(c).Height(height).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(tc.Title)
+	if title != tc.Title {
+		h.Tooltip(tc.Title)
+	}
 	if h.Clicked() {
 		toggle(st, key)
 	}
 	h.Children(func() {
 		nui.Icon(c, iconOr(toolIcon, tc.Kind, "wrench"), 15).TextColor(k.Text3)
-		ui.Text(c, tc.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Shrink(1)
+		ui.Text(c, title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Shrink(1)
 		// Where: from the session's directory, and not when the title has
 		// said it.
 		if loc := relPath(st.dir, tc.Locations); loc != "" && !strings.HasSuffix(tc.Title, loc) {
