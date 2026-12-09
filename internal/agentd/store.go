@@ -165,6 +165,9 @@ type Meta struct {
 	// RoleAdvisor is a team's advisor: its requests ask no one either
 	// (decideAdvisor).
 	Role string `json:"role,omitempty"`
+	// Goal is the session's goal (goal.go): at most one, run by the
+	// program's own goal where it has one, else by Paddock's rounds.
+	Goal *SessionGoal `json:"goal,omitempty"`
 }
 
 // RoleSecretary is Meta.Role of the Hub's secretary.
