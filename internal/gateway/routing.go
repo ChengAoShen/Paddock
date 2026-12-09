@@ -16,6 +16,8 @@ package gateway
 //     order (as listed), rotate (take turns), usage (least used first),
 //     pace (most left per hour to the reset first). Nearly spent accounts
 //     (≥98 % of a window that limits the model) go last under each.
+//     Accounts whose use no window tells (API keys) go, under smart,
+//     usage and pace, by what the gateway sent them lately.
 //  4. Stickiness: a conversation goes back to the account that answered
 //     it last (its prompt cache is there), if that account is still among
 //     the seats (not resting, not spent) and below 98 %. So stickiness
