@@ -1,0 +1,442 @@
+package team
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+	"paddock/internal/worktree"
+)
+
+// Reclaiming what finished team members hold.
+//
+// A member a lead delegated to is a session of its own: an agent process
+// and, in a repository, a worktree. When it has finished nothing else
+// ends them, so a lead that delegated to ten leaves ten idle processes and
+// ten checkouts. Two things reclaim them:
+//
+//   - the idle stop: a member (not a lead, not the secretary or an
+//     advisor, not a conversation the person made) that has been idle for
+//     the configured time (ReclaimSettings, default 30 minutes) with
+//     nothing pending is stopped with agentd's reason "idle": its process
+//     ends, its conversation stays, and the next message to it (from its
+//     lead, a teammate, a review or the person) resumes it;
+//   - the clean action (CleanWorktrees): worktrees are never removed on
+//     their own. The person is shown each finished member's worktree with
+//     what removing it would lose, and removes those they tick; only a
+//     clean and fully merged one is ticked by default. Purging a deleted
+//     conversation removes its worktree only when it is clean and merged.
+
+const reclaimKey = "reclaim/settings"
+
+// DefaultIdleStop is how long a finished member stays up idle.
+const DefaultIdleStop = 30 * time.Minute
+
+// ReclaimSettings are the Hub's settings for idle members
+// (GET/PUT /v1/reclaim).
+type ReclaimSettings struct {
+	// IdleMinutes: a member idle this long is stopped; 0 never. Nil (not
+	// set) is the default, 30.
+	IdleMinutes *int `json:"idle_minutes,omitempty"`
+}
+
+// idle is the idle time after which a member stops; 0 for never.
+func (s ReclaimSettings) idle() time.Duration {
+	if s.IdleMinutes == nil {
+		return DefaultIdleStop
+	}
+	return time.Duration(max(*s.IdleMinutes, 0)) * time.Minute
+}
+
+func (h *Hub) reclaimSettings() ReclaimSettings {
+	var s ReclaimSettings
+	if v, err := h.db.GetKV(reclaimKey); err == nil {
+		_ = json.Unmarshal([]byte(v), &s)
+	}
+	return s
+}
+
+// SetReclaimSettings saves the settings.
+func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
+	if s.IdleMinutes != nil && (*s.IdleMinutes < 0 || *s.IdleMinutes > 7*24*60) {
+		return s, badRequest(errors.New("idle_minutes: 0 (never) to 10080 (a week)"))
+	}
+	b, _ := json.Marshal(s)
+	return s, h.db.PutKV(reclaimKey, string(b))
+}
+
+// reclaimable reports whether x is a member the idle stop may end: one a
+// team started for a part of its work.
+func (h *Hub) reclaimable(x store.Session, meta agentd.Meta) bool {
+	if x.Kind != store.KindAgent || x.Team == "" || x.Status == "handed_off" || meta.Role != "" || meta.SideOf != "" {
+		return false
+	}
+	switch x.Origin {
+	case "delegate", "versions", "review", "merge":
+	default:
+		return false // a lead, a fork, a split line, a conversation the person made
+	}
+	if t, err := h.db.Team(x.Team); err != nil || t.Lead == x.ID {
+		return false
+	}
+	return true
+}
+
+// keepAwake is why an idle member is kept running at now ("" when it may
+// be stopped), idle being the configured time.
+func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, now time.Time, idle time.Duration) string {
+	switch {
+	case meta.Status != agentd.StatusIdle:
+		return "status " + meta.Status // running, waiting for an approval or an answer, starting, stopped
+	case meta.Offline:
+		return "offline"
+	case meta.Goal != nil && (meta.Goal.State == agentd.GoalRunning || meta.Goal.State == agentd.GoalPaused):
+		return "goal " + meta.Goal.State
+	case meta.Allowance != nil:
+		return "waiting for allowance"
+	case len(meta.Queue) > 0 || meta.QueuePaused:
+		return "queued prompts"
+	case meta.View == "terminal":
+		return "terminal mode"
+	case now.Sub(meta.Updated) < idle:
+		return "active recently"
+	}
+	for _, a := range h.m.Approvals() {
+		if a.Session == x.ID {
+			return "approval"
+		}
+	}
+	h.mu.Lock()
+	waiting := len(h.waiters[x.ID]) > 0
+	h.mu.Unlock()
+	if waiting {
+		return "waiting for a message"
+	}
+	if in, err := h.db.Inbox(x.ID, true); err == nil && len(in) > 0 {
+		return "unread messages"
+	}
+	if open, last := h.m.Viewed(x.ID); open || now.Sub(last) < idle {
+		return "opened"
+	}
+	if ts, err := h.m.Terminals(ctx, x.ID); err == nil {
+		for _, t := range ts {
+			if t.Running {
+				return "open terminal"
+			}
+		}
+	}
+	return ""
+}
+
+// ReclaimIdle stops the members that have been idle long enough at now
+// with nothing pending; it returns their ids.
+func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
+	idle := h.reclaimSettings().idle()
+	if idle <= 0 {
+		return nil
+	}
+	teams, err := h.db.Teams()
+	if err != nil {
+		return nil
+	}
+	var stopped []string
+	for _, t := range teams {
+		all, _ := h.db.TeamSessions(t.ID)
+		for _, x := range all {
+			meta, err := h.m.Session(x.ID)
+			if err != nil || !h.reclaimable(x, meta) {
+				continue
+			}
+			if why := h.keepAwake(ctx, x, meta, now, idle); why != "" {
+				continue
+			}
+			if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
+				h.log.Info("idle stop", "session", x.ID, "err", err)
+				continue
+			}
+			h.log.Info("stopped an idle team member", "session", x.ID, "name", x.Name, "idle", idle)
+			h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
+			stopped = append(stopped, x.ID)
+		}
+	}
+	return stopped
+}
+
+// reclaimLoop runs ReclaimIdle every minute until the Hub closes.
+func (h *Hub) reclaimLoop() {
+	defer h.bg.Done()
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case now := <-t.C:
+			h.ReclaimIdle(h.ctx, now)
+		}
+	}
+}
+
+// resuming holds the members being resumed (one resume each at a time).
+var resuming sync.Map
+
+type resumeKey struct {
+	h  *Hub
+	id string
+}
+
+// resumeIdle resumes a member the idle stop ended, for a message that
+// came for it (the sweep hands the message over once it is up). It
+// reports whether it did; a session the person stopped stays stopped.
+func (h *Hub) resumeIdle(id string) bool {
+	meta, err := h.m.Session(id)
+	if err != nil || meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
+		return false
+	}
+	key := resumeKey{h, id}
+	if _, busy := resuming.LoadOrStore(key, true); busy {
+		return true
+	}
+	h.bg.Add(1)
+	go func() {
+		defer h.bg.Done()
+		defer resuming.Delete(key)
+		if _, err := h.m.Resume(h.ctx, id); err != nil {
+			h.log.Warn("resume an idle team member", "session", id, "err", err)
+		}
+	}()
+	return true
+}
+
+// ---- worktrees ----
+
+// MemberWorktree is one member's worktree in the clean action.
+type MemberWorktree struct {
+	Session string `json:"session"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Branch  string `json:"branch,omitempty"`
+	// Changes are its files with uncommitted changes and Unmerged its
+	// commits on none of the bases (Bases: the branches compared with).
+	Changes  int      `json:"changes"`
+	Unmerged int      `json:"unmerged"`
+	Bases    []string `json:"bases,omitempty"`
+	// Safe: clean and merged, offered ticked. Blocked says why it cannot
+	// be removed at all now: "running" (its agent is at work), "error"
+	// (it could not be checked: Error).
+	Safe    bool   `json:"safe"`
+	Blocked string `json:"blocked,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// Removed is set in the answer of a clean that removed it.
+	Removed bool `json:"removed,omitempty"`
+}
+
+// CleanRequest is POST /v1/teams/{id}/worktrees/clean's body.
+type CleanRequest struct {
+	// DryRun only lists the worktrees and what removing each would lose.
+	DryRun bool `json:"dry_run,omitempty"`
+	// Remove are the sessions whose worktrees to remove. Not given: the
+	// safe ones. One that is not safe is removed only when named here.
+	Remove []string `json:"remove,omitempty"`
+}
+
+// CleanResult is the clean action's answer.
+type CleanResult struct {
+	Worktrees []MemberWorktree `json:"worktrees"`
+}
+
+// bases are the branches a member's work is merged into when it is
+// finished: the branch of whoever gave it the task, the lead's, and the
+// repository's branch it started from.
+func (h *Hub) bases(x store.Session, meta agentd.Meta) (branches, checkpoints []string) {
+	add := func(b string) {
+		if b != "" && b != meta.Branch && !slices.Contains(branches, b) {
+			branches = append(branches, b)
+		}
+	}
+	if x.Parent != "" && x.Parent != x.ID {
+		if p, err := h.m.Session(x.Parent); err == nil {
+			add(p.Branch)
+			add(p.RepoBranch)
+		}
+		checkpoints = append(checkpoints, x.Parent) // it branched from a snapshot of its parent
+	}
+	if t, err := h.db.Team(x.Team); err == nil && t.Lead != "" && t.Lead != x.ID {
+		if l, err := h.m.Session(t.Lead); err == nil {
+			add(l.Branch)
+			add(l.RepoBranch)
+		}
+	}
+	add(meta.RepoBranch)
+	return branches, checkpoints
+}
+
+// inspectWorktree checks a session's worktree on this machine: that it is
+// one Paddock made, and what removing it would lose.
+func (h *Hub) inspectWorktree(x store.Session, meta agentd.Meta) MemberWorktree {
+	w := MemberWorktree{Session: x.ID, Name: firstNonEmpty(x.Name, x.Title, x.ID), Path: meta.Worktree, Branch: meta.Branch}
+	if _, err := worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err != nil {
+		w.Blocked, w.Error = "error", err.Error()
+		return w
+	}
+	branches, cps := h.bases(x, meta)
+	w.Bases = branches
+	in, err := worktree.Inspect(meta.Worktree, branches, cps)
+	if err != nil {
+		w.Blocked, w.Error = "error", err.Error()
+		return w
+	}
+	w.Branch = firstNonEmpty(in.Branch, w.Branch)
+	w.Changes, w.Unmerged, w.Safe = in.Changes, in.Unmerged, in.Safe()
+	switch meta.Status {
+	case agentd.StatusRunning, agentd.StatusWaiting, agentd.StatusStarting, agentd.StatusTerminal:
+		w.Blocked = "running"
+	}
+	if w.Blocked != "" {
+		w.Safe = false
+	}
+	return w
+}
+
+// memberWorktrees are the team's members (not its lead) with a worktree
+// on this machine that still exists, with their sessions.
+func (h *Hub) memberWorktrees(team string) ([]store.Session, []agentd.Meta, error) {
+	t, err := h.db.Team(team)
+	if err != nil {
+		return nil, nil, notFound(fmt.Errorf("no team %s", team))
+	}
+	all, err := h.db.TeamSessions(team)
+	if err != nil {
+		return nil, nil, err
+	}
+	var xs []store.Session
+	var metas []agentd.Meta
+	for _, x := range all {
+		if x.Kind != store.KindAgent || x.ID == t.Lead {
+			continue
+		}
+		meta, err := h.m.Session(x.ID)
+		if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Repo == "" || !worktree.IsRepo(meta.Worktree) {
+			continue // another machine's, none, or already gone
+		}
+		xs, metas = append(xs, x), append(metas, meta)
+	}
+	return xs, metas, nil
+}
+
+// CleanWorktrees lists the team's member worktrees (DryRun) or removes
+// those asked for: the safe ones, and the others only when named. Each is
+// checked again just before it goes; a running member's never goes.
+func (h *Hub) CleanWorktrees(ctx context.Context, team string, req CleanRequest) (CleanResult, error) {
+	xs, metas, err := h.memberWorktrees(team)
+	if err != nil {
+		return CleanResult{}, err
+	}
+	out := CleanResult{Worktrees: []MemberWorktree{}}
+	for i, x := range xs {
+		w := h.inspectWorktree(x, metas[i])
+		named := slices.Contains(req.Remove, x.ID)
+		if !req.DryRun && w.Blocked == "" && (named || (req.Remove == nil && w.Safe)) {
+			if err := h.removeWorktree(ctx, x, metas[i], w); err != nil {
+				w.Error = err.Error()
+			} else {
+				w.Removed = true
+				h.teamEvent(team, "worktree_removed", map[string]string{"session": x.ID, "path": w.Path})
+			}
+		}
+		out.Worktrees = append(out.Worktrees, w)
+	}
+	return out, nil
+}
+
+// removeWorktree removes a checked worktree: an idle member is stopped
+// first (its agent works in it). The branch goes too only when nothing on
+// it is unmerged, so a removed worktree with commits keeps them.
+func (h *Hub) removeWorktree(ctx context.Context, x store.Session, meta agentd.Meta, w MemberWorktree) error {
+	if _, err := worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err != nil {
+		return err
+	}
+	if meta.Status == agentd.StatusIdle {
+		if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
+			return err
+		}
+	}
+	return worktree.Remove(meta.Repo, meta.Worktree, w.Unmerged == 0)
+}
+
+// purgeWorktrees removes the worktrees of conversations being purged
+// that are clean and merged; the others are kept and returned (with why).
+// All are checked before any is removed (a member is compared with its
+// parent's branch, which may be in the same purge).
+func (h *Hub) purgeWorktrees(ids []string) []MemberWorktree {
+	type item struct {
+		meta agentd.Meta
+		w    MemberWorktree
+	}
+	var items []item
+	for _, id := range ids {
+		meta, err := h.m.Session(id)
+		if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Repo == "" || !worktree.IsRepo(meta.Worktree) {
+			continue
+		}
+		x, _ := h.db.Session(id)
+		x.ID = id
+		items = append(items, item{meta, h.inspectWorktree(x, meta)})
+	}
+	var kept []MemberWorktree
+	for _, it := range items {
+		w := it.w
+		if w.Safe {
+			if _, err := worktree.Owned(it.meta.Repo, it.meta.Worktree, h.m.WorktreeDir()); err != nil {
+				w.Error = err.Error()
+			} else if err := worktree.Remove(it.meta.Repo, it.meta.Worktree, true); err != nil {
+				w.Error = err.Error()
+			} else {
+				continue
+			}
+		}
+		h.log.Info("kept the worktree of a purged conversation", "session", w.Session, "path", w.Path,
+			"changes", w.Changes, "unmerged", w.Unmerged, "err", w.Error)
+		kept = append(kept, w)
+	}
+	return kept
+}
+
+// reclaimRoutes:
+//
+//	GET  /v1/reclaim                      ReclaimSettings
+//	PUT  /v1/reclaim                      ReclaimSettings: set them
+//	POST /v1/teams/{id}/worktrees/clean   CleanRequest → CleanResult
+func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/reclaim", func(w http.ResponseWriter, r *http.Request) {
+		s := h.reclaimSettings()
+		if s.IdleMinutes == nil {
+			n := int(DefaultIdleStop / time.Minute)
+			s.IdleMinutes = &n
+		}
+		reply(w, s, nil)
+	})
+	mux.HandleFunc("PUT /v1/reclaim", func(w http.ResponseWriter, r *http.Request) {
+		var s ReclaimSettings
+		if !decode(w, r, &s) {
+			return
+		}
+		v, err := h.SetReclaimSettings(s)
+		reply(w, v, err)
+	})
+	mux.HandleFunc("POST /v1/teams/{id}/worktrees/clean", func(w http.ResponseWriter, r *http.Request) {
+		var req CleanRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		v, err := h.CleanWorktrees(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
+		reply(w, v, err)
+	})
+}

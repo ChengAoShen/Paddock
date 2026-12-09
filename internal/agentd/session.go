@@ -295,7 +295,11 @@ func (s *Session) setStatus(status, errMsg string) {
 	if errMsg != "" {
 		s.meta.Error = errMsg
 	}
-	raw, _ := json.Marshal(map[string]string{"status": status, "error": errMsg})
+	ev := map[string]string{"status": status, "error": errMsg}
+	if status == StatusStopped && s.meta.StopReason != "" {
+		ev["reason"] = s.meta.StopReason // idle.go
+	}
+	raw, _ := json.Marshal(ev)
 	s.publishLocked(EventStatus, raw)
 	s.mu.Unlock()
 	s.save()

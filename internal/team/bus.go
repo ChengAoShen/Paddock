@@ -318,6 +318,8 @@ func (h *Hub) wake(id string) {
 	}
 	if meta, err := h.m.Session(id); err == nil && meta.Status == agentd.StatusIdle {
 		h.nudge(id)
+	} else {
+		h.resumeIdle(id) // reclaim.go: the sweep hands the message over once it is up
 	}
 }
 

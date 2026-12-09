@@ -142,7 +142,9 @@ func (m *Manager) Handler() http.Handler {
 		reply(w, ok, m.Cancel(r.Context(), r.PathValue("id")))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, ok, m.Stop(r.Context(), r.PathValue("id")))
+		var req StopRequest // optional: a reason
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
+		reply(w, ok, m.stopBy(r.Context(), r.PathValue("id"), req))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
 		meta, err := m.Resume(r.Context(), r.PathValue("id"))
@@ -247,11 +249,14 @@ func (m *Manager) serveEvents(w http.ResponseWriter, r *http.Request) {
 	if v := r.Header.Get("Last-Event-ID"); v != "" {
 		since, _ = strconv.ParseInt(v, 10, 64)
 	}
-	ch, err := m.Events(r.Context(), r.PathValue("id"), since)
+	id := r.PathValue("id")
+	ch, err := m.Events(r.Context(), id, since)
 	if err != nil {
 		reply(w, nil, notFound(err))
 		return
 	}
+	m.views.add(id, 1) // a conversation open in an app: not idle (idle.go)
+	defer m.views.add(id, -1)
 	fl, _ := w.(http.Flusher)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

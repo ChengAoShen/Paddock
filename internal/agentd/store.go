@@ -117,6 +117,10 @@ type Meta struct {
 	Turns     int       `json:"turns"`
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
+	// StopReason says why a stopped session stopped when Paddock stopped
+	// it: StopIdle (idle.go). Empty for a stop by the person; cleared when
+	// it resumes.
+	StopReason string `json:"stop_reason,omitempty"`
 	// Node is the machine the session runs on (a node's name; empty for
 	// this one) and Offline is set while that node is disconnected.
 	Node    string `json:"node,omitempty"`

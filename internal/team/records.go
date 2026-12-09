@@ -103,7 +103,16 @@ func (h *Hub) PurgeExpired(ctx context.Context, now time.Time) (int, error) {
 // purge removes conversations for good, with agentd's files of them (so
 // they are not imported again from the event logs).
 func (h *Hub) purge(ctx context.Context, ids []string) error {
+	_, err := h.purgeKeeping(ctx, ids)
+	return err
+}
+
+// purgeKeeping is purge, returning the worktrees it kept: a purged
+// conversation's worktree goes only when it is clean and merged
+// (reclaim.go).
+func (h *Hub) purgeKeeping(ctx context.Context, ids []string) ([]MemberWorktree, error) {
 	h.dropSides(ctx, ids)
+	kept := h.purgeWorktrees(ids)
 	for _, id := range ids {
 		if _, err := h.m.Session(id); err == nil {
 			if err := h.m.Remove(ctx, id); err != nil {
@@ -116,7 +125,7 @@ func (h *Hub) purge(ctx context.Context, ids []string) error {
 		h.mu.Unlock()
 	}
 	_, err := h.db.Purge(ids)
-	return err
+	return kept, err
 }
 
 // ---- operations ----
@@ -382,11 +391,16 @@ func (h *Hub) Delete(ctx context.Context, id string, now bool) (map[string]any, 
 	}
 	h.dropSides(ctx, ids)
 	if now {
-		if err := h.purge(ctx, ids); err != nil {
+		kept, err := h.purgeKeeping(ctx, ids)
+		if err != nil {
 			return nil, err
 		}
 		h.teamEvent(x.Team, "deleted", map[string]any{"session": id, "sessions": ids, "purged": true})
-		return map[string]any{"deleted": ids, "purged": true}, nil
+		res := map[string]any{"deleted": ids, "purged": true}
+		if len(kept) > 0 {
+			res["kept_worktrees"] = kept // not clean or not merged: left for the person
+		}
+		return res, nil
 	}
 	if err := h.db.SoftDelete(ids); err != nil {
 		return nil, err

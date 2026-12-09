@@ -1,0 +1,91 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// StopIdle is Meta.StopReason of a session Paddock stopped because it had
+// been idle a while (a team member that finished its part): its process
+// ended to free the machine; its conversation and log stay and the next
+// message resumes it. A session stopped by the person has no reason.
+const StopIdle = "idle"
+
+// StopRequest is POST /v1/sessions/{id}/stop's optional body.
+type StopRequest struct {
+	// Reason is StopIdle when Paddock stops an idle session; empty for a
+	// stop by the person.
+	Reason string `json:"reason,omitempty"`
+}
+
+// viewers counts the clients that follow a session's events through the
+// API (an app with its conversation open) and when the last one left.
+type viewers struct {
+	mu   sync.Mutex
+	open map[string]int
+	last map[string]time.Time
+}
+
+func (v *viewers) add(id string, d int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.open == nil {
+		v.open, v.last = map[string]int{}, map[string]time.Time{}
+	}
+	v.open[id] += d
+	if v.open[id] <= 0 {
+		delete(v.open, id)
+	}
+	v.last[id] = time.Now()
+}
+
+// Viewed reports whether a client has the session's conversation open now
+// and when one last had it (zero when none has since agentd started).
+func (m *Manager) Viewed(id string) (open bool, last time.Time) {
+	m.views.mu.Lock()
+	defer m.views.mu.Unlock()
+	return m.views.open[id] > 0, m.views.last[id]
+}
+
+// WorktreeDir is the folder of session worktrees ("" for each
+// repository's own .paddock/worktrees).
+func (m *Manager) WorktreeDir() string { return m.opts.WorktreeDir }
+
+// StopIdleSession stops an idle session's agent process with the reason
+// StopIdle. It refuses a session that is not idle: a turn, an approval or
+// a start in progress is never cut short by it.
+func (m *Manager) StopIdleSession(ctx context.Context, id string) error {
+	if r := m.remote(id); r != nil {
+		return r.SessionDo(ctx, id, http.MethodPost, "stop", StopRequest{Reason: StopIdle})
+	}
+	s, err := m.mustLive(id)
+	if err != nil {
+		return err
+	}
+	return s.stopFor(StopIdle)
+}
+
+// stopBy is the stop route: the person's stop, or Paddock's idle stop.
+func (m *Manager) stopBy(ctx context.Context, id string, req StopRequest) error {
+	if req.Reason == StopIdle {
+		return m.StopIdleSession(ctx, id)
+	}
+	return m.Stop(ctx, id)
+}
+
+// stopFor stops an idle agent with a reason kept in its meta; it refuses
+// one that is not idle.
+func (s *Session) stopFor(reason string) error {
+	s.mu.Lock()
+	if s.stopped || s.meta.Status != StatusIdle {
+		s.mu.Unlock()
+		return errors.New("the session is not idle")
+	}
+	s.meta.StopReason = reason
+	s.mu.Unlock()
+	s.stop()
+	return nil
+}

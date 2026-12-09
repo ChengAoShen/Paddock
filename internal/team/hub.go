@@ -174,7 +174,9 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	go h.sweep()
 	h.reaped = make(chan struct{})
 	go h.reapSides()
-	go h.briefLoop() // secretary.go; Close waits for it (sec.stopped)
+	h.bg.Add(1)
+	go h.reclaimLoop() // reclaim.go: idle members stop
+	go h.briefLoop()   // secretary.go; Close waits for it (sec.stopped)
 	return h, nil
 }
 
@@ -225,6 +227,8 @@ func (h *Hub) sweep() {
 			h.mu.Unlock()
 			if meta, err := h.m.Session(id); !waiting && err == nil && meta.Status == agentd.StatusIdle {
 				h.nudge(id)
+			} else if !waiting {
+				h.resumeIdle(id) // stopped for being idle: up again for its messages
 			}
 		}
 	}
