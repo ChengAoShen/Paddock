@@ -114,6 +114,8 @@ type Hub struct {
 	// (side.go); reaped closes when their reaper has stopped.
 	sideMu sync.Mutex
 	reaped chan struct{}
+	// reclaimed closes when the idle stop's loop has stopped (reclaim.go).
+	reclaimed chan struct{}
 	// sec is the secretary's live state (secretary.go).
 	sec *secretary
 	// adv serializes the consultations of each team's advisor (team id →
@@ -174,7 +176,9 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	go h.sweep()
 	h.reaped = make(chan struct{})
 	go h.reapSides()
-	go h.briefLoop() // secretary.go; Close waits for it (sec.stopped)
+	h.reclaimed = make(chan struct{})
+	go h.reclaimLoop() // reclaim.go: idle members stop
+	go h.briefLoop()   // secretary.go; Close waits for it (sec.stopped)
 	return h, nil
 }
 
@@ -225,6 +229,8 @@ func (h *Hub) sweep() {
 			h.mu.Unlock()
 			if meta, err := h.m.Session(id); !waiting && err == nil && meta.Status == agentd.StatusIdle {
 				h.nudge(id)
+			} else if !waiting {
+				h.resumeIdle(id) // stopped for being idle: up again for its messages
 			}
 		}
 	}
@@ -244,6 +250,7 @@ func (h *Hub) Close() error {
 	h.bg.Wait()
 	<-h.sec.stopped
 	<-h.reaped
+	<-h.reclaimed
 	h.mu.Lock()
 	if h.ln != nil {
 		h.ln.Close()

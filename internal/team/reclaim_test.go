@@ -1,0 +1,406 @@
+package team
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"paddock/internal/acp/acptest"
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+)
+
+// agentProcs counts the fake agents running: this test binary's children
+// started as itself.
+func agentProcs(t *testing.T) int {
+	t.Helper()
+	out, err := exec.Command("ps", "-A", "-o", "ppid=,comm=").Output()
+	if err != nil {
+		t.Skip("no ps")
+	}
+	me, n := strconv.Itoa(os.Getpid()), 0
+	for _, l := range strings.Split(string(out), "\n") {
+		f := strings.Fields(l)
+		if len(f) >= 2 && f[0] == me && filepath.Base(f[len(f)-1]) == filepath.Base(os.Args[0]) {
+			n++
+		}
+	}
+	return n
+}
+
+// delegatedTeam is a lead that delegated to one worker; both reported
+// done and are idle. It returns the team and the worker.
+func delegatedTeam(t *testing.T, e *env, repo string) (TeamStatus, store.Session) {
+	t.Helper()
+	worker := acptest.Script(
+		acptest.Step{Write: "w.txt", Content: "work\n"},
+		acptest.Step{Tool: "report", Args: args(map[string]string{"status": "done", "summary": "worker finished"})},
+	)
+	lead := acptest.Script(
+		acptest.Step{Tool: "delegate", Args: args(map[string]string{"task": worker, "agent": "fake", "name": "worker"})},
+		acptest.Step{Tool: "wait_for_message", Args: args(map[string]any{"from": "worker", "timeout_seconds": 30})},
+		acptest.Step{Tool: "report", Args: args(map[string]string{"status": "done", "summary": "team finished"})},
+	)
+	var ts TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Title: "Reclaim", Description: lead, Dir: repo, Template: TemplateLead,
+		Lead: MemberSpec{Agent: "fake"}, AutoApprove: true}, &ts)
+	waitFor(t, "lead's done report", 60*time.Second, func() bool {
+		x, _ := e.h.db.Session(ts.Lead)
+		return x.ReportStatus == "done"
+	})
+	e.idle(t, ts.Lead, 1)
+	ms, _ := e.h.members(ts.ID)
+	var w store.Session
+	for _, x := range ms {
+		if x.ID != ts.Lead {
+			w = x
+		}
+	}
+	if w.ID == "" {
+		t.Fatalf("no worker in %+v", ms)
+	}
+	e.idle(t, w.ID, 1)
+	waitFor(t, "the worker's messages read", 10*time.Second, func() bool {
+		in, _ := e.h.db.Inbox(ts.Lead, true)
+		return len(in) == 0
+	})
+	return ts, w
+}
+
+// A worker that reported done keeps its agent process until the idle
+// stop ends it after the set time; the lead is never stopped; a message
+// to the stopped worker resumes it and is handed over.
+func TestIdleMemberStopsAndResumes(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	ts, w := delegatedTeam(t, e, repo)
+
+	// The problem: after the done report both processes are still up.
+	if n := agentProcs(t); n != 2 {
+		t.Fatalf("%d agent processes after the done reports, want 2 (lead and worker)", n)
+	}
+	if got := e.h.ReclaimIdle(ctx, time.Now()); len(got) != 0 {
+		t.Fatalf("stopped %v at once", got)
+	}
+	later := time.Now().Add(DefaultIdleStop + time.Minute)
+	if got := e.h.ReclaimIdle(ctx, later); len(got) != 1 || got[0] != w.ID {
+		t.Fatalf("stopped %v, want the worker %s", got, w.ID)
+	}
+	meta, _ := e.m.Session(w.ID)
+	if meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
+		t.Fatalf("worker %s %q", meta.Status, meta.StopReason)
+	}
+	if lm, _ := e.m.Session(ts.Lead); lm.Status != agentd.StatusIdle {
+		t.Fatalf("lead %s", lm.Status)
+	}
+	waitFor(t, "one agent process", 10*time.Second, func() bool { return agentProcs(t) == 1 })
+
+	// On the wire: stopped, with the reason, in the team and its tree.
+	var st TeamStatus
+	e.get(t, "/v1/teams/"+ts.ID, &st)
+	for _, m := range st.Members {
+		if m.ID == w.ID && (m.Live != agentd.StatusStopped || m.StopReason != agentd.StopIdle) {
+			t.Errorf("member %s %q", m.Live, m.StopReason)
+		}
+	}
+	var tree []*Node
+	e.get(t, "/v1/teams/"+ts.ID+"/tree", &tree)
+	if len(tree) != 1 || len(tree[0].Children) != 1 || tree[0].Children[0].StopReason != agentd.StopIdle {
+		t.Fatalf("tree %+v", tree)
+	}
+	var list []agentd.Meta
+	e.get(t, "/v1/sessions", &list)
+	for _, m := range list {
+		if m.ID == w.ID && m.StopReason != agentd.StopIdle {
+			t.Errorf("session list: %q", m.StopReason)
+		}
+	}
+
+	// The lead's message resumes it and reaches it.
+	lead, _ := e.h.db.Session(ts.Lead)
+	if res, err := e.h.sendFromAgent(lead, w.ID, "one more thing", nil, "message"); err != nil || res.IsError {
+		t.Fatal(res, err)
+	}
+	waitFor(t, "the worker resumed and given the message", 30*time.Second, func() bool {
+		in, _ := e.h.db.Inbox(w.ID, true)
+		m, _ := e.m.Session(w.ID)
+		return len(in) == 0 && m.Status == agentd.StatusIdle && m.Turns >= 1 && m.StopReason == ""
+	})
+	e.idle(t, w.ID, 2)
+	found := false
+	for _, ev := range e.h.readLog(w.ID) {
+		if ev.Kind == agentd.EventPrompt && strings.Contains(string(ev.Data), "one more thing") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the message was not given to the resumed worker")
+	}
+
+	// A session the person stopped is not resumed by a message: it waits.
+	if err := e.m.Stop(ctx, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if e.h.resumeIdle(w.ID) {
+		t.Error("resumed a session the person stopped")
+	}
+}
+
+// Each exception keeps an idle member's process, at a time well past the
+// idle limit.
+func TestIdleStopExceptions(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	ts, w := delegatedTeam(t, e, repo)
+	later := time.Now().Add(DefaultIdleStop + time.Minute)
+	base, _ := e.m.Session(w.ID)
+	keep := func(name string, meta agentd.Meta, now time.Time) {
+		t.Helper()
+		if why := e.h.keepAwake(ctx, w, meta, now, DefaultIdleStop); why == "" {
+			t.Errorf("%s: would stop", name)
+		}
+	}
+	if why := e.h.keepAwake(ctx, w, base, later, DefaultIdleStop); why != "" {
+		t.Fatalf("the plain idle worker is kept: %s", why)
+	}
+	for _, st := range []string{agentd.StatusRunning, agentd.StatusWaiting, agentd.StatusStarting, agentd.StatusTerminal} {
+		m := base
+		m.Status = st
+		keep(st, m, later)
+	}
+	m := base
+	m.Goal = &agentd.SessionGoal{Objective: "x", State: agentd.GoalRunning}
+	keep("goal running", m, later)
+	m.Goal.State = agentd.GoalPaused
+	keep("goal paused", m, later)
+	m = base
+	m.Allowance = &agentd.AllowanceWait{}
+	keep("waiting for allowance", m, later)
+	m = base
+	m.Queue = []agentd.QueuedPrompt{{ID: "q1", Text: "next"}}
+	keep("queued prompt", m, later)
+	m = base
+	m.QueuePaused = true
+	keep("paused queue", m, later)
+	m = base
+	m.Offline = true
+	keep("offline", m, later)
+	keep("written to just now", base, time.Now())
+
+	// Unread messages.
+	msg, err := e.h.db.Send(store.BusMessage{Team: ts.ID, From: store.ToHuman, To: w.ID, Kind: "message", Text: "hold on"}, []string{w.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep("unread message", base, later)
+	_ = e.h.db.MarkRead(w.ID, []int64{msg.ID})
+
+	// Waiting in wait_for_message.
+	e.h.mu.Lock()
+	e.h.waiters[w.ID] = append(e.h.waiters[w.ID], make(chan struct{}, 1))
+	e.h.mu.Unlock()
+	keep("waiting for a message", base, later)
+	e.h.mu.Lock()
+	delete(e.h.waiters, w.ID)
+	e.h.mu.Unlock()
+
+	// Open in an app, and opened within the idle time.
+	sctx, cancel := context.WithCancel(ctx)
+	req, _ := http.NewRequestWithContext(sctx, "GET", e.api.URL+"/v1/sessions/"+w.ID+"/events", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the viewer counted", 5*time.Second, func() bool { open, _ := e.m.Viewed(w.ID); return open })
+	keep("open in the app", base, later)
+	cancel()
+	res.Body.Close()
+	waitFor(t, "the viewer gone", 5*time.Second, func() bool { open, _ := e.m.Viewed(w.ID); return !open })
+	keep("opened a minute ago", base, time.Now().Add(time.Minute))
+	if why := e.h.keepAwake(ctx, w, base, later, DefaultIdleStop); why != "" {
+		t.Errorf("still kept after the viewer left long ago: %s", why)
+	}
+
+	// An open terminal.
+	if _, err := e.m.StartTerminal(ctx, w.ID, agentd.TermRequest{Kind: agentd.TermShell, Cols: 80, Rows: 24}); err != nil {
+		t.Fatal(err)
+	}
+	keep("open terminal", base, later)
+	_ = e.m.KillTerminal(ctx, w.ID, "shell")
+
+	// Who is never stopped: the lead, a fork, the secretary's and advisor's
+	// sessions; and no one when the setting is 0.
+	lead, _ := e.h.db.Session(ts.Lead)
+	lm, _ := e.m.Session(ts.Lead)
+	if e.h.reclaimable(lead, lm) {
+		t.Error("the lead is reclaimable")
+	}
+	fork := w
+	fork.Origin = "fork"
+	if e.h.reclaimable(fork, base) {
+		t.Error("a fork is reclaimable")
+	}
+	adv := base
+	adv.Role = agentd.RoleAdvisor
+	if e.h.reclaimable(w, adv) {
+		t.Error("an advisor is reclaimable")
+	}
+	zero := 0
+	if _, err := e.h.SetReclaimSettings(ReclaimSettings{IdleMinutes: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.h.ReclaimIdle(ctx, later.Add(24*time.Hour)); len(got) != 0 {
+		t.Errorf("setting 0 stopped %v", got)
+	}
+	var s ReclaimSettings
+	e.get(t, "/v1/reclaim", &s)
+	if s.IdleMinutes == nil || *s.IdleMinutes != 0 {
+		t.Errorf("settings %+v", s)
+	}
+}
+
+func gitIn(t *testing.T, dir string, a ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, a...)...)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", a, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (e *env) clean(t *testing.T, team string, req CleanRequest) MemberWorktree {
+	t.Helper()
+	var res CleanResult
+	e.post(t, "/v1/teams/"+team+"/worktrees/clean", req, &res)
+	if len(res.Worktrees) != 1 {
+		t.Fatalf("worktrees %+v", res.Worktrees)
+	}
+	return res.Worktrees[0]
+}
+
+// The clean action on a real repository: a worker's worktree with an
+// uncommitted file, then with a commit not merged, is listed with why and
+// left; once the lead merged it, it is safe and goes (with its branch). A
+// worktree with unmerged commits goes only when named, and its branch
+// stays. Purging a conversation keeps a worktree that is not safe.
+func TestCleanWorktrees(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	ts, w := delegatedTeam(t, e, repo)
+	lead, _ := e.m.Session(ts.Lead)
+
+	dry := e.clean(t, ts.ID, CleanRequest{DryRun: true})
+	if dry.Session != w.ID || dry.Changes != 1 || dry.Unmerged != 0 || dry.Safe || dry.Blocked != "" || dry.Path != w.Worktree {
+		t.Fatalf("dirty: %+v", dry)
+	}
+	if got := e.clean(t, ts.ID, CleanRequest{}); got.Removed {
+		t.Fatal("removed a dirty worktree nobody named")
+	}
+	gitIn(t, w.Worktree, "add", "w.txt")
+	gitIn(t, w.Worktree, "commit", "-q", "-m", "work")
+	if got := e.clean(t, ts.ID, CleanRequest{DryRun: true}); got.Changes != 0 || got.Unmerged != 1 || got.Safe {
+		t.Fatalf("unmerged: %+v", got)
+	}
+	if got := e.clean(t, ts.ID, CleanRequest{}); got.Removed {
+		t.Fatal("removed an unmerged worktree nobody named")
+	}
+	gitIn(t, lead.Worktree, "merge", "-q", "--no-edit", w.Branch)
+	got := e.clean(t, ts.ID, CleanRequest{DryRun: true})
+	if !got.Safe || got.Removed {
+		t.Fatalf("merged: %+v", got)
+	}
+	if _, err := os.Stat(w.Worktree); err != nil {
+		t.Fatal("a dry run removed it")
+	}
+	if got = e.clean(t, ts.ID, CleanRequest{}); !got.Removed || got.Error != "" {
+		t.Fatalf("clean: %+v", got)
+	}
+	if _, err := os.Stat(w.Worktree); !os.IsNotExist(err) {
+		t.Error("the worktree is still there")
+	}
+	if b := gitIn(t, repo, "branch", "--list", w.Branch); b != "" {
+		t.Errorf("merged branch kept: %q", b)
+	}
+	if m, _ := e.m.Session(w.ID); m.Status != agentd.StatusStopped {
+		t.Errorf("worker %s after its worktree went", m.Status)
+	}
+	var res CleanResult
+	e.post(t, "/v1/teams/"+ts.ID+"/worktrees/clean", CleanRequest{DryRun: true}, &res)
+	if len(res.Worktrees) != 0 {
+		t.Errorf("listed after removal: %+v", res.Worktrees)
+	}
+
+	// Deleting the team for good: the lead's worktree has the merge, not on
+	// main: kept, and said so.
+	out, err := e.h.Delete(ctx, ts.Lead, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := out["kept_worktrees"].([]MemberWorktree)
+	if len(kept) != 1 || kept[0].Session != ts.Lead || kept[0].Unmerged == 0 {
+		t.Fatalf("kept %+v", out)
+	}
+	if _, err := os.Stat(lead.Worktree); err != nil {
+		t.Error("the lead's unmerged worktree was removed")
+	}
+
+	// A second team: an unmerged worktree removed because it was named;
+	// its branch, with the commit, stays.
+	ts2, w2 := delegatedTeam(t, e, repo)
+	gitIn(t, w2.Worktree, "add", "w.txt")
+	gitIn(t, w2.Worktree, "commit", "-q", "-m", "work 2")
+	if got := e.clean(t, ts2.ID, CleanRequest{Remove: []string{w2.ID}}); !got.Removed || got.Unmerged != 1 {
+		t.Fatalf("named: %+v", got)
+	}
+	if b := gitIn(t, repo, "branch", "--list", w2.Branch); b == "" {
+		t.Error("the unmerged branch was deleted with its worktree")
+	}
+
+	// A purged conversation's clean, merged worktree goes.
+	_, w3 := delegatedTeam(t, e, repo)
+	gitIn(t, w3.Worktree, "clean", "-fdq")
+	if _, err := e.h.Delete(ctx, w3.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(w3.Worktree); !os.IsNotExist(err) {
+		t.Error("a clean merged worktree kept on purge")
+	}
+}
+
+// The safety check: a member whose recorded worktree is not one Paddock
+// made in its repository is listed with the error and never removed.
+func TestCleanRefusesForeignPath(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	_, w := delegatedTeam(t, e, repo)
+	meta, _ := e.m.Session(w.ID)
+	x, _ := e.h.db.Session(w.ID)
+	for _, p := range []string{repo, t.TempDir(), filepath.Dir(meta.Worktree)} {
+		m := meta
+		m.Worktree = p
+		got := e.h.inspectWorktree(x, m)
+		if got.Blocked != "error" || got.Safe || got.Error == "" {
+			t.Errorf("%s: %+v", p, got)
+		}
+		if err := e.h.removeWorktree(context.Background(), x, m, got); err == nil {
+			t.Errorf("%s: removed", p)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := e.m.Session(w.ID); m.Status != agentd.StatusIdle {
+		t.Errorf("a refused removal stopped the worker: %s", m.Status)
+	}
+}

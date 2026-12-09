@@ -213,7 +213,13 @@ type Agent struct {
 	Mode      string    `json:"mode,omitempty"`
 	ModeUntil time.Time `json:"mode_until,omitzero"`
 	Status    Status    `json:"status"`
-	Activity  string    `json:"activity,omitempty"` // what it is doing now
+	// Asleep: stopped by the Hub after it was idle a while (a finished
+	// team member): its conversation stays and a message wakes it.
+	Asleep bool `json:"asleep,omitempty"`
+	// ReportStatus is a team member's last report: done, failed, blocked
+	// or working ("" before its first).
+	ReportStatus string `json:"report_status,omitempty"`
+	Activity     string `json:"activity,omitempty"` // what it is doing now
 	// View is "terminal" while the session shows its agent's own TUI
 	// (terminal mode); "" in conversation mode.
 	View      string `json:"view,omitempty"`

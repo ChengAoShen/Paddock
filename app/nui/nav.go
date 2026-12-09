@@ -492,9 +492,11 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 	if !open && !a.nav.closed[key] && path[ag.ID] {
 		open = true
 	}
-	if !open && !a.nav.closed[key] && busy(ag) {
-		for _, x := range ch {
-			if busy(x) {
+	if !open && !a.nav.closed[key] && len(ch) > 0 {
+		// A team opens by itself when something under it waits for the
+		// person; otherwise it stays folded (its row speaks for it).
+		for _, x := range descendants(ag.ID, kids) {
+			if x.Status == client.StatusWaiting || pendingFor(w, x.ID) > 0 {
 				open = true
 			}
 		}
@@ -585,8 +587,10 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 				Badge(c, all, 16).Tooltip(T("Awaiting approval · {0}", all))
 			case ag.Offline && !folded:
 				Dot(c, k.Orange, 7) // its machine is away
-			default:
+			case folded:
 				StatusDot(c, worst, 7)
+			default:
+				AgentDot(c, ag, 7) // an asleep member's quiet dot (cleanwt.go)
 			}
 		})
 		// The conversation shown is in view whenever the route changes.
@@ -599,11 +603,73 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 		}
 		a.SplitLinks(c, w, ag.ID, float32(6+(depth+1)*14))
 		if open {
+			// Finished and asleep members fold into one quiet row.
+			var shown, done []client.Agent
 			for _, x := range ch {
+				if finished(w, x, kids) && !path[x.ID] {
+					done = append(done, x)
+				} else {
+					shown = append(shown, x)
+				}
+			}
+			if len(done) < 2 {
+				shown, done = ch, nil
+			}
+			for _, x := range shown {
 				a.agentRow(c, k, w, x, depth+1, cur, kids, busy, path)
+			}
+			if len(done) > 0 {
+				a.finishedRow(c, k, w, ag.ID, done, depth+1, cur, kids, busy, path)
 			}
 		}
 	})
+}
+
+// finished: a member whose work is over (it reported done or failed, or
+// sleeps) with nothing under it wanting the person or at work.
+func finished(w *client.Workspace, x client.Agent, kids map[string][]client.Agent) bool {
+	if x.Planned || x.Role == client.RoleLead || x.Role == client.RoleSubagent || pendingFor(w, x.ID) > 0 {
+		return false
+	}
+	switch {
+	case x.Asleep, x.Status == client.StatusDone:
+	case (x.ReportStatus == "done" || x.ReportStatus == "failed") && (x.Status == client.StatusIdle || x.Status == client.StatusStopped):
+	default:
+		return false
+	}
+	for _, y := range descendants(x.ID, kids) {
+		if urgency(y.Status) >= urgency(client.StatusRunning) || pendingFor(w, y.ID) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// finishedRow is the quiet "N finished" row of a team's finished members;
+// it opens them (and remembers it).
+func (a *App) finishedRow(c *ui.Context, k *Tokens, w *client.Workspace, parent string, done []client.Agent, depth int, cur string,
+	kids map[string][]client.Agent, busy func(client.Agent) bool, path map[string]bool) {
+	key := "f:" + parent
+	open := a.nav.opened[key]
+	label := T("{0} finished", len(done))
+	row := ui.ButtonBase(c.Key("fin:"+parent)).Height(26).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).
+		Justify(ui.Start).MinWidth(0).Label(label).TextColor(k.Text3)
+	if row.Hovered() {
+		row.Background(k.Hover).TextColor(k.Text2)
+	}
+	tw := false
+	row.Children(func() {
+		tw = twisty(c, k, true, open, label)
+		ui.Text(c, label).FontSize(FSXs).SingleLine().Grow(1).MinWidth(0)
+	})
+	if tw || row.Clicked() {
+		a.nav.opened[key] = !open
+	}
+	if open {
+		for _, x := range done {
+			a.agentRow(c, k, w, x, depth, cur, kids, busy, path)
+		}
+	}
 }
 
 // descendants are the agents under id in the tree (planned ones aside).
@@ -620,14 +686,16 @@ func descendants(id string, kids map[string][]client.Agent) []client.Agent {
 }
 
 // urgency orders states by how much they want the person: waiting for
-// them, then an error, then running; the rest alike.
+// them, then an error, then running, then done; the rest alike.
 func urgency(s client.Status) int {
 	switch s {
 	case client.StatusWaiting:
-		return 3
+		return 4
 	case client.StatusError:
+		return 3
+	case client.StatusRunning, client.StatusStarting:
 		return 2
-	case client.StatusRunning:
+	case client.StatusDone, client.StatusIdle:
 		return 1
 	}
 	return 0

@@ -217,6 +217,11 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if item("attach", "attach", T("Attach under…"), n.Archived, restore).Chosen() {
 			a.OpenNodeDialog(n, "attach")
 		}
+		if n.Role == client.RoleLead && n.Children > 0 && !n.Archived && a.CanCleanWorktrees() {
+			if item("cleanwt", "trash", T("Clean up finished members' copies…"), false, T("Remove the git worktrees of members whose work is done")).Chosen() {
+				a.OpenCleanWorktrees(n.TaskID, NodeLabel(n)) // cleanwt.go
+			}
+		}
 		m.Separator()
 		if item("export", "export", T("Export…"), false, "").Chosen() {
 			a.OpenNodeDialog(n, "export")
@@ -721,6 +726,8 @@ func AgentNote(ag client.Agent) string {
 	switch {
 	case ag.Role == client.RoleSubagent:
 		return T("Sub-agent") + " · " + StatusText(ag.Status)
+	case ag.Asleep:
+		return AsleepText(ag) // cleanwt.go
 	case ag.Activity != "":
 		return ShortPaths(ag.Activity)
 	}

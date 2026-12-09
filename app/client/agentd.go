@@ -88,6 +88,9 @@ type AgentdMeta struct {
 	ACPSession string `json:"acp_session,omitempty"`
 	Title      string `json:"title,omitempty"`
 	Status     string `json:"status"`
+	// StopReason is "idle" when the Hub stopped it after it was idle a
+	// while (a finished team member): asleep, not broken.
+	StopReason string `json:"stop_reason,omitempty"`
 	// AutoCompact: Paddock compacts its context between turns.
 	AutoCompact *AutoCompact `json:"auto_compact,omitempty"`
 	// View is "terminal" in terminal mode ("" or "conversation" otherwise).

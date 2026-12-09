@@ -175,7 +175,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				StartedAs: sm.SignIn.Name(), SignedInAs: sm.SignInNow.Name(), Status: st, Activity: activity, Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Turns: sm.Turns,
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated,
-				HandedTo: to.ID, HandedToName: progName(to.Agent)})
+				HandedTo: to.ID, HandedToName: progName(to.Agent),
+				Asleep: st == StatusStopped && nonEmpty(m.StopReason, sm.StopReason) == "idle", ReportStatus: m.ReportStatus})
 		}
 		// Sub-agents come from the tree.
 		var walk func(parent string, ns []*TeamNode)

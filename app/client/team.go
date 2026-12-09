@@ -108,6 +108,10 @@ type TeamMember struct {
 	// machine is disconnected.
 	Machine string `json:"machine,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	// ReportStatus is its last report; StopReason "idle" when the Hub
+	// stopped it after it was idle a while.
+	ReportStatus string `json:"report_status,omitempty"`
+	StopReason   string `json:"stop_reason,omitempty"`
 }
 
 // TeamUsage is a session's context and token use: InputTokens is all its

@@ -141,6 +141,9 @@ type MemberState struct {
 	// Offline is set while that machine is disconnected.
 	Machine string `json:"machine"`
 	Offline bool   `json:"offline,omitempty"`
+	// StopReason is "idle" when Paddock stopped it after it was idle a
+	// while (reclaim.go): finished and asleep, not broken.
+	StopReason string `json:"stop_reason,omitempty"`
 }
 
 func (h *Hub) settings(team string) Settings {
@@ -724,7 +727,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		ms := MemberState{Session: x, Live: h.liveStatus(x), Approvals: approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID],
 			Machine: device(x)}
 		if meta, err := h.m.Session(x.ID); err == nil {
-			ms.Offline = meta.Offline
+			ms.Offline, ms.StopReason = meta.Offline, meta.StopReason
 		}
 		ts.Members = append(ts.Members, ms)
 		ts.Approvals += ms.Approvals
@@ -794,6 +797,8 @@ type Node struct {
 	// Edge styles the link to the parent on the board: "split" for a line
 	// split off it.
 	Edge string `json:"edge,omitempty"`
+	// StopReason is "idle" for a member stopped after being idle (reclaim.go).
+	StopReason string `json:"stop_reason,omitempty"`
 }
 
 func (h *Hub) node(x store.Session) *Node {
@@ -801,9 +806,15 @@ func (h *Hub) node(x store.Session) *Node {
 	if x.Origin == "split" {
 		edge = "split"
 	}
-	return &Node{Edge: edge, Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, NameSource: x.NameSource, DelegatedBy: x.DelegatedBy,
-		Task: x.TaskText, Agent: x.Agent, Model: x.Model, Status: h.liveStatus(x),
+	n := &Node{Edge: edge, Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, NameSource: x.NameSource, DelegatedBy: x.DelegatedBy,
+		Task: x.TaskText, Agent: x.Agent, Model: x.Model, Status: x.Status,
 		Title: x.Title, Branch: x.Branch, Origin: x.Origin, Report: x.ReportStatus, Summary: x.ReportSummary, Children: []*Node{}}
+	if x.Kind == store.KindAgent {
+		if meta, err := h.m.Session(x.ID); err == nil {
+			n.Status, n.StopReason = meta.Status, meta.StopReason
+		}
+	}
+	return n
 }
 
 // TeamTree is the team's hierarchy: roots (the lead, sessions without a

@@ -90,6 +90,7 @@ type Manager struct {
 	routes    []func(*http.ServeMux)
 	terms     map[string]*Term // session + "/" + terminal name
 	autoSeen  map[string]bool  // node approvals the Hub's rules have looked at
+	views     viewers          // clients following sessions' events (idle.go)
 
 	// starting counts sessions' start goroutines: Close waits for them, so
 	// none writes a session's files after agentd has stopped. closed (under
@@ -387,7 +388,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	if !ok {
 		return Meta{}, fmt.Errorf("unknown agent %q", meta.Agent)
 	}
-	meta.Status, meta.Error, meta.Updated, meta.View = StatusStarting, "", time.Now().UTC(), ""
+	meta.Status, meta.Error, meta.Updated, meta.View, meta.StopReason = StatusStarting, "", time.Now().UTC(), "", ""
 	s, err := newSession(m, a, meta)
 	if err != nil {
 		return Meta{}, err

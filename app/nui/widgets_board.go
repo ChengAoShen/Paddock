@@ -342,6 +342,9 @@ func StatePill(c *ui.Context, a client.Agent, w *client.Workspace) ui.Element {
 			}
 		}
 	}
+	if a.Asleep {
+		return Pill(c, AsleepText(a), ToneGray).Tooltip(T(asleepTip))
+	}
 	tone := ToneGray
 	switch a.Status {
 	case client.StatusRunning, client.StatusStarting:
