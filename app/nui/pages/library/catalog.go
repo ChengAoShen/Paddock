@@ -229,9 +229,25 @@ func cardRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items [
 	if len(items) == 0 {
 		return
 	}
+	// Where the featured card and one compact card do not fit side by side
+	// (a narrow window with the sidebar open) the featured card has a row
+	// to itself, as wide as the page: beside it the compact cards were cut
+	// off with their Install buttons out of sight.
+	wrap := ui.Column(c).Gap(12).MinWidth(0)
+	room := wrap.Bounds().W
+	narrow := room > 0 && room < heroW+tileW+12+8
+	wrap.Children(func() { cardRowIn(c, p, st, w, items, narrow, room) })
+}
+
+func cardRowIn(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items []client.CatalogItem, narrow bool, room float32) {
+	if narrow {
+		heroCard(c.Key(items[0].ID), p, st, w, items[0]).Width(room - 4).Margin(2, 2, 0, 2)
+	}
 	sc := nui.ScrollX(c, nil).Gap(12).Padding(2, 2, 10, 2).AlignItems(ui.Start)
 	sc.Children(func() {
-		heroCard(c.Key(items[0].ID), p, st, w, items[0])
+		if !narrow {
+			heroCard(c.Key(items[0].ID), p, st, w, items[0])
+		}
 		rest := items[1:]
 		for i := 0; i < len(rest); i += 2 {
 			ui.Column(c.Key(rest[i].ID + "/pair")).Gap(12).Shrink(0).Children(func() {
