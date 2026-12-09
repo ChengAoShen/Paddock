@@ -42,8 +42,19 @@ var palettePages = []struct{ head, icon string }{
 	{"routing", "routes"}, {"agents", "cpu"}, {"devices", "device"}, {"library", "books.vertical"}, {"settings", "gearshape"},
 }
 
+// paletteScope reads a scope typed before the query: '@' the agents, '#'
+// the projects, '>' the actions; 0 for none.
+func paletteScope(query string) (scope byte, q string) {
+	q = strings.TrimSpace(query)
+	if q != "" && strings.ContainsRune("@#>", rune(q[0])) {
+		return q[0], strings.TrimSpace(q[1:])
+	}
+	return 0, q
+}
+
 func (a *App) paletteItems() []paletteItem {
-	q := strings.ToLower(strings.TrimSpace(a.palette.query))
+	scope, typed := paletteScope(a.palette.query)
+	q := strings.ToLower(typed)
 	match := func(s ...string) bool {
 		return q == "" || strings.Contains(strings.ToLower(strings.Join(s, " ")), q)
 	}
@@ -54,34 +65,27 @@ func (a *App) paletteItems() []paletteItem {
 		}
 	}
 	w := a.Workspace()
+	switch scope {
+	case '>':
+		return a.paletteActions(match)
+	case '#':
+		if w != nil {
+			for _, p := range w.Projects {
+				add(paletteItem{group: T("Projects"), icon: "folder", label: p.Name, sub: p.Path, to: "/board?project=" + p.ID})
+			}
+		}
+		return items
+	case '@':
+		if w != nil {
+			items = a.paletteAgents(w, match)
+		}
+		return items
+	}
 	if q == "" && w != nil {
 		// Nothing typed: the conversations of late first.
 		items = append(items, a.paletteRecent(w)...)
 	}
-	// Actions.
-	acts := T("Actions")
-	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
-	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
-	add(paletteItem{group: acts, icon: "import", label: T("Import conversations from other agents"), to: "/sessions?import=1"})
-	if ok, _ := a.CanPairPhone(); ok {
-		add(paletteItem{group: acts, icon: "qrcode", label: T("Pair your phone"), run: a.OpenPairPhone})
-	}
-	sidebar := T("Hide sidebar")
-	if a.nav.collapsed {
-		sidebar = T("Show sidebar")
-	}
-	add(paletteItem{group: acts, icon: "sidebar.left", label: sidebar, hint: "⌥⌘S", run: a.ToggleNav})
-	if term, ok := a.b.(Terminals); ok {
-		add(paletteItem{group: acts, icon: "terminal", label: T("Open Shell"), run: func() { go func() { _ = term.OpenTerminal("") }() }})
-	}
-	dark := T("Dark")
-	theme := "dark"
-	if a.themeKey != "" && strings.HasSuffix(a.themeKey, "/dark") {
-		dark, theme = T("Light"), "light"
-	}
-	add(paletteItem{group: acts, icon: "moon", label: T("Appearance") + ": " + dark, run: func() {
-		a.SaveSettings(func(s *Settings) { s.Theme = theme })
-	}})
+	items = append(items, a.paletteActions(match)...)
 	// Pages.
 	for _, p := range palettePages {
 		add(paletteItem{group: T("Go to"), icon: p.icon, label: TitleOf(p.head), to: "/" + p.head})
@@ -107,18 +111,7 @@ func (a *App) paletteItems() []paletteItem {
 		}
 		add(paletteItem{group: T("Tasks"), icon: "list.bullet", label: t.Title, sub: sub, to: "/session/" + t.Lead})
 	}
-	for _, ag := range w.Agents {
-		if InProgram(ag) {
-			continue // after the conversations
-		}
-		add(a.paletteAgent(w, ag))
-	}
-	// Sub-agents the programs run: their parent's conversation, at their card.
-	for _, ag := range w.Agents {
-		if InProgram(ag) {
-			add(a.paletteAgent(w, ag))
-		}
-	}
+	items = append(items, a.paletteAgents(w, match)...)
 	// Messages: the full-text search of the conversations, for a query
 	// of two characters or more.
 	if len([]rune(q)) >= 2 {
@@ -143,6 +136,58 @@ func (a *App) paletteItems() []paletteItem {
 			items = append(items, paletteItem{group: T("Messages"), logo: r.Icon, name: r.ProgramName, label: label, snip: r.Snippet, to: "/session/" + r.ID})
 		}
 	}
+	return items
+}
+
+// paletteAgents are the conversations, then the sub-agents the programs
+// run (their parent's conversation, at their card).
+func (a *App) paletteAgents(w *client.Workspace, match func(...string) bool) []paletteItem {
+	var items []paletteItem
+	for _, sub := range []bool{false, true} {
+		for _, ag := range w.Agents {
+			if InProgram(ag) != sub {
+				continue
+			}
+			if it := a.paletteAgent(w, ag); match(it.label, it.sub, it.hint) {
+				items = append(items, it)
+			}
+		}
+	}
+	return items
+}
+
+// paletteActions are the palette's actions.
+func (a *App) paletteActions(match func(...string) bool) []paletteItem {
+	var items []paletteItem
+	add := func(it paletteItem) {
+		if match(it.label, it.sub, it.hint) {
+			items = append(items, it)
+		}
+	}
+	acts := T("Actions")
+	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
+	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
+	add(paletteItem{group: acts, icon: "import", label: T("Import conversations from other agents"), to: "/sessions?import=1"})
+	if ok, _ := a.CanPairPhone(); ok {
+		add(paletteItem{group: acts, icon: "qrcode", label: T("Pair your phone"), run: a.OpenPairPhone})
+	}
+	sidebar := T("Hide sidebar")
+	if a.nav.collapsed {
+		sidebar = T("Show sidebar")
+	}
+	add(paletteItem{group: acts, icon: "sidebar.left", label: sidebar, hint: "⌥⌘S", run: a.ToggleNav})
+	if term, ok := a.b.(Terminals); ok {
+		add(paletteItem{group: acts, icon: "terminal", label: T("Open Shell"), run: func() { go func() { _ = term.OpenTerminal("") }() }})
+	}
+	dark := T("Dark")
+	theme := "dark"
+	if a.themeKey != "" && strings.HasSuffix(a.themeKey, "/dark") {
+		dark, theme = T("Light"), "light"
+	}
+	add(paletteItem{group: acts, icon: "moon", label: T("Appearance") + ": " + dark, run: func() {
+		a.SaveSettings(func(s *Settings) { s.Theme = theme })
+	}})
+	add(paletteItem{group: acts, icon: "magnifyingglass", label: T("Filter the projects"), hint: "⌘⇧F", run: a.FilterTree})
 	return items
 }
 
@@ -220,7 +265,7 @@ func (a *App) paletteView(c *ui.Context) {
 			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .2)).Margin(0, ui.Auto).Label(T("Search"))
 		ui.Row(c).Height(40).Padding(0, 10).Gap(8).Radius(RTile).Background(k.Well).Children(func() {
 			Icon(c, "magnifyingglass", 15).TextColor(k.Text3)
-			in := ui.TextInput(c, &a.palette.query).Placeholder(T("Search agents, conversations, messages…")).AutoFocus().Grow(1).
+			in := ui.TextInput(c, &a.palette.query).Placeholder(T("Search · @ Agent · # Project · > Action")).AutoFocus().Grow(1).
 				Background(ui.Transparent).Border(0, ui.Transparent)
 			if in.Shortcut(0, ui.KeyDown) && a.palette.sel < len(items)-1 {
 				a.palette.sel++

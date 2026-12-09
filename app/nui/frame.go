@@ -265,6 +265,9 @@ func (a *App) failed(c *ui.Context) {
 type crumb struct {
 	label, to  string
 	icon, name string // a logo key before the label (the session's agent)
+	// list is what a click on it lists (crumbList): "project", "team"
+	// or "agent", of id; "" for a plain part.
+	list, id string
 }
 
 func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
@@ -419,7 +422,7 @@ func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 		}
 		cs = cs[:0]
 		if proj != nil {
-			cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID})
+			cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID, list: "project", id: proj.ID})
 		} else {
 			cs = append(cs, crumb{label: T("Team board"), to: "/board"})
 		}
@@ -430,14 +433,14 @@ func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 			if task.Lead != "" && (ag == nil || task.Lead != ag.ID) {
 				to = "/session/" + task.Lead
 			}
-			cs = append(cs, crumb{label: task.Title, to: to})
+			cs = append(cs, crumb{label: task.Title, to: to, list: "team", id: ag.ID})
 		}
 		if ag != nil {
 			name := RoleName(*ag)
 			if name == "" {
 				name = ag.ProgramName
 			}
-			cs = append(cs, crumb{label: name, icon: ag.Icon, name: ag.ProgramName})
+			cs = append(cs, crumb{label: name, icon: ag.Icon, name: ag.ProgramName, list: "agent", id: ag.ID})
 		}
 	case "board":
 		ids := projectFilter(a.Router.Query("project"))
@@ -522,6 +525,34 @@ func (a *App) crumbRow(c *ui.Context, k *Tokens, cs []crumb) {
 				} else {
 					t.FontWeight(500).TextColor(k.Text2)
 				}
+			}
+			if cr.list != "" && a.Workspace() != nil {
+				// A part that lists who is around it: the project's teams,
+				// the team's agents, the agent's own.
+				b := ui.ButtonBase(c.Key("crumb:"+cr.list)).Height(28).Padding(0, 6, 0, 8).Gap(6).Radius(RBtn).Tooltip(cr.label).
+					Label(T("Show who is around {0}", cr.label))
+				if last {
+					b.Shrink(1).MinWidth(0)
+				} else {
+					b.Shrink(0)
+				}
+				open := a.nav.crumb == cr.list
+				if open || b.Hovered() {
+					b.Background(k.Hover)
+				}
+				b.Children(func() {
+					content()
+					Icon(c, "chevron.down", 9).TextColor(k.Text3).Shrink(0)
+				})
+				if b.Clicked() {
+					if open {
+						a.nav.crumb = ""
+					} else {
+						a.nav.crumb = cr.list
+					}
+				}
+				a.crumbList(c, k, b, cr)
+				continue
 			}
 			if cr.to != "" && !last {
 				b := ui.ButtonBase(c).Height(28).Padding(0, 8).Gap(6).Radius(RBtn).Tooltip(cr.label).Shrink(0)
