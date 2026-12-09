@@ -98,7 +98,7 @@ func TestMockWorkflows(t *testing.T) {
 		}
 	}
 
-	// Pause, run now, disable; a webhook trigger gets its URL.
+	// Pause, run now, disable.
 	if err := m.Pause(ctx, "wf-deps", true); err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +110,6 @@ func TestMockWorkflows(t *testing.T) {
 	}
 	if err := m.RunNow(ctx, "wf-ci"); err == nil {
 		t.Fatal("a disabled workflow ran")
-	}
-	hook, err := m.StartWorkflow(ctx, WorkflowSpec{Kind: WorkflowTrigger, Title: "Review PRs", ProjectPath: "~/Projects/Paddock",
-		Members: []Member{{Program: "claude"}}, Trigger: &TriggerSpec{Source: "webhook"}})
-	if err != nil || hook.WebhookURL == "" {
-		t.Fatalf("webhook: %v %+v", err, hook)
 	}
 	list, _ = m.Workflows(ctx)
 	for _, wf := range list {
@@ -128,8 +123,5 @@ func TestMockWorkflows(t *testing.T) {
 				t.Errorf("ci: %+v", wf)
 			}
 		}
-	}
-	if _, err := m.StartWorkflow(ctx, WorkflowSpec{Kind: WorkflowSchedule, Title: "x", ProjectPath: "~/p", Members: []Member{{Program: "claude"}}, Cron: "nope"}); err == nil {
-		t.Error("a bad cron was accepted")
 	}
 }

@@ -300,7 +300,7 @@ func (c *conversation) task(t time.Time, kind string, raw json.RawMessage) {
 		bt.Summary = u.Summary
 	}
 	if bt.Title == "" {
-		bt.Title = firstNonEmpty(bt.Command, "Background task")
+		bt.Title = nonEmpty(bt.Command, "Background task")
 	}
 	if kind != "async_task_state_update" || u.State == "" {
 		return

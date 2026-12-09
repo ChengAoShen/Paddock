@@ -103,8 +103,6 @@ type Step struct {
 	Ended   *time.Time `json:"ended,omitempty"`
 }
 
-func (r *Run) active() bool { return r.Status == RunRunning }
-
 func (r *Run) finished() bool {
 	return r.Status == RunDone || r.Status == RunFailed || r.Status == RunStopped
 }

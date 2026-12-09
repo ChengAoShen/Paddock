@@ -129,28 +129,32 @@ func (s *Store) ProjectFor(repo string) (Project, error) {
 		NewID("p_"), ws, filepath.Base(repo), repo, now()); err != nil {
 		return Project{}, err
 	}
+	return scanProject(s.db.QueryRow(`SELECT `+projectCols+` FROM projects WHERE repo=?`, repo))
+}
+
+const projectCols = `id, workspace_id, name, repo, created`
+
+func scanProject(r scanner) (Project, error) {
 	var p Project
 	var c string
-	err = s.db.QueryRow(`SELECT id, workspace_id, name, repo, created FROM projects WHERE repo=?`, repo).Scan(&p.ID, &p.Workspace, &p.Name, &p.Repo, &c)
+	err := r.Scan(&p.ID, &p.Workspace, &p.Name, &p.Repo, &c)
 	p.Created = parseTime(c)
 	return p, err
 }
 
 // Projects lists the projects.
 func (s *Store) Projects() ([]Project, error) {
-	rows, err := s.db.Query(`SELECT id, workspace_id, name, repo, created FROM projects ORDER BY created`)
+	rows, err := s.db.Query(`SELECT ` + projectCols + ` FROM projects ORDER BY created`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Project{}
 	for rows.Next() {
-		var p Project
-		var c string
-		if err := rows.Scan(&p.ID, &p.Workspace, &p.Name, &p.Repo, &c); err != nil {
+		p, err := scanProject(rows)
+		if err != nil {
 			return nil, err
 		}
-		p.Created = parseTime(c)
 		out = append(out, p)
 	}
 	return out, rows.Err()

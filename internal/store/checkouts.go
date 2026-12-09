@@ -109,13 +109,10 @@ func (s *Store) Checkouts(project string) ([]Checkout, error) {
 
 // Project reads a project.
 func (s *Store) Project(id string) (Project, error) {
-	var p Project
-	var c string
-	err := s.db.QueryRow(`SELECT id, workspace_id, name, repo, created FROM projects WHERE id=?`, id).Scan(&p.ID, &p.Workspace, &p.Name, &p.Repo, &c)
+	p, err := scanProject(s.db.QueryRow(`SELECT `+projectCols+` FROM projects WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
-	p.Created = parseTime(c)
 	return p, err
 }
 

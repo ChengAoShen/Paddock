@@ -24,10 +24,13 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // database/sql driver "sqlite"
+
+	"paddock/internal/agentd"
 )
 
-// ErrNotFound is returned when a row does not exist.
-var ErrNotFound = errors.New("not found")
+// ErrNotFound is returned when a row does not exist (agentd's, so a
+// rule store's answer means the same there).
+var ErrNotFound = agentd.ErrNotFound
 
 // Store is the database.
 type Store struct {

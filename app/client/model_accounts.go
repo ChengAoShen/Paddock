@@ -1,0 +1,184 @@
+package client
+
+import (
+	"time"
+)
+
+// Account is one subscription or key in the pool.
+type Account struct {
+	ID string `json:"id"`
+	// Mask is an API-key account's masked key ("sk-…1234"), which its
+	// Label no longer is: the name is the provider's (NameAccounts).
+	Mask      string `json:"mask,omitempty"`
+	Provider  string `json:"provider"`
+	Kind      string `json:"kind,omitempty"`      // the provider's kind (claude, codex…)
+	Strategy  string `json:"strategy,omitempty"`  // how its provider's accounts take turns
+	Editable  bool   `json:"editable,omitempty"`  // an API key Paddock added: its key changes, it can go
+	Removable bool   `json:"removable,omitempty"` // signed in through Paddock: signing out removes it
+	// Own: the agent's own default sign-in (Claude Code's, Codex's), the
+	// one your own agents and Paddock's direct sessions use too.
+	Own bool `json:"own,omitempty"`
+	// Key is who a signed-in account is, hashed (MachineSignIn.Key);
+	// Machine is the machine its sign-in was copied from ("" for one
+	// signed in on the Hub).
+	Key       string        `json:"key,omitempty"`
+	Machine   string        `json:"machine,omitempty"`
+	Label     string        `json:"label"`
+	Plan      string        `json:"plan,omitempty"`
+	Icon      string        `json:"icon"`
+	Category  string        `json:"category"` // subscription | coding-plan | payg | local
+	Windows   []QuotaWindow `json:"windows"`
+	RestUntil time.Time     `json:"rest_until,omitzero"`
+	RestWhy   string        `json:"rest_why,omitempty"`
+	Requests  int64         `json:"requests"`
+	TokensIn  int64         `json:"tokens_in"`
+	TokensOut int64         `json:"tokens_out"`
+	CostUSD   float64       `json:"cost_usd"`
+	CostCNY   float64       `json:"cost_cny"`
+	Error     string        `json:"error,omitempty"`
+	// What the plan offers beyond its models: the models whose 1M context
+	// it includes (Long) or has on usage credits (LongCredits), and those
+	// with fast mode, which FastNote qualifies (on usage credits).
+	Long        []string `json:"long,omitempty"`
+	LongCredits []string `json:"long_credits,omitempty"`
+	Fast        []string `json:"fast,omitempty"`
+	FastNote    string   `json:"fast_note,omitempty"`
+	// How a Claude account's latest run actually ran: RunMode is
+	// "interactive" or "print" (claude -p, which uses more of the plan),
+	// RunWhy why, RunVersion the Claude Code that ran, and RunNote a line
+	// to show when it fell back to -p ("" for none).
+	RunMode    string `json:"run_mode,omitempty"`
+	RunWhy     string `json:"run_why,omitempty"`
+	RunVersion string `json:"run_version,omitempty"`
+	RunNote    string `json:"run_note,omitempty"`
+	// Sessions are the Paddock sessions on this account now (their last
+	// request was answered by it, lately).
+	Sessions []string `json:"sessions,omitempty"`
+}
+
+// PoolUse is what a session used of one pool account (the gateway's
+// estimate: its requests' part of what the account served in each window).
+type PoolUse struct {
+	Account   string      `json:"account"` // provider · label
+	Requests  int         `json:"requests"`
+	TokensIn  int64       `json:"tokens_in"`
+	TokensOut int64       `json:"tokens_out"`
+	CostUSD   float64     `json:"cost_usd,omitempty"`
+	Windows   []PoolShare `json:"windows,omitempty"`
+}
+
+// PoolShare is a session's share of one window of an account: Share
+// percent of the whole window, which is Used percent full.
+type PoolShare struct {
+	Kind    string    `json:"kind"`            // 5h | day | week | month
+	Scope   string    `json:"scope,omitempty"` // Opus, Sonnet… for a model's own window
+	Used    float64   `json:"used_percent"`
+	Share   float64   `json:"share_percent"`
+	ResetAt time.Time `json:"reset_at,omitzero"`
+}
+
+// QuotaWindow is one limit of an account.
+type QuotaWindow struct {
+	Kind        string    `json:"kind"`            // 5h | day | week | month | balance
+	Scope       string    `json:"scope,omitempty"` // what it limits, when not everything: Opus, Sonnet…
+	UsedPercent float64   `json:"used_percent"`
+	ResetAt     time.Time `json:"reset_at,omitzero"`
+	Used        float64   `json:"used,omitempty"`
+	Limit       float64   `json:"limit,omitempty"`
+	Balance     float64   `json:"balance,omitempty"`
+	Currency    string    `json:"currency,omitempty"`
+}
+
+// Group is a routing group of the gateway.
+type Group struct {
+	ID       string   `json:"id"`
+	Strategy string   `json:"strategy"`
+	Models   []string `json:"models"`
+	// Tiers make the group route by difficulty (internal/config.Tiers).
+	Tiers *Tiers `json:"tiers,omitempty"`
+	// Fallback is tried after every member is used up or failing.
+	Fallback string `json:"fallback,omitempty"`
+	// Auto: an automatic group's pin, kept in front of its ranking.
+	Auto bool `json:"auto,omitempty"`
+	// Automatic: one of the gateway's automatic groups (auto, best,
+	// balanced, fast), computed from the pool; Customised: the person
+	// pinned a model or tier of it, which reset undoes.
+	Automatic  bool `json:"automatic,omitempty"`
+	Customised bool `json:"customised,omitempty"`
+	// Picks are what the group serves first now, by tier for a
+	// difficulty-routed group (light, standard, heavy), else under "".
+	Picks map[string]string `json:"picks,omitempty"`
+	// TierFallback: per tier, what serves it when it is not the tier's own
+	// ref (one that serves nothing now); English.
+	TierFallback map[string]string `json:"tier_fallback,omitempty"`
+}
+
+// Tiers are a difficulty-routed group's refs per tier ("group/<id>" or
+// "provider/model"); HeavyTokens is the context size that alone counts
+// as heavy (0: the gateway's default).
+type Tiers struct {
+	Light       string `json:"light,omitempty"`
+	Standard    string `json:"standard,omitempty"`
+	Heavy       string `json:"heavy,omitempty"`
+	HeavyTokens int    `json:"heavy_tokens,omitempty"`
+}
+
+// RouteEntry is one routing decision of the gateway.
+type RouteEntry struct {
+	Time    time.Time `json:"time"`
+	Model   string    `json:"model"`
+	Group   string    `json:"group,omitempty"`
+	Account string    `json:"account"`
+	Icon    string    `json:"icon"`
+	Reason  string    `json:"reason"`
+	Status  int       `json:"status"`
+	Latency int       `json:"latency_ms"`
+	// Tier is the difficulty a tiered group scored the request (light,
+	// standard, heavy), with why.
+	Tier       string `json:"tier,omitempty"`
+	TierReason string `json:"tier_reason,omitempty"`
+	// Decision says in plain words why a request through an automatic
+	// group went where it went.
+	Decision string `json:"decision,omitempty"`
+	// Mask is the masked key of an API-key account that Account names by
+	// its provider.
+	Mask string `json:"mask,omitempty"`
+	// Session is the Paddock session that asked; Provider, Upstream and
+	// AccountID where it went (Account is the label shown).
+	Session   string  `json:"session,omitempty"`
+	Provider  string  `json:"provider,omitempty"`
+	Upstream  string  `json:"upstream,omitempty"`
+	AccountID string  `json:"account_id,omitempty"`
+	Tokens    int64   `json:"tokens,omitempty"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
+	// Reason, TierReason and Decision as the gateway's codes, for the
+	// page to say in the UI language (nil from a gateway that sends none).
+	ReasonCodes  []ReasonCode  `json:"reason_codes,omitempty"`
+	TierCodes    []ReasonCode  `json:"tier_codes,omitempty"`
+	DecisionCode *DecisionCode `json:"decision_code,omitempty"`
+}
+
+// ReasonCode is one of the gateway's reasons as a code with its
+// parameters (internal/gateway/reasons.go).
+type ReasonCode struct {
+	Code string   `json:"code"`
+	Args []string `json:"args,omitempty"`
+}
+
+// Arg is the i-th parameter, "" when there is none.
+func (c ReasonCode) Arg(i int) string {
+	if i < len(c.Args) {
+		return c.Args[i]
+	}
+	return ""
+}
+
+// DecisionCode is an automatic group's decision as codes: the automatic
+// group it was routed as, the model and account it went to, and why that
+// account.
+type DecisionCode struct {
+	Group   string     `json:"group"`
+	Model   string     `json:"model"`
+	Account string     `json:"account,omitempty"`
+	Why     ReasonCode `json:"why"`
+}

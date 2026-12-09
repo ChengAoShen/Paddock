@@ -46,23 +46,16 @@ type WorkflowSpec struct {
 	ProjectPath string       `json:"project_path"`
 	Branch      string       `json:"branch,omitempty"`
 	Permission  string       `json:"permission"` // ask | auto-edit | full-auto
-	// Members are the team: the lead (or the loop's agent, the
-	// implementer) first; for review the reviewer second.
+	// Members are the team: the lead first.
 	Members []Member        `json:"members"`
 	Limits  *WorkflowLimits `json:"limits,omitempty"`
-	Loop    *LoopSpec       `json:"loop,omitempty"`
 	Stages  []StageSpec     `json:"stages,omitempty"` // pipeline
-	// Starts is the workflow each run of a schedule, trigger or watch
-	// starts with Members (single, lead_workers, versions…; "" single).
-	Starts  string `json:"starts,omitempty"`
-	Cron    string `json:"cron,omitempty"` // schedule: five fields
-	TZ      string `json:"tz,omitempty"`   // schedule: IANA zone, default the Hub's
-	CatchUp bool   `json:"catch_up,omitempty"`
-	// Missed is what a schedule does with runs missed while the Hub slept:
-	// skip (default), once, all. CatchUp true means once.
-	Missed  string       `json:"missed,omitempty"`
-	Trigger *TriggerSpec `json:"trigger,omitempty"`
-	Watch   *WatchSpec   `json:"watch,omitempty"`
+	// Starts and Cron describe the sample's schedules and triggers (the
+	// start page makes none: automatic rules replaced them): Starts is
+	// the workflow each run starts with Members (single, lead_workers,
+	// versions…; "" single), Cron a schedule's five fields.
+	Starts string `json:"starts,omitempty"`
+	Cron   string `json:"cron,omitempty"`
 }
 
 // WorkflowLimits stop a workflow and ask (an approval of Kind "continue")
@@ -73,30 +66,10 @@ type WorkflowLimits struct {
 	MaxCostUSD float64 `json:"max_cost_usd,omitempty"`
 }
 
-// LoopSpec is a loop's stop condition.
-type LoopSpec struct {
-	Until   string `json:"until"`             // tests | command | judge
-	Command string `json:"command,omitempty"` // tests / command: done when it exits 0
-	Goal    string `json:"goal,omitempty"`    // judge: what a judge agent checks
-}
-
 // StageSpec is one stage of a pipeline.
 type StageSpec struct {
 	Name    string   `json:"name"`
 	Members []Member `json:"members"`
-}
-
-// TriggerSpec is the event that starts a trigger's runs.
-type TriggerSpec struct {
-	Source string `json:"source"`           // push | pr | ci_failed | file_change | webhook
-	Filter string `json:"filter,omitempty"` // a branch, or a glob for file_change
-}
-
-// WatchSpec is what a watch follows and what it does on a change.
-type WatchSpec struct {
-	Target   string `json:"target"`    // pr | ci | deploy
-	Ref      string `json:"ref"`       // a URL or an id
-	OnChange string `json:"on_change"` // what the agent does when it changes
 }
 
 // WorkflowInfo is a workflow that keeps going: a schedule, trigger, watch,
@@ -113,9 +86,6 @@ type WorkflowInfo struct {
 	// TaskID is the tree of its current run, if one runs.
 	TaskID     string          `json:"task_id,omitempty"`
 	Cron       string          `json:"cron,omitempty"`
-	Trigger    *TriggerSpec    `json:"trigger,omitempty"`
-	Watch      *WatchSpec      `json:"watch,omitempty"`
-	Loop       *LoopSpec       `json:"loop,omitempty"`
 	Limits     *WorkflowLimits `json:"limits,omitempty"`
 	WebhookURL string          `json:"webhook_url,omitempty"` // trigger with source webhook
 	// Round is a loop's or review loop's current round, from 1.

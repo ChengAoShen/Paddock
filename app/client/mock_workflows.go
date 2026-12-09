@@ -42,18 +42,17 @@ func seedWorkflows(s *mockState, now time.Time) {
 
 	// CI failed on main → an agent fixes it.
 	ci := WorkflowSpec{Kind: WorkflowTrigger, Title: "Fix CI when main fails", Prompt: "CI failed on main. Find the cause in the log, fix it, push a branch and open a PR.",
-		ProjectPath: "~/Projects/platform", Starts: WorkflowSingle, Members: []Member{claude}, Trigger: &TriggerSpec{Source: "ci_failed", Filter: "main"}, Permission: "auto-edit"}
+		ProjectPath: "~/Projects/platform", Starts: WorkflowSingle, Members: []Member{claude}, Permission: "auto-edit"}
 	s.wfSpecs["wf-ci"] = ci
 	w.Workflows = append(w.Workflows, WorkflowInfo{ID: "wf-ci", Kind: WorkflowTrigger, ProjectID: "infra", Title: ci.Title, Starts: WorkflowSingle,
-		Status: StatusIdle, Trigger: ci.Trigger, Created: ago(5 * day), CostUSD: 1.37,
+		Status: StatusIdle, Created: ago(5 * day), CostUSD: 1.37,
 		Runs: []WorkflowRun{
 			{ID: "wf-ci-r2", Started: ago(26 * h), Ended: ago(25*h + 40*m), Status: StatusDone, Trigger: "CI failed: build #812", Summary: "PR #57: pin the arm64 runner image", CostUSD: 0.88},
 			{ID: "wf-ci-r1", Started: ago(3 * day), Ended: ago(3*day - 12*m), Status: StatusDone, Trigger: "CI failed: build #790", Summary: "Flaky test retried; passed", CostUSD: 0.49},
 		}})
 
 	// A watch on a PR: one long-lived node.
-	pr := WorkflowSpec{Kind: WorkflowWatch, Title: "Follow PR #218 to merge", ProjectPath: "~/Projects/Paddock", Members: []Member{claude}, Permission: "auto-edit",
-		Watch: &WatchSpec{Target: "pr", Ref: "https://github.com/you/paddock/pull/218", OnChange: "Answer review comments and fix CI until it is merged."}}
+	pr := WorkflowSpec{Kind: WorkflowWatch, Title: "Follow PR #218 to merge", ProjectPath: "~/Projects/Paddock", Members: []Member{claude}, Permission: "auto-edit"}
 	s.wfSpecs["wf-pr"] = pr
 	w.Tasks = append(w.Tasks, Task{ID: "t-watch-pr", ProjectID: "web", Title: pr.Title, Status: StatusIdle, Branch: "paddock/passkey-signin", Template: "solo",
 		Lead: "a-watch-pr", Created: ago(95 * m), Updated: ago(35 * m)})
@@ -62,7 +61,7 @@ func seedWorkflows(s *mockState, now time.Time) {
 		Activity: "Waiting for the next review or CI result", Branch: "paddock/passkey-signin", Turns: 4, TokensIn: 96_000, TokensOut: 6_100, CostUSD: 0.71,
 		Started: ago(95 * m), Updated: ago(35 * m)})
 	w.Workflows = append(w.Workflows, WorkflowInfo{ID: "wf-pr", Kind: WorkflowWatch, ProjectID: "web", Title: pr.Title, Status: StatusIdle, TaskID: "t-watch-pr",
-		Watch: pr.Watch, Created: ago(95 * m), CostUSD: 0.71,
+		Created: ago(95 * m), CostUSD: 0.71,
 		Runs: []WorkflowRun{
 			{ID: "wf-pr-r2", TaskID: "t-watch-pr", Started: ago(40 * m), Ended: ago(35 * m), Status: StatusDone, Trigger: "Review: 2 comments", Summary: "Answered both, renamed the handler", CostUSD: 0.22},
 			{ID: "wf-pr-r1", TaskID: "t-watch-pr", Started: ago(80 * m), Ended: ago(72 * m), Status: StatusDone, Trigger: "CI failed", Summary: "Fixed the lint error", CostUSD: 0.31},
@@ -71,13 +70,12 @@ func seedWorkflows(s *mockState, now time.Time) {
 	// A loop: make the quota tests pass, one agent per round, chained.
 	loop := WorkflowSpec{Kind: WorkflowLoop, Title: "Make the quota tests pass", Prompt: "Make go test ./internal/quota/... pass without skipping tests.",
 		ProjectPath: "~/Projects/research", Members: []Member{claude}, Permission: "auto-edit",
-		Loop:   &LoopSpec{Until: "tests", Command: "go test ./internal/quota/..."},
 		Limits: &WorkflowLimits{MaxRounds: 5, MaxMinutes: 90, MaxCostUSD: 4}}
 	s.wfSpecs["wf-loop"] = loop
 	w.Tasks = append(w.Tasks, Task{ID: "t-loop", ProjectID: "paddock", Title: loop.Title, Status: StatusRunning, Branch: "paddock/quota-tests", Template: "solo",
 		Lead: "a-loop-1", Progress: 0.5, Created: ago(38 * m), Updated: ago(1 * m)})
 	info := WorkflowInfo{ID: "wf-loop", Kind: WorkflowLoop, ProjectID: "paddock", Title: loop.Title, Status: StatusRunning, TaskID: "t-loop",
-		Loop: loop.Loop, Limits: loop.Limits, Created: ago(38 * m)}
+		Limits: loop.Limits, Created: ago(38 * m)}
 	rounds := []struct {
 		st       Status
 		activity string
@@ -173,8 +171,7 @@ func (m *Mock) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowI
 	now := time.Now().UTC().Truncate(time.Second)
 	nt := NewTask{Title: spec.Title, Prompt: spec.Prompt, Images: spec.Images, ProjectPath: spec.ProjectPath, Branch: spec.Branch,
 		Template: templateOfKind[spec.Kind], Members: spec.Members, Permission: spec.Permission}
-	info := WorkflowInfo{Kind: spec.Kind, Title: nonEmpty(spec.Title, firstLine(spec.Prompt, 60)), Starts: spec.Starts, Cron: spec.Cron,
-		Trigger: spec.Trigger, Watch: spec.Watch, Loop: spec.Loop, Limits: spec.Limits, Created: now}
+	info := WorkflowInfo{Kind: spec.Kind, Title: nonEmpty(spec.Title, firstLine(spec.Prompt, 60)), Starts: spec.Starts, Limits: spec.Limits, Created: now}
 
 	switch spec.Kind {
 	case WorkflowSingle, WorkflowLeadWorkers, WorkflowVersions, "":
@@ -184,25 +181,8 @@ func (m *Mock) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowI
 		}
 		info.Kind, info.TaskID, info.ProjectID, info.Status, info.ID = nonEmpty(spec.Kind, WorkflowSingle), t.ID, t.ProjectID, StatusRunning, "wf-"+t.ID
 		return &info, nil // a one-off team: nothing to keep
-	case WorkflowLoop, WorkflowReview, WorkflowPipeline, WorkflowWatch:
-		switch spec.Kind {
-		case WorkflowLoop:
-			nt.Members = spec.Members[:1]
-		case WorkflowReview:
-			if len(spec.Members) < 2 {
-				return nil, fmt.Errorf("an implement + review loop needs an implementer and a reviewer")
-			}
-			nt.Members = []Member{spec.Members[0]} // the reviewer joins in its turn
-		case WorkflowPipeline:
-			nt.Template = "lead-workers"
-		case WorkflowWatch:
-			if spec.Watch == nil || strings.TrimSpace(spec.Watch.Ref) == "" {
-				return nil, fmt.Errorf("say what to watch: a PR, CI run or deploy URL or id")
-			}
-			nt.Members = spec.Members[:1]
-			nt.Title = nonEmpty(nt.Title, "Watch "+spec.Watch.Ref)
-			nt.Prompt = nonEmpty(nt.Prompt, spec.Watch.OnChange)
-		}
+	case WorkflowPipeline:
+		nt.Template = "lead-workers"
 		if strings.TrimSpace(nt.Title) == "" && strings.TrimSpace(nt.Prompt) == "" {
 			return nil, fmt.Errorf("describe the goal")
 		}
@@ -212,43 +192,8 @@ func (m *Mock) StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowI
 		}
 		info.TaskID, info.ProjectID, info.Status, info.Title = t.ID, t.ProjectID, StatusRunning, t.Title
 		info.Runs = []WorkflowRun{{ID: "", TaskID: t.ID, Started: now, Status: StatusRunning, Trigger: "manual"}}
-		if spec.Kind == WorkflowLoop || spec.Kind == WorkflowReview {
-			info.Round = 1
-		}
 		m.mu.Lock()
-		if spec.Kind == WorkflowLoop {
-			if a := m.agentLocked(t.Lead); a != nil {
-				a.Iteration, a.Name = 1, "Round 1"
-			}
-		}
 		m.addWorkflowLocked(&info, spec)
-		m.mu.Unlock()
-	case WorkflowSchedule, WorkflowTrigger:
-		if spec.Kind == WorkflowSchedule {
-			if _, err := ParseCron(spec.Cron); err != nil {
-				return nil, err
-			}
-		} else if spec.Trigger == nil || spec.Trigger.Source == "" {
-			return nil, fmt.Errorf("choose the event that starts it")
-		}
-		if strings.TrimSpace(nt.Title) == "" && strings.TrimSpace(nt.Prompt) == "" {
-			return nil, fmt.Errorf("describe what each run does")
-		}
-		m.mu.Lock()
-		for _, p := range m.st.ws.Projects {
-			if p.Path == spec.ProjectPath || p.ID == spec.ProjectPath {
-				info.ProjectID = p.ID
-			}
-		}
-		info.Status = StatusIdle
-		if spec.Kind == WorkflowSchedule {
-			info.NextRun = NextCron(spec.Cron, time.Now())
-		}
-		m.addWorkflowLocked(&info, spec)
-		if spec.Trigger != nil && spec.Trigger.Source == "webhook" {
-			m.workflowLocked(info.ID).WebhookURL = fmt.Sprintf("http://%s/v1/hooks/%s", nonEmpty(m.st.ws.Hub.Address, "127.0.0.1:8317"), info.ID)
-			info.WebhookURL = m.workflowLocked(info.ID).WebhookURL
-		}
 		m.mu.Unlock()
 	default:
 		return nil, fmt.Errorf("unknown workflow kind %q", spec.Kind)

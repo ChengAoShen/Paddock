@@ -1,6 +1,6 @@
 // Package secure runs end-to-end encrypted sessions between a device and
 // its Hub with the Noise Protocol Framework (github.com/flynn/noise), over
-// any MsgConn: a TCP connection on the LAN, a WebSocket, a relay channel.
+// any MsgConn: a TCP connection on the LAN, a relay channel.
 //
 // # Handshakes
 //
@@ -52,7 +52,6 @@ package secure
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"sync"
@@ -366,6 +365,3 @@ func (s *Session) Close() error {
 	s.fail(ErrClosed)
 	return nil
 }
-
-// Equal compares keys in constant time.
-func Equal(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 }

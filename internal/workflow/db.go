@@ -96,11 +96,6 @@ func newID(prefix string) string {
 
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
-func parseTS(s string) time.Time {
-	t, _ := time.Parse(time.RFC3339Nano, s)
-	return t
-}
-
 // ---- workflows (saved templates) ----
 
 func (d *db) putWorkflow(def Definition) error {

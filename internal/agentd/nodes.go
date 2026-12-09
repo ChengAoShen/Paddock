@@ -54,6 +54,36 @@ type NodeRouter interface {
 	API(node string) (*Remote, error)
 }
 
+// Machine is a computer a team's agents run on, as the board shows it
+// (CONCEPTS.md §3 "多机器的可视化"): the Hub itself ("local") or a node.
+// internal/nodes lists them and the team layer counts its agents on each
+// (team.Machine is this type).
+type Machine struct {
+	Name     string `json:"name"` // "local" for the Hub, else the node's name
+	Kind     string `json:"kind"` // hub | ssh | dial-in
+	Hostname string `json:"hostname,omitempty"`
+	OS       string `json:"os,omitempty"`
+	Arch     string `json:"arch,omitempty"`
+	This     bool   `json:"this,omitempty"` // the Hub
+	// Online is the connection to the Hub; Status is online | connecting
+	// | offline (with Error).
+	Online   bool      `json:"online"`
+	Status   string    `json:"status"`
+	Error    string    `json:"error,omitempty"`
+	LastSeen time.Time `json:"last_seen,omitzero"`
+	// LatencyMS is the round trip to the node over its connection (0 for
+	// the Hub or unknown).
+	LatencyMS float64 `json:"latency_ms,omitempty"`
+	CPUs      int     `json:"cpus,omitempty"`
+	Load      float64 `json:"load"`               // 1-minute load average
+	MemUsed   float64 `json:"mem_used,omitempty"` // 0..1 (0: unknown)
+	MemTotal  uint64  `json:"mem_total,omitempty"`
+	// Sessions are the live sessions on the machine (every team);
+	// Agents are this team's agents on it (in TeamStatus).
+	Sessions int `json:"sessions"`
+	Agents   int `json:"agents"`
+}
+
 // SetNodes installs the router for other machines' sessions.
 func (m *Manager) SetNodes(r NodeRouter) { m.nodesR.Store(&r) }
 

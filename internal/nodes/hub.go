@@ -23,7 +23,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"paddock/internal/agentd"
-	"paddock/internal/team"
 )
 
 // Default ports on a node (its loopback).
@@ -675,10 +674,10 @@ func newID() string {
 
 // Machines lists the Hub and its nodes for the board (team.Hub's
 // SetMachines).
-func (h *Hub) Machines() []team.Machine {
-	var out []team.Machine
+func (h *Hub) Machines() []agentd.Machine {
+	var out []agentd.Machine
 	for _, st := range h.Statuses() {
-		m := team.Machine{Name: st.Name, Kind: st.Kind, Online: st.Status == StatusOnline, Status: st.Status, Error: st.Error,
+		m := agentd.Machine{Name: st.Name, Kind: st.Kind, Online: st.Status == StatusOnline, Status: st.Status, Error: st.Error,
 			LastSeen: st.LastSeen, LatencyMS: st.LatencyMS, This: st.Kind == KindHub}
 		if i := st.Info; i != nil {
 			m.Hostname, m.OS, m.Arch, m.CPUs, m.Load, m.MemUsed, m.MemTotal, m.Sessions = i.Hostname, i.OS, i.Arch, i.CPUs, i.Load, i.MemUsed, i.MemTotal, i.Sessions

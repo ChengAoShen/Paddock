@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"paddock/internal/acp"
-	"paddock/internal/store"
 )
 
 // paddockCall is a permission request for one of Paddock's `paddock` tools
@@ -150,7 +149,7 @@ func TestPaddockToolsGoAhead(t *testing.T) {
 		}
 	}
 	// A reject rule still rejects.
-	if _, err := e.m.PutRule(store.Rule{Decision: "reject", Tool: "list_teammates"}); err != nil {
+	if _, err := e.m.PutRule(Rule{Decision: "reject", Tool: "list_teammates"}); err != nil {
 		t.Fatal(err)
 	}
 	meta := Meta{ID: "s1", Dir: "/w/proj", PermissionMode: ModeAsk}

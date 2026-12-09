@@ -29,9 +29,6 @@ func TestStartWorkflowSendsTheMode(t *testing.T) {
 	mux.HandleFunc("POST /v1/workflows/start", func(w http.ResponseWriter, r *http.Request) {
 		keep(w, r, `{"id":"run_1","kind":"loop","name":"x","status":"running","team":"t1"}`)
 	})
-	mux.HandleFunc("POST /v1/workflows/rules", func(w http.ResponseWriter, r *http.Request) {
-		keep(w, r, `{"id":"rul_1","name":"x","when":{"kind":"schedule","cron":"0 9 * * *"},"what":{"do":"task","text":"fix it"}}`)
-	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
@@ -43,11 +40,9 @@ func TestStartWorkflowSendsTheMode(t *testing.T) {
 		mode       string
 		autoApprov bool
 	}{
-		{WorkflowSpec{Kind: WorkflowLoop, Permission: "auto-edit", Loop: &LoopSpec{Until: "tests"}}, "edit", false},
-		{WorkflowSpec{Kind: WorkflowLoop, Permission: "ask", Loop: &LoopSpec{Until: "tests"}}, "ask", false},
-		{WorkflowSpec{Kind: WorkflowLoop, Permission: "full-auto", Loop: &LoopSpec{Until: "tests"}}, "", true},
-		{WorkflowSpec{Kind: WorkflowSchedule, Permission: "auto-edit", Cron: "0 9 * * *"}, "edit", false},
-		{WorkflowSpec{Kind: WorkflowTrigger, Permission: "ask", Trigger: &TriggerSpec{Source: "file_change"}}, "ask", false},
+		{WorkflowSpec{Kind: WorkflowSingle, Permission: "auto-edit"}, "edit", false},
+		{WorkflowSpec{Kind: WorkflowSingle, Permission: "ask"}, "ask", false},
+		{WorkflowSpec{Kind: WorkflowSingle, Permission: "full-auto"}, "", true},
 	} {
 		c.spec.ProjectPath, c.spec.Prompt, c.spec.Members = "/tmp/p", "fix it", codex
 		if _, err := l.StartWorkflow(ctx, c.spec); err != nil {
@@ -55,9 +50,6 @@ func TestStartWorkflowSendsTheMode(t *testing.T) {
 		}
 		mu.Lock()
 		body := got[len(got)-1]
-		if where, ok := body["where"].(map[string]any); ok {
-			body = where // a rule's: the team each run starts
-		}
 		def, _ := body["definition"].(map[string]any)
 		mu.Unlock()
 		mode, _ := def["mode"].(string)

@@ -7,17 +7,50 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-
-	"paddock/internal/store"
+	"time"
 )
+
+// Rule is an approval rule: requests matching every field set are
+// answered with Decision ("allow" or "reject") without asking. Scope
+// fields (Agent, Project, Device, Session, Team, Task) say where it
+// applies; match fields (Tool, Kind, Command, Dir, URL) what. Command is a
+// glob over each simple command ("npm install *"), Dir a directory every
+// path must be inside, URL a glob over URLs or a bare host. Empty fields
+// match anything. rules.go has the matching; internal/store keeps them.
+type Rule struct {
+	ID       string    `json:"id"`
+	Decision string    `json:"decision"`
+	Agent    string    `json:"agent,omitempty"`
+	Project  string    `json:"project,omitempty"`
+	Device   string    `json:"device,omitempty"`
+	Session  string    `json:"session,omitempty"`
+	Team     string    `json:"team,omitempty"`
+	Task     string    `json:"task,omitempty"`
+	Tool     string    `json:"tool,omitempty"`
+	Kind     string    `json:"kind,omitempty"`
+	Command  string    `json:"command,omitempty"`
+	Dir      string    `json:"dir,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	Note     string    `json:"note,omitempty"`
+	Source   string    `json:"source,omitempty"`   // always (an "always allow" answer), manual, api
+	Approval string    `json:"approval,omitempty"` // the approval an "always" answer came from
+	Hits     int       `json:"hits"`
+	LastUsed time.Time `json:"last_used,omitempty"`
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated"`
+}
+
+// ErrNotFound is a RuleStore's answer for a rule it does not have
+// (internal/store's ErrNotFound is this error).
+var ErrNotFound = errors.New("not found")
 
 // RuleStore keeps approval rules (internal/store's approval_rules table,
 // installed by the team layer on the Hub). Without one, "always" answers
 // are passed to the agent as they are and nothing is matched here.
 type RuleStore interface {
-	Rules() ([]store.Rule, error)
-	Rule(id string) (store.Rule, error)
-	PutRule(store.Rule) (store.Rule, error)
+	Rules() ([]Rule, error)
+	Rule(id string) (Rule, error)
+	PutRule(Rule) (Rule, error)
 	DeleteRule(id string) error
 	TouchRule(id string) error
 }
@@ -61,7 +94,7 @@ func subjectOf(a Approval, meta Meta) ruleSubject {
 
 // matchRules finds the first matching rule: reject rules before allow
 // rules (a "never" wins over an "always").
-func matchRules(rules []store.Rule, x ruleSubject) (store.Rule, bool) {
+func matchRules(rules []Rule, x ruleSubject) (Rule, bool) {
 	for _, pass := range []string{"reject", "allow"} {
 		for _, r := range rules {
 			d := r.Decision
@@ -73,11 +106,11 @@ func matchRules(rules []store.Rule, x ruleSubject) (store.Rule, bool) {
 			}
 		}
 	}
-	return store.Rule{}, false
+	return Rule{}, false
 }
 
 // ruleMatches: every field the rule sets matches.
-func ruleMatches(r store.Rule, x ruleSubject) bool {
+func ruleMatches(r Rule, x ruleSubject) bool {
 	eq := func(want, have string) bool { return want == "" || want == "*" || strings.EqualFold(want, have) }
 	if !eq(r.Agent, x.Agent) || !eq(r.Device, x.Device) || !eq(r.Session, x.Session) || !eq(r.Team, x.Team) || !eq(r.Task, x.Task) {
 		return false
@@ -189,9 +222,9 @@ func glob(pattern, s string) bool {
 // wide; default: the exact command for commands, the host for fetches,
 // else the tool. The rule applies to the same agent in the same project
 // (any session) unless the scope is the session.
-func ruleFor(a Approval, meta Meta, scope, dir string) (store.Rule, error) {
+func ruleFor(a Approval, meta Meta, scope, dir string) (Rule, error) {
 	f := a.Facts
-	r := store.Rule{Decision: "allow", Agent: a.Agent, Project: a.Project, Source: "always", Approval: a.ID}
+	r := Rule{Decision: "allow", Agent: a.Agent, Project: a.Project, Source: "always", Approval: a.ID}
 	if r.Project == "" {
 		r.Project = meta.Checkout
 		if r.Project == "" {
