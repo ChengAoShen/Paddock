@@ -74,4 +74,27 @@ func TestMockListDirs(t *testing.T) {
 	if _, err := m.ListDirs(ctx, "build-server", "~/Projects"); err != nil {
 		t.Errorf("a node: %v", err)
 	}
+	if d, err := m.ListDirs(ctx, "", "/Volumes/Extend1/Projects"); err != nil || d.UpPath() != "/Volumes/Extend1" || len(d.Places) != 4 {
+		t.Errorf("the disk: %+v %v", d, err)
+	}
+	if d, err := m.ListDirs(ctx, "", "/Volumes/Extend1"); err != nil || d.UpPath() != "" {
+		t.Errorf("a disk is a top: %+v %v", d, err)
+	}
+	if _, err := m.ListDirs(ctx, "", "~/Downloads"); err == nil || !strings.Contains(err.Error(), "has not allowed Paddock") {
+		t.Errorf("a held folder: %v", err)
+	}
+}
+
+// Up from a Hub before places: home is the top; with places, the Hub says.
+func TestDirListUpPath(t *testing.T) {
+	old := DirList{Path: "/home/a/x", Home: "/home/a"}
+	if old.UpPath() != "/home/a/x/.." {
+		t.Errorf("old hub: %q", old.UpPath())
+	}
+	if (&DirList{Path: "/home/a", Home: "/home/a"}).UpPath() != "" {
+		t.Error("old hub at home")
+	}
+	if (&DirList{Path: "/Volumes/D", Home: "/home/a", Places: []DirPlace{{Kind: "home"}}}).UpPath() != "" {
+		t.Error("new hub at a disk")
+	}
 }

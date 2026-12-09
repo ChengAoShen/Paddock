@@ -102,6 +102,19 @@ func (d *desktopShell) trayMenu(running, waiting, approvals int) *mygo.Menu {
 		}},
 		{Label: tr("Settings…", "设置…"), Click: show("/settings")},
 		mygo.Separator(),
+		loginMenuItem(),
 		{Role: mygo.RoleQuit, Label: tr("Quit Paddock", "退出 Paddock")},
 	})
+}
+
+// loginMenuItem turns opening at login on and off: the app then starts
+// with its window closed (startsInBackground), so the Hub and this
+// machine's agents are there after a restart.
+func loginMenuItem() *mygo.MenuItem {
+	return &mygo.MenuItem{Type: mygo.MenuItemCheckbox, Label: tr("Open at Login", "登录时打开"), Checked: mygo.App.OpenAtLogin(),
+		Click: func(*mygo.MenuItem, *mygo.Window) {
+			if err := mygo.App.SetOpenAtLogin(!mygo.App.OpenAtLogin()); err != nil {
+				log.Printf("open at login: %v", err)
+			}
+		}}
 }

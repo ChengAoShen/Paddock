@@ -48,8 +48,7 @@ func (g *gview) corner() {
 			agents++
 		}
 	}
-	// The side panel takes the right side: no minimap under it.
-	showMini := agents >= minimapAt && !g.allInView() && (s.selected == "" || g.p.Phone)
+	showMini := agents >= minimapAt && !g.allInView()
 	ui.Column(c).Absolute().Right(16).Bottom(16).Gap(8).AlignItems(ui.End).Children(func() {
 		if showMini {
 			g.minimap()

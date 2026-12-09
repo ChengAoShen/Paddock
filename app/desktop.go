@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -41,6 +42,10 @@ type desktopShell struct {
 
 var desktop *desktopShell
 
+// quitAsked is set once quitting was asked for knowingly (the person
+// answered quitask.go's question, an update relaunches): the quit goes on.
+var quitAsked atomic.Bool
+
 func startDesktop() {
 	d := &desktopShell{terms: map[string]*termWindow{}}
 	desktop = d
@@ -62,7 +67,9 @@ func startDesktop() {
 		Vibrancy:       mygo.VibrancyUnderWindow,
 		StateKey:       "main-1440",
 		Content:        ui.View(withShortcuts(a.View)),
+		Hidden:         startsInBackground(), // opened at login: the menu bar icon shows it
 	})
+	askBeforeQuit(d)
 	a.Attach(d.win.Update)
 	shell.onTerminal = func(id string) { d.openTerminal(id) }
 	// The main window, hidden by ⌘W, shows again from the Dock icon.
