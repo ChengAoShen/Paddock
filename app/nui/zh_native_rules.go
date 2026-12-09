@@ -9,7 +9,7 @@ func init() {
 		"New rule":  "新规则",
 		"Edit rule": "编辑规则",
 		"No rules yet. A rule starts work at a time, on an event, or when an agent finishes.": "还没有规则。规则会在到了时间、发生某件事或某个 Agent 做完时自动开始工作。",
-		"This Hub cannot keep rules yet: update Paddock on the Hub.":                          "这台 Hub 还不能保存规则：请更新 Hub 上的 Paddock。",
+		"This Hub's version has no rules yet; they work once it is updated.":                  "这台 Hub 的版本还没有规则，更新后可用。",
 		"Not run yet":                      "还没运行过",
 		"Ended: {0}":                       "已结束：{0}",
 		"As if its time or event had come": "就像时间到了或事件发生了一样",
