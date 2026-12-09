@@ -190,14 +190,13 @@ func TestCloseColumnFromMenu(t *testing.T) {
 		t.Fatalf("%d ⋯ buttons, want one a column", len(more))
 	}
 	r := more[0] // the first column's (not focused)
-	// The first press focuses the column (the route's page is built anew,
-	// so its ⋯ opens on the next click).
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	frames(tt, 2)
+	// One click focuses the column and opens its ⋯ (the page is kept as
+	// the route goes to the column's conversation).
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
+	wantCols(t, a, "a-lead", "a-lead", "a-docs")
 	if err := tt.ChooseMenuItem("Close this column"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+		t.Fatalf("one click did not open the unfocused column's ⋯: %v: %q", err, tt.Menu())
 	}
 	frames(tt, 3)
 	wantCols(t, a, "a-docs", "a-docs")
@@ -267,4 +266,34 @@ func TestClickFocusesColumn(t *testing.T) {
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	frames(tt, 3)
 	wantCols(t, a, "a-lead", "a-lead", "a-backend")
+}
+
+// One click in an unfocused column's composer focuses the column and the
+// field: what is typed next goes to that conversation.
+func TestClickTypesInUnfocusedColumn(t *testing.T) {
+	a, m := newAppOn(t, idle, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 2)
+	nui.OpenBeside(a, "a-backend")
+	frames(tt, 3)
+	var field ui.Rect
+	for _, x := range tt.AccessAll() {
+		if x.Name == "Send a message" && (field.W == 0 || x.Bounds.X < field.X) {
+			field = x.Bounds
+		}
+	}
+	if field.W == 0 || field.X > 900 {
+		t.Fatalf("no composer in the first column: %v", field)
+	}
+	n := len(detail(t, m, "a-lead").Items)
+	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.Frame()
+	wantCols(t, a, "a-lead", "a-lead", "a-backend")
+	tt.Type("Check the lock")
+	tt.Key(0, ui.KeyEnter)
+	frames(tt, 2)
+	d := detail(t, m, "a-lead")
+	if len(d.Items) != n+1 || d.Items[n].Text != "Check the lock" {
+		t.Fatalf("not sent to the column clicked: %d items (had %d)", len(d.Items), n)
+	}
 }
