@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Conversation records on agentd (internal/team/records.go, CONCEPTS.md
+// Conversation records on agentd (internal/team/records.go, docs/archive/CONCEPTS-愿景-2026-11.md
 // §5.4): the list with full-text search, detach/move/attach, archive,
 // delete, export and import of the agents' own histories.
 var _ Conversations = (*Live)(nil)

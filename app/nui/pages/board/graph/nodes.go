@@ -340,8 +340,9 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 		}
 	})
 
-	// Input: a click opens, a double click zooms, a drag moves the card
-	// (a finger pans), a right click opens the menu.
+	// Input: a click selects (the side panel), a double click opens the
+	// conversation, a drag moves the card (a finger pans), a right click
+	// opens the menu.
 	g.cardInput(card, n)
 	menu := func(mn *ui.Menu) { g.menuItems(mn, n, a) }
 	if !plan {

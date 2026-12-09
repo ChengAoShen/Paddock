@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Conversations are independent records (CONCEPTS.md §5.4): every session
+// Conversations are independent records (docs/archive/CONCEPTS-愿景-2026-11.md §5.4): every session
 // is a record of its own — its message tree, agent, model, device, usage,
 // attachments and deliverables — and the board's trees are only the
 // parent/child links between them. Changing the links (split, move,
@@ -16,7 +16,7 @@ import (
 // A source may implement Conversations; the service falls back to rows
 // built from the workspace (no full-text search, no archived records) and
 // ErrUnsupported for the operations. agentd's endpoints are documented in
-// docs/PLAN.md when they land.
+// docs/archive/PLAN-旧版.md when they land.
 type Conversations interface {
 	// List returns the conversations matching f whose text (titles,
 	// messages, tool calls) contains query, newest first.

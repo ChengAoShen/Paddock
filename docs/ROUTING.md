@@ -1,116 +1,116 @@
-# Pool and routing
+# 额度池与路由
 
-Every model request of every agent in the pool goes through the gateway on the Hub (`internal/gateway`). The gateway picks a model and an account for it, sends it, and logs where it went and why. This page says how. Code comments are the source: `internal/gateway/routing.go` (the steps), `auto.go` (automatic groups), `difficulty.go` (tiers), `internal/pool/pool.go` (strategies), `internal/claudebridge` (Claude subscriptions).
+额度池里每个 Agent 的每个模型请求，都经过 Hub 上的网关（`internal/gateway`）。网关为请求选模型和账号，发出去，并记下去了哪里、为什么。本页说明怎么选。以代码注释为准：`internal/gateway/routing.go`（步骤）、`auto.go`（自动分组）、`difficulty.go`（按难度分档）、`internal/pool/pool.go`（策略）、`internal/claudebridge`（Claude 订阅）。
 
-## Accounts are people
+## 账号按"人"认
 
-A subscription account is who the vendor says is signed in, not the folder the sign-in lives in (`internal/providers/roster.go`, `identity.go`): Claude's account within its organization, ChatGPT's account and email within its workspace, Copilot's GitHub login. The same person signed in at two places is one account with two homes. A home whose person changes moves to that person's account; nothing of the one before (requests, windows, rest) goes with it. Of an account's homes, the ones Paddock made come first, and the program's own default home comes last.
+一个订阅账号是厂商说登录的那个人，不是登录文件所在的位置（`internal/providers/roster.go`、`identity.go`）：Claude 是组织里的账号，ChatGPT 是工作区里的账号和邮箱，Copilot 是 GitHub 用户名。同一个人登录在两个位置，是一个账号、两个位置。某个位置换了人，它就归到那个人的账号下；前一个人的记录（请求、用量窗口、休息）不跟过去。一个账号的几个位置里，Paddock 自己建的排在前面，程序自己的默认位置排在最后。
 
-Sign-ins found on the network's other machines are listed under the pool and offered once, never added by themselves. Adding one copies its sign-in to the Hub over the encrypted link after a confirmation; a Claude Code sign-in cannot be copied, so its button signs in on the Hub instead.
+网络里其他机器上发现的登录，列在额度池下面，只提示一次，从不自己加入。加入时经加密连接把登录复制到 Hub，先确认；Claude Code 的登录复制不了，它的按钮改为在 Hub 上登录。
 
-## The programs' own sign-ins
+## 程序自己的登录
 
-A program's own sign-in on this machine (kinds `claude`, `codex`, `antigravity`, `gemini-cli`, `grok`, `copilot`) is in the pool only when its switch is on (Subscriptions, "In the pool"; `config.OwnLogins`). Out of the pool, its card is dimmed and says who is signed in there. A `/login` in the program itself therefore changes nothing in the pool unless that switch is on. Direct conversations always use the program's own sign-in.
+本机上程序自己的登录（种类 `claude`、`codex`、`antigravity`、`gemini-cli`、`grok`、`copilot`），只有打开它的开关才在额度池里（订阅页，"加入额度池"；`config.OwnLogins`）。不在池里时，卡片变暗，写着那里登录的是谁。所以在程序里 `/login` 不会改变额度池，除非开关是开的。直连的对话总是用程序自己的登录。
 
-## Groups
+## 分组
 
-A model name an agent asks for resolves to targets (provider, model). A group is a name for several of them: `group/<id>`.
+Agent 请求的模型名，解析成一组目标（厂商、模型）。分组是几个目标的统称：`group/<id>`。
 
-**Automatic groups** exist without setup and are computed from the models the pool serves now (`auto.go`):
+**自动分组**不用设置，按额度池现在能用的模型算出来（`auto.go`）：
 
-| Group | What it holds |
+| 分组 | 包含 |
 |---|---|
-| `group/best` | every model, strongest first (`internal/modelinfo` strength ranking); a request fails over down the ranking |
-| `group/fast` | the light models (haiku, mini, flash…), the most capable first, then the rest weakest first |
-| `group/balanced` | the models between the strongest class and the light one, then the strongest, then the light |
-| `group/auto` | routes by difficulty: light → `group/fast`, standard → `group/balanced`, heavy → `group/best` |
+| `group/best` | 全部模型，最强的在前（`internal/modelinfo` 的强弱排名）；失败时沿排名往下换 |
+| `group/fast` | 轻量模型（haiku、mini、flash……），其中最强的在前，其余从弱到强 |
+| `group/balanced` | 最强一档和轻量一档之间的模型，然后是最强一档，最后是轻量的 |
+| `group/auto` | 按难度路由：轻量 → `group/fast`，标准 → `group/balanced`，重度 → `group/best` |
 
-Models that do not chat (embeddings, speech, images…) are left out; each holds at most 8 models. Within an automatic group a weaker model's account is never put before a stronger model's.
+不能聊天的模型（向量、语音、图片……）不放进来；每个分组最多 8 个模型。自动分组里，弱模型的账号不会排在强模型的账号前面。
 
-A group of the same id in `gateway.json` customises an automatic one: for `auto` its three tiers; for the others, models pinned in front of the ranking. Removing it resets the group.
+`gateway.json` 里同 id 的分组是对自动分组的定制：`auto` 定制三档；其他的把指定模型钉在排名前面。删掉它就回到自动。
 
-**Custom groups** are members (`provider/model` or other groups) with a strategy, or three tiers. **Fallback** is a group or model tried only after every member is used up, resting or failing.
+**自定义分组**是一组成员（`厂商/模型` 或别的分组）加一个策略，或者三档。**备用**（`fallback`）是一个分组或模型，只有所有成员都用完、休息或失败时才用。
 
-**Tiers and their fallback**: a tier that serves no model now, or whose every account is resting or used up, gives way to the next choice with room: the group's other tiers (standard, heavy, light), then the automatic group of the request's tier, then the other automatic groups. The route log says so (`tier_empty`, `tier_resting`). When nothing has room the request goes to the tier's own ref and waits or fails there (`tier_none`).
+**分档和退路**：某一档现在没有模型可用，或者它的账号全在休息、用完，就让给下一个有空的：分组的其他档（标准、重度、轻量），再到这个请求那一档的自动分组，再到其他自动分组。路由记录会写明（`tier_empty`、`tier_resting`）。都没空时，请求去它本来那一档，在那里等或失败（`tier_none`）。
 
-## How difficulty is judged
+## 怎么判断难度
 
-A request to a tiered group is scored from the request itself; no model is asked (`difficulty.go`). The newest text the person typed is what is read; blocks the agent adds itself (`<system-reminder>`, `<environment_context>`, AGENTS.md instructions) are skipped.
+发给分档分组的请求，只看请求本身打分，不问任何模型（`difficulty.go`）。读的是用户最近一次打的字；Agent 自己加的内容（`<system-reminder>`、`<environment_context>`、AGENTS.md 指令）跳过。
 
-Straight to **light**: a background model asked (haiku, `-nano`, `flash-lite`), or the agent's own housekeeping prompt (titles, topic checks, conversation summaries, Codex's compaction).
+直接算**轻量**：请求的是后台模型（haiku、`-nano`、`flash-lite`），或者是 Agent 自己的杂务提示（起标题、判断话题、总结对话、Codex 的压缩）。
 
-Otherwise points add up:
+否则按下表加减分：
 
-| Signal (code) | Points |
+| 信号（代码） | 分 |
 |---|---|
-| context ≥ 60k tokens (`context`; the size is the group's `heavy_tokens`) | +3 |
-| context ≥ a third of that | +1 |
-| typed prompt ≥ ~2k tokens (`long_prompt`) | +2 |
-| typed prompt ≥ ~400 tokens | +1 |
-| very short prompt (< 8 tokens, at most 2 messages) (`very_short_prompt`) | −2 |
-| short prompt (< 15 tokens, at most 2 messages) (`short_prompt`) | −1 |
-| a fenced code block of 40 lines or more (`long_code`) | +1 |
-| images (`images`) | +1 |
-| no tools offered (`no_tools`) | −1 |
-| 60 messages or more (`turns`) | +1 |
-| heavy words (refactor, architecture, debug, why, root cause, race, deadlock, optimise, migrate, concurrency, prove, algorithm, security…, and the Chinese ones) (`heavy_words`) | +2 for one, +3 for two or more |
-| else a light word (rename, typo, format, translate, lint, bump…) (`light_word`) | −2 |
-| effort minimal, low or none (`effort`) | −2 |
-| effort high, xhigh or max, only when the score is already above 0 (`effort`) | +2 |
+| 上下文 ≥ 6 万 token（`context`；阈值是分组的 `heavy_tokens`） | +3 |
+| 上下文 ≥ 阈值的三分之一 | +1 |
+| 用户输入 ≥ 约 2000 token（`long_prompt`） | +2 |
+| 用户输入 ≥ 约 400 token | +1 |
+| 很短的输入（< 8 token，最多 2 条消息）（`very_short_prompt`） | −2 |
+| 短输入（< 15 token，最多 2 条消息）（`short_prompt`） | −1 |
+| 40 行以上的代码块（`long_code`） | +1 |
+| 有图片（`images`） | +1 |
+| 没有提供工具（`no_tools`） | −1 |
+| 60 条消息以上（`turns`） | +1 |
+| 重任务的词（refactor、architecture、debug、why、root cause、死锁、迁移、并发、算法、安全……）（`heavy_words`） | 一个 +2，两个以上 +3 |
+| 否则，轻任务的词（rename、typo、format、translate、重命名、错别字、翻译……）（`light_word`） | −2 |
+| 推理强度 minimal、low 或 none（`effort`） | −2 |
+| 推理强度 high、xhigh 或 max，只在分数已经大于 0 时（`effort`） | +2 |
 
-Score 3 or more is **heavy**, −2 or less is **light**, the rest **standard**. Effort alone never makes a request heavy: Claude Code asks for high effort on every request.
+3 分以上是**重度**，−2 分以下是**轻量**，其余是**标准**。单凭推理强度不会变成重度：Claude Code 每个请求都要 high。
 
-## Strategies
+## 策略
 
-Each provider's accounts, and each group's, are ordered by one strategy (`pool.OrderFor`; set on Subscriptions for a provider, in the group for a group; default `smart`):
+每个厂商的账号、每个分组的账号，按一种策略排序（`pool.OrderFor`；厂商的在订阅页设，分组的在分组里设；默认"智能"）：
 
-| Strategy | First |
+| 策略（界面上的名字） | 谁先 |
 |---|---|
-| `smart` | the account whose fullest window resets soonest, so allowance that would expire unused is spent first |
-| `order` | as listed; the next only when the one before cannot serve |
-| `rotate` | each in turn |
-| `usage` | the least used |
-| `pace` | the most allowance left per hour until its reset |
+| `smart`（智能） | 最满的那个窗口最快重置的账号先用，免得额度过期浪费 |
+| `order`（按顺序） | 按列出的顺序；前一个用不了才用下一个 |
+| `rotate`（轮询） | 轮流 |
+| `usage`（最少使用优先） | 用得最少的先 |
+| `pace`（均匀消耗额度） | 到重置前每小时剩得最多的先 |
 
-Under every strategy, resting accounts are dropped, and so are accounts a window that limits the model has used up (the plan's 5-hour or weekly window, or a model family's own, such as "Week · Opus": that keeps Opus off the account, not Sonnet). Accounts at 98 % or more go last. Under `smart`, `usage` and `pace`, accounts whose use no window tells (API keys) go by what was sent to them lately.
+不管哪种策略：休息中的账号去掉；限制这个模型的窗口已用完的账号也去掉（套餐的 5 小时、每周窗口，或者某个模型系列自己的窗口，比如"Week · Opus"：它只让 Opus 不走这个账号，Sonnet 照常）。用到 98% 以上的排最后。在 `smart`、`usage`、`pace` 下，看不到用量窗口的账号（API Key）按最近发给它的量排。
 
-## Spreading by active conversations
+## 按进行中的对话分散
 
-Windows are read every few minutes, so new conversations started between two readings would all land on one account. Under `smart`, `usage` and `pace`, an account with 4 more conversations on it (active in the last half hour) than another goes after it (`pool.LoadStep`).
+用量窗口几分钟才读一次，两次之间新开的对话会全落到同一个账号。在 `smart`、`usage`、`pace` 下，一个账号上进行中的对话（最近半小时）比另一个多 4 个，就排到它后面（`pool.LoadStep`）。
 
-## Stickiness
+## 粘性
 
-A conversation goes back to the account that answered it last, so the vendor's prompt cache is read again rather than paid for in full on another account. It is remembered for an hour of idleness. Stickiness wins over the strategy's order only: never over a resting, used-up or ≥98 % account, and in an automatic group never over the ranking (a conversation is not kept on a weaker model). A Claude conversation moved to another account is told in full to that account's Claude Code.
+一个对话回到上次回答它的账号，这样厂商缓存的提示可以再用，不用在别的账号上全价重算。空闲一小时内记得。粘性只胜过策略的顺序：不会胜过休息中、已用完或 98% 以上的账号；在自动分组里也不会胜过排名（不会让对话留在更弱的模型上）。换到另一个账号的 Claude 对话，会把整段对话交给那个账号的 Claude Code。
 
-## Out of allowance: holds and resume
+## 额度用完：等待和自动继续
 
-A refusal rests the account (until the vendor's reset for a used-up window; a short, growing wait for rate limits and errors) and the next account is tried. A request the agent cancelled counts against no account.
+账号被拒就休息（用完的窗口休息到厂商说的重置时间；限流和出错是短暂的、逐次加长的等待），换下一个账号。Agent 自己取消的请求不算任何账号的失败。
 
-When no account can serve the model for more than 5 minutes, the gateway ends the agent's turn in words it stops on (it does not let the agent sleep for hours on a `Retry-After`) and keeps a **hold** for the session: until when, and who rests why (`allowance.go`, `GET /paddock/holds/{session}`). The conversation then waits idle, its queue holds, and at that time a short "continue" goes to the agent by itself; the previous turn is not sent again (`internal/agentd/allowance.go`). Stop ends the wait; a message you send meanwhile is tried at once. The wait survives a restart of agentd.
+没有账号能在 5 分钟内服务这个模型时，网关用 Agent 会停下来的说法结束这一轮（不让 Agent 按 `Retry-After` 干等几个小时），并为这个对话记一条**等待**：等到几点、谁因为什么在休息（`allowance.go`，`GET /paddock/holds/{session}`）。对话空闲等着，队列也等着；到点后自动给 Agent 发一句简短的"继续"，不重发上一轮（`internal/agentd/allowance.go`）。界面上是一张卡片，写"额度已用完，HH:MM 恢复"，可以"停止等待"；这期间你发的消息立刻尝试。agentd 重启后等待还在。
 
-## The Claude bridge
+## Claude 桥
 
-Claude subscriptions are served by driving the signed-in Claude Code on the Hub, one process per conversation (`internal/claudebridge`, ported from Magpie). Each account is a `CLAUDE_CONFIG_DIR`.
+Claude 订阅由 Hub 上已登录的 Claude Code 来服务，一个对话一个进程（`internal/claudebridge`，从 Magpie 移植）。每个账号是一个 `CLAUDE_CONFIG_DIR`。
 
-- **Interactive by default.** Claude Code's interactive mode is driven in a terminal: Anthropic counts it at about half the plan allowance of `claude -p`. Claude Code 2.1.339 and later no longer load the tap that streamed replies, so each reply is read from Claude Code's transcript and told **whole**, a message at a time, not word by word.
-- **Tool calls**: the agent's tools are offered to Claude Code through a local MCP server. When the model calls one, the reply ends there and the run waits; the agent's next request carries the result, which is matched to the waiting run.
-- **Fallback to `-p`**: print mode is used when it is chosen in config, when the conversation has images, and for 10 minutes on an account whose interactive mode failed to start or stalled on that Claude Code version. The Subscriptions card says when an account's runs fell back, and why.
-- **Process cap**: the most Claude Code processes at once is half the machine's memory over 320 MB, between 4 and 64 (25 on a 16 GB machine; `maxruns.go`; config `max_runs` overrides). A new run takes a free place, else an idle run's, else that of a run waiting more than a minute on tool results, else it **waits in line**, first come first served, as long as the agent waits. Only a line that has not moved for 10 minutes is answered "busy", and the agent is told to retry; no account is rested for it.
+- **默认交互模式。** 在终端里驱动 Claude Code 的交互模式：Anthropic 对它算的额度约为 `claude -p` 的一半。Claude Code 2.1.339 起不再加载逐字转发回复的分流器，所以回复从 Claude Code 的对话记录里读，**一次一整条**，不再逐字出现。
+- **工具调用**：Agent 的工具经一个本地 MCP 服务器提供给 Claude Code。模型调用工具时，这一段回复到此结束，进程等着；Agent 的下一个请求带着结果，交给等着的那个进程。
+- **退回 `-p`**：配置里选了 print 模式、对话里有图片，或者某个账号的交互模式在这个 Claude Code 版本上启动失败或卡住（之后 10 分钟内），用 `claude -p`。订阅卡片上会写"当前用的是 -p 模式，用量更高"，提示里写原因。
+- **进程上限**：同时运行的 Claude Code 进程数 = 本机内存的一半 ÷ 320 MB，在 4 到 64 之间（16 GB 的机器是 25；`maxruns.go`；可用配置 `max_runs` 改）。新进程先用空位，再用空闲进程的位置，再用等工具结果超过一分钟的进程的位置，都没有就**排队**，先来先得，Agent 等多久就排多久。只有队伍 10 分钟没动才回答"忙"，并让 Agent 重试；不会因此让任何账号休息。
 
-## Proxy
+## 网络代理
 
-Paddock connects to the internet through one setting (Settings, Network; `internal/netproxy`): the system's proxy (default), none, or a custom `http://`, `https://` or `socks5://` address with a no-proxy list. The programs Paddock starts get the matching proxy variables, with the gateway's address in `NO_PROXY`. Loopback and local addresses never use the proxy, nor do Paddock's own links (Hub, nodes, devices, SSH). Claude Code does not use a SOCKS proxy: give it an `http://` address.
+Paddock 连互联网只看一个设置（"设置"里的"网络"；`internal/netproxy`）：跟随系统（默认）、不使用，或者自己填 `http://`、`https://`、`socks5://` 地址和不走代理的列表。Paddock 启动的程序拿到相应的代理变量，网关的地址放在 `NO_PROXY` 里。本机和局域网地址从不走代理，Paddock 自己的连接（Hub、节点、设备、SSH）也不走。Claude Code 不支持 SOCKS 代理：给它填 `http://` 地址。
 
-## The route log and reason codes
+## 路由记录和原因代码
 
-Every routed request is one entry: when, the Paddock session (and the agent's own session id), the model, the account, the result, why, how long. No request or answer content and no credential is kept. Entries are written one JSON line each to `<data folder>/routes/YYYY-MM-DD.jsonl` and kept 7 days (`routedisk.go`; `GET /paddock/routes?day=…&session=…`).
+每个经过路由的请求记一条：时间、Paddock 的对话（以及 Agent 自己的会话 id）、模型、账号、结果、原因、耗时。不记请求和回复的内容，不记任何凭证。每条一行 JSON，写在 `<数据目录>/routes/YYYY-MM-DD.jsonl`，保留 7 天（`routedisk.go`；`GET /paddock/routes?day=…&session=…`）。
 
-Each reason is sent as words (for older clients) and as codes the app translates (`reasons.go`):
+每个原因同时给英文句子（给旧客户端）和代码，由 App 翻成界面语言（`reasons.go`）：
 
-- why that account: `failover` (earlier tries failed), `sticky`, `first_by` (the strategy), `others_resting`, `waited` (for a Claude Code process), `model_gone` (the vendor no longer has the model), `no_provider`;
-- a session's account changed or stayed: `sticky`, `order`, `used_up`, `error`;
-- an automatic group's choice: `failed_before`, `sticky`, `strategy`, `others_resting`, `passed` (a stronger model passed over);
-- tier fallback: `tier_empty`, `tier_resting`, `tier_none`;
-- difficulty signals: the codes in the table above, and `background_model`, `background`, `no_signal`.
+- 为什么是这个账号：`failover`（前面的尝试失败）、`sticky`、`first_by`（策略）、`others_resting`、`waited`（等过 Claude Code 进程）、`model_gone`（厂商已经没有这个模型）、`no_provider`；
+- 对话的账号换了或没换：`sticky`、`order`、`used_up`、`error`；
+- 自动分组的选择：`failed_before`、`sticky`、`strategy`、`others_resting`、`passed`（跳过了更强的模型）；
+- 分档退路：`tier_empty`、`tier_resting`、`tier_none`；
+- 难度信号：上表里的代码，加上 `background_model`、`background`、`no_signal`。
 
-Cancelled requests are logged as cancelled, not as failures.
+取消的请求记为已取消，不算失败。

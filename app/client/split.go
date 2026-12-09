@@ -5,12 +5,12 @@ import (
 	"time"
 )
 
-// Split (CONCEPTS.md §5.1): a conversation becomes several lines, each
+// Split (docs/archive/CONCEPTS-愿景-2026-11.md §5.1): a conversation becomes several lines, each
 // with only the context it needs (a context pack), each handed to the
 // agent that suits it; finished lines report back as result cards, and
 // lines can be joined back. agentd's endpoints (split/suggest,
 // split/preview, split, split_out records, rejoin) are documented in
-// docs/PLAN.md as they land; a source may implement Splitter, and the
+// docs/archive/PLAN-旧版.md as they land; a source may implement Splitter, and the
 // service says ErrUnsupported otherwise.
 type Splitter interface {
 	// SuggestSplit reads the conversation (or the selection) with a cheap

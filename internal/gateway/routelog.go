@@ -13,7 +13,7 @@ import (
 )
 
 // RouteEntry is one request the gateway routed: where it went and why
-// (the Routing page's live log, CONCEPTS.md "路由与分组").
+// (the Routing page's live log, docs/ROUTING.md).
 type RouteEntry struct {
 	Time     time.Time `json:"time"`
 	Model    string    `json:"model"`              // what the agent asked for

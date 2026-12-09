@@ -1,80 +1,80 @@
-# Concepts
+# 概念
 
-Paddock runs coding agents (Claude Code, Codex, Kimi Code, OpenCode and others) on your machines as teams, with every subscription in one pool. This page names the things you work with. Routing is in [ROUTING.md](ROUTING.md), the programs in [AGENTS.md](AGENTS.md), the interface in [INTERFACE.md](INTERFACE.md), the code in [CODE.md](CODE.md), machines and phones in [DISTRIBUTED.md](DISTRIBUTED.md) and [HUB.md](HUB.md).
+Paddock 在你的机器上把编程 Agent（Claude Code、Codex、Kimi Code、OpenCode 等）组成团队来用，所有订阅放进一个额度池。本页说明你用到的几样东西。路由见 [ROUTING.md](ROUTING.md)，程序见 [AGENTS.md](AGENTS.md)，界面见 [INTERFACE.md](INTERFACE.md)，代码见 [CODE.md](CODE.md)，机器和手机见 [DISTRIBUTED.md](DISTRIBUTED.md) 和 [HUB.md](HUB.md)。早先的愿景文档留在 [archive/](archive/)。
 
-The rule behind all of it: what a program can do itself (its own goal, its own review command, its sub-agents, its web search), Paddock passes through and shows. Paddock builds only what crosses programs: teams, the pool and routing, hand-offs, and devices.
+总的规矩：程序自己能做的（它自己的目标、审查命令、子 Agent、网页搜索），Paddock 只转达和显示，不另做一套。Paddock 只做跨程序的事：团队、额度池和路由、交接、多设备。
 
-## Team
+## 团队
 
-A team is the agents working on one task. It is made with a shape:
+团队是做同一件事的一组 Agent。创建时选一种形状：
 
-- **Single agent**: one agent; its program's own sub-agents hang below it.
-- **Lead + workers**: a lead that delegates parts to agents of any vendor.
-- **Versions**: N agents each do a version; the lead compares and picks or merges.
-- **Executor + advisor**: an agent works; a stronger, read-only model advises it.
+- **单个 Agent**：一个 Agent，它的程序自己开的子 Agent 挂在它下面。
+- **主控 + 工作 Agent**：主控把活分给任何厂商的 Agent。
+- **多版本择优**：N 个 Agent 各做一版，主控比较后挑一版或合并。
+- **执行者 + 顾问**：一个 Agent 干活，一个更强的只读模型给它出主意。
 
-A team has one lead. Agents can be added under any agent of the team (the sidebar row's "＋", its menu, the path's list, the Graph). Code: `internal/team/teams.go`.
+一个团队只有一个主控。可以在团队里任何一个 Agent 下面添加 Agent（侧栏那一行的"＋"、它的菜单、顶栏路径的列表、关系图）。代码：`internal/team/teams.go`。
 
-## Place
+## 位置
 
-A place is a seat in a team: its name, role, parent, children, queue, goal and folder. The program and the model are choices of the place, made with one control (the seat picker, `app/nui/seatpick.go`) in the conversation, on the Graph's panel and in a new task.
+位置是团队里的一个座位：它的名字、角色、上级、下级、队列、目标和文件夹。程序和模型是这个位置的两个选择，用同一个控件选（`app/nui/seatpick.go`），出现在对话里、关系图的面板上和新任务里。
 
-- A model the program can switch to is changed in place, in the same conversation.
-- Any other choice (another program, or a model the program cannot take) is a hand-off: a new conversation takes the same place, and the old one becomes its **hand-off history** (role `history`, below the one that took over). A conversation that was handed off cannot be handed off again or resumed (`internal/team/ops.go`, `handoff.go`).
+- 程序自己能切换的模型，在本对话内切换。
+- 其他选择（换程序，或者程序切不到的模型）是交接：一个新对话接替同一个位置，旧对话成为它的**交接历史**（角色 `history`，挂在接替它的对话下面）。已经交接走的对话不能再交接，也不能恢复（`internal/team/ops.go`、`handoff.go`）。
 
-So changing the model or the program does not change the work the place is doing.
+所以换模型、换程序不影响这个位置上的工作。
 
-## Conversation
+## 对话
 
-A conversation is the work going on in a place: one agent session of one program on one machine, in one folder or worktree. It can be forked (a copy from a message, with its own worktree), rewound (files and conversation back to before a message), split into several lines of work, and asked a side question that does not interrupt it.
+对话是一个位置上正在进行的工作：某台机器上、某个文件夹或 worktree 里，一个程序的一段会话。对话可以分叉（从某条消息复制出一份，带自己的 worktree）、回退（文件和对话一起回到某条消息之前）、拆分成几条工作线，也可以旁支提问而不打断它。
 
-## Goal
+## 目标
 
-A goal is one sentence an agent works on until it is met; one per conversation (`internal/agentd/goal.go`).
+目标是一句话，Agent 一直做到它达成为止；每个对话一个（`internal/agentd/goal.go`）。
 
-- **The program's own goal** where the program has one (Claude Code's `/goal`, Codex's `/goal`): Paddock sets it and shows the state the program reports.
-- **Paddock's rounds** for every other program: the goal goes as a prompt, and after each turn Paddock sends the next round, up to 10 rounds by default, then pauses.
+- **程序自己的目标**：程序有的话就用它的（Claude Code 的 `/goal`、Codex 的 `/goal`）。Paddock 设好目标，显示程序报告的状态。
+- **Paddock 的轮次**：其他程序用这个。目标作为提示发出去，每轮结束后 Paddock 发下一轮，默认最多 10 轮，然后暂停。
 
-The agent says when it is done: its last reply ends with the line `GOAL DONE`, or `GOAL BLOCKED: <why>`. Silence never makes a goal done. A program's goal that stops without either line is paused as **unconfirmed**.
+做没做完由 Agent 自己说：最后一条回复以 `GOAL DONE` 或 `GOAL BLOCKED: <原因>` 这一行结尾。安静不算完成。程序自己的目标停了、却两行都没有，目标暂停，状态是**未确认**。
 
-A goal may have a **check command**, run in the conversation's folder once the agent says it is done. Only exit code 0 makes the goal done; otherwise the command's last lines go back to the agent with the next round, and after the round limit the goal pauses.
+目标可以带一条**检查命令**，在 Agent 说做完后，在对话的文件夹里运行。只有返回 0 才算达成；否则命令输出的最后几行随下一轮交还给 Agent，轮数用完后目标暂停。
 
-A goal waits (does not fail) while the pool has no allowance for its model.
+额度池里没有这个模型的额度时，目标是等待，不算失败。
 
-## Review
+## 审查
 
-A review is one action: "look at these changes" (`internal/team/review.go`).
+审查是一个动作："看看这些改动"（`internal/team/review.go`）。
 
-- **What**: the uncommitted changes, the changes against a branch, or one commit.
-- **Who**: the agent itself, another agent of the team, or a new reviewer of a chosen program and model. By default, an agent of the team on another vendor's model, else the agent itself.
-- The agent itself uses its program's review command where the program has one (Codex `/review`, Claude Code `/code-review`). For anyone else Paddock sends the diff with a short brief.
-- Another agent's findings come back as a review card in the author's conversation. **Send back** gives them to the author as its next message.
+- **审查什么**：未提交的改动、与分支比较的改动，或某一个提交。
+- **由谁审**：它自己、团队里另一个 Agent，或者新开一个指定程序和模型的审查者。默认是团队里用别家厂商模型的 Agent，没有就是它自己。
+- 它自己审时，程序有审查命令就用程序的（Codex 的 `/review`、Claude Code 的 `/code-review`）。别人审时，Paddock 把 diff 和一段简短说明发过去。
+- 别的 Agent 的意见以审查卡片回到作者的对话里。"发回给作者"把意见作为作者的下一条消息交给它。
 
-A team's agent can carry the rule **"when done, X reviews, at most N rounds"** (default 2). When the agent reports done, X reviews; findings go back by themselves; after N rounds the report goes through, marked. The advisor's old "review before done" switch is this rule with the advisor as X.
+团队里的 Agent 可以带一条规则：**"完成后由 X 审查，最多 N 轮"**（默认 2 轮）。Agent 报告完成时，X 来审；意见自动交回；N 轮之后报告照常提交，并标明。顾问原来的"完成前审查"开关，就是 X 为顾问的这条规则。
 
-The **Review** button sits on the line of files a turn changed. `paddock review` does the same from the command line.
+"审查"按钮在每轮改动文件的那一行上。命令行是 `paddock review`。
 
-## Automatic rule
+## 自动规则
 
-A rule starts work by itself: **when** → **where** → **what** (`internal/workflow/rule.go`, the Rules page, `paddock rule`).
+规则让工作自己开始：**何时** → **在哪** → **做什么**（`internal/workflow/rule.go`、规则页、`paddock rule`）。
 
-- **When**: a schedule (cron, with a time zone and what to do about runs missed while the machine slept: skip, once, or all up to 5), new commits on a branch, a GitHub pull request opened or CI failed (polled, default every 5 minutes), files changed, a webhook, a watched PR, CI run or deploy (until it ends), or a place finishing its work.
-- **Where**: an existing place (the work follows hand-offs to whoever has the place now), or a new team of a shape in a folder.
-- **What**: a task, a goal, a hand-off of the finished place's result, or a review.
+- **何时**：定时（cron，带时区；机器睡眠时错过的运行可以跳过、补一次，或每次都补、最多 5 次）；某个分支有新提交；GitHub 上 PR 打开或 CI 失败（轮询，默认 5 分钟一次）；文件变化；webhook；盯着某个 PR、CI 或部署直到它结束；某个位置做完了手上的事。
+- **在哪**：一个已有的位置（工作跟着交接走，交给现在坐在这个位置上的对话），或者每次在某个文件夹里新开一个某种形状的团队。
+- **做什么**：一个任务、一个目标、把做完的那个位置的结果交过来，或者一次审查。
 
-Rules run only on the Hub, so the Hub's machine must be on. A rule's last run still going skips the next firing unless overlap is allowed; a cooldown can space runs. **Loop guard**: when rules hand work to each other, a rule that has already fired in the chain does not fire again once the chain is 3 long (A → B → A → stop). A place's finished work cannot go back to the same place, except as a review by another agent.
+规则只在 Hub 上运行，所以 Hub 所在的机器要开着。上一次运行还没结束时，默认跳过这次触发；可以设冷却时间拉开间隔。**防循环**：规则之间互相交活时，一条规则在同一条链上已经触发过、链长到了 3，就不再触发（A → B → A → 停）。一个位置做完的工作不能交回同一个位置，由别的 Agent 审查除外。
 
-Schedules, event triggers and watches of older versions were turned into rules.
+旧版本的定时、事件触发和盯守都已转成规则。
 
-## Pool and the programs' own sign-ins
+## 额度池和程序自己的登录
 
-The **pool** is the accounts Paddock routes model requests to: subscriptions signed in through Paddock, API keys, coding plans, local models. See [ROUTING.md](ROUTING.md).
+**额度池**是 Paddock 用来转发模型请求的账号：通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型。见 [ROUTING.md](ROUTING.md)。
 
-A program's **own sign-in** on a machine (your own Claude Code or Codex login, Antigravity's, Copilot's) is not in the pool unless you turn on its switch on the Subscriptions page (`config.OwnLogins`). So a `/login` in the program itself does not change who the pool is. A **direct** conversation does not use the pool: its program uses its own sign-in.
+程序在某台机器上**自己的登录**（你自己的 Claude Code 或 Codex 登录，Antigravity、Copilot 的登录）默认不在额度池里，要在订阅页打开它的"加入额度池"开关才进（`config.OwnLogins`）。所以在程序里重新 `/login` 不会改变额度池。**直连**的对话不用额度池，程序用它自己的登录。
 
-## Sleeping members and worktree clean-up
+## 休眠的成员和 worktree 清理
 
-A team member that a lead delegated to is its own process and, in a repository, its own worktree (`internal/team/reclaim.go`).
+主控派活出去的成员是一个独立的进程，在仓库里还有自己的 worktree（`internal/team/reclaim.go`）。
 
-- **Sleeping**: a member (not a lead, the secretary, an advisor, or a conversation you started) idle with nothing pending for 30 minutes is stopped. Its conversation stays; the next message to it (from its lead, a teammate, a review or you) wakes it. The time is set in Settings (Teams); 0 never stops one.
-- **Worktrees are never removed by themselves.** *Clean up finished members' copies…* lists each finished member's worktree with what removing it would lose; only clean, fully merged ones are ticked by default, and only the ticked ones are removed. Purging a deleted conversation removes its worktree only when it is clean and merged.
+- **休眠**：成员（不包括主控、秘书 Bot、顾问和你自己开的对话）空闲 30 分钟、没有待办，就停掉它的进程。对话留着；下一条发给它的消息（主控、队友、审查或你发的）会唤醒它。时长在"设置"的"团队"里改，设为 0 就不停。
+- **worktree 从不自己删除。**"清理已完成成员的副本…"列出每个已完成成员的 worktree 和删掉会丢什么；默认只勾选干净且已全部合并的，只删勾选的。彻底删除一个已删除的对话时，只有它的 worktree 干净且已合并才一起删。

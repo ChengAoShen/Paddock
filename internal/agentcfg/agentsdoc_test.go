@@ -21,35 +21,35 @@ const (
 func agentsTable() string {
 	yes := func(b bool) string {
 		if b {
-			return "yes"
+			return "能"
 		}
-		return "no"
+		return "不能"
 	}
 	var sb strings.Builder
-	sb.WriteString("| Program | Checked at | Conversations | Asks before changes | Diffs | Model switch in place | Team tools | Library MCP | Skills | Wired to the pool | Note |\n")
+	sb.WriteString("| 程序 | 验证版本 | 开对话 | 改动前询问 | 改动显示为 diff | 本对话内换模型 | 团队工具 | 资料库 MCP | 资料库技能 | 接入额度池 | 说明 |\n")
 	sb.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, a := range Agents {
 		var note []string
 		switch {
 		case a.GatewayOnly:
-			note = append(note, "its ACP needs its own gateway: use it in its own window")
+			note = append(note, "它的 ACP 要走它自己的网关：在它自己的窗口里用")
 		case len(a.ACP) == 0:
-			note = append(note, "no ACP: wiring and library only")
+			note = append(note, "没有 ACP：只能接入额度池和同步资料库")
 		}
 		if a.SignIn != "" {
-			note = append(note, "needs "+a.SignIn)
+			note = append(note, "需要它自己的账号登录")
 		}
 		if a.NoMCP {
-			note = append(note, "refuses MCP servers in session/new")
+			note = append(note, "session/new 带 MCP 服务器就报错，所以不给它")
 		}
 		if a.NoAsk {
-			note = append(note, "changes files without asking")
+			note = append(note, "改文件前不询问")
 		}
 		row := []string{a.Name + " (`" + a.ID + "`)"}
 		if c := a.Can; c != nil {
 			row = append(row, c.Verified, yes(c.Sessions), yes(c.Approvals), yes(c.Diffs), yes(c.ModelSwitch), yes(c.TeamTools), yes(c.LibraryMCP), yes(c.Skills))
 		} else {
-			row = append(row, "no record", "", "", "", "", "", "", "")
+			row = append(row, "无记录", "", "", "", "", "", "", "")
 		}
 		row = append(row, yes(a.Wireable()), strings.Join(note, "; "))
 		sb.WriteString("| " + strings.Join(row, " | ") + " |\n")

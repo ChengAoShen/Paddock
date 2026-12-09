@@ -1,6 +1,6 @@
 // Package store is Paddock's unified session store: one SQLite database
 // (modernc.org/sqlite, no cgo) under config.Home() holding the concept
-// model of docs/CONCEPTS.md §1 — workspaces, projects, tasks, teams and
+// model of docs/archive/CONCEPTS-愿景-2026-11.md §1 — workspaces, projects, tasks, teams and
 // agent sessions (sub-agents link to their parent) — and every
 // conversation as a tree of messages: each message names its parent, a
 // session points at its current leaf (head), so forks and rewinds never
@@ -154,7 +154,7 @@ ALTER TABLE sessions ADD COLUMN name_source TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN delegated_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN task TEXT NOT NULL DEFAULT '';
 `,
-	// 5: conversation records (CONCEPTS.md §5.4): an explicit project
+	// 5: conversation records (docs/archive/CONCEPTS-愿景-2026-11.md §5.4): an explicit project
 	// (moved, detached, imported), archive and soft delete, where a
 	// detached tree came from, imports, and full-text search over message
 	// text (trigram: substrings, CJK included; contentless, so the text is

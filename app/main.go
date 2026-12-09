@@ -111,7 +111,7 @@ func main() {
 	if !phoneOS {
 		shellenv.Fix()
 	}
-	// A soft limit on the Go heap (CONCEPTS.md §13.5: the client stays
+	// A soft limit on the Go heap (docs/archive/CONCEPTS-愿景-2026-11.md §13.5: the client stays
 	// under 300 MB): the GC works harder near it rather
 	// than letting garbage double the heap. GOMEMLIMIT overrides it.
 	if os.Getenv("GOMEMLIMIT") == "" {

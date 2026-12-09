@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// Conversation records (docs/CONCEPTS.md §5.4). Every session is a record
+// Conversation records (docs/archive/CONCEPTS-愿景-2026-11.md §5.4). Every session is a record
 // of its own: its message tree, agent, model, device and usage. The tree
 // on the board is only the links between sessions (parent, team); a
 // record can leave its tree (detach), move to another project, be

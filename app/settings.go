@@ -57,7 +57,7 @@ type settingsStore struct {
 	s    Settings
 	path string
 	// saved is what settings.json holds, so an update that changes
-	// nothing writes nothing (CONCEPTS.md §13.5).
+	// nothing writes nothing (docs/archive/CONCEPTS-愿景-2026-11.md §13.5).
 	saved []byte
 }
 

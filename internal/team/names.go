@@ -13,7 +13,7 @@ import (
 	"paddock/internal/store"
 )
 
-// Agent names (CONCEPTS.md §3): every agent, sub-agents included, has a
+// Agent names (docs/archive/CONCEPTS-愿景-2026-11.md §3): every agent, sub-agents included, has a
 // name a person recognizes, like 后端, 测试 or 代码审查 — never a vendor
 // or an id. Where a name comes from, in order: the person (NameUser), the
 // delegating agent (delegate's name, NameDelegate), generated once from

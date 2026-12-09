@@ -173,14 +173,14 @@ type Agent struct {
 	// item OriginItem: the conversation is a tree that branches there.
 	Origin     string `json:"origin,omitempty"`
 	OriginItem string `json:"origin_item,omitempty"`
-	SplitFrom  string `json:"split_from,omitempty"` // the node its tree was split out of (CONCEPTS.md §5.4)
+	SplitFrom  string `json:"split_from,omitempty"` // the node its tree was split out of (docs/archive/CONCEPTS-愿景-2026-11.md §5.4)
 	// HandedTo is the session that took this one's work over when it was
 	// handed off to another agent (HandedToName that agent's name): this one
 	// is over, and Resume is not offered for it.
 	HandedTo     string `json:"handed_to,omitempty"`
 	HandedToName string `json:"handed_to_name,omitempty"`
-	SplitAt      string `json:"split_at,omitempty"`     // split off its parent at this item (CONCEPTS.md §5.1): a split edge
-	Name         string `json:"name"`                   // its role name: 后端, 测试, 代码审查 (CONCEPTS.md §3)
+	SplitAt      string `json:"split_at,omitempty"`     // split off its parent at this item (docs/archive/CONCEPTS-愿景-2026-11.md §5.1): a split edge
+	Name         string `json:"name"`                   // its role name: 后端, 测试, 代码审查 (docs/archive/CONCEPTS-愿景-2026-11.md §3)
 	NameSource   string `json:"name_source,omitempty"`  // user | delegate | auto | fallback
 	DelegatedBy  string `json:"delegated_by,omitempty"` // the agent that delegated it
 	TaskDesc     string `json:"task_desc,omitempty"`    // what it was asked to do

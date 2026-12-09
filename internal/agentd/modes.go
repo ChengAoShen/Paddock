@@ -11,7 +11,7 @@ import (
 	"paddock/internal/acp"
 )
 
-// Paddock's permission modes (docs/CONCEPTS.md §5.5).
+// Paddock's permission modes (docs/archive/CONCEPTS-愿景-2026-11.md §5.5).
 const (
 	ModeAsk    = "ask"    // 每步询问: every request goes to the person (unless a rule answers it)
 	ModeEdit   = "edit"   // 自动允许编辑: edits and reads inside the workspace are allowed

@@ -1,47 +1,47 @@
-# Plan
+# 计划
 
-What is ahead, and only that. What Paddock is and how it works is in [CONCEPTS.md](CONCEPTS.md) and the pages it links. The order is the owner's to set.
+只写还没做的。Paddock 是什么、怎么工作，见 [CONCEPTS.md](CONCEPTS.md) 和它链接的各页。旧版的总体规划留在 [archive/PLAN-旧版.md](archive/PLAN-旧版.md)。先后顺序由 owner 定。
 
-## Releases
+## 发版
 
-- **v0.1.0** is the publicity release. It needs the iOS app on the App Store.
-- iOS builds go to App Store review only when the owner decides.
+- **v0.1.0** 是宣传用的版本，需要 iOS App 已在 App Store 上架。
+- iOS 构建什么时候提交审核，由 owner 决定。
 
-## Devices and the Hub
+## 设备和 Hub
 
-- The Hub tells each paired device the relay's current address when it connects, and the device keeps it. Today a device keeps the address from its pairing offer, so a change of the relay's domain (not just its implementation) would need every device paired again.
-- A standby Hub that takes over when the Hub is down. Until then, agents on other machines that use the Hub's pool stop while it is down.
+- Hub 在设备连上时告诉它中继现在的地址，设备记下来。现在设备一直用配对时拿到的地址，所以中继的域名一旦要换（不只是换实现），每台设备都得重新配对。
+- 备用 Hub：Hub 停了由它接替。在那之前，Hub 停止时，其他机器上用它额度池的 Agent 会停下，直到它恢复。
 
-## Conversations and review
+## 对话和审查
 
-- Comments on single lines of a diff, sent to an agent in one go.
-- Checkpoint preview: see what a checkpoint holds before going back to it.
-- Markdown tables that scroll sideways: needs a hook in MyGo's table.
+- 在 diff 上逐行写批注，一次发给某个 Agent。
+- 检查点预览：回到某个检查点之前先看看里面是什么。
+- Markdown 表格横向滚动：需要 MyGo 的表格提供接口。
 
-## Agent programs
+## Agent 程序
 
-From running each program through Paddock (see [AGENTS.md](AGENTS.md)):
+来自让每个程序实际经 Paddock 跑一遍的结果（见 [AGENTS.md](AGENTS.md)）：
 
-- Factory Droid asks "Sign in to Factory" as a question with no choices; the conversation waits for ever. It should end with a plain "needs its own sign-in".
-- A task delegated with a model other than the one the target program is wired to runs on the wired model, and the result names the requested one.
-- Copilot CLI reports a cancelled turn's usage as the conversation's running total, and Paddock counts it.
-- Qwen Code sends two background requests a turn (memory, next-line suggestion) that Paddock never shows: turn them off in its wiring.
-- Hermes Agent does not see the team tools (its MCP runtime fails), and Paddock has no place to write MCP servers into its config.
-- Codex through its ACP adapter, in *Ask before changes*, may answer that the workspace is read-only instead of asking. Paddock's own Codex driver asks.
-- Later: Claude Code's built-in advisor, beside Paddock's.
+- Factory Droid 以一个没有选项的提问"Sign in to Factory"要求登录，对话就一直等着。应当直接说明"需要它自己的账号登录"并结束。
+- 派活时指定的模型不是目标程序接入的那个，实际跑的是接入的模型，结果里却写着指定的那个。
+- Copilot CLI 取消一轮时报的用量是整个对话的累计值，Paddock 照单记下。
+- Qwen Code 每轮多发两个后台请求（记忆、下一句建议），Paddock 从不显示：在它的接入配置里关掉。
+- Hermes Agent 看不到团队工具（它的 MCP 运行时出错），Paddock 也没有地方把 MCP 服务器写进它的配置。
+- Codex 经它自己的 ACP 适配器、在"改动前询问"下，可能直接说工作区只读，而不是询问。Paddock 自己的 Codex 驱动会询问。
+- 以后：看看 Claude Code 自带的顾问，和 Paddock 的顾问怎么并存。
 
-## Phone
+## 手机
 
-Left from the 0.0.6 phone check and not looked at since:
+0.0.6 手机检查时留下的，之后没有再看过：
 
-- Large titles never collapse (toolkit).
-- Android ignores the system font scale and keeps old tab-bar colours after a theme switch (toolkit).
-- The scanner keeps "camera is off" after the permission is granted, until reopened.
-- The composer is squeezed when Resume and Queue show.
-- An empty real Board gives no next step; Android's onboarding has no pairing step.
-- iPad is the phone layout in a centred column.
-- PDFs cannot be viewed on the phone.
+- 大标题从不收起（工具包）。
+- Android 不跟随系统字号，切换主题后标签栏颜色不变（工具包）。
+- 在系统设置里给了相机权限后，扫码页仍显示"相机已关闭"，重新打开才好。
+- 出现"恢复"和"排队"时输入框被挤窄。
+- 真实的空看板不提示下一步；Android 的引导没有配对这一步。
+- iPad 是手机布局放在居中的一栏里。
+- 手机上不能看 PDF。
 
-## Not planned
+## 不做
 
-- Previewing HTML inside a conversation (the owner decided against it).
+- 在对话里内联预览 HTML（owner 决定不做）。

@@ -15,7 +15,7 @@ import (
 )
 
 // Routes adds the team endpoints to agentd's API (documented in
-// docs/PLAN.md "agentd API"):
+// docs/archive/PLAN-旧版.md "agentd API"):
 //
 //	GET  /v1/projects · /v1/tasks?project=
 //	GET  /v1/teams · POST /v1/teams (CreateTeamRequest)

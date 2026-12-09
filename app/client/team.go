@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The team layer's wire types (docs/PLAN.md §9, internal/team/api.go),
+// The team layer's wire types (docs/archive/PLAN-旧版.md §9, internal/team/api.go),
 // mirrored rather than imported so a Hub across the relay speaks the same
 // JSON without the client linking the server.
 
@@ -44,7 +44,7 @@ type TeamStatus struct {
 }
 
 // Machine is a computer a team's agents run on, as the board shows it
-// (internal/team Machine, CONCEPTS.md §3 多机器的可视化). Name is "local"
+// (internal/team Machine, docs/archive/CONCEPTS-愿景-2026-11.md §3 多机器的可视化). Name is "local"
 // for the Hub on the wire; the client names it after the host.
 type Machine struct {
 	Name      string    `json:"name"`

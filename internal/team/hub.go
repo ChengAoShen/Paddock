@@ -1,5 +1,5 @@
 // Package team is Paddock's cross-vendor agent team layer on top of agentd
-// (docs/PLAN.md §3–5, docs/CONCEPTS.md §1, §5, §6, §10):
+// (docs/CONCEPTS.md, docs/AGENTS.md):
 //
 //   - the unified session store (internal/store) fed from agentd's events:
 //     conversation trees, sub-agent nodes, usage, deliverables;
