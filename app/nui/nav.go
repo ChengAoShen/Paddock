@@ -165,8 +165,8 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 // machines); collapsed, it shows how many need a look.
 func (a *App) sectionHead(c *ui.Context, k *Tokens, key, label string, badge int, extra func()) {
 	open := !a.nav.closed[key]
-	ui.Row(c).Gap(4).Margin(18, 10, 6, 10).Children(func() {
-		b := ui.ButtonBase(c).Gap(4).TextColor(k.Text3).Label(label)
+	ui.Row(c).Gap(4).Margin(18, 10, 6, 10).AlignItems(ui.Center).Children(func() {
+		b := ui.ButtonBase(c).Gap(4).TextColor(k.Text3).Label(label).Shrink(0)
 		b.Children(func() {
 			if open {
 				Icon(c, "chevron.down", 10)
@@ -304,6 +304,9 @@ type treeView struct {
 func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head string) {
 	need := a.needsYou()
 	a.sectionHead(c, k, "s:projects", T("Projects"), len(need), func() {
+		if !a.nav.closed["s:projects"] {
+			a.treeFilterBox(c, k) // in the head's own row, before the ＋
+		}
 		b := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in a project")).Tooltip(T("Start agents in a project"))
 		if b.Hovered() {
 			b.Background(k.Hover).TextColor(k.Text)
@@ -378,7 +381,6 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 		return c
 	}
 	q := strings.ToLower(strings.TrimSpace(a.nav.filter))
-	a.treeFilterBox(c, k)
 	tree := ui.Column(c).Gap(2)
 	a.nav.overTree = tree.Hovered()
 	tree.Children(func() {
@@ -451,12 +453,14 @@ func (a *App) rowWords(w *client.Workspace, ag client.Agent) string {
 	return strings.Join(words, " ")
 }
 
-// treeFilterBox is the box over the tree that narrows it to the rows whose
-// name, program or state holds what is typed; Escape clears it.
+// treeFilterBox is the box in the Projects head's row, before its ＋, that
+// narrows the tree to the rows whose name, program or state holds what is
+// typed; Escape clears it. (It had a row of its own under the head.)
 func (a *App) treeFilterBox(c *ui.Context, k *Tokens) {
-	ui.Row(c).Height(28).Margin(0, 4, 4, 4).Padding(0, 4, 0, 8).Gap(6).Radius(RBtn).Background(k.Well).Children(func() {
-		Icon(c, "magnifyingglass", 13).TextColor(k.Text3)
-		in := ui.TextInputBase(c, &a.nav.filter).Grow(1).MinWidth(0).FontSize(FSSm).Placeholder(T("Filter")).Label(T("Filter the projects"))
+	ui.Row(c).Height(22).Grow(8).MinWidth(0).Margin(0, 2, 0, 6).Padding(0, 2, 0, 6).Gap(4).Radius(RBtn).Background(k.Well).
+		Tooltip(T("Filter the projects") + " (⌘⇧F)").Children(func() {
+		Icon(c, "magnifyingglass", 11).TextColor(k.Text3)
+		in := ui.TextInputBase(c, &a.nav.filter).Grow(1).MinWidth(0).FontSize(FSXs).Placeholder(T("Filter")).Label(T("Filter the projects"))
 		if a.nav.focus {
 			a.nav.focus = false
 			in.Focus()
@@ -465,16 +469,13 @@ func (a *App) treeFilterBox(c *ui.Context, k *Tokens) {
 			a.nav.filter = ""
 		}
 		if a.nav.filter == "" {
-			if !in.Focused() {
-				ui.Text(c, "⌘⇧F").FontSize(FSXs).TextColor(k.Text3).Shrink(0).Padding(0, 4)
-			}
 			return
 		}
-		x := ui.ButtonBase(c).Size(20, 20).Radius(4).Center().Shrink(0).TextColor(k.Text3).Label(T("Clear")).Tooltip(T("Clear") + " (Esc)")
+		x := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().Shrink(0).TextColor(k.Text3).Label(T("Clear")).Tooltip(T("Clear") + " (Esc)")
 		if x.Hovered() {
 			x.Background(k.Hover).TextColor(k.Text)
 		}
-		x.Children(func() { Icon(c, "xmark", 10) })
+		x.Children(func() { Icon(c, "xmark", 9) })
 		if x.Clicked() {
 			a.nav.filter = ""
 		}
@@ -896,7 +897,9 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 		// Beside the icon, clear of the rail's panel (frame.tsx .sidefly).
 		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorTopLeft).Margin(-8, 0, 0, 6+InsetPx+2)
 		Glass(c, panel.Width(280).MaxHeight(420).Padding(10, 8).Radius(RPanel).Gap(2)).Background(k.SheetBG.Alpha(.96)).Children(func() {
-			SectLabel(c, label).Padding(0, 6, 6, 6)
+			if id != "projects" { // the tree has its own head (with the filter and ＋)
+				SectLabel(c, label).Padding(0, 6, 6, 6)
+			}
 			Scroll(c).Shrink(1).Children(func() { ui.Column(c).Gap(2).Children(content) })
 		})
 	})
