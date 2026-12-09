@@ -206,14 +206,31 @@ func (f *tuiFake) lateCalls(n int, t string) {
 	if strings.Contains(current(t), "use tools") {
 		calls = append(calls, toolCall{id + "_b", "mcp__paddock__echo", `{"text":"pong"}`})
 	}
-	var res []string
-	for _, c := range calls {
-		res = append(res, callTool(f.mcpURL, "echo", c.input, c.id))
-	}
 	msg := fmt.Sprintf("msg_%d_a", n)
 	row := func(block any) {
 		f.row(map[string]any{"type": "assistant", "message": map[string]any{"id": msg, "model": "fake", "role": "assistant", "content": []any{block},
 			"stop_reason": "tool_use", "stop_sequence": nil, "usage": map[string]any{"input_tokens": 10, "output_tokens": 7}}})
+	}
+	if strings.Contains(current(t), "use tools written") {
+		f.writtenCalls(n, calls, row)
+		return
+	}
+	if strings.Contains(current(t), "no input") {
+		// the call is made before its input has streamed (magpie #4611),
+		// its message written whole a while after
+		res := make(chan string, 1)
+		go func() { res <- callTool(f.mcpURL, "echo", "null", calls[0].id) }()
+		time.Sleep(800 * time.Millisecond)
+		row(map[string]any{"type": "tool_use", "id": calls[0].id, "name": calls[0].name, "input": json.RawMessage(calls[0].input)})
+		r := <-res
+		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": calls[0].id, "content": r}}}})
+		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", r}, nil, "end_turn")
+		return
+	}
+	var res []string
+	for _, c := range calls {
+		res = append(res, callTool(f.mcpURL, "echo", c.input, c.id))
 	}
 	if strings.Contains(current(t), "think") {
 		row(map[string]any{"type": "thinking", "thinking": "", "signature": "c2ln"})
@@ -224,6 +241,30 @@ func (f *tuiFake) lateCalls(n int, t string) {
 	for i, c := range calls {
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": res[i]}}}})
+	}
+	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ")}, nil, "end_turn")
+}
+
+// writtenCalls answers "use tools written" as Claude Code 2.1.340 and
+// 2.1.341 do when the model streams a second call after the first was
+// made: the first call is made, the message ends while it waits (after the
+// bridge's callFirst) and is written whole, both calls in it with no result
+// between, and the second call is made only once the first is answered.
+func (f *tuiFake) writtenCalls(n int, calls []toolCall, row func(any)) {
+	first := make(chan string, 1)
+	go func() { first <- callTool(f.mcpURL, "echo", calls[0].input, calls[0].id) }()
+	time.Sleep(700 * time.Millisecond)
+	for _, c := range calls {
+		row(map[string]any{"type": "tool_use", "id": c.id, "name": c.name, "input": json.RawMessage(c.input)})
+	}
+	res := []string{<-first}
+	f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+		"content": []any{map[string]any{"type": "tool_result", "tool_use_id": calls[0].id, "content": res[0]}}}})
+	for _, c := range calls[1:] {
+		r := callTool(f.mcpURL, "echo", c.input, c.id)
+		res = append(res, r)
+		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": r}}}})
 	}
 	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ")}, nil, "end_turn")
 }

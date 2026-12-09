@@ -354,6 +354,7 @@ func (r *run) call(ctx context.Context, name string, args json.RawMessage, use s
 	if orig, ok := r.names[name]; ok {
 		name = orig
 	}
+	given := args // as Claude Code gave it: none at all is told by its message (whole.go)
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
@@ -364,9 +365,10 @@ func (r *run) call(ctx context.Context, name string, args json.RawMessage, use s
 	matched := c.id != ""
 	p, tui := r.proc.(*tuiProc)
 	r.mu.Unlock()
+	r.b.opt.Log.Debug("claude bridge: a call of the agent's tool", "tool", name, "use", use, "matched", matched)
 	if tui && !matched {
 		// its message may not come until the call is answered (whole.go)
-		p.called(use, offered, args)
+		p.called(use, offered, given)
 	}
 	select {
 	case res := <-c.reply:
@@ -413,7 +415,10 @@ func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
 
 // callStall is how long an interactive run may hold a call of the agent's
 // tool that no reply has told the agent of: Claude Code waits on it, and
-// only the agent can answer it, so the turn would wait for ever.
+// only the agent can answer it, so the turn would wait for ever. A call
+// tells itself within callFirst of being made (whole.go), so this is the
+// last resort for one that can't: Claude Code gave it no tool_use id, or
+// it came with no input and its message was never written.
 var callStall = 10 * time.Second
 
 // stalled says whether the run waits on such a call.

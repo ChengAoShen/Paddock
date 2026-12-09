@@ -45,8 +45,9 @@ import (
 //     also says when a message was taken, when a turn ended
 //     (turn_duration) and when it failed (a <synthetic> API error).
 //   - Without the tap, a call of the agent's tool the transcript doesn't
-//     show in time tells itself (whole.go): Claude Code writes the message
-//     calling it only once the call is answered.
+//     show in time tells itself (whole.go): Claude Code may write the
+//     message calling it only once the call is answered; a call of a
+//     message left out for that tells itself as it is made.
 
 // how long Claude Code may take to show its prompt, a pasted message to
 // show in it, and a sent one to reach its transcript
@@ -75,12 +76,15 @@ type tuiProc struct {
 	whole     *wholeMsg
 	model     string
 	// the agent's calls Claude Code made (called), those tail holds until
-	// their message shows, the ids of those that told themselves and those
-	// the transcript showed, and the usage of left-out messages (whole.go)
+	// they are told, the ids of those that told themselves and of every
+	// call the client was shown, the calls of left-out messages not shown
+	// yet (their input as written), and the usage of left-out messages
+	// (whole.go)
 	calls   chan heldCall
 	held    []heldCall
 	told    map[string]bool
-	seenUse map[string]bool
+	given   map[string]bool
+	written map[string]json.RawMessage
 	owed    map[string]float64
 	listed  <-chan struct{}
 	errs    io.Writer
@@ -191,7 +195,7 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir st
 	}
 	p := &tuiProc{sid: newSessionID(), projects: filepath.Join(configHome(configDir), "projects"), tap: tp, listed: listed,
 		errs: errs, rowsCh: make(chan struct{}, 1), done: make(chan struct{}), calls: make(chan heldCall, 64),
-		told: map[string]bool{}, seenUse: map[string]bool{}, owed: map[string]float64{}}
+		told: map[string]bool{}, given: map[string]bool{}, written: map[string]json.RawMessage{}, owed: map[string]float64{}}
 	for i := 0; i+1 < len(pargs); i++ {
 		if pargs[i] == "--model" {
 			p.model = pargs[i+1]
