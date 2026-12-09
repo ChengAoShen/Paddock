@@ -27,7 +27,10 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 	p := Glass(c, ui.Column(c).Absolute().Left(InsetPx).Top(BarH+InsetPx).Bottom(InsetPx).Width(width).
 		Radius(RPanel).Padding(14, pad).Gap(2).ZIndex(1)).Label(T("Main navigation"))
 	if a.nav.overlay {
-		p.ZIndex(2).Shadow(0, 12, 48, 0, ui.RGBA(0, 0, 0, .18))
+		// Shown over the page (a narrow window): solid, as a sheet is. The
+		// panel's glass is see-through and the page's title and controls
+		// showed through the navigation.
+		p.ZIndex(2).Background(k.GlassBG.Over(k.SheetBG)).Shadow(0, 12, 48, 0, ui.RGBA(0, 0, 0, .18))
 	}
 	p.Children(func() {
 		// The scroll view reaches into the panel's padding on the right, so
