@@ -75,11 +75,9 @@ func classify(m translate.MsgRequest, raw []byte, model string, heavyTokens int)
 		why = append(why, reason)
 	}
 
-	switch e := effortOf(m, raw); e {
-	case "high", "xhigh", "max": // the agent's own say outweighs guesses
-		add(4, "effort "+e)
-	case "minimal", "low", "none":
-		add(-2, "effort "+e)
+	effort := effortOf(m, raw)
+	if effort == "minimal" || effort == "low" || effort == "none" {
+		add(-2, "effort "+effort)
 	}
 
 	ctx := contextTokens(m)
@@ -96,6 +94,8 @@ func classify(m translate.MsgRequest, raw []byte, model string, heavyTokens int)
 		add(2, fmt.Sprintf("long prompt (~%dk tokens)", turnTokens/1000))
 	case turnTokens >= 400:
 		add(1, "long prompt")
+	case turn != "" && turnTokens < 8 && len(m.Messages) <= 2:
+		add(-2, "very short prompt")
 	case turn != "" && turnTokens < 15 && len(m.Messages) <= 2:
 		add(-1, "short prompt")
 	}
@@ -116,6 +116,16 @@ func classify(m translate.MsgRequest, raw []byte, model string, heavyTokens int)
 		add(min(len(ws)+1, 3), `"`+strings.Join(ws, `", "`)+`"`)
 	} else if w := lightWords.FindString(turn); w != "" {
 		add(-2, `"`+strings.ToLower(w)+`"`)
+	}
+
+	// A high effort is one signal among the others (+2): it adds to a
+	// request something else already marks as more than routine, and
+	// alone it neither makes a request heavy nor lifts a trivial one out
+	// of light. Claude Code asks effort high on every request, "what is
+	// 2+2?" too.
+	if (effort == "high" || effort == "xhigh" || effort == "max") && score > 0 {
+		score += 2
+		why = append([]string{"effort " + effort}, why...)
 	}
 
 	d := difficulty{Tier: TierStandard, Score: score}

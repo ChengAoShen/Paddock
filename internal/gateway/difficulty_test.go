@@ -39,9 +39,11 @@ func TestClassify(t *testing.T) {
 		{"typo with tools", req("group/auto", tools, user("fix the typo in README")), TierLight, `"typo"`},
 		{"plain task", req("group/auto", tools, user("add a --verbose flag to the CLI that prints each step")), TierStandard, ""},
 		{"why question", req("group/auto", tools, user("why does the server drop connections after an hour?")), TierStandard, `"why"`},
-		{"high effort", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user("add a flag")), TierHeavy, "effort high"},
-		{"responses xhigh", req("group/auto", tools+`,"reasoning":{"effort":"xhigh"}`, user("add a flag")), TierHeavy, "effort xhigh"},
-		{"thinking budget", req("group/auto", tools+`,"thinking":{"type":"enabled","budget_tokens":32000}`, user("add a flag")), TierHeavy, "effort high"},
+		{"high effort alone", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user(standardAsk)), TierStandard, ""},
+		{"high effort, trivial", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user("add a flag")), TierLight, "very short prompt"},
+		{"high effort and a heavy word", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user("why does the server drop connections after an hour?")), TierHeavy, `effort high, short prompt, "why"`},
+		{"responses xhigh and a long prompt", req("group/auto", tools+`,"reasoning":{"effort":"xhigh"}`, user(strings.Repeat("add a flag that prints each step. ", 60))), TierHeavy, "effort xhigh"},
+		{"thinking budget and a long code block", req("group/auto", tools+`,"thinking":{"type":"enabled","budget_tokens":32000}`, user("tidy this:\n"+code)), TierHeavy, "effort high"},
 		{"low effort", req("group/auto", tools+`,"reasoning_effort":"low"`, user("add a flag")), TierLight, "effort low"},
 		{"huge context", req("group/auto", tools, user(big), `{"role":"assistant","content":"ok"}`, user("go on")), TierHeavy, "k-token context"},
 		{"architecture + long code", req("group/auto", tools, user("Redesign the architecture of this module:\n"+code)), TierHeavy, "long code block"},
@@ -97,6 +99,52 @@ func TestClassifyAgentTurn(t *testing.T) {
 		d := classify(m, []byte(c.body), m.Model, 0)
 		if d.Tier != c.tier || !strings.Contains(d.Reason, c.why) {
 			t.Errorf("%s: %s (%q, score %d), want %s with %q", c.name, d.Tier, d.Reason, d.Score, c.tier, c.why)
+		}
+	}
+}
+
+// TestClassifyAgentDefaults replays GROUPS-TEST's prompts as Claude Code
+// 2.1.340 and Codex 0.172.0 sent them at their default effort. Claude Code
+// asks effort high on every request; when that alone made a request heavy
+// (+4), "what is 2+2?" went to the strongest model and 5 of its 7 default
+// requests did. Now: a trivial question is light for both, a real
+// refactor or debug heavy, the in-between standard.
+func TestClassifyAgentDefaults(t *testing.T) {
+	long := "Refactor the scheduler architecture and explain why it deadlocks under concurrent load; propose a migration plan. " +
+		strings.Repeat("The worker pool takes lock A then lock B while the reaper takes B then A. ", 120)
+	prompts := []struct{ id, text, tier string }{
+		{"P1", "what is 2+2?", TierLight},
+		{"P2", "fix the typo in README: teh -> the", TierLight},
+		{"P3", "add a --verbose flag to the CLI that prints each step", TierStandard},
+		{"P4", long, TierHeavy},
+		{"P5", "USE_TOOL: run echo hi and tell me the output", TierStandard},
+		{"debug", "debug why the server deadlocks when two workers take the same locks in opposite order", TierHeavy},
+	}
+	text := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	claude := func(p string) string { // Claude Code: a reminder beside the typed text, its environment as a message, effort high
+		return `{"model":"group/auto","max_tokens":32000,"output_config":{"effort":"high"},"tools":[{"name":"Bash"},{"name":"Edit"},{"name":"Read"}],
+			"system":[{"type":"text","text":"You are Claude Code, Anthropic's official CLI for Claude."}],"messages":[
+			{"role":"user","content":[{"type":"text","text":"<system-reminder>\nAs you answer the user's questions, you can use the following context...\n</system-reminder>"},{"type":"text","text":` + text(p) + `}]},
+			{"role":"system","content":[{"type":"text","text":"# Environment\nYou have been invoked in the following environment"}]}]}`
+	}
+	codex := func(p string) string { // Codex: its environment beside the typed text, no effort
+		return `{"model":"group/auto","max_tokens":32000,"tools":[{"name":"shell"},{"name":"apply_patch"}],
+			"system":"You are Codex, based on GPT-5.","messages":[
+			{"role":"user","content":[{"type":"text","text":"<environment_context>\n  <cwd>/tmp/x</cwd>\n</environment_context>"},{"type":"text","text":` + text(p) + `}]}]}`
+	}
+	for _, agent := range []struct {
+		name string
+		body func(string) string
+	}{{"claude code", claude}, {"codex", codex}} {
+		for _, p := range prompts {
+			body := agent.body(p.text)
+			var m translate.MsgRequest
+			if err := json.Unmarshal([]byte(body), &m); err != nil {
+				t.Fatalf("%s %s: %v", agent.name, p.id, err)
+			}
+			if d := classify(m, []byte(body), m.Model, 0); d.Tier != p.tier {
+				t.Errorf("%s %s: %s (%q, score %d), want %s", agent.name, p.id, d.Tier, d.Reason, d.Score, p.tier)
+			}
 		}
 	}
 }
