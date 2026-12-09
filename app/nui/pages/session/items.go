@@ -587,20 +587,17 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		}
 		userBubble(c, p, it)
 	case "agent":
-		// A goal's echo and verdict are Paddock's machinery: the echo is
-		// the goal's quiet line, the verdict the goal strip's state.
+		// A goal's echo and verdict are Paddock's machinery: the goal's
+		// prompt above is its quiet line already (one per round), the
+		// verdict is the goal strip's state.
 		echo, reply := client.GoalReply(it.Text)
 		if echo != "" {
 			if strings.TrimSpace(reply) == "" && len(it.Images) == 0 {
-				quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(echo), " "), 80), it.Text)
 				break
 			}
-			ui.Column(c).Gap(8).Children(func() {
-				quietLine(c, "pin", nui.T("Goal")+" · "+nui.MidTrunc(strings.Join(strings.Fields(echo), " "), 80), it.Text)
-				own := *it
-				own.Text = reply
-				itemView(c, p, st, w, &own, streaming)
-			})
+			own := *it
+			own.Text = reply
+			itemView(c, p, st, w, &own, streaming)
 			break
 		}
 		if strings.TrimSpace(reply) == "" && len(it.Images) == 0 {

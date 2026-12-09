@@ -7,8 +7,9 @@ import "strings"
 // program says the whole of it back as a reply ("Goal set: … (Paddock:
 // when the goal is fully met …)"), and the agent ends its last reply with
 // its verdict, "GOAL DONE" or "GOAL BLOCKED: why". Both are Paddock's
-// machinery, not the agent's answer: the page shows the echo as the goal's
-// quiet line and leaves the verdict out (the goal's strip shows the state).
+// machinery, not the agent's answer: the page leaves the echo out (the
+// goal's prompt is the round's quiet line) and the verdict too (the goal's
+// strip shows the state).
 
 const (
 	goalNoteStart = "(Paddock: when the goal is fully met"
