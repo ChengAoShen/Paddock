@@ -516,7 +516,7 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 	})
 	startCard := card(c, "start")
 	if pin {
-		startCard.Sticky().Bottom(8)
+		startCard.Sticky().Bottom(8).Background(k.SheetBG) // the sheet: what scrolls behind does not show through
 	}
 	startCard.Children(func() {
 		// The agents' permissions, as their rows set them.
