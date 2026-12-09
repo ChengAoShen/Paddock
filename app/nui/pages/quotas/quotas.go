@@ -89,7 +89,10 @@ func view(c *ui.Context, p *nui.Page) {
 				stat(c, fmt.Sprint(rest), nui.T("Resting"), col)
 				stat(c, tokens(toks), nui.T("Tokens today"), ui.Color{})
 				if pay && (w.CostUSD > 0 || w.CostCNY > 0) {
-					stat(c, money(w.CostUSD, w.CostCNY), nui.T("Pay-as-you-go"), ui.Color{})
+					// What the requests come to at the providers' API
+					// prices: a subscription's are not billed so, so not
+					// "pay-as-you-go".
+					stat(c, money(w.CostUSD, w.CostCNY), nui.T("At API prices"), ui.Color{})
 				}
 			})
 		}
@@ -340,12 +343,18 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 		ui.Row(c).Gap(10).Children(func() {
 			nui.Mark(c, a.Icon, a.Provider, 34)
 			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
-				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).Wrap().Tooltip(a.Mask)
+				// One line, whole in its tooltip: an email broken across
+				// lines read as two names.
+				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(a.Label + "  " + a.Mask))
+				// Its plan; with none, whose sign-in an email is (the
+				// provider's id said nothing the name did not).
 				sub := a.Plan
-				if sub == "" {
-					sub = a.Provider
+				if sub == "" && strings.Contains(a.Label, "@") {
+					sub = nui.VendorName(a.Kind, "")
 				}
-				ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+				if sub != "" {
+					ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+				}
 			})
 			switch {
 			case rest:
@@ -359,11 +368,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(menu, cardMenuLook(c))
 			}
 		})
-		line := a.Provider
 		if a.Requests > 0 {
-			line += " · " + nui.T("{0} requests today", a.Requests)
+			ui.Text(c, nui.T("{0} requests today", a.Requests)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 		}
-		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 		if own != nil {
 			ownSwitch(c, p, p.Workspace(), *own, full)
 		}

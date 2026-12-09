@@ -167,17 +167,18 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	nui.Panel(c).Grow(1).Children(func() {
 		ui.Column(c).Grow(1).MinHeight(0).Padding(18, 20, 12, 20).Gap(10).Children(func() {
-			nui.PageHead(c, nui.T("Conversations"), "", func() {
-				if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnMd).Clicked() {
-					openImport(p)
-				}
-			}).Margin(4, 0, 6, 0).Tooltip(nui.T("Every conversation of every project and agent"))
+			nui.PageHead(c, nui.T("Conversations"), "", nil).Margin(4, 0, 6, 0).Tooltip(nui.T("Every conversation of every project and agent"))
 			if !f.any() {
 				inbox(c, p)
 			}
-			ui.Row(c).Gap(10).Children(func() {
+			// The search, which ones, and the page's action at the right.
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 				nui.SearchField(c, &f.q, placeholder).Grow(1).MaxWidth(560)
 				archSeg(c, f)
+				ui.Spacer(c)
+				if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnSm).Clicked() {
+					openImport(p)
+				}
 			})
 			ui.Row(c).Gap(8).Wrap().Children(func() {
 				if w != nil {

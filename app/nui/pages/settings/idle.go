@@ -1,0 +1,88 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// oldHubErr: the Hub has no such route (a Paddock older than this app's),
+// or the source has no such thing at all.
+func oldHubErr(err error) bool {
+	if errors.Is(err, client.ErrUnsupported) || errors.Is(err, client.ErrOldHub) {
+		return true
+	}
+	s := err.Error()
+	return strings.Contains(s, "404") || strings.Contains(s, "405") || strings.Contains(s, "not supported")
+}
+
+const idleKey = "reclaim-idle"
+
+// idleChoices are the idle times offered, in minutes (0: never).
+var idleChoices = []int{15, 30, 60, 120, 0}
+
+func idleLabel(n int) string {
+	switch {
+	case n == 0:
+		return nui.T("Never")
+	case n == 60:
+		return nui.T("1 hour")
+	case n%60 == 0:
+		return nui.T("{0} hours", n/60)
+	}
+	return nui.T("{0} min", n)
+}
+
+// teams is the Hub's handling of team members: how long a finished member
+// stays idle before it sleeps (GET/PUT /v1/reclaim). Only on a source
+// whose Hub does it, and once it has answered.
+func teams(c *ui.Context, p *nui.Page) {
+	if _, ok := p.App.Backend().Source().(client.IdleStopper); !ok {
+		return
+	}
+	d := nui.Load(p.App, idleKey, func(ctx context.Context, s client.Source) (int, error) {
+		is, ok := s.(client.IdleStopper)
+		if !ok {
+			return 0, client.ErrUnsupported
+		}
+		return is.IdleMinutes(ctx)
+	})
+	if !d.Ready || (d.Err != nil && oldHubErr(d.Err)) {
+		return
+	}
+	nui.GroupHead(c, nui.T("Teams"))
+	nui.CardList(c, func() {
+		nui.SettingRow(c, nui.T("Sleep a member after it is idle for"), nui.T("A finished member sleeps and wakes when it gets a message."), func() {
+			if d.Err != nil {
+				nui.Faint(c, nui.T("Shown once the Hub answers."))
+				return
+			}
+			cur := strconv.Itoa(d.Value)
+			var opts []nui.Option
+			known := false
+			for _, n := range idleChoices {
+				opts = append(opts, nui.Option{Value: strconv.Itoa(n), Label: idleLabel(n)})
+				known = known || n == d.Value
+			}
+			if !known {
+				opts = append(opts, nui.Option{Value: cur, Label: idleLabel(d.Value)})
+			}
+			if nui.Dropdown(c, &cur, opts, nui.DropdownOpts{}).Changed() {
+				n, _ := strconv.Atoi(cur)
+				p.App.Do(func(ctx context.Context, s client.Source) error {
+					is, ok := s.(client.IdleStopper)
+					if !ok {
+						return client.ErrUnsupported
+					}
+					return is.SetIdleMinutes(ctx, n)
+				}, func() { p.App.Reload(idleKey) })
+			}
+		})
+	})
+}

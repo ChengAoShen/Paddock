@@ -56,37 +56,47 @@ func allowanceWhy(why string) string {
 	return nui.T("failing")
 }
 
-// allowancePanel is the waiting session's card: until when, who rests and
-// why, and Stop waiting.
+// allowancePanel is the waiting session's card, saying it once: who
+// rests, until when, and Stop waiting (the conversation's line above it
+// already says the allowance ran out; that Paddock goes on by itself is
+// its tooltip).
 func allowancePanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, full bool) {
 	k := nui.Tok(c)
 	a := d.Allowance
 	id := d.Agent.ID
-	ui.Column(c).Gap(6).Padding(10, 14).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.OrangeFG).MaxWidth(640).
-		Label(nui.T("Waiting for allowance")).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+	var lines []string
+	for _, r := range a.Resting {
+		line := r.Account + " · " + allowanceWhy(r.Why)
+		if !r.Until.IsZero() {
+			line += " · " + nui.T("until {0}", allowanceClock(r.Until))
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		lines = []string{nui.T("Out of allowance, back at {0}", allowanceClock(a.Until))}
+	}
+	stop := func(size nui.BtnSize) ui.Element {
+		b := nui.Btn(c, nui.T("Stop waiting"), "", nui.BtnGhost, size).Shrink(0)
+		if b.Clicked() {
+			control(p, id, "cancel")
+		}
+		return b
+	}
+	ui.Column(c).Gap(4).Padding(8, 14).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.OrangeFG).
+		Label(nui.T("Waiting for allowance")).Tooltip(nui.T("Paddock continues this conversation by itself then.")).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			nui.Icon(c, "clock", 14).TextColor(k.OrangeFG)
-			ui.Text(c, nui.T("Out of allowance, back at {0}", allowanceClock(a.Until))).FontSize(nui.FSSm).TextColor(k.Text).Shrink(1)
-		})
-		for _, r := range a.Resting {
-			line := r.Account + " · " + allowanceWhy(r.Why)
-			if !r.Until.IsZero() {
-				line += " · " + nui.T("until {0}", allowanceClock(r.Until))
-			}
-			nui.Faint(c, line)
-		}
-		nui.Faint(c, nui.T("Paddock continues this conversation by itself then."))
-		if !full {
-			return
-		}
-		ui.Row(c).Justify(ui.End).Children(func() {
-			b := nui.Btn(c, nui.T("Stop waiting"), "", nui.BtnGhost, nui.BtnSm)
-			if p.Phone {
-				b.MinHeight(44)
-			}
-			if b.Clicked() {
-				control(p, id, "cancel")
+			ui.Text(c, lines[0]).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).Shrink(1).MinWidth(0)
+			if full && !p.Phone {
+				stop(nui.BtnSm)
 			}
 		})
+		for _, l := range lines[1:] {
+			nui.Faint(c, l).Margin(0, 0, 0, 22)
+		}
+		if full && p.Phone {
+			// A phone's button on a row of its own, finger-sized.
+			ui.Row(c).Justify(ui.End).Children(func() { stop(nui.BtnSm).MinHeight(44) })
+		}
 	})
 }

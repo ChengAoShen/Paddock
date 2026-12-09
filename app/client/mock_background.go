@@ -71,6 +71,26 @@ func (m *Mock) ControlGoal(ctx context.Context, id, action, objective string, ch
 	return nil
 }
 
+func (m *Mock) SetGoalWithImages(ctx context.Context, id, objective, check string, images []ImageInput) error {
+	if err := m.ControlGoal(ctx, id, GoalSet, objective, check); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.goalImages == nil {
+		m.goalImages = map[string]int{}
+	}
+	m.goalImages[id] = len(images)
+	return nil
+}
+
+// GoalImageCount is how many pictures the session's goal was set with.
+func (m *Mock) GoalImageCount(id string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.goalImages[id]
+}
+
 // goalLocked sets, pauses, resumes or stops a sample session's goal, as
 // agentd does: the program's own for Claude Code and Codex, Paddock's
 // rounds for the others; stopping one that has ended takes it away.

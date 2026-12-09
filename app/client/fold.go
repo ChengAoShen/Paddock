@@ -251,6 +251,10 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		case t.ErrorKind == "allowance": // the allowance event told it, with when it goes on
 		case t.Error != "":
 			c.add(Item{Kind: "error", Time: e.Time, Text: t.Error})
+		case t.StopReason == "cancelled":
+			// Stopped: a quiet line says so (the working line just went).
+			c.signIn = nil
+			c.add(Item{Kind: "notice", Time: e.Time, Text: zh("Stopped"), Note: &Note{Kind: "stopped", Severity: "info", Title: "Stopped"}})
 		default:
 			c.signIn = nil // a turn went through
 		}

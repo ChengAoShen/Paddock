@@ -818,7 +818,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 }
 
 var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "model_refused": "cpu", "title": "rename",
-	"account": "person.crop.circle", "task": "terminal"}
+	"account": "person.crop.circle", "task": "terminal", "stopped": "stop"}
 
 // noteText words a note (client.Note): what happened around the
 // conversation, in the page's language. A notice is in the agent's words.

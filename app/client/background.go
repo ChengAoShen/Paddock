@@ -173,6 +173,12 @@ type BackgroundOps interface {
 	ControlGoal(ctx context.Context, sessionID, action, objective string, check ...string) error
 }
 
+// GoalImages is a source that sets a goal with pictures, which go with the
+// prompt that starts it.
+type GoalImages interface {
+	SetGoalWithImages(ctx context.Context, sessionID, objective, check string, images []ImageInput) error
+}
+
 // Commands of Codex's that Paddock's menus send as messages, to Paddock's
 // Codex driver and the Codex ACP adapter alike.
 const (
@@ -204,6 +210,23 @@ func (l *Live) ControlGoal(ctx context.Context, id, action, objective string, ch
 	}
 	err := l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/goal", body, nil)
 	return oldHub(err)
+}
+
+func (l *Live) SetGoalWithImages(ctx context.Context, id, objective, check string, images []ImageInput) error {
+	type img struct {
+		Data string `json:"data"`
+		Mime string `json:"mime_type"`
+	}
+	body := struct {
+		Action    string `json:"action"`
+		Objective string `json:"objective"`
+		Check     string `json:"check,omitempty"`
+		Images    []img  `json:"images,omitempty"`
+	}{Action: GoalSet, Objective: objective, Check: strings.TrimSpace(check)}
+	for _, im := range images {
+		body.Images = append(body.Images, img{im.Data, im.Mime})
+	}
+	return oldHub(l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/goal", body, nil))
 }
 
 // oldHub is err, or ErrOldHub when the Hub has no such route.

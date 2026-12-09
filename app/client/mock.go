@@ -40,6 +40,10 @@ type Mock struct {
 	// gen counts a session's turns: a turn that was stopped finds another
 	// number when its time is up, and ends without a word.
 	gen map[string]int
+	// goalImages counts the pictures each session's goal was set with.
+	goalImages map[string]int
+	// idle is the sample's idle stop once set (minutes).
+	idle *int
 	// Speed scales the mock's pace; tests set it high.
 	delay time.Duration
 	// sides are the sessions' side threads, by session (mock_side.go).
@@ -743,7 +747,11 @@ func (m *Mock) Control(ctx context.Context, id, action string) error {
 	}
 	if d := m.st.sessions[id]; d != nil {
 		d.Busy = a.Status == StatusRunning
-		m.addItemLocked(id, Item{Kind: "notice", Text: a.Activity})
+		if action == "cancel" { // as agentd's stopped turn folds (fold.go)
+			m.addItemLocked(id, Item{Kind: "notice", Text: zh("Stopped"), Note: &Note{Kind: "stopped", Severity: "info", Title: "Stopped"}})
+		} else {
+			m.addItemLocked(id, Item{Kind: "notice", Text: a.Activity})
+		}
 	}
 	m.recomputeTasksLocked()
 	m.notify(Change{Kind: "workspace"})

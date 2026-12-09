@@ -145,6 +145,8 @@ type GoalRequest struct {
 	Objective string `json:"objective,omitempty"`
 	MaxRounds int    `json:"max_rounds,omitempty"`
 	Check     string `json:"check,omitempty"`
+	// Images, to set, go with the prompt that starts the goal.
+	Images []ImageInput `json:"images,omitempty"`
 }
 
 // Goal sets, pauses, resumes or stops the session's goal. It answers at
@@ -168,7 +170,11 @@ func (m *Manager) Goal(ctx context.Context, id string, req GoalRequest) error {
 	}
 	switch req.Action {
 	case "set":
-		return s.setGoal(req.Objective, req.MaxRounds, strings.TrimSpace(req.Check))
+		imgs, err := m.attachImages(req.Images)
+		if err != nil {
+			return badRequest(err)
+		}
+		return s.setGoal(req.Objective, req.MaxRounds, strings.TrimSpace(req.Check), imgs...)
 	case "pause":
 		return s.endGoal(GoalPaused)
 	case "resume":
@@ -229,7 +235,7 @@ func (s *Session) goalChanged() {
 }
 
 // setGoal makes objective the session's goal, in place of any it had.
-func (s *Session) setGoal(objective string, maxRounds int, check string) error {
+func (s *Session) setGoal(objective string, maxRounds int, check string, images ...Attachment) error {
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
@@ -238,6 +244,7 @@ func (s *Session) setGoal(objective string, maxRounds int, check string) error {
 	goalTurn := s.dropGoalPromptsLocked()
 	g := &SessionGoal{Objective: objective, State: GoalRunning, Started: time.Now().UTC(), MaxRounds: maxRounds, Check: check}
 	s.meta.Goal = g
+	s.goalImages = images
 	s.stopGoalTimerLocked()
 	s.mu.Unlock()
 	s.goalChanged()
@@ -295,12 +302,16 @@ func (s *Session) beginGoal(started time.Time) {
 		// Claude Code then gives it, "/goal").
 		s.meta.Title, s.meta.TitleKept = PromptTitle(g.Objective), true
 	}
+	var imgs []Attachment
+	if ok {
+		imgs, s.goalImages = s.goalImages, nil
+	}
 	s.mu.Unlock()
 	if !ok {
 		return
 	}
 	s.goalChanged()
-	_ = s.enqueue(PromptRecord{Text: s.goalPrompt(g, ""), Origin: OriginGoal}, false)
+	_ = s.enqueue(PromptRecord{Text: s.goalPrompt(g, ""), Origin: OriginGoal, Images: imgs}, false)
 }
 
 // goalPrompt is what starts the goal, or a round of it: "/goal …" for the
