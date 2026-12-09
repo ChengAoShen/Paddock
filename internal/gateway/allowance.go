@@ -291,5 +291,6 @@ func promoWords(msg string) string {
 			break
 		}
 	}
-	return strings.TrimSpace(b.String())
+	// Codex goes on ", or try again at <time>": no full stop before it
+	return strings.TrimRight(strings.TrimSpace(b.String()), ".")
 }

@@ -129,6 +129,10 @@ type Session struct {
 	// (signin.go); adopt: when the user lets it go on, the next turn that
 	// goes through makes the current sign-in the session's.
 	signInHold, adopt bool
+	// allow: the session waits for allowance (allowance.go) until the
+	// timer sends the agent on.
+	allow      *AllowanceWait
+	allowTimer *time.Timer
 	// Paddock's own auto-compaction (autocompact.go): the context use the
 	// agent last reported, the command it lists to compact, a turn that
 	// ended and was not yet looked at, a compaction running, and the use
@@ -169,6 +173,10 @@ func (s *Session) Meta() Meta {
 	meta.QueuePaused = (s.paused || s.signInHold) && len(s.queue) > 0
 	meta.Steer = s.steer
 	meta.AutoCompact = s.autoCompactLocked()
+	if s.allow != nil {
+		w := *s.allow
+		meta.Allowance = &w
+	}
 	return meta
 }
 
@@ -507,6 +515,10 @@ func (s *Session) shutdown() {
 		s.grantTimer.Stop()
 		s.grantTimer = nil
 	}
+	if s.allowTimer != nil {
+		s.allowTimer.Stop()
+		s.allowTimer, s.allow = nil, nil
+	}
 	dropped := s.meta.ModeGrant != nil
 	s.m.dropGrant(&s.meta)
 	for ch := range s.subs {
@@ -549,6 +561,9 @@ func (s *Session) stop() {
 // first too and goes on (a message sent after a Stop is what the user
 // wants now, and the prompts held back follow it).
 func (s *Session) enqueue(p PromptRecord, first bool) error {
+	if p.Origin != OriginAllowance {
+		s.endAllowanceWait("cleared") // what is sent now is tried now
+	}
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
@@ -738,7 +753,7 @@ func (s *Session) poke() {
 func (s *Session) next() (PromptRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ready || s.stopped || s.paused || s.signInHold || len(s.queue) == 0 {
+	if !s.ready || s.stopped || s.paused || s.signInHold || s.allow != nil || len(s.queue) == 0 {
 		return PromptRecord{}, false
 	}
 	p := s.queue[0]
@@ -814,8 +829,22 @@ func (s *Session) turn(p PromptRecord) {
 	}
 	s.publish(EventPrompt, p)
 	s.setStatus(StatusRunning, "")
+	started := time.Now()
 	res, err := c.Prompt(context.Background(), meta.ACPSession, blocks)
 	end := map[string]any{}
+	// Out of allowance: the gateway ended the turn (whatever the agent
+	// made of it) and the session waits until the allowance is back.
+	var wait *AllowanceWait
+	if cancelled := err == nil && res.StopReason == acp.StopCancelled; !cancelled {
+		wait = s.allowanceAfter(started)
+	}
+	if wait != nil {
+		end["error_kind"] = ErrorKindAllowance
+		end["allowance"] = wait
+		if err == nil {
+			end["error"] = wait.Message
+		}
+	}
 	if err != nil {
 		end["error"] = err.Error()
 		if refusal(err) {
@@ -842,6 +871,9 @@ func (s *Session) turn(p PromptRecord) {
 	s.mu.Lock()
 	stopped := s.stopped
 	s.mu.Unlock()
+	if wait != nil && !stopped {
+		s.waitForAllowance(wait) // before idle: nothing queued starts meanwhile
+	}
 	if !stopped {
 		s.setStatus(StatusIdle, "")
 	}
@@ -928,6 +960,7 @@ const (
 // cancel stops the current turn; queue says what becomes of the waiting
 // prompts.
 func (s *Session) cancel(queue int) error {
+	waited := s.endAllowanceWait("cancelled")
 	s.mu.Lock()
 	if len(s.queue) > 0 && queue != cancelKeep {
 		if queue == cancelDrop {
@@ -937,8 +970,11 @@ func (s *Session) cancel(queue int) error {
 		}
 		s.publishQueueLocked()
 	}
-	c, sid := s.client, s.meta.ACPSession
+	c, sid, running := s.client, s.meta.ACPSession, s.running
 	s.mu.Unlock()
+	if waited && !running {
+		return nil // no turn ran: the wait was what there was to stop
+	}
 	if c == nil || sid == "" {
 		return errors.New("session not started")
 	}
