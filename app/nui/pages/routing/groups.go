@@ -171,6 +171,7 @@ func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g cli
 		if !edit {
 			return
 		}
+		ui.Spacer(c) // the buttons sit at the card's bottom, whatever its row's height
 		ui.Row(c).Gap(6).Wrap().Margin(4, 0, 0, 0).Children(func() {
 			if g.Automatic {
 				if nui.Btn(c, nui.T("Customise"), "pin", nui.BtnDefault, nui.BtnSm).Clicked() {
@@ -213,7 +214,7 @@ func groupBody(c *ui.Context, g client.Group) {
 					ref := g.Tiers.Ref(t[0])
 					pick := g.Picks[t[0]]
 					shown := ref
-					if pick != "" && (g.Automatic || strings.HasPrefix(ref, "group/")) {
+					if pick != "" && (g.Automatic || ref == "" || strings.HasPrefix(ref, "group/")) {
 						shown = pick
 					}
 					if shown == "" {
@@ -225,6 +226,13 @@ func groupBody(c *ui.Context, g client.Group) {
 					ui.Text(c, shortRef(shown)).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 					if g.Automatic && ref != "" && !strings.HasPrefix(ref, "group/") {
 						nui.Icon(c, "pin", 12).TextColor(k.AccentInk).Tooltip(nui.T("Pinned"))
+					}
+					// An empty tier: the group's other tiers serve it; a tier that
+					// serves nothing now says what took its place.
+					if fb := g.TierFallback[t[0]]; fb != "" {
+						nui.Faint(c, nui.T("stand-in")).TextColor(k.OrangeFG).Shrink(0).SingleLine().Tooltip(fb)
+					} else if ref == "" && !g.Automatic {
+						nui.Faint(c, nui.T("not set")).Shrink(0).SingleLine().Tooltip(nui.T("This tier is not set: the group's other tiers serve it"))
 					}
 				})
 			}

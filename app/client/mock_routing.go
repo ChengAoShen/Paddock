@@ -22,6 +22,8 @@ func mockGroups() []Group {
 			Picks: map[string]string{"": "claude/claude-haiku-5-5"}},
 		{ID: "coding", Strategy: "smart", Models: []string{"codex/gpt-6.2-sol", "claude/claude-sonnet-5-5", "zhipu-coding/glm-5.3", "minimax/MiniMax-M3"}},
 		{ID: "cheap", Strategy: "pace", Models: []string{"deepseek/deepseek-v4-pro", "minimax/MiniMax-M3", "hunyuan/hunyuan-t1", "ollama/qwen3-coder:30b"}},
+		{ID: "review", Models: []string{}, Tiers: &Tiers{Light: "claude/claude-haiku-5-5", Heavy: "claude/claude-opus-5-5"},
+			Picks: map[string]string{"light": "claude/claude-haiku-5-5", "standard": "claude/claude-opus-5-5", "heavy": "claude/claude-opus-5-5"}},
 		{ID: "vision", Strategy: "order", Models: []string{"codex/gpt-5.1", "claude/claude-sonnet-5-5", "zhipu-coding/glm-4.5v"}},
 		{ID: "long-context", Strategy: "usage", Models: []string{"kimi-code/kimi-k3", "claude/claude-sonnet-5-5", "deepseek/deepseek-v4-pro"}, Fallback: "group/cheap"},
 	}
