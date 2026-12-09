@@ -115,7 +115,7 @@ func (m *Manager) unwired(a Agent, pool bool) error {
 		return nil
 	}
 	c := agentcfg.Find(catalogID(a.ID))
-	if c == nil || !c.Wireable() || agentcfg.StatusOf(m.defaultsEnv(), c, m.opts.Gateway).State.Gateway {
+	if c == nil || launchWired[RegistryID(c.ID)] || !c.Wireable() || agentcfg.StatusOf(m.defaultsEnv(), c, m.opts.Gateway).State.Gateway {
 		return nil
 	}
 	return badRequest(fmt.Errorf("%s is not wired to the quota pool yet: wire it on the Agent programs page, or choose its own sign-in", a.Name))

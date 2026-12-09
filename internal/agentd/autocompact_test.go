@@ -29,7 +29,8 @@ func compactSession(t *testing.T, env map[string]string, agent string, c *agentc
 	if _, err := m.SetDefault(agent, agentcfg.Default{Settings: agentcfg.Settings{Compact: c}}); err != nil {
 		t.Fatal(err)
 	}
-	meta, err := m.Create(context.Background(), CreateRequest{Agent: agent, Dir: t.TempDir()})
+	// a real program's id (goose) is not wired here: its session is direct
+	meta, err := m.Create(context.Background(), CreateRequest{Agent: agent, Dir: t.TempDir(), Direct: agent != "fake"})
 	if err != nil {
 		t.Fatal(err)
 	}
