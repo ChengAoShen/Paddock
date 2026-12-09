@@ -14,7 +14,7 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Built with Go and MyGo"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/ChengAoShen/Paddock?style=flat-square" alt="MIT License"></a>
 
-**[Website](https://paddock.ing)** &nbsp;·&nbsp; **[Download](https://github.com/ChengAoShen/Paddock/releases/latest)**
+**[Website](https://paddock.ing)** &nbsp;·&nbsp; **[Docs](https://paddock.ing/docs/)** &nbsp;·&nbsp; **[Download](https://github.com/ChengAoShen/Paddock/releases/latest)** &nbsp;·&nbsp; **[X](https://x.com/Paddock_ADE)**
 
 <sub>**English** · [简体中文](README.zh-CN.md)</sub>
 

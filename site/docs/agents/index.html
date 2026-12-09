@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent programs · Paddock Docs</title>
+<meta name="description" content="Paddock drives other vendors&#39; coding agents. Agent programs lists the ones on each machine, installs the common ones, and sets how each starts.">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/agents/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/agents/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/agents/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/" aria-current="page">Agent programs</a>
+    <a href="../library/">Library</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Using Paddock</p>
+<h1>Agent programs</h1>
+<p>Paddock drives other vendors&#39; coding agents. <strong>Agent programs</strong> lists the ones on each machine, installs the common ones, and sets how each starts.</p>
+<h2 id="setup">Install and set up<a class="hash" href="#setup" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li>A program you install shows up by itself. <strong>Install</strong> puts a missing one on the machine (through npm, Homebrew, its own script or winget).</li>
+<li><strong>Set up</strong> points a program at the pool: Paddock changes the program&#39;s own settings to use the gateway, and keeps a copy of each file it changes. <strong>Revert</strong> puts them back. Wired programs list every model of the pool in their own model menu.</li>
+<li>Each program can instead use its <strong>own sign-in</strong>, straight to its vendor, without the pool.</li>
+<li><strong>Defaults</strong> per program: the model it starts with, its mode, reasoning effort and a few of its own settings (when to compact, allowed tools, extra instructions…).</li>
+</ul>
+<h2 id="table">What each program can do in Paddock<a class="hash" href="#table" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Each row is what Paddock saw the program do when it ran it against a test model service, at the version in <strong>Checked</strong>; not what its documentation says. The columns: it <strong>runs here</strong> as a Paddock conversation; it <strong>asks first</strong> in Ask before changes; its changes show as <strong>diffs</strong>; it <strong>switches model</strong> within the conversation; it gets the <strong>team tools</strong>; the <strong>library</strong>&#39;s MCP servers and skills reach it; and Paddock can point its own settings at the <strong>pool</strong>.</p>
+<p>&#34;Not run in Paddock yet&#34; means it was never opened as a Paddock conversation: either it was not run (Antigravity CLI and Gemini CLI are not run on real accounts), or it cannot be one.</p>
+<div class="table wide"><table class="progs">
+<thead><tr><th>Program</th><th>Checked</th><th>Runs here</th><th>Asks first</th><th>Diffs</th><th>Switches model</th><th>Team tools</th><th>Library MCP</th><th>Library skills</th><th>Pool</th></tr></thead>
+<tbody>
+<tr><td><b>Claude Code</b> <code>claude</code></td><td>2.1.340</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Codex CLI</b> <code>codex</code></td><td>0.172.0</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Gemini CLI (legacy)</b> <code>gemini</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Antigravity CLI</b> <code>agy</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>OpenCode</b> <code>opencode</code></td><td>2.4.6</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Qwen Code</b> <code>qwen</code></td><td>0.29.7</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Kimi Code</b> <code>kimi</code></td><td>2.9.1</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>GitHub Copilot CLI</b> <code>copilot</code></td><td>1.0.123</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Crush</b> <code>crush</code><small>No ACP: it can only use the pool and get the Library</small></td><td>0.105.0</td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Factory Droid</b> <code>droid</code><small>Needs its own account&#39;s sign-in</small></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>DeepSeek Harness</b> <code>dsh</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Codewhale</b> <code>codewhale</code><small>It fails when a conversation brings MCP servers, so it gets none</small></td><td>0.10.4</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>MiniMax Code</b> <code>mcode</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Goose</b> <code>goose</code></td><td>1.62.0</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Pi</b> <code>pi</code></td><td>1.8.0</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Hermes Agent</b> <code>hermes</code></td><td>2026.9.24</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="no" title="No">—</span></td><td><span class="no" title="No">—</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>OpenClaw</b> <code>openclaw</code><small>Its ACP goes through its own gateway: use it in its own window</small></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Qoder CLI</b> <code>qoder</code><small>Needs its own account&#39;s sign-in</small></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Cline CLI</b> <code>cline</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Grok Build</b> <code>grok</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Mistral Vibe</b> <code>vibe</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>CodeBuddy Code</b> <code>codebuddy</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Cursor CLI</b> <code>cursor</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Kiro CLI</b> <code>kiro</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Auggie (Augment)</b> <code>auggie</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+</tbody></table></div>
+<p>This table is made from the same records in Paddock&#39;s code as the repository&#39;s own docs, so it changes when they do.</p>
+<h2 id="any-model">Only Claude Code and Codex start on any model<a class="hash" href="#any-model" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Claude Code and Codex run either through their ACP adapters or through Paddock&#39;s own drivers, and they are the only programs that can start on any model in the pool, Claude&#39;s or another vendor&#39;s. The others run the models written into their settings when they were set up.</p>
+<h2 id="limits">Why some cannot<a class="hash" href="#limits" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>Goose</strong>, <strong>Hermes Agent</strong>, <strong>Codewhale</strong>: their changes do not come as diffs.</li>
+<li><strong>Pi</strong> has no MCP, so no team tools and no library servers. Paddock gives it an extension that asks before writing, editing or running a command, in Paddock&#39;s conversations only.</li>
+<li><strong>Codewhale</strong> fails when a conversation brings MCP servers, so it gets none (no team tools, no browser).</li>
+<li><strong>Crush</strong> has no ACP: Paddock wires it to the pool and syncs the library, and you use it in its own window. The same goes for <strong>OpenClaw</strong> (its ACP goes through its own gateway), <strong>Factory Droid</strong> and <strong>Qoder CLI</strong> (they need their own account&#39;s sign-in).</li>
+<li><strong>Kimi Code</strong> writes files without asking in a git workspace by default; Paddock adds ask rules for Write and Edit to its own settings so it asks. Those rules apply in your terminal too.</li>
+</ul>
+<h2 id="tools">Tools Paddock gives<a class="hash" href="#tools" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Every conversation has Paddock&#39;s <code>paddock</code> tool server. A single Agent gets the tools that need no teammate (<code>present</code> to hand you a file, image generation and vision); in a team it also gets the team tools (send a message, read the inbox, delegate, report, consult, share). Programs that do not search the web themselves get <code>web_search</code> and <code>web_fetch</code>. With <strong>Let agents use this browser</strong> on (on the <strong>Browser</strong> page), new conversations on that machine also get browser tools: a browser of their own, apart from your everyday one, where you sign in once and they reuse it. It needs Node.js.</p>
+</article>
+<nav class="dpn"><a class="prev" href="../routing/"><small>Previous</small><b>Routing and groups</b></a><a class="next" href="../library/"><small>Next</small><b>Library</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/agents.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#setup">Install and set up</a><a href="#table">What each program can do in Paddock</a><a href="#any-model">Only Claude Code and Codex start on any model</a><a href="#limits">Why some cannot</a><a href="#tools">Tools Paddock gives</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/agents/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

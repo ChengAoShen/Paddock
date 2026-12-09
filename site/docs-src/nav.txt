@@ -1,0 +1,33 @@
+# The docs' sidebar, in order: "== English | 中文" starts a group, each
+# other line is a page, site/docs-src/{en,zh}/<slug>.md. "index" is the
+# docs' first page. Run go run ./site/tools/docgen after editing.
+
+== Getting started | 开始使用
+index
+install
+first-steps
+concepts
+
+== Using Paddock | 日常使用
+conversations
+teams
+board
+rules
+deliverables
+subscriptions
+routing
+agents
+library
+
+== Machines and phone | 机器和手机
+hub
+phone
+proxy
+
+== Reference | 参考
+shortcuts
+cli
+data
+privacy
+troubleshooting
+faq
