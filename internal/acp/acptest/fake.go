@@ -477,6 +477,28 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		_, _ = fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(text, "usage")), "%d %d", &used, &size)
 		a.reportUse(sid, used, size)
 		return done()
+	case "/goal":
+		// A program's own goal: "/goal clear" clears it; one that begins
+		// "hold" works until the turn is cancelled; "report" tells the
+		// goal as Codex does (goal_update, active then complete); any
+		// other is worked on in the turn and told nothing of (as the
+		// Claude adapter tells only JetBrains AIR).
+		obj := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "/goal"))
+		switch {
+		case obj == "clear":
+			a.say(sid, "goal cleared")
+		case strings.HasPrefix(obj, "hold"):
+			a.say(sid, "goal: working on "+obj)
+			<-ctx.Done()
+			return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+		case strings.HasPrefix(obj, "report"):
+			a.update(sid, map[string]any{"sessionUpdate": acp.UpdateGoal, "goal": acp.Goal{Objective: obj, Status: "active"}})
+			a.say(sid, "goal: working on "+obj)
+			a.update(sid, map[string]any{"sessionUpdate": acp.UpdateGoal, "goal": acp.Goal{Objective: obj, Status: "complete", TokensUsed: 42}})
+		default:
+			a.say(sid, "goal: working on "+obj)
+		}
+		return done()
 	case "/compact", "/compress", "/summarize":
 		a.say(sid, "compacted")
 		if os.Getenv(CompactStuckEnv) != "1" {

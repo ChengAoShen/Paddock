@@ -199,15 +199,15 @@ func TestReviewMenus(t *testing.T) {
 	_ = tt.Click("More")
 	tt.Frame()
 	for _, s := range tt.Menu() {
-		if strings.Contains(s, "Review changes") || strings.Contains(s, "Set a goal") {
+		if strings.Contains(s, "Review changes") {
 			t.Errorf("a session of another agent offers %q", s)
 		}
 	}
 }
 
-// "Set a goal…" asks for the objective and sends it as /goal; the goal bar
-// above the composer shows a goal with its status, Resume sends /goal
-// resume, and on Paddock's driver Pause and Clear go at once.
+// "Set a goal…" asks for the objective and sets it; the goal's line of
+// the work strip over the composer shows it with its state and who runs
+// it, and Resume, Pause and Stop go at once (BackgroundOps.ControlGoal).
 func TestGoalBar(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
@@ -229,8 +229,14 @@ func TestGoalBar(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if !sent(t, m, "a-backend", "/goal Ship passkeys") {
-		t.Fatalf("/goal was not sent: %+v", detail(t, m, "a-backend").Queue)
+	if g := detail(t, m, "a-backend").Goal; g == nil || g.Objective != "Ship passkeys" || g.Status != client.GoalRunning {
+		t.Fatalf("the goal was not set: %+v", g)
+	}
+	tt.Frame()
+	for _, s := range []string{"Goal: Ship passkeys", "Run by Codex itself"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
 	}
 
 	a, m = newAppOn(t, func(m *client.Mock) client.Source { return nativeCodexSample{m} }, "/session/a-flaky", false)
@@ -247,11 +253,8 @@ func TestGoalBar(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if !sent(t, m, "a-flaky", "/goal resume") {
-		t.Fatal("/goal resume was not sent")
-	}
 	deadline := time.Now().Add(5 * time.Second)
-	for detail(t, m, "a-flaky").Goal.Status != "active" {
+	for detail(t, m, "a-flaky").Goal.Status != client.GoalRunning {
 		if time.Now().After(deadline) {
 			t.Fatal("the goal was not resumed")
 		}
@@ -262,10 +265,17 @@ func TestGoalBar(t *testing.T) {
 		t.Fatalf("%v in %q", err, tt.Texts())
 	}
 	tt.Frame()
-	if g := detail(t, m, "a-flaky").Goal; g.Status != "paused" || sent(t, m, "a-flaky", "/goal pause") {
+	if g := detail(t, m, "a-flaky").Goal; g.Status != client.GoalPaused {
 		t.Errorf("Pause did not go at once: %+v", g)
 	}
-	if err := tt.Click("Clear the goal"); err != nil {
+	if err := tt.Click("Stop the goal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if g := detail(t, m, "a-flaky").Goal; g == nil || g.Status != client.GoalStopped {
+		t.Fatalf("not stopped: %+v", g)
+	}
+	if err := tt.Click("Remove the goal"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

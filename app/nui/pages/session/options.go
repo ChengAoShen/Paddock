@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -47,7 +46,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	}
 	b.Children(func() {
 		nui.Icon(c, "psychology", 13)
-		if !p.Phone { // a phone shows the icon: the row has the model to fit
+		if !pillNarrow { // narrow, the icon: the row has the model to fit
 			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
 		}
 		nui.Icon(c, "chevron.down", 12)
@@ -157,19 +156,7 @@ func agentRuns(d *client.SessionDetail) bool {
 // (client.PoolModelInPlace). Any other model is a handoff to a new
 // session started on it, which an adapter takes at launch.
 func switchesInPlace(d *client.SessionDetail, model string) bool {
-	if !agentRuns(d) {
-		return false
-	}
-	if ownsModel(d, model) {
-		return true
-	}
-	if _, ok := client.ModelRowFor(d.Models, model); ok {
-		return true
-	}
-	if _, ok := client.SameModelRow(d.Models, model); ok && client.PoolModelInPlace(d.Agent) {
-		return true
-	}
-	return strings.Contains(model, "/") && client.PoolModelInPlace(d.Agent)
+	return nui.SeatInPlace(d.Agent, d.Models, model)
 }
 
 // handedOff reports whether the session was handed off: its work goes on

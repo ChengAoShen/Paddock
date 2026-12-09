@@ -321,8 +321,10 @@ func TestGraphPanCost150(t *testing.T) {
 	}
 }
 
-// A click opens the agent's session (once no second click follows); a
-// moment over a card shows its hover card; a right click its menu.
+// A moment over a card shows its hover card; a right click its menu; a
+// click selects it and shows its side panel, never over it; ⌘-click opens
+// it beside; a click on the background lets go; a double click opens its
+// conversation.
 func TestGraphCardInput(t *testing.T) {
 	a := newApp(t, "")
 	tt := ui.NewTester(a.View, 1440, 900)
@@ -366,10 +368,47 @@ func TestGraphCardInput(t *testing.T) {
 	tt.Press(5, 5)
 	tt.Release(5, 5)
 	frames(tt, 2, 16*time.Millisecond)
+	// A click selects: the side panel, beside the card, not over it.
 	tt.ClickAt(x, y)
 	frames(tt, 30, 20*time.Millisecond)
+	if p := a.Router.Path(); p != "/board" {
+		t.Errorf("a click opened %q", p)
+	}
+	if s0.selected != lead.ID || !tt.HasText("Its place stays: name, role, team, queue and goal.") {
+		t.Fatalf("no panel after a click (selected %q): %q", s0.selected, tt.Texts())
+	}
+	panel, ok := tt.Find("Agent details")
+	card, _ := tt.Find("Coordinator")
+	if !ok || card.X+card.W > panel.X {
+		t.Errorf("the panel %+v covers the card %+v", panel, card)
+	}
+	// Docked: beside the canvas, over none of it.
+	if rb := s0.rootB; panel.X < rb.X+rb.W {
+		t.Errorf("the panel %+v is over the canvas %+v", panel, rb)
+	}
+	// ⌘-click opens beside (the columns' hook).
+	var beside string
+	nui.OpenBeside = func(_ *nui.App, id string) { beside = id }
+	defer func() { nui.OpenBeside = nil }()
+	x, y = card.X+card.W/2, card.Y+card.H/2
+	tt.ClickAtWith(ui.Cmd, x, y)
+	frames(tt, 5, 20*time.Millisecond)
+	if beside != lead.ID {
+		t.Errorf("⌘-click opened %q beside, want %s", beside, lead.ID)
+	}
+	// A click on the background lets go.
+	rb := s0.rootB
+	tt.ClickAt(rb.X+20, rb.Y+rb.H-20)
+	frames(tt, 5, 20*time.Millisecond)
+	if s0.selected != "" || tt.HasText("Its place stays: name, role, team, queue and goal.") {
+		t.Errorf("still selected %q after a click on the background", s0.selected)
+	}
+	// A double click opens the conversation.
+	tt.ClickAt(x, y)
+	tt.ClickAt(x, y)
+	frames(tt, 5, 20*time.Millisecond)
 	if p := a.Router.Path(); p != "/session/"+lead.ID {
-		t.Errorf("path %q after a click on the lead, want /session/%s", p, lead.ID)
+		t.Errorf("path %q after a double click on the lead, want /session/%s", p, lead.ID)
 	}
 }
 

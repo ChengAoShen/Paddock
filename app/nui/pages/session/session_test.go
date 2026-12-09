@@ -51,7 +51,7 @@ func TestSessionShowsTheConversation(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"This agent tree", "Plan", "Map the current sign-in flow", "Current conversation", "Split",
-		"Changes · 5", "Working…", "Search \"challenge\" in internal/auth", "Sub-agent · Test runner"} {
+		"Changes · 5", "Working for ", "Search \"challenge\" in internal/auth", "Sub-agent · Test runner"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

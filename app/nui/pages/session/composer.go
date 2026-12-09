@@ -2,8 +2,8 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"math"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -22,6 +22,7 @@ type composer struct {
 	ats     nui.Attachments
 	sel     int // the slash or mention menu's highlighted row
 	sending bool
+	sent    *sentMsg // the message last sent, until the Hub has it
 
 	// Asked by a key between frames, done by the next frame: insert the
 	// highlighted mention.
@@ -233,6 +234,8 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
 		cp.ats.Drop(c, p.App, box)
 		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
+		// A narrow column's pills are their icons (last frame's width).
+		pillNarrow = p.Phone || box.LayoutBounds().W > 0 && box.LayoutBounds().W < 520
 		box.Children(func() {
 			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
@@ -291,20 +294,9 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 				switch {
 				default:
-					// A turn that runs can be stopped whatever is typed: Stop
-					// beside Send, which is for what is typed.
-					if working {
-						b := roundBtn(c, "stop", nui.T("Stop"), false)
-						if !cp.empty() {
-							b.Background(nui.Tok(c).BtnBG).Border(1, nui.Tok(c).BtnBorder).TextColor(nui.Tok(c).Text)
-						}
-						b.Tooltip(nui.T("Stop") + " (Esc)")
-						if b.Clicked() {
-							control(p, a.ID, "cancel")
-						}
-						if cp.empty() {
-							break
-						}
+					// A turn that runs is stopped from the work strip above
+					// (dock.go); Send here says how what is typed goes.
+					if working && !cp.empty() {
 						sendWorking(c, p, st, d)
 						break
 					}
@@ -607,20 +599,83 @@ func sendAs(p *nui.Page, st *state, d *client.SessionDetail, how string) {
 			in.Files = append(in.Files, client.FileInput{Name: at.Name, Data: at.Data})
 		}
 	}
-	text, ats, picked := cp.text, cp.ats, cp.picked
-	cp.text, cp.ats, cp.picked, cp.sending, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, true, 0, ""
-	id := d.Agent.ID
+	// One id for the message, kept by Retry: the Hub takes it once.
+	in.ID = fmt.Sprintf("m%x", time.Now().UnixNano())
+	m := &sentMsg{in: in, text: cp.text, ats: cp.ats, picked: cp.picked}
+	cp.text, cp.ats, cp.picked, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, 0, ""
 	st.list.ScrollToEnd()
+	deliver(p, st, d.Agent.ID, m)
+}
+
+// sentMsg is the person's message on its way: shown at the end of the
+// conversation as "Sending…" until the Hub has it, or "Not sent", with
+// Retry, when it refused it or could not be reached.
+type sentMsg struct {
+	in     client.PromptInput
+	text   string
+	ats    nui.Attachments
+	picked []string
+	err    string // why it was not sent; "" while sending
+}
+
+// deliver sends m to the session and keeps it shown until it is in.
+func deliver(p *nui.Page, st *state, id string, m *sentMsg) {
+	cp := &st.comp
+	cp.sent, cp.sending, m.err = m, true, ""
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		err := s.Prompt(ctx, id, in)
+		err := s.Prompt(ctx, id, m.in)
 		p.App.Update(func() {
 			cp.sending = false
-			if err != nil && cp.text == "" && len(cp.ats.List) == 0 {
-				cp.text, cp.ats, cp.picked = text, ats, picked
+			if cp.sent != m {
+				return
+			}
+			if err != nil {
+				m.err = nui.ErrText(err)
+			} else {
+				cp.sent = nil
 			}
 		})
 		return err
 	}, func() { p.App.Reload("session:" + id) })
+}
+
+// sentBubble is the message on its way, under the conversation: faint
+// while it goes; not sent, why, with Retry and Edit (back into the
+// composer).
+func sentBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	m := st.comp.sent
+	if m == nil {
+		return
+	}
+	k := nui.Tok(c)
+	ui.Column(c).Gap(4).Children(func() {
+		it := &client.Item{Kind: "user", Text: m.text}
+		ui.Column(c).Opacity(.6).Children(func() { userBubbleBody(c, p, it) })
+		if n := len(m.ats.List); n > 0 && m.text == "" {
+			ui.Row(c).Justify(ui.End).Children(func() { nui.Faint(c, nui.T("{0} attachments", n)) })
+		}
+		ui.Row(c).Justify(ui.End).Gap(6).AlignItems(ui.Center).Children(func() {
+			if m.err == "" {
+				nui.Faint(c, nui.T("Sending…"))
+				return
+			}
+			ui.Text(c, nui.T("Not sent: {0}", m.err)).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(1).MinWidth(0)
+			if nui.Btn(c, nui.T("Retry"), "", nui.BtnGhost, nui.BtnXs).Shrink(0).Clicked() {
+				deliver(p, st, d.Agent.ID, m)
+			}
+			if nui.Btn(c, nui.T("Edit"), "", nui.BtnGhost, nui.BtnXs).Shrink(0).Tooltip(nui.T("Put it back in the composer")).Clicked() {
+				cp := &st.comp
+				if cp.empty() {
+					cp.text, cp.ats, cp.picked = m.text, m.ats, m.picked
+				} else {
+					cp.text = m.text + "\n\n" + cp.text
+					cp.ats.List = append(cp.ats.List, m.ats.List...)
+					cp.picked = append(cp.picked, m.picked...)
+				}
+				cp.sent = nil
+			}
+		})
+	})
 }
 
 // sendTeam sends a draft that starts with "@Name " to that teammate, as
@@ -683,6 +738,11 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 // pillPhone is whether the composer is a phone's: its pills take a finger's
 // height.
 var pillPhone bool
+
+// pillNarrow is whether the composer is narrow (a phone's, or a column under
+// 520): the mode and effort pills show their icons only, the model its
+// short name.
+var pillNarrow bool
 
 // touchPill gives a 28 high pill a 44 high touch area without making it look
 // bigger: the button is 44 high and paints its outline 8 in from the top
@@ -767,7 +827,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	}
 	b.Children(func() {
 		nui.Icon(c, icon, 13)
-		if !p.Phone { // a phone shows the icon: the row has the model to fit
+		if !pillNarrow { // narrow, the icon: the row has the model to fit
 			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
 		}
 		nui.Icon(c, "chevron.down", 12)
@@ -847,54 +907,11 @@ type vendor struct {
 // switches it in place; any other continues the conversation there (the
 // same agent with the full history, or another agent with a summary).
 func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	k := nui.Tok(c)
-	a := d.Agent
-	cp := &st.comp
-	var models []client.ModelInfo
-	if w != nil {
-		models = w.Models
-	}
-	iconOf := func(id string) string {
-		for _, m := range models {
-			if m.ID == id {
-				return m.Icon
-			}
-		}
-		return ""
-	}
-	cur := iconOf(a.Model)
-	if cur == "" {
-		cur = a.Icon
-	}
-	// The program and the model apart: "Claude Code · gpt-5.6-luna", never
-	// the pool's "codex/…", which reads as another program (F2).
-	model := client.ModelLabel(d.Models, a.Model)
-	if model == "" {
-		model = nui.T("agent's own model")
-	}
-	label := a.ProgramName + " · " + model
-	b := pill(c, label, false).Disabled(!nui.Can(w, "full") || handedOff(d)).Tooltip(nui.T("Agent and model"))
-	shown := label
-	if p.Phone { // the mark says the program and the vendor
-		shown = phoneModelName(model)
-		b.MinWidth(58) // never under its mark and chevron
-	}
-	if cp.modelOpen {
-		b.Background(k.Hover)
-	}
-	b.Children(func() {
-		nui.Logo(c, cur, a.ProgramName, 14)
-		ui.Text(c, shown).FontSize(nui.FSSm).SingleLine().Shrink(1)
-		nui.Icon(c, "chevron.down", 12)
-	})
-	if b.Clicked() {
-		cp.modelOpen = !cp.modelOpen
-	}
-	ui.PopoverBase(c, b, &cp.modelOpen, func(panel ui.Element) {
-		panel.Margin(6, 0, 6, 0).Width(320).MaxHeight(480).Padding(6).Gap(2)
-		nui.MenuGlass(c, panel)
-		modelMenu(c, p, st, d, w, models, iconOf)
-	})
+	// The place's program and model, the control the Graph's panel and a
+	// workflow step share (nui.SeatPicker).
+	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillNarrow,
+		Disabled: !nui.Can(w, "full") || handedOff(d), ModelOpen: &st.comp.modelOpen})
+	nui.ApplySeat(p.App, d.Agent.ID, ch)
 }
 
 // phoneModelName is a model's name in a phone's pill, where the program's
@@ -908,259 +925,11 @@ func phoneModelName(model string) string {
 }
 
 func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, models []client.ModelInfo, iconOf func(string) string) {
-	k := nui.Tok(c)
-	a := d.Agent
-	cp := &st.comp
-	var groups []*vendor
-	byKey := map[string]*vendor{}
-	push := func(key string, it modelItem) {
-		v := byKey[key]
-		if v == nil {
-			v = &vendor{key: key, icon: key}
-			byKey[key] = v
-			groups = append(groups, v)
-		}
-		for _, x := range v.items {
-			if x.id == it.id {
-				return
-			}
-		}
-		v.items = append(v.items, it)
+	seat := nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}
+	if m, ok := nui.SeatMenu(c, w, seat, &st.comp.modelQ); ok {
+		st.comp.modelOpen = false
+		nui.ApplySeat(p.App, d.Agent.ID, nui.SeatPickModel(seat, m))
 	}
-	for _, m := range d.Models {
-		key := iconOf(m.Value)
-		pool := strings.HasPrefix(m.Value, "group/")
-		if pool && (a.Direct || a.Only != "") {
-			continue
-		}
-		if client.IsAutomaticGroup(m.Value) {
-			key = "automatic"
-		} else if pool {
-			key = "group"
-		} else if key == "" {
-			key = a.Icon
-		}
-		name := m.Name
-		if name == "" {
-			name = m.Value
-		}
-		if sameAsRow(d, m.Value) {
-			continue // the row it was launched on, by the pool's name: its own row of that model is the one choice
-		}
-		push(key, modelItem{id: m.Value, name: name, pool: pool, own: true, hint: client.AutomaticHints[m.Value], prog: a.Program,
-			fresh: !isCurrent(d, m.Value) && !switchesInPlace(d, m.Value)})
-	}
-	progFor := func(icon string) string {
-		if w != nil {
-			for _, pr := range w.Programs {
-				if pr.Installed && pr.Icon == icon {
-					return pr.ID
-				}
-			}
-		}
-		return a.Program
-	}
-	// The pool's models the program a choice continues on can run: none
-	// for a direct session (its own sign-in cannot serve them), only its
-	// wiring's for an agent wired to one (client.PoolModelsFor).
-	pooled := !a.Direct && a.Only == ""
-	runs := map[string]map[string]bool{}
-	for _, x := range client.PoolModelsFor(w, a.Program, pooled) {
-		if runs[a.Program] == nil {
-			runs[a.Program] = map[string]bool{}
-		}
-		runs[a.Program][x.ID] = true
-	}
-	for _, m := range models {
-		// A model stays on the session's program when it runs it (Claude
-		// Code runs GPT through the pool): a model switch is no change of
-		// program, which "Hand off to…" is.
-		prog := a.Program
-		if !runs[prog][m.ID] {
-			prog = progFor(m.Icon)
-		}
-		if _, same := client.SameModelRow(d.Models, m.ID); same && prog == a.Program {
-			continue // its own row of that model is the one choice (F1)
-		}
-		if runs[prog] == nil {
-			runs[prog] = map[string]bool{}
-			for _, x := range client.PoolModelsFor(w, prog, pooled) {
-				runs[prog][x.ID] = true
-			}
-		}
-		if !runs[prog][m.ID] {
-			continue
-		}
-		key := m.Icon
-		switch {
-		case m.Automatic:
-			key = "automatic"
-		case m.Group:
-			key = "group"
-		case key == "":
-			key = "other"
-		}
-		push(key, modelItem{id: m.ID, name: m.ID, pool: m.Group, hint: m.Hint, prog: prog,
-			fresh: !isCurrent(d, m.ID) && (prog != a.Program || !switchesInPlace(d, m.ID))})
-	}
-	vendorName := func(icon string) string {
-		if icon == "group" {
-			return nui.T("Pools")
-		}
-		if icon == "automatic" {
-			return nui.T("Automatic")
-		}
-		if w != nil {
-			for _, pr := range w.Programs {
-				if pr.Icon == icon {
-					return pr.Name
-				}
-			}
-			for _, ac := range w.Accounts {
-				if ac.Icon == icon {
-					return ac.Provider
-				}
-			}
-		}
-		return icon
-	}
-	quota := func(icon string) string {
-		if w == nil {
-			return ""
-		}
-		left, any := 0.0, false
-		for _, ac := range w.Accounts {
-			if ac.Icon != icon || len(ac.Windows) == 0 {
-				continue
-			}
-			used := 0.0
-			for _, wd := range ac.Windows {
-				used = math.Max(used, wd.UsedPercent)
-			}
-			left, any = math.Max(left, 100-used), true
-		}
-		if !any {
-			return ""
-		}
-		return nui.T("{0}% left", int(math.Max(0, math.Round(left))))
-	}
-	first := iconOf(a.Model)
-	if first == "" {
-		first = a.Icon
-	}
-	sort.SliceStable(groups, func(i, j int) bool {
-		rank := func(v *vendor) int {
-			switch v.key {
-			case first:
-				return 0
-			case "group":
-				return 2
-			case "automatic":
-				return -1
-			}
-			return 1
-		}
-		return rank(groups[i]) < rank(groups[j])
-	})
-	q := strings.ToLower(strings.TrimSpace(cp.modelQ))
-	ui.Row(c).Height(32).Padding(0, 8).Gap(6).Radius(nui.RBtn).Background(k.Well).Shrink(0).Children(func() {
-		nui.Icon(c, "search", 13).TextColor(k.Text3)
-		ui.TextInputBase(c, &cp.modelQ).Grow(1).FontSize(nui.FSSm).Placeholder(nui.T("Search models")).AutoFocus().Label(nui.T("Search models"))
-	})
-	nui.Scroll(c).Shrink(1).Children(func() {
-		shown := 0
-		for _, v := range groups {
-			var items []modelItem
-			for _, it := range v.items {
-				if q == "" || strings.Contains(strings.ToLower(it.name+" "+vendorName(v.icon)), q) {
-					items = append(items, it)
-				}
-			}
-			if len(items) == 0 {
-				continue
-			}
-			shown++
-			v := v
-			ui.Row(c.Key("g"+v.key)).Padding(8, 10, 4, 10).Children(func() {
-				ui.Text(c, vendorName(v.icon)).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).Grow(1)
-				if v.icon != "group" && v.icon != "automatic" {
-					ui.Text(c, quota(v.icon)).FontSize(nui.FSXs).TextColor(k.Text3)
-				}
-			})
-			for _, it := range items {
-				it := it
-				on := isCurrent(d, it.id)
-				o := ui.ButtonBase(c.Key(v.key+"/"+it.id)).MinHeight(32).Padding(0, 10, 0, 6).Gap(8).Radius(nui.RBtn).Justify(ui.Start).Label(it.name)
-				if o.Hovered() {
-					o.Background(k.Hover)
-				}
-				if o.Clicked() && !it.fresh {
-					// The model it runs, or one it switches to in place: its
-					// own, the row that runs a pool model, any pool model
-					// for Claude Code or a built-in driver.
-					cp.modelOpen = false
-					if !on {
-						setConfig(p, a.ID, "model", it.id)
-					}
-				} else if o.Clicked() {
-					// A new conversation takes over, as the row said. Another
-					// program gets the conversation as context, no summary
-					// written by a model: a hand-off spends no request (F6).
-					cp.modelOpen = false
-					prog, how := it.prog, "full"
-					if prog != a.Program {
-						how = "history"
-					}
-					goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-						t, err := teamOps(s)
-						if err != nil {
-							return "", err
-						}
-						return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: prog, Model: it.id, How: how})
-					})
-				}
-				o.Children(func() {
-					ui.Box(c).Width(16).Shrink(0).TextColor(k.AccentInk).Children(func() {
-						if on {
-							nui.Icon(c, "check", 13)
-						}
-					})
-					if v.icon != "group" && v.icon != "automatic" {
-						nui.Logo(c, v.icon, "", 14)
-					} else {
-						nui.Icon(c, "people", 14)
-					}
-					var t ui.Element
-					hint := ""
-					if it.hint != "" {
-						hint = nui.T(it.hint)
-					}
-					if it.fresh {
-						hint = freshHint(it.prog, a.Program, w)
-					}
-					if hint != "" {
-						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-							t = ui.Text(c, it.name).FontSize(nui.FS).TextColor(k.Text).SingleLine()
-							ui.Text(c, hint).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
-						})
-					} else {
-						t = ui.Text(c, it.name).FontSize(nui.FS).TextColor(k.Text).SingleLine().Grow(1).Shrink(1)
-					}
-					if on {
-						t.FontWeight(600)
-					}
-					src, fg, bg := nui.T("Subscription"), k.Text3, k.Well
-					if it.pool {
-						src, fg, bg = nui.T("Pool"), k.AccentInk, k.AccentSoft
-					}
-					ui.Text(c, src).FontSize(nui.FS2xs).TextColor(fg).Padding(1, 6).Radius(6).Background(bg).Shrink(0)
-				})
-			}
-		}
-		if shown == 0 {
-			ui.Text(c, nui.T("No matches")).FontSize(nui.FSSm).TextColor(k.Text3).Padding(10)
-		}
-	})
 }
 
 // isCurrent reports whether model is the session's: its model, or its own

@@ -17,9 +17,34 @@ import (
 // words ("Ran 5 commands · Read 3 files") that opens to the cards. What
 // needs a look stays a card of its own: an edit, a failure, a result with
 // images, an approval, a step still running, and an item something is
-// anchored to (a split, a fork).
+// anchored to (a split, a fork). A finished thought between the steps
+// joins the run rather than cutting it in two; it does not count toward
+// minRun.
 
 const minRun = 3
+
+// runMember tells whether items[i] may be part of a run: a step that may
+// fold, or a thought that is over (something came after it, or the turn
+// ended).
+func runMember(items []client.Item, i int, anchored map[string]bool, busy bool) bool {
+	it := &items[i]
+	if it.Kind == "thought" {
+		return !anchored[it.ID] && (!busy || i < len(items)-1)
+	}
+	return foldableStep(it, anchored)
+}
+
+// stepRunAt is where a run starting at items[i] ends (exclusive) and
+// whether it folds: minRun steps or more, its thoughts not counted.
+func stepRunAt(items []client.Item, i int, anchored map[string]bool, busy bool) (int, bool) {
+	j, n := i, 0
+	for ; j < len(items) && runMember(items, j, anchored, busy); j++ {
+		if items[j].Kind != "thought" {
+			n++
+		}
+	}
+	return j, n >= minRun
+}
 
 // foldableStep tells whether an item may fold into a run.
 func foldableStep(it *client.Item, anchored map[string]bool) bool {
@@ -59,6 +84,9 @@ func anchoredItems(ss *client.SplitState, w *client.Workspace) map[string]bool {
 func stepWords(run []*client.Item) string {
 	n := map[string]int{}
 	for _, it := range run {
+		if it.Tool == nil {
+			continue // a thought
+		}
 		switch it.Tool.Kind {
 		case "execute", "read", "search", "fetch":
 			n[it.Tool.Kind]++

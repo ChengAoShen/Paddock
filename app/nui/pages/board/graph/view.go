@@ -20,8 +20,9 @@
 //
 // Pan with a drag on the background, the wheel or the touchpad; zoom with
 // a pinch, Ctrl/Cmd + wheel, Cmd +/−/0/1 or the corner control. Cards show
-// more as the view zooms in (far, mid, normal, near). A click opens an
-// agent's session, a double click zooms to it, a drag moves it (and its
+// more as the view zooms in (far, mid, normal, near). A click selects an
+// agent and shows its side panel (panel.go), a double click opens its
+// session, ⌘-click opens it beside, a drag moves it (and its
 // subtree), a right click opens its menu, and a line dragged from its
 // handle to another card puts the agent under that one (link.go). Layout
 // changes animate, but not the first placement.
@@ -162,6 +163,9 @@ type state struct {
 	hoverID          string
 	hoverSince       time.Time
 	selected         string
+	panelFor         string  // the card the side panel last kept in view (panel.go)
+	panelAtW         float32 // at this canvas width
+	outerW           float32 // the Graph's area, canvas and panel, last frame
 	sheet            string
 	renaming         string
 	renameText       string
@@ -233,6 +237,13 @@ func (s *state) top(phone bool) float32 {
 // ancestors of those kept show as ghosts, for context). It returns its
 // root, which grows in its parent.
 func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
+	// The canvas, and beside it the selected card's docked panel (panel.go).
+	outer := ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
+	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W) })
+	return outer
+}
+
+func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 	k := nui.Tok(c)
 	w := p.Workspace()
 	root := ui.Box(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Label(nui.T("Agent graph"))
@@ -243,7 +254,8 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 		*s = newState()
 	}
 	if w == nil {
-		return root.Children(func() { nui.Loading(c) })
+		root.Children(func() { nui.Loading(c) })
+		return
 	}
 	if grab != nil {
 		grab(s)
@@ -258,7 +270,14 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 		c.After(freshFor - now.Sub(s.opened))
 	}
 	motion := !c.Preferences().ReduceMotion
-	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, root: root}
+	if outerW > 0 {
+		s.outerW = outerW
+	}
+	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, root: root,
+		docked: !p.Phone && s.outerW >= dockMin}
+	if !g.docked && s.selected != "" && s.sheet == "" && s.panelFor != "" {
+		s.sheet = s.selected // the area narrowed under the panel: the sheet instead
+	}
 
 	// The viewport's size, from the last frame (none yet: measure first).
 	b := root.LayoutBounds()
@@ -296,7 +315,11 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 		s.opened = now
 		c.After(freshFor)
 	}
-	return root
+	if g.docked {
+		g.sidePanel()
+	} else {
+		s.panelFor = ""
+	}
 }
 
 // gview is one frame's build of the graph.
@@ -320,7 +343,9 @@ type gview struct {
 	canFull   bool
 	subCount  map[string]int
 	lastMsg   map[string]client.TeamMessage
-	linkOK    map[string]bool // while a line is drawn: the agents it may end at
+	linkOK    map[string]bool           // while a line is drawn: the agents it may end at
+	hist      map[string][]client.Agent // each place's hand-off history (history.go)
+	docked    bool                      // the selected card's panel docks beside the canvas (panel.go)
 }
 
 func hashIDs(w *client.Workspace, agents []client.Agent) (map[string]bool, uint64) {
@@ -367,7 +392,13 @@ func (g *gview) layout(agents []client.Agent) {
 		o[s.drag.id] = Offset{cur.X + s.drag.dx, cur.Y + s.drag.dy}
 		offsets = o
 	}
-	sig := layoutSig{w: w, prefs: prefsVersion(), order: s.orderVer, vw: q100(s.W), vh: q100(s.H), keep: keepSig, lang: nui.Lang()}
+	// The layout reads the whole area's width, the docked panel's too:
+	// selecting a card folds no tree away (panel.go).
+	lw := s.W
+	if s.outerW > lw {
+		lw = s.outerW
+	}
+	sig := layoutSig{w: w, prefs: prefsVersion(), order: s.orderVer, vw: q100(lw), vh: q100(s.H), keep: keepSig, lang: nui.Lang()}
 	if s.drag.moved && !s.drag.panning {
 		sig.dragID, sig.dragX, sig.dragY = s.drag.id, s.drag.dx, s.drag.dy
 	}
@@ -892,6 +923,7 @@ func (g *gview) build() {
 		g.kq = 0.02
 	}
 	g.machines = machinesOf(g.w)
+	_, g.hist = Folded(g.w.Agents)
 	g.canFull = g.w.Hub.Perm == "" || g.w.Hub.Perm == "full"
 	g.subCount = map[string]int{}
 	for _, a := range g.w.Agents {
@@ -973,7 +1005,7 @@ func (g *gview) build() {
 		}
 		g.corner()
 		g.hoverCard()
-		if g.p.Phone {
+		if !g.docked {
 			g.sheetView()
 		}
 		g.attachDialog()
@@ -1143,30 +1175,32 @@ func (g *gview) rename(id, name string) {
 	}, nil)
 }
 
-// tap is a click on a card: select it, and open its session once no
-// second click follows (a phone shows its sheet instead).
+// tap is a click on a card: select it, which shows its side panel (a
+// phone's sheet).
 func (g *gview) tap(n *Node) {
 	s := g.s
 	s.lastInput = g.now
+	s.pendingOpen = ""
 	if n == nil || n.Agent == nil {
 		s.selected, s.sheet = "", ""
 		return
 	}
 	s.selected = n.Agent.ID
-	if n.Agent.Planned {
-		return // no session to open
-	}
-	if g.p.Phone {
+	if !g.docked && !n.Agent.Planned {
 		s.sheet = n.Agent.ID
-		return
 	}
-	s.pendingOpen, s.openAt = n.Agent.ID, g.now.Add(openDelay)
-	g.c.After(openDelay)
 }
 
+// doubleTap is a double click on a card: it opens its conversation (a
+// teammate not started has none: the view goes to it).
 func (g *gview) doubleTap(n *Node) {
 	s := g.s
 	s.pendingOpen = ""
+	if n.Agent != nil && !n.Agent.Planned {
+		s.sheet = ""
+		g.act("open", n.Agent.ID)
+		return
+	}
 	k := s.v.k
 	z := min(maxK, k*1.4)
 	if k < 1.15 {

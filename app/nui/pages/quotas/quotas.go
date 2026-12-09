@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -451,19 +450,10 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 	})
 }
 
-// cardMenuLook is the app's menu glass over a solid ground: the card's
-// "⋯" menu opens over the card's own figures, which the glass showed
-// through.
+// cardMenuLook is the card's "⋯" menu: the app's menu glass, lined up
+// with the button's end so it opens over its own card.
 func cardMenuLook(c *ui.Context) ui.PopoverMenuButtonOptions {
-	k := nui.Tok(c)
-	// Lined up with the button's end, so it stays over its own card.
-	o := nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
-	look := o.Panel
-	o.Panel = func(p ui.Element) {
-		look(p)
-		p.Material(glass.Glass{Tint: k.SheetBG.Alpha(.95)})
-	}
-	return o
+	return nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 }
 
 // restReason is why an account rests, as the pool says it (its failure

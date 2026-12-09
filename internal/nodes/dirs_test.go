@@ -63,7 +63,7 @@ func TestDirsOnNode(t *testing.T) {
 	if code, body = get("/v1/dirs?path=/"); code != http.StatusForbidden {
 		t.Fatalf("outside home: %d %s", code, body)
 	}
-	if code, body = get("/v1/nodes/local/dirs?path=/"); code < 400 || !strings.Contains(body, "home folder") {
+	if code, body = get("/v1/nodes/local/dirs?path=/"); code < 400 || !strings.Contains(body, "is not offered") {
 		t.Fatalf("outside home through the node route: %d %s", code, body)
 	}
 	if code, body = get("/v1/nodes/old/dirs"); code < 400 || !strings.Contains(body, "older Paddock") {

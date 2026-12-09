@@ -172,6 +172,9 @@ func (a *App) stage(c *ui.Context, left float32) {
 			Panel(c).Grow(1).Children(func() { a.failed(c) })
 			return
 		}
+		if head, _ := splitPath(a.Router.Path()); head != "board" { // the board says it among its notices
+			a.hubNotice(c)
+		}
 		a.Router.View(c, func(r *ui.Route) {
 			head, _ := splitPath(r.Path())
 			d, ok := Lookup(head)
@@ -367,7 +370,9 @@ func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 		} else {
 			cs = append(cs, crumb{label: T("Team board"), to: "/board"})
 		}
-		if task != nil {
+		// A task named after its project (one made from a folder alone) is
+		// not said twice: "Downloads › Downloads › Lead".
+		if task != nil && (proj == nil || task.Title != proj.Name) {
 			to := "/board?task=" + task.ID
 			if task.Lead != "" && (ag == nil || task.Lead != ag.ID) {
 				to = "/session/" + task.Lead

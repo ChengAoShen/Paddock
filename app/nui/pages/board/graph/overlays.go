@@ -159,8 +159,8 @@ func (g *gview) minimap() {
 // several.
 func (g *gview) hoverCard() {
 	c, k, s := g.c, g.k, g.s
-	if s.hoverID == "" || s.drag.id != "" || g.p.Phone {
-		return
+	if s.hoverID == "" || s.drag.id != "" || g.p.Phone || s.hoverID == s.selected {
+		return // the selected card's panel says it all
 	}
 	if wait := hoverDelay - g.now.Sub(s.hoverSince); wait > 0 {
 		c.After(wait)

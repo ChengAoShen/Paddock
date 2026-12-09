@@ -96,6 +96,21 @@ func inbox(c *ui.Context, p *nui.Page) {
 	})
 }
 
+// inboxMenu gives an inbox row the menu of its conversation (App.NodeMenu,
+// the one the list's rows and their menu button have), opened by a right-click.
+func inboxMenu(c *ui.Context, p *nui.Page, open ui.Element, it client.InboxItem) {
+	w := p.App.Workspace()
+	if w == nil {
+		return
+	}
+	for _, a := range w.Agents {
+		if a.ID == it.SessionID {
+			open.PopoverMenu(p.App.NodeMenu(nui.NodeOfAgent(w, a)), nui.ContextLook(c))
+			return
+		}
+	}
+}
+
 func inboxKey(c *ui.Context, it client.InboxItem) *ui.Context {
 	return c.Key("inbox:" + it.SessionID)
 }
@@ -109,6 +124,7 @@ func desktopInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 		if open.Hovered() {
 			open.Background(k.Hover)
 		}
+		inboxMenu(c, p, open, it)
 		open.Children(func() {
 			nui.Mark(c, it.Icon, it.Program, 28)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -143,6 +159,7 @@ func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 	c = inboxKey(c, it)
 	ui.Row(c).AlignItems(ui.Center).PaddingRight(6).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 		open := ui.ButtonBase(c.Key("open")).MinHeight(60).Padding(10, 6, 10, 14).Gap(12).Grow(1).MinWidth(0).Justify(ui.Start).AlignItems(ui.Start).Label(nui.T("Open") + " " + it.Title)
+		inboxMenu(c, p, open, it)
 		open.Children(func() {
 			nui.Mark(c, it.Icon, it.Program, 30)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {

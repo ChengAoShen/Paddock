@@ -285,8 +285,18 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 			}
 			dir = mapped
 		}
-	} else if top, err := worktree.Root(dir); err == nil {
-		repo, isRepo = top, true
+	} else {
+		// The folder is read first within a few seconds: one macOS holds
+		// while it asks at this machine would leave git (and the device
+		// that asked) waiting for ever.
+		if abs, err := filepath.Abs(dir); err == nil {
+			if err := agentd.CheckDirSoon(abs); err != nil {
+				return TeamStatus{}, err
+			}
+		}
+		if top, err := worktree.Root(dir); err == nil {
+			repo, isRepo = top, true
+		}
 	}
 	wt := isRepo || remoteLead
 	if req.Worktree != nil {
