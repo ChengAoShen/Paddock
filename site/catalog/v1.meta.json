@@ -1,0 +1,12 @@
+{
+  "bytes": 745989,
+  "counts": {
+    "mcp": 94,
+    "skill_items": 135,
+    "skills": 522
+  },
+  "generated": "2026-12-09T00:00:00Z",
+  "made": "2026-12-09T19:59:04Z",
+  "schema": 1,
+  "sha256": "77aaaeb7a58d4fedc965f635a9c258760efedced0cb26a68295f0c85bfdab878"
+}
