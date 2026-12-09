@@ -123,7 +123,8 @@ func ownSwitch(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLogi
 func ownOutCard(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLogin, full bool) {
 	k := nui.Tok(c)
 	agent := ownAgent(o.Kind)
-	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(12, 14).Gap(8).MinWidth(0).LineHeight(1.4))
+	// Its own height, not its row's: beside a full card it would be half empty.
+	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(12, 14).Gap(8).MinWidth(0).LineHeight(1.4).AlignSelf(ui.Start))
 	card.Children(func() {
 		ui.Row(c).Gap(10).Opacity(.55).Children(func() {
 			nui.Mark(c, client.IconFor(o.Provider, o.Kind), o.Provider, 34)
