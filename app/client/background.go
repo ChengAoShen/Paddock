@@ -95,6 +95,9 @@ const (
 	GoalReasonError     = "error"     // its turn failed (Note: the error)
 	GoalReasonRestart   = "restart"   // Paddock or the agent restarted
 	GoalReasonLimited   = "limited"   // the program's own usage or budget limit
+	// The agent stopped without saying the goal was met: Resume sets it
+	// again, Stop ends it.
+	GoalReasonUnconfirmed = "unconfirmed"
 )
 
 // Goal actions (BackgroundOps.ControlGoal).

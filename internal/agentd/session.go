@@ -156,12 +156,16 @@ type Session struct {
 
 	// The goal (goal.go): whether the agent lists a goal command (and
 	// has listed its commands at all), whether it reports its goal's
-	// state, the quiet count of a program's goal, and the running turn's
-	// origin and reply so far.
+	// state, the quiet count of a program's goal, the running turn's
+	// origin, and the goal's reply since its last prompt (with the id of
+	// the message its text last came in, and whether a tool call came
+	// since).
 	goalCmd, cmdsSeen, goalReports bool
 	goalTimer                      *time.Timer
 	turnOrigin                     string
 	turnText                       strings.Builder
+	turnMsg                        string
+	turnBreak                      bool
 
 	wake    chan struct{}
 	quit    chan struct{}

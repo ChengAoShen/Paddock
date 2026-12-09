@@ -150,9 +150,12 @@ func TestGoalPaddockRounds(t *testing.T) {
 }
 
 // A program with a goal of its own (it lists the goal command) gets it
-// through the same request: set is "/goal <objective>" as a turn; with no
-// state reported, the goal is done once the turn ended and the agent was
-// quiet; reported (Codex), its status is the state. Stop cancels the
+// through the same request: set is "/goal <objective>" and Paddock's note
+// asking for the verdict line, as a turn; with no state reported, once the
+// turn ended and the agent was quiet the agent's last verdict line decides:
+// GOAL DONE is done, GOAL BLOCKED failed, neither paused as unconfirmed
+// (never done from silence; the objective said back, note and all, is no
+// verdict); reported (Codex), its status is the state. Stop cancels the
 // goal's turn and clears the program's goal through its goal request; a
 // program without one (Claude Code) gets "/goal clear"; pause and resume
 // go to the request.
@@ -166,12 +169,44 @@ func TestGoalProgram(t *testing.T) {
 	}
 	w := watchGoal(t, m, meta.ID)
 	waitStatus(t, m, meta.ID, StatusIdle)
+	// No verdict: not done.
 	if err := m.Goal(ctx, meta.ID, GoalRequest{Action: "set", Objective: "ship it"}); err != nil {
 		t.Fatal(err)
 	}
-	g := w.until("quiet: done", state(GoalDone))
-	if g.By != GoalByProgram || g.Round != 0 || len(w.prompts) != 1 || w.prompts[0] != "/goal ship it" {
+	g := w.until("quiet, no verdict: unconfirmed", state(GoalPaused))
+	if g.By != GoalByProgram || g.Round != 0 || g.Reason != GoalReasonUnconfirmed || !g.Ended.IsZero() ||
+		len(w.prompts) != 1 || w.prompts[0] != "/goal ship it\n\n"+goalNote {
 		t.Errorf("program goal: %+v, prompts %q", g, w.prompts)
+	}
+	// GOAL DONE: done.
+	if err := m.Goal(ctx, meta.ID, GoalRequest{Action: "set", Objective: "done soon"}); err != nil {
+		t.Fatal(err)
+	}
+	g = w.until("said done", func(g *SessionGoal) bool { return g.Objective == "done soon" && g.State == GoalDone })
+	if g.Reason != "" || g.Ended.IsZero() {
+		t.Errorf("said done: %+v", g)
+	}
+	// GOAL BLOCKED: failed, with the agent's reason.
+	if err := m.Goal(ctx, meta.ID, GoalRequest{Action: "set", Objective: "blocked soon"}); err != nil {
+		t.Fatal(err)
+	}
+	g = w.until("said blocked", func(g *SessionGoal) bool { return g.Objective == "blocked soon" && g.State == GoalFailed })
+	if g.Reason != GoalReasonBlocked || g.Note != "no key" {
+		t.Errorf("said blocked: %+v", g)
+	}
+	// The unconfirmed goal resumed is set again, and this time not met
+	// either.
+	if err := m.Goal(ctx, meta.ID, GoalRequest{Action: "set", Objective: "ship it"}); err != nil {
+		t.Fatal(err)
+	}
+	w.until("unconfirmed again", func(g *SessionGoal) bool { return g.Objective == "ship it" && g.State == GoalPaused })
+	if err := m.Goal(ctx, meta.ID, GoalRequest{Action: "resume"}); err != nil {
+		t.Fatal(err)
+	}
+	w.until("resumed", state(GoalRunning))
+	g = w.until("unconfirmed after the resume", state(GoalPaused))
+	if g.Reason != GoalReasonUnconfirmed {
+		t.Errorf("after the resume: %+v", g)
 	}
 
 	// Reported: done when the program says complete, with what it used.
@@ -188,7 +223,9 @@ func TestGoalProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.until("running", state(GoalRunning))
-	waitStatus(t, m, meta.ID, StatusRunning)
+	w.until("working", func(*SessionGoal) bool {
+		return strings.Contains(strings.Join(w.said, "|"), "goal: working on hold on")
+	})
 	if err := m.Goal(ctx, meta.ID, GoalRequest{Action: "pause"}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +255,11 @@ func TestGoalProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	w2.until("running", state(GoalRunning))
-	waitStatus(t, m2, meta2.ID, StatusRunning)
+	// The fake works on it (a cancel sent before the prompt reached it
+	// would be lost).
+	w2.until("working", func(*SessionGoal) bool {
+		return strings.Contains(strings.Join(w2.said, "|"), "goal: working on hold it")
+	})
 	if err := m2.Goal(ctx, meta2.ID, GoalRequest{Action: "stop"}); err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +268,22 @@ func TestGoalProgram(t *testing.T) {
 	})
 	if n := len(w2.prompts); n != 2 || w2.prompts[1] != "/goal clear" {
 		t.Errorf("prompts = %q", w2.prompts)
+	}
+}
+
+// The verdict is the reply's last GOAL line; the note said back is none.
+func TestGoalVerdict(t *testing.T) {
+	for text, want := range map[string]SessionGoal{
+		"done\n**GOAL DONE**":                            {State: GoalDone},
+		"GOAL BLOCKED: no key\nthen fixed it\nGOAL DONE": {State: GoalDone},
+		"GOAL DONE\nGOAL BLOCKED: the key ran out":       {State: GoalFailed, Reason: GoalReasonBlocked, Note: "the key ran out"},
+		"Goal set: x\n\n" + goalNote:                     {State: GoalRunning},
+		"GOAL DONE soon":                                 {State: GoalRunning},
+	} {
+		g := SessionGoal{State: GoalRunning}
+		if ok := goalVerdict(&g, text); g != want || ok != (want.State != GoalRunning) {
+			t.Errorf("%q: %+v %v", text, g, ok)
+		}
 	}
 }
 
