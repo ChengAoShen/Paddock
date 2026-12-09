@@ -48,7 +48,8 @@ func (g *gview) selectedAgent() *client.Agent {
 }
 
 // keepVisible moves the view when a card is selected, or the canvas
-// narrows for the panel, so that the selected card stays in it.
+// narrows for the panel, so that the selected card stays in it: a pan,
+// only when the card would be hidden, never a zoom.
 func (g *gview) keepVisible() {
 	s := g.s
 	if s.selected == s.panelFor && s.W == s.panelAtW {
@@ -64,6 +65,9 @@ func (g *gview) keepVisible() {
 			over = r.X - 12 // a card too wide for the room left: its start stays in view
 		}
 		if over > 0 {
+			// The person's view from now on: the page's own fit would put
+			// the card back under the panel.
+			s.markUser("keepVisible")
 			v := s.v
 			g.animateTo(viewT{k: v.k, tx: v.tx - over, ty: v.ty}, 250*time.Millisecond)
 		}
