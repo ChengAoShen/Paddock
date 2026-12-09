@@ -6,7 +6,6 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"Advisor":                                             "顾问",
-		"Advisor · {0}":                                       "顾问 · {0}",
 		"Consulted the advisor":                               "咨询了顾问",
 		"Consulted the advisor · {0}":                         "咨询了顾问 · {0}",
 		"Consulting the advisor…":                             "正在咨询顾问…",
