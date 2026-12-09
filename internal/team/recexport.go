@@ -27,7 +27,7 @@ import (
 //	          folded, and the JSON bundle embedded
 //
 // Secrets (API keys, tokens, private keys, passwords in URLs) are masked
-// by default (internal/masking); mask=0 keeps them.
+// always (internal/masking), whatever the privacy switch says.
 
 // exportItem is one conversation being exported.
 type exportItem struct {
@@ -104,7 +104,7 @@ func (h *Hub) serveExport(w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, err)
 		return
 	}
-	mask := boolParam(q.Get("mask"), true)
+	mask := true // always, whatever Settings › Privacy says: an export leaves the machine
 	var data []byte
 	var mime, ext string
 	switch format {

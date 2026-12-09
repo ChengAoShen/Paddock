@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"paddock/internal/masking"
 	"paddock/internal/providers"
 	"paddock/internal/translate"
 )
@@ -49,6 +50,9 @@ type inbound struct {
 	cost  float64 // the answer's list-price cost, in USD, when priced
 	// waited is how long the request queued for a Claude Code process.
 	waited time.Duration
+	// masker put placeholders in what was sent (mask.go): the answer has
+	// them put back. nil when nothing was masked.
+	masker *masking.Masker
 }
 
 // intentFrom reads what the agent asked beyond the model, whichever
@@ -141,7 +145,7 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 	if len(targets) == 0 {
 		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
 			start := time.Now()
-			status, u := g.passthrough(w, r, in.raw)
+			status, u := g.passthrough(w, r, in.raw, in.logSession())
 			e := RouteEntry{Time: start, Model: in.model, Provider: "anthropic", Upstream: in.model, Account: OwnSignIn, Own: true,
 				Session: in.logSession(), AgentSession: in.agentSession(), Reason: "the agent's own Claude sign-in, passed through",
 				Status: status, InputTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, OutputTokens: u.OutputTokens,

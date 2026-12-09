@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -32,12 +31,18 @@ type Gateway struct {
 	strategy  map[string]string // provider id -> its accounts' strategy
 	log       *slog.Logger
 	prices    *pricing.Table
-	mask      *masking.Masker // nil when masking is off
-	smu       sync.RWMutex    // strategy: PUT /paddock/settings changes it
-	pmu       sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
-	keyed     map[string]bool // providers from gateway.json's keys and presets: the app may edit them
-	sticky    *stickies
-	last      sessionLast // each Paddock session's last account
+	// Privacy masking (mask.go): on unless the settings say off; the
+	// masker is made (its key read) when first needed.
+	maskOn   atomic.Bool
+	maskM    atomic.Pointer[masking.Masker]
+	maskMu   sync.Mutex
+	maskOpts masking.Options
+	masked   maskedSessions
+	smu      sync.RWMutex    // strategy: PUT /paddock/settings changes it
+	pmu      sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
+	keyed    map[string]bool // providers from gateway.json's keys and presets: the app may edit them
+	sticky   *stickies
+	last     sessionLast // each Paddock session's last account
 	// load is each session's account as chosen (claimed before it
 	// answers): how many conversations are on an account now, for
 	// spreading new ones (plan). pickMu makes the choice and the claim one.
@@ -70,12 +75,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	g.routes.disk, g.routes.log = &g.disk, log
 	g.signins = &signin.Manager{Home: config.Home, Added: g.addHome}
 	var errs []error
-	if mc := cfg.Mask; mc != nil && mc.Enabled {
-		key, err := masking.LoadKey(filepath.Join(config.Home(), "mask.key"))
-		if err != nil {
-			errs = append(errs, fmt.Errorf("masking key: %w (placeholders will change on restart)", err))
-		}
-		g.mask = masking.New(key, masking.Options{Emails: mc.Emails, Words: mc.Words})
+	g.maskOn.Store(cfg.MaskOn())
+	if mc := cfg.Mask; mc != nil {
+		g.maskOpts = masking.Options{Emails: mc.Emails, Words: mc.Words}
 	}
 	add := func(p providers.Provider, err error) {
 		if err != nil {

@@ -100,7 +100,11 @@ type Warmup struct {
 	Providers []string `json:"providers,omitempty"`
 }
 
-// Mask is the privacy masking setting. Off unless Enabled.
+// MaskOn: privacy masking is on. It is unless the settings say
+// "mask": {"enabled": false} (Settings › Privacy).
+func (c *Config) MaskOn() bool { return c.Mask == nil || c.Mask.Enabled }
+
+// Mask is the privacy masking setting: on when absent, else as Enabled.
 type Mask struct {
 	Enabled bool `json:"enabled"`
 	// Emails masks email addresses too (secrets are always masked when on).

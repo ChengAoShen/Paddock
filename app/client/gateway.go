@@ -28,6 +28,7 @@ type GatewayStatus struct {
 	CostUSD   float64                 `json:"cost_usd"`
 	CostCNY   float64                 `json:"cost_cny"`
 	CNYPerUSD float64                 `json:"cny_per_usd"`
+	Mask      *bool                   `json:"mask,omitempty"`
 	Masking   *GatewayMasking         `json:"masking,omitempty"`
 	Failover  string                  `json:"failover,omitempty"`
 	OwnLogins []gwOwnLogin            `json:"own_logins,omitempty"`
@@ -88,6 +89,7 @@ type GatewayCaps struct {
 // gwSessionUsage is GET /paddock/usage/sessions (gateway.SessionUsage).
 type gwSessionUsage struct {
 	Session  string `json:"session"`
+	Masked   int    `json:"masked,omitempty"`
 	Accounts []struct {
 		Provider     string  `json:"provider"`
 		Label        string  `json:"label"`
@@ -106,24 +108,31 @@ type gwSessionUsage struct {
 }
 
 // SessionUsage is what Paddock session id used of each pool account, nil
-// from a gateway that does not say.
-func (g *Gateway) SessionUsage(ctx context.Context, id string) []PoolUse {
+// from a gateway that does not say, and how many secrets masking kept
+// from the vendors in its requests.
+func (g *Gateway) SessionUsage(ctx context.Context, id string) ([]PoolUse, int) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(g.Base, "/")+"/paddock/usage/sessions?session="+url.QueryEscape(id), nil)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	res, err := httpClient(g.HTTP).Do(req)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	defer res.Body.Close()
 	var l []gwSessionUsage
 	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&l) != nil {
-		return nil
+		return nil, 0
 	}
-	return poolUses(l, id)
+	masked := 0
+	for _, s := range l {
+		if s.Session == id {
+			masked = s.Masked
+		}
+	}
+	return poolUses(l, id), masked
 }
 
 func poolUses(l []gwSessionUsage, id string) []PoolUse {

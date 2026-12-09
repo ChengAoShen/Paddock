@@ -140,7 +140,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var usage translate.Usage
 	var err error
 	committed := false
-	if in.stream && f == in.format && g.mask == nil && f != providers.Gemini {
+	if in.stream && f == in.format && in.masker == nil && f != providers.Gemini {
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
@@ -260,8 +260,8 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 	}
 	hold := &holdSink{next: client, acc: acc, w: w, stream: in.stream}
 	var sink translate.Sink = hold
-	if g.mask != nil {
-		sink = &restoreSink{next: hold, st: g.mask.NewStream(), kinds: map[int]string{}}
+	if in.masker != nil {
+		sink = &restoreSink{next: hold, st: in.masker.NewStream(), kinds: map[int]string{}}
 	}
 
 	var err error

@@ -76,6 +76,9 @@ type SessionDetail struct {
 	// PoolUse is what the session used of each pool account, with its
 	// share of each account's windows; empty when direct or unknown.
 	PoolUse []PoolUse `json:"pool_use,omitempty"`
+	// Masked is how many secrets privacy masking kept from the vendors
+	// in the session's requests (each counted once).
+	Masked int `json:"masked,omitempty"`
 	// SignIn is set while a Claude Code session is under another sign-in
 	// than it began on and has been held, or refused, for it.
 	SignIn *SignInHold `json:"sign_in,omitempty"`

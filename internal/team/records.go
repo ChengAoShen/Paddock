@@ -35,7 +35,7 @@ import (
 //	POST   /v1/conversations/{id}/unarchive     {tree?}
 //	DELETE /v1/conversations/{id}?purge=1       soft delete (purged after 30 days; purge=1 now)
 //	POST   /v1/conversations/{id}/restore       undo a soft delete
-//	GET    /v1/conversations/{id}/export        ?format=markdown|json|html&tree=1&mask=0&envelope=1
+//	GET    /v1/conversations/{id}/export        ?format=markdown|json|html&tree=1&envelope=1
 //	GET    /v1/conversations/importable         ?source=claude,codex&limit=
 //	POST   /v1/conversations/import/preview     ImportRequest → ImportPlan (nothing written)
 //	POST   /v1/conversations/import             ImportRequest → ImportPlan

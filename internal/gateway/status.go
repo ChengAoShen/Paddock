@@ -97,7 +97,9 @@ type Status struct {
 	CostUSD   float64                `json:"cost_usd"`
 	CostCNY   float64                `json:"cost_cny"`
 	CNYPerUSD float64                `json:"cny_per_usd"`
-	// Masking is what privacy masking did, when it is on.
+	// Mask: privacy masking is on (Settings › Privacy). Masking is what
+	// it did, once it has masked something.
+	Mask    bool            `json:"mask"`
 	Masking *masking.Record `json:"masking,omitempty"`
 	// Failover is the gateway's switching setting: on, quota or off.
 	Failover string `json:"failover"`
@@ -213,8 +215,9 @@ func (g *Gateway) Snapshot() Status {
 	s.Groups = g.groupStatus()
 	s.Queued = g.queued.list()
 	s.Holds = g.holds.all()
-	if g.mask != nil {
-		rec := g.mask.Record()
+	s.Mask = g.maskOn.Load()
+	if m := g.maskM.Load(); m != nil && s.Mask {
+		rec := m.Record()
 		s.Masking = &rec
 	}
 	return s

@@ -40,6 +40,7 @@ var SettingsPath = config.Path
 // the rest of the file kept as is:
 //
 //	{"failover": "on"|"quota"|"off"}
+//	{"mask": true|false} (privacy masking, mask.go)
 //	{"group": "auto", "tiers": {"light": ref, "standard": ref, "heavy": ref}}
 //
 // tiers make a group difficulty-routed (made when missing); null or empty
@@ -51,9 +52,14 @@ func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 		Tiers    *config.Tiers `json:"tiers"`
 		Provider string        `json:"provider"`
 		Strategy *string       `json:"strategy"`
+		Mask     *bool         `json:"mask"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.Mask != nil {
+		g.putMask(w, *req.Mask)
 		return
 	}
 	if req.Provider != "" && req.Strategy != nil {

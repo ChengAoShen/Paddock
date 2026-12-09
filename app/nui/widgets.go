@@ -13,7 +13,7 @@ import (
 // dropdown.tsx and the classes of styles.css. Each returns its element so
 // that a call after it can adjust it (`nui.Card(c).Padding(14, 16)`), and
 // takes values by pointer where the user changes them, as MyGo's own
-// widgets do (`nui.Toggle(c, &s.Mask).Changed()`).
+// widgets do (`nui.Toggle(c, &on).Changed()`).
 
 // ── Materials ───────────────────────────────────────────────
 
