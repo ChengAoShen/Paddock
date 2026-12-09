@@ -32,9 +32,9 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 ## Highlights
 
 - **A new way to manage agents**: the graph shows who does what, the timeline shows how it went, the board shows where things stand, and approvals wait in one place. A conversation can split into parallel threads and merge back.
-- **Workflows in one click**: a single agent, a lead with workers, best of N, build + review, loop until done, pipelines, schedules and triggers. Pick one and the team gets to work.
+- **Workflows in one click**: a single agent, a lead with workers, best of N, pipelines, work toward a goal, and rules that start work by themselves. Pick one and the team gets to work; a review by another agent can follow.
 - **Switch agents, keep going**: context moves over directly. Hand a conversation, with its images, tool results and file changes, to another vendor's agent (Claude Code to Codex to Qwen Code).
-- **An agent network, and your phone**: your own computer, the office machine and a GPU server join one network, set up over SSH in one click. From your phone, follow along, swipe to approve and keep a conversation going.
+- **An agent network, and your phone**: your own machine, the office machine and a GPU server join one network, set up over SSH in one click. From your phone, follow along, swipe to approve and keep a conversation going.
 - **A Secretary Bot**: one standing bot with a long memory. It remembers how you like things done, watches every team for you, briefs you on what needs you and puts its advice on each approval, one tap to take it.
 - **One quota pool**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over, so every bit of quota gets used.
 - **Native Go**: the interface is drawn natively, no web view: the most done with the least memory.
@@ -89,10 +89,11 @@ Pick how they work together when you start a task, and Paddock sets the agents u
 | Single agent | One agent finishes the task in its own worktree |
 | Lead + workers | The lead splits the task, hands the parts to workers from different vendors in parallel, and gathers the results |
 | Best of N | Several agents each build a version; compare and keep the best |
-| Loop until done | Iterate until the tests pass or your condition is met |
-| Build + review | One writes, one reviews, back and forth until the review passes |
+| Work toward a goal | One agent keeps at it until the goal is met; a check command can decide when it is |
 | Pipeline | Stages hand over in turn: design → build → test → docs |
-| Scheduled / triggered / watching | Start on a schedule, a git push or a GitHub event, or keep watching something |
+| Automatic rule | Start at a time, on a push, a pull request or a failed CI run, when files change, or when an agent finishes |
+
+Any team can have its work **reviewed** when done: another agent (by default one on another vendor's model) reviews it and sends it back until it passes, for at most N rounds.
 
 Halfway through, a conversation can **split** into parallel threads, each with only the context it needs; when they are done they **merge back**, code and a summary together, into the original conversation.
 
@@ -102,7 +103,7 @@ Claude Code, Codex, Antigravity, DeepSeek Harness, OpenCode, Qwen Code, Kimi Cod
 
 ### An agent network in your pocket
 
-Agents on your own computer, the office machine and a lab server work together: deploy over SSH in one click, with nothing to install on the server, or join with a pairing code, and the lead can send a task to another machine. iOS and Android join the same network: swipe right to allow and left to deny, follow progress and keep conversations going.
+Agents on your own machine, the office machine and a lab server work together: deploy over SSH in one click, with nothing to install on the server, or join with a pairing code, and the lead can send a task to another machine. iOS and Android join the same network: swipe right to allow and left to deny, follow progress and keep conversations going.
 
 ### Native Go
 
