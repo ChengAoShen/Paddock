@@ -20,7 +20,8 @@ import (
 // the bridge's MCP tools as it starts and calls them for "use tool".
 //
 // FAKE_TUI_FAIL=1 ends it at once; FAKE_NO_TAP=1 loads no tap (replies only in the transcript); FAKE_TRUST=1
-// asks to trust the folder first (No chosen; Down then Enter says yes).
+// asks to trust the folder first (No chosen; Down then Enter says yes). A
+// pasted path of an image file shows as "[Image #n]", unless FAKE_NO_IMAGE=1.
 
 type tuiFake struct {
 	sid     string
@@ -31,6 +32,7 @@ type tuiFake struct {
 	turn    int
 	flags   string // what it was started as (flagsOf)
 	args    []string
+	images  int // images pasted, numbered as Claude Code numbers them
 }
 
 func interactive(args []string, mcpURL string) {
@@ -93,11 +95,20 @@ func interactive(args []string, mcpURL string) {
 				paste.Reset()
 				continue
 			}
-			typed.WriteString(paste.String())
+			if s := paste.String(); imagePath(s) && os.Getenv("FAKE_NO_IMAGE") != "1" {
+				// a pasted path naming an image file is that image
+				f.images++
+				fmt.Fprintf(&typed, "[Image #%d] ", f.images)
+			} else {
+				typed.WriteString(s)
+			}
 			prompt(typed.String())
 		case pasting:
 			paste.WriteByte(c)
 		case c == '\r':
+			if w := os.Getenv("FAKE_IGNORE"); w != "" && strings.Contains(typed.String(), w) {
+				continue // a message the prompt doesn't send
+			}
 			line := typed.String()
 			typed.Reset()
 			f.answer(line)
@@ -107,6 +118,17 @@ func interactive(args []string, mcpURL string) {
 			prompt(typed.String())
 		}
 	}
+}
+
+// imagePath says a paste is the path of an image file there is, as Claude
+// Code takes one.
+func imagePath(s string) bool {
+	ext := strings.ToLower(filepath.Ext(s))
+	if ext != ".png" && ext != ".jpg" && ext != ".gif" && ext != ".webp" || !filepath.IsAbs(s) {
+		return false
+	}
+	_, err := os.Stat(s)
+	return err == nil
 }
 
 // trust asks whether to trust the folder as Claude Code does: "No, exit"
@@ -206,14 +228,31 @@ func (f *tuiFake) lateCalls(n int, t string) {
 	if strings.Contains(current(t), "use tools") {
 		calls = append(calls, toolCall{id + "_b", "mcp__paddock__echo", `{"text":"pong"}`})
 	}
-	var res []string
-	for _, c := range calls {
-		res = append(res, callTool(f.mcpURL, "echo", c.input, c.id))
-	}
 	msg := fmt.Sprintf("msg_%d_a", n)
 	row := func(block any) {
 		f.row(map[string]any{"type": "assistant", "message": map[string]any{"id": msg, "model": "fake", "role": "assistant", "content": []any{block},
 			"stop_reason": "tool_use", "stop_sequence": nil, "usage": map[string]any{"input_tokens": 10, "output_tokens": 7}}})
+	}
+	if strings.Contains(current(t), "use tools written") {
+		f.writtenCalls(n, calls, row)
+		return
+	}
+	if strings.Contains(current(t), "no input") {
+		// the call is made before its input has streamed (magpie #4611),
+		// its message written whole a while after
+		res := make(chan string, 1)
+		go func() { res <- callTool(f.mcpURL, "echo", "null", calls[0].id) }()
+		time.Sleep(800 * time.Millisecond)
+		row(map[string]any{"type": "tool_use", "id": calls[0].id, "name": calls[0].name, "input": json.RawMessage(calls[0].input)})
+		r := <-res
+		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": calls[0].id, "content": r}}}})
+		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", r}, nil, "end_turn")
+		return
+	}
+	var res []string
+	for _, c := range calls {
+		res = append(res, callTool(f.mcpURL, "echo", c.input, c.id))
 	}
 	if strings.Contains(current(t), "think") {
 		row(map[string]any{"type": "thinking", "thinking": "", "signature": "c2ln"})
@@ -224,6 +263,30 @@ func (f *tuiFake) lateCalls(n int, t string) {
 	for i, c := range calls {
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": res[i]}}}})
+	}
+	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ")}, nil, "end_turn")
+}
+
+// writtenCalls answers "use tools written" as Claude Code 2.1.340 and
+// 2.1.341 do when the model streams a second call after the first was
+// made: the first call is made, the message ends while it waits (after the
+// bridge's callFirst) and is written whole, both calls in it with no result
+// between, and the second call is made only once the first is answered.
+func (f *tuiFake) writtenCalls(n int, calls []toolCall, row func(any)) {
+	first := make(chan string, 1)
+	go func() { first <- callTool(f.mcpURL, "echo", calls[0].input, calls[0].id) }()
+	time.Sleep(700 * time.Millisecond)
+	for _, c := range calls {
+		row(map[string]any{"type": "tool_use", "id": c.id, "name": c.name, "input": json.RawMessage(c.input)})
+	}
+	res := []string{<-first}
+	f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+		"content": []any{map[string]any{"type": "tool_result", "tool_use_id": calls[0].id, "content": res[0]}}}})
+	for _, c := range calls[1:] {
+		r := callTool(f.mcpURL, "echo", c.input, c.id)
+		res = append(res, r)
+		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": r}}}})
 	}
 	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ")}, nil, "end_turn")
 }
@@ -263,7 +326,8 @@ func (f *tuiFake) answer(t string) {
 		if len(short) > 40 {
 			short = short[len(short)-40:]
 		}
-		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui %s", n, os.Getenv("CLAUDE_CONFIG_DIR"), short, f.flags)}, nil, "end_turn")
+		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui %s images=%d", n, os.Getenv("CLAUDE_CONFIG_DIR"), short, f.flags,
+			strings.Count(t, "[Image #"))}, nil, "end_turn")
 	}
 	f.row(map[string]any{"type": "system", "subtype": "turn_duration", "durationMs": 5})
 }

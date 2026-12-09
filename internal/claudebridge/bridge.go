@@ -40,8 +40,10 @@
 // is driven in a terminal and speaks the same stream-json to the bridge,
 // so everything above holds for both. Options.Mode "print" keeps -p, and
 // a run whose interactive mode fails to start falls back to -p, logged;
-// the account stays on -p for that Claude Code version for a while, and
-// RunModeOf says what each account's runs actually are, and why.
+// the account stays on -p for that Claude Code version for a while, longer
+// each time it fails again (1, 2, 5, then 10 minutes: tuiBackoff), until a
+// reply of the interactive mode starts the count again; and RunModeOf says
+// what each account's runs actually are, and why.
 package claudebridge
 
 import (
@@ -97,11 +99,6 @@ const (
 	ModePrint       = "print"
 )
 
-// tuiDownFor is how long an account whose interactive mode failed to start
-// runs -p before the interactive mode is tried again; a new Claude Code
-// version is tried at once.
-var tuiDownFor = 10 * time.Minute
-
 // Bridge runs Claude Code processes for subscription requests.
 type Bridge struct {
 	opt   Options
@@ -112,8 +109,10 @@ type Bridge struct {
 	runs    map[*run]bool
 	byToken map[string]*run
 	line    []*int                // requests waiting for a place, first come first
-	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start
-	modes   map[string]RunMode    // account -> how its latest run ran
+	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
+	// account -> its interactive mode not taking an image
+	imagesDown map[string]tuiFailure
+	modes      map[string]RunMode // account -> how its latest run ran
 
 	srvOnce sync.Once
 	srvErr  error
@@ -141,7 +140,7 @@ func New(opt Options) *Bridge {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
-		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, modes: map[string]RunMode{}}
+		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, imagesDown: map[string]tuiFailure{}, modes: map[string]RunMode{}}
 }
 
 // SetLog sets the bridge's log; call it before the bridge serves.
@@ -208,6 +207,8 @@ type Turn struct {
 	// OnNotice receives what Claude Code tells of the turn beside it (a
 	// system notification: "Fast mode disabled · Out of usage credits").
 	OnNotice func(string)
+
+	print string // why the turn runs as -p whatever else holds (Serve's second try)
 }
 
 // runModel is the --model a turn runs: its 1M variant when asked.
@@ -236,7 +237,10 @@ type Reply struct {
 
 // Serve answers one turn. A turn whose interactive run stalls on a call
 // of the agent's tool (run.stalled) is run again, once, as -p, told the
-// conversation so far; the account runs -p for a while (tuiDown).
+// conversation so far; the account runs -p for a while (tuiFailed). So is
+// a turn whose image the interactive mode didn't take; the account's
+// turns with images are then -p for a while (imagesFailed); and a turn
+// whose message the interactive mode didn't take, alone.
 func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	rep, r := b.serve(ctx, t)
 	if rep != nil {
@@ -245,11 +249,22 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	r.kill()
 	bin, _ := b.binary()
 	version := b.version(bin)
-	b.mu.Lock()
-	b.tuiDown[t.ConfigDir] = tuiFailure{version: version, until: time.Now().Add(tuiDownFor), why: whyStalled}
-	b.mu.Unlock()
-	b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
-		"version", version, "for", tuiDownFor)
+	switch r.retry {
+	case whyImages:
+		// its other turns go on: only those with images are -p for a while
+		b.imagesFailed(t.ConfigDir, version)
+		b.opt.Log.Warn("claude bridge: the interactive mode didn't take an image; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
+			"version", version, "images for", imagesOffFor)
+	case whyUntaken:
+		// this turn only: its conversation goes on in the -p run
+		t.print = whyUntaken
+		b.opt.Log.Warn("claude bridge: the interactive mode didn't take the message; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
+			"version", version)
+	default:
+		d := b.tuiFailed(t.ConfigDir, version, whyStalled)
+		b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
+			"version", version, "for", d)
+	}
 	r, err := b.start(ctx, t)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
@@ -369,7 +384,12 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	}
 	said := replyText(msgs[last].Content)
 	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
-	img := hasImage(userBlocks(msgs[last+1:]))
+	img := false
+	if blocks := userBlocks(msgs[last+1:]); hasImage(blocks) {
+		// an image an interactive run can't be pasted goes to a -p run
+		bin, _ := b.binary()
+		img = b.imagesPrint(t.ConfigDir, b.version(bin), blocks)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.runs {

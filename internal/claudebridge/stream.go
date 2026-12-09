@@ -17,8 +17,9 @@ import (
 // A run's message relayed as the reply, and the bridge's error replies.
 
 // stream relays the run's next message as the reply; nil when the run, an
-// interactive one, stalled before it began (stalled): the caller runs the
-// turn again as -p.
+// interactive one, stalled before it began (stalled) or didn't take an
+// image pasted into it: the caller runs the turn again as -p (r.retry says
+// why).
 func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 	r.mu.Lock()
 	if t.OnLimits != nil {
@@ -42,6 +43,7 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 		select {
 		case <-check:
 			if r.stalled() {
+				r.retry = whyStalled
 				return nil
 			}
 			continue
@@ -61,6 +63,16 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 				early = append(early, ev)
 				continue
 			case "result":
+				if ev.err && r.tui && strings.HasPrefix(ev.text, imageNotTaken) {
+					r.kill()
+					r.retry = whyImages
+					return nil
+				}
+				if ev.err && r.tui && strings.HasPrefix(ev.text, messageNotTaken) {
+					r.kill()
+					r.retry = whyUntaken
+					return nil
+				}
 				if ev.err || !rejected.IsZero() {
 					r.kill()
 					st := statusOf(ev.text, 502)

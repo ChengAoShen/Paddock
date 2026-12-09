@@ -2,6 +2,8 @@ package claudebridge
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -20,12 +22,28 @@ import (
 // A message that calls the agent's tools may not be written until its
 // calls are answered: Claude Code starts a call as soon as the model has
 // streamed it (before the message ends) and writes the message only once
-// the call returns (2.1.340; magpie #9441). The result is the agent's to
-// give, so it would wait for ever. A call the transcript hasn't shown
-// within callFirst of reaching Paddock's MCP server tells itself, as
-// magpie's onCall does: a message calling it (with any other call that
-// came meanwhile) is the reply, and the message Claude Code writes later
-// holding it is left out, its usage told with the next message.
+// it has ended and the calls made by then returned (2.1.340, 2.1.341;
+// magpie #9441). The result is the agent's to give, so it would wait for
+// ever. A call the transcript hasn't shown within callFirst of reaching
+// Paddock's MCP server tells itself, as magpie's onCall does: a message
+// calling it (with any other call that came meanwhile) is the reply, and
+// the message Claude Code writes later holding it is left out, its usage
+// told with the next message.
+//
+// The message left out may call more tools than told themselves: Claude
+// Code makes the calls of one message one after the other, the next once
+// the one before is answered, and a message that ends while its first call
+// waits is written whole with its later calls, before they are made. Those
+// are told as each is made, at once, with the input the message wrote
+// (magpie's "written": told when it is made). Left out with the message
+// and never told, the next call waited for ever on a result only the agent
+// could give: the "stalled on a tool call" the bridge then ran as -p
+// (Claude Code 2.1.340 and 2.1.341, a second call streamed after the first
+// was called).
+//
+// A call whose input is empty when it is made (magpie #4611: a call made
+// while its input was still being streamed) isn't told by itself: its
+// message, which holds its input whole, tells it.
 
 // messageQuiet is how long after a message's last row it is taken as whole
 // (magpie's messageQuiet).
@@ -119,7 +137,6 @@ func (p *tuiProc) wholeRow(raw json.RawMessage) {
 		}
 		if json.Unmarshal(c, &b) == nil && b.Type == "tool_use" && b.ID != "" {
 			w.uses = append(w.uses, b.ID)
-			p.seenUse[b.ID] = true
 		}
 		w.blocks = append(w.blocks, c)
 	}
@@ -179,9 +196,24 @@ func (p *tuiProc) endWhole() {
 		}
 	}
 	if late {
-		// the client has its calls; what it cost goes with the next message
+		// the client has the calls that told themselves; what the message
+		// cost goes with the next one, and its other calls are told as
+		// they are made, with their input as written here
 		addUsage(p.owed, w.usage)
+		for _, raw := range w.blocks {
+			var b struct {
+				Type  string          `json:"type"`
+				ID    string          `json:"id"`
+				Input json.RawMessage `json:"input"`
+			}
+			if json.Unmarshal(raw, &b) == nil && b.Type == "tool_use" && b.ID != "" && !p.given[b.ID] {
+				p.written[b.ID] = b.Input
+			}
+		}
 		return
+	}
+	for _, id := range w.uses {
+		p.given[id] = true
 	}
 	usage := w.usage
 	if len(p.owed) > 0 {
@@ -222,19 +254,52 @@ func (p *tuiProc) called(id, name string, args json.RawMessage) {
 	}
 }
 
-// tellCalls tells the calls whose message the transcript hasn't shown
-// within callFirst as a message of their own, calling them all.
+// noInput says a call came with no input at all: not even {}.
+func noInput(args json.RawMessage) bool {
+	s := strings.TrimSpace(string(args))
+	return s == "" || s == "null"
+}
+
+// tellCalls tells, as a message of their own calling them all, the calls
+// no message showed the client: those of a left-out message as soon as
+// they are made, the others once the transcript hasn't shown their message
+// within callFirst.
 func (p *tuiProc) tellCalls() {
-	if len(p.held) == 0 || time.Since(p.held[0].at) < callFirst {
+	due := false
+	for _, c := range p.held {
+		_, written := p.written[c.id]
+		due = due || written || time.Since(c.at) >= callFirst
+	}
+	if !due {
 		return
 	}
-	var tell []heldCall
+	if p.whole != nil {
+		for _, c := range p.held {
+			if slices.Contains(p.whole.uses, c.id) {
+				// the message being read calls it: shown, or left out
+				p.endWhole()
+				break
+			}
+		}
+	}
+	var tell, keep []heldCall
 	for _, c := range p.held {
-		if !p.seenUse[c.id] {
+		input, written := p.written[c.id]
+		switch {
+		case p.given[c.id]:
+		case written:
+			delete(p.written, c.id)
+			if len(input) > 0 && string(input) != "null" {
+				c.args = input
+			}
+			tell = append(tell, c)
+		case time.Since(c.at) < callFirst, noInput(c.args):
+			keep = append(keep, c)
+		default:
 			tell = append(tell, c)
 		}
 	}
-	p.held = nil
+	p.held = keep
 	if len(tell) == 0 {
 		return
 	}
@@ -242,7 +307,7 @@ func (p *tuiProc) tellCalls() {
 	p.streamEvent(map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_" + randomToken()[:24], "type": "message",
 		"role": "assistant", "model": p.model, "content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": pickUsage(nil)}})
 	for i, c := range tell {
-		p.told[c.id] = true
+		p.told[c.id], p.given[c.id] = true, true
 		args := c.args
 		if len(args) == 0 || string(args) == "null" {
 			args = json.RawMessage("{}")

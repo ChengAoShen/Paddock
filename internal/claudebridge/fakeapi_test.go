@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,7 +34,8 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 		t.Skip("set PADDOCK_SMOKE=fakeapi to drive the real claude against a stand-in API")
 	}
 	needTUI(t)
-	tools := []translate.Tool{{Name: "Read", Description: "Reads a file", InputSchema: json.RawMessage(`{"type":"object","properties":{"file_path":{"type":"string"}}}`)}, echoTool}
+	tools := []translate.Tool{{Name: "Read", Description: "Reads a file", InputSchema: json.RawMessage(`{"type":"object","properties":{"file_path":{"type":"string"}}}`)},
+		{Name: "Bash", Description: "Runs a command", InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}}}`)}, echoTool}
 	if f := os.Getenv("PADDOCK_SMOKE_TOOLS"); f != "" {
 		var req translate.MsgRequest
 		b, err := os.ReadFile(f)
@@ -44,6 +47,14 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 		}
 		tools = req.Tools
 	}
+	if n, _ := strconv.Atoi(os.Getenv("PADDOCK_SMOKE_MANY")); n > 0 {
+		// as many tools as a big agent offers: Claude Code defers them, and
+		// its model loads one with ToolSearch before it calls it
+		for i := 0; i < n; i++ {
+			tools = append(tools, translate.Tool{Name: fmt.Sprintf("extra_%d", i), Description: strings.Repeat("An extra tool that does a thing. ", 60),
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string"}}}`)})
+		}
+	}
 	api := &fakeAPI{t: t, start: time.Now()}
 	srv := httptest.NewServer(api)
 	defer srv.Close()
@@ -54,8 +65,20 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 	_ = os.MkdirAll(cfg, 0o700)
 	_ = os.WriteFile(filepath.Join(cfg, ".claude.json"), []byte(`{"hasCompletedOnboarding":true,"theme":"dark","numStartups":3}`), 0o600)
 	b := New(Options{Mode: envOr("PADDOCK_SMOKE_MODE", ModeInteractive), Env: []string{"ANTHROPIC_BASE_URL=" + srv.URL, "ANTHROPIC_AUTH_TOKEN=fake-token",
-		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}})
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1",
+		// nothing but the stand-in is reached: anything else goes to a proxy that isn't there
+		"HTTPS_PROXY=http://127.0.0.1:9", "HTTP_PROXY=http://127.0.0.1:9", "https_proxy=http://127.0.0.1:9", "http_proxy=http://127.0.0.1:9",
+		"NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost"}})
 	logs := logTo(b)
+	b.opt.Log = slog.New(slog.NewTextHandler(io.MultiWriter(logs, apiLog{api}), &slog.HandlerOptions{Level: slog.LevelDebug,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		}}))
+	stopWatch := watchRows(api, filepath.Join(cfg, "projects"))
+	defer stopWatch()
 	defer func() {
 		b.mu.Lock()
 		for r := range b.runs {
@@ -70,8 +93,13 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 			api.mu.Lock()
 			api.t, api.start = t, time.Now()
 			api.mu.Unlock()
-			req := translate.MsgRequest{Model: "claude-haiku-5-5", System: translate.SystemPrompt{{Type: "text", Text: "You are terse."}}, Tools: tools,
+			req := translate.MsgRequest{Model: envOr("PADDOCK_SMOKE_MODEL", "claude-haiku-5-5"), System: translate.SystemPrompt{{Type: "text", Text: "You are terse."}}, Tools: tools,
 				Messages: []translate.Message{{Role: "user", Content: text("case " + scenario + " " + randomToken()[:6])}}}
+			if strings.Contains(scenario, "IMAGE") {
+				// an 8x8 red PNG, pasted into the interactive mode as its file's path
+				req.Messages[0].Content = append(req.Messages[0].Content, translate.Block{Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png",
+					Data: "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"}})
+			}
 			for round := 1; round <= 6; round++ {
 				ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 				start := time.Now()
@@ -91,7 +119,7 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 						results = append(results, translate.Block{Type: "tool_result", ToolUseID: blk.ID, Content: &res})
 					}
 				}
-				t.Logf("round %d: stop %s, %d blocks, %d calls", round, stop, len(blocks), len(results))
+				t.Logf("round %d: stop %s, %d blocks, %d calls, said %q", round, stop, len(blocks), len(results), replyText(blocks))
 				if stop != translate.StopToolUse {
 					if !strings.Contains(body, "all done") {
 						t.Fatalf("round %d ended without the last answer: %s", round, body)
@@ -101,12 +129,74 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 				if len(results) == 0 {
 					t.Fatalf("round %d stopped for tool_use with no call: %s", round, body)
 				}
+				if d, _ := time.ParseDuration(os.Getenv("PADDOCK_SMOKE_ANSWER")); d > 0 {
+					time.Sleep(d) // the agent runs its tools a while, as a real one does
+				}
 				req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: blocks},
 					translate.Message{Role: "user", Content: results})
 			}
 			t.Fatal("too many rounds")
 		})
 	}
+}
+
+// apiLog puts the bridge's log beside the stand-in's, on its clock.
+type apiLog struct{ a *fakeAPI }
+
+func (l apiLog) Write(p []byte) (int, error) {
+	l.a.logf("bridge: %s", strings.TrimSpace(string(p)))
+	return len(p), nil
+}
+
+// watchRows logs each transcript row as it is written, timed as the
+// stand-in's lines are, to see when Claude Code writes what.
+func watchRows(a *fakeAPI, projects string) func() {
+	done := make(chan struct{})
+	go func() {
+		seen := map[string]int64{}
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			files, _ := filepath.Glob(filepath.Join(projects, "*", "*.jsonl"))
+			for _, f := range files {
+				b, err := os.ReadFile(f)
+				if err != nil || int64(len(b)) <= seen[f] {
+					continue
+				}
+				chunk := b[seen[f]:]
+				end := strings.LastIndexByte(string(chunk), '\n')
+				if end < 0 {
+					continue
+				}
+				seen[f] += int64(end + 1)
+				for _, line := range strings.Split(string(chunk[:end]), "\n") {
+					var row struct {
+						Type    string `json:"type"`
+						Subtype string `json:"subtype"`
+						Message struct {
+							ID         string          `json:"id"`
+							StopReason *string         `json:"stop_reason"`
+							Content    json.RawMessage `json:"content"`
+						} `json:"message"`
+					}
+					_ = json.Unmarshal([]byte(line), &row)
+					c := string(row.Message.Content)
+					if len(c) > 140 {
+						c = c[:140]
+					}
+					stop := "-"
+					if row.Message.StopReason != nil {
+						stop = *row.Message.StopReason
+					}
+					a.logf("row %s %s %s stop=%s %s", row.Type, row.Subtype, row.Message.ID, stop, c)
+				}
+			}
+		}
+	}()
+	return func() { close(done) }
 }
 
 func envOr(k, def string) string {
@@ -235,7 +325,8 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Model  string `json:"model"`
 		Stream bool   `json:"stream"`
 		Tools  []struct {
-			Name string `json:"name"`
+			Name  string `json:"name"`
+			Defer bool   `json:"defer_loading"`
 		} `json:"tools"`
 		Messages []struct {
 			Role    string          `json:"role"`
@@ -251,17 +342,33 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if dir := os.Getenv("PADDOCK_SMOKE_DUMP"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("api-%d.json", n)), raw, 0o600)
 	}
-	var mine []string
+	var mine, deferred []string
+	search := ""
 	for _, tl := range req.Tools {
-		if strings.HasPrefix(tl.Name, mcpPrefix) {
+		switch {
+		case strings.HasPrefix(tl.Name, mcpPrefix) && tl.Defer:
+			deferred = append(deferred, tl.Name)
+		case strings.HasPrefix(tl.Name, mcpPrefix):
 			mine = append(mine, tl.Name)
+		case tl.Name == "ToolSearch":
+			search = tl.Name
 		}
 	}
 	all := ""
 	for _, m := range req.Messages {
 		all += string(m.Content)
 	}
-	rounds := strings.Count(all, `"tool_result"`)
+	// Claude Code's own ToolSearch calls aren't rounds of the agent's
+	rounds := strings.Count(all, `"tool_result"`) - strings.Count(all, `"name":"ToolSearch"`)
+	if strings.Contains(all, `"tool_reference"`) {
+		mine = append(mine, deferred...) // loaded
+	} else if len(mine) == 0 && len(deferred) > 0 && search != "" && strings.Contains(all, "case ") {
+		// the agent's tools are deferred: the model loads the one it wants first
+		a.logf("request %d: %d deferred tools, loading one with ToolSearch", n, len(deferred))
+		writeMessage(w, req.Stream, req.Model, fmt.Sprintf("msg_fake%d", n), "tool_use", []map[string]any{{"type": "tool_use", "id": fmt.Sprintf("toolu_search%d", n),
+			"name": search, "input": map[string]any{"query": "select:" + mcpPrefix + "Read"}}})
+		return
+	}
 	_, scenario, _ := strings.Cut(all, "case ")
 	if i := strings.IndexAny(scenario, " \"\\"); i >= 0 {
 		scenario = scenario[:i]
@@ -276,26 +383,50 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(scenario, "THINK") {
 			content = append(content, block{"type": "thinking", "thinking": "I should read it.", "signature": "c2lnbmF0dXJl"})
 		}
+		if strings.Contains(scenario, "TEXT") {
+			content = append(content, block{"type": "text", "text": "Let me look at that file."})
+		}
+		want := mcpPrefix + "Read"
+		if strings.Contains(scenario, "BASH") {
+			want = mcpPrefix + "Bash" // named like Claude Code's own
+		}
 		name := mine[0]
 		for _, m := range mine {
-			if m == mcpPrefix+"Read" {
+			if m == want {
 				name = m
 			}
 		}
-		content = append(content, block{"type": "tool_use", "id": fmt.Sprintf("toolu_fake%d_a", n), "name": name, "input": map[string]any{"file_path": "/etc/shells"}})
+		input := map[string]any{"file_path": "/etc/shells"}
+		if strings.Contains(scenario, "LARGE") {
+			input["content"] = strings.Repeat("large arguments ", 16<<10) // 256 KB
+		}
+		content = append(content, block{"type": "tool_use", "id": fmt.Sprintf("toolu_fake%d_a", n), "name": name, "input": input})
 		if strings.Contains(scenario, "PARALLEL") {
 			content = append(content, block{"type": "tool_use", "id": fmt.Sprintf("toolu_fake%d_b", n), "name": name, "input": map[string]any{"file_path": "/etc/hosts"}})
 		}
 		stop = "tool_use"
 	default:
 		content = []block{{"type": "text", "text": "all done"}}
+		if strings.Contains(scenario, "IMAGE") {
+			// what reached the API: the image itself, as an image block
+			content = []block{{"type": "text", "text": fmt.Sprintf("all done, images=%d", strings.Count(string(raw), `"type":"image"`))}}
+		}
 	}
 	a.logf("request %d model=%s stream=%v tools=%d paddock=%d rounds=%d case=%s -> %s", n, req.Model, req.Stream, len(req.Tools), len(mine), rounds, scenario, stop)
-	id := fmt.Sprintf("msg_fake%d", n)
+	var blocks []map[string]any
+	for _, c := range content {
+		blocks = append(blocks, c)
+	}
+	writeMessage(w, req.Stream, req.Model, fmt.Sprintf("msg_fake%d", n), stop, blocks, strings.Contains(scenario, "SLOW"))
+}
+
+// writeMessage answers with one message, streamed as Anthropic streams it
+// (a call slowly, in parts, when slow).
+func writeMessage(w http.ResponseWriter, stream bool, model, id, stop string, content []map[string]any, slow ...bool) {
 	usage := map[string]any{"input_tokens": 10, "output_tokens": 5}
-	if !req.Stream {
+	if !stream {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "type": "message", "role": "assistant", "model": req.Model,
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "type": "message", "role": "assistant", "model": model,
 			"content": content, "stop_reason": stop, "stop_sequence": nil, "usage": usage})
 		return
 	}
@@ -309,7 +440,7 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send("message_start", map[string]any{"type": "message_start", "message": map[string]any{"id": id, "type": "message", "role": "assistant",
-		"model": req.Model, "content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": map[string]any{"input_tokens": 10, "output_tokens": 1}}})
+		"model": model, "content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": map[string]any{"input_tokens": 10, "output_tokens": 1}}})
 	for i, c := range content {
 		switch c["type"] {
 		case "text":
@@ -322,11 +453,26 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "tool_use":
 			send("content_block_start", map[string]any{"type": "content_block_start", "index": i, "content_block": map[string]any{"type": "tool_use", "id": c["id"], "name": c["name"], "input": map[string]any{}}})
 			in, _ := json.Marshal(c["input"])
+			if len(slow) > 0 && slow[0] {
+				// a call streamed slowly, as a long one is: in parts over 3s
+				const parts = 30
+				for k := 0; k < parts; k++ {
+					piece := string(in[k*len(in)/parts : (k+1)*len(in)/parts])
+					send("content_block_delta", map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]any{"type": "input_json_delta", "partial_json": piece}})
+					time.Sleep(100 * time.Millisecond)
+				}
+				send("content_block_stop", map[string]any{"type": "content_block_stop", "index": i})
+				continue
+			}
 			send("content_block_delta", map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]any{"type": "input_json_delta", "partial_json": string(in)}})
 		}
 		send("content_block_stop", map[string]any{"type": "content_block_stop", "index": i})
 		if d, _ := time.ParseDuration(os.Getenv("PADDOCK_SMOKE_DELAY")); d > 0 {
 			// as Anthropic's stream comes: in parts, a while apart
+			time.Sleep(d)
+		}
+		if d, _ := time.ParseDuration(os.Getenv("PADDOCK_SMOKE_GAP")); d > 0 && i < len(content)-1 {
+			// a gap between blocks only: the message ends as its last block does
 			time.Sleep(d)
 		}
 	}

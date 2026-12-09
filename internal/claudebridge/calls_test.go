@@ -123,6 +123,65 @@ func TestNoTapParallelCalls(t *testing.T) {
 	t.Fatalf("no answer after %v", got)
 }
 
+// The stall the bridge ran as -p (Claude Code 2.1.340 and 2.1.341): the
+// first call tells itself, the message is written whole while it waits,
+// its second call in it, and the second call is made once the first is
+// answered. The message is left out, and its second call tells itself as
+// it is made, at once: the interactive run never stalls.
+func TestNoTapWrittenSecondCall(t *testing.T) {
+	needTUI(t)
+	b := newFakeMode(t, 2, modeNoTap)
+	log := logTo(b)
+	req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool},
+		Messages: []translate.Message{{Role: "user", Content: text("use tools written")}}}
+	var got []string
+	for round := 0; round < 3; round++ {
+		start := time.Now()
+		body, blocks, stop := serveIn(t, b, req, 8*time.Second)
+		if took := time.Since(start); round == 1 && took > 2*time.Second {
+			t.Errorf("the second call was told after %s", took)
+		}
+		if stop != translate.StopToolUse {
+			if !strings.Contains(body, "tool said: pong-toolu_fake1 pong-toolu_fake1_b") {
+				t.Fatalf("the answer: %s", body)
+			}
+			if strings.Join(got, " ") != "echo=toolu_fake1 echo=toolu_fake1_b" {
+				t.Fatalf("calls %v", got)
+			}
+			if !strings.Contains(body, `"output_tokens":12`) {
+				t.Fatalf("the left-out message's usage isn't told: %s", body)
+			}
+			if r := onlyRun(t, b); !r.tui || strings.Contains(log.String(), "stalled") {
+				t.Fatalf("the turn went to -p: %s", log.String())
+			}
+			return
+		}
+		if round == 1 && !strings.Contains(body, `"partial_json":"{\"text\":\"pong\"}"`) {
+			t.Fatalf("the second call's input: %s", body)
+		}
+		got = append(got, calls(blocks)...)
+		req = withResults(req, blocks)
+	}
+	t.Fatalf("no answer after %v", got)
+}
+
+// A call made before its input has streamed (magpie #4611) isn't told
+// with no input: its message, written after, tells it whole.
+func TestNoTapCallWithoutInput(t *testing.T) {
+	needTUI(t)
+	b := newFakeMode(t, 2, modeNoTap)
+	req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool},
+		Messages: []translate.Message{{Role: "user", Content: text("use tool no input")}}}
+	body, blocks, stop := serveIn(t, b, req, 8*time.Second)
+	if got := calls(blocks); stop != translate.StopToolUse || len(got) != 1 || !strings.Contains(body, `"partial_json":"{\"text\":\"ping\"}"`) {
+		t.Fatalf("stop %s calls %v: %s", stop, got, body)
+	}
+	body, _, _ = serveIn(t, b, withResults(req, blocks), 8*time.Second)
+	if !strings.Contains(body, "tool said: pong-toolu_fake1") {
+		t.Fatalf("after the result: %s", body)
+	}
+}
+
 // A call that can't tell itself (no tool_use id given) stalls the
 // interactive run: the turn runs again as -p, at once, and the account's
 // runs are -p for a while, as its run mode says.

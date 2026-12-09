@@ -143,6 +143,85 @@ func TestInteractiveFallsBackToPrint(t *testing.T) {
 	}
 }
 
+// fakeClock sets the bridge's clock for a test, to move by hand.
+func fakeClock(t *testing.T) *time.Time {
+	t.Helper()
+	at := time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC)
+	old := clock
+	clock = func() time.Time { return at }
+	t.Cleanup(func() { clock = old })
+	return &at
+}
+
+// Each failure of an account's interactive mode keeps it on -p longer: 1,
+// 2, 5, then 10 minutes; a new Claude Code version starts the count again,
+// as does a reply the interactive mode gives.
+func TestInteractiveBackoff(t *testing.T) {
+	now := fakeClock(t)
+	b := New(Options{})
+	var got []time.Duration
+	for range 6 {
+		got = append(got, b.tuiFailed("acct", "2.1.341", whyStalled))
+	}
+	want := []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 10 * time.Minute, 10 * time.Minute}
+	if !slices.Equal(got, want) {
+		t.Fatalf("backoff %v, want %v", got, want)
+	}
+	if b.tuiResting("acct", "2.1.341") != whyStalled || b.tuiResting("acct", "2.1.342") != "" || b.tuiResting("other", "2.1.341") != "" {
+		t.Fatal("resting: only the account, on its version")
+	}
+	*now = now.Add(10*time.Minute + time.Second)
+	if b.tuiResting("acct", "2.1.341") != "" {
+		t.Fatal("still resting after its time")
+	}
+	if d := b.tuiFailed("acct", "2.1.342", whyStalled); d != time.Minute {
+		t.Fatalf("a new version's first failure: %s", d)
+	}
+	b.tuiWorked("acct")
+	if d := b.tuiFailed("acct", "2.1.342", whyStalled); d != time.Minute {
+		t.Fatalf("after a reply: %s", d)
+	}
+}
+
+// An account whose interactive mode failed runs -p for a minute, is tried
+// again after it, and once it gives a reply a failure rests it a minute
+// again, not longer.
+func TestInteractiveTriedAgainAfterBackoff(t *testing.T) {
+	needTUI(t)
+	now := fakeClock(t)
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_TUI_FAIL=1", "FAKE_VERSION=2.1.341")
+	log := logTo(b)
+	const fellBack = "didn't start; running claude -p"
+	serve := func(say string) string {
+		req := translate.MsgRequest{Model: "m-" + say, Messages: []translate.Message{{Role: "user", Content: text(say)}}}
+		return readAll(t, b.Serve(context.Background(), Turn{Model: req.Model, Req: req}))
+	}
+	serve("one")
+	*now = now.Add(50 * time.Second)
+	serve("two")
+	if n := strings.Count(log.String(), fellBack); n != 1 {
+		t.Fatalf("tried %d times within the minute", n)
+	}
+	// it works again: tried after the minute, and its reply is interactive
+	b.opt.Env = append(b.opt.Env, "FAKE_TUI_FAIL=0")
+	*now = now.Add(15 * time.Second)
+	if body := serve("three"); !strings.Contains(body, "mode=tui") {
+		t.Fatalf("not tried again after a minute: %s", body)
+	}
+	if m, _ := b.RunModeOf(""); m.Mode != ModeInteractive {
+		t.Fatalf("run mode %+v", m)
+	}
+	b.mu.Lock()
+	_, kept := b.tuiDown[""]
+	b.mu.Unlock()
+	if kept {
+		t.Fatal("a reply of the interactive mode didn't clear its failures")
+	}
+	if d := b.tuiFailed("", "2.1.341", whyStalled); d != time.Minute {
+		t.Fatalf("a failure after a reply rests %s", d)
+	}
+}
+
 // A Claude Code that loads no tap (2.1.339 and later ignore BUN_OPTIONS)
 // still runs interactive, its replies told whole from the transcript.
 func TestInteractiveWithoutTap(t *testing.T) {
@@ -177,11 +256,93 @@ func TestInteractiveTrustAnswered(t *testing.T) {
 	}
 }
 
-func TestInteractiveImagesGoToPrint(t *testing.T) {
+func pngTurn(model, say string) translate.MsgRequest {
+	return translate.MsgRequest{Model: model, Messages: []translate.Message{{Role: "user", Content: translate.Content{
+		{Type: "text", Text: say}, {Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png", Data: "iVBORw0KGgo="}}}}}}
+}
+
+// An image is pasted into the interactive mode as the path of a file it is
+// written to, which the prompt takes as the image: the turn stays
+// interactive, and the file is gone once the message is sent.
+func TestInteractiveImagePasted(t *testing.T) {
+	needTUI(t)
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1")
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: pngTurn("m", "what is this")}))
+	if !strings.Contains(body, "mode=tui") || !strings.Contains(body, "images=1") {
+		t.Fatalf("%s", body)
+	}
+	r := onlyRun(t, b)
+	if left, _ := filepath.Glob(filepath.Join(r.tmp, "image-*")); len(left) != 0 {
+		t.Fatalf("images left: %v", left)
+	}
+	// the conversation's next turn with an image goes on in the same run
+	req := pngTurn("m", "what is this")
+	req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
+		pngTurn("m", "and this").Messages[0])
+	body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	if !strings.Contains(body, "turn=2") || !strings.Contains(body, "images=1") {
+		t.Fatalf("next turn: %s", body)
+	}
+	if m, _ := b.RunModeOf(""); m.Mode != ModeInteractive {
+		t.Fatalf("run mode %+v", m)
+	}
+}
+
+// An image the prompt doesn't take runs that turn again as -p; the
+// account's turns with images are -p for a while, its other turns not.
+func TestInteractiveImageNotTakenGoesToPrint(t *testing.T) {
+	needTUI(t)
+	old := pasteWait
+	pasteWait = time.Second
+	t.Cleanup(func() { pasteWait = old })
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_NO_IMAGE=1")
+	log := logTo(b)
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: pngTurn("m", "what is this")}))
+	if strings.Contains(body, "mode=tui") || !strings.Contains(body, "turn=1") {
+		t.Fatalf("%s", body)
+	}
+	if !strings.Contains(log.String(), "didn't take an image") {
+		t.Fatalf("not logged: %s", log.String())
+	}
+	body = readAll(t, b.Serve(context.Background(), Turn{Model: "m2", Req: pngTurn("m2", "another")}))
+	if strings.Contains(body, "mode=tui") || strings.Count(log.String(), "didn't take an image") != 1 {
+		t.Fatalf("tried pasting again: %s", body)
+	}
+	plain := translate.MsgRequest{Model: "m3", Messages: []translate.Message{{Role: "user", Content: text("words only")}}}
+	if body = readAll(t, b.Serve(context.Background(), Turn{Model: "m3", Req: plain})); !strings.Contains(body, "mode=tui") {
+		t.Fatalf("a turn without images went to -p: %s", body)
+	}
+}
+
+// A message the prompt doesn't send runs that turn again as -p (magpie's
+// Unpastable), and only that turn: the account's next turn is interactive.
+func TestInteractiveUntakenMessageGoesToPrint(t *testing.T) {
+	needTUI(t)
+	old := sentWait
+	sentWait = 200 * time.Millisecond
+	t.Cleanup(func() { sentWait = old })
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_IGNORE=stuck")
+	log := logTo(b)
+	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("stuck here")}}}
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	if strings.Contains(body, "mode=tui") || !strings.Contains(body, "turn=1") || !strings.Contains(log.String(), "didn't take the message") {
+		t.Fatalf("%s\n%s", body, log.String())
+	}
+	plain := translate.MsgRequest{Model: "m2", Messages: []translate.Message{{Role: "user", Content: text("words")}}}
+	if body = readAll(t, b.Serve(context.Background(), Turn{Model: "m2", Req: plain})); !strings.Contains(body, "mode=tui") {
+		t.Fatalf("the next turn went to -p: %s", body)
+	}
+	if m, _ := b.RunModeOf(""); m.Mode != ModeInteractive {
+		t.Fatalf("run mode %+v", m)
+	}
+}
+
+// An image by URL can't be pasted: that turn is -p.
+func TestInteractiveURLImageGoesToPrint(t *testing.T) {
 	needTUI(t)
 	b := newFakeMode(t, 2, ModeInteractive)
 	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: translate.Content{
-		{Type: "text", Text: "what is this"}, {Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png", Data: "iVBORw0KGgo="}}}}}}
+		{Type: "text", Text: "what is this"}, {Type: "image", Source: &translate.ImageSource{Type: "url", URL: "https://example.com/a.png"}}}}}}
 	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
 	if strings.Contains(body, "mode=tui") || !strings.Contains(body, "turn=1") {
 		t.Fatalf("%s", body)

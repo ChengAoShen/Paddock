@@ -95,6 +95,7 @@ type run struct {
 	started  time.Time
 	parked   time.Time // when it last came to wait (stWaiting, stIdle)
 	session  string    // the Paddock session it serves (Caller), for Drop
+	retry    string    // why its turn runs again as -p, when stream gave no reply
 }
 
 // send writes one user message to the run.
@@ -124,8 +125,13 @@ func (r *run) stopTimer() {
 	}
 }
 
-// park keeps the run for what comes next, for d at most.
+// park keeps the run for what comes next, for d at most. It is parked
+// with its reply given: an interactive run's account is taken off -p's
+// backoff (tuiWorked).
 func (r *run) park(state int, d time.Duration) {
+	if r.tui {
+		r.b.tuiWorked(r.dir) // b.mu, never under r.mu (findWaiting takes them the other way)
+	}
 	r.mu.Lock()
 	if r.state == stDead {
 		r.mu.Unlock()
@@ -354,6 +360,7 @@ func (r *run) call(ctx context.Context, name string, args json.RawMessage, use s
 	if orig, ok := r.names[name]; ok {
 		name = orig
 	}
+	given := args // as Claude Code gave it: none at all is told by its message (whole.go)
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
@@ -364,9 +371,10 @@ func (r *run) call(ctx context.Context, name string, args json.RawMessage, use s
 	matched := c.id != ""
 	p, tui := r.proc.(*tuiProc)
 	r.mu.Unlock()
+	r.b.opt.Log.Debug("claude bridge: a call of the agent's tool", "tool", name, "use", use, "matched", matched)
 	if tui && !matched {
 		// its message may not come until the call is answered (whole.go)
-		p.called(use, offered, args)
+		p.called(use, offered, given)
 	}
 	select {
 	case res := <-c.reply:
@@ -413,7 +421,10 @@ func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
 
 // callStall is how long an interactive run may hold a call of the agent's
 // tool that no reply has told the agent of: Claude Code waits on it, and
-// only the agent can answer it, so the turn would wait for ever.
+// only the agent can answer it, so the turn would wait for ever. A call
+// tells itself within callFirst of being made (whole.go), so this is the
+// last resort for one that can't: Claude Code gave it no tool_use id, or
+// it came with no input and its message was never written.
 var callStall = 10 * time.Second
 
 // stalled says whether the run waits on such a call.
