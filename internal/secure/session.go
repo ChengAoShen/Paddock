@@ -39,6 +39,16 @@
 // Each wire message 1 is prefixed with two cleartext bytes, the version
 // and the mode (IK or IKpsk2), so the Hub can pick the handshake.
 //
+// # Asking for the Hub's keys
+//
+// A device holding only a short pairing code knows a fingerprint of the
+// Hub's identity, not its static key. Before message 1 it may send the two
+// bytes {Version, ModeKeys}; the Hub answers once per connection with the
+// same two bytes and its key statement (ServerConfig.Keys: public keys and
+// a signature, in clear), then waits for message 1 as usual. The device
+// must check the statement against its fingerprint before using the key
+// (pairing.VerifyHubKeys): nothing here vouches for it.
+//
 // # Transport
 //
 // After the handshake each message is one Noise transport message (at most
@@ -68,6 +78,7 @@ type Mode byte
 const (
 	ModeIK      Mode = 1 // paired device
 	ModePairing Mode = 2 // IKpsk2 with the offer secret
+	ModeKeys    Mode = 3 // not a handshake: a request for the Hub's keys
 )
 
 // MaxPayload is the most plaintext one transport message carries.
@@ -119,6 +130,8 @@ type ServerConfig struct {
 	// must return the PSK. Reply is carried in message 2.
 	Check      func(h Hello) (psk, reply []byte, err error)
 	RekeyEvery uint64
+	// Keys answers a ModeKeys request; nil refuses it.
+	Keys []byte
 }
 
 // Session is an established encrypted session. Send and Recv may be used
@@ -212,6 +225,32 @@ func Client(ctx context.Context, conn MsgConn, cfg ClientConfig) (*Session, erro
 	return s, nil
 }
 
+// FetchKeys asks the Hub for its key statement (see "Asking for the
+// Hub's keys") on a fresh connection, before Client. The answer is
+// unauthenticated: check it before use.
+func FetchKeys(ctx context.Context, conn MsgConn) ([]byte, error) {
+	var out []byte
+	err := withContext(ctx, conn, func() error {
+		if err := conn.WriteMsg([]byte{Version, byte(ModeKeys)}); err != nil {
+			return err
+		}
+		in, err := conn.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrRejected, err)
+		}
+		if len(in) < 2 || in[0] != Version || Mode(in[1]) != ModeKeys {
+			return fmt.Errorf("%w: not a key statement", ErrRejected)
+		}
+		out = in[2:]
+		return nil
+	})
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return out, nil
+}
+
 // Server runs the Hub side of the handshake on a connection whose first
 // message has not been read yet.
 func Server(ctx context.Context, conn MsgConn, cfg ServerConfig) (*Session, error) {
@@ -220,6 +259,14 @@ func Server(ctx context.Context, conn MsgConn, cfg ServerConfig) (*Session, erro
 		in, err := conn.ReadMsg()
 		if err != nil {
 			return err
+		}
+		if len(in) == 2 && in[0] == Version && Mode(in[1]) == ModeKeys && cfg.Keys != nil {
+			if err := conn.WriteMsg(append([]byte{Version, byte(ModeKeys)}, cfg.Keys...)); err != nil {
+				return err
+			}
+			if in, err = conn.ReadMsg(); err != nil {
+				return err
+			}
 		}
 		if len(in) < 2 || in[0] != Version {
 			return errors.New("secure: unsupported handshake version")

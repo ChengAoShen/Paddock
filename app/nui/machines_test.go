@@ -52,8 +52,8 @@ func TestPairErrText(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"en", unreachable, "Could not reach Mini. Is the phone on its network, or is its relay on?"},
-		{"zh", fmt.Errorf("pair: %w", context.DeadlineExceeded), "连不上 Mini。手机和它在同一网络吗？或者它的中继开了吗？"},
+		{"en", unreachable, "Could not reach Mini. Is the phone on the same network, or is its relay on?"},
+		{"zh", fmt.Errorf("pair: %w", context.DeadlineExceeded), "连不上 Mini。手机和它在同一局域网吗？或者它的中继开了吗？"},
 		{"en", errors.New("pairing offer expired"), "pairing offer expired"},
 	} {
 		SetLang(tc.lang)

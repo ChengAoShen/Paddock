@@ -16,6 +16,10 @@ type DeviceOptions struct {
 	HubID string
 	// Token returns the relay token (dev:<id> or pair:<offer>).
 	Token func() string
+	// Pin and Offer, set instead of HubID and Token, meet the Hub at the
+	// rendezvous of a short pairing code (PairURL).
+	Pin   []byte
+	Offer string
 	// GiveUp closes the connection after the relay has been unreachable
 	// this long; default 2 minutes.
 	GiveUp time.Duration
@@ -40,7 +44,14 @@ func DialDevice(ctx context.Context, o DeviceOptions) (*DeviceConn, error) {
 	if o.GiveUp <= 0 {
 		o.GiveUp = 2 * time.Minute
 	}
-	u, err := RoomURL(o.Relay, o.HubID, "device")
+	var u string
+	var err error
+	if o.Offer != "" {
+		u, err = PairURL(o.Relay, o.Pin, o.Offer)
+		o.Token = func() string { return "" }
+	} else {
+		u, err = RoomURL(o.Relay, o.HubID, "device")
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -183,14 +183,16 @@ func TestJoinedCardLight(t *testing.T) {
 	}
 }
 
-// Settings' Set as Hub opens Devices asking, as the card's own button
-// does.
-func TestSetAsHubFromSettings(t *testing.T) {
-	a, _, tt := nodeApp(t, &hubSample{Mock: client.NewMock(false)}, false)
+// This machine's card's Set as Hub asks first (the one place for it:
+// Settings › Data no longer has it).
+func TestSetAsHubAsks(t *testing.T) {
+	_, _, tt := nodeApp(t, &hubSample{Mock: client.NewMock(false)}, false)
 	if !tt.HasText("Set as Hub") || tt.HasText("Make this machine the Hub again") {
 		t.Fatalf("%q", tt.Texts())
 	}
-	a.Router.Push("/devices?sethub=1")
+	if err := tt.Click("Set as Hub"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Set this machine as the Hub?") {

@@ -21,7 +21,7 @@ func (nuiBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, error) {
 	if err != nil || o == nil {
 		return nil, err
 	}
-	return &nui.PairingOffer{URL: o.URL, Expires: time.Unix(o.Expires, 0), Perm: o.Perm, Relay: o.Relay}, nil
+	return &nui.PairingOffer{URL: o.URL, Short: o.Short, Expires: time.Unix(o.Expires, 0), Perm: o.Perm, Relay: o.Relay}, nil
 }
 
 func (nuiBackend) SetDevicePerm(id, perm string) error { return shell.SetDevicePerm(id, perm) }

@@ -249,6 +249,7 @@ func (s *Server) ServeConn(ctx context.Context, conn secure.MsgConn, route relay
 	sess, err := secure.Server(hctx, conn, secure.ServerConfig{
 		Static:   secure.Key(s.opts.Hub.Noise),
 		Prologue: Prologue(s.opts.Hub.ID()),
+		Keys:     s.opts.Hub.Keys(), // for a phone with a short code
 		Check: func(h secure.Hello) ([]byte, []byte, error) {
 			var hi hello
 			_ = json.Unmarshal(h.Payload, &hi)
@@ -608,7 +609,8 @@ func (s *Server) hubAPI() http.Handler {
 			return
 		}
 		s.log.Info("pairing offer made for a device", "by", d.ID, "name", d.Name, "perm", p)
-		writeJSON(w, OfferReply{URL: off.URL(), ID: off.ID, Expires: off.Expires, Perm: p, Relay: off.Relay, HubName: off.HubName})
+		s.Refresh() // open its relay rendezvous now
+		writeJSON(w, OfferReply{URL: off.URL(), Short: off.ShortURL(relay.DefaultURL), ID: off.ID, Expires: off.Expires, Perm: p, Relay: off.Relay, HubName: off.HubName})
 	}))
 	// Another device's permission or revocation. A device may not change
 	// or revoke itself this way (it forgets the Hub instead), so the
@@ -693,7 +695,10 @@ type OfferRequest struct {
 // OfferReply is the offer made: its link (the QR code's text), what it
 // gives and whether it carries a relay.
 type OfferReply struct {
-	URL     string       `json:"url"`
+	URL string `json:"url"`
+	// Short is the same offer as a short code (pairing.ShortVersion);
+	// a Hub before 0.0.8 sends none.
+	Short   string       `json:"short,omitempty"`
 	ID      string       `json:"id"`
 	Expires int64        `json:"expires"`
 	Perm    pairing.Perm `json:"perm"`
@@ -721,12 +726,15 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 // Watch re-reads the registry until ctx ends: sessions of revoked or
-// removed devices are closed (and the relay told to refuse them), and
-// permission changes take effect on open sessions.
+// removed devices are closed (and the relay told to refuse them),
+// permission changes take effect on open sessions, and open pairing
+// offers, wherever they were made (`paddock pair`, the desktop), get their
+// short code's rendezvous at the relay.
 func (s *Server) Watch(ctx context.Context) {
 	t := time.NewTicker(s.opts.WatchEvery)
 	defer t.Stop()
 	told := map[string]bool{}
+	offered := map[string]bool{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -765,6 +773,37 @@ func (s *Server) Watch(ctx context.Context) {
 				}
 				cancel()
 			}
+		}
+		if link != nil && link.Online() {
+			s.openRendezvous(ctx, link, offered)
+		}
+	}
+}
+
+// openRendezvous tells the relay about open offers it has not heard of
+// (offered), so a phone with the short code can reach the Hub through it.
+// A relay that has no rendezvous (an older one) is asked once per offer:
+// the short code then works on the LAN only, the long one everywhere.
+func (s *Server) openRendezvous(ctx context.Context, link *relay.HubLink, offered map[string]bool) {
+	offers, err := s.opts.Registry.OpenOffers()
+	if err != nil {
+		return
+	}
+	for _, o := range offers {
+		if offered[o.ID] {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := link.Offer(rctx, o.ID, o.Expires)
+		cancel()
+		switch {
+		case err == nil:
+			offered[o.ID] = true
+		case errors.Is(err, relay.ErrNoRendezvous):
+			offered[o.ID] = true
+			s.log.Warn("the relay has no rendezvous for short pairing codes; the long code works through it", "err", err)
+		default:
+			s.log.Debug("relay rendezvous", "err", err) // tried again next time
 		}
 	}
 }

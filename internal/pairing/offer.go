@@ -1,7 +1,6 @@
 package pairing
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +27,10 @@ type Offer struct {
 	Relay      string   `json:"r,omitempty"` // relay base URL, wss://…
 	RelayToken string   `json:"t,omitempty"` // pair:<ID> token for the relay
 	Expires    int64    `json:"e"`           // unix seconds
+
+	// seed is the short code's secret (short.go), which Secret and ID are
+	// derived from; only the Hub that made the offer has it.
+	seed []byte
 }
 
 // URL encodes the offer for a QR code: paddock://pair?o=<base64url JSON>.
@@ -88,9 +91,3 @@ func (o *Offer) SecretBytes() []byte { k, _ := DecodeKey(o.Secret); return k }
 
 // HubKeyBytes is the decoded Hub static key.
 func (o *Offer) HubKeyBytes() []byte { k, _ := DecodeKey(o.HubKey); return k }
-
-func randomID(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return b64.EncodeToString(b)
-}

@@ -21,7 +21,10 @@ type DevicePairing interface {
 // PairingOffer is a one-time code for a device to pair with this Hub
 // (package main's PairingOffer).
 type PairingOffer struct {
-	URL     string // the code to scan (pairphone draws it)
+	URL string // the code to scan (pairphone draws it): the long one
+	// Short is the short code, shown first; URL stays for phones before
+	// 0.0.8 (the compatibility code). "" from a Hub before 0.0.8.
+	Short   string
 	Expires time.Time
 	Perm    string
 	Relay   string
@@ -47,7 +50,7 @@ type HubJoiner interface {
 }
 
 // RelaySetting is whether this computer's Hub uses the Paddock relay for
-// phones away from home (desktop Settings › Phones & remote).
+// phones not on its network (desktop Settings › Phones & remote).
 type RelaySetting interface {
 	RelayEnabled() bool
 	SetRelayEnabled(on bool) error

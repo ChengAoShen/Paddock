@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,10 +27,15 @@ const ServiceType = "_paddock._tcp.local."
 
 var mdnsGroup = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 
+// instanceName names a Hub's service by the first five bytes of
+// SHA-256(hubID): of its pin, so a phone holding only a short pairing code
+// can look for it too.
 func instanceName(hubID string) string {
 	sum := sha256.Sum256([]byte(hubID))
-	return "paddock-" + hex.EncodeToString(sum[:5])
+	return pinInstance(sum[:])
 }
+
+func pinInstance(pin []byte) string { return "paddock-" + hex.EncodeToString(pin[:5]) }
 
 func multicastInterfaces() []net.Interface {
 	ifs, _ := net.Interfaces()
@@ -199,6 +205,22 @@ func (a *Advertiser) serve() {
 // host:port addresses that answered, waiting at most until ctx ends (it
 // returns early, shortly after the first answer).
 func Browse(ctx context.Context, hubID string) ([]string, error) {
+	return browse(ctx, instanceName(hubID), func(id string) bool { return id == hubID })
+}
+
+// BrowsePin is Browse for a Hub known by its pin (SHA-256 of its ID,
+// truncated: pairing.HubPin), as a short pairing code gives it.
+func BrowsePin(ctx context.Context, pin []byte) ([]string, error) {
+	if len(pin) < 5 {
+		return nil, errors.New("mdns: short pin")
+	}
+	return browse(ctx, pinInstance(pin), func(id string) bool {
+		sum := sha256.Sum256([]byte(id))
+		return bytes.HasPrefix(sum[:], pin)
+	})
+}
+
+func browse(ctx context.Context, want string, match func(id string) bool) ([]string, error) {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{})
 	if err != nil {
 		return nil, err
@@ -223,7 +245,6 @@ func Browse(ctx context.Context, hubID string) ([]string, error) {
 	if !sent {
 		return nil, errors.New("mdns: no multicast interface")
 	}
-	want := instanceName(hubID)
 	found := map[string]bool{}
 	var out []string
 	buf := make([]byte, 9000)
@@ -237,7 +258,7 @@ func Browse(ctx context.Context, hubID string) ([]string, error) {
 		if err != nil {
 			break
 		}
-		port, idOK := parseAnswer(buf[:n], want, hubID)
+		port, idOK := parseAnswer(buf[:n], want, match)
 		if !idOK || port == 0 {
 			continue
 		}
@@ -258,7 +279,7 @@ func Browse(ctx context.Context, hubID string) ([]string, error) {
 }
 
 // parseAnswer reads the SRV port and checks the TXT id of instance.
-func parseAnswer(b []byte, instance, hubID string) (port int, ok bool) {
+func parseAnswer(b []byte, instance string, match func(id string) bool) (port int, ok bool) {
 	var p dnsmessage.Parser
 	hdr, err := p.Start(b)
 	if err != nil || !hdr.Response {
@@ -285,7 +306,7 @@ func parseAnswer(b []byte, instance, hubID string) (port int, ok bool) {
 				return 0, false
 			}
 			for _, t := range r.TXT {
-				if t == "id="+hubID {
+				if id, isID := strings.CutPrefix(t, "id="); isID && match(id) {
 					ok = true
 				}
 			}

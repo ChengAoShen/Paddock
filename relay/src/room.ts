@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { num, type Env } from "./env";
 import { sendPush, validate, type PushMessage, type PushTarget, type Fetch } from "./push";
 import { Bucket } from "./ratelimit";
+import { MAX_OFFER_TTL, OFFER_ID, pinOf } from "./rendezvous";
 
 // One room per Hub. The Hub and its devices connect over hibernatable
 // WebSockets; the room forwards opaque, end-to-end encrypted frames:
@@ -20,6 +21,7 @@ import { Bucket } from "./ratelimit";
 // waking the room. The Hub may send JSON control messages:
 //   {"t":"push","id":…,"to":[…],"title":…,"body":…,"badge":…,"collapse":…,"kind":…}
 //   {"t":"revoke","id":…,"peer":"dev:…","until":unix}
+//   {"t":"offer","id":…,"offer":"<offer id>","until":unix}   (rendezvous.ts)
 // and gets {"t":"push_result","id":…,"results":[…]} / {"t":"ack","id":…}
 // or {"t":"error","id":…,"error":…}.
 
@@ -63,6 +65,11 @@ export class Room extends DurableObject<Env> {
     const peer = req.headers.get("X-Paddock-Peer") ?? "";
     const exp = Number(req.headers.get("X-Paddock-Exp") ?? 0);
     if ((role !== "hub" && role !== "device") || !peer) return new Response("bad request", { status: 400 });
+
+    // The room's own name (the Hub ID), which "offer" needs: given by the
+    // worker on each Hub connection.
+    const room = req.headers.get("X-Paddock-Room");
+    if (role === "hub" && room) await this.ctx.storage.put("room", room);
 
     if (role === "device") {
       const until = await this.ctx.storage.get<number>("revoked:" + peer);
@@ -274,6 +281,17 @@ export class Room extends DurableObject<Env> {
         }
         await this.ctx.storage.delete([...(await this.ctx.storage.list({ prefix: `buf:${peer}:` })).keys()]);
         if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + this.cfg.ttl * 1000);
+        return this.reply(ws, { t: "ack", id });
+      }
+      case "offer": {
+        const offer = String(m.offer ?? "");
+        const now = Date.now() / 1000;
+        const until = Math.min(Number(m.until) || 0, now + MAX_OFFER_TTL);
+        if (!OFFER_ID.test(offer) || until <= now) return this.reply(ws, { t: "error", id, error: "bad offer" });
+        const hub = await this.ctx.storage.get<string>("room");
+        if (!hub) return this.reply(ws, { t: "error", id, error: "room unnamed" });
+        const pin = await pinOf(hub);
+        await this.env.RENDEZVOUS.get(this.env.RENDEZVOUS.idFromName(pin)).open(hub, offer, until);
         return this.reply(ws, { t: "ack", id });
       }
       default:

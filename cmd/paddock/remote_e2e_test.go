@@ -123,8 +123,24 @@ func TestRemoteE2E(t *testing.T) {
 		t.Fatalf("view-only device started a session: %v %s", err, b)
 	}
 
+	// A third pairs through the relay with the short code (the Hub opens
+	// its rendezvous within a Watch round), and then uses the Hub.
+	var short struct{ Short string }
+	json.Unmarshal([]byte(run(hubHome, "pair", "--json", "--perm", "approve", "--listen", listen, "--relay", relayURL)), &short)
+	if !strings.HasPrefix(short.Short, "paddock://p/1") {
+		t.Fatalf("no short code: %+v", short)
+	}
+	time.Sleep(3 * time.Second)
+	dev3 := filepath.Join(dir, "dev3")
+	if out := run(dev3, "join", "--via", "relay", "--name", "short", short.Short); !strings.Contains(out, "(approve)") {
+		t.Fatalf("join with the short code: %s", out)
+	}
+	if out := run(dev3, "remote", "--via", "relay", "http://hub/v1/whoami"); !strings.Contains(out, "short") {
+		t.Fatalf("whoami after the short code: %s", out)
+	}
+
 	// Revoke the first device: the relay and the Hub both refuse it.
-	id := strings.Fields(strings.Split(run(hubHome, "devices"), "\n")[2])[0] // newest first: viewer, then e2e-phone
+	id := strings.Fields(strings.Split(run(hubHome, "devices"), "\n")[3])[0] // newest first: short, viewer, then e2e-phone
 	run(hubHome, "devices", "revoke", id)
 	time.Sleep(3 * time.Second)
 	cmd = exec.Command(bin, "remote", "--via", "relay", "ping")

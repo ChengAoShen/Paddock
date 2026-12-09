@@ -18,7 +18,7 @@ import (
 // Devices › Phones.
 
 // pairDisc is the pairing code's size across.
-const pairDisc = 300
+const pairDisc = 320
 
 // PhonesPath is where a phone is paired.
 const PhonesPath = "/devices?area=phones"
@@ -31,6 +31,7 @@ type pairState struct {
 	busy      bool
 	known     map[string]bool // the devices paired when the code was made
 	how       bool            // How to pair is open
+	compat    bool            // the long code shows, for phones before 0.0.8
 	resetting bool            // a new code comes after Paired with
 	pairedAt  time.Time       // when Paired with showed: its check draws from then
 }
@@ -127,7 +128,7 @@ func PairErrText(err error, hub string) string {
 		hub = T("the Hub")
 	}
 	if PairUnreachable(err) {
-		return T("Could not reach {0}. Is the phone on its network, or is its relay on?", hub)
+		return T("Could not reach {0}. Is the phone on the same network, or is its relay on?", hub)
 	}
 	return ErrText(err)
 }
@@ -237,10 +238,7 @@ func (a *App) PairBlock(c *ui.Context) {
 		if paired == nil {
 			st.pairedAt = time.Time{}
 		}
-		url := ""
-		if st.offer != nil {
-			url = st.offer.URL
-		}
+		url := st.code()
 		ui.Box(c).Size(pairDisc, pairDisc).Shrink(0).AlignSelf(ui.Center).Margin(4, 0, 4, 0).Children(func() {
 			PairCode(c, url, look, st.pairedAt, pairDisc)
 			if look == PairExpired {
@@ -274,10 +272,10 @@ func (a *App) PairBlock(c *ui.Context) {
 		if off := st.offer; off != nil && off.Relay == "" {
 			// The one warning: from away it will not work.
 			if joined {
-				ui.Text(c, T("The phone must be on {0}'s network · Turn on the relay on {0} to pair from anywhere", hubName)).FontSize(FSSm).TextColor(k.OrangeFG).TextAlign(ui.Center).AlignSelf(ui.Center)
+				ui.Text(c, T("The phone must be on the same network as {0} · Turn on the relay on {0} to pair from another network", hubName)).FontSize(FSSm).TextColor(k.OrangeFG).TextAlign(ui.Center).AlignSelf(ui.Center)
 			} else {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).AlignSelf(ui.Center).Children(func() {
-					ui.Text(c, T("The phone must be on {0}'s network", hubName)).FontSize(FSSm).TextColor(k.OrangeFG)
+					ui.Text(c, T("The phone must be on the same network as {0}", hubName)).FontSize(FSSm).TextColor(k.OrangeFG)
 					if Btn(c, T("Turn on the relay"), "", BtnGhost, BtnSm).Clicked() {
 						a.Go("/settings")
 					}
@@ -296,7 +294,7 @@ func (a *App) PairBlock(c *ui.Context) {
 				a.newPairingCode()
 			}
 			if off := st.offer; off != nil && IconBtn(c, "link", T("Copy the link"), 14).Clicked() {
-				c.WriteClipboard(off.URL)
+				c.WriteClipboard(st.code())
 				a.Toast(T("Copied"))
 			}
 			if off := st.offer; off != nil {
@@ -306,6 +304,16 @@ func (a *App) PairBlock(c *ui.Context) {
 				a.newPairingCode()
 			}
 		})
+		if off := st.offer; off != nil && off.Short != "" {
+			// Phones before 0.0.8 read only the long code.
+			label := T("Older Paddock on the phone? Show the compatibility code")
+			if st.compat {
+				label = T("Show the short code")
+			}
+			if Btn(c, label, "", BtnGhost, BtnSm).AlignSelf(ui.Center).Clicked() {
+				st.compat = !st.compat
+			}
+		}
 		how := ui.ButtonBase(c).Gap(4).Justify(ui.Start).AlignSelf(ui.Center).Label(T("How to pair"))
 		how.Children(func() {
 			chev := "chevron.right"
@@ -324,11 +332,23 @@ func (a *App) PairBlock(c *ui.Context) {
 					ui.Text(c.Key(s), fmt.Sprint(i+1)+". "+T(s)).FontSize(FSXs).TextColor(k.Text2)
 				}
 				if off := st.offer; off != nil && off.Relay != "" {
-					ui.Text(c, T("Away from this network, the phone connects through the encrypted relay.")).FontSize(FSXs).TextColor(k.Text3)
+					ui.Text(c, T("On another network, the phone connects through the end-to-end encrypted relay.")).FontSize(FSXs).TextColor(k.Text3)
 				}
 			})
 		}
 	})
+}
+
+// code is the link the code shows: the short one unless the compatibility
+// code was asked for (or the Hub makes no short one).
+func (st *pairState) code() string {
+	switch {
+	case st.offer == nil:
+		return ""
+	case st.offer.Short != "" && !st.compat:
+		return st.offer.Short
+	}
+	return st.offer.URL
 }
 
 // pairPhoneButton is the top bar's phone button: Devices › Phones from any

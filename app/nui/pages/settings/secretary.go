@@ -13,7 +13,9 @@ import (
 // secretary is Settings › Secretary: on or off (off by default: nothing
 // runs and no quota is used until it is on), its agent program and model,
 // what it may do, the briefings, a fresh conversation and its notes.
-func secretary(c *ui.Context, p *nui.Page) {
+//
+// scroll brings it into view (opened as Settings › Secretary Bot).
+func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 	w := p.Workspace()
 	if w == nil || w.Secretary == nil || !nui.Can(w, "full") {
 		return
@@ -33,7 +35,10 @@ func secretary(c *ui.Context, p *nui.Page) {
 			return err
 		}, nil)
 	}
-	nui.GroupHead(c, nui.T("Secretary Bot"))
+	head := nui.GroupHead(c, nui.T("Secretary Bot"))
+	if scroll {
+		head.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+	}
 	nui.CardList(c, func() {
 		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
 			on := cur.Enabled

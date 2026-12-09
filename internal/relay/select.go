@@ -23,9 +23,13 @@ const (
 // Target is everything a device knows about reaching a Hub.
 type Target struct {
 	HubID string
-	Addrs []string // known direct addresses
-	Relay string   // relay base URL
-	Token func() string
+	// Pin and PairOffer stand for HubID and Token for a phone holding a
+	// short pairing code: mDNS by the pin, the relay's rendezvous.
+	Pin       []byte
+	PairOffer string
+	Addrs     []string // known direct addresses
+	Relay     string   // relay base URL
+	Token     func() string
 	// Only restricts the routes tried (testing, user choice); empty = all.
 	Only []Route
 	// Steps' time limits; zero means the defaults.
@@ -69,9 +73,15 @@ func Connect(ctx context.Context, t Target, hs Handshake) (Route, error) {
 	var errs []string
 	var cands []candidate
 	seen := map[string]bool{}
-	if t.allows(RouteLAN) && t.HubID != "" {
+	if t.allows(RouteLAN) && (t.HubID != "" || t.Pin != nil) {
 		bctx, cancel := context.WithTimeout(ctx, t.BrowseTimeout)
-		found, err := Browse(bctx, t.HubID)
+		var found []string
+		var err error
+		if t.HubID != "" {
+			found, err = Browse(bctx, t.HubID)
+		} else {
+			found, err = BrowsePin(bctx, t.Pin)
+		}
 		cancel()
 		if err != nil {
 			errs = append(errs, "mdns: "+err.Error())
@@ -132,8 +142,8 @@ func Connect(ctx context.Context, t Target, hs Handshake) (Route, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if t.Relay != "" && t.allows(RouteRelay) && t.Token != nil {
-		conn, err := DialDevice(ctx, DeviceOptions{Relay: t.Relay, HubID: t.HubID, Token: t.Token})
+	if t.Relay != "" && t.allows(RouteRelay) && (t.Token != nil || t.PairOffer != "") {
+		conn, err := DialDevice(ctx, DeviceOptions{Relay: t.Relay, HubID: t.HubID, Token: t.Token, Pin: t.Pin, Offer: t.PairOffer})
 		if err != nil {
 			errs = append(errs, "relay: "+err.Error())
 		} else if err := hs(ctx, conn, RouteRelay); err != nil {

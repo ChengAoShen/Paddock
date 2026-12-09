@@ -1,7 +1,9 @@
 import type { Room } from "./room";
+import type { Rendezvous } from "./rendezvous";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
+  RENDEZVOUS: DurableObjectNamespace<Rendezvous>;
   CONNECT_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 
   BUFFER_TTL_SECONDS?: string;

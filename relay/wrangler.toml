@@ -20,9 +20,18 @@ workers_dev = false
 name = "ROOMS"
 class_name = "Room"
 
+# Short pairing codes' rendezvous (src/rendezvous.ts), one per Hub pin.
+[[durable_objects.bindings]]
+name = "RENDEZVOUS"
+class_name = "Rendezvous"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Rendezvous"]
 
 # Limits connection attempts per client IP before any Durable Object is
 # touched. Pick any integer namespace_id unique within your account.

@@ -296,11 +296,11 @@ func (p *phoneShell) pairScanned(code string) {
 // tabs were up; startPhone pairs with it.
 var pendingPair string
 
-// openPairLink pairs with a paddock://pair link the system opened the app
+// openPairLink pairs with a pairing link the system opened the app
 // with: the Camera app's scan of a Hub's code, or a link tapped in a
 // message. Other URLs are not its.
 func openPairLink(u string) {
-	if !strings.HasPrefix(u, "paddock://pair") {
+	if !strings.HasPrefix(u, "paddock://pair") && !pairing.IsShortOffer(u) {
 		return
 	}
 	if phone == nil {

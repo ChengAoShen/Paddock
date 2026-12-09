@@ -365,3 +365,48 @@ func TestHandshakeContextEndingAfterSuccess(t *testing.T) {
 		r.s.Close()
 	}
 }
+
+// A device may ask for the Hub's keys first and then handshake on the
+// same connection; the Hub answers only once, and not at all without Keys.
+func TestFetchKeysThenHandshake(t *testing.T) {
+	hub, dev := key(t), key(t)
+	a, b := Pipe()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ch := make(chan result, 1)
+	sc := ServerConfig{Static: hub, Prologue: prologue, Keys: []byte("statement"),
+		Check: func(Hello) ([]byte, []byte, error) { return nil, nil, nil }}
+	go func() { s, err := Server(ctx, b, sc); ch <- result{s, err} }()
+	got, err := FetchKeys(ctx, a)
+	if err != nil || string(got) != "statement" {
+		t.Fatal(string(got), err)
+	}
+	if _, err := Client(ctx, a, ClientConfig{Static: dev, PeerStatic: hub.Public, Prologue: prologue}); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-ch; r.err != nil {
+		t.Fatal(r.err)
+	}
+
+	// Asked twice, the second request is taken as message 1 and refused.
+	a, b = Pipe()
+	go func() { s, err := Server(ctx, b, sc); ch <- result{s, err} }()
+	if _, err := FetchKeys(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FetchKeys(ctx, a); err == nil {
+		t.Fatal("keys answered twice")
+	}
+	<-ch
+
+	// A Hub without Keys refuses the request.
+	a, b = Pipe()
+	sc.Keys = nil
+	go func() { s, err := Server(ctx, b, sc); ch <- result{s, err} }()
+	if _, err := FetchKeys(ctx, a); err == nil {
+		t.Fatal("keys from a Hub without any")
+	}
+	if r := <-ch; r.err == nil {
+		t.Fatal("the Hub went on")
+	}
+}
