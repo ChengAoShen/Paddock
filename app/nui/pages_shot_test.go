@@ -1,0 +1,54 @@
+package nui_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/nui"
+)
+
+// TestPageShots renders the desktop pages in Chinese at 1440 and 1000 and
+// in English at 1440, for the small-things pass:
+// NUI_SHOTS=<dir> go test ./nui -run TestPageShots.
+func TestPageShots(t *testing.T) {
+	dir := os.Getenv("NUI_SHOTS")
+	if dir == "" {
+		t.Skip("NUI_SHOTS not set")
+	}
+	only := os.Getenv("NUI_SHOTS_ONLY")
+	pages := []string{"/devices", "/devices?area=phones", "/browser", "/sessions", "/new", "/rules", "/settings", "/session/a-backend", "/quotas", "/routing"}
+	for _, path := range pages {
+		if only != "" && !strings.Contains(path, only) {
+			continue
+		}
+		for _, v := range []struct {
+			name, lang string
+			w, h       int
+		}{{"zh-1440", "zh", 1440, 900}, {"zh-1000", "zh", 1000, 800}, {"en-1440", "en", 1440, 900}} {
+			name := strings.NewReplacer("/", "-", "?", "-", "=", "-").Replace(strings.TrimPrefix(path, "/")) + "-" + v.name
+			t.Run(name, func(t *testing.T) {
+				a, _ := newApp(t, path)
+				a.SaveSettings(func(s *nui.Settings) { s.Language = v.lang })
+				tt := ui.NewTesterWith(a.View, v.w, v.h, ui.TesterOptions{})
+				tt.SetScale(2)
+				for range 4 {
+					tt.Frame()
+				}
+				shot(t, tt, filepath.Join(dir, name+".png"))
+				if path == "/settings" { // the page's lower sections
+					for i := 1; i <= 3; i++ {
+						tt.Scroll(1000, 500, 0, 600)
+						for range 2 {
+							tt.Frame()
+						}
+						shot(t, tt, filepath.Join(dir, name+"-"+string(rune('0'+i))+".png"))
+					}
+				}
+			})
+		}
+	}
+}

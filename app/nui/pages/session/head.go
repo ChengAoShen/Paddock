@@ -196,7 +196,7 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	// Program · model · machine …: the model apart from the program that
 	// runs it (Claude Code may run gpt-5.6-luna through the pool).
 	parts := []string{a.ProgramName}
-	if m := client.ModelLabel(d.Models, a.Model); m != "" {
+	if m := nui.ProgramModelName(client.ModelLabel(d.Models, a.Model)); m != "" {
 		parts = append(parts, m)
 	}
 	parts = append(parts, machine)
@@ -535,6 +535,9 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				}
 			}
 		})
+		if item(nui.T("Deliverables"), "photo.on.rectangle", "").Chosen() {
+			p.Go("/deliverables?session=" + a.ID)
+		}
 		if full {
 			ok, why := canCompact(d)
 			if item(nui.T("Compact now"), "collapse", nui.T("Summarize to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {

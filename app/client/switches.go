@@ -42,10 +42,17 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 				insert(Item{ID: fmt.Sprintf("pn%d-%d", cur.Time.UnixNano(), j), Kind: "notice", Time: cur.Time, Text: s})
 			}
 		}
-		if i == 0 {
+		// The request before in the same tier: a difficulty-routed group
+		// sends a light request (a title) to one account and the work to
+		// another, which is the tiers, not a switch of account.
+		j := i - 1
+		for j >= 0 && cur.Tier != "" && mine[j].Tier != "" && mine[j].Tier != cur.Tier {
+			j--
+		}
+		if j < 0 {
 			continue
 		}
-		prev := mine[i-1]
+		prev := mine[j]
 		if label(prev) == label(cur) {
 			continue
 		}

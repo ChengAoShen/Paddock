@@ -225,7 +225,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			for _, a := range m.Attachments {
 				ats = append(ats, Attachment{Hash: a.Hash, Mime: a.Mime})
 			}
-			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: m.Text, Time: m.Created,
+			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: busText(m.Kind, m.Text), Time: m.Created,
 				Attachments: ats, FromDevice: l.machineName(m.FromDevice), ToDevice: l.machineName(m.ToDevice), CrossMachine: m.CrossMachine})
 		}
 	}
@@ -239,7 +239,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 	for _, d := range tl.dlv {
 		a := agentByID[d.Session]
 		who := roleWord(nonEmpty(names[d.Session], a.Name, "Agent"))
-		title := nonEmpty(d.Title, filepath.Base(d.Path), d.URL)
+		agentTitle := nonEmpty(d.Title, filepath.Base(d.Path), d.URL)
+		title := nonEmpty(d.Label, agentTitle)
 		if n, ok := strings.CutPrefix(title, "Changes by "); ok { // agentd's own title for a session's diff
 			title = fmt.Sprintf(zh("Changes by %s"), roleWord(n))
 			if r, _ := utf8.DecodeLastRuneInString(roleWord(n)); r >= 0x2E80 {
@@ -254,7 +255,13 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		}
 		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: who,
 			Icon: a.Icon, Title: title, Kind: deliverableKind(d.Kind), Path: pathOf,
-			Version: d.Latest, Created: d.Updated}
+			Version: d.Latest, Created: d.Updated, Presented: d.Presented, Type: d.Type, Missing: d.Missing, Hidden: d.Hidden}
+		if d.Label != "" {
+			dl.AgentTitle = agentTitle
+		}
+		if d.Device != "" && d.Device != "local" {
+			dl.Device = nonEmpty(a.Device, d.Device)
+		}
 		for _, v := range d.Versions {
 			if v.N == d.Latest {
 				dl.Mime, dl.Size = v.Mime, v.Size

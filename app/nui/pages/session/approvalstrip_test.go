@@ -26,9 +26,9 @@ func TestApprovalStripGoesToTheCard(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	// Its own first (ap-2), then the two others of its own and the three
-	// of the team's Frontend.
-	line := "Waiting for your approval: Edit internal/auth/passkey.go · 5 more"
+	// Its own first (ap-2), then the two others of its own; a member's
+	// line counts only its own (the team's are on the lead's).
+	line := "Waiting for your approval: Edit internal/auth/passkey.go · 2 more"
 	if !tt.HasText(line) {
 		t.Fatalf("no %q in %q", line, tt.Texts())
 	}

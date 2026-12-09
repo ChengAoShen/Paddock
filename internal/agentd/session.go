@@ -171,6 +171,8 @@ type Session struct {
 	turnText                       strings.Builder
 	turnMsg                        string
 	turnBreak                      bool
+	// goalImages go with the prompt that starts the goal set last.
+	goalImages []Attachment
 
 	wake    chan struct{}
 	quit    chan struct{}

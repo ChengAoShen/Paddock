@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -85,6 +86,26 @@ type IdleStopper interface {
 func (l *Live) IdleMinutes(ctx context.Context) (int, error) { return l.agentd.IdleMinutes(ctx) }
 func (l *Live) SetIdleMinutes(ctx context.Context, n int) error {
 	return l.agentd.SetIdleMinutes(ctx, n)
+}
+
+// The sample's idle stop: the Hub's default until changed.
+func (m *Mock) IdleMinutes(ctx context.Context) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.idle == nil {
+		return 30, nil
+	}
+	return *m.idle, nil
+}
+
+func (m *Mock) SetIdleMinutes(ctx context.Context, n int) error {
+	if n < 0 || n > 10080 {
+		return fmt.Errorf("idle_minutes: 0 (never) to 10080 (a week)")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.idle = &n
+	return nil
 }
 
 // The sample's worktrees: one per finished worker of the task, the first

@@ -554,8 +554,22 @@ func (m *Manager) prompt(ctx context.Context, s *Session, req PromptRequest) err
 		}
 		rec.Files = append(rec.Files, rel)
 	}
-	for _, img := range req.Images {
+	if rec.Images, err = m.attachImages(req.Images); err != nil {
+		return err
+	}
+	if strings.TrimSpace(rec.Text) == "" && len(rec.Images) == 0 && len(rec.Files) == 0 {
+		return errors.New("empty prompt")
+	}
+	return s.deliver(rec, req.Delivery)
+}
+
+// attachImages stores a prompt's images (or finds them by hash) as its
+// attachments.
+func (m *Manager) attachImages(imgs []ImageInput) ([]Attachment, error) {
+	var out []Attachment
+	for _, img := range imgs {
 		var a Attachment
+		var err error
 		if img.Hash != "" {
 			a, _, err = m.att.Get(img.Hash)
 		} else {
@@ -566,18 +580,15 @@ func (m *Manager) prompt(ctx context.Context, s *Session, req PromptRequest) err
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("image: %w", err)
+			return nil, fmt.Errorf("image: %w", err)
 		}
 		if !strings.HasPrefix(a.Mime, "image/") {
-			return fmt.Errorf("attachment %s is %s, not an image", a.Hash, a.Mime)
+			return nil, fmt.Errorf("attachment %s is %s, not an image", a.Hash, a.Mime)
 		}
 		a.Path = "" // not shown to clients
-		rec.Images = append(rec.Images, a)
+		out = append(out, a)
 	}
-	if strings.TrimSpace(rec.Text) == "" && len(rec.Images) == 0 && len(rec.Files) == 0 {
-		return errors.New("empty prompt")
-	}
-	return s.deliver(rec, req.Delivery)
+	return out, nil
 }
 
 // Cancel stops the session's current turn and drops queued prompts: for

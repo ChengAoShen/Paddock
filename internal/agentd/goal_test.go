@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -294,7 +295,7 @@ func TestGoalCommand(t *testing.T) {
 		"/goal clear":     {Action: "clear"},
 		"/goal\nline two": {Action: "set", Objective: "line two"},
 	} {
-		if got, ok := goalCommand(in); !ok || got != want {
+		if got, ok := goalCommand(in); !ok || !reflect.DeepEqual(got, want) {
 			t.Errorf("%q = %+v %v", in, got, ok)
 		}
 	}

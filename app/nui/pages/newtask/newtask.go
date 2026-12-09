@@ -512,7 +512,8 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 			tip = nui.T("Agents run on their own. Network and destructive commands still ask.")
 		}
 		ui.Row(c).Tooltip(tip).Children(func() {
-			nui.Seg(c, &f.perm, nui.Opts("ask", nui.T("Ask"), "auto-edit", nui.T("Auto-edit"), "full-auto", nui.T("Full auto")))
+			// The words of the composer's mode pill.
+			nui.Seg(c, &f.perm, nui.Opts("ask", nui.T("Ask before changes"), "auto-edit", nui.T("Auto-allow edits"), "full-auto", nui.Bypass()))
 		})
 		if f.err != "" {
 			nui.ErrorText(c, f.err)
@@ -550,10 +551,13 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 	nt := client.NewTask{Title: f.title, Prompt: f.prompt, Images: f.imageInputs(), ProjectPath: f.path(w),
 		Branch: trim(f.branch), Template: kind, Members: f.members, Permission: f.perm, Advisor: f.advisorSpec(), Review: f.reviewRule()}
 	goal := ""
+	var goalImages []client.ImageInput
 	if kind == kGoal {
 		// One agent, its goal set at start: the same goal as "Set a
-		// goal…" in a conversation (its first turn is the goal's).
-		nt.Template, nt.Prompt, nt.Images, goal = kSolo, "", nil, trim(f.prompt)
+		// goal…" in a conversation (its first turn is the goal's, and the
+		// pictures go with it).
+		nt.Template, nt.Prompt, goal = kSolo, "", trim(f.prompt)
+		nt.Images, goalImages = nil, nt.Images
 	}
 	spec := f.spec(w)
 	app.Do(func(ctx context.Context, s client.Source) error {
@@ -570,6 +574,12 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 					err = client.ErrUnsupported
 				case lead == "":
 					err = errors.New(nui.T("The agent did not start."))
+				case len(goalImages) > 0:
+					if gi, ok := s.(client.GoalImages); ok {
+						err = gi.SetGoalWithImages(ctx, lead, goal, trim(f.check), goalImages)
+					} else {
+						err = b.ControlGoal(ctx, lead, client.GoalSet, goal, trim(f.check))
+					}
 				default:
 					err = b.ControlGoal(ctx, lead, client.GoalSet, goal, trim(f.check))
 				}

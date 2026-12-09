@@ -323,6 +323,26 @@ func desktopFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.Flow
 }
 
 // flowNode is a box of the flow; lit: not dimmed by another's hover.
+// roleNames are a team's role names as the Hub names its members.
+var roleNames = map[string]string{"lead": "Lead", "reviewer": "Reviewer", "advisor": "Advisor"}
+
+// nodeLabel is a node's name in the page's language where it is one of
+// Paddock's words.
+func nodeLabel(n client.FlowNode) string {
+	label := n.Label
+	switch {
+	case n.ID == "a:":
+		label = nui.T("Other conversations")
+	case label == "Outside Paddock" || label == "Another conversation":
+		label = nui.T(label)
+	case n.Col == client.ColAsk && roleNames[strings.ToLower(label)] != "":
+		// A team's own role names ("Lead", "Reviewer"), which the Hub
+		// gives its members, in the page's language.
+		label = nui.T(roleNames[strings.ToLower(label)])
+	}
+	return label
+}
+
 func flowNode(c *ui.Context, p *nui.Page, pl *placed, lit bool) ui.Element {
 	k := nui.Tok(c)
 	n := pl.n
@@ -359,14 +379,8 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, lit bool) ui.Element {
 				case n.Icon != "":
 					nui.Logo(c, n.Icon, "", 14)
 				}
-				label := n.Label
-				switch {
-				case n.ID == "a:":
-					label = nui.T("Other conversations")
-				case label == "Outside Paddock" || label == "Another conversation":
-					label = nui.T(label)
-				}
-				t := ui.Text(c, label).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+				label := nodeLabel(n)
+				t := ui.Text(c, label).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0).Tooltip(label) // whole, where a narrow window cuts it
 				if n.Col == client.ColRoute || n.Col == client.ColModel {
 					t.Font(nui.Mono)
 				}
@@ -588,10 +602,7 @@ func phoneFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 								case n.Icon != "":
 									nui.Logo(c, n.Icon, "", 14)
 								}
-								label := n.Label
-								if n.ID == "a:" {
-									label = nui.T("Other conversations")
-								}
+								label := nodeLabel(n)
 								ui.Text(c, label).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 								if n.Automatic {
 									ui.Text(c, nui.T("Automatic")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.AccentInk)

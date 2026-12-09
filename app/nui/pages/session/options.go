@@ -33,6 +33,9 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 		label = nui.T("Auto") // none chosen and the agent does not tell its own: short, the tooltip says more
 	}
 	tip := nui.T("Reasoning effort")
+	if pillNarrow {
+		tip = nui.T("Effort: {0}", label) // only the icon shows: the tooltip names the level
+	}
 	if !known {
 		tip += " · " + nui.T("Set by the agent")
 	}

@@ -2,9 +2,8 @@ package settings
 
 import (
 	"context"
-	"errors"
+	"log"
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -69,10 +68,14 @@ func rules(c *ui.Context, p *nui.Page, st *state) {
 			ui.Text(c, nui.T("Loading…")).FontSize(nui.FSSm).TextColor(k.Text3)
 			return
 		case d.Err != nil:
-			msg := nui.ErrText(d.Err)
-			if errors.Is(d.Err, client.ErrUnsupported) || strings.Contains(d.Err.Error(), "not supported") {
+			// Plain words, never the request's own ("agentd: GET
+			// /v1/rules: 404 Not Found"): an old Hub has no rules, an
+			// unreachable one shows them once it answers.
+			msg := nui.T("The rules show once the Hub answers.")
+			if oldHubErr(d.Err) {
 				msg = nui.T("This Hub cannot keep rules yet. “Always allow” is remembered by the agent itself.")
 			}
+			log.Printf("settings: approval rules: %v", d.Err)
 			ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text3)
 			return
 		}
