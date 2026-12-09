@@ -233,7 +233,7 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
 	if p.Phone || !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.advisor != nil {
+		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -374,7 +374,8 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.bg.open && (p.Phone || st.head.narrow) && len(d.Tasks) > 0 {
 		tasksSheet(c, p, st, d)
 	}
-	reviewDialog(c, p, st, d)
+	reviewSheetView(c, p, st, d, w) // review.go
+	forkDialog(c, p, st, d)         // fork.go
 	goalDialog(c, p, st, d)
 	askAdvisorDialog(c, p, st, d) // advisor.go
 	if st.split != nil {

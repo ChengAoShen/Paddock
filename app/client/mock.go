@@ -655,6 +655,9 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 		}
 		m.addAdvisorLocked(&t, spec, now)
 	}
+	if r := nt.Review; r != nil && !r.By.Self {
+		t.Reviews = []ReviewRule{{By: r.By.Session, Program: r.By.Program, Model: r.By.Model, Rounds: max(r.Rounds, 1)}}
+	}
 	m.st.ws.Tasks = append([]Task{t}, m.st.ws.Tasks...)
 	m.notify(Change{Kind: "workspace"})
 	if quiet {

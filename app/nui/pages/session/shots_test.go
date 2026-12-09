@@ -52,10 +52,6 @@ func TestColumnShots(t *testing.T) {
 				t.Fatal(err)
 			}
 			frames(tt, 2)
-			if len(tt.Menu()) == 0 { // the first press focused the column
-				_ = tt.Click(nui.T("More"))
-				tt.Frame()
-			}
 			if err := os.WriteFile(filepath.Join(dir, "menu.txt"), []byte(strings.Join(tt.Menu(), "\n")+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}

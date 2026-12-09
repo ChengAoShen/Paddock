@@ -84,8 +84,6 @@ var builtins = []workflow{
 	{ID: kLeadWorkers, Kind: kLeadWorkers, Group: gShape, Name: "Lead + workers", Desc: "A lead hands out work to workers of any vendor"},
 	{ID: kVariants, Kind: kVariants, Group: gShape, Name: "Best of versions", Desc: "Several make a version, the lead picks the best"},
 	{ID: kAdvised, Kind: kAdvised, Group: gShape, Name: "Executor + advisor", Desc: "A fast agent works. A strong one advises."},
-	// Left as they are until reviews (one action) and rules replace them.
-	{ID: kReview, Kind: kReview, Group: gShape, Name: "Implement + review loop", Desc: "One writes, another reviews, until it passes"},
 	{ID: kPipeline, Kind: kPipeline, Group: gShape, Name: "Pipeline", Desc: "Stages in order, handing over by themselves"},
 	{ID: kGoal, Kind: kGoal, Group: gGoal, Name: "Work toward a goal", Desc: "One agent keeps at it until the goal is met"},
 	{ID: kAuto, Kind: kAuto, Group: gAuto, Name: "Automatic rule", Desc: "Starts work by itself: at a time, on an event, or when an agent finishes"},
@@ -130,7 +128,8 @@ type form struct {
 	members       []client.Member
 	stages        []stage
 	perm          string
-	adv           advisor // the advisor: always with kAdvised, else when on (advisor.go)
+	adv           advisor    // the advisor: always with kAdvised, else when on (advisor.go)
+	rev           reviewWhen // "Review the work when done" (review.go)
 
 	// Workflow rules.
 	maxRounds                   string // as typed; "" is no limit

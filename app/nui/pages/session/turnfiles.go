@@ -13,7 +13,7 @@ import (
 
 // Under a finished turn's answer, one line of the files the turn changed,
 // each with its lines added and removed; a click shows the file's diff in
-// Changes (changes.go).
+// Changes (changes.go); "Review" at its end has them reviewed (review.go).
 
 // fileSum is what a turn changed in one file.
 type fileSum struct {
@@ -100,7 +100,7 @@ func diffPath(tc *client.ToolCall) string {
 const maxTurnFiles = 4
 
 // turnFilesLine is the line of the files a turn changed.
-func turnFilesLine(c *ui.Context, p *nui.Page, st *state, sums []fileSum) {
+func turnFilesLine(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, sums []fileSum) {
 	k := nui.Tok(c)
 	ui.Row(c).Gap(6).Wrap().GapY(4).AlignItems(ui.Center).Children(func() {
 		if len(sums) == 1 {
@@ -132,5 +132,6 @@ func turnFilesLine(c *ui.Context, p *nui.Page, st *state, sums []fileSum) {
 				}
 			})
 		}
+		reviewButton(c, p, st, d, w) // review.go
 	})
 }

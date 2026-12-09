@@ -32,7 +32,8 @@ func TestPresetAdvisor(t *testing.T) {
 
 	// Saved with an advisor on, it comes back with it.
 	f.adv.on = true
-	f.adv.spec = client.AdvisorSpec{Program: "codex", Model: "gpt-6.2-sol", ReviewPlan: true, ReviewDone: false}
+	f.adv.spec = client.AdvisorSpec{Program: "codex", Model: "gpt-6.2-sol", ReviewPlan: true}
+	f.rev = reviewWhen{set: true} // "Review the work when done" off (review.go)
 	name := "With an advisor"
 	f.saving = &name
 	savePreset(&f)

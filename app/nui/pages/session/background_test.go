@@ -146,65 +146,6 @@ func TestReviewCard(t *testing.T) {
 	}
 }
 
-// "Review changes…" in the header's ⋯ sends Codex's /review; against a
-// branch (from the Changes panel too) asks which, then /review-branch.
-func TestReviewMenus(t *testing.T) {
-	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Review changes…", "Uncommitted changes"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if !sent(t, m, "a-backend", "/review") {
-		t.Fatal("/review was not sent")
-	}
-	// The Changes panel has it too.
-	if err := tt.Click("Changes · 3"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("Review changes…"); err != nil {
-		t.Fatalf("%v in %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Against a branch…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
-	tt.Frame()
-	if !tt.HasText("Review against a branch") {
-		t.Fatalf("no dialog: %q", tt.Texts())
-	}
-	tt.Type("-next")
-	tt.Frame()
-	if err := tt.Click("Review"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if !sent(t, m, "a-backend", "/review-branch main-next") {
-		t.Errorf("/review-branch was not sent: %+v", detail(t, m, "a-backend").Queue)
-	}
-	// Not a Codex session: no review.
-	a, _ = newApp(t, "/session/a-frontend", false)
-	tt = ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	_ = tt.Click("More")
-	tt.Frame()
-	for _, s := range tt.Menu() {
-		if strings.Contains(s, "Review changes") {
-			t.Errorf("a session of another agent offers %q", s)
-		}
-	}
-}
-
 // "Set a goal…" asks for the objective and sets it; the goal's line of
 // the work strip over the composer shows it with its state and who runs
 // it, and Resume, Pause and Stop go at once (BackgroundOps.ControlGoal).

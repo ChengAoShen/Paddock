@@ -465,21 +465,12 @@ func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 	}, nil)
 }
 
-// opsMenu is the header's ⋯: fork, hand off, undo the last turn, merge
-// into the lead, compact now, Codex's review and goal, rename, export,
-// the terminal, stop the team.
+// opsMenu is the header's ⋯: fork (with another program or model, as
+// chosen in its dialog), undo the last turn, merge into the lead, compact
+// now, review and the goal, rename, export, the terminal, stop the team.
+// Handing off to another program is the composer's seat picker.
 func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	a := d.Agent
-	var progs []client.Program
-	seen := map[string]bool{}
-	if w != nil {
-		for _, pr := range w.Programs {
-			if pr.Installed && !seen[pr.ID] {
-				seen[pr.ID] = true
-				progs = append(progs, pr)
-			}
-		}
-	}
 	svc := c.Services()
 	b := nui.IconBtn(c, "more", nui.T("More"), 18)
 	b.PopoverMenuButton(func(m *ui.Menu) {
@@ -556,44 +547,8 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		}
 
 		nui.MenuGroup(m, "branch", nui.T("Branch out"), false)
-		if item(nui.T("Fork"), "fork", nui.T("A new conversation with its own copy of the files")).Chosen() {
-			goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-				t, err := teamOps(s)
-				if err != nil {
-					return "", err
-				}
-				return t.Fork(ctx, a.ID, client.ForkInput{})
-			})
-		}
-		sub(nui.T("Fork with another agent…"), "arrow.triangle.branch", func(m *ui.Menu) {
-			for _, pr := range progs {
-				pr := pr
-				if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
-					goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-						t, err := teamOps(s)
-						if err != nil {
-							return "", err
-						}
-						return t.Fork(ctx, a.ID, client.ForkInput{Agent: pr.ID, Model: pr.Model})
-					})
-				}
-			}
-		})
-		if !handedOff(d) { // handed off once: its work goes on in the one that took it over
-			sub(nui.T("Hand off to…"), "arrow.right", func(m *ui.Menu) {
-				for _, pr := range progs {
-					pr := pr
-					if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
-						goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-							t, err := teamOps(s)
-							if err != nil {
-								return "", err
-							}
-							return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: pr.ID, Model: pr.Model, How: "full"})
-						})
-					}
-				}
-			})
+		if item(nui.T("Fork…"), "fork", nui.T("A new conversation with its own copy of the files")).Chosen() {
+			openFork(st, d) // fork.go
 		}
 		if !p.Phone {
 			it := item(nui.T("Split into lines…"), "split", "").Tooltip(nui.T("Give each line of work to a suitable agent"))
@@ -616,7 +571,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		lead := d.Task.Lead
 		merge := lead != "" && lead != a.ID
 		askAdv := canAskAdvisor(p, d, w)
-		if merge || askAdv || full && (canReview(d) || canGoal(d)) {
+		if merge || askAdv || full && (canReview(p, d) || canGoal(d)) {
 			nui.MenuGroup(m, "team", nui.T("Team"), false)
 		}
 		if askAdv {
@@ -637,7 +592,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		if full {
-			codexMenu(m, p, st, d) // background.go: review, goal
+			codexMenu(m, p, st, d, w) // background.go: review (review.go), goal
 		}
 
 		term, hasTerm := p.App.Backend().(nui.Terminals)
