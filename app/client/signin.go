@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // SignIn is an account sign-in the gateway runs (internal/signin): open
@@ -107,8 +108,11 @@ func (l *Live) CancelSignIn(ctx context.Context, id string) error {
 // signs in to you@example.com. Nothing leaves the app.
 var mockSignIns sync.Map // id -> *SignIn
 
+var mockSignInSeq atomic.Int64
+
 func (m *Mock) StartSignIn(ctx context.Context, kind string) (*SignIn, error) {
-	s := &SignIn{ID: "sample-" + kind, Kind: kind, State: "waiting", Paste: true}
+	// each its own id: a late cancel of an earlier one must not end this
+	s := &SignIn{ID: fmt.Sprintf("sample-%s-%d", kind, mockSignInSeq.Add(1)), Kind: kind, State: "waiting", Paste: true}
 	switch kind {
 	case "codex":
 		s.URL = "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback"
