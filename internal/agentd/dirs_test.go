@@ -64,3 +64,23 @@ func TestListDirs(t *testing.T) {
 		t.Errorf("a file is no folder to list")
 	}
 }
+
+// A folder the system does not let be read answers at once with why (a
+// picker on another device turned until its request timed out).
+func TestListDirsRefused(t *testing.T) {
+	home := t.TempDir()
+	shut := filepath.Join(home, "Downloads")
+	if err := os.Mkdir(shut, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(shut, 0)
+	defer os.Chmod(shut, 0o700)
+	_, err := ListDirsSoon(home, "Downloads")
+	var he *httpError
+	if !errors.As(err, &he) || he.code != http.StatusForbidden || !strings.Contains(err.Error(), "has not allowed Paddock") {
+		t.Fatalf("got %v", err)
+	}
+	if l, err := ListDirsSoon(home, ""); err != nil || len(l.Dirs) != 1 {
+		t.Fatalf("home: %+v %v", l, err)
+	}
+}

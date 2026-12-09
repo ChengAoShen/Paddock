@@ -425,7 +425,7 @@ func (h *Hub) Dirs(ctx context.Context, name, path string) (agentd.DirList, erro
 		if err != nil {
 			return agentd.DirList{}, err
 		}
-		return agentd.ListDirs(home, path)
+		return agentd.ListDirsSoon(home, path)
 	}
 	r, err := h.API(name)
 	if err != nil {
