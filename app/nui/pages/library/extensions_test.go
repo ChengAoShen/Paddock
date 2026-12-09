@@ -484,3 +484,11 @@ func TestInstalledSummaryInTheLanguage(t *testing.T) {
 		t.Errorf("humanizer's English description in Chinese: %q", tt.Texts())
 	}
 }
+
+// An archived repository is not among the popular.
+func TestPopularLeavesOutArchived(t *testing.T) {
+	got := popular([]client.CatalogItem{{ID: "a", Stars: 9, Flags: []string{"archived"}}, {ID: "b", Stars: 5}, {ID: "c", Stars: 7}})
+	if len(got) != 2 || got[0].ID != "c" || got[1].ID != "b" {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -118,6 +118,13 @@ func ofKind(cat *client.Catalog, kind string) []client.CatalogItem {
 
 // popular are items by stars, most first.
 func popular(items []client.CatalogItem) []client.CatalogItem {
+	// An archived repository stays installable in its category and in a
+	// search, not among the popular (the weekly refresh flags it).
+	return byStars(slices.DeleteFunc(slices.Clone(items), func(it client.CatalogItem) bool { return slices.Contains(it.Flags, "archived") }))
+}
+
+// byStars is items, most starred first.
+func byStars(items []client.CatalogItem) []client.CatalogItem {
 	out := slices.Clone(items)
 	slices.SortStableFunc(out, func(a, b client.CatalogItem) int { return b.Stars - a.Stars })
 	return out
@@ -127,7 +134,7 @@ func popular(items []client.CatalogItem) []client.CatalogItem {
 // starred first.
 func added(cat *client.Catalog, items []client.CatalogItem) []client.CatalogItem {
 	var out []client.CatalogItem
-	for _, it := range popular(items) {
+	for _, it := range byStars(items) {
 		if it.New(cat) {
 			out = append(out, it)
 		}
@@ -158,7 +165,7 @@ func sections(cat *client.Catalog, kind string) []section {
 			}
 		}
 		if len(in) > 0 {
-			out = append(out, section{cg.ID, cg.Title.In(nui.Lang()), popular(in)})
+			out = append(out, section{cg.ID, cg.Title.In(nui.Lang()), byStars(in)})
 		}
 	}
 	return out
@@ -392,7 +399,7 @@ func searchView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat 
 		return
 	}
 	ui.Text(c, nui.T("{0} found", len(found))).FontSize(nui.FSSm).TextColor(k.Text3).Margin(0, 2, 10, 2)
-	cardGrid(c, p, st, w, popular(found), true)
+	cardGrid(c, p, st, w, byStars(found), true)
 }
 
 // install installs (or updates) an item in the background, of a
