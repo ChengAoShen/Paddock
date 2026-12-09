@@ -275,7 +275,9 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					ui.Box(c).Width(total).Height(tlRuler).Shrink(0).Children(func() {
 						for _, tk := range ticks {
 							tx := x(tk)
-							if math.Abs(float64(tx-nowX)) <= 56 {
+							// Not under "N agents" either: the ruler's corner is
+							// glass, and a label scrolled under it showed through.
+							if math.Abs(float64(tx-nowX)) <= 56 || tx < ts.scroll.X {
 								continue
 							}
 							ui.Row(c.Key(int64(tk))).Absolute().Left(tx).Top(0).Bottom(0).PaddingLeft(6).Children(func() {
