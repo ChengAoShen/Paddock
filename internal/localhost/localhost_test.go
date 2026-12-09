@@ -28,9 +28,6 @@ func freeAddr(t *testing.T) string {
 // mux does not know answers 404 "404 page not found"; one it knows may
 // still refuse the request (no such team, a bad body), which is fine here.
 func TestAppHostedRoutes(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the gateway, agentd and the workflow engine")
-	}
 	home := t.TempDir()
 	t.Setenv("PADDOCK_HOME", home)
 	t.Setenv("HOME", home) // no sign-ins of this machine
