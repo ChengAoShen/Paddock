@@ -19,7 +19,7 @@ func (remoteHub) Kind() string { return "hub" }
 // machine's, not this computer's.
 func TestImportSaysWhichMachine(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	for _, tc := range []struct {
 		src  client.Source
 		says bool

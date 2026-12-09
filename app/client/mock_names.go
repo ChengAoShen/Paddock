@@ -263,13 +263,9 @@ var enRoles = map[string]string{
 
 var roundName = regexp.MustCompile(`^第 (\d+) 轮$`)
 
-// EnglishRoles puts the sample's role names in English; the app sets it
-// for pages in English (the names are Chinese otherwise, as in the docs).
-var EnglishRoles bool
-
-// enRoleName gives a sample role name in English when EnglishRoles is set.
+// enRoleName gives a sample role name in English when English roles are set (SetLanguage).
 func enRoleName(name string) string {
-	if !EnglishRoles || Language == "zh" {
+	if !rolesEn.Load() || Lang() == "zh" {
 		return name
 	}
 	if v, ok := enRoles[name]; ok {

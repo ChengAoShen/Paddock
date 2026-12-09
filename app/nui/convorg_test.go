@@ -254,11 +254,11 @@ func TestConvOrgShots(t *testing.T) {
 	if dir == "" {
 		t.Skip("NUI_SHOTS not set")
 	}
-	client.Language, client.EnglishRoles = "zh", false
+	client.SetLanguage("zh", false)
 	nui.SetLang("zh")
 	defer func() {
 		nui.SetLang("en")
-		client.Language, client.EnglishRoles = "en", true
+		client.SetLanguage("en", true)
 	}()
 	for _, width := range []int{1440, 1000} {
 		shot := func(tt *ui.Tester, name string) {

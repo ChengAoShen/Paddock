@@ -25,7 +25,7 @@ func (f failing) IdleMinutes(ctx context.Context) (int, error)     { return 0, f
 func failingApp(t *testing.T, err error) *ui.Tester {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	b := nui.NewSourceBackend(failing{client.NewMock(false), err}, nui.Platform{Sample: true, ShellVersion: "test"})

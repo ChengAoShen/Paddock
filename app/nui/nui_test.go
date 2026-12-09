@@ -17,7 +17,7 @@ import (
 // synchronously so that a Tester sees the data at once.
 func newApp(t *testing.T, start string) (*nui.App, *nui.SourceBackend) {
 	t.Helper()
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})

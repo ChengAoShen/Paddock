@@ -273,7 +273,7 @@ func mapStatus(s string) Status {
 // unreachableHub says a paired Hub does not answer, in the pages'
 // language; the workspace watcher keeps trying.
 func unreachableHub(name string) string {
-	if Language == "zh" {
+	if Lang() == "zh" {
 		return "连不上 " + name + "。它开着吗？本设备和它在同一网络吗，或者它的中继开了吗？Paddock 会一直重试。"
 	}
 	return "Cannot reach " + name + ". Is it on, and is this device on its network or its relay on? Paddock keeps trying."

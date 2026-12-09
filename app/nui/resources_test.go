@@ -231,7 +231,7 @@ func newResApp(t *testing.T, start string, p nui.Platform) (*nui.App, *resSource
 
 func newResAppB(t *testing.T, start string, p nui.Platform) (*nui.App, *resSource, *resBackend) {
 	t.Helper()
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	src := newResSource()
 	p.Sample, p.ShellVersion = true, "test"
 	b := &resBackend{SourceBackend: nui.NewSourceBackend(src, p)}

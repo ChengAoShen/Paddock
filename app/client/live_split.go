@@ -97,7 +97,7 @@ func (l *Live) SuggestSplit(ctx context.Context, id string, sel SplitSelection) 
 	var out struct {
 		Proposals []adProposal `json:"proposals"`
 	}
-	body := map[string]any{"messages": sel.Items, "lang": Language}
+	body := map[string]any{"messages": sel.Items, "lang": Lang()}
 	if err := l.agentd.do(ctx, http.MethodPost, splitPath(id, "split/suggest"), body, &out); err != nil {
 		return nil, err
 	}

@@ -68,7 +68,7 @@ func TestLayoutAdvisorBesideLead(t *testing.T) {
 
 func newAdvisorApp(t *testing.T) (*nui.App, *client.Mock, *ui.Tester, *state) {
 	t.Helper()
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	m := client.NewMock(false)
 	m.SetTurnTime(5 * time.Millisecond)

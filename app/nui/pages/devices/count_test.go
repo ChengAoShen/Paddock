@@ -14,7 +14,7 @@ import (
 // never "0 conversati…".
 func TestMachineCountWhole(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/devices", Sync: true})

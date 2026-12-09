@@ -18,7 +18,7 @@ import (
 // board opens the sample's board at a size and language, for pictures.
 func board(t *testing.T, w, h int, lang, start string) (*ui.Tester, *nui.App) {
 	t.Helper()
-	client.Language, client.EnglishRoles = lang, lang == "en"
+	client.SetLanguage(lang, lang == "en")
 	nui.SetLang(lang)
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -26,7 +26,7 @@ func board(t *testing.T, w, h int, lang, start string) (*ui.Tester, *nui.App) {
 		a.Close()
 		b.Close()
 		nui.SetLang("en")
-		client.Language, client.EnglishRoles = "en", true
+		client.SetLanguage("en", true)
 	})
 	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 	tt := ui.NewTester(a.View, w, h)

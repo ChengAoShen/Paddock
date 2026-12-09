@@ -37,7 +37,7 @@ func (h *joined) SetFailover(ctx context.Context, mode string) error {
 func routingApp(t *testing.T, src client.Source) *ui.Tester {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})

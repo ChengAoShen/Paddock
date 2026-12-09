@@ -156,7 +156,7 @@ func TestSeatStep(t *testing.T) {
 // While the agent works a change waits for its turn to end, then the new
 // session takes the place.
 func TestSeatWaitsForTheTurn(t *testing.T) {
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	src := client.NewMock(false)
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})

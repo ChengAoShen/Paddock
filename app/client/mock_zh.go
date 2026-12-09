@@ -1,16 +1,39 @@
 package client
 
-import "reflect"
+import (
+	"reflect"
+	"sync/atomic"
+)
 
 // Language is the pages' language ("zh" or "en"), set before a source is
 // made. With "zh" the sample workspace's prose reads in Chinese (names of
 // products, models, machines and commands stay as they are), and agentd is
 // asked for split line names in it.
-var Language = "en"
+func Lang() string { return lang.Load().(string) }
+
+// SetLanguage sets the language and whether the sample's role names are in
+// English (the app sets both for pages in English); any goroutine may call
+// it or read them.
+func SetLanguage(l string, englishRoles bool) {
+	lang.Store(l)
+	rolesEn.Store(englishRoles)
+}
+
+func setLang(l string) { lang.Store(l) }
+
+var (
+	lang    atomic.Value
+	rolesEn atomic.Bool
+)
+
+func init() { lang.Store("en") }
+
+// EnglishRolesOn reports whether the sample's role names are in English.
+func EnglishRolesOn() bool { return rolesEn.Load() }
 
 // zh gives s in the sample workspace's language.
 func zh(s string) string {
-	if Language == "zh" {
+	if Lang() == "zh" {
 		if v, ok := mockZh[s]; ok {
 			return v
 		}
@@ -21,7 +44,7 @@ func zh(s string) string {
 // zhAll puts every string held in v (a pointer) that mockZh knows into
 // Chinese. Only whole strings match, so IDs and paths are left alone.
 func zhAll(v any) {
-	if Language != "zh" {
+	if Lang() != "zh" {
 		return
 	}
 	zhValue(reflect.ValueOf(v))

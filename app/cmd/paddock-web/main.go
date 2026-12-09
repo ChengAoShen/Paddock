@@ -29,7 +29,7 @@ import (
 
 func main() {
 	lang := pageLanguage()
-	client.Language, client.EnglishRoles = lang, lang != "zh"
+	client.SetLanguage(lang, lang != "zh")
 	start := hashRoute()
 	if start == "" {
 		start = "/board"

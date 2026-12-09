@@ -64,7 +64,7 @@ func (b *pairBackend) RevokeDevice(id string) error {
 func pairApp(t *testing.T, src client.Source) (*pairBackend, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
@@ -165,7 +165,7 @@ func TestPairThroughJoinedHubTooOld(t *testing.T) {
 // code there without a click; with a phone paired, on Machines.
 func TestPhonesFirstUntilPaired(t *testing.T) {
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	open := func(src client.Source) (*pairBackend, *nui.App, *ui.Tester) {

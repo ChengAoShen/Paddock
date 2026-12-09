@@ -20,7 +20,7 @@ func TestGraphLiveSample(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs for seconds")
 	}
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	b := nui.NewSourceBackend(client.NewMock(true), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer b.Close()

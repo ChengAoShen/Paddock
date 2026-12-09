@@ -14,7 +14,7 @@ import (
 // was set up with show on the graph as planned, dimmed, under the lead,
 // and open nothing.
 func TestGraphShowsPlannedTeammates(t *testing.T) {
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	m := client.NewMock(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})

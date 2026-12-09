@@ -92,9 +92,9 @@ func TestTeamHandoffChain(t *testing.T) {
 // A session's diff (agentd's "Changes", at diff://<session>) is shown as
 // "改动" in Chinese, with no address under its title.
 func TestDiffDeliverableWords(t *testing.T) {
-	old := Language
-	Language = "zh"
-	defer func() { Language = old }()
+	old := Lang()
+	setLang("zh")
+	defer func() { setLang(old) }()
 	w := &Workspace{}
 	(&Live{}).applyTeams(w, teamLayer{dlv: []TeamDeliverable{{ID: "d1", Session: "s1", URL: "diff://s1", Title: "Changes", Kind: "diff", Latest: 1}}}, nil, nil)
 	if len(w.Deliverables) != 1 {

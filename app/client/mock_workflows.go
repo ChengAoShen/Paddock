@@ -301,7 +301,7 @@ func (m *Mock) RunNow(ctx context.Context, id string) error {
 
 // limitMsg is a limit's question in the sample's language.
 func limitMsg(en, zh string) string {
-	if Language == "zh" {
+	if Lang() == "zh" {
 		return zh
 	}
 	return en

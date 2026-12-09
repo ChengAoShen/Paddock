@@ -67,7 +67,7 @@ func (h *poolSample) importedNow() []client.MachineSignIn {
 func poolApp(t *testing.T, src client.Source, start string, quiet bool) (*nui.App, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	resetAdd()

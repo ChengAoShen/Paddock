@@ -31,7 +31,7 @@ func (w with) Session(ctx context.Context, id string) (*client.SessionDetail, er
 func newAppOn(t *testing.T, mk func(*client.Mock) client.Source, start string, phone bool) (*nui.App, *client.Mock) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	states = map[string]*state{}
 	side = false

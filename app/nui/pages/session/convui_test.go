@@ -118,7 +118,7 @@ func (s convSample) Session(ctx context.Context, id string) (*client.SessionDeta
 func convApp(t *testing.T, src client.Source, lang string) *nui.App {
 	t.Helper()
 	nui.SetLang(lang)
-	client.Language, client.EnglishRoles = lang, lang == "en"
+	client.SetLanguage(lang, lang == "en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
 	states = map[string]*state{}
@@ -163,7 +163,7 @@ func TestConvShots(t *testing.T) {
 		{"narrow-hover-reply", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "需要的话可以") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client.Language, client.EnglishRoles = "zh", false // the sample's own words in Chinese too
+			client.SetLanguage("zh", false) // the sample's own words in Chinese too
 			a := convApp(t, convSample{Mock: client.NewMock(false), retry: tc.retry, idle: tc.name == "wide-idle" || tc.name == "narrow-idle"}, "zh")
 			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{})
 			tt.SetScale(2)

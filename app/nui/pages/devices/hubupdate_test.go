@@ -55,7 +55,7 @@ func (b *updBackend) UpdateHub(step func(nui.HubUpdateStep)) (string, error) {
 func updApp(t *testing.T, src client.Source, info nui.HubUpdateInfo, this string) (*updBackend, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 	b := &updBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test", Release: this}), info: info, result: "0.0.6"}

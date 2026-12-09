@@ -101,8 +101,8 @@ func TestGoalCheckShots(t *testing.T) {
 				}}
 			}, "/session/a-backend", false)
 			nui.SetLang("zh")
-			client.Language, client.EnglishRoles = "zh", false
-			t.Cleanup(func() { nui.SetLang("en"); client.Language, client.EnglishRoles = "en", true })
+			client.SetLanguage("zh", false)
+			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 			tt := ui.NewTester(a.View, s.w, 900)
 			tt.SetScale(2)

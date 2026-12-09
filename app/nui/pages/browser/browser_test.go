@@ -56,7 +56,7 @@ func local(t *testing.T, find func() (browser.Install, error), args ...string) *
 }
 
 func newTester(t *testing.T, lang string, dark bool) (*nui.App, *ui.Tester) {
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang(lang)
 	t.Cleanup(func() { nui.SetLang("en") })
 	sb := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})

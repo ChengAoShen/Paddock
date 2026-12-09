@@ -13,7 +13,7 @@ import (
 
 func newLinkApp(t *testing.T) (*nui.App, *client.Mock) {
 	t.Helper()
-	client.Language, client.EnglishRoles = "en", true
+	client.SetLanguage("en", true)
 	nui.SetLang("en")
 	m := client.NewMock(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})

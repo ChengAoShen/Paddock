@@ -20,7 +20,7 @@ import (
 
 func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *ui.Tester)) (*ui.Tester, graph.DebugInfo) {
 	t.Helper()
-	client.Language, client.EnglishRoles = lang, lang == "en"
+	client.SetLanguage(lang, lang == "en")
 	nui.SetLang(lang)
 	b := nui.NewSourceBackend(client.NewMock(animate), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
