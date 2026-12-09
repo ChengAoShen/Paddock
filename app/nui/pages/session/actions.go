@@ -17,7 +17,8 @@ import (
 func isMessage(it *client.Item) bool {
 	switch it.Kind {
 	case "agent":
-		return it.Text != ""
+		_, reply := client.GoalReply(it.Text)
+		return strings.TrimSpace(reply) != ""
 	case "user":
 		return !it.Goal && !it.Resumed && !(sysRe.MatchString(it.Text) && len(it.Images) == 0)
 	}

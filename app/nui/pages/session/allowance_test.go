@@ -77,3 +77,30 @@ func TestAllowanceContinueIsQuiet(t *testing.T) {
 		t.Fatalf("working line %q", got)
 	}
 }
+
+// Claude Code's echo of the goal Paddock set (with Paddock's note) is the
+// goal's quiet line, and the verdict line is no reply text.
+func TestGoalEchoAndVerdictAreQuiet(t *testing.T) {
+	now := time.Now()
+	note := "(Paddock: when the goal is fully met and checked, end your final reply with a line that says only GOAL DONE. If it cannot be met without the person, end it instead with a line \"GOAL BLOCKED: <why>\"; that line also ends the goal.)"
+	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+		return with{m, func(d *client.SessionDetail) {
+			d.Busy = false
+			d.Items = []client.Item{
+				{ID: "g1", Kind: "user", Goal: true, Time: now.Add(-time.Minute), Text: "/goal create done.txt\n\n" + note},
+				{ID: "e1", Kind: "agent", Time: now.Add(-59 * time.Second), Text: "Goal set: create done.txt " + note},
+				{ID: "r1", Kind: "agent", Time: now.Add(-30 * time.Second), Text: "Created done.txt with ok.\n\nGOAL DONE"},
+			}
+		}}
+	}, "/session/a-docs", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 3)
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "(Paddock: when the goal") || strings.Contains(s, "GOAL DONE") {
+			t.Fatalf("Paddock's goal machinery shows as reply text: %q", s)
+		}
+	}
+	if !tt.HasText("Goal · create done.txt") || !tt.HasText("Created done.txt with ok.") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+}
