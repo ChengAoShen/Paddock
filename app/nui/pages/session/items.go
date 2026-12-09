@@ -83,6 +83,16 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			loadOlder(p, st, items)
 		}
 	}
+	// The approval strip's Show goes to the approval's card (dock.go), as
+	// to a search's match: its fold opens and the list goes there.
+	if st.apGo != "" {
+		for i := range items {
+			if items[i].Approval == st.apGo {
+				st.find.show = items[i].ID
+			}
+		}
+		st.apGo = ""
+	}
 	var rows []row
 	for _, h := range handedFrom(d, w) {
 		rows = append(rows, row{kind: rowHanded, it: &client.Item{ID: h.ID, Text: h.Name}, key: "\x00from" + h.ID})
@@ -730,7 +740,26 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	case "deliverable":
 		deliverable(c, p, w, it)
 	case "permission":
-		approvalLine(c, p, st, w, it)
+		if w != nil {
+			for _, ap := range w.Approvals {
+				if ap.ID == it.Approval {
+					approvals.Item(c, p, w, ap)
+					return
+				}
+			}
+		}
+		if it.Quiet {
+			// Answered by a rule or the mode: a faint line, not a card.
+			quietLine(c, "checkmark.shield", it.Text, "")
+			return
+		}
+		nui.Card(c).Padding(10, 12).BorderColor(k.Orange.Alpha(.55)).Children(func() {
+			ui.Row(c).Gap(8).Children(func() {
+				nui.Icon(c, "checkmark.shield", 14).TextColor(k.Text2)
+				ui.Text(c, it.Text).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Grow(1).Shrink(1)
+				ui.Text(c, nui.T("Answered")).FontSize(nui.FSSm).TextColor(k.Text3)
+			})
+		})
 	case "checkpoint":
 		quietLine(c, "restore", it.Text+" · "+nui.Clock(it.Time), it.Detail)
 	case "error":
@@ -859,52 +888,6 @@ func noteLine(c *ui.Context, it *client.Item) {
 			nui.Icon(c, iconOr(noteIcon, n.Kind, "bell"), 12).TextColor(col)
 			ui.Text(c, noteText(n)).FontSize(nui.FSXs).TextColor(col).Shrink(1)
 		})
-	})
-}
-
-// approvalLine is a permission in the record: one quiet line, "Waiting for
-// approval: …" while it waits (it is answered in the strip over the
-// composer, dock.go), then what was answered; an edit's diff opens under
-// it.
-func approvalLine(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *client.Item) {
-	k := nui.Tok(c)
-	waiting := false
-	if w != nil && it.Approval != "" {
-		for _, ap := range w.Approvals {
-			waiting = waiting || ap.ID == it.Approval
-		}
-	}
-	text, col := it.Text, k.Text3
-	if waiting {
-		text, col = nui.T("Waiting for approval: {0}", it.Text), k.OrangeFG
-	}
-	var diff, path string
-	if it.Tool != nil {
-		diff = it.Tool.Diff
-		if len(it.Tool.Locations) > 0 {
-			path = it.Tool.Locations[0]
-		}
-	}
-	key := it.ID + "\x00diff"
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Row(c).Justify(ui.Center).Children(func() {
-			ui.Row(c).Gap(5).Padding(1, 10).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-				nui.Icon(c, "checkmark.shield", 11).TextColor(col)
-				ui.Text(c, text).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).Tooltip(text)
-				if diff != "" {
-					label := nui.T("Show the diff")
-					if st.open[key] {
-						label = nui.T("Hide the diff")
-					}
-					if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnXs).Shrink(0).Clicked() {
-						toggle(st, key)
-					}
-				}
-			})
-		})
-		if diff != "" && st.open[key] {
-			diffBlock(c, p, st, key+"\x00all", diff, path)
-		}
 	})
 }
 
