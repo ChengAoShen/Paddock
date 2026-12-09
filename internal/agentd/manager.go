@@ -492,20 +492,54 @@ func (m *Manager) Session(id string) (Meta, error) {
 // delivered as req.Delivery says (queued by default). Pasted images are
 // stored as attachments first.
 func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) error {
+	_, err := m.PromptAck(ctx, id, req)
+	return err
+}
+
+// PromptAck is Prompt, saying what became of the prompt: sent (nothing
+// is ahead of it) or queued (it waits for the running turn, the prompts
+// before it, or a hold). An error is a refusal: nothing was taken. A
+// prompt with the ID of one already taken is not taken again (a client
+// retrying a send whose answer it did not get): its ack says duplicate.
+func (m *Manager) PromptAck(ctx context.Context, id string, req PromptRequest) (PromptAck, error) {
+	if req.ID != "" && !validID(req.ID) {
+		return PromptAck{}, fmt.Errorf("bad prompt id %q", req.ID)
+	}
 	if err := m.refusedClosed(id); err != nil {
-		return err
+		return PromptAck{}, err
 	}
 	if r := m.remote(id); r != nil {
-		return r.Prompt(ctx, id, req)
+		if err := r.Prompt(ctx, id, req); err != nil {
+			return PromptAck{}, err
+		}
+		return PromptAck{OK: true, ID: req.ID}, nil
 	}
 	s, err := m.mustLive(id)
 	if err != nil {
-		return err
+		return PromptAck{}, err
 	}
+	if req.ID == "" {
+		req.ID = newID() // the answer still names it
+	} else if s.tookPrompt(req.ID) {
+		return PromptAck{OK: true, ID: req.ID, State: PromptDuplicate}, nil
+	}
+	if err := m.prompt(s, req); err != nil {
+		s.forgetPrompt(req.ID)
+		return PromptAck{}, err
+	}
+	return PromptAck{OK: true, ID: req.ID, State: s.promptState(req.ID)}, nil
+}
+
+func (m *Manager) prompt(s *Session, req PromptRequest) error {
+	id := s.Meta().ID
+	var err error
 	if hp := m.promptHook.Load(); hp != nil {
 		req.Text = (*hp)(id, req.Text)
 	}
 	rec := PromptRecord{Text: req.Text, Files: req.Files}
+	if req.ID != "" {
+		rec.ID, rec.Queued = req.ID, time.Now().UTC() // the client's: its event and queue entry carry it
+	}
 	for _, u := range req.Uploads {
 		rel, err := saveUpload(s.Meta().Dir, u)
 		if err != nil {
