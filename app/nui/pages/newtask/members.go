@@ -180,8 +180,8 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 					roleChip(c, nui.T("Implementer"))
 				case kind == kReview:
 					roleChip(c, nui.T("Reviewer"))
-				case kind == kLoop:
-					roleChip(c, nui.T("Each round"))
+				case kind == kGoal:
+					roleChip(c, nui.T("Agent"))
 				case kind == kWatch:
 					roleChip(c, nui.T("Watcher"))
 				case i == 0:
