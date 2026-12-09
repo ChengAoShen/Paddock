@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 
 	"paddock/internal/config"
+	"paddock/internal/team"
 	"paddock/internal/workflow"
 )
 
@@ -36,8 +37,11 @@ WHEN (--when):
   done      --place SESSION                       a place finished its work
 WHERE: --to SESSION (a place: whoever has it now), or a new team each time:
   [--dir D | --project P] [--shape single|lead_workers|versions|review|pipeline|SAVED] [--agent A --model M …]
-WHAT (--do): task (default) | goal | handoff (to --to, with the finished place's result) | review (not available yet)
+WHAT (--do): task (default) | goal | handoff (to --to, with the finished place's result) |
+  review (--to's changes: [--review-what uncommitted|branch|commit] [--review-base B] [--review-commit C]
+          [--review-by self|advisor|SESSION|agent[:model]]; the text is a note to the reviewer)
   e.g. paddock rule add --when schedule --cron "0 9 * * 1-5" --do goal "keep the build green"
+       paddock rule add --when github --events pr_opened --to SESSION --do review --review-what branch --review-by codex
        paddock rule add --when done --place s_writer --to s_reviewer --do handoff "check it"`
 
 func init() {
@@ -155,7 +159,10 @@ func ruleFlags(args []string) workflow.Rule {
 	fs.StringVar(&r.Where.Place, "to", "", "a place (session) the work goes to, instead of a new team")
 	fs.StringVar(&r.Where.Workflow, "shape", "", "a new team's shape: single | lead_workers | versions | review | pipeline | a saved workflow")
 	fs.StringVar(&r.What.Do, "do", "task", "task | goal | handoff | review")
-	fs.StringVar(&r.What.Reviewer, "reviewer-place", "", "review: the reviewing place (session)")
+	rvWhat := fs.String("review-what", "", "review: uncommitted (default) | branch | commit")
+	rvBase := fs.String("review-base", "", "review: the branch to compare with (default main)")
+	rvCommit := fs.String("review-commit", "", "review: the commit")
+	rvBy := fs.String("review-by", "", "review: self (default) | advisor | SESSION | agent[:model]")
 	var sf startFlags
 	sf.add(fs)
 	_ = fs.Parse(args)
@@ -174,6 +181,9 @@ func ruleFlags(args []string) workflow.Rule {
 		w.Dirs = strings.Split(*dirs, ",")
 	}
 	r.What.Text = strings.Join(fs.Args(), " ")
+	if r.What.Do == workflow.DoReview {
+		r.What.Review = &team.ReviewRequest{What: *rvWhat, Base: *rvBase, Commit: *rvCommit, By: reviewBy(*rvBy)}
+	}
 	if r.Where.Place == "" {
 		r.Where.Project, r.Where.Dir = sf.where()
 		r.Where.Definition = sf.definition(r.Where.Workflow)

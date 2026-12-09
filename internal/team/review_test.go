@@ -1,6 +1,7 @@
 package team
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -94,6 +95,60 @@ func TestReviewByAnotherAgentAndSendBack(t *testing.T) {
 	// Someone else's review id is not this conversation's.
 	if code, _ := e.postStatus(t, "/v1/sessions/"+st.Reviewer+"/review/"+st.ID+"/send", nil); code != http.StatusNotFound {
 		t.Fatalf("send back from another conversation: %d", code)
+	}
+}
+
+// A reviewer's turn that failed (an upstream error, out of allowance) or
+// whose whole reply is an upstream error is no answer: the review says it
+// did not finish, never shows that text as findings; Retry asks the same
+// reviewer again on the same card.
+func TestReviewTurnFailedIsNoFindings(t *testing.T) {
+	e := newEnv(t)
+	ts := e.soloTeam(t, nil)
+	turn := 90
+	answer := func(token, text, stop string) (string, error) {
+		turn++
+		user := store.Message{Session: ts.Lead, Role: "user", Turn: turn, Content: []store.Block{{Type: "text", Text: ReviewMarker + " " + token + " — review"}}}
+		bot := store.Message{Session: ts.Lead, Role: "assistant", Turn: turn, StopReason: stop, Content: []store.Block{{Type: "text", Text: text}}}
+		for _, m := range []store.Message{user, bot} {
+			if _, err := e.h.db.Append(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return e.h.awaitAnswer(ctx, ts.Lead, token)
+	}
+	if text, err := answer("tok1", "1. add.go:3 looks", "error: upstream 529 overloaded"); err == nil || !strings.Contains(err.Error(), "529") || text != "" {
+		t.Fatalf("a failed turn: %q %v", text, err)
+	}
+	if text, err := answer("tok2", `API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}`, "end_turn"); err == nil || text != "" {
+		t.Fatalf("an upstream error as the reply: %q %v", text, err)
+	}
+	if text, err := answer("tok3", "1. add.go:3 subtracts.\n\nVERDICT: revise", "end_turn"); err != nil || !strings.HasPrefix(text, "1. add.go:3") {
+		t.Fatalf("findings: %q %v", text, err)
+	}
+
+	// The card of a review that did not finish, and Retry.
+	lead, _ := e.m.Session(ts.Lead)
+	_ = os.WriteFile(filepath.Join(lead.Dir, "add.go"), []byte("package add\n"), 0o644)
+	rec := reviewRecord{ID: "rv-failed", Author: ts.Lead, Reviewer: ts.Lead, Name: "Lead", Target: "the uncommitted changes", Status: "failed",
+		Error: "upstream 529 overloaded", Time: time.Now().UTC(), Req: &ReviewRequest{What: ReviewUncommitted}}
+	e.h.putReview(rec)
+	if code, _ := e.postStatus(t, "/v1/sessions/"+ts.Lead+"/review/rv-failed/retry", nil); code != http.StatusOK {
+		t.Fatalf("retry: %d", code)
+	}
+	var card map[string]any
+	waitFor(t, "the retried review", 30*time.Second, func() bool {
+		card = e.reviewCards(ts.Lead)["rv-failed"]
+		return card != nil && card["status"] == "done"
+	})
+	if card["error"] != "" || !strings.Contains(card["text"].(string), "add.go") {
+		t.Fatalf("card %+v", card)
+	}
+	// Only a review that did not finish is tried again.
+	if code, _ := e.postStatus(t, "/v1/sessions/"+ts.Lead+"/review/rv-failed/retry", nil); code != http.StatusConflict {
+		t.Fatalf("retry of a finished review: %d", code)
 	}
 }
 

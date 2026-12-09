@@ -2,10 +2,8 @@ package workflow
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -24,21 +22,20 @@ func (x *job) runner() runnerFunc {
 		return runGoal
 	case KindPlace:
 		return runPlace
-	case KindReview:
-		return runReview
 	case KindPipeline:
 		return runPipeline
-	case KindLoop, KindWatch:
+	case KindLoop, KindWatch, KindReview:
 		return runGone
 	}
 	return runTeam
 }
 
-// runGone ends a run of a kind that is gone (a loop, a watch) that was
+// runGone ends a run of a kind that is gone (a loop, a watch, an
+// implement + review loop) that was
 // still going when this Paddock started; Open ends them first, so this
 // is for a resume by hand.
 func runGone(ctx context.Context, x *job) error {
-	return fmt.Errorf("%s runs are gone: a loop is a goal now, a watch a rule", x.c.run.Kind)
+	return fmt.Errorf("%s runs are gone: a loop is a goal now, a watch a rule, implement + review a review rule", x.c.run.Kind)
 }
 
 // run is a snapshot of the run.
@@ -98,8 +95,20 @@ func (x *job) gate(ctx context.Context) error {
 	return nil
 }
 
+// briefMark starts what a run tells its agents (one of Paddock's five
+// note marks).
+const briefMark = "[Paddock brief]"
+
+// marker marks what a run tells an agent, and finds the turn again: a
+// brief from the rule (or the workflow) with the run's id and the step.
+// Before 0.0.7 it was "[Paddock workflow <run> · <kind> <n>]"; the steps
+// of old runs keep theirs.
 func (x *job) marker(n int, kind string) string {
-	return fmt.Sprintf("[Paddock workflow %s · %s %d]", x.c.run.ID, kind, n)
+	from := "the workflow"
+	if x.c.run.Rule != "" {
+		from = "the rule"
+	}
+	return fmt.Sprintf("%s From %s %q (%s · %s %d)", briefMark, from, x.c.run.Name, x.c.run.ID, kind, n)
 }
 
 // addStep records a started step and returns its index.
@@ -288,7 +297,7 @@ func runPlace(ctx context.Context, x *job) error {
 			return fmt.Errorf("the place %s is gone", r.Def.Place)
 		}
 		m := x.marker(1, "task")
-		prompt := x.vars(nil)["goal"] + "\n\n" + m
+		prompt := m + ":\n\n" + x.vars(nil)["goal"]
 		if err := x.e.rt.Prompt(ctx, session, prompt); err != nil {
 			return err
 		}
@@ -373,135 +382,6 @@ func runGoal(ctx context.Context, x *job) error {
 	x.finishStep(i, StepDone, state, note)
 	x.reason = "goal " + state
 	return nil
-}
-
-// ---- implement + review ----
-
-const defaultAuthorPrompt = `{{marker}}
-You are the author in an implement + review loop (round {{round}}). A reviewer from another vendor reviews your work after each round.
-
-{{feedback}}Goal:
-{{goal}}`
-
-const defaultReviewerPrompt = `{{marker}}
-You are the reviewer in an implement + review loop (round {{round}}). The author's work is in your working directory (the same files). Review it against the goal: correctness, tests, edge cases, clarity. Do not change files.
-End your reply with exactly one line:
-VERDICT: APPROVE    (when it is good to merge)
-VERDICT: CHANGES    (otherwise; list the changes needed above it)
-
-Goal:
-{{goal}}`
-
-var verdictRe = regexp.MustCompile(`(?im)^\W*VERDICT:\s*(APPROVE[DS]?|CHANGES|REQUEST[_ ]CHANGES|REJECT(?:ED)?)\b`)
-
-// Verdict reads a reviewer's verdict: its last VERDICT line, else its
-// report (done = approve). ok is false when it gave none.
-func Verdict(text, reportStatus string) (approve, ok bool) {
-	if m := verdictRe.FindAllStringSubmatch(text, -1); len(m) > 0 {
-		v := strings.ToUpper(m[len(m)-1][1])
-		return strings.HasPrefix(v, "APPROVE"), true
-	}
-	switch reportStatus {
-	case "done":
-		return true, true
-	case "blocked", "failed":
-		return false, true
-	}
-	return false, false
-}
-
-type reviewState struct {
-	Reviewer string `json:"reviewer,omitempty"`
-}
-
-func runReview(ctx context.Context, x *job) error {
-	d := x.def()
-	rv := d.Review
-	var st reviewState
-	_ = json.Unmarshal(x.run().State, &st)
-	for {
-		i, last := x.last("author", "review")
-		if i >= 0 && last.Status == StepRunning {
-			t, err := x.await(ctx, i)
-			if err != nil {
-				return err
-			}
-			if last.Kind == "author" {
-				x.finishStep(i, StepDone, "", t.Text)
-			} else {
-				status, _ := x.e.rt.Report(last.Session)
-				approve, ok := Verdict(t.Text, status)
-				v := "changes"
-				if approve {
-					v = "approve"
-				} else if !ok {
-					v = "changes"
-					t.Text += "\n\n(No VERDICT line: treated as changes requested.)"
-				}
-				x.finishStep(i, StepDone, v, t.Text)
-				if approve {
-					x.reason = "approved"
-					return nil
-				}
-			}
-			continue
-		}
-		r := x.run()
-		if i >= 0 && last.Kind == "author" {
-			// The reviewer's turn.
-			m := x.marker(r.Iteration, "review")
-			prompt := Expand(firstNonEmpty(rv.ReviewerPrompt, defaultReviewerPrompt), x.vars(map[string]string{"marker": m, "round": fmt.Sprint(r.Iteration), "author": last.Summary}))
-			if !strings.Contains(prompt, m) {
-				prompt = m + "\n" + prompt
-			}
-			if st.Reviewer == "" {
-				dir := x.e.rt.Dir(last.Session)
-				node, err := x.e.rt.Attach(ctx, r.Team, last.Session, dir, x.node(rv.Reviewer, "Reviewer", "reviewer", "", r.Name+" · reviewer"))
-				if err != nil {
-					return err
-				}
-				st.Reviewer = node.Session
-				b, _ := json.Marshal(st)
-				x.e.update(x.c, func(r *Run) { r.State = b })
-			}
-			x.e.rt.ClearReport(st.Reviewer)
-			if err := x.e.rt.Prompt(ctx, st.Reviewer, prompt); err != nil {
-				return err
-			}
-			x.addStep(Step{N: r.Iteration, Kind: "review", Name: fmt.Sprintf("review %d", r.Iteration), Session: st.Reviewer, Agent: rv.Reviewer.Agent, Model: rv.Reviewer.Model, Marker: m, Prompt: prompt})
-			continue
-		}
-		// The author's turn (first round, or after changes were asked).
-		if err := x.gate(ctx); err != nil {
-			return err
-		}
-		n := r.Iteration + 1
-		m := x.marker(n, "author")
-		fb := ""
-		if i >= 0 {
-			fb = "The reviewer asked for changes after round " + fmt.Sprint(n-1) + ":\n" + truncate(last.Summary, 6000) + "\n\nAddress them.\n\n"
-		}
-		prompt := Expand(firstNonEmpty(rv.AuthorPrompt, defaultAuthorPrompt), x.vars(map[string]string{"marker": m, "round": fmt.Sprint(n), "feedback": fb}))
-		if !strings.Contains(prompt, m) {
-			prompt = m + "\n" + prompt
-		}
-		var author string
-		if ai, as := x.last("author"); ai >= 0 {
-			author = as.Session
-			if err := x.e.rt.Prompt(ctx, author, prompt); err != nil {
-				return err
-			}
-		} else {
-			node, err := x.e.rt.NewTree(ctx, x.treeSpec(KindSingle, rv.Author, nil, prompt))
-			if err != nil {
-				return err
-			}
-			x.tree(node, "")
-			author = node.Session
-		}
-		x.addStep(Step{N: n, Kind: "author", Name: fmt.Sprintf("author %d", n), Session: author, Agent: rv.Author.Agent, Model: rv.Author.Model, Marker: m, Prompt: prompt})
-		x.bump()
-	}
 }
 
 // ---- pipeline ----

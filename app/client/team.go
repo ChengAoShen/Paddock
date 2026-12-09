@@ -176,16 +176,15 @@ type BusMessage struct {
 
 // TeamDeliverable is GET /v1/deliverables's item.
 type TeamDeliverable struct {
-	ID        string `json:"id"`
-	Team      string `json:"team,omitempty"`
-	Session   string `json:"session,omitempty"`
-	Path      string `json:"path,omitempty"`
-	URL       string `json:"url,omitempty"`
-	Title     string `json:"title,omitempty"`
-	Kind      string `json:"kind"`
-	Published string `json:"published,omitempty"`
-	Latest    int    `json:"latest"`
-	Versions  []struct {
+	ID       string `json:"id"`
+	Team     string `json:"team,omitempty"`
+	Session  string `json:"session,omitempty"`
+	Path     string `json:"path,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Kind     string `json:"kind"`
+	Latest   int    `json:"latest"`
+	Versions []struct {
 		N    int    `json:"n"`
 		Hash string `json:"hash,omitempty"`
 		Mime string `json:"mime,omitempty"`

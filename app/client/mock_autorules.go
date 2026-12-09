@@ -127,11 +127,22 @@ func (m *Mock) RunAutoRule(ctx context.Context, id string) error {
 	if r == nil {
 		return fmt.Errorf("no rule %s", id)
 	}
-	if r.What.Do == DoReview {
-		r.LastError = "review: not available yet"
-		return fmt.Errorf("review: not available yet")
-	}
 	now := time.Now().UTC()
+	if r.What.Do == DoReview {
+		// A review starts no run: its card comes in the agent's
+		// conversation.
+		in := ReviewInput{What: ReviewUncommitted, By: ReviewBy{Self: true}}
+		if r.What.Review != nil {
+			in = *r.What.Review
+		}
+		r.LastRun, r.LastError = now, ""
+		r.Runs++
+		place := r.Where.Place
+		m.mu.Unlock()
+		err := m.Review(ctx, place, in)
+		m.mu.Lock()
+		return err
+	}
 	m.tick++
 	run := AutoRuleRun{ID: fmt.Sprintf("rr-%d", m.tick), Rule: id, Kind: WorkflowSingle, Session: r.Where.Place, Status: StatusDone, Summary: "Run by hand", Started: now, Ended: now}
 	m.st.autoRuns = append([]AutoRuleRun{run}, m.st.autoRuns...)

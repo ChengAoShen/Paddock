@@ -147,33 +147,33 @@ func TestScheduleRuleSurvivesRestart(t *testing.T) {
 	})
 }
 
-// changesForever is a reviewer that never approves.
-func changesForever(s, prompt string) string {
-	if strings.Contains(prompt, "· review ") {
-		return "Not yet.\nVERDICT: CHANGES"
+// stages is a pipeline of n stages.
+func stages(n int, l Limits) *Definition {
+	p := &Pipeline{}
+	for i := range n {
+		p.Stages = append(p.Stages, Stage{Name: fmt.Sprint("s", i+1), Member: Member{Agent: "claude"}, Prompt: "{{goal}}"})
 	}
-	return "implemented"
+	return &Definition{Kind: KindPipeline, Pipeline: p, Limits: l}
 }
 
-// A review loop whose reviewer never approves hits its rounds, pauses
-// with an approval item; continue raises the limit; stop ends it.
+// A pipeline longer than its limit of stages pauses with an approval
+// item; continue raises the limit; stop ends it.
 func TestLimitApprovalContinue(t *testing.T) {
 	check := goroutineBaseline(t)
 	defer check()
 	rt := newFakeRT()
-	rt.behave = changesForever
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	r, err := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "never done", Definition: &Definition{Limits: Limits{MaxIterations: 2}}})
+	r, err := e.Start(StartRequest{Dir: t.TempDir(), Goal: "never done", Definition: stages(6, Limits{MaxIterations: 2})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r = waitStatus(t, e, r.ID, RunWaiting, 5*time.Second)
-	if r.Iteration != 2 || len(r.Steps) != 4 || r.Approval == "" {
+	if r.Iteration != 2 || len(r.Steps) != 2 || r.Approval == "" {
 		t.Fatalf("run %+v", r)
 	}
 	ap := e.Approvals()
-	if len(ap) != 1 || ap[0].Limit != "iterations" || ap[0].Run != r.ID || !strings.Contains(ap[0].Message, "review rounds") {
+	if len(ap) != 1 || ap[0].Limit != "iterations" || ap[0].Run != r.ID || !strings.Contains(ap[0].Message, "stages") {
 		t.Fatalf("approvals %+v", ap)
 	}
 	r, err = e.Answer(ap[0].ID, AnswerRequest{Decision: "continue", AddIterations: 1})
@@ -195,31 +195,30 @@ func TestLimitApprovalContinue(t *testing.T) {
 	if r.Status != RunStopped || len(e.Approvals()) != 0 {
 		t.Fatalf("after stop: %s, %d approvals", r.Status, len(e.Approvals()))
 	}
-	if !rt.isStopped(r.Steps[0].Session) {
-		t.Fatal("the author's session was not stopped")
+	if !rt.isStopped(r.Steps[len(r.Steps)-1].Session) {
+		t.Fatal("the last stage's session was not stopped")
 	}
 }
 
 func TestCostAndDurationLimits(t *testing.T) {
 	rt := newFakeRT()
 	rt.turnCost = 0.4
-	rt.behave = changesForever
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	r, err := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Limits: Limits{MaxIterations: 50, MaxCost: 1}}})
+	r, err := e.Start(StartRequest{Dir: t.TempDir(), Goal: "g", Definition: stages(20, Limits{MaxCost: 1})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each round costs 0.8 (the author's turn and the reviewer's).
+	// Each stage costs 0.4: three stages pass 1.
 	r = waitStatus(t, e, r.ID, RunWaiting, 5*time.Second)
-	if r.Iteration != 2 || !strings.Contains(r.Reason, "cost") {
+	if r.Iteration != 3 || !strings.Contains(r.Reason, "cost") {
 		t.Fatalf("cost limit: iteration %d, reason %q", r.Iteration, r.Reason)
 	}
 	ap := e.Approvals()[0]
 	r, _ = e.Answer(ap.ID, AnswerRequest{Decision: "continue", AddCost: 0.5})
 	r = waitStatus(t, e, r.ID, RunWaiting, 5*time.Second)
-	// 1.6 spent + 0.5 more: round 3 (2.4 ≥ 2.1).
-	if r.Iteration != 3 || r.Limits.MaxCost < 2.09 || r.Limits.MaxCost > 2.11 {
+	// 1.2 spent + 0.5 more: two more stages (2.0 ≥ 1.7).
+	if r.Iteration != 5 || r.Limits.MaxCost < 1.69 || r.Limits.MaxCost > 1.71 {
 		t.Fatalf("after raising the budget: iteration %d, max %.2f", r.Iteration, r.Limits.MaxCost)
 	}
 	e.Stop(r.ID)
@@ -250,45 +249,6 @@ func TestCostAndDurationLimits(t *testing.T) {
 		t.Fatalf("duration limit %s", r.Limits.MaxDuration.D())
 	}
 	e2.Stop(r.ID)
-}
-
-func TestReviewLoopFake(t *testing.T) {
-	rt := newFakeRT()
-	rounds := 0
-	var mu sync.Mutex
-	rt.behave = func(s, prompt string) string {
-		if strings.Contains(prompt, "· review ") {
-			mu.Lock()
-			defer mu.Unlock()
-			rounds++
-			if rounds >= 3 {
-				return "Good now.\nVERDICT: APPROVE"
-			}
-			return fmt.Sprintf("Fix the edge case %d.\nVERDICT: CHANGES", rounds)
-		}
-		return "implemented"
-	}
-	e := openTest(t, rt, nil)
-	defer e.Close()
-	r, err := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "add a parser"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
-	if r.Iteration != 3 || len(r.Steps) != 6 || r.Reason != "approved" {
-		t.Fatalf("run: iteration %d, %d steps, %q", r.Iteration, len(r.Steps), r.Reason)
-	}
-	author, reviewer := r.Steps[0].Session, r.Steps[1].Session
-	if author == reviewer || rt.parentOf(reviewer) != author {
-		t.Fatal("the reviewer should be its own node under the author")
-	}
-	if !strings.Contains(rt.promptsOf(author)[1], "Fix the edge case 1") {
-		t.Fatalf("round 2 did not carry the feedback: %q", rt.promptsOf(author)[1])
-	}
-	if _, err := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "x",
-		Definition: &Definition{Review: &Review{Author: Member{Agent: "codex"}, Reviewer: Member{Agent: "codex"}}}}); err == nil {
-		t.Fatal("a same-vendor reviewer should be refused")
-	}
 }
 
 func TestPipelineFake(t *testing.T) {
@@ -336,24 +296,11 @@ func TestPauseResumeAndRestart(t *testing.T) {
 	home := t.TempDir()
 	rt := newFakeRT()
 	rt.hold = make(chan struct{})
-	var approve sync.Mutex
-	ok := false
-	rt.behave = func(s, prompt string) string {
-		approve.Lock()
-		defer approve.Unlock()
-		if strings.Contains(prompt, "· review ") {
-			if ok {
-				return "VERDICT: APPROVE"
-			}
-			return "VERDICT: CHANGES"
-		}
-		return "implemented"
-	}
 	e, err := Open(Options{Home: home, Runtime: rt, GitHub: noGitHub{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Limits: Limits{MaxIterations: 3}}})
+	r, _ := e.Start(StartRequest{Dir: t.TempDir(), Goal: "g", Definition: stages(5, Limits{MaxIterations: 3})})
 	waitUntil(t, "round 1", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
 	// agentd stops mid-turn: the run comes back paused and resumes.
 	e.Close()
@@ -381,19 +328,16 @@ func TestPauseResumeAndRestart(t *testing.T) {
 	rt.hold = make(chan struct{})
 	rt.mu.Unlock()
 	r, _ = e.Answer(e.Approvals()[0].ID, AnswerRequest{Decision: "continue", AddIterations: 5})
-	waitUntil(t, "round 4", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 7 })
+	waitUntil(t, "stage 4", time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 4 })
 	if _, err := e.Pause(r.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	close(rt.hold)
 	r = waitStatus(t, e, r.ID, RunPaused, 5*time.Second)
-	approve.Lock()
-	ok = true
-	approve.Unlock()
 	r, _ = e.Resume(r.ID)
 	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
-	if r.Reason != "approved" {
-		t.Fatalf("reason %q", r.Reason)
+	if len(r.Steps) < 5 {
+		t.Fatalf("steps %d", len(r.Steps))
 	}
 }
 

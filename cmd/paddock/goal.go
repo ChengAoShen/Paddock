@@ -4,7 +4,7 @@ package main
 //
 //	paddock goal set SESSION [--check CMD] [--rounds N] "objective"
 //	paddock goal pause | resume | stop | show SESSION
-//	paddock review                      not available yet
+//	paddock review SESSION [--what uncommitted|branch|commit] [--base B] [--commit C] [--by WHO]
 
 import (
 	"flag"
@@ -17,6 +17,7 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/mcpbus"
+	"paddock/internal/team"
 )
 
 const goalUsage = `paddock goal: a conversation works on its goal until it is met (needs agentd)
@@ -27,24 +28,89 @@ const goalUsage = `paddock goal: a conversation works on its goal until it is me
   paddock goal pause | resume | stop | show SESSION
   Claude Code and Codex run it as their own /goal; other programs in Paddock's rounds.`
 
-const reviewUsage = `paddock review: not available yet. Review from the app (the Review button on a conversation's changes),
-  or type /review in a Codex conversation (/code-review in Claude Code).`
+const reviewUsage = `paddock review: have a conversation's changes reviewed (needs agentd)
+  paddock review SESSION [--what uncommitted|branch|commit] [--base B] [--commit C] [--by WHO]
+        --what    uncommitted (default), branch (against --base, default main) or commit (--commit)
+        --by      self (default: its program's own review command, else Paddock's brief), advisor,
+                  another agent's SESSION, or agent[:model] for a new reviewer (e.g. codex:gpt-5.5)
+  Another agent's findings come back as a review card in the conversation, with Send back.`
 
 func init() {
 	register("goal", goalUsage, func(cfg *config.Config, log *slog.Logger, args []string) { runGoal(os.Stdout, args) })
-	register("review", reviewUsage, func(cfg *config.Config, log *slog.Logger, args []string) {
-		fmt.Fprintln(os.Stderr, reviewUsage)
-		os.Exit(2)
-	})
+	register("review", reviewUsage, func(cfg *config.Config, log *slog.Logger, args []string) { runReview(os.Stdout, args) })
 }
 
-// goalAgentd is the running agentd's API: PADDOCK_AGENTD (as the team
-// bus has it), else the default address.
-func goalAgentd() string {
-	if u := os.Getenv(mcpbus.EnvURL); u != "" {
-		return strings.TrimRight(u, "/")
+// reviewBy reads who reviews: self (or ""), advisor, a session id, or
+// agent[:model] for a new reviewer (a built-in program's id alone is the
+// program, not a session).
+func reviewBy(s string) team.ReviewBy {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "" || s == "self":
+		return team.ReviewBy{Self: true}
+	case s == team.ByAdvisor:
+		return team.ReviewBy{Session: team.ByAdvisor}
 	}
-	return "http://" + agentd.DefaultListen
+	agent, model, _ := strings.Cut(s, ":")
+	if strings.Contains(s, ":") || knownProgram(agent) {
+		return team.ReviewBy{Agent: agent, Model: model}
+	}
+	return team.ReviewBy{Session: s}
+}
+
+// knownProgram: an agent program's id Paddock runs.
+func knownProgram(id string) bool {
+	for _, a := range agentd.Builtins() {
+		if a.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// agentdAddr is the running agentd's address (host:port): PADDOCK_AGENTD
+// (a URL, as agents and the dev app get it), else the default. Every
+// command that talks to agentd goes through it: on a machine with a live
+// Paddock the default is that one.
+func agentdAddr() string {
+	if u := os.Getenv(mcpbus.EnvURL); u != "" {
+		u = strings.TrimRight(u, "/")
+		return strings.TrimPrefix(strings.TrimPrefix(u, "http://"), "https://")
+	}
+	return agentd.DefaultListen
+}
+
+// goalAgentd is the running agentd's API base URL.
+func goalAgentd() string { return "http://" + agentdAddr() }
+
+// runReview asks for one review: POST /v1/sessions/{id}/review.
+func runReview(out io.Writer, args []string) {
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		fatal("usage:\n%s", reviewUsage)
+	}
+	id := args[0]
+	fs := flag.NewFlagSet("review", flag.ExitOnError)
+	what := fs.String("what", "", "uncommitted | branch | commit")
+	base := fs.String("base", "", "the branch to compare with (what=branch; default main)")
+	commit := fs.String("commit", "", "the commit (what=commit)")
+	by := fs.String("by", "", "self | advisor | SESSION | agent[:model]")
+	_ = fs.Parse(args[1:])
+	if *commit != "" && *what == "" {
+		*what = team.ReviewCommit
+	}
+	if *base != "" && *what == "" {
+		*what = team.ReviewBranch
+	}
+	var got team.ReviewStarted
+	apiDo("POST", goalAgentd()+"/v1/sessions/"+id+"/review", team.ReviewRequest{What: *what, Base: *base, Commit: *commit, By: reviewBy(*by)}, &got)
+	switch {
+	case got.Command != "":
+		fmt.Fprintf(out, "sent %s to %s\n", got.Command, id)
+	case got.ID != "":
+		fmt.Fprintf(out, "review %s started: %s reviews %s (its card comes in the conversation)\n", got.ID, got.Reviewer, id)
+	default:
+		fmt.Fprintf(out, "%s reviews its own changes\n", id)
+	}
 }
 
 func runGoal(out io.Writer, args []string) {

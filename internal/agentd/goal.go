@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/checkcmd"
 )
 
 // A session's goal: one sentence the agent works on until it is met. It is
@@ -626,7 +624,7 @@ func (s *Session) runGoalCheck(started time.Time) {
 		case <-ctx.Done():
 		}
 	}()
-	out, code, err := goalShell(ctx, dir, line)
+	out, code, err := checkcmd.Run(ctx, dir, line, goalCheckTimeout)
 	failed, note := "", ""
 	if err != nil || code != 0 {
 		failed, note = checkFailed(line, out, code, err)
@@ -703,51 +701,6 @@ const (
 	goalCheckLines = 30
 	goalCheckChars = 3000
 )
-
-// goalShell runs a goal's check: line in dir by the system's shell, its
-// output's last 64 KiB and exit code; an error when it could not run or
-// ran out of time.
-func goalShell(ctx context.Context, dir, line string) (string, int, error) {
-	ctx, cancel := context.WithTimeout(ctx, goalCheckTimeout)
-	defer cancel()
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(ctx, "cmd", "/c", line)
-	} else {
-		cmd = exec.CommandContext(ctx, "sh", "-c", line)
-	}
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CI=1", "PADDOCK_GOAL_CHECK=1")
-	cmd.WaitDelay = 5 * time.Second
-	out := &tailBuf{max: 64 << 10}
-	cmd.Stdout, cmd.Stderr = out, out
-	err := cmd.Run()
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return string(out.b), -1, fmt.Errorf("ran out of time (%s)", goalCheckTimeout)
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && ctx.Err() == nil {
-		return string(out.b), ee.ExitCode(), nil
-	}
-	if err != nil {
-		return string(out.b), -1, err
-	}
-	return string(out.b), 0, nil
-}
-
-// tailBuf keeps the last max bytes written to it.
-type tailBuf struct {
-	b   []byte
-	max int
-}
-
-func (t *tailBuf) Write(p []byte) (int, error) {
-	t.b = append(t.b, p...)
-	if len(t.b) > t.max {
-		t.b = append(t.b[:0:0], t.b[len(t.b)-t.max:]...)
-	}
-	return len(p), nil
-}
 
 // goalUpdate folds what the agent tells of its goal into the session's: its
 // reply while the goal runs, any activity (counts the quiet again), the

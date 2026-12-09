@@ -425,7 +425,7 @@ func WhatText(x client.AutoWhat) string {
 	case client.DoHandoff:
 		return nui.T("Hand over the result")
 	case client.DoReview:
-		return nui.T("Review (not available yet)")
+		return nui.T("Review")
 	}
 	return nui.T("Start a task")
 }

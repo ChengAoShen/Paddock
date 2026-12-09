@@ -2,14 +2,12 @@ package newtask
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/workflows"
 )
 
 // The workflows' small diagrams on their cards (newtask.tsx MiniTree,
@@ -218,11 +216,6 @@ func MiniTree(c *ui.Context, kind string, colors []ui.Color) ui.Element {
 			_, d := m.at(16, 22)
 			c1, c2 := m.at(16, 6)
 			m.line((&ui.Path{}).MoveTo(a, b).CubeTo(a, c2, c1, c2, c1, d), true)
-		case kReview:
-			m.chain(4, 30, true, false, false)
-			a, b := m.at(16, 22)
-			c1, c2 := m.at(49, 10)
-			m.line((&ui.Path{}).MoveTo(a, b).CubeTo(a, c2, c1, c2, c1, b), true)
 		case kPipeline:
 			m.chain(4, 28, false, true, false)
 		case kAdvised:
@@ -232,7 +225,7 @@ func MiniTree(c *ui.Context, kind string, colors []ui.Color) ui.Element {
 			cx, cy := m.at(92, 28)
 			p.StrokePath((&ui.Path{}).Circle(cx, cy, 9), 1.5, k.AccentLine)
 			m.circle(92, 28, 5, cAlt, nil)
-		case kSchedule:
+		case kAuto: // a run each time
 			m.seg(6, 50, 126, 50, true)
 			for i, x := range []float32{22, 66, 110} {
 				g := i == 2
@@ -250,28 +243,6 @@ func MiniTree(c *ui.Context, kind string, colors []ui.Color) ui.Element {
 				}
 				m.circle(x-9, 35, 3, kc, nil)
 				m.circle(x+9, 35, 3, kc, nil)
-			}
-		case kTrigger:
-			a, b := m.at(22, 18)
-			bolt := (&ui.Path{}).MoveTo(a, b)
-			for _, q := range [][2]float32{{15, 30}, {22, 30}, {17, 42}} {
-				x, y := m.at(q[0], q[1])
-				bolt.LineTo(x, y)
-			}
-			p.StrokePath(bolt.Join(ui.RoundJoin), 1.8, k.Orange)
-			m.seg(32, 30, 48, 30, true)
-			m.team(kLeadWorkers, 2, nil, 44, 6, 80, 30)
-		case kWatch:
-			cx, cy := m.at(66, 14)
-			p.StrokePath((&ui.Path{}).Circle(cx, cy, 9), 1.5, k.AccentLine)
-			m.circle(66, 14, 5, cRoot, nil)
-			for i, x := range []float32{34, 66, 98} {
-				m.curve(pt{66, 23}, pt{x, 42}, true)
-				cls := cKid
-				if i == 2 {
-					cls = cGhost
-				}
-				m.circle(x, 44, 4, cls, nil)
 			}
 		default:
 			m.team(kind, miniN(kind, len(colors)), colors, 0, 0, 132, 26)
@@ -446,19 +417,6 @@ func chainPreview(c *ui.Context, w *client.Workspace, nodes []chainNode, loopBac
 	})
 }
 
-var scheme = regexp.MustCompile(`^https?://(www\.)?`)
-
-// eventPill is the event over a schedule's, trigger's or watch's team
-// (.nt-event).
-func eventPill(c *ui.Context, icon, text string) {
-	k := nui.Tok(c)
-	ui.Row(c).Height(22).Padding(0, 9).Gap(5).Radius(999).Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow).
-		MaxWidth(260).Shrink(0).TextColor(k.Text2).Children(func() {
-		nui.Icon(c, icon, 13)
-		ui.Text(c, text).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Shrink(1)
-	})
-}
-
 // preview is the right column's diagram of the chosen workflow.
 func preview(c *ui.Context, w *client.Workspace, f *form, kind, team string) {
 	at := func(i int) *client.Member {
@@ -467,12 +425,6 @@ func preview(c *ui.Context, w *client.Workspace, f *form, kind, team string) {
 		}
 		return nil
 	}
-	upTo := func(until string) string {
-		if n := atoi(f.maxRounds); n > 0 {
-			return nui.T("up to {0} rounds", n)
-		}
-		return nui.T(until)
-	}
 	switch kind {
 	case kAdvised:
 		fillAdvisor(w, f)
@@ -480,9 +432,6 @@ func preview(c *ui.Context, w *client.Workspace, f *form, kind, team string) {
 		chainPreview(c, w, []chainNode{{at(0), nui.T("Executor"), false}, {&adv, nui.T("Advisor"), false}}, "", "")
 	case kGoal:
 		chainPreview(c, w, []chainNode{{at(0), nui.T("Agent"), false}}, nui.T("until the goal is met"), "")
-	case kReview:
-		chainPreview(c, w, []chainNode{{at(0), nui.T("Implementer"), false}, {at(1), nui.T("Reviewer"), false},
-			{at(0), nui.T("Fix"), true}}, upTo("until it passes"), "")
 	case kPipeline:
 		var nodes []chainNode
 		for i, s := range f.stages {
@@ -500,37 +449,6 @@ func preview(c *ui.Context, w *client.Workspace, f *form, kind, team string) {
 			more = nui.T("+{0} more", len(f.stages)-4)
 		}
 		chainPreview(c, w, nodes, "", more)
-	case kWatch:
-		ui.Column(c).PaddingTop(12).AlignItems(ui.Center).Children(func() {
-			text := workflows.TargetLabel(f.target)
-			if r := scheme.ReplaceAllString(trim(f.ref), ""); r != "" {
-				text = r
-			}
-			eventPill(c, "watch", text)
-			ms := make([]client.Member, len(f.members))
-			for i, m := range f.members {
-				m.Role = "Watcher"
-				ms[i] = m
-			}
-			teamPreview(c, w, kSolo, ms)
-		})
-	case kSchedule, kTrigger:
-		ui.Column(c).PaddingTop(12).AlignItems(ui.Center).Children(func() {
-			if kind == kSchedule {
-				text := f.cron()
-				if runs := f.nextRuns(1); len(runs) > 0 {
-					text = nui.T("Next {0}", nui.RunTime(runs[0], false))
-				}
-				eventPill(c, "schedule", text)
-			} else {
-				text := workflows.SourceLabel(f.source)
-				if fl := trim(f.filter); fl != "" && f.source != "webhook" {
-					text += " · " + fl
-				}
-				eventPill(c, "trigger", text)
-			}
-			teamPreview(c, w, team, f.members)
-		})
 	default:
 		teamPreview(c, w, team, f.members)
 	}
