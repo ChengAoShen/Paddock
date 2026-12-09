@@ -692,11 +692,7 @@ func (m *Mock) CreateTask(ctx context.Context, nt NewTask) (*Task, error) {
 }
 
 func firstLine(s string, n int) string {
-	s = strings.TrimSpace(strings.SplitN(s, "\n", 2)[0])
-	if len([]rune(s)) > n {
-		s = string([]rune(s)[:n]) + "…"
-	}
-	return s
+	return capRunes(strings.TrimSpace(strings.SplitN(s, "\n", 2)[0]), n)
 }
 
 func slug(s string) string {

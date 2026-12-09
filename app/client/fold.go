@@ -336,7 +336,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		c.tasksGone(e.Time)
 		c.model, c.agentMode, c.modes = r.Model, r.Mode, nil
 		if r.Modes != nil {
-			c.modes, c.agentMode = r.Modes.Available, firstNonEmpty(r.Modes.Current, r.Mode)
+			c.modes, c.agentMode = r.Modes.Available, nonEmpty(r.Modes.Current, r.Mode)
 		}
 	case "config":
 		var r struct {
@@ -353,7 +353,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			Cause          string `json:"cause"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
-		mode := firstNonEmpty(m.PermissionMode, m.AgentMode)
+		mode := nonEmpty(m.PermissionMode, m.AgentMode)
 		if m.AgentMode != "" {
 			c.agentMode = m.AgentMode
 		}
@@ -1012,7 +1012,7 @@ func checkpointText(m string) string {
 func (c *conversation) subagentTool(t time.Time, tc AgentdToolCall, attachmentURL func(string) string) bool {
 	cc := tc.Meta.ClaudeCode
 	id := tc.ToolCallID
-	if parent := firstNonEmpty(cc.Parent, tc.Meta.Paddock.Parent, c.steps[id]); parent != "" {
+	if parent := nonEmpty(cc.Parent, tc.Meta.Paddock.Parent, c.steps[id]); parent != "" {
 		i, ok := c.tools[parent]
 		if !ok || c.items[i].Sub == nil {
 			return c.subs[parent] != (time.Time{}) // its card left the window
@@ -1177,7 +1177,7 @@ func (c *conversation) delegated(id string) {
 		Task string `json:"task"`
 	}
 	_ = json.Unmarshal([]byte(it.Tool.Input), &in)
-	it.Kind, it.Sub = "subagent", &SubAgentRef{SessionID: session, Name: firstNonEmpty(name, "Sub-agent"), Task: firstLine(in.Task, 200), Status: StatusRunning}
+	it.Kind, it.Sub = "subagent", &SubAgentRef{SessionID: session, Name: nonEmpty(name, "Sub-agent"), Task: firstLine(in.Task, 200), Status: StatusRunning}
 	it.Tool = nil
 	c.subs[id] = it.Time
 }
@@ -1191,13 +1191,4 @@ func capRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
-}
-
-func firstNonEmpty(s ...string) string {
-	for _, v := range s {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
