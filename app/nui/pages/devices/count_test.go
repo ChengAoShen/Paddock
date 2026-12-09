@@ -10,8 +10,8 @@ import (
 	"paddock/app/nui"
 )
 
-// A machine card's conversation count shows whole: "0 conversations",
-// never "0 conversati…".
+// A machine card's conversation count shows whole: "2 conversations
+// running", never "2 conversati…".
 func TestMachineCountWhole(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
@@ -25,7 +25,7 @@ func TestMachineCountWhole(t *testing.T) {
 	}
 	n := 0
 	for _, x := range tt.AccessAll() {
-		if !strings.HasSuffix(x.Name, " conversations") && !strings.HasSuffix(x.Name, " conversation") {
+		if !strings.HasSuffix(x.Name, " conversations running") && !strings.HasSuffix(x.Name, " conversation running") {
 			continue
 		}
 		n++

@@ -52,6 +52,7 @@ type state struct {
 
 	logs map[string]*string // a node's log while shown
 	busy map[string]bool
+	more map[string]bool // a machine's card unfolded: its programs and versions
 
 	ask askState
 	add addState
@@ -87,7 +88,7 @@ func view(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	root := ui.Column(c)
 	st := ui.Local(root, "devices", func() state {
-		return state{logs: map[string]*string{}, busy: map[string]bool{}}
+		return state{logs: map[string]*string{}, busy: map[string]bool{}, more: map[string]bool{}}
 	})
 	w := p.Workspace()
 	pf := p.App.Platform()
@@ -170,7 +171,9 @@ func view(c *ui.Context, p *nui.Page) {
 			if away && manageNodes {
 				nui.Faint(c, nui.T("Machines can be added or changed once {0} answers.", w.Hub.Name)).Margin(0, 0, 10, 0)
 			}
-			g := nui.CardGrid(c, 290, 0, 12).Margin(0, 0, 22, 0)
+			// Each card as tall as what it says: a card unfolded or with
+			// more programs does not stretch the others of its row.
+			g := nui.CardGrid(c, 290, 0, 12).AlignItems(ui.Start).Margin(0, 0, 22, 0)
 			if p.Phone {
 				g.Columns(1)
 			}
@@ -329,205 +332,6 @@ func nodeStatus(d client.Device) (client.Status, string) {
 		return client.StatusError, nui.T("Offline")
 	}
 	return client.StatusDone, nui.T("Offline")
-}
-
-// nodeCard is a machine that runs agents (NodeCard).
-func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d client.Device, manage bool) {
-	k := nui.Tok(c)
-	name := d.Name
-	if strings.HasPrefix(d.ID, "node:") {
-		name = strings.TrimPrefix(d.ID, "node:")
-	}
-	isNode := strings.HasPrefix(d.ID, "node:") && d.Kind != "hub"
-	busy := st.busy[d.ID]
-	release := d.Release
-	if d.Kind == "hub" {
-		release = nui.HubRelease(w)
-	}
-	act := func(fn func(ctx context.Context, ops client.NodeOps) error) {
-		st.busy[d.ID] = true
-		p.App.Do(func(ctx context.Context, s client.Source) error {
-			defer p.App.Update(func() { delete(st.busy, d.ID) })
-			ops, ok := s.(client.NodeOps)
-			if !ok {
-				return client.ErrUnsupported
-			}
-			return fn(ctx, ops)
-		}, nil)
-	}
-	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
-	// Machines (not paired phones or computers) rename on a right click;
-	// the Hub itself is "local".
-	if manage && d.Kind != "phone" && d.Kind != "desktop" {
-		id := strings.TrimPrefix(d.ID, "node:")
-		if d.Kind == "hub" {
-			id = "local"
-		}
-		card.PopoverMenu(func(m *ui.Menu) {
-			if m.Item(nui.T("Rename…")).Chosen() {
-				st.rename, st.renameTo = id, d.Name
-			}
-			// A computer reached over SSH can become the Hub; the Hub
-			// itself has nothing to become.
-			if d.Kind == "ssh" && d.Address != "" && canMakeHub(p) && m.Item(nui.T("Set as Hub…")).Chosen() {
-				openMakeHub(st, d.Address)
-			}
-		}, nui.ContextLook(c))
-	}
-	card.Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			icon := "cpu"
-			if d.Kind == "phone" {
-				icon = "laptopcomputer.and.iphone"
-			}
-			nui.Icon(c, icon, 18).TextColor(k.Text2)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				// As high as a chip, so that cards with one or none align.
-				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
-					ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-					nui.MachineTags(c, w, d)
-					if cp := clientPerm(w, d); cp != "" {
-						nui.Chip(c, "", tr(permName, cp)).Tooltip(nui.T("It also follows the Hub as a paired client"))
-					}
-					if d.Outdated {
-						nui.GoldChip(c, nui.T("Update on reconnect")).Tooltip(nui.T("Older than the Hub. Reconnect to update it."))
-					}
-					if d.Kind == "hub" {
-						if rel := hubRelation(w, p.App.Platform().Release); rel != "" {
-							nui.Chip(c, "", rel)
-						}
-					}
-				})
-				var line string
-				if d.Kind != "hub" { // its badge says it
-					line = tr(kindName, d.Kind)
-				}
-				if d.OS != "" {
-					line = strings.TrimPrefix(line+" · "+nui.PlatformName(strings.Split(d.OS, "/")[0]), " · ")
-				}
-				if d.Address != "" {
-					addr := nui.MachineName(d.Address)
-					if d.Address == "relay" { // reached through the relay: said in the page's language
-						addr = nui.T("relay")
-					}
-					line = strings.TrimPrefix(line+" · "+addr, " · ")
-				}
-				if v := nui.ReleaseText(release); v != "" {
-					line = strings.TrimPrefix(line+" · "+v, " · ")
-				}
-				nui.Faint(c, line).SingleLine()
-			})
-			s, label := nodeStatus(d)
-			nui.Status(c, s, label)
-		})
-		if d.Online {
-			// The count takes the room its words need (a fixed column
-			// clipped "0 conversati…"); the bar the rest.
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, nui.T("Load")).FontSize(nui.FSSm).TextColor(k.Text2).Width(54).Shrink(0)
-				ui.Box(c).Grow(1).MinWidth(40).Children(func() { nui.LoadBar(c, float32(min(100, d.Load*100))) })
-				n := nui.T("{0} conversations", d.Agents)
-				if d.Agents == 1 {
-					n = nui.T("{0} conversation", d.Agents)
-				}
-				ui.Text(c, n).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(0)
-			})
-		} else {
-			msg := nui.T("Not connected yet")
-			switch {
-			case d.Error != "":
-				msg = d.Error
-			case !d.LastSeen.IsZero():
-				msg = nui.T("Last seen {0}", nui.AgoText(d.LastSeen))
-			}
-			ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text3)
-		}
-		if len(d.Programs) > 0 {
-			ui.Row(c).Wrap().Gap(4).Children(func() {
-				for _, id := range d.Programs {
-					pname, icon := id, id
-					for _, pr := range w.Programs {
-						if pr.ID == id {
-							pname, icon = pr.Name, pr.Icon
-						}
-					}
-					ui.Row(c.Key(id)).Height(20).Padding(0, 7).Gap(4).Radius(nui.RTag).Background(k.Well).Tooltip(pname).Children(func() {
-						nui.Logo(c, icon, pname, 11)
-						ui.Text(c, pname).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.Text2).SingleLine()
-					})
-				}
-			})
-		}
-		if d.Agentd != "" && release == "" {
-			// a machine older than 0.0.6 says its build only
-			ui.Text(c, "agentd "+d.Agentd).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3)
-		}
-		if d.Kind == "hub" {
-			hubUpdateArea(c, p, st, w, nui.MachineName(d.Name))
-		}
-		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && d.Online && d.Kind != "phone" && can(w, "full") {
-			ui.Row(c).Gap(4).Children(func() {
-				if nui.Btn(c, nui.T("Terminal"), "terminal", nui.BtnDefault, nui.BtnSm).Clicked() {
-					node := name
-					if d.This {
-						node = ""
-					}
-					if err := term.OpenMachineShell(node, d.Name); err != nil {
-						p.App.Toast(nui.ErrText(err))
-					}
-				}
-				nui.Faint(c, nui.T("A shell in its home folder"))
-			})
-		}
-		if manage && isNode {
-			ui.Row(c).Gap(4).Children(func() {
-				if nui.Btn(c, nui.T("Reconnect"), "", nui.BtnDefault, nui.BtnSm).Disabled(busy).Clicked() && !busy {
-					act(func(ctx context.Context, ops client.NodeOps) error { return ops.ReconnectNode(ctx, name) })
-				}
-				label := nui.T("Logs")
-				if st.logs[d.ID] != nil {
-					label = nui.T("Hide logs")
-				}
-				if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					if st.logs[d.ID] != nil {
-						delete(st.logs, d.ID)
-					} else {
-						id := d.ID
-						src := p.App.Backend().Source()
-						go func() {
-							var s string
-							err := client.ErrUnsupported
-							if ops, ok := src.(client.NodeOps); ok {
-								s, err = ops.NodeLogs(context.Background(), name)
-							}
-							p.App.Update(func() {
-								if err != nil {
-									p.App.Toast(nui.ErrText(err))
-									return
-								}
-								st.logs[id] = &s
-							})
-						}()
-					}
-				}
-				ui.Box(c).Grow(1)
-				if nui.Btn(c, nui.T("Remove"), "", nui.BtnDanger, nui.BtnSm).Disabled(busy).Clicked() && !busy {
-					st.confirm(nui.T("Remove"), nui.T("Remove {0}? Conversations running on it end.", d.Name), nui.T("Remove"), func() {
-						act(func(ctx context.Context, ops client.NodeOps) error { return ops.RemoveNode(ctx, name) })
-					})
-				}
-			})
-		}
-		if l := st.logs[d.ID]; l != nil {
-			text := *l
-			if text == "" {
-				text = nui.T("The log is empty.")
-			}
-			nui.Scroll(c).MaxHeight(220).Radius(6).Background(k.Well).Children(func() {
-				ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Padding(8).Selectable()
-			})
-		}
-	})
 }
 
 // pairedRow is a paired phone or computer.
