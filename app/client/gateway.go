@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // DefaultGateway is where the gateway listens.
@@ -285,7 +287,7 @@ func routeEntries(l []gwRoute) []RouteEntry {
 
 func httpClient(c *http.Client) *http.Client {
 	if c == nil {
-		return http.DefaultClient
+		return netproxy.Local // the Hub's services: never through a proxy
 	}
 	return c
 }

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // Live is this machine's (or, with a custom HTTP client, a remote Hub's)
@@ -113,7 +115,7 @@ func NewLive(o LiveOptions) *Live {
 		o.Agentd = DefaultAgentd
 	}
 	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 10 * time.Second}
+		o.HTTP = &http.Client{Transport: netproxy.Local.Transport, Timeout: 10 * time.Second} // the Hub: never through a proxy
 	}
 	if o.FileURL == nil {
 		o.FileURL = func(ref string) string { return ref }

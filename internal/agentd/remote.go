@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // Remote talks to an agentd over its API.
@@ -20,7 +22,7 @@ type Remote struct {
 
 // NewRemote makes a client for the agentd at addr (host:port).
 func NewRemote(addr string) *Remote {
-	return &Remote{Base: "http://" + addr, HTTP: &http.Client{}}
+	return &Remote{Base: "http://" + addr, HTTP: &http.Client{Transport: netproxy.Local.Transport}} // a node on the local network: never through a proxy
 }
 
 // Ping reports whether an agentd answers.

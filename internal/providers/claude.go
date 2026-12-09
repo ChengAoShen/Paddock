@@ -15,6 +15,7 @@ import (
 
 	"paddock/internal/claudebridge"
 	"paddock/internal/config"
+	"paddock/internal/netproxy"
 	"paddock/internal/pool"
 	"paddock/internal/translate"
 )
@@ -60,9 +61,11 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
+	// Runs get this machine's proxy setting (claudebridge); the
+	// provider's own proxy, when it names one, wins.
 	var env []string
-	if c.Proxy != "" && !strings.EqualFold(c.Proxy, "direct") && !strings.EqualFold(c.Proxy, "none") {
-		env = append(env, "HTTPS_PROXY="+c.Proxy, "HTTP_PROXY="+c.Proxy)
+	if c.Proxy != "" {
+		env = netproxy.EnvFor(c.Proxy)
 	}
 	p := &ClaudeProvider{id: c.ID, infos: map[string]claudebridge.Info{},
 		r:      newRoster("claude", "", claudeLegacyID, nil),
