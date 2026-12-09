@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The answer to a message says which it was and what became of it: sent
@@ -74,6 +75,17 @@ func TestPromptAck(t *testing.T) {
 	// The prompt event carries the client's id.
 	if err := m.StopTurn(ctx, meta.ID); err != nil {
 		t.Fatal(err)
+	}
+	// The stopped turn pauses the queue when it ends: a resume before that
+	// finds nothing paused and the queue then waits for ever (a slow CI
+	// runner got there first).
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if mt, _ := m.Session(meta.ID); mt.QueuePaused {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the stop did not pause the queue")
+		}
 	}
 	if err := m.ResumeQueue(ctx, meta.ID); err != nil {
 		t.Fatal(err)
