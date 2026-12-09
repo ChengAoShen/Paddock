@@ -26,13 +26,21 @@ type CatalogSource interface {
 }
 
 // CatalogInstaller installs from the catalog: an item at its pinned
-// commit, with the secrets it asks for (by name), into the library, from
-// which the Hub gives it to every program that takes it.
+// commit, with the secrets it asks for (by name) and, of a collection, the
+// skills picked, into the library, from which the Hub gives it to every
+// program that takes it.
 type CatalogInstaller interface {
 	// PlanCatalog says what installing id would do here, writing nothing.
 	PlanCatalog(ctx context.Context, id string) (*CatalogPlan, error)
-	InstallCatalog(ctx context.Context, id string, secrets map[string]string) error
+	InstallCatalog(ctx context.Context, id string, o CatalogInstallOptions) error
 	RemoveCatalog(ctx context.Context, id string) error
+}
+
+// CatalogInstallOptions are an install's secrets, by name, and of a
+// collection the skills to install (all when empty).
+type CatalogInstallOptions struct {
+	Secrets map[string]string `json:"secrets,omitempty"`
+	Skills  []string          `json:"skills,omitempty"`
 }
 
 // CatalogPlan is what installing an item does: where the library keeps
@@ -51,8 +59,11 @@ type CatalogLink struct {
 
 // Catalog is catalog.json.
 type Catalog struct {
-	Schema     int               `json:"schema"`
-	Generated  time.Time         `json:"generated"`
+	Schema    int       `json:"schema"`
+	Generated time.Time `json:"generated"`
+	// Previous is when the refresh before this one was: entries added
+	// since are new.
+	Previous   time.Time         `json:"previous,omitzero"`
 	Categories []CatalogCategory `json:"categories"`
 	Items      []CatalogItem     `json:"items"`
 	// Offline: the Hub could not fetch the catalog and this is the copy it
@@ -108,16 +119,27 @@ type CatalogItem struct {
 	Stars int    `json:"stars,omitempty"`
 	// Pushed is the repository's last push, YYYY-MM-DD.
 	Pushed string `json:"pushed,omitempty"`
-	// License is an SPDX id, "other" for terms of its own, "" for none.
+	// License is an SPDX id ("mixed", "custom"…), "" for none; LicenseClass
+	// is permissive, copyleft, non-commercial, custom or none; LicenseNote
+	// says it in words when the catalog has them.
 	License      string   `json:"license"`
+	LicenseClass string   `json:"license_class,omitempty"`
+	LicenseNote  Words    `json:"license_note,omitzero"`
 	CommercialOK *bool    `json:"commercial_ok,omitempty"`
 	Official     bool     `json:"official"`
 	Vendor       string   `json:"vendor,omitempty"`
 	Verified     bool     `json:"verified"`
 	Flags        []string `json:"flags,omitempty"`
-	// Contains is how many skills a collection installs.
-	Contains int            `json:"contains,omitempty"`
-	Install  CatalogInstall `json:"install"`
+	// Skills are the skills a collection holds (nil for a single skill),
+	// of Total in its repository.
+	Skills  []CatalogSkill `json:"skills,omitempty"`
+	Total   int            `json:"total,omitempty"`
+	Install CatalogInstall `json:"install"`
+	// Added is when the entry came into the catalog, YYYY-MM-DD.
+	Added string `json:"added,omitempty"`
+	// Risk says, when it is so, what installing does beyond copying
+	// files ("downloads and runs an install script").
+	Risk Words `json:"risk,omitzero"`
 	// Auth is a remote server's sign-in: oauth, header (a key) or none.
 	Auth    string          `json:"auth,omitempty"`
 	Needs   []Words         `json:"needs,omitempty"`
@@ -127,8 +149,10 @@ type CatalogItem struct {
 	Supports []string `json:"supports,omitempty"`
 	// Files are a skill's files and sizes; SkillMD its SKILL.md, shown
 	// before it is installed.
-	Files   []CatalogFile `json:"files,omitempty"`
-	SkillMD string        `json:"skill_md,omitempty"`
+	Files []CatalogFile `json:"files,omitempty"`
+	// When says when an agent uses the skill (a single skill's).
+	When    Words  `json:"when,omitzero"`
+	SkillMD string `json:"skill_md,omitempty"`
 
 	// Installed is the commit installed here ("installed" when it has
 	// none), "" when it is not; filled by the source.
@@ -145,6 +169,13 @@ type CatalogInstall struct {
 	Command   string   `json:"command,omitempty"`
 	Args      []string `json:"args,omitempty"`
 	URL       string   `json:"url,omitempty"`
+}
+
+// CatalogSkill is one skill of a collection.
+type CatalogSkill struct {
+	Name    string `json:"name"`
+	Summary Words  `json:"summary"`
+	Risk    Words  `json:"risk,omitzero"`
 }
 
 // CatalogSecret is a value an item asks for before it runs.
@@ -187,6 +218,12 @@ func (it CatalogItem) Command() string {
 // Update says an installed item has a newer pinned commit in the catalog.
 func (it CatalogItem) Update() bool {
 	return it.Installed != "" && it.Install.Commit != "" && it.Installed != "installed" && it.Installed != it.Install.Commit
+}
+
+// New says the entry came into the catalog since the refresh before c's.
+func (it CatalogItem) New(c *Catalog) bool {
+	t, err := time.Parse("2006-01-02", it.Added)
+	return err == nil && c != nil && !c.Previous.IsZero() && t.After(c.Previous)
 }
 
 // NonCommercial says its licence forbids commercial use.

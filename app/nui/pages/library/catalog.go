@@ -106,21 +106,15 @@ func popular(items []client.CatalogItem) []client.CatalogItem {
 	return out
 }
 
-// recent are items by their last push, latest first; those with none are
-// left out.
-func recent(items []client.CatalogItem) []client.CatalogItem {
+// added are the items new since the refresh before this catalog's, most
+// starred first.
+func added(cat *client.Catalog, items []client.CatalogItem) []client.CatalogItem {
 	var out []client.CatalogItem
-	for _, it := range items {
-		if it.Pushed != "" {
+	for _, it := range popular(items) {
+		if it.New(cat) {
 			out = append(out, it)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b client.CatalogItem) int {
-		if c := strings.Compare(b.Pushed, a.Pushed); c != 0 {
-			return c
-		}
-		return b.Stars - a.Stars
-	})
 	return out
 }
 
@@ -132,7 +126,10 @@ type section struct {
 
 func sections(cat *client.Catalog, kind string) []section {
 	items := ofKind(cat, kind)
-	out := []section{{"top", nui.T("Popular"), popular(items)}, {"new", nui.T("Recently updated"), recent(items)}}
+	out := []section{{"top", nui.T("Popular"), popular(items)}}
+	if n := added(cat, items); len(n) > 0 {
+		out = append(out, section{"new", nui.T("New this week"), n})
+	}
 	for _, cg := range cat.Categories {
 		if cg.Kind != kind {
 			continue
@@ -165,7 +162,7 @@ func rowsView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat *c
 			if len(items) > rowLen {
 				items = items[:rowLen]
 			}
-			cardRow(c, p, st, w, s.id, items)
+			cardRow(c, p, st, w, items)
 		})
 	}
 	ui.Text(c, nui.T("Chosen by GitHub stars and read by a person. Catalog of {0}.", dayText(cat.Generated.UTC()))).
@@ -209,38 +206,28 @@ func rowHead(c *ui.Context, title string, n int, more bool, all func()) {
 	})
 }
 
-// cardRow is a sideways row of cards in the chosen look.
-func cardRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, id string, items []client.CatalogItem) {
+// cardRow is a sideways row of cards: a featured card, then the rest as
+// compact cards two high.
+func cardRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items []client.CatalogItem) {
+	if len(items) == 0 {
+		return
+	}
 	sc := nui.ScrollX(c, nil).Gap(12).Padding(2, 2, 10, 2).AlignItems(ui.Start)
 	sc.Children(func() {
-		switch Look {
-		case "b":
-			for _, it := range items {
-				bandCard(c.Key(it.ID), p, st, w, it, id)
-			}
-		case "c":
-			if len(items) == 0 {
-				return
-			}
-			heroCard(c.Key(items[0].ID), p, st, w, items[0])
-			rest := items[1:]
-			for i := 0; i < len(rest); i += 2 {
-				ui.Column(c.Key(rest[i].ID + "/pair")).Gap(12).Shrink(0).Children(func() {
-					tileCard(c.Key(rest[i].ID), p, st, w, rest[i], false)
-					if i+1 < len(rest) {
-						tileCard(c.Key(rest[i+1].ID), p, st, w, rest[i+1], false)
-					}
-				})
-			}
-		default:
-			for _, it := range items {
-				tileCard(c.Key(it.ID), p, st, w, it, false)
-			}
+		heroCard(c.Key(items[0].ID), p, st, w, items[0])
+		rest := items[1:]
+		for i := 0; i < len(rest); i += 2 {
+			ui.Column(c.Key(rest[i].ID + "/pair")).Gap(12).Shrink(0).Children(func() {
+				tileCard(c.Key(rest[i].ID), p, st, w, rest[i], false)
+				if i+1 < len(rest) {
+					tileCard(c.Key(rest[i+1].ID), p, st, w, rest[i+1], false)
+				}
+			})
 		}
 	})
 }
 
-// categoryView is one category (or Popular, Recently updated) whole, as
+// categoryView is one category (or Popular, New this week) whole, as
 // a grid, under a way back to the rows.
 func categoryView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat *client.Catalog) {
 	k := nui.Tok(c)
@@ -273,19 +260,11 @@ func categoryView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, ca
 	cardGrid(c, p, st, w, s.items, false)
 }
 
-// cardGrid lays cards out in as many columns as fit.
+// cardGrid lays compact cards out in as many columns as fit.
 func cardGrid(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, items []client.CatalogItem, kind bool) {
-	minW := float32(tileW)
-	if Look == "b" && !kind {
-		minW = bandW
-	}
-	nui.CardGrid(c, minW, 0, 12).Children(func() {
+	nui.CardGrid(c, tileW, 0, 12).Children(func() {
 		for _, it := range items {
-			if Look == "b" && !kind {
-				bandCard(c.Key(it.ID), p, st, w, it, it.Category).WidthPercent(100)
-			} else {
-				tileCard(c.Key(it.ID), p, st, w, it, kind).WidthPercent(100)
-			}
+			tileCard(c.Key(it.ID), p, st, w, it, kind).WidthPercent(100)
 		}
 	})
 }
@@ -302,6 +281,9 @@ func searchView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat 
 	var found []client.CatalogItem
 	for _, it := range cat.Items {
 		hay := strings.ToLower(strings.Join([]string{it.Name, it.Repo, it.Vendor, it.Summary.En, it.Summary.Zh, titles[it.Category]}, " "))
+		for _, s := range it.Skills {
+			hay += " " + strings.ToLower(s.Name)
+		}
 		if strings.Contains(hay, q) {
 			found = append(found, it)
 		}
@@ -316,29 +298,56 @@ func searchView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat 
 	cardGrid(c, p, st, w, popular(found), true)
 }
 
-// install installs (or updates) an item in the background; the card and
-// the detail show it busy meanwhile.
-func install(p *nui.Page, st *state, it client.CatalogItem) {
+// install installs (or updates) an item in the background, of a
+// collection the skills picked in its detail; the card and the detail
+// show it busy meanwhile. undo offers, once it is in, a toast to take it
+// out again (the one-click install from a card).
+func install(p *nui.Page, st *state, it client.CatalogItem, undo bool) {
 	ci, ok := p.App.Backend().Source().(client.CatalogInstaller)
 	if !ok || st.busy[it.ID] {
 		return
 	}
 	st.busy[it.ID] = true
 	delete(st.errs, it.ID)
-	secrets := st.secrets[it.ID]
+	o := client.CatalogInstallOptions{Secrets: st.secrets[it.ID], Skills: pickedSkills(st, it)}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		err := ci.InstallCatalog(ctx, it.ID, secrets)
+		err := ci.InstallCatalog(ctx, it.ID, o)
 		cancel()
 		p.App.Update(func() {
 			delete(st.busy, it.ID)
 			if err != nil {
 				st.errs[it.ID] = nui.ErrText(err)
+			} else if undo {
+				p.App.ToastAction(nui.T("Installed {0}", it.Name), nui.T("Undo"), func() { remove(p, st, it) })
 			}
 			p.App.Reload("catalog")
 			p.App.Refresh()
 		})
 	}()
+}
+
+// pickedSkills are the skills of a collection picked in its detail, nil
+// for all (or a single skill).
+func pickedSkills(st *state, it client.CatalogItem) []string {
+	off := st.unpicked[it.ID]
+	if len(it.Skills) == 0 || len(off) == 0 {
+		return nil
+	}
+	var out []string
+	for _, s := range it.Skills {
+		if !off[s.Name] {
+			out = append(out, s.Name)
+		}
+	}
+	return out
+}
+
+// oneClick says a card's pill installs at once: a skill with no risk
+// note, of a collection only one of up to five skills. Others (every MCP
+// server: it runs a program and may need keys) open the detail first.
+func oneClick(it client.CatalogItem) bool {
+	return it.Kind == "skill" && it.Risk.En == "" && len(it.Skills) <= 5 && !it.Update()
 }
 
 // remove takes an installed item out of the library and the programs.

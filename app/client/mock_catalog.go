@@ -12,14 +12,13 @@ import (
 	"time"
 )
 
-// The sample's catalog (CatalogSource, CatalogInstaller): about forty
-// skills and forty MCP servers hand-picked from the research collection
-// (release/research/catalog), with their real repositories, stars, dates
-// and licences, in the shape catalog.json is to have. Installing puts the
+// The sample's catalog (CatalogSource, CatalogInstaller): the curated
+// skills and MCP servers, in the shape catalog.json is to have. Installing puts the
 // item in the sample's library after a short wait; nothing is fetched.
 //
-// Its SHAs are the git tree SHAs the research recorded, standing in for
-// the commits the real catalog will pin.
+// Its entries are the curated catalog's (release/research/catalog,
+// curated_*.json): verified descriptions, licences, risk notes and pinned
+// commits.
 
 //go:embed mock_catalog.json
 var mockCatalogJSON []byte
@@ -149,13 +148,13 @@ func (m *Mock) PlanCatalog(ctx context.Context, id string) (*CatalogPlan, error)
 	return p, nil
 }
 
-func (m *Mock) InstallCatalog(ctx context.Context, id string, secrets map[string]string) error {
+func (m *Mock) InstallCatalog(ctx context.Context, id string, o CatalogInstallOptions) error {
 	it, ok := m.catalogItem(id)
 	if !ok {
 		return fmt.Errorf("no %q in the catalog", id)
 	}
 	for _, s := range it.Secrets {
-		if !s.Optional && strings.TrimSpace(secrets[s.Name]) == "" {
+		if !s.Optional && strings.TrimSpace(o.Secrets[s.Name]) == "" {
 			return fmt.Errorf("%s is needed", s.Name)
 		}
 	}
@@ -174,11 +173,27 @@ func (m *Mock) InstallCatalog(ctx context.Context, id string, secrets map[string
 	for _, p := range it.Reach(&ws) {
 		targets = append(targets, p.ID)
 	}
-	li := LibraryItem{ID: "l-" + it.Kind + "-" + it.Name, Kind: it.Kind, Name: it.Name, Description: it.Summary.In(Lang()), Targets: targets, Updated: time.Now().UTC()}
-	if i := slices.IndexFunc(m.st.ws.Library, func(x LibraryItem) bool { return x.Kind == it.Kind && x.Name == it.Name }); i >= 0 {
-		m.st.ws.Library[i] = li
-	} else {
-		m.st.ws.Library = append(m.st.ws.Library, li)
+	names := []string{it.Name}
+	if len(it.Skills) > 0 {
+		names = nil
+		for _, s := range it.Skills {
+			names = append(names, s.Name)
+		}
+		if len(o.Skills) > 0 {
+			names = o.Skills
+		}
+	}
+	for _, n := range names {
+		desc := it.Summary.In(Lang())
+		if n != it.Name {
+			desc = it.Name
+		}
+		li := LibraryItem{ID: "l-" + it.Kind + "-" + n, Kind: it.Kind, Name: n, Description: desc, Targets: targets, Updated: time.Now().UTC()}
+		if i := slices.IndexFunc(m.st.ws.Library, func(x LibraryItem) bool { return x.Kind == it.Kind && x.Name == n }); i >= 0 {
+			m.st.ws.Library[i] = li
+		} else {
+			m.st.ws.Library = append(m.st.ws.Library, li)
+		}
 	}
 	m.mu.Unlock()
 	commit := it.Install.Commit
@@ -204,7 +219,9 @@ func (m *Mock) RemoveCatalog(ctx context.Context, id string) error {
 	delete(s.installed, id)
 	mockCatMu.Unlock()
 	m.mu.Lock()
-	m.st.ws.Library = slices.DeleteFunc(m.st.ws.Library, func(x LibraryItem) bool { return x.Kind == it.Kind && x.Name == it.Name })
+	m.st.ws.Library = slices.DeleteFunc(m.st.ws.Library, func(x LibraryItem) bool {
+		return x.Kind == it.Kind && (x.Name == it.Name || slices.ContainsFunc(it.Skills, func(s CatalogSkill) bool { return s.Name == x.Name }))
+	})
 	m.notify(Change{Kind: "workspace"})
 	m.mu.Unlock()
 	return nil

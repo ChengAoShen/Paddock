@@ -15,14 +15,13 @@ import (
 )
 
 // extShot is a picture of the Extensions page: its window, language,
-// appearance, card look and detail, the sample's catalog state, and what
+// appearance, the sample's catalog state, and what
 // is done on the page before it is taken.
 type extShot struct {
 	name     string
 	w, h     int
 	lang     string
 	dark     bool
-	look, as string
 	phone    bool
 	scale    float32
 	prep     func(m *client.Mock)
@@ -31,7 +30,7 @@ type extShot struct {
 	noSettle bool // taken before the catalog answers
 }
 
-// Pictures of the Extensions page for the owner to choose a look from, in
+// Pictures of the Extensions page, in
 // every state, Chinese and English, light and dark, 1440 and 1000 wide:
 // EXT_SHOTS=dir go test ./nui/pages/library -run TestExtensionsShots.
 func TestExtensionsShots(t *testing.T) {
@@ -42,7 +41,6 @@ func TestExtensionsShots(t *testing.T) {
 	defer func() {
 		nui.SetLang("en")
 		client.SetLanguage("en", true)
-		Look, DetailAs = "a", "sheet"
 	}()
 	search := func(q string) func(tt *ui.Tester) {
 		return func(tt *ui.Tester) {
@@ -76,26 +74,27 @@ func TestExtensionsShots(t *testing.T) {
 	}
 	var shots []extShot
 	// The looks: the Skills and MCP tabs, whole, in each.
-	for _, look := range []string{"a", "b", "c"} {
-		for _, lang := range []string{"zh", "en"} {
-			for _, dark := range []bool{false, true} {
-				for _, w := range []int{1440, 1000} {
-					if lang == "en" && (dark || w == 1000) {
-						continue // English: light, wide
-					}
-					shots = append(shots, extShot{name: "rows-skills", look: look, lang: lang, dark: dark, w: w, h: 2600, scale: 1})
+	for _, lang := range []string{"zh", "en"} {
+		for _, dark := range []bool{false, true} {
+			for _, w := range []int{1440, 1000} {
+				if lang == "en" && (dark || w == 1000) {
+					continue // English: light, wide
 				}
+				shots = append(shots, extShot{name: "rows-skills", lang: lang, dark: dark, w: w, h: 2600, scale: 1})
 			}
 		}
-		shots = append(shots, extShot{name: "rows-mcp", look: look, lang: "zh", w: 1440, h: 2600, scale: 1, act: tab("MCP")})
-		shots = append(shots, extShot{name: "top", look: look, lang: "zh", w: 1440, h: 900})
-		shots = append(shots, extShot{name: "top", look: look, lang: "zh", dark: true, w: 1440, h: 900})
 	}
-	// The states, in look A.
+	shots = append(shots,
+		extShot{name: "rows-mcp", lang: "zh", w: 1440, h: 2600, scale: 1, act: tab("MCP")},
+		extShot{name: "top", lang: "zh", w: 1440, h: 900},
+		extShot{name: "top", lang: "zh", dark: true, w: 1440, h: 900},
+	)
 	slow := func(m *client.Mock) { m.SetCatalogState(false, false, time.Hour, 0) }
 	offline := func(m *client.Mock) { m.SetCatalogState(true, false, 0, 0) }
 	fail := func(m *client.Mock) { m.SetCatalogState(false, true, 0, 0) }
 	longInstall := func(m *client.Mock) { m.SetCatalogState(false, false, 0, time.Hour) }
+	quick := func(m *client.Mock) { m.SetCatalogState(false, false, 0, 0) }
+	pill := func(tt *ui.Tester) { tt.Click(nui.T("Install")) }
 	for _, lang := range []string{"zh", "en"} {
 		shots = append(shots,
 			extShot{name: "loading", lang: lang, w: 1440, h: 700, prep: slow, noSettle: true},
@@ -105,40 +104,27 @@ func TestExtensionsShots(t *testing.T) {
 			extShot{name: "search", lang: lang, w: 1440, h: 900, act: search("figma")},
 			extShot{name: "search-none", lang: lang, w: 1440, h: 700, act: search("zzqx")},
 			extShot{name: "installed-tab", lang: lang, w: 1440, h: 1000, act: tab("Installed")},
+			extShot{name: "detail-collection", lang: lang, w: 1440, h: 1000, act: open("superpowers")},
+			extShot{name: "detail-risk", lang: lang, w: 1440, h: 1000, act: open("impeccable")},
+			extShot{name: "detail-mcp-oauth", lang: lang, w: 1440, h: 1000, act: open("Notion")},
+			extShot{name: "detail-update", lang: lang, w: 1440, h: 1000, act: open("humanizer")},
+			extShot{name: "detail-skill-nc", lang: lang, w: 1000, h: 800, act: open("scientific-figure-making")},
+			extShot{name: "one-click-installing", lang: lang, w: 1440, h: 700, prep: longInstall, act: then(search("diagram-design"), pill)},
+			extShot{name: "one-click-undo", lang: lang, w: 1440, h: 700, prep: quick, act: then(search("diagram-design"), pill, func(tt *ui.Tester) { waitFor(tt, nui.T("Undo")) })},
+			extShot{name: "phone", lang: lang, phone: true, w: 390, h: 844},
+			extShot{name: "phone-detail", lang: lang, phone: true, w: 390, h: 844, act: open("Playwright")},
 		)
-		for _, as := range []string{"sheet", "dialog"} {
-			for _, dark := range []bool{false, true} {
-				shots = append(shots,
-					extShot{name: "detail-skill-nc", as: as, lang: lang, dark: dark, w: 1440, h: 1000, act: open("scientific-figure-making")},
-					extShot{name: "detail-mcp-secret", as: as, lang: lang, dark: dark, w: 1440, h: 1000, act: open("tavily")},
-				)
-			}
+		for _, dark := range []bool{false, true} {
 			shots = append(shots,
-				extShot{name: "detail-mcp-oauth", as: as, lang: lang, w: 1440, h: 1000, act: open("notion")},
-				extShot{name: "detail-unsupported", as: as, lang: lang, w: 1440, h: 1000, act: open("talk-to-figma")},
-				extShot{name: "detail-update", as: as, lang: lang, w: 1440, h: 1000, act: open("humanizer")},
-				extShot{name: "detail-skill-nc", as: as, lang: lang, w: 1000, h: 800, act: open("scientific-figure-making")},
+				extShot{name: "detail-skill-nc", lang: lang, dark: dark, w: 1440, h: 1000, act: open("scientific-figure-making")},
+				extShot{name: "detail-mcp-secret", lang: lang, dark: dark, w: 1440, h: 1000, act: open("Framelink Figma")},
 			)
 		}
-		shots = append(shots,
-			extShot{name: "installing", lang: lang, w: 1440, h: 1000, prep: longInstall, act: then(open("diagram-design"), func(tt *ui.Tester) { tt.Click(nui.T("Install")) })},
-			extShot{name: "installing-card", lang: lang, w: 1440, h: 900, prep: longInstall, act: then(open("diagram-design"), func(tt *ui.Tester) { tt.Click(nui.T("Install")) }, func(tt *ui.Tester) { tt.Key(0, ui.KeyEscape) })},
-			extShot{name: "installed", lang: lang, w: 1440, h: 1000, act: then(open("diagram-design"), func(tt *ui.Tester) { tt.Click(nui.T("Install")) }, func(tt *ui.Tester) { waitFor(tt, nui.T("Remove")) })},
-			extShot{name: "phone", lang: lang, phone: true, w: 390, h: 844},
-			extShot{name: "phone-detail", lang: lang, phone: true, w: 390, h: 844, act: open("playwright")},
-		)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range shots {
-		Look, DetailAs = "a", "sheet"
-		if s.look != "" {
-			Look = s.look
-		}
-		if s.as != "" {
-			DetailAs = s.as
-		}
 		nui.SetLang(s.lang)
 		client.SetLanguage(s.lang, s.lang != "zh")
 		m := client.NewMock(false)
@@ -204,12 +190,6 @@ func TestExtensionsShots(t *testing.T) {
 		tt.SetScale(scale)
 		tt.Frame()
 		name := s.name
-		if s.look != "" {
-			name = "look" + s.look + "-" + name
-		}
-		if s.as != "" {
-			name += "-" + s.as
-		}
 		theme := "light"
 		if s.dark {
 			theme = "dark"

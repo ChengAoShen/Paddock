@@ -71,61 +71,72 @@ func has(t *testing.T, tt *ui.Tester, ss ...string) {
 	}
 }
 
-// The page is Extensions; the Skills tab shows Popular, Recently
-// updated, then a row per category, each with See all once it has more
-// than three; See all opens the category as a grid with a way back.
+// The page is Extensions; the Skills tab shows Popular, then a row per
+// category, each with See all once it has more than three; See all
+// opens the category as a grid with a way back.
 func TestExtensionsRows(t *testing.T) {
-	for _, look := range []string{"a", "b", "c"} {
-		Look = look
-		_, tt := extApp(t, "/library", nil)
-		has(t, tt, "Extensions", "Skills", "MCP", "Installed", "Popular", "Recently updated", "Coding & review", "superpowers", "See all")
-		if tt.HasText("Instructions") {
-			t.Fatal("the library's list shows on the Skills tab")
-		}
-		if err := tt.Click("See all"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		has(t, tt, "Back to Skills", "Popular")
-		if err := tt.Click("Back to Skills"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		has(t, tt, "Recently updated")
-		if err := tt.Click("MCP"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		has(t, tt, "Browsers & the web", "playwright", "Official")
+	_, tt := extApp(t, "/library", nil)
+	has(t, tt, "Extensions", "Skills", "MCP", "Installed", "Popular", "Coding & review", "superpowers", "See all")
+	if tt.HasText("Instructions") {
+		t.Fatal("the library's list shows on the Skills tab")
 	}
-	Look = "a"
-}
-
-// A category of three or fewer items has no See all of its own: Cloud &
-// ops (one skill) shows its card alone.
-func TestExtensionsFewItems(t *testing.T) {
-	m := client.NewMock(false)
-	cat, err := m.Catalog(context.Background())
-	if err != nil {
+	if err := tt.Click("See all"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	has(t, tt, "Back to Skills", "Popular")
+	if err := tt.Click("Back to Skills"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("MCP"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	has(t, tt, "Browsers & the web", "Playwright", "Official")
+}
+
+// New this week has the entries added since the refresh before; it is
+// left out when there was none before (the first catalog: all are new).
+func TestExtensionsNewRow(t *testing.T) {
+	day := func(s string) time.Time { t, _ := time.Parse("2006-01-02", s); return t }
+	cat := &client.Catalog{Items: []client.CatalogItem{
+		{ID: "a", Kind: "skill", Stars: 5, Added: "2026-11-01"},
+		{ID: "b", Kind: "skill", Stars: 3, Added: "2026-12-08"},
+		{ID: "c", Kind: "skill", Stars: 9, Added: "2026-12-09"},
+	}}
+	if ss := sections(cat, "skill"); len(ss) != 1 {
+		t.Fatalf("first catalog: %d rows", len(ss))
+	}
+	cat.Previous = day("2026-12-02")
 	ss := sections(cat, "skill")
-	i := slices.IndexFunc(ss, func(s section) bool { return s.id == "devops" })
-	if i < 0 || len(ss[i].items) != 1 {
-		t.Fatalf("devops: %+v", ss)
+	if len(ss) != 2 || ss[1].id != "new" || len(ss[1].items) != 2 || ss[1].items[0].ID != "c" {
+		t.Fatalf("rows %+v", ss)
 	}
 }
 
-// Installing a skill: the card's Install opens the detail, which says
-// what will happen (the SKILL.md, the files, where they are linked, the
-// licence in words); its Install installs, and the card then says
-// Installed and the library has it.
+// An item no program here takes cannot be installed.
+func TestExtensionsReach(t *testing.T) {
+	w := &client.Workspace{Programs: []client.Program{
+		{ID: "claude", Installed: true, Can: &client.ProgramCan{Skills: true, LibraryMCP: true}},
+		{ID: "codewhale", Installed: true, NoMCP: true, Can: &client.ProgramCan{Skills: true}},
+	}}
+	if n := len((client.CatalogItem{Kind: "mcp"}).Reach(w)); n != 1 {
+		t.Fatalf("mcp reaches %d", n)
+	}
+	if n := len((client.CatalogItem{Kind: "skill", Supports: []string{"cursor"}}).Reach(w)); n != 0 {
+		t.Fatalf("a Cursor-only skill reaches %d", n)
+	}
+}
+
+// Installing a skill from its detail: it says what will happen (the
+// files, where they are linked, the licence in words); its Install
+// installs, and the detail then offers Remove.
 func TestExtensionsInstallSkill(t *testing.T) {
-	Look = "a"
 	m, tt := extApp(t, "/library", nil)
 	openItem(t, tt, "scientific-figure-making")
 	has(t, tt, "ChenLiu-1996/figures4papers", "CC BY-NC 4.0: non-commercial use only", "SKILL.md", "references/api.md",
-		"Linked into", "~/.claude/skills/scientific-figure-making", "Goes to", "Claude Code",
+		"Linked into", "~/.claude/skills/scientific-figure-making", "Goes to", "Claude Code", "When used",
 		"A skill is instructions the agent reads; an MCP server is a program that runs on your machine. Install only from sources you trust.",
 		"daa2833")
 	if err := tt.Click("Install"); err != nil {
@@ -146,43 +157,26 @@ func TestExtensionsInstallSkill(t *testing.T) {
 }
 
 // An MCP server with a secret: Install stays off until the secret is
-// filled in; the command it runs shows before.
-func TestExtensionsSecret(t *testing.T) {
-	Look = "a"
+// filled in; the command it runs shows before. One installed at an older
+// commit offers the update.
+func TestExtensionsSecretAndUpdate(t *testing.T) {
 	_, tt := extApp(t, "/library", nil)
-	openItem(t, tt, "tavily")
-	has(t, tt, "Runs on this machine", "npx -y tavily-mcp@latest", "Secrets it asks for", "TAVILY_API_KEY", "Fill in the secrets it needs to install it.")
+	openItem(t, tt, "Framelink Figma")
+	has(t, tt, "Runs on this machine", "npx -y figma-developer-mcp@0.13.2 --stdio", "Secrets it asks for", "FIGMA_API_KEY", "Fill in the secrets it needs to install it.")
 	if b, ok := tt.AccessByRole(ui.RoleButton, "Install"); !ok || !b.Disabled {
 		t.Fatalf("Install with no secret: %+v %v", b, ok)
 	}
-	if err := tt.Click("From tavily.com"); err != nil {
+	if err := tt.Click("Figma personal access token (or --figma-api-key=)"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("tvly-sample")
+	tt.Type("figd-sample")
 	tt.Frame()
 	if b, _ := tt.AccessByRole(ui.RoleButton, "Install"); b.Disabled {
 		t.Fatal("Install stays off with the secret filled in")
 	}
-	if tt.HasText("tvly-sample") {
+	if tt.HasText("figd-sample") {
 		t.Fatal("the secret shows in the clear")
 	}
-}
-
-// An item no program here takes cannot be installed, and says why; one
-// installed at an older commit offers the update.
-func TestExtensionsUnsupportedAndUpdate(t *testing.T) {
-	Look = "a"
-	q := "talk-to-figma"
-	_, tt := extApp(t, "/library", nil)
-	tt.Click("Search skills and MCP servers")
-	tt.Type(q)
-	tt.Frame()
-	has(t, tt, "1 found", q)
-	if err := tt.Click(q); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	has(t, tt, "No agent program here takes it.", "It is made for Cursor.")
 
 	_, tt = extApp(t, "/library", nil)
 	openItem(t, tt, "humanizer")
@@ -192,12 +186,11 @@ func TestExtensionsUnsupportedAndUpdate(t *testing.T) {
 // The search covers skills and servers together; with nothing found it
 // says so in a sentence.
 func TestExtensionsSearch(t *testing.T) {
-	Look = "a"
 	_, tt := extApp(t, "/library", nil)
 	tt.Click("Search skills and MCP servers")
 	tt.Type("figma")
 	tt.Frame()
-	has(t, tt, "figma-context", "figma", "MCP")
+	has(t, tt, "Framelink Figma", "Figma", "MCP")
 	tt.Type("zzqx")
 	tt.Frame()
 	has(t, tt, "Nothing in the catalog matches “figmazzqx”")
@@ -215,4 +208,98 @@ func TestExtensionsOffline(t *testing.T) {
 	}
 	tt.Frame()
 	has(t, tt, "Instructions", "MCP servers", "Import", "Sync now")
+}
+
+// searchFor types q into the search.
+func searchFor(t *testing.T, tt *ui.Tester, q string) {
+	t.Helper()
+	if err := tt.Click("Search skills and MCP servers"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(q)
+	tt.Frame()
+}
+
+// A skill's pill installs it at once, and the toast undoes it.
+func TestExtensionsOneClick(t *testing.T) {
+	m, tt := extApp(t, "/library", nil)
+	searchFor(t, tt, "diagram-design")
+	if err := tt.Click("Install"); err != nil {
+		t.Fatal(err)
+	}
+	until(t, tt, "Undo")
+	has(t, tt, "Installed diagram-design", "Installed")
+	if tt.HasText("Linked into") {
+		t.Fatal("the one-click install opened the detail")
+	}
+	inLib := func(name string) bool {
+		w, _ := m.Workspace(context.Background())
+		return slices.ContainsFunc(w.Library, func(l client.LibraryItem) bool { return l.Name == name })
+	}
+	if !inLib("diagram-design") {
+		t.Fatal("not installed")
+	}
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		tt.Frame()
+		if !inLib("diagram-design") {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("Undo left it installed")
+}
+
+// A skill with a risk note, a big collection and an MCP server open the
+// detail from the pill; the risk shows above the buttons.
+func TestExtensionsPillOpensDetail(t *testing.T) {
+	for _, c := range []struct{ q, want string }{
+		{"impeccable", "This skill has the agent run Impeccable's launcher, which may download its own binary on first run."},
+		{"superpowers", "Skills in this collection"},
+		{"playwright", "Runs on this machine"},
+	} {
+		_, tt := extApp(t, "/library", nil)
+		searchFor(t, tt, c.q)
+		if err := tt.Click("Install"); err != nil {
+			t.Fatal(c.q, err)
+		}
+		tt.Frame()
+		has(t, tt, c.want, "Cancel")
+	}
+}
+
+// A collection's detail lists its skills, all picked; None and one box
+// install just that one.
+func TestExtensionsCollection(t *testing.T) {
+	m, tt := extApp(t, "/library", nil)
+	openItem(t, tt, "superpowers")
+	has(t, tt, "Skills in this collection", "8 of 8 picked", "Install 8", "brainstorming")
+	if err := tt.Click("Select none"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	has(t, tt, "Install 0")
+	if b, _ := tt.AccessByRole(ui.RoleButton, "Install 0"); !b.Disabled {
+		t.Fatal("Install 0 is on")
+	}
+	if err := tt.Click("brainstorming"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Install 1"); err != nil {
+		t.Fatal(err)
+	}
+	until(t, tt, "Remove")
+	w, _ := m.Workspace(context.Background())
+	var got []string
+	for _, l := range w.Library {
+		if l.Kind == "skill" {
+			got = append(got, l.Name)
+		}
+	}
+	if !slices.Contains(got, "brainstorming") || slices.Contains(got, "writing-plans") {
+		t.Fatalf("installed %v", got)
+	}
 }

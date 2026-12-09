@@ -6,9 +6,6 @@
 package library
 
 import (
-	"os"
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -17,26 +14,7 @@ import (
 
 func init() {
 	nui.Register(nui.PageDef{Head: "library", Title: "Extensions", MaxWidth: 100000, View: view})
-	// PADDOCK_EXT_LOOK=b or "c,dialog" picks the cards' look and the
-	// detail's way of showing while the owner chooses (Look, DetailAs).
-	for _, v := range strings.Split(os.Getenv("PADDOCK_EXT_LOOK"), ",") {
-		switch v {
-		case "a", "b", "c":
-			Look = v
-		case "sheet", "dialog":
-			DetailAs = v
-		}
-	}
 }
-
-// Look is the cards' look while the owner chooses one: "a" compact tiles
-// with the icon at the left, "b" taller cards under a band tinted by
-// category, "c" a featured card at the head of each row, then tiles.
-var Look = "a"
-
-// DetailAs is how an item's detail shows: "sheet" from the right side,
-// or "dialog" in the middle.
-var DetailAs = "sheet"
 
 // The page's tabs.
 const (
@@ -58,6 +36,9 @@ type state struct {
 	// secrets, by item and name.
 	open    string
 	secrets map[string]map[string]string
+	// unpicked are the skills of a collection taken out of its install,
+	// by item.
+	unpicked map[string]map[string]bool
 	// busy are the items installing or being removed; errs why the last
 	// try at one failed.
 	busy   map[string]bool
@@ -68,7 +49,7 @@ type state struct {
 func view(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c)
 	st := ui.Local(root, "library", func() state {
-		return state{tab: tabSkills, secrets: map[string]map[string]string{}, busy: map[string]bool{}, errs: map[string]string{}}
+		return state{tab: tabSkills, secrets: map[string]map[string]string{}, unpicked: map[string]map[string]bool{}, busy: map[string]bool{}, errs: map[string]string{}}
 	})
 	if !st.routed {
 		st.routed = true

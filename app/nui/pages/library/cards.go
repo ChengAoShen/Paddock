@@ -1,15 +1,14 @@
 package library
 
-// The catalog's cards, in the three looks the owner chooses from (Look):
-// a compact tile with the icon at the left (tileCard), a taller card
-// under a band tinted by category (bandCard), and a featured card at the
-// head of each row (heroCard) followed by tiles. Every card opens the
-// item's detail; its one button installs, says it is installed, or
-// updates.
+// The catalog's cards: a featured card at the head of each row
+// (heroCard), then compact cards (tileCard), which the grids and the
+// search use too. Skills have no icon; an MCP server shows its vendor's
+// own logo when the app has it. Every card opens the item's detail; its
+// one pill installs (a skill at once, see oneClick), says it is
+// installed, or updates.
 
 import (
 	"fmt"
-	"hash/fnv"
 	"strings"
 	"time"
 
@@ -22,7 +21,6 @@ import (
 // The cards' widths.
 const (
 	tileW = 300
-	bandW = 236
 	heroW = 384
 )
 
@@ -50,10 +48,10 @@ func b2f(b bool) float32 {
 	return 0
 }
 
-// tileCard is look A: the name (after its vendor's logo, for an MCP
-// server that has one) and tags, where it comes from in small grey, one
-// line of description, and the stars with the button under it. kind adds
-// what the item is (in search results, where skills and servers mix).
+// tileCard is a compact card: the name and tags, where it comes from in
+// small grey, one line of description, and the stars with the pill under
+// it. kind adds what the item is (in search results, where skills and
+// servers mix).
 func tileCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem, kind bool) ui.Element {
 	k := nui.Tok(c)
 	e := card(c, st, it).Width(tileW).Height(tileH).Padding(12, 14)
@@ -70,46 +68,19 @@ func tileCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it cli
 	})
 }
 
-// bandCard is look B: a band tinted by the item's category across the
-// top with the name and where it comes from on it, then two lines of
-// description, and the stars with the button at the foot.
-func bandCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem, tintBy string) ui.Element {
-	k := nui.Tok(c)
-	tint := hueOf(tintBy)
-	e := card(c, st, it).Width(bandW)
-	return e.Children(func() {
-		a, b := tint.Alpha(.22), tint.Alpha(.05)
-		if k.Dark {
-			a, b = tint.Alpha(.24), tint.Alpha(.05)
-		}
-		ui.Column(c).Padding(12, 14, 10, 14).Gap(2).LinearGradient(ui.LinearGradient{From: a, To: b, Angle: 120}).Children(func() {
-			nameLine(c, it, nui.FS)
-			repoLine(c, it)
-		})
-		ui.Column(c).Padding(10, 14, 12, 14).Gap(2).Children(func() {
-			ui.Text(c, it.Summary.In(nui.Lang())).FontSize(nui.FSSm).TextColor(k.Text2).Lines(2, 2).MinHeight(34).Tooltip(it.Summary.In(nui.Lang()))
-			ui.Row(c).Gap(8).Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-				metaLine(c, it, false)
-				ui.Box(c).Grow(1)
-				cardButton(c, p, st, w, it, false)
-			})
-		})
-	})
-}
-
-// heroCard is look C's first card of a row: as tall as two tiles, on the
-// card's own surface with a rim of the accent, the name large, two lines
-// of description, when it was updated, its licence and where it goes.
+// heroCard is a row's first card: as tall as two tiles, on the card's
+// own surface with a rim of the accent, the name large, two lines of
+// description, when it was updated and where it goes.
 func heroCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem) ui.Element {
 	k := nui.Tok(c)
 	e := card(c, st, it).Width(heroW).Height(2*tileH+12).Padding(16, 18).BorderColor(k.AccentLine)
 	return e.Children(func() {
 		nameLine(c, it, nui.FSH2+2)
 		repoLine(c, it).Margin(2, 0, 0, 0)
-		ui.Text(c, it.Summary.In(nui.Lang())).FontSize(nui.FS).TextColor(k.Text2).Lines(2, 2).Margin(12, 0, 0, 0)
+		ui.Text(c, it.Summary.In(nui.Lang())).FontSize(nui.FS).TextColor(k.Text2).MaxLines(3).Margin(12, 0, 0, 0)
 		ui.Box(c).Grow(1)
 		if t := pushedTime(it); !t.IsZero() {
-			nui.Faint(c, nui.T("Updated {0}", dayText(t))+" · "+licenseWords(it)).SingleLine().Margin(0, 0, 4, 0)
+			nui.Faint(c, nui.T("Updated {0}", dayText(t))).SingleLine().Margin(0, 0, 4, 0)
 		}
 		if line := reachSummary(w, it); line != "" {
 			nui.Faint(c, line).SingleLine().Tooltip(line).Margin(0, 0, 8, 0)
@@ -127,7 +98,7 @@ func repoLine(c *ui.Context, it client.CatalogItem) ui.Element {
 	return ui.Text(c, repoText(it)).FontSize(nui.FSXs).TextColor(nui.Tok(c).Text3).SingleLine()
 }
 
-// tileH is a tile's height, for look C's featured card to match two.
+// tileH is a tile's height, for the featured card to match two.
 const tileH = 104
 
 // nameLine is an item's name with its Official tag, after its vendor's
@@ -149,8 +120,9 @@ func officialTag(c *ui.Context) ui.Element {
 	return nui.Pill(c, nui.T("Official"), nui.ToneAccent).Tooltip(nui.T("From the vendor of the product it works with"))
 }
 
-// metaLine is the stars, then a tag for a licence that limits use, or
-// for what the item is in mixed results.
+// metaLine is the stars, then what the item is in mixed results, and the
+// tags of a risk and of a licence that forbids commercial use (other
+// licence words are the detail's).
 func metaLine(c *ui.Context, it client.CatalogItem, kind bool) {
 	stars(c, it)
 	if kind {
@@ -159,6 +131,9 @@ func metaLine(c *ui.Context, it client.CatalogItem, kind bool) {
 		} else {
 			nui.Chip(c, "", nui.T("Skill"))
 		}
+	}
+	if it.Risk.En != "" {
+		nui.Pill(c, nui.T("Risk"), nui.ToneWarn).Tooltip(it.Risk.In(nui.Lang()))
 	}
 	if it.NonCommercial() {
 		nui.Pill(c, nui.T("Non-commercial only"), nui.ToneWarn).Tooltip(licenseWords(it))
@@ -176,10 +151,11 @@ func stars(c *ui.Context, it client.CatalogItem) {
 	}
 }
 
-// cardButton is a card's one button, a store's pill: Install (which
-// opens the detail, to see what will happen first), Update, Installing…,
-// Installed, or Unavailable when no program here takes it. big is the
-// featured card's, a size larger.
+// cardButton is a card's one button, a store's pill: Install, Update,
+// Installing…, Installed, or Unavailable when no program here takes it.
+// Install installs at once what oneClick allows, with a toast to undo it,
+// and opens the detail for the rest. big is the featured card's, a size
+// larger.
 func cardButton(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it client.CatalogItem, big bool) {
 	var s pillState
 	switch {
@@ -192,8 +168,13 @@ func cardButton(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 	case len(it.Reach(w)) == 0:
 		s = pillOff
 	}
-	if installPill(c, s, big).Clicked() && (s == pillInstall || s == pillUpdate) {
-		st.open = it.ID
+	if installPill(c, s, big).Clicked() {
+		switch {
+		case s == pillInstall && oneClick(it):
+			install(p, st, it, true)
+		case s == pillInstall || s == pillUpdate:
+			st.open = it.ID
+		}
 	}
 }
 
@@ -257,7 +238,7 @@ func installPill(c *ui.Context, s pillState, big bool) ui.Element {
 
 // vendorLogos are the vendors with a logo among the app's, by the
 // repository's owner.
-var vendorLogos = map[string]string{"openai": "openai", "vercel": "vercel", "vercel-labs": "vercel"}
+var vendorLogos = map[string]string{"openai": "openai", "vercel": "vercel", "vercel-labs": "vercel", "minimax-ai": "minimax"}
 
 // vendorLogo is the logo key of an official MCP server's vendor when the
 // app ships one, else "": skills have no icon, and a server without its
@@ -268,19 +249,6 @@ func vendorLogo(it client.CatalogItem) string {
 	}
 	owner, _, _ := strings.Cut(it.Repo, "/")
 	return vendorLogos[strings.ToLower(owner)]
-}
-
-// hues are the tints of look B's bands: soft, apart from each other.
-var hues = []ui.Color{
-	ui.Hex("#3b82f6"), ui.Hex("#8b5cf6"), ui.Hex("#ec4899"), ui.Hex("#f97316"),
-	ui.Hex("#14b8a6"), ui.Hex("#22c55e"), ui.Hex("#eab308"), ui.Hex("#06b6d4"),
-	ui.Hex("#6366f1"), ui.Hex("#ef4444"),
-}
-
-func hueOf(s string) ui.Color {
-	h := fnv.New32a()
-	h.Write([]byte(s))
-	return hues[h.Sum32()%uint32(len(hues))]
 }
 
 // compact is a count of stars, short: 950, 8.5k, 12.9k, 344k.
