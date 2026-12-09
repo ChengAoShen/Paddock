@@ -119,7 +119,7 @@ func TestReviewItself(t *testing.T) {
 }
 
 // A finished turn's changed-files line and the Changes panel have Review;
-// the rule "Review when done…" is set from the ⋯ and then named there.
+// the rule "Add a review…" is set from the ⋯ and then named there.
 func TestReviewButtonsAndRule(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
@@ -141,7 +141,7 @@ func TestReviewButtonsAndRule(t *testing.T) {
 	st := stateOf("a-backend")
 	openReview(st, d, a.Workspace(), true)
 	tt.Frame()
-	if !tt.HasText("Review when done") || tt.HasText("Itself") || !tt.HasText("rounds, then it stops and says so") {
+	if !tt.HasText("Add a review") || tt.HasText("Itself") || !tt.HasText("rounds, then it stops and says so") {
 		t.Fatalf("the rule's sheet: %q", tt.Texts())
 	}
 	if err := tt.Click("Save"); err != nil {

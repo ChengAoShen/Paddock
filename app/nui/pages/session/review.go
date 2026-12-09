@@ -23,7 +23,7 @@ import (
 // back as a review card with "Send back", which gives them to this agent
 // as its next message.
 //
-// "Review when done…" in the ⋯ puts the rule on a team's agent: when it
+// "Add a review…" in the ⋯ (beside "Add an advisor…") puts the rule on a team's agent: when it
 // reports done, the reviewer looks, its findings go back by themselves,
 // at most N rounds (internal/team review.go).
 
@@ -236,7 +236,7 @@ func reviewSheetView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDet
 	k := nui.Tok(c)
 	title := nui.T("Review the changes")
 	if rs.rule {
-		title = nui.T("Review when done")
+		title = nui.T("Add a review")
 	}
 	ready := !(rs.what == client.ReviewCommit && strings.TrimSpace(rs.commit) == "" || rs.what == client.ReviewBranch && strings.TrimSpace(rs.base) == "")
 	if rs.rule {
@@ -367,7 +367,7 @@ func dropRule(p *nui.Page, d *client.SessionDetail) {
 func ruleLabel(d *client.SessionDetail, w *client.Workspace) (string, bool) {
 	r, ok := client.RuleOf(taskOf(d, w), d.Agent)
 	if !ok {
-		return nui.T("Review when done…"), false
+		return nui.T("Add a review…"), false
 	}
 	by := r.Program
 	switch {

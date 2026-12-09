@@ -36,7 +36,7 @@ func (f *form) advisorSpec() *client.AdvisorSpec {
 	if s.Rounds <= 0 {
 		s.Rounds = def.Rounds
 	}
-	// Its done review is the rule "Review the work when done" (review.go).
+	// Its done review is the rule "Add a review" (review.go).
 	r := f.reviewRule()
 	s.ReviewDone = r != nil && r.By.Session == client.ReviewByAdvisor
 	return &s

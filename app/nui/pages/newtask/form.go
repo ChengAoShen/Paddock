@@ -124,7 +124,7 @@ type form struct {
 	stages        []stage
 	perm          string
 	adv           advisor    // the advisor: always with kAdvised, else when on (advisor.go)
-	rev           reviewWhen // "Review the work when done" (review.go)
+	rev           reviewWhen // "Add a review" (review.go)
 
 	saving    *string // the template's name while saving one
 	busy      bool

@@ -27,7 +27,7 @@ func TestReviewWhenDoneSwitch(t *testing.T) {
 	if tt.HasText("Reviewer") {
 		t.Fatal("the switch is on by default without an advisor")
 	}
-	if err := tt.Click("Review the work when done"); err != nil {
+	if err := tt.Click("Add a review"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
@@ -64,11 +64,11 @@ func TestReviewSwitchShots(t *testing.T) {
 		frames(tt, 3)
 		_ = tt.Click(nui.T("Lead + workers"))
 		frames(tt, 2)
-		if r, ok := tt.Find(nui.T("Review the work when done")); ok && r.Y > 1000 {
+		if r, ok := tt.Find(nui.T("Add a review")); ok && r.Y > 1000 {
 			tt.Wheel(float32(w)/2, 800, 0, r.Y-700)
 			frames(tt, 5)
 		}
-		if err := tt.Click(nui.T("Review the work when done")); err != nil {
+		if err := tt.Click(nui.T("Add a review")); err != nil {
 			t.Fatal(err)
 		}
 		frames(tt, 3)
