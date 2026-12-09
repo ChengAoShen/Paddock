@@ -89,6 +89,28 @@ func (b *Bridge) tuiWorked(configDir string) {
 	b.mu.Unlock()
 }
 
+// imagesOffFor is how long an account's turns with images run as -p after
+// its interactive mode didn't take an image pasted into it (magpie's
+// unpastedFor): a terminal that doesn't pass a paste through stays so, and
+// each try costs a Claude Code's start and pasteWait.
+const imagesOffFor = 12 * time.Hour
+
+// imagesFailed keeps that the account's interactive mode didn't take an
+// image on version.
+func (b *Bridge) imagesFailed(configDir, version string) {
+	b.mu.Lock()
+	b.imagesDown[configDir] = tuiFailure{version: version, until: clock().Add(imagesOffFor), why: whyImages}
+	b.mu.Unlock()
+}
+
+// imagesOff says the account's turns with images run as -p for now.
+func (b *Bridge) imagesOff(configDir, version string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	f, ok := b.imagesDown[configDir]
+	return ok && f.version == version && clock().Before(f.until)
+}
+
 // tuiResting is why the account runs -p for now after its interactive
 // mode failed on version, "" when it is to be tried.
 func (b *Bridge) tuiResting(configDir, version string) string {

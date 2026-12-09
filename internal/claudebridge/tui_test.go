@@ -256,11 +256,70 @@ func TestInteractiveTrustAnswered(t *testing.T) {
 	}
 }
 
-func TestInteractiveImagesGoToPrint(t *testing.T) {
+func pngTurn(model, say string) translate.MsgRequest {
+	return translate.MsgRequest{Model: model, Messages: []translate.Message{{Role: "user", Content: translate.Content{
+		{Type: "text", Text: say}, {Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png", Data: "iVBORw0KGgo="}}}}}}
+}
+
+// An image is pasted into the interactive mode as the path of a file it is
+// written to, which the prompt takes as the image: the turn stays
+// interactive, and the file is gone once the message is sent.
+func TestInteractiveImagePasted(t *testing.T) {
+	needTUI(t)
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1")
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: pngTurn("m", "what is this")}))
+	if !strings.Contains(body, "mode=tui") || !strings.Contains(body, "images=1") {
+		t.Fatalf("%s", body)
+	}
+	r := onlyRun(t, b)
+	if left, _ := filepath.Glob(filepath.Join(r.tmp, "image-*")); len(left) != 0 {
+		t.Fatalf("images left: %v", left)
+	}
+	// the conversation's next turn with an image goes on in the same run
+	req := pngTurn("m", "what is this")
+	req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
+		pngTurn("m", "and this").Messages[0])
+	body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	if !strings.Contains(body, "turn=2") || !strings.Contains(body, "images=1") {
+		t.Fatalf("next turn: %s", body)
+	}
+	if m, _ := b.RunModeOf(""); m.Mode != ModeInteractive {
+		t.Fatalf("run mode %+v", m)
+	}
+}
+
+// An image the prompt doesn't take runs that turn again as -p; the
+// account's turns with images are -p for a while, its other turns not.
+func TestInteractiveImageNotTakenGoesToPrint(t *testing.T) {
+	needTUI(t)
+	old := pasteWait
+	pasteWait = time.Second
+	t.Cleanup(func() { pasteWait = old })
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_NO_IMAGE=1")
+	log := logTo(b)
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: pngTurn("m", "what is this")}))
+	if strings.Contains(body, "mode=tui") || !strings.Contains(body, "turn=1") {
+		t.Fatalf("%s", body)
+	}
+	if !strings.Contains(log.String(), "didn't take an image") {
+		t.Fatalf("not logged: %s", log.String())
+	}
+	body = readAll(t, b.Serve(context.Background(), Turn{Model: "m2", Req: pngTurn("m2", "another")}))
+	if strings.Contains(body, "mode=tui") || strings.Count(log.String(), "didn't take an image") != 1 {
+		t.Fatalf("tried pasting again: %s", body)
+	}
+	plain := translate.MsgRequest{Model: "m3", Messages: []translate.Message{{Role: "user", Content: text("words only")}}}
+	if body = readAll(t, b.Serve(context.Background(), Turn{Model: "m3", Req: plain})); !strings.Contains(body, "mode=tui") {
+		t.Fatalf("a turn without images went to -p: %s", body)
+	}
+}
+
+// An image by URL can't be pasted: that turn is -p.
+func TestInteractiveURLImageGoesToPrint(t *testing.T) {
 	needTUI(t)
 	b := newFakeMode(t, 2, ModeInteractive)
 	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: translate.Content{
-		{Type: "text", Text: "what is this"}, {Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png", Data: "iVBORw0KGgo="}}}}}}
+		{Type: "text", Text: "what is this"}, {Type: "image", Source: &translate.ImageSource{Type: "url", URL: "https://example.com/a.png"}}}}}}
 	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
 	if strings.Contains(body, "mode=tui") || !strings.Contains(body, "turn=1") {
 		t.Fatalf("%s", body)

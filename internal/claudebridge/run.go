@@ -95,6 +95,7 @@ type run struct {
 	started  time.Time
 	parked   time.Time // when it last came to wait (stWaiting, stIdle)
 	session  string    // the Paddock session it serves (Caller), for Drop
+	retry    string    // why its turn runs again as -p, when stream gave no reply
 }
 
 // send writes one user message to the run.

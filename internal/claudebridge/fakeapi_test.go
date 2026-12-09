@@ -95,6 +95,11 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 			api.mu.Unlock()
 			req := translate.MsgRequest{Model: envOr("PADDOCK_SMOKE_MODEL", "claude-haiku-5-5"), System: translate.SystemPrompt{{Type: "text", Text: "You are terse."}}, Tools: tools,
 				Messages: []translate.Message{{Role: "user", Content: text("case " + scenario + " " + randomToken()[:6])}}}
+			if strings.Contains(scenario, "IMAGE") {
+				// an 8x8 red PNG, pasted into the interactive mode as its file's path
+				req.Messages[0].Content = append(req.Messages[0].Content, translate.Block{Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png",
+					Data: "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"}})
+			}
 			for round := 1; round <= 6; round++ {
 				ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 				start := time.Now()
@@ -114,7 +119,7 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 						results = append(results, translate.Block{Type: "tool_result", ToolUseID: blk.ID, Content: &res})
 					}
 				}
-				t.Logf("round %d: stop %s, %d blocks, %d calls", round, stop, len(blocks), len(results))
+				t.Logf("round %d: stop %s, %d blocks, %d calls, said %q", round, stop, len(blocks), len(results), replyText(blocks))
 				if stop != translate.StopToolUse {
 					if !strings.Contains(body, "all done") {
 						t.Fatalf("round %d ended without the last answer: %s", round, body)
@@ -402,6 +407,10 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		stop = "tool_use"
 	default:
 		content = []block{{"type": "text", "text": "all done"}}
+		if strings.Contains(scenario, "IMAGE") {
+			// what reached the API: the image itself, as an image block
+			content = []block{{"type": "text", "text": fmt.Sprintf("all done, images=%d", strings.Count(string(raw), `"type":"image"`))}}
+		}
 	}
 	a.logf("request %d model=%s stream=%v tools=%d paddock=%d rounds=%d case=%s -> %s", n, req.Model, req.Stream, len(req.Tools), len(mine), rounds, scenario, stop)
 	var blocks []map[string]any

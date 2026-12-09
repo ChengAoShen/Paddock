@@ -262,7 +262,7 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	version := b.version(bin)
 	why := b.printWhy(t, version)
 	if why == "" {
-		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, r.listed, r.stderr)
+		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, tmp, r.listed, r.stderr)
 		switch {
 		case err == nil:
 			p, r.tui = tp, true
@@ -340,9 +340,8 @@ func (b *Bridge) interactive() bool { return b.opt.Mode != ModePrint }
 
 // printWhy is why a new run for t is -p, "" when it is the interactive
 // mode's: print mode chosen, the account's interactive mode failing to
-// start on this Claude Code version a moment ago, or an image to send (the
-// interactive mode would paste it as a file, which isn't ported; magpie
-// sends such a turn to -p too when its paste isn't taken).
+// start or stalling on this Claude Code version a moment ago, or an image
+// the interactive mode can't be pasted (imagesPrint).
 func (b *Bridge) printWhy(t Turn, version string) string {
 	if !b.interactive() {
 		return whyPrintChosen
@@ -350,10 +349,33 @@ func (b *Bridge) printWhy(t Turn, version string) string {
 	if why := b.tuiResting(t.ConfigDir, version); why != "" {
 		return why
 	}
-	if hasImage(firstPrompt(t.Req)) {
+	if b.imagesPrint(t.ConfigDir, version, firstPrompt(t.Req)) {
 		return whyImages
 	}
 	return ""
+}
+
+// imagesPrint says a message with these blocks goes to -p: it has an image
+// the interactive mode can't be pasted (one by URL, or of a type its
+// prompt doesn't take), or any image while the account's interactive mode
+// didn't take one a while ago (imagesOff). Such a turn's run is -p, and
+// goes on as -p with its conversation (magpie's keepsPrint); the
+// account's other runs aren't.
+func (b *Bridge) imagesPrint(configDir, version string, blocks []map[string]any) bool {
+	if !hasImage(blocks) {
+		return false
+	}
+	for _, blk := range blocks {
+		if blk["type"] == "text" {
+			continue
+		}
+		src, _ := blk["source"].(map[string]any)
+		mt, _ := src["media_type"].(string)
+		if blk["type"] != "image" || src["type"] != "base64" || imageTypes[mt] == "" {
+			return true
+		}
+	}
+	return b.imagesOff(configDir, version)
 }
 
 // cwdNote is what a run's instructions add when the folder it runs in

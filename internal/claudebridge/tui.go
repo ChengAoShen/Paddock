@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,7 +38,9 @@ import (
 //     run's MCP server; the trust question (asked of Paddock's own work
 //     folder) and the first-run screens are answered as a person would.
 //   - Each user message is typed into the prompt in parts Claude Code takes
-//     as typed (bracketed pastes) and sent with Enter.
+//     as typed (bracketed pastes) and sent with Enter; an image goes as
+//     the path of a file it is written to, which the prompt takes as the
+//     image ("[Image #1]"), or the turn runs again as -p.
 //   - Replies stream from the tap (tap.go) where Claude Code loads it, and
 //     are told a whole message at a time from the session's transcript
 //     where it doesn't (whole.go: Claude Code 2.1.339 and later ignore
@@ -88,6 +91,11 @@ type tuiProc struct {
 	owed    map[string]float64
 	listed  <-chan struct{}
 	errs    io.Writer
+	// the run's folder, where a message's images are written to be pasted
+	// as their paths, how many were, and those of the message being sent
+	images  string
+	nimages int
+	pasted  []string
 
 	inR  *io.PipeReader
 	inW  *io.PipeWriter
@@ -184,7 +192,7 @@ func workDir() (string, error) {
 // startTUI starts Claude Code's interactive mode with the -p run's
 // arguments, and returns once it is ready for a message. It never becomes
 // a -p run itself: an error is the caller's to fall back on.
-func startTUI(ctx context.Context, bin string, pargs, env []string, configDir string, listed <-chan struct{}, errs io.Writer) (*tuiProc, error) {
+func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, images string, listed <-chan struct{}, errs io.Writer) (*tuiProc, error) {
 	dir, err := workDir()
 	if err != nil {
 		return nil, err
@@ -194,7 +202,7 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir st
 		return nil, errors.New("the tap that streams Claude Code's replies could not be written")
 	}
 	p := &tuiProc{sid: newSessionID(), projects: filepath.Join(configHome(configDir), "projects"), tap: tp, listed: listed,
-		errs: errs, rowsCh: make(chan struct{}, 1), done: make(chan struct{}), calls: make(chan heldCall, 64),
+		errs: errs, images: images, rowsCh: make(chan struct{}, 1), done: make(chan struct{}), calls: make(chan heldCall, 64),
 		told: map[string]bool{}, given: map[string]bool{}, written: map[string]json.RawMessage{}, owed: map[string]float64{}}
 	for i := 0; i+1 < len(pargs); i++ {
 		if pargs[i] == "--model" {
@@ -463,28 +471,18 @@ func (p *tuiProc) take() {
 		var m struct {
 			Type    string `json:"type"`
 			Message struct {
-				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
+				Content []userBlock `json:"content"`
 			} `json:"message"`
 		}
 		if json.Unmarshal(sc.Bytes(), &m) != nil || m.Type != "user" {
 			continue
 		}
-		var parts []string
-		for _, c := range m.Message.Content {
-			switch c.Type {
-			case "text":
-				parts = append(parts, c.Text)
-			default:
-				// images go to -p runs (Bridge.wantsPrint)
-				p.fail("a " + c.Type + " block can't be typed into Claude Code's interactive mode")
-				p.t.stop()
-				return
-			}
+		pieces, err := p.pieces(m.Message.Content)
+		if err == nil {
+			err = p.send(pieces)
 		}
-		if err := p.send(strings.Join(parts, "\n\n")); err != nil {
+		p.dropImages()
+		if err != nil {
 			p.fail(err.Error())
 			p.t.stop()
 			return
@@ -492,19 +490,121 @@ func (p *tuiProc) take() {
 	}
 }
 
-// send types text into the prompt and presses Enter, again while the
-// message hasn't reached the transcript: an Enter that lands while the
-// paste is still being taken in is part of it (magpie's send).
-func (p *tuiProc) send(text string) error {
+// piece is a part of a user message as it is pasted: words, or the path
+// of an image file, which Claude Code's prompt takes as that image
+// ("[Image #1]") when it is pasted alone (magpie's piece).
+type piece struct{ text, image string }
+
+// imageTypes are the images Claude Code's prompt takes, by their file's
+// extension (magpie's imageTypes).
+var imageTypes = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+// pieces is a user message as it is pasted (magpie's userPieces): its
+// text blocks one after another, each image block written to a file of
+// its own in the run's folder. A block of another kind can't be pasted:
+// the bridge sends only text and images (pastable).
+func (p *tuiProc) pieces(content []userBlock) ([]piece, error) {
+	var out []piece
+	var b strings.Builder
+	for _, c := range content {
+		switch c.Type {
+		case "text":
+			if c.Text == "" {
+				continue
+			}
+			if b.Len() > 0 || len(out) > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString(c.Text)
+		case "image":
+			path, err := p.writeImage(c.Source.Type, c.Source.MediaType, c.Source.Data)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", imageNotTaken, err)
+			}
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+				out = append(out, piece{text: b.String()})
+				b.Reset()
+			}
+			out = append(out, piece{image: path})
+		default:
+			return nil, fmt.Errorf("a %s block can't be typed into Claude Code's interactive mode", c.Type)
+		}
+	}
+	if b.Len() > 0 || len(out) == 0 {
+		out = append(out, piece{text: b.String()})
+	}
+	return out, nil
+}
+
+// userBlock is a block of a user message the bridge sends.
+type userBlock struct {
+	Type   string `json:"type"`
+	Text   string `json:"text"`
+	Source struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+	} `json:"source"`
+}
+
+// writeImage writes an image block's bytes to a file of its own in the
+// run's folder, named for its type, and returns its path.
+func (p *tuiProc) writeImage(source, mediaType, data string) (string, error) {
+	if source != "base64" {
+		return "", fmt.Errorf("an image by %s", source)
+	}
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return "", fmt.Errorf("an image's data: %w", err)
+	}
+	ext, ok := imageTypes[mediaType]
+	if !ok {
+		return "", fmt.Errorf("a %s image", mediaType)
+	}
+	if p.images == "" {
+		return "", errors.New("the run has no folder for images")
+	}
+	p.nimages++
+	path := filepath.Join(p.images, fmt.Sprintf("image-%d%s", p.nimages, ext))
+	p.pasted = append(p.pasted, path)
+	return path, os.WriteFile(path, b, 0o600)
+}
+
+// dropImages removes the images pasted: once their message is in the
+// transcript Claude Code has them.
+func (p *tuiProc) dropImages() {
+	for _, f := range p.pasted {
+		_ = os.Remove(f)
+	}
+	p.pasted = nil
+}
+
+// send pastes a message's pieces into the prompt, each once the prompt
+// shows the one before (an image as "[Image #n]"), and presses Enter,
+// again while the message hasn't reached the transcript: an Enter that
+// lands while the paste is still being taken in is part of it (magpie's
+// send).
+func (p *tuiProc) send(pieces []piece) error {
 	p.rowsMu.Lock()
 	before := p.rows
 	p.rowsMu.Unlock()
-	text = pasteable(text)
-	if strings.TrimSpace(text) == "" {
-		text = "."
-	}
-	if err := p.typeText(text); err != nil {
-		return err
+	marker := 0
+	for _, pc := range pieces {
+		var err error
+		if pc.image != "" {
+			if marker, err = p.pasteImage(pc.image, marker); err != nil {
+				return err
+			}
+			continue
+		}
+		text := pasteable(pc.text)
+		if len(pieces) == 1 && strings.TrimSpace(text) == "" {
+			text = "."
+		}
+		if marker, err = p.typeText(text, marker); err != nil {
+			return err
+		}
 	}
 	time.Sleep(150 * time.Millisecond)
 	for try := 0; try < 4; try++ {
@@ -667,10 +767,11 @@ func typedSplit(ps []string) (head []string, middle string, tail []string) {
 }
 
 // typeText types text as parts, each a bracketed paste, a huge middle as
-// one paste, and waits for the prompt to show the end of each.
-func (p *tuiProc) typeText(text string) error {
+// one paste, and waits for the prompt to show the end of each. after is
+// the number of the last "[Pasted text #n]" or "[Image #n]" the prompt
+// shows (Claude Code numbers both alike); it returns the one it shows now.
+func (p *tuiProc) typeText(text string, after int) (int, error) {
 	head, middle, tail := typedSplit(parts(text))
-	after := 0
 	write := func(ps []string) error {
 		for i, s := range ps {
 			if i == len(ps)-1 {
@@ -683,26 +784,58 @@ func (p *tuiProc) typeText(text string) error {
 		return nil
 	}
 	if err := write(head); err != nil {
-		return err
+		return after, err
 	}
 	if middle == "" {
-		_, err := p.shown(text, after, typedWait(len(text)))
-		return err
+		return p.shown(text, after, typedWait(len(text)))
 	}
 	p.t.ClearScreen()
 	if err := p.t.keys("\x1b[200~" + middle + "\x1b[201~"); err != nil {
-		return err
+		return after, err
 	}
 	after, err := p.shown(middle, after, typedWait(len(strings.Join(head, "")))+time.Duration(len(middle)/(64<<10))*time.Second)
 	if err != nil {
-		return err
+		return after, err
 	}
 	if err := write(tail); err != nil {
-		return err
+		return after, err
 	}
 	rest := strings.Join(tail, "")
-	_, err = p.shown(rest, after, typedWait(len(rest)))
-	return err
+	return p.shown(rest, after, typedWait(len(rest)))
+}
+
+// imageNotTaken begins the error a turn ends in when an image pasted into
+// the prompt as its path wasn't taken as an image: the bridge runs the
+// turn again as -p (Bridge.Serve), sent the image itself.
+const imageNotTaken = "Claude Code did not take an image pasted as its path"
+
+var imageShown = regexp.MustCompile(`\[Image #(\d+)\]`)
+
+// pasteImage pastes an image file's path, bracketed, and waits for the
+// prompt to show it taken as an image numbered past after (magpie's
+// pasteImage): Claude Code reads a pasted path naming an image file as
+// that image. It returns the number shown.
+func (p *tuiProc) pasteImage(path string, after int) (int, error) {
+	p.t.ClearScreen()
+	if err := p.t.keys("\x1b[200~" + path + "\x1b[201~"); err != nil {
+		return after, err
+	}
+	by := time.After(pasteWait)
+	for {
+		for _, m := range imageShown.FindAllStringSubmatch(p.t.Plain()+" "+p.prompt(), -1) {
+			if n, _ := strconv.Atoi(m[1]); n > after {
+				return n, nil
+			}
+		}
+		select {
+		case <-p.t.Changed():
+		case <-time.After(100 * time.Millisecond):
+		case <-by:
+			return after, fmt.Errorf("%s: %s", imageNotTaken, p.t.LastScreen())
+		case <-p.t.Exited():
+			return after, fmt.Errorf("Claude Code ended (%v): %s", p.t.Exit(), p.t.LastScreen())
+		}
+	}
 }
 
 func typedWait(n int) time.Duration { return pasteWait + time.Duration(n/(16<<10))*time.Second }

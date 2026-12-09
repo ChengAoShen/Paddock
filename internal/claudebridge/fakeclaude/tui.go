@@ -20,7 +20,8 @@ import (
 // the bridge's MCP tools as it starts and calls them for "use tool".
 //
 // FAKE_TUI_FAIL=1 ends it at once; FAKE_NO_TAP=1 loads no tap (replies only in the transcript); FAKE_TRUST=1
-// asks to trust the folder first (No chosen; Down then Enter says yes).
+// asks to trust the folder first (No chosen; Down then Enter says yes). A
+// pasted path of an image file shows as "[Image #n]", unless FAKE_NO_IMAGE=1.
 
 type tuiFake struct {
 	sid     string
@@ -31,6 +32,7 @@ type tuiFake struct {
 	turn    int
 	flags   string // what it was started as (flagsOf)
 	args    []string
+	images  int // images pasted, numbered as Claude Code numbers them
 }
 
 func interactive(args []string, mcpURL string) {
@@ -93,7 +95,13 @@ func interactive(args []string, mcpURL string) {
 				paste.Reset()
 				continue
 			}
-			typed.WriteString(paste.String())
+			if s := paste.String(); imagePath(s) && os.Getenv("FAKE_NO_IMAGE") != "1" {
+				// a pasted path naming an image file is that image
+				f.images++
+				fmt.Fprintf(&typed, "[Image #%d] ", f.images)
+			} else {
+				typed.WriteString(s)
+			}
 			prompt(typed.String())
 		case pasting:
 			paste.WriteByte(c)
@@ -107,6 +115,17 @@ func interactive(args []string, mcpURL string) {
 			prompt(typed.String())
 		}
 	}
+}
+
+// imagePath says a paste is the path of an image file there is, as Claude
+// Code takes one.
+func imagePath(s string) bool {
+	ext := strings.ToLower(filepath.Ext(s))
+	if ext != ".png" && ext != ".jpg" && ext != ".gif" && ext != ".webp" || !filepath.IsAbs(s) {
+		return false
+	}
+	_, err := os.Stat(s)
+	return err == nil
 }
 
 // trust asks whether to trust the folder as Claude Code does: "No, exit"
@@ -304,7 +323,8 @@ func (f *tuiFake) answer(t string) {
 		if len(short) > 40 {
 			short = short[len(short)-40:]
 		}
-		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui %s", n, os.Getenv("CLAUDE_CONFIG_DIR"), short, f.flags)}, nil, "end_turn")
+		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui %s images=%d", n, os.Getenv("CLAUDE_CONFIG_DIR"), short, f.flags,
+			strings.Count(t, "[Image #"))}, nil, "end_turn")
 	}
 	f.row(map[string]any{"type": "system", "subtype": "turn_duration", "durationMs": 5})
 }

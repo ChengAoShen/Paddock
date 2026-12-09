@@ -109,8 +109,10 @@ type Bridge struct {
 	runs    map[*run]bool
 	byToken map[string]*run
 	line    []*int                // requests waiting for a place, first come first
-	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start
-	modes   map[string]RunMode    // account -> how its latest run ran
+	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
+	// account -> its interactive mode not taking an image
+	imagesDown map[string]tuiFailure
+	modes      map[string]RunMode // account -> how its latest run ran
 
 	srvOnce sync.Once
 	srvErr  error
@@ -138,7 +140,7 @@ func New(opt Options) *Bridge {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
-		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, modes: map[string]RunMode{}}
+		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, imagesDown: map[string]tuiFailure{}, modes: map[string]RunMode{}}
 }
 
 // SetLog sets the bridge's log; call it before the bridge serves.
@@ -233,7 +235,9 @@ type Reply struct {
 
 // Serve answers one turn. A turn whose interactive run stalls on a call
 // of the agent's tool (run.stalled) is run again, once, as -p, told the
-// conversation so far; the account runs -p for a while (tuiFailed).
+// conversation so far; the account runs -p for a while (tuiFailed). So is
+// a turn whose image the interactive mode didn't take; the account's
+// turns with images are then -p for a while (imagesFailed).
 func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	rep, r := b.serve(ctx, t)
 	if rep != nil {
@@ -242,9 +246,16 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	r.kill()
 	bin, _ := b.binary()
 	version := b.version(bin)
-	d := b.tuiFailed(t.ConfigDir, version, whyStalled)
-	b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
-		"version", version, "for", d)
+	if r.retry == whyImages {
+		// its other turns go on: only those with images are -p for a while
+		b.imagesFailed(t.ConfigDir, version)
+		b.opt.Log.Warn("claude bridge: the interactive mode didn't take an image; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
+			"version", version, "images for", imagesOffFor)
+	} else {
+		d := b.tuiFailed(t.ConfigDir, version, whyStalled)
+		b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
+			"version", version, "for", d)
+	}
 	r, err := b.start(ctx, t)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
@@ -364,7 +375,12 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	}
 	said := replyText(msgs[last].Content)
 	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
-	img := hasImage(userBlocks(msgs[last+1:]))
+	img := false
+	if blocks := userBlocks(msgs[last+1:]); hasImage(blocks) {
+		// an image an interactive run can't be pasted goes to a -p run
+		bin, _ := b.binary()
+		img = b.imagesPrint(t.ConfigDir, b.version(bin), blocks)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.runs {
