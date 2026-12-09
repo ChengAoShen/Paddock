@@ -173,7 +173,8 @@ func TestFirstReadsStartTogether(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
-	go func() { g.Run(ctx, ""); close(done) }()
+	state := filepath.Join(t.TempDir(), "state.json")
+	go func() { g.Run(ctx, state); close(done) }()
 	deadline := time.Now().Add(2 * time.Second)
 	for fast.hits.Load() == 0 || len(g.provider("fast").Accounts()[0].State.Snapshot().Windows) == 0 {
 		if time.Now().After(deadline) {
