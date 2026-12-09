@@ -610,7 +610,7 @@ func (h *Hub) newReviewer(ctx context.Context, me store.Session, agent, model st
 	me = h.ensureTeam(me)
 	create := agentd.CreateRequest{Agent: agent, Model: model, Dir: meta.Dir, Node: firstNonEmpty(meta.Node, "local"),
 		Mode: agentd.ModePlan, Title: "Reviewer", Settings: &agentcfg.Settings{Instructions: reviewerBrief()}}
-	h.settings(me.Team).route(&create)
+	create.FollowMeta(meta) // its models the way the author reaches its own
 	row, _, err := h.spawn(ctx, spawnReq{create: create,
 		row: store.Session{Team: me.Team, Parent: me.ID, Role: "reviewer", Name: "Reviewer", Origin: "review", NameSource: store.NameSystem,
 			DelegatedBy: store.ToHuman}})
