@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// Role names (CONCEPTS.md §3): every agent, sub-agents included, has a
+// Role names (docs/archive/CONCEPTS-愿景-2026-11.md §3): every agent, sub-agents included, has a
 // name saying what it is responsible for (后端, 测试, 代码审查), never its
 // vendor or an id. Where a name comes from, in order: the user, the lead's
 // delegate call, generated from the task description, or a fallback of
@@ -18,7 +18,7 @@ import (
 // stable once set; only the user renames.
 
 // Renamer is a source that lets the user rename an agent. agentd's PATCH
-// on the agent ({name}) and its event come with the backend (docs/PLAN.md);
+// on the agent ({name}) and its event come with the backend (docs/archive/PLAN-旧版.md);
 // until then the live source has no Renamer.
 type Renamer interface {
 	Rename(ctx context.Context, id, name string) error

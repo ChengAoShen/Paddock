@@ -44,7 +44,7 @@ type crossEnv struct {
 	drop, allow func()
 }
 
-// TestCrossMachineTeam is the multi-machine team scenario (CONCEPTS.md
+// TestCrossMachineTeam is the multi-machine team scenario (docs/archive/CONCEPTS-愿景-2026-11.md
 // §3 "多机器的可视化", DISTRIBUTED.md §5): an experiment agent on a server
 // node and several agents on the Hub talk to each other through the team
 // bus. It runs against a Linux Docker container when Docker works (or

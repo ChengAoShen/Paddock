@@ -15,7 +15,7 @@ import (
 )
 
 // The team layer on the live source: agentd's teams, trees, bus messages
-// and deliverables (docs/PLAN.md §9) become the board's tasks, agents,
+// and deliverables (docs/archive/PLAN-旧版.md §9) become the board's tasks, agents,
 // sub-agents, team messages and deliverables.
 
 type teamLayer struct {

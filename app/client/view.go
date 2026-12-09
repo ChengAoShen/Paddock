@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-// Terminal mode (docs/PLAN.md §8): a session shows either as a
+// Terminal mode (docs/archive/PLAN-旧版.md §8): a session shows either as a
 // conversation (ACP) or as its agent's own TUI in a terminal. Switching
 // stops the ACP process and resumes the same conversation in a PTY, and
 // back.

@@ -12,8 +12,9 @@ import (
 // A finished turn folds to what it came to: the person's message, one
 // line "Worked for 4 min ›", and the agent's last reply (with an error, an
 // approval still waiting, a deliverable). The line opens the work again.
-// The last turn never folds, the one running least of all; the setting
-// "Fold finished turns" (the header's ⋯) turns it off.
+// The last turn never folds, the one running least of all. Turns fold only
+// when the setting "Fold finished turns" (the header's ⋯) is on; it is off
+// by default.
 
 // turn is a turn of the conversation, from the person's message (head,
 // an index of items) to before the next.

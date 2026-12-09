@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// What conversation records (internal/team, CONCEPTS.md §5.4) need from
+// What conversation records (internal/team, docs/archive/CONCEPTS-愿景-2026-11.md §5.4) need from
 // agentd: retitling a session, removing one for good, and knowing when a
 // session's agent runs in its own terminal interface (turns typed there
 // are read from the agent's history into the conversation tree).

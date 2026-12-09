@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Split on agentd (internal/team/split.go, CONCEPTS.md §5.1):
+// Split on agentd (internal/team/split.go, docs/archive/CONCEPTS-愿景-2026-11.md §5.1):
 //
 //	POST /v1/sessions/{id}/split/suggest   proposals (a cheap model, or a heuristic)
 //	POST /v1/sessions/{id}/split/preview   the context packs, to review and edit

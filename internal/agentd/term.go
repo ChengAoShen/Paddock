@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Terminals (docs/CONCEPTS.md §7): programs agentd runs in a
+// Terminals (docs/archive/CONCEPTS-愿景-2026-11.md §7): programs agentd runs in a
 // pseudo-terminal for a session — the agent's own interface (terminal
 // mode) or a shell in the session's working directory. A terminal keeps
 // running with no viewer attached; viewers attach (any number, read-only

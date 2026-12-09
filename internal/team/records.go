@@ -19,7 +19,7 @@ import (
 	"paddock/internal/worktree"
 )
 
-// Conversation records (docs/CONCEPTS.md §5.4, API in docs/PLAN.md
+// Conversation records (docs/archive/CONCEPTS-愿景-2026-11.md §5.4, API in docs/archive/PLAN-旧版.md
 // "Conversations API"): every conversation of every project, agent and
 // device in one list with full-text search; taking one out of its tree,
 // moving it to another project, continuing it with another agent;

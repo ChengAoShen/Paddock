@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Workflows on agentd's workflow engine (docs/PLAN.md §11): runs through
+// Workflows on agentd's workflow engine (docs/archive/PLAN-旧版.md §11): runs through
 // /v1/workflows, rules (what schedules, triggers and watches became)
 // through /v1/workflows/rules (live_autorules.go). WorkflowInfo ids carry
 // what they are: "r:" a run, "u:" a rule.

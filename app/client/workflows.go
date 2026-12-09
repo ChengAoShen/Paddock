@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// Workflows beyond starting a team (CONCEPTS.md §2.2): loops, implement +
+// Workflows beyond starting a team (docs/CONCEPTS.md "自动规则"): loops, implement +
 // review loops, pipelines, schedules, event triggers and watches. The Hub
-// runs them (internal/workflow, endpoints in docs/PLAN.md); the mock
+// runs them (internal/workflow, endpoints in docs/archive/PLAN-旧版.md); the mock
 // source has them all, and a source without them says ErrUnsupported.
 
 // Workflow kinds. The first three start a team once, like CreateTask.

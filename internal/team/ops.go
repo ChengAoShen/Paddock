@@ -14,7 +14,7 @@ import (
 	"paddock/internal/worktree"
 )
 
-// Conversation operations (docs/CONCEPTS.md §5). All of them rest on the
+// Conversation operations (docs/archive/CONCEPTS-愿景-2026-11.md §5). All of them rest on the
 // conversation tree in the store and agentd's file checkpoints. The
 // checkpoints, worktrees and repository of a session on a node are on
 // that node: everything that touches them goes through agentd, which

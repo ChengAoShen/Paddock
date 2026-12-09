@@ -7,7 +7,7 @@ import (
 )
 
 // The user renames an agent through agentd: PATCH /v1/sessions/{id}
-// {name} (docs/PLAN.md); a taken name gets "·2", an empty one is refused,
+// {name} (docs/archive/PLAN-旧版.md); a taken name gets "·2", an empty one is refused,
 // and the team event "renamed" follows.
 
 var _ Renamer = (*Live)(nil)

@@ -169,7 +169,7 @@ func (l *Live) Changes(ctx context.Context) <-chan Change {
 
 // Watch intervals: agentd has no workspace-wide event stream yet, so the
 // workspace is re-read on a timer that backs off while nothing changes
-// (CONCEPTS.md §13.5: no busy polling, only timers with backoff) and is
+// (docs/archive/CONCEPTS-愿景-2026-11.md §13.5: no busy polling, only timers with backoff) and is
 // woken early by the session streams and by actions.
 const (
 	watchMin = 3 * time.Second
