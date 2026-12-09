@@ -301,7 +301,7 @@ func runCrossMachine(t *testing.T, env *crossEnv) {
 	// and got them (rather than failing the tool call).
 	txt := expW.text()
 	seg, _, _ := strings.Cut(txt[strings.LastIndex(txt, "wait_for_message: "):], "wait over")
-	if !strings.HasPrefix(seg, "wait_for_message: [Paddock team bus]") || !strings.Contains(seg, "queued-one") || !strings.Contains(seg, "queued-two") {
+	if !strings.HasPrefix(seg, "wait_for_message: [Paddock team]") || !strings.Contains(seg, "queued-one") || !strings.Contains(seg, "queued-two") {
 		t.Fatalf("the interrupted wait did not resume:\n%s", txt)
 	}
 	// And the server can talk to the laptop again.
