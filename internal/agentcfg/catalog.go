@@ -48,6 +48,9 @@ type Agent struct {
 	// wired to the pool, as a short phrase ("a Factory account"); empty
 	// when it needs none.
 	SignIn string
+	// Can is what the program was seen doing under Paddock; nil when it
+	// was never run through it.
+	Can *Can
 	// Install lists one-click installers, best first.
 	Install []Installer
 	// Note is shown with the agent: caveats of its wiring.
@@ -61,6 +64,29 @@ type Agent struct {
 	// wire points the agent at the gateway; state reads where it points.
 	wire  func(w *Wiring) error
 	state func(e Env, base string) State
+}
+
+// Can is what a program does under Paddock, found by running it through
+// agentd on a fake model service (release/research/AGENT-MATRIX.md),
+// not read from its docs. A field left false was seen missing.
+type Can struct {
+	// Verified is the version it was run at.
+	Verified string `json:"verified"`
+	// Sessions: Paddock opens conversations with it.
+	Sessions bool `json:"sessions,omitempty"`
+	// Approvals: "ask before changes" asks.
+	Approvals bool `json:"approvals,omitempty"`
+	// Diffs: its edits come with the change, shown as a diff.
+	Diffs bool `json:"diffs,omitempty"`
+	// ModelSwitch: a conversation moves to another of the pool's models
+	// in place.
+	ModelSwitch bool `json:"model_switch,omitempty"`
+	// TeamTools: it is given Paddock's team tools (the `paddock` MCP
+	// server).
+	TeamTools bool `json:"team_tools,omitempty"`
+	// LibraryMCP, Skills: the library's MCP servers and skills reach it.
+	LibraryMCP bool `json:"library_mcp,omitempty"`
+	Skills     bool `json:"skills,omitempty"`
 }
 
 // Files are an agent's user-level config locations ("" = none).
@@ -150,6 +176,8 @@ var unix = []string{"darwin", "linux"}
 var Agents = []*Agent{
 	{
 		ID: "claude", Name: "Claude Code", Icon: "claudecode", Bin: "claude",
+		// Claude Code 2.1.340, ACP adapter and built-in driver (2026-12-09)
+		Can:  &Can{Verified: "2.1.340", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://code.claude.com/docs/en/setup",
 		ACP:  []string{"npx", "-y", "@agentclientprotocol/claude-agent-acp"},
 		Install: []Installer{
@@ -172,6 +200,10 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "codex", Name: "Codex CLI", Icon: "codex", Bin: "codex",
+		// Codex 0.172.0 (2026-12-09): the model switches in place on the
+		// built-in driver (the default), not on the ACP adapter; diffs are
+		// apply_patch's, which the fake model did not call
+		Can:  &Can{Verified: "0.172.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://developers.openai.com/codex",
 		ACP:  []string{"npx", "-y", "@agentclientprotocol/codex-acp"},
 		Install: []Installer{
@@ -224,6 +256,8 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "opencode", Name: "OpenCode", Icon: "opencode", Bin: "opencode", NoAsk: true,
+		// OpenCode 2.4.6 (2026-12-09)
+		Can:  &Can{Verified: "2.4.6", Sessions: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://opencode.ai/docs", ACP: []string{"opencode", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @opencode/cli"},
@@ -243,6 +277,8 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "qwen", Name: "Qwen Code", Icon: "qwen", Bin: "qwen",
+		// Qwen Code 0.29.7 (2026-12-09)
+		Can:  &Can{Verified: "0.29.7", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://qwenlm.github.io/qwen-code-docs/", ACP: []string{"qwen", "--acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @qwen-code/qwen-code"},
@@ -259,6 +295,8 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi", NoAsk: true,
+		// Kimi Code 2.9.1 (2026-12-09)
+		Can:  &Can{Verified: "2.9.1", Sessions: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @moonshot-ai/kimi-code"},
@@ -274,6 +312,8 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Bin: "copilot",
+		// Copilot CLI 1.0.123 (2026-12-09)
+		Can:  &Can{Verified: "1.0.123", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli", ACP: []string{"copilot", "--acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @github/copilot"},
@@ -289,6 +329,8 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "crush", Name: "Crush", Icon: "crush", Bin: "crush",
+		// Crush 0.105.0 (2026-12-09): no ACP; wired, and given the library
+		Can:  &Can{Verified: "0.105.0", LibraryMCP: true},
 		Docs: "https://crush.charm.land/",
 		// no ACP in Crush itself; it is listed for wiring and the library
 		Install: []Installer{
@@ -344,6 +386,9 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "codewhale", Name: "Codewhale", Icon: "deepseek", Bin: "codewhale",
+		// Codewhale 0.10.4 (2026-12-09): the library's MCP servers through
+		// its own mcp.json; skills did not reach its requests
+		Can:  &Can{Verified: "0.10.4", Sessions: true, Approvals: true, LibraryMCP: true},
 		Docs: "https://github.com/codewhale-hq/Codewhale", ACP: []string{"codewhale", "serve", "--acp"}, ACPNative: true,
 		// codewhale serve --acp answers session/new with an error when
 		// mcpServers is not empty (0.1.x)
@@ -376,6 +421,8 @@ var Agents = []*Agent{
 	},
 	{
 		ID: "goose", Name: "Goose", Icon: "goose", Bin: "goose",
+		// Goose 1.62.0 (2026-12-09): its ACP sends no diff content
+		Can:  &Can{Verified: "1.62.0", Sessions: true, Approvals: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://goose-docs.ai/docs/", ACP: []string{"goose", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "brew", OS: unix, Cmd: "brew install block-goose-cli"},
@@ -394,6 +441,8 @@ var Agents = []*Agent{
 		// Pi (earendil-works/pi): ACP through the pi-acp adapter, which runs
 		// `pi --mode rpc`; providers in models.json, the default in settings.json
 		ID: "pi", Name: "Pi", Icon: "pi", Bin: "pi", NoAsk: true,
+		// Pi 1.8.0 with pi-acp 0.0.35 (2026-12-09): no approvals, no MCP
+		Can: &Can{Verified: "1.8.0", Sessions: true, Skills: true},
 		// The installed pi-acp when there is one; else npx, pinned to the
 		// version checked with Pi 1.8 (unpinned, npx fetches the newest at
 		// every start).
@@ -408,6 +457,9 @@ var Agents = []*Agent{
 		},
 	}, {
 		ID: "hermes", Name: "Hermes Agent", Icon: "nousresearch", Bin: "hermes",
+		// Hermes Agent 2026.9.24 (2026-12-09): its ACP takes the MCP
+		// servers but its tool search never finds them
+		Can:  &Can{Verified: "2026.9.24", Sessions: true, Approvals: true, ModelSwitch: true, Skills: true},
 		Docs: "https://hermes-agent.nousresearch.com/docs/", ACP: []string{"hermes", "acp"}, ACPNative: true,
 		Install: []Installer{{Via: "script", OS: unix, Cmd: "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash"}},
 		Files: func(e Env) Files {

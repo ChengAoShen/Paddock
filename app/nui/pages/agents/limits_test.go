@@ -7,23 +7,31 @@ import (
 	"paddock/app/nui"
 )
 
-// What a program cannot do under Paddock reads as one plain sentence, in
-// Chinese too.
+// What a program does under Paddock reads as one line, in Chinese too:
+// a plain sentence when it cannot be a session here, else what it was
+// seen doing and what not.
 func TestLimitLine(t *testing.T) {
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
 	for _, c := range []struct {
-		pr   client.Program
-		want string
+		pr        client.Program
+		want, tip string
 	}{
-		{client.Program{ID: "goose"}, ""},
-		{client.Program{ID: "openclaw", GatewayOnly: true}, "已接入额度池；请在它自己的应用里用，这里不能开对话"},
-		{client.Program{ID: "droid", SignIn: "a Factory account (run droid once and sign in)"}, "需要 Factory 账号（先运行一次 droid 并登录）"},
-		{client.Program{ID: "codewhale", NoMCP: true}, "没有团队工具：它不接受 MCP 服务器"},
-		{client.Program{ID: "kimi", NoAsk: true}, "不会先询问就改文件：它没有“改动前询问”的模式"},
+		{client.Program{ID: "goose"}, "", ""},
+		{client.Program{ID: "openclaw", GatewayOnly: true}, "已接入额度池；请在它自己的应用里用，这里不能开对话", ""},
+		{client.Program{ID: "droid", SignIn: "a Factory account (run droid once and sign in)"}, "需要 Factory 账号（先运行一次 droid 并登录）", ""},
+		{client.Program{ID: "codewhale", NoMCP: true}, "没有团队工具：它不接受 MCP 服务器", ""},
+		{client.Program{ID: "x", NoAsk: true}, "不会先询问就改文件：它没有“改动前询问”的模式", ""},
+		{client.Program{ID: "claude", Can: &client.ProgramCan{Verified: "2.1.340", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true,
+			TeamTools: true, LibraryMCP: true, Skills: true}}, "对话 · 审批 · 差异 · 原地换模型 · 团队工具 · MCP · 技能",
+			"对话 · 审批 · 差异 · 原地换模型 · 团队工具 · MCP · 技能（在 2.1.340 上验证）"},
+		{client.Program{ID: "kimi", NoAsk: true, Can: &client.ProgramCan{Verified: "2.9.1", Sessions: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true}},
+			"对话 · 差异 · 团队工具 · MCP · 技能；没有审批、原地换模型", ""},
+		{client.Program{ID: "crush", Can: &client.ProgramCan{Verified: "0.105.0", LibraryMCP: true}}, "MCP；没有对话、技能", ""},
 	} {
-		if got := limitLine(c.pr); got != c.want {
-			t.Errorf("%s: %q, want %q", c.pr.ID, got, c.want)
+		got, tip := limitLine(c.pr)
+		if got != c.want || c.tip != "" && tip != c.tip {
+			t.Errorf("%s: %q (%q), want %q", c.pr.ID, got, tip, c.want)
 		}
 	}
 }

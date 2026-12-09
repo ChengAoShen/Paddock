@@ -154,9 +154,9 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		nui.Logo(c, pr.Icon, pr.Name, 20)
 		ui.Column(c).MinWidth(0).Children(func() {
 			ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()
-			// What it cannot do under Paddock, found by running it.
-			if l := limitLine(pr); l != "" && pr.Installed {
-				nui.Faint(c, l).SingleLine().Tooltip(l)
+			// What it does under Paddock, found by running it.
+			if l, tip := limitLine(pr); l != "" && pr.Installed {
+				nui.Faint(c, l).SingleLine().Tooltip(tip)
 			}
 			// The other machines that have it: one click shows them.
 			if others := alsoOn(m.ms, m.cur, pr.ID); len(others) > 0 {
@@ -248,20 +248,57 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 	})
 }
 
-// limitLine is one plain sentence on what a program cannot do under
-// Paddock: run only from its own app, no team tools, its own sign-in.
-func limitLine(pr client.Program) string {
+// limitLine says in one line what a program does under Paddock: one
+// plain sentence when it cannot be run as a session here (its own app,
+// its own sign-in); else, from what it was seen doing (Program.Can),
+// what it can do and then what it cannot ("Conversations · Approvals ·
+// Team tools · MCP; no model switch"). The tooltip adds the version it
+// was checked at.
+func limitLine(pr client.Program) (line, tip string) {
 	switch {
 	case pr.GatewayOnly:
-		return nui.T("Wired to the pool; use it from its own app, not as a session here")
+		l := nui.T("Wired to the pool; use it from its own app, not as a session here")
+		return l, l
 	case pr.SignIn != "":
-		return nui.T("Needs {0}", nui.T(pr.SignIn))
-	case pr.NoMCP:
-		return nui.T("No team tools: it refuses MCP servers")
-	case pr.NoAsk:
-		return nui.T("Changes files without asking: it has no ask-first mode")
+		l := nui.T("Needs {0}", nui.T(pr.SignIn))
+		return l, l
+	case pr.Can == nil:
+		var l string
+		switch {
+		case pr.NoMCP:
+			l = nui.T("No team tools: it refuses MCP servers")
+		case pr.NoAsk:
+			l = nui.T("Changes files without asking: it has no ask-first mode")
+		}
+		return l, l
 	}
-	return ""
+	cn := pr.Can
+	var has, not []string
+	for _, a := range []struct {
+		ok    bool
+		label string
+	}{
+		{cn.Sessions, "Conversations"}, {cn.Approvals, "Approvals"}, {cn.Diffs, "Diffs"}, {cn.ModelSwitch, "Model switch"},
+		{cn.TeamTools, "Team tools"}, {cn.LibraryMCP, "MCP"}, {cn.Skills, "Skills"},
+	} {
+		switch {
+		case a.ok:
+			has = append(has, nui.T(a.label))
+		case cn.Sessions || a.label == "Conversations" || a.label == "Skills":
+			// a program run only for wiring misses nothing a conversation has
+			not = append(not, nui.T(a.label))
+		}
+	}
+	line = strings.Join(has, " · ")
+	if len(not) > 0 {
+		miss := nui.T("no {0}", strings.Join(not, nui.T(", ")))
+		if line == "" {
+			line = miss
+		} else {
+			line = nui.T("{0}; {1}", line, miss)
+		}
+	}
+	return line, nui.T("{0} (checked with {1})", line, cn.Verified)
 }
 
 func modelIcon(w *client.Workspace, id string) string {

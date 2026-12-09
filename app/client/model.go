@@ -610,6 +610,21 @@ type Program struct {
 	NoAsk       bool   `json:"no_ask,omitempty"`
 	GatewayOnly bool   `json:"gateway_only,omitempty"`
 	SignIn      string `json:"sign_in,omitempty"`
+	// Can is what it was seen doing under Paddock; nil when never run.
+	Can *ProgramCan `json:"can,omitempty"`
+}
+
+// ProgramCan is what a program does under Paddock, with the version it
+// was run at (agentcfg.Can).
+type ProgramCan struct {
+	Verified    string `json:"verified"`
+	Sessions    bool   `json:"sessions,omitempty"`
+	Approvals   bool   `json:"approvals,omitempty"`
+	Diffs       bool   `json:"diffs,omitempty"`
+	ModelSwitch bool   `json:"model_switch,omitempty"`
+	TeamTools   bool   `json:"team_tools,omitempty"`
+	LibraryMCP  bool   `json:"library_mcp,omitempty"`
+	Skills      bool   `json:"skills,omitempty"`
 }
 
 // Device is a machine of the workspace.
