@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"paddock/internal/config"
+	"paddock/internal/pool"
 )
 
 var heavyAsk = `[{"role":"user","content":"Refactor the scheduler architecture and explain why it deadlocks. ` + strings.Repeat("Context line. ", 150) + `"}]`
@@ -55,6 +57,52 @@ func TestEmptyTierFallsBack(t *testing.T) {
 	ask(t, gw.URL, "mid/m", nil, hi)
 	if e := g.Routes()[0]; e.Tier != "" || e.TierFallback != "" {
 		t.Errorf("untiered row %+v", e)
+	}
+}
+
+// A tier whose every account is resting gives way like an empty one
+// (GROUPS-TEST 4c: the heavy tier pinned to a provider whose accounts
+// were all used up held the session two hours while the standard and
+// light tiers had room). Only when no tier has room does the session
+// wait for the allowance, on its own tier.
+func TestRestingTierFallsBack(t *testing.T) {
+	g, gw := newGateway(t, tierCfg(t))
+	in2h := pool.Now().Add(2 * time.Hour)
+	g.provider("big").Accounts()[0].State.Fail(pool.FailQuota, in2h)
+	if got := ask(t, gw.URL, "group/auto", map[string]string{"x-paddock-session": "s1"}, heavyAsk); got != "key-mid" {
+		t.Fatalf("heavy request served by %s, want the standard tier's key-mid", got)
+	}
+	e := g.Routes()[0]
+	if e.Tier != TierHeavy || e.Status != 200 ||
+		!strings.Contains(e.TierFallback, "heavy tier (group/big) has every account resting or used up") ||
+		!strings.Contains(e.TierFallback, "standard tier (mid/m)") {
+		t.Errorf("route row %+v", e)
+	}
+	if _, held := g.holds.get("s1"); held {
+		t.Error("the session was held")
+	}
+	// the standard tier resting too: the light one
+	g.provider("mid").Accounts()[0].State.Fail(pool.FailQuota, in2h)
+	if got := ask(t, gw.URL, "group/auto", nil, heavyAsk); got != "key-small" {
+		t.Fatalf("served by %s, want the light tier's key-small", got)
+	}
+	// nothing with room: the session waits on its own tier
+	g.provider("small").Accounts()[0].State.Fail(pool.FailQuota, in2h)
+	req, _ := http.NewRequest("POST", gw.URL+"/v1/messages", strings.NewReader(`{"model":"group/auto","max_tokens":10,"messages":`+heavyAsk+`}`))
+	req.Header.Set("x-paddock-session", "s2")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 429 {
+		t.Fatalf("status %d, want 429", resp.StatusCode)
+	}
+	if e := g.Routes()[0]; e.Provider != "big" || e.TierFallback != "" {
+		t.Errorf("route row %+v, want the heavy tier's own, no fallback", e)
+	}
+	if _, held := g.holds.get("s2"); !held {
+		t.Error("the session is not waiting for allowance")
 	}
 }
 

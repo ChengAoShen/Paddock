@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"paddock/internal/config"
+	"paddock/internal/pool"
 	"paddock/internal/translate"
 )
 
@@ -266,8 +267,8 @@ func (g *Gateway) tieredGroup(model string) (config.Group, bool) {
 
 // pickTier scores a request for a difficulty-routed group and points it
 // at the tier's ref; other requests are left alone. A tier that serves
-// nothing now (a customised tier naming a group that has become empty)
-// gives way to the first of tierChoices that does, and the request's
+// nothing now (a customised tier naming a group that has become empty),
+// or whose every account is resting or used up, gives way to the first of tierChoices that does, and the request's
 // route row says so (tierFallback); when none does, the request goes on
 // as the tier's own ref and fails there, with that said too.
 func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
@@ -284,19 +285,66 @@ func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
 // now, the first of tierChoices that serves a model (the tier's own ref
 // when none does), its targets, and what is to be said when it is not the
 // tier's own.
+//
+// A tier whose every account is resting or used up is passed over as one
+// that serves no model: the request goes to a tier with room rather than
+// wait hours for the allowance. Only when no choice has room does it go
+// as the first that serves a model (the tier's own, when it does) and
+// wait there.
 func (g *Gateway) tierRoute(ctx context.Context, gr config.Group, tier string) (string, []Target, string) {
 	choices := tierChoices(gr.ID, gr.Tiers, tier)
+	first := -1 // the first choice that serves a model, room or not
+	var firstTs []Target
 	for i, c := range choices {
 		ts := g.Resolve(ctx, c.ref)
 		if len(ts) == 0 {
 			continue
 		}
+		if first < 0 {
+			first, firstTs = i, ts
+		}
+		if !hasRoom(ts) {
+			continue
+		}
 		if i == 0 {
 			return c.ref, ts, ""
 		}
-		return c.ref, ts, fmt.Sprintf("the %s tier (%s) serves no model now: sent to %s (%s)", tier, choices[0].ref, c.what, c.ref)
+		return c.ref, ts, fmt.Sprintf("the %s tier (%s) %s now: sent to %s (%s)", tier, choices[0].ref, tierLack(first == 0), c.what, c.ref)
 	}
-	return choices[0].ref, nil, fmt.Sprintf("the %s tier (%s) serves no model now, nor does any other tier or automatic group", tier, choices[0].ref)
+	switch {
+	case first < 0:
+		return choices[0].ref, nil, fmt.Sprintf("the %s tier (%s) serves no model now, nor does any other tier or automatic group", tier, choices[0].ref)
+	case first == 0:
+		return choices[0].ref, firstTs, ""
+	}
+	c := choices[first]
+	return c.ref, firstTs, fmt.Sprintf("the %s tier (%s) serves no model now: sent to %s (%s)", tier, choices[0].ref, c.what, c.ref)
+}
+
+// tierLack is what a tier passed over lacks: room (resting) or a model.
+func tierLack(resting bool) string {
+	if resting {
+		return "has every account resting or used up"
+	}
+	return "serves no model"
+}
+
+// hasRoom reports whether any account of targets may be sent a request
+// now: one not resting, with no window that limits its model used up.
+func hasRoom(ts []Target) bool {
+	now := pool.Now()
+	for _, t := range ts {
+		for _, a := range t.Provider.Accounts() {
+			if a.State.Resting(now) {
+				continue
+			}
+			if spent, _ := a.State.Spent(t.Model); spent {
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // tierChoice is a ref a tiered group's request may be routed as, and what
