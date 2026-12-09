@@ -2,6 +2,7 @@ package session
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,7 +260,7 @@ func TestClickFocusesColumn(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
 	nui.OpenBeside(a, "a-backend")
 	frames(tt, 3)
-	r, ok := tt.Find("Coordinator")
+	r, ok := tt.Find("Coordinator · Passkey si…for the web app") // the lead names its team in a column
 	if !ok {
 		t.Fatalf("no Lead: %q", tt.Texts())
 	}
@@ -442,6 +443,31 @@ func TestFocusedColumnAlwaysInView(t *testing.T) {
 		t.Fatalf("the press focused column %d, want 2", cs.focus)
 	}
 	colInView(t, tt, cs)
+}
+
+// Columns of leads say whose team each is: a real row read "Lead" four
+// times.
+func TestColumnHeadersNameTheTeam(t *testing.T) {
+	a, tt := colApp(t, "/session/a-docs")
+	nui.OpenBeside(a, "a-lead")
+	frames(tt, 5)
+	for _, title := range []string{"Document the pool's quota windows", "Passkey sign-in for the web app"} {
+		found := false
+		for _, x := range tt.AccessAll() {
+			if strings.HasPrefix(x.Name, "Coordinator · "+title[:8]) && x.Bounds.X > nui.NavW && x.Bounds.Y < nui.BarH+64 {
+				found = true
+			}
+		}
+		if !found {
+			var head []string
+			for _, x := range tt.AccessAll() {
+				if x.Bounds.X > nui.NavW && x.Bounds.Y < nui.BarH+64 {
+					head = append(head, x.Name)
+				}
+			}
+			t.Errorf("no %q in a column's header: %q", title, head)
+		}
+	}
 }
 
 // A sideways wheel over a conversation scrolls the row of columns (the

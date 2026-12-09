@@ -89,6 +89,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				if w != nil {
 					nui.StatePill(c, a, w)
 				}
+
 			})
 			if width >= 560 || p.Phone { // two columns of a 1440 window (592) keep it
 
@@ -401,7 +402,13 @@ func nameView(c *ui.Context, p *nui.Page, st *state, a client.Agent, full bool) 
 		}
 		return
 	}
-	t := ui.Text(c, nui.MidTrunc(nui.RoleName(a), 28)).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
+	name := nui.RoleName(a)
+	if team := leadTeam(p.Workspace(), a); st.head.col != "" && team != "" {
+		// In a row of columns every lead read "Lead": its team says which
+		// conversation it is (the breadcrumb names only the focused one).
+		name += " · " + team
+	}
+	t := ui.Text(c, nui.MidTrunc(name, 40)).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 	if full {
 		t.Tooltip(nui.T("Double-click to rename"))
 		if t.DoubleClicked() {
@@ -703,4 +710,17 @@ func confirmView(c *ui.Context, st *state, cf *confirmAsk) {
 	if !cf.open {
 		st.head.confirm = nil
 	}
+}
+
+// leadTeam is the title of the team a leads; "" when a is no lead.
+func leadTeam(w *client.Workspace, a client.Agent) string {
+	if w == nil || a.Role != client.RoleLead {
+		return ""
+	}
+	for _, t := range w.Tasks {
+		if t.ID == a.TaskID {
+			return t.Title
+		}
+	}
+	return ""
 }
