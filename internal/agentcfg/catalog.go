@@ -258,7 +258,7 @@ var Agents = []*Agent{
 		ID: "opencode", Name: "OpenCode", Icon: "opencode", Bin: "opencode",
 		// OpenCode 2.4.6 (2026-12-09): it asks, with diffs, when its session
 		// is told permission "ask" (agentcfg.Apply, OPENCODE_CONFIG_CONTENT)
-		Can:  &Can{Verified: "2.4.6", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
+		Can:  &Can{Verified: "2.4.6", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://opencode.ai/docs", ACP: []string{"opencode", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @opencode/cli"},
@@ -279,7 +279,7 @@ var Agents = []*Agent{
 	{
 		ID: "qwen", Name: "Qwen Code", Icon: "qwen", Bin: "qwen",
 		// Qwen Code 0.29.7 (2026-12-09)
-		Can:  &Can{Verified: "0.29.7", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
+		Can:  &Can{Verified: "0.29.7", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://qwenlm.github.io/qwen-code-docs/", ACP: []string{"qwen", "--acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @qwen-code/qwen-code"},
@@ -298,7 +298,7 @@ var Agents = []*Agent{
 		ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi",
 		// Kimi Code 2.9.1 (2026-12-09): it asks before writes and edits once
 		// wired (the ask rules of kimiAsk)
-		Can:  &Can{Verified: "2.9.1", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
+		Can:  &Can{Verified: "2.9.1", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @moonshot-ai/kimi-code"},
@@ -315,7 +315,7 @@ var Agents = []*Agent{
 	{
 		ID: "copilot", Name: "GitHub Copilot CLI", Icon: "githubcopilot", Bin: "copilot",
 		// Copilot CLI 1.0.123 (2026-12-09)
-		Can:  &Can{Verified: "1.0.123", Sessions: true, Approvals: true, Diffs: true, TeamTools: true, LibraryMCP: true, Skills: true},
+		Can:  &Can{Verified: "1.0.123", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli", ACP: []string{"copilot", "--acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "npm", Cmd: "npm install -g @github/copilot"},
@@ -424,7 +424,7 @@ var Agents = []*Agent{
 	{
 		ID: "goose", Name: "Goose", Icon: "goose", Bin: "goose",
 		// Goose 1.62.0 (2026-12-09): its ACP sends no diff content
-		Can:  &Can{Verified: "1.62.0", Sessions: true, Approvals: true, TeamTools: true, LibraryMCP: true, Skills: true},
+		Can:  &Can{Verified: "1.62.0", Sessions: true, Approvals: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 		Docs: "https://goose-docs.ai/docs/", ACP: []string{"goose", "acp"}, ACPNative: true,
 		Install: []Installer{
 			{Via: "brew", OS: unix, Cmd: "brew install block-goose-cli"},
@@ -446,7 +446,7 @@ var Agents = []*Agent{
 		// Pi 1.8.0 with pi-acp 0.0.35 (2026-12-09): no MCP; it asks before
 		// writes, edits and commands once wired (the extension of piAsk),
 		// but in edit mode too: pi-acp's question names no file
-		Can: &Can{Verified: "1.8.0", Sessions: true, Approvals: true, Diffs: true, Skills: true},
+		Can: &Can{Verified: "1.8.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, Skills: true},
 		// The installed pi-acp when there is one; else npx, pinned to the
 		// version checked with Pi 1.8 (unpinned, npx fetches the newest at
 		// every start).
