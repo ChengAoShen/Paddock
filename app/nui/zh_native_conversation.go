@@ -47,6 +47,8 @@ func init() {
 		"The agent keeps working toward it until it is done, paused or stopped.": "Agent 会一直朝它努力，直到完成、暂停或停止。",
 		"What should be true when the agent is done?":                            "Agent 做完时，什么应该成立？",
 		"The agent keeps working toward it":                                      "Agent 会一直朝它努力",
+		"Handed over from {0}":                                                   "由 {0} 交接而来",
+		"Open the earlier conversation":                                          "打开之前的对话",
 	} {
 		zhNative[en] = zh
 	}

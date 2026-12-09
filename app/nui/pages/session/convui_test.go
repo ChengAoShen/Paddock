@@ -25,6 +25,24 @@ type convSample struct {
 	idle  bool // no turn running: the conversation ends at turn 2
 }
 
+// Workspace has the conversation Backend took over (a hand-off): its
+// history, in the line at the top, not in the tree.
+func (s convSample) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := s.Mock.Workspace(ctx)
+	if err != nil {
+		return w, err
+	}
+	for _, a := range w.Agents {
+		if a.ID == "a-backend" {
+			old := a
+			old.ID, old.Role, old.ParentID, old.HandedTo, old.ProgramName, old.Icon = "a-backend-0", client.RoleHistory, a.ID, a.ID, "Claude Code", "claude"
+			w.Agents = append(w.Agents, old)
+			break
+		}
+	}
+	return w, nil
+}
+
 func (s convSample) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
 	d, err := s.Mock.Session(ctx, id)
 	if err != nil || id != "a-backend" {
@@ -137,6 +155,8 @@ func TestConvShots(t *testing.T) {
 		{"wide-hover-short", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "你好") }},
 		{"narrow-hover-short", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "你好") }},
 		// The latest finished reply shows its row; an earlier one on hover.
+		// A narrow column's header: the name, its state and one ⋯ with the rest.
+		{"narrow-menu", false, 540, 1000, headMenu},
 		{"wide-idle", false, 1440, 1000, toEnd},
 		{"narrow-idle", false, 540, 1000, toEnd},
 		{"wide-hover-reply", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "需要的话可以") }},
@@ -177,6 +197,21 @@ func notSent(tt *ui.Tester) {
 	}
 }
 
+// headMenu opens the header's ⋯ (the topmost More).
+func headMenu(tt *ui.Tester) {
+	var at *ui.AccessInfo
+	for _, x := range tt.AccessAll() {
+		if x.Name == nui.T("More") && x.Bounds.Y > 60 && (at == nil || x.Bounds.Y < at.Bounds.Y) {
+			x := x
+			at = &x
+		}
+	}
+	if at != nil {
+		tt.ClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
+		tt.Frame()
+	}
+}
+
 // toEnd goes to the end, the pointer off the conversation.
 func toEnd(tt *ui.Tester) {
 	for i := 0; i < 3; i++ {
@@ -205,6 +240,8 @@ func hoverText(tt *ui.Tester, s string) {
 		if strings.Contains(x, s) {
 			if r, ok := tt.Find(x); ok {
 				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+				tt.Frame()
+				tt.Advance(300 * time.Millisecond) // the row fades in
 				tt.Frame()
 			}
 			return

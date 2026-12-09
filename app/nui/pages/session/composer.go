@@ -233,6 +233,8 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
 		cp.ats.Drop(c, p.App, box)
 		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
+		// A narrow column's pills are their icons (last frame's width).
+		pillNarrow = p.Phone || box.LayoutBounds().W > 0 && box.LayoutBounds().W < 520
 		box.Children(func() {
 			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
@@ -734,6 +736,11 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 // height.
 var pillPhone bool
 
+// pillNarrow is whether the composer is narrow (a phone's, or a column under
+// 520): the mode and effort pills show their icons only, the model its
+// short name.
+var pillNarrow bool
+
 // touchPill gives a 28 high pill a 44 high touch area without making it look
 // bigger: the button is 44 high and paints its outline 8 in from the top
 // and the bottom; the row takes the extra back with a negative margin.
@@ -817,7 +824,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	}
 	b.Children(func() {
 		nui.Icon(c, icon, 13)
-		if !p.Phone { // a phone shows the icon: the row has the model to fit
+		if !pillNarrow { // narrow, the icon: the row has the model to fit
 			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
 		}
 		nui.Icon(c, "chevron.down", 12)
@@ -899,7 +906,7 @@ type vendor struct {
 func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	// The place's program and model, the control the Graph's panel and a
 	// workflow step share (nui.SeatPicker).
-	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: p.Phone,
+	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillNarrow,
 		Disabled: !nui.Can(w, "full") || handedOff(d), ModelOpen: &st.comp.modelOpen})
 	nui.ApplySeat(p.App, d.Agent.ID, ch)
 }

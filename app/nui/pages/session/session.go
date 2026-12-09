@@ -367,7 +367,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.btw.open && (p.Phone || st.btwFly) {
 		sideSheet(c, p, st, d, w)
 	}
-	if st.bg.open && p.Phone && len(d.Tasks) > 0 {
+	if st.bg.open && (p.Phone || st.head.narrow) && len(d.Tasks) > 0 {
 		tasksSheet(c, p, st, d)
 	}
 	reviewDialog(c, p, st, d)
