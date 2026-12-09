@@ -15,10 +15,13 @@ import (
 	"paddock/app/nui"
 )
 
-// The editor: one plain form in three parts. WHEN is one choice of event
-// (a flat list of what the Hub can wait for) with its few fields; WHERE a
-// new team (its shape, folder, agent) or an agent that is there; WHAT a
-// task, a goal, a hand-off or a review, and its text.
+// The editor: one plain form in three numbered steps, each with a line
+// saying what it means. WHEN is one choice of event (a flat list of what
+// the Hub can wait for) with its few fields; WHERE a new team (its shape,
+// folder, agent) or an agent that is there; WHAT a task, a goal, a
+// hand-off or a review, and its text. Only the chosen kind's fields
+// show; what is missing is said under its step, and the rule in one
+// sentence (the list's words) is at the foot.
 
 // events are WHEN's choices: each a rule's When kind with its settings.
 var events = []nui.Option{
@@ -37,11 +40,11 @@ var events = []nui.Option{
 type editor struct {
 	r     client.AutoRule
 	event string
-	// The schedule: every day / weekdays at a time, every N hours, or a
-	// cron expression.
-	mode       string
-	at         time.Time
-	hours, raw string
+	// The schedule: every day / weekdays / one day a week at a time,
+	// every N hours, or a cron expression (behind Advanced).
+	mode            string
+	at              time.Time
+	hours, raw, day string
 	// The event's fields, as typed.
 	branch, patterns, pr, ref, command string
 	where                              string // new | place
@@ -51,12 +54,19 @@ type editor struct {
 	rvWhat, rvBase, rvCommit, rvWho string
 	rvSeat                          client.Agent
 	busy                            bool
-	err                             string
+	// tried: Save was pressed, so what is missing shows (and goes away
+	// as it is filled in); err is the Hub's answer.
+	tried bool
+	err   string
 }
+
+// problem is what the form is missing and the step it is in (when,
+// where, what).
+type problem struct{ at, msg string }
 
 func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 	now := time.Now()
-	e := &editor{r: r, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local), hours: "6", raw: "0 9 * * *", where: "new"}
+	e := &editor{r: r, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local), hours: "6", raw: "0 9 * * *", day: "1", where: "new"}
 	x := r.When
 	switch x.Kind {
 	case "", client.WhenSchedule:
@@ -76,7 +86,7 @@ func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 	if e.r.What.Do == "" {
 		e.r.What.Do = client.DoTask
 	}
-	if r.Where.Place != "" {
+	if r.Where.Place != "" || r.What.Do == client.DoHandoff || r.What.Do == client.DoReview {
 		e.where = "place"
 	}
 	e.readReview(w, r.What.Review)
@@ -182,6 +192,8 @@ func (e *editor) readCron(expr string) {
 		e.mode = "daily"
 	case err1 == nil && err2 == nil && f[4] == "1-5":
 		e.mode = "weekdays"
+	case err1 == nil && err2 == nil && len(f[4]) == 1 && f[4] >= "0" && f[4] <= "6":
+		e.mode, e.day = "weekly", f[4]
 	case f[0] == "0" && strings.HasPrefix(f[1], "*/") && f[4] == "*":
 		e.mode, e.hours = "hours", strings.TrimPrefix(f[1], "*/")
 		return
@@ -200,6 +212,8 @@ func (e *editor) cron() string {
 		return fmt.Sprintf("%d %d * * *", m, h)
 	case "weekdays":
 		return fmt.Sprintf("%d %d * * 1-5", m, h)
+	case "weekly":
+		return fmt.Sprintf("%d %d * * %s", m, h, cmp.Or(e.day, "1"))
 	case "hours":
 		n, _ := strconv.Atoi(strings.TrimSpace(e.hours))
 		return fmt.Sprintf("0 */%d * * *", min(23, max(1, n)))
@@ -229,10 +243,25 @@ func cronText(expr string) string {
 		return nui.T("Every day at {0}", e.at.Format("15:04"))
 	case "weekdays":
 		return nui.T("Weekdays at {0}", e.at.Format("15:04"))
+	case "weekly":
+		return nui.T("Every {0} at {1}", dayName(e.day), e.at.Format("15:04"))
 	case "hours":
 		return nui.T("Every {0} hours", e.hours)
 	}
 	return nui.T("On the schedule {0}", expr)
+}
+
+// days are the week's days as cron counts them, Monday first.
+var days = []nui.Option{{Value: "1", Label: "Monday"}, {Value: "2", Label: "Tuesday"}, {Value: "3", Label: "Wednesday"},
+	{Value: "4", Label: "Thursday"}, {Value: "5", Label: "Friday"}, {Value: "6", Label: "Saturday"}, {Value: "0", Label: "Sunday"}}
+
+func dayName(d string) string {
+	for _, o := range days {
+		if o.Value == d {
+			return nui.T(o.Label)
+		}
+	}
+	return d
 }
 
 // localZone is the machine's time zone by its IANA name.
@@ -250,15 +279,22 @@ func localZone() string {
 
 // ── From the form to the rule ───────────────────────────────
 
-// rule is the form's rule, or what is missing.
-func (e *editor) rule() (client.AutoRule, string) {
+// rule is the form's rule (whole, even when something is missing, for the
+// sentence at the foot) and the first thing missing, if any.
+func (e *editor) rule() (client.AutoRule, problem) {
 	r := e.r
+	var p problem
+	fail := func(at, msg string) {
+		if p.msg == "" {
+			p = problem{at, msg}
+		}
+	}
 	w := client.AutoWhen{}
 	switch e.event {
 	case "schedule":
 		w = client.AutoWhen{Kind: client.WhenSchedule, Cron: e.cron(), TZ: cmp.Or(r.When.TZ, localZone()), Missed: r.When.Missed}
 		if msg := cronErr(w.Cron); msg != "" {
-			return r, msg
+			fail("when", msg)
 		}
 	case "git":
 		w = client.AutoWhen{Kind: client.WhenGit, Branch: strings.TrimSpace(e.branch)}
@@ -274,56 +310,56 @@ func (e *editor) rule() (client.AutoRule, string) {
 		w = client.AutoWhen{Kind: client.WhenWatch, Source: "pr"}
 		w.Repo, w.PR = readPR(e.pr)
 		if w.PR == 0 {
-			return r, nui.T("Give the pull request: its URL or number.")
+			fail("when", nui.T("Give the pull request: its URL or number."))
 		}
 	case "watch_ci":
 		w = client.AutoWhen{Kind: client.WhenWatch, Source: "ci", Ref: strings.TrimSpace(e.ref)}
 		if w.Ref == "" {
-			return r, nui.T("Give the branch whose CI to follow.")
+			fail("when", nui.T("Give the branch whose CI to follow."))
 		}
 	case "watch_deploy":
 		w = client.AutoWhen{Kind: client.WhenWatch, Source: "deploy", Command: strings.TrimSpace(e.command)}
 		if w.Command == "" {
-			return r, nui.T("Give the command that checks the deploy.")
+			fail("when", nui.T("Give the command that checks the deploy."))
 		}
 	case "done":
 		w = client.AutoWhen{Kind: client.WhenDone, Place: r.When.Place}
 		if w.Place == "" {
-			return r, nui.T("Choose the agent whose finished work starts the rule.")
+			fail("when", nui.T("Choose the agent whose finished work starts the rule."))
 		}
 	}
 	r.When = w
 	if e.where == "place" {
 		r.Where = client.AutoWhere{Place: r.Where.Place}
 		if r.Where.Place == "" {
-			return r, nui.T("Choose the agent the work goes to.")
+			fail("where", nui.T("Choose the agent the work goes to."))
 		}
 		r.What.Review = nil
 		if r.What.Do == client.DoReview {
 			r.What.Review = e.review()
 			if r.What.Review.What == client.ReviewCommit && r.What.Review.Commit == "" {
-				return r, nui.T("Which commit?")
+				fail("what", nui.T("Which commit?"))
 			}
 		}
-		if w.Kind == client.WhenDone && w.Place == r.Where.Place && !(r.What.Review != nil && !r.What.Review.By.Self) {
-			return r, nui.T("An agent's finished work cannot go back to itself.")
+		if w.Kind == client.WhenDone && w.Place != "" && w.Place == r.Where.Place && !(r.What.Review != nil && !r.What.Review.By.Self) {
+			fail("where", nui.T("An agent's finished work cannot go back to itself."))
 		}
 	} else {
 		r.Where.Place = ""
 		if strings.TrimSpace(r.Where.Dir) == "" {
-			return r, nui.T("Choose a folder.")
+			fail("where", nui.T("Choose a folder."))
 		}
 		if len(r.Where.Members) == 0 || r.Where.Members[0].Program != e.lead {
 			r.Where.Members = []client.Member{{Role: client.RoleLead, Program: e.lead}}
 		}
 		if r.What.Do == client.DoHandoff || r.What.Do == client.DoReview {
-			return r, nui.T("Handing over and reviewing go to an agent that is there.")
+			fail("what", nui.T("Handing over and reviewing go to an agent that is there."))
 		}
 	}
 	if strings.TrimSpace(r.What.Text) == "" && (r.What.Do == client.DoTask || r.What.Do == client.DoGoal) {
-		return r, nui.T("Say what to do: the task or the goal.")
+		fail("what", nui.T("Say what to do: the task or the goal."))
 	}
-	return r, ""
+	return r, p
 }
 
 // readPR reads "https://github.com/o/r/pull/12", "o/r#12" or "12".
@@ -347,16 +383,25 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	k := nui.Tok(c)
 	e := st.edit
 	lastEditor = e
-	part := func(label string) {
-		nui.SectLabel(c, label).Bold().TextColor(nui.Tok(c).Text).PaddingTop(8)
+	// A step: its number and name, and one line saying what it means.
+	part := func(n, label, hint string) {
+		ui.Column(c).Gap(2).PaddingTop(10).Children(func() {
+			ui.Text(c, n+"  "+label).FontSize(nui.FSSm).Bold().TextColor(k.Text)
+			nui.Faint(c, hint)
+		})
 	}
-	translated := func(opts []nui.Option) []nui.Option {
-		out := make([]nui.Option, len(opts))
-		for i, o := range opts {
-			o.Label = nui.T(o.Label)
-			out[i] = o
+	if e.where == "new" && (e.r.What.Do == client.DoHandoff || e.r.What.Do == client.DoReview) {
+		e.r.What.Do = client.DoTask // only an agent that is there can be handed or reviewed
+	}
+	r, missing := e.rule()
+	// missingAt says what the step is missing, under its fields, once
+	// Save was pressed.
+	missingAt := func(at string) {
+		// (A schedule's bad expression is said beside it already.)
+		if e.tried && missing.at == at && !(at == "when" && e.event == "schedule") {
+			// Under the fields, on their left edge (a field row's label is 88 wide, its gap 10).
+			ui.Text(c, missing.msg).FontSize(nui.FSXs).TextColor(k.RedFG).Padding(0, 0, 0, 98)
 		}
-		return out
 	}
 	nui.Card(c.Key("editor")).Padding(14, 16).Gap(8).Children(func() {
 		title := nui.T("New rule")
@@ -368,13 +413,14 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			nui.TextBox(c, &e.r.Name, nui.T("Optional")).Grow(1).MinWidth(0)
 		})
 
-		part(nui.T("When it starts"))
+		part("1", nui.T("When it starts"), nui.T("What starts the rule: a time, an event, or an agent finishing."))
 		nui.FieldRow(c, nui.T("Event"), func() {
 			nui.Dropdown(c, &e.event, translated(events), nui.DropdownOpts{})
 		})
 		whenFields(c, w, e)
+		missingAt("when")
 
-		part(nui.T("Where it works"))
+		part("2", nui.T("Where it works"), nui.T("Who does the work: an agent that is there, or a new one in a folder each time."))
 		nui.FieldRow(c, nui.T("Work in"), func() {
 			nui.Seg(c, &e.where, nui.Opts("new", nui.T("A new team each time"), "place", nui.T("An agent that is there")))
 		})
@@ -413,8 +459,9 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 				}
 			})
 		}
+		missingAt("where")
 
-		part(nui.T("What it does"))
+		part("3", nui.T("What it does"), nui.T("What that agent is asked to do each time."))
 		nui.FieldRow(c, nui.T("Do"), func() {
 			opts := nui.Opts(client.DoTask, nui.T("Start a task"), client.DoGoal, nui.T("Set the goal"))
 			if e.where == "place" {
@@ -435,6 +482,13 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			reviewFields(c, p, w, e)
 		}
 		nui.TextAreaBox(c, &e.r.What.Text, ph).Lines(3, 10).FontSize(nui.FSSm)
+		missingAt("what")
+
+		// The rule in one sentence, in the list's words.
+		ui.Row(c).Gap(10).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline).AlignItems(ui.Start).Children(func() {
+			nui.SectLabel(c, nui.T("This rule")).Width(88).Shrink(0)
+			ui.Text(c, Sentence(w, r)+detail(r.What)).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
+		})
 
 		ui.Row(c).Gap(6).PaddingTop(4).Children(func() {
 			if e.err != "" {
@@ -454,11 +508,11 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 
 func save(p *nui.Page, st *state, e *editor) {
 	r, missing := e.rule()
-	if missing != "" {
-		e.err = missing
+	e.tried, e.err = true, ""
+	if missing.msg != "" {
 		return
 	}
-	e.busy, e.err = true, ""
+	e.busy = true
 	var err error
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		x, er := source(s)
@@ -479,20 +533,48 @@ func save(p *nui.Page, st *state, e *editor) {
 	})
 }
 
+func translated(opts []nui.Option) []nui.Option {
+	out := make([]nui.Option, len(opts))
+	for i, o := range opts {
+		o.Label = nui.T(o.Label)
+		out[i] = o
+	}
+	return out
+}
+
 // whenFields are the chosen event's fields.
 func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 	k := nui.Tok(c)
 	switch e.event {
 	case "schedule":
+		// Plain choices; the cron expression is behind Advanced (and
+		// back: to the plain choice it reads as, if any).
 		nui.FieldRow(c, nui.T("Repeat"), func() {
-			before, cron := e.mode, e.cron()
-			if nui.Seg(c, &e.mode, nui.Opts("daily", nui.T("Every day"), "weekdays", nui.T("Weekdays"), "hours", nui.T("Every N hours"), "raw", nui.T("Cron"))).Changed() &&
-				e.mode == "raw" && before != "raw" {
-				e.raw = cron
+			if e.mode == "raw" {
+				if nui.Btn(c, nui.T("Simple"), "", nui.BtnGhost, nui.BtnXs).Tooltip(nui.T("Back to every day, weekdays or weekly")).Clicked() {
+					raw := e.raw
+					e.readCron(raw)
+					if e.mode == "raw" {
+						e.mode = "daily"
+					}
+					e.raw = raw
+				}
+				return
+			}
+			nui.Seg(c, &e.mode, nui.Opts("daily", nui.T("Every day"), "weekdays", nui.T("Weekdays"), "weekly", nui.T("Weekly"), "hours", nui.T("Every N hours")))
+			if nui.Btn(c, nui.T("Advanced"), "", nui.BtnGhost, nui.BtnXs).Tooltip(nui.T("Write a cron expression")).Clicked() {
+				e.raw, e.mode = e.cron(), "raw"
 			}
 		})
-		nui.FieldRow(c, nui.T("At"), func() {
+		at := nui.T("At")
+		if e.mode == "raw" {
+			at = nui.T("Cron expression")
+		}
+		nui.FieldRow(c, at, func() {
 			switch e.mode {
+			case "weekly":
+				nui.Dropdown(c, &e.day, translated(days), nui.DropdownOpts{})
+				nui.TimeBox(c, &e.at, nui.T("At"))
 			case "daily", "weekdays":
 				nui.TimeBox(c, &e.at, nui.T("At"))
 			case "hours":
