@@ -57,6 +57,7 @@ func (h *Hub) importAll() {
 
 // readLog reads a session's raw events.jsonl.
 func (h *Hub) readLog(id string) []agentd.Event {
+	h.m.SessionStore().Flush(id) // a reply's last pieces wait in memory a moment
 	b, err := os.ReadFile(filepath.Join(h.opts.Home, "sessions", id, "events.jsonl"))
 	if err != nil {
 		return nil
