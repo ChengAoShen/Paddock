@@ -168,6 +168,16 @@ func (g *Gateway) addHome(kind, home string) (added, restart bool) {
 		g.log.Info("account signed in", "kind", kind, "home", home, "added", n)
 	}
 	g.adopt() // a person signed in again gets their saved history now
+	if n > 0 {
+		// its usage shows now, not at the next five-minute read
+		var ps []providers.Provider
+		for _, p := range g.provs() {
+			if p.Kind() == kind {
+				ps = append(ps, p)
+			}
+		}
+		pollJoined(g, ps)
+	}
 	return n > 0, !found
 }
 

@@ -69,7 +69,7 @@ func accountBy(t *testing.T, g *Gateway, label string) *providers.Account {
 // signed in as b by now, after a day as someone else; b also signed in
 // through Paddock (83725e70, 178 requests); dev@ through Paddock too,
 // spent for the week. One account per person after loading, b's history
-// merged and not the default home's rest; another provider's entry and
+// merged with the default home's windows but not its rest; another provider's entry and
 // an entry nobody claims are kept; loading what was saved again changes
 // nothing.
 func TestStateMigratesToPeople(t *testing.T) {
@@ -114,8 +114,10 @@ func TestStateMigratesToPeople(t *testing.T) {
 		if sb.Requests != 218 || sb.TokensIn != 21800 || sb.Models["claude-opus-5-5"].Requests != 210 || sb.Models["claude-sonnet-5-5"].Requests != 8 {
 			t.Fatalf("b %+v", sb)
 		}
-		if !sb.RestUntil.IsZero() || len(sb.Windows) != 0 {
-			t.Fatalf("b got a home's rest or windows: %+v", sb)
+		// the windows read last are shown until the first read replaces
+		// them (an upgraded Hub showed none for five minutes); not the rest
+		if !sb.RestUntil.IsZero() || len(sb.Windows) != 1 || sb.Windows["seven_day"].UsedPercent != 100 {
+			t.Fatalf("b got a home's rest, or not its windows: %+v", sb)
 		}
 		if sd := accountBy(t, g, "dev@example.com").State.Snapshot(); sd.Requests != 3 {
 			t.Fatalf("dev %+v", sd)
