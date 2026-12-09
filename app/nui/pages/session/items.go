@@ -98,12 +98,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	sec := isSecretary(d.Agent)
 	anchored := anchoredItems(ss, w)
 	for i := 0; i < len(items); i++ {
-		if !sec && foldableStep(&items[i], anchored) {
-			j := i
-			for j < len(items) && foldableStep(&items[j], anchored) {
-				j++
-			}
-			if j-i >= minRun {
+		if !sec && runMember(items, i, anchored, d.Busy) {
+			if j, ok := stepRunAt(items, i, anchored, d.Busy); ok {
 				var run []*client.Item
 				for x := i; x < j; x++ {
 					run = append(run, &items[x])

@@ -51,3 +51,31 @@ func TestStepRunFolds(t *testing.T) {
 		t.Error("an anchored item should stay a card")
 	}
 }
+
+// A finished thought between steps joins their run; the thought still
+// being thought does not, and thoughts do not count toward a run.
+func TestStepRunTakesThoughts(t *testing.T) {
+	step := func(id string) client.Item {
+		return client.Item{ID: id, Kind: "tool", Tool: &client.ToolCall{Kind: "execute", Status: "completed", Title: id}}
+	}
+	thought := func(id string) client.Item { return client.Item{ID: id, Kind: "thought", Text: id} }
+	items := []client.Item{step("a"), thought("t1"), step("b"), thought("t2"), step("c"), {ID: "m", Kind: "agent", Text: "done"}}
+	if j, ok := stepRunAt(items, 0, nil, true); !ok || j != 5 {
+		t.Fatalf("run = %d %v, want 5 true", j, ok)
+	}
+	var ptrs []*client.Item
+	for i := 0; i < 5; i++ {
+		ptrs = append(ptrs, &items[i])
+	}
+	if got := stepWords(ptrs); got != "Ran 3 commands" {
+		t.Errorf("stepWords = %q", got)
+	}
+	if _, ok := stepRunAt([]client.Item{step("a"), thought("t1"), step("b")}, 0, nil, false); ok {
+		t.Error("two steps and a thought folded")
+	}
+	// The last thought of a running turn is still going: not in the run.
+	live := []client.Item{step("a"), step("b"), step("c"), thought("now")}
+	if j, _ := stepRunAt(live, 0, nil, true); j != 3 {
+		t.Errorf("a running thought joined the run: %d", j)
+	}
+}

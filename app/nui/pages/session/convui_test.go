@@ -1,0 +1,172 @@
+package session
+
+import (
+	"context"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// convSample is the sample whose Backend conversation has two finished
+// turns and one running: what the conversation looks like while an agent
+// works (a running step, an approval waiting, messages queued, a goal).
+type convSample struct {
+	*client.Mock
+	retry bool // the running turn waits to retry after a rate limit
+}
+
+func (s convSample) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
+	d, err := s.Mock.Session(ctx, id)
+	if err != nil || id != "a-backend" {
+		return d, err
+	}
+	now := time.Now()
+	at := func(sec float64) time.Time { return now.Add(-time.Duration(sec * float64(time.Second))) }
+	n := 0
+	var items []client.Item
+	add := func(it client.Item) {
+		n++
+		if it.ID == "" {
+			it.ID = "cv-" + string(rune('a'+n/26)) + string(rune('a'+n%26))
+		}
+		items = append(items, it)
+	}
+	tool := func(t float64, kind, title, status string, dur float64) {
+		add(client.Item{Kind: "tool", Time: at(t), Duration: dur, Tool: &client.ToolCall{Title: title, Kind: kind, Status: status}})
+	}
+	// Turn 1, finished: four minutes of work, two files changed.
+	add(client.Item{ID: "u1", Kind: "user", Time: at(3000), Text: "给 FinishLogin 加上挑战过期检查，然后跑一遍 internal/auth 的测试。"})
+	add(client.Item{Kind: "thought", Time: at(2995), Duration: 6, Text: "先看 passkey.go 里挑战是怎么存的。"})
+	tool(2990, "read", "Read internal/auth/passkey.go", "completed", 1)
+	tool(2985, "search", "Search \"expires\" in internal/auth", "completed", 1)
+	add(client.Item{Kind: "thought", Time: at(2980), Duration: 4, Text: "挑战没有过期时间，需要在存储时记下。"})
+	tool(2975, "execute", "go build ./...", "completed", 3)
+	add(client.Item{Kind: "tool", Time: at(2950), Duration: 2, Tool: &client.ToolCall{Title: "Edit internal/auth/passkey.go", Kind: "edit", Status: "completed",
+		Locations: []string{"internal/auth/passkey.go"}, Diff: "--- a/internal/auth/passkey.go\n+++ b/internal/auth/passkey.go\n@@ -20,6 +20,11 @@\n type challenge struct {\n \tvalue []byte\n+\texpires time.Time\n }\n+\n+func (c challenge) expired(now time.Time) bool {\n+\treturn now.After(c.expires)\n+}\n-\t// TODO: expiry\n"}})
+	add(client.Item{Kind: "tool", Time: at(2900), Duration: 2, Tool: &client.ToolCall{Title: "Edit internal/auth/passkey_test.go", Kind: "edit", Status: "completed",
+		Locations: []string{"internal/auth/passkey_test.go"}, Diff: "--- a/internal/auth/passkey_test.go\n+++ b/internal/auth/passkey_test.go\n@@ -10,3 +10,6 @@\n+func TestExpired(t *testing.T) {\n+\t// a challenge past its time is refused\n+}\n"}})
+	tool(2850, "execute", "go test ./internal/auth/...", "completed", 9)
+	add(client.Item{ID: "a1", Kind: "agent", Time: at(2760), Text: "已经加上了挑战过期检查：\n\n" +
+		"1. `challenge` 结构里新增 `expires` 字段，`BeginLogin` 存挑战时写入五分钟后的时间。\n" +
+		"2. `FinishLogin` 在验证签名之前先调用 `expired(now)`，过期就返回 `ErrChallengeExpired`，前端会提示重新发起登录。\n" +
+		"3. 新增 `TestExpired`，用一个假时钟覆盖了刚好过期和未过期两种情况。\n\n" +
+		"`go test ./internal/auth/...` 全部通过（0.41 秒）。这段说明故意写得长一些，好让鼠标停在上面时能看出操作按钮是否压在文字上：按钮应该在文字上方单独占一行，而不是盖住第一行字。"})
+	// Turn 2, finished.
+	add(client.Item{ID: "u2", Kind: "user", Time: at(1200), Text: "顺便把 handlers.go 里的错误信息改清楚一点。"})
+	tool(1190, "read", "Read internal/auth/handlers.go", "completed", 1)
+	add(client.Item{Kind: "tool", Time: at(1150), Duration: 2, Tool: &client.ToolCall{Title: "Edit internal/auth/handlers.go", Kind: "edit", Status: "completed",
+		Locations: []string{"internal/auth/handlers.go"}, Diff: "--- a/internal/auth/handlers.go\n+++ b/internal/auth/handlers.go\n@@ -88,2 +88,2 @@\n-\thttp.Error(w, \"bad\", 400)\n+\thttp.Error(w, \"passkey challenge expired, start again\", 400)\n"}})
+	add(client.Item{ID: "a2", Kind: "agent", Time: at(1080), Text: "改好了：过期时返回“passkey challenge expired, start again”。"})
+	// Turn 3, running for 72 seconds.
+	add(client.Item{ID: "u3", Kind: "user", Time: at(72), Text: "现在跑一遍完整的测试套件，看看有没有回归。"})
+	add(client.Item{Kind: "thought", Time: at(70), Duration: 3, Text: "先 vet 再 test。"})
+	tool(66, "read", "Read go.mod", "completed", 1)
+	tool(60, "execute", "go vet ./...", "completed", 5)
+	if s.retry {
+		add(client.Item{Kind: "notice", Time: at(3), Text: "Retrying the request · attempt 2 of 10 · in 15s · rate limited",
+			Note: &client.Note{Kind: "notice", Severity: "warning", Title: "Retrying the request", Detail: "attempt 2 of 10 · in 15s · rate limited"}})
+	} else {
+		add(client.Item{Kind: "tool", Time: at(40), Tool: &client.ToolCall{Title: "go test ./...", Kind: "execute", Status: "in_progress", Input: "go test ./...",
+			Output: "ok  \tpaddock/web/internal/auth\t0.412s\nok  \tpaddock/web/internal/store\t1.020s"}})
+	}
+	add(client.Item{Kind: "permission", Time: at(10), Text: "Edit internal/auth/passkey.go", Approval: "ap-2",
+		Tool: &client.ToolCall{Title: "Edit internal/auth/passkey.go", Kind: "edit", Status: "pending"}})
+	d.Items = items
+	d.Queue = []client.QueuedPrompt{{ID: "q1", Text: "测试过了以后，把改动总结成一条提交信息。", Time: at(20)},
+		{ID: "q2", Text: "再检查一下 docs/auth.md 是否需要更新。", Time: at(15)}}
+	d.Goal = &client.Goal{Objective: "认证相关测试连续 50 次全部通过", Status: "active", Seconds: 1460}
+	d.Agent.Iteration = 3
+	d.Busy = true
+	return d, nil
+}
+
+// convApp is the App over convSample, in Chinese.
+func convApp(t *testing.T, src client.Source, lang string) *nui.App {
+	t.Helper()
+	nui.SetLang(lang)
+	client.Language, client.EnglishRoles = lang, lang == "en"
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
+	states = map[string]*state{}
+	side = false
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
+	t.Cleanup(a.Close)
+	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
+	return a
+}
+
+// TestConvShots renders the conversation while an agent works, wide and
+// as a narrow column, in Chinese:
+// CONV_SHOTS=<dir> go test ./nui/pages/session -run TestConvShots.
+func TestConvShots(t *testing.T) {
+	dir := os.Getenv("CONV_SHOTS")
+	if dir == "" {
+		t.Skip("CONV_SHOTS not set")
+	}
+	for _, tc := range []struct {
+		name  string
+		retry bool
+		w, h  int
+		do    func(tt *ui.Tester)
+	}{
+		{"wide", false, 1440, 1000, nil},
+		{"narrow", false, 540, 1000, nil},
+		{"wide-retry", true, 1440, 1000, nil},
+		{"wide-top", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100) }},
+		{"wide-hover", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "按钮应该在文字上方") }},
+		{"narrow-hover", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "按钮应该在文字上方") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := convApp(t, convSample{Mock: client.NewMock(false), retry: tc.retry}, "zh")
+			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{})
+			tt.SetScale(2)
+			tt.Frame()
+			tt.Frame()
+			if tc.do != nil {
+				tc.do(tt)
+			}
+			tt.Frame()
+			tt.Frame()
+			f, err := os.Create(filepath.Join(dir, "conv-"+tc.name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err := png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// scrollUp scrolls the conversation (at x) to its start.
+func scrollUp(tt *ui.Tester, x float32) {
+	for i := 0; i < 4; i++ {
+		states["a-backend"].list.ScrollTo(0, ui.Start)
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+}
+
+// hoverText puts the pointer on the text that contains s.
+func hoverText(tt *ui.Tester, s string) {
+	for _, x := range tt.Texts() {
+		if strings.Contains(x, s) {
+			if r, ok := tt.Find(x); ok {
+				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+				tt.Frame()
+			}
+			return
+		}
+	}
+}
