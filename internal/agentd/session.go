@@ -73,6 +73,10 @@ type FileUpload struct {
 // maxUpload is the largest file a prompt may carry.
 const maxUpload = 32 << 20
 
+// authTimeout bounds an agent's ACP authenticate: one that does it by
+// itself is quick, one signed out may wait forever.
+var authTimeout = 30 * time.Second
+
 // PromptRecord is how a prompt is logged: images by attachment hash.
 type PromptRecord struct {
 	// ID and Queued are set while the prompt waits for its turn (see
@@ -325,6 +329,14 @@ func (s *Session) save() {
 }
 
 func (s *Session) fail(err error) {
+	s.mu.Lock()
+	ready := s.ready
+	s.mu.Unlock()
+	if s.agent.SignIn != "" && !ready {
+		// Droid, Qoder: the program's own sign-in, not Paddock's wiring, is
+		// what a failed start usually lacks.
+		err = fmt.Errorf("%w (%s needs %s, even when wired to the pool)", err, s.agent.Name, s.agent.SignIn)
+	}
 	s.publish(EventError, map[string]string{"message": err.Error()})
 	s.setStatus(StatusError, err.Error())
 	s.shutdown()
@@ -501,7 +513,14 @@ func (s *Session) newACPSession(ctx context.Context, c *acp.Client, info *acp.In
 	if method == "" {
 		return nil, fmt.Errorf("%s needs you to sign in first: run %s", s.agent.Name, strings.Join(terminal, " or "))
 	}
-	if err := c.Authenticate(ctx, method); err != nil {
+	// Bounded: an agent signed out may never answer (Qoder CLI 1.1 waits
+	// for a login that only its own terminal can do).
+	actx, cancel := context.WithTimeout(ctx, authTimeout)
+	defer cancel()
+	if err := c.Authenticate(actx, method); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%s did not finish signing in (%s): sign in with the program itself first", s.agent.Name, method)
+		}
 		return nil, fmt.Errorf("sign in with %s: %w", method, err)
 	}
 	return c.NewSession(ctx, req)
