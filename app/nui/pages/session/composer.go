@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -598,6 +599,8 @@ func sendAs(p *nui.Page, st *state, d *client.SessionDetail, how string) {
 			in.Files = append(in.Files, client.FileInput{Name: at.Name, Data: at.Data})
 		}
 	}
+	// One id for the message, kept by Retry: the Hub takes it once.
+	in.ID = fmt.Sprintf("m%x", time.Now().UnixNano())
 	m := &sentMsg{in: in, text: cp.text, ats: cp.ats, picked: cp.picked}
 	cp.text, cp.ats, cp.picked, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, 0, ""
 	st.list.ScrollToEnd()

@@ -714,7 +714,7 @@ func (l *Live) Prompt(ctx context.Context, id string, in PromptInput) error {
 	for _, f := range in.Files {
 		p.Uploads = append(p.Uploads, AgentdUpload{Name: f.Name, Data: f.Data})
 	}
-	p.Files, p.Delivery = in.Paths, in.Delivery
+	p.Files, p.Delivery, p.ID = in.Paths, in.Delivery, in.ID
 	err := l.agentd.Prompt(ctx, id, p)
 	if err != nil && strings.Contains(err.Error(), "is in terminal mode") {
 		// A message written in the conversation is for the conversation:

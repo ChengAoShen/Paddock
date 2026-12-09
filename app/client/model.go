@@ -897,6 +897,9 @@ type PromptInput struct {
 	// Delivery is how the message reaches an agent that is working (a
 	// Deliver constant; empty queues it).
 	Delivery string `json:"delivery,omitempty"`
+	// ID is the client's id for the message (a-z0-9_-, optional): sent
+	// again with it after an error, the Hub does not take it twice.
+	ID string `json:"id,omitempty"`
 }
 
 // How a message sent while the agent works is delivered.
