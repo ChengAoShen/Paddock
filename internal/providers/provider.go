@@ -1,7 +1,8 @@
 // Package providers holds the upstreams the gateway can send a request to:
 // API-key providers (Anthropic, OpenAI Chat and Responses compatible) and
 // subscriptions read from the agents' own sign-ins (ChatGPT via Codex,
-// GitHub Copilot).
+// GitHub Copilot, Claude via Claude Code, Google via Antigravity and
+// Gemini CLI, Grok Build).
 package providers
 
 import (
@@ -74,7 +75,7 @@ func (a *Account) SetPlan(plan string) {
 	a.mu.Unlock()
 }
 
-// PoolState lets pool.Order sort accounts.
+// PoolState lets pool.OrderFor sort accounts.
 func (a *Account) PoolState() *pool.State { return &a.State }
 
 // Auth signs requests for one account.

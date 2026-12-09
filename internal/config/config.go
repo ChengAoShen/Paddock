@@ -2,7 +2,8 @@
 //
 // The file lives at $PADDOCK_HOME/gateway.json, else
 // ~/.config/paddock/gateway.json. A missing file means the defaults: the
-// local Codex sign-in and Copilot sign-in are discovered automatically.
+// sign-ins of the agent programs on this machine (Codex, Copilot, Claude
+// Code, Antigravity, Gemini CLI, Grok) are discovered automatically.
 package config
 
 import (

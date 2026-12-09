@@ -20,7 +20,7 @@ type attemptErr struct {
 	msg    string
 	retry  time.Time
 	kind   pool.Failure // why the account refused (FailClient: the request)
-	// busy: the machine runs as many Claude Code processes as it may (no
+	// busy: the Claude bridge's line for a process never moved (no
 	// account's fault); canceled: the agent went away (nobody's fault).
 	busy, canceled bool
 }
@@ -63,7 +63,8 @@ type routePlan struct {
 	soonest time.Time
 }
 
-// plan orders targets' seats for in (steps 1–4 above); turn is rotate's.
+// plan orders targets' seats for in (routing.go's steps 1–4); turn is
+// rotate's.
 func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	var p routePlan
 	var seats []seat
