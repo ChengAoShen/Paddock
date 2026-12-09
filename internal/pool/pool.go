@@ -4,6 +4,7 @@
 package pool
 
 import (
+	"math"
 	"net/http"
 	"regexp"
 	"sort"
@@ -119,6 +120,36 @@ type State struct {
 	models    map[string]*ModelUsage
 	costUSD   float64
 	quotaErr  string
+	// lateTok and lateReq are what was sent to the account lately: its
+	// tokens and requests, decayed by an hour's half-life, as of lateAt.
+	lateTok, lateReq float64
+	lateAt           time.Time
+}
+
+// lateHalfLife is how long until what was sent to an account counts half.
+const lateHalfLife = time.Hour
+
+// decayLocked brings lateTok and lateReq to now.
+func (s *State) decayLocked(now time.Time) {
+	if !s.lateAt.IsZero() && now.After(s.lateAt) {
+		f := math.Exp2(-float64(now.Sub(s.lateAt)) / float64(lateHalfLife))
+		s.lateTok *= f
+		s.lateReq *= f
+	}
+	s.lateAt = now
+}
+
+// Lately is what was sent to the account lately (tokens, requests),
+// each request counting half after an hour: how much an account was used
+// when its vendor tells no share of a window (an API key).
+func (s *State) Lately(now time.Time) (tokens, requests float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lateAt.IsZero() || !now.After(s.lateAt) {
+		return s.lateTok, s.lateReq
+	}
+	f := math.Exp2(-float64(now.Sub(s.lateAt)) / float64(lateHalfLife))
+	return s.lateTok * f, s.lateReq * f
 }
 
 // Snapshot is a copy of State for display.
@@ -264,6 +295,9 @@ func (s *State) Record(model string, u ModelUsage) {
 	s.tokensIn += u.TokensIn
 	s.tokensOut += u.TokensOut
 	s.costUSD += u.CostUSD
+	s.decayLocked(Now())
+	s.lateTok += float64(u.TokensIn + u.TokensOut)
+	s.lateReq++
 	if model == "" {
 		return
 	}
@@ -437,17 +471,25 @@ func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64
 //     the others), so quota that would expire unused is spent first;
 //   - order: config order;
 //   - rotate: config order turned by turn, so each call starts one later;
-//   - usage: the least used first (unknown counts as unused);
+//   - usage: the least used first, those whose use no window tells after
+//     those it does;
 //   - pace: the most allowance left per hour until reset first, so each
 //     window lasts until it renews (unknown goes after known).
+//
+// Under smart, usage and pace, accounts whose use no window tells (API
+// keys) go among themselves by what was sent to them lately (State.Lately),
+// the least first, rather than always the first listed.
 func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint64, model string) []T {
 	type ranked struct {
 		c     T
 		tier  int
 		used  float64
+		known bool // a window tells its use
 		reset time.Time
 		score float64
-		i     int
+		// lateTok, lateReq: what was sent to it lately (State.Lately)
+		lateTok, lateReq float64
+		i                int
 	}
 	var rs []ranked
 	for i, c := range cands {
@@ -459,7 +501,8 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 			continue
 		}
 		used, reset := st.UsedFor(model)
-		r := ranked{c: c, tier: 1, used: used, reset: reset, i: i}
+		r := ranked{c: c, tier: 1, used: used, known: used >= 0, reset: reset, i: i}
+		r.lateTok, r.lateReq = st.Lately(now)
 		switch {
 		case used >= 98:
 			r.tier = 3
@@ -502,6 +545,11 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 		}
 		switch strategy {
 		case LeastUsed:
+			// A share told with room goes before one not told: an
+			// unknown read as 0 % would spend a paid key first.
+			if x.known != y.known {
+				return x.known
+			}
 			if x.used != y.used {
 				return x.used < y.used
 			}
@@ -510,18 +558,87 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 				return x.score > y.score
 			}
 		case Ordered, Rotate:
+			return x.i < y.i
 		default: // smart
 			if !x.reset.IsZero() && !y.reset.IsZero() && !x.reset.Equal(y.reset) {
 				return x.reset.Before(y.reset)
 			}
 		}
+		// Neither tells its use (API keys): the one sent least lately
+		// first, so the accounts share the work.
+		if !x.known && !y.known {
+			if x.lateTok != y.lateTok {
+				return x.lateTok < y.lateTok
+			}
+			if x.lateReq != y.lateReq {
+				return x.lateReq < y.lateReq
+			}
+		}
 		return x.i < y.i
 	})
+	if strategy != Ordered && strategy != Rotate {
+		spread(rs, func(r ranked) (T, int) { return r.c, r.tier })
+	}
 	out := make([]T, len(rs))
 	for i, r := range rs {
 		out[i] = r.c
 	}
 	return out
+}
+
+// Loaded is a Candidate that knows how many conversations are on it now
+// (Load) and which candidates it is weighed against (Group: the accounts
+// of one model).
+type Loaded interface {
+	Load() int
+	Group() int
+}
+
+// LoadStep is how many conversations an account takes before one with
+// fewer goes ahead of it.
+const LoadStep = 4
+
+// spread puts, among the candidates of each Group with room (tier 1),
+// those with fewer conversations on them (in steps of LoadStep) first,
+// keeping the strategy's order otherwise and each group's places in the
+// list. Windows are read only every few minutes: without it, every new
+// conversation between two reads went to the same account.
+func spread[R any, T Candidate](rs []R, of func(R) (T, int)) {
+	type pos struct {
+		at, group, step int
+	}
+	var ps []pos
+	for i, r := range rs {
+		c, tier := of(r)
+		l, ok := any(c).(Loaded)
+		if !ok {
+			return
+		}
+		if tier == 1 {
+			ps = append(ps, pos{i, l.Group(), l.Load() / LoadStep})
+		}
+	}
+	groups := map[int][]pos{}
+	for _, p := range ps {
+		groups[p.group] = append(groups[p.group], p)
+	}
+	for _, g := range groups {
+		if len(g) < 2 {
+			continue
+		}
+		items := make([]R, len(g))
+		for k, p := range g {
+			items[k] = rs[p.at]
+		}
+		order := make([]int, len(g))
+		for k := range order {
+			order[k] = k
+		}
+		sort.SliceStable(order, func(a, b int) bool { return g[order[a]].step < g[order[b]].step })
+		for k, p := range g {
+			rs[p.at] = items[order[k]]
+		}
+	}
 }
 
 // ---- classifying upstream errors ----

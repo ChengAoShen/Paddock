@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,47 @@ type KeyProvider struct {
 	windows  map[string]int // as the vendor's /models reports them
 	fixed    bool
 	listedAt time.Time
+	gone     map[string]bool // answered 404 and missing from the list read then (Recheck)
+}
+
+// modelsTTL is how long the vendor's model list is kept.
+const modelsTTL = 10 * time.Minute
+
+// Recheck reads the vendor's model list again, now, after it answered a
+// request for model 404, and reports whether model is gone from it; it
+// is then left out (Gone) until a listing has it again. A list from
+// config or a preset is not the vendor's: nothing is rechecked.
+func (p *KeyProvider) Recheck(ctx context.Context, model string) bool {
+	p.mu.Lock()
+	if p.fixed {
+		p.mu.Unlock()
+		return false
+	}
+	defer p.mu.Unlock()
+	p.listedAt = time.Now()
+	if !p.listLocked(ctx) || slices.Contains(p.models, model) {
+		return false // there, or the list could not be read
+	}
+	if p.gone == nil {
+		p.gone = map[string]bool{}
+	}
+	p.gone[model] = true
+	return true
+}
+
+// Gone reports whether model was found gone by Recheck and no listing
+// since has it.
+func (p *KeyProvider) Gone(model string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.gone[model] {
+		return false
+	}
+	if slices.Contains(p.models, model) {
+		delete(p.gone, model)
+		return false
+	}
+	return true
 }
 
 // ModelInfo is the window the vendor's own /models reports for model, for
@@ -211,10 +253,17 @@ func (p *KeyProvider) Observe(*Account, *http.Response) {}
 func (p *KeyProvider) Models(ctx context.Context) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.fixed || time.Since(p.listedAt) < 10*time.Minute {
+	if p.fixed || time.Since(p.listedAt) < modelsTTL {
 		return p.models
 	}
 	p.listedAt = time.Now()
+	p.listLocked(ctx)
+	return p.models
+}
+
+// listLocked reads the vendor's /models into models, and reports whether
+// it could.
+func (p *KeyProvider) listLocked(ctx context.Context) bool {
 	var url string
 	f := p.order[len(p.order)-1] // Chat or Responses bases list models; prefer them
 	switch base := p.endpoints[f]; f {
@@ -230,7 +279,7 @@ func (p *KeyProvider) Models(ctx context.Context) []string {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return p.models
+		return false
 	}
 	_ = p.accts[0].Auth.Apply(ctx, req.Header)
 	if f == Anthropic {
@@ -242,7 +291,7 @@ func (p *KeyProvider) Models(ctx context.Context) []string {
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return p.models
+		return false
 	}
 	defer resp.Body.Close()
 	var list struct {
@@ -253,9 +302,9 @@ func (p *KeyProvider) Models(ctx context.Context) []string {
 		} `json:"data"`
 	}
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&list) != nil {
-		return p.models
+		return false
 	}
-	p.models = p.models[:0]
+	p.models = nil // a new list: callers may hold the old one
 	p.windows = map[string]int{}
 	for _, m := range list.Data {
 		p.models = append(p.models, m.ID)
@@ -263,5 +312,5 @@ func (p *KeyProvider) Models(ctx context.Context) []string {
 			p.windows[m.ID] = w
 		}
 	}
-	return p.models
+	return true
 }
