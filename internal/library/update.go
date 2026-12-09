@@ -94,6 +94,9 @@ func Update(ctx context.Context, e agentcfg.Env, names []string, o Options) (*Pl
 				}
 			}
 			pv.Commit = f.commit
+		case "catalog":
+			p.Skills = append(p.Skills, SkillItem{Name: n, Action: Skip, Reason: "installed from the catalog: update it with `paddock extensions update`", Source: pv})
+			continue
 		default:
 			p.Skills = append(p.Skills, SkillItem{Name: n, Action: Skip, Reason: "imported from an upload: nothing to pull from", Source: pv})
 			continue
@@ -125,6 +128,9 @@ func Update(ctx context.Context, e agentcfg.Env, names []string, o Options) (*Pl
 			}
 		case "agent":
 			got, _, err = fromAgents(e, []string{pv.Source}, projectOf(pv.Scope), now)
+		case "catalog":
+			p.MCP = append(p.MCP, MCPItem{Name: n, Action: Skip, Reason: "installed from the catalog: update it with `paddock extensions update`", Source: pv})
+			continue
 		default:
 			p.MCP = append(p.MCP, MCPItem{Name: n, Action: Skip, Reason: "added from " + pv.Kind + ": nothing to pull from", Source: pv})
 			continue

@@ -14,7 +14,7 @@ Paddock does not replace the agent programs. What a program can do by itself (it
 
 ## Find your way {#map}
 
-- **Using Paddock**: [conversations](conversations), [teams](teams), the [board and graph](board), [rules](rules) that start work by themselves, [deliverables](deliverables), [subscriptions](subscriptions), [routing](routing), the [agent programs](agents) and the [library](library).
+- **Using Paddock**: [conversations](conversations), [teams](teams), the [board and graph](board), [rules](rules) that start work by themselves, [deliverables](deliverables), [subscriptions](subscriptions), [routing](routing), the [agent programs](agents) and [extensions](extensions).
 - **Machines and phone**: the [Hub and other machines](hub), your [phone](phone), the [network proxy](proxy).
 - **Reference**: [keyboard shortcuts](shortcuts), the [command line](cli), [where data lives](data), [privacy and security](privacy), [troubleshooting](troubleshooting) and the [FAQ](faq).
 

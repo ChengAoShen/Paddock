@@ -36,6 +36,9 @@ type state struct {
 	// secrets, by item and name.
 	open    string
 	secrets map[string]map[string]string
+	params  map[string]map[string]string
+	// peek is the skill of a collection whose SKILL.md shows, by item.
+	peek map[string]string
 	// unpicked are the skills of a collection taken out of its install,
 	// by item.
 	unpicked map[string]map[string]bool
@@ -49,7 +52,7 @@ type state struct {
 func view(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c)
 	st := ui.Local(root, "library", func() state {
-		return state{tab: tabSkills, secrets: map[string]map[string]string{}, unpicked: map[string]map[string]bool{}, busy: map[string]bool{}, errs: map[string]string{}}
+		return state{tab: tabSkills, secrets: map[string]map[string]string{}, params: map[string]map[string]string{}, peek: map[string]string{}, unpicked: map[string]map[string]bool{}, busy: map[string]bool{}, errs: map[string]string{}}
 	})
 	if !st.routed {
 		st.routed = true
@@ -80,6 +83,7 @@ func view(c *ui.Context, p *nui.Page) {
 		default:
 			catalogView(c, p, st, w)
 		}
+		openDetail(c, p, st, w)
 		if st.imp != nil {
 			if !importDialog(c, p, st.imp) {
 				st.imp = nil

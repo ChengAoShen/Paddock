@@ -1,0 +1,88 @@
+{
+  "Filesystem": {
+    "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.2", "{folder}"],
+    "params": [{"name": "folder", "hint": {"en": "The folder it may read and write, e.g. ~/Documents/notes", "zh": "允许它读写的文件夹，例如 ~/Documents/notes"}}]
+  },
+  "Git": {
+    "command": "uvx", "args": ["mcp-server-git==2026.12.5", "--repository", "{repository}"],
+    "params": [{"name": "repository", "hint": {"en": "The git repository's folder", "zh": "git 仓库所在的文件夹"}}]
+  },
+  "DBHub": {
+    "command": "npx", "args": ["-y", "@bytebase/dbhub@2.1.1", "--dsn", "{dsn}"],
+    "params": [{"name": "dsn", "hint": {"en": "The database's address, e.g. postgres://user:password@localhost:5432/db", "zh": "数据库地址，例如 postgres://user:password@localhost:5432/db"}}]
+  },
+  "MCP Toolbox for Databases": {
+    "command": "npx", "args": ["-y", "@toolbox-sdk/server@1.19.0", "--prebuilt={source}", "--stdio"],
+    "params": [{"name": "source", "hint": {"en": "The kind of database, e.g. postgres, mysql, bigquery", "zh": "数据库类型，例如 postgres、mysql、bigquery"}}],
+    "caveat": {"en": "Each kind of database reads its own environment variables (address, user, password); its README lists them. Set them in the library after installing.", "zh": "每种数据库读取自己的环境变量（地址、用户、密码），列表见它的 README。安装后在资料库里补上。"}
+  },
+  "Excel": {
+    "command": "uvx", "args": ["excel-mcp-server==2.4.0", "stdio", "--allow-dir", "{folder}"],
+    "params": [{"name": "folder", "hint": {"en": "The folder of the workbooks it may open", "zh": "允许它打开的工作簿所在文件夹"}}]
+  },
+  "Azure DevOps": {
+    "use": "remote",
+    "params": [{"name": "organization", "hint": {"en": "Your Azure DevOps organization's name", "zh": "你的 Azure DevOps 组织名"}}]
+  },
+  "GitMCP": {
+    "params": [
+      {"name": "owner", "hint": {"en": "The GitHub repository's owner", "zh": "GitHub 仓库的所有者"}},
+      {"name": "repo", "hint": {"en": "The GitHub repository's name", "zh": "GitHub 仓库名"}}
+    ]
+  },
+  "Serena": {
+    "manual": true,
+    "caveat": {"en": "Its README gives only how to install it (uv tool install) and points to its docs for the command a program starts; set it up by hand from its repository.", "zh": "它的 README 只写了怎么安装（uv tool install），程序启动它的命令在外部文档里；请按它的仓库手动设置。"}
+  },
+  "Zotero": {
+    "manual": true,
+    "caveat": {"en": "It is installed as a tool first (uv tool install zotero-mcp-server) and needs Zotero's local API turned on; set it up by hand from its repository.", "zh": "它要先作为工具安装（uv tool install zotero-mcp-server），还要打开 Zotero 的本地 API；请按它的仓库手动设置。"}
+  },
+  "Home Assistant": {
+    "manual": true,
+    "caveat": {"en": "Its README offers several ways to run it (an HTTP server, an add-on); set it up by hand from its repository.", "zh": "它的 README 给了几种运行方式（HTTP 服务、插件）；请按它的仓库手动设置。"}
+  },
+  "Docs MCP Server": {
+    "manual": true,
+    "caveat": {"en": "It runs as its own web server (http://localhost:6280) that programs connect to by URL; start it by hand from its repository.", "zh": "它作为独立的网页服务运行（http://localhost:6280），程序通过地址连接；请按它的仓库手动启动。"}
+  },
+  "Chrome MCP (hangwin)": {
+    "caveat": {"en": "The address is served by its Chrome extension: install the extension from its repository and keep Chrome open.", "zh": "这个地址由它的 Chrome 扩展提供：先按仓库说明安装扩展，并保持 Chrome 打开。"}
+  },
+  "Apify": {
+    "caveat": {"en": "This start command is from the package registry; its README gives the local server for Node.js 22 or newer.", "zh": "这条启动命令来自包注册表；README 写明本地服务需要 Node.js 22 或更新版本。"}
+  },
+  "Azure": {
+    "caveat": {"en": "The start command comes from Azure MCP's own docs, not this repository's README.", "zh": "启动命令来自 Azure MCP 自己的文档，不是这个仓库的 README。"}
+  },
+  "Auth0": {
+    "caveat": {"en": "Sign in once first: run npx @auth0/auth0-mcp-server init in a terminal.", "zh": "先登录一次：在终端里运行 npx @auth0/auth0-mcp-server init。"}
+  },
+  "Notion": {
+    "caveat": {"en": "The hosted address is from Notion's docs, not the repository's README (the repository's own server is no longer maintained).", "zh": "托管地址来自 Notion 的文档，不在仓库 README 里（仓库自带的本地服务已不再维护）。"}
+  },
+  "Sequential Thinking": {
+    "caveat": {"en": "The package name follows the reference servers' pattern; the repository's README does not spell it out.", "zh": "包名按参考服务的命名规律得出，仓库 README 没有直接写出。"}
+  },
+  "Google Workspace (community)": {
+    "caveat": {"en": "Its README offers several tool sets; this installs the core one (--tool-tier core).", "zh": "README 给了几档工具集；这里安装的是核心一档（--tool-tier core）。"}
+  },
+  "Slack": {"page": "https://docs.slack.dev/ai/slack-mcp-server"},
+  "Linear": {"page": "https://linear.app/docs/mcp"},
+  "Google Workspace (Gmail, Drive, Docs, Sheets, Slides, Calendar, Chat, Tasks)": {
+    "page": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "caveat": {"en": "Each product has its own address; this installs Gmail's. You also need an OAuth client in your own Google Cloud project.", "zh": "每个产品有自己的地址，这里安装的是 Gmail 的。还需要在你自己的 Google Cloud 项目里建一个 OAuth 客户端。"}
+  },
+  "millionco/react-doctor": {
+    "license": {"en": "MIT with added terms: using it as AI training data or selling it as a hosted service needs the author's written permission", "zh": "MIT 加附加条款：用作 AI 训练数据或作为托管服务出售，需要作者书面许可"}
+  },
+  "anthropics/skills": {
+    "license": {"en": "Per skill: docx, pdf, pptx and xlsx are source-available under Anthropic's own terms; most others Apache-2.0. See each skill's folder", "zh": "按技能而定：docx、pdf、pptx、xlsx 是源码可见、适用 Anthropic 自己的条款；其余多为 Apache-2.0。见各技能目录"}
+  },
+  "opendatalab/MinerU": {
+    "license": {"en": "Apache-2.0 with added terms: a commercial licence above 100M monthly users or USD 20M monthly revenue; online services must credit it", "zh": "Apache-2.0 加附加条款：月活超过 1 亿或月收入超过 2000 万美元需要商业许可；在线服务须注明出处"}
+  },
+  "yang0/handraw-style": {
+    "license": {"en": "MIT with an attribution requirement: what you make from it credits the author and links the repository", "zh": "MIT 加署名要求：衍生作品须注明作者并附仓库链接"}
+  }
+}
