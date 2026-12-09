@@ -330,7 +330,7 @@ func nodeLabel(n client.FlowNode) string {
 	switch {
 	case n.ID == "a:":
 		label = nui.T("Other conversations")
-	case label == "Outside Paddock" || label == "Another conversation":
+	case label == "Outside Paddock" || label == "Another conversation" || label == client.NoAccountLabel:
 		label = nui.T(label)
 	case n.Col == client.ColAsk && roleNames[strings.ToLower(label)] != "":
 		// A team's own role names ("Lead", "Reviewer"), which the Hub

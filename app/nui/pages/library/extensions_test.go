@@ -350,3 +350,20 @@ func TestExtensionsCollectionPeek(t *testing.T) {
 	tt.Frame()
 	has(t, tt, "brainstorming · SKILL.md", "Hide")
 }
+
+// While a removal runs the detail says so, not that it downloads.
+func TestBusyWords(t *testing.T) {
+	nui.SetLang("en")
+	skill := client.CatalogItem{Kind: "skill", Repo: "a/b", Installed: "abc1234"}
+	if got := busyWords(skill, false); got == "Removing…" {
+		t.Errorf("an install says %q", got)
+	}
+	if got := busyWords(skill, true); got != "Removing…" {
+		t.Errorf("a removal says %q", got)
+	}
+	nui.SetLang("zh")
+	defer nui.SetLang("en")
+	if got := busyWords(skill, true); got != "正在移除…" {
+		t.Errorf("zh: %q", got)
+	}
+}

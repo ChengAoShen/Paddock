@@ -625,11 +625,7 @@ func detailFoot(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 	}
 	if busy {
 		ui.Spinner(c).Size(12, 12)
-		msg := nui.T("Installing…")
-		if it.Kind == "skill" {
-			msg = nui.T("Downloading from {0}…", repoText(it))
-		}
-		ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
+		ui.Text(c, busyWords(it, st.removing[it.ID])).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
 	} else if it.Installed != "" {
 		if nui.Btn(c, nui.T("Remove"), "", nui.BtnDanger, nui.BtnMd).Clicked() {
 			remove(p, st, it)
@@ -659,6 +655,18 @@ func detailFoot(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 		install(p, st, it, false)
 	}
+}
+
+// busyWords says what the detail's install or removal is doing (it
+// said "Downloading from …" while a removal ran).
+func busyWords(it client.CatalogItem, removing bool) string {
+	switch {
+	case removing:
+		return nui.T("Removing…")
+	case it.Kind == "skill":
+		return nui.T("Downloading from {0}…", repoText(it))
+	}
+	return nui.T("Installing…")
 }
 
 // licenseWords is a licence in plain words.

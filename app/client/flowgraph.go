@@ -105,6 +105,9 @@ func accountFor(w *Workspace, provider, id string) *Account {
 
 // FoldFlow folds w's flow for window into the graph; a window with no
 // traffic gives the configuration's graph.
+// NoAccountLabel names the flow's box for requests no account took.
+const NoAccountLabel = "No account took them"
+
 func FoldFlow(w *Workspace, window string) FlowGraph {
 	var edges []FlowEdge
 	if w.Flow != nil {
@@ -242,6 +245,11 @@ func FoldFlow(w *Workspace, window string) FlowGraph {
 			}
 			if n.Label == "" {
 				n.Label = e.Provider
+			}
+			if n.Label == "" {
+				// No account took them (a model no subscription serves):
+				// said so, not a nameless box that looks served.
+				n.Label = NoAccountLabel
 			}
 		})
 		tokens := e.InputTokens + e.OutputTokens

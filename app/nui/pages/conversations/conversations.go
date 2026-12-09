@@ -75,11 +75,12 @@ type rowsResult struct {
 func view(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	w := p.Workspace()
-	// /sessions?import=1 (after setting up this machine, or the palette)
+	// /sessions?import=1 (the palette) or ?import=first (after setting up)
 	// opens the import sheet once.
-	if p.Query("import") != "" {
+	// ?import=first: after setting up, closed again if nothing is found.
+	if q := p.Query("import"); q != "" {
 		p.Replace("/sessions")
-		openImport(p)
+		openImport(p, q == "first")
 	}
 	f := &saved
 	q := strings.TrimSpace(f.q)
@@ -161,7 +162,7 @@ func view(c *ui.Context, p *nui.Page) {
 		notice(c, p)
 		body()
 		if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnMd).Margin(12, 0).Clicked() {
-			openImport(p)
+			openImport(p, false)
 		}
 		return
 	}
@@ -177,7 +178,7 @@ func view(c *ui.Context, p *nui.Page) {
 				archSeg(c, f)
 				ui.Spacer(c)
 				if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnSm).Clicked() {
-					openImport(p)
+					openImport(p, false)
 				}
 			})
 			ui.Row(c).Gap(8).Wrap().Children(func() {

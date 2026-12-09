@@ -110,29 +110,6 @@ func waitEvent(t *testing.T, m *Manager, id string, since int64, kind string) Ev
 	}
 }
 
-func lastSeq(t *testing.T, m *Manager, id string) int64 {
-	evs, err := m.store.ReadEvents(id, 0)
-	if err != nil || len(evs) == 0 {
-		return 0
-	}
-	return evs[len(evs)-1].Seq
-}
-
-func waitStatus(t *testing.T, m *Manager, id, status string) Meta {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	var meta Meta
-	for time.Now().Before(deadline) {
-		meta, _ = m.Session(id)
-		if meta.Status == status {
-			return meta
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("session %s: status %s, want %s", id, meta.Status, status)
-	return meta
-}
-
 // TestTerminalShell: a shell terminal in the session's directory with
 // several viewers: the size a viewer brings reaches the program (which
 // sees SIGWINCH), input from one is seen by all, a read-only viewer can

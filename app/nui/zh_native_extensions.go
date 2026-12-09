@@ -105,9 +105,10 @@ func init() {
 		"No program here gets it.":                                 "这里没有程序会拿到它。",
 		"Open its repository":                                      "打开它的仓库",
 		"Downloading from {0}…":                                    "正在从 {0} 下载…",
+		"Removing…":                                                "正在移除…",
 		"Fill in the values it needs to install it.":               "填好需要的值后才能安装。",
 		"Details":               "详情",
-		"Update available":      "有更新",
+		"Update available":      "可更新",
 		"From the catalog: {0}": "来自推荐目录：{0}",
 	} {
 		zhNative[en] = zh

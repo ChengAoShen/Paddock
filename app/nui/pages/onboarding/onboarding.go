@@ -57,7 +57,7 @@ func view(c *ui.Context, p *nui.Page) {
 		p.App.Refresh()
 		if st.choice == "live" {
 			// This machine: offer the conversations its agents already had.
-			p.Replace("/sessions?import=1")
+			p.Replace("/sessions?import=first")
 			return
 		}
 		p.Replace("/board")

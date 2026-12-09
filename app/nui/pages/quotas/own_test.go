@@ -163,3 +163,25 @@ func TestOwnOutNotCounted(t *testing.T) {
 		t.Fatalf("8 accounts, 7 of them available: %q", texts[:12])
 	}
 }
+
+// On a phone Refresh is an icon of the head's size, as Add beside it: its
+// icon was given the button's size (30), drawn as large as the title.
+func TestRefreshOnPhoneIsSmall(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	resetAdd()
+	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.PhoneView("/quotas"), 402, 874)
+	tt.Frame()
+	tt.Frame()
+	r, ok := tt.Find("Refresh")
+	if !ok {
+		t.Fatalf("no Refresh: %q", tt.Texts())
+	}
+	if r.H > 32 || r.W > 32 {
+		t.Errorf("Refresh is %vx%v", r.W, r.H)
+	}
+}

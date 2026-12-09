@@ -204,7 +204,7 @@ func installSkills(ctx context.Context, e agentcfg.Env, it CatalogItem, names []
 	defer cleanup()
 	var cands []candidate
 	for _, s := range skills {
-		dir := filepath.Join(root, filepath.FromSlash(s.Path))
+		dir := filepath.Join(root, filepath.FromSlash(repoPath(s.Path)))
 		fm, _, err := readSkillMD(dir)
 		if err != nil {
 			return nil, catErr("name-mismatch", "%s: %v", s.Name, err)
@@ -622,7 +622,7 @@ func skillChanges(ctx context.Context, e agentcfg.Env, it CatalogItem, src *sour
 		if err != nil {
 			return err
 		}
-		now, err := fileSums(filepath.Join(root, filepath.FromSlash(s.Path)))
+		now, err := fileSums(filepath.Join(root, filepath.FromSlash(repoPath(s.Path))))
 		if err != nil {
 			return err
 		}

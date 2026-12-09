@@ -1,6 +1,7 @@
 package conversations_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +33,35 @@ func TestImportSaysWhichMachine(t *testing.T) {
 		}
 		if got := tt.HasText("Conversations found on Studio Mac"); got != tc.says {
 			t.Errorf("%s: says where %v, want %v: %q", tc.src.Kind(), got, tc.says, tt.Texts())
+		}
+		a.Close()
+		b.Close()
+	}
+}
+
+// noHistories is a machine whose agents have no conversations of their own.
+type noHistories struct{ *client.Mock }
+
+func (noHistories) Importable(context.Context) ([]client.ImportCandidate, error) { return nil, nil }
+
+// After setting up this machine the sheet opens by itself only to offer
+// something: with nothing found it closes (a new person met an empty
+// "Nothing new to import" first); opened by hand it says so.
+func TestImportAfterSetUpQuietWhenEmpty(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	for _, tc := range []struct {
+		start string
+		shown bool
+	}{{"/sessions?import=first", false}, {"/sessions?import=1", true}} {
+		b := nui.NewSourceBackend(noHistories{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+		a := nui.New(b, nui.Options{Start: tc.start, Sync: true})
+		tt := ui.NewTester(a.View, 1440, 1000)
+		for range 4 {
+			tt.Frame()
+		}
+		if got := tt.HasText("Nothing new to import"); got != tc.shown {
+			t.Errorf("%s: empty sheet shown %v, want %v", tc.start, got, tc.shown)
 		}
 		a.Close()
 		b.Close()

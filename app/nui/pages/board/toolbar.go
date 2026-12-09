@@ -81,7 +81,7 @@ const (
 	foldNone      fold = iota
 	foldViewWords      // the views show icons alone
 	foldSortShort      // the sort says a short word
-	foldSortIcon       // the sort's short word counted at its least (it truncates: sortDropdown)
+	foldSortIcon       // the sort shows its icon alone (its name in the tooltip)
 	foldIcons          // New team shows its icon alone too
 	foldFilters        // the filters go into the ⋯ menu
 	foldSort           // the sort too
@@ -319,6 +319,11 @@ func sortDropdown(c *ui.Context, lv fold) {
 	o := nui.DropdownOpts{Icon: "unfold_more", Label: ""}
 	if lv >= foldSortShort {
 		o.Text = nui.T(sortShort[curSort()])
+	}
+	// Counted at its icon, it shows its icon: the short word cut to
+	// "Attent…" read as a fault (English, 1440 wide).
+	if lv >= foldSortIcon {
+		o.IconOnly = true
 	}
 	sortChoice(c, o).Tooltip(nui.T("Sort") + " · " + nui.T(graph.SortWords[curSort()])).Label(nui.T("Sort")).MinWidth(0).Shrink(1)
 }

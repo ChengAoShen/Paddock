@@ -378,10 +378,15 @@ func remove(p *nui.Page, st *state, it client.CatalogItem) {
 		return
 	}
 	st.busy[it.ID] = true
+	if st.removing == nil {
+		st.removing = map[string]bool{}
+	}
+	st.removing[it.ID] = true
 	go func() {
 		err := ci.RemoveCatalog(context.Background(), it.ID)
 		p.App.Update(func() {
 			delete(st.busy, it.ID)
+			delete(st.removing, it.ID)
 			if err != nil {
 				st.errs[it.ID] = errWords(err, it)
 			}

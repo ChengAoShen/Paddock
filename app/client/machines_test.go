@@ -210,3 +210,25 @@ func TestMockMachines(t *testing.T) {
 		}
 	}
 }
+
+// On the Hub itself the programs' machine is the Hub's as the device list
+// names it ("Studio", its label), not this computer's host name: the
+// machine field of New task matched no machine and showed none.
+func TestLiveProgramsOnHubsShownName(t *testing.T) {
+	srv, _ := nodesHub(t, true)
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	w, err := l.Workspace(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, d := range w.Devices {
+		names[d.Name] = true
+	}
+	for _, p := range w.Programs {
+		if p.Device != "Studio" || !names[p.Device] {
+			t.Errorf("program %s is on %q; machines %v", p.ID, p.Device, names)
+		}
+	}
+}
