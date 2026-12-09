@@ -284,8 +284,10 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return Meta{}, fmt.Errorf("%s is not a directory", dir)
+	// Bounded: a folder macOS holds while it asks at this machine (from
+	// another device nobody sees the question) fails at once with why.
+	if err := CheckDirSoon(dir); err != nil {
+		return Meta{}, err
 	}
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,

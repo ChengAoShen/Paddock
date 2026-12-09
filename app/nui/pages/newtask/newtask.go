@@ -570,6 +570,10 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 			f.busy = false
 			if err != nil {
 				f.err = nui.ErrText(err)
+				if strings.Contains(err.Error(), "has not allowed Paddock to read") {
+					_, machine := pickMachine(w, f)
+					f.err = folderErrText(err, machine)
+				}
 				return
 			}
 			switch {
