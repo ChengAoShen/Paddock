@@ -134,6 +134,7 @@ func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
 		added += n
 		restart = restart || !found
 	}
+	g.adopt() // the accounts back in the pool get what was saved of them
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"added": added, "restart": restart})
 }
@@ -166,6 +167,7 @@ func (g *Gateway) addHome(kind, home string) (added, restart bool) {
 	if found {
 		g.log.Info("account signed in", "kind", kind, "home", home, "added", n)
 	}
+	g.adopt() // a person signed in again gets their saved history now
 	return n > 0, !found
 }
 
