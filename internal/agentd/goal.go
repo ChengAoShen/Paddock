@@ -93,7 +93,7 @@ type SessionGoal struct {
 	Round     int       `json:"round,omitempty"`
 	MaxRounds int       `json:"max_rounds,omitempty"`
 	Started   time.Time `json:"started"`
-	Ended     time.Time `json:"ended,omitempty"`
+	Ended     time.Time `json:"ended,omitzero"`
 	Reason    string    `json:"reason,omitempty"`
 	Note      string    `json:"note,omitempty"`
 	// What the program reports it used on it (Codex), when it does.
@@ -250,6 +250,11 @@ func (s *Session) beginGoal(started time.Time) {
 		}
 		return true
 	})
+	if ok && s.meta.Title == "" {
+		// Named after the goal, not its "/goal …" prompt (nor the title
+		// Claude Code then gives it, "/goal").
+		s.meta.Title, s.meta.TitleKept = PromptTitle(g.Objective), true
+	}
 	s.mu.Unlock()
 	if !ok {
 		return
