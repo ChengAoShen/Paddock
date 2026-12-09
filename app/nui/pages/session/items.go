@@ -102,7 +102,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	anchored := anchoredItems(ss, w)
 	var heads map[int]*turn
 	var hidden map[int]bool
-	if !sec && !p.App.Settings().KeepTurnsOpen {
+	if !sec && p.App.Settings().FoldTurns {
 		heads, hidden = turnsOf(items, st, w) // turns.go
 	}
 	var files map[int][]fileSum

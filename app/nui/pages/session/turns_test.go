@@ -37,8 +37,8 @@ func TestTurnFiles(t *testing.T) {
 }
 
 // A finished turn folds to the message, "Worked for …" and its answer;
-// the line opens it; the last turn stays as it is; the setting keeps
-// them all open.
+// the line opens it; the last turn stays as it is. Folding is chosen in
+// the page's ⋯: without it every turn shows all its work.
 func TestFinishedTurnsFold(t *testing.T) {
 	now := time.Now()
 	turns := func(m *client.Mock) client.Source {
@@ -57,6 +57,11 @@ func TestFinishedTurnsFold(t *testing.T) {
 	a, _ := newAppOn(t, turns, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
+	if tt.HasText("Worked for 4 min") || !tt.HasText("Read early.go") {
+		t.Fatalf("turns fold without being asked: %q", tt.Texts())
+	}
+	a.SaveSettings(func(s *nui.Settings) { s.FoldTurns = true })
+	tt.Frame()
 	for _, s := range []string{"first ask", "Worked for 4 min", "first answer", "second ask", "Read late.go", "second answer"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q: %q", s, tt.Texts())
@@ -72,7 +77,7 @@ func TestFinishedTurnsFold(t *testing.T) {
 	if !tt.HasText("Read early.go") {
 		t.Error("the turn did not open")
 	}
-	a.SaveSettings(func(s *nui.Settings) { s.KeepTurnsOpen = true })
+	a.SaveSettings(func(s *nui.Settings) { s.FoldTurns = false })
 	states["a-backend"].open = map[string]bool{}
 	tt.Frame()
 	if !tt.HasText("Read early.go") || tt.HasText("Worked for") {
