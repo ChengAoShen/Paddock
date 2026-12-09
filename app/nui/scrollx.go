@@ -84,7 +84,7 @@ func codeBlock(c *ui.Context, b *markdown.CodeBlockView, th *markdown.Theme) {
 	box.Children(func() {
 		head := ui.Row(c).AlignItems(ui.Center).Padding(0.35*fs, 0.4*fs, 0, pad*fs)
 		head.Children(func() {
-			ui.Text(c, b.Language).FontSize(0.8*fs).TextColor(muted).Unselectable()
+			ui.Text(c, b.Language).FontSize(0.8 * fs).TextColor(muted).Unselectable()
 			ui.Spacer(c)
 			b.CopyButton(c)
 		})
