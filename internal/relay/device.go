@@ -128,7 +128,7 @@ func (d *DeviceConn) serve(ctx context.Context, ws *websocket.Conn) {
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())
 	go pinger(sctx, ws, func() time.Time { return time.Unix(0, last.Load()) })
-	resend := time.NewTicker(resendAfter)
+	resend := time.NewTicker(resendAfter())
 	defer resend.Stop()
 	go func() {
 		for {
