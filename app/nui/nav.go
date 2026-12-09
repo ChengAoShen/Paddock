@@ -55,6 +55,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 					}
 					Count(c, sessions)
 				}, inbox)
+				a.navItem(c, k, rail, head, "/rules", "bolt", T("Rules"), nil, 0)
 				a.navItem(c, k, rail, head, "/quotas", "chart", T("Subscriptions"), nil, 0)
 				a.navItem(c, k, rail, head, "/routing", "routes", T("Routing & groups"), nil, 0)
 				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)

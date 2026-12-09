@@ -67,7 +67,7 @@ func TestStoppedConversationResumesFromItsRow(t *testing.T) {
 // The sidebar's row menu and the board's Stopped column resume too.
 func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000) // the sidebar row is below the nav items
 	tt.Frame()
 	if err := tt.RightClick("Document the pool's quota windows"); err != nil {
 		t.Fatalf("not in the sidebar: %v", err)

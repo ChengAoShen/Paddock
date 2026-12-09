@@ -98,6 +98,7 @@ func view(c *ui.Context, p *nui.Page) {
 	nui.CardList(c, func() {
 		row("laptopcomputer.and.iphone", nui.T("Devices"), nil, "/devices")
 		row("photo.on.rectangle", nui.T("Deliverables"), func() { nui.Faint(c, itoa(len(w.Deliverables))) }, "/deliverables")
+		row("bolt", nui.T("Rules"), nil, "/rules")
 	}).MarginTop(8)
 	sample(c, p, w.Source)
 	// One row: its own name is its head (a "Settings" head over a
