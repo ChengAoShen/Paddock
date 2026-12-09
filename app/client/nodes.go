@@ -356,6 +356,26 @@ func (l *Live) nodeName(device string) string {
 	if device == l.machine() || device == hostname() {
 		return ""
 	}
+	// The pages name a machine as the device list shows it: the label
+	// someone gave it, or the Hub's own computer name. The Hub knows its
+	// nodes by their own names and itself by none: "ChengAo's Mac Mini",
+	// the Hub's label, was sent as a node and refused ("no node …").
+	l.mu.Lock()
+	w := l.seen
+	l.mu.Unlock()
+	if w != nil {
+		for _, d := range w.Devices {
+			if d.Kind == "phone" || (d.Name != device && d.ID != device) {
+				continue
+			}
+			if d.Kind == "hub" {
+				return ""
+			}
+			if n, ok := strings.CutPrefix(d.ID, "node:"); ok {
+				return n
+			}
+		}
+	}
 	return device
 }
 
