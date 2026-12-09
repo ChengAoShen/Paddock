@@ -73,6 +73,12 @@ type Goal struct {
 	TokensUsed  int64 `json:"tokens_used,omitempty"`
 	TokenBudget int64 `json:"token_budget,omitempty"`
 	Seconds     int64 `json:"seconds,omitempty"`
+	// Check is the shell command that must exit 0, in the session's
+	// folder, for the goal to be done once the agent says it is; Checking
+	// while it runs; Checks counts its failures.
+	Check    string `json:"check,omitempty"`
+	Checking bool   `json:"checking,omitempty"`
+	Checks   int    `json:"checks,omitempty"`
 }
 
 // Goal states (Goal.Status) and who runs it (Goal.By).
@@ -98,6 +104,9 @@ const (
 	// The agent stopped without saying the goal was met: Resume sets it
 	// again, Stop ends it.
 	GoalReasonUnconfirmed = "unconfirmed"
+	// Its check kept failing after the agent said it was done (Note: how
+	// it failed): Resume gives more rounds.
+	GoalReasonCheck = "check"
 )
 
 // Goal actions (BackgroundOps.ControlGoal).
@@ -123,6 +132,22 @@ type Review struct {
 	Running  bool            `json:"running,omitempty"`
 	Text     string          `json:"text,omitempty"`
 	Findings []ReviewFinding `json:"findings,omitempty"`
+	// Another agent's review (review.go): ID for Send back; By its name,
+	// Program and Model what it runs, Reviewer its session; Verdict
+	// approve or revise; Error why it failed. Sent: its findings went to
+	// the author; Auto: a rule's review (they went by themselves), Round
+	// of Rounds.
+	ID       string `json:"id,omitempty"`
+	By       string `json:"by,omitempty"`
+	Program  string `json:"program,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Reviewer string `json:"reviewer,omitempty"`
+	Verdict  string `json:"verdict,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Sent     bool   `json:"sent,omitempty"`
+	Auto     bool   `json:"auto,omitempty"`
+	Round    int    `json:"round,omitempty"`
+	Rounds   int    `json:"rounds,omitempty"`
 }
 
 // ReviewFinding is one finding of a review: in File, lines Start to End.
@@ -144,7 +169,8 @@ type BackgroundOps interface {
 	// ControlGoal sets, pauses, resumes or stops the session's goal (a
 	// Goal* action) at once, whatever the agent is doing, for any program:
 	// agentd runs it as the program's own goal or as Paddock's rounds.
-	ControlGoal(ctx context.Context, sessionID, action, objective string) error
+	// With GoalSet, check (at most one) is the goal's Check.
+	ControlGoal(ctx context.Context, sessionID, action, objective string, check ...string) error
 }
 
 // Commands of Codex's that Paddock's menus send as messages, to Paddock's
@@ -171,8 +197,12 @@ func (l *Live) StopBackground(ctx context.Context, id, tid string) error {
 	return oldHub(err)
 }
 
-func (l *Live) ControlGoal(ctx context.Context, id, action, objective string) error {
-	err := l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/goal", map[string]string{"action": action, "objective": objective}, nil)
+func (l *Live) ControlGoal(ctx context.Context, id, action, objective string, check ...string) error {
+	body := map[string]string{"action": action, "objective": objective}
+	if c := strings.TrimSpace(strings.Join(check, "")); c != "" && action == GoalSet {
+		body["check"] = c
+	}
+	err := l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/goal", body, nil)
 	return oldHub(err)
 }
 

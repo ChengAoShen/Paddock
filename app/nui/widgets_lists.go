@@ -698,6 +698,18 @@ func (a *App) HoverCard(c *ui.Context, anchor ui.Element, n TreeNode) {
 	})
 }
 
+// AgentNote is an agent in a few words: a sub-agent's state, what the
+// agent is doing ("Wants to run npm install"), else its state.
+func AgentNote(ag client.Agent) string {
+	switch {
+	case ag.Role == client.RoleSubagent:
+		return T("Sub-agent") + " · " + StatusText(ag.Status)
+	case ag.Activity != "":
+		return ShortPaths(ag.Activity)
+	}
+	return StatusText(ag.Status)
+}
+
 func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
 	k := Tok(c)
 	w := a.Workspace()
@@ -755,6 +767,11 @@ func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
 					t.Font(Mono)
 				}
 			})
+		}
+		if ag != nil {
+			// What it is doing, or its state: the line under its name the
+			// session page's agent tree had.
+			ui.Text(c, AgentNote(*ag)).FontSize(FSXs).TextColor(k.Text2).Wrap().MaxLines(2)
 		}
 		row(T("Model"), model, true)
 		row(T("Machine"), device, false)

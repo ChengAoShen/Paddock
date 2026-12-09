@@ -1,25 +1,18 @@
 package session
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/nui"
 )
 
-// colApp is newApp on a session, idle, with the tree unfolded, in a 1440
-// wide window.
+// colApp is newApp on a session, idle, in a 1440 wide window.
 func colApp(t *testing.T, start string) (*nui.App, *ui.Tester) {
 	t.Helper()
-	treeRail, railLoaded = false, false
 	a, _ := newAppOn(t, idle, start, false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
@@ -48,10 +41,11 @@ func TestFocusedColumnInView(t *testing.T) {
 		t.Helper()
 		frames(tt, 40)
 		x := cs.scroll.X
-		view := 1440 - nui.NavW - 3*nui.InsetPx - treeW - nui.Gap
-		left := float32(cs.focus) * (colMin + nui.Gap)
-		if cs.scroll.MaxX <= 0 || left < x-1 || left+colMin > x+float32(view)+1 {
-			t.Fatalf("column %d (%v..%v) not in view at %v (+%d), max %v", cs.focus, left, left+colMin, x, view, cs.scroll.MaxX)
+		view := float32(1440 - nui.NavW - 3*nui.InsetPx)
+		cw := colWidth(view, len(cs.ids))
+		left := float32(cs.focus) * (cw + nui.Gap)
+		if cs.scroll.MaxX <= 0 || left < x-1 || left+cw > x+view+1 {
+			t.Fatalf("column %d (%v..%v) not in view at %v (+%v), max %v", cs.focus, left, left+cw, x, view, cs.scroll.MaxX)
 		}
 	}
 	inView()
@@ -79,27 +73,42 @@ func wantCols(t *testing.T, a *nui.App, focus string, ids ...string) {
 	}
 }
 
-// headerOf is where the header of the conversation of agent role shows:
-// the bounds of its name.
-func treeRowAt(t *testing.T, tt *ui.Tester, prefix string) ui.Rect {
-	t.Helper()
+func navRow(tt *ui.Tester, name string) (ui.Rect, bool) {
 	for _, x := range tt.AccessAll() {
-		if strings.HasPrefix(x.Name, prefix) && x.Bounds.X > 200 {
-			return x.Bounds
+		if x.Name == name && x.Bounds.X < nui.NavW {
+			return x.Bounds, true
 		}
 	}
-	t.Fatalf("no %q row: %q", prefix, tt.Texts())
+	return ui.Rect{}, false
+}
+
+// navRowAt is where the sidebar's tree has the row named name.
+func navRowAt(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	if r, ok := navRow(tt, name); ok {
+		return r
+	}
+	t.Fatalf("no %q row in the sidebar: %q", name, tt.Texts())
 	return ui.Rect{}
 }
 
 // One conversation is the page as before: no second column, the
-// conversation's panel to the window's right edge.
+// conversation's panel from the sidebar to the window's right edge.
 func TestOneColumnFillsTheArea(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
 	wantCols(t, a, "a-lead", "a-lead")
 	r, ok := tt.Find("Split")
 	if !ok || r.X < 900 {
 		t.Fatalf("the header's Split is not at the right of a wide column: %v %v", r, ok)
+	}
+	// No agent tree column between the sidebar and the conversation.
+	if n, ok := tt.Find("Coordinator"); !ok || n.X > nui.NavW+3*nui.InsetPx+80 {
+		t.Fatalf("the header's name is not right after the sidebar: %v %v", n, ok)
+	}
+	for _, s := range []string{"This agent tree", "Agent tree", "Fold the agent tree · ⌥⌘T"} {
+		if tt.HasText(s) {
+			t.Errorf("%q is still on the page", s)
+		}
 	}
 	if nui.CloseColumn(a) {
 		t.Error("⌘W closed the only column (it hides the window)")
@@ -116,10 +125,6 @@ func TestOpenBesideHook(t *testing.T) {
 	if !tt.HasText("Coordinator") || !tt.HasText("Backend") {
 		t.Fatalf("both conversations do not show: %q", tt.Texts())
 	}
-	// The tree marks the focused column's agent.
-	if !tt.HasText("Current conversation") {
-		t.Errorf("no current row in the tree: %q", tt.Texts())
-	}
 	nui.OpenBeside(a, "a-docs")
 	frames(tt, 3)
 	wantCols(t, a, "a-docs", "a-lead", "a-backend", "a-docs")
@@ -132,12 +137,12 @@ func TestOpenBesideHook(t *testing.T) {
 	wantCols(t, a, "a-ci", "a-lead", "a-ci", "a-backend", "a-docs")
 }
 
-// "Open beside" in a row's menu, and a ⌘-click on the tree's row, open a
+// "Open beside" in a sidebar row's menu, and a ⌘-click on the row, open a
 // column; a plain click replaces the focused column's conversation.
 func TestOpenBesideMenuAndCmdClick(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
-	r := treeRowAt(t, tt, "Backend · Codex")
-	tt.RightClickAt(r.X+r.W/3, r.Y+r.H/2)
+	r := navRowAt(t, tt, "Backend")
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	if err := tt.ChooseMenuItem("Open beside"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Menu())
@@ -145,15 +150,80 @@ func TestOpenBesideMenuAndCmdClick(t *testing.T) {
 	frames(tt, 3)
 	wantCols(t, a, "a-backend", "a-lead", "a-backend")
 
-	r = treeRowAt(t, tt, "Security review · OpenCode")
-	tt.ClickAtWith(ui.Cmd, r.X+r.W/3, r.Y+r.H/2)
+	r = navRowAt(t, tt, "Security review")
+	tt.ClickAtWith(ui.Cmd, r.X+r.W/2, r.Y+r.H/2)
 	frames(tt, 3)
 	wantCols(t, a, "a-review", "a-lead", "a-backend", "a-review")
 
-	r = treeRowAt(t, tt, "Sign-in page · Antigravity CLI")
-	tt.ClickAt(r.X+r.W/3, r.Y+r.H/2)
+	r = navRowAt(t, tt, "Sign-in page")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	frames(tt, 3)
 	wantCols(t, a, "a-frontend", "a-lead", "a-backend", "a-frontend")
+}
+
+// A column's ⋯ has "Close this column" while more than one is open; it
+// closes that column, focused or not.
+func TestCloseColumnFromMenu(t *testing.T) {
+	a, tt := colApp(t, "/session/a-lead")
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if slices.Contains(tt.Menu(), "Close this column") {
+		t.Errorf("one column has Close: %q", tt.Menu())
+	}
+	tt.CloseMenu()
+	nui.OpenBeside(a, "a-backend")
+	nui.OpenBeside(a, "a-docs")
+	frames(tt, 3)
+	wantCols(t, a, "a-docs", "a-lead", "a-backend", "a-docs")
+	closeColumnOf(a, "a-backend") // not the focused one
+	frames(tt, 2)
+	wantCols(t, a, "a-docs", "a-lead", "a-docs")
+	var more []ui.Rect
+	for _, x := range tt.AccessAll() {
+		if x.Name == "More" && x.Bounds.X > nui.NavW && x.Bounds.Y < nui.BarH+64 { // the headers'
+			more = append(more, x.Bounds)
+		}
+	}
+	if len(more) != 2 {
+		t.Fatalf("%d ⋯ buttons, want one a column", len(more))
+	}
+	r := more[0] // the first column's (not focused)
+	// One click focuses the column and opens its ⋯ (the page is kept as
+	// the route goes to the column's conversation).
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	wantCols(t, a, "a-lead", "a-lead", "a-docs")
+	if err := tt.ChooseMenuItem("Close this column"); err != nil {
+		t.Fatalf("one click did not open the unfocused column's ⋯: %v: %q", err, tt.Menu())
+	}
+	frames(tt, 3)
+	wantCols(t, a, "a-docs", "a-docs")
+}
+
+// Columns that overflow leave at least a quarter of the next one in view,
+// never a sliver.
+func TestColumnWidthLeavesNoSliver(t *testing.T) {
+	for _, area := range []float32{1196, 1100, 1064, 1300, 1600, 2400, 700} {
+		for n := 2; n <= 6; n++ {
+			cw := colWidth(area, n)
+			if float32(n)*cw+float32(n-1)*nui.Gap <= area+1 {
+				if cw < colMin {
+					t.Errorf("%v/%d: %v, under colMin", area, n, cw)
+				}
+				continue
+			}
+			k := float32(int((area + nui.Gap) / (cw + nui.Gap)))
+			if rest := area - k*(cw+nui.Gap); rest < cw/4-1 {
+				t.Errorf("%v/%d: columns %v wide leave %v of the next", area, n, cw, rest)
+			}
+		}
+	}
+	// Two share a 1440 window.
+	if cw := colWidth(1440-nui.NavW-3*nui.InsetPx, 2); cw < colMin || cw > 600 {
+		t.Errorf("two at 1440: %v", cw)
+	}
 }
 
 // ⌥⌘← and ⌥⌘→ move the focus, ⌘W closes the focused column, the next one
@@ -198,81 +268,32 @@ func TestClickFocusesColumn(t *testing.T) {
 	wantCols(t, a, "a-lead", "a-lead", "a-backend")
 }
 
-// The tree folds to a rail of marks and back, by its button and ⌥⌘T; a
-// click on the rail opens the agent's conversation.
-func TestTreeRail(t *testing.T) {
-	a, tt := colApp(t, "/session/a-lead")
-	if err := tt.Click("Fold the agent tree · ⌥⌘T"); err != nil {
-		t.Fatal(err)
-	}
+// One click in an unfocused column's composer focuses the column and the
+// field: what is typed next goes to that conversation.
+func TestClickTypesInUnfocusedColumn(t *testing.T) {
+	a, m := newAppOn(t, idle, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 2)
-	if !treeRail || tt.HasText("This agent tree") {
-		t.Fatalf("not folded: %v %q", treeRail, tt.Texts())
-	}
-	var saved bool
-	if !a.LoadPref(railKey, &saved) || !saved {
-		t.Error("the choice is not kept")
-	}
-	if err := tt.Click("Backend · Codex"); err != nil {
-		t.Fatalf("no rail row: %v", err)
-	}
+	nui.OpenBeside(a, "a-backend")
 	frames(tt, 3)
-	wantCols(t, a, "a-backend", "a-backend")
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyT)
+	var field ui.Rect
+	for _, x := range tt.AccessAll() {
+		if x.Name == "Send a message" && (field.W == 0 || x.Bounds.X < field.X) {
+			field = x.Bounds
+		}
+	}
+	if field.W == 0 || field.X > 900 {
+		t.Fatalf("no composer in the first column: %v", field)
+	}
+	n := len(detail(t, m, "a-lead").Items)
+	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.Frame()
+	wantCols(t, a, "a-lead", "a-lead", "a-backend")
+	tt.Type("Check the lock")
+	tt.Key(0, ui.KeyEnter)
 	frames(tt, 2)
-	if treeRail || !tt.HasText("This agent tree") {
-		t.Fatalf("not unfolded: %v", treeRail)
-	}
-}
-
-// Pictures in Chinese for a look (COL_SHOTS=dir): one column, two in a
-// 1440 window, four scrolled, the rail with two.
-func TestColumnShots(t *testing.T) {
-	dir := os.Getenv("COL_SHOTS")
-	if dir == "" {
-		t.Skip("COL_SHOTS not set")
-	}
-	for _, s := range []struct {
-		name string
-		w    int
-		open []string
-		rail bool
-	}{
-		{"one", 1440, nil, false},
-		{"two", 1440, []string{"a-backend"}, false},
-		{"four", 1440, []string{"a-backend", "a-frontend", "a-review"}, false},
-		{"rail-two", 1440, []string{"a-backend"}, true},
-		{"two-wide", 1920, []string{"a-backend"}, false},
-	} {
-		t.Run(s.name, func(t *testing.T) {
-			a, _ := colApp(t, "/session/a-lead")
-			nui.SetLang("zh")
-			client.Language, client.EnglishRoles = "zh", false
-			t.Cleanup(func() { nui.SetLang("en"); client.Language, client.EnglishRoles = "en", true })
-			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-			treeRail = s.rail
-			tt := ui.NewTester(a.View, s.w, 900)
-			tt.SetScale(2)
-			frames(tt, 3)
-			for _, id := range s.open {
-				nui.OpenBeside(a, id)
-				frames(tt, 3)
-			}
-			if s.name == "four" {
-				// Focus the second: the row scrolls back, the last cut.
-				tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-				tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-				frames(tt, 30)
-			}
-			frames(tt, 4)
-			f, err := os.Create(filepath.Join(dir, "columns-"+s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
-		})
+	d := detail(t, m, "a-lead")
+	if len(d.Items) != n+1 || d.Items[n].Text != "Check the lock" {
+		t.Fatalf("not sent to the column clicked: %d items (had %d)", len(d.Items), n)
 	}
 }

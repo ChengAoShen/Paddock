@@ -2,6 +2,7 @@ package nui
 
 import (
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -55,6 +56,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 					}
 					Count(c, sessions)
 				}, inbox)
+				a.navItem(c, k, rail, head, "/rules", "bolt", T("Rules"), nil, 0)
 				a.navItem(c, k, rail, head, "/quotas", "chart", T("Subscriptions"), nil, 0)
 				a.navItem(c, k, rail, head, "/routing", "routes", T("Routing & groups"), nil, 0)
 				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
@@ -259,9 +261,33 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	if a.nav.closed["s:projects"] {
 		return
 	}
-	kids := map[string][]client.Agent{}
+	// A conversation handed off is the history of the one that took it
+	// over (that one's first line opens it), not a row; what hung under it
+	// hangs where it did.
+	byID := map[string]client.Agent{}
+	var agents []client.Agent
 	for _, ag := range w.Agents {
-		if p := parentOf(ag); p != "" && p != ag.ID {
+		byID[ag.ID] = ag
+		if !IsHistory(ag) {
+			agents = append(agents, ag)
+		}
+	}
+	up := func(ag client.Agent) string {
+		p := parentOf(ag)
+		for i := 0; i < 20; i++ {
+			x, ok := byID[p]
+			if !ok || !IsHistory(x) {
+				break
+			}
+			p = parentOf(x)
+		}
+		return p
+	}
+	// The teammates a team was set up with and its lead has not started
+	// yet stand under the lead, dimmed.
+	kids := map[string][]client.Agent{}
+	for _, ag := range append(slices.Clone(agents), client.PlannedAgents(w)...) {
+		if p := up(ag); p != "" && p != ag.ID {
 			kids[p] = append(kids[p], ag)
 		}
 	}
@@ -281,11 +307,25 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	if head == "session" {
 		_, cur = splitPath(a.Router.Path())
 	}
+	// The conversation shown is in view, with its team: the rows above it
+	// open, and its own.
+	path := map[string]bool{}
+	if x, ok := byID[cur]; ok {
+		path[cur] = true
+		for i := 0; i < 20; i++ {
+			p := up(x)
+			if p == "" || path[p] {
+				break
+			}
+			path[p] = true
+			x = byID[p]
+		}
+	}
 	filter := projectFilter(a.Router.Query("project"))
 	projects := append([]client.Project(nil), w.Projects...)
 	orphans := false
-	for _, ag := range w.Agents {
-		if parentOf(ag) == "" && !hasProject(projects, ProjectOf(w, ag)) {
+	for _, ag := range agents {
+		if up(ag) == "" && !hasProject(projects, ProjectOf(w, ag)) {
 			orphans = true
 		}
 	}
@@ -294,12 +334,12 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	}
 	for _, p := range projects {
 		var roots, all []client.Agent
-		for _, ag := range w.Agents {
+		for _, ag := range agents {
 			if ProjectOf(w, ag) != p.ID && !(p.ID == "" && !hasProject(w.Projects, ProjectOf(w, ag))) {
 				continue
 			}
 			all = append(all, ag)
-			if parentOf(ag) == "" {
+			if up(ag) == "" {
 				roots = append(roots, ag)
 			}
 		}
@@ -366,7 +406,7 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 				return
 			}
 			for _, ag := range roots {
-				a.agentRow(c, k, w, ag, 1, cur, kids, busy)
+				a.agentRow(c, k, w, ag, 1, cur, kids, busy, path)
 			}
 			if len(roots) == 0 {
 				ui.Text(c, T("No agents yet")).FontSize(FSXs).TextColor(k.Text3).Padding(2, 0, 4, 40)
@@ -374,6 +414,10 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 		})
 	}
 }
+
+// IsHistory is a conversation that handed its work to another: the
+// history of the one that took it over, not a row of a tree.
+func IsHistory(a client.Agent) bool { return a.Role == client.RoleHistory || a.HandedTo != "" }
 
 func parentOf(ag client.Agent) string {
 	if ag.ParentID != "" {
@@ -392,10 +436,23 @@ func hasProject(ps []client.Project, id string) bool {
 }
 
 func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.Agent, depth int, cur string,
-	kids map[string][]client.Agent, busy func(client.Agent) bool) {
+	kids map[string][]client.Agent, busy func(client.Agent) bool, path map[string]bool) {
+	if ag.Planned {
+		// A placeholder: no conversation to open yet.
+		ui.Row(c.Key("agent:"+ag.ID)).Height(28).Padding(0, 8, 0, float32(6+depth*14+16+6)).Gap(6).MinWidth(0).Opacity(.55).
+			Tooltip(T(client.NotStartedYet)).Label(RoleName(ag) + " · " + T(client.NotStartedYet)).Children(func() {
+			Mark(c, ag.Icon, ag.ProgramName, 16).Radius(4)
+			ui.Text(c, RoleName(ag)+" · "+ag.ProgramName).FontSize(FSSm).SingleLine().Grow(1).MinWidth(0)
+			ui.Text(c, T("Planned")).FontSize(FSXs).TextColor(k.Text3).Shrink(0)
+		})
+		return
+	}
 	ch := kids[ag.ID]
 	key := "a:" + ag.ID
 	open := a.nav.opened[key]
+	if !open && !a.nav.closed[key] && path[ag.ID] {
+		open = true
+	}
 	if !open && !a.nav.closed[key] && busy(ag) {
 		for _, x := range ch {
 			if busy(x) {
@@ -404,8 +461,19 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 		}
 	}
 	n := pendingFor(w, ag.ID)
+	name := RoleName(ag)
+	if depth == 1 && ag.Origin == "" {
+		for _, t := range w.Tasks {
+			if t.ID == ag.TaskID {
+				name = t.Title
+			}
+		}
+	}
+	if ag.Origin != "" {
+		name = "⑂ " + name
+	}
 	ui.Column(c.Key("agent:" + ag.ID)).Children(func() {
-		row := ui.ButtonBase(c).Height(28).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0)
+		row := ui.ButtonBase(c).Height(28).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0).Label(name)
 		node := NodeOfAgent(w, ag)
 		row.PopoverMenu(a.NodeMenu(node), ContextLook(c))
 		a.HoverCard(c, row, node)
@@ -425,17 +493,6 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 				a.nav.closed[key] = open
 			}
 			Mark(c, ag.Icon, ag.ProgramName, 16).Radius(4)
-			name := RoleName(ag)
-			if depth == 1 && ag.Origin == "" {
-				for _, t := range w.Tasks {
-					if t.ID == ag.TaskID {
-						name = t.Title
-					}
-				}
-			}
-			if ag.Origin != "" {
-				name = "⑂ " + name
-			}
 			t := ui.Text(c, name).FontSize(FSSm).SingleLine().Grow(1).MinWidth(0)
 			if on {
 				t.FontWeight(600)
@@ -454,9 +511,12 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 			if mb := a.NodeMenuButton(c, node, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
 				mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
 			}
-			if n > 0 {
+			switch {
+			case n > 0:
 				Badge(c, n, 16).Tooltip(T("Awaiting approval · {0}", n))
-			} else {
+			case ag.Offline:
+				Dot(c, k.Orange, 7) // its machine is away
+			default:
 				StatusDot(c, ag.Status, 7)
 			}
 		})
@@ -466,7 +526,7 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 		a.SplitLinks(c, w, ag.ID, float32(6+(depth+1)*14))
 		if open {
 			for _, x := range ch {
-				a.agentRow(c, k, w, x, depth+1, cur, kids, busy)
+				a.agentRow(c, k, w, x, depth+1, cur, kids, busy, path)
 			}
 		}
 	})

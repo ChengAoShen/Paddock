@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -31,6 +34,13 @@ import (
 //   - otherwise Paddock's rounds: the goal goes as a prompt that asks the
 //     agent for the same line; after each round's turn Paddock reads the
 //     reply and sends the next round, up to MaxRounds, then pauses.
+//
+// A goal may have a check: a shell command run in the session's folder
+// once the agent (or the program) says the goal is done. Only its exit 0
+// makes the goal done. Otherwise its last lines go with the next round
+// (Paddock's), or the program's goal is set again with them, up to
+// MaxRounds (defaultGoalRounds for a program's); then it pauses as
+// GoalReasonCheck.
 //
 // The goal is in the session's meta and comes as a "goal" event whenever
 // it changes (null: none).
@@ -62,6 +72,8 @@ const (
 	// The program's goal stopped working without the agent saying it was
 	// met (or blocked).
 	GoalReasonUnconfirmed = "unconfirmed"
+	// The goal's check kept failing after the agent said it was done.
+	GoalReasonCheck = "check"
 )
 
 // EventGoal is the goal as it now is: a SessionGoal, or null.
@@ -94,7 +106,13 @@ var (
 	// goalDecideWait is how long after the agent is up Paddock waits for
 	// its commands before it decides the program has no goal of its own.
 	goalDecideWait = 5 * time.Second
+	// goalCheckTimeout bounds a goal's check command.
+	goalCheckTimeout = 10 * time.Minute
 )
+
+// goalMark begins the prompts of Paddock's rounds: a note of Paddock's
+// (app/client ReadPaddockNote), not the person's words.
+const goalMark = "[Paddock goal] "
 
 // SessionGoal is a session's goal, the one shape the app draws.
 type SessionGoal struct {
@@ -113,15 +131,22 @@ type SessionGoal struct {
 	// What the program reports it used on it (Codex), when it does.
 	TokensUsed int64 `json:"tokens_used,omitempty"`
 	Seconds    int64 `json:"seconds,omitempty"`
+	// Check is the command that must exit 0 for the goal to be done;
+	// Checking while it runs; Checks counts its failures.
+	Check    string `json:"check,omitempty"`
+	Checking bool   `json:"checking,omitempty"`
+	Checks   int    `json:"checks,omitempty"`
 }
 
 // GoalRequest is POST /v1/sessions/{id}/goal's body: Action is set,
 // pause, resume or stop ("clear" is stop); Objective the goal, to set;
-// MaxRounds caps Paddock's rounds (default defaultGoalRounds).
+// MaxRounds caps Paddock's rounds (default defaultGoalRounds); Check, to
+// set, a shell command that must exit 0 for the goal to be done.
 type GoalRequest struct {
 	Action    string `json:"action"`
 	Objective string `json:"objective,omitempty"`
 	MaxRounds int    `json:"max_rounds,omitempty"`
+	Check     string `json:"check,omitempty"`
 }
 
 // Goal sets, pauses, resumes or stops the session's goal. It answers at
@@ -145,7 +170,7 @@ func (m *Manager) Goal(ctx context.Context, id string, req GoalRequest) error {
 	}
 	switch req.Action {
 	case "set":
-		return s.setGoal(req.Objective, req.MaxRounds)
+		return s.setGoal(req.Objective, req.MaxRounds, strings.TrimSpace(req.Check))
 	case "pause":
 		return s.endGoal(GoalPaused)
 	case "resume":
@@ -206,14 +231,14 @@ func (s *Session) goalChanged() {
 }
 
 // setGoal makes objective the session's goal, in place of any it had.
-func (s *Session) setGoal(objective string, maxRounds int) error {
+func (s *Session) setGoal(objective string, maxRounds int, check string) error {
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
 		return errors.New("session is not running; resume it first")
 	}
 	goalTurn := s.dropGoalPromptsLocked()
-	g := &SessionGoal{Objective: objective, State: GoalRunning, Started: time.Now().UTC(), MaxRounds: maxRounds}
+	g := &SessionGoal{Objective: objective, State: GoalRunning, Started: time.Now().UTC(), MaxRounds: maxRounds, Check: check}
 	s.meta.Goal = g
 	s.stopGoalTimerLocked()
 	s.mu.Unlock()
@@ -277,24 +302,38 @@ func (s *Session) beginGoal(started time.Time) {
 		return
 	}
 	s.goalChanged()
-	_ = s.enqueue(PromptRecord{Text: s.goalPrompt(g), Origin: OriginGoal}, false)
+	_ = s.enqueue(PromptRecord{Text: s.goalPrompt(g, ""), Origin: OriginGoal}, false)
 }
 
 // goalPrompt is what starts the goal, or a round of it: "/goal …" for the
-// program's own.
-func (s *Session) goalPrompt(g SessionGoal) string {
+// program's own. failed is what the goal's check said when it last failed.
+func (s *Session) goalPrompt(g SessionGoal, failed string) string {
+	var check string
+	if g.Check != "" {
+		check = "After you say " + goalDoneLine + ", Paddock runs `" + g.Check + "` in this folder: the goal is met only when it exits 0."
+		if failed != "" {
+			check += "\n" + failed
+		}
+	}
 	if g.By == GoalByProgram {
-		return "/goal " + g.Objective + "\n\n" + goalNote
+		p := "/goal " + g.Objective + "\n\n" + goalNote
+		if check != "" {
+			p += "\n\n" + check
+		}
+		return p
 	}
 	head := "Work toward this goal until it is fully met."
 	if g.Round > 1 {
 		head = fmt.Sprintf("Round %d: carry on toward the goal from where you are. Check what is still missing first.", g.Round)
 	}
-	return head + "\n" +
+	if check != "" {
+		check += "\n\n"
+	}
+	return goalMark + head + "\n" +
 		"When it is fully met and checked, end your reply with a line that says only " + goalDoneLine + ". " +
 		"If you cannot go on without the person, end with a line \"" + goalBlockedLine + ": <why>\". " +
 		"Otherwise stop when this round's work is done and Paddock sends the next round.\n\n" +
-		"Goal:\n" + g.Objective
+		check + "Goal:\n" + g.Objective
 }
 
 // endGoal pauses or stops the goal (state GoalPaused or GoalStopped): its
@@ -323,7 +362,7 @@ func (s *Session) endGoal(state string) error {
 	idle := !s.running
 	s.stopGoalTimerLocked()
 	s.changeGoalLocked(func(g *SessionGoal) bool {
-		g.State, g.Reason, g.Note = state, "", ""
+		g.State, g.Reason, g.Note, g.Checking = state, "", "", false
 		if state == GoalStopped {
 			g.Ended = time.Now().UTC()
 		}
@@ -373,7 +412,7 @@ func (s *Session) resumeGoal() error {
 	}
 	was := *s.meta.Goal
 	g, _ := s.changeGoalLocked(func(g *SessionGoal) bool {
-		g.State, g.Reason, g.Note, g.Ended = GoalRunning, "", "", time.Time{}
+		g.State, g.Reason, g.Note, g.Ended, g.Checking, g.Checks = GoalRunning, "", "", time.Time{}, false, 0
 		if g.By == GoalByPaddock {
 			g.Round++
 			g.MaxRounds = g.Round - 1 + max(defaultGoalRounds, 1)
@@ -388,11 +427,11 @@ func (s *Session) resumeGoal() error {
 		go s.beginGoal(g.Started)
 		return nil
 	case GoalByPaddock:
-		return s.enqueue(PromptRecord{Text: s.goalPrompt(g), Origin: OriginGoal}, false)
+		return s.enqueue(PromptRecord{Text: s.goalPrompt(g, ""), Origin: OriginGoal}, false)
 	}
-	// A goal paused as unconfirmed is not paused in the program (its work
-	// ended): it is set again.
-	if was.State == GoalPaused && was.Reason != GoalReasonUnconfirmed && c != nil {
+	// A goal paused as unconfirmed, or on its check, is not paused in the
+	// program (its work ended): it is set again.
+	if was.State == GoalPaused && was.Reason != GoalReasonUnconfirmed && was.Reason != GoalReasonCheck && c != nil {
 		if err := s.callAccepted("goals", func(ctx context.Context) error { return c.ControlGoal(ctx, sid, "resume", "") }); err == nil {
 			s.mu.Lock()
 			if !s.goalReports {
@@ -402,7 +441,7 @@ func (s *Session) resumeGoal() error {
 			return nil
 		}
 	}
-	return s.enqueue(PromptRecord{Text: s.goalPrompt(g), Origin: OriginGoal}, false)
+	return s.enqueue(PromptRecord{Text: s.goalPrompt(g, ""), Origin: OriginGoal}, false)
 }
 
 // dropGoalPromptsLocked takes the goal's waiting prompts out of the queue
@@ -444,7 +483,8 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 	s.mu.Lock()
 	text := s.turnText.String()
 	var next *SessionGoal
-	_, changed := s.changeGoalLocked(func(g *SessionGoal) bool {
+	check := false
+	g, changed := s.changeGoalLocked(func(g *SessionGoal) bool {
 		if g.State != GoalRunning || g.By == "" {
 			return false
 		}
@@ -459,6 +499,7 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 			}
 			return false
 		case goalVerdict(g, text):
+			check = holdForCheck(g)
 		case g.Round >= g.MaxRounds:
 			g.State, g.Reason = GoalPaused, GoalReasonRounds
 		default:
@@ -476,8 +517,11 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 		return
 	}
 	s.goalChanged()
+	if check {
+		go s.runGoalCheck(g.Started)
+	}
 	if next != nil {
-		_ = s.enqueue(PromptRecord{Text: s.goalPrompt(*next), Origin: OriginGoal}, false)
+		_ = s.enqueue(PromptRecord{Text: s.goalPrompt(*next, ""), Origin: OriginGoal}, false)
 	}
 }
 
@@ -526,21 +570,183 @@ func (s *Session) goalQuietDone(started time.Time) {
 		return
 	}
 	s.goalTimer = nil
+	check := false
 	_, changed := s.changeGoalLocked(func(g *SessionGoal) bool {
-		if !g.Started.Equal(started) || g.State != GoalRunning || g.By != GoalByProgram {
+		if !g.Started.Equal(started) || g.State != GoalRunning || g.By != GoalByProgram || g.Checking {
 			return false
 		}
 		if !goalVerdict(g, s.turnText.String()) {
 			g.State, g.Reason = GoalPaused, GoalReasonUnconfirmed
 			return true
 		}
-		g.Ended = time.Now().UTC()
+		if check = holdForCheck(g); !check {
+			g.Ended = time.Now().UTC()
+		}
 		return true
 	})
 	s.mu.Unlock()
 	if changed {
 		s.goalChanged()
 	}
+	if check {
+		go s.runGoalCheck(started)
+	}
+}
+
+// holdForCheck keeps a goal the agent says is done running while its check
+// runs (runGoalCheck); false for a goal without one, or not done.
+func holdForCheck(g *SessionGoal) bool {
+	if g.State != GoalDone || g.Check == "" {
+		return false
+	}
+	g.State, g.Checking = GoalRunning, true
+	return true
+}
+
+// runGoalCheck runs the check of the goal started at started, which the
+// agent said was done: exit 0 makes it done; otherwise the next round (or
+// the program's goal set again) carries the check's last lines, until the
+// rounds run out and it pauses (GoalReasonCheck). A goal paused, stopped
+// or replaced meanwhile is left as it is.
+func (s *Session) runGoalCheck(started time.Time) {
+	s.mu.Lock()
+	g0 := s.meta.Goal
+	if g0 == nil || !g0.Started.Equal(started) || !g0.Checking {
+		s.mu.Unlock()
+		return
+	}
+	line, dir := g0.Check, s.meta.Dir
+	s.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-s.quit:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	out, code, err := goalShell(ctx, dir, line)
+	failed, note := "", ""
+	if err != nil || code != 0 {
+		failed, note = checkFailed(line, out, code, err)
+	}
+	s.mu.Lock()
+	var next *SessionGoal
+	_, changed := s.changeGoalLocked(func(g *SessionGoal) bool {
+		if !g.Started.Equal(started) || g.State != GoalRunning || !g.Checking {
+			return false
+		}
+		g.Checking = false
+		if failed == "" {
+			g.State, g.Ended = GoalDone, time.Now().UTC()
+			return true
+		}
+		g.Checks++
+		rounds := g.MaxRounds
+		if rounds <= 0 {
+			rounds = defaultGoalRounds
+		}
+		switch {
+		case g.By == GoalByPaddock && g.Round >= rounds, g.By == GoalByProgram && g.Checks >= rounds:
+			g.State, g.Reason, g.Note = GoalPaused, GoalReasonCheck, note
+			return true
+		case g.By == GoalByPaddock:
+			g.Round++
+		}
+		n := *g
+		next = &n
+		return true
+	})
+	s.mu.Unlock()
+	if !changed {
+		return
+	}
+	s.goalChanged()
+	if next != nil {
+		_ = s.enqueue(PromptRecord{Text: s.goalPrompt(*next, failed), Origin: OriginGoal}, false)
+	}
+}
+
+// checkFailed says what a failed check printed: for the agent, its last
+// lines; for the goal's note, its last line (or why it did not run).
+func checkFailed(line, out string, code int, err error) (forAgent, note string) {
+	out = strings.TrimSpace(out)
+	if ls := strings.Split(out, "\n"); len(ls) > goalCheckLines {
+		out = "…\n" + strings.Join(ls[len(ls)-goalCheckLines:], "\n")
+	}
+	if len(out) > goalCheckChars {
+		out = "…" + out[len(out)-goalCheckChars:]
+	}
+	what := fmt.Sprintf("exited %d", code)
+	if err != nil {
+		what = err.Error()
+	}
+	if err != nil {
+		note = err.Error()
+	} else if out != "" {
+		// The command's own last words (the app says it failed).
+		note = strings.TrimSpace(out[strings.LastIndexByte(out, '\n')+1:])
+		if r := []rune(note); len(r) > 160 {
+			note = string(r[:160]) + "…"
+		}
+	}
+	forAgent = "Paddock ran `" + line + "` after your " + goalDoneLine + " and it " + what + "; the goal is not met yet."
+	if out != "" {
+		forAgent += " Its last lines:\n```\n" + out + "\n```"
+	}
+	return forAgent, note
+}
+
+// How much of a failed check's output the agent is given.
+const (
+	goalCheckLines = 30
+	goalCheckChars = 3000
+)
+
+// goalShell runs a goal's check: line in dir by the system's shell, its
+// output's last 64 KiB and exit code; an error when it could not run or
+// ran out of time.
+func goalShell(ctx context.Context, dir, line string) (string, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, goalCheckTimeout)
+	defer cancel()
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.CommandContext(ctx, "cmd", "/c", line)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", line)
+	}
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CI=1", "PADDOCK_GOAL_CHECK=1")
+	cmd.WaitDelay = 5 * time.Second
+	out := &tailBuf{max: 64 << 10}
+	cmd.Stdout, cmd.Stderr = out, out
+	err := cmd.Run()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return string(out.b), -1, fmt.Errorf("ran out of time (%s)", goalCheckTimeout)
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ctx.Err() == nil {
+		return string(out.b), ee.ExitCode(), nil
+	}
+	if err != nil {
+		return string(out.b), -1, err
+	}
+	return string(out.b), 0, nil
+}
+
+// tailBuf keeps the last max bytes written to it.
+type tailBuf struct {
+	b   []byte
+	max int
+}
+
+func (t *tailBuf) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > t.max {
+		t.b = append(t.b[:0:0], t.b[len(t.b)-t.max:]...)
+	}
+	return len(p), nil
 }
 
 // goalUpdate folds what the agent tells of its goal into the session's: its
@@ -613,9 +819,10 @@ func (s *Session) programGoal(raw json.RawMessage) {
 		s.goalChanged()
 		return
 	}
-	_, changed := s.changeGoalLocked(func(g *SessionGoal) bool {
-		if g.By != GoalByProgram || (g.State != GoalRunning && g.State != GoalPaused) {
-			return false
+	check := false
+	g, changed := s.changeGoalLocked(func(g *SessionGoal) bool {
+		if g.By != GoalByProgram || (g.State != GoalRunning && g.State != GoalPaused) || g.Checking {
+			return false // a check runs: its result decides
 		}
 		if u.Goal == nil {
 			if g.State != GoalRunning {
@@ -637,7 +844,7 @@ func (s *Session) programGoal(raw json.RawMessage) {
 				g.State, g.Reason = GoalPaused, GoalReasonLimited
 			}
 		}
-		if g.State == GoalDone || g.State == GoalFailed {
+		if check = holdForCheck(g); !check && (g.State == GoalDone || g.State == GoalFailed) {
 			g.Ended = time.Now().UTC()
 		}
 		return true
@@ -646,6 +853,9 @@ func (s *Session) programGoal(raw json.RawMessage) {
 	if changed {
 		s.goalChanged()
 	}
+	if check {
+		go s.runGoalCheck(g.Started)
+	}
 }
 
 // goalRestarted: a goal that ran when the session last stopped waits for
@@ -653,7 +863,7 @@ func (s *Session) programGoal(raw json.RawMessage) {
 func goalRestarted(meta *Meta) {
 	if meta.Goal != nil && meta.Goal.State == GoalRunning {
 		g := *meta.Goal
-		g.State, g.Reason = GoalPaused, GoalReasonRestart
+		g.State, g.Reason, g.Checking = GoalPaused, GoalReasonRestart, false
 		meta.Goal = &g
 	}
 }

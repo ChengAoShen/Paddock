@@ -3,6 +3,7 @@ package session
 import (
 	"testing"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 )
 
@@ -49,6 +50,11 @@ func TestBusDelivery(t *testing.T) {
 	m = sysRe.FindStringSubmatch(mine)
 	if msgs := busMessages(mine[len(m[0]):]); !fromPerson(msgs) || msgs[0].text != "please also add docs" {
 		t.Errorf("the person's message: %+v", msgs)
+	}
+	// Since 0.0.7 the delivery is a "[Paddock team]" note.
+	now := "[Paddock team] You have a new message.\n\n--- message from you ---\nplease also add docs\n\nReply with the paddock send_message tool (to: \"you\") when an answer is needed."
+	if n, ok := client.ReadPaddockNote(now); !ok || !n.Messages || !fromPerson(busMessages(n.Body)) {
+		t.Errorf("a delivery of now: %+v", n)
 	}
 	for _, s := range []string{"[Paddock team] The person moved you", "[Paddock] Parts of this work were split off", "[Paddock side question] x"} {
 		if sysRe.FindStringSubmatch(s) == nil {

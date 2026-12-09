@@ -19,10 +19,9 @@ import (
 // colMin wide and the row scrolls sideways. One column is the page as it
 // always was.
 
-// colMin is a column's least width. Its header and composer take their
-// narrow layouts there (under 600 and 520); 460 lets two columns share a
-// 1440 window beside the tree.
-const colMin = 460
+// colMin is a column's least width: the composer's wide layout (520 and
+// up). Two columns share a 1440 window (592 each); a third scrolls.
+const colMin = 520
 
 // colState is the window's columns: the conversations open, in order, and
 // the focused one's index.
@@ -58,6 +57,7 @@ func columnsOf(a *nui.App) *colState {
 func init() {
 	nui.OpenBeside = openBeside
 	nui.CloseColumn = closeColumn
+	nui.SessionColumns = func(a *nui.App) bool { return len(columnsOf(a).ids) > 1 }
 }
 
 // sync makes the route's conversation the focused column's: the column
@@ -129,10 +129,24 @@ func openBeside(a *nui.App, id string) {
 // conversations are not shown.
 func closeColumn(a *nui.App) bool {
 	cs := columnsOf(a)
-	if len(cs.ids) < 2 || !strings.HasPrefix(a.Router.Path(), "/session/") {
+	if len(cs.ids) < 2 {
 		return false
 	}
-	cs.ids = slices.Delete(cs.ids, cs.focus, cs.focus+1)
+	return closeColumnOf(a, cs.ids[cs.focus])
+}
+
+// closeColumnOf closes the column of conversation id (its header's "Close
+// this column"); the focus stays where it was, or goes to the next one.
+func closeColumnOf(a *nui.App, id string) bool {
+	cs := columnsOf(a)
+	i := slices.Index(cs.ids, id)
+	if i < 0 || len(cs.ids) < 2 || !strings.HasPrefix(a.Router.Path(), "/session/") {
+		return false
+	}
+	cs.ids = slices.Delete(cs.ids, i, i+1)
+	if i < cs.focus {
+		cs.focus--
+	}
 	cs.focus = min(cs.focus, len(cs.ids)-1)
 	cs.reveal = true
 	cs.save(a)
@@ -151,8 +165,23 @@ func (cs *colState) move(a *nui.App, by int) {
 	cs.show(a)
 }
 
-// columns lays out the tree column of the focused conversation and the
-// columns beside it.
+// colWidth is the columns' width for n of them in area: their share, at
+// least colMin. When they overflow, the first one past the edge shows at
+// least a quarter of itself (not a sliver that reads as a border): the
+// columns narrow a little for it.
+func colWidth(area float32, n int) float32 {
+	cw := max((area-float32(n-1)*nui.Gap)/float32(n), colMin)
+	if float32(n)*cw+float32(n-1)*nui.Gap <= area+1 {
+		return cw
+	}
+	k := float32(int((area + nui.Gap) / (cw + nui.Gap))) // the columns whole in view
+	if rest := area - k*(cw+nui.Gap); k >= 1 && rest < cw/4 {
+		cw = (area - k*nui.Gap) / (k + .25)
+	}
+	return cw
+}
+
+// columns lays out the columns of conversations.
 func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	if c.Shortcut(ui.Cmd, ui.KeyW) { // the menu's ⌘W, where the menu bar does not take it
 		closeColumn(p.App)
@@ -166,35 +195,18 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	if len(cs.ids) < 2 {
 		return // closed this frame: the next shows the one left
 	}
-	fd := loadDetail(p, cs.ids[cs.focus])
-	row := ui.Row(c).Grow(1).Gap(nui.Gap).MinHeight(0).AlignItems(ui.Stretch)
-	space := row.LayoutBounds().W
-	ww, _ := c.Size()
-	if space == 0 {
-		space = ww - nui.NavW - 3*nui.InsetPx
+	row := ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
+	area := row.LayoutBounds().W
+	if area == 0 {
+		ww, _ := c.Size()
+		area = ww - nui.NavW - 3*nui.InsetPx
 	}
-	bp := nui.BPOf(ww)
-	tw := float32(treeW)
-	if bp != nui.BPW {
-		tw = 208
-	}
-	if treeRail {
-		tw = railW
-	}
-	treeOn := bp >= nui.BPS && fd.Value != nil && !bare(fd.Value.Agent) && space-tw-nui.Gap >= colMin
-	area := space
-	if treeOn {
-		area -= tw + nui.Gap
-	}
-	n := float32(len(cs.ids))
-	cw := max((area-(n-1)*nui.Gap)/n, colMin)
+	cw := colWidth(area, len(cs.ids))
 	row.Children(func() {
-		if treeOn {
-			treePanel(c, p, fd.Value, w, tw)
-		}
 		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch).TrackScroll(&cs.scroll).Children(func() {
-			for i, id := range cs.ids {
-				convColumn(c.Key(id), p, cs, i, cw, !treeOn, w)
+			// A column's ⋯ may close one while they are built.
+			for i, id := range slices.Clone(cs.ids) {
+				convColumn(c.Key(id), p, cs, i, id, cw, w)
 			}
 		})
 	})
@@ -208,8 +220,7 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 // convColumn is one conversation of the row, cw wide: the page's header and
 // conversation in a panel. The focused one's header is marked, and has the
 // page's keys; a press in another focuses it.
-func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, cw float32, treeBtn bool, w *client.Workspace) {
-	id := cs.ids[i]
+func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, id string, cw float32, w *client.Workspace) {
 	focused := i == cs.focus
 	q := *p // the column's own page: its conversation
 	q.Rest = id
@@ -230,23 +241,19 @@ func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, cw float32, tre
 		}
 		st = stateOf(id)
 		shown(c, &q, st, d.Value, w, focused)
-		bareOne := bare(d.Value.Agent)
 		// The changes and the side question go over the conversation: a
 		// column has no room beside it. The focused column's show.
-		st.sideFly = side && focused && !bareOne
+		st.sideFly = side && focused && !bare(d.Value.Agent)
 		st.btwFly = st.btw.open
-		if !focused {
-			st.treeFly = false
-		}
 		st.head.col = "other"
 		if focused {
 			st.head.col = "focused"
 		}
-		header(c, &q, st, d.Value, w, treeBtn && !bareOne)
+		header(c, &q, st, d.Value, w)
 		conversation(c, &q, st, d.Value, w)
 	})
-	if !focused && panel.PressedInside() {
-		cs.focus = i
+	if j := slices.Index(cs.ids, id); !focused && j >= 0 && panel.PressedInside() {
+		cs.focus = j
 		cs.save(p.App)
 		cs.show(p.App)
 	}

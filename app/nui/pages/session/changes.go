@@ -47,7 +47,7 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 				ui.Text(c, fmt.Sprintf("+%d", added)).FontSize(nui.FSXs).TextColor(k.Green)
 				ui.Text(c, fmt.Sprintf(" −%d", removed)).FontSize(nui.FSXs).TextColor(k.Red)
 			}
-			reviewButton(c, p, st, d) // background.go: Codex reviews them
+			reviewButton(c, p, st, d, p.Workspace()) // review.go
 		})
 		if len(d.Files) == 0 {
 			ui.Text(c, nui.T("No changes yet.")).FontSize(nui.FSSm).TextColor(k.Text3)

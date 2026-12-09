@@ -410,7 +410,7 @@ func TestTeamFlow(t *testing.T) {
 		e.h.Flush()
 		hist, _ := e.h.db.History(ts.Lead)
 		for _, m := range hist {
-			if m.Role == "user" && strings.Contains(m.Text(), "[Paddock merge]") && strings.Contains(m.Text(), "commit ") {
+			if m.Role == "user" && strings.Contains(m.Text(), "[Paddock team] Merge the work") && strings.Contains(m.Text(), "commit ") {
 				return true
 			}
 		}
@@ -463,7 +463,7 @@ func TestForkRewindHandoff(t *testing.T) {
 		t.Error("fork has b.txt from after the fork point")
 	}
 	fh, _ := e.h.db.History(fr.Session)
-	if len(fh) != 4 || fh[1].Origin != a1.ID || fh[2].Content[0].Type != "context" || !strings.Contains(fh[2].Content[0].Text, "[Paddock fork]") ||
+	if len(fh) != 4 || fh[1].Origin != a1.ID || fh[2].Content[0].Type != "context" || !strings.Contains(fh[2].Content[0].Text, "[Paddock handoff] This conversation is a branch") ||
 		!strings.Contains(fh[3].Text(), "forked ok") {
 		t.Fatalf("fork history %+v", fh)
 	}
@@ -492,7 +492,7 @@ func TestForkRewindHandoff(t *testing.T) {
 	if len(hist) != 4 || hist[2].Parent != a1.ID || len(all) != 6 {
 		t.Fatalf("after rewind: history %d all %d", len(hist), len(all))
 	}
-	if hist[2].Content[0].Type != "context" || !strings.Contains(hist[2].Content[0].Text, "[Paddock rewind]") {
+	if hist[2].Content[0].Type != "context" || !strings.Contains(hist[2].Content[0].Text, "[Paddock handoff] The person rewound") {
 		t.Errorf("rewind note %+v", hist[2].Content)
 	}
 
@@ -682,13 +682,11 @@ func TestCapabilityTools(t *testing.T) {
 	if !strings.Contains(r.Joined(), "saw-image") {
 		t.Errorf("vision %q", r.Joined())
 	}
-	r = call("ask", map[string]string{"capability": "databases", "question": "which index?"})
-	if !strings.Contains(r.Joined(), "SUMMARY-OK model=codex/gpt-6-sol") {
-		t.Errorf("ask %q", r.Joined())
-	}
-	r = call("publish", map[string]string{"path": rel})
-	if !strings.Contains(r.Joined(), "/v1/deliverables/") || !strings.Contains(r.Joined(), "/content") {
-		t.Errorf("publish %q", r.Joined())
+	// ask and publish are gone; a call from an agent of before says what to use.
+	for _, gone := range []string{"ask", "publish"} {
+		if r := call(gone, map[string]string{"question": "which index?", "path": rel}); !r.IsError || !strings.Contains(r.Joined(), "consult") {
+			t.Errorf("%s %q", gone, r.Joined())
+		}
 	}
 	r = call("present", map[string]string{"path": "../outside.png"})
 	if !r.IsError {

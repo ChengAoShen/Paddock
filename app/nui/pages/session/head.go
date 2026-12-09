@@ -64,7 +64,7 @@ func teamOps(s client.Source) (client.TeamOps, error) {
 // agent's name (double-click renames), its state, its program, machine,
 // branch and tokens, the branches where the conversation forks, the
 // conversation/terminal switch, Split, Changes and the operations menu.
-func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, treeBtn bool) {
+func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
 	a := d.Agent
 	width := float32(1000)
@@ -77,13 +77,6 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	}
 	full := nui.Can(w, "full")
 	hd.Children(func() {
-		if treeBtn {
-			// The column's own sign, as the Changes button's: the board's
-			// mark here read as "split" or "the board".
-			if nui.IconBtn(c, "sidebar.left", nui.T("Agent tree"), 16).Clicked() {
-				st.treeFly = true
-			}
-		}
 		if isSecretary(a) {
 			nui.SecretaryAvatar(c, 28) // Paddock's mark, not its program's (secretary.go)
 		} else {
@@ -97,7 +90,8 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 					nui.StatePill(c, a, w)
 				}
 			})
-			if width >= 600 || p.Phone {
+			if width >= 560 || p.Phone { // two columns of a 1440 window (592) keep it
+
 				meta(c, p, st, d, w, width)
 			}
 		})
@@ -125,7 +119,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		// Split has a button where the header has the room for a word on
 		// it; narrower, it is a line of the ⋯ menu (an icon alone said
 		// nothing, and crowded the name).
-		if full && !p.Phone && width >= 760 && !sec {
+		if full && st.selShown {
+			splitChip(c, st, d)
+		} else if full && !p.Phone && width >= 760 && !sec {
 			if nui.Btn(c, nui.T("Split"), "split", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Split into lines of work · ⌘⇧S")).Clicked() {
 				openSplit(st, selectionOf(st, d), "")
 			}
@@ -160,6 +156,24 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	})
 	if cf := st.head.confirm; cf != nil {
 		confirmView(c, st, cf)
+	}
+}
+
+// splitChip is "Split out" while text of the conversation is selected: in
+// the header, where Split is, so that it never lies over the messages.
+func splitChip(c *ui.Context, st *state, d *client.SessionDetail) {
+	k := nui.Tok(c)
+	b := nui.Glass(c, ui.ButtonBase(c)).Height(28).Padding(0, 12).Gap(6).Radius(14).Shrink(0).
+		Label(nui.T("Split out")).TextColor(k.Text).Tooltip(nui.T("Split the selection into lines of work · ⌘⇧S"))
+	b.Children(func() {
+		nui.Icon(c, "split", 13)
+		ui.Text(c, nui.T("Split out")).FontSize(nui.FSSm).FontWeight(500).SingleLine()
+		if n := len(st.selItems); n > 0 {
+			nui.Faint(c, nui.T("{0} msgs", n)).SingleLine()
+		}
+	})
+	if b.Clicked() {
+		openSplit(st, selectionOf(st, d), "")
 	}
 }
 
@@ -451,21 +465,12 @@ func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 	}, nil)
 }
 
-// opsMenu is the header's ⋯: fork, hand off, undo the last turn, merge
-// into the lead, compact now, Codex's review and goal, rename, export,
-// the terminal, stop the team.
+// opsMenu is the header's ⋯: fork (with another program or model, as
+// chosen in its dialog), undo the last turn, merge into the lead, compact
+// now, review and the goal, rename, export, the terminal, stop the team.
+// Handing off to another program is the composer's seat picker.
 func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	a := d.Agent
-	var progs []client.Program
-	seen := map[string]bool{}
-	if w != nil {
-		for _, pr := range w.Programs {
-			if pr.Installed && !seen[pr.ID] {
-				seen[pr.ID] = true
-				progs = append(progs, pr)
-			}
-		}
-	}
 	svc := c.Services()
 	b := nui.IconBtn(c, "more", nui.T("More"), 18)
 	b.PopoverMenuButton(func(m *ui.Menu) {
@@ -542,44 +547,8 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		}
 
 		nui.MenuGroup(m, "branch", nui.T("Branch out"), false)
-		if item(nui.T("Fork"), "fork", nui.T("A new conversation with its own copy of the files")).Chosen() {
-			goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-				t, err := teamOps(s)
-				if err != nil {
-					return "", err
-				}
-				return t.Fork(ctx, a.ID, client.ForkInput{})
-			})
-		}
-		sub(nui.T("Fork with another agent…"), "arrow.triangle.branch", func(m *ui.Menu) {
-			for _, pr := range progs {
-				pr := pr
-				if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
-					goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-						t, err := teamOps(s)
-						if err != nil {
-							return "", err
-						}
-						return t.Fork(ctx, a.ID, client.ForkInput{Agent: pr.ID, Model: pr.Model})
-					})
-				}
-			}
-		})
-		if !handedOff(d) { // handed off once: its work goes on in the one that took it over
-			sub(nui.T("Hand off to…"), "arrow.right", func(m *ui.Menu) {
-				for _, pr := range progs {
-					pr := pr
-					if m.Item(pr.Name).Trailing(pr.Model).Chosen() {
-						goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-							t, err := teamOps(s)
-							if err != nil {
-								return "", err
-							}
-							return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: pr.ID, Model: pr.Model, How: "full"})
-						})
-					}
-				}
-			})
+		if item(nui.T("Fork…"), "fork", nui.T("A new conversation with its own copy of the files")).Chosen() {
+			openFork(st, d) // fork.go
 		}
 		if !p.Phone {
 			it := item(nui.T("Split into lines…"), "split", "").Tooltip(nui.T("Give each line of work to a suitable agent"))
@@ -593,11 +562,16 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		if item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back")).Chosen() {
 			addagent.Open(w, a.ID)
 		}
+		if canAddAdvisor(p, d, w) {
+			if item(nui.T("Add an advisor…"), "plus", nui.T("A strong model the team's agents can consult")).Chosen() {
+				addAdvisor(p, d, w)
+			}
+		}
 
 		lead := d.Task.Lead
 		merge := lead != "" && lead != a.ID
 		askAdv := canAskAdvisor(p, d, w)
-		if merge || askAdv || full && (canReview(d) || canGoal(d)) {
+		if merge || askAdv || full && (canReview(p, d) || canGoal(d)) {
 			nui.MenuGroup(m, "team", nui.T("Team"), false)
 		}
 		if askAdv {
@@ -618,7 +592,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		if full {
-			codexMenu(m, p, st, d) // background.go: review, goal
+			codexMenu(m, p, st, d, w) // background.go: review (review.go), goal
 		}
 
 		term, hasTerm := p.App.Backend().(nui.Terminals)
@@ -643,6 +617,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 
+		closeColumnItem(m, p, st)
 		if len(d.Team) > 1 {
 			m.Separator()
 			if nui.MenuLine(m.Item(nui.T("Stop the whole team")).Danger(), "stop", nui.T("Stop the whole team"), "").Chosen() {
@@ -658,6 +633,19 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+}
+
+// closeColumnItem is a column's "Close this column", in its header's ⋯
+// while more than one is open (⌘W closes the focused one).
+func closeColumnItem(m *ui.Menu, p *nui.Page, st *state) {
+	if st.head.col == "" {
+		return
+	}
+	m.Separator()
+	label := nui.T("Close this column")
+	if nui.MenuLine(m.Item(label), "xmark", label, "").Tooltip(nui.T("The conversation goes on · ⌘W")).Chosen() {
+		closeColumnOf(p.App, st.id)
+	}
 }
 
 // exportMarkdown copies the conversation as Markdown, or saves it to a

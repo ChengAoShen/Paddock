@@ -50,7 +50,7 @@ func TestSessionShowsTheConversation(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	for _, s := range []string{"This agent tree", "Plan", "Map the current sign-in flow", "Current conversation", "Split",
+	for _, s := range []string{"Plan 2/6 · Review WebAuthn handlers", "Split",
 		"Changes · 5", "Working for ", "Search \"challenge\" in internal/auth", "Sub-agent · Test runner"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -59,6 +59,79 @@ func TestSessionShowsTheConversation(t *testing.T) {
 	// The agent's Markdown renders: its code spans show without backticks.
 	if !tt.HasText("FinishLogin") {
 		t.Errorf("no agent message: %q", tt.Texts())
+	}
+}
+
+// The plan is a line over the composer, "Plan 2/6 · the item in
+// progress"; a click opens its list and closes it again.
+func TestPlanLine(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	line := "Plan 2/6 · Review WebAuthn handlers"
+	if tt.HasText("Map the current sign-in flow") {
+		t.Fatal("the list shows before a click")
+	}
+	if err := tt.Click(line); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Map the current sign-in flow") {
+		t.Fatalf("the list did not open: %q", tt.Texts())
+	}
+	if err := tt.Click(line); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Map the current sign-in flow") {
+		t.Error("the list did not close")
+	}
+	// A conversation with no plan has no line.
+	b, _ := newApp(t, "/session/a-docs", false)
+	bt := ui.NewTester(b.View, 1440, 900)
+	bt.Frame()
+	for _, s := range bt.Texts() {
+		if strings.HasPrefix(s, "Plan ") {
+			t.Errorf("a plan line with no plan: %q", s)
+		}
+	}
+}
+
+// The conversation that took over another's starts with a line that opens
+// the earlier one.
+func TestHandedOverLine(t *testing.T) {
+	cur := client.Agent{ID: "new", Name: "Lead", Role: client.RoleLead, ProgramName: "Codex"}
+	old := client.Agent{ID: "old", Name: "Lead", Role: client.RoleHistory, ParentID: "new", HandedTo: "new", ProgramName: "Claude Code"}
+	got := handedFrom(&client.SessionDetail{Agent: cur}, &client.Workspace{Agents: []client.Agent{cur, old}})
+	if len(got) != 1 || got[0].ID != "old" {
+		t.Fatalf("handedFrom = %+v", got)
+	}
+	if got := handedFrom(&client.SessionDetail{Agent: old}, &client.Workspace{Agents: []client.Agent{cur, old}}); len(got) != 0 {
+		t.Errorf("the history has a line too: %+v", got)
+	}
+}
+
+// A conversation's sidebar opens its team's tree, the team's sub-agents,
+// forks and advisors included; a conversation handed off is not a row.
+func TestSidebarHasTheTeam(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	for _, s := range []string{"Passkey sign-in for the web app", "Test runner", "Backend", "Sign-in page", "Security review", "⑂ Solo baseline"} {
+		if r, ok := navRow(tt, s); !ok {
+			t.Errorf("no %q in the sidebar: %v %v", s, r, ok)
+		}
+	}
+	nid, err := m.Handoff(t.Context(), "a-docs", client.HandoffInput{Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Go("/session/" + nid)
+	for range 3 {
+		tt.Frame()
+	}
+	if tt.HasText("Earlier lead") {
+		t.Errorf("the conversation handed off is a row: %q", tt.Texts())
 	}
 }
 

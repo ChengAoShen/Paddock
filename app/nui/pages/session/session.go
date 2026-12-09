@@ -1,12 +1,15 @@
 // Package session is the native session page (frontend/src/pages/
-// session.tsx and split.tsx): the agent tree with the plan, the
-// conversation (user bubbles, the agent's Markdown streaming, thinking,
+// session.tsx and split.tsx): the conversation (user bubbles, the agent's Markdown streaming, thinking,
 // tool calls, sub-agents, approvals, deliverables, checkpoints, splits),
 // the composer, the worktree's changes, and splitting a conversation into
 // lines.
 //
-// Files: session.go lays out the page (desktop and phone), head.go the
-// header and its menu, tree.go the agent tree, items.go the timeline,
+// The team's agents are the sidebar's tree (nui/nav.go), not a column here.
+//
+// Files: session.go lays out the page (desktop and phone), columns.go the
+// row of conversations, head.go the header and its menu, items.go the
+// timeline, dock.go the strips over the composer (approval, plan, queue,
+// work),
 // composer.go the composer, changes.go the changes panel, find.go the
 // search in the conversation, actions.go a message's actions, split.go the
 // split cards, panel and rejoin dialog, files.go images and attachments,
@@ -52,7 +55,7 @@ type state struct {
 	open map[string]bool
 
 	phoneTab string // "chat" | "changes"
-	treeFly  bool   // the tree over the conversation (narrow windows)
+	planOpen bool   // the plan's list, open under its line (dock.go)
 	sideFly  bool   // the changes over the conversation
 	btwFly   bool   // the side question over the conversation (no room beside it)
 
@@ -75,6 +78,9 @@ type state struct {
 	// and the items it covers.
 	selText  string
 	selItems []string
+	// selShown: the selection is done and can be split out (the header's
+	// "Split out").
+	selShown bool
 
 	mdTok *nui.Tokens // the tokens md.Theme was made for
 	// seen is the last reply's length when first shown (streaming).
@@ -90,9 +96,9 @@ type state struct {
 	menuItem string
 	menuOpen bool
 
-	// apRows are the rows of the approvals' cards, as of the last frame
-	// (the approval strip's Answer goes there).
-	apRows map[string]int
+	// apOpen is the approval whose whole card shows in the strip over the
+	// composer (dock.go), by its id.
+	apOpen string
 	// latest is the latest finished reply, whose actions always show.
 	latest string
 }
@@ -117,7 +123,6 @@ var side bool
 
 // Panel widths (layout.tsx usePanelWidth's defaults).
 const (
-	treeW   = 224 // its rows are one line each, cut short: wider was empty room
 	sideW   = 340
 	minConv = 520 // contentMin: the conversation's least width
 )
@@ -147,7 +152,6 @@ func view(c *ui.Context, p *nui.Page) {
 		frame(c, p, func() { nui.Empty(c, nui.T("No conversation"), nil) })
 		return
 	}
-	loadRail(p.App) // rail.go
 	if !p.Phone {
 		cs := columnsOf(p.App) // columns.go
 		cs.sync(p.App, id)
@@ -229,7 +233,7 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
 	if p.Phone || !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.advisor != nil {
+		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -250,60 +254,41 @@ func frame(c *ui.Context, p *nui.Page, body func()) {
 	nui.Panel(c).Grow(1).Padding(18, 20).Children(body)
 }
 
-// desktop lays out the tree, the conversation and the changes side by
-// side, by the room there is (LAYOUT.md §4): the changes become a drawer
-// before the tree goes, then the tree goes too (its button in the header
-// opens it over the conversation).
+// desktop lays out the conversation and the changes side by side, by the
+// room there is (LAYOUT.md §4): the changes become a drawer where they do
+// not fit.
 func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	row := ui.Row(c).Grow(1).Gap(nui.Gap).MinHeight(0).AlignItems(ui.Stretch)
 	space := row.LayoutBounds().W
+	ww, _ := c.Size()
 	if space == 0 {
-		ww, _ := c.Size()
 		space = ww - nui.NavW - 3*nui.InsetPx
 	}
-	ww, _ := c.Size()
-	bp := nui.BPOf(ww)
-	tw, sw := float32(treeW), float32(sideW)
-	if bp != nui.BPW {
-		tw, sw = 208, 300
+	sw := float32(sideW)
+	if nui.BPOf(ww) != nui.BPW {
+		sw = 300
 	}
-	if treeRail {
-		tw = railW // rail.go
-	}
-	fits := func(tree, sd bool, more ...float32) bool {
+	fits := func(more ...float32) bool {
 		s := space
-		if tree {
-			s -= tw + nui.Gap
-		}
-		if sd {
-			s -= sw + nui.Gap
-		}
 		for _, x := range more {
 			s -= x + nui.Gap
 		}
 		return s >= minConv
 	}
-	treeOn := bp >= nui.BPS && fits(true, false) && !bare(d.Agent) // the secretary and the advisor have no tree, no changes
 	// The side question docks before the changes do (it is what was just
 	// asked for), and goes over the conversation only when it cannot.
-	btwDocked := st.btw.open && fits(treeOn, false, sw)
+	btwDocked := st.btw.open && fits(sw)
 	st.btwFly = st.btw.open && !btwDocked
-	var more []float32
+	more := []float32{sw}
 	if btwDocked {
 		more = append(more, sw)
 	}
-	sideDocked := side && fits(treeOn, true, more...) && !bare(d.Agent)
+	sideDocked := side && fits(more...) && !bare(d.Agent) // the secretary and the advisor have no changes
 	st.sideFly = side && !sideDocked && !bare(d.Agent)
-	if treeOn {
-		st.treeFly = false
-	}
 	st.head.col = ""
 	row.Children(func() {
-		if treeOn {
-			treePanel(c, p, d, w, tw) // rail.go
-		}
 		nui.Panel(c).Grow(1).MinWidth(0).Children(func() {
-			header(c, p, st, d, w, !treeOn && !bare(d.Agent))
+			header(c, p, st, d, w)
 			conversation(c, p, st, d, w)
 		})
 		if btwDocked {
@@ -330,7 +315,7 @@ func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 				nui.Seg(c, &st.phoneTab, nui.Opts("chat", nui.T("Chat"), "changes", nui.T("Changes")))
 			})
 		}
-		header(c, p, st, d, w, false)
+		header(c, p, st, d, w)
 		if st.phoneTab == "changes" {
 			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
 			return
@@ -374,15 +359,9 @@ func phoneBack(c *ui.Context, p *nui.Page, end func()) {
 // the split panel, the rejoin dialog, an image opened larger and the
 // message menu.
 func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	k := nui.Tok(c)
-	if st.treeFly && !p.Phone {
-		drawer(c, &st.treeFly, true, 300, nui.T("Agent tree"), func() {
-			ui.Column(c).Grow(1).Padding(16, 12).Children(func() { tree(c, p, d, w) })
-		})
-	}
 	if st.sideFly && !p.Phone {
 		open := true
-		drawer(c, &open, false, 360, nui.T("Changes"), func() {
+		drawer(c, &open, 360, nui.T("Changes"), func() {
 			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
 		})
 		if !open {
@@ -395,7 +374,8 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.bg.open && (p.Phone || st.head.narrow) && len(d.Tasks) > 0 {
 		tasksSheet(c, p, st, d)
 	}
-	reviewDialog(c, p, st, d)
+	reviewSheetView(c, p, st, d, w) // review.go
+	forkDialog(c, p, st, d)         // fork.go
 	goalDialog(c, p, st, d)
 	askAdvisorDialog(c, p, st, d) // advisor.go
 	if st.split != nil {
@@ -408,19 +388,23 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 		imageDialog(c, p, st)
 	}
 	forwardDialog(c, p, st)
-	_ = k
 }
 
-// drawer is a panel over the page from one side (layout.tsx Drawer).
-func drawer(c *ui.Context, open *bool, left bool, width float32, label string, body func()) {
+// findAgent is the agent of all with id.
+func findAgent(all []client.Agent, id string) (client.Agent, bool) {
+	for _, a := range all {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return client.Agent{}, false
+}
+
+// drawer is a panel over the page from the right (layout.tsx Drawer).
+func drawer(c *ui.Context, open *bool, width float32, label string, body func()) {
 	k := nui.Tok(c)
 	nui.GuardDialog(c, open, nil, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.ScrimSoft).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx)
-		if left {
-			backdrop.AlignItems(ui.Start)
-		} else {
-			backdrop.AlignItems(ui.End)
-		}
+		backdrop.Background(k.ScrimSoft).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx).AlignItems(ui.End)
 		panel.Width(width).FillHeight().Radius(nui.RPanel).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).
 			Shadow(0, 8, 32, 0, k.GlassShadow).Label(label)
 		panel.Children(body)

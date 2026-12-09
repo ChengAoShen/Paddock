@@ -171,6 +171,10 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			break
 		}
 		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal"}
+		if it.Goal {
+			// A round of Paddock's goal: its mark is said by the goal's line.
+			it.Text = strings.TrimPrefix(it.Text, "[Paddock goal] ")
+		}
 		for _, f := range p.Files {
 			it.Files = append(it.Files, filepath.Base(f))
 		}
@@ -411,6 +415,9 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			} `json:"advisor"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
+		if e.Kind == "notice" && c.agentReview(e.Time, e.Data) { // review.go
+			break
+		}
 		if a := m.Advisor; e.Kind == "notice" && a != nil && a.Kind != "" {
 			sev := "warning"
 			if a.Kind == "answer" {

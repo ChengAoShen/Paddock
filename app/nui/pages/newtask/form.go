@@ -27,6 +27,10 @@ const (
 	kGoal     = "loop"
 	kReview   = "review"
 	kPipeline = "pipeline"
+	// kAuto is the automatic rule's card: it opens the Rules page's
+	// editor (rules.go autoRule). Schedules, event triggers and watches
+	// are rules now; their kinds stay for the steps that still draw them.
+	kAuto     = "auto"
 	kSchedule = "schedule"
 	kTrigger  = "trigger"
 	kWatch    = "watch"
@@ -61,27 +65,35 @@ var presets []preset
 
 type workflow struct {
 	ID, Kind, Name, Desc string // Name and Desc in English
+	Group                string // its group of cards: gShape, gGoal, gAuto
 	Preset               *preset
 }
 
+// The card groups, by their labels (English).
+const (
+	gShape = "Team shape"
+	gGoal  = "Goal"
+	gAuto  = "Automatic"
+)
+
+// groups are the card groups in order.
+var groups = []string{gShape, gGoal, gAuto}
+
 var builtins = []workflow{
-	{ID: kSolo, Kind: kSolo, Name: "Single agent", Desc: "One agent and its sub-agents"},
-	{ID: kLeadWorkers, Kind: kLeadWorkers, Name: "Lead + workers", Desc: "A lead hands out work to workers of any vendor"},
-	{ID: kVariants, Kind: kVariants, Name: "Best of versions", Desc: "Several make a version, the lead picks the best"},
-	{ID: kAdvised, Kind: kAdvised, Name: "Executor + advisor", Desc: "A fast agent works. A strong one advises."},
-	{ID: kGoal, Kind: kGoal, Name: "Work toward a goal", Desc: "One agent keeps at it until the goal is met"},
-	{ID: kReview, Kind: kReview, Name: "Implement + review loop", Desc: "One writes, another reviews, until it passes"},
-	{ID: kPipeline, Kind: kPipeline, Name: "Pipeline", Desc: "Stages in order, handing over by themselves"},
-	{ID: kSchedule, Kind: kSchedule, Name: "Scheduled", Desc: "Starts on a schedule"},
-	{ID: kTrigger, Kind: kTrigger, Name: "Event trigger", Desc: "Starts when something happens, like a push or a PR"},
-	{ID: kWatch, Kind: kWatch, Name: "Watch", Desc: "An agent watches a PR, CI or deploy and acts on changes"},
+	{ID: kSolo, Kind: kSolo, Group: gShape, Name: "Single agent", Desc: "One agent and its sub-agents"},
+	{ID: kLeadWorkers, Kind: kLeadWorkers, Group: gShape, Name: "Lead + workers", Desc: "A lead hands out work to workers of any vendor"},
+	{ID: kVariants, Kind: kVariants, Group: gShape, Name: "Best of versions", Desc: "Several make a version, the lead picks the best"},
+	{ID: kAdvised, Kind: kAdvised, Group: gShape, Name: "Executor + advisor", Desc: "A fast agent works. A strong one advises."},
+	{ID: kPipeline, Kind: kPipeline, Group: gShape, Name: "Pipeline", Desc: "Stages in order, handing over by themselves"},
+	{ID: kGoal, Kind: kGoal, Group: gGoal, Name: "Work toward a goal", Desc: "One agent keeps at it until the goal is met"},
+	{ID: kAuto, Kind: kAuto, Group: gAuto, Name: "Automatic rule", Desc: "Starts work by itself: at a time, on an event, or when an agent finishes"},
 }
 
 func allWorkflows() []workflow {
 	out := append([]workflow{}, builtins...)
 	for i := range presets {
 		p := &presets[i]
-		out = append(out, workflow{ID: "preset:" + p.ID, Kind: p.Shape, Name: p.Name, Preset: p})
+		out = append(out, workflow{ID: "preset:" + p.ID, Kind: p.Shape, Group: gShape, Name: p.Name, Preset: p})
 	}
 	return out
 }
@@ -116,7 +128,8 @@ type form struct {
 	members       []client.Member
 	stages        []stage
 	perm          string
-	adv           advisor // the advisor: always with kAdvised, else when on (advisor.go)
+	adv           advisor    // the advisor: always with kAdvised, else when on (advisor.go)
+	rev           reviewWhen // "Review the work when done" (review.go)
 
 	// Workflow rules.
 	maxRounds                   string // as typed; "" is no limit

@@ -234,13 +234,15 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
 		cp.ats.Drop(c, p.App, box)
 		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
-		// A narrow column's pills are their icons (last frame's width).
-		pillNarrow = p.Phone || box.LayoutBounds().W > 0 && box.LayoutBounds().W < 520
+		// A narrow composer's pills are their icons (last frame's width).
+		pillLevel = pillsFor(c, p, d, box.LayoutBounds().W-30, stopped) // in its padding and rim
+		pillNarrow = pillLevel >= 3
 		box.Children(func() {
 			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
 			input(c, p, st, d, stopped, working)
 			row := ui.Row(c).Gap(8).MinWidth(0)
+			pillsCut[a.ID] = row.Truncated()
 			if p.Phone {
 				row.Gap(4) // two attach buttons and three pills in a phone's width
 			}
@@ -739,10 +741,94 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 // height.
 var pillPhone bool
 
-// pillNarrow is whether the composer is narrow (a phone's, or a column under
-// 520): the mode and effort pills show their icons only, the model its
-// short name.
-var pillNarrow bool
+// pillLevel is how many of the composer's pills show their icon alone, by
+// the composer's width, in the order their text goes: the program's, the
+// mode's, the effort's, then the model's. pillNarrow is level 3 and up
+// (the effort's icon alone; options.go).
+var (
+	pillLevel  int
+	pillNarrow bool
+)
+
+// pillsCut is whether a composer's row of pills had text cut last frame,
+// by agent (for tests: pillsFor leaves none).
+var pillsCut = map[string]bool{}
+
+// pillsFor is the pill level that fits the composer's row in width (its
+// inside; 0 or less is not laid out yet): the least whose texts all show.
+// A phone's is 3: the program's logo, the mode's and effort's icons.
+func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32, stopped bool) int {
+	if p.Phone {
+		return 3
+	}
+	if width <= 0 {
+		return 0
+	}
+	tw := func(s string) float32 {
+		x, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSSm})
+		return x
+	}
+	a := d.Agent
+	prog, model := nui.SeatNames(p.App.Workspace(), nui.Seat{Agent: a, Own: d.Models})
+	_, mode, _ := modeLook(a)
+	effort, hasEffort := effortText(p, d)
+	// Each pill: 10 in (8 compact), 6 between (4), its rim (2), an icon
+	// 13 or the logo 14, the chevron 12 (11). The rest of the row: the
+	// clip (30, 6 under), Send (32), the spacer, the gaps between (8); the
+	// options (28), Resume.
+	rest := float32(24 + 32 + 8*4)
+	if len(client.OtherOptions(d.Options)) > 0 {
+		rest += 28 + 8
+	}
+	if stopped && a.HandedTo != "" {
+		rest += tw(nui.HandedOffText(a.HandedToName)) + 24 + 8
+	} else if stopped {
+		rest += tw(nui.T("Resume")) + 24 + 8
+	}
+	for level := 0; level < 4; level++ {
+		need := rest + 6 // the program and the model, 6 apart
+		if level == 0 {
+			need += 59 + tw(prog) + 39 + tw(model)
+		} else {
+			need += 47 + 33 + tw(model) // compact: 8 in, 4 apart
+		}
+		if level < 2 {
+			need += 59 + tw(mode)
+		} else {
+			need += 53
+		}
+		if hasEffort {
+			need += 8
+			if level < 3 {
+				need += 59 + tw(effort)
+			} else {
+				need += 53
+			}
+		}
+		if need+2 <= width { // and a little to spare
+			return level
+		}
+	}
+	return 4
+}
+
+// effortText is the effort pill's label (effortPill), and whether it
+// shows.
+func effortText(p *nui.Page, d *client.SessionDetail) (string, bool) {
+	o, ok := client.EffortOption(d.Options)
+	if !ok || len(client.EffortLevels(o)) == 0 {
+		return "", false
+	}
+	def := ""
+	if w := p.App.Workspace(); w != nil {
+		def = w.Defaults[d.Agent.Program].Effort
+	}
+	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
+	if !known {
+		return nui.T("Auto"), true
+	}
+	return nui.AgentChoice(cur.Value, cur.Name), true
+}
 
 // touchPill gives a 28 high pill a 44 high touch area without making it look
 // bigger: the button is 44 high and paints its outline 8 in from the top
@@ -796,30 +882,10 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	if cur == "" {
 		cur = "ask"
 	}
-	icon, label := "checkmark.shield", nui.T("Ask before changes")
-	switch cur {
-	case "plan":
-		icon = "eye"
-	case "edits":
-		icon = "code"
-	case "bypass":
-		icon = "bolt"
-	}
-	for _, m := range modes {
-		if m[0] == cur {
-			label = nui.T(m[1])
-		}
-	}
-	tip := nui.T("Permission mode")
-	if cur == "bypass" {
-		// One sign of bypass: the mode's own pill, gold, with the minutes
-		// left; its menu revokes it.
-		label = nui.Bypass()
-		if !a.ModeUntil.IsZero() {
-			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
-			label += " · " + nui.T("{0} min left", min)
-		}
-		tip = nui.T("Everything goes ahead without asking, except dangerous operations.")
+	icon, label, tip := modeLook(a)
+	iconOnly := pillLevel >= 2 // the row has the model to fit
+	if iconOnly && cur != "bypass" {
+		tip += " · " + label
 	}
 	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
 	if p.Phone {
@@ -827,7 +893,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	}
 	b.Children(func() {
 		nui.Icon(c, icon, 13)
-		if !pillNarrow { // narrow, the icon: the row has the model to fit
+		if !iconOnly {
 			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
 		}
 		nui.Icon(c, "chevron.down", 12)
@@ -859,6 +925,40 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			}
 		}
 	}, nui.MenuLook(c))
+}
+
+// modeLook is the mode pill's icon, label and tooltip.
+func modeLook(a client.Agent) (icon, label, tip string) {
+	cur := a.Mode
+	if cur == "" {
+		cur = "ask"
+	}
+	icon, label = "checkmark.shield", nui.T("Ask before changes")
+	switch cur {
+	case "plan":
+		icon = "eye"
+	case "edits":
+		icon = "code"
+	case "bypass":
+		icon = "bolt"
+	}
+	for _, m := range modes {
+		if m[0] == cur {
+			label = nui.T(m[1])
+		}
+	}
+	tip = nui.T("Permission mode")
+	if cur == "bypass" {
+		// One sign of bypass: the mode's own pill, gold, with the minutes
+		// left; its menu revokes it.
+		label = nui.Bypass()
+		if !a.ModeUntil.IsZero() {
+			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
+			label += " · " + nui.T("{0} min left", min)
+		}
+		tip = nui.T("Everything goes ahead without asking, except dangerous operations.")
+	}
+	return icon, label, tip
 }
 
 // revokeMode ends a time-boxed mode (back to the mode before it), or a
@@ -909,7 +1009,7 @@ type vendor struct {
 func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	// The place's program and model, the control the Graph's panel and a
 	// workflow step share (nui.SeatPicker).
-	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillNarrow,
+	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillLevel >= 1, Bare: pillLevel >= 4,
 		Disabled: !nui.Can(w, "full") || handedOff(d), ModelOpen: &st.comp.modelOpen})
 	nui.ApplySeat(p.App, d.Agent.ID, ch)
 }

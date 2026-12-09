@@ -55,6 +55,8 @@ type Settings struct {
 	Only string `json:"only,omitempty"`
 	// Advisor is the team's advisor, when it has one (advisor.go).
 	Advisor *AdvisorConfig `json:"advisor,omitempty"`
+	// Reviews are the rules "when it reports done, X reviews" (review.go).
+	Reviews []ReviewRule `json:"reviews,omitempty"`
 }
 
 // route makes req reach its models the way the team's settings say.
@@ -92,6 +94,9 @@ type CreateTeamRequest struct {
 	// Advisor adds an advisor to the team (advisor.go); the
 	// executor_advisor template has one whether asked or not.
 	Advisor *AdvisorSpec `json:"advisor,omitempty"`
+	// Review is the rule "when done, X reviews, at most N rounds" on all
+	// the team's working agents (review.go).
+	Review *ReviewRuleSpec `json:"review,omitempty"`
 }
 
 // way is the request's one way to the models: Only before Direct before
@@ -121,6 +126,8 @@ type TeamStatus struct {
 	// Advisor is the team's advisor, when it has one: its conversation is
 	// among Members too (role "advisor"), never counted as a teammate.
 	Advisor *AdvisorStatus `json:"advisor,omitempty"`
+	// Reviews are its review rules (review.go).
+	Reviews []ReviewRule `json:"reviews,omitempty"`
 }
 
 // MemberState is one member on the board.
@@ -353,6 +360,11 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 			return TeamStatus{}, fmt.Errorf("the advisor: %w", err)
 		}
 		if err := h.putAdvisor(t.ID, &c); err != nil {
+			return TeamStatus{}, err
+		}
+	}
+	if req.Review != nil && !req.Review.By.Self {
+		if err := h.putRule(t.ID, req.Review.rule("")); err != nil {
 			return TeamStatus{}, err
 		}
 	}
@@ -668,11 +680,12 @@ func (h *Hub) inRepo(id string, meta agentd.Meta) bool {
 
 // TeamStatus describes a team for the board.
 func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
+	h.migrateReviews(id)
 	t, err := h.db.Team(id)
 	if err != nil {
 		return TeamStatus{}, fmt.Errorf("no team %s", id)
 	}
-	ts := TeamStatus{Team: t, Members: []MemberState{}}
+	ts := TeamStatus{Team: t, Members: []MemberState{}, Reviews: h.settings(id).Reviews}
 	if task, err := h.db.Task(t.Task); err == nil {
 		ts.TaskInfo = &task
 	}

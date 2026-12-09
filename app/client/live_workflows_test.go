@@ -12,7 +12,8 @@ import (
 )
 
 // The form's permission choice reaches the engine as the run's mode (or
-// auto_approve), for a run and for what a schedule or trigger starts.
+// auto_approve), for a run and for what a rule (a schedule, a trigger)
+// starts.
 func TestStartWorkflowSendsTheMode(t *testing.T) {
 	var mu sync.Mutex
 	var got []map[string]any
@@ -28,10 +29,9 @@ func TestStartWorkflowSendsTheMode(t *testing.T) {
 	mux.HandleFunc("POST /v1/workflows/start", func(w http.ResponseWriter, r *http.Request) {
 		keep(w, r, `{"id":"run_1","kind":"loop","name":"x","status":"running","team":"t1"}`)
 	})
-	mux.HandleFunc("POST /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
-		keep(w, r, `{"id":"sch_1","name":"x","cron":"0 9 * * *"}`)
+	mux.HandleFunc("POST /v1/workflows/rules", func(w http.ResponseWriter, r *http.Request) {
+		keep(w, r, `{"id":"rul_1","name":"x","when":{"kind":"schedule","cron":"0 9 * * *"},"what":{"do":"task","text":"fix it"}}`)
 	})
-	mux.HandleFunc("POST /v1/triggers", func(w http.ResponseWriter, r *http.Request) { keep(w, r, `{"id":"trg_1","name":"x","kind":"files"}`) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
@@ -54,7 +54,11 @@ func TestStartWorkflowSendsTheMode(t *testing.T) {
 			t.Fatalf("%s: %v", c.spec.Kind, err)
 		}
 		mu.Lock()
-		def, _ := got[len(got)-1]["definition"].(map[string]any)
+		body := got[len(got)-1]
+		if where, ok := body["where"].(map[string]any); ok {
+			body = where // a rule's: the team each run starts
+		}
+		def, _ := body["definition"].(map[string]any)
 		mu.Unlock()
 		mode, _ := def["mode"].(string)
 		auto, _ := def["auto_approve"].(bool)
@@ -96,17 +100,17 @@ func TestWorkflowsShowARunWaitingOnApproval(t *testing.T) {
 	 {"id":"run_a","kind":"loop","name":"fix","status":"running","team":"t1","iteration":1,"started":"` + now + `",
 	  "steps":[{"session":"s1","status":"running","started":"` + now + `"}],
 	  "asking":[{"id":"ap1","session":"s1","type":"permission","kind":"edit","title":"Edit files"}]},
-	 {"id":"run_b","kind":"single","name":"nightly","status":"running","team":"t2","schedule":"sch_1","started":"` + now + `",
+	 {"id":"run_b","kind":"single","name":"nightly","status":"running","team":"t2","rule":"sch_1","started":"` + now + `",
 	  "steps":[{"session":"s2","status":"running","started":"` + now + `"}],
 	  "asking":[{"id":"ap2","session":"s2","type":"permission","kind":"execute","title":"go test ./..."},{"id":"ap3","session":"s9","type":"question","title":"Which file?"}]},
-	 {"id":"run_d","kind":"single","name":"nightly","status":"done","reason":"done","team":"t4","schedule":"sch_1","started":"2026-01-01T00:00:00Z",
+	 {"id":"run_d","kind":"single","name":"nightly","status":"done","reason":"done","team":"t4","rule":"sch_1","started":"2026-01-01T00:00:00Z",
 	  "steps":[{"session":"s4","status":"done","summary":"Updated 3 dependencies.","started":"2026-01-01T00:00:00Z"}]},
 	 {"id":"run_c","kind":"loop","name":"other","status":"running","team":"t3","started":"` + now + `",
 	  "steps":[{"session":"s3","status":"running","started":"` + now + `"}]}
 	]`
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/workflows/board", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"schedules":[{"id":"sch_1","name":"nightly","cron":"0 2 * * *","created":"` + now + `"}],"triggers":[],"approvals":[]}`))
+		w.Write([]byte(`{"rules":[{"id":"sch_1","name":"nightly","when":{"kind":"schedule","cron":"0 2 * * *"},"where":{"dir":"/p"},"what":{"do":"task","text":"x"},"created":"` + now + `"}],"approvals":[]}`))
 	})
 	mux.HandleFunc("GET /v1/workflows/runs", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(runs)) })
 	srv := httptest.NewServer(mux)
@@ -125,11 +129,11 @@ func TestWorkflowsShowARunWaitingOnApproval(t *testing.T) {
 	if a.Status != StatusWaiting || len(a.Runs) != 1 || a.Runs[0].Status != StatusWaiting || a.Runs[0].Summary != "Waiting for approval: Edit files" {
 		t.Fatalf("loop card %+v", a)
 	}
-	s := by["s:sch_1"]
+	s := by["u:sch_1"]
 	if len(s.Runs) == 2 && (s.Runs[1].Status != StatusDone || s.Runs[1].Summary != "Updated 3 dependencies.") {
 		t.Fatalf("a finished run says %q", s.Runs[1].Summary)
 	}
-	if s.Status != StatusWaiting || s.TaskID != "t2" || len(s.Runs) != 2 || s.Runs[0].Status != StatusWaiting ||
+	if s.Kind != WorkflowSchedule || s.Status != StatusWaiting || s.TaskID != "t2" || len(s.Runs) != 2 || s.Runs[0].Status != StatusWaiting ||
 		!strings.Contains(s.Runs[0].Summary, "2 approvals: go test ./...; Which file?") {
 		t.Fatalf("schedule card %+v", s)
 	}

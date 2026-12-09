@@ -14,6 +14,7 @@ func init() {
 		"The camera did not start. Paste the pairing link instead.":  "相机没有启动。请改为粘贴配对链接。",
 		"Open Settings": "打开设置",
 		"Hub":           "Hub",
+		"Refresh":       "刷新",
 	} {
 		zhNative[en] = zh
 	}
