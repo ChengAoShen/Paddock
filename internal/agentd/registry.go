@@ -151,7 +151,7 @@ func Builtins() []Agent {
 		{
 			ID: "opencode", Name: "OpenCode", Icon: "opencode",
 			Command: "opencode", Args: []string{"acp"},
-			Install: "npm i -g opencode-ai",
+			Install: "npm i -g @opencode/cli", // OpenCode 2 (opencode-ai is 1.x)
 			TUI:     &TUI{Command: "opencode", Resume: []string{"--session", "{session}"}},
 		},
 		{

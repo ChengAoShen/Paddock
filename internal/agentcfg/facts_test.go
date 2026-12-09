@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -43,18 +44,23 @@ func TestCodexLoadsWiredWindow(t *testing.T) {
 func TestWiringsTellFacts(t *testing.T) {
 	known := modelinfo.Info{Window: 272000, MaxOutput: 64000, Efforts: []string{"low", "high"}, Images: true}
 	for id, want := range map[string][]string{
-		"claude":   {`"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "272000"`},
-		"codex":    {"model_context_window = 272000"},
-		"crush":    {`"context_window": 272000`, `"default_max_tokens": 64000`, `"can_reason": true`, `"supports_attachments": true`},
-		"droid":    {`"maxContextLimit": 272000`, `"maxOutputTokens": 64000`, `"noImageSupport": false`},
-		"goose":    {`"context_limit": 272000`, `"reasoning": true`},
-		"kimi":     {"max_context_size = 272000", "max_output_size = 64000"},
-		"opencode": {`"context": 272000`, `"output": 64000`, `"reasoning": true`, `"image"`},
-		"pi":       {`"contextWindow": 272000`, `"maxTokens": 64000`, `"image"`},
-		"openclaw": {`"contextWindow": 272000`, `"maxTokens": 64000`, `"image"`},
-		"copilot":  {`"maxContextWindowTokens": 272000`, `"maxPromptTokens": 208000`, `"maxOutputTokens": 64000`, `"vision": true`},
-		"qwen":     {"272000"},
-		"hermes":   {"context_length: 272000"},
+		"claude": {`"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "272000"`},
+		"codex":  {"model_context_window = 272000"},
+		"crush": {`"context_window": 272000`, `"default_max_tokens": 64000`, `"can_reason": true`, `"supports_attachments": true`,
+			`"reasoning_levels": [`, `"default_reasoning_effort": "low"`},
+		"droid": {`"maxContextLimit": 272000`, `"maxOutputTokens": 64000`, `"noImageSupport": false`, `"reasoningEffort": "low"`},
+		"qoder": {`"contextWindow": 272000`, `"maxOutputTokens": 64000`, `"vision": true`},
+		"goose": {`"context_limit": 272000`, `"reasoning": true`, `"supports_vision": true`},
+		"kimi": {"max_context_size = 272000", "max_output_size = 64000", `type = "openai"`,
+			`capabilities = ["tool_use", "image_in", "thinking"]`, `support_efforts = ["low", "high"]`, `default_effort = "low"`},
+		// OpenCode 2 (no version known, no 1.x config): capabilities
+		"opencode":  {`"context": 272000`, `"output": 64000`, `"capabilities": {`, `"supported": true`, `"image"`},
+		"pi":        {`"contextWindow": 272000`, `"maxTokens": 64000`, `"image"`, `"sendSessionAffinityHeaders": true`},
+		"codewhale": {`"codex/gpt-6-luna" = 272000`},
+		"openclaw":  {`"contextWindow": 272000`, `"maxTokens": 64000`, `"image"`},
+		"copilot":   {`"maxContextWindowTokens": 272000`, `"maxPromptTokens": 208000`, `"maxOutputTokens": 64000`, `"vision": true`, `"reasoning_effort": [`},
+		"qwen":      {`"contextWindowSize": 272000`, `"max_tokens": 64000`, `"image": true`, `"profile": "openai-effort"`},
+		"hermes":    {"context_length: 272000", "supports_vision: true"},
 	} {
 		t.Run(id, func(t *testing.T) {
 			a := Find(id)
@@ -152,5 +158,71 @@ func TestFactsAt(t *testing.T) {
 	gw.Close()
 	if in := FactsAt(gw.URL, "codex/gpt-6-luna"); in.Window != 0 {
 		t.Errorf("no gateway: %+v", in)
+	}
+}
+
+// wired is what Use writes for agent id on model with info in, the
+// program's --version answering version ("" for not installed).
+func wired(t *testing.T, id, version string, in modelinfo.Info) string {
+	t.Helper()
+	e := sandbox(t)
+	if version != "" {
+		bin := filepath.Join(t.TempDir(), "prog")
+		write(t, bin, "#!/bin/sh\necho "+version+"\n")
+		os.Chmod(bin, 0o755)
+		e.LookPath = func(string) (string, error) { return bin, nil }
+	}
+	ch, err := Use(e, Find(id), Target{Model: "fake/m", Base: base, Key: "paddock", Gateway: true, Info: in}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, x := range ch {
+		all.Write(x.After)
+	}
+	return all.String()
+}
+
+// What the real programs were found to read, by version (each wiring's
+// comment names the release it was verified with), and what is left out
+// when Paddock does not know it.
+func TestWiringsByVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for the program")
+	}
+	reasons := modelinfo.Info{Window: 131072, Efforts: []string{"low", "medium", "high"}}
+	for _, c := range []struct {
+		id, version string
+		in          modelinfo.Info
+		want, not   []string
+	}{
+		// OpenCode 2 drops modalities/reasoning; 0 is no output limit
+		{"opencode", "2.4.6", modelinfo.Info{}, []string{`"providers"`, `"input": [`, `"context": 128000`}, []string{`"output": 0`, `"reasoning"`, `"modalities"`}},
+		{"opencode", "2.4.6", reasons, []string{`"effort": [`, `"supported": true`}, []string{`"reasoning": true`}},
+		{"opencode", "1.19.6", reasons, []string{`"provider"`, `"reasoning": true`}, []string{`"capabilities"`}},
+		{"kimi", "2.9.1", modelinfo.Info{}, []string{`capabilities = ["tool_use"]`}, []string{"thinking", "max_output_size", "default_effort"}},
+		{"kimi", "2.9.1", reasons, []string{`"thinking"`, `default_effort = "medium"`}, nil},
+		{"qwen", "0.29.7", modelinfo.Info{}, []string{`"modelProviders"`}, []string{"samplingParams", "modalities", "capabilities"}},
+		{"qwen", "0.29.7", reasons, []string{`"defaultEffort": "medium"`}, nil},
+		{"qwen", "1.0.0-preview.2", modelinfo.Info{MaxOutput: 32768}, []string{`"providers"`, `"maxOutputTokens": 32768`}, []string{"thinking"}},
+		{"qwen", "1.0.0-preview.2", reasons, []string{`"supportedEffortLevels": [`, `"supportsEffort": true`}, []string{"maxOutputTokens"}},
+		{"crush", "0.105.0", modelinfo.Info{}, nil, []string{"reasoning_levels"}},
+		{"goose", "1.62.0", modelinfo.Info{}, []string{`"context_limit": 128000`}, []string{"supports_vision"}},
+		{"droid", "1.30.0", modelinfo.Info{}, nil, []string{"reasoningEffort"}},
+		{"copilot", "1.0.123", modelinfo.Info{}, nil, []string{"reasoning_effort"}},
+		{"qoder", "1.1.108", modelinfo.Info{}, []string{`"contextWindow": 128000`}, []string{"maxOutputTokens"}},
+		{"hermes", "1.0.0", modelinfo.Info{}, []string{"models:", "context_length: 128000"}, []string{"supports_vision"}},
+	} {
+		got := wired(t, c.id, c.version, c.in)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s %s %+v: no %s in\n%s", c.id, c.version, c.in, w, got)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(got, n) {
+				t.Errorf("%s %s %+v: %s in\n%s", c.id, c.version, c.in, n, got)
+			}
+		}
 	}
 }
