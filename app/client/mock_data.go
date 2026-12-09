@@ -115,7 +115,7 @@ func seed(now time.Time) *mockState {
 		}
 	}
 
-	passkeyDiff :=`--- a/internal/auth/passkey.go
+	passkeyDiff := `--- a/internal/auth/passkey.go
 +++ b/internal/auth/passkey.go
 @@ -12,8 +12,24 @@ import (
  // Passkeys stores WebAuthn credentials per user.

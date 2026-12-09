@@ -61,7 +61,6 @@ func TestCapText(t *testing.T) {
 // TestSoakBounded streams fast and checks the soak source (and so the
 // window) stays bounded, and that closing it leaves no goroutines.
 func TestSoakBounded(t *testing.T) {
-	before := runtime.NumGoroutine()
 	s := NewSoak(SoakOptions{Agents: 20, Rate: 400})
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := s.Changes(ctx)
@@ -90,10 +89,22 @@ loop:
 	}
 	cancel()
 	s.Close()
-	for i := 0; i < 50 && runtime.NumGoroutine() > before; i++ {
+	// Its own goroutines, by their frames: other tests' sources still poll
+	// (and open connections) while this runs, so a count says nothing.
+	own := func() string {
+		buf := make([]byte, 1<<20)
+		var left []string
+		for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+			if strings.Contains(g, "client.(*Soak)") && !strings.Contains(g, "TestSoakBounded") {
+				left = append(left, g)
+			}
+		}
+		return strings.Join(left, "\n\n")
+	}
+	for i := 0; i < 50 && own() != ""; i++ {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if n := runtime.NumGoroutine(); n > before {
-		t.Fatalf("%d goroutines left after Close (had %d)", n, before)
+	if left := own(); left != "" {
+		t.Fatalf("the soak source left goroutines after Close:\n%s", left)
 	}
 }
