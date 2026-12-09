@@ -391,6 +391,12 @@ func ErrText(err error) string {
 		}
 		return T("{0} does not allow this from another machine", re.Hub)
 	}
+	// a sentence of agentd's the views know in their language
+	if rest, ok := strings.CutPrefix(err.Error(), "agentd: "); ok {
+		if s := AgentdText(rest); s != rest {
+			return s
+		}
+	}
 	return err.Error()
 }
 

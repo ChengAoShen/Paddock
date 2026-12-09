@@ -292,6 +292,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if a.GatewayOnly {
 		return Meta{}, badRequest(fmt.Errorf("%s runs through its own gateway: Paddock wires it to the pool, but it cannot be run as a session here; use it from its own app", a.Name))
 	}
+	if err := m.unwired(a, !req.Direct && req.Only == ""); err != nil {
+		return Meta{}, err
+	}
 	dir, err := acp.AbsDir(req.Dir)
 	if err != nil {
 		return Meta{}, err
@@ -396,6 +399,9 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	a, ok := m.reg.Get(meta.Agent)
 	if !ok {
 		return Meta{}, fmt.Errorf("unknown agent %q", meta.Agent)
+	}
+	if err := m.unwired(a, meta.Gateway && meta.Only == ""); err != nil {
+		return Meta{}, err // unwired since it started
 	}
 	meta.Status, meta.Error, meta.Updated, meta.View, meta.StopReason = StatusStarting, "", time.Now().UTC(), "", ""
 	s, err := newSession(m, a, meta)

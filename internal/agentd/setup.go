@@ -103,6 +103,24 @@ type AgentSetup struct {
 // their config files need no change.
 var launchWired = map[string]bool{"claude": true, "codex": true}
 
+// unwired refuses a session of agent a through the pool (pool) when a
+// reaches its models only through its own config and that config is not
+// wired to the gateway: the program would run on the provider its config
+// names, which nobody chose here (OpenCode on its own hosted free model,
+// the prompt sent to OpenCode's service). A session made direct on
+// purpose, an agent the launch wires (Claude Code, Codex, an agent with
+// GatewayEnv) and one Paddock knows no wiring for go on.
+func (m *Manager) unwired(a Agent, pool bool) error {
+	if !pool || launchWired[a.ID] || len(a.GatewayEnv) > 0 {
+		return nil
+	}
+	c := agentcfg.Find(catalogID(a.ID))
+	if c == nil || !c.Wireable() || agentcfg.StatusOf(m.defaultsEnv(), c, m.opts.Gateway).State.Gateway {
+		return nil
+	}
+	return badRequest(fmt.Errorf("%s is not wired to the quota pool yet: wire it on the Agent programs page, or choose its own sign-in", a.Name))
+}
+
 // Setup reports how agent id is set up.
 func (m *Manager) Setup(id string) (AgentSetup, error) {
 	d, err := m.Defaults()
