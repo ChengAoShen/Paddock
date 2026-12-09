@@ -229,8 +229,8 @@ type Deliverable struct {
 	Path      string    `json:"path,omitempty"` // absolute path when it is a file
 	URL       string    `json:"url,omitempty"`  // when it is a page somewhere
 	Title     string    `json:"title,omitempty"`
-	Kind      string    `json:"kind"` // image | pdf | html | markdown | diff | text | url | file
-	Published string    `json:"published,omitempty"`
+	Kind      string    `json:"kind"`                // image | pdf | html | markdown | diff | text | url | file
+	Published string    `json:"published,omitempty"` // the gone publish tool's link (old rows)
 	Latest    int       `json:"latest"`
 	Versions  []Version `json:"versions,omitempty"`
 	Created   time.Time `json:"created"`
@@ -292,12 +292,6 @@ func (s *Store) AddDeliverable(d Deliverable, v Version) (Deliverable, bool, err
 	_, _ = s.db.Exec(`UPDATE deliverables SET updated=? WHERE id=?`, now(), id)
 	cur, err = s.deliverable(id)
 	return cur, true, err
-}
-
-// SetPublished records a deliverable's share URL.
-func (s *Store) SetPublished(id, url string) error {
-	_, err := s.db.Exec(`UPDATE deliverables SET published=?, updated=? WHERE id=?`, url, now(), id)
-	return err
 }
 
 const delivCols = `id, team_id, session_id, path, url, title, kind, published, created, updated`
