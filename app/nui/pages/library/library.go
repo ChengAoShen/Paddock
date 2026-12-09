@@ -44,9 +44,11 @@ type state struct {
 	unpicked map[string]map[string]bool
 	// busy are the items installing or being removed; errs why the last
 	// try at one failed.
-	busy   map[string]bool
-	errs   map[string]string
-	routed bool // the route's ?tab= was read
+	busy map[string]bool
+	// removing: the busy items whose work is a removal.
+	removing map[string]bool
+	errs     map[string]string
+	routed   bool // the route's ?tab= was read
 }
 
 func view(c *ui.Context, p *nui.Page) {
