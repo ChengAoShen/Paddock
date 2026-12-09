@@ -42,7 +42,11 @@ func cliLog(cmd string) *slog.Logger {
 		return slog.New(stderr)
 	}
 	applog.Start(config.Home())
-	return slog.New(applog.Tee(stderr))
+	log := slog.New(applog.Tee(stderr))
+	if n := config.HomeNote(); n != "" {
+		log.Info(n) // the home moved (0.0.8), or why not yet
+	}
+	return log
 }
 
 func runLogs(cfg *config.Config, log *slog.Logger, args []string) {

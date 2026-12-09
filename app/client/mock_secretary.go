@@ -62,7 +62,7 @@ func init() {
 // mockSecretary is the sample's Secretary Bot: on with its exchange when on.
 func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 	s := &Secretary{SecretarySettings: SecretarySettings{Enabled: on, Agent: "claude", Model: "claude-sonnet-5-5", Act: SecretaryAdvise, Brief: true, HourlyCap: 20},
-		AgentName: "Claude Code", Dir: "~/.config/paddock/secretary", Notes: "~/.config/paddock/secretary/NOTES.md", NotesPreview: zh(mockNotes)}
+		AgentName: "Claude Code", Dir: "~/.paddock/secretary", Notes: "~/.paddock/secretary/NOTES.md", NotesPreview: zh(mockNotes)}
 	if !on {
 		return s, nil
 	}

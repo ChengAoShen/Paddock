@@ -4,26 +4,29 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
+
+	"paddock/internal/config"
 )
 
 // ManagedHomes are the sign-in homes Paddock made for more accounts of a
 // subscription (kind "claude": CLAUDE_CONFIG_DIRs, "codex": CODEX_HOMEs):
-// the folders in <paddockHome>/accounts/<kind>/, oldest first.
+// the folders in <paddockHome>/accounts/<kind>/, oldest first (by name).
+// One signed in before the home moved (0.0.8) keeps its old path, which
+// still leads to it: Claude Code files its sign-in under that path
+// (config.MovedAccount).
 func ManagedHomes(paddockHome, kind string) []string {
 	dir := filepath.Join(paddockHome, "accounts", kind)
-	ents, err := os.ReadDir(dir)
+	ents, err := os.ReadDir(dir) // sorted by name
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, e := range ents {
 		if e.IsDir() {
-			out = append(out, filepath.Join(dir, e.Name()))
+			out = append(out, config.MovedAccount(paddockHome, kind, e.Name()))
 		}
 	}
-	sort.Strings(out)
 	return out
 }
 
@@ -50,10 +53,21 @@ type HomesLister interface {
 }
 
 // IsManagedHome says whether home is one Paddock made (under
-// <paddockHome>/accounts/), which it may delete.
+// <paddockHome>/accounts/, or under the folder it moved from), which it
+// may delete.
 func IsManagedHome(paddockHome, home string) bool {
-	root := filepath.Join(paddockHome, "accounts") + string(filepath.Separator)
-	return home != "" && strings.HasPrefix(filepath.Clean(home)+string(filepath.Separator), root) && filepath.Clean(home) != filepath.Clean(root)
+	under := func(top string) bool {
+		root := filepath.Join(top, "accounts") + string(filepath.Separator)
+		return strings.HasPrefix(filepath.Clean(home)+string(filepath.Separator), root) && filepath.Clean(home) != filepath.Clean(root)
+	}
+	if home == "" {
+		return false
+	}
+	if under(paddockHome) {
+		return true
+	}
+	from, _ := config.MovedFrom(paddockHome)
+	return from != "" && under(from)
 }
 
 // OwnLoginer is a subscription provider whose accounts may include the
