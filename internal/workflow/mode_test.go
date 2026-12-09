@@ -40,15 +40,6 @@ func TestRunModeReachesEveryNode(t *testing.T) {
 		}
 	}
 
-	r, err = e.Start(StartRequest{Workflow: KindReview, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Mode: "bypass"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
-	if a, v := rt.modeOf(r.Steps[0].Session), rt.modeOf(r.Steps[1].Session); a != "bypass" || v != "bypass" {
-		t.Fatalf("author in %q, reviewer in %q", a, v)
-	}
-
 	r, err = e.Start(StartRequest{Workflow: KindGoal, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Mode: "ask"}})
 	if err != nil {
 		t.Fatal(err)

@@ -446,9 +446,6 @@ func overlay(def *Definition, o *Definition) {
 	if o.Place != "" {
 		def.Place = o.Place
 	}
-	if o.Review != nil {
-		def.Review = o.Review
-	}
 	if o.Pipeline != nil {
 		def.Pipeline = o.Pipeline
 	}

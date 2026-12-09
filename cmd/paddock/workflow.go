@@ -30,7 +30,7 @@ import (
 )
 
 func init() {
-	register("workflow", "start and follow workflows: goals, review loops, pipelines (needs agentd)", runWorkflowCmd)
+	register("workflow", "start and follow workflows: goals, pipelines (needs agentd)", runWorkflowCmd)
 	// The old names of `paddock rule`.
 	registerHidden("schedule", "schedule: an old name; use paddock rule", movedToRule)
 	registerHidden("trigger", "trigger: an old name; use paddock rule", movedToRule)
@@ -67,22 +67,21 @@ func agentdBase() string {
 
 // startFlags are the flags shared by workflow start and rule add.
 type startFlags struct {
-	project, dir, agent, model, reviewer, title string
-	maxIter                                     int
-	maxCost                                     float64
-	maxDur                                      time.Duration
-	yes                                         bool
-	stages                                      multiFlag
+	project, dir, agent, model, title string
+	maxIter                           int
+	maxCost                           float64
+	maxDur                            time.Duration
+	yes                               bool
+	stages                            multiFlag
 }
 
 func (s *startFlags) add(fs *flag.FlagSet) {
 	fs.StringVar(&s.project, "project", "", "project id (default: --dir)")
 	fs.StringVar(&s.dir, "dir", ".", "project directory")
-	fs.StringVar(&s.agent, "agent", "", "agent (lead / the goal's agent / review author)")
+	fs.StringVar(&s.agent, "agent", "", "agent (lead / the goal's agent)")
 	fs.StringVar(&s.model, "model", "", "model for --agent")
-	fs.StringVar(&s.reviewer, "reviewer", "", "review: the reviewer agent[:model] (another vendor)")
 	fs.Var(&s.stages, "stage", "pipeline: name=agent[:model]=prompt (repeatable, in order)")
-	fs.IntVar(&s.maxIter, "max-iterations", 0, "limit: review rounds / pipeline stages")
+	fs.IntVar(&s.maxIter, "max-iterations", 0, "limit: pipeline stages")
 	fs.Float64Var(&s.maxCost, "max-cost", 0, "limit: cost in USD")
 	fs.DurationVar(&s.maxDur, "max-time", 0, "limit: running time (e.g. 2h)")
 	fs.BoolVar(&s.yes, "yes", false, "approve every permission request of the agents")
@@ -95,11 +94,6 @@ func (s *startFlags) definition(kind string) *workflow.Definition {
 	set := s.yes
 	if s.agent != "" {
 		d.Lead, set = workflow.Member{Agent: s.agent, Model: s.model}, true
-	}
-	if s.reviewer != "" || kind == workflow.KindReview && s.agent != "" {
-		a, m, _ := strings.Cut(s.reviewer, ":")
-		d.Review = &workflow.Review{Author: workflow.Member{Agent: s.agent, Model: s.model}, Reviewer: workflow.Member{Agent: a, Model: m}, MaxRounds: s.maxIter}
-		set = true
 	}
 	for _, st := range s.stages {
 		parts := strings.SplitN(st, "=", 3)
@@ -158,7 +152,6 @@ func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		fs.Usage = func() {
 			fmt.Fprintln(os.Stderr, `usage: paddock workflow start [flags] WORKFLOW "goal"
   e.g. paddock workflow start goal "make the tests pass"
-       paddock workflow start review --agent claude --reviewer codex "add retries to the client"
        paddock workflow start pipeline "add a settings page"`)
 			fs.PrintDefaults()
 		}

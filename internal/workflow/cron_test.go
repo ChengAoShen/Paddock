@@ -101,25 +101,9 @@ func TestCronBetween(t *testing.T) {
 	}
 }
 
-func TestExpandAndVerdict(t *testing.T) {
+func TestExpandAndGlob(t *testing.T) {
 	if s := Expand("a {{goal}} b {{ round }} {{missing}}", map[string]string{"goal": "G", "round": "2"}); s != "a G b 2 {{missing}}" {
 		t.Fatal(s)
-	}
-	for _, c := range []struct {
-		text, report string
-		approve, ok  bool
-	}{
-		{"looks fine\nVERDICT: APPROVE", "", true, true},
-		{"VERDICT: APPROVE\n...\nVERDICT: CHANGES", "", false, true},
-		{"**VERDICT: approved**", "", true, true},
-		{"no verdict", "done", true, true},
-		{"no verdict", "blocked", false, true},
-		{"no verdict", "", false, false},
-	} {
-		a, ok := Verdict(c.text, c.report)
-		if a != c.approve || ok != c.ok {
-			t.Errorf("Verdict(%q, %q) = %v %v", c.text, c.report, a, ok)
-		}
 	}
 	for _, c := range []struct{ p, n string }{{"*.go", "a/b/c.go"}, {"src/**/*.ts", "src/x/y/z.ts"}, {"src/**/*.ts", "src/z.ts"}, {"docs/*", "docs/a.md"}} {
 		if !MatchGlob(c.p, c.n) {

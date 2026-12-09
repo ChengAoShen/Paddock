@@ -182,9 +182,9 @@ func (e *Engine) migrate() error {
 		return err
 	}
 
-	// Watch and loop runs that are not over.
+	// Watch, loop and implement + review runs that are not over.
 	var ended []*Run
-	q, err := tx.Query(`SELECT data FROM runs WHERE kind IN (?, ?) AND status NOT IN (?, ?, ?)`, KindWatch, KindLoop, RunDone, RunFailed, RunStopped)
+	q, err := tx.Query(`SELECT data FROM runs WHERE kind IN (?, ?, ?) AND status NOT IN (?, ?, ?)`, KindWatch, KindLoop, KindReview, RunDone, RunFailed, RunStopped)
 	if err != nil {
 		return err
 	}
@@ -204,6 +204,9 @@ func (e *Engine) migrate() error {
 	now := time.Now().UTC()
 	for _, run := range runs {
 		reason := "the loop kind is gone: set a goal on the conversation instead"
+		if run.Kind == KindReview {
+			reason = "implement + review is gone: put a review rule on the agent instead"
+		}
 		if run.Kind == KindWatch && run.Def.Watch != nil {
 			r := watchRule(run)
 			if err := put(r); err != nil {
