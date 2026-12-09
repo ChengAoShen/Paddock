@@ -27,6 +27,7 @@ const (
 	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
 	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
 	rowSent                   // the person's message on its way, or not sent (composer.go)
+	rowHanded                 // "Handed over from X ›", the conversation before this one (handoff.go)
 	rowTurn                   // a finished turn's line, "Worked for 4 min ›" (turns.go)
 	rowFiles                  // the files a finished turn changed, under its answer (turnfiles.go)
 )
@@ -83,6 +84,9 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 	}
 	var rows []row
+	for _, h := range handedFrom(d, w) {
+		rows = append(rows, row{kind: rowHanded, it: &client.Item{ID: h.ID, Text: h.Name}, key: "\x00from" + h.ID})
+	}
 	if hasOlder && history && !st.noMore {
 		rows = append(rows, row{kind: rowOlder, key: "\x00older"})
 	}
@@ -238,6 +242,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		list := ui.List(c, &st.list, len(rows), func(i int) {
 			r := rows[i]
 			switch r.kind {
+			case rowHanded:
+				column(c, func() { handedLine(c, p, r.it.ID, r.it.Text) })
 			case rowOlder:
 				ui.Row(c).Justify(ui.Center).Children(func() {
 					b := nui.Btn(c, nui.T("Load earlier messages"), "restore", nui.BtnGhost, nui.BtnSm).Disabled(st.loadingOlder)

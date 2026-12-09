@@ -51,6 +51,20 @@ func TestTreeRowRightClickMenu(t *testing.T) {
 	}
 }
 
+// The conversation that took over another's starts with a line that opens
+// the earlier one.
+func TestHandedOverLine(t *testing.T) {
+	cur := client.Agent{ID: "new", Name: "Lead", Role: client.RoleLead, ProgramName: "Codex"}
+	old := client.Agent{ID: "old", Name: "Lead", Role: client.RoleHistory, ParentID: "new", HandedTo: "new", ProgramName: "Claude Code"}
+	got := handedFrom(&client.SessionDetail{Agent: cur}, &client.Workspace{Agents: []client.Agent{cur, old}})
+	if len(got) != 1 || got[0].ID != "old" {
+		t.Fatalf("handedFrom = %+v", got)
+	}
+	if got := handedFrom(&client.SessionDetail{Agent: old}, &client.Workspace{Agents: []client.Agent{cur, old}}); len(got) != 0 {
+		t.Errorf("the history has a line too: %+v", got)
+	}
+}
+
 // A lead handed off is the history of the one that took over, not a
 // second lead above it in the tree: an older Hub's record (the new lead
 // under the old) and a new one's (the history under the new lead).
