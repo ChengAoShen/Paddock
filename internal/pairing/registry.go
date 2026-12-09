@@ -3,11 +3,14 @@ package pairing
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -95,9 +98,15 @@ type registryFile struct {
 // Registry is the Hub's list of paired devices and open pairing offers,
 // kept in DevicesFile. Every call re-reads the file under a lock, so the
 // hub process and `paddock pair` / `paddock devices` see each other's
-// changes.
+// changes; a read of a file that did not change since the last one (the
+// Hub reads every two seconds) reuses what it read, without the lock
+// file's create and remove.
 type Registry struct {
 	path string
+
+	mu   sync.Mutex
+	seen os.FileInfo // the file last read, and what it held
+	raw  []byte
 }
 
 // OpenRegistry uses dir/devices.json.
@@ -129,7 +138,33 @@ func (r *Registry) update(fn func(f *registryFile) error) error {
 
 func (r *Registry) read() (*registryFile, error) {
 	var f registryFile
-	err := withLock(r.path, func() error { return readJSON(r.path, &f) })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	// Every write replaces the file (a rename): the same file, time and
+	// size is the same content.
+	fi, err := os.Stat(r.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &f, nil // none paired yet
+	}
+	if err == nil && r.seen != nil && os.SameFile(fi, r.seen) && fi.ModTime().Equal(r.seen.ModTime()) && fi.Size() == r.seen.Size() {
+		return &f, json.Unmarshal(r.raw, &f)
+	}
+	err = withLock(r.path, func() error {
+		fi, err := os.Stat(r.path)
+		if err != nil {
+			r.seen, r.raw = nil, nil
+			return readJSON(r.path, &f)
+		}
+		b, err := os.ReadFile(r.path)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(b, &f); err != nil {
+			return fmt.Errorf("%s: %w", r.path, err)
+		}
+		r.seen, r.raw = fi, b
+		return nil
+	})
 	return &f, err
 }
 
