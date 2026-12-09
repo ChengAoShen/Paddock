@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -47,14 +48,33 @@ func folderState(dir string) string {
 }
 
 // diskAway: the missing folder's disk is what is missing. On Windows, its
-// drive or network share; elsewhere, the first missing folder on its way
-// down is a disk's under a mount root.
+// drive or network share. On Linux, by the mount table first: the nearest
+// folder on its way down that is there is a mount point with nothing
+// mounted (a disk in /etc/fstab leaves its mount point when unplugged), or
+// has a disk mounted, which is there (the folder was deleted from it).
+// Then, and on macOS, the first missing folder on its way down is a disk's
+// under a mount root.
 func diskAway(dir string) bool {
 	if v := filepath.VolumeName(dir); v != "" {
 		_, err := os.Stat(v + string(filepath.Separator))
 		return err != nil
 	}
 	dir = filepath.Clean(dir)
+	if mt := readMounts(); mt != nil {
+		at := dir
+		for {
+			if _, err := os.Stat(at); err == nil || filepath.Dir(at) == at {
+				break
+			}
+			at = filepath.Dir(at)
+		}
+		switch {
+		case mt.mounted[at]:
+			return false
+		case mt.declared[at]:
+			return true
+		}
+	}
 	for _, r := range mountRoots {
 		rel, err := filepath.Rel(r.Dir, dir)
 		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
@@ -71,6 +91,67 @@ func diskAway(dir string) bool {
 		return false
 	}
 	return false
+}
+
+// mounts are this machine's mount points: those with a disk mounted now
+// (/proc/self/mountinfo) and those declared (/etc/fstab).
+type mounts struct {
+	mounted, declared map[string]bool
+}
+
+// mountInfo and fstab are where the mount table is read (Linux; a test
+// gives its own). No mount table elsewhere.
+var mountInfo, fstab = func() (string, string) {
+	if runtime.GOOS == "linux" {
+		return "/proc/self/mountinfo", "/etc/fstab"
+	}
+	return "", ""
+}()
+
+// readMounts reads the mount table; nil when there is none.
+func readMounts() *mounts {
+	if mountInfo == "" {
+		return nil
+	}
+	b, err := os.ReadFile(mountInfo)
+	if err != nil {
+		return nil
+	}
+	mt := &mounts{mounted: map[string]bool{}, declared: map[string]bool{}}
+	for _, line := range strings.Split(string(b), "\n") {
+		// id parent major:minor root mountpoint options …
+		if f := strings.Fields(line); len(f) >= 5 {
+			mt.mounted[filepath.Clean(unescapeMount(f[4]))] = true
+		}
+	}
+	if b, err := os.ReadFile(fstab); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			// device mountpoint type options …
+			if f := strings.Fields(line); len(f) >= 2 && !strings.HasPrefix(f[0], "#") && strings.HasPrefix(f[1], "/") {
+				mt.declared[filepath.Clean(unescapeMount(f[1]))] = true
+			}
+		}
+	}
+	return mt
+}
+
+// unescapeMount undoes the mount table's octal escapes (\040 a space).
+func unescapeMount(s string) string {
+	if !strings.Contains(s, "\\") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+4 <= len(s) {
+			if n, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(n))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 // markGone sets DirGone (deleted) or DiskAway (its disk not connected) on
