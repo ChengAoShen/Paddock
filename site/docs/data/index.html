@@ -62,7 +62,7 @@
 <h1>Where data lives</h1>
 <p>Everything Paddock keeps is on your own machines, most of it on the Hub, in one folder.</p>
 <h2 id="folder">Paddock&#39;s data folder<a class="hash" href="#folder" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><code>~/.paddock</code> in your home folder (on Windows, <code>%USERPROFILE%\.paddock</code>). Paddock 0.0.7 and earlier kept it in <code>~/.config/paddock</code>. To use another folder, set <code>PADDOCK_HOME</code> before starting Paddock.</p>
+<p>On macOS and Linux, <code>~/.paddock</code> in your home folder. Paddock 0.0.7 and earlier kept it in <code>~/.config/paddock</code>: the first start of 0.0.8 moves it once and leaves a link at the old place. On Windows it is still <code>%USERPROFILE%\.config\paddock</code>. To use another folder, set <code>PADDOCK_HOME</code> before starting Paddock.</p>
 <div class="table"><table>
 <thead><tr><th>In it</th><th>What it is</th></tr></thead>
 <tbody>
@@ -74,6 +74,7 @@
 <tr><td><code>attachments/</code></td><td>Files sent into conversations</td></tr>
 <tr><td><code>workflows.db</code></td><td>Rules and their runs</td></tr>
 <tr><td><code>secretary/</code></td><td>The Secretary Bot&#39;s folder, with its long-term notes</td></tr>
+<tr><td><code>browser/</code></td><td>The Agents&#39; own browser: its profile, with the sites you signed in to there</td></tr>
 <tr><td><code>library/</code></td><td>The library&#39;s instructions, skills and MCP servers</td></tr>
 <tr><td><code>backups/library/</code></td><td>The program files as they were before each library sync (last 20)</td></tr>
 <tr><td><code>agents/&lt;program&gt;/backup/</code></td><td>A program&#39;s own files as they were before Paddock set it up for the pool</td></tr>
