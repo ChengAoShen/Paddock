@@ -20,6 +20,24 @@ func init() {
 	register("update", "paddock update [--check]: update this Paddock CLI to the latest release, checked with Paddock's release key, and restart its services", runUpdate)
 }
 
+// checkText is what `paddock update` says before it updates, and whether
+// it stops there: already the latest, a newer release that --check only
+// names, or one this CLI cannot take itself (named too, so that --check
+// says whether there is one).
+func checkText(p selfupdate.Plan, check bool) (string, bool) {
+	switch {
+	case p.Manual != "" && p.Available:
+		return fmt.Sprintf("Paddock %s is available; this is %s.\n%s\n", p.Latest, p.Current, p.Manual), true
+	case p.Manual != "":
+		return p.Manual + "\n", true
+	case !p.Available:
+		return fmt.Sprintf("Paddock %s is the latest release.\n", p.Current), true
+	case check:
+		return fmt.Sprintf("Paddock %s is available; this is %s. Run `paddock update` to update.\n", p.Latest, p.Current), true
+	}
+	return "", false
+}
+
 // cliUpdater is this CLI's self-update.
 func cliUpdater(log *slog.Logger) *selfupdate.CLI {
 	return &selfupdate.CLI{Home: config.Home(), Version: version, Log: log}
@@ -43,15 +61,8 @@ func runUpdate(cfg *config.Config, log *slog.Logger, args []string) {
 	if err != nil {
 		fatal("update: %v", err)
 	}
-	switch {
-	case p.Manual != "":
-		fmt.Println(p.Manual)
-		return
-	case !p.Available:
-		fmt.Printf("Paddock %s is the latest release.\n", p.Current)
-		return
-	case *check:
-		fmt.Printf("Paddock %s is available; this is %s. Run `paddock update` to update.\n", p.Latest, p.Current)
+	if msg, done := checkText(p, *check); done {
+		fmt.Print(msg)
 		return
 	}
 	fmt.Printf("Updating Paddock %s to %s…\n", p.Current, p.Latest)
