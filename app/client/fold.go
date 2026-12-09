@@ -43,6 +43,7 @@ type conversation struct {
 	paused  bool           // the queue waits for the user (a Stop kept it)
 	steer   bool           // the agent takes a message for its running turn
 	signIn  *SignInHold    // held for the sign-in (an account event), until let go on
+	allow   *AllowanceWait // waiting for allowance (an allowance event), until it goes on
 	tasks   []BackgroundTask
 	goal    *Goal
 	busy    bool
@@ -242,6 +243,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		_ = json.Unmarshal(e.Data, &t)
 		switch {
 		case t.ErrorKind == "account_mismatch": // the account event told it, with the ways out
+		case t.ErrorKind == "allowance": // the allowance event told it, with when it goes on
 		case t.Error != "":
 			c.add(Item{Kind: "error", Time: e.Time, Text: t.Error})
 		default:
@@ -270,7 +272,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 		if s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
 			c.queue, c.paused = nil, false // what waited is gone with the agent
-			c.signIn = nil
+			c.signIn, c.allow = nil, nil
 			c.tasksGone(e.Time)
 		}
 	case "queue":
@@ -283,6 +285,8 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		if !q.Paused && c.signIn != nil {
 			c.signIn = nil // let go on (Retry)
 		}
+	case "allowance":
+		c.allowance(e.Time, e.Data)
 	case "account":
 		var a struct {
 			State     string        `json:"state"`
