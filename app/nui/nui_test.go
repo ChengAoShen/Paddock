@@ -83,7 +83,7 @@ func TestSettingsChangeAndTranslate(t *testing.T) {
 func TestToggleSavesSetting(t *testing.T) {
 	nui.SetLang("en")
 	a, b := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 1800) // tall enough for Privacy below Network
+	tt := ui.NewTester(a.View, 1440, 2200) // tall enough for Privacy below Network and Diagnostics
 	tt.Frame()
 	before := b.Settings().Mask
 	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Mask secrets before they reach a vendor")

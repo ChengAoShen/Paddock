@@ -83,6 +83,7 @@ func (m *Manager) Handler() http.Handler {
 		if list == nil {
 			list = []Meta{}
 		}
+		markGone(list)
 		reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {

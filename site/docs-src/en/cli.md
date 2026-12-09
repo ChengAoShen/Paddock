@@ -31,6 +31,7 @@ paddock rule add --when schedule --cron "0 9 * * 1-5" "Run the tests and fix wha
 | `paddock restore AGENT` | Put a program's own settings back |
 | `paddock default AGENT [MODEL] [--mode M] [--effort E]` | A program's defaults for new conversations |
 | `paddock library` | `list`, `sync`, `import mcp …`, `import skill …`, `update`, `remove` |
+| `paddock extensions` | The catalog: `list`, `search WORDS`, `install ID [--skill a,b] [--secret K=V] [--param k=v]`, `update ID`, `remove ID`, `source [URL\|default]` |
 | `paddock profile list\|save\|use\|show\|delete` | Named sets of program and model choices |
 
 ## The pool {#pool}

@@ -50,6 +50,12 @@ type Provenance struct {
 	// update does again.
 	EnvRefs bool      `json:"env_refs,omitempty"`
 	When    time.Time `json:"imported"`
+	// Kind "catalog": Source is the repository (owner/name) or a hosted
+	// server's URL, Path the skill's folder in it, Commit the pinned one;
+	// Catalog the item's id, License and Risk its notes as installed.
+	Catalog string `json:"catalog,omitempty"`
+	License string `json:"license,omitempty"`
+	Risk    string `json:"risk,omitempty"`
 }
 
 type sources struct {

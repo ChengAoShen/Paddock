@@ -54,6 +54,10 @@ type Account struct {
 	// Sessions are the Paddock sessions on this account now (their last
 	// request was answered by it, lately).
 	Sessions []string `json:"sessions,omitempty"`
+	// Read is when the Hub last read the windows; Stale: they were read
+	// before the Hub last started, or long ago (shown with their age).
+	Read  time.Time `json:"read,omitzero"`
+	Stale bool      `json:"stale,omitempty"`
 }
 
 // PoolUse is what a session used of one pool account (the gateway's

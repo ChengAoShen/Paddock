@@ -289,6 +289,49 @@ func (s *Store) Teams() ([]Team, error) {
 	return out, rows.Err()
 }
 
+// ErrTeamInUse: a team with conversations is not deleted.
+var ErrTeamInUse = errors.New("the team has conversations")
+
+// DeleteTeam removes a team that has no conversations (one whose start
+// failed): its record, events, messages and deliverables, and its task
+// when no other team works on it.
+func (s *Store) DeleteTeam(id string) error {
+	return s.inTx(func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM sessions WHERE team_id=?`, id).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrTeamInUse
+		}
+		var task string
+		if err := tx.QueryRow(`SELECT COALESCE(task_id, '') FROM teams WHERE id=?`, id).Scan(&task); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		for _, q := range []string{
+			`DELETE FROM inbox WHERE message_id IN (SELECT id FROM bus_messages WHERE team_id=?)`,
+			`DELETE FROM bus_messages WHERE team_id=?`,
+			`DELETE FROM team_events WHERE team_id=?`,
+			`DELETE FROM deliverable_versions WHERE deliverable_id IN (SELECT id FROM deliverables WHERE team_id=?)`,
+			`DELETE FROM deliverables WHERE team_id=?`,
+			`DELETE FROM teams WHERE id=?`,
+		} {
+			if _, err := tx.Exec(q, id); err != nil {
+				return err
+			}
+		}
+		if task != "" {
+			if _, err := tx.Exec(`DELETE FROM tasks WHERE id=? AND NOT EXISTS (SELECT 1 FROM teams WHERE task_id=?)`, task, task); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // UpdateTeam changes a team under the store lock.
 func (s *Store) UpdateTeam(id string, fn func(*Team)) (Team, error) {
 	s.mu.Lock()

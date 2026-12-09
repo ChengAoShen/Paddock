@@ -31,6 +31,7 @@ paddock rule add --when schedule --cron "0 9 * * 1-5" "跑一遍测试，修好�
 | `paddock restore 程序` | 把程序自己的配置还原 |
 | `paddock default 程序 [模型] [--mode M] [--effort E]` | 程序开新对话时的默认值 |
 | `paddock library` | `list`、`sync`、`import mcp …`、`import skill …`、`update`、`remove` |
+| `paddock extensions` | 推荐目录：`list`、`search 关键词`、`install ID [--skill a,b] [--secret K=V] [--param k=v]`、`update ID`、`remove ID`、`source [地址\|default]` |
 | `paddock profile list\|save\|use\|show\|delete` | 给一组程序和模型的选择起个名字 |
 
 ## 额度池 {#pool}

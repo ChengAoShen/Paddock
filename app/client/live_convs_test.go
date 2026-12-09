@@ -195,9 +195,14 @@ func TestWithoutHidden(t *testing.T) {
 		{ID: "t2", Members: []TeamMember{{ID: "c"}}},
 		{ID: "t3"},
 	}
+	// t2 lost its one member; t3 never had one (its launch failed): both
+	// have nothing to show.
 	got := withoutHidden(teams, map[string]bool{"a": true, "c": true})
-	if len(got) != 2 || got[0].ID != "t1" || len(got[0].Members) != 1 || got[0].Members[0].ID != "b" || got[1].ID != "t3" {
+	if len(got) != 1 || got[0].ID != "t1" || len(got[0].Members) != 1 || got[0].Members[0].ID != "b" {
 		t.Fatalf("%+v", got)
+	}
+	if got := withoutHidden(teams, nil); len(got) != 2 || got[1].ID != "t2" {
+		t.Fatalf("an empty team stays without anything hidden: %+v", got)
 	}
 }
 

@@ -6,6 +6,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -59,6 +60,12 @@ func catalogView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		return
 	}
 	cat := d.Value
+	if errors.Is(d.Err, client.ErrHubTooOld) {
+		nui.Empty(c, nui.T("This Hub needs updating to show the catalog"), func() {
+			ui.Text(c, nui.T("Update Paddock on the Hub to browse and install skills and MCP servers here. What is installed shows under Installed.")).TextAlign(ui.Center)
+		})
+		return
+	}
 	if cat == nil {
 		nui.Empty(c, nui.T("The catalog cannot be reached"), func() {
 			ui.Text(c, nui.T("No copy is kept on this Hub yet. What is installed shows under Installed.")).TextAlign(ui.Center)
@@ -79,12 +86,22 @@ func catalogView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	} else {
 		rowsView(c, p, st, w, cat)
 	}
-	if st.open != "" {
-		if i := slices.IndexFunc(cat.Items, func(it client.CatalogItem) bool { return it.ID == st.open }); i >= 0 {
-			detail(c, p, st, w, cat.Items[i])
-		} else {
-			st.open = ""
-		}
+}
+
+// openDetail shows the open item's detail, on every tab.
+func openDetail(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
+	if st.open == "" {
+		return
+	}
+	d := loadCatalog(p)
+	if !d.Ready || d.Value == nil {
+		return
+	}
+	cat := d.Value
+	if i := slices.IndexFunc(cat.Items, func(it client.CatalogItem) bool { return it.ID == st.open }); i >= 0 {
+		detail(c, p, st, w, cat.Items[i])
+	} else {
+		st.open = ""
 	}
 }
 
@@ -309,7 +326,7 @@ func install(p *nui.Page, st *state, it client.CatalogItem, undo bool) {
 	}
 	st.busy[it.ID] = true
 	delete(st.errs, it.ID)
-	o := client.CatalogInstallOptions{Secrets: st.secrets[it.ID], Skills: pickedSkills(st, it)}
+	o := client.CatalogInstallOptions{Secrets: st.secrets[it.ID], Params: st.params[it.ID], Skills: pickedSkills(st, it)}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		err := ci.InstallCatalog(ctx, it.ID, o)
@@ -317,11 +334,15 @@ func install(p *nui.Page, st *state, it client.CatalogItem, undo bool) {
 		p.App.Update(func() {
 			delete(st.busy, it.ID)
 			if err != nil {
-				st.errs[it.ID] = nui.ErrText(err)
+				st.errs[it.ID] = errWords(err, it)
+				if undo {
+					st.open = it.ID // the card has no room: the detail says why
+				}
 			} else if undo {
 				p.App.ToastAction(nui.T("Installed {0}", it.Name), nui.T("Undo"), func() { remove(p, st, it) })
 			}
 			p.App.Reload("catalog")
+			p.App.Reload(planKey(st, it))
 			p.App.Refresh()
 		})
 	}()
@@ -362,10 +383,54 @@ func remove(p *nui.Page, st *state, it client.CatalogItem) {
 		p.App.Update(func() {
 			delete(st.busy, it.ID)
 			if err != nil {
-				st.errs[it.ID] = nui.ErrText(err)
+				st.errs[it.ID] = errWords(err, it)
 			}
 			p.App.Reload("catalog")
+			p.App.Reload(planKey(st, it))
 			p.App.Refresh()
 		})
 	}()
+}
+
+// errWords says why an install or removal failed, in plain words.
+func errWords(err error, it client.CatalogItem) string {
+	var ce *client.CatalogError
+	if !errors.As(err, &ce) {
+		if errors.Is(err, client.ErrHubTooOld) {
+			return nui.T("This Hub needs updating to install from the catalog.")
+		}
+		return nui.ErrText(err)
+	}
+	switch ce.Code {
+	case "offline":
+		return nui.T("Could not reach GitHub to download it. Check the network (or the proxy in Settings) and try again.")
+	case "repo-gone":
+		return nui.T("Its repository is gone or private now.")
+	case "commit-gone":
+		return nui.T("Its repository no longer has the version the catalog pins.")
+	case "too-large":
+		return nui.T("It is too large to install (over the size or file limit).")
+	case "unsafe":
+		return nui.T("Its files hold a link or a path outside its folder: refused.")
+	case "name-mismatch":
+		return nui.T("Its SKILL.md names another skill than the catalog does: not installed.")
+	case "no-program":
+		if it.Kind == "mcp" {
+			return nui.T("No agent program on the Hub takes MCP servers.")
+		}
+		return nui.T("No agent program on the Hub takes skills.")
+	case "conflict":
+		return nui.T("The library already has one by this name from elsewhere. Remove it first.")
+	case "edited":
+		return nui.T("It was changed in the library since it was installed. Remove it and install it again.")
+	case "missing":
+		return nui.T("Fill in the values it needs first.")
+	case "manual":
+		return nui.T("It is set up by hand from its repository.")
+	case "no-catalog":
+		return nui.T("The catalog cannot be reached")
+	case "hub":
+		return nui.T("The Hub does not answer.")
+	}
+	return ce.Msg
 }

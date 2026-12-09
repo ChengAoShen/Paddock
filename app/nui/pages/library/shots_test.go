@@ -1,8 +1,10 @@
 package library
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +27,7 @@ type extShot struct {
 	phone    bool
 	scale    float32
 	prep     func(m *client.Mock)
+	skillMD  string // a SKILL.md for the preview, in place of the sample's
 	act      func(tt *ui.Tester)
 	start    string
 	noSettle bool // taken before the catalog answers
@@ -73,6 +76,16 @@ func TestExtensionsShots(t *testing.T) {
 		}
 	}
 	var shots []extShot
+	// A real SKILL.md for the preview picture (EXT_SKILLMD: a file, e.g.
+	// one fetched by a dev Hub); the sample's is made from the catalog.
+	realMD := ""
+	if f := os.Getenv("EXT_SKILLMD"); f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		realMD = string(b)
+	}
 	// The looks: the Skills and MCP tabs, whole, in each.
 	for _, lang := range []string{"zh", "en"} {
 		for _, dark := range []bool{false, true} {
@@ -113,6 +126,18 @@ func TestExtensionsShots(t *testing.T) {
 			extShot{name: "one-click-undo", lang: lang, w: 1440, h: 700, prep: quick, act: then(search("diagram-design"), pill, func(tt *ui.Tester) { waitFor(tt, nui.T("Undo")) })},
 			extShot{name: "phone", lang: lang, phone: true, w: 390, h: 844},
 			extShot{name: "phone-detail", lang: lang, phone: true, w: 390, h: 844, act: open("Playwright")},
+			extShot{name: "installed-sources", lang: lang, w: 1440, h: 900, act: tab("Installed")},
+			extShot{name: "installed-update", lang: lang, w: 1440, h: 900, act: then(tab("Installed"), func(tt *ui.Tester) { tt.Click(nui.T("Update available")) })},
+			extShot{name: "phone-installed", lang: lang, phone: true, w: 390, h: 844, act: tab("Installed")},
+			extShot{name: "install-error", lang: lang, w: 1440, h: 900, prep: func(m *client.Mock) { m.SetCatalogTrouble(false, "offline") },
+				act: then(search("diagram-design"), pill, func(tt *ui.Tester) {
+					waitFor(tt, nui.T("Could not reach GitHub to download it. Check the network (or the proxy in Settings) and try again."))
+				})},
+			extShot{name: "phone-install-error", lang: lang, phone: true, w: 390, h: 844, prep: func(m *client.Mock) { m.SetCatalogTrouble(false, "repo-gone") },
+				act: then(search("diagram-design"), pill, func(tt *ui.Tester) { waitFor(tt, nui.T("Its repository is gone or private now.")) })},
+			extShot{name: "old-hub", lang: lang, w: 1440, h: 600, prep: func(m *client.Mock) { m.SetCatalogTrouble(true, "") }},
+			extShot{name: "detail-skillmd", lang: lang, w: 1440, h: 1000, skillMD: realMD, act: open("scientific-figure-making")},
+			extShot{name: "phone-skillmd", lang: lang, phone: true, w: 390, h: 844, skillMD: realMD, act: open("scientific-figure-making")},
 		)
 		for _, dark := range []bool{false, true} {
 			shots = append(shots,
@@ -124,7 +149,11 @@ func TestExtensionsShots(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	only := os.Getenv("EXT_SHOTS_ONLY")
 	for _, s := range shots {
+		if only != "" && !strings.HasPrefix(s.name, only) && !strings.Contains(","+only+",", ","+s.name+",") {
+			continue
+		}
 		nui.SetLang(s.lang)
 		client.SetLanguage(s.lang, s.lang != "zh")
 		m := client.NewMock(false)
@@ -132,7 +161,11 @@ func TestExtensionsShots(t *testing.T) {
 		if s.prep != nil {
 			s.prep(m)
 		}
-		b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: s.phone, NoSampleChip: s.phone})
+		var src client.Source = m
+		if s.skillMD != "" {
+			src = withSkillMD{m, s.skillMD}
+		}
+		b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test", Phone: s.phone, NoSampleChip: s.phone})
 		st := b.Settings()
 		st.Language = s.lang
 		if s.dark {
@@ -248,6 +281,14 @@ func TestInstallStatesShot(t *testing.T) {
 		nuitest.SavePNG(t, filepath.Join(dir, name), tt.Image())
 	}
 }
+
+// withSkillMD is the sample with one SKILL.md for every preview.
+type withSkillMD struct {
+	*client.Mock
+	md string
+}
+
+func (w withSkillMD) SkillMD(context.Context, string, string) (string, error) { return w.md, nil }
 
 func waitFor(tt *ui.Tester, s string) {
 	for range 200 {
