@@ -135,7 +135,7 @@ func view(c *ui.Context, p *nui.Page) {
 				if st.edit == nil && nui.Btn(c, "＋ "+nui.T("New rule"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
 					st.edit = newEditor(w, client.AutoRule{})
 				}
-			})
+			}).MarginBottom(0) // the column's gap is the head's
 		}
 		if st.edit != nil {
 			editorView(c, p, st, w)

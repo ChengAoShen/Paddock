@@ -30,6 +30,8 @@ type headBox struct {
 	title, sub  ui.Rect // sub is empty when the page has no line under its title
 	trailing    ui.Rect // the head's last control at the right, empty for none
 	contentLeft float32 // the leftmost thing drawn under the head
+	headBottom  float32 // the bottom of the title, its line and its controls
+	contentTop  float32 // the topmost thing drawn under the head
 }
 
 // measureHead finds the head of the page a Tester shows: its title by its
@@ -70,10 +72,11 @@ func measureHead(t *testing.T, tt *ui.Tester, title string) headBox {
 	if hb.sub.W > 0 {
 		bottom = hb.sub.Y + hb.sub.H
 	}
-	// The head's controls: the rightmost control beside the title.
+	// The head's controls: the rightmost control beside the title (they
+	// may stand out a few points above it, centred on it).
 	for _, e := range all {
 		b := e.Bounds
-		if e.Role == ui.RoleText || e.Role == ui.RoleGroup || b.W == 0 || b.Y < hb.title.Y-1 || b.Y > bottom || b.X < hb.title.X+hb.title.W/2 {
+		if e.Role == ui.RoleText || e.Role == ui.RoleGroup || b.W == 0 || b.Y < hb.title.Y-6 || b.Y > bottom || b.X < hb.title.X+hb.title.W/2 {
 			continue
 		}
 		if b.X+b.W > hb.trailing.X+hb.trailing.W {
@@ -83,7 +86,32 @@ func measureHead(t *testing.T, tt *ui.Tester, title string) headBox {
 	if hb.trailing.W > 0 && hb.trailing.Y+hb.trailing.H > bottom {
 		bottom = hb.trailing.Y + hb.trailing.H
 	}
+	// Figures in the head's right half (Subscriptions'), on a card: the
+	// head ends at the card's lower edge.
+	var figs ui.Rect
+	for _, e := range all {
+		b := e.Bounds
+		if e.Role != ui.RoleText || b.W == 0 || b.Y < hb.title.Y-6 || b.Y > bottom || b.X < hb.panel.X+hb.panel.W/2 {
+			continue
+		}
+		if figs.W == 0 || b.Y+b.H > figs.Y+figs.H {
+			figs = b
+		}
+	}
+	if figs.W > 0 {
+		img := tt.Image()
+		x, y0 := int(figs.X+figs.W/2), int(figs.Y+figs.H)+1
+		edge := y0
+		for y := y0; y < y0+16; y++ {
+			if diff(img.RGBAAt(x, y), img.RGBAAt(x, y-1)) > 6 {
+				edge = y + 1
+			}
+		}
+		bottom = max(bottom, float32(edge))
+	}
+	hb.headBottom = bottom
 	hb.contentLeft = contentLeft(tt.Image(), hb.panel, bottom)
+	hb.contentTop = contentTop(tt.Image(), hb.panel, bottom)
 	return hb
 }
 
@@ -103,6 +131,22 @@ func contentLeft(img *image.RGBA, panel ui.Rect, from float32) float32 {
 		}
 	}
 	return float32(best)
+}
+
+// contentTop is the first row of the panel, under its head, that differs
+// sharply from the row above it: a card's lit top edge, a control's, a
+// text's (the glass and a card's shadow shade by a step or two a row; the
+// Tester draws at scale 1).
+func contentTop(img *image.RGBA, panel ui.Rect, from float32) float32 {
+	x0, x1 := int(panel.X)+4, int(panel.X+panel.W)-8
+	for y := int(from) + 3; y < int(panel.Y+panel.H)-8; y++ {
+		for x := x0; x < x1; x++ {
+			if diff(img.RGBAAt(x, y), img.RGBAAt(x, y-1)) > 10 {
+				return float32(y)
+			}
+		}
+	}
+	return panel.Y + panel.H
 }
 
 func diff(a, b color.RGBA) int {
@@ -131,9 +175,9 @@ func TestPageHeadsLineUp(t *testing.T) {
 				head, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "?")
 				hb := measureHead(t, tt, nui.TitleOf(head))
 				where := fmt.Sprintf("%s %d %s", path, w, lang)
-				t.Logf("%-28s title %.1f,%.1f h%.1f  sub %.1f,%.1f  content x %.0f  trailing right %.1f bottom %.1f  panel %.0f,%.0f",
-					where, hb.title.X, hb.title.Y, hb.title.H, hb.sub.X, hb.sub.Y, hb.contentLeft,
-					hb.trailing.X+hb.trailing.W, hb.trailing.Y+hb.trailing.H, hb.panel.X, hb.panel.Y)
+				t.Logf("%-28s title %.1f,%.1f h%.1f  sub %.1f,%.1f  content x %.0f gap %.1f  trailing %.1f,%.1f h%.1f right %.1f  panel %.0f,%.0f",
+					where, hb.title.X, hb.title.Y, hb.title.H, hb.sub.X, hb.sub.Y, hb.contentLeft, hb.contentTop-hb.headBottom, hb.trailing.X, hb.trailing.Y, hb.trailing.H,
+					hb.trailing.X+hb.trailing.W, hb.panel.X, hb.panel.Y)
 				// Where the standard puts them in the panel.
 				if got, want := hb.title.X-hb.panel.X, float32(1+nui.PageSide); !near(got, want) {
 					t.Errorf("%s: title at %.1f from the panel's left, want %.0f", where, got, want)
@@ -151,6 +195,18 @@ func TestPageHeadsLineUp(t *testing.T) {
 				}
 				if !near(hb.contentLeft, hb.title.X) {
 					t.Errorf("%s: content starts at x %.0f, the title at %.1f", where, hb.contentLeft, hb.title.X)
+				}
+				// One gap under every head: its box at PageGap (a text's
+				// ink starts a few points under its box).
+				if got := hb.contentTop - hb.headBottom; got < nui.PageGap-1.5 || got > nui.PageGap+4 {
+					t.Errorf("%s: the first thing under the head is %.1f under it, want %d", where, got, nui.PageGap)
+				}
+				// The head's controls on the title's row, centred on it
+				// (both windows have the room).
+				if hb.trailing.W > 0 {
+					if got, want := hb.trailing.Y+hb.trailing.H/2, hb.title.Y+hb.title.H/2; !near(got, want) {
+						t.Errorf("%s: the head's controls centred at y %.1f, the title at %.1f", where, got, want)
+					}
 				}
 				if hb.trailing.W > 0 {
 					if got, want := hb.panel.X+hb.panel.W-(hb.trailing.X+hb.trailing.W), float32(1+nui.PageSide); !near(got, want) {
