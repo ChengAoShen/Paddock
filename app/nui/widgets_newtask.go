@@ -2,7 +2,6 @@ package nui
 
 import (
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -10,45 +9,6 @@ import (
 
 // Pieces of the start page (newtask.tsx) and the workflow widgets
 // (workflows.tsx) that other pages can use too.
-
-// Until is how long until t, short (lib.ts until): "now", "12m", "3h 5m",
-// "2d" ("现在", "12 分钟", "3 小时 5 分"… in Chinese).
-func Until(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	s := time.Until(t).Seconds()
-	zh := Lang() == "zh"
-	if s <= 0 {
-		if zh {
-			return "现在"
-		}
-		return "now"
-	}
-	mins := int(math.Ceil(s / 60))
-	switch {
-	case mins < 60:
-		if zh {
-			return fmt.Sprintf("%d 分钟", mins)
-		}
-		return fmt.Sprintf("%dm", mins)
-	case s < 86400:
-		h, m := mins/60, mins%60
-		switch {
-		case zh && m > 0:
-			return fmt.Sprintf("%d 小时 %d 分", h, m)
-		case zh:
-			return fmt.Sprintf("%d 小时", h)
-		case m > 0:
-			return fmt.Sprintf("%dh %dm", h, m)
-		}
-		return fmt.Sprintf("%dh", h)
-	}
-	if zh {
-		return fmt.Sprintf("%d 天", int(math.Round(s/86400)))
-	}
-	return fmt.Sprintf("%dd", int(math.Round(s/86400)))
-}
 
 // FullTime is a moment with its date, for tooltips (toLocaleString):
 // "Dec 7, 2026, 03:00 PM", "2026/12/7 15:00" in Chinese.

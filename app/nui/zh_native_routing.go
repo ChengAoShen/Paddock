@@ -123,7 +123,6 @@ var zhNativeRouting = map[string]string{
 	"Always the strongest model you have":        "总是用你最强的模型",
 	"A capable model that spares the strongest":  "够用的模型，把最强的留着",
 	"The quickest, cheapest model you have":      "最快、最便宜的模型",
-	"then {0} more":                              "之后还有 {0} 个",
 	"every account for it is resting or used up": "它的账号都在休息或已用完",
 	// export and import
 	"Export routing…":                            "导出路由设置…",

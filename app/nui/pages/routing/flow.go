@@ -29,9 +29,6 @@ import (
 // and the models between, link thickness for volume (Magpie's wires are
 // all one width), windows of time.
 
-// windowNames are the windows' names, English.
-var windowNames = map[string]string{"5m": "5 min", "1h": "1 hour", "today": "Today"}
-
 // colNames are the columns' headings, English.
 var colNames = [4]string{"Who asks", "Asked for", "Model", "Account"}
 

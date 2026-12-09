@@ -20,7 +20,7 @@ type failing struct {
 }
 
 func (f failing) Rules(ctx context.Context) ([]client.Rule, error) { return nil, f.err }
-func (f failing) IdleMinutes(ctx context.Context) (int, error)    { return 0, f.err }
+func (f failing) IdleMinutes(ctx context.Context) (int, error)     { return 0, f.err }
 
 func failingApp(t *testing.T, err error) *ui.Tester {
 	t.Helper()

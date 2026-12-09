@@ -15,8 +15,7 @@
 //
 // The board's toolbar drives it through the package's state:
 // CurrentPrefs / SetPrefs (group, sort, direction, spacing, folding),
-// Tidy, QuickFold, LayoutMenu (the toolbar's layout popover), and SetSearch
-// for the search field.
+// Tidy, QuickFold, and SetSearch for the search field.
 //
 // Pan with a drag on the background, the wheel or the touchpad; zoom with
 // a pinch, Ctrl/Cmd + wheel, Cmd +/−/0/1 or the corner control. Cards show
@@ -56,7 +55,6 @@ const (
 	freshFor     = 1200 * time.Millisecond
 	glide        = 450 * time.Millisecond
 	hoverDelay   = 550 * time.Millisecond
-	openDelay    = 330 * time.Millisecond
 )
 
 func clampK(k float32) float32 { return min(maxK, max(minK, k)) }
@@ -136,7 +134,6 @@ type layoutSig struct {
 	dragX    float32
 	dragY    float32
 	lang     string
-	idleWfs  int
 	selected string
 }
 
@@ -160,7 +157,6 @@ type state struct {
 	sortSig          string
 	keepSig          uint64
 	refitSig         string
-	pendingFit       bool
 	pendingFocus     string // "", "*", "g:<key>" or an agent id
 	focusZoom        float32
 	order            map[string]int

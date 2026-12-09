@@ -42,8 +42,6 @@ func testBoard(c *ui.Context, p *nui.Page) {
 			Background(k.GlassBG.Over(k.WindowTint)).Children(func() {
 			ui.Text(c, "toolbar (the board's)").TextColor(k.Text3)
 			ui.Box(c).Grow(1)
-			SortMenu(c)
-			LayoutMenu(c)
 		})
 	})
 }

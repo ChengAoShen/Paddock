@@ -43,7 +43,6 @@ type composer struct {
 	picked    []string
 
 	modelOpen bool
-	modelQ    string
 	err       string
 }
 
@@ -1008,22 +1007,6 @@ func setMode(p *nui.Page, id, mode string, minutes int) {
 
 // ── The model pill ──────────────────────────────────────────
 
-type modelItem struct {
-	id, name  string
-	pool, own bool
-	hint      string // an automatic group's: what it picks
-	// prog is the program a choice runs on: the session's own, unless it
-	// cannot run the model; fresh, that the choice needs a new
-	// conversation (a hand-off), said on the row before the click.
-	prog  string
-	fresh bool
-}
-
-type vendor struct {
-	key, icon string
-	items     []modelItem
-}
-
 // modelPill is the agent and its model; it opens the models grouped by
 // vendor, with search, each vendor's quota left, and whether a model comes
 // from a subscription or a pool. Choosing one of the agent's own models
@@ -1035,55 +1018,6 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillLevel >= 1, Bare: pillLevel >= 4,
 		Disabled: !nui.Can(w, "full") || handedOff(d), ModelOpen: &st.comp.modelOpen})
 	nui.ApplySeat(p.App, d.Agent.ID, ch)
-}
-
-// phoneModelName is a model's name in a phone's pill, where the program's
-// mark already says the vendor: without a "vendor/" route and without
-// "claude-" ("claude/claude-opus-5-5" is "opus-5-5").
-func phoneModelName(model string) string {
-	if i := strings.LastIndex(model, "/"); i >= 0 && i < len(model)-1 {
-		model = model[i+1:]
-	}
-	return strings.TrimPrefix(model, "claude-")
-}
-
-func modelMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, models []client.ModelInfo, iconOf func(string) string) {
-	seat := nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}
-	if m, ok := nui.SeatMenu(c, w, seat, &st.comp.modelQ); ok {
-		st.comp.modelOpen = false
-		nui.ApplySeat(p.App, d.Agent.ID, nui.SeatPickModel(seat, m))
-	}
-}
-
-// isCurrent reports whether model is the session's: its model, or its own
-// row of the pool model it runs (claude/claude-opus-5-5 is the opus row).
-func isCurrent(d *client.SessionDetail, model string) bool {
-	if model == d.Agent.Model {
-		return true
-	}
-	row, ok := client.SameModelRow(d.Models, d.Agent.Model)
-	return ok && row == model
-}
-
-// sameAsRow reports whether an own row is a pool model's name for another
-// of the session's own rows (the row Claude Code lists for the model it was
-// launched on): the menu shows that model once.
-func sameAsRow(d *client.SessionDetail, value string) bool {
-	row, ok := client.SameModelRow(d.Models, value)
-	return ok && row != value
-}
-
-// freshHint is the small print of a model row that needs a new
-// conversation: on the same program, or on the one that runs the model.
-func freshHint(prog, own string, w *client.Workspace) string {
-	if prog != own && w != nil {
-		for _, pr := range w.Programs {
-			if pr.ID == prog {
-				return nui.T("New {0} conversation takes over", pr.Name)
-			}
-		}
-	}
-	return nui.T("New conversation takes over")
 }
 
 // codexMayNotAsk: Codex through its ACP adapter, whose ask-first mode is

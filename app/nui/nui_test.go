@@ -102,7 +102,7 @@ func TestT(t *testing.T) {
 	if got := nui.T("Settings"); got != "设置" {
 		t.Errorf("T(Settings) = %q", got)
 	}
-	if got := nui.T("Update pages {0}", "1.2"); got != "更新页面 1.2" {
+	if got := nui.T("Works once, expires {0}", "15:04"); got != "只能用一次，15:04 过期" {
 		t.Errorf("T with an argument = %q", got)
 	}
 	if got := nui.T("A string nobody translated"); got != "A string nobody translated" {

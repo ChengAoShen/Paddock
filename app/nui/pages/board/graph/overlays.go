@@ -1,8 +1,8 @@
 package graph
 
 // What floats over the graph in screen space: the zoom control and the
-// minimap (bottom right), the hover card, the phone's sheet; and the
-// board toolbar's Layout popover (LayoutMenu).
+// minimap (bottom right), the hover card, the phone's sheet. The board
+// toolbar's Layout popover is the board's (board/toolbar.go).
 
 import (
 	"fmt"
@@ -348,86 +348,4 @@ func (g *gview) sheetView() {
 			}
 		})
 	})
-}
-
-// ── The toolbar's Layout popover ──
-
-var layoutOpen bool
-
-// LayoutMenu is the board toolbar's Layout button (canvas.tsx
-// LayoutMenu): grouping, folding, spacing, direction, and Tidy up, in a
-// glass popover. A dot on it says cards were dragged by hand.
-func LayoutMenu(c *ui.Context) ui.Element {
-	k := nui.Tok(c)
-	pr := CurrentPrefs()
-	b := nui.Frost(c, ui.ButtonBase(c).Size(32, 32).Radius(nui.RBtn).Center()).Label(nui.T("Layout")).Tooltip(nui.T("Layout"))
-	if layoutOpen {
-		b.BorderColor(k.AccentLine)
-	}
-	dragged := len(pr.Pos[pr.GroupBy]) > 0
-	b.Children(func() {
-		nui.Icon(c, "square.grid.2x2", 15).TextColor(k.Text2)
-		if dragged {
-			ui.Box(c).Absolute().Right(4).Top(4).Size(6, 6).Radius(3).Background(k.Accent)
-		}
-	})
-	if b.Clicked() {
-		layoutOpen = !layoutOpen
-	}
-	ui.PopoverBase(c, b, &layoutOpen, func(panel ui.Element) {
-		panel.Margin(8, 0, 0, 0).Padding(16).Radius(nui.RTile).Background(k.GlassBG.Over(k.SheetBG)).Border(1, k.GlassBorder).
-			Shadow(0, 8, 32, 0, k.GlassShadow).MinWidth(300)
-		ui.Grid(c).Columns(2).GapX(16).GapY(8).AlignItems(ui.Center).Children(func() {
-			label := func(s string) { ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine() }
-			label(nui.T("Group"))
-			grp := string(pr.GroupBy)
-			var gopts []nui.Option
-			for _, x := range GroupBys {
-				gopts = append(gopts, nui.Option{Value: string(x), Label: nui.T(GroupWords[x])})
-			}
-			if nui.Dropdown(c, &grp, gopts, nui.DropdownOpts{}).Changed() {
-				SetPrefs(func(p *Prefs) { p.GroupBy = GroupBy(grp) })
-			}
-			label(nui.T("Folding"))
-			base := string(pr.Base)
-			var fopts []nui.Option
-			for _, x := range []FoldBase{"open", "closed", "auto"} {
-				fopts = append(fopts, nui.Option{Value: string(x), Label: nui.T(FoldWords[x])})
-			}
-			if nui.Dropdown(c, &base, fopts, nui.DropdownOpts{}).Changed() {
-				QuickFold(FoldBase(base))
-			}
-			label(nui.T("Spacing"))
-			sp := string(pr.Spacing)
-			if nui.Seg(c, &sp, nui.Opts("compact", nui.T("Compact"), "spacious", nui.T("Spacious"))).Changed() {
-				SetPrefs(func(p *Prefs) { p.Spacing = Spacing(sp) })
-			}
-			label(nui.T("Direction"))
-			dir := string(pr.Dir)
-			if nui.Seg(c, &dir, nui.Opts("lr", nui.T("Left to right"), "tb", nui.T("Top down"))).Changed() {
-				SetPrefs(func(p *Prefs) { p.Dir = Dir(dir) })
-			}
-			ui.Box(c)
-			if nui.Btn(c, nui.T("Tidy up"), "", nui.BtnDefault, nui.BtnMd).Tooltip(nui.T("Lay out again, forgetting dragged positions")).Clicked() {
-				Tidy()
-				layoutOpen = false
-			}
-		})
-	})
-	return b
-}
-
-// SortMenu is the board toolbar's Sort dropdown, bound to the preferences.
-func SortMenu(c *ui.Context) ui.Element {
-	pr := CurrentPrefs()
-	v := string(pr.Sort)
-	var opts []nui.Option
-	for _, m := range SortModes {
-		opts = append(opts, nui.Option{Value: string(m), Label: nui.T(SortWords[m])})
-	}
-	d := nui.Dropdown(c, &v, opts, nui.DropdownOpts{})
-	if d.Changed() {
-		SetPrefs(func(p *Prefs) { p.Sort = SortMode(v) })
-	}
-	return d
 }

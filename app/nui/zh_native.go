@@ -23,12 +23,7 @@ var zhNative = map[string]string{
 	"Even pace: each lasts until it renews":      "匀速：每个都撑到重置",
 	"{0}: {1} accounts take turns":               "{0}：{1} 个账号轮换",
 	"Account order":                              "账号顺序",
-	// Agent programs › set up: switching between a vendor's own accounts.
-	"Its own subscription, switching accounts when one runs out":        "用自己的订阅，额度用完自动换账号",
-	"When an account runs out, switch to my next {0} account":           "一个账号额度用完时，自动换到下一个 {0} 账号",
-	"Stays on {0}'s own models. Add more accounts under Subscriptions.": "仍只用 {0} 自己的模型。在「订阅」里添加更多账号。",
 	// Devices › Add an SSH host, simpler.
-	"Add another computer to the network.": "添加另一台设备，加入网络。",
 	"From your SSH config":                 "来自你的 SSH 配置",
 	"Password, if no SSH key":              "密码，没有 SSH 密钥时填",
 	"Used once to set up a key, not saved": "只用一次来装密钥，不保存",
@@ -59,39 +54,26 @@ var zhNative = map[string]string{
 	"Minimize":                  "最小化",
 	"Show terminals":            "显示终端",
 	// Devices › Pair a device: another computer.
-	"On another machine, paste the link in Devices › Hubs this device can reach.": "在另一台机器的「设备 › 本设备可连接的 Hub」里粘贴链接。",
 	"Copy link": "复制链接",
 	// Devices › rename a machine.
 	"Only the name shown in Paddock. Empty for the default.": "只改显示的名字，留空恢复默认",
 	// Devices › Add an SSH host / invite code.
-	"Add with invite code": "用邀请码添加",
 	"First time connecting to {0}. Check that the host shows this fingerprint:":                    "首次连接 {0}，请核对它显示的指纹：",
 	"To see it, run on the host: {0}":                                                              "在那台主机上运行：{0}",
 	"{0} did not accept your SSH keys. Enter its password once to install a key. It is not saved.": "{0} 没有接受你的 SSH 密钥。输入一次密码来装好密钥，密码不会保存。",
 	"Wrong password, try again.":                                                                   "密码不对，请再试一次。",
 	"Password":                                                                                     "密码",
-	"Run agents on another computer you can reach over SSH, such as a server or a workstation. Paddock signs in, installs its small background service there and starts it; nothing else on that computer changes.": "让另一台能用 SSH 登录的电脑（服务器、工作站等）也能跑 Agent。Paddock 会登录上去，装好并启动它的后台小服务，不会改动那台电脑上的其他东西。",
-	"What you would type after ssh: user@address, or a Host name from ~/.ssh/config. Keys and settings from ~/.ssh are used; if none works you will be asked for a password.":                                       "就是你平时 ssh 后面写的部分：用户名@地址，或 ~/.ssh/config 里的主机名。会使用 ~/.ssh 里的密钥和配置；都不行时会请你输入密码。",
-	"How the computer is shown in Paddock. Defaults to the host name.":                 "这台电脑在 Paddock 里显示的名字，默认用主机名。",
-	"Connecting and installing… up to a minute the first time":                         "正在连接并安装…首次约需一分钟",
-	"For a machine this one cannot reach. Install Paddock there and run this command.": "用于连不到的机器。在那台装好 Paddock，运行下面的命令。",
-	"Works once, expires {0}":           "只能用一次，{0} 过期",
-	"Not native yet":                    "尚未原生化",
-	"Not supported by this data source": "当前数据源不支持",
+	"Connecting and installing… up to a minute the first time":                                     "正在连接并安装…首次约需一分钟",
+	"For a machine this one cannot reach. Install Paddock there and run this command.":             "用于连不到的机器。在那台装好 Paddock，运行下面的命令。",
+	"Works once, expires {0}":                                                                      "只能用一次，{0} 过期",
+	"Not native yet":                                                                               "尚未原生化",
+	"Not supported by this data source":                                                            "当前数据源不支持",
 	// The board's team messages.
 	"Message the team, @ to mention an agent": "给团队发消息，@ 提及 Agent",
 	"Image": "图片",
-	// Settings › Data › Source: the two roles.
-	"Another computer's Hub": "另一台电脑的 Hub",
-	"This computer is the Hub: agents run here, other computers join it as nodes, phones pair with it.": "这台电脑就是 Hub：Agent 在这里运行，其他电脑作为节点加入，手机与它配对。",
-	"This device only remote-controls another computer's Hub, which runs the agents.":                   "这台设备只远程控制另一台电脑的 Hub，Agent 在那里运行。",
 	// Settings › Phones & remote: the relay.
 	"Phones & remote":                 "手机与远程",
 	"Relay for phones away from home": "手机不在家时经中继连接",
-	"End-to-end encrypted: the relay only forwards what it cannot read. Off: phones connect over the local network or Tailscale only, and get no push notifications.": "端到端加密：中继只转发它读不懂的内容。关闭后，手机只能通过局域网或 Tailscale 连接，也收不到推送通知。",
-	// Devices › Pair a device: this app hosts the Hub.
-	"The relay is off, so the phone must be on the same or a private network.": "中继已关闭，手机需在同一网络或私有网络中。",
-	"Keep Paddock open until the device has paired.":                           "设备完成配对前，请保持 Paddock 打开。",
 	// The phone's Me tab: the sample before pairing.
 	"Try the sample":   "看看示例",
 	"Leave the sample": "退出示例",

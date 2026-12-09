@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-
 )
 
 // When the effort pill shows only its icon, its tooltip names the level.

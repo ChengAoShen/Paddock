@@ -48,9 +48,6 @@ type timelineState struct {
 	ppm    float64 // pixels per millisecond; 0 until fitted
 	scroll ui.ScrollState
 	width  float32
-	// scrollTo is a scroll to make once the new zoom is laid out (-1:
-	// none, +Inf: the right end).
-	scrollTo float64
 }
 
 type tlRowT struct {
