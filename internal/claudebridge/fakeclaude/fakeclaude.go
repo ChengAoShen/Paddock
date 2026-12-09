@@ -35,6 +35,14 @@ func ev(e map[string]any) {
 // Main runs the fake and exits.
 func Main() {
 	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "--version" {
+		v := os.Getenv("FAKE_VERSION")
+		if v == "" {
+			v = "9.9.9"
+		}
+		fmt.Println(v + " (Claude Code)")
+		os.Exit(0)
+	}
 	mcpURL, model := "", ""
 	for i := 0; i < len(args)-1; i++ {
 		switch args[i] {
