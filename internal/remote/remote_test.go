@@ -90,12 +90,17 @@ func newEnv(t *testing.T) *env {
 		io.Copy(st, st)
 		st.Close()
 	})
-	go e.srv.ServeLAN(ctx, e.lan)
 	e.link, _ = relay.NewHubLink(relay.HubOptions{Relay: e.rl.URL(), HubID: e.hub.ID(),
 		Token: func() string { return e.hub.IssueToken("hub", pairing.HubTokenTTL) }})
-	go e.link.Run(ctx)
-	go e.srv.ServeRelay(ctx, e.link)
-	go e.srv.Watch(ctx)
+	// The Hub's loops end before the temp dir is removed: Watch reads the
+	// registry (and makes its lock file) every 50ms, and a write after
+	// RemoveAll began failed the test ("directory not empty").
+	var loops sync.WaitGroup
+	loops.Go(func() { e.srv.ServeLAN(ctx, e.lan) })
+	loops.Go(func() { e.link.Run(ctx) })
+	loops.Go(func() { e.srv.ServeRelay(ctx, e.link) })
+	loops.Go(func() { e.srv.Watch(ctx) })
+	t.Cleanup(func() { cancel(); loops.Wait(); e.srv.Close() })
 	deadline := time.Now().Add(5 * time.Second)
 	for !e.link.Online() {
 		if time.Now().After(deadline) {
