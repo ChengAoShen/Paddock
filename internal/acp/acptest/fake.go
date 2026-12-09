@@ -477,9 +477,28 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		// "hold" works until the turn is cancelled; "report" tells the
 		// goal as Codex does (goal_update, active then complete); any
 		// other is worked on in the turn and told nothing of (as the
-		// Claude adapter tells only JetBrains AIR).
+		// Claude adapter tells only JetBrains AIR), the reply ending with
+		// the agent's verdict: "GOAL DONE" for one that begins "done",
+		// "GOAL BLOCKED: no key" for "blocked", none otherwise. The
+		// objective is said back whole first, as Claude Code does; the
+		// verdict comes as a message of its own with no line break before
+		// it, as Codex's do (after a tool call, or with another
+		// messageId).
 		obj := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "/goal"))
+		msg := func(id, text string) {
+			a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": id, "content": acp.TextBlock(text)})
+		}
 		switch {
+		case strings.HasPrefix(obj, "done"):
+			a.say(sid, "goal: working on "+obj)
+			msg("m1", "Made it and checked it.")
+			msg("m2", "GOAL ")
+			msg("m2", "DONE")
+		case strings.HasPrefix(obj, "blocked"):
+			a.say(sid, "goal: working on "+obj)
+			a.say(sid, "I cannot go on.")
+			a.update(sid, map[string]any{"sessionUpdate": acp.UpdateToolCall, "toolCallId": "g1", "title": "Look again", "kind": "read", "status": "completed"})
+			a.say(sid, "GOAL BLOCKED: no key")
 		case obj == "clear":
 			a.say(sid, "goal cleared")
 		case strings.HasPrefix(obj, "hold"):
