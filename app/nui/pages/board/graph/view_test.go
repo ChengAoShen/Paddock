@@ -382,6 +382,10 @@ func TestGraphCardInput(t *testing.T) {
 	if !ok || card.X+card.W > panel.X {
 		t.Errorf("the panel %+v covers the card %+v", panel, card)
 	}
+	// Docked: beside the canvas, over none of it.
+	if rb := s0.rootB; panel.X < rb.X+rb.W {
+		t.Errorf("the panel %+v is over the canvas %+v", panel, rb)
+	}
 	// ⌘-click opens beside (the columns' hook).
 	var beside string
 	nui.OpenBeside = func(_ *nui.App, id string) { beside = id }

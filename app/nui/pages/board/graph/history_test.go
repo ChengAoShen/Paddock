@@ -2,16 +2,12 @@ package graph
 
 import (
 	"context"
-	"image/png"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
-	"paddock/app/nui"
 )
 
 // Hand-off history is no agent of its own: the Hub's (RoleHistory under
@@ -88,48 +84,31 @@ func TestGraphFoldsHandoff(t *testing.T) {
 	}
 }
 
-// Pictures of the Graph with a card selected, for a person to look at:
-// NUI_SHOTS=dir go test -run TestGraphSelectedShot.
-func TestGraphSelectedShot(t *testing.T) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		t.Skip("NUI_SHOTS not set")
+// Where the Graph's area is too narrow for the docked panel, the
+// selected card's sheet shows instead (as on a phone).
+func TestGraphNarrowSheet(t *testing.T) {
+	a := newApp(t, "")
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 5, 16*time.Millisecond)
+	r, ok := tt.Find("Coordinator")
+	if !ok {
+		t.Fatalf("no lead: %q", tt.Texts())
 	}
-	for _, lang := range []string{"zh", "en"} {
-		for _, sz := range [][2]int{{1440, 900}, {1000, 760}} {
-			a := newApp(t, "")
-			client.Language, client.EnglishRoles = lang, lang == "en"
-			nui.SetLang(lang)
-			a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-			var s0 *state
-			grab = func(s *state) { s0 = s }
-			tt := ui.NewTester(a.View, sz[0], sz[1])
-			frames(tt, 3, 16*time.Millisecond)
-			// A hand-off first, for the history in the panel.
-			var nid string
-			a.Do(func(ctx context.Context, s client.Source) error {
-				var err error
-				nid, err = s.(client.TeamOps).Handoff(ctx, "a-lead", client.HandoffInput{Agent: "codex", How: "history"})
-				return err
-			}, nil)
-			frames(tt, 10, 50*time.Millisecond)
-			if n := s0.L.ByID[nid]; n == nil {
-				t.Logf("%s %d: no card %s; selected by hand", lang, sz[0], nid)
-				s0.selected = nid
-			} else if r, ok := tt.Find(CardName(*n.Agent)); ok {
-				tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			} else {
-				s0.selected = nid
-			}
-			frames(tt, 30, 30*time.Millisecond)
-			tt.SetScale(2)
-			tt.Frame()
-			f, err := os.Create(filepath.Join(dir, "graph-selected-"+lang+"-"+itoa(sz[0])+".png"))
-			if err == nil {
-				png.Encode(f, tt.Image())
-				f.Close()
-			}
-			grab = nil
-		}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	frames(tt, 5, 16*time.Millisecond)
+	const docked = "Its place stays: name, role, team, queue and goal."
+	if !tt.HasText(docked) || s0.sheet != "" {
+		t.Fatalf("wide: no docked panel (sheet %q)", s0.sheet)
+	}
+	tt.SetSize(720, 800)
+	frames(tt, 5, 16*time.Millisecond)
+	if s0.outerW >= dockMin {
+		t.Skipf("area %v wide at 720", s0.outerW)
+	}
+	if s0.sheet == "" || tt.HasText(docked) {
+		t.Errorf("narrow: sheet %q, docked panel shown %v", s0.sheet, tt.HasText(docked))
 	}
 }
