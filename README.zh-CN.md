@@ -14,7 +14,7 @@
 <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Built with Go and MyGo"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/ChengAoShen/Paddock?style=flat-square" alt="MIT License"></a>
 
-**[官网](https://paddock.ing/zh/)** &nbsp;·&nbsp; **[下载](https://github.com/ChengAoShen/Paddock/releases/latest)** &nbsp;·&nbsp; **[X](https://x.com/Paddock_ADE)**
+**[官网](https://paddock.ing/zh/)** &nbsp;·&nbsp; **[文档](https://paddock.ing/zh/docs/)** &nbsp;·&nbsp; **[下载](https://github.com/ChengAoShen/Paddock/releases/latest)** &nbsp;·&nbsp; **[X](https://x.com/Paddock_ADE)**
 
 <sub>[English](README.md) · **简体中文**</sub>
 

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>看板和关系图 · Paddock 文档</title>
+<meta name="description" content="团队看板 一次显示所有团队，有三种视图，旁边是审批。看板左上角的按钮切换视图；可以按项目、状态、Agent 类型或机器筛选。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/board/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/board/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/board/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/" aria-current="page">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>看板和关系图</h1>
+<p><strong>团队看板</strong> 一次显示所有团队，有三种视图，旁边是审批。看板左上角的按钮切换视图；可以按项目、状态、Agent 类型或机器筛选。</p>
+<h2 id="graph">关系图<a class="hash" href="#graph" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure><img src="../../../img/board-hd.jpg" alt="关系图：主控、它派出的工作 Agent 和子 Agent，右边是审批" width="2880" height="1800" loading="lazy"><figcaption>关系图：主控、它派出的工作 Agent 和子 Agent，右边是审批</figcaption></figure>
+<p>谁是主控，派出了哪些工作 Agent 和子 Agent，它们之间说了什么。</p>
+<ul>
+<li><strong>单击</strong> 卡片选中它：侧边面板显示它的程序、模型、状态和目标，程序和模型的选择控件，交接历史和常用操作。</li>
+<li><strong>双击</strong> 打开它的对话；<kbd>⌘</kbd> 点击在当前对话旁边打开；右键打开它的菜单。</li>
+<li><strong>拖动</strong> 卡片，它下面的整棵树一起移动。</li>
+<li>用 <kbd>⌘</kbd><kbd>+</kbd> 和 <kbd>⌘</kbd><kbd>−</kbd> <strong>缩放</strong>；<kbd>⌘0</kbd> 适应整张图，<kbd>⌘1</kbd> 是 100%。缩小时只看状态点；55% 起每张卡片显示名字、模型和正在做什么。</li>
+</ul>
+<h2 id="timeline">时间线<a class="hash" href="#timeline" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure><img src="../../../img/timeline-hd.jpg" alt="时间线" width="2880" height="1800" loading="lazy"><figcaption>时间线</figcaption></figure>
+<p>每个 Agent 什么时候做了什么，等审批等了多久，卡在了哪里。适合回头看一个长任务。<kbd>⌘</kbd><kbd>=</kbd> 和 <kbd>⌘</kbd><kbd>−</kbd> 缩放时间，<kbd>⌘0</kbd> 显示全部。</p>
+<h2 id="columns">看板列<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure><img src="../../../img/columns-hd.jpg" alt="看板列" width="2880" height="1800" loading="lazy"><figcaption>看板列</figcaption></figure>
+<p>Agent 是卡片，按状态分列：<strong>需要你</strong>、<strong>工作中</strong>、<strong>排队与空闲</strong>、<strong>完成</strong>，有停下的 Agent 时还有 <strong>已停止</strong>。像管工单一样管理它们。</p>
+<h2 id="side">审批、团队消息、秘书 Bot<a class="hash" href="#side" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>右侧栏有三个标签。</p>
+<ul>
+<li><strong>审批</strong>：所有 Agent 等着你处理的请求，按团队和 Agent 分组，每个 Agent 有 <strong>全部允许</strong> 和 <strong>全部拒绝</strong>。危险操作会标出来。用键盘：<kbd>↑</kbd> <kbd>↓</kbd> 选择，<kbd>⏎</kbd> 允许一次，<kbd>⌘</kbd><kbd>⏎</kbd> 总是允许，<kbd>⌫</kbd> 拒绝。</li>
+<li><strong>团队消息</strong>：一个团队里的 Agent 之间说了什么。你也可以给团队发消息，用 <code>@</code> 提到某个 Agent。</li>
+<li><strong>秘书 Bot</strong>：一个常驻、记性好的 Agent，替你盯着所有团队，告诉你哪里需要你，并在审批上附上它的建议。在 <strong>设置 › 秘书 Bot</strong> 里打开。</li>
+</ul>
+<p>右侧栏可以折成一条窄边，上面仍显示等待中的审批数。</p>
+<p>底部那一条是额度池各账号的额度，一眼就能看到。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../teams/"><small>上一页</small><b>团队</b></a><a class="next" href="../rules/"><small>下一页</small><b>规则</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/board.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#graph">关系图</a><a href="#timeline">时间线</a><a href="#columns">看板列</a><a href="#side">审批、团队消息、秘书 Bot</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/board/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

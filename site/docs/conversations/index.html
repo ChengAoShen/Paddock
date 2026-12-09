@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversations · Paddock Docs</title>
+<meta name="description" content="A conversation is one Agent&#39;s work: its messages, the steps it took, the files it changed and the approvals it asked for. Open one from Conversations, the si…">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/conversations/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/conversations/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/conversations/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/" aria-current="page">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../library/">Library</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Using Paddock</p>
+<h1>Conversations</h1>
+<p>A conversation is one Agent&#39;s work: its messages, the steps it took, the files it changed and the approvals it asked for. Open one from <strong>Conversations</strong>, the sidebar&#39;s tree or the Team board.</p>
+<figure><img src="../../img/docs/conversation-en.jpg" alt="A conversation waiting for approval" width="1800" height="1125" loading="lazy"><figcaption>A conversation waiting for approval</figcaption></figure>
+<h2 id="columns">Side by side<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The conversation area is a row of columns, one conversation each.</p>
+<ul>
+<li>A plain click replaces the current column. <kbd>⌘</kbd>-click, or <strong>Open beside</strong>, opens another column to its right.</li>
+<li>There is no limit and there are no tabs. When the columns do not fit, the row scrolls sideways and a bar under it shows every column; drag along it or click a part.</li>
+<li><kbd>⌘W</kbd> closes the current column, <kbd>⌥⌘←</kbd> and <kbd>⌥⌘→</kbd> move between columns, <kbd>⌃Tab</kbd> goes round them.</li>
+<li>Open columns come back after a restart.</li>
+</ul>
+<h2 id="composer">Writing to the Agent<a class="hash" href="#composer" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Under the composer are the conversation&#39;s <strong>program</strong>, <strong>model</strong>, <strong>mode</strong> and <strong>reasoning effort</strong>. The modes:</p>
+<div class="table"><table>
+<thead><tr><th>Mode</th><th>What the Agent does</th></tr></thead>
+<tbody>
+<tr><td>Ask before changes</td><td>Asks before each edit and command</td></tr>
+<tr><td>Auto-allow edits</td><td>Edits go ahead, commands ask</td></tr>
+<tr><td>Bypass</td><td>Runs on its own (network and destructive commands still ask)</td></tr>
+</tbody></table></div>
+<p><kbd>⏎</kbd> sends. Attach images and files by dropping or pasting them; type <code>@</code> to mention a file or an Agent, <code>/</code> for the program&#39;s commands.</p>
+<h2 id="working">While it works<a class="hash" href="#working" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li>A line above the composer says how long it has worked and what it is doing, with <strong>Stop</strong>. <kbd>Esc</kbd> also stops it.</li>
+<li>A message you send while it works is <strong>queued</strong> for its next turn. Programs that can take a message mid-turn can be <strong>steered</strong> instead: the button beside Send says which <kbd>⏎</kbd> does, and <kbd>⌘</kbd><kbd>⏎</kbd> does the other. Which one <kbd>⏎</kbd> does is set in <strong>Settings › Messages</strong>.</li>
+<li>Queued messages wait in a tray over the composer: <strong>Send now</strong>, <strong>Edit</strong>, move up or down, remove.</li>
+<li>A stopped conversation has <strong>Resume</strong>.</li>
+</ul>
+<h2 id="approvals">Approvals<a class="hash" href="#approvals" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A request is answered on its own card in the conversation: <strong>Allow once</strong>, the arrow beside it for <strong>Always allow</strong>, or <strong>Deny</strong>. When the card is out of view, a line over the composer points to it. The same requests wait on the Team board and on your phone.</p>
+<h2 id="branch">Branching out<a class="hash" href="#branch" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>Fork…</strong> (in the conversation&#39;s <strong>⋯</strong>): a new conversation with its own copy of the files, on the same program and model or on others.</li>
+<li><strong>Rewind to here</strong> (under one of your messages): the conversation and the files go back to before that message. The later part is kept as a branch.</li>
+<li><strong>Split into lines…</strong> (<kbd>⌘⇧S</kbd>): the conversation becomes several lines of work, each with only the context it needs, each given to a suitable Agent. Finished lines report back.</li>
+<li><strong>Side question</strong> (<kbd>⌘⇧B</kbd>, or <code>/btw</code> in the composer): ask about the work in a panel beside it without interrupting it.</li>
+</ul>
+<h2 id="goal">Goal<a class="hash" href="#goal" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>Set a goal…</strong> in the <strong>⋯</strong>: one sentence the Agent keeps working on until it says the goal is met. Claude Code and Codex use their own goal; other programs get Paddock&#39;s rounds. Add a <strong>check command</strong> and the goal counts as met only when it exits 0 in the conversation&#39;s folder; otherwise the last lines of its output go back to the Agent. The goal and its round show over the composer, where it can be paused, resumed or stopped.</p>
+<h2 id="turn">After each turn<a class="hash" href="#turn" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Each answer ends with a line of the files the turn changed, with lines added and removed, and <strong>Review</strong> at its end: see <a href="../teams/#review">Teams</a>. <strong>Fold finished turns</strong> in the page&#39;s <strong>⋯</strong> folds earlier turns to their answer.</p>
+<h2 id="allowance">Out of allowance<a class="hash" href="#allowance" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>When no account in the pool can serve the model, the turn ends with &#34;Out of allowance, back at 23:05&#34; and a card says who rests and until when. At that time Paddock tells the Agent to go on, by itself. <strong>Stop waiting</strong> cancels it. Another account is used at once when there is one.</p>
+<p><kbd>⌘F</kbd> finds text in the conversation.</p>
+</article>
+<nav class="dpn"><a class="prev" href="../concepts/"><small>Previous</small><b>Concepts in one page</b></a><a class="next" href="../teams/"><small>Next</small><b>Teams</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/conversations.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#columns">Side by side</a><a href="#composer">Writing to the Agent</a><a href="#working">While it works</a><a href="#approvals">Approvals</a><a href="#branch">Branching out</a><a href="#goal">Goal</a><a href="#turn">After each turn</a><a href="#allowance">Out of allowance</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/conversations/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

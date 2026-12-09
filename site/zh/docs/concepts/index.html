@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一页看懂概念 · Paddock 文档</title>
+<meta name="description" content="七个词，加上存放它们的那台机器。Paddock 里的一切都由这些搭起来。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/concepts/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/concepts/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/concepts/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/" aria-current="page">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">开始使用</p>
+<h1>一页看懂概念</h1>
+<p>七个词，加上存放它们的那台机器。Paddock 里的一切都由这些搭起来。</p>
+<h2 id="team">团队<a class="hash" href="#team" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>团队是做同一件事的一组 Agent。启动时选一种形状：</p>
+<ul>
+<li><strong>单个 Agent</strong>：一个 Agent，它的程序自己开的子 Agent 挂在它下面。</li>
+<li><strong>主控 + 工作 Agent</strong>：主控把活分给任意厂商的 Agent。</li>
+<li><strong>多版本择优</strong>：几个 Agent 各做一版，主控比较后留下最好的，或者合并。</li>
+<li><strong>执行者 + 顾问</strong>：快的 Agent 干活，更强的只读模型给它出主意。</li>
+<li><strong>流水线</strong>：按阶段依次进行，一个阶段做完自动交给下一个。</li>
+</ul>
+<p>一个团队只有一个主控。可以在团队里任何一个 Agent 下面再添加 Agent。见<a href="../teams/">团队</a>。</p>
+<h2 id="agent">Agent 和它的位置<a class="hash" href="#agent" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Agent 是团队里的一个座位：它的名字、角色、上级、下级、队列、目标和文件夹。<strong>程序</strong>（Claude Code、Codex……）和 <strong>模型</strong> 是这个座位上的两个选择。换哪个都不影响手上的工作：程序自己能切的模型在原对话里直接切；其他情况是一次交接，由一个新对话坐到同一个座位上，原来的对话成为它的历史。</p>
+<h2 id="conversation">对话<a class="hash" href="#conversation" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>对话是一个座位上正在进行的工作：某台机器上、某个文件夹或 worktree 里，一个程序的一段会话。对话可以分叉、回退到之前的某条消息、拆分成几条工作线，也可以旁支提问而不打断它。见<a href="../conversations/">对话</a>。</p>
+<h2 id="goal">目标<a class="hash" href="#goal" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>目标是一句话，Agent 一直做到它达成为止。Claude Code 和 Codex 用它们自己的目标功能；其他程序由 Paddock 按轮次推进（默认最多 10 轮，然后暂停）。目标可以带一条检查命令：命令返回 0 才算达成。</p>
+<h2 id="review">审查<a class="hash" href="#review" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>审查是一个动作：“看看这些改动”。你选审什么（未提交的改动、与某个分支相比的改动、某一个提交）和由谁审（它自己、团队里另一个 Agent，或者新开一个审查者）。别的 Agent 的意见以卡片回来，带 <strong>发回给作者</strong>。团队成员还可以带一条规则：“完成后由 X 审查，最多 N 轮”。</p>
+<h2 id="rule">规则<a class="hash" href="#rule" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>规则让工作自动开始：<strong>何时</strong>（到了时间、有推送、有 PR、CI 失败、文件变化、webhook、某个 Agent 做完）→ <strong>在哪</strong>（一个已有的 Agent，或者在某个文件夹里新开一个团队）→ <strong>做什么</strong>（一个任务、一个目标、交出结果、一次审查）。规则在 Hub 上运行。见<a href="../rules/">规则</a>。</p>
+<h2 id="pool">额度池<a class="hash" href="#pool" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>额度池是 Paddock 用来转发模型请求的账号：通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型，以及你打开了开关的程序自己的登录。Hub 上的网关为每个请求挑模型和账号，一个账号用完就换下一个。见<a href="../subscriptions/">订阅和额度池</a>和<a href="../routing/">路由与分组</a>。</p>
+<h2 id="hub">Hub<a class="hash" href="#hub" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Hub 是保存 Agent、对话、规则和额度池的那一台机器。只有一台电脑时，它就是 Hub。其他机器替它跑 Agent；手机和别的笔记本与它配对，用来查看和审批。见 <a href="../hub/">Hub 和机器</a>。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../first-steps/"><small>上一页</small><b>五分钟上手</b></a><a class="next" href="../conversations/"><small>下一页</small><b>对话</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/concepts.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#team">团队</a><a href="#agent">Agent 和它的位置</a><a href="#conversation">对话</a><a href="#goal">目标</a><a href="#review">审查</a><a href="#rule">规则</a><a href="#pool">额度池</a><a href="#hub">Hub</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/concepts/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

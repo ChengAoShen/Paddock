@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subscriptions and the pool · Paddock Docs</title>
+<meta name="description" content="The pool is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. Subscriptions in the sidebar …">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/subscriptions/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/subscriptions/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/subscriptions/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/" aria-current="page">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../library/">Library</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Using Paddock</p>
+<h1>Subscriptions and the pool</h1>
+<p>The <strong>pool</strong> is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. <strong>Subscriptions</strong> in the sidebar shows each account, its usage and its state.</p>
+<figure><img src="../../img/docs/subscriptions-en.jpg" alt="Subscriptions: this machine&#39;s own sign-ins first, then the accounts added through Paddock" width="1800" height="1125" loading="lazy"><figcaption>Subscriptions: this machine&#39;s own sign-ins first, then the accounts added through Paddock</figcaption></figure>
+<h2 id="kinds">Two kinds of sign-in<a class="hash" href="#kinds" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong>Found on this machine</strong>: the agent programs&#39; own sign-ins on this computer (Claude Code, Codex, Antigravity, Gemini CLI, Grok, Copilot). They are <strong>not</strong> in the pool until you turn on <strong>Add to the pool</strong> on the card. A card that is off is dimmed and says who is signed in there. So a <code>/login</code> in the program itself does not change the pool unless its switch is on.</li>
+<li><strong>Added through Paddock</strong>: accounts you sign in to with <strong>Add subscription</strong>, API keys, coding plans and local models (Ollama and others).</li>
+</ul>
+<p>To add one: <strong>Add subscription</strong> (beside the type filter), choose the vendor, then sign in with the account or paste the key.</p>
+<p>Sign-ins found on your other machines show under <strong>On other machines, not in the pool</strong>. Adding one copies it to the Hub over the encrypted link, after you confirm. Claude Code&#39;s sign-in cannot be copied: its button signs in on the Hub instead.</p>
+<h2 id="card">A card<a class="hash" href="#card" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The account&#39;s name, its requests today, one line per usage window (5-hour, weekly, monthly…) with how much is used and when it resets, or the balance for prepaid keys, and the tokens and their cost at API prices. The top of the page adds them up.</p>
+<h2 id="states">States<a class="hash" href="#states" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>State</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Available</td><td>Requests can go to it</td></tr>
+<tr><td>Resting</td><td>It was refused just now and sits out for a while</td></tr>
+<tr><td>Quota used up</td><td>A usage window is full; it rests until the vendor&#39;s reset time</td></tr>
+<tr><td>Rate limited</td><td>The vendor asked to slow down; a short wait</td></tr>
+<tr><td>Out of credit</td><td>A prepaid balance ran out</td></tr>
+<tr><td>Sign-in refused</td><td>The vendor no longer accepts the sign-in: sign in again</td></tr>
+<tr><td>The provider is failing</td><td>The vendor answers with errors</td></tr>
+</tbody></table></div>
+<p><strong>Resting</strong> means: the vendor refused a request, so Paddock leaves the account out and uses the next one. A full window rests until its reset time; rate limits and errors rest for a short wait that grows if they repeat. A request the Agent cancelled never counts against an account. A resting account keeps its place on the page.</p>
+<h2 id="order">Account order<a class="hash" href="#order" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>When a vendor has several accounts, <strong>Account order</strong> on this page picks which goes first:</p>
+<div class="table"><table>
+<thead><tr><th>Order</th><th>Who goes first</th></tr></thead>
+<tbody>
+<tr><td>Smart (default)</td><td>The account whose fullest window resets soonest, so no quota expires unused</td></tr>
+<tr><td>In order</td><td>The first in the list; the next only when it cannot serve</td></tr>
+<tr><td>Round robin</td><td>Each in turn</td></tr>
+<tr><td>Least used first</td><td>The one used least</td></tr>
+<tr><td>Pace quotas</td><td>The one with the most left per hour until its reset</td></tr>
+</tbody></table></div>
+<p>Whatever the order: resting accounts and accounts whose window for that model is full are left out, and accounts above 98 % go last. A conversation goes back to the account that answered it last (for up to an hour idle), so the vendor&#39;s prompt cache is used.</p>
+<h2 id="out">When everything is used up<a class="hash" href="#out" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>When no account can serve the model within 5 minutes, the turn ends with &#34;Out of allowance, back at HH:MM&#34;, the conversation waits, and Paddock tells the Agent to go on at that time. See <a href="../conversations/#allowance">Conversations</a>.</p>
+<h2 id="claude">Claude Code through the pool<a class="hash" href="#claude" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A Claude subscription in the pool is served by Claude Code on the Hub, run in its interactive mode, which uses less allowance than <code>claude -p</code>. Replies then arrive a whole message at a time. When Paddock has to fall back to <code>-p</code> (images in the conversation, or the interactive mode failing on that Claude Code version), the card says &#34;-p mode&#34; with the reason.</p>
+<p>How requests pick a model: <a href="../routing/">Routing and groups</a>.</p>
+</article>
+<nav class="dpn"><a class="prev" href="../deliverables/"><small>Previous</small><b>Deliverables</b></a><a class="next" href="../routing/"><small>Next</small><b>Routing and groups</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/subscriptions.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#kinds">Two kinds of sign-in</a><a href="#card">A card</a><a href="#states">States</a><a href="#order">Account order</a><a href="#out">When everything is used up</a><a href="#claude">Claude Code through the pool</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/subscriptions/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

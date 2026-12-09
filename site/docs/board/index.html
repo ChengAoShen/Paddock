@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board and Graph · Paddock Docs</title>
+<meta name="description" content="Team board shows every team at once, in three views, with the approvals beside them. Switch views with the buttons at the top left of the board; filter by pr…">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/board/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/board/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/board/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/" aria-current="page">Board and Graph</a>
+    <a href="../rules/">Rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../library/">Library</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Using Paddock</p>
+<h1>Board and Graph</h1>
+<p><strong>Team board</strong> shows every team at once, in three views, with the approvals beside them. Switch views with the buttons at the top left of the board; filter by project, status, agent type or machine.</p>
+<h2 id="graph">Graph<a class="hash" href="#graph" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure><img src="../../img/board-hd-en.jpg" alt="The Graph: leads, their workers and sub-agents, approvals on the right" width="2880" height="1800" loading="lazy"><figcaption>The Graph: leads, their workers and sub-agents, approvals on the right</figcaption></figure>
+<p>Who leads, which workers and sub-agents it sent out, and what they told each other.</p>
+<ul>
+<li><strong>Click</strong> a card to select it: a panel at the side shows its program, model, state and goal, the Program and Model choices, its hand-off history and common actions.</li>
+<li><strong>Double-click</strong> opens its conversation; <kbd>⌘</kbd>-click opens it beside the current one; right-click opens its menu.</li>
+<li><strong>Drag</strong> a card to move it and everything under it.</li>
+<li><strong>Zoom</strong> with <kbd>⌘</kbd><kbd>+</kbd> and <kbd>⌘</kbd><kbd>−</kbd>; <kbd>⌘0</kbd> fits the whole graph, <kbd>⌘1</kbd> is 100 %. Zoomed out you see status dots; from 55 % each card shows its name, model and what it is doing.</li>
+</ul>
+<h2 id="timeline">Timeline<a class="hash" href="#timeline" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure><img src="../../img/timeline-hd-en.jpg" alt="The Timeline" width="2880" height="1800" loading="lazy"><figcaption>The Timeline</figcaption></figure>
+<p>What each Agent did and when, how long it waited for approval, and where it got stuck. Good for looking back over a long task. <kbd>⌘</kbd><kbd>=</kbd> and <kbd>⌘</kbd><kbd>−</kbd> zoom in time, <kbd>⌘0</kbd> fits it all.</p>
+<h2 id="columns">Columns<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure><img src="../../img/columns-hd-en.jpg" alt="The board&#39;s columns" width="2880" height="1800" loading="lazy"><figcaption>The board&#39;s columns</figcaption></figure>
+<p>Agents as cards in columns by state: <strong>Needs you</strong>, <strong>Working</strong>, <strong>Queued &amp; idle</strong>, <strong>Done</strong>, and <strong>Stopped</strong> when there are stopped ones. Manage them like tickets.</p>
+<h2 id="side">Approvals, team messages, Secretary Bot<a class="hash" href="#side" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The column on the right has three tabs.</p>
+<ul>
+<li><strong>Approvals</strong>: every Agent&#39;s waiting requests, grouped by team and Agent, with <strong>Allow all</strong> and <strong>Deny all</strong> per Agent. Dangerous ones are marked. With the keyboard: <kbd>↑</kbd> <kbd>↓</kbd> select, <kbd>⏎</kbd> allows once, <kbd>⌘</kbd><kbd>⏎</kbd> always allows, <kbd>⌫</kbd> denies.</li>
+<li><strong>Team messages</strong>: what the Agents of a team said to each other. You can write to the team too, and <code>@</code> an Agent.</li>
+<li><strong>Secretary Bot</strong>: a standing Agent with a long memory that watches every team, briefs you on what needs you and puts its advice on approvals. Turn it on in <strong>Settings › Secretary Bot</strong>.</li>
+</ul>
+<p>The column folds to a thin edge that still shows how many approvals wait.</p>
+<p>The bar along the bottom shows the pool&#39;s quotas at a glance.</p>
+</article>
+<nav class="dpn"><a class="prev" href="../teams/"><small>Previous</small><b>Teams</b></a><a class="next" href="../rules/"><small>Next</small><b>Rules</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/board.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#graph">Graph</a><a href="#timeline">Timeline</a><a href="#columns">Columns</a><a href="#side">Approvals, team messages, Secretary Bot</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../zh/docs/board/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

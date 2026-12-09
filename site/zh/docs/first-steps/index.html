@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>五分钟上手 · Paddock 文档</title>
+<meta name="description" content="从刚装好，到一个 Agent 开始干活、你批准它的第一个改动。机器上至少要有一个 Agent 程序（Claude Code、Codex 或别的）：常用的那几个 Paddock 可以帮你装。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/first-steps/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/first-steps/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/first-steps/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/" aria-current="page">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../library/">资料库</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">开始使用</p>
+<h1>五分钟上手</h1>
+<p>从刚装好，到一个 Agent 开始干活、你批准它的第一个改动。机器上至少要有一个 Agent 程序（Claude Code、Codex 或别的）：常用的那几个 Paddock 可以帮你装。</p>
+<h2 id="open">1. 打开 Paddock<a class="hash" href="#open" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol>
+<li>第一屏介绍 Paddock 是什么，点 <strong>继续</strong>。</li>
+<li>在 <strong>你的 Agent 在哪里运行？</strong> 下选 <strong>使用这台机器</strong>，点 <strong>开始</strong>。（“加入网络”是给第二台电脑用的：见 <a href="../hub/">Hub 和机器</a>。）</li>
+<li>Paddock 会问要不要配对手机。想以后再配，点 <strong>跳过</strong>。</li>
+<li>接着 Paddock 列出这台机器上 Agent 程序已有的对话（Claude Code 的、Codex 的……）。可以导入，也可以关掉。</li>
+</ol>
+<div class="note"><p>只想先看看？<strong>先看看示例工作区</strong> 会打开一个示例团队，什么都不会真的运行。官网首页的<a href="../../../zh/#manage">实时演示</a>也是它。</p></div>
+<h2 id="pool">2. 准备好额度<a class="hash" href="#pool" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>打开侧栏的 <strong>订阅</strong>。</p>
+<ul>
+<li><strong>本机识别到的</strong> 下面是这台电脑上 Agent 程序自己的登录（你的 Claude Code 登录、Codex 登录……）。允许 Paddock 用哪个，就打开哪个的 <strong>加入额度池</strong>。</li>
+<li>或者点 <strong>添加订阅</strong>：通过 Paddock 登录一个账号，或者粘贴 API Key、Coding Plan 的 Key。</li>
+</ul>
+<p>也可以不用额度池：设成用自己登录的 Agent 直接连它的厂商。详见<a href="../subscriptions/">订阅和额度池</a>。</p>
+<h2 id="start">3. 启动一个 Agent<a class="hash" href="#start" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol>
+<li>按 <kbd>⌘N</kbd>（Windows 和 Linux 上是 <kbd>Ctrl</kbd>+<kbd>N</kbd>），或者点侧栏里项目旁边的 <strong>＋</strong>。</li>
+<li>选 <strong>项目</strong>：Agent 所在机器上的一个文件夹。最好是 git 仓库：这样每个 Agent 都在自己的副本（worktree）里干活。</li>
+<li>保持 <strong>单个 Agent</strong>，写下要它做什么，选好程序和模型。</li>
+<li><strong>权限</strong>：默认是 <strong>自动允许编辑</strong>（编辑直接进行，命令会询问）。<strong>改动前询问</strong> 每次编辑和命令前都问；<strong>免审批</strong> 让它自己跑。</li>
+<li>点 <strong>开始</strong>（或按 <kbd>⌘</kbd><kbd>⏎</kbd>），对话就打开了。</li>
+</ol>
+<figure><img src="../../../img/docs/conversation-zh.jpg" alt="一段对话：Agent 的步骤、一个等待审批的改动、带程序、模型和模式的输入框" width="1800" height="1125" loading="lazy"><figcaption>一段对话：Agent 的步骤、一个等待审批的改动、带程序、模型和模式的输入框</figcaption></figure>
+<h2 id="approve">4. 批准一个改动<a class="hash" href="#approve" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Agent 要运行命令，或者要改它不能自己改的文件时，对话里会出现一张卡片，写着它要做什么（命令本身，或者这次编辑的 diff）。</p>
+<ul>
+<li><strong>允许一次</strong>：放行这一次。旁边的箭头里有 <strong>总是允许</strong>，以后同类请求都放行。</li>
+<li><strong>拒绝</strong>：不让它做；Agent 会收到通知，接着往下做。</li>
+</ul>
+<p>这些请求同时出现在团队看板的审批栏里，也会出现在你的手机上。</p>
+<h2 id="board">5. 在看板上看到它<a class="hash" href="#board" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>打开 <strong>团队看板</strong>。<strong>关系图</strong> 上就是你的团队：这个 Agent、它正在做什么，在等你时还有一个角标。双击它回到对话。详见<a href="../board/">看板和关系图</a>。</p>
+<h2 id="next">接下来<a class="hash" href="#next" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li>在第一个 Agent 下面再加一个，或者开一个主控带工作 Agent 的团队：见<a href="../teams/">团队</a>。</li>
+<li>让工作自动开始：见<a href="../rules/">规则</a>。</li>
+<li>在手机上审批：见<a href="../phone/">手机</a>。</li>
+</ul>
+</article>
+<nav class="dpn"><a class="prev" href="../install/"><small>上一页</small><b>安装</b></a><a class="next" href="../concepts/"><small>下一页</small><b>一页看懂概念</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/first-steps.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#open">1. 打开 Paddock</a><a href="#pool">2. 准备好额度</a><a href="#start">3. 启动一个 Agent</a><a href="#approve">4. 批准一个改动</a><a href="#board">5. 在看板上看到它</a><a href="#next">接下来</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../../../docs/first-steps/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>
