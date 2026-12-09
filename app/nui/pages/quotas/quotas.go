@@ -7,6 +7,7 @@ package quotas
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -98,6 +99,8 @@ func view(c *ui.Context, p *nui.Page) {
 				list = append(list, a)
 			}
 		}
+		// By shape, so the cards of a row are about as tall as each other.
+		sort.SliceStable(list, func(i, j int) bool { return shape(list[i]) < shape(list[j]) })
 		// On a joined machine the pool is the Hub's; changing it needs
 		// full permission there.
 		hub := w.Source == "hub"
@@ -133,8 +136,7 @@ func view(c *ui.Context, p *nui.Page) {
 			accountCard(c.Key(a.ID), p, a, o, full, hl, scroll)
 		}
 		grid := func(fill func()) {
-			// Each card is as tall as its own content, not as its row's tallest.
-			g := nui.CardGrid(c, 240, 5, 12).AlignItems(ui.Start)
+			g := nui.CardGrid(c, 264, 5, 12)
 			if p.Phone {
 				g.Columns(1)
 			}
@@ -311,7 +313,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 		ui.Row(c).Gap(10).Children(func() {
 			nui.Mark(c, a.Icon, a.Provider, 34)
 			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
-				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(a.Mask)
+				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).Wrap().Tooltip(a.Mask)
 				sub := a.Plan
 				if sub == "" {
 					sub = a.Provider
@@ -362,45 +364,9 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().
 				Tooltip(sessionsTip(p.Workspace(), a.Sessions))
 		}
-		ui.Column(c).Gap(8).Children(func() {
+		ui.Column(c).Gap(6).Children(func() {
 			for i, q := range a.Windows {
-				ui.Column(c.Key(i)).Gap(3).Children(func() {
-					if q.Kind == "balance" {
-						cur := "$"
-						if q.Currency == "CNY" {
-							cur = "¥"
-						}
-						ui.Row(c).Children(func() {
-							ui.Text(c, nui.T("Balance")).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
-							ui.Text(c, fmt.Sprintf("%s%.2f", cur, q.Balance)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
-						})
-						return
-					}
-					pct := int(q.UsedPercent + 0.5)
-					full := pct >= 100
-					ui.Row(c).Children(func() {
-						name := windowName[q.Kind]
-						if name == "" {
-							name = q.Kind
-						}
-						name = nui.T(name)
-						if q.Scope != "" {
-							name += " · " + nui.T(q.Scope)
-						}
-						ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
-						ui.Text(c, fmt.Sprintf("%d%%", pct)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
-					})
-					bar := color.Mix(k.Text, .28)
-					if full {
-						bar = k.Orange
-					}
-					nui.FillBar(c, float32(pct)/100, bar, 6)
-					reset := resetText(q.ResetAt, false)
-					if full && rest {
-						reset = resetText(a.RestUntil, true) + nui.T(", switched to the next")
-					}
-					ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3)
-				})
+				windowLine(c.Key(i), q, a, color, rest)
 			}
 		})
 		if rest && a.RestWhy != "" {
@@ -412,6 +378,8 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 		if a.RunNote != "" {
 			ui.Text(c, nui.T(a.RunNote)).FontSize(nui.FSXs).TextColor(k.OrangeFG).Tooltip(runTip(a))
 		}
+		// The chips sit at the card's bottom, whatever its row's height.
+		ui.Spacer(c)
 		ui.Row(c).Wrap().Gap(6).Children(func() {
 			cat := catName[a.Category]
 			if cat == "" {
@@ -447,6 +415,65 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 				chip(c, nui.T("-p mode")).Tooltip(runTip(a))
 			}
 		})
+	})
+}
+
+// shape orders the cards: two windows or more, one window, a balance or
+// none, then the local ones. A resting account keeps its place.
+func shape(a client.Account) int {
+	switch {
+	case a.Category == "local":
+		return 3
+	case len(a.Windows) >= 2:
+		return 0
+	case len(a.Windows) == 1 && a.Windows[0].Kind != "balance":
+		return 1
+	}
+	return 2
+}
+
+// windowLine is one usage window on one line: its name, the bar, the
+// percent, and when it resets. A card too narrow for the time keeps it in
+// the bar's tooltip. A balance is its name and the amount.
+func windowLine(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.Color, rest bool) {
+	k := nui.Tok(c)
+	row := ui.Row(c).Gap(8).AlignItems(ui.Center)
+	narrow := row.LayoutBounds().W > 0 && row.LayoutBounds().W < 240
+	row.Children(func() {
+		name := windowName[q.Kind]
+		if name == "" {
+			name = q.Kind
+		}
+		name = nui.T(name)
+		if q.Scope != "" {
+			name += " · " + nui.T(q.Scope)
+		}
+		if q.Kind == "balance" {
+			cur := "$"
+			if q.Currency == "CNY" {
+				cur = "¥"
+			}
+			ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
+			ui.Text(c, fmt.Sprintf("%s%.2f", cur, q.Balance)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
+			return
+		}
+		pct := int(q.UsedPercent + 0.5)
+		bar := color.Mix(k.Text, .28)
+		if pct >= 100 {
+			bar = k.Orange
+		}
+		reset := resetText(q.ResetAt, false)
+		tip := reset
+		if pct >= 100 && rest {
+			reset = resetText(a.RestUntil, true)
+			tip = reset + nui.T(", switched to the next")
+		}
+		ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Width(60).Shrink(0)
+		nui.FillBar(c, float32(pct)/100, bar, 6).Grow(1).MinWidth(24).Tooltip(tip)
+		ui.Text(c, fmt.Sprintf("%d%%", pct)).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Width(38).TextAlign(ui.End)
+		if !narrow {
+			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Width(86).Shrink(0)
+		}
 	})
 }
 
