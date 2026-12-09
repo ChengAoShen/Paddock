@@ -137,13 +137,8 @@ func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ful
 				goalNow(p, d, client.GoalStop, "")
 			}
 		})
+		// Who runs the goal is in the tooltip: a line for it took room.
 		var why []string
-		switch g.By {
-		case client.GoalByProgram:
-			why = append(why, nui.T("Run by {0} itself", d.Agent.ProgramName))
-		case client.GoalByPaddock:
-			why = append(why, nui.T("Run by Paddock"))
-		}
 		if g.Status == client.GoalPaused || g.Status == client.GoalFailed {
 			if r := goalReason(g); r != "" {
 				why = append(why, r)
@@ -162,6 +157,11 @@ func goalRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ful
 // goalTip is the goal in full, with what it used.
 func goalTip(g *client.Goal) string {
 	tip := g.Objective
+	if g.By == client.GoalByProgram {
+		tip += "\n" + nui.T("Run by the program itself")
+	} else if g.By == client.GoalByPaddock {
+		tip += "\n" + nui.T("Run by Paddock")
+	}
 	if g.TokensUsed > 0 {
 		tip += "\n" + nui.TokensText(g.TokensUsed) + " tokens"
 	}

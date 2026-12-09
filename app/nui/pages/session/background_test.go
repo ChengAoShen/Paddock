@@ -233,7 +233,7 @@ func TestGoalBar(t *testing.T) {
 		t.Fatalf("the goal was not set: %+v", g)
 	}
 	tt.Frame()
-	for _, s := range []string{"Goal: Ship passkeys", "Run by Codex itself"} {
+	for _, s := range []string{"Goal: Ship passkeys"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
