@@ -35,7 +35,7 @@ curl -fsSL https://dl.paddock.ing/latest/install.sh | sh
 ## 手机 {#phone}
 
 - **Android**：下载菜单或发布页里的 `.apk`。
-- **iOS**：[TestFlight](https://testflight.apple.com/join/GeKbFY2k) 公开测试版；App Store 版即将上架。
+- **iOS**：[App Store](https://apps.apple.com/app/id6844312808)。
 
 手机 App 不跑 Agent，它和你的电脑配对：见[手机](phone)。
 

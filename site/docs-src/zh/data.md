@@ -4,7 +4,7 @@ Paddock 保存的东西都在你自己的机器上，大部分在 Hub 上，在�
 
 ## Paddock 的数据文件夹 {#folder}
 
-主目录下的 `~/.paddock`（Windows 上是 `%USERPROFILE%\.paddock`）。Paddock 0.0.7 及更早的版本放在 `~/.config/paddock`。想换一个文件夹，在启动 Paddock 前设置 `PADDOCK_HOME`。
+macOS 和 Linux 上是主目录下的 `~/.paddock`。Paddock 0.0.7 及更早的版本放在 `~/.config/paddock`：0.0.8 第一次启动时会把它搬过来，只搬一次，并在原来的位置留一个链接。Windows 上仍是 `%USERPROFILE%\.config\paddock`。想换一个文件夹，在启动 Paddock 前设置 `PADDOCK_HOME`。
 
 | 里面的 | 是什么 |
 |---|---|
@@ -16,6 +16,7 @@ Paddock 保存的东西都在你自己的机器上，大部分在 Hub 上，在�
 | `attachments/` | 发进对话的文件 |
 | `workflows.db` | 规则和它们的运行记录 |
 | `secretary/` | 秘书 Bot 的文件夹，里面有它的长期笔记 |
+| `browser/` | Agent 专用的浏览器：它的配置，包括你在里面登录过的网站 |
 | `library/` | 资料库的指令、技能和 MCP 服务器 |
 | `backups/library/` | 每次资料库同步前，程序文件原来的样子（最近 20 份） |
 | `agents/<程序>/backup/` | Paddock 把程序接入额度池之前，程序自己的文件原来的样子 |

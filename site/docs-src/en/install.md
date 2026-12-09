@@ -35,7 +35,7 @@ curl -fsSL https://dl.paddock.ing/latest/install.sh | sh
 ## Phone {#phone}
 
 - **Android**: the `.apk` from the download menu or the release page.
-- **iOS**: a public beta on [TestFlight](https://testflight.apple.com/join/GeKbFY2k); the App Store is coming.
+- **iOS**: [the App Store](https://apps.apple.com/app/id6844312808).
 
 The phone app does not run agents. It pairs with your computer: see [Phone](phone).
 

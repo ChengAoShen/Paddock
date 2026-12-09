@@ -4,7 +4,7 @@ Everything Paddock keeps is on your own machines, most of it on the Hub, in one 
 
 ## Paddock's data folder {#folder}
 
-`~/.paddock` in your home folder (on Windows, `%USERPROFILE%\.paddock`). Paddock 0.0.7 and earlier kept it in `~/.config/paddock`. To use another folder, set `PADDOCK_HOME` before starting Paddock.
+On macOS and Linux, `~/.paddock` in your home folder. Paddock 0.0.7 and earlier kept it in `~/.config/paddock`: the first start of 0.0.8 moves it once and leaves a link at the old place. On Windows it is still `%USERPROFILE%\.config\paddock`. To use another folder, set `PADDOCK_HOME` before starting Paddock.
 
 | In it | What it is |
 |---|---|
@@ -16,6 +16,7 @@ Everything Paddock keeps is on your own machines, most of it on the Hub, in one 
 | `attachments/` | Files sent into conversations |
 | `workflows.db` | Rules and their runs |
 | `secretary/` | The Secretary Bot's folder, with its long-term notes |
+| `browser/` | The Agents' own browser: its profile, with the sites you signed in to there |
 | `library/` | The library's instructions, skills and MCP servers |
 | `backups/library/` | The program files as they were before each library sync (last 20) |
 | `agents/<program>/backup/` | A program's own files as they were before Paddock set it up for the pool |
