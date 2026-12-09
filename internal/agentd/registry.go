@@ -182,6 +182,13 @@ func RegistryID(cfgID string) string {
 	return cfgID
 }
 
+// catalogModes are the modes of catalog agents whose names the guess gets
+// wrong: Goose's are auto (runs everything), approve and smart_approve, so
+// "ask before changes" found none and left it on auto (seen with Goose 1.62).
+var catalogModes = map[string]*ModeMap{
+	"goose": {Ask: []string{"approve"}, Edit: []string{"smart_approve"}, Bypass: []string{"auto"}},
+}
+
 // withCatalog adds the catalog's other ACP agents (Kimi Code, Copilot CLI,
 // Droid, DeepSeek Harness, Codewhale, MiniMax Code, Goose…), started with
 // their own ACP command; they reach the gateway through their wiring
@@ -202,6 +209,7 @@ func withCatalog(list []Agent) []Agent {
 				a.Command, a.Args = p, nil
 			}
 		}
+		a.Modes = catalogModes[c.ID]
 		if len(c.Install) > 0 {
 			a.Install = c.Install[0].Cmd
 		}

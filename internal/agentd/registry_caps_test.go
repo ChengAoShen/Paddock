@@ -68,6 +68,22 @@ func TestPiUsesInstalledAdapter(t *testing.T) {
 	}
 }
 
+// Goose asks before changes in its approve mode, not its auto one.
+func TestGooseModes(t *testing.T) {
+	r, err := LoadRegistry(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, _ := r.Get("goose")
+	avail := []acp.SessionMode{{ID: "auto", Name: "auto"}, {ID: "approve", Name: "approve"}, {ID: "smart_approve", Name: "smart_approve"}}
+	if got := agentModeFor(g, ModeAsk, avail); got != "approve" {
+		t.Fatalf("ask = %q", got)
+	}
+	if got := agentModeFor(g, ModePlan, avail); got != "approve" {
+		t.Fatalf("plan = %q", got)
+	}
+}
+
 type mcpExt struct{}
 
 func (mcpExt) MCPServers(Meta) []acp.McpServer {
