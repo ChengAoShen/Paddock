@@ -5,6 +5,7 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"Default (recommended)":               "默认（推荐）",
+		"At API prices":                       "按 API 价折算",
 		"Never":                               "从不",
 		"{0} hours":                           "{0} 小时",
 		"Sleep a member after it is idle for": "成员空闲多久后休眠",
