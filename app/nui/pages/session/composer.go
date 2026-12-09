@@ -269,7 +269,6 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					modePill(c, p, a, nui.Can(w, "full"))
 					effortPill(c, p, d, nui.Can(w, "full"))
 					optionsPill(c, p, d, nui.Can(w, "full"))
-					bypassPill(c, p, a, nui.Can(w, "full"))
 				}
 				if p.Phone {
 					// Queue and its chevron take a finger's width each: the
@@ -746,10 +745,18 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			label = nui.T(m[1])
 		}
 	}
+	tip := nui.T("Permission mode")
 	if cur == "bypass" {
+		// One sign of bypass: the mode's own pill, gold, with the minutes
+		// left; its menu revokes it.
 		label = nui.Bypass()
+		if !a.ModeUntil.IsZero() {
+			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
+			label += " · " + nui.T("{0} min left", min)
+		}
+		tip = nui.T("Everything goes ahead without asking, except dangerous operations.")
 	}
-	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(nui.T("Permission mode"))
+	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
 	if p.Phone {
 		b.Shrink(0)
 	}
@@ -780,33 +787,13 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 				setMode(p, a.ID, "bypass", o.min)
 			}
 		}
+		if cur == "bypass" {
+			m.Separator()
+			if m.Item(nui.T("Revoke bypass")).Chosen() {
+				revokeMode(p, a.ID)
+			}
+		}
 	}, nui.MenuLook(c))
-}
-
-// bypassPill is the gold sign of a session in bypass, with its revoke
-// (for who may change the mode).
-func bypassPill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
-	if a.Mode != "bypass" {
-		return
-	}
-	k := nui.Tok(c)
-	ui.Row(c).Height(22).Padding(0, 4, 0, 8).Gap(4).Radius(999).Background(k.Gold.Alpha(.12)).Shrink(0).
-		Tooltip(nui.T("Everything goes ahead without asking, except dangerous operations.")).Children(func() {
-		left := ""
-		if !a.ModeUntil.IsZero() {
-			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
-			left = " · " + nui.T("{0} min left", min)
-		}
-		ui.Text(c, nui.Bypass()+left).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GoldFG)
-		if !may {
-			return
-		}
-		x := ui.ButtonBase(c).Size(16, 16).Radius(8).Center().TextColor(k.GoldFG).Label(nui.T("Revoke bypass")).Tooltip(nui.T("Revoke bypass"))
-		x.Children(func() { nui.Icon(c, "xmark", 10) })
-		if x.Clicked() {
-			revokeMode(p, a.ID)
-		}
-	})
 }
 
 // revokeMode ends a time-boxed mode (back to the mode before it), or a

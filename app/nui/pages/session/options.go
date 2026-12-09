@@ -31,9 +31,12 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
 	label := nui.AgentChoice(cur.Value, cur.Name)
 	if !known {
-		label = nui.T("Set by the agent") // none chosen and the agent does not tell its own
+		label = nui.T("Auto") // none chosen and the agent does not tell its own: short, the tooltip says more
 	}
 	tip := nui.T("Reasoning effort")
+	if !known {
+		tip += " · " + nui.T("Set by the agent")
+	}
 	note := nui.T(o.Description)
 	if note != "" {
 		tip += " · " + note
