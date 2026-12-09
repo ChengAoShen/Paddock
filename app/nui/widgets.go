@@ -54,15 +54,43 @@ func CardList(c *ui.Context, rows func()) ui.Element {
 
 // ── Headings and text ───────────────────────────────────────
 
+// The room between a page's glass panel and what the page shows, the same
+// on every page so that every title, and the content under it, starts at
+// one place: PageTop above, PageSide at the left and at the right.
+const (
+	PageTop  = 18
+	PageSide = 20
+)
+
+// PageColumn is the column a page is laid out in inside its panel, with
+// the room PageTop and PageSide around it and bottom under it. The frame
+// builds it for the pages in one scrolling panel; an OwnStage page that
+// shows a PageHead builds its own with it. It starts at the panel's left
+// (a page's MaxWidth only bounds its right).
+func PageColumn(c *ui.Context, bottom float32) ui.Element {
+	return ui.Column(c).Padding(PageTop, PageSide, bottom, PageSide)
+}
+
 // PageHead is a page's title (.pagehead h1), with a line under it and
 // controls at its end (trailing may be nil).
 func PageHead(c *ui.Context, title, sub string, trailing func()) ui.Element {
+	var line func()
+	if sub != "" {
+		line = func() { ui.Text(c, sub).TextColor(Tok(c).Text2) }
+	}
+	return PageHeadBy(c, title, line, trailing)
+}
+
+// PageHeadBy is PageHead whose line under the title the page builds (sub,
+// nil for none), for a line of several pieces. The title stays at the top
+// of the head however tall trailing is; trailing sits at its bottom.
+func PageHeadBy(c *ui.Context, title string, sub, trailing func()) ui.Element {
 	k := Tok(c)
 	return ui.Row(c).AlignItems(ui.End).Gap(16).Margin(4, 0, 16, 0).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(4).AlignSelf(ui.Start).Children(func() {
 			ui.Text(c, title).FontSize(FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text)
-			if sub != "" {
-				ui.Text(c, sub).TextColor(k.Text2)
+			if sub != nil {
+				sub()
 			}
 		})
 		if trailing != nil {

@@ -36,14 +36,14 @@ func TestFrameShowsTheWorkspace(t *testing.T) {
 		}
 	}
 	// The sidebar goes to pages.
-	if err := tt.Click("Library"); err != nil {
+	if err := tt.Click("Extensions"); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.Router.Path(); got != "/library" {
-		t.Errorf("path %q after clicking Library", got)
+		t.Errorf("path %q after clicking Extensions", got)
 	}
-	if !tt.HasText("Instructions") {
-		t.Errorf("no library: %q", tt.Texts())
+	if !tt.HasText("Installed") {
+		t.Errorf("no extensions: %q", tt.Texts())
 	}
 	// Back returns to Settings.
 	a.Router.Back()

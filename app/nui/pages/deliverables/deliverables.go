@@ -133,7 +133,7 @@ func view(c *ui.Context, p *nui.Page) {
 				left.Grow(1)
 			}
 			left.Children(func() {
-				ui.Column(c).Grow(1).MinHeight(0).Padding(18, 20, 0, 20).Children(func() { list(c, p, w, sel) })
+				nui.PageColumn(c, 0).Grow(1).MinHeight(0).Children(func() { list(c, p, w, sel) })
 			})
 			if sel != nil {
 				// The file in an inset pane whose corners sit inside the

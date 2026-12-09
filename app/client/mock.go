@@ -48,6 +48,8 @@ type Mock struct {
 	delay time.Duration
 	// sides are the sessions' side threads, by session (mock_side.go).
 	sides map[string]*SideThread
+	// cat is the sample catalog's state (mock_catalog.go).
+	cat *mockCatalog
 }
 
 // NewMock makes the sample workspace. animate starts its clock.

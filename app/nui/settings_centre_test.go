@@ -8,8 +8,9 @@ import (
 	"paddock/app/nui"
 )
 
-// A page with a column limit (Settings' 760) sits in the middle of a wide
-// window, not against the sidebar.
+// Settings does not sit against the sidebar with empty room at its right
+// in a wide window: it fills its panel as the other pages do (its title
+// starts where theirs do: TestPageHeadsLineUp).
 func TestSettingsColumnCentred(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")

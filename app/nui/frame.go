@@ -212,13 +212,16 @@ func (a *App) stage(c *ui.Context, left float32) {
 				ui.Column(c).Grow(1).Gap(Gap).MinHeight(0).Children(func() { a.buildPage(c, r, a.Router, false) })
 				return
 			}
-			maxW := d.MaxWidth
-			if maxW == 0 {
-				maxW = 1240
-			}
 			Panel(c).Grow(1).Children(func() {
 				Scroll(c).Grow(1).Children(func() {
-					ui.Column(c).Padding(18, 20-ScrollGutter, 24, 20).FillWidth().MaxWidth(maxW + 40).AlignSelf(ui.Center).Children(func() {
+					// At the panel's left on every page (not centred):
+					// a page's title and content start where every
+					// other page's do; MaxWidth only bounds the right.
+					col := PageColumn(c, 24).PaddingRight(PageSide - ScrollGutter).FillWidth()
+					if d.MaxWidth > 0 {
+						col.MaxWidth(d.MaxWidth + 2*PageSide)
+					}
+					col.Children(func() {
 						a.buildPage(c, r, a.Router, false)
 					})
 				})
@@ -373,6 +376,10 @@ func (a *App) navButtons(c *ui.Context, k *Tokens) {
 // RoleName is an agent's name as the pages show it (board.tsx roleName):
 // "Lead" for an unnamed lead.
 func RoleName(ag client.Agent) string {
+	if ag.Role == client.RoleSecretary && (ag.Name == "" || ag.Name == "Secretary Bot" || ag.NameSource == "system") {
+		// the Hub names it in English: the pages say it in their language
+		return T("Secretary Bot")
+	}
 	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") {
 		if ag.Role == client.RoleHistory {
 			return T("Earlier lead") // hand-off history, not a second lead

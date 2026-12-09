@@ -61,7 +61,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				a.navItem(c, k, rail, head, "/routing", "routes", T("Routing & groups"), nil, 0)
 				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
 				a.navItem(c, k, rail, head, "/agents", "cpu", T("Agent programs"), nil, 0)
-				a.navItem(c, k, rail, head, "/library", "books.vertical", T("Library"), nil, 0)
+				a.navItem(c, k, rail, head, "/library", "books.vertical", T("Extensions"), nil, 0)
 				a.navItem(c, k, rail, head, "/browser", "globe", T("Browser"), nil, 0)
 				if w == nil {
 					return

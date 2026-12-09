@@ -27,7 +27,7 @@ import (
 )
 
 func init() {
-	nui.Register(nui.PageDef{Head: "settings", Title: "Settings", MaxWidth: 760, View: view})
+	nui.Register(nui.PageDef{Head: "settings", Title: "Settings", View: view})
 }
 
 // state is the page's own, kept while it shows (ui.Local).
