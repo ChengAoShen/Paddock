@@ -28,6 +28,7 @@ type Mock struct {
 	mu     sync.Mutex
 	st     *mockState
 	undo   *mockUndo // the routing setup before the last import (mock_routing.go)
+	lan    *LANShare // the sample's pool shared on the local network (mock_lanshare.go)
 	subs   map[chan Change]struct{}
 	closed chan struct{}
 	once   sync.Once

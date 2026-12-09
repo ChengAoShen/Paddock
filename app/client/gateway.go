@@ -373,6 +373,8 @@ func categoryOf(id, kind string, a GatewayAccount) string {
 		return "local"
 	// The kinds that run on a person's sign-in are subscriptions, with or
 	// without usage windows read yet (a Claude Team login has none at first).
+	case kind == KindLAN: // another machine's pool: its subscriptions
+		return "subscription"
 	case kind == "codex" || kind == "copilot" || kind == "claude" || kind == "antigravity" ||
 		kind == "gemini-cli" || kind == "grok" || strings.Contains(s, "claude-sub") || strings.Contains(s, "subscription"):
 		return "subscription"

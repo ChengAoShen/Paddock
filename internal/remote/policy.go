@@ -127,6 +127,16 @@ var gatewayRoutes = []struct {
 	{http.MethodGet, "/paddock/signin/{}", pairing.PermFull},
 	{http.MethodPost, "/paddock/signin/{}/paste", pairing.PermFull},
 	{http.MethodDelete, "/paddock/signin/{}", pairing.PermFull},
+	// sharing the pool on the local network (gateway/share.go): who may
+	// borrow it is the owner's to see and change
+	{http.MethodGet, "/paddock/share", pairing.PermFull},
+	{http.MethodPut, "/paddock/share", pairing.PermFull},
+	{http.MethodPost, "/paddock/share/offers", pairing.PermFull},
+	{http.MethodPut, "/paddock/share/peers/{}", pairing.PermFull},
+	{http.MethodDelete, "/paddock/share/peers/{}", pairing.PermFull},
+	{http.MethodPost, "/paddock/share/sources", pairing.PermFull},
+	{http.MethodPut, "/paddock/share/sources/{}", pairing.PermFull},
+	{http.MethodDelete, "/paddock/share/sources/{}", pairing.PermFull},
 }
 
 // gatewayRoute is the permission method and path need, ok false for a

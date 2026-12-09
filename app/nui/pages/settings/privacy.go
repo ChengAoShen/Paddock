@@ -11,12 +11,14 @@ import (
 )
 
 // privacy is Settings › Privacy: masking secrets before they reach a
-// vendor (the Hub's gateway does it; on by default). Logs, diagnostics and
-// exports are masked whatever the switch says.
+// vendor (the Hub's gateway does it; on by default; logs, diagnostics and
+// exports are masked whatever the switch says), and sharing the pool on
+// the local network (off by default).
 func privacy(c *ui.Context, p *nui.Page, st *state) {
 	nui.GroupHead(c, nui.T("Privacy"))
 	nui.CardList(c, func() {
 		maskRow(c, p, st)
+		shareRows(c, p, st) // lanshare.go
 	})
 }
 

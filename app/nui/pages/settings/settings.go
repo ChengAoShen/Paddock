@@ -37,6 +37,7 @@ type state struct {
 	rule *ruleForm
 	by   string  // the rules shown: "" (all), "agent", "project", "device", "pattern"
 	net  netForm // the Network section (network.go)
+	lan  lanForm // sharing the pool on the local network (lanshare.go)
 	// scrolled: the Secretary section was scrolled to for ?section=secretary.
 	scrolled bool
 }

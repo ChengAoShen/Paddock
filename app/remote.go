@@ -312,6 +312,9 @@ func pairedDevices(ds []pairing.PairedDevice) []client.Device {
 		names[d.ID] = d.Name
 	}
 	for _, d := range ds {
+		if d.Perm == pairing.PermPool {
+			continue // a machine borrowing the pool: Settings › Privacy lists it
+		}
 		kind := "desktop"
 		if d.Platform == "ios" || d.Platform == "android" {
 			kind = "phone"

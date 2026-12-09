@@ -342,12 +342,19 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
 				// One line, whole in its tooltip: an email broken across
 				// lines read as two names.
-				ui.Text(c, a.Label).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(a.Label + "  " + a.Mask))
+				title := a.Label
+				if a.Kind == client.KindLAN { // another machine's pool, borrowed
+					title = nui.T("From {0}", a.Label)
+				}
+				ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(title + "  " + a.Mask))
 				// Its plan; with none, whose sign-in an email is (the
 				// provider's id said nothing the name did not).
 				sub := a.Plan
 				if sub == "" && strings.Contains(a.Label, "@") {
 					sub = nui.VendorName(a.Kind, "")
+				}
+				if a.Kind == client.KindLAN {
+					sub = nui.T("Another machine's pool, on the local network")
 				}
 				if sub != "" {
 					ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
@@ -802,6 +809,8 @@ func usageNote(w *client.Workspace, a client.Account) string {
 	switch {
 	case a.Error != "":
 		return nui.T("{0} cannot read this account's usage: {1}", hub, a.Error)
+	case a.Kind == client.KindLAN:
+		return nui.T("Its subscriptions' usage shows on {0}.", a.Label)
 	case len(a.Windows) == 0 && a.Category == "subscription":
 		return nui.T("{0} has not read this account's usage yet; it reads it every 5 minutes.", hub)
 	}

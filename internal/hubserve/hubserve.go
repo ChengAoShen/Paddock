@@ -30,6 +30,7 @@ import (
 
 	"paddock/internal/agentd"
 	"paddock/internal/config"
+	"paddock/internal/lanshare"
 	"paddock/internal/pairing"
 	"paddock/internal/relay"
 	"paddock/internal/remote"
@@ -280,6 +281,9 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 	})
 	srv.Proxy(remote.ServiceAgentd, o.Agentd, remote.AgentdPolicy)
 	srv.Proxy(remote.ServiceGateway, o.Gateway, remote.GatewayPolicy)
+	// Machines borrowing the pool: their model requests, on the sharing
+	// listener only (share.go).
+	srv.ProxyAs(remote.ServicePool, o.Gateway, pairing.PermPool, lanshare.PoolPolicy)
 	// Terminals: full devices type, view-only ones watch (TermService).
 	srv.HandleStream(remote.ServiceTerm, pairing.PermView, remote.TermService(o.Agentd))
 	// Port forwards, for full devices: a loopback port of this machine,
@@ -322,6 +326,7 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 		goWG(func() { _ = srv.ServeRelay(ctx, link) })
 	}
 	goWG(func() { watchApprovals(ctx, srv, o, log) })
+	goWG(func() { sharePool(ctx, srv, o, log) })
 	log.Info("hub serving", "id", hub.ID(), "name", hub.Name, "listen", ln.Addr().String(), "relay", o.Relay, "addrs", h.Addrs())
 	go func() {
 		select {

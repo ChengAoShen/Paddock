@@ -166,6 +166,9 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	if in.stick != "" {
 		g.sticky.set(in.stick, t, a)
 	}
+	if peer := peerOf(r.Context()); peer != "" {
+		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
+	}
 	g.log.Debug("served", "target", t, "account", a.Label, "in", usage.InputTokens, "cached", usage.CacheReadInputTokens, "out", usage.OutputTokens)
 	return true, nil
 }
