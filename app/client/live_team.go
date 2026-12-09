@@ -128,7 +128,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 					found = found || p.ID == pid
 				}
 				if !found {
-					w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: m.Branch})
+					w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: m.Branch, Gone: sm.DirGone})
 				}
 			}
 			st := mapStatus(nonEmpty(m.Live, m.Status))

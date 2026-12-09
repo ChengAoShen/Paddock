@@ -113,6 +113,9 @@ type Project struct {
 	Name   string `json:"name"`
 	Path   string `json:"path"`
 	Branch string `json:"branch,omitempty"`
+	// Gone: its folder is no longer on its machine. It is listed while
+	// something in it is at work; nothing new starts in it.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // Task is one thing to get done, by a team of one or more agents.

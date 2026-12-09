@@ -496,6 +496,13 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 		}
 		reply(w, pg, err)
 	})
+	mux.HandleFunc("GET /v1/conversations/hidden", func(w http.ResponseWriter, r *http.Request) {
+		// The ids off the lists (archived or deleted), all of them, for the
+		// workspace to leave out on every read.
+		h.Flush()
+		ids, err := h.db.Hidden()
+		reply(w, map[string]any{"ids": ids}, err)
+	})
 	mux.HandleFunc("GET /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		x, err := h.conversation(id)

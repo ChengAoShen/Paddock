@@ -170,6 +170,14 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	m.Extend(h)
 	m.SetPromptHook(h.withSecretaryNote)
 	m.SetRules(db) // approval rules live in the Hub's store
+	m.SetHidden(func() map[string]bool {
+		ids, _ := db.Hidden()
+		out := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			out[id] = true
+		}
+		return out
+	})
 	h.reconcileEnded()
 	h.tidyHandoffs() // handoff.go: hand-offs recorded before 0.0.7
 	go h.run()

@@ -152,6 +152,9 @@ type Meta struct {
 	// works in (on its machine) and Remote that repository's origin URL.
 	Checkout string `json:"checkout,omitempty"`
 	Remote   string `json:"remote,omitempty"`
+	// DirGone: the session's project folder is no longer on this machine
+	// (filled in the session list's answer, never stored; dirs.go).
+	DirGone bool `json:"dir_gone,omitempty"`
 	// Settings are the working settings the session started with (the
 	// agent's defaults then, or the create request's), kept so that a
 	// resume starts the agent the same way.

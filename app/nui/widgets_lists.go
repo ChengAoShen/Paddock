@@ -119,7 +119,8 @@ func failText(err error) string {
 
 // listsState is the App's state for the lists' shared dialogs.
 type listsState struct {
-	dlg nodeDialog
+	dlg  nodeDialog
+	proj projectDialog // projectmenu.go
 }
 
 // nodeDialog is the dialog a node's menu opened.
@@ -303,6 +304,7 @@ func Modal(c *ui.Context, open *bool, title string, width float32, body, foot fu
 
 // listOverlays builds the dialogs of the lists over the frame.
 func (a *App) listOverlays(c *ui.Context) {
+	a.projectOverlay(c)
 	d := &a.lists.dlg
 	if !d.open {
 		return

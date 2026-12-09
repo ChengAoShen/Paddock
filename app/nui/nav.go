@@ -501,6 +501,9 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 	on := head == "board" && len(filter) == 1 && filter[0] == p.ID
 	ui.Column(c.Key("proj:" + p.ID)).Children(func() {
 		row := ui.ButtonBase(c).Height(30).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Tooltip(p.Path)
+		if p.ID != "" {
+			row.PopoverMenu(a.ProjectMenu(p), ContextLook(c)) // projectmenu.go
+		}
 		if on {
 			row.Background(k.AccentSoft).TextColor(k.AccentInk)
 		} else if row.Hovered() {
@@ -524,16 +527,25 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 				Badge(c, pending, 16).Tooltip(T("Awaiting approval · {0}", pending))
 			case !open && hotN > 0:
 				Badge(c, hotN, 16).Tooltip(T("{0} waiting or in error", hotN))
-			case row.Hovered() && p.ID != "":
+			case row.Hovered() && p.ID != "" && !p.Gone:
 				add := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in this project")).Tooltip(T("Start agents in this project"))
 				add.Children(func() { ui.Text(c, "＋").FontSize(13) })
 				if add.Clicked() {
 					a.Go("/new?project=" + p.ID)
 				}
-			default:
+			case !row.Hovered() || p.ID == "":
 				Count(c, len(all))
 			}
+			if p.ID != "" {
+				if mb := a.ProjectMenuButton(c, p, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
+					mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
+				}
+			}
 		})
+		if p.Gone {
+			ui.Text(c, T("Folder no longer exists")).FontSize(FSXs).TextColor(k.Orange).SingleLine().Padding(0, 8, 2, 39).
+				Tooltip(p.Path)
+		}
 		if row.Clicked() {
 			if p.ID == "" {
 				a.Go("/board")

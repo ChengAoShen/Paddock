@@ -351,21 +351,55 @@ func (m *Manager) Roots() (Roots, error) {
 	all, _ := m.store.Index()
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Updated.After(all[j].Updated) })
 	seen := map[string]bool{}
+	hidden := map[string]bool{}
+	if f := m.hidden.Load(); f != nil {
+		hidden = (*f)()
+	}
 	for _, meta := range all {
-		if meta.Node != "" && !IsLocalNode(meta.Node) {
-			continue
+		if meta.Node != "" && !IsLocalNode(meta.Node) || hidden[meta.ID] {
+			continue // archived and deleted conversations bring no project back
 		}
 		d := firstOf(meta.Checkout, meta.Repo, meta.Dir)
 		if d == "" || !filepath.IsAbs(d) || seen[d] || strings.Contains(d, string(filepath.Separator)+".paddock"+string(filepath.Separator)) {
 			continue
 		}
 		seen[d] = true
+		if _, err := os.Stat(d); errors.Is(err, fs.ErrNotExist) {
+			continue // deleted from the disk
+		}
 		r.Recent = append(r.Recent, d)
 		if len(r.Recent) >= maxRecent {
 			break
 		}
 	}
 	return r, nil
+}
+
+// SetHidden gives the sessions that are off the lists (archived or
+// deleted conversations, which the Hub's records know): the picker's
+// recent projects leave them out.
+func (m *Manager) SetHidden(f func() map[string]bool) { m.hidden.Store(&f) }
+
+// markGone sets DirGone on this machine's sessions whose project folder
+// is no longer there, looking at each folder once.
+func markGone(list []Meta) {
+	gone := map[string]bool{}
+	for i, x := range list {
+		if x.Node != "" && !IsLocalNode(x.Node) {
+			continue
+		}
+		d := firstOf(x.Repo, x.Dir)
+		if d == "" || !filepath.IsAbs(d) {
+			continue
+		}
+		g, ok := gone[d]
+		if !ok {
+			_, err := os.Stat(d)
+			g = errors.Is(err, fs.ErrNotExist)
+			gone[d] = g
+		}
+		list[i].DirGone = g
+	}
 }
 
 func firstOf(s ...string) string {

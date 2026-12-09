@@ -70,8 +70,10 @@ type AgentdMeta struct {
 	ModeGrant      *AgentdModeGrant `json:"mode_grant,omitempty"`
 	// Checkout is the main checkout of the session's repository.
 	Checkout string `json:"checkout,omitempty"`
-	Effort   string `json:"effort,omitempty"`
-	Driver   string `json:"driver,omitempty"` // "native": Paddock's built-in driver
+	// DirGone: the project folder is no longer on the Hub's machine.
+	DirGone bool   `json:"dir_gone,omitempty"`
+	Effort  string `json:"effort,omitempty"`
+	Driver  string `json:"driver,omitempty"` // "native": Paddock's built-in driver
 	// Gateway: the session goes through Paddock's gateway (agentd sends
 	// no "direct": a session without it is direct); Only holds it there to
 	// one vendor's own accounts ("claude", "codex").

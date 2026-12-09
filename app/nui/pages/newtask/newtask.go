@@ -43,12 +43,12 @@ func view(c *ui.Context, p *nui.Page) {
 			f.members = membersFor(w, f.workflow())
 			want := p.Query("project")
 			f.project = "new"
-			if len(w.Projects) > 0 {
-				f.project = w.Projects[0].ID
-			}
 			for _, pr := range w.Projects {
-				if pr.ID == want {
-					f.project = want
+				if pr.Gone {
+					continue // nothing new starts where its folder is gone
+				}
+				if f.project == "new" || pr.ID == want {
+					f.project = pr.ID
 				}
 			}
 		}
@@ -148,6 +148,9 @@ func projects(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	}
 	grid.Children(func() {
 		for _, pr := range w.Projects {
+			if pr.Gone {
+				continue // nothing new starts where its folder is gone
+			}
 			on := pr.ID == f.project
 			b := projButton(c.Key("p:"+pr.ID), on, false).Tooltip(pr.Path).Label(pr.Name)
 			id := pr.ID

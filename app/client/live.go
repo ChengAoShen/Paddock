@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -326,6 +327,13 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			// deleted ones (kept 30 days; agentd's session index does not
 			// know) leave it too.
 			hidden = l.archivedIDs(ctx)
+			if g := goneIdle(sessions); len(g) > 0 {
+				hidden = maps.Clone(hidden) // the archived set is kept: not written to
+				if hidden == nil {
+					hidden = map[string]bool{}
+				}
+				maps.Copy(hidden, g)
+			}
 			if len(hidden) > 0 {
 				sessions = slices.DeleteFunc(sessions, func(s AgentdMeta) bool { return hidden[s.ID] })
 			}
@@ -436,7 +444,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			if br == "" && s.Worktree == "" {
 				br = s.Branch
 			}
-			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: br})
+			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: br, Gone: s.DirGone})
 		}
 		title := s.Title
 		if title == "" {
@@ -477,6 +485,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if tl.err == nil && aerr == nil {
 		l.applyTeams(w, tl, sessions, byID)
 	}
+	w.Projects = listedProjects(w)
 	agentOf := map[string]Agent{}
 	for _, a := range w.Agents {
 		agentOf[a.ID] = a
