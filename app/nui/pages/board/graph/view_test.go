@@ -443,7 +443,8 @@ func TestGraphDragCard(t *testing.T) {
 }
 
 // At fit, in the board panel's size with the approvals docked (about
-// 840 × 700), every card of the sample is built and inside the view.
+// 840 × 700), every card of the first view is built and inside it: all
+// the sample's, or the team kept open (homeView).
 func TestGraphFitBuildsEverything(t *testing.T) {
 	for _, animate := range []bool{false, true} {
 		t.Run(fmt.Sprint("animate=", animate), func(t *testing.T) {
@@ -480,6 +481,9 @@ func TestGraphFitBuildsEverything(t *testing.T) {
 				t.Errorf("the board's top left at %v,%v at fit", x, y)
 			}
 			for _, n := range s0.L.Nodes {
+				if !inHome(s0.L, n) {
+					continue
+				}
 				if !s0.built[n.ID] {
 					t.Errorf("%s (%s) not built at fit", n.ID, n.Kind)
 				}
@@ -526,6 +530,9 @@ func TestGraphFollowsSize(t *testing.T) {
 		t.Errorf("view %+v after the resize, want the fit %+v", s0.v, want)
 	}
 	for _, n := range s0.L.Nodes {
+		if !inHome(s0.L, n) {
+			continue
+		}
 		if !s0.built[n.ID] {
 			t.Errorf("%s not built after the resize", n.ID)
 		}
@@ -641,5 +648,53 @@ func TestGraphRestoredStateStartsAfresh(t *testing.T) {
 	frames(tt, 4, 16*time.Millisecond)
 	if s0.userView || s0.v != fit {
 		t.Errorf("restored state kept: %+v, want the fit %+v", s0.v, fit)
+	}
+}
+
+// inHome: the node is in what the first view frames.
+func inHome(L *Layout, n *Node) bool {
+	h := L.Home
+	return n.X >= h.X-1 && n.Y >= h.Y-1 && n.X+n.W <= h.X+h.W+1 && n.Y+n.H <= h.Y+h.H+1
+}
+
+// The page's own fit (autoFit) and the kept-open team: everything while
+// it shows at fitFloor or more; else the kept team, never below the
+// floor; a person's "Fit" (fitAll's view) still takes in all of it, and
+// a phone fits its width as before.
+func TestAutoFitFramesKeptTeam(t *testing.T) {
+	w := mockWorkspace(t, "")
+	L := Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 730, 620), nil)
+	if L.Kept == "" {
+		t.Fatal("no team kept open at 730 × 620")
+	}
+	s := newState()
+	s.L, s.W, s.H, s.outerW = L, 730, 620, 730
+	g := &gview{s: &s, p: &nui.Page{}}
+	all := g.fitView(L.Bounds, 1, minK)
+	if all.k >= fitFloor {
+		t.Fatalf("all of it fits at %.2f: nothing to frame", all.k)
+	}
+	v := g.autoFit()
+	if v.k < fitFloor {
+		t.Errorf("auto fit at %.2f, below the floor %.2f", v.k, fitFloor)
+	}
+	h := L.Home
+	if x0, x1 := v.tx+h.X*v.k, v.tx+(h.X+h.W)*v.k; x0 < 0 || x1 > s.W {
+		t.Errorf("kept team %.0f…%.0f on screen, outside 0…%v", x0, x1, s.W)
+	}
+	if y0 := v.ty + h.Y*v.k; y0 < s.top(false)-1 {
+		t.Errorf("kept team's top %.0f under the toolbar", y0)
+	}
+	// a view the work fits in: everything, as before
+	s.L = Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 1600, 1000), nil)
+	s.W, s.H, s.outerW = 1600, 1000, 1600
+	if got, want := g.autoFit(), g.fitView(s.L.Bounds, 1, fitFloor); got != want {
+		t.Errorf("wide: %+v, want everything %+v", got, want)
+	}
+	// a phone: the width, from the top, as before
+	s.L, s.W, s.H, s.outerW = L, 730, 620, 730
+	g.p.Phone = true
+	if got, want := g.autoFit(), g.fitIn(L.Bounds, 1, fitFloor, 730); got != want {
+		t.Errorf("phone: %+v, want %+v", got, want)
 	}
 }
