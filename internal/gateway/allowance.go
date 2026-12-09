@@ -76,7 +76,8 @@ func restWhy(f pool.Failure) string {
 
 // restingFor lists the accounts of targets that cannot serve now, and the
 // soonest time one of them can again (zero: one can now, or none says).
-// An account is listed once, under the first target it serves.
+// An account is listed once for each cause, under the first target it
+// serves.
 func (g *Gateway) restingFor(targets []Target) ([]Resting, time.Time) {
 	now := pool.Now()
 	var out []Resting
@@ -85,11 +86,6 @@ func (g *Gateway) restingFor(targets []Target) ([]Resting, time.Time) {
 	seen := map[string]bool{}
 	for _, t := range targets {
 		for _, a := range t.Provider.Accounts() {
-			key := t.Provider.ID() + "/" + a.ID + "/" + t.Model
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
 			r := Resting{Provider: t.Provider.ID(), AccountID: a.ID, Account: a.Label, Model: t.Model}
 			until, f := a.State.Rest()
 			if f != pool.FailNone {
@@ -105,6 +101,13 @@ func (g *Gateway) restingFor(targets []Target) ([]Resting, time.Time) {
 				free = true
 				continue
 			}
+			// once per account and cause: a rest holds the account for
+			// every model of it, a model family's window for that family
+			key := r.Provider + "/" + r.AccountID + "/" + r.Why + "/" + r.Until.String()
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			out = append(out, r)
 			if !r.Until.IsZero() && r.Until.After(now) && (soonest.IsZero() || r.Until.Before(soonest)) {
 				soonest = r.Until

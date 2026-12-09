@@ -73,6 +73,34 @@ func TestClassifyHeavyTokens(t *testing.T) {
 	}
 }
 
+// TestClassifyAgentTurn: the typed text is read when the agent puts its
+// own blocks in the same message (Claude Code: a reminder before it and
+// its environment as a message of its own; Codex: its environment).
+// Before, the whole message was skipped for starting with a reminder and
+// the turn read as empty: no word of it counted.
+func TestClassifyAgentTurn(t *testing.T) {
+	reminder := `{"type":"text","text":"<system-reminder>\nAttribution for git commits...\n</system-reminder>"}`
+	cases := []struct{ name, body, tier, why string }{
+		{"claude code, low effort, heavy task", `{"model":"group/auto","output_config":{"effort":"low"},"tools":[{"name":"Bash"}],"messages":[
+			{"role":"user","content":[` + reminder + `,{"type":"text","text":"Refactor the scheduler architecture and explain why it deadlocks"}]},
+			{"role":"system","content":[{"type":"text","text":"# Environment\nYou have been invoked in the following environment"}]}]}`, TierStandard, `"refactor"`},
+		{"claude code, typo", `{"model":"group/auto","tools":[{"name":"Bash"}],"messages":[
+			{"role":"user","content":[` + reminder + `,{"type":"text","text":"fix the typo in README"}]}]}`, TierLight, `"typo"`},
+		{"codex environment", `{"model":"group/auto","tools":[{"name":"shell"}],"messages":[
+			{"role":"user","content":[{"type":"text","text":"<environment_context>\n  <cwd>/tmp</cwd>\n</environment_context>"},{"type":"text","text":"why does the server deadlock under load?"}]}]}`, TierStandard, `"why", "deadlock"`},
+	}
+	for _, c := range cases {
+		var m translate.MsgRequest
+		if err := json.Unmarshal([]byte(c.body), &m); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		d := classify(m, []byte(c.body), m.Model, 0)
+		if d.Tier != c.tier || !strings.Contains(d.Reason, c.why) {
+			t.Errorf("%s: %s (%q, score %d), want %s with %q", c.name, d.Tier, d.Reason, d.Score, c.tier, c.why)
+		}
+	}
+}
+
 // tierCfg routes group/auto to three chat providers, one per tier, each
 // answering with its key.
 func tierCfg(t *testing.T) *config.Config {
