@@ -3,6 +3,7 @@ package relay
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -126,9 +127,8 @@ func TestRelaySessionAndReconnect(t *testing.T) {
 }
 
 func TestRelayLossyLinkIsLossless(t *testing.T) {
-	old := resendAfter
-	resendAfter = 100 * time.Millisecond
-	defer func() { resendAfter = old }()
+	old := resendAfterNs.Swap(int64(100 * time.Millisecond))
+	defer resendAfterNs.Store(old)
 	f := setup(t)
 	var dropped atomic.Int32
 	f.srv.DropFrames = func(toHub bool, p []byte) bool {
@@ -319,5 +319,23 @@ func TestRoomURL(t *testing.T) {
 	}
 	if RouteFor("100.101.1.2:1") != RoutePrivate || RouteFor("192.168.0.2:1") != RouteLAN {
 		t.Fatal("RouteFor")
+	}
+}
+
+// Only the relay's refusal ends a link for good: a network error whose
+// addresses happen to hold "401" or "403" is retried like any other.
+func TestPermanentIsTheRelaysRefusalOnly(t *testing.T) {
+	reset := &net.OpError{Op: "read", Net: "tcp",
+		Source: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 61403},
+		Addr:   &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 54010}, Err: errors.New("connection reset by peer")}
+	if permanent(fmt.Errorf("failed to get reader: %w", reset)) {
+		t.Fatalf("%v taken for a refusal", reset)
+	}
+	srv := relaytest.New()
+	defer srv.Close()
+	hub, _ := pairing.NewHub("hub")
+	_, err := DialDevice(context.Background(), DeviceOptions{Relay: srv.URL(), HubID: hub.ID(), Token: func() string { return "dev:bad" }})
+	if err == nil || !permanent(err) {
+		t.Fatalf("a bad token: %v, permanent %v", err, err != nil && permanent(err))
 	}
 }

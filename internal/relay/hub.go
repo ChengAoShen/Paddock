@@ -173,7 +173,7 @@ func (h *HubLink) serve(ctx context.Context, ws *websocket.Conn) {
 	// resending anything left unacknowledged.
 	h.eachChan(func(c *PeerConn) { c.resend(true) })
 	go func() {
-		t := time.NewTicker(resendAfter)
+		t := time.NewTicker(resendAfter())
 		defer t.Stop()
 		for {
 			select {

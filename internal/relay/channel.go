@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -40,8 +41,13 @@ const (
 )
 
 // resendAfter is how long a frame waits for its ACK before being resent
-// (a variable so tests can shorten it).
-var resendAfter = 2 * time.Second
+// (a variable so tests can shorten it; atomic, as links of earlier tests
+// may still be reading it).
+var resendAfterNs atomic.Int64
+
+func init() { resendAfterNs.Store(int64(2 * time.Second)) }
+
+func resendAfter() time.Duration { return time.Duration(resendAfterNs.Load()) }
 
 type sessionID [8]byte
 
@@ -272,7 +278,7 @@ func (c *channel) resend(all bool) {
 	var frames [][]byte
 	now := time.Now()
 	for i := range c.unacked {
-		if all || now.Sub(c.unacked[i].sentAt) >= resendAfter {
+		if all || now.Sub(c.unacked[i].sentAt) >= resendAfter() {
 			c.unacked[i].sentAt = now
 			frames = append(frames, c.unacked[i].frame)
 		}

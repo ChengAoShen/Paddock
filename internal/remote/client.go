@@ -256,9 +256,10 @@ func (c *Client) saveHub(fn func(h *pairing.HubRecord)) {
 	defer c.saves.Done()
 	c.mu.Lock()
 	fn(&c.opts.Hub)
+	id := c.opts.Hub.ID // session() replaces opts.Hub under mu
 	c.mu.Unlock()
 	if c.opts.Store != nil {
-		_ = c.opts.Store.Update(c.opts.Hub.ID, fn)
+		_ = c.opts.Store.Update(id, fn)
 	}
 }
 

@@ -3,6 +3,7 @@ package quotas
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -80,9 +81,9 @@ func TestJoinedFull(t *testing.T) {
 	if err := tt.Click("Add to the pool"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
-	for i := 0; i < 20 && len(src.added) == 0; i++ {
-		tt.Frame()
-	}
+	// The key is sent on a goroutine; the form is cleared in the frame
+	// that applies its answer.
+	frameUntil(t, tt, func() bool { return addForm.key == "" })
 	if len(src.added) != 1 || src.added[0] != "deepseek" {
 		t.Fatalf("added %v", src.added)
 	}
@@ -102,11 +103,18 @@ func TestJoinedOldHub(t *testing.T) {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	want := "Update Paddock on Mini to manage subscriptions from here; until then add them on that machine"
-	for i := 0; i < 20 && !tt.HasText(want); i++ {
-		tt.Frame()
-	}
+	frameUntil(t, tt, func() bool { return tt.HasText(want) })
 	if !tt.HasText(want) || tt.HasText(`forbidden: device permission is "full"`) {
 		t.Fatalf("%q", tt.Texts())
+	}
+}
+
+// frameUntil draws frames until ok, for at most ten seconds: a fixed
+// number of frames was too few on a loaded machine.
+func frameUntil(t *testing.T, tt *ui.Tester, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !ok() && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		tt.Frame()
 	}
 }
 

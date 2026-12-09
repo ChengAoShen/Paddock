@@ -155,20 +155,14 @@ func pattern(m Mode) (noise.HandshakePattern, int, error) {
 }
 
 // withContext closes conn if ctx ends before fn returns, so a handshake
-// cannot hang on a silent peer.
+// cannot hang on a silent peer. Once fn has returned the connection is
+// left alone: callers end ctx as soon as the handshake is done, and a
+// watcher that saw both "done" and "ended" could close a good session.
 func withContext(ctx context.Context, conn MsgConn, fn func() error) error {
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			conn.Close()
-		case <-done:
-		}
-	}()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	err := fn()
-	close(done)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if !stop() {
+		return ctx.Err() // ended during fn: conn is closed
 	}
 	return err
 }

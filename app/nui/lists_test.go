@@ -42,10 +42,20 @@ func TestConversationsListAndFilter(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Conversations", "Import external conversations", "Active", "Archived", "Project", "Today"} {
+	for _, s := range []string{"Conversations", "Import external conversations", "Active", "Archived", "Project"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
+	}
+	// The sample's newest conversation moved a minute ago: in the first
+	// minutes after midnight that was yesterday.
+	y, m, d := time.Now().Date()
+	if time.Since(time.Date(y, m, d, 0, 0, 0, 0, time.Local)) < 10*time.Minute {
+		if !tt.HasText("Today") && !tt.HasText("Yesterday") {
+			t.Errorf("no day group in %q", tt.Texts())
+		}
+	} else if !tt.HasText("Today") {
+		t.Errorf("no %q in %q", "Today", tt.Texts())
 	}
 	if !strings.Contains(strings.Join(tt.Texts(), "|"), "conversations") {
 		t.Errorf("no count: %q", tt.Texts())
