@@ -231,4 +231,15 @@ func TestLiveProgramsOnHubsShownName(t *testing.T) {
 			t.Errorf("program %s is on %q; machines %v", p.ID, p.Device, names)
 		}
 	}
+	// One machine, one name: the Hub (the Subscriptions and Machines
+	// pages' "Hub …") and its conversations are named as the device list
+	// names it too, not by this computer's host name.
+	if w.Hub.Name != "Studio" || w.Here != "Studio" {
+		t.Errorf("Hub %q, here %q; machines %v", w.Hub.Name, w.Here, names)
+	}
+	for _, s := range w.Agents {
+		if s.ID == "s1" && s.Device != "Studio" {
+			t.Errorf("conversation %s on %q", s.ID, s.Device)
+		}
+	}
 }
