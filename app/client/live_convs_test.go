@@ -238,3 +238,28 @@ func TestLiveConversationsFoldHandoffs(t *testing.T) {
 		t.Fatalf("Stopped asks for handed-off sessions: %q", queries[len(queries)-1])
 	}
 }
+
+// A row names its team as the workspace does (the team's id, not the Hub's
+// task id): the clean-copies dialog asked for "no team k_…".
+func TestLiveConversationsTeamID(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/conversations", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"conversations":[{"id":"s1","name":"lead","team":"t_1","task_id":"k_1","role":"lead","agent":"claude","status":"idle"},
+			{"id":"s2","name":"solo","task_id":"k_2","agent":"codex","status":"idle"}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	rows, err := l.List(context.Background(), ConvFilter{}, "")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("list: %v %+v", err, rows)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.ID] = r.TaskID
+	}
+	if got["s1"] != "t_1" || got["s2"] != "k_2" {
+		t.Fatalf("task ids %v, want s1 t_1 (its team), s2 k_2", got)
+	}
+}
