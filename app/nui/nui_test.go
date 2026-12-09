@@ -86,12 +86,11 @@ func TestToggleSavesSetting(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 1400)
 	tt.Frame()
 	before := b.Settings().Mask
-	r, ok := tt.Find("Mask secrets before they reach a vendor")
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Mask secrets before they reach a vendor")
 	if !ok {
-		t.Fatalf("no privacy row: %q", tt.Texts())
+		t.Fatalf("no privacy switch: %q", tt.Texts())
 	}
-	// The switch is at the row's end, in the 760-wide column.
-	tt.ClickAt(236+20+760-14-17, r.Y+r.H/2+6)
+	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
 	if b.Settings().Mask == before {
 		t.Errorf("mask still %v after clicking its switch", before)
 	}
