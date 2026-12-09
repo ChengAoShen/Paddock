@@ -20,16 +20,25 @@ type runnerFunc func(ctx context.Context, x *job) error
 
 func (x *job) runner() runnerFunc {
 	switch x.c.run.Kind {
-	case KindLoop:
-		return runLoop
+	case KindGoal:
+		return runGoal
+	case KindPlace:
+		return runPlace
 	case KindReview:
 		return runReview
 	case KindPipeline:
 		return runPipeline
-	case KindWatch:
-		return runWatch
+	case KindLoop, KindWatch:
+		return runGone
 	}
 	return runTeam
+}
+
+// runGone ends a run of a kind that is gone (a loop, a watch) that was
+// still going when this Paddock started; Open ends them first, so this
+// is for a resume by hand.
+func runGone(ctx context.Context, x *job) error {
+	return fmt.Errorf("%s runs are gone: a loop is a goal now, a watch a rule", x.c.run.Kind)
 }
 
 // run is a snapshot of the run.
@@ -263,95 +272,107 @@ func runTeam(ctx context.Context, x *job) error {
 	return nil
 }
 
-// ---- loop until done ----
+// ---- a task for a place ----
 
-const defaultLoopPrompt = `{{marker}}
-You are iteration {{iteration}} of a loop working toward one goal. Earlier iterations' work is already in your working directory{{previous_note}}.
-After you finish, Paddock checks the stop condition ({{condition}}); if it does not hold yet, another iteration continues from your result.
-
-{{feedback}}Goal:
-{{goal}}`
-
-func runLoop(ctx context.Context, x *job) error {
-	d := x.def()
-	for {
-		i, last := x.last("iteration")
-		if i >= 0 && last.Status == StepRunning {
-			t, err := x.await(ctx, i)
-			if err != nil {
-				return err
-			}
-			if done, err := x.evaluate(ctx, i, t); err != nil || done {
-				return err
-			}
-			continue
-		}
-		if i >= 0 && last.Verdict == "met" {
-			x.reason = "stop condition met"
-			return nil
-		}
+// runPlace gives an existing place (whoever has it now) the task and
+// waits for its turn: a rule's task or hand-off for a place.
+func runPlace(ctx context.Context, x *job) error {
+	i, s := x.last("task")
+	if i < 0 {
 		if err := x.gate(ctx); err != nil {
 			return err
 		}
 		r := x.run()
-		n := r.Iteration + 1
-		m := x.marker(n, "iteration")
-		vars := x.vars(map[string]string{"marker": m, "iteration": fmt.Sprint(n), "condition": describeStop(d.Loop.Stop),
-			"previous": last.Summary, "previous_note": "", "feedback": ""})
-		if i >= 0 {
-			vars["previous_note"] = " (you continue from the previous iteration's files and conversation)"
-			if last.Summary != "" {
-				vars["feedback"] = "The stop condition did not hold after the previous iteration:\n" + truncate(last.Summary, 3000) + "\n\n"
-			}
+		session, team := x.e.rt.Place(r.Def.Place)
+		if session == "" {
+			return fmt.Errorf("the place %s is gone", r.Def.Place)
 		}
-		tpl := firstNonEmpty(d.Loop.Prompt, defaultLoopPrompt)
-		prompt := Expand(tpl, vars)
-		if !strings.Contains(prompt, m) {
-			prompt = m + "\n" + prompt
-		}
-		var node Node
-		var err error
-		lead := d.Lead
-		if i < 0 {
-			node, err = x.e.rt.NewTree(ctx, x.treeSpec(KindSingle, lead, nil, prompt))
-			if err == nil {
-				x.tree(node, "")
-			}
-		} else {
-			node, err = x.e.rt.Continue(ctx, last.Session, x.node(lead, fmt.Sprintf("Iteration %d", n), "iteration", prompt, fmt.Sprintf("%s · iteration %d", r.Name, n)))
-			if err == nil {
-				x.e.rt.Tag(r.Team, x.e.tag(r), node.Session)
-				x.e.rt.Stop(context.Background(), last.Session)
-			}
-		}
-		if err != nil {
+		m := x.marker(1, "task")
+		prompt := x.vars(nil)["goal"] + "\n\n" + m
+		if err := x.e.rt.Prompt(ctx, session, prompt); err != nil {
 			return err
 		}
-		x.addStep(Step{N: n, Kind: "iteration", Name: fmt.Sprintf("iteration %d", n), Session: node.Session, Agent: lead.Agent, Model: lead.Model, Marker: m, Prompt: prompt})
+		x.e.update(x.c, func(r *Run) { r.Team, r.Root = team, session })
+		i = x.addStep(Step{N: 1, Kind: "task", Name: "task", Session: session, Marker: m, Prompt: prompt})
 		x.bump()
+		s = x.step(i)
 	}
+	if s.Status != StepRunning {
+		return nil
+	}
+	t, err := x.await(ctx, i)
+	if err != nil {
+		return err
+	}
+	status, sum := x.e.rt.Report(s.Session)
+	sum = firstNonEmpty(sum, t.Text)
+	if status == "failed" || t.Error != "" || t.StopReason == "refusal" {
+		x.finishStep(i, StepFailed, "failed", sum)
+		return fmt.Errorf("the place did not finish: %s", truncate(firstNonEmpty(sum, t.Error, t.StopReason), 300))
+	}
+	x.finishStep(i, StepDone, firstNonEmpty(status, "done"), sum)
+	return nil
 }
 
-// evaluate checks the stop condition after iteration i.
-func (x *job) evaluate(ctx context.Context, i int, t Turn) (bool, error) {
-	d := x.def()
-	s := x.step(i)
-	met, summary, err := x.e.checkStop(ctx, d.Loop.Stop, d.Goal, s.Session, t)
-	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
+// ---- a goal ----
+
+// runGoal sets the goal on a new agent (or on Def.Place) and waits for
+// the goal to end: agentd runs it (the program's own /goal where it has
+// one, else Paddock's rounds; the agent says when it is met).
+func runGoal(ctx context.Context, x *job) error {
+	i, s := x.last("goal")
+	if i < 0 {
+		if err := x.gate(ctx); err != nil {
+			return err
 		}
-		summary = "stop condition could not be checked: " + err.Error()
+		r := x.run()
+		d := r.Def
+		var session string
+		if d.Place != "" {
+			var team string
+			if session, team = x.e.rt.Place(d.Place); session == "" {
+				return fmt.Errorf("the place %s is gone", d.Place)
+			}
+			x.e.update(x.c, func(r *Run) { r.Team, r.Root = team, session })
+		} else {
+			// A single agent with no first prompt: its first turn is the
+			// goal's.
+			node, err := x.e.rt.NewTree(ctx, x.treeSpec(KindSingle, d.Lead, nil, ""))
+			if err != nil {
+				return err
+			}
+			x.tree(node, "")
+			session = node.Session
+		}
+		goal := x.vars(nil)["goal"]
+		if err := x.e.rt.SetGoal(ctx, session, goal); err != nil {
+			return err
+		}
+		i = x.addStep(Step{N: 1, Kind: "goal", Name: "goal", Session: session, Agent: d.Lead.Agent, Model: d.Lead.Model, Prompt: goal})
+		x.bump()
+		s = x.step(i)
 	}
-	verdict := "not_met"
-	if met {
-		verdict = "met"
+	if s.Status != StepRunning {
+		return nil
 	}
-	x.finishStep(i, StepDone, verdict, summary)
-	if met {
-		x.reason = "stop condition met"
+	state, note, err := x.e.rt.WaitGoal(ctx, s.Session)
+	if err != nil {
+		return err
 	}
-	return met, nil
+	switch state {
+	case "done":
+		x.finishStep(i, StepDone, state, note)
+		x.reason = "goal met"
+		return nil
+	case "failed":
+		x.finishStep(i, StepFailed, state, note)
+		return fmt.Errorf("the goal failed: %s", firstNonEmpty(note, "no reason given"))
+	}
+	// Paused (its rounds ran out, its program's limit) or stopped: the
+	// run is over, the goal stays with the agent for a person to go on.
+	x.finishStep(i, StepDone, state, note)
+	x.reason = "goal " + state
+	return nil
 }
 
 // ---- implement + review ----
@@ -557,21 +578,4 @@ func runPipeline(ctx context.Context, x *job) error {
 		x.addStep(Step{N: next + 1, Kind: "stage", Name: st.Name, Session: node.Session, Agent: st.Agent, Model: st.Model, Marker: m, Prompt: prompt})
 		x.bump()
 	}
-}
-
-func describeStop(s StopCondition) string {
-	switch s.Kind {
-	case StopCommand:
-		return "the command `" + s.Command + "` exits 0"
-	case StopTests:
-		if s.Command != "" {
-			return "the tests pass (`" + s.Command + "`)"
-		}
-		return "the project's tests pass"
-	case StopJudge:
-		return "a judge model decides the goal is met"
-	case StopReport:
-		return "you call the paddock report tool with status done when the goal is fully met"
-	}
-	return s.Kind
 }

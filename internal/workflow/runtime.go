@@ -54,6 +54,28 @@ type Runtime interface {
 	// board; lead, when set, becomes the team's lead (the newest node of a
 	// chain, so its reports go to the person).
 	Tag(team string, tag Tag, lead string)
+
+	// Place is who has a place now: the session, or the one that took
+	// its work over (hand-offs followed), and its team ("" when gone).
+	Place(session string) (current, team string)
+	// SetGoal sets a session's goal (agentd's session goal).
+	SetGoal(ctx context.Context, session, objective string) error
+	// WaitGoal waits until the session's goal is no longer running and
+	// says how it ended (done, failed, paused, stopped) and why.
+	WaitGoal(ctx context.Context, session string) (state, note string, err error)
+	// Finishes says each time a place finishes its work (a turn of whoever
+	// has the place ends, not cancelled and with no goal still going),
+	// from now on, until ctx ends.
+	Finishes(ctx context.Context, place string) <-chan Finish
+}
+
+// Finish is a place's work ending.
+type Finish struct {
+	Session string // who has the place
+	Name    string // the place's name in its team, or its title
+	Text    string // the turn's reply
+	Status  string // its report's status (done, blocked, failed), if it made one
+	Report  string // its report's summary
 }
 
 // TreeSpec starts a tree.
@@ -97,6 +119,7 @@ type Tag struct {
 	Kind      string `json:"kind"`
 	Badges    Badges `json:"badges,omitempty"`
 	Workflow  string `json:"workflow,omitempty"`
+	Rule      string `json:"rule,omitempty"`
 	Schedule  string `json:"schedule,omitempty"`
 	Trigger   string `json:"trigger,omitempty"`
 	Iteration int    `json:"iteration,omitempty"`
@@ -401,6 +424,141 @@ func (r *HubRuntime) Tag(teamID string, tag Tag, lead string) {
 			t.Lead = lead
 		}
 	})
+}
+
+func (r *HubRuntime) Place(session string) (string, string) {
+	cur := session
+	for range 32 { // a chain of hand-offs, never a loop
+		x, err := r.H.Store().Session(cur)
+		if err != nil {
+			if _, err := r.M.Session(cur); err == nil {
+				return cur, "" // agentd's only
+			}
+			return "", ""
+		}
+		if x.Status != "handed_off" || x.Parent == "" {
+			return cur, x.Team
+		}
+		cur = x.Parent // the session that took its work over
+	}
+	return cur, ""
+}
+
+func (r *HubRuntime) SetGoal(ctx context.Context, session, objective string) error {
+	return r.M.Goal(ctx, session, agentd.GoalRequest{Action: "set", Objective: objective})
+}
+
+func (r *HubRuntime) WaitGoal(ctx context.Context, session string) (string, string, error) {
+	ended := func(g *agentd.SessionGoal) bool {
+		return g != nil && g.State != agentd.GoalRunning
+	}
+	var since int64
+	for {
+		meta, err := r.M.Session(session)
+		if err != nil {
+			return "", "", err
+		}
+		if ended(meta.Goal) {
+			return meta.Goal.State, firstNonEmpty(meta.Goal.Note, meta.Goal.Reason), nil
+		}
+		ch, err := r.M.Events(ctx, session, since)
+		if err != nil {
+			return "", "", err
+		}
+		for e := range ch {
+			since = e.Seq
+			if e.Kind != agentd.EventGoal {
+				continue
+			}
+			var g *agentd.SessionGoal
+			_ = json.Unmarshal(e.Data, &g)
+			if ended(g) {
+				// The goal's last state, unless a newer one is set.
+				if m, err := r.M.Session(session); err == nil && m.Goal != nil && m.Goal.State == agentd.GoalRunning {
+					continue
+				}
+				return g.State, firstNonEmpty(g.Note, g.Reason), nil
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return "", "", err
+		}
+		// The stream closed (the session stopped, or this reader fell
+		// behind): look again in a moment.
+		select {
+		case <-ctx.Done():
+			return "", "", ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (r *HubRuntime) Finishes(ctx context.Context, place string) <-chan Finish {
+	out := make(chan Finish)
+	go func() {
+		defer close(out)
+		from := time.Now()
+		var cur string
+		var since int64
+		for ctx.Err() == nil {
+			s, _ := r.Place(place)
+			if s != cur {
+				cur, since = s, 0
+			}
+			if cur != "" {
+				if ch, err := r.M.Events(ctx, cur, since); err == nil {
+					var text strings.Builder
+					for e := range ch {
+						since = e.Seq
+						if e.Time.Before(from) {
+							continue // what happened before the rule was watching
+						}
+						switch e.Kind {
+						case agentd.EventPrompt:
+							text.Reset()
+						case agentd.EventUpdate:
+							text.WriteString(chunkText(e.Data))
+						case agentd.EventTurnEnd:
+							if f, ok := r.finished(cur, e.Data, text.String()); ok {
+								select {
+								case out <- f:
+								case <-ctx.Done():
+									return
+								}
+							}
+						}
+					}
+				}
+			}
+			// The stream closed: the session stopped (it is followed when
+			// it comes back or someone takes it over) or fell behind.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
+	return out
+}
+
+// finished says whether a turn's end is the place's work ending: not
+// cancelled or failed, and no goal of the session still going (its next
+// round follows).
+func (r *HubRuntime) finished(session string, data json.RawMessage, text string) (Finish, bool) {
+	var end map[string]string
+	_ = json.Unmarshal(data, &end)
+	if end["error"] != "" || end["stop_reason"] == "cancelled" || end["stop_reason"] == "refusal" {
+		return Finish{}, false
+	}
+	if meta, err := r.M.Session(session); err == nil && meta.Goal != nil && meta.Goal.State == agentd.GoalRunning {
+		return Finish{}, false
+	}
+	f := Finish{Session: session, Text: text}
+	if x, err := r.H.Store().Session(session); err == nil {
+		f.Name, f.Status, f.Report = firstNonEmpty(x.Name, x.Title), x.ReportStatus, x.ReportSummary
+	}
+	return f, true
 }
 
 // CostUSD reads an ACP usage cost: a number, or {amount, currency} (only

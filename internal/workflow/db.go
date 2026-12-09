@@ -38,6 +38,14 @@ CREATE TABLE schedules (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NO
 CREATE TABLE triggers (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE TABLE approvals (id TEXT PRIMARY KEY, run TEXT NOT NULL, data TEXT NOT NULL, created TEXT NOT NULL);
 `,
+	// 2: rules (schedules and triggers become rules in Engine.migrate,
+	// keeping their ids; their runs point at the rule).
+	`
+CREATE TABLE rules (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
+ALTER TABLE runs ADD COLUMN rule TEXT NOT NULL DEFAULT '';
+UPDATE runs SET rule = CASE WHEN schedule != '' THEN schedule ELSE trigger_id END;
+CREATE INDEX runs_rule ON runs(rule, started);
+`,
 }
 
 type db struct{ *sql.DB }
@@ -150,12 +158,16 @@ func (d *db) deleteRow(table, id string) error {
 
 func (d *db) putRun(r *Run) error {
 	b, _ := json.Marshal(r)
-	_, err := d.Exec(`INSERT INTO runs(id, workflow, kind, name, project, team, schedule, trigger_id, status, data, started, updated)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET team=excluded.team, status=excluded.status, data=excluded.data, updated=excluded.updated`,
-		r.ID, r.Workflow, r.Kind, r.Name, r.Project, r.Team, r.Schedule, r.Trigger, r.Status, string(b), ts(r.Started), ts(r.Updated))
+	_, err := d.Exec(`INSERT INTO runs(id, workflow, kind, name, project, team, schedule, trigger_id, rule, status, data, started, updated)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET team=excluded.team, rule=excluded.rule, status=excluded.status, data=excluded.data, updated=excluded.updated`,
+		r.ID, r.Workflow, r.Kind, r.Name, r.Project, r.Team, r.Schedule, r.Trigger, r.ruleID(), r.Status, string(b), ts(r.Started), ts(r.Updated))
 	return err
 }
+
+// ruleID is the rule that started the run: a run of a schedule or
+// trigger saved before there were rules has the rule of the same id.
+func (r *Run) ruleID() string { return firstNonEmpty(r.Rule, r.Schedule, r.Trigger) }
 
 func (d *db) run(id string) (*Run, error) {
 	var s string
@@ -167,19 +179,21 @@ func (d *db) run(id string) (*Run, error) {
 		return nil, err
 	}
 	var r Run
-	return &r, json.Unmarshal([]byte(s), &r)
+	err = json.Unmarshal([]byte(s), &r)
+	r.Rule = r.ruleID()
+	return &r, err
 }
 
 // RunFilter selects runs for the history.
 type RunFilter struct {
-	Workflow, Schedule, Trigger, Status, Team, Project string
-	Limit                                              int
+	Workflow, Rule, Status, Team, Project string
+	Limit                                 int
 }
 
 func (d *db) runs(f RunFilter) ([]*Run, error) {
 	q := `SELECT data FROM runs WHERE 1=1`
 	var args []any
-	for _, c := range []struct{ col, v string }{{"workflow", f.Workflow}, {"schedule", f.Schedule}, {"trigger_id", f.Trigger},
+	for _, c := range []struct{ col, v string }{{"workflow", f.Workflow}, {"rule", f.Rule},
 		{"status", f.Status}, {"team", f.Team}, {"project", f.Project}} {
 		if c.v != "" {
 			q += " AND " + c.col + "=?"
@@ -203,13 +217,14 @@ func (d *db) runs(f RunFilter) ([]*Run, error) {
 		}
 		var r Run
 		if json.Unmarshal([]byte(s), &r) == nil {
+			r.Rule = r.ruleID()
 			out = append(out, &r)
 		}
 	}
 	return out, rows.Err()
 }
 
-// ---- schedules, triggers, approvals: JSON rows ----
+// ---- rules, approvals: JSON rows ----
 
 func (d *db) putJSON(table, id string, v any, created time.Time) error {
 	b, _ := json.Marshal(v)

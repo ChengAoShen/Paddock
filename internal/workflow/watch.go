@@ -7,46 +7,47 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"paddock/internal/checkcmd"
 )
 
-// watchState is what a watch has seen (kept in Run.State).
+// A watch rule (When.Kind watch) follows a pull request, a ref's CI or a
+// deploy check: every check that finds something new (a CI check failed,
+// changes requested, the deploy check failing) fires the rule with the
+// event, and when the thing ends (merged or closed, CI green, the deploy
+// done) the rule turns itself off and says why (Rule.Ended).
+
+// watchState is what a watch has seen (kept in Rule.State).
 type watchState struct {
 	ETags map[string]string `json:"etags,omitempty"`
 	// Cached answers for conditional requests that come back unchanged.
 	PR      json.RawMessage        `json:"pr,omitempty"`
 	Checks  map[string]checkResult `json:"checks,omitempty"`
-	Handled map[string]bool        `json:"handled,omitempty"` // event keys already given to a helper
-	Last    string                 `json:"last,omitempty"`    // last observed state, for the board
+	Handled map[string]bool        `json:"handled,omitempty"` // event keys that started a run
+	Last    string                 `json:"last,omitempty"`    // last observed state
 	Repo    string                 `json:"repo,omitempty"`
 }
 
-// watchEvent is something a helper should handle.
+// watchEvent is something a rule's run should handle.
 type watchEvent struct {
 	Key     string         `json:"key"`
 	Summary string         `json:"summary"`
 	Data    map[string]any `json:"data,omitempty"`
 }
 
-const defaultHelperPrompt = `{{marker}}
-You were started by a watch on {{watching}} because: {{event_summary}}
+// watch is the rule's WHEN as observe reads it.
+func (w When) watch() *Watch {
+	return &Watch{Source: w.Source, Repo: w.Repo, PR: w.PR, Ref: w.Ref, Command: w.Command, Until: w.Until, Interval: w.Interval}
+}
 
-Handle it: investigate, fix what is needed in your working directory, commit and push when it is fixed (if you have push access), then report with the paddock report tool.
-
-Event details:
-{{event_json}}
-
-Overall goal: {{goal}}`
-
-const defaultWatcherPrompt = `{{marker}}
-You are a watcher node: Paddock watches {{watching}} for you and starts helper agents under you when something happens (CI failing, changes requested, a deploy failing). Their reports come to you. Reply with one short line now; later, answer helpers' reports briefly.
-
-Goal: {{goal}}`
-
-func runWatch(ctx context.Context, x *job) error {
-	d := x.def()
-	w := d.Watch
+// pollWatch checks the watched thing every Interval and fires the rule
+// once per new event. An event whose firing started nothing (the last run
+// is still going) is tried again on the next check, so the runs take the
+// events one after another.
+func (ts *triggerSet) pollWatch(ctx context.Context, r Rule) error {
+	w := r.When.watch()
 	var st watchState
-	_ = json.Unmarshal(x.run().State, &st)
+	_ = json.Unmarshal(r.State, &st)
 	if st.Handled == nil {
 		st.Handled = map[string]bool{}
 	}
@@ -56,97 +57,59 @@ func runWatch(ctx context.Context, x *job) error {
 	if st.Checks == nil {
 		st.Checks = map[string]checkResult{}
 	}
-	save := func() {
-		b, _ := json.Marshal(st)
-		x.e.update(x.c, func(r *Run) { r.State = b })
+	dir, derr := ts.dirOf(r)
+	if w.Source == WatchDeploy && derr != nil {
+		return derr
 	}
 	if (w.Source == WatchPR || w.Source == WatchCI) && st.Repo == "" {
 		st.Repo = w.Repo
 		if st.Repo == "" {
-			repo, err := RepoOf(d.Dir)
+			if derr != nil {
+				return derr
+			}
+			repo, err := RepoOf(dir)
 			if err != nil {
 				return err
 			}
 			st.Repo = repo
 		}
-		save()
 	}
 	watching := describeWatch(w, st.Repo)
-	// The watcher node: the root of the tree.
-	if x.run().Root == "" {
-		m := x.marker(0, "watch")
-		p := Expand(defaultWatcherPrompt, x.vars(map[string]string{"marker": m, "watching": watching, "goal": firstNonEmpty(d.Goal, "follow it to the end")}))
-		node, err := x.e.rt.NewTree(ctx, x.treeSpec(KindSingle, d.Lead, nil, p))
-		if err != nil {
-			return err
-		}
-		x.tree(node, "")
-		x.e.update(x.c, func(r *Run) { r.Root = node.Session })
-	}
+	last := ""
 	for {
-		// A helper that was still working when the run paused.
-		if i, s := x.last("event"); i >= 0 && s.Status == StepRunning {
-			t, err := x.await(ctx, i)
-			if err != nil {
-				return err
-			}
-			status, sum := x.e.rt.Report(s.Session)
-			x.finishStep(i, StepDone, firstNonEmpty(status, "done"), firstNonEmpty(sum, t.Text))
-		}
-		events, terminal, state, err := x.e.observe(ctx, w, d.Dir, &st)
+		events, terminal, state, err := ts.e.observe(ctx, w, dir, &st)
 		if err != nil {
-			x.e.log.Info("watch check failed", "run", x.c.run.ID, "err", err)
+			ts.e.log.Info("watch check failed", "rule", r.ID, "err", err)
 		}
-		if state != "" && state != st.Last {
+		if state != "" {
 			st.Last = state
-			save()
-			x.e.update(x.c, func(r *Run) { r.Reason = state })
 		}
 		for _, ev := range events {
 			if st.Handled[ev.Key] {
 				continue
 			}
-			if err := x.gate(ctx); err != nil {
-				return err
-			}
-			st.Handled[ev.Key] = true
-			save()
-			r := x.run()
-			n := r.Iteration + 1
-			m := x.marker(n, "event")
 			evj, _ := json.MarshalIndent(ev.Data, "", "  ")
-			p := Expand(firstNonEmpty(w.HelperPrompt, defaultHelperPrompt), x.vars(map[string]string{"marker": m, "watching": watching,
-				"event_summary": ev.Summary, "event_json": string(evj), "event": string(evj)}))
-			if !strings.Contains(p, m) {
-				p = m + "\n" + p
+			event := map[string]any{"kind": WhenWatch, "source": w.Source, "summary": ev.Summary, "watching": watching, "key": ev.Key, "details": string(evj)}
+			for k, v := range ev.Data {
+				if _, ok := event[k]; !ok {
+					event[k] = v
+				}
 			}
-			node, err := x.e.rt.Delegate(ctx, r.Root, x.node(w.Helper, "Helper", "helper", p, r.Name+" · "+ev.Summary))
-			if err != nil {
-				return err
+			if ts.fire(r, event) == nil {
+				st.Handled[ev.Key] = true
 			}
-			i := x.addStep(Step{N: n, Kind: "event", Name: ev.Summary, Session: node.Session, Agent: w.Helper.Agent, Model: w.Helper.Model, Marker: m, Prompt: p})
-			x.bump()
-			t, err := x.await(ctx, i)
-			if err != nil {
-				return err
-			}
-			status, sum := x.e.rt.Report(node.Session)
-			x.finishStep(i, StepDone, firstNonEmpty(status, "done"), firstNonEmpty(sum, t.Text))
+		}
+		b, _ := json.Marshal(st)
+		if string(b) != last {
+			last = string(b)
+			ts.setState(r.ID, b)
 		}
 		if terminal != "" {
-			x.reason = terminal
-			if root := x.run().Root; root != "" {
-				x.e.rt.Stop(context.Background(), root)
-			}
+			ts.e.updateRule(r.ID, func(x *Rule) { x.Disabled, x.Ended = true, terminal })
 			return nil
 		}
-		if err := x.gate(ctx); err != nil {
-			if _, ok := err.(*LimitError); !ok || !strings.Contains(err.Error(), "iterations") {
-				return err
-			}
-		}
-		if err := sleep(ctx, x.e.clock, w.Interval.D()); err != nil {
-			return err
+		if err := sleep(ctx, ts.e.clock, max(w.Interval.D(), 30*time.Second)); err != nil {
+			return nil
 		}
 	}
 }
@@ -168,7 +131,7 @@ func describeWatch(w *Watch, repo string) string {
 func (e *Engine) observe(ctx context.Context, w *Watch, dir string, st *watchState) ([]watchEvent, string, string, error) {
 	switch w.Source {
 	case WatchDeploy:
-		out, code, err := Shell(ctx, dir, w.Command, 10*time.Minute) // in the project, as the person would run it
+		out, code, err := checkcmd.Run(ctx, dir, w.Command, 10*time.Minute) // in the project, as the person would run it
 		if err != nil {
 			return nil, "", "", err
 		}
@@ -182,7 +145,7 @@ func (e *Engine) observe(ctx context.Context, w *Watch, dir string, st *watchSta
 		}
 		if code != 0 {
 			return []watchEvent{{Key: "deploy:" + fmt.Sprint(code) + ":" + truncate(out, 200), Summary: fmt.Sprintf("the deploy check exited %d", code),
-				Data: map[string]any{"exit_code": code, "output": tail(out, 4000)}}}, "", fmt.Sprintf("failing (exit %d)", code), nil
+				Data: map[string]any{"exit_code": code, "output": checkcmd.Tail(out, 4000)}}}, "", fmt.Sprintf("failing (exit %d)", code), nil
 		}
 		return nil, "", "in progress", nil
 	case WatchPR:

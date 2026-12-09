@@ -49,12 +49,11 @@ func TestRunModeReachesEveryNode(t *testing.T) {
 		t.Fatalf("author in %q, reviewer in %q", a, v)
 	}
 
-	r, err = e.Start(StartRequest{Workflow: KindLoop, Dir: t.TempDir(), Goal: "g",
-		Definition: &Definition{Mode: "ask", Loop: &Loop{Stop: StopCondition{Kind: StopCommand, Command: "false"}}}, Limits: &Limits{MaxIterations: 2}})
+	r, err = e.Start(StartRequest{Workflow: KindGoal, Dir: t.TempDir(), Goal: "g", Definition: &Definition{Mode: "ask"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = waitStatus(t, e, r.ID, RunWaiting, 10*time.Second)
+	r = waitStatus(t, e, r.ID, RunDone, 10*time.Second)
 	for _, s := range r.Steps {
 		if m := rt.modeOf(s.Session); m != "ask" {
 			t.Fatalf("iteration %d in %q", s.N, m)
@@ -75,11 +74,11 @@ func TestRunShowsWhatItsAgentsAsk(t *testing.T) {
 	rt.hold = make(chan struct{})
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	r, err := e.Start(StartRequest{Workflow: KindLoop, Dir: t.TempDir(), Goal: "g"})
+	r, err := e.Start(StartRequest{Workflow: KindSingle, Dir: t.TempDir(), Goal: "g"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "first iteration", 2*time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
+	waitUntil(t, "first step", 2*time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
 	r = runStatus(t, e, r.ID)
 	if len(r.Asking) != 0 {
 		t.Fatalf("asking %+v before anything asked", r.Asking)
@@ -139,11 +138,11 @@ func TestStopEndsTheRunningStep(t *testing.T) {
 	rt.hold = make(chan struct{})
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	r, err := e.Start(StartRequest{Workflow: KindLoop, Dir: t.TempDir(), Goal: "g"})
+	r, err := e.Start(StartRequest{Workflow: KindSingle, Dir: t.TempDir(), Goal: "g"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "first iteration", 2*time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
+	waitUntil(t, "first step", 2*time.Second, func() bool { return len(runStatus(t, e, r.ID).Steps) == 1 })
 	r, err = e.Stop(r.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -167,9 +166,9 @@ func TestRunNames(t *testing.T) {
 		req  StartRequest
 		want string
 	}{
-		{StartRequest{Workflow: KindLoop, Goal: "make the tests pass"}, "make the tests pass"},
-		{StartRequest{Workflow: KindLoop, Goal: "g", Definition: &Definition{Name: "Fixer"}}, "Fixer"},
-		{StartRequest{Workflow: KindLoop, Goal: "g", Title: "My title"}, "My title"},
+		{StartRequest{Workflow: KindGoal, Goal: "make the tests pass"}, "make the tests pass"},
+		{StartRequest{Workflow: KindGoal, Goal: "g", Definition: &Definition{Name: "Fixer"}}, "Fixer"},
+		{StartRequest{Workflow: KindGoal, Goal: "g", Title: "My title"}, "My title"},
 		{StartRequest{Workflow: saved.ID, Goal: "update them"}, "Nightly deps"},
 	} {
 		c.req.Dir = t.TempDir()
@@ -222,29 +221,30 @@ func TestTeamRunContinuesAfterRestart(t *testing.T) {
 	}
 }
 
-// A triggered run's agent is told what fired it when the goal (as the app
-// writes it: the person's prompt) does not place the event itself.
-func TestTriggeredRunToldItsEvent(t *testing.T) {
+// A rule's run is told what fired it when the text (as the app writes
+// it: the person's prompt) does not place the event itself.
+func TestRuleRunToldItsEvent(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	tr, err := e.SaveTrigger(Trigger{Kind: TriggerWebhook, Dir: t.TempDir(), Goal: "Summarise the deploy."})
+	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir()}, What: What{Text: "Summarise the deploy."}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.FireTrigger(tr.ID, map[string]any{"kind": "webhook", "payload": map[string]any{"service": "api"}})
+	r, err := e.fire(x.ID, map[string]any{"kind": "webhook", "payload": map[string]any{"service": "api"}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
 	p := rt.promptsOf(r.Steps[0].Session)[0]
-	if !strings.HasPrefix(p, "Summarise the deploy.\n\nWhat started this run (a webhook trigger): {") || !strings.Contains(p, `"service":"api"`) {
+	if !strings.HasPrefix(p, "Summarise the deploy.\n\nWhat started this (a webhook rule): {") || !strings.Contains(p, `"service":"api"`) {
 		t.Fatalf("prompt %q", p)
 	}
 }
 
-// A deploy watch runs its check command in the project, as the person
-// would: a relative path in it is the project's.
+// A deploy watch rule runs its check command in the project, as the
+// person would: a relative path in it is the project's. When it passes
+// the rule turns itself off having started nothing.
 func TestWatchDeployChecksInTheProject(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
@@ -253,34 +253,36 @@ func TestWatchDeployChecksInTheProject(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "deployed"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.Start(StartRequest{Dir: dir, Goal: "watch it", Definition: &Definition{Kind: KindWatch, Lead: Member{Agent: "codex"},
-		Watch: &Watch{Source: WatchDeploy, Command: "test -f deployed"}}})
+	x, err := e.SaveRule(Rule{When: When{Kind: WhenWatch, Source: WatchDeploy, Command: "test -f deployed"}, Where: Where{Dir: dir}, What: What{Text: "fix the deploy"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
-	if r.Reason != "deploy succeeded" || len(r.Steps) != 0 {
-		t.Fatalf("watch ended %q after %d helper steps", r.Reason, len(r.Steps))
+	waitUntil(t, "the rule ends", 5*time.Second, func() bool {
+		x, _ = e.RuleByID(x.ID)
+		return x.Disabled
+	})
+	if runs, _ := e.RuleRuns(x.ID, 0); x.Ended != "deploy succeeded" || len(runs) != 0 {
+		t.Fatalf("watch ended %q after %d runs", x.Ended, len(runs))
 	}
 }
 
-// A run that nobody started (a trigger's, a schedule's) stops its agents
-// when it ends; one the person started keeps its agent to talk to.
+// A run that nobody started (a rule's) stops its agents when it ends;
+// one the person started keeps its agent to talk to.
 func TestUnattendedRunStopsItsAgents(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	tr, err := e.SaveTrigger(Trigger{Kind: TriggerWebhook, Dir: t.TempDir(), Goal: "g"})
+	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir()}, What: What{Text: "g"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.FireTrigger(tr.ID, nil)
+	r, err := e.RunRule(x.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r = waitStatus(t, e, r.ID, RunDone, 5*time.Second)
 	if !rt.isStopped(r.Steps[0].Session) {
-		t.Fatal("the trigger's agent was left running")
+		t.Fatal("the rule's agent was left running")
 	}
 	r, err = e.Start(StartRequest{Workflow: KindSingle, Dir: t.TempDir(), Goal: "g"})
 	if err != nil {

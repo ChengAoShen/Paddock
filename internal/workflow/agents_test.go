@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -120,124 +119,84 @@ func exists(dir, name string) bool {
 	return err == nil
 }
 
-func TestLoopWithAgents(t *testing.T) {
+// A goal run makes one agent and sets the goal on it (agentd's session
+// goal: the fake agent has no /goal, so Paddock's rounds); the run ends
+// when the agent says the goal is met.
+func TestGoalWithAgents(t *testing.T) {
 	env := newAgentEnv(t)
 	repo := initRepo(t)
-	// Each iteration writes iter-N.txt; done when iter-3.txt exists.
-	goal := "Make three files.\n" + script(acptest.Step{Write: "iter-{{iteration}}.txt", Content: "x"})
-	r, err := env.e.Start(StartRequest{Workflow: KindLoop, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"},
-		Loop: &Loop{Stop: StopCondition{Kind: StopCommand, Command: "test -f iter-3.txt"}}, Limits: Limits{MaxIterations: 5}}})
+	goal := "Make the file.\n" + script(acptest.Step{Write: "goal.txt", Content: "x"}, acptest.Step{Say: "Made it.\nGOAL DONE"})
+	r, err := env.e.Start(StartRequest{Workflow: KindGoal, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r = waitStatus(t, env.e, r.ID, RunDone, 20*time.Second)
-	if r.Iteration != 3 || len(r.Steps) != 3 || r.Reason != "stop condition met" {
-		t.Fatalf("run: iteration %d, %d steps, %q", r.Iteration, len(r.Steps), r.Reason)
+	if len(r.Steps) != 1 || r.Steps[0].Verdict != agentd.GoalDone || r.Reason != "goal met" {
+		t.Fatalf("run %+v", r)
 	}
-	db := env.h.Store()
-	for i, s := range r.Steps {
-		row, err := db.Session(s.Session)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if row.Team != r.Team {
-			t.Fatalf("iteration %d is in team %s, not %s", i+1, row.Team, r.Team)
-		}
-		if i > 0 && row.Parent != r.Steps[i-1].Session {
-			t.Fatalf("iteration %d's parent is %s, want iteration %d (%s)", i+1, row.Parent, i, r.Steps[i-1].Session)
-		}
-		// The conversation is called after its iteration, not "… (fork)".
-		if meta, _ := env.m.Session(s.Session); i > 0 && meta.Title != fmt.Sprintf("%s · iteration %d", r.Name, i+1) {
-			t.Fatalf("iteration %d is titled %q", i+1, meta.Title)
-		}
-	}
-	// The last iteration continued from the earlier ones' files.
-	last := env.m
-	meta, _ := last.Session(r.Steps[2].Session)
-	for _, f := range []string{"iter-1.txt", "iter-2.txt", "iter-3.txt"} {
-		if !exists(meta.Dir, f) {
-			t.Fatalf("%s missing in the last iteration's worktree %s", f, meta.Dir)
-		}
-	}
-	if r.Steps[0].Verdict != "not_met" || r.Steps[2].Verdict != "met" {
-		t.Fatalf("verdicts %s / %s", r.Steps[0].Verdict, r.Steps[2].Verdict)
-	}
-	// The team carries the workflow tag; its lead is the newest node.
-	tm, _ := db.Team(r.Team)
-	var set struct {
-		Workflow Tag `json:"workflow"`
-	}
-	json.Unmarshal(tm.Settings, &set)
-	if set.Workflow.Run != r.ID || !slices.Equal(set.Workflow.Badges, Badges{BadgeLoop}) || set.Workflow.Status != RunDone || tm.Lead != r.Steps[2].Session {
-		t.Fatalf("team %+v / tag %+v", tm, set.Workflow)
+	meta, _ := env.m.Session(r.Steps[0].Session)
+	if meta.Goal == nil || meta.Goal.State != agentd.GoalDone || !exists(meta.Dir, "goal.txt") {
+		t.Fatalf("goal %+v in %s", meta.Goal, meta.Dir)
 	}
 }
 
-func TestLoopLimitApprovalWithAgents(t *testing.T) {
+// A rule that hands a place's finished work to another place: when A's
+// turn ends, B is told A's result and the rule's note; Run now on a task
+// for a place prompts the place itself and leaves it running.
+func TestPlaceRulesWithAgents(t *testing.T) {
 	env := newAgentEnv(t)
 	repo := initRepo(t)
-	goal := "Go on.\n" + script(acptest.Step{Write: "iter-{{iteration}}.txt", Content: "x"})
-	r, err := env.e.Start(StartRequest{Workflow: KindLoop, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"},
-		Loop: &Loop{Stop: StopCondition{Kind: StopTests, Command: "test -f iter-3.txt"}}, Limits: Limits{MaxIterations: 2}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r = waitStatus(t, env.e, r.ID, RunWaiting, 60*time.Second)
-	ap := env.e.Approvals()
-	if len(ap) != 1 || ap[0].Limit != "iterations" || r.Iteration != 2 {
-		t.Fatalf("approvals %+v, iteration %d", ap, r.Iteration)
-	}
-	// The item is in agentd's queue as workflow_limit; rules and bypass
-	// may not answer it, a person (one, or a batch naming the type) may.
-	waitUntil(t, "limit item in agentd's queue", 10*time.Second, func() bool { return len(env.m.Approvals()) == 1 })
-	q := env.m.Approvals()
-	if len(q) != 1 || q[0].ID != ap[0].ID || q[0].Type != agentd.ApprovalWorkflowLimit || len(q[0].Options) != 2 {
-		t.Fatalf("agentd queue %+v", q)
-	}
 	ctx := context.Background()
-	if err := env.m.AnswerWith(ctx, q[0].ID, agentd.AnswerRequest{Decision: "allow", By: "bypass"}); err == nil {
-		t.Fatal("bypass answered a limit item")
-	}
-	if res, _ := env.m.AnswerBatch(ctx, agentd.BatchRequest{Select: &agentd.Selector{All: true}, AnswerRequest: agentd.AnswerRequest{Decision: "allow"}}); len(res.Answered) != 0 {
-		t.Fatalf("batch without type answered %v", res.Answered)
-	}
-	if err := env.m.AnswerWith(ctx, q[0].ID, agentd.AnswerRequest{Decision: "allow"}); err != nil {
+	a, err := env.h.CreateTeam(ctx, team.CreateTeamRequest{Title: "A", Dir: repo, Lead: team.MemberSpec{Agent: "fake"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(env.e.Approvals()) != 0 || len(env.m.Approvals()) != 0 {
-		t.Fatal("item still pending")
+	b, err := env.h.CreateTeam(ctx, team.CreateTeamRequest{Title: "B", Dir: repo, Lead: team.MemberSpec{Agent: "fake2"}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	r = waitStatus(t, env.e, r.ID, RunDone, 60*time.Second)
-	if r.Iteration != 3 {
-		t.Fatalf("iteration %d", r.Iteration)
+	rule, err := env.e.SaveRule(Rule{Name: "A to B", When: When{Kind: WhenDone, Place: a.Lead}, Where: Where{Place: b.Lead},
+		What: What{Do: DoHandoff, Text: "Check what A did."}})
+	if err != nil {
+		t.Fatal(err)
 	}
-}
+	time.Sleep(300 * time.Millisecond) // the rule is watching A
+	if err := env.m.Prompt(ctx, a.Lead, agentd.PromptRequest{Text: "Write it.\n" + script(acptest.Step{Say: "A wrote parser.go"})}); err != nil {
+		t.Fatal(err)
+	}
+	var runs []*Run
+	waitUntil(t, "B's run", 20*time.Second, func() bool {
+		runs, _ = env.e.RuleRuns(rule.ID, 0)
+		return len(runs) == 1 && runs[0].Status == RunDone
+	})
+	r := runs[0]
+	if r.Steps[0].Session != b.Lead || r.Team != b.ID || !strings.Contains(r.Goal, "A wrote parser.go") || !strings.Contains(r.Goal, "Check what A did.") {
+		t.Fatalf("run %+v", r)
+	}
+	if meta, _ := env.m.Session(b.Lead); ended(meta.Status) {
+		t.Fatal("the rule stopped place B")
+	}
+	// B's turn ending does not fire A's rule again (it watches A).
+	time.Sleep(300 * time.Millisecond)
+	if runs, _ = env.e.RuleRuns(rule.ID, 0); len(runs) != 1 {
+		t.Fatalf("%d runs", len(runs))
+	}
 
-func TestLoopReportAndJudgeWithAgents(t *testing.T) {
-	env := newAgentEnv(t)
-	repo := initRepo(t)
-	// The agent's own report ends the loop (in iteration 2).
-	goal := "Finish.\n" + script(acptest.Step{Write: "x{{iteration}}", Content: "x"},
-		acptest.Step{Tool: "report", Args: json.RawMessage(`{"status":"done","summary":"all finished"}`), If: "x2"})
-	r, err := env.e.Start(StartRequest{Workflow: KindLoop, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"},
-		Loop: &Loop{Stop: StopCondition{Kind: StopReport}}}})
+	// A task for a place, run now.
+	task, err := env.e.SaveRule(Rule{When: When{Kind: WhenSchedule, Cron: "0 9 * * *"}, Where: Where{Place: a.Lead}, What: What{Text: "Morning check."}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = waitStatus(t, env.e, r.ID, RunDone, 60*time.Second)
-	if r.Iteration != 2 || r.Steps[1].Summary != "all finished" {
-		t.Fatalf("report loop: iteration %d, %+v", r.Iteration, r.Steps)
-	}
-	// A judge model through the gateway (CONTINUE, then DONE).
-	goal = "Write two files.\n" + script(acptest.Step{Write: "j{{iteration}}", Content: "x"})
-	r, err = env.e.Start(StartRequest{Workflow: KindLoop, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"},
-		Loop: &Loop{Stop: StopCondition{Kind: StopJudge, Criteria: "both files exist"}}}})
+	r, err = env.e.RunRule(task.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = waitStatus(t, env.e, r.ID, RunDone, 60*time.Second)
-	if r.Iteration != 2 || !strings.Contains(r.Steps[0].Summary, "CONTINUE") || !strings.Contains(r.Steps[1].Summary, "DONE") {
-		t.Fatalf("judge loop: iteration %d, %+v", r.Iteration, r.Steps)
+	r = waitStatus(t, env.e, r.ID, RunDone, 20*time.Second)
+	if r.Steps[0].Session != a.Lead {
+		t.Fatalf("task went to %s", r.Steps[0].Session)
+	}
+	if meta, _ := env.m.Session(a.Lead); ended(meta.Status) {
+		t.Fatal("the rule stopped place A")
 	}
 }
 
@@ -379,29 +338,3 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 	}
 }
 
-// A deploy watch's helper is named after the event, not after the first
-// line of its task (the step marker).
-func TestWatchHelperTitleWithAgents(t *testing.T) {
-	env := newAgentEnv(t)
-	repo := initRepo(t)
-	r, err := env.e.Start(StartRequest{Dir: repo, Goal: "keep it up", Title: "Deploy watch", Definition: &Definition{Kind: KindWatch, Lead: Member{Agent: "fake"},
-		Watch: &Watch{Source: WatchDeploy, Command: "exit 3"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, "a helper", 20*time.Second, func() bool {
-		r = runStatus(t, env.e, r.ID)
-		return len(r.Steps) == 1 && r.Steps[0].Status == StepDone
-	})
-	want := "Deploy watch · the deploy check exited 3"
-	meta, _ := env.m.Session(r.Steps[0].Session)
-	row, _ := env.h.Store().Session(r.Steps[0].Session)
-	// The store's copy may still hold the creation title (the Hub copies
-	// agentd's meta from its creation event): never the marker.
-	if meta.Title != want || row.Title != want && (strings.Contains(row.Title, "[Paddock") || !strings.Contains(row.Title, "You were started by a watch")) {
-		t.Fatalf("helper titled %q / %q, want %q", meta.Title, row.Title, want)
-	}
-	if _, err := env.e.Stop(r.ID); err != nil {
-		t.Fatal(err)
-	}
-}
