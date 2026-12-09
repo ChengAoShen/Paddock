@@ -47,6 +47,25 @@ func (b ReviewBy) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]string{"agent": b.Program, "model": b.Model})
 }
 
+func (b *ReviewBy) UnmarshalJSON(raw []byte) error {
+	*b = ReviewBy{}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		b.Self, b.Session = s == "self", s
+		if b.Self {
+			b.Session = ""
+		}
+		return nil
+	}
+	var o struct {
+		Agent string `json:"agent"`
+		Model string `json:"model"`
+	}
+	err := json.Unmarshal(raw, &o)
+	b.Program, b.Model = o.Agent, o.Model
+	return err
+}
+
 // ReviewInput asks for one review (POST /v1/sessions/{id}/review).
 type ReviewInput struct {
 	What   string   `json:"what,omitempty"`

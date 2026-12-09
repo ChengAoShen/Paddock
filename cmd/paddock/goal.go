@@ -17,6 +17,7 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/mcpbus"
+	"paddock/internal/team"
 )
 
 const goalUsage = `paddock goal: a conversation works on its goal until it is met (needs agentd)
@@ -36,6 +37,34 @@ func init() {
 		fmt.Fprintln(os.Stderr, reviewUsage)
 		os.Exit(2)
 	})
+}
+
+// reviewBy reads who reviews: self (or ""), advisor, a session id, or
+// agent[:model] for a new reviewer (a built-in program's id alone is the
+// program, not a session).
+func reviewBy(s string) team.ReviewBy {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "" || s == "self":
+		return team.ReviewBy{Self: true}
+	case s == team.ByAdvisor:
+		return team.ReviewBy{Session: team.ByAdvisor}
+	}
+	agent, model, _ := strings.Cut(s, ":")
+	if strings.Contains(s, ":") || knownProgram(agent) {
+		return team.ReviewBy{Agent: agent, Model: model}
+	}
+	return team.ReviewBy{Session: s}
+}
+
+// knownProgram: an agent program's id Paddock runs.
+func knownProgram(id string) bool {
+	for _, a := range agentd.Builtins() {
+		if a.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // goalAgentd is the running agentd's API: PADDOCK_AGENTD (as the team

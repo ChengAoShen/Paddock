@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"paddock/internal/team"
 )
 
 // Schedules, triggers and watch runs saved by an older Paddock (their
@@ -217,23 +218,66 @@ func TestGoalRule(t *testing.T) {
 	}
 }
 
-// WHAT review calls ReviewAction, which says it is not there yet; the
-// rule shows that as its last error.
-func TestReviewRuleIsAStub(t *testing.T) {
+// WHAT review asks the team layer for one review of the place's changes,
+// with the rule's WHAT and WHO; the event (a PR opened) goes to the
+// reviewer as a note. A place that is gone is the rule's last error.
+func TestReviewRule(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
 	p, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "claude"}})
+	// Unset: the uncommitted changes, by the place itself.
 	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Place: p.Session}, What: What{Do: DoReview}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.RunRule(x.ID, nil); !errors.Is(err, ErrReviewUnavailable) {
-		t.Fatalf("review: %v", err)
+	if run, err := e.RunRule(x.ID, nil); err != nil || run != nil {
+		t.Fatalf("review: %v %v", run, err)
+	}
+	if rs := rt.reviewsAsked(); len(rs) != 1 || rs[0].Session != p.Session || !rs[0].Req.By.Self || rs[0].Req.Note != "" {
+		t.Fatalf("reviews %+v", rs)
 	}
 	x, _ = e.RuleByID(x.ID)
-	if x.LastError != "review: not available yet" {
-		t.Fatalf("last error %q", x.LastError)
+	if x.LastError != "" || x.Runs != 1 || x.LastRun == nil {
+		t.Fatalf("rule %+v", x)
+	}
+	// A PR opened → reviewed against main by another agent, with the event.
+	y, err := e.SaveRule(Rule{When: When{Kind: WhenGitHub, Repo: "o/r", Events: []string{GHPROpened}}, Where: Where{Place: p.Session},
+		What: What{Do: DoReview, Text: "Mind the API.", Review: &team.ReviewRequest{What: team.ReviewBranch, Base: "main", By: team.ReviewBy{Agent: "codex", Model: "gpt-5"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.RunRule(y.ID, map[string]any{"kind": WhenGitHub, "summary": "PR #7 opened: Faster login"}); err != nil {
+		t.Fatal(err)
+	}
+	rs := rt.reviewsAsked()
+	got := rs[len(rs)-1].Req
+	if got.What != team.ReviewBranch || got.Base != "main" || got.By.Agent != "codex" || got.By.Model != "gpt-5" ||
+		got.Note != "Mind the API.\n\nWhat started this review (a github rule): PR #7 opened: Faster login" {
+		t.Fatalf("review %+v", got)
+	}
+	// The JSON the app sends: by is "self", a session id or {agent, model}.
+	var z Rule
+	if err := json.Unmarshal([]byte(`{"what":{"do":"review","review":{"what":"commit","commit":"abc","by":"s9"}}}`), &z); err != nil || z.What.Review.By.Session != "s9" {
+		t.Fatalf("json %+v %v", z.What.Review, err)
+	}
+	// Reviewed by another agent when it is done: the place's own finished
+	// work may start that; reviewing itself may not (it would start again).
+	if _, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: p.Session}, Where: Where{Place: p.Session},
+		What: What{Do: DoReview, Review: &team.ReviewRequest{By: team.ReviewBy{Session: "s9"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: p.Session}, Where: Where{Place: p.Session}, What: What{Do: DoReview}}); err == nil {
+		t.Fatal("a self review on its own done was taken")
+	}
+	// The place is gone.
+	q, _ := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Place: "nobody"}, What: What{Do: DoReview}})
+	if _, err := e.RunRule(q.ID, nil); err == nil {
+		t.Fatal("a review of nobody")
+	}
+	q, _ = e.RuleByID(q.ID)
+	if !strings.HasPrefix(q.LastError, "review: ") {
+		t.Fatalf("last error %q", q.LastError)
 	}
 }
 

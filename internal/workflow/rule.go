@@ -1,12 +1,13 @@
 package workflow
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"paddock/internal/team"
 )
 
 // A rule is what starts work by itself: WHEN something happens → WHERE
@@ -43,7 +44,7 @@ const (
 	DoTask    = "task"    // start a task with Text (a new team, or a message to the place)
 	DoGoal    = "goal"    // set Text as the goal (a new agent's, or the place's)
 	DoHandoff = "handoff" // hand what happened (the finished place's result) to the place, with Text
-	DoReview  = "review"  // have the place's work reviewed (ReviewAction; not available yet)
+	DoReview  = "review"  // have the place's changes reviewed (internal/team's review: one action)
 )
 
 // DoKinds lists the WHAT kinds.
@@ -134,8 +135,10 @@ type What struct {
 	Text   string            `json:"text,omitempty"`
 	Vars   map[string]string `json:"vars,omitempty"`
 	Limits *Limits           `json:"limits,omitempty"`
-	// Reviewer is the place that reviews (review).
-	Reviewer string `json:"reviewer,omitempty"`
+	// Review is what a review looks at and who reviews (review): the
+	// same WHAT and WHO as the review sheet. Unset: the uncommitted
+	// changes, by the place itself. Text goes to the reviewer as a note.
+	Review *team.ReviewRequest `json:"review,omitempty"`
 }
 
 // Rule is WHEN → WHERE → WHAT, with what it has done.
@@ -238,7 +241,9 @@ func (r *Rule) validate() error {
 		if strings.TrimSpace(w.Place) == "" {
 			return errors.New("give the place whose finished work starts the rule")
 		}
-		if w.Place == r.Where.Place {
+		// Another agent may review a place's finished work; anything
+		// else going back to the place itself would start it again.
+		if w.Place == r.Where.Place && !(r.What.Do == DoReview && !r.reviewBy().Self) {
 			return errors.New("a place's finished work cannot go back to the same place")
 		}
 	case "":
@@ -259,6 +264,9 @@ func (r *Rule) validate() error {
 	case DoHandoff, DoReview:
 		if r.Where.Place == "" {
 			return fmt.Errorf("%s: say which place it goes to", r.What.Do)
+		}
+		if rv := r.What.Review; r.What.Do == DoReview && rv != nil && rv.What == team.ReviewCommit && strings.TrimSpace(rv.Commit) == "" {
+			return errors.New("review: which commit?")
 		}
 	default:
 		return fmt.Errorf("unknown WHAT %q (%s)", r.What.Do, strings.Join(DoKinds, ", "))
@@ -400,8 +408,13 @@ func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, e
 		}
 	}
 	if r.What.Do == DoReview {
-		err := ReviewAction(e.ctx, ReviewRequest{Rule: r.ID, Place: r.Where.Place, Reviewer: r.What.Reviewer, Note: r.What.Text})
-		if err != nil {
+		cur, _ := e.rt.Place(r.Where.Place)
+		if cur == "" {
+			err := fmt.Errorf("the place %s is gone", r.Where.Place)
+			r.LastError = "review: " + err.Error()
+			return nil, err
+		}
+		if err := e.rt.Review(e.ctx, cur, r.review(event)); err != nil {
 			r.LastError = "review: " + err.Error()
 			return nil, err
 		}
@@ -468,23 +481,32 @@ func (e *Engine) updateRule(id string, fn func(r *Rule)) (Rule, error) {
 
 // ---- the review action ----
 
-// ReviewRequest is a rule's review: the place whose work is reviewed, and
-// by whom.
-type ReviewRequest struct {
-	Rule     string `json:"rule"`
-	Place    string `json:"place"`
-	Reviewer string `json:"reviewer,omitempty"`
-	Note     string `json:"note,omitempty"`
+// reviewBy is who reviews: the rule's choice, else the place itself.
+func (r *Rule) reviewBy() team.ReviewBy {
+	if rv := r.What.Review; rv != nil && rv.By != (team.ReviewBy{}) {
+		return rv.By
+	}
+	return team.ReviewBy{Self: true}
 }
 
-// ErrReviewUnavailable is what ReviewAction says until reviews exist.
-var ErrReviewUnavailable = errors.New("not available yet")
-
-// ReviewAction carries out a rule's review (What.Do review). It is a stub
-// that says ErrReviewUnavailable: the review (one action, a reviewer place
-// whose verdict goes back to the author) is built in internal/team, which
-// sets this when it exists.
-var ReviewAction = func(ctx context.Context, req ReviewRequest) error { return ErrReviewUnavailable }
+// review is the review a firing asks for: the rule's WHAT and WHO, with
+// its text and what fired it as the note to the reviewer.
+func (r *Rule) review(event map[string]any) team.ReviewRequest {
+	var req team.ReviewRequest
+	if r.What.Review != nil {
+		req = *r.What.Review
+	}
+	req.By = r.reviewBy()
+	note := strings.TrimSpace(r.What.Text)
+	if s, _ := event["summary"].(string); s != "" && event["kind"] != "manual" {
+		if note != "" {
+			note += "\n\n"
+		}
+		note += "What started this review (a " + r.When.Kind + " rule): " + s
+	}
+	req.Note = note
+	return req
+}
 
 // ---- the rules API ----
 

@@ -106,6 +106,9 @@ type ReviewRequest struct {
 	Base   string   `json:"base,omitempty"`   // what=branch: the branch to compare with (default main)
 	Commit string   `json:"commit,omitempty"` // what=commit
 	By     ReviewBy `json:"by"`
+	// Note is what the reviewer should look at besides the changes (an
+	// automatic rule's words and what fired it).
+	Note string `json:"note,omitempty"`
 }
 
 // ReviewStarted is what a review request answers at once.
@@ -482,7 +485,7 @@ func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (Re
 	h.bg.Add(1)
 	go func() {
 		defer h.bg.Done()
-		text, model, err := h.askReviewer(h.ctx, me, reviewer, target, diff, "")
+		text, model, err := h.askReviewer(h.ctx, me, reviewer, target, diff, req.Note)
 		rec.Model = firstNonEmpty(model, rec.Model)
 		if err != nil {
 			rec.Status, rec.Error = "failed", err.Error()
@@ -533,7 +536,7 @@ func (h *Hub) selfReview(ctx context.Context, me store.Session, meta agentd.Meta
 	if err != nil {
 		return ReviewStarted{}, err
 	}
-	text := reviewBrief("", "you", target, diff, "", "") +
+	text := reviewBrief("", "you", target, diff, "", req.Note) +
 		"\n\nThese are your own changes: review them as a stranger would, and fix nothing yet."
 	return ReviewStarted{Reviewer: me.ID}, h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: text})
 }
@@ -640,7 +643,7 @@ func reviewBrief(token, author, target, diff, task, extra string) string {
 		b.WriteString("\nPaddock sees no changes: look in the folder yourself.\n")
 	}
 	if extra != "" {
-		b.WriteString("\n## From the author\n\n" + extra + "\n")
+		b.WriteString("\n## Notes\n\n" + extra + "\n")
 	}
 	b.WriteString("\n## What to do\n\nLook for correctness bugs, missed requirements and risks. List your findings, most important first, each with its file and line and what to change; say plainly when nothing must change. Be brief. As the very last line write the verdict alone: `VERDICT: approve` when nothing must change, else `VERDICT: revise`.")
 	return b.String()

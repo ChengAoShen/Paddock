@@ -45,8 +45,12 @@ type editor struct {
 	branch, patterns, pr, ref, command string
 	where                              string // new | place
 	lead                               string // the new team's agent program
-	busy                               bool
-	err                                string
+	// A review's WHAT (uncommitted, branch, commit) and WHO (self, new or
+	// an agent's id), as in the review sheet.
+	rvWhat, rvBase, rvCommit, rvWho string
+	rvSeat                          client.Agent
+	busy                            bool
+	err                             string
 }
 
 func newEditor(w *client.Workspace, r client.AutoRule) *editor {
@@ -74,6 +78,7 @@ func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 	if r.Where.Place != "" {
 		e.where = "place"
 	}
+	e.readReview(w, r.What.Review)
 	if e.r.Where.Dir == "" && len(w.Projects) > 0 {
 		e.r.Where.Dir = w.Projects[0].Path
 	}
@@ -89,6 +94,52 @@ func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 		e.lead = progs[0].ID
 	}
 	return e
+}
+
+// Who reviews, besides an agent's id.
+const (
+	whoSelf = "self"
+	whoNew  = "new"
+)
+
+// readReview sets the review's choices from a rule's (nil: the
+// uncommitted changes, by the agent itself).
+func (e *editor) readReview(w *client.Workspace, in *client.ReviewInput) {
+	e.rvWhat, e.rvBase, e.rvWho = client.ReviewUncommitted, "main", whoSelf
+	if progs := installed(w); len(progs) > 0 {
+		e.rvSeat = client.Agent{Program: progs[0].ID, Model: progs[0].Model, Icon: progs[0].Icon, ProgramName: progs[0].Name, Status: client.StatusIdle}
+	}
+	if in == nil {
+		return
+	}
+	e.rvWhat, e.rvBase, e.rvCommit = nonEmpty(in.What, client.ReviewUncommitted), nonEmpty(in.Base, "main"), in.Commit
+	switch b := in.By; {
+	case b.Session != "":
+		e.rvWho = b.Session
+	case b.Program != "":
+		e.rvWho = whoNew
+		e.rvSeat = client.Agent{Program: b.Program, Model: b.Model, Status: client.StatusIdle}
+	}
+}
+
+// review is the review the form asks for.
+func (e *editor) review() *client.ReviewInput {
+	in := &client.ReviewInput{What: e.rvWhat}
+	switch in.What {
+	case client.ReviewBranch:
+		in.Base = strings.TrimSpace(e.rvBase)
+	case client.ReviewCommit:
+		in.Commit = strings.TrimSpace(e.rvCommit)
+	}
+	switch e.rvWho {
+	case whoSelf, "":
+		in.By = client.ReviewBy{Self: true}
+	case whoNew:
+		in.By = client.ReviewBy{Program: e.rvSeat.Program, Model: e.rvSeat.Model}
+	default:
+		in.By = client.ReviewBy{Session: e.rvWho}
+	}
+	return in
 }
 
 func prRef(x client.AutoWhen) string {
@@ -246,7 +297,14 @@ func (e *editor) rule() (client.AutoRule, string) {
 		if r.Where.Place == "" {
 			return r, nui.T("Choose the agent the work goes to.")
 		}
-		if w.Kind == client.WhenDone && w.Place == r.Where.Place {
+		r.What.Review = nil
+		if r.What.Do == client.DoReview {
+			r.What.Review = e.review()
+			if r.What.Review.What == client.ReviewCommit && r.What.Review.Commit == "" {
+				return r, nui.T("Which commit?")
+			}
+		}
+		if w.Kind == client.WhenDone && w.Place == r.Where.Place && !(r.What.Review != nil && !r.What.Review.By.Self) {
 			return r, nui.T("An agent's finished work cannot go back to itself.")
 		}
 	} else {
@@ -372,10 +430,10 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		case client.DoReview:
 			ph = nui.T("What the reviewer should look at (optional)")
 		}
-		nui.TextAreaBox(c, &e.r.What.Text, ph).Lines(3, 10).FontSize(nui.FSSm)
 		if e.r.What.Do == client.DoReview {
-			nui.Faint(c, nui.T("Reviews are not available yet: the rule is kept, and says so when it runs."))
+			reviewFields(c, p, w, e)
 		}
+		nui.TextAreaBox(c, &e.r.What.Text, ph).Lines(3, 10).FontSize(nui.FSSm)
 
 		ui.Row(c).Gap(6).PaddingTop(4).Children(func() {
 			if e.err != "" {
@@ -486,6 +544,40 @@ func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 	case "done":
 		nui.FieldRow(c, nui.T("Agent"), func() { agentPicker(c, w, &e.r.When.Place) })
 	}
+}
+
+// reviewFields are a review's WHAT and WHO, the review sheet's choices:
+// the agent itself (its program's own review command where it has one),
+// another agent, or a new reviewer of a program and model.
+func reviewFields(c *ui.Context, p *nui.Page, w *client.Workspace, e *editor) {
+	nui.FieldRow(c, nui.T("What"), func() {
+		nui.Seg(c, &e.rvWhat, nui.Opts(client.ReviewUncommitted, nui.T("Uncommitted changes"), client.ReviewBranch, nui.T("Against a branch"), client.ReviewCommit, nui.T("A commit")))
+	})
+	switch e.rvWhat {
+	case client.ReviewBranch:
+		nui.FieldRow(c, nui.T("Base branch"), func() { nui.TextBox(c, &e.rvBase, "main").Font(nui.Mono).Width(240) })
+	case client.ReviewCommit:
+		nui.FieldRow(c, nui.T("Commit"), func() { nui.TextBox(c, &e.rvCommit, nui.T("Commit")).Font(nui.Mono).Width(240) })
+	}
+	nui.FieldRow(c, nui.T("Who"), func() {
+		opts := []nui.Option{{Value: whoSelf, Label: nui.T("Itself"), Hint: nui.T("Its own review command, else Paddock's brief")}}
+		for _, a := range w.Agents {
+			if a.Role == client.RoleSubagent || a.ID == e.r.Where.Place {
+				continue
+			}
+			opts = append(opts, nui.Option{Value: a.ID, Label: agentLabel(w, a), Logo: a.Icon, Hint: a.ProgramName})
+		}
+		opts = append(opts, nui.Option{Value: whoNew, Label: nui.T("A new reviewer agent…"), Icon: "plus"})
+		nui.Dropdown(c, &e.rvWho, opts, nui.DropdownOpts{})
+	})
+	if e.rvWho == whoNew {
+		nui.FieldRow(c, "", func() {
+			if ch := nui.SeatPicker(c.Key("rvseat"), p, nui.Seat{Agent: e.rvSeat, Step: true}, nui.SeatOpts{}); ch.Action == nui.SeatWrite {
+				e.rvSeat = client.Agent{Program: ch.Program, Model: ch.Model, Status: client.StatusIdle}
+			}
+		})
+	}
+	nui.Faint(c, nui.T("Another agent's findings come back as a review card in the conversation, with Send back."))
 }
 
 // agentPicker chooses an agent that is there (not a sub-agent).

@@ -67,6 +67,9 @@ type Runtime interface {
 	// has the place ends, not cancelled and with no goal still going),
 	// from now on, until ctx ends.
 	Finishes(ctx context.Context, place string) <-chan Finish
+	// Review asks for one review of the session's changes (internal/team
+	// review.go; the review card comes back in its conversation).
+	Review(ctx context.Context, session string, req team.ReviewRequest) error
 }
 
 // Finish is a place's work ending.
@@ -446,6 +449,11 @@ func (r *HubRuntime) Place(session string) (string, string) {
 
 func (r *HubRuntime) SetGoal(ctx context.Context, session, objective string) error {
 	return r.M.Goal(ctx, session, agentd.GoalRequest{Action: "set", Objective: objective})
+}
+
+func (r *HubRuntime) Review(ctx context.Context, session string, req team.ReviewRequest) error {
+	_, err := r.H.Review(ctx, session, req)
+	return err
 }
 
 func (r *HubRuntime) WaitGoal(ctx context.Context, session string) (string, string, error) {
