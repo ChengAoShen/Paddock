@@ -29,6 +29,7 @@ const (
 	rowSecRun                 // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
 	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
 	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
+	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
 )
 
 type row struct {
@@ -216,6 +217,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { pausedQueue(c, p, d, full) })
 			case rowSignIn:
 				column(c, func() { signInPanel(c, p, d, w, full) })
+			case rowAllow:
+				column(c, func() { allowancePanel(c, p, d, full) })
 			case rowMore:
 				column(c, func() { moreQueued(c, r.n) })
 			case rowWorking:
@@ -751,6 +754,8 @@ func noteText(n *client.Note) string {
 		return nui.T("Title: {0}", n.Title)
 	case "account":
 		return accountNote(n)
+	case "allowance":
+		return allowanceNote(n)
 	case "task": // a background task ended (Detail its status)
 		switch n.Detail {
 		case client.TaskFailed:

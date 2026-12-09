@@ -18,6 +18,9 @@ const maxQueued = 3
 func queueRows(d *client.SessionDetail) []row {
 	q := d.Queue
 	var out []row
+	if d.Allowance != nil { // its card says until when, and Stop waiting
+		out = append(out, row{kind: rowAllow, key: "\x00allowance"})
+	}
 	switch {
 	case d.SignIn != nil && d.SignIn.Held: // held for the sign-in: its card says why and how on
 		out = append(out, row{kind: rowSignIn, key: "\x00signin"})

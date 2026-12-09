@@ -50,17 +50,27 @@ type RouteEntry struct {
 	// Decision says in plain words why a request through an automatic
 	// group went where it went (auto.go decision).
 	Decision string `json:"decision,omitempty"`
+	// Canceled: the agent gave up on the request (Status 499); nobody
+	// failed and no account is the worse for it.
+	Canceled bool `json:"canceled,omitempty"`
+	// Resting, on a request nothing served, is every account that could
+	// not serve it: who, why and until when.
+	Resting []Resting `json:"resting,omitempty"`
 }
 
 // routeLog keeps the last requests, newest first.
 type routeLog struct {
-	mu sync.Mutex
-	l  []RouteEntry
+	mu   sync.Mutex
+	l    []RouteEntry
+	disk *routeDisk // also written there, when open
 }
 
 const routeLogMax = 100
 
 func (r *routeLog) add(e RouteEntry) {
+	if r.disk != nil {
+		r.disk.write(e)
+	}
 	r.mu.Lock()
 	r.l = append([]RouteEntry{e}, r.l...)
 	if len(r.l) > routeLogMax {
@@ -76,7 +86,30 @@ func (g *Gateway) Routes() []RouteEntry {
 	return append([]RouteEntry(nil), g.routes.l...)
 }
 
+// routesHandler is GET /paddock/routes: the last requests, newest first;
+// with ?day= (2006-01-02) that day's from the log on disk, and with
+// ?session= only that session's.
 func (g *Gateway) routesHandler(w http.ResponseWriter, r *http.Request) {
+	day, session := r.URL.Query().Get("day"), r.URL.Query().Get("session")
+	out := g.Routes()
+	if day != "" {
+		var err error
+		if out, err = g.RoutesOn(day, session); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	} else if session != "" {
+		kept := out[:0:0]
+		for _, e := range out {
+			if e.Session == session {
+				kept = append(kept, e)
+			}
+		}
+		out = kept
+	}
+	if out == nil {
+		out = []RouteEntry{}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(g.Routes())
+	_ = json.NewEncoder(w).Encode(out)
 }

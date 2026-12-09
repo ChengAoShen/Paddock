@@ -677,6 +677,9 @@ type SessionDetail struct {
 	// SignIn is set while a Claude Code session is under another sign-in
 	// than it began on and has been held, or refused, for it.
 	SignIn *SignInHold `json:"sign_in,omitempty"`
+	// Allowance is set while the session waits for allowance: no pool
+	// account can serve its model until Until, when it goes on by itself.
+	Allowance *AllowanceWait `json:"allowance,omitempty"`
 	// Tasks are what the agent runs in the background (the last ended ones
 	// too); Goal the objective Codex pursues, while it has one
 	// (background.go).

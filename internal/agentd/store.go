@@ -135,6 +135,10 @@ type Meta struct {
 	// AutoCompact is set while Paddock compacts the session's context
 	// itself between turns (filled when the session is read, like Queue).
 	AutoCompact *AutoCompact `json:"auto_compact,omitempty"`
+	// Allowance is set while the session waits for allowance: no account
+	// can serve its model before Until, when it goes on by itself
+	// (allowance.go; filled when the session is read, like Queue).
+	Allowance *AllowanceWait `json:"allowance,omitempty"`
 	// View is "terminal" while the session is in terminal mode (the
 	// agent's own interface runs in its "agent" terminal), else empty
 	// (conversation mode, over ACP).

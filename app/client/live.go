@@ -679,6 +679,10 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 		h := *c.signIn
 		d.SignIn = &h
 	}
+	if c.allow != nil {
+		a := *c.allow
+		d.Allowance = &a
+	}
 	d.Busy = c.busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	l.mu.Unlock()
 	d.Account, d.Items = accountSwitches(l.gateway.rawRoutes(ctx), id, d.Items)
