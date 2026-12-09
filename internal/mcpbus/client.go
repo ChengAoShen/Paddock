@@ -25,6 +25,9 @@ const (
 	// EnvRole is "secretary" for the Hub's secretary, which gets its own
 	// tools (SecretaryTools) instead of the team's.
 	EnvRole = "PADDOCK_BUS_ROLE"
+	// EnvWeb is "own" for a program with web search and fetch of its own
+	// (OwnWeb): web_search and web_fetch are left out of its tools.
+	EnvWeb = "PADDOCK_BUS_WEB"
 )
 
 // Main runs the server on stdin/stdout, forwarding calls to agentd.
@@ -70,7 +73,7 @@ func Main() error {
 		}
 		return waitRetrying(ctx, args, post)
 	}
-	tools := Tools()
+	tools := ToolsFor(os.Getenv(EnvWeb) == "own")
 	if os.Getenv(EnvRole) == "secretary" {
 		tools = SecretaryTools()
 	}

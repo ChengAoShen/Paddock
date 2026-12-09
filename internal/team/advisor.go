@@ -29,8 +29,8 @@ package team
 //
 // An agent's tool call waits for the answer at most consultSync (an agent
 // may give up on a tool call that takes long): a later answer comes to it
-// as a "[Paddock advisor answer]" message, a later review as a
-// "[Paddock advisor]" one, or as the report going through by itself.
+// as a "[Paddock review]" message, a later review as one too, or as the
+// report going through by itself.
 
 import (
 	"context"
@@ -293,7 +293,7 @@ func (h *Hub) startAdvisor(ctx context.Context, team string, lead store.Session,
 func advisorBrief() string {
 	return `You are the advisor of a Paddock agent team: a strong model that the team's working agents (a fast executor, or a lead and its workers) consult at the moments that matter. You do not do the work and you never change anything: no edits, no commands that write, install, commit or push. You may read files and run read-only commands in the project folder (the lead's working copy); anything else is refused. A teammate's own changes come to you with each consultation, as a diff.
 
-Each consultation starts with "[Paddock consult]": the task, who asks, what Paddock sees of their work (their changes, their plan, their last messages) and the question. Answer it:
+Each consultation starts with "[Paddock review]": the task, who asks, what Paddock sees of their work (their changes, their plan, their last messages) and the question. Answer it:
 - concretely and briefly: the few things that matter most, with files and lines where you can; no preamble, no praise, no repeating what you were told;
 - when you see a real problem (a wrong approach, a bug, a missed requirement, a risk to data), say plainly "Do not proceed", why, and what to do instead;
 - in the language the task is written in.
@@ -513,9 +513,9 @@ func (h *Hub) consultMessage(job consultJob, token string) string {
 	}
 	switch job.kind {
 	case "review":
-		fmt.Fprintf(&b, "[Paddock consult] %s — %s reports its task done; Paddock asks you to review the result first.\n", token, who)
+		fmt.Fprintf(&b, "[Paddock review] %s — %s reports its task done; Paddock asks you to review the result first.\n", token, who)
 	default:
-		fmt.Fprintf(&b, "[Paddock consult] %s — %s asks for your advice.\n", token, who)
+		fmt.Fprintf(&b, "[Paddock review] %s — %s asks for your advice.\n", token, who)
 	}
 	about := job.about
 	if about.ID == "" {
@@ -693,7 +693,7 @@ func (h *Hub) consult(me store.Session, question, extra string) (mcpbus.Result, 
 		a := <-ch
 		h.consulted(me, job, a, true)
 	}()
-	return mcpbus.Text("The advisor is still thinking. Its answer will come to you as a [Paddock advisor answer] message: carry on with what does not depend on it."), nil
+	return mcpbus.Text("The advisor is still thinking. Its answer will come to you as a [Paddock review] message: carry on with what does not depend on it."), nil
 }
 
 // consulted hands the answer over: as the tool result, or (late) as a
@@ -702,7 +702,7 @@ func (h *Hub) consulted(me store.Session, job consultJob, a consultAnswer, late 
 	if a.Err != nil {
 		text := "The advisor could not answer (" + a.Err.Error() + "): carry on with your own judgment."
 		if late {
-			h.promptLate(me.ID, "[Paddock advisor answer] "+text)
+			h.promptLate(me.ID, "[Paddock review] "+text)
 		}
 		return mcpbus.Text(text)
 	}
@@ -710,7 +710,7 @@ func (h *Hub) consulted(me store.Session, job consultJob, a consultAnswer, late 
 		h.advNotice(me.ID, "objected", "The advisor objected", a, job.question)
 	}
 	if late {
-		h.promptLate(me.ID, fmt.Sprintf("[Paddock advisor answer] The advisor's answer to your question %q:\n\n%s", firstLine(job.question, 200), consultFormat(a)))
+		h.promptLate(me.ID, fmt.Sprintf("[Paddock review] The advisor's answer to your question %q:\n\n%s", firstLine(job.question, 200), consultFormat(a)))
 	}
 	return mcpbus.Text(consultFormat(a))
 }
@@ -745,7 +745,7 @@ func (h *Hub) reviewGate(me store.Session, summary string) (res mcpbus.Result, h
 		if !ok || c.Session == me.ID {
 			return res, false, ""
 		}
-		g.marker, g.who = "[Paddock advisor]", "the advisor"
+		g.who = "the advisor"
 		job := consultJob{team: me.Team, kind: "review", asker: me, about: me,
 			question: "Review this result against the task: is the task done, and done right? The agent reports it done with this summary:\n\n" +
 				capText(strings.TrimSpace(summary), consultExtraMax) + "\n\nSay what must change before it is done, if anything, and end with the verdict line."}
@@ -777,7 +777,7 @@ func (h *Hub) reviewGate(me store.Session, summary string) (res mcpbus.Result, h
 // reviews.
 type gate struct {
 	rule   ReviewRule
-	marker string // [Paddock advisor] or [Paddock review]
+	marker string // [Paddock review]
 	who    string // the advisor, the reviewer
 }
 

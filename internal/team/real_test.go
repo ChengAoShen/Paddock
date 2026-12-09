@@ -122,7 +122,7 @@ func TestRealGatewayTools(t *testing.T) {
 	t.Cleanup(func() { m.Close(); h.Close() })
 	me := store.Session{ID: "real", Kind: store.KindAgent, Dir: dir, Agent: "test"}
 	ctx := context.Background()
-	t.Logf("models: cheap=%s ask=%s vision=%s image=%s", h.model("cheap"), h.model("ask"), h.model("vision"), h.model("image"))
+	t.Logf("models: cheap=%s vision=%s image=%s", h.model("cheap"), h.model("vision"), h.model("image"))
 	r, err := h.generateImage(ctx, me, "a small flat icon of a paddock fence, minimal", "1024x1024", "fence.png")
 	if err != nil || r.IsError {
 		t.Fatalf("generate_image: %v %s", err, r.Joined())
@@ -132,11 +132,6 @@ func TestRealGatewayTools(t *testing.T) {
 	t.Logf("vision: %s", r.Joined())
 	if r.IsError {
 		t.Error("vision failed")
-	}
-	r, _ = h.ask(ctx, me, "go", "In one sentence: what does `go vet` do?", "")
-	t.Logf("ask: %s", r.Joined())
-	if r.IsError {
-		t.Error("ask failed")
 	}
 	sum, err := h.summarize(ctx, me, []store.Message{
 		{Role: "user", Content: []store.Block{{Type: "text", Text: "Add a /health endpoint to server.go"}}},

@@ -518,8 +518,9 @@ func ApplySeat(a *App, id string, ch SeatChange) {
 // SeatOpts shape the picker.
 type SeatOpts struct {
 	// Pill: the composer's pills (28 high, round), the labels left out;
-	// Compact as well: the program by its logo alone (a phone).
-	Pill, Compact bool
+	// Compact as well: the program by its logo alone; Bare too: the model
+	// by an icon alone (the composer decides by its width).
+	Pill, Compact, Bare bool
 	// Fill: the two share the width given (a form's cells); Stack: one
 	// above the other, each the width given (a narrow panel).
 	Fill, Stack bool
@@ -542,9 +543,6 @@ func SeatPicker(c *ui.Context, p *Page, s Seat, o SeatOpts) SeatChange {
 	w := p.Workspace()
 	a := s.Agent
 	var ch SeatChange
-	if ww, _ := c.Size(); o.Pill && ww < 1000 {
-		o.Compact = true // a narrow window's composer: the program by its logo
-	}
 	row := ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0)
 	if o.Stack {
 		row = ui.Column(c).Gap(6).AlignItems(ui.Stretch).MinWidth(0)
@@ -575,23 +573,13 @@ func SeatPicker(c *ui.Context, p *Page, s Seat, o SeatOpts) SeatChange {
 		}
 		return b
 	}
-	progName := a.ProgramName
-	if progName == "" {
-		progName = SeatProgramName(w, a.Program)
-	}
-	if progName == "" {
-		progName = T("Agent program")
-	}
+	progName, model := SeatNames(w, s)
 	if o.Fill {
 		row.Grow(1)
 	}
 	progIcon := a.Icon
 	if progIcon == "" {
 		progIcon = programIcon(w, a.Program)
-	}
-	model := client.ModelLabel(s.Own, a.Model)
-	if model == "" {
-		model = T("agent's own model")
 	}
 	row.Children(func() {
 		// The program: a menu of the programs installed there.
@@ -609,6 +597,9 @@ func SeatPicker(c *ui.Context, p *Page, s Seat, o SeatOpts) SeatChange {
 			}
 			Icon(c, "chevron.down", 11).TextColor(k.Text3)
 		})
+		if o.Compact {
+			pb.Tooltip(T("Program") + " · " + progName)
+		}
 		pb.PopoverMenuButton(func(m *ui.Menu) {
 			for _, pr := range SeatPrograms(w, s) {
 				it := m.Item(pr.Name).Checked(pr.ID == a.Program)
@@ -630,9 +621,13 @@ func SeatPicker(c *ui.Context, p *Page, s Seat, o SeatOpts) SeatChange {
 			if !o.Pill {
 				ui.Text(c, T("Model")).FontSize(FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
 			}
-			t := ui.Text(c, model).FontSize(FSSm).SingleLine().Shrink(1).MinWidth(0)
-			if o.Fill || o.Stack {
-				t.Grow(1)
+			if o.Bare {
+				Icon(c, "cpu", 13)
+			} else {
+				t := ui.Text(c, model).FontSize(FSSm).SingleLine().Shrink(1).MinWidth(0)
+				if o.Fill || o.Stack {
+					t.Grow(1)
+				}
 			}
 			Icon(c, "chevron.down", 11).TextColor(k.Text3)
 		})
@@ -666,6 +661,24 @@ func SeatPicker(c *ui.Context, p *Page, s Seat, o SeatOpts) SeatChange {
 		})
 	}
 	return ch
+}
+
+// SeatNames are the names the picker shows for seat s: its program's and
+// its model's.
+func SeatNames(w *client.Workspace, s Seat) (prog, model string) {
+	a := s.Agent
+	prog = a.ProgramName
+	if prog == "" {
+		prog = SeatProgramName(w, a.Program)
+	}
+	if prog == "" {
+		prog = T("Agent program")
+	}
+	model = client.ModelLabel(s.Own, a.Model)
+	if model == "" {
+		model = T("agent's own model")
+	}
+	return prog, model
 }
 
 // seatWaitLine says what waits for the turn to end, with Switch now and

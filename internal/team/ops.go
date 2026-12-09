@@ -162,7 +162,7 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 	var prefix, copyFrom string
 	if len(history) > 0 {
 		copyFrom = history[len(history)-1].ID
-		prefix = "[Paddock fork] This conversation is a branch of an earlier one (" + describe(src) + "). Its history up to the branch point, for context:\n\n" +
+		prefix = "[Paddock handoff] This conversation is a branch of an earlier one (" + describe(src) + "). Its history up to the branch point, for context:\n\n" +
 			Transcript(history, 60000) + "\n\n[End of earlier conversation. Your working directory holds the files as they were at that point.]"
 	}
 	if r.note != "" {
@@ -451,7 +451,7 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 	for _, u := range undone {
 		lines = append(lines, "- "+firstLine(u.Text(), 120))
 	}
-	note := "[Paddock rewind] The person rewound this conversation: disregard the turns that followed these requests, which were undone"
+	note := "[Paddock handoff] The person rewound this conversation: disregard the turns that followed these requests, which were undone"
 	if out.Restored > 0 {
 		note += " (the files are back to how they were before them)"
 	}
@@ -485,7 +485,7 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 	}
 	h.Flush()
 	var b strings.Builder
-	b.WriteString("[Paddock merge] Merge the work of these branches into your current branch:\n")
+	b.WriteString("[Paddock team] Merge the work of these branches into your current branch:\n")
 	var team, dir, agent, node string
 	for i, id := range r.Sessions {
 		meta, err := h.m.Session(id)

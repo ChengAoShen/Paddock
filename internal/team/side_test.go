@@ -91,7 +91,7 @@ func TestSideThread(t *testing.T) {
 		t.Error("a side thread has the team's tools")
 	}
 	sh, _ := e.h.db.History(side)
-	if len(sh) < 2 || sh[0].Content[0].Type != "context" || !strings.Contains(sh[0].Content[0].Text, "[Paddock side question]") ||
+	if len(sh) < 2 || sh[0].Content[0].Type != "context" || !strings.Contains(sh[0].Content[0].Text, "[Paddock handoff] The person is asking you a side question") ||
 		!strings.Contains(sh[0].Content[0].Text, "hello main") {
 		t.Fatalf("side seed %+v", sh)
 	}
@@ -181,7 +181,7 @@ func TestSideThread(t *testing.T) {
 		}
 		return ctxText != ""
 	})
-	if !strings.Contains(ctxText, "[Paddock fork]") || !strings.Contains(ctxText, "side conversation") || !strings.Contains(ctxText, "what now?") {
+	if !strings.Contains(ctxText, "[Paddock handoff] This conversation is a branch") || !strings.Contains(ctxText, "side conversation") || !strings.Contains(ctxText, "what now?") {
 		t.Errorf("the fork's context %q", ctxText)
 	}
 	if fx, _ := e.h.db.Session(fr.Session); fx.Kind != store.KindAgent || fx.Parent != id || fx.Origin != "fork" {
