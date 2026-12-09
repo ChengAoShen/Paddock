@@ -17,7 +17,16 @@ func (c *client) calls(sid string) []string {
 	if _, err := c.prompt(sid, "calls"); err != nil {
 		c.t.Fatal(err)
 	}
-	return strings.Split(messages(c.take()), "\n")
+	// The turn's answer can return before its message's update is read:
+	// wait for the message (it begins with "caps ").
+	var text string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		text += messages(c.take())
+		if strings.HasPrefix(text, "caps ") || time.Now().After(deadline) {
+			break
+		}
+	}
+	return strings.Split(text, "\n")
 }
 
 // waitFor waits for an update of kind and returns the updates so far.
