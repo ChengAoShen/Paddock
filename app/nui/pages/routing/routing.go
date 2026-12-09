@@ -5,6 +5,7 @@ package routing
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -63,7 +64,12 @@ func view(c *ui.Context, p *nui.Page) {
 				more()
 			})
 		} else {
-			nui.PageHead(c, nui.T("Routing & groups"), nui.T("One name for several models; the right one is picked for you"), more)
+			head := nui.PageHead(c, nui.T("Routing & groups"), nui.T("One name for several models; the right one is picked for you"), more)
+			if w != nil && canEdit(w) {
+				if fill := portMenu(c, p, &st.im); fill != nil {
+					head.PopoverMenu(fill, nui.ContextLook(c)) // right-click: the ⋯ menu
+				}
+			}
 		}
 		if w == nil {
 			nui.Loading(c)
@@ -173,12 +179,12 @@ func routeLog(c *ui.Context, log []client.RouteEntry) {
 						})
 					})
 					row(3, func() {
-						why := r.Reason
+						why := whyText(r.Reason)
 						switch {
 						case r.Decision != "":
 							why = r.Decision
 						case r.TierReason != "":
-							why = r.TierReason + " · " + r.Reason
+							why = r.TierReason + " · " + why
 						}
 						ui.Text(c, why).TextColor(k.Text2).SingleLine().Tooltip(why).MinWidth(0)
 					})
@@ -215,4 +221,25 @@ func clock(t time.Time) string {
 		return t.Local().Format("15:04")
 	}
 	return t.Local().Format("03:04 PM")
+}
+
+// whyText is the gateway's fixed reason for a pick, in the UI language;
+// any other text is shown as it came.
+func whyText(r string) string {
+	var n int
+	if _, err := fmt.Sscanf(r, "failover: %d earlier tries failed", &n); err == nil {
+		return nui.T("failover: {0} earlier tries failed", n)
+	}
+	if by, ok := strings.CutPrefix(r, "first by "); ok && by != "" {
+		name := strategyName[by]
+		if name == "" {
+			name = by
+		}
+		return nui.T("first by {0}", nui.T(name))
+	}
+	switch r {
+	case "session sticky (prompt cache)", "earlier accounts resting or lacking the model":
+		return nui.T(r)
+	}
+	return r
 }

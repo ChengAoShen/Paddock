@@ -106,6 +106,9 @@ type ReviewRequest struct {
 	Base   string   `json:"base,omitempty"`   // what=branch: the branch to compare with (default main)
 	Commit string   `json:"commit,omitempty"` // what=commit
 	By     ReviewBy `json:"by"`
+	// Note is what the reviewer should look at besides the changes (an
+	// automatic rule's words and what fired it).
+	Note string `json:"note,omitempty"`
 }
 
 // ReviewStarted is what a review request answers at once.
@@ -136,6 +139,10 @@ type reviewRecord struct {
 	Round    int       `json:"round,omitempty"`
 	Rounds   int       `json:"rounds,omitempty"`
 	Time     time.Time `json:"time"`
+	// Req is what was asked (Retry asks it again of the same reviewer);
+	// nil for a rule's review (Retry then looks at the uncommitted
+	// changes).
+	Req *ReviewRequest `json:"req,omitempty"`
 }
 
 // ReviewRule is "完成后由 X 审查，最多 N 轮" on a team's agent.
@@ -475,14 +482,25 @@ func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (Re
 	if err != nil {
 		return ReviewStarted{}, err
 	}
+	rq := req
 	rec := reviewRecord{ID: reviewID(), Author: me.ID, Reviewer: reviewer.ID, Name: label(reviewer), Agent: reviewer.Agent,
-		Model: reviewer.Model, Target: target, Status: "running", Time: time.Now().UTC()}
+		Model: reviewer.Model, Target: target, Time: time.Now().UTC(), Req: &rq}
+	h.startReview(me, reviewer, rec, diff, req.Note)
+	return ReviewStarted{ID: rec.ID, Reviewer: reviewer.ID}, nil
+}
+
+// startReview shows rec's card as running and has reviewer look at diff;
+// the card then shows its findings, or that the review did not finish
+// (the reviewer's turn failed: an upstream error, out of allowance), with
+// Retry, never such a turn's text as findings.
+func (h *Hub) startReview(me, reviewer store.Session, rec reviewRecord, diff, note string) {
+	rec.Status, rec.Text, rec.Verdict, rec.Error, rec.Sent = "running", "", "", "", false
 	h.putReview(rec)
 	h.reviewCard(rec)
 	h.bg.Add(1)
 	go func() {
 		defer h.bg.Done()
-		text, model, err := h.askReviewer(h.ctx, me, reviewer, target, diff, "")
+		text, model, err := h.askReviewer(h.ctx, me, reviewer, rec.Target, diff, note)
 		rec.Model = firstNonEmpty(model, rec.Model)
 		if err != nil {
 			rec.Status, rec.Error = "failed", err.Error()
@@ -493,7 +511,41 @@ func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (Re
 		h.putReview(rec)
 		h.reviewCard(rec)
 	}()
-	return ReviewStarted{ID: rec.ID, Reviewer: reviewer.ID}, nil
+}
+
+// RetryReview asks a review that did not finish again, of the same
+// reviewer, on the same card.
+func (h *Hub) RetryReview(ctx context.Context, session, id string) error {
+	rec, ok := h.review(id)
+	if !ok || rec.Author != session {
+		return notFound(fmt.Errorf("no review %s", id))
+	}
+	if rec.Status != "failed" {
+		return conflict(errors.New("only a review that did not finish can be tried again"))
+	}
+	me, err := h.db.Session(session)
+	if err != nil {
+		return notFound(err)
+	}
+	meta, err := h.m.Session(session)
+	if err != nil {
+		return notFound(err)
+	}
+	reviewer, err := h.db.Session(rec.Reviewer)
+	if err != nil {
+		return conflict(fmt.Errorf("the reviewer %s is gone", rec.Name))
+	}
+	req := ReviewRequest{What: ReviewUncommitted}
+	if rec.Req != nil {
+		req = *rec.Req
+	}
+	target, diff, err := h.reviewDiff(ctx, me, meta, req)
+	if err != nil {
+		return err
+	}
+	rec.Target, rec.Auto, rec.Round, rec.Rounds = target, false, 0, 0
+	h.startReview(me, reviewer, rec, diff, req.Note)
+	return nil
 }
 
 // SendBack gives a review's findings to its author as its next message
@@ -533,7 +585,7 @@ func (h *Hub) selfReview(ctx context.Context, me store.Session, meta agentd.Meta
 	if err != nil {
 		return ReviewStarted{}, err
 	}
-	text := reviewBrief("", "you", target, diff, "", "") +
+	text := reviewBrief("", "you", target, diff, "", req.Note) +
 		"\n\nThese are your own changes: review them as a stranger would, and fix nothing yet."
 	return ReviewStarted{Reviewer: me.ID}, h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: text})
 }
@@ -640,7 +692,7 @@ func reviewBrief(token, author, target, diff, task, extra string) string {
 		b.WriteString("\nPaddock sees no changes: look in the folder yourself.\n")
 	}
 	if extra != "" {
-		b.WriteString("\n## From the author\n\n" + extra + "\n")
+		b.WriteString("\n## Notes\n\n" + extra + "\n")
 	}
 	b.WriteString("\n## What to do\n\nLook for correctness bugs, missed requirements and risks. List your findings, most important first, each with its file and line and what to change; say plainly when nothing must change. Be brief. As the very last line write the verdict alone: `VERDICT: approve` when nothing must change, else `VERDICT: revise`.")
 	return b.String()
@@ -802,6 +854,7 @@ func (h *Hub) reviewCard(r reviewRecord) {
 //
 //	POST   /v1/sessions/{id}/review             ReviewRequest → ReviewStarted
 //	POST   /v1/sessions/{id}/review/{rid}/send  Send back: the findings as the author's next message
+//	POST   /v1/sessions/{id}/review/{rid}/retry a review that did not finish, again (same reviewer)
 //	PUT    /v1/sessions/{id}/review-rule        ReviewRuleSpec: the rule on this agent
 //	DELETE /v1/sessions/{id}/review-rule        take it off
 //	GET    /v1/teams/{id}/reviews               the team's rules
@@ -816,6 +869,9 @@ func (h *Hub) reviewRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/review/{rid}/send", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, h.SendBack(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("rid")))
+	})
+	mux.HandleFunc("POST /v1/sessions/{id}/review/{rid}/retry", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, h.RetryReview(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("rid")))
 	})
 	mux.HandleFunc("PUT /v1/sessions/{id}/review-rule", func(w http.ResponseWriter, r *http.Request) {
 		var spec ReviewRuleSpec

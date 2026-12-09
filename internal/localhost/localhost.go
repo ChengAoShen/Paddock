@@ -188,7 +188,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 		closeAll = append(closeAll, nh.Close)
 	}
 	if h != nil {
-		if e, err := workflow.Install(m, h, workflow.Options{Home: config.Home(), Gateway: gw, Log: log}); err != nil {
+		if e, err := workflow.Install(m, h, workflow.Options{Home: config.Home(), Log: log}); err != nil {
 			log.Warn("workflow engine unavailable", "err", err)
 		} else {
 			closeAll = append(closeAll, func() { _ = e.Close() })

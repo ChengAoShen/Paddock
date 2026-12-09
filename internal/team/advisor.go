@@ -467,9 +467,15 @@ func (h *Hub) awaitAnswer(ctx context.Context, id, token string) (string, error)
 					idle = 0
 				}
 				if done || idle >= 3 {
+					// A failed turn (an upstream error, out of allowance) is
+					// no answer, whatever text it left; nor is an upstream
+					// error the program wrote as its reply.
 					text := strings.Join(parts, "\n\n")
-					if failed != "" && text == "" {
+					if failed != "" {
 						return "", errors.New(failed)
+					}
+					if upstreamError(text) {
+						return "", errors.New(firstLine(text, 300))
 					}
 					return text, nil
 				}
@@ -486,6 +492,18 @@ func (h *Hub) awaitAnswer(ctx context.Context, id, token string) (string, error)
 		case <-tick.C:
 		}
 	}
+}
+
+// upstreamErrRe is how the programs write an upstream failure as their
+// whole reply: Claude Code's "API Error: 529 …", Codex's "stream error: …"
+// or "unexpected status 429 …".
+var upstreamErrRe = regexp.MustCompile(`(?i)^(api error\b|stream error\b|unexpected status \d{3}\b|request failed\b)`)
+
+// upstreamError: the reply is only an upstream error (short, one
+// paragraph, in the programs' form), not an answer.
+func upstreamError(text string) bool {
+	text = strings.TrimSpace(text)
+	return text != "" && len(text) < 2000 && !strings.Contains(text, "\n\n") && upstreamErrRe.MatchString(text)
 }
 
 var verdictRe = regexp.MustCompile(`(?i)^[\s>*_` + "`" + `]*verdict\s*[:：]\s*[*_` + "`" + `]*\s*(approve|revise)\b`)

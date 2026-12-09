@@ -36,6 +36,7 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/browser"
 	"paddock/internal/mcpbus"
+	"paddock/internal/netproxy"
 	"paddock/internal/store"
 )
 
@@ -131,7 +132,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 		opts.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	if opts.HTTP == nil {
-		opts.HTTP = &http.Client{Timeout: 10 * time.Minute}
+		opts.HTTP = netproxy.Client(10 * time.Minute) // web_fetch, web_search: this machine's proxy
 	}
 	if opts.MCPCommand == "" {
 		exe, err := os.Executable()

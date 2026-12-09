@@ -1,12 +1,14 @@
 package workflow
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"paddock/internal/team"
 )
 
 // A rule is what starts work by itself: WHEN something happens → WHERE
@@ -43,7 +45,7 @@ const (
 	DoTask    = "task"    // start a task with Text (a new team, or a message to the place)
 	DoGoal    = "goal"    // set Text as the goal (a new agent's, or the place's)
 	DoHandoff = "handoff" // hand what happened (the finished place's result) to the place, with Text
-	DoReview  = "review"  // have the place's work reviewed (ReviewAction; not available yet)
+	DoReview  = "review"  // have the place's changes reviewed (internal/team's review: one action)
 )
 
 // DoKinds lists the WHAT kinds.
@@ -134,8 +136,10 @@ type What struct {
 	Text   string            `json:"text,omitempty"`
 	Vars   map[string]string `json:"vars,omitempty"`
 	Limits *Limits           `json:"limits,omitempty"`
-	// Reviewer is the place that reviews (review).
-	Reviewer string `json:"reviewer,omitempty"`
+	// Review is what a review looks at and who reviews (review): the
+	// same WHAT and WHO as the review sheet. Unset: the uncommitted
+	// changes, by the place itself. Text goes to the reviewer as a note.
+	Review *team.ReviewRequest `json:"review,omitempty"`
 }
 
 // Rule is WHEN → WHERE → WHAT, with what it has done.
@@ -238,7 +242,9 @@ func (r *Rule) validate() error {
 		if strings.TrimSpace(w.Place) == "" {
 			return errors.New("give the place whose finished work starts the rule")
 		}
-		if w.Place == r.Where.Place {
+		// Another agent may review a place's finished work; anything
+		// else going back to the place itself would start it again.
+		if w.Place == r.Where.Place && !(r.What.Do == DoReview && !r.reviewBy().Self) {
 			return errors.New("a place's finished work cannot go back to the same place")
 		}
 	case "":
@@ -259,6 +265,9 @@ func (r *Rule) validate() error {
 	case DoHandoff, DoReview:
 		if r.Where.Place == "" {
 			return fmt.Errorf("%s: say which place it goes to", r.What.Do)
+		}
+		if rv := r.What.Review; r.What.Do == DoReview && rv != nil && rv.What == team.ReviewCommit && strings.TrimSpace(rv.Commit) == "" {
+			return errors.New("review: which commit?")
 		}
 	default:
 		return fmt.Errorf("unknown WHAT %q (%s)", r.What.Do, strings.Join(DoKinds, ", "))
@@ -378,15 +387,31 @@ func (r *Rule) start(event map[string]any, now time.Time) StartRequest {
 }
 
 // errOverlap: the rule's last run is still going.
+// maxChain is how many rules one piece of work may pass through when a
+// rule comes round again (A done → B, B done → A, A done → B: then no
+// more).
+const maxChain = 3
+
+// ErrLoop: the rule's own work came back to it through other rules.
+var ErrLoop = errors.New("stopped a loop: the work went round these rules 3 times")
+
 type errOverlap struct{ run string }
 
 func (e errOverlap) Error() string { return fmt.Sprintf("its last run %s is still going", e.run) }
 
 // fireLocked starts the rule's work for event (nil: a scheduled time).
 // The caller holds e.rulesMu and saves r. An overlapping or cooling-down
-// firing starts nothing and says so.
-func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, error) {
+// firing starts nothing and says so. chain is the rules that led to the
+// event (a done rule's: the rules whose runs gave the place its work); a
+// rule already in a chain of maxChain does not fire again (two rules
+// handing work to each other stop).
+func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool, chain []string) (*Run, error) {
 	now := e.clock.Now()
+	if slices.Contains(chain, r.ID) && len(chain) >= maxChain {
+		r.Skipped++
+		r.LastError = ErrLoop.Error()
+		return nil, ErrLoop
+	}
 	if !manual {
 		if r.When.Cooldown > 0 && r.LastRun != nil && now.Sub(*r.LastRun) < r.When.Cooldown.D() {
 			r.Skipped++
@@ -400,8 +425,13 @@ func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, e
 		}
 	}
 	if r.What.Do == DoReview {
-		err := ReviewAction(e.ctx, ReviewRequest{Rule: r.ID, Place: r.Where.Place, Reviewer: r.What.Reviewer, Note: r.What.Text})
-		if err != nil {
+		cur, _ := e.rt.Place(r.Where.Place)
+		if cur == "" {
+			err := fmt.Errorf("the place %s is gone", r.Where.Place)
+			r.LastError = "review: " + err.Error()
+			return nil, err
+		}
+		if err := e.rt.Review(e.ctx, cur, r.review(event)); err != nil {
 			r.LastError = "review: " + err.Error()
 			return nil, err
 		}
@@ -414,6 +444,7 @@ func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, e
 		event = map[string]any{"kind": "manual"}
 	}
 	req := r.start(event, now)
+	req.Chain = append(slices.Clone(chain), r.ID)
 	if manual {
 		req.Vars["manual"] = "true"
 	}
@@ -430,7 +461,7 @@ func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool) (*Run, e
 
 // fire fires a stored rule for an event (a watcher's, a webhook's, Run
 // now's) and saves what it did.
-func (e *Engine) fire(id string, event map[string]any, manual bool) (*Run, error) {
+func (e *Engine) fire(id string, event map[string]any, manual bool, chain []string) (*Run, error) {
 	e.rulesMu.Lock()
 	defer e.rulesMu.Unlock()
 	r, err := e.RuleByID(id)
@@ -440,7 +471,7 @@ func (e *Engine) fire(id string, event map[string]any, manual bool) (*Run, error
 	if r.Disabled && !manual {
 		return nil, errors.New("the rule is off")
 	}
-	run, ferr := e.fireLocked(&r, event, manual)
+	run, ferr := e.fireLocked(&r, event, manual, chain)
 	r.Updated = e.clock.Now().UTC()
 	if err := e.db.putJSON("rules", r.ID, r, r.Created); err != nil {
 		return run, err
@@ -468,23 +499,32 @@ func (e *Engine) updateRule(id string, fn func(r *Rule)) (Rule, error) {
 
 // ---- the review action ----
 
-// ReviewRequest is a rule's review: the place whose work is reviewed, and
-// by whom.
-type ReviewRequest struct {
-	Rule     string `json:"rule"`
-	Place    string `json:"place"`
-	Reviewer string `json:"reviewer,omitempty"`
-	Note     string `json:"note,omitempty"`
+// reviewBy is who reviews: the rule's choice, else the place itself.
+func (r *Rule) reviewBy() team.ReviewBy {
+	if rv := r.What.Review; rv != nil && rv.By != (team.ReviewBy{}) {
+		return rv.By
+	}
+	return team.ReviewBy{Self: true}
 }
 
-// ErrReviewUnavailable is what ReviewAction says until reviews exist.
-var ErrReviewUnavailable = errors.New("not available yet")
-
-// ReviewAction carries out a rule's review (What.Do review). It is a stub
-// that says ErrReviewUnavailable: the review (one action, a reviewer place
-// whose verdict goes back to the author) is built in internal/team, which
-// sets this when it exists.
-var ReviewAction = func(ctx context.Context, req ReviewRequest) error { return ErrReviewUnavailable }
+// review is the review a firing asks for: the rule's WHAT and WHO, with
+// its text and what fired it as the note to the reviewer.
+func (r *Rule) review(event map[string]any) team.ReviewRequest {
+	var req team.ReviewRequest
+	if r.What.Review != nil {
+		req = *r.What.Review
+	}
+	req.By = r.reviewBy()
+	note := strings.TrimSpace(r.What.Text)
+	if s, _ := event["summary"].(string); s != "" && event["kind"] != "manual" {
+		if note != "" {
+			note += "\n\n"
+		}
+		note += "What started this review (a " + r.When.Kind + " rule): " + s
+	}
+	req.Note = note
+	return req
+}
 
 // ---- the rules API ----
 
@@ -576,7 +616,7 @@ func (e *Engine) DeleteRule(id string) error {
 // RunRule runs a rule now, as if its time or event had come (whether it
 // is on or not; a schedule keeps its timetable).
 func (e *Engine) RunRule(id string, event map[string]any) (*Run, error) {
-	return e.fire(id, event, true)
+	return e.fire(id, event, true, nil)
 }
 
 // RuleRuns are a rule's runs, newest first.

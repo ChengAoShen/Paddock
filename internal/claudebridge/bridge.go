@@ -67,6 +67,7 @@ import (
 	"sync"
 	"time"
 
+	"paddock/internal/netproxy"
 	"paddock/internal/translate"
 )
 
@@ -674,6 +675,9 @@ func cleanEnv(base, extra []string, dir string) []string {
 		// told it is sandboxed (magpie's claudeCLI.asRoot)
 		out = append(out, "IS_SANDBOX=1")
 	}
+	// This machine's proxy setting, read at each run; extra (a provider's
+	// own proxy) comes after it and wins.
+	out = netproxy.Apply(out)
 	return append(out, extra...)
 }
 

@@ -29,6 +29,11 @@ func TestReadPaddockNote(t *testing.T) {
 		{"[Paddock consult] c-1 — lead asks", MarkReview, "consult", false},
 		{"[Paddock settings] The person changed your settings.", MarkBrief, "settings", false},
 		{"[Paddock] Parts of this work were split off", "", "", false},
+		{"[Paddock] The person denied your request (x). Their reason: no", "", "", false},
+		{"[Paddock workflow run_0a1b2c3d4e5f · stage 2]\nPipeline stage 2 of 3: build.", MarkBrief, "workflow", false},
+		// Since 0.0.7: a run's brief and a denial.
+		{"[Paddock brief] From the rule \"CI\" (run_0a1b2c3d4e5f · task 1):\n\nfix it", MarkBrief, "brief", false},
+		{"[Paddock brief] The person denied your request (x). Their reason: no", MarkBrief, "brief", false},
 	} {
 		n, ok := ReadPaddockNote(c.text)
 		if !ok || n.Kind != c.kind || n.Mark != c.mark || n.Messages != c.messages || n.Body == "" || n.Body[0] == ' ' {

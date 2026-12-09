@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // Info is what is known of one model (or group); a zero field is unknown.
@@ -252,7 +254,7 @@ func Fetch(ctx context.Context, base string) ([]Listed, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netproxy.Local.Do(req) // the gateway: never through a proxy
 	if err != nil {
 		return nil, err
 	}

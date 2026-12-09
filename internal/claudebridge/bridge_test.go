@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"paddock/internal/claudebridge/fakeclaude"
+	"paddock/internal/netproxy"
 	"paddock/internal/translate"
 )
 
@@ -214,6 +215,33 @@ func TestCleanEnvDropsOtherHomes(t *testing.T) {
 	env := cleanEnv([]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR=/elsewhere", "CLAUDE_CONFIG_DIR=/other", "KEEP=1"}, nil, "/mine")
 	joined := strings.Join(env, "\n")
 	if strings.Contains(joined, "/elsewhere") || strings.Contains(joined, "/other") || !strings.Contains(joined, "CLAUDE_CONFIG_DIR=/mine") || !strings.Contains(joined, "KEEP=1") {
+		t.Fatalf("env %v", env)
+	}
+}
+
+// A run gets this machine's proxy setting in place of the gateway's
+// inherited variables, with loopback kept direct; a provider's own proxy
+// (extra) wins.
+func TestCleanEnvProxy(t *testing.T) {
+	home := t.TempDir()
+	netproxy.SetHome(home)
+	t.Cleanup(func() { netproxy.SetHome("") })
+	if err := netproxy.Save(home, netproxy.Setting{Mode: netproxy.ModeCustom, URL: "http://127.0.0.1:7890"}); err != nil {
+		t.Fatal(err)
+	}
+	env := cleanEnv([]string{"HTTPS_PROXY=http://inherited:1", "https_proxy=http://inherited:1"}, nil, "")
+	joined := strings.Join(env, "\n")
+	if strings.Contains(joined, "inherited") || !strings.Contains(joined, "HTTPS_PROXY=http://127.0.0.1:7890") || !strings.Contains(joined, "NO_PROXY=127.0.0.1,localhost,::1") {
+		t.Fatalf("env %v", env)
+	}
+	env = cleanEnv(nil, netproxy.EnvFor("http://own:3128"), "")
+	last := "" // exec uses the last value of a name
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "HTTPS_PROXY=") {
+			last = kv
+		}
+	}
+	if last != "HTTPS_PROXY=http://own:3128" {
 		t.Fatalf("env %v", env)
 	}
 }

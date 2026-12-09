@@ -150,7 +150,7 @@ func (s *scheduler) fire(r *Rule, c *Cron, now time.Time) {
 	}
 	r.Skipped += onTime + missed - n
 	for i := 0; i < n; i++ {
-		if _, err := s.e.fireLocked(r, nil, false); err != nil {
+		if _, err := s.e.fireLocked(r, nil, false, nil); err != nil {
 			if _, ok := err.(errOverlap); !ok {
 				break
 			}

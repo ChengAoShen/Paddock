@@ -42,7 +42,7 @@ const (
 	DoTask    = "task"
 	DoGoal    = "goal"
 	DoHandoff = "handoff"
-	DoReview  = "review" // not available yet
+	DoReview  = "review" // the place's changes reviewed (What.Review: what and who)
 )
 
 // AutoWhen is what fires a rule (the Hub's JSON).
@@ -87,6 +87,9 @@ type AutoWhere struct {
 type AutoWhat struct {
 	Do   string `json:"do"`
 	Text string `json:"text,omitempty"`
+	// Review is what a review looks at and who reviews (the review
+	// sheet's choices; nil: the uncommitted changes, by the agent itself).
+	Review *ReviewInput `json:"review,omitempty"`
 }
 
 // AutoRule is one rule and what it has done.

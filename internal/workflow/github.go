@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/netproxy"
 )
 
 // GitHub answers GitHub REST API GETs. Requests are conditional: given the
@@ -44,7 +46,7 @@ type GitHubClient struct {
 // NewGitHubClient makes a client.
 func NewGitHubClient(c *http.Client) *GitHubClient {
 	if c == nil {
-		c = http.DefaultClient
+		c = netproxy.Client(0)
 	}
 	return &GitHubClient{Base: "https://api.github.com", HTTP: c}
 }
