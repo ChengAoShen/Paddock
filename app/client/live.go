@@ -414,7 +414,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	for _, s := range sessions {
 		repo := s.Repo
 		if repo == "" {
-			repo = s.Dir
+			repo = checkoutOf(s.Dir)
 		}
 		pid := "p:" + repo
 		if !projects[pid] {
@@ -886,4 +886,16 @@ read:
 		out = out[len(out)-limit:]
 	}
 	return out, nil
+}
+
+// checkoutOf is the project checkout a session's directory belongs to: a
+// directory inside one of Paddock's worktrees (<repo>/.paddock/worktrees/
+// <id>, where a review workflow's reviewer works in the author's tree
+// without a repo of its own) is the repo's; any other is itself.
+func checkoutOf(dir string) string {
+	sep := string(filepath.Separator)
+	if i := strings.LastIndex(dir, sep+".paddock"+sep+"worktrees"+sep); i > 0 {
+		return dir[:i]
+	}
+	return dir
 }
