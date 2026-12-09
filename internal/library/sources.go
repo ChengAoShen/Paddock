@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -180,6 +181,9 @@ type Listing struct {
 	Instructions int          `json:"instructions"` // bytes of AGENTS.md
 	MCP          []MCPEntry   `json:"mcp"`
 	Skills       []SkillEntry `json:"skills"`
+	// InstructionsIn are the agents whose instructions file holds the
+	// library's block, as the last sync left them.
+	InstructionsIn []string `json:"instructions_in,omitempty"`
 }
 
 // MCPEntry is a library server.
@@ -188,6 +192,8 @@ type MCPEntry struct {
 	Server Server      `json:"server"`
 	Runs   string      `json:"runs,omitempty"`
 	Source *Provenance `json:"source,omitempty"` // nil: written by hand
+	// Agents are the agents the last sync gave it to.
+	Agents []string `json:"agents,omitempty"`
 }
 
 // SkillEntry is a library skill.
@@ -197,9 +203,13 @@ type SkillEntry struct {
 	Source      *Provenance `json:"source,omitempty"`
 	// Edited: its files differ from what was imported.
 	Edited bool `json:"edited,omitempty"`
+	// Agents are the agents the last sync gave it to.
+	Agents []string `json:"agents,omitempty"`
 }
 
-// List is the library at Dir(e).
+// List is the library at Dir(e), with what the last sync gave to which
+// agent. Literal values in a server's env and headers are masked: the
+// listing is shown and printed, and those are often keys.
 func List(e agentcfg.Env) (*Listing, error) {
 	dir := Dir(e)
 	l, err := Load(dir)
@@ -210,9 +220,24 @@ func List(e agentcfg.Env) (*Listing, error) {
 	if err != nil {
 		return nil, err
 	}
+	st, err := loadState(e)
+	if err != nil {
+		return nil, err
+	}
+	gaveTo := func(has func(g *given) bool) []string {
+		var ids []string
+		for _, id := range sortedKeys(st) {
+			if has(st[id]) {
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
 	out := &Listing{Dir: dir, Instructions: len(l.Instructions), MCP: []MCPEntry{}, Skills: []SkillEntry{}}
+	out.InstructionsIn = gaveTo(func(g *given) bool { return g.Instructions != "" })
 	for _, n := range sortedKeys(l.Servers) {
-		m := MCPEntry{Name: n, Server: l.Servers[n], Runs: commandLine(l.Servers[n])}
+		m := MCPEntry{Name: n, Server: masked(l.Servers[n]), Runs: commandLine(masked(l.Servers[n])),
+			Agents: gaveTo(func(g *given) bool { return slices.Contains(g.MCP, n) })}
 		if p, ok := src.MCP[n]; ok {
 			m.Source = &p
 		}
@@ -220,7 +245,7 @@ func List(e agentcfg.Env) (*Listing, error) {
 	}
 	for _, n := range l.Skills {
 		sd := filepath.Join(dir, "skills", n)
-		s := SkillEntry{Name: n}
+		s := SkillEntry{Name: n, Agents: gaveTo(func(g *given) bool { return slices.Contains(g.Skills, n) })}
 		if fm, _, err := readSkillMD(sd); err == nil {
 			s.Description = fm["description"]
 		}
@@ -233,6 +258,30 @@ func List(e agentcfg.Env) (*Listing, error) {
 		out.Skills = append(out.Skills, s)
 	}
 	return out, nil
+}
+
+// Masked is how a literal secret shows in the listing.
+const Masked = "••••••"
+
+// masked is s with every literal value of its env and headers hidden;
+// references (${VAR}) stay, they are not secrets.
+func masked(s Server) Server {
+	hide := func(m map[string]string) map[string]string {
+		if len(m) == 0 {
+			return m
+		}
+		out := make(map[string]string, len(m))
+		for k, v := range m {
+			if v == "" || strings.Contains(v, "${") {
+				out[k] = v
+			} else {
+				out[k] = Masked
+			}
+		}
+		return out
+	}
+	s.Env, s.Headers = hide(s.Env), hide(s.Headers)
+	return s
 }
 
 // Remove takes a server ("mcp") or a skill ("skill") out of the library.

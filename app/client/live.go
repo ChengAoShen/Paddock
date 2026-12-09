@@ -315,6 +315,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		nodes    []NodeStatus
 		nerr     error
 		sec      *secretaryWire
+		lib      []LibraryItem
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
@@ -348,6 +349,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			defs, _ = l.agentd.Defaults(ctx)
 			nodes, nerr = l.agentd.Nodes(ctx)
 			sec, _ = l.agentd.secretary(ctx) // nil when this agentd has no secretary (secretary.go)
+			lib = l.agentd.Library(ctx)
 		}
 	}()
 	wg.Wait()
@@ -383,6 +385,9 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	}
 
 	w.Workflows = wfs
+	if lib != nil {
+		w.Library = lib
+	}
 	w.Defaults = defs
 	if w.Defaults == nil {
 		w.Defaults = map[string]AgentDefault{}
@@ -414,6 +419,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			p.Wiring = "unwired"
 		}
 		p.Tunable, p.UserDefaultMode = a.Tunable, a.UserDefaultMode
+		p.NoMCP, p.GatewayOnly, p.SignIn = a.NoMCP, a.GatewayOnly, a.SignIn
 		if r := a.Reported; r != nil {
 			p.Reported = &AgentReported{Modes: r.Modes, Models: r.Models, Options: configOptions(r.Options), Capabilities: r.Capabilities}
 		}

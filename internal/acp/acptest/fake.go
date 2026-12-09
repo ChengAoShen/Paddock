@@ -168,6 +168,10 @@ const CapsEnv = "PADDOCK_FAKE_ACP_CAPS"
 // answers when the goal's turn ends).
 const NoGoalEnv = "PADDOCK_FAKE_ACP_NO_GOAL"
 
+// AuthHangEnv, when "1", makes the fake agent ask for a sign-in at
+// session/new and never answer authenticate.
+const AuthHangEnv = "PADDOCK_FAKE_ACP_AUTH_HANG"
+
 // options are the session's config options as they now are.
 func (a *agent) options(sid string) []any {
 	a.mu.Lock()
@@ -317,8 +321,15 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		}
 		return map[string]any{}, nil
 	case "authenticate":
+		if os.Getenv(AuthHangEnv) == "1" {
+			<-ctx.Done() // as a signed-out Qoder CLI: never answers
+			return nil, ctx.Err()
+		}
 		return map[string]any{}, nil
 	case "session/new", "session/load":
+		if os.Getenv(AuthHangEnv) == "1" {
+			return nil, &acp.RPCError{Code: acp.CodeAuthRequired, Message: "Authentication required"}
+		}
 		var req acp.LoadSessionRequest
 		_ = json.Unmarshal(params, &req)
 		id := req.SessionID
