@@ -136,11 +136,14 @@ func Start(opts Options) (*Client, error) {
 	if w, ok := opts.Handler.(TerminalWatcher); ok {
 		c.term.watch = w.TerminalOutput
 	}
-	c.conn = NewConn(stdout, stdin, Handlers{Request: c.serve, Notify: c.notify})
+	started := time.Now()
+	c.log.Debug("agent process started", "pid", cmd.Process.Pid, "command", filepath.Base(opts.Command), "args", logArgs(opts.Args), "env", envNames(opts.Env))
+	c.conn = NewConn(stdout, stdin, Handlers{Request: c.timedServe, Notify: c.notify})
 	go func() {
 		<-c.conn.Done()
 		_ = stdin.Close()
 		_ = cmd.Wait()
+		c.log.Debug("agent process ended", "pid", cmd.Process.Pid, "state", cmd.ProcessState.String(), "ran", time.Since(started).Round(time.Millisecond))
 		c.term.closeAll()
 		close(c.exit)
 	}()
@@ -512,7 +515,9 @@ func (c *Client) SetModelID(ctx context.Context, sessionID, id string) error {
 
 // call fails fast if the agent process is gone.
 func (c *Client) call(ctx context.Context, method string, params, out any) error {
+	start := time.Now()
 	err := c.conn.Call(ctx, method, params, out)
+	c.log.Debug("acp call", "method", method, "took", time.Since(start).Round(time.Millisecond), "err", err)
 	if errors.Is(err, ErrClosed) {
 		if e := c.ExitErr(); e != nil {
 			return fmt.Errorf("%s: %w", method, e)

@@ -141,6 +141,7 @@ func main() {
 		if err != nil || dir == "" {
 			dir = filepath.Join(os.TempDir(), "paddock")
 		}
+		startLog(dir)
 		link.dir = dir // before settings: whether a Hub is paired decides the sample
 		settings.load(dir)
 		applyTheme(settings.get().Theme)
