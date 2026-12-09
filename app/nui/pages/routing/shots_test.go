@@ -1,7 +1,6 @@
 package routing
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // TestRoutingShots renders the page to PNGs: ROUTING_SHOTS=<dir>.
@@ -36,14 +36,7 @@ func TestRoutingShots(t *testing.T) {
 			for range 4 {
 				tt.Frame()
 			}
-			f, err := os.Create(filepath.Join(dir, "routing-"+s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "routing-"+s.name+".png"), tt.Image())
 		})
 	}
 }

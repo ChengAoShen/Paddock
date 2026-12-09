@@ -1,7 +1,6 @@
 package nui_test
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // memState is a backend with UIState kept in memory, as the shell keeps
@@ -165,14 +165,7 @@ func TestListShots(t *testing.T) {
 }
 
 func shot(t *testing.T, tt *ui.Tester, path string) {
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, tt.Image()); err != nil {
-		t.Fatal(err)
-	}
+	nuitest.SavePNG(t, path, tt.Image())
 }
 
 // A tree row's menu opens its dialogs, and a rename reaches the source.

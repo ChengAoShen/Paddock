@@ -175,9 +175,6 @@ func (a *App) Workspace() *client.Workspace {
 	return a.ws
 }
 
-// WorkspaceErr is why the workspace could not be read (nil when it was).
-func (a *App) WorkspaceErr() error { return a.wsErr }
-
 // Refresh reads the workspace again now (after an action).
 func (a *App) Refresh() { a.reloadWorkspace() }
 

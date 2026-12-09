@@ -1,7 +1,6 @@
 package session
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // The waiting card says it once: who rests until when, and Stop waiting
@@ -50,9 +50,7 @@ func TestAllowanceCardOnce(t *testing.T) {
 		t.Errorf("Stop waiting is not on the account's row: %v, %v", rest, stop)
 	}
 	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
-		f, _ := os.Create(filepath.Join(dir, "allowance-card.png"))
-		png.Encode(f, tt.Image())
-		f.Close()
+		nuitest.SavePNG(t, filepath.Join(dir, "allowance-card.png"), tt.Image())
 	}
 	_ = nui.T
 }

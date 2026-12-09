@@ -2,7 +2,6 @@ package quotas
 
 import (
 	"context"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // printSample is the sample whose Claude account ran in -p mode.
@@ -77,14 +77,7 @@ func TestSubsShots(t *testing.T) {
 					tt.Frame()
 				}
 			}
-			f, err := os.Create(filepath.Join(dir, "subs-"+s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "subs-"+s.name+".png"), tt.Image())
 		})
 	}
 }

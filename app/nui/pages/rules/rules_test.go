@@ -2,7 +2,6 @@ package rules
 
 import (
 	"context"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
@@ -283,14 +283,7 @@ func TestShots(t *testing.T) {
 			tt := ui.NewTester(view, s.w, s.h)
 			tt.SetScale(2)
 			frames(tt, 4)
-			f, err := os.Create(filepath.Join(dir, "rules-"+s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "rules-"+s.name+".png"), tt.Image())
 		})
 	}
 }

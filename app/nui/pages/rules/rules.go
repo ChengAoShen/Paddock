@@ -10,6 +10,7 @@
 package rules
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"path"
@@ -212,7 +213,7 @@ func lastRun(c *ui.Context, r client.AutoRule) {
 	k := nui.Tok(c)
 	if !r.LastRun.IsZero() {
 		ui.Row(c).Gap(6).Children(func() {
-			nui.StatusDot(c, nonEmpty(r.LastStatus, client.StatusDone), 7)
+			nui.StatusDot(c, cmp.Or(r.LastStatus, client.StatusDone), 7)
 			ui.Text(c, statusText(r.LastStatus)+" · "+nui.AgoText(r.LastRun)).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Tooltip(nui.FullTime(r.LastRun))
 		})
 	} else {
@@ -261,7 +262,7 @@ func runsView(c *ui.Context, p *nui.Page, w *client.Workspace) {
 					nui.StatusDot(c, r.Status, 7)
 					when := ui.Text(c, nui.RunTime(r.Started, true)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(nui.FullTime(r.Started))
 					when.Width(96).Shrink(0)
-					name := nui.T(nonEmpty(r.RuleName, runKind(r.Kind)))
+					name := nui.T(cmp.Or(r.RuleName, runKind(r.Kind)))
 					if narrow(c, p) {
 						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
@@ -315,15 +316,6 @@ func runKind(k string) string {
 	return "Run"
 }
 
-func nonEmpty[T ~string](xs ...T) T {
-	for _, x := range xs {
-		if x != "" {
-			return x
-		}
-	}
-	return ""
-}
-
 func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
@@ -373,7 +365,7 @@ func WhenText(w *client.Workspace, x client.AutoWhen) string {
 	case client.WhenSchedule:
 		return cronText(x.Cron)
 	case client.WhenGit:
-		return nui.T("New commits on {0}", nonEmpty(x.Branch, nui.T("the current branch")))
+		return nui.T("New commits on {0}", cmp.Or(x.Branch, nui.T("the current branch")))
 	case client.WhenGitHub:
 		if len(x.Events) == 1 && x.Events[0] == "pr_opened" {
 			return nui.T("A pull request is opened")

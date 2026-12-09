@@ -3,7 +3,6 @@ package boardtest
 import (
 	"context"
 	"fmt"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/app/nui/pages/board/graph"
 )
 
@@ -72,10 +72,7 @@ func TestGraphSelectedShots(t *testing.T) {
 			step(30)
 			tt.SetScale(2)
 			tt.Frame()
-			if f, err := os.Create(filepath.Join(dir, fmt.Sprintf("graph-selected-%s-%d.png", lang, sz[0]))); err == nil {
-				png.Encode(f, tt.Image())
-				f.Close()
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("graph-selected-%s-%d.png", lang, sz[0])), tt.Image())
 			a.Close()
 			b.Close()
 		}

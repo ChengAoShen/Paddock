@@ -1,7 +1,6 @@
 package session
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // allowOnce answers the first approval card in sight with Allow once.
@@ -99,14 +99,7 @@ func TestColumnShots(t *testing.T) {
 				s.do(t, tt)
 			}
 			frames(tt, 6)
-			f, err := os.Create(filepath.Join(dir, s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, s.name+".png"), tt.Image())
 		})
 	}
 }

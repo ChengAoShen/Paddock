@@ -48,9 +48,6 @@ type timelineState struct {
 	ppm    float64 // pixels per millisecond; 0 until fitted
 	scroll ui.ScrollState
 	width  float32
-	// scrollTo is a scroll to make once the new zoom is laid out (-1:
-	// none, +Inf: the right end).
-	scrollTo float64
 }
 
 type tlRowT struct {
@@ -260,7 +257,7 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 				zoomAt(math.Exp(-float64(ev.DY)*rate), ev.X-tlHead)
 				return true
 			}
-			return false
+			return nui.ScrollSideways(&ts.scroll, ev)
 		})
 		ts.width = sc.Bounds().W - nui.ScrollGutter
 		sc.Children(func() {

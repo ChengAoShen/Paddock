@@ -129,39 +129,6 @@ func setConfig(p *nui.Page, id, option string, value any) {
 	}, func() { p.App.Reload("session:" + id) })
 }
 
-// ownsModel reports whether the session's agent offers model itself and
-// runs, so the model can be switched in place (the agent's own model
-// option) instead of by a handoff.
-func ownsModel(d *client.SessionDetail, model string) bool {
-	if !agentRuns(d) {
-		return false
-	}
-	for _, m := range d.Models {
-		if m.Value == model {
-			return true
-		}
-	}
-	return false
-}
-
-// agentRuns reports whether the session's agent is there to switch.
-func agentRuns(d *client.SessionDetail) bool {
-	switch d.Agent.Status {
-	case client.StatusStopped, client.StatusError, client.StatusDone, client.StatusQueued:
-		return false
-	}
-	return true
-}
-
-// switchesInPlace reports whether the running session switches to model
-// in place: a row of its own, the row that runs one of the pool's models
-// (client.ModelRowFor), or any pool model through a built-in driver
-// (client.PoolModelInPlace). Any other model is a handoff to a new
-// session started on it, which an adapter takes at launch.
-func switchesInPlace(d *client.SessionDetail, model string) bool {
-	return nui.SeatInPlace(d.Agent, d.Models, model)
-}
-
 // handedOff reports whether the session was handed off: its work goes on
 // in another, and it is not switched, resumed or handed off again.
 func handedOff(d *client.SessionDetail) bool { return d.Agent.HandedTo != "" }

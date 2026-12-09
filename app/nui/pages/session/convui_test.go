@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +13,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // convSample is the sample whose Backend conversation has two finished
@@ -174,14 +174,7 @@ func TestConvShots(t *testing.T) {
 			}
 			tt.Frame()
 			tt.Frame()
-			f, err := os.Create(filepath.Join(dir, "conv-"+tc.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "conv-"+tc.name+".png"), tt.Image())
 		})
 	}
 }

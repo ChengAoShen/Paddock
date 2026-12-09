@@ -205,8 +205,6 @@ func revealX(x, area, cw float32, i int) (float32, bool) {
 	return x, false
 }
 
-func abs(v float32) float32 { return max(v, -v) }
-
 // columns lays out the columns of conversations.
 func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	if c.Shortcut(ui.Cmd, ui.KeyW) { // the menu's ⌘W, where the menu bar does not take it
@@ -255,17 +253,8 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 		}
 	}
 	row.Children(func() {
-		sc := ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch).TrackScroll(&cs.scroll)
-		// A sideways wheel or swipe scrolls the row. The window's handler
-		// (back and forward, frame.go) would take it first otherwise:
-		// handlers see a scroll before any scroll container does.
-		sc.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind != ui.InputScroll || abs(ev.DX) <= abs(ev.DY) {
-				return false
-			}
-			cs.scroll.X = min(max(cs.scroll.X+ev.DX, 0), cs.scroll.MaxX)
-			return true
-		})
+		// A sideways wheel or swipe scrolls the row (nui.Sideways).
+		sc := nui.ScrollX(c, &cs.scroll).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch)
 		sc.Children(func() {
 			// A column's ⋯ may close one while they are built.
 			for i, id := range slices.Clone(cs.ids) {

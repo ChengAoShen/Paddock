@@ -199,6 +199,8 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	sub := b.items
 	sub.md.Theme, sub.md.OnLink = st.md.Theme, st.md.OnLink
 	sub.mdSoft.Theme, sub.mdSoft.OnLink = st.mdSoft.Theme, st.mdSoft.OnLink
+	nui.SidewaysCode(&sub.md)
+	nui.SidewaysCode(&sub.mdSoft)
 	full := nui.Can(w, "full")
 
 	ui.Row(c).Padding(12, 12, 8, 16).Gap(8).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {

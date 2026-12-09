@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"image/png"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +18,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/internal/hubserve"
 	"paddock/internal/pairing"
 )
@@ -262,12 +262,7 @@ func hubGone(t *testing.T, way string, connected bool) {
 			for _, page := range []string{"devices?area=machines", "devices?area=phones", "settings"} {
 				run("/"+page, 300*time.Millisecond)
 				name := strings.NewReplacer("?area=", "-").Replace(page)
-				f, err := os.Create(filepath.Join(dir, "hubgone-zh-"+name+"-"+v.name+".png"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				png.Encode(f, tt.Image())
-				f.Close()
+				nuitest.SavePNG(t, filepath.Join(dir, "hubgone-zh-"+name+"-"+v.name+".png"), tt.Image())
 			}
 		}
 	}

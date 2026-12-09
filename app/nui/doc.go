@@ -30,6 +30,8 @@
 //	  icons.go      Icon, IconFill (Material Symbols by name, icons_gen.go), Logo, Mark
 //	  i18n.go       T, AgentdText; the Chinese in zh_gen.go and zh_native*.go
 //	  format.go     Ago, AgoText
+//	  scrollx.go    ScrollX, Sideways: what scrolls sideways (frame.go keeps
+//	                the rest of a sideways swipe from going back)
 //	nui/pages/<page>/   one package per page, registered in init
 //	nui/pages/all/      imports every page (add yours there)
 //

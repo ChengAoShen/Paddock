@@ -1,7 +1,6 @@
 package newtask_test
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // A step's program and model are the seat picker every place shares: a
@@ -73,12 +73,7 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 	}
 	tt.SetScale(2)
 	tt.Frame()
-	f, err := os.Create(filepath.Join(dir, name+".png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	png.Encode(f, tt.Image())
+	nuitest.SavePNG(t, filepath.Join(dir, name+".png"), tt.Image())
 }
 
 func itoa(n int) string {

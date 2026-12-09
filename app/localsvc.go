@@ -50,9 +50,3 @@ func bundledCLI() string {
 	}
 	return p
 }
-
-func stopLocal() {
-	if localSvc != nil {
-		localSvc.Close()
-	}
-}

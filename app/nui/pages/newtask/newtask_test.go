@@ -2,7 +2,6 @@ package newtask_test
 
 import (
 	"context"
-	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +13,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/newtask"
 )
 
@@ -221,14 +221,7 @@ func TestShots(t *testing.T) {
 				}
 				frames(tt, 3)
 			}
-			f, err := os.Create(filepath.Join(dir, "native-"+tc.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "native-"+tc.name+".png"), tt.Image())
 		})
 	}
 }

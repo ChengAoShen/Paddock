@@ -2,7 +2,6 @@ package nui_test
 
 import (
 	"context"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // The Routing & groups page over the sample workspace: the flow, the
@@ -324,14 +324,7 @@ func TestRoutingShots(t *testing.T) {
 				s.do(a, src, tt)
 				settle(tt)
 			}
-			f, err := os.Create(filepath.Join(dir, "routing-"+s.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "routing-"+s.name+".png"), tt.Image())
 		})
 	}
 }

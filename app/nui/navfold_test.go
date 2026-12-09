@@ -2,7 +2,6 @@ package nui_test
 
 import (
 	"context"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
 )
 
@@ -102,10 +102,7 @@ func TestSidebarFoldShots(t *testing.T) {
 		save := func(name string) {
 			tt.SetScale(2)
 			tt.Frame()
-			if f, err := os.Create(filepath.Join(dir, name+"-"+strconv.Itoa(w)+".png")); err == nil {
-				png.Encode(f, tt.Image())
-				f.Close()
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, name+"-"+strconv.Itoa(w)+".png"), tt.Image())
 			tt.SetScale(1)
 			tt.Frame()
 		}

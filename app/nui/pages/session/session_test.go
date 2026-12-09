@@ -18,6 +18,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // newApp is the App over the sample workspace (standing still), loading
@@ -533,14 +534,7 @@ func TestShots(t *testing.T) {
 			}
 			tt.Frame()
 			tt.Frame()
-			f, err := os.Create(filepath.Join(dir, "native-"+tc.name+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			nuitest.SavePNG(t, filepath.Join(dir, "native-"+tc.name+".png"), tt.Image())
 		})
 	}
 }
