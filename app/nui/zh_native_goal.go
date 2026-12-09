@@ -13,6 +13,11 @@ func init() {
 		"The agent stopped without saying the goal was met": "Agent 停下了，但没有说目标已达成",
 		"The check failed after the agent said it was done": "Agent 说已完成，但检查没有通过",
 		"{0}: {1}": "{0}：{1}",
+		// The check command (the goal dialog, the new-task goal card, the strip)
+		"Check command (optional)":                                  "检查命令（可选）",
+		"Run in this folder; the goal is met only when it exits 0.": "在这个文件夹里运行，退出码为 0 才算达成。",
+		"Checking…": "检查中…",
+		"The check failed {0} times; the agent goes on": "检查没有通过（{0} 次），Agent 继续做",
 	} {
 		zhNative[en] = zh
 	}

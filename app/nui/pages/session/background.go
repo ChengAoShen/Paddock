@@ -44,9 +44,10 @@ type bgState struct {
 }
 
 type goalAsk struct {
-	text string
-	edit bool
-	open bool
+	text  string
+	check string // the optional check command
+	edit  bool
+	open  bool
 }
 
 func bgOps(s client.Source) (client.BackgroundOps, error) {
@@ -362,7 +363,7 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 			return
 		}
 		ga.open = false
-		goalNow(p, d, client.GoalSet, v)
+		goalNow(p, d, client.GoalSet, v, ga.check)
 	}
 	nui.GuardDialog(c, &ga.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(ga.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
@@ -371,6 +372,11 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
 			nui.Faint(c, nui.T("The agent keeps working toward it until it is done, paused or stopped."))
 			ui.TextArea(c, &ga.text).Lines(3, 8).FillWidth().AutoFocus().Label(nui.T("Objective")).Placeholder(nui.T("What should be true when the agent is done?"))
+			ui.Column(c).Gap(6).Children(func() {
+				ui.Text(c, nui.T("Check command (optional)")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text2)
+				ui.TextInput(c.Key("check"), &ga.check).FillWidth().Font(nui.Mono).Label(nui.T("Check command (optional)")).Placeholder(nui.T("Check command (optional)"))
+				nui.Faint(c, nui.T("Run in this folder; the goal is met only when it exits 0."))
+			})
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
 					ga.open = false
@@ -407,7 +413,7 @@ func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if nui.MenuLine(m.Item(label), "result", label, nui.T("The agent keeps working toward it")).Chosen() {
 			ga := &goalAsk{open: true}
 			if d.Goal != nil {
-				ga.text, ga.edit = d.Goal.Objective, true
+				ga.text, ga.check, ga.edit = d.Goal.Objective, d.Goal.Check, true
 			}
 			st.bg.goal = ga
 		}

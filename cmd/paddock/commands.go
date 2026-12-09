@@ -14,6 +14,9 @@ import (
 type command struct {
 	usage string
 	run   func(cfg *config.Config, log *slog.Logger, args []string)
+	// hidden: left out of the help list (an old name that only says
+	// where its work went).
+	hidden bool
 }
 
 var commands = map[string]command{}
@@ -22,10 +25,17 @@ func register(name, usage string, run func(cfg *config.Config, log *slog.Logger,
 	commands[name] = command{usage: usage, run: run}
 }
 
+// registerHidden registers a command the help list leaves out.
+func registerHidden(name, usage string, run func(cfg *config.Config, log *slog.Logger, args []string)) {
+	commands[name] = command{usage: usage, run: run, hidden: true}
+}
+
 func extraNames() string {
 	var names []string
-	for n := range commands {
-		names = append(names, n)
+	for n, c := range commands {
+		if !c.hidden {
+			names = append(names, n)
+		}
 	}
 	sort.Strings(names)
 	if len(names) == 0 {
@@ -97,8 +107,8 @@ func printHelp(topic string) {
 	for n := range builtinUsage {
 		names = append(names, n)
 	}
-	for n := range commands {
-		if _, dup := builtinUsage[n]; !dup {
+	for n, c := range commands {
+		if _, dup := builtinUsage[n]; !dup && !c.hidden {
 			names = append(names, n)
 		}
 	}

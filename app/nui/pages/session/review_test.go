@@ -1,11 +1,14 @@
 package session
 
 import (
+	"context"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -210,6 +213,81 @@ func TestForkDialog(t *testing.T) {
 	if len(a.Workspace().Agents) != before+1 {
 		t.Fatalf("no fork: %d agents, were %d", len(a.Workspace().Agents), before)
 	}
+}
+
+// failedReview is the sample with a review in a-lead whose reviewer's turn
+// failed; Retry is recorded.
+type failedReview struct {
+	*client.Mock
+	retried []string
+}
+
+func (f *failedReview) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
+	d, err := f.Mock.Session(ctx, id)
+	if d != nil && id == "a-lead" {
+		r := &client.Review{ID: "rv-x", Target: "the uncommitted changes", By: "Backend", Program: "codex", Model: "gpt-5.5",
+			Error: "upstream 529: the model is overloaded"}
+		if len(f.retried) > 0 {
+			r.Error, r.Running = "", true
+		}
+		d.Items = append(d.Items, client.Item{ID: "review-rv-x", Kind: "review", Time: time.Now(), Review: r})
+	}
+	return d, err
+}
+
+func (f *failedReview) RetryReview(ctx context.Context, id, rid string) error {
+	f.retried = append(f.retried, id+"/"+rid)
+	return nil
+}
+
+// A review whose reviewer's turn failed shows that it did not finish and
+// why, no findings and no Send back; Retry asks again.
+func TestReviewDidNotFinish(t *testing.T) {
+	var src *failedReview
+	a, _ := newAppOn(t, func(m *client.Mock) client.Source { src = &failedReview{Mock: m}; return src }, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 40)
+	if !tt.HasText("The review did not finish: upstream 529: the model is overloaded") || !tt.HasText("Did not finish") {
+		t.Fatalf("no failed card: %q", tt.Texts())
+	}
+	if tt.HasText("Send back") {
+		t.Fatal("Send back on a review that did not finish")
+	}
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	frames(tt, 3)
+	if len(src.retried) != 1 || src.retried[0] != "a-lead/rv-x" {
+		t.Fatalf("retried %q", src.retried)
+	}
+}
+
+// Pictures in Chinese (REVIEW_SHOTS=dir) of a review that did not finish,
+// wide and narrow.
+func TestReviewDidNotFinishShots(t *testing.T) {
+	dir := os.Getenv("REVIEW_SHOTS")
+	if dir == "" {
+		t.Skip("REVIEW_SHOTS not set")
+	}
+	for _, w := range []int{1440, 520} {
+		a, _ := newAppOn(t, func(m *client.Mock) client.Source { return &failedReview{Mock: m} }, "/session/a-lead", false)
+		nui.SetLang("zh")
+		client.Language, client.EnglishRoles = "zh", false
+		a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
+		tt := ui.NewTester(a.View, w, 900)
+		tt.SetScale(2)
+		frames(tt, 40)
+		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("review-not-finished-%d.png", w)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	nui.SetLang("en")
+	client.Language, client.EnglishRoles = "en", true
 }
 
 // Pictures in Chinese for a look (REVIEW_SHOTS=dir): the review sheet, a

@@ -40,7 +40,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		if !f.inited {
 			f.inited = true
-			f.members = membersFor(w, f.workflow(), f.starts)
+			f.members = membersFor(w, f.workflow())
 			want := p.Query("project")
 			f.project = "new"
 			if len(w.Projects) > 0 {
@@ -69,13 +69,15 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(16).Children(func() { steps(c, p, w, f) })
 				// Held in view while the steps scroll: Start stays at hand
 				// however many agents the team has.
-				ui.Column(c).Width(nui.AsideW).Shrink(0).Gap(16).Sticky().Top(16).Children(func() { side(c, p, w, f, false) })
+				ui.Column(c).Width(nui.AsideW).Shrink(0).Gap(16).Sticky().Top(16).Children(func() { side(c, p, w, f) })
 			})
 			return
 		}
+		// One column: the start card comes after the steps, in the flow
+		// (pinned over them it hid their last rows).
 		ui.Column(c).Gap(16).Children(func() {
 			steps(c, p, w, f)
-			side(c, p, w, f, true)
+			side(c, p, w, f)
 		})
 	})
 }
@@ -100,12 +102,6 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 		step(nui.T("Workflow"))
 		workflowCards(c, p, w, f)
 	})
-	if !isTeam(kind) && kind != kPipeline && kind != kGoal {
-		card(c, "rules").Children(func() {
-			step(nui.T("Rules"))
-			rulesStep(c, w, f, kind)
-		})
-	}
 	if kind == kPipeline {
 		card(c, "stages").Children(func() {
 			step(nui.T("Stages"))
@@ -119,12 +115,7 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	}
 	card(c, "prompt").Children(func() {
 		label := nui.T("Prompt")
-		switch kind {
-		case kSchedule, kTrigger:
-			label = nui.T("What each run does")
-		case kWatch:
-			label = nui.T("What to do on a change")
-		case kGoal:
+		if kind == kGoal {
 			label = nui.T("Goal")
 		}
 		step(label)
@@ -268,9 +259,6 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 			xx := x
 			b.Children(func() {
 				nui.Well(c).Height(72).Margin(-2, -2, 0, -2).Radius(nui.RTag).Center().Children(func() {
-					if mk == kAuto {
-						mk = kSchedule // a run on each time
-					}
 					MiniTree(c, mk, colors)
 				})
 				ui.Row(c).Gap(4).Children(func() {
@@ -295,7 +283,7 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 
 func choose(w *client.Workspace, f *form, x workflow) {
 	f.wfID, f.saving = x.ID, nil
-	f.members = membersFor(w, x, f.starts)
+	f.members = membersFor(w, x)
 	if x.Preset != nil {
 		// A template keeps its advisor; one saved without (or before
 		// advisors) has none.
@@ -385,8 +373,6 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	switch {
 	case kind == kSolo:
 		ph = nui.T("What should the agent do? You can leave it empty")
-	case kind == kWatch:
-		ph = nui.T("e.g. Fix CI and answer reviews until it is merged")
 	case kind == kGoal:
 		ph = nui.T("What should be true when it is done?")
 	}
@@ -422,6 +408,10 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	}
 	if f.note != "" {
 		nui.Faint(c, f.note)
+	}
+	if kind == kGoal {
+		nui.TextBox(c.Key("check"), &f.check, nui.T("Check command (optional)")).Font(nui.Mono)
+		nui.Faint(c, nui.T("Run in this folder; the goal is met only when it exits 0."))
 	}
 	if len(f.images) > 0 {
 		ui.Row(c).Wrap().Gap(8).Children(func() {
@@ -472,9 +462,8 @@ func addFiles(f *form, paths []string) {
 
 // ── The right column ────────────────────────────────────────
 
-// side is the preview and the start card; pin keeps the start card at the
-// bottom of the view while the steps above it scroll (one column).
-func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
+// side is the preview and the start card.
+func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	k := nui.Tok(c)
 	kind, team := f.kind(), f.team()
 	if team == "" {
@@ -510,11 +499,7 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 			preview(c, w, f, kind, team)
 		})
 	})
-	startCard := card(c, "start")
-	if pin {
-		startCard.Sticky().Bottom(8)
-	}
-	startCard.Children(func() {
+	card(c, "start").Children(func() {
 		nui.SectLabel(c, nui.T("Permissions"))
 		tip := nui.T("Edits go ahead, commands ask")
 		switch f.perm {
@@ -530,14 +515,7 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 			nui.ErrorText(c, f.err)
 		}
 		missing := f.missing(w)
-		label := nui.T("Start")
-		if kind == kSchedule || kind == kTrigger || kind == kWatch {
-			label = nui.T("Create")
-		}
-		icon := "play"
-		if kind == kSchedule || kind == kTrigger || kind == kWatch {
-			icon = "check"
-		}
+		label, icon := nui.T("Start"), "play"
 		if f.busy {
 			icon = ""
 		}
@@ -590,7 +568,7 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 				case lead == "":
 					err = errors.New(nui.T("The agent did not start."))
 				default:
-					err = b.ControlGoal(ctx, lead, client.GoalSet, goal)
+					err = b.ControlGoal(ctx, lead, client.GoalSet, goal, trim(f.check))
 				}
 			}
 		} else if wf, ok := s.(client.Workflows); !ok {

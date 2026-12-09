@@ -150,7 +150,7 @@ func runSession(cfg *config.Config, log *slog.Logger, args []string) {
 	// Use the running agentd when there is one, so the session outlives
 	// this terminal; otherwise run the session in-process.
 	var b agentd.Backend
-	remote := agentd.NewRemote(agentd.DefaultListen)
+	remote := agentd.NewRemote(agentdAddr())
 	var m *agentd.Manager
 	if !*local && remote.Ping(context.Background()) {
 		b = remote
@@ -493,7 +493,7 @@ func (u *terminalUI) show(e agentd.Event) {
 func listSessions(cfg *config.Config, log *slog.Logger, args []string) {
 	var list []agentd.Meta
 	var err error
-	if r := agentd.NewRemote(agentd.DefaultListen); r.Ping(context.Background()) {
+	if r := agentd.NewRemote(agentdAddr()); r.Ping(context.Background()) {
 		list, err = r.Sessions(context.Background())
 	} else {
 		list, err = manager(cfg, log).Sessions()

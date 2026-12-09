@@ -174,11 +174,12 @@ func TestShots(t *testing.T) {
 		{"new-light-1080", "en", "Lead + workers", false, false, 1080, 2400},
 		{"new-zh-light-1080", "zh", "", false, false, 1080, 2600},
 		{"new-zh-light-520", "zh", "", false, false, 520, 2600},
+		{"new-zh-520-window", "zh", "", false, false, 520, 900},
+		{"new-zh-520-window-end", "zh", "", false, false, 520, 900},
 		{"new-pipeline-dark-1440", "en", "Pipeline", true, false, 1440, 2000},
 		{"new-goal-light-1440", "en", "Work toward a goal", false, false, 1440, 1600},
 		{"new-goal-zh-light-1440", "zh", "目标", false, false, 1440, 1600},
 		{"new-goal-zh-dark-520", "zh", "目标", true, false, 520, 2000},
-		{"new-review-dark-1440", "en", "Implement + review loop", true, false, 1440, 1600},
 		{"new-versions-light-1440", "en", "Best of versions", false, false, 1440, 1700},
 		{"new-phone-dark", "en", "Lead + workers", true, true, 402, 2600},
 	} {
@@ -192,9 +193,31 @@ func TestShots(t *testing.T) {
 			tt := ui.NewTesterWith(view, tc.w, tc.h, ui.TesterOptions{Dark: tc.dark})
 			tt.SetScale(2)
 			frames(tt, 3)
-			if tc.pick != "" {
+			if tc.pick == "目标" {
+				// The goal card, not its group's label of the same word.
+				var hits []ui.AccessInfo
+				for _, x := range tt.AccessAll() {
+					if x.Name == tc.pick {
+						hits = append(hits, x)
+					}
+				}
+				if len(hits) == 0 {
+					t.Fatalf("no %q", tc.pick)
+				}
+				b := hits[len(hits)-1].Bounds
+				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				frames(tt, 3)
+			} else if tc.pick != "" {
 				if err := tt.Click(tc.pick); err != nil {
 					t.Fatal(err)
+				}
+				frames(tt, 3)
+			}
+			if strings.HasSuffix(tc.name, "-end") {
+				// Scrolled to the end: the start card after the steps.
+				for range 20 {
+					tt.Wheel(float32(tc.w)/2, float32(tc.h)/2, 0, 400)
+					tt.Frame()
 				}
 				frames(tt, 3)
 			}
@@ -216,8 +239,7 @@ func TestShots(t *testing.T) {
 func TestOwnStringsHaveChinese(t *testing.T) {
 	re := regexp.MustCompile(`\bT\(("(?:[^"\\]|\\.)*")`)
 	files, _ := filepath.Glob("*.go")
-	more, _ := filepath.Glob("../workflows/*.go")
-	files = append(append(files, more...), "../../widgets_newtask.go")
+	files = append(files, "../../widgets_newtask.go")
 	for _, path := range files {
 		if strings.HasSuffix(path, "_test.go") {
 			continue
@@ -425,6 +447,10 @@ func TestStartGoal(t *testing.T) {
 		t.Errorf("a goal with no text can start: %q", tt.Texts())
 	}
 	typeInto(t, tt, "What should be true when it is done?", "The tests pass")
+	if !tt.HasText("Run in this folder; the goal is met only when it exits 0.") {
+		t.Errorf("no check command on the goal card: %q", tt.Texts())
+	}
+	typeInto(t, tt, "Check command (optional)", "go test ./...")
 	if err := tt.Click("Start"); err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +463,7 @@ func TestStartGoal(t *testing.T) {
 		t.Fatalf("went to %q after Start, want the agent's session", p)
 	}
 	d, err := src.Session(context.Background(), strings.TrimPrefix(p, "/session/"))
-	if err != nil || d.Goal == nil || d.Goal.Objective != "The tests pass" || d.Goal.Status != client.GoalRunning {
+	if err != nil || d.Goal == nil || d.Goal.Objective != "The tests pass" || d.Goal.Status != client.GoalRunning || d.Goal.Check != "go test ./..." {
 		t.Fatalf("the session's goal = %+v (%v)", d.Goal, err)
 	}
 }

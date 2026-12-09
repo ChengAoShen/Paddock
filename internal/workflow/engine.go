@@ -54,7 +54,10 @@ type Run struct {
 	Root     string            `json:"root,omitempty"` // first session of the tree
 	// Rule is the rule that started it. Schedule and Trigger are what
 	// started a run before there were rules (the rule has their id now).
-	Rule     string          `json:"rule,omitempty"`
+	Rule string `json:"rule,omitempty"`
+	// Chain is the rules that led to it, its own last (a done rule
+	// fired by the work an earlier rule's run gave a place).
+	Chain    []string        `json:"chain,omitempty"`
 	Schedule string          `json:"schedule,omitempty"`
 	Trigger  string          `json:"trigger,omitempty"`
 	Event    json.RawMessage `json:"event,omitempty"` // what fired it
@@ -145,9 +148,6 @@ type Options struct {
 	Home    string
 	Runtime Runtime
 	Clock   Clock
-	// Gateway is no longer used (it served the loop's judge model, which
-	// the session goal replaced).
-	Gateway string
 	HTTP    *http.Client
 	// GitHub answers the GitHub API (nil: the user's gh login).
 	GitHub   GitHub
@@ -364,6 +364,7 @@ type StartRequest struct {
 	// the event that fired it.
 	Rule      string          `json:"rule,omitempty"`
 	RuleBadge string          `json:"-"`
+	Chain     []string        `json:"-"`
 	Event     json.RawMessage `json:"event,omitempty"`
 }
 
@@ -444,9 +445,6 @@ func overlay(def *Definition, o *Definition) {
 	if o.Place != "" {
 		def.Place = o.Place
 	}
-	if o.Review != nil {
-		def.Review = o.Review
-	}
 	if o.Pipeline != nil {
 		def.Pipeline = o.Pipeline
 	}
@@ -494,7 +492,7 @@ func (e *Engine) Start(req StartRequest) (*Run, error) {
 	}
 	name := firstNonEmpty(def.Title, saved, firstLine(def.Goal, 60), def.Name, def.Kind)
 	r := &Run{ID: newID("run_"), Workflow: firstNonEmpty(req.Workflow, def.ID), Kind: def.Kind, Name: name, Project: def.Project,
-		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Rule: req.Rule, Event: req.Event,
+		Dir: def.Dir, Goal: def.Goal, Vars: req.Vars, Status: RunRunning, Rule: req.Rule, Chain: req.Chain, Event: req.Event,
 		Def: def, Limits: def.Limits, Steps: []Step{}, Started: now, Updated: now}
 	if b := def.Badge(); b != "" {
 		r.Badges = append(r.Badges, b)
