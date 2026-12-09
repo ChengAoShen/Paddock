@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"paddock/internal/agentcfg"
-	"paddock/internal/modelinfo"
 )
 
 // Setting an agent up (the Agent programs page, after one-click install):
@@ -168,8 +167,7 @@ func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, err
 			}
 			t := agentcfg.Target{Model: v.Model, Gateway: true, Base: m.opts.Gateway, Key: gatewayKey}
 			if list, err := fetchModels(context.Background(), m.opts.Gateway); err == nil {
-				t.Info, _ = modelinfo.Find(list, v.Model) // its window, told in the program's config
-				t.Pool = list                             // the others, for its model picker
+				t.SetPool(list)
 			}
 			changes, err = agentcfg.Use(e, a, t, false)
 		} else if man, _ := agentcfg.LoadManifest(e, a.ID); man != nil {

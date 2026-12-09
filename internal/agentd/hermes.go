@@ -7,8 +7,6 @@ import (
 	"slices"
 	"syscall"
 	"time"
-
-	"paddock/internal/agentcfg"
 )
 
 // Hermes Agent's ACP server runs its sessions in a Hermes gateway, which
@@ -59,10 +57,4 @@ func (m *Manager) stopHermesGateway(home string, since time.Time) bool {
 }
 
 // hermesHome is the Hermes home its sessions use.
-func hermesHome(env map[string]string) string {
-	if h := env["HERMES_HOME"]; h != "" {
-		return h
-	}
-	a := agentcfg.Find("hermes")
-	return filepath.Dir(a.Files(agentcfg.System()).Config)
-}
+func hermesHome(env map[string]string) string { return programHome("hermes", "HERMES_HOME", env) }

@@ -77,8 +77,7 @@ func (m *Manager) codexCatalog(models []modelinfo.Listed, meta Meta, envs ...map
 	}
 	home := look("CODEX_HOME")
 	if home == "" {
-		h, _ := os.UserHomeDir()
-		home = filepath.Join(h, ".codex")
+		home = programHome("codex", "CODEX_HOME", nil)
 	}
 	path := filepath.Join(m.store.Dir(meta.ID), codexCatalogFile)
 	if os.WriteFile(path, codexcat.Catalog(models, codexcat.ReadOwn(bin, home)), 0o600) != nil {

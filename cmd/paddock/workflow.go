@@ -62,7 +62,7 @@ func agentdBase() string {
 	if !agentd.NewRemote(addr).Ping(context.Background()) {
 		fatal("agentd is not running at %s (start it with `paddock agentd`, or set PADDOCK_AGENTD)", addr)
 	}
-	return "http://" + addr
+	return agentdURL()
 }
 
 // startFlags are the flags shared by workflow start and rule add.

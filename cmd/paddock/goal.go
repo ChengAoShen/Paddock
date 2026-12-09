@@ -80,8 +80,9 @@ func agentdAddr() string {
 	return agentd.DefaultListen
 }
 
-// goalAgentd is the running agentd's API base URL.
-func goalAgentd() string { return "http://" + agentdAddr() }
+// agentdURL is the agentd's API base URL (agentdBase also makes sure it
+// runs).
+func agentdURL() string { return "http://" + agentdAddr() }
 
 // runReview asks for one review: POST /v1/sessions/{id}/review.
 func runReview(out io.Writer, args []string) {
@@ -102,7 +103,7 @@ func runReview(out io.Writer, args []string) {
 		*what = team.ReviewBranch
 	}
 	var got team.ReviewStarted
-	apiDo("POST", goalAgentd()+"/v1/sessions/"+id+"/review", team.ReviewRequest{What: *what, Base: *base, Commit: *commit, By: reviewBy(*by)}, &got)
+	apiDo("POST", agentdURL()+"/v1/sessions/"+id+"/review", team.ReviewRequest{What: *what, Base: *base, Commit: *commit, By: reviewBy(*by)}, &got)
 	switch {
 	case got.Command != "":
 		fmt.Fprintf(out, "sent %s to %s\n", got.Command, id)
@@ -118,7 +119,7 @@ func runGoal(out io.Writer, args []string) {
 		fatal("usage:\n%s", goalUsage)
 	}
 	action, id, rest := args[0], args[1], args[2:]
-	base := goalAgentd() + "/v1/sessions/" + id
+	base := agentdURL() + "/v1/sessions/" + id
 	switch action {
 	case "set":
 		fs := flag.NewFlagSet("goal set", flag.ExitOnError)

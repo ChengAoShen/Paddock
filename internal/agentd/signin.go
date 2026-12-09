@@ -3,11 +3,11 @@ package agentd
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/agentcfg"
 	"paddock/internal/claudebridge"
 )
 
@@ -171,15 +171,7 @@ func refusal(err error) bool { return err != nil && acp.ErrorKind(err) == acp.Er
 // person's own Claude Code settings ("" when unset or "default"). Nothing
 // else of the file is read into memory.
 func userClaudeDefaultMode() string {
-	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(home, ".claude")
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	b, err := os.ReadFile(agentcfg.Find("claude").Files(agentcfg.System()).Config)
 	if err != nil {
 		return ""
 	}
