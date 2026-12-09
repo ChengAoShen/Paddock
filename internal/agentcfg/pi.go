@@ -15,7 +15,7 @@ var piAgent = &Agent{
 	// Pi 1.8.0 with pi-acp 0.0.35 (2026-12-09): no MCP; it asks before
 	// writes, edits and commands once wired (the extension of piAsk),
 	// but in edit mode too: pi-acp's question names no file
-	Can: &Can{Verified: "1.8.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, Skills: true},
+	Can: &Can{Verified: "1.8.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, Skills: true, EditsAsk: true},
 	// The installed pi-acp when there is one; else npx, pinned to the
 	// version checked with Pi 1.8 (unpinned, npx fetches the newest at
 	// every start).

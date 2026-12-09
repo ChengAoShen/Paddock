@@ -289,6 +289,10 @@ func limitLine(pr client.Program) (line, tip string) {
 			not = append(not, nui.T(a.label))
 		}
 	}
+	if cn.EditsAsk {
+		// it asks before each edit even where edits are allowed (Pi)
+		not = append(not, nui.T("Auto-allow edits"))
+	}
 	// What is missing comes first, so a narrow column still shows it.
 	line = nui.T("All of it: {0}", strings.Join(has, " · "))
 	if len(not) > 0 {
