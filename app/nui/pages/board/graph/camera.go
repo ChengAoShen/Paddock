@@ -40,9 +40,20 @@ func (g *gview) fitIn(r Rect, maxZ, minZ, W float32) viewT {
 // left, the rest a pan away). It fits the whole Graph area, the selected
 // card's docked panel's too, so that selecting a card changes no zoom
 // (the panel's keepVisible pans, when the card would be under it).
+// When all of it would need less than fitFloor and the layout kept a
+// team open in a project too big for the view (layout.go, Layout.Kept),
+// that team is what it frames instead, at fitFloor or more (a phone fits
+// the width as before). The person's "Fit" (fitAll) still shows it all.
 func (g *gview) autoFit() viewT {
 	s := g.s
-	return g.fitIn(s.L.Bounds, 1, fitFloor, max(s.W, s.outerW))
+	W := max(s.W, s.outerW)
+	if all := g.fitIn(s.L.Bounds, 1, minK, W); all.k >= fitFloor {
+		return all
+	}
+	if s.L.Kept != "" && !g.p.Phone {
+		return g.fitIn(s.L.Home, 1, fitFloor, W)
+	}
+	return g.fitIn(s.L.Bounds, 1, fitFloor, W)
 }
 
 func (g *gview) centerOn(x, y, w, h, k float32) viewT {
@@ -181,7 +192,8 @@ func (g *gview) input() {
 	if s.link.from != "" {
 		c.OnShortcut(0, ui.KeyEscape, func() { s.link = linkState{} })
 	} else if s.selected != "" || s.sheet != "" {
-		c.OnShortcut(0, ui.KeyEscape, func() {
+		// the window's: a click on a card leaves the focus nowhere
+		c.OnWindowShortcut(0, ui.KeyEscape, func() {
 			s.selected, s.sheet = "", ""
 			SetSearch("", 0)
 		})

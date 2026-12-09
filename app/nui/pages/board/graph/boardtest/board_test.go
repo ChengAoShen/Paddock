@@ -72,6 +72,10 @@ func TestGraphInBoard(t *testing.T) {
 					}
 					if !pan {
 						for _, n := range d.Nodes {
+							h := d.Home // the first view frames it: all, or the team kept open
+							if n.X < h.X-1 || n.Y < h.Y-1 || n.X+n.W > h.X+h.W+1 || n.Y+n.H > h.Y+h.H+1 {
+								continue
+							}
 							if !d.Built[n.ID] {
 								t.Errorf("%s (%s) not built at fit", n.ID, n.Kind)
 							}

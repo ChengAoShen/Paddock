@@ -243,3 +243,50 @@ func BenchmarkLayout150(b *testing.B) {
 		Compute(InputFrom(w, pr, nil, nil, nil, 1400, 900), nil)
 	}
 }
+
+// A project bigger than the view folds its teams to summaries, but not
+// all of them: while none is open, the first with something running or
+// waiting stays open, and the first view frames it. The person's own
+// fold wins; a view the work fits in keeps none.
+func TestLayoutKeepsFirstTeamOpen(t *testing.T) {
+	w := mockWorkspace(t, "")
+	open := func(L *Layout) []string {
+		var keys []string
+		for _, g := range L.Groups {
+			if g.Level == "tree" && !g.Collapsed {
+				keys = append(keys, g.Key)
+			}
+		}
+		return keys
+	}
+	pr := defaultPrefs()
+	L := Compute(InputFrom(w, pr, nil, nil, nil, 730, 620), nil)
+	big := false
+	for _, g := range L.Groups {
+		big = big || g.Big
+	}
+	if !big {
+		t.Fatal("the sample fits 730 × 620: nothing to fold")
+	}
+	if keys := open(L); len(keys) != 1 || keys[0] != L.Kept {
+		t.Fatalf("open trees %v, kept %q: want the kept one only", keys, L.Kept)
+	}
+	g := L.GroupByKey[L.Kept]
+	if g == nil || !lively(g.Agents, ApprovalsOf(w)) {
+		t.Errorf("kept %q: not a team with something going on", L.Kept)
+	}
+	if h := L.Home; g != nil && (h.X > g.X || h.Y > g.Y || h.X+h.W < g.X+g.W || h.Y+h.H < g.Y+g.H || h.H > g.H+80) {
+		t.Errorf("home %v, want the kept tree %v", L.Home, g)
+	}
+	// the person folds it: folded
+	pr.Fold = map[string]bool{"g:" + L.Kept: false}
+	L2 := Compute(InputFrom(w, pr, nil, nil, nil, 730, 620), nil)
+	if gr := L2.GroupByKey[L.Kept]; gr == nil || !gr.Collapsed {
+		t.Errorf("folded by the person, still open")
+	}
+	// wide: as before, nothing kept
+	L3 := Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 1200, 800), nil)
+	if L3.Kept != "" || L3.Home != L3.Bounds {
+		t.Errorf("wide: kept %q, home %v (bounds %v)", L3.Kept, L3.Home, L3.Bounds)
+	}
+}

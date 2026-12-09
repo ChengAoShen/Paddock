@@ -387,6 +387,12 @@ func RoleName(ag client.Agent) string {
 	return ag.Name
 }
 
+// RowName is a conversation row's agent name as the pages show it
+// (RoleName): the Hub's "lead" is "Lead" in the views' language.
+func RowName(r client.ConversationRow) string {
+	return RoleName(client.Agent{ID: r.ID, Name: r.Name, Role: r.Role})
+}
+
 // WhoName names who gave an agent its work, for a card's "Task from"
 // row: the agent with its program ("Lead · Claude Code"), or the person.
 func WhoName(w *client.Workspace, id string) string {

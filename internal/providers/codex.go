@@ -360,6 +360,7 @@ func (p *CodexProvider) PollUsage(ctx context.Context) error {
 	var lastErr error
 	for _, a := range p.Accounts() {
 		if err := p.pollOne(ctx, a); err != nil {
+			a.State.QuotaFailed(err.Error()) // said, as the other providers do
 			lastErr = err
 		}
 	}

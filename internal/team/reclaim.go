@@ -319,8 +319,8 @@ func (h *Hub) memberWorktrees(team string) ([]store.Session, []agentd.Meta, erro
 	var xs []store.Session
 	var metas []agentd.Meta
 	for _, x := range all {
-		if x.Kind != store.KindAgent || x.ID == t.Lead {
-			continue
+		if x.Kind != store.KindAgent || x.ID == t.Lead || x.Role == RoleHistory || x.Status == "handed_off" {
+			continue // a handed-off session's worktree is its successor's
 		}
 		meta, err := h.m.Session(x.ID)
 		if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Repo == "" || !worktree.IsRepo(meta.Worktree) {
@@ -381,9 +381,19 @@ func (h *Hub) purgeWorktrees(ids []string) []MemberWorktree {
 		w    MemberWorktree
 	}
 	var items []item
+	// a worktree a session not purged works in stays (a hand-off's
+	// successor carries on in its predecessor's)
+	inUse := map[string]bool{}
+	if all, err := h.m.Sessions(); err == nil {
+		for _, s := range all {
+			if s.Worktree != "" && !slices.Contains(ids, s.ID) {
+				inUse[s.Worktree] = true
+			}
+		}
+	}
 	for _, id := range ids {
 		meta, err := h.m.Session(id)
-		if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Repo == "" || !worktree.IsRepo(meta.Worktree) {
+		if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Repo == "" || inUse[meta.Worktree] || !worktree.IsRepo(meta.Worktree) {
 			continue
 		}
 		x, _ := h.db.Session(id)

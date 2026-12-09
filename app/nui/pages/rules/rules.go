@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -31,10 +32,36 @@ const (
 	runsKey  = "auto-rule-runs"
 )
 
-// state is the page's: the rule being edited (nil: none).
+// state is the page's: the rule being edited (nil: none), and the rule
+// whose Run now waits for a yes (nil: none).
 type state struct {
 	edit *editor
+	run  *client.AutoRule
 	err  string
+}
+
+// examples are rules to start from, one click each: the editor opens
+// with them filled in and the person picks the folder or the agents.
+var examples = []struct {
+	label string
+	rule  client.AutoRule
+}{
+	{"Update dependencies every night at 3 and open a PR", client.AutoRule{
+		When: client.AutoWhen{Kind: client.WhenSchedule, Cron: "0 3 * * *"},
+		What: client.AutoWhat{Do: client.DoTask, Text: "Update the dependencies, run the tests, and open a PR if they pass."}}},
+	{"When CI fails on main, have an agent fix it", client.AutoRule{
+		When: client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"ci_failed"}, Branch: "main"},
+		What: client.AutoWhat{Do: client.DoTask, Text: "CI failed on main. Find the cause in the log, fix it, and open a PR."}}},
+	{"When an agent finishes, hand its work to a security review", client.AutoRule{
+		When: client.AutoWhen{Kind: client.WhenDone},
+		What: client.AutoWhat{Do: client.DoHandoff, Text: "Review the change for security problems before it is merged."}}},
+}
+
+// example is examples[i] in the page's language.
+func example(i int) client.AutoRule {
+	r := examples[i].rule
+	r.What.Text = nui.T(r.What.Text)
+	return r
 }
 
 // pending is a rule another page asked to edit (Edit).
@@ -104,7 +131,7 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Text(c, nui.T("Rules")).FontSize(26).Bold().Padding(6, 0, 4, 0).TextColor(nui.Tok(c).Text)
 			}
 		} else {
-			nui.PageHead(c, nui.T("Rules"), nui.T("Work that starts by itself, on the Hub: at a time, on an event, or when an agent finishes."), func() {
+			nui.PageHead(c, nui.T("Rules"), nui.T("A rule gives an agent work by itself: when something happens (a time, an event, an agent finishing), the agent you chose starts the work you wrote down. Rules run on the Hub."), func() {
 				if st.edit == nil && nui.Btn(c, "＋ "+nui.T("New rule"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
 					st.edit = newEditor(w, client.AutoRule{})
 				}
@@ -115,6 +142,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		list(c, p, st, w)
 		runsView(c, p, w)
+		confirmRun(c, p, st, w)
 	})
 }
 
@@ -135,7 +163,20 @@ func list(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text3).Padding(10, 0)
 			return
 		case len(d.Value) == 0:
-			ui.Text(c, nui.T("No rules yet. A rule starts work at a time, on an event, or when an agent finishes.")).FontSize(nui.FSSm).TextColor(k.Text3).Padding(10, 0)
+			ui.Column(c).Gap(10).Padding(12, 0).Children(func() {
+				ui.Text(c, nui.T("No rules yet. A rule starts work at a time, on an event, or when an agent finishes.")).FontSize(nui.FSSm).TextColor(k.Text2)
+				if p.Phone {
+					return // making one is the desktop's
+				}
+				nui.Faint(c, nui.T("Start from an example; you pick the folder or the agents:"))
+				ui.Row(c).Gap(8).Wrap().Children(func() {
+					for i, x := range examples {
+						if nui.Btn(c.Key(x.label), nui.T(x.label), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+							st.edit = newEditor(w, example(i))
+						}
+					}
+				})
+			})
 			return
 		}
 		if st.err != "" {
@@ -183,15 +224,17 @@ func row(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Au
 			if r.Disabled {
 				name.TextColor(k.Text3)
 			}
-			ui.Text(c, WhenText(w, r.When)+"  →  "+WhereText(w, r.Where)+"  →  "+WhatText(r.What)).FontSize(nui.FSXs).TextColor(k.Text2)
+			ui.Text(c, Sentence(w, r)).FontSize(nui.FSXs).TextColor(k.Text2)
 			if t := strings.TrimSpace(r.What.Text); t != "" {
-				nui.Faint(c, firstLine(t)).SingleLine()
+				nui.Faint(c, firstLine(t)).SingleLine().Tooltip(t)
 			}
 			switch {
+			case Blocked(w, r) != "":
+				ui.Text(c, Blocked(w, r)).FontSize(nui.FSXs).TextColor(k.RedFG)
 			case r.Ended != "":
 				ui.Text(c, nui.T("Ended: {0}", nui.T(r.Ended))).FontSize(nui.FSXs).TextColor(k.Text3)
 			case r.LastError != "":
-				ui.Text(c, nui.T(r.LastError)).FontSize(nui.FSXs).TextColor(k.RedFG)
+				ui.Text(c, Reason(r.LastError)).FontSize(nui.FSXs).TextColor(k.RedFG).Tooltip(r.LastError)
 			}
 			if small {
 				ui.Row(c).Gap(8).PaddingTop(4).Children(func() {
@@ -219,27 +262,53 @@ func lastRun(c *ui.Context, r client.AutoRule) {
 	} else {
 		ui.Text(c, nui.T("Not run yet")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 	}
-	if !r.NextRun.IsZero() && !r.Disabled {
+	if r.Disabled {
+		ui.Text(c, nui.T("Off: it does not start by itself")).FontSize(nui.FSXs).TextColor(k.Text3)
+	} else if !r.NextRun.IsZero() {
 		ui.Text(c, nui.T("Next {0}", nui.RunTime(r.NextRun, true))).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(nui.FullTime(r.NextRun))
 	}
 }
 
+// runNow asks first (confirmRun): running a rule sets a real agent to
+// work.
 func runNow(c *ui.Context, p *nui.Page, st *state, r client.AutoRule) {
 	if nui.Btn(c, nui.T("Run now"), "", nui.BtnDefault, nui.BtnXs).Tooltip(nui.T("As if its time or event had come")).Label(nui.T("Run now") + ": " + r.Name).Clicked() {
-		id := r.ID
-		p.App.Do(func(ctx context.Context, s client.Source) error {
-			x, err := source(s)
-			if err != nil {
-				return err
-			}
-			if err := x.RunAutoRule(ctx, id); err != nil {
-				return err
-			}
-			return nil
-		}, func() {
-			p.App.Reload(rulesKey)
-			p.App.Reload(runsKey)
-		})
+		st.run = &r
+	}
+}
+
+// confirmRun says what Run now will start, and starts it on a yes.
+func confirmRun(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
+	if st.run == nil {
+		return
+	}
+	r, open := *st.run, true
+	k := nui.Tok(c)
+	nui.Modal(c, &open, nui.T("Run “{0}” now?", nui.T(r.Name)), 460, func() {
+		ui.Text(c, nui.T("This starts the work now, as if its time or event had come:")).FontSize(nui.FSSm).TextColor(k.Text2)
+		ui.Text(c, WhereText(w, r.Where)+"  →  "+WhatText(r.What)+detail(r.What)).FontSize(nui.FSSm).TextColor(k.Text)
+	}, func() {
+		ui.Spacer(c)
+		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			open = false
+		}
+		if nui.Btn(c, nui.T("Run"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Run") + ": " + r.Name).Clicked() {
+			open = false
+			id := r.ID
+			p.App.Do(func(ctx context.Context, s client.Source) error {
+				x, err := source(s)
+				if err != nil {
+					return err
+				}
+				return x.RunAutoRule(ctx, id)
+			}, func() {
+				p.App.Reload(rulesKey)
+				p.App.Reload(runsKey)
+			})
+		}
+	})
+	if !open {
+		st.run = nil
 	}
 }
 
@@ -328,6 +397,9 @@ func firstLine(s string) string {
 // agentName is a place's name: a lead's is its team's (its task's title),
 // another agent's its own.
 func agentName(w *client.Workspace, id string) string {
+	if id == "" {
+		return nui.T("an agent not chosen yet") // the editor's, before one is chosen
+	}
 	for _, a := range w.Agents {
 		if a.ID != id {
 			continue
@@ -337,17 +409,18 @@ func agentName(w *client.Workspace, id string) string {
 				return t
 			}
 		}
-		return a.Name
+		return nui.RoleName(a)
 	}
 	return nui.T("An agent that is gone")
 }
 
 // agentLabel is an agent in the picker: its name and its team's.
 func agentLabel(w *client.Workspace, a client.Agent) string {
-	if t := taskTitle(w, a.TaskID); t != "" && t != a.Name {
-		return a.Name + " · " + t
+	n := nui.RoleName(a) // the Hub's "lead" in the views' language
+	if t := taskTitle(w, a.TaskID); t != "" && t != n {
+		return n + " · " + t
 	}
-	return a.Name
+	return n
 }
 
 func taskTitle(w *client.Workspace, id string) string {
@@ -357,6 +430,54 @@ func taskTitle(w *client.Workspace, id string) string {
 		}
 	}
 	return ""
+}
+
+// Sentence is a rule in one line: when → where → what, as the list and
+// the editor's foot say it.
+func Sentence(w *client.Workspace, r client.AutoRule) string {
+	return WhenText(w, r.When) + "  →  " + WhereText(w, r.Where) + "  →  " + WhatText(r.What)
+}
+
+// detail is ": " and the first line of the WHAT's text, or "".
+func detail(x client.AutoWhat) string {
+	t := strings.TrimSpace(x.Text)
+	if t == "" {
+		return ""
+	}
+	t = firstLine(t)
+	if r := []rune(t); len(r) > 60 {
+		t = string(r[:60]) + "…"
+	}
+	return nui.T("{0}: {1}", "", t)
+}
+
+// Blocked says why a rule can never start as it is (its agent is gone),
+// or "".
+func Blocked(w *client.Workspace, r client.AutoRule) string {
+	gone := func(id string) bool { return id != "" && !hasAgent(w, id) }
+	switch {
+	case gone(r.Where.Place):
+		return nui.T("Cannot run: the agent it gives work to is gone. Edit it to choose another.")
+	case r.When.Kind == client.WhenDone && gone(r.When.Place):
+		return nui.T("Cannot start: the agent it waits for is gone. Edit it to choose another.")
+	}
+	return ""
+}
+
+// Reason is why a rule's last firing did not run, in plain words (the
+// Hub's words when there are none).
+func Reason(e string) string {
+	switch {
+	case strings.HasPrefix(e, "stopped a loop"):
+		return nui.T("This rule would go round in a loop, so it stopped")
+	case strings.HasPrefix(e, "its last run") && strings.HasSuffix(e, "is still going"):
+		return nui.T("Skipped: its last run was still going")
+	case strings.Contains(e, " is gone"):
+		return nui.T("Its agent is gone")
+	case strings.Contains(e, "no such file or directory"):
+		return nui.T("Its folder is missing")
+	}
+	return nui.T(e)
 }
 
 // WhenText is a rule's WHEN in a few words.
@@ -383,10 +504,14 @@ func WhenText(w *client.Workspace, x client.AutoWhen) string {
 		return nui.T("A webhook is called")
 	case client.WhenWatch:
 		switch x.Source {
-		case "pr":
-			return nui.T("PR #{0} changes, until it is merged", x.PR)
+		case "pr": // "?": the editor's, before it is given
+			pr := "?"
+			if x.PR != 0 {
+				pr = strconv.Itoa(x.PR)
+			}
+			return nui.T("PR #{0} changes, until it is merged", pr)
 		case "ci":
-			return nui.T("CI of {0} fails, until it passes", x.Ref)
+			return nui.T("CI of {0} fails, until it passes", cmp.Or(x.Ref, "?"))
 		}
 		return nui.T("The deploy check fails, until it passes")
 	case client.WhenDone:
@@ -397,8 +522,8 @@ func WhenText(w *client.Workspace, x client.AutoWhen) string {
 
 // WhereText is a rule's WHERE in a few words.
 func WhereText(w *client.Workspace, x client.AutoWhere) string {
-	if x.Place != "" {
-		return agentName(w, x.Place)
+	if x.Place != "" || x.Dir == "" {
+		return agentName(w, x.Place) // no folder: an agent, maybe not chosen yet
 	}
 	folder := path.Base(strings.TrimRight(x.Dir, "/"))
 	for _, pr := range w.Projects {

@@ -3,8 +3,10 @@ package session
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 )
 
@@ -41,6 +43,42 @@ var sysLabel = map[string]string{
 	// Since 0.0.7 Paddock's notes are of five kinds (client.ReadPaddockNote).
 	"review": "Paddock: the advisor", // a consultation, its answer, a review
 	"goal":   "Goal",
+}
+
+// reviewByRe is a review's findings sent back to its author (internal/team
+// review.go SendBack): "Findings of <reviewer>'s review of <what>:".
+var reviewByRe = regexp.MustCompile(`^Findings of (.+?)'s review of `)
+
+// fromRunRe is what a rule (or a workflow) tells an agent (internal/workflow
+// runners.go marker): `From the rule "<name>" (<run> · <step>)`.
+var fromRunRe = regexp.MustCompile(`^From the (rule|workflow) ("(?:[^"\\]|\\.)*")`)
+
+// noteFrom labels a note by who it is from when the note says: the
+// reviewer of a review sent back ("Review by 主控"), the rule that sent a
+// message ("Rule · w8 接力"); "" for others (sysLabel's words).
+func noteFrom(n client.PaddockNote) string {
+	switch n.Kind {
+	case client.MarkReview:
+		if m := reviewByRe.FindStringSubmatch(n.Body); m != nil {
+			who := m[1]
+			if strings.EqualFold(who, "lead") {
+				who = nui.T("Lead")
+			}
+			return nui.T("Review by {0}", who)
+		}
+	case client.MarkBrief:
+		if m := fromRunRe.FindStringSubmatch(n.Body); m != nil {
+			name, err := strconv.Unquote(m[2])
+			if err != nil {
+				name = strings.Trim(m[2], `"`)
+			}
+			if m[1] == "rule" {
+				return nui.T("Rule · {0}", name)
+			}
+			return nui.T("Workflow") + " · " + name
+		}
+	}
+	return ""
 }
 
 var sysIcon = map[string]string{"merge": "rejoin", "rejoin": "rejoin", "split": "split", "fork": "fork", "team bus": "bubble", "team": "people"}

@@ -49,7 +49,9 @@ func (s foldSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 func foldApp(t *testing.T, w int) (*nui.App, *ui.Tester) {
 	t.Helper()
 	b := nui.NewSourceBackend(foldSample{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
+	// a page that names no agent: the Graph shows a team open, whose cards
+	// would answer for the sidebar's rows
+	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
 	tt := ui.NewTester(a.View, w, 900)
 	for range 3 {

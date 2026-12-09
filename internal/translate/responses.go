@@ -35,29 +35,36 @@ type RespReasoning struct {
 	Summary string `json:"summary,omitempty"`
 }
 
-// RespTool is a function tool (other tool types pass through as raw JSON).
+// RespTool is a function tool, or a namespace of them (Codex's MCP
+// servers, namespace.go); other tool types are dropped.
 type RespTool struct {
 	Type        string          `json:"type"`
 	Name        string          `json:"name,omitempty"`
 	Description string          `json:"description,omitempty"`
 	Parameters  json.RawMessage `json:"parameters,omitempty"`
 	Strict      *bool           `json:"strict,omitempty"`
+	Tools       []RespTool      `json:"tools,omitempty"` // a namespace's
 }
 
 // RespItem is one input or output item.
 type RespItem struct {
-	Type    string     `json:"type"` // message | function_call | function_call_output | reasoning
-	ID      string     `json:"id,omitempty"`
-	Role    string     `json:"role,omitempty"`
-	Content any        `json:"content,omitempty"`
-	Status  string     `json:"status,omitempty"`
-	CallID  string     `json:"call_id,omitempty"`
-	Name    string     `json:"name,omitempty"`
-	Args    string     `json:"arguments,omitempty"`
-	Output  any        `json:"output,omitempty"`
-	Summary []RespPart `json:"summary,omitempty"`
+	Type    string `json:"type"` // message | function_call | function_call_output | reasoning
+	ID      string `json:"id,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Content any    `json:"content,omitempty"`
+	Status  string `json:"status,omitempty"`
+	CallID  string `json:"call_id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	// a namespaced function's namespace (namespace.go)
+	Namespace string     `json:"namespace,omitempty"`
+	Args      string     `json:"arguments,omitempty"`
+	Output    any        `json:"output,omitempty"`
+	Summary   []RespPart `json:"summary,omitempty"`
 	// Encrypted reasoning, round-tripped as an Anthropic thinking signature.
 	EncryptedContent string `json:"encrypted_content,omitempty"`
+	// the arguments of a namespaced call that are sealed: none, [], on a
+	// call named back (namespace.go)
+	SealedArgs json.RawMessage `json:"encrypted_function_args,omitempty"`
 }
 
 // RespPart is a content part of a message or reasoning item.
@@ -106,12 +113,20 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 		m.System = append(m.System, Block{Type: "text", Text: r.Instructions})
 	}
 	for _, t := range r.Tools {
-		if t.Type != "function" {
-			continue
+		switch t.Type {
+		case "function":
+			m.Tools = append(m.Tools, Tool{Name: t.Name, Description: t.Description, InputSchema: schemaOrEmpty(t.Parameters)})
+		case "namespace":
+			// offered flat; the model's call is named back (namespace.go)
+			for _, nt := range t.Tools {
+				if nt.Type != "function" || nt.Name == "" || t.Name == "" {
+					continue
+				}
+				m.Tools = append(m.Tools, Tool{Name: m.nameFlat(t.Name, nt.Name), Description: nt.Description, InputSchema: schemaOrEmpty(nt.Parameters)})
+			}
 		}
-		m.Tools = append(m.Tools, Tool{Name: t.Name, Description: t.Description, InputSchema: schemaOrEmpty(t.Parameters)})
 	}
-	m.ToolChoice = chatToolChoiceToMsg(r.ToolChoice)
+	m.ToolChoice = respToolChoice(r.ToolChoice)
 	if r.Reasoning != nil && r.Reasoning.Effort != "" && r.Reasoning.Effort != "none" {
 		m.Thinking = &Thinking{Type: "enabled", BudgetTokens: effortBudget(r.Reasoning.Effort)}
 		if m.MaxTokens <= m.Thinking.BudgetTokens {
@@ -153,7 +168,11 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 				appendMsg(&m.Messages, "assistant", Block{Type: "thinking", Thinking: sb.String(), Signature: sigPrefix + it.EncryptedContent})
 			}
 		case "function_call":
-			appendMsg(&m.Messages, "assistant", Block{Type: "tool_use", ID: it.CallID, Name: it.Name, Input: argsOrEmpty(it.Args)})
+			name := it.Name
+			if it.Namespace != "" {
+				name = m.nameFlat(it.Namespace, it.Name)
+			}
+			appendMsg(&m.Messages, "assistant", Block{Type: "tool_use", ID: it.CallID, Name: name, Input: argsOrEmpty(it.Args)})
 		case "function_call_output":
 			var inner Content
 			switch o := it.Output.(type) {
@@ -166,6 +185,30 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 		}
 	}
 	return m, nil
+}
+
+// nameFlat is a namespaced function's flat name, remembered so the model's
+// call to it goes back under its namespace.
+func (m *MsgRequest) nameFlat(namespace, name string) string {
+	flat := FlatName(namespace, name)
+	if m.Namespaced == nil {
+		m.Namespaced = map[string]NSName{}
+	}
+	m.Namespaced[flat] = NSName{Namespace: namespace, Name: name}
+	return flat
+}
+
+// respToolChoice is a Responses tool_choice in the hub's terms; one naming
+// a namespaced function names it flat.
+func respToolChoice(raw json.RawMessage) *ToolChoice {
+	var obj struct {
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
+	}
+	if json.Unmarshal(raw, &obj) == nil && obj.Namespace != "" && obj.Name != "" {
+		return &ToolChoice{Type: "tool", Name: FlatName(obj.Namespace, obj.Name)}
+	}
+	return chatToolChoiceToMsg(raw)
 }
 
 func respText(content any) string {
@@ -364,7 +407,13 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 				if err := e.Start(orID(""), model); err != nil {
 					return err
 				}
-				if err := e.ToolStart(re.Item.ID, re.Item.CallID, re.Item.Name); err != nil {
+				// a namespaced call goes into the hub flat, as the
+				// request's function was (ResponsesToMessages)
+				name := re.Item.Name
+				if re.Item.Namespace != "" {
+					name = FlatName(re.Item.Namespace, name)
+				}
+				if err := e.ToolStart(re.Item.ID, re.Item.CallID, name); err != nil {
 					return err
 				}
 				sawTool = true
@@ -442,6 +491,10 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 type ResponsesSink struct {
 	W     *SSEWriter
 	Model string
+	// Names are the request's namespaced functions by their flat names
+	// (MsgRequest.Namespaced): a call to one goes out under its own name
+	// and namespace.
+	Names map[string]NSName
 
 	id     string
 	seq    int
@@ -460,6 +513,7 @@ type respBlock struct {
 	sig    string
 	callID string
 	name   string
+	ns     string
 }
 
 func (s *ResponsesSink) send(typ string, fields map[string]any) error {
@@ -524,8 +578,12 @@ func (s *ResponsesSink) Event(e StreamEvent) error {
 				"part": map[string]any{"type": "summary_text", "text": ""}})
 		case "tool_use":
 			rb.kind, rb.itemID, rb.callID, rb.name = "tool", fmt.Sprintf("fc_%s_%d", s.id, e.Index), b.ID, b.Name
-			return s.send("response.output_item.added", map[string]any{"output_index": rb.outIdx,
-				"item": map[string]any{"type": "function_call", "id": rb.itemID, "call_id": b.ID, "name": b.Name, "arguments": "", "status": "in_progress"}})
+			item := map[string]any{"type": "function_call", "id": rb.itemID, "call_id": b.ID, "name": b.Name, "arguments": "", "status": "in_progress"}
+			if q, ok := named(s.Names, b.Name); ok {
+				rb.name, rb.ns = q.Name, q.Namespace
+				item["name"], item["namespace"], item["encrypted_function_args"] = q.Name, q.Namespace, noneSealed
+			}
+			return s.send("response.output_item.added", map[string]any{"output_index": rb.outIdx, "item": item})
 		}
 	case "content_block_delta":
 		rb := s.blocks[e.Index]
@@ -580,7 +638,10 @@ func (s *ResponsesSink) Event(e StreamEvent) error {
 			if err := s.send("response.function_call_arguments.done", map[string]any{"item_id": rb.itemID, "output_index": rb.outIdx, "arguments": args}); err != nil {
 				return err
 			}
-			item = RespItem{Type: "function_call", ID: rb.itemID, CallID: rb.callID, Name: rb.name, Args: args, Status: "completed"}
+			item = RespItem{Type: "function_call", ID: rb.itemID, CallID: rb.callID, Name: rb.name, Namespace: rb.ns, Args: args, Status: "completed"}
+			if rb.ns != "" {
+				item.SealedArgs = noneSealed
+			}
 		}
 		s.output = append(s.output, item)
 		return s.send("response.output_item.done", map[string]any{"output_index": rb.outIdx, "item": item})
@@ -617,8 +678,9 @@ func respUsage(u Usage) RespUsage {
 	return ru
 }
 
-// MessagesRespToResponses converts a whole hub response for a non-streaming client.
-func MessagesRespToResponses(r MsgResponse) RespObject {
+// MessagesRespToResponses converts a whole hub response for a non-streaming
+// client; names are the request's namespaced functions (MsgRequest.Namespaced).
+func MessagesRespToResponses(r MsgResponse, names map[string]NSName) RespObject {
 	s := &ResponsesSink{Model: r.Model, id: "resp_" + strings.TrimPrefix(r.ID, "msg_"), usage: r.Usage, stop: r.StopReason}
 	for i, b := range r.Content {
 		id := fmt.Sprintf("%s_%d", s.id, i)
@@ -635,7 +697,11 @@ func MessagesRespToResponses(r MsgResponse) RespObject {
 			}
 			s.output = append(s.output, it)
 		case "tool_use":
-			s.output = append(s.output, RespItem{Type: "function_call", ID: "fc_" + id, CallID: b.ID, Name: b.Name, Args: string(argsOrEmpty(string(b.Input))), Status: "completed"})
+			it := RespItem{Type: "function_call", ID: "fc_" + id, CallID: b.ID, Name: b.Name, Args: string(argsOrEmpty(string(b.Input))), Status: "completed"}
+			if q, ok := named(names, b.Name); ok {
+				it.Name, it.Namespace, it.SealedArgs = q.Name, q.Namespace, noneSealed
+			}
+			s.output = append(s.output, it)
 		}
 	}
 	status := "completed"
