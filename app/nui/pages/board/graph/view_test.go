@@ -478,10 +478,33 @@ func TestGraphFitBuildsEverything(t *testing.T) {
 				tt.Frame()
 			}
 			t.Logf("view %vx%v k %.2f", s0.W, s0.H, s0.v.k)
+			// The page's own fit stops at the floor (the board is larger
+			// than the view there): what it does not show is near enough to
+			// be built, and the content's top left corner is in view.
+			if s0.v.k < fitFloor-0.001 {
+				t.Errorf("k %.2f at fit, under the floor %v", s0.v.k, fitFloor)
+			}
+			B := s0.L.Bounds
+			if x, y := s0.v.tx+B.X*s0.v.k, s0.v.ty+B.Y*s0.v.k; x < 0 || y < 0 || x > s0.W/2 || y > 120 {
+				t.Errorf("the board's top left at %v,%v at fit", x, y)
+			}
 			for _, n := range s0.L.Nodes {
 				if !s0.built[n.ID] {
 					t.Errorf("%s (%s) not built at fit", n.ID, n.Kind)
 				}
+			}
+			// "Fit" shows everything, under the floor.
+			if err := tt.Click("Fit"); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 12; i++ {
+				tt.Advance(50 * time.Millisecond)
+				tt.Frame()
+			}
+			if s0.v.k >= fitFloor {
+				t.Errorf("k %.2f after Fit: the sample fits this view only under the floor", s0.v.k)
+			}
+			for _, n := range s0.L.Nodes {
 				v := s0.v
 				x0, y0 := v.tx+n.X*v.k, v.ty+n.Y*v.k
 				if x0 < -1 || y0 < -1 || x0+n.W*v.k > s0.W+1 || y0+n.H*v.k > s0.H+1 {
@@ -508,15 +531,108 @@ func TestGraphFollowsSize(t *testing.T) {
 	if s0.W > 860 {
 		t.Fatalf("width %v after the resize", s0.W)
 	}
+	if want := s0.autoFitFor(); s0.v != want {
+		t.Errorf("view %+v after the resize, want the fit %+v", s0.v, want)
+	}
 	for _, n := range s0.L.Nodes {
 		if !s0.built[n.ID] {
 			t.Errorf("%s not built after the resize", n.ID)
 		}
-		v := s0.v
-		x0, y0 := v.tx+n.X*v.k, v.ty+n.Y*v.k
-		if x0 < -1 || y0 < -1 || x0+n.W*v.k > s0.W+1 || y0+n.H*v.k > s0.H+1 {
-			t.Errorf("%s outside the view after the resize", n.ID)
+	}
+}
+
+// Selecting a card docks its panel and narrows the canvas: the zoom stays
+// (the page's fit does not shrink the board for the panel), and the view
+// pans only when the card would be under the panel.
+func TestGraphSelectKeepsZoom(t *testing.T) {
+	a := newApp(t, "")
+	var s0 *state
+	grab = func(s *state) { s0 = s }
+	defer func() { grab = nil }()
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 30, 50*time.Millisecond)
+	k0, w0 := s0.v.k, s0.W
+	if k0 < fitFloor-0.001 {
+		t.Fatalf("k %.2f at fit, under the floor", k0)
+	}
+	for _, name := range []string{"Coordinator", "Backend"} {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no %s card: %q", name, tt.Texts())
 		}
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		frames(tt, 30, 50*time.Millisecond)
+		if s0.selected == "" {
+			t.Fatalf("%s: nothing selected", name)
+		}
+		if s0.W >= w0 {
+			t.Fatalf("%s: canvas %v wide with the panel, %v without", name, s0.W, w0)
+		}
+		if s0.v.k != k0 {
+			t.Errorf("%s: selecting zoomed %.3f → %.3f", name, k0, s0.v.k)
+		}
+		if r, ok := tt.Find(name); !ok || r.X+r.W > s0.rootB.X+s0.rootB.W+1 {
+			t.Errorf("%s: card %+v not in the canvas %+v", name, r, s0.rootB)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	frames(tt, 20, 50*time.Millisecond)
+	if s0.v.k != k0 {
+		t.Errorf("letting go zoomed %.3f → %.3f", k0, s0.v.k)
+	}
+}
+
+// autoFitFor is the page's own fit of the state's layout (tests).
+func (s *state) autoFitFor() viewT {
+	g := &gview{s: s, p: &nui.Page{}}
+	return g.autoFit()
+}
+
+// The levels of detail: the card's three lines from 55 %, its name alone
+// under it, a mark under 25 %.
+func TestLodThresholds(t *testing.T) {
+	for _, c := range []struct {
+		k    float32
+		want Lod
+	}{{0.1, LodFar}, {0.249, LodFar}, {0.25, LodMid}, {0.5, LodMid}, {0.549, LodMid}, {0.55, LodNormal},
+		{fitFloor, LodNormal}, {0.7, LodNormal}, {1.5, LodNormal}, {1.51, LodNear}} {
+		if got := LodOf(c.k); got != c.want {
+			t.Errorf("LodOf(%v) = %v, want %v", c.k, got, c.want)
+		}
+	}
+	if LodOf(fitFloor) != LodNormal {
+		t.Errorf("the fit's floor %v shows no activity line", fitFloor)
+	}
+}
+
+// The page's fit: never under the floor, from the top left when the board
+// is larger than the view there, centred when it fits.
+func TestAutoFitFloor(t *testing.T) {
+	s := newState()
+	s.W, s.H = 800, 600
+	s.L = &Layout{Bounds: Rect{X: 10, Y: 20, W: 3000, H: 2000}}
+	v := s.autoFitFor()
+	if v.k != fitFloor {
+		t.Errorf("k %v for a large board, want the floor %v", v.k, fitFloor)
+	}
+	if x, y := v.tx+10*v.k, v.ty+20*v.k; x != 40 || y != s.top(false) {
+		t.Errorf("a large board starts at %v,%v, want its top left at 40,%v", x, y, s.top(false))
+	}
+	s.L.Bounds = Rect{W: 400, H: 200}
+	v = s.autoFitFor()
+	if v.k != 1 {
+		t.Errorf("k %v for a small board, want 1", v.k)
+	}
+	if x := v.tx + 400*v.k/2; x != 400 {
+		t.Errorf("a small board centred at %v, want 400", x)
+	}
+	// The docked panel narrowing the canvas changes no fit.
+	s.L.Bounds = Rect{W: 1400, H: 500}
+	s.W, s.outerW = 800, 800
+	before := s.autoFitFor()
+	s.W = 800 - panelW - 12
+	if after := s.autoFitFor(); after != before {
+		t.Errorf("fit %+v with the panel docked, %+v without", after, before)
 	}
 }
 

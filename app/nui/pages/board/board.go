@@ -49,6 +49,7 @@ func graphView(c *ui.Context, p *nui.Page, agents []client.Agent, onClose func()
 // state is the board's own, kept while the app runs.
 type state struct {
 	asideW float32         // the right panel's width at W, dragged 300…380
+	folded bool            // the right panel folded to its edge (the person's choice, kept)
 	tab    string          // "" (approvals when any wait) | "approvals" | "messages"
 	drawer bool            // the right panel shown as a drawer
 	msg    string          // the composer's text
@@ -174,7 +175,9 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 			quotaStrip(c, p, w)
 		})
-		if docked {
+		if docked && st.folded {
+			foldedAside(c, w)
+		} else if docked {
 			aside(c, p, w, cur, aw, bp == nui.BPW)
 		}
 	})
@@ -299,16 +302,17 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 						card.Children(func() {
 							ui.Row(c).Gap(6).Children(func() {
 								nui.Logo(c, a.Icon, a.ProgramName, 15)
-								ui.Text(c, name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
-								nui.Faint(c, role).SingleLine()
+								ui.Text(c, name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0).Tooltip(name)
 								// The "…" stays built (its menu anchors on it) and shows on hover.
 								if mb := p.App.NodeMenuButton(c, node, 20); !card.Hovered() && !mb.Hovered() && !mb.Focused() {
 									mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
 								}
 							})
+							// The role under the name, first of its line: beside it, it
+							// left a narrow column two letters of the name.
 							proj, title := pname(a.TaskID)
 							var parts []string
-							for _, s := range []string{proj, title} {
+							for _, s := range []string{role, proj, title} {
 								if s != "" {
 									parts = append(parts, s)
 								}
@@ -418,7 +422,7 @@ func aside(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, w
 	k := nui.Tok(c)
 	panel := nui.Panel(c).Width(width).Shrink(0).Padding(16).Gap(12).Label(nui.T("Approvals and team messages"))
 	panel.Children(func() {
-		asideBody(c, p, w, task)
+		asideBody(c, p, w, task, true)
 		if grip {
 			g := ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(6).Cursor(ui.CursorResizeEW).Label(nui.T("Resize"))
 			if dx, _, held := g.Dragged(); held {
@@ -429,6 +433,38 @@ func aside(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, w
 			}
 		}
 	})
+}
+
+// foldedW is the right panel folded to its edge.
+const foldedW = 48
+
+// foldedAside is the right panel folded (the person's choice, kept; it
+// never folds by itself): a narrow edge with the count of approvals
+// waiting and the secretary's unread mark, which opens it on a click.
+func foldedAside(c *ui.Context, w *client.Workspace) {
+	k := nui.Tok(c)
+	n := len(approvals.Waiting(w, nil))
+	label := nui.T("Show approvals and team messages")
+	b := nui.Glass(c, ui.ButtonBase(c).Width(foldedW).Shrink(0).Radius(nui.RPanel).Padding(16, 0).Gap(12).
+		Column().AlignItems(ui.Center).Justify(ui.Start)).Label(label).Tooltip(label)
+	if b.Hovered() {
+		b.Shadow(0, 0, 0, 3, k.AccentGlow)
+	}
+	b.Children(func() {
+		nui.Icon(c, "sidebar.right", 16).TextColor(k.Text2)
+		if n > 0 {
+			nui.Badge(c, n, 20).Tooltip(nui.T("Awaiting approval · {0}", n))
+		}
+		if secretaryOn(w) && w.Secretary.Unread > 0 {
+			ui.Box(c).Children(func() {
+				nui.SecretaryAvatar(c, 22)
+				ui.Box(c).Absolute().Top(-2).Right(-2).Children(func() { unreadDot(c) })
+			})
+		}
+	})
+	if b.Clicked() {
+		st.folded = false
+	}
 }
 
 func drawer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) {
@@ -442,15 +478,14 @@ func drawer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) 
 		d := nui.Glass(c, ui.Column(c).Absolute().Top(nui.InsetPx).Right(nui.InsetPx).Bottom(nui.InsetPx).
 			Width(min(360, winW-48)).Radius(nui.RPanel).Padding(16).Gap(12).Clip()).Background(k.SheetBG).
 			Label(nui.T("Approvals and team messages"))
-		d.Children(func() { asideBody(c, p, w, task) })
+		d.Children(func() { asideBody(c, p, w, task, false) })
 		if c.Shortcut(0, ui.KeyEscape) {
 			st.drawer = false
 		}
 	})
 }
 
-func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) {
-	k := nui.Tok(c)
+func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, foldable bool) {
 	n := len(approvals.Waiting(w, nil))
 	cur := st.tab
 	if cur == "secretary" && !secretaryOn(w) {
@@ -463,8 +498,27 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 		}
 	}
 	// Two tabs: the approval queue (all projects; questions too) and the
-	// team's messages (.seg.asidetabs).
-	nui.Frost(c, ui.Row(c).Padding(3).Gap(2).Radius(10).Shrink(0)).Children(func() {
+	// team's messages (.seg.asidetabs); docked, the fold at the end of
+	// their row (foldedAside).
+	ui.Row(c).Gap(6).Shrink(0).Children(func() {
+		tabsRow(c, p, w, cur, n)
+		if foldable {
+			label := nui.T("Fold approvals and team messages")
+			if nui.IconBtn(c, "sidebar.right", label, 16).Shrink(0).Clicked() {
+				st.folded = true
+			}
+		}
+	})
+	if cur == "secretary" {
+		secretaryPanel(c, p, w)
+		return
+	}
+	asideTab(c, p, w, task, cur)
+}
+
+func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int) {
+	k := nui.Tok(c)
+	nui.Frost(c, ui.Row(c).Padding(3).Gap(2).Radius(10).Grow(1).MinWidth(0)).Children(func() {
 		tab := func(id, label string, badge int, tip string) {
 			b := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).Height(26).Gap(6).Radius(nui.RTab).Label(label)
 			if tip != "" {
@@ -495,10 +549,11 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 		tab("approvals", nui.T("Approvals"), n, nui.T("↑↓ select · ⏎ allow · ⌘⏎ always allow · ⌫ deny"))
 		tab("messages", nui.T("Team messages"), 0, "")
 	})
-	if cur == "secretary" {
-		secretaryPanel(c, p, w)
-		return
-	}
+}
+
+// asideTab is the approvals' or the team messages' tab.
+func asideTab(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, cur string) {
+	k := nui.Tok(c)
 	if cur == "approvals" {
 		nui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -6).Padding(2, nui.Gutter(6), 6, 6).Children(func() {
 			approvals.Queue(c, p, w, approvals.Opts{Keys: true})

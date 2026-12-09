@@ -71,12 +71,28 @@ const (
 	LodNear
 )
 
+const (
+	// midBelow is where a card shows its three lines (name, model, what
+	// it is doing): from 55 %, where its text, held at 11 px on screen,
+	// still fits the card's box (with tightBelow's closer lines); below
+	// it, the icon and name alone. The box is the same at every level.
+	midBelow = 0.55
+	// tightBelow: between midBelow and it, the cards' lines sit closer.
+	tightBelow = 0.7
+	// fitFloor is the smallest zoom the page's own fit takes (a person's
+	// "Fit" goes below it): the board opens with the cards' lines showing,
+	// and a board too large for it is panned instead.
+	fitFloor = 0.6
+	// lodFade is how long a card's content takes to show at a new level.
+	lodFade = 160 * time.Millisecond
+)
+
 // LodOf is the level of detail of a zoom (canvas_nodes.tsx lodOf).
 func LodOf(k float32) Lod {
 	switch {
 	case k < 0.25:
 		return LodFar
-	case k < 0.7:
+	case k < midBelow:
 		return LodMid
 	case k <= 1.5:
 		return LodNormal
@@ -155,6 +171,9 @@ type state struct {
 	cullRect         Rect
 	cullLod          Lod
 	cullOK           bool
+	lod              Lod       // the level of detail shown last
+	lodSet           bool      // lod was set
+	lodAt            time.Time // when it changed (the content fades in)
 	tw               map[string]*tween
 	fade             map[string]time.Time
 	anim             *viewAnim
@@ -284,10 +303,11 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 	if b.W > 0 && (b.W != s.W || b.H != s.H) {
 		s.W, s.H = b.W, b.H
 		s.cullOK = false
-		// Until the person moves the view, it fits the work at any size.
+		// Until the person moves the view, it fits the work at any size
+		// (the docked panel's coming or going changes no fit: autoFit).
 		if s.placed && !s.userView && s.L != nil {
 			s.anim = nil
-			s.v = g.fitView(s.L.Bounds, 1, minK)
+			s.v = g.autoFit()
 		}
 	}
 	if s.W == 0 || c.WindowHidden() {
@@ -346,6 +366,8 @@ type gview struct {
 	linkOK    map[string]bool           // while a line is drawn: the agents it may end at
 	hist      map[string][]client.Agent // each place's hand-off history (history.go)
 	docked    bool                      // the selected card's panel docks beside the canvas (panel.go)
+	tight     bool                      // a card's content built at a zoom below tightBelow (nodes.go layer)
+	lodIn     float32                   // the cards' content fading in at a new level of detail, 0…1
 }
 
 func hashIDs(w *client.Workspace, agents []client.Agent) (map[string]bool, uint64) {
@@ -490,10 +512,10 @@ func (g *gview) afterLayout() {
 	s, L := g.s, g.s.L
 	if s.W > 0 && !s.placed {
 		s.placed = true
-		s.v = g.fitView(L.Bounds, 1, minK)
+		s.v = g.autoFit()
 		s.hasSeen = false
 	} else if s.placed && !s.userView && s.anim == nil {
-		s.v = g.fitView(L.Bounds, 1, minK)
+		s.v = g.autoFit()
 	}
 	if a := s.anchor; a != nil {
 		s.anchor = nil
@@ -506,7 +528,7 @@ func (g *gview) afterLayout() {
 		s.pendingFocus = ""
 		switch {
 		case pf == "*":
-			g.animateTo(g.fitView(L.Bounds, 1, minK), 300*time.Millisecond)
+			g.animateTo(g.autoFit(), 300*time.Millisecond)
 		case len(pf) > 2 && pf[:2] == "g:":
 			want := pf[2:]
 			key := want
@@ -723,8 +745,14 @@ func (g *gview) visible() Rect {
 }
 
 func (g *gview) fitView(r Rect, maxZ, minZ float32) viewT {
+	return g.fitIn(r, maxZ, minZ, g.s.W)
+}
+
+// fitIn fits r in a viewport W wide (the canvas's height), at a zoom of
+// minZ…maxZ: centred where it fits, else from its top left corner.
+func (g *gview) fitIn(r Rect, maxZ, minZ, W float32) viewT {
 	s := g.s
-	W, H, m, bottom, top := s.W, s.H, float32(40), float32(64), s.top(g.p.Phone)
+	H, m, bottom, top := s.H, float32(40), float32(64), s.top(g.p.Phone)
 	if g.p.Phone {
 		// A phone fits the width, at a size that reads, from the top: the
 		// rest is a swipe down away, as in a list.
@@ -732,7 +760,19 @@ func (g *gview) fitView(r Rect, maxZ, minZ float32) viewT {
 		return viewT{k: k, tx: max(12, (W-r.W*k)/2) - r.X*k, ty: top - r.Y*k}
 	}
 	k := max(minZ, clampK(min(min((W-2*m)/max(r.W, 1), (H-top-bottom)/max(r.H, 1)), maxZ)))
-	return viewT{k: k, tx: (W-r.W*k)/2 - r.X*k, ty: top + max(0, (H-top-bottom-r.H*k)/2) - r.Y*k}
+	return viewT{k: k, tx: max(m, (W-r.W*k)/2) - r.X*k, ty: top + max(0, (H-top-bottom-r.H*k)/2) - r.Y*k}
+}
+
+// autoFit is the view the page places by itself (on opening, as the
+// window or the layout changes, until the person moves it): the whole
+// board fitted, but not below fitFloor, where the cards still show what
+// their agents are doing (a board larger than that shows from its top
+// left, the rest a pan away). It fits the whole Graph area, the selected
+// card's docked panel's too, so that selecting a card changes no zoom
+// (the panel's keepVisible pans, when the card would be under it).
+func (g *gview) autoFit() viewT {
+	s := g.s
+	return g.fitIn(s.L.Bounds, 1, fitFloor, max(s.W, s.outerW))
 }
 
 func (g *gview) centerOn(x, y, w, h, k float32) viewT {
@@ -799,7 +839,11 @@ func (g *gview) zoomBy(f float32) {
 	g.animateTo(viewT{k: to, tx: px - ((px-v.tx)/v.k)*to, ty: py - ((py-v.ty)/v.k)*to}, 180*time.Millisecond)
 }
 
+// fitAll is the person's "Fit": everything in the canvas, at any zoom
+// (below fitFloor if need be). The view is theirs after it: the page does
+// not take it back to its own fit.
 func (g *gview) fitAll() {
+	g.s.markUser("fitAll")
 	g.animateTo(g.fitView(g.s.L.Bounds, 1, minK), 300*time.Millisecond)
 }
 
@@ -918,6 +962,19 @@ func (g *gview) build() {
 	s, c, k := g.s, g.c, g.k
 	L := s.L
 	g.lod = LodOf(s.v.k)
+	// A new level of detail fades its cards' content in, rather than swap
+	// it in one frame (the cards' boxes stay as they are).
+	if g.lod != s.lod {
+		if s.lodSet && !g.fresh && g.motion {
+			s.lodAt = g.now
+		}
+		s.lod, s.lodSet = g.lod, true
+	}
+	g.lodIn = 1
+	if d := g.now.Sub(s.lodAt); d < lodFade {
+		g.lodIn = 0.25 + 0.75*float32(d)/float32(lodFade)
+		c.AnimationFrame()
+	}
 	g.kq = float32(math.Round(float64(s.v.k)/0.02) * 0.02)
 	if g.kq <= 0 {
 		g.kq = 0.02

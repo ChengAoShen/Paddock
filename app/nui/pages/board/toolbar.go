@@ -81,7 +81,7 @@ const (
 	foldNone      fold = iota
 	foldViewWords      // the views show icons alone
 	foldSortShort      // the sort says a short word
-	foldSortIcon       // the sort shows its icon alone
+	foldSortIcon       // the sort's short word counted at its least (it truncates: sortDropdown)
 	foldIcons          // New team shows its icon alone too
 	foldFilters        // the filters go into the ⋯ menu
 	foldSort           // the sort too
@@ -313,14 +313,14 @@ func sortChoice(c *ui.Context, o nui.DropdownOpts) ui.Element {
 }
 
 func sortDropdown(c *ui.Context, lv fold) {
+	// Past the short word the sort keeps it, and truncates where the bar
+	// is short of room (the bar's measure runs wide: an icon alone was
+	// chosen with room to spare); its whole name is its tooltip.
 	o := nui.DropdownOpts{Icon: "unfold_more", Label: ""}
-	switch {
-	case lv >= foldSortIcon:
-		o.IconOnly = true
-	case lv >= foldSortShort:
+	if lv >= foldSortShort {
 		o.Text = nui.T(sortShort[curSort()])
 	}
-	sortChoice(c, o).Tooltip(nui.T("Sort")).Label(nui.T("Sort")).MinWidth(0).Shrink(1)
+	sortChoice(c, o).Tooltip(nui.T("Sort") + " · " + nui.T(graph.SortWords[curSort()])).Label(nui.T("Sort")).MinWidth(0).Shrink(1)
 }
 
 // moreMenu is the ⋯ of a narrow bar: the filters, and the sort when that

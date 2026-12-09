@@ -8,12 +8,14 @@ import (
 )
 
 // The board's preferences kept between launches through the App's
-// SavePref: the right panel's width, the timeline's folded projects and
+// SavePref: the right panel's width and whether it is folded, the
+// timeline's folded projects and
 // the graph's layout (its Prefs, read and set through graph's
 // CurrentPrefs and SetPrefs).
 
 type boardPrefs struct {
 	AsideW float32         `json:"aside_w,omitempty"`
+	Folded bool            `json:"aside_folded,omitempty"`
 	TLFold map[string]bool `json:"tl_fold,omitempty"`
 }
 
@@ -42,6 +44,7 @@ func persist(a *nui.App) {
 			if b.AsideW >= 300 && b.AsideW <= 380 {
 				st.asideW = b.AsideW
 			}
+			st.folded = b.Folded
 			if b.TLFold != nil {
 				tlFold = b.TLFold
 			}
@@ -72,7 +75,7 @@ func persist(a *nui.App) {
 			})
 		}
 	}
-	a.SavePref("board", boardPrefs{AsideW: st.asideW, TLFold: tlFold})
+	a.SavePref("board", boardPrefs{AsideW: st.asideW, Folded: st.folded, TLFold: tlFold})
 	g := graph.CurrentPrefs()
 	a.SavePref("graph", graphPrefs{GroupBy: g.GroupBy, Sort: g.Sort, Dir: g.Dir, Spacing: g.Spacing, Base: g.Base,
 		Fold: g.Fold, Pos: g.Pos, PinTop: g.PinTop})
