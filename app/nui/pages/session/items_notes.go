@@ -41,9 +41,9 @@ func noteText(n *client.Note) string {
 		}
 		return nui.T("Mode: {0}", name)
 	case "model":
-		return nui.T("Model: {0}", n.Title)
+		return nui.T("Model: {0}", nui.ProgramModelName(n.Title))
 	case "model_refused":
-		running := n.Detail
+		running := nui.ProgramModelName(n.Detail)
 		if running == "" {
 			running = nui.T("its own default model")
 		}
