@@ -28,15 +28,13 @@ import (
 
 const claudeBridgeURL = "http://claude-bridge.paddock/v1/messages"
 
-// ClaudeProvider pools Claude subscription sign-ins.
+// ClaudeProvider pools Claude subscription sign-ins, one account per
+// Claude account (roster.go), each signed in at one or more config dirs.
 type ClaudeProvider struct {
 	id     string
-	mu     sync.RWMutex // accts, dirs, infos: AddHomes adds to them
-	seen   map[string]bool
-	accts  []*Account
-	dirs   map[string]string // account id -> config dir
-	infos  map[string]claudebridge.Info
-	parked map[string]string // account id -> config dir, set aside by Reread
+	mu     sync.RWMutex // r, infos: AddHomes and Reread change them
+	r      roster
+	infos  map[string]claudebridge.Info // config dir -> who is signed in there
 	bridge *claudebridge.Bridge
 	client *http.Client // to the bridge
 	usage  *http.Client // to Anthropic's usage endpoint
@@ -66,16 +64,17 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	if c.Proxy != "" && !strings.EqualFold(c.Proxy, "direct") && !strings.EqualFold(c.Proxy, "none") {
 		env = append(env, "HTTPS_PROXY="+c.Proxy, "HTTP_PROXY="+c.Proxy)
 	}
-	p := &ClaudeProvider{id: c.ID, dirs: map[string]string{}, infos: map[string]claudebridge.Info{},
+	p := &ClaudeProvider{id: c.ID, infos: map[string]claudebridge.Info{},
+		r:      newRoster("claude", "", claudeLegacyID, nil),
 		bridge: claudebridge.New(claudebridge.Options{Binary: bin, MaxRuns: c.MaxRuns, Env: env, Mode: c.Mode}), usage: usage}
 	p.client = &http.Client{Transport: claudeTransport{p}}
+	p.r.seat = func(id string) Auth { return claudeAuth{p, id} }
 	homes := c.Homes
 	if len(homes) == 0 {
 		homes = []string{""}
 	}
-	p.seen = map[string]bool{}
 	p.AddHomes(homes)
-	if len(p.accts) == 0 {
+	if len(p.r.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no Claude sign-in found in %v", c.ID, homes)
 	}
 	go claudebridge.Sweep() // what a gateway that was killed left in the temporary folder
@@ -85,30 +84,45 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 // Close ends the provider's Claude Code runs and removes their folders.
 func (p *ClaudeProvider) Close() { p.bridge.Close() }
 
-// AddHomes adds the accounts signed in at homes (CLAUDE_CONFIG_DIR
-// directories) that are not in the pool yet; it returns how many.
+// AddHomes adds the homes (CLAUDE_CONFIG_DIR directories) not known yet
+// and reads who they are signed in as; it returns how many accounts
+// joined the pool (a home signed in as an account the pool has adds a
+// home to that account, not an account).
 func (p *ClaudeProvider) AddHomes(homes []string) int {
+	dirs := make([]string, 0, len(homes))
+	for _, h := range homes {
+		dirs = append(dirs, claudeDir(h))
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	n := 0
-	for _, h := range homes {
-		dir := claudeDir(h)
-		id := shortHash("claude:" + dir)
-		if _, ok := p.dirs[id]; ok {
-			continue
-		}
-		info, err := claudebridge.ReadInfo(dir)
-		if err != nil || p.seen[info.Account] {
-			continue
-		}
-		p.seen[info.Account] = true
-		delete(p.parked, id)
-		p.dirs[id], p.infos[id] = dir, info
-		p.accts = append(p.accts, &Account{ID: id, Label: claudeLabel(dir, info), plan: info.Plan, Auth: claudeAuth{dir}})
-		n++
+	fresh := p.r.add(dirs)
+	if len(fresh) == 0 {
+		return 0
 	}
-	return n
+	p.r.read(fresh, p.readHome)
+	_, added := p.r.rebuild()
+	return added
 }
+
+// readHome is roster's homeRead for a config dir. p.mu is held.
+func (p *ClaudeProvider) readHome(dir string) (person, bool, error) {
+	info, err := claudebridge.ReadInfo(dir)
+	if err != nil {
+		if claudebridge.SignedOut(err) {
+			delete(p.infos, dir)
+			return person{}, false, nil
+		}
+		return person{}, false, err
+	}
+	p.infos[dir] = info
+	// One Claude account in one organization: a personal plan and a
+	// Team seat of the same person are two subscriptions.
+	return person{key: info.Account + "\x00" + info.Org, label: claudeLabel(dir, info), plan: info.Plan}, true, nil
+}
+
+// claudeLegacyID is the id the account signed in at dir had before
+// accounts were told apart by who they are.
+func claudeLegacyID(dir string) string { return shortHash("claude:" + dir) }
 
 func claudeLabel(dir string, info claudebridge.Info) string {
 	if info.Email != "" {
@@ -118,71 +132,52 @@ func claudeLabel(dir string, info claudebridge.Info) string {
 }
 
 // Reread reads again who each home is signed in as. A /login in a home
-// (the default home is the user's own login as well as the pool's first
-// account) makes it another account: a fresh one, with that account's
-// label, plan and quota. A home signed out, or now signed in to an
-// account an earlier home has, is set aside, and comes back when it is
-// signed in to an account of its own again. A state file that cannot be
-// read just then (Claude Code rewrites it as it runs) leaves its account
-// as it was. Reread reports whether anything changed.
+// (the default home is the user's own login as well as a place the pool
+// reads) moves the home to that account: the one before keeps its state
+// and leaves the pool unless another home is signed in as it. A home
+// signed out leaves its account; a state file that cannot be read just
+// then (Claude Code rewrites it as it runs) leaves it as it was. Reread
+// reports whether anything changed.
 func (p *ClaudeProvider) Reread() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	changed := false
-	seen := map[string]bool{}
-	kept := make([]*Account, 0, len(p.accts))
-	for _, a := range p.accts {
-		dir := p.dirs[a.ID]
-		old := p.infos[a.ID]
-		info, err := claudebridge.ReadInfo(dir)
-		if err != nil && !claudebridge.SignedOut(err) {
-			info, err = old, nil
-		}
-		if err != nil || seen[info.Account] {
-			p.park(a.ID, dir)
-			changed = true
-			continue
-		}
-		seen[info.Account] = true
-		if info.Account != old.Account || claudeLabel(dir, info) != a.Label {
-			a = &Account{ID: a.ID, Label: claudeLabel(dir, info), plan: info.Plan, Auth: claudeAuth{dir}}
-			changed = true
-		} else if info.Plan != old.Plan {
-			a.SetPlan(info.Plan)
-		}
-		p.infos[a.ID] = info
-		kept = append(kept, a)
-	}
-	for id, dir := range p.parked {
-		info, err := claudebridge.ReadInfo(dir)
-		if err != nil || seen[info.Account] {
-			continue
-		}
-		delete(p.parked, id)
-		seen[info.Account] = true
-		p.dirs[id], p.infos[id] = dir, info
-		kept = append(kept, &Account{ID: id, Label: claudeLabel(dir, info), plan: info.Plan, Auth: claudeAuth{dir}})
-		changed = true
-	}
-	p.accts, p.seen = kept, seen
+	p.r.read(p.r.homes, p.readHome)
+	changed, _ := p.r.rebuild()
 	return changed
 }
 
-// park sets account id (home dir) aside until Reread finds it signed in
-// to an account no other home has. p.mu is held.
-func (p *ClaudeProvider) park(id, dir string) {
-	if p.parked == nil {
-		p.parked = map[string]string{}
-	}
-	p.parked[id] = dir
-	delete(p.dirs, id)
-	delete(p.infos, id)
-}
-
+// dir is the config dir account id's requests run in: a home Paddock
+// made when it has one, else the default home.
 func (p *ClaudeProvider) dir(id string) string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.dirs[id]
+	_, dir, _ := p.r.person(id)
+	return dir
+}
+
+// info is who account id is, as its preferred home says. p.mu is held.
+func (p *ClaudeProvider) info(id string) (claudebridge.Info, string) {
+	_, dir, _ := p.r.person(id)
+	return p.infos[dir], dir
+}
+
+func (p *ClaudeProvider) OwnHome() (OwnHome, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.r.ownHome()
+}
+
+func (p *ClaudeProvider) SetOwnPooled(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.r.ownOut = !on
+	p.r.rebuild()
+}
+
+func (p *ClaudeProvider) RestoreOwn(saved OwnHome) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.r.restoreOwn(saved)
 }
 
 // claudeDir is a configured home as a config dir; "" is the default home.
@@ -206,7 +201,7 @@ func (p *ClaudeProvider) Kind() string { return "claude" }
 func (p *ClaudeProvider) Accounts() []*Account {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return slices.Clone(p.accts)
+	return slices.Clone(p.r.accts)
 }
 func (p *ClaudeProvider) Formats(string) []Format          { return []Format{Anthropic} }
 func (p *ClaudeProvider) Client() *http.Client             { return p.client }
@@ -218,8 +213,9 @@ func (p *ClaudeProvider) Models(context.Context) []string {
 	var out []string
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	for _, a := range p.accts {
-		for _, m := range claudebridge.Models(p.dirs[a.ID], p.infos[a.ID]) {
+	for _, a := range p.r.accts {
+		info, dir := p.info(a.ID)
+		for _, m := range claudebridge.Models(dir, info) {
 			if !seen[m] {
 				seen[m] = true
 				out = append(out, m)
@@ -251,8 +247,9 @@ func (p *ClaudeProvider) Build(ctx context.Context, a *Account, r Request) (*htt
 // Caps is what a's plan offers of the models its catalog lists.
 func (p *ClaudeProvider) Caps(a *Account) Caps {
 	p.mu.RLock()
-	models := claudebridge.Models(p.dirs[a.ID], p.infos[a.ID])
+	info, dir := p.info(a.ID)
 	p.mu.RUnlock()
+	models := claudebridge.Models(dir, info)
 	return claudeCaps(models, a.Plan())
 }
 
@@ -381,12 +378,16 @@ func (p *ClaudeProvider) Warm(ctx context.Context, a *Account) error {
 	return p.bridge.Warm(ctx, p.dir(a.ID))
 }
 
-type claudeAuth struct{ dir string }
+// claudeAuth is an account's sign-in: Claude Code's, in its preferred home.
+type claudeAuth struct {
+	p  *ClaudeProvider
+	id string
+}
 
 func (claudeAuth) Apply(context.Context, http.Header) error { return nil }
 
 // Refresh: Claude Code renews its own sign-in; a refusal it reports means
 // the account must sign in again.
 func (a claudeAuth) Refresh(context.Context) error {
-	return fmt.Errorf("the Claude sign-in in %s was refused; run claude /login there", claudebridge.HomeDir(a.dir))
+	return fmt.Errorf("the Claude sign-in in %s was refused; run claude /login there", claudebridge.HomeDir(a.p.dir(a.id)))
 }

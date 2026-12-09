@@ -42,12 +42,13 @@ func CodexHome() string {
 	return filepath.Join(h, ".codex")
 }
 
-// CodexProvider pools ChatGPT sign-ins, one per CODEX_HOME.
+// CodexProvider pools ChatGPT sign-ins, one account per ChatGPT account
+// (roster.go), each signed in at one or more CODEX_HOMEs.
 type CodexProvider struct {
 	id     string
-	mu     sync.RWMutex // accts, seen: AddHomes adds to them
-	seen   map[string]bool
-	accts  []*Account
+	mu     sync.RWMutex // r, auths: AddHomes and Reread change them
+	r      roster
+	auths  map[string]*codexAuth // home -> its sign-in
 	cache  *codexCache
 	client *http.Client
 }
@@ -63,47 +64,131 @@ func NewCodexProvider(c config.Provider) (*CodexProvider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
-	p := &CodexProvider{id: c.ID, cache: &codexCache{path: filepath.Join(homes[0], "models_cache.json")}, client: client}
-	p.seen = map[string]bool{}
+	p := &CodexProvider{id: c.ID, cache: &codexCache{path: filepath.Join(homes[0], "models_cache.json")}, client: client,
+		auths: map[string]*codexAuth{}}
+	p.r = newRoster("codex", filepath.Clean(CodexHome()), func(h string) string { return shortHash(h) },
+		func(id string) Auth { return codexSeat{p, id} })
 	p.AddHomes(homes)
-	if len(p.accts) == 0 {
+	if len(p.r.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no ChatGPT sign-in found in %v", c.ID, homes)
 	}
 	return p, nil
 }
 
-// AddHomes adds the ChatGPT sign-ins at homes (CODEX_HOME directories)
-// that are not in the pool yet; it returns how many.
+// AddHomes adds the homes (CODEX_HOME directories) not known yet and
+// reads who they are signed in as; it returns how many accounts joined
+// the pool.
 func (p *CodexProvider) AddHomes(homes []string) int {
+	clean := make([]string, 0, len(homes))
+	for _, h := range homes {
+		clean = append(clean, filepath.Clean(h))
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	n := 0
-	for _, h := range homes {
-		id := shortHash(h)
-		dup := false
-		for _, a := range p.accts {
-			dup = dup || a.ID == id
-		}
-		if dup {
-			continue
-		}
-		auth, err := loadCodexAuth(h)
-		if err != nil {
-			continue
-		}
-		auth.client = p.client
-		if p.seen[auth.accountID+auth.email] {
-			continue
-		}
-		p.seen[auth.accountID+auth.email] = true
-		label := auth.email
-		if label == "" {
-			label = filepath.Base(h)
-		}
-		p.accts = append(p.accts, &Account{ID: id, Label: label, plan: auth.plan, Auth: auth})
-		n++
+	fresh := p.r.add(clean)
+	if len(fresh) == 0 {
+		return 0
 	}
-	return n
+	p.r.read(fresh, p.readHome)
+	_, added := p.r.rebuild()
+	return added
+}
+
+// Reread reads again who each home is signed in as (a `codex login` in
+// one moves it to that account); it reports whether anything changed.
+func (p *CodexProvider) Reread() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.r.read(p.r.homes, p.readHome)
+	changed, _ := p.r.rebuild()
+	return changed
+}
+
+// readHome is roster's homeRead for a CODEX_HOME: who its auth.json is
+// signed in as, keeping the home's sign-in while it is the same account.
+// p.mu is held.
+func (p *CodexProvider) readHome(home string) (person, bool, error) {
+	b, err := os.ReadFile(filepath.Join(home, "auth.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		delete(p.auths, home)
+		return person{}, false, nil
+	}
+	if err != nil {
+		return person{}, false, err
+	}
+	if !json.Valid(b) {
+		return person{}, false, errors.New("auth.json is being written")
+	}
+	email, plan, key, err := CodexWho(b)
+	if err != nil {
+		delete(p.auths, home)
+		return person{}, false, nil
+	}
+	if a := p.auths[home]; a == nil || a.who() != key {
+		a, err := loadCodexAuth(home)
+		if err != nil {
+			return person{}, false, err
+		}
+		a.client = p.client
+		p.auths[home] = a
+	}
+	label := email
+	if label == "" {
+		label = filepath.Base(home)
+	}
+	return person{key: key, label: label, plan: plan}, true, nil
+}
+
+// auth is account id's sign-in: its preferred home's.
+func (p *CodexProvider) auth(id string) *codexAuth {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	_, home, _ := p.r.person(id)
+	return p.auths[home]
+}
+
+// codexSeat is an account's Auth: the sign-in of its preferred home when
+// it is used.
+type codexSeat struct {
+	p  *CodexProvider
+	id string
+}
+
+var errNoSignIn = errors.New("no ChatGPT sign-in for this account any more")
+
+func (s codexSeat) Apply(ctx context.Context, h http.Header) error {
+	a := s.p.auth(s.id)
+	if a == nil {
+		return errNoSignIn
+	}
+	return a.Apply(ctx, h)
+}
+
+func (s codexSeat) Refresh(ctx context.Context) error {
+	a := s.p.auth(s.id)
+	if a == nil {
+		return errNoSignIn
+	}
+	return a.Refresh(ctx)
+}
+
+func (p *CodexProvider) OwnHome() (OwnHome, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.r.ownHome()
+}
+
+func (p *CodexProvider) SetOwnPooled(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.r.ownOut = !on
+	p.r.rebuild()
+}
+
+func (p *CodexProvider) RestoreOwn(saved OwnHome) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.r.restoreOwn(saved)
 }
 
 func shortHash(s string) string {
@@ -116,7 +201,7 @@ func (p *CodexProvider) Kind() string { return "codex" }
 func (p *CodexProvider) Accounts() []*Account {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return slices.Clone(p.accts)
+	return slices.Clone(p.r.accts)
 }
 func (p *CodexProvider) Formats(string) []Format { return []Format{Responses} }
 func (p *CodexProvider) Client() *http.Client    { return p.client }
@@ -132,7 +217,10 @@ func (p *CodexProvider) Models(context.Context) []string {
 }
 
 func (p *CodexProvider) Build(ctx context.Context, a *Account, r Request) (*http.Request, error) {
-	auth := a.Auth.(*codexAuth)
+	auth := p.auth(a.ID)
+	if auth == nil {
+		return nil, errNoSignIn
+	}
 	codexClient := isCodexClient(r.Inbound)
 	in, err := codexIntent(r.Body, r)
 	if err != nil {
@@ -188,7 +276,7 @@ func (p *CodexProvider) BuildSearch(ctx context.Context, a *Account, in *http.Re
 	if err != nil {
 		return nil, err
 	}
-	if err := a.Auth.(*codexAuth).Apply(ctx, req.Header); err != nil {
+	if err := a.Auth.Apply(ctx, req.Header); err != nil {
 		return nil, err
 	}
 	h := req.Header
@@ -246,8 +334,10 @@ func (p *CodexProvider) Observe(a *Account, resp *http.Response) {
 	}
 }
 
-// PollUsage asks the backend how much of each account's plan is used.
+// PollUsage asks the backend how much of each account's plan is used,
+// after reading again who each home is signed in as (Reread).
 func (p *CodexProvider) PollUsage(ctx context.Context) error {
+	p.Reread()
 	var lastErr error
 	for _, a := range p.Accounts() {
 		if err := p.pollOne(ctx, a); err != nil {
@@ -600,6 +690,14 @@ func loadCodexAuth(home string) (*codexAuth, error) {
 
 func (a *codexAuth) path() string { return filepath.Join(a.home, "auth.json") }
 
+// who is the account the sign-in is (CodexWho's identity).
+func (a *codexAuth) who() string { return a.accountID + a.email }
+
+// errOtherAccount: the home's auth.json is now another account's sign-in
+// (a `codex login` there). It is not used for this one: the provider
+// moves the home to that account when it reads the homes again.
+var errOtherAccount = errors.New("the ChatGPT sign-in there is another account's now")
+
 // reload reads auth.json again; Codex CLI may have refreshed it.
 func (a *codexAuth) reload() error {
 	b, err := os.ReadFile(a.path())
@@ -613,14 +711,18 @@ func (a *codexAuth) reload() error {
 	if f.AuthMode == "apikey" || f.Tokens == nil || f.Tokens.AccessToken == "" {
 		return errors.New("no ChatGPT sign-in")
 	}
-	a.tokens = *f.Tokens
 	claims := jwtClaims(f.Tokens.IDToken)
 	authClaims, _ := claims["https://api.openai.com/auth"].(map[string]any)
-	a.accountID = f.Tokens.AccountID
-	if a.accountID == "" {
-		a.accountID, _ = authClaims["chatgpt_account_id"].(string)
+	account := f.Tokens.AccountID
+	if account == "" {
+		account, _ = authClaims["chatgpt_account_id"].(string)
 	}
-	a.email, _ = claims["email"].(string)
+	email, _ := claims["email"].(string)
+	if a.who() != "" && account+email != a.who() {
+		return errOtherAccount
+	}
+	a.tokens = *f.Tokens
+	a.accountID, a.email = account, email
 	a.plan, _ = authClaims["chatgpt_plan_type"].(string)
 	if exp, ok := jwtClaims(f.Tokens.AccessToken)["exp"].(float64); ok {
 		a.expires = time.Unix(int64(exp), 0)
@@ -632,7 +734,9 @@ func (a *codexAuth) Apply(ctx context.Context, h http.Header) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.expires.IsZero() && time.Until(a.expires) < 5*time.Minute {
-		_ = a.reload()
+		if err := a.reload(); errors.Is(err, errOtherAccount) {
+			return err
+		}
 		if time.Until(a.expires) < 5*time.Minute {
 			if err := a.refreshLocked(ctx); err != nil {
 				return err
@@ -650,7 +754,11 @@ func (a *codexAuth) Refresh(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	old := a.tokens.AccessToken
-	if a.reload() == nil && a.tokens.AccessToken != old && time.Until(a.expires) > 5*time.Minute {
+	err := a.reload()
+	if errors.Is(err, errOtherAccount) {
+		return err
+	}
+	if err == nil && a.tokens.AccessToken != old && time.Until(a.expires) > 5*time.Minute {
 		return nil // Codex CLI refreshed it already
 	}
 	return a.refreshLocked(ctx)
