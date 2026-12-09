@@ -175,7 +175,10 @@ func tree(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspa
 	if project {
 		label = nui.T("Agents in this project")
 	}
-	nui.SectLabel(c, label).Padding(0, 6, 4, 6)
+	ui.Row(c).Padding(0, 0, 4, 6).Shrink(0).Children(func() {
+		nui.SectLabel(c, label).Grow(1).MinWidth(0)
+		foldButton(c, p) // rail.go
+	})
 	nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			if project {
@@ -250,20 +253,7 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	k := nui.Tok(c)
 	a := r.a
 	sub := a.Role == client.RoleSubagent
-	label := nui.RoleName(a) + " · " + a.ProgramName
-	if sub {
-		label = a.Name
-	}
-	if isAdvisor(a) {
-		model := a.Model
-		if model == "" {
-			model = a.ProgramName
-		}
-		label = nui.T("Advisor · {0}", nui.MidTrunc(model, 28))
-	}
-	if a.Origin != "" {
-		label = "⑂ " + label
-	}
+	label := treeLabel(a)
 	note := ""
 	switch {
 	case a.ID == d.Agent.ID:
@@ -311,13 +301,7 @@ func treeAgentRow(c *ui.Context, p *nui.Page, d *client.SessionDetail, all []cli
 	// A right-click opens the menu the sidebar's row opens.
 	b.PopoverMenu(p.App.NodeMenu(nui.NodeOfAgent(p.App.Workspace(), a)), nui.ContextLook(c))
 	if b.Clicked() {
-		to := a.ID
-		if sub && a.ParentID != "" {
-			to = a.ParentID
-		}
-		if to != d.Agent.ID {
-			p.Replace("/session/" + to)
-		}
+		treeOpen(p, b, d, a)
 	}
 	b.Tooltip(a.Activity).Children(func() {
 		nui.Mark(c, a.Icon, a.ProgramName, 22)
