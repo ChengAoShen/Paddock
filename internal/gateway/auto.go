@@ -293,11 +293,11 @@ func (g *Gateway) groupStatus() []GroupStatus {
 				if len(ts) > 0 {
 					gs.Picks[t] = ts[0].String()
 				}
-				if fb != "" {
+				if fb != nil {
 					if gs.TierFallback == nil {
 						gs.TierFallback = map[string]string{}
 					}
-					gs.TierFallback[t] = fb
+					gs.TierFallback[t] = fallbackText(*fb)
 				}
 			}
 		} else if ts := g.resolve(context.Background(), "group/"+gr.ID, 0); len(ts) > 0 {
@@ -323,30 +323,30 @@ var strategyWhy = map[string]string{
 }
 
 // decide is the decision for seat s, the i-th of the plan, served on the
-// tried-th try.
-func (g *Gateway) decide(in *inbound, targets []Target, s seat, i, tried int, stuck, ranked bool) string {
-	why := ""
+// tried-th try: in words, and as codes.
+func (g *Gateway) decide(in *inbound, targets []Target, s seat, i, tried int, stuck, ranked bool) (string, *DecisionCode) {
+	var why Code
 	switch {
 	case tried > 1:
-		why = "the ones before it failed"
+		why = code(DecFailedBefore)
 	case i == 0 && stuck:
-		why = "same account as last time, its prompt cache is there"
+		why = code(DecSticky)
 	case i == 0:
-		why = strategyWhy[g.orderFor(in.routeAs(), targets)]
+		why = code(DecStrategy, g.orderFor(in.routeAs(), targets))
 	default:
-		why = "the others were resting or used up"
+		why = code(DecOthersResting)
 	}
-	passed := ""
 	if ranked && s.t.Model != targets[0].Model {
-		passed = targets[0].Model
+		why = code(DecPassed, targets[0].Model)
 	}
-	return decision(in.tier, in.tierWhy, strings.TrimPrefix(in.routeAs(), "group/"), s.t.Model, s.a.Label, why, passed)
+	dc := &DecisionCode{Group: strings.TrimPrefix(in.routeAs(), "group/"), Model: s.t.Model, Account: s.a.Label, Why: why}
+	return decision(in.tier, in.tierWhy, dc), dc
 }
 
 // decision says in plain words why a request through an automatic group
 // went where it went: "heavy: effort high, long prompt → claude-opus-5-5
 // on Max, its quota renews soonest".
-func decision(tier, tierWhy, group, model, account, acctWhy, passed string) string {
+func decision(tier, tierWhy string, dc *DecisionCode) string {
 	var b strings.Builder
 	switch {
 	case tier != "":
@@ -354,19 +354,28 @@ func decision(tier, tierWhy, group, model, account, acctWhy, passed string) stri
 		if tierWhy != "" {
 			b.WriteString(": " + tierWhy)
 		}
-	case groupWhat[group] != "":
-		b.WriteString(groupWhat[group])
+	case groupWhat[dc.Group] != "":
+		b.WriteString(groupWhat[dc.Group])
 	default:
-		b.WriteString("group/" + group)
+		b.WriteString("group/" + dc.Group)
 	}
-	b.WriteString(" → " + model)
-	if account != "" {
-		b.WriteString(" on " + account)
+	b.WriteString(" → " + dc.Model)
+	if dc.Account != "" {
+		b.WriteString(" on " + dc.Account)
 	}
-	if passed != "" {
-		b.WriteString(", " + passed + " was used up or failing")
-	} else if acctWhy != "" {
-		b.WriteString(", " + acctWhy)
+	switch w := dc.Why; w.Code {
+	case DecPassed:
+		b.WriteString(", " + w.arg(0) + " was used up or failing")
+	case DecFailedBefore:
+		b.WriteString(", the ones before it failed")
+	case DecSticky:
+		b.WriteString(", same account as last time, its prompt cache is there")
+	case DecStrategy:
+		if s := strategyWhy[w.arg(0)]; s != "" {
+			b.WriteString(", " + s)
+		}
+	case DecOthersResting:
+		b.WriteString(", the others were resting or used up")
 	}
 	return b.String()
 }

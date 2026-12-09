@@ -342,7 +342,7 @@ func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult,
 		return res, nil
 	}
 	first := p.ordered[0]
-	res.Decision = g.decide(in, targets, first, 0, 1, p.stuck, p.ranked)
+	res.Decision, _ = g.decide(in, targets, first, 0, 1, p.stuck, p.ranked)
 	return res, nil
 }
 

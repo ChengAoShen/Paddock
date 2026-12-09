@@ -3,7 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"net/http"
 	"strings"
 	"sync"
@@ -64,6 +64,19 @@ type RouteEntry struct {
 	// Resting, on a request nothing served, is every account that could
 	// not serve it: who, why and until when.
 	Resting []Resting `json:"resting,omitempty"`
+	// The words above as codes (reasons.go), for clients to say in their
+	// own language: Reason's (when it is one of the gateway's own, not an
+	// upstream's message), TierReason's signals, Decision, TierFallback.
+	ReasonCodes      []Code        `json:"reason_codes,omitempty"`
+	TierCodes        []Code        `json:"tier_codes,omitempty"`
+	DecisionCode     *DecisionCode `json:"decision_code,omitempty"`
+	TierFallbackCode *Code         `json:"tier_fallback_code,omitempty"`
+}
+
+// because sets the entry's Reason from codes, and the codes beside it.
+func (e *RouteEntry) because(cs ...Code) {
+	e.ReasonCodes = cs
+	e.Reason = reasonsText(cs)
 }
 
 // routeLog keeps the last requests, newest first.
@@ -140,7 +153,8 @@ func (g *Gateway) dropModel(ctx context.Context, in *inbound, s seat) {
 			group = ""
 		}
 	}
-	g.routes.add(RouteEntry{Time: time.Now(), Model: in.model, Group: group, Provider: s.t.Provider.ID(), Upstream: s.t.Model,
-		Account: s.a.Label, AccountID: s.a.ID, Status: http.StatusNotFound, Session: in.logSession(), AgentSession: in.agentSession(),
-		Reason: fmt.Sprintf("%s no longer has %s: left out of its models, the request goes on to the next", s.t.Provider.ID(), s.t.Model)})
+	e := RouteEntry{Time: time.Now(), Model: in.model, Group: group, Provider: s.t.Provider.ID(), Upstream: s.t.Model,
+		Account: s.a.Label, AccountID: s.a.ID, Status: http.StatusNotFound, Session: in.logSession(), AgentSession: in.agentSession()}
+	e.because(code(ReasonModelGone, s.t.Provider.ID(), s.t.Model))
+	g.routes.add(e)
 }

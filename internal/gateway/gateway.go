@@ -422,9 +422,11 @@ type inbound struct {
 	// difficulty-routed group's chosen tier ref.
 	via                      string
 	tier, tierWhy, tierGroup string
+	tierCodes                []Code // tierWhy as codes
 	// tierFallback says the scored tier served nothing and what the
-	// request went to instead (pickTier).
-	tierFallback string
+	// request went to instead (pickTier), tierFallbackCode as a code.
+	tierFallback     string
+	tierFallbackCode *Code
 	// geminiArray: a Gemini stream asked without alt=sse, answered as a
 	// JSON array of one response.
 	geminiArray bool
@@ -541,7 +543,8 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 		// nothing serves it: a row like any other request's
 		e := RouteEntry{Time: time.Now(), Model: in.model, Session: in.logSession(), AgentSession: in.agentSession(),
 			Group: in.tierGroup, Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback,
-			Status: http.StatusNotFound, Reason: fmt.Sprintf("no provider serves model %q", in.routeAs())}
+			TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode, Status: http.StatusNotFound}
+		e.because(code(ReasonNoProvider, in.routeAs()))
 		if e.Group == "" && strings.HasPrefix(in.model, "group/") {
 			e.Group = strings.TrimPrefix(in.model, "group/")
 		}
@@ -661,7 +664,8 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	var last *attemptErr
 	var lastSeat seat // the account that gave last
 	start := time.Now()
-	entry := RouteEntry{Time: start, Model: canonicalModel(in.model, targets), Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback}
+	entry := RouteEntry{Time: start, Model: canonicalModel(in.model, targets), Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback,
+		TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode}
 	if strings.HasPrefix(in.model, "group/") {
 		entry.Group = strings.TrimPrefix(in.model, "group/")
 	}
@@ -724,16 +728,21 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			if aerr != nil {
 				entry.Status = aerr.status
 			}
+			var why []Code
 			switch {
 			case tried > 1:
-				entry.Reason = fmt.Sprintf("failover: %d earlier tries failed", tried-1)
+				why = append(why, code(ReasonFailover, fmt.Sprint(tried-1)))
 			case i == 0 && stuck:
-				entry.Reason = "session sticky (prompt cache)"
+				why = append(why, code(ReasonSticky))
 			case i == 0:
-				entry.Reason = "first by " + g.orderFor(in.routeAs(), targets)
+				why = append(why, code(ReasonFirstBy, g.orderFor(in.routeAs(), targets)))
 			default:
-				entry.Reason = "earlier accounts resting or lacking the model"
+				why = append(why, code(ReasonOthersResting))
 			}
+			if in.waited > 0 {
+				why = append(why, code(ReasonWaited, in.waited.Round(time.Second).String()))
+			}
+			entry.because(why...)
 			cur := sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID, Label: s.a.Label}
 			switch {
 			case hadPrev && prev.key() != cur.key():
@@ -745,10 +754,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 				entry.Why = WhyOrder
 			}
 			if id := entry.Group; IsAutomatic(id) {
-				entry.Decision = g.decide(in, targets, s, i, tried, stuck, ranked)
-			}
-			if in.waited > 0 {
-				entry.Reason += fmt.Sprintf("; waited %s for a Claude Code process", in.waited.Round(time.Second))
+				entry.Decision, entry.DecisionCode = g.decide(in, targets, s, i, tried, stuck, ranked)
 			}
 			g.last.set(in.logSession(), cur)
 			g.load.set(in.logSession(), cur)
