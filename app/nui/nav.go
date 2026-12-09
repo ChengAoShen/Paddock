@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -68,12 +69,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				}
 				if rail {
 					ui.Box(c).Height(1).Background(k.Hairline).Margin(10, 6)
-					hot := len(w.Approvals)
-					for _, ag := range w.Agents {
-						if ag.Status == client.StatusError {
-							hot++
-						}
-					}
+					hot := len(a.needsYou())
 					a.railFlyout(c, k, "projects", "folder", T("Projects"), hot, func() { a.projectTree(c, k, w, head) })
 					a.railFlyout(c, k, "machines", "device", T("Machines"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
 					return
@@ -238,17 +234,81 @@ func pendingFor(w *client.Workspace, id string) int {
 	return n
 }
 
+// agentTree is the sidebar's tree of a workspace's agents. A conversation
+// handed off is the history of the one that took it over (that one's
+// first line opens it), not a row; what hung under it hangs where it did.
+// The teammates a team was set up with and its lead has not started yet
+// stand under the lead (planned, dimmed).
+type agentTree struct {
+	byID   map[string]client.Agent
+	agents []client.Agent // the rows, history aside
+	kids   map[string][]client.Agent
+}
+
+func newAgentTree(w *client.Workspace) *agentTree {
+	t := &agentTree{byID: map[string]client.Agent{}, kids: map[string][]client.Agent{}}
+	for _, ag := range w.Agents {
+		t.byID[ag.ID] = ag
+		if !IsHistory(ag) {
+			t.agents = append(t.agents, ag)
+		}
+	}
+	for _, ag := range append(slices.Clone(t.agents), client.PlannedAgents(w)...) {
+		if p := t.up(ag); p != "" && p != ag.ID {
+			t.kids[p] = append(t.kids[p], ag)
+		}
+	}
+	return t
+}
+
+// up is the row ag stands under ("" for a team's root).
+func (t *agentTree) up(ag client.Agent) string {
+	p := parentOf(ag)
+	for i := 0; i < 20; i++ {
+		x, ok := t.byID[p]
+		if !ok || !IsHistory(x) {
+			break
+		}
+		p = parentOf(x)
+	}
+	return p
+}
+
+// rowOrder is where a row of the tree sorts: its class (something needs
+// the person, at work, the rest) and the time it was placed at.
+type rowOrder struct {
+	class int
+	at    time.Time
+}
+
+// placed is a row's place. A row is placed anew only when its class
+// changes, and not while the pointer is over the tree: work going on,
+// which moves its time, does not move it, and no row jumps from under
+// the pointer.
+func (a *App) placed(key string, class int, at time.Time) rowOrder {
+	o, ok := a.nav.order[key]
+	if !ok || (o.class != class && !a.nav.overTree) {
+		o = rowOrder{class, at}
+		a.nav.order[key] = o
+	}
+	return o
+}
+
+// treeView is what the rows of the tree are drawn with.
+type treeView struct {
+	w    *client.Workspace
+	t    *agentTree
+	cur  string          // the conversation shown
+	path map[string]bool // it and the rows above it
+	keep map[string]bool // with a filter: the rows it keeps (nil: all)
+}
+
 // projectTree: project → its agent forest, one tree per agent started in
 // it, with workers, sub-agents and forks under the agent they came from.
 // A project opens the board filtered to it; an agent opens its session.
 func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head string) {
-	hot := 0
-	for _, ag := range w.Agents {
-		if ag.Status == client.StatusWaiting || ag.Status == client.StatusError {
-			hot++
-		}
-	}
-	a.sectionHead(c, k, "s:projects", T("Projects"), hot, func() {
+	need := a.needsYou()
+	a.sectionHead(c, k, "s:projects", T("Projects"), len(need), func() {
 		b := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in a project")).Tooltip(T("Start agents in a project"))
 		if b.Hovered() {
 			b.Background(k.Hover).TextColor(k.Text)
@@ -261,48 +321,8 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	if a.nav.closed["s:projects"] {
 		return
 	}
-	// A conversation handed off is the history of the one that took it
-	// over (that one's first line opens it), not a row; what hung under it
-	// hangs where it did.
-	byID := map[string]client.Agent{}
-	var agents []client.Agent
-	for _, ag := range w.Agents {
-		byID[ag.ID] = ag
-		if !IsHistory(ag) {
-			agents = append(agents, ag)
-		}
-	}
-	up := func(ag client.Agent) string {
-		p := parentOf(ag)
-		for i := 0; i < 20; i++ {
-			x, ok := byID[p]
-			if !ok || !IsHistory(x) {
-				break
-			}
-			p = parentOf(x)
-		}
-		return p
-	}
-	// The teammates a team was set up with and its lead has not started
-	// yet stand under the lead, dimmed.
-	kids := map[string][]client.Agent{}
-	for _, ag := range append(slices.Clone(agents), client.PlannedAgents(w)...) {
-		if p := up(ag); p != "" && p != ag.ID {
-			kids[p] = append(kids[p], ag)
-		}
-	}
-	var busy func(ag client.Agent) bool
-	busy = func(ag client.Agent) bool {
-		if ag.Status == client.StatusRunning || ag.Status == client.StatusWaiting || pendingFor(w, ag.ID) > 0 {
-			return true
-		}
-		for _, ch := range kids[ag.ID] {
-			if busy(ch) {
-				return true
-			}
-		}
-		return false
-	}
+	t := newAgentTree(w)
+	kids := t.kids
 	cur := ""
 	if head == "session" {
 		_, cur = splitPath(a.Router.Path())
@@ -310,109 +330,241 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	// The conversation shown is in view, with its team: the rows above it
 	// open, and its own.
 	path := map[string]bool{}
-	if x, ok := byID[cur]; ok {
+	if x, ok := t.byID[cur]; ok {
 		path[cur] = true
 		for i := 0; i < 20; i++ {
-			p := up(x)
+			p := t.up(x)
 			if p == "" || path[p] {
 				break
 			}
 			path[p] = true
-			x = byID[p]
+			x = t.byID[p]
 		}
 	}
 	filter := projectFilter(a.Router.Query("project"))
 	projects := append([]client.Project(nil), w.Projects...)
 	orphans := false
-	for _, ag := range agents {
-		if up(ag) == "" && !hasProject(projects, ProjectOf(w, ag)) {
+	for _, ag := range t.agents {
+		if t.up(ag) == "" && !hasProject(projects, ProjectOf(w, ag)) {
 			orphans = true
 		}
 	}
+	// Projects keep the place they were first seen at: the Hub lists them
+	// by the session that moved last, which reordered them as agents
+	// worked. One that comes later goes on top, as it is the newest.
+	first := len(a.nav.order) == 0
+	for i, p := range projects {
+		if _, ok := a.nav.order["p:"+p.ID]; !ok {
+			at := time.Unix(0, 0).Add(-time.Duration(i) * time.Second) // in the order listed
+			if !first {
+				at = time.Now()
+			}
+			a.placed("p:"+p.ID, 0, at)
+		}
+	}
+	sort.SliceStable(projects, func(i, j int) bool {
+		return a.nav.order["p:"+projects[i].ID].at.After(a.nav.order["p:"+projects[j].ID].at)
+	})
 	if orphans {
 		projects = append(projects, client.Project{ID: "", Name: T("Other")})
 	}
-	for _, p := range projects {
-		var roots, all []client.Agent
-		for _, ag := range agents {
-			if ProjectOf(w, ag) != p.ID && !(p.ID == "" && !hasProject(w.Projects, ProjectOf(w, ag))) {
-				continue
-			}
-			all = append(all, ag)
-			if up(ag) == "" {
-				roots = append(roots, ag)
-			}
-		}
-		sort.SliceStable(roots, func(i, j int) bool {
-			bi, bj := busy(roots[i]), busy(roots[j])
-			if bi != bj {
-				return bi
-			}
-			return roots[i].Updated.After(roots[j].Updated)
-		})
-		key := "p:" + p.ID
-		open := !a.nav.closed[key]
-		pending, hotN := 0, 0
-		for _, ag := range all {
-			pending += pendingFor(w, ag.ID)
-			if ag.Status == client.StatusWaiting || ag.Status == client.StatusError {
-				hotN++
+	// A team's class: something in it needs the person (2), something in
+	// it works (1), or neither.
+	class := func(ag client.Agent) int {
+		c := 0
+		for _, x := range append(descendants(ag.ID, kids), ag) {
+			switch {
+			case need[x.ID] || x.Status == client.StatusWaiting || pendingFor(w, x.ID) > 0:
+				return 2
+			case x.Status == client.StatusRunning || x.Status == client.StatusStarting:
+				c = 1
 			}
 		}
-		on := head == "board" && len(filter) == 1 && filter[0] == p.ID
-		ui.Column(c.Key("proj:" + p.ID)).Children(func() {
-			row := ui.ButtonBase(c).Height(30).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Tooltip(p.Path)
-			if on {
-				row.Background(k.AccentSoft).TextColor(k.AccentInk)
-			} else if row.Hovered() {
-				row.Background(k.Hover)
-			}
-			row.Children(func() {
-				label := T("Expand")
-				if open {
-					label = T("Collapse")
-				}
-				if twisty(c, k, true, open, label) {
-					a.nav.closed[key] = open
-				}
-				Icon(c, "folder", 15)
-				t := ui.Text(c, p.Name).SingleLine().Grow(1).FontWeight(500)
-				if on {
-					t.FontWeight(600)
-				}
-				switch {
-				case pending > 0:
-					Badge(c, pending, 16).Tooltip(T("Awaiting approval · {0}", pending))
-				case !open && hotN > 0:
-					Badge(c, hotN, 16).Tooltip(T("{0} waiting or in error", hotN))
-				case row.Hovered() && p.ID != "":
-					add := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in this project")).Tooltip(T("Start agents in this project"))
-					add.Children(func() { ui.Text(c, "＋").FontSize(13) })
-					if add.Clicked() {
-						a.Go("/new?project=" + p.ID)
-					}
-				default:
-					Count(c, len(all))
-				}
-			})
-			if row.Clicked() {
-				if p.ID == "" {
-					a.Go("/board")
-				} else {
-					a.Go("/board?project=" + p.ID)
-				}
-			}
-			if !open {
-				return
-			}
-			for _, ag := range roots {
-				a.agentRow(c, k, w, ag, 1, cur, kids, busy, path)
-			}
-			if len(roots) == 0 {
-				ui.Text(c, T("No agents yet")).FontSize(FSXs).TextColor(k.Text3).Padding(2, 0, 4, 40)
-			}
-		})
+		return c
 	}
+	q := strings.ToLower(strings.TrimSpace(a.nav.filter))
+	a.treeFilterBox(c, k)
+	tree := ui.Column(c).Gap(2)
+	a.nav.overTree = tree.Hovered()
+	tree.Children(func() {
+		shown := 0
+		for _, p := range projects {
+			var roots, all []client.Agent
+			for _, ag := range t.agents {
+				if ProjectOf(w, ag) != p.ID && !(p.ID == "" && !hasProject(w.Projects, ProjectOf(w, ag))) {
+					continue
+				}
+				all = append(all, ag)
+				if t.up(ag) == "" {
+					roots = append(roots, ag)
+				}
+			}
+			// Teams that need the person first, then those at work, then the
+			// latest; a team moves only when its class changes.
+			sort.SliceStable(roots, func(i, j int) bool {
+				oi, oj := a.placed(roots[i].ID, class(roots[i]), roots[i].Updated), a.placed(roots[j].ID, class(roots[j]), roots[j].Updated)
+				if oi.class != oj.class {
+					return oi.class > oj.class
+				}
+				if !oi.at.Equal(oj.at) {
+					return oi.at.After(oj.at)
+				}
+				return roots[i].ID < roots[j].ID
+			})
+			v := &treeView{w: w, t: t, cur: cur, path: path}
+			if q != "" && !strings.Contains(strings.ToLower(p.Name), q) {
+				// The filter keeps the rows it matches and those above them.
+				v.keep = map[string]bool{}
+				for _, ag := range all {
+					if !strings.Contains(strings.ToLower(a.rowWords(w, ag)), q) {
+						continue
+					}
+					for x, i := ag, 0; i < 20; i++ {
+						v.keep[x.ID] = true
+						u, ok := t.byID[t.up(x)]
+						if !ok {
+							break
+						}
+						x = u
+					}
+				}
+				if len(v.keep) == 0 {
+					continue
+				}
+			}
+			shown++
+			a.projectRow(c, k, v, p, head, filter, roots, all)
+		}
+		if q != "" && shown == 0 {
+			ui.Text(c, T("Nothing matches “{0}”", strings.TrimSpace(a.nav.filter))).FontSize(FSXs).TextColor(k.Text3).Padding(4, 10)
+		}
+	})
+}
+
+// rowWords are what the filter looks in for an agent's row: its name, its
+// task's title, its program and its state.
+func (a *App) rowWords(w *client.Workspace, ag client.Agent) string {
+	words := []string{RoleName(ag), ag.ProgramName, StatusText(ag.Status), string(ag.Status)}
+	for _, t := range w.Tasks {
+		if t.ID == ag.TaskID && t.Lead == ag.ID {
+			words = append(words, t.Title)
+		}
+	}
+	if n := pendingFor(w, ag.ID); n > 0 {
+		words = append(words, StatusText(client.StatusWaiting), T("Awaiting approval · {0}", n))
+	}
+	return strings.Join(words, " ")
+}
+
+// treeFilterBox is the box over the tree that narrows it to the rows whose
+// name, program or state holds what is typed; Escape clears it.
+func (a *App) treeFilterBox(c *ui.Context, k *Tokens) {
+	ui.Row(c).Height(28).Margin(0, 4, 4, 4).Padding(0, 4, 0, 8).Gap(6).Radius(RBtn).Background(k.Well).Children(func() {
+		Icon(c, "magnifyingglass", 13).TextColor(k.Text3)
+		in := ui.TextInputBase(c, &a.nav.filter).Grow(1).MinWidth(0).FontSize(FSSm).Placeholder(T("Filter")).Label(T("Filter the projects"))
+		if a.nav.focus {
+			a.nav.focus = false
+			in.Focus()
+		}
+		if in.Shortcut(0, ui.KeyEscape) {
+			a.nav.filter = ""
+		}
+		if a.nav.filter == "" {
+			if !in.Focused() {
+				ui.Text(c, "⌘⇧F").FontSize(FSXs).TextColor(k.Text3).Shrink(0).Padding(0, 4)
+			}
+			return
+		}
+		x := ui.ButtonBase(c).Size(20, 20).Radius(4).Center().Shrink(0).TextColor(k.Text3).Label(T("Clear")).Tooltip(T("Clear") + " (Esc)")
+		if x.Hovered() {
+			x.Background(k.Hover).TextColor(k.Text)
+		}
+		x.Children(func() { Icon(c, "xmark", 10) })
+		if x.Clicked() {
+			a.nav.filter = ""
+		}
+	})
+}
+
+// projectRow is a project's row and, open, its teams.
+func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project, head string, filter []string, roots, all []client.Agent) {
+	w := v.w
+	key := "p:" + p.ID
+	open := !a.nav.closed[key] || v.keep != nil
+	need := a.needsYou()
+	pending, hotN := 0, 0
+	for _, ag := range all {
+		pending += pendingFor(w, ag.ID)
+		if need[ag.ID] {
+			hotN++
+		}
+	}
+	on := head == "board" && len(filter) == 1 && filter[0] == p.ID
+	ui.Column(c.Key("proj:" + p.ID)).Children(func() {
+		row := ui.ButtonBase(c).Height(30).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Tooltip(p.Path)
+		if on {
+			row.Background(k.AccentSoft).TextColor(k.AccentInk)
+		} else if row.Hovered() {
+			row.Background(k.Hover)
+		}
+		row.Children(func() {
+			label := T("Expand")
+			if open {
+				label = T("Collapse")
+			}
+			if twisty(c, k, true, open, label) {
+				a.nav.closed[key] = open
+			}
+			Icon(c, "folder", 15)
+			t := ui.Text(c, p.Name).SingleLine().Grow(1).FontWeight(500)
+			if on {
+				t.FontWeight(600)
+			}
+			switch {
+			case pending > 0:
+				Badge(c, pending, 16).Tooltip(T("Awaiting approval · {0}", pending))
+			case !open && hotN > 0:
+				Badge(c, hotN, 16).Tooltip(T("{0} waiting or in error", hotN))
+			case row.Hovered() && p.ID != "":
+				add := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in this project")).Tooltip(T("Start agents in this project"))
+				add.Children(func() { ui.Text(c, "＋").FontSize(13) })
+				if add.Clicked() {
+					a.Go("/new?project=" + p.ID)
+				}
+			default:
+				Count(c, len(all))
+			}
+		})
+		if row.Clicked() {
+			if p.ID == "" {
+				a.Go("/board")
+			} else {
+				a.Go("/board?project=" + p.ID)
+			}
+		}
+		if !open {
+			return
+		}
+		for _, ag := range roots {
+			a.agentRow(c, k, v, ag, 1)
+		}
+		if len(roots) == 0 {
+			ui.Text(c, T("No agents yet")).FontSize(FSXs).TextColor(k.Text3).Padding(2, 0, 4, 40)
+		}
+	})
+}
+
+// needsYou are the conversations the inbox has waiting on the person or
+// failed: the sidebar counts what waits as the Conversations page's inbox
+// does (hand-off history and sub-agents aside, marked read aside).
+func (a *App) needsYou() map[string]bool {
+	m := map[string]bool{}
+	for _, it := range a.Inbox() {
+		if it.Urgent() || it.Reason == client.InboxError {
+			m[it.SessionID] = true
+		}
+	}
+	return m
 }
 
 // InProgram is a sub-agent the agent's program runs itself (Claude Code's
@@ -474,8 +626,11 @@ func hasProject(ps []client.Project, id string) bool {
 	return false
 }
 
-func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.Agent, depth int, cur string,
-	kids map[string][]client.Agent, busy func(client.Agent) bool, path map[string]bool) {
+func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, depth int) {
+	w, cur, kids, path := v.w, v.cur, v.t.kids, v.path
+	if v.keep != nil && !v.keep[ag.ID] {
+		return
+	}
 	if ag.Planned {
 		// A placeholder: no conversation to open yet.
 		ui.Row(c.Key("agent:"+ag.ID)).Height(28).Padding(0, 8, 0, float32(6+depth*14+16+6)).Gap(6).MinWidth(0).Opacity(.55).
@@ -492,7 +647,10 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 	if !open && !a.nav.closed[key] && path[ag.ID] {
 		open = true
 	}
-	if !open && !a.nav.closed[key] && len(ch) > 0 {
+	if v.keep != nil {
+		// Filtered: open where a row it keeps is under it.
+		open = slices.ContainsFunc(ch, func(x client.Agent) bool { return v.keep[x.ID] })
+	} else if !open && !a.nav.closed[key] && len(ch) > 0 {
 		// A team opens by itself when something under it waits for the
 		// person; otherwise it stays folded (its row speaks for it).
 		for _, x := range descendants(ag.ID, kids) {
@@ -612,14 +770,14 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, w *client.Workspace, ag client.
 					shown = append(shown, x)
 				}
 			}
-			if len(done) < 2 {
+			if len(done) < 2 || v.keep != nil {
 				shown, done = ch, nil
 			}
 			for _, x := range shown {
-				a.agentRow(c, k, w, x, depth+1, cur, kids, busy, path)
+				a.agentRow(c, k, v, x, depth+1)
 			}
 			if len(done) > 0 {
-				a.finishedRow(c, k, w, ag.ID, done, depth+1, cur, kids, busy, path)
+				a.finishedRow(c, k, v, ag.ID, done, depth+1)
 			}
 		}
 	})
@@ -647,8 +805,7 @@ func finished(w *client.Workspace, x client.Agent, kids map[string][]client.Agen
 
 // finishedRow is the quiet "N finished" row of a team's finished members;
 // it opens them (and remembers it).
-func (a *App) finishedRow(c *ui.Context, k *Tokens, w *client.Workspace, parent string, done []client.Agent, depth int, cur string,
-	kids map[string][]client.Agent, busy func(client.Agent) bool, path map[string]bool) {
+func (a *App) finishedRow(c *ui.Context, k *Tokens, v *treeView, parent string, done []client.Agent, depth int) {
 	key := "f:" + parent
 	open := a.nav.opened[key]
 	label := T("{0} finished", len(done))
@@ -667,7 +824,7 @@ func (a *App) finishedRow(c *ui.Context, k *Tokens, w *client.Workspace, parent 
 	}
 	if open {
 		for _, x := range done {
-			a.agentRow(c, k, w, x, depth, cur, kids, busy, path)
+			a.agentRow(c, k, v, x, depth)
 		}
 	}
 }

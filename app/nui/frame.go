@@ -60,10 +60,21 @@ type navState struct {
 	closed, opened map[string]bool
 	flyout         string // the rail's open flyout: "projects" | "machines"
 	revealed       string // the route whose row the tree last scrolled to
+	// filter is the tree's filter box (⌘⇧F focuses it); focus asks the
+	// box for the focus in its next frame.
+	filter string
+	focus  bool
+	// order is where each project and team sorts (placed), and overTree
+	// whether the pointer was over the tree, which holds the order still.
+	order    map[string]rowOrder
+	overTree bool
+	// crumb is the top bar's path part whose list is open ("" none).
+	crumb string
 }
 
 func (n *navState) init() {
 	n.closed, n.opened = map[string]bool{}, map[string]bool{}
+	n.order = map[string]rowOrder{}
 }
 
 // ToggleNav collapses the sidebar to the rail or expands it (⌥⌘S).
@@ -143,6 +154,21 @@ func (a *App) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyN) {
 		a.Go("/new")
 	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
+		a.FilterTree()
+	}
+}
+
+// FilterTree shows the sidebar, its projects open, and puts the focus in
+// the tree's filter box (⌘⇧F).
+func (a *App) FilterTree() {
+	if a.nav.bp <= BPC {
+		a.nav.overlay = true
+	} else {
+		a.nav.collapsed = false
+	}
+	a.nav.closed["s:projects"] = false
+	a.nav.focus = true
 }
 
 // backdrop is what shows behind the panels: the window's tint over the
@@ -239,6 +265,9 @@ func (a *App) failed(c *ui.Context) {
 type crumb struct {
 	label, to  string
 	icon, name string // a logo key before the label (the session's agent)
+	// list is what a click on it lists (crumbList): "project", "team"
+	// or "agent", of id; "" for a plain part.
+	list, id string
 }
 
 func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
@@ -393,7 +422,7 @@ func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 		}
 		cs = cs[:0]
 		if proj != nil {
-			cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID})
+			cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID, list: "project", id: proj.ID})
 		} else {
 			cs = append(cs, crumb{label: T("Team board"), to: "/board"})
 		}
@@ -404,14 +433,14 @@ func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
 			if task.Lead != "" && (ag == nil || task.Lead != ag.ID) {
 				to = "/session/" + task.Lead
 			}
-			cs = append(cs, crumb{label: task.Title, to: to})
+			cs = append(cs, crumb{label: task.Title, to: to, list: "team", id: ag.ID})
 		}
 		if ag != nil {
 			name := RoleName(*ag)
 			if name == "" {
 				name = ag.ProgramName
 			}
-			cs = append(cs, crumb{label: name, icon: ag.Icon, name: ag.ProgramName})
+			cs = append(cs, crumb{label: name, icon: ag.Icon, name: ag.ProgramName, list: "agent", id: ag.ID})
 		}
 	case "board":
 		ids := projectFilter(a.Router.Query("project"))
@@ -496,6 +525,34 @@ func (a *App) crumbRow(c *ui.Context, k *Tokens, cs []crumb) {
 				} else {
 					t.FontWeight(500).TextColor(k.Text2)
 				}
+			}
+			if cr.list != "" && a.Workspace() != nil {
+				// A part that lists who is around it: the project's teams,
+				// the team's agents, the agent's own.
+				b := ui.ButtonBase(c.Key("crumb:"+cr.list)).Height(28).Padding(0, 6, 0, 8).Gap(6).Radius(RBtn).Tooltip(cr.label).
+					Label(T("Show who is around {0}", cr.label))
+				if last {
+					b.Shrink(1).MinWidth(0)
+				} else {
+					b.Shrink(0)
+				}
+				open := a.nav.crumb == cr.list
+				if open || b.Hovered() {
+					b.Background(k.Hover)
+				}
+				b.Children(func() {
+					content()
+					Icon(c, "chevron.down", 9).TextColor(k.Text3).Shrink(0)
+				})
+				if b.Clicked() {
+					if open {
+						a.nav.crumb = ""
+					} else {
+						a.nav.crumb = cr.list
+					}
+				}
+				a.crumbList(c, k, b, cr)
+				continue
 			}
 			if cr.to != "" && !last {
 				b := ui.ButtonBase(c).Height(28).Padding(0, 8).Gap(6).Radius(RBtn).Tooltip(cr.label).Shrink(0)
