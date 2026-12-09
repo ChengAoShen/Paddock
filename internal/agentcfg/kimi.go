@@ -1,6 +1,8 @@
 package agentcfg
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -10,8 +12,8 @@ import (
 
 var kimiAgent = &Agent{
 	ID: "kimi", Name: "Kimi Code", Icon: "kimi", Bin: "kimi",
-	// Kimi Code 2.9.1 (2026-12-09): it asks before writes and edits once
-	// wired (the ask rules of kimiAsk)
+	// Kimi Code 2.9.1 (2026-12-09): Paddock asks before its writes and
+	// edits (WritesUnasked)
 	Can:  &Can{Verified: "2.9.1", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 	Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
 	// Told the tools changed, it names the new ones to the model
@@ -19,7 +21,7 @@ var kimiAgent = &Agent{
 	// can load tools (capabilities dynamically_loaded_tools), and a
 	// conversation reloaded keeps the tools it settled on (2.9.1, seen
 	// with the fake model service)
-	SettledTools: true,
+	SettledTools: true, WritesUnasked: true,
 	Install: []Installer{
 		{Via: "npm", Cmd: "npm install -g @moonshot-ai/kimi-code"},
 		{Via: "brew", OS: unix, Cmd: "brew install kimi-code"},
@@ -32,6 +34,8 @@ var kimiAgent = &Agent{
 			MCP: filepath.Join(d, "mcp.json"), MCPFormat: "kimi", MCPKey: []string{"mcpServers"}, Skills: filepath.Join(d, "skills")}
 	},
 }
+
+func init() { kimiAgent.upgrade = upgradeKimi }
 
 // ---- Kimi Code: config.toml provider + model table ----
 
@@ -74,7 +78,8 @@ func wireKimi(w *Wiring) error {
 			}
 		}
 	}
-	return kimiAsk(d)
+	_, err = undoKimiAsk(d, w.man.file(w.files.Config))
+	return err
 }
 
 // kimiModel writes the [models."paddock/…"] table of one model. Kimi turns
@@ -121,33 +126,110 @@ func kimiModel(d edit.Doc, w *Wiring) error {
 	return nil
 }
 
-// kimiAsk makes Kimi ask before it writes or edits a file. In its default
-// (manual) mode Kimi approves Write and Edit by itself when every path is
-// inside a git workspace (2.9.1, dist/main.mjs "git-cwd-write-approve"),
-// so Paddock's "ask before changes" did not ask; a user rule "ask" comes
-// before that step (and before yolo; not before auto, Paddock's bypass).
-// Paddock answers by the session's mode: edits inside the workspace go
-// through by themselves in edit mode. The person's own rules stay.
-func kimiAsk(d edit.Doc) error {
-	rules, _ := value(d, "permission", "ask").([]any)
-	have := map[string]bool{}
-	for _, r := range rules {
-		if m, ok := r.(map[string]any); ok && len(m) == 1 {
-			if t, ok := m["tool"].(string); ok {
-				have[t] = true
-			}
+// Kimi Code 2.9.1 approves Write and Edit by itself when every path is
+// inside a git workspace (dist/main.mjs "git-cwd-write-approve"), in the
+// mode "ask before changes" picks too. It has no config path, flag or
+// variable that would change that for the conversations Paddock starts
+// alone (KIMI_CODE_HOME moves its sign-in, sessions and state as well; a
+// project's .kimi-code/config.toml is in the person's repository), so
+// Paddock asks before its writes itself (WritesUnasked, agentd AskWrite).
+//
+// Paddock 0.0.7 and 0.0.8 instead wrote ask rules into Kimi's own
+// config.toml, which made Kimi ask in the person's terminal as well, and
+// replaced any ask rules they had (the list, TOML, was read as JSON, so
+// none were seen). kimiPaddockAsk is that list as written, spaces left
+// out; undoKimiAsk takes it out again.
+const kimiPaddockAsk = `[{tool="Write"},{tool="Edit"}]`
+
+// undoKimiAsk takes out the ask rules Paddock wrote into Kimi's config:
+// only when permission.ask is still exactly that list and the wiring's
+// record (f) says what was there before, which it puts back.
+func undoKimiAsk(d edit.Doc, f *FileRecord) (bool, error) {
+	raw, ok := d.Get("permission", "ask")
+	if !ok || f == nil || strings.Join(strings.Fields(string(raw)), "") != kimiPaddockAsk {
+		return false, nil
+	}
+	var k *KeyRecord
+	for i := range f.Keys {
+		if hasPrefix([]string{"permission", "ask"}, f.Keys[i].Path) {
+			k = &f.Keys[i]
+			break
 		}
 	}
-	n := len(rules)
-	for _, t := range []string{"Write", "Edit"} {
-		if !have[t] {
-			rules = append(rules, map[string]any{"tool": t})
+	switch {
+	case k == nil:
+		return false, nil // not Paddock's to take out
+	case k.Existed && k.Raw == "":
+		return false, nil
+	case k.Existed && strings.Join(strings.Fields(k.Raw), "") != kimiPaddockAsk:
+		return true, d.Set(edit.Raw(k.Raw), "permission", "ask") // the person's own rules, as they were
+	}
+	// None before, or the same list written by Paddock wired from another
+	// of its homes.
+	if err := d.Delete("permission", "ask"); err != nil {
+		return false, err
+	}
+	if tomlTableEmpty(d.Bytes(), "permission") {
+		return true, d.Delete("permission") // an empty table, Paddock's
+	}
+	return true, nil
+}
+
+// tomlTableEmpty reports whether the table [name] holds no key.
+func tomlTableEmpty(b []byte, name string) bool {
+	in := false
+	for _, line := range strings.Split(string(b), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") {
+			in = strings.Join(strings.Fields(t), "") == "["+name+"]"
+			continue
+		}
+		if in && t != "" && !strings.HasPrefix(t, "#") {
+			return false
 		}
 	}
-	if len(rules) == n {
+	return true
+}
+
+// upgradeKimi takes the ask rules of Paddock 0.0.7 and 0.0.8 out of a
+// Kimi config Paddock wired, keeping a copy of the file as it was before
+// (agents/kimi/config.toml.before-0.0.9, written once). Nothing else in
+// the file changes.
+func upgradeKimi(e Env) error {
+	man, err := LoadManifest(e, "kimi")
+	if err != nil || man == nil {
+		return err
+	}
+	path := Find("kimi").Files(e).Config
+	f := man.file(path)
+	if f == nil {
 		return nil
 	}
-	return d.Set(rules, "permission", "ask")
+	cur, err := edit.Read(path)
+	if err != nil || cur == nil {
+		return err
+	}
+	d, err := edit.Open(edit.TOML, cur)
+	if err != nil {
+		return err
+	}
+	if changed, err := undoKimiAsk(d, f); err != nil || !changed {
+		return err
+	}
+	backup := filepath.Join(e.dir("kimi"), "config.toml.before-0.0.9")
+	if _, err := os.Stat(backup); errors.Is(err, os.ErrNotExist) {
+		if err := os.WriteFile(backup, cur, 0o600); err != nil {
+			return err
+		}
+	}
+	out := d.Bytes()
+	if err := edit.WriteAtomic(path, out); err != nil {
+		return err
+	}
+	if f.Wrote == sum(cur) {
+		f.Wrote = sum(out) // still as Paddock left it
+	}
+	return saveManifest(e, man)
 }
 
 func stateKimi(e Env, base string) State {

@@ -154,6 +154,11 @@ func New(opts Options) (*Manager, error) {
 		live: map[string]*Session{}, approvals: map[string]*Approval{}, terms: map[string]*Term{}, guard: NewGuard(opts.Home),
 		autoSeen: map[string]bool{}}
 	m.keepWaits()
+	// What earlier versions wrote into the agents' own files and this one
+	// no longer wants (Kimi's ask rules).
+	if err := agentcfg.Upgrade(m.defaultsEnv()); err != nil {
+		m.log.Warn("tidying the agents' files", "err", err)
+	}
 	return m, nil
 }
 

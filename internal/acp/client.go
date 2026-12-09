@@ -48,6 +48,13 @@ type Elicitor interface {
 	ElicitationComplete(n ElicitationComplete)
 }
 
+// WriteAsker is a Handler that may ask the person before the agent writes
+// a file through the client (fs/write_text_file): for a program that
+// writes without asking where it should ask. An error refuses the write.
+type WriteAsker interface {
+	AskWrite(ctx context.Context, req WriteTextFileRequest) error
+}
+
 // TerminalWatcher is a Handler that also wants the output of the commands
 // the agent runs in terminals (terminal/create) as it comes: out is what
 // came since the last call, exit is set with the last one. Calls for one
@@ -628,6 +635,11 @@ func (c *Client) serve(ctx context.Context, method string, params json.RawMessag
 		}
 		if c.opts.ReadOnly {
 			return nil, &RPCError{Code: CodeInternal, Message: "this session is read-only: it must not change files"}
+		}
+		if w, ok := c.opts.Handler.(WriteAsker); ok {
+			if err := w.AskWrite(ctx, req); err != nil {
+				return nil, err
+			}
 		}
 		if err := writeText(root, req); err != nil {
 			return nil, err

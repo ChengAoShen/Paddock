@@ -9,6 +9,8 @@
 package agentcfg
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -59,6 +61,12 @@ type Agent struct {
 	// tool_search lists names, OpenCode 2's Code Mode only the server's
 	// instructions), so more tools cost it a few tokens a request.
 	LazyTools bool
+	// WritesUnasked: in the mode Paddock's "ask before changes" picks, the
+	// program writes and edits files without asking, through the client
+	// (fs/write_text_file), and has no setting of its own that would make
+	// only Paddock's conversations ask: Paddock asks before each such
+	// write itself (agentd, AskWrite).
+	WritesUnasked bool
 	// GatewayOnly: the agent's ACP server is a bridge to its own gateway
 	// (OpenClaw), so Paddock wires it to the pool but cannot drive it as a
 	// session.
@@ -83,6 +91,24 @@ type Agent struct {
 	// wire points the agent at the gateway; state reads where it points.
 	wire  func(w *Wiring) error
 	state func(e Env, base string) State
+	// upgrade takes out what an earlier Paddock wrote into the agent's
+	// files and this one no longer wants (Upgrade).
+	upgrade func(e Env) error
+}
+
+// Upgrade takes out of the agents' files what earlier versions of
+// Paddock wrote there and this one no longer wants (Kimi's ask rules,
+// kimi.go). agentd runs it as it starts; each part is done once.
+func Upgrade(e Env) error {
+	var errs []error
+	for _, a := range Agents {
+		if a.upgrade != nil {
+			if err := a.upgrade(e); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", a.Name, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Can is what a program does under Paddock, found by running it through

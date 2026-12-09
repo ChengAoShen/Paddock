@@ -49,7 +49,7 @@ Claude Code 和 Codex 有两种跑法：经它们的 ACP 适配器，或者经 P
 - **Crush**：没有 ACP。Paddock 把它接入额度池、给它同步资料库，在它自己的窗口里用。
 - **Factory Droid**、**Qoder CLI**：不管接没接入额度池，都要先用它们自己的账号登录。接入后在它们自己的窗口里用。
 - **OpenClaw**：它的 ACP 服务器只是通往它自己网关的桥，所以 Paddock 只把它接入额度池，不把它作为对话运行。
-- **Kimi Code**：它的默认模式下，git 工作区里的写文件和改文件不问就做。Paddock 接入时在 Kimi 自己的配置里加上 Write 和 Edit 的"询问"规则，它就会问；Paddock 按对话的模式回答。
+- **Kimi Code**：它的默认模式下，git 工作区里的写文件和改文件不问就做；它也没有只对某次运行生效的配置路径、参数或变量（`KIMI_CODE_HOME` 会连登录和会话一起换掉）。它的写入经过 Paddock（`fs/write_text_file`），所以 Paddock 在写入前自己询问，按对话的模式回答（`agentcfg` 的 `WritesUnasked`，`agentd/askwrite.go`）；Kimi 自己问过的不再问第二次。在终端里直接用 Kimi 不受影响。0.0.7 和 0.0.8 在 Kimi 自己的 `config.toml` 里写过 Write、Edit 的询问规则，升级后 agentd 启动时把它们拿掉（只拿掉 Paddock 写的那一条列表，放回原来的内容，先把文件留一份副本 `agents/kimi/config.toml.before-0.0.9`）。
 - **OpenCode**：它的 ACP 只有 build 和 plan 两种模式；Paddock 只给这一个对话设置"询问"。
 
 ## 怎么告诉程序额度池里的模型
