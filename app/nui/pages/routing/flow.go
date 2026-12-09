@@ -208,12 +208,32 @@ func flowSummary(g *client.FlowGraph) string {
 }
 
 func desktopFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGraph, fs *flowState) {
-	k := nui.Tok(c)
-	stage := ui.Box(c).Margin(12, 0, 0, 0).MinWidth(0)
-	W := stage.LayoutBounds().W
+	outer := ui.Column(c).Margin(12, 0, 0, 0).MinWidth(0)
+	W := outer.LayoutBounds().W
 	if W <= 0 {
 		W = 1100
 	}
+	outer.Children(func() {
+		if W >= flowMinW {
+			flowStage(c, p, w, g, fs, ui.Box(c).MinWidth(0), W)
+			return
+		}
+		// Narrower than its four columns need (a narrow window with the
+		// sidebar open): the diagram keeps their room and scrolls
+		// sideways in its card, its boxes never over one another.
+		nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter).Children(func() {
+			flowStage(c, p, w, g, fs, ui.Box(c).Width(flowMinW).Shrink(0), flowMinW)
+		})
+	})
+}
+
+// flowMinW is the least width the desktop's diagram is drawn at: four
+// columns of the narrowest boxes, with room for the links between them.
+const flowMinW = 4*150 + 3*60
+
+// flowStage draws the diagram in stage, W wide.
+func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGraph, fs *flowState, stage ui.Element, W float32) {
+	k := nui.Tok(c)
 	at, H, nodeW := flowLayout(g, W)
 	rs := ribbons(g, at)
 	stage.Height(H)

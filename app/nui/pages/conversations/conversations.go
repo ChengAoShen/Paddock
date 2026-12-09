@@ -36,6 +36,9 @@ var (
 	saved        filters
 	imported     []string
 	list         ui.ListState
+	// listW is the desktop list's width at its last frame (0 before
+	// one): its rows give up their side columns by it.
+	listW float32
 )
 
 var statuses = []client.Status{client.StatusRunning, client.StatusWaiting, client.StatusError, client.StatusIdle,
@@ -395,8 +398,19 @@ func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.Convers
 		nui.Card(c).Children(func() { build() })
 		return
 	}
-	build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, nui.ScrollGutter-4, 4, 4)
+	l := build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, nui.ScrollGutter-4, 4, 4)
+	listW = l.LayoutBounds().W
 }
+
+// The list's widths at which a desktop row gives up room: under
+// rowNarrow the project chip goes in the title's line and the statuses
+// no longer line up; under rowTight (a narrow window with the sidebar
+// open) the project joins the line under the title and the status is its
+// dot, so that the title keeps a readable part.
+const (
+	rowNarrow = 640
+	rowTight  = 500
+)
 
 // where says where a conversation sits in its tree.
 func where(r client.ConversationRow, w *client.Workspace) string {
@@ -517,14 +531,20 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 	row.PopoverMenu(p.App.NodeMenu(node), nui.ContextLook(c))
 	// In a narrow window the project chip goes in the title's line: a
 	// column of its own left the texts too little room.
-	ww, _ := c.Size()
-	narrow := ww < 760
+	lw := listW
+	if lw <= 0 { // before the list's first frame: by the window
+		ww, _ := c.Size()
+		lw = ww - 120
+	}
+	narrow, tight := lw < rowNarrow, lw < rowTight
+	projectName := r.ProjectName
+	if projectName == "" {
+		projectName = nui.T("Other")
+	}
 	project := func() {
-		name := r.ProjectName
-		if name == "" {
-			name = nui.T("Other")
+		if !tight {
+			chip(c, "folder", projectName).MaxWidth(140).Shrink(0)
 		}
-		chip(c, "folder", name).MaxWidth(140).Shrink(0)
 	}
 	row.Children(func() {
 		m := ui.Box(c).Shrink(0).Children(func() { nui.Mark(c, r.Icon, r.ProgramName, 28) })
@@ -550,6 +570,15 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 				if r.Model != "" {
 					who += " · " + r.Model
 				}
+				if tight {
+					// Too narrow for more than a few words: the project,
+					// the program and model (a search's match after them).
+					ui.Text(c, projectName+" · "+who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
+					if r.Snippet != "" {
+						nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(4).MinWidth(0)
+					}
+					return
+				}
 				// The activity gives way first, then where it sits, then the
 				// program and model (at their end): in a narrow column they
 				// would otherwise run under the project chip.
@@ -565,7 +594,13 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 		if !narrow {
 			project()
 		}
-		st := ui.Box(c).Shrink(0).Children(func() { nui.Status(c, r.Status, "") })
+		st := ui.Box(c).Shrink(0).Children(func() {
+			if tight {
+				nui.StatusDot(c, r.Status, 7).Tooltip(nui.StatusText(r.Status))
+			} else {
+				nui.Status(c, r.Status, "")
+			}
+		})
 		if !narrow {
 			st.Width(84) // the statuses line up in a wide list
 		}
@@ -578,7 +613,10 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 				p.Go("/session/" + r.HandedTo)
 			}
 		}
-		ui.Text(c, nui.AgoText(r.Updated)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Width(72).Shrink(0).TextAlign(ui.End)
+		ago := ui.Text(c, nui.AgoText(r.Updated)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0).TextAlign(ui.End)
+		if !tight {
+			ago.Width(72) // the times line up
+		}
 		p.App.NodeMenuButton(c, node, 24)
 	})
 	if row.Clicked() && !nui.Beside(p.App, row, r.ID) {

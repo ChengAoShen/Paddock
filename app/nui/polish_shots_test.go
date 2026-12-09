@@ -45,6 +45,8 @@ func TestPolishShots(t *testing.T) {
 	}
 	shots = append(shots,
 		pshot{name: "library-1280", path: "/library", w: 1280, h: 900},
+		pshot{name: "routing-650-nav-tall", path: "/routing", w: 650, h: 2600, nav: true},
+		pshot{name: "sessions-650-nav-tall", path: "/sessions", w: 650, h: 2000, nav: true},
 		pshot{name: "phone-secretary", path: "/session/" + client.MockSecretaryID, w: 402, h: 874, phone: true},
 		pshot{name: "phone-board", path: "/board", w: 402, h: 874, phone: true},
 		pshot{name: "phone-ext-detail", path: "/library", w: 390, h: 844, phone: true, act: func(tt *ui.Tester) { tt.Click("Playwright") }},
