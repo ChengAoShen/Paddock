@@ -23,7 +23,11 @@ const OwnSignIn = "your own sign-in"
 // the answer reported.
 func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte, session string) (int, translate.Usage) {
 	var usage translate.Usage
-	raw, m := g.mask(raw, session)
+	raw, m, err := g.mask(raw, session)
+	if err != nil {
+		writeError(w, providers.Anthropic, http.StatusServiceUnavailable, "api_error", err.Error())
+		return http.StatusServiceUnavailable, usage
+	}
 	path := r.URL.Path
 	if !strings.HasPrefix(path, "/v1/") {
 		path = "/v1" + path

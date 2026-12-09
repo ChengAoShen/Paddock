@@ -157,7 +157,11 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			b.body, b.err = g.upstreamBody(in, s.t, b.f)
 			if b.err == nil {
 				var m *masking.Masker
-				if b.body, m = g.mask(b.body, in.logSession()); m != nil {
+				var merr error
+				if b.body, m, merr = g.mask(b.body, in.logSession()); merr != nil {
+					writeError(w, in.format, http.StatusServiceUnavailable, "api_error", merr.Error())
+					return
+				} else if m != nil {
 					in.masker = m
 				}
 			}

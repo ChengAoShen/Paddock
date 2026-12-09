@@ -1,4 +1,4 @@
-// Package masking keeps secrets on the machine. With it on (the default),
+// Package masking keeps secrets on the machine. With it on (off by default, as in Magpie),
 // the gateway swaps the secrets in what it sends a vendor for placeholders
 // like {{GITHUB_TOKEN_k3v9x2mq}}, and swaps them back in what the vendor
 // answers, streamed deltas and tool calls' arguments included, so the

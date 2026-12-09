@@ -131,7 +131,7 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 	m.st.ws.Updated = time.Now().UTC()
 	w := clone(&m.st.ws)
 	if w.Mask == nil {
-		on := true // as a Hub's, by default
+		on := true // the sample shows it on (a Hub's is off by default)
 		w.Mask = &on
 	}
 	w.Projects = listedProjects(w) // projects.go: as the Hub's

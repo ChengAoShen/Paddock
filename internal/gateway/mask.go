@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"paddock/internal/translate"
 )
 
-// Privacy masking (Settings › Privacy › Mask secrets, on by default): the
+// Privacy masking (Settings › Privacy › Mask secrets, off by default, as in Magpie): the
 // secrets in what goes to a vendor become placeholders, and the vendor's
 // answer has them put back (restoreSink), so the agent and the tools it
 // runs have the real values and the vendor never does. A request with
@@ -60,17 +61,22 @@ func (g *Gateway) putMask(w http.ResponseWriter, on bool) {
 
 // mask masks body for the vendor when masking is on, noting what it
 // masked for session; m is nil when nothing was masked (nothing to put back).
-func (g *Gateway) mask(body []byte, session string) (out []byte, m *masking.Masker) {
+// When masking is on and cannot read the body, err says so: the request is
+// held back, never sent as written (as Magpie does).
+func (g *Gateway) mask(body []byte, session string) (out []byte, m *masking.Masker, err error) {
 	mm := g.masker()
 	if mm == nil {
-		return body, nil
+		return body, nil, nil
 	}
 	mb, _, phs, err := mm.Mask(body)
-	if err != nil || len(phs) == 0 {
-		return body, nil
+	if err != nil {
+		return nil, nil, fmt.Errorf("privacy masking could not read the request, so it was not sent: %w", err)
+	}
+	if len(phs) == 0 {
+		return body, nil, nil
 	}
 	g.masked.add(session, phs)
-	return mb, mm
+	return mb, mm, nil
 }
 
 // maskedSessions are the placeholders each session's requests had, for

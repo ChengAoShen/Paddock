@@ -85,11 +85,11 @@ func send(t *testing.T, url, path, session, body string) string {
 	return string(b)
 }
 
-// On by default: the secret in a prompt and in a tool result goes as a
+// Masking on: the secret in a prompt and in a tool result goes as a
 // placeholder, and the tool call the model makes with it comes back with
 // the real value, in every protocol an agent speaks, streamed or not.
 func TestMaskingRoundTripEveryProtocol(t *testing.T) {
-	g, gw, _ := privacyGW(t, nil) // no "mask" in the settings: on
+	g, gw, _ := privacyGW(t, &config.Mask{Enabled: true})
 	cases := []struct{ name, path, body string }{
 		{"anthropic stream", "/v1/messages", `{"model":"a/m","max_tokens":50,"stream":true,"tools":[{"name":"bash","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"push with ` + ghSecret + `"}]}`},
 		{"anthropic whole", "/v1/messages", `{"model":"a/m","max_tokens":50,"tools":[{"name":"bash","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t0","content":"GH_TOKEN=` + ghSecret + `"}]}]}`},
@@ -119,7 +119,7 @@ func TestMaskingRoundTripEveryProtocol(t *testing.T) {
 // Off (the switch), the vendor gets the request as the agent wrote it, at
 // once and kept in gateway.json; on again, masked again.
 func TestMaskingSwitch(t *testing.T) {
-	g, gw, seen := privacyGW(t, nil)
+	g, gw, seen := privacyGW(t, &config.Mask{Enabled: true})
 	settings := filepath.Join(t.TempDir(), "gateway.json")
 	old := SettingsPath
 	SettingsPath = func() string { return settings }
@@ -156,6 +156,18 @@ func TestMaskingSwitch(t *testing.T) {
 	}
 }
 
+// Off by default, as in Magpie: with no "mask" in the settings the request
+// goes as the agent wrote it, and the status says off.
+func TestMaskingOffByDefault(t *testing.T) {
+	allowSecret.Store(true)
+	defer allowSecret.Store(false)
+	g, gw, seen := privacyGW(t, nil)
+	send(t, gw.URL, "/v1/messages", "", `{"model":"a/m","max_tokens":50,"stream":true,"messages":[{"role":"user","content":"`+ghSecret+`"}]}`)
+	if s := seen.Load().(string); !strings.Contains(s, ghSecret) || g.Snapshot().Mask {
+		t.Fatalf("masked with no setting: %s", s)
+	}
+}
+
 // Nothing to mask: the answer is relayed as the vendor sent it, byte for
 // byte (no translation, nothing re-encoded).
 func TestMaskingCleanRequestRelayed(t *testing.T) {
@@ -171,7 +183,7 @@ func TestMaskingCleanRequestRelayed(t *testing.T) {
 			`event: message_stop`+"\n"+`data: {"type":"message_stop"}`)
 	}))
 	defer up.Close()
-	_, gw := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"m"}}}})
+	_, gw := newGateway(t, &config.Config{Mask: &config.Mask{Enabled: true}, Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"m"}}}})
 	out := send(t, gw.URL, "/v1/messages", "", `{"model":"a/m","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hello"}]}`)
 	if !strings.Contains(out, `"vendor_extra":{"kept":true}`) {
 		t.Fatalf("a clean request was re-encoded: %s", out)
@@ -185,7 +197,7 @@ func TestMaskingPassthrough(t *testing.T) {
 	up := httptest.NewServer(toolEcho(t, &seen))
 	defer up.Close()
 	t.Setenv("PADDOCK_HOME", t.TempDir())
-	g, gw := newGateway(t, &config.Config{})
+	g, gw := newGateway(t, &config.Config{Mask: &config.Mask{Enabled: true}})
 	g.AnthropicBase = up.URL
 	req, _ := http.NewRequest("POST", gw.URL+"/v1/messages", strings.NewReader(`{"model":"claude-own","max_tokens":50,"stream":true,"messages":[{"role":"user","content":"push with `+ghSecret+`"}]}`))
 	req.Header.Set("x-api-key", "sk-ant-own-credential-of-the-agent-000000")
