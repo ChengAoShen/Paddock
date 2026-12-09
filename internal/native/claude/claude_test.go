@@ -401,6 +401,34 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 	})
 }
 
+// A session on Claude Code's own sign-in (direct) whose allowance is used
+// up, or whose sign-in is gone, ends its turn at once as an error in
+// Claude Code's own words, whether or not the result is marked one; the
+// words are not told again as the agent's message.
+func TestOwnSignInRefused(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	for _, tc := range []struct{ word, want string }{
+		{"limit", "You've hit your session limit"},
+		{"limit2", "You've hit your session limit"},
+		{"auth", "Not logged in"},
+	} {
+		done := make(chan error, 1)
+		go func() { _, err := c.prompt(s.SessionID, acp.TextBlock(tc.word)); done <- err }()
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), tc.want) || acp.ErrorKind(err) == acp.ErrorKindAccount {
+				t.Fatalf("%s: %v", tc.word, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: the turn did not end", tc.word)
+		}
+		if txt := c.text(); strings.Contains(txt, tc.want) {
+			t.Fatalf("%s: told as the agent's words too: %q", tc.word, txt)
+		}
+	}
+}
+
 // The models are those Claude Code lists, and the efforts the current
 // one takes: none for a model without efforts.
 func TestModelsAndEfforts(t *testing.T) {
