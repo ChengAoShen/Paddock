@@ -3,6 +3,7 @@ package nui_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -66,6 +67,37 @@ func TestPrivacySection(t *testing.T) {
 	}
 	if !tt.HasText("Copy") {
 		t.Errorf("no code shown: %q", tt.Texts())
+	}
+}
+
+// When the Hub could not listen (its port is another program's), the
+// switch is off and says so in one plain sentence; nothing says it
+// listens.
+func TestPrivacySharePortTaken(t *testing.T) {
+	nui.SetLang("en")
+	a, b := newApp(t, "/settings")
+	b.Source().(*client.Mock).LANCannotListen(&client.LANProblem{Port: 3539, InUse: true, Error: "listen tcp :3539: bind: address already in use"})
+	tt := ui.NewTester(a.View, 1440, 2600)
+	for range 3 {
+		tt.Frame()
+	}
+	if !tt.HasText("Port 3539 is used by another program; sharing did not start") || tt.HasText("Listening on 192.168.1.20:3539") {
+		t.Errorf("texts: %q", tt.Texts())
+	}
+	if sw, ok := tt.AccessByRole(ui.RoleSwitch, "Share subscriptions on the local network"); !ok || sw.Checked {
+		t.Errorf("switch: %+v %v", sw, ok)
+	}
+	if dir := os.Getenv("PRIV_SHOTS"); dir != "" {
+		a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
+		for _, w := range []int{1440, 1000} {
+			zt := ui.NewTesterWith(a.View, w, 900, ui.TesterOptions{})
+			zt.SetScale(2)
+			for range 4 {
+				zt.Frame()
+			}
+			scrollTo(t, zt, "隐私", float32(w), 60)
+			shot(t, zt, filepath.Join(dir, "settings-privacy-taken-zh-"+strconv.Itoa(w)+".png"))
+		}
 	}
 }
 

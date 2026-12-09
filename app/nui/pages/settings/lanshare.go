@@ -78,6 +78,9 @@ func shareRows(c *ui.Context, p *nui.Page, st *state) {
 				})
 			}
 		})
+	if pr := sh.Problem; pr != nil && f.busy == "" {
+		ui.Row(c).Padding(0, 14, 10, 14).Children(func() { nui.ErrorText(c, problemText(pr)) })
+	}
 	if sh.On {
 		sharing(c, p, f, sh)
 	}
@@ -85,6 +88,14 @@ func shareRows(c *ui.Context, p *nui.Page, st *state) {
 	if f.msg != "" {
 		ui.Row(c).Padding(0, 14, 10, 14).Children(func() { nui.ErrorText(c, f.msg) })
 	}
+}
+
+// problemText is why the Hub does not share, in a sentence.
+func problemText(pr *client.LANProblem) string {
+	if pr.InUse && pr.Port > 0 {
+		return nui.T("Port {0} is used by another program; sharing did not start", strconv.Itoa(pr.Port))
+	}
+	return nui.T("Sharing stopped: {0}", pr.Error)
 }
 
 // sharing is what shows while the switch is on.

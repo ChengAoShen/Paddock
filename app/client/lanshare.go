@@ -24,8 +24,17 @@ type LANShare struct {
 	On        bool        `json:"on"`
 	Listening bool        `json:"listening"`
 	Addrs     []string    `json:"addrs,omitempty"`
+	Problem   *LANProblem `json:"problem,omitempty"`
 	Peers     []LANPeer   `json:"peers"`
 	Sources   []LANSource `json:"sources"`
+}
+
+// LANProblem is why the Hub does not share (sharing was turned off): its
+// port is another program's (InUse), or its listener failed.
+type LANProblem struct {
+	Port  int    `json:"port,omitempty"`
+	InUse bool   `json:"in_use,omitempty"`
+	Error string `json:"error"`
 }
 
 // LANPeer is a machine that may borrow this Hub's pool.
