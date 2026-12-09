@@ -22,6 +22,7 @@ import (
 type convSample struct {
 	*client.Mock
 	retry bool // the running turn waits to retry after a rate limit
+	idle  bool // no turn running: the conversation ends at turn 2
 }
 
 func (s convSample) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
@@ -69,6 +70,10 @@ func (s convSample) Session(ctx context.Context, id string) (*client.SessionDeta
 	add(client.Item{Kind: "tool", Time: at(1150), Duration: 2, Tool: &client.ToolCall{Title: "Edit internal/auth/handlers.go", Kind: "edit", Status: "completed",
 		Locations: []string{"internal/auth/handlers.go"}, Diff: "--- a/internal/auth/handlers.go\n+++ b/internal/auth/handlers.go\n@@ -88,2 +88,2 @@\n-\thttp.Error(w, \"bad\", 400)\n+\thttp.Error(w, \"passkey challenge expired, start again\", 400)\n"}})
 	add(client.Item{ID: "a2", Kind: "agent", Time: at(1080), Text: "改好了：过期时返回“passkey challenge expired, start again”。"})
+	if s.idle {
+		d.Items, d.Busy, d.Goal, d.Queue = items, false, nil, nil
+		return d, nil
+	}
 	// Turn 3, running for 72 seconds.
 	add(client.Item{ID: "u3", Kind: "user", Time: at(72), Text: "现在跑一遍完整的测试套件，看看有没有回归。"})
 	add(client.Item{Kind: "thought", Time: at(70), Duration: 3, Text: "先 vet 再 test。"})
@@ -132,10 +137,15 @@ func TestConvShots(t *testing.T) {
 		// The owner's case: a one-word message right over a long reply.
 		{"wide-hover-short", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "你好") }},
 		{"narrow-hover-short", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "你好") }},
+		// The latest finished reply shows its row; an earlier one on hover.
+		{"wide-idle", false, 1440, 1000, toEnd},
+		{"narrow-idle", false, 540, 1000, toEnd},
+		{"wide-hover-reply", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "需要的话可以") }},
+		{"narrow-hover-reply", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "需要的话可以") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client.Language, client.EnglishRoles = "zh", false // the sample's own words in Chinese too
-			a := convApp(t, convSample{Mock: client.NewMock(false), retry: tc.retry}, "zh")
+			a := convApp(t, convSample{Mock: client.NewMock(false), retry: tc.retry, idle: tc.name == "wide-idle" || tc.name == "narrow-idle"}, "zh")
 			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{})
 			tt.SetScale(2)
 			tt.Frame()
@@ -165,6 +175,15 @@ func notSent(tt *ui.Tester) {
 		tt.Frame()
 		st.list.ScrollToEnd()
 		tt.Advance(time.Second)
+	}
+}
+
+// toEnd goes to the end, the pointer off the conversation.
+func toEnd(tt *ui.Tester) {
+	for i := 0; i < 3; i++ {
+		states["a-backend"].list.ScrollToEnd()
+		tt.Advance(time.Second)
+		tt.Frame()
 	}
 }
 

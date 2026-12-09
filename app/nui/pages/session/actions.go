@@ -112,28 +112,34 @@ func messageItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.S
 // barH is the height of a message's line of actions.
 const barH = 28
 
-// msgBar is the capsule of a message's actions while the pointer is on it
-// (a desktop's; a phone has the long press), in the line kept for it under
-// the message: its time, Copy, and by kind Edit & resend, Rewind and
-// Fork, and the menu.
+// msgBar is a message's row of actions (a desktop's; a phone has the long
+// press), in the flow under the message, as the Claude app has it: quiet
+// line icons with no panel — Copy, by kind Edit & resend and Rewind (the
+// person's) or Split out, Fork, the menu — and how long ago it was. The
+// person's is at the right, under their bubble.
 func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *client.Item, full bool, menu func(*ui.Menu)) {
 	k := nui.Tok(c)
-	nui.Glass(c, ui.Row(c).Height(barH).Padding(0, 2).Gap(1).Radius(nui.RBtn).AlignItems(ui.Center)).
-		Background(k.GlassBG.Over(k.WindowTint)).Children(func() {
+	clock := func() {
 		if !it.Time.IsZero() {
-			ui.Text(c, nui.Clock(it.Time)).FontSize(nui.FSXs).TextColor(k.Text3).Padding(0, 6).SingleLine().Tooltip(stamp(it.Time))
+			ui.Text(c, nui.AgoText(it.Time)).FontSize(nui.FSXs).TextColor(k.Text3).Padding(0, 6).SingleLine().Tooltip(stamp(it.Time))
 		}
-		if nui.Btn(c, nui.T("Copy"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-			copyText(c, p, it.Text)
+	}
+	ui.Row(c).Height(barH).Gap(6).AlignItems(ui.Center).Children(func() {
+		user := it.Kind == "user"
+		if user {
+			clock()
 		}
 		btn := func(icon, label string, off bool) ui.Element {
-			b := ui.ButtonBase(c).Size(24, 24).Radius(6).Center().TextColor(k.Text2).Label(label).Tooltip(label).Disabled(off)
+			b := ui.ButtonBase(c).Size(26, 26).Radius(6).Center().TextColor(k.Text3).Label(label).Tooltip(label).Disabled(off)
 			if off {
 				b.Opacity(.4)
 			} else if b.Hovered() {
 				b.Background(k.Hover).TextColor(k.Text)
 			}
 			return b.Children(func() { nui.Icon(c, icon, 13) })
+		}
+		if btn("content_copy", nui.T("Copy message"), false).Clicked() {
+			copyText(c, p, it.Text)
 		}
 		if full {
 			idle := !d.Busy && !it.Time.IsZero()
@@ -144,17 +150,26 @@ func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *
 				if btn("undo", nui.T("Rewind to here"), !idle).Clicked() && idle {
 					rewindTo(p, st, d, it, false)
 				}
+			} else if splittable(it) && btn("arrow_split", nui.T("Split out"), false).Clicked() {
+				openSplit(st, client.SplitSelection{Items: []string{it.ID}}, "")
 			}
 			if btn("fork", nui.T("Fork from here"), it.Time.IsZero()).Clicked() && !it.Time.IsZero() {
 				forkFrom(p, d, it)
 			}
 		}
 		open := st.menuOpen && st.menuItem == it.ID
-		btn("more", nui.T("More"), false).PopoverMenuButton(menu, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open}))
+		at, self := ui.AnchorBottomStart, ui.AnchorTopStart
+		if user {
+			at, self = ui.AnchorBottomEnd, ui.AnchorTopEnd
+		}
+		btn("more", nui.T("More"), false).PopoverMenuButton(menu, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: at, Self: self, Open: &open}))
 		if open {
 			st.menuOpen, st.menuItem = true, it.ID
 		} else if st.menuItem == it.ID {
 			st.menuOpen, st.menuItem = false, ""
+		}
+		if !user {
+			clock()
 		}
 	})
 }

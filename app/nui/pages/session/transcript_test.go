@@ -75,10 +75,10 @@ func TestMessageActionsOnHover(t *testing.T) {
 	hover(t, tt, userMsg)
 	d := detail(t, m, "a-backend")
 	user := d.Items[0]
-	if !tt.HasText(nui.Clock(user.Time)) {
+	if !tt.HasText(nui.AgoText(user.Time)) {
 		t.Errorf("no time on hover: %q", tt.Texts())
 	}
-	if err := tt.Click("Copy"); err != nil {
+	if err := tt.Click("Copy message"); err != nil {
 		t.Fatal(err)
 	}
 	if got := tt.Clipboard(); got != user.Text {
@@ -222,11 +222,11 @@ func TestMessageTimeNeedsHover(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	reply := detail(t, m, "a-backend").Items[4]
-	if tt.HasText(nui.Clock(reply.Time)) {
+	if tt.HasText(nui.AgoText(reply.Time)) {
 		t.Skip("the time of the reply is shown elsewhere")
 	}
 	hover(t, tt, replyMsg)
-	if !tt.HasText(nui.Clock(reply.Time)) {
+	if !tt.HasText(nui.AgoText(reply.Time)) {
 		t.Errorf("no time on hover: %q", tt.Texts())
 	}
 }

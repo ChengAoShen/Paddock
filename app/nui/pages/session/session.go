@@ -93,6 +93,8 @@ type state struct {
 	// apRows are the rows of the approvals' cards, as of the last frame
 	// (the approval strip's Answer goes there).
 	apRows map[string]int
+	// latest is the latest finished reply, whose actions always show.
+	latest string
 }
 
 var states = map[string]*state{}
