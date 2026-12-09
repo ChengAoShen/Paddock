@@ -49,7 +49,7 @@
 | **Windows** | `paddock-setup-…-amd64.exe`（或 `arm64`），或便携版 `.zip`：解压后运行 `Paddock.exe` | `irm https://dl.paddock.ing/latest/install.ps1 \| iex`（PowerShell） |
 | **Linux** | `.deb` 或 `.rpm` | `curl -fsSL https://dl.paddock.ing/latest/install.sh \| sh` |
 | **Android** | `.apk` | |
-| **iOS** | TestFlight；即将上架 App Store | |
+| **iOS** | [App Store](https://apps.apple.com/app/id6844312808) | |
 
 **第一次使用**：
 
