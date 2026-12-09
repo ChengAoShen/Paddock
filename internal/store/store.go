@@ -43,7 +43,7 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?" + Pragmas + "&_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,19 @@ func Open(path string) (*Store, error) {
 }
 
 // Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return CloseDB(s.db) }
+
+// Pragmas open a database in WAL mode with a small log: SQLite folds the
+// log into the database every 256 pages (1 MB) and cuts its file back to
+// 1 MB after (by default it folds at 4 MB and never cuts, so the log
+// stayed as large as its largest burst). NORMAL syncs at those folds only.
+const Pragmas = "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=wal_autocheckpoint(256)&_pragma=journal_size_limit(1048576)"
+
+// CloseDB folds the log into the database, empties it and closes db.
+func CloseDB(db *sql.DB) error {
+	_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return db.Close()
+}
 
 // migrations are applied in order; PRAGMA user_version records how many
 // have run. Never edit one that has shipped: append a new one.
