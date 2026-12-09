@@ -244,9 +244,15 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			if r, _ := utf8.DecodeLastRuneInString(roleWord(n)); r >= 0x2E80 {
 				title = strings.Replace(title, " 的", "的", 1) // no space between Chinese words
 			}
+		} else if title == "Changes" { // the same, of a session without a name
+			title = zh("Changes")
+		}
+		pathOf := nonEmpty(d.Path, d.URL)
+		if strings.HasPrefix(pathOf, "diff://") {
+			pathOf = "" // agentd's own address for a session's diff, not a file
 		}
 		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: who,
-			Icon: a.Icon, Title: title, Kind: deliverableKind(d.Kind), Path: nonEmpty(d.Path, d.URL),
+			Icon: a.Icon, Title: title, Kind: deliverableKind(d.Kind), Path: pathOf,
 			Version: d.Latest, Created: d.Updated}
 		for _, v := range d.Versions {
 			if v.N == d.Latest {
