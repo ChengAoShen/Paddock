@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -239,18 +240,70 @@ func (g *Gateway) tieredGroup(model string) (config.Group, bool) {
 }
 
 // pickTier scores a request for a difficulty-routed group and points it
-// at the tier's ref; other requests are left alone.
-func (g *Gateway) pickTier(in *inbound) {
+// at the tier's ref; other requests are left alone. A tier that serves
+// nothing now (a customised tier naming a group that has become empty)
+// gives way to the first of tierChoices that does, and the request's
+// route row says so (tierFallback); when none does, the request goes on
+// as the tier's own ref and fails there, with that said too.
+func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
 	gr, ok := g.tieredGroup(in.model)
 	if !ok {
 		return
 	}
 	d := classify(in.hub, in.raw, in.model, gr.Tiers.HeavyTokens)
-	ref := gr.Tiers.Ref(d.Tier)
-	if ref == "" {
-		ref = "group/" + gr.ID // the group's Models, else standard
+	in.tier, in.tierWhy, in.tierGroup = d.Tier, d.Reason, gr.ID
+	in.via, _, in.tierFallback = g.tierRoute(ctx, gr, d.Tier)
+}
+
+// tierRoute is the ref a request of tier to the tiered group gr goes to
+// now, the first of tierChoices that serves a model (the tier's own ref
+// when none does), its targets, and what is to be said when it is not the
+// tier's own.
+func (g *Gateway) tierRoute(ctx context.Context, gr config.Group, tier string) (string, []Target, string) {
+	choices := tierChoices(gr.ID, gr.Tiers, tier)
+	for i, c := range choices {
+		ts := g.Resolve(ctx, c.ref)
+		if len(ts) == 0 {
+			continue
+		}
+		if i == 0 {
+			return c.ref, ts, ""
+		}
+		return c.ref, ts, fmt.Sprintf("the %s tier (%s) serves no model now: sent to %s (%s)", tier, choices[0].ref, c.what, c.ref)
 	}
-	in.via, in.tier, in.tierWhy, in.tierGroup = ref, d.Tier, d.Reason, gr.ID
+	return choices[0].ref, nil, fmt.Sprintf("the %s tier (%s) serves no model now, nor does any other tier or automatic group", tier, choices[0].ref)
+}
+
+// tierChoice is a ref a tiered group's request may be routed as, and what
+// it is, in words.
+type tierChoice struct{ ref, what string }
+
+// tierChoices are the refs a request of tier may go to, in order: the
+// tier's own (an unset tier: the group itself, its Models else
+// tierDefault's), the group's other tiers as tierDefault orders them
+// (standard, heavy, light), then the automatic group of the request's
+// tier (group/auto's own: fast, balanced, best) and those of the others.
+func tierChoices(id string, t *config.Tiers, tier string) []tierChoice {
+	own := t.Ref(tier)
+	if own == "" {
+		own = "group/" + id
+	}
+	out := []tierChoice{{own, "the " + tier + " tier"}}
+	add := func(ref, what string) {
+		if ref == "" || slices.ContainsFunc(out, func(c tierChoice) bool { return c.ref == ref }) {
+			return
+		}
+		out = append(out, tierChoice{ref, what})
+	}
+	order := []string{TierStandard, TierHeavy, TierLight}
+	for _, o := range order {
+		add(t.Ref(o), "the "+o+" tier")
+	}
+	add(autoTiers.Ref(tier), "the automatic "+tier+" group")
+	for _, o := range order {
+		add(autoTiers.Ref(o), "the automatic "+o+" group")
+	}
+	return out
 }
 
 // tierDefault is the ref a tiered group serves when no request is scored

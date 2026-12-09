@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"paddock/internal/config"
+	"paddock/internal/modelinfo"
 	"paddock/internal/pool"
 )
 
@@ -214,6 +215,24 @@ func (p *CodexProvider) Models(context.Context) []string {
 		}
 	}
 	return out
+}
+
+// ModelInfo is what Codex's own model listing (the cache its sign-in last
+// fetched) says of model: its window, efforts and image input.
+func (p *CodexProvider) ModelInfo(model string) (modelinfo.Info, bool) {
+	for _, m := range p.cache.models() {
+		if m.Slug != model {
+			continue
+		}
+		in := modelinfo.Info{Window: m.Window, Images: slices.Contains(m.Inputs, "image")}
+		for _, l := range m.Levels {
+			if l.Effort != "" {
+				in.Efforts = append(in.Efforts, l.Effort)
+			}
+		}
+		return in, true
+	}
+	return modelinfo.Info{}, false
 }
 
 func (p *CodexProvider) Build(ctx context.Context, a *Account, r Request) (*http.Request, error) {
@@ -571,7 +590,13 @@ type codexModel struct {
 	Slug       string `json:"slug"`
 	Visibility string `json:"visibility"`
 	Base       string `json:"base_instructions"`
-	Messages   struct {
+	// What the listing says of the model (ModelInfo).
+	Window int `json:"context_window"`
+	Levels []struct {
+		Effort string `json:"effort"`
+	} `json:"supported_reasoning_levels"`
+	Inputs   []string `json:"input_modalities"`
+	Messages struct {
 		Template string `json:"instructions_template"`
 	} `json:"model_messages"`
 }

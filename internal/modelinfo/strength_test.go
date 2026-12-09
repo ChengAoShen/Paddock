@@ -1,8 +1,8 @@
-package agentcfg
+package modelinfo
 
 import "testing"
 
-func TestStrongestModel(t *testing.T) {
+func TestStrongest(t *testing.T) {
 	for _, c := range []struct {
 		in   []string
 		want string
@@ -15,8 +15,8 @@ func TestStrongestModel(t *testing.T) {
 		{[]string{"prompt-model", "gpt-5"}, "gpt-5"},
 		{nil, ""},
 	} {
-		if got := StrongestModel(c.in); got != c.want {
-			t.Errorf("StrongestModel(%v) = %q, want %q", c.in, got, c.want)
+		if got := Strongest(c.in); got != c.want {
+			t.Errorf("Strongest(%v) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

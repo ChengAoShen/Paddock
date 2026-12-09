@@ -343,7 +343,7 @@ func (s *Session) start(resume bool) {
 	launch := s.launch(meta)
 	env := ag.envMap(meta.ID, gateway, nil)
 	s.m.holdRoute(&launch, meta.Agent, meta.Driver, gateway, env)
-	poolList := s.m.codexCatalog(&launch, meta, gateway, env)
+	poolList := s.m.poolFacts(&launch, meta, gateway, env)
 	for k, obj := range launch.JSONEnv {
 		if v, err := agentcfg.MergeJSON(env[k], obj); err == nil {
 			env[k] = v
