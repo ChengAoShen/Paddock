@@ -243,9 +243,6 @@ func (l Listed) With(in Info) Listed {
 	return l
 }
 
-// IsGroup says whether id is one of Paddock's model groups.
-func IsGroup(id string) bool { return strings.HasPrefix(id, "group/") }
-
 // Fetch is what the gateway at base lists now (GET base/v1/models).
 func Fetch(ctx context.Context, base string) ([]Listed, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

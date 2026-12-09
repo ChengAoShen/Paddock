@@ -1,8 +1,9 @@
 package gateway
 
 // Groups made, changed and removed at run time (the Routing page's group
-// editor), a dry run of where a request would go (the page's "Try it"),
-// and the routing setup's export and import.
+// editor), a dry run of where a request would go (route/try; the page's
+// "Try it" block is gone, app/client still offers it), and the routing
+// setup's export and import.
 //
 //	PUT    /paddock/groups/{id}[?new=1]  a group, whole (config.Group)
 //	DELETE /paddock/groups/{id}[?force=1] a custom group, or an automatic
