@@ -43,6 +43,10 @@ type PromptRequest struct {
 	// Delivery is how the prompt reaches an agent that is working: one of
 	// the Deliver constants; empty is DeliverQueue.
 	Delivery string `json:"delivery,omitempty"`
+	// ID is the client's id for the prompt (optional): the prompt's queue
+	// entry and event carry it, the answer names it (PromptAck), and a
+	// prompt sent again with it is not taken twice.
+	ID string `json:"id,omitempty"`
 }
 
 // Deliveries: how a prompt sent while a turn runs reaches the agent. An
@@ -117,9 +121,10 @@ type Session struct {
 	seq     int64
 	subs    map[chan Event]struct{}
 	queue   []PromptRecord
-	paused  bool // the queue waits for the user: a Stop left prompts in it
-	running bool // a turn is running
-	steer   bool // the agent takes a message for its running turn
+	took    []string // the clients' ids of the last prompts taken (promptack.go)
+	paused  bool     // the queue waits for the user: a Stop left prompts in it
+	running bool     // a turn is running
+	steer   bool     // the agent takes a message for its running turn
 	ready   bool
 	stopped bool
 	pending int // permission requests waiting

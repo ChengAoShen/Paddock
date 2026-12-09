@@ -148,6 +148,21 @@ type AgentdPrompt struct {
 	Uploads []AgentdUpload `json:"uploads,omitempty"`
 	// Delivery: queue (the default), steer or interrupt.
 	Delivery string `json:"delivery,omitempty"`
+	// ID is the client's id for the message (optional, a-z0-9_-): its
+	// queue entry and prompt event carry it, and a message sent again
+	// with it is not taken twice (agentd.PromptRequest.ID).
+	ID string `json:"id,omitempty"`
+}
+
+// AgentdPromptAck is the Hub's answer to a message it took
+// (agentd.PromptAck): State is "sent" (nothing ahead of it), "queued"
+// (it waits for the running turn, earlier messages or a hold) or
+// "duplicate" (taken before under this ID). A refused message is an
+// error instead. A Hub from before the ack answers {"ok":true} only:
+// ID and State are empty.
+type AgentdPromptAck struct {
+	ID    string `json:"id,omitempty"`
+	State string `json:"state,omitempty"`
 }
 
 // AgentdUpload is a file sent with a prompt.
@@ -379,7 +394,14 @@ func (a *Agentd) Create(ctx context.Context, req AgentdCreate) (AgentdMeta, erro
 
 // Prompt queues a message.
 func (a *Agentd) Prompt(ctx context.Context, id string, p AgentdPrompt) error {
-	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/prompt", p, nil)
+	_, err := a.PromptAck(ctx, id, p)
+	return err
+}
+
+// PromptAck queues a message and says what became of it.
+func (a *Agentd) PromptAck(ctx context.Context, id string, p AgentdPrompt) (AgentdPromptAck, error) {
+	var ack AgentdPromptAck
+	return ack, a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/prompt", p, &ack)
 }
 
 // Control posts cancel, stop or resume. A cancel keeps the queued

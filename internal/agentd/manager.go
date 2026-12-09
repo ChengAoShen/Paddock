@@ -99,6 +99,8 @@ type Manager struct {
 	starting sync.WaitGroup
 	saveMu   sync.RWMutex
 	closed   bool
+
+	waitTimers []*time.Timer // allowance waits kept from before a restart (allowance.go)
 }
 
 // Extension adds to agentd from outside the package (the team bus in
@@ -147,9 +149,11 @@ func New(opts Options) (*Manager, error) {
 			return nil, fmt.Errorf("agents.json: %w", err)
 		}
 	}
-	return &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
+	m := &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
 		live: map[string]*Session{}, approvals: map[string]*Approval{}, terms: map[string]*Term{}, guard: NewGuard(opts.Home),
-		autoSeen: map[string]bool{}}, nil
+		autoSeen: map[string]bool{}}
+	m.keepWaits()
+	return m, nil
 }
 
 // Agents lists the known agents.
@@ -284,8 +288,10 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return Meta{}, fmt.Errorf("%s is not a directory", dir)
+	// Bounded: a folder macOS holds while it asks at this machine (from
+	// another device nobody sees the question) fails at once with why.
+	if err := CheckDirSoon(dir); err != nil {
+		return Meta{}, err
 	}
 	now := time.Now().UTC()
 	meta := Meta{ID: id, MCP: req.MCP, Agent: a.ID, AgentName: a.Name, Icon: a.Icon, Dir: dir, Model: req.Model, Mode: req.Mode, Effort: req.Effort,
@@ -394,6 +400,11 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	s.publish(EventSession, meta)
 	s.checkSignIn() // before anything is sent
 	m.goStart(s, true)
+	if w := meta.Allowance; w != nil {
+		// It waited for allowance when it stopped (the Hub restarted): the
+		// wait goes on, or ends now when its time has come.
+		s.waitForAllowance(w)
+	}
 	return meta, nil
 }
 
@@ -481,16 +492,47 @@ func (m *Manager) Session(id string) (Meta, error) {
 // delivered as req.Delivery says (queued by default). Pasted images are
 // stored as attachments first.
 func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) error {
+	_, err := m.PromptAck(ctx, id, req)
+	return err
+}
+
+// PromptAck is Prompt, saying what became of the prompt: sent (nothing
+// is ahead of it) or queued (it waits for the running turn, the prompts
+// before it, or a hold). An error is a refusal: nothing was taken. A
+// prompt with the ID of one already taken is not taken again (a client
+// retrying a send whose answer it did not get): its ack says duplicate.
+func (m *Manager) PromptAck(ctx context.Context, id string, req PromptRequest) (PromptAck, error) {
+	if req.ID != "" && !validID(req.ID) {
+		return PromptAck{}, fmt.Errorf("bad prompt id %q", req.ID)
+	}
 	if err := m.refusedClosed(id); err != nil {
-		return err
+		return PromptAck{}, err
 	}
 	if r := m.remote(id); r != nil {
-		return r.Prompt(ctx, id, req)
+		if err := r.Prompt(ctx, id, req); err != nil {
+			return PromptAck{}, err
+		}
+		return PromptAck{OK: true, ID: req.ID}, nil
 	}
 	s, err := m.mustLive(id)
 	if err != nil {
-		return err
+		return PromptAck{}, err
 	}
+	if req.ID == "" {
+		req.ID = newID() // the answer still names it
+	} else if s.tookPrompt(req.ID) {
+		return PromptAck{OK: true, ID: req.ID, State: PromptDuplicate}, nil
+	}
+	if err := m.prompt(ctx, s, req); err != nil {
+		s.forgetPrompt(req.ID)
+		return PromptAck{}, err
+	}
+	return PromptAck{OK: true, ID: req.ID, State: s.promptState(req.ID)}, nil
+}
+
+func (m *Manager) prompt(ctx context.Context, s *Session, req PromptRequest) error {
+	id := s.Meta().ID
+	var err error
 	if g, ok := goalCommand(req.Text); ok && len(req.Images)+len(req.Files)+len(req.Uploads) == 0 {
 		return m.Goal(ctx, id, g) // "/goal …" typed is the goal, whoever runs it
 	}
@@ -498,6 +540,9 @@ func (m *Manager) Prompt(ctx context.Context, id string, req PromptRequest) erro
 		req.Text = (*hp)(id, req.Text)
 	}
 	rec := PromptRecord{Text: req.Text, Files: req.Files}
+	if req.ID != "" {
+		rec.ID, rec.Queued = req.ID, time.Now().UTC() // the client's: its event and queue entry carry it
+	}
 	for _, u := range req.Uploads {
 		rel, err := saveUpload(s.Meta().Dir, u)
 		if err != nil {
@@ -538,6 +583,9 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.Cancel(ctx, id)
 	}
+	if m.dropKeptWait(id) {
+		return nil
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -551,6 +599,9 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 func (m *Manager) StopTurn(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.SessionDo(ctx, id, "POST", "cancel", CancelRequest{KeepQueue: true})
+	}
+	if m.dropKeptWait(id) {
+		return nil
 	}
 	s, err := m.mustLive(id)
 	if err != nil {
@@ -632,10 +683,14 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.Stop(ctx, id)
 	}
+	if m.dropKeptWait(id) {
+		return nil
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
 	}
+	s.endAllowanceWait("cancelled") // stopped by the person: the wait ends too
 	s.stop()
 	return nil
 }
@@ -653,6 +708,12 @@ func (m *Manager) goStart(s *Session, resume bool) {
 // terminals.
 func (m *Manager) Close() {
 	m.closeTerms()
+	m.mu.Lock()
+	for _, t := range m.waitTimers {
+		t.Stop()
+	}
+	m.waitTimers = nil
+	m.mu.Unlock()
 	m.mu.Lock()
 	var all []*Session
 	for _, s := range m.live {
