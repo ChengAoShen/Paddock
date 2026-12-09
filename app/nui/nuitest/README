@@ -13,6 +13,8 @@ One at a time:
   NUI_SHOTS       go test ./nui/...      every page and state (pages_shot_test.go,
                                          resources_test.go, board, graph, session, ...);
                                          NUI_SHOTS_ONLY=<path part> narrows TestPageShots
+  PAGEHEAD_SHOTS  go test -run TestPageHeadShots ./nui   every page's head, and one sheet
+                                         of them all with a line at the title's left and top
   SUBS_SHOTS      go test -run TestSubsShots ./nui/pages/quotas
   ROUTING_SHOTS   go test -run TestRoutingShots ./nui ./nui/pages/routing
   RULES_SHOTS     go test -run TestShots ./nui/pages/rules

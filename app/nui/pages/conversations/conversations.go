@@ -166,7 +166,7 @@ func view(c *ui.Context, p *nui.Page) {
 		return
 	}
 	nui.Panel(c).Grow(1).Children(func() {
-		ui.Column(c).Grow(1).MinHeight(0).Padding(18, 20, 12, 20).Gap(10).Children(func() {
+		nui.PageColumn(c, 12).Grow(1).MinHeight(0).Gap(10).Children(func() {
 			nui.PageHead(c, nui.T("Conversations"), "", nil).Margin(4, 0, 6, 0).Tooltip(nui.T("Every conversation of every project and agent"))
 			if !f.any() {
 				inbox(c, p)
