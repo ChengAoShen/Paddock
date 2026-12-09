@@ -45,10 +45,11 @@ const phoneSheetW = 500
 // a glass sheet with its title and a close button, its body, and a row of
 // buttons at its foot (foot may be nil). It shows while *open; Escape or
 // a click outside closes it, except the one that brings the window to the
-// front, and any with the Busy option. At a phone's width it is a sheet
-// from the bottom.
+// front, and any with the Busy option; a Locked one has no Close button.
+// At a phone's width it is a sheet from the bottom.
 func SheetDialog(c *ui.Context, open *bool, title string, width float32, body func(), foot func(), opts ...DialogOpt) ui.Element {
 	k := Tok(c)
+	locked := dialogOpts(opts).locked
 	return GuardDialog(c, open, opts, func(backdrop, panel ui.Element, closed *bool) {
 		backdrop.Background(k.Scrim)
 		ww, wh := c.Size()
@@ -69,7 +70,7 @@ func SheetDialog(c *ui.Context, open *bool, title string, width float32, body fu
 		}
 		ui.Row(c).Padding(14, 14, 6, 20).Gap(8).Children(func() {
 			ui.Text(c, title).FontSize(FSH2).Bold().TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
-			if IconBtn(c, "xmark", T("Close"), 12).Clicked() {
+			if !locked && IconBtn(c, "xmark", T("Close"), 12).Clicked() {
 				*closed = true
 			}
 		})

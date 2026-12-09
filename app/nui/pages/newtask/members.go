@@ -11,14 +11,7 @@ import (
 
 // The agents' rows (MemberRow), the Agents step and a pipeline's stages.
 
-// agentModes and agentEfforts are the modes and reasoning efforts the
-// programs take (ui.tsx), English labels. Claude Code's are named with the
-// words the composer's mode pill uses for the same modes.
-var agentModes = map[string][]nui.Option{
-	"claude": nui.Opts("default", "Ask before changes", "acceptEdits", "Auto-allow edits", "plan", "Read-only plan", "bypassPermissions", nui.BypassWord),
-	"codex":  nui.Opts("read-only", "Read only", "auto", "Auto", "full-access", "Full access"),
-}
-
+// agentEfforts are the reasoning efforts the programs take (ui.tsx).
 var agentEfforts = map[string][]string{
 	"claude":   {"low", "medium", "high"},
 	"codex":    {"minimal", "low", "medium", "high"},
@@ -60,9 +53,10 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 				return
 			}
 			if ch.Program != m.Program {
-				role := m.Role
+				// The mode chosen stays, as far as the program takes it.
+				role, mode := m.Role, m.Mode
 				*m = fromDefaults(w, string(role), ch.Program)
-				m.Role = role
+				m.Role, m.Mode = role, nui.EffectiveMode(w, ch.Program, mode)
 			}
 			if ch.Model != "" {
 				m.Model = ch.Model
@@ -71,14 +65,10 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 	}
 	extras := func() {
 		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
-			if modes, ok := agentModes[m.Program]; ok {
-				opts := []nui.Option{{Value: "", Label: nui.T("Default mode")}}
-				for _, o := range modes {
-					opts = append(opts, nui.Option{Value: o.Value, Label: nui.T(o.Label)})
-				}
-				nui.Dropdown(c.Key("mode"), &m.Mode, opts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Default mode")}).
-					Grow(1).Tooltip(nui.T("Mode"))
-			}
+			// The agent's permission: Paddock's modes, whatever the program.
+			ui.Row(c.Key("mode")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				nui.ModePicker(c, w, m.Program, &m.Mode, nui.ModePickOpts{})
+			})
 			if efforts, ok := agentEfforts[m.Program]; ok {
 				opts := []nui.Option{{Value: "", Label: nui.T("Effort")}}
 				for _, e := range efforts {
@@ -88,7 +78,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 					Shrink(0).Tooltip(nui.T("Reasoning effort"))
 			}
 			nui.Dropdown(c.Key("device"), &m.Device, devOpts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Machine")}).
-				Grow(1).Tooltip(nui.T("Machine"))
+				Grow(1).Basis(0).Tooltip(nui.T("Machine"))
 		})
 	}
 	removeBtn := func() {
@@ -213,7 +203,7 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 				if wf.Preset == nil && wf.Kind == kSolo {
 					f.wfID = kLeadWorkers
 				}
-				f.members = append(f.members, fromDefaults(w, "worker", nth(w, len(f.members))))
+				f.members = append(f.members, worker(w, f.members, nth(w, len(f.members))))
 			}
 		}
 		ui.Spacer(c)

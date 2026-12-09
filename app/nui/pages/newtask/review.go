@@ -98,6 +98,18 @@ func reviewWhenDone(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 				})
 			}
 		}
+		// Read-only by what it is: its mode shows, fixed.
+		mode := func() {
+			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				ro, prog := "plan", f.rev.by
+				if prog == client.ReviewByAdvisor {
+					prog = f.adv.spec.Program
+				}
+				nui.ModePicker(c.Key("rev-mode"), w, prog, &ro, nui.ModePickOpts{Fixed: nui.T("A reviewer only reads: it reports what it finds and changes nothing.")})
+			})
+		}
+		model0 := model
+		model = func() { model0(); mode() }
 		thin := narrow(c, p) // a narrow window: the model on a row of its own
 		ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			roleChip(c, nui.T("Reviewer"))
@@ -113,7 +125,7 @@ func reviewWhenDone(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 			}
 		})
 		if thin {
-			ui.Row(c).MinWidth(0).Children(model)
+			ui.Row(c).Gap(8).MinWidth(0).Children(model)
 		}
 		nui.Faint(c, nui.T("The reviewer looks when an agent reports done; its findings go back by themselves."))
 	})

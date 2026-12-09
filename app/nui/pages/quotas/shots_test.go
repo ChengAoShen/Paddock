@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -79,5 +80,79 @@ func TestSubsShots(t *testing.T) {
 			}
 			nuitest.SavePNG(t, filepath.Join(dir, "subs-"+s.name+".png"), tt.Image())
 		})
+	}
+}
+
+// TestAddShots renders the add sheet in each of its steps to PNGs:
+// SUBS_SHOTS=<dir>.
+func TestAddShots(t *testing.T) {
+	dir := os.Getenv("SUBS_SHOTS")
+	if dir == "" {
+		t.Skip("SUBS_SHOTS not set")
+	}
+	urls := map[string]string{
+		"claude":  "https://claude.ai/oauth/authorize?code=true&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
+		"codex":   "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code",
+		"copilot": "https://github.com/login/device",
+	}
+	sign := func(kind, code string, paste bool) func() {
+		return func() {
+			addForm.vendor, addForm.way = kind, "signin"
+			addForm.sign = &client.SignIn{ID: "s1", Kind: kind, State: "waiting", Code: code, Paste: paste, URL: urls[kind]}
+		}
+	}
+	steps := []struct {
+		name string
+		set  func()
+	}{
+		{"picker", func() {}},
+		{"signin", func() { addForm.vendor, addForm.way = "claude", "signin" }},
+		{"waiting", sign("codex", "", false)},
+		{"waiting-code", sign("copilot", "WDJB-MJHT", false)},
+		{"waiting-paste", sign("claude", "", true)},
+		{"failed", func() {
+			addForm.vendor, addForm.way = "claude", "signin"
+			addForm.sign = &client.SignIn{ID: "s1", Kind: "claude", State: "failed", Message: "The sign-in took too long. Start again."}
+		}},
+		{"key-empty", func() { addForm.vendor = "deepseek" }},
+		{"key-valid", func() { addForm.vendor, addForm.key = "deepseek", "sk-test-123" }},
+		{"key-checking", func() { addForm.vendor, addForm.key, addForm.busy = "deepseek", "sk-test-123", true }},
+	}
+	for _, phone := range []bool{false, true} {
+		for _, st := range steps {
+			name, w, h := "add-"+st.name, 1440, 900
+			if phone {
+				name, w, h = name+"-phone", 393, 852
+			}
+			t.Run(name, func(t *testing.T) {
+				client.SetLanguage("zh", false)
+				nui.SyncReads = true
+				t.Cleanup(func() { nui.SyncReads = false })
+				resetAdd()
+				b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
+				t.Cleanup(func() { b.Close() })
+				a := nui.New(b, nui.Options{Start: "/quotas?add=1", Sync: true})
+				t.Cleanup(a.Close)
+				a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
+				view := a.View
+				if phone {
+					view = a.PhoneView("/quotas?add=1")
+				}
+				tt := ui.NewTester(view, w, h)
+				tt.SetScale(2)
+				for range 4 {
+					tt.Frame()
+				}
+				for i := 0; i < 200 && len(addForm.presets) == 0; i++ {
+					tt.Frame()
+					time.Sleep(5 * time.Millisecond)
+				}
+				st.set()
+				for range 4 {
+					tt.Frame()
+				}
+				nuitest.SavePNG(t, filepath.Join(dir, name+".png"), tt.Image())
+			})
+		}
 	}
 }
