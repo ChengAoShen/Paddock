@@ -84,7 +84,7 @@ func fetchTarball(ctx context.Context, repo, sha string, paths []string) (root s
 	}
 	want := map[string]bool{}
 	for _, p := range paths {
-		p = strings.Trim(path.Clean("/"+p), "/")
+		p = repoPath(p)
 		if p != "" && !fs.ValidPath(p) {
 			return "", noop, fmt.Errorf("%q isn't a folder in the repository", p)
 		}
@@ -142,6 +142,11 @@ func fetchTarball(ctx context.Context, repo, sha string, paths []string) (root s
 	}
 	return tmp, cleanup, nil
 }
+
+// repoPath is a folder of the repository as fetchTarball unpacks it
+// under its root: slashes, no leading one, nothing above the top ("" the
+// whole repository). The installer finds the folder there by the same.
+func repoPath(p string) string { return strings.Trim(path.Clean("/"+p), "/") }
 
 // repoGone asks the repository's page (not the API) whether it is there.
 func repoGone(ctx context.Context, repo string) bool {

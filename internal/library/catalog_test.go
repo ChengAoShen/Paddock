@@ -538,6 +538,31 @@ func TestCatalogInstallChecks(t *testing.T) {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// A catalog skill's path with ".." in it is the folder fetched (cleaned
+// to the repository's), never a folder beside the download's temp folder.
+func TestCatalogSkillPathStaysInDownload(t *testing.T) {
+	f := newFake(t)
+	seedFake(t, f)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	write(t, filepath.Join(tmp, "evil", "SKILL.md"), skillMD("skill-e")) // not the repository's
+	f.repos["o/esc"] = true
+	f.tarballs["o/esc@"+sha1] = tarball(t, "esc-"+sha1,
+		tent{name: "evil/SKILL.md", body: skillMD("skill-e")},
+		tent{name: "evil/ok.md", body: "from the repository"})
+	c := testCatalog(sha1)
+	c.Items = append(c.Items, CatalogItem{ID: "skill:o/esc", Kind: "skill", Name: "skill-e", Repo: "o/esc",
+		Install: CatalogInstall{Commit: sha1, Path: "../evil"}})
+	f.setCatalog(t, c, `"esc"`)
+	e := catalogEnv(t, f)
+	if _, err := InstallCatalog(context.Background(), e, "skill:o/esc", CatalogOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(Dir(e), "skills", "skill-e", "ok.md")); got != "from the repository" {
+		t.Fatalf("installed from outside the download: ok.md %q", got)
+	}
+}
+
 // An MCP server installs with the catalog's pinned command, its
 // parameters filled in and its secrets in the library's env as imports
 // keep them, and is written into each program's config; a hosted one as
