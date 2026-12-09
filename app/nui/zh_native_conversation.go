@@ -23,6 +23,10 @@ func init() {
 		"Sending…":                         "发送中…",
 		"Not sent: {0}":                    "未发送：{0}",
 		"Put it back in the composer":      "放回输入框",
+		"Worked for {0}":                   "工作了 {0}",
+		"Show the work":                    "查看过程",
+		"Fold finished turns":              "折叠已完成的轮次",
+		"A finished turn shows its answer; its work opens with a click": "已完成的轮次只显示回答，点一下展开过程",
 	} {
 		zhNative[en] = zh
 	}

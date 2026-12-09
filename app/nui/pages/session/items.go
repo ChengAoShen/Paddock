@@ -27,12 +27,14 @@ const (
 	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
 	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
 	rowSent                   // the person's message on its way, or not sent (composer.go)
+	rowTurn                   // a finished turn's line, "Worked for 4 min ›" (turns.go)
 )
 
 type row struct {
 	kind rowKind
 	it   *client.Item
 	run  []*client.Item
+	turn *turn
 	key  string
 }
 
@@ -92,7 +94,19 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	}
 	sec := isSecretary(d.Agent)
 	anchored := anchoredItems(ss, w)
+	var heads map[int]*turn
+	var hidden map[int]bool
+	if !sec && !p.App.Settings().KeepTurnsOpen {
+		heads, hidden = turnsOf(items, st, w) // turns.go
+	}
 	for i := 0; i < len(items); i++ {
+		if hidden[i] {
+			continue
+		}
+		if t := heads[i]; t != nil {
+			rows = append(rows, row{kind: rowItem, it: &items[i], key: items[i].ID}, row{kind: rowTurn, turn: t, key: t.key})
+			continue
+		}
 		if !sec && runMember(items, i, anchored, d.Busy) {
 			if j, ok := stepRunAt(items, i, anchored, d.Busy); ok {
 				var run []*client.Item
@@ -221,6 +235,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { signInPanel(c, p, d, w, full) })
 			case rowAllow:
 				column(c, func() { allowancePanel(c, p, d, full) })
+			case rowTurn:
+				column(c, func() { turnLine(c, st, r.turn) })
 			case rowSent:
 				column(c, func() { sentBubble(c, p, st, d) })
 			}
@@ -1137,7 +1153,7 @@ func pre(c *ui.Context, p *nui.Page, s string, col ui.Color) {
 // it lay on the end of the block's first line).
 func copyBtn(c *ui.Context, p *nui.Page, text string) {
 	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Height(22).Padding(0, 8).Radius(6).Shrink(0).Label(nui.T("Copy"))
+	b := nui.Frost(c, ui.ButtonBase(c)).Height(22).Padding(0, 8).Radius(6).Shrink(0).Label(nui.T("Copy"))
 	if b.Hovered() {
 		b.Background(k.Hover)
 	}
