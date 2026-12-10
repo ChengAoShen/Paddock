@@ -475,6 +475,11 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 				note.Tooltip(raw)
 			}
 		}
+		if full && signInExpired(a) {
+			if nui.Btn(c, nui.T("Sign in again"), "person.crop.circle", nui.BtnDefault, nui.BtnSm).Clicked() {
+				signInAgain(p)
+			}
+		}
 		// The chips sit at the card's bottom, whatever its row's height.
 		ui.Spacer(c)
 		ui.Row(c).Wrap().Gap(6).Children(func() {
@@ -848,6 +853,22 @@ func keyEditDialog(c *ui.Context, p *nui.Page) {
 			p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.SetProviderKey(ctx, prov, key) }, nil)
 		}
 	}, nui.Busy(strings.TrimSpace(keyEdit.key) != ""))
+}
+
+// signInExpired: a Claude account's sign-in ran out and the Hub could not
+// renew it (claudebridge.ErrExpired after Renew): it has to be signed in
+// again.
+func signInExpired(a client.Account) bool {
+	return (a.Kind == "claude" || a.Provider == "claude") && strings.Contains(a.Error, "Claude sign-in expired")
+}
+
+// signInAgain opens the Subscriptions sign-in for Claude (the add
+// sheet, at Sign in with an account), as "Sign in on {Hub}" does.
+func signInAgain(p *nui.Page) {
+	f := &addForm
+	resetAdd()
+	f.app, f.vendor, f.way = p.App, "claude", "signin"
+	p.Go("/quotas?add=1")
 }
 
 // usageNote is a card's line on its usage when the windows alone do not
