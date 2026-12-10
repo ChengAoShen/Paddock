@@ -95,6 +95,9 @@ func (g *gview) statePill(a *client.Agent, fs float32) {
 				return
 			}
 		}
+	case a.Asleep:
+		g.pill(nui.AsleepText(*a), nui.ToneGray, fs) // as the sidebar and the conversation's head say, not "Stopped"
+		return
 	}
 	tone := nui.ToneGray
 	switch a.Status {
@@ -651,6 +654,8 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 			return nui.T("Offline, reconnecting")
 		case sub && pend > 0 && !near:
 			return nui.T("Awaiting approval · {0}", pend)
+		case a.Asleep:
+			return nui.AsleepText(*a)
 		case a.Activity != "":
 			return ShortPaths(a.Activity)
 		}
