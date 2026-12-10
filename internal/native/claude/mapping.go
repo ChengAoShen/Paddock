@@ -108,11 +108,14 @@ func (s *session) assistant(parent string, raw json.RawMessage) {
 	if parent == "" && !streamed && m.ID != "" {
 		s.streamMsg = m.ID // its text is told below, as this message's
 	}
-	if parent == "" && m.Usage != nil {
-		s.used = m.Usage.Input + m.Usage.Output + m.Usage.CacheRead + m.Usage.CacheCreation
-		s.haveUsage = true
-		if m.Model != "" {
-			s.modelID = m.Model
+	if parent == "" && m.Usage != nil && m.Model != "<synthetic>" {
+		// A synthetic tool reply may have no usage. Keep the most recent
+		// measured context until Claude reports another real request.
+		if used := m.Usage.Input + m.Usage.Output + m.Usage.CacheRead + m.Usage.CacheCreation; used > 0 {
+			s.used, s.haveUsage = used, true
+			if m.Model != "" {
+				s.modelID = m.Model
+			}
 		}
 	}
 	s.mu.Unlock()

@@ -747,3 +747,12 @@ func TestLaunchEffortAndArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestSyntheticReplyPreservesContextUsage(t *testing.T) {
+	s := &session{}
+	s.assistant("", json.RawMessage(`{"model":"claude-opus-5-5","usage":{"input_tokens":2,"cache_read_input_tokens":117000,"cache_creation_input_tokens":3000,"output_tokens":5}}`))
+	s.assistant("", json.RawMessage(`{"model":"group/auto","usage":{"input_tokens":0,"output_tokens":0}}`))
+	if !s.haveUsage || s.used != 120007 || s.modelID != "claude-opus-5-5" {
+		t.Fatalf("context usage = %d (%t), model = %s", s.used, s.haveUsage, s.modelID)
+	}
+}

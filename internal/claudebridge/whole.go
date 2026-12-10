@@ -28,7 +28,7 @@ import (
 // Paddock's MCP server tells itself, as magpie's onCall does: a message
 // calling it (with any other call that came meanwhile) is the reply, and
 // the message Claude Code writes later holding it is left out, its usage
-// told with the next message.
+// accounted for when the next message is sent.
 //
 // The message left out may call more tools than told themselves: Claude
 // Code makes the calls of one message one after the other, the next once
@@ -215,11 +215,12 @@ func (p *tuiProc) endWhole() {
 	for _, id := range w.uses {
 		p.given[id] = true
 	}
-	usage := w.usage
-	if len(p.owed) > 0 {
-		usage = summed(p.owed, w.usage, 0)
-		p.owed = map[string]float64{}
+	usage := summed(p.owed["output_tokens"], w.usage, 0)
+	extraInput := map[string]any{
+		"input_tokens": p.owed["input_tokens"], "cache_read_input_tokens": p.owed["cache_read_input_tokens"],
+		"cache_creation_input_tokens": p.owed["cache_creation_input_tokens"],
 	}
+	clear(p.owed)
 	stop := w.stop
 	if stop == "" {
 		stop = "end_turn"
@@ -230,8 +231,8 @@ func (p *tuiProc) endWhole() {
 	for i, b := range w.blocks {
 		p.wholeBlock(i, b)
 	}
-	p.streamEvent(map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": w.stopSq},
-		"usage": pickUsage(usage)})
+	p.emit(map[string]any{"type": "stream_event", "extra_input": extraInput, "event": map[string]any{
+		"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": w.stopSq}, "usage": pickUsage(usage)}})
 	p.streamEvent(map[string]any{"type": "message_stop"})
 }
 

@@ -49,13 +49,14 @@ type toolResult struct {
 }
 
 type event struct {
-	kind  string // stream | result | rejected | own
-	raw   json.RawMessage
-	own   ownResult // kind own: the result of a call Claude Code ran itself
-	typ   string    // stream event type
-	err   bool
-	text  string
-	reset time.Time
+	kind       string          // stream | result | rejected | own
+	extraInput translate.Usage // earlier requests omitted from the stream
+	raw        json.RawMessage
+	own        ownResult // kind own: the result of a call Claude Code ran itself
+	typ        string    // stream event type
+	err        bool
+	text       string
+	reset      time.Time
 }
 
 type run struct {
@@ -164,14 +165,15 @@ func (r *run) read(stdout io.Reader) {
 
 func (r *run) line(line []byte) {
 	var l struct {
-		Type   string          `json:"type"`
-		Event  json.RawMessage `json:"event"`
-		Parent *string         `json:"parent_tool_use_id"`
-		Info   json.RawMessage `json:"rate_limit_info"`
-		IsErr  bool            `json:"is_error"`
-		Result string          `json:"result"`
-		Sub    string          `json:"subtype"`
-		Errors []string        `json:"errors"`
+		ExtraInput translate.Usage `json:"extra_input"`
+		Type       string          `json:"type"`
+		Event      json.RawMessage `json:"event"`
+		Parent     *string         `json:"parent_tool_use_id"`
+		Info       json.RawMessage `json:"rate_limit_info"`
+		IsErr      bool            `json:"is_error"`
+		Result     string          `json:"result"`
+		Sub        string          `json:"subtype"`
+		Errors     []string        `json:"errors"`
 	}
 	if json.Unmarshal(line, &l) != nil {
 		return
@@ -206,7 +208,7 @@ func (r *run) line(line []byte) {
 			return
 		}
 		r.track(ev.Type, ev.Index, ev.Block, ev.Delta)
-		r.events <- event{kind: "stream", raw: l.Event, typ: ev.Type}
+		r.events <- event{kind: "stream", raw: l.Event, typ: ev.Type, extraInput: l.ExtraInput}
 	case "rate_limit_event":
 		ls := ParseLimits(l.Info)
 		r.mu.Lock()

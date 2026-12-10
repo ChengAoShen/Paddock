@@ -210,6 +210,11 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		g.log.Warn("stream failed before content", "target", t, "account", a.Label, "err", err)
 		return false, &attemptErr{status: 502, msg: err.Error(), kind: kind}
 	}
+	if body, ok := resp.Body.(interface {
+		BillingUsage(translate.Usage) translate.Usage
+	}); ok {
+		usage = body.BillingUsage(usage)
+	}
 	a.State.Succeed()
 	in.used = usage
 	in.notes = notes.List()
