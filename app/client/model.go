@@ -236,6 +236,10 @@ type Agent struct {
 	// or working ("" before its first).
 	ReportStatus string `json:"report_status,omitempty"`
 	Activity     string `json:"activity,omitempty"` // what it is doing now
+	// Error is why the agent failed to start or ended by itself (its
+	// session's error, the program's own words), "" otherwise: shown in
+	// a conversation that has nothing else to show.
+	Error string `json:"error,omitempty"`
 	// View is "terminal" while the session shows its agent's own TUI
 	// (terminal mode); "" in conversation mode.
 	View      string `json:"view,omitempty"`
