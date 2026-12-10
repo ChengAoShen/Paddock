@@ -171,7 +171,8 @@ func TestPoolSignInOnHub(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Add a subscription or API key") || !tt.HasText("You sign in here and the account is kept on Mini") || addForm.vendor != "claude" {
+	if !tt.HasText("Add a subscription or API key") || !shows(tt, "Sign in") || !shows(tt, "Cancel") ||
+		tt.HasText("You sign in here and the account is kept on Mini") || tt.HasText("Sign in opens the sign-in page in your browser") || addForm.vendor != "claude" {
 		t.Fatalf("%q", tt.Texts())
 	}
 }
