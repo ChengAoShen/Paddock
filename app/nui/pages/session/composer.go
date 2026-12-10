@@ -661,7 +661,8 @@ func sendAs(p *nui.Page, st *state, d *client.SessionDetail, how string) {
 	}
 	// One id for the message, kept by Retry: the Hub takes it once.
 	in.ID = fmt.Sprintf("m%x", time.Now().UnixNano())
-	m := &sentMsg{in: in, text: cp.text, ats: cp.ats, picked: cp.picked}
+	m := &sentMsg{in: in, text: cp.text, ats: cp.ats, picked: cp.picked, users: userItems(d.Items),
+		resuming: d.Agent.Status == client.StatusStopped}
 	cp.text, cp.ats, cp.picked, cp.sel, cp.dismissed = "", nui.Attachments{}, nil, 0, ""
 	st.list.ScrollToEnd()
 	deliver(p, st, d.Agent.ID, m)
@@ -676,6 +677,46 @@ type sentMsg struct {
 	ats    nui.Attachments
 	picked []string
 	err    string // why it was not sent; "" while sending
+	// delivered: the Hub took it (at then); it stays shown until the
+	// conversation has it (sentArrived), or sentWait has gone by. users is
+	// how many of the person's messages the conversation had before it.
+	delivered bool
+	at        time.Time
+	users     int
+	// resuming: the agent was stopped, so it starts first
+	resuming bool
+}
+
+// sentWait is how long a message the Hub took stays shown while its
+// conversation does not have it yet.
+const sentWait = 20 * time.Second
+
+// userItems counts the person's messages among items.
+func userItems(items []client.Item) int {
+	n := 0
+	for i := range items {
+		if items[i].Kind == "user" {
+			n++
+		}
+	}
+	return n
+}
+
+// sentArrived: the conversation has m now (the Hub's own message took
+// its place), or m has waited sentWait since the Hub took it.
+func sentArrived(items []client.Item, m *sentMsg) bool {
+	if !m.delivered {
+		return false
+	}
+	if userItems(items) > m.users || time.Since(m.at) > sentWait {
+		return true
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind == "user" {
+			return m.text != "" && strings.TrimSpace(items[i].Text) == strings.TrimSpace(m.text) && !items[i].Time.Before(m.at.Add(-time.Minute))
+		}
+	}
+	return false
 }
 
 // deliver sends m to the session and keeps it shown until it is in.
@@ -692,7 +733,9 @@ func deliver(p *nui.Page, st *state, id string, m *sentMsg) {
 			if err != nil {
 				m.err = nui.ErrText(err)
 			} else {
-				cp.sent = nil
+				// shown until the conversation has it: taken away now,
+				// it was gone a moment before the Hub's copy came
+				m.delivered, m.at = true, time.Now()
 			}
 		})
 		return err
@@ -716,7 +759,14 @@ func sentBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 		}
 		ui.Row(c).Justify(ui.End).Gap(6).AlignItems(ui.Center).Children(func() {
 			if m.err == "" {
-				nui.Faint(c, nui.T("Sending…"))
+				if m.delivered {
+					c.After(time.Second) // till the conversation has it
+				}
+				if m.resuming && !m.delivered {
+					nui.Faint(c, nui.T("Starting the agent…"))
+				} else {
+					nui.Faint(c, nui.T("Sending…"))
+				}
 				return
 			}
 			ui.Text(c, nui.T("Not sent: {0}", m.err)).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(1).MinWidth(0)

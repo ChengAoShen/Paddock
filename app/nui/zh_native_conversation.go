@@ -17,6 +17,7 @@ func init() {
 		"{0} · retrying ({1})":        "{0} · 正在重试（{1}）",
 		"Work":                        "工作",
 		"Sending…":                    "发送中…",
+		"Starting the agent…":         "正在启动 Agent…",
 		"Not sent: {0}":               "未发送：{0}",
 		"Put it back in the composer": "放回输入框",
 		"Worked for {0}":              "工作了 {0}",

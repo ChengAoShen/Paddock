@@ -29,6 +29,7 @@ const (
 	rowTurn                    // a finished turn's line, "Worked for 4 min ›" (turns.go)
 	rowImageRun                // consecutive tools with image results
 	rowFiles                   // the files a finished turn changed, under its answer (turnfiles.go)
+	rowThinking                // the agent works and nothing of it shows yet (thinking.go)
 )
 
 type row struct {
@@ -199,8 +200,14 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if ss != nil && len(items) > 0 && hasRest(ss, ids) {
 		rows = append(rows, row{kind: rowRest, key: "\x00rest"})
 	}
+	if m := st.comp.sent; m != nil && sentArrived(d.Items, m) {
+		st.comp.sent = nil // its place taken by the Hub's copy
+	}
 	if st.comp.sent != nil {
 		rows = append(rows, row{kind: rowSent, key: "\x00sent"})
+	}
+	if thinkingNow(d, st) {
+		rows = append(rows, row{kind: rowThinking, key: "\x00thinking"})
 	}
 	rows = append(rows, queueRows(d)...)
 	// The last reply streams in (pace and fade) only once it grows while
@@ -305,6 +312,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { turnLine(c, st, r.turn) })
 			case rowSent:
 				column(c, func() { sentBubble(c, p, st, d) })
+			case rowThinking:
+				column(c, func() { thinkingRow(c, st, d) })
 			}
 		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.Phone)).Selectable().Label(nui.T("Conversation"))
 		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it
