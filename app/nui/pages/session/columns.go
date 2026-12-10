@@ -254,7 +254,9 @@ func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	}
 	row.Children(func() {
 		// A sideways wheel or swipe scrolls the row (nui.Sideways).
-		sc := nui.ScrollX(c, &cs.scroll).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch)
+		// The bar under the row (colBar) is its one scroll bar: the toolkit's
+		// own thin bar above it showed the same thing twice.
+		sc := nui.ScrollX(c, &cs.scroll).Scrollbars(false).Grow(1).MinWidth(0).Gap(nui.Gap).AlignItems(ui.Stretch)
 		sc.Children(func() {
 			// A column's ⋯ may close one while they are built.
 			for i, id := range slices.Clone(cs.ids) {
