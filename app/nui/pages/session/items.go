@@ -873,7 +873,7 @@ func deliverable(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it 
 func inlineImage(c *ui.Context, p *nui.Page, st *state, dl *client.Deliverable) {
 	k := nui.Tok(c)
 	ref := "dlv:" + dl.ID
-	pic := pictureOf(p, ref)
+	pic := inlineOf(p, ref)
 	b := ui.ButtonBase(c).Radius(10).Clip().Border(1, k.Hairline).MaxWidthPercent(100).Label(dl.Title).Tooltip(dl.Title)
 	if b.Clicked() {
 		st.openImage([]string{ref}, 0)
