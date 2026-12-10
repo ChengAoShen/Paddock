@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -361,6 +362,14 @@ func (p *ClaudeProvider) PollUsage(ctx context.Context) error {
 	var last error
 	for _, a := range p.Accounts() {
 		ls, err := claudebridge.Usage(ctx, p.usage, p.dir(a.ID))
+		if errors.Is(err, claudebridge.ErrExpired) && p.bridge != nil {
+			// an account left unused: Claude Code renews its sign-in
+			// when it runs, so it runs (asking no model), then it is
+			// read again
+			if rerr := p.bridge.Renew(ctx, p.dir(a.ID)); rerr == nil {
+				ls, err = claudebridge.Usage(ctx, p.usage, p.dir(a.ID))
+			}
+		}
 		if err != nil {
 			a.State.QuotaFailed(err.Error())
 			last = err

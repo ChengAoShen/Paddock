@@ -145,6 +145,10 @@ var readKeychain = func(service string) ([]byte, error) {
 	return exec.Command("security", "find-generic-password", "-s", service, "-a", name, "-w").Output()
 }
 
+// ErrExpired is Token's answer for an access token past its expiry: Claude
+// Code renews it the next time it runs (Renew).
+var ErrExpired = errors.New("Claude sign-in expired (Claude Code renews it on its next run)")
+
 // Token is dir's OAuth access token, read under Claude Code's refresh
 // locks. Paddock never refreshes it: Claude Code does, as it runs.
 func Token(dir string) (string, error) {
@@ -172,7 +176,7 @@ func Token(dir string) (string, error) {
 		return "", errors.New("Claude sign-in unreadable")
 	}
 	if c.OAuth.ExpiresAt > 0 && time.UnixMilli(c.OAuth.ExpiresAt).Before(time.Now()) {
-		return "", errors.New("Claude sign-in expired (Claude Code renews it on its next run)")
+		return "", ErrExpired
 	}
 	return c.OAuth.Access, nil
 }
@@ -222,6 +226,44 @@ func Usage(ctx context.Context, client *http.Client, dir string) ([]Limit, error
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// Renew has Claude Code renew dir's sign-in: it runs /usage there, a
+// command Claude Code answers itself, asking no model and costing no
+// quota, and before it Claude Code refreshes an access token that has run
+// out (magpie's claude_usage_cli.go reads usage the same way). An account
+// left unused for long kept its expired token, so its usage could never
+// be read till a turn happened to run on it.
+func (b *Bridge) Renew(ctx context.Context, dir string) error {
+	bin, err := b.binary()
+	if err != nil {
+		return err
+	}
+	tmp, err := tempDir("renew-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json",
+		"--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", `{"disableDeepLinkRegistration":"disable"}`,
+		"--no-session-persistence")
+	cmd.Dir = tmp
+	cmd.Env = cleanEnv(os.Environ(), b.opt.Env, dir)
+	cmd.Stdin = strings.NewReader("")
+	out, err := cmd.Output()
+	var res struct {
+		IsError bool   `json:"is_error"`
+		Result  string `json:"result"`
+	}
+	if jerr := json.Unmarshal(bytes.TrimSpace(out), &res); jerr == nil && res.IsError {
+		return fmt.Errorf("claude: %s", res.Result)
+	}
+	if err != nil {
+		return fmt.Errorf("claude: %w", err)
+	}
+	return nil
 }
 
 // Warm sends dir's account one tiny turn on its cheapest model, which
