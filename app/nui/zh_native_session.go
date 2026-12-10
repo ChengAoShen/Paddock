@@ -131,6 +131,9 @@ var zhNativeSession = map[string]string{
 	"Rate limit reached":                                         "已达到速率限制",
 	"Rate limit warning":                                         "即将达到速率限制",
 
+	// The composer's menu over it (composer.go)
+	"Commands and mentions": "命令与提及",
+
 	// Side questions (side.go)
 	"Side question":     "旁支提问",
 	"Has a side thread": "有旁支对话",
