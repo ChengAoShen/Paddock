@@ -290,11 +290,14 @@ func scrollbarStyle(k *Tokens) ui.ScrollbarStyle {
 	}
 }
 
-// Scroll is the app's vertical scroll view: ui.Scroll with its gutter.
+// Scroll is the app's vertical scroll view: ui.Scroll with its gutter,
+// which a gesture down over what scrolls sideways in it moves (Vertical).
 // Set the right padding with Gutter when the view pads itself.
 //
 //	nui.Scroll(c).Grow(1).Children(func() { … })
-func Scroll(c *ui.Context) ui.Element { return ui.Scroll(c).PaddingRight(ScrollGutter) }
+func Scroll(c *ui.Context) ui.Element {
+	return Vertical(ui.Scroll(c), nil).PaddingRight(ScrollGutter)
+}
 
 // Gutter is a right (or, for a horizontal view, bottom) padding of a
 // scroll view that keeps at least ScrollGutter clear for its bar.
