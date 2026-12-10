@@ -32,7 +32,7 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 	B := &block{}
 	anyLively := false
 	for _, a := range list {
-		anyLively = anyLively || Lively(a, approvals)
+		anyLively = anyLively || Lively(a, approvals) || a.Draft // a tree being set up stays open (drafts.go)
 	}
 	var dflt bool
 	switch {

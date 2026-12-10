@@ -138,7 +138,7 @@ func (g *gview) tap(n *Node) {
 		return
 	}
 	s.selected = n.Agent.ID
-	if g.p.Phone && !n.Agent.Planned {
+	if g.p.Phone && !n.Agent.Planned && !n.Agent.Draft {
 		s.sheet = n.Agent.ID
 	}
 }
@@ -148,7 +148,7 @@ func (g *gview) tap(n *Node) {
 func (g *gview) doubleTap(n *Node) {
 	s := g.s
 	s.pendingOpen = ""
-	if n.Agent != nil && !n.Agent.Planned {
+	if n.Agent != nil && !n.Agent.Planned && !n.Agent.Draft {
 		s.sheet = ""
 		g.act("open", n.Agent.ID)
 		return

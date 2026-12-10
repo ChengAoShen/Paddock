@@ -133,6 +133,13 @@ func (g *gview) input() {
 	s, root, phone := g.s, g.root, g.p.Phone
 	root.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
+		case ui.InputPointerDown:
+			if ev.Button == 1 && g.canDraft() && g.emptyAt(ev.X, ev.Y) {
+				// the background's menu, where it was clicked (drafts.go)
+				s.ctxX, s.ctxY, s.bgMenu = ev.X, ev.Y, true
+				return true
+			}
+			return false
 		case ui.InputZoom:
 			s.lastInput, s.anim, s.hoverID = ev.Time, nil, ""
 			s.markUser("view.go:749")

@@ -223,9 +223,19 @@ func InputFrom(w *client.Workspace, pr Prefs, keep map[string]bool, order map[st
 		wfs = append(wfs, WorkflowRef{ID: f.ID, ProjectID: f.ProjectID, TaskID: f.TaskID, Title: f.Title})
 	}
 	// Hand-off history folds into the place it held (history.go).
-	agents, _ := Folded(append(slices.Clone(w.Agents), client.PlannedAgents(w)...))
+	all := append(slices.Clone(w.Agents), client.PlannedAgents(w)...)
+	all = append(all, client.DraftAgents(w)...) // drafts (client/drafts.go): their trees are tasks of their own
+	agents, _ := Folded(all)
+	tasks, projects := w.Tasks, w.Projects
+	if len(w.Drafts) > 0 {
+		tasks = append(slices.Clone(w.Tasks), client.DraftTasks(w)...)
+		projects = append(slices.Clone(w.Projects), client.DraftProjects(w)...)
+		for _, t := range client.DraftTasks(w) {
+			names["t:"+t.ID] = nonEmptyStr(t.Title, nui.T("New team"))
+		}
+	}
 	return &Input{
-		Agents: agents, Tasks: w.Tasks, Projects: w.Projects, Messages: w.Messages, Approvals: ApprovalsOf(w),
+		Agents: agents, Tasks: tasks, Projects: projects, Messages: w.Messages, Approvals: ApprovalsOf(w),
 		GroupBy: pr.GroupBy, Sort: pr.Sort, Order: order, PinTop: pr.PinTop, Dir: pr.Dir, Spacing: pr.Spacing, Base: pr.Base,
 		Fold: pr.Fold, Offsets: offsets, Keep: keep, Hub: w.Hub.Name, ViewW: vw, ViewH: vh, Names: names, Workflows: wfs,
 	}

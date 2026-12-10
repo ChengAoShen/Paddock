@@ -118,6 +118,10 @@ func (g *gview) statusTag(a *client.Agent, fs float32) {
 		g.pill(nui.T("Planned"), nui.ToneGray, fs)
 		return
 	}
+	if a.Draft {
+		g.pill(nui.T("Draft"), nui.ToneGray, fs)
+		return
+	}
 	if !g.machines.of(a).online {
 		g.pill(nui.T("Offline"), nui.ToneGray, fs)
 		return
@@ -292,7 +296,7 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	}
 	card := ui.Column(c).Fill().Radius(radius).Background(k.FrostBG).Border(1, border).
 		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Label(CardName(*a))
-	if off || plan {
+	if off || plan || a.Draft { // a draft is dashed as a planned teammate is (drafts.go)
 		card.BorderStyle(ui.BorderDashed)
 	}
 	selected := s.selected == a.ID
@@ -351,7 +355,7 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	// conversation, a drag moves the card (a finger pans), a right click
 	// opens the menu.
 	g.cardInput(card, n)
-	menu := func(mn *ui.Menu) { g.menuItems(mn, n, a) }
+	menu := func(mn *ui.Menu) { g.s.menuLive = true; g.menuItems(mn, n, a) }
 	if !plan {
 		card.PopoverMenu(menu, nui.ContextLook(c))
 	}
@@ -359,7 +363,7 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	card.Children(func() {
 		layer := ui.Column(c).Fill().Clip().Radius(radius)
 		op := g.lodIn
-		if off || plan {
+		if off || plan || a.Draft {
 			op *= .55
 		}
 		if op < 1 {
@@ -459,6 +463,11 @@ func (g *gview) cardInput(card ui.Element, n *Node) {
 
 // menuItems are a card's menu (canvas_nodes.tsx's MenuItems).
 func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
+	g.s.menuLive = true
+	if a.Draft {
+		g.draftMenu(m, a)
+		return
+	}
 	if IsAdvisor(a) {
 		g.advisorMenu(m, a)
 		return
@@ -523,6 +532,9 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			g.act("detach", id)
 		}
 	}
+	if !sub {
+		g.roleItems(m, a) // drafts.go: set as lead / member / reviewer, an advisor for it
+	}
 	if m.Item(nui.T("Only this project")).Chosen() {
 		g.act("only", id)
 	}
@@ -547,10 +559,13 @@ func (g *gview) actions(n *Node, a *client.Agent, menu func(*ui.Menu)) {
 			}
 			return b.Children(func() { nui.Icon(c, icon, 14) })
 		}
-		if btn("open", nui.T("Open conversation")).Clicked() {
+		if !a.Draft && btn("open", nui.T("Open conversation")).Clicked() {
 			g.act("open", a.ID)
 		}
-		if n.Kind != KindSub && n.Kind != KindAdvisor && btn("fork", nui.T("Fork")).Clicked() {
+		if a.Draft && g.canDraft() && btn("play", nui.T("Launch")).Clicked() {
+			g.launchDrafts([]string{a.ID})
+		}
+		if !a.Draft && n.Kind != KindSub && n.Kind != KindAdvisor && btn("fork", nui.T("Fork")).Clicked() {
 			g.act("fork", a.ID)
 		}
 		open := s.menuOpen == a.ID
@@ -665,6 +680,8 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 		switch {
 		case a.Planned:
 			return nui.T("Planned: not started yet")
+		case a.Draft && a.Activity == client.NotLaunchedYet:
+			return nui.T(client.NotLaunchedYet)
 		case off:
 			return nui.T("Offline, reconnecting")
 		case sub && pend > 0 && !near:

@@ -36,12 +36,7 @@ const (
 func (g *gview) selectedAgent() *client.Agent {
 	s := g.s
 	for range 8 {
-		var a *client.Agent
-		for i := range g.w.Agents {
-			if g.w.Agents[i].ID == s.selected {
-				a = &g.w.Agents[i]
-			}
-		}
+		a := g.findAgent(s.selected) // an agent, or a draft (drafts.go)
 		if a == nil || a.HandedTo == "" {
 			return a
 		}
@@ -86,7 +81,10 @@ func (g *gview) sidePanel() {
 	}
 	a := g.selectedAgent()
 	if a == nil {
-		s.selected, s.panelFor = "", ""
+		if s.selected != s.newDraft { // a draft just made: the workspace brings it soon
+			s.selected = ""
+		}
+		s.panelFor = ""
 		return
 	}
 	g.keepVisible()
@@ -109,6 +107,10 @@ func (g *gview) sidePanel() {
 }
 
 func (g *gview) panelBody(a *client.Agent) {
+	if a.Draft {
+		g.draftBody(a)
+		return
+	}
 	c, k, s, p := g.c, g.k, g.s, g.p
 	ui.Row(c).Gap(6).Wrap().Children(func() {
 		if n := g.approvals[a.ID]; n > 0 {
@@ -208,7 +210,7 @@ func (g *gview) panelBody(a *client.Agent) {
 // nui.OpenBeside, once the side-by-side columns set it; until then the
 // conversation opens as with a double click.
 func (g *gview) openBeside(n *Node) {
-	if n == nil || n.Agent == nil || n.Agent.Planned {
+	if n == nil || n.Agent == nil || n.Agent.Planned || n.Agent.Draft {
 		return
 	}
 	if nui.OpenBeside != nil {
@@ -230,7 +232,9 @@ func (g *gview) popCard() {
 	}
 	a := g.selectedAgent()
 	if a == nil {
-		s.selected = ""
+		if s.selected != s.newDraft {
+			s.selected = ""
+		}
 		return
 	}
 	r, ok := g.screenRect(a.ID)
@@ -261,6 +265,14 @@ func (g *gview) popCard() {
 	}
 	s.popB = card.Bounds()
 	card.Children(func() {
+		if a.Draft {
+			// a draft's editor, scrolled in the room the area has
+			ui.Text(c, CardName(*a)).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine()
+			nui.Scroll(c).MaxHeight(max(200, s.H-s.top(false)-60)).Children(func() {
+				ui.Column(c).Gap(10).Children(func() { g.draftBody(a) })
+			})
+			return
+		}
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			nui.Mark(c, a.Icon, a.ProgramName, 28)
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {

@@ -93,6 +93,13 @@ func (g *gview) regionHead(gr *Group) {
 					ui.Text(c, money(gr.Cost)).FontSize(fs * .85).TextColor(k.Text3).FontFeatures("tnum").Shrink(0)
 				}
 			}
+			if ds := g.treeDrafts(gr); len(ds) > 0 && g.lod >= LodNormal {
+				// before the hover buttons, which would push it away (drafts.go): every draft of the tree, the lead first
+				b := nui.Btn(c, nui.T("Launch"), "play", nui.BtnPrimary, nui.BtnXs).Shrink(0).Tooltip(nui.T("Start the drafts of this tree"))
+				if b.Clicked() {
+					g.launchDrafts(ds)
+				}
+			}
 			if hovered || pinned {
 				label := nui.T("Pin to top")
 				if pinned {
@@ -169,6 +176,14 @@ func (g *gview) treeHead(gr *Group) {
 					pill(c, nui.T("Awaiting approval · {0}", gr.Approvals), nui.ToneWarn, fs*.8)
 				}
 			}
+			if ds := g.treeDrafts(gr); len(ds) > 0 && g.lod >= LodNormal {
+				// every draft of the tree, the lead first (drafts.go); before
+				// the hover buttons, which would push it away
+				b := nui.Btn(c, nui.T("Launch"), "play", nui.BtnPrimary, nui.BtnXs).Shrink(0).Tooltip(nui.T("Start the drafts of this tree"))
+				if b.Clicked() {
+					g.launchDrafts(ds)
+				}
+			}
 			if hovered || pinned {
 				label := nui.T("Pin to top")
 				if pinned {
@@ -193,7 +208,7 @@ func accentLine(k *nui.Tokens) ui.Color { return k.AccentLine }
 func started(as []*client.Agent) int {
 	n := 0
 	for _, a := range as {
-		if !a.Planned && !IsAdvisor(a) {
+		if !a.Planned && !a.Draft && !IsAdvisor(a) {
 			n++
 		}
 	}

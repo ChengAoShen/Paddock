@@ -191,6 +191,14 @@ type state struct {
 	link             linkState // a line drawn from a card's handle (link.go)
 	dlg              attachDlg // "Put X under Y?" or the "Move under…" picker
 	ask              askDlg    // "Ask the advisor…" (advisor.go)
+	role             roleAsk   // "Make X a lead?" before a running agent's role changes (drafts.go)
+	ed               draftEd   // the draft being edited (drafts.go)
+	placeAt          *placeT   // where a new draft goes once laid out
+	ctxX, ctxY       float32   // where the background was right-clicked, in the view's units
+	menuLive         bool      // a card's or the background's menu was built in the last frame
+	menuSeen         bool      // ... in the frame before (the reorder waits: timers)
+	bgMenu           bool      // the background's menu is open (drafts.go)
+	newDraft         string    // a draft just made and selected, until the workspace has it
 	headW            map[string]float32
 	built            map[string]bool    // the cards built in the last frame (tests)
 	heads            map[string]ui.Rect // the region heads' window rects, last frame (tests)
@@ -369,6 +377,7 @@ type gview struct {
 	docked    bool                      // the selected card's panel docks beside the canvas (panel.go)
 	tight     bool                      // a card's content built at a zoom below tightBelow (nodes.go layer)
 	lodIn     float32                   // the cards' content fading in at a new level of detail, 0…1
+	drafts    []client.Agent            // the drafts as cards (client.DraftAgents)
 }
 
 func hashIDs(w *client.Workspace, agents []client.Agent) (map[string]bool, uint64) {
@@ -395,6 +404,19 @@ func (g *gview) layout(agents []client.Agent) {
 	for _, pa := range client.PlannedAgents(w) {
 		if keep[pa.ParentID] { // a team the filters keep has its planned teammates
 			keep[pa.ID] = true
+		}
+	}
+	g.drafts = client.DraftAgents(w)
+	if s.newDraft != "" && g.findAgent(s.newDraft) != nil {
+		s.newDraft = ""
+	}
+	if keep != nil {
+		for range 4 { // a draft under one kept (or a draft kept) is kept
+			for _, d := range g.drafts {
+				if keep[d.ParentID] {
+					keep[d.ID] = true
+				}
+			}
 		}
 	}
 	sortSig := fmt.Sprint(pr.Sort, pr.GroupBy, pr.TidyAt)
@@ -444,6 +466,7 @@ func (g *gview) layout(agents []client.Agent) {
 	s.L = L
 	s.cullOK = false
 	g.afterLayout()
+	g.placeNew()
 }
 
 // retarget points the cards', edges' and regions' glides at the new
@@ -601,7 +624,9 @@ func (g *gview) timers() {
 	if !s.reorderDue.IsZero() {
 		if now.Before(s.reorderDue) {
 			g.c.After(s.reorderDue.Sub(now))
-		} else if now.Sub(s.lastInput) < reorderAfter || s.drag.id != "" || s.renaming != "" || s.menuOpen != "" {
+		} else if now.Sub(s.lastInput) < reorderAfter || s.drag.id != "" || s.renaming != "" || s.menuOpen != "" ||
+			s.menuSeen || s.role.open || g.editingDraft() {
+			// nothing moves under a menu, a question or a draft's editor
 			s.reorderDue = now.Add(time.Second)
 			g.c.After(time.Second)
 		} else {
@@ -650,6 +675,7 @@ func (g *gview) timers() {
 	for _, h := range g.hits {
 		g.hitSet[h.id] = true
 	}
+	g.leaveDraft()
 }
 
 func (g *gview) nearestCenter() string {
@@ -781,6 +807,7 @@ func (g *gview) build() {
 		g.apply()
 	}
 	g.linkOK = g.linkTargets()
+	s.menuSeen, s.menuLive = s.menuLive, false
 	cu := g.cull()
 	s.built = map[string]bool{}
 	s.heads = map[string]ui.Rect{}
@@ -842,6 +869,7 @@ func (g *gview) build() {
 			g.empty()
 		}
 		g.corner()
+		g.bgMenuAnchor()
 		g.hoverCard()
 		switch {
 		case g.p.Phone:
@@ -851,6 +879,7 @@ func (g *gview) build() {
 		}
 		g.attachDialog()
 		g.askDialog()
+		g.roleDialog()
 	})
 }
 
