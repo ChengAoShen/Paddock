@@ -37,6 +37,7 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		}
 		hub := in.hub
 		hub.Model = t.Model
+		hub.System = hub.System.WithoutBillingLine()
 		return json.Marshal(translate.MessagesToGemini(hub))
 	}
 	if f == in.format {
@@ -58,8 +59,10 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		hub.Stream = true
 		return json.Marshal(hub)
 	case providers.Chat:
+		hub.System = hub.System.WithoutBillingLine()
 		return json.Marshal(translate.MessagesToChat(hub))
 	default:
+		hub.System = hub.System.WithoutBillingLine()
 		rr := translate.MessagesToResponses(hub)
 		if in.session != "" {
 			rr.PromptCacheKey = in.session

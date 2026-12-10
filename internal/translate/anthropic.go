@@ -55,6 +55,31 @@ func (s *SystemPrompt) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// billingLine starts the system block Claude Code puts its billing
+// header in ("x-anthropic-billing-header: cc_version=…; cch=…;").
+const billingLine = "x-anthropic-billing-header:"
+
+// WithoutBillingLine is the system prompt without Claude Code's billing
+// line: Anthropic's, read by no other vendor. Its cch changes every turn,
+// so sent on it broke the prompt cache of every vendor that caches by
+// prefix, and Antigravity answers a prompt holding it with a 429 "Resource
+// has been exhausted" (magpie's billing_line.go, 7f11dfc7, and
+// codeassist.go agTurnedAway, e6e0585b).
+func (s SystemPrompt) WithoutBillingLine() SystemPrompt {
+	var out SystemPrompt
+	for _, b := range s {
+		if b.Type == "text" && strings.HasPrefix(b.Text, billingLine) {
+			_, rest, _ := strings.Cut(b.Text, "\n")
+			if strings.TrimSpace(rest) == "" {
+				continue
+			}
+			b.Text = strings.TrimLeft(rest, "\n")
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
 // Text joins the system blocks' text.
 func (s SystemPrompt) Text() string {
 	out := ""
