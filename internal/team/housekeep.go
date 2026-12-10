@@ -196,5 +196,6 @@ func (h *Hub) forgetSession(id string) {
 	h.mu.Unlock()
 	suggestCache.Delete(id)
 	soloBus.Delete(busKey{h, id})
+	stepNow.Delete(busKey{h, id})
 	_ = h.db.DeleteKV(mergeKey + id)
 }

@@ -164,7 +164,8 @@ func (m *Mock) SendTeam(ctx context.Context, taskID, to, text string, files ...F
 		mt := fileMime(f.Name, b)
 		ats = append(ats, Attachment{Mime: mt, URL: "data:" + mt + ";base64," + f.Data})
 	}
-	m.st.ws.Messages = append(m.st.ws.Messages, TeamMessage{ID: "m" + strconv.Itoa(len(m.st.ws.Messages)+1), TaskID: taskID, From: "you", To: to, Text: text, Attachments: ats, Time: time.Now().UTC()})
+	m.st.ws.Messages = append(m.st.ws.Messages, TeamMessage{ID: "m" + strconv.Itoa(len(m.st.ws.Messages)+1), TaskID: taskID, From: "you", To: to, Text: text, Attachments: ats, Time: time.Now().UTC(), Kind: "message"})
+	t.Accepted = time.Time{} // new work: no longer accepted, as the Hub does
 	m.notify(Change{Kind: "workspace"})
 	return nil
 }
@@ -195,4 +196,20 @@ func (m *Mock) AgentSays(taskID, from, text string) {
 	defer m.mu.Unlock()
 	m.st.ws.Messages = append(m.st.ws.Messages, TeamMessage{ID: "m" + strconv.Itoa(len(m.st.ws.Messages)+1), TaskID: taskID, From: from, To: "you", Text: text, Time: time.Now().UTC()})
 	m.notify(Change{Kind: "workspace"})
+}
+
+// AcceptTask marks a sample task accepted (验收), or takes that back.
+func (m *Mock) AcceptTask(ctx context.Context, taskID string, on bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.taskLocked(taskID)
+	if t == nil {
+		return fmt.Errorf("no task %s", taskID)
+	}
+	t.Accepted = time.Time{}
+	if on {
+		t.Accepted = time.Now().UTC().Truncate(time.Second)
+	}
+	m.notify(Change{Kind: "workspace"})
+	return nil
 }

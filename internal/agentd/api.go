@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"paddock/internal/agentcfg"
 )
@@ -84,6 +85,13 @@ func (m *Manager) Handler() http.Handler {
 			list = []Meta{}
 		}
 		markGone(list)
+		// The status history goes only to who asks, of the hours asked
+		// (?history=24): the list is polled, and the board's timeline is
+		// the one that reads it (history.go).
+		hours, _ := strconv.Atoi(r.URL.Query().Get("history"))
+		for i := range list {
+			list[i].History = historySince(list[i].History, time.Now().Add(-time.Duration(hours)*time.Hour), hours > 0)
+		}
 		reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {

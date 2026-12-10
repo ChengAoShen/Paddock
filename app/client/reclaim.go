@@ -147,6 +147,19 @@ func (m *Mock) CleanWorktrees(ctx context.Context, taskID string, dryRun bool, r
 	return out, nil
 }
 
+// TaskAccepter marks a finished task accepted (验收), or takes it back.
+type TaskAccepter interface {
+	AcceptTask(ctx context.Context, taskID string, on bool) error
+}
+
+func (l *Live) AcceptTask(ctx context.Context, taskID string, on bool) error {
+	err := oldHub(l.agentd.AcceptTask(ctx, taskID, on))
+	if err == nil {
+		l.notify(Change{Kind: "workspace"})
+	}
+	return err
+}
+
 type MemberReclaimer interface {
 	CloseIdleMembers(ctx context.Context, team string) error
 	DismissMember(ctx context.Context, team, session string) error

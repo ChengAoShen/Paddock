@@ -41,6 +41,8 @@ type TeamStatus struct {
 	Advisor *advisorWire `json:"advisor,omitempty"`
 	// Reviews are its review rules (review.go).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
+	// Accepted is when the person accepted the finished task.
+	Accepted *time.Time `json:"accepted,omitempty"`
 }
 
 // Machine is a computer a team's agents run on, as the board shows it
@@ -111,8 +113,11 @@ type TeamMember struct {
 	Offline bool   `json:"offline,omitempty"`
 	// ReportStatus is its last report; StopReason "idle" when the Hub
 	// stopped it after it was idle a while.
-	ReportStatus string `json:"report_status,omitempty"`
-	StopReason   string `json:"stop_reason,omitempty"`
+	ReportStatus  string `json:"report_status,omitempty"`
+	ReportSummary string `json:"report_summary,omitempty"`
+	StopReason    string `json:"stop_reason,omitempty"`
+	// Step is its latest tool call's title.
+	Step string `json:"step,omitempty"`
 	// Merge is what auto-merge did with its branch (housekeep.go).
 	Merge *MemberMerge `json:"merge,omitempty"`
 }
@@ -284,6 +289,15 @@ func (a *Agentd) SendTeam(ctx context.Context, id, to, text string, attachments 
 func (a *Agentd) CreateTeam(ctx context.Context, req TeamCreate) (TeamStatus, error) {
 	var out TeamStatus
 	return out, a.do(ctx, http.MethodPost, "/v1/teams", req, &out)
+}
+
+// AcceptTask marks a team's finished task accepted, or takes that back.
+func (a *Agentd) AcceptTask(ctx context.Context, id string, on bool) error {
+	path := "/v1/tasks/" + url.PathEscape(id) + "/accept"
+	if !on {
+		path += "/undo"
+	}
+	return a.do(ctx, http.MethodPost, path, struct{}{}, nil)
 }
 
 func (a *Agentd) StopTeam(ctx context.Context, id string) error {

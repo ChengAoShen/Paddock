@@ -187,6 +187,9 @@ type Meta struct {
 	// Goal is the session's goal (goal.go): at most one, run by the
 	// program's own goal where it has one, else by Paddock's rounds.
 	Goal *SessionGoal `json:"goal,omitempty"`
+	// History is the session's status changes, oldest first, bounded
+	// (history.go): the board's timeline of what it did when.
+	History []StatusMark `json:"history,omitempty"`
 }
 
 // RoleSecretary is Meta.Role of the Hub's secretary.

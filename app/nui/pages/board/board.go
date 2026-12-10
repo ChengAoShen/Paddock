@@ -58,6 +58,7 @@ type state struct {
 	more   bool            // the toolbar's ⋯ menu
 	open   map[string]bool
 	tl     timelineState
+	cols   columnsState
 }
 
 var st = &state{asideW: nui.AsideW, open: map[string]bool{}}
@@ -223,132 +224,6 @@ func cardWords(a client.Agent) (name, role string) {
 		role = ""
 	}
 	return name, role
-}
-
-// columns: each card a tree (its lead) or a lone agent, in columns by
-// status.
-func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Agent) {
-	k := nui.Tok(c)
-	type col struct {
-		st    client.Status
-		label string
-		fn    func(a client.Agent) bool
-	}
-	cols := []col{
-		{client.StatusWaiting, "Needs you", func(a client.Agent) bool {
-			return a.Status == client.StatusWaiting || a.Status == client.StatusError
-		}},
-		{client.StatusRunning, "Working", func(a client.Agent) bool {
-			return a.Status == client.StatusRunning || a.Status == client.StatusStarting
-		}},
-		{client.StatusQueued, "Queued & idle", func(a client.Agent) bool {
-			return a.Status == client.StatusQueued || a.Status == client.StatusIdle
-		}},
-		{client.StatusDone, "Done", func(a client.Agent) bool {
-			return a.Status == client.StatusDone || a.Asleep
-		}},
-	}
-	// Stopped conversations wait to be resumed: their own column (not Done,
-	// which is finished work), there when some are in view.
-	for _, a := range inView {
-		if a.Role != client.RoleSubagent && a.Status == client.StatusStopped && !a.Asleep {
-			cols = append(cols, col{client.StatusStopped, "Stopped", func(a client.Agent) bool { return a.Status == client.StatusStopped && !a.Asleep }})
-			break
-		}
-	}
-	pname := func(taskID string) (string, string) {
-		for _, t := range w.Tasks {
-			if t.ID == taskID {
-				for _, pr := range w.Projects {
-					if pr.ID == t.ProjectID {
-						return pr.Name, t.Title
-					}
-				}
-				return "", t.Title
-			}
-		}
-		return "", ""
-	}
-	ui.Row(c).Gap(12).AlignItems(ui.Start).MarginTop(8).Children(func() {
-		for _, cl := range cols {
-			cl := cl
-			var list []client.Agent
-			for _, a := range inView {
-				if a.Role != client.RoleSubagent && cl.fn(a) {
-					list = append(list, a)
-				}
-			}
-			nui.Frost(c, ui.Column(c.Key(string(cl.st))).Grow(1).Basis(0).MinWidth(0).Radius(nui.RStrip).Padding(8).MinHeight(120)).Children(func() {
-				ui.Row(c).Gap(6).Padding(4, 6, 8, 6).Children(func() {
-					nui.Status(c, cl.st, nui.T(cl.label))
-					ui.Text(c, fmt.Sprint(len(list))).FontSize(nui.FSSm).TextColor(k.Text3)
-				})
-				ui.Column(c).Gap(8).Children(func() {
-					for _, a := range list {
-						a := a
-						subs := 0
-						for _, s := range w.Agents {
-							if s.ParentID == a.ID && s.Role == client.RoleSubagent {
-								subs++
-							}
-						}
-						card := nui.Card(c.Key(a.ID)).Padding(10, 12)
-						name, role := cardWords(a)
-						card.Cursor(ui.CursorPointer).Label(name)
-						if card.Hovered() {
-							card.Shadow(0, 0, 0, 3, k.AccentGlow)
-						}
-						node := nui.NodeOfAgent(w, a)
-						card.PopoverMenu(p.App.NodeMenu(node), nui.ContextLook(c)) // right-click: the sidebar's menu, with its Delete…
-						card.Children(func() {
-							ui.Row(c).Gap(6).Children(func() {
-								nui.Logo(c, a.Icon, a.ProgramName, 15)
-								ui.Text(c, name).FontSize(12.5).FontWeight(700).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0).Tooltip(name)
-								// The "…" stays built (its menu anchors on it) and shows on hover.
-								if mb := p.App.NodeMenuButton(c, node, 20); !card.Hovered() && !mb.Hovered() && !mb.Focused() {
-									mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
-								}
-							})
-							// The role under the name, first of its line: beside it, it
-							// left a narrow column two letters of the name.
-							proj, title := pname(a.TaskID)
-							var parts []string
-							for _, s := range []string{role, proj, title} {
-								if s != "" {
-									parts = append(parts, s)
-								}
-							}
-							nui.Faint(c, strings.Join(parts, " · ")).SingleLine().MarginTop(3)
-							if a.Activity != "" {
-								ui.Text(c, nui.ShortPaths(a.Activity)).FontSize(nui.FSSm).LineHeight(1.35).TextColor(k.Text2).MarginTop(6).Tooltip(a.Activity)
-							}
-							if subs > 0 {
-								nui.Faint(c, nui.SubAgents(subs)).MarginTop(6)
-							}
-							// Its own line, so the name keeps its room: Resume, or,
-							// for a conversation handed off, the one that took over.
-							if a.Asleep {
-								nui.Faint(c, nui.AsleepText(a)).MarginTop(6)
-							} else if a.Status == client.StatusStopped {
-								ui.Row(c).MarginTop(6).Children(func() {
-									if a.HandedTo != "" {
-										if nui.Btn(c.Key("handed:"+a.ID), nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnXs).Padding(0, 4).Clicked() {
-											p.Go("/session/" + a.HandedTo)
-										}
-									} else if nui.Btn(c.Key("resume:"+a.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-										p.App.ResumeNode(a.ID)
-									}
-								})
-							}
-						})
-						if card.Clicked() && !nui.Beside(p.App, card, a.ID) {
-							p.Go("/session/" + a.ID)
-						}
-					}
-				})
-			})
-		}
-	})
 }
 
 // ── Quota strip ────────────────────────────────────────────

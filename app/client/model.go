@@ -162,6 +162,9 @@ type Task struct {
 	Advisor *TaskAdvisor `json:"advisor,omitempty"`
 	// Reviews are its review rules (review.go).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
+	// Accepted is when the person accepted the finished task (验收); zero
+	// while it is not. New work in it reopens it (summary.go).
+	Accepted time.Time `json:"accepted,omitzero"`
 }
 
 // Role is an agent's place in its team.
@@ -256,6 +259,11 @@ type Agent struct {
 	// ReportStatus is a team member's last report: done, failed, blocked
 	// or working ("" before its first).
 	ReportStatus string `json:"report_status,omitempty"`
+	// ReportSummary is that report's summary, in the agent's words.
+	ReportSummary string `json:"report_summary,omitempty"`
+	// Step is what it does now: its latest tool call's title (the Hub's,
+	// never its prompt); "" when unknown (summary.go StepOf).
+	Step string `json:"step,omitempty"`
 	// Merge is what Paddock did with a finished member's branch: merged
 	// into its lead's, or waiting to be merged by hand (housekeep.go).
 	Merge    *MemberMerge `json:"merge,omitempty"`
@@ -286,9 +294,19 @@ type Agent struct {
 	Updated     time.Time    `json:"updated"`
 	// Timeline is the agent's activity over time, for the timeline view.
 	Timeline []Span `json:"timeline,omitempty"`
+	// History is its status changes lately, oldest first (from the Hub;
+	// nil from one that does not keep them): the timeline's working,
+	// waiting and idle stretches (summary.go StateSpans).
+	History []StatusMark `json:"history,omitempty"`
 	// Iteration is the round of a loop this agent runs (from 1); a loop's
 	// rounds chain through ParentID.
 	Iteration int `json:"iteration,omitempty"`
+}
+
+// StatusMark is one change of an agent's status: from T on, it was S.
+type StatusMark struct {
+	T time.Time `json:"t"`
+	S Status    `json:"s"`
 }
 
 // Span is a stretch of one kind of activity.
@@ -434,6 +452,10 @@ type TeamMessage struct {
 	To     string    `json:"to"`   // agent id, "team" or "you"
 	Text   string    `json:"text"`
 	Time   time.Time `json:"time"`
+	// Kind is the bus message's kind: message, task (a delegation),
+	// report, share…; Report a report's status (done, failed, blocked).
+	Kind   string `json:"kind,omitempty"`
+	Report string `json:"report,omitempty"`
 	// Attachments are the files sent with it.
 	Attachments []Attachment `json:"attachments,omitempty"`
 	// FromDevice and ToDevice name the machines of its ends (the Hub by

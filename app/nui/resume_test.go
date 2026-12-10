@@ -1,6 +1,7 @@
 package nui_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -96,8 +97,19 @@ func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	bt.Frame()
+	// Stopped tasks are in Finished, folded to one line: unfold it.
+	fin := ""
+	for _, s := range bt.Texts() {
+		if strings.Contains(s, "finished today") {
+			fin = s
+		}
+	}
+	if err := bt.Click(fin); err != nil {
+		t.Fatalf("no Finished line: %v %q", err, bt.Texts())
+	}
+	bt.Frame()
 	if !bt.HasText("Stopped") {
-		t.Fatalf("no Stopped column: %q", bt.Texts())
+		t.Fatalf("no stopped card: %q", bt.Texts())
 	}
 	if err := bt.Click("Resume"); err != nil {
 		t.Fatalf("no Resume on the card: %v", err)
