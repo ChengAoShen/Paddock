@@ -242,7 +242,7 @@ func (m *Manager) SetMode(ctx context.Context, id string, req ModeSetRequest) (M
 	}
 	pm := NormalizeMode(req.Mode)
 	if pm == "" && strings.TrimSpace(req.Mode) == "" {
-		return Meta{}, errors.New("no mode (ask, edit, plan, bypass, or the agent's own mode id)")
+		return Meta{}, errors.New("no mode (ask, edit, plan, auto, bypass, or the agent's own mode id)")
 	}
 	d, err := ParseGrant(req.Duration)
 	if err != nil {
@@ -251,7 +251,7 @@ func (m *Manager) SetMode(ctx context.Context, id string, req ModeSetRequest) (M
 	if s := m.get(id); s != nil {
 		if d > 0 || req.Reason != "" && req.Duration != "" {
 			if pm == "" {
-				return Meta{}, errors.New("a temporary mode must be one of ask, edit, plan, bypass")
+				return Meta{}, errors.New("a temporary mode must be one of ask, edit, plan, auto, bypass")
 			}
 			return s.grant(ctx, pm, d, req.Reason, "")
 		}
@@ -339,7 +339,7 @@ func (m *Manager) RequestMode(ctx context.Context, id string, req ModeAskRequest
 	}
 	pm := NormalizeMode(req.Mode)
 	if pm == "" {
-		return ModeResult{}, fmt.Errorf("unknown mode %q (ask, edit, plan, bypass)", req.Mode)
+		return ModeResult{}, fmt.Errorf("unknown mode %q (ask, edit, plan, auto, bypass)", req.Mode)
 	}
 	if _, err := ParseGrant(req.Duration); err != nil {
 		return ModeResult{}, err
@@ -426,8 +426,8 @@ func (m *Manager) modeVerdict(a *Approval, req AnswerRequest, v verdict) (verdic
 		if s := m.get(a.Session); s != nil && s.agent.Modes != nil {
 			native = s.agent.Modes.Native
 		}
-		if (mode == ModeEdit || mode == ModeBypass) && !native {
-			optID = mr.Options[ModeAsk]
+		if (mode == ModeEdit || mode == ModeBypass) && !native || mode == ModeAuto && mr.Options[ModeAuto] == "" {
+			optID = mr.Options[ModeAsk] // Paddock is the auto mode of an agent without one
 		}
 		if optID == "" {
 			optID = mr.Options[mode]
@@ -486,7 +486,11 @@ func (s *Session) agentModeRequest(f Facts, tc acp.ToolCall, opts []acp.Permissi
 			pm = ModePlan
 		case strings.Contains(id, "bypass"):
 			pm = ModeBypass
-		case strings.Contains(id, "accept") || strings.Contains(id, "auto"):
+		case strings.Contains(id, "accept"):
+			pm = ModeEdit
+		case strings.Contains(id, "auto") && len(s.agent.Modes.list(ModeAuto)) > 0:
+			pm = ModeAuto // Claude Code's exit-plan-auto
+		case strings.Contains(id, "auto"):
 			pm = ModeEdit
 		case strings.Contains(id, "default") || strings.Contains(id, "manual"):
 			pm = ModeAsk

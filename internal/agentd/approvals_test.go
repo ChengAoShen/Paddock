@@ -748,3 +748,61 @@ func TestStartModeIsPaddocksChoice(t *testing.T) {
 		}
 	}
 }
+
+// Auto for an agent without an auto mode of its own: Paddock is it, so
+// everything runs but what the guard flags, which asks.
+func TestAutoModeGuardAsks(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "fake", Mode: "auto"})
+	if meta.PermissionMode != ModeAuto {
+		t.Fatalf("mode %+v", meta)
+	}
+	text, res := turn(t, e.m, ch, meta.ID, permStep(bashPerm("make deploy")), nil)
+	if !strings.Contains(text, "perm: yes") || len(res) != 1 || res[0].By != "auto" {
+		t.Fatalf("auto: %q %+v", text, res)
+	}
+	var seen Approval
+	text, res = turn(t, e.m, ch, meta.ID, permStep(bashPerm("git push --force origin main")), func(a Approval) *AnswerRequest {
+		seen = a
+		return &AnswerRequest{Decision: "reject"}
+	})
+	if len(seen.Danger) == 0 || res[0].Auto || !strings.Contains(text, "perm: no") {
+		t.Fatalf("guard under auto: %+v %+v %q", seen, res, text)
+	}
+}
+
+// Claude Code's auto is its own mode, used only when it offers it; another
+// agent's "auto" id is not Paddock's auto.
+func TestAutoModeNative(t *testing.T) {
+	var claude, codex Agent
+	for _, a := range Builtins() {
+		switch a.ID {
+		case "claude":
+			claude = a
+		case "codex":
+			codex = a
+		}
+	}
+	withAuto := []acp.SessionMode{{ID: "default"}, {ID: "acceptEdits"}, {ID: "plan"}, {ID: "auto"}}
+	if got := agentModeFor(claude, ModeAuto, withAuto); got != "auto" {
+		t.Errorf("claude auto: %q", got)
+	}
+	if got := agentModeFor(claude, ModeAuto, withAuto[:3]); got != "default" {
+		t.Errorf("claude without auto on offer: %q", got)
+	}
+	if !agentDecidesAuto(claude, "auto") || agentDecidesAuto(claude, "default") || agentDecidesAuto(codex, "auto") {
+		t.Error("agentDecidesAuto")
+	}
+	if got := unifiedFor(claude, "auto", withAuto); got != ModeAuto {
+		t.Errorf("claude's auto reads as %q", got)
+	}
+	if got := unifiedFor(codex, "auto", nil); got != ModeEdit {
+		t.Errorf("codex's auto reads as %q", got)
+	}
+	if normalizeFor(codex, "auto") != ModeEdit || normalizeFor(claude, "auto") != ModeAuto {
+		t.Error("normalizeFor auto")
+	}
+	if NormalizeMode("自动") != ModeAuto {
+		t.Error("NormalizeMode 自动")
+	}
+}

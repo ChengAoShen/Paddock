@@ -685,7 +685,7 @@ func (h *Hub) imageArg(me store.Session, image string) (data []byte, mimeType, u
 var requestModeWait = 15 * time.Minute
 
 // requestMode asks the person to switch the agent's session to a
-// permission mode (ask, edit, plan, bypass), for a while or until the
+// permission mode (ask, edit, plan, auto, bypass), for a while or until the
 // task is done; it waits for the answer.
 func (h *Hub) requestMode(ctx context.Context, me store.Session, mode, reason string, rawDur json.RawMessage) (mcpbus.Result, error) {
 	dur := ""

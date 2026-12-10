@@ -58,7 +58,7 @@ type Agent struct {
 	UserDefaultMode string `json:"user_default_mode,omitempty"`
 	// TUI is the agent's own terminal interface, for terminal mode.
 	TUI *TUI `json:"tui,omitempty"`
-	// Modes maps Paddock's permission modes (ask, edit, plan, bypass) to
+	// Modes maps Paddock's permission modes (ask, edit, plan, auto, bypass) to
 	// the agent's own ACP modes; agents without one are guessed from the
 	// modes they report.
 	Modes *ModeMap `json:"modes,omitempty"`
@@ -119,7 +119,9 @@ func Builtins() []Agent {
 		// --fork-session); --session-id starts one with an id we pick.
 		TUI: &TUI{Command: "claude", Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
 			Model: []string{"--model", "{model}"}},
-		Modes: &ModeMap{Ask: []string{"default"}, Edit: []string{"acceptEdits"}, Plan: []string{"plan"}, Bypass: []string{"bypassPermissions"}},
+		Modes: &ModeMap{Ask: []string{"default"}, Edit: []string{"acceptEdits"}, Plan: []string{"plan"}, Bypass: []string{"bypassPermissions"},
+			// Claude Code's own auto mode (offered for some models and plans).
+			Auto: []string{"auto"}},
 	}
 	// Reuse the installed Claude Code rather than the adapter's bundled copy.
 	if p, err := exec.LookPath("claude"); err == nil {

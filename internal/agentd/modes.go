@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,10 +18,15 @@ const (
 	ModeEdit   = "edit"   // 自动允许编辑: edits and reads inside the workspace are allowed
 	ModePlan   = "plan"   // 只读规划: the agent plans; anything that is not read-only is refused
 	ModeBypass = "bypass" // bypass: everything runs; the guard asks nothing, reject rules still refuse
+	// 自动: the agent runs and only risky steps ask. An agent with an auto
+	// mode of its own (Claude Code's, ModeMap.Auto) decides itself and asks
+	// what it finds risky; for any other Paddock allows everything but what
+	// the dangerous-operation guard flags.
+	ModeAuto = "auto"
 )
 
 // Modes lists the permission modes.
-var Modes = []string{ModeAsk, ModeEdit, ModePlan, ModeBypass}
+var Modes = []string{ModeAsk, ModeEdit, ModePlan, ModeAuto, ModeBypass}
 
 // NormalizeMode maps a mode name or alias to a permission mode ("" if it
 // is none of them: then it is taken as the agent's own mode id).
@@ -32,10 +38,25 @@ func NormalizeMode(s string) string {
 		return ModeEdit
 	case "plan", "planning", "read-only-plan", "只读规划", "规划":
 		return ModePlan
+	case "auto", "auto-mode", "自动":
+		return ModeAuto
 	case "bypass", "bypasspermissions", "yolo", "full-access", "full_access", "agent-full-access", "全部自动允许", "全自动":
 		return ModeBypass
 	}
 	return ""
+}
+
+// normalizeFor is NormalizeMode for agent a: an id that is one of a's own
+// modes for another permission mode (Codex's older "auto", its
+// workspace-write) reads as that mode, not as Paddock's auto.
+func normalizeFor(a Agent, s string) string {
+	pm := NormalizeMode(s)
+	if pm == ModeAuto && a.Modes != nil && !slices.Contains(a.Modes.Auto, strings.TrimSpace(s)) {
+		if u := unifiedFor(a, strings.TrimSpace(s), nil); u != "" && u != ModeAuto {
+			return u
+		}
+	}
+	return pm
 }
 
 // ModeMap maps the permission modes to an agent's own ACP mode ids: the
@@ -43,16 +64,19 @@ func NormalizeMode(s string) string {
 //
 // By default Paddock enforces edit and bypass itself: the agent stays in
 // its asking mode (Ask) so every request still reaches Paddock, which
-// approves what the mode allows and keeps the dangerous-operation guard
-// in force. With Native, edit and bypass switch the agent to its own
-// modes (acceptEdits / bypassPermissions, workspace-write /
-// full-access): the agent then approves by itself and the guard only sees
-// what it still asks about.
+// approves what the mode allows (and, in edit, keeps the
+// dangerous-operation guard in force). With Native, edit and bypass switch
+// the agent to its own modes (acceptEdits / bypassPermissions,
+// workspace-write / full-access): the agent then approves by itself and
+// the guard only sees what it still asks about. Auto is always the
+// agent's own when it offers it (Claude Code decides what is risky);
+// otherwise the agent stays in Ask and Paddock's guard decides.
 type ModeMap struct {
 	Ask    []string `json:"ask,omitempty"`
 	Edit   []string `json:"edit,omitempty"`
 	Plan   []string `json:"plan,omitempty"`
 	Bypass []string `json:"bypass,omitempty"`
+	Auto   []string `json:"auto,omitempty"`
 	Native bool     `json:"native,omitempty"`
 	// PlanOption is a config option of the agent that is its planning
 	// switch, where planning is not one of its modes (Codex's
@@ -112,6 +136,8 @@ func (mm *ModeMap) list(pm string) []string {
 		return mm.Plan
 	case ModeBypass:
 		return mm.Bypass
+	case ModeAuto:
+		return mm.Auto
 	}
 	return nil
 }
@@ -178,8 +204,28 @@ func agentModeFor(a Agent, pm string, avail []acp.SessionMode) string {
 			return id
 		}
 		return nativeMode(a, ModeAsk, avail)
+	case ModeAuto:
+		if id := nativeAuto(a, avail); id != "" {
+			return id
+		}
 	}
 	return nativeMode(a, ModeAsk, avail)
+}
+
+// nativeAuto is the agent's own auto mode, when it offers one now (Claude
+// Code offers it only for some models and plans: only a mode the agent
+// lists counts, never a guess).
+func nativeAuto(a Agent, avail []acp.SessionMode) string {
+	if len(avail) == 0 {
+		return ""
+	}
+	return pick(a.Modes.list(ModeAuto), avail)
+}
+
+// agentDecidesAuto: in auto, the agent is in its own auto mode (agentMode
+// is its current mode id), so what it still asks is what it found risky.
+func agentDecidesAuto(a Agent, agentMode string) bool {
+	return agentMode != "" && slices.Contains(a.Modes.list(ModeAuto), agentMode)
 }
 
 // hasNativePlan: the agent has a planning mode of its own.
@@ -198,7 +244,7 @@ func unifiedFor(a Agent, id string, avail []acp.SessionMode) string {
 	if id == "" {
 		return ""
 	}
-	for _, pm := range []string{ModePlan, ModeBypass, ModeEdit, ModeAsk} {
+	for _, pm := range []string{ModePlan, ModeBypass, ModeAuto, ModeEdit, ModeAsk} {
 		for _, x := range a.Modes.list(pm) {
 			if x == id {
 				if pm == ModePlan && pick(a.Modes.Ask, nil) == id {
@@ -208,7 +254,9 @@ func unifiedFor(a Agent, id string, avail []acp.SessionMode) string {
 			}
 		}
 	}
-	if pm := NormalizeMode(id); pm != "" {
+	// Another agent's own "auto" is not Paddock's auto (Codex's older
+	// auto is its workspace-write): the words below read it.
+	if pm := NormalizeMode(id); pm != "" && pm != ModeAuto {
 		return pm
 	}
 	low := strings.ToLower(id)
@@ -262,7 +310,7 @@ type ModeEvent struct {
 
 // ModeSetRequest switches a session's mode (POST /v1/sessions/{id}/mode).
 type ModeSetRequest struct {
-	// Mode is a permission mode (ask, edit, plan, bypass) or the agent's
+	// Mode is a permission mode (ask, edit, plan, auto, bypass) or the agent's
 	// own mode id.
 	Mode string `json:"mode"`
 	// Duration makes it temporary (a grant): "30m", "2h", minutes as a

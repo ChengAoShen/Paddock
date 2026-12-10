@@ -204,7 +204,7 @@ type CreateRequest struct {
 	// same repository, worktree and branch.
 	Continues string `json:"continues,omitempty"`
 	Model     string `json:"model,omitempty"`
-	// Mode is a permission mode (ask, edit, plan, bypass) or the agent's
+	// Mode is a permission mode (ask, edit, plan, auto, bypass) or the agent's
 	// own mode id.
 	Mode string `json:"mode,omitempty"`
 	// Effort is the reasoning effort to select, when the agent offers it.
@@ -326,7 +326,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if claudeCode(a) {
 		meta.SignIn = m.currentSignIn() // who the conversation will belong to
 	}
-	if pm := NormalizeMode(req.Mode); pm != "" {
+	if pm := normalizeFor(a, req.Mode); pm != "" {
 		meta.PermissionMode, meta.Mode = pm, ""
 	} else if req.Mode != "" {
 		meta.PermissionMode = unifiedFor(a, req.Mode, nil)

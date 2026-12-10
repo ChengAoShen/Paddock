@@ -45,6 +45,16 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		return nil
 	}
 	tool, isPaddock := paddockTool(a)
+	// Auto: with the agent in its own auto mode (Claude Code), what it still
+	// asks is what it found risky: the person answers (unless a rule does).
+	// Otherwise Paddock is the auto mode: everything the guard did not flag
+	// runs.
+	if pm == ModeAuto && !agentDecidesAuto(agent, meta.Mode) {
+		return auto(acp.AllowOnce, "auto", "auto mode", "")
+	}
+	if pm == ModeAuto && isPaddock && !asksPerson[tool] {
+		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
+	}
 	if isPaddock && !asksPerson[tool] && (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModePlan && busReads[tool]) {
 		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
 	}
@@ -63,7 +73,7 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: inside the workspace", "")
 	case pm == ModeEdit && a.ReadOnly && a.Kind != "execute" && len(a.Paths) == 0 && a.Kind != "fetch":
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: read-only", "")
-	case (pm == ModeAsk || pm == "" || pm == ModeEdit) && readsInside(a, workspace(meta)):
+	case (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModeAuto) && readsInside(a, workspace(meta)):
 		return auto(acp.AllowOnce, "read_only", "read-only inside the workspace", "")
 	}
 	if rs := m.ruleStore(); rs != nil {

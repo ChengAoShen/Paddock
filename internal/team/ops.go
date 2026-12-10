@@ -376,7 +376,7 @@ func conflict(err error) error { return &httpError{http.StatusConflict, err} }
 
 // handoffMode is the mode a hand-off of meta's session to agent starts
 // in: the same program keeps its own mode id, another gets Paddock's
-// (ask, edit, plan, bypass). Codex's ask is its read-only sandbox, which
+// (ask, edit, plan, auto, bypass). Codex's ask is its read-only sandbox, which
 // Claude Code took as plan.
 func handoffMode(meta agentd.Meta, agent string) string {
 	if agent != meta.Agent && meta.PermissionMode != "" {
