@@ -13,7 +13,7 @@ import (
 
 // The secretary's place on the board: the first tab of the right panel
 // (Secretary, Approvals, Team messages), never the one selected by
-// default. Off, it is a quiet icon that leads to Settings › Secretary; on,
+// default. Off, the tab leads to Settings › Secretary; on,
 // its tab shows what it last said, the rules it proposes, a line to write
 // to it and a button to its conversation. On a phone: one row at the top
 // of the board (PhoneSecretaryRow).
@@ -36,27 +36,19 @@ func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string) {
 		return
 	}
 	s := w.Secretary
-	if !s.Enabled {
-		b := ui.ButtonBase(c.Key("secretary")).Shrink(0).Width(30).Height(26).Radius(nui.RTab).Label(nui.T("Secretary Bot")).
-			Tooltip(nui.T("Secretary Bot: set it up"))
-		if b.Hovered() {
-			b.Background(k.Hover)
-		}
-		b.Children(func() { nui.SecretaryAvatar(c, 18).Opacity(.55) })
-		if b.Clicked() {
-			st.drawer = false
-			p.Go("/settings?section=secretary")
-		}
-		return
-	}
-	on := cur == "secretary"
-	// Its word where the panel is wide; an icon (and its dot) where the
-	// other two tabs need the room.
+	on := s.Enabled && cur == "secretary"
+	// Leave room for both neighboring tabs, including the approvals badge.
 	winW, _ := c.Size()
-	word := nui.BPOf(winW) == nui.BPW && (st.asideW >= 330 && nui.Lang() == "zh" || st.asideW >= 372)
-	b := ui.ButtonBase(c.Key("secretary")).Shrink(0).Height(26).Padding(0, 9).Gap(5).Radius(nui.RTab).Label(nui.T("Secretary Bot"))
+	word := nui.BPOf(winW) == nui.BPW && (st.asideW >= 340 || st.asideW >= 330 && nui.Lang() == "zh")
+	b := ui.ButtonBase(c.Key("secretary")).Shrink(0).Height(26).Padding(0, 5).Gap(4).Radius(nui.RTab).Label(nui.T("Secretary Bot"))
 	if !word {
 		b.Padding(0, 7).Tooltip(nui.T("Secretary Bot"))
+		if !s.Enabled {
+			b.Width(30)
+		}
+	}
+	if !s.Enabled {
+		b.Tooltip(nui.T("Secretary Bot: set it up"))
 	}
 	if on {
 		b.Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow)
@@ -64,25 +56,29 @@ func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string) {
 		b.Background(k.Hover)
 	}
 	b.Children(func() {
-		nui.SecretaryAvatar(c, 18)
-		if !word {
-			if s.Unread > 0 {
-				nui.Badge(c, s.Unread, 16)
+		avatar := nui.SecretaryAvatar(c, 18)
+		if !s.Enabled {
+			avatar.Opacity(.55)
+		}
+		if word {
+			t := ui.Text(c, nui.T("Secretary")).FontSize(nui.FSSm).SingleLine()
+			if on {
+				t.FontWeight(600).TextColor(k.Text)
+			} else {
+				t.TextColor(k.Text2)
 			}
-			return
 		}
-		t := ui.Text(c, nui.T("Secretary Bot")).FontSize(nui.FSSm).SingleLine()
-		if on {
-			t.FontWeight(600).TextColor(k.Text)
-		} else {
-			t.TextColor(k.Text2)
-		}
-		if s.Unread > 0 {
+		if s.Enabled && s.Unread > 0 {
 			nui.Badge(c, s.Unread, 16)
 		}
 	})
 	if b.Clicked() {
-		st.tab = "secretary"
+		if !s.Enabled {
+			st.drawer = false
+			p.Go("/settings?section=secretary")
+		} else {
+			st.tab = "secretary"
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func secretaryOf(t *testing.T, b *nui.SourceBackend) *client.Secretary {
 }
 
 // Off (the default), the board's panel still opens on Approvals; the
-// secretary is a quiet icon at the start of its tabs, which leads to
+// secretary is the first tab and leads to
 // Settings › Secretary, where it is turned on.
 func TestSecretaryOffEntry(t *testing.T) {
 	nui.SetLang("en")
@@ -46,8 +47,8 @@ func TestSecretaryOffEntry(t *testing.T) {
 	if !tt.HasText("npm install @simplewebauthn/browser@13") {
 		t.Fatalf("the panel is not on Approvals: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Secretary Bot"); !ok || r.W > 34 {
-		t.Fatalf("no quiet secretary entry: %+v %v", r, ok)
+	if r, ok := tt.Find("Secretary Bot"); !ok || r.H != 26 || r.W <= 30 || !slices.Contains(tt.Texts(), "Secretary") {
+		t.Fatalf("no labeled 26px secretary entry: %+v %v, %q", r, ok, tt.Texts())
 	}
 	if err := tt.Click("Secretary Bot"); err != nil {
 		t.Fatal(err)
@@ -82,6 +83,36 @@ func TestSecretaryOffEntry(t *testing.T) {
 	tt.Frame()
 	if s := secretaryOf(t, b); !s.Control || !s.Enabled {
 		t.Fatalf("toggle not saved: %+v", s)
+	}
+}
+
+func TestSecretaryEntryResponsive(t *testing.T) {
+	for _, tc := range []struct {
+		name, lang, label string
+		width             int
+		labeled           bool
+	}{
+		{"english", "en", "Secretary", 1440, true},
+		{"chinese", "zh", "秘书", 1440, true},
+		{"compact", "en", "Secretary", 1300, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newApp(t, "/board?view=columns")
+			a.SaveSettings(func(s *nui.Settings) { s.Language = tc.lang })
+			t.Cleanup(func() { nui.SetLang("en") })
+			tt := ui.NewTester(a.View, tc.width, 900)
+			tt.Frame()
+			tt.Frame()
+			r, ok := tt.Find(nui.T("Secretary Bot"))
+			if !ok || r.H != 26 || (r.W > 30) != tc.labeled || slices.Contains(tt.Texts(), tc.label) != tc.labeled {
+				t.Fatalf("secretary entry at width %d: %+v %v, %q", tc.width, r, ok, tt.Texts())
+			}
+			if dir := os.Getenv("NUI_SHOTS"); dir != "" && tc.labeled {
+				tt.Move(r.X+r.W-6, r.Y+r.H/2)
+				tt.Frame()
+				shot(t, tt, filepath.Join(dir, "native-secretary-entry-"+tc.lang+".png"))
+			}
+		})
 	}
 }
 

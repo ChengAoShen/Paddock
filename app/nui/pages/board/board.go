@@ -503,7 +503,7 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 	// Two tabs: the approval queue (all projects; questions too) and the
 	// team's messages (.seg.asidetabs); docked, the fold at the end of
 	// their row (foldedAside).
-	ui.Row(c).Gap(6).Shrink(0).Children(func() {
+	ui.Row(c).Gap(6).Margin(0, -6).Shrink(0).Children(func() {
 		tabsRow(c, p, w, cur, n)
 		if foldable {
 			label := nui.T("Fold approvals and team messages")
@@ -528,7 +528,7 @@ func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int)
 	k := nui.Tok(c)
 	nui.Frost(c, ui.Row(c).Padding(3).Gap(2).Radius(10).Grow(1).MinWidth(0)).Children(func() {
 		tab := func(id, label string, badge int, tip string) {
-			b := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).Height(26).Gap(6).Radius(nui.RTab).Label(label)
+			b := ui.ButtonBase(c.Key(id)).Grow(1).MinWidth(0).Height(26).Gap(4).Radius(nui.RTab).Label(label)
 			if tip != "" {
 				b.Tooltip(tip)
 			}

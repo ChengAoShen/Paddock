@@ -16,6 +16,7 @@ func init() {
 		"Suggestion denied":              "已拒绝",
 		"Opened conversation":            "已打开对话",
 		"Applying suggestion…":           "正在执行建议…",
+		"Secretary":                      "秘书",
 		"Secretary Bot":                  "秘书 Bot",
 		"the overview":                   "总览",
 		"approvals":                      "审批",
