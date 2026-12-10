@@ -14,14 +14,19 @@ import (
 	"paddock/app/nui/pages/board/graph"
 )
 
-// The board's timeline view (pages/board_timeline.tsx): a fixed column of
-// lane heads on the left (logo, name, status dot); on the right a time
-// area that scrolls and zooms sideways, with a ruler whose labels never
-// overlap and a "now" line. Lanes come in project segments with folding
-// heads; each stretch of activity is a rounded bar (solid while working,
-// an orange outline while waiting, red on error) labelled only when it is
-// wide enough; team messages are thin vertical lines between lanes. Every
-// row is the same height.
+// The board's timeline view: a fixed column of lane heads on the left
+// (logo, name, status dot); on the right a time area that scrolls and
+// zooms sideways, with a ruler whose labels never overlap and a "now"
+// line. Lanes come in project segments with folding heads, each team
+// under a summary row (time working, time waiting for you, cost). Each
+// agent's row shows its states (client.StateSpans, from the Hub's status
+// history): working a solid bar labelled with its step, waiting for you
+// orange, idle a thin line, asleep nothing; marks on it for delegations,
+// reports, merges and errors (a click opens the conversation). The range
+// is the last 2 hours by default, Today or This week; agents with nothing
+// in the range fold into one line per team, and sub-agents whose work is
+// over into their parent's row. Team messages are thin vertical lines
+// between lanes. Every row is the same height.
 
 const (
 	tlRow   = 32
@@ -48,14 +53,58 @@ type timelineState struct {
 	ppm    float64 // pixels per millisecond; 0 until fitted
 	scroll ui.ScrollState
 	width  float32
+	rng    string // "" (the last 2 hours) | "today" | "week"
 }
 
+// Timeline row kinds.
+const (
+	rowLane  = iota // an agent
+	rowSeg          // a project's head
+	rowTeam         // a team's summary
+	rowQuiet        // a team's agents with nothing in the range, folded
+)
+
 type tlRowT struct {
-	seg   bool
+	kind  int
 	key   string
 	title string
 	n     int
 	a     client.Agent
+	sum   client.TaskSummary
+	ended int // its program's sub-agents that are over, folded into it
+}
+
+// tlFrom is where the range starts.
+func tlFrom(rng string, now time.Time) time.Time {
+	switch rng {
+	case "today":
+		y, m, d := now.Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	case "week":
+		return now.Add(-7 * 24 * time.Hour)
+	}
+	return now.Add(-2 * time.Hour)
+}
+
+// subOver: a sub-agent its program ran whose work is over.
+func subOver(a client.Agent) bool {
+	return a.Role == client.RoleSubagent && a.ParentID != "" &&
+		(a.Ended || a.Status == client.StatusDone || a.Status == client.StatusStopped || a.Status == client.StatusIdle)
+}
+
+// activeIn says whether the agent worked or waited in [from, now], or is
+// at work now.
+func activeIn(a client.Agent, from, now time.Time) bool {
+	switch a.Status {
+	case client.StatusRunning, client.StatusStarting, client.StatusWaiting:
+		return true
+	}
+	for _, sp := range client.StateSpans(a, from, now) {
+		if sp.State == client.StateWorking || sp.State == client.StateWaiting {
+			return true
+		}
+	}
+	return false
 }
 
 func depth(a client.Agent) int {
@@ -94,11 +143,23 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			projects = append(projects, pid)
 		}
 	}
+	from := tlFrom(ts.rng, now)
+	sums := map[string]client.TaskSummary{}
+	for _, t := range w.Tasks {
+		sums[t.ID] = client.Summarize(w, t, now)
+	}
+	// Sub-agents whose work is over fold into their parent's row.
+	ended := map[string]int{}
+	for _, a := range append(append([]client.Agent(nil), w.EndedSubs...), agents...) {
+		if subOver(a) {
+			ended[a.ParentID]++
+		}
+	}
 	var rows []tlRowT
 	for _, pid := range projects {
 		var lanes []client.Agent
 		for _, a := range agents {
-			if projOf[a.TaskID] == pid {
+			if projOf[a.TaskID] == pid && !subOver(a) {
 				lanes = append(lanes, a)
 			}
 		}
@@ -124,30 +185,38 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 				title = pr.Name
 			}
 		}
-		rows = append(rows, tlRowT{seg: true, key: pid, title: title, n: len(lanes)})
-		if !fold["tl:"+pid] {
-			for _, a := range lanes {
-				rows = append(rows, tlRowT{a: a})
+		rows = append(rows, tlRowT{kind: rowSeg, key: pid, title: title, n: len(lanes)})
+		if fold["tl:"+pid] {
+			continue
+		}
+		for i := 0; i < len(lanes); {
+			task := lanes[i].TaskID
+			var active, quiet []client.Agent
+			for ; i < len(lanes) && lanes[i].TaskID == task; i++ {
+				if activeIn(lanes[i], from, now) {
+					active = append(active, lanes[i])
+				} else {
+					quiet = append(quiet, lanes[i])
+				}
+			}
+			rows = append(rows, tlRowT{kind: rowTeam, key: task, sum: sums[task], n: len(active) + len(quiet)})
+			for _, a := range active {
+				rows = append(rows, tlRowT{kind: rowLane, a: a, ended: ended[a.ID]})
+			}
+			if len(quiet) > 0 {
+				if tlFold["quiet:"+task] {
+					for _, a := range quiet {
+						rows = append(rows, tlRowT{kind: rowLane, a: a, ended: ended[a.ID]})
+					}
+				}
+				rows = append(rows, tlRowT{kind: rowQuiet, key: task, n: len(quiet)})
 			}
 		}
 	}
 
 	// The time range: the earliest start in view (at most a week back) to now.
 	nowMs := float64(now.UnixMilli())
-	t0 := nowMs - 10*60e3
-	var starts []float64
-	for _, a := range agents {
-		if !a.Started.IsZero() {
-			starts = append(starts, float64(a.Started.UnixMilli()))
-		}
-		for _, s := range a.Timeline {
-			starts = append(starts, float64(s.Start.UnixMilli()))
-		}
-	}
-	for _, s := range starts {
-		t0 = math.Min(t0, s)
-	}
-	t0 = math.Max(t0, nowMs-7*24*3600e3)
+	t0 := float64(from.UnixMilli())
 	t1 := nowMs
 
 	width := ts.width
@@ -156,17 +225,9 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 		width = winW - nui.NavW - nui.AsideW - 60
 	}
 	fitK := float64(width-tlHead-tlPadR) / (t1 - t0)
-	// First view: the recent stretch (the last three hours at most, from
-	// the earliest start in it), at the right end.
+	// First view: the whole range fits.
 	if ts.ppm == 0 && ts.width > tlHead {
-		from := nowMs - 15*60e3
-		for _, s := range starts {
-			if s > nowMs-3*3600e3 {
-				from = math.Min(from, s)
-			}
-		}
-		ts.ppm = math.Max(fitK, float64(width-tlHead-tlPadR)/(t1-from))
-		ts.scroll.X = math.MaxFloat32
+		ts.ppm, ts.scroll.X = fitK, 0
 	}
 	kk := ts.ppm
 	if kk == 0 {
@@ -226,9 +287,13 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 	// Messages between two lanes on screen: a thin vertical line at their time.
 	laneY := map[string]float32{}
 	for i, r := range rows {
-		if !r.seg {
+		if r.kind == rowLane {
 			laneY[r.a.ID] = float32(i)*tlRow + tlRow/2
 		}
+	}
+	events := map[string][]client.TimelineEvent{}
+	for _, e := range client.TimelineEvents(w, from) {
+		events[e.AgentID] = append(events[e.AgentID], e)
 	}
 	nowX := x(nowMs)
 	height := float32(len(rows)) * tlRow
@@ -267,7 +332,7 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 					ui.Row(c).Width(tlHead).Height(tlRuler).Shrink(0).Padding(0, 16).Sticky().Left(0).ZIndex(5).Background(headBG).
 						BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Children(func() {
-						ui.Text(c, nui.AgentsText(len(agents))).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+						ui.Text(c, rangeWord(ts.rng)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 					})
 					ui.Box(c).Width(total).Height(tlRuler).Shrink(0).Children(func() {
 						for _, tk := range ticks {
@@ -311,10 +376,15 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 						pt.Line(rc.X+nowX, rc.Y, rc.X+nowX, rc.Y+rc.H, 1.5, k.Accent)
 					})
 					for _, r := range rows {
-						if r.seg {
+						switch r.kind {
+						case rowSeg:
 							segRow(c, r, total, headBG)
-						} else {
-							lane(c, p, r.a, total, x, nowMs, headBG)
+						case rowTeam:
+							teamRow(c, p, r, total, headBG, from, now)
+						case rowQuiet:
+							quietRow(c, r, total, headBG)
+						default:
+							lane(c, p, r, events[r.a.ID], total, x, from, now, headBG)
 						}
 					}
 				})
@@ -333,6 +403,25 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					fn()
 				}
 			}
+			for _, r := range []struct{ id, label string }{{"", "2 hours"}, {"today", "Today"}, {"week", "This week"}} {
+				on := ts.rng == r.id
+				b := ui.ButtonBase(c.Key("rng"+r.id)).Height(28).Radius(6).Padding(0, 8).TextColor(k.Text2).Label(nui.T(r.label))
+				if on {
+					b.Background(k.SegOn).TextColor(k.Text)
+				} else if b.Hovered() {
+					b.Background(k.Hover).TextColor(k.Text)
+				}
+				b.Children(func() {
+					t := ui.Text(c, nui.T(r.label)).FontSize(nui.FSSm)
+					if on {
+						t.FontWeight(600)
+					}
+				})
+				if b.Clicked() && !on {
+					ts.rng, ts.ppm, ts.scroll.X = r.id, 0, 0
+				}
+			}
+			ui.Box(c).Size(1, 16).Margin(0, 2).Background(k.Hairline)
 			icon("minus", nui.T("Zoom out (⌘−)"), func() { zoomAt(0.8, -1) })
 			icon("plus", nui.T("Zoom in (⌘+)"), func() { zoomAt(1.25, -1) })
 			ui.Box(c).Size(1, 16).Margin(0, 2).Background(k.Hairline)
@@ -380,21 +469,111 @@ func segRow(c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
 	})
 }
 
-// lane is one agent's row: its head (stuck to the left) and its bars.
-func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(float64) float32, nowMs float64, headBG ui.Color) {
-	k := nui.Tok(c)
-	spans := a.Timeline
-	if len(spans) == 0 {
-		s := client.Span{Start: a.Started, Kind: "tool", Label: a.Activity}
-		switch a.Status {
-		case client.StatusDone, client.StatusStopped, client.StatusIdle, client.StatusError:
-			s.End = a.Updated
-		}
-		if a.Status == client.StatusWaiting {
-			s.Kind = "wait"
-		}
-		spans = []client.Span{s}
+// rangeWord names the range in the ruler's corner.
+func rangeWord(rng string) string {
+	switch rng {
+	case "today":
+		return nui.T("Today")
+	case "week":
+		return nui.T("This week")
 	}
+	return nui.T("Last 2 hours")
+}
+
+// teamRow is a team's summary: its title, its time working and waiting
+// for you in the range, its cost.
+func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Color, from, now time.Time) {
+	k := nui.Tok(c)
+	w := p.App.Workspace()
+	var work, wait time.Duration
+	for _, a := range client.TeamOf(w, r.key) {
+		for _, sp := range client.StateSpans(a, from, now) {
+			switch sp.State {
+			case client.StateWorking:
+				work += sp.End.Sub(sp.Start)
+			case client.StateWaiting:
+				wait += sp.End.Sub(sp.Start)
+			}
+		}
+	}
+	parts := []string{nui.T("Worked {0}", elapsed(work))}
+	if wait > 0 {
+		parts = append(parts, nui.T("waited for you {0}", elapsed(wait)))
+	}
+	if r.sum.CostUSD > 0 {
+		parts = append(parts, nui.Money(r.sum.CostUSD))
+	}
+	line := strings.Join(parts, " · ")
+	title := r.sum.Task.Title
+	ui.Row(c.Key("t" + r.key)).Reverse().Height(tlRow).Children(func() {
+		ui.Box(c).Width(total).Height(tlRow).Shrink(0).ZIndex(-1).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline.Alpha(float32(k.Hairline.A) / 255 * .6))
+		h := ui.ButtonBase(c).Width(tlHead).Height(tlRow).Shrink(0).Padding(0, 12, 0, 16).Gap(6).Justify(ui.Start).Sticky().Left(0).ZIndex(3).
+			Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(title).Tooltip(title + "\n" + line)
+		if h.Hovered() {
+			h.Background(over(k.Hover, headBG))
+		}
+		h.Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, title).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2).SingleLine()
+				ui.Text(c, line).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+			})
+		})
+		if h.Clicked() && r.sum.Lead != "" {
+			p.Go("/session/" + r.sum.Lead)
+		}
+	})
+}
+
+// quietRow folds a team's agents with nothing in the range.
+func quietRow(c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
+	k := nui.Tok(c)
+	open := tlFold["quiet:"+r.key]
+	label := nui.T("{0} with no activity in this range", nui.AgentsText(r.n))
+	if open {
+		label = nui.T("Fold the agents with no activity")
+	}
+	ui.Row(c.Key("q" + r.key)).Reverse().Height(tlRow).Children(func() {
+		ui.Box(c).Width(total).Height(tlRow).Shrink(0).ZIndex(-1).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline.Alpha(float32(k.Hairline.A) / 255 * .6))
+		h := ui.ButtonBase(c).Width(tlHead).Height(tlRow).Shrink(0).Padding(0, 12, 0, 32).Gap(6).Justify(ui.Start).Sticky().Left(0).ZIndex(3).
+			Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(label)
+		if h.Hovered() {
+			h.Background(over(k.Hover, headBG))
+		}
+		h.Children(func() {
+			icon := "chevron.right"
+			if open {
+				icon = "chevron.down"
+			}
+			nui.Icon(c, icon, 10).TextColor(k.Text3)
+			ui.Text(c, label).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Shrink(1)
+		})
+		if h.Clicked() {
+			tlFold["quiet:"+r.key] = !open
+		}
+	})
+}
+
+// eventLook is a mark's color and words.
+func eventLook(k *nui.Tokens, kind string) (ui.Color, string) {
+	switch kind {
+	case client.EventDelegated:
+		return k.Accent, "Delegated"
+	case client.EventDone:
+		return k.Green, "Reported done"
+	case client.EventBlocked:
+		return k.Orange, "Blocked or failed"
+	case client.EventMerged:
+		return k.Gold, "Merged"
+	}
+	return k.Red, "Error"
+}
+
+// lane is one agent's row: its head (stuck to the left), its states and
+// its marks.
+func lane(c *ui.Context, p *nui.Page, r tlRowT, evs []client.TimelineEvent, total float32, x func(float64) float32, from, now time.Time, headBG ui.Color) {
+	k := nui.Tok(c)
+	a := r.a
+	ms := func(t time.Time) float64 { return float64(t.UnixMilli()) }
 	glow := nui.VendorColor(a.Icon, k.Accent)
 	row := ui.Row(c.Key(a.ID)).Reverse().Height(tlRow) // the head paints over the track
 	if a.Offline {
@@ -402,53 +581,57 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 	}
 	row.Children(func() {
 		ui.Box(c).Width(total).Height(tlRow).Shrink(0).ZIndex(-1).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline.Alpha(float32(k.Hairline.A) / 255 * .6)).Children(func() {
-			for i, s := range spans {
-				l := x(float64(s.Start.UnixMilli()))
-				end := nowMs
-				if !s.End.IsZero() {
-					end = float64(s.End.UnixMilli())
+			for i, s := range client.StateSpans(a, from, now) {
+				l, rr := x(ms(s.Start)), x(ms(s.End))
+				wpx := max(3, rr-l)
+				tip := s.Label
+				if tip != "" {
+					tip += "\n"
 				}
-				r := x(end)
-				wpx := max(4, r-l)
-				kind := s.Kind
-				if i == len(spans)-1 && a.Status == client.StatusError {
-					kind = "err"
+				tip += stateWord(s.State) + " · " + nui.Clock(s.Start) + "–" + nui.Clock(s.End) + " (" + elapsed(s.End.Sub(s.Start)) + ")"
+				switch s.State {
+				case client.StateIdle:
+					ui.Box(c.Key(i)).Absolute().Left(l).Top(tlRow/2-1).Size(wpx, 2).Radius(1).Background(k.Text3.Alpha(.35)).Tooltip(tip)
+					continue
+				case client.StateAsleep:
+					continue
 				}
-				bar := ui.Row(c.Key(i)).Absolute().Left(l).Top(8).Size(wpx, 16).Radius(8).Padding(0, 8).Clip()
-				fg := k.AccentFG
-				switch kind {
-				case "think":
-					bar.Background(glow.Alpha(.45))
-					fg = k.Text
-				case "message":
-					bar.Background(glow.Alpha(.6))
-				case "wait":
-					bar.Background(k.OrangeBG).Border(1.5, k.Orange)
-					fg = k.OrangeFG
-				case "err":
-					bar.Background(k.Red)
-				default:
+				bar := ui.Row(c.Key(i)).Absolute().Left(l).Top(8).Size(wpx, 16).Radius(8).Padding(0, 8).Clip().Tooltip(tip)
+				if s.State == client.StateWaiting {
+					bar.Background(k.Orange)
+				} else {
 					bar.Background(glow)
 				}
 				if a.Offline {
 					bar.Opacity(.5).Background(k.Gray)
 				}
-				tip := s.Label
-				if tip != "" {
-					tip += " · "
-				}
-				bar.Tooltip(tip + nui.Clock(s.Start))
 				if wpx >= 56 && s.Label != "" {
 					bar.Children(func() {
-						ui.Text(c, s.Label).FontSize(nui.FSXs).TextColor(fg).SingleLine().MinWidth(0)
+						ui.Text(c, nui.ShortPaths(s.Label)).FontSize(nui.FSXs).TextColor(k.AccentFG).SingleLine().MinWidth(0)
 					})
+				}
+			}
+			for i, e := range evs {
+				col, word := eventLook(k, e.Kind)
+				tip := nui.T(word) + " · " + nui.Clock(e.T)
+				if e.Text != "" {
+					tip += "\n" + e.Text
+				}
+				m := ui.ButtonBase(c.Key("e"+fmt.Sprint(i))).Absolute().Left(x(ms(e.T))-5).Top(2).Size(10, 10).Radius(5).
+					Background(col).Border(1.5, headBG).ZIndex(2).Label(nui.T(word)).Tooltip(tip)
+				if m.Clicked() {
+					p.Go("/session/" + e.AgentID)
 				}
 			}
 		})
 		d := depth(a)
 		name := rowName(p.App.Workspace(), a)
+		tip := name
+		if st := client.StepOf(a); st != "" {
+			tip += "\n" + st
+		}
 		h := ui.ButtonBase(c).Width(tlHead).Height(tlRow).Shrink(0).Gap(8).Padding(0, 12, 0, float32(16+16*d)).Justify(ui.Start).
-			Sticky().Left(0).ZIndex(3).Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(name).Tooltip(name)
+			Sticky().Left(0).ZIndex(3).Background(headBG).BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Label(name).Tooltip(tip)
 		if h.Hovered() {
 			h.Background(over(k.Hover, headBG))
 		}
@@ -469,6 +652,9 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 			default:
 				t.FontSize(nui.FSSm).TextColor(k.Text2)
 			}
+			if r.ended > 0 {
+				nui.Faint(c, fmt.Sprintf("+%d", r.ended)).Tooltip(nui.SubAgents(r.ended))
+			}
 			col := nui.StatusColor(c, a.Status)
 			if a.Offline {
 				col = k.Gray
@@ -483,6 +669,16 @@ func lane(c *ui.Context, p *nui.Page, a client.Agent, total float32, x func(floa
 			p.Go("/session/" + id)
 		}
 	})
+}
+
+func stateWord(s string) string {
+	switch s {
+	case client.StateWorking:
+		return nui.T("Working")
+	case client.StateWaiting:
+		return nui.T("Waiting for you")
+	}
+	return nui.T("Idle")
 }
 
 // over composites top over base, both translucent (Color.Over keeps the

@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // The Hub's housekeeping (internal/team housekeep.go, automerge.go): what
@@ -11,11 +12,12 @@ import (
 
 // MemberMerge is what auto-merge did with a member's branch.
 type MemberMerge struct {
-	State      string   `json:"state"` // MergeMerged, MergeWaiting
-	Branch     string   `json:"branch"`
-	IntoBranch string   `json:"into_branch"`
-	Conflicts  []string `json:"conflicts,omitempty"`
-	Reason     string   `json:"reason,omitempty"`
+	State      string    `json:"state"` // MergeMerged, MergeWaiting
+	Branch     string    `json:"branch"`
+	IntoBranch string    `json:"into_branch"`
+	Conflicts  []string  `json:"conflicts,omitempty"`
+	Reason     string    `json:"reason,omitempty"`
+	Time       time.Time `json:"time,omitzero"`
 }
 
 const (

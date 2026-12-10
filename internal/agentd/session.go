@@ -200,6 +200,7 @@ func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {
 	}
 	m.dropGrant(&meta) // grants do not survive a restart
 	goalRestarted(&meta)
+	meta.markStatus(meta.Status, meta.Updated) // started or resumed (history.go)
 	return &Session{m: m, agent: a, meta: meta, log: f, seq: last, subs: map[chan Event]struct{}{},
 		wake: make(chan struct{}, 1), quit: make(chan struct{}), calls: map[string]acp.ToolCall{}}, nil
 }
@@ -314,6 +315,7 @@ func (s *Session) setStatus(status, errMsg string) {
 		return
 	}
 	s.meta.Status, s.meta.Updated = status, time.Now().UTC()
+	s.meta.markStatus(status, s.meta.Updated)
 	if errMsg != "" {
 		s.meta.Error = errMsg
 	}

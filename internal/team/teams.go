@@ -138,6 +138,9 @@ type TeamStatus struct {
 	Advisor *AdvisorStatus `json:"advisor,omitempty"`
 	// Reviews are its review rules (review.go).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
+	// Accepted is when the person accepted the finished task (accept.go);
+	// absent while it is not.
+	Accepted *time.Time `json:"accepted,omitempty"`
 }
 
 // MemberState is one member on the board.
@@ -156,6 +159,9 @@ type MemberState struct {
 	StopReason string `json:"stop_reason,omitempty"`
 	// Merge is what auto-merge did with its branch (automerge.go).
 	Merge *MergeRecord `json:"merge,omitempty"`
+	// Step is the title of its latest tool call (what it is doing now,
+	// in the program's words; never its prompt), "" before any.
+	Step string `json:"step,omitempty"`
 }
 
 func (h *Hub) settings(team string) Settings {
@@ -859,6 +865,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 			ms.Offline, ms.StopReason = meta.Offline, meta.StopReason
 		}
 		ms.Merge = h.mergeRecord(x.ID)
+		ms.Step = h.stepOf(x.ID)
 		ts.Members = append(ts.Members, ms)
 		ts.Approvals += ms.Approvals
 		if x.Status == "handed_off" {
@@ -901,6 +908,9 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		ts.Deliverables = len(ds)
 	}
 	ts.Machines = h.machines(ts.Members)
+	if at := h.acceptedAt(id); !at.IsZero() {
+		ts.Accepted = &at
+	}
 	return ts, nil
 }
 

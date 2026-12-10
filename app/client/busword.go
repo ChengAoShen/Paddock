@@ -23,6 +23,18 @@ var busMarkZh = map[string]string{
 }
 
 // busText is a team message's text as the app shows it.
+// reportOf is a report's status (done, failed, blocked…), "" for any
+// other message.
+func reportOf(kind, text string) string {
+	if kind != "report" {
+		return ""
+	}
+	if m := reportHeadRe.FindStringSubmatch(text); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 func busText(kind, text string) string {
 	if Lang() != "zh" {
 		return text

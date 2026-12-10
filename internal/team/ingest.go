@@ -197,6 +197,9 @@ func (h *Hub) ingest(e agentd.Event) {
 		if !p.Steered { // a steered prompt belongs to the turn that runs
 			st.turn++
 		}
+		if at := h.acceptedAt(row.Team); !at.IsZero() && e.Time.After(at) {
+			h.reopen(row.Team) // new work: no longer accepted (accept.go)
+		}
 		msg := store.Message{Session: e.Session, Role: "user", Agent: row.Agent, Model: st.model, Checkpoint: st.checkpoint,
 			Turn: st.turn, SeqFrom: e.Seq, SeqTo: e.Seq, Created: e.Time}
 		if p.Context != "" {
@@ -324,6 +327,7 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 		b := &m.Content[i]
 		if tc.Title != "" {
 			b.Name = tc.Title
+			stepNow.Store(busKey{h, e.Session}, firstLine(tc.Title, 80)) // the board's current step (accept.go)
 		}
 		if tc.Kind != "" {
 			b.Kind = tc.Kind

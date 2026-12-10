@@ -157,6 +157,18 @@ func seed(now time.Time) *mockState {
 			a.Mode = "ask"
 		}
 	}
+	// What the members reported and what became of their branches.
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		switch a.ID {
+		case "a-flaky":
+			a.ReportStatus, a.ReportSummary = "done", "The quota poll test raced two polls on one map; a mutex guards it now and go test -race passes 200 runs."
+		case "a-pv-agy":
+			a.ReportStatus, a.ReportSummary = "done", "Variant B is in screenshots/pricing-b.png; table and FAQ on one page."
+			a.Merge = &MemberMerge{State: MergeMerged, Branch: "paddock/pricing/b", IntoBranch: "paddock/pricing/a", Time: ago(9 * m)}
+		}
+		a.History = historyFromSpans(*a, now)
+	}
 	w.Approvals = []Approval{
 		{ID: "ap-1", SessionID: "a-frontend", TaskID: "t-passkey", Agent: "Antigravity CLI · Frontend", Icon: "antigravity", Kind: "execute", Tool: "Bash", Dir: "~/code/web",
 			Title: "Run npm install", Command: "npm install @simplewebauthn/browser@13", Created: ago(1 * m), Options: stdOptions()},
@@ -190,16 +202,23 @@ func seed(now time.Time) *mockState {
 	msg := func(id, task, from, to, text string, t time.Duration) TeamMessage {
 		return TeamMessage{ID: id, TaskID: task, From: from, To: to, Text: text, Time: ago(t)}
 	}
+	// The bus's kinds: a delegation is a "task", a report says its status.
+	task := func(mm TeamMessage) TeamMessage { mm.Kind = "task"; return mm }
+	report := func(mm TeamMessage, st string) TeamMessage { mm.Kind, mm.Report = "report", st; return mm }
 	w.Messages = []TeamMessage{
 		msg("m1", "t-passkey", "you", "a-lead", "Add passkey sign-in next to the password form. Keep the password path working.", 52*m),
-		msg("m2", "t-passkey", "a-lead", "a-backend", "Backend: add BeginLogin/FinishLogin in internal/auth with discoverable credentials. Contract in docs/auth.md §4.", 41*m),
-		msg("m3", "t-passkey", "a-lead", "a-frontend", "Frontend: passkey button on /signin using the challenge endpoint; fall back to password if the browser has no WebAuthn.", 41*m),
+		task(msg("m2", "t-passkey", "a-lead", "a-backend", "Backend: add BeginLogin/FinishLogin in internal/auth with discoverable credentials. Contract in docs/auth.md §4.", 41*m)),
+		task(msg("m3", "t-passkey", "a-lead", "a-frontend", "Frontend: passkey button on /signin using the challenge endpoint; fall back to password if the browser has no WebAuthn.", 41*m)),
 		msg("m4", "t-passkey", "a-frontend", "a-backend", "Which JSON shape does /auth/passkey/begin return? I'm assuming {challengeId, options}.", 28*m),
 		msg("m5", "t-passkey", "a-backend", "a-frontend", "Yes: {challengeId, options, expires}. options is the standard PublicKeyCredentialRequestOptions JSON.", 27*m),
-		msg("m6", "t-passkey", "a-lead", "a-review", "Security review: please check replay protection and challenge expiry once Backend lands.", 25*m),
+		task(msg("m6", "t-passkey", "a-lead", "a-review", "Security review: please check replay protection and challenge expiry once Backend lands.", 25*m)),
 		msg("m7", "t-passkey", "a-frontend", "team", "Sign-in screenshot attached to Deliverables, light and dark.", 11*m),
 		msg("m8", "t-pricing", "a-pv-claude", "team", "Variant B is the cleanest; C failed on quota. I'll merge B's table with A's FAQ.", 3*m),
 		msg("m9", "t-passkey", "a-lead", "you", "Backend and Frontend are both waiting on your approval. Should passkeys be required for admins, or optional?", 4*m),
+		task(msg("m10", "t-pricing", "a-pv-claude", "a-pv-agy", "Variant B: a three-column table with yearly pricing first.", 30*m)),
+		task(msg("m11", "t-pricing", "a-pv-claude", "a-pv-kimi", "Variant C: a single plan with a usage slider.", 30*m)),
+		report(msg("m12", "t-pricing", "a-pv-agy", "a-pv-claude", "Report (done): Variant B is in screenshots/pricing-b.png; table and FAQ on one page.", 9*m), "done"),
+		report(msg("m13", "t-flaky", "a-flaky", "you", "Report (done): The quota poll test raced two polls on one map; a mutex guards it now and go test -race passes 200 runs.", 120*m), "done"),
 	}
 
 	w.Accounts = []Account{
@@ -516,4 +535,66 @@ func (s *mockState) buildSession(a Agent, now time.Time, passkeyDiff string) *Se
 		d.Busy = a.Status == StatusRunning
 	}
 	return d
+}
+
+// historyFromSpans is the status history the Hub would have kept for a
+// sample agent (agentd history.go): running through its activity, waiting
+// while it waits for the person, idle between, then its status now.
+func historyFromSpans(a Agent, now time.Time) []StatusMark {
+	var h []StatusMark
+	mark := func(t time.Time, s Status) {
+		if n := len(h); n > 0 && h[n-1].S == s {
+			return
+		}
+		if n := len(h); n > 0 && !t.After(h[n-1].T) {
+			h[n-1].S = s
+			return
+		}
+		h = append(h, StatusMark{T: t, S: s})
+	}
+	if a.Started.IsZero() {
+		return nil
+	}
+	mark(a.Started, StatusStarting)
+	var last time.Time
+	for _, sp := range a.Timeline {
+		if !last.IsZero() && sp.Start.After(last.Add(30*time.Second)) {
+			mark(last, StatusIdle)
+		}
+		s := StatusRunning
+		if sp.Kind == "wait" {
+			s = StatusWaiting
+			if sp.Label == "Workers" {
+				s = StatusIdle // a lead waiting on its team
+			}
+		}
+		mark(sp.Start, s)
+		last = sp.End
+		if last.IsZero() {
+			last = now
+		}
+	}
+	switch a.Status {
+	case StatusRunning, StatusWaiting, StatusStarting:
+		if last.IsZero() || !last.Before(now.Add(-time.Second)) {
+			if len(a.Timeline) == 0 {
+				mark(a.Started, a.Status)
+			}
+			break
+		}
+		mark(last, a.Status)
+	case StatusQueued:
+		mark(a.Started, StatusIdle)
+	default:
+		end := a.Updated
+		if !last.IsZero() && last.After(end) {
+			end = last
+		}
+		st := StatusIdle
+		if a.Status == StatusStopped || a.Status == StatusError {
+			st = a.Status
+		}
+		mark(end, st)
+	}
+	return h
 }

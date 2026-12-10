@@ -112,7 +112,30 @@ type AgentdMeta struct {
 	Background int       `json:"background,omitempty"`
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
+	// History is its status changes of the hours the list asked for
+	// (agentd history.go): what the board's timeline draws.
+	History []AgentdStatusMark `json:"history,omitempty"`
 }
+
+// AgentdStatusMark is one status change: from T on, the session was S.
+type AgentdStatusMark struct {
+	T time.Time `json:"t"`
+	S string    `json:"s"`
+}
+
+// historyOf is a session's status changes in the client's words.
+func historyOf(h []AgentdStatusMark) []StatusMark {
+	var out []StatusMark
+	for _, m := range h {
+		out = append(out, StatusMark{T: m.T, S: mapStatus(m.S)})
+	}
+	return out
+}
+
+// historyHours is how far back the session list asks for status changes:
+// the timeline's default range and Today; older stretches come from the
+// agents' own spans.
+const historyHours = 24
 
 // AgentdSignIn is who a Claude Code home is signed in as (identity only).
 type AgentdSignIn struct {
@@ -408,7 +431,7 @@ func (a *Agentd) Agents(ctx context.Context) ([]AgentdAgent, error) {
 // Sessions lists every session.
 func (a *Agentd) Sessions(ctx context.Context) ([]AgentdMeta, error) {
 	var list []AgentdMeta
-	return list, a.do(ctx, http.MethodGet, "/v1/sessions", nil, &list)
+	return list, a.do(ctx, http.MethodGet, "/v1/sessions?history="+strconv.Itoa(historyHours), nil, &list)
 }
 
 // Session returns one session's Meta.

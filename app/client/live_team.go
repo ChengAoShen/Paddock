@@ -180,7 +180,8 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated,
 				HandedTo: to.ID, HandedToName: progName(to.Agent),
-				Asleep: st == StatusStopped && nonEmpty(m.StopReason, sm.StopReason) == "idle", ReportStatus: m.ReportStatus, Merge: m.Merge, Browser: sm.Browser, DelegatedBy: m.DelegatedBy})
+				Asleep: st == StatusStopped && nonEmpty(m.StopReason, sm.StopReason) == "idle", ReportStatus: m.ReportStatus, Merge: m.Merge, Browser: sm.Browser, DelegatedBy: m.DelegatedBy,
+				History: historyOf(sm.History), ReportSummary: m.ReportSummary, Step: m.Step})
 		}
 		// Sub-agents come from the tree.
 		var walk func(parent string, ns []*TeamNode)
@@ -242,6 +243,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		}
 		task.Advisor = t.Advisor.task()
 		task.Reviews = t.Reviews
+		if t.Accepted != nil {
+			task.Accepted = *t.Accepted
+		}
 		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)
 
@@ -250,7 +254,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			for _, a := range m.Attachments {
 				ats = append(ats, Attachment{Hash: a.Hash, Mime: a.Mime})
 			}
-			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: busText(m.Kind, m.Text), Time: m.Created,
+			w.Messages = append(w.Messages, TeamMessage{ID: strconv.FormatInt(m.ID, 10), TaskID: t.ID, From: m.From, To: m.To, Text: busText(m.Kind, m.Text), Time: m.Created, Kind: m.Kind, Report: reportOf(m.Kind, m.Text),
 				Attachments: ats, FromDevice: l.machineName(m.FromDevice), ToDevice: l.machineName(m.ToDevice), CrossMachine: m.CrossMachine})
 		}
 	}

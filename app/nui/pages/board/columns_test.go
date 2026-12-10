@@ -1,0 +1,152 @@
+package board
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
+)
+
+func boardApp(t *testing.T, lang, view string, w int) (*client.Mock, *ui.Tester) {
+	t.Helper()
+	client.SetLanguage(lang, lang == "en")
+	nui.SetLang(lang)
+	t.Cleanup(func() { client.SetLanguage("en", true); nui.SetLang("en") })
+	m := client.NewMock(false)
+	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/board?view=" + view, Sync: true})
+	t.Cleanup(a.Close)
+	if lang != "en" {
+		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
+	}
+	tt := ui.NewTester(a.View, w, 900)
+	for range 5 {
+		tt.Frame()
+	}
+	return m, tt
+}
+
+func hasText(tt *ui.Tester, sub string) bool {
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// shot saves a picture when BOARD_SHOTS names a folder.
+func shot(t *testing.T, tt *ui.Tester, name string) {
+	dir := os.Getenv("BOARD_SHOTS")
+	if dir == "" {
+		return
+	}
+	tt.SetScale(2)
+	tt.Frame()
+	nuitest.SavePNG(t, filepath.Join(dir, name), tt.Image())
+	tt.SetScale(1)
+	tt.Frame()
+}
+
+// The columns are tasks, not agents: what waits for you says what to do,
+// with Approve inline; a done task waits to be accepted, and Accept moves
+// it to Finished, folded to one line.
+func TestColumnsByTask(t *testing.T) {
+	m, tt := boardApp(t, "en", "columns", 1440)
+	for _, want := range []string{"Needs you", "In progress", "To accept", "Finished",
+		"Approve `rm -rf internal/auth/testdata/legacy`", "is out of quota", "Reported done",
+		"Passkey sign-in for the web app", "Fix the flaky quota polling test", "finished today"} {
+		if !hasText(tt, want) {
+			t.Fatalf("no %q in %q", want, tt.Texts())
+		}
+	}
+	if hasText(tt, "Queued & idle") {
+		t.Fatal("the old per-agent columns are still there")
+	}
+	if err := tt.Click("Accept"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	// The first card of To accept is accepted, and moves to Finished.
+	w, _ := m.Workspace(context.Background())
+	accepted := ""
+	for _, task := range w.Tasks {
+		if !task.Accepted.IsZero() {
+			accepted = task.ID
+			if s := client.Summarize(w, task, time.Now()); s.Phase != client.PhaseFinished {
+				t.Fatalf("accepted task in %q", s.Phase)
+			}
+		}
+	}
+	if accepted == "" {
+		t.Fatal("Accept did not accept a task")
+	}
+	if !hasText(tt, "2 finished today") {
+		t.Fatalf("Finished did not count it: %q", tt.Texts())
+	}
+}
+
+// Send back opens one line to the lead; what is sent goes on the bus.
+func TestColumnsSendBack(t *testing.T) {
+	m, tt := boardApp(t, "en", "columns", 1440)
+	if err := tt.Click("Send back to its lead"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if err := tt.Click("Send back to the lead"); err != nil { // the line's field
+		t.Fatalf("%v", err)
+	}
+	tt.Type("Cover the retry path too")
+	tt.TypeKey(0, ui.KeyEnter, "")
+	for range 3 {
+		tt.Frame()
+	}
+	w, _ := m.Workspace(context.Background())
+	last := w.Messages[len(w.Messages)-1]
+	if last.From != "you" || last.Text != "Cover the retry path too" || last.To == "" {
+		t.Fatalf("last message %+v", last)
+	}
+}
+
+// The timeline: teams under summary rows, the last 2 hours by default,
+// marks for delegations and reports, Today and This week to switch.
+func TestTimelineStates(t *testing.T) {
+	_, tt := boardApp(t, "en", "timeline", 1440)
+	for _, want := range []string{"Last 2 hours", "Worked ", "waited for you", "Today", "This week"} {
+		if !hasText(tt, want) {
+			t.Fatalf("no %q in %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("This week"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !hasText(tt, "This week") {
+		t.Fatal("range did not switch")
+	}
+}
+
+func TestBoardShotsZh(t *testing.T) {
+	if os.Getenv("BOARD_SHOTS") == "" {
+		t.Skip("BOARD_SHOTS not set")
+	}
+	for _, v := range []string{"columns", "timeline"} {
+		_, tt := boardApp(t, "zh", v, 1440)
+		if v == "columns" {
+			_ = tt.Click(nui.T("{0} finished today", 1))
+			tt.Frame()
+		}
+		shot(t, tt, "board-"+v+"-zh-1440.png")
+	}
+}
