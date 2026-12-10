@@ -450,7 +450,8 @@ func TestGraphFitBuildsEverything(t *testing.T) {
 		t.Run(fmt.Sprint("animate=", animate), func(t *testing.T) {
 			client.SetLanguage("en", true)
 			nui.SetLang("en")
-			b := nui.NewSourceBackend(client.NewMock(animate), nui.Platform{Sample: true, ShellVersion: "test"})
+			mock := client.NewMock(animate)
+			b := nui.NewSourceBackend(mock, nui.Platform{Sample: true, ShellVersion: "test"})
 			defer b.Close()
 			a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 			defer a.Close()
@@ -488,6 +489,11 @@ func TestGraphFitBuildsEverything(t *testing.T) {
 					t.Errorf("%s (%s) not built at fit", n.ID, n.Kind)
 				}
 			}
+			// Freeze the mock's ticker before clicking "Fit": manual Fit
+			// leaves auto-fit, so a new loop round added mid-animation on a
+			// slow runner would sit outside the fit computed before it existed.
+			_ = mock.Close()
+			tt.Frame()
 			// "Fit" shows everything, under the floor.
 			if err := tt.Click("Fit"); err != nil {
 				t.Fatal(err)

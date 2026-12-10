@@ -68,6 +68,7 @@ func init() {
 // axisApp opens the page at 1000 × 900.
 func axisApp(t *testing.T) (*nui.App, *ui.Tester) {
 	t.Helper()
+	nui.ResetScrollAxisForTest()
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
 	a.Go("/axis-test")

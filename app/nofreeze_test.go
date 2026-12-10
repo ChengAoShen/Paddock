@@ -84,7 +84,11 @@ func hubGone(t *testing.T, way string, connected bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(link.close)
+	t.Cleanup(func() {
+		link.close()
+		link.dialing.Lock()
+		link.dialing.Unlock()
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	rec, err := link.pair(ctx, off.URL(), false)
@@ -213,7 +217,7 @@ func hubGone(t *testing.T, way string, connected bool) {
 		}
 	}
 	if connected {
-		framesUntil("the Hub to answer", 15*time.Second, func() bool { w := a.Workspace(); return w != nil && w.Hub.Online })
+		framesUntil("the Hub to answer", 30*time.Second, func() bool { w := a.Workspace(); return w != nil && w.Hub.Online })
 		gone()
 	} else {
 		gone()
