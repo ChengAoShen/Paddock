@@ -230,6 +230,8 @@ type TeamCreate struct {
 	AutoApprove bool             `json:"auto_approve,omitempty"`
 	Advisor     *advisorSpecWire `json:"advisor,omitempty"`
 	Review      *ReviewRuleInput `json:"review,omitempty"`
+	// Lang is the app's language: the Hub names the lead in it (主控).
+	Lang string `json:"lang,omitempty"`
 }
 
 // OpResult is what a conversation operation returns.

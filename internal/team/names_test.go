@@ -28,8 +28,11 @@ func TestRoleName(t *testing.T) {
 	if got := uniqueIn(taken, "后端"); got != "后端·3" {
 		t.Errorf("uniqueIn = %q", got)
 	}
-	if got := fallbackName(taken); got != "工作 Agent 2" {
+	if got := fallbackName(taken, "zh"); got != "工作 Agent 2" {
 		t.Errorf("fallbackName = %q", got)
+	}
+	if got := fallbackName(map[string]bool{"worker 1": true}, "en"); got != "Worker 2" {
+		t.Errorf("fallbackName en = %q", got)
 	}
 	for in, want := range map[subagentInfo]string{
 		{Type: "Explore", Description: "Find the handler"}:                "Explore",
@@ -113,7 +116,7 @@ func TestAgentNames(t *testing.T) {
 	}
 	// The generated name is refused (a vendor): the fallback stays.
 	waitFor(t, "fallback", 10e9, func() bool { return byTask("看看").Name != "" })
-	if x := byTask("看看"); !strings.HasPrefix(x.Name, "工作 Agent ") || x.NameSource != store.NameFallback {
+	if x := byTask("看看"); !(strings.HasPrefix(x.Name, "工作 Agent ") || strings.HasPrefix(x.Name, "Worker ")) || x.NameSource != store.NameFallback {
 		t.Fatalf("fallback %+v", x)
 	}
 	// The person renames the one still waiting for its generated name;

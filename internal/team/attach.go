@@ -181,7 +181,7 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 			continue
 		}
 		want, source := x.Name, firstNonEmpty(x.NameSource, store.NameSystem)
-		if want == "" || (want == "lead" && source == store.NameSystem) {
+		if want == "" || (systemLeadName(want) && source == store.NameSystem) {
 			// The program by its name (Claude Code), not its id (claude).
 			want = firstNonEmpty(h.programName(x.Agent), "Agent")
 		}

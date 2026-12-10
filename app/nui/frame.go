@@ -388,6 +388,11 @@ func RoleName(ag client.Agent) string {
 		// the Hub names it in English: the pages say it in their language
 		return T("Secretary Bot")
 	}
+	// The Hub names a lead in the app's language (主控) and the pages show
+	// it as it is; only an old team's English "lead" is still said here.
+	if ag.Role == client.RoleHistory && ag.Name == "主控" {
+		return T("Earlier lead")
+	}
 	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") {
 		if ag.Role == client.RoleHistory {
 			return T("Earlier lead") // hand-off history, not a second lead

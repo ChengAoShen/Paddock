@@ -98,6 +98,9 @@ type CreateTeamRequest struct {
 	// Review is the rule "when done, X reviews, at most N rounds" on all
 	// the team's working agents (review.go).
 	Review *ReviewRuleSpec `json:"review,omitempty"`
+	// Lang is the language of the app that asks ("zh", "en"): the lead's
+	// default name is in it (leadName).
+	Lang string `json:"lang,omitempty"`
 }
 
 // way is the request's one way to the models: Only before Direct before
@@ -174,10 +177,14 @@ func (h *Hub) ensureTeam(me store.Session) store.Session {
 	if err != nil {
 		return me
 	}
+	// a conversation made a team on its own (it delegated): its lead is
+	// named in the language the person writes to it in
+	hist, _ := h.db.Messages(me.ID)
+	lang := langOf(hist)
 	me, _ = h.db.UpdateSession(me.ID, func(x *store.Session) {
 		x.Team, x.Role = t.ID, "lead"
 		if x.Name == "" {
-			x.Name, x.NameSource = "lead", store.NameSystem
+			x.Name, x.NameSource = defaultLeadName(lang), store.NameSystem
 		}
 	})
 	h.teamEvent(t.ID, "member", me)
@@ -345,7 +352,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	}
 	leadName, leadSource := normName(req.Lead.Name), store.NameUser
 	if leadName == "" {
-		leadName, leadSource = "lead", store.NameSystem
+		leadName, leadSource = defaultLeadName(req.Lang), store.NameSystem
 	}
 	lead, leadMeta, err := h.spawn(ctx, spawnReq{
 		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Model: req.Lead.Model, Mode: req.Lead.Mode,
@@ -397,7 +404,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 			if normName(w.Name) != "" {
 				nm.Name, nm.Source = h.uniqueName(t.ID, w.Name), store.NameUser
 			} else {
-				nm.Name, nm.Source = fallbackName(h.takenNames(store.Session{Team: t.ID}, "")), store.NameFallback
+				nm.Name, nm.Source = fallbackName(h.takenNames(store.Session{Team: t.ID}, ""), req.Lang), store.NameFallback
 			}
 			x, _, err := h.spawnWorker(ctx, lead, t.ID, w, nm, firstNonEmpty(w.Role, fmt.Sprintf("version %d", i+1)), req.Description, "versions")
 			if err != nil {

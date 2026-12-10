@@ -110,10 +110,15 @@ func (h *Hub) uniqueName(team, want string) string {
 	return uniqueIn(h.takenNames(store.Session{Team: team}, ""), want)
 }
 
-// fallbackName is the first free "工作 Agent N".
-func fallbackName(taken map[string]bool) string {
+// fallbackName is the first free "工作 Agent N" in Chinese ("Worker N"
+// otherwise): lang is the app's or the person's (sessionLang).
+func fallbackName(taken map[string]bool, lang string) string {
+	f := "Worker %d"
+	if lang == "zh" {
+		f = "工作 Agent %d"
+	}
 	for i := 1; ; i++ {
-		n := fmt.Sprintf("工作 Agent %d", i)
+		n := fmt.Sprintf(f, i)
 		if !taken[strings.ToLower(n)] {
 			return n
 		}
@@ -192,7 +197,7 @@ func (h *Hub) delegateName(me store.Session, r DelegateRequest) (nm workerName, 
 			return nm, false
 		}
 	}
-	nm.Name, nm.Source = fallbackName(taken), store.NameFallback
+	nm.Name, nm.Source = fallbackName(taken, h.personLang(me.ID, r.Task)), store.NameFallback
 	return nm, true
 }
 
@@ -354,9 +359,67 @@ func (h *Hub) subagentNaming(row store.Session, id string, prev store.Session, w
 	case want != "":
 		return uniqueIn(taken, want), store.NameSubagent
 	case prev.Name == "":
-		return fallbackName(taken), store.NameFallback
+		return fallbackName(taken, h.sessionLang(row.ID)), store.NameFallback
 	}
 	return "", ""
 }
 
 func isASCIILetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+// defaultLeadName is a team lead's name when the person gives none, in
+// the app's language: 主控 in Chinese, lead otherwise. The Hub keeps it as
+// it is shown; the pages do not translate names.
+func defaultLeadName(lang string) string {
+	if lang == "zh" {
+		return "主控"
+	}
+	return "lead"
+}
+
+// systemLeadName is a lead name the Hub gave (defaultLeadName), in any
+// language.
+func systemLeadName(name string) bool {
+	return strings.EqualFold(name, "lead") || name == "主控"
+}
+
+// sessionLang is the language the person writes to session id in ("zh",
+// "en"), where no app request says it.
+func (h *Hub) sessionLang(id string) string {
+	hist, _ := h.db.Messages(id)
+	return langOf(hist)
+}
+
+// personLang is the language the person writes to session id in; when
+// they wrote it nothing yet (an agent's own session), text's.
+func (h *Hub) personLang(id, text string) string {
+	hist, _ := h.db.Messages(id)
+	var b strings.Builder
+	for _, m := range hist {
+		if m.Role == "user" {
+			b.WriteString(m.Text())
+		}
+	}
+	if strings.IndexFunc(b.String(), unicode.IsLetter) < 0 {
+		b.Reset()
+		b.WriteString(text)
+	}
+	return textLang(b.String())
+}
+
+// textLang is "zh" when much of text is Han script, else "en".
+func textLang(text string) string {
+	han, letters := 0, 0
+	for _, r := range text {
+		switch {
+		case unicode.Is(unicode.Han, r):
+			han++
+			letters++
+		case unicode.IsLetter(r):
+			letters++
+		}
+	}
+	if letters > 0 && han*5 >= letters {
+		return "zh"
+	}
+	return "en"
+}
