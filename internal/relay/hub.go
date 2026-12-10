@@ -351,6 +351,8 @@ func (h *HubLink) request(ctx context.Context, msg map[string]any) (json.RawMess
 
 // PushTarget is one device's push address.
 type PushTarget struct {
+	Preview  string `json:"preview,omitempty"`
+	Language string `json:"language,omitempty"`
 	Platform string `json:"platform"` // apns | fcm
 	Token    string `json:"token"`
 	Topic    string `json:"topic,omitempty"`

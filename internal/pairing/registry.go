@@ -62,10 +62,12 @@ func ParsePerm(s string) (Perm, error) {
 
 // PushTarget is where to send a device's push notifications.
 type PushTarget struct {
-	Platform string `json:"platform"` // apns | fcm
-	Token    string `json:"token"`
-	Topic    string `json:"topic,omitempty"` // APNs bundle ID, if not the relay default
-	Sandbox  bool   `json:"sandbox,omitempty"`
+	PreviewKey string `json:"preview_key,omitempty"`
+	Language   string `json:"language,omitempty"`
+	Platform   string `json:"platform"` // apns | fcm
+	Token      string `json:"token"`
+	Topic      string `json:"topic,omitempty"` // APNs bundle ID, if not the relay default
+	Sandbox    bool   `json:"sandbox,omitempty"`
 }
 
 // PairedDevice is a device the Hub trusts.

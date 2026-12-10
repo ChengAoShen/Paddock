@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"image/color"
 	"image/png"
@@ -15,10 +16,10 @@ import (
 	"github.com/egoist/mygo/plugins/camera"
 	"github.com/egoist/mygo/plugins/imagepicker"
 	"github.com/egoist/mygo/plugins/permissionflow"
-	"github.com/egoist/mygo/plugins/push"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	push "paddock/app/mobilepush"
 	"paddock/app/nui"
 	"paddock/app/shellicons"
 	"paddock/internal/pairing"
@@ -189,9 +190,20 @@ func itoa(n int) string {
 }
 
 // registerPush asks for notifications and hands the token to the Hub
-// link, which gives it to the Hub; pushes say only what kind of thing
-// ("2 approvals waiting", "1 task finished"), never what it is about.
+// link, which registers the token and a Hub-specific preview key.
+// firebasePushConfig is public client configuration supplied by Android builds.
+var firebasePushConfig string
+
 func (p *phoneShell) registerPush() {
+	if firebasePushConfig != "" {
+		var firebase push.Firebase
+		raw, err := base64.StdEncoding.DecodeString(firebasePushConfig)
+		if err != nil || json.Unmarshal(raw, &firebase) != nil {
+			log.Print("invalid Firebase push configuration")
+		} else if err := push.Configure(context.Background(), firebase); err != nil {
+			log.Printf("configure Firebase push: %v", err)
+		}
+	}
 	push.OnToken(func(t string) {
 		p.mu.Lock()
 		p.token = t

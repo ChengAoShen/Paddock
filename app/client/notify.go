@@ -42,14 +42,14 @@ func (k NotifyKinds) wants(kind string) bool {
 	return false
 }
 
-// Notice is one thing to tell the person. Its Title and Detail are for
-// this machine's own notifications; what goes to a phone through the
-// relay is only the kind and how many.
+// Notice is one event to show in a desktop notification or sealed phone preview.
 type Notice struct {
-	Kind      string
-	SessionID string // what to open; "" opens the page of the kind
-	Title     string // the task's, the account's
-	Detail    string // what the agent says; the window
+	Kind        string
+	SessionID   string // what to open; "" opens the page of the kind
+	AgentName   string
+	ProjectName string
+	Title       string // the task's, the account's
+	Detail      string // what the agent says; the window
 }
 
 // Notices decides what to notify when the workspace goes from prev to
@@ -72,11 +72,19 @@ func Notices(prev, next *Workspace, on NotifyKinds, viewing string, sent map[str
 	for _, t := range next.Tasks {
 		tasks[t.ID] = t
 	}
-	title := func(a Agent) string {
-		if t := tasks[a.TaskID].Title; t != "" {
-			return t
+	projects := map[string]string{}
+	for _, p := range next.Projects {
+		projects[p.ID] = p.Name
+	}
+	agentNotice := func(a Agent, kind, detail string) Notice {
+		name := a.Name
+		if name == "" || (a.Role == RoleLead && a.TaskID == a.ID && name == "Lead") {
+			name = a.ProgramName
 		}
-		return a.Name
+		if name == "" {
+			name = a.Program
+		}
+		return Notice{Kind: kind, SessionID: a.ID, Title: titleForNotice(a, tasks), AgentName: name, ProjectName: projects[tasks[a.TaskID].ProjectID], Detail: detail}
 	}
 	// Quota windows: told while over the threshold, forgotten under it.
 	for _, acc := range next.Accounts {
@@ -118,9 +126,9 @@ func Notices(prev, next *Workspace, on NotifyKinds, viewing string, sent map[str
 		}
 		switch {
 		case a.Status == StatusError:
-			add(Notice{Kind: NoticeErrors, SessionID: a.ID, Title: title(a), Detail: a.Activity})
+			add(agentNotice(a, NoticeErrors, a.Activity))
 		case (a.Status == StatusIdle || a.Status == StatusDone) && Matters(next, a) && (was.Status == StatusRunning || was.Status == StatusStarting):
-			add(Notice{Kind: NoticeDone, SessionID: a.ID, Title: title(a), Detail: a.Activity})
+			add(agentNotice(a, NoticeDone, a.Activity))
 		}
 	}
 	seen := map[string]bool{}
@@ -145,7 +153,14 @@ func Notices(prev, next *Workspace, on NotifyKinds, viewing string, sent map[str
 		if said[m.ID] || !IsHuman(m.To) || strings.EqualFold(m.From, "you") || !ok || a.Role == RoleSubagent || Preview(m.Text) == "" {
 			continue
 		}
-		add(Notice{Kind: NoticeMentions, SessionID: a.ID, Title: title(a), Detail: Preview(m.Text)})
+		add(agentNotice(a, NoticeMentions, Preview(m.Text)))
 	}
 	return out
+}
+
+func titleForNotice(a Agent, tasks map[string]Task) string {
+	if title := tasks[a.TaskID].Title; title != "" {
+		return title
+	}
+	return a.Name
 }

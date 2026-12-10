@@ -224,7 +224,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PADDOCK_FIREBASE_PUSH: ${{ vars.PADDOCK_FIREBASE_PUSH }}
         run: |
+          if [ -n "$PADDOCK_FIREBASE_PUSH" ]; then
+            export MYGO_LDFLAGS="${MYGO_LDFLAGS:-} -X main.firebasePushConfig=$(printf '%s' "$PADDOCK_FIREBASE_PUSH" | jq -c . | base64 | tr -d '\n')"
+          fi
           go tool mygo build -platform android -o "$RUNNER_TEMP/out"
           apk=$(find "$RUNNER_TEMP/out" -name '*.apk' | head -1)
           cp "$apk" "$RUNNER_TEMP/paddock-${GITHUB_REF_NAME#v}-android.apk"

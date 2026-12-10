@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"paddock/app/client"
+	"paddock/internal/remote"
 )
 
 // What the desktop tells the person while they are elsewhere: a system
@@ -20,8 +21,7 @@ import (
 // nearly used up and a message from an agent, each when its setting in
 // Settings is on. Clicking one opens its session (or the page of its
 // kind). The same events go to paired phones as pushes through the Hub
-// hosted here: only a kind and a count, never what the event is about
-// (hubserve.Hub.Notify); approvals reach phones from the Hub's own watcher.
+// hosted here. Approvals reach phones from the Hub's own watcher.
 //
 // client.Notices decides, from the workspace before a refresh and the one
 // after, so an event notifies once. Nothing is told for the session open
@@ -93,9 +93,22 @@ func deliverNotices(notices []client.Notice) {
 	if cur == nil {
 		return
 	}
+	previews := make(map[string]*remote.PushPreview)
+	latest := make(map[string]client.Notice)
+	for _, notice := range notices {
+		latest[notice.Kind] = notice
+	}
+	for kind, notice := range latest {
+		if kind == client.NoticeDone {
+			if live, ok := data.source().(*client.Live); ok {
+				notice.Detail = live.CompletionText(notice.SessionID)
+			}
+		}
+		previews[kind] = phonePreview(notice)
+	}
 	for kind, n := range pushCounts(notices) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		reached, err := cur.Notify(ctx, kind, n)
+		reached, err := cur.NotifyPreview(ctx, kind, n, previews[kind])
 		cancel()
 		if err != nil {
 			log.Printf("notify phones (%s): %v", kind, err)
@@ -199,4 +212,19 @@ func (d *desktopShell) noticeClicked(id string) {
 	d.win.Show()
 	d.win.Focus()
 	d.go_(path)
+}
+
+func phonePreview(n client.Notice) *remote.PushPreview {
+	title := remote.PreviewTitle(n.AgentName, n.ProjectName, n.Title)
+	switch n.Kind {
+	case client.NoticeDone:
+		return remote.NewPushPreview(title, "Finished", "已完成", n.Detail)
+	case client.NoticeErrors:
+		return remote.NewPushPreview(title, "Stopped with an error", "因错误停止", n.Detail)
+	case client.NoticeMentions:
+		return remote.NewPushPreview(title, "Messaged you", "给你发了消息", n.Detail)
+	case client.NoticeQuota:
+		return remote.NewPushPreview(title, "Subscription nearly used up", "订阅额度即将用尽", n.Detail)
+	}
+	return nil
 }

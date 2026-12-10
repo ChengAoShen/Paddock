@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -273,7 +274,14 @@ func (h *hubLink) setPushToken(t string) {
 func (h *hubLink) registerPush(c *remote.Client) {
 	h.mu.Lock()
 	t := h.token
+	var hubID string
+	if h.client == c && h.rec != nil {
+		hubID = h.rec.ID
+	}
 	h.mu.Unlock()
+	if t == "" || hubID == "" {
+		return
+	}
 	target := pairing.PushTarget{Platform: "fcm", Token: t}
 	if runtime.GOOS == "ios" {
 		// Development builds (mygo dev) get sandbox APNs tokens; release
@@ -284,6 +292,17 @@ func (h *hubLink) registerPush(c *remote.Client) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	id := sha256.Sum256([]byte(hubID))
+	var preview struct {
+		Key      string `json:"key"`
+		Language string `json:"language"`
+	}
+	if err := mygo.Native("push").Call(ctx, "previewKey", map[string]string{"id": fmt.Sprintf("%x", id[:8])}, &preview); err == nil {
+		target.PreviewKey = preview.Key
+		if preview.Language == "zh" || strings.HasPrefix(preview.Language, "zh-") {
+			target.Language = "zh"
+		}
+	}
 	if err := c.RegisterPush(ctx, target); err != nil {
 		log.Printf("push: register with hub: %v", err)
 	}

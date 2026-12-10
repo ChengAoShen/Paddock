@@ -29,7 +29,11 @@ func fakeAgentd(t *testing.T, approvals *atomic.Int32) string {
 			w.Write([]byte(`[{"id":"hubserve-agent"}]`))
 		case "/v1/approvals":
 			n := int(approvals.Load())
-			w.Write([]byte("[" + strings.TrimSuffix(strings.Repeat(`{"id":"a"},`, n), ",") + "]"))
+			var rows []string
+			for i := range n {
+				rows = append(rows, `{"id":"`+strconv.Itoa(i)+`","title":"Edit private.go"}`)
+			}
+			w.Write([]byte("[" + strings.Join(rows, ",") + "]"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -175,7 +179,7 @@ func TestHubRelayAndPush(t *testing.T) {
 	c, rec, _ := pairAndConnect(t, home, h, pairing.PermApprove, relay.RouteRelay)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := c.RegisterPush(ctx, pairing.PushTarget{Platform: "apns", Token: "test-token", Topic: "ing.paddock.app", Sandbox: true}); err != nil {
+	if err := c.RegisterPush(ctx, pairing.PushTarget{Platform: "apns", Token: "test-token", Topic: "ing.paddock.app", Sandbox: true, PreviewKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Language: "zh"}); err != nil {
 		t.Fatal(err)
 	}
 	c.Close()
@@ -194,7 +198,7 @@ func TestHubRelayAndPush(t *testing.T) {
 	notify.Store(true)
 	approvals.Store(2)
 	waitFor(t, "push through the relay", 5*time.Second, func() bool { return len(rl.PushLog()) == 1 })
-	if p := string(rl.PushLog()[0]); !strings.Contains(p, "2 approvals waiting") || !strings.Contains(p, "test-token") {
+	if p := string(rl.PushLog()[0]); !strings.Contains(p, "2 approvals waiting") || !strings.Contains(p, "test-token") || !strings.Contains(p, `"preview":"`) || strings.Contains(p, "private.go") {
 		t.Fatalf("push %s", p)
 	}
 

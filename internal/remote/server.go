@@ -610,6 +610,13 @@ func (s *Server) hubAPI() http.Handler {
 			http.Error(w, "platform must be apns or fcm, with a token", http.StatusBadRequest)
 			return
 		}
+		if t.PreviewKey != "" && !validPreviewKey(t.PreviewKey) {
+			http.Error(w, "invalid push preview key", http.StatusBadRequest)
+			return
+		}
+		if t.Language != "zh" {
+			t.Language = ""
+		}
 		if err := s.opts.Registry.SetPush(d.ID, &t); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -884,6 +891,7 @@ func (s *Server) Refresh() {
 // Notification is a summary sent to devices: in-app to connected ones,
 // and as a push (through the relay) to those with a push target.
 type Notification struct {
+	Preview  *PushPreview
 	Title    string
 	Body     string // a summary only, e.g. "3 approvals waiting"
 	Badge    int
@@ -925,10 +933,16 @@ func (s *Server) Notify(ctx context.Context, n Notification) (int, error) {
 	var to []relay.PushTarget
 	var ids []string
 	for _, d := range list {
-		if d.Revoked || d.Push == nil || !d.Perm.Allows(n.Need) || connected[d.ID] {
+		if d.Revoked || d.Push == nil || !d.Perm.Allows(n.Need) {
 			continue
 		}
-		to = append(to, relay.PushTarget{Platform: d.Push.Platform, Token: d.Push.Token, Topic: d.Push.Topic, Sandbox: d.Push.Sandbox})
+		preview := sealPreview(s.opts.Hub.ID(), d.Push, n.Preview)
+		// A mobile socket can stay open after the OS backgrounds the app.
+		// Rich pushes still reach the notification center during that interval.
+		if connected[d.ID] && preview == "" {
+			continue
+		}
+		to = append(to, relay.PushTarget{Platform: d.Push.Platform, Token: d.Push.Token, Topic: d.Push.Topic, Sandbox: d.Push.Sandbox, Preview: preview, Language: d.Push.Language})
 		ids = append(ids, d.ID)
 	}
 	if len(to) == 0 {
@@ -943,7 +957,9 @@ func (s *Server) Notify(ctx context.Context, n Notification) (int, error) {
 	for i, r := range res {
 		if i < len(ids) {
 			if r.OK {
-				reached++
+				if !connected[ids[i]] {
+					reached++
+				}
 			} else if r.Unregistered {
 				_ = s.opts.Registry.SetPush(ids[i], nil)
 			}

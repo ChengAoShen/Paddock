@@ -73,6 +73,17 @@ describe("APNs", () => {
     expect(JSON.parse(init!.body as string)).toEqual({ aps: { alert: { title: "Paddock", body: "2 approvals waiting" }, sound: "default", badge: 2 } });
   });
 
+  it("adds an opaque preview and localized fallback to APNs alerts", async () => {
+    const { env } = await apnsEnv();
+    const f = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => new Response(null, { status: 200 }));
+    await sendPush(env, [{ platform: "apns", token: "ff", language: "zh", preview: "YWJj" }],
+      { title: "Paddock", body: "1 task finished", kind: "done" }, f);
+    expect(JSON.parse(f.mock.calls[0][1]!.body as string)).toEqual({
+      aps: { alert: { title: "Paddock", body: "有 Agent 需要你处理" }, sound: "default", "mutable-content": 1 },
+      kind: "done", preview: "YWJj",
+    });
+  });
+
   it("uses the sandbox when asked and flags dead tokens", async () => {
     const { env } = await apnsEnv();
     const f = vi.fn(async () => Response.json({ reason: "Unregistered" }, { status: 410 }));
@@ -115,6 +126,20 @@ describe("FCM", () => {
     expect(body.message.token).toBe("tokA");
     expect(body.message.notification).toEqual({ title: "Paddock", body: "1 approval waiting" });
     expect(body.message.android.collapse_key).toBe("approvals");
+  });
+
+  it("sends Android previews as data for the native background handler", async () => {
+    const { env } = await fcmEnv();
+    const f = vi.fn(async (u: RequestInfo | URL, _i?: RequestInit) =>
+      String(u) === "https://oauth2.googleapis.com/token"
+        ? Response.json({ access_token: "test" }) : new Response(null, { status: 200 }));
+    await sendPush(env, [{ platform: "fcm", token: "t", preview: "YWJj" }],
+      { title: "Paddock", body: "1 approval waiting", kind: "approvals", badge: 1 }, f);
+    const { message } = JSON.parse(f.mock.calls[1][1]!.body as string);
+    expect(message.notification).toBeUndefined();
+    expect(message.android.notification).toBeUndefined();
+    expect(message.android.priority).toBe("high");
+    expect(message.data).toEqual({ preview: "YWJj", kind: "approvals", badge: "1" });
   });
 
   it("flags unregistered tokens", async () => {

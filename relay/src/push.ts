@@ -1,15 +1,16 @@
 import { b64urlEncode, utf8 } from "./b64";
 import type { Env } from "./env";
 
-// Push notifications on the Hub's behalf. The Hub sends only a summary
-// ("3 approvals waiting"); details stay end-to-end encrypted and are
-// fetched by the app once opened. Credentials live in Worker secrets.
+// Pushes contain a public summary and optional per-target ciphertext.
+// Provider credentials live in Worker secrets.
 
 export interface PushTarget {
   platform: "apns" | "fcm";
   token: string;
   topic?: string;
   sandbox?: boolean;
+  preview?: string;
+  language?: string;
 }
 
 export interface PushMessage {
@@ -40,6 +41,7 @@ export function validate(to: unknown, msg: PushMessage): string | null {
   for (const t of to as PushTarget[]) {
     if (!t || (t.platform !== "apns" && t.platform !== "fcm")) return "platform must be apns or fcm";
     if (typeof t.token !== "string" || !t.token || t.token.length > LIMITS.token) return "bad token";
+    if (t.preview !== undefined && (typeof t.preview !== "string" || !/^[A-Za-z0-9+/=]{1,3000}$/.test(t.preview))) return "bad preview";
     if (t.platform === "apns" && !/^[0-9a-fA-F]+$/.test(t.token)) return "APNs tokens are hex";
   }
   if (typeof msg.title !== "string" || msg.title.length > LIMITS.title) return "title too long";
@@ -124,7 +126,9 @@ async function sendAPNs(env: Env, t: PushTarget, m: PushMessage, f: Fetch, now: 
   const topic = t.topic || env.APNS_TOPIC;
   if (!topic) return { ok: false, error: "no APNs topic" };
   const host = t.sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com";
-  const aps: Record<string, unknown> = { alert: { title: m.title, body: m.body }, sound: "default" };
+  const body = t.preview || t.language === "zh" ? fallback(t) : m.body;
+  const aps: Record<string, unknown> = { alert: { title: m.title, body }, sound: "default" };
+  if (t.preview) aps["mutable-content"] = 1;
   if (m.badge !== undefined && m.badge !== null) aps.badge = m.badge;
   const headers: Record<string, string> = {
     authorization: "bearer " + (await apnsJWT(env, now)),
@@ -134,7 +138,7 @@ async function sendAPNs(env: Env, t: PushTarget, m: PushMessage, f: Fetch, now: 
     "apns-expiration": String(now + 3600),
   };
   if (m.collapse) headers["apns-collapse-id"] = m.collapse;
-  const r = await f(`${host}/3/device/${t.token}`, { method: "POST", headers, body: JSON.stringify(m.kind ? { aps, kind: m.kind } : { aps }) });
+  const r = await f(`${host}/3/device/${t.token}`, { method: "POST", headers, body: JSON.stringify({ aps, kind: m.kind, preview: t.preview }) });
   if (r.ok) return { ok: true, status: r.status };
   let reason = "";
   try {
@@ -146,6 +150,10 @@ async function sendAPNs(env: Env, t: PushTarget, m: PushMessage, f: Fetch, now: 
     error: reason || `APNs ${r.status}`,
     unregistered: r.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered",
   };
+}
+
+function fallback(t: PushTarget): string {
+  return t.language === "zh" ? "有 Agent 需要你处理" : "An agent needs you";
 }
 
 async function sendFCM(env: Env, t: PushTarget, m: PushMessage, f: Fetch, now: number): Promise<Outcome> {
@@ -164,7 +172,14 @@ async function sendFCM(env: Env, t: PushTarget, m: PushMessage, f: Fetch, now: n
   if (m.badge !== undefined && m.badge !== null) apns.payload = { aps: { badge: m.badge } };
   if (m.collapse) (apns.headers as Record<string, string>)["apns-collapse-id"] = m.collapse;
   const message: Record<string, unknown> = { token: t.token, notification: { title: m.title, body: m.body }, android, apns };
-  if (m.kind) message.data = { kind: m.kind };
+  if (t.preview) {
+    delete message.notification;
+    delete android.notification;
+    message.data = { preview: t.preview, kind: m.kind ?? "", badge: String(m.badge ?? "") };
+  } else {
+    if (t.language === "zh") message.notification = { title: m.title, body: fallback(t) };
+    if (m.kind) message.data = { kind: m.kind };
+  }
   const body = { message };
   const r = await f(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`, {
     method: "POST",

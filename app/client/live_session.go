@@ -210,6 +210,24 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	return d, nil
 }
 
+// CompletionText returns the last agent reply in the current turn.
+func (l *Live) CompletionText(id string) string {
+	c := l.conv(id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := len(c.items) - 1; i >= 0; i-- {
+		switch item := c.items[i]; item.Kind {
+		case "user":
+			return ""
+		case "agent":
+			if text := strings.TrimSpace(item.Text); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
 func (l *Live) Diff(ctx context.Context, id string, n int) (string, error) {
 	return l.agentd.Diff(ctx, id, n)
 }

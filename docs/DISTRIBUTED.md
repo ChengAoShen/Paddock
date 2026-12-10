@@ -197,7 +197,11 @@ remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: scannedURL, Name: "iPhon
 
 ### 10.7 推送
 
-Hub 有待审批时（`paddock hub` 或托管 Hub 的桌面 App 每 3 秒查 agentd `/v1/approvals`，数量增加时；App 里关掉 设置 › 通知 › 审批 则不发）：已连接的设备收到应用内 `notify` 消息；其余登记了推送目标、权限至少为 approve 的设备，经中继发推送。Hub 发 `{"t":"push","to":[{"platform":"apns|fcm","token":…}],"title","body","badge","collapse"}`，Worker 用 Worker secrets 里的凭证调 APNs（ES256 JWT，HTTP/2 API）/ FCM HTTP v1（服务账号 JWT 换 OAuth 令牌），回 `push_result`；失效的 token 由 Hub 自动清除。内容只允许摘要（标题 ≤ 64、正文 ≤ 180 字符，例如"2 approvals waiting"），每房间每 10 分钟最多 120 条。
+Hub 有待审批时（`paddock hub` 或托管 Hub 的桌面 App 每 3 秒查 agentd `/v1/approvals`，发现新审批时；App 里关掉 设置 › 通知 › 审批 则不发）：已连接的设备收到应用内 `notify` 消息；其余登记了推送目标、权限至少为 approve 的设备，经中继发推送。Hub 发 `{"t":"push","to":[{"platform":"apns|fcm","token":…}],"title","body","badge","collapse"}`，Worker 用 Worker secrets 里的凭证调 APNs（ES256 JWT，HTTP/2 API）/ FCM HTTP v1（服务账号 JWT 换 OAuth 令牌），回 `push_result`；失效的 token 由 Hub 自动清除。公开内容是简短摘要，每房间每 10 分钟最多 120 条。
+
+新版手机通过配对后的加密连接登记设备为该 Hub 生成的 256 位预览密钥及语言。Hub 用 AES-GCM 为每个接收设备加密一行中英文事件详情。中继将密文交给 APNs 通知服务扩展或 FCM 数据消息处理器。解密失败时显示手机语言的简短提示。旧 Hub 或旧手机继续用原有摘要。
+
+iOS 发布需给 `ing.paddock.app` 和 `ing.paddock.app.NotificationService` 开启同一个 `group.ing.paddock.app.push` App Group，并在发布工作流配置更新后的 `IOS_PROFILE` 与 `IOS_NOTIFICATION_PROFILE`。Android 构建可以用仓库变量 `PADDOCK_FIREBASE_PUSH` 提供公开的 Firebase 客户端 JSON（`projectId`、`appId`、`apiKey`、`senderId`）。服务账号只在中继保存。
 
 ### 10.8 部署中继（以后放到 paddock.ing 域名下）
 

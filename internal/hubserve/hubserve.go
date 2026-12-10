@@ -412,6 +412,11 @@ func PushText(kind string, n int) (body, collapse string, ok bool) {
 // push to the others, if the Hub's Notify option wants that kind. The push
 // leaves the icon's badge alone. It returns how many devices were reached.
 func (h *Hub) Notify(ctx context.Context, kind string, n int) (int, error) {
+	return h.NotifyPreview(ctx, kind, n, nil)
+}
+
+// NotifyPreview includes localized event text for phones that registered a preview key.
+func (h *Hub) NotifyPreview(ctx context.Context, kind string, n int, preview *remote.PushPreview) (int, error) {
 	body, collapse, ok := PushText(kind, n)
 	if !ok || kind == KindApprovals || n <= 0 {
 		return 0, nil
@@ -419,7 +424,7 @@ func (h *Hub) Notify(ctx context.Context, kind string, n int) (int, error) {
 	if h.notify != nil && !h.notify(kind) {
 		return 0, nil
 	}
-	return h.Server.Notify(ctx, remote.Notification{Title: "Paddock", Body: body, Collapse: collapse, Kind: kind, KeepBadge: true})
+	return h.Server.Notify(ctx, remote.Notification{Title: "Paddock", Body: body, Collapse: collapse, Kind: kind, KeepBadge: true, Preview: preview})
 }
 
 // RunningAgents counts the agents running on this machine (agentd at
@@ -449,7 +454,7 @@ func RunningAgents(ctx context.Context, addr string) (int, error) {
 // in-app to connected ones, a push through the relay to the others.
 func watchApprovals(ctx context.Context, srv *remote.Server, o Options, log *slog.Logger) {
 	c := remote.Local(remote.LocalOptions{Agentd: o.Agentd})
-	last := 0
+	previous := map[string]bool{}
 	t := time.NewTicker(o.ApprovalsEvery)
 	defer t.Stop()
 	for {
@@ -458,23 +463,55 @@ func watchApprovals(ctx context.Context, srv *remote.Server, o Options, log *slo
 			return
 		case <-t.C:
 		}
-		var pending []json.RawMessage
+		var pending []agentd.Approval
 		rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		err := c.Get(rctx, "http://agentd/v1/approvals", &pending)
 		cancel()
 		if err != nil {
 			continue
 		}
-		if n := len(pending); n > last && (o.Notify == nil || o.Notify("approvals")) {
+		current := make(map[string]bool, len(pending))
+		var fresh *agentd.Approval
+		for i := range pending {
+			approval := &pending[i]
+			current[approval.ID] = true
+			if !previous[approval.ID] && (fresh == nil || approval.Created.After(fresh.Created)) {
+				fresh = approval
+			}
+		}
+		previous = current
+		if n := len(pending); fresh != nil && (o.Notify == nil || o.Notify("approvals")) {
 			body := "1 approval waiting"
 			if n > 1 {
 				body = fmt.Sprintf("%d approvals waiting", n)
 			}
 			nctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			reached, err := srv.Notify(nctx, remote.Notification{Title: "Paddock", Body: body, Badge: n, Collapse: "approvals", Kind: KindApprovals, Need: pairing.PermApprove})
+			reached, err := srv.Notify(nctx, remote.Notification{Title: "Paddock", Body: body, Badge: n, Collapse: "approvals", Kind: KindApprovals, Need: pairing.PermApprove, Preview: approvalPreview(*fresh)})
 			cancel()
 			log.Info("approvals waiting", "count", n, "notified", reached, "err", err)
 		}
-		last = len(pending)
 	}
+}
+
+func approvalPreview(ap agentd.Approval) *remote.PushPreview {
+	name := ap.Name
+	if name == "" {
+		name = ap.AgentName
+	}
+	if name == "" {
+		name = ap.Agent
+	}
+	title := remote.PreviewTitle(name, ap.ProjectName, ap.TaskTitle)
+	detail := ap.Title
+	if detail == "" {
+		detail = ap.ToolCall.Title
+	}
+	english, chinese := "Waiting for approval", "等待审批"
+	if ap.Question != nil {
+		english, chinese = "Asked you a question", "向你提了问题"
+		if ap.Question.Message != "" {
+			detail = ap.Question.Message
+		}
+	}
+	return remote.NewPushPreview(title, english, chinese, detail)
 }

@@ -6,7 +6,8 @@
 # Secrets:
 #   IOS_CERTIFICATE              base64 of the Apple Distribution .p12
 #   IOS_CERTIFICATE_PASSWORD
-#   IOS_PROFILE                  base64 of the "Paddock App Store" provisioning profile
+#   IOS_PROFILE                  app profile with group.ing.paddock.app.push
+#   IOS_NOTIFICATION_PROFILE     NotificationService extension profile with the same group
 #   APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER   (as for release.yml)
 name: iOS
 
@@ -36,6 +37,7 @@ jobs:
           IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
           IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+          IOS_NOTIFICATION_PROFILE: ${{ secrets.IOS_NOTIFICATION_PROFILE }}
         run: |
           keychain="$RUNNER_TEMP/ios.keychain-db"
           password="$(openssl rand -base64 24)"
@@ -47,9 +49,11 @@ jobs:
           rm "$RUNNER_TEMP/dist.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
           security list-keychains -d user -s "$keychain" login.keychain
+          test -n "$IOS_NOTIFICATION_PROFILE"
           for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$d"
             echo "$IOS_PROFILE" | base64 --decode > "$d/paddock-appstore.mobileprovision"
+            echo "$IOS_NOTIFICATION_PROFILE" | base64 --decode > "$d/paddock-notification.mobileprovision"
           done
       - name: Build number
         # Every upload needs a new CFBundleVersion: the run number, set in
@@ -57,6 +61,9 @@ jobs:
         run: |
           jq --arg n "${{ github.run_number }}" '.ios.buildNumber = $n' mygo.json > "$RUNNER_TEMP/mygo.json"
           mv "$RUNNER_TEMP/mygo.json" mygo.json
+          jq '.ios.extensions = [{"path": "build/NotificationService.appex"}]' mygo.json > "$RUNNER_TEMP/mygo-extension.json"
+          mv "$RUNNER_TEMP/mygo-extension.json" mygo.json
+          sh mobilepush/extension/build.sh build/NotificationService.appex
           jq -r '.version + " (" + .ios.buildNumber + ")"' mygo.json
       - name: Build
         run: go tool mygo build -platform ios
