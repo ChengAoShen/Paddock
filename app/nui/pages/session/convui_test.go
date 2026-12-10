@@ -127,7 +127,7 @@ func convApp(t *testing.T, src client.Source, lang string) *nui.App {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
 	t.Cleanup(a.Close)
-	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
+	a.SaveSettings(func(s *nui.Settings) { s.Language = lang; s.TurnsOpen = true })
 	return a
 }
 

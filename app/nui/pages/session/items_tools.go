@@ -77,6 +77,7 @@ func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolC
 				Shrink(2).MaxWidth(260).Tooltip(tc.Locations[0])
 		}
 		ui.Spacer(c)
+		apMarkView(c, st, key) // approvalmarks.go
 		if dur > 0 {
 			ui.Text(c, nui.DurationText(dur)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
 		}

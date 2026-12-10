@@ -224,8 +224,10 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 				break
 			}
 			verdict := zh(strings.ReplaceAll(r.Kind, "_", " "))
+			it.Answer = r.Kind
 			if r.Outcome == "cancelled" {
 				verdict = zh("cancelled")
+				it.Answer = "cancelled"
 			}
 			if r.By == "secretary" { // the secretary answered it for the person (secretary.go)
 				verdict += zh(" (by Secretary Bot)")

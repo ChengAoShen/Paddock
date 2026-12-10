@@ -74,6 +74,13 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if len(st.earlier) > 0 {
 		items = append(append(make([]client.Item, 0, len(st.earlier)+len(shown)), st.earlier...), shown...)
 	}
+	// An answered approval is a mark on its call's row, not an item
+	// (approvalmarks.go): the rows (and a search) go without them, so the
+	// calls on either side fold into one run. all keeps them, for what
+	// reads the items as they came (older pages, the selection).
+	anchored := anchoredItems(ss, w)
+	all := items
+	items, st.marks = approvalMarks(items, anchored)
 	// A search covers the items, not what is drawn: those before the
 	// window are read a page at a time until it has all it can.
 	searching := false
@@ -82,7 +89,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		searching = st.find.q != "" && hasOlder && history && !st.noMore && st.find.pages < maxFindPages
 		if searching && !st.loadingOlder {
 			st.find.pages++
-			loadOlder(p, st, items)
+			loadOlder(p, st, all)
 		}
 	}
 	// The approval strip's Show goes to the approval's card (dock.go), as
@@ -111,11 +118,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 	}
 	sec := isSecretary(d.Agent)
-	anchored := anchoredItems(ss, w)
 	var heads map[int]*turn
 	var hidden map[int]bool
-	if !sec && p.App.Settings().FoldTurns {
-		heads, hidden = turnsOf(items, st, w) // turns.go
+	if !sec && !p.App.Settings().TurnsOpen {
+		heads, hidden = turnsOf(items, st, w, d.Busy) // turns.go
 	}
 	var files map[int][]fileSum
 	if !sec {
@@ -243,7 +249,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	st.list.FollowAnimation = &ui.Smooth
 	if hasOlder && history && !st.noMore && !st.loadingOlder {
 		if first, lastV := st.list.Visible(); first == 0 && lastV > 0 {
-			loadOlder(p, st, items)
+			loadOlder(p, st, all)
 		}
 	}
 
@@ -272,7 +278,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				ui.Row(c).Justify(ui.Center).Children(func() {
 					b := nui.Btn(c, nui.T("Load earlier messages"), "restore", nui.BtnGhost, nui.BtnSm).Disabled(st.loadingOlder)
 					if b.Clicked() {
-						loadOlder(p, st, items)
+						loadOlder(p, st, all)
 					}
 				})
 			case rowItem:
@@ -316,7 +322,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 			}
 			st.selText = strings.TrimSpace(strings.Join(parts, "\n"))
-			st.selItems = itemsOf(items, parts)
+			st.selItems = itemsOf(all, parts)
 			shown = st.selText != "" && !list.Selecting() && full
 		}
 		if shown != st.selShown {
@@ -332,7 +338,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 	})
-	dock(c, p, st, d, w, items) // dock.go: approvals, queue, work
+	dock(c, p, st, d, w) // dock.go: approvals, plan, queue, goal
 	composerView(c, p, st, d, w)
 }
 
@@ -686,9 +692,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				}
 			}
 		}
-		if it.Quiet {
-			// Answered by a rule or the mode: a faint line, not a card.
-			quietLine(c, "checkmark.shield", it.Text, "")
+		if it.Approval == "" {
+			// Answered, with no call of its own to mark (approvalmarks.go):
+			// one faint line, the command cut to its first line.
+			quietLine(c, "checkmark.shield", answeredLine(it), it.Text)
 			return
 		}
 		nui.Card(c).Padding(10, 12).BorderColor(k.Orange.Alpha(.55)).Children(func() {

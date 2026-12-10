@@ -55,7 +55,7 @@ func TestAllowanceContinueIsQuiet(t *testing.T) {
 			d.Busy, d.Items = false, allowanceItems(now, false)
 		}}
 	}, "/session/a-docs", false)
-	a.SaveSettings(func(s *nui.Settings) { s.FoldTurns = true })
+	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false })
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 3)
 	if tt.HasText("The model's allowance is back. Continue where you left off.") {

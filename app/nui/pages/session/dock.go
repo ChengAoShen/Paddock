@@ -16,14 +16,18 @@ import (
 // Between the conversation and the composer, each taking no room when it
 // has nothing to show: a line pointing to the approvals waiting for the
 // person (answered on their cards in the conversation), the agent's plan,
-// the messages queued for the next turn, and the work strip (the working
-// line with Stop, the goal).
+// and the goal. The messages queued sit on the composer's top edge, the
+// working line and Stop in its bottom row (worknow.go); without a
+// composer they are strips here.
 
 // dock is the strips.
-func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, items []client.Item) {
+func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	aps := waitingHere(d, w)
-	working := d.Busy || d.Agent.Status == client.StatusRunning
-	if len(aps) == 0 && len(d.Plan) == 0 && len(d.Queue) == 0 && !working && d.Goal == nil {
+	// The queue and the working line are the composer's, when it shows.
+	own := !composerShown(d, w)
+	queue := own && len(d.Queue) > 0
+	working := own && (d.Busy || d.Agent.Status == client.StatusRunning)
+	if len(aps) == 0 && len(d.Plan) == 0 && !queue && !working && d.Goal == nil {
 		return
 	}
 	pad := float32(24)
@@ -40,11 +44,14 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 			if len(d.Plan) > 0 {
 				planStrip(c, st, d.Plan)
 			}
-			if len(d.Queue) > 0 {
+			if queue {
 				queueTray(c, p, st, d, full)
 			}
-			if working || d.Goal != nil {
-				workStrip(c, p, st, d, items, working, full)
+			if working {
+				workFallback(c, st, d) // worknow.go
+			}
+			if d.Goal != nil {
+				stripBox(c).Label(nui.T("Goal")).Children(func() { goalRow(c, p, st, d, full) })
 			}
 		})
 	})
@@ -187,31 +194,6 @@ func planStrip(c *ui.Context, st *state, plan []client.PlanEntry) {
 	})
 }
 
-// workStrip is the working line with Stop, and the goal with its round
-// and its own buttons (background.go has the goal's dialogs).
-func workStrip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, items []client.Item, working, full bool) {
-	k := nui.Tok(c)
-	stripBox(c).Label(nui.T("Work")).Children(func() {
-		if working {
-			stripRow(c).Children(func() {
-				workLine(c, st, items)
-				if full {
-					b := nui.Btn(c, nui.T("Stop"), "stop", nui.BtnGhost, nui.BtnSm).Shrink(0).Tooltip(nui.T("Stop") + " (Esc)")
-					if b.Clicked() {
-						control(p, d.Agent.ID, "cancel")
-					}
-				}
-			})
-		}
-		if d.Goal != nil {
-			if working {
-				ui.Box(c).Height(1).Margin(0, 12).Background(k.Hairline)
-			}
-			goalRow(c, p, st, d, full)
-		}
-	})
-}
-
 // queueTray is the messages waiting for their turn, a line each: the
 // first few, then how many more. Each can be sent now (into the running
 // turn when the agent takes that, else the turn stops for it), moved,
@@ -219,10 +201,15 @@ func workStrip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, i
 // or taken back for good. Paused (the turn was stopped), its head says so
 // with Resume.
 func queueTray(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, full bool) {
+	stripBox(c).Label(nui.T("Queued")).Padding(2, 0).Children(func() { queueLines(c, p, st, d, full) })
+}
+
+// queueLines are the queue tray's lines: its head, then a line a message.
+func queueLines(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, full bool) {
 	k := nui.Tok(c)
 	q := d.Queue
 	id := d.Agent.ID
-	stripBox(c).Label(nui.T("Queued")).Padding(2, 0).Children(func() {
+	{
 		stripRow(c).MinHeight(26).Children(func() {
 			paused := d.QueuePaused && !(d.SignIn != nil && d.SignIn.Held)
 			icon, head := "clock", nui.T("Queued")
@@ -252,5 +239,5 @@ func queueTray(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, f
 			}
 			queuedLine(c.Key("q"+q[i].ID), p, st, d, &q[i], i, len(q), full)
 		}
-	})
+	}
 }

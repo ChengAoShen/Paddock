@@ -10,11 +10,11 @@ import (
 )
 
 // A finished turn folds to what it came to: the person's message, one
-// line "Worked for 4 min ›", and the agent's last reply (with an error, an
-// approval still waiting, a deliverable). The line opens the work again.
-// The last turn never folds, the one running least of all. Turns fold only
-// when the setting "Fold finished turns" (the header's ⋯) is on; it is off
-// by default.
+// line "Worked for 4 min · 32 steps ›", and the agent's last reply (with
+// an error, a step that failed or still runs, an approval still waiting, a
+// deliverable). The line opens the work again. The turn running never
+// folds. Turns fold unless the setting "Fold finished turns" (the
+// header's ⋯) is turned off.
 
 // turn is a turn of the conversation, from the person's message (head,
 // an index of items) to before the next.
@@ -22,12 +22,13 @@ type turn struct {
 	head, end int
 	key       string        // where its open state is kept
 	took      time.Duration // from the message to its last item; 0 unknown
+	steps     int           // its calls and the teammates it started
 	open      bool
 }
 
-// turnsOf are the turns of items that fold (not the last), and the items
-// a folded one hides.
-func turnsOf(items []client.Item, st *state, w *client.Workspace) (map[int]*turn, map[int]bool) {
+// turnsOf are the turns of items that fold (not one running), and the
+// items a folded one hides.
+func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (map[int]*turn, map[int]bool) {
 	var starts []int
 	for i := range items {
 		if it := &items[i]; it.Kind == "user" && !it.Steered {
@@ -35,7 +36,10 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace) (map[int]*turn
 		}
 	}
 	heads, hidden := map[int]*turn{}, map[int]bool{}
-	for n := 0; n+1 < len(starts); n++ { // the last turn stays open
+	if !busy {
+		starts = append(starts, len(items)) // the last turn is over too
+	}
+	for n := 0; n+1 < len(starts); n++ {
 		t := &turn{head: starts[n], end: starts[n+1], key: items[starts[n]].ID + "\x00turn"}
 		keep := kept(items, t, w)
 		var hide []int
@@ -46,6 +50,11 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace) (map[int]*turn
 		}
 		if len(hide) == 0 {
 			continue // nothing to fold away
+		}
+		for i := t.head + 1; i < t.end; i++ {
+			if it := &items[i]; it.Kind == "tool" || it.Kind == "subagent" {
+				t.steps++
+			}
 		}
 		for i := t.end - 1; i > t.head; i-- {
 			if at := items[i].Time; !at.IsZero() && !items[t.head].Time.IsZero() {
@@ -72,7 +81,8 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace) (map[int]*turn
 }
 
 // kept are the items of a turn that show when it is folded: its last
-// reply, its errors, its deliverables and the approvals still waiting.
+// reply, its errors, its steps that failed or still run, its deliverables
+// and the approvals still waiting.
 func kept(items []client.Item, t *turn, w *client.Workspace) map[int]bool {
 	keep := map[int]bool{}
 	for i := t.end - 1; i > t.head; i-- {
@@ -86,6 +96,8 @@ func kept(items []client.Item, t *turn, w *client.Workspace) map[int]bool {
 		switch {
 		case it.Kind == "error", it.Kind == "deliverable":
 			keep[i] = true
+		case it.Kind == "tool" && it.Tool != nil && it.Tool.Status != "completed":
+			keep[i] = true // failed, or still running
 		case it.Approval != "" && w != nil:
 			for _, ap := range w.Approvals {
 				if ap.ID == it.Approval {
@@ -104,6 +116,12 @@ func turnLine(c *ui.Context, st *state, t *turn) {
 	label := nui.T("Show the work")
 	if t.took >= time.Second {
 		label = nui.T("Worked for {0}", spanText(t.took))
+	}
+	switch {
+	case t.steps == 1:
+		label += " · " + nui.T("1 step")
+	case t.steps > 1:
+		label += " · " + nui.T("{0} steps", t.steps)
 	}
 	ui.Row(c).Children(func() {
 		b := ui.ButtonBase(c).Gap(4).Padding(2, 8).Margin(0, -8).Radius(nui.RBtn).Shrink(1).MinWidth(0).Label(label).Expanded(t.open)

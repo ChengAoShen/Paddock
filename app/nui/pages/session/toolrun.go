@@ -46,8 +46,13 @@ func stepRunAt(items []client.Item, i int, anchored map[string]bool, busy bool) 
 	return j, n >= minRun
 }
 
-// foldableStep tells whether an item may fold into a run.
+// foldableStep tells whether an item may fold into a run. A teammate
+// started by a delegate call folds as a step: the call is done, whatever
+// the teammate does next is in its own conversation.
 func foldableStep(it *client.Item, anchored map[string]bool) bool {
+	if teammate(it) {
+		return !anchored[it.ID]
+	}
 	if it.Kind != "tool" || it.Tool == nil || anchored[it.ID] || it.Approval != "" {
 		return false
 	}
@@ -80,10 +85,23 @@ func anchoredItems(ss *client.SplitState, w *client.Workspace) map[string]bool {
 	return m
 }
 
+// teammate tells whether an item is a teammate a delegate call started
+// (a session of its own), or the call itself.
+func teammate(it *client.Item) bool {
+	if it.Kind == "subagent" && it.Sub != nil && it.Sub.SessionID != "" {
+		return true
+	}
+	return it.Kind == "tool" && it.Tool != nil && client.IsDelegate(it.Tool.Title)
+}
+
 // stepWords is the plain line for a run of steps.
 func stepWords(run []*client.Item) string {
 	n := map[string]int{}
 	for _, it := range run {
+		if teammate(it) {
+			n["team"]++
+			continue
+		}
 		if it.Tool == nil {
 			continue // a thought
 		}
@@ -104,6 +122,7 @@ func stepWords(run []*client.Item) string {
 			out = append(out, nui.T(many, n[kind]))
 		}
 	}
+	add("team", "Started a teammate", "Started {0} teammates")
 	add("execute", "Ran a command", "Ran {0} commands")
 	add("read", "Read a file", "Read {0} files")
 	add("search", "Searched once", "Searched {0} times")

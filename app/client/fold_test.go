@@ -282,4 +282,7 @@ func TestFoldPaddockToolAnswerHidden(t *testing.T) {
 	if len(kinds) != 2 || kinds[0] != "tool:" || kinds[1] != "permission:Read a.go · allow once (auto)" {
 		t.Fatalf("items %q", kinds)
 	}
+	if it := f.c.window()[1]; it.Answer != "allow_once" || !it.Quiet {
+		t.Errorf("answer %q quiet %v", it.Answer, it.Quiet)
+	}
 }

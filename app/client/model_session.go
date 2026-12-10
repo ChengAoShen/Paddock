@@ -144,7 +144,10 @@ type Item struct {
 	Review      *Review      `json:"review,omitempty"`      // a review's findings (background.go)
 	Deliverable string       `json:"deliverable,omitempty"` // its id
 	Approval    string       `json:"approval,omitempty"`    // its id, while pending
-	Duration    float64      `json:"duration,omitempty"`    // seconds, of thoughts and tool calls
+	// Answer is how a permission was answered, once it was: allow_once,
+	// allow_always, reject_once, reject_always or cancelled.
+	Answer   string  `json:"answer,omitempty"`
+	Duration float64 `json:"duration,omitempty"` // seconds, of thoughts and tool calls
 	// Note makes a notice a quiet line the page words itself; Text says
 	// the same in English, for what reads the items as text.
 	Note *Note `json:"note,omitempty"`

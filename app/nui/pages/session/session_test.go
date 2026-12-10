@@ -35,6 +35,7 @@ func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
+	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = true }) // the tests read the work
 	return a, m
 }
 

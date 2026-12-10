@@ -21,7 +21,10 @@ type composer struct {
 	ats     nui.Attachments
 	sel     int // the slash or mention menu's highlighted row
 	sending bool
-	sent    *sentMsg // the message last sent, until the Hub has it
+	// stopHold: Send was clicked and the round button became Stop under
+	// the pointer; Stop takes no click until the pointer has left it.
+	stopHold bool
+	sent     *sentMsg // the message last sent, until the Hub has it
 
 	// Asked by a key between frames, done by the next frame: insert the
 	// highlighted mention.
@@ -235,7 +238,16 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	stopped := a.Status == client.StatusStopped || a.Status == "exited"
 	working := a.Status == client.StatusRunning || d.Busy
 	outer.Children(func() {
+		// The messages queued sit on the composer's top edge, part of it
+		// (worknow.go).
+		queued := len(d.Queue) > 0
+		if queued {
+			queueOnComposer(c, p, st, d)
+		}
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
+		if queued {
+			box.Radius(0, 0, 22, 22)
+		}
 		cp.ats.Drop(c, p.App, box)
 		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
 		// A narrow composer's pills are their icons (last frame's width).
@@ -245,8 +257,8 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			nui.AttachmentsView(c, &cp.ats)
 			input(c, p, st, d, stopped, working)
 			row := ui.Row(c).Gap(8).MinWidth(0)
-			pillsCut[a.ID] = row.Truncated()
 			if p.Phone {
+				pillsCut[a.ID] = row.Truncated()
 				row.Gap(4) // two attach buttons and three pills in a phone's width
 			}
 			row.Children(func() {
@@ -285,9 +297,18 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					// pills, as their 44 high touch areas do (touchPill).
 					ui.Row(c).Gap(4).MinWidth(0).Shrink(1).Clip().Padding(8, 0).Margin(-8, 0).Children(pills)
 				} else {
-					pills()
+					// The pills in a row of their own: whether their text is
+					// cut is theirs, not the working line's beside them (which
+					// is cut to the room left, worknow.go).
+					pr := ui.Row(c).Gap(8).MinWidth(0).Shrink(1)
+					pillsCut[a.ID] = pr.Truncated()
+					pr.Children(pills)
 				}
-				ui.Spacer(c)
+				if working {
+					composerWork(c, p, st, d) // worknow.go
+				} else {
+					ui.Spacer(c)
+				}
 				if stopped && a.HandedTo != "" {
 					if nui.Btn(c, nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnSm).Clicked() {
 						p.Go("/session/" + a.HandedTo)
@@ -299,15 +320,20 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 				switch {
 				default:
-					// A turn that runs is stopped from the work strip above
-					// (dock.go); Send here says how what is typed goes.
+					// While a turn runs the button is Stop; with a draft, Send
+					// says how what is typed goes (Stop and send in its menu).
 					if working && !cp.empty() {
 						sendWorking(c, p, st, d)
+						break
+					}
+					if working && !cp.sending {
+						stopBtn(c, p, st, d) // worknow.go
 						break
 					}
 					b := roundBtn(c, "arrow.up", nui.T("Send"), cp.sending || cp.empty())
 					b.Tooltip(nui.T("Send") + " (⏎)")
 					if b.Clicked() && !cp.sending && !cp.empty() {
+						cp.stopHold = true
 						send(p, st, d)
 					}
 				}
