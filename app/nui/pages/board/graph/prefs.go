@@ -208,6 +208,16 @@ func InputFrom(w *client.Workspace, pr Prefs, keep map[string]bool, order map[st
 	for _, s := range statusNames {
 		names["s:"+s[0]] = nui.T(s[1])
 	}
+	// a tree's title is its team's name as the sidebar says it: its task,
+	// or, for a task the Hub named after its repository, its lead and
+	// when it started (a rename of the lead wins)
+	for _, a := range w.Agents {
+		if a.TaskID != "" && (a.Role == client.RoleLead || a.ParentID == "") && a.Role != client.RoleSubagent && !nui.IsHistory(a) {
+			if _, ok := names["t:"+a.TaskID]; !ok || a.Role == client.RoleLead {
+				names["t:"+a.TaskID] = nui.TeamName(w, a)
+			}
+		}
+	}
 	var wfs []WorkflowRef
 	for _, f := range w.Workflows {
 		wfs = append(wfs, WorkflowRef{ID: f.ID, ProjectID: f.ProjectID, TaskID: f.TaskID, Title: f.Title})

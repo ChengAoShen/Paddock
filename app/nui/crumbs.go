@@ -111,7 +111,10 @@ func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client
 // repository when it was given none, so a second conversation in a
 // project read as another row named after the project: it says its agent
 // and when it started instead.
-func teamName(w *client.Workspace, ag client.Agent) string {
+func teamName(w *client.Workspace, ag client.Agent) string { return TeamName(w, ag) }
+
+// TeamName is teamName for the pages (the board's trees say it too).
+func TeamName(w *client.Workspace, ag client.Agent) string {
 	name := RoleName(ag)
 	if ag.Origin != "" || ag.NameSource == "user" {
 		return name

@@ -53,6 +53,9 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 	if task != nil {
 		title = task.Title
 	}
+	if n := inp.Names["t:"+tid]; n != "" {
+		title = n
+	}
 	tree := &Group{Key: tk, Level: "tree", Title: title, Status: statusOf(list, approvals), Collapsed: !open,
 		Agents: list, TaskID: tid, Pinned: slices.Contains(inp.PinTop, base)}
 	for _, a := range list {
