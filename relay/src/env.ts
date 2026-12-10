@@ -13,6 +13,11 @@ export interface Env {
   RATE_FRAMES_PER_SECOND?: string;
   RATE_BYTES_PER_SECOND?: string;
   PUSH_PER_10_MIN?: string;
+  // Messages a room may receive in a UTC day before its Hub is told
+  // ({"t":"limit"}) to prefer direct routes. Forwarding goes on.
+  ROOM_DAILY_MESSAGES?: string;
+  // Reads per-room counts at GET /v1/admin/rooms/{hubId} (secret).
+  ADMIN_TOKEN?: string;
 
   APNS_TOPIC?: string;
   APNS_TEAM_ID?: string;

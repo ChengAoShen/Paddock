@@ -593,7 +593,11 @@ func (s *Server) hubAPI() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /v1/whoami", func(w http.ResponseWriter, r *http.Request) {
 		d, _ := DeviceFrom(r)
-		writeJSON(w, Whoami{Device: d, Hub: WhoamiHub{ID: s.opts.Hub.ID(), Name: s.opts.Hub.Name, HubSelf: s.opts.Self}})
+		s.mu.Lock()
+		link := s.link
+		s.mu.Unlock()
+		writeJSON(w, Whoami{Device: d, Hub: WhoamiHub{ID: s.opts.Hub.ID(), Name: s.opts.Hub.Name, HubSelf: s.opts.Self,
+			RelayLimit: link != nil && link.LimitReached()}})
 	})
 	m.HandleFunc("PUT /v1/push", func(w http.ResponseWriter, r *http.Request) {
 		d, _ := DeviceFrom(r)

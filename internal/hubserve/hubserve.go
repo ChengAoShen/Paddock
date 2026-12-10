@@ -197,6 +197,10 @@ func (h *Hub) Addrs() []string { return Addrs(h.Listen, h.Port) }
 // RelayOnline reports whether the relay link is up.
 func (h *Hub) RelayOnline() bool { return h.link != nil && h.link.Online() }
 
+// RelayLimitReached reports whether the relay said today that this Hub's
+// room passed its daily share of relayed messages.
+func (h *Hub) RelayLimitReached() bool { return h.link != nil && h.link.LimitReached() }
+
 // Done is closed once the Hub has stopped.
 func (h *Hub) Done() <-chan struct{} { return h.done }
 

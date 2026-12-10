@@ -24,11 +24,41 @@ import { MAX_OFFER_TTL, OFFER_ID, pinOf } from "./rendezvous";
 //   {"t":"offer","id":…,"offer":"<offer id>","until":unix}   (rendezvous.ts)
 // and gets {"t":"push_result","id":…,"results":[…]} / {"t":"ack","id":…}
 // or {"t":"error","id":…,"error":…}.
+//
+// Every message the room receives is a billed request of its Durable
+// Object, and this relay is shared by every Paddock user. The room counts
+// them per UTC day (in memory, written to storage every COUNT_FLUSH
+// messages and when a socket closes: not a storage write per message).
+// Past ROOM_DAILY_MESSAGES the Hub is told, once a day and again when it
+// reconnects, {"t":"limit","day":"YYYY-MM-DD","count":…,"cap":…} so its
+// devices prefer direct routes; forwarding goes on. Hubs from before it
+// ignore the message. The count is logged when the limit is passed and
+// when a day ends, and read at GET /v1/admin/rooms/{hubId} (index.ts).
 
 const OP_SEND = 1;
 const OP_UP = 2;
 const OP_DOWN = 3;
 const MAX_FRAME = 70 * 1024;
+const COUNT_FLUSH = 250;
+
+export interface RoomStats {
+  day: string;
+  count: number;
+  cap: number;
+  limited: boolean;
+  hub: boolean;
+  devices: number;
+}
+
+interface DayCount {
+  day: string;
+  count: number;
+  told: boolean;
+}
+
+function utcDay(t = Date.now()): string {
+  return new Date(t).toISOString().slice(0, 10);
+}
 
 interface Attachment {
   role: "hub" | "device";
@@ -39,6 +69,10 @@ interface Attachment {
 
 export class Room extends DurableObject<Env> {
   private buckets = new Map<string, { frames: Bucket; bytes: Bucket }>();
+  // Today's message count (null until read from storage after a wake),
+  // and how many of it are not written yet.
+  private daily: DayCount | null = null;
+  private unsaved = 0;
   // Tests replace this to observe pushes.
   pushFetch: Fetch = (...a) => fetch(...a);
 
@@ -57,6 +91,7 @@ export class Room extends DurableObject<Env> {
       fps: num(e.RATE_FRAMES_PER_SECOND, 400),
       bps: num(e.RATE_BYTES_PER_SECOND, 8 << 20),
       pushes: num(e.PUSH_PER_10_MIN, 120),
+      dailyCap: num(e.ROOM_DAILY_MESSAGES, 20000),
     };
   }
 
@@ -97,6 +132,8 @@ export class Room extends DurableObject<Env> {
         if (a) this.safeSend(server, peerFrame(OP_UP, a.peer));
       }
       await this.flush("hub", server);
+      const d = await this.today();
+      if (d.count > this.cfg.dailyCap) this.tellLimit(server, d);
     } else {
       const hub = this.hub();
       if (hub) this.safeSend(hub, peerFrame(OP_UP, peer));
@@ -136,6 +173,7 @@ export class Room extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, msg: ArrayBuffer | string): Promise<void> {
+    await this.count();
     const a = this.att(ws);
     if (!a) return;
     if (a.exp && a.exp <= Date.now() / 1000) {
@@ -171,6 +209,7 @@ export class Room extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
     this.gone(ws);
+    await this.saveCount();
     try {
       ws.close(code === 1005 || code === 1006 ? 1000 : code, reason);
     } catch {}
@@ -188,6 +227,62 @@ export class Room extends DurableObject<Env> {
     const still = this.ctx.getWebSockets("peer:" + a.peer).some((w) => w !== ws && w.readyState === WebSocket.OPEN);
     const hub = this.hub();
     if (!still && hub) this.safeSend(hub, peerFrame(OP_DOWN, a.peer));
+  }
+
+  // --- the daily message count ---
+
+  private async today(): Promise<DayCount> {
+    if (!this.daily) {
+      this.daily = (await this.ctx.storage.get<DayCount>("daily")) ?? { day: utcDay(), count: 0, told: false };
+    }
+    const day = utcDay();
+    if (this.daily.day !== day) {
+      const prev = this.daily;
+      if (prev.count) console.log(JSON.stringify({ room: await this.name(), day: prev.day, messages: prev.count }));
+      this.daily = { day, count: 0, told: false };
+      this.unsaved = 1; // written with the next count
+    }
+    return this.daily;
+  }
+
+  private async count() {
+    const d = await this.today();
+    d.count++;
+    if (++this.unsaved >= COUNT_FLUSH) await this.saveCount();
+    if (d.count > this.cfg.dailyCap && !d.told) {
+      d.told = true;
+      console.log(JSON.stringify({ room: await this.name(), day: d.day, messages: d.count, limit: this.cfg.dailyCap }));
+      const hub = this.hub();
+      if (hub) this.tellLimit(hub, d);
+      await this.saveCount();
+    }
+  }
+
+  private async saveCount() {
+    if (!this.daily || !this.unsaved) return;
+    this.unsaved = 0;
+    await this.ctx.storage.put("daily", this.daily);
+  }
+
+  private tellLimit(ws: WebSocket, d: DayCount) {
+    this.reply(ws, { t: "limit", day: d.day, count: d.count, cap: this.cfg.dailyCap });
+  }
+
+  private async name(): Promise<string> {
+    return (await this.ctx.storage.get<string>("room")) ?? this.ctx.id.toString();
+  }
+
+  // stats is the admin read (index.ts): an RPC, one request.
+  async stats(): Promise<RoomStats> {
+    const d = await this.today();
+    return {
+      day: d.day,
+      count: d.count,
+      cap: this.cfg.dailyCap,
+      limited: d.count > this.cfg.dailyCap,
+      hub: !!this.hub(),
+      devices: this.ctx.getWebSockets("device").length,
+    };
   }
 
   // --- buffering for offline peers ---

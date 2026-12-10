@@ -163,3 +163,62 @@ describe("push through the room", () => {
     expect(await h.json()).toMatchObject({ id: "p4", error: "push rate limit" }); // PUSH_PER_10_MIN=3
   });
 });
+
+describe("daily message count", () => {
+  it("counts a room's messages, tells its Hub past the cap once, and again on reconnect", async () => {
+    const hub = await newHub();
+    let h = await open(hub.id, "hub", await hub.sign("hub"));
+    const d = await open(hub.id, "device", await hub.sign("dev:phone", 3600));
+    await h.binary(); // UP
+    // ROOM_DAILY_MESSAGES=20 in vitest.config.ts; "ping" is answered by
+    // the runtime and not counted.
+    for (let i = 0; i < 5; i++) d.ws.send("ping");
+    for (let i = 0; i < 25; i++) d.ws.send(bytes("m" + i));
+    const limit = await h.json();
+    expect(limit).toMatchObject({ t: "limit", cap: 20, count: 21, day: new Date().toISOString().slice(0, 10) });
+    // Once: more messages bring no second notice.
+    for (let i = 0; i < 25; i++) h.ws.send(frame(1, "dev:phone", bytes("r" + i)));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(h.msgs.filter((m) => typeof m === "string")).toEqual([]);
+    const stub = env.ROOMS.get(env.ROOMS.idFromName(hub.id));
+    const stats = await stub.stats();
+    expect(stats).toMatchObject({ count: 50, cap: 20, limited: true, hub: true, devices: 1 });
+    // A Hub that comes back is told again.
+    h.ws.close(1000, "bye");
+    h = await open(hub.id, "hub", await hub.sign("hub"));
+    expect(await h.json()).toMatchObject({ t: "limit", cap: 20 });
+    // The count is kept in storage, not written for every message.
+    const saved = await runInDurableObject(stub, async (_r: Room, state) => state.storage.get<{ count: number }>("daily"));
+    expect(saved?.count).toBeGreaterThanOrEqual(21);
+  });
+
+  it("starts over on a new UTC day", async () => {
+    const hub = await newHub();
+    const h = await open(hub.id, "hub", await hub.sign("hub"));
+    h.ws.send(frame(1, "dev:away", bytes("x")));
+    await new Promise((r) => setTimeout(r, 50));
+    const stub = env.ROOMS.get(env.ROOMS.idFromName(hub.id));
+    await runInDurableObject(stub, async (r: Room) => {
+      (r as any).daily = { day: "2000-01-01", count: 99999, told: true };
+    });
+    expect(await stub.stats()).toMatchObject({ count: 0, limited: false });
+  });
+});
+
+describe("admin read", () => {
+  it("needs the admin token and gives the room's count", async () => {
+    const { SELF } = await import("cloudflare:test");
+    const hub = await newHub();
+    const h = await open(hub.id, "hub", await hub.sign("hub"));
+    h.ws.send(frame(1, "dev:away", bytes("x")));
+    h.ws.send(frame(1, "dev:away", bytes("y")));
+    await new Promise((r) => setTimeout(r, 50));
+    const url = `http://relay.test/v1/admin/rooms/${hub.id}`;
+    expect((await SELF.fetch(url)).status).toBe(404);
+    expect((await SELF.fetch(url, { headers: { Authorization: "Bearer wrong" } })).status).toBe(404);
+    expect((await SELF.fetch(url, { headers: { Authorization: "Bearer " + (await hub.sign("hub")) } })).status).toBe(404);
+    const r = await SELF.fetch(url, { headers: { Authorization: "Bearer test-admin" } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ count: 2, cap: 20, limited: false, hub: true, devices: 0 });
+  });
+});

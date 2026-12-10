@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -34,7 +35,15 @@ type Server struct {
 	old bool
 	// DropFrames, if set, decides to silently lose a frame (tests).
 	DropFrames func(toHub bool, p []byte) bool
+	// received counts the messages the relay received (each a billed
+	// request of the real relay's Durable Object, before Cloudflare's
+	// 20:1 ratio): binary, and text other than "ping".
+	received atomic.Int64
 }
+
+// Received is how many messages the relay received from the Hub and the
+// devices, protocol pings and text "ping" left out.
+func (s *Server) Received() int64 { return s.received.Load() }
 
 // New starts a fake relay.
 func New() *Server {
@@ -165,9 +174,13 @@ func (s *Server) runHub(ctx context.Context, ws *websocket.Conn) {
 			return
 		}
 		if typ == websocket.MessageText {
+			if string(p) != "ping" {
+				s.received.Add(1)
+			}
 			s.hubText(ctx, ws, p)
 			continue
 		}
+		s.received.Add(1)
 		if len(p) < 2 || p[0] != 1 || len(p) < 2+int(p[1]) {
 			continue
 		}
@@ -265,6 +278,7 @@ func (s *Server) runDevice(ctx context.Context, ws *websocket.Conn, peer string)
 			}
 			continue
 		}
+		s.received.Add(1)
 		if s.DropFrames != nil && s.DropFrames(true, p) {
 			continue
 		}
@@ -277,6 +291,17 @@ func (s *Server) runDevice(ctx context.Context, ws *websocket.Conn, peer string)
 		}
 		s.mu.Unlock()
 	}
+}
+
+// TellHub sends the connected Hub a text message, as the relay's control
+// messages ({"t":"limit"}) are sent.
+func (s *Server) TellHub(text string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hub == nil {
+		return false
+	}
+	return s.hub.Write(context.Background(), websocket.MessageText, []byte(text)) == nil
 }
 
 // Offers is how many short-code rendezvous Hubs opened (race-free).

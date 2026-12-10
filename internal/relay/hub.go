@@ -38,6 +38,19 @@ type HubLink struct {
 	accept chan *PeerConn
 	up     atomic.Bool
 	seq    atomic.Uint64
+
+	// limitDay is the UTC day ("2006-01-02") the relay said this room
+	// passed its daily share of messages ({"t":"limit"}).
+	limitDay atomic.Value
+}
+
+// LimitReached reports whether the relay said today (UTC, when its
+// counts start over) that this Hub's room passed its daily share of
+// relayed messages. The relay keeps forwarding; devices should use direct
+// routes where they can.
+func (h *HubLink) LimitReached() bool {
+	d, _ := h.limitDay.Load().(string)
+	return d != "" && d == time.Now().UTC().Format(time.DateOnly)
 }
 
 type chanKey struct {
@@ -169,9 +182,10 @@ func (h *HubLink) serve(ctx context.Context, ws *websocket.Conn) {
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())
 	go pinger(sctx, ws, func() time.Time { return time.Unix(0, last.Load()) })
-	// Resend what may have been lost while we were away, then keep
-	// resending anything left unacknowledged.
-	h.eachChan(func(c *PeerConn) { c.resend(true) })
+	// Resend what may have been lost while we were away (what the
+	// devices did not acknowledge by then), then keep resending anything
+	// left unacknowledged.
+	h.eachChan(func(c *PeerConn) { c.reconnected() })
 	go func() {
 		t := time.NewTicker(resendAfter())
 		defer t.Stop()
@@ -229,6 +243,10 @@ func (h *HubLink) handleFrame(peer string, payload []byte) {
 	if !ok {
 		return
 	}
+	if kind == chBatch {
+		unbatch(body, func(f []byte) { h.handleFrame(peer, f) })
+		return
+	}
 	key := chanKey{peer, sess}
 	h.mu.Lock()
 	pc := h.chans[key]
@@ -248,6 +266,7 @@ func (h *HubLink) handleFrame(peer string, payload []byte) {
 			pc.Close()
 			return
 		}
+		pc.channel.announce()
 	} else {
 		h.mu.Unlock()
 	}
@@ -271,6 +290,19 @@ func (h *HubLink) handleText(p []byte) {
 		return // "pong"
 	}
 	switch m.T {
+	case "limit":
+		var l struct {
+			Day   string `json:"day"`
+			Count int64  `json:"count"`
+			Cap   int64  `json:"cap"`
+		}
+		_ = json.Unmarshal(p, &l)
+		if l.Day == "" {
+			l.Day = time.Now().UTC().Format(time.DateOnly)
+		}
+		if prev, _ := h.limitDay.Swap(l.Day).(string); prev != l.Day {
+			h.log.Warn("relay: this Hub's room passed its daily share of relayed messages", "day", l.Day, "count", l.Count, "cap", l.Cap)
+		}
 	case "push_result", "ack", "error":
 		if m.T == "error" && m.ID == "" {
 			h.log.Warn("relay error", "msg", string(p))

@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/plugins/push"
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/shellicons"
 	"paddock/internal/pairing"
@@ -56,6 +57,10 @@ var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", 
 func startPhone() {
 	p := &phoneShell{}
 	phone = p
+	// In the background the Hub is read much less often (pushes tell of
+	// approvals); back in front it is read at once.
+	mygo.App.OnDidResignActive(func() { client.SetForeground(false) })
+	mygo.App.OnDidBecomeActive(func() { client.SetForeground(true) })
 	first := "/board"
 	if !settings.get().Onboarded {
 		first = "/onboarding"

@@ -47,6 +47,9 @@ type WhoamiHub struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	HubSelf
+	// RelayLimit: the relay said today that this Hub's room passed its
+	// daily share of relayed messages (relay.HubLink.LimitReached).
+	RelayLimit bool `json:"relay_limit,omitempty"`
 }
 
 // HubUpdater updates the Hub's own Paddock: the desktop app's updater, or

@@ -70,6 +70,16 @@ func (h *hubHost) poke() {
 	}
 }
 
+// hubRelayLimit reports whether the Hub hosted here heard from its relay
+// that its room passed today's share of relayed messages.
+func hubRelayLimit() bool {
+	h := hubHosting
+	h.mu.Lock()
+	cur := h.cur
+	h.mu.Unlock()
+	return cur != nil && cur.RelayLimitReached()
+}
+
 // stopHubHosting stops the Hub synchronously (on quit).
 func stopHubHosting() {
 	h := hubHosting

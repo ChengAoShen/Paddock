@@ -47,6 +47,9 @@ type Client struct {
 	failedAt time.Time
 	failErr  error
 	saves    sync.WaitGroup
+	// probing: probe is running; reprobe wakes it.
+	probing bool
+	reprobe chan struct{}
 }
 
 // ConnectTimeout bounds one try to reach the Hub (every route, each
@@ -77,7 +80,7 @@ func Connect(ctx context.Context, o ClientOptions) (*Client, error) {
 	if o.HandshakeTimeout <= 0 {
 		o.HandshakeTimeout = 10 * time.Second
 	}
-	c := &Client{opts: o}
+	c := &Client{opts: o, reprobe: make(chan struct{}, 1)}
 	c.dial = c.dialRemote
 	c.http = newHTTPClient(c.dial)
 	if _, err := c.session(ctx); err != nil {
@@ -188,10 +191,31 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
+	ms, route, perm, err := c.handshake(ctx, hub, c.opts.Only)
+	if err != nil {
+		c.failedAt, c.failErr = time.Now(), err
+		return nil, err
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		ms.Close()
+		return nil, errClosed
+	}
+	c.sess, c.route, c.perm = ms, route, perm
+	c.mu.Unlock()
+	if route == relay.RouteRelay {
+		c.startProbe()
+	}
+	return ms, nil
+}
+
+// handshake reaches the Hub by the routes allowed and opens a session.
+func (c *Client) handshake(ctx context.Context, hub pairing.HubRecord, only []relay.Route) (*mux.Session, relay.Route, pairing.Perm, error) {
 	var ms *mux.Session
 	var w welcome
 	route, err := relay.Connect(ctx, relay.Target{
-		HubID: hub.ID, Addrs: hub.Addrs, Relay: hub.Relay, Only: c.opts.Only,
+		HubID: hub.ID, Addrs: hub.Addrs, Relay: hub.Relay, Only: only,
 		Token: func() string { c.mu.Lock(); defer c.mu.Unlock(); return c.opts.Hub.RelayToken },
 	}, func(ctx context.Context, conn secure.MsgConn, route relay.Route) error {
 		hctx, cancel := context.WithTimeout(ctx, c.opts.HandshakeTimeout)
@@ -211,18 +235,139 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 		return nil
 	})
 	if err != nil {
-		c.failedAt, c.failErr = time.Now(), err
-		return nil, err
+		return nil, "", "", err
+	}
+	return ms, route, w.Perm, nil
+}
+
+// Every message through the relay is a billed request of its Durable
+// Object (shared by every Paddock user), so a device on the relay keeps
+// looking for a direct route to its Hub (the LAN, a private network) and
+// moves to it as soon as there is one: every probeMin at first, backing
+// off to probeMax while there is none.
+var (
+	probeMin = 30 * time.Second
+	probeMax = 5 * time.Minute
+	// probeDrain is how long the relay session is kept for what is under
+	// way on it once a direct one replaced it (streams then reconnect).
+	probeDrain = 10 * time.Second
+)
+
+// directRoutes are the routes a probe tries: all but the relay, within
+// what the client was restricted to.
+func (c *Client) directRoutes() []relay.Route {
+	all := []relay.Route{relay.RouteLAN, relay.RoutePrivate, relay.RouteDirect}
+	if len(c.opts.Only) == 0 {
+		return all
+	}
+	var out []relay.Route
+	for _, r := range c.opts.Only {
+		if r != relay.RouteRelay {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// startProbe runs probe once per client.
+func (c *Client) startProbe() {
+	if c.local || len(c.directRoutes()) == 0 {
+		return
+	}
+	c.mu.Lock()
+	running := c.probing
+	c.probing = true
+	c.mu.Unlock()
+	if !running {
+		go c.probe()
+	}
+}
+
+// probe tries the direct routes while the session goes through the relay.
+func (c *Client) probe() {
+	defer func() { c.mu.Lock(); c.probing = false; c.mu.Unlock() }()
+	wait := probeMin
+	for {
+		select {
+		case <-time.After(wait):
+		case <-c.reprobe:
+			wait = probeMin
+		}
+		c.mu.Lock()
+		closed, sess, route := c.closed, c.sess, c.route
+		c.mu.Unlock()
+		if closed {
+			return
+		}
+		if sess == nil || route != relay.RouteRelay {
+			if sess != nil {
+				return // direct already
+			}
+			continue // reconnecting: session() starts us again on the relay
+		}
+		if c.tryDirect() {
+			return
+		}
+		wait = min(wait*2, probeMax)
+	}
+}
+
+// Reprobe asks a client on the relay to look for a direct route now (the
+// network changed, the Hub sent new addresses).
+func (c *Client) Reprobe() {
+	select {
+	case c.reprobe <- struct{}{}:
+	default:
+	}
+}
+
+// tryDirect connects by a direct route and, if it can, makes that the
+// session; the relay session ends once what is under way on it is done.
+func (c *Client) tryDirect() bool {
+	if !c.dialing.TryLock() {
+		return false // a reconnection is under way
+	}
+	defer c.dialing.Unlock()
+	c.mu.Lock()
+	hub := c.opts.Hub
+	if c.opts.Store != nil {
+		if h, err := c.opts.Store.Get(hub.ID); err == nil {
+			hub = *h
+		}
+	}
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ms, route, perm, err := c.handshake(ctx, hub, c.directRoutes())
+	if err != nil {
+		return false
 	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		ms.Close()
-		return nil, errClosed
+		return true
 	}
-	c.sess, c.route, c.perm = ms, route, w.Perm
+	old := c.sess
+	c.sess, c.route, c.perm = ms, route, perm
 	c.mu.Unlock()
-	return ms, nil
+	if old != nil {
+		go drain(old, probeDrain)
+	}
+	return true
+}
+
+// drain closes a session once it has no streams, or after d.
+func drain(ms *mux.Session, d time.Duration) {
+	end := time.Now().Add(d)
+	for ms.NumStreams() > 0 && time.Now().Before(end) {
+		select {
+		case <-ms.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	ms.Close()
 }
 
 var errClosed = errors.New("remote: the connection to the Hub was closed")

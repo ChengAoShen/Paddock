@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -163,6 +164,7 @@ func (h *hubLink) source(id string) client.Source {
 		c  *remote.Client
 	)
 	get := func() *remote.Client { mu.Lock(); defer mu.Unlock(); return c }
+	var relayLimit atomic.Bool
 	name := id
 	if rec, err := h.hubs().Get(id); err == nil {
 		name = rec.Name
@@ -197,8 +199,12 @@ func (h *hubLink) source(id string) client.Source {
 				return "", "", errors.New("not connected")
 			}
 			w, err := cl.Whoami(ctx)
+			if err == nil {
+				relayLimit.Store(w.Hub.RelayLimit) // asked with the release, once a minute
+			}
 			return w.Hub.Release, w.Hub.Build, err
 		},
+		RelayLimit: relayLimit.Load,
 		Paired: func(ctx context.Context) ([]client.Device, error) {
 			cl := get()
 			if cl == nil || !cl.Perm().Allows(pairing.PermFull) {

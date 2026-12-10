@@ -71,6 +71,14 @@ func startDesktop() {
 		Hidden:         startsInBackground(), // opened at login: the menu bar icon shows it
 	})
 	configureFullScreenTitleBar(d.win)
+	// A Hub this computer joined is read much less often while the window
+	// is hidden or minimized (client.SetForeground): through the relay,
+	// every read is billed to the relay everyone shares.
+	client.SetForeground(!startsInBackground())
+	d.win.OnHide(func() { client.SetForeground(false) })
+	d.win.OnMinimize(func() { client.SetForeground(false) })
+	d.win.OnShow(func() { client.SetForeground(true) })
+	d.win.OnRestore(func() { client.SetForeground(true) })
 	askBeforeQuit(d)
 	// The red close button hides the window, as ⌘W does: this app is the
 	// Hub, and closing its window quit it (the owner's Hub went down that

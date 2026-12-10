@@ -458,3 +458,45 @@ func TestLocalClient(t *testing.T) {
 		t.Fatal("unknown local service dialled")
 	}
 }
+
+// A device that could only reach its Hub through the relay moves to the
+// LAN once it can: here the Hub's addresses arrive over the relay session
+// (its "addrs" message), and the next probe finds the Hub there.
+func TestRelaySessionMovesToLAN(t *testing.T) {
+	oldMin, oldDrain := probeMin, probeDrain
+	probeMin, probeDrain = 100*time.Millisecond, 200*time.Millisecond
+	defer func() { probeMin, probeDrain = oldMin, oldDrain }()
+	e := newEnv(t)
+	dev, store, rec := e.pair(t, pairing.PermFull, relay.RouteRelay)
+	// The device knows no address: only the relay can reach the Hub.
+	_ = store.Update(rec.ID, func(h *pairing.HubRecord) { h.Addrs = nil })
+	r := *rec
+	r.Addrs = nil
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := Connect(ctx, ClientOptions{Device: dev, Hub: r, Store: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	deadline := time.Now().Add(8 * time.Second)
+	for c.Route() != relay.RouteLAN {
+		if time.Now().After(deadline) {
+			t.Fatalf("still on %q", c.Route())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	before := e.rl.Received()
+	if err := c.Get(ctx, "http://agentd/v1/agents", nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(probeDrain + 300*time.Millisecond)
+	if err := c.Get(ctx, "http://agentd/v1/agents", nil); err != nil {
+		t.Fatal(err)
+	}
+	// The relay session ended; requests no longer cross the relay (a
+	// last CLOSE or ACK may).
+	if n := e.rl.Received() - before; n > 6 {
+		t.Fatalf("the relay still carried %d messages after the move", n)
+	}
+}

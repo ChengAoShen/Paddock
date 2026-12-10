@@ -60,6 +60,7 @@ func (p *Paddock) use(kind string) {
 			}
 		} else if !isPhone() {
 			o.Paired = localPaired
+			o.RelayLimit = hubRelayLimit
 			ensureLocal()
 		}
 		src = client.NewLive(o)

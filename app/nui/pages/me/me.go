@@ -17,8 +17,8 @@ func init() {
 
 var (
 	permName  = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
-	routeName = map[string]string{"local": "This machine", "lan": "Local network", "private": "Private network", "direct": "Direct",
-		"relay": "Encrypted relay", "offline": "Offline"}
+	routeName = map[string]string{"local": "This machine", "lan": "Direct (LAN)", "private": "Private network", "direct": "Direct",
+		"relay": "Through the relay", "offline": "Offline"}
 )
 
 func view(c *ui.Context, p *nui.Page) {
@@ -75,6 +75,9 @@ func view(c *ui.Context, p *nui.Page) {
 						}
 						if w.Hub.Encrypted {
 							parts = append(parts, nui.T("end-to-end encrypted"))
+						}
+						if w.Hub.RelayLimit {
+							parts = append(parts, nui.T("relay limit reached today"))
 						}
 						if pn, ok := permName[w.Hub.Perm]; ok {
 							parts = append(parts, nui.T(pn))
