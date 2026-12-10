@@ -96,6 +96,14 @@ func TestRoutingTierPicker(t *testing.T) {
 				t.Fatal("switching tiers left the Light picker open")
 			}
 			openLight()
+			tt.Type("group/best")
+			settle(tt)
+			if _, found := tt.Find(nui.T("Use {0}", "group/best")); found {
+				t.Fatal("the picker offers a typed routing group")
+			}
+			tt.Key(0, ui.KeyEscape)
+			settle(tt)
+			openLight()
 			const model = "claude/claude-sonnet-5-5"
 			tt.Type("sonnet")
 			settle(tt)
@@ -129,6 +137,21 @@ func TestRoutingTierPicker(t *testing.T) {
 			click(customise)
 			if r, ok := tt.Find(model); !ok || r.Y < rect(light).Y-4 || r.Y > rect(light).Y+4 {
 				t.Fatalf("cancel did not restore %q on the Light tier", model)
+			}
+			openLight()
+			click(light + " · " + automatic)
+			click(nui.T("Save"))
+			w, err = src.Workspace(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			i = slices.IndexFunc(w.Groups, func(g client.Group) bool { return g.ID == "auto" })
+			want.Light = "group/fast"
+			if i < 0 || w.Groups[i].Customised || w.Groups[i].Tiers == nil || *w.Groups[i].Tiers != want {
+				t.Fatal("saving the last tier as Automatic did not reset group/auto")
+			}
+			if tt.HasText(nui.T("Customised")) {
+				t.Fatal("the reset card still shows Customised")
 			}
 		})
 	}
