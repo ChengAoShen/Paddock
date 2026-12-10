@@ -96,6 +96,11 @@ type RespObject struct {
 	Incomplete *struct {
 		Reason string `json:"reason"`
 	} `json:"incomplete_details,omitempty"`
+	// Error is what a response.failed says went wrong
+	Error *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
 }
 
 // sigPrefix marks a thinking signature that carries Responses encrypted reasoning.
@@ -469,6 +474,12 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 			ue := &UpstreamError{Code: "upstream_error", Message: re.Message}
 			if re.Error != nil {
 				ue.Code, ue.Message = re.Error.Code, re.Error.Message
+			}
+			if o := re.Response; o != nil && o.Error != nil && ue.Message == "" {
+				// response.failed carries its error in the response
+				// (the code was lost: an overflow or a used-up plan read
+				// as "upstream_error: response failed")
+				ue.Code, ue.Message = o.Error.Code, o.Error.Message
 			}
 			if re.Response != nil && ue.Message == "" {
 				ue.Message = "response failed"

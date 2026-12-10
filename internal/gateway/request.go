@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"paddock/internal/masking"
+	"paddock/internal/pool"
 	"paddock/internal/providers"
 	"paddock/internal/translate"
 )
@@ -241,6 +242,16 @@ func noWebSocket(w http.ResponseWriter, r *http.Request) {
 
 // writeError replies with an error in the agent's format.
 func writeError(w http.ResponseWriter, f providers.Format, status int, typ, msg string) {
+	code := typ
+	if status == http.StatusBadRequest && pool.TooLong(msg) {
+		// said the way the agent's own API says it, so it compacts the
+		// conversation rather than stopping (magpie's writeErrorSaid):
+		// Claude Code reads "prompt is too long", OpenAI clients the code
+		code = "context_length_exceeded"
+		if f == providers.Anthropic && !strings.Contains(strings.ToLower(msg), "prompt is too long") {
+			msg = "prompt is too long: " + msg
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	var body any
@@ -250,7 +261,7 @@ func writeError(w http.ResponseWriter, f providers.Format, status int, typ, msg 
 	case providers.Gemini:
 		body = map[string]any{"error": map[string]any{"code": status, "message": msg, "status": geminiStatus(status)}}
 	default:
-		body = map[string]any{"error": map[string]any{"type": typ, "message": msg, "code": typ}}
+		body = map[string]any{"error": map[string]any{"type": typ, "message": msg, "code": code}}
 	}
 	_ = json.NewEncoder(w).Encode(body)
 }

@@ -148,6 +148,14 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	if err != nil && !committed && ctx.Err() != nil {
 		return false, canceled()
 	}
+	if err != nil && !committed && pool.TooLong(err.Error()) {
+		// the conversation is past the model's window (the ChatGPT
+		// backend's response.failed context_length_exceeded): read as a
+		// rate limit, every account rested in turn and the agent never
+		// compacted (magpie's streamStatus, #1944)
+		g.log.Info("upstream refused request", "target", t, "why", "context window", "err", err)
+		return false, &attemptErr{status: http.StatusBadRequest, msg: err.Error(), kind: pool.FailClient}
+	}
 	if err != nil && !committed {
 		kind, reset := pool.Classify(429, nil, []byte(err.Error()))
 		if kind == pool.FailClient {
@@ -199,6 +207,18 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 		}
 		if !committed {
 			if msg, isErr := translate.IsStreamError(format, ev.Event, ev.Data); isErr {
+				if format == string(providers.Responses) && pool.TooLong(msg) {
+					// Codex compacts on response.failed
+					// context_length_exceeded in its stream alone; told
+					// by status it ends the turn with nothing compacted
+					// (magpie's compactsInStream, 2cca1117)
+					for _, h := range append(held, ev) {
+						if err := write(h); err != nil {
+							break
+						}
+					}
+					return true, usage, nil
+				}
 				return false, usage, fmt.Errorf("%s", msg)
 			}
 			if translate.IsPreamble(format, ev.Event, ev.Data) {
