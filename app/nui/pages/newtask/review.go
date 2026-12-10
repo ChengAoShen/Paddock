@@ -12,8 +12,8 @@ import (
 // themselves, at most two rounds (internal/team review.go). The reviewer
 // is the advisor (when the team has one) or a new agent of a program and
 // model; by default the advisor, else another vendor's program. It is on
-// by default for a team with an advisor, as the advisor's done
-// review was.
+// by default only in Executor + advisor; "Add an advisor" on another team
+// does not turn it on.
 
 // reviewWhen is the switch's state.
 type reviewWhen struct {
@@ -25,7 +25,10 @@ type reviewWhen struct {
 // reviewOn says whether the team starts with the rule.
 func (f *form) reviewOn() bool {
 	if !f.rev.set {
-		return f.wantsAdvisor() // the advisor reviewed by default
+		// on by default only in Executor + advisor, where the advisor is
+		// the workflow; "Add an advisor" on another team leaves it as it
+		// is (turning the advisor on turned this on with it)
+		return f.kind() == kAdvised
 	}
 	return f.rev.on
 }

@@ -126,7 +126,8 @@ func TestAddAnAdvisor(t *testing.T) {
 			}
 			continue
 		}
-		if nt.Advisor == nil || !nt.Advisor.ReviewDone || nt.Advisor.ReviewPlan || nt.Advisor.Program == "" {
+		// "Add a review" stays as it was: turning the advisor on does not turn it on
+		if nt.Advisor == nil || nt.Advisor.ReviewDone || nt.Advisor.ReviewPlan || nt.Advisor.Program == "" || nt.Review != nil {
 			t.Fatalf("advisor asked %+v, want the defaults", nt.Advisor)
 		}
 		if tk.Advisor == nil || tk.Advisor.Program != nt.Advisor.Program || tk.Advisor.Model != nt.Advisor.Model {
