@@ -13,6 +13,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -377,7 +378,7 @@ func quotaStrip(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				right = fmt.Sprintf("%s%.0f", cur, q.Balance)
 			} else {
 				pct = q.UsedPercent
-				right = fmt.Sprintf("%.0f%%", pct)
+				right = nui.T("{0}% left", int(math.Max(0, math.Round(100-pct)))) // as Routing and Subscriptions say it
 			}
 			col := nui.VendorColor(a.Icon, k.Accent)
 			switch {
@@ -394,7 +395,7 @@ func quotaStrip(c *ui.Context, p *nui.Page, w *client.Workspace) {
 					ui.Text(c, right).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
 				})
 				ui.Box(c).Height(5).Radius(3).Background(k.Track).Clip().Children(func() {
-					ui.Box(c).HeightPercent(100).WidthPercent(float32(pct)).Radius(3).Background(col)
+					ui.Box(c).HeightPercent(100).WidthPercent(float32(max(0, 100-pct))).Radius(3).Background(col)
 				})
 				foot := nui.T(windowName(q.Kind))
 				if r := nui.ResetText(q.ResetAt); r != "" {

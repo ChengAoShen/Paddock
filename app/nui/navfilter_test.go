@@ -67,3 +67,44 @@ func TestProjectFilterInHeadRow(t *testing.T) {
 		nuitest.SavePNG(t, filepath.Join(dir, "filter-rail-zh.png"), tt.Image())
 	}
 }
+
+// The filter is a magnifying glass beside the ＋ until clicked; it opens
+// into a box, and Escape folds it back.
+func TestProjectFilterFolds(t *testing.T) {
+	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	defer b.Close()
+	a := nui.New(b, nui.Options{Start: "/browser", Sync: true})
+	defer a.Close()
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	tt.Frame()
+	width := func() float32 {
+		for _, e := range tt.AccessAll() {
+			if e.Name == "Filter the projects" && e.Role != ui.RoleText {
+				return e.Bounds.W
+			}
+		}
+		return 0
+	}
+	if w := width(); w == 0 || w > 20 {
+		t.Fatalf("folded: the filter is %v wide, want a 16 px glass", w)
+	}
+	if err := tt.Click("Filter the projects"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		tt.Frame()
+	}
+	if w := width(); w <= 40 {
+		t.Fatalf("clicked: the filter is %v wide, want an open box", w)
+	}
+	tt.Type("pad")
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	for i := 0; i < 3; i++ {
+		tt.Frame()
+	}
+	if w := width(); w == 0 || w > 20 {
+		t.Fatalf("after Escape: the filter is %v wide, want the glass", w)
+	}
+}
