@@ -46,6 +46,22 @@ func TestImageRunGrouping(t *testing.T) {
 	}
 }
 
+func TestImageRunSingularTitle(t *testing.T) {
+	nui.SetLang("en")
+	a := client.Attachment{Hash: "same"}
+	first := imageRead("first", "a.png", a)
+	second := imageRead("second", "b.png", a)
+	run := []*client.Item{&first, &second}
+	count := len(imageRefs(run, nil))
+	if got := imageRunTitle(run, count); got != "Read 1 image" {
+		t.Fatalf("title = %q, want Read 1 image", got)
+	}
+	second.Tool.Kind = "fetch"
+	if got := imageRunTitle(run, count); got != "Showed 1 image" {
+		t.Fatalf("title = %q, want Showed 1 image", got)
+	}
+}
+
 func imageConversation(t *testing.T, phone bool) *nui.App {
 	t.Helper()
 	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
@@ -102,8 +118,11 @@ func TestImageGallery(t *testing.T) {
 		t.Fatal("overflow tile stayed after expansion")
 	}
 	click("Read 7 images")
-	if !tt.HasText("Read screen-1.png") && !tt.HasText("Read screen-7.png") {
-		t.Fatalf("expanded group did not show individual calls in %q", tt.Texts())
+	for i := 1; i <= 8; i++ {
+		title := fmt.Sprintf("Read screen-%d.png", i)
+		if !tt.HasText(title) {
+			t.Fatalf("expanded group is missing %q in %q", title, tt.Texts())
+		}
 	}
 }
 

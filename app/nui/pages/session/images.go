@@ -48,17 +48,25 @@ func imageRefs(run []*client.Item, images []client.Attachment) []string {
 	return refs
 }
 
-func imageRunCard(c *ui.Context, p *nui.Page, st *state, key string, run []*client.Item) {
-	k := nui.Tok(c)
-	refs := imageRefs(run, nil)
-	title := nui.T("Showed {0} images", len(refs))
+func imageRunTitle(run []*client.Item, count int) string {
+	one, many := "Showed 1 image", "Showed {0} images"
 	allRead := true
 	for _, it := range run {
 		allRead = allRead && it.Tool.Kind == "read"
 	}
 	if allRead {
-		title = nui.T("Read {0} images", len(refs))
+		one, many = "Read 1 image", "Read {0} images"
 	}
+	if count == 1 {
+		return nui.T(one)
+	}
+	return nui.T(many, count)
+}
+
+func imageRunCard(c *ui.Context, p *nui.Page, st *state, key string, run []*client.Item) {
+	k := nui.Tok(c)
+	refs := imageRefs(run, nil)
+	title := imageRunTitle(run, len(refs))
 	card(c).Children(func() {
 		open := st.open[key]
 		h := ui.ButtonBase(c).Height(rowHeight(p, 36)).Padding(0, 12).Gap(8).Justify(ui.Start).Expanded(open).Label(title)

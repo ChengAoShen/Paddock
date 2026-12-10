@@ -99,6 +99,8 @@ var zhNativeSession = map[string]string{
 	"Previous match":              "上一个匹配",
 	"Next match":                  "下一个匹配",
 	"{0} cached":                  "其中缓存 {0}",
+	"Read 1 image":                "读取了 1 张图片",
+	"Showed 1 image":              "显示了 1 张图片",
 	"Read {0} images":             "读取了 {0} 张图片",
 	"Showed {0} images":           "显示了 {0} 张图片",
 	"Show {0} more images":        "显示另外 {0} 张图片",
