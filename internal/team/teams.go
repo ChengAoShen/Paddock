@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"paddock/internal/agentd"
 	"paddock/internal/mcpbus"
@@ -513,6 +514,8 @@ type DelegateRequest struct {
 	// to (POST /v1/sessions/{id}/delegate; default the team's lead).
 	Parent string `json:"parent,omitempty"`
 
+	Keep bool `json:"keep,omitempty"`
+
 	byUser bool // the person delegated (the team API): Name is theirs
 }
 
@@ -528,6 +531,9 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 				err = errors.New("delegate to one teammate")
 			}
 			return mcpbus.Errorf("%v", err), nil
+		}
+		if err := h.prepareDelegation(ctx, target); err != nil {
+			return mcpbus.Errorf("cannot resume %s: %v", h.nameOf(target), err), nil
 		}
 		if _, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: target, Kind: "task", Text: r.Task}, recips); err != nil {
 			return mcpbus.Result{}, err
@@ -561,7 +567,11 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 		return mcpbus.Errorf("unknown agent %q (available: %s)", spec.Agent, h.agentList()), nil
 	}
 	nm, auto := h.delegateName(me, r)
-	x, meta, err := h.spawnWorker(ctx, me, me.Team, spec, nm, firstNonEmpty(r.Role, "worker"), r.Task, "delegate")
+	origin := "delegate"
+	if !r.Keep && !r.byUser {
+		origin = originDelegateOnce
+	}
+	x, meta, err := h.spawnWorker(ctx, me, me.Team, spec, nm, firstNonEmpty(r.Role, "worker"), r.Task, origin)
 	if err != nil {
 		return mcpbus.Errorf("could not start %s: %v", spec.Agent, err), nil
 	}
@@ -571,6 +581,67 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 	return jsonResult(map[string]any{"started": x.Name, "session": x.ID, "agent": x.Agent, "model": x.Model,
 		"branch": meta.Branch, "worktree": meta.Worktree, "device": x.Device,
 		"note": "It works on its own and reports back to you (you will be prompted, or use wait_for_message)."}), nil
+}
+
+// prepareDelegation starts a stopped member and waits for its adapter so
+// a startup failure is reported to the delegator before storing the task.
+func (h *Hub) prepareDelegation(ctx context.Context, id string) error {
+	h.memberMu.Lock()
+	meta, err := h.m.Session(id)
+	restarting := err == nil && !meta.Offline && meta.Status == agentd.StatusStopped && meta.StopReason == agentd.StopIdle
+	if err == nil && !meta.Offline {
+		switch {
+		case meta.Status == agentd.StatusStopped && !restarting:
+			err = errors.New("the conversation was stopped by the person")
+		case meta.Status == agentd.StatusExited || meta.Status == agentd.StatusError:
+			err = errors.New(firstNonEmpty(meta.Error, "the conversation has ended"))
+		default:
+			_, err = h.db.UpdateSession(id, func(x *store.Session) {
+				if x.Origin == originDelegateOnce {
+					x.ReportStatus, x.ReportSummary = "", ""
+				}
+			})
+		}
+	}
+	if err == nil && restarting {
+		meta, err = h.m.Resume(ctx, id)
+	}
+	h.memberMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if meta.Offline {
+		return errors.New("the member's machine is offline")
+	}
+	if !restarting && meta.Status != agentd.StatusStarting {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		switch meta.Status {
+		case agentd.StatusStopped, agentd.StatusExited, agentd.StatusError:
+			return errors.New(firstNonEmpty(meta.Error, "the session stopped during startup"))
+		case agentd.StatusStarting:
+		default:
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for the agent to start: %w", ctx.Err())
+		case <-tick.C:
+			meta, err = h.m.Session(id)
+			if err != nil {
+				return err
+			}
+			if meta.Offline {
+				return errors.New("the member's machine went offline")
+			}
+		}
+	}
 }
 
 func findAgent(list []agentd.Agent, id string) (agentd.Agent, bool) {

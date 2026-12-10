@@ -245,14 +245,14 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 			return a.Status == client.StatusQueued || a.Status == client.StatusIdle
 		}},
 		{client.StatusDone, "Done", func(a client.Agent) bool {
-			return a.Status == client.StatusDone
+			return a.Status == client.StatusDone || a.Asleep
 		}},
 	}
 	// Stopped conversations wait to be resumed: their own column (not Done,
 	// which is finished work), there when some are in view.
 	for _, a := range inView {
-		if a.Role != client.RoleSubagent && a.Status == client.StatusStopped {
-			cols = append(cols, col{client.StatusStopped, "Stopped", func(a client.Agent) bool { return a.Status == client.StatusStopped }})
+		if a.Role != client.RoleSubagent && a.Status == client.StatusStopped && !a.Asleep {
+			cols = append(cols, col{client.StatusStopped, "Stopped", func(a client.Agent) bool { return a.Status == client.StatusStopped && !a.Asleep }})
 			break
 		}
 	}
@@ -327,7 +327,9 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 							}
 							// Its own line, so the name keeps its room: Resume, or,
 							// for a conversation handed off, the one that took over.
-							if a.Status == client.StatusStopped {
+							if a.Asleep {
+								nui.Faint(c, nui.AsleepText(a)).MarginTop(6)
+							} else if a.Status == client.StatusStopped {
 								ui.Row(c).MarginTop(6).Children(func() {
 									if a.HandedTo != "" {
 										if nui.Btn(c.Key("handed:"+a.ID), nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnXs).Padding(0, 4).Clicked() {
@@ -510,6 +512,11 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 			}
 		}
 	})
+	if task != nil && task.Lead != "" && nui.Can(w, "full") && p.App.CanReclaimMembers() {
+		if nui.Btn(c, nui.T("Close all idle"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			p.App.ReclaimMembers(task.ID, "")
+		}
+	}
 	if cur == "secretary" {
 		secretaryPanel(c, p, w)
 		return
@@ -869,6 +876,10 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 					}
 					if !open {
 						return
+					}
+					if t.Lead != "" && nui.Can(w, "full") && p.App.CanReclaimMembers() &&
+						nui.Btn(c, nui.T("Close all idle"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+						p.App.ReclaimMembers(t.ID, "")
 					}
 					for _, a := range team {
 						if a.Role == client.RoleSubagent {

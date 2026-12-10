@@ -396,7 +396,17 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 		t.Kill() // leave terminal mode first: one program has the conversation at a time
 	}
 	if s := m.get(id); s != nil {
-		return s.Meta(), nil
+		s.mu.Lock()
+		stopping := s.memberStop
+		s.mu.Unlock()
+		if stopping == nil {
+			return s.Meta(), nil
+		}
+		select {
+		case <-stopping:
+		case <-ctx.Done():
+			return Meta{}, ctx.Err()
+		}
 	}
 	meta, err := m.store.Load(id)
 	if err != nil {

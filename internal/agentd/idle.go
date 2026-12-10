@@ -19,6 +19,7 @@ type StopRequest struct {
 	// Reason is StopIdle when Paddock stops an idle session; empty for a
 	// stop by the person.
 	Reason string `json:"reason,omitempty"`
+	Force  bool   `json:"force,omitempty"`
 }
 
 // viewers counts the clients that follow a session's events through the
@@ -58,34 +59,45 @@ func (m *Manager) WorktreeDir() string { return m.opts.WorktreeDir }
 // StopIdle. It refuses a session that is not idle: a turn, an approval or
 // a start in progress is never cut short by it.
 func (m *Manager) StopIdleSession(ctx context.Context, id string) error {
+	return m.StopMember(ctx, id, false)
+}
+
+// StopMember ends a team member while leaving its saved session resumable.
+func (m *Manager) StopMember(ctx context.Context, id string, force bool) error {
 	if r := m.remote(id); r != nil {
-		return r.SessionDo(ctx, id, http.MethodPost, "stop", StopRequest{Reason: StopIdle})
+		return r.SessionDo(ctx, id, http.MethodPost, "stop", StopRequest{Reason: StopIdle, Force: force})
 	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
 	}
-	return s.stopFor(StopIdle)
+	if force {
+		s.endAllowanceWait("cancelled")
+	}
+	return s.stopFor(StopIdle, force)
 }
 
 // stopBy is the stop route: the person's stop, or Paddock's idle stop.
 func (m *Manager) stopBy(ctx context.Context, id string, req StopRequest) error {
 	if req.Reason == StopIdle {
-		return m.StopIdleSession(ctx, id)
+		return m.StopMember(ctx, id, req.Force)
 	}
 	return m.Stop(ctx, id)
 }
 
-// stopFor stops an idle agent with a reason kept in its meta; it refuses
-// one that is not idle.
-func (s *Session) stopFor(reason string) error {
+// stopFor claims the session under the same lock that starts turns.
+func (s *Session) stopFor(reason string, force bool) error {
 	s.mu.Lock()
-	if s.stopped || s.meta.Status != StatusIdle {
+	if s.stopped || s.memberStop != nil || final(s.meta.Status) ||
+		(!force && (s.meta.Status != StatusIdle || s.running || s.compacting || len(s.queue) > 0)) {
 		s.mu.Unlock()
-		return errors.New("the session is not idle")
+		return errors.New("the session is not idle (use force to stop a running member)")
 	}
 	s.meta.StopReason = reason
+	done := make(chan struct{})
+	s.memberStop = done
 	s.mu.Unlock()
 	s.stop()
+	close(done)
 	return nil
 }

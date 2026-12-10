@@ -86,7 +86,8 @@ type Hub struct {
 	// being created and linked (so its first events see its team row).
 	hold sync.Mutex
 	// inboxMu makes taking a session's unread messages atomic.
-	inboxMu sync.Mutex
+	inboxMu  sync.Mutex
+	memberMu sync.Mutex // serializes completion with reassignment
 
 	qmu    sync.Mutex
 	qcond  *sync.Cond
@@ -182,7 +183,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	})
 	h.reconcileEnded()
 	h.sweepEmptyTeams() // emptyteams.go: failed starts before 0.0.9
-	h.tidyHandoffs() // handoff.go: hand-offs recorded before 0.0.7
+	h.tidyHandoffs()    // handoff.go: hand-offs recorded before 0.0.7
 	go h.run()
 	go h.sweep()
 	h.reaped = make(chan struct{})

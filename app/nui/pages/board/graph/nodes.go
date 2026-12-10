@@ -496,6 +496,14 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			}
 		}
 	}
+	if g.canFull && a.TaskID != "" && g.p.App.CanReclaimMembers() {
+		if a.Role == client.RoleLead && m.Item(nui.T("Close all idle")).Chosen() {
+			g.p.App.ReclaimMembers(a.TaskID, "")
+		}
+		if !sub && a.Role != client.RoleLead && a.ParentID != "" && a.Status == client.StatusIdle && m.Item(nui.DismissMemberText()).Chosen() {
+			g.p.App.ReclaimMembers(a.TaskID, a.ID)
+		}
+	}
 	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Chosen() {
 		g.act("addagent", id)
 	}

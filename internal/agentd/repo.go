@@ -80,6 +80,32 @@ func (m *Manager) Git(ctx context.Context, id string) (GitInfo, error) {
 	return gitInfo(meta.Dir), nil
 }
 
+type InspectWorktreeRequest struct {
+	Bases       []string `json:"bases"`
+	Checkpoints []string `json:"checkpoints"`
+}
+
+// InspectWorktree counts changes and unmerged commits on the member's machine.
+func (m *Manager) InspectWorktree(ctx context.Context, id string, req InspectWorktreeRequest) (worktree.Inspection, error) {
+	if m.remote(id) != nil {
+		api, local, err := m.nodeAPI(id)
+		if err != nil {
+			return worktree.Inspection{}, err
+		}
+		var out worktree.Inspection
+		err = api.Do(ctx, "POST", "/v1/sessions/"+local+"/worktree/inspect", req, &out)
+		return out, err
+	}
+	meta, err := m.Session(id)
+	if err != nil {
+		return worktree.Inspection{}, err
+	}
+	if _, err := worktree.Owned(meta.Repo, meta.Worktree, m.WorktreeDir()); err != nil {
+		return worktree.Inspection{}, err
+	}
+	return worktree.Inspect(meta.Worktree, req.Bases, req.Checkpoints)
+}
+
 // maxFiles caps what Files returns.
 const maxFiles = 50
 

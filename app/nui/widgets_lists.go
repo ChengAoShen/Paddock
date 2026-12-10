@@ -28,6 +28,7 @@ type TreeNode struct {
 	Model, Device                    string
 	ParentID, Origin, SplitFrom      string
 	Role                             client.Role
+	Status                           client.Status
 	Archived                         bool
 	Children                         int
 	// Resumable: its agent is not running; Resume (or a message) brings it back.
@@ -48,7 +49,7 @@ func HandedOffText(name string) string {
 // NodeOfAgent is an agent as a node.
 func NodeOfAgent(w *client.Workspace, ag client.Agent) TreeNode {
 	n := TreeNode{ID: ag.ID, Name: ag.Name, TaskID: ag.TaskID, Program: ag.Program, ProgramName: ag.ProgramName, Icon: ag.Icon,
-		Model: ag.Model, Device: ag.Device, ParentID: ag.ParentID, Origin: ag.Origin, SplitFrom: ag.SplitFrom, Role: ag.Role}
+		Model: ag.Model, Device: ag.Device, ParentID: ag.ParentID, Origin: ag.Origin, SplitFrom: ag.SplitFrom, Role: ag.Role, Status: ag.Status}
 	if w != nil {
 		for _, t := range w.Tasks {
 			if t.ID == ag.TaskID {
@@ -217,6 +218,15 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		}
 		if item("attach", "attach", T("Attach under…"), n.Archived, restore).Chosen() {
 			a.OpenNodeDialog(n, "attach")
+		}
+		if n.TaskID != "" && !n.Archived && a.CanReclaimMembers() {
+			if n.Role == client.RoleLead && n.Children > 0 && item("close-idle", "stop", T("Close all idle"), false, "").Chosen() {
+				a.ReclaimMembers(n.TaskID, "")
+			}
+			if !n.Root() && n.Role != client.RoleLead && n.Role != client.RoleSubagent && n.Role != client.RoleAdvisor && n.Role != client.RoleHistory &&
+				n.HandedTo == "" && n.Status == client.StatusIdle && item("dismiss", "stop", DismissMemberText(), false, "").Chosen() {
+				a.ReclaimMembers(n.TaskID, n.ID)
+			}
 		}
 		if n.Role == client.RoleLead && n.Children > 0 && !n.Archived && a.CanCleanWorktrees() {
 			if item("cleanwt", "trash", T("Clean up finished members' copies…"), false, T("Remove the git worktrees of members whose work is done")).Chosen() {

@@ -2,10 +2,12 @@ package team
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agentd"
+	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
 
@@ -36,14 +39,18 @@ func agentProcs(t *testing.T) int {
 
 // delegatedTeam is a lead that delegated to one worker; both reported
 // done and are idle. It returns the team and the worker.
-func delegatedTeam(t *testing.T, e *env, repo string) (TeamStatus, store.Session) {
+func delegatedTeam(t *testing.T, e *env, repo string, keep bool) (TeamStatus, store.Session) {
 	t.Helper()
 	worker := acptest.Script(
 		acptest.Step{Write: "w.txt", Content: "work\n"},
 		acptest.Step{Tool: "report", Args: args(map[string]string{"status": "done", "summary": "worker finished"})},
 	)
+	delegate := map[string]any{"task": worker, "agent": "fake", "name": "worker"}
+	if keep {
+		delegate["keep"] = true
+	}
 	lead := acptest.Script(
-		acptest.Step{Tool: "delegate", Args: args(map[string]string{"task": worker, "agent": "fake", "name": "worker"})},
+		acptest.Step{Tool: "delegate", Args: args(delegate)},
 		acptest.Step{Tool: "wait_for_message", Args: args(map[string]any{"from": "worker", "timeout_seconds": 30})},
 		acptest.Step{Tool: "report", Args: args(map[string]string{"status": "done", "summary": "team finished"})},
 	)
@@ -65,7 +72,14 @@ func delegatedTeam(t *testing.T, e *env, repo string) (TeamStatus, store.Session
 	if w.ID == "" {
 		t.Fatalf("no worker in %+v", ms)
 	}
-	e.idle(t, w.ID, 1)
+	if keep {
+		e.idle(t, w.ID, 1)
+	} else {
+		waitFor(t, "one-shot worker stopped", 10*time.Second, func() bool {
+			m, _ := e.m.Session(w.ID)
+			return m.Status == agentd.StatusStopped && m.StopReason == agentd.StopIdle
+		})
+	}
 	waitFor(t, "the worker's messages read", 10*time.Second, func() bool {
 		in, _ := e.h.db.Inbox(ts.Lead, true)
 		return len(in) == 0
@@ -80,7 +94,7 @@ func TestIdleMemberStopsAndResumes(t *testing.T) {
 	repo := gitRepo(t)
 	e := newEnv(t)
 	ctx := context.Background()
-	ts, w := delegatedTeam(t, e, repo)
+	ts, w := delegatedTeam(t, e, repo, true)
 
 	// The problem: after the done report both processes are still up.
 	if n := agentProcs(t); n != 2 {
@@ -159,7 +173,7 @@ func TestIdleStopExceptions(t *testing.T) {
 	repo := gitRepo(t)
 	e := newEnv(t)
 	ctx := context.Background()
-	ts, w := delegatedTeam(t, e, repo)
+	ts, w := delegatedTeam(t, e, repo, true)
 	later := time.Now().Add(DefaultIdleStop + time.Minute)
 	base, _ := e.m.Session(w.ID)
 	keep := func(name string, meta agentd.Meta, now time.Time) {
@@ -297,7 +311,7 @@ func TestCleanWorktrees(t *testing.T) {
 	repo := gitRepo(t)
 	e := newEnv(t)
 	ctx := context.Background()
-	ts, w := delegatedTeam(t, e, repo)
+	ts, w := delegatedTeam(t, e, repo, true)
 	lead, _ := e.m.Session(ts.Lead)
 
 	dry := e.clean(t, ts.ID, CleanRequest{DryRun: true})
@@ -357,7 +371,7 @@ func TestCleanWorktrees(t *testing.T) {
 
 	// A second team: an unmerged worktree removed because it was named;
 	// its branch, with the commit, stays.
-	ts2, w2 := delegatedTeam(t, e, repo)
+	ts2, w2 := delegatedTeam(t, e, repo, true)
 	gitIn(t, w2.Worktree, "add", "w.txt")
 	gitIn(t, w2.Worktree, "commit", "-q", "-m", "work 2")
 	if got := e.clean(t, ts2.ID, CleanRequest{Remove: []string{w2.ID}}); !got.Removed || got.Unmerged != 1 {
@@ -368,7 +382,7 @@ func TestCleanWorktrees(t *testing.T) {
 	}
 
 	// A purged conversation's clean, merged worktree goes.
-	_, w3 := delegatedTeam(t, e, repo)
+	_, w3 := delegatedTeam(t, e, repo, true)
 	gitIn(t, w3.Worktree, "clean", "-fdq")
 	if _, err := e.h.Delete(ctx, w3.ID, true); err != nil {
 		t.Fatal(err)
@@ -383,13 +397,13 @@ func TestCleanWorktrees(t *testing.T) {
 func TestCleanRefusesForeignPath(t *testing.T) {
 	repo := gitRepo(t)
 	e := newEnv(t)
-	_, w := delegatedTeam(t, e, repo)
+	_, w := delegatedTeam(t, e, repo, true)
 	meta, _ := e.m.Session(w.ID)
 	x, _ := e.h.db.Session(w.ID)
 	for _, p := range []string{repo, t.TempDir(), filepath.Dir(meta.Worktree)} {
 		m := meta
 		m.Worktree = p
-		got := e.h.inspectWorktree(x, m)
+		got := e.h.inspectWorktree(context.Background(), x, m)
 		if got.Blocked != "error" || got.Safe || got.Error == "" {
 			t.Errorf("%s: %+v", p, got)
 		}
@@ -411,7 +425,7 @@ func TestSleepIdleNow(t *testing.T) {
 	repo := gitRepo(t)
 	e := newEnv(t)
 	ctx := context.Background()
-	ts, w := delegatedTeam(t, e, repo)
+	ts, w := delegatedTeam(t, e, repo, true)
 	if got, err := e.h.SleepIdleNow(ctx, ts.ID, true); err != nil || len(got) != 1 || got[0] != w.ID {
 		t.Fatalf("dry run %v %v, want the worker", got, err)
 	}
@@ -430,5 +444,105 @@ func TestSleepIdleNow(t *testing.T) {
 	}
 	if _, err := e.h.SleepIdleNow(ctx, "t_nope", true); err == nil {
 		t.Fatal("no error for a team that is not there")
+	}
+}
+
+func TestOneShotMemberClosesAndAcceptsAnotherTask(t *testing.T) {
+	e := newEnv(t)
+	ts, w := delegatedTeam(t, e, gitRepo(t), false)
+	if _, err := os.Stat(filepath.Join(w.Worktree, "w.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if w.Branch == "" || len(e.h.readLog(w.ID)) == 0 {
+		t.Fatal("missing branch or conversation history")
+	}
+	waitFor(t, "one agent process", 10*time.Second, func() bool { return agentProcs(t) == 1 })
+	lead, _ := e.h.db.Session(ts.Lead)
+	if res, err := e.h.sendFromAgent(lead, "*", "a broadcast after completion", nil, "message"); err != nil || res.IsError {
+		t.Fatal(res.Joined(), err)
+	}
+	waitFor(t, "one-shot member handled the broadcast and closed again", 15*time.Second, func() bool {
+		m, _ := e.m.Session(w.ID)
+		if m.Status != agentd.StatusStopped {
+			return false
+		}
+		for _, event := range e.h.readLog(w.ID) {
+			if event.Kind == agentd.EventPrompt && strings.Contains(string(event.Data), "a broadcast after completion") {
+				return true
+			}
+		}
+		return false
+	})
+	task := acptest.Script(acptest.Step{Tool: "report", Args: args(map[string]string{"status": "done", "summary": "second task"})})
+	res := e.call(t, ts.Lead, "delegate", map[string]any{"to": w.ID, "task": task})
+	if res.IsError {
+		t.Fatal(res.Joined())
+	}
+	waitFor(t, "second report and closure", 15*time.Second, func() bool {
+		x, _ := e.h.db.Session(w.ID)
+		m, _ := e.m.Session(w.ID)
+		return x.ReportSummary == "second task" && m.Status == agentd.StatusStopped
+	})
+	if err := os.Rename(w.Worktree, filepath.Join(filepath.Dir(w.Worktree), "missing-member")); err != nil {
+		t.Fatal(err)
+	}
+	res = e.call(t, ts.Lead, "delegate", map[string]any{"to": w.ID, "task": task})
+	if !res.IsError || !strings.Contains(res.Joined(), "cannot resume") {
+		t.Fatalf("expected a resume error, got %s", res.Joined())
+	}
+}
+
+func TestDismissScopeAndForce(t *testing.T) {
+	e := newEnv(t)
+	repo := gitRepo(t)
+	ts, caller := delegatedTeam(t, e, repo, true)
+	_, outsider := delegatedTeam(t, e, repo, true)
+	start := func(parent, name, task string) string {
+		t.Helper()
+		res := e.call(t, parent, "delegate", map[string]any{"task": task, "name": name, "keep": true})
+		var out struct{ Session string }
+		if res.IsError || json.Unmarshal([]byte(res.Joined()), &out) != nil || out.Session == "" {
+			t.Fatal(res.Joined())
+		}
+		return out.Session
+	}
+	child := start(caller.ID, "child", "hello")
+	sibling := start(ts.Lead, "sibling", "hello")
+	running := start(caller.ID, "busy", acptest.Script(acptest.Step{Tool: "wait_for_message", Args: args(map[string]any{"timeout_seconds": 30})}))
+	e.idle(t, child, 1)
+	e.idle(t, sibling, 1)
+	c, _ := e.h.db.Session(child)
+	gitIn(t, c.Worktree, "commit", "-q", "--allow-empty", "-m", "unmerged child work")
+	waitFor(t, "busy member running", 10*time.Second, func() bool {
+		m, _ := e.m.Session(running)
+		return m.Status == agentd.StatusRunning
+	})
+	dismiss := func(to string, force bool) mcpbus.Result {
+		return e.call(t, caller.ID, "dismiss", map[string]any{"to": to, "force": force})
+	}
+	if res := dismiss(running, false); !res.IsError {
+		t.Fatal("dismissed a running member without force")
+	}
+	if res := dismiss(sibling, false); !res.IsError {
+		t.Fatal("dismissed a sibling")
+	}
+	res := dismiss("idle", false)
+	var out dismissResult
+	if res.IsError || json.Unmarshal([]byte(res.Joined()), &out) != nil || !slices.Equal(out.Closed, []string{child}) {
+		t.Fatal(res.Joined())
+	}
+	if len(out.Unmerged) != 1 || out.Unmerged[0].Branch != c.Branch || out.Unmerged[0].Unmerged != 1 {
+		t.Fatalf("unexpected unmerged branches: %+v", out.Unmerged)
+	}
+	for _, id := range []string{sibling, outsider.ID, running} {
+		if m, _ := e.m.Session(id); m.Status == agentd.StatusStopped {
+			t.Fatalf("dismiss idle closed %s", id)
+		}
+	}
+	if res := dismiss(running, true); res.IsError {
+		t.Fatal(res.Joined())
+	}
+	if m, _ := e.m.Session(running); m.Status != agentd.StatusStopped || m.StopReason != agentd.StopIdle {
+		t.Fatalf("forced dismissal status: %s (%s)", m.Status, m.StopReason)
 	}
 }

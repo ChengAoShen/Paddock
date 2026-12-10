@@ -4,6 +4,8 @@ package nui
 // added to zhNative.
 func init() {
 	for en, zh := range map[string]string{
+		"Close all idle":                     "关闭所有空闲",
+		"Dismiss member":                     "收回",
 		"Done · asleep":                      "已完成 · 已休眠",
 		"Asleep":                             "休眠中",
 		asleepTip:                            "它闲置了一段时间，程序已停下，好给机器腾出资源。对话还在，发条消息就会唤醒它。",

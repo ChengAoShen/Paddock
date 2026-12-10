@@ -58,6 +58,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		Mode        string          `json:"mode"`
 		Reason      string          `json:"reason"`
 		Duration    json.RawMessage `json:"duration"`
+		Keep        bool            `json:"keep"`
+		Force       bool            `json:"force"`
 		On          bool            `json:"on"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
@@ -77,7 +79,9 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 	case "wait_for_message":
 		return h.waitForMessage(ctx, me, a.Timeout, a.From)
 	case "delegate":
-		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role})
+		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role, Keep: a.Keep})
+	case "dismiss":
+		return h.dismiss(ctx, me, a.To, a.Force)
 	case "ask", "publish":
 		// Gone (an agent resumed from before may still call them).
 		return mcpbus.Errorf("%s is no longer a paddock tool: use delegate or send_message for a teammate, consult for the advisor, vision for an image, present for a file", tool), nil
@@ -337,10 +341,12 @@ func (h *Hub) afterTurn(id string) {
 	if waiting {
 		return
 	}
-	h.nudge(id)
+	if !h.nudge(id) {
+		h.closeCompletedMember(id)
+	}
 }
 
-func (h *Hub) nudge(id string) {
+func (h *Hub) nudge(id string) bool {
 	// A session on a disconnected node keeps its messages queued: they
 	// are handed over when it is back (the sweep, or its turn's end).
 	// Only an agent with nothing to do is prompted with them: a notice put
@@ -349,11 +355,11 @@ func (h *Hub) nudge(id string) {
 	// busy agent gets them with its next prompt (PromptPrefix), after its
 	// turn (afterTurn) or from the sweep.
 	if meta, err := h.m.Session(id); err != nil || meta.Offline || meta.Status != agentd.StatusIdle || len(meta.Queue) > 0 || meta.QueuePaused {
-		return
+		return false
 	}
 	text, taken := h.takeUnreadIDs(id)
 	if text == "" {
-		return
+		return false
 	}
 	// IfIdle: checked again by agentd under the queue's own lock.
 	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text, IfIdle: true}); err != nil {
@@ -364,7 +370,9 @@ func (h *Hub) nudge(id string) {
 		} else {
 			h.log.Warn("bus nudge", "session", id, "err", err)
 		}
+		return false
 	}
+	return true
 }
 
 // takeUnread renders a session's unread messages for its agent and marks

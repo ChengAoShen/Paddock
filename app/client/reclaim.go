@@ -146,3 +146,32 @@ func (m *Mock) CleanWorktrees(ctx context.Context, taskID string, dryRun bool, r
 	}
 	return out, nil
 }
+
+type MemberReclaimer interface {
+	CloseIdleMembers(ctx context.Context, team string) error
+	DismissMember(ctx context.Context, team, session string) error
+}
+
+func (a *Agentd) CloseIdleMembers(ctx context.Context, team string) error {
+	return a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(team)+"/sleep-idle", struct{}{}, nil)
+}
+
+func (a *Agentd) DismissMember(ctx context.Context, team, session string) error {
+	return a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(team)+"/members/"+url.PathEscape(session)+"/dismiss", struct{}{}, nil)
+}
+
+func (l *Live) CloseIdleMembers(ctx context.Context, team string) error {
+	err := oldHub(l.agentd.CloseIdleMembers(ctx, team))
+	if err == nil {
+		l.notify(Change{Kind: "workspace"})
+	}
+	return err
+}
+
+func (l *Live) DismissMember(ctx context.Context, team, session string) error {
+	err := l.agentd.DismissMember(ctx, team, session)
+	if err == nil {
+		l.notify(Change{Kind: "workspace"})
+	}
+	return err
+}
