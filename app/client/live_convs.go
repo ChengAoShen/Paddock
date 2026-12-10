@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -205,27 +204,32 @@ func (l *Live) Importable(ctx context.Context) ([]ImportCandidate, error) {
 }
 
 func (l *Live) Import(ctx context.Context, ids []string) ([]string, error) {
-	var plan struct {
-		Items []struct {
-			Session string `json:"session"`
-			Action  string `json:"action"`
-		} `json:"items"`
-		Problems []string `json:"problems"`
-	}
-	if err := l.agentd.do(ctx, http.MethodPost, "/v1/conversations/import", map[string]any{"ids": ids}, &plan); err != nil {
-		return nil, err
-	}
-	l.notify(Change{Kind: "workspace"})
-	var out []string
-	for _, it := range plan.Items {
-		if it.Session != "" && it.Action != "skip" {
-			out = append(out, it.Session)
+	return l.ImportBatched(ctx, ids, nil)
+}
+
+// ImportBatched imports ids ImportBatchSize at a time (see BatchImporter).
+func (l *Live) ImportBatched(ctx context.Context, ids []string, progress ImportProgress) ([]string, error) {
+	defer l.notify(Change{Kind: "workspace"})
+	return importInBatches(ctx, ids, ImportBatchSize, progress, func(ctx context.Context, batch []string) ([]string, []string, error) {
+		var plan struct {
+			Items []struct {
+				Session string `json:"session"`
+				Action  string `json:"action"`
+			} `json:"items"`
+			Problems []string `json:"problems"`
 		}
-	}
-	if len(out) == 0 && len(plan.Problems) > 0 {
-		return nil, &importError{strings.Join(plan.Problems, "; ")}
-	}
-	return out, nil
+		// A batch may read big files: more than the Hub client's short wait.
+		if err := l.agentd.doWithin(ctx, importBatchWait, http.MethodPost, "/v1/conversations/import", map[string]any{"ids": batch}, &plan); err != nil {
+			return nil, nil, err
+		}
+		var out []string
+		for _, it := range plan.Items {
+			if it.Session != "" && it.Action != "skip" {
+				out = append(out, it.Session)
+			}
+		}
+		return out, plan.Problems, nil
+	})
 }
 
 type importError struct{ s string }

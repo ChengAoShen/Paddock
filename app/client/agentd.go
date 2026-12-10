@@ -334,6 +334,12 @@ type Agentd struct {
 func (a *Agentd) url(p string) string { return strings.TrimRight(a.Base, "/") + p }
 
 func (a *Agentd) do(ctx context.Context, method, path string, body, out any) error {
+	return a.doWithin(ctx, 0, method, path, body, out)
+}
+
+// doWithin is do with its own wait for the answer in place of the client's
+// (0 keeps the client's).
+func (a *Agentd) doWithin(ctx context.Context, wait time.Duration, method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -349,7 +355,13 @@ func (a *Agentd) do(ctx context.Context, method, path string, body, out any) err
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	res, err := httpClient(a.HTTP).Do(req)
+	hc := httpClient(a.HTTP)
+	if wait > 0 {
+		c := *hc
+		c.Timeout = wait
+		hc = &c
+	}
+	res, err := hc.Do(req)
 	if err != nil {
 		return err
 	}
