@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"paddock/internal/acp"
@@ -110,15 +111,57 @@ func (s *Session) noteTask(kind string, u *acp.AsyncTask) {
 		t.Summary = u.Summary
 	}
 	if kind == acp.UpdateAsyncTaskState && u.State != "" {
+		was := t.Status
 		t.Status = taskStatus(u.State)
 		if acp.TaskEnded(u.State) && t.Ended.IsZero() {
 			t.Ended = now
+			if was == TaskRunning && (u.State == acp.TaskCompleted || u.State == acp.TaskFailed) {
+				s.wakeAfterTaskLocked(*t)
+			}
 		}
 	}
 	if t.Title == "" {
 		t.Title = firstNonEmptyStr(t.Command, "Background task")
 	}
 	s.trimTasksLocked()
+}
+
+// tasksRunningLocked: a background task of the session goes on. The
+// caller holds s.mu.
+func (s *Session) tasksRunningLocked() bool {
+	for _, t := range s.tasks {
+		if t.Status == TaskRunning || t.Status == TaskPaused {
+			return true
+		}
+	}
+	return false
+}
+
+// wakeAfter is how long after a background task ends the agent is left
+// to go on by itself before Paddock tells it.
+var wakeAfter = 5 * time.Second
+
+// wakeAfterTaskLocked tells the agent a background task of its ended, if
+// it is idle wakeAfter later: an agent that said it waits for the task
+// ("it wakes me when CI is done") had ended its turn, and nothing else
+// would start the next. A task the person stopped, or the agent going on
+// by itself, sends nothing. The caller holds s.mu.
+func (s *Session) wakeAfterTaskLocked(t BackgroundTask) {
+	title := firstNonEmptyStr(t.Title, t.Command, "Background task")
+	text := fmt.Sprintf("[Paddock] Your background task %q has ended (%s).", title, t.Status)
+	if sum := strings.TrimSpace(t.Summary); sum != "" {
+		text += "\n\n" + sum
+	}
+	text += "\n\nGo on with what you were waiting for it to do."
+	time.AfterFunc(wakeAfter, func() {
+		s.mu.Lock()
+		busy := s.tasksRunningLocked()
+		s.mu.Unlock()
+		if busy {
+			return // others still run: the last one's end tells it
+		}
+		_ = s.enqueueIfIdle(PromptRecord{Text: text})
+	})
 }
 
 // trimTasksLocked lets the oldest ended tasks go past maxEndedTasks.

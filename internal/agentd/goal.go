@@ -573,8 +573,10 @@ func (s *Session) stopGoalTimerLocked() {
 // without one the goal waits for the person (unconfirmed), never done.
 func (s *Session) goalQuietDone(started time.Time) {
 	s.mu.Lock()
-	if s.running {
-		s.armGoalTimerLocked(started) // a turn runs: counted again after it
+	if s.running || s.tasksRunningLocked() {
+		// a turn runs, or work the agent sent to the background (a
+		// sub-agent, a command it waits for): counted again after it
+		s.armGoalTimerLocked(started)
 		s.mu.Unlock()
 		return
 	}
