@@ -20,6 +20,7 @@ package session
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -83,6 +84,8 @@ type state struct {
 	selShown bool
 
 	mdTok *nui.Tokens // the tokens md.Theme was made for
+	// usedAt is when the state was last asked for (trimStates).
+	usedAt time.Time
 	// seen is the last reply's length when first shown (streaming).
 	seen map[string]int
 
@@ -107,6 +110,8 @@ var states = map[string]*state{}
 
 // stateOf is a session's page state.
 func stateOf(id string) *state {
+	now := time.Now()
+	trimStates(now)
 	st := states[id]
 	if st == nil {
 		st = &state{id: id, open: map[string]bool{}, phoneTab: "chat"}
@@ -114,7 +119,41 @@ func stateOf(id string) *state {
 		st.mdSoft.ShareSelection = true
 		states[id] = st
 	}
+	st.usedAt = now
 	return st
+}
+
+// States outlive their pages for the draft and the folds opened, but what
+// they cache for drawing (the Markdown views' images and layouts, the
+// older messages read from the Hub) was kept for every conversation ever
+// opened, for the life of the process. A state not shown for stateIdle
+// lets that go; it is made again when the conversation shows.
+const stateIdle = 10 * time.Minute
+
+var statesTrimmed time.Time
+
+func trimStates(now time.Time) {
+	if now.Sub(statesTrimmed) < time.Minute {
+		return
+	}
+	statesTrimmed = now
+	for _, st := range states {
+		if now.Sub(st.usedAt) >= stateIdle {
+			st.trim()
+		}
+	}
+}
+
+// trim lets go what a state caches for drawing, keeping what the person
+// made (the draft, the folds opened, where the list was).
+func (st *state) trim() {
+	st.md = markdown.Options{ShareSelection: st.md.ShareSelection}
+	st.mdSoft = markdown.Options{ShareSelection: st.mdSoft.ShareSelection}
+	st.mdTok = nil
+	st.earlier, st.noMore, st.seen = nil, false, nil
+	if st.btw.items != nil {
+		st.btw.items.trim() // the side question's (side.go sets its theme each frame)
+	}
 }
 
 // side: the changes panel docked beside the conversation (the web keeps it

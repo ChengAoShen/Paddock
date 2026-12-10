@@ -7,6 +7,9 @@ import (
 	"image/png"
 	"testing"
 	"time"
+
+	"paddock/app/client"
+	"paddock/app/nui"
 )
 
 // The pictures shown are kept up to a number of bytes, the least recently
@@ -63,5 +66,25 @@ func TestThumbnailDecodedSmall(t *testing.T) {
 	full, fsize, _ := decodePicture(b.Bytes(), 0)
 	if w, _ := full.Size(); w != 3000 || fsize < 3000*2000*4 {
 		t.Errorf("whole picture %d wide, %d bytes", w, fsize)
+	}
+}
+
+// A conversation's state not shown for a while lets go of what it caches
+// for drawing (Markdown views, older messages) and keeps the draft.
+func TestIdleStateTrimmed(t *testing.T) {
+	states = map[string]*state{}
+	t.Cleanup(func() { states = map[string]*state{} })
+	st := stateOf("a")
+	st.comp.text = "draft"
+	st.earlier = make([]client.Item, 100)
+	st.mdTok = &nui.Tokens{}
+	st.usedAt = time.Now().Add(-stateIdle - time.Minute)
+	statesTrimmed = time.Time{}
+	stateOf("b")
+	if st.earlier != nil || st.mdTok != nil {
+		t.Error("an idle state kept its drawing caches")
+	}
+	if st.comp.text != "draft" || !st.md.ShareSelection {
+		t.Error("trimming lost the draft or the options")
 	}
 }
