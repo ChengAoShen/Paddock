@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -121,4 +122,32 @@ func TestJoinedOldRouting(t *testing.T) {
 		t.Fatalf("%q", tt.Texts())
 	}
 	absent(t, tt, hidden...)
+}
+
+func TestQuotaLineTightestWindow(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(time.Hour)
+	t.Cleanup(func() { nui.SetLang("en") })
+	for _, tc := range []struct {
+		name, lang    string
+		fiveHourReset time.Time
+		want          string
+	}{
+		{"five-hour", "en", reset, "5h · 8% left · resets " + reset.Local().Format("15:04")},
+		{"localized", "zh", reset, "5 小时窗口 · 剩余 8% · " + reset.Local().Format("15:04") + " 重置"},
+		{"renewed five-hour", "en", now.Add(-time.Minute), "Week · 31% left"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nui.SetLang(tc.lang)
+			a := client.Account{Windows: []client.QuotaWindow{
+				{Kind: "week", UsedPercent: 69},
+				{Kind: "5h", UsedPercent: 92, ResetAt: tc.fiveHourReset},
+			}}
+			tt := ui.NewTester(func(c *ui.Context) { quotaLine(c, &a) }, 440, 120)
+			tt.Frame()
+			if !tt.HasText(tc.want) {
+				t.Fatalf("want %q, got %q", tc.want, tt.Texts())
+			}
+		})
+	}
 }

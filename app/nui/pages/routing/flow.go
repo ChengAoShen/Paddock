@@ -423,14 +423,18 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, lit bool) ui.Element {
 // "used up · resets 14:32" when resting.
 func quotaLine(c *ui.Context, a *client.Account) {
 	k := nui.Tok(c)
-	left, reset, ok := client.QuotaLeft(a)
 	now := time.Now()
-	if client.Resting(a, now) {
+	window, ok := client.TightestQuota(a, now)
+	reset := window.ResetAt
+	if a.RestUntil.After(now) || (ok && window.UsedPercent >= 100) {
 		at := a.RestUntil
 		if at.IsZero() || at.Before(now) {
 			at = reset
 		}
 		s := nui.T("Used up")
+		if ok && window.UsedPercent >= 100 {
+			s = nui.QuotaWindowName(window) + " · " + s
+		}
 		if !at.IsZero() {
 			s += " · " + nui.ResetText(at)
 		}
@@ -447,6 +451,7 @@ func quotaLine(c *ui.Context, a *client.Account) {
 		ui.Text(c, s).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
 		return
 	}
+	left := max(0, 100-window.UsedPercent)
 	col := k.Green
 	switch {
 	case left < 10:
@@ -456,7 +461,7 @@ func quotaLine(c *ui.Context, a *client.Account) {
 	}
 	ui.Column(c).Gap(3).Children(func() {
 		nui.FillBar(c, float32(left/100), col, 4)
-		s := nui.T("{0}% left", int(math.Round(left)))
+		s := nui.T("{0} · {1}% left", nui.QuotaWindowName(window), int(math.Round(left)))
 		if !reset.IsZero() {
 			s += " · " + nui.ResetText(reset)
 		}

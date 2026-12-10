@@ -55,7 +55,7 @@ func TestOwnLogin(t *testing.T) {
 	src := &ownSample{Mock: client.NewMock(false)}
 	_, tt := joinedApp(t, src, "/quotas")
 	for _, s := range []string{"Found on this machine", "This machine's Claude Code login", "In the pool", "Added through Paddock",
-		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "81%"} {
+		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "19% left"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -94,7 +94,7 @@ func TestOwnLogin(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("81%") {
+	if tt.HasText("19% left") {
 		t.Fatal("a login out of the pool shows usage")
 	}
 	if err := tt.Click("Put this machine's Claude Code login in the pool"); err != nil {

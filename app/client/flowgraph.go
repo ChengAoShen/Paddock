@@ -498,28 +498,36 @@ func LinkDecisions(w *Workspace, l FlowLink, n int) []RouteEntry {
 	return out
 }
 
-// QuotaLeft is an account's quota left (0–100) in its fullest window and
-// when that window renews; ok is false when unknown.
-func QuotaLeft(a *Account) (left float64, reset time.Time, ok bool) {
-	used := -1.0
-	now := time.Now()
+// Current treats a reading whose window has renewed as unused until refreshed.
+func (w QuotaWindow) Current(now time.Time) QuotaWindow {
+	if w.Kind != "balance" && !w.ResetAt.IsZero() && !w.ResetAt.After(now) {
+		w.UsedPercent, w.ResetAt, w.Used = 0, time.Time{}, 0
+	}
+	return w
+}
+
+// TightestQuota returns the account's fullest current non-balance window.
+func TightestQuota(a *Account, now time.Time) (QuotaWindow, bool) {
+	best := QuotaWindow{UsedPercent: -1}
 	for _, w := range a.Windows {
 		if w.Kind == "balance" {
 			continue
 		}
-		if !w.ResetAt.IsZero() && !w.ResetAt.After(now) {
-			// renewed since it was read: nothing of it is used, as far
-			// as anyone can tell until it is read again
-			w.UsedPercent, w.ResetAt = 0, time.Time{}
-		}
-		if w.UsedPercent > used {
-			used, reset = w.UsedPercent, w.ResetAt
+		w = w.Current(now)
+		if w.UsedPercent > best.UsedPercent {
+			best = w
 		}
 	}
-	if used < 0 {
+	return best, best.UsedPercent >= 0
+}
+
+// QuotaLeft is the percent left in the fullest window and when it renews.
+func QuotaLeft(a *Account) (left float64, reset time.Time, ok bool) {
+	window, ok := TightestQuota(a, time.Now())
+	if !ok {
 		return 0, time.Time{}, false
 	}
-	return max(0, 100-used), reset, true
+	return max(0, 100-window.UsedPercent), window.ResetAt, true
 }
 
 // Resting says whether an account is resting (used up or failing) now.
@@ -527,6 +535,6 @@ func Resting(a *Account, now time.Time) bool {
 	if a.RestUntil.After(now) {
 		return true
 	}
-	left, _, ok := QuotaLeft(a)
-	return ok && left <= 0
+	window, ok := TightestQuota(a, now)
+	return ok && window.UsedPercent >= 100
 }

@@ -32,11 +32,6 @@ var filters = [][2]string{
 
 var catName = map[string]string{"subscription": "Subscription", "coding-plan": "Coding plan", "payg": "Pay-as-you-go", "local": "Local"}
 
-var windowName = map[string]string{
-	"5h": "5h", "weekly": "Week", "week": "Week", "daily": "Day", "day": "Day", "monthly": "Month", "month": "Month",
-	"balance": "Balance", "requests": "Requests", "": "Usage",
-}
-
 type state struct {
 	filter string
 	// focus is the account the page was opened on (?account=<id>), marked
@@ -536,17 +531,11 @@ func shape(a client.Account) int {
 // the bar's tooltip. A balance is its name and the amount.
 func windowLine(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.Color, rest bool) {
 	k := nui.Tok(c)
+	q = q.Current(time.Now())
 	row := ui.Row(c).Gap(8).AlignItems(ui.Center)
 	narrow := row.LayoutBounds().W > 0 && row.LayoutBounds().W < 240
 	row.Children(func() {
-		name := windowName[q.Kind]
-		if name == "" {
-			name = q.Kind
-		}
-		name = nui.T(name)
-		if q.Scope != "" {
-			name += " · " + nui.T(q.Scope)
-		}
+		name := nui.QuotaWindowName(q)
 		if q.Kind == "balance" {
 			cur := "$"
 			if q.Currency == "CNY" {
