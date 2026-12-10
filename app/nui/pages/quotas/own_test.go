@@ -3,6 +3,7 @@ package quotas
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,11 +56,21 @@ func TestOwnLogin(t *testing.T) {
 	src := &ownSample{Mock: client.NewMock(false)}
 	_, tt := joinedApp(t, src, "/quotas")
 	for _, s := range []string{"Found on this machine", "This machine's Claude Code login", "In the pool", "Added through Paddock",
-		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "81%"} {
+		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "19% left"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
+	countQuotaLines := func(tt *ui.Tester) int {
+		count := 0
+		for _, text := range tt.Texts() {
+			if strings.HasSuffix(text, "% left") {
+				count++
+			}
+		}
+		return count
+	}
+	inPool := countQuotaLines(tt)
 	texts := tt.Texts()
 	if slices.Index(texts, "b@example.com") > slices.Index(texts, "ChatGPT Pro") {
 		t.Fatal("the own login is not first")
@@ -94,8 +105,8 @@ func TestOwnLogin(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("81%") {
-		t.Fatal("a login out of the pool shows usage")
+	if got := countQuotaLines(tt); got != inPool-2 {
+		t.Fatalf("want the two quota lines removed with the account: had %d, now %d", inPool, got)
 	}
 	if err := tt.Click("Put this machine's Claude Code login in the pool"); err != nil {
 		t.Fatal(err)

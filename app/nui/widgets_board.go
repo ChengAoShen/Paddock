@@ -243,6 +243,19 @@ var WindowNames = map[string]string{
 	"balance": "Balance", "requests": "Requests", "": "Usage",
 }
 
+// QuotaWindowName gives the localized label, including any model scope.
+func QuotaWindowName(w client.QuotaWindow) string {
+	name, ok := WindowNames[w.Kind]
+	if !ok {
+		name = w.Kind
+	}
+	name = T(name)
+	if w.Scope != "" {
+		name += " · " + T(w.Scope)
+	}
+	return name
+}
+
 // Money is a cost (lib.ts money): "$5.21", "$120".
 func Money(usd float64) string {
 	if usd >= 100 {
@@ -254,7 +267,9 @@ func Money(usd float64) string {
 // Tightest is an account's most used quota window (ui.tsx tightest).
 func Tightest(ws []client.QuotaWindow) (client.QuotaWindow, bool) {
 	best, ok := client.QuotaWindow{}, false
+	now := time.Now()
 	for _, w := range ws {
+		w = w.Current(now)
 		if w.Kind != "balance" && (!ok || w.UsedPercent > best.UsedPercent) {
 			best, ok = w, true
 		}

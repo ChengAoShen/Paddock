@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -121,4 +122,37 @@ func TestJoinedOldRouting(t *testing.T) {
 		t.Fatalf("%q", tt.Texts())
 	}
 	absent(t, tt, hidden...)
+}
+
+func TestQuotaLineTightestWindow(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(time.Hour)
+	t.Cleanup(func() { nui.SetLang("en") })
+	for _, tc := range []struct {
+		name, lang    string
+		fiveHourReset time.Time
+		weekUsed      float64
+		weekScope     string
+		compact       bool
+		want          string
+	}{
+		{"five-hour", "en", reset, 69, "", false, "5h · 8% left · resets " + reset.Local().Format("15:04")},
+		{"localized", "zh", reset, 69, "", false, "5 小时 · 剩余 8% · " + reset.Local().Format("15:04") + " 重置"},
+		{"scoped week", "en", reset, 95, "Opus", false, "Week · Opus · 5% left"},
+		{"compact", "en", reset, 69, "", true, "5h · 8% left"},
+		{"renewed five-hour", "en", now.Add(-time.Minute), 69, "", false, "Week · 31% left"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nui.SetLang(tc.lang)
+			a := client.Account{Windows: []client.QuotaWindow{
+				{Kind: "week", UsedPercent: tc.weekUsed, Scope: tc.weekScope},
+				{Kind: "5h", UsedPercent: 92, ResetAt: tc.fiveHourReset},
+			}}
+			tt := ui.NewTester(func(c *ui.Context) { quotaLine(c, &a, tc.compact) }, 440, 120)
+			tt.Frame()
+			if !tt.HasText(tc.want) {
+				t.Fatalf("want %q, got %q", tc.want, tt.Texts())
+			}
+		})
+	}
 }
