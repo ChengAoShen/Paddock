@@ -75,6 +75,10 @@ func TestSidebarFoldsTeams(t *testing.T) {
 			t.Fatalf("%q shown: %q", s, tt.Texts())
 		}
 	}
+	if r, ok := tt.Find("Projects"); ok {
+		tt.Scroll(r.X+40, r.Y+65, 0, 90)
+		tt.Frame()
+	}
 	if err := tt.Click("3 finished"); err != nil {
 		t.Fatal(err)
 	}

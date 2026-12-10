@@ -69,6 +69,13 @@ func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 1000) // the sidebar row is below the nav items
 	tt.Frame()
+	if heading, ok := tt.Find("Projects"); ok {
+		if row, found := tt.Find("Document the pool's quota windows"); found {
+			x, y := heading.X+30, heading.Y+70
+			tt.Scroll(x, y, 0, max(0, row.Y-y))
+			tt.Frame()
+		}
+	}
 	if err := tt.RightClick("Document the pool's quota windows"); err != nil {
 		t.Fatalf("not in the sidebar: %v", err)
 	}

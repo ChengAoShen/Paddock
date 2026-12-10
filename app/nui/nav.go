@@ -65,34 +65,38 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 		if w != nil {
 			ui.Box(c).Height(1).Shrink(0).Background(k.Hairline).Margin(8, 6, 4, 6)
 		}
-		// The scroll view reaches into the panel's padding on the right, so
-		// its gutter keeps the rows as wide as they would be without one.
-		Scroll(c).Grow(1).MinHeight(0).Margin(0, -min(ScrollGutter, pad), 0, -4).Children(func() {
-			ui.Column(c).Gap(2).Padding(0, 0, 0, 4).Children(func() {
-				if w == nil {
-					return
-				}
-				if rail {
-					hot := len(a.needsYou())
-					a.railFlyout(c, k, "projects", "folder", T("Projects"), hot, func() { a.projectTree(c, k, w, head) })
-					a.railFlyout(c, k, "machines", "device", T("Machines"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
-					return
-				}
-				a.projectTree(c, k, w, head)
-				a.sectionHead(c, k, "s:machines", T("Machines"), machineWarnings(w), nil)
-				if !a.nav.closed["s:machines"] {
-					a.machineRows(c, k, w, false)
-					// Folded with the machines it adds to.
-					add := ui.ButtonBase(c).Height(30).Margin(4, 10).Radius(RItem).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
-						Tooltip(T("Add a machine over SSH"))
-					add.Children(func() {
-						ui.Text(c, "＋ "+T("Add a machine over SSH")).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+		ui.Column(c).Grow(1).MinHeight(0).Gap(2).Children(func() {
+			if w == nil {
+				return
+			}
+			if rail {
+				hot := len(a.needsYou())
+				a.railFlyout(c, k, "projects", "folder", T("Projects"), hot, func() { a.projectTree(c, k, w, head) })
+				a.railFlyout(c, k, "machines", "device", T("Machines"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
+				return
+			}
+			a.projectHead(c, k)
+			if !a.nav.closed["s:projects"] {
+				navSectionScroll(c.Key("project-scroll")).Basis(220).Grow(1).Children(func() {
+					a.projectTree(c, k, w, head)
+				})
+			}
+			a.sectionHead(c, k, "s:machines", T("Machines"), machineWarnings(w), nil)
+			if !a.nav.closed["s:machines"] {
+				navSectionScroll(c.Key("machine-scroll")).MaxHeight(142).Children(func() {
+					ui.Column(c).Gap(2).Children(func() {
+						a.machineRows(c, k, w, false)
+						add := ui.ButtonBase(c).Height(30).Margin(4, 10).Radius(RItem).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
+							Tooltip(T("Add a machine over SSH"))
+						add.Children(func() {
+							ui.Text(c, "＋ "+T("Add a machine over SSH")).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+						})
+						if add.Clicked() {
+							a.Go("/devices?add=ssh")
+						}
 					})
-					if add.Clicked() {
-						a.Go("/devices?add=ssh")
-					}
-				}
-			})
+				})
+			}
 		})
 		a.appUpdateRow(c, k, rail)
 		if rail {
@@ -124,6 +128,12 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 		}
 	})
 	a.persistNav()
+}
+
+// Place the scrollbar in the panel's right padding so scrolling and
+// non-scrolling rows have the same width.
+func navSectionScroll(c *ui.Context) ui.Element {
+	return Scroll(c).MinHeight(0).Shrink(1).Margin(0, -ScrollGutter, 0, 0)
 }
 
 // navItem is a place in the sidebar (.nav): its icon, filled when on, its
@@ -180,7 +190,7 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 // machines); collapsed, it shows how many need a look.
 func (a *App) sectionHead(c *ui.Context, k *Tokens, key, label string, badge int, extra func()) {
 	open := !a.nav.closed[key]
-	ui.Row(c).Gap(4).Margin(18, 10, 6, 10).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(4).Margin(18, 10, 6, 10).AlignItems(ui.Center).Shrink(0).Children(func() {
 		b := ui.ButtonBase(c).Gap(4).TextColor(k.Text3).Label(label).Shrink(0)
 		b.Children(func() {
 			if open {
@@ -313,10 +323,7 @@ type treeView struct {
 	keep map[string]bool // with a filter: the rows it keeps (nil: all)
 }
 
-// projectTree: project → its agent forest, one tree per agent started in
-// it, with workers, sub-agents and forks under the agent they came from.
-// A project opens the board filtered to it; an agent opens its session.
-func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head string) {
+func (a *App) projectHead(c *ui.Context, k *Tokens) {
 	need := a.needsYou()
 	a.sectionHead(c, k, "s:projects", T("Projects"), len(need), func() {
 		if !a.nav.closed["s:projects"] {
@@ -331,9 +338,13 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 			a.Go("/new")
 		}
 	})
-	if a.nav.closed["s:projects"] {
-		return
-	}
+}
+
+// projectTree: project → its agent forest, one tree per agent started in
+// it, with workers, sub-agents and forks under the agent they came from.
+// A project opens the board filtered to it; an agent opens its session.
+func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head string) {
+	need := a.needsYou()
 	t := newAgentTree(w)
 	kids := t.kids
 	cur := ""
@@ -535,7 +546,7 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 	}
 	on := head == "board" && len(filter) == 1 && filter[0] == p.ID
 	ui.Column(c.Key("proj:" + p.ID)).Children(func() {
-		row := ui.ButtonBase(c).Height(30).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Tooltip(p.Path)
+		row := ui.ButtonBase(c).Height(30).MinWidth(0).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Tooltip(p.Path)
 		if p.ID != "" {
 			row.PopoverMenu(a.ProjectMenu(p), ContextLook(c)) // projectmenu.go
 		}
@@ -553,7 +564,7 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 				a.nav.closed[key] = open
 			}
 			Icon(c, "folder", 15)
-			t := ui.Text(c, p.Name).SingleLine().Grow(1).FontWeight(500)
+			t := ui.Text(c, p.Name).FontSize(FSXs).SingleLine().Grow(1).MinWidth(0).FontWeight(500)
 			if on {
 				t.FontWeight(600)
 			}
@@ -595,13 +606,12 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 			ui.Text(c, T("No agents yet")).FontSize(FSXs).TextColor(k.Text3).Padding(2, 0, 4, 40)
 			return
 		}
-		// The project's guide runs down its teams, at its twisty's centre.
-		here := slices.ContainsFunc(roots, func(x client.Agent) bool { return v.path[x.ID] })
-		indentGuide(c, k, 2+8, here, func() {
-			for _, ag := range roots {
-				a.agentRow(c, k, v, ag, 1)
-			}
-		})
+		if v.keep != nil {
+			roots = slices.DeleteFunc(roots, func(ag client.Agent) bool { return !v.keep[ag.ID] })
+		}
+		for i, ag := range roots {
+			a.agentRow(c, k, v, ag, 1, treeBranch{x: 10, last: i == len(roots)-1})
+		}
 	})
 }
 
@@ -677,18 +687,20 @@ func hasProject(ps []client.Project, id string) bool {
 	return false
 }
 
-func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, depth int) {
+func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, depth int, branch treeBranch) {
 	w, cur, kids, path := v.w, v.cur, v.t.kids, v.path
-	if v.keep != nil && !v.keep[ag.ID] {
-		return
-	}
+	const rowHeight = 28
+	indent := float32(6 + depth*14)
+	group := treeChild(c.Key("agent:"+ag.ID), k, branch, indent, rowHeight)
 	if ag.Planned {
-		// A placeholder: no conversation to open yet.
-		ui.Row(c.Key("agent:"+ag.ID)).Height(28).Padding(0, 8, 0, float32(6+depth*14+16+6)).Gap(6).MinWidth(0).Opacity(.55).
-			Tooltip(T(client.NotStartedYet)).Label(RoleName(ag) + " · " + T(client.NotStartedYet)).Children(func() {
-			Mark(c, ag.Icon, ag.ProgramName, 16).Radius(4)
-			ui.Text(c, RoleName(ag)+" · "+ag.ProgramName).FontSize(FSSm).SingleLine().Grow(1).MinWidth(0)
-			ui.Text(c, T("Planned")).FontSize(FSXs).TextColor(k.Text3).Shrink(0)
+		group.Children(func() {
+			// A placeholder: no conversation to open yet.
+			ui.Row(c).Height(rowHeight).Padding(0, 8, 0, indent+16+6).Gap(6).MinWidth(0).Opacity(.55).
+				Tooltip(T(client.NotStartedYet)).Label(RoleName(ag) + " · " + T(client.NotStartedYet)).Children(func() {
+				Mark(c, ag.Icon, ag.ProgramName, 16).Radius(4)
+				ui.Text(c, RoleName(ag)+" · "+ag.ProgramName).FontSize(FSSm).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(c, T("Planned")).FontSize(FSXs).TextColor(k.Text3).Shrink(0)
+			})
 		})
 		return
 	}
@@ -718,8 +730,8 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 	if ag.Origin != "" {
 		name = "⑂ " + name
 	}
-	ui.Column(c.Key("agent:" + ag.ID)).Children(func() {
-		row := ui.ButtonBase(c).Height(28).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0).Label(name)
+	group.Children(func() {
+		row := ui.ButtonBase(c).Height(rowHeight).Margin(0, 0, 0, indent).Padding(0, 8, 0, 0).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0).Label(name)
 		node := NodeOfAgent(w, ag)
 		row.PopoverMenu(a.NodeMenu(node), ContextLook(c))
 		a.HoverCard(c, row, node)
@@ -817,34 +829,45 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 					shown = append(shown, x)
 				}
 			}
-			if len(done) < 2 || v.keep != nil {
+			if len(done) < 2 {
 				shown, done = ch, nil
 			}
-			indentGuide(c, k, float32(6+depth*14+8), path[ag.ID] && cur != ag.ID, func() {
-				for _, x := range shown {
-					a.agentRow(c, k, v, x, depth+1)
-				}
-				if len(done) > 0 {
-					a.finishedRow(c, k, v, ag.ID, done, depth+1)
-				}
-			})
+			if v.keep != nil {
+				shown, done = slices.DeleteFunc(slices.Clone(ch), func(ag client.Agent) bool { return !v.keep[ag.ID] }), nil
+			}
+			childBranch := treeBranch{x: indent + 8}
+			for i, x := range shown {
+				childBranch.last = i == len(shown)-1 && len(done) == 0
+				a.agentRow(c, k, v, x, depth+1, childBranch)
+			}
+			if len(done) > 0 {
+				a.finishedRow(c, k, v, ag.ID, done, depth+1, childBranch)
+			}
 		}
 	})
 }
 
-// indentGuide holds the rows under a tree row with an indent guide down
-// their left, as VS Code's: a hairline at the x of the parent's twisty,
-// the length of its children, a little stronger on the branch that holds
-// the conversation shown. It adds no room: rows keep their height and
-// their hit area.
-func indentGuide(c *ui.Context, k *Tokens, x float32, here bool, rows func()) {
-	col := k.Hairline
-	if here {
-		col = k.Text3.Alpha(.45)
+type treeBranch struct {
+	x    float32
+	last bool
+}
+
+// A nonfinal sibling carries the guide alongside its entire subtree.
+func treeChild(c *ui.Context, k *Tokens, branch treeBranch, indent, rowHeight float32) ui.Element {
+	color := ui.Hex("#cdd0d5")
+	if k.Dark {
+		color = ui.Hex("#626268")
 	}
-	ui.Column(c).Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X + x - .5, Y: r.Y + 1, W: 1, H: r.H - 2}, col, 0)
-	}).Children(rows)
+	return ui.Column(c).MinWidth(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		x := r.X + branch.x
+		mid := rowHeight / 2
+		height := r.H
+		if branch.last {
+			height = mid
+		}
+		p.Fill(ui.Rect{X: x, Y: r.Y, W: 1, H: height}, color, 0)
+		p.Fill(ui.Rect{X: x, Y: r.Y + mid - 1, W: indent - branch.x - 1, H: 1}, color, 0)
+	})
 }
 
 // finished: a member whose work is over (it reported done or failed, or
@@ -869,26 +892,32 @@ func finished(w *client.Workspace, x client.Agent, kids map[string][]client.Agen
 
 // finishedRow is the quiet "N finished" row of a team's finished members;
 // it opens them (and remembers it).
-func (a *App) finishedRow(c *ui.Context, k *Tokens, v *treeView, parent string, done []client.Agent, depth int) {
+func (a *App) finishedRow(c *ui.Context, k *Tokens, v *treeView, parent string, done []client.Agent, depth int, branch treeBranch) {
 	key := "f:" + parent
 	open := a.nav.opened[key]
 	label := T("{0} finished", len(done))
-	row := ui.ButtonBase(c.Key("fin:"+parent)).Height(26).Padding(0, 8, 0, float32(6+depth*14)).Gap(6).Radius(RItem).
-		Justify(ui.Start).MinWidth(0).Label(label).TextColor(k.Text3)
-	if row.Hovered() {
-		row.Background(k.Hover).TextColor(k.Text2)
-	}
-	tw := false
-	row.Children(func() {
-		tw = twisty(c, k, true, open, label)
-		ui.Text(c, label).FontSize(FSXs).SingleLine().Grow(1).MinWidth(0)
+	indent := float32(6 + depth*14)
+	const rowHeight = 26
+	branch.last = !open
+	treeChild(c.Key("fin:"+parent), k, branch, indent, rowHeight).Children(func() {
+		row := ui.ButtonBase(c).Height(rowHeight).Margin(0, 0, 0, indent).Padding(0, 8, 0, 0).Gap(6).Radius(RItem).
+			Justify(ui.Start).MinWidth(0).Label(label).TextColor(k.Text3)
+		if row.Hovered() {
+			row.Background(k.Hover).TextColor(k.Text2)
+		}
+		tw := false
+		row.Children(func() {
+			tw = twisty(c, k, true, open, label)
+			ui.Text(c, label).FontSize(FSXs).SingleLine().Grow(1).MinWidth(0)
+		})
+		if tw || row.Clicked() {
+			a.nav.opened[key] = !open
+		}
 	})
-	if tw || row.Clicked() {
-		a.nav.opened[key] = !open
-	}
 	if open {
-		for _, x := range done {
-			a.agentRow(c, k, v, x, depth)
+		for i, x := range done {
+			branch.last = i == len(done)-1
+			a.agentRow(c, k, v, x, depth, branch)
 		}
 	}
 }
@@ -953,7 +982,12 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 		// Beside the icon, clear of the rail's panel (frame.tsx .sidefly).
 		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorTopLeft).Margin(-8, 0, 0, 6+InsetPx+2)
 		Glass(c, panel.Width(280).MaxHeight(420).Padding(10, 8).Radius(RPanel).Gap(2)).Background(k.SheetBG.Alpha(.96)).Children(func() {
-			if id != "projects" { // the tree has its own head (with the filter and ＋)
+			if id == "projects" {
+				a.projectHead(c, k)
+				if a.nav.closed["s:projects"] {
+					return
+				}
+			} else {
 				SectLabel(c, label).Padding(0, 6, 6, 6)
 			}
 			Scroll(c).Shrink(1).Children(func() { ui.Column(c).Gap(2).Children(content) })
