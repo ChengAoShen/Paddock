@@ -59,18 +59,41 @@ func stateOf(p client.Approval) *cardState {
 	return s
 }
 
+// run answers ids: their cards leave at once and stay away until the
+// workspace no longer lists them (prune), or come back when the answer
+// fails (its toast says why). Clearing them on the next frame, before
+// the Hub had answered, showed the card again as if the press were lost.
 func run(p *nui.Page, ids []string, fn func(ctx context.Context, s client.Source) error) {
 	for _, id := range ids {
 		leaving[id] = true
 	}
-	p.App.Do(fn, func() {})
-	// Do reads the workspace again either way; the cards come back on an
-	// error, gone for good once answered.
-	p.App.Update(func() {
-		for _, id := range ids {
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		err := fn(ctx, s)
+		if err != nil {
+			p.App.Update(func() {
+				for _, id := range ids {
+					delete(leaving, id)
+				}
+			})
+		}
+		return err
+	}, nil)
+}
+
+// prune forgets answered cards the workspace no longer lists.
+func prune(w *client.Workspace) {
+	if len(leaving) == 0 {
+		return
+	}
+	listed := map[string]bool{}
+	for _, p := range w.Approvals {
+		listed[p.ID] = true
+	}
+	for id := range leaving {
+		if !listed[id] {
 			delete(leaving, id)
 		}
-	})
+	}
 }
 
 // AnswerWith answers one approval (a scope, a reason, a question's answers).
@@ -205,6 +228,7 @@ var queueSel string
 
 // Waiting are the approvals still to answer, without those being answered.
 func Waiting(w *client.Workspace, filter func(client.Approval) bool) []client.Approval {
+	prune(w)
 	var list []client.Approval
 	for _, p := range w.Approvals {
 		if !leaving[p.ID] && (filter == nil || filter(p)) {
@@ -415,6 +439,12 @@ func Item(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
 		if w.Agents[i].ID == ap.SessionID {
 			a = &w.Agents[i]
 		}
+	}
+	if prune(w); leaving[ap.ID] {
+		// Answered here: it says so until the Hub has it, rather than a
+		// card that seems to ignore the press.
+		nui.Faint(c.Key(ap.ID), nui.T("Answering…"))
+		return
 	}
 	card(c.Key(ap.ID), p, w, ap, a, nui.Can(w, "approve"), false, false)
 }
