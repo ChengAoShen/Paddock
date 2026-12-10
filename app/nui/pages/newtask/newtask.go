@@ -96,12 +96,8 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	}
 	card(c, "project").Children(func() {
 		step(nui.T("Project"))
-		// The task's title leads the page, with where it runs (it sat over
-		// the prompt, at the page's end).
-		ui.Row(c).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			nui.SectLabel(c, nui.T("Title (optional)")).Shrink(0).SingleLine()
-			nui.TextBox(c.Key("title"), &f.title, "").Grow(1).MinWidth(0).Label(nui.T("Title (optional)"))
-		})
+		// No title field: few filled it in, and a task left without one is
+		// named after its prompt.
 		projects(c, p, w, f)
 	})
 	card(c, "workflow").Children(func() {
