@@ -319,6 +319,18 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it
 		list.Children(func() {
 			if len(rows) == 0 {
+				if why := startFailure(d.Agent); why != "" {
+					// it failed to start (or ended by itself) before saying
+					// anything: why, not "send the first prompt", which waits
+					// for an agent that is not there
+					text, raw := nui.PlainError(why)
+					ui.Column(c).Gap(6).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).Border(1, k.Red.Alpha(.4)).Children(func() {
+						ui.Text(c, nui.T("The agent did not start")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.RedFG)
+						ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.RedFG).Tooltip(raw)
+						ui.Text(c, nui.T("Send a message to start it again.")).FontSize(nui.FSXs).TextColor(k.Text3)
+					})
+					return
+				}
 				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
 			}
 		})
@@ -999,4 +1011,13 @@ func listJustify(phone bool) ui.Align {
 		return ui.Start
 	}
 	return ui.End
+}
+
+// startFailure is why agent a failed to start or ended by itself, for a
+// conversation with nothing else to show; "" when it did not.
+func startFailure(a client.Agent) string {
+	if a.Status != client.StatusError && a.Status != client.StatusStopped {
+		return ""
+	}
+	return strings.TrimSpace(a.Error)
 }

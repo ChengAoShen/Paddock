@@ -58,7 +58,23 @@ type Account struct {
 	// before the Hub last started, or long ago (shown with their age).
 	Read  time.Time `json:"read,omitzero"`
 	Stale bool      `json:"stale,omitempty"`
+	// Credits is what the account holds besides its windows (a ChatGPT
+	// account's credits), nil when its vendor tells none.
+	Credits *Credits `json:"credits,omitempty"`
 }
+
+// Credits is pool.Credits: with On, the account goes on past a used-up
+// window on them (the vendor spends them), Balance left when Told.
+type Credits struct {
+	On        bool    `json:"on"`
+	Unlimited bool    `json:"unlimited,omitempty"`
+	Balance   float64 `json:"balance,omitempty"`
+	Told      bool    `json:"told,omitempty"`
+}
+
+// OnCredits reports whether the account goes on past a used-up window
+// on its credits.
+func (a *Account) OnCredits() bool { return a != nil && a.Credits != nil && a.Credits.On }
 
 // PoolUse is what a session used of one pool account (the gateway's
 // estimate: its requests' part of what the account served in each window).

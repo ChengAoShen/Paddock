@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -170,11 +171,32 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 		}
 		g.routes.add(e)
 		g.flow.add(e, nil)
-		writeError(w, in.format, http.StatusNotFound, "not_found_error", fmt.Sprintf("no provider serves model %q", in.model))
+		writeError(w, in.format, http.StatusNotFound, "not_found_error", g.unservedText(r.Context(), in.routeAs()))
 		return
 	}
 	in.stick = g.stickKey(in)
 	g.route(w, r, in, targets)
+}
+
+// unservedText says why nothing serves model, which resolves to no
+// target: a group Routing has none of, a group none of whose models a
+// provider of the pool serves (or none of the kind of subscription the
+// session is held to), or a model no provider has. A Codex session that
+// could not switch to a group was told only "no provider serves model".
+func (g *Gateway) unservedText(ctx context.Context, model string) string {
+	id, isGroup := strings.CutPrefix(model, "group/")
+	kind := onlyKind(ctx)
+	switch {
+	case isGroup && !g.knownRef(model, nil):
+		return fmt.Sprintf("no group %q in Routing: it was renamed or removed; pick another group or a model", id)
+	case isGroup && kind != "" && len(notBorrowed(ctx, g.resolve(ctx, model, 0))) > 0:
+		return fmt.Sprintf("group %q has no %s model, and this session is held to its own %s accounts; start it through the quota pool to use the group", id, kind, kind)
+	case isGroup:
+		return fmt.Sprintf("group %q has no model a provider of the pool serves now; add one to it in Routing, or pick a model", id)
+	case kind != "":
+		return fmt.Sprintf("no %s account serves model %q, and this session is held to its own %s accounts", kind, model, kind)
+	}
+	return fmt.Sprintf("no provider serves model %q", model)
 }
 
 func userTurn(m translate.MsgRequest) bool {

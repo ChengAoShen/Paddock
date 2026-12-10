@@ -329,8 +329,12 @@ func isCodexClient(in *http.Request) bool {
 	return strings.HasPrefix(strings.ToLower(o), "codex") && strings.HasPrefix(in.Header.Get("User-Agent"), o)
 }
 
-// Observe reads x-codex-* limit headers.
+// Observe reads x-codex-* limit headers, and the credits the account
+// holds (codexHeaderCredits).
 func (p *CodexProvider) Observe(a *Account, resp *http.Response) {
+	if c, ok := codexHeaderCredits(resp.Header); ok {
+		a.State.SetCredits(c)
+	}
 	for _, w := range []string{"primary", "secondary"} {
 		used := resp.Header.Get("x-codex-" + w + "-used-percent")
 		if used == "" {
@@ -351,6 +355,35 @@ func (p *CodexProvider) Observe(a *Account, resp *http.Response) {
 		}
 		a.State.SetWindow(w, win)
 	}
+}
+
+// codexHeaderCredits is the credits the x-codex-credits-* headers tell, as
+// Codex reads them (codex-api's parse_credits_snapshot): has-credits and
+// unlimited both said ("true"/"false", "1"/"0"), the balance if said.
+// None when x-codex-active-limit names another allowance than Codex's
+// own (images), whose headers they then are (magpie's gateway/codex_limits.go).
+func codexHeaderCredits(h http.Header) (pool.Credits, bool) {
+	if l := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(h.Get("x-codex-active-limit"))), "-", "_"); l != "" && l != "codex" {
+		return pool.Credits{}, false
+	}
+	has, ok1 := headerBool(h.Get("x-codex-credits-has-credits"))
+	unlimited, ok2 := headerBool(h.Get("x-codex-credits-unlimited"))
+	if !ok1 || !ok2 {
+		return pool.Credits{}, false
+	}
+	return pool.GoesOnCredits(has, unlimited, h.Get("x-codex-credits-balance")), true
+}
+
+// headerBool reads a header's bool as Codex does (parse_header_bool).
+func headerBool(v string) (bool, bool) {
+	v = strings.TrimSpace(v)
+	switch {
+	case strings.EqualFold(v, "true") || v == "1":
+		return true, true
+	case strings.EqualFold(v, "false") || v == "0":
+		return false, true
+	}
+	return false, false
 }
 
 // PollUsage asks the backend how much of each account's plan is used,
@@ -387,6 +420,12 @@ func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("codex usage: HTTP %d", resp.StatusCode)
 	}
+	return applyCodexUsage(a, resp.Body)
+}
+
+// applyCodexUsage keeps what a /wham/usage reply tells of a's windows,
+// credits and plan.
+func applyCodexUsage(a *Account, body io.Reader) error {
 	type window struct {
 		UsedPercent       float64 `json:"used_percent"`
 		LimitWindowSecs   int     `json:"limit_window_seconds"`
@@ -394,13 +433,21 @@ func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 		ResetAfterSeconds int     `json:"reset_after_seconds"`
 	}
 	var out struct {
-		PlanType  string `json:"plan_type"`
+		PlanType string `json:"plan_type"`
+		// as Codex's /status reads it: {"has_credits":true,
+		// "unlimited":false,"balance":"1234.5"}; the balance may come as a
+		// number too
+		Credits *struct {
+			Has       bool `json:"has_credits"`
+			Unlimited bool `json:"unlimited"`
+			Balance   any  `json:"balance"`
+		} `json:"credits"`
 		RateLimit struct {
 			Primary   *window `json:"primary_window"`
 			Secondary *window `json:"secondary_window"`
 		} `json:"rate_limit"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(body).Decode(&out); err != nil {
 		return err
 	}
 	set := func(name string, w *window) {
@@ -417,6 +464,16 @@ func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 	}
 	set("primary", out.RateLimit.Primary)
 	set("secondary", out.RateLimit.Secondary)
+	if c := out.Credits; c != nil {
+		bal := ""
+		switch b := c.Balance.(type) {
+		case string:
+			bal = b
+		case float64:
+			bal = strconv.FormatFloat(b, 'f', -1, 64)
+		}
+		a.State.SetCredits(pool.GoesOnCredits(c.Has, c.Unlimited, bal))
+	}
 	if out.PlanType != "" {
 		a.SetPlan(out.PlanType)
 	}

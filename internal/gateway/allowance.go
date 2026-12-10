@@ -48,6 +48,9 @@ type Resting struct {
 	Model     string    `json:"model,omitempty"`
 	Why       string    `json:"why"` // used_up, rate_limited, sign_in, error, refused
 	Until     time.Time `json:"until,omitzero"`
+	// NoCredits: used up, and its vendor said it has no credits to go on
+	// with past the window (a ChatGPT account's, pool.Credits).
+	NoCredits bool `json:"no_credits,omitempty"`
 }
 
 // Rest reasons, as Resting.Why says them.
@@ -92,6 +95,9 @@ func (g *Gateway) restingFor(targets []Target) ([]Resting, time.Time) {
 			}
 			if spent, sp := a.State.Spent(t.Model); spent {
 				r.Why = RestUsedUp
+				if c, told := a.State.Credits(); told && !c.On {
+					r.NoCredits = true
+				}
 				if sp.After(r.Until) {
 					r.Until = sp
 				}
@@ -125,6 +131,9 @@ func restingText(rs []Resting) string {
 	var parts []string
 	for _, r := range rs {
 		s := r.Provider + " " + r.Account + ": " + strings.ReplaceAll(r.Why, "_", " ")
+		if r.NoCredits {
+			s += ", no credits left"
+		}
 		if !r.Until.IsZero() {
 			s += " until " + clock(r.Until)
 		}

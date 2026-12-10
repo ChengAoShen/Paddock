@@ -96,6 +96,34 @@ func KindOf(minutes int) string {
 	return KindMonth
 }
 
+// Credits is what a plan account holds besides its windows, as ChatGPT
+// tells a Codex account's (/wham/usage's "credits", the x-codex-credits-*
+// headers): once a window is used up, the vendor spends them and the
+// account goes on answering (magpie's CodexGoesOnCredits).
+type Credits struct {
+	// On: the account goes on past a used-up window on them (it holds
+	// some, or they are unlimited).
+	On        bool `json:"on"`
+	Unlimited bool `json:"unlimited,omitempty"`
+	// Balance is what is left, when Told.
+	Balance float64 `json:"balance,omitempty"`
+	Told    bool    `json:"told,omitempty"`
+}
+
+// GoesOnCredits is whether an account goes on past its allowance on
+// credits, as Codex reads them: unlimited, or holding them (has) with a
+// balance not said, not a number, or above 0. A balance said and spent
+// is none left, whatever has says.
+func GoesOnCredits(has, unlimited bool, balance string) Credits {
+	c := Credits{Unlimited: unlimited}
+	n, err := strconv.ParseFloat(strings.TrimSpace(balance), 64)
+	if err == nil {
+		c.Balance, c.Told = n, true
+	}
+	c.On = unlimited || (has && (err != nil || n > 0))
+	return c
+}
+
 // ModelUsage counts one model's requests on an account.
 type ModelUsage struct {
 	Requests   int64   `json:"requests"`
@@ -132,6 +160,9 @@ type State struct {
 	models    map[string]*ModelUsage
 	costUSD   float64
 	quotaErr  string
+	// credits, when the vendor told them: with credits On, a used-up
+	// window of the whole plan holds the account back no more.
+	credits *Credits
 	// lateTok and lateReq are what was sent to the account lately: its
 	// tokens and requests, decayed by an hour's half-life, as of lateAt.
 	lateTok, lateReq float64
@@ -177,6 +208,8 @@ type Snapshot struct {
 	Models    map[string]ModelUsage `json:"models,omitempty"`
 	// QuotaError is why the last quota or balance query failed.
 	QuotaError string `json:"quota_error,omitempty"`
+	// Credits is what the account holds besides its windows (Codex).
+	Credits *Credits `json:"credits,omitempty"`
 }
 
 // Snapshot returns a copy of the state.
@@ -185,6 +218,10 @@ func (s *State) Snapshot() Snapshot {
 	defer s.mu.Unlock()
 	snap := Snapshot{Requests: s.requests, TokensIn: s.tokensIn, TokensOut: s.tokensOut, Updated: s.updated,
 		CostUSD: s.costUSD, QuotaError: s.quotaErr}
+	if s.credits != nil {
+		c := *s.credits
+		snap.Credits = &c
+	}
 	if len(s.models) > 0 {
 		snap.Models = map[string]ModelUsage{}
 		for k, v := range s.models {
@@ -209,6 +246,10 @@ func (s *State) Restore(snap Snapshot) {
 	defer s.mu.Unlock()
 	s.requests, s.tokensIn, s.tokensOut, s.updated = snap.Requests, snap.TokensIn, snap.TokensOut, snap.Updated
 	s.costUSD = snap.CostUSD
+	if snap.Credits != nil {
+		c := *snap.Credits
+		s.credits = &c
+	}
 	if len(snap.Models) > 0 {
 		s.models = map[string]*ModelUsage{}
 		for k, v := range snap.Models {
@@ -363,7 +404,7 @@ func (s *State) renewedLocked() {
 			continue // a family's own window, a balance: not the plan's time window
 		}
 		timed = true
-		if w.UsedPercent >= 100 && (w.ResetAt.IsZero() || w.ResetAt.After(now)) {
+		if w.UsedPercent >= 100 && (w.ResetAt.IsZero() || w.ResetAt.After(now)) && !s.onCreditsLocked(w) {
 			return // still used up
 		}
 	}
@@ -391,6 +432,36 @@ func (s *State) Renews(now time.Time) time.Time {
 		}
 	}
 	return next
+}
+
+// SetCredits records the credits the vendor told the account holds. Found
+// to go on on credits it was not known to, a rest for a used-up plan
+// ends: what held it holds it no more (magpie's OnCredits).
+func (s *State) SetCredits(c Credits) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.credits != nil && s.credits.On
+	s.credits = &c
+	if c.On && !was && s.restWhy == FailQuota {
+		s.restUntil, s.restWhy, s.restTold = time.Time{}, FailNone, false
+	}
+}
+
+// Credits is what the account was last told it holds besides its
+// windows, and whether anything was told.
+func (s *State) Credits() (Credits, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.credits == nil {
+		return Credits{}, false
+	}
+	return *s.credits, true
+}
+
+// onCreditsLocked is whether w, used up, holds the account back no more:
+// a window of the whole plan while the account goes on on credits.
+func (s *State) onCreditsLocked(w Window) bool {
+	return s.credits != nil && s.credits.On && w.Model == "" && w.Kind != KindBalance
 }
 
 // QuotaFailed notes why a quota query failed; "" clears it.
@@ -425,7 +496,9 @@ func (s *State) UsedFor(model string) (float64, time.Time) {
 }
 
 // Spent reports whether a window that limits model is used up and not yet
-// renewed, and when the last such window renews (zero if none says).
+// renewed, and when the last such window renews (zero if none says). A
+// window of the whole plan does not hold back an account that goes on on
+// credits (SetCredits): the vendor spends them past it.
 func (s *State) Spent(model string) (bool, time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -433,7 +506,7 @@ func (s *State) Spent(model string) (bool, time.Time) {
 	spent := false
 	var until time.Time
 	for _, w := range s.windows {
-		if !w.Counts(model) || w.UsedPercent < 100 || (!w.ResetAt.IsZero() && !w.ResetAt.After(now)) {
+		if !w.Counts(model) || w.UsedPercent < 100 || (!w.ResetAt.IsZero() && !w.ResetAt.After(now)) || s.onCreditsLocked(w) {
 			continue
 		}
 		spent = true
@@ -453,7 +526,7 @@ func (s *State) SpentOnly(model string) bool {
 	now := Now()
 	own := false
 	for _, w := range s.windows {
-		if !w.Counts(model) || w.UsedPercent < 100 || (!w.ResetAt.IsZero() && !w.ResetAt.After(now)) {
+		if !w.Counts(model) || w.UsedPercent < 100 || (!w.ResetAt.IsZero() && !w.ResetAt.After(now)) || s.onCreditsLocked(w) {
 			continue
 		}
 		if w.Model == "" {

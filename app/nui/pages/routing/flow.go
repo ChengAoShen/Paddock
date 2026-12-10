@@ -441,6 +441,15 @@ func quotaLine(c *ui.Context, a *client.Account, kind string, compact bool) {
 	if window.Kind == "5h" && window.Scope == "" {
 		name = nui.T("{0}h", 5)
 	}
+	if !a.RestUntil.After(now) && ok && window.UsedPercent >= 100 && a.OnCredits() {
+		// used up, going on on its credits: not resting
+		s := name + " · " + nui.T("On credits")
+		if cs := nui.CreditsText(a.Credits); cs != "" {
+			s += " · " + cs
+		}
+		quotaText(c, s, time.Time{}, compact, k.OrangeFG)
+		return
+	}
 	if a.RestUntil.After(now) || (ok && window.UsedPercent >= 100) {
 		at := a.RestUntil
 		if at.IsZero() || at.Before(now) {

@@ -541,9 +541,13 @@ func QuotaLeft(a *Account) (left float64, reset time.Time, ok bool) {
 }
 
 // Resting says whether an account is resting (used up or failing) now.
+// One used up that goes on on its credits is not.
 func Resting(a *Account, now time.Time) bool {
 	if a.RestUntil.After(now) {
 		return true
+	}
+	if a.OnCredits() {
+		return false
 	}
 	window, ok := TightestQuota(a, now)
 	return ok && window.UsedPercent >= 100
