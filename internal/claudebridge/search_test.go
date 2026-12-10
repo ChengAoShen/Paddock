@@ -135,8 +135,12 @@ func TestWebSearchServedByTheRunsOwnSearch(t *testing.T) {
 			t.Fatalf("the run's own call reached the agent, or the answer is missing:\n%s", body)
 		}
 		st, _ := s.usage["server_tool_use"].(map[string]any)
-		if s.usage["input_tokens"] != float64(20) || s.usage["output_tokens"] != float64(10) || st["web_search_requests"] != float64(1) {
+		if s.usage["input_tokens"] != float64(10) || s.usage["output_tokens"] != float64(10) || st["web_search_requests"] != float64(1) {
 			t.Fatalf("usage %v", s.usage)
+		}
+		billed := rep.Body.(*replyBody).BillingUsage(translate.Usage{})
+		if billed.InputTokens != 20 || billed.OutputTokens != 10 {
+			t.Fatalf("billing usage = %+v", billed)
 		}
 	})
 }

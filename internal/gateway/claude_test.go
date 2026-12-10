@@ -20,6 +20,7 @@ import (
 	"paddock/internal/pool"
 	"paddock/internal/providers"
 	"paddock/internal/providers/providertest"
+	"paddock/internal/translate"
 )
 
 func TestMain(m *testing.M) {
@@ -229,5 +230,47 @@ func TestWarmUp(t *testing.T) {
 	a.State.SetWindow("five_hour", pool.Window{Kind: pool.Kind5h, Minutes: 300, UsedPercent: 3, ResetAt: at.Add(24*time.Hour + 3*time.Hour)})
 	if n := g.WarmUp(context.Background(), at.Add(24*time.Hour)); n != 0 {
 		t.Fatalf("warmed a running window: %d", n)
+	}
+}
+
+func TestClaudeBridgeBillsOmittedInput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("interactive mode needs a Unix terminal")
+	}
+	t.Setenv("FAKE_NO_TAP", "1")
+	for _, stream := range []string{"true", "false"} {
+		t.Run(stream, func(t *testing.T) {
+			gw, g := claudeGW(t, claudeHome(t, "a@example.com"))
+			base := `{"model":"claude-haiku-5-5","max_tokens":64,"stream":` + stream + `,
+				"tools":[{"name":"echo","input_schema":{"type":"object","properties":{"text":{"type":"string"}}}}],
+				"messages":[{"role":"user","content":"use tool"}`
+			code, body := post(t, gw.URL+"/v1/messages", base+`]}`)
+			if code != 200 || !strings.Contains(body, "toolu_fake1") {
+				t.Fatalf("tool request: %d %s", code, body)
+			}
+			code, body = post(t, gw.URL+"/v1/messages", base+`,
+				{"role":"assistant","content":[{"type":"tool_use","id":"toolu_fake1","name":"echo","input":{"text":"ping"}}]},
+				{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fake1","content":"pong"}]}]}`)
+			if code != 200 || !strings.Contains(body, "pong") {
+				t.Fatalf("tool result: %d %s", code, body)
+			}
+			var msg translate.MsgResponse
+			if stream == "true" {
+				msg = collectAnthropic(t, body)
+			} else if err := json.Unmarshal([]byte(body), &msg); err != nil {
+				t.Fatal(err)
+			}
+			if msg.Usage.InputTokens != 10 || msg.Usage.OutputTokens != 12 {
+				t.Fatalf("client usage = %+v", msg.Usage)
+			}
+			routes := g.Routes()
+			if len(routes) != 2 {
+				t.Fatalf("route count = %d", len(routes))
+			}
+			a := routes[0]
+			if a.InputTokens != 20 || a.OutputTokens != 12 {
+				t.Fatalf("gateway accounted for %d input and %d output tokens", a.InputTokens, a.OutputTokens)
+			}
+		})
 	}
 }

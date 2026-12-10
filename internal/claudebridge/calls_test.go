@@ -1,7 +1,9 @@
 package claudebridge
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -76,7 +78,7 @@ func TestNoTapCallTellsItself(t *testing.T) {
 				t.Fatalf("after the result: stop %s: %s", stop, body)
 			}
 			// the late message's 7 output tokens with this one's 5
-			if !strings.Contains(body, `"output_tokens":12`) {
+			if !strings.Contains(body, `"output_tokens":12`) || !strings.Contains(body, `"input_tokens":10`) || strings.Contains(body, `"input_tokens":20`) {
 				t.Fatalf("the left-out message's usage isn't told: %s", body)
 			}
 			// a second round: the next turn calls again, in the same run
@@ -148,7 +150,7 @@ func TestNoTapWrittenSecondCall(t *testing.T) {
 			if strings.Join(got, " ") != "echo=toolu_fake1 echo=toolu_fake1_b" {
 				t.Fatalf("calls %v", got)
 			}
-			if !strings.Contains(body, `"output_tokens":12`) {
+			if !strings.Contains(body, `"output_tokens":12`) || !strings.Contains(body, `"input_tokens":10`) || strings.Contains(body, `"input_tokens":20`) {
 				t.Fatalf("the left-out message's usage isn't told: %s", body)
 			}
 			if r := onlyRun(t, b); !r.tui || strings.Contains(log.String(), "stalled") {
@@ -254,4 +256,51 @@ func TestRunFolder(t *testing.T) {
 			t.Fatalf("a -p run with no folder of the agent's: %s (own %s)", body, ownReal)
 		}
 	})
+}
+
+func TestNoTapUsageAfterElevenSyntheticReplies(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	p := &tuiProc{outW: writer, owed: map[string]float64{}, told: map[string]bool{}}
+	go func() {
+		defer writer.Close()
+		for range 11 {
+			p.told["tool"] = true
+			p.whole = &wholeMsg{uses: []string{"tool"}, usage: map[string]any{
+				"input_tokens": float64(2), "cache_read_input_tokens": float64(110000),
+				"cache_creation_input_tokens": float64(1000), "output_tokens": float64(7),
+			}}
+			p.endWhole()
+		}
+		p.whole = &wholeMsg{id: "msg_final", usage: map[string]any{
+			"input_tokens": float64(3), "cache_read_input_tokens": float64(117000),
+			"cache_creation_input_tokens": float64(3000), "output_tokens": float64(5),
+		}}
+		p.endWhole()
+	}()
+
+	r := &run{events: make(chan event, 4)}
+	scanner := bufio.NewScanner(reader)
+	for scanner.Scan() {
+		r.line(scanner.Bytes())
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.events) != 3 {
+		t.Fatalf("stream events = %d", len(r.events))
+	}
+	<-r.events // message_start
+	delta := <-r.events
+	wire, ok := translate.PeekUsage("anthropic", delta.raw)
+	want := translate.Usage{InputTokens: 3, CacheReadInputTokens: 117000, CacheCreationInputTokens: 3000, OutputTokens: 82}
+	if !ok || wire != want {
+		t.Fatalf("client usage = %+v, want %+v", wire, want)
+	}
+	body := &replyBody{}
+	body.addInput(delta.extraInput)
+	want = translate.Usage{InputTokens: 25, CacheReadInputTokens: 1327000, CacheCreationInputTokens: 14000, OutputTokens: 82}
+	if got := body.BillingUsage(wire); got != want {
+		t.Fatalf("billing usage = %+v, want %+v", got, want)
+	}
 }

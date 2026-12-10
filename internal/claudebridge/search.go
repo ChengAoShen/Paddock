@@ -186,17 +186,21 @@ func messageUsage(raw json.RawMessage) map[string]any {
 	return s.Message.Usage
 }
 
-// summed is the usage of a reply that took several messages: the last
-// one's, its counts added to those before, and the searches made, as
-// Anthropic counts them (server_tool_use.web_search_requests).
-func summed(prior map[string]float64, last map[string]any, searches int) map[string]any {
+// summed reports the last request's input footprint, the entire reply's
+// output, and the searches made (server_tool_use.web_search_requests).
+func summed(priorOutput float64, last map[string]any, searches int) map[string]any {
 	out := map[string]any{}
 	for k, v := range last {
 		out[k] = v
 	}
-	for _, k := range usageKeys {
-		n, _ := out[k].(float64)
-		out[k] = int(n + prior[k])
+	n, _ := out["output_tokens"].(float64)
+	out["output_tokens"] = n + priorOutput
+	// The opening event may be from an earlier request. Explicit zeroes
+	// replace its cache counts when the last request missed the cache.
+	for _, key := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
+		if out[key] == nil {
+			out[key] = float64(0)
+		}
 	}
 	if searches > 0 {
 		st, _ := out["server_tool_use"].(map[string]any)
@@ -221,4 +225,15 @@ func overlay(start, delta map[string]any) map[string]any {
 		}
 	}
 	return out
+}
+
+func tokenUsage(m map[string]any) translate.Usage {
+	input, _ := m["input_tokens"].(float64)
+	output, _ := m["output_tokens"].(float64)
+	read, _ := m["cache_read_input_tokens"].(float64)
+	written, _ := m["cache_creation_input_tokens"].(float64)
+	return translate.Usage{
+		InputTokens: int(input), OutputTokens: int(output),
+		CacheReadInputTokens: int(read), CacheCreationInputTokens: int(written),
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"paddock/internal/translate"
@@ -95,18 +96,56 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 		break
 	}
 	pr, pw := io.Pipe()
-	go b.pump(ctx, r, first, early, forcedSearch(t.Req), pw)
+	body := &replyBody{PipeReader: pr}
+	go b.pump(ctx, r, first, early, forcedSearch(t.Req), pw, body)
 	h := http.Header{}
 	h.Set("Content-Type", "text/event-stream")
-	return &Reply{Status: 200, Header: h, Body: pr}
+	return &Reply{Status: 200, Header: h, Body: body}
+}
+
+// replyBody carries input tokens from requests omitted from the wire.
+type replyBody struct {
+	*io.PipeReader
+	mu         sync.Mutex
+	extraInput translate.Usage
+	lastUsage  *translate.Usage
+}
+
+func (b *replyBody) addInput(u translate.Usage) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.extraInput.InputTokens += u.InputTokens
+	b.extraInput.CacheReadInputTokens += u.CacheReadInputTokens
+	b.extraInput.CacheCreationInputTokens += u.CacheCreationInputTokens
+}
+
+func (b *replyBody) setUsage(m map[string]any) {
+	u := tokenUsage(m)
+	b.mu.Lock()
+	b.lastUsage = &u
+	b.mu.Unlock()
+}
+
+// BillingUsage returns the client reply's final usage plus earlier input
+// counted on the upstream requests that the bridge folded into the reply.
+func (b *replyBody) BillingUsage(fallback translate.Usage) translate.Usage {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.lastUsage != nil {
+		fallback = *b.lastUsage
+	}
+	fallback.InputTokens += b.extraInput.InputTokens
+	fallback.CacheReadInputTokens += b.extraInput.CacheReadInputTokens
+	fallback.CacheCreationInputTokens += b.extraInput.CacheCreationInputTokens
+	return fallback
 }
 
 // pump relays the run's message as the reply. A message that ends calling
 // only Claude Code's own tools (its WebSearch, search.go) doesn't end the
 // reply: its calls are left out, what they found is told as the server
 // tool's blocks, and the message after goes on in the same reply, its
-// blocks numbered on and its usage added.
-func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, forced bool, pw *io.PipeWriter) {
+// blocks numbered on. Its last request supplies the context footprint.
+func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, forced bool, pw *io.PipeWriter, body *replyBody) {
 	stop := ""
 	var said strings.Builder
 	out := 0                          // the reply's next block index
@@ -119,7 +158,9 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 	inside := false                   // a message ended on own calls: the reply goes on
 	searched, searches := false, 0    // own calls made, results told
 	var start map[string]any          // this message's usage, as its message_start told it
-	prior := map[string]float64{}     // the usage of the messages before it in this reply
+	priorOutput := float64(0)
+	var previousSearch map[string]any
+
 	merged := false
 	send := func(typ string, v any) error {
 		_, err := fmt.Fprintf(pw, "event: %s\ndata: %s\n\n", typ, mustJSON(v))
@@ -171,8 +212,10 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 	}
 	// end ends a reply whose last message Claude Code never finished
 	end := func() error {
+		usage := summed(priorOutput, previousSearch, searches)
+		body.setUsage(usage)
 		if err := send("message_delta", map[string]any{"type": "message_delta",
-			"delta": map[string]any{"stop_reason": translate.StopEndTurn, "stop_sequence": nil}, "usage": summed(prior, nil, searches)}); err != nil {
+			"delta": map[string]any{"stop_reason": translate.StopEndTurn, "stop_sequence": nil}, "usage": usage}); err != nil {
 			return err
 		}
 		return send("message_stop", map[string]any{"type": "message_stop"})
@@ -282,6 +325,9 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 			if inside {
 				// the message after Claude Code's own call: the same reply
 				inside, idx, own, ownIDs, client = false, map[int]int{}, map[int]*strings.Builder{}, map[int]string{}, false
+				body.addInput(tokenUsage(previousSearch))
+				output, _ := previousSearch["output_tokens"].(float64)
+				priorOutput += output
 				start = messageUsage(ev.raw)
 			}
 			continue
@@ -332,10 +378,11 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 				Usage map[string]any `json:"usage"`
 			}
 			_ = json.Unmarshal(ev.raw, &d)
+			body.addInput(ev.extraInput)
 			final := overlay(start, d.Usage)
 			if d.Delta.StopReason == translate.StopToolUse && len(own) > 0 && !client {
 				// Claude Code runs its own call and goes on: not the end
-				addUsage(prior, final)
+				previousSearch = final
 				inside, merged = true, true
 				continue
 			}
@@ -360,9 +407,11 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 			if merged || searches > 0 {
 				var m map[string]any
 				_ = json.Unmarshal(ev.raw, &m)
-				m["usage"] = summed(prior, final, searches)
+				final = summed(priorOutput, final, searches)
+				m["usage"] = final
 				ev.raw = mustJSON(m)
 			}
+			body.setUsage(final)
 		case "message_stop":
 			if inside {
 				continue
