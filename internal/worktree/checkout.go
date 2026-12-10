@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"paddock/internal/netproxy"
+	"paddock/internal/proc"
 )
 
 // MainRoot is the top directory of the repository's main work tree, also
@@ -77,7 +78,7 @@ func Clone(ctx context.Context, url, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "git", "clone", "--quiet", "--", url, dest)
+	cmd := proc.Hide(exec.CommandContext(ctx, "git", "clone", "--quiet", "--", url, dest))
 	// Never wait for a password prompt: there is nobody at this terminal.
 	cmd.Env = append(netproxy.Apply(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND="+sshBatch())
 	out, err := cmd.CombinedOutput()

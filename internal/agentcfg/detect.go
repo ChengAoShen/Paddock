@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"regexp"
 	"slices"
 	"strconv"
@@ -42,7 +43,7 @@ func Detect(e Env, a *Agent) Detection {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, p, args...)
+	cmd := proc.Hide(exec.CommandContext(ctx, p, args...))
 	cmd.Stdin = nil
 	if out, err := cmd.Output(); err == nil {
 		d.Version = semver.FindString(string(out))
@@ -97,9 +98,9 @@ func Install(e Env, in Installer, stdout, stderr io.Writer) error {
 	}
 	var cmd *exec.Cmd
 	if e.GOOS == "windows" {
-		cmd = exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", in.Cmd)
+		cmd = proc.Hide(exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", in.Cmd))
 	} else {
-		cmd = exec.Command("sh", "-c", in.Cmd)
+		cmd = proc.Hide(exec.Command("sh", "-c", in.Cmd))
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 	return cmd.Run()

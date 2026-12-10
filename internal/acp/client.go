@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/proc"
 )
 
 // Handler receives what the agent sends about its sessions.
@@ -123,7 +124,7 @@ func Start(opts Options) (*Client, error) {
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	cmd := exec.Command(opts.Command, opts.Args...)
+	cmd := proc.Hide(exec.Command(opts.Command, opts.Args...))
 	cmd.Dir = opts.Dir
 	cmd.Env = append(environ(opts.Unset), opts.Env...)
 	cmd.Stderr = opts.Stderr

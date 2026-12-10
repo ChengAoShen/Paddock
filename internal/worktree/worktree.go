@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,7 +23,7 @@ const DirName = ".paddock"
 
 // git runs git in dir and returns trimmed stdout.
 func git(dir string, env []string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd := proc.Hide(exec.Command("git", append([]string{"-C", dir}, args...)...))
 	cmd.Env = append(os.Environ(), env...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb

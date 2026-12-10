@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"paddock/internal/netproxy"
+	"paddock/internal/proc"
 )
 
 // BinaryFinder returns the path of the `paddock` CLI for a platform, which
@@ -226,7 +227,7 @@ func (s BinarySource) record(path string) error {
 func build(src, goos, goarch, dst string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags=-s -w", "-o", dst+".tmp", "./cmd/paddock")
+	cmd := proc.Hide(exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags=-s -w", "-o", dst+".tmp", "./cmd/paddock"))
 	cmd.Dir = src
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"paddock/internal/proc"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -142,7 +143,7 @@ var readKeychain = func(service string) ([]byte, error) {
 			name = u.Username
 		}
 	}
-	return exec.Command("security", "find-generic-password", "-s", service, "-a", name, "-w").Output()
+	return proc.Hide(exec.Command("security", "find-generic-password", "-s", service, "-a", name, "-w")).Output()
 }
 
 // ErrExpired is Token's answer for an access token past its expiry: Claude
@@ -246,9 +247,9 @@ func (b *Bridge) Renew(ctx context.Context, dir string) error {
 	defer os.RemoveAll(tmp)
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json",
+	cmd := proc.Hide(exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json",
 		"--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", `{"disableDeepLinkRegistration":"disable"}`,
-		"--no-session-persistence")
+		"--no-session-persistence"))
 	cmd.Dir = tmp
 	cmd.Env = cleanEnv(os.Environ(), b.opt.Env, dir)
 	cmd.Stdin = strings.NewReader("")
@@ -280,9 +281,9 @@ func (b *Bridge) Warm(ctx context.Context, dir string) error {
 	defer os.RemoveAll(tmp)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-p", "--output-format", "json", "--model", "haiku",
+	cmd := proc.Hide(exec.CommandContext(ctx, bin, "-p", "--output-format", "json", "--model", "haiku",
 		"--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", `{"disableDeepLinkRegistration":"disable"}`,
-		"--no-session-persistence")
+		"--no-session-persistence"))
 	cmd.Dir = tmp
 	cmd.Env = cleanEnv(os.Environ(), b.opt.Env, dir)
 	cmd.Stdin = strings.NewReader("hi")

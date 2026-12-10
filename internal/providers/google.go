@@ -27,6 +27,7 @@ import (
 
 	"paddock/internal/config"
 	"paddock/internal/pool"
+	"paddock/internal/proc"
 )
 
 // Google subscriptions reached through Code Assist (cloudcode-pa), with the
@@ -294,9 +295,9 @@ func loadGoogleDefault(app googleApp) (*googleAuth, error) {
 func defaultAgyKeyring() ([]byte, error) {
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("security", "find-generic-password", "-s", "gemini", "-a", "antigravity", "-w").Output()
+		return proc.Hide(exec.Command("security", "find-generic-password", "-s", "gemini", "-a", "antigravity", "-w")).Output()
 	case "linux":
-		return exec.Command("secret-tool", "lookup", "service", "gemini", "username", "antigravity").Output()
+		return proc.Hide(exec.Command("secret-tool", "lookup", "service", "gemini", "username", "antigravity")).Output()
 	}
 	return nil, errors.New("no keyring")
 }

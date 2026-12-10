@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	hideproc "paddock/internal/proc"
 )
 
 // Claude Code's permission modes, the session's ACP modes.
@@ -197,7 +198,7 @@ func mcpConfig(servers []acp.McpServer) string {
 
 // launch starts the child and runs the SDK's initialize handshake.
 func (s *session) launch(ctx context.Context) error {
-	cmd := exec.Command(s.a.opts.bin(), s.args()...)
+	cmd := hideproc.Hide(exec.Command(s.a.opts.bin(), s.args()...))
 	cmd.Dir = s.cwd
 	// A sub-agent's text and thinking come with its tool calls when asked
 	// for (documented as --forward-subagent-text; the variable does the

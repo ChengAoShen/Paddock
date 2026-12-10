@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"paddock/internal/proc"
 )
 
 // chanConn makes an SSH channel a net.Conn.
@@ -152,7 +153,7 @@ func readLoadAvg() float64 {
 		}
 		s = string(b)
 	case "darwin", "freebsd", "openbsd", "netbsd":
-		out, err := exec.Command("sysctl", "-n", "vm.loadavg").Output()
+		out, err := proc.Hide(exec.Command("sysctl", "-n", "vm.loadavg")).Output()
 		if err != nil {
 			return 0
 		}
@@ -215,12 +216,12 @@ func readMemory() (float64, uint64) {
 		}
 		return float64(total-avail) / float64(total), total
 	case "darwin":
-		out, err := exec.Command("sysctl", "-n", "hw.memsize").Output()
+		out, err := proc.Hide(exec.Command("sysctl", "-n", "hw.memsize")).Output()
 		if err != nil {
 			return 0, 0
 		}
 		total, _ := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
-		vm, err := exec.Command("vm_stat").Output()
+		vm, err := proc.Hide(exec.Command("vm_stat")).Output()
 		if err != nil || total == 0 {
 			return 0, total
 		}

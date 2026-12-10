@@ -35,6 +35,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -343,7 +344,7 @@ func launch(ctx context.Context, c Config, logf func(string, ...any), env ...str
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(exe)
+	cmd := proc.Hide(exec.Command(exe))
 	cmd.Env = append(append(os.Environ(), "PADDOCK_HOME="+home, "MYGO_AUTOMATION="+sock, "PADDOCK_SOURCE=mock"), env...)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
@@ -613,7 +614,7 @@ type driver struct{ tool, sock, session string }
 func (d *driver) run(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, d.tool, append(args, "--session", d.session)...)
+	cmd := proc.Hide(exec.CommandContext(ctx, d.tool, append(args, "--session", d.session)...))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %v: %s", filepath.Base(d.tool), args[0], err, strings.TrimSpace(string(out)))

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"paddock/internal/netproxy"
+	"paddock/internal/proc"
 )
 
 // GitHub answers GitHub REST API GETs. Requests are conditional: given the
@@ -65,7 +66,7 @@ func (g *GitHubClient) tok(ctx context.Context, refresh bool) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
+	out, err := proc.Hide(exec.CommandContext(ctx, "gh", "auth", "token")).Output()
 	if err != nil {
 		return "", fmt.Errorf("no GitHub login (run `gh auth login` or set GH_TOKEN): %w", err)
 	}
@@ -117,7 +118,7 @@ var ghRemote = regexp.MustCompile(`github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$
 
 // RepoOf finds owner/name of a checkout's GitHub origin.
 func RepoOf(dir string) (string, error) {
-	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
+	out, err := proc.Hide(exec.Command("git", "-C", dir, "remote", "get-url", "origin")).Output()
 	if err != nil {
 		return "", fmt.Errorf("%s has no origin remote", dir)
 	}

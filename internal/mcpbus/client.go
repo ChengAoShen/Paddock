@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -143,7 +144,7 @@ type Client struct {
 // Dial starts command with args and env (added to this process's) and
 // initializes the MCP session.
 func Dial(ctx context.Context, command string, args []string, env []string) (*Client, error) {
-	cmd := exec.Command(command, args...)
+	cmd := proc.Hide(exec.Command(command, args...))
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()

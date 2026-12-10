@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -118,7 +119,7 @@ func (ts *terminals) create(root string, req CreateTerminalRequest) (string, err
 	if req.OutputByteLimit != nil && *req.OutputByteLimit > 0 {
 		limit = int(min(*req.OutputByteLimit, 64<<20))
 	}
-	cmd := exec.Command(req.Command, req.Args...)
+	cmd := proc.Hide(exec.Command(req.Command, req.Args...))
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
 	for _, e := range req.Env {

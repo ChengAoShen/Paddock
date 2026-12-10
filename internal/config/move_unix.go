@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+	"paddock/internal/proc"
 )
 
 // lockDir holds dir's lock (flock on the folder itself) until the
@@ -157,6 +158,6 @@ func alive(pid int) bool {
 }
 
 func ps(pid int, field string) string {
-	out, _ := exec.Command("ps", "-o", field, "-p", strconv.Itoa(pid)).Output()
+	out, _ := proc.Hide(exec.Command("ps", "-o", field, "-p", strconv.Itoa(pid))).Output()
 	return strings.TrimSpace(string(out))
 }

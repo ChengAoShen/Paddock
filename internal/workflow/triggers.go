@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"paddock/internal/proc"
 )
 
 // triggerSet runs one watcher per rule that is on and fires on an event:
@@ -195,7 +196,7 @@ type gitState struct {
 }
 
 func git(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	out, err := proc.Hide(exec.Command("git", append([]string{"-C", dir}, args...)...)).Output()
 	return strings.TrimSpace(string(out)), err
 }
 

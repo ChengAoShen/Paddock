@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"sync"
 	"time"
 )
@@ -57,7 +58,7 @@ func checkStdio(ctx context.Context, s Server) ([]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.Command, s.Args...)
+	cmd := proc.Hide(exec.CommandContext(ctx, s.Command, s.Args...))
 	cmd.Env = os.Environ()
 	for k, v := range s.Env {
 		cmd.Env = append(cmd.Env, k+"="+os.Expand(v, os.Getenv))

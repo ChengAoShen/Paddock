@@ -5,6 +5,7 @@ package netproxy
 import (
 	"context"
 	"os/exec"
+	"paddock/internal/proc"
 	"runtime"
 	"time"
 )
@@ -17,7 +18,7 @@ func readSystem() sysConf {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/sbin/scutil", "--proxy").Output()
+	out, err := proc.Hide(exec.CommandContext(ctx, "/usr/sbin/scutil", "--proxy")).Output()
 	if err != nil {
 		return sysConf{}
 	}

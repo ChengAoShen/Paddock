@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"paddock/internal/nodes"
+	"paddock/internal/proc"
 	"paddock/internal/relver"
 )
 
@@ -222,7 +223,7 @@ func fileSum(path string) (string, error) {
 func binaryVersion(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "version")
+	cmd := proc.Hide(exec.CommandContext(ctx, path, "version"))
 	cmd.Env = append(os.Environ(), EnvFinish+"=")
 	out, err := cmd.Output()
 	if err != nil {
@@ -297,7 +298,7 @@ func (c *CLI) Install(ctx context.Context, p Plan, staged, by string) (restartin
 	os.Remove(ResultPath(c.Home))
 	// The helper is this release, which is known to run: a new one that
 	// does not would never get to roll itself back.
-	cmd := exec.Command(c.Exe, "update", "--finish")
+	cmd := proc.Hide(exec.Command(c.Exe, "update", "--finish"))
 	cmd.Dir = c.Home
 	cmd.Env = append(os.Environ(), EnvFinish+"="+planPath(c.Home))
 	if lf, err := os.OpenFile(filepath.Join(c.Home, "update.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
@@ -429,7 +430,7 @@ func restart(fp finishPlan, log *slog.Logger, first bool) {
 		if serving(s.Port) {
 			continue
 		}
-		cmd := exec.Command(fp.Exe, s.Args...)
+		cmd := proc.Hide(exec.Command(fp.Exe, s.Args...))
 		cmd.Dir = s.Dir
 		// `agentd --detach` would detach again: it is detached here
 		cmd.Env = append(os.Environ(), nodes.EnvDetached+"=1", EnvFinish+"=")

@@ -29,6 +29,7 @@ import (
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/netproxy"
+	"paddock/internal/proc"
 )
 
 // SkillSource says where skills are imported from: one of Path, URL, Zip
@@ -454,7 +455,7 @@ func gitFetch(ctx context.Context, repo, ref string) (dir, commit string, err er
 		c, cancel := context.WithTimeout(ctx, gitTimeout)
 		defer cancel()
 		base := []string{"-c", "protocol.ext.allow=never", "-c", "core.hooksPath=" + os.DevNull, "-c", "advice.detachedHead=false"}
-		cmd := exec.CommandContext(c, gitBin, append(base, args...)...)
+		cmd := proc.Hide(exec.CommandContext(c, gitBin, append(base, args...)...))
 		cmd.Dir = dir
 		cmd.Env = append(netproxy.Apply(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1", "GCM_INTERACTIVE=never")
 		var out, errb bytes.Buffer

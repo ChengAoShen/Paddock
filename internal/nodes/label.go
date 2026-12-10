@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -60,7 +61,7 @@ func ComputerName() string { return computerName() }
 
 var computerName = sync.OnceValue(func() string {
 	if runtime.GOOS == "darwin" {
-		if out, err := exec.Command("scutil", "--get", "ComputerName").Output(); err == nil {
+		if out, err := proc.Hide(exec.Command("scutil", "--get", "ComputerName")).Output(); err == nil {
 			if s := strings.TrimSpace(string(out)); s != "" {
 				return s
 			}

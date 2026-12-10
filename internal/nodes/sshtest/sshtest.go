@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"golang.org/x/crypto/ssh"
+	"paddock/internal/proc"
 )
 
 // Server is a running test SSH server.
@@ -306,7 +307,7 @@ func (s *Server) session(nch ssh.NewChannel) {
 				_, _ = ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, uint32(code)))
 				return
 			}
-			cmd := exec.Command("/bin/sh", "-c", p.Command)
+			cmd := proc.Hide(exec.Command("/bin/sh", "-c", p.Command))
 			cmd.Env = append(append(os.Environ(), s.Env...), env...)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 			code := 0

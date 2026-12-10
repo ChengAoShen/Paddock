@@ -22,6 +22,7 @@ import (
 
 	"paddock/internal/claudebridge"
 	"paddock/internal/netproxy"
+	"paddock/internal/proc"
 )
 
 // OpenedURLEnv names the file the browser Claude Code is given writes the
@@ -90,7 +91,7 @@ func (f *flow) beginClaude() error {
 	dir := f.home
 	opened := filepath.Join(dir, ".opened-url")
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, bin, "auth", "login", "--claudeai")
+	cmd := proc.Hide(exec.CommandContext(ctx, bin, "auth", "login", "--claudeai"))
 	cmd.Dir = dir
 	cmd.Env = claudeEnv(netproxy.Apply(os.Environ()), dir, opened)
 	cmd.WaitDelay = 2 * time.Second

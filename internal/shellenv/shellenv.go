@@ -12,6 +12,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -71,7 +72,7 @@ func loginPath() string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, sh, "-ilc", `printf '`+startMark+`%s`+endMark+`' "$PATH"`)
+	cmd := proc.Hide(exec.CommandContext(ctx, sh, "-ilc", `printf '`+startMark+`%s`+endMark+`' "$PATH"`))
 	cmd.Stdin = nil
 	cmd.Env = append(os.Environ(), "PADDOCK_SHELLENV=1")
 	out, _ := cmd.Output()

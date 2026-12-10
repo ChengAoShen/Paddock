@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"path/filepath"
 	"regexp"
 	"sync"
@@ -168,7 +169,7 @@ func (b *Bridge) version(bin string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--version")
+	cmd := proc.Hide(exec.CommandContext(ctx, bin, "--version"))
 	cmd.Env = cleanEnv(os.Environ(), b.opt.Env, "")
 	out, err := cmd.Output()
 	if err != nil {

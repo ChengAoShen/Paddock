@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"sync"
 	"time"
 )
@@ -61,7 +62,7 @@ func MCPMain(home string) error {
 // started unless running; when it cannot be, the call is answered with a
 // tool error saying why (no browser installed) and not passed on.
 func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, command []string) error {
-	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+	cmd := proc.Hide(exec.CommandContext(ctx, command[0], command[1:]...))
 	cmd.Stderr = os.Stderr
 	// The pinned version, once npm has it cached, starts without asking
 	// the registry.

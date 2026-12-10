@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/proc"
 )
 
 // appServer is one `codex app-server` child spoken to over JSON-RPC on its
@@ -32,7 +33,7 @@ type appServer struct {
 // startAppServer runs bin with args in dir and initializes it. h serves
 // what the app-server sends (notifications, approval requests).
 func startAppServer(ctx context.Context, opts Options, dir string, args []string, h acp.Handlers) (*appServer, error) {
-	cmd := exec.Command(opts.bin(), args...)
+	cmd := proc.Hide(exec.Command(opts.bin(), args...))
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), opts.Env...)
 	tail := &tailBuffer{max: 4 << 10}

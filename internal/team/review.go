@@ -36,6 +36,7 @@ import (
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/proc"
 	"paddock/internal/store"
 )
 
@@ -785,7 +786,7 @@ func (h *Hub) reviewDiff(ctx context.Context, me store.Session, meta agentd.Meta
 // files too), the changes since the branch's merge base, or one commit.
 func gitDiff(ctx context.Context, dir string, req ReviewRequest) (string, error) {
 	git := func(ok1 bool, args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+		cmd := proc.Hide(exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...))
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		err := cmd.Run()

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"paddock/internal/proc"
 	"runtime"
 	"time"
 )
@@ -28,9 +29,9 @@ func Run(ctx context.Context, dir, line string, timeout time.Duration) (string, 
 	defer cancel()
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(ctx, "cmd", "/c", line)
+		cmd = proc.Hide(exec.CommandContext(ctx, "cmd", "/c", line))
 	} else {
-		cmd = exec.CommandContext(ctx, "sh", "-c", line)
+		cmd = proc.Hide(exec.CommandContext(ctx, "sh", "-c", line))
 	}
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PADDOCK_WORKFLOW=1", "CI=1")

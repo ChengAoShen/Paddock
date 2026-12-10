@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"paddock/internal/netproxy"
+	"paddock/internal/proc"
 	"paddock/internal/translate"
 )
 
@@ -423,7 +424,7 @@ type printProc struct {
 }
 
 func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*printProc, error) {
-	cmd := exec.Command(bin, args...)
+	cmd := proc.Hide(exec.Command(bin, args...))
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

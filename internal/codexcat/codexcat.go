@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"paddock/internal/modelinfo"
+	"paddock/internal/proc"
 )
 
 // Prompt is the instructions codex-cli 0.172.0 sends a model its catalog
@@ -72,7 +73,7 @@ func ReadOwn(bin, home string) Own {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "debug", "models", "--bundled")
+	cmd := proc.Hide(exec.CommandContext(ctx, bin, "debug", "models", "--bundled"))
 	cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
 	b, err := cmd.Output()
 	if err != nil {

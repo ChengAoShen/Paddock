@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"paddock/internal/netproxy"
+	"paddock/internal/proc"
 )
 
 // EnvDetached marks the child of Detach.
@@ -34,7 +35,7 @@ func Detach(home string, args []string, addr string) (int, error) {
 	}
 	defer logf.Close()
 	mk := func() *exec.Cmd {
-		cmd := exec.Command(exe, args...)
+		cmd := proc.Hide(exec.Command(exe, args...))
 		cmd.Env = append(os.Environ(), EnvDetached+"=1", "PADDOCK_HOME="+home)
 		cmd.Stdout, cmd.Stderr = logf, logf
 		detachAttr(cmd)
