@@ -16,6 +16,7 @@ import (
 	"paddock/internal/config"
 	"paddock/internal/gateway"
 	"paddock/internal/pool"
+	"paddock/internal/team"
 )
 
 func init() {
@@ -68,12 +69,49 @@ func runUsage(cfg *config.Config, log *slog.Logger, args []string) {
 		s := g.Snapshot()
 		st = &s
 	}
+	direct := directUsage()
 	if *asJSON {
-		out, _ := json.MarshalIndent(st, "", "  ")
+		out, _ := json.MarshalIndent(struct {
+			*gateway.Status
+			Direct *team.DirectUsage `json:"direct,omitempty"`
+		}{st, direct}, "", "  ")
 		fmt.Println(string(out))
 		return
 	}
 	printUsage(st)
+	printDirect(direct)
+}
+
+// directUsage asks a running agentd what the --direct sessions used (they
+// go around the gateway, so its figures do not have them); nil when agentd
+// is not running or none used anything.
+func directUsage() *team.DirectUsage {
+	c := &http.Client{Timeout: 3 * time.Second}
+	resp, err := c.Get(agentdURL() + "/v1/usage/direct")
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var u team.DirectUsage
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&u) != nil || u.Sessions == 0 {
+		return nil
+	}
+	return &u
+}
+
+func printDirect(u *team.DirectUsage) {
+	if u == nil {
+		return
+	}
+	fmt.Printf("\ndirect sessions (their own sign-in, not through the gateway)\n  %d sessions, %s in (%s cached), %s out",
+		u.Sessions, short(u.InputTokens), short(u.CachedTokens), short(u.OutputTokens))
+	if u.Priced > 0 {
+		fmt.Printf(", $%.2f", u.CostUSD)
+		if u.Priced < u.Sessions {
+			fmt.Printf(" (%d of %d priced)", u.Priced, u.Sessions)
+		}
+	}
+	fmt.Println()
 }
 
 func liveStatus(cfg *config.Config) (*gateway.Status, error) {
