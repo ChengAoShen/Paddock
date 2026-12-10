@@ -89,7 +89,10 @@ func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *
 // its mode now answers: switched to bypass while cards wait, they go
 // ahead instead of still asking the person. What the guard flags, the
 // agent's questions and mode requests keep waiting (decide never answers
-// them).
+// them). Only allows are applied: a card the person was asked is never
+// refused by a later switch (to plan, or by a reject rule) behind their
+// back. The take before the send is the same claim AnswerWith makes, so
+// a click at the same moment cannot answer twice.
 func (s *Session) redecidePending() {
 	meta := s.Meta()
 	avail := s.availModes()
@@ -103,7 +106,7 @@ func (s *Session) redecidePending() {
 	s.m.mu.Unlock()
 	for _, a := range list {
 		v := s.m.decide(meta, a, s.agent, avail)
-		if v == nil || s.m.takeApproval(a.ID) == nil {
+		if v == nil || !strings.HasPrefix(v.res.Kind, "allow") || s.m.takeApproval(a.ID) == nil {
 			continue
 		}
 		a.ch <- *v
@@ -206,6 +209,7 @@ func (s *Session) agentModeUpdate(id string) {
 	c, sid := s.client, s.meta.ACPSession
 	s.mu.Unlock()
 	s.publish(EventMode, ev)
+	s.redecidePending() // answers on channels only: no call to the agent here
 	if want != id {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
