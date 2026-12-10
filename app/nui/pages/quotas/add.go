@@ -126,17 +126,18 @@ func resetAdd() {
 	f.vendor, f.way, f.plan, f.key, f.err, f.sign, f.paste, f.busy, f.openPage, f.asking = "", "", "", "", "", nil, "", false, false, false
 }
 
-// primary is the sheet's one main action, at the end of its foot; the
-// body sets it. None (no label) leaves Cancel alone.
+// primary is the sheet's main action. The body sets it for the footer unless
+// it already drew the actions inline.
 type primary struct {
 	label    string
 	ok, spin bool // ok: it can be clicked; spin: it is working
 	act      func()
+	inline   bool
 }
 
 // addDialog is "Add a subscription or API key", open while the query
-// says add. Its foot is Cancel and the step's primary action: Sign in
-// (Try again after a failure) or Add, none until a vendor is chosen.
+// says add. On desktop, the Sign in action and Cancel sit below the tabs.
+// The other steps put Cancel and their primary action in the footer.
 // While a sign-in waits for the browser the sheet cannot be closed:
 // Cancel (or Escape, after asking) stops the sign-in and the sheet is back
 // where it was before Sign in. It closes by itself once the account or
@@ -152,6 +153,13 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	si, _ := src.(client.SignIns)
 	pa, _ := src.(client.ProviderAdder)
 	var main primary
+	cancel := func() {
+		if signWaiting() {
+			stopSignIn(si)
+		} else {
+			open = false
+		}
+	}
 	nui.SheetDialog(c, &open, nui.T("Add a subscription or API key"), 520, func() {
 		ui.Column(c).Gap(12).Children(func() {
 			if si == nil && pa == nil {
@@ -160,16 +168,13 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 				nui.CodeBox(c, "paddock presets          # "+nui.T("list the providers Paddock knows")+"\npaddock accounts         # "+nui.T("show the pool and its windows"))
 				return
 			}
-			main = addBody(c, p, si, pa, live)
+			main = addBody(c, p, si, pa, live, cancel)
 		})
 	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			if signWaiting() {
-				stopSignIn(si)
-			} else {
-				open = false
-			}
+		if main.inline {
+			return
 		}
+		cancelBtn(c, cancel)
 		if main.label != "" {
 			primaryBtn(c, main)
 		}
@@ -190,6 +195,12 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 		cancelSignIn(si) // one being started is let go when it answers
 		resetAdd()
 		p.Replace("/quotas")
+	}
+}
+
+func cancelBtn(c *ui.Context, cancel func()) {
+	if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
+		cancel()
 	}
 }
 
@@ -241,7 +252,7 @@ func cancelOnHub(si client.SignIns, id string) {
 	}()
 }
 
-func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAdder, live bool) primary {
+func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAdder, live bool, cancel func()) primary {
 	f := &addForm
 	if f.app != p.App {
 		resetAdd()
@@ -329,7 +340,7 @@ func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAd
 		}
 	}
 	if f.way == "signin" && sv != nil {
-		return signInPanel(c, p, si, sv.id, live)
+		return signInPanel(c, p, si, sv.id, live, cancel)
 	}
 	if preset != nil && pa != nil {
 		return keyPanel(c, p, pa, preset)
@@ -343,7 +354,7 @@ func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAd
 // signInPanel starts a sign-in to kind and follows it: the page to open,
 // Copilot's code, the paste box. Its primary is Sign in, or the sign-in
 // waiting.
-func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, live bool) primary {
+func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, live bool, cancel func()) primary {
 	k := nui.Tok(c)
 	f := &addForm
 	s := f.sign
@@ -357,21 +368,31 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 		return primary{}
 	}
 	if s == nil || s.State != "waiting" {
-		ui.Text(c, nui.T("Sign in opens the sign-in page in your browser")).FontSize(nui.FSSm).TextColor(k.Text2)
-		if w := p.Workspace(); w != nil && w.Source == "hub" {
-			ui.Text(c, nui.T("You sign in here and the account is kept on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
+		if p.Phone {
+			ui.Text(c, nui.T("Sign in opens the sign-in page in your browser")).FontSize(nui.FSSm).TextColor(k.Text2)
+			if w := p.Workspace(); w != nil && w.Source == "hub" {
+				ui.Text(c, nui.T("You sign in here and the account is kept on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
+			}
 		}
 		failed := s != nil && s.State == "failed"
+		label := nui.T("Sign in")
+		if failed || f.err != "" {
+			label = nui.T("Try again")
+		}
+		main := primary{label: label, ok: !f.busy, spin: f.busy, act: func() { startSignIn(p, si, kind, live) }}
+		if !p.Phone {
+			ui.Row(c).Gap(8).Children(func() {
+				primaryBtn(c, main)
+				cancelBtn(c, cancel)
+			})
+			main.inline = true
+		}
 		if failed {
 			nui.ErrorText(c, s.Message)
 		} else if f.err != "" {
 			nui.ErrorText(c, f.err)
 		}
-		label := nui.T("Sign in")
-		if failed || f.err != "" {
-			label = nui.T("Try again")
-		}
-		return primary{label: label, ok: !f.busy, spin: f.busy, act: func() { startSignIn(p, si, kind, live) }}
+		return main
 	}
 	if f.openPage {
 		f.openPage = false
