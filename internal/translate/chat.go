@@ -377,7 +377,7 @@ func MessagesToChat(m MsgRequest) ChatRequest {
 			continue
 		}
 		// user: tool results become tool messages, the rest one user message.
-		var parts []ChatPart
+		var parts, late []ChatPart
 		flush := func() {
 			if len(parts) == 0 {
 				return
@@ -398,8 +398,19 @@ func MessagesToChat(m MsgRequest) ChatRequest {
 			case "tool_result":
 				flush()
 				c.Messages = append(c.Messages, ChatMessage{Role: "tool", ToolCallID: b.ToolUseID, Content: toolResultText(b)})
+				// a tool message is text alone: its images go in the user
+				// message after the tool messages, or the model never
+				// saw them (magpie ed1148ab)
+				if b.Content != nil {
+					for _, rc := range *b.Content {
+						if rc.Type == "image" && rc.Source != nil {
+							late = append(late, ChatPart{Type: "image_url", ImageURL: &ImageURL{URL: imageURL(rc.Source)}})
+						}
+					}
+				}
 			}
 		}
+		parts = append(parts, late...)
 		flush()
 	}
 	return c

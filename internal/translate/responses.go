@@ -328,13 +328,37 @@ func MessagesToResponses(m MsgRequest) RespRequest {
 				parts = append(parts, RespPart{Type: "input_image", ImageURL: imageURL(b.Source)})
 			case "tool_result":
 				flush()
-				items = append(items, RespItem{Type: "function_call_output", CallID: b.ToolUseID, Output: toolResultText(b)})
+				items = append(items, RespItem{Type: "function_call_output", CallID: b.ToolUseID, Output: toolResultOutput(b)})
 			}
 		}
 		flush()
 	}
 	r.Input, _ = json.Marshal(items)
 	return r
+}
+
+// toolResultOutput is a tool_result as a function_call_output's output:
+// its text, or with images (Claude Code's Read of a picture, a screenshot
+// tool's) a list of the text and the images, which the output may be. The
+// images went as the word "[image]", unseen (magpie's responses.go).
+func toolResultOutput(b Block) any {
+	text := toolResultText(b)
+	if b.Content == nil {
+		return text
+	}
+	var out []RespPart
+	for _, c := range *b.Content {
+		if c.Type == "image" && c.Source != nil {
+			out = append(out, RespPart{Type: "input_image", ImageURL: imageURL(c.Source)})
+		}
+	}
+	if len(out) == 0 {
+		return text
+	}
+	if t := strings.TrimSpace(strings.ReplaceAll(text, "[image]", "")); t != "" {
+		out = append([]RespPart{{Type: "input_text", Text: text}}, out...)
+	}
+	return out
 }
 
 // ---- Responses upstream stream -> Anthropic events ----
