@@ -601,18 +601,36 @@ func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.R
 	if to != store.ToHuman {
 		recips = append(recips, store.ToHuman) // the board's inbox sees reports too
 	}
-	text := fmt.Sprintf("Report (%s): %s", status, summary)
+	text := reportHead(status) + summary
 	if mark != "" {
 		text += "\n(" + mark + ")"
 	}
 	if me.Branch != "" {
 		text += fmt.Sprintf("\n(branch %s, worktree %s)", me.Branch, me.Worktree)
 	}
-	if _, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: to, Kind: "report", Text: text}, recips); err != nil {
+	msg, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: to, Kind: "report", Text: text}, recips)
+	if err != nil {
 		return mcpbus.Result{}, err
+	}
+	if to != store.ToHuman && !forPerson(msg) {
+		_ = h.db.MarkRead(store.ToHuman, []int64{msg.ID}) // the record's copy: the lead answers for it
 	}
 	return mcpbus.Text(fmt.Sprintf("Reported %s to %s.", status, h.nameOf(to))), nil
 }
+
+// forPerson says whether a message in the person's inbox is addressed to
+// them, not a copy of a member's report to whoever gave it its task
+// (doReport puts every report there for the record). A copy's blocked or
+// failed report still is: the person may be the one to unblock it.
+func forPerson(m store.BusMessage) bool {
+	if m.To == store.ToHuman || m.To == store.ToAll || m.To == "" {
+		return true
+	}
+	return m.Kind == "report" && (strings.HasPrefix(m.Text, reportHead("blocked")) || strings.HasPrefix(m.Text, reportHead("failed")))
+}
+
+// reportHead begins a report's text; forPerson reads the status back.
+func reportHead(status string) string { return "Report (" + status + "): " }
 
 func (h *Hub) share(me store.Session, to, path, snippet, note string) (mcpbus.Result, error) {
 	if path == "" && snippet == "" {

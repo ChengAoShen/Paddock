@@ -197,7 +197,17 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		reply(w, map[string]bool{"ok": true}, err)
 	})
 	mux.HandleFunc("GET /v1/inbox", func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.db.Inbox(store.ToHuman, r.URL.Query().Get("unread") != "")
+		unread := r.URL.Query().Get("unread") != ""
+		v, err := h.db.Inbox(store.ToHuman, unread)
+		if unread {
+			keep := v[:0]
+			for _, m := range v {
+				if forPerson(m) {
+					keep = append(keep, m)
+				}
+			}
+			v = keep
+		}
 		reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/inbox/read", func(w http.ResponseWriter, r *http.Request) {

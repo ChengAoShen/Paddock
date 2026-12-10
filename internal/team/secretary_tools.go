@@ -156,7 +156,11 @@ func (h *Hub) overview(self string) Overview {
 		}
 	}
 	if msgs, err := h.db.Inbox(store.ToHuman, true); err == nil {
-		ov.Unread = len(msgs)
+		for _, m := range msgs {
+			if forPerson(m) {
+				ov.Unread++
+			}
+		}
 	}
 	metas := h.secAgents(self)
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
@@ -288,6 +292,9 @@ func (h *Hub) secMessages(limit int) (mcpbus.Result, error) {
 	for _, m := range msgs {
 		if len(out) >= limit {
 			break
+		}
+		if !forPerson(m) {
+			continue // a member's report to its lead: the lead answers for it
 		}
 		out = append(out, view{ID: m.ID, From: m.From, Name: firstNonEmpty(m.FromName, h.nameOf(m.From)), Text: secClip(m.Text, 2000),
 			Unread: !m.Read, Time: m.Created.Format(time.RFC3339)})

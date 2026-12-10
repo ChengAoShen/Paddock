@@ -80,30 +80,31 @@ type TeamTask struct {
 
 // TeamMember is a session in a team, with its live state.
 type TeamMember struct {
-	ID         string    `json:"id"`
-	Team       string    `json:"team,omitempty"`
-	Parent     string    `json:"parent,omitempty"`
-	Kind       string    `json:"kind"`
-	Role       string    `json:"role,omitempty"`
-	Name       string    `json:"name,omitempty"`
-	Agent      string    `json:"agent,omitempty"`
-	Model      string    `json:"model,omitempty"`
-	Device     string    `json:"device,omitempty"`
-	Dir        string    `json:"dir,omitempty"`
-	Repo       string    `json:"repo,omitempty"`
-	Worktree   string    `json:"worktree,omitempty"`
-	Branch     string    `json:"branch,omitempty"`
-	Title      string    `json:"title,omitempty"`
-	Status     string    `json:"status,omitempty"`
-	Head       string    `json:"head,omitempty"`
-	ForkedFrom string    `json:"forked_from,omitempty"`
-	Origin     string    `json:"origin,omitempty"`
-	Created    time.Time `json:"created"`
-	Updated    time.Time `json:"updated"`
-	Live       string    `json:"live_status"`
-	Approvals  int       `json:"approvals,omitempty"`
-	Usage      TeamUsage `json:"usage"`
-	Subagents  int       `json:"subagents,omitempty"`
+	ID          string    `json:"id"`
+	Team        string    `json:"team,omitempty"`
+	Parent      string    `json:"parent,omitempty"`
+	Kind        string    `json:"kind"`
+	Role        string    `json:"role,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	Agent       string    `json:"agent,omitempty"`
+	Model       string    `json:"model,omitempty"`
+	Device      string    `json:"device,omitempty"`
+	Dir         string    `json:"dir,omitempty"`
+	Repo        string    `json:"repo,omitempty"`
+	Worktree    string    `json:"worktree,omitempty"`
+	Branch      string    `json:"branch,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	Status      string    `json:"status,omitempty"`
+	Head        string    `json:"head,omitempty"`
+	ForkedFrom  string    `json:"forked_from,omitempty"`
+	Origin      string    `json:"origin,omitempty"`
+	DelegatedBy string    `json:"delegated_by,omitempty"`
+	Created     time.Time `json:"created"`
+	Updated     time.Time `json:"updated"`
+	Live        string    `json:"live_status"`
+	Approvals   int       `json:"approvals,omitempty"`
+	Usage       TeamUsage `json:"usage"`
+	Subagents   int       `json:"subagents,omitempty"`
 	// Machine runs the member ("local" is the Hub); Offline while that
 	// machine is disconnected.
 	Machine string `json:"machine,omitempty"`

@@ -50,6 +50,7 @@ func inboxFixture(now time.Time) *Workspace {
 		Agents: []Agent{
 			{ID: "lead", TaskID: "t1", Name: "Lead", Role: RoleLead, Status: StatusIdle, Turns: 2, Updated: ago(time.Hour), Activity: "Done"},
 			{ID: "worker", TaskID: "t1", Name: "Worker", Role: RoleWorker, ParentID: "lead", Status: StatusIdle, Turns: 2, Updated: ago(time.Hour)},
+			{ID: "fe", TaskID: "t1", Name: "Frontend", Role: "frontend", ParentID: "worker", Status: StatusIdle, Turns: 2, Updated: ago(time.Hour)},
 			{ID: "sub", TaskID: "t1", ParentID: "lead", Name: "Explore", Role: RoleSubagent, Status: StatusError, Updated: ago(time.Hour)},
 			{ID: "solo", TaskID: "t2", Name: "Solo", Role: RoleLead, Status: StatusRunning, Turns: 1, Updated: ago(time.Minute)},
 			{ID: "old", TaskID: "t2", Name: "Old", Role: RoleLead, Status: StatusDone, Turns: 1, Updated: ago(10 * 24 * time.Hour)},
@@ -86,6 +87,17 @@ func TestInboxDerivation(t *testing.T) {
 	}
 	if items := Inbox(w, InboxMarks{}, now); items[0].Reason != InboxError || items[len(items)-1].Reason == InboxError {
 		t.Fatalf("errors before the rest: %+v", items)
+	}
+}
+
+// A member the person added under the lead is theirs: its finish counts.
+func TestInboxMemberThePersonStarted(t *testing.T) {
+	now := time.Now()
+	w := inboxFixture(now)
+	w.Agents = append(w.Agents, Agent{ID: "mine", TaskID: "t1", Name: "Mine", Role: RoleWorker, ParentID: "lead", DelegatedBy: "you", Status: StatusIdle, Turns: 2, Updated: now.Add(-time.Hour)})
+	got := inboxByID(Inbox(w, InboxMarks{}, now))
+	if got["mine"].Reason != InboxFinished || got["fe"].Reason != "" || got["worker"].Reason != "" {
+		t.Fatalf("%+v", got)
 	}
 }
 
