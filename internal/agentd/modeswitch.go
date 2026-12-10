@@ -125,7 +125,9 @@ func (s *Session) grant(ctx context.Context, mode string, d time.Duration, reaso
 		s.grantTimer = nil
 	}
 	s.mu.Unlock()
-	if prev == "" {
+	if prev == "" || prev == mode {
+		// A limit on the mode already on ends it: back to ask, as a
+		// revoke of it does, not back to the same mode for good.
 		prev = ModeAsk
 	}
 	g := &ModeGrant{Mode: mode, Previous: prev, Reason: reason, Approval: approval, Granted: time.Now().UTC()}

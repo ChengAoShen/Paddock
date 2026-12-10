@@ -627,6 +627,34 @@ func TestRequestMode(t *testing.T) {
 	}
 }
 
+// Under bypass, choosing bypass for a while, then for another while,
+// then until revoked, each takes effect (the mode menu's choices).
+func TestBypassLimitsUnderBypass(t *testing.T) {
+	e := newPolicyEnv(t)
+	meta, _ := e.start(t, CreateRequest{Agent: "cc"})
+	set := func(dur string) Meta {
+		t.Helper()
+		m, err := e.m.SetMode(context.Background(), meta.ID, ModeSetRequest{Mode: "bypass", Duration: dur})
+		if err != nil || m.PermissionMode != ModeBypass {
+			t.Fatalf("bypass %q: %+v %v", dur, m, err)
+		}
+		return m
+	}
+	set("")
+	m := set("30m")
+	// A limit on bypass ends bypass: back to ask, not to bypass for good.
+	if m.ModeGrant == nil || time.Until(m.ModeGrant.Until).Round(time.Minute) != 30*time.Minute || m.ModeGrant.Previous != ModeAsk {
+		t.Fatalf("30m: %+v", m.ModeGrant)
+	}
+	m = set("2h")
+	if m.ModeGrant == nil || time.Until(m.ModeGrant.Until).Round(time.Minute) != 120*time.Minute || m.ModeGrant.Previous != ModeAsk {
+		t.Fatalf("2h: %+v", m.ModeGrant)
+	}
+	if m = set(""); m.ModeGrant != nil {
+		t.Fatalf("until revoked keeps a limit: %+v", m.ModeGrant)
+	}
+}
+
 func TestAgentModeRequestExitPlan(t *testing.T) {
 	e := newPolicyEnv(t)
 	meta, ch := e.start(t, CreateRequest{Agent: "cc", Mode: "plan"})

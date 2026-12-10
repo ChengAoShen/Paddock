@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"time"
@@ -185,6 +186,7 @@ func autoLine(program string) string {
 
 // modePill is the permission mode; bypass asks for how long.
 func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
+	a = withPending(a)
 	cur := a.Mode
 	if cur == "" {
 		cur = "ask"
@@ -307,13 +309,52 @@ func revokeMode(p *nui.Page, id string) {
 	}, func() { p.App.Reload("session:" + id) })
 }
 
+// pendingMode is a mode chosen in the pill's menu that the Hub has not
+// confirmed yet: the pill shows it at once, as the workspace is read
+// again only after the Hub answered (seconds over a relay).
+type pendingMode struct {
+	mode  string
+	until time.Time
+	at    time.Time
+}
+
+// pendingModes are the modes chosen, by session (main thread only).
+var pendingModes = map[string]pendingMode{}
+
+// withPending is a with the mode chosen for it while the Hub has not
+// shown it yet; once it does, or after a while, a is as it was read.
+func withPending(a client.Agent) client.Agent {
+	pm, ok := pendingModes[a.ID]
+	if !ok {
+		return a
+	}
+	cur := cmp.Or(a.Mode, "ask")
+	same := cur == pm.mode && a.ModeUntil.IsZero() == pm.until.IsZero() &&
+		(pm.until.IsZero() || a.ModeUntil.Sub(pm.until).Abs() < time.Minute)
+	if same || time.Since(pm.at) > 20*time.Second {
+		delete(pendingModes, a.ID)
+		return a
+	}
+	a.Mode, a.ModeUntil = pm.mode, pm.until
+	return a
+}
+
 func setMode(p *nui.Page, id, mode string, minutes int) {
+	pm := pendingMode{mode: mode, at: time.Now()}
+	if minutes > 0 {
+		pm.until = pm.at.Add(time.Duration(minutes) * time.Minute)
+	}
+	pendingModes[id] = pm
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		ap, ok := s.(client.Approver)
 		if !ok {
 			return client.ErrUnsupported
 		}
-		return ap.SetMode(ctx, id, mode, minutes)
+		err := ap.SetMode(ctx, id, mode, minutes)
+		if err != nil {
+			p.App.Update(func() { delete(pendingModes, id) }) // the pill goes back
+		}
+		return err
 	}, func() { p.App.Reload("session:" + id) })
 }
 
