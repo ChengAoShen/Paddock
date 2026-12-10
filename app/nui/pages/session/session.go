@@ -167,6 +167,13 @@ func (st *state) trim() {
 // in localStorage: one choice for every session).
 var side bool
 
+// sideFile is the deliverable the side panel shows in place of the changes
+// ("" for the changes): a deliverable card of the conversation opened it.
+var sideFile string
+
+// closeSide closes the side panel (the changes or a deliverable).
+func closeSide() { side, sideFile = false, "" }
+
 // Panel widths (layout.tsx usePanelWidth's defaults).
 const (
 	sideW   = 340
@@ -237,6 +244,7 @@ func view(c *ui.Context, p *nui.Page) {
 		desktop(c, p, st, det, w)
 	}
 	overlays(c, p, st, det, w)
+	closeSideOnEscape(c, p, st, det)
 	stopOnEscape(c, p, st, det)
 }
 
@@ -276,6 +284,9 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		openFind(st)
 	}
+	if side && !bare(det.Agent) && !p.Phone && c.Shortcut(ui.Cmd, ui.KeyW) { // the menu's ⌘W, where the menu bar does not take it
+		closeSide()
+	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
 		st.btw.open = !st.btw.open
 	}
@@ -283,12 +294,25 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
-	if p.Phone || !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.zoom != "" || st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil {
+	if !(d.Busy || a.Status == client.StatusRunning) || !escapeFree(p, st, d) {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
 		control(p, a.ID, "cancel")
+	}
+}
+
+// escapeFree: nothing else has a use for Escape (see stopOnEscape).
+func escapeFree(p *nui.Page, st *state, d *client.SessionDetail) bool {
+	return !(p.Phone || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
+		st.zoom != "" || st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil)
+}
+
+// closeSideOnEscape: Escape closes the side panel, ahead of stopping the
+// turn (it is the one thing in view that Escape is for).
+func closeSideOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	if side && !bare(d.Agent) && escapeFree(p, st, d) && c.Shortcut(0, ui.KeyEscape) {
+		closeSide()
 	}
 }
 
@@ -346,9 +370,7 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Side question")).Children(func() { sidePanel(c, p, st, d, w) })
 		}
 		if sideDocked {
-			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Changes")).Children(func() {
-				nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
-			})
+			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Changes")).Children(func() { sideBody(c, p, st, d, w) })
 		}
 	})
 }
@@ -402,11 +424,9 @@ func phoneBack(c *ui.Context, p *nui.Page) {
 func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	if st.sideFly && !p.Phone {
 		open := true
-		drawer(c, &open, 360, nui.T("Changes"), func() {
-			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
-		})
+		drawer(c, &open, 360, nui.T("Changes"), func() { sideBody(c, p, st, d, w) })
 		if !open {
-			side = false
+			closeSide()
 		}
 	}
 	if st.btw.open && (p.Phone || st.btwFly) {

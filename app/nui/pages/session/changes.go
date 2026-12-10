@@ -10,6 +10,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/pages/board/approvals"
+	"paddock/app/nui/pages/deliverables"
 )
 
 // changesState is the changes panel's: the checkpoint whose diff shows,
@@ -26,8 +27,49 @@ func openInChanges(p *nui.Page, st *state, path string) {
 	if p.Phone {
 		st.phoneTab = "changes"
 	} else {
-		side = true
+		side, sideFile = true, ""
 	}
+}
+
+// toggleChanges is the header's Changes button: it opens the panel, shuts
+// it, or (a deliverable in it) shows the changes in its place.
+func toggleChanges() {
+	if side && sideFile != "" {
+		sideFile = ""
+		return
+	}
+	side = !side
+}
+
+// openDeliverableBeside shows a deliverable of the conversation in the side
+// panel, in the deliverables viewer.
+func openDeliverableBeside(p *nui.Page, id string) {
+	side, sideFile = true, id
+}
+
+// sideBody is the side panel's body: the deliverable opened from the
+// conversation, else the changes.
+func sideBody(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	if sideFile != "" && w != nil {
+		for _, dl := range w.Deliverables {
+			if dl.ID != sideFile {
+				continue
+			}
+			ui.Column(c.Key("dlv:" + dl.ID)).Grow(1).MinHeight(0).Children(func() {
+				deliverables.Panel(c, p, dl, closeSide, func() {
+					if deliverables.InBrowserKind(dl) && nui.IconBtn(c, "globe", nui.T("Open in browser"), 12).Clicked() {
+						deliverables.OpenInBrowser(c, p, w, dl)
+					}
+					if nui.IconBtn(c, "photo.on.rectangle", nui.T("Open in Deliverables"), 12).Clicked() {
+						closeSide()
+						p.Go("/deliverables/" + dl.ID)
+					}
+				})
+			})
+			return
+		}
+	}
+	nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
 }
 
 // changes is the worktree's changed files and its checkpoints (session.tsx
@@ -48,6 +90,11 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 				ui.Text(c, fmt.Sprintf(" −%d", removed)).FontSize(nui.FSXs).TextColor(k.Red)
 			}
 			reviewButton(c, p, st, d, p.Workspace()) // review.go
+			if !p.Phone {
+				if nui.IconBtn(c.Key("close-side"), "xmark", nui.T("Close"), 12).Clicked() {
+					closeSide()
+				}
+			}
 		})
 		if len(d.Files) == 0 {
 			ui.Text(c, nui.T("No changes yet.")).FontSize(nui.FSSm).TextColor(k.Text3)

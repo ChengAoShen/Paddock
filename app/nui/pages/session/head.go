@@ -154,7 +154,7 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				b.Background(k.AccentSoft)
 			}
 			if b.Clicked() {
-				side = !side
+				toggleChanges()
 			}
 		}
 		if p.Phone && !sec {
@@ -570,7 +570,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				changes += fmt.Sprintf(" · %d", n)
 			}
 			if !p.Phone && nui.MenuLine(m.Item(changes).Checked(side), "sidebar.right", changes, "").Chosen() {
-				side = !side
+				toggleChanges()
 			}
 			if nui.MenuLine(m.Item(nui.T("Side question")).Checked(st.btw.open), "bubble", nui.T("Side question"), "").Chosen() {
 				if st.btw.open {

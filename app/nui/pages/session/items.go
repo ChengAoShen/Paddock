@@ -870,7 +870,11 @@ func deliverable(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it 
 		b.Background(k.Hover)
 	}
 	if b.Clicked() {
-		p.Go("/deliverables/" + dl.ID)
+		if p.Phone {
+			p.Go("/deliverables/" + dl.ID)
+		} else {
+			openDeliverableBeside(p, dl.ID) // changes.go
+		}
 	}
 	b.Children(func() {
 		if dl.Kind == "image" {

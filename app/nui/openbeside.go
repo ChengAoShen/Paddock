@@ -8,9 +8,9 @@ import "github.com/egoist/mygo/ui"
 // ⌘-click then opens the conversation in place.
 var OpenBeside func(a *App, id string)
 
-// CloseColumn closes the focused conversation column and reports whether
-// there was one to close (more than one shown): ⌘W, which otherwise hides
-// the window. The session page's columns set it.
+// CloseColumn is ⌘W on a conversation: it closes the side panel when one is
+// open, else the focused column, and reports whether there was one to close
+// (more than one column shown): ⌘W otherwise hides the window. The session page's columns set it.
 var CloseColumn func(a *App) bool
 
 // RevealColumn scrolls the focused conversation column fully into view in

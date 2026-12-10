@@ -26,6 +26,29 @@ var (
 func init() { nui.SidewaysCode(&mdOpts) }
 
 func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
+	var closeFn func()
+	if inset {
+		closeFn = func() { p.Replace("/deliverables") }
+	}
+	view1(c, p, d, closeFn, nil)
+}
+
+// Panel is a deliverable's viewer for a pane of another page (the
+// conversation's side panel): the same head and body, with more's buttons
+// before Save and onClose's ✕ at the end.
+func Panel(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func()) {
+	view1(c, p, d, onClose, more)
+}
+
+// OpenInBrowser opens a link or a web page of d in the browser.
+func OpenInBrowser(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable) {
+	openInBrowser(c, p, w, d)
+}
+
+// InBrowserKind: d is a link or a web page, which the browser can show.
+func InBrowserKind(d client.Deliverable) bool { return isURL(d) || d.Kind == "html" }
+
+func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func()) {
 	k := nui.Tok(c)
 	ui.Row(c).Padding(10, 10, 10, 14).Gap(10).Shrink(0).Children(func() {
 		nui.Logo(c, d.Icon, d.Agent, 18)
@@ -39,6 +62,9 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 		})
 		if msg := saving[d.ID]; msg != "" {
 			nui.Faint(c, msg).SingleLine().MaxWidth(220)
+		}
+		if more != nil {
+			more()
 		}
 		if saver, ok := p.App.Backend().(nui.FileSaver); ok {
 			f := file(p, d)
@@ -58,9 +84,9 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 				}()
 			}
 		}
-		if inset {
+		if onClose != nil {
 			if nui.IconBtn(c, "xmark", nui.T("Close"), 12).Clicked() {
-				p.Replace("/deliverables")
+				onClose()
 			}
 		}
 	})

@@ -63,7 +63,7 @@ func columnsOf(a *nui.App) *colState {
 
 func init() {
 	nui.OpenBeside = openBeside
-	nui.CloseColumn = closeColumn
+	nui.CloseColumn = closeSideOrColumn
 	nui.RevealColumn = func(a *nui.App) { columnsOf(a).reveal = true }
 	nui.SessionColumns = func(a *nui.App) bool { return len(columnsOf(a).ids) > 1 }
 }
@@ -133,6 +133,16 @@ func openBeside(a *nui.App, id string) {
 	cs.reveal = true
 	cs.save(a)
 	cs.show(a)
+}
+
+// closeSideOrColumn is ⌘W: the open side panel closes first, then the
+// focused column.
+func closeSideOrColumn(a *nui.App) bool {
+	if side && strings.HasPrefix(a.Router.Path(), "/session/") {
+		closeSide()
+		return true
+	}
+	return closeColumn(a)
 }
 
 // closeColumn closes the focused column, the next one (or the one before)
@@ -208,7 +218,7 @@ func revealX(x, area, cw float32, i int) (float32, bool) {
 // columns lays out the columns of conversations.
 func columns(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace) {
 	if c.Shortcut(ui.Cmd, ui.KeyW) { // the menu's ⌘W, where the menu bar does not take it
-		closeColumn(p.App)
+		closeSideOrColumn(p.App)
 	}
 	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft) {
 		cs.move(p.App, -1)
@@ -309,6 +319,7 @@ func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, id string, cw f
 	if st != nil {
 		overlays(c, &q, st, d.Value, w)
 		if focused {
+			closeSideOnEscape(c, &q, st, d.Value)
 			stopOnEscape(c, &q, st, d.Value)
 		}
 	}
