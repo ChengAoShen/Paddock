@@ -8,6 +8,7 @@
 package newtask
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/transfer"
@@ -149,83 +151,135 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 
 func projects(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	k := nui.Tok(c)
-	// The grid stands in the step's card, beside the side column where
-	// the window has room for it (view): its width at once (nui.Room).
-	inset := float32(34)
-	if ww, _ := c.Size(); !p.Phone && ww >= 1100 {
-		inset += nui.AsideW + 20
-	}
-	grid := nui.CardGridIn(c, 230, 0, 8, inset)
-	cols := max(1, int((nui.Room(grid, "projects", inset)+8)/(230+8)))
-	grid.Children(func() {
-		for _, pr := range w.Projects {
-			if pr.NoNewWork() {
-				continue // nothing new starts where its folder is gone
-			}
-			on := pr.ID == f.project
-			b := projButton(c.Key("p:"+pr.ID), on, false).Tooltip(pr.Path).Label(pr.Name)
-			id := pr.ID
-			b.Children(func() {
-				ic := nui.Icon(c, "folder", 16).TextColor(k.Text3)
-				if on {
-					ic.TextColor(k.AccentInk)
-				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Text(c, pr.Name).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine()
-					ui.Text(c, pr.Path).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-				})
-				if pr.Branch != "" {
-					ui.Text(c, pr.Branch).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text2).Height(20).Padding(0, 7).
-						Radius(nui.RTag).Background(k.Well).SingleLine().Shrink(0).AlignContent(ui.Center)
-				}
-			})
-			if b.Clicked() {
-				f.project = id
-			}
+	// A list, not a grid of cards: tens or hundreds of projects stay one
+	// short box, searched and scrolled, the most recently used first.
+	list := openProjects(w)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		if len(list) > projectsSearchFrom {
+			nui.SearchField(c.Key("p:q"), &f.projQ, nui.T("Search projects")).Grow(1).MinWidth(0)
 		}
-		add := projButton(c.Key("p:new"), f.project == "new", true).Justify(ui.Center).Label(nui.T("New project…"))
-		add.Children(func() {
-			nui.Icon(c, "plus", 14).TextColor(k.Text2)
-			ui.Text(c, nui.T("New project…")).FontSize(nui.FSSm).TextColor(k.Text2)
-		})
+		add := nui.Btn(c.Key("p:new"), nui.T("New project…"), "plus", nui.BtnGhost, nui.BtnSm)
+		if f.project == "new" {
+			add.Background(k.AccentSoft).TextColor(k.AccentInk)
+		}
 		if add.Clicked() {
 			f.project = "new"
 		}
 	})
 	if f.project == "new" {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			nui.TextBox(c, &f.newPath, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder or a git repository on the Hub")).
-				Grow(1).MinWidth(0)
-			browseButton(c, p, w, f)
+		ui.Column(c).Gap(4).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				nui.TextBox(c, &f.newPath, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder or a git repository on the Hub")).
+					Grow(1).MinWidth(0)
+				browseButton(c, p, w, f)
+			})
+			// The project takes its folder's name (the Hub names it so).
+			if name := folderName(f.newPath); name != "" {
+				nui.Faint(c, nui.T("The project is named {0}, as its folder", name)).Padding(0, 2)
+			}
 		})
 		pickerDialog(c, p, w, f)
 	}
-	// On the cards' grid: the field takes one column, edge to edge.
-	ui.Grid(c).Columns(cols).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
-			nui.SectLabel(c, nui.T("Branch (optional)")).Shrink(0).SingleLine()
-			nui.TextBox(c, &f.branch, "paddock/…").Font(nui.Mono).Grow(1).MinWidth(0)
+	shown := filterProjects(list, f.projQ)
+	if len(list) > 0 {
+		box := nui.Scroll(c.Key("p:list")).MaxHeight(projectsRows*projectRowH + 8)
+		box.Radius(nui.RTile).Border(1, k.FieldBorder).Background(k.FieldBG).Children(func() {
+			ui.Column(c).Padding(4).Gap(1).Children(func() {
+				if len(shown) == 0 {
+					nui.Faint(c, nui.T("No matches")).Padding(8, 10)
+				}
+				for _, pr := range shown {
+					projectRow(c, f, pr)
+				}
+			})
 		})
+	}
+	ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+		nui.SectLabel(c, nui.T("Branch (optional)")).Shrink(0).SingleLine()
+		nui.TextBox(c, &f.branch, "paddock/…").Font(nui.Mono).Width(260).MinWidth(0).Shrink(1)
 	})
 }
 
-// projButton is a project's card (.nt-proj, .add, .on).
-func projButton(c *ui.Context, on, add bool) ui.Element {
-	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Padding(9, 11).Gap(9).MinWidth(0).MinHeight(52).Radius(nui.RTile).Justify(ui.Start).
-		Border(1, k.FieldBorder).Background(k.FieldBG)
-	if add {
-		b.Background(ui.Transparent).BorderColor(k.Dash).BorderStyle(ui.BorderDashed)
-	} else if b.Hovered() && !on {
-		b.Background(k.Hover)
-	}
-	if on {
-		b.BorderColor(k.Accent).BorderStyle(ui.BorderSolid).Shadow(0, 0, 0, 1, k.Accent)
-		if !add {
-			b.Background(k.AccentSoft)
+const (
+	projectsSearchFrom = 5  // more projects than this: a search field
+	projectsRows       = 6  // rows in sight before the list scrolls
+	projectRowH        = 34 // a row's height
+)
+
+// openProjects are the projects new work can start in, the one used last first.
+func openProjects(w *client.Workspace) []client.Project {
+	last := map[string]int64{}
+	for _, t := range w.Tasks {
+		if u := t.Updated.Unix(); u > last[t.ProjectID] {
+			last[t.ProjectID] = u
 		}
 	}
-	return b
+	var out []client.Project
+	for _, pr := range w.Projects {
+		if !pr.NoNewWork() { // nothing new starts where its folder is gone
+			out = append(out, pr)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b client.Project) int { return cmp.Compare(last[b.ID], last[a.ID]) })
+	return out
+}
+
+func filterProjects(list []client.Project, q string) []client.Project {
+	q = strings.ToLower(trim(q))
+	if q == "" {
+		return list
+	}
+	var out []client.Project
+	for _, pr := range list {
+		if strings.Contains(strings.ToLower(pr.Name), q) || strings.Contains(strings.ToLower(pr.Path), q) {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// folderName is the last part of a typed folder, as the Hub names a new project.
+func folderName(path string) string {
+	path = strings.TrimRight(trim(path), "/\\")
+	if path == "" || path == "~" {
+		return ""
+	}
+	return filepath.Base(filepath.FromSlash(path))
+}
+
+// projectRow is one project in the list: its name, the folder it is in
+// (only where the name is not the folder's own), its branch.
+func projectRow(c *ui.Context, f *form, pr client.Project) {
+	k := nui.Tok(c)
+	on := pr.ID == f.project
+	b := ui.ButtonBase(c.Key("p:"+pr.ID)).Height(projectRowH-1).Padding(0, 10).Gap(9).Radius(nui.RItem).Justify(ui.Start).
+		Tooltip(pr.Path).Label(pr.Name)
+	if on {
+		b.Background(k.AccentSoft)
+	} else if b.Hovered() {
+		b.Background(k.Hover)
+	}
+	b.Children(func() {
+		ic := nui.Icon(c, "folder", 15).TextColor(k.Text3)
+		if on {
+			ic.TextColor(k.AccentInk)
+		}
+		name := ui.Text(c, pr.Name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
+		if on {
+			name.TextColor(k.AccentInk)
+		}
+		ui.Text(c, pr.Path).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1).MinWidth(0).Grow(1)
+		if pr.Branch != "" {
+			ui.Text(c, pr.Branch).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text2).Height(18).Padding(0, 7).
+				Radius(nui.RTag).Background(k.Well).SingleLine().Shrink(0).AlignContent(ui.Center)
+		}
+		if on {
+			nui.Icon(c, "check", 12).TextColor(k.AccentInk)
+		}
+	})
+	if b.Clicked() {
+		f.project = pr.ID
+	}
 }
 
 // ── 2 Workflow ──────────────────────────────────────────────

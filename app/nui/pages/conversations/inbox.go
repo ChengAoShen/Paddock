@@ -88,7 +88,7 @@ func inbox(c *ui.Context, p *nui.Page) {
 			})
 			return
 		}
-		card.Background(k.FrostBG).Padding(2).Children(func() {
+		card.Background(k.FrostBG).Padding(4).Children(func() {
 			for _, it := range shown {
 				desktopInboxRow(c, p, it)
 			}
@@ -118,12 +118,14 @@ func inboxKey(c *ui.Context, it client.InboxItem) *ui.Context {
 func desktopInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 	k := nui.Tok(c)
 	c = inboxKey(c, it)
+	// The whole row is shaded under the pointer, its two actions included:
+	// shading the open button alone left them outside the highlight.
 	row := ui.Row(c).Height(48).Padding(0, 6, 0, 10).Gap(10).Radius(nui.RTile)
+	if row.Hovered() {
+		row.Background(k.Hover)
+	}
 	row.Children(func() {
 		open := ui.ButtonBase(c.Key("open")).Grow(1).MinWidth(0).Height(44).Gap(12).Radius(nui.RTile).Justify(ui.Start).Label(nui.T("Open") + " " + it.Title)
-		if open.Hovered() {
-			open.Background(k.Hover)
-		}
 		inboxMenu(c, p, open, it)
 		open.Children(func() {
 			nui.Mark(c, it.Icon, it.Program, 28)

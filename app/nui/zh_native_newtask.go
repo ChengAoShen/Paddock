@@ -9,6 +9,8 @@ var zhNativeNewtask = map[string]string{
 	"One agent keeps at it until the goal is met": "一个 Agent 一直做到目标达成",
 	"What should be true when it is done?":        "做完时应当是什么样？",
 	"until the goal is met":                       "直到目标达成",
+	"Search projects":                             "搜索项目",
+	"The project is named {0}, as its folder":     "项目名为 {0}，与文件夹同名",
 	"The agent did not start.":                    "Agent 没有启动。",
 }
 
