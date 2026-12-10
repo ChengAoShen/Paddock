@@ -346,7 +346,7 @@ func (p *CodexProvider) Observe(a *Account, resp *http.Response) {
 			}
 		} else if v := resp.Header.Get("x-codex-" + w + "-reset-after-seconds"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
-				win.ResetAt = time.Now().Add(time.Duration(n) * time.Second)
+				win.ResetAt = time.Now().Add(time.Duration(n) * time.Second).Round(0) // on the wall clock: see pool.onWall
 			}
 		}
 		a.State.SetWindow(w, win)
@@ -411,7 +411,7 @@ func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 		if w.ResetAt > 0 {
 			pw.ResetAt = time.Unix(w.ResetAt, 0)
 		} else if w.ResetAfterSeconds > 0 {
-			pw.ResetAt = time.Now().Add(time.Duration(w.ResetAfterSeconds) * time.Second)
+			pw.ResetAt = time.Now().Add(time.Duration(w.ResetAfterSeconds) * time.Second).Round(0) // on the wall clock: see pool.onWall
 		}
 		a.State.SetWindow(name, pw)
 	}

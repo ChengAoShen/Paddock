@@ -436,7 +436,7 @@ func (a *googleAuth) Refresh(ctx context.Context) error {
 		return errors.New("google refresh: no access token")
 	}
 	a.mu.Lock()
-	a.access, a.expiry = out.Access, time.Now().Add(time.Duration(out.Expires)*time.Second)
+	a.access, a.expiry = out.Access, time.Now().Add(time.Duration(out.Expires)*time.Second).Round(0) // on the wall clock: see pool.onWall
 	a.mu.Unlock()
 	return nil
 }

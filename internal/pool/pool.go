@@ -275,7 +275,7 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 	if d <= 0 {
 		d = 30 * time.Second
 	}
-	s.restUntil, s.restWhy, s.restTold = now.Add(d), f, !resetAt.IsZero()
+	s.restUntil, s.restWhy, s.restTold = onWall(now.Add(d)), f, !resetAt.IsZero()
 	return d
 }
 
@@ -743,7 +743,7 @@ func resetFrom(h http.Header, body []byte) time.Time {
 	}
 	if m := reResetsIn.FindSubmatch(body); m != nil {
 		if n, err := strconv.Atoi(string(m[1])); err == nil {
-			return now.Add(time.Duration(n) * time.Second)
+			return onWall(now.Add(time.Duration(n) * time.Second))
 		}
 	}
 	if h == nil {
@@ -751,12 +751,12 @@ func resetFrom(h http.Header, body []byte) time.Time {
 	}
 	if v := h.Get("Retry-After-Ms"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			return now.Add(time.Duration(n) * time.Millisecond)
+			return onWall(now.Add(time.Duration(n) * time.Millisecond))
 		}
 	}
 	if v := h.Get("Retry-After"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			return now.Add(time.Duration(n) * time.Second)
+			return onWall(now.Add(time.Duration(n) * time.Second))
 		}
 		if t, err := http.ParseTime(v); err == nil {
 			return t
