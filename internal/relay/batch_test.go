@@ -254,3 +254,18 @@ func TestPingFallsBackToTextPing(t *testing.T) {
 	}
 	waitFor(t, func() bool { return texts.Load() > 0 })
 }
+
+func TestHubNotesTheRelaysDailyLimit(t *testing.T) {
+	f := setup(t)
+	if f.link.LimitReached() {
+		t.Fatal("limited from the start")
+	}
+	f.srv.TellHub(`{"t":"limit","day":"2000-01-01","count":5,"cap":4}`)
+	time.Sleep(50 * time.Millisecond)
+	if f.link.LimitReached() {
+		t.Fatal("an old day's limit counts today")
+	}
+	today := time.Now().UTC().Format(time.DateOnly)
+	f.srv.TellHub(`{"t":"limit","day":"` + today + `","count":5,"cap":4}`)
+	waitFor(t, f.link.LimitReached)
+}

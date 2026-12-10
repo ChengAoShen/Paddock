@@ -293,6 +293,17 @@ func (s *Server) runDevice(ctx context.Context, ws *websocket.Conn, peer string)
 	}
 }
 
+// TellHub sends the connected Hub a text message, as the relay's control
+// messages ({"t":"limit"}) are sent.
+func (s *Server) TellHub(text string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hub == nil {
+		return false
+	}
+	return s.hub.Write(context.Background(), websocket.MessageText, []byte(text)) == nil
+}
+
 // Offers is how many short-code rendezvous Hubs opened (race-free).
 func (s *Server) Offers() int {
 	s.mu.Lock()

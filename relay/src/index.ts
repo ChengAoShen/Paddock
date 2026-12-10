@@ -11,18 +11,40 @@ export { Rendezvous } from "./rendezvous";
 //   GET /v1/rooms/{hubId}/device       WebSocket for a paired device
 //   GET /v1/pair/{pin}?offer={id}      WebSocket for a phone with a short
 //                                      pairing code (rendezvous.ts)
+//   GET /v1/admin/rooms/{hubId}        the room's messages today (JSON),
+//                                      for the relay's owner: Bearer
+//                                      ADMIN_TOKEN (a secret); 404 unset
 // Tokens (Authorization: Bearer … or ?token=…) are checked here, before a
 // Durable Object is woken, then the request goes to the Hub's room. A
 // short code has no token: its offer must have been opened by its Hub.
 
 const ROUTE = /^\/v1\/rooms\/([^/]+)\/(hub|device)$/;
 const PAIR = /^\/v1\/pair\/([^/]+)$/;
+const ADMIN = /^\/v1\/admin\/rooms\/([^/]+)$/;
+
+// sameText compares in time that does not depend on where they differ.
+function sameText(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return d === 0;
+}
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/healthz") {
       return new Response("paddock relay\n", { headers: { "content-type": "text/plain" } });
+    }
+    const admin = ADMIN.exec(url.pathname);
+    if (admin) {
+      const want = env.ADMIN_TOKEN ?? "";
+      const auth = req.headers.get("Authorization") ?? "";
+      if (!want || !sameText(auth, "Bearer " + want)) return new Response("not found", { status: 404 });
+      if (!isHubId(admin[1])) return new Response("bad room", { status: 400 });
+      const stats = await env.ROOMS.get(env.ROOMS.idFromName(admin[1])).stats();
+      return Response.json(stats, { headers: { "cache-control": "no-store" } });
     }
     const pair = PAIR.exec(url.pathname);
     const m = ROUTE.exec(url.pathname);
