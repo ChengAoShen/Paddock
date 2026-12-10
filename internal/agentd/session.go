@@ -210,6 +210,7 @@ func (s *Session) Meta() Meta {
 	meta.Queue = s.queuedLocked()
 	meta.QueuePaused = (s.paused || s.signInHold) && len(s.queue) > 0
 	meta.Steer = s.steer
+	meta.Background = s.tasksRunningCountLocked()
 	meta.AutoCompact = s.autoCompactLocked()
 	if s.allow != nil {
 		w := *s.allow

@@ -51,7 +51,7 @@ var errCases = []struct{ raw, want string }{
 
 	// sign-ins and usage reads (internal/claudebridge, internal/providers)
 	{"Claude sign-in expired (Claude Code renews it on its next run)",
-		"The Claude sign-in has expired; Claude Code renews it the next time it runs."},
+		"The Claude sign-in has expired and could not be renewed. Sign in again to keep using this account."},
 	{"no Claude sign-in found: open /Users/x/.claude/.credentials.json: no such file or directory",
 		"No Claude sign-in was found. Run claude /login, or sign in from Subscriptions."},
 	{"ChatGPT sign-in refresh failed (401); run `codex login` again",

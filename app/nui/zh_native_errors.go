@@ -16,7 +16,7 @@ func init() {
 		"The machine {0} is not connected to this Hub.":                                                                                                 "机器 {0} 没有连接到这个 Hub。",
 		"The downloaded update did not check out, so it was not installed. Try again.":                                                                  "下载的更新没通过校验，所以没有安装。请重试。",
 		"Paddock could not check for updates. Check the network and try again.":                                                                         "Paddock 查不到更新。请检查网络后重试。",
-		"The Claude sign-in has expired; Claude Code renews it the next time it runs.":                                                                  "Claude 登录已过期；Claude Code 下次运行时会自动续期。",
+		"The Claude sign-in has expired and could not be renewed. Sign in again to keep using this account.":                                            "Claude 登录已过期，无法自动续期。请重新登录，才能继续使用这个订阅。",
 		"No Claude sign-in was found. Run claude /login, or sign in from Subscriptions.":                                                                "没找到 Claude 登录。请运行 claude /login，或在订阅页登录。",
 		"The ChatGPT sign-in needs renewing. Run codex login, or sign in again from Subscriptions.":                                                     "ChatGPT 登录需要续期。请运行 codex login，或在订阅页重新登录。",
 		"The Grok sign-in has expired. Run grok login again.":                                                                                           "Grok 登录已过期。请重新运行 grok login。",

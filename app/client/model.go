@@ -225,6 +225,9 @@ type Agent struct {
 	Mode      string    `json:"mode,omitempty"`
 	ModeUntil time.Time `json:"mode_until,omitzero"`
 	Status    Status    `json:"status"`
+	// Background: the agent's turn is over (Status Idle) but a background
+	// task of it still runs: it reads "Running in the background".
+	Background bool `json:"background,omitempty"`
 	// Asleep: stopped by the Hub after it was idle a while (a finished
 	// team member): its conversation stays and a message wakes it.
 	Asleep bool `json:"asleep,omitempty"`

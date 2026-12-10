@@ -106,6 +106,10 @@ func (g *gview) statePill(a *client.Agent, fs float32) {
 	case client.StatusError:
 		tone = nui.ToneError
 	}
+	if a.Background {
+		g.pill(nui.T("Running in the background"), nui.ToneOK, fs)
+		return
+	}
 	g.pill(stateWord(string(a.Status)), tone, fs)
 }
 
@@ -590,6 +594,9 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	c, k := g.c, g.k
 	sub := n.Kind == KindSub
 	st := string(a.Status)
+	if a.Background {
+		st = string(client.StatusRunning)
+	}
 	if pend > 0 {
 		st = "waiting"
 	}
@@ -664,6 +671,8 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 			return nui.T("Awaiting approval · {0}", pend)
 		case a.Asleep:
 			return nui.AsleepText(*a)
+		case a.Background:
+			return nui.T("Running in the background")
 		case a.Activity != "":
 			return ShortPaths(a.Activity)
 		}

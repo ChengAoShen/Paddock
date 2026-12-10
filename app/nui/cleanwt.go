@@ -33,6 +33,9 @@ func AgentDot(c *ui.Context, ag client.Agent, size float32) ui.Element {
 	if ag.Asleep {
 		return Dot(c, Tok(c).Gray, size).Tooltip(AsleepText(ag) + ". " + T(asleepTip))
 	}
+	if ag.Background {
+		return StatusDot(c, client.StatusRunning, size).Tooltip(T("Running in the background"))
+	}
 	return StatusDot(c, ag.Status, size)
 }
 

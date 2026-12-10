@@ -26,7 +26,7 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	// The queue and the working line are the composer's, when it shows.
 	own := !composerShown(d, w)
 	queue := own && len(d.Queue) > 0
-	working := own && (d.Busy || d.Agent.Status == client.StatusRunning)
+	working := own && (d.Busy || d.Agent.Status == client.StatusRunning || bgRuns(d))
 	if len(aps) == 0 && len(d.Plan) == 0 && !queue && !working && d.Goal == nil {
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestQueueListedAndRemoved(t *testing.T) {
@@ -89,5 +90,53 @@ func TestCancelClearsQueue(t *testing.T) {
 	until(t, m, ch, "", isKind(EventTurnEnd))
 	if got, _ := m.Session(meta.ID); len(got.Queue) != 0 {
 		t.Errorf("queue after cancel: %+v", got.Queue)
+	}
+}
+
+// A message sent to an idle agent goes straight to its turn: no queue
+// event carries it (the tray above the composer would flash it), while one
+// sent during a turn is still listed.
+func TestIdleSendIsNotQueued(t *testing.T) {
+	m := newManager(t)
+	srv := httptest.NewServer(m.Handler())
+	defer srv.Close()
+	r := &Remote{Base: srv.URL, HTTP: srv.Client()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	meta, err := r.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := r.Events(ctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, r, ch, "yes", isKind(EventTurnEnd))
+	listed := func(e Event) bool {
+		var q struct {
+			Queue []QueuedPrompt `json:"queue"`
+		}
+		_ = json.Unmarshal(e.Data, &q)
+		return e.Kind == EventQueue && len(q.Queue) > 0
+	}
+	// The queue events after the first turn: none may list the prompt.
+	if err := r.Prompt(ctx, meta.ID, PromptRequest{Text: "again"}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				t.Fatal("event stream ended")
+			}
+			if listed(e) {
+				t.Fatalf("an idle agent's message was queued: %s", e.Data)
+			}
+			if e.Kind == EventPrompt && strings.Contains(string(e.Data), `"again"`) {
+				return
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("the prompt never reached its turn")
+		}
 	}
 }

@@ -128,13 +128,17 @@ func (s *Session) noteTask(kind string, u *acp.AsyncTask) {
 
 // tasksRunningLocked: a background task of the session goes on. The
 // caller holds s.mu.
-func (s *Session) tasksRunningLocked() bool {
+func (s *Session) tasksRunningLocked() bool { return s.tasksRunningCountLocked() > 0 }
+
+// tasksRunningCountLocked is how many background tasks go on.
+func (s *Session) tasksRunningCountLocked() int {
+	n := 0
 	for _, t := range s.tasks {
 		if t.Status == TaskRunning || t.Status == TaskPaused {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // wakeAfter is how long after a background task ends the agent is left
