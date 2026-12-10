@@ -558,7 +558,7 @@ func (p *GoogleProvider) ensureProject(ctx context.Context, a *Account) (string,
 		ga.mu.Unlock()
 		return proj, nil
 	}
-	userProj := ga.configProject
+	userProj, known := ga.configProject, ga.project
 	ga.mu.Unlock()
 	meta := map[string]any{"ideType": "IDE_UNSPECIFIED", "platform": "PLATFORM_UNSPECIFIED", "pluginType": "GEMINI"}
 	if p.app.kind == "antigravity" {
@@ -583,6 +583,12 @@ func (p *GoogleProvider) ensureProject(ctx context.Context, a *Account) (string,
 		} `json:"allowedTiers"`
 	}
 	if err := p.call(ctx, a, p.app.loadURL(), "loadCodeAssist", body, &load); err != nil {
+		if known != "" && ctx.Err() == nil {
+			// the hourly look again failed (Google busy a moment): the
+			// project known goes on serving, rather than the account
+			// resting as a sign-in refused (magpie's google.go)
+			return known, nil
+		}
 		return "", err
 	}
 	proj := projectID(load.Project)
