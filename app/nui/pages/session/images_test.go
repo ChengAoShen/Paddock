@@ -1,0 +1,144 @@
+package session
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
+)
+
+func imageRead(id, path string, images ...client.Attachment) client.Item {
+	return client.Item{ID: id, Kind: "tool", Tool: &client.ToolCall{
+		Kind: "read", Status: "completed", Title: "Read " + path, Images: images,
+	}}
+}
+
+func TestImageRunGrouping(t *testing.T) {
+	a := client.Attachment{Hash: "a", URL: "att:a"}
+	b := client.Attachment{Hash: "b", URL: "att:b"}
+	items := []client.Item{
+		imageRead("first", "a.png", a),
+		imageRead("second", "b.png", b, client.Attachment{Hash: "a", URL: "dlv:duplicate"}),
+		{Kind: "agent"},
+		imageRead("third", "a.png", a),
+	}
+	if end := imageRunEnd(items, 0, nil, nil); end != 2 {
+		t.Fatalf("image run ends at %d, want 2", end)
+	}
+	if got := imageRefs([]*client.Item{&items[0], &items[1]}, nil); !slices.Equal(got, []string{"att:a", "att:b"}) {
+		t.Fatalf("image refs = %v, want [att:a att:b]", got)
+	}
+	if end := imageRunEnd(items, 0, map[string]bool{"second": true}, nil); end != 1 {
+		t.Fatalf("anchored call included in run ending at %d", end)
+	}
+	items[1].Tool.Status = "failed"
+	if end := imageRunEnd(items, 0, nil, nil); end != 1 {
+		t.Fatalf("failed call included in run ending at %d", end)
+	}
+}
+
+func imageConversation(t *testing.T, phone bool) *nui.App {
+	t.Helper()
+	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+		var items []client.Item
+		for i, id := range []string{"d-shot", "mock-design", "d-pricing", "d-shot", "mock-design", "d-pricing", "d-shot", "d-shot"} {
+			mime, data, err := m.File(context.Background(), "att:"+id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hash := fmt.Sprintf("sample-%d", min(i, 6))
+			items = append(items, imageRead(hash+fmt.Sprint(i), fmt.Sprintf("screen-%d.png", i+1),
+				client.Attachment{Hash: hash, Mime: mime, URL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}))
+		}
+		return with{m, func(d *client.SessionDetail) {
+			d.Busy, d.Items = false, items
+		}}
+	}, "/session/a-frontend", phone)
+	return a
+}
+
+func TestImageGallery(t *testing.T) {
+	a := imageConversation(t, false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 4)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%v in %q", err, tt.Texts())
+		}
+		frames(tt, 2)
+	}
+	if tt.HasText("Read screen-1.png") {
+		t.Fatal("individual calls visible in the folded group")
+	}
+	click("Image")
+	st := states["a-frontend"]
+	if len(st.zoomRefs) != 7 {
+		t.Fatalf("dialog includes %d images, want 7", len(st.zoomRefs))
+	}
+	before := st.zoomIndex
+	tt.Key(0, ui.KeyRight)
+	frames(tt, 2)
+	if st.zoomIndex != before+1 {
+		t.Fatalf("right arrow moved from %d to %d", before, st.zoomIndex)
+	}
+	click("Previous image")
+	if st.zoomIndex != before {
+		t.Fatalf("previous button moved to %d, want %d", st.zoomIndex, before)
+	}
+	tt.Key(0, ui.KeyEscape)
+	frames(tt, 2)
+	click("+2")
+	if tt.HasText("+2") {
+		t.Fatal("overflow tile stayed after expansion")
+	}
+	click("Read 7 images")
+	if !tt.HasText("Read screen-1.png") && !tt.HasText("Read screen-7.png") {
+		t.Fatalf("expanded group did not show individual calls in %q", tt.Texts())
+	}
+}
+
+func TestImageConversationShots(t *testing.T) {
+	dir := os.Getenv("NUI_SHOTS")
+	if dir == "" {
+		t.Skip("NUI_SHOTS not set")
+	}
+	for _, v := range []struct {
+		name, lang string
+		w, h       int
+		phone      bool
+	}{
+		{"zh-1440", "zh", 1440, 900, false},
+		{"zh-1000", "zh", 1000, 800, false},
+		{"en-1440", "en", 1440, 900, false},
+		{"zh-phone-390", "zh", 390, 844, true},
+	} {
+		t.Run(v.name, func(t *testing.T) {
+			a := imageConversation(t, v.phone)
+			a.SaveSettings(func(s *nui.Settings) { s.Language = v.lang })
+			nui.SetLang(v.lang)
+			client.SetLanguage(v.lang, true)
+			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
+			view := a.View
+			if v.phone {
+				view = a.PhoneView("/session/a-frontend")
+			}
+			tt := ui.NewTester(view, v.w, v.h)
+			if v.phone {
+				tt.SetInsets(47, 0, 34, 0)
+			}
+			tt.SetScale(2)
+			frames(tt, 4)
+			nuitest.SavePNG(t, filepath.Join(dir, "image-conversation-"+v.name+".png"), tt.Image())
+		})
+	}
+}

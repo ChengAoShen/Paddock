@@ -99,6 +99,12 @@ var zhNativeSession = map[string]string{
 	"Previous match":              "上一个匹配",
 	"Next match":                  "下一个匹配",
 	"{0} cached":                  "其中缓存 {0}",
+	"Read {0} images":             "读取了 {0} 张图片",
+	"Showed {0} images":           "显示了 {0} 张图片",
+	"Show {0} more images":        "显示另外 {0} 张图片",
+	"Previous image":              "上一张图片",
+	"Next image":                  "下一张图片",
+	"+{0}":                        "+{0}",
 	"Open larger":                 "放大查看",
 	// Quiet lines of the conversation: what happened around it.
 	"Compacting at {0}% of the context":            "上下文已用 {0}%，正在压缩",

@@ -68,7 +68,9 @@ type state struct {
 
 	advisor *advisorAsk // "Ask the advisor…", while open (advisor.go)
 
-	zoom string // the image opened larger, by its ref ("" for none)
+	zoomRefs  []string
+	zoomIndex int
+	zoom      string // the image opened larger, by its ref ("" for none)
 
 	split      *splitPanel // the split panel, while open
 	splitStart bool        // its lines are still to ask for

@@ -17,26 +17,28 @@ import (
 type rowKind int
 
 const (
-	rowOlder   rowKind = iota // "Load earlier messages"
-	rowItem                   // an item, what split off after it, the branches there
-	rowRest                   // splits anchored to none of the items shown
-	rowSecRun                 // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
-	rowSignIn                 // held for the Claude sign-in, with the ways on (account.go)
-	rowStepRun                // a run of finished steps, one quiet line (toolrun.go)
-	rowAllow                  // waiting for allowance, with Stop waiting (allowance.go)
-	rowSent                   // the person's message on its way, or not sent (composer.go)
-	rowHanded                 // "Handed over from X ›", the conversation before this one (handoff.go)
-	rowTurn                   // a finished turn's line, "Worked for 4 min ›" (turns.go)
-	rowFiles                  // the files a finished turn changed, under its answer (turnfiles.go)
+	rowOlder    rowKind = iota // "Load earlier messages"
+	rowItem                    // an item, what split off after it, the branches there
+	rowRest                    // splits anchored to none of the items shown
+	rowSecRun                  // a run of the Secretary Bot's own calls, one quiet line (secrun.go)
+	rowSignIn                  // held for the Claude sign-in, with the ways on (account.go)
+	rowStepRun                 // a run of finished steps, one quiet line (toolrun.go)
+	rowAllow                   // waiting for allowance, with Stop waiting (allowance.go)
+	rowSent                    // the person's message on its way, or not sent (composer.go)
+	rowHanded                  // "Handed over from X ›", the conversation before this one (handoff.go)
+	rowTurn                    // a finished turn's line, "Worked for 4 min ›" (turns.go)
+	rowImageRun                // consecutive tools with image results
+	rowFiles                   // the files a finished turn changed, under its answer (turnfiles.go)
 )
 
 type row struct {
-	kind  rowKind
-	it    *client.Item
-	run   []*client.Item
-	turn  *turn
-	files []fileSum
-	key   string
+	kind        rowKind
+	it          *client.Item
+	run         []*client.Item
+	turn        *turn
+	files       []fileSum
+	key         string
+	imageDetail bool
 }
 
 // conversation is the timeline and the composer (session.tsx
@@ -125,6 +127,25 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 		if t := heads[i]; t != nil {
 			rows = append(rows, row{kind: rowItem, it: &items[i], key: items[i].ID}, row{kind: rowTurn, turn: t, key: t.key})
+			continue
+		}
+		if end := imageRunEnd(items, i, anchored, hidden); end > i+1 {
+			key := items[i].ID + "\x00images"
+			var run []*client.Item
+			for j := i; j < end; j++ {
+				it := &items[j]
+				run = append(run, it)
+				if st.find.show == it.ID || (st.find.open && st.find.at < len(st.find.ids) && st.find.ids[st.find.at] == it.ID) {
+					st.open[key] = true
+				}
+			}
+			rows = append(rows, row{kind: rowImageRun, run: run, key: key})
+			if st.open[key] {
+				for _, it := range run {
+					rows = append(rows, row{kind: rowItem, it: it, key: it.ID, imageDetail: true})
+				}
+			}
+			i = end - 1
 			continue
 		}
 		if !sec && runMember(items, i, anchored, d.Busy) {
@@ -255,7 +276,9 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					}
 				})
 			case rowItem:
-				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full)
+				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full, r.imageDetail)
+			case rowImageRun:
+				column(c, func() { imageRunCard(c, p, st, r.key, r.run) })
 			case rowSecRun:
 				column(c, func() { secRun(c, p, st, r.key, r.run) })
 			case rowStepRun:
@@ -401,7 +424,7 @@ func splittable(it *client.Item) bool {
 // its own 1.6 the point of "44." fell to a line of its own.
 const mdListIndent = 2.2
 
-func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full bool) {
+func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full, imageDetail bool) {
 	k := nui.Tok(c)
 	ui.Column(c).AlignItems(ui.Center).Children(func() {
 		col := ui.Column(c).FillWidth().MaxWidth(760).Gap(16)
@@ -471,6 +494,8 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 						}
 					})
 				})
+			} else if imageDetail {
+				card(c).Children(func() { toolRow(c, p, st, it.ID, it.Tool, it.Duration, 36, true) })
 			} else {
 				itemView(c, p, st, w, it, streaming)
 			}
@@ -624,7 +649,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			if it.Text != "" {
 				show()
 			}
-			thumbs(c, p, st, it.Images)
+			thumbs(c, p, st, it.ID, imageRefs(nil, it.Images))
 		})
 	case "thought":
 		head := thoughtHead(it.Duration)
