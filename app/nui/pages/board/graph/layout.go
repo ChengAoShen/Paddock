@@ -108,6 +108,7 @@ type Node struct {
 	Rounds     string // chip: stands for a loop's earlier rounds; the tree's fold key
 	Wf         string // wf: the workflow
 	Ghost      bool   // an ancestor kept for context by a filter
+	Finished   bool   // chip: the sub-agents it stands for are all over
 	Pinned     bool   // dragged by hand
 	IsNew      bool   // not in the previous layout: animates in
 }

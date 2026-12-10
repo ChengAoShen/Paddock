@@ -79,6 +79,9 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 	case "wait_for_message":
 		return h.waitForMessage(ctx, me, a.Timeout, a.From)
 	case "delegate":
+		if a.To == "" && h.rulesOf(me.ID).NoDelegate {
+			return mcpbus.Errorf("the person did not let you start teammates: do the work yourself, give work to a teammate you have (delegate with to=), or ask the agent you work under"), nil
+		}
 		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role, Keep: a.Keep})
 	case "dismiss":
 		return h.dismiss(ctx, me, a.To, a.Force)

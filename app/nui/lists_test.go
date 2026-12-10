@@ -237,7 +237,9 @@ func TestDeleteFromSidebarAndBoard(t *testing.T) {
 		{"/settings", "", "Explore"}, {"/board", "", "Pricing C"}, {"/board", "Columns", "Pricing C"}} {
 		from := c.from + " " + c.layout
 		a, _ := newApp(t, c.from)
-		tt := ui.NewTester(a.View, 1440, 900)
+		// tall enough that the graph's first view has Pricing C (the
+		// sample lead's background task makes its tree taller)
+		tt := ui.NewTester(a.View, 1440, 1100)
 		tt.Frame()
 		if c.layout != "" {
 			if err := tt.Click(c.layout); err != nil {

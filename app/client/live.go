@@ -357,6 +357,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		nerr     error
 		sec      *secretaryWire
 		lib      []LibraryItem
+		drafts   []Draft
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
@@ -397,6 +398,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			defs, _ = l.agentd.Defaults(ctx)
 			nodes, nerr = l.agentd.Nodes(ctx)
 			sec, _ = l.agentd.secretary(ctx) // nil when this agentd has no secretary (secretary.go)
+			drafts = l.agentd.drafts(ctx)    // drafts.go: none from a Hub without them
 			lib = l.agentd.Library(ctx)
 		}
 	}()
@@ -562,6 +564,10 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Approvals = append(w.Approvals, approvalOf(a, agentOf[a.Session], limits))
 	}
 	applySecretary(w, sec)
+	w.Drafts = drafts
+	if aerr == nil {
+		w.BgTasks = l.backgroundTasks(ctx, sessions) // graphkids.go
+	}
 	if nerr == nil && len(nodes) > 0 {
 		w.Devices = nodeDevices(nodes)
 		for i := range w.Devices {

@@ -116,6 +116,8 @@ func (h *Hub) reclaimable(x store.Session, meta agentd.Meta) bool {
 // be stopped), idle being the configured time.
 func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, now time.Time, idle time.Duration) string {
 	switch {
+	case idle > 0 && h.rulesOf(x.ID).Reclaim == ReclaimKeep:
+		return "kept running" // the person's policy for it (drafts.go): only the idle stop is off
 	case meta.Status != agentd.StatusIdle:
 		return "status " + meta.Status // running, waiting for an approval or an answer, starting, stopped
 	case meta.Offline:
@@ -174,7 +176,7 @@ func (h *Hub) closeCompletedMember(id string) bool {
 	h.memberMu.Lock()
 	defer h.memberMu.Unlock()
 	x, err := h.db.Session(id)
-	if err != nil || x.Origin != originDelegateOnce || x.ReportStatus != "done" {
+	if err != nil || !h.sleepsWhenDone(x) || x.ReportStatus != "done" { // its policy, else its origin (drafts.go)
 		return false
 	}
 	meta, err := h.m.Session(id)
@@ -285,7 +287,7 @@ func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 	for _, t := range teams {
 		members, _ := h.db.TeamSessions(t.ID)
 		for _, x := range members {
-			if x.Origin == originDelegateOnce && x.ReportStatus == "done" && h.closeCompletedMember(x.ID) {
+			if x.ReportStatus == "done" && h.sleepsWhenDone(x) && h.closeCompletedMember(x.ID) {
 				stopped = append(stopped, x.ID)
 			}
 		}

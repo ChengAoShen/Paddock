@@ -41,6 +41,9 @@ func (g *gview) canLink(n *Node, a *client.Agent) bool {
 	if !g.canFull || n.Ghost || a.Role == client.RoleSubagent || n.Kind == KindSub || IsAdvisor(a) {
 		return false
 	}
+	if a.Draft {
+		return g.canDraft() // a draft goes under an agent or a draft (drafts.go)
+	}
 	_, ok := g.p.App.Backend().Source().(client.Attacher)
 	return ok
 }
@@ -53,6 +56,14 @@ func (g *gview) linkTargets() map[string]bool {
 		return nil
 	}
 	ok := map[string]bool{}
+	if from := g.findAgent(s.link.from); from != nil && from.Draft {
+		for _, n := range s.L.Nodes {
+			if n.Agent != nil && g.draftMayGoUnder(s.link.from, n.Agent) {
+				ok[n.Agent.ID] = true
+			}
+		}
+		return ok
+	}
 	for _, n := range s.L.Nodes {
 		if n.Agent != nil && !IsAdvisor(n.Agent) && client.CanAttach(g.w, s.link.from, n.Agent.ID) == nil {
 			ok[n.Agent.ID] = true
@@ -162,6 +173,10 @@ func (g *gview) moveUnder(id string) {
 // attach puts id under parent.
 func (g *gview) attach(id, parent string) {
 	g.s.dlg = attachDlg{}
+	if a := g.findAgent(id); a != nil && a.Draft {
+		g.draftUnder(id, parent)
+		return
+	}
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
 		at, ok := src.(client.Attacher)
 		if !ok {
@@ -218,7 +233,7 @@ func (g *gview) attachDialog() {
 	if !d.open {
 		return
 	}
-	a := agentByID(w, d.id)
+	a := g.findAgent(d.id)
 	if a == nil {
 		*d = attachDlg{}
 		return
@@ -226,7 +241,7 @@ func (g *gview) attachDialog() {
 	title := nui.T("Move under…")
 	var p *client.Agent
 	if !d.pick {
-		if p = agentByID(w, d.parent); p == nil {
+		if p = g.findAgent(d.parent); p == nil {
 			*d = attachDlg{}
 			return
 		}
@@ -241,7 +256,7 @@ func (g *gview) attachDialog() {
 				p = agentByID(w, d.parent)
 			}
 		}
-		if p != nil {
+		if p != nil && !a.Draft {
 			nui.Faint(c, g.attachWhat(a, p))
 		}
 	}, func() {
