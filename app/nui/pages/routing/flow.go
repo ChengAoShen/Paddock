@@ -408,7 +408,7 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, lit bool) ui.Element {
 			})
 			switch {
 			case n.Account != nil:
-				quotaLine(c, n.Account)
+				quotaLine(c, n.Account, pl.w < 185)
 			case n.Automatic:
 				ui.Text(c, nui.T("Automatic")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.AccentInk).SingleLine()
 			case n.Sub != "" && n.Col == client.ColAsk:
@@ -421,11 +421,15 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, lit bool) ui.Element {
 
 // quotaLine is an account's quota left as a bar and when it renews:
 // "used up · resets 14:32" when resting.
-func quotaLine(c *ui.Context, a *client.Account) {
+func quotaLine(c *ui.Context, a *client.Account, compact bool) {
 	k := nui.Tok(c)
 	now := time.Now()
 	window, ok := client.TightestQuota(a, now)
 	reset := window.ResetAt
+	name := nui.QuotaWindowName(window)
+	if window.Kind == "5h" && window.Scope == "" {
+		name = nui.T("{0}h", 5)
+	}
 	if a.RestUntil.After(now) || (ok && window.UsedPercent >= 100) {
 		at := a.RestUntil
 		if at.IsZero() || at.Before(now) {
@@ -433,12 +437,9 @@ func quotaLine(c *ui.Context, a *client.Account) {
 		}
 		s := nui.T("Used up")
 		if ok && window.UsedPercent >= 100 {
-			s = nui.QuotaWindowName(window) + " · " + s
+			s = name + " · " + s
 		}
-		if !at.IsZero() {
-			s += " · " + nui.ResetText(at)
-		}
-		ui.Text(c, s).FontSize(nui.FS2xs).TextColor(k.RedFG).SingleLine()
+		quotaText(c, s, at, compact, k.RedFG)
 		return
 	}
 	if !ok {
@@ -461,12 +462,20 @@ func quotaLine(c *ui.Context, a *client.Account) {
 	}
 	ui.Column(c).Gap(3).Children(func() {
 		nui.FillBar(c, float32(left/100), col, 4)
-		s := nui.T("{0} · {1}% left", nui.QuotaWindowName(window), int(math.Round(left)))
-		if !reset.IsZero() {
-			s += " · " + nui.ResetText(reset)
-		}
-		ui.Text(c, s).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+		s := nui.T("{0} · {1}% left", name, int(math.Round(left)))
+		quotaText(c, s, reset, compact, k.Text3)
 	})
+}
+
+func quotaText(c *ui.Context, summary string, reset time.Time, compact bool, color ui.Color) {
+	full := summary
+	if text := nui.ResetText(reset); text != "" {
+		full += " · " + text
+	}
+	if !compact {
+		summary = full
+	}
+	ui.Text(c, summary).FontSize(nui.FS2xs).TextColor(color).SingleLine().MinWidth(0).Tooltip(full)
 }
 
 // details is the hover card's frame.
@@ -529,7 +538,7 @@ func nodeDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, n clie
 			ui.Text(c, nui.T("Passed {0} on to another account", n.Refused)).FontSize(nui.FSSm).TextColor(k.RedFG)
 		}
 		if n.Account != nil {
-			quotaLine(c, n.Account)
+			quotaLine(c, n.Account, false)
 		}
 		if n.Session != "" {
 			ui.Text(c, nui.T("Click to open the conversation")).FontSize(nui.FS2xs).TextColor(k.Text3)
@@ -637,7 +646,7 @@ func phoneFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 								}
 							})
 							if n.Account != nil {
-								quotaLine(c, n.Account)
+								quotaLine(c, n.Account, false)
 							} else if !g.Configured {
 								nui.FillBar(c, float32(n.Requests)/float32(total), vendorCol(k, flowIcon(g, n)), 4)
 							}

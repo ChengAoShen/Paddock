@@ -184,3 +184,31 @@ func TestFlowNamesTheSecretary(t *testing.T) {
 		t.Fatalf("the asker is %+v", asker)
 	}
 }
+
+func TestFoldFlowKeepsQuotaWithItsAccount(t *testing.T) {
+	now := time.Now()
+	w := &Workspace{
+		Accounts: []Account{
+			{ID: "claude/pool", Provider: "claude", Windows: []QuotaWindow{{Kind: "week", UsedPercent: 69}}},
+			{ID: "claude/own", Provider: "claude", Own: true, Windows: []QuotaWindow{{Kind: "5h", UsedPercent: 92}}},
+		},
+		OwnLogins: []OwnLogin{{Provider: "claude", Account: "claude/own", Pooled: true}},
+		Flow: &Flow{Windows: map[string][]FlowEdge{"1h": {
+			{Provider: "claude", AccountID: "own", Requests: 1},
+			{Provider: "claude", AccountID: "pool", Requests: 1},
+		}}},
+	}
+	for _, period := range []string{"1h", "5m"} {
+		g := FoldFlow(w, period)
+		for _, account := range w.Accounts {
+			n := g.Node("c:" + account.ID)
+			if n == nil || n.Account == nil || n.Account.ID != account.ID {
+				t.Fatalf("%s: missing account %s: %+v", period, account.ID, n)
+			}
+			got, ok := TightestQuota(n.Account, now)
+			if !ok || got != account.Windows[0] {
+				t.Errorf("%s: %s shows %+v, want %+v", period, account.ID, got, account.Windows[0])
+			}
+		}
+	}
+}

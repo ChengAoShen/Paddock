@@ -267,7 +267,9 @@ func Money(usd float64) string {
 // Tightest is an account's most used quota window (ui.tsx tightest).
 func Tightest(ws []client.QuotaWindow) (client.QuotaWindow, bool) {
 	best, ok := client.QuotaWindow{}, false
+	now := time.Now()
 	for _, w := range ws {
+		w = w.Current(now)
 		if w.Kind != "balance" && (!ok || w.UsedPercent > best.UsedPercent) {
 			best, ok = w, true
 		}

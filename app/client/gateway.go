@@ -392,6 +392,7 @@ func categoryOf(id, kind string, a GatewayAccount) string {
 
 // Accounts turns the gateway's providers into pool accounts.
 func (s *GatewayStatus) Accounts() []Account {
+	now := time.Now()
 	var out []Account
 	for _, p := range s.Providers {
 		for _, a := range p.Accounts {
@@ -425,13 +426,9 @@ func (s *GatewayStatus) Accounts() []Account {
 					if kind != k {
 						continue
 					}
-					if !w.ResetAt.IsZero() && !w.ResetAt.After(time.Now()) && kind != "balance" {
-						// renewed since the gateway read it: none of it used
-						// until it is read again, no reset time in the past
-						w.UsedPercent, w.ResetAt, w.Used = 0, time.Time{}, 0
-					}
-					acc.Windows = append(acc.Windows, QuotaWindow{Kind: kind, Scope: windowScope(name), UsedPercent: w.UsedPercent, ResetAt: w.ResetAt,
-						Used: w.Used, Limit: w.Limit, Balance: w.Balance, Currency: w.Currency})
+					q := QuotaWindow{Kind: kind, Scope: windowScope(name), UsedPercent: w.UsedPercent, ResetAt: w.ResetAt,
+						Used: w.Used, Limit: w.Limit, Balance: w.Balance, Currency: w.Currency}
+					acc.Windows = append(acc.Windows, q.Current(now))
 				}
 			}
 			out = append(out, acc)

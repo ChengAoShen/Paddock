@@ -3,6 +3,7 @@ package quotas
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,6 +61,16 @@ func TestOwnLogin(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
+	countQuotaLines := func(tt *ui.Tester) int {
+		count := 0
+		for _, text := range tt.Texts() {
+			if strings.HasSuffix(text, "% left") {
+				count++
+			}
+		}
+		return count
+	}
+	inPool := countQuotaLines(tt)
 	texts := tt.Texts()
 	if slices.Index(texts, "b@example.com") > slices.Index(texts, "ChatGPT Pro") {
 		t.Fatal("the own login is not first")
@@ -94,8 +105,8 @@ func TestOwnLogin(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("19% left") {
-		t.Fatal("a login out of the pool shows usage")
+	if got := countQuotaLines(tt); got != inPool-2 {
+		t.Fatalf("want the two quota lines removed with the account: had %d, now %d", inPool, got)
 	}
 	if err := tt.Click("Put this machine's Claude Code login in the pool"); err != nil {
 		t.Fatal(err)

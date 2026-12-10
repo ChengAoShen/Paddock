@@ -6,7 +6,7 @@ import (
 	"paddock/app/client"
 )
 
-// An account's rest ends, or its quota window renews, with no event: the
+// An account's rest ends, or its used-up window renews, with no event: the
 // pages would say "Resting" with a time already past until something else
 // changed. The workspace is read again at that moment, and once more a
 // little later, when the gateway has read the account's usage again
@@ -37,7 +37,7 @@ func init() {
 }
 
 // NextRenewal is the soonest moment after now at which an account the
-// workspace shows stops resting or one of its quota windows renews; zero
+// workspace shows stops resting or a used-up window of one renews; zero
 // when none waits.
 func NextRenewal(w *client.Workspace, now time.Time) time.Time {
 	var next time.Time
@@ -49,7 +49,7 @@ func NextRenewal(w *client.Workspace, now time.Time) time.Time {
 	for _, a := range w.Accounts {
 		soonest(a.RestUntil)
 		for _, q := range a.Windows {
-			if q.Kind != "balance" {
+			if q.UsedPercent >= 100 {
 				soonest(q.ResetAt)
 			}
 		}
