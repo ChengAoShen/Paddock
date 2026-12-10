@@ -579,6 +579,16 @@ func windowLine(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.
 			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Width(86).Shrink(0)
 		}
 	})
+	// A narrow card says when it resets on a line of its own, under the
+	// bar (it was only in the bar's tooltip, which nobody found).
+	if narrow && q.Kind != "balance" {
+		if reset := resetText(q.ResetAt, false); reset != "" {
+			if int(q.UsedPercent+0.5) >= 100 && rest {
+				reset = resetText(a.RestUntil, true)
+			}
+			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().MarginLeft(68).MarginTop(-4)
+		}
+	}
 }
 
 // cardMenuLook is the card's "⋯" menu: the app's menu glass, lined up

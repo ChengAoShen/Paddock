@@ -140,7 +140,7 @@ func TeamName(w *client.Workspace, ag client.Agent) string {
 	if y, m, d := ag.Started.Local().Date(); !sameDay(y, m, d, time.Now().Local()) {
 		at = ag.Started.Local().Format("1/2 ") + at
 	}
-	return name + " · " + at
+	return name + " · " + T("started {0}", at)
 }
 
 func sameDay(y int, m time.Month, d int, t time.Time) bool {
