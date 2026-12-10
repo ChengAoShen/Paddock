@@ -262,3 +262,24 @@ func TestNestedScrollsStillScroll(t *testing.T) {
 		t.Errorf("a gesture up over the text area moved the page: %v, was %v", got, card)
 	}
 }
+
+// A table in a list item is a table too (its lines indented); one in a
+// block quote stays the toolkit's.
+func TestTablesInLists(t *testing.T) {
+	var o markdown.Options
+	nui.SidewaysCode(&o)
+	src := "1. First\n\n   | Name | Kind |\n   |---|---|\n   | alpha | one |\n\n> | Quoted | Head |\n> |---|---|\n> | beta | two |\n"
+	tt := ui.NewTester(func(c *ui.Context) { markdown.View(c, src, &o) }, 600, 400)
+	tt.Frame()
+	tt.Frame()
+	for _, s := range []string{"Name", "Kind", "alpha", "one", "Quoted", "beta", "two"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "|") {
+			t.Errorf("a table shows as text: %q", s)
+		}
+	}
+}
