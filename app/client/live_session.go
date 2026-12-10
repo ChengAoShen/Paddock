@@ -96,7 +96,7 @@ func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan s
 
 // Session returns a session's detail.
 func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
-	w, err := l.Workspace(ctx)
+	w, err := l.recentWorkspace(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -41,6 +41,13 @@ type Live struct {
 	// seen is the last workspace read while the Hub answered: shown,
 	// marked unreachable, while it does not.
 	seen *Workspace
+	// seenAt is when seen was read, and seenGen the gen it was read in:
+	// a session's page reuses it for a while (recentWorkspace).
+	seenAt  time.Time
+	seenGen uint64
+	// gen counts wakes (actions, status changes): a workspace read before
+	// one is not reused.
+	gen uint64
 	// kick wakes the workspace watcher early (a session's status
 	// changed, an approval came or went).
 	kick   chan struct{}
@@ -184,6 +191,9 @@ const (
 
 // wake re-reads the workspace soon and resets the backoff.
 func (l *Live) wake() {
+	l.mu.Lock()
+	l.gen++
+	l.mu.Unlock()
 	select {
 	case l.kick <- struct{}{}:
 	default:
@@ -218,8 +228,10 @@ func (l *Live) poll() {
 			t.Reset(wait)
 			continue
 		}
+		up := w.Updated
 		w.Updated = time.Time{}
 		b, _ := json.Marshal(w)
+		w.Updated = up // w is kept for the session pages (recentWorkspace)
 		h := sha256.Sum256(b)
 		l.mu.Lock()
 		changed := h != l.lastHash
@@ -243,6 +255,24 @@ func (l *Live) poll() {
 		}
 		t.Reset(wait)
 	}
+}
+
+// recentWorkspace is the last workspace read, if it is younger than
+// watchMin and nothing woke the watcher since; else a new read. A
+// session's detail needs only its agent, task and team from it, and it was
+// read anew for every change of every open conversation: a dozen requests
+// to the gateway and agentd and all their lists decoded, many times a
+// second with several agents streaming (most of the app's garbage, and so
+// of its GC).
+func (l *Live) recentWorkspace(ctx context.Context) (*Workspace, error) {
+	l.mu.Lock()
+	w := l.seen
+	fresh := w != nil && l.seenGen == l.gen && time.Since(l.seenAt) < watchMin
+	l.mu.Unlock()
+	if fresh {
+		return w, nil
+	}
+	return l.Workspace(ctx)
 }
 
 var hostname = sync.OnceValue(func() string {
@@ -284,6 +314,9 @@ func unreachableHub(name string) string {
 }
 
 func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
+	l.mu.Lock()
+	gen := l.gen
+	l.mu.Unlock()
 	w := &Workspace{Source: l.kind, Updated: time.Now().UTC(),
 		Hub: HubInfo{Name: l.machine(), Address: l.agentd.Base, Link: "local", Perm: "full"}}
 	w.Here = l.machine()
@@ -545,7 +578,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if w.Hub.Online {
-		l.seen = w
+		l.seen, l.seenAt, l.seenGen = w, time.Now(), gen
 		return w, nil
 	}
 	return lastSeen(l.seen, w), nil
