@@ -2,6 +2,27 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.13 {#v0-0-13}
+
+0.0.13 is a bug-fix release: subscriptions, conversations across machines, sub-agents, and a few smaller fixes in the conversation, the board and New task.
+
+### Subscriptions and routing {#v0-0-13-subscriptions-and-routing}
+
+- **Unused Claude accounts recover by themselves.** A Claude account left unused for a while showed Error ("the Claude sign-in has expired") until a turn happened to run on it. Paddock now has Claude Code renew the sign-in by running `/usage` in that account's folder. This asks no model and uses no quota. Paddock then reads the usage again.
+- **5-hour or weekly quota in Routing.** A switch beside the time range picks which window the flow's accounts show. It defaults to 5 hours, the one that usually runs out first. An account with any window used up still shows Used up.
+
+### Conversations {#v0-0-13-conversations}
+
+- **Conversations started on another machine open at once.** Opening a conversation made on another machine before this one's list caught up said Not found, and kept saying it until Paddock restarted. The list is now read again before saying so, and a page that failed is tried again with each new list.
+- **Sub-agents sent to the background.** Their card showed Done with "Async agent launched" as soon as they started, and their end was a separate line of the conversation. The card now stays Running until the sub-agent ends, then shows its summary as the final message.
+- **A failed command no longer splits a run of steps.** A command that failed (for example a grep that matched nothing) broke a folded run in two with a card between. It now folds with the others, and the run's line says how many failed, in red.
+
+### Teams, board and New task {#v0-0-13-teams-board-and-new-task}
+
+- **Names in your language.** A new team's lead is named 主控 in Chinese and lead in English. A worker waiting for its name is 工作 Agent N or Worker N. Names show as they are kept, with no translation on top.
+- **Board titles match the sidebar.** A task with no title of its own showed the project's name over every tree. Each tree now shows the team's name as the sidebar does, so renaming the lead renames it.
+- **New task.** The Title field is gone: a task is named after its prompt. Turning on Add an advisor no longer turns on Add a review with it. Executor + advisor still reviews by default.
+
 ## 0.0.12 {#v0-0-12}
 
 *2026-12-10*
