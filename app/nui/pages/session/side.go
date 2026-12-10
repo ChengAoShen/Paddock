@@ -34,9 +34,12 @@ type btwState struct {
 	draft   string
 	sending bool
 	// pending is the question just asked, shown at once (with Answering…)
-	// until the side thread's own items have it: a new thread's agent
-	// takes a while to start, and its events follow.
-	pending string
+	// until the side thread's own items have more questions than the
+	// pendingAt it had then: a new thread's agent takes a while to start,
+	// and its events follow. (By count, not text: the same question may
+	// be asked twice.)
+	pending   string
+	pendingAt int
 	err     string
 	list    ui.ListState
 	// items holds the side conversation's folds and Markdown (its item ids
@@ -112,7 +115,11 @@ func askSide(p *nui.Page, st *state, q string) {
 		return
 	}
 	id := st.id
-	st.btw.sending, st.btw.err, st.btw.pending = true, "", q
+	asked := 0
+	if side := loadSide(p, id, st.btw.sid).Value; side != nil {
+		asked = questions(side.Items)
+	}
+	st.btw.sending, st.btw.err, st.btw.pending, st.btw.pendingAt = true, "", q, asked
 	st.btw.list.ScrollToEnd()
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		so, err := sideOps(s)
@@ -136,15 +143,15 @@ func askSide(p *nui.Page, st *state, q string) {
 	}, func() { reloadSide(p, st) })
 }
 
-// hasQuestion: the side thread's latest question is q (its prompt event
-// is in).
-func hasQuestion(items []client.Item, q string) bool {
-	for i := len(items) - 1; i >= 0; i-- {
+// questions counts the side conversation's questions (its user items).
+func questions(items []client.Item) int {
+	n := 0
+	for i := range items {
 		if items[i].Kind == "user" {
-			return strings.TrimSpace(items[i].Text) == q
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // quoted is text as a Markdown quote, to edit and send.
@@ -245,7 +252,7 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 		items, busy = side.Items, busy || side.Busy
 	}
 	if b.pending != "" {
-		if hasQuestion(items, b.pending) {
+		if questions(items) > b.pendingAt {
 			b.pending = ""
 		} else {
 			items = append(slices.Clip(items), client.Item{ID: "btw-pending", Kind: "user", Text: b.pending})
