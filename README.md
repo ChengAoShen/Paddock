@@ -31,14 +31,14 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 
 ## Highlights
 
-- **A new way to manage agents**: the graph shows who does what, the timeline shows how it went, the board shows where things stand, and approvals wait in one place. A conversation can split into parallel threads and merge back.
-- **Workflows in one click**: a single agent, a lead with workers, best of N, pipelines, work toward a goal, and rules that start work by themselves. Pick one and the team gets to work; a review by another agent can follow.
-- **Switch agents, keep going**: context moves over directly. Hand a conversation, with its images, tool results and file changes, to another vendor's agent (Claude Code to Codex to Qwen Code).
-- **An agent network, and your phone**: your own machine, the office machine and a GPU server join one network, set up over SSH in one click. From your phone, follow along, swipe to approve and keep a conversation going.
-- **A Secretary Bot**: one standing bot with a long memory. It remembers how you like things done, watches every team for you, briefs you on what needs you and puts its advice on each approval, one tap to take it.
-- **One quota pool, and you can see where requests go**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over. Groups let one name stand for several models, and the request-flow view shows which agent asked, which model answered and which account paid.
-- **Popular skills and MCP servers, one click**: pick from well-starred skills and MCP servers on GitHub, by category, and install them to every agent program you use. You see what it is, who wrote it and its licence before installing; the catalog is refreshed regularly.
-- **Native Go**: the interface is drawn natively, no web view: the most done with the least memory.
+- **A new way to manage agents**: no longer one chat at a time by hand. A visual interface shows how the agent team works at a glance: the graph shows who does what, the timeline how it went, the board where things stand, and approvals wait in one place.
+- **Many ways to work, one click to start**: a single agent, a lead with workers, best of N, pipelines, work toward a goal, and rules that start work by themselves. Each starts in one click.
+- **Switch agents, keep going**: context moves over directly. Hand a conversation, with its images, tool results and file changes, to another vendor's agent in one click.
+- **A distributed agent network**: agents on different machines work together, all of them in one network. Follow progress and swipe to approve from your phone: an agent team in your pocket.
+- **A Secretary Bot**: a standing secretary with a long memory that watches every team for you and reports only what needs you.
+- **One quota pool, and you can see where requests go**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over.
+- **Popular skills and MCP servers, one click**: a built-in catalog of popular skills and MCP servers, ready to use in one click. Making videos, writing papers, plotting experiments: it is all there.
+- **Native Go**: the interface is drawn natively, no web view, doing the most with the least memory.
 
 ## Quick start
 
