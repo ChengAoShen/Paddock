@@ -22,6 +22,7 @@ type inbound struct {
 	hub     translate.MsgRequest
 	model   string
 	stream  bool
+	compact bool
 	session string
 	// paddock is Paddock's own session id (x-paddock-session, or the
 	// /s/<id>/ path prefix for agents that send no header), what the
@@ -98,6 +99,10 @@ var sessionHeaders = []string{"x-claude-code-session-id", "session_id", "session
 func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbound, error) {
 	in := &inbound{format: f, raw: raw}
 	var err error
+	if f == providers.Responses {
+		raw, in.compact = prepareCompaction(raw)
+		in.raw = raw
+	}
 	switch f {
 	case providers.Anthropic:
 		err = json.Unmarshal(raw, &in.hub)
