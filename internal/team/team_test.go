@@ -133,7 +133,21 @@ func newEnv(t *testing.T) *env {
 
 func gitRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	// Avoid t.TempDir's single-shot RemoveAll racing a background git
+	// worktree/checkpoint child still exiting after m.Close on macOS.
+	dir, err := os.MkdirTemp("", "paddock-team-repo-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			if err := os.RemoveAll(dir); err == nil || time.Now().After(deadline) {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "init"}} {
 		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
