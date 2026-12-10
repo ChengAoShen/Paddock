@@ -712,6 +712,9 @@ var (
 	reUnixReset = regexp.MustCompile(`limit reached\|(\d{10})`)
 	reResetsAt  = regexp.MustCompile(`"resets_at"\s*:\s*(\d{10})`)
 	reResetsIn  = regexp.MustCompile(`"resets_in_seconds"\s*:\s*(\d+)`)
+	// Google's 429: "Your quota will reset after 3h19m30s.", agy's
+	// "Resets in 1h18m40s" (magpie's routing.go, ef1a203d)
+	reResetAfter = regexp.MustCompile(`(?i)(?:reset after|resets in)\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)\b`)
 )
 
 // Classify reads an error response's status, headers and body.
@@ -757,6 +760,11 @@ func resetFrom(h http.Header, body []byte) time.Time {
 	if m := reResetsIn.FindSubmatch(body); m != nil {
 		if n, err := strconv.Atoi(string(m[1])); err == nil {
 			return onWall(now.Add(time.Duration(n) * time.Second))
+		}
+	}
+	if m := reResetAfter.FindSubmatch(body); m != nil && len(m[1]) > 0 {
+		if d, err := time.ParseDuration(string(m[1])); err == nil && d > 0 {
+			return onWall(now.Add(d))
 		}
 	}
 	if h == nil {
