@@ -41,6 +41,7 @@ describe("push validation", () => {
     const ok = { title: "Paddock", body: "3 approvals waiting" };
     expect(validate([{ platform: "apns", token: "abc123" }], ok)).toBeNull();
     expect(validate([], ok)).toMatch(/no targets/);
+    expect(validate([{ platform: "apns", token: "abc123", preview: "A".repeat(3001) }], ok)).toMatch(/bad preview/);
     expect(validate([{ platform: "sms", token: "x" }], ok)).toMatch(/platform/);
     expect(validate([{ platform: "apns", token: "not hex!" }], ok)).toMatch(/hex/);
     expect(validate([{ platform: "fcm", token: "t" }], { title: "x", body: "y".repeat(500) })).toMatch(/body/);

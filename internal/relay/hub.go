@@ -359,8 +359,7 @@ type PushTarget struct {
 	Sandbox  bool   `json:"sandbox,omitempty"`
 }
 
-// Push is a notification. Keep it to a summary ("3 approvals waiting"):
-// the relay and Apple/Google see it; details stay end-to-end encrypted.
+// Push carries a public summary and optional per-target ciphertext.
 type Push struct {
 	To       []PushTarget `json:"to"`
 	Title    string       `json:"title"`

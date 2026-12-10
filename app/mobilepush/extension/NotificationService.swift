@@ -4,6 +4,10 @@ import UserNotifications
 
 @objc(NotificationService)
 final class NotificationService: UNNotificationServiceExtension {
+    private let lock = NSLock()
+    private var pending: ((UNNotificationContent) -> Void)?
+    private var fallback: UNNotificationContent?
+
     override func didReceive(_ request: UNNotificationRequest,
                              withContentHandler handler: @escaping (UNNotificationContent) -> Void) {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent,
@@ -14,11 +18,33 @@ final class NotificationService: UNNotificationServiceExtension {
         content.title = "Paddock"
         content.body = Locale.preferredLanguages.first?.hasPrefix("zh") == true
             ? "有 Agent 需要你处理" : "An agent needs you"
-        if let preview = try? decrypt(encoded), !preview.title.isEmpty, !preview.body.isEmpty {
-            content.title = preview.title
-            content.body = preview.body
+        lock.lock()
+        pending = handler
+        fallback = content
+        lock.unlock()
+
+        guard let preview = try? decrypt(encoded), !preview.title.isEmpty, !preview.body.isEmpty,
+              let detailed = content.mutableCopy() as? UNMutableNotificationContent else {
+            finish()
+            return
         }
-        handler(content)
+        detailed.title = preview.title
+        detailed.body = preview.body
+        finish(detailed)
+    }
+
+    override func serviceExtensionTimeWillExpire() {
+        finish()
+    }
+
+    private func finish(_ detailed: UNNotificationContent? = nil) {
+        lock.lock()
+        let handler = pending
+        let content = detailed ?? fallback
+        pending = nil
+        fallback = nil
+        lock.unlock()
+        if let handler, let content { handler(content) }
     }
 
     private struct Preview: Decodable {
