@@ -46,7 +46,7 @@ func (h *Hub) attention(self string) []briefItem {
 	}
 	if msgs, err := h.db.Inbox(store.ToHuman, true); err == nil {
 		for _, m := range msgs {
-			if m.From == self {
+			if m.From == self || !forPerson(m) {
 				continue
 			}
 			out = append(out, briefItem{fmt.Sprintf("m:%d", m.ID), fmt.Sprintf("message %d to the person from %s: %s", m.ID,

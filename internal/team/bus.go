@@ -604,6 +604,17 @@ func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.R
 	return mcpbus.Text(fmt.Sprintf("Reported %s to %s.", status, h.nameOf(to))), nil
 }
 
+// forPerson says whether a message in the person's inbox is addressed to
+// them, not a copy of a member's report to whoever gave it its task
+// (doReport puts every report there for the record). A copy's blocked or
+// failed report still is: the person may be the one to unblock it.
+func forPerson(m store.BusMessage) bool {
+	if m.To == store.ToHuman || m.To == store.ToAll || m.To == "" {
+		return true
+	}
+	return m.Kind == "report" && (strings.HasPrefix(m.Text, "Report (blocked)") || strings.HasPrefix(m.Text, "Report (failed)"))
+}
+
 func (h *Hub) share(me store.Session, to, path, snippet, note string) (mcpbus.Result, error) {
 	if path == "" && snippet == "" {
 		return mcpbus.Errorf("give a path or a snippet"), nil

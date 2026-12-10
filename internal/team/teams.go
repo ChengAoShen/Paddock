@@ -773,7 +773,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 	}
 	if in, err := h.db.Inbox(store.ToHuman, true); err == nil {
 		for _, m := range in {
-			if m.Team == id {
+			if m.Team == id && forPerson(m) {
 				ts.UnreadForYou++
 			}
 		}

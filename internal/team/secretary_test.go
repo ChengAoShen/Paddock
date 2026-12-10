@@ -430,3 +430,39 @@ func TestSecretarySettingsChangeReachesConversation(t *testing.T) {
 		t.Fatalf("the note was sent twice: %q", again)
 	}
 }
+
+// A member's report goes to whoever gave it the task; the copy kept in the
+// person's inbox is not news for the person, unless it is blocked or failed.
+func TestReportCopyNotForPerson(t *testing.T) {
+	e := newEnv(t)
+	w := e.worker(t)
+	sec := e.enableSecretary(t, SecretarySettings{HourlyCap: 5, Brief: true}).Session
+	has := func(text string) bool {
+		for _, it := range e.h.attention(sec) {
+			if strings.Contains(it.line, text) {
+				return true
+			}
+		}
+		return false
+	}
+	copyOf := func(text string) {
+		e.h.Send(store.BusMessage{From: w.ID, FromName: "w", To: "lead-session", Kind: "report", Text: text}, []string{store.ToHuman})
+	}
+	copyOf("Report (done): merged the parser")
+	copyOf("Report (working): halfway")
+	copyOf("Report (blocked): need a token")
+	e.h.Send(store.BusMessage{From: w.ID, FromName: "w", To: store.ToHuman, Kind: "report", Text: "Report (done): the whole task"}, []string{store.ToHuman})
+	if has("merged the parser") || has("halfway") {
+		t.Fatal("a report to the lead reached the person's brief")
+	}
+	if !has("need a token") || !has("the whole task") {
+		t.Fatal("a blocked report or a report to the person is missing from the brief")
+	}
+	if ov := e.h.overview(sec); ov.Unread != 2 {
+		t.Fatalf("unread for the person: %d, want 2", ov.Unread)
+	}
+	rm := e.call(t, sec, "read_messages", nil).Content[0].Text
+	if strings.Contains(rm, "merged the parser") || !strings.Contains(rm, "need a token") {
+		t.Fatalf("read_messages: %s", rm)
+	}
+}
