@@ -170,6 +170,14 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		} else if full {
 			opsMenu(c, p, st, d, w)
 		}
+		// In a row of columns each has its own ✕ at the header's end (it
+		// was only in the ⋯ and ⌘W): the conversation goes on.
+		if st.head.col != "" && !p.Phone {
+			label := nui.T("Close this column")
+			if nui.IconBtn(c.Key("close-col"), "xmark", label, 14).Tooltip(nui.T("The conversation goes on · ⌘W")).Clicked() {
+				closeColumnOf(p.App, st.id)
+			}
+		}
 	})
 	if cf := st.head.confirm; cf != nil {
 		confirmView(c, st, cf)
