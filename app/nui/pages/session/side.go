@@ -255,6 +255,7 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 				}
 			})
 		}).Fill().Padding(12, 16, 8, 16).Gap(12).Justify(ui.End).Selectable().Label(nui.T("Side conversation"))
+		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it
 		list.Children(func() {
 			if n == 0 {
 				ui.Column(c).Padding(24, 16).Gap(6).Children(func() {

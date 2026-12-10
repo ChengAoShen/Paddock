@@ -425,6 +425,7 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, stopp
 	}
 	in := ui.TextAreaBase(c.Key(st.id), &cp.text).Lines(2, 8).FontSize(nui.FS).LineHeight(1.5).TextColor(k.Text).
 		Placeholder(ph).PlaceholderColor(k.Placeholder).Label(nui.T("Send a message")).FillWidth()
+	nui.Vertical(in, nil) // in a row of columns, a gesture down scrolls it, not the row
 	if len(d.Items) == 0 && !d.Busy && !stopped {
 		in.AutoFocus() // a conversation started with nothing said: it waits for the first message
 	}

@@ -274,6 +274,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { sentBubble(c, p, st, d) })
 			}
 		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.Phone)).Selectable().Label(nui.T("Conversation"))
+		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it
 		list.Children(func() {
 			if len(rows) == 0 {
 				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
