@@ -152,12 +152,36 @@ func (l *Attachments) Paste(c *ui.Context, a *App) func(text string) bool {
 // Drop takes files dropped on box, and rings it while they are dragged
 // over it.
 func (l *Attachments) Drop(c *ui.Context, a *App, box ui.Element) {
-	if files := box.DroppedFiles(); files != nil {
+	files, over := DropFiles(box)
+	if len(files) > 0 {
 		l.ReadFiles(a, files)
 	}
-	if box.FileDragOver() {
+	if over {
 		box.Border(2, Tok(c).Accent)
 	}
+}
+
+// fileDrop is what a file drop zone takes as a native transfer.
+var fileDrop = transfer.DropOptions{Formats: []transfer.Format{transfer.FileList, transfer.URIList}, Operations: transfer.Copy}
+
+// DropFiles makes e take files dragged from other apps (Finder,
+// Explorer), and returns the paths dropped on it since the last frame and
+// whether files are dragged over it now. The toolkit offers files two
+// ways: as a native transfer, which every platform tries first (and the
+// only one macOS sends), and as a plain file drop where no element took
+// the transfer; e takes both, and one drop arrives by one of them.
+func DropFiles(e ui.Element) (files []string, over bool) {
+	files = e.DroppedFiles()
+	over = e.FileDragOver()
+	if d, ok := ui.DropData(e, fileDrop); ok {
+		if fs, err := d.Data.Files(); err == nil {
+			files = append(files, fs...)
+		}
+	}
+	if _, ok := ui.DataDragOver(e, fileDrop); ok {
+		over = true
+	}
+	return files, over
 }
 
 // PickFiles opens the system's file dialog; images: photos only (the

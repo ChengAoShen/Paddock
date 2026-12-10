@@ -485,10 +485,11 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 		}
 		return false
 	})
-	if files := area.DroppedFiles(); files != nil {
+	files, over := nui.DropFiles(area)
+	if len(files) > 0 {
 		addFiles(f, files)
 	}
-	if area.FileDragOver() {
+	if over {
 		area.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
 	}
 	if f.note != "" {

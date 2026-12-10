@@ -475,10 +475,11 @@ func dropZip(c *ui.Context, p *nui.Page, s *importSheet) {
 	}
 	z := ui.ButtonBase(c).Column().MinHeight(170).Gap(8).Center().Radius(nui.RCard).Border(1.5, k.Dash).BorderStyle(ui.BorderDashed).
 		TextColor(k.Text2).Label(nui.T("Drop a zip of skills, or click to choose"))
-	if files := z.DroppedFiles(); len(files) > 0 {
+	files, over := nui.DropFiles(z)
+	if len(files) > 0 {
 		take(files[0])
 	}
-	if z.FileDragOver() {
+	if over {
 		z.BorderColor(k.Accent).Background(k.AccentSoft).TextColor(k.Text)
 	} else if z.Hovered() {
 		z.Background(k.Hover)
