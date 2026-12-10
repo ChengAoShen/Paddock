@@ -50,6 +50,7 @@ func inboxFixture(now time.Time) *Workspace {
 		Agents: []Agent{
 			{ID: "lead", TaskID: "t1", Name: "Lead", Role: RoleLead, Status: StatusIdle, Turns: 2, Updated: ago(time.Hour), Activity: "Done"},
 			{ID: "worker", TaskID: "t1", Name: "Worker", Role: RoleWorker, ParentID: "lead", Status: StatusIdle, Turns: 2, Updated: ago(time.Hour)},
+			{ID: "fe", TaskID: "t1", Name: "Frontend", Role: "frontend", ParentID: "worker", Status: StatusIdle, Turns: 2, Updated: ago(time.Hour)},
 			{ID: "sub", TaskID: "t1", ParentID: "lead", Name: "Explore", Role: RoleSubagent, Status: StatusError, Updated: ago(time.Hour)},
 			{ID: "solo", TaskID: "t2", Name: "Solo", Role: RoleLead, Status: StatusRunning, Turns: 1, Updated: ago(time.Minute)},
 			{ID: "old", TaskID: "t2", Name: "Old", Role: RoleLead, Status: StatusDone, Turns: 1, Updated: ago(10 * 24 * time.Hour)},
