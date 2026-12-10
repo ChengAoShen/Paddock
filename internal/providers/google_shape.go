@@ -191,6 +191,12 @@ func plainSchema(v any, defs map[string]any, depth int) map[string]any {
 			}
 		}
 	}
+	if src["type"] == nil && src["properties"] != nil {
+		// an object said by its properties alone stays one beside a
+		// union of what it requires ({"properties":…,"oneOf":[{"required":
+		// ["a"]},…]}), whose branch, planed, says "string"
+		src["type"] = "object"
+	}
 	nullable := false
 	for _, k := range []string{"anyOf", "oneOf"} {
 		vs, ok := src[k].([]any)
@@ -210,7 +216,12 @@ func plainSchema(v any, defs map[string]any, depth int) map[string]any {
 		if pick != nil {
 			pm := plainSchema(pick, defs, depth+1)
 			for kk, x := range pm {
-				if _, has := src[kk]; !has || kk == "type" {
+				// the schema's own type stands: an object whose branch
+				// was planed to "string" was refused, "input_schema.type:
+				// Input should be 'object'" (magpie efb55b5c); a list of
+				// types ("string","null") gives way to the branch's one
+				_, own := src["type"].(string)
+				if _, has := src[kk]; !has || (kk == "type" && !own) {
 					src[kk] = x
 				}
 			}
@@ -264,15 +275,58 @@ func plainSchema(v any, defs map[string]any, depth int) map[string]any {
 			}
 			if len(es) > 0 {
 				out[k] = es
-				out["type"] = "string"
 			}
 		default:
 			out[k] = x
 		}
 	}
+	if es, ok := out["enum"]; ok {
+		if it, isItems := out["items"].(map[string]any); out["type"] == "array" && isItems {
+			// an enum on an array is its items' values; Google takes
+			// enum on a string only (it made the array a string)
+			delete(out, "enum")
+			if it["enum"] == nil && (it["type"] == nil || it["type"] == "string") {
+				it["type"], it["enum"] = "string", es
+			}
+		} else {
+			out["type"] = "string"
+		}
+	}
+	// An array says what its members are, and an array's keywords go on an
+	// array alone, an object's on an object, or Google turns the whole
+	// request away ("items: missing field"; "field predicate failed: $type
+	// == Type.ARRAY"); required names only properties there are (magpie's
+	// codeassist.go plainSchema, b28e5ffd, d71362af)
+	if out["type"] == "array" && out["items"] == nil {
+		out["items"] = map[string]any{}
+	}
+	if out["type"] != "array" {
+		delete(out, "items")
+		delete(out, "minItems")
+		delete(out, "maxItems")
+	}
+	if out["type"] != "object" {
+		delete(out, "properties")
+		delete(out, "required")
+		delete(out, "propertyOrdering")
+	}
 	if out["type"] == "object" {
 		if _, ok := out["properties"]; !ok {
 			out["properties"] = map[string]any{}
+		}
+	}
+	if req, ok := out["required"].([]any); ok {
+		props, _ := out["properties"].(map[string]any)
+		var keep []any
+		for _, n := range req {
+			if s, ok := n.(string); ok && props[s] != nil {
+				keep = append(keep, s)
+			}
+		}
+		if len(keep) == 0 {
+			delete(out, "required")
+		} else {
+			out["required"] = keep
 		}
 	}
 	if nullable {
