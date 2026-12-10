@@ -96,6 +96,11 @@ type RespObject struct {
 	Incomplete *struct {
 		Reason string `json:"reason"`
 	} `json:"incomplete_details,omitempty"`
+	// Error is what a response.failed says went wrong
+	Error *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
 }
 
 // sigPrefix marks a thinking signature that carries Responses encrypted reasoning.
@@ -164,7 +169,13 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 			for _, p := range it.Summary {
 				sb.WriteString(p.Text)
 			}
-			if it.EncryptedContent != "" || sb.Len() > 0 {
+			if sig, ok := strings.CutPrefix(it.EncryptedContent, anthSigPrefix); ok {
+				// an Anthropic signature Paddock handed the client in
+				// encrypted_content goes back as it was signed; wrapped
+				// again as Responses reasoning it reached Claude as
+				// "paddock-resp:paddock-anth:…", an invalid signature
+				appendMsg(&m.Messages, "assistant", Block{Type: "thinking", Thinking: sb.String(), Signature: sig})
+			} else if it.EncryptedContent != "" || sb.Len() > 0 {
 				appendMsg(&m.Messages, "assistant", Block{Type: "thinking", Thinking: sb.String(), Signature: sigPrefix + it.EncryptedContent})
 			}
 		case "function_call":
@@ -323,13 +334,37 @@ func MessagesToResponses(m MsgRequest) RespRequest {
 				parts = append(parts, RespPart{Type: "input_image", ImageURL: imageURL(b.Source)})
 			case "tool_result":
 				flush()
-				items = append(items, RespItem{Type: "function_call_output", CallID: b.ToolUseID, Output: toolResultText(b)})
+				items = append(items, RespItem{Type: "function_call_output", CallID: b.ToolUseID, Output: toolResultOutput(b)})
 			}
 		}
 		flush()
 	}
 	r.Input, _ = json.Marshal(items)
 	return r
+}
+
+// toolResultOutput is a tool_result as a function_call_output's output:
+// its text, or with images (Claude Code's Read of a picture, a screenshot
+// tool's) a list of the text and the images, which the output may be. The
+// images went as the word "[image]", unseen (magpie's responses.go).
+func toolResultOutput(b Block) any {
+	text := toolResultText(b)
+	if b.Content == nil {
+		return text
+	}
+	var out []RespPart
+	for _, c := range *b.Content {
+		if c.Type == "image" && c.Source != nil {
+			out = append(out, RespPart{Type: "input_image", ImageURL: imageURL(c.Source)})
+		}
+	}
+	if len(out) == 0 {
+		return text
+	}
+	if t := strings.TrimSpace(strings.ReplaceAll(text, "[image]", "")); t != "" {
+		out = append([]RespPart{{Type: "input_text", Text: text}}, out...)
+	}
+	return out
 }
 
 // ---- Responses upstream stream -> Anthropic events ----
@@ -360,6 +395,7 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 	r := NewSSEReader(body)
 	stop := StopEndTurn
 	sawTool := false
+	ended := false // response.completed or response.incomplete came
 	for {
 		ev, err := r.Next()
 		if err == io.EOF {
@@ -452,6 +488,7 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 				}
 			}
 		case "response.completed", "response.incomplete":
+			ended = true
 			if o := re.Response; o != nil {
 				if o.Usage != nil {
 					e.Usage.InputTokens = o.Usage.InputTokens
@@ -470,11 +507,23 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 			if re.Error != nil {
 				ue.Code, ue.Message = re.Error.Code, re.Error.Message
 			}
+			if o := re.Response; o != nil && o.Error != nil && ue.Message == "" {
+				// response.failed carries its error in the response
+				// (the code was lost: an overflow or a used-up plan read
+				// as "upstream_error: response failed")
+				ue.Code, ue.Message = o.Error.Code, o.Error.Message
+			}
 			if re.Response != nil && ue.Message == "" {
 				ue.Message = "response failed"
 			}
 			return ue
 		}
+	}
+	if !ended {
+		// cut before the response ended (a proxy or the backend
+		// closing early): a failure, not a whole reply whose text, or
+		// nothing at all, counted as served (magpie 5b63dfd1, e4384fc3)
+		return &UpstreamError{Code: "stream_cut", Message: "upstream closed the stream before the response ended"}
 	}
 	if sawTool && stop == StopEndTurn {
 		stop = StopToolUse
@@ -662,6 +711,14 @@ func (s *ResponsesSink) Event(e StreamEvent) error {
 			"error": map[string]string{"code": e.Error.Type, "message": e.Error.Message}}})
 	}
 	return nil
+}
+
+// NotAnthropicSigned says a thinking block's signature is none of
+// Anthropic's: none at all (a Chat upstream's reasoning_content), or
+// another vendor's reasoning Paddock carries in it. Sent to Claude, either
+// is a 400 "Invalid signature in thinking block".
+func NotAnthropicSigned(sig string) bool {
+	return sig == "" || strings.HasPrefix(sig, sigPrefix) || strings.HasPrefix(sig, anthSigPrefix)
 }
 
 // anthSigPrefix marks encrypted_content that carries an Anthropic signature.

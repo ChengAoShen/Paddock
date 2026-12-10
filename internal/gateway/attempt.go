@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,12 +38,18 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		}
 		hub := in.hub
 		hub.Model = t.Model
+		hub.System = hub.System.WithoutBillingLine()
 		return json.Marshal(translate.MessagesToGemini(hub))
 	}
 	if f == in.format {
 		var m map[string]any
 		if err := json.Unmarshal(in.raw, &m); err != nil {
 			return nil, err
+		}
+		if f == providers.Anthropic && isClaude(t.Model) && t.Provider.Kind() != "claude" && bytes.Contains(in.raw, []byte(`"thinking"`)) {
+			// (the Claude subscription's bridge renders the conversation
+			// itself, its own thinking unsigned: it gets it as it came)
+			withoutForeignThinkingRaw(m)
 		}
 		m["model"] = t.Model
 		m["stream"] = true
@@ -56,10 +63,34 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 	switch f {
 	case providers.Anthropic:
 		hub.Stream = true
+		if isClaude(t.Model) && t.Provider.Kind() != "claude" {
+			withoutForeignThinking(&hub)
+		}
+		if t := hub.Thinking; t != nil && t.Type != "disabled" {
+			// Anthropic takes no temperature but 1, and no top_k, while
+			// thinking (a Chat or Gemini agent's sampling, kept, was a 400)
+			hub.Temperature, hub.TopK, hub.TopP = nil, nil, nil
+		}
+		if t := hub.Thinking; t != nil && t.Type == "enabled" && t.BudgetTokens >= hub.MaxTokens {
+			// Anthropic takes a budget only below max_tokens: a Chat
+			// agent's medium effort was 8192 under the default 8192, a
+			// Gemini CLI's 8192 the same, each a 400. The budget fits
+			// under the cap leaving 1024 to answer in; a cap of 2048 or
+			// less leaves no room to think (magpie's anthropic.go)
+			th := *t
+			if hub.MaxTokens <= 2048 {
+				hub.Thinking = nil
+			} else {
+				th.BudgetTokens = hub.MaxTokens - 1024
+				hub.Thinking = &th
+			}
+		}
 		return json.Marshal(hub)
 	case providers.Chat:
+		hub.System = hub.System.WithoutBillingLine()
 		return json.Marshal(translate.MessagesToChat(hub))
 	default:
+		hub.System = hub.System.WithoutBillingLine()
 		rr := translate.MessagesToResponses(hub)
 		if in.session != "" {
 			rr.PromptCacheKey = in.session
@@ -79,6 +110,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 
 	var resp *http.Response
+	unsealed := false
 	for try := 0; try < 2; try++ {
 		req, err := t.Provider.Build(ctx, a, preq)
 		if err != nil && ctx.Err() != nil {
@@ -105,6 +137,19 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			}
 			a.State.Fail(pool.FailAuth, time.Time{})
 			return false, &attemptErr{status: 401, msg: "sign-in for " + a.Label + " was refused", kind: pool.FailAuth}
+		}
+		if resp.StatusCode == http.StatusBadRequest && f == providers.Responses && !unsealed {
+			// another account's sealed reasoning refused: asked again
+			// without it, once (seals.go)
+			eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			if b, ok := withoutSeals(preq.Body); ok && foreignReasoning.Match(eb) {
+				g.log.Info("asking again without another account's reasoning", "target", t, "account", a.Label)
+				preq.Body, unsealed = b, true
+				try--
+				continue
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(eb))
 		}
 		break
 	}
@@ -147,6 +192,14 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	}
 	if err != nil && !committed && ctx.Err() != nil {
 		return false, canceled()
+	}
+	if err != nil && !committed && pool.TooLong(err.Error()) {
+		// the conversation is past the model's window (the ChatGPT
+		// backend's response.failed context_length_exceeded): read as a
+		// rate limit, every account rested in turn and the agent never
+		// compacted (magpie's streamStatus, #1944)
+		g.log.Info("upstream refused request", "target", t, "why", "context window", "err", err)
+		return false, &attemptErr{status: http.StatusBadRequest, msg: err.Error(), kind: pool.FailClient}
 	}
 	if err != nil && !committed {
 		kind, reset := pool.Classify(429, nil, []byte(err.Error()))
@@ -199,6 +252,18 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 		}
 		if !committed {
 			if msg, isErr := translate.IsStreamError(format, ev.Event, ev.Data); isErr {
+				if format == string(providers.Responses) && pool.TooLong(msg) {
+					// Codex compacts on response.failed
+					// context_length_exceeded in its stream alone; told
+					// by status it ends the turn with nothing compacted
+					// (magpie's compactsInStream, 2cca1117)
+					for _, h := range append(held, ev) {
+						if err := write(h); err != nil {
+							break
+						}
+					}
+					return true, usage, nil
+				}
 				return false, usage, fmt.Errorf("%s", msg)
 			}
 			if translate.IsPreamble(format, ev.Event, ev.Data) {
@@ -284,6 +349,10 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 		}
 		if in.stream {
 			_ = client.Event(translate.StreamEvent{Type: "error", Error: &translate.ErrorBody{Type: "api_error", Message: err.Error()}})
+		} else {
+			// nothing was written yet (one answer is written whole): the
+			// agent got an empty 200
+			writeError(w, in.format, http.StatusBadGateway, "api_error", err.Error())
 		}
 		return true, acc.Resp.Usage, nil
 	}

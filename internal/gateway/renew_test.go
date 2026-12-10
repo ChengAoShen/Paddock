@@ -13,7 +13,7 @@ import (
 // What was saved under an id before 0.0.7 carries its windows over to the
 // account now, as last read, unless they have renewed since; never a rest.
 func TestUpgradeKeepsWindows(t *testing.T) {
-	now := pool.Now()
+	now := pool.Now().Round(0) // rest ends are wall-clock times (pool.onWall)
 	read := now.Add(-time.Hour)
 	s := usageOnly(pool.Snapshot{Requests: 4, Updated: read, RestUntil: now.Add(time.Hour), RestWhy: "quota", QuotaError: "x",
 		Windows: map[string]pool.Window{
@@ -63,7 +63,7 @@ func TestRenewalReadsUsageAgain(t *testing.T) {
 	for _, e := range errs {
 		t.Fatal(e)
 	}
-	now := pool.Now()
+	now := pool.Now().Round(0) // rest ends are wall-clock times (pool.onWall)
 	if d := g.untilRenewal(now); d != time.Hour {
 		t.Fatalf("nothing waiting: %v", d)
 	}

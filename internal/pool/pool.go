@@ -59,15 +59,26 @@ type Window struct {
 	Balance  float64 `json:"balance,omitempty"`
 	Currency string  `json:"currency,omitempty"`
 	// Model, when set, is the model family the window counts alone
-	// (Claude's "Week · Opus" is "opus"): it limits only requests for a
-	// model of that family. Without it the window limits every request.
+	// (Claude's "Week · Opus" is "opus"; families one pool holds are
+	// joined by "|", Antigravity's "claude|gpt"): it limits only requests
+	// for a model of that family. Without it the window limits every
+	// request.
 	Model string `json:"model,omitempty"`
 }
 
 // Counts reports whether the window limits a request for model: a
 // window of the whole plan does, a model family's only that family's.
 func (w Window) Counts(model string) bool {
-	return w.Model == "" || strings.Contains(strings.ToLower(model), w.Model)
+	if w.Model == "" {
+		return true
+	}
+	model = strings.ToLower(model)
+	for _, f := range strings.Split(w.Model, "|") {
+		if f != "" && strings.Contains(model, f) {
+			return true
+		}
+	}
+	return false
 }
 
 // KindOf names a window by its length in minutes.
@@ -260,7 +271,9 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 		d = 15 * time.Minute
 		if !resetAt.IsZero() {
 			d = min(resetAt.Sub(now), 8*24*time.Hour)
-		} else if w, ok := s.fullestWindowLocked(nil); ok && w.UsedPercent >= 100 && !w.ResetAt.IsZero() {
+		} else if w, ok := s.fullestWindowLocked(func(w Window) bool { return w.Model == "" }); ok && w.UsedPercent >= 100 && !w.ResetAt.IsZero() {
+			// the plan's own windows: one family's spent window (a Gemini
+			// 429 beside Antigravity's spent Claude week) is no answer
 			d = min(w.ResetAt.Sub(now), 8*24*time.Hour)
 		}
 	case FailCredit:
@@ -275,7 +288,7 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 	if d <= 0 {
 		d = 30 * time.Second
 	}
-	s.restUntil, s.restWhy, s.restTold = now.Add(d), f, !resetAt.IsZero()
+	s.restUntil, s.restWhy, s.restTold = onWall(now.Add(d)), f, !resetAt.IsZero()
 	return d
 }
 
@@ -699,6 +712,17 @@ var (
 	reUnixReset = regexp.MustCompile(`limit reached\|(\d{10})`)
 	reResetsAt  = regexp.MustCompile(`"resets_at"\s*:\s*(\d{10})`)
 	reResetsIn  = regexp.MustCompile(`"resets_in_seconds"\s*:\s*(\d+)`)
+	// a vendor that doesn't serve where the request comes from (OpenAI's
+	// 403 unsupported_country_region_territory, Google's "User location
+	// is not supported for the API use.")
+	regionWords = regexp.MustCompile(`(?i)\buser location is not supported for the api use\b|unsupported_country_region_territory|country, region,? or territory not supported`)
+	// Google's 429: "Your quota will reset after 3h19m30s.", agy's
+	// "Resets in 1h18m40s" (magpie's routing.go, ef1a203d)
+	// Zhipu's 1308/1310 (GLM Coding Plan, bigmodel.cn and Z.ai): "Your
+	// limit will reset at 2026-09-22 01:18:11", "您的限额将在 … 重置", a
+	// time with no zone, Beijing's (magpie's zhipuResets, 82127a85)
+	reZhipuReset = regexp.MustCompile(`(?:\bYour limit will reset at|您的限额将在)\s*(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)`)
+	reResetAfter = regexp.MustCompile(`(?i)(?:reset after|resets in)\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)\b`)
 )
 
 // Classify reads an error response's status, headers and body.
@@ -708,7 +732,10 @@ func Classify(status int, h http.Header, body []byte) (Failure, time.Time) {
 	switch {
 	case status == 401:
 		return FailAuth, reset
-	case status == 402 || strings.Contains(text, "insufficient_quota") || strings.Contains(text, "credit balance"):
+	case status == 402 || strings.Contains(text, "insufficient_quota") || strings.Contains(text, "credit balance") ||
+		strings.Contains(text, "余额不足") || strings.Contains(text, "请充值"):
+		// Zhipu's 1113 "余额不足或无可用资源包,请充值", a 429: out of
+		// credit, not a rate limit (magpie's brokeWords)
 		return FailCredit, reset
 	case strings.Contains(text, "usage_limit_reached") || strings.Contains(text, "resource_exhausted") ||
 		reUnixReset.Match(body) || strings.Contains(text, "usage_not_included"):
@@ -719,6 +746,10 @@ func Classify(status int, h http.Header, body []byte) (Failure, time.Time) {
 			return FailQuota, reset
 		}
 		return FailRate, reset
+	case status == 403 && regionWords.Match(body):
+		// where the request leaves from, not the account: resting each
+		// account in turn for it left none (magpie's regionRefused, #5182)
+		return FailClient, reset
 	case status == 403:
 		return FailAuth, reset
 	case status == 529 || status == 503 || status == 502 || status == 500 || status == 504:
@@ -743,7 +774,21 @@ func resetFrom(h http.Header, body []byte) time.Time {
 	}
 	if m := reResetsIn.FindSubmatch(body); m != nil {
 		if n, err := strconv.Atoi(string(m[1])); err == nil {
-			return now.Add(time.Duration(n) * time.Second)
+			return onWall(now.Add(time.Duration(n) * time.Second))
+		}
+	}
+	if m := reZhipuReset.FindSubmatch(body); m != nil {
+		at := string(m[2])
+		if len(at) == 5 {
+			at += ":00"
+		}
+		if t, err := time.Parse("2006-01-02 15:04:05 -0700", string(m[1])+" "+at+" +0800"); err == nil {
+			return t
+		}
+	}
+	if m := reResetAfter.FindSubmatch(body); m != nil && len(m[1]) > 0 {
+		if d, err := time.ParseDuration(string(m[1])); err == nil && d > 0 {
+			return onWall(now.Add(d))
 		}
 	}
 	if h == nil {
@@ -751,12 +796,12 @@ func resetFrom(h http.Header, body []byte) time.Time {
 	}
 	if v := h.Get("Retry-After-Ms"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			return now.Add(time.Duration(n) * time.Millisecond)
+			return onWall(now.Add(time.Duration(n) * time.Millisecond))
 		}
 	}
 	if v := h.Get("Retry-After"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			return now.Add(time.Duration(n) * time.Second)
+			return onWall(now.Add(time.Duration(n) * time.Second))
 		}
 		if t, err := http.ParseTime(v); err == nil {
 			return t

@@ -240,8 +240,11 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
 			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
 				Status: aerr.status, Reason: refusalWhy(aerr)})
-			if aerr.status == http.StatusBadRequest || aerr.status == http.StatusUnprocessableEntity {
+			if (aerr.status == http.StatusBadRequest || aerr.status == http.StatusUnprocessableEntity) && aerr.kind == pool.FailClient {
 				// The request itself is wrong; no account will take it.
+				// (A 400 that says the account is out of credit, Anthropic's
+				// "Your credit balance is too low", rests that account and
+				// goes on to the next, as magpie's fallback does.)
 				entry.Provider, entry.Account, entry.Status, entry.Reason = s.t.Provider.ID(), s.a.Label, aerr.status, aerr.msg
 				writeError(w, in.format, aerr.status, "invalid_request_error", aerr.msg)
 				return

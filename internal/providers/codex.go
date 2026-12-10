@@ -346,7 +346,7 @@ func (p *CodexProvider) Observe(a *Account, resp *http.Response) {
 			}
 		} else if v := resp.Header.Get("x-codex-" + w + "-reset-after-seconds"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
-				win.ResetAt = time.Now().Add(time.Duration(n) * time.Second)
+				win.ResetAt = time.Now().Add(time.Duration(n) * time.Second).Round(0) // on the wall clock: see pool.onWall
 			}
 		}
 		a.State.SetWindow(w, win)
@@ -411,7 +411,7 @@ func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 		if w.ResetAt > 0 {
 			pw.ResetAt = time.Unix(w.ResetAt, 0)
 		} else if w.ResetAfterSeconds > 0 {
-			pw.ResetAt = time.Now().Add(time.Duration(w.ResetAfterSeconds) * time.Second)
+			pw.ResetAt = time.Now().Add(time.Duration(w.ResetAfterSeconds) * time.Second).Round(0) // on the wall clock: see pool.onWall
 		}
 		a.State.SetWindow(name, pw)
 	}
@@ -484,6 +484,8 @@ func codexBody(in []byte, model string, cache *codexCache, codexClient bool, ses
 		}
 	}
 
+	codexToolsNotStrict(b)
+
 	var input []any
 	switch v := b["input"].(type) {
 	case string:
@@ -513,6 +515,14 @@ func codexBody(in []byte, model string, cache *codexCache, codexClient bool, ses
 		if effort == "ultra" {
 			r["effort"] = "max"
 		}
+		if cache != nil {
+			if e, _ := r["effort"].(string); e != "" {
+				if fit := fitEffort(e, cache.levels(model)); fit != e {
+					r["effort"] = fit
+					effort = fit
+				}
+			}
+		}
 		if _, ok := r["summary"]; !ok && effort != "none" {
 			r["summary"] = "auto"
 		}
@@ -540,6 +550,34 @@ func codexBody(in []byte, model string, cache *codexCache, codexClient bool, ses
 	b["prompt_cache_key"] = key
 	out, err := json.Marshal(b)
 	return out, key, err
+}
+
+// codexToolsNotStrict says "strict": false on every function tool that
+// leaves strict out, namespaces' too, as Codex CLI says it on all of its
+// own. Left out, the ChatGPT backend compiles the tool's parameters into a
+// grammar and refuses the whole request over one schema it can't take: 400
+// "Invalid schema for 'tools[3].parameters': oneOf constraints are not
+// supported", or a pattern's lookaround (magpie's codex_strict.go,
+// 567ba3a2, 1cf66e4b). A translated request (Claude Code's MCP tools)
+// never says it.
+func codexToolsNotStrict(b map[string]any) {
+	var walk func(ts []any)
+	walk = func(ts []any) {
+		for _, t := range ts {
+			tm, _ := t.(map[string]any)
+			switch tm["type"] {
+			case "function":
+				if _, ok := tm["strict"].(bool); !ok {
+					tm["strict"] = false
+				}
+			case "namespace":
+				nested, _ := tm["tools"].([]any)
+				walk(nested)
+			}
+		}
+	}
+	ts, _ := b["tools"].([]any)
+	walk(ts)
 }
 
 // cleanCodexInput drops what the backend refuses: item references, ids and
@@ -630,6 +668,57 @@ func (c *codexCache) models() []codexModel {
 	defer c.mu.Unlock()
 	c.load()
 	return c.data.Models
+}
+
+// levels are the reasoning efforts model lists, none when not known.
+func (c *codexCache) levels(model string) []string {
+	var out []string
+	for _, m := range c.models() {
+		if m.Slug != model {
+			continue
+		}
+		for _, l := range m.Levels {
+			if l.Effort != "" {
+				out = append(out, l.Effort)
+			}
+		}
+	}
+	return out
+}
+
+// effortOrder ranks the ChatGPT backend's efforts.
+var effortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// fitEffort is effort fitted to the levels a model lists: the highest
+// listed at or below it, else the lowest listed. Sent as asked, Claude
+// Code's max (or a Chat agent's minimal) on a model without it was a 400
+// "Unsupported value", final, with no other account tried (magpie's
+// fitEffort). Unknown levels, or an effort not ranked, leave it be.
+func fitEffort(effort string, levels []string) string {
+	at := slices.Index(effortOrder, effort)
+	if at < 0 || len(levels) == 0 || slices.Contains(levels, effort) {
+		return effort
+	}
+	best, low := "", ""
+	for _, l := range levels {
+		i := slices.Index(effortOrder, l)
+		if i < 0 {
+			continue
+		}
+		if i <= at && (best == "" || i > slices.Index(effortOrder, best)) {
+			best = l
+		}
+		if low == "" || i < slices.Index(effortOrder, low) {
+			low = l
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if low != "" {
+		return low
+	}
+	return effort
 }
 
 func (c *codexCache) instructions(model string) string {

@@ -377,7 +377,7 @@ func MessagesToChat(m MsgRequest) ChatRequest {
 			continue
 		}
 		// user: tool results become tool messages, the rest one user message.
-		var parts []ChatPart
+		var parts, late []ChatPart
 		flush := func() {
 			if len(parts) == 0 {
 				return
@@ -398,8 +398,19 @@ func MessagesToChat(m MsgRequest) ChatRequest {
 			case "tool_result":
 				flush()
 				c.Messages = append(c.Messages, ChatMessage{Role: "tool", ToolCallID: b.ToolUseID, Content: toolResultText(b)})
+				// a tool message is text alone: its images go in the user
+				// message after the tool messages, or the model never
+				// saw them (magpie ed1148ab)
+				if b.Content != nil {
+					for _, rc := range *b.Content {
+						if rc.Type == "image" && rc.Source != nil {
+							late = append(late, ChatPart{Type: "image_url", ImageURL: &ImageURL{URL: imageURL(rc.Source)}})
+						}
+					}
+				}
 			}
 		}
+		parts = append(parts, late...)
 		flush()
 	}
 	return c
@@ -448,6 +459,9 @@ func DecodeChatStream(body io.Reader, model string, e *Emitter) error {
 		}
 		if string(ev.Data) == "[DONE]" {
 			break
+		}
+		if ue := chatStreamError(ev.Data); ue != nil {
+			return ue
 		}
 		var ch ChatChunk
 		if err := json.Unmarshal(ev.Data, &ch); err != nil {
@@ -507,6 +521,41 @@ func DecodeChatStream(body io.Reader, model string, e *Emitter) error {
 		return err
 	}
 	return e.Stop(stop)
+}
+
+// chatStreamError is the error a Chat stream's chunk says instead of a
+// delta ({"error":{"message":…,"code":…}}, or a bare string), nil for
+// none. Read as a chunk with no choices it was passed over, and the
+// stream ended as a whole, empty reply: no failover, a turn with nothing
+// in it (magpie's chat.go, d847b796).
+func chatStreamError(data []byte) *UpstreamError {
+	var c struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(data, &c) != nil || len(c.Error) == 0 || string(c.Error) == "null" {
+		return nil
+	}
+	var msg string
+	if json.Unmarshal(c.Error, &msg) == nil {
+		return &UpstreamError{Code: "upstream_error", Message: msg}
+	}
+	var o struct {
+		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    any    `json:"code"`
+	}
+	_ = json.Unmarshal(c.Error, &o)
+	ue := &UpstreamError{Code: o.Type, Message: o.Message}
+	if o.Code != nil {
+		ue.Code = fmt.Sprint(o.Code)
+	}
+	if ue.Code == "" {
+		ue.Code = "upstream_error"
+	}
+	if ue.Message == "" {
+		ue.Message = string(c.Error)
+	}
+	return ue
 }
 
 func chatFinishToStop(fr string) string {
