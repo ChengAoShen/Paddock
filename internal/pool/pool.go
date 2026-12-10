@@ -712,6 +712,10 @@ var (
 	reUnixReset = regexp.MustCompile(`limit reached\|(\d{10})`)
 	reResetsAt  = regexp.MustCompile(`"resets_at"\s*:\s*(\d{10})`)
 	reResetsIn  = regexp.MustCompile(`"resets_in_seconds"\s*:\s*(\d+)`)
+	// a vendor that doesn't serve where the request comes from (OpenAI's
+	// 403 unsupported_country_region_territory, Google's "User location
+	// is not supported for the API use.")
+	regionWords = regexp.MustCompile(`(?i)\buser location is not supported for the api use\b|unsupported_country_region_territory|country, region,? or territory not supported`)
 	// Google's 429: "Your quota will reset after 3h19m30s.", agy's
 	// "Resets in 1h18m40s" (magpie's routing.go, ef1a203d)
 	// Zhipu's 1308/1310 (GLM Coding Plan, bigmodel.cn and Z.ai): "Your
@@ -742,6 +746,10 @@ func Classify(status int, h http.Header, body []byte) (Failure, time.Time) {
 			return FailQuota, reset
 		}
 		return FailRate, reset
+	case status == 403 && regionWords.Match(body):
+		// where the request leaves from, not the account: resting each
+		// account in turn for it left none (magpie's regionRefused, #5182)
+		return FailClient, reset
 	case status == 403:
 		return FailAuth, reset
 	case status == 529 || status == 503 || status == 502 || status == 500 || status == 504:
