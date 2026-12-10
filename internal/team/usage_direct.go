@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"paddock/internal/agentd"
 	"paddock/internal/pricing"
 	"paddock/internal/store"
 )
@@ -77,13 +78,18 @@ func (h *Hub) SessionUsage(id string) store.Usage {
 
 // DirectUsage sums the usage of every session that ran directly.
 func (h *Hub) DirectUsage() DirectUsage {
-	var out DirectUsage
 	metas, _ := h.m.Sessions()
+	return sumDirect(metas, h.db.GetUsage)
+}
+
+// sumDirect sums the usage of the metas that ran directly.
+func sumDirect(metas []agentd.Meta, usage func(id string) store.Usage) DirectUsage {
+	var out DirectUsage
 	for _, meta := range metas {
 		if meta.Gateway { // its requests are in the gateway's ledger
 			continue
 		}
-		u := h.db.GetUsage(meta.ID)
+		u := usage(meta.ID)
 		if u.InputTokens+u.OutputTokens == 0 && len(u.Cost) == 0 {
 			continue
 		}
@@ -99,4 +105,3 @@ func (h *Hub) DirectUsage() DirectUsage {
 	}
 	return out
 }
-

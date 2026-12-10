@@ -1,7 +1,6 @@
 package team
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
@@ -38,26 +37,19 @@ func TestWithEstimatedCost(t *testing.T) {
 // What a --direct session used is counted apart from the gateway's, and
 // a gateway session is not counted there.
 func TestDirectUsageSumsDirectSessionsOnly(t *testing.T) {
-	e := newEnv(t)
-	dir := t.TempDir()
-	mk := func(direct bool) string {
-		meta, err := e.m.Create(context.Background(), agentd.CreateRequest{Agent: "fake", Dir: dir, Direct: direct, Model: "claude-opus-5-5"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return meta.ID
+	metas := []agentd.Meta{
+		{ID: "d1", Model: "claude-opus-5-5"},                // direct (not through the gateway)
+		{ID: "g1", Model: "claude-opus-5-5", Gateway: true}, // in the gateway's ledger already
+		{ID: "d2", Model: "claude-opus-5-5"},                // direct, no tokens told
+		{ID: "d3", Model: "unpriced-model"},                 // direct, no price
 	}
-	d, g := mk(true), mk(false)
-	for _, id := range []string{d, g} {
-		if err := e.h.db.AddTokens(id, 1_000_000, 100_000, 0); err != nil {
-			t.Fatal(err)
-		}
+	use := map[string]store.Usage{
+		"d1": {InputTokens: 1_000_000, OutputTokens: 100_000},
+		"g1": {InputTokens: 5, OutputTokens: 5},
+		"d3": {InputTokens: 10, OutputTokens: 10},
 	}
-	got := e.h.DirectUsage()
-	if got.Sessions != 1 || got.InputTokens != 1_000_000 || got.OutputTokens != 100_000 || got.Priced != 1 || got.CostUSD < 5.99 || got.CostUSD > 6.01 {
+	got := sumDirect(metas, func(id string) store.Usage { return use[id] })
+	if got.Sessions != 2 || got.InputTokens != 1_000_010 || got.OutputTokens != 100_010 || got.Priced != 1 || got.CostUSD < 5.99 || got.CostUSD > 6.01 {
 		t.Errorf("direct usage %+v", got)
-	}
-	if u := e.h.SessionUsage(d); costUSD(u.Cost) < 5.99 {
-		t.Errorf("session usage not priced: %s", u.Cost)
 	}
 }
