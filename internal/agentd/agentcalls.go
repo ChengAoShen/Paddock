@@ -162,7 +162,8 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 		a.Type, a.Question = ApprovalQuestion, q
 	} else if mr := s.agentModeRequest(a.Facts, tc, req.Options, a.PermissionMode); mr != nil {
 		a.Type, a.Mode = ApprovalMode, mr
-	} else {
+	} else if meta.PermissionMode != ModeBypass {
+		// Under bypass nothing is called dangerous: everything runs.
 		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
 	}
 	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
@@ -226,6 +227,7 @@ func (s *Session) agentGrant(a *Approval, v verdict) {
 	s.mu.Unlock()
 	s.publish(EventMode, ev)
 	s.save()
+	s.redecidePending()
 }
 
 // wait queues a and waits for its answer (or ctx).

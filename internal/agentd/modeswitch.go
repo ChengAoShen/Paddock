@@ -81,7 +81,36 @@ func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *
 	s.mu.Unlock()
 	s.publish(EventMode, ev)
 	s.save()
+	s.redecidePending()
 	return s.Meta(), nil
+}
+
+// redecidePending answers the session's waiting permission requests that
+// its mode now answers: switched to bypass while cards wait, they go
+// ahead instead of still asking the person. What the guard flags, the
+// agent's questions and mode requests keep waiting (decide never answers
+// them). Only allows are applied: a card the person was asked is never
+// refused by a later switch (to plan, or by a reject rule) behind their
+// back. The take before the send is the same claim AnswerWith makes, so
+// a click at the same moment cannot answer twice.
+func (s *Session) redecidePending() {
+	meta := s.Meta()
+	avail := s.availModes()
+	s.m.mu.Lock()
+	var list []*Approval
+	for _, a := range s.m.approvals {
+		if a.Session == meta.ID && a.ext == nil && a.Type == ApprovalPermission {
+			list = append(list, a)
+		}
+	}
+	s.m.mu.Unlock()
+	for _, a := range list {
+		v := s.m.decide(meta, a, s.agent, avail)
+		if v == nil || !strings.HasPrefix(v.res.Kind, "allow") || s.m.takeApproval(a.ID) == nil {
+			continue
+		}
+		a.ch <- *v
+	}
 }
 
 // grant switches to mode for d (0: until the task ends or revoke).
@@ -96,7 +125,9 @@ func (s *Session) grant(ctx context.Context, mode string, d time.Duration, reaso
 		s.grantTimer = nil
 	}
 	s.mu.Unlock()
-	if prev == "" {
+	if prev == "" || prev == mode {
+		// A limit on the mode already on ends it: back to ask, as a
+		// revoke of it does, not back to the same mode for good.
 		prev = ModeAsk
 	}
 	g := &ModeGrant{Mode: mode, Previous: prev, Reason: reason, Approval: approval, Granted: time.Now().UTC()}
@@ -180,6 +211,7 @@ func (s *Session) agentModeUpdate(id string) {
 	c, sid := s.client, s.meta.ACPSession
 	s.mu.Unlock()
 	s.publish(EventMode, ev)
+	s.redecidePending() // answers on channels only: no call to the agent here
 	if want != id {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -212,7 +244,7 @@ func (m *Manager) SetMode(ctx context.Context, id string, req ModeSetRequest) (M
 	}
 	pm := NormalizeMode(req.Mode)
 	if pm == "" && strings.TrimSpace(req.Mode) == "" {
-		return Meta{}, errors.New("no mode (ask, edit, plan, bypass, or the agent's own mode id)")
+		return Meta{}, errors.New("no mode (ask, edit, plan, auto, bypass, or the agent's own mode id)")
 	}
 	d, err := ParseGrant(req.Duration)
 	if err != nil {
@@ -221,7 +253,7 @@ func (m *Manager) SetMode(ctx context.Context, id string, req ModeSetRequest) (M
 	if s := m.get(id); s != nil {
 		if d > 0 || req.Reason != "" && req.Duration != "" {
 			if pm == "" {
-				return Meta{}, errors.New("a temporary mode must be one of ask, edit, plan, bypass")
+				return Meta{}, errors.New("a temporary mode must be one of ask, edit, plan, auto, bypass")
 			}
 			return s.grant(ctx, pm, d, req.Reason, "")
 		}
@@ -309,7 +341,7 @@ func (m *Manager) RequestMode(ctx context.Context, id string, req ModeAskRequest
 	}
 	pm := NormalizeMode(req.Mode)
 	if pm == "" {
-		return ModeResult{}, fmt.Errorf("unknown mode %q (ask, edit, plan, bypass)", req.Mode)
+		return ModeResult{}, fmt.Errorf("unknown mode %q (ask, edit, plan, auto, bypass)", req.Mode)
 	}
 	if _, err := ParseGrant(req.Duration); err != nil {
 		return ModeResult{}, err
@@ -396,8 +428,8 @@ func (m *Manager) modeVerdict(a *Approval, req AnswerRequest, v verdict) (verdic
 		if s := m.get(a.Session); s != nil && s.agent.Modes != nil {
 			native = s.agent.Modes.Native
 		}
-		if (mode == ModeEdit || mode == ModeBypass) && !native {
-			optID = mr.Options[ModeAsk]
+		if (mode == ModeEdit || mode == ModeBypass) && !native || mode == ModeAuto && mr.Options[ModeAuto] == "" {
+			optID = mr.Options[ModeAsk] // Paddock is the auto mode of an agent without one
 		}
 		if optID == "" {
 			optID = mr.Options[mode]
@@ -456,7 +488,11 @@ func (s *Session) agentModeRequest(f Facts, tc acp.ToolCall, opts []acp.Permissi
 			pm = ModePlan
 		case strings.Contains(id, "bypass"):
 			pm = ModeBypass
-		case strings.Contains(id, "accept") || strings.Contains(id, "auto"):
+		case strings.Contains(id, "accept"):
+			pm = ModeEdit
+		case strings.Contains(id, "auto") && len(s.agent.Modes.list(ModeAuto)) > 0:
+			pm = ModeAuto // Claude Code's exit-plan-auto
+		case strings.Contains(id, "auto"):
 			pm = ModeEdit
 		case strings.Contains(id, "default") || strings.Contains(id, "manual"):
 			pm = ModeAsk

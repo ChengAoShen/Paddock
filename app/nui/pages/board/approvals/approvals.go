@@ -59,15 +59,15 @@ func stateOf(p client.Approval) *cardState {
 	return s
 }
 
+// run answers ids: their cards leave at once and stay away until the
+// workspace no longer lists them (prune), or come back when the answer
+// fails (its toast says why). Clearing them on the next frame, before
+// the Hub had answered, showed the card again as if the press were lost.
 func run(p *nui.Page, ids []string, fn func(ctx context.Context, s client.Source) error) {
 	now := time.Now()
 	for _, id := range ids {
 		leaving[id] = now
 	}
-	// The cards stay away until the workspace read after the answer no
-	// longer lists them (Waiting, Leaving), or come back on an error. They
-	// were let back on the next frame, before the answer had reached the
-	// Hub, so a card answered stayed up and took more presses.
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		err := fn(ctx, s)
 		if err != nil {
@@ -447,14 +447,17 @@ var stdKinds = map[string]bool{"allow_once": true, "allow_always": true, "reject
 
 // Item is one card on its own, e.g. inline in a conversation.
 func Item(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
-	if Leaving(ap.ID) {
-		return // answered: it leaves at once (the conversation drew it until the Hub said so)
-	}
 	var a *client.Agent
 	for i := range w.Agents {
 		if w.Agents[i].ID == ap.SessionID {
 			a = &w.Agents[i]
 		}
+	}
+	if forgetLeft(w); Leaving(ap.ID) {
+		// Answered here: it says so until the Hub has it, rather than a
+		// card that seems to ignore the press.
+		nui.Faint(c.Key(ap.ID), nui.T("Answering…"))
+		return
 	}
 	card(c.Key(ap.ID), p, w, ap, a, nui.Can(w, "approve"), false, false)
 }

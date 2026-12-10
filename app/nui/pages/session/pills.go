@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"time"
@@ -170,13 +171,22 @@ func pillMenu(c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) 
 
 // modes are the permission modes (approvals.tsx modes).
 var modes = [][3]string{
-	{"ask", "Ask before changes", "Reads go ahead; changes ask"},
-	{"edits", "Auto-allow edits", "Edits go ahead; commands still ask"},
-	{"plan", "Read-only plan", "Reads and plans; changes nothing"},
+	{"ask", "Ask before changes", "Changes ask"},
+	{"edits", "Auto-allow edits", "Commands still ask"},
+	{"plan", "Read-only plan", "Changes nothing"},
+}
+
+// autoLine is the auto row's line: it names who decides.
+func autoLine(program string) string {
+	if program == "claude" {
+		return "Claude Code decides what is risky"
+	}
+	return "Only risky steps ask"
 }
 
 // modePill is the permission mode; bypass asks for how long.
 func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
+	a = withPending(a)
 	cur := a.Mode
 	if cur == "" {
 		cur = "ask"
@@ -223,17 +233,25 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 				setMode(p, a.ID, md[0], 0)
 			}
 		}
+		// Auto and bypass run without asking: apart, one press away; a
+		// time limit is a choice under bypass, not rows of its own.
 		m.Separator()
-		hint := nui.T("Everything goes ahead without asking, except dangerous operations.")
-		for _, o := range []struct {
-			label string
-			min   int
-		}{{"Bypass · 30 minutes", 30}, {"Bypass · 2 hours", 120}, {"Bypass · until I revoke it", 0}} {
-			on := cur == "bypass" && ((o.min == 0) == a.ModeUntil.IsZero())
-			if m.Item(nui.T(o.label)).Radio(on && (o.min != 120)).Tooltip(hint).Chosen() {
-				setMode(p, a.ID, "bypass", o.min)
-			}
+		if m.Item(nui.T("Auto")).Radio(cur == "auto").Subtitle(nui.T(autoLine(a.Program))).Chosen() {
+			setMode(p, a.ID, "auto", 0)
 		}
+		if m.Item(nui.Bypass()).Radio(cur == "bypass").Subtitle(nui.T("Nothing asks")).Chosen() {
+			setMode(p, a.ID, "bypass", 0)
+		}
+		m.Submenu(nui.T("Bypass for a while"), func(sm *ui.Menu) {
+			for _, o := range []struct {
+				label string
+				min   int
+			}{{"30 minutes", 30}, {"2 hours", 120}} {
+				if sm.Item(nui.T(o.label)).Chosen() {
+					setMode(p, a.ID, "bypass", o.min)
+				}
+			}
+		})
 		if cur == "bypass" {
 			m.Separator()
 			if m.Item(nui.T("Revoke bypass")).Chosen() {
@@ -255,6 +273,8 @@ func modeLook(a client.Agent) (icon, label, tip string) {
 		icon = "eye"
 	case "edits":
 		icon = "code"
+	case "auto":
+		icon, label = "brain", nui.T("Auto")
 	case "bypass":
 		icon = "bolt"
 	}
@@ -272,7 +292,7 @@ func modeLook(a client.Agent) (icon, label, tip string) {
 			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
 			label += " · " + nui.T("{0} min left", min)
 		}
-		tip = nui.T("Everything goes ahead without asking, except dangerous operations.")
+		tip = nui.T("Everything goes ahead without asking.")
 	}
 	return icon, label, tip
 }
@@ -289,13 +309,52 @@ func revokeMode(p *nui.Page, id string) {
 	}, func() { p.App.Reload("session:" + id) })
 }
 
+// pendingMode is a mode chosen in the pill's menu that the Hub has not
+// confirmed yet: the pill shows it at once, as the workspace is read
+// again only after the Hub answered (seconds over a relay).
+type pendingMode struct {
+	mode  string
+	until time.Time
+	at    time.Time
+}
+
+// pendingModes are the modes chosen, by session (main thread only).
+var pendingModes = map[string]pendingMode{}
+
+// withPending is a with the mode chosen for it while the Hub has not
+// shown it yet; once it does, or after a while, a is as it was read.
+func withPending(a client.Agent) client.Agent {
+	pm, ok := pendingModes[a.ID]
+	if !ok {
+		return a
+	}
+	cur := cmp.Or(a.Mode, "ask")
+	same := cur == pm.mode && a.ModeUntil.IsZero() == pm.until.IsZero() &&
+		(pm.until.IsZero() || a.ModeUntil.Sub(pm.until).Abs() < time.Minute)
+	if same || time.Since(pm.at) > 20*time.Second {
+		delete(pendingModes, a.ID)
+		return a
+	}
+	a.Mode, a.ModeUntil = pm.mode, pm.until
+	return a
+}
+
 func setMode(p *nui.Page, id, mode string, minutes int) {
+	pm := pendingMode{mode: mode, at: time.Now()}
+	if minutes > 0 {
+		pm.until = pm.at.Add(time.Duration(minutes) * time.Minute)
+	}
+	pendingModes[id] = pm
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		ap, ok := s.(client.Approver)
 		if !ok {
 			return client.ErrUnsupported
 		}
-		return ap.SetMode(ctx, id, mode, minutes)
+		err := ap.SetMode(ctx, id, mode, minutes)
+		if err != nil {
+			p.App.Update(func() { delete(pendingModes, id) }) // the pill goes back
+		}
+		return err
 	}, func() { p.App.Reload("session:" + id) })
 }
 

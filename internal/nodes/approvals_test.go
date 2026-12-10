@@ -97,7 +97,17 @@ func TestNodeApprovalsAndModes(t *testing.T) {
 	if text = runTurnRes(t, ch, &res); !strings.Contains(text, "perm: yes") || res[0].By != "bypass" {
 		t.Fatalf("bypass on node: %q %+v", text, res)
 	}
-	// ...but the Hub's guard pattern still asks.
+	// ...and so does what the Hub's guard flags: bypass asks nothing.
+	prompt(perm("make deploy"))
+	res = nil
+	if text = runTurnRes(t, ch, &res); !strings.Contains(text, "perm: yes") || res[0].By != "bypass" {
+		t.Fatalf("guard under bypass on node: %q %+v", text, res)
+	}
+	// 4. request_mode through the Hub (as the bus does for node sessions).
+	if _, err := hub.m.SetMode(ctx, meta.ID, agentd.ModeSetRequest{Mode: "ask"}); err != nil {
+		t.Fatal(err)
+	}
+	// In ask mode the Hub's guard pattern asks, flagged.
 	prompt(perm("make deploy"))
 	text = runTurn(t, ch, func(a agentd.Approval) {
 		if len(a.Danger) == 0 || a.Danger[0].Check != "no-deploy" {
@@ -112,10 +122,6 @@ func TestNodeApprovalsAndModes(t *testing.T) {
 	text = runTurn(t, ch, nil) // the reason, delivered on the node
 	if !strings.Contains(text, "not from a node") {
 		t.Errorf("reason on node: %q", text)
-	}
-	// 4. request_mode through the Hub (as the bus does for node sessions).
-	if _, err := hub.m.SetMode(ctx, meta.ID, agentd.ModeSetRequest{Mode: "ask"}); err != nil {
-		t.Fatal(err)
 	}
 	done := make(chan agentd.ModeResult, 1)
 	go func() {

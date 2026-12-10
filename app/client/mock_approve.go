@@ -208,8 +208,8 @@ func (m *Mock) DeleteRule(ctx context.Context, id string) error {
 	return nil
 }
 
-// Modes are ask, edits, plan and bypass.
-var Modes = []string{"ask", "edits", "plan", "bypass"}
+// Modes are ask, edits, plan, auto and bypass.
+var Modes = []string{"ask", "edits", "plan", "auto", "bypass"}
 
 func (m *Mock) SetMode(ctx context.Context, sessionID, mode string, minutes int) error {
 	if !slices.Contains(Modes, mode) {

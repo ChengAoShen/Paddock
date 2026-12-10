@@ -8,7 +8,7 @@ import (
 
 // The permission an agent starts in, chosen where it is made (the start
 // page's rows, the sheet that adds an agent, a rule's new team): Paddock's
-// four modes in the words and icons of the conversation's mode pill, the
+// modes in the words and icons of the conversation's mode pill, the
 // same for every program. The Hub puts each program in its own mode for
 // it, as a switch in a running conversation does.
 
@@ -18,10 +18,11 @@ type PermMode struct{ ID, Label, Hint, Icon string }
 // PermModes are the modes, by client.Modes' ids (session/pills.go modes
 // and BypassWord).
 var PermModes = []PermMode{
-	{"ask", "Ask before changes", "Reads go ahead; changes ask", "checkmark.shield"},
-	{"edits", "Auto-allow edits", "Edits go ahead; commands still ask", "code"},
-	{"plan", "Read-only plan", "Reads and plans; changes nothing", "eye"},
-	{"bypass", BypassWord, "Everything goes ahead without asking, except dangerous operations.", "bolt"},
+	{"ask", "Ask before changes", "Changes ask", "checkmark.shield"},
+	{"edits", "Auto-allow edits", "Commands still ask", "code"},
+	{"plan", "Read-only plan", "Changes nothing", "eye"},
+	{"auto", "Auto", "Only risky steps ask", "brain"},
+	{"bypass", BypassWord, "Nothing asks", "bolt"},
 }
 
 // PermModeOf is the mode of id (a program's own id read as Paddock's);
@@ -61,8 +62,12 @@ func LimitsOf(w *client.Workspace, program string) ModeLimits {
 		} else if pr.ID == "codex" && w.Defaults[pr.ID].Driver != "native" {
 			l.Note = T("Codex sometimes says it cannot write instead of asking.")
 		}
+		l.Hint = map[string]string{}
 		if pr.Can != nil && pr.Can.EditsAsk {
-			l.Hint = map[string]string{"edits": T("{0} asks before each edit here too.", pr.Name)}
+			l.Hint["edits"] = T("{0} asks before each edit here too.", pr.Name)
+		}
+		if pr.ID == "claude" {
+			l.Hint["auto"] = T("Claude Code decides what is risky")
 		}
 	}
 	return l
@@ -72,7 +77,7 @@ func LimitsOf(w *client.Workspace, program string) ModeLimits {
 // none is chosen, and the first the program can take when it cannot take
 // that one.
 func EffectiveMode(w *client.Workspace, program, mode string) string {
-	id := PermModeOf(mode).ID
+	id := PermModeOf(client.PermModeFor(program, mode)).ID
 	off := LimitsOf(w, program).Off
 	if off[id] == "" {
 		return id
@@ -141,19 +146,14 @@ func ModePicker(c *ui.Context, w *client.Workspace, program string, mode *string
 			m.Separator()
 		}
 		for _, md := range PermModes {
-			if md.ID == "bypass" {
-				m.Separator()
+			if md.ID == "auto" {
+				m.Separator() // the modes that run without asking
 			}
 			hint := T(md.Hint)
 			if h := lim.Hint[md.ID]; h != "" {
 				hint = h
 			}
-			it := m.Item(T(md.Label)).Radio(cur.ID == md.ID)
-			if md.ID == "bypass" {
-				it.Tooltip(hint) // long: said on rest, as the conversation's menu does
-			} else {
-				it.Subtitle(hint)
-			}
+			it := m.Item(T(md.Label)).Radio(cur.ID == md.ID).Subtitle(hint)
 			if why := lim.Off[md.ID]; why != "" {
 				// The drawn menu barely greys it: the line says why.
 				it.Disabled(true).Subtitle(why).Tooltip(why)
