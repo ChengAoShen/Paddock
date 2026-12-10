@@ -86,9 +86,8 @@ type Hub struct {
 	// being created and linked (so its first events see its team row).
 	hold sync.Mutex
 	// inboxMu makes taking a session's unread messages atomic.
-	inboxMu   sync.Mutex
-	memberMu  sync.Mutex      // serializes completion with reassignment
-	completed map[string]bool // accepted one-shot reports awaiting closure
+	inboxMu  sync.Mutex
+	memberMu sync.Mutex // serializes completion with reassignment
 
 	qmu    sync.Mutex
 	qcond  *sync.Cond

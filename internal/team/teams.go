@@ -588,13 +588,23 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 func (h *Hub) prepareDelegation(ctx context.Context, id string) error {
 	h.memberMu.Lock()
 	meta, err := h.m.Session(id)
-	restarting := err == nil && !meta.Offline &&
-		(meta.Status == agentd.StatusStopped || meta.Status == agentd.StatusExited || meta.Status == agentd.StatusError)
-	if restarting {
-		meta, err = h.m.Resume(ctx, id)
+	restarting := err == nil && !meta.Offline && meta.Status == agentd.StatusStopped && meta.StopReason == agentd.StopIdle
+	if err == nil && !meta.Offline {
+		switch {
+		case meta.Status == agentd.StatusStopped && !restarting:
+			err = errors.New("the conversation was stopped by the person")
+		case meta.Status == agentd.StatusExited || meta.Status == agentd.StatusError:
+			err = errors.New(firstNonEmpty(meta.Error, "the conversation has ended"))
+		default:
+			_, err = h.db.UpdateSession(id, func(x *store.Session) {
+				if x.Origin == originDelegateOnce {
+					x.ReportStatus, x.ReportSummary = "", ""
+				}
+			})
+		}
 	}
-	if err == nil {
-		delete(h.completed, id)
+	if err == nil && restarting {
+		meta, err = h.m.Resume(ctx, id)
 	}
 	h.memberMu.Unlock()
 	if err != nil {
@@ -603,7 +613,7 @@ func (h *Hub) prepareDelegation(ctx context.Context, id string) error {
 	if meta.Offline {
 		return errors.New("the member's machine is offline")
 	}
-	if !restarting {
+	if !restarting && meta.Status != agentd.StatusStarting {
 		return nil
 	}
 

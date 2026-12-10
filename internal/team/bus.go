@@ -335,19 +335,18 @@ func (h *Hub) wake(id string) {
 // afterTurn runs once a turn's events are in: messages that arrived
 // during the turn are handed over now.
 func (h *Hub) afterTurn(id string) {
-	if h.closeCompletedMember(id) {
-		return
-	}
 	h.mu.Lock()
 	waiting := len(h.waiters[id]) > 0
 	h.mu.Unlock()
 	if waiting {
 		return
 	}
-	h.nudge(id)
+	if !h.nudge(id) {
+		h.closeCompletedMember(id)
+	}
 }
 
-func (h *Hub) nudge(id string) {
+func (h *Hub) nudge(id string) bool {
 	// A session on a disconnected node keeps its messages queued: they
 	// are handed over when it is back (the sweep, or its turn's end).
 	// Only an agent with nothing to do is prompted with them: a notice put
@@ -356,11 +355,11 @@ func (h *Hub) nudge(id string) {
 	// busy agent gets them with its next prompt (PromptPrefix), after its
 	// turn (afterTurn) or from the sweep.
 	if meta, err := h.m.Session(id); err != nil || meta.Offline || meta.Status != agentd.StatusIdle || len(meta.Queue) > 0 || meta.QueuePaused {
-		return
+		return false
 	}
 	text, taken := h.takeUnreadIDs(id)
 	if text == "" {
-		return
+		return false
 	}
 	// IfIdle: checked again by agentd under the queue's own lock.
 	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text, IfIdle: true}); err != nil {
@@ -371,7 +370,9 @@ func (h *Hub) nudge(id string) {
 		} else {
 			h.log.Warn("bus nudge", "session", id, "err", err)
 		}
+		return false
 	}
+	return true
 }
 
 // takeUnread renders a session's unread messages for its agent and marks
@@ -621,19 +622,6 @@ func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.R
 	}
 	if to != store.ToHuman && !forPerson(msg) {
 		_ = h.db.MarkRead(store.ToHuman, []int64{msg.ID}) // the record's copy: the lead answers for it
-	}
-	if me.Origin == originDelegateOnce {
-		h.memberMu.Lock()
-		if status == "done" {
-			if h.completed == nil {
-				h.completed = make(map[string]bool)
-			}
-			h.completed[me.ID] = true
-		} else {
-			delete(h.completed, me.ID)
-		}
-		h.memberMu.Unlock()
-		h.closeCompletedMember(me.ID) // an advisor may release the report after the turn
 	}
 	return mcpbus.Text(fmt.Sprintf("Reported %s to %s.", status, h.nameOf(to))), nil
 }

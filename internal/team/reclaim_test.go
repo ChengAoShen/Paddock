@@ -457,6 +457,22 @@ func TestOneShotMemberClosesAndAcceptsAnotherTask(t *testing.T) {
 		t.Fatal("missing branch or conversation history")
 	}
 	waitFor(t, "one agent process", 10*time.Second, func() bool { return agentProcs(t) == 1 })
+	lead, _ := e.h.db.Session(ts.Lead)
+	if res, err := e.h.sendFromAgent(lead, "*", "a broadcast after completion", nil, "message"); err != nil || res.IsError {
+		t.Fatal(res.Joined(), err)
+	}
+	waitFor(t, "one-shot member handled the broadcast and closed again", 15*time.Second, func() bool {
+		m, _ := e.m.Session(w.ID)
+		if m.Status != agentd.StatusStopped {
+			return false
+		}
+		for _, event := range e.h.readLog(w.ID) {
+			if event.Kind == agentd.EventPrompt && strings.Contains(string(event.Data), "a broadcast after completion") {
+				return true
+			}
+		}
+		return false
+	})
 	task := acptest.Script(acptest.Step{Tool: "report", Args: args(map[string]string{"status": "done", "summary": "second task"})})
 	res := e.call(t, ts.Lead, "delegate", map[string]any{"to": w.ID, "task": task})
 	if res.IsError {

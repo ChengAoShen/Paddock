@@ -124,7 +124,7 @@ func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, 
 	if in, err := h.db.Inbox(x.ID, true); err == nil && len(in) > 0 {
 		return "unread messages"
 	}
-	if open, last := h.m.Viewed(x.ID); open || now.Sub(last) < idle {
+	if open, last := h.m.Viewed(x.ID); idle > 0 && (open || now.Sub(last) < idle) {
 		return "opened"
 	}
 	if ts, err := h.m.Terminals(ctx, x.ID); err == nil {
@@ -137,43 +137,33 @@ func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, 
 	return ""
 }
 
+// A distinct origin persists the policy and keeps earlier delegates reusable.
 const originDelegateOnce = "delegate_once"
 
 func (h *Hub) closeCompletedMember(id string) bool {
 	h.memberMu.Lock()
 	defer h.memberMu.Unlock()
-	if !h.completed[id] {
-		return false
-	}
 	x, err := h.db.Session(id)
-	if err != nil || x.Origin != originDelegateOnce || x.Status == "handed_off" || x.ReportStatus != "done" {
-		delete(h.completed, id)
+	if err != nil || x.Origin != originDelegateOnce || x.ReportStatus != "done" {
 		return false
 	}
 	meta, err := h.m.Session(id)
-	if err != nil || meta.Status == agentd.StatusStopped || meta.Status == agentd.StatusExited || meta.Status == agentd.StatusError {
-		delete(h.completed, id)
-		return false
-	}
-	if meta.Offline || meta.Status != agentd.StatusIdle || len(meta.Queue) > 0 {
-		return false
-	}
-	in, err := h.db.Inbox(id, true)
-	if err != nil || len(in) > 0 {
+	if err != nil || !h.reclaimable(x, meta) ||
+		h.keepAwake(h.ctx, x, meta, time.Now(), 0) != "" {
 		return false
 	}
 	if err := h.m.StopIdleSession(h.ctx, id); err != nil {
 		return false
 	}
-	delete(h.completed, id)
 	h.teamEvent(x.Team, "member_idle", map[string]string{"session": id, "name": x.Name})
 	return true
 }
 
 type dismissResult struct {
-	Closed   []string         `json:"closed"`
-	Unmerged []MemberWorktree `json:"unmerged"`
-	Errors   []string         `json:"errors,omitempty"`
+	Closed    []string         `json:"closed"`
+	Unmerged  []MemberWorktree `json:"unmerged"`
+	Worktrees []MemberWorktree `json:"forced_worktrees,omitempty"`
+	Errors    []string         `json:"errors,omitempty"`
 }
 
 func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bool) (mcpbus.Result, error) {
@@ -191,7 +181,7 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 	}
 	var matches []store.Session
 	for _, x := range all {
-		if x.ID == me.ID || x.Kind != store.KindAgent || x.Status == "handed_off" || x.Role == RoleHistory {
+		if x.ID == me.ID || x.Kind != store.KindAgent || x.Status == "handed_off" || x.Role == RoleHistory || x.Origin == "fork" {
 			continue
 		}
 		if to != "idle" && to != x.ID && !strings.EqualFold(to, x.Name) {
@@ -211,7 +201,7 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 	out := dismissResult{Closed: []string{}, Unmerged: []MemberWorktree{}}
 	for _, x := range matches {
 		meta, err := h.m.Session(x.ID)
-		if err == nil && (meta.Role != "" || meta.SideOf != "" || meta.Status == agentd.StatusStopped) {
+		if err == nil && (!h.reclaimable(x, meta) || meta.Status == agentd.StatusStopped) {
 			if to == "idle" || meta.Status == agentd.StatusStopped {
 				continue
 			}
@@ -220,8 +210,13 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 		if err == nil && to == "idle" && (meta.Offline || meta.Status != agentd.StatusIdle) {
 			continue
 		}
+		forced := force && to != "idle"
+		var before MemberWorktree
+		if err == nil && forced && meta.Worktree != "" {
+			before = h.inspectWorktree(ctx, x, meta)
+		}
 		if err == nil {
-			err = h.m.StopMember(ctx, x.ID, force && to != "idle")
+			err = h.m.StopMember(ctx, x.ID, forced)
 		}
 		if err != nil {
 			if to != "idle" {
@@ -234,6 +229,9 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 		h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
 		if meta.Worktree != "" {
 			w := h.inspectWorktree(ctx, x, meta)
+			if forced {
+				out.Worktrees = append(out.Worktrees, before)
+			}
 			if w.Error != "" {
 				out.Errors = append(out.Errors, fmt.Sprintf("%s (%s): %s", x.Name, w.Branch, w.Error))
 			}
@@ -249,16 +247,21 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 // with nothing pending; it returns their ids.
 func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 	idle := h.reclaimSettings().idle()
-	if idle <= 0 {
-		return nil
-	}
 	teams, err := h.db.Teams()
 	if err != nil {
 		return nil
 	}
 	var stopped []string
 	for _, t := range teams {
-		stopped = append(stopped, h.sleepIdle(ctx, t.ID, now, idle, false)...)
+		members, _ := h.db.TeamSessions(t.ID)
+		for _, x := range members {
+			if x.Origin == originDelegateOnce && x.ReportStatus == "done" && h.closeCompletedMember(x.ID) {
+				stopped = append(stopped, x.ID)
+			}
+		}
+		if idle > 0 {
+			stopped = append(stopped, h.sleepIdle(ctx, t.ID, now, idle, false)...)
+		}
 	}
 	return stopped
 }
@@ -341,6 +344,12 @@ func (h *Hub) resumeIdle(id string) bool {
 	go func() {
 		defer h.bg.Done()
 		defer resuming.Delete(key)
+		h.memberMu.Lock()
+		defer h.memberMu.Unlock()
+		meta, err := h.m.Session(id)
+		if err != nil || meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
+			return
+		}
 		if _, err := h.m.Resume(h.ctx, id); err != nil {
 			h.log.Warn("resume an idle team member", "session", id, "err", err)
 		}
