@@ -94,7 +94,10 @@ func shapeCodeAssist(body map[string]any, kind, model string) {
 				dm["parameters"] = plainSchema(schema, defsOf(schema), 0)
 			}
 		}
-		if claude && agy {
+		if claude && agy && !forcesCall(body) {
+			// Antigravity's Claude wants its calls checked against the
+			// schema; a call the agent forced (ANY, a named function)
+			// stays forced (magpie's codeassist.go)
 			body["toolConfig"] = map[string]any{"functionCallingConfig": map[string]any{"mode": "VALIDATED"}}
 		}
 	}
@@ -123,7 +126,10 @@ func shapeCodeAssist(body map[string]any, kind, model string) {
 			gc["thinkingConfig"] = map[string]any{"thinkingBudget": budget, "includeThoughts": true}
 			gc["maxOutputTokens"] = budget + 32000
 		}
-	case strings.HasPrefix(model, "gemini-3") || model == "gemini-pro-agent":
+	case geminiGeneration(model) >= 3 || model == "gemini-pro-agent":
+		// Gemini 3 and later think by level: a thinkingBudget is a 400,
+		// "Thinking budget is not supported for this model" (magpie's
+		// geminiGeneration, #2083)
 		level := "high"
 		if th != nil {
 			if b, ok := th["thinkingBudget"].(float64); ok && b > 0 && b <= 4096 {
@@ -138,6 +144,30 @@ func shapeCodeAssist(body map[string]any, kind, model string) {
 		th["includeThoughts"] = true
 		gc["thinkingConfig"] = th
 	}
+}
+
+// forcesCall says the request's tool config makes the model call a tool.
+func forcesCall(body map[string]any) bool {
+	tc, _ := body["toolConfig"].(map[string]any)
+	fc, _ := tc["functionCallingConfig"].(map[string]any)
+	return fc["mode"] == "ANY"
+}
+
+// geminiGeneration is the major version a Gemini model id names
+// ("gemini-4-neon" 4, "gemini-2.5-pro" 2), 0 for none.
+func geminiGeneration(model string) int {
+	rest, ok := strings.CutPrefix(model, "gemini-")
+	if !ok {
+		return 0
+	}
+	n := 0
+	for _, c := range rest {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
 }
 
 func defsOf(schema any) map[string]any {
