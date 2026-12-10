@@ -831,7 +831,7 @@ func deliverable(c *ui.Context, p *nui.Page, w *client.Workspace, it *client.Ite
 func inlineImage(c *ui.Context, p *nui.Page, dl *client.Deliverable) {
 	k := nui.Tok(c)
 	ref := "dlv:" + dl.ID
-	pic := pictureOf(p, ref)
+	pic := inlineOf(p, ref)
 	b := ui.ButtonBase(c).Radius(10).Clip().Border(1, k.Hairline).MaxWidthPercent(100).Label(dl.Title).Tooltip(dl.Title)
 	if b.Clicked() {
 		p.Go("/deliverables/" + dl.ID)
