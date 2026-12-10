@@ -48,8 +48,7 @@ func thinkingRow(c *ui.Context, st *state, d *client.SessionDetail) {
 		text += " · " + spanText(time.Since(t))
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Label(text).Children(func() {
-		dot := ui.Box(c).Size(8, 8).Radius(4).Background(k.Accent).Shrink(0)
-		dot.Opacity(0.3 + 0.7*dot.Loop("pulse", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+		nui.PulseDot(c, 8, k.Accent, 0.3, 1200*time.Millisecond)
 		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine()
 	})
 }

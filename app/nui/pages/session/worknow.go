@@ -82,11 +82,11 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			line.MinWidth(0).Shrink(1)
 		}
 		line.Children(func() {
-			dot := ui.Box(c).Size(6, 6).Radius(3).Background(k.Accent).Shrink(0)
+			dot := k.Accent
 			if col == k.OrangeFG {
-				dot.Background(k.Orange)
+				dot = k.Orange
 			}
-			dot.Opacity(0.35 + 0.65*dot.Loop("pulse", 1400*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+			nui.PulseDot(c, 6, dot, 0.35, 1400*time.Millisecond)
 			if !p.Phone {
 				ui.Text(c, text).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
 			}
@@ -150,8 +150,7 @@ func workFallback(c *ui.Context, st *state, d *client.SessionDetail) {
 	}
 	stripBox(c).Label(nui.T("Work")).Children(func() {
 		stripRow(c).Children(func() {
-			dot := ui.Box(c).Size(7, 7).Radius(4).Background(k.Accent).Shrink(0)
-			dot.Opacity(0.35 + 0.65*dot.Loop("pulse", 1400*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+			nui.PulseDot(c, 7, k.Accent, 0.35, 1400*time.Millisecond)
 			ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0).Tooltip(text)
 		})
 	})

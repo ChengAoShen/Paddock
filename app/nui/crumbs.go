@@ -150,7 +150,7 @@ func sameDay(y int, m time.Month, d int, t time.Time) bool {
 
 // projectList: the project's teams, then its board.
 func (a *App) projectList(c *ui.Context, k *Tokens, w *client.Workspace, pid string) {
-	t := newAgentTree(w)
+	t := a.agentTree(w)
 	listHead(c, T("Teams"), true)
 	n := 0
 	for _, ag := range t.agents {
@@ -180,7 +180,7 @@ func (a *App) projectList(c *ui.Context, k *Tokens, w *client.Workspace, pid str
 
 // teamList: the team of agent id as a small tree, its root first.
 func (a *App) teamList(c *ui.Context, k *Tokens, w *client.Workspace, id string) {
-	t := newAgentTree(w)
+	t := a.agentTree(w)
 	ag, ok := t.byID[id]
 	if !ok {
 		return
@@ -208,7 +208,7 @@ func (a *App) teamList(c *ui.Context, k *Tokens, w *client.Workspace, id string)
 // aroundList: the agents beside agent id (under the same one) and under
 // it, and adding one under it.
 func (a *App) aroundList(c *ui.Context, k *Tokens, w *client.Workspace, id string) {
-	t := newAgentTree(w)
+	t := a.agentTree(w)
 	ag, ok := t.byID[id]
 	if !ok {
 		return

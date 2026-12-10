@@ -10,12 +10,12 @@ import (
 )
 
 // imageRunEnd returns the end of consecutive finished, image-focused calls.
-func imageRunEnd(items []client.Item, start int, anchored map[string]bool, hidden map[int]bool) int {
+func imageRunEnd(items []client.Item, start int, anchored map[string]bool, hidden hiddenSet) int {
 	i := start
 	for ; i < len(items); i++ {
 		it := &items[i]
 		tc := it.Tool
-		if hidden[i] || anchored[it.ID] || it.Kind != "tool" || tc == nil || it.Approval != "" ||
+		if hidden.has(i) || anchored[it.ID] || it.Kind != "tool" || tc == nil || it.Approval != "" ||
 			consultTool(it) || tc.Status != "completed" || len(tc.Images) == 0 || edits(tc) ||
 			(tc.Kind != "read" && strings.TrimSpace(tc.Output) != "") {
 			break

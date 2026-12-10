@@ -96,9 +96,10 @@ func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, widt
 		b.Opacity(0.92)
 	}
 	b.Children(func() {
-		dot := ui.Box(c).Size(7, 7).Radius(4).Background(k.Text3)
 		if running > 0 {
-			dot.Background(k.Green).Opacity(0.35 + 0.65*dot.Loop("pulse", 1400*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+			nui.PulseDot(c, 7, k.Green, 0.35, 1400*time.Millisecond).Shrink(1)
+		} else {
+			ui.Box(c).Size(7, 7).Radius(4).Background(k.Text3)
 		}
 		if width >= 1100 && !p.Phone {
 			ui.Text(c, label).FontSize(nui.FSSm).FontWeight(500).SingleLine()

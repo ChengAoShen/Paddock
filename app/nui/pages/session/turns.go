@@ -26,31 +26,41 @@ type turn struct {
 	open      bool
 }
 
+// hiddenSet is which items a folded turn hides, by index (nil: none).
+type hiddenSet []bool
+
+func (h hiddenSet) has(i int) bool { return i < len(h) && h[i] }
+
 // turnsOf are the turns of items that fold (not one running), and the
-// items a folded one hides.
-func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (map[int]*turn, map[int]bool) {
+// items a folded one hides. It runs at each build of the conversation, so
+// it keeps to two slices as long as the items, not a map of them.
+func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (map[int]*turn, hiddenSet) {
 	var starts []int
 	for i := range items {
 		if it := &items[i]; it.Kind == "user" && !it.Steered {
 			starts = append(starts, i)
 		}
 	}
-	heads, hidden := map[int]*turn{}, map[int]bool{}
 	if !busy {
 		starts = append(starts, len(items)) // the last turn is over too
 	}
+	heads := make(map[int]*turn, len(starts))
+	var hidden hiddenSet
+	keep := make([]bool, len(items))
 	for n := 0; n+1 < len(starts); n++ {
-		t := &turn{head: starts[n], end: starts[n+1], key: items[starts[n]].ID + "\x00turn"}
-		keep := kept(items, t, w)
-		var hide []int
+		t := &turn{head: starts[n], end: starts[n+1]}
+		kept(items, t, w, keep)
+		folds := false
 		for i := t.head + 1; i < t.end; i++ {
 			if !keep[i] {
-				hide = append(hide, i)
+				folds = true
+				break
 			}
 		}
-		if len(hide) == 0 {
+		if !folds {
 			continue // nothing to fold away
 		}
+		t.key = items[t.head].ID + "\x00turn"
 		for i := t.head + 1; i < t.end; i++ {
 			if it := &items[i]; it.Kind == "tool" || it.Kind == "subagent" {
 				t.steps++
@@ -63,28 +73,34 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (ma
 			}
 		}
 		// A search's match in what is folded opens the turn.
-		for _, i := range hide {
-			id := items[i].ID
-			if st.find.show == id || (st.find.open && st.find.at < len(st.find.ids) && st.find.ids[st.find.at] == id) {
-				st.open[t.key] = true
+		if st.find.show != "" || st.find.open && st.find.at < len(st.find.ids) {
+			for i := t.head + 1; i < t.end; i++ {
+				id := items[i].ID
+				if !keep[i] && (st.find.show == id || (st.find.open && st.find.at < len(st.find.ids) && st.find.ids[st.find.at] == id)) {
+					st.open[t.key] = true
+				}
 			}
 		}
 		t.open = st.open[t.key]
 		heads[t.head] = t
 		if !t.open {
-			for _, i := range hide {
-				hidden[i] = true
+			if hidden == nil {
+				hidden = make(hiddenSet, len(items))
+			}
+			for i := t.head + 1; i < t.end; i++ {
+				hidden[i] = !keep[i]
 			}
 		}
 	}
 	return heads, hidden
 }
 
-// kept are the items of a turn that show when it is folded: its last
-// reply, its errors, its steps that failed or still run, its deliverables
-// and the approvals still waiting.
-func kept(items []client.Item, t *turn, w *client.Workspace) map[int]bool {
-	keep := map[int]bool{}
+// kept marks in keep the items of a turn that show when it is folded: its
+// last reply, its errors, its steps that failed or still run, its
+// deliverables and the approvals still waiting. keep is as long as items;
+// only the turn's part is written.
+func kept(items []client.Item, t *turn, w *client.Workspace, keep []bool) {
+	clear(keep[t.head:t.end])
 	for i := t.end - 1; i > t.head; i-- {
 		if items[i].Kind == "agent" && items[i].Text != "" {
 			keep[i] = true
@@ -106,7 +122,6 @@ func kept(items []client.Item, t *turn, w *client.Workspace) map[int]bool {
 			}
 		}
 	}
-	return keep
 }
 
 // turnLine is a folded turn's line: how long it worked, and a chevron

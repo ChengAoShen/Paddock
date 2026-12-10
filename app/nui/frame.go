@@ -51,6 +51,7 @@ func BPOf(width float32) BP {
 // hidden or the rail until asked for; it stands beside the page like any
 // other), and which tree rows are open.
 type navState struct {
+	tree      treeMemo // the agent tree of the last workspace (nav.go)
 	collapsed bool
 	overlay   bool
 	bp        BP
