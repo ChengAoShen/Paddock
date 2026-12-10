@@ -32,3 +32,13 @@ func TestStoppedIsNotDone(t *testing.T) {
 		t.Fatalf("zh %q", w)
 	}
 }
+
+// A member the Hub put to sleep reads as the sidebar and the
+// conversation's head say (休眠中), not as stopped by the person.
+func TestAsleepWord(t *testing.T) {
+	nui.SetLang("zh")
+	defer nui.SetLang("en")
+	if w := nui.AsleepText(client.Agent{Asleep: true, Status: client.StatusStopped}); w != "休眠中" {
+		t.Fatalf("zh %q", w)
+	}
+}
