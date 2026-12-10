@@ -905,7 +905,7 @@ func (p *GoogleProvider) pollAntigravity(ctx context.Context, a *Account) error 
 				if b.Disabled {
 					continue
 				}
-				w := pool.Window{UsedPercent: usedOf(b.Remaining), ResetAt: parseTime(b.ResetTime), Minutes: 5 * 60}
+				w := pool.Window{UsedPercent: usedOf(b.Remaining), ResetAt: parseTime(b.ResetTime), Minutes: 5 * 60, Model: agyPoolModels(name)}
 				if b.Window == "weekly" {
 					w.Minutes = 7 * 24 * 60
 				}
@@ -923,9 +923,30 @@ func (p *GoogleProvider) pollAntigravity(ctx context.Context, a *Account) error 
 		if m.QuotaInfo == nil || m.Disabled || strings.HasPrefix(id, "chat_") || strings.HasPrefix(id, "tab_") {
 			continue
 		}
-		a.State.SetWindow(id, pool.Window{Kind: pool.Kind5h, Minutes: 5 * 60, UsedPercent: usedOf(m.QuotaInfo.Remaining), ResetAt: parseTime(m.QuotaInfo.ResetTime)})
+		a.State.SetWindow(id, pool.Window{Kind: pool.Kind5h, Minutes: 5 * 60, UsedPercent: usedOf(m.QuotaInfo.Remaining), ResetAt: parseTime(m.QuotaInfo.ResetTime), Model: strings.ToLower(id)})
 	}
 	return nil
+}
+
+// agyPoolModels are the model families an Antigravity quota pool counts
+// for, by its name ("Claude & GPT", "Gemini"), "" (every model) for a name
+// not known. Each Google quota is a model's or a pool's own: counted for
+// every model, a spent Claude & GPT week kept Gemini off the account too,
+// and on Gemini CLI a spent gemini-2.5-pro day kept flash off (magpie
+// c5f2a67d, 21de60f8).
+func agyPoolModels(name string) string {
+	l := strings.ToLower(name)
+	var fs []string
+	if strings.Contains(l, "claude") {
+		fs = append(fs, "claude")
+	}
+	if strings.Contains(l, "gpt") {
+		fs = append(fs, "gpt")
+	}
+	if strings.HasPrefix(l, "gemini") {
+		fs = append(fs, "gemini")
+	}
+	return strings.Join(fs, "|")
 }
 
 func (p *GoogleProvider) pollGeminiCLI(ctx context.Context, a *Account) error {
@@ -947,7 +968,7 @@ func (p *GoogleProvider) pollGeminiCLI(ctx context.Context, a *Account) error {
 		if b.ModelID == "" || strings.HasSuffix(b.ModelID, "_vertex") {
 			continue
 		}
-		a.State.SetWindow(b.ModelID, pool.Window{Kind: pool.KindDay, Minutes: 24 * 60, UsedPercent: usedOf(b.Remaining), ResetAt: parseTime(b.ResetTime)})
+		a.State.SetWindow(b.ModelID, pool.Window{Kind: pool.KindDay, Minutes: 24 * 60, UsedPercent: usedOf(b.Remaining), ResetAt: parseTime(b.ResetTime), Model: strings.ToLower(b.ModelID)})
 	}
 	return nil
 }

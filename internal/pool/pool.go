@@ -59,15 +59,26 @@ type Window struct {
 	Balance  float64 `json:"balance,omitempty"`
 	Currency string  `json:"currency,omitempty"`
 	// Model, when set, is the model family the window counts alone
-	// (Claude's "Week · Opus" is "opus"): it limits only requests for a
-	// model of that family. Without it the window limits every request.
+	// (Claude's "Week · Opus" is "opus"; families one pool holds are
+	// joined by "|", Antigravity's "claude|gpt"): it limits only requests
+	// for a model of that family. Without it the window limits every
+	// request.
 	Model string `json:"model,omitempty"`
 }
 
 // Counts reports whether the window limits a request for model: a
 // window of the whole plan does, a model family's only that family's.
 func (w Window) Counts(model string) bool {
-	return w.Model == "" || strings.Contains(strings.ToLower(model), w.Model)
+	if w.Model == "" {
+		return true
+	}
+	model = strings.ToLower(model)
+	for _, f := range strings.Split(w.Model, "|") {
+		if f != "" && strings.Contains(model, f) {
+			return true
+		}
+	}
+	return false
 }
 
 // KindOf names a window by its length in minutes.
@@ -260,7 +271,9 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 		d = 15 * time.Minute
 		if !resetAt.IsZero() {
 			d = min(resetAt.Sub(now), 8*24*time.Hour)
-		} else if w, ok := s.fullestWindowLocked(nil); ok && w.UsedPercent >= 100 && !w.ResetAt.IsZero() {
+		} else if w, ok := s.fullestWindowLocked(func(w Window) bool { return w.Model == "" }); ok && w.UsedPercent >= 100 && !w.ResetAt.IsZero() {
+			// the plan's own windows: one family's spent window (a Gemini
+			// 429 beside Antigravity's spent Claude week) is no answer
 			d = min(w.ResetAt.Sub(now), 8*24*time.Hour)
 		}
 	case FailCredit:
