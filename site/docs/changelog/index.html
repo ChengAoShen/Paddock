@@ -62,7 +62,72 @@
 <p class="dgroup">Reference</p>
 <h1>Changelog</h1>
 <p>What changed in each release of Paddock, newest first. Downloads are on <a href="https://github.com/ChengAoShen/Paddock/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
+<h2 id="v0-0-12">0.0.12<a class="hash" href="#v0-0-12" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-10</em></p>
+<p>0.0.12 tightens the sidebar, routing and quota displays, deliverables, member lifecycle, and gateway context/compaction handling.</p>
+<h3 id="v0-0-12-sidebar-and-secretary-bot">Sidebar and Secretary Bot<a class="hash" href="#v0-0-12-sidebar-and-secretary-bot" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Fixed section headers.</strong> The Projects and Machines headings stay put while their lists scroll independently. When the project list is short, Machines follows closely below it; collapsing Projects frees that space for Machines.</li>
+<li><strong>Cleaner tree guides and selection.</strong> Indent guides stay gray across expanded, hovered, and selected rows, with horizontal branches for visible children and vertical lines ending at the last child. Hover and selection highlights stay inside the row while keeping indented areas clickable.</li>
+<li><strong>Project filter and sizing.</strong> The project filter is a search glass beside <code>＋</code> that expands on click. Project rows use the full width and folder labels match the Projects heading size.</li>
+<li><strong>Secretary Bot entry and board sidebar.</strong> The desktop tab now shows its icon with &#34;Secretary&#34;. Sending a message from the team board&#39;s Secretary sidebar keeps you on the board, prevents duplicate submissions, and restores your draft if sending fails.</li>
+</ul>
+<h3 id="v0-0-12-routing-quotas-and-deliverables">Routing, quotas, and deliverables<a class="hash" href="#v0-0-12-routing-quotas-and-deliverables" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Automatic tier model picker.</strong> Light, Standard, and Heavy tiers show a single Automatic option plus searchable concrete models grouped by provider (falling back to automatic rankings if the catalog is empty). The picker popup clears the other tier rows, and saving/canceling or clearing the last override restores defaults.</li>
+<li><strong>Consistent remaining quotas.</strong> Quota displays read as remaining percentages everywhere. Routing shows the tightest quota window with its scope (&#34;5h&#34; or &#34;Week&#34;), and Routing, Subscriptions, and the board apply the same expiration rule once a reset passes.</li>
+<li><strong>No automatic diff deliverables.</strong> Finished turns no longer generate automatic code-diff deliverables, and legacy automatic diffs are hidden from the Deliverables list, counts, and conversation history. Markdown files, explicitly shared patches, reviews, and checkpoints remain available.</li>
+</ul>
+<h3 id="v0-0-12-team-members-and-gateway">Team members and gateway<a class="hash" href="#v0-0-12-team-members-and-gateway" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Member recycling and dismiss.</strong> Default one-shot delegates go to sleep after their accepted done report finishes its turn, keeping their conversation, branch, and worktree. Reassigning wakes them back up, and long-lived delegates can still be requested. Leads can dismiss members they delegated, and the board and sidebar offer Dismiss and Close all idle.</li>
+<li><strong>Claude context accounting.</strong> The Claude bridge now reports each request&#39;s own input and cache counts instead of accumulating earlier omitted requests, preventing inflated context meters and premature compaction. Aggregate billing continues to be tracked separately.</li>
+<li><strong>Codex routed compaction.</strong> When Codex runs through <code>group/auto</code> or non-OpenAI routes, the gateway now returns a Codex-compatible compaction checkpoint instead of a plain reply.</li>
+<li><strong>No post-usage failover replay.</strong> Once an upstream provider reports positive token usage on a stream that fails before content, the gateway records and returns that failure instead of replaying the whole prompt on another account. Pre-usage failover still works.</li>
+<li><strong>Buttons and icons.</strong> Fixed missing icons on Add a review and recurring board tasks, and aligned hover hit geometry across shared buttons and side-question actions.</li>
+</ul>
+<h2 id="v0-0-11">0.0.11<a class="hash" href="#v0-0-11" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-09</em></p>
+<p>0.0.11 fixes things found while using 0.0.10 every day.</p>
+<h3 id="v0-0-11-two-things-change-when-you-update">Two things change when you update<a class="hash" href="#v0-0-11-two-things-change-when-you-update" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Finished turns fold.</strong> A turn that is over shows your message, one line (&#34;Worked for 4 min · 32 steps ›&#34;) and the answer. Click the line to open the steps. A failed or running turn stays open.</li>
+<li><strong>Bypass means bypass.</strong> Under Bypass nothing asks, not even for risky commands. Rules you wrote to refuse something still refuse, and an agent&#39;s own questions still come to you. If you want a safety net, choose the new <strong>Auto</strong> mode: only risky steps ask (for Claude Code, its own auto mode decides).</li>
+</ul>
+<h3 id="v0-0-11-faster-and-lighter">Faster and lighter<a class="hash" href="#v0-0-11-faster-and-lighter" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Much less CPU.</strong> The app held its memory under a fixed 64 MB limit while the Hub ran inside it, so Go&#39;s cleanup ran without a pause (230–470% CPU). The limit is gone on the desktop.</li>
+<li>Replies show as they stream; a side question shows at once with &#34;Answering…&#34;.</li>
+<li>Pictures in a conversation are kept up to 96 MB, and a conversation not looked at for 10 minutes lets go of its caches.</li>
+</ul>
+<h3 id="v0-0-11-approvals">Approvals<a class="hash" href="#v0-0-11-approvals" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>One press is enough.</strong> An answered card stays away until the Hub has answered; it came back for a moment, so one press looked lost.</li>
+<li>Changing the mode answers the requests the new mode allows.</li>
+<li>An answered approval is a small shield on its call&#39;s row, not a card repeating the command.</li>
+</ul>
+<h3 id="v0-0-11-conversations">Conversations<a class="hash" href="#v0-0-11-conversations" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>Pictures fold into a row of thumbnails; click one to open it in place, with zoom.</li>
+<li>In a row of side-by-side conversations each column has its own ✕, and there is one scroll bar.</li>
+<li>Queued messages sit on the composer&#39;s top edge.</li>
+<li>Secretary Bot suggestions have buttons to act on them.</li>
+<li>Reports a member sends its lead no longer reach your inbox; the lead answers to you.</li>
+</ul>
+<h3 id="v0-0-11-sidebar-and-pages">Sidebar and pages<a class="hash" href="#v0-0-11-sidebar-and-pages" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li>The places at the top stay put; only projects and machines scroll, under a line.</li>
+<li>The tree has indent guides, as in VS Code.</li>
+<li>A name you give an agent shows in the sidebar.</li>
+<li>A team whose task has no title of its own reads &#34;agent · start time&#34;, not the project&#39;s name again.</li>
+<li>New task: projects are a short list you can search, and a new project is named after its folder.</li>
+<li>The inbox shades a whole row under the pointer.</li>
+<li>Subscription sign-in: Sign in, then Cancel, under the tabs.</li>
+<li>Some buttons (Copy, Continue as its own conversation) had an empty space where their icon belonged.</li>
+<li>macOS full screen no longer shows an empty white bar at the top.</li>
+</ul>
 <h2 id="v0-0-10">0.0.10<a class="hash" href="#v0-0-10" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><em>2026-12-09</em></p>
 <p>0.0.10 fixes things found in 0.0.9. Nothing new to learn.</p>
 <h3 id="v0-0-10-claude-subscription-in-the-pool">Claude subscription in the pool<a class="hash" href="#v0-0-10-claude-subscription-in-the-pool" aria-hidden="true" tabindex="-1">#</a></h3>
 <ul>
@@ -89,6 +154,12 @@
 <li><strong>Routing.</strong> The Secretary Bot&#39;s requests are named for it in the request flow (they read &#34;Another conversation&#34;).</li>
 <li>One gap under every page&#39;s title, and the title&#39;s buttons in its row. Routing and Conversations are tidy in a narrow window with the sidebar open. Installed skills say what they do in your language. On the phone: a short conversation starts at the top, folded approvals show whole cards, an extension&#39;s long lists fold.</li>
 <li>Extensions: an archived repository is no longer among the popular.</li>
+</ul>
+<h3 id="v0-0-10-phone">Phone<a class="hash" href="#v0-0-10-phone" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul>
+<li><strong>Chat | Changes</strong> sits in the conversation&#39;s head row, beside the side-question button; it had a row of its own.</li>
+<li><strong>Sheets keep clear of the home indicator and the keyboard</strong>: the side question&#39;s message box and Add agent&#39;s buttons sat over it, and the review, fork and goal dialogs were wider than the screen.</li>
+<li><strong>The &#34;/&#34; and &#34;@&#34; menus float above the message box</strong> instead of opening inside it and stretching it (on the desktop too).</li>
 </ul>
 <h3 id="v0-0-10-not-verified-on-real-accounts">Not verified on real accounts<a class="hash" href="#v0-0-10-not-verified-on-real-accounts" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>The pool fixes above were made and tested against stand-in services, not the vendors&#39; own. If a subscription behaves oddly, Settings › Diagnostics › Report a problem copies what is needed.</p>
@@ -435,7 +506,7 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/changelog.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#v0-0-10">0.0.10</a><a href="#v0-0-10-claude-subscription-in-the-pool" class="h3">Claude subscription in the pool</a><a href="#v0-0-10-other-subscriptions-and-keys" class="h3">Other subscriptions and keys</a><a href="#v0-0-10-interface" class="h3">Interface</a><a href="#v0-0-10-not-verified-on-real-accounts" class="h3">Not verified on real accounts</a><a href="#v0-0-9">0.0.9</a><a href="#v0-0-9-when-you-update" class="h3">When you update</a><a href="#v0-0-9-extensions" class="h3">Extensions</a><a href="#v0-0-9-privacy" class="h3">Privacy</a><a href="#v0-0-9-new-task-sign-in" class="h3">New task &amp; sign-in</a><a href="#v0-0-9-subscriptions" class="h3">Subscriptions</a><a href="#v0-0-9-projects-devices" class="h3">Projects &amp; devices</a><a href="#v0-0-9-agents" class="h3">Agents</a><a href="#v0-0-9-fixed" class="h3">Fixed</a><a href="#v0-0-9-under-the-hood" class="h3">Under the hood</a><a href="#v0-0-9-known-limits" class="h3">Known limits</a><a href="#v0-0-8">0.0.8</a><a href="#v0-0-8-three-things-change-when-you-update" class="h3">Three things change when you update</a><a href="#v0-0-8-new" class="h3">New</a><a href="#v0-0-8-changed" class="h3">Changed</a><a href="#v0-0-8-fixed" class="h3">Fixed</a><a href="#v0-0-8-known-limits" class="h3">Known limits</a><a href="#v0-0-7">0.0.7</a><a href="#v0-0-7-two-things-change-when-you-update" class="h3">Two things change when you update</a><a href="#v0-0-7-new" class="h3">New</a><a href="#v0-0-7-changed" class="h3">Changed</a><a href="#v0-0-7-fixed" class="h3">Fixed</a><a href="#v0-0-7-known-limits" class="h3">Known limits</a><a href="#v0-0-6">0.0.6</a><a href="#v0-0-6-new" class="h3">New</a><a href="#v0-0-6-changed" class="h3">Changed</a><a href="#v0-0-6-fixed" class="h3">Fixed</a><a href="#v0-0-6-known-limits" class="h3">Known limits</a><a href="#v0-0-5">0.0.5</a><a href="#v0-0-5-new" class="h3">New</a><a href="#v0-0-5-changed" class="h3">Changed</a><a href="#v0-0-5-fixed" class="h3">Fixed</a><a href="#v0-0-5-known-limits" class="h3">Known limits</a><a href="#v0-0-4">0.0.4</a><a href="#v0-0-4-new" class="h3">New</a><a href="#v0-0-4-fixed" class="h3">Fixed</a><a href="#v0-0-3">0.0.3</a><a href="#v0-0-3-new" class="h3">New</a><a href="#v0-0-3-fixed" class="h3">Fixed</a><a href="#v0-0-2">0.0.2</a><a href="#v0-0-2-new" class="h3">New</a><a href="#v0-0-2-fixed" class="h3">Fixed</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#v0-0-12">0.0.12</a><a href="#v0-0-12-sidebar-and-secretary-bot" class="h3">Sidebar and Secretary Bot</a><a href="#v0-0-12-routing-quotas-and-deliverables" class="h3">Routing, quotas, and deliverables</a><a href="#v0-0-12-team-members-and-gateway" class="h3">Team members and gateway</a><a href="#v0-0-11">0.0.11</a><a href="#v0-0-11-two-things-change-when-you-update" class="h3">Two things change when you update</a><a href="#v0-0-11-faster-and-lighter" class="h3">Faster and lighter</a><a href="#v0-0-11-approvals" class="h3">Approvals</a><a href="#v0-0-11-conversations" class="h3">Conversations</a><a href="#v0-0-11-sidebar-and-pages" class="h3">Sidebar and pages</a><a href="#v0-0-10">0.0.10</a><a href="#v0-0-10-claude-subscription-in-the-pool" class="h3">Claude subscription in the pool</a><a href="#v0-0-10-other-subscriptions-and-keys" class="h3">Other subscriptions and keys</a><a href="#v0-0-10-interface" class="h3">Interface</a><a href="#v0-0-10-phone" class="h3">Phone</a><a href="#v0-0-10-not-verified-on-real-accounts" class="h3">Not verified on real accounts</a><a href="#v0-0-9">0.0.9</a><a href="#v0-0-9-when-you-update" class="h3">When you update</a><a href="#v0-0-9-extensions" class="h3">Extensions</a><a href="#v0-0-9-privacy" class="h3">Privacy</a><a href="#v0-0-9-new-task-sign-in" class="h3">New task &amp; sign-in</a><a href="#v0-0-9-subscriptions" class="h3">Subscriptions</a><a href="#v0-0-9-projects-devices" class="h3">Projects &amp; devices</a><a href="#v0-0-9-agents" class="h3">Agents</a><a href="#v0-0-9-fixed" class="h3">Fixed</a><a href="#v0-0-9-under-the-hood" class="h3">Under the hood</a><a href="#v0-0-9-known-limits" class="h3">Known limits</a><a href="#v0-0-8">0.0.8</a><a href="#v0-0-8-three-things-change-when-you-update" class="h3">Three things change when you update</a><a href="#v0-0-8-new" class="h3">New</a><a href="#v0-0-8-changed" class="h3">Changed</a><a href="#v0-0-8-fixed" class="h3">Fixed</a><a href="#v0-0-8-known-limits" class="h3">Known limits</a><a href="#v0-0-7">0.0.7</a><a href="#v0-0-7-two-things-change-when-you-update" class="h3">Two things change when you update</a><a href="#v0-0-7-new" class="h3">New</a><a href="#v0-0-7-changed" class="h3">Changed</a><a href="#v0-0-7-fixed" class="h3">Fixed</a><a href="#v0-0-7-known-limits" class="h3">Known limits</a><a href="#v0-0-6">0.0.6</a><a href="#v0-0-6-new" class="h3">New</a><a href="#v0-0-6-changed" class="h3">Changed</a><a href="#v0-0-6-fixed" class="h3">Fixed</a><a href="#v0-0-6-known-limits" class="h3">Known limits</a><a href="#v0-0-5">0.0.5</a><a href="#v0-0-5-new" class="h3">New</a><a href="#v0-0-5-changed" class="h3">Changed</a><a href="#v0-0-5-fixed" class="h3">Fixed</a><a href="#v0-0-5-known-limits" class="h3">Known limits</a><a href="#v0-0-4">0.0.4</a><a href="#v0-0-4-new" class="h3">New</a><a href="#v0-0-4-fixed" class="h3">Fixed</a><a href="#v0-0-3">0.0.3</a><a href="#v0-0-3-new" class="h3">New</a><a href="#v0-0-3-fixed" class="h3">Fixed</a><a href="#v0-0-2">0.0.2</a><a href="#v0-0-2-new" class="h3">New</a><a href="#v0-0-2-fixed" class="h3">Fixed</a></aside>
 </div>
 
 <footer><div class="wrap">

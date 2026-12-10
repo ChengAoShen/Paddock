@@ -2,7 +2,79 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.12 {#v0-0-12}
+
+*2026-12-10*
+
+0.0.12 tightens the sidebar, routing and quota displays, deliverables, member lifecycle, and gateway context/compaction handling.
+
+### Sidebar and Secretary Bot {#v0-0-12-sidebar-and-secretary-bot}
+
+- **Fixed section headers.** The Projects and Machines headings stay put while their lists scroll independently. When the project list is short, Machines follows closely below it; collapsing Projects frees that space for Machines.
+- **Cleaner tree guides and selection.** Indent guides stay gray across expanded, hovered, and selected rows, with horizontal branches for visible children and vertical lines ending at the last child. Hover and selection highlights stay inside the row while keeping indented areas clickable.
+- **Project filter and sizing.** The project filter is a search glass beside `＋` that expands on click. Project rows use the full width and folder labels match the Projects heading size.
+- **Secretary Bot entry and board sidebar.** The desktop tab now shows its icon with "Secretary". Sending a message from the team board's Secretary sidebar keeps you on the board, prevents duplicate submissions, and restores your draft if sending fails.
+
+### Routing, quotas, and deliverables {#v0-0-12-routing-quotas-and-deliverables}
+
+- **Automatic tier model picker.** Light, Standard, and Heavy tiers show a single Automatic option plus searchable concrete models grouped by provider (falling back to automatic rankings if the catalog is empty). The picker popup clears the other tier rows, and saving/canceling or clearing the last override restores defaults.
+- **Consistent remaining quotas.** Quota displays read as remaining percentages everywhere. Routing shows the tightest quota window with its scope ("5h" or "Week"), and Routing, Subscriptions, and the board apply the same expiration rule once a reset passes.
+- **No automatic diff deliverables.** Finished turns no longer generate automatic code-diff deliverables, and legacy automatic diffs are hidden from the Deliverables list, counts, and conversation history. Markdown files, explicitly shared patches, reviews, and checkpoints remain available.
+
+### Team members and gateway {#v0-0-12-team-members-and-gateway}
+
+- **Member recycling and dismiss.** Default one-shot delegates go to sleep after their accepted done report finishes its turn, keeping their conversation, branch, and worktree. Reassigning wakes them back up, and long-lived delegates can still be requested. Leads can dismiss members they delegated, and the board and sidebar offer Dismiss and Close all idle.
+- **Claude context accounting.** The Claude bridge now reports each request's own input and cache counts instead of accumulating earlier omitted requests, preventing inflated context meters and premature compaction. Aggregate billing continues to be tracked separately.
+- **Codex routed compaction.** When Codex runs through `group/auto` or non-OpenAI routes, the gateway now returns a Codex-compatible compaction checkpoint instead of a plain reply.
+- **No post-usage failover replay.** Once an upstream provider reports positive token usage on a stream that fails before content, the gateway records and returns that failure instead of replaying the whole prompt on another account. Pre-usage failover still works.
+- **Buttons and icons.** Fixed missing icons on Add a review and recurring board tasks, and aligned hover hit geometry across shared buttons and side-question actions.
+
+## 0.0.11 {#v0-0-11}
+
+*2026-12-09*
+
+0.0.11 fixes things found while using 0.0.10 every day.
+
+### Two things change when you update {#v0-0-11-two-things-change-when-you-update}
+
+- **Finished turns fold.** A turn that is over shows your message, one line ("Worked for 4 min · 32 steps ›") and the answer. Click the line to open the steps. A failed or running turn stays open.
+- **Bypass means bypass.** Under Bypass nothing asks, not even for risky commands. Rules you wrote to refuse something still refuse, and an agent's own questions still come to you. If you want a safety net, choose the new **Auto** mode: only risky steps ask (for Claude Code, its own auto mode decides).
+
+### Faster and lighter {#v0-0-11-faster-and-lighter}
+
+- **Much less CPU.** The app held its memory under a fixed 64 MB limit while the Hub ran inside it, so Go's cleanup ran without a pause (230–470% CPU). The limit is gone on the desktop.
+- Replies show as they stream; a side question shows at once with "Answering…".
+- Pictures in a conversation are kept up to 96 MB, and a conversation not looked at for 10 minutes lets go of its caches.
+
+### Approvals {#v0-0-11-approvals}
+
+- **One press is enough.** An answered card stays away until the Hub has answered; it came back for a moment, so one press looked lost.
+- Changing the mode answers the requests the new mode allows.
+- An answered approval is a small shield on its call's row, not a card repeating the command.
+
+### Conversations {#v0-0-11-conversations}
+
+- Pictures fold into a row of thumbnails; click one to open it in place, with zoom.
+- In a row of side-by-side conversations each column has its own ✕, and there is one scroll bar.
+- Queued messages sit on the composer's top edge.
+- Secretary Bot suggestions have buttons to act on them.
+- Reports a member sends its lead no longer reach your inbox; the lead answers to you.
+
+### Sidebar and pages {#v0-0-11-sidebar-and-pages}
+
+- The places at the top stay put; only projects and machines scroll, under a line.
+- The tree has indent guides, as in VS Code.
+- A name you give an agent shows in the sidebar.
+- A team whose task has no title of its own reads "agent · start time", not the project's name again.
+- New task: projects are a short list you can search, and a new project is named after its folder.
+- The inbox shades a whole row under the pointer.
+- Subscription sign-in: Sign in, then Cancel, under the tabs.
+- Some buttons (Copy, Continue as its own conversation) had an empty space where their icon belonged.
+- macOS full screen no longer shows an empty white bar at the top.
+
 ## 0.0.10 {#v0-0-10}
+
+*2026-12-09*
 
 0.0.10 fixes things found in 0.0.9. Nothing new to learn.
 
@@ -32,6 +104,12 @@ A point-by-point comparison with [magpie](https://github.com/yetone/magpie), who
 - **Routing.** The Secretary Bot's requests are named for it in the request flow (they read "Another conversation").
 - One gap under every page's title, and the title's buttons in its row. Routing and Conversations are tidy in a narrow window with the sidebar open. Installed skills say what they do in your language. On the phone: a short conversation starts at the top, folded approvals show whole cards, an extension's long lists fold.
 - Extensions: an archived repository is no longer among the popular.
+
+### Phone {#v0-0-10-phone}
+
+- **Chat | Changes** sits in the conversation's head row, beside the side-question button; it had a row of its own.
+- **Sheets keep clear of the home indicator and the keyboard**: the side question's message box and Add agent's buttons sat over it, and the review, fork and goal dialogs were wider than the screen.
+- **The "/" and "@" menus float above the message box** instead of opening inside it and stretching it (on the desktop too).
 
 ### Not verified on real accounts {#v0-0-10-not-verified-on-real-accounts}
 
