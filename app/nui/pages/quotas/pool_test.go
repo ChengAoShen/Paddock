@@ -2,6 +2,7 @@ package quotas
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -165,15 +166,32 @@ func TestPoolOffersNotPooled(t *testing.T) {
 // sign-in, for Claude.
 func TestPoolSignInOnHub(t *testing.T) {
 	src := &poolSample{Mock: client.NewMock(false), perm: "full"}
-	_, tt := poolApp(t, src, "/quotas", true)
+	a, tt := poolApp(t, src, "/quotas", true)
 	if err := tt.Click("Sign in on Mini"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Add a subscription or API key") || !shows(tt, "Sign in") || !shows(tt, "Cancel") ||
+	if !tt.HasText("Add a subscription or API key") ||
 		tt.HasText("You sign in here and the account is kept on Mini") || tt.HasText("Sign in opens the sign-in page in your browser") || addForm.vendor != "claude" {
 		t.Fatalf("%q", tt.Texts())
+	}
+	buttons := []string{}
+	for _, label := range tt.Texts() {
+		if label == "Sign in" || label == "Cancel" {
+			buttons = append(buttons, label)
+		}
+	}
+	// Texts includes the accessibility label and visible text for each button.
+	if !slices.Equal(buttons, []string{"Sign in", "Sign in", "Cancel", "Cancel"}) {
+		t.Fatalf("sign-in actions: %q", buttons)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if a.Router.Location() != "/quotas" || tt.HasText("Add a subscription or API key") {
+		t.Fatalf("Cancel left %q: %q", a.Router.Location(), tt.Texts())
 	}
 }
 
