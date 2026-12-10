@@ -544,7 +544,7 @@ var zhStrings = map[string]string{
 	"Scan code":                 "扫码",
 	"Scan with the Paddock app": "用手机上的 Paddock 扫码",
 	"Scheduled":                 "定时",
-	"Screenshots, documents and patches the agents shared": "Agent 分享的截图、文档和补丁",
+	"Screenshots, documents and pages the agents shared": "Agent 分享的截图、文档和页面",
 	"Scripts": "脚本",
 	"Search":  "搜索",
 	"Search agents, conversations, messages…": "搜索 Agent、对话、消息…",

@@ -89,22 +89,6 @@ func TestTeamHandoffChain(t *testing.T) {
 	}
 }
 
-// A session's diff (agentd's "Changes", at diff://<session>) is shown as
-// "改动" in Chinese, with no address under its title.
-func TestDiffDeliverableWords(t *testing.T) {
-	old := Lang()
-	setLang("zh")
-	defer func() { setLang(old) }()
-	w := &Workspace{}
-	(&Live{}).applyTeams(w, teamLayer{dlv: []TeamDeliverable{{ID: "d1", Session: "s1", URL: "diff://s1", Title: "Changes", Kind: "diff", Latest: 1}}}, nil, nil)
-	if len(w.Deliverables) != 1 {
-		t.Fatalf("deliverables %+v", w.Deliverables)
-	}
-	if d := w.Deliverables[0]; d.Title != "改动" || d.Path != "" {
-		t.Errorf("title %q path %q", d.Title, d.Path)
-	}
-}
-
 // The name given in Paddock, the presented mark, type, machine and
 // missing mark reach the page; the agent's own title is kept beside.
 func TestDeliverableFields(t *testing.T) {
@@ -112,6 +96,7 @@ func TestDeliverableFields(t *testing.T) {
 	(&Live{}).applyTeams(w, teamLayer{dlv: []TeamDeliverable{
 		{ID: "d1", Session: "s1", Path: "/w/r.md", Title: "Report", Label: "Weekly", Kind: "markdown", Type: "doc", Presented: true, Missing: true, Device: "local", Latest: 3},
 		{ID: "d2", Session: "s2", Path: "/w/t.csv", Kind: "file", Type: "data", Device: "studio", Latest: 1},
+		{ID: "legacy", Session: "s1", URL: "diff://s1", Title: "Changes", Kind: "diff", Latest: 1},
 	}}, nil, nil)
 	if len(w.Deliverables) != 2 {
 		t.Fatalf("deliverables %+v", w.Deliverables)

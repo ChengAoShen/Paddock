@@ -31,8 +31,6 @@ func mockFile(id string) []byte {
 		b = threatPDF()
 	case "d-notes":
 		b = []byte(designNotes)
-	case "d-diff":
-		b = []byte(strings.TrimLeft(sampleDiff, "\n"))
 	case "d-code":
 		b = []byte(sampleCode)
 	case "d-proto":
@@ -62,8 +60,6 @@ func mockMime(id string) string {
 		return "text/csv; charset=utf-8"
 	case "d-scratch":
 		return "text/plain; charset=utf-8"
-	case "d-diff":
-		return "text/x-diff; charset=utf-8"
 	case "d-code":
 		return "text/plain; charset=utf-8"
 	case "d-proto":
@@ -268,28 +264,6 @@ field first (discoverable credentials), and keep the password form as it is.
 - Conditional UI (autofill) is a follow-up; it needs the email field.
 
 > Browsers without WebAuthn get the password form only; nothing changes for them.
-`
-
-const sampleDiff = `
---- a/internal/auth/passkey.go
-+++ b/internal/auth/passkey.go
-@@ -38,9 +38,15 @@ func (p *Passkeys) BeginLogin(ctx context.Context) (*Challenge, error) {
- // FinishLogin verifies the assertion and returns the user it signs in.
- func (p *Passkeys) FinishLogin(ctx context.Context, id string, resp []byte) (*User, error) {
-+	ch, ok := p.challenges.Take(id)
-+	if !ok {
-+		return nil, ErrUnknownChallenge
-+	}
-+	if time.Now().After(ch.Expires) {
-+		return nil, ErrChallengeExpired
-+	}
- 	cred, err := p.rp.Verify(ctx, id, resp)
- 	if err != nil {
- 		return nil, ErrBadAssertion
- 	}
--	return p.userFor(ctx, cred)
-+	return p.userFor(ctx, cred.WithCounter(ch.Counter))
- }
 `
 
 const sampleCode = `package pool

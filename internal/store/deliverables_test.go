@@ -113,6 +113,41 @@ func TestEditDeliverable(t *testing.T) {
 	}
 }
 
+func TestListDeliverablesExcludesTurnDiffs(t *testing.T) {
+	s := open(t)
+	for _, tc := range []struct {
+		path, url, kind, source string
+	}{
+		{url: "diff://s", kind: "diff", source: "auto"},
+		{path: "/w/fix.patch", kind: "file", source: "present"},
+		{path: "/w/fix.diff", kind: "diff", source: "message"},
+		{url: "https://example.test/fix.diff", kind: "url", source: "publish"},
+	} {
+		d := Deliverable{Team: "t", Session: "s", Path: tc.path, URL: tc.url, Kind: tc.kind}
+		if _, _, err := s.AddDeliverable(d, Version{Hash: "content", Source: tc.source}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []DeliverableFilter{{Team: "t"}, {Session: "s", Hidden: true}, {Show: "presented"}, {Show: "other"}} {
+		ds, err := s.ListDeliverables(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 3
+		if f.Show == "other" {
+			want = 0
+		}
+		if len(ds) != want {
+			t.Errorf("%+v: got %+v, want %d deliverables", f, ds, want)
+		}
+		for _, d := range ds {
+			if d.URL == "diff://s" {
+				t.Errorf("%+v: listed legacy turn diff", f)
+			}
+		}
+	}
+}
+
 func TestTypeOf(t *testing.T) {
 	for _, c := range []struct{ path, url, kind, want string }{
 		{"/a/x.md", "", "markdown", "doc"}, {"/a/x.pdf", "", "pdf", "doc"}, {"/a/notes.txt", "", "file", "doc"},

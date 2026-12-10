@@ -336,25 +336,22 @@ func TestTeamFlow(t *testing.T) {
 		t.Errorf("sub-agent %+v", sub)
 	}
 
-	// Deliverables: alice's notes (auto-detected, then presented with a
-	// title), and the workers' diffs.
+	// Alice's notes are the team's only deliverable.
+	e.idle(t, a.ID, 1)
+	e.idle(t, b.ID, 1)
 	var ds []store.Deliverable
 	e.get(t, "/v1/deliverables?team="+ts.ID, &ds)
 	var notes store.Deliverable
-	diffs := 0
 	for _, d := range ds {
 		if strings.HasSuffix(d.Path, "notes.md") {
 			notes = d
-		}
-		if d.Kind == "diff" {
-			diffs++
 		}
 	}
 	if notes.ID == "" || notes.Title != "Alice's notes" || notes.Kind != "markdown" || notes.Latest != 1 {
 		t.Fatalf("notes deliverable %+v (all %+v)", notes, ds)
 	}
-	if diffs == 0 {
-		t.Error("no diff deliverable")
+	if len(ds) != 1 {
+		t.Errorf("expected only notes, got %+v", ds)
 	}
 	res, err := http.Get(e.api.URL + "/v1/deliverables/" + notes.ID + "/content")
 	if err != nil {
@@ -366,15 +363,22 @@ func TestTeamFlow(t *testing.T) {
 		t.Errorf("content %q %s", body, res.Header.Get("Content-Type"))
 	}
 
+	// Simulate a saved turn diff from an earlier release.
+	if _, _, err := e.h.db.AddDeliverable(store.Deliverable{Team: ts.ID, Session: a.ID, Kind: "diff", URL: "diff://" + a.ID}, store.Version{Hash: "legacy-diff", Source: "auto"}); err != nil {
+		t.Fatal(err)
+	}
 	// Board status and the event streams.
 	e.get(t, "/v1/teams/"+ts.ID, &ts)
-	if ts.State != "done" || len(ts.Members) != 3 || ts.Messages < 5 || ts.Deliverables < 2 {
+	if ts.State != "done" || len(ts.Members) != 3 || ts.Messages < 5 || ts.Deliverables != 1 {
 		t.Errorf("status %+v", ts)
 	}
 	evs, _ := e.h.db.TeamEvents(ts.ID, 0)
 	kinds := map[string]int{}
 	for _, ev := range evs {
 		kinds[ev.Kind]++
+		if ev.Kind == "deliverable" && strings.Contains(string(ev.Data), "diff://") {
+			t.Errorf("turn emitted a diff deliverable: %s", ev.Data)
+		}
 	}
 	for _, k := range []string{"member", "message", "report", "deliverable", "subagent", "status", "waiting"} {
 		if kinds[k] == 0 {

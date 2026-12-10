@@ -330,7 +330,6 @@ func seed(now time.Time) *mockState {
 		{ID: "d-code", TaskID: "t-flaky", SessionID: "a-flaky", Agent: "Lead", Icon: "codex", Title: "poll.go (fixed)", Kind: "code", Path: "internal/pool/poll.go", Mime: "text/x-go", Version: 1, Created: ago(2 * time.Hour), Presented: true},
 		{ID: "d-pricing", TaskID: "t-pricing", SessionID: "a-pv-agy", Agent: "Variant B", Icon: "antigravity", Title: "Pricing variant B", Kind: "image", Path: "screenshots/pricing-b.png", Mime: "image/png", Version: 1, Created: ago(9 * m), Presented: true},
 		{ID: "d-rollout", TaskID: "t-passkey", SessionID: "a-lead", Agent: "Lead", Icon: "claudecode", Title: "Rollout checklist", Kind: "markdown", Path: "docs/rollout.md", Mime: "text/markdown", Version: 2, Created: ago(32 * m), Presented: true, Missing: true},
-		{ID: "d-diff", TaskID: "t-passkey", SessionID: "a-backend", Agent: "Backend", Icon: "codex", Title: "passkey.go changes", Kind: "diff", Path: "internal/auth/passkey.go", Mime: "text/x-diff", Version: 1, Created: ago(2 * m)},
 		{ID: "d-toolshot", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Screenshot", Kind: "image", Mime: "image/png", Version: 1, Created: ago(12 * m)},
 		{ID: "d-scratch", TaskID: "t-passkey", SessionID: "a-backend", Agent: "Backend", Icon: "codex", Title: "webauthn-notes.txt", Kind: "code", Path: "tmp/webauthn-notes.txt", Mime: "text/plain", Version: 1, Created: ago(15 * m)},
 	}

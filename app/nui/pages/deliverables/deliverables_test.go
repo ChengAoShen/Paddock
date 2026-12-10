@@ -75,7 +75,7 @@ func TestDeliverablesChinese(t *testing.T) {
 	_, tt := zhApp(t, "/deliverables", 1440)
 	others = true
 	frames(tt)
-	for _, s := range []string{"图片", "文档", "改动", "网址", "截图", "3 分钟前", "3 个版本"} {
+	for _, s := range []string{"图片", "文档", "Agent 分享的截图、文档和页面", "网址", "截图", "3 分钟前", "3 个版本"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -114,7 +114,7 @@ func TestDeliverablesDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt)
-	for _, s := range []string{"passkey.go 改动", "webauthn-notes.txt", "截图", "设计笔记"} {
+	for _, s := range []string{"webauthn-notes.txt", "截图", "设计笔记"} {
 		if !slices.Contains(tt.Texts(), s) {
 			t.Errorf("with other files: no %q", s)
 		}

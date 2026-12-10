@@ -264,7 +264,7 @@ func convOptions(w *client.Workspace) []nui.Option {
 func othersToggle(c *ui.Context) {
 	k := nui.Tok(c)
 	b := ui.ButtonBase(c).Height(32).Padding(0, 10, 0, 8).Gap(6).Radius(nui.RBtn).Shrink(0).
-		Label(nui.T("Other files")).Tooltip(nui.T("Files tools wrote, images from tools, a turn's changes"))
+		Label(nui.T("Other files")).Tooltip(nui.T("Files tools wrote, images from tools"))
 	if b.Hovered() {
 		b.Background(k.Hover)
 	}
@@ -287,9 +287,9 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	items := shown(w)
 	if p.Phone {
 		nui.PhoneTitle(c, p, nui.T("Deliverables"))
-		nui.Muted(c, nui.T("Screenshots, documents and patches the agents shared")).Wrap()
+		nui.Muted(c, nui.T("Screenshots, documents and pages the agents shared")).Wrap()
 	} else {
-		nui.PageHead(c, nui.T("Deliverables"), nui.T("Screenshots, documents and patches the agents shared"), nil)
+		nui.PageHead(c, nui.T("Deliverables"), nui.T("Screenshots, documents and pages the agents shared"), nil)
 	}
 	controls(c, p, w, len(items))
 	if len(items) == 0 {
