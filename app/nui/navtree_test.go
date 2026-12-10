@@ -128,27 +128,41 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 					if machine.X != project.X || machine.W != project.W {
 						t.Errorf("project %v and machine %v have different widths or insets", project, machine)
 					}
-					if parent.X <= project.X || selected.X <= parent.X || other.X != selected.X {
-						t.Fatalf("row indent project=%v lead=%v members=%v/%v", project, parent, selected, other)
-					}
 					for _, r := range []ui.Rect{parent, selected, other} {
-						if r.X+r.W != project.X+project.W {
-							t.Errorf("row %v has a different right edge from project %v", r, project)
+						if r.X != project.X || r.W != project.W {
+							t.Errorf("row %v has a different hit area from project %v", r, project)
 						}
 					}
 					img := tt.Image()
-					guideX, tickY := int(parent.X)+8, int(last.Y+last.H/2)-1
+					const memberIndent, guideOffset = 34, 28
+					guideX, tickY := int(project.X)+guideOffset, int(last.Y+last.H/2)-1
 					guide := img.At(guideX, tickY)
 					if img.At(guideX+3, tickY) != guide || img.At(guideX, tickY-3) != guide || img.At(guideX, tickY+3) == guide {
 						t.Error("the last branch must join its tick and end at the row center")
 					}
 					hover(selected)
 					hovered := tt.Image()
-					for _, x := range []int{guideX, guideX + 3, int(selected.X) + 2, int(selected.X+selected.W) - 2} {
+					for _, x := range []int{guideX, guideX + 3, int(selected.X) + memberIndent + 2, int(selected.X+selected.W) - 2} {
 						y := int(selected.Y+selected.H/2) - 1
 						if img.At(x, y) != hovered.At(x, y) {
 							t.Errorf("hover changed the selected row or its guide at (%d, %d)", x, y)
 						}
+					}
+					// Clicking the indentation still opens the row, while its
+					// hover fill starts to the right of the guide.
+					hoverOther := tt.Image()
+					tt.Move(other.X+2, other.Y+other.H/2)
+					tt.Frame()
+					indentHover := tt.Image()
+					y := int(other.Y + other.H/2)
+					if indentHover.At(int(other.X)+2, y) != hoverOther.At(int(other.X)+2, y) ||
+						indentHover.At(int(other.X)+memberIndent+3, y) == hoverOther.At(int(other.X)+memberIndent+3, y) {
+						t.Error("hover from the indent should shade the content bounds")
+					}
+					tt.ClickAt(other.X+2, other.Y+other.H/2)
+					tt.Frame()
+					if a.Router.Path() != "/session/a-frontend" {
+						t.Errorf("clicking the indent did not open the row: %s", a.Router.Path())
 					}
 				}
 				fold := func(r ui.Rect, x float32) {

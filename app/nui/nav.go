@@ -731,15 +731,15 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 		name = "⑂ " + name
 	}
 	group.Children(func() {
-		row := ui.ButtonBase(c).Height(rowHeight).Margin(0, 0, 0, indent).Padding(0, 8, 0, 0).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0).Label(name)
+		row := ui.ButtonBase(c).Height(rowHeight).Padding(0, 8, 0, indent).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0).Label(name)
 		node := NodeOfAgent(w, ag)
 		row.PopoverMenu(a.NodeMenu(node), ContextLook(c))
 		a.HoverCard(c, row, node)
 		on := cur == ag.ID
 		if on {
-			row.Background(k.AccentSoft).TextColor(k.AccentInk)
+			treeRowFill(row, indent, k.AccentSoft).TextColor(k.AccentInk)
 		} else if row.Hovered() {
-			row.Background(k.Hover)
+			treeRowFill(row, indent, k.Hover)
 		}
 		row.Children(func() {
 			label := T("Expand")
@@ -847,6 +847,17 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 	})
 }
 
+// Inset the paint while preserving the full row's input and anchor bounds.
+func treeRowFill(row ui.Element, indent float32, color ui.Color) ui.Element {
+	return row.Draw(func(p *ui.Painter, r ui.Rect) {
+		r.X += indent
+		r.W -= indent
+		if r.W > 0 {
+			p.Fill(r, color, RItem)
+		}
+	})
+}
+
 type treeBranch struct {
 	x    float32
 	last bool
@@ -900,10 +911,10 @@ func (a *App) finishedRow(c *ui.Context, k *Tokens, v *treeView, parent string, 
 	const rowHeight = 26
 	branch.last = !open
 	treeChild(c.Key("fin:"+parent), k, branch, indent, rowHeight).Children(func() {
-		row := ui.ButtonBase(c).Height(rowHeight).Margin(0, 0, 0, indent).Padding(0, 8, 0, 0).Gap(6).Radius(RItem).
+		row := ui.ButtonBase(c).Height(rowHeight).Padding(0, 8, 0, indent).Gap(6).Radius(RItem).
 			Justify(ui.Start).MinWidth(0).Label(label).TextColor(k.Text3)
 		if row.Hovered() {
-			row.Background(k.Hover).TextColor(k.Text2)
+			treeRowFill(row, indent, k.Hover).TextColor(k.Text2)
 		}
 		tw := false
 		row.Children(func() {

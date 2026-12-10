@@ -851,7 +851,7 @@ func (a *App) SplitLinks(c *ui.Context, w *client.Workspace, id string, indent f
 		b := ui.ButtonBase(c.Key("split:"+x.ID)).Height(22).Padding(0, 8, 0, indent).Gap(5).Radius(RItem).Justify(ui.Start).
 			TextColor(k.Text3).Tooltip(T("Split out into its own tree"))
 		if b.Hovered() {
-			b.Background(k.Hover).TextColor(k.AccentInk)
+			treeRowFill(b, indent, k.Hover).TextColor(k.AccentInk)
 		}
 		b.Children(func() {
 			Icon(c, "cut", 11)

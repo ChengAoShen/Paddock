@@ -79,7 +79,7 @@ func TestFoldedRowShowsBelow(t *testing.T) {
 		t.Fatal("no row")
 	}
 	// The twisty, at the row's indent (r is the row: its label).
-	tt.ClickAt(r.X+8, r.Y+r.H/2)
+	tt.ClickAt(r.X+27, r.Y+r.H/2)
 	tt.Move(800, 600) // off the row: hovered, its ＋ and ⋯ take the count's place
 	tt.Frame()
 	tt.Frame()

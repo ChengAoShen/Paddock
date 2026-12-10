@@ -71,7 +71,7 @@ func TestTreeShots(t *testing.T) {
 		return func(t *testing.T, a *nui.App, tt *ui.Tester) {
 			for _, x := range tt.AccessAll() {
 				if x.Name == name && x.Bounds.X < nui.NavW {
-					tt.ClickAt(x.Bounds.X+8, x.Bounds.Y+x.Bounds.H/2) // its twisty
+					tt.ClickAt(x.Bounds.X+27, x.Bounds.Y+x.Bounds.H/2) // its twisty
 					tt.Move(900, 600)
 					return
 				}
