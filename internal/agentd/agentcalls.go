@@ -226,6 +226,7 @@ func (s *Session) agentGrant(a *Approval, v verdict) {
 	s.mu.Unlock()
 	s.publish(EventMode, ev)
 	s.save()
+	s.redecidePending()
 }
 
 // wait queues a and waits for its answer (or ctx).

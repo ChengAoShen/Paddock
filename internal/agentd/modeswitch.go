@@ -81,7 +81,33 @@ func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *
 	s.mu.Unlock()
 	s.publish(EventMode, ev)
 	s.save()
+	s.redecidePending()
 	return s.Meta(), nil
+}
+
+// redecidePending answers the session's waiting permission requests that
+// its mode now answers: switched to bypass while cards wait, they go
+// ahead instead of still asking the person. What the guard flags, the
+// agent's questions and mode requests keep waiting (decide never answers
+// them).
+func (s *Session) redecidePending() {
+	meta := s.Meta()
+	avail := s.availModes()
+	s.m.mu.Lock()
+	var list []*Approval
+	for _, a := range s.m.approvals {
+		if a.Session == meta.ID && a.ext == nil && a.Type == ApprovalPermission {
+			list = append(list, a)
+		}
+	}
+	s.m.mu.Unlock()
+	for _, a := range list {
+		v := s.m.decide(meta, a, s.agent, avail)
+		if v == nil || s.m.takeApproval(a.ID) == nil {
+			continue
+		}
+		a.ch <- *v
+	}
 }
 
 // grant switches to mode for d (0: until the task ends or revoke).
