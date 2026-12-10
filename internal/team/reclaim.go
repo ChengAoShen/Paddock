@@ -148,25 +148,48 @@ func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 	}
 	var stopped []string
 	for _, t := range teams {
-		all, _ := h.db.TeamSessions(t.ID)
-		for _, x := range all {
-			meta, err := h.m.Session(x.ID)
-			if err != nil || !h.reclaimable(x, meta) {
-				continue
-			}
-			if why := h.keepAwake(ctx, x, meta, now, idle); why != "" {
-				continue
-			}
-			if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
-				h.log.Info("idle stop", "session", x.ID, "err", err)
-				continue
-			}
-			h.log.Info("stopped an idle team member", "session", x.ID, "name", x.Name, "idle", idle)
-			h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
-			stopped = append(stopped, x.ID)
-		}
+		stopped = append(stopped, h.sleepIdle(ctx, t.ID, now, idle, false)...)
 	}
 	return stopped
+}
+
+// sleepIdle stops a team's members that may sleep at now, idle being how
+// long they must have been idle (0: any idle one); dryRun only lists them.
+func (h *Hub) sleepIdle(ctx context.Context, team string, now time.Time, idle time.Duration, dryRun bool) []string {
+	var out []string
+	all, _ := h.db.TeamSessions(team)
+	for _, x := range all {
+		meta, err := h.m.Session(x.ID)
+		if err != nil || !h.reclaimable(x, meta) {
+			continue
+		}
+		if why := h.keepAwake(ctx, x, meta, now, idle); why != "" {
+			continue
+		}
+		if dryRun {
+			out = append(out, x.ID)
+			continue
+		}
+		if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
+			h.log.Info("idle stop", "session", x.ID, "err", err)
+			continue
+		}
+		h.log.Info("stopped an idle team member", "session", x.ID, "name", x.Name, "idle", idle)
+		h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
+		out = append(out, x.ID)
+	}
+	return out
+}
+
+// SleepIdleNow puts every member of a team that is idle with nothing
+// pending to sleep at once, whatever the idle time (the person's "Stop
+// idle agents"): as the idle stop does, its conversation, branch and
+// worktree stay, and a message wakes it. dryRun lists them only.
+func (h *Hub) SleepIdleNow(ctx context.Context, team string, dryRun bool) ([]string, error) {
+	if _, err := h.db.Team(team); err != nil {
+		return nil, notFound(err)
+	}
+	return h.sleepIdle(ctx, team, time.Now(), 0, dryRun), nil
 }
 
 // reclaimLoop runs ReclaimIdle every minute until the Hub closes.
@@ -424,6 +447,7 @@ func (h *Hub) purgeWorktrees(ids []string) []MemberWorktree {
 //	GET  /v1/reclaim                      ReclaimSettings
 //	PUT  /v1/reclaim                      ReclaimSettings: set them
 //	POST /v1/teams/{id}/worktrees/clean   CleanRequest → CleanResult
+//	POST /v1/teams/{id}/sleep-idle        {dry_run} → {sessions}: put idle members to sleep now
 func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/reclaim", func(w http.ResponseWriter, r *http.Request) {
 		s := h.reclaimSettings()
@@ -448,5 +472,15 @@ func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 		}
 		v, err := h.CleanWorktrees(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
 		reply(w, v, err)
+	})
+	mux.HandleFunc("POST /v1/teams/{id}/sleep-idle", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			DryRun bool `json:"dry_run"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		ids, err := h.SleepIdleNow(context.WithoutCancel(r.Context()), r.PathValue("id"), req.DryRun)
+		reply(w, map[string][]string{"sessions": append([]string{}, ids...)}, err)
 	})
 }

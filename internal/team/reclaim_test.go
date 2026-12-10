@@ -404,3 +404,31 @@ func TestCleanRefusesForeignPath(t *testing.T) {
 		t.Errorf("a refused removal stopped the worker: %s", m.Status)
 	}
 }
+
+// "Stop idle agents" puts a team's idle members to sleep at once, without
+// waiting for the idle time; never the lead. A dry run only counts them.
+func TestSleepIdleNow(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	ts, w := delegatedTeam(t, e, repo)
+	if got, err := e.h.SleepIdleNow(ctx, ts.ID, true); err != nil || len(got) != 1 || got[0] != w.ID {
+		t.Fatalf("dry run %v %v, want the worker", got, err)
+	}
+	if meta, _ := e.m.Session(w.ID); meta.Status != agentd.StatusIdle {
+		t.Fatalf("a dry run stopped it: %s", meta.Status)
+	}
+	if got, err := e.h.SleepIdleNow(ctx, ts.ID, false); err != nil || len(got) != 1 || got[0] != w.ID {
+		t.Fatalf("stopped %v %v", got, err)
+	}
+	meta, _ := e.m.Session(w.ID)
+	if meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
+		t.Fatalf("worker %s %q", meta.Status, meta.StopReason)
+	}
+	if lm, _ := e.m.Session(ts.Lead); lm.Status != agentd.StatusIdle {
+		t.Fatalf("lead %s", lm.Status)
+	}
+	if _, err := e.h.SleepIdleNow(ctx, "t_nope", true); err == nil {
+		t.Fatal("no error for a team that is not there")
+	}
+}
