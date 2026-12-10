@@ -37,13 +37,24 @@ func NewSourceBackend(src client.Source, p Platform) *SourceBackend {
 	b := &SourceBackend{src: src, settings: s, platform: p, subs: map[int]func(Event){}}
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
+	// Register before returning so the first workspace read cannot race
+	// past subscription setup and miss a subsequent change.
+	changes := src.Changes(ctx)
 	go func() {
-		for ch := range src.Changes(ctx) {
-			e := Event{Kind: EventWorkspace}
-			if ch.Kind == "session" {
-				e = Event{Kind: EventSession, SessionID: ch.SessionID}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ch, ok := <-changes:
+				if !ok {
+					return
+				}
+				e := Event{Kind: EventWorkspace}
+				if ch.Kind == "session" {
+					e = Event{Kind: EventSession, SessionID: ch.SessionID}
+				}
+				b.emit(e)
 			}
-			b.emit(e)
 		}
 	}()
 	return b

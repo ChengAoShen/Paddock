@@ -136,18 +136,22 @@ func TestGraphAddDraftAndLaunch(t *testing.T) {
 // role items, and a phone gets no background menu.
 func TestGraphDraftTreeHead(t *testing.T) {
 	_, m, tt, s0 := newAdvisorApp(t)
-	if _, err := m.PutDraft(t.Context(), client.Draft{Name: "Planner", Program: "claude", Dir: "/tmp/newproj"}); err != nil {
+	// This change comes from the source, so the graph must receive it
+	// through the backend's change subscription.
+	draft, err := m.PutDraft(t.Context(), client.Draft{Name: "Planner", Program: "claude", Dir: "/tmp/newproj"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	settle(tt, func() bool {
-		return len(s0.L.Groups) > 0 && len(client.DraftAgents(mustWS(t, m))) > 0 && s0.L.ByID["d-1"] != nil
-	})
 	var tree *Group
-	for _, gr := range s0.L.Groups {
-		if gr.Level == "tree" && client.IsDraftTask(gr.TaskID) {
-			tree = gr
+	settle(tt, func() bool {
+		for _, gr := range s0.L.Groups {
+			if gr.Level == "tree" && gr.TaskID == "draft:"+draft.ID {
+				tree = gr
+				return true
+			}
 		}
-	}
+		return false
+	})
 	if tree == nil {
 		t.Fatal("no tree for the drafts")
 	}
