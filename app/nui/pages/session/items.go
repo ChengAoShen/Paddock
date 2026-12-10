@@ -582,7 +582,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 							texts = append(texts, x.text)
 						}
 						own.Text = strings.Join(texts, "\n\n")
-						userBubble(c, p, &own)
+						userBubble(c, p, st, &own)
 					})
 					return
 				}
@@ -609,12 +609,12 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				if task != "" || len(it.Images) > 0 || len(it.Files) > 0 {
 					own := *it
 					own.Text = task
-					userBubble(c, p, &own)
+					userBubble(c, p, st, &own)
 				}
 			})
 			return
 		}
-		userBubble(c, p, it)
+		userBubble(c, p, st, it)
 	case "agent":
 		// A goal's echo and verdict are Paddock's machinery: the goal's
 		// prompt above is its quiet line already (one per round), the
@@ -676,7 +676,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			reviewCard(c, p, st, it)
 		}
 	case "deliverable":
-		deliverable(c, p, w, it)
+		deliverable(c, p, st, w, it)
 	case "permission":
 		if w != nil {
 			for _, ap := range w.Approvals {
@@ -762,14 +762,14 @@ func b2f(b bool) float32 {
 // userBubble is the person's message (.bubble.user): text in the accent,
 // its images and the files it attached. One sent while the agent worked
 // and read by that turn says so under it.
-func userBubble(c *ui.Context, p *nui.Page, it *client.Item) {
+func userBubble(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 	if !it.Steered {
-		userBubbleBody(c, p, it)
+		userBubbleBody(c, p, st, it)
 		return
 	}
 	k := nui.Tok(c)
 	ui.Column(c).Gap(3).Children(func() {
-		userBubbleBody(c, p, it)
+		userBubbleBody(c, p, st, it)
 		ui.Row(c).Justify(ui.End).Gap(4).AlignItems(ui.Center).Children(func() {
 			nui.Icon(c, "bolt", 11).TextColor(k.Text3)
 			nui.Faint(c, nui.T("Sent while working"))
@@ -777,7 +777,7 @@ func userBubble(c *ui.Context, p *nui.Page, it *client.Item) {
 	})
 }
 
-func userBubbleBody(c *ui.Context, p *nui.Page, it *client.Item) {
+func userBubbleBody(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 	k := nui.Tok(c)
 	ui.Row(c).Justify(ui.End).Children(func() {
 		ui.Column(c).MaxWidthPercent(70).Padding(10, 14).Gap(8).Radius(16, 16, 4, 16).Background(k.Accent).
@@ -785,9 +785,13 @@ func userBubbleBody(c *ui.Context, p *nui.Page, it *client.Item) {
 			if it.Text != "" {
 				ui.Text(c, it.Text).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.AccentFG)
 			}
-			for i, im := range it.Images {
-				ref := imageRef(im)
-				ui.Box(c.Key(i)).MaxWidth(220).Radius(10).Clip().Border(1, ui.RGBA(255, 255, 255, .5)).Children(func() {
+			refs := imageRefs(nil, it.Images)
+			for i, ref := range refs {
+				b := ui.ButtonBase(c.Key(i)).MaxWidth(220).Radius(10).Clip().Border(1, ui.RGBA(255, 255, 255, .5)).Label(nui.T("Image")).Tooltip(nui.T("Open larger"))
+				if b.Clicked() {
+					st.openImage(refs, i)
+				}
+				b.Children(func() {
 					picView(c, p, ref, 220, 140)
 				})
 			}
@@ -808,7 +812,7 @@ func userBubbleBody(c *ui.Context, p *nui.Page, it *client.Item) {
 
 // deliverable is a deliverable inline (.inlinedlv): a thumbnail of an
 // image, else its kind's icon; it opens in the deliverables page.
-func deliverable(c *ui.Context, p *nui.Page, w *client.Workspace, it *client.Item) {
+func deliverable(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *client.Item) {
 	k := nui.Tok(c)
 	if w == nil {
 		return
@@ -823,7 +827,7 @@ func deliverable(c *ui.Context, p *nui.Page, w *client.Workspace, it *client.Ite
 		return
 	}
 	if dl.Kind == "image" {
-		inlineImage(c, p, dl)
+		inlineImage(c, p, st, dl)
 		return
 	}
 	b := nui.Frost(c, ui.ButtonBase(c)).Padding(8).Gap(10).Radius(nui.RCard).Justify(ui.Start).Label(dl.Title)
@@ -851,15 +855,14 @@ func deliverable(c *ui.Context, p *nui.Page, w *client.Workspace, it *client.Ite
 }
 
 // inlineImage is an image deliverable shown as the picture itself, as large
-// as the column allows up to 360 high; a click opens it in the deliverables
-// page. (An image a message names comes after the message.)
-func inlineImage(c *ui.Context, p *nui.Page, dl *client.Deliverable) {
+// as the column allows up to 360 high; a click opens the image viewer.
+func inlineImage(c *ui.Context, p *nui.Page, st *state, dl *client.Deliverable) {
 	k := nui.Tok(c)
 	ref := "dlv:" + dl.ID
 	pic := pictureOf(p, ref)
 	b := ui.ButtonBase(c).Radius(10).Clip().Border(1, k.Hairline).MaxWidthPercent(100).Label(dl.Title).Tooltip(dl.Title)
 	if b.Clicked() {
-		p.Go("/deliverables/" + dl.ID)
+		st.openImage([]string{ref}, 0)
 	}
 	b.Children(func() {
 		w, h := float32(0), float32(0)

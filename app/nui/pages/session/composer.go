@@ -684,7 +684,7 @@ func sentBubble(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 	k := nui.Tok(c)
 	ui.Column(c).Gap(4).Children(func() {
 		it := &client.Item{Kind: "user", Text: m.text}
-		ui.Column(c).Opacity(.6).Children(func() { userBubbleBody(c, p, it) })
+		ui.Column(c).Opacity(.6).Children(func() { userBubbleBody(c, p, st, it) })
 		if n := len(m.ats.List); n > 0 && m.text == "" {
 			ui.Row(c).Justify(ui.End).Children(func() { nui.Faint(c, nui.T("{0} attachments", n)) })
 		}

@@ -22,7 +22,7 @@ func TestLinkLocalImages(t *testing.T) {
 }
 
 // A message that names an image file shows its alt text as a link, and the
-// picture follows it as the deliverable; a click opens the deliverable.
+// picture follows it and opens in the viewer.
 func TestMessageImageShownAfterMessage(t *testing.T) {
 	a, _ := newApp(t, "/session/a-frontend", false)
 	tt := ui.NewTester(a.View, 1440, 1500)
@@ -41,6 +41,13 @@ func TestMessageImageShownAfterMessage(t *testing.T) {
 	}
 	if err := tt.Click("Sign-in with passkey (screenshot)"); err != nil {
 		t.Fatalf("no picture: %v", err)
+	}
+	tt.Frame()
+	if got := a.Router.Path(); got != "/session/a-frontend" || states["a-frontend"].zoom != "dlv:d-shot" {
+		t.Fatalf("inline click changed route or missed the viewer: %q, %q", got, states["a-frontend"].zoom)
+	}
+	if err := tt.Click("Open in Deliverables"); err != nil {
+		t.Fatal(err)
 	}
 	tt.Frame()
 	if got := a.Router.Path(); got != "/deliverables/d-shot" {

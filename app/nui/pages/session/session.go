@@ -70,6 +70,7 @@ type state struct {
 
 	zoomRefs  []string
 	zoomIndex int
+	imageView imageTransform
 	zoom      string // the image opened larger, by its ref ("" for none)
 
 	split      *splitPanel // the split panel, while open

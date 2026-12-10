@@ -158,6 +158,53 @@ func TestImageConversationShots(t *testing.T) {
 			tt.SetScale(2)
 			frames(tt, 4)
 			nuitest.SavePNG(t, filepath.Join(dir, "image-conversation-"+v.name+".png"), tt.Image())
+			if err := tt.Click(nui.T("Image")); err != nil {
+				t.Fatal(err)
+			}
+			frames(tt, 4)
+			nuitest.SavePNG(t, filepath.Join(dir, "image-viewer-"+v.name+".png"), tt.Image())
+			r, ok := tt.Find(nui.T("Image preview"))
+			if !ok || r.W < 200 || r.H < 200 || (v.phone && r.W != float32(v.w)) {
+				t.Fatalf("viewer viewport missing or too small: %+v", r)
+			}
+			if v.phone {
+				tt.Pinch(r.X+r.W/2, r.Y+r.H/2, 2.5)
+			} else {
+				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -250)
+			}
+			frames(tt, 2)
+			if states["a-frontend"].imageView.scale == 0 {
+				t.Fatal("zoom gesture did not reach the viewer")
+			}
+			nuitest.SavePNG(t, filepath.Join(dir, "image-viewer-zoomed-"+v.name+".png"), tt.Image())
+			st := states["a-frontend"]
+			x, y := r.X+r.W/2, r.Y+r.H/2
+			before := st.imageView.x
+			tt.Press(x, y)
+			tt.Move(x+60, y)
+			tt.Release(x+60, y)
+			frames(tt, 2)
+			if st.imageView.x == before {
+				t.Fatal("drag did not pan the zoomed image")
+			}
+			for _, label := range []string{"100%", "Fit image", "Close"} {
+				if err := tt.Click(nui.T(label)); err != nil {
+					t.Fatal(err)
+				}
+				frames(tt, 2)
+				if label == "100%" && st.imageView.scale != 1 || label == "Fit image" && st.imageView.scale != 0 || label == "Close" && st.zoom != "" {
+					t.Fatalf("%s did not update the viewer: %+v", label, st.imageView)
+				}
+			}
+			if err := tt.Click(nui.T("Image")); err != nil {
+				t.Fatal(err)
+			}
+			frames(tt, 2)
+			tt.ClickAt(5, 5)
+			frames(tt, 2)
+			if st.zoom != "" {
+				t.Fatal("backdrop click did not close the viewer")
+			}
 		})
 	}
 }

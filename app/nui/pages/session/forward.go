@@ -115,7 +115,7 @@ func followLink(p *nui.Page, st *state, svc ui.Services, link string) {
 		return
 	}
 	if id, ok := imageDeliverable(p.Workspace(), link); ok { // an image the message names
-		p.Go("/deliverables/" + id)
+		st.openImage([]string{"dlv:" + id}, 0)
 		return
 	}
 	openLink(p, svc, link)

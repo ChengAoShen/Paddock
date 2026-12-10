@@ -107,6 +107,10 @@ var zhNativeSession = map[string]string{
 	"Previous image":              "上一张图片",
 	"Next image":                  "下一张图片",
 	"+{0}":                        "+{0}",
+	"Image preview":               "图片预览",
+	"Fit image":                   "适合窗口",
+	"100%":                        "100%",
+	"Open in Deliverables":        "在交付物中打开",
 	"Open larger":                 "放大查看",
 	// Quiet lines of the conversation: what happened around it.
 	"Compacting at {0}% of the context":            "上下文已用 {0}%，正在压缩",

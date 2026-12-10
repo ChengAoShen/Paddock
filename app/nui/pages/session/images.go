@@ -99,7 +99,7 @@ func thumbs(c *ui.Context, p *nui.Page, st *state, key string, refs []string) {
 			b := ui.ButtonBase(c.Key(i)).Size(size, size).Shrink(0).Radius(8).Clip().Border(1, k.Hairline).
 				Label(nui.T("Image")).Tooltip(nui.T("Open larger"))
 			if b.Clicked() {
-				st.zoom, st.zoomRefs, st.zoomIndex = ref, refs, i
+				st.openImage(refs, i)
 			}
 			b.Children(func() { picView(c, p, ref, size, size) })
 		}
@@ -112,52 +112,4 @@ func thumbs(c *ui.Context, p *nui.Page, st *state, key string, refs []string) {
 			b.Children(func() { ui.Text(c, nui.T("+{0}", len(refs)-n)).TextColor(k.Text2) })
 		}
 	})
-}
-
-// imageDialog is the image opened from the conversation, whole.
-func imageDialog(c *ui.Context, p *nui.Page, st *state) {
-	k := nui.Tok(c)
-	open := true
-	move := func(delta int) {
-		next := st.zoomIndex + delta
-		if next >= 0 && next < len(st.zoomRefs) {
-			st.zoomIndex, st.zoom = next, st.zoomRefs[next]
-		}
-	}
-	var foot func()
-	if len(st.zoomRefs) > 1 {
-		foot = func() {
-			if nui.Btn(c, nui.T("Previous image"), "", nui.BtnGhost, nui.BtnSm).Height(rowHeight(p, 36)).Disabled(st.zoomIndex == 0).Clicked() {
-				move(-1)
-			}
-			ui.Spacer(c)
-			if nui.Btn(c, nui.T("Next image"), "", nui.BtnGhost, nui.BtnSm).Height(rowHeight(p, 36)).Disabled(st.zoomIndex == len(st.zoomRefs)-1).Clicked() {
-				move(1)
-			}
-		}
-	}
-	nui.Modal(c, &open, nui.T("Image"), 960, func() {
-		if len(st.zoomRefs) > 1 {
-			if c.Shortcut(0, ui.KeyLeft) {
-				move(-1)
-			}
-			if c.Shortcut(0, ui.KeyRight) {
-				move(1)
-			}
-		}
-		pic := pictureOf(p, st.zoom)
-		if pic.bmp == nil {
-			picView(c, p, st.zoom, 0, 240)
-			return
-		}
-		ui.Column(c).AlignItems(ui.Center).Children(func() {
-			e := ui.Image(c, pic.bmp).Fit(ui.Contain).Radius(8).Border(1, k.Hairline).MaxWidthPercent(100)
-			if w, h := ui.ImageSize(pic.bmp); w > 0 && h > 0 {
-				e.AspectRatio(w / h).Width(w)
-			}
-		})
-	}, foot)
-	if !open {
-		st.zoom, st.zoomRefs, st.zoomIndex = "", nil, 0
-	}
 }
