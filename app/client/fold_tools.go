@@ -27,11 +27,15 @@ func toolOf(tc AgentdToolCall) *ToolCall {
 	for _, l := range tc.Locations {
 		t.Locations = append(t.Locations, l.Path)
 	}
+	// A call's input and output were kept whole, unlike an item's text:
+	// a file written whole (its content in the input) or read whole (in
+	// the output) stayed in memory at its size for as long as the item
+	// was in the window. They keep MaxItemText, as the text does.
 	if len(tc.RawInput) > 0 && string(tc.RawInput) != "null" {
-		t.Input = compactJSON(tc.RawInput)
+		t.Input = capHead(compactJSON(tc.RawInput))
 	}
 	if len(tc.RawOutput) > 0 && string(tc.RawOutput) != "null" {
-		t.Output = compactJSON(tc.RawOutput)
+		t.Output = capText(compactJSON(tc.RawOutput))
 	}
 	for _, raw := range tc.Content {
 		var c struct {
@@ -67,6 +71,7 @@ func toolOf(tc AgentdToolCall) *ToolCall {
 			}
 		}
 	}
+	t.Output = capText(t.Output)
 	return t
 }
 

@@ -20,6 +20,15 @@ import (
 //     and so is never under it.
 //
 // GOMEMLIMIT overrides both.
+//
+// A desktop also collects at GOGC=50 (desktopGOGC), not Go's 100: the heap
+// then grows to 1.5 times what is live between collections, not twice. A
+// model of the app (100 MB live, 45–90 MB/s of short-lived frame garbage)
+// held 160 MB of heap instead of 210, and with 300 MB live 450–475 MB
+// instead of 530–615, for 1–3 % of one core in GC
+// (release/research/PERF-MEMORY-0.0.14.md). GOGC overrides it.
+const desktopGOGC = 50
+
 const (
 	memDesktop  = 1 << 30  // a desktop's backstop
 	memFloor    = 64 << 20 // a phone's limit never goes below this
@@ -42,6 +51,9 @@ func memLimitFor(phone bool, live uint64) int64 {
 }
 
 func startMemLimit() {
+	if !phoneOS && os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(desktopGOGC)
+	}
 	if os.Getenv("GOMEMLIMIT") != "" {
 		return
 	}
