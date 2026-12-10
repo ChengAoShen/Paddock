@@ -465,4 +465,9 @@ func TestReportCopyNotForPerson(t *testing.T) {
 	if strings.Contains(rm, "merged the parser") || !strings.Contains(rm, "need a token") {
 		t.Fatalf("read_messages: %s", rm)
 	}
+	var unread []store.BusMessage
+	e.get(t, "/v1/inbox?unread=1", &unread)
+	if len(unread) != 2 {
+		t.Fatalf("GET /v1/inbox?unread=1: %d messages, want 2: %+v", len(unread), unread)
+	}
 }

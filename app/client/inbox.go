@@ -121,13 +121,18 @@ func (m *InboxMarks) Prune(w *Workspace, now time.Time) {
 
 // Matters tells whether what an agent does is the person's business: not
 // a sub-agent's, nor any member's while a lead of its task answers for it
-// (a delegated member's role is often its own word, "frontend", "backend").
+// (a delegated member's role is often its own word, "frontend", "backend";
+// the advisor too), unless the person started it. A lead that is stopped
+// still answers for its members: the board shows them under it.
 func Matters(w *Workspace, a Agent) bool {
 	switch a.Role {
 	case RoleSubagent, RoleHistory:
 		return false
 	case RoleLead, RoleSecretary:
 	default:
+		if IsHuman(a.DelegatedBy) {
+			return true // the person started it themselves (added under an agent, a split line)
+		}
 		for _, t := range w.Tasks {
 			if t.ID == a.TaskID && t.Lead != "" && t.Lead != a.ID {
 				return false

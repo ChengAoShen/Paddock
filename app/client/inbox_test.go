@@ -90,6 +90,17 @@ func TestInboxDerivation(t *testing.T) {
 	}
 }
 
+// A member the person added under the lead is theirs: its finish counts.
+func TestInboxMemberThePersonStarted(t *testing.T) {
+	now := time.Now()
+	w := inboxFixture(now)
+	w.Agents = append(w.Agents, Agent{ID: "mine", TaskID: "t1", Name: "Mine", Role: RoleWorker, ParentID: "lead", DelegatedBy: "you", Status: StatusIdle, Turns: 2, Updated: now.Add(-time.Hour)})
+	got := inboxByID(Inbox(w, InboxMarks{}, now))
+	if got["mine"].Reason != InboxFinished || got["fe"].Reason != "" || got["worker"].Reason != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestInboxMarks(t *testing.T) {
 	now := time.Now()
 	w := inboxFixture(now)
