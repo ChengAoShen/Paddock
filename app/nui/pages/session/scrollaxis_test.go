@@ -2,6 +2,8 @@ package session
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // wideReply is an agent's reply with a table and a code block wider than
@@ -34,7 +37,9 @@ var wideReply = func() string {
 
 // wideConv opens a conversation whose last reply is wideReply, after
 // enough said before it that it scrolls.
-func wideConv(t *testing.T) (*nui.App, *ui.Tester) {
+func wideConv(t *testing.T) (*nui.App, *ui.Tester) { return wideConvAt(t, 1440, "en") }
+
+func wideConvAt(t *testing.T, width int, lang string) (*nui.App, *ui.Tester) {
 	t.Helper()
 	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
@@ -47,7 +52,12 @@ func wideConv(t *testing.T) (*nui.App, *ui.Tester) {
 			d.Items = append(d.Items, client.Item{ID: "wide", Kind: "agent", Time: at, Text: wideReply})
 		}}
 	}, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	if lang != "en" {
+		nui.SetLang(lang)
+		client.SetLanguage(lang, true)
+		t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
+	}
+	tt := ui.NewTester(a.View, width, 900)
 	for range 6 {
 		tt.Advance(30 * time.Millisecond)
 		tt.Frame()
@@ -180,5 +190,22 @@ func TestColumnsKeepTheAxis(t *testing.T) {
 	}
 	if got := a.Router.Path(); got != "/session/a-review" {
 		t.Fatalf("the gestures went to %s", got)
+	}
+}
+
+// AXIS_SHOTS=<dir> saves the conversation with a wide table and code, in
+// Chinese at 1440 and 1000 wide, as it opens and with the table scrolled
+// sideways, for a person to look at.
+func TestWideReplyShots(t *testing.T) {
+	dir := os.Getenv("AXIS_SHOTS")
+	if dir == "" {
+		t.Skip("AXIS_SHOTS not set")
+	}
+	for _, w := range []int{1440, 1000} {
+		_, tt := wideConvAt(t, w, "zh")
+		nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("wide-reply-%d.png", w)), tt.Image())
+		r := find(t, tt, "Column 01 heading")
+		gesture(tt, r.X+20, r.Y+r.H/2, 40, 2, 6)
+		nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("wide-reply-%d-scrolled.png", w)), tt.Image())
 	}
 }
