@@ -44,6 +44,7 @@ import (
 //	GET  /v1/deliverables?team=&session=&project=&agent=&type=&show=presented|other&q=&sort=time|type|name&hidden=1
 //	GET  /v1/deliverables/{id} · /v1/deliverables/{id}/content?version=N
 //	PATCH /v1/deliverables/{id}            {label, hidden}: the name shown, removed from the list (the file is never touched)
+//	GET|POST /v1/drafts · PUT|DELETE /v1/drafts/{id} · POST /v1/drafts/launch   draft agents (drafts.go)
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
 func (h *Hub) Routes(mux *http.ServeMux) {
 	h.checkoutRoutes(mux)
@@ -52,6 +53,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.advisorRoutes(mux)
 	h.reviewRoutes(mux)  // review.go
 	h.reclaimRoutes(mux) // reclaim.go: idle stop setting, cleaning worktrees
+	h.draftRoutes(mux)   // drafts.go: agents set up on the Graph, not started
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Projects()
 		reply(w, v, err)

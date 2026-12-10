@@ -39,6 +39,9 @@ type MemberSpec struct {
 	// same path as here).
 	Device string `json:"device,omitempty"`
 	Dir    string `json:"dir,omitempty"`
+	// Brief is told to it before its first prompt (a draft's duty and
+	// what it may do: drafts.go); never kept in a team's settings.
+	Brief string `json:"-"`
 }
 
 // Settings are a team's defaults, kept with the team.
@@ -363,6 +366,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 			Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Title: sessionTitle, Node: req.Lead.Device},
 		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
 			TaskText: req.Description},
+		prefix: req.Lead.Brief,
 	})
 	if err != nil {
 		h.dropTeam(t.ID) // a start that failed leaves no empty team behind
@@ -487,6 +491,23 @@ func (h *Hub) versionsLeadPrompt(lead store.Session, vs []store.Session) string 
 		fmt.Fprintf(&b, "): branch %s, worktree %s\n", v.Branch, v.Worktree)
 	}
 	b.WriteString(busToolNames + " Wait for their reports with wait_for_message (they report when done). Then compare the versions (e.g. `git diff HEAD...<branch>` and by reading their worktrees), pick the best one (or combine the best parts), merge it into your branch, and finish with report(status=\"done\", summary) explaining your choice. Do not do the task yourself before the versions arrive.")
+	return b.String()
+}
+
+// idleWorkerNote is what a teammate started with no task is told with the
+// first message it gets: its place on the team and the bus.
+func idleWorkerNote(me, lead store.Session) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are %q", me.Name)
+	if me.Role != "" {
+		fmt.Fprintf(&b, " (%s)", me.Role)
+	}
+	fmt.Fprintf(&b, " on a Paddock agent team, working under %q; you have no task yet: the next message is it.", lead.Name)
+	if me.Branch != "" {
+		fmt.Fprintf(&b, " You work in your own git worktree on branch %s.", me.Branch)
+	}
+	b.WriteString(" " + busToolNames + " Use them to coordinate: list_teammates, send_message (to a teammate's name, or \"you\" for the person supervising), read_inbox / wait_for_message.")
+	b.WriteString(" When you finish a task, commit your work on your branch if you can and call report(status=\"done\", summary=...).")
 	return b.String()
 }
 
@@ -698,14 +719,23 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 		create: create,
 		row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
 			DelegatedBy: nm.By, TaskText: task},
+		prefix: spec.Brief,
 	})
 	if err != nil {
 		return row, meta, err
 	}
-	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: h.withAdvisorNote(team, workerPrompt(row, parent, task))}); err != nil {
-		return row, meta, err
+	return row, meta, h.firstPrompt(ctx, row, parent, team, task)
+}
+
+// firstPrompt gives a new teammate its task; with none (a draft launched
+// without one: drafts.go) it waits idle, told who it works for with the
+// first message it gets.
+func (h *Hub) firstPrompt(ctx context.Context, x, parent store.Session, team, task string) error {
+	if strings.TrimSpace(task) == "" {
+		h.addPrefix(x.ID, "[Paddock team] "+h.withAdvisorNote(team, idleWorkerNote(x, parent)))
+		return nil
 	}
-	return row, meta, nil
+	return h.m.Prompt(ctx, x.ID, agentd.PromptRequest{Text: h.withAdvisorNote(team, workerPrompt(x, parent, task))})
 }
 
 // spawnElsewhere starts a teammate when it or its parent runs on another
@@ -750,18 +780,15 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	set.route(&create) // the node is told the way, not left to its own defaults
 	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
 		DelegatedBy: nm.By, TaskText: task}
-	x, meta, err := h.spawn(ctx, spawnReq{create: create, row: row})
+	x, meta, err := h.spawn(ctx, spawnReq{create: create, row: row, prefix: spec.Brief})
 	if err != nil && strings.Contains(err.Error(), "not in a git repository") {
 		create.Worktree = false
-		x, meta, err = h.spawn(ctx, spawnReq{create: create, row: row})
+		x, meta, err = h.spawn(ctx, spawnReq{create: create, row: row, prefix: spec.Brief})
 	}
 	if err != nil {
 		return x, meta, err
 	}
-	if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: h.withAdvisorNote(team, workerPrompt(x, parent, task))}); err != nil {
-		return x, meta, err
-	}
-	return x, meta, nil
+	return x, meta, h.firstPrompt(ctx, x, parent, team, task)
 }
 
 // snapshot checkpoints a session's working tree now, on the machine that
