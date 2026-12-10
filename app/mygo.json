@@ -2,7 +2,7 @@
   "name": "Paddock",
   "slug": "paddock",
   "identifier": "ing.paddock.app",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "copyright": "© 2026 ChengAo Shen",
   "license": "MIT",
   "urlSchemes": [

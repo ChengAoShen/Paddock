@@ -2,7 +2,44 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.10 {#v0-0-10}
+
+0.0.10 fixes things found in 0.0.9. Nothing new to learn.
+
+### Claude subscription in the pool {#v0-0-10-claude-subscription-in-the-pool}
+
+- **It no longer drops to `-p` on some tool calls.** When the model made a second tool call after the first had started, the second was never passed on: Claude Code waited, and after 10 seconds the turn ran again as `claude -p` and the account stayed on `-p` for 10 minutes. The call is now passed on as it is made.
+- **Images stay in the interactive mode.** A picture is given to Claude Code as a file, so a conversation with an image no longer runs as `-p` (it did, for the rest of the conversation).
+- **Back to the interactive mode sooner.** After a failure the account tries again after 1, 2, 5, then 10 minutes, not a flat 10, and one good reply clears it.
+- The Subscriptions card no longer says which mode ran: Paddock picks and goes back by itself.
+
+### Other subscriptions and keys {#v0-0-10-other-subscriptions-and-keys}
+
+A point-by-point comparison with [magpie](https://github.com/yetone/magpie), whose approach the pool follows, found these:
+
+- **ChatGPT / Codex.** A conversation too long for the model was read as a rate limit: every ChatGPT account rested in turn and Codex never compacted. Tools are sent the way Codex CLI sends them (one MCP tool with a `oneOf` schema made every request a 400). A reasoning effort the model does not have is fitted to one it has. After a failover, the next account no longer refuses the conversation's sealed reasoning for good.
+- **Antigravity / Gemini CLI.** A spent quota pool rests only its own models; "Your quota will reset after 3h19m30s" is read as the reset time; tool schemas are sent as Google takes them; Gemini 4 reasons by level; a failed hourly project check no longer rests the account.
+- **GLM Coding Plan.** A spent window or an empty balance rests the key until it resets, not for a few minutes over and over.
+- **Anthropic API keys.** "Credit balance too low" moves on to the next key.
+- **Claude Code on other vendors' models.** Its billing line stays out of the request (it broke the other vendor's prompt cache every turn); pictures returned by tools arrive as pictures, not as "[image]"; thinking that Claude did not sign is no longer handed back to it as signed.
+- **Everyone.** A rest ends when it says, also after the Mac slept. A reply cut off in the middle is an error, not an empty answer. A "region not supported" refusal rests no account.
+
+### Interface {#v0-0-10-interface}
+
+- **Pages no longer jump as they open.** Subscriptions went from three columns to four, the request flow from narrow to wide, a moment after the page showed; so did Deliverables, Extensions, Devices, New task, Agent programs and Conversations. A page is now laid out right in its first frame.
+- **Scrolling over a wide table or code block.** A swipe down scrolls the conversation, not the table sideways; a swipe sideways scrolls the table (it did nothing). One gesture, one direction. Tables and code blocks can be selected together with the text around them.
+- **New task.** The title leads the page, with the project; the last step is *What the agents do*, and its box is the prompt.
+- **Routing.** The Secretary Bot's requests are named for it in the request flow (they read "Another conversation").
+- One gap under every page's title, and the title's buttons in its row. Routing and Conversations are tidy in a narrow window with the sidebar open. Installed skills say what they do in your language. On the phone: a short conversation starts at the top, folded approvals show whole cards, an extension's long lists fold.
+- Extensions: an archived repository is no longer among the popular.
+
+### Not verified on real accounts {#v0-0-10-not-verified-on-real-accounts}
+
+The pool fixes above were made and tested against stand-in services, not the vendors' own. If a subscription behaves oddly, Settings › Diagnostics › Report a problem copies what is needed.
+
 ## 0.0.9 {#v0-0-9}
+
+*2026-12-09*
 
 ### When you update {#v0-0-9-when-you-update}
 
