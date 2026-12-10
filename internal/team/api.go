@@ -35,6 +35,7 @@ import (
 //	PATCH /v1/sessions/{id}                {name}: the person renames an agent (team event "renamed")
 //	GET  /v1/sessions/{id}/tree            the session and everything below it
 //	GET  /v1/sessions/{id}/usage
+//	GET  /v1/usage/direct                  what the --direct sessions used (their own sign-in, not the gateway)
 //	POST /v1/sessions/{id}/fork · /split · /handoff · /rewind
 //	POST /v1/sessions/{id}/attach {parent} · /detach   move an agent under another, or out of its team (attach.go)
 //	POST /v1/sessions/{id}/split/suggest · /split/preview · /rejoin · GET /v1/sessions/{id}/splits
@@ -258,7 +259,10 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		reply(w, v, notFound(err))
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/usage", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, h.db.GetUsage(r.PathValue("id")), nil)
+		reply(w, h.SessionUsage(r.PathValue("id")), nil)
+	})
+	mux.HandleFunc("GET /v1/usage/direct", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, h.DirectUsage(), nil)
 	})
 	op := func(name string, fn func(ctx context.Context, id string, body []byte) (OpResult, error)) {
 		mux.HandleFunc("POST /v1/sessions/{id}/"+name, func(w http.ResponseWriter, r *http.Request) {

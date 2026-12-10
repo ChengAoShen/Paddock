@@ -40,10 +40,20 @@ const scanTTL = 30 * time.Second
 // newest first, marking those imported already (and whether they grew
 // since).
 func (h *Hub) Importable(sources []string, refresh bool, limit int) ([]convimport.Candidate, error) {
+	return h.importable(sources, refresh, limit, scanTTL)
+}
+
+// importScanTTL is how long a batched import reuses the list the person
+// chose from: a hundred conversations are imported ten at a time, minutes
+// apart in the end, and each batch should not read every history again.
+const importScanTTL = 15 * time.Minute
+
+// importable is Importable with the age up to which the last scan is reused.
+func (h *Hub) importable(sources []string, refresh bool, limit int, ttl time.Duration) ([]convimport.Candidate, error) {
 	r := h.recs()
 	r.mu.Lock()
 	list := r.scanList
-	fresh := !refresh && time.Since(r.scanAt) < scanTTL && list != nil
+	fresh := !refresh && time.Since(r.scanAt) < ttl && list != nil
 	r.mu.Unlock()
 	if !fresh {
 		var err error
@@ -184,13 +194,26 @@ func (h *Hub) Import(ctx context.Context, req ImportRequest) (ImportPlan, error)
 	}
 	paths := append([]string(nil), req.Paths...)
 	if len(req.IDs) > 0 || req.All {
-		list, err := h.Importable(req.Sources, false, 0)
+		list, err := h.importable(req.Sources, false, 0, importScanTTL)
 		if err != nil {
 			return plan, err
 		}
 		byID := map[string]convimport.Candidate{}
 		for _, c := range list {
 			byID[c.ID] = c
+		}
+		for _, id := range req.IDs {
+			if _, ok := byID[id]; !ok {
+				// not in the list kept: a history made since it was read
+				if list, err = h.importable(req.Sources, true, 0, importScanTTL); err != nil {
+					return plan, err
+				}
+				byID = map[string]convimport.Candidate{}
+				for _, c := range list {
+					byID[c.ID] = c
+				}
+				break
+			}
 		}
 		if req.All {
 			for _, c := range list {
@@ -283,12 +306,9 @@ func (h *Hub) Import(ctx context.Context, req ImportRequest) (ImportPlan, error)
 			plan.Skipped++
 		}
 	}
-	if !req.DryRun && (plan.Created > 0 || plan.Updated > 0) {
-		r := h.recs()
-		r.mu.Lock()
-		r.scanAt = time.Time{}
-		r.mu.Unlock()
-	}
+	// The scan list is kept: which of its conversations are imported is
+	// read from the store each time it is listed, and a batch of a
+	// hundred-conversation import must not read every history again.
 	return plan, nil
 }
 

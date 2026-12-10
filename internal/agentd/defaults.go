@@ -51,9 +51,16 @@ func (m *Manager) SetDefault(agent string, v agentcfg.Default) (agentcfg.Default
 // accounts), except that a pool model asked of a direct agent goes through
 // the pool (the model pickers offer it only there).
 func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
+	req.Agent = CanonicalID(req.Agent)
 	d, err := m.Defaults()
 	if err != nil {
 		d = nil
+	}
+	if v, ok := d["agy"]; ok && req.Agent == "antigravity" {
+		// defaults saved under agentcfg's id for the same program
+		if _, have := d["antigravity"]; !have {
+			d["antigravity"] = v
+		}
 	}
 	asked := req.Model
 	req.Model, req.Mode, req.Effort = d.Fill(req.Agent, req.Model, req.Mode, req.Effort)

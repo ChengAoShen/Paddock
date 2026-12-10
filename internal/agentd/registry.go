@@ -195,11 +195,17 @@ func withCan(list []Agent) []Agent {
 // "antigravity" here. Everything that lines the two up (detection, the
 // machines' lists) goes through it, so a program is never listed twice.
 func RegistryID(cfgID string) string {
-	if cfgID == "agy" {
+	switch cfgID {
+	case "agy", "antigravity-cli":
 		return "antigravity"
 	}
 	return cfgID
 }
+
+// CanonicalID is the one id an agent goes by wherever it is listed or
+// stored ("antigravity", not agentcfg's "agy"); every place that takes an
+// agent id accepts either name and goes through it.
+func CanonicalID(id string) string { return RegistryID(id) }
 
 // catalogModes are the modes of catalog agents whose names the guess gets
 // wrong: Goose's are auto (runs everything), approve and smart_approve, so
@@ -310,6 +316,9 @@ func (r *Registry) Add(a Agent) { r.agents[a.ID] = a }
 // Get finds an agent by id.
 func (r *Registry) Get(id string) (Agent, bool) {
 	a, ok := r.agents[id]
+	if !ok {
+		a, ok = r.agents[CanonicalID(id)]
+	}
 	if ok {
 		_, err := exec.LookPath(a.Command)
 		a.Installed = err == nil

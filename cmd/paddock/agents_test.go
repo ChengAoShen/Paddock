@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"paddock/internal/agentd"
+)
 
 func TestRedact(t *testing.T) {
 	for in, want := range map[string]string{
@@ -19,5 +23,11 @@ func TestRedact(t *testing.T) {
 		if got := redact(in); got != want {
 			t.Errorf("redact(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestAgentsListCanonicalID(t *testing.T) {
+	if got := agentd.CanonicalID("agy"); got != "antigravity" {
+		t.Errorf("agy lists as %q", got)
 	}
 }

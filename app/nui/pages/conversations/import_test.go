@@ -2,7 +2,11 @@ package conversations_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -65,5 +69,85 @@ func TestImportAfterSetUpQuietWhenEmpty(t *testing.T) {
 		}
 		a.Close()
 		b.Close()
+	}
+}
+
+// manyHistories is a machine with 120 conversations to import, whose
+// import stops in the third batch.
+type manyHistories struct {
+	*client.Mock
+	batches int
+}
+
+func (m *manyHistories) Importable(context.Context) ([]client.ImportCandidate, error) {
+	out := make([]client.ImportCandidate, 120)
+	for i := range out {
+		out[i] = client.ImportCandidate{ID: fmt.Sprintf("claude:%03d", i), Program: "claude", ProgramName: "Claude Code", Icon: "claude",
+			Path: fmt.Sprintf("/h/%03d.jsonl", i), Dir: "/work/p", Title: fmt.Sprintf("Question number %03d", i), Size: 2048, Updated: time.Now()}
+	}
+	return out, nil
+}
+
+func (m *manyHistories) ImportBatched(ctx context.Context, ids []string, progress client.ImportProgress) ([]string, error) {
+	var got []string
+	for i := 0; i < len(ids); i += client.ImportBatchSize {
+		m.batches++
+		if m.batches == 3 {
+			return got, &client.ImportStopped{Done: len(got), Total: len(ids), Imported: len(got), Err: errors.New("Client.Timeout exceeded")}
+		}
+		for _, id := range ids[i:min(i+client.ImportBatchSize, len(ids))] {
+			got = append(got, "s-"+id)
+		}
+		progress(len(got), len(ids))
+	}
+	return got, nil
+}
+
+// An import of 120 that stops after 20 says so at the top of the dialog,
+// above the long list, with how far it got; the 20 stay imported.
+func TestImportStoppedHalfwayShowsAtTop(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	src := &manyHistories{Mock: client.NewMock(false)}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	a := nui.New(b, nui.Options{Start: "/sessions?import=1", Sync: true})
+	defer a.Close()
+	defer b.Close()
+	tt := ui.NewTester(a.View, 1440, 1000)
+	for range 4 {
+		tt.Frame()
+	}
+	if err := tt.Click("Select all"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Import 120"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	const stopped = "Imported 20 of 120 before it stopped"
+	var line string
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, stopped) {
+			line = s
+		}
+	}
+	if line == "" {
+		t.Fatal("no 'stopped' line")
+	}
+	top, _ := tt.Find(line)
+	first, ok := tt.Find("Question number 000")
+	if !ok || top.Y >= first.Y {
+		t.Errorf("the message (y=%v) is not above the list (first row y=%v, found %v)", top.Y, first.Y, ok)
+	}
+	cause, ok := tt.Find("It took too long to answer. Check the network and try again.")
+	if !ok || cause.Y >= first.Y {
+		t.Errorf("the cause is not shown above the list (y=%v, found %v)", cause.Y, ok)
+	}
+	// What the two batches imported stays imported: the page tells so.
+	if !tt.HasText("Imported 20 conversations.") {
+		t.Error("the 20 imported are not kept")
 	}
 }

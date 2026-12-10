@@ -14,8 +14,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net"
@@ -127,27 +129,68 @@ type multiFlag []string
 func (f *multiFlag) String() string     { return strings.Join(*f, ",") }
 func (f *multiFlag) Set(v string) error { *f = append(*f, v); return nil }
 
-func runSession(cfg *config.Config, log *slog.Logger, args []string) {
-	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	agent := fs.String("agent", "claude", "agent id (see `paddock run --list`)")
+// runOptions are what `paddock run` was asked for.
+type runOptions struct {
+	req    agentd.CreateRequest
+	text   string
+	images []string
+	local  bool
+	list   bool
+}
+
+const runUsageText = `usage: paddock run [--agent ID] [--dir D] [--worktree] [--model M] [--mode MODE] [--yes] [--image F] "prompt"
+       paddock run --agent ID     (an interactive session)
+       paddock run --list`
+
+// parseRun reads `paddock run`'s arguments. With neither an agent nor a
+// prompt (nor an image) it is an error: nothing is started on a guess of
+// the agent, which could be someone's main account.
+func parseRun(args []string, out io.Writer) (runOptions, error) {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	fs.SetOutput(out)
+	agent := fs.String("agent", "claude", "agent id (see `paddock run --list`); either name of an agent works (agy = antigravity)")
 	dir := fs.String("dir", ".", "project directory")
 	wt := fs.Bool("worktree", false, "work in a new git worktree and branch")
 	model := fs.String("model", "", "model to select in the agent")
-	mode := fs.String("mode", "", "agent mode to select (e.g. plan)")
+	mode := fs.String("mode", "", "permission mode: ask, edit, plan, auto (the agent decides) or bypass (nothing asks), or the agent's own mode id")
 	_ = fs.Bool("gateway", true, "route the agent through Paddock's gateway (the default; see --direct)")
 	direct := fs.Bool("direct", false, "let the agent use its vendor directly instead of Paddock's gateway")
-	yes := fs.Bool("yes", false, "approve every permission request once, without asking")
+	yes := fs.Bool("yes", false, "run unattended: approve every permission request once, without asking")
 	local := fs.Bool("local", false, "run in this process even if agentd is running")
 	list := fs.Bool("list", false, "list agents and exit")
 	var images multiFlag
 	fs.Var(&images, "image", "attach an image file (repeatable)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, `usage: paddock run --agent ID [--dir D] [--worktree] [--model M] [--image F] "prompt"`)
+		fmt.Fprintln(out, runUsageText)
 		fs.PrintDefaults()
 	}
-	_ = fs.Parse(args)
-	text := strings.Join(fs.Args(), " ")
+	if err := fs.Parse(args); err != nil {
+		return runOptions{}, err
+	}
+	agentGiven := false
+	fs.Visit(func(f *flag.Flag) { agentGiven = agentGiven || f.Name == "agent" })
+	o := runOptions{text: strings.Join(fs.Args(), " "), images: images, local: *local, list: *list}
+	o.req = agentd.CreateRequest{Agent: *agent, Dir: *dir, Worktree: *wt, Model: *model, Mode: *mode, Direct: *direct, AutoApprove: *yes}
+	if !o.list && !agentGiven && strings.TrimSpace(o.text) == "" && len(images) == 0 {
+		fmt.Fprintln(out, "paddock run: give a prompt or --agent ID; nothing was started")
+		fs.Usage()
+		return o, errRunUsage
+	}
+	return o, nil
+}
 
+var errRunUsage = errors.New("usage")
+
+func runSession(cfg *config.Config, log *slog.Logger, args []string) {
+	o, err := parseRun(args, os.Stderr)
+	if err != nil {
+		if err == flag.ErrHelp {
+			return
+		}
+		os.Exit(2)
+	}
+	text, images := o.text, o.images
+	local, list := &o.local, &o.list
 	// Use the running agentd when there is one, so the session outlives
 	// this terminal; otherwise run the session in-process.
 	var b agentd.Backend
@@ -177,7 +220,7 @@ func runSession(cfg *config.Config, log *slog.Logger, args []string) {
 		}
 		return
 	}
-	req := agentd.CreateRequest{Agent: *agent, Dir: *dir, Worktree: *wt, Model: *model, Mode: *mode, Direct: *direct, AutoApprove: *yes}
+	req := o.req
 	if text != "" || len(images) > 0 {
 		p, err := promptOf(text, images)
 		if err != nil {

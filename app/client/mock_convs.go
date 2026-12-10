@@ -612,3 +612,11 @@ func (m *Mock) Delete(ctx context.Context, id string) error {
 	m.changedLocked()
 	return nil
 }
+
+// ImportBatched imports a batch at a time, as a Hub does.
+func (m *Mock) ImportBatched(ctx context.Context, ids []string, progress ImportProgress) ([]string, error) {
+	return importInBatches(ctx, ids, ImportBatchSize, progress, func(ctx context.Context, batch []string) ([]string, []string, error) {
+		got, err := m.Import(ctx, batch)
+		return got, nil, err
+	})
+}

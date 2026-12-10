@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -415,7 +417,7 @@ func (s *Session) start(resume bool) {
 	})
 	if err != nil {
 		logf.Close()
-		s.fail(fmt.Errorf("%w (install: %s)", err, s.agent.Install))
+		s.fail(startFailure(s.agent.Name, s.agent.Command, s.agent.Install, err, 0, false, ""))
 		return
 	}
 	go func() { <-client.Done(); logf.Close() }()
@@ -434,7 +436,17 @@ func (s *Session) start(resume bool) {
 	defer cancel()
 	info, err := client.Initialize(ctx)
 	if err != nil {
-		s.fail(fmt.Errorf("initialize: %w", err))
+		// A program that is missing or refuses to start ends at once: say
+		// so plainly rather than the failed handshake.
+		select {
+		case <-client.Done():
+		case <-time.After(2 * time.Second):
+		}
+		if client.Exited() {
+			s.fail(s.exitedAtStart(client))
+		} else {
+			s.fail(fmt.Errorf("initialize: %w", err))
+		}
 		return
 	}
 	if resume && meta.ACPSession != "" && client.CanLoad() {
@@ -562,6 +574,12 @@ func (s *Session) watch(c *acp.Client) {
 	if err := c.ExitErr(); err != nil {
 		msg = err.Error()
 	}
+	s.mu.Lock()
+	ready := s.ready
+	s.mu.Unlock()
+	if !ready {
+		msg = s.exitedAtStart(c).Error()
+	}
 	s.publish(EventError, map[string]string{"message": msg})
 	s.setStatus(StatusExited, msg)
 	s.shutdown()
@@ -631,4 +649,62 @@ func (s *Session) stop() {
 	if c != nil {
 		_ = c.Close()
 	}
+}
+
+// exitedAtStart is the error for an agent process that ended before it was
+// ready: not installed (exit 127, what a shell or npx says of a missing
+// program) or refusing to start, with what it printed.
+func (s *Session) exitedAtStart(c *acp.Client) error {
+	tail := ""
+	if b, err := os.ReadFile(filepath.Join(s.m.store.Dir(s.Meta().ID), "agent.log")); err == nil {
+		tail = lastLines(string(b), 3)
+	}
+	return startFailure(s.agent.Name, s.agent.Command, s.agent.Install, nil, c.ExitCode(), true, tail)
+}
+
+// startFailure words a failed start. err is the failure to launch the
+// process (the program is not found, or cannot be run); when the process
+// ran and ended, exited is set with its exit code and the end of what it
+// printed.
+func startFailure(name, command, install string, err error, code int, exited bool, stderr string) error {
+	hint := ""
+	if install != "" {
+		hint = " (install: " + install + ")"
+	}
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s is not installed: %s was not found%s", name, command, hint)
+		}
+		return fmt.Errorf("%s refused to start: %s", name, strings.TrimPrefix(err.Error(), "start "+command+": "))
+	}
+	if exited && code == 127 {
+		return fmt.Errorf("%s is not installed: %s was not found%s", name, command, hint)
+	}
+	msg := strings.TrimSpace(stderr)
+	if msg == "" {
+		if code >= 0 {
+			msg = fmt.Sprintf("it exited with status %d and said nothing", code)
+		} else {
+			msg = "it was stopped before it answered"
+		}
+	}
+	return fmt.Errorf("%s refused to start: %s", name, msg)
+}
+
+// lastLines is the last n non-empty lines of s, joined, at most 400 bytes.
+func lastLines(s string, n int) string {
+	var ls []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			ls = append(ls, l)
+		}
+	}
+	if len(ls) > n {
+		ls = ls[len(ls)-n:]
+	}
+	out := strings.Join(ls, " / ")
+	if len(out) > 400 {
+		out = "…" + out[len(out)-400:]
+	}
+	return out
 }
