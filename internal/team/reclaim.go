@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 	"paddock/internal/worktree"
 )
@@ -79,7 +81,7 @@ func (h *Hub) reclaimable(x store.Session, meta agentd.Meta) bool {
 		return false
 	}
 	switch x.Origin {
-	case "delegate", "versions", "review", "merge":
+	case "delegate", originDelegateOnce, "versions", "review", "merge":
 	default:
 		return false // a lead, a fork, a split line, a conversation the person made
 	}
@@ -133,6 +135,114 @@ func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, 
 		}
 	}
 	return ""
+}
+
+const originDelegateOnce = "delegate_once"
+
+func (h *Hub) closeCompletedMember(id string) bool {
+	h.memberMu.Lock()
+	defer h.memberMu.Unlock()
+	if !h.completed[id] {
+		return false
+	}
+	x, err := h.db.Session(id)
+	if err != nil || x.Origin != originDelegateOnce || x.Status == "handed_off" || x.ReportStatus != "done" {
+		delete(h.completed, id)
+		return false
+	}
+	meta, err := h.m.Session(id)
+	if err != nil || meta.Status == agentd.StatusStopped || meta.Status == agentd.StatusExited || meta.Status == agentd.StatusError {
+		delete(h.completed, id)
+		return false
+	}
+	if meta.Offline || meta.Status != agentd.StatusIdle || len(meta.Queue) > 0 {
+		return false
+	}
+	in, err := h.db.Inbox(id, true)
+	if err != nil || len(in) > 0 {
+		return false
+	}
+	if err := h.m.StopIdleSession(h.ctx, id); err != nil {
+		return false
+	}
+	delete(h.completed, id)
+	h.teamEvent(x.Team, "member_idle", map[string]string{"session": id, "name": x.Name})
+	return true
+}
+
+type dismissResult struct {
+	Closed   []string         `json:"closed"`
+	Unmerged []MemberWorktree `json:"unmerged"`
+	Errors   []string         `json:"errors,omitempty"`
+}
+
+func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bool) (mcpbus.Result, error) {
+	if me.Team == "" || strings.TrimSpace(to) == "" {
+		return mcpbus.Errorf("name a teammate in your subtree, or use idle"), nil
+	}
+	to = strings.TrimSpace(to)
+	all, err := h.db.TeamSessions(me.Team)
+	if err != nil {
+		return mcpbus.Result{}, err
+	}
+	rows := make(map[string]store.Session, len(all))
+	for _, x := range all {
+		rows[x.ID] = x
+	}
+	var matches []store.Session
+	for _, x := range all {
+		if x.ID == me.ID || x.Kind != store.KindAgent || x.Status == "handed_off" || x.Role == RoleHistory {
+			continue
+		}
+		if to != "idle" && to != x.ID && !strings.EqualFold(to, x.Name) {
+			continue
+		}
+		for parent, remaining := x.Parent, len(all); parent != "" && remaining > 0; remaining-- {
+			if parent == me.ID {
+				matches = append(matches, x)
+				break
+			}
+			parent = rows[parent].Parent
+		}
+	}
+	if to != "idle" && len(matches) != 1 {
+		return mcpbus.Errorf("expected one teammate %q in your subtree (use its session id)", to), nil
+	}
+	out := dismissResult{Closed: []string{}, Unmerged: []MemberWorktree{}}
+	for _, x := range matches {
+		meta, err := h.m.Session(x.ID)
+		if err == nil && (meta.Role != "" || meta.SideOf != "" || meta.Status == agentd.StatusStopped) {
+			if to == "idle" || meta.Status == agentd.StatusStopped {
+				continue
+			}
+			return mcpbus.Errorf("%s is unavailable for dismissal", x.Name), nil
+		}
+		if err == nil && to == "idle" && (meta.Offline || meta.Status != agentd.StatusIdle) {
+			continue
+		}
+		if err == nil {
+			err = h.m.StopMember(ctx, x.ID, force && to != "idle")
+		}
+		if err != nil {
+			if to != "idle" {
+				return mcpbus.Errorf("cannot dismiss %s: %v", x.Name, err), nil
+			}
+			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", x.Name, err))
+			continue
+		}
+		out.Closed = append(out.Closed, x.ID)
+		h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
+		if meta.Worktree != "" {
+			w := h.inspectWorktree(ctx, x, meta)
+			if w.Error != "" {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s (%s): %s", x.Name, w.Branch, w.Error))
+			}
+			if w.Unmerged > 0 {
+				out.Unmerged = append(out.Unmerged, w)
+			}
+		}
+	}
+	return jsonResult(out), nil
 }
 
 // ReclaimIdle stops the members that have been idle long enough at now
@@ -301,17 +411,19 @@ func (h *Hub) bases(x store.Session, meta agentd.Meta) (branches, checkpoints []
 	return branches, checkpoints
 }
 
-// inspectWorktree checks a session's worktree on this machine: that it is
+// inspectWorktree checks a session's worktree on its machine: that it is
 // one Paddock made, and what removing it would lose.
-func (h *Hub) inspectWorktree(x store.Session, meta agentd.Meta) MemberWorktree {
+func (h *Hub) inspectWorktree(ctx context.Context, x store.Session, meta agentd.Meta) MemberWorktree {
 	w := MemberWorktree{Session: x.ID, Name: firstNonEmpty(x.Name, x.Title, x.ID), Path: meta.Worktree, Branch: meta.Branch}
-	if _, err := worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err != nil {
-		w.Blocked, w.Error = "error", err.Error()
-		return w
-	}
 	branches, cps := h.bases(x, meta)
 	w.Bases = branches
-	in, err := worktree.Inspect(meta.Worktree, branches, cps)
+	var in worktree.Inspection
+	var err error
+	if meta.Node != "" {
+		in, err = h.m.InspectWorktree(ctx, x.ID, agentd.InspectWorktreeRequest{Bases: branches, Checkpoints: cps})
+	} else if _, err = worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err == nil {
+		in, err = worktree.Inspect(meta.Worktree, branches, cps)
+	}
 	if err != nil {
 		w.Blocked, w.Error = "error", err.Error()
 		return w
@@ -364,7 +476,7 @@ func (h *Hub) CleanWorktrees(ctx context.Context, team string, req CleanRequest)
 	}
 	out := CleanResult{Worktrees: []MemberWorktree{}}
 	for i, x := range xs {
-		w := h.inspectWorktree(x, metas[i])
+		w := h.inspectWorktree(ctx, x, metas[i])
 		named := slices.Contains(req.Remove, x.ID)
 		if !req.DryRun && w.Blocked == "" && (named || (req.Remove == nil && w.Safe)) {
 			if err := h.removeWorktree(ctx, x, metas[i], w); err != nil {
@@ -421,7 +533,7 @@ func (h *Hub) purgeWorktrees(ids []string) []MemberWorktree {
 		}
 		x, _ := h.db.Session(id)
 		x.ID = id
-		items = append(items, item{meta, h.inspectWorktree(x, meta)})
+		items = append(items, item{meta, h.inspectWorktree(h.ctx, x, meta)})
 	}
 	var kept []MemberWorktree
 	for _, it := range items {
@@ -472,6 +584,24 @@ func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 		}
 		v, err := h.CleanWorktrees(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
 		reply(w, v, err)
+	})
+	mux.HandleFunc("POST /v1/teams/{id}/members/{session}/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		t, err := h.db.Team(r.PathValue("id"))
+		if err != nil {
+			reply(w, nil, notFound(err))
+			return
+		}
+		id := r.PathValue("session")
+		x, err := h.db.Session(id)
+		if err != nil || x.Team != t.ID {
+			reply(w, nil, notFound(fmt.Errorf("no member %s in this team", id)))
+			return
+		}
+		res, err := h.dismiss(context.WithoutCancel(r.Context()), store.Session{ID: t.Lead, Team: t.ID}, id, false)
+		if res.IsError {
+			err = badRequest(errors.New(res.Joined()))
+		}
+		reply(w, json.RawMessage(res.Joined()), err)
 	})
 	mux.HandleFunc("POST /v1/teams/{id}/sleep-idle", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

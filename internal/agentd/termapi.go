@@ -64,6 +64,14 @@ func (m *Manager) termRoutes(mux *http.ServeMux) {
 		g, err := m.Git(r.Context(), r.PathValue("id"))
 		reply(w, g, err)
 	})
+	mux.HandleFunc("POST /v1/sessions/{id}/worktree/inspect", func(w http.ResponseWriter, r *http.Request) {
+		var req InspectWorktreeRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		res, err := m.InspectWorktree(r.Context(), r.PathValue("id"), req)
+		reply(w, res, err)
+	})
 	mux.HandleFunc("GET /v1/sessions/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		list, err := m.Files(r.Context(), r.PathValue("id"), r.URL.Query().Get("q"))
 		if list == nil {

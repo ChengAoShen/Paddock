@@ -168,7 +168,7 @@ type Session struct {
 	// writes is what the person allowed of the file writes of a program
 	// that writes without asking (askwrite.go).
 	writes writeGrants
-	tasks      []BackgroundTask        // the agent's background tasks (tasks.go)
+	tasks  []BackgroundTask // the agent's background tasks (tasks.go)
 
 	// The goal (goal.go): whether the agent lists a goal command (and
 	// has listed its commands at all), whether it reports its goal's
@@ -185,9 +185,10 @@ type Session struct {
 	// goalImages go with the prompt that starts the goal set last.
 	goalImages []Attachment
 
-	wake    chan struct{}
-	quit    chan struct{}
-	loading atomic.Bool // session/load is replaying history
+	wake       chan struct{}
+	quit       chan struct{}
+	memberStop chan struct{} // non-nil while a reclaim stop is in progress
+	loading    atomic.Bool   // session/load is replaying history
 }
 
 func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {

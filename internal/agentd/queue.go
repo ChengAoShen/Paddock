@@ -21,7 +21,7 @@ func (s *Session) enqueue(p PromptRecord, first bool) error {
 		s.endAllowanceWait("cleared") // what is sent now is tried now
 	}
 	s.mu.Lock()
-	if s.stopped {
+	if s.stopped || s.memberStop != nil {
 		s.mu.Unlock()
 		return errors.New("session is not running; resume it first")
 	}
@@ -65,7 +65,7 @@ const OriginTeam = "team"
 // moment ago is never followed in the tray by the note.
 func (s *Session) enqueueIfIdle(p PromptRecord) error {
 	s.mu.Lock()
-	if s.stopped {
+	if s.stopped || s.memberStop != nil {
 		s.mu.Unlock()
 		return errors.New("session is not running; resume it first")
 	}
@@ -256,7 +256,7 @@ func (s *Session) poke() {
 func (s *Session) next() (PromptRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ready || s.stopped || s.paused || s.signInHold || s.allow != nil || len(s.queue) == 0 {
+	if !s.ready || s.stopped || s.memberStop != nil || s.paused || s.signInHold || s.allow != nil || len(s.queue) == 0 {
 		return PromptRecord{}, false
 	}
 	p := s.queue[0]

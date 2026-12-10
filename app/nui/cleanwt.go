@@ -231,3 +231,29 @@ func (a *App) cleanRow(c *ui.Context, k *Tokens, d *cleanState, i int) {
 		})
 	})
 }
+
+func (a *App) CanReclaimMembers() bool {
+	_, ok := a.Backend().Source().(client.MemberReclaimer)
+	return ok
+}
+
+func (a *App) ReclaimMembers(team, session string) {
+	a.Do(func(ctx context.Context, s client.Source) error {
+		reclaimer, ok := s.(client.MemberReclaimer)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		if session == "" {
+			return reclaimer.CloseIdleMembers(ctx, team)
+		}
+		return reclaimer.DismissMember(ctx, team, session)
+	}, nil)
+}
+
+// DismissMemberText gives the member action its own translation.
+func DismissMemberText() string {
+	if Lang() == "zh" {
+		return T("Dismiss member")
+	}
+	return "Dismiss"
+}

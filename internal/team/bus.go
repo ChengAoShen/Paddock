@@ -58,6 +58,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		Mode        string          `json:"mode"`
 		Reason      string          `json:"reason"`
 		Duration    json.RawMessage `json:"duration"`
+		Keep        bool            `json:"keep"`
+		Force       bool            `json:"force"`
 		On          bool            `json:"on"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
@@ -77,7 +79,9 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 	case "wait_for_message":
 		return h.waitForMessage(ctx, me, a.Timeout, a.From)
 	case "delegate":
-		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role})
+		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role, Keep: a.Keep})
+	case "dismiss":
+		return h.dismiss(ctx, me, a.To, a.Force)
 	case "ask", "publish":
 		// Gone (an agent resumed from before may still call them).
 		return mcpbus.Errorf("%s is no longer a paddock tool: use delegate or send_message for a teammate, consult for the advisor, vision for an image, present for a file", tool), nil
@@ -331,6 +335,9 @@ func (h *Hub) wake(id string) {
 // afterTurn runs once a turn's events are in: messages that arrived
 // during the turn are handed over now.
 func (h *Hub) afterTurn(id string) {
+	if h.closeCompletedMember(id) {
+		return
+	}
 	h.mu.Lock()
 	waiting := len(h.waiters[id]) > 0
 	h.mu.Unlock()
@@ -614,6 +621,19 @@ func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.R
 	}
 	if to != store.ToHuman && !forPerson(msg) {
 		_ = h.db.MarkRead(store.ToHuman, []int64{msg.ID}) // the record's copy: the lead answers for it
+	}
+	if me.Origin == originDelegateOnce {
+		h.memberMu.Lock()
+		if status == "done" {
+			if h.completed == nil {
+				h.completed = make(map[string]bool)
+			}
+			h.completed[me.ID] = true
+		} else {
+			delete(h.completed, me.ID)
+		}
+		h.memberMu.Unlock()
+		h.closeCompletedMember(me.ID) // an advisor may release the report after the turn
 	}
 	return mcpbus.Text(fmt.Sprintf("Reported %s to %s.", status, h.nameOf(to))), nil
 }
