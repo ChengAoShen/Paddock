@@ -515,6 +515,14 @@ func codexBody(in []byte, model string, cache *codexCache, codexClient bool, ses
 		if effort == "ultra" {
 			r["effort"] = "max"
 		}
+		if cache != nil {
+			if e, _ := r["effort"].(string); e != "" {
+				if fit := fitEffort(e, cache.levels(model)); fit != e {
+					r["effort"] = fit
+					effort = fit
+				}
+			}
+		}
 		if _, ok := r["summary"]; !ok && effort != "none" {
 			r["summary"] = "auto"
 		}
@@ -660,6 +668,57 @@ func (c *codexCache) models() []codexModel {
 	defer c.mu.Unlock()
 	c.load()
 	return c.data.Models
+}
+
+// levels are the reasoning efforts model lists, none when not known.
+func (c *codexCache) levels(model string) []string {
+	var out []string
+	for _, m := range c.models() {
+		if m.Slug != model {
+			continue
+		}
+		for _, l := range m.Levels {
+			if l.Effort != "" {
+				out = append(out, l.Effort)
+			}
+		}
+	}
+	return out
+}
+
+// effortOrder ranks the ChatGPT backend's efforts.
+var effortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// fitEffort is effort fitted to the levels a model lists: the highest
+// listed at or below it, else the lowest listed. Sent as asked, Claude
+// Code's max (or a Chat agent's minimal) on a model without it was a 400
+// "Unsupported value", final, with no other account tried (magpie's
+// fitEffort). Unknown levels, or an effort not ranked, leave it be.
+func fitEffort(effort string, levels []string) string {
+	at := slices.Index(effortOrder, effort)
+	if at < 0 || len(levels) == 0 || slices.Contains(levels, effort) {
+		return effort
+	}
+	best, low := "", ""
+	for _, l := range levels {
+		i := slices.Index(effortOrder, l)
+		if i < 0 {
+			continue
+		}
+		if i <= at && (best == "" || i > slices.Index(effortOrder, best)) {
+			best = l
+		}
+		if low == "" || i < slices.Index(effortOrder, low) {
+			low = l
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if low != "" {
+		return low
+	}
+	return effort
 }
 
 func (c *codexCache) instructions(model string) string {
