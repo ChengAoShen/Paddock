@@ -52,9 +52,16 @@ func TestCreateTaskSendsEachAgentsMode(t *testing.T) {
 
 func TestPermMode(t *testing.T) {
 	for in, want := range map[string]string{"": "", "ask": "ask", "default": "ask", "read-only": "ask", "acceptEdits": "edits", "edit": "edits",
-		"auto": "edits", "plan": "plan", "bypassPermissions": "bypass", "full-access": "bypass", "agent-full-access": "bypass", "weird": ""} {
+		"auto": "auto", "自动": "auto", "plan": "plan", "bypassPermissions": "bypass", "full-access": "bypass", "agent-full-access": "bypass", "weird": ""} {
 		if got := PermMode(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+	// Codex's own older "auto" is its workspace-write, not Paddock's auto.
+	if got := PermModeFor("codex", "auto"); got != "edits" {
+		t.Errorf("codex auto: %q", got)
+	}
+	if got := PermModeFor("claude", "auto"); got != "auto" {
+		t.Errorf("claude auto: %q", got)
 	}
 }

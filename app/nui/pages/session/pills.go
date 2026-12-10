@@ -175,6 +175,14 @@ var modes = [][3]string{
 	{"plan", "Read-only plan", "Changes nothing"},
 }
 
+// autoLine is the auto row's line: it names who decides.
+func autoLine(program string) string {
+	if program == "claude" {
+		return "Claude Code decides what is risky"
+	}
+	return "Only risky steps ask"
+}
+
 // modePill is the permission mode; bypass asks for how long.
 func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	cur := a.Mode
@@ -223,10 +231,13 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 				setMode(p, a.ID, md[0], 0)
 			}
 		}
-		// Bypass is a mode like the others, one press away; a time
-		// limit is a choice under it, not three rows of its own.
+		// Auto and bypass run without asking: apart, one press away; a
+		// time limit is a choice under bypass, not rows of its own.
 		m.Separator()
-		if m.Item(nui.Bypass()).Radio(cur == "bypass").Subtitle(nui.T("Only dangerous operations ask")).Chosen() {
+		if m.Item(nui.T("Auto")).Radio(cur == "auto").Subtitle(nui.T(autoLine(a.Program))).Chosen() {
+			setMode(p, a.ID, "auto", 0)
+		}
+		if m.Item(nui.Bypass()).Radio(cur == "bypass").Subtitle(nui.T("Nothing asks")).Chosen() {
 			setMode(p, a.ID, "bypass", 0)
 		}
 		m.Submenu(nui.T("Bypass for a while"), func(sm *ui.Menu) {
@@ -260,6 +271,8 @@ func modeLook(a client.Agent) (icon, label, tip string) {
 		icon = "eye"
 	case "edits":
 		icon = "code"
+	case "auto":
+		icon, label = "brain", nui.T("Auto")
 	case "bypass":
 		icon = "bolt"
 	}
@@ -277,7 +290,7 @@ func modeLook(a client.Agent) (icon, label, tip string) {
 			min := int(math.Max(0, math.Ceil(time.Until(a.ModeUntil).Minutes())))
 			label += " · " + nui.T("{0} min left", min)
 		}
-		tip = nui.T("Everything goes ahead without asking, except dangerous operations.")
+		tip = nui.T("Everything goes ahead without asking.")
 	}
 	return icon, label, tip
 }

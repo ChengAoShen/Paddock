@@ -132,10 +132,10 @@ func (g *gview) statusTag(a *client.Agent, fs float32) {
 // bypass is the gold bypass mark, with a one-click revoke.
 func (g *gview) bypass(a *client.Agent, fs float32) {
 	c, k := g.c, g.k
-	tip := nui.T("Bypass: all allowed except dangerous operations")
+	tip := nui.T("Bypass: everything runs without asking")
 	if !a.ModeUntil.IsZero() {
 		if left := int(math.Round(time.Until(a.ModeUntil).Minutes())); left > 0 {
-			tip = nui.T("Bypass for {0} more min: all allowed except dangerous operations", left)
+			tip = nui.T("Bypass for {0} more min: everything runs without asking", left)
 		}
 	}
 	ui.Row(c).Height(g.pillH(fs)).Padding(0, fs*.65).Gap(3).Radius(999).Background(k.Gold.Alpha(.2)).
