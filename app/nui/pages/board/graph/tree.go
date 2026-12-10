@@ -220,7 +220,8 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		}
 		shownSubs := map[string]bool{}
 		for _, s := range subs {
-			if (hasOv && ov) || (!hasOv && (!finished(s.Status) || Lively(s, approvals))) {
+			// a background task shows while it runs and the moment after
+			if (hasOv && ov) || (!hasOv && (!finished(s.Status) || Lively(s, approvals) || s.BgTask != "")) {
 				shownSubs[s.ID] = true
 			}
 		}
@@ -243,7 +244,13 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		}
 		if hidden := len(subs) - len(shownSubs); hidden > 0 {
 			c := Size[KindChip]
-			node.kids = append(node.kids, &tnode{n: &Node{ID: "chip:" + a.ID, Kind: KindChip, W: c[0], H: c[1], Group: rk, Parent: a.ID, Hidden: hidden}, depth: depth + 1})
+			done := true // "+N finished" when every one folded is over
+			for _, s := range subs {
+				if !shownSubs[s.ID] && !s.Ended && !finished(s.Status) {
+					done = false
+				}
+			}
+			node.kids = append(node.kids, &tnode{n: &Node{ID: "chip:" + a.ID, Kind: KindChip, W: c[0], H: c[1], Group: rk, Parent: a.ID, Hidden: hidden, Finished: done}, depth: depth + 1})
 		}
 		return node
 	}

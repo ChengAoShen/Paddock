@@ -225,6 +225,10 @@ func InputFrom(w *client.Workspace, pr Prefs, keep map[string]bool, order map[st
 	// Hand-off history folds into the place it held (history.go).
 	all := append(slices.Clone(w.Agents), client.PlannedAgents(w)...)
 	all = append(all, client.DraftAgents(w)...) // drafts (client/drafts.go): their trees are tasks of their own
+	// background tasks and ended sub-agents, small under their agent
+	// (client/graphkids.go); the ended ones fold into its chip
+	all = append(all, w.EndedSubs...)
+	all = append(all, client.BackgroundAgents(w, time.Now())...)
 	agents, _ := Folded(all)
 	tasks, projects := w.Tasks, w.Projects
 	if len(w.Drafts) > 0 {

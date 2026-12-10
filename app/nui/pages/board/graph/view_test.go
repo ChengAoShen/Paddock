@@ -82,7 +82,7 @@ func TestGraphShowsTheTeams(t *testing.T) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if !tt.HasText("1 sub-agent") {
+	if !tt.HasText("1 finished") { // the sample lead's sub-agent that is over (graphkids.go)
 		t.Errorf("no singular chip in %q", tt.Texts())
 	}
 	for _, s := range tt.Texts() {

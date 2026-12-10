@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // The mock keeps drafts as the Hub does: a tree of drafts is a task of
@@ -90,5 +91,48 @@ func TestMockDrafts(t *testing.T) {
 	}
 	if w, _ = m.Workspace(ctx); len(w.Drafts) != 0 {
 		t.Fatalf("drafts %+v", w.Drafts)
+	}
+}
+
+// The Graph's own children: the sample lead's dev server, running, shows
+// as a background task under it; the test run that ended minutes ago
+// does not; ids split back into session and task.
+func TestBackgroundAgents(t *testing.T) {
+	m := NewMock(false)
+	defer m.Close()
+	w, _ := m.Workspace(context.Background())
+	got := BackgroundAgents(w, time.Now())
+	var dev *Agent
+	for i := range got {
+		if got[i].BgTask == "bg-dev" {
+			dev = &got[i]
+		}
+		if got[i].BgTask == "bg-test" {
+			t.Fatalf("an ended task long over shows: %+v", got[i])
+		}
+	}
+	if dev == nil || dev.Role != RoleSubagent || dev.Status != StatusRunning || !dev.BgCanStop || dev.Activity != "page reload src/routes/signin/+page.svelte" {
+		t.Fatalf("dev server %+v (of %+v)", dev, got)
+	}
+	if s, tk := BgTaskOf(dev.ID); s != dev.ParentID || tk != "bg-dev" {
+		t.Fatalf("BgTaskOf(%q) = %q %q", dev.ID, s, tk)
+	}
+	// An ended one stays a while.
+	for sid, ts := range w.BgTasks {
+		for i := range ts {
+			if ts[i].ID == "bg-test" {
+				ts[i].Ended = time.Now().Add(-time.Minute)
+				w.BgTasks[sid] = ts
+			}
+		}
+	}
+	n := 0
+	for _, a := range BackgroundAgents(w, time.Now()) {
+		if a.BgTask == "bg-test" && a.Ended && a.Status == StatusDone {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatal("a task that just ended does not linger")
 	}
 }

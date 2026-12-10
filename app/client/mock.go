@@ -134,7 +134,15 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 		on := true // the sample shows it on (a Hub's is off by default)
 		w.Mask = &on
 	}
-	w.Projects = listedProjects(w) // projects.go: as the Hub's
+	w.Projects = listedProjects(w)     // projects.go: as the Hub's
+	for id, d := range m.st.sessions { // the Graph's background tasks (graphkids.go)
+		if len(d.Tasks) > 0 {
+			if w.BgTasks == nil {
+				w.BgTasks = map[string][]BackgroundTask{}
+			}
+			w.BgTasks[id] = append([]BackgroundTask(nil), d.Tasks...)
+		}
+	}
 	return w, nil
 }
 

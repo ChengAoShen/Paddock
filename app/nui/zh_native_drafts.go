@@ -13,6 +13,7 @@ func init() {
 		"Launch":                        "启动",
 		"Start the drafts of this tree": "启动这棵树里所有待启动的 Agent",
 		"Delete draft":                  "删除待启动的 Agent",
+		"Running for {0}":               "已运行 {0}",
 		"New team":                      "新团队",
 		"Edit":                          "编辑",
 		"Set as lead":                   "设为主控",

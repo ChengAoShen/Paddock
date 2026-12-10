@@ -565,6 +565,9 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	}
 	applySecretary(w, sec)
 	w.Drafts = drafts
+	if aerr == nil {
+		w.BgTasks = l.backgroundTasks(ctx, sessions) // graphkids.go
+	}
 	if nerr == nil && len(nodes) > 0 {
 		w.Devices = nodeDevices(nodes)
 		for i := range w.Devices {

@@ -354,6 +354,9 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	// Input: a click selects (the side panel), a double click opens the
 	// conversation, a drag moves the card (a finger pans), a right click
 	// opens the menu.
+	if a.BgTask != "" && a.Activity != "" {
+		card.Tooltip(a.Activity) // its last line of output
+	}
 	g.cardInput(card, n)
 	menu := func(mn *ui.Menu) { g.s.menuLive = true; g.menuItems(mn, n, a) }
 	if !plan {
@@ -365,6 +368,9 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 		op := g.lodIn
 		if off || plan || a.Draft {
 			op *= .55
+		}
+		if a.Ended { // a sub-agent or background task that is over: faint
+			op *= .5
 		}
 		if op < 1 {
 			layer.Opacity(op)
@@ -466,6 +472,10 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	g.s.menuLive = true
 	if a.Draft {
 		g.draftMenu(m, a)
+		return
+	}
+	if a.BgTask != "" {
+		g.bgTaskMenu(m, a)
 		return
 	}
 	if IsAdvisor(a) {
@@ -682,6 +692,8 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 			return nui.T("Planned: not started yet")
 		case a.Draft && a.Activity == client.NotLaunchedYet:
 			return nui.T(client.NotLaunchedYet)
+		case a.BgTask != "":
+			return bgLine(a, g.now)
 		case off:
 			return nui.T("Offline, reconnecting")
 		case sub && pend > 0 && !near:
@@ -709,7 +721,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 				}
 			})
 			ui.Text(c, activity()).FontSize(tXs).TextColor(k.Text2).SingleLine().MinWidth(0)
-			if near {
+			if near && a.BgTask == "" { // a background task has no cost of its own
 				ui.Text(c, strings.Join(meta, " · ")).FontSize(tXs).TextColor(k.Text3).SingleLine().FontFeatures("tnum")
 			}
 			if a.Mode == "bypass" {
@@ -793,6 +805,8 @@ func (g *gview) chip(n *Node) {
 	if n.Rounds != "" {
 		label = nui.T("{0} earlier rounds", n.Hidden)
 		tip = nui.T("Show earlier rounds")
+	} else if n.Finished {
+		label = nui.T("{0} finished", n.Hidden)
 	} else if n.Hidden == 1 {
 		label = nui.T("1 sub-agent")
 	} else {

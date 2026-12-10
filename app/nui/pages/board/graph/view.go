@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -411,6 +412,11 @@ func (g *gview) layout(agents []client.Agent) {
 		s.newDraft = ""
 	}
 	if keep != nil {
+		for _, a := range append(slices.Clone(w.EndedSubs), client.BackgroundAgents(w, g.now)...) {
+			if keep[a.ParentID] { // an agent kept has its background tasks and ended sub-agents
+				keep[a.ID] = true
+			}
+		}
 		for range 4 { // a draft under one kept (or a draft kept) is kept
 			for _, d := range g.drafts {
 				if keep[d.ParentID] {

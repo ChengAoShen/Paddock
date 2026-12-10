@@ -192,7 +192,15 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				if n.Kind == "subagent" && mapSubStatus(n.Status) != StatusRunning {
 					// a sub-agent its program ran is over: what it found is
 					// in its card in the parent's conversation, and a row
-					// for each one finished only piled up in the sidebar
+					// for each one finished only piled up in the sidebar;
+					// the Graph keeps it, faint, folded (graphkids.go)
+					if !inTeam[n.Session] {
+						inTeam[n.Session] = true
+						w.EndedSubs = append(w.EndedSubs, Agent{ID: n.Session, TaskID: t.ID, ParentID: parent, Name: nonEmpty(n.Name, n.Title, "Sub-agent"),
+							Role: RoleSubagent, Program: n.Agent, ProgramName: progName(n.Agent), Icon: icon(n.Agent), Model: n.Model,
+							Status: mapSubStatus(n.Status), Activity: nonEmpty(n.Summary, n.Title, n.Report), Device: l.machine(), Ended: true,
+							Started: t.Created, Updated: t.Updated})
+					}
 					continue
 				}
 				if n.Kind == "subagent" && !inTeam[n.Session] {
