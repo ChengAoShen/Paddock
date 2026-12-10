@@ -5,6 +5,8 @@ package nui
 // Secretary Bot: added to zhNative. 秘书 and Bot keep a space between them.
 func init() {
 	for en, zh := range map[string]string{
+		"Agent already stopped":          "Agent 已停止",
+		"Agent already active":           "Agent 已在运行",
 		"Suggested approval":             "建议通过",
 		"Suggested denial":               "建议拒绝",
 		"Approve once":                   "通过",

@@ -2,6 +2,7 @@ package team
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ type SecretaryAction struct {
 	Text        string    `json:"text,omitempty"`
 	Reason      string    `json:"reason"`
 	Created     time.Time `json:"created"`
+	Outcome     string    `json:"outcome,omitempty"`
 }
 
 func (h *Hub) secActions(session string) []SecretaryAction {
@@ -85,5 +87,36 @@ func (h *Hub) secSuggestAction(self, action string, ids []string, decision, sess
 	if err := h.db.PutKV("secretary/actions/"+self, string(data)); err != nil {
 		return mcpbus.Result{}, err
 	}
-	return mcpbus.Text("suggestion recorded for the person's next reply card"), nil
+	return mcpbus.Text("suggestion recorded for the person's next reply card: " + card.ID), nil
+}
+
+// completeSecretaryAction records a successful click after the client action.
+func (h *Hub) completeSecretaryAction(id, outcome string) error {
+	h.sec.mu.Lock()
+	defer h.sec.mu.Unlock()
+	session := h.SecretaryID()
+	list := h.secActions(session)
+	for i := range list {
+		card := &list[i]
+		if card.ID != id {
+			continue
+		}
+		valid := outcome == card.Action
+		if card.Action == "approval" {
+			valid = outcome == "allow" || outcome == "reject"
+		}
+		if !valid {
+			return fmt.Errorf("invalid suggestion outcome")
+		}
+		if card.Outcome != "" {
+			return nil
+		}
+		card.Outcome = outcome
+		data, err := json.Marshal(list)
+		if err != nil {
+			return err
+		}
+		return h.db.PutKV("secretary/actions/"+session, string(data))
+	}
+	return notFound(fmt.Errorf("no suggestion %s", id))
 }

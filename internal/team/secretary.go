@@ -585,6 +585,14 @@ func (h *Hub) secretaryRoutes(mux *http.ServeMux) {
 		st, err := h.SecretarySeen()
 		reply(w, st, err)
 	})
+	mux.HandleFunc("POST /v1/secretary/actions/{id}/complete", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Outcome string `json:"outcome"`
+		}
+		if decode(w, r, &req) {
+			reply(w, struct{}{}, h.completeSecretaryAction(r.PathValue("id"), req.Outcome))
+		}
+	})
 	mux.HandleFunc("POST /v1/secretary/proposals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Accept bool `json:"accept"`

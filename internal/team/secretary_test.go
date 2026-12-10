@@ -448,6 +448,13 @@ func TestSecretarySuggestAction(t *testing.T) {
 	if len(st.Actions) != 1 || len(st.Actions[0].ApprovalIDs) != 1 || st.Actions[0].ApprovalIDs[0] != ap.ID {
 		t.Fatalf("actions: %+v", st.Actions)
 	}
+	path := "/v1/secretary/actions/" + st.Actions[0].ID + "/complete"
+	e.post(t, path, map[string]string{"outcome": "allow"}, nil)
+	e.post(t, path, map[string]string{"outcome": "reject"}, nil)
+	e.get(t, "/v1/secretary", &st)
+	if st.Actions[0].Outcome != "allow" {
+		t.Fatalf("first outcome was not retained: %+v", st.Actions)
+	}
 	if got := e.pending(t, worker.ID); got.ID != ap.ID {
 		t.Fatalf("approval changed: %+v", got)
 	}
