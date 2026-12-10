@@ -76,14 +76,19 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				return
 			}
 			a.projectHead(c, k)
-			if !a.nav.closed["s:projects"] {
-				navSectionScroll(c.Key("project-scroll")).Basis(220).Grow(1).Children(func() {
+			projectsOpen := !a.nav.closed["s:projects"]
+			if projectsOpen {
+				navSectionScroll(c.Key("project-scroll")).Children(func() {
 					a.projectTree(c, k, w, head)
 				})
 			}
 			a.sectionHead(c, k, "s:machines", T("Machines"), machineWarnings(w), nil)
 			if !a.nav.closed["s:machines"] {
-				navSectionScroll(c.Key("machine-scroll")).MaxHeight(142).Children(func() {
+				list := navSectionScroll(c.Key("machine-scroll"))
+				if projectsOpen {
+					list.MaxHeight(142)
+				}
+				list.Children(func() {
 					ui.Column(c).Gap(2).Children(func() {
 						a.machineRows(c, k, w, false)
 						add := ui.ButtonBase(c).Height(30).Margin(4, 10).Radius(RItem).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
@@ -133,7 +138,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 // Place the scrollbar in the panel's right padding so scrolling and
 // non-scrolling rows have the same width.
 func navSectionScroll(c *ui.Context) ui.Element {
-	return Scroll(c).MinHeight(0).Shrink(1).Margin(0, -ScrollGutter, 0, 0)
+	return Scroll(c).MinHeight(36).Shrink(1).Margin(0, -ScrollGutter, 0, -4).PaddingLeft(4)
 }
 
 // navItem is a place in the sidebar (.nav): its icon, filled when on, its
@@ -865,10 +870,7 @@ type treeBranch struct {
 
 // A nonfinal sibling carries the guide alongside its entire subtree.
 func treeChild(c *ui.Context, k *Tokens, branch treeBranch, indent, rowHeight float32) ui.Element {
-	color := ui.Hex("#cdd0d5")
-	if k.Dark {
-		color = ui.Hex("#626268")
-	}
+	color := k.SheetBG.Mix(k.Text3, .25)
 	return ui.Column(c).MinWidth(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		x := r.X + branch.x
 		mid := rowHeight / 2

@@ -54,7 +54,7 @@ func TestSidebarTreeGuideShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	checkSidebarTree(t, dir, false)
-	checkSidebarSectionScroll(t, dir)
+	checkSidebarSectionScroll(t, dir, 1440, 900)
 }
 
 func checkSidebarTree(t *testing.T, dir string, check bool) {
@@ -194,7 +194,7 @@ type crowdedNavSample struct{ *client.Mock }
 func (s crowdedNavSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)
 	if w != nil {
-		for i := range 24 {
+		for i := range 30 {
 			id := fmt.Sprintf("extra-%02d", i)
 			w.Projects = append(w.Projects, client.Project{ID: id, Name: "Workspace " + id})
 			w.Devices = append(w.Devices, client.Device{ID: id, Name: "Machine " + id, Online: true})
@@ -204,10 +204,14 @@ func (s crowdedNavSample) Workspace(ctx context.Context) (*client.Workspace, err
 }
 
 func TestSidebarSectionScroll(t *testing.T) {
-	checkSidebarSectionScroll(t, "")
+	for _, size := range [][2]int{{1440, 900}, {1000, 640}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			checkSidebarSectionScroll(t, "", size[0], size[1])
+		})
+	}
 }
 
-func checkSidebarSectionScroll(t *testing.T, dir string) {
+func checkSidebarSectionScroll(t *testing.T, dir string, width, height int) {
 	t.Helper()
 	nui.SetLang("zh")
 	client.SetLanguage("zh", false)
@@ -217,7 +221,7 @@ func checkSidebarSectionScroll(t *testing.T, dir string) {
 	a := nui.New(b, nui.Options{Start: "/browser", Sync: true})
 	defer a.Close()
 	a.SaveSettings(func(st *nui.Settings) { st.Language, st.Theme = "zh", "light" })
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, width, height)
 	for range 4 {
 		tt.Frame()
 	}
@@ -229,9 +233,24 @@ func checkSidebarSectionScroll(t *testing.T, dir string) {
 		}
 		return r
 	}
+	if width == 1000 {
+		if err := tt.Click(nui.T("Projects")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		p := find("Paddock")
+		tt.Scroll(p.X+20, p.Y+p.H/2, 0, 180)
+		tt.Frame()
+		if find("Paddock").Y >= p.Y {
+			t.Error("the Projects flyout did not scroll")
+		}
+		tt.Key(0, ui.KeyEscape)
+		a.ToggleNav()
+		tt.Frame()
+	}
 	projectHead, machineHead := find(nui.T("Projects")), find(nui.T("Machines"))
 	project, machine := find("Paddock"), find("build-server")
-	tt.Scroll(projectHead.X+30, projectHead.Y+55, 0, 210)
+	tt.Scroll(projectHead.X+30, projectHead.Y+30, 0, 210)
 	tt.Frame()
 	if dir == "" {
 		if find("Paddock").Y >= project.Y || find("build-server").Y != machine.Y {
@@ -241,8 +260,8 @@ func checkSidebarSectionScroll(t *testing.T, dir string) {
 	if dir != "" {
 		nuitest.SavePNG(t, filepath.Join(dir, "zh-light-projects-scrolled.png"), tt.Image())
 	}
-	if machineHead.Y+50 < 830 {
-		tt.Scroll(machineHead.X+30, machineHead.Y+50, 0, 200)
+	if machineHead.Y+38 < float32(height)-45 {
+		tt.Scroll(machineHead.X+30, machineHead.Y+38, 0, 200)
 		tt.Frame()
 	}
 	if dir == "" {
@@ -253,6 +272,28 @@ func checkSidebarSectionScroll(t *testing.T, dir string) {
 			t.Error("the Projects and Machines headers moved while scrolling")
 		}
 	}
+	if dir == "" {
+		click := func(name string) {
+			t.Helper()
+			if err := tt.Click(name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}
+		click(nui.T("Projects"))
+		if tt.HasText("Workspace extra-00") {
+			t.Error("Projects collapse left project rows")
+		}
+		click(nui.T("Machines"))
+		if tt.HasText("Machine extra-00") {
+			t.Error("Machines collapse left machine rows")
+		}
+		click(nui.T("Projects"))
+		if !tt.HasText("Workspace extra-00") || tt.HasText("Machine extra-00") {
+			t.Error("reopening Projects changed the collapsed Machines section")
+		}
+	}
+
 	if dir != "" {
 		nuitest.SavePNG(t, filepath.Join(dir, "zh-light-machines-scrolled.png"), tt.Image())
 	}
