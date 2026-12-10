@@ -34,6 +34,8 @@ var nameRule = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // automaticIDs are the automatic groups' names.
 var automaticIDs = []string{"auto", "best", "balanced", "fast"}
 
+var automaticTiers = client.Tiers{Light: "group/fast", Standard: "group/balanced", Heavy: "group/best"}
+
 // editor is the group editor's state: a new group, an edit, or an
 // automatic group's pins.
 type editor struct {
@@ -80,7 +82,7 @@ func editorFor(g client.Group, mode string) *editor {
 		}
 		if g.Tiers != nil {
 			for _, t := range []string{"light", "standard", "heavy"} {
-				if r := g.Tiers.Ref(t); strings.HasPrefix(r, "group/") {
+				if r := g.Tiers.Ref(t); r == automaticTiers.Ref(t) {
 					*tierRef(&e.tiers, t) = "" // automatic
 				}
 			}
@@ -353,6 +355,38 @@ func modelsFor(w *client.Workspace, self string) []client.ModelInfo {
 	return out
 }
 
+// tierModels uses the catalog when available. The automatic rankings still
+// advertise concrete pool models if the catalog request fails independently.
+func tierModels(w *client.Workspace) []client.ModelInfo {
+	var models []client.ModelInfo
+	seen := map[string]bool{}
+	add := func(m client.ModelInfo) {
+		if m.ID == "" || m.Group || strings.HasPrefix(m.ID, "group/") || seen[m.ID] {
+			return
+		}
+		seen[m.ID] = true
+		models = append(models, m)
+	}
+	for _, m := range w.Models {
+		add(m)
+	}
+	if len(models) == 0 {
+		for _, g := range w.Groups {
+			if !g.Automatic {
+				continue
+			}
+			for _, id := range g.Models {
+				add(client.ModelInfo{ID: id, Icon: client.IconFor(id)})
+			}
+			for _, id := range g.Picks {
+				add(client.ModelInfo{ID: id, Icon: client.IconFor(id)})
+			}
+		}
+	}
+	slices.SortFunc(models, func(a, b client.ModelInfo) int { return strings.Compare(a.ID, b.ID) })
+	return models
+}
+
 // check validates the editor; "" when it can be saved.
 func (e *editor) check(w *client.Workspace) string {
 	name := strings.TrimSpace(e.name)
@@ -391,7 +425,8 @@ func (e *editor) group(g0 *client.Group) client.Group {
 	}
 	if e.mode == "pin" {
 		if g0.Tiers != nil {
-			t := client.Tiers{Light: "group/fast", Standard: "group/balanced", Heavy: "group/best"}
+			t := automaticTiers
+			t.HeavyTokens = e.tiers.HeavyTokens
 			for _, k := range []string{"light", "standard", "heavy"} {
 				if v := *tierRef(&e.tiers, k); v != "" {
 					*tierRef(&t, k) = v
@@ -436,12 +471,18 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 		if e.mode == "pin" {
 			if g0.Tiers != nil {
 				ui.Text(c, nui.T("Pin a tier to a model; the others stay automatic")).FontSize(nui.FSSm).TextColor(k.Text2)
-				for _, t := range tiers {
-					ui.Row(c.Key(t[0])).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, nui.T(t[1])).FontSize(nui.FSSm).TextColor(k.Text).Width(96).Shrink(0).SingleLine()
-						nui.ModelPicker(c, tierRef(&e.tiers, t[0]), opts, nui.T("Automatic"), 220).Shrink(1).MinWidth(0)
-					})
-				}
+				pins := tierModels(w)
+				rows := ui.Column(c).Gap(10).AlignSelf(ui.Start)
+				active := ui.Local(rows, "active-tier", func() string { return "" })
+				rows.Children(func() {
+					for _, t := range tiers {
+						ui.Row(c.Key(t[0])).Gap(8).AlignItems(ui.Center).Children(func() {
+							label := nui.T(t[1])
+							ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text).Width(96).Shrink(0).SingleLine()
+							nui.TierModelPicker(c, tierRef(&e.tiers, t[0]), pins, label, rows, active).Shrink(1).MinWidth(0)
+						})
+					}
+				})
 			} else {
 				ui.Text(c, nui.T("Pin a model to go first; the ranking stays behind it")).FontSize(nui.FSSm).TextColor(k.Text2)
 				nui.ModelPicker(c, &e.pin, opts, nui.T("Automatic"), 260).Shrink(1).MinWidth(0)
@@ -504,7 +545,7 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 				g := e.group(&g0)
 				create := e.mode == "new"
 				reset := e.mode == "pin" && g.Tiers == nil && g.Models[0] == ""
-				if e.mode == "pin" && g.Tiers != nil && *g.Tiers == (client.Tiers{Light: "group/fast", Standard: "group/balanced", Heavy: "group/best"}) {
+				if e.mode == "pin" && g.Tiers != nil && *g.Tiers == automaticTiers {
 					reset = true
 				}
 				p.App.Do(func(ctx context.Context, s client.Source) error {

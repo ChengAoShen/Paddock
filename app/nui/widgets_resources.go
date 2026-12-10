@@ -173,17 +173,33 @@ func GoldChip(c *ui.Context, text string) ui.Element {
 // it is. none names the empty choice ("Agent's own default" when "").
 // Changed reports a choice.
 func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none string, width float32) ui.Element {
+	return modelPicker(c, value, models, none, width, "", ui.Element{}, nil)
+}
+
+// TierModelPicker lists concrete models by provider and positions the popup
+// outside the tier rows.
+func TierModelPicker(c *ui.Context, value *string, models []client.ModelInfo, label string, rows ui.Element, active *string) ui.Element {
+	return modelPicker(c, value, models, T("Automatic"), 220, label, rows, active)
+}
+
+func modelPicker(c *ui.Context, value *string, models []client.ModelInfo, none string, width float32, tier string, rows ui.Element, active *string) ui.Element {
 	k := Tok(c)
 	if none == "" {
 		none = T("Agent's own default")
 	}
 	trig := ui.ButtonBase(c).Height(32).Padding(0, 10).Gap(6).Radius(RBtn).Background(k.FieldBG).
 		Border(1, k.FieldBorder).Width(width).Shrink(0).Justify(ui.Start).Label(T("Model"))
+	if tier != "" {
+		trig.Label(tier + " · " + T("Model"))
+	}
 	type pick struct {
 		open bool
 		q    string
 	}
 	st := ui.Local(trig, "modelpicker", func() pick { return pick{} })
+	if active != nil {
+		st.open = *active == tier
+	}
 	if st.open {
 		trig.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
 	}
@@ -207,16 +223,25 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 		Icon(c, "chevron.down", 11).TextColor(k.Text3)
 	})
 	if trig.Clicked() {
-		st.open = !st.open
+		st.open, st.q = !st.open, ""
+		if active != nil && st.open {
+			*active = tier
+		}
 	}
 	chosen, changed := *value, false
 	ui.PopoverBase(c, trig, &st.open, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Padding(4).Gap(4).Width(max(width, 260))
+		if tier != "" {
+			panel.AttachTo(rows, ui.AnchorBottomEnd, ui.AnchorTopEnd).MarginTop(42)
+		}
 		MenuGlass(c, panel)
 		TextBox(c, &st.q, T("Search models")).AutoFocus()
 		q := strings.ToLower(strings.TrimSpace(st.q))
-		row := func(key string, build func()) bool {
+		row := func(key, label string, build func()) bool {
 			b := ui.ButtonBase(c.Key(key)).MinHeight(28).Padding(0, 8).Gap(6).Radius(6).Justify(ui.Start)
+			if active != nil {
+				b.Label(tier + " · " + label)
+			}
 			if key == "m:"+*value {
 				b.Background(k.AccentSoft)
 			} else if b.Hovered() {
@@ -227,11 +252,12 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 		}
 		Scroll(c).MaxHeight(260).Children(func() {
 			ui.Column(c).Gap(1).Children(func() {
-				if row("none", func() { ui.Text(c, none).FontSize(FSSm).TextColor(k.Text3) }) {
+				if row("none", none, func() { ui.Text(c, none).FontSize(FSSm).TextColor(k.Text3) }) {
 					chosen, changed = "", true
 				}
 				exact := false
 				headed := 0 // 1: under "Automatic", 2: after it
+				lastProvider := ""
 				for _, m := range models {
 					if q != "" && !strings.Contains(strings.ToLower(m.ID), q) {
 						continue
@@ -241,14 +267,23 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 					}
 					// The automatic groups first, under their heading, each
 					// with what it picks.
-					if m.Automatic && headed == 0 {
+					if tier != "" {
+						provider, _, _ := strings.Cut(m.ID, "/")
+						if provider != lastProvider {
+							lastProvider = provider
+							ui.Row(c.Key("provider:"+provider)).Padding(4, 8, 2, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+								Logo(c, m.Icon, provider, 13)
+								ui.Text(c, provider).FontSize(FSXs).FontWeight(600).TextColor(k.Text2)
+							})
+						}
+					} else if m.Automatic && headed == 0 {
 						headed = 1
 						ui.Text(c.Key("h:auto"), T("Automatic")).FontSize(FS2xs).FontWeight(600).TextColor(k.Text3).Padding(4, 8, 2, 8)
 					} else if !m.Automatic && headed == 1 {
 						headed = 2
 						ui.Box(c.Key("h:rest")).Height(1).Background(k.Hairline).Margin(3, 6)
 					}
-					if row("m:"+m.ID, func() {
+					if row("m:"+m.ID, m.ID, func() {
 						if m.Group {
 							Icon(c, "arrow.triangle.branch", 13).TextColor(k.Text2)
 						} else {
@@ -266,9 +301,9 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 						chosen, changed = m.ID, true
 					}
 				}
-				if q != "" && !exact {
+				if tier == "" && q != "" && !exact {
 					typed := strings.TrimSpace(st.q)
-					if row("use", func() {
+					if row("use", "", func() {
 						ui.Text(c, T("Use {0}", typed)).FontSize(FSSm).TextColor(k.Text).SingleLine()
 					}) {
 						chosen, changed = typed, true
@@ -283,6 +318,9 @@ func ModelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 			*value = chosen
 			trig.SetChanged()
 		}
+	}
+	if active != nil && *active == tier && !st.open {
+		*active = ""
 	}
 	return trig
 }
