@@ -382,7 +382,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 		if aerr == nil {
 			tl = l.readTeams(ctx)
-			tl.teams = withoutHidden(tl.teams, hidden)
+			tl.teams, tl.hidden = withoutHidden(tl.teams, hidden), hidden
 			wfs, _ = l.Workflows(ctx) // nil when this agentd has no workflow engine
 			defs, _ = l.agentd.Defaults(ctx)
 			nodes, nerr = l.agentd.Nodes(ctx)

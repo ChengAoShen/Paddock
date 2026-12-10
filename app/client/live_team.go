@@ -24,6 +24,10 @@ type teamLayer struct {
 	messages map[string][]BusMessage
 	dlv      []TeamDeliverable
 	err      error
+	// hidden are the archived and deleted sessions: a sub-agent of the
+	// tree among them (and what is under it) is left out, as members are
+	// (withoutHidden)
+	hidden map[string]bool
 }
 
 func (l *Live) readTeams(ctx context.Context) teamLayer {
@@ -182,6 +186,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		var walk func(parent string, ns []*TeamNode)
 		walk = func(parent string, ns []*TeamNode) {
 			for _, n := range ns {
+				if tl.hidden[n.Session] {
+					continue // archived or deleted, with what is under it
+				}
 				if n.Kind == "subagent" && !inTeam[n.Session] {
 					inTeam[n.Session] = true
 					agents = append(agents, Agent{ID: n.Session, TaskID: t.ID, ParentID: parent, Name: nonEmpty(n.Name, n.Title, "Sub-agent"),
