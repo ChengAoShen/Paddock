@@ -205,10 +205,6 @@ func (a *App) stage(c *ui.Context, left float32) {
 			a.sessionLayout(c, r)
 			head, _ := splitPath(r.Path())
 			d, ok := Lookup(head)
-			if (ok && d.OwnStage) || (!ok && ownStage[head]) {
-				ui.Column(c).Grow(1).Gap(Gap).MinHeight(0).Children(func() { a.buildPage(c, r, a.Router, false) })
-				return
-			}
 			{
 				// The page's content width, for layouts that follow their
 				// own (Room): the stage less the panel's rim and the
@@ -219,6 +215,10 @@ func (a *App) stage(c *ui.Context, left float32) {
 					content = min(content, d.MaxWidth)
 				}
 				setRoom(head, ww, content)
+			}
+			if (ok && d.OwnStage) || (!ok && ownStage[head]) {
+				ui.Column(c).Grow(1).Gap(Gap).MinHeight(0).Children(func() { a.buildPage(c, r, a.Router, false) })
+				return
 			}
 			Panel(c).Grow(1).Children(func() {
 				Scroll(c).Grow(1).Children(func() {

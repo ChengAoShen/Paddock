@@ -380,6 +380,14 @@ func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.Convers
 		}
 		return items[i].row.ID
 	}
+	// The list spans the page's content: its width is known before it is
+	// built (nui.PageRoom), so its rows choose their layout right from the
+	// first frame. (They went by the width the list had the last time it
+	// was drawn: after the window or the sidebar changed, the page opened
+	// on the old layout and jumped.)
+	if w := nui.PageRoom(); w > 0 && !p.Phone {
+		listW = w
+	}
 	build := func() ui.Element {
 		return ui.List(c, &list, len(items), func(i int) {
 			e := items[i]
@@ -398,8 +406,7 @@ func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.Convers
 		nui.Card(c).Children(func() { build() })
 		return
 	}
-	l := build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, nui.ScrollGutter-4, 4, 4)
-	listW = l.LayoutBounds().W
+	build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, nui.ScrollGutter-4, 4, 4)
 }
 
 // The list's widths at which a desktop row gives up room: under
