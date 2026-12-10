@@ -182,7 +182,19 @@ func flowView(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
 			if fs.quota == "" {
 				fs.quota = "5h"
 			}
-			nui.Seg(c, &fs.quota, nui.Opts("5h", nui.T("5-hour quota"), "week", nui.T("Weekly quota")))
+			// one button that switches between the two, not a second row
+			// of segments beside the time range
+			label, tip := nui.T("5-hour quota"), nui.T("Showing the 5-hour quota. Click for the weekly one.")
+			if fs.quota == "week" {
+				label, tip = nui.T("Weekly quota"), nui.T("Showing the weekly quota. Click for the 5-hour one.")
+			}
+			if nui.Btn(c, label+" ⇄", "", nui.BtnGhost, nui.BtnSm).Tooltip(tip).Clicked() {
+				if fs.quota == "week" {
+					fs.quota = "5h"
+				} else {
+					fs.quota = "week"
+				}
+			}
 			win := fs.window
 			if nui.Seg(c, &win, nui.Opts("5m", nui.T("5 min"), "1h", nui.T("1 hour"), "today", nui.T("Today"))).Changed() {
 				fs.window, fs.hover, fs.tapped = win, "", ""
