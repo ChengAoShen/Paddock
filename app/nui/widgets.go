@@ -98,6 +98,9 @@ func setRoom(head string, window, content float32) {
 // among the page's elements.
 func Room(e ui.Element, key string, inset float32) float32 {
 	k := room.state + "|" + key
+	if room.seen == nil { // a page built without the frame (a phone's tab, a test)
+		room.seen = map[string]float32{}
+	}
 	if w := e.LayoutBounds().W; w > 0 {
 		room.seen[k] = w
 		return w

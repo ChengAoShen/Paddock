@@ -399,7 +399,7 @@ func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.Convers
 		return
 	}
 	l := build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, nui.ScrollGutter-4, 4, 4)
-	listW = l.LayoutBounds().W
+	listW = nui.Room(l, "list", 0) // at once: its rows chose their layout a frame late
 }
 
 // The list's widths at which a desktop row gives up room: under
