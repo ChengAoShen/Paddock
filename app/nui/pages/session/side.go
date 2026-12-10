@@ -40,8 +40,8 @@ type btwState struct {
 	// be asked twice.)
 	pending   string
 	pendingAt int
-	err     string
-	list    ui.ListState
+	err       string
+	list      ui.ListState
 	// items holds the side conversation's folds and Markdown (its item ids
 	// are its own, not the conversation's).
 	items *state
