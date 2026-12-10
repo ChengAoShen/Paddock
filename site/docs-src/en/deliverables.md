@@ -5,7 +5,7 @@
 ## What shows {#what}
 
 - By default, only what Agents delivered.
-- **Other files** adds the files tools wrote, images from tools and a turn's changes.
+- **Other files** adds files and images from tools.
 - Files in dependency, build and hidden folders are never recorded.
 
 One row of controls filters by type, project and conversation, searches by name, and sorts by time, type or name.

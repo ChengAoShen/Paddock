@@ -23,7 +23,7 @@ type Deliverable struct {
 	// person gave it in Paddock (the file keeps its name).
 	AgentTitle string `json:"agent_title,omitempty"`
 	// Presented: an agent presented it (the formal deliverables); the
-	// rest are files a tool wrote, a tool's images, a turn's changes.
+	// rest are files a tool wrote, and a tool's images.
 	Presented bool `json:"presented,omitempty"`
 	// Type groups it for the page's filter: doc | code | image | data |
 	// web | other ("" : from Kind and Path, DeliverableType).

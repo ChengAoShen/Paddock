@@ -193,9 +193,11 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		var d struct {
 			ID    string `json:"id"`
 			Title string `json:"title"`
+			Kind  string `json:"kind"`
+			URL   string `json:"url"`
 		}
 		_ = json.Unmarshal(e.Data, &d)
-		if d.ID == "" {
+		if d.ID == "" || d.Kind == "diff" && strings.HasPrefix(d.URL, "diff://") {
 			break
 		}
 		if n := len(c.items); n > 0 && c.items[n-1].Kind == "deliverable" && c.items[n-1].Deliverable == d.ID {

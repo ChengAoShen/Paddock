@@ -339,6 +339,14 @@ func TestTeamFlow(t *testing.T) {
 	// Alice's notes are the team's only deliverable.
 	e.idle(t, a.ID, 1)
 	e.idle(t, b.ID, 1)
+	checkpoints, err := e.m.Checkpoints(a.ID)
+	if err != nil || len(checkpoints) == 0 {
+		t.Fatalf("alice's checkpoints: %v, %v", checkpoints, err)
+	}
+	diff, err := e.m.Diff(a.ID, checkpoints[0].N)
+	if err != nil || !strings.Contains(diff, "notes.md") {
+		t.Fatalf("alice's review diff: %q, %v", diff, err)
+	}
 	var ds []store.Deliverable
 	e.get(t, "/v1/deliverables?team="+ts.ID, &ds)
 	var notes store.Deliverable

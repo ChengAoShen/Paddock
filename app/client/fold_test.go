@@ -150,6 +150,15 @@ func TestFoldAutoCompact(t *testing.T) {
 	}
 }
 
+func TestFoldDeliverablesSkipsLegacyTurnDiff(t *testing.T) {
+	f := newFolder()
+	f.event("deliverable", map[string]string{"id": "legacy", "kind": "diff", "url": "diff://s1"})
+	f.event("deliverable", map[string]string{"id": "patch", "kind": "diff", "path": "/w/fix.patch"})
+	if items := f.c.items; len(items) != 1 || items[0].Deliverable != "patch" {
+		t.Fatalf("items %+v", items)
+	}
+}
+
 func TestFoldNotices(t *testing.T) {
 	f := newFolder()
 	f.update(map[string]any{"sessionUpdate": "notice", "severity": "warning", "title": "Retrying the request", "description": "attempt 1 of 10"})
