@@ -93,6 +93,12 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 		st.apGo = ""
 	}
+	// An answered approval is a mark on its call's row, not an item
+	// (approvalmarks.go): the rows are built without them, so the calls on
+	// either side fold into one run. all keeps them, for what reads the
+	// items as they came (older pages, the selection, the strips).
+	all := items
+	items, st.marks = approvalMarks(items)
 	var rows []row
 	for _, h := range handedFrom(d, w) {
 		rows = append(rows, row{kind: rowHanded, it: &client.Item{ID: h.ID, Text: h.Name}, key: "\x00from" + h.ID})
@@ -222,7 +228,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	st.list.FollowAnimation = &ui.Smooth
 	if hasOlder && history && !st.noMore && !st.loadingOlder {
 		if first, lastV := st.list.Visible(); first == 0 && lastV > 0 {
-			loadOlder(p, st, items)
+			loadOlder(p, st, all)
 		}
 	}
 
@@ -251,7 +257,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				ui.Row(c).Justify(ui.Center).Children(func() {
 					b := nui.Btn(c, nui.T("Load earlier messages"), "restore", nui.BtnGhost, nui.BtnSm).Disabled(st.loadingOlder)
 					if b.Clicked() {
-						loadOlder(p, st, items)
+						loadOlder(p, st, all)
 					}
 				})
 			case rowItem:
@@ -293,7 +299,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 			}
 			st.selText = strings.TrimSpace(strings.Join(parts, "\n"))
-			st.selItems = itemsOf(items, parts)
+			st.selItems = itemsOf(all, parts)
 			shown = st.selText != "" && !list.Selecting() && full
 		}
 		if shown != st.selShown {
@@ -309,7 +315,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 	})
-	dock(c, p, st, d, w, items) // dock.go: approvals, queue, work
+	dock(c, p, st, d, w) // dock.go: approvals, plan, queue, goal
 	composerView(c, p, st, d, w)
 }
 
@@ -661,9 +667,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				}
 			}
 		}
-		if it.Quiet {
-			// Answered by a rule or the mode: a faint line, not a card.
-			quietLine(c, "checkmark.shield", it.Text, "")
+		if it.Approval == "" {
+			// Answered, with no call of its own to mark (approvalmarks.go):
+			// one faint line, the command cut to its first line.
+			quietLine(c, "checkmark.shield", answeredLine(it), it.Text)
 			return
 		}
 		nui.Card(c).Padding(10, 12).BorderColor(k.Orange.Alpha(.55)).Children(func() {

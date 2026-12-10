@@ -4,8 +4,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/nui"
 )
@@ -127,21 +125,4 @@ func workText(dir string, items []client.Item, now time.Time) string {
 		return head + " · " + s
 	}
 	return head
-}
-
-// workLine is the working line: a pulsing dot and its words, kept up to
-// date every second.
-func workLine(c *ui.Context, st *state, items []client.Item) ui.Element {
-	k := nui.Tok(c)
-	c.After(time.Second)
-	text := workText(st.dir, items, time.Now())
-	col := k.Text2
-	if retryText(items, time.Now()) != "" {
-		col = k.OrangeFG
-	}
-	return ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Shrink(1).Grow(1).Children(func() {
-		dot := ui.Box(c).Size(7, 7).Radius(4).Background(k.Accent).Shrink(0)
-		dot.Opacity(0.35 + 0.65*dot.Loop("pulse", 1400*time.Millisecond, ui.Bounce(ui.EaseInOut)))
-		ui.Text(c, text).FontSize(nui.FSSm).TextColor(col).SingleLine().Shrink(1).MinWidth(0).Tooltip(text)
-	})
 }

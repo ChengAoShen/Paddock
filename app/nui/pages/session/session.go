@@ -39,9 +39,12 @@ func init() {
 type state struct {
 	id string
 	// dir is the session's directory: paths under it show without it.
-	dir  string
-	list ui.ListState
-	md   markdown.Options
+	dir string
+	// marks are the answered approvals on their calls' rows, by item id
+	// (approvalmarks.go).
+	marks map[string]apMark
+	list  ui.ListState
+	md    markdown.Options
 	// mdSoft is thoughts' and plans' Markdown.
 	mdSoft markdown.Options
 

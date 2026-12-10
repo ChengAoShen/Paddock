@@ -16,14 +16,13 @@ import (
 // Between the conversation and the composer, each taking no room when it
 // has nothing to show: a line pointing to the approvals waiting for the
 // person (answered on their cards in the conversation), the agent's plan,
-// the messages queued for the next turn, and the work strip (the working
-// line with Stop, the goal).
+// the messages queued for the next turn, and the goal. The working line
+// and Stop are in the composer's bottom row (worknow.go).
 
 // dock is the strips.
-func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, items []client.Item) {
+func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	aps := waitingHere(d, w)
-	working := d.Busy || d.Agent.Status == client.StatusRunning
-	if len(aps) == 0 && len(d.Plan) == 0 && len(d.Queue) == 0 && !working && d.Goal == nil {
+	if len(aps) == 0 && len(d.Plan) == 0 && len(d.Queue) == 0 && d.Goal == nil {
 		return
 	}
 	pad := float32(24)
@@ -43,8 +42,8 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 			if len(d.Queue) > 0 {
 				queueTray(c, p, st, d, full)
 			}
-			if working || d.Goal != nil {
-				workStrip(c, p, st, d, items, working, full)
+			if d.Goal != nil {
+				stripBox(c).Label(nui.T("Goal")).Children(func() { goalRow(c, p, st, d, full) })
 			}
 		})
 	})
@@ -184,31 +183,6 @@ func planStrip(c *ui.Context, st *state, plan []client.PlanEntry) {
 				})
 			}
 		})
-	})
-}
-
-// workStrip is the working line with Stop, and the goal with its round
-// and its own buttons (background.go has the goal's dialogs).
-func workStrip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, items []client.Item, working, full bool) {
-	k := nui.Tok(c)
-	stripBox(c).Label(nui.T("Work")).Children(func() {
-		if working {
-			stripRow(c).Children(func() {
-				workLine(c, st, items)
-				if full {
-					b := nui.Btn(c, nui.T("Stop"), "stop", nui.BtnGhost, nui.BtnSm).Shrink(0).Tooltip(nui.T("Stop") + " (Esc)")
-					if b.Clicked() {
-						control(p, d.Agent.ID, "cancel")
-					}
-				}
-			})
-		}
-		if d.Goal != nil {
-			if working {
-				ui.Box(c).Height(1).Margin(0, 12).Background(k.Hairline)
-			}
-			goalRow(c, p, st, d, full)
-		}
 	})
 }
 
