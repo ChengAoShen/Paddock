@@ -674,14 +674,8 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 	}
 	n := pendingFor(w, ag.ID)
 	name := RoleName(ag)
-	// A team's first row says its task, unless the person renamed the
-	// agent: their name wins (a rename did not show in the tree).
-	if depth == 1 && ag.Origin == "" && ag.NameSource != "user" {
-		for _, t := range w.Tasks {
-			if t.ID == ag.TaskID {
-				name = t.Title
-			}
-		}
+	if depth == 1 {
+		name = teamName(w, ag)
 	}
 	if ag.Origin != "" {
 		name = "⑂ " + name
