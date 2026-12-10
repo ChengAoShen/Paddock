@@ -18,3 +18,6 @@ func liveSessions() map[string]string { return nil }
 
 // hubRelayChanged: no Hub here to apply it to.
 func hubRelayChanged() {}
+
+// hubRelayLimit reports no local relay limit because a phone hosts no Hub.
+func hubRelayLimit() bool { return false }
