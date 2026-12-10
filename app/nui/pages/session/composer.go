@@ -304,7 +304,7 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					pillsCut[a.ID] = pr.Truncated()
 					pr.Children(pills)
 				}
-				if working {
+				if working || bgRuns(d) {
 					composerWork(c, p, st, d) // worknow.go
 				} else {
 					ui.Spacer(c)

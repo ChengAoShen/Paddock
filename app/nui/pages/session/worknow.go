@@ -1,6 +1,8 @@
 package session
 
 import (
+	"cmp"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,6 +17,41 @@ import (
 // its tooltip. The round button is Stop then (while the draft is empty).
 // No bar of its own lies between the conversation and the composer.
 
+// turnRuns: the agent has a turn (not only a background task going on).
+func turnRuns(d *client.SessionDetail) bool {
+	return d.Busy || d.Agent.Status == client.StatusRunning
+}
+
+// bgTask is the first background task that runs, when there is one.
+func bgTask(d *client.SessionDetail) (client.BackgroundTask, bool) {
+	for _, t := range d.Tasks {
+		if t.Running() {
+			return t, true
+		}
+	}
+	return client.BackgroundTask{}, false
+}
+
+// bgRuns: the turn is over but a background task still runs (the agent
+// reads Idle then, and wakes when the last one ends).
+func bgRuns(d *client.SessionDetail) bool {
+	_, ok := bgTask(d)
+	return !turnRuns(d) && ok
+}
+
+// bgText is the working line while only a background task runs.
+func bgText(d *client.SessionDetail) string {
+	text := nui.T("Running in the background")
+	if t, ok := bgTask(d); ok {
+		title := strings.TrimSpace(cmp.Or(t.Title, t.Command))
+		title, _, _ = strings.Cut(title, "\n")
+		if title != "" {
+			text += " · " + title
+		}
+	}
+	return text
+}
+
 // composerWork is the working line in the composer's row; it takes the
 // row's spare room (it is the row's spacer). On a phone the row has no
 // room for words beside its pills: the pulsing dot alone (the line is its
@@ -25,6 +62,9 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	c.After(time.Second)
 	now := time.Now()
 	text := workText(st.dir, items, now)
+	if !turnRuns(d) {
+		text = bgText(d)
+	}
 	col := k.Text3
 	if retryText(items, now) != "" {
 		col = k.OrangeFG
@@ -105,6 +145,9 @@ func workFallback(c *ui.Context, st *state, d *client.SessionDetail) {
 	k := nui.Tok(c)
 	c.After(time.Second)
 	text := workText(st.dir, d.Items, time.Now())
+	if !turnRuns(d) {
+		text = bgText(d)
+	}
 	stripBox(c).Label(nui.T("Work")).Children(func() {
 		stripRow(c).Children(func() {
 			dot := ui.Box(c).Size(7, 7).Radius(4).Background(k.Accent).Shrink(0)

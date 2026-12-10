@@ -740,6 +740,8 @@ func AgentNote(ag client.Agent) string {
 		return T("Sub-agent") + " · " + StatusText(ag.Status)
 	case ag.Asleep:
 		return AsleepText(ag) // cleanwt.go
+	case ag.Background:
+		return T("Running in the background")
 	case ag.Activity != "":
 		return ShortPaths(ag.Activity)
 	}

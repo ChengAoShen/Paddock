@@ -141,6 +141,10 @@ type Meta struct {
 	// filled when the session is read, like Queue.
 	QueuePaused bool `json:"queue_paused,omitempty"`
 	Steer       bool `json:"steer,omitempty"`
+	// Background is how many background tasks of the session run (filled
+	// when the session is read, like Queue): an idle agent with some is
+	// still working.
+	Background int `json:"background,omitempty"`
 	// AutoCompact is set while Paddock compacts the session's context
 	// itself between turns (filled when the session is read, like Queue).
 	AutoCompact *AutoCompact `json:"auto_compact,omitempty"`

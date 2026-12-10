@@ -104,12 +104,14 @@ type AgentdMeta struct {
 	// View is "terminal" in terminal mode ("" or "conversation" otherwise).
 	View string `json:"view,omitempty"`
 	// Role is "secretary" for the Hub's secretary (secretary.go).
-	Role    string         `json:"role,omitempty"`
-	Error   string         `json:"error,omitempty"`
-	Turns   int            `json:"turns"`
-	Queue   []QueuedPrompt `json:"queue,omitempty"`
-	Created time.Time      `json:"created"`
-	Updated time.Time      `json:"updated"`
+	Role  string         `json:"role,omitempty"`
+	Error string         `json:"error,omitempty"`
+	Turns int            `json:"turns"`
+	Queue []QueuedPrompt `json:"queue,omitempty"`
+	// Background: how many background tasks run (agentd's Meta.Background).
+	Background int       `json:"background,omitempty"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
 }
 
 // AgentdSignIn is who a Claude Code home is signed in as (identity only).
