@@ -13,7 +13,6 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/store"
 	"paddock/internal/subagent"
-	"paddock/internal/worktree"
 )
 
 // ingestState is the importer's view of one session between events: the
@@ -245,7 +244,6 @@ func (h *Hub) ingest(e agentd.Event) {
 			reason = "error: " + end.Error
 		}
 		h.flushTurn(e.Session, reason, e.Seq)
-		h.diffDeliverable(row)
 		go h.afterTurn(e.Session)
 	case agentd.EventStatus:
 		var s struct {
@@ -558,32 +556,6 @@ func (h *Hub) stateResult(session, tool string) (int, bool) {
 	}
 	j, ok := st.results[tool]
 	return j, ok
-}
-
-func (h *Hub) diffDeliverable(row store.Session) {
-	if row.Dir == "" || row.Kind == store.KindAdvisor || !remote(row) && !worktree.IsRepo(row.Dir) {
-		// An advisor changes nothing: the files of its folder are its lead's.
-		return
-	}
-	// Through agentd: a session on another machine is diffed there.
-	cps, err := h.m.Checkpoints(row.ID)
-	if err != nil || len(cps) == 0 {
-		return
-	}
-	diff, err := h.m.Diff(row.ID, cps[0].N)
-	if err != nil || strings.TrimSpace(diff) == "" {
-		return
-	}
-	a, err := h.m.SaveAttachment([]byte(diff), "text/x-diff")
-	if err != nil {
-		return
-	}
-	title := "Changes"
-	if row.Name != "" {
-		title = "Changes by " + row.Name
-	}
-	h.deliver(store.Deliverable{Team: row.Team, Session: row.ID, URL: "diff://" + row.ID, Title: title, Kind: "diff"},
-		store.Version{Hash: a.Hash, Mime: a.Mime, Size: a.Size, Source: "auto"})
 }
 
 // taskLine is a task from its first line that says something: Paddock's

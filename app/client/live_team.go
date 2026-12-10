@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 )
 
 // The team layer on the live source: agentd's teams, trees, bus messages
@@ -238,24 +237,15 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		agentByID[a.ID] = a
 	}
 	for _, d := range tl.dlv {
+		// Older Hubs can still return automatic turn diffs.
+		if d.Kind == "diff" && strings.HasPrefix(d.URL, "diff://") {
+			continue
+		}
 		a := agentByID[d.Session]
 		who := roleWord(nonEmpty(names[d.Session], a.Name, "Agent"))
 		agentTitle := nonEmpty(d.Title, filepath.Base(d.Path), d.URL)
-		title := nonEmpty(d.Label, agentTitle)
-		if n, ok := strings.CutPrefix(title, "Changes by "); ok { // agentd's own title for a session's diff
-			title = fmt.Sprintf(zh("Changes by %s"), roleWord(n))
-			if r, _ := utf8.DecodeLastRuneInString(roleWord(n)); r >= 0x2E80 {
-				title = strings.Replace(title, " 的", "的", 1) // no space between Chinese words
-			}
-		} else if title == "Changes" { // the same, of a session without a name
-			title = zh("Changes")
-		}
-		pathOf := nonEmpty(d.Path, d.URL)
-		if strings.HasPrefix(pathOf, "diff://") {
-			pathOf = "" // agentd's own address for a session's diff, not a file
-		}
 		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: who,
-			Icon: a.Icon, Title: title, Kind: deliverableKind(d.Kind), Path: pathOf,
+			Icon: a.Icon, Title: nonEmpty(d.Label, agentTitle), Kind: deliverableKind(d.Kind), Path: nonEmpty(d.Path, d.URL),
 			Version: d.Latest, Created: d.Updated, Presented: d.Presented, Type: d.Type, Missing: d.Missing, Hidden: d.Hidden}
 		if d.Label != "" {
 			dl.AgentTitle = agentTitle

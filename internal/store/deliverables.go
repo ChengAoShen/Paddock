@@ -17,7 +17,7 @@ type DeliverableFilter struct {
 	Type string
 	// Show is "presented" (what an agent presented: the formal
 	// deliverables), "other" (the rest: files a tool wrote, a tool's
-	// images, a turn's changes) or "" for both.
+	// images) or "" for both.
 	Show string
 	// Hidden lists the ones removed from the list too.
 	Hidden bool
@@ -104,7 +104,8 @@ func (d Deliverable) Name() string {
 // sorts otherwise. Without a session, the deliverables of conversations
 // in the bin or archived are left out.
 func (s *Store) ListDeliverables(f DeliverableFilter) ([]Deliverable, error) {
-	var where []string
+	// Exclude historical turn diffs from every listing, including hidden items.
+	where := []string{`NOT (d.kind = 'diff' AND d.url GLOB 'diff://*')`}
 	var args []any
 	if f.Team != "" {
 		where, args = append(where, "d.team_id=?"), append(args, f.Team)
@@ -133,10 +134,7 @@ func (s *Store) ListDeliverables(f DeliverableFilter) ([]Deliverable, error) {
 	default:
 		return nil, fmt.Errorf("show %q: want presented, other or all", f.Show)
 	}
-	q := `SELECT d.id` + delivFrom
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, " AND ")
-	}
+	q := `SELECT d.id` + delivFrom + ` WHERE ` + strings.Join(where, " AND ")
 	rows, err := s.db.Query(q+` ORDER BY d.updated DESC`, args...)
 	if err != nil {
 		return nil, err
