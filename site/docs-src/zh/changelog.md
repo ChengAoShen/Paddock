@@ -2,7 +2,34 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.14 {#v0-0-14}
+
+0.0.14 adds more ways to set up and manage agents on the Graph, follow work on the Board, and keep the Hub tidy.
+
+### Graph and Board {#v0-0-14-graph-and-board}
+
+- **One ＋ New menu.** Start a conversation, add a blank Agent, pick a template, or open a folder, create an empty folder, or clone a repository for a new project. Set up draft agents and their roles before launching them.
+- **A side card for each agent.** Click an agent to see what it is doing, its last report and deliverables. Approve or reject a request, or send it a line. The close menu lets you stop this turn, put the agent to sleep, archive it, or delete it.
+- **See what needs you.** The Graph has needs-you bubbles, a legend, keyboard shortcuts and ⌘Z undo. Background tasks appear under their agent. Tree headings show the agent name without a clock time.
+- **Follow tasks on the Board.** Columns group tasks into Needs you, In progress, To accept and Finished. The timeline shows when agents were working, waiting for you, idle or asleep.
+
+### Hub and connections {#v0-0-14-hub-and-connections}
+
+- **Housekeeping switches.** The Hub can merge a finished member’s clean branch into its lead’s branch without merging into main. It can also clean up merged worktrees. Logs rotate, old temporary files are cleaned up, and Settings › Storage has a Clean up now button.
+- **Fewer relay requests.** Devices switch to a direct LAN connection when possible. The relay batches frames, and remote workspaces poll more slowly over it.
+
+### Conversations and subscriptions {#v0-0-14-conversations-and-subscriptions}
+
+- **Smoother conversations.** Typing is faster and the app uses less memory. A sent message stays visible, and sending to an idle agent skips the queue. While waiting for a reply, the conversation shows elapsed time such as “Thinking… · 12 s”.
+- **Files and panels.** Drag files from Finder anywhere over a conversation to attach them, or drop them over the Board’s team messages. Open HTML deliverables in the app. Close the side panel with its close button, Esc or ⌘W.
+- **Background work.** Active background tasks keep their agents alive. When the last task finishes, an idle agent is notified. The Hub clears stale running states for background sub-agents.
+- **New tasks and import.** The prompt is optional for Single agent, Executor + advisor, and Lead + workers. Conversation import runs in batches and shows progress.
+- **Routing and sign-in.** One button switches Routing between 5-hour and weekly limits. Narrow subscription cards show reset times. Codex credit balances show in Subscriptions, Routing identifies accounts using credits, and Claude accounts that need attention offer Sign in again.
+- **Other fixes.** Windows child processes no longer flash CMD windows. Clearer errors explain when no model is served or an agent fails to start. The CLI validates missing inputs and reports unavailable agents. Direct usage is priced when the agent supplies token counts without a cost.
+
 ## 0.0.13 {#v0-0-13}
+
+*2026-12-10*
 
 0.0.13 is a bug-fix release: subscriptions, conversations across machines, sub-agents, and a few smaller fixes in the conversation, the board and New task.
 
