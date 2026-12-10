@@ -39,6 +39,10 @@ func (l *Live) conv(id string) *conversation {
 	return c.conv
 }
 
+// followEvery is how often the pages are told of a session's events while
+// they keep coming (a reply streaming): its text shows as it is written.
+const followEvery = 200 * time.Millisecond
+
 // follow streams a session's events into its conversation, reconnecting
 // from the last seq until ctx ends.
 func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan struct{}) {
@@ -60,6 +64,10 @@ func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan s
 			}
 		}
 		idle := time.NewTimer(300 * time.Millisecond)
+		// told is when the pages were last told, once the backlog is in
+		// (zero before): a reply streaming steadily never leaves the
+		// stream quiet, so the pages are told every followEvery too.
+		var told time.Time
 	loop:
 		for {
 			select {
@@ -74,10 +82,15 @@ func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan s
 				case "status", "permission", "resolved", "turn_end":
 					l.wake()
 				}
+				if !told.IsZero() && time.Since(told) >= followEvery {
+					told = time.Now()
+					l.notify(Change{Kind: "session", SessionID: id})
+				}
 				idle.Reset(150 * time.Millisecond)
 			case <-idle.C:
 				// The backlog is in: tell the pages, then wait for more.
 				signal()
+				told = time.Now()
 				l.notify(Change{Kind: "session", SessionID: id})
 			case <-ctx.Done():
 				return
