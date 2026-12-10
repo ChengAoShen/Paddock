@@ -115,17 +115,28 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	}
 	d := &SessionDetail{}
 	found := false
-	for _, a := range w.Agents {
-		if a.ID == id {
-			d.Agent, found = a, true
+	find := func() {
+		for _, a := range w.Agents {
+			if a.ID == id {
+				d.Agent, found = a, true
+			}
 		}
 	}
-	if !found {
+	if find(); !found {
 		// The secretary's conversation is in no list (secretary.go).
 		d.Agent, found = l.secretaryAgent(ctx, w, id)
 		if found {
 			d.Task = Task{ID: id, Title: zh("Secretary Bot"), Status: d.Agent.Status, Created: d.Agent.Started, Updated: d.Agent.Updated}
 		}
+	}
+	if !found {
+		// made on another machine since the last list read (another
+		// computer's conversation, opened here from the Hub's list or a
+		// search): read the list anew before saying there is none
+		if w, err = l.Workspace(ctx); err != nil {
+			return nil, err
+		}
+		find()
 	}
 	if !found {
 		return nil, fmt.Errorf("no session %s", id)

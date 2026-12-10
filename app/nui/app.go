@@ -223,7 +223,16 @@ func (a *App) reloadWorkspace() {
 func (a *App) onEvent(e Event) {
 	switch e.Kind {
 	case EventWorkspace:
-		a.markStale(func(key string) bool { return !strings.HasPrefix(key, "session:") })
+		// a conversation's own events refresh it; one whose read failed
+		// (made on another machine, not yet in this one's list) has
+		// none, so a new list tries it again
+		a.markStale(func(key string) bool {
+			if !strings.HasPrefix(key, "session:") {
+				return true
+			}
+			e := a.cache[key]
+			return e != nil && e.err != nil
+		})
 		a.reloadWorkspace()
 	case EventSession:
 		p := "session:" + e.SessionID
