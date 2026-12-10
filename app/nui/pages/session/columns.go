@@ -309,7 +309,7 @@ func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, id string, cw f
 			st.head.col = "focused"
 		}
 		header(c, &q, st, d.Value, w)
-		conversation(c, &q, st, d.Value, w)
+		conversation(c, &q, st, d.Value, w, panel)
 	})
 	if j := slices.Index(cs.ids, id); !focused && j >= 0 && panel.PressedInside() {
 		cs.focus, cs.reveal = j, true

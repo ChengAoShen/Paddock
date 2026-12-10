@@ -300,7 +300,7 @@ func aside(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, w
 	k := nui.Tok(c)
 	panel := nui.Panel(c).Width(width).Shrink(0).Padding(16).Gap(12).Label(nui.T("Approvals and team messages"))
 	panel.Children(func() {
-		asideBody(c, p, w, task, true)
+		asideBody(c, p, w, task, panel, true)
 		if grip {
 			g := ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(6).Cursor(ui.CursorResizeEW).Label(nui.T("Resize"))
 			if dx, _, held := g.Dragged(); held {
@@ -356,14 +356,14 @@ func drawer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) 
 		d := nui.Glass(c, ui.Column(c).Absolute().Top(nui.InsetPx).Right(nui.InsetPx).Bottom(nui.InsetPx).
 			Width(min(360, winW-48)).Radius(nui.RPanel).Padding(16).Gap(12).Clip()).Background(k.SheetBG).
 			Label(nui.T("Approvals and team messages"))
-		d.Children(func() { asideBody(c, p, w, task, false) })
+		d.Children(func() { asideBody(c, p, w, task, d, false) })
 		if c.Shortcut(0, ui.KeyEscape) {
 			st.drawer = false
 		}
 	})
 }
 
-func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, foldable bool) {
+func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, panel ui.Element, foldable bool) {
 	n := len(approvals.Waiting(w, nil))
 	cur := st.tab
 	if cur == "secretary" && !secretaryOn(w) {
@@ -396,7 +396,7 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 		secretaryPanel(c, p, w)
 		return
 	}
-	asideTab(c, p, w, task, cur)
+	asideTab(c, p, w, task, panel, cur)
 }
 
 func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int) {
@@ -435,7 +435,7 @@ func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int)
 }
 
 // asideTab is the approvals' or the team messages' tab.
-func asideTab(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, cur string) {
+func asideTab(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, panel ui.Element, cur string) {
 	k := nui.Tok(c)
 	if cur == "approvals" {
 		nui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -6).Padding(2, nui.Gutter(6), 6, 6).Children(func() {
@@ -459,7 +459,7 @@ func asideTab(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 		nui.Faint(c, nui.T("Live"))
 	})
 	feed(c, w)
-	composer(c, p, w, task)
+	composer(c, p, w, task, panel)
 }
 
 func nameOf(w *client.Workspace, id string) string {
@@ -553,7 +553,7 @@ func attachmentChip(c *ui.Context, at client.Attachment) {
 // anything else to the lead; the paperclip, a drop or a paste attaches
 // images and files (32 MB each), which go with the message (agentd copies
 // them into each recipient's directory).
-func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) {
+func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, panel ui.Element) {
 	k := nui.Tok(c)
 	if !nui.Can(w, "full") || task == nil || task.Lead == "" {
 		return
@@ -585,7 +585,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 		}, func() { st.msg, st.msgAts = "", nui.Attachments{} })
 	}
 	box := ui.Column(c).Padding(0, 6, 0, 12).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0)
-	st.msgAts.Drop(c, p.App, box)
+	st.msgAts.Drop(c, p.App, panel)
 	box.Children(func() {
 		if len(st.msgAts.List) > 0 {
 			ui.Column(c).Gap(6).Padding(6, 0, 2, 0).Children(func() { nui.AttachmentsView(c, &st.msgAts) })

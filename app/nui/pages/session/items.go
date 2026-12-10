@@ -47,7 +47,10 @@ type row struct {
 // Conversation). The timeline is a virtualized list keyed by item, which
 // follows its end as replies stream in until the person scrolls up, and
 // keeps its place as older items load above.
-func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, panel ui.Element) {
+	if !nui.IsHistory(d.Agent) && nui.Can(w, "full") {
+		st.comp.ats.Drop(c, p.App, panel)
+	}
 	k := nui.Tok(c)
 	if st.mdTok != k {
 		st.mdTok = k

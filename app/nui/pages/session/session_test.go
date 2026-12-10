@@ -194,6 +194,26 @@ func pngBytes() []byte {
 	return b.Bytes()
 }
 
+func TestDropFilesOverMessages(t *testing.T) {
+	a, _ := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	message, ok := tt.Find("Edit internal/auth/passkey.go")
+	if !ok {
+		t.Fatalf("no message in the conversation: %q", tt.Texts())
+	}
+	path := filepath.Join(t.TempDir(), "from-finder.txt")
+	if err := os.WriteFile(path, []byte("attach this"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.DropFiles(message.X+message.W/2, message.Y+message.H/2, path) {
+		t.Fatal("the conversation took no files")
+	}
+	if got := states["a-backend"].comp.ats.List; len(got) != 1 || got[0].Name != "from-finder.txt" {
+		t.Fatalf("composer attachments: %+v", got)
+	}
+}
+
 func TestPasteAndDropFiles(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)

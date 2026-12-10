@@ -248,7 +248,6 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		if queued {
 			box.Radius(0, 0, 22, 22)
 		}
-		cp.ats.Drop(c, p.App, box)
 		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
 		// A narrow composer's pills are their icons (last frame's width).
 		pillLevel = pillsFor(c, p, d, box.LayoutBounds().W-30, stopped) // in its padding and rim

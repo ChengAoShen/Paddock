@@ -362,9 +362,10 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	st.sideFly = side && !sideDocked && !bare(d.Agent)
 	st.head.col = ""
 	row.Children(func() {
-		nui.Panel(c).Grow(1).MinWidth(0).Children(func() {
+		panel := nui.Panel(c).Grow(1).MinWidth(0)
+		panel.Children(func() {
 			header(c, p, st, d, w)
-			conversation(c, p, st, d, w)
+			conversation(c, p, st, d, w, panel)
 		})
 		if btwDocked {
 			nui.Panel(c).Width(sw).Shrink(0).Label(nui.T("Side question")).Children(func() { sidePanel(c, p, st, d, w) })
@@ -380,7 +381,8 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 // conversation and its composer, or the changes.
 func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
-	ui.Column(c).Grow(1).MinHeight(0).Background(k.SheetBG).Children(func() {
+	panel := ui.Column(c).Grow(1).MinHeight(0).Background(k.SheetBG)
+	panel.Children(func() {
 		if bare(d.Agent) {
 			st.phoneTab = "chat"
 		}
@@ -390,7 +392,7 @@ func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
 			return
 		}
-		conversation(c, p, st, d, w)
+		conversation(c, p, st, d, w, panel)
 	})
 }
 
