@@ -70,6 +70,7 @@ func startDesktop() {
 		Content:        ui.View(withShortcuts(a.View)),
 		Hidden:         startsInBackground(), // opened at login: the menu bar icon shows it
 	})
+	configureFullScreenTitleBar(d.win)
 	askBeforeQuit(d)
 	// The red close button hides the window, as ⌘W does: this app is the
 	// Hub, and closing its window quit it (the owner's Hub went down that
