@@ -504,7 +504,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			}
 			w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: br, Gone: s.DirGone, Away: s.DiskAway})
 		}
-		title := s.Title
+		title := convTitle(s.Title)
 		if title == "" {
 			title = fmt.Sprintf("%s in %s", nonEmpty(s.AgentName, s.Agent), filepath.Base(s.Dir))
 		}

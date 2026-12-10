@@ -142,10 +142,10 @@ func Notices(prev, next *Workspace, on NotifyKinds, viewing string, sent map[str
 	}
 	for _, m := range next.Messages {
 		a, ok := names[m.From]
-		if said[m.ID] || !IsHuman(m.To) || strings.EqualFold(m.From, "you") || !ok || a.Role == RoleSubagent {
+		if said[m.ID] || !IsHuman(m.To) || strings.EqualFold(m.From, "you") || !ok || a.Role == RoleSubagent || Preview(m.Text) == "" {
 			continue
 		}
-		add(Notice{Kind: NoticeMentions, SessionID: a.ID, Title: title(a), Detail: m.Text})
+		add(Notice{Kind: NoticeMentions, SessionID: a.ID, Title: title(a), Detail: Preview(m.Text)})
 	}
 	return out
 }

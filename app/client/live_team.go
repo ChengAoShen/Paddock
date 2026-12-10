@@ -150,7 +150,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			if inTeam[m.Parent] {
 				parent = m.Parent
 			}
-			activity := m.Title
+			activity := convTitle(m.Title)
 			if role == RoleAdvisor {
 				activity = "" // its title is its name
 			}

@@ -200,13 +200,14 @@ func Inbox(w *Workspace, m InboxMarks, now time.Time) []InboxItem {
 		}
 		var said *TeamMessage
 		for i, msg := range w.Messages {
-			if msg.From == a.ID && IsHuman(msg.To) && (said == nil || msg.Time.After(said.Time)) {
+			// Paddock's own notes are not what the agent said.
+			if msg.From == a.ID && IsHuman(msg.To) && Preview(msg.Text) != "" && (said == nil || msg.Time.After(said.Time)) {
 				said = &w.Messages[i]
 			}
 		}
 		if said != nil && now.Sub(said.Time) < inboxRecent {
 			it := base
-			it.Reason, it.Detail, it.Time = InboxMessage, said.Text, said.Time
+			it.Reason, it.Detail, it.Time = InboxMessage, Preview(said.Text), said.Time
 			events = append(events, it)
 		}
 		if (a.Status == StatusIdle || a.Status == StatusDone) && a.Turns > 0 && Matters(w, a) && now.Sub(a.Updated) < inboxRecent {

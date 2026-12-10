@@ -111,9 +111,9 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 		// A row's TaskID is its team's id, as the workspace's tasks and
 		// agents have it: the Hub's task id (k_…) named no team, and
 		// "Clean up finished members' copies" answered "no team k_…".
-		rows = append(rows, ConversationRow{ID: x.ID, Name: nonEmpty(x.Name, x.Agent), Title: nonEmpty(x.TaskTitle, x.Title), TaskID: nonEmpty(x.Team, x.TaskID),
+		rows = append(rows, ConversationRow{ID: x.ID, Name: nonEmpty(x.Name, x.Agent), Title: nonEmpty(x.TaskTitle, convTitle(x.Title)), TaskID: nonEmpty(x.Team, x.TaskID),
 			Project: x.Project, ProjectName: x.ProjectName, Role: Role(x.Role), Program: x.Agent, ProgramName: x.Agent, Icon: IconFor(x.Agent, x.Model),
-			Model: x.Model, ModelIcon: IconFor(x.Model), Device: x.Device, Status: status, Resumable: x.Status == "stopped" || x.Status == "exited", Snippet: x.Snippet, Started: x.Created, Updated: x.Updated,
+			Model: x.Model, ModelIcon: IconFor(x.Model), Device: x.Device, Status: status, Resumable: x.Status == "stopped" || x.Status == "exited", Snippet: SnippetText(x.Snippet), Started: x.Created, Updated: x.Updated,
 			Messages: x.Messages, Archived: x.Archived, ParentID: x.Parent, Origin: x.Origin, RootID: root, Children: x.Children,
 			SplitFrom: x.Detached, SplitTo: x.DetachedTo, Imported: x.Imported})
 		if x.Status == "handed_off" {
@@ -309,4 +309,13 @@ func (l *Live) archivedIDs(ctx context.Context) map[string]bool {
 	}
 	a.ids, a.read = ids, time.Now()
 	return ids
+}
+
+// convTitle is a conversation's title, none when an older Hub named it
+// after a note of Paddock's ("[Paddock team] You have a new message.").
+func convTitle(t string) string {
+	if IsPaddockNote(t) {
+		return ""
+	}
+	return t
 }

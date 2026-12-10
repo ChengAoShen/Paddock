@@ -187,3 +187,12 @@ var (
 	_ TeamOps = (*Mock)(nil)
 	_ TeamOps = (*Live)(nil)
 )
+
+// AgentSays adds a team message from agent from to the person, as the
+// Hub's bus would bring it (tests and pictures of the inbox).
+func (m *Mock) AgentSays(taskID, from, text string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.st.ws.Messages = append(m.st.ws.Messages, TeamMessage{ID: "m" + strconv.Itoa(len(m.st.ws.Messages)+1), TaskID: taskID, From: from, To: "you", Text: text, Time: time.Now().UTC()})
+	m.notify(Change{Kind: "workspace"})
+}

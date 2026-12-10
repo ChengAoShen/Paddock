@@ -136,7 +136,7 @@ func desktopInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 				})
 				sub := it.Name
 				if it.Detail != "" {
-					sub += " · " + it.Detail
+					sub += detailSep(it) + it.Detail
 				}
 				ui.Text(c, sub).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 			})
@@ -171,7 +171,7 @@ func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 				})
 				ui.Row(c).Gap(6).Children(func() { nui.Pill(c, reasonText(it), reasonTone(it)) })
 				if it.Detail != "" {
-					ui.Text(c, it.Name+" · "+it.Detail).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+					ui.Text(c, it.Name+detailSep(it)+it.Detail).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 				}
 			})
 		})
@@ -185,4 +185,13 @@ func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 			p.App.InboxSnooze(it)
 		}
 	})
+}
+
+// detailSep goes between the agent's name and the detail: a space before a
+// report ("主控 汇报：已完成 · …"), a dot otherwise.
+func detailSep(it client.InboxItem) string {
+	if it.Reason == client.InboxMessage && client.IsReportPreview(it.Detail) {
+		return " "
+	}
+	return " · "
 }
