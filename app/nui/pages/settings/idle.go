@@ -84,5 +84,6 @@ func teams(c *ui.Context, p *nui.Page) {
 				}, func() { p.App.Reload(idleKey) })
 			}
 		})
+		autoRows(c, p) // automerge.go
 	})
 }

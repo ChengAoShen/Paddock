@@ -45,6 +45,9 @@ type Mock struct {
 	goalImages map[string]int
 	// idle is the sample's idle stop once set (minutes).
 	idle *int
+	// autoMerge, autoClean are the sample's Hub-wide switches once set
+	// (automerge.go); both are on until then, as on the Hub.
+	autoMerge, autoClean *bool
 	// Speed scales the mock's pace; tests set it high.
 	delay time.Duration
 	// sides are the sessions' side threads, by session (mock_side.go).

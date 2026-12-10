@@ -221,9 +221,13 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			task.Branch = t.TaskInfo.Branch
 		}
 		var set struct {
-			Workflow *WorkflowTag `json:"workflow"`
+			Workflow  *WorkflowTag `json:"workflow"`
+			AutoMerge *bool        `json:"auto_merge"`
 		}
-		if json.Unmarshal(t.Settings, &set) == nil && set.Workflow != nil {
+		if json.Unmarshal(t.Settings, &set) == nil {
+			task.AutoMerge = set.AutoMerge
+		}
+		if set.Workflow != nil {
 			wt := set.Workflow
 			task.Badges, task.Workflow = wt.Badges, "r:"+wt.Run
 			if wt.Schedule != "" {

@@ -74,3 +74,34 @@ func TestSettingsHubErrorsPlain(t *testing.T) {
 		}
 	}
 }
+
+// Settings has the Hub's two switches (both on until changed) with their
+// explanations; changing one reaches the Hub and leaves the other alone.
+func TestAutoSwitches(t *testing.T) {
+	a, tt := settingsApp(t, "en", 1440, 3000)
+	for _, s := range []string{"Merge members' branches into their lead's when done", "Remove merged worktrees after 7 days asleep"} {
+		if !tt.HasText(s) {
+			t.Fatalf("no %q: %q", s, tt.Texts())
+		}
+	}
+	am := a.Backend().Source().(client.AutoMerger)
+	ctx := context.Background()
+	if s, _ := am.HubSwitches(ctx); !s.AutoMerge || !s.AutoClean {
+		t.Fatalf("not on by default: %+v", s)
+	}
+	off := false
+	if err := am.SetHubSwitches(ctx, &off, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := am.HubSwitches(ctx); s.AutoMerge || !s.AutoClean {
+		t.Fatalf("after merge off: %+v", s)
+	}
+}
+
+// The switches show in Chinese.
+func TestAutoSwitchesZh(t *testing.T) {
+	_, tt := settingsApp(t, "zh", 1440, 3000)
+	if !tt.HasText("自动合并成员的分支") || !tt.HasText("自动清理已合并的工作树") {
+		t.Errorf("no zh switches: %q", tt.Texts())
+	}
+}

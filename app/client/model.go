@@ -162,6 +162,8 @@ type Task struct {
 	Advisor *TaskAdvisor `json:"advisor,omitempty"`
 	// Reviews are its review rules (review.go).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
+	// AutoMerge is the team's own auto-merge setting; nil follows the Hub's.
+	AutoMerge *bool `json:"auto_merge,omitempty"`
 }
 
 // Role is an agent's place in its team.

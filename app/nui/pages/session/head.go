@@ -660,7 +660,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		lead := d.Task.Lead
 		merge := lead != "" && lead != a.ID
 		askAdv := canAskAdvisor(p, d, w)
-		if merge || askAdv || full && (canReview(p, d) || canGoal(d)) {
+		if merge || askAdv || full && (a.Role == client.RoleLead && len(d.Team) > 1 || canReview(p, d) || canGoal(d)) {
 			nui.MenuGroup(m, "team", nui.T("Team"), false)
 		}
 		if askAdv {
@@ -679,6 +679,9 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 					return "", err
 				})
 			}
+		}
+		if full && a.Role == client.RoleLead && len(d.Team) > 1 {
+			autoMergeItem(m, p, d) // automerge.go
 		}
 		if full {
 			codexMenu(m, p, st, d, w) // background.go: review (review.go), goal
