@@ -286,9 +286,14 @@ func (f *flow) finish(out State) {
 		return
 	}
 	f.finished = true
+	stop := f.stop
+	f.stop = nil
 	f.mu.Unlock()
-	f.record(out)
+	if stop != nil {
+		stop()
+	}
 	_ = os.RemoveAll(f.home)
+	f.record(out)
 }
 
 func (f *flow) record(out State) {

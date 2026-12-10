@@ -151,8 +151,8 @@ func (f *flow) beginClaude() error {
 			}
 			msg = "Claude Code signed in, but kept no account Paddock can read"
 		}
-		exited <- msg
 		f.finish(State{State: "failed", Message: msg})
+		exited <- msg
 	}()
 
 	// the page Claude Code opens comes back to it on this machine; when it
