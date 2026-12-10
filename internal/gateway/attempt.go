@@ -185,7 +185,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var usage translate.Usage
 	var err error
 	committed := false
-	if in.stream && f == in.format && in.masker == nil && f != providers.Gemini {
+	if in.stream && !in.compact && f == in.format && in.masker == nil && f != providers.Gemini {
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
@@ -328,7 +328,8 @@ func mergeUsage(dst *translate.Usage, src translate.Usage) {
 func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inbound, t Target, f providers.Format) (bool, translate.Usage, error) {
 	acc := &translate.Accumulator{}
 	var client translate.Sink = acc
-	if in.stream {
+	stream := in.stream && !in.compact
+	if stream {
 		sse := translate.NewSSEWriter(w)
 		switch in.format {
 		case providers.Anthropic:
@@ -341,7 +342,7 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 			client = &translate.GeminiSink{W: sse, Model: in.model}
 		}
 	}
-	hold := &holdSink{next: client, acc: acc, w: w, stream: in.stream}
+	hold := &holdSink{next: client, acc: acc, w: w, stream: stream}
 	var sink translate.Sink = hold
 	if in.masker != nil {
 		sink = &restoreSink{next: hold, st: in.masker.NewStream(), kinds: map[int]string{}}
@@ -357,6 +358,12 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 		err = translate.DecodeResponsesStream(body, in.model, translate.NewEmitter(sink))
 	case providers.Gemini:
 		err = translate.DecodeGeminiStream(body, in.model, translate.NewEmitter(sink))
+	}
+	if in.compact {
+		if err != nil {
+			return false, acc.Resp.Usage, err
+		}
+		return writeCompaction(w, in, acc.Resp)
 	}
 	if err != nil {
 		if !hold.committed {
