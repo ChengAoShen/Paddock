@@ -97,8 +97,6 @@ func init() {
 		// Undo.
 		"Undone: {0}": "已撤销：{0}",
 
-		// A tree's heading: when its lead started.
-		"started {0}": "{0} 开始",
 	} {
 		if _, ok := zhNative[en]; !ok {
 			zhNative[en] = zh

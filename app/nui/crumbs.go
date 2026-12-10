@@ -110,7 +110,7 @@ func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client
 // or the task has no title of its own. The Hub names a task after its
 // repository when it was given none, so a second conversation in a
 // project read as another row named after the project: it says its agent
-// and when it started instead.
+// instead.
 func teamName(w *client.Workspace, ag client.Agent) string { return TeamName(w, ag) }
 
 // TeamName is teamName for the pages (the board's trees say it too).
@@ -133,14 +133,7 @@ func TeamName(w *client.Workspace, ag client.Agent) string {
 	if title != "" && !strings.EqualFold(title, project) {
 		return title
 	}
-	if ag.Started.IsZero() {
-		return name
-	}
-	at := Clock(ag.Started)
-	if y, m, d := ag.Started.Local().Date(); !sameDay(y, m, d, time.Now().Local()) {
-		at = ag.Started.Local().Format("1/2 ") + at
-	}
-	return name + " · " + T("started {0}", at)
+	return name
 }
 
 func sameDay(y int, m time.Month, d int, t time.Time) bool {
