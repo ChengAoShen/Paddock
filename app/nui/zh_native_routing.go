@@ -7,6 +7,8 @@ var zhNativeRouting = map[string]string{
 	"Where requests go": "请求去向",
 	"Nothing routed yet. The lines show where requests would go.": "还没有请求经过。虚线是按当前设置请求会走的路线。",
 	"5 min":                            "5 分钟",
+	"5-hour quota":                     "5 小时限额",
+	"Weekly quota":                     "周限额",
 	"1 hour":                           "1 小时",
 	"Who asks":                         "谁在请求",
 	"Asked for":                        "请求的模型",

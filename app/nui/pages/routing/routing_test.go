@@ -148,7 +148,7 @@ func TestQuotaLineTightestWindow(t *testing.T) {
 				{Kind: "week", UsedPercent: tc.weekUsed, Scope: tc.weekScope},
 				{Kind: "5h", UsedPercent: 92, ResetAt: tc.fiveHourReset},
 			}}
-			tt := ui.NewTester(func(c *ui.Context) { quotaLine(c, &a, tc.compact) }, 440, 120)
+			tt := ui.NewTester(func(c *ui.Context) { quotaLine(c, &a, "", tc.compact) }, 440, 120)
 			tt.Frame()
 			if !tt.HasText(tc.want) {
 				t.Fatalf("want %q, got %q", tc.want, tt.Texts())

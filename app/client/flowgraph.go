@@ -508,9 +508,19 @@ func (w QuotaWindow) Current(now time.Time) QuotaWindow {
 
 // TightestQuota returns the account's fullest current non-balance window.
 func TightestQuota(a *Account, now time.Time) (QuotaWindow, bool) {
+	return TightestQuotaIn(a, now, "")
+}
+
+// TightestQuotaIn is TightestQuota among the windows of one kind (5h,
+// week). An account with no window of that kind, or kind "", counts all
+// of them.
+func TightestQuotaIn(a *Account, now time.Time, kind string) (QuotaWindow, bool) {
+	if kind != "" && !slices.ContainsFunc(a.Windows, func(w QuotaWindow) bool { return w.Kind == kind }) {
+		kind = ""
+	}
 	best := QuotaWindow{UsedPercent: -1}
 	for _, w := range a.Windows {
-		if w.Kind == "balance" {
+		if w.Kind == "balance" || kind != "" && w.Kind != kind {
 			continue
 		}
 		w = w.Current(now)
