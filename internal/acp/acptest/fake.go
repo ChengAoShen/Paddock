@@ -490,6 +490,27 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 			a.say(sid, "tok ")
 		}
 		return done()
+	case "tools":
+		// "tools N MS": N tool calls, one every MS milliseconds, each
+		// begun, finished with some output and followed by a line of
+		// text, as a long-working agent streams them (for load and CPU
+		// measurements of the app without a real agent).
+		n, every := 300, 100
+		fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(text, "tools")), "%d %d", &n, &every)
+		for i := 0; i < n; i++ {
+			select {
+			case <-ctx.Done():
+				return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+			case <-time.After(time.Duration(every) * time.Millisecond):
+			}
+			id := fmt.Sprintf("tc%d", i)
+			a.update(sid, map[string]any{"sessionUpdate": acp.UpdateToolCall, "toolCallId": id, "title": fmt.Sprintf("go test ./internal/pkg%d/...", i%40),
+				"kind": "execute", "status": "in_progress", "rawInput": map[string]any{"command": fmt.Sprintf("go test ./internal/pkg%d/...", i%40)}})
+			a.update(sid, map[string]any{"sessionUpdate": acp.UpdateToolCallUpdate, "toolCallId": id, "status": "completed",
+				"content": []any{map[string]any{"type": "content", "content": acp.TextBlock(strings.Repeat(fmt.Sprintf("ok  \tpaddock/internal/pkg%d\t0.%03ds\n", i%40, i%1000), 8))}}})
+			a.say(sid, fmt.Sprintf("Step %d passed; moving on to the next package and checking **its** tests and `go vet` output.\n", i))
+		}
+		return done()
 	case "other":
 		// Claude Code's adapter, refused for the sign-in: its error carries
 		// Claude Code's words (the conversation began on another account).

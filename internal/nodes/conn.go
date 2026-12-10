@@ -119,7 +119,30 @@ func SelfVersion() string {
 }
 
 // loadAvg is the 1-minute load average, 0 where unknown.
+//
+// It is cached for a few seconds: every status of the nodes asks for it,
+// and on macOS it used to fork sysctl each time.
 func loadAvg() float64 {
+	loadMu.Lock()
+	defer loadMu.Unlock()
+	if time.Since(loadAt) < 5*time.Second {
+		return loadVal
+	}
+	loadAt = time.Now()
+	loadVal = readLoadAvg()
+	return loadVal
+}
+
+var (
+	loadMu  sync.Mutex
+	loadAt  time.Time
+	loadVal float64
+)
+
+func readLoadAvg() float64 {
+	if v, ok := sysLoadAvg(); ok {
+		return v
+	}
 	var s string
 	switch runtime.GOOS {
 	case "linux":
