@@ -110,7 +110,7 @@ func TestApprovalHeavyTurnFolds(t *testing.T) {
 	a := convApp(t, approvalSample{Mock: client.NewMock(false)}, "en")
 	tt := ui.NewTester(a.View, 1440, 1000)
 	frames(tt, 3)
-	if !tt.HasText("5 more steps") {
+	if !tt.HasText("Started 3 teammates · 2 more steps") {
 		t.Errorf("the small calls did not fold: %q", tt.Texts())
 	}
 	for _, s := range []string{"paddock: delegate", "ToolSearch", "Answered", "allow once (auto)"} {

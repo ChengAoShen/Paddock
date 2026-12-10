@@ -193,3 +193,7 @@ func (c *conversation) delegated(id string) {
 
 // maxSteps is how many steps a sub-agent item keeps.
 const maxSteps = 200
+
+// IsDelegate tells whether a call's title is Paddock's delegate tool,
+// which hands a task to a teammate (or starts one).
+func IsDelegate(title string) bool { return subagent.Delegate(title) }

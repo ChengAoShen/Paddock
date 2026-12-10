@@ -36,9 +36,9 @@ func TestTurnFiles(t *testing.T) {
 	}
 }
 
-// A finished turn folds to the message, "Worked for …" and its answer;
-// the line opens it; the last turn stays as it is. Folding is chosen in
-// the page's ⋯: without it every turn shows all its work.
+// A finished turn folds to the message, "Worked for … · N steps" and its
+// answer, the last one too once it is over; the line opens it. Folding is
+// on unless turned off in the page's ⋯: then every turn shows its work.
 func TestFinishedTurnsFold(t *testing.T) {
 	now := time.Now()
 	turns := func(m *client.Mock) client.Source {
@@ -55,29 +55,25 @@ func TestFinishedTurnsFold(t *testing.T) {
 		}}
 	}
 	a, _ := newAppOn(t, turns, "/session/a-backend", false)
+	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false }) // as by default
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if tt.HasText("Worked for 4 min") || !tt.HasText("Read early.go") {
-		t.Fatalf("turns fold without being asked: %q", tt.Texts())
-	}
-	a.SaveSettings(func(s *nui.Settings) { s.FoldTurns = true })
-	tt.Frame()
-	for _, s := range []string{"first ask", "Worked for 4 min", "first answer", "second ask", "Read late.go", "second answer"} {
+	for _, s := range []string{"first ask", "Worked for 4 min · 1 step", "first answer", "second ask", "second answer"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("Read early.go") {
-		t.Error("a finished turn's work shows")
+	if tt.HasText("Read early.go") || tt.HasText("Read late.go") {
+		t.Error("a finished turn's work shows (the last one's too)")
 	}
-	if err := tt.Click("Worked for 4 min"); err != nil {
+	if err := tt.Click("Worked for 4 min · 1 step"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !tt.HasText("Read early.go") {
 		t.Error("the turn did not open")
 	}
-	a.SaveSettings(func(s *nui.Settings) { s.FoldTurns = false })
+	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = true })
 	states["a-backend"].open = map[string]bool{}
 	tt.Frame()
 	if !tt.HasText("Read early.go") || tt.HasText("Worked for") {

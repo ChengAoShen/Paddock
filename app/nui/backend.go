@@ -81,10 +81,10 @@ type Settings struct {
 	// PairButtonOff hides the top bar's Pair your phone button, once a
 	// phone is paired (Devices keeps the card).
 	PairButtonOff bool `json:"pair_button_off,omitempty"`
-	// FoldTurns: a conversation's finished turns fold to their answer
-	// (the session page's ⋯). Off unless chosen: a conversation reads as
-	// it always did.
-	FoldTurns bool `json:"fold_turns,omitempty"`
+	// TurnsOpen: a conversation's finished turns show all their work.
+	// Off, they fold to the message, "Worked for 4 min · 32 steps" and the
+	// answer (the session page's ⋯ "Fold finished turns", on by default).
+	TurnsOpen bool `json:"turns_open,omitempty"`
 }
 
 // NotifySettings choose which events notify.

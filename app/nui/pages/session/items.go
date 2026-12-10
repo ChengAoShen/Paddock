@@ -118,8 +118,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	sec := isSecretary(d.Agent)
 	var heads map[int]*turn
 	var hidden map[int]bool
-	if !sec && p.App.Settings().FoldTurns {
-		heads, hidden = turnsOf(items, st, w) // turns.go
+	if !sec && !p.App.Settings().TurnsOpen {
+		heads, hidden = turnsOf(items, st, w, d.Busy) // turns.go
 	}
 	var files map[int][]fileSum
 	if !sec {

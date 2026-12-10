@@ -40,6 +40,9 @@ func newAppOn(t *testing.T, mk func(*client.Mock) client.Source, start string, p
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
+	// The tests read a conversation's work: its finished turns open
+	// (the folding tests turn it back off).
+	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = true })
 	return a, m
 }
 

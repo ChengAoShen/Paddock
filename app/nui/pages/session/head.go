@@ -583,9 +583,9 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			st.phoneTab = "chat"
 			openFind(st)
 		}
-		fold := p.App.Settings().FoldTurns
+		fold := !p.App.Settings().TurnsOpen
 		if m.Item(nui.T("Fold finished turns")).Checked(fold).Tooltip(nui.T("A finished turn shows its answer; its work opens with a click")).Chosen() {
-			p.App.SaveSettings(func(s *nui.Settings) { s.FoldTurns = !fold })
+			p.App.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = fold })
 		}
 		if item(nui.T("Rename…"), "rename", "").Chosen() {
 			st.head.renaming, st.head.name = true, a.Name
