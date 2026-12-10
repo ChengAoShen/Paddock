@@ -23,7 +23,7 @@ const longCmd = "T=/private/var/folders/xy/T/paddock-test; lsof -nP -iTCP -sTCP:
 // denied, one still running.
 type approvalSample struct {
 	*client.Mock
-	queue bool // two messages wait for the next turn
+	queue bool // three messages wait for the next turn
 }
 
 func (s approvalSample) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
@@ -34,7 +34,7 @@ func (s approvalSample) Session(ctx context.Context, id string) (*client.Session
 	d.Items = approvalItems(time.Now())
 	d.Busy, d.Queue, d.Goal, d.Plan = true, nil, nil, nil
 	if s.queue {
-		d.Queue = []client.QueuedPrompt{{ID: "q1", Text: "测试过了以后，把改动总结成一条提交信息。"}, {ID: "q2", Text: "再检查一下 docs/auth.md 是否需要更新。"}}
+		d.Queue = []client.QueuedPrompt{{ID: "q1", Text: "测试过了以后，把改动总结成一条提交信息。"}, {ID: "q2", Text: "再检查一下 docs/auth.md 是否需要更新。"}, {ID: "q3", Text: "最后把分支推上去，开一个 PR。"}}
 	}
 	return d, nil
 }
