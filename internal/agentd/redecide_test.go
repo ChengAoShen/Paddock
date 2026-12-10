@@ -9,8 +9,7 @@ import (
 )
 
 // Switching a session to bypass while its requests wait answers them: the
-// person is not still asked what the new mode allows. What the guard
-// flags keeps waiting.
+// person is not still asked what the new mode allows.
 func TestBypassAnswersWaitingRequests(t *testing.T) {
 	e := newPolicyEnv(t)
 	meta, ch := e.start(t, CreateRequest{Agent: "fake"})
@@ -36,24 +35,27 @@ func TestBypassAnswersWaitingRequests(t *testing.T) {
 		t.Errorf("still pending: %+v", l)
 	}
 
-	// A dangerous request stays with the person when the mode changes.
+	// What the guard flagged in ask mode runs too once the session is in
+	// bypass: bypass asks nothing.
 	meta2, ch2 := e.start(t, CreateRequest{Agent: "fake"})
 	home, _ := os.UserHomeDir()
 	switched = false
 	text, res = turn(t, e.m, ch2, meta2.ID, permStep(bashPerm("rm -rf "+filepath.Join(home, "Documents"))), func(a Approval) *AnswerRequest {
+		if len(a.Danger) == 0 {
+			t.Error("not flagged in ask mode")
+		}
 		if !switched {
 			switched = true
-			if _, err := e.m.SetMode(context.Background(), meta2.ID, ModeSetRequest{Mode: "bypass"}); err != nil {
-				t.Fatal(err)
-			}
-			if l := e.m.Approvals(); len(l) != 1 || len(l[0].Danger) == 0 {
-				t.Fatalf("the dangerous request did not keep waiting: %+v", l)
-			}
+			go func() {
+				if _, err := e.m.SetMode(context.Background(), meta2.ID, ModeSetRequest{Mode: "bypass"}); err != nil {
+					t.Error(err)
+				}
+			}()
 		}
-		return &AnswerRequest{Decision: "reject"}
+		return nil
 	})
-	if !strings.Contains(text, "perm: no") || len(res) != 1 || res[0].Auto {
-		t.Fatalf("dangerous: %q %+v", text, res)
+	if !strings.Contains(text, "perm: yes") || len(res) != 1 || res[0].By != "bypass" {
+		t.Fatalf("dangerous after bypass: %q %+v", text, res)
 	}
 }
 

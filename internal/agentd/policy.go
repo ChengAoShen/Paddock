@@ -12,7 +12,8 @@ import (
 // session's mode, its role, a rule), and which it asks.
 
 // decide answers a request without the person when the session's mode or
-// a rule says so; nil means ask. Guard hits and questions always ask.
+// a rule says so; nil means ask. Questions always ask; guard hits ask
+// except under bypass, where everything runs.
 func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.SessionMode) *verdict {
 	if a.Type != ApprovalPermission {
 		return nil
@@ -34,10 +35,15 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 			}
 		}
 	}
+	pm := meta.PermissionMode
+	// Bypass runs everything (the owner's decision, 2026-12-09): the guard
+	// asks nothing there, not even what it flagged before the switch.
+	if pm == ModeBypass {
+		return auto(acp.AllowOnce, "bypass", "bypass mode", "")
+	}
 	if len(a.Danger) > 0 {
 		return nil
 	}
-	pm := meta.PermissionMode
 	tool, isPaddock := paddockTool(a)
 	if isPaddock && !asksPerson[tool] && (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModePlan && busReads[tool]) {
 		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
@@ -51,8 +57,6 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 	switch {
 	case pm == ModePlan && !a.ReadOnly && !hasNativePlan(agent, avail):
 		return auto(acp.RejectOnce, "plan", "the session is in read-only planning mode", "")
-	case pm == ModeBypass:
-		return auto(acp.AllowOnce, "bypass", "bypass mode", "")
 	case meta.AutoApprove:
 		return auto(acp.AllowOnce, "auto_approve", "auto_approve", "")
 	case pm == ModeEdit && (editKinds[a.Kind] || a.ReadOnly) && len(a.Paths) > 0 && allWithin(a.Paths, workspace(meta)):

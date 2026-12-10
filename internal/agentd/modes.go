@@ -16,7 +16,7 @@ const (
 	ModeAsk    = "ask"    // 每步询问: every request goes to the person (unless a rule answers it)
 	ModeEdit   = "edit"   // 自动允许编辑: edits and reads inside the workspace are allowed
 	ModePlan   = "plan"   // 只读规划: the agent plans; anything that is not read-only is refused
-	ModeBypass = "bypass" // bypass: everything is allowed except what the guard flags
+	ModeBypass = "bypass" // bypass: everything runs; the guard asks nothing, reject rules still refuse
 )
 
 // Modes lists the permission modes.

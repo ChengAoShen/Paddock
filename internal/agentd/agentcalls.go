@@ -162,7 +162,8 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 		a.Type, a.Question = ApprovalQuestion, q
 	} else if mr := s.agentModeRequest(a.Facts, tc, req.Options, a.PermissionMode); mr != nil {
 		a.Type, a.Mode = ApprovalMode, mr
-	} else {
+	} else if meta.PermissionMode != ModeBypass {
+		// Under bypass nothing is called dangerous: everything runs.
 		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
 	}
 	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
