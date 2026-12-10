@@ -189,6 +189,12 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				if tl.hidden[n.Session] {
 					continue // archived or deleted, with what is under it
 				}
+				if n.Kind == "subagent" && mapSubStatus(n.Status) != StatusRunning {
+					// a sub-agent its program ran is over: what it found is
+					// in its card in the parent's conversation, and a row
+					// for each one finished only piled up in the sidebar
+					continue
+				}
 				if n.Kind == "subagent" && !inTeam[n.Session] {
 					inTeam[n.Session] = true
 					agents = append(agents, Agent{ID: n.Session, TaskID: t.ID, ParentID: parent, Name: nonEmpty(n.Name, n.Title, "Sub-agent"),
