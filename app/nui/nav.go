@@ -711,9 +711,9 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 					}
 				}
 			}
-			if ag.Mode == "bypass" {
-				ui.Box(c).Size(7, 7).Radius(2).Background(k.Gold).Rotate(45).Tooltip(Bypass())
-			}
+			// No mark for the permission mode here: beside the state's dot
+			// a gold diamond on most rows read as noise (the mode shows on
+			// the conversation's composer).
 			// Folded, a row speaks for those under it too: how many, and
 			// the most urgent state among them.
 			folded := !open && len(ch) > 0
