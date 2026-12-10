@@ -43,6 +43,14 @@ func (v *viewers) add(id string, d int) {
 	v.last[id] = time.Now()
 }
 
+// forget drops what is known of a session removed for good.
+func (v *viewers) forget(id string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	delete(v.open, id)
+	delete(v.last, id)
+}
+
 // Viewed reports whether a client has the session's conversation open now
 // and when one last had it (zero when none has since agentd started).
 func (m *Manager) Viewed(id string) (open bool, last time.Time) {

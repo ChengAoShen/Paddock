@@ -739,7 +739,7 @@ func AgentNote(ag client.Agent) string {
 	case ag.Role == client.RoleSubagent:
 		return T("Sub-agent") + " · " + StatusText(ag.Status)
 	case ag.Asleep:
-		return AsleepText(ag) // cleanwt.go
+		return AsleepText(ag) + mergeWord(ag) // cleanwt.go
 	case ag.Background:
 		return T("Running in the background")
 	case ag.Activity != "":
@@ -814,6 +814,9 @@ func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
 		row(T("Model"), model, true)
 		row(T("Machine"), device, false)
 		row(T("Task from"), by, false)
+		if ag != nil {
+			row(T("Branch"), MergeText(*ag), false)
+		}
 		row(T("Forked from"), fork, false)
 		if desc != "" {
 			ui.Text(c, desc).FontSize(FSXs).TextColor(k.Text2).Wrap().MaxLines(4).Padding(6, 0, 0, 0).

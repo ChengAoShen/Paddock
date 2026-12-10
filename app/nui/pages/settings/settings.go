@@ -59,7 +59,8 @@ func view(c *ui.Context, p *nui.Page) {
 			st.scrolled = true
 		}
 		secretary(c, p, scroll)
-		teams(c, p) // idle.go
+		teams(c, p)   // idle.go
+		storage(c, p) // storage.go
 		data(c, p)
 		remoteSection(c, p, st)
 		network(c, p, st)

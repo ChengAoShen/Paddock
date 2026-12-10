@@ -3,6 +3,7 @@ package nui
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -25,6 +26,33 @@ func AsleepText(ag client.Agent) string {
 		return T("Done · asleep")
 	}
 	return T("Asleep")
+}
+
+// mergeWord follows an asleep member's state with what became of its
+// branch (" · merged", " · waiting to merge"); "" when nothing.
+func mergeWord(ag client.Agent) string {
+	switch {
+	case ag.Merge == nil:
+		return ""
+	case ag.Merge.State == client.MergeMerged:
+		return " · " + T("merged")
+	}
+	return " · " + T("waiting to merge")
+}
+
+// MergeText says what became of a finished member's branch (the hover
+// card's line): merged into its lead's, or waiting and why; "" when
+// Paddock has not tried.
+func MergeText(ag client.Agent) string {
+	switch {
+	case ag.Merge == nil:
+		return ""
+	case ag.Merge.State == client.MergeMerged:
+		return T("Merged into {0}", ag.Merge.IntoBranch)
+	case len(ag.Merge.Conflicts) > 0:
+		return T("Waiting to merge: conflicts in {0}", strings.Join(ag.Merge.Conflicts, ", "))
+	}
+	return T("Waiting to merge")
 }
 
 // AgentDot is an agent's status dot: an asleep member's is the quiet

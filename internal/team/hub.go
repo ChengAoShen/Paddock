@@ -119,6 +119,8 @@ type Hub struct {
 	reaped chan struct{}
 	// reclaimed closes when the idle stop's loop has stopped (reclaim.go).
 	reclaimed chan struct{}
+	// housekept closes when the housekeeping loop has stopped (housekeep.go).
+	housekept chan struct{}
 	// sec is the secretary's live state (secretary.go).
 	sec *secretary
 	// adv serializes the consultations of each team's advisor (team id →
@@ -190,7 +192,9 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	go h.reapSides()
 	h.reclaimed = make(chan struct{})
 	go h.reclaimLoop() // reclaim.go: idle members stop
-	go h.briefLoop()   // secretary.go; Close waits for it (sec.stopped)
+	h.housekept = make(chan struct{})
+	go h.housekeepLoop() // housekeep.go: old worktrees, temporary files
+	go h.briefLoop()     // secretary.go; Close waits for it (sec.stopped)
 	return h, nil
 }
 
@@ -263,6 +267,7 @@ func (h *Hub) Close() error {
 	<-h.sec.stopped
 	<-h.reaped
 	<-h.reclaimed
+	<-h.housekept
 	h.mu.Lock()
 	if h.ln != nil {
 		h.ln.Close()

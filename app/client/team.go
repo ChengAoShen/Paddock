@@ -113,6 +113,8 @@ type TeamMember struct {
 	// stopped it after it was idle a while.
 	ReportStatus string `json:"report_status,omitempty"`
 	StopReason   string `json:"stop_reason,omitempty"`
+	// Merge is what auto-merge did with its branch (housekeep.go).
+	Merge *MemberMerge `json:"merge,omitempty"`
 }
 
 // TeamUsage is a session's context and token use: InputTokens is all its

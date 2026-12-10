@@ -368,7 +368,7 @@ func (s *Session) fail(err error) {
 // session, then processes queued prompts.
 func (s *Session) start(resume bool) {
 	meta := s.Meta()
-	logf, err := os.OpenFile(filepath.Join(s.m.store.Dir(meta.ID), "agent.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	logf, err := openAgentLog(filepath.Join(s.m.store.Dir(meta.ID), "agent.log")) // agentlog.go: capped
 	if err != nil {
 		s.fail(err)
 		return

@@ -238,7 +238,10 @@ type Agent struct {
 	// ReportStatus is a team member's last report: done, failed, blocked
 	// or working ("" before its first).
 	ReportStatus string `json:"report_status,omitempty"`
-	Activity     string `json:"activity,omitempty"` // what it is doing now
+	// Merge is what Paddock did with a finished member's branch: merged
+	// into its lead's, or waiting to be merged by hand (housekeep.go).
+	Merge    *MemberMerge `json:"merge,omitempty"`
+	Activity string       `json:"activity,omitempty"` // what it is doing now
 	// Error is why the agent failed to start or ended by itself (its
 	// session's error, the program's own words), "" otherwise: shown in
 	// a conversation that has nothing else to show.

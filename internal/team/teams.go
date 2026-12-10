@@ -58,6 +58,9 @@ type Settings struct {
 	Advisor *AdvisorConfig `json:"advisor,omitempty"`
 	// Reviews are the rules "when it reports done, X reviews" (review.go).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
+	// AutoMerge: merge a member's branch into its lead's when it reports
+	// done (automerge.go); nil follows the Hub's setting.
+	AutoMerge *bool `json:"auto_merge,omitempty"`
 }
 
 // route makes req reach its models the way the team's settings say.
@@ -148,6 +151,8 @@ type MemberState struct {
 	// StopReason is "idle" when Paddock stopped it after it was idle a
 	// while (reclaim.go): finished and asleep, not broken.
 	StopReason string `json:"stop_reason,omitempty"`
+	// Merge is what auto-merge did with its branch (automerge.go).
+	Merge *MergeRecord `json:"merge,omitempty"`
 }
 
 func (h *Hub) settings(team string) Settings {
@@ -826,6 +831,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		if meta, err := h.m.Session(x.ID); err == nil {
 			ms.Offline, ms.StopReason = meta.Offline, meta.StopReason
 		}
+		ms.Merge = h.mergeRecord(x.ID)
 		ts.Members = append(ts.Members, ms)
 		ts.Approvals += ms.Approvals
 		if x.Status == "handed_off" {

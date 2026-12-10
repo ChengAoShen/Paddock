@@ -616,6 +616,17 @@ func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.R
 	if me.Branch != "" {
 		text += fmt.Sprintf("\n(branch %s, worktree %s)", me.Branch, me.Worktree)
 	}
+	if status == "done" {
+		// automerge.go: its branch into the target's, or why not
+		if rec, into := h.autoMerge(me); rec != nil {
+			if into == to {
+				text += "\n" + rec.note(firstNonEmpty(me.Name, me.ID))
+			} else {
+				_, _ = h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: into, Kind: "message",
+					Text: rec.note(firstNonEmpty(me.Name, me.ID))}, []string{into})
+			}
+		}
+	}
 	msg, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: to, Kind: "report", Text: text}, recips)
 	if err != nil {
 		return mcpbus.Result{}, err

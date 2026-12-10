@@ -119,10 +119,7 @@ func (h *Hub) purgeKeeping(ctx context.Context, ids []string) ([]MemberWorktree,
 				h.log.Warn("remove session files", "session", id, "err", err)
 			}
 		}
-		h.mu.Lock()
-		delete(h.state, id)
-		delete(h.prefix, id)
-		h.mu.Unlock()
+		h.forgetSession(id) // housekeep.go: the Hub's memory of it
 	}
 	_, err := h.db.Purge(ids)
 	return kept, err

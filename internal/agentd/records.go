@@ -94,6 +94,7 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 			t.Kill()
 		}
 	}
+	m.views.forget(id)
 	return m.store.Remove(id)
 }
 

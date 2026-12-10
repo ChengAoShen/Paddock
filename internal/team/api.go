@@ -50,8 +50,10 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.recordRoutes(mux) // records.go: /v1/conversations
 	h.secretaryRoutes(mux)
 	h.advisorRoutes(mux)
-	h.reviewRoutes(mux)  // review.go
-	h.reclaimRoutes(mux) // reclaim.go: idle stop setting, cleaning worktrees
+	h.reviewRoutes(mux)    // review.go
+	h.reclaimRoutes(mux)   // reclaim.go: idle stop setting, cleaning worktrees
+	h.autoMergeRoutes(mux) // automerge.go: a team's auto-merge setting
+	h.housekeepRoutes(mux) // housekeep.go: storage overview, clean up now
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Projects()
 		reply(w, v, err)

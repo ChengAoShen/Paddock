@@ -47,7 +47,18 @@ type ReclaimSettings struct {
 	// IdleMinutes: a member idle this long is stopped; 0 never. Nil (not
 	// set) is the default, 30.
 	IdleMinutes *int `json:"idle_minutes,omitempty"`
+	// AutoMerge: a delegated member's branch is merged into its lead's
+	// when it reports done (automerge.go); nil (not set) is on. A team's
+	// own setting wins.
+	AutoMerge *bool `json:"auto_merge,omitempty"`
+	// AutoClean: a member's clean, merged worktree whose session has
+	// slept for CleanAfter is removed by the daily sweep (housekeep.go);
+	// nil is on.
+	AutoClean *bool `json:"auto_clean,omitempty"`
 }
+
+func (s ReclaimSettings) autoMerge() bool { return s.AutoMerge == nil || *s.AutoMerge }
+func (s ReclaimSettings) autoClean() bool { return s.AutoClean == nil || *s.AutoClean }
 
 // idle is the idle time after which a member stops; 0 for never.
 func (s ReclaimSettings) idle() time.Duration {
@@ -65,8 +76,18 @@ func (h *Hub) reclaimSettings() ReclaimSettings {
 	return s
 }
 
-// SetReclaimSettings saves the settings.
+// SetReclaimSettings saves the settings; what s leaves out stays as it was.
 func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
+	old := h.reclaimSettings()
+	if s.IdleMinutes == nil {
+		s.IdleMinutes = old.IdleMinutes
+	}
+	if s.AutoMerge == nil {
+		s.AutoMerge = old.AutoMerge
+	}
+	if s.AutoClean == nil {
+		s.AutoClean = old.AutoClean
+	}
 	if s.IdleMinutes != nil && (*s.IdleMinutes < 0 || *s.IdleMinutes > 7*24*60) {
 		return s, badRequest(errors.New("idle_minutes: 0 (never) to 10080 (a week)"))
 	}
@@ -585,6 +606,8 @@ func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 			n := int(DefaultIdleStop / time.Minute)
 			s.IdleMinutes = &n
 		}
+		am, ac := s.autoMerge(), s.autoClean()
+		s.AutoMerge, s.AutoClean = &am, &ac
 		reply(w, s, nil)
 	})
 	mux.HandleFunc("PUT /v1/reclaim", func(w http.ResponseWriter, r *http.Request) {
