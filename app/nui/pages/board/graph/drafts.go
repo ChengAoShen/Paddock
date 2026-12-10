@@ -68,31 +68,6 @@ func (g *gview) draftDo(fn func(ctx context.Context, ops client.DraftOps) error,
 	}, then)
 }
 
-// bgMenuAnchor is where the background's menu opens: a point at the
-// right click, its menu drawn as a menu button's.
-func (g *gview) bgMenuAnchor() {
-	c, s := g.c, g.s
-	if !s.bgMenu {
-		return
-	}
-	a := ui.ButtonBase(c.Key("bgmenu")).Absolute().Left(s.ctxX).Top(s.ctxY).Size(1, 1).Label(nui.T("Add Agent here"))
-	open := true
-	a.PopoverMenuButton(g.bgMenuItems, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorTopStart, Self: ui.AnchorTopStart, Open: &open}))
-	if !open {
-		s.bgMenu = false
-	}
-}
-
-// bgMenuItems is the background's menu.
-func (g *gview) bgMenuItems(m *ui.Menu) {
-	s := g.s
-	s.menuLive = true
-	x, y := s.ctxX, s.ctxY
-	if m.Item(nui.T("Add Agent here")).Chosen() {
-		g.addDraftAt(x, y)
-	}
-}
-
 // leadOfTask is the lead of a task's tree: its lead agent, or the top
 // draft of a tree of drafts.
 func (g *gview) leadOfTask(taskID string) *client.Agent {
@@ -131,46 +106,6 @@ func (g *gview) projectPath(id string) string {
 		}
 	}
 	return ""
-}
-
-// addDraftAt adds a draft where the background was clicked (sx, sy in
-// the view's units): under the lead of the open tree there, else a new
-// tree in the project of the region there.
-func (g *gview) addDraftAt(sx, sy float32) {
-	s, w := g.s, g.w
-	if s.L == nil {
-		return
-	}
-	wx, wy := (sx-s.v.tx)/s.v.k, (sy-s.v.ty)/s.v.k
-	inside := func(gr *Group) bool { return wx >= gr.X && wx <= gr.X+gr.W && wy >= gr.Y && wy <= gr.Y+gr.H }
-	var d client.Draft
-	prog := ""
-	for _, gr := range s.L.Groups {
-		if gr.Level == "tree" && !gr.Collapsed && gr.TaskID != "" && inside(gr) {
-			if lead := g.leadOfTask(gr.TaskID); lead != nil {
-				d.Parent, prog = lead.ID, lead.Program
-			}
-		}
-	}
-	if d.Parent == "" && CurrentPrefs().GroupBy == ByProject {
-		for _, gr := range s.L.Groups {
-			if gr.Level == "region" && inside(gr) && strings.HasPrefix(gr.Key, "p:") {
-				d.Dir = g.projectPath(strings.TrimPrefix(baseKey(gr.Key), "p:"))
-			}
-		}
-	}
-	m := newtask.DefaultMember(w, prog)
-	d.Program, d.Model, d.Mode, d.Effort, d.Device = m.Program, m.Model, m.Mode, m.Effort, m.Device
-	var made client.Draft
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
-		var err error
-		made, err = ops.PutDraft(ctx, d)
-		return err
-	}, func() {
-		s.placeAt = &placeT{id: made.ID, x: wx, y: wy}
-		s.selected, s.ed, s.newDraft = made.ID, draftEd{}, made.ID
-		s.lastInput = time.Now()
-	})
 }
 
 // placeNew moves a new draft to where it was asked for, once laid out.
@@ -258,6 +193,7 @@ func (g *gview) launchDrafts(ids []string) {
 
 func (g *gview) deleteDraft(id string) {
 	s := g.s
+	g.undoDelete(id) // ⌘Z makes it again (undo.go)
 	g.draftDo(func(ctx context.Context, ops client.DraftOps) error { return ops.DeleteDraft(ctx, id) }, func() {
 		if s.selected == id {
 			s.selected = ""
@@ -276,6 +212,7 @@ func (g *gview) setDraftRole(id, role string) {
 	if d == nil {
 		return
 	}
+	g.undoDraftChange(nui.T("Role"), id)
 	n := *d
 	if g.s.ed.id == id {
 		n = g.s.ed.d
@@ -331,7 +268,11 @@ func (g *gview) addAdvisorDraft(a *client.Agent) {
 		var err error
 		made, err = ops.PutDraft(ctx, d)
 		return err
-	}, func() { s.selected, s.ed, s.newDraft = made.ID, draftEd{}, made.ID })
+	}, func() {
+		s.selected, s.ed, s.newDraft = made.ID, draftEd{}, made.ID
+		id := made.ID
+		g.pushUndo(nui.T("Add"), func(g *gview) { g.deleteDrafts([]string{id}) })
+	})
 }
 
 // draftRoleOf is a draft's role as its menu checks it.
@@ -475,6 +416,15 @@ func (g *gview) applyRole(a client.Agent, role string) {
 		g.detach(a.ID)
 	case role == client.DraftReviewer:
 		parent, by := a.ParentID, a.ID
+		g.pushUndo(nui.T("Role"), func(g *gview) {
+			g.p.App.Do(func(ctx context.Context, src client.Source) error {
+				ops, ok := src.(client.ReviewOps)
+				if !ok {
+					return errUnsupported
+				}
+				return ops.DropReviewRule(ctx, parent)
+			}, nil)
+		})
 		g.p.App.Do(func(ctx context.Context, src client.Source) error {
 			ops, ok := src.(client.ReviewOps)
 			if !ok {
@@ -483,7 +433,16 @@ func (g *gview) applyRole(a client.Agent, role string) {
 			return ops.SetReviewRule(ctx, parent, client.ReviewRuleInput{By: client.ReviewBy{Session: by}, Rounds: client.DefaultReviewRounds})
 		}, nil)
 	case g.reviews(a.ID) != "":
-		of := g.reviews(a.ID)
+		of, by := g.reviews(a.ID), a.ID
+		g.pushUndo(nui.T("Role"), func(g *gview) {
+			g.p.App.Do(func(ctx context.Context, src client.Source) error {
+				ops, ok := src.(client.ReviewOps)
+				if !ok {
+					return errUnsupported
+				}
+				return ops.SetReviewRule(ctx, of, client.ReviewRuleInput{By: client.ReviewBy{Session: by}, Rounds: client.DefaultReviewRounds})
+			}, nil)
+		})
 		g.p.App.Do(func(ctx context.Context, src client.Source) error {
 			ops, ok := src.(client.ReviewOps)
 			if !ok {

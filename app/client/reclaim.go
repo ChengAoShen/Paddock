@@ -188,3 +188,39 @@ func (l *Live) DismissMember(ctx context.Context, team, session string) error {
 	}
 	return err
 }
+
+// The sample's: idle members are put to sleep (stopped, asleep), their
+// conversations kept, as the Hub's dismiss does.
+func (m *Mock) CloseIdleMembers(ctx context.Context, team string) error {
+	return m.sleepMembers(team, "")
+}
+
+func (m *Mock) DismissMember(ctx context.Context, team, session string) error {
+	return m.sleepMembers(team, session)
+}
+
+func (m *Mock) sleepMembers(team, session string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for i := range m.st.ws.Agents {
+		a := &m.st.ws.Agents[i]
+		if a.TaskID != team || a.Role == RoleLead || a.Role == RoleSubagent || a.Role == RoleAdvisor || a.ParentID == "" {
+			continue
+		}
+		if session != "" && a.ID != session || session == "" && a.Status != StatusIdle {
+			continue
+		}
+		a.Status, a.Asleep = StatusStopped, true
+		if d := m.st.sessions[a.ID]; d != nil {
+			d.Busy = false
+		}
+		n++
+	}
+	if session != "" && n == 0 {
+		return fmt.Errorf("no member %s in this team", session)
+	}
+	m.recomputeTasksLocked()
+	m.notify(Change{Kind: "workspace"})
+	return nil
+}

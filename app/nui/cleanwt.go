@@ -280,11 +280,3 @@ func (a *App) ReclaimMembers(team, session string) {
 		return reclaimer.DismissMember(ctx, team, session)
 	}, nil)
 }
-
-// DismissMemberText gives the member action its own translation.
-func DismissMemberText() string {
-	if Lang() == "zh" {
-		return T("Dismiss member")
-	}
-	return "Dismiss"
-}

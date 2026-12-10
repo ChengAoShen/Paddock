@@ -103,6 +103,7 @@ func (g *gview) sidePanel() {
 		nui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Gap(10).Padding(0, 16-nui.ScrollGutter, 14, 16).Children(func() { g.panelBody(a) })
 		})
+		ui.Column(c).Padding(8, 12, 12, 12).Shrink(0).Children(func() { g.lineBox(a) }) // card.go
 	})
 }
 
@@ -111,17 +112,17 @@ func (g *gview) panelBody(a *client.Agent) {
 		g.draftBody(a)
 		return
 	}
-	c, k, s, p := g.c, g.k, g.s, g.p
-	ui.Row(c).Gap(6).Wrap().Children(func() {
-		if n := g.approvals[a.ID]; n > 0 {
-			pill(c, nui.T("Awaiting approval · {0}", n), nui.ToneWarn, nui.FSXs)
-		} else {
-			g.statePill(a, nui.FSXs)
-		}
-		if a.Mode == "bypass" {
-			g.bypass(a, nui.FSXs)
-		}
-	})
+	if a.Planned {
+		ui.Text(g.c, nui.T("Planned: not started yet")).FontSize(nui.FSSm).TextColor(g.k.Text2)
+		return
+	}
+	g.cardBody(a, false) // card.go
+}
+
+// seatAndHistory are the docked card's goal, seat picker and hand-off
+// history, under the rest.
+func (g *gview) seatAndHistory(a *client.Agent) {
+	c, k, p := g.c, g.k, g.p
 	goal := a.TaskDesc
 	if goal == "" {
 		if t := findTask(g.w, a.TaskID); t != nil {
@@ -129,17 +130,14 @@ func (g *gview) panelBody(a *client.Agent) {
 		}
 	}
 	if goal != "" {
-		ui.Column(c).Gap(2).Children(func() {
+		ui.Column(c).Gap(2).MarginTop(4).Children(func() {
 			nui.Faint(c, nui.T("Goal"))
-			ui.Text(c, goal).FontSize(nui.FSSm).TextColor(k.Text).MaxLines(4)
+			ui.Text(c, goal).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(3)
 		})
 	}
-	if a.Activity != "" && a.Activity != goal {
-		ui.Text(c, ShortPaths(a.Activity)).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(2)
-	}
 	// The seat: another program or model in the same place. Not for a
-	// program's own sub-agent nor a teammate not started.
-	if !a.Planned && a.Role != client.RoleSubagent {
+	// program's own sub-agent.
+	if a.Role != client.RoleSubagent {
 		id := a.ID
 		d := nui.Load(p.App, "session:"+id, func(ctx context.Context, src client.Source) (*client.SessionDetail, error) {
 			return src.Session(ctx, id)
@@ -179,31 +177,6 @@ func (g *gview) panelBody(a *client.Agent) {
 			}
 		})
 	}
-	if a.Planned {
-		return
-	}
-	ui.Row(c).Gap(8).Wrap().MarginTop(2).Children(func() {
-		if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-			g.act("open", a.ID)
-		}
-		if g.canFull {
-			switch a.Status {
-			case client.StatusRunning, client.StatusStarting, client.StatusWaiting, client.StatusIdle, client.StatusQueued:
-				if nui.Btn(c, nui.T("Stop"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					g.act("stop", a.ID)
-				}
-			case client.StatusStopped, client.StatusError:
-				if nui.Btn(c, nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					g.act("resume", a.ID)
-				}
-			}
-		}
-		n := s.L.ByID[a.ID]
-		if n != nil {
-			more := nui.Btn(c, nui.T("More"), "more", nui.BtnDefault, nui.BtnSm)
-			more.PopoverMenuButton(func(m *ui.Menu) { g.menuItems(m, n, a) }, nui.MenuLook(c, ui.PopoverMenuButtonOptions{}))
-		}
-	})
 }
 
 // openBeside opens an agent's conversation beside the one shown (⌘-click):
@@ -280,39 +253,12 @@ func (g *gview) popCard() {
 				nui.Faint(c, a.ProgramName+" · "+modelLine(a, g.w, false)).SingleLine()
 			})
 		})
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			switch n := g.approvals[a.ID]; {
-			case n > 0:
-				pill(c, nui.T("Awaiting approval · {0}", n), nui.ToneWarn, nui.FSXs)
-			case a.Planned:
-				pill(c, nui.T("Planned"), nui.ToneGray, nui.FSXs)
-			default:
-				g.statePill(a, nui.FSXs)
-			}
-			if a.Mode == "bypass" {
-				g.bypass(a, nui.FSXs)
-			}
-		})
-		line := a.Activity
-		if line == "" {
-			line = a.TaskDesc
-		}
-		if line != "" {
-			ui.Text(c, ShortPaths(line)).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(2)
-		}
 		if a.Planned {
+			pill(c, nui.T("Planned"), nui.ToneGray, nui.FSXs)
 			return
 		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
-				g.act("open", a.ID)
-			}
-			ui.Box(c).Grow(1)
-			if n := s.L.ByID[a.ID]; n != nil {
-				more := nui.IconBtn(c, "more", nui.T("More"), 14)
-				more.PopoverMenuButton(func(m *ui.Menu) { g.menuItems(m, n, a) }, nui.MenuLook(c, ui.PopoverMenuButtonOptions{}))
-			}
-		})
+		g.cardBody(a, true) // card.go
+		g.lineBox(a)
 	})
 }
 

@@ -45,6 +45,7 @@ import (
 //	POST /v1/attachments                          upload (raw body, Content-Type)
 //	GET  /v1/attachments/{hash}                   download
 //	GET  /v1/dirs?path=                           folders in a folder under home (names)
+//	POST /v1/dirs                                 MakeFolderRequest → {path}: a new project's folder (mkdir, git init or clone)
 //
 // and the approval queue, rules, guard and mode endpoints (see
 // approvalRoutes) and the terminal, git and checkout endpoints (see

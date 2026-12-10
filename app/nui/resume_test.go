@@ -81,13 +81,13 @@ func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 		t.Fatalf("not in the sidebar: %v", err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Resume"); err != nil {
+	if err := tt.ChooseMenuItem("Wake"); err != nil { // the close items' (closeitems.go)
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
 	tt.Frame()
 	if got := statusOf(a, "a-docs"); got == client.StatusStopped {
-		t.Errorf("still %s after the menu's Resume", got)
+		t.Errorf("still %s after the menu's Wake", got)
 	}
 
 	b, _ := newApp(t, "/board")
