@@ -46,6 +46,9 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		if err := json.Unmarshal(in.raw, &m); err != nil {
 			return nil, err
 		}
+		if f == providers.Anthropic && isClaude(t.Model) && bytes.Contains(in.raw, []byte(`"thinking"`)) {
+			withoutForeignThinkingRaw(m)
+		}
 		m["model"] = t.Model
 		m["stream"] = true
 		if f == providers.Chat {
@@ -58,6 +61,9 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 	switch f {
 	case providers.Anthropic:
 		hub.Stream = true
+		if isClaude(t.Model) {
+			withoutForeignThinking(&hub)
+		}
 		if t := hub.Thinking; t != nil && t.Type != "disabled" {
 			// Anthropic takes no temperature but 1, and no top_k, while
 			// thinking (a Chat or Gemini agent's sampling, kept, was a 400)

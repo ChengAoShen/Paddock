@@ -169,7 +169,13 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 			for _, p := range it.Summary {
 				sb.WriteString(p.Text)
 			}
-			if it.EncryptedContent != "" || sb.Len() > 0 {
+			if sig, ok := strings.CutPrefix(it.EncryptedContent, anthSigPrefix); ok {
+				// an Anthropic signature Paddock handed the client in
+				// encrypted_content goes back as it was signed; wrapped
+				// again as Responses reasoning it reached Claude as
+				// "paddock-resp:paddock-anth:…", an invalid signature
+				appendMsg(&m.Messages, "assistant", Block{Type: "thinking", Thinking: sb.String(), Signature: sig})
+			} else if it.EncryptedContent != "" || sb.Len() > 0 {
 				appendMsg(&m.Messages, "assistant", Block{Type: "thinking", Thinking: sb.String(), Signature: sigPrefix + it.EncryptedContent})
 			}
 		case "function_call":
@@ -705,6 +711,14 @@ func (s *ResponsesSink) Event(e StreamEvent) error {
 			"error": map[string]string{"code": e.Error.Type, "message": e.Error.Message}}})
 	}
 	return nil
+}
+
+// NotAnthropicSigned says a thinking block's signature is none of
+// Anthropic's: none at all (a Chat upstream's reasoning_content), or
+// another vendor's reasoning Paddock carries in it. Sent to Claude, either
+// is a 400 "Invalid signature in thinking block".
+func NotAnthropicSigned(sig string) bool {
+	return sig == "" || strings.HasPrefix(sig, sigPrefix) || strings.HasPrefix(sig, anthSigPrefix)
 }
 
 // anthSigPrefix marks encrypted_content that carries an Anthropic signature.
