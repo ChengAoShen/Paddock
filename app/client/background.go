@@ -40,6 +40,9 @@ type BackgroundTask struct {
 	// ended, in the agent's words.
 	Output  string `json:"output,omitempty"`
 	Summary string `json:"summary,omitempty"`
+	// ToolCall is the tool call that started it: a background sub-agent's
+	// card (taskSub).
+	ToolCall string `json:"tool_call,omitempty"`
 	// CanStop: the agent stops it when asked (BackgroundOps).
 	CanStop bool `json:"can_stop,omitempty"`
 }
@@ -252,6 +255,7 @@ type asyncTask struct {
 	Summary     string `json:"summary"`
 	Command     string `json:"command"`
 	Output      string `json:"output"`
+	ToolCallID  string `json:"toolCallId"`
 }
 
 // maxEndedTasks is how many ended tasks the conversation keeps listing.
@@ -299,6 +303,12 @@ func (c *conversation) task(t time.Time, kind string, raw json.RawMessage) {
 	if u.Summary != "" {
 		bt.Summary = u.Summary
 	}
+	if u.ToolCallID != "" {
+		bt.ToolCall = u.ToolCallID
+	}
+	if bt.Running() {
+		c.taskSub(t, bt.ToolCall, "", "")
+	}
 	if bt.Title == "" {
 		bt.Title = nonEmpty(bt.Command, "Background task")
 	}
@@ -320,6 +330,11 @@ func (c *conversation) task(t time.Time, kind string, raw json.RawMessage) {
 	}
 	if was && !bt.Running() {
 		bt.Ended = t
+		if c.taskSub(t, bt.ToolCall, u.State, bt.Summary) {
+			// a background sub-agent's end is its card's, not a line
+			c.trimTasks()
+			return
+		}
 		c.note(t, taskEndText(bt.Status)+bt.Title, Note{Kind: "task", Severity: taskSeverity(bt.Status), Title: bt.Title, Detail: bt.Status})
 		c.trimTasks()
 	}

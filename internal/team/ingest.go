@@ -389,6 +389,8 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 			})
 			h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "title": u.Title})
 		}
+	case acp.UpdateAsyncTaskSpawned, acp.UpdateAsyncTaskState:
+		h.backgroundSubagent(row, u.Task)
 	case acp.UpdateUsage:
 		if u.Usage != nil {
 			_ = h.db.SetUsage(store.Usage{Session: row.ID, Used: u.Usage.Used, Size: u.Usage.Size, Cost: u.Usage.Cost})
@@ -524,10 +526,22 @@ func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, 
 	}
 	prev, err := h.db.Session(id)
 	isNew := errors.Is(err, store.ErrNotFound)
+	if subagent.Launched(result) || prev.Origin == "background" {
+		// sent to the background: its call returns at once, saying only
+		// that it started; it runs on until its task ends
+		// (backgroundSubagent)
+		result = ""
+		if b.Status != acp.ToolFailed {
+			status = firstNonEmpty(prev.Status, "running")
+		}
+	}
 	name, source := h.subagentNaming(row, id, prev, subagentName(info))
 	x, _ := h.db.UpdateSession(id, func(x *store.Session) {
 		x.Kind, x.Parent, x.Team, x.Role, x.Agent, x.Model, x.Dir = store.KindSubagent, row.ID, row.Team, "subagent", row.Agent, row.Model, row.Dir
-		x.Title, x.ToolCall, x.Status, x.Origin = info.Description, b.ID, status, "subagent"
+		x.Title, x.ToolCall, x.Status = info.Description, b.ID, status
+		if x.Origin != "background" {
+			x.Origin = "subagent"
+		}
 		if name != "" {
 			x.Name, x.NameSource = name, source
 		}
@@ -544,6 +558,39 @@ func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, 
 	}
 	if isNew || prev.Status != x.Status {
 		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": info.Description, "status": status})
+	}
+}
+
+// backgroundSubagent follows a sub-agent sent to the background (Claude
+// Code's Agent tool with run_in_background) by the async task its call
+// started: running until the task ends, then done or failed with the
+// task's summary as its report.
+func (h *Hub) backgroundSubagent(row store.Session, t *acp.AsyncTask) {
+	if t == nil || t.ToolCallID == "" {
+		return
+	}
+	id := row.ID + ":" + t.ToolCallID
+	prev, err := h.db.Session(id)
+	if err != nil || prev.Kind != store.KindSubagent {
+		return
+	}
+	status := "running"
+	switch t.State {
+	case acp.TaskCompleted:
+		status = "done"
+	case acp.TaskFailed:
+		status = "error"
+	case acp.TaskStopped:
+		status = "stopped"
+	}
+	x, _ := h.db.UpdateSession(id, func(x *store.Session) {
+		x.Origin, x.Status = "background", status
+		if t.Summary != "" {
+			x.ReportSummary = firstLine(t.Summary, 400)
+		}
+	})
+	if prev.Status != x.Status {
+		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": x.Title, "status": status})
 	}
 }
 

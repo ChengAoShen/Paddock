@@ -250,6 +250,9 @@ type SubAgentRef struct {
 	Final    string `json:"final,omitempty"`
 	Live     string `json:"live,omitempty"`
 	LiveKind string `json:"live_kind,omitempty"`
+	// Background: sent to the background, its call returned at once; the
+	// task it runs as ends it (taskSub).
+	Background bool `json:"background,omitempty"`
 }
 
 // PlanEntry is an item of the agent's plan.

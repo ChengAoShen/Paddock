@@ -131,6 +131,12 @@ func (c *conversation) subItem(t time.Time, id string) *SubAgentRef {
 
 // subEnd takes a sub-agent call's status and result.
 func (c *conversation) subEnd(t time.Time, id string, sub *SubAgentRef, tc AgentdToolCall) {
+	if tc.Status == "completed" && (sub.Background || subagent.Launched(toolOf(tc).Output)) {
+		// sent to the background: the call only says it started; its
+		// task ends it (taskSub)
+		sub.Background = true
+		return
+	}
 	switch tc.Status {
 	case "completed", "failed":
 		sub.Status = StatusDone
@@ -197,3 +203,37 @@ const maxSteps = 200
 // IsDelegate tells whether a call's title is Paddock's delegate tool,
 // which hands a task to a teammate (or starts one).
 func IsDelegate(title string) bool { return subagent.Delegate(title) }
+
+// taskSub folds a background task into the card of the sub-agent whose
+// call started it (Claude Code's Agent tool with run_in_background): it
+// runs until the task ends, which ends it with the task's summary. It
+// reports whether the task is such a sub-agent's.
+func (c *conversation) taskSub(t time.Time, toolCall, state, summary string) bool {
+	if toolCall == "" {
+		return false
+	}
+	i, ok := c.tools[toolCall]
+	if !ok || c.items[i].Sub == nil || c.items[i].Sub.SessionID != "" {
+		return false
+	}
+	sub := c.items[i].Sub
+	sub.Background = true
+	if summary != "" {
+		sub.Summary, sub.Final = capRunes(summary, 280), capText(summary)
+	}
+	switch state {
+	case "completed":
+		sub.Status = StatusDone
+	case "failed":
+		sub.Status = StatusError
+	case "stopped":
+		sub.Status = StatusStopped
+	default:
+		sub.Status = StatusRunning
+		return true
+	}
+	if start, ok := c.subs[toolCall]; ok && !start.IsZero() {
+		sub.Duration = t.Sub(start).Seconds()
+	}
+	return true
+}

@@ -78,3 +78,10 @@ func Delegated(output string) (session, name string) {
 	}
 	return v.Session, v.Started
 }
+
+// Launched: a sub-agent call's result says only that it was sent to the
+// background (Claude Code's Agent tool with run_in_background answers
+// "Async agent launched successfully" at once); its work is still to come.
+func Launched(result string) bool {
+	return strings.HasPrefix(strings.TrimSpace(result), "Async agent launched")
+}
