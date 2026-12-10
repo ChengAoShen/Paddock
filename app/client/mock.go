@@ -160,6 +160,25 @@ func (m *Mock) SetProjectFolder(id, state string) {
 	m.mu.Unlock()
 }
 
+// SetReport gives a sample agent a last report (its status, and its
+// words to the agent it works under) and what became of its branch
+// (merge, nil for nothing yet), as a Hub's team status tells them.
+func (m *Mock) SetReport(id, status, text string, merge *MemberMerge) {
+	m.mu.Lock()
+	if a := m.agentLocked(id); a != nil {
+		a.ReportStatus, a.Merge = status, merge
+		if text != "" {
+			to := a.ParentID
+			if to == "" {
+				to = "you"
+			}
+			m.st.ws.Messages = append(m.st.ws.Messages, TeamMessage{ID: "rep-" + id, TaskID: a.TaskID, From: id, To: to, Text: text, Time: time.Now().UTC()})
+		}
+	}
+	m.changedLocked()
+	m.mu.Unlock()
+}
+
 func (m *Mock) agentLocked(id string) *Agent {
 	for i := range m.st.ws.Agents {
 		if m.st.ws.Agents[i].ID == id {
@@ -771,7 +790,7 @@ func (m *Mock) Control(ctx context.Context, id, action string) error {
 	case "stop":
 		a.Status, a.Activity = StatusStopped, "Stopped"
 	case "resume":
-		a.Status, a.Activity = StatusRunning, "Resumed"
+		a.Status, a.Activity, a.Asleep = StatusRunning, "Resumed", false
 	default:
 		return fmt.Errorf("unknown action %q", action)
 	}

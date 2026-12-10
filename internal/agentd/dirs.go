@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -406,5 +407,13 @@ func (m *Manager) dirRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/dirs", func(w http.ResponseWriter, r *http.Request) {
 		l, err := m.ListFolders(r.URL.Query().Get("path"))
 		reply(w, l, err)
+	})
+	mux.HandleFunc("POST /v1/dirs", func(w http.ResponseWriter, r *http.Request) {
+		var req MakeFolderRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		p, err := m.MakeFolder(context.WithoutCancel(r.Context()), req)
+		reply(w, map[string]string{"path": p}, err)
 	})
 }

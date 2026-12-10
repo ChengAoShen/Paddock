@@ -81,6 +81,14 @@ func (g *gview) regionHead(gr *Group) {
 			}
 			nui.Icon(c, regionIcon(), fs*.95).TextColor(k.Text3)
 			ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
+			if pid := strings.TrimPrefix(baseKey(gr.Key), "p:"); strings.HasPrefix(gr.Key, "p:") && g.canNew() && g.lod != LodFar {
+				// the "＋ New" menu, making things in this project (newmenu.go)
+				label := nui.T("New in {0}", gr.Title)
+				if b := g.headButton("plus", label, fs*.85, false); b.Clicked() {
+					hb := b.Bounds()
+					g.openNew(newWhere{kind: "region", project: pid}, hb.X-s.rootB.X, hb.Y+hb.H+4-s.rootB.Y)
+				}
+			}
 			if CurrentPrefs().GroupBy == ByDevice && len(gr.Agents) > 0 {
 				g.machineInfo(g.machines.of(gr.Agents[0]), fs*.85)
 			}

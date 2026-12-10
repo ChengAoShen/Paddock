@@ -725,6 +725,12 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				})
 			}
 		}
+		if a.Role != client.RoleSubagent {
+			// The four close items, as the sidebar's and the Graph's menus
+			// have them (nui/closeitems.go).
+			m.Separator()
+			p.App.CloseItems(m, nui.NodeOfAgent(w, a), true)
+		}
 	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 }
 

@@ -134,9 +134,9 @@ func (g *gview) input() {
 	root.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
 		case ui.InputPointerDown:
-			if ev.Button == 1 && g.canDraft() && g.emptyAt(ev.X, ev.Y) {
-				// the background's menu, where it was clicked (drafts.go)
-				s.ctxX, s.ctxY, s.bgMenu = ev.X, ev.Y, true
+			if ev.Button == 1 && g.canNew() && g.emptyAt(ev.X, ev.Y) {
+				// the "＋ New" menu, where it was clicked (newmenu.go)
+				g.openNew(newWhere{kind: "bg", sx: ev.X, sy: ev.Y}, ev.X, ev.Y)
 				return true
 			}
 			return false
@@ -201,14 +201,15 @@ func (g *gview) input() {
 	} else if s.selected != "" || s.sheet != "" {
 		// the window's: a click on a card leaves the focus nowhere
 		c.OnWindowShortcut(0, ui.KeyEscape, func() {
-			s.selected, s.sheet = "", ""
+			s.selected, s.sheet, s.cardAt = "", "", ""
 			SetSearch("", 0)
 		})
 	}
-	if s.selected != "" && s.renaming == "" {
+	if s.selected != "" && s.renaming == "" && !c.FocusTakesText() {
 		id := s.selected
 		c.OnShortcut(0, ui.KeyEnter, func() { g.act("open", id) })
 	}
+	g.keys() // card.go: N, Space, Delete, ⌘Z
 }
 
 func (g *gview) pan(dx, dy float32) {

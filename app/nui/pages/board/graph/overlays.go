@@ -73,6 +73,8 @@ func (g *gview) corner() {
 					}
 				})
 			}
+			g.legendButton(h) // legend.go
+			ui.Box(c).Size(1, 16).Background(k.Hairline).Margin(0, 2)
 			if btn("minus", "", nui.T("Zoom out (⌘−)")).Clicked() {
 				g.zoomBy(0.8)
 			}

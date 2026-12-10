@@ -55,8 +55,12 @@ func TestGraphAddDraftAndLaunch(t *testing.T) {
 	tt.RightClickAt(x, y)
 	tt.Frame()
 	frames(tt, 2, 16*time.Millisecond)
-	if err := tt.ChooseMenuItem("Add Agent here"); err != nil {
-		t.Fatalf("%v: menu %q", err, tt.Menu())
+	// the "＋ New" menu, where it was clicked (newmenu.go)
+	if !s0.nm.open || s0.nm.at.kind != "bg" {
+		t.Fatalf("no New menu at the right click: %+v", s0.nm)
+	}
+	if err := tt.Click("Blank Agent"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	frames(tt, 6, 16*time.Millisecond)
 	w, _ := m.Workspace(t.Context())
@@ -135,7 +139,9 @@ func TestGraphDraftTreeHead(t *testing.T) {
 	if _, err := m.PutDraft(t.Context(), client.Draft{Name: "Planner", Program: "claude", Dir: "/tmp/newproj"}); err != nil {
 		t.Fatal(err)
 	}
-	frames(tt, 6, 16*time.Millisecond)
+	settle(tt, func() bool {
+		return len(s0.L.Groups) > 0 && len(client.DraftAgents(mustWS(t, m))) > 0 && s0.L.ByID["d-1"] != nil
+	})
 	var tree *Group
 	for _, gr := range s0.L.Groups {
 		if gr.Level == "tree" && client.IsDraftTask(gr.TaskID) {

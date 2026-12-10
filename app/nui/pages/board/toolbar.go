@@ -97,8 +97,13 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 		avail = winW - nui.NavW - nui.AsideW - 70
 	}
 	defs := filterDefs(w)
-	lv := chooseFold(c, defs, f, viewName, drawerBtn, avail)
+	lv := chooseFold(c, defs, f, viewName, drawerBtn, newHere(w, viewName), avail)
 	bar.Children(func() {
+		if newHere(w, viewName) {
+			// the Graph's "＋ New" menu (graph/newmenu.go), at the bar's left
+			graph.NewButton(c, p, lv >= foldIcons)
+			sep(c)
+		}
 		viewSwitch(c, p, viewName, lv >= foldViewWords)
 		sep(c)
 		if lv < foldFilters {
@@ -137,7 +142,7 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 }
 
 // chooseFold measures the bar at each fold and takes the first that fits.
-func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName string, drawerBtn bool, avail float32) fold {
+func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName string, drawerBtn, newBtn bool, avail float32) fold {
 	tw := func(s string, size float32, weight int) float32 {
 		x, _ := c.MeasureText(0, ui.Span{Text: s, Size: size, Weight: weight})
 		return x
@@ -156,6 +161,10 @@ func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName st
 			} else {
 				vw += 12 + 15 + 6 + tw(nui.T(v.label), nui.FSSm, 600) + 12
 			}
+		}
+		if newBtn {
+			item(graph.NewButtonWidth(c, lv >= foldIcons))
+			item(1)
 		}
 		item(vw)
 		item(1)
@@ -212,6 +221,12 @@ func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName st
 		}
 	}
 	return foldSort
+}
+
+// newHere says whether the bar has the Graph's "＋ New": the Graph, with
+// full permission.
+func newHere(w *client.Workspace, viewName string) bool {
+	return viewName == "graph" && nui.Can(w, "full")
 }
 
 func sep(c *ui.Context) {

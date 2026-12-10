@@ -170,13 +170,20 @@ func (g *gview) moveUnder(id string) {
 	g.s.dlg = attachDlg{open: true, id: id, pick: true}
 }
 
-// attach puts id under parent.
+// attach puts id under parent; ⌘Z puts it back (undo.go).
 func (g *gview) attach(id, parent string) {
 	g.s.dlg = attachDlg{}
 	if a := g.findAgent(id); a != nil && a.Draft {
+		g.undoDraftChange(nui.T("Move"), id)
 		g.draftUnder(id, parent)
 		return
 	}
+	g.undoAttach(id)
+	g.attachNow(id, parent)
+}
+
+// attachNow puts a running agent under parent.
+func (g *gview) attachNow(id, parent string) {
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
 		at, ok := src.(client.Attacher)
 		if !ok {
@@ -186,8 +193,13 @@ func (g *gview) attach(id, parent string) {
 	}, nil)
 }
 
-// detach takes id from under its lead.
+// detach takes id from under its lead; ⌘Z puts it back (undo.go).
 func (g *gview) detach(id string) {
+	g.undoAttach(id)
+	g.detachNow(id)
+}
+
+func (g *gview) detachNow(id string) {
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
 		at, ok := src.(client.Attacher)
 		if !ok {

@@ -119,7 +119,13 @@ func TestGraphNarrowPopCard(t *testing.T) {
 		if p.W == 0 {
 			t.Fatalf("narrow: no floating card for %s", id)
 		}
-		if p.W > popW+1 || p.H > 240 {
+		// what waits for the person (Approve / Reject there: card.go)
+		// takes more room, scrolled past 120
+		limit := float32(240)
+		if ApprovalsOf(a.Workspace())[id] > 0 {
+			limit = 360
+		}
+		if p.W > popW+1 || p.H > limit {
 			t.Errorf("floating card %vx%v: too big", p.W, p.H)
 		}
 		r, _ := s0.screenRectOf(id)

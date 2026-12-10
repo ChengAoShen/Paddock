@@ -294,6 +294,9 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	if a.Status == client.StatusError {
 		border = k.Red.Alpha(.55)
 	}
+	if nui.Sleeping(*a) && a.Status != client.StatusError {
+		border = k.Dash
+	}
 	card := ui.Column(c).Fill().Radius(radius).Background(k.FrostBG).Border(1, border).
 		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Label(CardName(*a))
 	if off || plan || a.Draft { // a draft is dashed as a planned teammate is (drafts.go)
@@ -372,10 +375,22 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 		if a.Ended { // a sub-agent or background task that is over: faint
 			op *= .5
 		}
+		asleep := nui.Sleeping(*a)
+		if asleep { // asleep: grey, with its moon (card.go)
+			op *= .6
+		}
 		if op < 1 {
 			layer.Opacity(op)
 		}
 		layer.Children(func() { g.layer(n, a, pend, off) })
+		if asleep && g.lod != LodFar {
+			fs := g.fz(11, 13, 16)
+			nui.Icon(c, "moon", fs).TextColor(k.Text3).Absolute().Right(fs * .8).Bottom(fs * .6).Tooltip(nui.AsleepText(*a))
+		}
+		g.bubble(a) // card.go: "Approve?", "Blocked", "Conflict"
+		if !plan && !sub && (hovered || selected) && g.lod != LodFar && !s.drag.moved && s.link.from == "" && g.canDraft() && !IsAdvisor(a) && a.BgTask == "" {
+			g.addUnderButton(n, a)
+		}
 		showActs := !plan && (hovered || s.menuOpen == a.ID) && g.lod != LodFar && !(s.drag.moved) && !(g.lod == LodMid && sub) && !g.p.Phone
 		if showActs && s.link.from == "" {
 			g.actions(n, a, menu)
@@ -425,6 +440,8 @@ func (g *gview) cardInput(card ui.Element, n *Node) {
 				s.suppressClick = true
 				if !s.drag.panning && !card.PressCanceled() {
 					id, dx, dy := s.drag.id, s.drag.dx, s.drag.dy
+					was, had := CurrentPrefs().Pos[CurrentPrefs().GroupBy][id]
+					g.undoOffset(id, was, had) // ⌘Z puts it back (undo.go)
 					SetPrefs(func(p *Prefs) {
 						pos := p.Pos[p.GroupBy]
 						if pos == nil {
@@ -500,32 +517,15 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if g.subCount[id] > 0 && m.Item(nui.T("Show sub-agents")).Chosen() {
 		setFold("a:"+id, true)
 	}
-	if g.canFull {
-		switch {
-		case a.Status == client.StatusRunning || a.Status == client.StatusStarting || a.Status == client.StatusWaiting ||
-			a.Status == client.StatusIdle || a.Status == client.StatusQueued:
-			// an idle agent's process still runs: it stops; only a stopped
-			// one (or one that failed) resumes
-			if m.Item(nui.T("Stop")).Chosen() {
-				g.act("stop", id)
-			}
-		case a.HandedTo != "":
-			if m.Item(nui.HandedOffText(a.HandedToName)).Chosen() {
-				g.p.Go("/session/" + a.HandedTo)
-			}
-		case a.Status == client.StatusStopped || a.Status == client.StatusError:
-			if m.Item(nui.T("Resume")).Chosen() {
-				g.act("resume", id)
-			}
-		}
+	if a.HandedTo != "" && m.Item(nui.HandedOffText(a.HandedToName)).Chosen() {
+		g.p.Go("/session/" + a.HandedTo)
 	}
-	if g.canFull && a.TaskID != "" && g.p.App.CanReclaimMembers() {
-		if a.Role == client.RoleLead && m.Item(nui.T("Close all idle")).Chosen() {
-			g.p.App.ReclaimMembers(a.TaskID, "")
-		}
-		if !sub && a.Role != client.RoleLead && a.ParentID != "" && a.Status == client.StatusIdle && m.Item(nui.DismissMemberText()).Chosen() {
-			g.p.App.ReclaimMembers(a.TaskID, a.ID)
-		}
+	if g.canFull && a.Status == client.StatusError && !nui.Sleeping(*a) && m.Item(nui.T("Resume")).Chosen() {
+		g.act("resume", id) // one that failed: Resume (Wake is for one asleep)
+	}
+	if g.canFull && a.TaskID != "" && g.p.App.CanReclaimMembers() && a.Role == client.RoleLead && g.hasKids(id) &&
+		m.Item(nui.T("Put all idle to sleep")).Chosen() {
+		g.p.App.ReclaimMembers(a.TaskID, "")
 	}
 	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Chosen() {
 		g.act("addagent", id)
@@ -548,13 +548,41 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if m.Item(nui.T("Only this project")).Chosen() {
 		g.act("only", id)
 	}
-	if !sub && g.canFull {
+	if !sub {
+		// The four close items, as the sidebar's and the conversation's
+		// menus have them: stop this turn, put to sleep (wake), archive,
+		// delete… (nui/closeitems.go).
 		m.Separator()
-		if m.Item(nui.T("Delete…")).Danger().Chosen() {
-			// The one confirm and action of the sidebar's menu.
-			g.p.App.OpenNodeDialog(nui.NodeOfAgent(g.p.App.Workspace(), *a), "delete")
+		g.p.App.CloseItems(m, nui.NodeOfAgent(g.p.App.Workspace(), *a), false)
+	}
+}
+
+// addUnderButton is the ＋ at a card's bottom right, on hover: the "＋ New"
+// menu, making things under this agent (newmenu.go).
+func (g *gview) addUnderButton(n *Node, a *client.Agent) {
+	c, k := g.c, g.k
+	sz := handleSize(g.kq)
+	label := nui.T("Add under {0}", CardName(*a))
+	b := ui.ButtonBase(c.Key("addunder:"+a.ID)).Absolute().Right(-sz/2).Bottom(-sz/2).Size(sz, sz).Radius(sz/2).Center().ZIndex(4).
+		Background(k.SegOn).Border(max(1, 1.5/g.kq), k.Hairline).TextColor(k.Text2).Label(label).Tooltip(label)
+	if b.Hovered() {
+		b.Background(k.Accent).TextColor(k.AccentInk)
+	}
+	b.Children(func() { nui.Icon(c, "plus", sz*.6) })
+	if b.Clicked() {
+		r, _ := g.screenRect(a.ID)
+		g.openNew(newWhere{kind: "node", parent: a.ID}, r.X+r.W, r.Y+r.H+4)
+	}
+}
+
+// hasKids says whether an agent has agents under it.
+func (g *gview) hasKids(id string) bool {
+	for i := range g.w.Agents {
+		if g.w.Agents[i].ParentID == id && g.w.Agents[i].Role != client.RoleSubagent {
+			return true
 		}
 	}
+	return false
 }
 
 // actions is the glass capsule of hover actions over a card's top right edge.

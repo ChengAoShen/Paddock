@@ -195,10 +195,16 @@ type state struct {
 	role             roleAsk   // "Make X a lead?" before a running agent's role changes (drafts.go)
 	ed               draftEd   // the draft being edited (drafts.go)
 	placeAt          *placeT   // where a new draft goes once laid out
-	ctxX, ctxY       float32   // where the background was right-clicked, in the view's units
-	menuLive         bool      // a card's or the background's menu was built in the last frame
+	menuLive         bool      // a card's menu or the "＋ New" menu was built in the last frame
 	menuSeen         bool      // ... in the frame before (the reorder waits: timers)
-	bgMenu           bool      // the background's menu is open (drafts.go)
+	nm               newMenu   // the "＋ New" menu (newmenu.go)
+	undo             []undoOp  // the structure's changes' inverses, for ⌘Z (undo.go)
+	editAt           time.Time // the last change of the structure: nothing reorders for editHold after it
+	cardAt           string    // the side card's item asked for by a card's bubble: "approve", "blocked", "conflict" (card.go)
+	lastSel          string    // the card selected last (Space shows its side card again)
+	line             string    // the side card's "Send it a line"
+	legend           bool      // the legend's popover is open (legend.go)
+	sleep            sleepAsk  // "Put X to sleep?" before Delete puts an agent to sleep (card.go)
 	newDraft         string    // a draft just made and selected, until the workspace has it
 	headW            map[string]float32
 	built            map[string]bool    // the cards built in the last frame (tests)
@@ -304,6 +310,7 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 	}
 	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, root: root,
 		docked: !p.Phone && s.outerW >= dockMin}
+	g.canFull = w.Hub.Perm == "" || w.Hub.Perm == "full" // input's keys read it before build
 	if p.Phone && s.selected != "" && s.sheet == "" && s.panelFor != "" {
 		s.sheet = s.selected // the area narrowed under the panel: the sheet instead
 	}
@@ -631,8 +638,9 @@ func (g *gview) timers() {
 		if now.Before(s.reorderDue) {
 			g.c.After(s.reorderDue.Sub(now))
 		} else if now.Sub(s.lastInput) < reorderAfter || s.drag.id != "" || s.renaming != "" || s.menuOpen != "" ||
-			s.menuSeen || s.role.open || g.editingDraft() {
-			// nothing moves under a menu, a question or a draft's editor
+			s.menuSeen || s.role.open || g.editingDraft() || g.held(now) {
+			// nothing moves under a menu, a question, a side card or a
+			// draft's editor, nor for a moment after an edit (undo.go)
 			s.reorderDue = now.Add(time.Second)
 			g.c.After(time.Second)
 		} else {
@@ -875,7 +883,7 @@ func (g *gview) build() {
 			g.empty()
 		}
 		g.corner()
-		g.bgMenuAnchor()
+		g.newMenuView()
 		g.hoverCard()
 		switch {
 		case g.p.Phone:
@@ -886,6 +894,7 @@ func (g *gview) build() {
 		g.attachDialog()
 		g.askDialog()
 		g.roleDialog()
+		g.sleepDialog()
 	})
 }
 

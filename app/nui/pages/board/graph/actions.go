@@ -137,6 +137,9 @@ func (g *gview) tap(n *Node) {
 		s.selected, s.sheet = "", ""
 		return
 	}
+	if s.selected != n.Agent.ID {
+		s.cardAt, s.line = "", ""
+	}
 	s.selected = n.Agent.ID
 	if g.p.Phone && !n.Agent.Planned && !n.Agent.Draft {
 		s.sheet = n.Agent.ID

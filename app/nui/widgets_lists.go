@@ -196,12 +196,7 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 			}
 			m.Separator()
 		}
-		if n.Resumable && !n.Archived {
-			if item("resume", "play", T("Resume"), false, T("Start its agent again where it left off")).Chosen() {
-				a.ResumeNode(n.ID)
-			}
-			m.Separator()
-		} else if n.HandedTo != "" {
+		if n.HandedTo != "" {
 			if item("handed", "arrow.right", HandedOffText(n.HandedToName), false, T("Open the conversation that took it over")).Chosen() {
 				a.Go("/session/" + n.HandedTo)
 			}
@@ -220,12 +215,8 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 			a.OpenNodeDialog(n, "attach")
 		}
 		if n.TaskID != "" && !n.Archived && a.CanReclaimMembers() {
-			if n.Role == client.RoleLead && n.Children > 0 && item("close-idle", "stop", T("Close all idle"), false, "").Chosen() {
+			if n.Role == client.RoleLead && n.Children > 0 && item("close-idle", "moon", T("Put all idle to sleep"), false, "").Chosen() {
 				a.ReclaimMembers(n.TaskID, "")
-			}
-			if !n.Root() && n.Role != client.RoleLead && n.Role != client.RoleSubagent && n.Role != client.RoleAdvisor && n.Role != client.RoleHistory &&
-				n.HandedTo == "" && n.Status == client.StatusIdle && item("dismiss", "stop", DismissMemberText(), false, "").Chosen() {
-				a.ReclaimMembers(n.TaskID, n.ID)
 			}
 		}
 		if n.Role == client.RoleLead && n.Children > 0 && !n.Archived && a.CanCleanWorktrees() {
@@ -237,23 +228,8 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if item("export", "export", T("Export…"), false, "").Chosen() {
 			a.OpenNodeDialog(n, "export")
 		}
-		if n.Archived {
-			if item("unarchive", "unarchive", T("Restore from archive"), false, "").Chosen() {
-				id := n.ID
-				a.Do(func(ctx context.Context, s client.Source) error {
-					cv, ok := s.(client.Conversations)
-					if !ok {
-						return client.ErrUnsupported
-					}
-					return cv.Archive(ctx, id, false)
-				}, nil)
-			}
-		} else if item("archive", "archive", T("Archive"), false, "").Chosen() {
-			a.OpenNodeDialog(n, "archive")
-		}
-		if item("delete", "trash", T("Delete…"), false, "").Danger().Chosen() {
-			a.OpenNodeDialog(n, "delete")
-		}
+		m.Separator()
+		a.CloseItems(m, n, true) // closeitems.go: stop this turn, put to sleep, archive, delete…
 	}
 }
 
