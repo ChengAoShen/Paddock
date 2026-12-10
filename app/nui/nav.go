@@ -561,12 +561,17 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 		if !open {
 			return
 		}
-		for _, ag := range roots {
-			a.agentRow(c, k, v, ag, 1)
-		}
 		if len(roots) == 0 {
 			ui.Text(c, T("No agents yet")).FontSize(FSXs).TextColor(k.Text3).Padding(2, 0, 4, 40)
+			return
 		}
+		// The project's guide runs down its teams, at its twisty's centre.
+		here := slices.ContainsFunc(roots, func(x client.Agent) bool { return v.path[x.ID] })
+		indentGuide(c, k, 2+8, here, func() {
+			for _, ag := range roots {
+				a.agentRow(c, k, v, ag, 1)
+			}
+		})
 	})
 }
 
@@ -677,14 +682,8 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 	}
 	n := pendingFor(w, ag.ID)
 	name := RoleName(ag)
-	// A team's first row says its task, unless the person renamed the
-	// agent: their name wins (a rename did not show in the tree).
-	if depth == 1 && ag.Origin == "" && ag.NameSource != "user" {
-		for _, t := range w.Tasks {
-			if t.ID == ag.TaskID {
-				name = t.Title
-			}
-		}
+	if depth == 1 {
+		name = teamName(w, ag)
 	}
 	if ag.Origin != "" {
 		name = "⑂ " + name
@@ -791,14 +790,31 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 			if len(done) < 2 || v.keep != nil {
 				shown, done = ch, nil
 			}
-			for _, x := range shown {
-				a.agentRow(c, k, v, x, depth+1)
-			}
-			if len(done) > 0 {
-				a.finishedRow(c, k, v, ag.ID, done, depth+1)
-			}
+			indentGuide(c, k, float32(6+depth*14+8), path[ag.ID] && cur != ag.ID, func() {
+				for _, x := range shown {
+					a.agentRow(c, k, v, x, depth+1)
+				}
+				if len(done) > 0 {
+					a.finishedRow(c, k, v, ag.ID, done, depth+1)
+				}
+			})
 		}
 	})
+}
+
+// indentGuide holds the rows under a tree row with an indent guide down
+// their left, as VS Code's: a hairline at the x of the parent's twisty,
+// the length of its children, a little stronger on the branch that holds
+// the conversation shown. It adds no room: rows keep their height and
+// their hit area.
+func indentGuide(c *ui.Context, k *Tokens, x float32, here bool, rows func()) {
+	col := k.Hairline
+	if here {
+		col = k.Text3.Alpha(.45)
+	}
+	ui.Column(c).Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X + x - .5, Y: r.Y + 1, W: 1, H: r.H - 2}, col, 0)
+	}).Children(rows)
 }
 
 // finished: a member whose work is over (it reported done or failed, or

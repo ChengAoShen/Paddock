@@ -1,6 +1,9 @@
 package nui
 
 import (
+	"strings"
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -102,16 +105,44 @@ func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client
 	}
 }
 
-// teamName is a team's root as the sidebar names it: its task's title.
+// teamName is a team's root as the sidebar and the path lists name it:
+// its task's title, unless the person renamed the agent (their name wins)
+// or the task has no title of its own. The Hub names a task after its
+// repository when it was given none, so a second conversation in a
+// project read as another row named after the project: it says its agent
+// and when it started instead.
 func teamName(w *client.Workspace, ag client.Agent) string {
-	if ag.Origin == "" {
-		for _, t := range w.Tasks {
-			if t.ID == ag.TaskID && t.Title != "" {
-				return t.Title
+	name := RoleName(ag)
+	if ag.Origin != "" || ag.NameSource == "user" {
+		return name
+	}
+	title, project := "", ""
+	for _, t := range w.Tasks {
+		if t.ID == ag.TaskID {
+			title = strings.TrimSpace(t.Title)
+			for _, p := range w.Projects {
+				if p.ID == t.ProjectID {
+					project = p.Name
+				}
 			}
 		}
 	}
-	return RoleName(ag)
+	if title != "" && !strings.EqualFold(title, project) {
+		return title
+	}
+	if ag.Started.IsZero() {
+		return name
+	}
+	at := Clock(ag.Started)
+	if y, m, d := ag.Started.Local().Date(); !sameDay(y, m, d, time.Now().Local()) {
+		at = ag.Started.Local().Format("1/2 ") + at
+	}
+	return name + " · " + at
+}
+
+func sameDay(y int, m time.Month, d int, t time.Time) bool {
+	ty, tm, td := t.Date()
+	return y == ty && m == tm && d == td
 }
 
 // projectList: the project's teams, then its board.
