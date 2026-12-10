@@ -210,6 +210,12 @@ var phoneTitles = map[string]string{"board": "Board", "quotas": "Subscriptions",
 func (a *App) buildPageBar(c *ui.Context, r *ui.Route, router *ui.Router, phone bool, bar *[]BarAction) {
 	head, rest := splitPath(r.Path())
 	p := &Page{App: a, Route: r, Router: router, Head: head, Rest: rest, Phone: phone, SystemBar: bar != nil, bar: bar}
+	if phone {
+		// A phone's tab is built without the desktop frame: its own room
+		// (Room), not the last desktop page's.
+		ww, _ := c.Size()
+		setRoom(head+":phone", ww, ww-2*PageSide)
+	}
 	switch head {
 	case "task":
 		// A task opens its lead's session.
