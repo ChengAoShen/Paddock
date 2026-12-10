@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -85,8 +86,8 @@ func TestSecretaryOffEntry(t *testing.T) {
 }
 
 // On: the tab, first, is not the default; it shows what the secretary
-// last said and the rule it proposes; a message to it opens its
-// conversation, which has none of a worktree's tools. An approval shows
+// last said and the rule it proposes. Send stays on the board, and Open
+// shows its conversation without worktree tools. An approval shows
 // the secretary's suggestion, and Take it answers so.
 func TestSecretaryTab(t *testing.T) {
 	nui.SetLang("en")
@@ -158,9 +159,61 @@ func TestSecretaryTab(t *testing.T) {
 	if err := tt.Click("Message Secretary Bot"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("What's going on?")
+	const message = "What's going on?"
+	tt.Type(message)
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.Router.Path(); got != "/board" {
+		t.Fatalf("Send took the board to %s", got)
+	}
+	checkSentOnce := func(message string) {
+		t.Helper()
+		detail, err := m.Session(context.Background(), client.MockSecretaryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := 0
+		for _, item := range detail.Items {
+			if item.Kind == "user" && item.Text == message {
+				sent++
+			}
+		}
+		for _, queued := range detail.Queue {
+			if queued.Text == message {
+				sent++
+			}
+		}
+		if sent != 1 {
+			t.Fatalf("sent %q %d times, want 1", message, sent)
+		}
+	}
+	checkSentOnce(message)
+	for deadline := time.Now().Add(5 * time.Second); !tt.HasText("Status: the passkey team is halfway") && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		tt.Frame()
+	}
+	if got := a.Router.Path(); got != "/board" || !tt.HasText("Status: the passkey team is halfway") {
+		t.Fatalf("no reply on the board at %s: %q", got, tt.Texts())
+	}
+	if err := tt.Click("Message Secretary Bot"); err != nil {
+		t.Fatal(err)
+	}
+	const enterMessage = "What needs approval?"
+	tt.Type(enterMessage)
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
+	checkSentOnce(enterMessage)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	checkSentOnce(enterMessage)
+	if got := a.Router.Path(); got != "/board" {
+		t.Fatalf("Enter took the board to %s", got)
+	}
+	if err := tt.Click("Open"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	tt.Frame()
 	if a.Router.Path() != "/session/"+client.MockSecretaryID {

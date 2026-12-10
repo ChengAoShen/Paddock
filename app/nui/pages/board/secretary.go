@@ -93,35 +93,37 @@ func unreadDot(c *ui.Context) {
 
 // secState is the panel's own.
 var secState struct {
-	msg  string
-	md   markdown.Options
-	seen string // the last reply marked read
+	msg     string
+	sending bool
+	md      markdown.Options
+	seen    string // the last reply marked read
 }
 
 func init() { nui.SidewaysCode(&secState.md) }
 
-// OpenSecretary opens the secretary's conversation (resumed when it was
-// stopped); then (with its session id) runs then, if any.
-func OpenSecretary(p *nui.Page, then func(id string)) {
+// secretarySession resumes the secretary's conversation if needed.
+func secretarySession(ctx context.Context, src client.Source) (string, error) {
+	ops, ok := src.(client.SecretaryOps)
+	if !ok {
+		return "", client.ErrUnsupported
+	}
+	sec, err := ops.OpenSecretary(ctx)
+	if err != nil {
+		return "", err
+	}
+	if sec == nil || sec.Session == "" {
+		return "", client.ErrUnsupported
+	}
+	return sec.Session, nil
+}
+
+func openSecretary(p *nui.Page) {
 	var id string
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		ops, ok := s.(client.SecretaryOps)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		sec, err := ops.OpenSecretary(ctx)
-		if sec != nil {
-			id = sec.Session
-		}
+	p.App.Do(func(ctx context.Context, src client.Source) error {
+		var err error
+		id, err = secretarySession(ctx, src)
 		return err
 	}, func() {
-		if id == "" {
-			return
-		}
-		if then != nil {
-			then(id)
-			return
-		}
 		p.Go("/session/" + id)
 	})
 }
@@ -133,7 +135,7 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	full := nui.Can(w, "full")
 	open := func() {
 		st.drawer = false
-		OpenSecretary(p, nil)
+		openSecretary(p)
 	}
 	// Seen: the person has the tab open on its last reply.
 	if s.Unread > 0 && s.LastTime.String() != secState.seen {
@@ -177,19 +179,28 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return
 	}
 	send := func() {
-		text := strings.TrimSpace(secState.msg)
-		if text == "" {
+		draft := secState.msg
+		text := strings.TrimSpace(draft)
+		if text == "" || secState.sending {
 			return
 		}
-		st.drawer = false
-		OpenSecretary(p, func(id string) {
-			p.App.Do(func(ctx context.Context, src client.Source) error {
-				return src.Prompt(ctx, id, client.PromptInput{Text: text})
-			}, func() {
-				secState.msg = ""
-				p.Go("/session/" + id)
+		secState.msg, secState.sending = "", true
+		p.App.Do(func(ctx context.Context, src client.Source) error {
+			id, err := secretarySession(ctx, src)
+			if err == nil {
+				err = src.Prompt(ctx, id, client.PromptInput{Text: text})
+			}
+			p.App.Update(func() {
+				secState.sending = false
+				if err != nil && secState.msg == "" {
+					secState.msg = draft
+				}
 			})
-		})
+			return err
+		}, nil)
+	}
+	if secState.sending {
+		nui.Faint(c, nui.T("Sending…"))
 	}
 	ui.Row(c).Height(36).Gap(4).Padding(0, 6, 0, 12).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0).Children(func() {
 		in := ui.TextInput(c, &secState.msg).Placeholder(nui.T("Message Secretary Bot")).Label(nui.T("Message Secretary Bot")).
@@ -197,7 +208,7 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		if in.Submitted() {
 			send()
 		}
-		if nui.IconBtn(c, "arrow.up", nui.T("Send"), 15).Clicked() {
+		if nui.IconBtn(c, "arrow.up", nui.T("Send"), 15).Disabled(secState.sending).Clicked() {
 			send()
 		}
 	})
@@ -298,7 +309,7 @@ func PhoneSecretaryRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			p.Go("/session/" + s.Session)
 			return
 		}
-		OpenSecretary(p, nil)
+		openSecretary(p)
 	}
 }
 
