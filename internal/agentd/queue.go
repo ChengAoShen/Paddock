@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"paddock/internal/acp"
 )
 
 // enqueue adds a prompt; it runs once the agent is ready and earlier
-// prompts are done. first puts it before those; a paused queue takes it
-// first too and goes on (a message sent after a Stop is what the user
-// wants now, and the prompts held back follow it).
+// prompts are done. first puts it before those; a paused queue takes the
+// person's prompt first too and goes on (a message sent after a Stop is
+// what the user wants now, and the prompts held back follow it). A note
+// of Paddock's own ("[Paddock review] …") neither jumps ahead of the
+// person's held messages nor lets them go: it waits behind them.
 func (s *Session) enqueue(p PromptRecord, first bool) error {
 	if p.Origin != OriginAllowance {
 		s.endAllowanceWait("cleared") // what is sent now is tried now
@@ -25,12 +28,59 @@ func (s *Session) enqueue(p PromptRecord, first bool) error {
 	if p.ID == "" {
 		p.ID, p.Queued = newID(), time.Now().UTC()
 	}
-	if first || s.paused && !s.signInHold { // held for the sign-in, the refused prompt stays first
+	note := !first && paddockNote(p)
+	if first || s.paused && !s.signInHold && !note { // held for the sign-in, the refused prompt stays first
 		s.queue = append([]PromptRecord{p}, s.queue...)
 	} else {
 		s.queue = append(s.queue, p)
 	}
+	if !note {
+		s.paused = false
+	}
+	s.publishQueueLocked()
+	s.mu.Unlock()
+	s.poke()
+	return nil
+}
+
+// paddockNote: p is a note Paddock sent by itself (its text starts with
+// Paddock's mark and no Origin says the person's action set it off, as
+// the goal's rounds are).
+func paddockNote(p PromptRecord) bool {
+	return p.Origin == "" && strings.HasPrefix(p.Text, "[Paddock ")
+}
+
+// ErrNotIdle refuses a PromptRequest.IfIdle note: the agent has a turn,
+// waiting prompts or a hold. Nothing was taken.
+var ErrNotIdle = errors.New("the agent is not idle; the note waits for its next prompt")
+
+// OriginTeam marks a note of Paddock's sent to an idle agent
+// (PromptRequest.IfIdle): the team's messages.
+const OriginTeam = "team"
+
+// enqueueIfIdle takes a note of Paddock's only when the agent has nothing
+// to do: no turn, nothing waiting (the person's messages above all), no
+// pause, sign-in hold, allowance wait or compaction. Checked under the
+// same lock that takes it, so a person's message popped for its turn a
+// moment ago is never followed in the tray by the note.
+func (s *Session) enqueueIfIdle(p PromptRecord) error {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return errors.New("session is not running; resume it first")
+	}
+	// A pause holds back the person's messages; with none left there is
+	// nothing to hold, and the note must not wait for them to type.
+	if !s.ready || s.running || len(s.queue) > 0 || s.signInHold || s.allow != nil || s.compacting {
+		s.mu.Unlock()
+		return ErrNotIdle
+	}
 	s.paused = false
+	if p.ID == "" {
+		p.ID, p.Queued = newID(), time.Now().UTC()
+	}
+	p.Origin = OriginTeam
+	s.queue = append(s.queue, p)
 	s.publishQueueLocked()
 	s.mu.Unlock()
 	s.poke()

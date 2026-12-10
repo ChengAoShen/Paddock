@@ -1,9 +1,12 @@
 package session
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
 )
 
 // A message sent while the agent works shows as queued, and can be taken
@@ -53,5 +56,28 @@ func TestQueuedMessage(t *testing.T) {
 	}
 	if d = detail(t, m, "a-backend"); len(d.Queue) != 0 {
 		t.Fatalf("edited message still queued: %+v", d.Queue)
+	}
+}
+
+// A note of Paddock's waiting in the queue is labelled as Paddock's and
+// cannot be edited as the person's own words; the person's line stays
+// theirs.
+func TestQueuedPaddockNoteIsNotThePersons(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	for _, s := range []string{"first thing", "[Paddock team] You have a new message."} {
+		if err := m.Prompt(t.Context(), "a-backend", client.PromptInput{Text: s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Reload("session:a-backend")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("From Paddock · You have a new message.") {
+		t.Fatalf("note not labelled: %q", tt.Texts())
+	}
+	if tt.HasText("[Paddock team] You have a new message.") || slices.Contains(tt.Texts(), "Edit") {
+		t.Fatalf("note shown as the person's message: %q", tt.Texts())
 	}
 }

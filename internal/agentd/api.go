@@ -298,6 +298,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 		var he *httpError
 		if errors.As(err, &he) {
 			code = he.code
+		} else if errors.Is(err, ErrNotIdle) {
+			code = http.StatusConflict // a refusal, not a failure: the Hub tells them apart
 		} else if strings.HasPrefix(err.Error(), "no session") || strings.HasPrefix(err.Error(), "no pending") {
 			code = http.StatusNotFound
 		}

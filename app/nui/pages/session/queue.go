@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -72,8 +73,15 @@ func queuedLine(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 		}
 		return b
 	}
+	// A note of Paddock's that waits (a team's brief, a review) is said
+	// to be Paddock's, never shown as the person's words, and is not
+	// theirs to edit.
+	note, fromPaddock := client.ReadPaddockNote(text)
 	stripRow(c).MinHeight(30).Gap(4).Children(func() {
 		shown := text
+		if fromPaddock {
+			shown = nui.T("From Paddock") + " · " + strings.TrimSpace(note.Body)
+		}
 		if m := q.Images + q.Files; m > 0 {
 			if shown != "" {
 				shown += " · "
@@ -88,7 +96,7 @@ func queuedLine(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 			queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.SendQueued(ctx, id, qid, "") },
 				func() { st.list.ScrollToEnd() })
 		}
-		if text != "" && q.Images == 0 && q.Files == 0 && cp.empty() {
+		if text != "" && !fromPaddock && q.Images == 0 && q.Files == 0 && cp.empty() {
 			if btn(nui.T("Edit")).Clicked() {
 				unqueue(func() {
 					if cp.empty() {
