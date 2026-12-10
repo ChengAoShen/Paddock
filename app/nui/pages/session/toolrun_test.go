@@ -41,7 +41,14 @@ func TestStepRunFolds(t *testing.T) {
 	if got := stepWords(ptrs); got != "Ran 2 commands · Read a file" {
 		t.Errorf("stepWords = %q", got)
 	}
-	for _, it := range []client.Item{step("f", "execute", "failed"), step("r", "execute", "in_progress"), step("e", "edit", "completed")} {
+	f := step("f", "execute", "failed")
+	if !foldableStep(&f, nil) {
+		t.Error("a failed command should fold into its run")
+	}
+	if got := stepWords(append(ptrs, &f)); got != "Ran 3 commands · Read a file · One failed" {
+		t.Errorf("stepWords with a failure = %q", got)
+	}
+	for _, it := range []client.Item{step("r", "execute", "in_progress"), step("e", "edit", "completed")} {
 		if foldableStep(&it, nil) {
 			t.Errorf("%s should stay a card", it.ID)
 		}

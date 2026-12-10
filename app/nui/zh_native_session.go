@@ -17,6 +17,8 @@ var zhNativeSession = map[string]string{
 	"Opened {0} pages":      "打开了 {0} 个网页",
 	"One more step":         "另有 1 步",
 	"{0} more steps":        "另有 {0} 步",
+	"One failed":            "1 条失败",
+	"{0} failed":            "{0} 条失败",
 	"The agent could not read Paddock's request.": "Agent 无法读取 Paddock 的请求。",
 	"The agent does not support this.":            "Agent 不支持此操作。",
 	"The agent did not accept what it was asked.": "Agent 不接受这个请求。",

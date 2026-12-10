@@ -57,7 +57,10 @@ func foldableStep(it *client.Item, anchored map[string]bool) bool {
 		return false
 	}
 	tc := it.Tool
-	if tc.Status != "completed" || len(tc.Images) > 0 || edits(tc) {
+	// a failed step folds too (a grep that matched nothing exits 1): a
+	// run cut at each one read as two runs with a stray card between;
+	// the run's line says how many failed (stepWords)
+	if (tc.Status != "completed" && tc.Status != "failed") || len(tc.Images) > 0 || edits(tc) {
 		return false
 	}
 	return true
@@ -128,12 +131,31 @@ func stepWords(run []*client.Item) string {
 	add("search", "Searched once", "Searched {0} times")
 	add("fetch", "Opened a page", "Opened {0} pages")
 	add("other", "One more step", "{0} more steps")
+	if f := failedSteps(run); f > 0 {
+		n["failed"] = f
+		add("failed", "One failed", "{0} failed")
+	}
 	return strings.Join(out, " · ")
+}
+
+// failedSteps counts the steps of a run that failed.
+func failedSteps(run []*client.Item) int {
+	n := 0
+	for _, it := range run {
+		if it.Tool != nil && it.Tool.Status == "failed" {
+			n++
+		}
+	}
+	return n
 }
 
 // stepRun is the quiet line of a run; open, the steps follow it as rows of
 // their own.
 func stepRun(c *ui.Context, st *state, key string, run []*client.Item) {
+	if failedSteps(run) > 0 {
+		quietToggle(c, st, key, "terminal", stepWords(run), st.open[key], nui.Tok(c).RedFG) // advisor.go
+		return
+	}
 	quietToggle(c, st, key, "terminal", stepWords(run), st.open[key]) // advisor.go
 }
 
