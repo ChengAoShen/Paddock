@@ -87,10 +87,10 @@ func kindLabel(d client.Deliverable) string {
 }
 
 // title is a deliverable's title; the Hub's own English names for a tool's
-// screenshot and a turn's changes are translated.
+// screenshot are translated.
 func title(d client.Deliverable) string {
 	switch d.Title {
-	case "Screenshot", "Changes":
+	case "Screenshot":
 		return nui.T(d.Title)
 	}
 	return d.Title

@@ -22,7 +22,7 @@ func isURL(d client.Deliverable) bool {
 }
 
 // filePath is a deliverable's file's path on its machine, "" when it is
-// not a file (a link, a tool's image, a turn's changes): absolute, or
+// not a file (a link, a tool's image): absolute, or
 // under its agent's folder.
 func filePath(w *client.Workspace, d client.Deliverable) string {
 	if d.Path == "" || d.Kind == "url" || strings.Contains(d.Path, "://") {
