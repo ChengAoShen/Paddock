@@ -556,7 +556,9 @@ func windowLine(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.
 			ui.Text(c, fmt.Sprintf("%s%.2f", cur, q.Balance)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
 			return
 		}
+		// What is left, as Routing says it (the bar empties as it is used).
 		pct := int(q.UsedPercent + 0.5)
+		left := max(0, 100-pct)
 		bar := color.Mix(k.Text, .28)
 		if pct >= 100 {
 			bar = k.Orange
@@ -568,8 +570,8 @@ func windowLine(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.
 			tip = reset + nui.T(", switched to the next")
 		}
 		ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Width(60).Shrink(0)
-		nui.FillBar(c, float32(pct)/100, bar, 6).Grow(1).MinWidth(24).Tooltip(tip)
-		ui.Text(c, fmt.Sprintf("%d%%", pct)).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Width(38).TextAlign(ui.End)
+		nui.FillBar(c, float32(left)/100, bar, 6).Grow(1).MinWidth(24).Tooltip(tip)
+		ui.Text(c, nui.T("{0}% left", left)).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Width(72).TextAlign(ui.End)
 		if !narrow {
 			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Width(86).Shrink(0)
 		}

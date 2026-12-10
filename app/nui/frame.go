@@ -64,6 +64,10 @@ type navState struct {
 	// box for the focus in its next frame.
 	filter string
 	focus  bool
+	// searching: the box is open (it is a magnifying glass beside the ＋
+	// until clicked); grace frames keep it open while it takes the focus.
+	searching bool
+	grace     int
 	// order is where each project and team sorts (placed), and overTree
 	// whether the pointer was over the tree, which holds the order still.
 	order    map[string]rowOrder
@@ -162,7 +166,7 @@ func (a *App) FilterTree() {
 		a.nav.collapsed = false
 	}
 	a.nav.closed["s:projects"] = false
-	a.nav.focus = true
+	a.nav.openSearch()
 }
 
 // backdrop is what shows behind the panels: the window's tint over the

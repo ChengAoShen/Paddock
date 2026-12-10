@@ -461,20 +461,43 @@ func (a *App) rowWords(w *client.Workspace, ag client.Agent) string {
 	return strings.Join(words, " ")
 }
 
-// treeFilterBox is the box in the Projects head's row, before its ＋, that
+// openSearch opens the tree's filter box and gives it the focus.
+func (n *navState) openSearch() {
+	n.searching, n.focus, n.grace = true, true, 3
+}
+
+// treeFilterBox is the filter in the Projects head's row, before its ＋:
+// a magnifying glass that opens, when clicked (or ⌘⇧F), into a box that
 // narrows the tree to the rows whose name, program or state holds what is
-// typed; Escape clears it. (It had a row of its own under the head.)
+// typed. Escape clears it; empty and left, it folds back to the glass.
 func (a *App) treeFilterBox(c *ui.Context, k *Tokens) {
+	if !a.nav.searching && a.nav.filter == "" {
+		b := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().Shrink(0).TextColor(k.Text3).
+			Label(T("Filter the projects")).Tooltip(T("Filter the projects") + " (⌘⇧F)")
+		if b.Hovered() {
+			b.Background(k.Hover).TextColor(k.Text)
+		}
+		b.Children(func() { Icon(c, "magnifyingglass", 11) })
+		if b.Clicked() {
+			a.nav.openSearch()
+		}
+		return
+	}
 	ui.Row(c).Height(22).Grow(8).MinWidth(0).Margin(0, 2, 0, 6).Padding(0, 2, 0, 6).Gap(4).Radius(RBtn).Background(k.Well).
 		Tooltip(T("Filter the projects") + " (⌘⇧F)").Children(func() {
 		Icon(c, "magnifyingglass", 11).TextColor(k.Text3)
 		in := ui.TextInputBase(c, &a.nav.filter).Grow(1).MinWidth(0).FontSize(FSXs).Label(T("Filter the projects"))
-		if a.nav.focus {
+		switch {
+		case a.nav.focus:
 			a.nav.focus = false
 			in.Focus()
+		case a.nav.grace > 0:
+			a.nav.grace--
+		case !in.Focused() && a.nav.filter == "":
+			a.nav.searching = false
 		}
 		if in.Shortcut(0, ui.KeyEscape) {
-			a.nav.filter = ""
+			a.nav.filter, a.nav.searching = "", false
 		}
 		if a.nav.filter == "" {
 			return
@@ -485,7 +508,7 @@ func (a *App) treeFilterBox(c *ui.Context, k *Tokens) {
 		}
 		x.Children(func() { Icon(c, "xmark", 9) })
 		if x.Clicked() {
-			a.nav.filter = ""
+			a.nav.filter, a.nav.searching = "", false
 		}
 	})
 }
