@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -32,8 +33,15 @@ type btwState struct {
 	sid     string
 	draft   string
 	sending bool
-	err     string
-	list    ui.ListState
+	// pending is the question just asked, shown at once (with Answering…)
+	// until the side thread's own items have more questions than the
+	// pendingAt it had then: a new thread's agent takes a while to start,
+	// and its events follow. (By count, not text: the same question may
+	// be asked twice.)
+	pending   string
+	pendingAt int
+	err       string
+	list      ui.ListState
 	// items holds the side conversation's folds and Markdown (its item ids
 	// are its own, not the conversation's).
 	items *state
@@ -107,7 +115,11 @@ func askSide(p *nui.Page, st *state, q string) {
 		return
 	}
 	id := st.id
-	st.btw.sending, st.btw.err = true, ""
+	asked := 0
+	if side := loadSide(p, id, st.btw.sid).Value; side != nil {
+		asked = questions(side.Items)
+	}
+	st.btw.sending, st.btw.err, st.btw.pending, st.btw.pendingAt = true, "", q, asked
 	st.btw.list.ScrollToEnd()
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		so, err := sideOps(s)
@@ -118,6 +130,7 @@ func askSide(p *nui.Page, st *state, q string) {
 		p.App.Update(func() {
 			st.btw.sending = false
 			if err != nil {
+				st.btw.pending = ""
 				st.btw.err = nui.ErrText(err)
 				if st.btw.draft == "" {
 					st.btw.draft = q
@@ -128,6 +141,17 @@ func askSide(p *nui.Page, st *state, q string) {
 		})
 		return err
 	}, func() { reloadSide(p, st) })
+}
+
+// questions counts the side conversation's questions (its user items).
+func questions(items []client.Item) int {
+	n := 0
+	for i := range items {
+		if items[i].Kind == "user" {
+			n++
+		}
+	}
+	return n
 }
 
 // quoted is text as a Markdown quote, to edit and send.
@@ -226,6 +250,14 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	busy := b.sending
 	if side != nil {
 		items, busy = side.Items, busy || side.Busy
+	}
+	if b.pending != "" {
+		if questions(items) > b.pendingAt {
+			b.pending = ""
+		} else {
+			items = append(slices.Clip(items), client.Item{ID: "btw-pending", Kind: "user", Text: b.pending})
+			busy = true
+		}
 	}
 	last := -1
 	for i := range items {
@@ -347,7 +379,7 @@ func clearSide(p *nui.Page, st *state) {
 		return so.EndSide(ctx, id)
 	}, func() {
 		reloadSide(p, st)
-		st.btw.sid, st.btw.items = "", nil
+		st.btw.sid, st.btw.items, st.btw.pending = "", nil, ""
 	})
 }
 

@@ -1,6 +1,8 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -240,4 +242,106 @@ func TestBtwPhoneSheet(t *testing.T) {
 		t.Errorf("phone sheet: %q", tt.Texts())
 	}
 	_ = nui.T
+}
+
+// coldSide is a Hub whose new side thread's agent is still starting: it
+// took the question, and none of the thread's events are in yet.
+type coldSide struct {
+	*client.Mock
+	asked bool
+}
+
+func (s *coldSide) AskSide(ctx context.Context, id string, in client.PromptInput) (string, error) {
+	s.asked = true
+	return id + "-side", nil
+}
+
+func (s *coldSide) Side(ctx context.Context, id string) (*client.SideThread, error) {
+	if !s.asked {
+		return nil, nil
+	}
+	return &client.SideThread{SessionID: id + "-side", Parent: id, Status: client.StatusStarting, Questions: 1}, nil
+}
+
+// The question shows in the panel at once, with Answering…, before the
+// side thread has said anything; its own item takes its place when it
+// comes.
+func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
+	var src *coldSide
+	a, _ := newAppOn(t, func(m *client.Mock) client.Source { src = &coldSide{Mock: m}; return src }, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	typeDraft(t, tt, "/btw what is it doing?")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !src.asked {
+		t.Fatal("not asked")
+	}
+	if !tt.HasText("what is it doing?") || !tt.HasText("Answering…") {
+		t.Fatalf("no question and waiting state at once: %q", tt.Texts())
+	}
+	tt.Frame()
+	if !tt.HasText("what is it doing?") || !tt.HasText("Answering…") {
+		t.Fatalf("the question went before the thread had it: %q", tt.Texts())
+	}
+	st := states["a-lead"]
+	if st.btw.pending == "" || st.btw.pendingAt != 0 {
+		t.Fatalf("pending %q at %d", st.btw.pending, st.btw.pendingAt)
+	}
+}
+
+// The same question asked again shows again at once, though the thread's
+// last question already reads the same; the echo goes when the thread has
+// the new one.
+func TestBtwSameQuestionTwice(t *testing.T) {
+	a, m := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	typeDraft(t, tt, "/btw how far?")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	sideAnswered(t, m, tt, "a-lead", 1)
+	st := states["a-lead"]
+	if st.btw.pending != "" {
+		t.Fatalf("still pending after the thread had it: %q", st.btw.pending)
+	}
+	askSide(&nui.Page{App: a}, st, "how far?")
+	if st.btw.pending != "how far?" || st.btw.pendingAt != 1 {
+		t.Fatalf("second ask: pending %q at %d", st.btw.pending, st.btw.pendingAt)
+	}
+	sideAnswered(t, m, tt, "a-lead", 2)
+	if st.btw.pending != "" {
+		t.Errorf("the echo stayed: %q", st.btw.pending)
+	}
+	n := 0
+	for _, s := range tt.Texts() {
+		if s == "how far?" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("the question shows %d times, want 2: %q", n, tt.Texts())
+	}
+}
+
+// failSide refuses side questions.
+type failSide struct{ *client.Mock }
+
+func (failSide) AskSide(ctx context.Context, id string, in client.PromptInput) (string, error) {
+	return "", errors.New("the agent could not start")
+}
+
+// A refused question leaves no echo: it goes back to the input.
+func TestBtwRefusedQuestion(t *testing.T) {
+	a, _ := newAppOn(t, func(m *client.Mock) client.Source { return failSide{m} }, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	typeDraft(t, tt, "/btw why?")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	st := states["a-lead"]
+	if st.btw.pending != "" || st.btw.draft != "why?" || st.btw.err == "" || tt.HasText("Answering…") {
+		t.Fatalf("pending %q draft %q err %q: %q", st.btw.pending, st.btw.draft, st.btw.err, tt.Texts())
+	}
 }

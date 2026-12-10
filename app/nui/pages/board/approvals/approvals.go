@@ -31,7 +31,7 @@ import (
 // ── Answers ─────────────────────────────────────────────────
 
 // leaving are the approvals being answered, so their cards leave at once.
-var leaving = map[string]bool{}
+var leaving = map[string]time.Time{}
 
 // cards keep each card's own state (its menu, the scope chosen, a reason
 // being written, a question's answers) by approval id.
@@ -60,17 +60,53 @@ func stateOf(p client.Approval) *cardState {
 }
 
 func run(p *nui.Page, ids []string, fn func(ctx context.Context, s client.Source) error) {
+	now := time.Now()
 	for _, id := range ids {
-		leaving[id] = true
+		leaving[id] = now
 	}
-	p.App.Do(fn, func() {})
-	// Do reads the workspace again either way; the cards come back on an
-	// error, gone for good once answered.
-	p.App.Update(func() {
-		for _, id := range ids {
+	// The cards stay away until the workspace read after the answer no
+	// longer lists them (Waiting, Leaving), or come back on an error. They
+	// were let back on the next frame, before the answer had reached the
+	// Hub, so a card answered stayed up and took more presses.
+	p.App.Do(func(ctx context.Context, s client.Source) error {
+		err := fn(ctx, s)
+		if err != nil {
+			p.App.Update(func() {
+				for _, id := range ids {
+					delete(leaving, id)
+				}
+			})
+		}
+		return err
+	}, nil)
+}
+
+// leaveFor is how long an answered card stays away while the Hub still
+// lists it (a slow answer), before it shows again.
+const leaveFor = 30 * time.Second
+
+// Leaving reports whether approval id is being answered: its card is not
+// drawn.
+func Leaving(id string) bool {
+	t, ok := leaving[id]
+	return ok && time.Since(t) < leaveFor
+}
+
+// forgetLeft drops the answers the workspace no longer lists, or that
+// waited too long.
+func forgetLeft(w *client.Workspace) {
+	if len(leaving) == 0 {
+		return
+	}
+	live := map[string]bool{}
+	for _, ap := range w.Approvals {
+		live[ap.ID] = true
+	}
+	for id, t := range leaving {
+		if !live[id] || time.Since(t) >= leaveFor {
 			delete(leaving, id)
 		}
-	})
+	}
 }
 
 // AnswerWith answers one approval (a scope, a reason, a question's answers).
@@ -205,9 +241,10 @@ var queueSel string
 
 // Waiting are the approvals still to answer, without those being answered.
 func Waiting(w *client.Workspace, filter func(client.Approval) bool) []client.Approval {
+	forgetLeft(w)
 	var list []client.Approval
 	for _, p := range w.Approvals {
-		if !leaving[p.ID] && (filter == nil || filter(p)) {
+		if !Leaving(p.ID) && (filter == nil || filter(p)) {
 			list = append(list, p)
 		}
 	}
@@ -410,6 +447,9 @@ var stdKinds = map[string]bool{"allow_once": true, "allow_always": true, "reject
 
 // Item is one card on its own, e.g. inline in a conversation.
 func Item(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
+	if Leaving(ap.ID) {
+		return // answered: it leaves at once (the conversation drew it until the Hub said so)
+	}
 	var a *client.Agent
 	for i := range w.Agents {
 		if w.Agents[i].ID == ap.SessionID {

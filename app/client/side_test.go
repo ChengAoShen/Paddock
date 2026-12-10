@@ -195,3 +195,56 @@ func TestLiveSide(t *testing.T) {
 		t.Errorf("ended %v continued %v", ended, continued)
 	}
 }
+
+// A reply that streams without a pause is shown as it comes: the pages
+// are told of it while it is still being written, not only once the
+// stream goes quiet (a side answer used to show only when it was done).
+func TestFollowTellsWhileStreaming(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/sessions/s1/events" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl := w.(http.Flusher)
+		ev := func(seq int, kind, data string) {
+			fmt.Fprintf(w, "id: %d\ndata: {\"seq\":%d,\"session\":\"s1\",\"kind\":%q,\"time\":\"2026-12-08T10:00:00Z\",\"data\":%s}\n\n", seq, seq, kind, data)
+			fl.Flush()
+		}
+		ev(1, "prompt", `{"text":"q"}`)
+		time.Sleep(400 * time.Millisecond) // the backlog is in
+		// 3s of pieces 50ms apart: never quiet for 150ms.
+		for i := 0; i < 60; i++ {
+			ev(2+i, "update", `{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"tok "}}}`)
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	l := NewLive(LiveOptions{Agentd: srv.URL, Gateway: srv.URL})
+	defer l.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changes := l.Changes(ctx)
+	l.conv("s1")
+	start := time.Now()
+	told := 0
+	deadline := time.After(2 * time.Second) // well before the stream ends
+	for {
+		select {
+		case ch := <-changes:
+			if ch.Kind == "session" && ch.SessionID == "s1" {
+				told++
+			}
+		case <-deadline:
+			if told < 3 {
+				t.Fatalf("told %d times in %v of a streaming reply", told, time.Since(start))
+			}
+			return
+		}
+	}
+}
