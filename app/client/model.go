@@ -87,6 +87,8 @@ type Workspace struct {
 	// SignIns are the agent sign-ins found on the network's other
 	// machines, in the pool or not (PoolOffers: those not).
 	SignIns []MachineSignIn `json:"signins,omitempty"`
+	// Drafts are the agents set up on the Graph and not launched (drafts.go).
+	Drafts []Draft `json:"drafts,omitempty"`
 }
 
 // HubInfo is the workspace's Hub and how the client reaches it.
@@ -207,10 +209,13 @@ type Agent struct {
 	// Planned marks a placeholder (PlannedAgents): a teammate the team
 	// was set up with that the lead has not started. It has no session
 	// and is in no workspace list, only drawn in a team's tree.
-	Planned bool   `json:"planned,omitempty"`
-	Effort  string `json:"effort,omitempty"`
-	Driver  string `json:"driver,omitempty"` // "native": Paddock's built-in driver for Program, else its ACP adapter
-	Direct  bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
+	Planned bool `json:"planned,omitempty"`
+	// Draft marks a draft agent (DraftAgents): set up on the Graph, not
+	// launched; its ID is the draft's. No session, in no list.
+	Draft  bool   `json:"draft,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	Driver string `json:"driver,omitempty"` // "native": Paddock's built-in driver for Program, else its ACP adapter
+	Direct bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
 	// Only: through the gateway, but on that vendor's own accounts alone
 	// ("claude", "codex"): the agent's own sign-ins, switching between
 	// them. Neither Direct nor Only: the quota pool.
