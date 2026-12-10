@@ -9,6 +9,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -111,6 +112,23 @@ type Mask struct {
 	Emails bool `json:"emails,omitempty"`
 	// Words are the user's own strings to mask: names, codenames, hosts.
 	Words []string `json:"words,omitempty"`
+}
+
+// UnmarshalJSON accepts both {"enabled": true, ...} and the bare bool
+// (true = enabled, false = off).
+func (m *Mask) UnmarshalJSON(b []byte) error {
+	var on bool
+	if err := json.Unmarshal(b, &on); err == nil {
+		*m = Mask{Enabled: on}
+		return nil
+	}
+	type plain Mask
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return fmt.Errorf(`"mask" is true, false or {"enabled": true}: %w`, err)
+	}
+	*m = Mask(p)
+	return nil
 }
 
 // Provider is one source of models.

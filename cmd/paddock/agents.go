@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/agentd"
 	"paddock/internal/config"
 )
 
@@ -63,7 +64,7 @@ func agentArg(name string) *agentcfg.Agent {
 	if a == nil {
 		var ids []string
 		for _, x := range agentcfg.Agents {
-			ids = append(ids, x.ID)
+			ids = append(ids, agentd.CanonicalID(x.ID))
 		}
 		fatal("unknown agent %q (%s)", name, strings.Join(ids, " | "))
 	}
@@ -97,7 +98,7 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 		var out []row
 		for _, s := range all {
 			a := s.Agent
-			out = append(out, row{a.ID, a.Name, a.Icon, s.Detected, s.State, s.Wired != nil, a.ACP, a.ACPNative, a.Files(e)})
+			out = append(out, row{agentd.CanonicalID(a.ID), a.Name, a.Icon, s.Detected, s.State, s.Wired != nil, a.ACP, a.ACPNative, a.Files(e)})
 		}
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
@@ -130,7 +131,7 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 		if model == "" {
 			model = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Agent.ID, s.Agent.Name, ver, route, model, acp)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", agentd.CanonicalID(s.Agent.ID), s.Agent.Name, ver, route, model, acp)
 	}
 	tw.Flush()
 }

@@ -1,0 +1,83 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestStartFailureWording(t *testing.T) {
+	notFound := fmt.Errorf("start agy: %w", &exec.Error{Name: "agy", Err: exec.ErrNotFound})
+	for _, c := range []struct {
+		name   string
+		err    error
+		code   int
+		exited bool
+		stderr string
+		want   []string
+	}{
+		{"program missing", notFound, 0, false, "", []string{"Antigravity CLI is not installed", "agy was not found", "install: brew x"}},
+		{"exit 127", nil, 127, true, "sh: agy: command not found", []string{"Antigravity CLI is not installed"}},
+		{"refused", nil, 1, true, "error: Not logged in", []string{"Antigravity CLI refused to start: error: Not logged in"}},
+		{"refused silently", nil, 2, true, "", []string{"refused to start: it exited with status 2 and said nothing"}},
+		{"cannot run", errors.New("start agy: fork/exec /x/agy: permission denied"), 0, false, "", []string{"refused to start: fork/exec /x/agy: permission denied"}},
+	} {
+		got := startFailure("Antigravity CLI", "agy", "brew x", c.err, c.code, c.exited, c.stderr).Error()
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q lacks %q", c.name, got, w)
+			}
+		}
+	}
+	if got := startFailure("X", "x", "", nil, 127, true, "").Error(); strings.Contains(got, "install:") {
+		t.Errorf("no install hint expected: %q", got)
+	}
+}
+
+func TestLastLines(t *testing.T) {
+	if got := lastLines("a\n\n b \nc\nd\n", 2); got != "c / d" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// A session whose program is missing, or ends at once with a message, ends
+// in error with a plain message.
+func TestSessionStartFailureMessage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh")
+	}
+	for _, c := range []struct {
+		name  string
+		agent Agent
+		want  string
+	}{
+		{"missing", Agent{ID: "gone", Name: "Gone", Command: "/nonexistent/gone-agent"}, "Gone is not installed"},
+		{"exit 127", Agent{ID: "e127", Name: "E127", Command: "sh", Args: []string{"-c", "echo 'sh: x: not found' >&2; exit 127"}}, "E127 is not installed"},
+		{"refuses", Agent{ID: "nope", Name: "Nope", Command: "sh", Args: []string{"-c", "echo 'please sign in' >&2; exit 1"}}, "Nope refused to start: please sign in"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newManager(t)
+			m.reg.Add(c.agent)
+			meta, err := m.Create(context.Background(), CreateRequest{Agent: c.agent.ID, Dir: t.TempDir(), Direct: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				if s, err := m.Session(meta.ID); err == nil && (s.Status == StatusError || s.Status == StatusExited) {
+					if !strings.Contains(s.Error, c.want) {
+						t.Fatalf("status %s, error %q; want it to contain %q", s.Status, s.Error, c.want)
+					}
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			t.Fatal("session never failed")
+		})
+	}
+}

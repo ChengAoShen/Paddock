@@ -169,6 +169,26 @@ func (c *Client) ExitErr() error {
 	return nil
 }
 
+// Exited reports whether the agent process has ended.
+func (c *Client) Exited() bool {
+	select {
+	case <-c.exit:
+		return true
+	default:
+		return false
+	}
+}
+
+// ExitCode is the agent process's exit code (after Done); -1 when it did
+// not exit by itself (killed by a signal) or has not been waited for.
+func (c *Client) ExitCode() int {
+	<-c.exit
+	if c.cmd.ProcessState == nil {
+		return -1
+	}
+	return c.cmd.ProcessState.ExitCode()
+}
+
 // Close stops the agent: SIGTERM to its process group, SIGKILL after a
 // grace period.
 func (c *Client) Close() error {
