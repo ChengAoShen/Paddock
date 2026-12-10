@@ -348,6 +348,7 @@ func (h *Hub) reclaimLoop() {
 			return
 		case now := <-t.C:
 			h.ReclaimIdle(h.ctx, now)
+			h.reconcileBackground(h.ctx, now) // bgreconcile.go
 		}
 	}
 }
