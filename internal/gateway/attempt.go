@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -101,6 +102,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 
 	var resp *http.Response
+	unsealed := false
 	for try := 0; try < 2; try++ {
 		req, err := t.Provider.Build(ctx, a, preq)
 		if err != nil && ctx.Err() != nil {
@@ -127,6 +129,19 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			}
 			a.State.Fail(pool.FailAuth, time.Time{})
 			return false, &attemptErr{status: 401, msg: "sign-in for " + a.Label + " was refused", kind: pool.FailAuth}
+		}
+		if resp.StatusCode == http.StatusBadRequest && f == providers.Responses && !unsealed {
+			// another account's sealed reasoning refused: asked again
+			// without it, once (seals.go)
+			eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			if b, ok := withoutSeals(preq.Body); ok && foreignReasoning.Match(eb) {
+				g.log.Info("asking again without another account's reasoning", "target", t, "account", a.Label)
+				preq.Body, unsealed = b, true
+				try--
+				continue
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(eb))
 		}
 		break
 	}
