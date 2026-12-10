@@ -57,6 +57,25 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 	switch f {
 	case providers.Anthropic:
 		hub.Stream = true
+		if t := hub.Thinking; t != nil && t.Type != "disabled" {
+			// Anthropic takes no temperature but 1, and no top_k, while
+			// thinking (a Chat or Gemini agent's sampling, kept, was a 400)
+			hub.Temperature, hub.TopK, hub.TopP = nil, nil, nil
+		}
+		if t := hub.Thinking; t != nil && t.Type == "enabled" && t.BudgetTokens >= hub.MaxTokens {
+			// Anthropic takes a budget only below max_tokens: a Chat
+			// agent's medium effort was 8192 under the default 8192, a
+			// Gemini CLI's 8192 the same, each a 400. The budget fits
+			// under the cap leaving 1024 to answer in; a cap of 2048 or
+			// less leaves no room to think (magpie's anthropic.go)
+			th := *t
+			if hub.MaxTokens <= 2048 {
+				hub.Thinking = nil
+			} else {
+				th.BudgetTokens = hub.MaxTokens - 1024
+				hub.Thinking = &th
+			}
+		}
 		return json.Marshal(hub)
 	case providers.Chat:
 		hub.System = hub.System.WithoutBillingLine()
