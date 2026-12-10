@@ -46,7 +46,9 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		if err := json.Unmarshal(in.raw, &m); err != nil {
 			return nil, err
 		}
-		if f == providers.Anthropic && isClaude(t.Model) && bytes.Contains(in.raw, []byte(`"thinking"`)) {
+		if f == providers.Anthropic && isClaude(t.Model) && t.Provider.Kind() != "claude" && bytes.Contains(in.raw, []byte(`"thinking"`)) {
+			// (the Claude subscription's bridge renders the conversation
+			// itself, its own thinking unsigned: it gets it as it came)
 			withoutForeignThinkingRaw(m)
 		}
 		m["model"] = t.Model
@@ -61,7 +63,7 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 	switch f {
 	case providers.Anthropic:
 		hub.Stream = true
-		if isClaude(t.Model) {
+		if isClaude(t.Model) && t.Provider.Kind() != "claude" {
 			withoutForeignThinking(&hub)
 		}
 		if t := hub.Thinking; t != nil && t.Type != "disabled" {
