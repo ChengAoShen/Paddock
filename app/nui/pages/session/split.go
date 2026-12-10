@@ -414,9 +414,9 @@ func splitPanelView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDeta
 	nui.GuardDialog(c, &sp.open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.ScrimSoft)
 		if p.Phone {
-			backdrop.Justify(ui.End).AlignItems(ui.Stretch)
+			nui.PhoneSheet(c, backdrop, panel)
 			_, h := c.Size()
-			panel.Height(h*.88).Radius(18, 18, 0, 0)
+			panel.Height(h * .88)
 		} else {
 			backdrop.AlignItems(ui.End).Justify(ui.Stretch).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx)
 			panel.Width(520).FillHeight().Radius(nui.RPanel)
