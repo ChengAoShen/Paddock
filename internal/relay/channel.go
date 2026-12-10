@@ -475,13 +475,14 @@ func (c *channel) resend(all bool) {
 	c.resendBefore(time.Now().Add(-resendAfter()))
 }
 
-// resendBefore sends again the unacknowledged frames last sent before t.
+// resendBefore sends again the unacknowledged frames last sent at or
+// before t.
 func (c *channel) resendBefore(t time.Time) {
 	c.mu.Lock()
 	var frames [][]byte
 	now := time.Now()
 	for i := range c.unacked {
-		if c.unacked[i].sentAt.Before(t) {
+		if !c.unacked[i].sentAt.After(t) {
 			c.unacked[i].sentAt = now
 			frames = append(frames, c.unacked[i].frame)
 		}

@@ -62,6 +62,8 @@ type Live struct {
 	selfAt             time.Time
 	// shown is the Hub's machine as the device list names it (machine).
 	shown atomic.Value
+	// relayLimit: see LiveOptions.RelayLimit.
+	relayLimit func() bool
 }
 
 // hubRelease is the Paddock release the Hub runs and what hosts it, asked
@@ -109,6 +111,9 @@ type LiveOptions struct {
 	// HubSelf says the Paddock release the Hub runs and what hosts it
 	// ("app" or "cli"); nil, or "" release, when unknown.
 	HubSelf func(ctx context.Context) (release, build string, err error)
+	// RelayLimit reports whether the Hub's relay room passed its daily
+	// share of messages (HubInfo.RelayLimit); nil when unknown.
+	RelayLimit func() bool
 }
 
 // NewLive makes a Live source and starts watching for changes.
@@ -128,7 +133,7 @@ func NewLive(o LiveOptions) *Live {
 	if o.Kind == "" {
 		o.Kind = "live"
 	}
-	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, local: o.Local, hubSelf: o.HubSelf, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
+	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, local: o.Local, hubSelf: o.HubSelf, relayLimit: o.RelayLimit, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
 		fileURL: o.FileURL, convs: map[string]*liveConv{}, subs: map[chan Change]struct{}{}, kick: make(chan struct{}, 1), closed: make(chan struct{})}
 	go l.poll()
 	return l
@@ -182,12 +187,68 @@ func (l *Live) Changes(ctx context.Context) <-chan Change {
 // workspace is re-read on a timer that backs off while nothing changes
 // (docs/archive/CONCEPTS-愿景-2026-11.md §13.5: no busy polling, only timers with backoff) and is
 // woken early by the session streams and by actions.
+//
+// Through the relay every request and answer is billed to its Durable
+// Object (shared by every Paddock user), so a Hub reached that way is read
+// less often, and much less while the app is in the background (the
+// session streams still wake the watcher for approvals and turns ending).
 const (
 	watchMin = 3 * time.Second
 	watchMax = 60 * time.Second
 	// watchOffline is the longest wait while the Hub does not answer.
 	watchOffline = 10 * time.Second
+
+	watchMinRelay = 6 * time.Second
+	watchMaxRelay = 2 * time.Minute
+
+	watchMinAway     = 30 * time.Second
+	watchMaxAway     = 5 * time.Minute
+	watchOfflineAway = 2 * time.Minute
 )
+
+// foreground is whether the app is in front (SetForeground); fgWake is
+// closed, and replaced, when it comes back.
+var (
+	foreground atomic.Bool
+	fgMu       sync.Mutex
+	fgWake     = make(chan struct{})
+)
+
+func init() { foreground.Store(true) }
+
+// SetForeground tells the watchers whether the app is in front (its window
+// shown and active, a phone's app open). A remote Hub is read much less
+// often while it is not; coming back reads it at once.
+func SetForeground(fg bool) {
+	if foreground.Swap(fg) == fg || !fg {
+		return
+	}
+	fgMu.Lock()
+	close(fgWake)
+	fgWake = make(chan struct{})
+	fgMu.Unlock()
+}
+
+func foregroundWake() <-chan struct{} {
+	fgMu.Lock()
+	defer fgMu.Unlock()
+	return fgWake
+}
+
+// watchLimits are the watcher's shortest and longest waits, and the
+// longest while the Hub does not answer, for how the Hub is reached now.
+func (l *Live) watchLimits() (lo, hi, offline time.Duration) {
+	if l.link == nil {
+		return watchMin, watchMax, watchOffline // this machine's own
+	}
+	if !foreground.Load() {
+		return watchMinAway, watchMaxAway, watchOfflineAway
+	}
+	if route, _ := l.link(); route == "relay" {
+		return watchMinRelay, watchMaxRelay, watchOffline
+	}
+	return watchMin, watchMax, watchOffline
+}
 
 // wake re-reads the workspace soon and resets the backoff.
 func (l *Live) wake() {
@@ -206,25 +267,33 @@ func (l *Live) poll() {
 	wait := watchMin
 	t := time.NewTimer(wait)
 	defer t.Stop()
+	stop := func() {
+		if !t.Stop() {
+			select {
+			case <-t.C:
+			default:
+			}
+		}
+	}
 	for {
+		lo, _, _ := l.watchLimits()
 		select {
 		case <-l.closed:
 			return
 		case <-t.C:
 		case <-l.kick:
-			if !t.Stop() {
-				select {
-				case <-t.C:
-				default:
-				}
-			}
+			stop()
+			wait = lo
+		case <-foregroundWake():
+			stop()
 			wait = watchMin
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		w, err := l.Workspace(ctx)
 		cancel()
+		lo, hi, offline := l.watchLimits()
 		if err != nil {
-			wait = min(wait*2, watchMax)
+			wait = min(max(wait*2, lo), hi)
 			t.Reset(wait)
 			continue
 		}
@@ -245,13 +314,13 @@ func (l *Live) poll() {
 		}
 		l.mu.Unlock()
 		if changed {
-			wait = watchMin
+			wait = lo
 			l.notify(Change{Kind: "workspace"})
 		} else {
-			wait = min(wait*2, watchMax)
+			wait = min(max(wait*2, lo), hi)
 		}
 		if !w.Hub.Online {
-			wait = min(wait, watchOffline) // it is noticed soon when it is back
+			wait = min(wait, offline) // it is noticed soon when it is back
 		}
 		t.Reset(wait)
 	}
@@ -339,6 +408,9 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Hub.Encrypted = route != "local"
 	}
 	w.Hub.Release, w.Hub.Build = l.hubRelease(ctx)
+	if l.relayLimit != nil {
+		w.Hub.RelayLimit = l.relayLimit()
+	}
 	var (
 		wg       sync.WaitGroup
 		gs       *GatewayStatus

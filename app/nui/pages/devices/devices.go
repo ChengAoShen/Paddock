@@ -27,8 +27,8 @@ var kindName = map[string]string{"hub": "Hub", "ssh": "Over SSH", "node": "Joine
 
 var permName = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
 
-var routeName = map[string]string{"local": "This machine", "lan": "Local network", "private": "Private network", "direct": "Direct",
-	"relay": "Encrypted relay", "offline": "Offline"}
+var routeName = map[string]string{"local": "This machine", "lan": "Direct (LAN)", "private": "Private network", "direct": "Direct",
+	"relay": "Through the relay", "offline": "Offline"}
 
 func tr(table map[string]string, k string) string {
 	if v, ok := table[k]; ok {
@@ -131,6 +131,9 @@ func view(c *ui.Context, p *nui.Page) {
 						line += " · " + nui.T("encrypted")
 					}
 					ui.Text(c, line).TextColor(k.Text2)
+					if w.Hub.RelayLimit {
+						ui.Text(c, " · "+nui.T("relay limit reached today")).TextColor(k.OrangeFG)
+					}
 				})
 			}, nil)
 		}

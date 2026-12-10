@@ -116,6 +116,10 @@ type HubInfo struct {
 	// OldRouting: a Hub this machine joined whose gateway has no routing
 	// routes (it is from before them): the routing page only shows.
 	OldRouting bool `json:"old_routing,omitempty"`
+	// RelayLimit: the Hub's relay room passed its daily share of relayed
+	// messages (the relay is shared by every Paddock user); devices should
+	// reach the Hub directly where they can.
+	RelayLimit bool `json:"relay_limit,omitempty"`
 }
 
 // Project is a repository.

@@ -130,9 +130,11 @@ func TestRelayLossyLinkIsLossless(t *testing.T) {
 	old := resendAfterNs.Swap(int64(100 * time.Millisecond))
 	defer resendAfterNs.Store(old)
 	f := setup(t)
-	var dropped atomic.Int32
+	var dropped, seen atomic.Int32
 	f.srv.DropFrames = func(toHub bool, p []byte) bool {
-		if rand.IntN(5) == 0 {
+		// Every fourth message, and some more at random: with batching
+		// there are few messages, and each must be able to go missing.
+		if seen.Add(1)%4 == 3 || rand.IntN(8) == 0 {
 			dropped.Add(1)
 			return true
 		}

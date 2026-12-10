@@ -25,8 +25,9 @@ type HubOptions struct {
 	Link   func() (route, perm string)
 	Paired func(ctx context.Context) ([]Device, error)
 	// Local and HubSelf: see LiveOptions.
-	Local   *LocalSignIns
-	HubSelf func(ctx context.Context) (release, build string, err error)
+	Local      *LocalSignIns
+	HubSelf    func(ctx context.Context) (release, build string, err error)
+	RelayLimit func() bool
 }
 
 // NewHub makes a source for a remote Hub.
@@ -40,15 +41,16 @@ func NewHub(o HubOptions) *Live {
 		tr = netproxy.Local.Transport
 	}
 	return NewLive(LiveOptions{
-		Gateway: o.Gateway,
-		Agentd:  o.Agentd,
-		HTTP:    &http.Client{Transport: &refusingTransport{next: tr, hub: hub}, Timeout: 15 * time.Second},
-		FileURL: o.FileURL,
-		Kind:    "hub",
-		Name:    o.Name,
-		Link:    o.Link,
-		Paired:  o.Paired,
-		Local:   o.Local,
-		HubSelf: o.HubSelf,
+		Gateway:    o.Gateway,
+		Agentd:     o.Agentd,
+		HTTP:       &http.Client{Transport: &refusingTransport{next: tr, hub: hub}, Timeout: 15 * time.Second},
+		FileURL:    o.FileURL,
+		Kind:       "hub",
+		Name:       o.Name,
+		Link:       o.Link,
+		Paired:     o.Paired,
+		Local:      o.Local,
+		HubSelf:    o.HubSelf,
+		RelayLimit: o.RelayLimit,
 	})
 }
