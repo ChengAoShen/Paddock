@@ -69,10 +69,10 @@ func TestStartTeam(t *testing.T) {
 	if !tt.HasText("Add worker") || !tt.HasText("worker") {
 		t.Errorf("no workers after choosing Lead + workers: %q", tt.Texts())
 	}
-	if !tt.HasText("Write a prompt to start.") {
-		t.Errorf("a team with no prompt does not ask for one: %q", tt.Texts())
+	if tt.HasText("Write a prompt to start.") {
+		t.Errorf("a lead + workers team asks for a prompt: %q", tt.Texts())
 	}
-	typeInto(t, tt, "What should the agents do? Screenshots welcome", "Add passkey sign-in")
+	typeInto(t, tt, "What should the agents do? Optional: left empty, the lead waits for your first message", "Add passkey sign-in")
 	frames(tt, 2)
 	if tt.HasText("Write a prompt to start.") {
 		t.Fatalf("still asks for a prompt: %q", tt.Texts())
@@ -436,7 +436,7 @@ func TestStartGoal(t *testing.T) {
 			t.Errorf("the goal still shows %q", gone)
 		}
 	}
-	if !tt.HasText("Write a prompt to start.") {
+	if !tt.HasText("Say what should be true when it is done.") {
 		t.Errorf("a goal with no text can start: %q", tt.Texts())
 	}
 	typeInto(t, tt, "What should be true when it is done?", "The tests pass")

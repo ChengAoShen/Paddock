@@ -257,7 +257,11 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	// A single agent may start with nothing to do: it opens idle, for the
 	// person to talk to. Any other team needs the task told to its lead.
 	alone := strings.TrimSpace(req.Description) == "" && len(req.Workers) == 0 && (req.Template == "" || req.Template == TemplateSingle || req.Template == TemplateAdvised)
-	if strings.TrimSpace(req.Description) == "" && !alone {
+	// A lead with workers may start with nothing to do too: it opens idle,
+	// its team's instructions told with the person's first message. Only
+	// versions need the task now: each version is started on it.
+	idleLead := strings.TrimSpace(req.Description) == "" && req.Template == TemplateLead
+	if strings.TrimSpace(req.Description) == "" && !alone && !idleLead {
 		return TeamStatus{}, errors.New("describe the task")
 	}
 	if req.Lead.Agent == "" {
@@ -324,7 +328,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	// With no first message the session has no title yet: agentd names it
 	// from the first one, and the task is called after the project till then.
 	sessionTitle := title
-	if alone {
+	if alone || idleLead {
 		sessionTitle = ""
 	}
 	task := store.Task{Title: title, Description: req.Description}
@@ -396,6 +400,10 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 			prompt = executorPrompt(lead, c) + "\n\n## Task\n\n" + req.Description
 		}
 	case TemplateLead:
+		if idleLead {
+			h.addPrefix(lead.ID, "[Paddock team] "+h.withAdvisorNote(t.ID, h.leadPrompt(lead, req)))
+			return h.TeamStatus(t.ID) // idle: the person's first message is the task
+		}
 		prompt = h.leadPrompt(lead, req) + "\n\n## Task\n\n" + req.Description
 	case TemplateVersions:
 		var vs []store.Session

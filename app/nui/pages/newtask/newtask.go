@@ -452,10 +452,12 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	if kind != kGoal {
 		nui.SectLabel(c, nui.T("Prompt"))
 	}
-	ph := nui.T("What should the agents do? Screenshots welcome")
+	ph := nui.T("What should the agents do? Optional: left empty, the lead waits for your first message")
 	switch {
-	case kind == kSolo:
+	case kind == kSolo || kind == kAdvised:
 		ph = nui.T("What should the agent do? You can leave it empty")
+	case kind == kVariants || kind == kPipeline:
+		ph = nui.T("What should the agents do? Screenshots welcome")
 	case kind == kGoal:
 		ph = nui.T("What should be true when it is done?")
 	}

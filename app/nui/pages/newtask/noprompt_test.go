@@ -5,10 +5,10 @@ import (
 	"testing"
 
 	"paddock/app/client"
-	"paddock/app/nui"
 )
 
-// A single agent needs no prompt; every other workflow does.
+// A single agent, an executor + advisor and a lead + workers need no
+// prompt (they open idle); versions, a pipeline and a goal do.
 func TestPromptOptionalForSingleAgent(t *testing.T) {
 	w, err := client.NewMock(false).Workspace(context.Background())
 	if err != nil {
@@ -22,17 +22,12 @@ func TestPromptOptionalForSingleAgent(t *testing.T) {
 	}
 	f.wfID = kLeadWorkers
 	f.members = membersFor(w, f.workflow())
-	if m := f.missing(w); m != nui.T("Write a prompt to start.") {
+	if m := f.missing(w); m != "" {
 		t.Fatalf("lead + workers with no prompt: %q", m)
 	}
 	f.prompt = "Add passkeys"
 	if m := f.missing(w); m != "" {
 		t.Fatalf("lead + workers with a prompt: %q", m)
-	}
-	// A title alone is no prompt.
-	f.prompt, f.title = "", "Passkeys"
-	if m := f.missing(w); m == "" {
-		t.Fatal("lead + workers with only a title")
 	}
 	for _, id := range []string{kVariants, kGoal, kPipeline} {
 		g := newForm()

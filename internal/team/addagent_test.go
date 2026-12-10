@@ -51,8 +51,20 @@ func TestCreateTeamAloneWithoutPrompt(t *testing.T) {
 		t.Fatalf("no title after the first message: %+v", meta)
 	}
 
+	// A lead + workers opens idle too: its lead is sent nothing.
+	lt, err := e.h.CreateTeam(context.Background(), CreateTeamRequest{Dir: dir, Template: TemplateLead, Lead: MemberSpec{Agent: "fake"}, Workers: []MemberSpec{{Agent: "fake2"}}})
+	if err != nil {
+		t.Fatalf("lead + workers with no prompt: %v", err)
+	}
+	waitFor(t, "the idle lead ready", 30*time.Second, func() bool {
+		m, err := e.m.Session(lt.Lead)
+		return err == nil && m.Status == agentd.StatusIdle
+	})
+	time.Sleep(300 * time.Millisecond)
+	if m, _ := e.m.Session(lt.Lead); m.Turns != 0 {
+		t.Fatalf("the idle lead was sent something: %+v", m)
+	}
 	for _, req := range []CreateTeamRequest{
-		{Dir: dir, Template: TemplateLead, Lead: MemberSpec{Agent: "fake"}, Workers: []MemberSpec{{Agent: "fake2"}}},
 		{Dir: dir, Template: TemplateVersions, Lead: MemberSpec{Agent: "fake"}, Workers: []MemberSpec{{Agent: "fake"}, {Agent: "fake2"}}},
 		{Dir: dir, Lead: MemberSpec{Agent: "fake"}, Workers: []MemberSpec{{Agent: "fake2"}}},
 	} {

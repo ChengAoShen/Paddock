@@ -409,8 +409,11 @@ func (f *form) missing(w *client.Workspace) string {
 		return nui.T("Choose a project first.")
 	case len(f.flat()) == 0:
 		return nui.T("Add an agent.")
-	case trim(f.prompt) == "" && k != kSolo:
-		return nui.T("Write a prompt to start.")
+	case trim(f.prompt) == "" && k == kGoal:
+		return nui.T("Say what should be true when it is done.")
+	case trim(f.prompt) == "" && (k == kVariants || k == kPipeline):
+		// each version, each stage is started on the task
+		return nui.T("Versions and pipelines need the task: write it in the prompt.")
 	}
 	return ""
 }

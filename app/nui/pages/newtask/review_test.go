@@ -34,7 +34,7 @@ func TestReviewWhenDoneSwitch(t *testing.T) {
 	if !tt.HasText("Reviewer") {
 		t.Fatalf("no reviewer row: %q", tt.Texts())
 	}
-	typeInto(t, tt, "What should the agents do? Screenshots welcome", "Add passkey sign-in")
+	typeInto(t, tt, "What should the agents do? Optional: left empty, the lead waits for your first message", "Add passkey sign-in")
 	if err := tt.Click("Start"); err != nil {
 		t.Fatal(err)
 	}

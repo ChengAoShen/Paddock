@@ -61,7 +61,7 @@ func TestExecutorAdvisor(t *testing.T) {
 	if !tt.HasText(strongest) {
 		t.Errorf("the advisor's model %q is not shown: %q", strongest, tt.Texts())
 	}
-	typeInto(t, tt, "What should the agents do? Screenshots welcome", "Add retries to the poller")
+	typeInto(t, tt, "What should the agent do? You can leave it empty", "Add retries to the poller")
 	if err := tt.Click("Start"); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestAddAnAdvisor(t *testing.T) {
 				t.Fatalf("no advisor row: %q", tt.Texts())
 			}
 		}
-		typeInto(t, tt, "What should the agents do? Screenshots welcome", "Add passkey sign-in")
+		typeInto(t, tt, "What should the agents do? Optional: left empty, the lead waits for your first message", "Add passkey sign-in")
 		if err := tt.Click("Start"); err != nil {
 			t.Fatal(err)
 		}

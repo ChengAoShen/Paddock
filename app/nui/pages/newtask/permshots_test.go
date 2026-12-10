@@ -153,7 +153,7 @@ func TestPermissionPerAgent(t *testing.T) {
 		}
 	}
 	choose(t, tt, 2, "Ask before changes")
-	typeInto(t, tt, "What should the agents do? Screenshots welcome", "Add passkey sign-in")
+	typeInto(t, tt, "What should the agents do? Optional: left empty, the lead waits for your first message", "Add passkey sign-in")
 	frames(tt, 2)
 	if err := tt.Click("Start"); err != nil {
 		t.Fatal(err)
