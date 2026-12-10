@@ -62,6 +62,7 @@ func DialDevice(ctx context.Context, o DeviceOptions) (*DeviceConn, error) {
 	lctx, cancel := context.WithCancel(context.Background())
 	d := &DeviceConn{opts: o, url: u, cancel: cancel}
 	d.channel = newChannel(newSessionID(), d.write)
+	d.channel.announceFirst = true
 	d.channel.onClose = cancel
 	d.setWS(ws)
 	go d.loop(lctx, ws)
@@ -96,7 +97,7 @@ func (d *DeviceConn) loop(ctx context.Context, ws *websocket.Conn) {
 	for attempt := 0; ; {
 		if ws != nil {
 			attempt, downSince = 0, time.Time{}
-			d.channel.resend(true)
+			d.channel.reconnected()
 			d.serve(ctx, ws)
 			d.setWS(nil)
 			ws = nil

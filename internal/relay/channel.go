@@ -25,19 +25,47 @@ import (
 //	kind 1 DATA   body is one Noise message; seq counts from 1
 //	kind 2 ACK    seq is the highest message received in order
 //	kind 3 CLOSE  the session is over
+//	kind 4 CAPS   seq 0; body is what the sender understands (capBatch)
+//	kind 5 BATCH  seq 0; body is whole frames of this session, each
+//	              preceded by its length (u32 BE)
+//
+// Every WebSocket message through the relay is a billed request of its
+// Durable Object, so once both ends have said they understand BATCH (CAPS)
+// the frames a channel sends within batchDelay go as one message. Peers
+// from before CAPS and BATCH (0.0.13 and earlier) ignore kinds they do not
+// know: they never announce, and so are never sent a batch.
 const (
 	chData  byte = 1
 	chAck   byte = 2
 	chClose byte = 3
+	chCaps  byte = 4
+	chBatch byte = 5
 
 	chHeader = 8 + 1 + 8
 )
+
+// CAPS bits.
+const capBatch byte = 1
 
 // Channel limits.
 const (
 	maxUnacked = 4 << 20 // bytes sent but not acknowledged before writers wait
 	ackEvery   = 16
 	ackDelay   = 100 * time.Millisecond
+
+	// With a peer that takes batches: frames queue this long (or up to
+	// batchMax bytes) and leave together; acknowledgements wait longer,
+	// most riding along with data, and well within resendAfter.
+	batchDelay      = 60 * time.Millisecond
+	batchMax        = 48 << 10 // under the relay's 70 KiB message limit
+	ackEveryBatched = 64
+	ackBytesBatched = 1 << 20
+	ackDelayBatched = 400 * time.Millisecond
+
+	// reconnectGrace is how long a link that came back waits for the
+	// other end's ACK (buffered by the relay, or answering ours) before
+	// resending what is still unacknowledged.
+	reconnectGrace = 750 * time.Millisecond
 )
 
 // resendAfter is how long a frame waits for its ACK before being resent
@@ -74,6 +102,36 @@ func parseChFrame(b []byte) (sess sessionID, kind byte, seq uint64, body []byte,
 	return sess, b[8], binary.BigEndian.Uint64(b[9:]), b[chHeader:], true
 }
 
+// batchFrame packs frames of one session into a BATCH frame.
+func batchFrame(sess sessionID, frames [][]byte) []byte {
+	n := 0
+	for _, f := range frames {
+		n += 4 + len(f)
+	}
+	body := make([]byte, 0, n)
+	for _, f := range frames {
+		body = binary.BigEndian.AppendUint32(body, uint32(len(f)))
+		body = append(body, f...)
+	}
+	return chFrame(sess, chBatch, 0, body)
+}
+
+// unbatch calls fn with each frame of a BATCH frame's body, in order,
+// leaving out batches inside it and stopping at the first malformed one.
+func unbatch(body []byte, fn func(frame []byte)) {
+	for len(body) >= 4 {
+		n := binary.BigEndian.Uint32(body)
+		if uint64(n) > uint64(len(body)-4) || n < chHeader {
+			return
+		}
+		f := body[4 : 4+n]
+		body = body[4+n:]
+		if f[8] != chBatch {
+			fn(f)
+		}
+	}
+}
+
 type outFrame struct {
 	seq    uint64
 	frame  []byte
@@ -85,18 +143,32 @@ var ErrChannelClosed = errors.New("relay: channel closed")
 
 type channel struct {
 	sess sessionID
-	send func(frame []byte) error // nil error does not mean delivered
+	send func(frame []byte) error // c.out: batches when the peer takes them; nil error does not mean delivered
+	raw  func(frame []byte) error // the link itself
 
-	mu        sync.Mutex
-	nextSeq   uint64
-	unacked   []outFrame
-	unackedN  int
-	delivered uint64
-	sinceAck  int
-	lastAck   uint64
-	dupAcks   int
-	ackTimer  *time.Timer
-	space     chan struct{}
+	mu         sync.Mutex
+	nextSeq    uint64
+	unacked    []outFrame
+	unackedN   int
+	delivered  uint64
+	sinceAck   int
+	sinceAckN  int
+	lastAck    uint64
+	dupAcks    int
+	ackTimer   *time.Timer
+	space      chan struct{}
+	resendWait *time.Timer // reconnected's delayed resend
+	// announceFirst: send CAPS right after the first DATA frame (a
+	// device; the Hub announces when that frame arrives).
+	announceFirst bool
+
+	// batching: the peer sent CAPS with capBatch (and so takes BATCH).
+	batching atomic.Bool
+	qmu      sync.Mutex // the queue below, and the order frames leave in
+	q        [][]byte
+	qN       int
+	qAck     int // index of the queued ACK, -1 none
+	qTimer   *time.Timer
 
 	inbox     chan []byte
 	done      chan struct{}
@@ -106,8 +178,73 @@ type channel struct {
 }
 
 func newChannel(sess sessionID, send func([]byte) error) *channel {
-	return &channel{sess: sess, send: send, nextSeq: 1, space: make(chan struct{}, 1),
+	c := &channel{sess: sess, raw: send, nextSeq: 1, space: make(chan struct{}, 1), qAck: -1,
 		inbox: make(chan []byte, 1024), done: make(chan struct{})}
+	c.send = c.out
+	return c
+}
+
+// announce tells the peer what this end understands.
+func (c *channel) announce() {
+	_ = c.raw(chFrame(c.sess, chCaps, 0, []byte{capBatch}))
+}
+
+// out sends a frame: at once to a peer that does not take batches, else
+// queued for batchDelay with the frames that follow. Frames keep their
+// order; a newer ACK replaces a queued one; CLOSE and big frames flush.
+func (c *channel) out(f []byte) error {
+	if !c.batching.Load() {
+		return c.raw(f)
+	}
+	c.qmu.Lock()
+	defer c.qmu.Unlock()
+	kind := f[8]
+	if len(f) > batchMax/2 || kind == chClose {
+		if err := c.flushLocked(); err != nil {
+			return err
+		}
+		return c.raw(f)
+	}
+	if kind == chAck && c.qAck >= 0 {
+		c.q[c.qAck] = f // ACKs are cumulative: the newest says it all
+		return nil
+	}
+	if c.qN+len(f)+4 > batchMax {
+		if err := c.flushLocked(); err != nil {
+			return err
+		}
+	}
+	if kind == chAck {
+		c.qAck = len(c.q)
+	}
+	c.q = append(c.q, f)
+	c.qN += len(f) + 4
+	if c.qTimer == nil {
+		c.qTimer = time.AfterFunc(batchDelay, c.flush)
+	}
+	return nil
+}
+
+func (c *channel) flush() {
+	c.qmu.Lock()
+	defer c.qmu.Unlock()
+	_ = c.flushLocked()
+}
+
+func (c *channel) flushLocked() error {
+	if c.qTimer != nil {
+		c.qTimer.Stop()
+		c.qTimer = nil
+	}
+	q := c.q
+	c.q, c.qN, c.qAck = nil, 0, -1
+	switch len(q) {
+	case 0:
+		return nil
+	case 1:
+		return c.raw(q[0])
+	}
+	return c.raw(batchFrame(c.sess, q))
 }
 
 // WriteMsg queues p and sends it now if the link is up.
@@ -133,9 +270,15 @@ func (c *channel) WriteMsg(p []byte) error {
 	f := chFrame(c.sess, chData, c.nextSeq, p)
 	c.unacked = append(c.unacked, outFrame{seq: c.nextSeq, frame: f, sentAt: time.Now()})
 	c.unackedN += len(f)
+	first := c.nextSeq == 1
 	c.nextSeq++
 	c.mu.Unlock()
 	_ = c.send(f) // lost frames are resent
+	if first && c.announceFirst {
+		// The Hub learns of a session from its first DATA frame, and
+		// ignores anything about one it does not know.
+		c.announce()
+	}
 	return nil
 }
 
@@ -175,7 +318,17 @@ func (c *channel) finish(err error) bool {
 		if c.ackTimer != nil {
 			c.ackTimer.Stop()
 		}
+		if c.resendWait != nil {
+			c.resendWait.Stop()
+		}
 		c.mu.Unlock()
+		c.qmu.Lock()
+		if c.qTimer != nil {
+			c.qTimer.Stop()
+			c.qTimer = nil
+		}
+		c.q, c.qN, c.qAck = nil, 0, -1
+		c.qmu.Unlock()
 		close(c.done)
 		if c.onClose != nil {
 			c.onClose()
@@ -207,9 +360,14 @@ func (c *channel) handle(kind byte, seq uint64, body []byte) {
 		}
 		c.delivered = seq
 		c.sinceAck++
-		now := c.sinceAck >= ackEvery
+		c.sinceAckN += len(body)
+		every, delay := ackEvery, ackDelay
+		if c.batching.Load() {
+			every, delay = ackEveryBatched, ackDelayBatched
+		}
+		now := c.sinceAck >= every || c.sinceAckN >= ackBytesBatched
 		if !now && c.ackTimer == nil {
-			c.ackTimer = time.AfterFunc(ackDelay, c.sendAck)
+			c.ackTimer = time.AfterFunc(delay, c.sendAck)
 		}
 		c.mu.Unlock()
 		select {
@@ -251,13 +409,49 @@ func (c *channel) handle(kind byte, seq uint64, body []byte) {
 		}
 	case chClose:
 		c.finish(io.EOF)
+	case chCaps:
+		if len(body) > 0 && body[0]&capBatch != 0 && !c.batching.Swap(true) {
+			// The first we hear of it: answer, in case our own
+			// announcement was lost.
+			c.announce()
+		}
+	case chBatch:
+		unbatch(body, func(f []byte) {
+			if s, k, sq, b, ok := parseChFrame(f); ok && s == c.sess {
+				c.handle(k, sq, b)
+			}
+		})
+	}
+}
+
+// reconnected is called when the link under the channel is back. It
+// tells the other end what arrived here (sendAck), and announces again if
+// that end has not answered; then, after reconnectGrace (time for the
+// other end's ACKs, which the relay kept or which answer ours, to arrive),
+// it resends what was sent before and is still unacknowledged, rather than
+// everything at once.
+func (c *channel) reconnected() {
+	t0 := time.Now()
+	c.mu.Lock()
+	started := c.nextSeq > 1 || c.delivered > 0
+	got := c.delivered > 0
+	if c.resendWait != nil {
+		c.resendWait.Stop()
+	}
+	c.resendWait = time.AfterFunc(reconnectGrace, func() { c.resendBefore(t0) })
+	c.mu.Unlock()
+	if started && !c.batching.Load() && (c.announceFirst || got) {
+		c.announce()
+	}
+	if got {
+		c.sendAck()
 	}
 }
 
 func (c *channel) sendAck() {
 	c.mu.Lock()
 	seq := c.delivered
-	c.sinceAck = 0
+	c.sinceAck, c.sinceAckN = 0, 0
 	if c.ackTimer != nil {
 		c.ackTimer.Stop()
 		c.ackTimer = nil
@@ -271,14 +465,23 @@ func (c *channel) sendAck() {
 	_ = c.send(chFrame(c.sess, chAck, seq, nil))
 }
 
-// resend sends unacknowledged frames again: all of them after a
-// reconnect, otherwise those older than resendAfter.
+// resend sends unacknowledged frames again: all of them, or those older
+// than resendAfter.
 func (c *channel) resend(all bool) {
+	if all {
+		c.resendBefore(time.Now().Add(time.Hour))
+		return
+	}
+	c.resendBefore(time.Now().Add(-resendAfter()))
+}
+
+// resendBefore sends again the unacknowledged frames last sent before t.
+func (c *channel) resendBefore(t time.Time) {
 	c.mu.Lock()
 	var frames [][]byte
 	now := time.Now()
 	for i := range c.unacked {
-		if all || now.Sub(c.unacked[i].sentAt) >= resendAfter() {
+		if c.unacked[i].sentAt.Before(t) {
 			c.unacked[i].sentAt = now
 			frames = append(frames, c.unacked[i].frame)
 		}

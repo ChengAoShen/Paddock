@@ -24,9 +24,12 @@
 //	room -> Hub    0x03 DOWN | u8 len | peer        (device went away)
 //
 // Text messages: "ping" is answered "pong" by the runtime without waking
-// the room; the Hub also sends JSON control messages ({"t":"push"},
+// the room (links use protocol pings, and this only when those go
+// unanswered); the Hub also sends JSON control messages ({"t":"push"},
 // {"t":"revoke"}, {"t":"offer"}) and receives replies ({"t":"push_result"},
-// {"t":"ack"}, {"t":"error"}).
+// {"t":"ack"}, {"t":"error"}), and, from a relay that counts its rooms'
+// messages, {"t":"limit","day":…,"count":…,"cap":…} once the room passed
+// its daily share (devices should then use direct routes where they can).
 //
 // Payloads are channel frames (channel.go) wrapping Noise messages; the
 // relay cannot read them.
@@ -56,10 +59,15 @@ const (
 	opDown byte = 0x03
 )
 
-// Timing.
+// Timing. Links are kept alive with WebSocket protocol pings, which
+// Cloudflare answers and does not bill (an incoming text "ping" is a
+// message, which may be); a link whose pings go unanswered falls back to
+// the text "ping" the relay answers "pong", and is dropped when nothing
+// arrives for two pings and a wait. Pings stay under a minute apart, for
+// mobile networks' NATs and Cloudflare's 100 s idle limit.
 const (
-	pingEvery  = 20 * time.Second
-	linkIdle   = 50 * time.Second
+	pingEvery  = 40 * time.Second
+	pongWait   = 15 * time.Second
 	readLimit  = 1 << 17
 	maxBackoff = 30 * time.Second
 )
@@ -127,23 +135,40 @@ func dialWS(ctx context.Context, u, token string) (*websocket.Conn, error) {
 	return c, nil
 }
 
-// pinger keeps a link alive and drops it when the relay goes quiet.
+// pinger keeps a link alive and drops it when the relay goes quiet. The
+// link's reader must be running (it is what sees the pong).
 func pinger(ctx context.Context, c *websocket.Conn, last func() time.Time) {
-	t := time.NewTicker(pingEvery)
+	pingLink(ctx, c, last, pingEvery, pongWait)
+}
+
+func pingLink(ctx context.Context, c *websocket.Conn, last func() time.Time, every, wait time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
+	text := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if time.Since(last()) > linkIdle {
-				c.Close(websocket.StatusGoingAway, "idle")
-				return
-			}
-			wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			_ = c.Write(wctx, websocket.MessageText, []byte("ping"))
-			cancel()
 		}
+		if !text {
+			pctx, cancel := context.WithTimeout(ctx, wait)
+			err := c.Ping(pctx)
+			cancel()
+			if err == nil || ctx.Err() != nil {
+				continue
+			}
+			// No pong: something on the way may not pass protocol pings.
+			// The relay answers a text "ping" itself; use that from now on.
+			text = true
+		}
+		if time.Since(last()) > 2*every+wait {
+			c.Close(websocket.StatusGoingAway, "idle")
+			return
+		}
+		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_ = c.Write(wctx, websocket.MessageText, []byte("ping"))
+		cancel()
 	}
 }
 
