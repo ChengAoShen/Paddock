@@ -16,7 +16,9 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	}
 	switch n.Update.Kind {
 	case acp.UpdateSessionInfo:
-		if n.Update.Title != "" {
+		// A title the agent made from a note of Paddock's ("[Paddock team]
+		// You have a new message.") is not the conversation's.
+		if n.Update.Title != "" && PromptTitle(n.Update.Title) != "" {
 			s.mu.Lock()
 			if !s.meta.TitleKept {
 				s.meta.Title = n.Update.Title

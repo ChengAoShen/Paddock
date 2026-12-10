@@ -398,7 +398,7 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 	case acp.UpdateSessionInfo:
 		// A title given to the session (a team agent's, after its task) is
 		// not replaced by the agent's own.
-		if meta, err := h.m.Session(row.ID); u.Title != "" && (err != nil || !meta.TitleKept) {
+		if meta, err := h.m.Session(row.ID); agentd.PromptTitle(u.Title) != "" && (err != nil || !meta.TitleKept) {
 			_, _ = h.db.UpdateSession(row.ID, func(x *store.Session) { x.Title = u.Title })
 		}
 	}
