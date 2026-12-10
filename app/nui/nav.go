@@ -27,10 +27,10 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 	p := Glass(c, ui.Column(c).Absolute().Left(InsetPx).Top(BarH+InsetPx).Bottom(InsetPx).Width(width).
 		Radius(RPanel).Padding(14, pad).Gap(2).ZIndex(1)).Label(T("Main navigation"))
 	p.Children(func() {
-		// The scroll view reaches into the panel's padding on the right, so
-		// its gutter keeps the rows as wide as they would be without one.
-		Scroll(c).Grow(1).MinHeight(0).Margin(0, -min(ScrollGutter, pad), 0, -4).Children(func() {
-			ui.Column(c).Gap(2).Padding(0, 0, 0, 4).Children(func() {
+		// The places stay put; only the projects and machines under the
+		// line scroll (the whole column scrolled, the places with it).
+		ui.Column(c).Gap(2).Shrink(0).Children(func() {
+			{
 				approvals, sessions := 0, 0
 				if w != nil {
 					approvals = len(w.Approvals)
@@ -60,11 +60,19 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 				a.navItem(c, k, rail, head, "/agents", "cpu", T("Agent programs"), nil, 0)
 				a.navItem(c, k, rail, head, "/library", "books.vertical", T("Extensions"), nil, 0)
 				a.navItem(c, k, rail, head, "/browser", "globe", T("Browser"), nil, 0)
+			}
+		})
+		if w != nil {
+			ui.Box(c).Height(1).Shrink(0).Background(k.Hairline).Margin(8, 6, 4, 6)
+		}
+		// The scroll view reaches into the panel's padding on the right, so
+		// its gutter keeps the rows as wide as they would be without one.
+		Scroll(c).Grow(1).MinHeight(0).Margin(0, -min(ScrollGutter, pad), 0, -4).Children(func() {
+			ui.Column(c).Gap(2).Padding(0, 0, 0, 4).Children(func() {
 				if w == nil {
 					return
 				}
 				if rail {
-					ui.Box(c).Height(1).Background(k.Hairline).Margin(10, 6)
 					hot := len(a.needsYou())
 					a.railFlyout(c, k, "projects", "folder", T("Projects"), hot, func() { a.projectTree(c, k, w, head) })
 					a.railFlyout(c, k, "machines", "device", T("Machines"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
