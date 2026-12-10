@@ -668,3 +668,21 @@ func Loading(c *ui.Context) ui.Element {
 		ui.Text(c, T("Loading…")).TextColor(Tok(c).Text3)
 	})
 }
+
+// pulseEpoch is where every pulse's period starts.
+var pulseEpoch = time.Now()
+
+// PulseDot is a round dot of side size in col whose opacity pulses from
+// lo to 1 and back every period, as a working agent's dot does. It moves
+// as a drawing (Painter.AnimationFrameRate), not as the view: an
+// Element.Loop keeps the window building its whole view at each of the
+// display's refreshes for as long as the dot shows, which made typing in
+// a working conversation wait on those builds.
+func PulseDot(c *ui.Context, size float32, col ui.Color, lo float32, period time.Duration) ui.Element {
+	ease := ui.Bounce(ui.EaseInOut)
+	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		t := float32(p.Now().Sub(pulseEpoch)%period) / float32(period)
+		p.Fill(r, col.Alpha(lo+(1-lo)*ease(t)), r.W/2)
+		p.AnimationFrameRate(30)
+	})
+}

@@ -270,6 +270,29 @@ type agentTree struct {
 	kids   map[string][]client.Agent
 }
 
+// treeMemo is the agent tree of the last workspace a view built it for:
+// the tree, the crumbs and their lists read it at each build, and it is
+// the same until another workspace is read.
+type treeMemo struct {
+	w      *client.Workspace
+	agents *client.Agent // w.Agents as it was (an edit in place changes it)
+	n, nt  int
+	t      *agentTree
+}
+
+// agentTree is newAgentTree(w), built once for each workspace read.
+func (a *App) agentTree(w *client.Workspace) *agentTree {
+	var first *client.Agent
+	if len(w.Agents) > 0 {
+		first = &w.Agents[0]
+	}
+	m := &a.nav.tree
+	if m.t == nil || m.w != w || m.agents != first || m.n != len(w.Agents) || m.nt != len(w.Tasks) {
+		*m = treeMemo{w: w, agents: first, n: len(w.Agents), nt: len(w.Tasks), t: newAgentTree(w)}
+	}
+	return m.t
+}
+
 func newAgentTree(w *client.Workspace) *agentTree {
 	t := &agentTree{byID: map[string]client.Agent{}, kids: map[string][]client.Agent{}}
 	for _, ag := range w.Agents {
@@ -350,7 +373,7 @@ func (a *App) projectHead(c *ui.Context, k *Tokens) {
 // A project opens the board filtered to it; an agent opens its session.
 func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head string) {
 	need := a.needsYou()
-	t := newAgentTree(w)
+	t := a.agentTree(w)
 	kids := t.kids
 	cur := ""
 	if head == "session" {
@@ -429,8 +452,14 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 			}
 			// Teams that need the person first, then those at work, then the
 			// latest; a team moves only when its class changes.
+			// A team's class reads all of it: once a team, not at each
+			// comparison.
+			classes := make(map[string]int, len(roots))
+			for _, r := range roots {
+				classes[r.ID] = class(r)
+			}
 			sort.SliceStable(roots, func(i, j int) bool {
-				oi, oj := a.placed(roots[i].ID, class(roots[i]), roots[i].Updated), a.placed(roots[j].ID, class(roots[j]), roots[j].Updated)
+				oi, oj := a.placed(roots[i].ID, classes[roots[i].ID], roots[i].Updated), a.placed(roots[j].ID, classes[roots[j].ID], roots[j].Updated)
 				if oi.class != oj.class {
 					return oi.class > oj.class
 				}

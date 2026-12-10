@@ -34,6 +34,19 @@ type HistoryOps interface {
 	Older(ctx context.Context, sessionID, before string, limit int) ([]Item, error)
 }
 
+// capHead keeps the first MaxItemText bytes of s, on a rune boundary: for
+// what is read from its start (a call's input, JSON).
+func capHead(s string) string {
+	if len(s) <= MaxItemText {
+		return s
+	}
+	cut := MaxItemText
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…" // a copy: the whole of s is not kept
+}
+
 // capText keeps the last MaxItemText bytes of s, on a rune boundary.
 func capText(s string) string {
 	if len(s) <= MaxItemText {

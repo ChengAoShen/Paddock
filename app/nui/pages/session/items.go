@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -114,17 +115,33 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if hasOlder && history && !st.noMore {
 		rows = append(rows, row{kind: rowOlder, key: "\x00older"})
 	}
-	ids := make(map[string]bool, len(items))
+	// ids are which of the splits' anchors are among the items shown
+	// (hasRest and splitInline ask for nothing else): a map of every item,
+	// at each build, was a good part of what a key typed cost.
+	var ids map[string]bool
+	if ss != nil {
+		ids = map[string]bool{}
+		for _, o := range ss.Outs {
+			if o.Anchor != "" {
+				ids[o.Anchor] = false
+			}
+		}
+		if ss.Hint != nil && ss.Hint.Anchor != "" {
+			ids[ss.Hint.Anchor] = false
+		}
+	}
 	last := -1
 	for i := range items {
-		ids[items[i].ID] = true
+		if _, ok := ids[items[i].ID]; ok {
+			ids[items[i].ID] = true
+		}
 		if items[i].Kind == "agent" {
 			last = i
 		}
 	}
 	sec := isSecretary(d.Agent)
 	var heads map[int]*turn
-	var hidden map[int]bool
+	var hidden hiddenSet
 	if !sec && !p.App.Settings().TurnsOpen {
 		heads, hidden = turnsOf(items, st, w, d.Busy) // turns.go
 	}
@@ -132,8 +149,15 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if !sec {
 		files = turnFiles(items, d.Busy) // turnfiles.go
 	}
+	shownN := 0
+	for i := range items {
+		if !hidden.has(i) {
+			shownN++
+		}
+	}
+	rows = slices.Grow(rows, shownN+8) // a row an item at most, and a few
 	for i := 0; i < len(items); i++ {
-		if hidden[i] {
+		if hidden.has(i) {
 			continue
 		}
 		if t := heads[i]; t != nil {
