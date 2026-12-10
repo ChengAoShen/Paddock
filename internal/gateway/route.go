@@ -201,6 +201,8 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			entry.Notices = in.notes
 			if aerr != nil {
 				entry.Status = aerr.status
+				entry.Reason = aerr.msg
+				return
 			}
 			var why []Code
 			switch {

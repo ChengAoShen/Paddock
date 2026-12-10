@@ -248,6 +248,46 @@ func TestPassthroughSameFormat(t *testing.T) {
 	}
 }
 
+func TestFailoverStopsAfterUpstreamReportsUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stream bool
+		usage  bool
+	}{
+		{"relay", true, true},
+		{"aggregate", false, true},
+		{"unstarted", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var freshHits atomic.Int32
+			var seen atomic.Value
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("x-api-key") == "first" {
+					failure := `event: error` + "\n" + `data: {"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}`
+					if tc.usage {
+						sse(w, `event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[],"usage":{"input_tokens":0,"cache_read_input_tokens":100,"output_tokens":0}}}`, failure)
+					} else {
+						sse(w, failure)
+					}
+					return
+				}
+				freshHits.Add(1)
+				anthropicUp(t, &seen)(w, r)
+			}))
+			defer up.Close()
+			gw := newGW(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"first", "fresh"}, Models: []string{"m"}}}})
+			code, body := post(t, gw.URL+"/v1/messages", fmt.Sprintf(`{"model":"a/m","max_tokens":10,"stream":%t,"messages":[{"role":"user","content":"hi"}]}`, tc.stream))
+			if tc.usage {
+				if code != http.StatusBadGateway || !strings.Contains(body, "overloaded") || freshHits.Load() != 0 {
+					t.Fatalf("status %d, fresh account hits %d: %s", code, freshHits.Load(), body)
+				}
+			} else if code != http.StatusOK || freshHits.Load() != 1 {
+				t.Fatalf("status %d, fresh account hits %d: %s", code, freshHits.Load(), body)
+			}
+		})
+	}
+}
+
 func TestFailoverToNextAccountAndGroup(t *testing.T) {
 	var hits atomic.Int32
 	var seen atomic.Value

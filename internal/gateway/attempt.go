@@ -208,24 +208,34 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		}
 		a.State.Fail(kind, reset)
 		g.log.Warn("stream failed before content", "target", t, "account", a.Label, "err", err)
-		return false, &attemptErr{status: 502, msg: err.Error(), kind: kind}
+		if usage.InputTokens == 0 && usage.CacheReadInputTokens == 0 && usage.CacheCreationInputTokens == 0 && usage.OutputTokens == 0 {
+			return false, &attemptErr{status: 502, msg: err.Error(), kind: kind}
+		}
+		// The upstream reported work even though its preamble was buffered.
+		// Return the error and account for the usage without replaying the prompt.
+		w.Header().Set("X-Should-Retry", "false")
+		writeError(w, in.format, http.StatusBadGateway, "api_error", err.Error())
+	} else {
+		a.State.Succeed()
 	}
 	if body, ok := resp.Body.(interface {
 		BillingUsage(translate.Usage) translate.Usage
 	}); ok {
 		usage = body.BillingUsage(usage)
 	}
-	a.State.Succeed()
 	in.used = usage
 	in.notes = notes.List()
 	in.cost = g.charge(t, a, usage)
 	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
 		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens), cost: in.cost})
-	if in.stick != "" {
+	if in.stick != "" && err == nil {
 		g.sticky.set(in.stick, t, a)
 	}
 	if peer := peerOf(r.Context()); peer != "" {
 		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
+	}
+	if err != nil && !committed {
+		return true, &attemptErr{status: http.StatusBadGateway, msg: err.Error()}
 	}
 	g.log.Debug("served", "target", t, "account", a.Label, "in", usage.InputTokens, "cached", usage.CacheReadInputTokens, "out", usage.OutputTokens)
 	return true, nil
@@ -350,6 +360,11 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 	}
 	if err != nil {
 		if !hold.committed {
+			if !in.stream {
+				for _, event := range hold.held {
+					_ = acc.Event(event)
+				}
+			}
 			return false, acc.Resp.Usage, err
 		}
 		if in.stream {
