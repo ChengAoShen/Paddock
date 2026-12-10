@@ -75,10 +75,16 @@ func IconFill(c *ui.Context, name string, size float32) ui.Element {
 	return iconOf(c, name, "fill", size)
 }
 
+// inspectMissingIcon reports fallbacks to the headless page sweep.
+var inspectMissingIcon func(name, variant string)
+
 func iconOf(c *ui.Context, name, variant string, size float32) ui.Element {
 	px := float32(math.Round(float64(size) * 1.22))
 	s := Glyph(name, variant)
 	if s == nil {
+		if inspectMissingIcon != nil {
+			inspectMissingIcon(name, variant)
+		}
 		return ui.Box(c).Size(size, size)
 	}
 	m := (size - px) / 2

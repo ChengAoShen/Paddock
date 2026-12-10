@@ -943,7 +943,7 @@ func (g *gview) wfBadge(taskID string, fs float32) {
 func badgeIcon(b string) string {
 	switch b {
 	case "loop":
-		return "repeat"
+		return "loop"
 	case "trigger":
 		return "bolt"
 	case "watch":

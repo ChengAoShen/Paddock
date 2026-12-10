@@ -1,0 +1,75 @@
+package nui_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/nui"
+)
+
+func TestMainPageButtonGeometry(t *testing.T) {
+	defer nui.SetLang("en")
+	*nui.InspectMissingIconForTest = func(name, variant string) {
+		t.Errorf("rendered Glyph(%q, %q) could not resolve", name, variant)
+	}
+	defer func() { *nui.InspectMissingIconForTest = nil }()
+	desktop := []string{"/board", "/board?view=timeline", "/sessions", "/session/a-backend", "/quotas", "/routing", "/agents", "/devices", "/library", "/deliverables", "/new", "/settings", "/rules", "/onboarding"}
+	phone := []string{"/board", "/sessions", "/session/a-backend", "/quotas", "/me"}
+	for _, lang := range []string{"en", "zh"} {
+		for _, layout := range []struct {
+			name  string
+			pages []string
+		}{{"desktop", desktop}, {"phone", phone}} {
+			for _, path := range layout.pages {
+				t.Run(fmt.Sprintf("%s/%s%s", lang, layout.name, path), func(t *testing.T) {
+					a, _ := newApp(t, path)
+					a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
+					view, w, h := a.View, 1440, 900
+					if layout.name == "phone" {
+						view, w, h = a.PhoneView(path), 390, 844
+					}
+					type geometry struct {
+						label              string
+						button, icon, text ui.Rect
+					}
+					var buttons []*geometry
+					*nui.InspectButtonForTest = func(label string, button, icon, text ui.Element) {
+						g := &geometry{label: label}
+						buttons = append(buttons, g)
+						button.Draw(func(_ *ui.Painter, r ui.Rect) { g.button = r })
+						icon.Draw(func(_ *ui.Painter, r ui.Rect) { g.icon = r })
+						text.Draw(func(_ *ui.Painter, r ui.Rect) { g.text = r })
+					}
+					defer func() { *nui.InspectButtonForTest = nil }()
+					tt := ui.NewTester(view, w, h)
+					tt.Move(-10, -10)
+					tt.Frame()
+					for range 3 {
+						tt.Frame()
+					}
+					checked := 0
+					seen := map[ui.Rect]bool{}
+					for _, g := range buttons {
+						b := g.button
+						if b.W <= 0 || b.H <= 0 || b.X < 0 || b.Y < 0 || b.X+b.W > float32(w) || b.Y+b.H > float32(h) || seen[b] {
+							continue
+						}
+						seen[b] = true
+						checked++
+						for _, r := range []ui.Rect{g.icon, g.text} {
+							if r.W > 0 && r.H > 0 && (r.X < b.X-1 || r.Y < b.Y-1 || r.X+r.W > b.X+b.W+1 || r.Y+r.H > b.Y+b.H+1) {
+								t.Errorf("%q content %v overflows button %v", g.label, r, b)
+							}
+						}
+					}
+					if checked == 0 && layout.name == "desktop" && path != "/onboarding" {
+						t.Error("no button rects measured")
+					}
+					t.Logf("checked %d button rects within the viewport", checked)
+				})
+			}
+		}
+	}
+}

@@ -236,6 +236,10 @@ const (
 	BtnXs
 )
 
+// inspectButton is used by the headless geometry test to read the rectangles
+// of visual children, which are folded into the button's accessibility node.
+var inspectButton func(label string, button, icon, text ui.Element)
+
 // Btn is a button of the pages. icon names an icon before the label (""
 // for none). Read Clicked, or give OnClick; Disabled dims it.
 //
@@ -270,16 +274,20 @@ func Btn(c *ui.Context, label, icon string, kind BtnKind, size BtnSize) ui.Eleme
 	}
 	b.TextColor(fg).Label(label)
 	return b.Children(func() {
+		var glyph, t ui.Element
 		if icon != "" {
-			Icon(c, icon, 12)
+			glyph = Icon(c, icon, 12)
 		}
 		if label != "" {
-			t := ui.Text(c, label).FontSize(fs).SingleLine()
+			t = ui.Text(c, label).FontSize(fs).SingleLine()
 			if kind == BtnPrimary {
 				t.FontWeight(600)
 			} else {
 				t.FontWeight(500)
 			}
+		}
+		if inspectButton != nil {
+			inspectButton(label, b, glyph, t)
 		}
 	})
 }
@@ -292,7 +300,12 @@ func IconBtn(c *ui.Context, icon, label string, size float32) ui.Element {
 	if b.Hovered() {
 		b.Background(k.Hover).TextColor(k.Text)
 	}
-	return b.Children(func() { Icon(c, icon, size) })
+	return b.Children(func() {
+		glyph := Icon(c, icon, size)
+		if inspectButton != nil {
+			inspectButton(label, b, glyph, ui.Element{})
+		}
+	})
 }
 
 // ── Choices ─────────────────────────────────────────────────

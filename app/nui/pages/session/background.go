@@ -401,7 +401,7 @@ func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		}
 		if d.Agent.TaskID != "" {
 			label, on := ruleLabel(d, w)
-			if nui.MenuLine(m.Item(label).Checked(on), "repeat", label, "").Chosen() {
+			if nui.MenuLine(m.Item(label).Checked(on), "loop", label, "").Chosen() {
 				openReview(st, d, w, true)
 			}
 		}

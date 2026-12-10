@@ -114,6 +114,14 @@ func TestBtwPanel(t *testing.T) {
 		}
 	}
 
+	for _, label := range []string{"Copy", "Insert into the conversation", "Continue as its own conversation"} {
+		button, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok || button.Offscreen {
+			t.Fatalf("no visible %q button in the side panel", label)
+		}
+		assertHoverBox(t, tt, button.Bounds, label)
+	}
+
 	// Insert: a quote in the composer, nothing sent.
 	if err := tt.Click("Insert into the conversation"); err != nil {
 		t.Fatal(err)

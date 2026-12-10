@@ -144,20 +144,27 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 		}
 	}
 	b.Children(func() {
+		var glyph, text ui.Element
 		if on {
-			IconFill(c, icon, 16)
+			glyph = IconFill(c, icon, 16)
 		} else {
-			Icon(c, icon, 16)
+			glyph = Icon(c, icon, 16)
 		}
 		if rail {
 			if railBadge > 0 {
 				Badge(c, railBadge, 15).Absolute().Top(1).Right(2)
 			}
-			return
+		} else {
+			text = ui.Text(c, label).SingleLine().Grow(1)
+			if on {
+				text.FontWeight(600)
+			}
 		}
-		t := ui.Text(c, label).SingleLine().Grow(1)
-		if on {
-			t.FontWeight(600)
+		if inspectButton != nil {
+			inspectButton(label, b, glyph, text)
+		}
+		if rail {
+			return
 		}
 		if trail != nil {
 			trail()
