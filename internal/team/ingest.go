@@ -257,6 +257,10 @@ func (h *Hub) ingest(e agentd.Event) {
 			})
 			h.teamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
 			h.lineLive(e.Session, s.Status)
+			switch s.Status {
+			case agentd.StatusStopped, agentd.StatusExited, agentd.StatusError:
+				h.backgroundGone(row)
+			}
 		}
 	}
 }
@@ -591,6 +595,20 @@ func (h *Hub) backgroundSubagent(row store.Session, t *acp.AsyncTask) {
 	})
 	if prev.Status != x.Status {
 		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": x.Title, "status": status})
+	}
+}
+
+// backgroundGone stops the background sub-agents of row still running:
+// they ran in its agent's process, which has ended (its task's own end
+// may not have come before it).
+func (h *Hub) backgroundGone(row store.Session) {
+	kids, _ := h.db.Children(row.ID)
+	for _, k := range kids {
+		if k.Kind != store.KindSubagent || k.Origin != "background" || k.Status != "running" {
+			continue
+		}
+		_, _ = h.db.UpdateSession(k.ID, func(x *store.Session) { x.Status = "stopped" })
+		h.teamEvent(row.Team, "subagent", map[string]string{"session": k.ID, "parent": row.ID, "name": k.Name, "title": k.Title, "status": "stopped"})
 	}
 }
 

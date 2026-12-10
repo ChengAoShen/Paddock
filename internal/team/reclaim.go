@@ -127,6 +127,15 @@ func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, 
 	if open, last := h.m.Viewed(x.ID); idle > 0 && (open || now.Sub(last) < idle) {
 		return "opened"
 	}
+	if ts, err := h.m.Tasks(ctx, x.ID); err == nil {
+		for _, t := range ts {
+			if t.Status == agentd.TaskRunning || t.Status == agentd.TaskPaused {
+				// a sub-agent or command it sent to the background still
+				// runs: stopping it now would end that work too
+				return "background task"
+			}
+		}
+	}
 	if ts, err := h.m.Terminals(ctx, x.ID); err == nil {
 		for _, t := range ts {
 			if t.Running {

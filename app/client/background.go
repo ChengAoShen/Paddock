@@ -381,6 +381,8 @@ func (c *conversation) tasksGone(t time.Time) {
 	for i := range c.tasks {
 		if c.tasks[i].Running() {
 			c.tasks[i].Status, c.tasks[i].Ended = TaskStopped, t
+			// a background sub-agent went with its agent: its card stops
+			c.taskSub(t, c.tasks[i].ToolCall, "stopped", "")
 		}
 	}
 }
