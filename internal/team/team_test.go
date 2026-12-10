@@ -336,9 +336,15 @@ func TestTeamFlow(t *testing.T) {
 		t.Errorf("sub-agent %+v", sub)
 	}
 
+	// Both delegates used the default one-shot policy. Their work and
+	// conversations remain available after their processes close.
+	for _, member := range []store.Session{a, b} {
+		waitFor(t, member.Name+" asleep after reporting done", 30*time.Second, func() bool {
+			meta, err := e.m.Session(member.ID)
+			return err == nil && meta.Status == agentd.StatusStopped && meta.StopReason == agentd.StopIdle
+		})
+	}
 	// Alice's notes are the team's only deliverable.
-	e.idle(t, a.ID, 1)
-	e.idle(t, b.ID, 1)
 	checkpoints, err := e.m.Checkpoints(a.ID)
 	if err != nil || len(checkpoints) == 0 {
 		t.Fatalf("alice's checkpoints: %v, %v", checkpoints, err)
@@ -410,7 +416,7 @@ func TestTeamFlow(t *testing.T) {
 		t.Error("bob's event log has no bus event")
 	}
 
-	// The human talks to a worker; an idle agent is prompted with it.
+	// The human talks to a sleeping worker, which wakes to handle the message.
 	var sent store.BusMessage
 	e.post(t, "/v1/teams/"+ts.ID+"/messages", map[string]string{"to": "bob", "text": "ping from the board"}, &sent)
 	waitFor(t, "bob answering the board", 20*time.Second, func() bool {
