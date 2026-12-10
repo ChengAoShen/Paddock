@@ -21,7 +21,10 @@ const longCmd = "T=/private/var/folders/xy/T/paddock-test; lsof -nP -iTCP -sTCP:
 // approvalSample is a-backend in a long, approval-heavy turn that runs:
 // small calls each answered by a rule, a command the person allowed, one
 // denied, one still running.
-type approvalSample struct{ *client.Mock }
+type approvalSample struct {
+	*client.Mock
+	queue bool // two messages wait for the next turn
+}
 
 func (s approvalSample) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
 	d, err := s.Mock.Session(ctx, id)
@@ -30,6 +33,9 @@ func (s approvalSample) Session(ctx context.Context, id string) (*client.Session
 	}
 	d.Items = approvalItems(time.Now())
 	d.Busy, d.Queue, d.Goal, d.Plan = true, nil, nil, nil
+	if s.queue {
+		d.Queue = []client.QueuedPrompt{{ID: "q1", Text: "测试过了以后，把改动总结成一条提交信息。"}, {ID: "q2", Text: "再检查一下 docs/auth.md 是否需要更新。"}}
+	}
 	return d, nil
 }
 
@@ -72,7 +78,7 @@ func TestApprovalMarks(t *testing.T) {
 		client.Item{ID: "p-x", Kind: "permission", Text: "paddock: delegate · allow once (auto)", Answer: "allow_once", Quiet: true},
 		client.Item{ID: "p-y", Kind: "permission", Text: "Run make · reject once", Answer: "reject_once"},
 		client.Item{ID: "p-w", Kind: "permission", Text: "Edit a.go", Approval: "ap-9", Tool: &client.ToolCall{ID: "cb"}})
-	got, marks := approvalMarks(items)
+	got, marks := approvalMarks(items, nil)
 	var ids []string
 	for _, it := range got {
 		if it.Kind == "permission" {
@@ -92,7 +98,7 @@ func TestApprovalMarks(t *testing.T) {
 		t.Error("a call with no approval got a mark")
 	}
 	plain := []client.Item{{ID: "x", Kind: "user"}}
-	if out, m := approvalMarks(plain); &out[0] != &plain[0] || m != nil {
+	if out, m := approvalMarks(plain, nil); &out[0] != &plain[0] || m != nil {
 		t.Error("items copied with nothing to take out")
 	}
 }
@@ -101,7 +107,7 @@ func TestApprovalMarks(t *testing.T) {
 // between fold into one quiet line; the command allowed is a card with
 // its mark, not repeated; a denial says so; the running call stays.
 func TestApprovalHeavyTurnFolds(t *testing.T) {
-	a := convApp(t, approvalSample{client.NewMock(false)}, "en")
+	a := convApp(t, approvalSample{Mock: client.NewMock(false)}, "en")
 	tt := ui.NewTester(a.View, 1440, 1000)
 	frames(tt, 3)
 	if !tt.HasText("5 more steps") {
@@ -149,10 +155,12 @@ func TestApprovalShots(t *testing.T) {
 		{"wide", 1440, 900, false, false},
 		{"wide-open", 1440, 900, false, true},
 		{"phone", 360, 780, true, false},
+		{"wide-queue", 1440, 900, false, false},
+		{"phone-queue", 360, 780, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client.SetLanguage("zh", false)
-			src := approvalSample{client.NewMock(false)}
+			src := approvalSample{Mock: client.NewMock(false), queue: strings.HasSuffix(tc.name, "queue")}
 			var a *nui.App
 			if tc.phone {
 				a, _ = newAppOn(t, func(*client.Mock) client.Source { return src }, "/session/a-backend", true)
@@ -181,4 +189,39 @@ func TestApprovalShots(t *testing.T) {
 			nuitest.SavePNG(t, filepath.Join(dir, "approvals-"+tc.name+".png"), tt.Image())
 		})
 	}
+}
+
+// A search finds no answered approval (it is no row); an approval
+// something is anchored to stays an item.
+func TestApprovalMarksAnchoredAndFind(t *testing.T) {
+	items := approvalItems(time.Now())
+	got, _ := approvalMarks(items, map[string]bool{"p-cg": true})
+	kept := false
+	for _, it := range got {
+		kept = kept || it.ID == "p-cg"
+		if it.ID == "p-cc" {
+			t.Error("an answered approval stayed")
+		}
+	}
+	if !kept {
+		t.Error("the anchored approval went")
+	}
+}
+
+// The queue sits on the composer; a phone with a draft while the agent
+// works still has a Stop.
+func TestQueueOnComposerAndPhoneStop(t *testing.T) {
+	src := approvalSample{Mock: client.NewMock(false), queue: true}
+	a, m := newAppOn(t, func(*client.Mock) client.Source { return src }, "/session/a-backend", true)
+	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 360, 780)
+	frames(tt, 3)
+	if !tt.HasText("Queued") {
+		t.Fatalf("no queue: %q", tt.Texts())
+	}
+	states["a-backend"].comp.text = "one more"
+	frames(tt, 2)
+	if err := tt.Click("Stop"); err != nil {
+		t.Fatalf("no Stop with a draft on a phone: %v", err)
+	}
+	_ = m
 }

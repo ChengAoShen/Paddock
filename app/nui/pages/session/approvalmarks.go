@@ -14,7 +14,7 @@ import (
 // what was answered in its tooltip ("allow once", "allow once (auto)"),
 // and a denial says so in a word. One still waiting keeps its card. An
 // answer whose call is not in the items (older than the window, or a
-// program that sends none) keeps its line.
+// question) keeps one faint line, unless a rule or the mode gave it.
 
 // apMark is how a call's approval was answered.
 type apMark struct {
@@ -24,28 +24,16 @@ type apMark struct {
 
 // approvalMarks are the items without the answered approvals that have
 // their call among them, and the marks those leave on the calls' items
-// (by item id). The items are not copied when nothing goes.
-func approvalMarks(items []client.Item) ([]client.Item, map[string]apMark) {
-	calls := map[string]string{} // tool call id → item id
-	for i := range items {
-		it := &items[i]
-		switch {
-		case it.Kind == "tool" && it.Tool != nil && it.Tool.ID != "":
-			calls[it.Tool.ID] = it.ID
-		case it.Kind == "subagent" && it.Sub != nil && it.Sub.ToolCall != "":
-			calls[it.Sub.ToolCall] = it.ID
-		}
-	}
+// (by item id). An approval something is anchored to stays. The items
+// are not copied when nothing goes.
+func approvalMarks(items []client.Item, anchored map[string]bool) ([]client.Item, map[string]apMark) {
 	var marks map[string]apMark
 	var out []client.Item
 	for i := range items {
 		it := &items[i]
-		if it.Kind == "permission" && it.Approval == "" {
+		if it.Kind == "permission" && it.Approval == "" && !anchored[it.ID] {
 			denied := strings.HasPrefix(it.Answer, "reject")
-			id, ok := "", false
-			if it.Tool != nil && it.Tool.ID != "" {
-				id, ok = calls[it.Tool.ID]
-			}
+			id, ok := callOf(items, i)
 			// Allowed by a rule or the mode and with no call to mark (a
 			// delegation shows as its sub-agent): nothing to look at.
 			if ok || (it.Quiet && !denied) {
@@ -53,7 +41,8 @@ func approvalMarks(items []client.Item) ([]client.Item, map[string]apMark) {
 					marks = map[string]apMark{}
 					out = append(make([]client.Item, 0, len(items)), items[:i]...)
 				}
-				if ok {
+				// Two answers for one call: a denial wins.
+				if old, had := marks[id]; ok && (!had || !old.denied) {
 					marks[id] = apMark{verdict: verdictOf(it), denied: denied}
 				}
 				continue
@@ -68,6 +57,55 @@ func approvalMarks(items []client.Item) ([]client.Item, map[string]apMark) {
 	}
 	return out, marks
 }
+
+// nearTitle is how far from an approval its call may be found by title
+// alone (a program whose approval names no call id, or another one).
+const nearTitle = 12
+
+// callOf is the item of the call the approval items[i] asked for: the
+// nearest with its call id (ids may repeat across resumed sessions), else
+// the nearest close by with its title.
+func callOf(items []client.Item, i int) (string, bool) {
+	ap := items[i].Tool
+	if ap == nil {
+		return "", false
+	}
+	want := plainTitle(ap.Title)
+	if want == "" {
+		want = plainTitle(items[i].Text)
+	}
+	byTitle := ""
+	for d := 1; d < len(items); d++ {
+		if d > nearTitle && (byTitle != "" || ap.ID == "") {
+			break
+		}
+		for _, j := range [2]int{i - d, i + d} {
+			if j < 0 || j >= len(items) {
+				continue
+			}
+			x := &items[j]
+			id, title := "", ""
+			switch {
+			case x.Kind == "tool" && x.Tool != nil:
+				id, title = x.Tool.ID, plainTitle(x.Tool.Title)
+			case x.Kind == "subagent" && x.Sub != nil:
+				id = x.Sub.ToolCall
+			default:
+				continue
+			}
+			if ap.ID != "" && id == ap.ID {
+				return x.ID, true
+			}
+			if byTitle == "" && d <= nearTitle && title != "" && title == want {
+				byTitle = x.ID
+			}
+		}
+	}
+	return byTitle, byTitle != ""
+}
+
+// plainTitle is a call's title to compare: trimmed, without backquotes.
+func plainTitle(s string) string { return strings.Trim(strings.TrimSpace(s), "`") }
 
 // verdictOf is what an answered approval's text says after its title.
 func verdictOf(it *client.Item) string {

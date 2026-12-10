@@ -16,13 +16,18 @@ import (
 // Between the conversation and the composer, each taking no room when it
 // has nothing to show: a line pointing to the approvals waiting for the
 // person (answered on their cards in the conversation), the agent's plan,
-// the messages queued for the next turn, and the goal. The working line
-// and Stop are in the composer's bottom row (worknow.go).
+// and the goal. The messages queued sit on the composer's top edge, the
+// working line and Stop in its bottom row (worknow.go); without a
+// composer they are strips here.
 
 // dock is the strips.
 func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	aps := waitingHere(d, w)
-	if len(aps) == 0 && len(d.Plan) == 0 && len(d.Queue) == 0 && d.Goal == nil {
+	// The queue and the working line are the composer's, when it shows.
+	own := !composerShown(d, w)
+	queue := own && len(d.Queue) > 0
+	working := own && (d.Busy || d.Agent.Status == client.StatusRunning)
+	if len(aps) == 0 && len(d.Plan) == 0 && !queue && !working && d.Goal == nil {
 		return
 	}
 	pad := float32(24)
@@ -39,8 +44,11 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 			if len(d.Plan) > 0 {
 				planStrip(c, st, d.Plan)
 			}
-			if len(d.Queue) > 0 {
+			if queue {
 				queueTray(c, p, st, d, full)
+			}
+			if working {
+				workFallback(c, st, d) // worknow.go
 			}
 			if d.Goal != nil {
 				stripBox(c).Label(nui.T("Goal")).Children(func() { goalRow(c, p, st, d, full) })
@@ -193,10 +201,15 @@ func planStrip(c *ui.Context, st *state, plan []client.PlanEntry) {
 // or taken back for good. Paused (the turn was stopped), its head says so
 // with Resume.
 func queueTray(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, full bool) {
+	stripBox(c).Label(nui.T("Queued")).Padding(2, 0).Children(func() { queueLines(c, p, st, d, full) })
+}
+
+// queueLines are the queue tray's lines: its head, then a line a message.
+func queueLines(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, full bool) {
 	k := nui.Tok(c)
 	q := d.Queue
 	id := d.Agent.ID
-	stripBox(c).Label(nui.T("Queued")).Padding(2, 0).Children(func() {
+	{
 		stripRow(c).MinHeight(26).Children(func() {
 			paused := d.QueuePaused && !(d.SignIn != nil && d.SignIn.Held)
 			icon, head := "clock", nui.T("Queued")
@@ -226,5 +239,5 @@ func queueTray(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, f
 			}
 			queuedLine(c.Key("q"+q[i].ID), p, st, d, &q[i], i, len(q), full)
 		}
-	})
+	}
 }

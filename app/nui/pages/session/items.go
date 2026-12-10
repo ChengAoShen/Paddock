@@ -72,6 +72,13 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if len(st.earlier) > 0 {
 		items = append(append(make([]client.Item, 0, len(st.earlier)+len(shown)), st.earlier...), shown...)
 	}
+	// An answered approval is a mark on its call's row, not an item
+	// (approvalmarks.go): the rows (and a search) go without them, so the
+	// calls on either side fold into one run. all keeps them, for what
+	// reads the items as they came (older pages, the selection).
+	anchored := anchoredItems(ss, w)
+	all := items
+	items, st.marks = approvalMarks(items, anchored)
 	// A search covers the items, not what is drawn: those before the
 	// window are read a page at a time until it has all it can.
 	searching := false
@@ -80,7 +87,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		searching = st.find.q != "" && hasOlder && history && !st.noMore && st.find.pages < maxFindPages
 		if searching && !st.loadingOlder {
 			st.find.pages++
-			loadOlder(p, st, items)
+			loadOlder(p, st, all)
 		}
 	}
 	// The approval strip's Show goes to the approval's card (dock.go), as
@@ -93,12 +100,6 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 		st.apGo = ""
 	}
-	// An answered approval is a mark on its call's row, not an item
-	// (approvalmarks.go): the rows are built without them, so the calls on
-	// either side fold into one run. all keeps them, for what reads the
-	// items as they came (older pages, the selection, the strips).
-	all := items
-	items, st.marks = approvalMarks(items)
 	var rows []row
 	for _, h := range handedFrom(d, w) {
 		rows = append(rows, row{kind: rowHanded, it: &client.Item{ID: h.ID, Text: h.Name}, key: "\x00from" + h.ID})
@@ -115,7 +116,6 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 	}
 	sec := isSecretary(d.Agent)
-	anchored := anchoredItems(ss, w)
 	var heads map[int]*turn
 	var hidden map[int]bool
 	if !sec && p.App.Settings().FoldTurns {

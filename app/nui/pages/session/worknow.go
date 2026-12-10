@@ -30,12 +30,17 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		col = k.OrangeFG
 	}
 	// Basis 0: the line takes only the room the pills leave.
-	box := ui.Row(c).Gap(6).AlignItems(ui.Center).Justify(ui.End).MinWidth(0).Basis(0).Grow(1).Shrink(1).Label(nui.T("Work"))
+	box := ui.Row(c).Gap(6).AlignItems(ui.Center).Justify(ui.End)
 	if p.Phone {
-		box.Basis(-1).Grow(0).Shrink(0).Label(text)
+		box.Shrink(0).Label(text) // the dot (and Stop) at their own width
+	} else {
+		box.MinWidth(0).Basis(0).Grow(1).Shrink(1).Label(nui.T("Work"))
 	}
 	box.Children(func() {
-		line := ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Shrink(1).Tooltip(text)
+		line := ui.Row(c).Gap(6).AlignItems(ui.Center).Tooltip(text)
+		if !p.Phone {
+			line.MinWidth(0).Shrink(1)
+		}
 		line.Children(func() {
 			dot := ui.Box(c).Size(6, 6).Radius(3).Background(k.Accent).Shrink(0)
 			if col == k.OrangeFG {
@@ -49,7 +54,9 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		// With a draft the round button is Send: Stop is a small one here.
 		if !st.comp.empty() {
 			b := nui.IconBtn(c, "stop", nui.T("Stop"), 13).Shrink(0)
-			if !p.Phone {
+			if p.Phone {
+				b.MarginRight(4)
+			} else {
 				b.Tooltip(nui.T("Stop") + " (Esc)")
 			}
 			if b.Clicked() {
@@ -60,13 +67,49 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 }
 
 // stopBtn is the composer's round Stop while the agent works and nothing
-// is typed (Esc does the same).
-func stopBtn(c *ui.Context, p *nui.Page, d *client.SessionDetail) {
+// is typed (Esc does the same). Send turns into it under the pointer: a
+// second click before the pointer leaves (a double click) does not stop
+// the turn.
+func stopBtn(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	b := roundBtn(c, "stop", nui.T("Stop"), false)
 	if !p.Phone {
 		b.Tooltip(nui.T("Stop") + " (Esc)")
 	}
-	if b.Clicked() {
+	if b.Clicked() && !st.comp.stopHold {
 		control(p, d.Agent.ID, "cancel")
 	}
+	if !b.Hovered() {
+		st.comp.stopHold = false
+	}
+}
+
+// composerShown tells whether the conversation has its composer: not on
+// a hand-off's history, nor on a device that only views or approves.
+// Without it the dock keeps the working line and the queue.
+func composerShown(d *client.SessionDetail, w *client.Workspace) bool {
+	return !nui.IsHistory(d.Agent) && nui.Can(w, "full")
+}
+
+// queueOnComposer is the queue tray on the composer's top edge: as wide,
+// its top corners rounded, its bottom the composer's top.
+func queueOnComposer(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	k := nui.Tok(c)
+	ui.Column(c).FillWidth().MaxWidth(760).Radius(16, 16, 0, 0).Background(k.GlassBG).Border(1, k.GlassBorder).
+		MarginBottom(-1).Padding(2, 0).Label(nui.T("Queued")).Children(func() { queueLines(c, p, st, d, true) })
+}
+
+// workFallback is the working line where there is no composer to hold
+// it: a strip of its own, with no Stop (sending and stopping need full
+// permission).
+func workFallback(c *ui.Context, st *state, d *client.SessionDetail) {
+	k := nui.Tok(c)
+	c.After(time.Second)
+	text := workText(st.dir, d.Items, time.Now())
+	stripBox(c).Label(nui.T("Work")).Children(func() {
+		stripRow(c).Children(func() {
+			dot := ui.Box(c).Size(7, 7).Radius(4).Background(k.Accent).Shrink(0)
+			dot.Opacity(0.35 + 0.65*dot.Loop("pulse", 1400*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+			ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0).Tooltip(text)
+		})
+	})
 }

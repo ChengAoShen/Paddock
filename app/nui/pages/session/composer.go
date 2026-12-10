@@ -21,7 +21,10 @@ type composer struct {
 	ats     nui.Attachments
 	sel     int // the slash or mention menu's highlighted row
 	sending bool
-	sent    *sentMsg // the message last sent, until the Hub has it
+	// stopHold: Send was clicked and the round button became Stop under
+	// the pointer; Stop takes no click until the pointer has left it.
+	stopHold bool
+	sent     *sentMsg // the message last sent, until the Hub has it
 
 	// Asked by a key between frames, done by the next frame: insert the
 	// highlighted mention.
@@ -235,7 +238,16 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	stopped := a.Status == client.StatusStopped || a.Status == "exited"
 	working := a.Status == client.StatusRunning || d.Busy
 	outer.Children(func() {
+		// The messages queued sit on the composer's top edge, part of it
+		// (worknow.go).
+		queued := len(d.Queue) > 0
+		if queued {
+			queueOnComposer(c, p, st, d)
+		}
 		box := nui.Glass(c, ui.Column(c)).Radius(22).Padding(12, 12, 8, 16).Gap(8).FillWidth().MaxWidth(760)
+		if queued {
+			box.Radius(0, 0, 22, 22)
+		}
 		cp.ats.Drop(c, p.App, box)
 		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
 		// A narrow composer's pills are their icons (last frame's width).
@@ -315,12 +327,13 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 						break
 					}
 					if working && !cp.sending {
-						stopBtn(c, p, d) // worknow.go
+						stopBtn(c, p, st, d) // worknow.go
 						break
 					}
 					b := roundBtn(c, "arrow.up", nui.T("Send"), cp.sending || cp.empty())
 					b.Tooltip(nui.T("Send") + " (⏎)")
 					if b.Clicked() && !cp.sending && !cp.empty() {
+						cp.stopHold = true
 						send(p, st, d)
 					}
 				}
