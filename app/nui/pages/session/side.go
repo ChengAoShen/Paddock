@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +33,10 @@ type btwState struct {
 	sid     string
 	draft   string
 	sending bool
+	// pending is the question just asked, shown at once (with Answering…)
+	// until the side thread's own items have it: a new thread's agent
+	// takes a while to start, and its events follow.
+	pending string
 	err     string
 	list    ui.ListState
 	// items holds the side conversation's folds and Markdown (its item ids
@@ -107,7 +112,7 @@ func askSide(p *nui.Page, st *state, q string) {
 		return
 	}
 	id := st.id
-	st.btw.sending, st.btw.err = true, ""
+	st.btw.sending, st.btw.err, st.btw.pending = true, "", q
 	st.btw.list.ScrollToEnd()
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		so, err := sideOps(s)
@@ -118,6 +123,7 @@ func askSide(p *nui.Page, st *state, q string) {
 		p.App.Update(func() {
 			st.btw.sending = false
 			if err != nil {
+				st.btw.pending = ""
 				st.btw.err = nui.ErrText(err)
 				if st.btw.draft == "" {
 					st.btw.draft = q
@@ -128,6 +134,17 @@ func askSide(p *nui.Page, st *state, q string) {
 		})
 		return err
 	}, func() { reloadSide(p, st) })
+}
+
+// hasQuestion: the side thread's latest question is q (its prompt event
+// is in).
+func hasQuestion(items []client.Item, q string) bool {
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind == "user" {
+			return strings.TrimSpace(items[i].Text) == q
+		}
+	}
+	return false
 }
 
 // quoted is text as a Markdown quote, to edit and send.
@@ -226,6 +243,14 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	busy := b.sending
 	if side != nil {
 		items, busy = side.Items, busy || side.Busy
+	}
+	if b.pending != "" {
+		if hasQuestion(items, b.pending) {
+			b.pending = ""
+		} else {
+			items = append(slices.Clip(items), client.Item{ID: "btw-pending", Kind: "user", Text: b.pending})
+			busy = true
+		}
 	}
 	last := -1
 	for i := range items {
@@ -347,7 +372,7 @@ func clearSide(p *nui.Page, st *state) {
 		return so.EndSide(ctx, id)
 	}, func() {
 		reloadSide(p, st)
-		st.btw.sid, st.btw.items = "", nil
+		st.btw.sid, st.btw.items, st.btw.pending = "", nil, ""
 	})
 }
 

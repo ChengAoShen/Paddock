@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -240,4 +241,55 @@ func TestBtwPhoneSheet(t *testing.T) {
 		t.Errorf("phone sheet: %q", tt.Texts())
 	}
 	_ = nui.T
+}
+
+// coldSide is a Hub whose new side thread's agent is still starting: it
+// took the question, and none of the thread's events are in yet.
+type coldSide struct {
+	*client.Mock
+	asked bool
+}
+
+func (s *coldSide) AskSide(ctx context.Context, id string, in client.PromptInput) (string, error) {
+	s.asked = true
+	return id + "-side", nil
+}
+
+func (s *coldSide) Side(ctx context.Context, id string) (*client.SideThread, error) {
+	if !s.asked {
+		return nil, nil
+	}
+	return &client.SideThread{SessionID: id + "-side", Parent: id, Status: client.StatusStarting, Questions: 1}, nil
+}
+
+// The question shows in the panel at once, with Answering…, before the
+// side thread has said anything; its own item takes its place when it
+// comes.
+func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
+	var src *coldSide
+	a, _ := newAppOn(t, func(m *client.Mock) client.Source { src = &coldSide{Mock: m}; return src }, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	typeDraft(t, tt, "/btw what is it doing?")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !src.asked {
+		t.Fatal("not asked")
+	}
+	if !tt.HasText("what is it doing?") || !tt.HasText("Answering…") {
+		t.Fatalf("no question and waiting state at once: %q", tt.Texts())
+	}
+	tt.Frame()
+	if !tt.HasText("what is it doing?") || !tt.HasText("Answering…") {
+		t.Fatalf("the question went before the thread had it: %q", tt.Texts())
+	}
+	st := states["a-lead"]
+	if st.btw.pending == "" {
+		t.Fatal("nothing pending")
+	}
+	// The thread's own item comes: the echo gives way to it.
+	items := []client.Item{{ID: "s-1", Kind: "user", Text: "what is it doing?"}}
+	if hasQuestion(items, st.btw.pending) != true || hasQuestion(nil, st.btw.pending) {
+		t.Error("hasQuestion")
+	}
 }
