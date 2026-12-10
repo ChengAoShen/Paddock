@@ -122,9 +122,10 @@ func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, widt
 func tasksSheet(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	k := nui.Tok(c)
 	nui.GuardDialog(c, &st.bg.open, nil, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.ScrimSoft).Justify(ui.End).AlignItems(ui.Stretch)
+		backdrop.Background(k.ScrimSoft)
+		nui.PhoneSheet(c, backdrop, panel)
 		_, h := c.Size()
-		panel.MaxHeight(h*.8).Radius(18, 18, 0, 0).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(nui.T("Background tasks"))
+		panel.MaxHeight(h*.8).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(nui.T("Background tasks"))
 		panel.Children(func() { tasksPanel(c, p, st, d) })
 	})
 }

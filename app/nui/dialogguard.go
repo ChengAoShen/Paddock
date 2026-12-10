@@ -76,7 +76,10 @@ func GuardDialog(c *ui.Context, open *bool, opts []DialogOpt, fn func(backdrop, 
 	}
 	protect := justActivated(c)
 	o, closed := true, false
-	p := ui.DialogBase(c, &o, func(backdrop, panel ui.Element) { fn(backdrop, panel, &closed) })
+	p := ui.DialogBase(c, &o, func(backdrop, panel ui.Element) {
+		phoneFit(c, backdrop, panel)
+		fn(backdrop, panel, &closed)
+	})
 	switch {
 	case closed:
 		*open = false
@@ -93,4 +96,29 @@ func GuardDialog(c *ui.Context, open *bool, opts []DialogOpt, fn func(backdrop, 
 		}
 	}
 	return p
+}
+
+// phoneFit keeps a dialog in a phone's window inside what the system
+// leaves free (the bars, the home indicator, the keyboard; the dialogs
+// draw over the whole window), and no wider than the window. fn may change
+// both after (PhoneSheet does).
+func phoneFit(c *ui.Context, backdrop, panel ui.Element) {
+	ww, _ := c.Size()
+	if ww > phoneSheetW {
+		return
+	}
+	t, r, b, l := c.SafeArea()
+	backdrop.Padding(t, r, b, l)
+	panel.MaxWidth(ww - r - l - 32)
+}
+
+// PhoneSheet makes a dialog a sheet from the bottom of a phone's window:
+// the window's width, its top corners round, its background reaching the
+// bottom edge and its content above what the system draws there (the home
+// indicator, the keyboard), as the conversation's composer is.
+func PhoneSheet(c *ui.Context, backdrop, panel ui.Element) {
+	ww, _ := c.Size()
+	_, r, b, l := c.SafeArea()
+	backdrop.Justify(ui.End).AlignItems(ui.Stretch).PaddingBottom(0)
+	panel.Width(ww-r-l).MaxWidth(ww-r-l).Radius(18, 18, 0, 0).PaddingBottom(b)
 }

@@ -73,6 +73,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	if b := hd.LayoutBounds(); b.W > 0 {
 		width = b.W
 	}
+	if p.Phone {
+		hd.Gap(8).Padding(12) // the switch, the side question and the ⋯ beside the name
+	}
 	if st.head.col == "focused" {
 		hd.Background(k.AccentSoft.Alpha(.6)) // the focused column, quietly
 	}
@@ -109,6 +112,12 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		}
 		sec := bare(a) // secretary.go, advisor.go: none of a worktree's tools
 		narrow := !p.Phone && width < 600 && full && !sec && !isSecretary(a) && !isAdvisor(a)
+		// A phone under 360 wide (320, an iPhone SE's) keeps the name and
+		// Chat | Changes in the row: Background and Side question go to the
+		// ⋯, as in a narrow column.
+		if p.Phone && width < 360 && full && !sec && !isSecretary(a) && !isAdvisor(a) {
+			narrow = true
+		}
 		st.head.narrow = narrow
 		if term, ok := p.App.Backend().(nui.Terminals); ok && !p.Phone && width >= 600 && !sec {
 			view := "conversation"
@@ -148,6 +157,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				side = !side
 			}
 		}
+		if p.Phone && !sec {
+			headSwitch(c, st)
+		}
 		if !sec && !narrow {
 			sideButton(c, p, st, width) // side.go
 		}
@@ -161,6 +173,43 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	})
 	if cf := st.head.confirm; cf != nil {
 		confirmView(c, st, cf)
+	}
+}
+
+// headSwitch is a phone's Chat | Changes, in the header's row beside the
+// side question: 28 high as the row's other buttons. The name gives way
+// to it (it truncates), and under 360 wide Background and Side question
+// go to the ⋯ (header).
+func headSwitch(c *ui.Context, st *state) {
+	k := nui.Tok(c)
+	opts := nui.Opts("chat", nui.T("Chat"), "changes", nui.T("Changes"))
+	at := 0
+	if st.phoneTab == "changes" {
+		at = 1
+	}
+	was := at
+	seg := ui.SegmentedBase(c, &at, len(opts))
+	nui.Frost(c, seg.Track.Height(28).Padding(2).Gap(2).Radius(nui.RBtn).Shrink(0)).Label(nui.T("Chat") + " / " + nui.T("Changes")).Children(func() {
+		for i, o := range opts {
+			s := seg.Segment(i).Height(24).Padding(0, 8).Radius(nui.RBtn - 2).Label(o.Label)
+			on := i == at
+			if on {
+				s.Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow)
+			}
+			s.Children(func() {
+				col := k.Text2
+				if on {
+					col = k.Text
+				}
+				t := ui.Text(c, o.Label).FontSize(nui.FSSm).SingleLine().TextColor(col)
+				if on {
+					t.FontWeight(600)
+				}
+			})
+		}
+	})
+	if at != was && at >= 0 && at < len(opts) {
+		st.phoneTab = opts[at].Value
 	}
 }
 
@@ -232,7 +281,9 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 	// The room is the name column's (stable whatever the line holds); the
 	// context use's width its own when last shown.
 	showRoute := a.Role != client.RoleSubagent
-	fit, whole := st.head.metaRoom > 0 && width >= 520, true
+	// A phone's row has its buttons beside the name: there too the words
+	// are whole or left out.
+	fit, whole := st.head.metaRoom > 0 && (width >= 520 || p.Phone), true
 	if fit {
 		budget := st.head.metaRoom - st.head.ctxW - 8
 		if showRoute {
@@ -261,7 +312,10 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 			if fit && !whole {
 				rt = a.ProgramName + " · " + tip + "\n\n" + rt
 			}
-			ui.Text(c, nui.RouteLabel(a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0).Tooltip(rt)
+			route := ui.Text(c, nui.RouteLabel(a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0).Tooltip(rt)
+			if p.Phone {
+				route.Shrink(1) // a phone's header row has its buttons: the words give way
+			}
 		}
 		cx := ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0)
 		cx.Children(func() {
@@ -507,7 +561,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			if n := len(d.Files); n > 0 {
 				changes += fmt.Sprintf(" · %d", n)
 			}
-			if nui.MenuLine(m.Item(changes).Checked(side), "sidebar.right", changes, "").Chosen() {
+			if !p.Phone && nui.MenuLine(m.Item(changes).Checked(side), "sidebar.right", changes, "").Chosen() {
 				side = !side
 			}
 			if nui.MenuLine(m.Item(nui.T("Side question")).Checked(st.btw.open), "bubble", nui.T("Side question"), "").Chosen() {

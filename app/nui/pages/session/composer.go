@@ -242,7 +242,6 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		pillLevel = pillsFor(c, p, d, box.LayoutBounds().W-30, stopped) // in its padding and rim
 		pillNarrow = pillLevel >= 3
 		box.Children(func() {
-			menus(c, p, st, d, w)
 			nui.AttachmentsView(c, &cp.ats)
 			input(c, p, st, d, stopped, working)
 			row := ui.Row(c).Gap(8).MinWidth(0)
@@ -314,6 +313,7 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 			})
 		})
+		menus(c, p, st, d, w, box)
 	})
 }
 
@@ -508,9 +508,12 @@ func input(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, stopp
 	})
 }
 
-// menus are the slash commands and the mentions matching the draft.
-func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	k := nui.Tok(c)
+// menus are the slash commands and the mentions matching the draft: a
+// panel over the conversation on the composer's top edge, as wide as the
+// composer, scrolling when its rows are more than the room above it (the
+// box keeps its height; on a phone the keyboard stays under the box). A
+// press outside it or Escape closes it for this text.
+func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, box ui.Element) {
 	cp := &st.comp
 	cmds := slashCommands(cp.text, d.Commands)
 	if cp.dismissed == cp.text {
@@ -520,64 +523,88 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 		return
 	}
 	n := len(cp.mentions) + len(cp.fileHits)
-	// As wide as its longest row needs, up to the composer's own width: a
-	// command's description is cut only where there is no more room.
-	nui.Card(c).Padding(4).Gap(1).MaxWidth(720).Children(func() {
-		if len(cmds) > 0 {
-			for i, cmd := range cmds {
-				o := ui.ButtonBase(c.Key(cmd.Name)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("/" + cmd.Name)
-				if i == cp.sel%len(cmds) {
-					o.Background(k.AccentSoft)
-				} else if o.Hovered() {
-					o.Background(k.Hover)
-				}
-				name := cmd.Name
-				if o.Clicked() {
-					cp.text = "/" + name + " "
-				}
-				o.Children(func() {
-					ui.Text(c, "/"+cmd.Name).Font(nui.Mono).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Shrink(0)
-					ui.Text(c, cmd.Description).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
-					if cmd.Name == btwCmd { // Paddock's, not the agent's
-						ui.Text(c, "Paddock").FontSize(nui.FS2xs).TextColor(k.AccentInk).Padding(1, 6).Radius(6).Background(k.AccentSoft).Shrink(0)
-					}
-				})
-			}
-			return
+	bw := box.Bounds() // last frame's
+	if bw.W <= 0 {
+		return
+	}
+	top, _, _, _ := c.SafeArea()
+	room := min(280, bw.Y-top-8)
+	k := nui.Tok(c)
+	ui.Overlay(c, func() {
+		// Opaque: the conversation under it does not show through its rows.
+		panel := ui.Column(c).Width(bw.W).MaxHeight(max(room, 88)).Radius(nui.RCard).Clip().
+			Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .14)).
+			AttachTo(box, ui.AnchorTopLeft, ui.AnchorBottomLeft).MarginBottom(6).Label(nui.T("Commands and mentions"))
+		if panel.PressedOutside() {
+			cp.dismissed = cp.text
 		}
-		for i, a := range cp.mentions {
-			o := ui.ButtonBase(c.Key(a.ID)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("@" + nui.RoleName(a))
-			if i == cp.sel%n {
-				o.Background(k.AccentSoft)
-			} else if o.Hovered() {
-				o.Background(k.Hover)
-			}
-			if o.Clicked() {
-				cp.sel, cp.pickMention = i, true
-			}
-			o.Children(func() {
-				nui.Mark(c, a.Icon, a.ProgramName, 18)
-				ui.Text(c, "@"+nui.RoleName(a)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Shrink(0)
-				ui.Text(c, a.ProgramName).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
+		panel.Children(func() {
+			nui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
+				ui.Column(c).Padding(4).Gap(1).Children(func() { menuRows(c, st, cmds, n) })
 			})
-		}
-		for j, f := range cp.fileHits {
-			i := len(cp.mentions) + j
-			o := ui.ButtonBase(c.Key("f:"+f)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("@" + f)
-			if i == cp.sel%n {
-				o.Background(k.AccentSoft)
-			} else if o.Hovered() {
-				o.Background(k.Hover)
-			}
-			if o.Clicked() {
-				cp.sel, cp.pickMention = i, true
-			}
-			o.Children(func() {
-				nui.Icon(c, "doc", 14).TextColor(k.Text3)
-				ui.Text(c, f).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1)
-			})
-		}
+		})
 	})
+}
+
+// menuRows are the rows of the composer's menu: the commands, or the
+// agents and the files a mention may name.
+func menuRows(c *ui.Context, st *state, cmds []client.Command, n int) {
+	k := nui.Tok(c)
+	cp := &st.comp
+	if len(cmds) > 0 {
+		for i, cmd := range cmds {
+			o := ui.ButtonBase(c.Key(cmd.Name)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("/" + cmd.Name)
+			if i == cp.sel%len(cmds) {
+				o.Background(k.AccentSoft)
+			} else if o.Hovered() {
+				o.Background(k.Hover)
+			}
+			name := cmd.Name
+			if o.Clicked() {
+				cp.text = "/" + name + " "
+			}
+			o.Children(func() {
+				ui.Text(c, "/"+cmd.Name).Font(nui.Mono).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Shrink(0)
+				ui.Text(c, cmd.Description).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
+				if cmd.Name == btwCmd { // Paddock's, not the agent's
+					ui.Text(c, "Paddock").FontSize(nui.FS2xs).TextColor(k.AccentInk).Padding(1, 6).Radius(6).Background(k.AccentSoft).Shrink(0)
+				}
+			})
+		}
+		return
+	}
+	for i, a := range cp.mentions {
+		o := ui.ButtonBase(c.Key(a.ID)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("@" + nui.RoleName(a))
+		if i == cp.sel%n {
+			o.Background(k.AccentSoft)
+		} else if o.Hovered() {
+			o.Background(k.Hover)
+		}
+		if o.Clicked() {
+			cp.sel, cp.pickMention = i, true
+		}
+		o.Children(func() {
+			nui.Mark(c, a.Icon, a.ProgramName, 18)
+			ui.Text(c, "@"+nui.RoleName(a)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Shrink(0)
+			ui.Text(c, a.ProgramName).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
+		})
+	}
+	for j, f := range cp.fileHits {
+		i := len(cp.mentions) + j
+		o := ui.ButtonBase(c.Key("f:"+f)).Padding(6, 8).Gap(8).Radius(6).Justify(ui.Start).Label("@" + f)
+		if i == cp.sel%n {
+			o.Background(k.AccentSoft)
+		} else if o.Hovered() {
+			o.Background(k.Hover)
+		}
+		if o.Clicked() {
+			cp.sel, cp.pickMention = i, true
+		}
+		o.Children(func() {
+			nui.Icon(c, "doc", 14).TextColor(k.Text3)
+			ui.Text(c, f).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1)
+		})
+	}
 }
 
 // send sends the draft and what is attached; the composer empties at once

@@ -33,9 +33,9 @@ func detail(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it clien
 		panel.Clip().Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, .25)).Label(it.Name)
 		switch {
 		case ww <= 500:
-			_, _, sb, _ := c.SafeArea()
-			backdrop.Background(k.Scrim).Justify(ui.End).AlignItems(ui.Stretch)
-			panel.Width(ww).MaxHeight(wh*.9).Radius(18, 18, 0, 0).PaddingBottom(sb)
+			backdrop.Background(k.Scrim)
+			nui.PhoneSheet(c, backdrop, panel)
+			panel.MaxHeight(wh * .9)
 		default:
 			backdrop.Background(k.ScrimSoft).AlignItems(ui.End).Padding(nui.InsetPx)
 			panel.Width(min(sheetW, ww-2*nui.InsetPx)).Height(wh - 2*nui.InsetPx).Radius(nui.RPanel)

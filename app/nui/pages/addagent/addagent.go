@@ -126,9 +126,10 @@ func View(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	}
 	k := nui.Tok(c)
 	nui.GuardDialog(c, &s.open, []nui.DialogOpt{busy}, func(backdrop, panel ui.Element, closed *bool) {
-		backdrop.Background(k.Scrim).Justify(ui.End).AlignItems(ui.Stretch)
+		backdrop.Background(k.Scrim)
+		nui.PhoneSheet(c, backdrop, panel) // its Start above the home indicator
 		_, h := c.Size()
-		panel.MaxHeight(h*.92).Radius(18, 18, 0, 0).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(title)
+		panel.MaxHeight(h*.92).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(title)
 		ui.Row(c).Padding(14, 14, 6, 20).Gap(8).Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).Bold().TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
 			if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Size(44, 44).Clicked() {

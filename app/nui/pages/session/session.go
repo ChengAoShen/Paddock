@@ -251,7 +251,7 @@ func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 func frame(c *ui.Context, p *nui.Page, body func()) {
 	if p.Phone {
 		ui.Column(c).Grow(1).Children(func() {
-			phoneBack(c, p, nil)
+			phoneBack(c, p)
 			body()
 		})
 		return
@@ -307,19 +307,16 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	})
 }
 
-// phone is the session on a phone: a back bar with Chat and Changes, the
-// header, then the conversation and its composer, or the changes.
+// phone is the session on a phone: a back bar (where the system's bar has
+// no back button), the header with Chat and Changes in it, then the
+// conversation and its composer, or the changes.
 func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
 	ui.Column(c).Grow(1).MinHeight(0).Background(k.SheetBG).Children(func() {
 		if bare(d.Agent) {
 			st.phoneTab = "chat"
-			phoneBack(c, p, nil)
-		} else {
-			phoneBack(c, p, func() {
-				nui.Seg(c, &st.phoneTab, nui.Opts("chat", nui.T("Chat"), "changes", nui.T("Changes")))
-			})
 		}
+		phoneBack(c, p)
 		header(c, p, st, d, w)
 		if st.phoneTab == "changes" {
 			nui.Scroll(c).Grow(1).Children(func() { changes(c, p, st, d) })
@@ -329,33 +326,26 @@ func phone(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 	})
 }
 
-// phoneBack is the phone's back bar (.backbar), with what goes at its end.
-func phoneBack(c *ui.Context, p *nui.Page, end func()) {
+// phoneBack is the phone's back bar (.backbar), where the system's bar has
+// no back button: without that bar, or for a conversation opened with
+// nothing behind it. Chat and Changes are in the header (headSwitch).
+func phoneBack(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
-	// The system's bar has the back button, but for a conversation opened
-	// with nothing behind it.
-	own := !p.SystemBar || !p.Router.CanGoBack()
-	if !own && end == nil {
+	if p.SystemBar && p.Router.CanGoBack() {
 		return
 	}
 	ui.Row(c).Height(52).Padding(0, 12, 0, 8).Gap(8).Shrink(0).Children(func() {
-		if own {
-			b := ui.ButtonBase(c).Height(40).Padding(0, 4).Gap(2).TextColor(k.AccentInk).Label(nui.T("Back"))
-			b.Children(func() {
-				nui.Icon(c, "chevron.left", 18)
-				ui.Text(c, nui.T("Back")).FontSize(16)
-			})
-			if b.Clicked() {
-				if p.Router.CanGoBack() {
-					p.Back()
-				} else {
-					p.Replace("/sessions")
-				}
+		b := ui.ButtonBase(c).Height(40).Padding(0, 4).Gap(2).TextColor(k.AccentInk).Label(nui.T("Back"))
+		b.Children(func() {
+			nui.Icon(c, "chevron.left", 18)
+			ui.Text(c, nui.T("Back")).FontSize(16)
+		})
+		if b.Clicked() {
+			if p.Router.CanGoBack() {
+				p.Back()
+			} else {
+				p.Replace("/sessions")
 			}
-		}
-		ui.Spacer(c)
-		if end != nil {
-			end()
 		}
 	})
 }
