@@ -462,6 +462,15 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 				windowLine(c.Key(i), q, a, color, rest)
 			}
 		})
+		if s := nui.CreditsText(a.Credits); s != "" {
+			tip := nui.T("With no credits left, a used-up window rests the account until it renews.")
+			col := k.Text3
+			if a.OnCredits() {
+				tip = nui.T("Once a window is used up, ChatGPT spends these credits and Paddock keeps using the account.")
+				col = k.Text2
+			}
+			ui.Text(c, s).FontSize(nui.FSXs).TextColor(col).SingleLine().Tooltip(tip)
+		}
 		if rest && a.RestWhy != "" {
 			ui.Text(c, restReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
 		}

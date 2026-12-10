@@ -2,9 +2,11 @@ package nui
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -254,6 +256,23 @@ func QuotaWindowName(w client.QuotaWindow) string {
 		name += " · " + T(w.Scope)
 	}
 	return name
+}
+
+// CreditsText is what an account holds besides its windows (a ChatGPT
+// account's credits), for its card and Routing: "Credits · 350 left",
+// "Credits · unlimited", "Credits · none left"; "" when nothing is told.
+func CreditsText(cr *client.Credits) string {
+	switch {
+	case cr == nil:
+		return ""
+	case cr.Unlimited:
+		return T("Credits · unlimited")
+	case cr.Told && cr.Balance > 0:
+		return T("Credits · {0} left", strconv.FormatFloat(math.Round(cr.Balance*100)/100, 'f', -1, 64))
+	case cr.On:
+		return T("Credits · some left")
+	}
+	return T("Credits · none left")
 }
 
 // Money is a cost (lib.ts money): "$5.21", "$120".

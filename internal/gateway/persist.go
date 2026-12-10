@@ -175,6 +175,9 @@ func mergeSnap(a, b pool.Snapshot) pool.Snapshot {
 	if out.QuotaError == "" {
 		out.QuotaError = b.QuotaError
 	}
+	if out.Credits == nil {
+		out.Credits = b.Credits
+	}
 	return out
 }
 
