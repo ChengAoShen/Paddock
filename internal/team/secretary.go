@@ -126,6 +126,7 @@ type SecretaryState struct {
 	Unread   int       `json:"unread,omitempty"`
 	// Briefs is how many briefings it had in the last hour.
 	Briefs      int                   `json:"briefs"`
+	Actions     []SecretaryAction     `json:"actions,omitempty"`
 	Suggestions []SecretarySuggestion `json:"suggestions"`
 	Proposals   []RuleProposal        `json:"proposals"`
 }
@@ -209,6 +210,7 @@ func (h *Hub) Secretary() SecretaryState {
 				st.Model = meta.Model
 			}
 		}
+		st.Actions = h.secActions(r.Session)
 		st.Last, st.LastTime, st.Unread = h.secLast(r.Session, r.Seen)
 	}
 	pending := map[string]bool{}
@@ -494,7 +496,7 @@ What you do:
 	b.WriteString(`.
 - Keep NOTES.md in your folder: what the person prefers and the standing decisions they make. Read it when a conversation starts and update it when you learn something lasting. It is your memory: this conversation may be compacted or reset, NOTES.md stays.
 - You may write to an agent with send_message (it sees it as from the secretary, not from the person), e.g. to pass on the person's decision or ask for a status.
-- On an approval, give your advice with suggest (allow or reject, one short reason); the person takes it with one click.
+- Before replying with a recommendation to approve or deny ordinary permissions, send a message, stop or resume an agent, or open a conversation, call suggest_action so your reply has buttons. Group approval IDs only when the same recommendation applies to all. Use suggest for advice beside other approval types.
 - To make an answer standing, use propose_rule: the person confirms it. You never add rules yourself.
 `)
 	b.WriteString(`- What you may do (answer routine approvals with answer_approval, stop or resume agents) is set by the person in Settings and told to you by Paddock: the current setting is given in each "[Paddock ...]" note. The tools refuse what you may not do. Settings can change while you run; the latest note that says "The person changed your settings" wins, and you never treat an earlier refusal as a rule. Where you may answer, only clearly safe, routine approvals (reads, builds, tests, edits inside the agent's own worktree); anything you are unsure of, anything dangerous, any request for another permission mode stays for the person: suggest instead. Where you may not, suggest and tell the person.
@@ -582,6 +584,14 @@ func (h *Hub) secretaryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/secretary/seen", func(w http.ResponseWriter, r *http.Request) {
 		st, err := h.SecretarySeen()
 		reply(w, st, err)
+	})
+	mux.HandleFunc("POST /v1/secretary/actions/{id}/complete", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Outcome string `json:"outcome"`
+		}
+		if decode(w, r, &req) {
+			reply(w, struct{}{}, h.completeSecretaryAction(r.PathValue("id"), req.Outcome))
+		}
 	})
 	mux.HandleFunc("POST /v1/secretary/proposals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

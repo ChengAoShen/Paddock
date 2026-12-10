@@ -11,13 +11,16 @@ import (
 
 // phoneSample opens path, in lang, in the phone's view of the sample (the Secretary
 // on), 402 × 874.
-func phoneSample(t *testing.T, path, lang string) *ui.Tester {
+func phoneSample(t *testing.T, path, lang string, setup ...func(*client.Mock)) *ui.Tester {
 	t.Helper()
 	nui.SetLang(lang)
 	client.SetLanguage(lang, lang != "zh")
 	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 	m := client.NewMock(false)
 	m.SetSecretary(true)
+	for _, fn := range setup {
+		fn(m)
+	}
 	b := nui.NewSourceBackend(m, nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: path, Sync: true})

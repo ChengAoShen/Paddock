@@ -20,19 +20,21 @@ import (
 
 func (h *Hub) secretaryCall(ctx context.Context, me store.Session, tool string, args json.RawMessage) (mcpbus.Result, error) {
 	var a struct {
-		Session  string          `json:"session"`
-		Limit    int             `json:"limit"`
-		To       string          `json:"to"`
-		Text     string          `json:"text"`
-		Approval string          `json:"approval_id"`
-		Decision string          `json:"decision"`
-		Reason   string          `json:"reason"`
-		Answers  map[string]any  `json:"answers"`
-		Tool     string          `json:"tool"`
-		Pattern  string          `json:"pattern"`
-		Project  string          `json:"project"`
-		Agent    string          `json:"agent"`
-		Extra    json.RawMessage `json:"-"`
+		Action      string          `json:"action"`
+		ApprovalIDs []string        `json:"approval_ids"`
+		Session     string          `json:"session"`
+		Limit       int             `json:"limit"`
+		To          string          `json:"to"`
+		Text        string          `json:"text"`
+		Approval    string          `json:"approval_id"`
+		Decision    string          `json:"decision"`
+		Reason      string          `json:"reason"`
+		Answers     map[string]any  `json:"answers"`
+		Tool        string          `json:"tool"`
+		Pattern     string          `json:"pattern"`
+		Project     string          `json:"project"`
+		Agent       string          `json:"agent"`
+		Extra       json.RawMessage `json:"-"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return mcpbus.Errorf("bad arguments: %v", err), nil
@@ -51,6 +53,8 @@ func (h *Hub) secretaryCall(ctx context.Context, me store.Session, tool string, 
 		return h.secSend(me, a.To, a.Text)
 	case "suggest":
 		return h.secSuggest(me.ID, a.Approval, a.Decision, a.Reason)
+	case "suggest_action":
+		return h.secSuggestAction(me.ID, a.Action, a.ApprovalIDs, a.Decision, a.Session, a.Text, a.Reason)
 	case "answer_approval":
 		if cfg.Act != SecretaryAnswer {
 			return mcpbus.Errorf("refused: the person lets you advise only (Settings › Secretary); use suggest"), nil

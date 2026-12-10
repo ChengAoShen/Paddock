@@ -53,8 +53,23 @@ type Secretary struct {
 	LastTime time.Time `json:"last_time,omitzero"`
 	Unread   int       `json:"unread,omitempty"`
 	// Briefs is how many briefings it had this hour.
-	Briefs    int            `json:"briefs,omitempty"`
-	Proposals []RuleProposal `json:"proposals,omitempty"`
+	Briefs    int               `json:"briefs,omitempty"`
+	Actions   []SecretaryAction `json:"actions,omitempty"`
+	Proposals []RuleProposal    `json:"proposals,omitempty"`
+}
+
+// SecretaryAction is a proposal for the person to carry out.
+type SecretaryAction struct {
+	ID          string    `json:"id"`
+	Action      string    `json:"action"`
+	ApprovalIDs []string  `json:"approval_ids,omitempty"`
+	Decision    string    `json:"decision,omitempty"`
+	Session     string    `json:"session,omitempty"`
+	Target      string    `json:"target,omitempty"`
+	Text        string    `json:"text,omitempty"`
+	Reason      string    `json:"reason"`
+	Created     time.Time `json:"created"`
+	Outcome     string    `json:"outcome,omitempty"`
 }
 
 // SecretarySuggestion is the secretary's advice on an approval.
@@ -204,4 +219,13 @@ func (l *Live) secretaryAgent(ctx context.Context, w *Workspace, id string) (Age
 		ProgramName: nonEmpty(name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model), Device: l.machine(),
 		Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, Mode: s.PermissionMode, Status: st, Dir: s.Dir,
 		Turns: s.Turns, Started: s.Created, Updated: s.Updated, AutoCompact: s.AutoCompact}, true
+}
+
+// SecretaryActionRecorder saves a completed suggestion for all of the person's devices.
+type SecretaryActionRecorder interface {
+	CompleteSecretaryAction(ctx context.Context, id, outcome string) error
+}
+
+func (l *Live) CompleteSecretaryAction(ctx context.Context, id, outcome string) error {
+	return l.agentd.do(ctx, "POST", "/v1/secretary/actions/"+id+"/complete", map[string]string{"outcome": outcome}, nil)
 }

@@ -37,7 +37,8 @@ func init() {
 // by session id), so a draft and the folds opened survive going elsewhere
 // and coming back, as the web keeps them in the page.
 type state struct {
-	id string
+	secretaryOutcomes map[string]string
+	id                string
 	// dir is the session's directory: paths under it show without it.
 	dir string
 	// marks are the answered approvals on their calls' rows, by item id

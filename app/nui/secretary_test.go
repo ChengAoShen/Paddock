@@ -269,3 +269,65 @@ func TestSecretaryQuietCalls(t *testing.T) {
 	}
 	nui.SetLang("en")
 }
+
+func TestSecretaryConversationApproval(t *testing.T) {
+	nui.SetLang("en")
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	a, b := newApp(t, "/session/"+client.MockSecretaryID)
+	m := mockOf(t, b)
+	m.SetSecretary(true)
+	m.SetSecretaryActionSample()
+	tt := ui.NewTester(a.View, 1440, 900)
+	for range 4 {
+		tt.Frame()
+	}
+	if !tt.HasText("Approve once") || !tt.HasText("Deny") {
+		t.Fatalf("approval actions missing: %q", tt.Texts())
+	}
+	if err := tt.Click("Approve once"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	w, _ := m.Workspace(context.Background())
+	for _, ap := range w.Approvals {
+		if ap.ID == "ap-1" {
+			t.Fatal("suggestion did not answer ap-1")
+		}
+	}
+	if !tt.HasText("Suggestion approved") {
+		t.Fatalf("approval result missing: %q", tt.Texts())
+	}
+}
+
+func TestSecretaryConversationApprovalAnsweredElsewhere(t *testing.T) {
+	nui.SetLang("en")
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	a, b := newApp(t, "/session/"+client.MockSecretaryID)
+	m := mockOf(t, b)
+	m.SetSecretary(true)
+	m.SetSecretaryActionSample()
+	if err := m.Answer(context.Background(), "ap-1", "reject_once"); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.View, 1440, 900)
+	for range 4 {
+		tt.Frame()
+	}
+	if !tt.HasText("Approvals already answered") || tt.HasText("Approve once") || tt.HasText("Deny") {
+		t.Fatalf("already answered card: %q", tt.Texts())
+	}
+}
+
+func TestSecretaryConversationApprovalPhoneTargets(t *testing.T) {
+	tt := phoneSample(t, "/session/"+client.MockSecretaryID, "zh", (*client.Mock).SetSecretaryActionSample)
+	for _, label := range []string{"Approve once", "Deny"} {
+		el, ok := tt.AccessByRole(ui.RoleButton, nui.T(label))
+		if !ok || el.Bounds.H < 44 || el.Bounds.W < 44 {
+			t.Errorf("%q needs a 44 × 44 touch target: %+v, found %v", label, el.Bounds, ok)
+		}
+	}
+}

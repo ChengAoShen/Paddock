@@ -291,3 +291,32 @@ func (m *Mock) secretaryReplyLocked(id, text string) {
 		s.Unread++
 	}
 }
+
+// SetSecretaryActionSample adds an approval suggestion to the sample conversation.
+func (m *Mock) SetSecretaryActionSample() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.st.ws.Secretary
+	if s == nil || s.Session == "" {
+		return
+	}
+	s.Actions = []SecretaryAction{{ID: fmt.Sprintf("sa-mock-%d", time.Now().UnixNano()), Action: "approval", ApprovalIDs: []string{"ap-1"}, Decision: "allow",
+		Reason: zh(mockSuggestAllow), Created: s.LastTime.Add(-time.Second)}}
+	m.notify(Change{Kind: "workspace"})
+}
+
+func (m *Mock) CompleteSecretaryAction(_ context.Context, id, outcome string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.st.ws.Secretary; s != nil {
+		for i, card := range s.Actions {
+			if card.ID == id {
+				s.Actions = append([]SecretaryAction(nil), s.Actions...)
+				s.Actions[i].Outcome = outcome
+				m.notify(Change{Kind: "workspace"})
+				return nil
+			}
+		}
+	}
+	return ErrUnsupported
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 )
 
@@ -20,7 +21,7 @@ func TestPageShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	only := os.Getenv("NUI_SHOTS_ONLY")
-	pages := []string{"/devices", "/devices?area=phones", "/browser", "/sessions", "/new", "/rules", "/settings", "/session/a-backend", "/quotas", "/routing"}
+	pages := []string{"/devices", "/devices?area=phones", "/browser", "/sessions", "/new", "/rules", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
 	for _, path := range pages {
 		if only != "" && !strings.Contains(path, only) {
 			continue
@@ -31,8 +32,15 @@ func TestPageShots(t *testing.T) {
 		}{{"zh-1440", "zh", 1440, 900}, {"zh-1000", "zh", 1000, 800}, {"en-1440", "en", 1440, 900}} {
 			name := strings.NewReplacer("/", "-", "?", "-", "=", "-").Replace(strings.TrimPrefix(path, "/")) + "-" + v.name
 			t.Run(name, func(t *testing.T) {
-				a, _ := newApp(t, path)
+				a, b := newApp(t, path)
 				a.SaveSettings(func(s *nui.Settings) { s.Language = v.lang })
+				if path == "/session/secretary" {
+					client.SetLanguage(v.lang, v.lang != "zh")
+					t.Cleanup(func() { client.SetLanguage("en", true) })
+					m := mockOf(t, b)
+					m.SetSecretary(true)
+					m.SetSecretaryActionSample()
+				}
 				tt := ui.NewTesterWith(a.View, v.w, v.h, ui.TesterOptions{})
 				tt.SetScale(2)
 				for range 4 {

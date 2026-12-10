@@ -81,6 +81,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	anchored := anchoredItems(ss, w)
 	all := items
 	items, st.marks = approvalMarks(items, anchored)
+	var secretaryCards map[string][]client.SecretaryAction
+	if isSecretary(d.Agent) && w != nil && w.Secretary != nil && w.Secretary.Session == d.Agent.ID {
+		secretaryCards = secretaryCardsByReply(all, w.Secretary.Actions)
+	}
 	// A search covers the items, not what is drawn: those before the
 	// window are read a page at a time until it has all it can.
 	searching := false
@@ -282,7 +286,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					}
 				})
 			case rowItem:
-				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full, r.imageDetail)
+				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full, r.imageDetail, secretaryCards[r.it.ID])
 			case rowImageRun:
 				column(c, func() { imageRunCard(c, p, st, r.key, r.run) })
 			case rowSecRun:
@@ -430,7 +434,7 @@ func splittable(it *client.Item) bool {
 // its own 1.6 the point of "44." fell to a line of its own.
 const mdListIndent = 2.2
 
-func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full, imageDetail bool) {
+func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full, imageDetail bool, cards []client.SecretaryAction) {
 	k := nui.Tok(c)
 	ui.Column(c).AlignItems(ui.Center).Children(func() {
 		col := ui.Column(c).FillWidth().MaxWidth(760).Gap(16)
@@ -504,6 +508,9 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				card(c).Children(func() { toolRow(c, p, st, it.ID, it.Tool, it.Duration, 36, true) })
 			} else {
 				itemView(c, p, st, w, it, streaming)
+			}
+			for _, card := range cards {
+				secretaryActionCard(c.Key(card.ID), p, st, w, card)
 			}
 			if p.Phone && menuOpen {
 				msgAnchor(c, st, menu)

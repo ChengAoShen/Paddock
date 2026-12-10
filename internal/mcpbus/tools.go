@@ -47,6 +47,8 @@ func SecretaryTools() []Tool {
 			InputSchema: schema(`"to":{"type":"string"},"text":{"type":"string"}`, "to", "text")},
 		{Name: "suggest", Description: "Record your advice on a waiting approval: it shows beside it as \"Secretary suggests: allow — reason\", for the person to take with one click.",
 			InputSchema: schema(`"approval_id":{"type":"string"},"decision":{"type":"string","enum":["allow","reject"]},"reason":{"type":"string"}`, "approval_id", "decision", "reason")},
+		{Name: "suggest_action", Description: "Add a card to your next reply for the person to act on. Use approval with approval_ids (ordinary permission requests) and decision allow or reject. Use message, stop, resume or open with a session from overview. For message, include the exact text to send.",
+			InputSchema: schema(`"action":{"type":"string","enum":["approval","message","stop","resume","open"]},"approval_ids":{"type":"array","items":{"type":"string"},"maxItems":20},"decision":{"type":"string","enum":["allow","reject"]},"session":{"type":"string"},"text":{"type":"string"},"reason":{"type":"string"}`, "action", "reason")},
 		{Name: "answer_approval", Description: "Answer a routine approval or question yourself (only when the person allows it in Settings; never a dangerous one or a mode request). Decision allow or reject; for a question give text (or answers by field).",
 			InputSchema: schema(`"approval_id":{"type":"string"},"decision":{"type":"string","enum":["allow","reject"]},"reason":{"type":"string"},"text":{"type":"string"},"answers":{"type":"object"}`, "approval_id", "decision", "reason")},
 		{Name: "stop_session", Description: "Stop an agent (only when the person allows it in Settings).",
