@@ -484,6 +484,8 @@ func codexBody(in []byte, model string, cache *codexCache, codexClient bool, ses
 		}
 	}
 
+	codexToolsNotStrict(b)
+
 	var input []any
 	switch v := b["input"].(type) {
 	case string:
@@ -540,6 +542,34 @@ func codexBody(in []byte, model string, cache *codexCache, codexClient bool, ses
 	b["prompt_cache_key"] = key
 	out, err := json.Marshal(b)
 	return out, key, err
+}
+
+// codexToolsNotStrict says "strict": false on every function tool that
+// leaves strict out, namespaces' too, as Codex CLI says it on all of its
+// own. Left out, the ChatGPT backend compiles the tool's parameters into a
+// grammar and refuses the whole request over one schema it can't take: 400
+// "Invalid schema for 'tools[3].parameters': oneOf constraints are not
+// supported", or a pattern's lookaround (magpie's codex_strict.go,
+// 567ba3a2, 1cf66e4b). A translated request (Claude Code's MCP tools)
+// never says it.
+func codexToolsNotStrict(b map[string]any) {
+	var walk func(ts []any)
+	walk = func(ts []any) {
+		for _, t := range ts {
+			tm, _ := t.(map[string]any)
+			switch tm["type"] {
+			case "function":
+				if _, ok := tm["strict"].(bool); !ok {
+					tm["strict"] = false
+				}
+			case "namespace":
+				nested, _ := tm["tools"].([]any)
+				walk(nested)
+			}
+		}
+	}
+	ts, _ := b["tools"].([]any)
+	walk(ts)
 }
 
 // cleanCodexInput drops what the backend refuses: item references, ids and
