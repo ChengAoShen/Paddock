@@ -37,6 +37,40 @@ func (s *Session) enqueue(p PromptRecord, first bool) error {
 	return nil
 }
 
+// ErrNotIdle refuses a PromptRequest.IfIdle note: the agent has a turn,
+// waiting prompts or a hold. Nothing was taken.
+var ErrNotIdle = errors.New("the agent is not idle; the note waits for its next prompt")
+
+// OriginTeam marks a note of Paddock's sent to an idle agent
+// (PromptRequest.IfIdle): the team's messages.
+const OriginTeam = "team"
+
+// enqueueIfIdle takes a note of Paddock's only when the agent has nothing
+// to do: no turn, nothing waiting (the person's messages above all), no
+// pause, sign-in hold, allowance wait or compaction. Checked under the
+// same lock that takes it, so a person's message popped for its turn a
+// moment ago is never followed in the tray by the note.
+func (s *Session) enqueueIfIdle(p PromptRecord) error {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return errors.New("session is not running; resume it first")
+	}
+	if !s.ready || s.running || len(s.queue) > 0 || s.paused || s.signInHold || s.allow != nil || s.compacting {
+		s.mu.Unlock()
+		return ErrNotIdle
+	}
+	if p.ID == "" {
+		p.ID, p.Queued = newID(), time.Now().UTC()
+	}
+	p.Origin = OriginTeam
+	s.queue = append(s.queue, p)
+	s.publishQueueLocked()
+	s.mu.Unlock()
+	s.poke()
+	return nil
+}
+
 // deliver takes a new prompt the way how says (a Deliver constant).
 func (s *Session) deliver(p PromptRecord, how string) error {
 	switch how {

@@ -43,6 +43,13 @@ type PromptRequest struct {
 	// entry and event carry it, the answer names it (PromptAck), and a
 	// prompt sent again with it is not taken twice.
 	ID string `json:"id,omitempty"`
+	// IfIdle: Paddock's own note for an agent with nothing to do (the
+	// team's messages). It is taken only when no turn runs and nothing
+	// waits or is held; otherwise it is refused (ErrNotIdle) and nothing
+	// is taken, so it never sits in, jumps ahead of or unpauses the
+	// person's queue. A busy agent gets such messages with its next
+	// prompt (Extension.PromptPrefix) instead.
+	IfIdle bool `json:"if_idle,omitempty"`
 }
 
 // Deliveries: how a prompt sent while a turn runs reaches the agent. An

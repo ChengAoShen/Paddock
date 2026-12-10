@@ -343,17 +343,27 @@ func (h *Hub) afterTurn(id string) {
 func (h *Hub) nudge(id string) {
 	// A session on a disconnected node keeps its messages queued: they
 	// are handed over when it is back (the sweep, or its turn's end).
-	if meta, err := h.m.Session(id); err != nil || meta.Offline || (meta.Status != agentd.StatusIdle && meta.Status != agentd.StatusRunning) {
+	// Only an agent with nothing to do is prompted with them: a notice put
+	// in the queue would sit among (or, in a paused queue, ahead of) the
+	// person's own messages, and the tray showed it in their place. A
+	// busy agent gets them with its next prompt (PromptPrefix), after its
+	// turn (afterTurn) or from the sweep.
+	if meta, err := h.m.Session(id); err != nil || meta.Offline || meta.Status != agentd.StatusIdle || len(meta.Queue) > 0 || meta.QueuePaused {
 		return
 	}
 	text, taken := h.takeUnreadIDs(id)
 	if text == "" {
 		return
 	}
-	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text}); err != nil {
-		// Not delivered (e.g. the node went away meanwhile): unread again.
+	// IfIdle: checked again by agentd under the queue's own lock.
+	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text, IfIdle: true}); err != nil {
+		// Not delivered (busy after all, or the node went away): unread again.
 		_ = h.db.MarkUnread(id, taken)
-		h.log.Warn("bus nudge", "session", id, "err", err)
+		if errors.Is(err, agentd.ErrNotIdle) {
+			h.log.Debug("bus nudge: busy", "session", id)
+		} else {
+			h.log.Warn("bus nudge", "session", id, "err", err)
+		}
 	}
 }
 

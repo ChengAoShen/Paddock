@@ -581,6 +581,9 @@ func (m *Manager) prompt(ctx context.Context, s *Session, req PromptRequest) err
 	if strings.TrimSpace(rec.Text) == "" && len(rec.Images) == 0 && len(rec.Files) == 0 {
 		return errors.New("empty prompt")
 	}
+	if req.IfIdle {
+		return s.enqueueIfIdle(rec)
+	}
 	return s.deliver(rec, req.Delivery)
 }
 
