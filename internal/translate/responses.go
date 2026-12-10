@@ -365,6 +365,7 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 	r := NewSSEReader(body)
 	stop := StopEndTurn
 	sawTool := false
+	ended := false // response.completed or response.incomplete came
 	for {
 		ev, err := r.Next()
 		if err == io.EOF {
@@ -457,6 +458,7 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 				}
 			}
 		case "response.completed", "response.incomplete":
+			ended = true
 			if o := re.Response; o != nil {
 				if o.Usage != nil {
 					e.Usage.InputTokens = o.Usage.InputTokens
@@ -486,6 +488,12 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 			}
 			return ue
 		}
+	}
+	if !ended {
+		// cut before the response ended (a proxy or the backend
+		// closing early): a failure, not a whole reply whose text, or
+		// nothing at all, counted as served (magpie 5b63dfd1, e4384fc3)
+		return &UpstreamError{Code: "stream_cut", Message: "upstream closed the stream before the response ended"}
 	}
 	if sawTool && stop == StopEndTurn {
 		stop = StopToolUse

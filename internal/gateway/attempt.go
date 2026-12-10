@@ -307,6 +307,10 @@ func (g *Gateway) translateStream(w http.ResponseWriter, body io.Reader, in *inb
 		}
 		if in.stream {
 			_ = client.Event(translate.StreamEvent{Type: "error", Error: &translate.ErrorBody{Type: "api_error", Message: err.Error()}})
+		} else {
+			// nothing was written yet (one answer is written whole): the
+			// agent got an empty 200
+			writeError(w, in.format, http.StatusBadGateway, "api_error", err.Error())
 		}
 		return true, acc.Resp.Usage, nil
 	}
