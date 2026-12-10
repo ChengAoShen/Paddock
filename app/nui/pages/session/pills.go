@@ -170,9 +170,9 @@ func pillMenu(c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) 
 
 // modes are the permission modes (approvals.tsx modes).
 var modes = [][3]string{
-	{"ask", "Ask before changes", "Reads go ahead; changes ask"},
-	{"edits", "Auto-allow edits", "Edits go ahead; commands still ask"},
-	{"plan", "Read-only plan", "Reads and plans; changes nothing"},
+	{"ask", "Ask before changes", "Changes ask"},
+	{"edits", "Auto-allow edits", "Commands still ask"},
+	{"plan", "Read-only plan", "Changes nothing"},
 }
 
 // modePill is the permission mode; bypass asks for how long.
@@ -223,17 +223,22 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 				setMode(p, a.ID, md[0], 0)
 			}
 		}
+		// Bypass is a mode like the others, one press away; a time
+		// limit is a choice under it, not three rows of its own.
 		m.Separator()
-		hint := nui.T("Everything goes ahead without asking, except dangerous operations.")
-		for _, o := range []struct {
-			label string
-			min   int
-		}{{"Bypass · 30 minutes", 30}, {"Bypass · 2 hours", 120}, {"Bypass · until I revoke it", 0}} {
-			on := cur == "bypass" && ((o.min == 0) == a.ModeUntil.IsZero())
-			if m.Item(nui.T(o.label)).Radio(on && (o.min != 120)).Tooltip(hint).Chosen() {
-				setMode(p, a.ID, "bypass", o.min)
-			}
+		if m.Item(nui.Bypass()).Radio(cur == "bypass").Subtitle(nui.T("Only dangerous operations ask")).Chosen() {
+			setMode(p, a.ID, "bypass", 0)
 		}
+		m.Submenu(nui.T("Bypass for a while"), func(sm *ui.Menu) {
+			for _, o := range []struct {
+				label string
+				min   int
+			}{{"30 minutes", 30}, {"2 hours", 120}} {
+				if sm.Item(nui.T(o.label)).Chosen() {
+					setMode(p, a.ID, "bypass", o.min)
+				}
+			}
+		})
 		if cur == "bypass" {
 			m.Separator()
 			if m.Item(nui.T("Revoke bypass")).Chosen() {

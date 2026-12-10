@@ -18,10 +18,10 @@ type PermMode struct{ ID, Label, Hint, Icon string }
 // PermModes are the modes, by client.Modes' ids (session/pills.go modes
 // and BypassWord).
 var PermModes = []PermMode{
-	{"ask", "Ask before changes", "Reads go ahead; changes ask", "checkmark.shield"},
-	{"edits", "Auto-allow edits", "Edits go ahead; commands still ask", "code"},
-	{"plan", "Read-only plan", "Reads and plans; changes nothing", "eye"},
-	{"bypass", BypassWord, "Everything goes ahead without asking, except dangerous operations.", "bolt"},
+	{"ask", "Ask before changes", "Changes ask", "checkmark.shield"},
+	{"edits", "Auto-allow edits", "Commands still ask", "code"},
+	{"plan", "Read-only plan", "Changes nothing", "eye"},
+	{"bypass", BypassWord, "Only dangerous operations ask", "bolt"},
 }
 
 // PermModeOf is the mode of id (a program's own id read as Paddock's);
@@ -148,12 +148,7 @@ func ModePicker(c *ui.Context, w *client.Workspace, program string, mode *string
 			if h := lim.Hint[md.ID]; h != "" {
 				hint = h
 			}
-			it := m.Item(T(md.Label)).Radio(cur.ID == md.ID)
-			if md.ID == "bypass" {
-				it.Tooltip(hint) // long: said on rest, as the conversation's menu does
-			} else {
-				it.Subtitle(hint)
-			}
+			it := m.Item(T(md.Label)).Radio(cur.ID == md.ID).Subtitle(hint)
 			if why := lim.Off[md.ID]; why != "" {
 				// The drawn menu barely greys it: the line says why.
 				it.Disabled(true).Subtitle(why).Tooltip(why)
