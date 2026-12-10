@@ -111,7 +111,7 @@ func runWords(run []*client.Item) string {
 				continue
 			}
 			seg = nui.T("Sent a message")
-		case "suggest":
+		case "suggest", "suggest_action":
 			seg = nui.T("Left a suggestion")
 		case "answer_approval":
 			seg = nui.T("Answered an approval")

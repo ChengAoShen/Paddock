@@ -430,3 +430,28 @@ func TestSecretarySettingsChangeReachesConversation(t *testing.T) {
 		t.Fatalf("the note was sent twice: %q", again)
 	}
 }
+
+func TestSecretarySuggestAction(t *testing.T) {
+	e := newEnv(t)
+	sec := e.enableSecretary(t, SecretarySettings{}).Session
+	worker := e.worker(t)
+	if err := e.m.Prompt(context.Background(), worker.ID, agentd.PromptRequest{Text: "wait"}); err != nil {
+		t.Fatal(err)
+	}
+	ap := e.pending(t, worker.ID)
+	args := map[string]any{"action": "approval", "approval_ids": []string{ap.ID, ap.ID}, "decision": "allow", "reason": "Routine permission"}
+	if r := e.call(t, sec, "suggest_action", args); r.IsError {
+		t.Fatal(r.Content[0].Text)
+	}
+	var st SecretaryState
+	e.get(t, "/v1/secretary", &st)
+	if len(st.Actions) != 1 || len(st.Actions[0].ApprovalIDs) != 1 || st.Actions[0].ApprovalIDs[0] != ap.ID {
+		t.Fatalf("actions: %+v", st.Actions)
+	}
+	if got := e.pending(t, worker.ID); got.ID != ap.ID {
+		t.Fatalf("approval changed: %+v", got)
+	}
+	if r := e.call(t, sec, "suggest_action", map[string]string{"action": "message", "session": worker.ID, "reason": "Retry"}); !r.IsError {
+		t.Fatal("accepted a message without text")
+	}
+}

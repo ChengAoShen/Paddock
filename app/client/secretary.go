@@ -53,8 +53,22 @@ type Secretary struct {
 	LastTime time.Time `json:"last_time,omitzero"`
 	Unread   int       `json:"unread,omitempty"`
 	// Briefs is how many briefings it had this hour.
-	Briefs    int            `json:"briefs,omitempty"`
-	Proposals []RuleProposal `json:"proposals,omitempty"`
+	Briefs    int               `json:"briefs,omitempty"`
+	Actions   []SecretaryAction `json:"actions,omitempty"`
+	Proposals []RuleProposal    `json:"proposals,omitempty"`
+}
+
+// SecretaryAction is a proposal for the person to carry out.
+type SecretaryAction struct {
+	ID          string    `json:"id"`
+	Action      string    `json:"action"`
+	ApprovalIDs []string  `json:"approval_ids,omitempty"`
+	Decision    string    `json:"decision,omitempty"`
+	Session     string    `json:"session,omitempty"`
+	Target      string    `json:"target,omitempty"`
+	Text        string    `json:"text,omitempty"`
+	Reason      string    `json:"reason"`
+	Created     time.Time `json:"created"`
 }
 
 // SecretarySuggestion is the secretary's advice on an approval.

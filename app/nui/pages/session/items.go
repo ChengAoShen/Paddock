@@ -72,6 +72,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if len(st.earlier) > 0 {
 		items = append(append(make([]client.Item, 0, len(st.earlier)+len(shown)), st.earlier...), shown...)
 	}
+	var secretaryCards map[string][]client.SecretaryAction
+	if isSecretary(d.Agent) && w != nil && w.Secretary != nil && w.Secretary.Session == d.Agent.ID {
+		secretaryCards = secretaryCardsByReply(items, w.Secretary.Actions)
+	}
 	// A search covers the items, not what is drawn: those before the
 	// window are read a page at a time until it has all it can.
 	searching := false
@@ -255,7 +259,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					}
 				})
 			case rowItem:
-				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full)
+				itemRow(c, p, st, d, w, ss, r.it, r.it.ID == streaming, full, secretaryCards[r.it.ID])
 			case rowSecRun:
 				column(c, func() { secRun(c, p, st, r.key, r.run) })
 			case rowStepRun:
@@ -401,7 +405,7 @@ func splittable(it *client.Item) bool {
 // its own 1.6 the point of "44." fell to a line of its own.
 const mdListIndent = 2.2
 
-func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full bool) {
+func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, ss *client.SplitState, it *client.Item, streaming, full bool, cards []client.SecretaryAction) {
 	k := nui.Tok(c)
 	ui.Column(c).AlignItems(ui.Center).Children(func() {
 		col := ui.Column(c).FillWidth().MaxWidth(760).Gap(16)
@@ -473,6 +477,9 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				})
 			} else {
 				itemView(c, p, st, w, it, streaming)
+			}
+			for _, card := range cards {
+				secretaryActionCard(c.Key(card.ID), p, st, w, card)
 			}
 			if p.Phone && menuOpen {
 				msgAnchor(c, st, menu)
