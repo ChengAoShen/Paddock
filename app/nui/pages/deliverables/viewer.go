@@ -81,10 +81,12 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 		case "url":
 			linkBody(c, d)
 		case "html":
-			if desktop(p) {
-				pageBody(c, p, d)
-			} else {
+			// shown in the app, as a PDF is; the browser only where the
+			// app has no web view
+			if _, ok := p.App.Backend().(nui.WebViews); ok || !desktop(p) {
 				webBody(c, p, d)
+			} else {
+				pageBody(c, p, d)
 			}
 		case "pdf":
 			webBody(c, p, d)

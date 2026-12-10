@@ -2,6 +2,7 @@ package deliverables
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,7 +81,7 @@ func openInBrowser(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Del
 		return
 	}
 	if fp := filePath(w, d); onThisMachine(p, w, d) && !d.Missing && filepath.IsAbs(fp) {
-		svc.OpenURL("file://" + fp)
+		svc.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(fp)}).String())
 		return
 	}
 	id, name, version := d.ID, saveName(d), d.Version
@@ -100,7 +101,7 @@ func openInBrowser(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Del
 		if err := os.WriteFile(to, b, 0o600); err != nil {
 			return err
 		}
-		p.App.Update(func() { svc.OpenURL("file://" + to) })
+		p.App.Update(func() { svc.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(to)}).String()) })
 		return nil
 	}, nil)
 }
