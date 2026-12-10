@@ -49,14 +49,14 @@ func card(c *ui.Context) ui.Element {
 // toolCard is a tool call (.toolcard): its title and target, its time and
 // state; it opens to its input, diff and output.
 func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
-	card(c).Children(func() { toolRow(c, p, st, it.ID, it.Tool, it.Duration, 36) })
+	card(c).Children(func() { toolRow(c, p, st, it.ID, it.Tool, it.Duration, 36, false) })
 }
 
 // toolRow is what a tool card holds: the row of the call (height high; key
 // is where its open state is kept, dur its time in seconds) and, once it is
 // open, its input, diff and output; the images of its result show either
 // way. A sub-agent's steps are drawn with it too.
-func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolCall, dur float64, height float32) {
+func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolCall, dur float64, height float32, imagesInRun bool) {
 	k := nui.Tok(c)
 	open := st.open[key]
 	title := toolTitle(st.dir, tc)
@@ -127,46 +127,8 @@ func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolC
 		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { pre(c, p, tail(tc.Output, 6), k.Text2) })
 	}
 	// The images of its result show whether it is open or not.
-	if len(tc.Images) > 0 {
-		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { thumbs(c, p, st, tc.Images) })
-	}
-}
-
-// thumbs are images the agent showed, in a message or a tool's result:
-// small, as a user's are; a click opens one larger (imageDialog).
-func thumbs(c *ui.Context, p *nui.Page, st *state, images []client.Attachment) {
-	k := nui.Tok(c)
-	ui.Row(c).Gap(8).Wrap().Children(func() {
-		for i, im := range images {
-			ref := imageRef(im)
-			b := ui.ButtonBase(c.Key(i)).MaxWidth(220).Radius(10).Clip().Border(1, k.Hairline).Label(nui.T("Image")).Tooltip(nui.T("Open larger"))
-			if b.Clicked() {
-				st.zoom = ref
-			}
-			b.Children(func() { picView(c, p, ref, 220, 140) })
-		}
-	})
-}
-
-// imageDialog is the image opened from the conversation, whole.
-func imageDialog(c *ui.Context, p *nui.Page, st *state) {
-	k := nui.Tok(c)
-	open := true
-	nui.Modal(c, &open, nui.T("Image"), 960, func() {
-		pic := pictureOf(p, st.zoom)
-		if pic.bmp == nil {
-			picView(c, p, st.zoom, 0, 240)
-			return
-		}
-		ui.Column(c).AlignItems(ui.Center).Children(func() {
-			e := ui.Image(c, pic.bmp).Fit(ui.Contain).Radius(8).Border(1, k.Hairline).MaxWidthPercent(100)
-			if w, h := ui.ImageSize(pic.bmp); w > 0 && h > 0 {
-				e.AspectRatio(w / h).Width(w)
-			}
-		})
-	}, nil)
-	if !open {
-		st.zoom = ""
+	if !imagesInRun && len(tc.Images) > 0 {
+		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { thumbs(c, p, st, key, imageRefs(nil, tc.Images)) })
 	}
 }
 

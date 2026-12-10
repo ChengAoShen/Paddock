@@ -68,7 +68,10 @@ type state struct {
 
 	advisor *advisorAsk // "Ask the advisor…", while open (advisor.go)
 
-	zoom string // the image opened larger, by its ref ("" for none)
+	zoomRefs  []string
+	zoomIndex int
+	imageView imageTransform
+	zoom      string // the image opened larger, by its ref ("" for none)
 
 	split      *splitPanel // the split panel, while open
 	splitStart bool        // its lines are still to ask for
@@ -238,7 +241,7 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
 	if p.Phone || !(d.Busy || a.Status == client.StatusRunning) || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil {
+		st.zoom != "" || st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -381,6 +384,8 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	}
 	if st.zoom != "" {
 		imageDialog(c, p, st)
+	} else if sub := st.btw.items; st.btw.open && sub != nil && sub.zoom != "" {
+		imageDialog(c, p, sub)
 	}
 	forwardDialog(c, p, st)
 }

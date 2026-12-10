@@ -102,7 +102,7 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		ui.Column(c).Padding(0, 0, 8, 0).Gap(2).Children(func() {
 			for i, s := range sub.Steps {
 				if s != nil {
-					toolRow(c.Key(i), p, st, it.ID+"\x00"+s.ID, s, 0, rowHeight(p, 32))
+					toolRow(c.Key(i), p, st, it.ID+"\x00"+s.ID, s, 0, rowHeight(p, 32), false)
 				}
 			}
 			label, text := "Latest message", sub.Message
