@@ -120,6 +120,9 @@ func (s *Session) autoCompact() {
 	}
 	s.beginTurnLocked()
 	s.compacting = true // what is sent meanwhile queues
+	if len(s.queue) > 0 {
+		s.publishQueueLocked() // a prompt taken straight (enqueue) was not told
+	}
 	c, sid, ctx := s.client, s.meta.ACPSession, s.promptCtxLocked()
 	s.mu.Unlock()
 

@@ -29,6 +29,9 @@ func (s *Session) enqueue(p PromptRecord, first bool) error {
 		p.ID, p.Queued = newID(), time.Now().UTC()
 	}
 	note := !first && paddockNote(p)
+	// An idle agent takes it for its turn at once (poke below): the tray
+	// is not told of a one-prompt queue that is gone a moment later.
+	direct := len(s.queue) == 0 && s.idleLocked()
 	if first || s.paused && !s.signInHold && !note { // held for the sign-in, the refused prompt stays first
 		s.queue = append([]PromptRecord{p}, s.queue...)
 	} else {
@@ -37,10 +40,18 @@ func (s *Session) enqueue(p PromptRecord, first bool) error {
 	if !note {
 		s.paused = false
 	}
-	s.publishQueueLocked()
+	if !direct {
+		s.publishQueueLocked()
+	}
 	s.mu.Unlock()
 	s.poke()
 	return nil
+}
+
+// idleLocked: next() would take a prompt now: the agent is up and has no
+// turn, hold, pause, allowance wait or compaction. The caller holds s.mu.
+func (s *Session) idleLocked() bool {
+	return s.ready && !s.running && !s.stopped && s.memberStop == nil && !s.paused && !s.signInHold && s.allow == nil && !s.compacting
 }
 
 // paddockNote: p is a note Paddock sent by itself (its text starts with
