@@ -25,7 +25,7 @@ const lanKey = "settings:lanshare"
 
 // lanDo runs one sharing action off the main thread, then reads the
 // sharing state again.
-func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls client.LANSharer) error) {
+func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls client.LANSharer) error, done ...func(error)) {
 	ls, ok := p.App.Backend().Source().(client.LANSharer)
 	if !ok {
 		return
@@ -39,6 +39,9 @@ func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls
 			f.busy = ""
 			if err != nil {
 				f.msg = nui.ErrText(err)
+			}
+			for _, d := range done {
+				d(err)
 			}
 			p.App.Reload(lanKey)
 		})
@@ -68,14 +71,14 @@ func shareRows(c *ui.Context, p *nui.Page, st *state) {
 	sh := d.Value
 	nui.SettingRow(c, nui.T("Share subscriptions on the local network"),
 		nui.T("Paddock on machines you add here uses this pool through this machine; the keys never leave it."), func() {
-			on := sh.On
+			on := nui.Chosen(p.App, "lan:on", sh.On)
 			if nui.Toggle(c, &on).Label(nui.T("Share subscriptions on the local network")).Disabled(f.busy != "").Changed() {
 				lanDo(p, f, "switch", func(ctx context.Context, ls client.LANSharer) error {
 					if !on {
 						f.offer = nil
 					}
 					return ls.SetLANShare(ctx, on)
-				})
+				}, nui.Choose(p.App, "lan:on", !on, on))
 			}
 		})
 	if pr := sh.Problem; pr != nil && f.busy == "" {
@@ -159,7 +162,11 @@ func peerRows(c *ui.Context, p *nui.Page, f *lanForm, peer client.LANPeer) {
 	ui.Row(c).Padding(0, 14, 10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 		nui.Faint(c, nui.T("A day at most"))
 		ui.Spacer(c)
-		req := strconv.Itoa(peer.Limits.RequestsDay)
+		// One value for both limits: a limit just set shows, and is kept by
+		// the save of the other, while its own save runs (nui.Chosen).
+		limKey := "lan:limits:" + peer.ID
+		lim := nui.Chosen(p.App, limKey, peer.Limits)
+		req := strconv.Itoa(lim.RequestsDay)
 		var ropts []nui.Option
 		for _, n := range requestLimits {
 			label := nui.T("No request limit")
@@ -173,11 +180,13 @@ func peerRows(c *ui.Context, p *nui.Page, f *lanForm, peer client.LANPeer) {
 		}
 		if nui.Dropdown(c.Key("req"), &req, ropts, nui.DropdownOpts{}).Changed() {
 			n, _ := strconv.Atoi(req)
-			l := peer.Limits
+			l := lim
 			l.RequestsDay = n
-			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) })
+			lim = l
+			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) },
+				nui.Choose(p.App, limKey, peer.Limits, l))
 		}
-		tok := strconv.FormatInt(peer.Limits.TokensDay, 10)
+		tok := strconv.FormatInt(lim.TokensDay, 10)
 		var topts []nui.Option
 		for _, n := range tokenLimits {
 			label := nui.T("No token limit")
@@ -192,9 +201,10 @@ func peerRows(c *ui.Context, p *nui.Page, f *lanForm, peer client.LANPeer) {
 		}
 		if nui.Dropdown(c.Key("tok"), &tok, topts, nui.DropdownOpts{}).Changed() {
 			n, _ := strconv.ParseInt(tok, 10, 64)
-			l := peer.Limits
+			l := lim
 			l.TokensDay = n
-			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) })
+			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) },
+				nui.Choose(p.App, limKey, peer.Limits, l))
 		}
 	})
 }
@@ -232,10 +242,11 @@ func borrowing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
 		sub := nui.T("{0} models", s.Models)
 		nui.SettingRow(c.Key(s.ID), nui.T("From {0}", s.Name), sub, func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				first := s.First
+				first := nui.Chosen(p.App, "lan:first:"+s.ID, s.First)
 				nui.Faint(c, nui.T("Before this machine's own"))
 				if nui.Toggle(c, &first).Label(nui.T("Before this machine's own")).Disabled(f.busy != "").Changed() {
-					lanDo(p, f, "order", func(ctx context.Context, ls client.LANSharer) error { return ls.SetSourceFirst(ctx, s.ID, first) })
+					lanDo(p, f, "order", func(ctx context.Context, ls client.LANSharer) error { return ls.SetSourceFirst(ctx, s.ID, first) },
+						nui.Choose(p.App, "lan:first:"+s.ID, !first, first))
 				}
 				if nui.Btn(c, nui.T("Remove"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "").Clicked() {
 					lanDo(p, f, "leave", func(ctx context.Context, ls client.LANSharer) error { return ls.LeavePool(ctx, s.ID) })

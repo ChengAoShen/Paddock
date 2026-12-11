@@ -21,19 +21,20 @@ func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 		return
 	}
 	s := *w.Secretary
-	cur := s.SecretarySettings
+	// What was just set shows while its save runs (nui.Chosen).
+	cur := nui.Chosen(p.App, "settings:secretary", s.SecretarySettings)
 	save := func(change func(*client.SecretarySettings)) {
 		next := cur
 		change(&next)
 		next.Lang = nui.Lang() // it answers in the app's language
-		p.App.Do(func(ctx context.Context, src client.Source) error {
+		p.App.DoErr(func(ctx context.Context, src client.Source) error {
 			ops, ok := src.(client.SecretaryOps)
 			if !ok {
 				return client.ErrUnsupported
 			}
 			_, err := ops.SaveSecretary(ctx, next)
 			return err
-		}, nil)
+		}, nui.Choose(p.App, "settings:secretary", s.SecretarySettings, next))
 	}
 	head := nui.GroupHead(c, nui.T("Secretary Bot"))
 	if scroll {

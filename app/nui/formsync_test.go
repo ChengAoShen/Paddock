@@ -182,3 +182,69 @@ func TestFormSyncFailureAndKey(t *testing.T) {
 		t.Fatalf("Flush did not save: %+v", s.saved)
 	}
 }
+
+// A control that saves at once keeps what was chosen while the save runs
+// and against the old value read just after; a failure, the window's end
+// or a change made elsewhere give the source's value back.
+func TestChosenHoldsWhileSaving(t *testing.T) {
+	a := &App{}
+	const key = "k"
+	if !Chosen(a, key, true) {
+		t.Fatal("nothing chosen: the source's value")
+	}
+	done := Choose(a, key, true, false)
+	for range 3 {
+		if Chosen(a, key, true) {
+			t.Fatal("the old value came back while the save ran")
+		}
+	}
+	if Chosen(a, key, false) {
+		t.Fatal("the new value read while saving is not the chosen one")
+	}
+	done(nil)
+	if Chosen(a, key, true) {
+		t.Fatal("an old read just after the save flipped it back")
+	}
+	if Chosen(a, key, false) || a.choices[key] != nil {
+		t.Fatal("the source caught up: the choice is over")
+	}
+	if !Chosen(a, key, true) {
+		t.Fatal("a change made elsewhere later did not come in")
+	}
+
+	// the window ends: the source's value, whatever it is
+	Choose(a, key, true, false)(nil)
+	a.choices[key].until = time.Now().Add(-time.Second)
+	if !Chosen(a, key, true) || a.choices[key] != nil {
+		t.Fatal("the old value is still held after the window")
+	}
+
+	// a failure gives the source's value back at once
+	Choose(a, key, true, false)(errors.New("refused"))
+	if !Chosen(a, key, true) {
+		t.Fatal("a refused choice is still shown")
+	}
+
+	// two changes in a row: the first answer does not end the second
+	first := Choose(a, key, "a", "b")
+	second := Choose(a, key, "b", "c")
+	first(nil)
+	if got := Chosen(a, key, "b"); got != "c" {
+		t.Fatalf("the first save's answer showed %q", got)
+	}
+	second(nil)
+	if got := Chosen(a, key, "a"); got != "c" {
+		t.Fatalf("the value before both showed %q", got)
+	}
+	if got := Chosen(a, key, "z"); got != "z" {
+		t.Fatalf("a third value from the source did not come in: %q", got)
+	}
+
+	// an answer for a choice that is gone is nothing
+	late := Choose(a, key, 1, 2)
+	delete(a.choices, key)
+	late(nil)
+	if Chosen(a, key, 1) != 1 {
+		t.Fatal("a late answer brought a choice back")
+	}
+}

@@ -63,7 +63,8 @@ func teams(c *ui.Context, p *nui.Page) {
 				nui.Faint(c, nui.T("Shown once the Hub answers."))
 				return
 			}
-			cur := strconv.Itoa(d.Value)
+			was := strconv.Itoa(d.Value)
+			cur := nui.Chosen(p.App, idleKey, was)
 			var opts []nui.Option
 			known := false
 			for _, n := range idleChoices {
@@ -75,13 +76,17 @@ func teams(c *ui.Context, p *nui.Page) {
 			}
 			if nui.Dropdown(c, &cur, opts, nui.DropdownOpts{}).Changed() {
 				n, _ := strconv.Atoi(cur)
-				p.App.Do(func(ctx context.Context, s client.Source) error {
+				done := nui.Choose(p.App, idleKey, was, cur)
+				p.App.DoErr(func(ctx context.Context, s client.Source) error {
 					is, ok := s.(client.IdleStopper)
 					if !ok {
 						return client.ErrUnsupported
 					}
 					return is.SetIdleMinutes(ctx, n)
-				}, func() { p.App.Reload(idleKey) })
+				}, func(err error) {
+					done(err)
+					p.App.Reload(idleKey)
+				})
 			}
 		})
 		autoRows(c, p) // automerge.go

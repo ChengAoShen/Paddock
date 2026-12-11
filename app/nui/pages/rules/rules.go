@@ -97,19 +97,28 @@ func loadRuns(ctx context.Context, s client.Source) ([]client.AutoRuleRun, error
 
 // do runs an action on the rules, then reads them again.
 func do(p *nui.Page, st *state, act func(ctx context.Context, r client.AutoRules) error, after func()) {
-	p.App.Do(func(ctx context.Context, s client.Source) error {
+	doErr(p, st, act, func(err error) {
+		if err == nil && after != nil {
+			after()
+		}
+	})
+}
+
+// doErr is do for an action whose caller hears of a failure too.
+func doErr(p *nui.Page, st *state, act func(ctx context.Context, r client.AutoRules) error, done func(error)) {
+	p.App.DoErr(func(ctx context.Context, s client.Source) error {
 		r, err := source(s)
 		if err != nil {
 			return err
 		}
 		return act(ctx, r)
-	}, func() {
-		st.err = ""
-		p.App.Reload(rulesKey)
-		p.App.Reload(runsKey)
-		if after != nil {
-			after()
+	}, func(err error) {
+		if err == nil {
+			st.err = ""
+			p.App.Reload(rulesKey)
+			p.App.Reload(runsKey)
 		}
+		done(err)
 	})
 }
 
@@ -199,7 +208,7 @@ func narrow(c *ui.Context, p *nui.Page) bool {
 
 func row(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.AutoRule) {
 	k := nui.Tok(c)
-	on := !r.Disabled
+	on := nui.Chosen(p.App, "rule-on:"+r.ID, !r.Disabled) // the switch stays where it was put while it saves
 	small := narrow(c, p)
 	buttons := func() {
 		runNow(c, p, st, r)
@@ -217,7 +226,8 @@ func row(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Au
 	ui.Row(c.Key(r.ID)).Gap(12).Padding(10, 0).AlignItems(ui.Start).Children(func() {
 		if nui.Toggle(c, &on).Tooltip(nui.T("On")).Label(nui.T("On") + ": " + r.Name).Changed() {
 			id, now := r.ID, on
-			do(p, st, func(ctx context.Context, x client.AutoRules) error { return x.EnableAutoRule(ctx, id, now) }, nil)
+			doErr(p, st, func(ctx context.Context, x client.AutoRules) error { return x.EnableAutoRule(ctx, id, now) },
+				nui.Choose(p.App, "rule-on:"+id, !now, now))
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			name := ui.Text(c, nui.T(r.Name)).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine()

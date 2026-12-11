@@ -58,6 +58,7 @@ type App struct {
 	palette paletteState
 	pair    pairState
 	toast   toastState
+	choices map[string]*choice // formsync.go: Chosen, Choose
 	lists   listsState
 	clean   cleanState // cleanwt.go
 	prefs   prefStore

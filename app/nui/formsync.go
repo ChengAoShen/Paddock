@@ -221,3 +221,73 @@ func SaveForm[T comparable](a *App, put func(ctx context.Context, s client.Sourc
 		a.DoErr(func(ctx context.Context, s client.Source) error { return put(ctx, s, v) }, done)
 	}
 }
+
+// A control that saves the moment it is changed (a switch, a choice) has
+// no form to keep its value: the next frame reads the source again, and
+// until the save comes back the source still says the old value, so the
+// control would spring back under the hand. Chosen and Choose are
+// FormSync's rule for one such control: what was chosen shows while its
+// save runs, and for a moment after while reads from before the save
+// still come in; a failed save, or any other value from the source,
+// gives the control back to the source.
+
+// choiceMaxFlight is how long a choice whose save never answers is kept.
+const choiceMaxFlight = 75 * time.Second
+
+type choice struct {
+	v, was   any
+	inFlight int
+	until    time.Time
+}
+
+// Chosen is the value a control of key shows: remote, the source's, or
+// what the person chose a moment ago (Choose) while the source catches up.
+func Chosen[T comparable](a *App, key string, remote T) T {
+	ch := a.choices[key]
+	if ch == nil {
+		return remote
+	}
+	v, ok := ch.v.(T)
+	was, _ := ch.was.(T)
+	now := time.Now()
+	switch {
+	case !ok || now.After(ch.until):
+	case remote == v:
+		if ch.inFlight > 0 {
+			return v
+		}
+	case ch.inFlight > 0, remote == was:
+		return v
+	}
+	delete(a.choices, key)
+	return remote
+}
+
+// Choose notes that the person set the control of key to v, the source
+// saying was, and that a save of it starts. The save calls the function
+// returned when the source answered, on the main thread.
+func Choose[T comparable](a *App, key string, was, v T) func(error) {
+	if a.choices == nil {
+		a.choices = map[string]*choice{}
+	}
+	ch := a.choices[key]
+	if ch == nil {
+		ch = &choice{was: was}
+		a.choices[key] = ch
+	}
+	ch.v = v
+	ch.inFlight++
+	ch.until = time.Now().Add(choiceMaxFlight)
+	return func(err error) {
+		if a.choices[key] != ch {
+			return
+		}
+		ch.inFlight--
+		switch {
+		case err != nil:
+			delete(a.choices, key)
+		case ch.inFlight == 0:
+			ch.until = time.Now().Add(formStaleFor)
+		}
+	}
+}

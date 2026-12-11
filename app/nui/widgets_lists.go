@@ -973,23 +973,6 @@ func (a *App) TreeBadges(c *ui.Context, w *client.Workspace, task client.Task) {
 
 // ── Fields and text ─────────────────────────────────────────
 
-// SearchField is the pages' search field (.field with a magnifier): an
-// input in a well, with a clear button while it holds text.
-func SearchField(c *ui.Context, q *string, placeholder string) ui.Element {
-	k := Tok(c)
-	f := ui.Row(c).Height(32).Padding(0, 4, 0, 10).Gap(6).Radius(RBtn).Background(k.FieldBG).Border(1, k.FieldBorder)
-	f.Children(func() {
-		Icon(c, "magnifyingglass", 14).TextColor(k.Text3)
-		ui.TextInput(c, q).Placeholder(placeholder).Grow(1).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).Label(placeholder)
-		if *q != "" {
-			if IconBtn(c, "xmark", T("Clear"), 11).Clicked() {
-				*q = ""
-			}
-		}
-	})
-	return f
-}
-
 // Highlight is text with every match of q marked (conversations.tsx Hl);
 // base styles the whole text.
 func Highlight(c *ui.Context, text, q string, base ui.Span) ui.Element {
@@ -1021,33 +1004,4 @@ func Highlight(c *ui.Context, text, q string, base ui.Span) ui.Element {
 	s.Text = text[i:]
 	spans = append(spans, s)
 	return ui.RichText(c, spans...)
-}
-
-// SquareCheck is a square check of the pages (input type=checkbox).
-func SquareCheck(c *ui.Context, on *bool, label string) ui.Element {
-	k := Tok(c)
-	b := ui.CheckboxBase(c, on).Size(16, 16).Radius(4).Shrink(0).Center().Label(label)
-	if *on {
-		b.Background(k.Accent).TextColor(k.AccentFG)
-	} else {
-		b.Background(k.FieldBG).Border(1.5, k.BtnBorder)
-	}
-	return b.Children(func() {
-		if *on {
-			Icon(c, "check", 12)
-		}
-	})
-}
-
-// Bytes is a size for people (lib.ts bytes).
-func Bytes(n int64) string {
-	switch {
-	case n < 1024:
-		return fmt.Sprintf("%d B", n)
-	case n < 1024*1024:
-		return fmt.Sprintf("%.1f KB", float64(n)/1024)
-	case n < 1024*1024*1024:
-		return fmt.Sprintf("%.1f MB", float64(n)/1024/1024)
-	}
-	return fmt.Sprintf("%.1f GB", float64(n)/1024/1024/1024)
 }

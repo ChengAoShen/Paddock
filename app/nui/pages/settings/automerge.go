@@ -34,15 +34,19 @@ func autoRows(c *ui.Context, p *nui.Page) {
 	}
 	row := func(title, sub string, cur bool, set func(am client.AutoMerger, ctx context.Context, on bool) error) {
 		nui.SettingRow(c, title, sub, func() {
-			on := cur
+			on := nui.Chosen(p.App, switchesKey+":"+title, cur)
 			if nui.Toggle(c, &on).Label(title).Changed() {
-				p.App.Do(func(ctx context.Context, s client.Source) error {
+				done := nui.Choose(p.App, switchesKey+":"+title, !on, on)
+				p.App.DoErr(func(ctx context.Context, s client.Source) error {
 					am, ok := s.(client.AutoMerger)
 					if !ok {
 						return client.ErrUnsupported
 					}
 					return set(am, ctx, on)
-				}, func() { p.App.Reload(switchesKey) })
+				}, func(err error) {
+					done(err)
+					p.App.Reload(switchesKey)
+				})
 			}
 		})
 	}

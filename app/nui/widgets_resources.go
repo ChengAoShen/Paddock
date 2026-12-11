@@ -3,9 +3,7 @@ package nui
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -86,42 +84,6 @@ func SheetDialog(c *ui.Context, open *bool, title string, width float32, body fu
 			ui.Row(c).Padding(12, 20, 16, 20).Gap(8).Justify(ui.End).Children(foot)
 		}
 	})
-}
-
-// CodeBox is a command or a path to copy (.cmd): monospaced, on the well,
-// wrapping anywhere.
-func CodeBox(c *ui.Context, text string) ui.Element {
-	k := Tok(c)
-	return ui.Text(c, text).Font(Mono).FontSize(FSSm).TextColor(k.Text).Background(k.Well).
-		Padding(6, 8).Radius(RTab).Selectable()
-}
-
-// MonoText is text in the monospaced family (.mono).
-func MonoText(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).Font(Mono).TextColor(Tok(c).Text)
-}
-
-// TextBox is the pages' text field (.input): 32 high, the field's
-// material, the accent's ring when focused. Read Changed and Submitted.
-func TextBox(c *ui.Context, value *string, placeholder string) ui.Element {
-	k := Tok(c)
-	in := ui.TextInput(c, value).Placeholder(placeholder).Label(placeholder).MinHeight(32).Padding(0, 10).
-		Radius(RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).FontSize(FS).TextColor(k.Text).PlaceholderColor(k.Text3)
-	if in.Focused() {
-		in.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
-	}
-	return in
-}
-
-// TextAreaBox is a text area of the field's material (textarea.input).
-func TextAreaBox(c *ui.Context, value *string, placeholder string) ui.Element {
-	k := Tok(c)
-	in := ui.TextArea(c, value).Placeholder(placeholder).Label(placeholder).Padding(8, 10).
-		Radius(RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).FontSize(FSSm).TextColor(k.Text).PlaceholderColor(k.Text3)
-	if in.Focused() {
-		in.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
-	}
-	return in
 }
 
 // FillBar is a progress bar of a height in a color (.prog): frac is 0…1.
@@ -323,67 +285,4 @@ func modelPicker(c *ui.Context, value *string, models []client.ModelInfo, none s
 		*active = ""
 	}
 	return trig
-}
-
-// CheckBox is the pages' checkbox: 16 square, the accent when on.
-// Changed reports a flip.
-func CheckBox(c *ui.Context, on *bool, label string) ui.Element {
-	k := Tok(c)
-	b := ui.CheckboxBase(c, on).Size(16, 16).Radius(4).Shrink(0).Center().Label(label)
-	if *on {
-		b.Background(k.Accent)
-	} else {
-		b.Background(k.FieldBG).Border(1, k.BtnBorder)
-	}
-	if b.IsDisabled() {
-		b.Opacity(.4)
-	}
-	return b.Children(func() {
-		if *on {
-			Icon(c, "check", 12).TextColor(k.AccentFG)
-		}
-	})
-}
-
-// TimeBox is a time of day typed as 24 hours ("03:00"), whatever the
-// system's regional hour cycle: ui.TimeInput follows the system's, not the
-// app's language, and showed "3:00 AM" in the Chinese UI. It keeps the
-// date and location of *tm; Changed reports a new time.
-func TimeBox(c *ui.Context, tm *time.Time, label string) ui.Element {
-	box := ui.Row(c)
-	text := ui.Local(box, "text", func() string { return tm.Format("15:04") })
-	var in ui.Element
-	box.Children(func() {
-		in = TextBox(c, text, "00:00").Label(label).Font(Mono).Width(76)
-		if !in.Focused() && *text != tm.Format("15:04") {
-			*text = tm.Format("15:04")
-		}
-		if in.Changed() {
-			if h, m, ok := parseClock(*text); ok && (h != tm.Hour() || m != tm.Minute()) {
-				y, mo, d := tm.Date()
-				*tm = time.Date(y, mo, d, h, m, 0, 0, tm.Location())
-				box.SetChanged()
-			}
-		}
-	})
-	return box
-}
-
-// parseClock reads "3", "03", "3:05", "03:05", "0305" or "3.05".
-func parseClock(s string) (h, m int, ok bool) {
-	s = strings.TrimSpace(strings.NewReplacer("：", ":", ".", ":").Replace(s))
-	hs, ms, colon := strings.Cut(s, ":")
-	if !colon && len(s) > 2 {
-		hs, ms = s[:len(s)-2], s[len(s)-2:]
-	}
-	var err error
-	if h, err = strconv.Atoi(hs); err != nil || h < 0 || h > 23 {
-		return 0, 0, false
-	}
-	if ms != "" {
-		if m, err = strconv.Atoi(ms); err != nil || m < 0 || m > 59 {
-			return 0, 0, false
-		}
-	}
-	return h, m, true
 }

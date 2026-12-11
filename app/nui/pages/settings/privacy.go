@@ -28,13 +28,13 @@ func maskRow(c *ui.Context, p *nui.Page, st *state) {
 	known := w != nil && w.Mask != nil
 	nui.SettingRow(c, nui.T("Mask secrets"),
 		nui.T("Keys and tokens go to vendors as placeholders and come back before a tool runs; logs and exports are always masked."), func() {
-			on := known && *w.Mask
+			on := nui.Chosen(p.App, "settings:mask", known && *w.Mask)
 			if nui.Toggle(c, &on).Label(nui.T("Mask secrets")).Disabled(!can || !known || st.busy == "mask").Changed() {
 				run(p, st, "mask", func() error {
 					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 					defer cancel()
 					return ms.SetMask(ctx, on)
-				})
+				}, nui.Choose(p.App, "settings:mask", !on, on))
 			}
 		})
 }

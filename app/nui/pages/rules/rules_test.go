@@ -2,6 +2,7 @@ package rules
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,6 +108,42 @@ func TestRulesActions(t *testing.T) {
 	frames(tt, 3)
 	if list, _ := m.AutoRules(context.Background()); len(list) != 4 || tt.HasText("Keep main green") {
 		t.Fatalf("after delete: %d rules", len(list))
+	}
+}
+
+// A rule's switch stays where it was put when an old read of the rules
+// arrives just after the save.
+func TestRuleSwitchKeepsAgainstOldRead(t *testing.T) {
+	a, m := newApp(t, "/rules", false)
+	tt := ui.NewTester(a.View, 1440, 1400)
+	frames(tt, 3)
+	const label = "On: Nightly dependency update"
+	checked := func() bool {
+		t.Helper()
+		info, ok := tt.Access(label)
+		if !ok {
+			t.Fatalf("no switch %q", label)
+		}
+		return info.Checked
+	}
+	if !checked() {
+		t.Fatal("the rule's switch starts off")
+	}
+	// The person turned it off and the save has not answered: the source
+	// still says on.
+	done := nui.Choose(a, "rule-on:ru-deps", true, false)
+	frames(tt, 3)
+	if rule(t, m, "ru-deps").Disabled {
+		t.Fatal("the source should still say the rule is on")
+	}
+	if checked() {
+		t.Fatal("an old read turned the switch back on while its save ran")
+	}
+	// The save failed: the switch says what the source says again.
+	done(errors.New("offline"))
+	frames(tt, 2)
+	if !checked() {
+		t.Fatal("a failed save left the switch on the value that was not saved")
 	}
 }
 

@@ -80,7 +80,7 @@ func view(c *ui.Context, p *nui.Page) {
 
 // run does a shell action off the main thread, noting that it is busy and
 // what went wrong (settings.tsx's run).
-func run(p *nui.Page, st *state, what string, fn func() error) {
+func run(p *nui.Page, st *state, what string, fn func() error, done ...func(error)) {
 	st.busy, st.msg = what, ""
 	go func() {
 		err := fn()
@@ -88,6 +88,9 @@ func run(p *nui.Page, st *state, what string, fn func() error) {
 			st.busy = ""
 			if err != nil {
 				st.msg = nui.ErrText(err)
+			}
+			for _, d := range done {
+				d(err)
 			}
 		})
 	}()
@@ -315,12 +318,12 @@ func remoteSection(c *ui.Context, p *nui.Page, st *state) {
 	nui.CardList(c, func() {
 		nui.SettingRow(c, nui.T("Use the relay when the phone is not on the same network"),
 			nui.T("End-to-end encrypted. On the same network the phone connects directly."), func() {
-				on := d.Value
+				on := nui.Chosen(p.App, "settings:relay", d.Value)
 				if nui.Toggle(c, &on).Label(nui.T("Use the relay when the phone is not on the same network")).Disabled(!d.Ready || st.busy == "relay").Changed() {
 					run(p, st, "relay", func() error {
 						defer p.App.Update(func() { p.App.Reload("settings:relay") })
 						return rs.SetRelayEnabled(on)
-					})
+					}, nui.Choose(p.App, "settings:relay", !on, on))
 				}
 			})
 	})
