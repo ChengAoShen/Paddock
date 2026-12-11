@@ -56,4 +56,3 @@ func TestCreateWithPaddockModes(t *testing.T) {
 		t.Fatalf("auto_approve: %q %+v", text, res)
 	}
 }
-

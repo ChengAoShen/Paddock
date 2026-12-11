@@ -69,9 +69,9 @@ type Gateway struct {
 	// are (share.go); "" is the Paddock home. Tests run two Hubs in one
 	// process with it.
 	ShareHome string
-	warmOnce      sync.Once
-	warm          *warmState
-	signins       *signin.Manager
+	warmOnce  sync.Once
+	warm      *warmState
+	signins   *signin.Manager
 	// started is when this gateway began: windows read before it were
 	// saved by an earlier run (shown, marked with their age, until read).
 	started time.Time
