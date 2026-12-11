@@ -37,17 +37,29 @@ func linkLocalImages(text string) string {
 	})
 }
 
-// imageDeliverable is the image deliverable a link of the text names, by
-// its path as written (relative to where it was made, or whole).
-func imageDeliverable(w *client.Workspace, link string) (string, bool) {
-	if w == nil || !localImage(link) || strings.HasPrefix(link, "#") {
-		return "", false
+// linkedDeliverable is the deliverable a link of the text names, of any
+// kind: by its path as written (relative to where it was made, or whole),
+// or as a file:// link.
+func linkedDeliverable(w *client.Workspace, dir, link string) (client.Deliverable, bool) {
+	if w == nil {
+		return client.Deliverable{}, false
 	}
-	link = strings.TrimPrefix(link, "./")
+	fp := linkedFile(dir, link)
+	if fp == "" && (!localImage(link) || strings.HasPrefix(link, "#")) {
+		return client.Deliverable{}, false
+	}
+	if fp == "" {
+		fp = link
+	}
+	rel := strings.TrimPrefix(strings.TrimPrefix(link, "file://"), "./")
 	for _, d := range w.Deliverables {
-		if d.Kind == "image" && d.Path != "" && (d.Path == link || strings.HasSuffix(d.Path, "/"+link)) {
-			return d.ID, true
+		if d.Kind == "url" || d.Path == "" {
+			continue
+		}
+		dp := strings.TrimPrefix(d.Path, "./")
+		if dp == fp || dp == rel || strings.HasSuffix(dp, "/"+rel) || strings.HasSuffix(fp, "/"+dp) {
+			return d, true
 		}
 	}
-	return "", false
+	return client.Deliverable{}, false
 }

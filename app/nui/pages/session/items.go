@@ -66,6 +66,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		nui.SidewaysCode(&st.mdSoft)
 	}
 	st.runs = whereRuns(p, w, d.Agent)
+	st.filesHere = filesHere(p, w, d.Agent.Device)
 	full := nui.Can(w, "full")
 	ss := splitState(p, d.Agent.ID)
 
@@ -998,16 +999,17 @@ func branchSwitch(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client
 	})
 }
 
-// openLink follows a link of the agent's text: a page of the app, else
+// openLink follows a link of the agent's text: a page of the app, a
+// file (filelinks.go), else
 // nothing (the web opens http links in the browser; MyGo's markdown does
 // that itself when OnLink is not set, so it is set only for app paths).
 func openLink(p *nui.Page, svc ui.Services, url string) {
-	if strings.HasPrefix(url, "#/") {
-		p.Go(url[1:])
+	if to, ok := pagePath(url); ok {
+		p.Go(to)
 		return
 	}
-	if strings.HasPrefix(url, "/") {
-		p.Go(url)
+	if fp := linkedFile("", url); fp != "" {
+		openFile(p, svc, fp, filesHere(p, p.Workspace(), ""))
 		return
 	}
 	if ui.SafeToOpen(url) {

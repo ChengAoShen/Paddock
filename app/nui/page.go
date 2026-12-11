@@ -239,17 +239,21 @@ func (a *App) buildPageBar(c *ui.Context, r *ui.Route, router *ui.Router, phone 
 	}
 	d, ok := Lookup(head)
 	if !ok {
-		d = PageDef{Head: head, View: placeholder}
+		d = PageDef{Head: head, View: noSuchPage}
 	}
 	d.View(c, p)
 }
 
-// placeholder stands for a page that is not native yet.
-func placeholder(c *ui.Context, p *Page) {
+// noSuchPage stands for a path no page answers (a link that named none):
+// it says so and goes back.
+func noSuchPage(c *ui.Context, p *Page) {
 	body := func() {
-		PageHead(c, TitleOf(p.Head), "", nil)
-		Empty(c, T("Not native yet"), func() {
-			Muted(c, "/"+p.Head+" "+p.Rest)
+		PageHead(c, T("No such page"), "", nil)
+		Empty(c, T("No such page"), func() {
+			Muted(c, strings.TrimSpace("/"+p.Head+" "+p.Rest))
+			if Btn(c, T("Back"), "chevron.left", BtnDefault, BtnSm).Clicked() {
+				p.Back()
+			}
 		})
 	}
 	if ownStage[p.Head] && !p.Phone {

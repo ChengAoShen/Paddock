@@ -68,7 +68,6 @@ var zhNative = map[string]string{
 	"Connecting and installing… up to a minute the first time":                                     "正在连接并安装…首次约需一分钟",
 	"For a machine this one cannot reach. Install Paddock there and run this command.":             "用于连不到的机器。在那台装好 Paddock，运行下面的命令。",
 	"Works once, expires {0}":                                                                      "只能用一次，{0} 过期",
-	"Not native yet":                                                                               "尚未原生化",
 	"Not supported by this data source":                                                            "当前数据源不支持",
 	// The board's team messages.
 	"Message the team, @ to mention an agent": "给团队发消息，@ 提及 Agent",

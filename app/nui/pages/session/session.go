@@ -98,8 +98,11 @@ type state struct {
 
 	// Where the conversation runs, as of the last frame, and the question
 	// a localhost link asks when that is another machine (forward.go).
-	runs    elsewhere
-	forward *forwardAsk
+	runs elsewhere
+	// filesHere says the conversation's files are on this machine: a
+	// path its text names can be shown in Finder (filelinks.go).
+	filesHere bool
+	forward   *forwardAsk
 
 	// The message menu (right-click on an item, or its bar's button, or a
 	// phone's long press): the item it is open on.

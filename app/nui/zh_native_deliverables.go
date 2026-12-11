@@ -10,6 +10,9 @@ func init() {
 		"This file can't be previewed": "这个文件无法预览",
 		"Plays in the system's player": "用系统播放器播放",
 		"Downloading…":                 "正在下载…",
+		"No such page":                 "没有这个页面",
+		"{0} is not on this device":    "{0} 不在这台设备上",
+		"No such file: {0}":            "没有这个文件：{0}",
 	} {
 		zhNative[en] = zh
 	}

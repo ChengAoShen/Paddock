@@ -114,8 +114,20 @@ func followLink(p *nui.Page, st *state, svc ui.Services, link string) {
 		st.forward = &forwardAsk{open: true, url: link, at: st.runs, host: host, port: port}
 		return
 	}
-	if id, ok := imageDeliverable(p.Workspace(), link); ok { // an image the message names
-		st.openImage([]string{"dlv:" + id}, 0)
+	if to, ok := pagePath(link); ok {
+		p.Go(to)
+		return
+	}
+	if d, ok := linkedDeliverable(p.Workspace(), st.dir, link); ok { // a deliverable the message names
+		if d.Kind == "image" {
+			st.openImage([]string{"dlv:" + d.ID}, 0)
+		} else {
+			p.Go("/deliverables/" + d.ID)
+		}
+		return
+	}
+	if fp := linkedFile(st.dir, link); fp != "" {
+		openFile(p, svc, fp, st.filesHere)
 		return
 	}
 	openLink(p, svc, link)
