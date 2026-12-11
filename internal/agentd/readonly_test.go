@@ -93,7 +93,7 @@ func TestAskModeReadsInsideGoAhead(t *testing.T) {
 		{"edit", call("edit", map[string]any{"file_path": "/w/proj/a.go", "new_string": "x"}), false},
 		{"danger", func() *Approval { a := bash("ls"); a.Danger = []GuardHit{{Check: "x"}}; return a }(), false},
 	} {
-		v := e.m.decide(meta, c.a, agent, nil)
+		v := e.m.approvalSvc.decide(meta, c.a, agent, nil)
 		got := v != nil && v.res.Auto && v.res.By == "read_only" && v.res.Reason == "read-only inside the workspace"
 		if got != c.want {
 			t.Errorf("%s: auto=%v, want %v (%+v)", c.name, got, c.want, v)
@@ -105,16 +105,16 @@ func TestAskModeReadsInsideGoAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := bash("ls")
-	if v := e.m.decide(meta, a, agent, nil); v == nil || v.res.By != "rule" || v.res.Kind != acp.RejectOnce {
+	if v := e.m.approvalSvc.decide(meta, a, agent, nil); v == nil || v.res.By != "rule" || v.res.Kind != acp.RejectOnce {
 		t.Errorf("reject rule: %+v", v)
 	}
 	a = bash("cat a.go")
 	meta.PermissionMode = ModePlan
-	if v := e.m.decide(meta, a, agent, nil); v != nil && v.res.By == "read_only" {
+	if v := e.m.approvalSvc.decide(meta, a, agent, nil); v != nil && v.res.By == "read_only" {
 		t.Errorf("plan mode: %+v", v)
 	}
 	meta.PermissionMode = ModeEdit
-	if v := e.m.decide(meta, a, agent, nil); v == nil || !v.res.Auto {
+	if v := e.m.approvalSvc.decide(meta, a, agent, nil); v == nil || !v.res.Auto {
 		t.Errorf("edit mode: %+v", v)
 	}
 }

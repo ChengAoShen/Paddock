@@ -199,7 +199,7 @@ func turn(t *testing.T, m *Manager, ch <-chan Event, id, prompt string, answer f
 					go func() {
 						// The resolved event of an automatic answer follows at once.
 						time.Sleep(20 * time.Millisecond)
-						if _, pending := m.approval(a.ID); !pending {
+						if _, pending := m.approvalSvc.approval(a.ID); !pending {
 							return
 						}
 						if req := answer(a); req != nil {
@@ -558,7 +558,7 @@ func TestRequestMode(t *testing.T) {
 				return false
 			}
 			_ = json.Unmarshal(ev.Data, &a)
-			_, pending := e.m.approval(a.ID)
+			_, pending := e.m.approvalSvc.approval(a.ID)
 			return pending // not one withdrawn earlier
 		})
 		if a.Type != ApprovalMode || a.Mode == nil || a.Mode.Mode != NormalizeMode(req.Mode) || a.Mode.Reason != req.Reason || a.Mode.From != ModeAsk {

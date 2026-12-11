@@ -96,17 +96,10 @@ func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *
 func (s *Session) redecidePending() {
 	meta := s.Meta()
 	avail := s.availModes()
-	s.m.mu.Lock()
-	var list []*Approval
-	for _, a := range s.m.approvals {
-		if a.Session == meta.ID && a.ext == nil && a.Type == ApprovalPermission {
-			list = append(list, a)
-		}
-	}
-	s.m.mu.Unlock()
+	list := s.m.approvalSvc.pendingPermissions(meta.ID)
 	for _, a := range list {
-		v := s.m.decide(meta, a, s.agent, avail)
-		if v == nil || !strings.HasPrefix(v.res.Kind, "allow") || s.m.takeApproval(a.ID) == nil {
+		v := s.m.approvalSvc.decide(meta, a, s.agent, avail)
+		if v == nil || !strings.HasPrefix(v.res.Kind, "allow") || s.m.approvalSvc.takeApproval(a.ID) == nil {
 			continue
 		}
 		a.ch <- *v
@@ -365,7 +358,7 @@ func (m *Manager) RequestMode(ctx context.Context, id string, req ModeAskRequest
 		Mode:     &ModeRequest{Mode: pm, From: cur, Reason: req.Reason, Duration: req.Duration, Source: "tool"},
 		ch:       make(chan verdict, 1)}
 	a.Facts.Kind, a.Facts.Title = "switch_mode", a.ToolCall.Title
-	m.enrich(a)
+	m.approvalSvc.enrich(a)
 	v, err := s.wait(ctx, a)
 	if err != nil {
 		return ModeResult{Approval: a.ID}, err

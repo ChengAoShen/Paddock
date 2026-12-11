@@ -270,7 +270,7 @@ func (s *Session) publishLocked(kind string, raw json.RawMessage) {
 	if x := s.m.extension(); x != nil {
 		x.Event(e)
 	}
-	s.m.feedEvent(e)
+	s.m.approvalSvc.feedEvent(e)
 	for ch := range s.subs {
 		select {
 		case ch <- e:

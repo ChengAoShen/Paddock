@@ -212,7 +212,7 @@ func (m *Manager) publishStored(id, kind string, data any) {
 	if x := m.extension(); x != nil {
 		x.Event(e)
 	}
-	m.feedEvent(e)
+	m.approvalSvc.feedEvent(e)
 }
 
 // allowanceBack ends the wait timer t started: the agent is told to go on.

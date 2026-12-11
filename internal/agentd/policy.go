@@ -2,8 +2,10 @@ package agentd
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"paddock/internal/acp"
 )
@@ -14,7 +16,7 @@ import (
 // decide answers a request without the person when the session's mode or
 // a rule says so; nil means ask. Questions always ask; guard hits ask
 // except under bypass, where everything runs.
-func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.SessionMode) *verdict {
+func (svc *approvalSvc) decide(meta Meta, a *Approval, agent Agent, avail []acp.SessionMode) *verdict {
 	if a.Type != ApprovalPermission {
 		return nil
 	}
@@ -27,7 +29,7 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 			res: Resolution{ID: a.ID, Type: a.Type, Outcome: "selected", OptionID: o.OptionID, Kind: o.Kind, Auto: true, By: by, Reason: reason, Rule: rule}}
 	}
 	// Reject rules apply even to dangerous requests.
-	if rs := m.ruleStore(); rs != nil {
+	if rs := svc.ruleStore(); rs != nil {
 		if rules, err := rs.Rules(); err == nil {
 			if r, ok := matchRules(rules, subjectOf(*a, meta)); ok && r.Decision == "reject" {
 				_ = rs.TouchRule(r.ID)
@@ -76,7 +78,7 @@ func (m *Manager) decide(meta Meta, a *Approval, agent Agent, avail []acp.Sessio
 	case (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModeAuto) && readsInside(a, workspace(meta)):
 		return auto(acp.AllowOnce, "read_only", "read-only inside the workspace", "")
 	}
-	if rs := m.ruleStore(); rs != nil {
+	if rs := svc.ruleStore(); rs != nil {
 		if rules, err := rs.Rules(); err == nil {
 			if r, ok := matchRules(rules, subjectOf(*a, meta)); ok {
 				_ = rs.TouchRule(r.ID)
@@ -393,4 +395,53 @@ func guardScope(meta Meta) GuardScope {
 }
 
 // Guard is the dangerous-operation guard.
-func (m *Manager) Guard() *Guard { return m.guard }
+func (m *Manager) Guard() *Guard { return m.approvalSvc.guard }
+
+func (svc *approvalSvc) NodeApproval(a Approval) {
+	rs := svc.ruleStore()
+	if rs == nil || a.Type != ApprovalPermission && a.Type != "" || len(a.Danger) > 0 {
+		return
+	}
+	svc.mu.Lock()
+	seen := svc.autoSeen[a.ID]
+	svc.autoSeen[a.ID] = true
+	if len(svc.autoSeen) > 4096 {
+		clear(svc.autoSeen)
+	}
+	svc.mu.Unlock()
+	if seen {
+		return
+	}
+	meta, err := svc.m.Session(a.Session)
+	if err != nil {
+		return
+	}
+	svc.enrich(&a)
+	hits := svc.guard.Check(a.Facts, guardScope(meta))
+	rules, err := rs.Rules()
+	if err != nil {
+		return
+	}
+	r, ok := matchRules(rules, subjectOf(a, meta))
+	if !ok || r.Decision != "reject" && len(hits) > 0 {
+		return
+	}
+	_ = rs.TouchRule(r.ID)
+	d := acp.AllowOnce
+	if r.Decision == "reject" {
+		d = acp.RejectOnce
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := svc.AnswerWith(ctx, a.ID, AnswerRequest{Decision: d, By: "rule", RuleID: r.ID}); err != nil {
+		svc.m.log.Warn("rule answer for node approval failed", "approval", a.ID, "err", err)
+	}
+}
+
+// NodeApproval runs the Hub's rules on a pending request of a node's
+// session (namespaced ids). Rules live on the Hub, so they are evaluated
+// here; the node already applied the session's mode and its guard, and
+// the Hub checks its own guard again before a rule may allow anything.
+func (m *Manager) NodeApproval(a Approval) {
+	m.approvalSvc.NodeApproval(a)
+}

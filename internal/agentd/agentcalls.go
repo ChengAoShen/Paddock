@@ -144,7 +144,7 @@ func (s *Session) newApproval(meta Meta, typ string, tc acp.ToolCall, opts []acp
 	if a.Options == nil {
 		a.Options = []acp.PermissionOption{}
 	}
-	s.m.enrich(a)
+	s.m.approvalSvc.enrich(a)
 	return a
 }
 
@@ -172,7 +172,7 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 		a.Type, a.Mode = ApprovalMode, mr
 	} else if meta.PermissionMode != ModeBypass {
 		// Under bypass nothing is called dangerous: everything runs.
-		a.Danger = s.m.guard.Check(a.Facts, guardScope(meta))
+		a.Danger = s.m.approvalSvc.guard.Check(a.Facts, guardScope(meta))
 	}
 	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
 		v := decideSide(a)
@@ -186,7 +186,7 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 		s.publish(EventResolved, v.res)
 		return v.outcome, nil
 	}
-	if v := s.m.decide(meta, a, s.agent, s.availModes()); v != nil {
+	if v := s.m.approvalSvc.decide(meta, a, s.agent, s.availModes()); v != nil {
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, v.res)
 		return v.outcome, nil
@@ -268,8 +268,8 @@ func (s *Session) agentGrant(a *Approval, v verdict) {
 
 // wait queues a and waits for its answer (or ctx).
 func (s *Session) wait(ctx context.Context, a *Approval) (verdict, error) {
-	s.m.addApproval(a)
-	defer s.m.removeApproval(a.ID)
+	s.m.approvalSvc.addApproval(a)
+	defer s.m.approvalSvc.removeApproval(a.ID)
 	s.publish(EventPermission, a)
 	s.mu.Lock()
 	s.pending++
@@ -350,16 +350,7 @@ func (s *Session) ElicitationComplete(n acp.ElicitationComplete) {
 		return
 	}
 	id := s.Meta().ID
-	s.m.mu.Lock()
-	var hit *Approval
-	for k, a := range s.m.approvals {
-		if a.Session == id && a.Question != nil && a.Question.ElicitationID == n.ElicitationID {
-			hit = a
-			delete(s.m.approvals, k)
-			break
-		}
-	}
-	s.m.mu.Unlock()
+	hit := s.m.approvalSvc.takeElicitation(id, n.ElicitationID)
 	if hit != nil {
 		hit.ch <- verdict{elicit: &acp.ElicitationResponse{Action: "accept"}, res: Resolution{ID: hit.ID, Type: hit.Type, Outcome: "completed", By: "agent"}}
 	}

@@ -55,13 +55,10 @@ type RuleStore interface {
 	TouchRule(id string) error
 }
 
-// SetRules installs the rule store. Rules are evaluated where the store
-// is: on the Hub, for its own sessions and (from the relayed permission
-// events) for its nodes' sessions.
-func (m *Manager) SetRules(rs RuleStore) { m.rules.Store(&rs) }
+func (svc *approvalSvc) SetRules(rs RuleStore) { svc.rules.Store(&rs) }
 
-func (m *Manager) ruleStore() RuleStore {
-	if p := m.rules.Load(); p != nil {
+func (svc *approvalSvc) ruleStore() RuleStore {
+	if p := svc.rules.Load(); p != nil {
 		return *p
 	}
 	return nil
@@ -330,3 +327,10 @@ func commonDir(paths []string) string {
 }
 
 func filepathAbs(p string) bool { return filepath.IsAbs(p) }
+
+// SetRules installs the rule store. Rules are evaluated where the store
+// is: on the Hub, for its own sessions and (from the relayed permission
+// events) for its nodes' sessions.
+func (m *Manager) SetRules(rs RuleStore) {
+	m.approvalSvc.SetRules(rs)
+}

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// approvalRoutes serves the queue, rules, guard and modes:
+// routes serves the queue, rules, guard and modes:
 //
 //	GET    /v1/approvals                     pending items (permission, mode, question, workflow_limit) with grouping fields
 //	POST   /v1/approvals/{id}                answer one: AnswerRequest
@@ -22,25 +22,25 @@ import (
 //	POST   /v1/sessions/{id}/mode            switch the permission mode: ModeSetRequest -> Meta
 //	POST   /v1/sessions/{id}/mode/request    ask the person for a mode (as request_mode does) -> ModeResult
 //	POST   /v1/sessions/{id}/mode/revoke     end a temporary mode now -> Meta
-func (m *Manager) approvalRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, m.Approvals(), nil) })
+func (svc *approvalSvc) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, svc.Approvals(), nil) })
 	mux.HandleFunc("POST /v1/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req AnswerRequest
 		if !decode(w, r, &req) {
 			return
 		}
-		reply(w, ok, m.AnswerWith(r.Context(), r.PathValue("id"), req))
+		reply(w, ok, svc.AnswerWith(r.Context(), r.PathValue("id"), req))
 	})
 	mux.HandleFunc("POST /v1/approvals/answer", func(w http.ResponseWriter, r *http.Request) {
 		var req BatchRequest
 		if !decode(w, r, &req) {
 			return
 		}
-		res, err := m.AnswerBatch(r.Context(), req)
+		res, err := svc.AnswerBatch(r.Context(), req)
 		reply(w, res, err)
 	})
 	mux.HandleFunc("GET /v1/rules", func(w http.ResponseWriter, r *http.Request) {
-		rs, err := m.needRules()
+		rs, err := svc.needRules()
 		if err != nil {
 			reply(w, nil, err)
 			return
@@ -57,11 +57,11 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 		if x.Source == "" {
 			x.Source = "manual"
 		}
-		saved, err := m.PutRule(x)
+		saved, err := svc.PutRule(x)
 		reply(w, saved, err)
 	})
 	mux.HandleFunc("GET /v1/rules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		rs, err := m.needRules()
+		rs, err := svc.needRules()
 		if err != nil {
 			reply(w, nil, err)
 			return
@@ -73,7 +73,7 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 		reply(w, x, err)
 	})
 	mux.HandleFunc("PUT /v1/rules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		rs, err := m.needRules()
+		rs, err := svc.needRules()
 		if err != nil {
 			reply(w, nil, err)
 			return
@@ -87,28 +87,28 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 			return
 		}
 		x.ID = r.PathValue("id")
-		saved, err := m.PutRule(x)
+		saved, err := svc.PutRule(x)
 		reply(w, saved, err)
 	})
 	mux.HandleFunc("DELETE /v1/rules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, ok, m.DeleteRule(r.PathValue("id")))
+		reply(w, ok, svc.DeleteRule(r.PathValue("id")))
 	})
 	mux.HandleFunc("GET /v1/guard", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]any{"config": m.guard.Config(), "checks": GuardChecks}, nil)
+		reply(w, map[string]any{"config": svc.guard.Config(), "checks": GuardChecks}, nil)
 	})
 	mux.HandleFunc("PUT /v1/guard", func(w http.ResponseWriter, r *http.Request) {
 		var c GuardConfig
 		if !decode(w, r, &c) {
 			return
 		}
-		reply(w, map[string]any{"config": c, "checks": GuardChecks}, m.guard.SetConfig(c))
+		reply(w, map[string]any{"config": c, "checks": GuardChecks}, svc.guard.SetConfig(c))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/mode", func(w http.ResponseWriter, r *http.Request) {
 		var req ModeSetRequest
 		if !decode(w, r, &req) {
 			return
 		}
-		meta, err := m.SetMode(r.Context(), r.PathValue("id"), req)
+		meta, err := svc.m.SetMode(r.Context(), r.PathValue("id"), req)
 		reply(w, meta, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/mode/request", func(w http.ResponseWriter, r *http.Request) {
@@ -116,33 +116,32 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		res, err := m.RequestMode(r.Context(), r.PathValue("id"), req)
+		res, err := svc.m.RequestMode(r.Context(), r.PathValue("id"), req)
 		reply(w, res, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/mode/revoke", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if r.URL.Query().Get("cause") == "task_done" {
-			m.EndTask(r.Context(), id)
-			meta, err := m.Session(id)
+			svc.m.EndTask(r.Context(), id)
+			meta, err := svc.m.Session(id)
 			reply(w, meta, err)
 			return
 		}
-		meta, err := m.RevokeMode(r.Context(), id)
+		meta, err := svc.m.RevokeMode(r.Context(), id)
 		reply(w, meta, err)
 	})
 }
 
-func (m *Manager) needRules() (RuleStore, error) {
-	rs := m.ruleStore()
+func (svc *approvalSvc) needRules() (RuleStore, error) {
+	rs := svc.ruleStore()
 	if rs == nil {
 		return nil, errors.New("approval rules live on the Hub (this agentd has no rule store)")
 	}
 	return rs, nil
 }
 
-// PutRule adds or replaces a rule after checking it.
-func (m *Manager) PutRule(x Rule) (Rule, error) {
-	rs, err := m.needRules()
+func (svc *approvalSvc) PutRule(x Rule) (Rule, error) {
+	rs, err := svc.needRules()
 	if err != nil {
 		return x, err
 	}
@@ -161,7 +160,7 @@ func (m *Manager) PutRule(x Rule) (Rule, error) {
 	}
 	saved, err := rs.PutRule(x)
 	if err == nil {
-		m.feed(FeedRule, "", saved)
+		svc.feed(FeedRule, "", saved)
 	}
 	return saved, err
 }
@@ -186,9 +185,8 @@ func decodeRule(w http.ResponseWriter, r *http.Request) (Rule, bool) {
 	return x, true
 }
 
-// DeleteRule removes a rule.
-func (m *Manager) DeleteRule(id string) error {
-	rs, err := m.needRules()
+func (svc *approvalSvc) DeleteRule(id string) error {
+	rs, err := svc.needRules()
 	if err != nil {
 		return err
 	}
@@ -198,6 +196,16 @@ func (m *Manager) DeleteRule(id string) error {
 		}
 		return err
 	}
-	m.feed(FeedRuleDeleted, "", map[string]string{"id": id})
+	svc.feed(FeedRuleDeleted, "", map[string]string{"id": id})
 	return nil
+}
+
+// PutRule adds or replaces a rule after checking it.
+func (m *Manager) PutRule(x Rule) (Rule, error) {
+	return m.approvalSvc.PutRule(x)
+}
+
+// DeleteRule removes a rule.
+func (m *Manager) DeleteRule(id string) error {
+	return m.approvalSvc.DeleteRule(id)
 }

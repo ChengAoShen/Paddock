@@ -92,23 +92,23 @@ func TestPaddockToolsGoAhead(t *testing.T) {
 			{ModeBypass, "delegate", "bypass:" + acp.AllowOnce},
 		} {
 			meta := Meta{ID: "s1", Dir: "/w/proj", PermissionMode: c.mode}
-			if got := verdictOf(e.m.decide(meta, paddockCall(shape, c.tool), plain, nil)); got != c.want {
+			if got := verdictOf(e.m.approvalSvc.decide(meta, paddockCall(shape, c.tool), plain, nil)); got != c.want {
 				t.Errorf("%s %s in %q: %s, want %s", shape, c.tool, c.mode, got, c.want)
 			}
 		}
 		// An agent with a plan mode of its own is asked about a change in
 		// plan mode, as before; what reads goes ahead.
 		meta := Meta{ID: "s1", Dir: "/w/proj", PermissionMode: ModePlan}
-		if got := verdictOf(e.m.decide(meta, paddockCall(shape, "delegate"), claude, claudeModes)); got != asks {
+		if got := verdictOf(e.m.approvalSvc.decide(meta, paddockCall(shape, "delegate"), claude, claudeModes)); got != asks {
 			t.Errorf("%s delegate in plan, own plan mode: %s", shape, got)
 		}
-		if got := verdictOf(e.m.decide(meta, paddockCall(shape, "list_teammates"), claude, claudeModes)); got != goes {
+		if got := verdictOf(e.m.approvalSvc.decide(meta, paddockCall(shape, "list_teammates"), claude, claudeModes)); got != goes {
 			t.Errorf("%s list_teammates in plan, own plan mode: %s", shape, got)
 		}
 	}
 	for _, shape := range []string{"title only", "claude title only", "shell with the meta", "other server", "other server, paddock title", "claude other server"} {
 		meta := Meta{ID: "s1", Dir: "/w/proj", PermissionMode: ModeAsk}
-		if v := e.m.decide(meta, paddockCall(shape, "list_teammates"), plain, nil); v != nil && v.res.By == ByPaddock {
+		if v := e.m.approvalSvc.decide(meta, paddockCall(shape, "list_teammates"), plain, nil); v != nil && v.res.By == ByPaddock {
 			t.Errorf("%s: taken for Paddock's tool", shape)
 		}
 	}
@@ -143,7 +143,7 @@ func TestPaddockToolsGoAhead(t *testing.T) {
 			if c.grant {
 				meta.ModeGrant = &ModeGrant{Previous: ModeAsk}
 			}
-			if got := verdictOf(e.m.decide(meta, withMode(shape, c.asked), plain, nil)); got != c.want {
+			if got := verdictOf(e.m.approvalSvc.decide(meta, withMode(shape, c.asked), plain, nil)); got != c.want {
 				t.Errorf("%s request_mode %s in %q (grant %v): %s, want %s", shape, c.asked, c.cur, c.grant, got, c.want)
 			}
 		}
@@ -153,7 +153,7 @@ func TestPaddockToolsGoAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta := Meta{ID: "s1", Dir: "/w/proj", PermissionMode: ModeAsk}
-	if v := e.m.decide(meta, paddockCall("codex", "list_teammates"), plain, nil); v == nil || v.res.By != "rule" || v.res.Kind != acp.RejectOnce {
+	if v := e.m.approvalSvc.decide(meta, paddockCall("codex", "list_teammates"), plain, nil); v == nil || v.res.By != "rule" || v.res.Kind != acp.RejectOnce {
 		t.Errorf("reject rule: %+v", v)
 	}
 }
