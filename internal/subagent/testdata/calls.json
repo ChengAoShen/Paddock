@@ -9,5 +9,13 @@
   {"name": "acp task with a prompt", "title": "task", "input": {"prompt": "write the tests"}, "subagent": true},
   {"name": "acp task without a prompt", "title": "task", "input": {"id": 4}, "subagent": false},
   {"name": "plain read", "title": "Read main.go", "input": {"path": "main.go"}, "subagent": false},
+  {"name": "antigravity invoke_subagent", "title": "invoke_subagent", "input": {"TypeName": "self", "Role": "Deliverables & Worktree Engineer", "Prompt": "Finish the deliverables page"}, "subagent": true},
+  {"name": "antigravity invoke_subagent, lower-case fields", "title": "Invoke Subagent", "input": {"typeName": "self", "role": "Reviewer", "prompt": "Review the diff"}, "subagent": true},
+  {"name": "antigravity invoke_subagent, no input yet", "title": "invoke_subagent", "input": null, "subagent": true},
+  {"name": "antigravity TypeName under another title", "title": "Deliverables & Worktree Engineer", "input": {"TypeName": "self", "Role": "Deliverables & Worktree Engineer", "Prompt": "Finish the deliverables page"}, "subagent": true},
+  {"name": "a TypeName without work to do", "title": "Describe type", "input": {"TypeName": "Session"}, "subagent": false},
+  {"name": "antigravity swarm add", "title": "swarm", "input": {"action": "add", "TypeName": "self", "Role": "Tester", "Prompt": "Run the suite"}, "subagent": true},
+  {"name": "antigravity swarm list", "title": "swarm", "input": {"action": "list"}, "subagent": false},
+  {"name": "antigravity swarm, no input yet", "title": "swarm", "input": null, "subagent": false},
   {"name": "paddock delegate", "title": "paddock: delegate", "input": {"task": "do it", "agent": "codex"}, "subagent": false}
 ]

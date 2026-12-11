@@ -19,16 +19,28 @@ type Call struct {
 
 // Of recognizes a tool call that runs a sub-agent: Claude Code's Task and
 // Agent tools (claudeTool is _meta.claudeCode.toolName), any call whose
-// input names a subagent_type or agent_type, and the spawn tools other
-// agents have (spawn_agent, spawn_subagent, subagent; task and agent when
-// they are given a prompt). title is the call's title, input its raw input.
+// input names a subagent_type or agent_type, the spawn tools other agents
+// have (spawn_agent, spawn_subagent, subagent; task and agent when they
+// are given a prompt), and Antigravity's: invoke_subagent (its input has
+// TypeName, Role and Prompt) and swarm when its action adds an agent.
+// title is the call's title, input its raw input.
 func Of(title string, input json.RawMessage, claudeTool string) (Call, bool) {
 	var in map[string]any
 	_ = json.Unmarshal(input, &in)
-	str := func(k string) string { s, _ := in[k].(string); return s }
-	c := Call{Type: str("subagent_type"), Description: str("description"), Prompt: str("prompt")}
-	if c.Type == "" {
-		c.Type = str("agent_type")
+	str := func(keys ...string) string {
+		for _, k := range keys {
+			if s, _ := in[k].(string); s != "" {
+				return s
+			}
+		}
+		return ""
+	}
+	c := Call{Type: str("subagent_type", "agent_type"), Description: str("description"), Prompt: str("prompt", "Prompt")}
+	// Antigravity names the fields its own way; a TypeName alone may be
+	// another tool's, so it counts with the work to do.
+	typeName, role := str("TypeName", "typeName"), str("Role", "role")
+	if c.Type == "" && typeName != "" && c.Prompt != "" {
+		c.Type = typeName
 	}
 	switch claudeTool {
 	case "Task", "Agent":
@@ -37,9 +49,16 @@ func Of(title string, input json.RawMessage, claudeTool string) (Call, bool) {
 		}
 	}
 	if c.Type == "" {
-		switch strings.ToLower(strings.TrimSpace(title)) {
+		switch toolName(title) {
 		case "spawn_agent", "spawn_subagent", "subagent":
 			c.Type = "subagent"
+		case "invoke_subagent":
+			c.Type = firstOf(typeName, "subagent")
+		case "swarm":
+			// one tool for the whole swarm: only adding to it starts one
+			if strings.EqualFold(str("action", "Action"), "add") {
+				c.Type = firstOf(typeName, "subagent")
+			}
 		case "task", "agent":
 			// Names of other things too: a sub-agent when it is given
 			// the work to do.
@@ -48,10 +67,28 @@ func Of(title string, input json.RawMessage, claudeTool string) (Call, bool) {
 			}
 		}
 	}
+	if c.Description == "" && c.Type != "" {
+		c.Description = role
+	}
 	if c.Description == "" {
 		c.Description, c.Placeholder = title, true
 	}
 	return c, c.Type != ""
+}
+
+// toolName is a call's title as a tool's name: "Invoke Subagent" and
+// "invoke-subagent" are invoke_subagent.
+func toolName(title string) string {
+	return strings.NewReplacer(" ", "_", "-", "_").Replace(strings.ToLower(strings.TrimSpace(title)))
+}
+
+func firstOf(ss ...string) string {
+	for _, s := range ss {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // delegateTitle matches the title of Paddock's own delegate bus tool as the
@@ -79,9 +116,20 @@ func Delegated(output string) (session, name string) {
 	return v.Session, v.Started
 }
 
+// launchedPrefixes start the answer of a call that only started its
+// sub-agent: Claude Code's Agent tool with run_in_background ("Async agent
+// launched successfully"), Antigravity's invoke_subagent ("Created the
+// following subagent: …").
+var launchedPrefixes = []string{"Async agent launched", "Created the following subagent"}
+
 // Launched: a sub-agent call's result says only that it was sent to the
-// background (Claude Code's Agent tool with run_in_background answers
-// "Async agent launched successfully" at once); its work is still to come.
+// background (it answers at once); its work is still to come.
 func Launched(result string) bool {
-	return strings.HasPrefix(strings.TrimSpace(result), "Async agent launched")
+	result = strings.TrimSpace(result)
+	for _, p := range launchedPrefixes {
+		if strings.HasPrefix(result, p) {
+			return true
+		}
+	}
+	return false
 }
