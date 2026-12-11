@@ -113,8 +113,12 @@ func (b *Bridge) letGo() {
 	if r == nil {
 		r = parked
 	}
+	var s *suspended
 	if r != nil {
 		r.mu.Lock()
+		if r == idle {
+			s = r.suspensionLocked() // its conversation resumes its session
+		}
 		r.state = stDead
 		r.stopTimer()
 		r.mu.Unlock()
@@ -123,6 +127,7 @@ func (b *Bridge) letGo() {
 	if r == nil {
 		return
 	}
+	b.addSuspended(s)
 	if r == parked {
 		b.opt.Log.Info("claude bridge: a run waiting on tool results is let go to make room; its conversation goes on in a new run told it all",
 			"account", accountName(r.dir), "waited", time.Since(parkedAt).Round(time.Second), "most", b.opt.MaxRuns)

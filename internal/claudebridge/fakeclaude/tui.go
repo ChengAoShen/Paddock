@@ -41,9 +41,13 @@ func interactive(args []string, mcpURL string) {
 		os.Exit(3)
 	}
 	f := &tuiFake{mcpURL: mcpURL, flags: flagsOf(args), args: args}
+	resume := false
 	for i := 0; i < len(args)-1; i++ {
-		if args[i] == "--session-id" {
+		switch args[i] {
+		case "--session-id":
 			f.sid = args[i+1]
+		case "--resume":
+			f.sid, resume = args[i+1], true
 		}
 	}
 	home := os.Getenv("CLAUDE_CONFIG_DIR")
@@ -54,6 +58,15 @@ func interactive(args []string, mcpURL string) {
 	dir := filepath.Join(home, "projects", "work")
 	_ = os.MkdirAll(dir, 0o700)
 	f.rows = filepath.Join(dir, f.sid+".jsonl")
+	if resume {
+		// Claude Code resumes the session's transcript, or ends: none found
+		old, err := os.ReadFile(f.rows)
+		if err != nil || os.Getenv("FAKE_RESUME_FAIL") == "1" {
+			fmt.Print("No conversation found with session ID: " + f.sid + "\r\n")
+			os.Exit(1)
+		}
+		f.turn = strings.Count(string(old), `"turn_duration"`)
+	}
 	_ = os.WriteFile(filepath.Join(dir, f.sid+".args"), []byte(strings.Join(args, "\n")), 0o600)
 	if _, js, ok := strings.Cut(os.Getenv("BUN_OPTIONS"), "--preload "); ok && os.Getenv("FAKE_NO_TAP") != "1" {
 		if _, err := os.Stat(strings.Fields(js)[0]); err == nil {

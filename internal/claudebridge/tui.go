@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -72,7 +73,11 @@ type tuiProc struct {
 	t        *term
 	sid      string
 	projects string
-	tap      *tap
+	// keep: the session is suspended (suspend.go), its files kept as the
+	// run ends; skip: how much of its transcript an earlier run wrote
+	keep atomic.Bool
+	skip int64
+	tap  *tap
 	// streaming: the tap is on, and replies stream as Anthropic sends
 	// them; without it each is told whole from the transcript (whole.go)
 	streaming bool
@@ -141,6 +146,20 @@ func interactiveArgs(pargs []string, sid string) []string {
 	return append(out, "--permission-mode", "default", "--allowedTools", allowed, "--no-chrome", "--session-id", sid)
 }
 
+// resumeArgs are interactiveArgs resuming session sid rather than
+// starting it.
+func resumeArgs(args []string, sid string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--session-id" && i+1 < len(args) {
+			i++
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return append(out, "--resume", sid)
+}
+
 // tuiEnv is env for a Claude Code in a terminal: without what a Claude
 // Code above marks its children with (a child session keeps no
 // transcript), in a terminal it can draw in, with extra (the tap's).
@@ -191,8 +210,11 @@ func workDir() (string, error) {
 
 // startTUI starts Claude Code's interactive mode with the -p run's
 // arguments, and returns once it is ready for a message. It never becomes
-// a -p run itself: an error is the caller's to fall back on.
-func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, images string, listed <-chan struct{}, errs io.Writer) (*tuiProc, error) {
+// a -p run itself: an error is the caller's to fall back on. With resume,
+// it resumes that session (suspend.go), its transcript read from where
+// the earlier run left it; it then keeps the session's files when it
+// fails to start, for the caller to drop.
+func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, images string, listed <-chan struct{}, errs io.Writer, resume string) (*tuiProc, error) {
 	dir, err := workDir()
 	if err != nil {
 		return nil, err
@@ -209,8 +231,15 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, i
 			p.model = pargs[i+1]
 		}
 	}
+	args := interactiveArgs(pargs, p.sid)
+	if resume != "" {
+		p.sid = resume
+		p.skip = sessionSize(p.projects, resume)
+		p.keep.Store(true) // until it is ready: the caller drops what fails
+		args = resumeArgs(args, resume)
+	}
 	tp.out = p
-	t, err := startTerm(bin, interactiveArgs(pargs, p.sid), tuiEnv(env, tenv), dir)
+	t, err := startTerm(bin, args, tuiEnv(env, tenv), dir)
 	if err != nil {
 		tp.drop()
 		return nil, fmt.Errorf("Claude Code's interactive mode could not start: %w", err)
@@ -222,6 +251,7 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, i
 		p.dropSession()
 		return nil, err
 	}
+	p.keep.Store(false)
 	tp.read()
 	p.streaming = tp.on
 	p.inR, p.inW = io.Pipe()
@@ -237,12 +267,22 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, i
 	return p, nil
 }
 
-// dropSession removes what Claude Code kept of the run's session: Paddock
-// never resumes one, as a -p run kept none (--no-session-persistence).
-// The work folder is Paddock's alone, so a session in its project folder
-// a day old was left by a Paddock that ended without removing it.
+// dropSession removes what Claude Code kept of the run's session, unless
+// the run is suspended (keep): its next turn resumes it (suspend.go),
+// and the bridge drops it once that is past. The work folder is Paddock's
+// alone, so a session in its project folder a day old was left by a
+// Paddock that ended without removing it.
 func (p *tuiProc) dropSession() {
-	m, _ := filepath.Glob(filepath.Join(p.projects, "*", p.sid+"*"))
+	if p.keep.Load() {
+		return
+	}
+	dropSessionFiles(p.projects, p.sid)
+}
+
+// dropSessionFiles removes a session's files, and those of sessions a day
+// old beside it.
+func dropSessionFiles(projects, sid string) {
+	m, _ := filepath.Glob(filepath.Join(projects, "*", sid+"*"))
 	for _, f := range m {
 		_ = os.RemoveAll(f)
 	}
@@ -928,6 +968,10 @@ func (p *tuiProc) tail() {
 		if f == nil {
 			if path := p.transcript(); path != "" {
 				if f, _ = os.Open(path); f != nil {
+					if p.skip > 0 {
+						// a resumed session: what the earlier run wrote was told
+						_, _ = f.Seek(p.skip, io.SeekStart)
+					}
 					rd = bufio.NewReaderSize(f, 1<<20)
 				}
 			}

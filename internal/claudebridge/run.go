@@ -74,13 +74,14 @@ type run struct {
 	names     map[string]string // bridged name -> the agent's
 	defs      map[string]string // bridged name -> its definition's hash
 
-	proc   process
-	tui    bool          // the interactive mode, not -p
-	listed chan struct{} // closed once Claude Code has listed the tools
-	lonce  sync.Once
-	events chan event
-	dead   chan struct{}
-	stderr *tail
+	proc    process
+	tui     bool          // the interactive mode, not -p
+	resumed bool          // it resumed a suspended session (suspend.go)
+	listed  chan struct{} // closed once Claude Code has listed the tools
+	lonce   sync.Once
+	events  chan event
+	dead    chan struct{}
+	stderr  *tail
 
 	mu       sync.Mutex
 	state    int
@@ -126,9 +127,9 @@ func (r *run) stopTimer() {
 	}
 }
 
-// park keeps the run for what comes next, for d at most. It is parked
-// with its reply given: an interactive run's account is taken off -p's
-// backoff (tuiWorked).
+// park keeps the run for what comes next, for d at most; one kept idle
+// is then suspended (idleOut). It is parked with its reply given: an
+// interactive run's account is taken off -p's backoff (tuiWorked).
 func (r *run) park(state int, d time.Duration) {
 	if r.tui {
 		r.b.tuiWorked(r.dir) // b.mu, never under r.mu (findWaiting takes them the other way)
@@ -141,7 +142,11 @@ func (r *run) park(state int, d time.Duration) {
 	r.state = state
 	r.parked = time.Now()
 	r.stopTimer()
-	r.timer = time.AfterFunc(d, r.kill)
+	if state == stIdle {
+		r.timer = time.AfterFunc(d, r.idleOut)
+	} else {
+		r.timer = time.AfterFunc(d, r.kill)
+	}
 	r.mu.Unlock()
 	if state == stIdle {
 		r.b.nudge() // an ask waiting for room may let it go

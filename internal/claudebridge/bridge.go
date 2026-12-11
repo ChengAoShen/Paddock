@@ -26,9 +26,13 @@
 //     run calls it.
 //   - After a reply that calls no tool the run is kept idle for a while, and
 //     a next turn whose last reply is the one it gave goes on in it.
-//   - With no run to go on in (a restart, a run let go), a new one is told
+//   - An interactive run kept idle too long, or let go to make room, is
+//     suspended: its session's transcript is kept, and the conversation's
+//     next turn resumes it (claude --resume) and sends the new message
+//     only (suspend.go).
+//   - With no run to go on in (a restart, a run ended), a new one is told
 //     the conversation so far in one message, as magpie's renderClaudePrompt
-//     tells it.
+//     tells it; the reply says so (ResendHeader, Turn.OnResend).
 //   - Claude Code's rate_limit_event carries the account's plan windows,
 //     which are handed to the caller (Turn.OnLimits).
 //
@@ -85,6 +89,9 @@ type Options struct {
 	// its place while a new run waits for one; 0 means 1 minute (magpie's
 	// roomParkLongest). Less than RoomWait, so the new run can have it.
 	RoomPark time.Duration
+	// SuspendKeep is how long a suspended run's session is kept for its
+	// conversation's next turn to resume (suspend.go); 0 means 24 hours.
+	SuspendKeep time.Duration
 	// Env is added to every run's environment (tests, proxies).
 	Env []string
 	// Mode is how Claude Code runs: "interactive" (the default; its TUI
@@ -112,7 +119,8 @@ type Bridge struct {
 	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
 	// account -> its interactive mode not taking an image
 	imagesDown map[string]tuiFailure
-	modes      map[string]RunMode // account -> how its latest run ran
+	modes      map[string]RunMode    // account -> how its latest run ran
+	suspended  map[string]*suspended // session -> an ended run's, to resume
 
 	srvOnce sync.Once
 	srvErr  error
@@ -136,11 +144,15 @@ func New(opt Options) *Bridge {
 	if opt.RoomPark <= 0 {
 		opt.RoomPark = time.Minute
 	}
+	if opt.SuspendKeep <= 0 {
+		opt.SuspendKeep = defaultSuspended
+	}
 	if opt.Log == nil {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
-		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, imagesDown: map[string]tuiFailure{}, modes: map[string]RunMode{}}
+		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, imagesDown: map[string]tuiFailure{}, modes: map[string]RunMode{},
+		suspended: map[string]*suspended{}}
 }
 
 // SetLog sets the bridge's log; call it before the bridge serves.
@@ -207,6 +219,11 @@ type Turn struct {
 	// OnNotice receives what Claude Code tells of the turn beside it (a
 	// system notification: "Fast mode disabled · Out of usage credits").
 	OnNotice func(string)
+	// OnResend is told why, when the turn's run is told the conversation
+	// so far in one message again (its run gone, a suspended session not
+	// resumed, a -p retry): the turn costs the account the whole
+	// conversation's tokens. The reply's ResendHeader says it too.
+	OnResend func(why string)
 
 	print string // why the turn runs as -p whatever else holds (Serve's second try)
 }
@@ -265,16 +282,17 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 		b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
 			"version", version, "for", d)
 	}
-	r, err := b.start(ctx, t)
+	prompt := firstPrompt(t.Req)
+	r, err := b.start(ctx, t, nil, prompt)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
 	}
-	if err := r.send(firstPrompt(t.Req)); err != nil {
+	if err := r.send(prompt); err != nil {
 		r.kill()
 		return errorReply(502, "claude: "+err.Error(), time.Time{})
 	}
 	if rep := b.stream(ctx, r, t); rep != nil {
-		return rep
+		return b.resent(t, rep, "the turn runs again as claude -p ("+retryWhy(r.retry)+")")
 	}
 	r.kill()
 	return errorReply(502, "claude: the run stalled on a tool call", time.Time{})
@@ -287,22 +305,80 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 		r.resume(results, extra)
 		return b.stream(ctx, r, t), r
 	}
+	why := resendNoRun
 	if r, msgs := b.findIdle(t); r != nil {
 		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
 		if err := r.send(userBlocks(msgs)); err == nil {
 			return b.stream(ctx, r, t), r
 		}
 		r.kill()
+		why = resendRunGone
+	} else if s, msgs := b.findSuspended(t); s != nil {
+		// the new message only, in the session resumed
+		blocks := userBlocks(msgs)
+		r, err := b.start(ctx, t, s, blocks)
+		switch {
+		case err != nil:
+			b.addSuspended(s) // for a turn that finds room
+			return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
+		case r.resumed:
+			b.opt.Log.Debug("claude bridge: next turn resumes its suspended session")
+			if err := r.send(blocks); err == nil {
+				return b.stream(ctx, r, t), r
+			}
+			r.kill()
+			why = resendUnresumed
+		default:
+			// started fresh: it is told it all
+			why = resendUnresumed
+			return b.told(ctx, t, r, why)
+		}
+	} else if lastResults(t) {
+		why = resendNoWaiting
 	}
-	r, err := b.start(ctx, t)
+	r, err := b.start(ctx, t, nil, firstPrompt(t.Req))
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
 	}
+	return b.told(ctx, t, r, why)
+}
+
+// told tells a new run t's conversation so far and streams its reply.
+func (b *Bridge) told(ctx context.Context, t Turn, r *run, why string) (*Reply, *run) {
 	if err := r.send(firstPrompt(t.Req)); err != nil {
 		r.kill()
 		return errorReply(502, "claude: "+err.Error(), time.Time{}), nil
 	}
-	return b.stream(ctx, r, t), r
+	rep := b.stream(ctx, r, t)
+	if rep == nil {
+		return nil, r // Serve runs it again, and says so
+	}
+	return b.resent(t, rep, why), r
+}
+
+// lastResults says the request's last message answers tool calls.
+func lastResults(t Turn) bool {
+	n := len(t.Req.Messages)
+	if n == 0 || t.Req.Messages[n-1].Role != "user" {
+		return false
+	}
+	for _, blk := range t.Req.Messages[n-1].Content {
+		if blk.Type == "tool_result" {
+			return true
+		}
+	}
+	return false
+}
+
+// retryWhy is a run's retry reason as told.
+func retryWhy(why string) string {
+	switch why {
+	case whyImages:
+		return "the interactive mode didn't take an image"
+	case whyUntaken:
+		return "the interactive mode didn't take the message"
+	}
+	return "the interactive mode stalled on a tool call"
 }
 
 func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.Block) {
@@ -363,7 +439,9 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 	return nil, nil, nil
 }
 
-func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
+// nextTurn is the conversation's last reply and the messages after it,
+// when they are a next turn (no tool results); said is "" when not.
+func nextTurn(t Turn) (said string, after []translate.Message) {
 	msgs := t.Req.Messages
 	last := -1
 	for i := len(msgs) - 1; i >= 0; i-- {
@@ -373,23 +451,50 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 		}
 	}
 	if last < 0 || last == len(msgs)-1 {
-		return nil, nil
+		return "", nil
 	}
 	for _, m := range msgs[last+1:] {
 		for _, blk := range m.Content {
 			if blk.Type == "tool_result" {
-				return nil, nil
+				return "", nil
 			}
 		}
 	}
-	said := replyText(msgs[last].Content)
-	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
-	img := false
-	if blocks := userBlocks(msgs[last+1:]); hasImage(blocks) {
-		// an image an interactive run can't be pasted goes to a -p run
-		bin, _ := b.binary()
-		img = b.imagesPrint(t.ConfigDir, b.version(bin), blocks)
+	return replyText(msgs[last].Content), msgs[last+1:]
+}
+
+// newImages says the turn's new messages have an image an interactive run
+// can't be pasted: they go to a -p run.
+func (b *Bridge) newImages(t Turn, after []translate.Message) bool {
+	blocks := userBlocks(after)
+	if !hasImage(blocks) {
+		return false
 	}
+	bin, _ := b.binary()
+	return b.imagesPrint(t.ConfigDir, b.version(bin), blocks)
+}
+
+// findSuspended takes the suspended session t's conversation goes on in,
+// with the messages to send it; none when the turn would be -p's.
+func (b *Bridge) findSuspended(t Turn) (*suspended, []translate.Message) {
+	said, after := nextTurn(t)
+	if said == "" || !b.interactive() || b.newImages(t, after) {
+		return nil, nil
+	}
+	s := b.takeSuspended(t, said)
+	if s == nil {
+		return nil, nil
+	}
+	return s, after
+}
+
+func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
+	said, after := nextTurn(t)
+	if after == nil {
+		return nil, nil
+	}
+	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
+	img := b.newImages(t, after)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.runs {
@@ -402,7 +507,7 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 		}
 		r.mu.Unlock()
 		if ok {
-			return r, msgs[last+1:]
+			return r, after
 		}
 	}
 	return nil, nil

@@ -1,0 +1,204 @@
+package claudebridge
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Suspending and resuming (省额度): an interactive run kept idle past
+// Options.IdleKeep, or let go to make room, is ended, but its session's
+// transcript is kept, with what the run was (account, model, effort,
+// instructions, tools and its last reply). The conversation's next turn,
+// should it match as findIdle matches a live run, starts Claude Code with
+// --resume on that session and is sent the new message only, not the
+// conversation so far: the account is spared the tokens of telling it all
+// again. A suspension is kept for Options.SuspendKeep, then its transcript
+// is removed.
+//
+// A turn told the conversation so far in one message (a full resend) when
+// it has a conversation says so: Turn.OnResend and the reply's
+// ResendHeader carry why, so the caller can show it.
+
+// ResendHeader is set on a reply whose turn told Claude Code the whole
+// conversation again; its value is why.
+const ResendHeader = "X-Paddock-Resend"
+
+// Why a turn with a conversation told it all again.
+const (
+	resendNoRun      = "no run kept the conversation"
+	resendNoWaiting  = "no run waits on the tool results"
+	resendUnresumed  = "the suspended session couldn't be resumed"
+	resendRunGone    = "the run that kept the conversation is gone"
+	maxSuspended     = 64
+	defaultSuspended = 24 * time.Hour
+)
+
+// suspended is an ended interactive run whose session can be resumed.
+type suspended struct {
+	sid, projects string
+	dir           string
+	model, effort string
+	fast          bool
+	sysHash       string
+	toolsHash     string
+	web           string
+	reply         string
+	at            time.Time
+	timer         *time.Timer
+}
+
+// suspensionLocked is what to keep of r as it ends idle, nil when it can't
+// be resumed: r.mu is held. Its session's files are then kept as it ends.
+func (r *run) suspensionLocked() *suspended {
+	if r.state != stIdle || !r.tui || r.reply == "" {
+		return nil
+	}
+	tp, ok := r.proc.(*tuiProc)
+	if !ok || tp.sid == "" {
+		return nil
+	}
+	tp.keep.Store(true)
+	return &suspended{sid: tp.sid, projects: tp.projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast,
+		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, reply: r.reply, at: time.Now()}
+}
+
+// idleOut ends a run kept idle too long, suspending it.
+func (r *run) idleOut() {
+	r.mu.Lock()
+	if r.state != stIdle {
+		r.mu.Unlock()
+		return
+	}
+	s := r.suspensionLocked()
+	r.state = stDead
+	r.stopTimer()
+	r.mu.Unlock()
+	r.b.addSuspended(s)
+	if r.proc != nil {
+		r.proc.Kill()
+	}
+}
+
+// addSuspended keeps s for SuspendKeep, the oldest let go past
+// maxSuspended.
+func (b *Bridge) addSuspended(s *suspended) {
+	if s == nil || sessionFile(s.projects, s.sid) == "" {
+		return
+	}
+	var drop []*suspended
+	b.mu.Lock()
+	if old := b.suspended[s.sid]; old != nil && old.timer != nil {
+		old.timer.Stop()
+	}
+	b.suspended[s.sid] = s
+	s.timer = time.AfterFunc(b.opt.SuspendKeep, func() { b.expire(s) })
+	for len(b.suspended) > maxSuspended {
+		var oldest *suspended
+		for _, o := range b.suspended {
+			if oldest == nil || o.at.Before(oldest.at) {
+				oldest = o
+			}
+		}
+		oldest.timer.Stop()
+		delete(b.suspended, oldest.sid)
+		drop = append(drop, oldest)
+	}
+	b.mu.Unlock()
+	for _, o := range drop {
+		dropSessionFiles(o.projects, o.sid)
+	}
+	b.opt.Log.Debug("claude bridge: run suspended; its conversation resumes in its session", "account", accountName(s.dir))
+}
+
+func (b *Bridge) expire(s *suspended) {
+	b.mu.Lock()
+	mine := b.suspended[s.sid] == s
+	if mine {
+		delete(b.suspended, s.sid)
+	}
+	b.mu.Unlock()
+	if mine {
+		dropSessionFiles(s.projects, s.sid)
+	}
+}
+
+// takeSuspended takes the suspension t's conversation goes on in, as
+// findIdle takes a live run; said is the conversation's last reply.
+func (b *Bridge) takeSuspended(t Turn, said string) *suspended {
+	if said == "" {
+		return nil
+	}
+	sys, tools, web := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools), webSearchTool(t.Req.Tools)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for sid, s := range b.suspended {
+		if s.dir == t.ConfigDir && s.model == t.runModel() && s.effort == t.effort() && s.fast == t.Fast && s.sysHash == sys &&
+			s.toolsHash == tools && s.web == web && s.reply == said {
+			delete(b.suspended, sid)
+			s.timer.Stop()
+			return s
+		}
+	}
+	return nil
+}
+
+// dropSuspended removes every suspension's transcript (Close).
+func (b *Bridge) dropSuspended() {
+	b.mu.Lock()
+	all := b.suspended
+	b.suspended = map[string]*suspended{}
+	b.mu.Unlock()
+	for _, s := range all {
+		s.timer.Stop()
+		dropSessionFiles(s.projects, s.sid)
+	}
+}
+
+// hasHistory says the request has a conversation before its last message.
+func hasHistory(t Turn) bool {
+	for _, m := range t.Req.Messages {
+		if m.Role == "assistant" {
+			return true
+		}
+	}
+	return false
+}
+
+// resent tells that t's run is told the conversation so far again: in the
+// log, to t.OnResend and on the reply (ResendHeader).
+func (b *Bridge) resent(t Turn, rep *Reply, why string) *Reply {
+	if why == "" || !hasHistory(t) {
+		return rep
+	}
+	b.opt.Log.Info("claude bridge: the conversation is told again in full", "account", accountName(t.ConfigDir), "why", why)
+	if t.OnResend != nil {
+		t.OnResend(why)
+	}
+	if rep != nil && rep.Status == 200 {
+		if rep.Header == nil {
+			rep.Header = map[string][]string{}
+		}
+		rep.Header.Set(ResendHeader, why)
+	}
+	return rep
+}
+
+// sessionFile is the transcript of a session, "" when there is none.
+func sessionFile(projects, sid string) string {
+	m, _ := filepath.Glob(filepath.Join(projects, "*", sid+".jsonl"))
+	if len(m) == 0 {
+		return ""
+	}
+	return m[0]
+}
+
+// sessionSize is how much of a session's transcript is written.
+func sessionSize(projects, sid string) int64 {
+	if f := sessionFile(projects, sid); f != "" {
+		if fi, err := os.Stat(f); err == nil {
+			return fi.Size()
+		}
+	}
+	return 0
+}

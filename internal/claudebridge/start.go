@@ -183,7 +183,11 @@ func toolArgs(web bool) []string {
 		"--disallowedTools", strings.Join(denied, ",")}
 }
 
-func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
+// start starts a run for t, ready for prompt (its first message): with
+// resume, Claude Code's interactive mode resumes that suspended session
+// (r.resumed); when it can't, the run starts fresh, and the session is
+// dropped.
+func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []map[string]any) (*run, error) {
 	bin, err := b.binary()
 	if err != nil {
 		return nil, err
@@ -202,6 +206,15 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 			release()
 		}
 	}()
+	resumeID := ""
+	if resume != nil {
+		resumeID = resume.sid
+	}
+	dropResume := func() {
+		if resume != nil && resumeID == "" {
+			dropSessionFiles(resume.projects, resume.sid)
+		}
+	}
 	tmp, err := tempDir("")
 	if err != nil {
 		return nil, err
@@ -261,12 +274,22 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 	}
 	var p process
 	version := b.version(bin)
-	why := b.printWhy(t, version)
+	why := b.printWhy(t, version, prompt)
+	if why != "" {
+		resumeID = "" // a -p run resumes nothing
+	}
 	if why == "" {
-		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, tmp, r.listed, r.stderr)
+		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, tmp, r.listed, r.stderr, resumeID)
+		if err != nil && resumeID != "" && ctx.Err() == nil {
+			b.opt.Log.Info("claude bridge: the suspended session couldn't be resumed; a new run is told the conversation", "account",
+				accountName(t.ConfigDir), "err", firstLine(err.Error()))
+			resumeID = ""
+			dropResume()
+			tp, err = startTUI(ctx, bin, args, env, t.ConfigDir, tmp, r.listed, r.stderr, "")
+		}
 		switch {
 		case err == nil:
-			p, r.tui = tp, true
+			p, r.tui, r.resumed = tp, true, resumeID != ""
 			m := RunMode{Mode: ModeInteractive, Streaming: tp.streaming, Version: version}
 			if !tp.streaming {
 				m.Why = whyNoTap
@@ -275,6 +298,9 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		case ctx.Err() != nil:
 			unregister()
 			os.RemoveAll(tmp)
+			if resumeID != "" {
+				b.addSuspended(resume) // the next turn may resume it yet
+			}
 			return nil, ctx.Err()
 		default:
 			why = "the interactive mode didn't start: " + firstLine(err.Error())
@@ -284,6 +310,10 @@ func (b *Bridge) start(ctx context.Context, t Turn) (*run, error) {
 		}
 	} else if b.interactive() {
 		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
+	}
+	if p == nil {
+		resumeID = ""
+		dropResume()
 	}
 	if p == nil && why != whyImages && why != whyUntaken {
 		// a turn with images, or whose message wasn't taken, says nothing
@@ -344,7 +374,7 @@ func (b *Bridge) interactive() bool { return b.opt.Mode != ModePrint }
 // mode's: print mode chosen, the account's interactive mode failing to
 // start or stalling on this Claude Code version a moment ago, or an image
 // the interactive mode can't be pasted (imagesPrint).
-func (b *Bridge) printWhy(t Turn, version string) string {
+func (b *Bridge) printWhy(t Turn, version string, prompt []map[string]any) string {
 	if !b.interactive() {
 		return whyPrintChosen
 	}
@@ -354,7 +384,7 @@ func (b *Bridge) printWhy(t Turn, version string) string {
 	if why := b.tuiResting(t.ConfigDir, version); why != "" {
 		return why
 	}
-	if b.imagesPrint(t.ConfigDir, version, firstPrompt(t.Req)) {
+	if b.imagesPrint(t.ConfigDir, version, prompt) {
 		return whyImages
 	}
 	return ""
