@@ -40,6 +40,7 @@ type NodeRouter interface {
 	Events(ctx context.Context, id string, since int64) (<-chan Event, error)
 	Approvals() []Approval
 	Answer(ctx context.Context, id, decision string) error
+	PreviewRestore(id string, n int) (worktree.RewindPreview, error)
 	Checkpoints(id string) ([]worktree.Checkpoint, error)
 	Diff(id string, n int) (string, error)
 	Restore(id string, n int) (worktree.Checkpoint, error)

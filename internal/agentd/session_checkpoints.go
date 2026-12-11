@@ -43,6 +43,18 @@ func (m *Manager) Diff(id string, n int) (string, error) {
 	return worktree.Diff(dir, id, n)
 }
 
+// PreviewRestore describes what restoring checkpoint n would change.
+func (m *Manager) PreviewRestore(id string, n int) (worktree.RewindPreview, error) {
+	if r := m.remote(id); r != nil {
+		return r.PreviewRestore(id, n)
+	}
+	dir, err := m.repoDir(id)
+	if err != nil {
+		return worktree.RewindPreview{}, err
+	}
+	return worktree.PreviewRestore(dir, id, n)
+}
+
 // Restore puts the working tree back to checkpoint n. Not while a turn
 // is running.
 func (m *Manager) Restore(id string, n int) (worktree.Checkpoint, error) {

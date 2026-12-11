@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/worktree"
 )
 
 // Handler serves the local API:
@@ -196,6 +197,18 @@ func (m *Manager) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/x-diff; charset=utf-8")
 		_, _ = io.WriteString(w, diff)
+	})
+	mux.HandleFunc("GET /v1/sessions/{id}/rewind/preview", func(w http.ResponseWriter, r *http.Request) {
+		n, err := strconv.Atoi(r.URL.Query().Get("n"))
+		if err != nil || n < 1 {
+			reply(w, nil, badRequest(errors.New("n must be a positive checkpoint number")))
+			return
+		}
+		preview, err := m.PreviewRestore(r.PathValue("id"), n)
+		if errors.Is(err, worktree.ErrCheckpointNotFound) {
+			err = notFound(err)
+		}
+		reply(w, preview, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/checkpoints/{n}/restore", func(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.Atoi(r.PathValue("n"))

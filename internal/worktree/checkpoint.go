@@ -41,7 +41,7 @@ func checkSession(session string) error {
 // writeTree records the whole working tree (tracked and untracked files,
 // ignoring what .gitignore ignores) as a tree object, using a copy of the
 // user's index so theirs is left as it was.
-func writeTree(top string) (string, error) {
+func writeTree(top string, env ...string) (string, error) {
 	idx, err := git(top, nil, "rev-parse", "--git-path", "index")
 	if err != nil {
 		return "", err
@@ -77,7 +77,7 @@ func writeTree(top string) (string, error) {
 	if fi, _ := os.Stat(tmpPath); fi != nil && fi.Size() == 0 {
 		os.Remove(tmpPath) // git wants no file rather than an empty one
 	}
-	env := []string{"GIT_INDEX_FILE=" + tmpPath}
+	env = append(env, "GIT_INDEX_FILE="+tmpPath)
 	if _, err := git(top, env, "add", "-A", "."); err != nil {
 		return "", err
 	}
@@ -121,7 +121,7 @@ func Get(dir, session string, n int) (Checkpoint, error) {
 			return c, nil
 		}
 	}
-	return Checkpoint{}, fmt.Errorf("no checkpoint %d for session %s", n, session)
+	return Checkpoint{}, fmt.Errorf("%w: no checkpoint %d for session %s", ErrCheckpointNotFound, n, session)
 }
 
 // Snapshot records the working tree containing dir as the session's next

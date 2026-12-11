@@ -353,6 +353,16 @@ func (h *Hub) Diff(id string, cp int) (string, error) {
 	return string(b), err
 }
 
+func (h *Hub) PreviewRestore(id string, cp int) (worktree.RewindPreview, error) {
+	_, local, r, err := h.online(id)
+	if err != nil {
+		return worktree.RewindPreview{}, err
+	}
+	var out worktree.RewindPreview
+	err = r.Do(context.Background(), "GET", fmt.Sprintf("/v1/sessions/%s/rewind/preview?n=%d", local, cp), nil, &out)
+	return out, err
+}
+
 func (h *Hub) Restore(id string, cp int) (worktree.Checkpoint, error) {
 	_, local, r, err := h.online(id)
 	if err != nil {

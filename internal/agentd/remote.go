@@ -66,6 +66,9 @@ func (r *Remote) do(ctx context.Context, method, path string, body, out any) err
 		}
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			if res.StatusCode == http.StatusNotFound && strings.HasSuffix(strings.SplitN(path, "?", 2)[0], "/rewind/preview") {
+				return notFound(fmt.Errorf("agentd: %s", e.Error))
+			}
 			if res.StatusCode == http.StatusConflict && e.Error == ErrNotIdle.Error() {
 				return ErrNotIdle
 			}
