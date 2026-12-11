@@ -102,6 +102,11 @@ func view(c *ui.Context, p *nui.Page) {
 			flowView(c, p, w, &st.flow)
 		}
 		groupsSection(c, p, w, st, edit)
+		if st.ed != nil && c.Shortcut(0, ui.KeyEscape) {
+			st.ed = nil
+		} else if st.del != "" && c.Shortcut(0, ui.KeyEscape) {
+			st.del, st.delErr = "", nil
+		}
 		if !p.Phone && p.Query("account") == "" && p.Head != "quotas" {
 			quotas.Accounts(c, p)
 		}

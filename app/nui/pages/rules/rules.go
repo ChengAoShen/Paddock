@@ -298,7 +298,7 @@ func confirmRun(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		ui.Text(c, WhereText(w, r.Where)+"  →  "+WhatText(r.What)+detail(r.What)).FontSize(nui.FSSm).TextColor(k.Text)
 	}, func() {
 		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() || c.Shortcut(0, ui.KeyEscape) {
 			open = false
 		}
 		if nui.Btn(c, nui.T("Run"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Run") + ": " + r.Name).Clicked() {

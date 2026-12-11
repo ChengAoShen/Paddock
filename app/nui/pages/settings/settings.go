@@ -51,6 +51,14 @@ func view(c *ui.Context, p *nui.Page) {
 		} else {
 			nui.PhoneTitle(c, p, nui.T("Settings"))
 		}
+		ui.Row(c).Wrap().Gap(8).Children(func() {
+			if nui.Btn(c, nui.T("Rules"), "bolt", nui.BtnDefault, nui.BtnMd).Clicked() {
+				p.Go("/rules")
+			}
+			if nui.Btn(c, nui.T("Devices"), "device", nui.BtnDefault, nui.BtnMd).Clicked() {
+				p.Go("/devices")
+			}
+		})
 		appearance(c, p)
 		messages(c, p)
 		// secretary.go: in its place, scrolled to once when asked for.

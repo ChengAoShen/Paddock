@@ -242,6 +242,9 @@ func (a *App) buildPageBar(c *ui.Context, r *ui.Route, router *ui.Router, phone 
 		d = PageDef{Head: head, View: noSuchPage}
 	}
 	d.View(c, p)
+	if phone && bar == nil && router.CanGoBack() && c.Shortcut(0, ui.KeyEscape) {
+		router.Back()
+	}
 }
 
 // noSuchPage stands for a path no page answers (a link that named none):
@@ -252,7 +255,11 @@ func noSuchPage(c *ui.Context, p *Page) {
 		Empty(c, T("No such page"), func() {
 			Muted(c, strings.TrimSpace("/"+p.Head+" "+p.Rest))
 			if Btn(c, T("Back"), "chevron.left", BtnDefault, BtnSm).Clicked() {
-				p.Back()
+				if p.Router.CanGoBack() {
+					p.Back()
+				} else {
+					p.Replace("/board")
+				}
 			}
 		})
 	}

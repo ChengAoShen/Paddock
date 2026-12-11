@@ -372,7 +372,14 @@ func drawer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) 
 		d := nui.Glass(c, ui.Column(c).Absolute().Top(nui.InsetPx).Right(nui.InsetPx).Bottom(nui.InsetPx).
 			Width(min(360, winW-48)).Radius(nui.RPanel).Padding(16).Gap(12).Clip()).Background(k.SheetBG).
 			Label(nui.T("Approvals and team messages"))
-		d.Children(func() { asideBody(c, p, w, task, d, false) })
+		d.Children(func() {
+			ui.Row(c).Justify(ui.End).Shrink(0).Children(func() {
+				if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Clicked() {
+					pageStateOf(p.App).st.drawer = false
+				}
+			})
+			asideBody(c, p, w, task, d, false)
+		})
 		if c.Shortcut(0, ui.KeyEscape) {
 			pageStateOf(p.App).st.drawer = false
 		}
@@ -677,7 +684,13 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			// The bar's back button closes it; without that bar, a button does.
 			var onClose func()
 			if !p.SystemBar {
-				onClose = p.Back
+				onClose = func() {
+					if p.Router.CanGoBack() {
+						p.Back()
+					} else {
+						p.Replace("/board")
+					}
+				}
 			}
 			graphView(c, p, in, onClose)
 		})
